@@ -1,27 +1,27 @@
+import type { Arm3DBakePass, Arm3DBaking } from './arm3dBake'
+import type { Arm3DPassKit } from './arm3dGap'
 import type { Arm3DLayout } from './arm3dGpu'
 import type { V3 } from './arm3dMath'
 import type { Arm3DMesh } from './arm3dMesh'
 import type { Arm3DFrame, Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Arm3DPicture } from './arm3dPrepare'
 import type { Arm3DTarget } from './arm3dTarget'
+import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBake } from './arm3dBake'
+import { ARM3D_SOLID_LAYOUT, drawArm3DGap, drawArm3DWhole, setArm3DPlacing } from './arm3dGap'
 import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
-import { handExactness, len, similarity2D, smoothstep, sub } from './arm3dMath'
-import { ARM3D_AROUND, ARM3D_ELBOW_CHART, ARM3D_RINGS, arm3DBareElbowRow, arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
+import { handExactness, len, smoothstep, sub } from './arm3dMath'
+import { arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { liftForearm, wristOverUpper } from './arm3dMotion'
-import { ARM3D_INK, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
+import { ARM3D_INK } from './arm3dPrepare'
 import { BAKE_FS, BAKE_VS, COMPOSITE_FS, FULL_VS, GAP2_FS, GAP_FS, HAND_FS, HAND_VS, HELD_FS, HELD_VS, SLEEVE_FS, SLEEVE_VS, WHOLE_FS } from './arm3dShaders'
 import { arm3DTexture, createArm3DTarget, dropArm3DTarget, setArm3DGround } from './arm3dTarget'
-import { uploadPixels } from './pixelTexture'
 
+export type { Arm3DBakePass } from './arm3dBake'
 export type { Arm3DFrame } from './arm3dMotion'
 
-/** What the sleeve's programs read of it: where it is, which way it faces, its rows, and where it was drawn. */
-const BAKE_LAYOUT: Arm3DLayout = [['aPos', 'pos', 3], ['aNrm', 'nrm', 3], ['aUv', 'uv', 2], ['aPic', 'pic', 2]]
-const SLEEVE_LAYOUT: Arm3DLayout = [...BAKE_LAYOUT, ['aOwn', 'own', 2]]
+const SLEEVE_LAYOUT: Arm3DLayout = [...ARM3D_BAKE_LAYOUT, ['aOwn', 'own', 2]]
 const HELD_LAYOUT: Arm3DLayout = [['aPos', 'pos', 2], ['aUv', 'uv', 2]]
 const HAND_LAYOUT: Arm3DLayout = [['aPos', 'pos', 3], ['aNrm', 'nrm', 3], ['aUv', 'uv', 2], ['aPic', 'pic', 2], ['aWt', 'wt', 1], ['aHangPic', 'hangPic', 2], ['aHangWt', 'hangWt', 1], ['aAlong', 'along', 1], ['aFace', 'face', 1]]
-/** The hand and wrist only where they are: the program's other attributes read as nothing. */
-const SOLID_LAYOUT: Arm3DLayout = [['aPos', 'pos', 3], ['aNrm', 'nrm', 3]]
 /** The portrait's arm laid under the tube near its rest: its rectangle's corners, the whole picture on them. */
 const REST_UV = [0, 0, 1, 0, 1, 1, 0, 1]
 const REST_IDX = [0, 1, 2, 0, 2, 3]
@@ -31,15 +31,8 @@ const ALSO = [
   { tex: 'uTexC', lifted: 'uLiftedC', band: 'uBandC', elbow: 'uElbowC' },
 ] as const
 
-const BAKE_W = 1024
-const BAKE_H = 2048
-// The elbow's own pieces' texture: they are a small part of the sleeve.
-const ELBOW_SIZE = 512
 /** A stencil bit of the figure's own buffer: the upper arm, where what the portrait draws over it stays in front. */
 export const ARM3D_STENCIL = 16
-
-/** One picture laid on the sleeve's texture: where the picture is, the pose it shows, and how much of the sleeve it may give. */
-export interface Arm3DBakePass { src: WebGLTexture; rect: [number, number, number, number]; pose: Arm3DPose; rest: number; minFace: number; maskFrom: number; vmax: number; over?: { from: [number, number]; to: [number, number]; r: number }; inset?: number }
 
 /** One gesture's arm, bound: its model, its textures and where its pictures lie on its meshes. */
 export interface Arm3DBound {
@@ -133,6 +126,8 @@ export class Arm3DView {
    * and frame they come out the same, number for number.
    */
   private drawn: { bound: Arm3DBound; frame: Arm3DFrame; sleeve: Arm3DMesh; wrist: Arm3DMesh; hand: Arm3DMesh } | null = null
+  private kit: Arm3DPassKit
+  private baking: Arm3DBaking
   private target: Arm3DTarget | null = null
   /** What `making` has made so far. */
   private made: Set<WebGLTexture> | null = null
@@ -167,6 +162,8 @@ export class Arm3DView {
     this.markedSleeve = this.mesh()
     this.wrist = this.mesh()
     this.hand = this.mesh()
+    this.kit = { gl, vao: this.vao, handProgram: this.handProgram, gapProgram: this.gapProgram, gap2Program: this.gap2Program, wholeProgram: this.wholeProgram, wrist: this.wrist, hand: this.hand }
+    this.baking = { gl, program: this.bakeProgram, mesh: this.bakeMesh, made: (texture) => this.made?.add(texture) }
   }
 
   /** A mesh of the view's own. Without a buffer a bake has nothing to bake; a frame of a lost context just draws nothing. */
@@ -218,7 +215,7 @@ export class Arm3DView {
   }
 
   bakeSleeve(shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[]): WebGLTexture {
-    return this.bake(shape, px, view, passes, false).texture
+    return arm3DBake(this.baking, shape, px, view, passes, false).texture
   }
 
   /**
@@ -227,103 +224,10 @@ export class Arm3DView {
    * written is black, and the elbow keeps the sleeve's own rows.
    */
   bakeElbow(shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[]): WebGLTexture | undefined {
-    const { texture, written } = this.bake(shape, px, view, passes, true)
-    if (written >= 0.005 * ELBOW_SIZE * ELBOW_SIZE) return texture
+    const { texture, written } = arm3DBake(this.baking, shape, px, view, passes, true)
+    if (written >= 0.005 * ARM3D_ELBOW_SIZE * ARM3D_ELBOW_SIZE) return texture
     this.gl.deleteTexture(texture)
     return undefined
-  }
-
-  /**
-   * The sleeve's one texture, made on the very mesh it is worn on: the portrait where it lies hanging (the
-   * upper arm from the whole picture, its sleeve there may be drawn with the body; past it only the arm),
-   * then the gesture's picture where it lies raised; first come, first kept. What none shows (the back, the
-   * sides) takes the colour already on its ring. With `elbow`, the elbow's own pieces' texture instead, laid out as
-   * `ARM3D_ELBOW_CHART` has them.
-   */
-  private bake(shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[], elbow: boolean): { texture: WebGLTexture; written: number } {
-    const gl = this.gl
-    const [W, H] = elbow ? [ELBOW_SIZE, ELBOW_SIZE] : [BAKE_W, BAKE_H]
-    const out = arm3DTexture(gl, W, H, null, false)
-    this.made?.add(out)
-    const fb = gl.createFramebuffer()
-    // The figure's frames keep the viewport their last resize set, and go on being drawn while the next outfit is made.
-    const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array | null
-    try {
-      // Without one of its own it would bake onto the canvas.
-      if (!fb) throw new Error('arm framebuffer')
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-      return { texture: out, written: this.bakeInto(out, W, H, shape, px, view, passes, elbow) }
-    } finally {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-      gl.deleteFramebuffer(fb)
-      if (viewport) gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3])
-      gl.bindVertexArray(null)
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    }
-  }
-
-  /** `bake` into `out`, in the framebuffer bound; returns how much of it the pictures wrote. */
-  private bakeInto(out: WebGLTexture, W: number, H: number, shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[], elbow: boolean): number {
-    const gl = this.gl
-    const p = this.bakeProgram
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, out, 0)
-    gl.viewport(0, 0, W, H)
-    gl.clearColor(0, 0, 0, 0)
-    gl.clear(gl.COLOR_BUFFER_BIT)
-    gl.disable(gl.DEPTH_TEST)
-    gl.disable(gl.CULL_FACE)
-    gl.disable(gl.STENCIL_TEST)
-    gl.enable(gl.BLEND)
-    gl.blendFunc(gl.ONE_MINUS_DST_ALPHA, gl.ONE)
-    gl.useProgram(p.program)
-    // As wide as the sleeve is drawn where that is wider than it is modelled: all of the drawing is its texture.
-    const drawn = shape.drawnRadius ? { ...shape, radius: shape.drawnRadius } : shape
-    for (const pass of passes) {
-      const m = arm3DSleeveMesh(drawn, pass.pose, pass.rest, px)
-      const pic: number[] = []
-      for (let i = 0; i < m.pos.length / 3; i += 1) pic.push(m.pos[i * 3] / view.width, m.pos[i * 3 + 1] / view.height)
-      // The two tubes only (the elbow's balls and the cuff's end have their own v); or the elbow's pieces by their own.
-      const mesh = this.bakeMesh
-      mesh.send('pos', m.pos)
-      mesh.send('nrm', m.nrm)
-      mesh.send('uv', elbow ? m.own ?? [] : m.uv)
-      mesh.send('pic', pic)
-      mesh.indices(elbow ? m.idx.slice(m.elbow ?? m.idx.length) : m.idx.slice(m.tubes ?? 0, (m.tubes ?? 0) + 2 * (ARM3D_RINGS / 2) * ARM3D_AROUND * 6))
-      mesh.bind(p, BAKE_LAYOUT)
-      const n = mesh.count
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, pass.src)
-      p.set1i('uSrc', 0)
-      p.setv('uRect', 4, pass.rect)
-      p.set1f('uMinFace', pass.minFace)
-      p.set1f('uMaskFrom', pass.maskFrom)
-      p.set1f('uVmax', pass.vmax)
-      p.set4f('uOver', pass.over?.from[0] ?? 0, pass.over?.from[1] ?? 0, pass.over?.to[0] ?? 0, pass.over?.to[1] ?? 0)
-      p.set1f('uOverR', pass.over?.r ?? 0)
-      p.set2f('uView', view.width, view.height)
-      p.set1f('uInset', pass.inset ?? 0)
-      // Under the forearm: the upper sleeve; of the elbow's pieces, what goes on past the elbow as the upper sleeve does.
-      p.set2f('uOverRows', elbow ? ARM3D_ELBOW_CHART.past[0] - 0.01 : -10, elbow ? 10 : 0.5)
-      gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, 0)
-    }
-    const px8 = new Uint8Array(W * H * 4)
-    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px8)
-    // About 11° round the ring in from where a picture saw the sleeve last: past the outline it draws there.
-    let written = 0
-    for (let at = 3; at < px8.length; at += 4) written += px8[at] > 0 ? 1 : 0
-    if (elbow) spreadFill(px8, W, H)
-    else ringFill(px8, W, H, W >> 5)
-    if (!elbow && shape.restCuff !== undefined) clothCuffMouth(px8, W, H)
-    if (!elbow && shape.shortSleeve !== undefined) bareBelowSleeve(px8, W, H, shape.shortSleeve, arm3DBareElbowRow(shape.shortSleeve), shape.skin, shape.shade)
-    gl.bindTexture(gl.TEXTURE_2D, out)
-    uploadPixels(gl, W, H, px8)
-    gl.generateMipmap(gl.TEXTURE_2D)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
-    // Seen slanting round the sleeve's sides the texture is squeezed one way only; a plain mip would blur it both ways.
-    const aniso = gl.getExtension('EXT_texture_filter_anisotropic')
-    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
-    return written
   }
 
   private dropTarget(): void {
@@ -381,13 +285,13 @@ export class Arm3DView {
     gl.stencilFunc(gl.NOTEQUAL, 1, 255)
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
     gl.disable(gl.DEPTH_TEST)
-    this.drawWhole(bound, pose, frame, t, px, false)
+    drawArm3DWhole(this.kit, bound, pose, frame, t, px, false)
     gl.disable(gl.STENCIL_TEST)
     gl.disable(gl.CULL_FACE)
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.msaa)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.resolved)
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
-    this.drawGap(bound, pose, hand, frame, t, px)
+    drawArm3DGap(this.kit, bound, pose, hand, frame, t, px)
     // Onto the figure (the gap pass leaves the scissor off and blending on).
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, width, height)
@@ -443,7 +347,7 @@ export class Arm3DView {
     mesh.indices(m.idx)
     mesh.bind(p, SLEEVE_LAYOUT)
     const count = mesh.count
-    this.common(p, frame, px)
+    setArm3DPlacing(p, frame, px)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, bound.sleeve)
     p.set1i('uTex', 0)
@@ -550,12 +454,6 @@ export class Arm3DView {
     gl.enable(gl.DEPTH_TEST)
   }
 
-  private common(p: Arm3DProgram, frame: Arm3DFrame, px: number): void {
-    p.set2f('uSize', frame.view.width, frame.view.height)
-    p.set1f('uDepth', 6000 * px)
-    p.set1f('uBack', 0)
-  }
-
   /** The wrist and hand, both outlines first, then both fills, so no outline crosses the heel. Returns their meshes. */
   private drawHand(bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, px: number, line: number[]): { hand: Arm3DMesh; wrist: Arm3DMesh } {
     const gl = this.gl
@@ -568,7 +466,7 @@ export class Arm3DView {
     const wristFits = bound.wristPic.length === wrist.pos.length / 3 * 2 && bound.wristHangPic.length === bound.wristPic.length
     const hangs = fits && bound.handHangPic?.length === n * 2
     gl.useProgram(p.program)
-    this.common(p, frame, px)
+    setArm3DPlacing(p, frame, px)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, bound.hand)
     p.set1i('uHand', 0)
@@ -631,137 +529,6 @@ export class Arm3DView {
     return { hand, wrist }
   }
 
-  /** The gap shadow and small holes, from the arm just drawn, within the hand's box. */
-  private drawGap(bound: Arm3DBound, pose: Arm3DPose, hand: Arm3DMesh, frame: Arm3DFrame, t: Arm3DTarget, px: number): void {
-    const gl = this.gl
-    const d = bound.shape
-    const toBuffer = t.width / frame.view.width
-    const hs = len(sub(pose.hand[9], pose.hand[0]))
-    let x0 = Infinity
-    let y0 = Infinity
-    let x1 = -Infinity
-    let y1 = -Infinity
-    for (let i = 0; i < hand.pos.length; i += 3) {
-      x0 = Math.min(x0, hand.pos[i])
-      x1 = Math.max(x1, hand.pos[i])
-      y0 = Math.min(y0, hand.pos[i + 1])
-      y1 = Math.max(y1, hand.pos[i + 1])
-    }
-    const box = (pad: number): [number, number, number, number] | null => {
-      const bx0 = Math.max(0, Math.floor((x0 - pad) * toBuffer))
-      const bx1 = Math.min(t.width, Math.ceil((x1 + pad) * toBuffer))
-      // Buffer rows count up from the bottom.
-      const by0 = Math.max(0, Math.floor(t.height - (y1 + pad) * toBuffer))
-      const by1 = Math.min(t.height, Math.ceil(t.height - (y0 - pad) * toBuffer))
-      return bx1 > bx0 && by1 > by0 ? [bx0, by0, bx1 - bx0, by1 - by0] : null
-    }
-    const inner = box(hs * 0.4)
-    const outer = box(hs * 0.4 + 14 * px)
-    if (!inner || !outer) return
-    const step: [number, number] = [px * toBuffer / t.width, px * toBuffer / t.height]
-    const holeTone = d.shade.map((v, i) => (v * 0.7 + d.skin[i] * 0.3) / 255)
-    const tone = d.shade.map((v, i) => (v * 0.55 + d.line[i] * 0.45) / 255)
-    gl.disable(gl.BLEND)
-    // The hand and wrist alone, solid: with the sleeve (a portrait's coat drawn over it) and the drawing laid on
-    // the arm counted, a stretch of the body by the wrist they close in would be taken for a hole and filled with skin.
-    gl.bindFramebuffer(gl.FRAMEBUFFER, t.cover)
-    gl.viewport(0, 0, t.width, t.height)
-    gl.disable(gl.SCISSOR_TEST)
-    gl.clearColor(0, 0, 0, 0)
-    gl.clear(gl.COLOR_BUFFER_BIT)
-    gl.enable(gl.SCISSOR_TEST)
-    gl.scissor(...outer)
-    const h = this.handProgram
-    gl.useProgram(h.program)
-    this.common(h, frame, px)
-    h.set1f('uPush', 0)
-    h.set1f('uAlpha', 1)
-    h.set1f('uExact', 0)
-    h.set4f('uSolid', 1, 1, 1, 1)
-    // As drawHand sent them this frame.
-    this.wrist.bind(h, SOLID_LAYOUT)
-    gl.drawElements(gl.TRIANGLES, this.wrist.count, gl.UNSIGNED_INT, 0)
-    this.hand.bind(h, SOLID_LAYOUT)
-    gl.drawElements(gl.TRIANGLES, this.hand.count, gl.UNSIGNED_INT, 0)
-    h.set4f('uSolid', 0, 0, 0, 0)
-    // What the drawn hand laid under it fills is no hole or gap.
-    this.drawWhole(bound, pose, frame, t, px, true)
-    gl.bindVertexArray(this.vao)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, t.mask)
-    gl.viewport(0, 0, t.width, t.height)
-    gl.disable(gl.SCISSOR_TEST)
-    gl.clearColor(0, 0, 0, 0)
-    gl.clear(gl.COLOR_BUFFER_BIT)
-    gl.enable(gl.SCISSOR_TEST)
-    gl.scissor(...outer)
-    const g = this.gapProgram
-    gl.useProgram(g.program)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, t.resolvedTexture)
-    g.set1i('uSrc', 0)
-    gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(gl.TEXTURE_2D, t.coverTexture)
-    g.set1i('uCov', 1)
-    gl.activeTexture(gl.TEXTURE0)
-    g.set2f('uPixel', 1 / t.width, 1 / t.height)
-    g.setv('uStep', 2, step)
-    g.set1f('uSigma', Math.max(1.5, hs / px * 0.03))
-    g.set1f('uReach', hs / px * 0.25)
-    g.setv('uHoleTone', 3, holeTone)
-    g.setv('uSkin', 3, d.skin.map((c) => c / 255))
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, t.resolved)
-    gl.scissor(...inner)
-    const g2 = this.gap2Program
-    gl.useProgram(g2.program)
-    gl.bindTexture(gl.TEXTURE_2D, t.maskTexture)
-    g2.set1i('uMask', 0)
-    g2.set2f('uPixel', 1 / t.width, 1 / t.height)
-    g2.setv('uStep', 2, step)
-    g2.setv('uTone', 3, tone)
-    g2.setv('uHoleTone', 3, holeTone)
-    gl.enable(gl.BLEND)
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-    gl.disable(gl.SCISSOR_TEST)
-    gl.bindVertexArray(null)
-  }
-
-  /**
-   * The whole drawn hand, held as drawn, where it lies now: into the bound target over what is drawn (the caller
-   * keeps it off the modelled hand), or (`solid`) only where it lies, for the gap pass's cover.
-   */
-  private drawWhole(bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, t: Arm3DTarget, px: number, solid: boolean): void {
-    // In the drawn shape and where it was drawn (the elbow there, the hand near): the shape alone would hold the
-    // hanging hand too, and the picture would show by it at rest where the figure's edge cuts the modelled hand off.
-    const exact = bound.full ? handExactness(bound.drawnHand, pose.hand, px, 1, 4) * (frame.held?.near ?? 0) : 0
-    if (exact <= 0) return
-    const gl = this.gl
-    // This frame's hand to the drawn one, as one turn, scale and shift.
-    const was = bound.drawnHand
-    const fit = similarity2D(pose.hand, was)
-    if (!fit) return
-    const p = this.wholeProgram
-    gl.useProgram(p.program)
-    gl.bindVertexArray(this.vao)
-    gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(gl.TEXTURE_2D, bound.full)
-    p.set1i('uFull', 1)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, bound.hand)
-    p.set1i('uHand', 0)
-    p.set4f('uFullMap', ...bound.fullMap)
-    p.set4f('uPicMap', ...bound.drawnPic)
-    p.set2f('uToView', frame.view.width / t.width, frame.view.height / t.height)
-    p.set1f('uRows', t.height)
-    p.setv('uRow0', 3, fit[0])
-    p.setv('uRow1', 3, fit[1])
-    p.set1f('uExact', exact)
-    p.set1f('uSolid', solid ? 1 : 0)
-    p.set4f('uAxis', was[0][0], was[0][1], was[9][0] - was[0][0], was[9][1] - was[0][1])
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-  }
-
   /**
    * Marks ARM3D_STENCIL in the figure's buffer (bound) where the upper arm is, less where the forearm or
    * hand crosses it: what the portrait draws over the upper arm (hair over the shoulder) stays in front there.
@@ -786,7 +553,7 @@ export class Arm3DView {
     }
     const s = this.sleeveProgram
     gl.useProgram(s.program)
-    this.common(s, frame, px)
+    setArm3DPlacing(s, frame, px)
     s.set1f('uRest', 0)
     s.set1f('uFadeTop', 0.0001)
     s.set4f('uSolid', 1, 1, 1, 1)
@@ -829,7 +596,7 @@ export class Arm3DView {
     mesh.send('uv', sleeve.uv)
     mesh.send('pic', null, sleeve.pos.length / 3 * 2)
     mesh.indices(marked, end)
-    mesh.bind(s, BAKE_LAYOUT)
+    mesh.bind(s, ARM3D_BAKE_LAYOUT)
     gl.stencilFunc(gl.ALWAYS, ARM3D_STENCIL, ARM3D_STENCIL)
     s.set1f('uPush', 2 * px)
     if (!drawn) gl.drawElements(gl.TRIANGLES, upper, gl.UNSIGNED_INT, 0)
@@ -838,7 +605,7 @@ export class Arm3DView {
     gl.drawElements(gl.TRIANGLES, end - upper, gl.UNSIGNED_INT, upper * 4)
     const h = this.handProgram
     gl.useProgram(h.program)
-    this.common(h, frame, px)
+    setArm3DPlacing(h, frame, px)
     h.set1f('uPush', px)
     h.set1f('uAlpha', 1)
     h.set4f('uSolid', 1, 1, 1, 1)
@@ -862,7 +629,7 @@ export class Arm3DView {
     mesh.send('pos', m.pos)
     mesh.send('nrm', m.nrm)
     mesh.indices(m.idx)
-    mesh.bind(this.handProgram, SOLID_LAYOUT)
+    mesh.bind(this.handProgram, ARM3D_SOLID_LAYOUT)
     this.gl.drawElements(this.gl.TRIANGLES, mesh.count, this.gl.UNSIGNED_INT, 0)
   }
 
