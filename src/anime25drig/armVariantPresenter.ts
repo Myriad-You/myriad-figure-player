@@ -10,6 +10,7 @@ import type { Anime25DRenderableLayer } from './renderer'
 import type { Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
 import type { Steps } from './steps'
 import type { Anime25DArmLift } from './types'
+import type { AtlasSource } from './webglRuntime'
 import { Arm3DSide } from './arm3dArm'
 import { Arm3DView } from './arm3dView'
 import { cutFrom } from './partSplit'
@@ -135,11 +136,11 @@ export class Anime25DArmVariants {
    * Works out the measured modelled arms from their pictures, making nothing on the GPU: the arms shown stay as
    * they are, and may go on being drawn between the steps. One that cannot be worked out is raised flat.
    */
-  * readySteps(binding: ArmVariantBinding, read?: ReadLayer): Steps<void> {
+  * readySteps(binding: ArmVariantBinding, atlas?: { read?: ReadLayer; from?: AtlasSource }): Steps<void> {
     for (const side of ['L', 'R'] as const) {
       const gpu = binding.modelled[side]
       if (!gpu || side in binding.ready) continue
-      binding.ready[side] = yield* this.readyModelled(side, binding, gpu, read)
+      binding.ready[side] = yield* this.readyModelled(side, binding, gpu, atlas)
     }
   }
 
@@ -171,7 +172,7 @@ export class Anime25DArmVariants {
   }
 
   /** A side's arm as a 3D model worked out from its pictures, if it can be; null raises its gestures flat. */
-  private* readyModelled(side: Anime25DArmSide, { layers, canvasHeight, sides }: ArmVariantBinding, gpu: Anime25DArmGpu, read?: ReadLayer): Steps<{ arm: Arm3DSide; make: () => Steps<void> } | null> {
+  private* readyModelled(side: Anime25DArmSide, { layers, canvasHeight, sides }: ArmVariantBinding, gpu: Anime25DArmGpu, atlas?: { read?: ReadLayer; from?: AtlasSource }): Steps<{ arm: Arm3DSide; make: () => Steps<void> } | null> {
     const { bases } = sides[side]
     try {
       const view = (this.view ??= new Arm3DView(gpu.gl))
@@ -180,7 +181,7 @@ export class Anime25DArmVariants {
       const figure = layers.some((layer) => layer.source.role === 'arm-variant' && layer.source.side === side && layer.source.armVariant?.model?.restFore !== undefined)
       const pieces = figure ? layers.filter((layer) => names.has(cutFrom(layer.source) ?? '')) : []
       const arm = new Arm3DSide(view, bases, { width: gpu.canvasWidth, height: canvasHeight }, pieces)
-      const make = yield* arm.bindSteps(layers, gpu.gl, gpu.atlas, gpu.texture && gpu.program ? { texture: gpu.texture, program: gpu.program } : undefined, read)
+      const make = yield* arm.bindSteps(layers, gpu.gl, gpu.atlas, gpu.texture && gpu.program ? { texture: gpu.texture, program: gpu.program } : undefined, atlas)
       return { arm, make }
     } catch (error) {
       if (isAbort(error)) throw error

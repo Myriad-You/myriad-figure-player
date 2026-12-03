@@ -9,14 +9,14 @@ import type { Anime25DRenderFrame } from './renderer'
 import type { Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
 import type { Steps } from './steps'
 import type { Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { AtlasSource, CroppedLayerPixels } from './webglRuntime'
 import { isAnime25DLiningPiece } from '../rig/anime25dLayerSemantics'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DCutSides, arm3DGroundClip, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPicture, splitArm3DLayer } from './arm3dPrepare'
+import { ARM3D_INK, arm3DCutSides, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
@@ -229,7 +229,14 @@ export class Arm3DSide {
    * taken from the pictures and make nothing on the GPU, so the figure shown may go on being drawn meanwhile; what
    * they return makes the textures and bakes them (its steps also leave the context as a frame finds it between them).
    */
-  * bindSteps(layers: readonly Anime25DGpuLayer[], gl: WebGL2RenderingContext, atlas: HTMLImageElement, drawing?: { texture: WebGLTexture; program: WebGLProgram }, read: ReadLayer = source => readLayerPixels(atlas, source)): Steps<() => Steps<void>> {
+  * bindSteps(
+    layers: readonly Anime25DGpuLayer[],
+    gl: WebGL2RenderingContext,
+    atlas: HTMLImageElement,
+    drawing?: { texture: WebGLTexture; program: WebGLProgram },
+    /** The atlas as it is read: its layers' pixels, and what pictures are drawn from (the image, or the same pixels decoded). */
+    { read = source => readLayerPixels(atlas, source), from = atlas }: { read?: ReadLayer; from?: AtlasSource } = {},
+  ): Steps<() => Steps<void>> {
     const { view, bases, canvas } = this
     /** Each gesture's textures to make, in the order they were made at once. */
     const making: Array<() => Steps<void> | void> = []
@@ -309,8 +316,8 @@ export class Arm3DSide {
       }
       rect.w = Math.max(1, Math.min(canvas.width, Math.ceil(x1 + pad)) - rect.x)
       rect.h = Math.max(1, Math.min(canvas.height, Math.ceil(y1 + pad)) - rect.y)
-      const whole = composeArm3DPicture(atlas, still.map(asSource), rect)
-      const armOnly = composeArm3DPicture(atlas, [...bases, ...this.pieces].map(asSource), rect)
+      const whole = yield* composeArm3DPictureSteps(from, still.map(asSource), rect)
+      const armOnly = yield* composeArm3DPictureSteps(from, [...bases, ...this.pieces].map(asSource), rect)
       // The portrait's arm as it hangs, laid under the modelled one at rest: the tube falls short of a sleeve drawn
       // wider (its mouth flaring off the picture's foot), and the arm layer itself is hidden.
       // Below the elbow only, come in across it: above, the tube is the arm, its top fading into the body under it.
@@ -328,7 +335,7 @@ export class Arm3DSide {
       // of the arm (a cape's hem at the elbow), and the lifted arm would carry that off with it, a piece of the cape on the sleeve.
       // A standing figure's shoulder cap: the arm layer where the portrait shows it, nothing worn over it (a
       // pauldron, an epaulette: the arm's skin under one would come out on top of it), nor the pieces the arm carries.
-      const capPixels = shape.restFore !== undefined ? composeArm3DPicture(atlas, bases.map(asSource), rect).pixels : null
+      const capPixels = shape.restFore !== undefined ? (yield* composeArm3DPictureSteps(from, bases.map(asSource), rect)).pixels : null
       const capDrawn = capPixels?.slice()
       for (let i = 0; i < whole.pixels.length; i += 4) {
         const drawn = armOnly.pixels[i + 3] >= 128
@@ -366,14 +373,16 @@ export class Arm3DSide {
         }
       }
       const size = { width: pixels.width, height: pixels.height }
-      const atLayer = (from: readonly Anime25DGpuLayer[], blur = 0) => composeArm3DPicture(atlas, from.map(asSource), layer.source, size, blur).pixels
-      const portraitHere = atLayer(still)
+      const atLayer = function* (of: readonly Anime25DGpuLayer[], blur = 0): Steps<Uint8ClampedArray> {
+        return (yield* composeArm3DPictureSteps(from, of.map(asSource), layer.source, size, blur)).pixels
+      }
+      const portraitHere = yield* atLayer(still)
       yield
-      const split = splitArm3DLayer(pixels, model, pixels.width / layer.source.w, {
+      const split = yield* splitArm3DLayerSteps(pixels, model, pixels.width / layer.source.w, {
         whole: portraitHere,
-        arm: atLayer(bases),
+        arm: yield* atLayer(bases),
         // About where the portrait's arm lies: its rim, the gesture's arm drawn beside it on the ground, is not body.
-        near: atLayer(bases, 4 * px * pixels.width / layer.source.w),
+        near: yield* atLayer(bases, 4 * px * pixels.width / layer.source.w),
       }, standing)
       const toLayer = (x: number, y: number): [number, number] => [(x - layer.source.x) / layer.source.w * pixels.width, (y - layer.source.y) / layer.source.h * pixels.height]
       const share = (r: { x: number; y: number; w: number; h: number }): [number, number, number, number] => [r.x / canvas.width, r.y / canvas.height, r.w / canvas.width, r.h / canvas.height]
@@ -407,7 +416,7 @@ export class Arm3DSide {
       }
       // A wave's forearm swings off the drawing; the others' is held where drawn.
       yield
-      const alone = laid ? arm3DUpperArmAlone(pixels.pixels, portraitHere, atLayer(this.front), pixels.width, pixels.height, model, pixels.width / layer.source.w, split.portraitArm, layer.source.armVariant!.gesture !== 'wave') : null
+      const alone = laid ? arm3DUpperArmAlone(pixels.pixels, portraitHere, yield* atLayer(this.front), pixels.width, pixels.height, model, pixels.width / layer.source.w, split.portraitArm, layer.source.armVariant!.gesture !== 'wave') : null
       const piece = (of: Uint8ClampedArray | null | undefined) => of ? view.picture({ pixels: of, width: pixels.width, height: pixels.height }) : null
       making.push(() => {
         tex.held = piece(alone?.over)
@@ -418,13 +427,15 @@ export class Arm3DSide {
       yield
       const R = model.radius
       const half = R.length >> 1
-      const ground = model.ground && arm3DGroundClip(
+      const ground = model.ground && (yield* arm3DGroundClipSteps(
         model.ground.map((ring) => ring.map(([x, y]) => [x + layer.source.x, y + layer.source.y] as [number, number])),
         shape.raised.s, shape.raised.e, shape.raised.w,
         1.25 * Math.max(...R.slice(0, half + 1)),
         1.1 * R.slice(half).reduce((a, b) => a + b, 0) / (R.length - half),
-        (r) => composeArm3DPicture(atlas, still.map(asSource), r, undefined, 3).pixels,
-      )
+        function* (r) {
+          return (yield* composeArm3DPictureSteps(from, still.map(asSource), r, undefined, 3)).pixels
+        },
+      ))
       making.push(() => {
         tex.groundClip = ground
           ? { texture: view.picture({ pixels: ground.pixels, width: ground.rect.w, height: ground.rect.h }, false), rect: [ground.rect.x, ground.rect.y, ground.rect.w, ground.rect.h] as [number, number, number, number] }

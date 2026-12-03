@@ -113,7 +113,7 @@ export function* prepareSwapSteps<Measured>(
     const arms = parts.armVariants.measure(compiled.layers, resolved.pixelCanvas.height, { gl, atlas: image, canvasWidth: resolved.pixelCanvas.width, texture: prepared.texture ?? undefined, program })
     yield
     // All of the modelled arms that is taken from the pictures; what they make on the GPU waits for the swap.
-    yield* parts.armVariants.readySteps(arms, reads.layer)
+    yield* parts.armVariants.readySteps(arms, { read: reads.layer, from: reads.upload })
     yield
     mouth = createContinuousMouth(gl, resolved, image, compiled.layers, reads)
     yield

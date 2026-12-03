@@ -1,7 +1,10 @@
 import type { Arm3DMesh } from './arm3dMesh'
 import type { Arm3DShape } from './arm3dMotion'
+import type { Steps } from './steps'
 import type { Anime25DArmModel } from './types'
+import type { AtlasSource } from './webglRuntime'
 import { smoothstep } from './arm3dMath'
+import { runSteps } from './steps'
 
 /** A picture cut out of the playback canvas: its pixels (straight RGBA) and where it lies. */
 export interface Arm3DPicture {
@@ -38,12 +41,23 @@ function canvasOf(width: number, height: number): CanvasRenderingContext2D {
  * `size` pixels in all; softened by `blur` of those pixels.
  */
 export function composeArm3DPicture(
-  atlas: HTMLImageElement,
+  atlas: AtlasSource,
   layers: readonly Arm3DSourceLayer[],
   rect: { x: number; y: number; w: number; h: number },
   size?: { width: number; height: number },
   blur = 0,
 ): Arm3DPicture {
+  return runSteps(composeArm3DPictureSteps(atlas, layers, rect, size, blur))
+}
+
+/** `composeArm3DPicture` a layer at a time: it yields after each is drawn. */
+export function* composeArm3DPictureSteps(
+  atlas: AtlasSource,
+  layers: readonly Arm3DSourceLayer[],
+  rect: { x: number; y: number; w: number; h: number },
+  size?: { width: number; height: number },
+  blur = 0,
+): Steps<Arm3DPicture> {
   const width = Math.max(1, Math.round(size?.width ?? rect.w))
   const height = Math.max(1, Math.round(size?.height ?? rect.h))
   const context = canvasOf(width, height)
@@ -61,6 +75,7 @@ export function composeArm3DPicture(
       layer.w,
       layer.h,
     )
+    yield
   }
   const pixels = context.getImageData(0, 0, width, height).data
   context.canvas.width = 0
@@ -103,6 +118,21 @@ export function arm3DGroundClip(
   /** The portrait's own picture on a rect of the canvas (RGBA, a pixel each), softened: where it has anything, the cut would show its stale arm, not the ground. */
   portraitOn: (rect: { x: number; y: number; w: number; h: number }) => Uint8ClampedArray,
 ): { pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null {
+  return runSteps(arm3DGroundClipSteps(ground, s, e, w, reach, foreReach, function* (rect) {
+    return portraitOn(rect)
+  }))
+}
+
+/** `arm3DGroundClip`, its portrait taken in steps. */
+export function* arm3DGroundClipSteps(
+  ground: Anime25DArmModel['armOutline'],
+  s: readonly number[],
+  e: readonly number[],
+  w: readonly number[],
+  reach: number,
+  foreReach: number,
+  portraitOn: (rect: { x: number; y: number; w: number; h: number }) => Steps<Uint8ClampedArray>,
+): Steps<{ pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null> {
   const points = ground.flat()
   if (!points.length) return null
   const x0 = Math.floor(Math.min(...points.map((q) => q[0])))
@@ -110,7 +140,7 @@ export function arm3DGroundClip(
   const rect = { x: x0, y: y0, w: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[0]))) - x0), h: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[1]))) - y0) }
   // Softened and taken well inside: the held arm still sways a few pixels off where it was drawn.
   const field = coverage(ground.map((ring) => ring.map(([x, y]) => [x - rect.x, y - rect.y] as [number, number])), rect.w, rect.h, 1, 3)
-  const portrait = portraitOn(rect)
+  const portrait = yield* portraitOn(rect)
   // Red: how far it is cut away; green: its edge. Opaque, so neither is lost to premultiplying.
   const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)
   for (let p = 3; p < pixels.length; p += 4) pixels[p] = 255
@@ -165,6 +195,17 @@ export function splitArm3DLayer(
    */
   portraitOnly = false,
 ): { hand: Uint8ClampedArray; arm: Uint8ClampedArray; body: Uint8ClampedArray; portraitArm: Float32Array } {
+  return runSteps(splitArm3DLayerSteps(layer, model, scale, portrait, portraitOnly))
+}
+
+/** `splitArm3DLayer` a band of rows at a time: it yields after each. */
+export function* splitArm3DLayerSteps(
+  layer: { pixels: Uint8ClampedArray; width: number; height: number },
+  model: Anime25DArmModel,
+  scale: number,
+  portrait: { whole: Uint8ClampedArray; arm: Uint8ClampedArray; near: Uint8ClampedArray },
+  portraitOnly = false,
+): Steps<{ hand: Uint8ClampedArray; arm: Uint8ClampedArray; body: Uint8ClampedArray; portraitArm: Float32Array }> {
   const { width: w, height: h, pixels } = layer
   const handCover = coverage(model.handOutline, w, h, scale)
   const armCover = coverage(model.armOutline, w, h, scale, 2 * scale)
@@ -208,7 +249,9 @@ export function splitArm3DLayer(
     const across = (x * -fy + y * fx) / fl - model.bareShift
     return Math.max(0, Math.min(1, ((model.bare ?? 0) - Math.abs(across)) * scale + 0.5))
   }
+  const band = 64 * w
   for (let p = 0; p < w * h; p += 1) {
+    if (p > 0 && p % band === 0) yield
     const i = p * 4
     const a = pixels[i + 3]
     // The body: the gesture's beside its arm, over the portrait's under it.
@@ -228,7 +271,6 @@ export function splitArm3DLayer(
     // sleeve's texture would have holes there that its rings would fill as streaks.
     const armA = Math.max(core(p), Math.max(0, Math.min(255, (armCover[p] * 255 - 128) * 2.5 + 128)))
     const k = a / 255
-    const v = [0, 1, 2].map((c) => pixels[i + c] * k + portrait.whole[i + c] * (1 - k))
     // The hand, and the bare forearm the wrist is modelled as: from just past the cuff on, the drawn skin.
     const handA = Math.max(
       handCover[p] * Math.min(1, Math.max(0, (((p % w) / scale - hx) * fx + (Math.floor(p / w) / scale - hy) * fy) / fl + 0.12 * size) / (0.08 * size)),
@@ -239,7 +281,7 @@ export function splitArm3DLayer(
     // edge, the portrait cut there) it is solid black, which the sleeve's texture would take for cloth.
     const have = k + (1 - k) * portrait.whole[i + 3] / 255
     for (let c = 0; c < 3; c += 1) {
-      hand[i + c] = v[c]
+      hand[i + c] = pixels[i + c] * k + portrait.whole[i + c] * (1 - k)
       arm[i + c] = have > 0 ? (pixels[i + c] * k + portrait.whole[i + c] * (1 - k) * portrait.whole[i + 3] / 255) / have : 0
     }
     hand[i + 3] = handA * 255
