@@ -87,6 +87,8 @@ export interface FakePageOptions {
   fetchStatus?: number
   /** While `on`, holds each worker message until released, so a test can act while the worker is busy. */
   hold?: { on: boolean; release: (() => void)[] }
+  /** The page's own bitmaps are made only once this settles (the worker's at once). */
+  pageBitmapsAfter?: Promise<void>
 }
 
 export function fakePage(options: FakePageOptions = {}): FakePage {
@@ -96,11 +98,15 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
   const blobs = new Map<string, Blob>()
   const atlasBlob = new Blob(['atlas'], { type: 'image/png' })
   const image = { width, height, naturalWidth: width, naturalHeight: height, decode: async () => {} } as unknown as HTMLImageElement
-  const createImageBitmap = async (_source: unknown) => new FakeBitmap(width, height, ledger)
+  const decode = async (_source: unknown) => new FakeBitmap(width, height, ledger)
+  const createImageBitmap = async (source: unknown) => {
+    await options.pageBitmapsAfter
+    return decode(source)
+  }
   // What a worker decodes is its own: ending the worker lets it go.
   const workerBitmaps = new Set<FakeBitmap>()
   const workerCreateImageBitmap = async (source: unknown) => {
-    const bitmap = await createImageBitmap(source)
+    const bitmap = await decode(source)
     workerBitmaps.add(bitmap)
     return bitmap
   }

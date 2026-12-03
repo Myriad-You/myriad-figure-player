@@ -134,6 +134,8 @@ export class AtlasReader {
       check()
     } catch (error) {
       void uploading.then(bitmap => bitmap?.close())
+      // Stopped after the worker opened it (or as it did): what it holds of this atlas goes too.
+      this.post({ kind: 'close', atlas })
       throw error
     }
     if (!reply || !upload) {
@@ -239,6 +241,11 @@ export class AtlasReader {
       }
       worker.onerror = (event) => {
         event.preventDefault?.()
+        this.broken = true
+        this.stop(null)
+      }
+      // A reply that cannot be read back would leave its read waiting: the page reads instead.
+      worker.onmessageerror = () => {
         this.broken = true
         this.stop(null)
       }

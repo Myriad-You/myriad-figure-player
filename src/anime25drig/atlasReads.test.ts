@@ -91,6 +91,24 @@ test('an aborted read ends the worker it was in and lets go of every bitmap', as
   reader.dispose()
 })
 
+test('a read stopped once the worker has opened the atlas has the worker let it go, the worker kept', async () => {
+  const upload = { decode: () => {} }
+  const page = fakePage({ pageBitmapsAfter: new Promise<void>(resolve => { upload.decode = resolve }) })
+  const reader = new AtlasReader(page.scope)
+  const stop = new AbortController()
+  const reading = reader.read(page.image, 'atlas.png', LAYERS, stop.signal)
+  // The worker's bitmap is made and its reply in; the page's upload is still being decoded.
+  while (page.ledger.bitmaps.size === 0) await new Promise(resolve => setImmediate(resolve))
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve))
+  stop.abort()
+  upload.decode()
+  await assert.rejects(reading, (error: Error) => error.name === 'AbortError')
+  await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(page.ledger.workersEnded, 0)
+  assert.equal(page.ledger.bitmaps.size, 0)
+  reader.dispose()
+})
+
 test('dispose ends the worker in the middle of a read, which rejects, and nothing is read in a worker after', async () => {
   const hold = { on: true, release: [] as (() => void)[] }
   const page = fakePage({ hold })
