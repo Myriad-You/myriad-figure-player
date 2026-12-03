@@ -70,15 +70,12 @@ export function abortError(signal?: AbortSignal): unknown {
   return error
 }
 
-interface PageScheduler { yield?: () => Promise<void> }
-
 /**
- * Lets the page go on: the browser's own yield where it has one, else a message to itself (a task, not throttled as
- * timers are), else a timer.
+ * Lets the page go on: a message to itself (a task, not throttled as timers are), else a timer. Not the browser's
+ * scheduler.yield(): what it resumes is run ahead of the page's frames, which then wait until the browser stops
+ * putting them off (about 100 ms in Chrome), so the figure would be drawn some ten times a second meanwhile.
  */
 export function pauseForPage(): Promise<void> {
-  const scheduler = (globalThis as { scheduler?: PageScheduler }).scheduler
-  if (typeof scheduler?.yield === 'function') return scheduler.yield()
   if (typeof MessageChannel === 'function') {
     return new Promise((resolve) => {
       const channel = new MessageChannel()
