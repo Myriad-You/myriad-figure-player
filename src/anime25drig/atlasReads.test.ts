@@ -163,3 +163,73 @@ test('a worker that cannot read here is not asked again', async () => {
     restore()
   }
 })
+
+test('outside Chromium the texture is uploaded from the image, the layers still read in the worker', async () => {
+  const page = fakePage({ userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15' })
+  const restore = page.install()
+  try {
+    const reader = new AtlasReader(page.scope)
+    const reads = await reader.read(page.image, 'atlas.png', LAYERS)
+    assert.equal(reads.upload, page.image)
+    assert.equal(page.ledger.pageReads, 0)
+    assert.deepEqual(reads.layer(LAYERS[1]), readAtlasOnPage(page.image).layer(LAYERS[1]))
+    reads.release()
+    reader.dispose()
+    assert.equal(page.ledger.bitmaps.size, 0)
+  } finally {
+    restore()
+  }
+})
+
+test('an atlas fetched again as another file than the image is read on the page', async () => {
+  const page = fakePage({ fetchedSize: { width: 32, height: 24 } })
+  const restore = page.install()
+  try {
+    const reader = new AtlasReader(page.scope)
+    const reads = await reader.read(page.image, 'atlas.png', LAYERS)
+    assert.equal(reads.upload, page.image)
+    assert.deepEqual(reads.layer(LAYERS[0]), readAtlasOnPage(page.image).layer(LAYERS[0]))
+    assert.ok(page.ledger.pageReads > 0)
+    await new Promise(resolve => setTimeout(resolve, 5))
+    assert.equal(page.ledger.bitmaps.size, 0)
+    reader.dispose()
+  } finally {
+    restore()
+  }
+})
+
+test('the atlas is fetched again from the cache where it is there', async () => {
+  const page = fakePage()
+  const reader = new AtlasReader(page.scope)
+  ;(await reader.read(page.image, 'atlas.png', LAYERS)).release()
+  assert.deepEqual(page.ledger.fetchCaches, ['force-cache'])
+  reader.dispose()
+})
+
+test('an image that does not finish decoding holds a read back for a while only, and not at all on a hidden page', async () => {
+  const never = () => new Promise<void>(() => {})
+  for (const hidden of [false, true]) {
+    const page = fakePage({ decode: never, hidden })
+    const reader = new AtlasReader(page.scope, 20)
+    const started = Date.now()
+    const reads = await reader.read(page.image, 'atlas.png', LAYERS)
+    const waited = Date.now() - started
+    assert.ok(reader.offPage)
+    assert.ok(hidden ? waited < 20 : waited >= 15, `${hidden ? 'hidden' : 'shown'}: ${waited} ms`)
+    reads.release()
+    reader.dispose()
+  }
+})
+
+test('a page that refuses a worker is asked once: every reader after reads on the page', async () => {
+  const page = fakePage({ workerRefused: true })
+  for (let i = 0; i < 3; i += 1) {
+    const reader = new AtlasReader(page.scope)
+    const reads = await reader.read(page.image, 'atlas.png', LAYERS)
+    assert.equal(reads.upload, page.image)
+    assert.equal(reader.offPage, false)
+    reads.release()
+    reader.dispose()
+  }
+  assert.equal(page.ledger.workersRefused, 1)
+})

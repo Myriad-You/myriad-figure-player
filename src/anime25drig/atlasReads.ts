@@ -41,6 +41,28 @@ export function canReadAtlasInWorker(scope: typeof globalThis = globalThis): boo
     && typeof scope.fetch === 'function'
 }
 
+/**
+ * Whether the atlas is decoded ahead of its upload: the image decode()d first, and the texture uploaded from the atlas
+ * decoded as a premultiplied ImageBitmap. Only where both were measured to give the very texture uploading the image
+ * gives, byte for byte: Chromium. In WebKit a decode()d image uploads other bytes, and in WebKit and Firefox a bitmap
+ * does, so there the image is uploaded as it always was, decoded where it is drawn.
+ */
+export function decodesAtlasAhead(scope: typeof globalThis = globalThis): boolean {
+  const browser = scope.navigator as (Navigator & { userAgentData?: { brands?: readonly { brand: string }[] } }) | undefined
+  const brands = browser?.userAgentData?.brands
+  if (brands) return brands.some(({ brand }) => brand === 'Chromium')
+  return /\bChrom(?:e|ium)\/\d/.test(browser?.userAgent ?? '')
+}
+
+/** How long a read waits for the image to finish decoding before it goes on (a hidden page may not decode it at all). */
+export const DECODE_WAIT_MS = 1000
+
+/**
+ * Scopes where no atlas can be read in a worker (a Content Security Policy refused one, or a worker could not read
+ * one): every reader there reads on the page, and none tries a worker again.
+ */
+const brokenScopes = new WeakSet<object>()
+
 interface WorkerReply {
   seq: number
   crops?: (ArrayBuffer | null)[]
@@ -69,18 +91,24 @@ type WorkerConstructor = new (url: string) => Worker
 export class AtlasReader {
   private worker: Worker | null = null
   private workerUrl: string | null = null
-  /** No atlas can be read in a worker here: every later read is on the page. */
-  private broken = false
   private disposed = false
   private seq = 0
   private atlasCount = 0
   private readonly pending = new Map<number, Pending>()
 
-  constructor(private readonly scope: typeof globalThis = globalThis) {}
+  constructor(
+    private readonly scope: typeof globalThis = globalThis,
+    private readonly decodeWaitMs = DECODE_WAIT_MS,
+  ) {}
 
   /** Whether reads go to a worker now. */
   get offPage(): boolean {
-    return !this.disposed && !this.broken && canReadAtlasInWorker(this.scope)
+    return !this.disposed && !brokenScopes.has(this.scope) && canReadAtlasInWorker(this.scope)
+  }
+
+  /** No atlas can be read in a worker in this scope: here and in every reader after, reads are on the page. */
+  private markBroken(): void {
+    brokenScopes.add(this.scope)
   }
 
   /** The atlas of `image`, loaded from `url`, read ahead for `layers`. Rejects with the abort if `signal` aborts first. */
@@ -89,11 +117,18 @@ export class AtlasReader {
       if (signal?.aborted || this.disposed) throw abortError(signal)
     }
     check()
-    // Decoded off the page's thread now, not on it by whatever first draws the image.
-    try {
-      await image.decode?.()
-    } catch {
-      // Left to decode where it is drawn.
+    // Where it is decoded ahead (decodesAtlasAhead), decoded off the page's thread now, not on it by whatever first
+    // draws the image: waited for a while at most, and not on a hidden page, which may hold decoding back until it is
+    // shown (then it decodes where it is drawn).
+    const ahead = decodesAtlasAhead(this.scope)
+    const decoding = !ahead || this.scope.document?.hidden ? undefined : image.decode?.()
+    if (decoding) {
+      let waited: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        decoding.catch(() => {}),
+        new Promise<void>((resolve) => { waited = setTimeout(resolve, this.decodeWaitMs) }),
+      ])
+      clearTimeout(waited)
     }
     check()
     const onPage = readAtlasOnPage(image)
@@ -106,7 +141,9 @@ export class AtlasReader {
       return onPage
     }
     check()
-    const uploading = this.scope.createImageBitmap(blob, { premultiplyAlpha: 'premultiply' }).catch(() => null)
+    const uploading = ahead
+      ? this.scope.createImageBitmap(blob, { premultiplyAlpha: 'premultiply' }).catch(() => null)
+      : Promise.resolve(null)
     const atlas = ++this.atlasCount
     const crops = new Map<string, Uint8ClampedArray | null>()
     const keyed = (sources: readonly Anime25DPlaybackLayer[]) => {
@@ -138,7 +175,12 @@ export class AtlasReader {
       this.post({ kind: 'close', atlas })
       throw error
     }
-    if (!reply || !upload) {
+    // The bytes fetched again must be the image's own: a server that answered the fetch with another file (another
+    // format for another Accept, another size) is read on the page instead.
+    const width = image.naturalWidth || image.width
+    const height = image.naturalHeight || image.height
+    const sameSize = (bitmap: { width: number; height: number } | null | undefined) => bitmap?.width === width && bitmap.height === height
+    if (!reply || !sameSize(reply.touch) || (ahead && !sameSize(upload))) {
       upload?.close()
       this.post({ kind: 'close', atlas })
       return onPage
@@ -162,11 +204,11 @@ export class AtlasReader {
           if (answer) take(more.keys, answer)
         })
       },
-      upload,
+      upload: upload ?? image,
       release: () => {
         if (released) return
         released = true
-        upload.close()
+        upload?.close()
         this.post({ kind: 'close', atlas })
       },
     }
@@ -174,7 +216,8 @@ export class AtlasReader {
 
   private async fetchAtlas(url: string, signal?: AbortSignal): Promise<Blob> {
     const base = this.scope.document?.baseURI ?? this.scope.location?.href
-    const response = await this.scope.fetch(base ? new URL(url, base).href : url, { signal })
+    // The copy the image was loaded from, wherever the cache has it: an atlas URL is to name one file for good.
+    const response = await this.scope.fetch(base ? new URL(url, base).href : url, { signal, cache: 'force-cache' })
     if (!response.ok) throw new Error(`atlas ${response.status}`)
     return response.blob()
   }
@@ -234,19 +277,19 @@ export class AtlasReader {
           return
         }
         if (reply.unable) {
-          this.broken = true
+          this.markBroken()
           this.stop(null)
         }
         pending.resolve(null)
       }
       worker.onerror = (event) => {
         event.preventDefault?.()
-        this.broken = true
+        this.markBroken()
         this.stop(null)
       }
       // A reply that cannot be read back would leave its read waiting: the page reads instead.
       worker.onmessageerror = () => {
-        this.broken = true
+        this.markBroken()
         this.stop(null)
       }
       this.worker = worker
@@ -255,7 +298,7 @@ export class AtlasReader {
     } catch {
       // A Content Security Policy without blob: in worker-src, or no Blob workers at all.
       if (url) this.scope.URL.revokeObjectURL(url)
-      this.broken = true
+      this.markBroken()
       return null
     }
   }

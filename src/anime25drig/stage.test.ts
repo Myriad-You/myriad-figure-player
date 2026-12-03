@@ -20,6 +20,8 @@ function hurriedClock(stepMs: number): () => void {
 
 const turn = () => new Promise(resolve => setImmediate(resolve))
 
+const aborted = (error: Error) => error.name === 'AbortError'
+
 /** Ticks the player every turn of the event loop until `done` settles; returns the ticks and draws made meanwhile. */
 async function tickWhile(player: FigurePlayer, ledger: GlLedger, done: Promise<unknown>): Promise<{ ticks: number; draws: number }> {
   const swap = { settled: false }
@@ -76,8 +78,8 @@ for (const onPageOnly of [false, true]) {
       const first = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
       for (let i = 0; i < 6; i++) await turn()
       const second = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
-      await tickWhile(player, ledger, Promise.all([first, second]))
-      await first
+      await tickWhile(player, ledger, Promise.allSettled([first, second]))
+      await assert.rejects(first, aborted)
       await second
       assert.deepEqual(ledger.live, live)
     } finally {
@@ -94,7 +96,7 @@ for (const onPageOnly of [false, true]) {
       const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
       for (let i = 0; i < 6; i++) await turn()
       player.dispose()
-      await swap
+      await assert.rejects(swap, aborted)
       for (let i = 0; i < 4; i++) await turn()
       for (const [kind, count] of Object.entries(ledger.live)) assert.equal(count, 0, kind)
       assert.equal(page.ledger.workersStarted, page.ledger.workersEnded)
@@ -116,13 +118,44 @@ test('an abort in the middle of making an outfit is thrown into it, so what it h
       const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
       for (let i = 0; i < at; i++) await turn()
       const settle = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
-      await swap
+      // Taken if it was done before the next came, else stopped.
+      await swap.catch((error: Error) => assert.ok(aborted(error), String(error)))
       await settle
       assert.deepEqual(ledger.live, live, `overtaken after ${at} turns`)
     }
   } finally {
     restoreClock()
     player.dispose()
+    restore()
+  }
+})
+
+test('two stages loading at once each keep the image they make their outfit from', async () => {
+  const page = fakePage({ width: 200, height: 240 })
+  const restore = installStagePage(page)
+  const restoreClock = hurriedClock(50)
+  const lone: GlLedger = { live: {}, draws: 0 }
+  const first: GlLedger = { live: {}, draws: 0 }
+  const second: GlLedger = { live: {}, draws: 0 }
+  const players: FigurePlayer[] = []
+  try {
+    const alone = new FigurePlayer(fakeCanvas(lone), conformancePackage(), undefined, () => 0.5)
+    players.push(alone)
+    await alone.loadAtlas('alone.png')
+    // The second's atlas comes in, and takes the first's place in the image cache, while the first is still making.
+    const one = new FigurePlayer(fakeCanvas(first), conformancePackage(), undefined, () => 0.5)
+    const two = new FigurePlayer(fakeCanvas(second), conformancePackage(), undefined, () => 0.5)
+    players.push(one, two)
+    const loadingOne = one.loadAtlas('one.png')
+    for (let i = 0; i < 3; i++) await turn()
+    const loadingTwo = two.loadAtlas('two.png')
+    await Promise.all([loadingOne, loadingTwo])
+    assert.equal(page.ledger.imagesEmptied, 0)
+    assert.deepEqual(first.live, lone.live)
+    assert.deepEqual(second.live, lone.live)
+  } finally {
+    restoreClock()
+    for (const player of players) player.dispose()
     restore()
   }
 })

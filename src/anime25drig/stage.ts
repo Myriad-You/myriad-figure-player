@@ -45,7 +45,7 @@ import { PosePresenter } from './posePresenter'
 import { createAnime25DRendererBindings, disposeAnime25DRendererBindings } from './renderer'
 import { resolveAnime25DRenderSurface, shouldApplyAnime25DResize } from './runtimePolicy'
 import { SpinnerSticker } from './spinnerSticker'
-import { runStepsSliced } from './steps'
+import { abortError, runStepsSliced } from './steps'
 import { touchPointInView } from './touchHitTest'
 import { hitTestVisibleTouch } from './touchVisibility'
 import { compileProgram, loadImage } from './webglRuntime'
@@ -177,7 +177,8 @@ export class Anime25DStage<Measured = unknown> {
    *
    * The making is cut into short slices with the page let go between them, so frames go on being drawn meanwhile;
    * the atlas's pixels it looks at are read in a worker (AtlasReader). A swap that another swap or dispose() overtakes
-   * stops at its next slice, releases what it made, and resolves.
+   * stops at its next slice, releases what it made, and rejects with an AbortError, whatever step it was in; it
+   * resolves only once its outfit is taken.
    */
   async replaceLivePackage(
     playback: Anime25DPlaybackDocument,
@@ -189,23 +190,24 @@ export class Anime25DStage<Measured = unknown> {
     const atlasAbort = new AbortController()
     const { signal } = atlasAbort
     this.atlasAbort = atlasAbort
+    const stopped = () => this.disposed || signal.aborted
     const image = await loadImage(atlasUrl, signal)
-    if (this.disposed || signal.aborted) return
+    if (stopped()) throw abortError(signal)
     let next: PreparedSwap<Measured>
     let reads: AtlasReads | null = null
     try {
       reads = await this.atlasReader.read(image, atlasUrl, held.layers, signal)
-      if (this.disposed || signal.aborted) return
+      if (stopped()) throw abortError(signal)
       next = await runStepsSliced(prepareSwapSteps(this.parts, held, rigManifest, image, reads), { signal })
     } catch (error) {
-      if (this.disposed || signal.aborted) return
-      throw error
+      // Stopped, it rejects with the stop, whatever step it was in.
+      throw stopped() ? abortError(signal) : error
     } finally {
       reads?.release()
     }
-    if (this.disposed || signal.aborted) {
+    if (stopped()) {
       releaseSwap(this.parts, next)
-      return
+      throw abortError(signal)
     }
     this.commitSwap(next)
   }

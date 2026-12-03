@@ -92,7 +92,13 @@ export function installStagePage(page: FakePage, onPageOnly = false): () => void
     onerror: (() => void) | null = null
     get src() { return '' }
     set src(url: string) {
-      if (!url) return
+      if (!url) {
+        // As a browser empties it: no picture left to read.
+        if (this.complete) page.ledger.imagesEmptied++
+        this.width = this.height = this.naturalWidth = this.naturalHeight = 0
+        this.complete = false
+        return
+      }
       this.complete = true
       queueMicrotask(() => this.onload?.())
     }

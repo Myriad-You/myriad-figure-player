@@ -214,7 +214,7 @@ test('reuses a decoded atlas image when the live player remounts', async () => {
   }
 })
 
-test('decoded atlas cache keeps only the latest image', async () => {
+test('decoded atlas cache keeps only the latest image, and leaves the one it forgets as it was', async () => {
   resetCachedAtlasImagesForTests()
   const images: FakeImage[] = []
   const NativeImage = globalThis.Image
@@ -236,12 +236,13 @@ test('decoded atlas cache keeps only the latest image', async () => {
     const secondPending = loadImage('/atlas-b.png')
     finish(images[1])
     await secondPending
-    assert.equal(images[0].src, '')
+    // Forgotten, not emptied: a stage may still be making an outfit from it.
+    assert.notEqual(images[0].src, '')
     const firstAgain = loadImage('/atlas-a.png')
     finish(images[2])
     await firstAgain
     assert.equal(images.length, 3)
-    assert.equal(images[1].src, '')
+    assert.notEqual(images[1].src, '')
   } finally {
     globalThis.Image = NativeImage
     resetCachedAtlasImagesForTests()

@@ -467,9 +467,9 @@ function storeAtlasImage(url: string, image: HTMLImageElement): void {
   while (cachedAtlasImages.size > MAX_CACHED_ATLAS_IMAGES) {
     const oldest = cachedAtlasImages.keys().next().value
     if (!oldest) break
-    const evicted = cachedAtlasImages.get(oldest)
+    // Only forgotten here: a stage may still be making an outfit from it (another stage's load comes in between its
+    // slices), and it goes once nothing holds it.
     cachedAtlasImages.delete(oldest)
-    if (evicted && evicted !== image) evicted.src = ''
   }
 }
 

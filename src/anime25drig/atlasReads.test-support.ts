@@ -29,10 +29,16 @@ export interface Ledger {
   urlsMade: number
   urlsRevoked: number
   fetches: number
+  /** Workers a page tried to start and was refused. */
+  workersRefused: number
+  /** The cache mode each fetch asked for. */
+  fetchCaches: (string | undefined)[]
+  /** Loaded images emptied (src set to ''). */
+  imagesEmptied: number
 }
 
 export function newLedger(): Ledger {
-  return { bitmaps: new Set(), pageReads: 0, workersStarted: 0, workersEnded: 0, urlsMade: 0, urlsRevoked: 0, fetches: 0 }
+  return { bitmaps: new Set(), pageReads: 0, workersStarted: 0, workersEnded: 0, urlsMade: 0, urlsRevoked: 0, fetches: 0, workersRefused: 0, fetchCaches: [], imagesEmptied: 0 }
 }
 
 interface Source { width: number; height: number }
@@ -89,6 +95,14 @@ export interface FakePageOptions {
   hold?: { on: boolean; release: (() => void)[] }
   /** The page's own bitmaps are made only once this settles (the worker's at once). */
   pageBitmapsAfter?: Promise<void>
+  /** The browser's user agent; a Chromium one unless given. */
+  userAgent?: string
+  /** The atlas as fetched again decodes to this size, not the image's (another file under the same URL). */
+  fetchedSize?: { width: number; height: number }
+  /** The image's decode(): at once unless given. */
+  decode?: () => Promise<void>
+  /** The page is hidden. */
+  hidden?: boolean
 }
 
 export function fakePage(options: FakePageOptions = {}): FakePage {
@@ -97,8 +111,8 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
   const ledger = newLedger()
   const blobs = new Map<string, Blob>()
   const atlasBlob = new Blob(['atlas'], { type: 'image/png' })
-  const image = { width, height, naturalWidth: width, naturalHeight: height, decode: async () => {} } as unknown as HTMLImageElement
-  const decode = async (_source: unknown) => new FakeBitmap(width, height, ledger)
+  const image = { width, height, naturalWidth: width, naturalHeight: height, decode: options.decode ?? (async () => {}) } as unknown as HTMLImageElement
+  const decode = async (_source: unknown) => new FakeBitmap(options.fetchedSize?.width ?? width, options.fetchedSize?.height ?? height, ledger)
   const createImageBitmap = async (source: unknown) => {
     await options.pageBitmapsAfter
     return decode(source)
@@ -121,7 +135,10 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
     onmessage: ((event: { data: unknown }) => void) | null = null
     onerror: ((event: { preventDefault: () => void }) => void) | null = null
     constructor(url: string) {
-      if (options.workerRefused) throw new Error('refused by policy')
+      if (options.workerRefused) {
+        ledger.workersRefused++
+        throw new Error('refused by policy')
+      }
       const blob = blobs.get(url)
       if (!blob) throw new Error('no such blob')
       ledger.workersStarted++
@@ -171,13 +188,16 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
     Worker: options.noWorker ? undefined : FakeWorker,
     OffscreenCanvas,
     createImageBitmap,
-    fetch: async (_url: string, init?: { signal?: AbortSignal }) => {
+    fetch: async (_url: string, init?: { signal?: AbortSignal; cache?: string }) => {
       ledger.fetches++
+      ledger.fetchCaches.push(init?.cache)
       if (init?.signal?.aborted) throw init.signal.reason
       const status = options.fetchStatus ?? 200
       return { ok: status >= 200 && status < 300, status, blob: async () => atlasBlob }
     },
     location: { href: 'https://figure.test/page' },
+    navigator: { userAgent: options.userAgent ?? 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' },
+    document: { hidden: options.hidden ?? false },
   } as unknown as typeof globalThis
   const install = () => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'document')

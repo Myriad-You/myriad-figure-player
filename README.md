@@ -19,7 +19,20 @@ pnpm add @myriad-you/figure-player
 
 在浏览器里运行，需要 WebGL2；没有运行时依赖，也没有要另外拷贝的资源文件。
 
-载入和换装时，图集的像素在一个 Worker 里读：Worker 的代码随包内联，从 Blob URL 启动，宿主的打包工具不用找它，也不用为它做任何配置。这个 Worker 会按图集的 URL 再取一次图集（图集带长缓存时命中缓存），所以页面的 Content Security Policy 要在 `worker-src` 里允许 `blob:`，并在 `connect-src` 里允许图集所在的源。不允许、或者浏览器没有 Worker / `OffscreenCanvas` / `createImageBitmap` 时，就照原来的办法在页面上读。两种情况下，加载的其余工作都会切成短段，段与段之间把主线程让出来，所以换装期间旧装照常在画。
+载入和换装时，图集的像素在一个 Worker 里读：Worker 的代码随包内联，从 Blob URL 启动，宿主的打包工具不用找它，也不用为它做任何配置。
+
+- 这个 Worker 会按图集的 URL 再取一次图集，取时优先用缓存。所以图集的 URL 应当不可变：一个 URL 永远对应同一个文件，比如按内容寻址。
+- 再取到的图和页面上的 `<img>` 尺寸不一样时，就退回页面上读，这条路较慢，结果照旧。
+- 不要让 CDN 按 `Accept` 头给同一个 URL 换格式：`<img>` 和 `fetch` 发的 `Accept` 不同，可能拿到两种格式。尺寸不同时会退回页面上读；尺寸相同、格式不同（比如有损的 WebP 和 PNG）时查不出来，读到的像素会和 `<img>` 的略有不同。
+- 页面的 Content Security Policy 要在 `worker-src` 里允许 `blob:`，并在 `connect-src` 里允许图集所在的源。
+- 不允许时不抛错，退回页面上读；浏览器仍会在控制台记一条 CSP 违规，每个页面只试一次。
+- 浏览器没有 Worker / `OffscreenCanvas` / `createImageBitmap` 时，也在页面上读。
+- 在 Chromium 里，图集先解码好：`<img>` 先 `decode()`，纹理从再取到的字节解码出的位图上传，解码不占主线程。
+- 别的浏览器照旧从 `<img>` 上传，在画的时候解码。实测 WebKit 和 Firefox 里从位图上传得到的纹理字节不同；WebKit 里先 `decode()` 过的 `<img>` 上传得到的字节也不同。
+
+两种情况下，加载的其余工作都会切成短段，段与段之间把主线程让出来，所以换装期间旧装照常在画。有一个例外：半身形象的 3D 手臂仍在换装的最后一步一次做完，这时页面会停住一下。
+
+`replaceLivePackage` / `loadAtlas` 换上新装后 resolve。被下一次调用或 `dispose()` 顶替时 reject，错误的 `name` 是 `AbortError`，不论停在哪一步。
 
 没有写 `engines`：包不在 Node 里运行，Node 只经宿主的打包工具碰到它，版本要求随那个工具。
 

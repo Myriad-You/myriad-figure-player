@@ -62,12 +62,15 @@ export class FigurePlayer {
     this.stage.resize(cssWidth, cssHeight, devicePixelRatio)
   }
 
-  /** Another outfit; the last one keeps drawing until it is ready, and stays if it fails. */
+  /**
+   * Another outfit; the last one keeps drawing until it is ready, and stays if it fails. Resolves once it is taken;
+   * one overtaken by the next call or by dispose() rejects with an error named AbortError.
+   */
   replaceLivePackage(playback: Anime25DPlaybackDocument, rigManifest: MeropeRigManifest | undefined, atlasUrl: string): Promise<void> {
     return this.stage.replaceLivePackage(playback, rigManifest, atlasUrl)
   }
 
-  /** The atlas of the package the player was made with. */
+  /** The atlas of the package the player was made with; settles as replaceLivePackage does. */
   loadAtlas(url: string): Promise<void> {
     return this.stage.loadAtlas(url)
   }
