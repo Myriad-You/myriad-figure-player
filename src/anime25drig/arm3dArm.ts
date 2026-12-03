@@ -42,6 +42,24 @@ interface GestureTextures {
   groundClip: Arm3DBound['groundClip']
 }
 
+/**
+ * A gesture's pictures, held from working out its arm until each is laid on the GPU as it is taken in, and let go
+ * there (one taken in is made only once the arms shown are gone, so all of these wait for that).
+ */
+interface Kept {
+  drawn?: Uint8ClampedArray
+  whole?: Uint8ClampedArray
+  /** The arm layers drawn over the portrait: its picture at rest, and its mask, are made from them as it is taken in. */
+  arm?: Uint8ClampedArray
+  cap?: Uint8ClampedArray | null
+  key?: Uint8ClampedArray
+  hand?: Uint8ClampedArray
+  body?: Uint8ClampedArray
+  full?: CroppedLayerPixels | null
+  alone?: ReturnType<typeof arm3DUpperArmAlone> | null
+  ground?: { pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null
+}
+
 /** A figure's gesture waiting for the one sleeve they all wear, baked from all their pictures. */
 interface Waiting {
   lead: boolean
@@ -273,6 +291,8 @@ export class Arm3DSide {
       if (layer.source.role !== 'arm-variant' || !model || layer.source.side !== bases[0]?.source.side) continue
       const pixels = read(layer.source)
       if (!pixels) continue
+      const size = { width: pixels.width, height: pixels.height }
+      const kept: Kept = { drawn: pixels.pixels }
       yield
       const own = arm3DShape(model, layer.source.x, layer.source.y)
       // (A bust's is its own as its picture draws it: one arm of its gestures by turning from one's into another's.)
@@ -318,18 +338,23 @@ export class Arm3DSide {
       rect.h = Math.max(1, Math.min(canvas.height, Math.ceil(y1 + pad)) - rect.y)
       const whole = yield* composeArm3DPictureSteps(from, still.map(asSource), rect)
       const armOnly = yield* composeArm3DPictureSteps(from, [...bases, ...this.pieces].map(asSource), rect)
-      // The portrait's arm as it hangs, laid under the modelled one at rest: the tube falls short of a sleeve drawn
-      // wider (its mouth flaring off the picture's foot), and the arm layer itself is hidden.
-      // Below the elbow only, come in across it: above, the tube is the arm, its top fading into the body under it.
-      const restPixels = new Uint8ClampedArray(armOnly.pixels)
+      const mask = { width: armOnly.width, height: armOnly.height }
+      kept.whole = whole.pixels
+      kept.arm = armOnly.pixels
       const elbowY = hanging.e[1] - rect.y
       const across = 0.2 * shape.upper
-      for (let ry = 0; ry < armOnly.height; ry += 1) {
-        const k = smoothstep(elbowY - across, elbowY, (ry + 0.5) * rect.h / armOnly.height)
-        for (let rx = 0; rx < armOnly.width; rx += 1) restPixels[(ry * armOnly.width + rx) * 4 + 3] *= k
-      }
       const tex = {} as GestureTextures
-      making.push(() => { tex.restArm = view.picture({ pixels: restPixels, width: armOnly.width, height: armOnly.height }) })
+      making.push(() => {
+        // The portrait's arm as it hangs, laid under the modelled one at rest: the tube falls short of a sleeve drawn
+        // wider (its mouth flaring off the picture's foot), and the arm layer itself is hidden.
+        // Below the elbow only, come in across it: above, the tube is the arm, its top fading into the body under it.
+        const restPixels = new Uint8ClampedArray(kept.arm!)
+        for (let ry = 0; ry < mask.height; ry += 1) {
+          const k = smoothstep(elbowY - across, elbowY, (ry + 0.5) * rect.h / mask.height)
+          for (let rx = 0; rx < mask.width; rx += 1) restPixels[(ry * mask.width + rx) * 4 + 3] *= k
+        }
+        tex.restArm = view.picture({ pixels: restPixels, ...mask })
+      })
       yield
       // A figure's sleeve wears the arm layer's own drawing: the portrait's over it would take in what hangs in front
       // of the arm (a cape's hem at the elbow), and the lifted arm would carry that off with it, a piece of the cape on the sleeve.
@@ -337,19 +362,13 @@ export class Arm3DSide {
       // pauldron, an epaulette: the arm's skin under one would come out on top of it), nor the pieces the arm carries.
       const capPixels = shape.restFore !== undefined ? (yield* composeArm3DPictureSteps(from, bases.map(asSource), rect)).pixels : null
       const capDrawn = capPixels?.slice()
-      for (let i = 0; i < whole.pixels.length; i += 4) {
-        const drawn = armOnly.pixels[i + 3] >= 128
-        if (capPixels) {
+      if (capPixels) {
+        for (let i = 0; i < whole.pixels.length; i += 4) {
           const off = Math.abs(whole.pixels[i] - capPixels[i]) + Math.abs(whole.pixels[i + 1] - capPixels[i + 1]) + Math.abs(whole.pixels[i + 2] - capPixels[i + 2])
           capPixels[i + 3] = capPixels[i + 3] >= 128 && off < 48 ? 255 : 0
           // (Off it the portrait's colour, as the arm's own picture below: its edge is not drawn toward black.)
           if (capPixels[i + 3] === 0) capPixels.set([whole.pixels[i], whole.pixels[i + 1], whole.pixels[i + 2]], i)
         }
-        // (Off the arm the portrait's colour still: a sample across the arm's edge is not drawn toward black.)
-        if (!standing || !drawn) armOnly.pixels.set([whole.pixels[i], whole.pixels[i + 1], whole.pixels[i + 2]], i)
-        armOnly.pixels[i + 3] = drawn ? 255 : 0
-      }
-      if (capPixels) {
         const k = armOnly.width / rect.w
         // (An arm of more than one look has no picture of its own to take it from: no cap.)
         const bare = standing && arm3DShoulderIsBare(capPixels, armOnly.width, armOnly.height, (hanging.s[0] - rect.x) * k, (hanging.s[1] - rect.y) * k, arm3DCapReach(shape) * k)
@@ -372,7 +391,7 @@ export class Arm3DSide {
           arm3DKeepWhole(capPixels, armOnly.width, armOnly.height, 0.02)
         }
       }
-      const size = { width: pixels.width, height: pixels.height }
+      kept.cap = capPixels
       const atLayer = function* (of: readonly Anime25DGpuLayer[], blur = 0): Steps<Uint8ClampedArray> {
         return (yield* composeArm3DPictureSteps(from, of.map(asSource), layer.source, size, blur)).pixels
       }
@@ -384,14 +403,30 @@ export class Arm3DSide {
         // About where the portrait's arm lies: its rim, the gesture's arm drawn beside it on the ground, is not body.
         near: yield* atLayer(bases, 4 * px * pixels.width / layer.source.w),
       }, standing)
-      const toLayer = (x: number, y: number): [number, number] => [(x - layer.source.x) / layer.source.w * pixels.width, (y - layer.source.y) / layer.source.h * pixels.height]
+      kept.key = split.arm
+      kept.hand = split.hand
+      kept.body = split.body
+      const toLayer = (x: number, y: number): [number, number] => [(x - layer.source.x) / layer.source.w * size.width, (y - layer.source.y) / layer.source.h * size.height]
       const share = (r: { x: number; y: number; w: number; h: number }): [number, number, number, number] => [r.x / canvas.width, r.y / canvas.height, r.w / canvas.width, r.h / canvas.height]
       const layerRect = share(layer.source)
       making.push(() => {
-        tex.whole = view.picture(whole, false)
-        tex.armMask = view.picture(armOnly, true)
-        tex.cap = capPixels ? view.picture({ pixels: capPixels, width: armOnly.width, height: armOnly.height }, true) : undefined
-        tex.key = view.picture({ pixels: split.arm, width: pixels.width, height: pixels.height }, false)
+        const portrait = kept.whole!
+        const arms = kept.arm!
+        for (let i = 0; i < portrait.length; i += 4) {
+          const drawn = arms[i + 3] >= 128
+          // (Off the arm the portrait's colour still: a sample across the arm's edge is not drawn toward black.)
+          if (!standing || !drawn) {
+            arms[i] = portrait[i]
+            arms[i + 1] = portrait[i + 1]
+            arms[i + 2] = portrait[i + 2]
+          }
+          arms[i + 3] = drawn ? 255 : 0
+        }
+        tex.whole = view.picture({ pixels: portrait, ...mask }, false)
+        tex.armMask = view.picture({ pixels: arms, ...mask }, true)
+        tex.cap = kept.cap ? view.picture({ pixels: kept.cap, ...mask }, true) : undefined
+        tex.key = view.picture({ pixels: kept.key!, ...size }, false)
+        kept.whole = kept.arm = kept.cap = kept.key = undefined
       })
       yield
       // A bust's lifted upper sleeve is the gesture's drawing of it only where that shows it: under a forearm folded
@@ -417,12 +452,14 @@ export class Arm3DSide {
       // A wave's forearm swings off the drawing; the others' is held where drawn.
       yield
       const alone = laid ? arm3DUpperArmAlone(pixels.pixels, portraitHere, yield* atLayer(this.front), pixels.width, pixels.height, model, pixels.width / layer.source.w, split.portraitArm, layer.source.armVariant!.gesture !== 'wave') : null
-      const piece = (of: Uint8ClampedArray | null | undefined) => of ? view.picture({ pixels: of, width: pixels.width, height: pixels.height }) : null
+      kept.alone = alone
+      const piece = (of: Uint8ClampedArray | null | undefined) => of ? view.picture({ pixels: of, ...size }) : null
       making.push(() => {
-        tex.held = piece(alone?.over)
-        tex.heldBeside = piece(alone?.beside)
-        tex.heldFore = piece(alone?.fore)
-        tex.heldForeFront = piece(alone?.foreFront)
+        tex.held = piece(kept.alone?.over)
+        tex.heldBeside = piece(kept.alone?.beside)
+        tex.heldFore = piece(kept.alone?.fore)
+        tex.heldForeFront = piece(kept.alone?.foreFront)
+        kept.alone = undefined
       })
       yield
       const R = model.radius
@@ -436,10 +473,13 @@ export class Arm3DSide {
           return (yield* composeArm3DPictureSteps(from, still.map(asSource), r, undefined, 3)).pixels
         },
       ))
+      kept.ground = ground
       making.push(() => {
-        tex.groundClip = ground
-          ? { texture: view.picture({ pixels: ground.pixels, width: ground.rect.w, height: ground.rect.h }, false), rect: [ground.rect.x, ground.rect.y, ground.rect.w, ground.rect.h] as [number, number, number, number] }
+        const clip = kept.ground
+        tex.groundClip = clip
+          ? { texture: view.picture({ pixels: clip.pixels, width: clip.rect.w, height: clip.rect.h }, false), rect: [clip.rect.x, clip.rect.y, clip.rect.w, clip.rect.h] as [number, number, number, number] }
           : null
+        kept.ground = undefined
       })
       yield
       const hangMesh = arm3DSleeveMesh(shape, hanging, 1, px)
@@ -452,7 +492,7 @@ export class Arm3DSide {
       const dy = raised.hand[0][1] - shape.hand[0][1]
       const onLayer = (x: number, y: number): [number, number] => {
         const [lx, ly] = toLayer(x - dx, y - dy)
-        return [lx / pixels.width, ly / pixels.height]
+        return [lx / size.width, ly / size.height]
       }
       const [handPic, handWt] = arm3DProject(arm3DHandMesh(shape, raised, palm), onLayer)
       // The wrist (a bare forearm) wears the drawn skin too: the gesture's raised, the portrait's hanging.
@@ -465,7 +505,8 @@ export class Arm3DSide {
       const order = layers.indexOf(layer)
       // (A bust's sleeve is lined as dark as its own picture lines its arm.)
       const ink = laid ? ARM3D_INK : arm3DInk(split.arm, pixels.width, pixels.height)
-      const wholeHand = this.wholeHand(layers, layer, read)
+      const { pixels: full, fullMap } = this.wholeHand(layers, layer, read)
+      kept.full = full
       yield
       const made = (sleeve: WebGLTexture, lifted: WebGLTexture | undefined, wristTone: Arm3DBound['wristTone'], elbow?: WebGLTexture) => {
       const bound: Arm3DBound = {
@@ -473,11 +514,11 @@ export class Arm3DSide {
         px,
         sleeve,
         lifted,
-        hand: view.picture({ pixels: split.hand, width: pixels.width, height: pixels.height }),
-        drawn: view.picture(pixels),
+        hand: view.picture({ pixels: kept.hand!, ...size }),
+        drawn: view.picture({ pixels: kept.drawn!, ...size }),
         // (A bust's too: its modelled fingers leave a curled hand's palm open, the body showing through a fist.)
-        full: wholeHand.pixels ? view.picture(wholeHand.pixels) : null,
-        fullMap: wholeHand.fullMap,
+        full: kept.full ? view.picture(kept.full) : null,
+        fullMap,
         armMask: tex.armMask,
         cap: tex.cap,
         maskRect: share(rect),
@@ -502,6 +543,7 @@ export class Arm3DSide {
         groundClip: tex.groundClip,
         restArm: { texture: tex.restArm, rect: [rect.x, rect.y, rect.w, rect.h], at: armPoints(hanging) },
       }
+      kept.hand = kept.drawn = kept.full = undefined
       // The body the portrait's arm leaves bare: drawn in the arm's place.
       this.gestures.push({ layer, gesture: layer.source.armVariant!.gesture, bound, motion, touch: this.touchOf(layers, shape), order, near: 0, exact: 0, cuff: shape.cuff, own: { radius: [...shape.radius], restEnd: shape.restEnd, ink } })
       }
@@ -526,7 +568,8 @@ export class Arm3DSide {
         })())
       }
       making.push(() => {
-        layer.ownTexture = createBodyTexture(gl, split.body, pixels.width, pixels.height)
+        layer.ownTexture = createBodyTexture(gl, kept.body!, size.width, size.height)
+        kept.body = undefined
         layer.follows = true
         this.given.push(layer)
       })
