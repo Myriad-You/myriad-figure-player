@@ -359,61 +359,49 @@ export function clothCuffMouth(px: Uint8Array, w: number, h: number): void {
  * the picture saw the sleeve's side, its outline, and carried round the unseen side it would stand as a dark wedge.
  */
 export function ringFill(px: Uint8Array, w: number, h: number, inset = 0): void {
-  const rowHas = Array.from({ length: h }, () => false)
-  const near = new Int32Array(w)
-  const dist = new Int32Array(w)
+  for (const _ of ringFillSteps(px, w, h, inset));
+}
+
+/**
+ * `ringFill` a band of rows at a time: it yields after each, so a caller may give the page a frame between them.
+ * A row is taken as its written texels: each unwritten one lies in the gap between two of them round the ring and
+ * takes the nearer, the one before it where both are as near.
+ */
+export function* ringFillSteps(px: Uint8Array, w: number, h: number, inset = 0, band = 128): Generator<void, void, void> {
+  const rowHas = new Uint8Array(h)
+  const written = new Int32Array(w)
+  // Of each written texel, how many written ones run on from it (itself too) each way round, at most w.
   const ahead = new Int32Array(w)
   const behind = new Int32Array(w)
+  const half = w / 2
   for (let y = 0; y < h; y += 1) {
+    if (y > 0 && y % band === 0) yield
     const row = y * w * 4
-    near.fill(-1)
-    dist.fill(1 << 30)
-    let any = false
+    let n = 0
     for (let x = 0; x < w; x += 1) {
-      if (px[row + x * 4 + 3] > 0) {
-        near[x] = x
-        dist[x] = 0
-        any = true
-      }
+      if (px[row + x * 4 + 3] > 0) written[n++] = x
     }
-    if (!any) continue
-    rowHas[y] = true
-    // Twice round each way, so the nearest written texel is found across the seam too.
-    for (let pass = 0; pass < 2; pass += 1) {
-      for (let k = 1; k < 2 * w; k += 1) {
-        const x = k % w
-        const p = (k - 1) % w
-        if (near[p] >= 0 && dist[p] + 1 < dist[x]) {
-          near[x] = near[p]
-          dist[x] = dist[p] + 1
-        }
+    if (n === 0) continue
+    rowHas[y] = 1
+    if (n === w) continue
+    if (inset > 0) runsOf(written, n, w, ahead, behind)
+    for (let g = 0; g < n; g += 1) {
+      const before = written[g]
+      const after = written[g + 1 < n ? g + 1 : 0]
+      // The gap after `before`, round to `after` (all the rest of the ring where it is the only one).
+      const gap = (after - before - 1 + w) % w
+      for (let k = 1; k <= gap; k += 1) {
+        const x = before + k < w ? before + k : before + k - w
+        const near = k <= gap + 1 - k ? before : after
+        const toward = (near - x + w) % w <= half ? 1 : -1
+        const run = inset > 0 ? (toward > 0 ? ahead : behind)[near] : 1
+        const s = row + ((near + toward * Math.min(inset, (run - 1) >> 1) + w) % w) * 4
+        const d = row + x * 4
+        px[d] = px[s]
+        px[d + 1] = px[s + 1]
+        px[d + 2] = px[s + 2]
+        px[d + 3] = 255
       }
-      for (let k = 2 * w - 2; k >= 0; k -= 1) {
-        const x = k % w
-        const p = (k + 1) % w
-        if (near[p] >= 0 && dist[p] + 1 < dist[x]) {
-          near[x] = near[p]
-          dist[x] = dist[p] + 1
-        }
-      }
-    }
-    // Each written texel's run on from it, each way (twice round, across the seam).
-    if (inset > 0) {
-      ahead.fill(0)
-      behind.fill(0)
-      for (let k = 2 * w - 1; k >= 0; k -= 1) ahead[k % w] = dist[k % w] === 0 ? Math.min(w, 1 + ahead[(k + 1) % w]) : 0
-      for (let k = 0; k < 2 * w; k += 1) behind[k % w] = dist[k % w] === 0 ? Math.min(w, 1 + behind[(k + w - 1) % w]) : 0
-    }
-    for (let x = 0; x < w; x += 1) {
-      if (dist[x] === 0) continue
-      const toward = (near[x] - x + w) % w <= w / 2 ? 1 : -1
-      const run = inset > 0 ? (toward > 0 ? ahead : behind)[near[x]] : 1
-      const s = row + ((near[x] + toward * Math.min(inset, (run - 1) >> 1) + w) % w) * 4
-      const d = row + x * 4
-      px[d] = px[s]
-      px[d + 1] = px[s + 1]
-      px[d + 2] = px[s + 2]
-      px[d + 3] = 255
     }
   }
   for (let y = 0; y < h; y += 1) {
@@ -428,6 +416,31 @@ export function ringFill(px: Uint8Array, w: number, h: number, inset = 0): void 
 }
 
 /**
+ * Of a row's `n` written texels (`written`, ascending; not all of the ring), each one's run of written texels on from
+ * it each way, itself counted. A run from texel w - 1 goes on round the seam into one from texel 0.
+ */
+function runsOf(written: Int32Array, n: number, w: number, ahead: Int32Array, behind: Int32Array): void {
+  let first = 0
+  while (first + 1 < n && written[first + 1] === written[first] + 1) first += 1
+  let last = n - 1
+  while (last > 0 && written[last - 1] === written[last] - 1) last -= 1
+  // Joined across the seam: the run ending at w - 1 and the one starting at 0 (two runs, the row not all written).
+  const joined = written[0] === 0 && written[n - 1] === w - 1
+  const lengthFirst = first + 1
+  const lengthLast = n - last
+  let g = 0
+  while (g < n) {
+    let end = g
+    while (end + 1 < n && written[end + 1] === written[end] + 1) end += 1
+    for (let k = g; k <= end; k += 1) {
+      ahead[written[k]] = end - k + 1 + (joined && g === last ? lengthFirst : 0)
+      behind[written[k]] = k - g + 1 + (joined && g === 0 ? lengthLast : 0)
+    }
+    g = end + 1
+  }
+}
+
+/**
  * A texture's unwritten texels (alpha 0) made the written ones' colours spread smoothly into them (round the ring
  * across the seam; `w` and `h` powers of two): each takes the average of what is written near it, from as far as it
  * takes to find any. For the elbow's own pieces, most of which no drawing shows: the nearest written texel carried
@@ -435,7 +448,7 @@ export function ringFill(px: Uint8Array, w: number, h: number, inset = 0): void 
  */
 export function spreadFill(px: Uint8Array, w: number, h: number): void {
   if ((w & (w - 1)) !== 0 || (h & (h - 1)) !== 0) throw new Error('spreadFill: a power of two each way')
-  interface Level { w: number; h: number; c: Float32Array; a: Float32Array }
+  type Level = FillLevel
   const levels: Level[] = [{ w, h, c: new Float32Array(w * h * 3), a: new Float32Array(w * h) }]
   for (let i = 0; i < w * h; i += 1) {
     if (px[i * 4 + 3] === 0) continue
@@ -449,10 +462,12 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
     for (let y = 0; y < to.h; y += 1) {
       for (let x = 0; x < to.w; x += 1) {
         const o = y * to.w + x
-        for (const i of [2 * y * from.w + 2 * x, 2 * y * from.w + 2 * x + 1, (2 * y + 1) * from.w + 2 * x, (2 * y + 1) * from.w + 2 * x + 1]) {
-          to.a[o] += from.a[i] / 4
-          for (let k = 0; k < 3; k += 1) to.c[o * 3 + k] += from.c[i * 3 + k] / 4
-        }
+        const top = 2 * y * from.w + 2 * x
+        const under = (2 * y + 1) * from.w + 2 * x
+        sumQuarter(to, o, from, top)
+        sumQuarter(to, o, from, top + 1)
+        sumQuarter(to, o, from, under)
+        sumQuarter(to, o, from, under + 1)
       }
     }
     levels.push(to)
@@ -480,16 +495,16 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
         const x0 = ((Math.floor(fx) % from.w) + from.w) % from.w
         const x1 = (x0 + 1) % from.w
         const tx = fx - Math.floor(fx)
-        let a = 0
-        const c = [0, 0, 0]
-        for (const [i, wt] of [[y0 * from.w + x0, (1 - tx) * (1 - ty)], [y0 * from.w + x1, tx * (1 - ty)], [y1 * from.w + x0, (1 - tx) * ty], [y1 * from.w + x1, tx * ty]] as const) {
-          a += from.a[i] * wt
-          for (let k = 0; k < 3; k += 1) c[k] += from.c[i * 3 + k] * wt
-        }
+        const between = [0, 0, 0, 0]
+        weigh(between, from, y0 * from.w + x0, (1 - tx) * (1 - ty))
+        weigh(between, from, y0 * from.w + x1, tx * (1 - ty))
+        weigh(between, from, y1 * from.w + x0, (1 - tx) * ty)
+        weigh(between, from, y1 * from.w + x1, tx * ty)
+        const a = between[3]
         if (a <= 0) continue
         // (The level above is whole by now: all of what is lacking here comes from it.)
         const lack = 1 - to.a[o]
-        for (let k = 0; k < 3; k += 1) to.c[o * 3 + k] += c[k] / a * lack
+        for (let k = 0; k < 3; k += 1) to.c[o * 3 + k] += between[k] / a * lack
         to.a[o] = 1
       }
     }
@@ -500,6 +515,20 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
     for (let k = 0; k < 3; k += 1) px[i * 4 + k] = Math.round(c[i * 3 + k])
     px[i * 4 + 3] = 255
   }
+}
+
+interface FillLevel { w: number; h: number; c: Float32Array; a: Float32Array }
+
+/** A quarter of texel `i` of `from` added to texel `o` of `to`. */
+function sumQuarter(to: FillLevel, o: number, from: FillLevel, i: number): void {
+  to.a[o] += from.a[i] / 4
+  for (let k = 0; k < 3; k += 1) to.c[o * 3 + k] += from.c[i * 3 + k] / 4
+}
+
+/** Texel `i` of `level` at `weight` added to `into` (rgb, then how much of it is written). */
+function weigh(into: number[], level: FillLevel, i: number, weight: number): void {
+  into[3] += level.a[i] * weight
+  for (let k = 0; k < 3; k += 1) into[k] += level.c[i * 3 + k] * weight
 }
 
 /** Where each vertex of the hand lies in its picture, and how squarely the picture saw it (less over the tips). */
@@ -622,10 +651,25 @@ export const ARM3D_INK = 0.4
  */
 export function arm3DInk(arm: Uint8ClampedArray, width: number, height: number): number {
   const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && arm[(y * width + x) * 4 + 3] > 250
+  // Eight points round each ring, worked out once per radius.
+  const rings = new Map<number, Float64Array>()
+  const ringOf = (r: number) => {
+    let ring = rings.get(r)
+    if (!ring) {
+      ring = new Float64Array(16)
+      for (let k = 0; k < 8; k += 1) {
+        const a = k * Math.PI / 4
+        ring[k * 2] = Math.cos(a) * r
+        ring[k * 2 + 1] = Math.sin(a) * r
+      }
+      rings.set(r, ring)
+    }
+    return ring
+  }
   const ringed = (x: number, y: number, r: number) => {
+    const ring = ringOf(r)
     for (let k = 0; k < 8; k += 1) {
-      const a = k * Math.PI / 4
-      if (!solid(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r))) return false
+      if (!solid(Math.round(x + ring[k * 2]), Math.round(y + ring[k * 2 + 1]))) return false
     }
     return true
   }
