@@ -1,6 +1,7 @@
 import type { MeropeRigManifest } from '../rig/types'
 import type { Anime25DArmAim } from './arm3dReach'
 import type { Anime25DArmSide } from './armVariantPresenter'
+import type { AtlasReads } from './atlasReads'
 import type { Anime25DClosedEyePresentation } from './closedEyePresentation'
 import type { CollarClipMesh } from './collarRuntime'
 import type { DrawnFrame } from './drawnFrame'
@@ -24,6 +25,7 @@ import type { TouchAtlas, TouchPaintLayer, VisibleTouchHit } from './touchVisibi
 import type { Anime25DPlayback, Anime25DPlaybackDocument } from './types'
 import { FigureError } from '../errors'
 import { Anime25DArmVariants } from './armVariantPresenter'
+import { AtlasReader } from './atlasReads'
 import { Anime25DBodyFrames } from './bodyFrames'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from './collarRuntime'
 import { drawFrame } from './drawnFrame'
@@ -36,13 +38,14 @@ import { Anime25DFrameCostTelemetry, createAnime25DFrameWork } from './performan
 import { describeAnime25DPlayback } from './playerDebug'
 import { inspectAnime25DFrame } from './playerInspection'
 import { releaseCompiledGpu, touchLayersFor } from './playerPackage'
-import { measurePackage, prepareSwap, releaseSwap } from './playerSwap'
+import { measurePackage, prepareSwapSteps, releaseSwap } from './playerSwap'
 import { bindPoseCorrections, isPoseCorrections } from './poseCorrections'
 import { Anime25DPoseInertia } from './poseInertia'
 import { PosePresenter } from './posePresenter'
 import { createAnime25DRendererBindings, disposeAnime25DRendererBindings } from './renderer'
 import { resolveAnime25DRenderSurface, shouldApplyAnime25DResize } from './runtimePolicy'
 import { SpinnerSticker } from './spinnerSticker'
+import { abortError, runStepsSliced } from './steps'
 import { touchPointInView } from './touchHitTest'
 import { hitTestVisibleTouch } from './touchVisibility'
 import { compileProgram, loadImage } from './webglRuntime'
@@ -102,6 +105,8 @@ export class Anime25DStage<Measured = unknown> {
   private collarClip: CollarClipMesh | null = null
   private disposed = false
   private atlasAbort: AbortController | null = null
+  /** Reads a next outfit's atlas off the page's thread. */
+  private readonly atlasReader = new AtlasReader()
   /** Per-frame inputs every layer's deformation reads; refilled, never reallocated. */
   private readonly layerContext: LayerDeformationContext
 
@@ -169,6 +174,11 @@ export class Anime25DStage<Measured = unknown> {
    * everything that can fail it is measured and made on the GPU first, touching nothing on screen, and only then taken
    * in one step that cannot fail. Its modelled arms are made in that step, the last one's gone; should they not be, its
    * gestures are raised flat.
+   *
+   * The making is cut into short slices with the page let go between them, so frames go on being drawn meanwhile;
+   * the atlas's pixels it looks at are read in a worker (AtlasReader). A swap that another swap or dispose() overtakes
+   * stops at its next slice, releases what it made, and rejects with an AbortError, whatever step it was in; it
+   * resolves only once its outfit is taken.
    */
   async replaceLivePackage(
     playback: Anime25DPlaybackDocument,
@@ -178,13 +188,26 @@ export class Anime25DStage<Measured = unknown> {
     const held = readAnime25DPlayback(playback)
     this.atlasAbort?.abort()
     const atlasAbort = new AbortController()
+    const { signal } = atlasAbort
     this.atlasAbort = atlasAbort
-    const image = await loadImage(atlasUrl, atlasAbort.signal)
-    if (this.disposed || atlasAbort.signal.aborted) return
-    const next = prepareSwap(this.parts, held, rigManifest, image)
-    if (this.disposed || atlasAbort.signal.aborted) {
+    const stopped = () => this.disposed || signal.aborted
+    const image = await loadImage(atlasUrl, signal)
+    if (stopped()) throw abortError(signal)
+    let next: PreparedSwap<Measured>
+    let reads: AtlasReads | null = null
+    try {
+      reads = await this.atlasReader.read(image, atlasUrl, held.layers, signal)
+      if (stopped()) throw abortError(signal)
+      next = await runStepsSliced(prepareSwapSteps(this.parts, held, rigManifest, image, reads), { signal })
+    } catch (error) {
+      // Stopped, it rejects with the stop, whatever step it was in.
+      throw stopped() ? abortError(signal) : error
+    } finally {
+      reads?.release()
+    }
+    if (stopped()) {
       releaseSwap(this.parts, next)
-      return
+      throw abortError(signal)
     }
     this.commitSwap(next)
   }
@@ -436,6 +459,7 @@ export class Anime25DStage<Measured = unknown> {
     this.disposed = true
     this.atlasAbort?.abort()
     this.atlasAbort = null
+    this.atlasReader.dispose()
     this.armVariants.dispose()
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)
     this.face.dispose()

@@ -1,6 +1,8 @@
+import type { Steps } from './steps'
 import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from './types'
 import type { CroppedLayerPixels } from './webglRuntime'
 import { dilate, erode, maskInsideDistance } from './pixelMasks'
+import { runSteps } from './steps'
 
 type Box = Pick<Anime25DPlaybackLayer, 'x' | 'y' | 'w' | 'h'>
 
@@ -35,10 +37,20 @@ export function fillHiddenSkin(
   image: CroppedLayerPixels,
   covers: readonly SkinCover[],
 ): CroppedLayerPixels | null {
+  return runSteps(fillHiddenSkinSteps(face, image, covers))
+}
+
+/** fillHiddenSkin as Steps (steps.ts). */
+export function* fillHiddenSkinSteps(
+  face: Box,
+  image: CroppedLayerPixels,
+  covers: readonly SkinCover[],
+): Steps<CroppedLayerPixels | null> {
   const { width, height, pixels } = image
   if (width < 4 || height < 4 || pixels.length !== width * height * 4) return null
   const pixelX = face.w / width
   const covered = coveredBy(face, image, covers)
+  yield
   const hidden = new Uint8Array(width * height)
   let hiddenCount = 0
   for (let p = 0; p < width * height; p++) {
@@ -51,10 +63,12 @@ export function fillHiddenSkin(
   // What shows near what is hidden, clear of the drawing's own edge.
   const reach = Math.max(1, Math.round((NEAR * face.w) / pixelX))
   const nearHidden = dilate(hidden, width, height, reach)
+  yield
   const edge = Math.max(1, Math.round(4 / pixelX))
   const solid = new Uint8Array(width * height)
   for (let p = 0; p < width * height; p++) solid[p] = pixels[p * 4 + 3] > 250 ? 1 : 0
   const inner = erode(solid, width, height, edge)
+  yield
   const samples: number[] = []
   const lightness: number[] = []
   for (let p = 0; p < width * height; p++) {
@@ -66,15 +80,22 @@ export function fillHiddenSkin(
   const shadow = quantile(lightness, SHADOW_SHARE)
   const skin = samples.filter((_, i) => lightness[i] >= shadow)
   // A plane per channel over the face, clamped to what the skin there spans.
+  yield
   const field = [0, 1, 2].map((channel) => fitPlane(skin, pixels, channel, width, height))
+  yield
   const distance = maskInsideDistance(hidden, width, height)
+  yield
   const feather = Math.max(1, FEATHER / pixelX)
   const out = new Uint8ClampedArray(pixels)
+  const value = [0, 0, 0]
   for (let p = 0; p < width * height; p++) {
     if (!hidden[p]) continue
     const x = p % width
     const y = (p - x) / width
-    const value = field.map((plane) => Math.max(plane.low, Math.min(plane.high, plane.a + plane.b * x + plane.c * y)))
+    for (let channel = 0; channel < 3; channel++) {
+      const plane = field[channel]
+      value[channel] = Math.max(plane.low, Math.min(plane.high, plane.a + plane.b * x + plane.c * y))
+    }
     // The edge of what is hidden is where the hair's shadow is darkest: that goes all at once.
     const darker = pixels[p * 4] * 0.299 + pixels[p * 4 + 1] * 0.587 + pixels[p * 4 + 2] * 0.114 < value[0] * 0.299 + value[1] * 0.587 + value[2] * 0.114
     const weight = darker ? 1 : Math.min(1, distance[p] / feather)
@@ -228,7 +249,9 @@ function solve3(m: number[][], v: number[]): [number, number, number] {
   return [det(replace(0)) / d, det(replace(1)) / d, det(replace(2)) / d]
 }
 
+/** The value `share` of the way up `values` (all finite) in order. */
 function quantile(values: readonly number[], share: number): number {
-  const sorted = values.toSorted((left, right) => left - right)
+  // A typed array sorts by value without calling back for each comparison.
+  const sorted = Float64Array.from(values).sort()
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(share * sorted.length)))]
 }

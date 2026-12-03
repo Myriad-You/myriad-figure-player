@@ -331,27 +331,45 @@ export function anime25DArmsTouch(
 ): boolean {
   if (!firstImage || !secondImage) return false
   const cell = Math.max(1, reach)
-  const key = (x: number, y: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`
-  const occupied = new Set<string>()
-  eachOpaque(second, secondImage, (x, y) => occupied.add(key(x, y)))
+  // The cells the second drawing covers, as a grid over the box they lie in.
+  const cells: number[] = []
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  eachOpaque(second, secondImage, (x, y) => {
+    const cx = Math.floor(x / cell)
+    const cy = Math.floor(y / cell)
+    cells.push(cx, cy)
+    if (cx < x0) x0 = cx
+    if (cx > x1) x1 = cx
+    if (cy < y0) y0 = cy
+    if (cy > y1) y1 = cy
+  })
+  if (cells.length === 0) return false
+  const columns = x1 - x0 + 1
+  const occupied = new Uint8Array(columns * (y1 - y0 + 1))
+  for (let i = 0; i < cells.length; i += 2) occupied[(cells[i + 1] - y0) * columns + cells[i] - x0] = 1
+  const covered = (cx: number, cy: number) => cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1 && occupied[(cy - y0) * columns + cx - x0] === 1
   let contact = 0
   eachOpaque(first, firstImage, (x, y) => {
-    if (contact >= MIN_ARM_CONTACT) return
     const cx = Math.floor(x / cell)
     const cy = Math.floor(y / cell)
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
-        if (occupied.has(`${cx + dx},${cy + dy}`)) {
+        if (covered(cx + dx, cy + dy)) {
           contact++
-          return
+          return contact >= MIN_ARM_CONTACT
         }
       }
     }
+    return false
   })
   return contact >= MIN_ARM_CONTACT
 }
 
-function eachOpaque(layer: Layer, image: CroppedLayerPixels, visit: (x: number, y: number) => void): void {
+/** Visits each opaque pixel's centre on the canvas, until `visit` returns true. */
+function eachOpaque(layer: Layer, image: CroppedLayerPixels, visit: (x: number, y: number) => boolean | void): void {
   const { width, height, pixels } = image
   if (width < 1 || height < 1 || pixels.length !== width * height * 4) return
   const scaleX = layer.w / width
@@ -359,7 +377,7 @@ function eachOpaque(layer: Layer, image: CroppedLayerPixels, visit: (x: number, 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       if (pixels[(y * width + x) * 4 + 3] < OPAQUE) continue
-      visit(layer.x + (x + 0.5) * scaleX, layer.y + (y + 0.5) * scaleY)
+      if (visit(layer.x + (x + 0.5) * scaleX, layer.y + (y + 0.5) * scaleY) === true) return
     }
   }
 }

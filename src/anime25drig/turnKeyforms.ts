@@ -1,6 +1,8 @@
+import type { BoxIndex } from './boxIndex'
 import type { HeadTurn } from './headTurn'
 import type { Anime25DPlaybackLayer } from './types'
 import { everyItem } from '../rig/lists'
+import { indexBoxes } from './boxIndex'
 
 /**
  * A head turn drawn, not computed: as a 2D rigger keys a lattice at the full
@@ -337,7 +339,12 @@ interface LatticeCells {
   landed: Float64Array
   /** Bounds of each cell's landed corners: x0, y0, x1, y1 per cell. */
   bounds: Float64Array
+  /** The cells whose bounds may hold a point, without testing them all. */
+  index: BoxIndex
 }
+
+/** How far past its bounds a cell's landing is still looked for (latticeRoot). */
+const cellSlack = (x0: number, y0: number, x1: number, y1: number) => 1e-6 * (1 + x1 - x0 + y1 - y0)
 
 const FAR = 1e5
 
@@ -379,7 +386,18 @@ function latticeCells(lattice: Readonly<Anime25DTurnLattice>): LatticeCells {
       }
     }
   }
-  return { xs, ys, landed, bounds }
+  // Filed over where the box's own cells land; the ring's reach far past it, and are filed at its edges.
+  const extent: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (let j = 1; j < side - 2; j++) {
+    for (let i = 1; i < side - 2; i++) {
+      const b = (j * (side - 1) + i) * 4
+      extent[0] = Math.min(extent[0], bounds[b])
+      extent[1] = Math.min(extent[1], bounds[b + 1])
+      extent[2] = Math.max(extent[2], bounds[b + 2])
+      extent[3] = Math.max(extent[3], bounds[b + 3])
+    }
+  }
+  return { xs, ys, landed, bounds, index: indexBoxes(bounds, extent, side, cellSlack) }
 }
 
 /**
@@ -390,55 +408,59 @@ function latticeRoot(cells: LatticeCells, qx: number, qy: number, out: Float32Ar
   const { xs, ys, landed, bounds } = cells
   const side = xs.length
   let best = Infinity
-  for (let j = 0; j < side - 1; j++) {
-    for (let i = 0; i < side - 1; i++) {
-      const b = (j * (side - 1) + i) * 4
-      const slack = 1e-6 * (1 + bounds[b + 2] - bounds[b] + bounds[b + 3] - bounds[b + 1])
-      if (qx < bounds[b] - slack || qy < bounds[b + 1] - slack || qx > bounds[b + 2] + slack || qy > bounds[b + 3] + slack) continue
-      const a = (j * side + i) * 2
-      const r = a + 2
-      const d = a + side * 2
-      const c = d + 2
-      const ex = landed[r] - landed[a]
-      const ey = landed[r + 1] - landed[a + 1]
-      const fx = landed[d] - landed[a]
-      const fy = landed[d + 1] - landed[a + 1]
-      const gx = landed[a] - landed[r] + landed[c] - landed[d]
-      const gy = landed[a + 1] - landed[r + 1] + landed[c + 1] - landed[d + 1]
-      const hx = qx - landed[a]
-      const hy = qy - landed[a + 1]
-      // h = u·e + v·f + u·v·g, crossed with the cell's sides: k2·v² + k1·v + k0 = 0.
-      const k2 = gx * fy - gy * fx
-      const k1 = ex * fy - ey * fx + hx * gy - hy * gx
-      const k0 = hx * ey - hy * ex
-      const scale = Math.abs(k1) + Math.abs(k2) + Math.abs(k0)
-      if (scale === 0) continue
-      let roots: number[]
-      if (Math.abs(k2) <= 1e-12 * scale) {
-        if (Math.abs(k1) <= 1e-12 * scale) continue
-        roots = [-k0 / k1]
-      } else {
-        const disc = k1 * k1 - 4 * k0 * k2
-        if (disc < 0) continue
-        const w = Math.sqrt(disc)
-        roots = [(-k1 - w) / (2 * k2), (-k1 + w) / (2 * k2)]
-      }
-      for (const v of roots) {
-        if (!(v >= -1e-9 && v <= 1 + 1e-9)) continue
-        const sx = ex + gx * v
-        const sy = ey + gy * v
-        const along = sx * sx + sy * sy
-        if (along === 0) continue
-        const u = ((hx - fx * v) * sx + (hy - fy * v) * sy) / along
-        if (!(u >= -1e-9 && u <= 1 + 1e-9)) continue
-        const tx = xs[i] + (xs[i + 1] - xs[i]) * u
-        const ty = ys[j] + (ys[j + 1] - ys[j]) * v
-        const away = (tx - qx) ** 2 + (ty - qy) ** 2
-        if (away < best) {
-          best = away
-          out[0] = tx
-          out[1] = ty
-        }
+  // Cells in the order of the rows and columns, all of them or those that may hold the point.
+  const listed = cells.index.candidates(qx, qy)
+  const total = listed ? listed.length : (side - 1) * (side - 1)
+  for (let n = 0; n < total; n++) {
+    const k = listed ? listed[n] : n
+    const j = Math.floor(k / (side - 1))
+    const i = k - j * (side - 1)
+    const b = k * 4
+    const slack = cellSlack(bounds[b], bounds[b + 1], bounds[b + 2], bounds[b + 3])
+    if (qx < bounds[b] - slack || qy < bounds[b + 1] - slack || qx > bounds[b + 2] + slack || qy > bounds[b + 3] + slack) continue
+    const a = (j * side + i) * 2
+    const r = a + 2
+    const d = a + side * 2
+    const c = d + 2
+    const ex = landed[r] - landed[a]
+    const ey = landed[r + 1] - landed[a + 1]
+    const fx = landed[d] - landed[a]
+    const fy = landed[d + 1] - landed[a + 1]
+    const gx = landed[a] - landed[r] + landed[c] - landed[d]
+    const gy = landed[a + 1] - landed[r + 1] + landed[c + 1] - landed[d + 1]
+    const hx = qx - landed[a]
+    const hy = qy - landed[a + 1]
+    // h = u·e + v·f + u·v·g, crossed with the cell's sides: k2·v² + k1·v + k0 = 0.
+    const k2 = gx * fy - gy * fx
+    const k1 = ex * fy - ey * fx + hx * gy - hy * gx
+    const k0 = hx * ey - hy * ex
+    const scale = Math.abs(k1) + Math.abs(k2) + Math.abs(k0)
+    if (scale === 0) continue
+    let roots: number[]
+    if (Math.abs(k2) <= 1e-12 * scale) {
+      if (Math.abs(k1) <= 1e-12 * scale) continue
+      roots = [-k0 / k1]
+    } else {
+      const disc = k1 * k1 - 4 * k0 * k2
+      if (disc < 0) continue
+      const w = Math.sqrt(disc)
+      roots = [(-k1 - w) / (2 * k2), (-k1 + w) / (2 * k2)]
+    }
+    for (const v of roots) {
+      if (!(v >= -1e-9 && v <= 1 + 1e-9)) continue
+      const sx = ex + gx * v
+      const sy = ey + gy * v
+      const along = sx * sx + sy * sy
+      if (along === 0) continue
+      const u = ((hx - fx * v) * sx + (hy - fy * v) * sy) / along
+      if (!(u >= -1e-9 && u <= 1 + 1e-9)) continue
+      const tx = xs[i] + (xs[i + 1] - xs[i]) * u
+      const ty = ys[j] + (ys[j + 1] - ys[j]) * v
+      const away = (tx - qx) ** 2 + (ty - qy) ** 2
+      if (away < best) {
+        best = away
+        out[0] = tx
+        out[1] = ty
       }
     }
   }

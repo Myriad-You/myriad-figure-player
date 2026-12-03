@@ -1,0 +1,128 @@
+import type { FakePage } from './atlasReads.test-support'
+import type { Anime25DPlaybackDocument } from './types'
+import { readFileSync } from 'node:fs'
+import { resetCachedAtlasImagesForTests } from './webglRuntime'
+
+// A stage in Node: a WebGL2 context that keeps count of what is made, deleted and drawn; images that load at once;
+// and the conformance cases' package. Pixels are the fake page's (atlasReads.test-support).
+
+export interface GlLedger {
+  /** Of each kind of GL object (Buffer, Texture, …), how many are made and not deleted. */
+  live: Record<string, number>
+  draws: number
+}
+
+const SIZES = new Set(['MAX_TEXTURE_SIZE', 'MAX_RENDERBUFFER_SIZE', 'MAX_SAMPLES', 'MAX_VERTEX_ATTRIBS', 'MAX_TEXTURE_IMAGE_UNITS'])
+
+export function fakeGl(ledger: GlLedger, canvas: unknown): WebGL2RenderingContext {
+  const constants = new Map<string, number>()
+  const constant = (name: string) => {
+    if (!constants.has(name)) constants.set(name, constants.size + 1)
+    return constants.get(name)!
+  }
+  const nameOf = (value: unknown) => [...constants].find(([, v]) => v === value)?.[0] ?? ''
+  const methods = new Map<string, (...args: unknown[]) => unknown>()
+  const call = (name: string) => (...args: unknown[]): unknown => {
+    if (name.startsWith('create')) {
+      const kind = name.slice('create'.length)
+      ledger.live[kind] = (ledger.live[kind] ?? 0) + 1
+      return { kind }
+    }
+    if (name.startsWith('delete')) {
+      const object = args[0] as { kind?: string } | null
+      if (object?.kind) ledger.live[object.kind] = (ledger.live[object.kind] ?? 0) - 1
+      return undefined
+    }
+    if (name === 'drawElements' || name === 'drawArrays') ledger.draws++
+    if (name === 'getShaderParameter' || name === 'getProgramParameter') return true
+    if (name === 'checkFramebufferStatus') return constant('FRAMEBUFFER_COMPLETE')
+    if (name === 'getParameter') {
+      if (args[0] === constant('VIEWPORT')) return new Int32Array([0, 0, 300, 400])
+      return SIZES.has(nameOf(args[0])) ? 4096 : null
+    }
+    if (name === 'getUniformLocation') return {}
+    if (name === 'getAttribLocation' || name === 'getError') return 0
+    if (name === 'isContextLost') return false
+    return null
+  }
+  return new Proxy({ canvas, drawingBufferWidth: 300, drawingBufferHeight: 400 } as Record<string, unknown>, {
+    get(target, name) {
+      if (typeof name !== 'string' || name in target) return target[name as string]
+      if (/^[A-Z][A-Z0-9_]*$/.test(name)) return constant(name)
+      if (!methods.has(name)) methods.set(name, call(name))
+      return methods.get(name)
+    },
+  }) as unknown as WebGL2RenderingContext
+}
+
+/** A canvas with a counting WebGL2 context; installStagePage first, for its HTMLCanvasElement. */
+export function fakeCanvas(ledger: GlLedger): HTMLCanvasElement {
+  const canvas = new (globalThis.HTMLCanvasElement as unknown as new () => Record<string, unknown>)()
+  Object.assign(canvas, { width: 300, height: 150, style: {}, getContext: (kind: string) => (kind === 'webgl2' ? gl : null) })
+  const gl = fakeGl(ledger, canvas)
+  return canvas as unknown as HTMLCanvasElement
+}
+
+/** The conformance cases' smallest legal package. */
+export function conformancePackage(): Anime25DPlaybackDocument {
+  const cases = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8'))
+  return cases.packages.v7
+}
+
+/**
+ * Puts the fake page in place as the stage's globals: its document for reads on the page, Image, and (unless
+ * `onPageOnly`) its worker, bitmaps and fetch, so the stage reads its atlas in a worker. Returns what puts them back.
+ */
+export function installStagePage(page: FakePage, onPageOnly = false): () => void {
+  const restoreDocument = page.install()
+  const saved = new Map<string, PropertyDescriptor | undefined>()
+  const set = (name: string, value: unknown) => {
+    saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  }
+  const { width, height } = page.image
+  class FakeImage {
+    width = width
+    height = height
+    naturalWidth = width
+    naturalHeight = height
+    complete = false
+    crossOrigin = ''
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    get src() { return '' }
+    set src(url: string) {
+      if (!url) {
+        // As a browser empties it: no picture left to read.
+        if (this.complete) page.ledger.imagesEmptied++
+        this.width = this.height = this.naturalWidth = this.naturalHeight = 0
+        this.complete = false
+        return
+      }
+      this.complete = true
+      queueMicrotask(() => this.onload?.())
+    }
+
+    async decode() {}
+  }
+  set('Image', FakeImage)
+  set('HTMLCanvasElement', class {})
+  const scope = page.scope as unknown as Record<string, unknown>
+  for (const name of ['Worker', 'OffscreenCanvas', 'createImageBitmap', 'fetch']) set(name, onPageOnly ? undefined : scope[name])
+  const url = URL as unknown as Record<string, unknown>
+  const savedUrl = { create: url.createObjectURL, revoke: url.revokeObjectURL }
+  const scopeUrl = scope.URL as Record<string, unknown>
+  url.createObjectURL = scopeUrl.createObjectURL
+  url.revokeObjectURL = scopeUrl.revokeObjectURL
+  resetCachedAtlasImagesForTests()
+  return () => {
+    resetCachedAtlasImagesForTests()
+    url.createObjectURL = savedUrl.create
+    url.revokeObjectURL = savedUrl.revoke
+    for (const [name, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor)
+      else delete (globalThis as Record<string, unknown>)[name]
+    }
+    restoreDocument()
+  }
+}

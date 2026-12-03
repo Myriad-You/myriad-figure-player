@@ -1,5 +1,6 @@
 import type { MeropeRigManifest } from '../rig/types'
 import type { Anime25DArmVariants, ArmVariantBinding } from './armVariantPresenter'
+import type { AtlasReads } from './atlasReads'
 import type { BodyBinding } from './bodyBinding'
 import type { Anime25DBodyFrames } from './bodyFrames'
 import type { ContinuousMouthTexture } from './continuousMouthTexture'
@@ -8,12 +9,15 @@ import type { Anime25DDriving } from './driving'
 import type { Anime25DFaceFrames, FaceBinding } from './faceFrames'
 import type { Anime25DHandPose, Anime25DMotionEnvelopeProfile } from './motionEnvelope'
 import type { PreparedLivePackage } from './playerPackage'
+import type { Steps } from './steps'
 import type { Anime25DPlayback } from './types'
 import { sampleDizzyEyeTint } from '../expressionShapes/dizzyEye'
 import { resolveAnime25DLayerSemantics } from '../rig/anime25dLayerSemantics'
+import { readAtlasOnPage } from './atlasReads'
 import { deriveAnime25DMotionEnvelopeProfile } from './motionEnvelope'
-import { createContinuousMouth, prepareLivePackage, releaseCompiledGpu } from './playerPackage'
+import { createContinuousMouth, prepareLivePackageSteps, releaseCompiledGpu } from './playerPackage'
 import { isStandingFigure } from './standing'
+import { runSteps } from './steps'
 
 // An outfit swap in two halves: everything the next outfit needs is measured and made here, beside the live one
 // and touching nothing of it; the stage then takes it in a step that cannot fail. A swap that fails here leaves
@@ -84,17 +88,32 @@ export function prepareSwap<Measured>(
   rigManifest: MeropeRigManifest | undefined,
   image: HTMLImageElement,
 ): PreparedSwap<Measured> {
+  return runSteps(prepareSwapSteps(parts, playback, rigManifest, image, readAtlasOnPage(image)))
+}
+
+/** prepareSwap as Steps (steps.ts), reading the atlas's pixels through `reads`. */
+export function* prepareSwapSteps<Measured>(
+  parts: SwapParts<Measured>,
+  playback: Anime25DPlayback,
+  rigManifest: MeropeRigManifest | undefined,
+  image: HTMLImageElement,
+  reads: AtlasReads,
+): Steps<PreparedSwap<Measured>> {
   const { gl, program } = parts
-  const prepared = prepareLivePackage(gl, program, playback, rigManifest, image, parts.current)
+  const prepared = yield* prepareLivePackageSteps(gl, program, playback, rigManifest, image, parts.current, reads)
   const { resolved, compiled } = prepared
   let mouth: ContinuousMouthTexture | null = null
   try {
+    yield
     const state = measurePackage(parts, playback, rigManifest, {
       linked: compiled.armsLinked,
       touchingHead: compiled.handTouchesHead,
     })
+    yield
     const arms = parts.armVariants.measure(compiled.layers, resolved.pixelCanvas.height, { gl, atlas: image, canvasWidth: resolved.pixelCanvas.width, texture: prepared.texture ?? undefined, program })
-    mouth = createContinuousMouth(gl, resolved, image, compiled.layers)
+    yield
+    mouth = createContinuousMouth(gl, resolved, image, compiled.layers, reads)
+    yield
     parts.body.measureLayers(state.body, compiled.layers, compiled.headSilhouette ?? null, Boolean(playback.turnKeyforms))
     const shell = resolved.shellProfile
     const capabilities = parts.driving.measureCapabilities(rigManifest, {

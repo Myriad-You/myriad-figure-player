@@ -183,6 +183,9 @@ export interface CroppedLayerPixels {
   height: number
 }
 
+/** An atlas as it is uploaded: the image, or a bitmap of the same pixels decoded from the same bytes. */
+export type AtlasSource = HTMLImageElement | ImageBitmap
+
 export interface AtlasPixelPatch extends CroppedLayerPixels {
   x: number
   y: number
@@ -255,14 +258,24 @@ export function disposeIndexedDeformableMesh(
   if (mesh.vao) gl.deleteVertexArray(mesh.vao)
 }
 
+/** Where a layer's drawing lies in its atlas, in whole pixels: [x, y, width, height]. */
+export function layerCropRect(
+  atlas: Readonly<{ width: number; height: number }>,
+  source: Readonly<Pick<Anime25DPlaybackLayer, 'atlas'>>,
+): [number, number, number, number] {
+  return [
+    Math.max(0, Math.round(source.atlas.x * atlas.width)),
+    Math.max(0, Math.round(source.atlas.y * atlas.height)),
+    Math.max(1, Math.round(source.atlas.w * atlas.width)),
+    Math.max(1, Math.round(source.atlas.h * atlas.height)),
+  ]
+}
+
 export function readLayerPixels(
   atlas: HTMLImageElement,
   source: Anime25DPlaybackLayer,
 ): CroppedLayerPixels | null {
-  const sx = Math.max(0, Math.round(source.atlas.x * atlas.width))
-  const sy = Math.max(0, Math.round(source.atlas.y * atlas.height))
-  const sw = Math.max(1, Math.round(source.atlas.w * atlas.width))
-  const sh = Math.max(1, Math.round(source.atlas.h * atlas.height))
+  const [sx, sy, sw, sh] = layerCropRect(atlas, source)
   const crop = document.createElement('canvas')
   crop.width = sw
   crop.height = sh
@@ -307,7 +320,7 @@ export function anime25DAtlasMaxLod(gutterPx: number): number {
 
 export function createAtlasTexture(
   gl: WebGL2RenderingContext,
-  atlas: HTMLImageElement,
+  atlas: AtlasSource,
   patches: readonly AtlasPixelPatch[] = [],
 ): WebGLTexture {
   const texture = gl.createTexture()
@@ -331,6 +344,7 @@ export function createAtlasTexture(
     } else {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     }
+    // A bitmap brings its alpha premultiplied already (AtlasReader decodes it so), as the flag does an image's.
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas)
     // Typed-array uploads are premultiplied explicitly, unlike DOM sources.
     if (patches.length) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0)
@@ -453,9 +467,9 @@ function storeAtlasImage(url: string, image: HTMLImageElement): void {
   while (cachedAtlasImages.size > MAX_CACHED_ATLAS_IMAGES) {
     const oldest = cachedAtlasImages.keys().next().value
     if (!oldest) break
-    const evicted = cachedAtlasImages.get(oldest)
+    // Only forgotten here: a stage may still be making an outfit from it (another stage's load comes in between its
+    // slices), and it goes once nothing holds it.
     cachedAtlasImages.delete(oldest)
-    if (evicted && evicted !== image) evicted.src = ''
   }
 }
 
