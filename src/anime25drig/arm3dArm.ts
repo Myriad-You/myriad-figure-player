@@ -7,6 +7,9 @@ import type { Arm3DBound, Arm3DFrame, Arm3DView } from './arm3dView'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { Anime25DRenderFrame } from './renderer'
 import type { Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
+import type { Steps } from './steps'
+import type { Anime25DPlaybackLayer } from './types'
+import type { CroppedLayerPixels } from './webglRuntime'
 import { isAnime25DLiningPiece } from '../rig/anime25dLayerSemantics'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
@@ -19,7 +22,36 @@ import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
 import { armDrapeWeight } from './armRig'
 import { applyBodyLift } from './bodyLift'
+import { runSteps } from './steps'
 import { readLayerPixels } from './webglRuntime'
+
+/** A layer's pixels as the atlas holds them, as readLayerPixels reads them; null where they cannot be read. */
+export type ReadLayer = (source: Anime25DPlaybackLayer) => CroppedLayerPixels | null
+
+/** A gesture's textures, made once its arm is taken in: what its pictures are laid on the GPU as. */
+interface GestureTextures {
+  restArm: WebGLTexture
+  whole: WebGLTexture
+  armMask: WebGLTexture
+  cap: WebGLTexture | undefined
+  key: WebGLTexture
+  held: WebGLTexture | null
+  heldBeside: WebGLTexture | null
+  heldFore: WebGLTexture | null
+  heldForeFront: WebGLTexture | null
+  groundClip: Arm3DBound['groundClip']
+}
+
+/** A figure's gesture waiting for the one sleeve they all wear, baked from all their pictures. */
+interface Waiting {
+  lead: boolean
+  shape: Arm3DShape
+  px: number
+  tone: Arm3DBound['wristTone']
+  passes: (upTo: number) => Parameters<Arm3DView['bakeSleeve']>[3]
+  made: (sleeve: WebGLTexture, lifted: WebGLTexture | undefined, tone: Arm3DBound['wristTone']) => void
+  drop: () => void
+}
 
 /** A vertex of a layer, followed: where it is now against where it rests. */
 interface Followed { layer: Anime25DGpuLayer; i: number }
@@ -178,20 +210,29 @@ export class Arm3DSide {
    * The gesture's whole drawn hand (its own layer, never shown) and where it lies on the gesture's layer: held as
    * drawn, the modelled hand wears it, all of it, not only what differs from the portrait.
    */
-  private wholeHand(layers: readonly Anime25DGpuLayer[], gesture: Anime25DGpuLayer, atlas: HTMLImageElement): { full: WebGLTexture | null; fullMap: [number, number, number, number] } {
+  private wholeHand(layers: readonly Anime25DGpuLayer[], gesture: Anime25DGpuLayer, read: ReadLayer): { pixels: CroppedLayerPixels | null; fullMap: [number, number, number, number] } {
     const name = `arm-variant-hand-${gesture.source.name.slice('arm-variant-'.length)}`
     const own = layers.find((l) => l.source.role === 'arm-variant-hand' && l.source.name === name)?.source
-    const pixels = own ? readLayerPixels(atlas, own) : null
-    if (!own || !pixels) return { full: null, fullMap: [0, 0, 1, 1] }
+    const pixels = own ? read(own) : null
+    if (!own || !pixels) return { pixels: null, fullMap: [0, 0, 1, 1] }
     const g = gesture.source
-    return {
-      full: this.view.picture(pixels),
-      fullMap: [(g.x - own.x) / own.w, (g.y - own.y) / own.h, g.w / own.w, g.h / own.h],
-    }
+    return { pixels, fullMap: [(g.x - own.x) / own.w, (g.y - own.y) / own.h, g.w / own.w, g.h / own.h] }
   }
 
+  /** `bindSteps` straight through. */
   bind(layers: readonly Anime25DGpuLayer[], gl: WebGL2RenderingContext, atlas: HTMLImageElement, drawing?: { texture: WebGLTexture; program: WebGLProgram }): void {
+    runSteps(runSteps(this.bindSteps(layers, gl, atlas, drawing))())
+  }
+
+  /**
+   * Each of the side's gestures with a model, made ready to draw, in two parts. These steps work out all that is
+   * taken from the pictures and make nothing on the GPU, so the figure shown may go on being drawn meanwhile; what
+   * they return makes the textures and bakes them (its steps also leave the context as a frame finds it between them).
+   */
+  * bindSteps(layers: readonly Anime25DGpuLayer[], gl: WebGL2RenderingContext, atlas: HTMLImageElement, drawing?: { texture: WebGLTexture; program: WebGLProgram }, read: ReadLayer = source => readLayerPixels(atlas, source)): Steps<() => Steps<void>> {
     const { view, bases, canvas } = this
+    /** Each gesture's textures to make, in the order they were made at once. */
+    const making: Array<() => Steps<void> | void> = []
     const bustPixel = trialPixel(canvas)
     const still = layers.filter((layer) => layer.source.role !== 'arm-variant' && !layer.source.fade)
     // (A bust's gestures as wide in the forearm as the one sleeve they all wear.)
@@ -219,13 +260,13 @@ export class Arm3DSide {
     // (A bust's hand turns into the next with its bones: come to a gesture's shape before the arm is there, the
     // modelled hand would stand in for the drawn one across the picture, short of it at the fingers' roots.)
     this.transit.handInTime = standing
-    /** A figure's gestures wait for the one sleeve they all wear, baked from all their pictures. */
-    const waiting: Array<{ lead: boolean; shape: Arm3DShape; px: number; tone: Arm3DBound['wristTone']; passes: (upTo: number) => Parameters<Arm3DView['bakeSleeve']>[3]; made: (sleeve: WebGLTexture, lifted: WebGLTexture | undefined, tone: Arm3DBound['wristTone']) => void; drop: () => void }> = []
+    const waiting: Waiting[] = []
     for (const layer of layers) {
       const model = arm(layer)
       if (layer.source.role !== 'arm-variant' || !model || layer.source.side !== bases[0]?.source.side) continue
-      const pixels = readLayerPixels(atlas, layer.source)
+      const pixels = read(layer.source)
       if (!pixels) continue
+      yield
       const own = arm3DShape(model, layer.source.x, layer.source.y)
       // (A bust's is its own as its picture draws it: one arm of its gestures by turning from one's into another's.)
       const shape = standing ? arm3DInLook(own, one!.look) : own
@@ -280,7 +321,9 @@ export class Arm3DSide {
         const k = smoothstep(elbowY - across, elbowY, (ry + 0.5) * rect.h / armOnly.height)
         for (let rx = 0; rx < armOnly.width; rx += 1) restPixels[(ry * armOnly.width + rx) * 4 + 3] *= k
       }
-      const restArm = view.picture({ pixels: restPixels, width: armOnly.width, height: armOnly.height })
+      const tex = {} as GestureTextures
+      making.push(() => { tex.restArm = view.picture({ pixels: restPixels, width: armOnly.width, height: armOnly.height }) })
+      yield
       // A figure's sleeve wears the arm layer's own drawing: the portrait's over it would take in what hangs in front
       // of the arm (a cape's hem at the elbow), and the lifted arm would carry that off with it, a piece of the cape on the sleeve.
       // A standing figure's shoulder cap: the arm layer where the portrait shows it, nothing worn over it (a
@@ -325,6 +368,7 @@ export class Arm3DSide {
       const size = { width: pixels.width, height: pixels.height }
       const atLayer = (from: readonly Anime25DGpuLayer[], blur = 0) => composeArm3DPicture(atlas, from.map(asSource), layer.source, size, blur).pixels
       const portraitHere = atLayer(still)
+      yield
       const split = splitArm3DLayer(pixels, model, pixels.width / layer.source.w, {
         whole: portraitHere,
         arm: atLayer(bases),
@@ -334,37 +378,44 @@ export class Arm3DSide {
       const toLayer = (x: number, y: number): [number, number] => [(x - layer.source.x) / layer.source.w * pixels.width, (y - layer.source.y) / layer.source.h * pixels.height]
       const share = (r: { x: number; y: number; w: number; h: number }): [number, number, number, number] => [r.x / canvas.width, r.y / canvas.height, r.w / canvas.width, r.h / canvas.height]
       const layerRect = share(layer.source)
-      const wholeTexture = view.picture(whole, false)
-      const armMask = view.picture(armOnly, true)
-      const cap = capPixels ? view.picture({ pixels: capPixels, width: armOnly.width, height: armOnly.height }, true) : undefined
-      const keyTexture = view.picture({ pixels: split.arm, width: pixels.width, height: pixels.height }, false)
+      making.push(() => {
+        tex.whole = view.picture(whole, false)
+        tex.armMask = view.picture(armOnly, true)
+        tex.cap = capPixels ? view.picture({ pixels: capPixels, width: armOnly.width, height: armOnly.height }, true) : undefined
+        tex.key = view.picture({ pixels: split.arm, width: pixels.width, height: pixels.height }, false)
+      })
+      yield
       // A bust's lifted upper sleeve is the gesture's drawing of it only where that shows it: under a forearm folded
       // back up it the drawing has the forearm, and the upper sleeve would wear that (a fan of the forearm's folds,
       // pale on the portrait's sleeve, as the forearm swings off it); there it stays the portrait's.
       const over = forearmOver(shape, raised)
       const passes = (upTo: number, apart = false): Parameters<Arm3DView['bakeSleeve']>[3] => [
-        { src: standing ? armMask : wholeTexture, rect: share(rect), pose: hanging, rest: 1, minFace: -0.05, maskFrom: standing ? 0 : 2, vmax: Math.min(shape.restEnd, upTo) },
-        { src: armMask, rect: share(rect), pose: hanging, rest: 1, minFace: -0.05, maskFrom: 0, vmax: upTo },
-        { src: keyTexture, rect: layerRect, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2, ...(apart ? { over } : {}) },
+        { src: standing ? tex.armMask : tex.whole, rect: share(rect), pose: hanging, rest: 1, minFace: -0.05, maskFrom: standing ? 0 : 2, vmax: Math.min(shape.restEnd, upTo) },
+        { src: tex.armMask, rect: share(rect), pose: hanging, rest: 1, minFace: -0.05, maskFrom: 0, vmax: upTo },
+        { src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2, ...(apart ? { over } : {}) },
         // (Past the portrait's own edge it has nothing to give either: what the gesture drew there after all.)
         ...(apart
           ? [
-              { src: wholeTexture, rect: share(rect), pose: hanging, rest: 1, minFace: -0.05, maskFrom: 2, vmax: shape.restEnd },
-              { src: keyTexture, rect: layerRect, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2 },
+              { src: tex.whole, rect: share(rect), pose: hanging, rest: 1, minFace: -0.05, maskFrom: 2, vmax: shape.restEnd },
+              { src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2 },
             ]
           : []),
       ]
       const drop = () => {
-        gl.deleteTexture(wholeTexture)
-        gl.deleteTexture(keyTexture)
+        gl.deleteTexture(tex.whole)
+        gl.deleteTexture(tex.key)
       }
       // A wave's forearm swings off the drawing; the others' is held where drawn.
+      yield
       const alone = laid ? arm3DUpperArmAlone(pixels.pixels, portraitHere, atLayer(this.front), pixels.width, pixels.height, model, pixels.width / layer.source.w, split.portraitArm, layer.source.armVariant!.gesture !== 'wave') : null
       const piece = (of: Uint8ClampedArray | null | undefined) => of ? view.picture({ pixels: of, width: pixels.width, height: pixels.height }) : null
-      const held = piece(alone?.over)
-      const heldBeside = piece(alone?.beside)
-      const heldFore = piece(alone?.fore)
-      const heldForeFront = piece(alone?.foreFront)
+      making.push(() => {
+        tex.held = piece(alone?.over)
+        tex.heldBeside = piece(alone?.beside)
+        tex.heldFore = piece(alone?.fore)
+        tex.heldForeFront = piece(alone?.foreFront)
+      })
+      yield
       const R = model.radius
       const half = R.length >> 1
       const ground = model.ground && arm3DGroundClip(
@@ -374,9 +425,12 @@ export class Arm3DSide {
         1.1 * R.slice(half).reduce((a, b) => a + b, 0) / (R.length - half),
         (r) => composeArm3DPicture(atlas, still.map(asSource), r, undefined, 3).pixels,
       )
-      const groundClip = ground
-        ? { texture: view.picture({ pixels: ground.pixels, width: ground.rect.w, height: ground.rect.h }, false), rect: [ground.rect.x, ground.rect.y, ground.rect.w, ground.rect.h] as [number, number, number, number] }
-        : null
+      making.push(() => {
+        tex.groundClip = ground
+          ? { texture: view.picture({ pixels: ground.pixels, width: ground.rect.w, height: ground.rect.h }, false), rect: [ground.rect.x, ground.rect.y, ground.rect.w, ground.rect.h] as [number, number, number, number] }
+          : null
+      })
+      yield
       const hangMesh = arm3DSleeveMesh(shape, hanging, 1, px)
       const hangPic = new Float32Array(hangMesh.pos.length / 3 * 2)
       for (let i = 0; i < hangPic.length / 2; i += 1) {
@@ -400,6 +454,8 @@ export class Arm3DSide {
       const order = layers.indexOf(layer)
       // (A bust's sleeve is lined as dark as its own picture lines its arm.)
       const ink = laid ? ARM3D_INK : arm3DInk(split.arm, pixels.width, pixels.height)
+      const wholeHand = this.wholeHand(layers, layer, read)
+      yield
       const made = (sleeve: WebGLTexture, lifted: WebGLTexture | undefined, wristTone: Arm3DBound['wristTone'], elbow?: WebGLTexture) => {
       const bound: Arm3DBound = {
         shape,
@@ -409,9 +465,10 @@ export class Arm3DSide {
         hand: view.picture({ pixels: split.hand, width: pixels.width, height: pixels.height }),
         drawn: view.picture(pixels),
         // (A bust's too: its modelled fingers leave a curled hand's palm open, the body showing through a fist.)
-        ...this.wholeHand(layers, layer, atlas),
-        armMask,
-        cap,
+        full: wholeHand.pixels ? view.picture(wholeHand.pixels) : null,
+        fullMap: wholeHand.fullMap,
+        armMask: tex.armMask,
+        cap: tex.cap,
         maskRect: share(rect),
         handPic,
         handWt,
@@ -427,12 +484,12 @@ export class Arm3DSide {
         ...(elbow ? { elbow } : {}),
         drawnHand: raised.hand.map((q) => [q[0], q[1], q[2]] as V3),
         drawnPic: [dx + layer.source.x, dy + layer.source.y, 1 / layer.source.w, 1 / layer.source.h],
-        held,
-        heldBeside,
-        heldFore,
-        heldForeFront,
-        groundClip,
-        restArm: { texture: restArm, rect: [rect.x, rect.y, rect.w, rect.h], at: armPoints(hanging) },
+        held: tex.held,
+        heldBeside: tex.heldBeside,
+        heldFore: tex.heldFore,
+        heldForeFront: tex.heldForeFront,
+        groundClip: tex.groundClip,
+        restArm: { texture: tex.restArm, rect: [rect.x, rect.y, rect.w, rect.h], at: armPoints(hanging) },
       }
       // The body the portrait's arm leaves bare: drawn in the arm's place.
       this.gestures.push({ layer, gesture: layer.source.armVariant!.gesture, bound, motion, touch: this.touchOf(layers, shape), order, near: 0, exact: 0, cuff: shape.cuff, own: { radius: [...shape.radius], restEnd: shape.restEnd, ink } })
@@ -441,30 +498,50 @@ export class Arm3DSide {
         waiting.push({ lead: layer === lead, shape, px, tone, passes, made, drop })
       }
       else {
-        // Lifted, the portrait's sleeve stops short of a band the gestures all draw at the wrist instead.
-        // A bust's is the gesture's own drawing about the elbow whether or not a band was found there.
-        if (!laid && !shape.restBand) shape.restBand = [...ARM3D_BUST_LIFTED]
-        // Its elbow's own pieces wear the gesture's drawing of the elbow, what the forearm leaves of it: seen through
-        // to their far side too (as the elbow turns it is this one drawing all round, not its edge drawn out), and
-        // short of the drawing's outline (carried round with the cloth, it would cross the elbow as a dark stroke).
-        made(
-          view.bakeSleeve(shape, px, canvas, passes(2)),
-          shape.restBand ? view.bakeSleeve(shape, px, canvas, passes(shape.restBand[0], !laid)) : undefined,
-          tone,
-          laid ? undefined : view.bakeElbow(shape, px, canvas, [{ src: keyTexture, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over, inset: 6 * px }]),
-        )
-        drop()
+        making.push(() => (function* () {
+          // Lifted, the portrait's sleeve stops short of a band the gestures all draw at the wrist instead.
+          // A bust's is the gesture's own drawing about the elbow whether or not a band was found there.
+          if (!laid && !shape.restBand) shape.restBand = [...ARM3D_BUST_LIFTED]
+          // Its elbow's own pieces wear the gesture's drawing of the elbow, what the forearm leaves of it: seen through
+          // to their far side too (as the elbow turns it is this one drawing all round, not its edge drawn out), and
+          // short of the drawing's outline (carried round with the cloth, it would cross the elbow as a dark stroke).
+          made(
+            yield* view.bakeSleeveSteps(shape, px, canvas, passes(2)),
+            shape.restBand ? yield* view.bakeSleeveSteps(shape, px, canvas, passes(shape.restBand[0], !laid)) : undefined,
+            tone,
+            laid ? undefined : yield* view.bakeElbowSteps(shape, px, canvas, [{ src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over, inset: 6 * px }]),
+          )
+          drop()
+        })())
       }
-      layer.ownTexture = createBodyTexture(gl, split.body, pixels.width, pixels.height)
-      layer.follows = true
-      this.given.push(layer)
+      making.push(() => {
+        layer.ownTexture = createBodyTexture(gl, split.body, pixels.width, pixels.height)
+        layer.follows = true
+        this.given.push(layer)
+      })
     }
+    return () => this.madeSteps(making, () => this.boundSteps(layers, gl, atlas, canvas, waiting, lead, standing, one, drawing))
+  }
+
+  /** What `bindSteps` returns: its textures made, one gesture's piece at a time, and then what is bound with them. */
+  private* madeSteps(making: ReadonlyArray<() => Steps<void> | void>, then: () => Steps<void>): Steps<void> {
+    for (const make of making) {
+      const steps = make()
+      if (steps) yield* steps
+      yield
+    }
+    yield* then()
+  }
+
+  /** Once the gestures' own textures are made: a figure's one sleeve baked, its cloth cut out, and where it is cut. */
+  private* boundSteps(layers: readonly Anime25DGpuLayer[], gl: WebGL2RenderingContext, atlas: HTMLImageElement, canvas: { width: number; height: number }, waiting: Waiting[], lead: Anime25DGpuLayer | null, standing: boolean, one: ReturnType<typeof arm3DOneLook>, drawing?: { texture: WebGLTexture; program: WebGLProgram }): Steps<void> {
+    const { view, bases } = this
     const led = waiting.find((w) => w.lead) ?? waiting[0]
     if (led) {
       // The portrait's sleeve as it hangs, then every gesture's picture of it raised, the leading one's first.
-      const bake = (upTo: number) => view.bakeSleeve(led.shape, led.px, canvas, [...led.passes(upTo), ...waiting.filter((w) => w !== led).map((w) => w.passes(upTo)[2])])
-      const sleeve = bake(2)
-      const lifted = led.shape.restBand ? bake(led.shape.restBand[0]) : undefined
+      const bake = (upTo: number) => view.bakeSleeveSteps(led.shape, led.px, canvas, [...led.passes(upTo), ...waiting.filter((w) => w !== led).map((w) => w.passes(upTo)[2])])
+      const sleeve = yield* bake(2)
+      const lifted = led.shape.restBand ? yield* bake(led.shape.restBand[0]) : undefined
       for (const w of waiting) {
         w.made(sleeve, lifted, led.tone)
         w.drop()

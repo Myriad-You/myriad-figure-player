@@ -2,6 +2,7 @@ import type { GlLedger } from './stage.test-support'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FigurePlayer } from '../player'
+import { Anime25DArmVariants } from './armVariantPresenter'
 import { fakePage } from './atlasReads.test-support'
 import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-support'
 
@@ -156,6 +157,85 @@ test('two stages loading at once each keep the image they make their outfit from
   } finally {
     restoreClock()
     for (const player of players) player.dispose()
+    restore()
+  }
+})
+
+/** Taking in an outfit's arms held open for `slices` slices first, so a test can act while it is under way. */
+function holdTaking(slices: number) {
+  const own = Anime25DArmVariants.prototype.adoptSteps
+  const state = { taking: false, taken: 0 }
+  Anime25DArmVariants.prototype.adoptSteps = function* (this: Anime25DArmVariants, binding) {
+    state.taking = true
+    try {
+      for (let i = 0; i < slices; i++) yield
+      yield* own.call(this, binding)
+      state.taken++
+    } finally {
+      state.taking = false
+    }
+  }
+  return { state, restore: () => { Anime25DArmVariants.prototype.adoptSteps = own } }
+}
+
+async function untilTaking(state: { taking: boolean }) {
+  for (let i = 0; i < 200 && !state.taking; i++) await turn()
+  assert.ok(state.taking, 'never taken in')
+}
+
+test('while an outfit is taken in nothing is drawn, and a swap asked for meanwhile is taken after it', async () => {
+  const { restore, ledger, player, live } = await loaded(false)
+  const restoreClock = hurriedClock(50)
+  const hold = holdTaking(8)
+  try {
+    const pose = player.getPose()
+    assert.ok(pose)
+    const first = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    await untilTaking(hold.state)
+    const draws = ledger.draws
+    player.tick(1 / 60)
+    // A new buffer size clears the canvas, which is not drawn again until the outfit is in.
+    player.resize(320, 420, 1)
+    assert.equal(player.renderPose(pose), false)
+    assert.equal(player.getPose(), null)
+    assert.equal(ledger.draws, draws)
+    const second = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    await first
+    assert.equal(hold.state.taken, 1)
+    await second
+    assert.equal(hold.state.taken, 2)
+    player.tick(1 / 60)
+    assert.ok(ledger.draws > draws)
+    assert.deepEqual(ledger.live, live)
+  } finally {
+    hold.restore()
+    restoreClock()
+    player.dispose()
+    restore()
+  }
+})
+
+test('dispose while an outfit is taken in stops it with an AbortError, and leaves nothing made', async () => {
+  const { restore, ledger, player } = await loaded(false)
+  const restoreClock = hurriedClock(50)
+  const hold = holdTaking(8)
+  try {
+    const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    const waiting = (async () => {
+      await untilTaking(hold.state)
+      return player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    })()
+    await untilTaking(hold.state)
+    await turn()
+    player.dispose()
+    await assert.rejects(swap, aborted)
+    await assert.rejects(waiting, aborted)
+    assert.equal(hold.state.taken, 0)
+    for (let i = 0; i < 4; i++) await turn()
+    for (const [kind, count] of Object.entries(ledger.live)) assert.equal(count, 0, kind)
+  } finally {
+    hold.restore()
+    restoreClock()
     restore()
   }
 })

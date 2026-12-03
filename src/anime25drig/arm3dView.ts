@@ -6,7 +6,8 @@ import type { Arm3DMesh } from './arm3dMesh'
 import type { Arm3DFrame, Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Arm3DPicture } from './arm3dPrepare'
 import type { Arm3DTarget } from './arm3dTarget'
-import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBake } from './arm3dBake'
+import type { Steps } from './steps'
+import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBakeSteps } from './arm3dBake'
 import { ARM3D_SOLID_LAYOUT, drawArm3DGap, drawArm3DWhole, setArm3DPlacing } from './arm3dGap'
 import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
 import { handExactness, len, smoothstep, sub } from './arm3dMath'
@@ -15,6 +16,7 @@ import { liftForearm, wristOverUpper } from './arm3dMotion'
 import { ARM3D_INK } from './arm3dPrepare'
 import { BAKE_FS, BAKE_VS, COMPOSITE_FS, FULL_VS, GAP2_FS, GAP_FS, HAND_FS, HAND_VS, HELD_FS, HELD_VS, SLEEVE_FS, SLEEVE_VS, WHOLE_FS } from './arm3dShaders'
 import { arm3DTexture, createArm3DTarget, dropArm3DTarget, setArm3DGround } from './arm3dTarget'
+import { runSteps } from './steps'
 
 export type { Arm3DBakePass } from './arm3dBake'
 export type { Arm3DFrame } from './arm3dMotion'
@@ -177,10 +179,17 @@ export class Arm3DView {
 
   /** Runs `make`; should it fail, the textures it made here go too, and nothing of it is left in the context. */
   making<T>(make: () => T): T {
+    return runSteps(this.makingSteps((function* () {
+      return make()
+    })()))
+  }
+
+  /** `making` for steps: what they make until they end, fail, or are stopped (thrown into). */
+  * makingSteps<T>(steps: Steps<T>): Steps<T> {
     const made = new Set<WebGLTexture>()
     this.made = made
     try {
-      return make()
+      return yield* steps
     } catch (error) {
       for (const texture of made) this.gl.deleteTexture(texture)
       throw error
@@ -216,7 +225,11 @@ export class Arm3DView {
   }
 
   bakeSleeve(shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[]): WebGLTexture {
-    return arm3DBake(this.baking, shape, px, view, passes, false).texture
+    return runSteps(this.bakeSleeveSteps(shape, px, view, passes))
+  }
+
+  * bakeSleeveSteps(shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[]): Steps<WebGLTexture> {
+    return (yield* arm3DBakeSteps(this.baking, shape, px, view, passes, false)).texture
   }
 
   /**
@@ -225,7 +238,11 @@ export class Arm3DView {
    * written is black, and the elbow keeps the sleeve's own rows.
    */
   bakeElbow(shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[]): WebGLTexture | undefined {
-    const { texture, written } = arm3DBake(this.baking, shape, px, view, passes, true)
+    return runSteps(this.bakeElbowSteps(shape, px, view, passes))
+  }
+
+  * bakeElbowSteps(shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[]): Steps<WebGLTexture | undefined> {
+    const { texture, written } = yield* arm3DBakeSteps(this.baking, shape, px, view, passes, true)
     if (written >= 0.005 * ARM3D_ELBOW_SIZE * ARM3D_ELBOW_SIZE) return texture
     this.gl.deleteTexture(texture)
     return undefined

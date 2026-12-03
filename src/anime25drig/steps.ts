@@ -70,6 +70,11 @@ export function abortError(signal?: AbortSignal): unknown {
   return error
 }
 
+/** Whether `error` is a stop (abortError's, or an aborted signal's own), not a failure of the work stopped. */
+export function isAbort(error: unknown): boolean {
+  return (error as { name?: unknown } | null)?.name === 'AbortError'
+}
+
 /**
  * Lets the page go on: a message to itself (a task, not throttled as timers are), else a timer. Not the browser's
  * scheduler.yield(): what it resumes is run ahead of the page's frames, which then wait until the browser stops
