@@ -1,16 +1,19 @@
 import type { MeropeRigManifest } from '../rig/types'
+import type { AtlasReads } from './atlasReads'
 import type { CollarClipMesh } from './collarRuntime'
 import type { Anime25DDriver } from './driver'
 import type { Anime25DCompiledGpuLayers, Anime25DGpuLayer } from './layerGpuBinding'
+import type { Steps } from './steps'
 import type { TouchAtlas, TouchPaintLayer } from './touchVisibility'
 import type { Anime25DPlayback } from './types'
 import { resolveAnime25DLayerSemantics } from '../rig/anime25dLayerSemantics'
+import { readAtlasOnPage } from './atlasReads'
 import { buildChestWeightField, chestProfileUsesGeometryWeights } from './chestPhysics'
 import { disposeCollarClipMesh } from './collarRuntime'
 import { ContinuousMouthTexture, prepareContinuousMouth } from './continuousMouthTexture'
-import { compileAnime25DGpuLayers } from './layerGpuBinding'
-import { readTouchAtlas } from './touchVisibility'
-import { createAtlasTexture, readLayerPixels } from './webglRuntime'
+import { compileAnime25DGpuLayerSteps } from './layerGpuBinding'
+import { runSteps } from './steps'
+import { createAtlasTexture } from './webglRuntime'
 
 /** A package compiled for the GPU, not yet the one on screen. */
 export interface PreparedLivePackage {
@@ -51,6 +54,19 @@ export function prepareLivePackage(
   image: HTMLImageElement,
   current: Anime25DDriver,
 ): PreparedLivePackage {
+  return runSteps(prepareLivePackageSteps(gl, program, playback, rigManifest, image, current, readAtlasOnPage(image)))
+}
+
+/** prepareLivePackage as Steps (steps.ts), reading the atlas's pixels through `reads`. */
+export function* prepareLivePackageSteps(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram,
+  playback: Anime25DPlayback,
+  rigManifest: MeropeRigManifest | undefined,
+  image: HTMLImageElement,
+  current: Anime25DDriver,
+  reads: AtlasReads,
+): Steps<PreparedLivePackage> {
   const resolved: Anime25DPlayback = {
     ...playback,
     layers: playback.layers.map(resolveAnime25DLayerSemantics),
@@ -60,7 +76,8 @@ export function prepareLivePackage(
   )
     ? buildChestWeightField(rigManifest)
     : null
-  const compiled = compileAnime25DGpuLayers(
+  yield
+  const compiled = yield* compileAnime25DGpuLayerSteps(
     gl,
     program,
     resolved,
@@ -68,13 +85,16 @@ export function prepareLivePackage(
     current,
     chestWeightField,
     image,
+    reads,
   )
   let texture: WebGLTexture | null = null
   try {
-    texture = createAtlasTexture(gl, image, compiled.atlasPatches)
-    const touchAtlas = readTouchAtlas(image)
+    yield
+    texture = createAtlasTexture(gl, reads.upload, compiled.atlasPatches)
+    yield
+    const touchAtlas = reads.touch()
     const eyelash = resolved.layers.find((layer) => layer.role === 'eyelash')
-    const linePixels = eyelash ? readLayerPixels(image, eyelash)?.pixels : undefined
+    const linePixels = eyelash ? reads.layer(eyelash)?.pixels : undefined
     return { resolved, compiled, texture, touchAtlas, linePixels }
   } catch (error) {
     // Keep the live outfit; the not-yet-owned replacement must be released.
@@ -89,13 +109,14 @@ export function createContinuousMouth(
   playback: Readonly<Anime25DPlayback>,
   atlas: HTMLImageElement,
   layers: readonly Anime25DGpuLayer[],
+  reads: AtlasReads = readAtlasOnPage(atlas),
 ): ContinuousMouthTexture | null {
   const setup = prepareContinuousMouth(
     playback.layers,
     playback.anchors,
     atlas.naturalWidth || atlas.width,
     atlas.naturalHeight || atlas.height,
-    (layer) => readLayerPixels(atlas, layer),
+    reads.layer,
   )
   const layer = setup && layers.find((candidate) => candidate.source === setup.layer)
   if (!setup || !layer) return null

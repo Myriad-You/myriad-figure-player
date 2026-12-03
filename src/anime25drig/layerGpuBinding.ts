@@ -1,3 +1,4 @@
+import type { AtlasReads } from './atlasReads'
 import type { ChestWeightField } from './chestPhysics'
 import type { FrontCollarContactModel } from './collarContact'
 import type { CollarClipMesh } from './collarRuntime'
@@ -17,6 +18,7 @@ import type { GpuLayerBuildContext } from './layerGpuAssembly'
 import type { Anime25DMouthDeformationKind } from './mouthDeformation'
 import type { Anime25DOwnTexture, Anime25DRenderableLayer } from './renderer'
 import type { Anime25DSecondaryDeformationBinding } from './secondaryDeformation'
+import type { Steps } from './steps'
 import type { SurfaceContact } from './surfaceContact'
 import type { AttachmentTurn } from './turnKeyforms'
 import type { Anime25DPlayback, Anime25DShellProfile } from './types'
@@ -25,6 +27,7 @@ import { isAnime25DLiningPiece } from '../rig/anime25dLayerSemantics'
 import { splitPairedHeadAccessory } from './accessoryComponents'
 import { duplicateAccessoryLayers } from './accessoryDuplicate'
 import { anime25DArmsTouch, anime25DHandTouchesHead, bindArmRig, bindArmRigMesh } from './armRig'
+import { readAtlasOnPage } from './atlasReads'
 import { buildFrontCollarContactModel } from './collarContact'
 import { createCollarClipMesh, disposeCollarClipMesh } from './collarRuntime'
 
@@ -33,7 +36,7 @@ import { headSilhouetteFromFace, headTurnFeatures } from './headTurn'
 import { plainHiddenCollars } from './hiddenCollar'
 import { shadeHiddenBackHair } from './hiddenHair'
 import { trimHiddenNeck } from './hiddenNeck'
-import { clearHiddenTemples, fillHiddenSkin } from './hiddenSkin'
+import { clearHiddenTemples, fillHiddenSkinSteps } from './hiddenSkin'
 import { buildAnime25DLayerBinding } from './layerBinding'
 import {
   bindCropBoundaries,
@@ -45,12 +48,9 @@ import {
   linkCrownOcclusion,
   patchNeckOrnaments,
 } from './layerGpuAssembly'
-import { createCutTexture, hangCutFrom, splitHangingParts } from './partSplit'
-
-import {
-  disposeIndexedDeformableMesh,
-  readLayerPixels,
-} from './webglRuntime'
+import { createCutTexture, hangCutFrom, splitHangingPartSteps } from './partSplit'
+import { runSteps } from './steps'
+import { disposeIndexedDeformableMesh } from './webglRuntime'
 
 export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   baseRole: string
@@ -121,6 +121,20 @@ export function compileAnime25DGpuLayers(
   chestWeightField: ChestWeightField | null,
   atlasImage: HTMLImageElement,
 ): Anime25DCompiledGpuLayers {
+  return runSteps(compileAnime25DGpuLayerSteps(gl, program, playback, shellProfile, current, chestWeightField, atlasImage, readAtlasOnPage(atlasImage)))
+}
+
+/** compileAnime25DGpuLayers as Steps (steps.ts), reading the atlas's pixels through `reads`. */
+export function* compileAnime25DGpuLayerSteps(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram,
+  playback: Readonly<Anime25DPlayback>,
+  shellProfile: Readonly<Anime25DShellProfile>,
+  current: Anime25DDriver,
+  chestWeightField: ChestWeightField | null,
+  atlasImage: HTMLImageElement,
+  reads: AtlasReads,
+): Steps<Anime25DCompiledGpuLayers> {
   let layers: Anime25DGpuLayer[] = []
   let collarClip: CollarClipMesh | null = null
   try {
@@ -130,7 +144,7 @@ export function compileAnime25DGpuLayers(
     >()
     const readBindingPixels = (source: Anime25DPlayback['layers'][number]) => {
       if (!bindingPixels.has(source))
-        bindingPixels.set(source, readLayerPixels(atlasImage, source))
+        bindingPixels.set(source, reads.layer(source))
       return bindingPixels.get(source) ?? null
     }
     const contentBottom = Math.max(...playback.layers.map((layer) => layer.y + layer.h))
@@ -140,11 +154,13 @@ export function compileAnime25DGpuLayers(
     const rightArm = playback.layers.find((layer) => layer.role === 'handwear' && layer.side === 'R')
     const armsLinked = Boolean(leftArm && rightArm && anime25DArmsTouch(
       leftArm, readBindingPixels(leftArm), rightArm, readBindingPixels(rightArm)))
+    yield
     const handTouchesHead = anime25DHandTouchesHead(
       playback.layers.filter((layer) => layer.role === 'handwear')
         .map((layer) => ({ layer, image: readBindingPixels(layer) })),
       playback.anchors.face,
     )
+    yield
     const face = playback.layers.find((layer) => layer.role === 'face')
     const headSilhouette = face ? headSilhouetteFromFace(face, readBindingPixels(face)) : null
     const turnFeatures = headTurnFeatures(playback.layers)
@@ -156,10 +172,12 @@ export function compileAnime25DGpuLayers(
         ? bindArmRig(source, readBindingPixels(source), playback.anchors, contentBottom) : null
       return { arm, armMesh: arm ? bindArmRigMesh(arm, rest) : null }
     }
+    yield
     const atlasPatches = patchNeckOrnaments(playback, atlasImage, readBindingPixels, bindingPixels)
     const neckLayer = playback.layers.find((layer) => layer.role === 'neck')
     const neckPixels = neckLayer ? readBindingPixels(neckLayer) : null
     const facePixels = face ? readBindingPixels(face) : null
+    yield
     // A keyed neck carries what its turns uncover, drawn from the turned
     // pictures; only a computed turn needs the hidden field cut back to the neck.
     const trimmedNeck = !playback.turnKeyforms?.neck && neckLayer && neckPixels && face && facePixels
@@ -173,6 +191,7 @@ export function compileAnime25DGpuLayers(
         y: Math.round(neckLayer.atlas.y * atlasImage.height),
       })
     }
+    yield
     const hairCovers = playback.layers
       .filter((layer) => layer.group === 'head' && (layer.role === 'front-hair' || layer.role === 'headwear'))
       .flatMap((layer) => {
@@ -190,6 +209,7 @@ export function compileAnime25DGpuLayers(
     // A keyed head carries the hair its turn uncovers, drawn; the generic shade stands in without it.
     // The face under the hair is plain skin either way, as a rigger paints it.
     const drawnMaterial = Boolean(playback.turnKeyforms)
+    yield
     const shadedHair = !drawnMaterial && backHair && backHairPixels ? shadeHiddenBackHair(backHair, backHairPixels, headCovers) : null
     if (backHair && shadedHair) {
       bindingPixels.set(backHair, shadedHair)
@@ -199,7 +219,9 @@ export function compileAnime25DGpuLayers(
         y: Math.round(backHair.atlas.y * atlasImage.height),
       })
     }
-    const filledSkin = face && facePixels ? fillHiddenSkin(face, facePixels, hairCovers) : null
+    yield
+    const filledSkin = face && facePixels ? yield* fillHiddenSkinSteps(face, facePixels, hairCovers) : null
+    yield
     // Above the eyes beside them it is hair: what the side locks cover there goes, and the back hair shows.
     const skin = filledSkin ?? facePixels
     const { eyeL, eyeR } = playback.anchors
@@ -212,18 +234,21 @@ export function compileAnime25DGpuLayers(
         y: Math.round(face.atlas.y * atlasImage.height),
       })
     }
+    yield
     // Hanging pieces drawn into a layer they share swing on layers of their own (partSplit).
-    const cuts = splitHangingParts(playback.layers, playback.partProfile, playback.pixelCanvas, readBindingPixels)
+    const cuts = yield* splitHangingPartSteps(playback.layers, playback.partProfile, playback.pixelCanvas, readBindingPixels)
     for (const cut of cuts) {
       bindingPixels.set(cut.host, cut.hostPixels)
       bindingPixels.set(cut.source, cut.pixels)
       atlasPatches.push({ ...cut.hostPixels, x: Math.round(cut.host.atlas.x * atlasImage.width), y: Math.round(cut.host.atlas.y * atlasImage.height) })
     }
+    yield
     const duplicateAccessories = duplicateAccessoryLayers(
       playback.layers,
       readBindingPixels,
     )
-    const renderSources = playback.layers.flatMap((source, index) => {
+    yield
+    const renderSourcesOf = (source: Anime25DPlayback['layers'][number], index: number): Anime25DPlayback['layers'][number][] => {
       if (duplicateAccessories.has(source)) return []
       const parts = splitPairedHeadAccessory(source, readBindingPixels(source), playback.anchors.face.cx)
       const own = parts?.map(part => ({ ...part, z: source.z ?? index })) ?? [source]
@@ -234,7 +259,18 @@ export function compileAnime25DGpuLayers(
         hangCutFrom(piece, (own.find((part) => middle >= part.x && middle < part.x + part.w) ?? own[0]).name)
       }
       return [...own, ...pieces]
-    })
+    }
+    const renderSources: Anime25DPlayback['layers'][number][] = []
+    for (const [index, source] of playback.layers.entries()) {
+      renderSources.push(...renderSourcesOf(source, index))
+      yield
+    }
+    // What was not read ahead (a pair's halves, known only now) is read ahead now, then taken one a slice.
+    yield reads.ahead(renderSources)
+    for (const source of renderSources) {
+      readBindingPixels(source)
+      yield
+    }
     const torsos = playback.layers.filter((layer) => layer.role === 'topwear' && !isAnime25DLiningPiece(layer.name))
     const torso = torsos.length === 1 ? torsos[0] : null
     const torsoPixels =
@@ -248,7 +284,8 @@ export function compileAnime25DGpuLayers(
     >()
     for (const source of playback.layers) {
       if (source.role !== 'collar-front') continue
-      const cropped = readLayerPixels(atlasImage, source)
+      yield
+      const cropped = reads.layer(source)
       if (!cropped?.pixels) continue
       const contact = buildFrontCollarContactModel(
         cropped.pixels,
@@ -270,6 +307,7 @@ export function compileAnime25DGpuLayers(
         clipCollar[0],
       )
     }
+    yield
     // What the garments have behind the neck is the inside of their collar: plain cloth, read
     // around the neck from them and from the front collar. Through a collar the neck shows only
     // within the clip.
@@ -331,16 +369,25 @@ export function compileAnime25DGpuLayers(
       bindingFor,
       armBinding,
     }
-    for (const source of renderSources) layers.push(buildGpuLayer(source, context))
+    for (const source of renderSources) {
+      yield
+      layers.push(buildGpuLayer(source, context))
+    }
     for (const layer of layers) {
       const cut = cuts.find((piece) => piece.source.name === layer.source.name)
       if (cut) layer.cutTexture = layer.ownTexture = createCutTexture(gl, cut.pixels)
     }
+    yield
     linkCrownOcclusion(layers, playback, readBindingPixels)
+    yield
     layers = liftNeckOverBody(layers, playback, readBindingPixels)
+    yield
     bindShoulderContacts(layers, torso, torsoPixels, readBindingPixels)
+    yield
     bindLayerAttachments(layers, collarClip, playback, chestWeightField, readBindingPixels)
+    yield
     fuseShoulderPatch(layers, torso, torsoPixels, readBindingPixels, atlasImage, atlasPatches)
+    yield
     bindCropBoundaries(layers, torso, torsoPixels, readBindingPixels)
     return { layers, collarClip, atlasPatches, armsLinked, handTouchesHead, headSilhouette }
   } catch (error) {

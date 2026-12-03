@@ -1,7 +1,9 @@
 import type { Anime25DOwnTexture } from './renderer'
+import type { Steps } from './steps'
 import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from './types'
 import type { CroppedLayerPixels } from './webglRuntime'
 import { createPixelTexture } from './pixelTexture'
+import { runSteps } from './steps'
 
 /**
  * A hanging piece drawn into a layer it shares (a pendant on the choker, a
@@ -664,7 +666,7 @@ function keepEnclosed(mask: Uint8Array, w: number, h: number, edges: { left: boo
  * host, so lower hanging lines are tried too. The line that frees the most of
  * it wins.
  */
-function findPiece(art: Readonly<CroppedLayerPixels>, part: Readonly<Anime25DPart>, toX: (x: number) => number, toY: (y: number) => number) {
+function* findPiece(art: Readonly<CroppedLayerPixels>, part: Readonly<Anime25DPart>, toX: (x: number) => number, toY: (y: number) => number): Steps<CutPiece | null> {
   const box = [toX(part.box[0]), toY(part.box[1]), toX(part.box[2]), toY(part.box[3])] as const
   const [x0, y0, x1, y1] = box
   const anchorY = toY(part.anchor[1])
@@ -673,6 +675,7 @@ function findPiece(art: Readonly<CroppedLayerPixels>, part: Readonly<Anime25DPar
   const cloth = colourOf(art, box)
   let best: PieceMask | null = null
   for (const drop of ANCHOR_DROPS) {
+    yield
     const found = pieceMask(art, window, anchorY + drop * (y1 - y0), cloth, y1 - y0, (x1 - x0) * (y1 - y0))
     if (found && (!best || found.size > best.size)) best = found
   }
@@ -686,20 +689,30 @@ export function splitHangingParts(
   canvas: { width: number; height: number },
   read: (layer: Anime25DPlaybackLayer) => CroppedLayerPixels | null,
 ): SplitPart[] {
+  return runSteps(splitHangingPartSteps(layers, profile, canvas, read))
+}
+
+/** splitHangingParts as Steps (steps.ts). */
+export function* splitHangingPartSteps(
+  layers: readonly Anime25DPlaybackLayer[],
+  profile: Anime25DPartProfile | undefined,
+  canvas: { width: number; height: number },
+  read: (layer: Anime25DPlaybackLayer) => CroppedLayerPixels | null,
+): Steps<SplitPart[]> {
   const cut: SplitPart[] = []
   const hostPixels = new Map<Anime25DPlaybackLayer, CroppedLayerPixels>()
-  profile?.parts.forEach((part, index) => {
-    if (!cutsOut(part, canvas)) return
+  for (const [index, part] of (profile?.parts ?? []).entries()) {
+    if (!cutsOut(part, canvas)) continue
     const host = hostOf(part, layers, read)
     // An inventory that hangs it from the head but finds it in the clothes (or
     // the other way) has mistaken what it is: an "earring" on the collar is a brooch.
-    if (!host || (part.bone === 'head') !== HEAD_ROLES.has(host.role)) return
+    if (!host || (part.bone === 'head') !== HEAD_ROLES.has(host.role)) continue
     const art = hostPixels.get(host) ?? read(host)
-    if (!art) return
+    if (!art) continue
     const sx = art.width / host.w
     const sy = art.height / host.h
-    const result = findPiece(art, part, (x: number) => (x - host.x) * sx, (y: number) => (y - host.y) * sy)
-    if (!result) return
+    const result = yield* findPiece(art, part, (x: number) => (x - host.x) * sx, (y: number) => (y - host.y) * sy)
+    if (!result) continue
     const { x: x0, y: y0 } = result
     const source: Anime25DPlaybackLayer = {
       ...pieceLayer(host, {
@@ -719,11 +732,11 @@ export function splitHangingParts(
       z: (host.z ?? layers.indexOf(host)) + 0.5,
     }
     const window = pieceWindow(part)
-    if (source.x < window[0] || source.y < window[1] || source.x + source.w > window[2] || source.y + source.h > window[3]) return
+    if (source.x < window[0] || source.y < window[1] || source.x + source.w > window[2] || source.y + source.h > window[3]) continue
     hostPixels.set(host, result.host)
     cutHosts.set(source, host.name)
     cut.push({ host, hostPixels: result.host, pixels: result.piece, source })
-  })
+  }
   // A host cut twice keeps both cuts: each later piece reads it with the earlier ones out.
   for (const piece of cut) piece.hostPixels = hostPixels.get(piece.host) ?? piece.hostPixels
   return cut

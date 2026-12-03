@@ -17,7 +17,11 @@ pnpm add @myriad-you/figure-player
 
 > 这个包还没有发布到 npm。发布之前可以从 git 按提交装：`pnpm add github:Myriad-You/myriad-figure-player#<提交>`。从 git 装到的是 TypeScript 源码（`src/`，`exports` 指向它），要由宿主的打包工具（Vite 等）编译；从 npm 装到的是 `dist/` 里编好的 ESM、`.d.ts` 和 source map。两种装法入口和名字相同。
 
-在浏览器里运行，需要 WebGL2；没有运行时依赖。包里没有 Worker，也没有要另外拷贝的资源文件。没有写 `engines`：包不在 Node 里运行，Node 只经宿主的打包工具碰到它，版本要求随那个工具。
+在浏览器里运行，需要 WebGL2；没有运行时依赖，也没有要另外拷贝的资源文件。
+
+载入和换装时，图集的像素在一个 Worker 里读：Worker 的代码随包内联，从 Blob URL 启动，宿主的打包工具不用找它，也不用为它做任何配置。这个 Worker 会按图集的 URL 再取一次图集（图集带长缓存时命中缓存），所以页面的 Content Security Policy 要在 `worker-src` 里允许 `blob:`，并在 `connect-src` 里允许图集所在的源。不允许、或者浏览器没有 Worker / `OffscreenCanvas` / `createImageBitmap` 时，就照原来的办法在页面上读。两种情况下，加载的其余工作都会切成短段，段与段之间把主线程让出来，所以换装期间旧装照常在画。
+
+没有写 `engines`：包不在 Node 里运行，Node 只经宿主的打包工具碰到它，版本要求随那个工具。
 
 **一个应用里只能有一份这个包。** 不要让从 git 装的一份和从 npm 装的一份同时出现（比如应用从 npm 装、它依赖的另一个包从 git 装）：两份是两套模块，同名的类不是同一个类——一份建的 `Anime25DClosedEyePresentation`、`Anime25DIrisRebound` 交给另一份的 `Anime25DStage`，`instanceof` 和类型检查都对不上，舞台会读到另一套代码的对象；两份各自带着自己的着色器和缓存，体积也翻倍。换来源时让所有依赖它的包一起换，并检查锁文件里只解析出一个 `@myriad-you/figure-player`。
 
