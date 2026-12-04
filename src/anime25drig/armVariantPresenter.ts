@@ -158,6 +158,8 @@ export class Anime25DArmVariants {
     this.dropModelled()
     for (const side of ['L', 'R'] as const) {
       const ready = binding.ready[side]
+      // What was readied is made once (its pictures go as they are laid on the GPU): adopted again, it is readied again.
+      delete binding.ready[side]
       const modelled = ready ? yield* this.makeModelled(ready) : null
       if (modelled) {
         this.modelled[side] = modelled

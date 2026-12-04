@@ -63,23 +63,27 @@ export function* composeArm3DPictureSteps(
   const context = canvasOf(width, height)
   context.setTransform(width / rect.w, 0, 0, height / rect.h, 0, 0)
   if (blur > 0) context.filter = `blur(${blur}px)`
-  for (const layer of layers) {
-    context.drawImage(
-      atlas,
-      layer.atlas.x * atlas.width,
-      layer.atlas.y * atlas.height,
-      layer.atlas.w * atlas.width,
-      layer.atlas.h * atlas.height,
-      layer.x - rect.x,
-      layer.y - rect.y,
-      layer.w,
-      layer.h,
-    )
-    yield
+  // Stopped between two layers, the canvas is let go as it is when done: a quick run of swaps would hold one each.
+  try {
+    for (const layer of layers) {
+      context.drawImage(
+        atlas,
+        layer.atlas.x * atlas.width,
+        layer.atlas.y * atlas.height,
+        layer.atlas.w * atlas.width,
+        layer.atlas.h * atlas.height,
+        layer.x - rect.x,
+        layer.y - rect.y,
+        layer.w,
+        layer.h,
+      )
+      yield
+    }
+    const pixels = context.getImageData(0, 0, width, height).data
+    return { pixels, width, height, x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+  } finally {
+    context.canvas.width = 0
   }
-  const pixels = context.getImageData(0, 0, width, height).data
-  context.canvas.width = 0
-  return { pixels, width, height, x: rect.x, y: rect.y, w: rect.w, h: rect.h }
 }
 
 /** Rings filled even-odd on a w × h grid, `scale` grid pixels to a ring unit, softened by `blur` pixels. */

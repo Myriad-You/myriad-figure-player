@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arm3DInk, ringFill, ringFillSteps, spreadFill } from './arm3dPrepare'
+import { ARM3D_INK, arm3DInk, ringFill, ringFillSteps, spreadFill } from './arm3dPrepare'
 import { arm3DInkReference, ringFillReference, spreadFillReference } from './arm3dPrepare.test-support'
 
 /** A small seeded generator, so a failing case can be run again. */
@@ -74,7 +74,8 @@ test('spreadFill gives the bytes it gave before', () => {
 })
 
 test('arm3DInk measures what it measured before', () => {
-  for (const [w, h] of [[40, 30], [300, 200], [900, 700]] as const) {
+  let measured = 0
+  for (const [w, h] of [[160, 120], [300, 200], [900, 700]] as const) {
     for (let seed = 1; seed <= 4; seed += 1) {
       const next = random(seed * 15485863 + w)
       const arm = new Uint8ClampedArray(w * h * 4)
@@ -95,7 +96,11 @@ test('arm3DInk measures what it measured before', () => {
           arm[i + 3] = next() < 0.05 ? 120 : 255
         }
       }
-      assert.equal(arm3DInk(arm, w, h), arm3DInkReference(arm, w, h), `${w}×${h} seed ${seed}`)
+      const ink = arm3DInk(arm, w, h)
+      assert.equal(ink, arm3DInkReference(arm, w, h), `${w}×${h} seed ${seed}`)
+      if (ink !== ARM3D_INK) measured += 1
     }
   }
+  // Most of them find enough of a line to measure: the two are not agreeing on the answer for too little alone.
+  assert.ok(measured >= 8, `${measured} of 12 measured`)
 })

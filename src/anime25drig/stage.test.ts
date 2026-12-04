@@ -195,13 +195,15 @@ test('while an outfit is taken in nothing is drawn, and a swap asked for meanwhi
     const draws = ledger.draws
     player.tick(1 / 60)
     // A new buffer size clears the canvas, which is not drawn again until the outfit is in.
-    player.resize(320, 420, 1)
+    player.resize(30, 40, 1)
     assert.equal(player.renderPose(pose), false)
     assert.equal(player.getPose(), null)
     assert.equal(ledger.draws, draws)
     const second = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
     await first
     assert.equal(hold.state.taken, 1)
+    // The canvas the resize cleared is drawn once the outfit is in, with no frame asked for.
+    assert.ok(ledger.draws > draws)
     await second
     assert.equal(hold.state.taken, 2)
     player.tick(1 / 60)

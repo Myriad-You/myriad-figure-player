@@ -107,6 +107,8 @@ export class Anime25DStage<Measured = unknown> {
   private disposed = false
   /** While a swap's modelled arms are made: its layers are taken, its arms not yet. */
   private making = false
+  /** A resize cleared the canvas while an outfit was being taken in: it is drawn as soon as the outfit is in. */
+  private owesFrame = false
   private atlasAbort: AbortController | null = null
   /** A swap being taken (its modelled arms made, a slice at a time); nothing is drawn meanwhile. */
   private taking: Promise<void> | null = null
@@ -254,6 +256,11 @@ export class Anime25DStage<Measured = unknown> {
     this.touchLayers = touchLayersFor(this.layers, this.collarClip)
     this.drawn = null
     this.poses.reset()
+    // A canvas cleared meanwhile is not left empty for a page that draws no frame of its own next (hidden, or still).
+    if (this.owesFrame) {
+      this.owesFrame = false
+      this.draw()
+    }
   }
 
   async loadAtlas(url: string): Promise<void> {
@@ -398,7 +405,8 @@ export class Anime25DStage<Measured = unknown> {
     this.renderFrame.viewHeight = pixelHeight
     this.gl.viewport(0, 0, surface.bufferWidth, surface.bufferHeight)
     // 改缓冲区会清空画布；ResizeObserver 跑在本帧 rAF 之后、绘制之前，不当场补画就空一帧。
-    // 换装正在建手臂时不补画（新装还没建完）：画布空着，建完后的第一帧再画。
+    // 换装正在建手臂时不补画（新装还没建完）：画布空着，建完后由 commitSwap 补画一次。
+if (cleared && this.making && !this.disposed) this.owesFrame = true
     if (!cleared || this.disposed || this.making || this.layers.length === 0) return
     if (this.poses.showing) this.poses.redraw(this.presented())
     else this.draw()
