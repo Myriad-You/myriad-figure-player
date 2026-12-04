@@ -420,6 +420,65 @@ test('a mesh sends a vertex array only when its numbers change as float32 would 
   program.dispose()
 })
 
+test('an array never changed once made is not gone through again while it is the one held, and is whenever another was sent since', () => {
+  const { gl, calls, since } = countingGl()
+  const program = new Arm3DProgram(gl, 'vs', 'fs')
+  const mesh = new Arm3DGpuMesh(gl, () => assert.fail('nothing goes missing here'))
+  /** An array that counts how many of its numbers are read. */
+  const counted = (values: number[]) => {
+    const read = { count: 0 }
+    const array = new Proxy(values, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) read.count += 1
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    return { array, read }
+  }
+  const sent = (f: () => void) => {
+    const from = calls.length
+    f()
+    return since(from, 'bufferData').length
+  }
+  const a = counted([1, 2, 3, 4])
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 1)
+  assert.equal(a.read.count, 4)
+  // The same array again: not sent, and not one number of it read.
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 0)
+  assert.equal(a.read.count, 4)
+  // Another array of the same numbers: gone through, not sent; then it is the one held.
+  const b = counted([1, 2, 3, 4])
+  assert.equal(sent(() => mesh.sendKept('pos', b.array)), 0)
+  assert.equal(b.read.count, 4)
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 0)
+  assert.equal(a.read.count, 8)
+  // Anything else sent in between (an array written anew each frame, zeros): the kept one is gone through and sent again.
+  const scratch = new Float32Array([1, 2, 3, 5])
+  assert.equal(sent(() => mesh.send('pos', scratch)), 1)
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 1)
+  assert.equal(sent(() => mesh.send('pos', null, 4)), 1)
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 1)
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 0)
+  // An array `send` is given is looked through every time: written over in place, it is sent again.
+  assert.equal(sent(() => mesh.send('uv', scratch)), 1)
+  scratch[0] = 9
+  assert.equal(sent(() => mesh.send('uv', scratch)), 1)
+  // Indices likewise, sent with the next bind.
+  const i = counted([0, 1, 2])
+  const bound = (f: () => void) => sent(() => {
+    f()
+    mesh.bind(program, LAYOUT)
+  })
+  assert.equal(bound(() => mesh.indicesKept(i.array)), 1)
+  assert.equal(bound(() => mesh.indicesKept(i.array)), 0)
+  assert.equal(i.read.count, 3)
+  assert.equal(bound(() => mesh.indices([0, 2, 1])), 1)
+  assert.equal(bound(() => mesh.indicesKept(i.array)), 1)
+  assert.equal(mesh.count, 3)
+  mesh.dispose()
+  program.dispose()
+})
+
 test('a mesh of another\'s vertex arrays makes and deletes only its own indices and vertex array', () => {
   const { gl, calls, since, count, stray } = countingGl()
   const program = new Arm3DProgram(gl, 'vs', 'fs')

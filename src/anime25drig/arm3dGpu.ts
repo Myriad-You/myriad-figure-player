@@ -124,6 +124,8 @@ interface Held<T extends Float32Array | Uint32Array> {
   length: number
   /** Changed since sent (indices only: a vertex array is sent as it changes). */
   stale: boolean
+  /** The very array `data` was last taken from, where that one is never changed once made (`sendKept`); else null. */
+  from: object | null
 }
 
 const NONE = new Float32Array(0)
@@ -157,12 +159,13 @@ export class Arm3DGpuMesh {
 
   private made<T extends Float32Array | Uint32Array>(buffer: WebGLBuffer | null, data: T): Held<T> {
     if (!buffer) this.missing()
-    return { buffer: buffer!, data, length: 0, stale: false }
+    return { buffer: buffer!, data, length: 0, stale: false, from: null }
   }
 
   /** The vertex array `name`: the first `length` of `values`, or as many zeros without them. */
   send(name: string, values: ArrayLike<number> | null, length = values?.length ?? 0): void {
     const held = this.array(name)
+    held.from = null
     if (held.data.length < length) held.data = grown(held.data, new Float32Array(length))
     const changed = !values ? takeZeros(held.data, length) : values instanceof Float32Array ? takeFloat32(held.data, values, length) : takeNumbers(held.data, values, length)
     if (!changed && held.length === length) return
@@ -171,12 +174,31 @@ export class Arm3DGpuMesh {
     upload(this.gl, this.gl.ARRAY_BUFFER, held)
   }
 
+  /**
+   * `send` for an array that is never changed once it is made (a mesh's own, arm3dTube.ts): while it is the one
+   * held, the same array given again holds the same numbers, and is not looked through again.
+   */
+  sendKept(name: string, values: ArrayLike<number>): void {
+    const held = this.array(name)
+    if (held.from === values && held.length === values.length) return
+    this.send(name, values)
+    held.from = values
+  }
+
   /** The triangles' indices, the first `length` of `values`; sent with the next bind. */
   indices(values: ArrayLike<number>, length = values.length): void {
     const held = (this.index ??= this.made(this.gl.createBuffer(), new Uint32Array(0)))
+    held.from = null
     if (held.data.length < length) held.data = grown(held.data, new Uint32Array(length))
     if (takeIndices(held.data, values, length) || held.length !== length) held.stale = true
     held.length = length
+  }
+
+  /** `indices` for an array never changed once it is made, as `sendKept`. */
+  indicesKept(values: ArrayLike<number>): void {
+    if (this.index?.from === values && this.index.length === values.length) return
+    this.indices(values)
+    this.index!.from = values
   }
 
   /** Binds the mesh's vertex array for `program` reading `layout`, its indices sent first if they changed. */

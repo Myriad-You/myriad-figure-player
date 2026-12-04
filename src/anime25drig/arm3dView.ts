@@ -387,12 +387,14 @@ export class Arm3DView {
       pic[i * 2 + 1] = m.pos[i * 3 + 1] / frame.view.height
     }
     gl.useProgram(p.program)
-    mesh.send('pos', m.pos)
-    mesh.send('nrm', m.nrm)
-    mesh.send('uv', m.uv)
+    // (The mesh's own arrays are never changed once made: one sent already, by this frame's draw before, is not gone through again.)
+    mesh.sendKept('pos', m.pos)
+    mesh.sendKept('nrm', m.nrm)
+    mesh.sendKept('uv', m.uv)
     mesh.send('pic', pic, n * 2)
-    mesh.send('own', m.own ?? null, m.own?.length ?? n * 2)
-    mesh.indices(m.idx)
+    if (m.own) mesh.sendKept('own', m.own)
+    else mesh.send('own', null, n * 2)
+    mesh.indicesKept(m.idx)
     mesh.bind(p, SLEEVE_LAYOUT)
     const count = mesh.count
     setArm3DPlacing(p, frame, px)
@@ -641,9 +643,9 @@ export class Arm3DView {
     const end = along(0.5, Infinity, upper)
     // The sleeve's own buffers, as the draw before sent them (the same numbers: nothing is sent again), read through
     // a vertex array without the sleeve's places in its pictures: those read as zeros, as a mark has them.
-    own.sleeve.send('pos', sleeve.pos)
-    own.sleeve.send('nrm', sleeve.nrm)
-    own.sleeve.send('uv', sleeve.uv)
+    own.sleeve.sendKept('pos', sleeve.pos)
+    own.sleeve.sendKept('nrm', sleeve.nrm)
+    own.sleeve.sendKept('uv', sleeve.uv)
     const mesh = own.marked
     mesh.indices(marked, end)
     mesh.bind(s, MARK_LAYOUT)
@@ -676,9 +678,9 @@ export class Arm3DView {
 
   /** A part of the hand, only where it is, with the hand's program in use. */
   private markPart(mesh: Arm3DGpuMesh, m: Arm3DMesh): void {
-    mesh.send('pos', m.pos)
-    mesh.send('nrm', m.nrm)
-    mesh.indices(m.idx)
+    mesh.sendKept('pos', m.pos)
+    mesh.sendKept('nrm', m.nrm)
+    mesh.indicesKept(m.idx)
     mesh.bind(this.handProgram, ARM3D_SOLID_LAYOUT)
     this.gl.drawElements(this.gl.TRIANGLES, mesh.count, this.gl.UNSIGNED_INT, 0)
   }
@@ -693,14 +695,16 @@ export class Arm3DView {
 /** A part of the hand (`m`) into `mesh`, with where its vertices lie in the pictures; with none, zeros. */
 function sendPart(mesh: Arm3DGpuMesh, m: Arm3DMesh, pic: Float32Array | null, wt: Float32Array | null, hangPic: Float32Array | null, hangWt: Float32Array | null): void {
   const k = m.pos.length / 3
-  mesh.send('pos', m.pos)
-  mesh.send('nrm', m.nrm)
-  mesh.send('uv', m.uv)
+  mesh.sendKept('pos', m.pos)
+  mesh.sendKept('nrm', m.nrm)
+  mesh.sendKept('uv', m.uv)
   mesh.send('pic', pic, pic?.length ?? k * 2)
   mesh.send('wt', wt, wt?.length ?? k)
   mesh.send('hangPic', hangPic, hangPic?.length ?? k * 2)
   mesh.send('hangWt', hangWt, hangWt?.length ?? k)
-  mesh.send('along', m.along ?? null, m.along?.length ?? k)
-  mesh.send('face', m.face ?? null, m.face?.length ?? k)
-  mesh.indices(m.idx)
+  if (m.along) mesh.sendKept('along', m.along)
+  else mesh.send('along', null, k)
+  if (m.face) mesh.sendKept('face', m.face)
+  else mesh.send('face', null, k)
+  mesh.indicesKept(m.idx)
 }
