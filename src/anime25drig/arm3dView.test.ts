@@ -1,0 +1,292 @@
+import type { Arm3DLayout } from './arm3dGpu'
+import type { V3 } from './arm3dMath'
+import type { Arm3DFrame, Arm3DPose } from './arm3dMotion'
+import type { Arm3DBound } from './arm3dView'
+import type { Anime25DArmModel } from './types'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
+import { Arm3DMotion, arm3DShape } from './arm3dMotion'
+import { Arm3DView } from './arm3dView'
+
+/**
+ * A WebGL2 stand-in: it makes an object for every create call, keeps which are live, and records every call. A
+ * delete of an object it did not make, or made and already deleted, is recorded as `stray`.
+ */
+function countingGl() {
+  const live = new Set<{ kind: string }>()
+  const calls: Array<{ name: string, args: unknown[] }> = []
+  const stray: string[] = []
+  const constants = new Map<string, number>()
+  const attributes = new Map<object, Map<string, number>>()
+  const constant = (name: string) => {
+    if (!constants.has(name)) constants.set(name, constants.size + 1)
+    return constants.get(name)!
+  }
+  const gl = new Proxy({} as Record<string, unknown>, {
+    get(_, name) {
+      if (typeof name !== 'string') return undefined
+      if (/^[A-Z][A-Z0-9_]*$/.test(name)) return constant(name)
+      return (...args: unknown[]) => {
+        calls.push({ name, args })
+        if (name.startsWith('create')) {
+          const made = { kind: name.slice('create'.length) }
+          live.add(made)
+          return made
+        }
+        if (name.startsWith('delete')) {
+          if (args[0] !== null && !live.delete(args[0] as { kind: string })) stray.push(name)
+          return null
+        }
+        if (name === 'getShaderParameter' || name === 'getProgramParameter') return true
+        if (name === 'checkFramebufferStatus') return constant('FRAMEBUFFER_COMPLETE')
+        if (name === 'getParameter') return args[0] === constant('MAX_SAMPLES') ? 4 : null
+        if (name === 'getUniformLocation') return { name: args[1] }
+        if (name === 'getAttribLocation') {
+          const of = attributes.get(args[0] as object) ?? new Map<string, number>()
+          attributes.set(args[0] as object, of)
+          if (!of.has(args[1] as string)) of.set(args[1] as string, of.size)
+          return of.get(args[1] as string)
+        }
+        return null
+      }
+    },
+  }) as unknown as WebGL2RenderingContext
+  const count = () => {
+    const by: Record<string, number> = {}
+    for (const { kind } of live) by[kind] = (by[kind] ?? 0) + 1
+    return by
+  }
+  const since = (from: number, name: string) => calls.slice(from).filter((call) => call.name === name)
+  return { gl, calls, stray, count, since }
+}
+
+// The left arm raised beside the head (as arm3d.test.ts has it), on a canvas 1000 × 1400.
+const hand: Array<[number, number]> = [[200, 420]]
+for (const [dx, spread] of [[-40, -0.9], [-15, -0.3], [0, 0], [15, 0.3], [30, 0.6]] as const) {
+  for (let j = 1; j <= 4; j += 1) hand.push([200 + dx + spread * 10 * j, 420 - (dx === -40 ? 15 : 40) - 22 * j])
+}
+const model: Anime25DArmModel = {
+  upper: 230,
+  fore: 280,
+  radius: Array.from({ length: 24 }, (_, i) => 50 - i),
+  cuff: 0.6,
+  bare: 22,
+  bareShift: 0,
+  restEnd: 0.4,
+  restReach: Array.from({ length: 24 }, () => [48, 48] as [number, number]),
+  rest: { shoulder: [420, 620, 0], elbow: [400, 850, 0], wrist: [390, 1130, 0] },
+  raised: { shoulder: [420, 620, 0], elbow: [200, 690, 40], wrist: [200, 420, 60] },
+  hand,
+  fingers: [9, 8, 8, 8, 7],
+  fingerProfile: [],
+  keyProfile: [],
+  palmOutline: null,
+  hiddenFingers: [],
+  skin: [240, 210, 196],
+  shade: [210, 170, 160],
+  line: [90, 60, 60],
+  handOutline: [],
+  armOutline: [],
+}
+const shape = arm3DShape(model, 100, 50)
+const VIEW = { width: 1000, height: 1400 }
+
+function bound(gl: WebGL2RenderingContext, drawnHand: V3[]): Arm3DBound {
+  const texture = () => gl.createTexture()
+  const none = new Float32Array(0)
+  return {
+    shape,
+    px: 1,
+    sleeve: texture(),
+    hand: texture(),
+    drawn: texture(),
+    full: null,
+    fullMap: [0, 0, 1, 1],
+    drawnPic: [0, 0, 1, 1],
+    armMask: texture(),
+    maskRect: [0, 0, 1, 1],
+    handPic: none,
+    handWt: none,
+    wristPic: none,
+    wristWt: none,
+    wristHangPic: none,
+    wristHangWt: none,
+    hangPic: none,
+    palm: null,
+    wristTone: [0.9, 0.8, 0.75],
+    drawnHand,
+    held: null,
+    heldBeside: null,
+    heldFore: null,
+    heldForeFront: null,
+    groundClip: null,
+    restArm: { texture: texture(), rect: [0, 0, 10, 10], at: [520, 670, 500, 900] },
+  }
+}
+
+function frame(pose: Arm3DPose, hanging: number): Arm3DFrame {
+  return { pose, presence: 1, handRest: 0, hanging, restNear: 0, unlined: 0, view: VIEW, foot: [[0, 1400], [1000, 1400]], sides: [-Infinity, Infinity], rest: null }
+}
+
+/** The arm rising to its gesture, a frame at a time. */
+function* rising(frames: number): Generator<Arm3DFrame> {
+  const motion = new Arm3DMotion(shape, false)
+  motion.wanted = true
+  let t = 0
+  for (let i = 0; i < frames; i += 1) {
+    motion.step((t += 1 / 60))
+    yield frame(motion.pose(shape.rest.s), motion.resting ? 1 : 0)
+  }
+}
+
+function drawFrame(view: Arm3DView, arm: Arm3DBound, f: Arm3DFrame): void {
+  view.draw(arm, f, 300, 400)
+  view.markUpperArm(arm, f)
+  view.endUpperArm()
+}
+
+test('a modelled arm\'s buffers and vertex arrays are made on its first frame only, and all go with dispose', () => {
+  const { gl, count, stray } = countingGl()
+  const before = count()
+  const view = new Arm3DView(gl)
+  const arm = bound(gl, new Arm3DMotion(shape, false).keyPose(1, shape.rest.s).hand)
+  const frames = [...rising(40)]
+  drawFrame(view, arm, frames[0]!)
+  const first = count()
+  for (const f of frames.slice(1)) drawFrame(view, arm, f)
+  assert.deepEqual(count(), first)
+  assert.ok(first.Buffer! > 0 && first.VertexArray! > 1)
+  view.release(arm)
+  view.dispose()
+  assert.deepEqual(count(), before)
+  assert.deepEqual(stray, [])
+})
+
+test('an outfit changed: the next arm is baked and drawn with the buffers the view has, and nothing of either is left', () => {
+  const { gl, count, stray } = countingGl()
+  const view = new Arm3DView(gl)
+  const pose = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
+  const pass = (src: WebGLTexture) => [{ src, rect: [0, 0, 1000, 1400] as [number, number, number, number], pose, rest: 0, minFace: -2, maskFrom: 0, vmax: 2 }]
+  const baked = (arm: Arm3DBound) => {
+    gl.deleteTexture(arm.sleeve)
+    arm.sleeve = view.making(() => view.bakeSleeve(shape, 1, VIEW, pass(arm.drawn)))
+    return arm
+  }
+  const first = baked(bound(gl, pose.hand))
+  for (const f of rising(10)) drawFrame(view, first, f)
+  const shown = count()
+  // Swapped as the presenter swaps: the last outfit's arm released, the next one's made, both by the one view.
+  view.release(first)
+  const next = baked(bound(gl, pose.hand))
+  for (const f of rising(10)) drawFrame(view, next, f)
+  assert.deepEqual(count(), shown)
+  view.release(next)
+  view.dispose()
+  assert.deepEqual(count(), {})
+  assert.deepEqual(stray, [])
+})
+
+test('what a frame draws again unchanged is not sent again: a second draw of the frame, or a second mark', () => {
+  const { gl, calls, since } = countingGl()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const arm = bound(gl, frames[19]!.pose.hand)
+  for (const f of frames) drawFrame(view, arm, f)
+  const f = frames[19]!
+  let from = calls.length
+  view.draw(arm, f, 300, 400)
+  assert.equal(since(from, 'bufferData').length, 0)
+  assert.equal(since(from, 'bufferSubData').length, 0)
+  // A mark after the draw takes the draw's own sleeve, wrist and hand; a second mark (a cloth's) sends nothing.
+  view.markUpperArm(arm, f)
+  view.endUpperArm()
+  from = calls.length
+  view.markUpperArm(arm, f)
+  view.endUpperArm()
+  assert.equal(since(from, 'bufferData').length, 0)
+  // Nor a vertex array set up again, nor a uniform set to what it holds: only the push the upper arm's mark sets
+  // and takes off again.
+  assert.equal(since(from, 'vertexAttribPointer').length, 0)
+  assert.deepEqual(calls.slice(from).filter((call) => call.name.startsWith('uniform')).map((call) => (call.args[0] as { name: string }).name), ['uPush', 'uPush'])
+  view.release(arm)
+  view.dispose()
+})
+
+test('the next frame of a moving arm sends what moved, each buffer as a whole and no larger than its numbers', () => {
+  const { gl, calls, since } = countingGl()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const arm = bound(gl, frames[19]!.pose.hand)
+  drawFrame(view, arm, frames[0]!)
+  const from = calls.length
+  drawFrame(view, arm, frames[1]!)
+  const sent = since(from, 'bufferData')
+  assert.ok(sent.length > 0)
+  for (const { args } of sent) {
+    const [, data, , offset, length] = args as [number, Float32Array | Uint32Array, number, number, number]
+    assert.equal(offset, 0)
+    assert.ok(length > 0 && length <= data.length)
+  }
+  // Where the sleeve wears its rows and its triangles stay as they are while it rises: only places and facings go.
+  assert.ok(sent.length < 12, `${sent.length} buffers sent`)
+  view.release(arm)
+  view.dispose()
+})
+
+const LAYOUT: Arm3DLayout = [['aPos', 'pos', 2], ['aUv', 'uv', 2]]
+
+test('a mesh sends a vertex array only when its numbers change as float32 would hold them, and its indices at the next bind', () => {
+  const { gl, calls, since } = countingGl()
+  const program = new Arm3DProgram(gl, 'vs', 'fs')
+  const mesh = new Arm3DGpuMesh(gl, () => assert.fail('nothing goes missing here'))
+  const sends = (f: () => void) => {
+    const from = calls.length
+    f()
+    return since(from, 'bufferData').map(({ args }) => [...(args[1] as Float32Array | Uint32Array).subarray(0, args[4] as number)])
+  }
+  assert.deepEqual(sends(() => mesh.send('pos', [1, 2, 3, 4])), [[1, 2, 3, 4]])
+  assert.deepEqual(sends(() => mesh.send('pos', new Float32Array([1, 2, 3, 4]))), [])
+  // Apart only past float32's precision: the same to the GPU.
+  assert.deepEqual(sends(() => mesh.send('pos', [1 + 1e-12, 2, 3, 4])), [])
+  // A negative zero is not a zero to the GPU's bits.
+  assert.deepEqual(sends(() => mesh.send('pos', [-0, 2, 3, 4])).map((sent) => Object.is(sent[0], -0)), [true])
+  // Fewer numbers: the buffer is made that much smaller, though they are the first ones it held.
+  assert.deepEqual(sends(() => mesh.send('pos', [-0, 2])), [[-0, 2]])
+  assert.deepEqual(sends(() => mesh.send('uv', null, 3)), [[0, 0, 0]])
+  assert.deepEqual(sends(() => mesh.send('uv', null, 3)), [])
+  assert.deepEqual(sends(() => mesh.indices([0, 1, 2])), [])
+  assert.deepEqual(sends(() => mesh.bind(program, LAYOUT)), [[0, 1, 2]])
+  assert.equal(mesh.count, 3)
+  assert.deepEqual(sends(() => {
+    mesh.indices([0, 1, 2, 9], 3)
+    mesh.bind(program, LAYOUT)
+  }), [])
+  assert.equal(since(0, 'createVertexArray').length, 1)
+  mesh.dispose()
+  program.dispose()
+})
+
+test('a program sends a uniform only when it changes, an array\'s elements from its first', () => {
+  const { gl, calls, since } = countingGl()
+  const program = new Arm3DProgram(gl, 'vs', 'fs')
+  const sent = (f: () => void) => {
+    const from = calls.length
+    f()
+    return calls.slice(from).filter((call) => call.name.startsWith('uniform')).length
+  }
+  assert.equal(sent(() => program.set1f('uA', 0.5)), 1)
+  assert.equal(sent(() => program.set1f('uA', 0.5)), 0)
+  assert.equal(sent(() => program.set1f('uA', -0)), 1)
+  assert.equal(sent(() => program.set1f('uA', 0)), 1)
+  assert.equal(sent(() => program.set4f('uB', 1, 2, 3, 4)), 1)
+  assert.equal(sent(() => program.set4f('uB', 1, 2, 3, 5)), 1)
+  assert.equal(sent(() => program.setv('uFoot[0]', 2, [1, 2, 3, 4])), 1)
+  assert.equal(sent(() => program.setv('uFoot[0]', 2, [1, 2])), 0)
+  assert.equal(sent(() => program.setv('uFoot[0]', 2, new Float32Array([1, 2, 7, 7]), 2)), 0)
+  assert.equal(sent(() => program.setv('uFoot[0]', 2, [3, 4, 3, 4], 2)), 1)
+  assert.equal(sent(() => program.set1i('uTex', 3)), 1)
+  assert.equal(sent(() => program.set1i('uTex', 3)), 0)
+  assert.equal(since(0, 'getUniformLocation').length, 4)
+  program.dispose()
+})

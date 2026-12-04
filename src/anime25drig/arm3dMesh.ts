@@ -1,6 +1,12 @@
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
-import { add, catmull, cross, dot, HAND_CHAINS, len, lerp, mul, norm, smoothstep, sub } from './arm3dMath'
+import type { Arm3DMesh } from './arm3dTube'
+import { ARM3D_WRIST as WRIST } from './arm3dHandMesh'
+import { add, cross, dot, len, lerp, mul, norm, smoothstep, sub } from './arm3dMath'
+import { emptyMesh, pushNorm, strips, tube, turns } from './arm3dTube'
+
+export { arm3DHandMesh, arm3DPalmAsModelled } from './arm3dHandMesh'
+export type { Arm3DMesh } from './arm3dTube'
 
 /** Rings along the sleeve (half to the upper arm, half to the forearm) and texels round it. */
 export const ARM3D_RINGS = 56
@@ -15,94 +21,12 @@ export const ARM3D_ELBOW_U = 2
  * to) of the ring swept about the hinge, of the short tube past a bent elbow, and of the ball ending that.
  */
 export const ARM3D_ELBOW_CHART = { sweep: [0.02, 0.46], past: [0.52, 0.6], end: [0.66, 0.98] } as const
-/** A wrist's half-width against the hand's length (wrist to the middle knuckle). */
-const WRIST = 0.24
 /** How many strips the elbow's swept ring has from the upper arm's way to the forearm's. */
 const ELBOW_SWEEP = 12
-
-export interface Arm3DMesh {
-  pos: number[]
-  nrm: number[]
-  uv: number[]
-  idx: number[]
-  /** Hand only: 0 off the fingers, else how far along its finger (knuckle 0, tip 1). */
-  along?: number[]
-  /** Hand only: how much of the rounded fingertip this vertex is (its texture fades there). */
-  tip?: number[]
-  /** Hand only: which finger (thumb 0) or the palm (5). */
-  part?: number[]
-  /** Hand only: how squarely its stretch of finger points at the viewer. */
-  face?: number[]
-  /** Sleeve only: where in `idx` what it gains past a bent elbow starts. */
-  gained?: number
-  /** Sleeve only: how far round its elbow's rings turn from the upper arm's front to the forearm's (`near` for the next frame). */
-  twist?: number
-  /** Where its two tubes' triangles start in idx: after a standing figure's shoulder cap. */
-  tubes?: number
-  /** Sleeve only: where in `idx` the elbow's own pieces start, and each vertex's place in their own texture (`ARM3D_ELBOW_CHART`; 0, 0 off them). */
-  elbow?: number
-  own?: number[]
-}
-
-function emptyMesh(): Arm3DMesh {
-  return { pos: [], nrm: [], uv: [], idx: [] }
-}
-
-/** A tube through `points`; its v per ring, u round it. A round tip at the end if `closeEnd`, its v by how far round the tip (`tipV`) or the last ring's. */
-function tube(mesh: Arm3DMesh, points: V3[], radii: number[], vs: number[], around: number, closeEnd = false, tipV?: (turned: number) => number): void {
-  const base = mesh.pos.length / 3
-  let prevSide: V3 | null = null
-  const frame = (d: V3): [V3, V3] => {
-    let front = sub([0, 0, 1], mul(d, d[2]))
-    if (len(front) < 0.2 && prevSide) front = cross(prevSide, d)
-    front = norm(front)
-    return [front, norm(cross(d, front))]
-  }
-  for (let i = 0; i < points.length; i += 1) {
-    const d = norm(sub(points[Math.min(points.length - 1, i + 1)], points[Math.max(0, i - 1)]))
-    const [front, side] = frame(d)
-    prevSide = side
-    for (let j = 0; j <= around; j += 1) {
-      const th = (j / around) * Math.PI * 2
-      const n = add(mul(front, Math.cos(th)), mul(side, Math.sin(th)))
-      mesh.pos.push(...add(points[i], mul(n, radii[i])))
-      mesh.nrm.push(...n)
-      mesh.uv.push(j / around, vs[i])
-    }
-  }
-  for (let i = 0; i < points.length - 1; i += 1) {
-    for (let j = 0; j < around; j += 1) {
-      const a = base + i * (around + 1) + j
-      const b = a + around + 1
-      mesh.idx.push(a, b, a + 1, a + 1, b, b + 1)
-    }
-  }
-  if (!closeEnd) return
-  // A round tip: rings shrinking along a quarter circle. A flat or pointed end reads as a cut or a claw.
-  const end = points[points.length - 1]
-  const d = norm(sub(end, points[points.length - 2]))
-  const r = radii[radii.length - 1]
-  const [front, side] = frame(d)
-  let ring = base + (points.length - 1) * (around + 1)
-  const CAP = 4
-  for (let k = 1; k <= CAP; k += 1) {
-    const a = (k / CAP) * Math.PI / 2
-    const next = mesh.pos.length / 3
-    for (let j = 0; j <= around; j += 1) {
-      const th = (j / around) * Math.PI * 2
-      const radial = add(mul(front, Math.cos(th)), mul(side, Math.sin(th)))
-      mesh.pos.push(...add(end, add(mul(radial, r * Math.cos(a)), mul(d, r * Math.sin(a)))))
-      mesh.nrm.push(...norm(add(mul(radial, Math.cos(a)), mul(d, Math.sin(a)))))
-      mesh.uv.push(j / around, tipV ? tipV(a) : vs[vs.length - 1])
-    }
-    for (let j = 0; j < around; j += 1) {
-      const a0 = ring + j
-      const b0 = next + j
-      mesh.idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1)
-    }
-    ring = next
-  }
-}
+/** Each step round the elbow's ball and sweep on the hanging ball's own front and side (filled afresh by each sleeve). */
+const ROUND_X = new Float64Array(ARM3D_AROUND + 1)
+const ROUND_Y = new Float64Array(ARM3D_AROUND + 1)
+const ROUND_Z = new Float64Array(ARM3D_AROUND + 1)
 
 /** How much of a short sleeve's drawn width past the arm's own it has round the raised upper arm. */
 const SHORT_SLEEVE_FLARE = 0.6
@@ -234,12 +158,12 @@ function shoulderCap(d: Arm3DShape, m: Arm3DMesh, s: V3): void {
   const reach = arm3DCapReach(d)
   const ball = sleeveRadius(d, 0)
   const base = m.pos.length / 3
+  const { cos, sin } = turns(ARM3D_AROUND)
   for (let i = 0; i <= CAP_RINGS; i += 1) {
     const r = reach * (i / CAP_RINGS)
     for (let j = 0; j <= ARM3D_AROUND; j += 1) {
-      const th = (j / ARM3D_AROUND) * Math.PI * 2
-      const x = Math.cos(th) * r
-      const y = Math.sin(th) * r
+      const x = cos[j] * r
+      const y = sin[j] * r
       m.pos.push(s[0] + x, s[1] + y, s[2])
       m.nrm.push(0, 0, 1)
       // Below the joint its rim draws in to the arm's own width: the ball the arm turns about.
@@ -247,13 +171,7 @@ function shoulderCap(d: Arm3DShape, m: Arm3DMesh, s: V3): void {
       m.uv.push(1 - smoothstep(0.8 * rim, rim, r), ARM3D_CAP_V)
     }
   }
-  for (let i = 0; i < CAP_RINGS; i += 1) {
-    for (let j = 0; j < ARM3D_AROUND; j += 1) {
-      const a = base + i * (ARM3D_AROUND + 1) + j
-      const b = a + ARM3D_AROUND + 1
-      m.idx.push(a, b, a + 1, a + 1, b, b + 1)
-    }
-  }
+  strips(m, base, CAP_RINGS, ARM3D_AROUND)
 }
 
 /**
@@ -408,30 +326,35 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
   // the elbow: lifted, its upper sleeve is the gesture's drawing, and what that draws just above the elbow (a
   // band, its charm) would come out a second time below it.
   const PAST_FROM = d.restFore === undefined ? 0.45 : 0.28
+  const { cos, sin } = turns(ARM3D_AROUND)
+  for (let j = 0; j <= ARM3D_AROUND; j += 1) {
+    ROUND_X[j] = front[0] * cos[j] + side[0] * sin[j]
+    ROUND_Y[j] = front[1] * cos[j] + side[1] * sin[j]
+    ROUND_Z[j] = front[2] * cos[j] + side[2] * sin[j]
+  }
   const ball = (c: V3, past = -1) => {
     const base = m.pos.length / 3
     const LAT = 12
     for (let i = 0; i <= LAT; i += 1) {
       const ph = -Math.PI / 2 + (i / LAT) * Math.PI
+      const cp = Math.cos(ph)
+      const ax = axis[0] * Math.sin(ph)
+      const ay = axis[1] * Math.sin(ph)
+      const az = axis[2] * Math.sin(ph)
+      const own = Math.sin(ph) * (ph < 0 ? vUp : vDown)
       for (let j = 0; j <= ARM3D_AROUND; j += 1) {
-        const th = (j / ARM3D_AROUND) * Math.PI * 2
-        const n = add(mul(add(mul(front, Math.cos(th)), mul(side, Math.sin(th))), Math.cos(ph)), mul(axis, Math.sin(ph)))
-        m.pos.push(...add(c, mul(n, r)))
-        m.nrm.push(...n)
-        const own = Math.sin(ph) * (ph < 0 ? vUp : vDown)
+        const nx = ROUND_X[j] * cp + ax
+        const ny = ROUND_Y[j] * cp + ay
+        const nz = ROUND_Z[j] * cp + az
+        m.pos.push(c[0] + nx * r, c[1] + ny * r, c[2] + nz * r)
+        m.nrm.push(nx, ny, nz)
         // The end past the elbow goes on from its tube, row for row along the upper arm (by its own poles, turned
         // from the tube's, its rows would step where the two meet); hanging, its own rows.
         // No further up than the shoulder's fade reaches down (a very wide sleeve's end would run into it, its outline thinned).
-        m.uv.push(j / ARM3D_AROUND, past < 0 ? 0.5 + own : worn(Math.max(PAST_FROM, 0.5 - past + rest * own - (1 - rest) * dot(n, du) * vPast)))
+        m.uv.push(j / ARM3D_AROUND, past < 0 ? 0.5 + own : worn(Math.max(PAST_FROM, 0.5 - past + rest * own - (1 - rest) * (nx * du[0] + ny * du[1] + nz * du[2]) * vPast)))
       }
     }
-    for (let i = 0; i < LAT; i += 1) {
-      for (let j = 0; j < ARM3D_AROUND; j += 1) {
-        const a = base + i * (ARM3D_AROUND + 1) + j
-        const b = a + ARM3D_AROUND + 1
-        m.idx.push(a, b, a + 1, a + 1, b, b + 1)
-      }
-    }
+    strips(m, base, LAT, ARM3D_AROUND)
   }
   const c = p.e
   const ballFrom = m.pos.length / 3
@@ -480,21 +403,37 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
       const outer = cross(way, hinge)
       const ph = -Math.PI / 2 + (i / SWEEP) * Math.PI
       const v = worn(0.5 + Math.sin(ph) * (ph < 0 ? vUp : vDown))
+      const cp = Math.cos(ph)
+      const ax = axis[0] * Math.sin(ph)
+      const ay = axis[1] * Math.sin(ph)
+      const az = axis[2] * Math.sin(ph)
       for (let j = 0; j <= ARM3D_AROUND; j += 1) {
-        const th = (j / ARM3D_AROUND) * Math.PI * 2
-        const round = add(mul(ringFront, Math.cos(th)), mul(ringSide, Math.sin(th)))
+        const rx = ringFront[0] * cos[j] + ringSide[0] * sin[j]
+        const ry = ringFront[1] * cos[j] + ringSide[1] * sin[j]
+        const rz = ringFront[2] * cos[j] + ringSide[2] * sin[j]
         // Inside the bend the rings cross (the tubes are there already): each ring's inner half drawn in to the
         // hinge's end on its side (raised all the way none of it is drawn, see below); with it the strip beside
         // it that lies along the tubes' own surface (drawn over them it would flicker against them).
-        const inner = dot(round, outer) < 0.2
-        const swept = inner ? mul(hinge, dot(round, hinge) < 0 ? -1 : 1) : round
+        const inner = rx * outer[0] + ry * outer[1] + rz * outer[2] < 0.2
+        const k = rx * hinge[0] + ry * hinge[1] + rz * hinge[2] < 0 ? -1 : 1
+        const sx = inner ? hinge[0] * k : rx
+        const sy = inner ? hinge[1] * k : ry
+        const sz = inner ? hinge[2] * k : rz
         // Hanging it is the ball, point for point (its outline is drawn out to the portrait's arm from there).
-        const onBall = add(mul(add(mul(front, Math.cos(th)), mul(side, Math.sin(th))), Math.cos(ph)), mul(axis, Math.sin(ph)))
-        const mixed = lerp(swept, onBall, rest)
-        const n = len(mixed) < 1e-3 ? onBall : norm(mixed)
+        const bx = ROUND_X[j] * cp + ax
+        const by = ROUND_Y[j] * cp + ay
+        const bz = ROUND_Z[j] * cp + az
         // Between the two, the inner half goes straight across inside the elbow, not round its surface in folds.
-        m.pos.push(...add(c, mul(inner ? mixed : n, r)))
-        m.nrm.push(...n)
+        const mx = sx + (bx - sx) * rest
+        const my = sy + (by - sy) * rest
+        const mz = sz + (bz - sz) * rest
+        const l = Math.hypot(mx, my, mz)
+        const s = 1 / (l || 1)
+        const nx = l < 1e-3 ? bx : mx * s
+        const ny = l < 1e-3 ? by : my * s
+        const nz = l < 1e-3 ? bz : mz * s
+        m.pos.push(c[0] + (inner ? mx : nx) * r, c[1] + (inner ? my : ny) * r, c[2] + (inner ? mz : nz) * r)
+        m.nrm.push(nx, ny, nz)
         m.uv.push(j / ARM3D_AROUND, v)
         innerAt.push(inner)
       }
@@ -518,7 +457,8 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
   const settle = (): Arm3DMesh => {
     const back = 0.08 * r * (1 - rest ** 4)
     const n = m.pos.length / 3
-    const own: number[] = Array.from({ length: n * 2 }, () => 0)
+    const own: number[] = []
+    for (let i = 0; i < n; i += 1) own.push(0, 0)
     // Ring by ring: the sweep's, then (a bust's, bent) the tube's three and the ball's.
     const perRing = ARM3D_AROUND + 1
     const sweepRings = ELBOW_SWEEP + 1
@@ -527,11 +467,14 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
     for (let i = ballFrom; i < n; i += 1) {
       m.pos[i * 3 + 2] -= back
       const ring = Math.floor((i - ballFrom) / perRing)
-      const [from, to, t] = ring < sweepRings
-        ? [...ARM3D_ELBOW_CHART.sweep, ring / ELBOW_SWEEP]
+      const chart = ring < sweepRings ? ARM3D_ELBOW_CHART.sweep : ring < sweepRings + pastRings ? ARM3D_ELBOW_CHART.past : ARM3D_ELBOW_CHART.end
+      const from = chart[0]
+      const to = chart[1]
+      const t = ring < sweepRings
+        ? ring / ELBOW_SWEEP
         : ring < sweepRings + pastRings
-          ? [...ARM3D_ELBOW_CHART.past, (ring - sweepRings) / (pastRings - 1)]
-          : [...ARM3D_ELBOW_CHART.end, (ring - sweepRings - pastRings) / Math.max(1, endRings - 1)]
+          ? (ring - sweepRings) / (pastRings - 1)
+          : (ring - sweepRings - pastRings) / Math.max(1, endRings - 1)
       own[i * 2] = m.uv[i * 2]
       own[i * 2 + 1] = from + (to - from) * t
       m.uv[i * 2] += ARM3D_ELBOW_U
@@ -632,22 +575,18 @@ function cuffFace(d: Arm3DShape, m: Arm3DMesh, p: Arm3DPose, rest: number, rim: 
   }
   const back = lined ? mul(dir, -0.45 * rim) : null
   const base = m.pos.length / 3
+  const { cos, sin } = turns(ARM3D_AROUND)
   for (const [t, ra, rb, v] of rings) {
     const at = back ? add(lerp(cuffAt, c, t), mul(back, t)) : lerp(cuffAt, c, t)
     for (let j = 0; j <= ARM3D_AROUND; j += 1) {
-      const th = (j / ARM3D_AROUND) * Math.PI * 2
-      m.pos.push(...add(at, add(mul(front, Math.cos(th) * ra), mul(side, Math.sin(th) * rb))))
-      m.nrm.push(...dir)
+      const ca = cos[j] * ra
+      const sb = sin[j] * rb
+      m.pos.push(at[0] + (front[0] * ca + side[0] * sb), at[1] + (front[1] * ca + side[1] * sb), at[2] + (front[2] * ca + side[2] * sb))
+      m.nrm.push(dir[0], dir[1], dir[2])
       m.uv.push(j / ARM3D_AROUND, v)
     }
   }
-  for (let i = 0; i < rings.length - 1; i += 1) {
-    for (let j = 0; j < ARM3D_AROUND; j += 1) {
-      const a = base + i * (ARM3D_AROUND + 1) + j
-      const b = a + ARM3D_AROUND + 1
-      m.idx.push(a, b, a + 1, a + 1, b, b + 1)
-    }
-  }
+  strips(m, base, rings.length - 1, ARM3D_AROUND)
 }
 
 /**
@@ -693,28 +632,31 @@ export function arm3DWristMesh(d: Arm3DShape, p: Arm3DPose, rest = 0): Arm3DMesh
       rings.unshift({ at: add(pts[0], mul(back, arm * 0.8 * Math.sin(t))), wide: wide[0] * Math.cos(t), thick: thick[0] * Math.cos(t), occ: 0, v: -2, tilt: t })
     }
   }
+  const { cos, sin } = turns(AR)
   for (let i = 0; i < rings.length; i += 1) {
     const r = rings[i]
     const dd = norm(sub(rings[Math.min(rings.length - 1, i + 1)].at, rings[Math.max(0, i - 1)].at))
     const a = norm(sub(across, mul(dd, dot(across, dd))))
     const b = norm(cross(dd, a))
+    const ct = Math.cos(r.tilt)
+    const st = Math.sin(r.tilt)
     for (let j = 0; j <= AR; j += 1) {
-      const th = (j / AR) * Math.PI * 2
-      const c = Math.cos(th)
-      const sn = Math.sin(th)
-      m.pos.push(...add(r.at, add(mul(a, c * r.wide), mul(b, sn * r.thick))))
-      const out = norm(add(mul(a, c / r.wide), mul(b, sn / r.thick)))
-      m.nrm.push(...norm(sub(mul(out, Math.cos(r.tilt)), mul(dd, Math.sin(r.tilt)))))
+      const c = cos[j]
+      const sn = sin[j]
+      const cw = c * r.wide
+      const st2 = sn * r.thick
+      m.pos.push(r.at[0] + (a[0] * cw + b[0] * st2), r.at[1] + (a[1] * cw + b[1] * st2), r.at[2] + (a[2] * cw + b[2] * st2))
+      const cu = c / r.wide
+      const su = sn / r.thick
+      const ox = a[0] * cu + b[0] * su
+      const oy = a[1] * cu + b[1] * su
+      const oz = a[2] * cu + b[2] * su
+      const k = 1 / (Math.hypot(ox, oy, oz) || 1)
+      pushNorm(m.nrm, ox * k * ct - dd[0] * st, oy * k * ct - dd[1] * st, oz * k * ct - dd[2] * st)
       m.uv.push(r.occ, r.v)
     }
   }
-  for (let i = 0; i < rings.length - 1; i += 1) {
-    for (let j = 0; j < AR; j += 1) {
-      const a = i * (AR + 1) + j
-      const b = a + AR + 1
-      m.idx.push(a, b, a + 1, a + 1, b, b + 1)
-    }
-  }
+  strips(m, 0, rings.length - 1, AR)
   const centre = m.pos.length / 3
   const last = (rings.length - 1) * (AR + 1)
   m.pos.push(...add(pts[pts.length - 1], mul(dh, palm * 0.5)))
@@ -722,207 +664,4 @@ export function arm3DWristMesh(d: Arm3DShape, p: Arm3DPose, rest = 0): Arm3DMesh
   m.uv.push(0, -3)
   for (let j = 0; j < AR; j += 1) m.idx.push(last + j, centre, last + j + 1)
   return m
-}
-
-/**
- * The drawn palm outline in the modelled palm's own terms at the drawn pose. Measured across in lengths of
- * wrist→middle knuckle as drawn, it would come out much too wide where the hand points toward or away from the
- * viewer; so each point goes as far across as puts it where the drawing has it, then turns with the hand.
- */
-export function arm3DPalmAsModelled(h: V3[], palm: Array<[number, number]> | null): Array<[number, number]> | null {
-  if (!palm) return null
-  const u = sub(h[9], h[0])
-  const lu = len(u)
-  const lu2 = Math.hypot(u[0], u[1])
-  const vh = norm(cross(norm(cross(u, sub(h[17], h[5]))), u))
-  const sgn = dot(vh, sub(h[17], h[5])) < 0 ? -1 : 1
-  let px = -u[1] / Math.max(1e-6, lu2)
-  let py = u[0] / Math.max(1e-6, lu2)
-  if (px * (h[17][0] - h[5][0]) + py * (h[17][1] - h[5][1]) < 0) {
-    px = -px
-    py = -py
-  }
-  const c = sgn * (vh[0] * px + vh[1] * py)
-  const along = sgn * (vh[0] * u[0] + vh[1] * u[1]) / Math.max(1e-6, lu2 * lu2)
-  if (lu2 < 1e-6 || c < 0.25) return palm
-  return palm.map(([a, b]) => {
-    const beta = Math.max(-0.75, Math.min(0.75, (b * lu2) / (c * lu)))
-    return [a - beta * lu * along, beta]
-  })
-}
-
-/** One finger as a tube along a smooth curve through its joints, as wide as the drawing has it. */
-function finger(d: Arm3DShape, m: Arm3DMesh, h: V3[], ci: number, chain: number[], r: number): void {
-  // A finger the drawing hides is as thick as a finger is by rule: measured, it would take in the hand drawn over it.
-  const hid = d.hiddenFingers.includes(ci)
-  const drawn = hid ? 0 : d.fingers[ci] ?? 0
-  const from = chain[0] === 0 ? 1 : 0
-  const fr = drawn > r * 0.5 && drawn < r * 1.6 ? drawn : r
-  // Measured past believing (a thumb laid on bare skin, its width running on across the chest) it is left out
-  // of keyProfile for the rule's width to stand in, not taken back from the measure it was left out of.
-  const own = d.keyProfile[ci]
-  const prof = hid ? undefined : own ? (own.length >= 2 ? own : undefined) : d.fingerProfile[ci]
-  const width = (x: number) => {
-    if (!prof || prof.length < 2) return fr * (1.05 - 0.5 * x ** 1.2)
-    const k = Math.min(prof.length - 1, Math.max(0, (x - 0.06) / 0.88 * (prof.length - 1)))
-    const i = Math.min(prof.length - 2, Math.floor(k))
-    return Math.min(r * 1.7, Math.max(r * 0.4, prof[i] + (prof[i + 1] - prof[i]) * (k - i)))
-  }
-  // Narrowing over the last of the finger into its rounded tip.
-  const tipped = (x: number) => width(x) * (1 - 0.4 * Math.min(1, Math.max(0, (x - 0.72) / 0.28)) ** 1.5)
-  const pts: V3[] = []
-  const radii: number[] = []
-  const vs: number[] = []
-  const at = (i: number) => h[chain[Math.max(from, Math.min(chain.length - 1, i))]]
-  const SUB = 6
-  // Rooted a little inside the palm: the knuckles found sit a little out along the fingers.
-  const inner = ci > 0 ? 1 : 0
-  if (inner) {
-    pts.push(add(h[chain[1]], mul(sub(h[0], h[chain[1]]), 0.15)))
-    radii.push(width(0))
-    vs.push(0)
-  }
-  for (let i = from; i < chain.length - 1; i += 1) {
-    for (let s = 0; s < SUB; s += 1) {
-      pts.push(catmull(at(i - 1), at(i), at(i + 1), at(i + 2), s / SUB))
-      radii.push(tipped((i - from + s / SUB) / (chain.length - 1 - from)))
-      vs.push(0)
-    }
-  }
-  // The tip point is the drawn fingertip, the rounded cap within it (past it, a blunt square end).
-  const tipR = tipped(1)
-  const tip = h[chain[chain.length - 1]]
-  const tipDir = norm(sub(tip, pts[pts.length - 1]))
-  pts.push(sub(tip, mul(tipDir, Math.min(tipR, len(sub(tip, pts[pts.length - 1])) * 0.8))))
-  radii.push(tipR)
-  vs.push(0)
-  const first = m.pos.length / 3
-  tube(m, pts, radii, vs, 14, true)
-  const rings = (m.pos.length / 3 - first) / 15
-  for (let v = first; v < m.pos.length / 3; v += 1) {
-    const f = Math.max(0, Math.floor((v - first) / 15) - inner) / Math.max(1, rings - 1 - inner)
-    m.tip!.push(Math.min(1, Math.max(0, (f - 0.86) / 0.14)))
-    m.along!.push(f)
-    m.part!.push(ci)
-    const i = Math.floor((v - first) / 15)
-    const dir = i < pts.length - 1 ? norm(sub(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)])) : tipDir
-    m.face!.push(Math.abs(dir[2]))
-  }
-}
-
-/**
- * The hand: the fingers, and the palm as a thick plate in the drawn palm's shape (`palm`, from
- * arm3DPalmAsModelled), set back a little so a finger is over it wherever the two meet.
- */
-export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, number]> | null): Arm3DMesh {
-  const m: Arm3DMesh = { ...emptyMesh(), along: [], tip: [], part: [], face: [] }
-  const h = p.hand
-  const size = len(sub(h[9], h[0]))
-  const r = size * 0.085
-  for (const [ci, chain] of HAND_CHAINS.entries()) finger(d, m, h, ci, chain, r)
-  const n = norm(cross(sub(h[5], h[0]), sub(h[17], h[0])))
-  let across = norm(cross(n, sub(h[9], h[0])))
-  if (dot(across, sub(h[1], h[0])) < 0) across = mul(across, -1)
-  const heel = Math.max(0, size * WRIST - r * 0.82)
-  let ring = [add(h[0], mul(across, heel)), ...[1, 5, 9, 13, 17].map((i) => h[i]), sub(h[0], mul(across, heel))]
-  let rims = ring.map(() => r * 0.82)
-  if (palm && palm.length >= 6) ({ ring, rims } = palmRing(h, n, palm, r))
-  const c = mul(ring.reduce((acc, q) => add(acc, q), [0, 0, 0] as V3), 1 / ring.length)
-  const palmFrom = m.pos.length / 3
-  for (const sgn of [1, -1]) {
-    const b = m.pos.length / 3
-    const off = mul(n, sgn * r * 0.8)
-    m.pos.push(...add(c, off))
-    m.nrm.push(...mul(n, sgn))
-    m.uv.push(0, 0)
-    for (const q of ring) {
-      m.pos.push(...add(q, off))
-      m.nrm.push(...norm(add(mul(n, sgn), mul(norm(sub(q, c)), 0.6))))
-      m.uv.push(0, 0)
-    }
-    // Wound so the plate's outer side is its front, as the tubes are: else its outline covers it.
-    const want = mul(n, sgn)
-    for (let i = 0; i < ring.length; i += 1) {
-      const i1 = b + 1 + i
-      const i2 = b + 1 + ((i + 1) % ring.length)
-      const g = cross(sub(ring[i], c), sub(ring[(i + 1) % ring.length], c))
-      if (dot(g, want) < 0) m.idx.push(b, i1, i2)
-      else m.idx.push(b, i2, i1)
-    }
-  }
-  // The palm's edge, joining the two plates.
-  tube(m, [...ring, ring[0]], [...rims, rims[0]], Array.from({ length: ring.length + 1 }, () => 0), 12)
-  while (m.part!.length < m.pos.length / 3) {
-    m.part!.push(5)
-    m.along!.push(0)
-    m.tip!.push(0)
-    m.face!.push(0)
-  }
-  for (let i = palmFrom; i < m.pos.length / 3; i += 1) m.pos[i * 3 + 2] -= r * 1.2
-  return m
-}
-
-/**
- * The drawn palm's outline in the palm's plane, taken in by the rim's thickness. Past the knuckle line only
- * as far as its finger still lies in the palm's plane (a finger curled away would leave the plate standing over
- * where it goes), nor out to the side past the outermost knuckles (a pale tab beside the hand).
- */
-function palmRing(h: V3[], n: V3, outline: Array<[number, number]>, r: number): { ring: V3[]; rims: number[] } {
-  const u = sub(h[9], h[0])
-  let v = mul(norm(cross(norm(cross(u, sub(h[17], h[5]))), u)), len(u))
-  if (dot(v, sub(h[17], h[5])) < 0) v = mul(v, -1)
-  const uu = dot(u, u)
-  const kn = [5, 9, 13, 17].map((j) => {
-    const k = sub(h[j], h[0])
-    const bone = norm(sub(h[j + 1], h[j]))
-    return { a: dot(k, u) / uu, b: dot(k, v) / uu, keep: 1 - smoothstep(0.2, 0.7, Math.abs(dot(bone, n))) }
-  }).sort((p, q) => p.b - q.b)
-  const knAt = (b: number) => {
-    if (b <= kn[0].b) return kn[0]
-    for (let i = 0; i < kn.length - 1; i += 1) {
-      const p = kn[i]
-      const q = kn[i + 1]
-      if (b <= q.b) {
-        const t = (b - p.b) / Math.max(1e-6, q.b - p.b)
-        return { a: p.a + (q.a - p.a) * t, b, keep: p.keep + (q.keep - p.keep) * t }
-      }
-    }
-    return kn[kn.length - 1]
-  }
-  const lo = kn[0]
-  const hi = kn[kn.length - 1]
-  // Out to the line from the thumb's knuckle to the forefinger's: the drawn palm stops where a thumb lies over it,
-  // and the modelled thumb, thinner than drawn, would leave a crack there between itself, the forefinger and the palm.
-  const onPlane = (j: number): [number, number] => [dot(sub(h[j], h[0]), u) / uu, dot(sub(h[j], h[0]), v) / uu]
-  const [t0, t1] = [onPlane(2), onPlane(5)]
-  const ca = outline.reduce((s, q) => s + q[0], 0) / outline.length
-  const cb = outline.reduce((s, q) => s + q[1], 0) / outline.length
-  const filled = outline.map(([a, b]): [number, number] => {
-    // Where the ray from the middle through this point crosses the line, if it does, at s along the ray.
-    const da = a - ca
-    const db = b - cb
-    const ea = t1[0] - t0[0]
-    const eb = t1[1] - t0[1]
-    const den = da * eb - db * ea
-    if (Math.abs(den) < 1e-9) return [a, b]
-    const s = ((t0[0] - ca) * eb - (t0[1] - cb) * ea) / den
-    const t = ((t0[0] - ca) * db - (t0[1] - cb) * da) / den
-    return t >= 0 && t <= 1 && s > 1 ? [ca + da * s, cb + db * s] : [a, b]
-  })
-  // Past the knuckle line (between the fingers' roots) the rim thin: a full one would round the narrow foot of each
-  // gap between fingers into a pale bump.
-  const rims = filled.map(([a, b]) => r * 0.82 * (1 - 0.6 * smoothstep(0, 0.08, a - knAt(b).a)))
-  const pts = filled.map(([a, b]) => {
-    const k = knAt(b)
-    const past = a > k.a
-    const a2 = past ? k.a + (a - k.a) * k.keep : a
-    const b2 = !past ? b : b > hi.b ? hi.b + (b - hi.b) * hi.keep : b < lo.b ? lo.b + (b - lo.b) * lo.keep : b
-    return add(h[0], add(mul(u, a2), mul(v, b2)))
-  })
-  const mid = mul(pts.reduce((acc, q) => add(acc, q), [0, 0, 0] as V3), 1 / pts.length)
-  const ring = pts.map((q, i) => {
-    const dq = len(sub(q, mid))
-    return add(mid, mul(sub(q, mid), Math.max(0.3, 1 - rims[i] / Math.max(1e-6, dq))))
-  })
-  return { ring, rims }
 }

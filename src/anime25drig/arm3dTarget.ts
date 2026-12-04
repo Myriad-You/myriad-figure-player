@@ -1,4 +1,8 @@
+import type { Arm3DProgram } from './arm3dGpu'
 import { createFilledTexture, uploadPixels } from './pixelTexture'
+
+/** All of the canvas: where there is no cut. */
+const WHOLE = [0, 0, 1, 1]
 
 /** The modelled arm's own render target: antialiased colour with depth and stencil, and the textures it resolves to. */
 export interface Arm3DTarget {
@@ -70,22 +74,22 @@ export function dropArm3DTarget(gl: WebGL2RenderingContext, t: Arm3DTarget): voi
 
 /**
  * The sleeve's cut over the drawing's ground (`clip`), held as near as `held` says, carried from this frame's
- * canvas back to the drawing; off without either (`blank` stands bound in its place).
+ * canvas back to the drawing; off without either (`blank` stands bound in its place). `p` is the program in use.
  */
 export function setArm3DGround(
   gl: WebGL2RenderingContext,
-  at: (name: string) => WebGLUniformLocation | null,
+  p: Arm3DProgram,
   clip: { texture: WebGLTexture; rect: [number, number, number, number] } | null,
   held: { near: number; toDrawn: [number, number, number, number, number, number] | null } | undefined,
   blank: WebGLTexture,
 ): void {
   const toDrawn = clip && held?.toDrawn
-  gl.uniform1f(at('uGroundOn'), toDrawn ? held!.near : 0)
+  p.set1f('uGroundOn', toDrawn ? held!.near : 0)
   gl.activeTexture(gl.TEXTURE3)
   gl.bindTexture(gl.TEXTURE_2D, clip?.texture ?? blank)
-  gl.uniform1i(at('uGround'), 3)
+  p.set1i('uGround', 3)
   gl.activeTexture(gl.TEXTURE0)
-  gl.uniform4fv(at('uGroundRect'), clip?.rect ?? [0, 0, 1, 1])
-  gl.uniform3f(at('uToDrawn0'), toDrawn ? toDrawn[0] : 1, toDrawn ? toDrawn[1] : 0, toDrawn ? toDrawn[2] : 0)
-  gl.uniform3f(at('uToDrawn1'), toDrawn ? toDrawn[3] : 0, toDrawn ? toDrawn[4] : 1, toDrawn ? toDrawn[5] : 0)
+  p.setv('uGroundRect', 4, clip?.rect ?? WHOLE)
+  p.set3f('uToDrawn0', toDrawn ? toDrawn[0] : 1, toDrawn ? toDrawn[1] : 0, toDrawn ? toDrawn[2] : 0)
+  p.set3f('uToDrawn1', toDrawn ? toDrawn[3] : 0, toDrawn ? toDrawn[4] : 1, toDrawn ? toDrawn[5] : 0)
 }
