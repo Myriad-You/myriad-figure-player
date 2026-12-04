@@ -339,6 +339,41 @@ test('an arm released takes its own meshes with it and leaves the other arm\'s; 
   assert.deepEqual(stray, [])
 })
 
+test('marking the upper arm reads the sleeve the draw sent: a mark after a moving arm\'s draw sends no vertex array, one without a draw sends the sleeve', () => {
+  const { gl, calls, since, count } = countingGl()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const arm = bound(gl, frames[19]!.pose.hand)
+  drawFrame(view, arm, frames[0]!)
+  const made = count()
+  const vertexArrays = (from: number) => since(from, 'bufferData').filter(({ args }) => args[0] === gl.ARRAY_BUFFER).length
+  for (const f of frames.slice(1, 8)) {
+    let from = calls.length
+    view.draw(arm, f, 300, 400)
+    // (The arm moved: its places and facings went with the draw.)
+    assert.ok(vertexArrays(from) >= 2)
+    from = calls.length
+    view.markUpperArm(arm, f)
+    view.endUpperArm()
+    // Nothing of the sleeve a second time, nor of the wrist and hand: at most the marked stretches' indices.
+    assert.equal(vertexArrays(from), 0)
+    assert.ok(since(from, 'bufferData').length <= 1)
+  }
+  // The mark keeps no vertex arrays of its own.
+  assert.deepEqual(count(), made)
+  // A mark with no draw of its frame before it works the sleeve out itself and sends it (places and facings), and
+  // the draw after it, of the frame before, sends that one's again: neither draws with what the other left.
+  let from = calls.length
+  view.markUpperArm(arm, frames[12]!)
+  view.endUpperArm()
+  assert.ok(vertexArrays(from) >= 2)
+  from = calls.length
+  view.draw(arm, frames[7]!, 300, 400)
+  assert.ok(vertexArrays(from) >= 2)
+  view.release(arm)
+  view.dispose()
+})
+
 test('a view disposed of with its arms not released lets go of every arm\'s meshes: only the arms\' textures are left', () => {
   const { gl, count, stray } = countingGl()
   const view = new Arm3DView(gl)
@@ -383,6 +418,37 @@ test('a mesh sends a vertex array only when its numbers change as float32 would 
   assert.equal(since(0, 'createVertexArray').length, 1)
   mesh.dispose()
   program.dispose()
+})
+
+test('a mesh of another\'s vertex arrays makes and deletes only its own indices and vertex array', () => {
+  const { gl, calls, since, count, stray } = countingGl()
+  const program = new Arm3DProgram(gl, 'vs', 'fs')
+  const missing = () => assert.fail('nothing goes missing here')
+  const whole = new Arm3DGpuMesh(gl, missing)
+  whole.send('pos', [0, 0, 1, 0, 1, 1, 0, 1])
+  whole.send('uv', [0, 0, 1, 0, 1, 1, 0, 1])
+  whole.indices([0, 1, 2, 0, 2, 3])
+  whole.bind(program, LAYOUT)
+  const wholeArrays = new Set(since(0, 'createBuffer').map((call) => call.made!))
+  const held = count()
+  const from = calls.length
+  const part = new Arm3DGpuMesh(gl, missing, whole)
+  part.indices([0, 2, 3])
+  part.bind(program, LAYOUT)
+  assert.equal(part.count, 3)
+  assert.equal(whole.count, 6)
+  // One buffer (its indices) and one vertex array; each attribute reads one of the whole mesh's buffers.
+  assert.deepEqual(count(), { ...held, Buffer: held.Buffer! + 1, VertexArray: held.VertexArray! + 1 })
+  const read = calls.slice(from).flatMap((call, at, list) => (call.name === 'vertexAttribPointer' ? [list.slice(0, at).reverse().find((before) => before.name === 'bindBuffer' && before.args[0] === gl.ARRAY_BUFFER)!.args[1] as object] : []))
+  assert.equal(read.length, 2)
+  assert.ok(read.every((buffer) => wholeArrays.has(buffer)))
+  assert.deepEqual(since(from, 'bufferData').map(({ args }) => [args[0], [...(args[1] as Uint32Array).subarray(0, args[4] as number)]]), [[gl.ELEMENT_ARRAY_BUFFER, [0, 2, 3]]])
+  part.dispose()
+  assert.deepEqual(count(), held)
+  whole.dispose()
+  program.dispose()
+  assert.deepEqual(count(), {})
+  assert.deepEqual(stray, [])
 })
 
 test('a program sends a uniform only when it changes, an array\'s elements from its first', () => {

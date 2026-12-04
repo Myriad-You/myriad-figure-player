@@ -137,8 +137,11 @@ export class Arm3DGpuMesh {
   private index: Held<Uint32Array> | null = null
   private readonly bound = new Map<Arm3DProgram, Map<Arm3DLayout, WebGLVertexArrayObject>>()
 
-  /** `missing` is told of a buffer or vertex array the context would not make (a lost one makes none). */
-  constructor(private readonly gl: WebGL2RenderingContext, private readonly missing: () => void) {}
+  /**
+   * `missing` is told of a buffer or vertex array the context would not make (a lost one makes none). With `of`,
+   * the mesh has only indices of its own: its vertex arrays are that mesh's, as that mesh was last sent them.
+   */
+  constructor(private readonly gl: WebGL2RenderingContext, private readonly missing: () => void, private readonly of?: Arm3DGpuMesh) {}
 
   /** How many indices it draws. */
   get count(): number {
@@ -146,6 +149,7 @@ export class Arm3DGpuMesh {
   }
 
   private array(name: string): Held<Float32Array> {
+    if (this.of) return this.of.array(name)
     let held = this.arrays.get(name)
     if (!held) this.arrays.set(name, held = this.made(this.gl.createBuffer(), NONE))
     return held
