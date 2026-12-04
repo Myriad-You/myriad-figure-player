@@ -10,6 +10,22 @@ export interface GlLedger {
   /** Of each kind of GL object (Buffer, Texture, …), how many are made and not deleted. */
   live: Record<string, number>
   draws: number
+  /** Of each kind, how many were ever made (one made and deleted again is not in `live`, and is here). */
+  made?: Record<string, number>
+  /**
+   * Deletes of an object already deleted, by kind. A browser ignores one, and so does `live` (an object is one of
+   * the live ones until its first delete, as in a browser); it is kept here for a test to hold code to.
+   */
+  twice?: string[]
+  /** Asked before each object is made: true, and the context makes none (null), as a lost one does. */
+  refuse?: (kind: string) => boolean
+  /** What readPixels reads: it fills the array handed to it. Without, the array is left as it is. */
+  read?: (into: ArrayBufferView) => void
+}
+
+/** A ledger that also keeps what was ever made and what was deleted twice. */
+export function newGlLedger(): Required<Pick<GlLedger, 'live' | 'draws' | 'made' | 'twice'>> & GlLedger {
+  return { live: {}, draws: 0, made: {}, twice: [] }
 }
 
 const SIZES = new Set(['MAX_TEXTURE_SIZE', 'MAX_RENDERBUFFER_SIZE', 'MAX_SAMPLES', 'MAX_VERTEX_ATTRIBS', 'MAX_TEXTURE_IMAGE_UNITS'])
@@ -25,12 +41,30 @@ export function fakeGl(ledger: GlLedger, canvas: unknown): WebGL2RenderingContex
   const call = (name: string) => (...args: unknown[]): unknown => {
     if (name.startsWith('create')) {
       const kind = name.slice('create'.length)
+      if (ledger.refuse?.(kind)) return null
       ledger.live[kind] = (ledger.live[kind] ?? 0) + 1
-      return { kind }
+      if (ledger.made) ledger.made[kind] = (ledger.made[kind] ?? 0) + 1
+      return { kind, deleted: false }
     }
     if (name.startsWith('delete')) {
-      const object = args[0] as { kind?: string } | null
-      if (object?.kind) ledger.live[object.kind] = (ledger.live[object.kind] ?? 0) - 1
+      const object = args[0] as { kind?: string, deleted?: boolean } | null
+      if (!object?.kind) return undefined
+      if (object.deleted) {
+        ledger.twice?.push(object.kind)
+        return undefined
+      }
+      object.deleted = true
+      ledger.live[object.kind] = (ledger.live[object.kind] ?? 0) - 1
+      return undefined
+    }
+    if (name === 'readPixels') {
+      ledger.read?.(args[6] as ArrayBufferView)
+      return undefined
+    }
+    // Pixels given as an array (the nine-argument call) are all of the picture, as a browser insists.
+    if (name === 'texImage2D' && args.length === 9 && ArrayBuffer.isView(args[8])) {
+      const [, , , width, height] = args as number[]
+      if (args[8].byteLength < width * height * 4) throw new Error(`texImage2D: ${args[8].byteLength} bytes for ${width} × ${height}`)
       return undefined
     }
     if (name === 'drawElements' || name === 'drawArrays') ledger.draws++
