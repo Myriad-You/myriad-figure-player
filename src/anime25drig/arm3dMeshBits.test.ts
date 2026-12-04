@@ -52,6 +52,9 @@ test('the arm\'s meshes give the same bits', () => {
     { ...base, restBand: [0.3, 0.4] },
     { ...base, drawnRadius: base.radius.map(r => r * 1.3) },
     { ...base, restFore: base.fore, worn: true, shortSleeve: 0.35 },
+    // Drawn reaching further on one side than the other, and differently row by row.
+    { ...base, restReach: base.restReach.map((_, i) => [40 + i, 62 - 1.5 * i] as [number, number]) },
+    { ...base, restFore: base.fore, restCuff: 0.7, restReach: base.restReach.map((_, i) => [52 - i, 44 + (i % 5) * 3] as [number, number]) },
   ]
   let seed = 12345
   const random = () => {

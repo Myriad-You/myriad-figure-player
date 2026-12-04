@@ -61,25 +61,35 @@ function forearmRow(d: Arm3DShape, s: number, length: number): number {
   return x <= plain ? x / Math.max(1e-6, plain) * vc : vc + (x - plain) / Math.max(1e-6, length - plain) * (1 - vc)
 }
 
-/** Hanging, each point out (or in) across the bone to where the drawn arm reaches on its side. */
-function reachOut(d: Arm3DShape, m: Arm3DMeshBuilder, from: number, to: number, centre: (i: number) => V3, r: (i: number) => number, at: (i: number) => number, axis: V3, rest: number): void {
+/**
+ * Hanging, each point out (or in) across the bone to where the drawn arm reaches on its side. The points `from`
+ * to `to` are rings of `perRing`, each about its own centre, with its own radius and row (`centres`, `radii`, `rows`).
+ */
+function reachOut(d: Arm3DShape, m: Arm3DMeshBuilder, from: number, to: number, perRing: number, centres: readonly V3[], radii: readonly number[], rows: readonly number[], axis: V3, rest: number): void {
   const RR = d.restReach
   const d2 = norm([axis[0], axis[1], 0])
-  const n2: V3 = [-d2[1], d2[0], 0]
-  for (let i = from; i < to; i += 1) {
-    const x = at(i) * (RR.length - 1)
+  const n2x = -d2[1]
+  const n2y = d2[0]
+  const pos = m.pos
+  for (let ring = 0, first = from; first < to; ring += 1, first += perRing) {
+    // (What a ring's points share is worked out once for the ring: the same numbers each of them had.)
+    const x = rows[ring] * (RR.length - 1)
     const k = Math.min(RR.length - 2, Math.floor(x))
     const lo = RR[k]
     const hi = RR[k + 1]
     if (!lo || !hi) continue
-    const q = i * 3
-    const c0 = centre(i)
-    const c = (m.pos[q] - c0[0]) * n2[0] + (m.pos[q + 1] - c0[1]) * n2[1]
-    const side = c >= 0 ? 0 : 1
-    const reach = lo[side] + (hi[side] - lo[side]) * (x - k)
-    const nc = c * (1 + rest * (reach / Math.max(1e-6, r(i)) - 1))
-    m.pos[q] += n2[0] * (nc - c)
-    m.pos[q + 1] += n2[1] * (nc - c)
+    const c0 = centres[ring]
+    const r = Math.max(1e-6, radii[ring])
+    const end = Math.min(to, first + perRing)
+    for (let i = first; i < end; i += 1) {
+      const q = i * 3
+      const c = (pos[q] - c0[0]) * n2x + (pos[q + 1] - c0[1]) * n2y
+      const side = c >= 0 ? 0 : 1
+      const reach = lo[side] + (hi[side] - lo[side]) * (x - k)
+      const nc = c * (1 + rest * (reach / r - 1))
+      pos[q] += n2x * (nc - c)
+      pos[q + 1] += n2y * (nc - c)
+    }
   }
 }
 
@@ -268,10 +278,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
     // Kept inside, out to the hanging drawing only once all but down: reached out all the way down, it would stand
     // out of the forearm as it turns; not at all, the drawn sleeve's edge would show past it at rest.
     const reach = tuck ? rest ** 4 : rest
-    if (reach > 0) {
-      const ring = (i: number) => Math.floor((i - from) / (ARM3D_AROUND + 1))
-      reachOut(d, m, from, m.n, (i) => pts[ring(i)], (i) => radii[ring(i)], (i) => vs[ring(i)], sub(b, a), reach)
-    }
+    if (reach > 0) reachOut(d, m, from, m.n, ARM3D_AROUND + 1, pts, radii, vs, sub(b, a), reach)
     // Bent a little, each tube ends at the plane half way between the two (where two tubes as wide as each other
     // cross): what of it lies past that plane is inside the other tube, the two surfaces all but one over a long
     // stretch, and they would show through each other there in shards. Not folded further (past a right angle or so): the
@@ -445,7 +452,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
     }
   }
   // Hanging, the elbow's ball takes the tubes' outline either side of it (left round, it would stand out of them).
-  if (rest > 0) reachOut(d, m, ballFrom, m.n, () => c, () => r, () => 0.5, du, rest)
+  if (rest > 0) reachOut(d, m, ballFrom, m.n, m.n - ballFrom, [c], [r], [0.5], du, rest)
   // The elbow's own pieces lie on the tubes' surfaces where they meet them (a ball as wide as the tube it ends):
   // drawn at the very same depth the two would show through each other in teeth along the seam. Set back a little
   // (in depth only), the tubes are in front wherever both are; not hanging, where it is the portrait's outline.
