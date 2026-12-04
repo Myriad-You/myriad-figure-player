@@ -178,6 +178,16 @@ export function deformAnime25DShellPoint(
   if (!profile.enabled || profile.blend <= 0 || !rotation.active) {
     return
   }
+  if (turn?.silhouette && !turn.active) {
+    // A head turning on its outline that is held still moves nothing: so a part whose turn and nod are both keyed
+    // (turnKeyforms) is every frame. Its depth here is not worked out for a move of none. (A feature's point is left
+    // as it is; any other has nothing added to it, as it always had: a negative zero comes out a zero.)
+    if (mode !== 'head' || !feature) {
+      point.x += 0
+      point.y += 0
+    }
+    return
+  }
   const ellipsoid = mode === 'head' ? profile.head : profile.hair
   const normalizedX = (point.x - ellipsoid.centerX) / ellipsoid.radiusX
   const normalizedY = (point.y - ellipsoid.centerY) / ellipsoid.radiusY

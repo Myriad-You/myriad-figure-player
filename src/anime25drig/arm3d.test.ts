@@ -726,7 +726,7 @@ test('a standing figure\'s sleeve begins with a cap about its shoulder, and only
   }
   assert.ok(capped.uv.slice(capPoints * 2).every((v, i) => i % 2 === 0 || v >= 0))
   assert.equal(capped.pos.length - capPoints * 3, plain.pos.length)
-  assert.deepEqual(capped.idx.slice(tubes).map((i) => i - capPoints), [...plain.idx])
+  assert.deepEqual([...capped.idx.slice(tubes)].map((i) => i - capPoints), [...plain.idx])
 
   // A round shoulder ends inside the cap; a pauldron drawn into the arm's layer runs on past its rim.
   const picture = (radius: number) => {
