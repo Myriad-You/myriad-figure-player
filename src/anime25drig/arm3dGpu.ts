@@ -124,6 +124,8 @@ interface Held<T extends Float32Array | Uint32Array> {
   length: number
   /** Changed since sent (indices only: a vertex array is sent as it changes). */
   stale: boolean
+  /** The very array `data` was last taken from, where that one is never changed once made (`sendKept`); else null. */
+  from: object | null
 }
 
 const NONE = new Float32Array(0)
@@ -137,8 +139,11 @@ export class Arm3DGpuMesh {
   private index: Held<Uint32Array> | null = null
   private readonly bound = new Map<Arm3DProgram, Map<Arm3DLayout, WebGLVertexArrayObject>>()
 
-  /** `missing` is told of a buffer or vertex array the context would not make (a lost one makes none). */
-  constructor(private readonly gl: WebGL2RenderingContext, private readonly missing: () => void) {}
+  /**
+   * `missing` is told of a buffer or vertex array the context would not make (a lost one makes none). With `shared`,
+   * the mesh has only indices of its own: its vertex arrays are that mesh's, as that mesh was last sent them.
+   */
+  constructor(private readonly gl: WebGL2RenderingContext, private readonly missing: () => void, private readonly shared?: Arm3DGpuMesh) {}
 
   /** How many indices it draws. */
   get count(): number {
@@ -146,6 +151,7 @@ export class Arm3DGpuMesh {
   }
 
   private array(name: string): Held<Float32Array> {
+    if (this.shared) return this.shared.array(name)
     let held = this.arrays.get(name)
     if (!held) this.arrays.set(name, held = this.made(this.gl.createBuffer(), NONE))
     return held
@@ -153,12 +159,13 @@ export class Arm3DGpuMesh {
 
   private made<T extends Float32Array | Uint32Array>(buffer: WebGLBuffer | null, data: T): Held<T> {
     if (!buffer) this.missing()
-    return { buffer: buffer!, data, length: 0, stale: false }
+    return { buffer: buffer!, data, length: 0, stale: false, from: null }
   }
 
   /** The vertex array `name`: the first `length` of `values`, or as many zeros without them. */
   send(name: string, values: ArrayLike<number> | null, length = values?.length ?? 0): void {
     const held = this.array(name)
+    held.from = null
     if (held.data.length < length) held.data = grown(held.data, new Float32Array(length))
     const changed = !values ? takeZeros(held.data, length) : values instanceof Float32Array ? takeFloat32(held.data, values, length) : takeNumbers(held.data, values, length)
     if (!changed && held.length === length) return
@@ -167,22 +174,41 @@ export class Arm3DGpuMesh {
     upload(this.gl, this.gl.ARRAY_BUFFER, held)
   }
 
+  /**
+   * `send` for an array that is never changed once it is made (a mesh's own, arm3dTube.ts): while it is the one
+   * held, the same array given again holds the same numbers, and is not looked through again.
+   */
+  sendKept(name: string, values: ArrayLike<number>): void {
+    const held = this.array(name)
+    if (held.from === values && held.length === values.length) return
+    this.send(name, values)
+    held.from = values
+  }
+
   /** The triangles' indices, the first `length` of `values`; sent with the next bind. */
   indices(values: ArrayLike<number>, length = values.length): void {
     const held = (this.index ??= this.made(this.gl.createBuffer(), new Uint32Array(0)))
+    held.from = null
     if (held.data.length < length) held.data = grown(held.data, new Uint32Array(length))
     if (takeIndices(held.data, values, length) || held.length !== length) held.stale = true
     held.length = length
   }
 
+  /** `indices` for an array never changed once it is made, as `sendKept`. */
+  indicesKept(values: ArrayLike<number>): void {
+    if (this.index?.from === values && this.index.length === values.length) return
+    this.indices(values)
+    this.index!.from = values
+  }
+
   /** Binds the mesh's vertex array for `program` reading `layout`, its indices sent first if they changed. */
   bind(program: Arm3DProgram, layout: Arm3DLayout): void {
     const gl = this.gl
-    let of = this.bound.get(program)
-    if (!of) this.bound.set(program, of = new Map())
-    const vao = of.get(layout)
+    let made = this.bound.get(program)
+    if (!made) this.bound.set(program, made = new Map())
+    const vao = made.get(layout)
     if (vao) gl.bindVertexArray(vao)
-    else of.set(layout, this.vertexArray(program, layout))
+    else made.set(layout, this.vertexArray(program, layout))
     const index = this.index
     if (index?.stale) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index.buffer)
@@ -211,8 +237,8 @@ export class Arm3DGpuMesh {
 
   dispose(): void {
     const gl = this.gl
-    for (const of of this.bound.values()) {
-      for (const vao of of.values()) gl.deleteVertexArray(vao)
+    for (const made of this.bound.values()) {
+      for (const vao of made.values()) gl.deleteVertexArray(vao)
     }
     for (const held of this.arrays.values()) gl.deleteBuffer(held.buffer)
     if (this.index) gl.deleteBuffer(this.index.buffer)

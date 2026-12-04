@@ -22,6 +22,8 @@ export type { Arm3DBakePass } from './arm3dBake'
 export type { Arm3DFrame } from './arm3dMotion'
 
 const SLEEVE_LAYOUT: Arm3DLayout = [...ARM3D_BAKE_LAYOUT, ['aOwn', 'own', 2]]
+/** The sleeve where the upper arm is marked: where it is, which way it faces and its rows; no picture is read. */
+const MARK_LAYOUT: Arm3DLayout = [['aPos', 'pos', 3], ['aNrm', 'nrm', 3], ['aUv', 'uv', 2]]
 const HELD_LAYOUT: Arm3DLayout = [['aPos', 'pos', 2], ['aUv', 'uv', 2]]
 const HAND_LAYOUT: Arm3DLayout = [['aPos', 'pos', 3], ['aNrm', 'nrm', 3], ['aUv', 'uv', 2], ['aPic', 'pic', 2], ['aWt', 'wt', 1], ['aHangPic', 'hangPic', 2], ['aHangWt', 'hangWt', 1], ['aAlong', 'along', 1], ['aFace', 'face', 1]]
 /** The portrait's arm laid under the tube near its rest: its rectangle's corners, the whole picture on them. */
@@ -35,6 +37,23 @@ const ALSO = [
 
 /** A stencil bit of the figure's own buffer: the upper arm, where what the portrait draws over it stays in front. */
 export const ARM3D_STENCIL = 16
+
+/**
+ * One arm's own meshes on the GPU, made as it is first drawn: another arm's numbers are never written over them,
+ * so what an arm draws again unchanged is not sent again.
+ */
+interface Arm3DOwn {
+  /** The portrait's arm laid under the tube near its rest, and the gesture's drawing laid on the arm held there. */
+  rest: Arm3DGpuMesh
+  held: Arm3DGpuMesh
+  sleeve: Arm3DGpuMesh
+  /** The sleeve as the upper arm is marked: the sleeve's own vertex arrays, its indices the stretches marked. */
+  marked: Arm3DGpuMesh
+  wrist: Arm3DGpuMesh
+  hand: Arm3DGpuMesh
+  /** The view's passes over this arm's wrist and hand. */
+  kit: Arm3DPassKit
+}
 
 /** One gesture's arm, bound: its model, its textures and where its pictures lie on its meshes. */
 export interface Arm3DBound {
@@ -110,15 +129,12 @@ export class Arm3DView {
   private wholeProgram: Arm3DProgram
   /** No arrays: the full-screen passes make their triangle from the vertex's number. */
   private vao: WebGLVertexArrayObject
-  private meshes: Arm3DGpuMesh[] = []
   private bakeMesh: Arm3DGpuMesh
-  private restMesh: Arm3DGpuMesh
-  private heldMesh: Arm3DGpuMesh
-  private sleeve: Arm3DGpuMesh
-  /** The sleeve as the upper arm is marked: its own indices, the stretches marked. */
-  private markedSleeve: Arm3DGpuMesh
-  private wrist: Arm3DGpuMesh
-  private hand: Arm3DGpuMesh
+  /**
+   * Each bound arm's meshes, until it is released. Kept by its `restArm`: a copy of the bound (a pose drawn again,
+   * poseFrame.ts) has the arm's own, so it draws with the arm's meshes and leaves none of its own behind.
+   */
+  private arms = new Map<Arm3DBound['restArm'], Arm3DOwn>()
   /** This frame's sleeve's places on the canvas, and the marked stretches' indices, kept from frame to frame. */
   private pic = new Float32Array(0)
   private marked = new Uint32Array(0)
@@ -128,7 +144,7 @@ export class Arm3DView {
    * and frame they come out the same, number for number.
    */
   private drawn: { bound: Arm3DBound; frame: Arm3DFrame; sleeve: Arm3DMesh; wrist: Arm3DMesh; hand: Arm3DMesh } | null = null
-  private kit: Arm3DPassKit
+  private passes: Omit<Arm3DPassKit, 'wrist' | 'hand'>
   private baking: Arm3DBaking
   private target: Arm3DTarget | null = null
   /** What `making` has made so far. */
@@ -156,25 +172,34 @@ export class Arm3DView {
       for (const p of made) p.dispose()
       throw error
     }
-    // Their buffers and vertex arrays are made as each is first drawn.
+    // Its buffers and vertex array are made as it is first drawn.
     this.bakeMesh = this.mesh()
-    this.restMesh = this.mesh()
-    this.heldMesh = this.mesh()
-    this.sleeve = this.mesh()
-    this.markedSleeve = this.mesh()
-    this.wrist = this.mesh()
-    this.hand = this.mesh()
-    this.kit = { gl, vao: this.vao, handProgram: this.handProgram, gapProgram: this.gapProgram, gap2Program: this.gap2Program, wholeProgram: this.wholeProgram, wrist: this.wrist, hand: this.hand }
+    this.passes = { gl, vao: this.vao, handProgram: this.handProgram, gapProgram: this.gapProgram, gap2Program: this.gap2Program, wholeProgram: this.wholeProgram }
     this.baking = { gl, program: this.bakeProgram, mesh: this.bakeMesh, made: (texture) => this.made?.add(texture) }
   }
 
   /** A mesh of the view's own. Without a buffer a bake has nothing to bake; a frame of a lost context just draws nothing. */
-  private mesh(): Arm3DGpuMesh {
-    const mesh = new Arm3DGpuMesh(this.gl, () => {
+  private mesh(of?: Arm3DGpuMesh): Arm3DGpuMesh {
+    return new Arm3DGpuMesh(this.gl, () => {
       if (this.made) throw new Error('arm buffer')
-    })
-    this.meshes.push(mesh)
-    return mesh
+    }, of)
+  }
+
+  /** The meshes `bound`'s arm draws with; their buffers and vertex arrays are made as each is first drawn. */
+  private own(bound: Arm3DBound): Arm3DOwn {
+    let own = this.arms.get(bound.restArm)
+    if (!own) {
+      const wrist = this.mesh()
+      const hand = this.mesh()
+      const sleeve = this.mesh()
+      own = { rest: this.mesh(), held: this.mesh(), sleeve, marked: this.mesh(sleeve), wrist, hand, kit: { ...this.passes, wrist, hand } }
+      this.arms.set(bound.restArm, own)
+    }
+    return own
+  }
+
+  private drop(own: Arm3DOwn): void {
+    for (const mesh of [own.rest, own.held, own.sleeve, own.marked, own.wrist, own.hand]) mesh.dispose()
   }
 
   /** Runs `make`; should it fail, the textures it made here go too, and nothing of it is left in the context. */
@@ -200,14 +225,19 @@ export class Arm3DView {
 
   dispose(): void {
     for (const p of [this.sleeveProgram, this.handProgram, this.bakeProgram, this.gapProgram, this.gap2Program, this.compositeProgram, this.heldProgram, this.wholeProgram]) p.dispose()
-    for (const mesh of this.meshes) mesh.dispose()
+    this.bakeMesh.dispose()
+    for (const own of this.arms.values()) this.drop(own)
+    this.arms.clear()
     this.drawn = null
     this.gl.deleteVertexArray(this.vao)
     this.dropTarget()
   }
 
   release(bound: Arm3DBound): void {
-    if (this.drawn?.bound === bound) this.drawn = null
+    if (this.drawn?.bound.restArm === bound.restArm) this.drawn = null
+    const own = this.arms.get(bound.restArm)
+    if (own) this.drop(own)
+    this.arms.delete(bound.restArm)
     for (const t of [bound.sleeve, bound.lifted, bound.elbow, bound.hand, bound.drawn, bound.full, bound.armMask, bound.cap, bound.held, bound.heldBeside, bound.heldFore, bound.heldForeFront, bound.groundClip?.texture, bound.restArm.texture]) {
       if (t) this.gl.deleteTexture(t)
     }
@@ -268,6 +298,7 @@ export class Arm3DView {
     const gl = this.gl
     const t = this.ensureTarget(width, height)
     const px = bound.px
+    const own = this.own(bound)
     const pose = liftForearm(bound.shape, frame.pose)
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.msaa)
     gl.viewport(0, 0, width, height)
@@ -283,10 +314,10 @@ export class Arm3DView {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     const line = bound.shape.line.map((c) => c / 255 * 0.85)
-    if (frame.rest) this.drawHeld(bound, frame, bound.restArm.texture, frame.rest.alpha, true)
-    const sleeve = this.drawSleeve(bound, pose, frame, px, line)
-    if (bound.held && frame.held && frame.held.near > 0.004) this.drawHeld(bound, frame)
-    const { hand, wrist } = this.drawHand(bound, pose, frame, px, line)
+    if (frame.rest) this.drawHeld(own, bound, frame, bound.restArm.texture, frame.rest.alpha, true)
+    const sleeve = this.drawSleeve(own.sleeve, bound, pose, frame, px, line)
+    if (bound.held && frame.held && frame.held.near > 0.004) this.drawHeld(own, bound, frame)
+    const { hand, wrist } = this.drawHand(own, bound, pose, frame, px, line)
     this.drawn = { bound, frame, sleeve, wrist, hand }
     if (bound.heldFore && frame.held && frame.held.near > 0.004) {
       // Wherever the modelled hand is not (its stencil): the drawn heel of the hand where the model's palm falls
@@ -294,8 +325,8 @@ export class Arm3DView {
       gl.enable(gl.STENCIL_TEST)
       gl.stencilFunc(gl.NOTEQUAL, 1, 255)
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
-      this.drawHeld(bound, frame, bound.heldFore)
-      if (bound.heldForeFront && frame.held.exact > 0.004) this.drawHeld(bound, frame, bound.heldForeFront, frame.held.exact)
+      this.drawHeld(own, bound, frame, bound.heldFore)
+      if (bound.heldForeFront && frame.held.exact > 0.004) this.drawHeld(own, bound, frame, bound.heldForeFront, frame.held.exact)
       gl.disable(gl.STENCIL_TEST)
     }
     // Held as drawn, the whole drawn hand wherever the modelled one is not.
@@ -303,13 +334,13 @@ export class Arm3DView {
     gl.stencilFunc(gl.NOTEQUAL, 1, 255)
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
     gl.disable(gl.DEPTH_TEST)
-    drawArm3DWhole(this.kit, bound, pose, frame, t, px, false)
+    drawArm3DWhole(own.kit, bound, pose, frame, t, px, false)
     gl.disable(gl.STENCIL_TEST)
     gl.disable(gl.CULL_FACE)
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.msaa)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.resolved)
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
-    drawArm3DGap(this.kit, bound, pose, hand, frame, t, px)
+    drawArm3DGap(own.kit, bound, pose, hand, frame, t, px)
     // Onto the figure (the gap pass leaves the scissor off and blending on).
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, width, height)
@@ -341,7 +372,7 @@ export class Arm3DView {
   }
 
   /** The sleeve, outline and all; returns its mesh. */
-  private drawSleeve(bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, px: number, line: number[]): Arm3DMesh {
+  private drawSleeve(mesh: Arm3DGpuMesh, bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, px: number, line: number[]): Arm3DMesh {
     const gl = this.gl
     const p = this.sleeveProgram
     const m = this.sleeveMesh(bound, pose, frame, px)
@@ -356,13 +387,14 @@ export class Arm3DView {
       pic[i * 2 + 1] = m.pos[i * 3 + 1] / frame.view.height
     }
     gl.useProgram(p.program)
-    const mesh = this.sleeve
-    mesh.send('pos', m.pos)
-    mesh.send('nrm', m.nrm)
-    mesh.send('uv', m.uv)
+    // (The mesh's own arrays are never changed once made: one sent already, by this frame's draw before, is not gone through again.)
+    mesh.sendKept('pos', m.pos)
+    mesh.sendKept('nrm', m.nrm)
+    mesh.sendKept('uv', m.uv)
     mesh.send('pic', pic, n * 2)
-    mesh.send('own', m.own ?? null, m.own?.length ?? n * 2)
-    mesh.indices(m.idx)
+    if (m.own) mesh.sendKept('own', m.own)
+    else mesh.send('own', null, n * 2)
+    mesh.indicesKept(m.idx)
     mesh.bind(p, SLEEVE_LAYOUT)
     const count = mesh.count
     setArm3DPlacing(p, frame, px)
@@ -434,9 +466,9 @@ export class Arm3DView {
    * The drawing laid on as held: over the sleeve and beside it, or (`only`) that one picture plainly over all; with
    * `rest`, laid on the rectangle the portrait's arm is carried to near its rest.
    */
-  private drawHeld(bound: Arm3DBound, frame: Arm3DFrame, only?: WebGLTexture, alpha = frame.held!.near, rest = false): void {
+  private drawHeld(own: Arm3DOwn, bound: Arm3DBound, frame: Arm3DFrame, only?: WebGLTexture, alpha = frame.held!.near, rest = false): void {
     const { gl, heldProgram: p } = this
-    const mesh = rest ? this.restMesh : this.heldMesh
+    const mesh = rest ? own.rest : own.held
     if (rest) {
       mesh.send('pos', frame.rest!.corners)
       mesh.send('uv', REST_UV)
@@ -473,7 +505,7 @@ export class Arm3DView {
   }
 
   /** The wrist and hand, both outlines first, then both fills, so no outline crosses the heel. Returns their meshes. */
-  private drawHand(bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, px: number, line: number[]): { hand: Arm3DMesh; wrist: Arm3DMesh } {
+  private drawHand(own: Arm3DOwn, bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, px: number, line: number[]): { hand: Arm3DMesh; wrist: Arm3DMesh } {
     const gl = this.gl
     const p = this.handProgram
     const d = bound.shape
@@ -518,8 +550,8 @@ export class Arm3DView {
     p.set1f('uAlpha', 1)
     // The drawings line a hand thinly, in a warm shade of the skin: a full dark line makes each finger a tube.
     const skinLine = line.map((c, i) => c * 0.35 + d.shade[i] / 255 * 0.55)
-    sendPart(this.wrist, wrist, wristFits ? bound.wristPic : null, wristFits ? bound.wristWt : null, wristFits ? bound.wristHangPic : null, wristFits ? bound.wristHangWt : null)
-    sendPart(this.hand, hand, fits ? bound.handPic : null, fits ? bound.handWt : null, hangs ? bound.handHangPic! : null, hangs ? bound.handHangWt! : null)
+    sendPart(own.wrist, wrist, wristFits ? bound.wristPic : null, wristFits ? bound.wristWt : null, wristFits ? bound.wristHangPic : null, wristFits ? bound.wristHangWt : null)
+    sendPart(own.hand, hand, fits ? bound.handPic : null, fits ? bound.handWt : null, hangs ? bound.handHangPic! : null, hangs ? bound.handHangWt! : null)
     gl.enable(gl.CULL_FACE)
     gl.cullFace(gl.FRONT)
     p.set1f('uPush', 1.6 * px * 0.6)
@@ -529,13 +561,13 @@ export class Arm3DView {
     p.set1f('uBack', len(sub(pose.hand[9], pose.hand[0])) * 0.1)
     // The hand (not its wrist) marks the stencil where it is drawn, for the drawn forearm laid over after it.
     const drawParts = () => {
-      this.wrist.bind(p, HAND_LAYOUT)
-      gl.drawElements(gl.TRIANGLES, this.wrist.count, gl.UNSIGNED_INT, 0)
+      own.wrist.bind(p, HAND_LAYOUT)
+      gl.drawElements(gl.TRIANGLES, own.wrist.count, gl.UNSIGNED_INT, 0)
       gl.enable(gl.STENCIL_TEST)
       gl.stencilFunc(gl.ALWAYS, 1, 255)
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE)
-      this.hand.bind(p, HAND_LAYOUT)
-      gl.drawElements(gl.TRIANGLES, this.hand.count, gl.UNSIGNED_INT, 0)
+      own.hand.bind(p, HAND_LAYOUT)
+      gl.drawElements(gl.TRIANGLES, own.hand.count, gl.UNSIGNED_INT, 0)
       gl.disable(gl.STENCIL_TEST)
     }
     drawParts()
@@ -556,6 +588,7 @@ export class Arm3DView {
   markUpperArm(bound: Arm3DBound, frame: Arm3DFrame, drawn?: () => void, over?: () => void): void {
     const gl = this.gl
     const px = bound.px
+    const own = this.own(bound)
     const pose = liftForearm(bound.shape, frame.pose)
     gl.enable(gl.STENCIL_TEST)
     gl.stencilMask(ARM3D_STENCIL)
@@ -608,13 +641,14 @@ export class Arm3DView {
     // The upper arm's stretch (none with `drawn`), then the forearm's after it, in one set of indices.
     const upper = drawn ? 0 : along(-Infinity, 0.36 + 0.14 * stays, 0)
     const end = along(0.5, Infinity, upper)
-    const mesh = this.markedSleeve
-    mesh.send('pos', sleeve.pos)
-    mesh.send('nrm', sleeve.nrm)
-    mesh.send('uv', sleeve.uv)
-    mesh.send('pic', null, sleeve.pos.length / 3 * 2)
+    // The sleeve's own buffers, as the draw before sent them (the same numbers: nothing is sent again), read through
+    // a vertex array without the sleeve's places in its pictures: those read as zeros, as a mark has them.
+    own.sleeve.sendKept('pos', sleeve.pos)
+    own.sleeve.sendKept('nrm', sleeve.nrm)
+    own.sleeve.sendKept('uv', sleeve.uv)
+    const mesh = own.marked
     mesh.indices(marked, end)
-    mesh.bind(s, ARM3D_BAKE_LAYOUT)
+    mesh.bind(s, MARK_LAYOUT)
     gl.stencilFunc(gl.ALWAYS, ARM3D_STENCIL, ARM3D_STENCIL)
     s.set1f('uPush', 2 * px)
     if (!drawn) gl.drawElements(gl.TRIANGLES, upper, gl.UNSIGNED_INT, 0)
@@ -628,8 +662,8 @@ export class Arm3DView {
     h.set1f('uAlpha', 1)
     h.set4f('uSolid', 1, 1, 1, 1)
     // The same wrist and hand the arm was drawn with: unchanged, nothing is sent again.
-    this.markPart(this.wrist, last?.wrist ?? arm3DWristMesh(bound.shape, pose, frame.hanging))
-    this.markPart(this.hand, last?.hand ?? arm3DHandMesh(bound.shape, pose, bound.palm))
+    this.markPart(own.wrist, last?.wrist ?? arm3DWristMesh(bound.shape, pose, frame.hanging))
+    this.markPart(own.hand, last?.hand ?? arm3DHandMesh(bound.shape, pose, bound.palm))
     if (over) {
       gl.bindVertexArray(null)
       gl.stencilFunc(gl.ALWAYS, ARM3D_STENCIL, ARM3D_STENCIL)
@@ -644,9 +678,9 @@ export class Arm3DView {
 
   /** A part of the hand, only where it is, with the hand's program in use. */
   private markPart(mesh: Arm3DGpuMesh, m: Arm3DMesh): void {
-    mesh.send('pos', m.pos)
-    mesh.send('nrm', m.nrm)
-    mesh.indices(m.idx)
+    mesh.sendKept('pos', m.pos)
+    mesh.sendKept('nrm', m.nrm)
+    mesh.indicesKept(m.idx)
     mesh.bind(this.handProgram, ARM3D_SOLID_LAYOUT)
     this.gl.drawElements(this.gl.TRIANGLES, mesh.count, this.gl.UNSIGNED_INT, 0)
   }
@@ -661,14 +695,16 @@ export class Arm3DView {
 /** A part of the hand (`m`) into `mesh`, with where its vertices lie in the pictures; with none, zeros. */
 function sendPart(mesh: Arm3DGpuMesh, m: Arm3DMesh, pic: Float32Array | null, wt: Float32Array | null, hangPic: Float32Array | null, hangWt: Float32Array | null): void {
   const k = m.pos.length / 3
-  mesh.send('pos', m.pos)
-  mesh.send('nrm', m.nrm)
-  mesh.send('uv', m.uv)
+  mesh.sendKept('pos', m.pos)
+  mesh.sendKept('nrm', m.nrm)
+  mesh.sendKept('uv', m.uv)
   mesh.send('pic', pic, pic?.length ?? k * 2)
   mesh.send('wt', wt, wt?.length ?? k)
   mesh.send('hangPic', hangPic, hangPic?.length ?? k * 2)
   mesh.send('hangWt', hangWt, hangWt?.length ?? k)
-  mesh.send('along', m.along ?? null, m.along?.length ?? k)
-  mesh.send('face', m.face ?? null, m.face?.length ?? k)
-  mesh.indices(m.idx)
+  if (m.along) mesh.sendKept('along', m.along)
+  else mesh.send('along', null, k)
+  if (m.face) mesh.sendKept('face', m.face)
+  else mesh.send('face', null, k)
+  mesh.indicesKept(m.idx)
 }

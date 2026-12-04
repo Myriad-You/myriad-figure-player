@@ -15,7 +15,7 @@ import { Arm3DView } from './arm3dView'
  */
 function countingGl() {
   const live = new Set<{ kind: string }>()
-  const calls: Array<{ name: string, args: unknown[] }> = []
+  const calls: Array<{ name: string, args: unknown[], made?: object }> = []
   const stray: string[] = []
   const constants = new Map<string, number>()
   const attributes = new Map<object, Map<string, number>>()
@@ -32,6 +32,7 @@ function countingGl() {
         if (name.startsWith('create')) {
           const made = { kind: name.slice('create'.length) }
           live.add(made)
+          calls[calls.length - 1]!.made = made
           return made
         }
         if (name.startsWith('delete')) {
@@ -58,7 +59,19 @@ function countingGl() {
     return by
   }
   const since = (from: number, name: string) => calls.slice(from).filter((call) => call.name === name)
-  return { gl, calls, stray, count, since }
+  /** The buffers made from call `from` on. */
+  const buffersSince = (from: number) => new Set(since(from, 'createBuffer').map((call) => call.made!))
+  /** The buffer each bufferData from call `from` on was sent to: the one last bound to its target. */
+  const sentTo = (from: number) => {
+    const bound = new Map<unknown, object>()
+    const to: object[] = []
+    calls.forEach((call, at) => {
+      if (call.name === 'bindBuffer') bound.set(call.args[0], call.args[1] as object)
+      if (at >= from && (call.name === 'bufferData' || call.name === 'bufferSubData')) to.push(bound.get(call.args[0])!)
+    })
+    return to
+  }
+  return { gl, calls, stray, count, since, buffersSince, sentTo }
 }
 
 // The left arm raised beside the head (as arm3d.test.ts has it), on a canvas 1000 × 1400.
@@ -234,6 +247,146 @@ test('the next frame of a moving arm sends what moved, each buffer as a whole an
   view.dispose()
 })
 
+test('two arms drawn in turn each keep their own meshes: a frame of both still sends nothing, one moving sends only its own', () => {
+  const { gl, calls, count, since, buffersSince, sentTo, stray } = countingGl()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const left = bound(gl, frames[19]!.pose.hand)
+  const right = bound(gl, frames[19]!.pose.hand)
+  // Each where the other is not: one arm's numbers written over the other's would be sent again every frame.
+  let from = calls.length
+  drawFrame(view, left, frames[12]!)
+  const leftOwn = buffersSince(from)
+  from = calls.length
+  drawFrame(view, right, frames[4]!)
+  const rightOwn = buffersSince(from)
+  assert.ok(leftOwn.size > 0 && rightOwn.size === leftOwn.size)
+  const made = count()
+  // Both still, either first, the frames the same ones or made anew of the same numbers: nothing is sent, nothing made.
+  from = calls.length
+  for (let i = 0; i < 4; i += 1) {
+    const still = (f: Arm3DFrame): Arm3DFrame => (i % 2 ? { ...f, pose: { ...f.pose, hand: f.pose.hand.map((q) => [...q] as V3) } } : f)
+    const [first, second] = i < 2 ? [left, right] : [right, left]
+    drawFrame(view, first, still(first === left ? frames[12]! : frames[4]!))
+    drawFrame(view, second, still(second === left ? frames[12]! : frames[4]!))
+  }
+  assert.equal(since(from, 'bufferData').length, 0)
+  assert.equal(since(from, 'bufferSubData').length, 0)
+  assert.deepEqual(count(), made)
+  // The left arm moves, the right stays: what is sent goes to the left arm's buffers alone.
+  from = calls.length
+  drawFrame(view, left, frames[13]!)
+  drawFrame(view, right, frames[4]!)
+  const sent = sentTo(from)
+  assert.ok(sent.length > 0)
+  assert.ok(sent.every((buffer) => leftOwn.has(buffer)), 'sent to a buffer not the moving arm\'s')
+  assert.ok(!sent.some((buffer) => rightOwn.has(buffer)))
+  // And the other way about.
+  from = calls.length
+  drawFrame(view, right, frames[5]!)
+  drawFrame(view, left, frames[13]!)
+  assert.ok(sentTo(from).length > 0 && sentTo(from).every((buffer) => rightOwn.has(buffer)))
+  view.release(left)
+  view.release(right)
+  view.dispose()
+  assert.deepEqual(count(), {})
+  assert.deepEqual(stray, [])
+})
+
+test('an arm released takes its own meshes with it and leaves the other arm\'s; a copy of a bound draws with its arm\'s', () => {
+  const { gl, calls, count, since, stray } = countingGl()
+  const none = count()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const viewOnly = count()
+  const left = bound(gl, frames[19]!.pose.hand)
+  const right = bound(gl, frames[19]!.pose.hand)
+  const textures = count().Texture! / 2
+  // Nothing is made for an arm until it is drawn.
+  assert.deepEqual(count(), { ...viewOnly, Texture: textures * 2 })
+  drawFrame(view, left, frames[12]!)
+  const one = count()
+  drawFrame(view, right, frames[4]!)
+  const both = count()
+  const each = { Buffer: both.Buffer! - one.Buffer!, VertexArray: both.VertexArray! - one.VertexArray! }
+  assert.ok(each.Buffer > 0 && each.VertexArray > 0)
+  // A pose drawn again has a copy of the bound (poseFrame.ts), a new one each time: it makes nothing and, the same
+  // numbers, sends nothing.
+  const from = calls.length
+  for (let i = 0; i < 3; i += 1) drawFrame(view, { ...left, shape: { ...left.shape }, elbowTwist: left.elbowTwist }, frames[12]!)
+  assert.deepEqual(count(), both)
+  assert.equal(since(from, 'bufferData').length, 0)
+  // Released (an outfit swapped), the left arm's buffers and vertex arrays go, each once; the right arm's stay,
+  // and it is drawn on with nothing sent.
+  view.release(left)
+  assert.deepEqual(count(), { ...both, Buffer: both.Buffer! - each.Buffer, VertexArray: both.VertexArray! - each.VertexArray, Texture: both.Texture! - textures })
+  const after = calls.length
+  drawFrame(view, right, frames[4]!)
+  assert.equal(since(after, 'bufferData').length, 0)
+  assert.equal(since(after, 'createBuffer').length, 0)
+  // Three more outfits on that side: no more is held than with the first.
+  for (let swap = 0; swap < 3; swap += 1) {
+    const next = bound(gl, frames[19]!.pose.hand)
+    for (const f of frames) drawFrame(view, next, f)
+    drawFrame(view, right, frames[4]!)
+    drawFrame(view, next, frames[12]!)
+    assert.deepEqual(count(), both, `swap ${swap + 1}`)
+    view.release(next)
+  }
+  view.release(right)
+  view.dispose()
+  assert.deepEqual(count(), none)
+  assert.deepEqual(stray, [])
+})
+
+test('marking the upper arm reads the sleeve the draw sent: a mark after a moving arm\'s draw sends no vertex array, one without a draw sends the sleeve', () => {
+  const { gl, calls, since, count } = countingGl()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const arm = bound(gl, frames[19]!.pose.hand)
+  drawFrame(view, arm, frames[0]!)
+  const made = count()
+  const vertexArrays = (from: number) => since(from, 'bufferData').filter(({ args }) => args[0] === gl.ARRAY_BUFFER).length
+  for (const f of frames.slice(1, 8)) {
+    let from = calls.length
+    view.draw(arm, f, 300, 400)
+    // (The arm moved: its places and facings went with the draw.)
+    assert.ok(vertexArrays(from) >= 2)
+    from = calls.length
+    view.markUpperArm(arm, f)
+    view.endUpperArm()
+    // Nothing of the sleeve a second time, nor of the wrist and hand: at most the marked stretches' indices.
+    assert.equal(vertexArrays(from), 0)
+    assert.ok(since(from, 'bufferData').length <= 1)
+  }
+  // The mark keeps no vertex arrays of its own.
+  assert.deepEqual(count(), made)
+  // A mark with no draw of its frame before it works the sleeve out itself and sends it (places and facings), and
+  // the draw after it, of the frame before, sends that one's again: neither draws with what the other left.
+  let from = calls.length
+  view.markUpperArm(arm, frames[12]!)
+  view.endUpperArm()
+  assert.ok(vertexArrays(from) >= 2)
+  from = calls.length
+  view.draw(arm, frames[7]!, 300, 400)
+  assert.ok(vertexArrays(from) >= 2)
+  view.release(arm)
+  view.dispose()
+})
+
+test('a view disposed of with its arms not released lets go of every arm\'s meshes: only the arms\' textures are left', () => {
+  const { gl, count, stray } = countingGl()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const arms = [bound(gl, frames[19]!.pose.hand), bound(gl, frames[19]!.pose.hand)]
+  const textures = count().Texture!
+  for (const arm of arms) drawFrame(view, arm, frames[8]!)
+  assert.ok(count().Buffer! > 0)
+  view.dispose()
+  assert.deepEqual(count(), { Texture: textures })
+  assert.deepEqual(stray, [])
+})
+
 const LAYOUT: Arm3DLayout = [['aPos', 'pos', 2], ['aUv', 'uv', 2]]
 
 test('a mesh sends a vertex array only when its numbers change as float32 would hold them, and its indices at the next bind', () => {
@@ -265,6 +418,96 @@ test('a mesh sends a vertex array only when its numbers change as float32 would 
   assert.equal(since(0, 'createVertexArray').length, 1)
   mesh.dispose()
   program.dispose()
+})
+
+test('an array never changed once made is not gone through again while it is the one held, and is whenever another was sent since', () => {
+  const { gl, calls, since } = countingGl()
+  const program = new Arm3DProgram(gl, 'vs', 'fs')
+  const mesh = new Arm3DGpuMesh(gl, () => assert.fail('nothing goes missing here'))
+  /** An array that counts how many of its numbers are read. */
+  const counted = (values: number[]) => {
+    const read = { count: 0 }
+    const array = new Proxy(values, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) read.count += 1
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    return { array, read }
+  }
+  const sent = (f: () => void) => {
+    const from = calls.length
+    f()
+    return since(from, 'bufferData').length
+  }
+  const a = counted([1, 2, 3, 4])
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 1)
+  assert.equal(a.read.count, 4)
+  // The same array again: not sent, and not one number of it read.
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 0)
+  assert.equal(a.read.count, 4)
+  // Another array of the same numbers: gone through, not sent; then it is the one held.
+  const b = counted([1, 2, 3, 4])
+  assert.equal(sent(() => mesh.sendKept('pos', b.array)), 0)
+  assert.equal(b.read.count, 4)
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 0)
+  assert.equal(a.read.count, 8)
+  // Anything else sent in between (an array written anew each frame, zeros): the kept one is gone through and sent again.
+  const scratch = new Float32Array([1, 2, 3, 5])
+  assert.equal(sent(() => mesh.send('pos', scratch)), 1)
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 1)
+  assert.equal(sent(() => mesh.send('pos', null, 4)), 1)
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 1)
+  assert.equal(sent(() => mesh.sendKept('pos', a.array)), 0)
+  // An array `send` is given is looked through every time: written over in place, it is sent again.
+  assert.equal(sent(() => mesh.send('uv', scratch)), 1)
+  scratch[0] = 9
+  assert.equal(sent(() => mesh.send('uv', scratch)), 1)
+  // Indices likewise, sent with the next bind.
+  const i = counted([0, 1, 2])
+  const bound = (f: () => void) => sent(() => {
+    f()
+    mesh.bind(program, LAYOUT)
+  })
+  assert.equal(bound(() => mesh.indicesKept(i.array)), 1)
+  assert.equal(bound(() => mesh.indicesKept(i.array)), 0)
+  assert.equal(i.read.count, 3)
+  assert.equal(bound(() => mesh.indices([0, 2, 1])), 1)
+  assert.equal(bound(() => mesh.indicesKept(i.array)), 1)
+  assert.equal(mesh.count, 3)
+  mesh.dispose()
+  program.dispose()
+})
+
+test('a mesh of another\'s vertex arrays makes and deletes only its own indices and vertex array', () => {
+  const { gl, calls, since, count, stray } = countingGl()
+  const program = new Arm3DProgram(gl, 'vs', 'fs')
+  const missing = () => assert.fail('nothing goes missing here')
+  const whole = new Arm3DGpuMesh(gl, missing)
+  whole.send('pos', [0, 0, 1, 0, 1, 1, 0, 1])
+  whole.send('uv', [0, 0, 1, 0, 1, 1, 0, 1])
+  whole.indices([0, 1, 2, 0, 2, 3])
+  whole.bind(program, LAYOUT)
+  const wholeArrays = new Set(since(0, 'createBuffer').map((call) => call.made!))
+  const held = count()
+  const from = calls.length
+  const part = new Arm3DGpuMesh(gl, missing, whole)
+  part.indices([0, 2, 3])
+  part.bind(program, LAYOUT)
+  assert.equal(part.count, 3)
+  assert.equal(whole.count, 6)
+  // One buffer (its indices) and one vertex array; each attribute reads one of the whole mesh's buffers.
+  assert.deepEqual(count(), { ...held, Buffer: held.Buffer! + 1, VertexArray: held.VertexArray! + 1 })
+  const read = calls.slice(from).flatMap((call, at, list) => (call.name === 'vertexAttribPointer' ? [list.slice(0, at).reverse().find((before) => before.name === 'bindBuffer' && before.args[0] === gl.ARRAY_BUFFER)!.args[1] as object] : []))
+  assert.equal(read.length, 2)
+  assert.ok(read.every((buffer) => wholeArrays.has(buffer)))
+  assert.deepEqual(since(from, 'bufferData').map(({ args }) => [args[0], [...(args[1] as Uint32Array).subarray(0, args[4] as number)]]), [[gl.ELEMENT_ARRAY_BUFFER, [0, 2, 3]]])
+  part.dispose()
+  assert.deepEqual(count(), held)
+  whole.dispose()
+  program.dispose()
+  assert.deepEqual(count(), {})
+  assert.deepEqual(stray, [])
 })
 
 test('a program sends a uniform only when it changes, an array\'s elements from its first', () => {

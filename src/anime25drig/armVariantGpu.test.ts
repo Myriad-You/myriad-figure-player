@@ -17,11 +17,14 @@ const VIEW_AT_FIRST = { Program: 8, VertexArray: 1 }
 /** What it has made besides once an arm has been baked: the bake's mesh (four arrays and its indices, one vertex array). */
 const VIEW_ONCE_BAKED = { ...VIEW_AT_FIRST, VertexArray: 2, Buffer: 5 }
 
+/** What its target holds once an arm has been drawn, kept until dispose: four framebuffers, two renderbuffers, three textures. */
+const VIEW_TARGET = { Framebuffer: 4, Renderbuffer: 2, Texture: 3 }
+
 const aborted = (error: Error) => error.name === 'AbortError'
 
 function setUp() {
   const page = installPaintPage()
-  const ledger = newGlLedger()
+  const ledger = { ...newGlLedger(), sent: 0 }
   // A bake reads its sleeve back written all over.
   ledger.read = into => (into as Uint8Array).fill(255)
   const gl = fakeGl(ledger, {})
@@ -48,11 +51,20 @@ function setUp() {
       presenter.drawModelled(presenter.drawnArms(), FIGURE_CANVAS.width, FIGURE_CANVAS.height, () => {})
     }
   }
+  /** One frame at `time` as the stage draws it; returns how many times it sent buffer data and how many arms it drew. */
+  const frame = (time: number) => {
+    const sent = ledger.sent
+    presenter.applyOpacity(time)
+    presenter.applyLift(time)
+    const arms = presenter.drawnArms()
+    presenter.drawModelled(arms, FIGURE_CANVAS.width, FIGURE_CANVAS.height, () => {})
+    return { sent: ledger.sent - sent, drawn: arms.filter(arm => arm.now).length }
+  }
   const done = () => {
     console.warn = warn
     page.restore()
   }
-  return { ledger, paint: page.paint, presenter, warned, outfit, live, held, modelledSides, draw, done }
+  return { ledger, paint: page.paint, presenter, warned, outfit, live, held, modelledSides, draw, frame, done }
 }
 
 /** Nothing of a modelled arm is left on the layers: none has a texture of its own or follows the arm. */
@@ -305,6 +317,116 @@ test('outfits swapped three times over hold no more on the GPU than the first, a
     assert.deepEqual(warned, [])
     presenter.dispose()
     assert.deepEqual(held(), {})
+  }
+  finally {
+    done()
+  }
+})
+
+test('two modelled arms standing still send no buffer data, and one moving sends just what it sends alone', () => {
+  /** Frames of a figure whose left arm is raised after a while: what each sent, and how many arms each drew. */
+  const run = (modelled?: Modelled) => {
+    const { presenter, warned, outfit, frame, held, done } = setUp()
+    try {
+      presenter.adopt(outfit(modelled).binding)
+      const frames: Array<{ sent: number, drawn: number }> = []
+      for (let i = 0; i < 90; i++) {
+        if (i === 50) presenter.request('L', 'wave')
+        frames.push(frame(i / 30))
+      }
+      assert.deepEqual(warned, [])
+      presenter.dispose()
+      assert.deepEqual(held(), {})
+      return frames
+    }
+    finally {
+      done()
+    }
+  }
+  const both = run()
+  // Both arms are drawn every frame, hanging: once each has been sent (and settled: the two frames after the first
+  // send one buffer more each), a frame sends nothing at all.
+  assert.ok(both.every(f => f.drawn === 2))
+  assert.ok(both[0].sent > 0)
+  assert.deepEqual(both.slice(3, 50).map(f => f.sent), Array.from({ length: 47 }, () => 0))
+  // The left arm rising, the right still hanging: every frame sends exactly what the left arm sends with no right
+  // arm there, none of it the right arm's.
+  const alone = run({ R: [] })
+  assert.ok(alone.every(f => f.drawn === 1))
+  assert.deepEqual(both.slice(50).map(f => f.sent), alone.slice(50).map(f => f.sent))
+  assert.ok(both.slice(50).filter(f => f.sent > 0).length > 20)
+})
+
+// With the arms shown drawn (their own meshes live), as an outfit is swapped in a running figure.
+for (const [whose, side, modelled] of [['a bust\'s arm', 'L', { L: ['wave'], R: [] }], ['a standing figure\'s arm of two gestures', 'R', { L: [] }]] as const) {
+  test(`stopped at any step of taking in the next outfit, ${whose} drawn before it leaves none of its meshes`, () => {
+    const { ledger, presenter, outfit, live, held, modelledSides, draw, done } = setUp()
+    try {
+      const first = outfit(modelled)
+      runSteps(presenter.readySteps(first.binding))
+      const taking = presenter.adoptSteps(first.binding)
+      let total = 0
+      while (!taking.next().done) total++
+      draw()
+      const meshes = live('Buffer') - VIEW_ONCE_BAKED.Buffer
+      assert.ok(meshes > 0 && live('VertexArray') > VIEW_ONCE_BAKED.VertexArray)
+      for (let at = 1; at <= total; at++) {
+        const where = `stopped at step ${at} of ${total}`
+        const { binding } = outfit(modelled)
+        runSteps(presenter.readySteps(binding))
+        const stopped = presenter.adoptSteps(binding)
+        for (let i = 0; i < at; i++) assert.equal(stopped.next().done, false, where)
+        assert.throws(() => stopped.throw(abortError()), aborted, where)
+        // The arm shown was let go as the next began to be made: its meshes with it, the view's target kept.
+        assert.deepEqual(held(), { ...VIEW_ONCE_BAKED, ...VIEW_TARGET }, where)
+        assert.deepEqual(modelledSides(), [], where)
+        assertOnlyTexturesTwice(ledger.twice, where)
+        // The next taken in whole and drawn, for the next stop: it holds as many meshes as the first, no more.
+        presenter.adopt(outfit(modelled).binding)
+        assert.deepEqual(modelledSides(), [side], where)
+        draw()
+        assert.equal(live('Buffer') - VIEW_ONCE_BAKED.Buffer, meshes, where)
+      }
+      presenter.dispose()
+      assert.deepEqual(held(), {})
+      for (const kind of Object.keys(ledger.made)) assert.equal(live(kind), 0, kind)
+    }
+    finally {
+      done()
+    }
+  })
+}
+
+test('outfits swapped three times with every gesture of both arms drawn hold no more meshes than the first, and none once let go', () => {
+  const { ledger, presenter, warned, outfit, live, held, frame, done } = setUp()
+  try {
+    /** Every gesture raised in turn on both sides, long enough for each to be the arm drawn. */
+    const play = () => {
+      let time = 0
+      for (const which of [0, 1, 0]) {
+        for (const { side, arm } of presenter.modelledArms()) presenter.request(side, arm.gestures[which].gesture)
+        for (let i = 0; i < 80; i++) frame(time += 1 / 30)
+      }
+    }
+    presenter.adopt(outfit().binding)
+    const made = held()
+    play()
+    const first = held()
+    // (More than one gesture's meshes on a side: each gesture's arm has its own.)
+    assert.ok(first.Buffer > made.Buffer + 40, `${first.Buffer} buffers`)
+    for (let swap = 1; swap <= 3; swap++) {
+      const where = `swap ${swap}`
+      runSteps(presenter.adoptSteps(outfit().binding))
+      // The arms let go took every mesh of theirs: what is held is what was before any arm was drawn, and the target.
+      assert.deepEqual(held(), { ...made, Framebuffer: VIEW_TARGET.Framebuffer, Renderbuffer: VIEW_TARGET.Renderbuffer, Texture: made.Texture + VIEW_TARGET.Texture }, where)
+      play()
+      assert.deepEqual(held(), first, where)
+      assertOnlyTexturesTwice(ledger.twice, where)
+    }
+    assert.deepEqual(warned, [])
+    presenter.dispose()
+    assert.deepEqual(held(), {})
+    for (const kind of Object.keys(ledger.made)) assert.equal(live(kind), 0, kind)
   }
   finally {
     done()
