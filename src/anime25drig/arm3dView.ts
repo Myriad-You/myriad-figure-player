@@ -11,7 +11,8 @@ import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBakeSteps } from './arm3dBake
 import { ARM3D_SOLID_LAYOUT, drawArm3DGap, drawArm3DWhole, setArm3DPlacing } from './arm3dGap'
 import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
 import { handExactness, len, smoothstep, sub } from './arm3dMath'
-import { arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
+import { arm3DBareFromElbow } from './arm3dMesh'
+import { Arm3DBuiltMeshes } from './arm3dMeshCache'
 import { liftForearm, wristOverUpper } from './arm3dMotion'
 import { ARM3D_INK } from './arm3dPrepare'
 import { BAKE_FS, BAKE_VS, COMPOSITE_FS, FULL_VS, GAP2_FS, GAP_FS, HAND_FS, HAND_VS, HELD_FS, HELD_VS, SLEEVE_FS, SLEEVE_VS, WHOLE_FS } from './arm3dShaders'
@@ -53,6 +54,8 @@ interface Arm3DOwn {
   hand: Arm3DGpuMesh
   /** The view's passes over this arm's wrist and hand. */
   kit: Arm3DPassKit
+  /** Its sleeve, wrist and hand as last built: built again only as what they are built from changes. */
+  built: Arm3DBuiltMeshes
 }
 
 /** One gesture's arm, bound: its model, its textures and where its pictures lie on its meshes. */
@@ -192,7 +195,7 @@ export class Arm3DView {
       const wrist = this.mesh()
       const hand = this.mesh()
       const sleeve = this.mesh()
-      own = { rest: this.mesh(), held: this.mesh(), sleeve, marked: this.mesh(sleeve), wrist, hand, kit: { ...this.passes, wrist, hand } }
+      own = { rest: this.mesh(), held: this.mesh(), sleeve, marked: this.mesh(sleeve), wrist, hand, kit: { ...this.passes, wrist, hand }, built: new Arm3DBuiltMeshes() }
       this.arms.set(bound.restArm, own)
     }
     return own
@@ -315,7 +318,7 @@ export class Arm3DView {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     const line = bound.shape.line.map((c) => c / 255 * 0.85)
     if (frame.rest) this.drawHeld(own, bound, frame, bound.restArm.texture, frame.rest.alpha, true)
-    const sleeve = this.drawSleeve(own.sleeve, bound, pose, frame, px, line)
+    const sleeve = this.drawSleeve(own, bound, pose, frame, px, line)
     if (bound.held && frame.held && frame.held.near > 0.004) this.drawHeld(own, bound, frame)
     const { hand, wrist } = this.drawHand(own, bound, pose, frame, px, line)
     this.drawn = { bound, frame, sleeve, wrist, hand }
@@ -365,17 +368,18 @@ export class Arm3DView {
   }
 
   /** The sleeve as posed, its elbow turned the way it was last frame (afresh once the arm hangs). */
-  private sleeveMesh(bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, px: number): Arm3DMesh {
-    const m = arm3DSleeveMesh(bound.shape, pose, frame.hanging, px, frame.hanging >= 1 ? undefined : bound.elbowTwist)
+  private sleeveMesh(own: Arm3DOwn, bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, px: number): Arm3DMesh {
+    const m = own.built.sleeve(bound.shape, pose, frame.hanging, px, frame.hanging >= 1 ? undefined : bound.elbowTwist)
     bound.elbowTwist = m.twist
     return m
   }
 
   /** The sleeve, outline and all; returns its mesh. */
-  private drawSleeve(mesh: Arm3DGpuMesh, bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, px: number, line: number[]): Arm3DMesh {
+  private drawSleeve(own: Arm3DOwn, bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, px: number, line: number[]): Arm3DMesh {
     const gl = this.gl
     const p = this.sleeveProgram
-    const m = this.sleeveMesh(bound, pose, frame, px)
+    const m = this.sleeveMesh(own, bound, pose, frame, px)
+    const mesh = own.sleeve
     const n = m.pos.length / 3
     if (this.pic.length < n * 2) this.pic = new Float32Array(n * 2)
     const pic = this.pic
@@ -509,8 +513,8 @@ export class Arm3DView {
     const gl = this.gl
     const p = this.handProgram
     const d = bound.shape
-    const hand = arm3DHandMesh(d, pose, bound.palm)
-    const wrist = arm3DWristMesh(d, pose, frame.hanging)
+    const hand = own.built.hand(d, pose, bound.palm)
+    const wrist = own.built.wrist(d, pose, frame.hanging)
     const n = hand.pos.length / 3
     const fits = bound.handPic.length === n * 2
     const wristFits = bound.wristPic.length === wrist.pos.length / 3 * 2 && bound.wristHangPic.length === bound.wristPic.length
@@ -611,7 +615,7 @@ export class Arm3DView {
     // Cut as the sleeve is (the program's last cut and textures would stand otherwise, the hand's picture bound there).
     setArm3DGround(gl, s, bound.groundClip, frame.held, bound.armMask)
     const last = this.drawn?.bound === bound && this.drawn.frame === frame ? this.drawn : null
-    const sleeve = last?.sleeve ?? this.sleeveMesh(bound, pose, frame, px)
+    const sleeve = last?.sleeve ?? this.sleeveMesh(own, bound, pose, frame, px)
     if (this.marked.length < sleeve.idx.length) this.marked = new Uint32Array(sleeve.idx.length)
     const marked = this.marked
     // What the sleeve gains past a bent elbow is the elbow's once raised, whichever rows it wears (the upper sleeve's,
@@ -662,8 +666,8 @@ export class Arm3DView {
     h.set1f('uAlpha', 1)
     h.set4f('uSolid', 1, 1, 1, 1)
     // The same wrist and hand the arm was drawn with: unchanged, nothing is sent again.
-    this.markPart(own.wrist, last?.wrist ?? arm3DWristMesh(bound.shape, pose, frame.hanging))
-    this.markPart(own.hand, last?.hand ?? arm3DHandMesh(bound.shape, pose, bound.palm))
+    this.markPart(own.wrist, last?.wrist ?? own.built.wrist(bound.shape, pose, frame.hanging))
+    this.markPart(own.hand, last?.hand ?? own.built.hand(bound.shape, pose, bound.palm))
     if (over) {
       gl.bindVertexArray(null)
       gl.stencilFunc(gl.ALWAYS, ARM3D_STENCIL, ARM3D_STENCIL)
