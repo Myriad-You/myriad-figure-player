@@ -1,9 +1,9 @@
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
-import type { Arm3DMesh } from './arm3dTube'
+import type { Arm3DMesh, Arm3DMeshBuilder } from './arm3dTube'
 import { ARM3D_WRIST as WRIST } from './arm3dHandMesh'
 import { add, cross, dot, len, lerp, mul, norm, smoothstep, sub } from './arm3dMath'
-import { emptyMesh, pushNorm, strips, tube, turns } from './arm3dTube'
+import { ARM3D_BUILDER, tube, turns } from './arm3dTube'
 
 export { arm3DHandMesh, arm3DPalmAsModelled } from './arm3dHandMesh'
 export type { Arm3DMesh } from './arm3dTube'
@@ -62,7 +62,7 @@ function forearmRow(d: Arm3DShape, s: number, length: number): number {
 }
 
 /** Hanging, each point out (or in) across the bone to where the drawn arm reaches on its side. */
-function reachOut(d: Arm3DShape, m: Arm3DMesh, from: number, to: number, centre: (i: number) => V3, r: (i: number) => number, at: (i: number) => number, axis: V3, rest: number): void {
+function reachOut(d: Arm3DShape, m: Arm3DMeshBuilder, from: number, to: number, centre: (i: number) => V3, r: (i: number) => number, at: (i: number) => number, axis: V3, rest: number): void {
   const RR = d.restReach
   const d2 = norm([axis[0], axis[1], 0])
   const n2: V3 = [-d2[1], d2[0], 0]
@@ -154,24 +154,22 @@ const CAP_RINGS = 8
  * the joint, and below it a ball as wide as the arm (cut straight across under the joint, an arm turned in across
  * the chest would leave a step in the shoulder's outline where the cap stops). Its u is how much of it shows.
  */
-function shoulderCap(d: Arm3DShape, m: Arm3DMesh, s: V3): void {
+function shoulderCap(d: Arm3DShape, m: Arm3DMeshBuilder, s: V3): void {
   const reach = arm3DCapReach(d)
   const ball = sleeveRadius(d, 0)
-  const base = m.pos.length / 3
+  const base = m.n
   const { cos, sin } = turns(ARM3D_AROUND)
   for (let i = 0; i <= CAP_RINGS; i += 1) {
     const r = reach * (i / CAP_RINGS)
     for (let j = 0; j <= ARM3D_AROUND; j += 1) {
       const x = cos[j] * r
       const y = sin[j] * r
-      m.pos.push(s[0] + x, s[1] + y, s[2])
-      m.nrm.push(0, 0, 1)
       // Below the joint its rim draws in to the arm's own width: the ball the arm turns about.
       const rim = reach + (ball - reach) * smoothstep(0, 0.85, r < 1e-9 ? 0 : Math.max(0, y) / r)
-      m.uv.push(1 - smoothstep(0.8 * rim, rim, r), ARM3D_CAP_V)
+      m.vertex(s[0] + x, s[1] + y, s[2], 0, 0, 1, 1 - smoothstep(0.8 * rim, rim, r), ARM3D_CAP_V)
     }
   }
-  strips(m, base, CAP_RINGS, ARM3D_AROUND)
+  m.strips(base, CAP_RINGS, ARM3D_AROUND)
 }
 
 /**
@@ -180,7 +178,7 @@ function shoulderCap(d: Arm3DShape, m: Arm3DMesh, s: V3): void {
  * is drawn: the picture of the upper arm from above the shoulder to the sleeve's end, flat, turned about the joint
  * with the upper arm and as short along it as the arm is seen. One quad, where it hangs exactly where it is drawn.
  */
-function wornPiece(d: Arm3DShape, m: Arm3DMesh, p: Arm3DPose, rest: number): void {
+function wornPiece(d: Arm3DShape, m: Arm3DMeshBuilder, p: Arm3DPose, rest: number): void {
   const hung = sub(d.rest.e, d.rest.s)
   const l0 = Math.hypot(hung[0], hung[1])
   const now = norm(sub(p.e, p.s))
@@ -196,14 +194,13 @@ function wornPiece(d: Arm3DShape, m: Arm3DMesh, p: Arm3DPose, rest: number): voi
   // so a forearm folded up in front of the upper arm is in front of the hem (else the hem would stand across it at the elbow).
   const front = 1.1 * Math.max(...Array.from({ length: 9 }, (_, i) => sleeveRadius(d, i / 16)))
   const hem = arm3DWornInside(rest)
-  const base = m.pos.length / 3
+  const base = m.n
   for (const [a, c] of [[-wide, -wide], [-wide, wide], [end, -wide], [end, wide]]) {
     const t = Math.max(0, Math.min(1, a / l0))
-    m.pos.push(p.s[0] + a1[0] * a * along - a1[1] * c, p.s[1] + a1[1] * a * along + a1[0] * c, p.s[2] + (p.e[2] - p.s[2]) * t + front * (a > 0 ? 1 - (1 - hem) * a / end : 1))
-    m.nrm.push(0, 0, 1)
-    m.uv.push(1, ARM3D_CAP_V)
+    m.vertex(p.s[0] + a1[0] * a * along - a1[1] * c, p.s[1] + a1[1] * a * along + a1[0] * c, p.s[2] + (p.e[2] - p.s[2]) * t + front * (a > 0 ? 1 - (1 - hem) * a / end : 1), 0, 0, 1, 1, ARM3D_CAP_V)
   }
-  m.idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3)
+  m.triangle(base, base + 2, base + 1)
+  m.triangle(base + 1, base + 2, base + 3)
 }
 /** Where a worn piece ends down the sleeve (shoulder 0, elbow 0.5): just short of the short sleeve's own end. */
 function wornEnd(shortSleeve: number): number {
@@ -226,13 +223,13 @@ export const ARM3D_WORN_REACH = 2.5
  * `near` is the last frame's `twist`, for an arm being played.
  */
 export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: number, near?: number): Arm3DMesh {
-  const m = emptyMesh()
+  const m = ARM3D_BUILDER.begin()
   const half = ARM3D_RINGS / 2
   if (d.restFore !== undefined) {
     if (d.worn) wornPiece(d, m, p, rest)
     else shoulderCap(d, m, p.s)
   }
-  m.tubes = m.idx.length
+  const tubes = m.indices
   const sleeved = len(sub(p.w, p.e)) * sleeveEnd(d, rest)
   // Under a short sleeve the elbow of the arm raised is skin: the rows past the sleeve's end, not the sleeve's own.
   const bareRow = d.shortSleeve === undefined ? null : arm3DBareElbowRow(d.shortSleeve)
@@ -266,14 +263,14 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
       // So the forearm's first of it, where the hem hung over it: the hem stays with the upper arm.
       vs.push(v0 > 0 && bareRow !== null && v < bareRow ? worn(v) : v)
     }
-    const from = m.pos.length / 3
+    const from = m.n
     tube(m, pts, radii, vs, ARM3D_AROUND)
     // Kept inside, out to the hanging drawing only once all but down: reached out all the way down, it would stand
     // out of the forearm as it turns; not at all, the drawn sleeve's edge would show past it at rest.
     const reach = tuck ? rest ** 4 : rest
     if (reach > 0) {
       const ring = (i: number) => Math.floor((i - from) / (ARM3D_AROUND + 1))
-      reachOut(d, m, from, m.pos.length / 3, (i) => pts[ring(i)], (i) => radii[ring(i)], (i) => vs[ring(i)], sub(b, a), reach)
+      reachOut(d, m, from, m.n, (i) => pts[ring(i)], (i) => radii[ring(i)], (i) => vs[ring(i)], sub(b, a), reach)
     }
     // Bent a little, each tube ends at the plane half way between the two (where two tubes as wide as each other
     // cross): what of it lies past that plane is inside the other tube, the two surfaces all but one over a long
@@ -287,7 +284,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
       const way = norm(sub(b, a))
       const along = dot(way, n) / slight
       const most = len(sub(b, a))
-      for (let i = from; i < m.pos.length / 3; i += 1) {
+      for (let i = from; i < m.n; i += 1) {
         const q = i * 3
         const past = ((m.pos[q] - p.e[0]) * n[0] + (m.pos[q + 1] - p.e[1]) * n[1] + (m.pos[q + 2] - p.e[2]) * n[2]) * (v0 > 0 ? -1 : 1)
         if (past <= 0) continue
@@ -333,7 +330,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
     ROUND_Z[j] = front[2] * cos[j] + side[2] * sin[j]
   }
   const ball = (c: V3, past = -1) => {
-    const base = m.pos.length / 3
+    const base = m.n
     const LAT = 12
     for (let i = 0; i <= LAT; i += 1) {
       const ph = -Math.PI / 2 + (i / LAT) * Math.PI
@@ -346,19 +343,19 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
         const nx = ROUND_X[j] * cp + ax
         const ny = ROUND_Y[j] * cp + ay
         const nz = ROUND_Z[j] * cp + az
-        m.pos.push(c[0] + nx * r, c[1] + ny * r, c[2] + nz * r)
-        m.nrm.push(nx, ny, nz)
         // The end past the elbow goes on from its tube, row for row along the upper arm (by its own poles, turned
         // from the tube's, its rows would step where the two meet); hanging, its own rows.
         // No further up than the shoulder's fade reaches down (a very wide sleeve's end would run into it, its outline thinned).
-        m.uv.push(j / ARM3D_AROUND, past < 0 ? 0.5 + own : worn(Math.max(PAST_FROM, 0.5 - past + rest * own - (1 - rest) * (nx * du[0] + ny * du[1] + nz * du[2]) * vPast)))
+        m.vertex(c[0] + nx * r, c[1] + ny * r, c[2] + nz * r, nx, ny, nz, j / ARM3D_AROUND, past < 0 ? 0.5 + own : worn(Math.max(PAST_FROM, 0.5 - past + rest * own - (1 - rest) * (nx * du[0] + ny * du[1] + nz * du[2]) * vPast)))
       }
     }
-    strips(m, base, LAT, ARM3D_AROUND)
+    m.strips(base, LAT, ARM3D_AROUND)
   }
   const c = p.e
-  const ballFrom = m.pos.length / 3
-  m.elbow = m.idx.length
+  const ballFrom = m.n
+  const elbow = m.indices
+  let twisted = 0
+  let gained: number | undefined
   // The elbow itself: the sleeve's ring turned about the hinge from the upper arm's way to the forearm's, its u
   // starting where the upper tube has it and ending where the forearm's does, turned evenly between. (As a ball
   // with its poles along the two ways' middle, a forearm folded back up the upper arm would have that middle toward
@@ -393,7 +390,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
     // half (further is a turn wound on by a way round, or what another pose left: found afresh).
     const kept = near !== undefined && Number.isFinite(near) ? direct + 2 * Math.PI * Math.round((near - direct) / (2 * Math.PI)) : direct
     const twist = Math.abs(kept) <= Math.PI * (1 + 1 / 3) ? kept : direct
-    m.twist = twist
+    twisted = twist
     const innerAt: boolean[] = []
     for (let i = 0; i <= SWEEP; i += 1) {
       const a = angle * (i / SWEEP)
@@ -432,9 +429,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
         const nx = l < 1e-3 ? bx : mx * s
         const ny = l < 1e-3 ? by : my * s
         const nz = l < 1e-3 ? bz : mz * s
-        m.pos.push(c[0] + (inner ? mx : nx) * r, c[1] + (inner ? my : ny) * r, c[2] + (inner ? mz : nz) * r)
-        m.nrm.push(nx, ny, nz)
-        m.uv.push(j / ARM3D_AROUND, v)
+        m.vertex(c[0] + (inner ? mx : nx) * r, c[1] + (inner ? my : ny) * r, c[2] + (inner ? mz : nz) * r, nx, ny, nz, j / ARM3D_AROUND, v)
         innerAt.push(inner)
       }
     }
@@ -445,20 +440,19 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
         // Raised, nothing drawn of the half drawn in: the slivers from the ring's edge to the hinge's end would show
         // their backs as dark strokes out from it.
         if (rest < 1e-3 && (innerAt[a] || innerAt[a + 1] || innerAt[b] || innerAt[b + 1])) continue
-        m.idx.push(ballFrom + a, ballFrom + b, ballFrom + a + 1, ballFrom + a + 1, ballFrom + b, ballFrom + b + 1)
+        m.quad(ballFrom + a, ballFrom + b)
       }
     }
   }
   // Hanging, the elbow's ball takes the tubes' outline either side of it (left round, it would stand out of them).
-  if (rest > 0) reachOut(d, m, ballFrom, m.pos.length / 3, () => c, () => r, () => 0.5, du, rest)
+  if (rest > 0) reachOut(d, m, ballFrom, m.n, () => c, () => r, () => 0.5, du, rest)
   // The elbow's own pieces lie on the tubes' surfaces where they meet them (a ball as wide as the tube it ends):
   // drawn at the very same depth the two would show through each other in teeth along the seam. Set back a little
   // (in depth only), the tubes are in front wherever both are; not hanging, where it is the portrait's outline.
   const settle = (): Arm3DMesh => {
     const back = 0.08 * r * (1 - rest ** 4)
-    const n = m.pos.length / 3
-    const own: number[] = []
-    for (let i = 0; i < n; i += 1) own.push(0, 0)
+    const n = m.n
+    const own = new Float64Array(n * 2)
     // Ring by ring: the sweep's, then (a bust's, bent) the tube's three and the ball's.
     const perRing = ARM3D_AROUND + 1
     const sweepRings = ELBOW_SWEEP + 1
@@ -479,8 +473,14 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
       own[i * 2 + 1] = from + (to - from) * t
       m.uv[i * 2] += ARM3D_ELBOW_U
     }
-    m.own = own
-    return m
+    // (Named in the order they were always given: what a mesh carries is told by its names too.)
+    const made = m.mesh()
+    made.tubes = tubes
+    made.elbow = elbow
+    made.twist = twisted
+    if (gained !== undefined) made.gained = gained
+    made.own = own
+    return made
   }
   // Bent, the sleeve goes on past the elbow's middle (its point, and the cloth hanging off it): rounded off at
   // the joint, a raised forearm would end its upper arm in a round knob where the drawings run the sleeve on. Not
@@ -494,7 +494,7 @@ export function arm3DSleeveMesh(d: Arm3DShape, p: Arm3DPose, rest: number, px: n
     // one row, a flower or a star lying on that row would stand as stripes down it. Hanging it keeps that row, under the
     // portrait's own sleeve where a band off the upper arm would show past its edge.
     const past = vPast * 0.9 * bend * (1 - rest)
-    m.gained = m.idx.length
+    gained = m.indices
     const rows = [0.5, Math.max(PAST_FROM, 0.5 - past / 2), Math.max(PAST_FROM, 0.5 - past)].map(worn)
     // A standing figure's ends in a round tip about the upper arm's own line, the tube's columns and rows going on
     // over it: a ball turned to the elbow's poles would wear them askew, a dark mark on the sleeve fanning into
@@ -544,7 +544,7 @@ function wristFit(d: Arm3DShape, p: Arm3DPose, rest: number) {
  * and show only a thin dark gap inside it. Its v runs on past the sleeve's 1 (1.01 at the rim to 1.05 at the
  * hole) for the shading to tell it.
  */
-function cuffFace(d: Arm3DShape, m: Arm3DMesh, p: Arm3DPose, rest: number, rim: number, outline: number): void {
+function cuffFace(d: Arm3DShape, m: Arm3DMeshBuilder, p: Arm3DPose, rest: number, rim: number, outline: number): void {
   const { h, size, cuffAt, cuff, bare, arm, fore, off } = wristFit(d, p, rest)
   const dir = norm(sub(cuffAt, p.e))
   const r = bare ? arm : Math.min(size * WRIST * 1.15, cuff)
@@ -574,19 +574,17 @@ function cuffFace(d: Arm3DShape, m: Arm3DMesh, p: Arm3DPose, rest: number, rim: 
     rings.push([t, rim * (1 - t) + holeA * t, rim * (1 - t) + holeB * t, lined ? 1.06 + 0.04 * (i / 3) : 1.02 + 0.03 * (i / 3)])
   }
   const back = lined ? mul(dir, -0.45 * rim) : null
-  const base = m.pos.length / 3
+  const base = m.n
   const { cos, sin } = turns(ARM3D_AROUND)
   for (const [t, ra, rb, v] of rings) {
     const at = back ? add(lerp(cuffAt, c, t), mul(back, t)) : lerp(cuffAt, c, t)
     for (let j = 0; j <= ARM3D_AROUND; j += 1) {
       const ca = cos[j] * ra
       const sb = sin[j] * rb
-      m.pos.push(at[0] + (front[0] * ca + side[0] * sb), at[1] + (front[1] * ca + side[1] * sb), at[2] + (front[2] * ca + side[2] * sb))
-      m.nrm.push(dir[0], dir[1], dir[2])
-      m.uv.push(j / ARM3D_AROUND, v)
+      m.vertex(at[0] + (front[0] * ca + side[0] * sb), at[1] + (front[1] * ca + side[1] * sb), at[2] + (front[2] * ca + side[2] * sb), dir[0], dir[1], dir[2], j / ARM3D_AROUND, v)
     }
   }
-  strips(m, base, rings.length - 1, ARM3D_AROUND)
+  m.strips(base, rings.length - 1, ARM3D_AROUND)
 }
 
 /**
@@ -595,7 +593,7 @@ function cuffFace(d: Arm3DShape, m: Arm3DMesh, p: Arm3DPose, rest: number, rim: 
  * tells the shading it, its u how deep in the cuff's shadow it is.
  */
 export function arm3DWristMesh(d: Arm3DShape, p: Arm3DPose, rest = 0): Arm3DMesh {
-  const m = emptyMesh()
+  const m = ARM3D_BUILDER.begin()
   const { h, size, cuffAt, cuff, bare, arm, full, fore, off } = wristFit(d, p, rest)
   const rw = Math.min(size * WRIST, cuff)
   const rin = Math.min(size * WRIST * 1.15, cuff)
@@ -645,23 +643,25 @@ export function arm3DWristMesh(d: Arm3DShape, p: Arm3DPose, rest = 0): Arm3DMesh
       const sn = sin[j]
       const cw = c * r.wide
       const st2 = sn * r.thick
-      m.pos.push(r.at[0] + (a[0] * cw + b[0] * st2), r.at[1] + (a[1] * cw + b[1] * st2), r.at[2] + (a[2] * cw + b[2] * st2))
       const cu = c / r.wide
       const su = sn / r.thick
       const ox = a[0] * cu + b[0] * su
       const oy = a[1] * cu + b[1] * su
       const oz = a[2] * cu + b[2] * su
       const k = 1 / (Math.hypot(ox, oy, oz) || 1)
-      pushNorm(m.nrm, ox * k * ct - dd[0] * st, oy * k * ct - dd[1] * st, oz * k * ct - dd[2] * st)
-      m.uv.push(r.occ, r.v)
+      // (Its normal made unit length as `norm` makes it.)
+      const tx = ox * k * ct - dd[0] * st
+      const ty = oy * k * ct - dd[1] * st
+      const tz = oz * k * ct - dd[2] * st
+      const unit = 1 / (Math.hypot(tx, ty, tz) || 1)
+      m.vertex(r.at[0] + (a[0] * cw + b[0] * st2), r.at[1] + (a[1] * cw + b[1] * st2), r.at[2] + (a[2] * cw + b[2] * st2), tx * unit, ty * unit, tz * unit, r.occ, r.v)
     }
   }
-  strips(m, 0, rings.length - 1, AR)
-  const centre = m.pos.length / 3
+  m.strips(0, rings.length - 1, AR)
+  const centre = m.n
   const last = (rings.length - 1) * (AR + 1)
-  m.pos.push(...add(pts[pts.length - 1], mul(dh, palm * 0.5)))
-  m.nrm.push(...dh)
-  m.uv.push(0, -3)
-  for (let j = 0; j < AR; j += 1) m.idx.push(last + j, centre, last + j + 1)
-  return m
+  const closed = add(pts[pts.length - 1], mul(dh, palm * 0.5))
+  m.vertex(closed[0], closed[1], closed[2], dh[0], dh[1], dh[2], 0, -3)
+  for (let j = 0; j < AR; j += 1) m.triangle(last + j, centre, last + j + 1)
+  return m.mesh()
 }

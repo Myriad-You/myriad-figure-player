@@ -420,6 +420,49 @@ test('a mesh sends a vertex array only when its numbers change as float32 would 
   program.dispose()
 })
 
+test('a mesh\'s own arrays (doubles, and whole-number indices) are sent as float32 holds them, and not again unchanged', () => {
+  const { gl, calls, since } = countingGl()
+  const program = new Arm3DProgram(gl, 'vs', 'fs')
+  const mesh = new Arm3DGpuMesh(gl, () => assert.fail('nothing goes missing here'))
+  const sends = (f: () => void) => {
+    const from = calls.length
+    f()
+    return since(from, 'bufferData').map(({ args }) => [...(args[1] as Float32Array | Uint32Array).subarray(0, args[4] as number)])
+  }
+  // Each double rounded once to the float32 the GPU holds: a third is not a float32.
+  assert.deepEqual(sends(() => mesh.send('pos', new Float64Array([1 / 3, 2, -3, 4]))), [[Math.fround(1 / 3), 2, -3, 4]])
+  // The same numbers from another array of another kind, or apart only past float32's precision: not sent.
+  assert.deepEqual(sends(() => mesh.send('pos', [1 / 3, 2, -3, 4])), [])
+  assert.deepEqual(sends(() => mesh.send('pos', new Float64Array([1 / 3 + 1e-12, 2, -3, 4]))), [])
+  assert.deepEqual(sends(() => mesh.send('pos', new Float32Array([Math.fround(1 / 3), 2, -3, 4]))), [])
+  // One number changed, and a negative zero for a zero: each sent, the buffer as a whole.
+  assert.deepEqual(sends(() => mesh.send('pos', new Float64Array([1 / 3, 2, -3, 0]))), [[Math.fround(1 / 3), 2, -3, 0]])
+  assert.deepEqual(sends(() => mesh.send('pos', new Float64Array([1 / 3, 2, -3, -0]))).map((sent) => Object.is(sent[3], -0)), [true])
+  // Only the first `length` of them are the mesh's.
+  assert.deepEqual(sends(() => mesh.send('pos', new Float64Array([5, 6, 7, 8]), 2)), [[5, 6]])
+  // Indices: sent at the next bind when they changed, from either kind of array.
+  assert.deepEqual(sends(() => {
+    mesh.indices(new Uint32Array([0, 1, 2, 2, 1, 70000]))
+    mesh.bind(program, LAYOUT)
+  }), [[0, 1, 2, 2, 1, 70000]])
+  assert.deepEqual(sends(() => {
+    mesh.indices([0, 1, 2, 2, 1, 70000])
+    mesh.indices(new Uint32Array([0, 1, 2, 2, 1, 70000]))
+    mesh.bind(program, LAYOUT)
+  }), [])
+  assert.deepEqual(sends(() => {
+    mesh.indices(new Uint32Array([0, 1, 2, 2, 1, 3]))
+    mesh.bind(program, LAYOUT)
+  }), [[0, 1, 2, 2, 1, 3]])
+  assert.deepEqual(sends(() => {
+    mesh.indices(new Uint32Array([0, 1, 2, 9, 9, 9]), 3)
+    mesh.bind(program, LAYOUT)
+  }), [[0, 1, 2]])
+  assert.equal(mesh.count, 3)
+  mesh.dispose()
+  program.dispose()
+})
+
 test('an array never changed once made is not gone through again while it is the one held, and is whenever another was sent since', () => {
   const { gl, calls, since } = countingGl()
   const program = new Arm3DProgram(gl, 'vs', 'fs')

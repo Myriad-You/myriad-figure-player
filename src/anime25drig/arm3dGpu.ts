@@ -167,7 +167,11 @@ export class Arm3DGpuMesh {
     const held = this.array(name)
     held.from = null
     if (held.data.length < length) held.data = grown(held.data, new Float32Array(length))
-    const changed = !values ? takeZeros(held.data, length) : values instanceof Float32Array ? takeFloat32(held.data, values, length) : takeNumbers(held.data, values, length)
+    const changed = !values
+      ? takeZeros(held.data, length)
+      : values instanceof Float64Array
+        ? takeFloat64(held.data, values, length)
+        : values instanceof Float32Array ? takeFloat32(held.data, values, length) : takeNumbers(held.data, values, length)
     if (!changed && held.length === length) return
     held.length = length
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, held.buffer)
@@ -190,7 +194,7 @@ export class Arm3DGpuMesh {
     const held = (this.index ??= this.made(this.gl.createBuffer(), new Uint32Array(0)))
     held.from = null
     if (held.data.length < length) held.data = grown(held.data, new Uint32Array(length))
-    if (takeIndices(held.data, values, length) || held.length !== length) held.stale = true
+    if ((values instanceof Uint32Array ? takeUint32(held.data, values, length) : takeIndices(held.data, values, length)) || held.length !== length) held.stale = true
     held.length = length
   }
 
@@ -268,6 +272,17 @@ function takeNumbers(data: Float32Array, values: ArrayLike<number>, length: numb
   return changed
 }
 
+function takeFloat64(data: Float32Array, values: Float64Array, length: number): boolean {
+  let changed = false
+  for (let i = 0; i < length; i += 1) {
+    const v = Math.fround(values[i])
+    if (Object.is(data[i], v)) continue
+    data[i] = v
+    changed = true
+  }
+  return changed
+}
+
 function takeFloat32(data: Float32Array, values: Float32Array, length: number): boolean {
   let changed = false
   for (let i = 0; i < length; i += 1) {
@@ -290,6 +305,17 @@ function takeZeros(data: Float32Array, length: number): boolean {
 }
 
 function takeIndices(data: Uint32Array, values: ArrayLike<number>, length: number): boolean {
+  let changed = false
+  for (let i = 0; i < length; i += 1) {
+    const v = values[i]
+    if (data[i] === v) continue
+    data[i] = v
+    changed = true
+  }
+  return changed
+}
+
+function takeUint32(data: Uint32Array, values: Uint32Array, length: number): boolean {
   let changed = false
   for (let i = 0; i < length; i += 1) {
     const v = values[i]

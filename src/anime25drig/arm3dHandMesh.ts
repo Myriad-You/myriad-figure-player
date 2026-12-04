@@ -1,8 +1,8 @@
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
-import type { Arm3DMesh } from './arm3dTube'
+import type { Arm3DMesh, Arm3DMeshBuilder } from './arm3dTube'
 import { add, catmull, cross, dot, HAND_CHAINS, len, mul, norm, smoothstep, sub } from './arm3dMath'
-import { emptyMesh, tube } from './arm3dTube'
+import { ARM3D_BUILDER, tube } from './arm3dTube'
 
 /** A wrist's half-width against the hand's length (wrist to the middle knuckle). */
 export const ARM3D_WRIST = 0.24
@@ -35,7 +35,7 @@ export function arm3DPalmAsModelled(h: V3[], palm: Array<[number, number]> | nul
 }
 
 /** One finger as a tube along a smooth curve through its joints, as wide as the drawing has it. */
-function finger(d: Arm3DShape, m: Arm3DMesh, h: V3[], ci: number, chain: number[], r: number): void {
+function finger(d: Arm3DShape, m: Arm3DMeshBuilder, h: V3[], ci: number, chain: number[], r: number): void {
   // A finger the drawing hides is as thick as a finger is by rule: measured, it would take in the hand drawn over it.
   const hid = d.hiddenFingers.includes(ci)
   const drawn = hid ? 0 : d.fingers[ci] ?? 0
@@ -79,21 +79,16 @@ function finger(d: Arm3DShape, m: Arm3DMesh, h: V3[], ci: number, chain: number[
   pts.push(sub(tip, mul(tipDir, Math.min(tipR, len(sub(tip, pts[pts.length - 1])) * 0.8))))
   radii.push(tipR)
   vs.push(0)
-  const first = m.pos.length / 3
+  const first = m.n
   tube(m, pts, radii, vs, 14, true)
-  const rings = (m.pos.length / 3 - first) / 15
+  const rings = (m.n - first) / 15
   // Ring by ring (15 vertices round each): how far along the finger, and how squarely that stretch faces the viewer.
   for (let i = 0; i < rings; i += 1) {
     const f = Math.max(0, i - inner) / Math.max(1, rings - 1 - inner)
     const tip = Math.min(1, Math.max(0, (f - 0.86) / 0.14))
     const dir = i < pts.length - 1 ? norm(sub(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)])) : tipDir
     const face = Math.abs(dir[2])
-    for (let j = 0; j < 15; j += 1) {
-      m.tip!.push(tip)
-      m.along!.push(f)
-      m.part!.push(ci)
-      m.face!.push(face)
-    }
+    m.mark(15, f, tip, ci, face)
   }
 }
 
@@ -102,7 +97,7 @@ function finger(d: Arm3DShape, m: Arm3DMesh, h: V3[], ci: number, chain: number[
  * arm3DPalmAsModelled), set back a little so a finger is over it wherever the two meet.
  */
 export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, number]> | null): Arm3DMesh {
-  const m: Arm3DMesh = { ...emptyMesh(), along: [], tip: [], part: [], face: [] }
+  const m = ARM3D_BUILDER.begin()
   const h = p.hand
   const size = len(sub(h[9], h[0]))
   const r = size * 0.085
@@ -115,17 +110,17 @@ export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, 
   let rims = ring.map(() => r * 0.82)
   if (palm && palm.length >= 6) ({ ring, rims } = palmRing(h, n, palm, r))
   const c = mul(ring.reduce((acc, q) => add(acc, q), [0, 0, 0] as V3), 1 / ring.length)
-  const palmFrom = m.pos.length / 3
+  const palmFrom = m.n
   for (const sgn of [1, -1]) {
-    const b = m.pos.length / 3
+    const b = m.n
     const off = mul(n, sgn * r * 0.8)
-    m.pos.push(...add(c, off))
-    m.nrm.push(...mul(n, sgn))
-    m.uv.push(0, 0)
+    const middle = add(c, off)
+    const facing = mul(n, sgn)
+    m.vertex(middle[0], middle[1], middle[2], facing[0], facing[1], facing[2], 0, 0)
     for (const q of ring) {
-      m.pos.push(...add(q, off))
-      m.nrm.push(...norm(add(mul(n, sgn), mul(norm(sub(q, c)), 0.6))))
-      m.uv.push(0, 0)
+      const at = add(q, off)
+      const out = norm(add(mul(n, sgn), mul(norm(sub(q, c)), 0.6)))
+      m.vertex(at[0], at[1], at[2], out[0], out[1], out[2], 0, 0)
     }
     // Wound so the plate's outer side is its front, as the tubes are: else its outline covers it.
     const want = mul(n, sgn)
@@ -133,20 +128,15 @@ export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, 
       const i1 = b + 1 + i
       const i2 = b + 1 + ((i + 1) % ring.length)
       const g = cross(sub(ring[i], c), sub(ring[(i + 1) % ring.length], c))
-      if (dot(g, want) < 0) m.idx.push(b, i1, i2)
-      else m.idx.push(b, i2, i1)
+      if (dot(g, want) < 0) m.triangle(b, i1, i2)
+      else m.triangle(b, i2, i1)
     }
   }
   // The palm's edge, joining the two plates.
   tube(m, [...ring, ring[0]], [...rims, rims[0]], Array.from({ length: ring.length + 1 }, () => 0), 12)
-  while (m.part!.length < m.pos.length / 3) {
-    m.part!.push(5)
-    m.along!.push(0)
-    m.tip!.push(0)
-    m.face!.push(0)
-  }
-  for (let i = palmFrom; i < m.pos.length / 3; i += 1) m.pos[i * 3 + 2] -= r * 1.2
-  return m
+  m.mark(m.n - m.markedCount, 0, 0, 5, 0)
+  for (let i = palmFrom; i < m.n; i += 1) m.pos[i * 3 + 2] -= r * 1.2
+  return m.mesh(true)
 }
 
 /**
