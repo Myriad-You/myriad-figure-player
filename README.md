@@ -15,7 +15,7 @@ Myriad 2.5D 形象的渲染层：在一块画布上用 WebGL2 画出一套 rig �
 pnpm add @myriad-you/figure-player
 ```
 
-> 这个包还没有发布到 npm。发布之前可以从 git 按提交装：`pnpm add github:Myriad-You/myriad-figure-player#<提交>`。从 git 装到的是 TypeScript 源码（`src/`，`exports` 指向它），要由宿主的打包工具（Vite 等）编译；从 npm 装到的是 `dist/` 里编好的 ESM、`.d.ts` 和 source map。两种装法入口和名字相同。
+> 也可以从 git 按提交装：`pnpm add github:Myriad-You/myriad-figure-player#<提交>`。从 git 装到的是 TypeScript 源码（`src/`，`exports` 指向它），要由宿主的打包工具（Vite 等）编译；从 npm 装到的是 `dist/` 里编好的 ESM、`.d.ts` 和 source map。两种装法入口和名字相同。
 
 在浏览器里运行，需要 WebGL2；没有运行时依赖，也没有要另外拷贝的资源文件。
 
@@ -30,7 +30,7 @@ pnpm add @myriad-you/figure-player
 - 在 Chromium 里，图集先解码好：`<img>` 先 `decode()`，纹理从再取到的字节解码出的位图上传，解码不占主线程。
 - 别的浏览器照旧从 `<img>` 上传，在画的时候解码。实测 WebKit 和 Firefox 里从位图上传得到的纹理字节不同；WebKit 里先 `decode()` 过的 `<img>` 上传得到的字节也不同。
 
-两种情况下，加载的其余工作都会切成短段，段与段之间把主线程让出来，所以换装期间旧装照常在画。有一个例外：半身形象的 3D 手臂仍在换装的最后一步一次做完，这时页面会停住一下。
+两种情况下，加载的其余工作都会切成短段，段与段之间把主线程让出来，所以换装期间旧装照常在画。有一个例外：半身形象的 3D 手臂在换装的最后一步才做到 GPU 上，这一步同样切成短段、不卡住页面，但这段时间不画新帧，画布停在上一帧。
 
 `replaceLivePackage` / `loadAtlas` 换上新装后 resolve。被下一次调用或 `dispose()` 顶替时 reject，错误的 `name` 是 `AbortError`，不论停在哪一步。
 
