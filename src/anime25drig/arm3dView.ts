@@ -198,6 +198,7 @@ export class Arm3DView {
   }
 
   release(bound: Arm3DBound): void {
+    if (this.drawn?.bound === bound) this.drawn = null
     for (const t of [bound.sleeve, bound.lifted, bound.elbow, bound.hand, bound.drawn, bound.full, bound.armMask, bound.cap, bound.held, bound.heldBeside, bound.heldFore, bound.heldForeFront, bound.groundClip?.texture, bound.restArm.texture]) {
       if (t) this.gl.deleteTexture(t)
     }
@@ -570,7 +571,7 @@ export class Arm3DView {
       let end = from
       for (let i = 0; i < sleeve.idx.length; i += 3) {
         const v = i < (sleeve.gained ?? Infinity) || frame.hanging >= 1 ? sleeve.uv[sleeve.idx[i] * 2 + 1] : 0.5
-        if (v < lo || v >= hi) continue
+        if (!(v >= lo && v < hi)) continue
         marked[end] = sleeve.idx[i]
         marked[end + 1] = sleeve.idx[i + 1]
         marked[end + 2] = sleeve.idx[i + 2]
