@@ -1,16 +1,16 @@
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Anime25DArmModel } from './types'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { arm3DHandMesh, arm3DPalmAsModelled, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
+import * as was from './arm3dMeshAsWas.fixture'
 import { Arm3DMotion, arm3DShape, liftForearm } from './arm3dMotion'
 
 // The arm's meshes are held to their bits: what they give is what is drawn, and a change of the order of one
-// floating-point step moves a pixel somewhere. This hash is of every number the three meshes return over a fixed
-// set of arms and poses; it was the same before and after the loops were rewritten to do less per frame. A change
-// here that is meant to move the drawing changes the hash with it, and says so.
-const MESH_BITS = '7abe9eadca6332c5a534070b171f1c0ccf34e4efcde0bad07e1cdd0b72585bad'
+// floating-point step moves a pixel somewhere. Each mesh is made here as it is made now and as it was before its
+// loops were rewritten (the fixture), from the same arm and pose, and every number of the two is the same number.
+// The two are compared on the machine the test runs on: the bits of a sine differ from one machine to another, so
+// a hash written down here would hold on one of them only.
 
 const hand: Array<[number, number]> = [[200, 420]]
 for (const [dx, spread] of [[-40, -0.9], [-15, -0.3], [0, 0], [15, 0.3], [30, 0.6]] as const) {
@@ -46,6 +46,7 @@ test('the arm\'s meshes give the same bits', () => {
     base,
     { ...base, restFore: base.fore },
     { ...base, restFore: base.fore, restCuff: 0.7 },
+    { ...base, restCuff: 0.7 },
     { ...base, shortSleeve: 0.4 },
     { ...base, cuff: 0.1 },
     { ...base, restBand: [0.3, 0.4] },
@@ -57,22 +58,27 @@ test('the arm\'s meshes give the same bits', () => {
     seed = (seed * 1664525 + 1013904223) >>> 0
     return seed / 4294967296
   }
-  const hash = createHash('sha256')
   let meshes = 0
-  const take = (mesh: object) => {
+  let numbers = 0
+  const same = (now: object, then: object, what: string) => {
     meshes += 1
-    for (const [name, value] of Object.entries(mesh).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-      hash.update(`${name}:`)
-      if (Array.isArray(value) || ArrayBuffer.isView(value)) {
-        const numbers = Float64Array.from(value as ArrayLike<number>)
-        hash.update(`${numbers.length};`)
-        hash.update(new Uint8Array(numbers.buffer))
+    const a = now as Record<string, unknown>
+    const b = then as Record<string, unknown>
+    assert.deepEqual(Object.keys(a).sort(), Object.keys(b).sort(), `${what}: what the mesh carries`)
+    for (const name of Object.keys(a)) {
+      const x = a[name]
+      const y = b[name]
+      if (Array.isArray(x) || ArrayBuffer.isView(x)) {
+        const xs = x as ArrayLike<unknown>
+        const ys = y as ArrayLike<unknown>
+        assert.equal(xs.length, ys.length, `${what}: ${name} length`)
+        for (let i = 0; i < xs.length; i += 1) {
+          numbers += 1
+          if (!Object.is(xs[i], ys[i])) assert.fail(`${what}: ${name}[${i}] is ${String(xs[i])}, was ${String(ys[i])}`)
+        }
       }
-      else if (typeof value === 'number') {
-        hash.update(new Uint8Array(Float64Array.of(value).buffer))
-      }
-      else {
-        hash.update(String(value))
+      else if (!Object.is(x, y)) {
+        assert.fail(`${what}: ${name} is ${String(x)}, was ${String(y)}`)
       }
     }
   }
@@ -96,12 +102,17 @@ test('the arm\'s meshes give the same bits', () => {
     const px = [1, 2, 0.5][n % 3]
     const near = [undefined, 0, random() * 8 - 4, Math.PI, -Math.PI][n % 5]
     for (const p of [pose, liftForearm(d, pose)]) {
-      take(arm3DSleeveMesh(d, p, rest, px, near))
-      take(arm3DWristMesh(d, p, rest))
-      take(arm3DHandMesh(d, p, null))
-      take(arm3DHandMesh(d, p, arm3DPalmAsModelled(p.hand, null)))
+      const sleeve = arm3DSleeveMesh(d, p, rest, px, near)
+      same(sleeve, was.arm3DSleeveMesh(d, p, rest, px, near), `sleeve ${n}`)
+      // Made again in the same frame (as marking the upper arm may), with the twist it settled on.
+      same(arm3DSleeveMesh(d, p, rest, px, rest >= 1 ? undefined : sleeve.twist), sleeve, `sleeve again ${n}`)
+      same(arm3DWristMesh(d, p, rest), was.arm3DWristMesh(d, p, rest), `wrist ${n}`)
+      same(arm3DHandMesh(d, p, null), was.arm3DHandMesh(d, p, null), `hand ${n}`)
+      const palm = arm3DPalmAsModelled(p.hand, null)
+      assert.deepEqual(palm, was.arm3DPalmAsModelled(p.hand, null), `palm ${n}`)
+      same(arm3DHandMesh(d, p, palm), was.arm3DHandMesh(d, p, palm), `hand with its palm ${n}`)
     }
   }
-  assert.equal(meshes, 1920)
-  assert.equal(hash.digest('hex'), MESH_BITS)
+  assert.equal(meshes, 2400)
+  assert.ok(numbers > 10_000_000, `${numbers} numbers compared`)
 })
