@@ -140,10 +140,10 @@ export class Arm3DGpuMesh {
   private readonly bound = new Map<Arm3DProgram, Map<Arm3DLayout, WebGLVertexArrayObject>>()
 
   /**
-   * `missing` is told of a buffer or vertex array the context would not make (a lost one makes none). With `of`,
+   * `missing` is told of a buffer or vertex array the context would not make (a lost one makes none). With `shared`,
    * the mesh has only indices of its own: its vertex arrays are that mesh's, as that mesh was last sent them.
    */
-  constructor(private readonly gl: WebGL2RenderingContext, private readonly missing: () => void, private readonly of?: Arm3DGpuMesh) {}
+  constructor(private readonly gl: WebGL2RenderingContext, private readonly missing: () => void, private readonly shared?: Arm3DGpuMesh) {}
 
   /** How many indices it draws. */
   get count(): number {
@@ -151,7 +151,7 @@ export class Arm3DGpuMesh {
   }
 
   private array(name: string): Held<Float32Array> {
-    if (this.of) return this.of.array(name)
+    if (this.shared) return this.shared.array(name)
     let held = this.arrays.get(name)
     if (!held) this.arrays.set(name, held = this.made(this.gl.createBuffer(), NONE))
     return held
@@ -204,11 +204,11 @@ export class Arm3DGpuMesh {
   /** Binds the mesh's vertex array for `program` reading `layout`, its indices sent first if they changed. */
   bind(program: Arm3DProgram, layout: Arm3DLayout): void {
     const gl = this.gl
-    let of = this.bound.get(program)
-    if (!of) this.bound.set(program, of = new Map())
-    const vao = of.get(layout)
+    let made = this.bound.get(program)
+    if (!made) this.bound.set(program, made = new Map())
+    const vao = made.get(layout)
     if (vao) gl.bindVertexArray(vao)
-    else of.set(layout, this.vertexArray(program, layout))
+    else made.set(layout, this.vertexArray(program, layout))
     const index = this.index
     if (index?.stale) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index.buffer)
@@ -237,8 +237,8 @@ export class Arm3DGpuMesh {
 
   dispose(): void {
     const gl = this.gl
-    for (const of of this.bound.values()) {
-      for (const vao of of.values()) gl.deleteVertexArray(vao)
+    for (const made of this.bound.values()) {
+      for (const vao of made.values()) gl.deleteVertexArray(vao)
     }
     for (const held of this.arrays.values()) gl.deleteBuffer(held.buffer)
     if (this.index) gl.deleteBuffer(this.index.buffer)

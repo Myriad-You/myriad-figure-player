@@ -234,7 +234,7 @@ export class Arm3DView {
   }
 
   release(bound: Arm3DBound): void {
-    if (this.drawn?.bound === bound) this.drawn = null
+    if (this.drawn?.bound.restArm === bound.restArm) this.drawn = null
     const own = this.arms.get(bound.restArm)
     if (own) this.drop(own)
     this.arms.delete(bound.restArm)
