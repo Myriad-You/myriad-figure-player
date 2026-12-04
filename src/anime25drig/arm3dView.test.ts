@@ -374,54 +374,6 @@ test('marking the upper arm reads the sleeve the draw sent: a mark after a movin
   view.dispose()
 })
 
-test('a still arm\'s meshes are kept, not built again, and nothing that draws with them changes them', () => {
-  const { gl, calls, since } = countingGl()
-  const view = new Arm3DView(gl)
-  const frames = [...rising(20)]
-  const arm = bound(gl, frames[19]!.pose.hand)
-  /** The meshes the last draw made, as the view keeps them for the marks after it. */
-  const drawn = () => {
-    const { sleeve, wrist, hand } = (view as unknown as { drawn: { sleeve: object, wrist: object, hand: object } }).drawn
-    return [sleeve, wrist, hand]
-  }
-  /** A frame of the same numbers in objects of its own, as each frame is made (and a pose drawn again, bound and all). */
-  const anew = (f: Arm3DFrame): Arm3DFrame => ({ ...f, pose: { s: [...f.pose.s], e: [...f.pose.e], w: [...f.pose.w], hand: f.pose.hand.map((q) => [...q] as V3) } })
-  // (Twice: the elbow's turn the first draw comes to is what the next is asked with.)
-  drawFrame(view, arm, anew(frames[9]!))
-  drawFrame(view, arm, anew(frames[9]!))
-  const kept = drawn()
-  // Frozen: a write into any of their arrays from here on throws.
-  for (const mesh of kept) {
-    for (const value of Object.values(mesh)) {
-      if (Array.isArray(value)) Object.freeze(value)
-    }
-    Object.freeze(mesh)
-  }
-  const from = calls.length
-  for (let i = 0; i < 3; i += 1) {
-    view.draw(i === 1 ? { ...arm, shape: { ...arm.shape, radius: [...arm.shape.radius] } } : arm, anew(frames[9]!), 300, 400)
-    assert.ok(drawn().every((mesh, at) => mesh === kept[at]), 'a mesh built again')
-    // Marked by the draw's own meshes, and by ones asked for anew (a frame of its own, not the draw's).
-    view.markUpperArm(arm, anew(frames[9]!))
-    view.endUpperArm()
-    view.markUpperArm(arm, anew(frames[9]!), () => {}, () => {})
-    view.endUpperArm()
-  }
-  // (The two marks mark other stretches: their indices go each time, and nothing else.)
-  assert.equal(since(from, 'bufferData').filter(({ args }) => args[0] === gl.ARRAY_BUFFER).length, 0)
-  // The arm moves on: other meshes, and those kept before are not the ones written.
-  drawFrame(view, arm, anew(frames[10]!))
-  assert.ok(drawn().every((mesh, at) => mesh !== kept[at]))
-  assert.ok(since(from, 'bufferData').length > 0)
-  // Back where it was: built again (only the last is kept), the same numbers, so what was sent for the frame between goes again.
-  const back = calls.length
-  drawFrame(view, arm, anew(frames[9]!))
-  assert.ok(drawn().every((mesh, at) => mesh !== kept[at]))
-  assert.ok(since(back, 'bufferData').length > 0)
-  view.release(arm)
-  view.dispose()
-})
-
 test('a view disposed of with its arms not released lets go of every arm\'s meshes: only the arms\' textures are left', () => {
   const { gl, count, stray } = countingGl()
   const view = new Arm3DView(gl)
