@@ -63,6 +63,33 @@ test('a builder takes a mesh larger than the room it starts with, every number k
   assert.equal(mesh.uv[last * 2 + 1], 1)
 })
 
+test('a builder that grows at every step gives number for number what one that never grows gives', () => {
+  // A builder against itself would agree with itself past a wrong edge; these begin with room for 1, 2, 3… vertices,
+  // so each kind of array is outgrown at a different step, and are held to one whose room is never outgrown.
+  const { points, radii, vs } = line(9)
+  const made = (builder: Arm3DMeshBuilder) => {
+    const m = builder.begin()
+    // One triangle first: the indices then stand at 3 past a multiple of 6 when a quad meets the end of the array.
+    m.triangle(0, 1, 2)
+    // Twenty vertices are given their own numbers before they are written: room for 19 is one short there.
+    m.mark(20, 0.75, 0.25, 1, 0.5)
+    tube(m, points, radii, vs, 14)
+    m.mark(7, 0.25, 0.5, 3, 0.75)
+    tube(m, points, radii, vs, 14, true)
+    m.mark(m.n - m.markedCount, 0.5, 1, 5, 0.125)
+    return m.mesh(true)
+  }
+  const roomy = new Arm3DMeshBuilder()
+  const whole = made(roomy)
+  assert.ok(whole.pos.length / 3 < roomy.pos.length / 3 && whole.idx.length < roomy.idx.length)
+  assert.equal(whole.idx.length % 6, 3)
+  for (const room of [1, 2, 3, 5, 7, 11, 19, 64, 100]) {
+    const grew = new Arm3DMeshBuilder(room)
+    assert.deepEqual(made(grew), whole, `beginning with room for ${room}`)
+    assert.ok(grew.pos.length > room * 3)
+  }
+})
+
 test('the hand\'s own numbers are given a vertex each, and grow with the mesh', () => {
   const builder = new Arm3DMeshBuilder()
   const { points, radii, vs } = line(5)

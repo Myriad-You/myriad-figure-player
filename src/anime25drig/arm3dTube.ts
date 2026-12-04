@@ -36,15 +36,28 @@ export interface Arm3DMesh {
  * time: `begin` starts the next over the last, and no mesh is begun while another is being put together.
  */
 export class Arm3DMeshBuilder {
-  pos = new Float64Array(3 * 4096)
-  nrm = new Float64Array(3 * 4096)
-  uv = new Float64Array(2 * 4096)
-  idx = new Uint32Array(6 * 4096)
+  pos: Float64Array
+  nrm: Float64Array
+  uv: Float64Array
+  idx: Uint32Array
   /** The hand's own, a number a vertex: `along`, `tip`, `part`, `face`. */
-  private along = new Float64Array(4096)
-  private tip = new Float64Array(4096)
-  private part = new Float64Array(4096)
-  private face = new Float64Array(4096)
+  private along: Float64Array
+  private tip: Float64Array
+  private part: Float64Array
+  private face: Float64Array
+
+  /** With room for `room` vertices and six indices to each to begin with; it grows past them. */
+  constructor(room = 4096) {
+    this.pos = new Float64Array(3 * room)
+    this.nrm = new Float64Array(3 * room)
+    this.uv = new Float64Array(2 * room)
+    this.idx = new Uint32Array(6 * room)
+    this.along = new Float64Array(room)
+    this.tip = new Float64Array(room)
+    this.part = new Float64Array(room)
+    this.face = new Float64Array(room)
+  }
+
   /** Vertices so far, indices so far, and vertices given the hand's own numbers so far. */
   n = 0
   indices = 0
