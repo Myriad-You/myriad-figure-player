@@ -2,10 +2,12 @@
 // the sleeve is worn on, in a framebuffer of its own.
 import type { Arm3DGpuMesh, Arm3DLayout, Arm3DProgram } from './arm3dGpu'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
+import type { Steps } from './steps'
 import { ARM3D_AROUND, ARM3D_ELBOW_CHART, ARM3D_RINGS, arm3DBareElbowRow, arm3DSleeveMesh } from './arm3dMesh'
-import { bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
+import { bareBelowSleeve, clothCuffMouth, ringFillSteps, spreadFill } from './arm3dPrepare'
 import { arm3DTexture } from './arm3dTarget'
 import { uploadPixels } from './pixelTexture'
+import { runSteps } from './steps'
 
 const BAKE_W = 1024
 const BAKE_H = 2048
@@ -33,6 +35,14 @@ export interface Arm3DBaking {
  * `ARM3D_ELBOW_CHART` has them.
  */
 export function arm3DBake(b: Arm3DBaking, shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[], elbow: boolean): { texture: WebGLTexture; written: number } {
+  return runSteps(arm3DBakeSteps(b, shape, px, view, passes, elbow))
+}
+
+/**
+ * `arm3DBake` in steps: drawn and read back at once, its fill a band of rows at a time, then taken up as the
+ * texture. Between steps the context is as the figure's frames leave it.
+ */
+export function* arm3DBakeSteps(b: Arm3DBaking, shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[], elbow: boolean): Steps<{ texture: WebGLTexture; written: number }> {
   const gl = b.gl
   const [W, H] = elbow ? [ARM3D_ELBOW_SIZE, ARM3D_ELBOW_SIZE] : [BAKE_W, BAKE_H]
   const out = arm3DTexture(gl, W, H, null, false)
@@ -40,11 +50,12 @@ export function arm3DBake(b: Arm3DBaking, shape: Arm3DShape, px: number, view: {
   const fb = gl.createFramebuffer()
   // The figure's frames keep the viewport their last resize set, and go on being drawn while the next outfit is made.
   const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array | null
+  let px8: Uint8Array
   try {
     // Without one of its own it would bake onto the canvas.
     if (!fb) throw new Error('arm framebuffer')
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-    return { texture: out, written: bakeInto(b, out, W, H, shape, px, view, passes, elbow) }
+    px8 = bakeInto(b, out, W, H, shape, px, view, passes, elbow)
   } finally {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.deleteFramebuffer(fb)
@@ -52,10 +63,28 @@ export function arm3DBake(b: Arm3DBaking, shape: Arm3DShape, px: number, view: {
     gl.bindVertexArray(null)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
   }
+  // About 11° round the ring in from where a picture saw the sleeve last: past the outline it draws there.
+  let written = 0
+  for (let at = 3; at < px8.length; at += 4) written += px8[at] > 0 ? 1 : 0
+  yield
+  if (elbow) spreadFill(px8, W, H)
+  else yield* ringFillSteps(px8, W, H, W >> 5)
+  if (!elbow && shape.restCuff !== undefined) clothCuffMouth(px8, W, H)
+  if (!elbow && shape.shortSleeve !== undefined) bareBelowSleeve(px8, W, H, shape.shortSleeve, arm3DBareElbowRow(shape.shortSleeve), shape.skin, shape.shade)
+  yield
+  gl.bindTexture(gl.TEXTURE_2D, out)
+  uploadPixels(gl, W, H, px8)
+  gl.generateMipmap(gl.TEXTURE_2D)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
+  // Seen slanting round the sleeve's sides the texture is squeezed one way only; a plain mip would blur it both ways.
+  const aniso = gl.getExtension('EXT_texture_filter_anisotropic')
+  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
+  return { texture: out, written }
 }
 
-/** `arm3DBake` into `out`, in the framebuffer bound; returns how much of it the pictures wrote. */
-function bakeInto(b: Arm3DBaking, out: WebGLTexture, W: number, H: number, shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[], elbow: boolean): number {
+/** The pictures drawn onto `out`, in the framebuffer bound, and read back. */
+function bakeInto(b: Arm3DBaking, out: WebGLTexture, W: number, H: number, shape: Arm3DShape, px: number, view: { width: number; height: number }, passes: Arm3DBakePass[], elbow: boolean): Uint8Array {
   const gl = b.gl
   const p = b.program
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, out, 0)
@@ -100,20 +129,5 @@ function bakeInto(b: Arm3DBaking, out: WebGLTexture, W: number, H: number, shape
   }
   const px8 = new Uint8Array(W * H * 4)
   gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px8)
-  // About 11° round the ring in from where a picture saw the sleeve last: past the outline it draws there.
-  let written = 0
-  for (let at = 3; at < px8.length; at += 4) written += px8[at] > 0 ? 1 : 0
-  if (elbow) spreadFill(px8, W, H)
-  else ringFill(px8, W, H, W >> 5)
-  if (!elbow && shape.restCuff !== undefined) clothCuffMouth(px8, W, H)
-  if (!elbow && shape.shortSleeve !== undefined) bareBelowSleeve(px8, W, H, shape.shortSleeve, arm3DBareElbowRow(shape.shortSleeve), shape.skin, shape.shade)
-  gl.bindTexture(gl.TEXTURE_2D, out)
-  uploadPixels(gl, W, H, px8)
-  gl.generateMipmap(gl.TEXTURE_2D)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
-  // Seen slanting round the sleeve's sides the texture is squeezed one way only; a plain mip would blur it both ways.
-  const aniso = gl.getExtension('EXT_texture_filter_anisotropic')
-  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
-  return written
+  return px8
 }

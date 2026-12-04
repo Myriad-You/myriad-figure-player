@@ -1,7 +1,10 @@
 import type { Arm3DMesh } from './arm3dMesh'
 import type { Arm3DShape } from './arm3dMotion'
+import type { Steps } from './steps'
 import type { Anime25DArmModel } from './types'
+import type { AtlasSource } from './webglRuntime'
 import { smoothstep } from './arm3dMath'
+import { runSteps } from './steps'
 
 /** A picture cut out of the playback canvas: its pixels (straight RGBA) and where it lies. */
 export interface Arm3DPicture {
@@ -38,33 +41,49 @@ function canvasOf(width: number, height: number): CanvasRenderingContext2D {
  * `size` pixels in all; softened by `blur` of those pixels.
  */
 export function composeArm3DPicture(
-  atlas: HTMLImageElement,
+  atlas: AtlasSource,
   layers: readonly Arm3DSourceLayer[],
   rect: { x: number; y: number; w: number; h: number },
   size?: { width: number; height: number },
   blur = 0,
 ): Arm3DPicture {
+  return runSteps(composeArm3DPictureSteps(atlas, layers, rect, size, blur))
+}
+
+/** `composeArm3DPicture` a layer at a time: it yields after each is drawn. */
+export function* composeArm3DPictureSteps(
+  atlas: AtlasSource,
+  layers: readonly Arm3DSourceLayer[],
+  rect: { x: number; y: number; w: number; h: number },
+  size?: { width: number; height: number },
+  blur = 0,
+): Steps<Arm3DPicture> {
   const width = Math.max(1, Math.round(size?.width ?? rect.w))
   const height = Math.max(1, Math.round(size?.height ?? rect.h))
   const context = canvasOf(width, height)
   context.setTransform(width / rect.w, 0, 0, height / rect.h, 0, 0)
   if (blur > 0) context.filter = `blur(${blur}px)`
-  for (const layer of layers) {
-    context.drawImage(
-      atlas,
-      layer.atlas.x * atlas.width,
-      layer.atlas.y * atlas.height,
-      layer.atlas.w * atlas.width,
-      layer.atlas.h * atlas.height,
-      layer.x - rect.x,
-      layer.y - rect.y,
-      layer.w,
-      layer.h,
-    )
+  // Stopped between two layers, the canvas is let go as it is when done: a quick run of swaps would hold one each.
+  try {
+    for (const layer of layers) {
+      context.drawImage(
+        atlas,
+        layer.atlas.x * atlas.width,
+        layer.atlas.y * atlas.height,
+        layer.atlas.w * atlas.width,
+        layer.atlas.h * atlas.height,
+        layer.x - rect.x,
+        layer.y - rect.y,
+        layer.w,
+        layer.h,
+      )
+      yield
+    }
+    const pixels = context.getImageData(0, 0, width, height).data
+    return { pixels, width, height, x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+  } finally {
+    context.canvas.width = 0
   }
-  const pixels = context.getImageData(0, 0, width, height).data
-  context.canvas.width = 0
-  return { pixels, width, height, x: rect.x, y: rect.y, w: rect.w, h: rect.h }
 }
 
 /** Rings filled even-odd on a w × h grid, `scale` grid pixels to a ring unit, softened by `blur` pixels. */
@@ -103,6 +122,21 @@ export function arm3DGroundClip(
   /** The portrait's own picture on a rect of the canvas (RGBA, a pixel each), softened: where it has anything, the cut would show its stale arm, not the ground. */
   portraitOn: (rect: { x: number; y: number; w: number; h: number }) => Uint8ClampedArray,
 ): { pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null {
+  return runSteps(arm3DGroundClipSteps(ground, s, e, w, reach, foreReach, function* (rect) {
+    return portraitOn(rect)
+  }))
+}
+
+/** `arm3DGroundClip`, its portrait taken in steps. */
+export function* arm3DGroundClipSteps(
+  ground: Anime25DArmModel['armOutline'],
+  s: readonly number[],
+  e: readonly number[],
+  w: readonly number[],
+  reach: number,
+  foreReach: number,
+  portraitOn: (rect: { x: number; y: number; w: number; h: number }) => Steps<Uint8ClampedArray>,
+): Steps<{ pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null> {
   const points = ground.flat()
   if (!points.length) return null
   const x0 = Math.floor(Math.min(...points.map((q) => q[0])))
@@ -110,7 +144,7 @@ export function arm3DGroundClip(
   const rect = { x: x0, y: y0, w: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[0]))) - x0), h: Math.max(1, Math.ceil(Math.max(...points.map((q) => q[1]))) - y0) }
   // Softened and taken well inside: the held arm still sways a few pixels off where it was drawn.
   const field = coverage(ground.map((ring) => ring.map(([x, y]) => [x - rect.x, y - rect.y] as [number, number])), rect.w, rect.h, 1, 3)
-  const portrait = portraitOn(rect)
+  const portrait = yield* portraitOn(rect)
   // Red: how far it is cut away; green: its edge. Opaque, so neither is lost to premultiplying.
   const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)
   for (let p = 3; p < pixels.length; p += 4) pixels[p] = 255
@@ -165,6 +199,17 @@ export function splitArm3DLayer(
    */
   portraitOnly = false,
 ): { hand: Uint8ClampedArray; arm: Uint8ClampedArray; body: Uint8ClampedArray; portraitArm: Float32Array } {
+  return runSteps(splitArm3DLayerSteps(layer, model, scale, portrait, portraitOnly))
+}
+
+/** `splitArm3DLayer` a band of rows at a time: it yields after each. */
+export function* splitArm3DLayerSteps(
+  layer: { pixels: Uint8ClampedArray; width: number; height: number },
+  model: Anime25DArmModel,
+  scale: number,
+  portrait: { whole: Uint8ClampedArray; arm: Uint8ClampedArray; near: Uint8ClampedArray },
+  portraitOnly = false,
+): Steps<{ hand: Uint8ClampedArray; arm: Uint8ClampedArray; body: Uint8ClampedArray; portraitArm: Float32Array }> {
   const { width: w, height: h, pixels } = layer
   const handCover = coverage(model.handOutline, w, h, scale)
   const armCover = coverage(model.armOutline, w, h, scale, 2 * scale)
@@ -208,7 +253,9 @@ export function splitArm3DLayer(
     const across = (x * -fy + y * fx) / fl - model.bareShift
     return Math.max(0, Math.min(1, ((model.bare ?? 0) - Math.abs(across)) * scale + 0.5))
   }
+  const band = 64 * w
   for (let p = 0; p < w * h; p += 1) {
+    if (p > 0 && p % band === 0) yield
     const i = p * 4
     const a = pixels[i + 3]
     // The body: the gesture's beside its arm, over the portrait's under it.
@@ -228,7 +275,6 @@ export function splitArm3DLayer(
     // sleeve's texture would have holes there that its rings would fill as streaks.
     const armA = Math.max(core(p), Math.max(0, Math.min(255, (armCover[p] * 255 - 128) * 2.5 + 128)))
     const k = a / 255
-    const v = [0, 1, 2].map((c) => pixels[i + c] * k + portrait.whole[i + c] * (1 - k))
     // The hand, and the bare forearm the wrist is modelled as: from just past the cuff on, the drawn skin.
     const handA = Math.max(
       handCover[p] * Math.min(1, Math.max(0, (((p % w) / scale - hx) * fx + (Math.floor(p / w) / scale - hy) * fy) / fl + 0.12 * size) / (0.08 * size)),
@@ -239,7 +285,7 @@ export function splitArm3DLayer(
     // edge, the portrait cut there) it is solid black, which the sleeve's texture would take for cloth.
     const have = k + (1 - k) * portrait.whole[i + 3] / 255
     for (let c = 0; c < 3; c += 1) {
-      hand[i + c] = v[c]
+      hand[i + c] = pixels[i + c] * k + portrait.whole[i + c] * (1 - k)
       arm[i + c] = have > 0 ? (pixels[i + c] * k + portrait.whole[i + c] * (1 - k) * portrait.whole[i + 3] / 255) / have : 0
     }
     hand[i + 3] = handA * 255
@@ -359,61 +405,49 @@ export function clothCuffMouth(px: Uint8Array, w: number, h: number): void {
  * the picture saw the sleeve's side, its outline, and carried round the unseen side it would stand as a dark wedge.
  */
 export function ringFill(px: Uint8Array, w: number, h: number, inset = 0): void {
-  const rowHas = Array.from({ length: h }, () => false)
-  const near = new Int32Array(w)
-  const dist = new Int32Array(w)
+  for (const _ of ringFillSteps(px, w, h, inset));
+}
+
+/**
+ * `ringFill` a band of rows at a time: it yields after each, so a caller may give the page a frame between them.
+ * A row is taken as its written texels: each unwritten one lies in the gap between two of them round the ring and
+ * takes the nearer, the one before it where both are as near.
+ */
+export function* ringFillSteps(px: Uint8Array, w: number, h: number, inset = 0, band = 128): Generator<void, void, void> {
+  const rowHas = new Uint8Array(h)
+  const written = new Int32Array(w)
+  // Of each written texel, how many written ones run on from it (itself too) each way round, at most w.
   const ahead = new Int32Array(w)
   const behind = new Int32Array(w)
+  const half = w / 2
   for (let y = 0; y < h; y += 1) {
+    if (y > 0 && y % band === 0) yield
     const row = y * w * 4
-    near.fill(-1)
-    dist.fill(1 << 30)
-    let any = false
+    let n = 0
     for (let x = 0; x < w; x += 1) {
-      if (px[row + x * 4 + 3] > 0) {
-        near[x] = x
-        dist[x] = 0
-        any = true
-      }
+      if (px[row + x * 4 + 3] > 0) written[n++] = x
     }
-    if (!any) continue
-    rowHas[y] = true
-    // Twice round each way, so the nearest written texel is found across the seam too.
-    for (let pass = 0; pass < 2; pass += 1) {
-      for (let k = 1; k < 2 * w; k += 1) {
-        const x = k % w
-        const p = (k - 1) % w
-        if (near[p] >= 0 && dist[p] + 1 < dist[x]) {
-          near[x] = near[p]
-          dist[x] = dist[p] + 1
-        }
+    if (n === 0) continue
+    rowHas[y] = 1
+    if (n === w) continue
+    if (inset > 0) runsOf(written, n, w, ahead, behind)
+    for (let g = 0; g < n; g += 1) {
+      const before = written[g]
+      const after = written[g + 1 < n ? g + 1 : 0]
+      // The gap after `before`, round to `after` (all the rest of the ring where it is the only one).
+      const gap = (after - before - 1 + w) % w
+      for (let k = 1; k <= gap; k += 1) {
+        const x = before + k < w ? before + k : before + k - w
+        const near = k <= gap + 1 - k ? before : after
+        const toward = (near - x + w) % w <= half ? 1 : -1
+        const run = inset > 0 ? (toward > 0 ? ahead : behind)[near] : 1
+        const s = row + ((near + toward * Math.min(inset, (run - 1) >> 1) + w) % w) * 4
+        const d = row + x * 4
+        px[d] = px[s]
+        px[d + 1] = px[s + 1]
+        px[d + 2] = px[s + 2]
+        px[d + 3] = 255
       }
-      for (let k = 2 * w - 2; k >= 0; k -= 1) {
-        const x = k % w
-        const p = (k + 1) % w
-        if (near[p] >= 0 && dist[p] + 1 < dist[x]) {
-          near[x] = near[p]
-          dist[x] = dist[p] + 1
-        }
-      }
-    }
-    // Each written texel's run on from it, each way (twice round, across the seam).
-    if (inset > 0) {
-      ahead.fill(0)
-      behind.fill(0)
-      for (let k = 2 * w - 1; k >= 0; k -= 1) ahead[k % w] = dist[k % w] === 0 ? Math.min(w, 1 + ahead[(k + 1) % w]) : 0
-      for (let k = 0; k < 2 * w; k += 1) behind[k % w] = dist[k % w] === 0 ? Math.min(w, 1 + behind[(k + w - 1) % w]) : 0
-    }
-    for (let x = 0; x < w; x += 1) {
-      if (dist[x] === 0) continue
-      const toward = (near[x] - x + w) % w <= w / 2 ? 1 : -1
-      const run = inset > 0 ? (toward > 0 ? ahead : behind)[near[x]] : 1
-      const s = row + ((near[x] + toward * Math.min(inset, (run - 1) >> 1) + w) % w) * 4
-      const d = row + x * 4
-      px[d] = px[s]
-      px[d + 1] = px[s + 1]
-      px[d + 2] = px[s + 2]
-      px[d + 3] = 255
     }
   }
   for (let y = 0; y < h; y += 1) {
@@ -428,6 +462,31 @@ export function ringFill(px: Uint8Array, w: number, h: number, inset = 0): void 
 }
 
 /**
+ * Of a row's `n` written texels (`written`, ascending; not all of the ring), each one's run of written texels on from
+ * it each way, itself counted. A run from texel w - 1 goes on round the seam into one from texel 0.
+ */
+function runsOf(written: Int32Array, n: number, w: number, ahead: Int32Array, behind: Int32Array): void {
+  let first = 0
+  while (first + 1 < n && written[first + 1] === written[first] + 1) first += 1
+  let last = n - 1
+  while (last > 0 && written[last - 1] === written[last] - 1) last -= 1
+  // Joined across the seam: the run ending at w - 1 and the one starting at 0 (two runs, the row not all written).
+  const joined = written[0] === 0 && written[n - 1] === w - 1
+  const lengthFirst = first + 1
+  const lengthLast = n - last
+  let g = 0
+  while (g < n) {
+    let end = g
+    while (end + 1 < n && written[end + 1] === written[end] + 1) end += 1
+    for (let k = g; k <= end; k += 1) {
+      ahead[written[k]] = end - k + 1 + (joined && g === last ? lengthFirst : 0)
+      behind[written[k]] = k - g + 1 + (joined && g === 0 ? lengthLast : 0)
+    }
+    g = end + 1
+  }
+}
+
+/**
  * A texture's unwritten texels (alpha 0) made the written ones' colours spread smoothly into them (round the ring
  * across the seam; `w` and `h` powers of two): each takes the average of what is written near it, from as far as it
  * takes to find any. For the elbow's own pieces, most of which no drawing shows: the nearest written texel carried
@@ -435,7 +494,7 @@ export function ringFill(px: Uint8Array, w: number, h: number, inset = 0): void 
  */
 export function spreadFill(px: Uint8Array, w: number, h: number): void {
   if ((w & (w - 1)) !== 0 || (h & (h - 1)) !== 0) throw new Error('spreadFill: a power of two each way')
-  interface Level { w: number; h: number; c: Float32Array; a: Float32Array }
+  type Level = FillLevel
   const levels: Level[] = [{ w, h, c: new Float32Array(w * h * 3), a: new Float32Array(w * h) }]
   for (let i = 0; i < w * h; i += 1) {
     if (px[i * 4 + 3] === 0) continue
@@ -449,10 +508,12 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
     for (let y = 0; y < to.h; y += 1) {
       for (let x = 0; x < to.w; x += 1) {
         const o = y * to.w + x
-        for (const i of [2 * y * from.w + 2 * x, 2 * y * from.w + 2 * x + 1, (2 * y + 1) * from.w + 2 * x, (2 * y + 1) * from.w + 2 * x + 1]) {
-          to.a[o] += from.a[i] / 4
-          for (let k = 0; k < 3; k += 1) to.c[o * 3 + k] += from.c[i * 3 + k] / 4
-        }
+        const top = 2 * y * from.w + 2 * x
+        const under = (2 * y + 1) * from.w + 2 * x
+        sumQuarter(to, o, from, top)
+        sumQuarter(to, o, from, top + 1)
+        sumQuarter(to, o, from, under)
+        sumQuarter(to, o, from, under + 1)
       }
     }
     levels.push(to)
@@ -480,16 +541,16 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
         const x0 = ((Math.floor(fx) % from.w) + from.w) % from.w
         const x1 = (x0 + 1) % from.w
         const tx = fx - Math.floor(fx)
-        let a = 0
-        const c = [0, 0, 0]
-        for (const [i, wt] of [[y0 * from.w + x0, (1 - tx) * (1 - ty)], [y0 * from.w + x1, tx * (1 - ty)], [y1 * from.w + x0, (1 - tx) * ty], [y1 * from.w + x1, tx * ty]] as const) {
-          a += from.a[i] * wt
-          for (let k = 0; k < 3; k += 1) c[k] += from.c[i * 3 + k] * wt
-        }
+        const between = [0, 0, 0, 0]
+        weigh(between, from, y0 * from.w + x0, (1 - tx) * (1 - ty))
+        weigh(between, from, y0 * from.w + x1, tx * (1 - ty))
+        weigh(between, from, y1 * from.w + x0, (1 - tx) * ty)
+        weigh(between, from, y1 * from.w + x1, tx * ty)
+        const a = between[3]
         if (a <= 0) continue
         // (The level above is whole by now: all of what is lacking here comes from it.)
         const lack = 1 - to.a[o]
-        for (let k = 0; k < 3; k += 1) to.c[o * 3 + k] += c[k] / a * lack
+        for (let k = 0; k < 3; k += 1) to.c[o * 3 + k] += between[k] / a * lack
         to.a[o] = 1
       }
     }
@@ -500,6 +561,20 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
     for (let k = 0; k < 3; k += 1) px[i * 4 + k] = Math.round(c[i * 3 + k])
     px[i * 4 + 3] = 255
   }
+}
+
+interface FillLevel { w: number; h: number; c: Float32Array; a: Float32Array }
+
+/** A quarter of texel `i` of `from` added to texel `o` of `to`. */
+function sumQuarter(to: FillLevel, o: number, from: FillLevel, i: number): void {
+  to.a[o] += from.a[i] / 4
+  for (let k = 0; k < 3; k += 1) to.c[o * 3 + k] += from.c[i * 3 + k] / 4
+}
+
+/** Texel `i` of `level` at `weight` added to `into` (rgb, then how much of it is written). */
+function weigh(into: number[], level: FillLevel, i: number, weight: number): void {
+  into[3] += level.a[i] * weight
+  for (let k = 0; k < 3; k += 1) into[k] += level.c[i * 3 + k] * weight
 }
 
 /** Where each vertex of the hand lies in its picture, and how squarely the picture saw it (less over the tips). */
@@ -622,10 +697,25 @@ export const ARM3D_INK = 0.4
  */
 export function arm3DInk(arm: Uint8ClampedArray, width: number, height: number): number {
   const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && arm[(y * width + x) * 4 + 3] > 250
+  // Eight points round each ring, worked out once per radius.
+  const rings = new Map<number, Float64Array>()
+  const ringOf = (r: number) => {
+    let ring = rings.get(r)
+    if (!ring) {
+      ring = new Float64Array(16)
+      for (let k = 0; k < 8; k += 1) {
+        const a = k * Math.PI / 4
+        ring[k * 2] = Math.cos(a) * r
+        ring[k * 2 + 1] = Math.sin(a) * r
+      }
+      rings.set(r, ring)
+    }
+    return ring
+  }
   const ringed = (x: number, y: number, r: number) => {
+    const ring = ringOf(r)
     for (let k = 0; k < 8; k += 1) {
-      const a = k * Math.PI / 4
-      if (!solid(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r))) return false
+      if (!solid(Math.round(x + ring[k * 2]), Math.round(y + ring[k * 2 + 1]))) return false
     }
     return true
   }

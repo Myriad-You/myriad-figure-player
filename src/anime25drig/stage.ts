@@ -21,6 +21,7 @@ import type { PoseCorrection } from './poseCorrections'
 import type { PoseCorrectionStageSource } from './poseCorrectionStage'
 import type { PresentedFigure } from './posePresenter'
 import type { Anime25DRendererBindings, Anime25DRenderFrame } from './renderer'
+import type { Steps } from './steps'
 import type { TouchAtlas, TouchPaintLayer, VisibleTouchHit } from './touchVisibility'
 import type { Anime25DPlayback, Anime25DPlaybackDocument } from './types'
 import { FigureError } from '../errors'
@@ -104,7 +105,15 @@ export class Anime25DStage<Measured = unknown> {
   private motionEnvelopeProfile!: Anime25DMotionEnvelopeProfile
   private collarClip: CollarClipMesh | null = null
   private disposed = false
+  /** While a swap's modelled arms are made: its layers are taken, its arms not yet. */
+  private making = false
+  /** A resize cleared the canvas while an outfit was being taken in: it is drawn as soon as the outfit is in. */
+  private owesFrame = false
   private atlasAbort: AbortController | null = null
+  /** A swap being taken (its modelled arms made, a slice at a time); nothing is drawn meanwhile. */
+  private taking: Promise<void> | null = null
+  /** Stops a swap being taken: only dispose() does. */
+  private readonly takingAbort = new AbortController()
   /** Reads a next outfit's atlas off the page's thread. */
   private readonly atlasReader = new AtlasReader()
   /** Per-frame inputs every layer's deformation reads; refilled, never reallocated. */
@@ -172,13 +181,17 @@ export class Anime25DStage<Measured = unknown> {
   /**
    * The last outfit keeps drawing until the next one is ready, and stays exactly as it was if the next one fails:
    * everything that can fail it is measured and made on the GPU first, touching nothing on screen, and only then taken
-   * in one step that cannot fail. Its modelled arms are made in that step, the last one's gone; should they not be, its
-   * gestures are raised flat.
+   * in a step that cannot fail. Its modelled arms are worked out from the pictures with the rest, but made on the GPU
+   * only in that step, the last one's gone (two figures' at once take hundreds of MB); should they not be, its
+   * gestures are raised flat. While they are made nothing is drawn, not a tick, a resize's redraw nor a pose: the
+   * canvas keeps the last frame (clear, if a resize cleared it), and the arms are partly neither outfit's (an aim
+   * set meanwhile goes with the last one's).
    *
    * The making is cut into short slices with the page let go between them, so frames go on being drawn meanwhile;
    * the atlas's pixels it looks at are read in a worker (AtlasReader). A swap that another swap or dispose() overtakes
    * stops at its next slice, releases what it made, and rejects with an AbortError, whatever step it was in; it
-   * resolves only once its outfit is taken.
+   * resolves only once its outfit is taken. One already being taken (its modelled arms made, the figure held still
+   * meanwhile) is let finish, and the next one starts after it; dispose() stops that one too.
    */
   async replaceLivePackage(
     playback: Anime25DPlaybackDocument,
@@ -192,6 +205,8 @@ export class Anime25DStage<Measured = unknown> {
     this.atlasAbort = atlasAbort
     const stopped = () => this.disposed || signal.aborted
     const image = await loadImage(atlasUrl, signal)
+    // A swap still being taken is the outfit this one replaces.
+    while (this.taking) await this.taking
     if (stopped()) throw abortError(signal)
     let next: PreparedSwap<Measured>
     let reads: AtlasReads | null = null
@@ -209,11 +224,17 @@ export class Anime25DStage<Measured = unknown> {
       releaseSwap(this.parts, next)
       throw abortError(signal)
     }
-    this.commitSwap(next)
+    const taking = runStepsSliced(this.commitSwap(next), { signal: this.takingAbort.signal })
+    this.taking = taking.then(() => {}, () => {})
+    try {
+      await taking
+    } finally {
+      this.taking = null
+    }
   }
 
-  /** Takes a prepared outfit in place of the live one, whose GPU resources go. Cannot fail. */
-  private commitSwap(next: PreparedSwap<Measured>): void {
+  /** Takes a prepared outfit in place of the live one, whose GPU resources go. Cannot fail, but for dispose(). */
+  private* commitSwap(next: PreparedSwap<Measured>): Steps<void> {
     const { prepared } = next
     const { compiled } = prepared
     this.adoptPackage(next.state)
@@ -223,13 +244,23 @@ export class Anime25DStage<Measured = unknown> {
     this.collarClip = compiled.collarClip
     this.face.bindAtlas(next.mouth)
     // Last of what is taken on the GPU: modelled arms are made here, with all of the outfit before gone.
-    this.armVariants.adopt(next.arms)
+    this.making = true
+    try {
+      yield* this.armVariants.adoptSteps(next.arms)
+    } finally {
+      this.making = false
+    }
     this.driving.bindCapabilities(next.capabilities)
     this.touchAtlas = prepared.touchAtlas
     this.spinnerSticker.setTint(next.tint)
     this.touchLayers = touchLayersFor(this.layers, this.collarClip)
     this.drawn = null
     this.poses.reset()
+    // A canvas cleared meanwhile is not left empty for a page that draws no frame of its own next (hidden, or still).
+    if (this.owesFrame) {
+      this.owesFrame = false
+      this.draw()
+    }
   }
 
   async loadAtlas(url: string): Promise<void> {
@@ -256,7 +287,7 @@ export class Anime25DStage<Measured = unknown> {
    * correction picking reads; null once disposed or while a pose is shown.
    */
   poseStage(): PoseCorrectionStageSource | null {
-    return this.disposed || this.poses.showing ? null : { canvas: this.gl.canvas, frame: this.renderFrame, layers: this.layers,
+    return this.disposed || this.making || this.poses.showing ? null : { canvas: this.gl.canvas, frame: this.renderFrame, layers: this.layers,
       head: this.playback.shellProfile.head, atlas: this.touchAtlas, gain: this.body.poseCorrectionGain(), driver: this.body.poseCorrectionDriver() }
   }
 
@@ -264,6 +295,7 @@ export class Anime25DStage<Measured = unknown> {
     const canvas = this.gl.canvas
     if (
       this.disposed ||
+      this.making ||
       this.poses.showing ||
       !this.touchAtlas ||
       !(canvas instanceof HTMLCanvasElement)
@@ -373,26 +405,28 @@ export class Anime25DStage<Measured = unknown> {
     this.renderFrame.viewHeight = pixelHeight
     this.gl.viewport(0, 0, surface.bufferWidth, surface.bufferHeight)
     // 改缓冲区会清空画布；ResizeObserver 跑在本帧 rAF 之后、绘制之前，不当场补画就空一帧。
-    if (!cleared || this.disposed || this.layers.length === 0) return
+    // 换装正在建手臂时不补画（新装还没建完）：画布空着，建完后由 commitSwap 补画一次。
+if (cleared && this.making && !this.disposed) this.owesFrame = true
+    if (!cleared || this.disposed || this.making || this.layers.length === 0) return
     if (this.poses.showing) this.poses.redraw(this.presented())
     else this.draw()
   }
 
   /**
    * The figure's own frame drawn last, as data (pose.ts), also while another is shown: drawn again it is the same
-   * picture to the pixel. Null until one is drawn, and for another outfit until its own.
+   * picture to the pixel. Null until one is drawn, for another outfit until its own, and while one is being taken in.
    */
   getPose(): Anime25DPose | null {
-    return this.disposed || !this.drawn ? null : this.poses.take(this.presented(), this.drawn, this.time, this.current)
+    return this.disposed || this.making || !this.drawn ? null : this.poses.take(this.presented(), this.drawn, this.time, this.current)
   }
 
   /**
    * Draws a pose in place of the figure, which does not move by it: the next tick goes on from where it was. False,
-   * and nothing drawn, for a pose that is not of this outfit. Meanwhile nothing is touched (hitTestTouch) or
-   * corrected; inspect() is of the figure's own frame.
+   * and nothing drawn, for a pose that is not of this outfit, or while an outfit is being taken in. Meanwhile nothing
+   * is touched (hitTestTouch) or corrected; inspect() is of the figure's own frame.
    */
   renderPose(pose: Readonly<Anime25DPose>): boolean {
-    return !this.disposed && this.layers.length > 0 && this.poses.show(this.presented(), pose)
+    return !this.disposed && !this.making && this.layers.length > 0 && this.poses.show(this.presented(), pose)
   }
 
   private presented(): PresentedFigure {
@@ -400,7 +434,7 @@ export class Anime25DStage<Measured = unknown> {
   }
 
   tick(deltaSeconds: number): void {
-    if (this.disposed || this.layers.length === 0) return
+    if (this.disposed || this.making || this.layers.length === 0) return
     this.poses.leave(this.presented())
     const elapsed = animationElapsedSeconds(deltaSeconds)
     const catchup = animationCatchupSeconds(elapsed)
@@ -459,6 +493,7 @@ export class Anime25DStage<Measured = unknown> {
     this.disposed = true
     this.atlasAbort?.abort()
     this.atlasAbort = null
+    this.takingAbort.abort()
     this.atlasReader.dispose()
     this.armVariants.dispose()
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)

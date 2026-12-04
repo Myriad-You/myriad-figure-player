@@ -1,5 +1,5 @@
 import type { ArmVariantGesture } from '../rig/armGestures'
-import type { Arm3DBodyFrame } from './arm3dArm'
+import type { Arm3DBodyFrame, ReadLayer } from './arm3dArm'
 import type { Arm3DClothFold, Arm3DClothLayer } from './arm3dClothLayer'
 import type { Arm3DFrame } from './arm3dMotion'
 import type { Anime25DArmAim } from './arm3dReach'
@@ -8,10 +8,13 @@ import type { Anime25DDriver } from './driver'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { Anime25DRenderableLayer } from './renderer'
 import type { Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
+import type { Steps } from './steps'
 import type { Anime25DArmLift } from './types'
+import type { AtlasSource } from './webglRuntime'
 import { Arm3DSide } from './arm3dArm'
 import { Arm3DView } from './arm3dView'
 import { cutFrom } from './partSplit'
+import { isAbort, runSteps } from './steps'
 
 export type Anime25DArmSide = 'L' | 'R'
 
@@ -103,6 +106,8 @@ export interface ArmVariantBinding {
   sides: Record<Anime25DArmSide, SideState>
   /** Sides whose arm is to be a modelled one, made when shown. */
   modelled: Partial<Record<Anime25DArmSide, Anime25DArmGpu>>
+  /** Of those, what readySteps worked out from the pictures, and what makes the rest on the GPU; null if it could not be. */
+  ready: Partial<Record<Anime25DArmSide, { arm: Arm3DSide; make: () => Steps<void> } | null>>
 }
 
 export class Anime25DArmVariants {
@@ -113,7 +118,7 @@ export class Anime25DArmVariants {
 
   /** Readies the new layers' gesture arms while the arms shown stay as they are; adopt() shows them. */
   measure(layers: readonly Anime25DGpuLayer[], canvasHeight: number, gpu?: Anime25DArmGpu): ArmVariantBinding {
-    const binding: ArmVariantBinding = { layers, canvasHeight, sides: { L: emptySide(), R: emptySide() }, modelled: {} }
+    const binding: ArmVariantBinding = { layers, canvasHeight, sides: { L: emptySide(), R: emptySide() }, modelled: {}, ready: {} }
     for (const side of ['L', 'R'] as const) {
       const bases = layers.filter((layer) => layer.source.role === 'handwear' && layer.source.side === side)
       const drawn = layers.filter((layer) => layer.source.role === 'arm-variant' && layer.source.armVariant && layer.source.side === side)
@@ -128,14 +133,34 @@ export class Anime25DArmVariants {
   }
 
   /**
+   * Works out the measured modelled arms from their pictures, making nothing on the GPU: the arms shown stay as
+   * they are, and may go on being drawn between the steps. One that cannot be worked out is raised flat.
+   */
+  * readySteps(binding: ArmVariantBinding, atlas?: { read?: ReadLayer; from?: AtlasSource }): Steps<void> {
+    for (const side of ['L', 'R'] as const) {
+      const gpu = binding.modelled[side]
+      if (!gpu || side in binding.ready) continue
+      binding.ready[side] = yield* this.readyModelled(side, binding, gpu, atlas)
+    }
+  }
+
+  /**
    * Shows measured arms in place of the ones shown. Their modelled arms are made only here, once the ones shown are
    * gone: two figures' at once take hundreds of MB. One that cannot be made is raised flat, so this does not fail.
    */
   adopt(binding: ArmVariantBinding): void {
+    runSteps(this.adoptSteps(binding))
+  }
+
+  /** `adopt` in steps (readySteps first, where it has not been). Draw nothing until it ends: both figures' arms are partly gone. */
+  * adoptSteps(binding: ArmVariantBinding): Steps<void> {
+    yield* this.readySteps(binding)
     this.dropModelled()
     for (const side of ['L', 'R'] as const) {
-      const gpu = binding.modelled[side]
-      const modelled = gpu ? this.makeModelled(side, binding, gpu) : null
+      const ready = binding.ready[side]
+      // What was readied is made once (its pictures go as they are laid on the GPU): adopted again, it is readied again.
+      delete binding.ready[side]
+      const modelled = ready ? yield* this.makeModelled(ready) : null
       if (modelled) {
         this.modelled[side] = modelled
         this.sides[side] = emptySide()
@@ -148,24 +173,38 @@ export class Anime25DArmVariants {
     }
   }
 
-  /** A side's arm as a 3D model, if it can be drawn here; null raises its gestures flat. */
-  private makeModelled(side: Anime25DArmSide, { layers, canvasHeight, sides }: ArmVariantBinding, gpu: Anime25DArmGpu): Arm3DSide | null {
+  /** A side's arm as a 3D model worked out from its pictures, if it can be; null raises its gestures flat. */
+  private* readyModelled(side: Anime25DArmSide, { layers, canvasHeight, sides }: ArmVariantBinding, gpu: Anime25DArmGpu, atlas?: { read?: ReadLayer; from?: AtlasSource }): Steps<{ arm: Arm3DSide; make: () => Steps<void> } | null> {
     const { bases } = sides[side]
-    let modelled: Arm3DSide | null = null
     try {
       const view = (this.view ??= new Arm3DView(gpu.gl))
       const names = new Set(bases.map((base) => base.source.name))
       // A standing figure's arm pieces (a charm cut out of the sleeve) go with its drawn arm; a bust keeps its own.
       const figure = layers.some((layer) => layer.source.role === 'arm-variant' && layer.source.side === side && layer.source.armVariant?.model?.restFore !== undefined)
       const pieces = figure ? layers.filter((layer) => names.has(cutFrom(layer.source) ?? '')) : []
-      modelled = new Arm3DSide(view, bases, { width: gpu.canvasWidth, height: canvasHeight }, pieces)
-      const arm = modelled
-      view.making(() => arm.bind(layers, gpu.gl, gpu.atlas, gpu.texture && gpu.program ? { texture: gpu.texture, program: gpu.program } : undefined))
-      if (modelled.gestures.length > 0) return modelled
+      const arm = new Arm3DSide(view, bases, { width: gpu.canvasWidth, height: canvasHeight }, pieces)
+      const make = yield* arm.bindSteps(layers, gpu.gl, gpu.atlas, gpu.texture && gpu.program ? { texture: gpu.texture, program: gpu.program } : undefined, atlas)
+      return { arm, make }
     } catch (error) {
+      if (isAbort(error)) throw error
+      console.warn('[figure] gesture arm drawn flat: its 3D model could not be bound', error)
+      return null
+    }
+  }
+
+  /** The arm readied, its textures made: shown if it has any gesture; null raises its gestures flat. */
+  private* makeModelled({ arm, make }: { arm: Arm3DSide; make: () => Steps<void> }): Steps<Arm3DSide | null> {
+    try {
+      yield* this.view!.makingSteps(make())
+      if (arm.gestures.length > 0) return arm
+    } catch (error) {
+      if (isAbort(error)) {
+        arm.dispose()
+        throw error
+      }
       console.warn('[figure] gesture arm drawn flat: its 3D model could not be bound', error)
     }
-    modelled?.dispose()
+    arm.dispose()
     return null
   }
 
