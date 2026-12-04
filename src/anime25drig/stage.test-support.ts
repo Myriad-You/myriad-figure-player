@@ -17,6 +17,8 @@ export interface GlLedger {
    * the live ones until its first delete, as in a browser); it is kept here for a test to hold code to.
    */
   twice?: string[]
+  /** How many times buffer data was sent (bufferData, bufferSubData), where a test counts them. */
+  sent?: number
   /** Asked before each object is made: true, and the context makes none (null), as a lost one does. */
   refuse?: (kind: string) => boolean
   /** What readPixels reads: it fills the array handed to it. Without, the array is left as it is. */
@@ -68,6 +70,7 @@ export function fakeGl(ledger: GlLedger, canvas: unknown): WebGL2RenderingContex
       return undefined
     }
     if (name === 'drawElements' || name === 'drawArrays') ledger.draws++
+    if ((name === 'bufferData' || name === 'bufferSubData') && ledger.sent !== undefined) ledger.sent++
     if (name === 'getShaderParameter' || name === 'getProgramParameter') return true
     if (name === 'checkFramebufferStatus') return constant('FRAMEBUFFER_COMPLETE')
     if (name === 'getParameter') {

@@ -15,7 +15,7 @@ import { Arm3DView } from './arm3dView'
  */
 function countingGl() {
   const live = new Set<{ kind: string }>()
-  const calls: Array<{ name: string, args: unknown[] }> = []
+  const calls: Array<{ name: string, args: unknown[], made?: object }> = []
   const stray: string[] = []
   const constants = new Map<string, number>()
   const attributes = new Map<object, Map<string, number>>()
@@ -32,6 +32,7 @@ function countingGl() {
         if (name.startsWith('create')) {
           const made = { kind: name.slice('create'.length) }
           live.add(made)
+          calls[calls.length - 1]!.made = made
           return made
         }
         if (name.startsWith('delete')) {
@@ -58,7 +59,19 @@ function countingGl() {
     return by
   }
   const since = (from: number, name: string) => calls.slice(from).filter((call) => call.name === name)
-  return { gl, calls, stray, count, since }
+  /** The buffers made from call `from` on. */
+  const buffersSince = (from: number) => new Set(since(from, 'createBuffer').map((call) => call.made!))
+  /** The buffer each bufferData from call `from` on was sent to: the one last bound to its target. */
+  const sentTo = (from: number) => {
+    const bound = new Map<unknown, object>()
+    const to: object[] = []
+    calls.forEach((call, at) => {
+      if (call.name === 'bindBuffer') bound.set(call.args[0], call.args[1] as object)
+      if (at >= from && (call.name === 'bufferData' || call.name === 'bufferSubData')) to.push(bound.get(call.args[0])!)
+    })
+    return to
+  }
+  return { gl, calls, stray, count, since, buffersSince, sentTo }
 }
 
 // The left arm raised beside the head (as arm3d.test.ts has it), on a canvas 1000 × 1400.
@@ -232,6 +245,111 @@ test('the next frame of a moving arm sends what moved, each buffer as a whole an
   assert.ok(sent.length < 12, `${sent.length} buffers sent`)
   view.release(arm)
   view.dispose()
+})
+
+test('two arms drawn in turn each keep their own meshes: a frame of both still sends nothing, one moving sends only its own', () => {
+  const { gl, calls, count, since, buffersSince, sentTo, stray } = countingGl()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const left = bound(gl, frames[19]!.pose.hand)
+  const right = bound(gl, frames[19]!.pose.hand)
+  // Each where the other is not: one arm's numbers written over the other's would be sent again every frame.
+  let from = calls.length
+  drawFrame(view, left, frames[12]!)
+  const leftOwn = buffersSince(from)
+  from = calls.length
+  drawFrame(view, right, frames[4]!)
+  const rightOwn = buffersSince(from)
+  assert.ok(leftOwn.size > 0 && rightOwn.size === leftOwn.size)
+  const made = count()
+  // Both still, either first, the frames the same ones or made anew of the same numbers: nothing is sent, nothing made.
+  from = calls.length
+  for (let i = 0; i < 4; i += 1) {
+    const still = (f: Arm3DFrame): Arm3DFrame => (i % 2 ? { ...f, pose: { ...f.pose, hand: f.pose.hand.map((q) => [...q] as V3) } } : f)
+    const [first, second] = i < 2 ? [left, right] : [right, left]
+    drawFrame(view, first, still(first === left ? frames[12]! : frames[4]!))
+    drawFrame(view, second, still(second === left ? frames[12]! : frames[4]!))
+  }
+  assert.equal(since(from, 'bufferData').length, 0)
+  assert.equal(since(from, 'bufferSubData').length, 0)
+  assert.deepEqual(count(), made)
+  // The left arm moves, the right stays: what is sent goes to the left arm's buffers alone.
+  from = calls.length
+  drawFrame(view, left, frames[13]!)
+  drawFrame(view, right, frames[4]!)
+  const sent = sentTo(from)
+  assert.ok(sent.length > 0)
+  assert.ok(sent.every((buffer) => leftOwn.has(buffer)), 'sent to a buffer not the moving arm\'s')
+  assert.ok(!sent.some((buffer) => rightOwn.has(buffer)))
+  // And the other way about.
+  from = calls.length
+  drawFrame(view, right, frames[5]!)
+  drawFrame(view, left, frames[13]!)
+  assert.ok(sentTo(from).length > 0 && sentTo(from).every((buffer) => rightOwn.has(buffer)))
+  view.release(left)
+  view.release(right)
+  view.dispose()
+  assert.deepEqual(count(), {})
+  assert.deepEqual(stray, [])
+})
+
+test('an arm released takes its own meshes with it and leaves the other arm\'s; a copy of a bound draws with its arm\'s', () => {
+  const { gl, calls, count, since, stray } = countingGl()
+  const none = count()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const viewOnly = count()
+  const left = bound(gl, frames[19]!.pose.hand)
+  const right = bound(gl, frames[19]!.pose.hand)
+  const textures = count().Texture! / 2
+  // Nothing is made for an arm until it is drawn.
+  assert.deepEqual(count(), { ...viewOnly, Texture: textures * 2 })
+  drawFrame(view, left, frames[12]!)
+  const one = count()
+  drawFrame(view, right, frames[4]!)
+  const both = count()
+  const each = { Buffer: both.Buffer! - one.Buffer!, VertexArray: both.VertexArray! - one.VertexArray! }
+  assert.ok(each.Buffer > 0 && each.VertexArray > 0)
+  // A pose drawn again has a copy of the bound (poseFrame.ts), a new one each time: it makes nothing and, the same
+  // numbers, sends nothing.
+  const from = calls.length
+  for (let i = 0; i < 3; i += 1) drawFrame(view, { ...left, shape: { ...left.shape }, elbowTwist: left.elbowTwist }, frames[12]!)
+  assert.deepEqual(count(), both)
+  assert.equal(since(from, 'bufferData').length, 0)
+  // Released (an outfit swapped), the left arm's buffers and vertex arrays go, each once; the right arm's stay,
+  // and it is drawn on with nothing sent.
+  view.release(left)
+  assert.deepEqual(count(), { ...both, Buffer: both.Buffer! - each.Buffer, VertexArray: both.VertexArray! - each.VertexArray, Texture: both.Texture! - textures })
+  const after = calls.length
+  drawFrame(view, right, frames[4]!)
+  assert.equal(since(after, 'bufferData').length, 0)
+  assert.equal(since(after, 'createBuffer').length, 0)
+  // Three more outfits on that side: no more is held than with the first.
+  for (let swap = 0; swap < 3; swap += 1) {
+    const next = bound(gl, frames[19]!.pose.hand)
+    for (const f of frames) drawFrame(view, next, f)
+    drawFrame(view, right, frames[4]!)
+    drawFrame(view, next, frames[12]!)
+    assert.deepEqual(count(), both, `swap ${swap + 1}`)
+    view.release(next)
+  }
+  view.release(right)
+  view.dispose()
+  assert.deepEqual(count(), none)
+  assert.deepEqual(stray, [])
+})
+
+test('a view disposed of with its arms not released lets go of every arm\'s meshes: only the arms\' textures are left', () => {
+  const { gl, count, stray } = countingGl()
+  const view = new Arm3DView(gl)
+  const frames = [...rising(20)]
+  const arms = [bound(gl, frames[19]!.pose.hand), bound(gl, frames[19]!.pose.hand)]
+  const textures = count().Texture!
+  for (const arm of arms) drawFrame(view, arm, frames[8]!)
+  assert.ok(count().Buffer! > 0)
+  view.dispose()
+  assert.deepEqual(count(), { Texture: textures })
+  assert.deepEqual(stray, [])
 })
 
 const LAYOUT: Arm3DLayout = [['aPos', 'pos', 2], ['aUv', 'uv', 2]]
