@@ -1,44 +1,46 @@
-# Myriad figure player
+# Myriad Figure Player
 
-Myriad 2.5D 形象的渲染层：在一块画布上用 WebGL2 画出一套 rig 包，由外部的驱动逐帧写入参数，舞台按参数变形并绘制。
+[`@myriad-you/figure-player`](https://www.npmjs.com/package/@myriad-you/figure-player) 是 Myriad 2.5D 形象的浏览器渲染层：在一块画布上用 WebGL2 绘制一套 rig 包，由外部驱动逐帧写入参数，舞台按参数完成变形、物理结算与绘制。
 
-> **预发布，接口不稳定。** 1.0 之前入口里的名字和形状随时可能改，不要依赖。
+> **预发布状态**：1.0 之前各入口导出的名字与数据形状随时可能调整，不作跨版本兼容承诺。
 
-## 是什么、不是什么
+## 边界：是什么、不是什么
 
-- **是**：舞台 `Anime25DStage`（把服装送上 GPU、网格变形、头壳转头与关键形、头发和胸的物理、表情形状、绘制、触摸命中、姿势的取出与重画），它读的驱动接口 `Anime25DDriving`，以及一个不带表演的基础驱动 `Anime25DBasicDriving`（待机摆动、眨眼、朝目标参数平滑过渡，可选跟随指针）和把两者装在一起的 `FigurePlayer`。
-- **不是**：表演系统（行为排程、说话和唱歌时的身体、表演指令、贴纸脸的动态）和 rig 的导入工具都不在这里。舞台不自己动：每一帧画什么由驱动决定；基础驱动只让形象“活着”，别的动作要调用方自己写参数或自己实现驱动。
+| 维度 | 说明 |
+| --- | --- |
+| **本层负责** | 舞台 `Anime25DStage`（服装上 GPU、网格变形、头壳转头与关键形、头发/胸/衣物/饰物物理、表情形状、WebGL2 绘制、触摸命中、姿势取出与重画）、驱动接口 `Anime25DDriving`、基础驱动 `Anime25DBasicDriving`（待机摆动、眨眼、参数平滑与可选指针跟随），以及整合两者的封装 `FigurePlayer`。 |
+| **本层不含** | 表演编排系统（行为排程、说话与唱歌时的身体律动、表演指令调度、贴纸脸动态）以及从分层立绘制作 rig 包的工具。舞台不会自主行动，每帧呈现由驱动决定；基础驱动仅提供“活着”的基础动态，业务动作需由调用方写参数或自实现驱动。 |
 
-## 安装
+## 安装与运行环境
 
 ```sh
 pnpm add @myriad-you/figure-player
 ```
 
-> 也可以从 git 按提交装：`pnpm add github:Myriad-You/myriad-figure-player#<提交>`。从 git 装到的是 TypeScript 源码（`src/`，`exports` 指向它），要由宿主的打包工具（Vite 等）编译；从 npm 装到的是 `dist/` 里编好的 ESM、`.d.ts` 和 source map。两种装法入口和名字相同。
+也可以按提交从 Git 安装：
 
-在浏览器里运行，需要 WebGL2；没有运行时依赖，也没有要另外拷贝的资源文件。
+```sh
+pnpm add github:Myriad-You/myriad-figure-player#<提交>
+```
 
-载入和换装时，图集的像素在一个 Worker 里读：Worker 的代码随包内联，从 Blob URL 启动，宿主的打包工具不用找它，也不用为它做任何配置。
+- **来源产物差异**：从 npm 安装得到的是 `dist/` 下已编译的 ESM、`.d.ts` 与 source map；从 Git 安装得到的是 `src/` 下的 TypeScript 源码，需由宿主的打包工具（如 Vite）编译。两种方式入口名与导出一致。
+- **运行环境**：运行于浏览器端，要求支持 **WebGL2**；无任何运行时依赖，也无需额外拷贝静态资源文件。`package.json` 未限定 `engines`，Node 版本要求取决于宿主使用的打包工具。
+- **单实例约束**：一个应用中**只能存在一份**本包模块。切勿混用 npm 与 Git 两个来源（例如应用从 npm 安装，而它依赖的另一个包从 Git 安装），否则两套模块里的同名类互不兼容（`Anime25DClosedEyePresentation`、`Anime25DIrisRebound` 传给另一份 `Anime25DStage` 时 `instanceof` 与内部检查都会错位），着色器与缓存也会重复打包导致体积翻倍。更换安装来源时须让所有依赖包同步切换，并核对锁文件中只解析出一个 `@myriad-you/figure-player`。
 
-- 这个 Worker 会按图集的 URL 再取一次图集，取时优先用缓存。所以图集的 URL 应当不可变：一个 URL 永远对应同一个文件，比如按内容寻址。
-- 再取到的图和页面上的 `<img>` 尺寸不一样时，就退回页面上读，这条路较慢，结果照旧。
-- 不要让 CDN 按 `Accept` 头给同一个 URL 换格式：`<img>` 和 `fetch` 发的 `Accept` 不同，可能拿到两种格式。尺寸不同时会退回页面上读；尺寸相同、格式不同（比如有损的 WebP 和 PNG）时查不出来，读到的像素会和 `<img>` 的略有不同。
-- 页面的 Content Security Policy 要在 `worker-src` 里允许 `blob:`，并在 `connect-src` 里允许图集所在的源。
-- 不允许时不抛错，退回页面上读；浏览器仍会在控制台记一条 CSP 违规，每个页面只试一次。
-- 浏览器没有 Worker / `OffscreenCanvas` / `createImageBitmap` 时，也在页面上读。
-- 在 Chromium 里，图集先解码好：`<img>` 先 `decode()`，纹理从再取到的字节解码出的位图上传，解码不占主线程。
-- 别的浏览器照旧从 `<img>` 上传，在画的时候解码。实测 WebKit 和 Firefox 里从位图上传得到的纹理字节不同；WebKit 里先 `decode()` 过的 `<img>` 上传得到的字节也不同。
+### 图集加载、Worker 与 CSP 注意事项
 
-两种情况下，加载的其余工作都会切成短段，段与段之间把主线程让出来，所以换装期间旧装照常在画。有一个例外：半身形象的 3D 手臂在换装的最后一步才做到 GPU 上，这一步同样切成短段、不卡住页面，但这段时间不画新帧，画布停在上一帧。
+载入与换装时，图集像素默认在内联的 Blob URL Worker 中读取，无需宿主配置打包工具查找 Worker 文件，但需留意以下规则：
 
-`replaceLivePackage` / `loadAtlas` 换上新装后 resolve。被下一次调用或 `dispose()` 顶替时 reject，错误的 `name` 是 `AbortError`，不论停在哪一步。
+1. **不可变 URL 与 CDN 格式一致**：Worker 会按传入的图集 URL 再次请求（优先命中缓存），因此图集 URL 应当内容寻址或保持不可变。不要让 CDN 根据 `Accept` 请求头对同一 URL 返回不同格式（`<img>` 与 `fetch` 的 `Accept` 不同）：若仅尺寸不同会退回主线程读取；若尺寸相同但格式不同（如有损 WebP 与 PNG）则无法检出，读出的像素会与 `<img>` 存在细微差异。
+2. **CSP 策略**：页面 Content Security Policy 需在 `worker-src` 中允许 `blob:`，并在 `connect-src` 中允许图集所在源。若被策略拦截，包不会抛错而是静默退回主线程读取（浏览器控制台仍会记一条 CSP 违规，每个页面仅试一次）；若浏览器不支持 Worker / `OffscreenCanvas` / `createImageBitmap`，同样退回主线程。
+3. **跨引擎解码差异**：在 Chromium 上图集会预解码（`<img>` 先调 `decode()`，纹理从再请求字节解码出的位图上传，解码不占主线程）；WebKit 与 Firefox 则照旧直接从 `<img>` 上传并在绘制时解码（实测在这些引擎上从位图上传或预解码 `<img>` 会产生不同的纹理字节）。
+4. **分片让出主线程与竞争中断**：加载其余步骤均切成短段在帧间让出主线程，换装期间旧形象继续绘制；仅半身形象 3D 手臂会在换装最后一步统一上传 GPU（同样分片不卡死页面，但该短暂窗口内画布停在上一帧）。`replaceLivePackage` / `loadAtlas` 在新装就绪后 resolve；若被后续调用或 `dispose()` 顶替，则不论处于哪一步都会以 `name === 'AbortError'` reject。
 
-没有写 `engines`：包不在 Node 里运行，Node 只经宿主的打包工具碰到它，版本要求随那个工具。
+## 快速开始
 
-**一个应用里只能有一份这个包。** 不要让从 git 装的一份和从 npm 装的一份同时出现（比如应用从 npm 装、它依赖的另一个包从 git 装）：两份是两套模块，同名的类不是同一个类——一份建的 `Anime25DClosedEyePresentation`、`Anime25DIrisRebound` 交给另一份的 `Anime25DStage`，`instanceof` 和类型检查都对不上，舞台会读到另一套代码的对象；两份各自带着自己的着色器和缓存，体积也翻倍。换来源时让所有依赖它的包一起换，并检查锁文件里只解析出一个 `@myriad-you/figure-player`。
+### 最小页面示例
 
-一个能跑的最小页面：取一个播放包（`playback.json`）和它的图集（`atlas.png`），画出来，让形象自己动：
+读取播放包（`playback.json`）与图集（`atlas.png`），完成绘制并驱动形象运转：
 
 ```ts
 import { FigurePlayer, isAnime25DPlayback } from '@myriad-you/figure-player'
@@ -67,16 +69,7 @@ async function main(): Promise<void> {
 main()
 ```
 
-## 入口
-
-`package.json` 的 `exports` 有四个入口，目录里别的文件都是内部的：
-
-- `@myriad-you/figure-player`（`src/index.ts`）：播放用的一切——`FigurePlayer`、舞台 `Anime25DStage`、驱动接口和基础驱动、姿势（`Anime25DPose`）的 `poseToJSON` / `poseFromJSON` / `blendPoses`、错误 `FigureError`，和宿主判断换装后能不能接着用同一个舞台的 `sameLiveFaceRuntime`。类型只有用这些时要写出名字的那些（`Anime25DPlayback`、`Anime25DDriver`、驱动接口、姿势、调试和检视的结果）；包格式的各个部分的类型在 `./internals`，rig 清单 `MeropeRigManifest` 和它的各个部分在 `./contract`。
-- `@myriad-you/figure-player/contract`（`src/contract.ts`）：形象被说话时用的两份契约的词、界限和检查，不管是谁在演她：表演契约（导演发来的表演指令、页面交给形象的表演信封和她的状态，`sanitizePerformanceDirective`、`meropePerformanceEventDetail`、`meropeStateEventDetail`、心情分档 `moodBand`、表情预设和程度 `FACE_PRESETS`、`tierExtent`，以及这些的类型）和 rig 契约（清单 `MeropeRigManifest` 和它各部分的类型、版本和上限、身形 `CHARACTER_ASSET_PROFILES`、语义角色、清单检查 `isRigManifest`、`isLiveMeropeManifest`、导入收的 `MeropeRigImportSource`、重画表情的种类、文档上量的转头关键形 `isDocumentTurnKeyforms`）。导演她、存她的 rig、收一套 rig 的宿主在这里读和查，查一份清单不用别的入口。不作稳定承诺。
-- `@myriad-you/figure-player/workbench`（`src/workbench.ts`）：给 rig 制作工具用的，播放的页面用不到：舞台交给工具的当前帧和 GPU 图层（`PoseCorrectionStageSource`，经 `Anime25DStage.poseStage()` 取）、姿势修正的拾取与投影、做姿势修正的几何（脸和头顶上有名字的部位、新补丁的范围、修正挂在哪个姿势上、预览和过渡用的驱动、补丁的界限、未保存的改动数）、`WORKBENCH_DRIVER`、运动包络探针、写进每个包的参照项目名称、许可和版权。`Anime25DStage.previewPoseCorrections()` 也只给工具用。这个入口不作任何稳定承诺。
-- `@myriad-you/figure-player/internals`（`src/internals.ts`）：舞台内部一些较低层的零件，是在舞台之上自己写一整套驱动的宿主用得到的那些：包格式的类型和词表（包括从图层名读出角色和分组）、驱动参数的响应与合成步骤、变形和姿势的辅助，以及舞台自己的表情图形辅助——它们读取图上的像素（嘴唇、牙齿、线条的颜色），在载入和绘制时画出生成的嘴形，并给出生成的眼睛图形按眼睛大小取的比例。这份清单不是设计好的工具集，也不完整；不作任何稳定承诺，名字和形状在任何版本都可能变。这个入口本身不含表演系统，也不含做 rig 的工具。只播放的页面用不到。
-
-### 最简用法：`FigurePlayer`
+### `FigurePlayer` 用法与驱动开关
 
 ```ts
 import { FigurePlayer } from '@myriad-you/figure-player'
@@ -85,7 +78,7 @@ const player = new FigurePlayer(canvas, playback, rigManifest)
 player.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio)
 await player.loadAtlas(atlasUrl)
 
-// 帧循环归页面：每帧把距上一帧的秒数交给 tick()，它推进形象并画出来。
+// 帧循环归页面：每帧将距上一帧的秒数传给 tick() 推进并绘制
 let last = performance.now()
 function frame(now: number): void {
   player.tick((now - last) / 1000)
@@ -94,25 +87,31 @@ function frame(now: number): void {
 }
 requestAnimationFrame(frame)
 
-// 想要的参数，按范围截断后形象平滑过去；呼吸、摆动和眨眼一直在（见下面的开关）。
+// 目标参数经范围截断后平滑过渡；呼吸、摆动与眨眼由开关控制
 player.set({ lipCurve: 0.4, headYaw: 0.2 })
 ```
 
-- 图集载入前、`resize()` 之前什么都不画。画布的 CSS 尺寸或设备像素比变了就再调 `resize()`；形象看不见时停掉帧循环；不用了调 `dispose()`。
-- 驱动参数里的开关（都是布尔值，用 `set()` 改）：
-  - `breathing`：舞台的呼吸，3.4 秒一周，头和身体轻轻起伏、胸口随之鼓起；关掉后缓到半口气停住。
-  - `torsoBreath`：呼吸也带着上身抬落（`talking`、`singing` 开着时也会）。
-  - `hairWind`：头发里的微风，要 `physics` 开着才有。
-  - `physics`：头发、胸、衣物和饰物的物理；关掉后它们按姿势挂着。
-  - `idleSway`：基础驱动的待机摆动，头慢慢转、点、歪，身体侧倾；站姿还会左右换重心。
-  - `autoBlink`：基础驱动的自动眨眼。
-  - `followPointer`：头和眼睛跟随指针（配合 `setPointer(x, y, inside)`，x、y 是画布上 −1…1、向右向下）。
-  - 默认除 `followPointer` 外都开着。把 `breathing`、`torsoBreath`、`hairWind`、`physics`、`idleSway`、`autoBlink` 全关掉，等物理停稳后形象完全静止，每帧逐像素相同。
-  - `talking`、`singing`、`thinking` 不是开关，是表演系统记下的状态：舞台只在 `talking` 或 `singing` 开着时让呼吸带上身，`thinking` 舞台不读。
-- 构造函数第四个参数是随机源（默认 `Math.random`），给定种子就能让眨眼可复现。
-- `getPose()` 取出最后画的一帧，`renderPose(pose)` 把它原样再画出来；`poseToJSON` / `poseFromJSON` 把姿势存成 JSON 再读回，`blendPoses(a, b, share)` 给两帧之间的帧。
+- **生命周期**：在图集载入和 `resize()` 完成前不绘制；画布 CSS 尺寸或 `devicePixelRatio` 变化后需重新调用 `resize()`；不可见时请停止帧循环；销毁时调用 `dispose()`。
+- **确定性眨眼**：构造函数第 4 个参数可传入自定义随机源（默认 `Math.random`），传入固定种子即可复现眨眼序列。
+- **姿势快照与混合**：`getPose()` 取出最近一次绘制的帧数据，`renderPose(pose)` 可原样重画；`poseToJSON` / `poseFromJSON` 用于序列化，邻近帧插值可用 `blendPoses(a, b, share)`。
 
-### 自己写驱动
+驱动开关可通过 `player.set({ ... })` 修改（均为布尔值）：
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `breathing` | `true` | 舞台呼吸（3.4 秒周期，头、身体轻微起伏与胸口鼓起）；关闭后缓至半口气停稳 |
+| `torsoBreath` | `true` | 呼吸时同步带动上身抬落（`talking` 或 `singing` 为 `true` 时也会联动） |
+| `hairWind` | `true` | 头发微风（依赖 `physics: true` 才会生效） |
+| `physics` | `true` | 头发、胸、衣物与饰物物理；关闭后按当前姿势静止悬挂 |
+| `idleSway` | `true` | 基础驱动的待机摆动（头缓慢转/点/歪、身体侧倾，站姿还会左右换重心） |
+| `autoBlink` | `true` | 基础驱动的自动眨眼 |
+| `followPointer` | `false` | 头与眼睛跟随指针（需配合 `setPointer(x, y, inside)`，坐标范围 `[-1, 1]`、向右向下） |
+
+> 将上述前 6 项默认开启的开关及 `followPointer` 全部关闭并等待物理停稳后，形象将完全静止，连续帧逐像素一致。另有 `talking`、`singing`、`thinking` 三个状态位供上层表演系统记录：舞台仅在 `talking` 或 `singing` 开启时让呼吸带动上身，`thinking` 舞台不读取。
+
+### 自定义驱动（`Anime25DStage`）
+
+若需自行控制每帧参数写入，可直接构造舞台并传入实现 `Anime25DDriving` 的驱动对象：
 
 ```ts
 import { Anime25DClosedEyePresentation, Anime25DIrisRebound, Anime25DStage, IDENTITY_DRIVER } from '@myriad-you/figure-player'
@@ -124,37 +123,55 @@ const shared = {
 }
 const stage = new Anime25DStage(canvas, playback, rigManifest, driving, shared)
 await stage.loadAtlas(atlasUrl)
-stage.tick(1 / 60) // 每个子步调用 driving.step()，它写 shared.current
+stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared.current
 ```
 
-`Anime25DBasicDriving` 也可以直接交给舞台（`new Anime25DStage(canvas, playback, rigManifest, driving, driving.shared)`），在它的 `target` 之上再加自己的东西时可以从它开始。
+也可以将 `Anime25DBasicDriving` 直接交给 `Anime25DStage`（`new Anime25DStage(canvas, playback, rigManifest, driving, driving.shared)`），在其 `target` 之上叠加自定义控制。
 
-报错是带错误码和参数的 `FigureError`，消息是英文兜底，页面按错误码换成自己的话。本包抛六种：`anime25dWebglFailed`（浏览器没有 WebGL2）、`anime25dPlaybackFailed`（GPU 资源或图集出错）、`anime25dPlaybackVersion`（包的版本本包不认）、`anime25dPlaybackInvalid`（第 7 版的包缺了换算要用的形状）、`anime25dPlaybackUnconvertible`（换成另一个版本会丢掉值，例如第 7 版装不下的署名）和 `anime25dPoseVersion`（姿势 JSON 的版本本包不认）。
+## 包入口一览
 
-## 包的格式
+`package.json` 的 `exports` 公开以下入口（以及 `./package.json`），目录内其余文件均为内部实现：
 
-舞台画的包（播放文档、它的图集，加上可选的 `MeropeRigManifest`）和姿势 JSON 的格式写在 [docs/format.md](docs/format.md)：每个字段的类型、单位、坐标约定、校验器检查的界限，以及版本和兼容的规则。包由 Myriad 自己的 rig 工具生成，本包不带生成或转换图集的工具。
+| 入口 | 源码文件 | 稳定性 | 职责说明 |
+| --- | --- | --- | --- |
+| `@myriad-you/figure-player` | `src/index.ts` | 预发布 | 播放核心导出：`FigurePlayer`、`Anime25DStage`、驱动接口与基础驱动、`Anime25DPose` 序列化与混合（`poseToJSON` / `poseFromJSON` / `blendPoses`）、`FigureError`、`sameLiveFaceRuntime` 及直接相关类型。 |
+| `@myriad-you/figure-player/contract` | `src/contract.ts` | 无稳定承诺 | 表演契约（`sanitizePerformanceDirective`、`meropePerformanceEventDetail`、`meropeStateEventDetail`、`moodBand`、`FACE_PRESETS`、`tierExtent`）与 rig 契约（`MeropeRigManifest`、版本上限、`CHARACTER_ASSET_PROFILES`、`isRigManifest`、`isLiveMeropeManifest`、`MeropeRigImportSource`、重画表情种类、`isDocumentTurnKeyforms` 等）。目录与校验逻辑统一在此维护。 |
+| `@myriad-you/figure-player/workbench` | `src/workbench.ts` | 无稳定承诺 | 仅限制作/调试工作台使用：舞台当前帧与 GPU 图层（`PoseCorrectionStageSource`，经 `Anime25DStage.poseStage()` 获取）、姿势修正拾取/投影/几何、`WORKBENCH_DRIVER`、运动包络探针与署名字段。`Anime25DStage.previewPoseCorrections()` 亦仅面向工作台。 |
+| `@myriad-you/figure-player/internals` | `src/internals.ts` | 无稳定承诺 | 供在舞台之上自建完整驱动的宿主使用的底层零件：包格式类型与图层名解析词表、驱动参数响应与合成步骤、变形与姿势辅助、以及基于图集像素的眼/嘴表情图形生成辅助。本身不含表演系统与 rig 制作工具，普通播放页无需引入。 |
 
-- 包有两个版本，由顶层的 `version` 决定按哪套规则读：7（现在写出的版本）和 8（`kind: "myriad-figure"`，姿势修正的轴用驱动参数的名字）。读的一方两个都认，写的一方等所有读的一方都认 8 之后再换。别的版本拒绝。
-- 拿到一个包（通常是存下来的 JSON）后，先用 `isAnime25DPlayback()` 检查它是不是本版舞台认得的包，再交给 `FigurePlayer` 或舞台；舞台本身不做这项检查，只按版本把它换成自己拿着的形式（`readAnime25DPlayback()`，版本 8 的形状），不认的版本抛 `anime25dPlaybackVersion`。`writeAnime25DPlayback()` 把这个形式按指定的版本写回去。
-- 姿势 JSON 现在写版本 2（驱动参数用自己的名字），版本 1 也读。
+## 错误码
 
-## 开发
+所有运行期与校验错误均以 `FigureError` 抛出，附带英文兜底消息与结构化参数，页面可按错误码映射本地化提示：
+
+| 错误码 | 含义 |
+| --- | --- |
+| `anime25dWebglFailed` | 浏览器不支持或无法初始化 WebGL2 上下文 |
+| `anime25dPlaybackFailed` | GPU 资源创建失败或图集加载/解码出错 |
+| `anime25dPlaybackVersion` | 播放包 `version` 不被当前版本支持 |
+| `anime25dPlaybackInvalid` | 第 7 版播放包缺少版本换算所需的形状字段 |
+| `anime25dPlaybackUnconvertible` | 转换为另一格式版本会丢失字段（如第 7 版无法保存署名信息） |
+| `anime25dPoseVersion` | 姿势 JSON 的版本号不被支持 |
+
+## 包格式与契约
+
+- **播放包格式**：详尽字段类型、单位、坐标约定与校验界限见 [docs/format.md](docs/format.md)。本包不包含生成或转换图集的工具。
+- **格式版本**：由顶层 `version` 区分 **7**（当前写入版本；待所有读取方均支持 8 后再切换写出版本）与 **8**（`kind: "myriad-figure"`，姿势修正轴直接使用驱动参数名），其余版本一律拒绝。加载前应先用 `isAnime25DPlayback()` 校验（`FigurePlayer` 与 `Anime25DStage` 自身不做这项结构校验）；舞台内部经 `readAnime25DPlayback()` 统一读成版本 8 形状，`writeAnime25DPlayback()` 可按指定版本写回。
+- **姿势 JSON**：当前写出版本 **2**（驱动键使用本包参数名），读取时兼容版本 1。
+
+## 开发、契约同步与发布
 
 ```sh
 pnpm install
 pnpm lint
 pnpm typecheck
 pnpm test
-pnpm build   # dist/：三个入口的 ESM、.d.ts 和 source map
+pnpm build   # 生成 dist/ 下四个入口的 ESM、.d.ts 与 source map
 ```
 
-`package.json` 的 `exports` 指向 `src/`，好让从 git 装的宿主直接用源码；打包发布时 `publishConfig` 里的 `exports` 换成 `dist/`。所以要用 `pnpm pack` / `pnpm publish` 打包，`npm pack` 不会换。`.github/workflows/release.yml` 在推送版本标签时构建并发布（npm 可信发布，带 provenance）；`package.json` 标着 `"private": true`、版本还是 `0.0.0`、标签和版本不符、或者标签的提交不在 `main` 上时，它在构建之前就停下。构建出的 JS 每个文件开头都带着第三方许可的说明（`/*! … */`），`LICENSE` 末尾附有第三方的 MIT 全文，`NOTICE` 说明哪些部分来自哪里。webpack（terser）压缩时把这段说明放进 `*.LICENSE.txt`；Vite 8 压缩时去掉所有许可注释，要用 `build.license: true`，它生成的 `.vite/license.md` 收录本包的 `LICENSE`，第三方全文也在里面。
-
-`contracts/merope_rig_contract.json` 和 `contracts/merope_performance_contract.json` 是 [myriad-core](https://github.com/Myriad-You/myriad-core) `shared/` 里 rig 契约和表演契约的逐字节副本，不手改；`./contract` 的词表由它们推导，`src/performance/vocabulary.contract.test.ts` 逐字对照表演契约。三份副本对应的核心提交记在 `contracts/core-revision`，CI 的 `scripts/check-contract-copies.sh` 按那个提交逐字节对照核心的文件。
-
-`contracts/figure_package_conformance.json` 是共用核心 `crates/conformance/v1/figure/package.json` 的逐字节副本：形象包的接受和拒收用例，服务端的校验和本包的测试都跑，同样不手改。
+- **打包与发版**：`package.json` 顶层 `exports` 指向 `src/` 以支持从 Git 直接消费源码；`publishConfig.exports` 会在打包发布时切换为 `dist/`，因此必须使用 `pnpm pack` / `pnpm publish`（`npm pack` 不会替换 `exports`）。`.github/workflows/release.yml` 在推送版本 tag（`v*.*.*`）时执行校验与 npm OIDC 可信发布（带 provenance）；若 `package.json` 含 `private: true`、版本仍为 `0.0.0`、tag 与版本不一致或提交不在 `main` 上，会在构建前中止。
+- **第三方许可打包说明**：每个编译产物 JS 头部均保留 `/*! ... */` 第三方署名注释，[LICENSE](LICENSE) 末尾附有第三方 MIT 全文，[NOTICE](NOTICE) 列出源码归属。webpack（terser）压缩会提取至 `*.LICENSE.txt`；Vite 8 默认剥离许可注释，请开启 `build.license: true` 以生成包含本包及第三方完整许可的 `.vite/license.md`。
+- **共享契约副本**：`contracts/merope_rig_contract.json`、`contracts/merope_performance_contract.json` 与 `contracts/figure_package_conformance.json` 是 [Myriad-You/myriad-core](https://github.com/Myriad-You/myriad-core) 对应契约与一致性文件的逐字节副本，**禁止直接手改**。副本来源提交记录在 `contracts/core-revision`，由 `src/performance/vocabulary.contract.test.ts` 与 CI 脚本 `scripts/check-contract-copies.sh` 逐字校验。
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。参照的第三方项目及其许可见 [NOTICE](NOTICE)。
+采用 **MIT** 许可，详见 [LICENSE](LICENSE)。第三方衍生说明与完整署名见 [NOTICE](NOTICE)。
