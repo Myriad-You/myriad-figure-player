@@ -1,0 +1,241 @@
+import Foundation
+
+/// The complete CPU scene update in player.ts:1216/1420, before GPU upload.
+/// Keep this value across attention changes. A new asset replaces geometry, not physical history.
+public struct RigSceneMotion: Sendable {
+    public struct Layer: Sendable {
+        public let id: Int, positions: [SIMD2<Float>], transform: [Float], opacity: Double
+        public let geometryChanged: Bool
+        /// The keyed multiply colour this frame (r, g, b); white without one.
+        public var multiply: SIMD3<Float> = .one
+        /// The share of it seen from behind the face this frame, drawn there instead of in its own place (52c0b0c7b).
+        public var behindFace = 0.0
+    }
+    public struct Frame: Sendable {
+        public let layers: [Layer], collar: RigCollarMotion.Clip?, visible: Set<Int>, evaluated: Set<Int>
+        public let deformationChanges: Int, presentation: RigVisibleMotion.Sample
+        public var work: RigPerformanceSample? = nil
+        public var bodyLift: RigBodyLift? = nil
+        public var mouthTexture: RigMouthTextureSnapshot? = nil
+        public var thinkingSticker: RigThinkingSticker.Sample? = nil
+        public let bodyPivot: SIMD2<Double>, bodyBendHeight: Double, bodyRoll: Double
+        /// The layer ids in the order to draw them: a standing figure's freer leg over the other (legOrder.ts drawOrder,
+        /// player.ts:652, 49af12386). Nil draws them as bound.
+        public var order: [Int]? = nil
+    }
+    public private(set) var bindings: RigSceneBindings, physics: RigPhysicalMotion, secondary: RigSecondaryDeformation.Frame
+    public private(set) var presentation: RigVisibleMotion, changes = RigDeformationCache.Changes(), collar: RigCollarMotion.Clip?
+    public private(set) var positions: [Int:[SIMD2<Float>]], transforms: [Int:[Float]]
+    /// layer.frameMultiply: set once a keyed multiply colour is reached, kept until the next binding.
+    public private(set) var multiplies: [Int:SIMD3<Float>] = [:]
+    public var document: RigPlaybackDocument { bindings.geometry.artwork.document }
+    /// motionComposer.ts setFigure (aa341cc52): how much head turn a directed torso turn adds.
+    public var headRidesBody: Double { RigBodyTurnKeyforms.headRidesBody(share: RigBodyTurnKeyforms.bodyKeyShare(document),headKeyed: document.turnKeyforms != nil) }
+    public private(set) var outfit: RigMotionEnvelope.Outfit?
+    public var profile: RigMotionEnvelope.Profile { Self.profile(bindings,outfit: outfit) }
+    private var continuousMouth: RigContinuousMouth?
+    public private(set) var standing: RigStanding?
+    /// Which of a standing figure's legs draws over the other; rebuilt with the layers, as upstream keys it by them.
+    public private(set) var legOrder: RigLegOrder?
+    private static let identity: [Float] = [1,0,0,0,1,0,0,0,1]
+    private static func profile(_ b: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?) -> RigMotionEnvelope.Profile {
+        RigMotionEnvelope.derive(roles: b.geometry.artwork.document.layers.map(\.role),outfit: outfit,hands: .init(linked: b.geometry.armsLinked,touchingHead: b.geometry.handTouchesHead),keyedTurn: b.geometry.artwork.document.turnKeyforms != nil)
+    }
+    private static func softLayers(_ b: RigSceneBindings) -> [RigSoftBodyMotion.Layer] {
+        zip(b.geometry.layers,b.layers).map { .init(rest: $0.0.rest,binding: $0.1.local.secondary) }
+    }
+    public init(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
+        self.bindings = bindings; self.outfit = outfit
+        let doc = bindings.geometry.artwork.document
+        // bodyFrames.ts:180/268 (e235667a5, 318ecb73b, 80ceeb944): a standing figure's bones; with them the figure sways
+        // from its feet, hips and shoulders together, and its skirt trails as its material sets it.
+        // The sway a figure has room for on its canvas (bodyFrames.ts:174, 8632852fd).
+        let figure = RigFigureBody(anchors: doc.anchors,parts: doc.partProfile,stance: doc.figureStance,canvas: .init(layers: doc.layers.map { ($0.x,$0.y,$0.w,$0.h) },width: doc.pixelCanvas.width))
+        standing = .init(anchors: doc.anchors,withLean: figure != nil,skirt: RigPartPhysics.skirtTuning(RigPartPhysics.movingPart(doc.partProfile,layer: "bottomwear")),shiftShare: figure?.hipShift)
+        continuousMouth = try RigContinuousMouth.Setup.prepare(bindings.geometry.artwork).map { try RigContinuousMouth($0) }
+        var frame = doc.secondaryFrame(highCollar: Self.profile(bindings,outfit: outfit).highCollar)
+        frame.standing = standing?.frame
+        frame.figure = figure
+        // A figure's trunk turns deep while its neck and hanging sleeves stay near the axis (bodyFrames.ts:175, a50933b8a).
+        if figure != nil { frame.torsoProfile = RigTorso.figureProfile(frame.torsoProfile) }
+        frame.headTurn = bindings.makeHeadTurn()
+        frame.keyedHead = doc.turnKeyforms != nil
+        // The share of the torso's turn its body keys show; a standing figure turns by its legs' and shoes' keys only,
+        // at the torso's whole turn (bodyFrames.ts, 1196e1684, 13e30083f, 8a73bdb5d).
+        frame.bodyKeyShare = RigBodyTurnKeyforms.bodyKeyShare(doc)
+        physics = try .init(configuration: doc.physicalConfiguration,frame: &frame,layers: Self.softLayers(bindings))
+        secondary = frame; presentation = try .init(configuration: doc.visibleConfiguration); collar = bindings.geometry.collar?.mesh
+        legOrder = RigLegOrder(zip(bindings.geometry.layers,bindings.surfaces.attachments.entries).map { g,entry in
+            .init(name: g.entry.source.name,role: g.entry.source.role,side: g.entry.source.side,hostName: entry.attachment?.hostName) })
+        positions = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
+        transforms = Dictionary(uniqueKeysWithValues: bindings.layers.map { ($0.id,Self.identity) })
+    }
+    /// Compile the replacement first. If binding fails, the current outfit remains usable.
+    public mutating func bind(_ bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
+        var next = try Self(bindings: bindings,outfit: outfit), physical = physics
+        try physical.bind(configuration: next.document.physicalConfiguration,frame: &next.secondary,layers: Self.softLayers(bindings))
+        next.physics = physical; next.changes = changes; self = next
+    }
+    /// Workbench override; nil restores saved corrections without rebuilding physical history.
+    public mutating func previewPoseCorrections(_ corrections: [RigPoseCorrection]?) throws {
+        if let corrections { try RigPoseCorrection.validate(corrections) }
+        let profile = document.shellProfile
+        for i in bindings.layers.indices {
+            let entry = bindings.surfaces.attachments.entries[i]
+            guard entry.attachment == nil, entry.bridge == nil, !bindings.layers[i].policy.shaderGlobalTransform else { continue }
+            let g = bindings.geometry.layers[i], mode = bindings.layers[i].local.secondary.input.shellMode
+            let bound = RigPoseCorrection.bind(corrections ?? profile.poseCorrections,surface: mode,rest: g.rest,head: profile.head)
+            bindings.layers[i].local.replacePoseCorrections(bound)
+            bindings.layers[i].hair?.replacePoseCorrections(bound)
+        }
+    }
+    /// bodyFrames.poseCorrectionGain: the share of a pose correction's push the head shows this frame.
+    public var poseCorrectionGain: Double {
+        Self.poseCorrectionGain(enabled: secondary.shellProfile.enabled,turning: secondary.headTurn?.silhouette != nil,activation: secondary.shellActivation,blend: secondary.shellBlend)
+    }
+    static func poseCorrectionGain(enabled: Bool, turning: Bool, activation: Double, blend: Double) -> Double {
+        enabled ? RigShell.turnBlend(turning: turning,activation: activation,blend: blend) : 0
+    }
+    /// player.poseStage: a presented frame as correction picking reads it, on the layers previewPoseCorrections binds.
+    public func poseStage(_ frame: Frame, atlas: RigTouchPicking.Atlas?, driver: RigPoseCorrection.Driver) -> RigPoseCorrectionStage.Source? {
+        guard frame.layers.count == bindings.layers.count else { return nil }
+        var layers: [RigPoseCorrectionStage.Layer] = []
+        for i in bindings.layers.indices {
+            let entry = bindings.surfaces.attachments.entries[i], g = bindings.geometry.layers[i], f = frame.layers[i]
+            guard f.id == g.id else { return nil }
+            guard entry.attachment == nil, entry.bridge == nil, !bindings.layers[i].policy.shaderGlobalTransform else { continue }
+            layers.append(.init(rest: g.rest,deformed: f.positions,atlasUvs: g.atlasUvs,indices: g.indices,layerTransform: f.transform,frameOpacity: f.opacity,surface: bindings.layers[i].local.secondary.input.shellMode))
+        }
+        let stage = RigPoseCorrectionStage.Frame(bodyPivotX: frame.bodyPivot.x,bodyPivotY: frame.bodyPivot.y,bodyRotationCosine: cos(frame.bodyRoll),bodyRotationSine: sin(frame.bodyRoll),bodyBendHeight: frame.bodyBendHeight,bodyLift: frame.bodyLift)
+        return .init(frame: stage,viewWidth: document.pixelCanvas.width,viewHeight: document.pixelCanvas.height,layers: layers,head: document.shellProfile.head,atlas: atlas,gain: poseCorrectionGain,driver: driver)
+    }
+    /// The fastest any lock of her hair swings against its roots now (`RigHairChain.swing`), in canvas
+    /// heights per second, for native frame pacing.
+    public var hairSwing: Double {
+        var fastest = 0.0
+        for layer in bindings.layers { for spring in layer.hair?.springs ?? [] { fastest = max(fastest,spring.chain.swing) } }
+        let height = document.pixelCanvas.height
+        return height > 0 ? fastest / height : 0
+    }
+    public mutating func step(_ input: RigPhysicalMotion.Input, elapsed: Double) throws {
+        var next = self, hair = bindings.layers.compactMap(\.hair)
+        try next.physics.step(input,elapsed: elapsed,frame: &next.secondary,hair: &hair,layers: Self.softLayers(bindings))
+        if next.standing != nil { next.secondary.standing = next.standing!.step(elapsed: elapsed,body: input.driver.body,physics: input.driver.phys) }
+        var index = 0
+        for i in next.bindings.layers.indices where next.bindings.layers[i].hair != nil {
+            next.bindings.layers[i].hair = hair[index]; next.bindings.layers[i].local = hair[index].binding; index += 1
+        }
+        self = next
+    }
+    public mutating func present(physical input: RigPhysicalMotion.Input, visible: RigVisibleMotion.Input) throws -> Frame {
+        var next = self
+        let result = try next.evaluate(physical: input,visible: visible)
+        self = next; return result
+    }
+    /// Each stage is its own function. Unoptimized code gives every read of a member of the secondary frame or a
+    /// binding its own stack copy; with every stage in one function this frame was 166 KB and sat under each
+    /// vertex's deformation, so a debug test thread's 512 KB stack overflowed in the head projection.
+    private mutating func evaluate(physical input: RigPhysicalMotion.Input, visible: RigVisibleMotion.Input) throws -> Frame {
+        let jaw = physics.prepareVisibleFrame(input,frame: &secondary)
+        let sample = presentation.sample(visible,secondary: secondary,jaw: jaw,continuousMouth: continuousMouth != nil), change = try sample.captureChanges(&changes)
+        if sample.mouth.morph.openMix > 0 {
+            let m = sample.mouth.morph
+            try continuousMouth?.paint(.init(wide: m.wide,round: m.round,narrow: m.narrow))
+        }
+        let geometry = bindings.geometry
+        let opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,sample.opacity(for: $0.entry.source.feature)) })
+        let visibleIDs = Set(geometry.layers.filter { RigMouthRuntime.shouldDeform(name: $0.entry.source.name,opacity: opacities[$0.id]!) }.map(\.id))
+        let required = visibleIDs.union(bindings.surfaces.requiredHosts(visible: visibleIDs))
+        if collar != nil { try presentCollar(driver: input.driver) }
+        var dirty = Set<Int>(), evaluated = Set<Int>()
+        for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,dirty: &dirty,evaluated: &evaluated) }
+        return try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,dirty: dirty,evaluated: evaluated)
+    }
+    /// The high collar's aperture, deformed with the neck and carried by a standing figure's bones.
+    private mutating func presentCollar(driver e: RigDriver) throws {
+        let geometry = bindings.geometry, doc = document, f = secondary
+        collar!.deform(pose: .init(neckPivotX: f.neckPivotX,neckPivotY: f.neckPivotY,neckFollowTop: f.neckFollowTop,neckFollowSpan: f.neckFollowSpan,faceCenterY: f.faceCenterY,faceScale: f.faceScale,angleX: e.angleX,angleY: e.angleY,headRotationCosine: f.headRotationCosine,headRotationSine: f.headRotationSine,bodyBreathOffset: f.bodyBreathOffset,headBreathOffset: f.headBreathOffset,torsoProfile: f.torsoProfile,torsoShellRotation: f.torsoShellRotation,torsoShellBlend: f.torsoShellBlend,torsoNeckOffsetX: f.torsoNeckOffsetX,neckBottom: f.neckBottom,chestRegionCenterY: f.chestRegionCenterY,headTurn: f.headTurn,keyedHead: f.keyedHead),neckDepth: doc.layers.first { $0.role == "neck" }?.depth ?? 0.95)
+        // A standing figure's bones carry the neck the clip draws through (player.ts, 8274f43ec); a bust has none.
+        if let figure = f.figure, let neck = geometry.layers.firstIndex(where: { $0.entry.source.role == "neck" }) {
+            let i = bindings.layers[neck].local.secondary.input
+            collar!.carry { RigFigureSkeleton.carry($0,standing: i.standing,skin: i.figureSkin,sways: i.partSways,shaderGlobalTransform: i.shaderGlobalTransform,rest: $1,frame: f,figure: figure) }
+        }
+        for g in geometry.layers where g.entry.source.renderKind == .neck {
+            try bindings.hosts[g.id]!.mesh!.update(deformed: collar!.deformed,transform: Self.identity)
+        }
+    }
+    /// One primary layer this frame: its keyed multiply colour, its shader transform, and its vertices when they move.
+    private mutating func presentLayer(_ i: Int, sample: RigVisibleMotion.Sample, change: Int, required: Set<Int>, driver e: RigDriver, dirty: inout Set<Int>, evaluated: inout Set<Int>) throws {
+        let g = bindings.geometry.layers[i], s = g.entry.source, id = g.id
+        var layer = bindings.layers[i]
+        let update = layer.deformationPlan.cacheable ? layer.deformationPlan.shouldUpdate(changes: change,visible: required.contains(id)) : true
+        defer { bindings.layers[i] = layer }
+        guard required.contains(id) else { return }
+        // The keyed multiply colour, whether or not the vertices move this frame.
+        if let keyform = layer.local.secondary.input.turnKeyform, keyform.multiply != nil, let turn = secondary.headTurn {
+            multiplies[id] = RigTurnKeyforms.multiply(keyform,amount: turn.amount,nod: turn.nodAmount)
+        }
+        if bindings.surfaces.attachments.entries[i].attachment == nil, layer.policy.shaderGlobalTransform {
+            transforms[id] = layerTransform(s,figureSkin: layer.local.secondary.input.figureSkin,driver: e)
+        }
+        // A high-collar aperture replaces the neck draw mesh; the old rectangle has no vertex buffer.
+        if collar != nil && s.renderKind == .neck { return }
+        if layer.policy.localDynamic && update {
+            let vertices: [SIMD2<Float>]
+            if var hair = layer.hair {
+                hair.updatePoseCorrections(driver: e.poseCorrectionInput)
+                try hair.deform(frame: sample.frame(for: s.feature),layerIndex: i,softBody: physics.softBody)
+                vertices = hair.positions; layer.local = hair.binding; layer.hair = hair
+            } else { vertices = sample.deform(rest: g.rest,layerIndex: i,binding: &layer.local,softBody: physics.softBody).map(\.position) }
+            if vertices != positions[id] { dirty.insert(id) }
+            positions[id] = vertices; evaluated.insert(id)
+            if layer.deformationPlan.cacheable { layer.deformationPlan.didUpdate() }
+        }
+        bindings.hosts[id]!.binding = layer.local.secondary
+        if collar == nil || s.renderKind != .neck { try bindings.hosts[id]!.mesh!.update(deformed: positions[id]!,transform: transforms[id]!) }
+    }
+    /// A shader-transformed layer's matrix: the head's follow, roll and breath, then a standing figure's bones.
+    private func layerTransform(_ s: RigPlaybackDocument.Layer, figureSkin: RigFigureSkeleton.Skin?, driver e: RigDriver) -> [Float] {
+        let a = document.anchors, f = secondary
+        let head = s.group == "head", share = head ? 1 : RigBodyPose.share(y: s.y + s.h / 2,pivotY: a.bodyPivot.y,bendHeight: f.bodyBendHeight ?? 0), roll = (f.headRoll ?? 0) * share
+        var m = RigLayerTransform(.init(headFollow: head ? 1 : s.group == "body" ? RigCollarMotion.bodyHeadFollow : 0,headRotationCosine: share == 1 ? f.headRotationCosine : cos(roll),headRotationSine: share == 1 ? f.headRotationSine : sin(roll),neckPivotX: f.neckPivotX,neckPivotY: f.neckPivotY,faceScale: f.faceScale,angleX: e.angleX,angleY: e.angleY,depthOffset: s.depth - 1,faceCenterY: f.faceCenterY,specialOffsetY: head ? f.specialHeadOffset : 0,breathOffset: head ? f.headBreathOffset : f.bodyBreathOffset)).matrix
+        if head {
+            m[6] = Float(Double(m[6]) + f.torsoNeckOffsetX)
+            if let shift = physics.softBody.headDisplacement(rest: SIMD2(s.x + s.w / 2,s.y + s.h / 2),dynamic: e.phys) {
+                m[6] = Float(Double(m[6]) + (Double(m[0]) * shift.x + Double(m[3]) * shift.y))
+                m[7] = Float(Double(m[7]) + (Double(m[1]) * shift.x + Double(m[4]) * shift.y))
+            }
+        }
+        // Then the bones carry it, as drawn at its middle (layerFrameDeformation.ts:109, e235667a5).
+        if let figure = f.figure, let skin = figureSkin {
+            m = RigFigureSkeleton.multiply(RigFigureSkeleton.affine(at: s.y + s.h / 2,skin: skin,rest: figure.rest,pose: figure.pose),m)
+        }
+        return m
+    }
+    /// Attachments settle on the primary layers, then the frame is put together in draw order.
+    private mutating func settle(_ input: RigPhysicalMotion.Input, sample: RigVisibleMotion.Sample, change: Int, opacities: [Int:Double], visible visibleIDs: Set<Int>, dirty: Set<Int>, evaluated: Set<Int>) throws -> Frame {
+        let geometry = bindings.geometry, a = document.anchors, e = input.driver
+        // Attachments settle in draw order with their pendulums (settleDependentLayers): a piece hung from another
+        // attachment reads it as already swung this frame.
+        let final = try bindings.surfaces.resolve(frame: secondary,primary: bindings.hosts,visible: visibleIDs,dirtyPrimary: dirty,swing: .init(time: input.time,yaw: e.angleX,nod: e.angleY,enabled: e.phys))
+        let finalHosts = final.hosts, finalTransforms = final.transforms, finalDirty = final.dirtyGeometry
+        for i in bindings.layers.indices { bindings.layers[i].earwear = bindings.surfaces.attachments.entries[i].earwear }
+        bindings.hosts = finalHosts
+        for g in geometry.layers {
+            if collar == nil || g.entry.source.renderKind != .neck { positions[g.id] = finalHosts[g.id]!.mesh!.deformed }
+            if let m = finalTransforms[g.id] { transforms[g.id] = m }
+        }
+        // The freer leg over the other, while the figure stands (drawOrder with the stance this frame).
+        var order: [Int]?
+        if let stance = secondary.standing, legOrder != nil {
+            legOrder!.step(bendL: stance.bendL,bendR: stance.bendR)
+            order = legOrder!.front == nil ? nil : legOrder!.order(geometry.layers.count).map { geometry.layers[$0].id }
+        }
+        let entries = bindings.surfaces.attachments.entries, turnSine = secondary.headTurn?.sine ?? 0
+        return .init(layers: geometry.layers.enumerated().map { i,g in
+            let side = entries[i].earSide
+            return .init(id: g.id,positions: positions[g.id]!,transform: transforms[g.id]!,opacity: opacities[g.id]!,geometryChanged: finalDirty.contains(g.id),multiply: multiplies[g.id] ?? .one,
+                         behindFace: side != 0 ? RigEarwearPhysics.behindFace(side: side,turnSine: turnSine) : 0)
+        },collar: collar,visible: visibleIDs,evaluated: evaluated,deformationChanges: change,presentation: sample,bodyLift: secondary.bodyLift,mouthTexture: continuousMouth?.snapshot,bodyPivot: SIMD2(a.bodyPivot.x,a.bodyPivot.y),bodyBendHeight: secondary.bodyBendHeight ?? 0,bodyRoll: secondary.figure == nil ? e.body * 0.05 : 0,order: order)
+    }
+}
