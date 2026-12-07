@@ -194,8 +194,8 @@ that frame is kept (resolved, four mip levels) as the figure's surface, and the 
 pixel unfiltered, `ahead` at mip level `(0.5 + 2.5·f) × (1 − skin)`, `hairAhead` at level 2.5. Its normals are as the
 layers lie at rest: a layer's turning does not turn them. A modelled arm has no surface of its own yet.
 
-Measured as above with the key light, cast shadows and a light atlas: about 5 to 7 ms more a frame than with no
-light, in synchronised frames while other work ran (not yet measured alone).
+Measured as above in synchronised frames (drawn, then waited for): 6.7 ms with no light, 9.5 ms with a rim and glow,
+10.1 ms with the key light too, 10.3 ms with a light atlas, cast shadows and the hair's shadow as well.
 
 ## 6. Ports
 
