@@ -1,3 +1,4 @@
+import type { AccessoryGlintSpot } from './accessoryGlintSpots'
 import type { AtlasReads } from './atlasReads'
 import type { ChestWeightField } from './chestPhysics'
 import type { FrontCollarContactModel } from './collarContact'
@@ -26,6 +27,7 @@ import type { AtlasPixelPatch, CroppedLayerPixels } from './webglRuntime'
 import { isAnime25DLiningPiece } from '../rig/anime25dLayerSemantics'
 import { splitPairedHeadAccessory } from './accessoryComponents'
 import { duplicateAccessoryLayers } from './accessoryDuplicate'
+import { findAccessoryGlintSpots, GLINT_ROLES } from './accessoryGlintSpots'
 import { anime25DArmsTouch, anime25DHandTouchesHead, bindArmRig, bindArmRigMesh } from './armRig'
 import { readAtlasOnPage } from './atlasReads'
 import { buildFrontCollarContactModel } from './collarContact'
@@ -98,6 +100,8 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   surfaceContact?: SurfaceContact
   hairSurface?: HairSurface
   cropBoundary?: CropBoundary
+  /** The highlights painted on a piece of jewellery that glint now and then (accessoryGlint). */
+  glintSpots?: AccessoryGlintSpot[]
 }
 
 export interface Anime25DCompiledGpuLayers {
@@ -378,6 +382,13 @@ export function* compileAnime25DGpuLayerSteps(
       if (cut) layer.cutTexture = layer.ownTexture = createCutTexture(gl, cut.pixels)
     }
     yield
+    // A piece cut out of a layer it shared draws pixels of its own, which the atlas does not hold: it does not glint.
+    for (const layer of layers) {
+      if (!GLINT_ROLES.has(layer.source.role) || layer.cutTexture) continue
+      const spots = findAccessoryGlintSpots(layer.source, readBindingPixels(layer.source))
+      if (spots.length > 0) layer.glintSpots = spots
+      yield
+    }
     linkCrownOcclusion(layers, playback, readBindingPixels)
     yield
     layers = liftNeckOverBody(layers, playback, readBindingPixels)

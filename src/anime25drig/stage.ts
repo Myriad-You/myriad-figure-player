@@ -26,6 +26,7 @@ import type { Steps } from './steps'
 import type { TouchAtlas, TouchPaintLayer, VisibleTouchHit } from './touchVisibility'
 import type { Anime25DPlayback, Anime25DPlaybackDocument } from './types'
 import { FigureError } from '../errors'
+import { Anime25DAccessoryGlints } from './accessoryGlint'
 import { Anime25DArmVariants } from './armVariantPresenter'
 import { AtlasReader } from './atlasReads'
 import { Anime25DBodyFrames } from './bodyFrames'
@@ -109,6 +110,8 @@ export class Anime25DStage<Measured = unknown> {
   private readonly gestureCarry = new Anime25DGestureCarry()
   private motionEnvelopeProfile!: Anime25DMotionEnvelopeProfile
   private collarClip: CollarClipMesh | null = null
+  /** The jewellery's glints, for the outfit taken. */
+  private glints: Anime25DAccessoryGlints | null = null
   private disposed = false
   /** While a swap's modelled arms are made: its layers are taken, its arms not yet. */
   private making = false
@@ -269,6 +272,14 @@ export class Anime25DStage<Measured = unknown> {
     this.touchAtlas = prepared.touchAtlas
     this.spinnerSticker.setTint(next.tint)
     this.touchLayers = touchLayersFor(this.layers, this.collarClip)
+    this.glints?.dispose()
+    this.glints = null
+    try {
+      this.glints = new Anime25DAccessoryGlints(this.gl, this.program, this.layers, this.playback.anchors.face.x1 - this.playback.anchors.face.x0)
+    }
+    catch {
+      // Only a lost context fails here, and the outfit is taken all the same: it does without glints.
+    }
     this.drawn = null
     this.poses.reset()
     // A canvas cleared meanwhile is not left empty for a page that draws no frame of its own next (hidden, or still).
@@ -429,7 +440,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
 
   /**
    * The figure's own frame drawn last, as data (pose.ts), also while another is shown: drawn again it is the same
-   * picture to the pixel. Null until one is drawn, for another outfit until its own, and while one is being taken in.
+   * picture to the pixel, but for a glint on her jewellery, which passes and is drawn only live. Null until one is drawn, for another outfit until its own, and while one is being taken in.
    */
   getPose(): Anime25DPose | null {
     return this.disposed || this.making || !this.drawn ? null : this.poses.take(this.presented(), this.drawn, this.time, this.current)
@@ -480,6 +491,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
         this.body.updateSprings(dt, this.layers, this.time)
       }
       this.deform()
+      this.glints?.update(this.time)
       this.uploadGeometry()
       this.draw()
       if (dropped) this.driving.frame({ dropped: true })
@@ -501,6 +513,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     }
     const springsFinished = performance.now()
     this.deform(work)
+    this.glints?.update(this.time)
     this.uploadGeometry(work)
     const deformFinished = performance.now()
     this.draw(work)
@@ -527,6 +540,8 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.takingAbort.abort()
     this.atlasReader.dispose()
     this.armVariants.dispose()
+    this.glints?.dispose()
+    this.glints = null
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)
     this.face.dispose()
     this.layers = []
