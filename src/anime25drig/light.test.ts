@@ -180,10 +180,18 @@ test('with a surface, the key light goes by its normals and what stands toward t
   for (const [i, value] of skin.slice(0, 3).entries()) close(at([0, 0])[i]!, value, 1e-12)
   assert.ok(at([-0.5, -0.5])[0] > skin[0] && at([0.5, 0.5])[0] < skin[0])
   // Something well above it on the way to the light shades it; something level with it, or too far up the ray, not.
-  const hair = Array.from({ length: 12 }, (_, i) => i >= 3 ? 0.9 : 0.5)
+  const hair = Array.from({ length: 12 }, (_, i) => i >= 3 ? 0.74 : 0.5)
   assert.ok(at([0, 0], hair)[0] < skin[0])
   close(at([0, 0], Array.from({ length: 12 }, () => 0.5))[0], skin[0], 1e-12)
-  close(at([0, 0], hair, 0.9)[0], skin[0], 1e-12)
+  close(at([0, 0], hair, 0.74)[0], skin[0], 1e-12)
+  // Hair over skin is the hair's own shadow: its shape moved from the light, one flat warm tone; not on the hair.
+  const hairLight = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 }, cast: { strength: 0.5, hair: 1, hairColor: [0.9, 0.7, 0.7] } })
+  const locks = Array.from({ length: 12 }, () => 0.9)
+  const under = (height: number, hairAhead: readonly [number, number]) =>
+    figureLightPixel(hairLight, { figure: skin, place: [0.5, 0.5], surface: { normal: [0, 0], height, ahead: locks, hairAhead }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  for (const [i, value] of [0.9, 0.7, 0.7].entries()) close(under(0.55, [0.55, 0.9])[i]!, skin[i]! * value, 1e-12)
+  for (const [i, value] of skin.slice(0, 3).entries()) close(under(0.55, [0.55, 0.55])[i]!, value, 1e-12)
+  close(under(0.9, [0.9, 0.9])[0], skin[0], 1e-12)
   // No cast strength: no shadow. Cel: the shading falls into bands, a slight turn as flat as none.
   close(at([0, 0], hair, 0.5, resolveFigureLight({ key: { strength: 0.5, shadow: 0.6 } }))[0], skin[0], 1e-12)
   const cel = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1, cel: 1 } })
@@ -335,7 +343,7 @@ function conformance() {
     { figure: [0.6, 0.45, 0.4, 1], place: [0.45, 0.4], slope: [0, 0], toward: 0.7, near: 0.9, far: 1, wide: 0, behind: [0.1, 0.1, 0.1, 0.1] },
     { figure: [0.95, 0.85, 0.9, 1], place: [0.2, 0.15], slope: [0.5, 0.4], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.9, 0.8, 0.85, 1], place: [0.8, 0.9], slope: [-0.5, -0.3], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
-    { figure: [0.6, 0.5, 0.45, 1], place: [0.4, 0.3], surface: { normal: [-0.4, -0.3], height: 0.5, ahead: [0.5, 0.5, 0.52, 0.6, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0, 0] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.6, 0.5, 0.45, 1], place: [0.4, 0.3], surface: { normal: [-0.4, -0.3], height: 0.5, ahead: [0.5, 0.5, 0.52, 0.6, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0, 0], hairAhead: [0.55, 0.88] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.8, 0.7, 0.75, 1], place: [0.6, 0.7], surface: { normal: [0.5, 0.2], height: 0.62, ahead: [0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.05, 0.04, 0.03, 0.2], place: [0.9, 0.5], slope: [-0.6, 0], toward: 0.1, near: 0.15, far: 0.5, wide: 0.3, behind: [0.2, 0.19, 0.18, 0.2] },
     { figure: [0, 0, 0, 0], place: [0.1, 0.6], slope: [0.1, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },

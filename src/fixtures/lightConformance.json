@@ -24,6 +24,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -95,6 +102,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 1,
         "rimWidth": 0.02,
         "rimWrap": 0,
@@ -171,6 +185,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -241,6 +262,13 @@
         "castStrength": 1,
         "castReach": 0.1,
         "castRise": 0,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -320,6 +348,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -407,6 +442,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -494,6 +536,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -551,7 +600,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -594,6 +644,13 @@
         "castStrength": 0.35,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0.6,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -651,7 +708,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -694,6 +752,13 @@
         "castStrength": 0.35,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0.6,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -751,7 +816,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -802,6 +868,13 @@
         "castStrength": 0.35,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0.6,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -859,7 +932,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -910,6 +984,13 @@
         "castStrength": 0.35,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0.6,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -1004,6 +1085,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -1078,6 +1166,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -1175,6 +1270,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.1764399566271725,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -1299,6 +1401,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -1401,6 +1510,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.6235600433728277,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -1477,6 +1593,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.06616498373518968,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -1554,6 +1677,13 @@
         "castStrength": 0,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -1612,7 +1742,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -1662,6 +1793,13 @@
         "castStrength": 0.07719248102438797,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0.13232996747037937,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.1764399566271725,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -1719,7 +1857,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -1769,7 +1908,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -1827,6 +1967,13 @@
         "castStrength": 0.35,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0.6,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -1884,7 +2031,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -1935,6 +2083,13 @@
         "castStrength": 0.27280751897561206,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0.46767003252962064,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.6235600433728277,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -1992,7 +2147,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -2047,6 +2203,13 @@
         "castStrength": 0.27280751897561206,
         "castReach": 0.02,
         "castRise": 0.1,
+        "castHair": 0.46767003252962064,
+        "castHairReach": 0.014,
+        "castHairColor": [
+          0.9,
+          0.68,
+          0.7
+        ],
         "rimStrength": 0.6235600433728277,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -3020,6 +3183,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -3554,6 +3721,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -4072,6 +4243,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -4620,6 +4795,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -5252,6 +5431,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -5916,6 +6099,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -6226,7 +6413,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -6302,7 +6490,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -6378,7 +6567,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -6454,7 +6644,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -6530,7 +6721,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -6606,7 +6798,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -6658,6 +6851,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -6672,9 +6869,9 @@
         ]
       },
       "lit": [
-        0.6302938773392134,
-        0.52272040800441,
-        0.4670403060033075,
+        0.611836561444988,
+        0.43483931514432217,
+        0.39247299358138377,
         1
       ]
     },
@@ -6699,7 +6896,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -6792,7 +6990,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -6868,7 +7067,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -6944,7 +7144,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7020,7 +7221,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7096,7 +7298,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7172,7 +7375,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7248,7 +7452,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7324,7 +7529,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7400,7 +7606,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7452,6 +7659,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -7466,9 +7677,9 @@
         ]
       },
       "lit": [
-        0.6532081510820026,
-        0.539906113311502,
-        0.4799295849836265,
+        0.6426428831580723,
+        0.4546995608444593,
+        0.4075893934645328,
         1
       ]
     },
@@ -7493,7 +7704,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7586,7 +7798,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7662,7 +7875,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7738,7 +7952,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7814,7 +8029,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7898,7 +8114,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -7982,7 +8199,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8066,7 +8284,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8150,7 +8369,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8234,7 +8454,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8294,6 +8515,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -8308,9 +8533,9 @@
         ]
       },
       "lit": [
-        0.6653479421733547,
-        0.5269371951996373,
-        0.44223960570799137,
+        0.6542707627911128,
+        0.44076709972644346,
+        0.37047879786717064,
         1
       ]
     },
@@ -8335,7 +8560,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8436,7 +8662,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8520,7 +8747,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8604,7 +8832,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8688,7 +8917,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8772,7 +9002,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8856,7 +9087,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -8940,7 +9172,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -9024,7 +9257,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -9108,7 +9342,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -9168,6 +9403,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -9182,9 +9421,9 @@
         ]
       },
       "lit": [
-        0.6054161205216408,
-        0.5243661281091487,
-        0.496640151232979,
+        0.5806041633106883,
+        0.4349951064286677,
+        0.42068781723476134,
         1
       ]
     },
@@ -9209,7 +9448,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -9310,7 +9550,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -9394,7 +9635,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -9478,7 +9720,8 @@
         "cast": {
           "strength": 0.35,
           "reach": 0.02,
-          "rise": 0.1
+          "rise": 0.1,
+          "hair": 0.6
         },
         "rim": {
           "strength": 0.8,
@@ -9958,6 +10201,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,
@@ -10572,6 +10819,10 @@
             0.9,
             0,
             0
+          ],
+          "hairAhead": [
+            0.55,
+            0.88
           ]
         },
         "toward": 1,

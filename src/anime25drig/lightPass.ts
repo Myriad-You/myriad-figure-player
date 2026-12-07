@@ -1,6 +1,6 @@
 import type { FigureLight, ResolvedFigureLight } from './light'
 import type { Anime25DFrameWork } from './performanceTelemetry'
-import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_CAST_STEPS, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_KEY_REACH, FIGURE_LIGHT_HEIGHT, FIGURE_SURFACE_ACROSS, FIGURE_SURFACE_FORM, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
+import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_CAST_STEPS, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_HAIR_HEIGHT, FIGURE_KEY_REACH, FIGURE_LIGHT_HEIGHT, FIGURE_SKIN_HEIGHT, FIGURE_SURFACE_ACROSS, FIGURE_SURFACE_FORM, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
 
 /** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */
 const LEVELS = 7
@@ -25,6 +25,8 @@ uniform vec2 u_key_reach;
 uniform sampler2D u_surface;
 uniform vec4 u_shadow;
 uniform vec4 u_style;
+uniform vec2 u_hair;
+uniform vec3 u_hair_color;
 uniform vec4 u_rim;
 uniform vec3 u_rim_color;
 uniform vec3 u_glow;
@@ -48,6 +50,11 @@ float coverage(vec2 at, float lod) {
     + textureLod(u_frame, at + vec2(-d.x, d.y), lod).a
     + textureLod(u_frame, at + vec2(d.x, -d.y), lod).a
     + textureLod(u_frame, at + vec2(-d.x, -d.y), lod).a);
+}
+
+// How much of hair a height of the light atlas is.
+float hair_at(float height) {
+  return smoothstep(${glslFloat(FIGURE_HAIR_HEIGHT[0])}, ${glslFloat(FIGURE_HAIR_HEIGHT[1])}, height);
 }
 
 vec4 over(vec4 back, float hue, float a) {
@@ -94,7 +101,8 @@ void main() {
     float across = clamp(dot(uv - 0.5, u_toward) * u_key.z, -1.0, 1.0);
     float facing = clamp(-dot(slope, u_toward) * 1.5, -1.0, 1.0);
     float t = clamp(across + facing * u_key.w, -1.0, 1.0);
-    float cast = 0.0;
+    float cast_shade = 0.0;
+    float hair_shade = 0.0;
     if (u_shadow.x > 0.0) {
       // The figure's surface at the pixel, drawn from the package's light atlas: normal xy, height, premultiplied.
       vec4 s = texelFetch(u_surface, ivec2(gl_FragCoord.xy), 0);
@@ -105,24 +113,33 @@ void main() {
         vec3 L = normalize(vec3(u_toward, u_shadow.w));
         float form = clamp((dot(n, L) - L.z) * 1.8, -1.0, 1.0);
         float h0 = s.b / s.a;
+        float skin = 1.0 - smoothstep(${glslFloat(FIGURE_SKIN_HEIGHT[0])}, ${glslFloat(FIGURE_SKIN_HEIGHT[1])}, h0);
         float shade = 0.0;
         for (int i = 1; i <= ${FIGURE_CAST_STEPS}; i++) {
           float f = float(i) / ${FIGURE_CAST_STEPS}.0;
           vec4 q = textureLod(u_surface, uv + u_toward * (u_shadow.y * f) / u_size, 0.5 + 2.5 * f);
           float hq = q.a > 0.02 ? q.b / q.a : 0.0;
-          shade = max(shade, smoothstep(0.03, 0.09, hq - h0 - u_shadow.z * f) * (1.0 - 0.6 * f));
+          // Hair over skin is left to the hair's own shadow.
+          shade = max(shade, smoothstep(0.03, 0.09, hq - h0 - u_shadow.z * f) * (1.0 - 0.6 * f) * (1.0 - skin * hair_at(hq)));
+        }
+        if (u_hair.x > 0.0) {
+          vec2 moved = u_toward * u_hair.y / u_size;
+          vec4 a = textureLod(u_surface, uv + moved * 0.5, 2.0);
+          vec4 b = textureLod(u_surface, uv + moved, 2.0);
+          hair_shade = max(hair_at(a.a > 0.02 ? a.b / a.a : 0.0), hair_at(b.a > 0.02 ? b.b / b.a : 0.0)) * skin * u_hair.x;
         }
         // u_style: how much the form counts, how much it falls into flat bands (cel), how much of across stays.
         t = clamp(across * u_style.z + form * u_key.w * u_style.x, -1.0, 1.0);
-        cast = shade * u_shadow.x;
+        cast_shade = shade * u_shadow.x;
       }
     }
     float band = smoothstep(0.18, 0.3, t) - smoothstep(0.18, 0.3, -t);
     t = mix(t, band * 0.8, u_style.y);
-    t = mix(t, min(t, -0.8), cast);
+    t = mix(t, min(t, -0.8), cast_shade);
     vec3 lit = straight * (1.0 + u_key_color * u_key.x * max(t, 0.0) - (1.0 - u_key_shadow_color) * u_key.y * max(-t, 0.0));
     vec3 rolled = mix(lit, 0.75 + 0.25 * (1.0 - exp(-(lit - 0.75) / 0.25)), step(0.75, lit));
     straight = mix(lit, max(straight, rolled), step(straight, lit));
+    straight *= mix(vec3(1.0), u_hair_color, hair_shade);
   }
   if (u_rim.x > 0.0) {
     float toward = coverage(uv + u_toward * u_rim.y / u_size, u_rim.w);
@@ -150,7 +167,7 @@ interface LightProgram {
   at: Record<string, WebGLUniformLocation | null>
 }
 
-const UNIFORMS = ['u_style', 'u_surface', 'u_shadow', 'u_frame', 'u_size', 'u_toward', 'u_key', 'u_key_color', 'u_key_shadow_color', 'u_key_reach', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_atmosphere_accent', 'u_bokeh[0]', 'u_bokeh_hue[0]', 'u_dust[0]', 'u_dust_hue[0]'] as const
+const UNIFORMS = ['u_hair', 'u_hair_color', 'u_style', 'u_surface', 'u_shadow', 'u_frame', 'u_size', 'u_toward', 'u_key', 'u_key_color', 'u_key_shadow_color', 'u_key_reach', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_atmosphere_accent', 'u_bokeh[0]', 'u_bokeh_hue[0]', 'u_dust[0]', 'u_dust_hue[0]'] as const
 
 /**
  * The figure's light (light.ts) over a frame already drawn: the frame is copied out of the canvas, its coverage
@@ -300,6 +317,8 @@ export class FigureLighting {
     gl.uniform3f(at.u_key_color!, l.keyColor[0], l.keyColor[1], l.keyColor[2])
     gl.uniform3f(at.u_key_shadow_color!, l.keyShadowColor[0], l.keyShadowColor[1], l.keyShadowColor[2])
     gl.uniform2f(at.u_key_reach!, keyPixels, lodFor(keyPixels))
+    gl.uniform2f(at.u_hair!, l.castHair, l.castHairReach * height)
+    gl.uniform3f(at.u_hair_color!, l.castHairColor[0], l.castHairColor[1], l.castHairColor[2])
     gl.uniform4f(at.u_style!, FIGURE_SURFACE_FORM, l.keyCel, FIGURE_SURFACE_ACROSS, 0)
     gl.uniform1i(at.u_surface!, 2)
     // x: whether there is a surface to read (then the cast shadows' strength, kept above 0); y, z: their reach and rise.
