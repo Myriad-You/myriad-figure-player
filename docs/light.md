@@ -35,10 +35,10 @@ anything that is not an object, resolves to all off. The angle becomes the unit 
 `towardX = cos(angle)`, `towardY = −sin(angle)`, each exactly 0 when its magnitude is below 1e−12. Resolving never
 fails.
 
-**Presets** (`FIGURE_LIGHT_PRESETS`): `backlight`, `warm`, `cool` and `atmosphere`. They are meant to be seen at the size of
-a card: the rim at 0.8, 0.008 wide, a little way round (wrap 0.35), the glow at 0.3 over 0.03, a grade of 0.3, the
-atmosphere at 0.8; the face itself, away from the outline, changes only by the grade. A direction picks among them; a host
-may pass its own.
+**Presets** (`FIGURE_LIGHT_PRESETS`): `backlight`, `warm`, `cool` and `atmosphere`. They are meant to be
+seen at the size of a card: the rim at 0.8, 0.008 wide, a little way round (wrap 0.35), the glow at 0.3 over 0.03, a
+grade of 0.3 (`warm` and `cool` only), the atmosphere at 0.8. Away from the outline only the grade changes the figure.
+A direction picks among them; a host may pass its own.
 
 ## 2. Easing
 

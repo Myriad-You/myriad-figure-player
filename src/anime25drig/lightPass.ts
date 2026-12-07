@@ -4,6 +4,8 @@ import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_DUST_COU
 
 /** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */
 const LEVELS = 7
+/** A number as a GLSL float literal, exactly as JavaScript prints it. */
+const glslFloat = (value: number): string => Number.isInteger(value) ? value.toFixed(1) : String(value)
 
 const VERTEX = `#version 300 es
 void main() {
@@ -52,13 +54,13 @@ vec4 behind(vec2 p) {
     for (int i = 0; i < ${FIGURE_BOKEH_COUNT}; i++) {
       vec4 s = u_bokeh[i];
       float d = length(p - s.xy) / s.z;
-      back = over(back, u_bokeh_hue[i], s.w * u_atmosphere.x * ${FIGURE_BOKEH_PEAK.toFixed(3)} * (1.0 - smoothstep(0.35, 1.0, d)) * (0.85 + 0.15 * smoothstep(0.55, 0.95, d)));
+      back = over(back, u_bokeh_hue[i], s.w * u_atmosphere.x * ${glslFloat(FIGURE_BOKEH_PEAK)} * (1.0 - smoothstep(0.35, 1.0, d)) * (0.85 + 0.15 * smoothstep(0.55, 0.95, d)));
     }
   }
   if (u_atmosphere.y > 0.0) {
     for (int i = 0; i < ${FIGURE_DUST_COUNT}; i++) {
       vec4 s = u_dust[i];
-      back = over(back, u_dust_hue[i], s.w * u_atmosphere.y * ${FIGURE_DUST_PEAK.toFixed(3)} * (1.0 - smoothstep(0.0, 1.0, length(p - s.xy) / s.z)));
+      back = over(back, u_dust_hue[i], s.w * u_atmosphere.y * ${glslFloat(FIGURE_DUST_PEAK)} * (1.0 - smoothstep(0.0, 1.0, length(p - s.xy) / s.z)));
     }
   }
   return back;

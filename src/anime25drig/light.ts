@@ -45,7 +45,7 @@ export interface FigureLight {
     dust?: number
     /** One end of the lights' colours (default a warm gold); each light and mote is somewhere between it and `accent`. */
     color?: FigureLightColor
-    /** The other end (default a pale violet). */
+    /** The other end (default a violet). */
     accent?: FigureLightColor
     /** Which layout (an integer); the same seed lays them out the same everywhere. Default 1. */
     seed?: number
@@ -79,8 +79,9 @@ const GOLD: FigureLightColor = [1, 0.75, 0.4]
 const VIOLET: FigureLightColor = [0.72, 0.58, 1]
 
 /**
- * Lights a direction can pick from: plain to see on a card, the outline lit from the upper left, the face itself untouched. `atmosphere` is the same with
- * lights and motes behind her.
+ * Lights a direction can pick from: plain to see on a card, the outline lit from the upper left. Away from the
+ * outline only `warm` and `cool` change the figure, by their grade. `atmosphere` is `backlight` with lights and motes
+ * behind her.
  */
 export const FIGURE_LIGHT_PRESETS = {
   backlight: {
