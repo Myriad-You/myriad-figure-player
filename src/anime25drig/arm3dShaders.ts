@@ -193,7 +193,7 @@ export const HAND_FS = `#version 300 es
 precision highp float;
 in vec3 vNrm; in vec2 vUv; in vec2 vPic; in float vWt; in vec2 vHangPic; in float vHangWt; in float vAlong; in float vFace;
 uniform sampler2D uHand; uniform sampler2D uHang; uniform float uHanging; uniform float uRestNear; uniform vec3 uLit; uniform vec3 uShade; uniform vec4 uSolid; uniform float uAlpha;
-uniform vec3 uWristTone; uniform float uExact; uniform float uNear; uniform sampler2D uDrawn;
+uniform vec3 uWristTone; uniform float uExact; uniform float uNear; uniform sampler2D uDrawn; uniform float uUnworn;
 uniform sampler2D uFull; uniform vec4 uFullMap; uniform float uHasFull; uniform float uHandHang; uniform float uHandRest; uniform float uRestShown; uniform float uPlainWrist;
 out vec4 o;
 void main() {
@@ -263,6 +263,9 @@ void main() {
   float ink = 1.0 - smoothstep(0.05, 0.2, dot(t.rgb - uShade * 0.85, vec3(0.3, 0.59, 0.11)));
   float drop = onF * (0.35 + 0.65 * sideOn);
   float w = t.a * e * vWt * (1.0 - ink * max(drop, 1.0 - uNear));
+  // Between gestures the drawing only as near as the hand still is to it: its pixels, baked onto the hand as drawn,
+  // ran stretched and in facets over fingers on their way into another shape.
+  w *= 1.0 - uUnworn;
   // Held in the drawn pose, the drawing sits exactly on the hand: all of it within the drawn hand, its lines
   // between fingers drawn together too (left out, the fingers would run together), and a part's side turned away
   // (the model's shading there would draw a finger the drawing curls out of sight).

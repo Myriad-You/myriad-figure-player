@@ -509,7 +509,8 @@ export class Arm3DView {
     const gl = this.gl
     const p = this.handProgram
     const d = bound.shape
-    const hand = arm3DHandMesh(d, pose, bound.palm)
+    const switching = (frame.switching ?? 0) > 0
+    const hand = arm3DHandMesh(d, pose, bound.palm, switching ? bound.drawnHand : undefined)
     const wrist = arm3DWristMesh(d, pose, frame.hanging)
     const n = hand.pos.length / 3
     const fits = bound.handPic.length === n * 2
@@ -540,6 +541,9 @@ export class Arm3DView {
     gl.activeTexture(gl.TEXTURE0)
     p.set1f('uExact', handExactness(bound.drawnHand, pose.hand, px, 1, 4))
     p.set1f('uNear', handExactness(bound.drawnHand, pose.hand, px, 2, 12))
+    // Between gestures, how far the hand has gone from its picture's: over a wider span than uNear, so the picture
+    // goes over a few frames, not all at once as the hand starts to move.
+    setUnworn(p, switching ? 1 - handExactness(bound.drawnHand, pose.hand, px, 2, 40) : 0)
     p.setv('uLit', 3, d.skin.map((c) => c / 255))
     p.setv('uShade', 3, d.shade.map((c) => c / 255 * 0.97))
     p.setv('uWristTone', 3, bound.wristTone)
@@ -707,4 +711,16 @@ function sendPart(mesh: Arm3DGpuMesh, m: Arm3DMesh, pic: Float32Array | null, wt
   if (m.face) mesh.sendKept('face', m.face)
   else mesh.send('face', null, k)
   mesh.indicesKept(m.idx)
+}
+
+/**
+ * Each hand program's `uUnworn` as last set (0, a uniform's start, until set): set only when it changes, so a
+ * figure that never goes from one gesture to another issues exactly the calls it always did.
+ */
+const unwornSet = new WeakMap<Arm3DProgram, number>()
+
+function setUnworn(p: Arm3DProgram, unworn: number): void {
+  if ((unwornSet.get(p) ?? 0) === unworn) return
+  p.set1f('uUnworn', unworn)
+  unwornSet.set(p, unworn)
 }

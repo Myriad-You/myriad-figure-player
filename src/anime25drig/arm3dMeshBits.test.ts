@@ -1,8 +1,9 @@
+import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Anime25DArmModel } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arm3DHandMesh, arm3DPalmAsModelled, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
+import { arm3DHandMesh, arm3DPalmAsModelled, arm3DSameFace, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import * as was from './arm3dMeshAsWas.fixture'
 import { Arm3DMotion, arm3DShape, liftForearm } from './arm3dMotion'
 
@@ -118,4 +119,47 @@ test('the arm\'s meshes give the same bits', () => {
   }
   assert.equal(meshes, 2400)
   assert.ok(numbers > 10_000_000, `${numbers} numbers compared`)
+})
+
+test('a palm on the hand it was drawn on is the drawn palm, to the bit; a hand whose knuckles drew in narrows it', () => {
+  const shape = arm3DShape(model, 100, 50)
+  const pose = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
+  const outline: Array<[number, number]> = Array.from({ length: 12 }, (_, i) => {
+    const a = (i / 12) * 2 * Math.PI
+    return [0.45 + 0.45 * Math.cos(a), 0.3 * Math.sin(a)]
+  })
+  const palm = arm3DPalmAsModelled(pose.hand, outline)
+  assert.ok(palm)
+  assert.deepEqual(arm3DHandMesh(shape, pose, palm, pose.hand), arm3DHandMesh(shape, pose, palm))
+  // The knuckles drawn in toward the middle finger's, as a hand turning from palm to back draws them.
+  const h = pose.hand.map((q) => [...q] as V3)
+  for (const j of [5, 13, 17]) {
+    for (let k = 0; k < 4; k += 1) h[j + k] = h[j + k].map((c, x) => c + (h[9 + k][x] - c) * 0.6) as V3
+  }
+  const squeezed = { ...pose, hand: h }
+  const plain = arm3DHandMesh(shape, squeezed, palm)
+  const narrowed = arm3DHandMesh(shape, squeezed, palm, pose.hand)
+  // The palm's vertices, past the fingers' (which are the same in both).
+  let from = 0
+  while (from < plain.pos.length && Object.is(plain.pos[from], narrowed.pos[from])) from += 1
+  assert.ok(from < plain.pos.length)
+  from -= from % 3
+  const across = (m: { pos: ArrayLike<number> }) => {
+    let lo = Infinity
+    let hi = -Infinity
+    for (let i = from; i < m.pos.length; i += 3) {
+      lo = Math.min(lo, m.pos[i])
+      hi = Math.max(hi, m.pos[i])
+    }
+    return hi - lo
+  }
+  assert.ok(across(narrowed) < across(plain), `${across(narrowed)} against ${across(plain)}`)
+})
+
+test('two hands show the same face when their knuckle lines turn the same way about the wrist', () => {
+  const shape = arm3DShape(model, 100, 50)
+  const hand = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s).hand
+  const mirrored = hand.map((q) => [2 * hand[0][0] - q[0], q[1], q[2]] as V3)
+  assert.equal(arm3DSameFace(hand, hand), true)
+  assert.equal(arm3DSameFace(hand, mirrored), false)
 })

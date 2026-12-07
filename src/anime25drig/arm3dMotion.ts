@@ -72,6 +72,8 @@ export interface Arm3DFrame {
   rest: { corners: number[]; alpha: number } | null
   /** A bust's sleeve on its way between gestures: other gestures' drawings of it (their `sleeve`, `lifted`, band), the first that much of it, the second that much of what that gives. */
   also?: Array<{ bound: { sleeve: WebGLTexture; lifted?: WebGLTexture; elbow?: WebGLTexture; shape: Pick<Arm3DShape, 'restBand'> }; weight: number }>
+  /** On its way from one gesture to another (Arm3DTransit), how much of the way is left; absent or 0 else. */
+  switching?: number
 }
 
 export function arm3DShape(model: Anime25DArmModel, x: number, y: number): Arm3DShape {
