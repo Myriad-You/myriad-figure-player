@@ -1,6 +1,8 @@
 import type { Anime25DDriver } from './driver'
+import type { Anime25DEyeTakeoverDriver } from './eyeTakeover'
 import type { KeyedGaze } from './keyedGaze'
 import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from './types'
+import { eyeTakeover, eyeTakeoverOpenLimit } from './eyeTakeover'
 import { GAZE_REACH_X, GAZE_REACH_Y } from './keyedGaze'
 
 export type Anime25DEyeFeatureKind =
@@ -28,7 +30,9 @@ export type Anime25DEyeFeatureExpression = Pick<
   | 'irisScale'
   | 'eyeSmile'
   | 'eyeWide'
->
+> &
+  // A drawn eye taking hers shuts her own first (eyeTakeover).
+  Partial<Anime25DEyeTakeoverDriver>
 
 export interface Anime25DEyeFeatureInput {
   kind: Anime25DEyeFeatureKind
@@ -102,7 +106,10 @@ export function deformAnime25DEyeFeaturePoint(
   irisRebound?: Readonly<Anime25DIrisReboundFrame>,
 ): void {
   const { expression } = input
-  const eyeOpen = input.side === 'L' ? expression.lidL : expression.lidR
+  const eyeOpen = Math.min(
+    input.side === 'L' ? expression.lidL : expression.lidR,
+    eyeTakeoverOpenLimit(eyeTakeover(expression)),
+  )
   if (input.kind === 'eye-close') {
     const eye = input.eye!
     const scale =
@@ -214,8 +221,13 @@ function closeLid(point: Anime25DMutablePoint, eye: Anime25DEyeAnchor, open: num
   else point.y += (eye.closeY - edge) * (1 - open)
 }
 
-/** At a full smile the lower lid rises this share of the eye's height, at its middle. */
-const SMILE_LOWER_LIFT = 0.36
+/**
+ * At a full smile the lower lid's middle sits this share of the eye's height
+ * below the eye's middle line, bowing down by `SMILE_LID_BOW` of the height
+ * toward the corners until it meets the lid as drawn.
+ */
+const SMILE_LID_MIDDLE = 0.19
+const SMILE_LID_BOW = 0.18
 /** ...and the upper lid comes down this much, so the eye narrows from both sides. */
 const SMILE_UPPER_DROP = 0.08
 const SMILE_IRIS_LIFT = 0.06
@@ -239,9 +251,17 @@ function smileLids(point: Anime25DMutablePoint, eye: Anime25DEyeAnchor, smile: n
   const across = Math.min(1, Math.abs(point.x - (eye.x0 + eye.x1) / 2) / (halfWidth * 1.25))
   const arch = 1 - 0.55 * across * across
   if (point.y > middle) {
-    // Lower lashes sit below the white; they take the whole lift.
-    const lower = smoothstep((point.y - middle) / (eye.y1 + height * 0.2 - middle))
-    point.y -= smile * height * SMILE_LOWER_LIFT * lower * arch
+    // The lower lid rises into an upward bow, so the open eye reads as a
+    // crescent: highest in the middle, easing back to the lid as drawn at the
+    // corners (smoothly, or the white is left as a tooth there). Between the
+    // middle line and the lid the column is drawn together; the lower lashes
+    // beyond the lid ride along whole.
+    const side = Math.min(1, Math.abs(point.x - (eye.x0 + eye.x1) / 2) / halfWidth)
+    const drawn = (eye.y1 - middle) * Math.sqrt(1 - side * side)
+    if (drawn <= 0) return
+    const bowed = Math.min(drawn, height * (SMILE_LID_MIDDLE + SMILE_LID_BOW * side * side))
+    const toCorner = (1 - side * side) ** 1.5
+    point.y -= smile * (drawn - bowed) * toCorner * Math.min(1, (point.y - middle) / drawn)
   } else {
     const upper = smoothstep((middle - point.y) / (middle - eye.y0 + height * 0.3))
     point.y += smile * height * SMILE_UPPER_DROP * upper * arch

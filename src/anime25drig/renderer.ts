@@ -40,6 +40,11 @@ export interface Anime25DRenderableLayer {
   followers?: Anime25DRenderableLayer[]
   /** Drawn in another layer's place (its followers), not in its own. */
   follows?: boolean
+  /**
+   * The share of it drawn again over the front hair this frame: a brow raised
+   * or knit shows through the bangs that hide it at rest (browOverHair).
+   */
+  overHair?: number
 }
 
 export interface Anime25DOwnTexture {
@@ -76,6 +81,8 @@ export interface Anime25DRendererBindings {
   crownBand: WebGLUniformLocation
   eyeMaskChannel: WebGLUniformLocation
   eyeMaskPass: WebGLUniformLocation
+  /** Set while a brow is drawn over the hair: it shows only over the face's skin (the mask's blue). */
+  faceMask: WebGLUniformLocation
   /** Canvas-sized eye-white coverage, rebuilt when the drawing buffer resizes. */
   eyeMask: Anime25DEyeMaskTarget
 }
@@ -133,6 +140,7 @@ export function createAnime25DRendererBindings(
     crownBand: requiredUniform(gl, program, 'u_crown_band'),
     eyeMaskChannel: requiredUniform(gl, program, 'u_eye_mask_channel'),
     eyeMaskPass: requiredUniform(gl, program, 'u_eye_mask_pass'),
+    faceMask: requiredUniform(gl, program, 'u_face_mask'),
     eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 },
   }
   gl.useProgram(program)
@@ -178,9 +186,11 @@ export function drawAnime25DFrame(
   if (!atlasTexture) return
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
   gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
-  drawEyeMask(gl, bindings, layers, frame, work)
+  const overHairAfter = lastFrontHairShowingBrows(layers)
+  drawEyeMask(gl, bindings, layers, frame, overHairAfter >= 0, work)
   let behindDrawn = false
-  for (const layer of layers) {
+  for (let index = 0; index < layers.length; index += 1) {
+    const layer = layers[index]
     if (layer.follows) continue
     if (!behindDrawn && layer.source.role === 'face') {
       behindDrawn = true
@@ -188,6 +198,14 @@ export function drawAnime25DFrame(
     }
     drawLayer(gl, bindings, layer, atlasTexture, collarClip, frame, work)
     for (const follower of layer.followers ?? []) drawLayer(gl, bindings, follower, atlasTexture, collarClip, frame, work)
+    if (index === overHairAfter) {
+      // Over the face's skin only: never onto the side hair past the face.
+      gl.uniform1f(bindings.faceMask, 1)
+      for (const brow of layers) {
+        if (brow.overHair) drawLayer(gl, bindings, brow, atlasTexture, collarClip, frame, work, brow.overHair)
+      }
+      gl.uniform1f(bindings.faceMask, 0)
+    }
   }
   gl.stencilMask(255)
   gl.bindVertexArray(null)
@@ -202,9 +220,10 @@ function drawLayer(
   collarClip: CollarClipMesh | null,
   frame: Readonly<Anime25DRenderFrame>,
   work?: Anime25DFrameWork,
+  share = 1,
 ): void {
-  const opacity = layer.frameOpacity * (1 - (layer.behindFace ?? 0))
-  if (opacity < 0.004 && !layer.retainWhenHidden) return
+  const opacity = layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share
+  if (opacity < 0.004 && (share !== 1 || !layer.retainWhenHidden)) return
   if (layer.renderKind === 'iris' && eyeMaskChannel(layer) === null) return
   const usesOwnGeometry = anime25DLayerUsesOwnGeometry(
     layer.renderKind,
@@ -215,7 +234,7 @@ function drawLayer(
     work.drawnLayers += 1
     work.drawCalls += usesOwnGeometry ? 1 : 2
   }
-  bindLayerUniforms(gl, bindings, layer, frame)
+  bindLayerUniforms(gl, bindings, layer, frame, share)
   if (!usesOwnGeometry && collarClip) {
     drawCollarMaskedLayer(gl, bindings, collarClip, opacity)
     return
@@ -321,6 +340,7 @@ function drawEyeMask(
   bindings: Readonly<Anime25DRendererBindings>,
   layers: readonly Anime25DRenderableLayer[],
   frame: Readonly<Anime25DRenderFrame>,
+  browsOverHair: boolean,
   work?: Anime25DFrameWork,
 ): void {
   const whites = layers.filter(
@@ -331,7 +351,10 @@ function drawEyeMask(
       (layer.frameOpacity >= 0.004 || layer.retainWhenHidden),
   )
   const hasIris = layers.some((layer) => layer.renderKind === 'iris')
-  if (!hasIris) return
+  // Brows drawn over the hair this frame keep to the face's skin: the face
+  // goes into the mask's blue.
+  const faces = browsOverHair ? layers.filter(isHeadFace) : []
+  if (!hasIris && faces.length === 0) return
   const target = ensureEyeMaskTarget(gl, bindings.eyeMask)
   // The mask is written below; it must not also sit on a sampled unit.
   gl.activeTexture(gl.TEXTURE0 + EYE_MASK_UNIT)
@@ -348,6 +371,14 @@ function drawEyeMask(
     gl.colorMask(channel === 0, channel === 1, false, false)
     gl.bindVertexArray(layer.vao)
     gl.drawElements(gl.TRIANGLES, layer.indexCount, gl.UNSIGNED_SHORT, 0)
+    if (work) work.drawCalls += 1
+  }
+  for (const face of faces) {
+    bindLayerUniforms(gl, bindings, face, frame)
+    gl.uniform1f(bindings.cut, 0)
+    gl.colorMask(false, false, true, false)
+    gl.bindVertexArray(face.vao)
+    gl.drawElements(gl.TRIANGLES, face.indexCount, gl.UNSIGNED_SHORT, 0)
     if (work) work.drawCalls += 1
   }
   gl.uniform1f(bindings.eyeMaskPass, 0)
@@ -425,9 +456,12 @@ function bindLayerUniforms(
   bindings: Readonly<Anime25DRendererBindings>,
   layer: Anime25DRenderableLayer,
   frame: Readonly<Anime25DRenderFrame>,
+  share = 1,
 ): void {
   gl.uniformMatrix3fv(bindings.layerTransform, false, layer.layerTransform)
-  gl.uniform1f(bindings.opacity, layer.frameOpacity * (1 - (layer.behindFace ?? 0)))
+  gl.uniform1f(bindings.opacity, share === 1
+    ? layer.frameOpacity * (1 - (layer.behindFace ?? 0))
+    : layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share)
   const multiply = layer.frameMultiply
   gl.uniform3f(bindings.multiply, multiply ? multiply[0] : 1, multiply ? multiply[1] : 1, multiply ? multiply[2] : 1)
   gl.uniform2f(bindings.crownBand, 0, 0)
@@ -519,4 +553,26 @@ function drawCollarMaskedLayer(
   gl.drawElements(gl.TRIANGLES, collarClip.indexCount, gl.UNSIGNED_SHORT, 0)
   gl.stencilMask(0)
   gl.disable(gl.STENCIL_TEST)
+}
+
+/**
+ * The last front hair drawn, after which brows showing through the bangs are
+ * drawn again; -1 when no brow shows through this frame, or there is no hair
+ * or no face skin to keep them to.
+ */
+function lastFrontHairShowingBrows(layers: readonly Anime25DRenderableLayer[]): number {
+  let showing = false
+  let face = false
+  let last = -1
+  for (let index = 0; index < layers.length; index += 1) {
+    const layer = layers[index]
+    if (layer.overHair) showing = true
+    if (isHeadFace(layer)) face = true
+    if (layer.source.role === 'front-hair' && layer.source.group === 'head') last = index
+  }
+  return showing && face ? last : -1
+}
+
+function isHeadFace(layer: Readonly<Anime25DRenderableLayer>): boolean {
+  return layer.source.role === 'face' && layer.source.group === 'head' && Boolean(layer.vao)
 }

@@ -14,6 +14,7 @@ import { IDENTITY_DRIVER, sanitizeDriverPatch } from './driver'
 import {
   applyAnime25DCryMouth,
   applyAnime25DStickerMouthShare,
+  blinkInterval,
   mixBoundedExpressionChannel,
   prepareAnime25DWorkingTarget,
   resolveAnime25DStickerTargets,
@@ -145,7 +146,7 @@ export class Anime25DBasicDriving implements Anime25DDriving<Anime25DBasicFigure
   /** Blinks now, then goes on blinking at its own pace. */
   blinkNow(time: number): void {
     this.blinkState.activeSeconds = 0
-    this.blinkState.nextAtSeconds = time + 1.6 + this.random() * 3.8
+    this.blinkState.nextAtSeconds = time + blinkInterval(this.random(), this.target)
   }
 
   step(dt: number, time: number): void {

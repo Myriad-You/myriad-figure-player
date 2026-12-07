@@ -133,6 +133,23 @@ export class Anime25DFaceFrames {
     this.continuousMouth = null
   }
 
+  private browShown = 0
+  private browShownAt: number | null = null
+
+  /**
+   * The brows' show through the hair eased in time: they come through quickly
+   * as a brow moves and fade back slowly, so the beats of speech do not make
+   * them pulse.
+   */
+  private browOverHairShown(target: number, time: number): number {
+    const elapsed = this.browShownAt === null ? 0 : Math.max(0, Math.min(0.25, time - this.browShownAt))
+    this.browShownAt = time
+    const seconds = target > this.browShown ? BROW_OVER_HAIR_IN_SECONDS : BROW_OVER_HAIR_OUT_SECONDS
+    this.browShown += (target - this.browShown) * (1 - Math.exp(-elapsed / seconds))
+    if (target === 0 && this.browShown < 0.02) this.browShown = 0
+    return this.browShown
+  }
+
   prepare(input: FaceFrameInput, layers: readonly Anime25DGpuLayer[]): number {
     const A = this.anchors
     const e = this.current
@@ -172,11 +189,41 @@ export class Anime25DFaceFrames {
       input.stickerFaceMotion,
       this.irisRebound,
     )
+    const overHair = this.browOverHairShown(browOverHair(e), t)
     for (const layer of layers) {
       layer.frameOpacity =
         fadeOpacityFromFrame(layer.source, this.opacityFrame) *
         this.closedEyes.opacity(layer.source)
+      if (layer.source.role === 'eyebrow') layer.overHair = overHair
     }
     return deformationChanges
   }
+}
+
+/** At most this share of a brow shows through the bangs. */
+const BROW_OVER_HAIR = 0.45
+/** A brow moved less than this from rest stays as drawn, under the hair. */
+const BROW_OVER_HAIR_FROM = 0.18
+/** It comes through over about this long, and fades back over about this. */
+const BROW_OVER_HAIR_IN_SECONDS = 0.08
+const BROW_OVER_HAIR_OUT_SECONDS = 0.7
+/** ...and shows through fully once moved this far. */
+const BROW_OVER_HAIR_BY = 0.5
+
+/**
+ * How much of the brows shows through the front hair: none at rest, so the
+ * portrait stays as drawn; as a brow is raised, lowered or knit it shows
+ * through the bangs, the way drawn faces let a brow read through hair.
+ */
+export function browOverHair(
+  driver: Readonly<Pick<Anime25DDriver, 'browLift' | 'browTilt' | 'browTiltL' | 'browTiltR'>>,
+): number {
+  const moved = Math.max(
+    Math.abs(driver.browLift),
+    Math.abs(driver.browTiltL + driver.browTilt),
+    Math.abs(driver.browTiltR - driver.browTilt),
+  )
+  if (!(moved > BROW_OVER_HAIR_FROM)) return 0
+  const t = Math.min(1, (moved - BROW_OVER_HAIR_FROM) / (BROW_OVER_HAIR_BY - BROW_OVER_HAIR_FROM))
+  return BROW_OVER_HAIR * t * t * (3 - 2 * t)
 }

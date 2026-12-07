@@ -56,6 +56,8 @@ uniform vec2 u_neck_surface_contour[${NECK_SURFACE_COLUMNS}];
 uniform sampler2D u_eye_mask;
 uniform vec2 u_eye_mask_channel;
 uniform float u_eye_mask_pass;
+// A brow drawn over the hair shows only where the face's skin is (the mask's blue).
+uniform float u_face_mask;
 out vec4 out_color;
 
 vec2 atlas_uv(vec2 local_uv) {
@@ -173,6 +175,9 @@ void main() {
   float eye_mask = u_eye_mask_channel == vec2(0.0)
     ? 1.0
     : dot(texelFetch(u_eye_mask, ivec2(gl_FragCoord.xy), 0).rg, u_eye_mask_channel);
+  if (u_face_mask > 0.5) {
+    eye_mask *= texelFetch(u_eye_mask, ivec2(gl_FragCoord.xy), 0).b;
+  }
   out_color = color * (u_opacity * neck_opacity * crown_opacity * eye_mask);
   out_color.rgb *= u_multiply;
 }`

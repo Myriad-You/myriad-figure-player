@@ -4,6 +4,7 @@ import type {
   SpeechMouthMaterial,
 } from './mouthTransition'
 import type { Anime25DPlayback, Anime25DPlaybackLayer } from './types'
+import { eyeTakeover, eyeTakeoverOpenLimit, eyeTakeoverShown } from './eyeTakeover'
 import { regularMouthMaterial } from './mouthTransition'
 
 export interface MouthMorphState {
@@ -271,14 +272,15 @@ export function writeAnime25DOpacityFrame(
   handoff?: Readonly<{ previous: SpeechMouthMaterial, handoff: number }>,
   continuousMouth = false,
 ): void {
-  const dizzy = smoothstep(driver.eyeDizzy)
-  const cry = smoothstep(driver.eyeCry)
-  const squeeze = smoothstep(driver.eyeSqueeze)
+  // Drawn eyes come in only once her own are shut (eyeTakeover).
+  const dizzy = eyeTakeoverShown(driver.eyeDizzy)
+  const cry = eyeTakeoverShown(driver.eyeCry)
+  const squeeze = eyeTakeoverShown(driver.eyeSqueeze)
   const anger = smoothstep(driver.anger)
   const speechless = smoothstep(driver.speechless)
   const maniac = smoothstep(driver.maniac)
   const silly =
-    smoothstep(driver.silly) *
+    eyeTakeoverShown(driver.silly) *
     (1 - dizzy) *
     (1 - cry) *
     (1 - squeeze) *
@@ -293,8 +295,9 @@ export function writeAnime25DOpacityFrame(
   const sillyMouth = silly * clamp(stickerMouthShare, 0, 1)
   const symbolBlocker =
     (1 - dizzy) * (1 - squeeze) * (1 - cry) * (1 - silly) * (1 - lovestruck)
-  const eyeOpenL = openEyeShare(driver.lidL, driver.eyeEase)
-  const eyeOpenR = openEyeShare(driver.lidR, driver.eyeEase)
+  const openLimit = eyeTakeoverOpenLimit(eyeTakeover(driver))
+  const eyeOpenL = openEyeShare(Math.min(driver.lidL, openLimit), driver.eyeEase)
+  const eyeOpenR = openEyeShare(Math.min(driver.lidR, openLimit), driver.eyeEase)
   output.dizzy = dizzy
   output.cry = cry
   output.mouthCry = cry * (1 - dizzy)
