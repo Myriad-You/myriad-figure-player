@@ -2,11 +2,12 @@ import type { Anime25DDriver } from './driver'
 import type { Anime25DEyeTakeoverDriver } from './eyeTakeover'
 import type { KeyedGaze } from './keyedGaze'
 import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from './types'
+import { anime25DLayerNameParts, canonicalAnime25DLayerName } from '../rig/anime25dLayerSemantics'
 import { eyeTakeover, eyeTakeoverOpenLimit } from './eyeTakeover'
 import { GAZE_REACH_X, GAZE_REACH_Y } from './keyedGaze'
 
 export type Anime25DEyeFeatureKind =
-  'eye-close' | 'eye-open-iris' | 'eye-open-lid' | 'eyebrow'
+  'eye-close' | 'eye-open-iris' | 'eye-open-highlight' | 'eye-open-lid' | 'eyebrow'
 
 export interface Anime25DMutablePoint {
   x: number
@@ -49,11 +50,18 @@ export interface Anime25DEyeFeatureInput {
   irisRadiusY?: number
 }
 
-/** How the iris wobbles this frame (irisRebound): its scale each way, and how much more its middle swells. */
+/**
+ * How the iris wobbles this frame (irisRebound): its scale each way, how much
+ * more its middle swells, and its highlight's own move (in half the eye's
+ * width) and scale.
+ */
 export interface Anime25DIrisReboundFrame {
   x: number
   y: number
   swell?: number
+  highlightX?: number
+  highlightY?: number
+  highlightScale?: number
 }
 
 /** A swell is held within these, so the pupil neither turns inside out nor fills the iris. */
@@ -61,7 +69,7 @@ const SWELL_RANGE = [-0.3, 0.4] as const
 
 /** The eye or brow deformation a layer takes, if any: the closed lids, the open lids, the irises or a brow. */
 export function resolveAnime25DEyeFeature(
-  source: Pick<Anime25DPlaybackLayer, 'fade' | 'role'>,
+  source: Pick<Anime25DPlaybackLayer, 'fade' | 'role'> & { name?: string },
   hasEyeAnchor: boolean,
 ): Anime25DEyeFeatureKind | null {
   if (
@@ -71,7 +79,8 @@ export function resolveAnime25DEyeFeature(
     return 'eye-close'
 }
   if (source.fade === 'eyeOpen' && hasEyeAnchor) {
-    return source.role === 'irides' ? 'eye-open-iris' : 'eye-open-lid'
+    if (source.role !== 'irides') return 'eye-open-lid'
+    return isAnime25DIrisHighlight(source) ? 'eye-open-highlight' : 'eye-open-iris'
   }
   if (source.role === 'eyebrow') return 'eyebrow'
   return null
@@ -81,7 +90,7 @@ export function bindAnime25DEyeFeature(
   source: Pick<
     Anime25DPlaybackLayer,
     'fade' | 'h' | 'role' | 'side' | 'w' | 'x' | 'y'
-  >,
+  > & { name?: string },
   eye: Anime25DEyeAnchor | undefined,
   faceScale: number,
   expression: Readonly<Anime25DEyeFeatureExpression>,
@@ -137,12 +146,14 @@ export function deformAnime25DEyeFeaturePoint(
     )
     return
   }
-  if (input.kind === 'eye-open-iris') {
+  if (input.kind === 'eye-open-iris' || input.kind === 'eye-open-highlight') {
     const eye = input.eye!
     const visible = smoothstep((eyeOpen - 0.4) / 0.6)
     const scaleX = 1 + ((irisRebound?.x ?? 1) - 1) * visible
     const scaleY = 1 + ((irisRebound?.y ?? 1) - 1) * visible
-    swellIris(point, eye, input, (irisRebound?.swell ?? 0) * visible)
+    // The highlight moves on its own, then with the iris's outline, unstretched by its middle.
+    if (input.kind === 'eye-open-highlight') glintHighlight(point, eye, input, irisRebound, visible)
+    else swellIris(point, eye, input, (irisRebound?.swell ?? 0) * visible)
     point.x = eye.icx + (point.x - eye.icx) * expression.irisScale * scaleX
     point.y = eye.icy + (point.y - eye.icy) * expression.irisScale * scaleY
     if (input.keyedGaze) {
@@ -178,6 +189,34 @@ export function deformAnime25DEyeFeaturePoint(
       ? expression.browTiltL + expression.browTilt
       : expression.browTiltR - expression.browTilt) * 0.3
   rotateAround(point, input.centerX, input.centerY, rotation)
+}
+
+/**
+ * The iris's main highlight, lifted into a layer of its own by the package:
+ * a layer of role `irides` named `irides-highlight` (format.md §5.3.1). A
+ * player that does not know the name moves it as the iris, where it was drawn.
+ */
+export function isAnime25DIrisHighlight(source: { role: string; name?: string }): boolean {
+  if (source.role !== 'irides' || !source.name) return false
+  return anime25DLayerNameParts(canonicalAnime25DLayerName(source.name)).base === 'irides-highlight'
+}
+
+/** The highlight scaled about its own centre and moved, as much as the eye is open to show it. */
+function glintHighlight(
+  point: Anime25DMutablePoint,
+  eye: Anime25DEyeAnchor,
+  input: Readonly<Anime25DEyeFeatureInput>,
+  irisRebound: Readonly<Anime25DIrisReboundFrame> | undefined,
+  visible: number,
+): void {
+  const scale = 1 + ((irisRebound?.highlightScale ?? 1) - 1) * visible
+  const reach = Math.max(1, (eye.x1 - eye.x0) / 2) * visible
+  const moveX = irisRebound?.highlightX ?? 0
+  const moveY = irisRebound?.highlightY ?? 0
+  if (scale === 1 && moveX === 0 && moveY === 0) return
+  if (![scale, moveX, moveY].every(Number.isFinite)) return
+  point.x = input.centerX + (point.x - input.centerX) * scale + moveX * reach
+  point.y = input.centerY + (point.y - input.centerY) * scale + moveY * reach
 }
 
 /**
