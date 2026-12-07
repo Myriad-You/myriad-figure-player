@@ -1036,3 +1036,14 @@ test('a bust\'s gestures of one side are no wider in the forearm than the sleeve
   assert.deepEqual(arm3DOneSleeve([of([20, 25, 13])])[0].radius, [10, 10, 10, 20, 25, 13])
   assert.deepEqual(arm3DOneSleeve([of([20, 25, 13]), of([10, 10, 10])]).map((m) => m.radius.slice(3)), [[20, 25, 13], [10, 10, 10]])
 })
+
+test('let go, a bust\'s hand is set down over about a second, not dropped', () => {
+  const motion = new Arm3DMotion(shape, false)
+  motion.wanted = true
+  let t = run(motion, 0, 2)
+  motion.wanted = false
+  t = run(motion, t, 0.3)
+  assert.ok(motion.progress > 0.5, `${motion.progress.toFixed(2)} of the way up 0.3 s after letting go`)
+  run(motion, t, 0.8)
+  assert.ok(motion.progress < 0.01)
+})
