@@ -196,6 +196,18 @@ test('an outfit taken in late waits for its first glint as one taken at the star
   late.forEach((time, index) => assert.ok(Math.abs(time - early[index]!) < 1e-6))
 })
 
+test('a clock set back starts over: the first glint as soon as on a fresh start', () => {
+  const layers = FOUR()
+  const glints = new Anime25DAccessoryGlints(fakeGl(), {} as WebGLProgram, layers, 100)
+  for (let frame = 0; frame <= 30 * 1000; frame += 300) glints.update(frame / 30)
+  let first = Number.NaN
+  for (let frame = 0; frame <= 30 * 10 && Number.isNaN(first); frame += 1) {
+    glints.update(frame / 30)
+    if (layers.some((layer) => (layer.followers?.[0]?.frameOpacity ?? 0) > 0)) first = frame / 30
+  }
+  assert.ok(first >= 3 && first <= 8.1, `first at ${first}`)
+})
+
 test('a time that is not a number is passed over', () => {
   const layers = FOUR()
   const glints = new Anime25DAccessoryGlints(fakeGl(), {} as WebGLProgram, layers, 100)

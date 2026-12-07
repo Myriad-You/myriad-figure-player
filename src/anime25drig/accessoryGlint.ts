@@ -217,6 +217,8 @@ export class Anime25DAccessoryGlints {
     if (!Number.isFinite(time)) return
     // The figure's clock goes on across outfits: the first glint is timed from the first frame drawn with these.
     if (this.lastTime === null || time < this.lastTime) {
+      this.lastTime = time
+      this.budget = BUDGET
       this.nextIdle = time + FIRST_MIN + (FIRST_MAX - FIRST_MIN) * this.random()
       this.lastStart = -Infinity
       for (const piece of this.pieces) {
@@ -225,7 +227,7 @@ export class Anime25DAccessoryGlints {
         piece.last = null
       }
     }
-    const dt = this.lastTime === null ? 0 : time - this.lastTime
+    const dt = time - this.lastTime
     this.lastTime = time
     this.budget = Math.min(BUDGET, this.budget + dt / REFILL)
     let showing = 0

@@ -38,7 +38,10 @@ const INSET = 2
 const MAX_SPOTS = 2
 const MIN_SPACING = 0.15
 const NEXT_SHARE = 0.7
-/** This many dabs alike on one piece are a printed pattern (dots on a ribbon, lace), not a shine: none glints. */
+/**
+ * This many dabs alike on one piece are a printed pattern (dots on a ribbon, lace), not a shine: none glints. A string
+ * of pearls lit as evenly goes without glints too, the safer way to be wrong.
+ */
 const PATTERN = 5
 
 export interface AccessoryGlintSpot {
