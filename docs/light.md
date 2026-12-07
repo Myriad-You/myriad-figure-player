@@ -18,6 +18,13 @@ Every part is optional. A part left out, or at strength 0 (for the key, `strengt
 | `key.shadowColor` | each 0…1 | [0.45, 0.45, 0.8] | |
 | `key.spread` | 0…3 | 1.4 | How soon across the canvas the figure goes from shade to light. |
 | `key.round` | 0…1 | 0.9 | How much its outline rounds it: near an outline facing the light lighter, near one facing away darker. |
+| `key.cel` | 0…1 | 0 | How far its shading falls into flat bands, as cel painting does, rather than grading smoothly. |
+| `cast.strength` | 0…1 | 0 | Shadows the figure's parts cast on one another, moving with the light. Only with a key light and a light atlas (§7). |
+| `cast.reach` | 0.005…0.1 | 0.02 | How far a shadow reaches, as a share of the canvas height. |
+| `cast.rise` | 0…0.5 | 0.1 | How fast the light climbs away from the surface: higher keeps shadows close to what casts them. |
+| `cast.hair` | 0…1 | 0 | The hair's shadow on the skin under it, drawn its own way: the hair's shape moved a little from the light, in one tone, thinning out. |
+| `cast.hairReach` | 0.003…0.06 | 0.011 | How far it is moved, as a share of the canvas height. |
+| `cast.hairColor` | each 0…1 | [0.9, 0.68, 0.7] | What the skin is multiplied by in it. |
 | `rim.strength` | 0…1 | 0 | A rim on the outline on the side toward the light. |
 | `rim.width` | 0.001…0.02 | 0.004 | How far in from the outline the rim reaches, as a share of the canvas height. |
 | `rim.wrap` | 0…1 | 0.3 | How much of the rim goes all round the outline rather than only on the light's side. |
@@ -48,6 +55,8 @@ with the rim at 0.8, 0.008 wide, a little way round (wrap 0.35), and the glow at
 - `lit` and `dramatic` light the figure itself in warm white with a violet shade, gently (key 0.35, shadow 0.45) and
   strongly (0.5, 0.65).
 - `sunset` lights it orange with a blue shade and a warm grade; `stage` lights it cold blue with a cool grade.
+- These four also ask for cast shadows (0.35 over 0.02, rise 0.1) and the hair's shadow (0.8), which show only where
+  the package has a light atlas.
 
 A direction picks among them; a host may pass its own.
 
@@ -70,6 +79,10 @@ it is. Asking with `immediate` takes it at once; either way it is drawn with the
   above 0 now), so a fading layout only dims, and is otherwise taken at once.
 
 Sizes, colours and the direction are eased before the strengths of the same step, from the strengths as they were.
+
+`key.cel` goes as the key's other sizes do. `cast.strength` and `cast.hair` are strengths; `cast.reach` and
+`cast.rise` go by `cast.strength`, `cast.hairReach` and `cast.hairColor` by `cast.hair`. Neither keeps a light on by
+itself: a light with only `cast` is all off.
 
 ## 3. The atmosphere's layout (`figureAtmosphere`)
 
@@ -105,6 +118,10 @@ The figure is drawn as without a light. Its finished frame is then lit, pixel by
 - `place`: the pixel's centre as a share of the canvas width and height, (u, v), y down;
 - `slope`: how the frame's coverage, blurred over about `reach` = 0.022 × the canvas height (in pixels), changes
   across the pixel: (that coverage `reach` to the right − `reach` to the left, `reach` below − `reach` above);
+- `surface`, where the package has a light atlas (§7) and the figure covers the pixel: its `normal` (x, y; y down)
+  and `height` there; `ahead`, the 12 heights met toward the light, the i-th at `cast.reach` × the canvas height ×
+  i / 12 pixels; and `hairAhead`, the heights at half of and all of `cast.hairReach` × the canvas height toward the
+  light (a height is 0 where there is no figure);
 - `toward`: the frame's coverage blurred over about the rim's width, at the point a rim's width (`rim.width` × the
   canvas height, in pixels) from the pixel toward the light;
 - `near`: the same blurred coverage at the pixel;
@@ -125,6 +142,18 @@ With `straight = figure.rgb / figure.a` (0 where `a` is 0):
    max(−t, 0))`, and `straight = lit` where `lit < straight`, otherwise `max(straight, roll(lit))` with
    `roll(x) = x` up to 0.75 and `0.75 + 0.25·(1 − exp(−(x − 0.75) / 0.25))` above: the lit side rolls off toward 1
    rather than clipping, and never comes out darker than it was. Black line work stays black.
+
+   With a `surface`, `t` is found from it instead. With `ramp(a, b, x)` GLSL's `smoothstep`:
+   - `n = (normal.x, normal.y, sqrt(max(0, 1 − |normal|²)) + 0.05)`, `L = (towardX, towardY, 0.7)`,
+     `form = unit((n·L / (|n|·|L|) − 0.7 / |L|) × 1.8)`, `t = unit(across × 0.9 + form × key.round × 0.45)`.
+   - `skin = 1 − ramp(0.66, 0.72, height)`. For i = 1…12 with `f = i / 12` and `h` the i-th of `ahead`:
+     `shade = max(shade, ramp(0.03, 0.09, h − height − cast.rise × f) × (1 − 0.6·f) × (1 − skin × ramp(0.66, 0.72, h)))`;
+     `cast = shade × cast.strength`. So on skin only what stands a little above it casts (a chin, a collar).
+   - `hair = 0.5 × (ramp(0.72, 0.86, hairAhead[0]) + ramp(0.72, 0.86, hairAhead[1])) × skin × cast.hair`.
+
+   Then, surface or not: `band = ramp(0.18, 0.3, t) − ramp(0.18, 0.3, −t)`, `t += (0.8·band − t) × key.cel`, and
+   `t += (min(t, −0.8) − t) × cast` (`cast` and `hair` are 0 without a surface); `lit` and `straight` as above; last,
+   each channel `straight ×= 1 + (cast.hairColor − 1) × hair`.
 3. Rim, while `rim.strength` > 0: `facing = 1 − toward`, `around = clamp(2·(1 − near), 0, 1)`,
    `rim = rim.strength × (facing + (around − facing) × rim.wrap)`; each channel
    `straight = 1 − (1 − straight) × (1 − rim.color × rim)`, a screen, so it never darkens.
@@ -159,9 +188,44 @@ Measured on an Apple M4 (Chrome, canvas 1073×1430): about 0.03 ms of CPU a fram
 atmosphere. GPU time a frame, more than with no light: about 1 ms for a rim and glow, about 2 ms with the key light
 too, about 2.3 ms with the atmosphere's 30 spots (timer queries and synchronised frames, noisy).
 
+With a light atlas and a key light, the figure is first drawn once more, before its colours, exactly as ever but
+from the light atlas in place of the atlas, with no layer tint and without layers that carry a texture of their own;
+that frame is kept (resolved, four mip levels) as the figure's surface, and the light pass reads it: `surface` at the
+pixel unfiltered, `ahead` at mip level `(0.5 + 2.5·f) × (1 − skin)`, `hairAhead` at level 2.5. Its normals are as the
+layers lie at rest: a layer's turning does not turn them. A modelled arm has no surface of its own yet.
+
+Measured as above with the key light, cast shadows and a light atlas: about 5 to 7 ms more a frame than with no
+light, in synchronised frames while other work ran (not yet measured alone).
+
 ## 6. Ports
 
 A port resolves, eases and lays out exactly as above (the conformance cases to within 1e−6) and draws §4 in its own
 shader (to within 1/255 of the cases' `lit`). How it blurs coverage is its own, so long as the blur reaches about the
 rim's width, the glow's radius and the key's `reach`. On a display that adds light to the room, where black is clear, a port may leave
 the glow and the atmosphere out; the key, the rim and the grade still apply.
+
+## 7. The light atlas (`makeFigureLightAtlas`)
+
+A package may carry a light atlas beside its atlas: an image of the same size and layout, RGBA, not premultiplied.
+Red and green hold the surface normal's x and y at the texel (128 is none; x right, y down, as the layer lies at
+rest), blue its height (0 the back, 255 the front), alpha the layer's own alpha where it is solid and 0 elsewhere. A
+host hands it to the player (`loadLightAtlas`, `setLightAtlas`); a package swapped in starts without one. Without one
+the light is as §4 has it without a `surface`.
+
+`makeFigureLightAtlas(pixels, width, height, layers)` makes it from the atlas's own texels and each layer's
+rectangle, role and `depth`, with no other input, so every tool makes the same one:
+
+- A layer whose role begins `mouth`, `nose`, `eye`, `iri`, `maniac`, `lovestruck`, `anger`, `speechless` or `accent`
+  is left clear: the light sees the surface behind a feature or an effect.
+- A texel is solid where its alpha is at least 128. What a layer paints more thinly (a shadow it lays on the skin
+  under it, a glow) has no surface.
+- The solid alpha (alpha / 255 where solid, else 0), with 48 texels of clear margin, is box-blurred twice at each of
+  the radii 3, 9 and 22 texels, weights 0.25, 0.35, 0.4 (a face: 24 and 44, weights 0.4 and 0.6). `rounding` is the
+  weighted sum of the blurs; the slope is the weighted sum of `radius × (blur one texel on − one texel back)`, each
+  way.
+- `normal.xy = −slope × 0.9` (a face: × 0.25), its length held to 0.92;
+  `height = min(1, clamp((depth − 0.5) / 0.8, 0, 1) × 0.85 + 0.03 × rounding)`. The rounding stays under what casts a
+  shadow, so a layer never shades itself; front hair (depth 1.28) lands in the hair's heights, a face (1) in skin's.
+- Each channel is written as `floor(value × 255 + d)` with `d` a fixed hash of the texel and channel in 0…1, so
+  eight bits band less; normals as `normal × 0.5 + 0.5`.
+
