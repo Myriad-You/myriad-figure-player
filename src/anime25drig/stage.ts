@@ -443,8 +443,8 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
   }
 
   /**
-   * Lights the figure (docs/light.md): a rim on the outline toward the light, a faint glow, a grade and an atmosphere
-   * behind her, each only as asked; null is none, as it is until asked. The light eases from the one drawn now as the
+   * Lights the figure (docs/light.md): a key light across the figure itself, a rim on the outline toward the light, a
+   * faint glow, a grade and an atmosphere behind her, each only as asked; null is none, as it is until asked. The light eases from the one drawn now as the
    * stage ticks, over about a second; `immediate` takes it at once. Either is drawn with the next tick or redraw. With
    * none asked for, nothing of it is compiled or drawn.
    */

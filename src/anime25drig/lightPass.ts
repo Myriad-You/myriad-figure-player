@@ -84,7 +84,8 @@ void main() {
   if (u_key.x > 0.0 || u_key.y > 0.0) {
     vec2 o = u_key_reach.x / u_size;
     float lod = u_key_reach.y;
-    // One sample each way: at this level each texel is already the coverage blurred over about the reach.
+    // One sample each way: at this level a texel is about half the reach, and filtering between texels blurs it over
+    // about the reach.
     vec2 slope = vec2(textureLod(u_frame, uv + vec2(o.x, 0.0), lod).a - textureLod(u_frame, uv - vec2(o.x, 0.0), lod).a,
       textureLod(u_frame, uv + vec2(0.0, o.y), lod).a - textureLod(u_frame, uv - vec2(0.0, o.y), lod).a);
     float across = clamp(dot(uv - 0.5, u_toward) * u_key.z, -1.0, 1.0);

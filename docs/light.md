@@ -7,7 +7,7 @@ every port checks itself against.
 
 ## 1. What is asked for (`FigureLight`)
 
-Every part is optional. A part left out, or at strength 0, is not drawn.
+Every part is optional. A part left out, or at strength 0 (for the key, `strength` and `shadow` both 0), is not drawn.
 
 | Field | Range | Default | Meaning |
 |---|---|---|---|
