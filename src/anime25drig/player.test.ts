@@ -160,10 +160,25 @@ test('symbol artwork replaces both open and closed eyes without stacking', () =>
   const layer = (
     fade: 'eyeOpen' | 'eyeClose' | 'eyeDizzy' | 'eyeSqueeze' | 'eyeCry',
   ) => ({ fade, side: 'L' }) as never
+  // Swapped in while her eye is shut: her open eye and the drawn one are
+  // never seen together; the closed lid gives way to the drawn eye.
+  for (const fade of ['eyeDizzy', 'eyeSqueeze', 'eyeCry'] as const) {
+    for (let step = 0; step <= 20; step++) {
+      const partway = { ...IDENTITY_DRIVER, [fade]: step / 20 }
+      assert.equal(
+        fadeOpacity(layer(fade), partway) * fadeOpacity(layer('eyeOpen'), partway),
+        0,
+        `${fade} at ${step / 20}`,
+      )
+    }
+  }
+  const shutting = { ...IDENTITY_DRIVER, eyeDizzy: 0.3 }
+  assert.equal(fadeOpacity(layer('eyeDizzy'), shutting), 0)
+  assert.ok(fadeOpacity(layer('eyeOpen'), shutting) < 1)
   const half = { ...IDENTITY_DRIVER, eyeDizzy: 0.5 }
-  assert.ok(Math.abs(fadeOpacity(layer('eyeDizzy'), half) - 0.5) < 1e-12)
-  assert.ok(Math.abs(fadeOpacity(layer('eyeOpen'), half) - 0.5) < 1e-12)
-  assert.equal(fadeOpacity(layer('eyeClose'), half), 0)
+  assert.equal(fadeOpacity(layer('eyeOpen'), half), 0)
+  assert.ok(fadeOpacity(layer('eyeDizzy'), half) > 0)
+  assert.ok(fadeOpacity(layer('eyeClose'), half) > 0)
 
   const dizzy = { ...IDENTITY_DRIVER, eyeDizzy: 1 }
   assert.equal(fadeOpacity(layer('eyeDizzy'), dizzy), 1)

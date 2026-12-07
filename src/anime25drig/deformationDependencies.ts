@@ -36,6 +36,10 @@ const EYE_DRIVER_KEYS = [
   'browTiltR',
   'browTilt',
   'eyeCry',
+  // A drawn eye taking hers shuts her own (eyeTakeover).
+  'eyeDizzy',
+  'eyeSqueeze',
+  'silly',
 ] as const satisfies readonly (keyof Anime25DDriver)[]
 
 const MOUTH_DRIVER_KEYS = [

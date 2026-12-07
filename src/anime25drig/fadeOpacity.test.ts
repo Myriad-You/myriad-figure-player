@@ -64,9 +64,17 @@ test('vacant-stare artwork owns both eyes and the mouth while it is up', () => {
   assert.equal(fadeOpacity(mouth('mouthOpen'), silly), 0)
   assert.equal(fadeOpacity(mouth('mouthClose'), silly), 0)
 
+  // On the way in her own eye shuts before the drawn one shows: never both.
+  for (let step = 0; step <= 20; step++) {
+    const partway = { ...IDENTITY_DRIVER, silly: step / 20 }
+    assert.equal(
+      fadeOpacity(eye('eyeSilly'), partway) * fadeOpacity(eye('eyeOpen'), partway),
+      0,
+    )
+  }
   const half = { ...IDENTITY_DRIVER, silly: 0.5 }
-  assert.ok(Math.abs(fadeOpacity(eye('eyeSilly'), half) - 0.5) < 1e-12)
-  assert.ok(Math.abs(fadeOpacity(eye('eyeOpen'), half) - 0.5) < 1e-12)
+  assert.equal(fadeOpacity(eye('eyeOpen'), half), 0)
+  assert.ok(fadeOpacity(eye('eyeSilly'), half) > 0)
 
   assert.equal(fadeOpacity(mouth('mouthSilly'), silly, undefined, 0), 0)
   assert.equal(fadeOpacity(mouth('mouthOpen'), silly, undefined, 0), 1)

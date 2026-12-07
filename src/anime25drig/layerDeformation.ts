@@ -1,6 +1,8 @@
 import type { Anime25DDriver } from './driver'
+import type { Anime25DEyeTakeoverDriver } from './eyeTakeover'
 import type { KeyedGaze } from './keyedGaze'
 import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from './types'
+import { eyeTakeover, eyeTakeoverOpenLimit } from './eyeTakeover'
 import { GAZE_REACH_X, GAZE_REACH_Y } from './keyedGaze'
 
 export type Anime25DEyeFeatureKind =
@@ -28,7 +30,9 @@ export type Anime25DEyeFeatureExpression = Pick<
   | 'irisScale'
   | 'eyeSmile'
   | 'eyeWide'
->
+> &
+  // A drawn eye taking hers shuts her own first (eyeTakeover).
+  Partial<Anime25DEyeTakeoverDriver>
 
 export interface Anime25DEyeFeatureInput {
   kind: Anime25DEyeFeatureKind
@@ -102,7 +106,10 @@ export function deformAnime25DEyeFeaturePoint(
   irisRebound?: Readonly<Anime25DIrisReboundFrame>,
 ): void {
   const { expression } = input
-  const eyeOpen = input.side === 'L' ? expression.lidL : expression.lidR
+  const eyeOpen = Math.min(
+    input.side === 'L' ? expression.lidL : expression.lidR,
+    eyeTakeoverOpenLimit(eyeTakeover(expression)),
+  )
   if (input.kind === 'eye-close') {
     const eye = input.eye!
     const scale =

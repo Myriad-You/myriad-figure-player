@@ -3,6 +3,7 @@ import type { Anime25DEyeAnchor } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IDENTITY_DRIVER } from './driver'
+import { eyeTakeover, eyeTakeoverOpenLimit, eyeTakeoverShown } from './eyeTakeover'
 import { deformAnime25DEyeFeaturePoint } from './layerDeformation'
 
 const EYE: Anime25DEyeAnchor = {
@@ -62,4 +63,22 @@ test('the lid stays in order from the middle line down: nothing folds over', () 
       previous = point.y
     }
   }
+})
+
+test('a drawn eye shuts hers before it shows, and lets it open again after', () => {
+  assert.equal(eyeTakeover({}), 0)
+  assert.equal(eyeTakeover({ eyeDizzy: 0.2, eyeCry: 0.6, eyeSqueeze: 0.1, silly: 0.3 }), 0.6)
+  assert.equal(eyeTakeoverOpenLimit(0), 1)
+  assert.equal(eyeTakeoverOpenLimit(0.4), 0)
+  assert.equal(eyeTakeoverShown(0.4), 0)
+  assert.equal(eyeTakeoverShown(1), 1)
+  // Silly eyes give way to a maniac face, which keeps her own: she is not left shut.
+  assert.equal(eyeTakeover({ silly: 1, maniac: 1 }), 0)
+  assert.equal(eyeTakeoverOpenLimit(eyeTakeover({ silly: 1, maniac: 1 })), 1)
+  // Her lid follows the drawn eye's coming in: a shut eye deforms to its closing line.
+  const open = { x: 150, y: 110 }
+  deformAnime25DEyeFeaturePoint(open, lid({}))
+  const shut = { x: 150, y: 110 }
+  deformAnime25DEyeFeaturePoint(shut, lid({ eyeSqueeze: 0.5 }))
+  assert.ok(shut.y > open.y + 20)
 })
