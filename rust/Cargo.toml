@@ -1,0 +1,26 @@
+[package]
+name = "myriad-figure-player"
+version = "0.1.0"
+description = "The render layer of Myriad's 2.5D figure in Rust: a rig package moved frame by frame from a driver and drawn with wgpu."
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/Myriad-You/myriad-figure-player"
+publish = false
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+unicode-normalization = "0.1"
+# Vulkan on the headset; GLES as the fallback; Metal on a Mac.
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles", "metal"] }
+
+[dev-dependencies]
+pollster = "1"
+
+# The tests draw with Direct3D on Windows (`gpu` in the tests); nothing shipped does.
+[target.'cfg(windows)'.dev-dependencies]
+wgpu = { version = "30", default-features = false, features = ["dx12"] }
+

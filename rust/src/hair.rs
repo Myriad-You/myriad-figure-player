@@ -1,0 +1,621 @@
+//! Her hair swaying (`RigHairPhysics`, `RigHairChain`, `RigHairMotion`, `RigHairSurface`;
+//! upstream `hairPhysics.ts`, `hairChain.ts`, `hairSurface.ts`): each lock the rig draws is a
+//! chain of five links hanging from a root carried with her head; it lags, swings, settles and
+//! drifts in an idle breeze, and hangs back toward the vertical as her head tilts. Each vertex of
+//! a hair layer follows its locks by how near it is to each and how far down it is; the surface
+//! then keeps every edge from stretching more than a quarter and every triangle from folding.
+
+use std::f64::consts::PI;
+
+use crate::mesh::Mesh;
+use crate::package::{Playback, ShellProfile, Strand};
+use crate::shell::{self, Mode, clamp};
+
+const LINKS: usize = 5;
+
+/// A chain's character (`RigHairChain.Tuning`).
+#[derive(Debug, Clone, Copy)]
+struct Tuning {
+    omega: f64,
+    damping: f64,
+    carry: f64,
+    tip_stiffness: f64,
+    drag: f64,
+    hang: f64,
+    limit: f64,
+}
+
+/// A bang swings at most 30°, rear hair 45°.
+const FRONT: Tuning = Tuning { omega: 24.0, damping: 0.7, carry: 0.8, tip_stiffness: 0.8, drag: 10.0, hang: 0.0, limit: 0.52 };
+const REAR: Tuning = Tuning { omega: 12.0, damping: 0.9, carry: 0.55, tip_stiffness: 0.6, drag: 3.0, hang: 0.0, limit: 0.79 };
+
+/// A fixed-length particle ribbon (`RigHairChain`).
+#[derive(Debug, Clone)]
+struct Chain {
+    link_length: f64,
+    rest: [f64; 2],
+    x: [f64; LINKS + 1],
+    y: [f64; LINKS + 1],
+    vx: [f64; LINKS + 1],
+    vy: [f64; LINKS + 1],
+    offset: [[f32; 2]; LINKS + 1],
+    /// Each link's turn from the way the lock hangs, as of the last step.
+    turns: [f64; LINKS],
+    settled: bool,
+}
+
+fn wrap(a: f64) -> f64 {
+    if a > PI {
+        a - 2.0 * PI
+    } else if a < -PI {
+        a + 2.0 * PI
+    } else {
+        a
+    }
+}
+
+impl Chain {
+    fn new(root: [f64; 2], tip: [f64; 2]) -> Chain {
+        let length = (tip[0] - root[0]).hypot(tip[1] - root[1]);
+        let rest = if length > 1e-6 { [(tip[0] - root[0]) / length, (tip[1] - root[1]) / length] } else { [0.0, 1.0] };
+        let zero = [0.0; LINKS + 1];
+        Chain {
+            link_length: if length > 1e-6 { length } else { 1.0 } / LINKS as f64,
+            rest,
+            x: zero,
+            y: zero,
+            vx: zero,
+            vy: zero,
+            offset: [[0.0; 2]; LINKS + 1],
+            turns: [0.0; LINKS],
+            settled: false,
+        }
+    }
+
+    fn reset(&mut self, rx: f64, ry: f64) {
+        for i in 0..=LINKS {
+            self.x[i] = rx + self.rest[0] * self.link_length * i as f64;
+            self.y[i] = ry + self.rest[1] * self.link_length * i as f64;
+            self.vx[i] = 0.0;
+            self.vy[i] = 0.0;
+            self.offset[i] = [0.0; 2];
+        }
+        self.turns = [0.0; LINKS];
+        self.settled = true;
+    }
+
+    fn step(&mut self, rx: f64, ry: f64, t: &Tuning, wind_x: f64, elapsed: f64) {
+        if !rx.is_finite() || !ry.is_finite() {
+            return;
+        }
+        if !self.settled || (rx - self.x[0]).hypot(ry - self.y[0]) > self.link_length * LINKS as f64 * 0.5 {
+            self.reset(rx, ry);
+            // Set where it hangs, it is settled from its first step with time in it (the Mac's
+            // first frame always has some).
+            self.settled = elapsed.is_finite() && elapsed > 0.0;
+            return;
+        }
+        if !(elapsed.is_finite() && elapsed > 0.0) {
+            return;
+        }
+        let bounded = elapsed.min(0.05);
+        let steps = crate::shell::steps(bounded, 240.0);
+        let h = bounded / steps as f64;
+        // The lock hangs along its drawn direction turned by the hang.
+        let (hs, hc) = t.hang.sin_cos();
+        let (rest_x, rest_y) = if t.hang != 0.0 && !t.hang.is_nan() {
+            (self.rest[0] * hc - self.rest[1] * hs, self.rest[0] * hs + self.rest[1] * hc)
+        } else {
+            (self.rest[0], self.rest[1])
+        };
+        let (omega, carry) = (t.omega.max(0.0), t.carry.clamp(0.0, 1.0));
+        let (start_x, start_y) = (self.x[0], self.y[0]);
+        for step in 1..=steps {
+            let s = step as f64 / steps as f64;
+            let (next_x, next_y) = (start_x + (rx - start_x) * s, start_y + (ry - start_y) * s);
+            self.vx[0] = (next_x - self.x[0]) / h;
+            self.vy[0] = (next_y - self.y[0]) / h;
+            self.x[0] = next_x;
+            self.y[0] = next_y;
+            let (mut parent_x, mut parent_y) = (rest_x, rest_y);
+            for i in 1..=LINKS {
+                let share = (i - 1) as f64 / (LINKS - 1) as f64;
+                let stiffness = omega * omega * (1.0 + (t.tip_stiffness - 1.0) * share);
+                let damping = 2.0 * t.damping * stiffness.max(0.0).sqrt();
+                let turn = wrap(parent_y.atan2(parent_x) - rest_y.atan2(rest_x)) * carry;
+                let (ts, tc) = turn.sin_cos();
+                let (want_x, want_y) = (rest_x * tc - rest_y * ts, rest_x * ts + rest_y * tc);
+                let (target_x, target_y) = (self.x[i - 1] + want_x * self.link_length, self.y[i - 1] + want_y * self.link_length);
+                let ax = stiffness * (target_x - self.x[i]) - damping * (self.vx[i] - self.vx[i - 1]) - t.drag * (self.vx[i] - self.vx[0]) + wind_x * (i as f64 / LINKS as f64);
+                let ay = stiffness * (target_y - self.y[i]) - damping * (self.vy[i] - self.vy[i - 1]) - t.drag * (self.vy[i] - self.vy[0]);
+                let (before_x, before_y) = (self.x[i], self.y[i]);
+                self.vx[i] += ax * h;
+                self.vy[i] += ay * h;
+                let (mut nx, mut ny) = (before_x + self.vx[i] * h, before_y + self.vy[i] * h);
+                let (dx, dy) = (nx - self.x[i - 1], ny - self.y[i - 1]);
+                let distance = dx.hypot(dy);
+                if distance > 1e-9 {
+                    // The link keeps its length, and swings no further than the limit.
+                    let (mut ux, mut uy) = (dx / distance, dy / distance);
+                    let swing = (rest_x * uy - rest_y * ux).atan2(rest_x * ux + rest_y * uy);
+                    if t.limit < PI && swing.abs() > t.limit {
+                        let (hs, hc) = (swing.signum() * t.limit).sin_cos();
+                        (ux, uy) = (rest_x * hc - rest_y * hs, rest_x * hs + rest_y * hc);
+                    }
+                    nx = self.x[i - 1] + ux * self.link_length;
+                    ny = self.y[i - 1] + uy * self.link_length;
+                } else {
+                    nx = self.x[i - 1] + want_x * self.link_length;
+                    ny = self.y[i - 1] + want_y * self.link_length;
+                }
+                self.vx[i] = (nx - before_x) / h;
+                self.vy[i] = (ny - before_y) / h;
+                self.x[i] = nx;
+                self.y[i] = ny;
+                parent_x = (nx - self.x[i - 1]) / self.link_length;
+                parent_y = (ny - self.y[i - 1]) / self.link_length;
+            }
+        }
+        let mut finite = true;
+        for i in 0..=LINKS {
+            // Offsets are from the lock as drawn, carried rigidly: its hang shows.
+            let ox = self.x[i] - (self.x[0] + self.rest[0] * self.link_length * i as f64);
+            let oy = self.y[i] - (self.y[0] + self.rest[1] * self.link_length * i as f64);
+            finite &= ox.is_finite() && oy.is_finite();
+            self.offset[i] = [ox as f32, oy as f32];
+        }
+        if !finite {
+            self.reset(rx, ry);
+            return;
+        }
+        self.turns = std::array::from_fn(|link| self.link_turn(link));
+    }
+
+    /// How fast the tip moves against the root, in canvas pixels per second (`RigHairChain.swing`).
+    fn swing(&self) -> f64 {
+        let speed = (self.vx[LINKS] - self.vx[0]).hypot(self.vy[LINKS] - self.vy[0]);
+        if speed.is_finite() { speed } else { 0.0 }
+    }
+
+    fn offset(&self, along: f64) -> [f64; 2] {
+        let position = along.clamp(0.0, 1.0) * LINKS as f64;
+        let i = (position.floor() as usize).min(LINKS - 1);
+        let t = position - i as f64;
+        let (a, b) = (self.offset[i], self.offset[i + 1]);
+        [a[0] as f64 + (b[0] as f64 - a[0] as f64) * t, a[1] as f64 + (b[1] as f64 - a[1] as f64) * t]
+    }
+
+    fn turn(&self, along: f64) -> f64 {
+        let position = along.clamp(0.0, 1.0) * LINKS as f64 - 0.5;
+        let first = (position.floor().max(0.0) as usize).min(LINKS - 1);
+        let second = (first + 1).min(LINKS - 1);
+        let t = (position - first as f64).clamp(0.0, 1.0);
+        let turn = self.turns[first];
+        turn + wrap(self.turns[second] - turn) * t
+    }
+
+    fn link_turn(&self, link: usize) -> f64 {
+        let (dx, dy) = (self.x[link + 1] - self.x[link], self.y[link + 1] - self.y[link]);
+        if dx == 0.0 && dy == 0.0 { 0.0 } else { wrap(dy.atan2(dx) - self.rest[1].atan2(self.rest[0])) }
+    }
+}
+
+/// One lock (`RigHairPhysics.Spring`), rooted where its layer's mesh is at its root.
+#[derive(Debug, Clone)]
+struct Lock {
+    root: [f64; 2],
+    chain: Chain,
+    phase: f64,
+    length_ratio: f64,
+    amplitude: f64,
+    stiffness: f64,
+    frequency: f64,
+    damping_ratio: f64,
+    /// The three vertices around the root and their weights.
+    anchor: [(usize, f64); 3],
+}
+
+/// `RigHairPhysics.hangShare`: how much of a tilt a lock hangs back from. Bangs go round with the
+/// head; a lock longer than the face hangs free.
+fn hang_share(length_ratio: f64, front: bool) -> f64 {
+    let t = clamp((length_ratio - 0.5) / (1.3 - 0.5), 0.0, 1.0);
+    (if front { 0.5 } else { 0.7 }) * t * t * (3.0 - 2.0 * t)
+}
+
+/// One hair layer's locks and how its vertices follow them.
+#[derive(Debug, Clone)]
+struct Layer {
+    range: std::ops::Range<usize>,
+    front: bool,
+    locks: Vec<Lock>,
+    /// Per vertex per lock, already times the lock's amplitude.
+    weights: Vec<f32>,
+    along: Vec<f32>,
+    pins: Option<Vec<f32>>,
+    /// A fringe's vertices' shares of its left, middle and right (`bangWeights`), which `bangL`,
+    /// `bangC` and `bangR` push across.
+    bangs: Option<Vec<[f32; 3]>>,
+    /// The surface: each edge (local indices) with its longest, each triangle, each vertex's give.
+    edges: Vec<[u32; 2]>,
+    triangles: Vec<[u32; 3]>,
+    mobility: Vec<f32>,
+}
+
+/// Her hair's motion, for every layer with locks.
+#[derive(Debug, Clone)]
+pub struct Hair {
+    layers: Vec<Layer>,
+}
+
+/// What a frame's hair reads.
+pub struct HairFrame {
+    pub t: f64,
+    pub elapsed: f64,
+    pub face_scale: f64,
+    /// The head's tilt in the picture, radians: gravity turns back from it.
+    pub tilt: f64,
+    /// Her body's roll, radians (`bodyRoll`): each lock's offset is turned back by it.
+    pub roll: f64,
+    pub activation: f64,
+    /// How far her fringe and the rest of her hair sway (`fhAmp`; `physAmp`, whose rest is 0.5),
+    /// and how soft their tips are (`fhSoft`, `soft`): `[front, rear]`.
+    pub amplitude: [f64; 2],
+    pub softness: [f64; 2],
+    /// Idle, a breeze stirs it (the Mac's `idle`).
+    pub idle: bool,
+    /// How far her fringe's left, middle and right are pushed across (`bangL`, `bangC`, `bangR`).
+    pub bangs: [f64; 3],
+}
+
+impl Hair {
+    /// The first lock's weight on each vertex of her first layer of locks.
+    #[cfg(test)]
+    pub(crate) fn first_weights(&self) -> Vec<f32> {
+        let layer = &self.layers[0];
+        layer.weights.iter().step_by(layer.locks.len()).copied().collect()
+    }
+
+    /// The fastest any lock swings against its root, in canvas pixels per second
+    /// (`RigSceneMotion.hairSwing`): her player draws more often while it is fast.
+    pub(crate) fn swing(&self) -> f64 {
+        self.layers.iter().flat_map(|l| &l.locks).map(|lock| lock.chain.swing()).fold(0.0, f64::max)
+    }
+
+    pub fn new(playback: &Playback, mesh: &Mesh) -> Hair {
+        let face = &playback.anchors.face;
+        let shell = playback.shell_profile.as_ref();
+        let mut layers = Vec::new();
+        for (index, layer) in playback.layers.iter().enumerate() {
+            let (Some(range), [cols, rows]) = (mesh.ranges[index].clone(), mesh.grids[index]) else { continue };
+            if layer.strands.is_empty() || layer.phys.as_deref() != Some("hair") {
+                continue;
+            }
+            let rest = &mesh.rest[range.clone()];
+            let front = layer.role == "front-hair";
+            layers.push(hair_layer(layer, rest, range, [cols, rows], front, face, shell));
+        }
+        Hair { layers }
+    }
+
+    /// Whether `range` is a hair layer's.
+    pub(crate) fn holds(&self, range: &std::ops::Range<usize>) -> bool {
+        self.layers.iter().any(|l| l.range == *range)
+    }
+
+    /// Steps every lock from where the layer's mesh now holds its root (`base`, before the hair),
+    /// carried into the picture by `support` (her body's roll and lift, which her drawing takes
+    /// after): its root goes where it is seen, so a lock lags her body as it rolls and rises.
+    pub(crate) fn step(&mut self, base: &[[f32; 2]], rest: &[[f32; 2]], f: &HairFrame, support: impl Fn([f64; 2]) -> [f64; 2]) {
+        for layer in &mut self.layers {
+            let tuning = if layer.front { FRONT } else { REAR };
+            for lock in &mut layer.locks {
+                let (mut x, mut y) = (lock.root[0], lock.root[1]);
+                for &(v, w) in &lock.anchor {
+                    let v = layer.range.start + v;
+                    x += (base[v][0] as f64 - rest[v][0] as f64) * w;
+                    y += (base[v][1] as f64 - rest[v][1] as f64) * w;
+                }
+                let [x, y] = support([x, y]);
+                let wind = if f.idle { 1.8 * (f.t * 0.8 + lock.phase).sin() + (f.t * 1.9 + lock.phase * 2.3).sin() } else { 0.0 };
+                let t = Tuning {
+                    omega: tuning.omega * lock.stiffness.sqrt() * lock.frequency,
+                    damping: tuning.damping * lock.damping_ratio,
+                    tip_stiffness: tuning.tip_stiffness / (1.0 + 0.3 * f.softness[if layer.front { 0 } else { 1 }].max(0.0)),
+                    hang: -f.tilt * hang_share(lock.length_ratio, layer.front),
+                    ..tuning
+                };
+                let wind_x = wind * if layer.front { 0.2 } else { 0.4 } * f.face_scale * t.omega * t.omega;
+                lock.chain.step(x, y, &t, wind_x, f.elapsed);
+            }
+        }
+    }
+
+    /// Moves each hair vertex by its locks (`RigSecondaryDeformation.hair`), then holds the surface
+    /// together (`RigHairSurface.constrain`) around `base`, where the vertices were before.
+    pub fn apply(&self, out: &mut [[f32; 2]], rest: &[[f32; 2]], base: &[[f32; 2]], f: &HairFrame) {
+        for layer in &self.layers {
+            let n = layer.locks.len();
+            for (local, v) in layer.range.clone().enumerate() {
+                let along = layer.along[local] as f64;
+                let pin = layer.pins.as_ref().map_or(0.0, |p| p[local] as f64) * f.activation;
+                let (mut x, mut y) = (0.0, 0.0);
+                for (j, lock) in layer.locks.iter().enumerate() {
+                    let w = layer.weights[local * n + j] as f64 / lock.amplitude;
+                    if w < 0.001 {
+                        continue;
+                    }
+                    let o = lock.chain.offset(along);
+                    x += w * o[0];
+                    y += w * o[1];
+                    let reach = 0.15 * lock.chain.link_length * LINKS as f64;
+                    let across = (rest[v][0] as f64 - lock.root[0]).clamp(-reach, reach);
+                    let turn = lock.chain.turn(along);
+                    x += w * across * (turn.cos() - 1.0);
+                    y += w * across * turn.sin();
+                }
+                let scale = f.amplitude[if layer.front { 0 } else { 1 }] * (1.0 - pin);
+                let (s, c) = f.roll.sin_cos();
+                // Her fringe pushed across, more toward its tips (`RigSecondaryDeformation.hair`).
+                if let Some(bangs) = &layer.bangs {
+                    let b = bangs[local].map(f64::from);
+                    out[v][0] = (out[v][0] as f64 + (f.bangs[0] * b[0] + f.bangs[1] * b[1] + f.bangs[2] * b[2]) * along.powf(1.4) * 22.0 * f.face_scale * (1.0 - pin)) as f32;
+                }
+                out[v][0] = (out[v][0] as f64 + (x * c + y * s) * scale) as f32;
+                out[v][1] = (out[v][1] as f64 + (-x * s + y * c) * scale) as f32;
+            }
+            constrain(layer, &mut out[layer.range.clone()], &base[layer.range.clone()]);
+        }
+    }
+}
+
+fn hair_layer(
+    layer: &crate::package::Layer,
+    rest: &[[f32; 2]],
+    range: std::ops::Range<usize>,
+    [cols, rows]: [usize; 2],
+    front: bool,
+    face: &crate::package::Span,
+    shell: Option<&ShellProfile>,
+) -> Layer {
+    let (face_top, face_bottom) = (face.y0 as f64, face.y1 as f64);
+    let strands: &[Strand] = &layer.strands;
+    let count = strands.len();
+    let spacing = if count > 1 {
+        let mut gaps: Vec<f64> = strands.windows(2).map(|w| w[1].x - w[0].x).collect();
+        gaps.sort_by(f64::total_cmp);
+        gaps[gaps.len() >> 1]
+    } else {
+        120.0
+    };
+    let sigma = spacing * 0.6;
+    let reference = (face_bottom - face_top).max(1.0);
+    // `RigHairPhysics.dynamics`: a longer lock swings wider and slower.
+    let dynamics: Vec<(f64, f64)> = strands
+        .iter()
+        .map(|s| {
+            let length = s.tip_y - s.root_y;
+            if !(length.is_finite() && length > 0.0) {
+                return (1.0, 1.0);
+            }
+            let ratio = (length / reference).clamp(0.5, 2.5);
+            (ratio, 1.0 / ratio)
+        })
+        .collect();
+    // A lock left with one strand longer than her face is a side lock; bangs cut into it hold no
+    // strand of their own. Hair further than about a strand's spacing from that strand goes with
+    // her head instead of swinging and hanging with the side lock (`bindHair`).
+    let side_lock = front && count == 1 && dynamics[0].0 > 1.0;
+    let (mut weights, mut along) = (vec![0.0f32; rest.len() * count], vec![0.0f32; rest.len()]);
+    for (v, p) in rest.iter().enumerate() {
+        let (x, y) = (p[0] as f64, p[1] as f64);
+        let mut total = 0.0;
+        for (j, s) in strands.iter().enumerate() {
+            let w = (-((x - s.x) / sigma).powi(2)).exp();
+            weights[v * count + j] = w as f32;
+            total += w;
+        }
+        let (mut root, mut tip) = (0.0, 0.0);
+        let reach = if side_lock { total.min(1.0) } else { 1.0 };
+        if total > 1e-6 {
+            for (j, s) in strands.iter().enumerate() {
+                let w = weights[v * count + j] as f64 / total;
+                root += w * s.root_y;
+                tip += w * s.tip_y;
+                weights[v * count + j] = (w * reach * dynamics[j].0) as f32;
+            }
+        } else {
+            weights[v * count] = if side_lock { 0.0 } else { dynamics[0].0 as f32 };
+            (root, tip) = (strands[0].root_y, strands[0].tip_y);
+        }
+        along[v] = clamp((y - root) / (tip - root).max(1.0), 0.0, 1.0) as f32;
+    }
+    if !weights.iter().chain(&along).all(|w| w.is_finite()) {
+        weights.iter_mut().for_each(|w| *w = 0.0);
+    }
+    // `RigHairPhysics.lockCharacter`: front-hair-N detunes by its number; a tuft above the face is quicker.
+    let (frequency, damping_ratio) = if front {
+        let detune = layer
+            .name
+            .strip_prefix("front-hair-")
+            .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|d| d.parse::<f64>().ok())
+            .map_or(1.0, |n| 1.0 + 0.12 * (2.0 * (n * 0.618_033_988_7).fract() - 1.0));
+        let tuft = ((layer.y + layer.h) as f64) < face_top + (face_bottom - face_top) * 0.1;
+        (detune * if tuft { 1.5 } else { 1.0 }, if tuft { 0.8 } else { 1.0 })
+    } else {
+        (1.0, 1.0)
+    };
+    // Rear hair: a pair of twin tails swings from its ties, looser than hair from the crown.
+    let tied = if front { vec![None; count] } else { rear_strand_characters(strands, face) };
+    let locks = strands
+        .iter()
+        .enumerate()
+        .map(|(j, s)| Lock {
+            root: [s.x, s.root_y],
+            chain: Chain::new([s.x, s.root_y], [s.x, s.tip_y.max(s.root_y + 1.0)]),
+            phase: j as f64 * 1.37 + layer.z as f64,
+            length_ratio: dynamics[j].0,
+            amplitude: dynamics[j].0,
+            stiffness: dynamics[j].1,
+            frequency: tied[j].map_or(frequency, |t| t.0),
+            damping_ratio: tied[j].map_or(damping_ratio, |t| t.1),
+            anchor: anchor(rest, cols, rows, s.x, s.root_y),
+        })
+        .collect();
+    let pins = shell.filter(|_| front && Mode::for_layer(layer.group.as_deref(), &layer.role) == Some(Mode::FrontHair)).and_then(|profile| {
+        let roots: Vec<(f64, f64)> = strands.iter().map(|s| (s.x, s.root_y)).collect();
+        shell::pin_weights(rest, &roots, [layer.w as f64, layer.h as f64], rows, profile)
+    });
+    // Its left, middle and right parted 22% of her face's width either side of its middle.
+    let bangs = front.then(|| {
+        let (cx, half) = (face.center().0 as f64, (face.x1 - face.x0) as f64 * 0.22);
+        rest.iter()
+            .map(|p| {
+                let l = smoothstep((p[0] as f64 - (cx - half)) / 36.0 + 0.5);
+                let r = smoothstep((p[0] as f64 - (cx + half)) / 36.0 + 0.5);
+                [(1.0 - l) as f32, (l * (1.0 - r)) as f32, r as f32]
+            })
+            .collect()
+    });
+    let mobility = along.iter().enumerate().map(|(v, a)| a * (1.0 - pins.as_ref().map_or(0.0, |p| p[v]))).collect();
+    // The mesh's own triangles, and each edge once, in the order the triangles meet them.
+    let mut triangles = Vec::new();
+    let w = cols as u32 + 1;
+    for row in 0..rows as u32 {
+        for col in 0..cols as u32 {
+            let a = row * w + col;
+            triangles.extend([[a, a + 1, a + w], [a + 1, a + w + 1, a + w]]);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut edges = Vec::new();
+    for t in &triangles {
+        for k in 0..3 {
+            let (a, b) = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
+            if seen.insert((a, b)) {
+                edges.push([a, b]);
+            }
+        }
+    }
+    Layer { range, front, locks, weights, along, pins, bangs, edges, triangles, mobility }
+}
+
+/// Twin tails swing from their ties, not from the scalp: looser, and they swing past and back
+/// once before they settle (figure's `TIED_FREQUENCY`, `TIED_DAMPING`).
+const TIED: (f64, f64) = (0.85, 0.4);
+/// A twin tail is rooted beside the face, below this share of its height and above its chin
+/// (`TIED_ROOT_DROP`), with one on the other side rooted within this share of the face's height of
+/// it (`TIED_PAIR_SPREAD`). Hair spreading out below the chin, or a braid on one side, is not.
+const TIED_ROOT_DROP: f64 = 0.3;
+const TIED_PAIR_SPREAD: f64 = 0.25;
+
+/// `rearStrandCharacters` (figure `hairPhysics.ts`, dde13fa): each strand of rear hair's frequency
+/// and damping ratio apart from its length, `None` for hair falling from the crown.
+pub(crate) fn rear_strand_characters(strands: &[Strand], face: &crate::package::Span) -> Vec<Option<(f64, f64)>> {
+    let (x0, x1, y0, y1) = (face.x0 as f64, face.x1 as f64, face.y0 as f64, face.y1 as f64);
+    let height = y1 - y0;
+    let tied = |s: &Strand| (s.x < x0 || s.x > x1) && s.root_y > y0 + height * TIED_ROOT_DROP && s.root_y < y1;
+    let left: Vec<&Strand> = strands.iter().filter(|s| tied(s) && s.x < x0).collect();
+    let right: Vec<&Strand> = strands.iter().filter(|s| tied(s) && s.x > x1).collect();
+    let paired = |s: &Strand| (if s.x < x0 { &right } else { &left }).iter().any(|o| (o.root_y - s.root_y).abs() <= height * TIED_PAIR_SPREAD);
+    strands.iter().map(|s| (tied(s) && paired(s)).then_some(TIED)).collect()
+}
+
+/// The root's triangle in a layer's grid (`RigAttachmentMesh.bind`, the root held inside the
+/// layer) and its weights there, carried on past the triangle to a root outside the layer
+/// (`RigAttachmentMesh.offset`).
+fn anchor(rest: &[[f32; 2]], cols: usize, rows: usize, x: f64, y: f64) -> [(usize, f64); 3] {
+    let (first, last) = (rest[0], rest[rest.len() - 1]);
+    let (x0, y0, x1, y1) = (first[0] as f64, first[1] as f64, last[0] as f64, last[1] as f64);
+    let gx = clamp((x - x0) / (x1 - x0).max(1e-6), 0.0, 1.0) * cols as f64;
+    let gy = clamp((y - y0) / (y1 - y0).max(1e-6), 0.0, 1.0) * rows as f64;
+    let (col, row) = ((gx.floor() as usize).min(cols - 1), (gy.floor() as usize).min(rows - 1));
+    let (u, v) = (gx - col as f64, gy - row as f64);
+    let a = row * (cols + 1) + col;
+    let (b, c, d) = (a + 1, a + cols + 1, a + cols + 2);
+    let held = if u + v <= 1.0 { [(a, 1.0 - u - v), (b, u), (c, v)] } else { [(b, 1.0 - v), (d, u + v - 1.0), (c, 1.0 - u)] };
+    let [p, q, r] = held.map(|(i, _)| [rest[i][0] as f64, rest[i][1] as f64]);
+    let det = (q[1] - r[1]) * (p[0] - r[0]) + (r[0] - q[0]) * (p[1] - r[1]);
+    if det.abs() < 1e-8 {
+        return held;
+    }
+    let wp = ((q[1] - r[1]) * (x - r[0]) + (r[0] - q[0]) * (y - r[1])) / det;
+    let wq = ((r[1] - p[1]) * (x - r[0]) + (p[0] - r[0]) * (y - r[1])) / det;
+    [(held[0].0, wp), (held[1].0, wq), (held[2].0, 1.0 - wp - wq)]
+}
+
+/// `RigHairSurface.constrain`: no edge longer than a quarter past its length now, no triangle
+/// thinner than a fifth of its area now, the roots held.
+fn constrain(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
+    let d = |p: [f32; 2]| [p[0] as f64, p[1] as f64];
+    let area = |p: &[[f32; 2]], [a, b, c]: [u32; 3]| {
+        let (a, b, c) = (d(p[a as usize]), d(p[b as usize]), d(p[c as usize]));
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
+    let longest: Vec<f64> = layer
+        .edges
+        .iter()
+        .map(|&[a, b]| {
+            let (a, b) = (d(base[a as usize]), d(base[b as usize]));
+            (b[0] - a[0]).hypot(b[1] - a[1]) * 1.25
+        })
+        .collect();
+    let mobility = &layer.mobility;
+    for pass in 0..64 {
+        let mut corrected = false;
+        if pass < 32 {
+            for n in 0..layer.edges.len() {
+                let e = if pass % 2 == 1 { layer.edges.len() - 1 - n } else { n };
+                let [a, b] = layer.edges[e];
+                let (a, b) = (a as usize, b as usize);
+                let (pa, pb) = (d(candidate[a]), d(candidate[b]));
+                let delta = [pb[0] - pa[0], pb[1] - pa[1]];
+                let squared = delta[0] * delta[0] + delta[1] * delta[1];
+                let (maximum, wa, wb) = (longest[e], mobility[a] as f64, mobility[b] as f64);
+                if maximum < 1e-6 || squared <= maximum * maximum * 1.00002 || wa + wb <= 1e-12 {
+                    continue;
+                }
+                let length = squared.sqrt();
+                let scale = (length - maximum) / (length * (wa + wb));
+                candidate[a] = [(pa[0] + delta[0] * scale * wa) as f32, (pa[1] + delta[1] * scale * wa) as f32];
+                candidate[b] = [(pb[0] - delta[0] * scale * wb) as f32, (pb[1] - delta[1] * scale * wb) as f32];
+                corrected = true;
+            }
+        }
+        for n in 0..layer.triangles.len() {
+            let t = layer.triangles[if pass % 2 == 1 { layer.triangles.len() - 1 - n } else { n }];
+            let reference = area(base, t);
+            if reference <= 1e-6 {
+                continue;
+            }
+            let deficit = reference * 0.2 - area(candidate, t);
+            if deficit <= reference * 1e-5 {
+                continue;
+            }
+            let [a, b, c] = t.map(|i| i as usize);
+            let (pa, pb, pc) = (d(candidate[a]), d(candidate[b]), d(candidate[c]));
+            let (ax, ay) = (pb[1] - pc[1], pc[0] - pb[0]);
+            let (bx, by) = (pc[1] - pa[1], pa[0] - pc[0]);
+            let (cx, cy) = (pa[1] - pb[1], pb[0] - pa[0]);
+            let (wa, wb, wc) = (mobility[a] as f64, mobility[b] as f64, mobility[c] as f64);
+            let denominator = wa * (ax * ax + ay * ay) + wb * (bx * bx + by * by) + wc * (cx * cx + cy * cy);
+            if denominator <= 1e-12 {
+                continue;
+            }
+            let lambda = deficit / denominator;
+            candidate[a] = [(pa[0] + lambda * wa * ax) as f32, (pa[1] + lambda * wa * ay) as f32];
+            candidate[b] = [(pb[0] + lambda * wb * bx) as f32, (pb[1] + lambda * wb * by) as f32];
+            candidate[c] = [(pc[0] + lambda * wc * cx) as f32, (pc[1] + lambda * wc * cy) as f32];
+            corrected = true;
+        }
+        if !corrected {
+            break;
+        }
+    }
+}
+
+/// Smoothstep on 0…1.
+fn smoothstep(t: f64) -> f64 {
+    let x = t.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}

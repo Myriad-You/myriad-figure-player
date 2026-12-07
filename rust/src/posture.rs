@@ -1,0 +1,164 @@
+//! Her upper body's rise and pitch (`RigBodyLift`, bodyLift.ts): it rises a little with every
+//! breath, with a nod and with raised hands, and leans with a nod, each on a spring; what a
+//! performance directs (`torsoRise`, `torsoPitch`) takes its share of that over. The rise is a
+//! smooth lift anchored at her hips; the pitch turns her chest about a point inside it, in
+//! perspective, so her shoulders come forward or go back.
+
+use crate::driver::{Driver, Key};
+use crate::package::Playback;
+
+/// A spring at 11/s, critically damped (`RigBodyLift.Response`).
+#[derive(Debug, Clone, Copy, Default)]
+struct Response {
+    value: f64,
+    velocity: f64,
+}
+
+impl Response {
+    fn step(&mut self, target: f64, dt: f64) {
+        if !(dt > 0.0 && dt.is_finite() && target.is_finite()) {
+            return;
+        }
+        let d = self.value - target;
+        let k = self.velocity + 11.0 * d;
+        let decay = (-11.0 * dt).exp();
+        self.value = target + (d + k * dt) * decay;
+        self.velocity = (self.velocity - 11.0 * k * dt) * decay;
+    }
+}
+
+/// Her own rise and pitch, apart from what is directed (`RigBodyLift.Motion`).
+#[derive(Debug, Clone, Default)]
+pub struct Posture {
+    lift: Response,
+    pitch: Response,
+}
+
+/// Where her upper body is, as the shader takes it: the lift `(center x, upper y, lower y,
+/// amount)` and the pitch `(shoulder y, scale − 1, shift, 0)` (`pitchCoefficients`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Field {
+    pub lift: [f32; 4],
+    pub pitch: [f32; 4],
+}
+
+impl Posture {
+    /// `stepAutomatic`: a nod lifts and leans her, raised hands lift her, and so does her breath
+    /// (`current` as she shows it, at `t`), while she is `breathing` (idle or voiced).
+    pub(crate) fn step(&mut self, current: &Driver, t: f64, dt: f64, breathing: bool) {
+        let breath = if breathing { crate::chest::breath_residual(t) * 0.7 } else { 0.0 };
+        let lift = current[Key::angleY] as f64 * 0.45 + current[Key::armY] as f64 * 0.2 + breath;
+        self.lift.step(lift.clamp(-1.0, 1.0), dt);
+        self.pitch.step((current[Key::angleY] as f64 * 0.35).clamp(-1.0, 1.0), dt);
+    }
+
+    /// What her nod recruits of her lean, less the share a performance directs (`recruited`).
+    pub(crate) fn recruited(&self, pitch_share: f64) -> f64 {
+        self.pitch.value * (1.0 - pitch_share)
+    }
+
+    /// `field`: her own rise and pitch, less the shares a performance directs (`lift_share`,
+    /// `pitch_share`), with what it directs (`current`'s `bodyLift`, `bodyPitch`) on top.
+    pub fn field(&self, playback: &Playback, current: &Driver, lift_share: f64, pitch_share: f64) -> Field {
+        let a = &playback.anchors;
+        let face = a.face.height() as f64;
+        let (neck, pivot) = (a.neck_bottom as f64, a.body_pivot.y as f64);
+        let span = (pivot - neck).max(1.0);
+        let torso = playback.shell_profile.as_ref().and_then(|s| s.torso.as_ref());
+        let amount = (current[Key::bodyLift] as f64 + self.lift.value * (1.0 - lift_share)).clamp(-1.0, 1.0) * (face * 0.05).min(span * 0.035);
+        // A bust's posture is its shader's 2D correction; a standing figure leans in depth on its
+        // bones (`figurePitch`).
+        let pitch = if a.ground_y.is_some() { 0.0 } else { (current[Key::bodyPitch] as f64 + self.recruited(pitch_share)).clamp(-1.0, 1.0) * 0.18 };
+        // A standing figure's trunk as deep as she turns on it (`figureProfile`).
+        let radius = |t: &crate::package::TorsoProfile| if a.ground_y.is_some() { t.radius_x * crate::torso::FIGURE_TORSO_DEPTH } else { t.radius_z };
+        let depth = torso.filter(|t| t.enabled).map_or(0.0, |t| radius(t).min(span * 0.45));
+        let upper = neck + (face * 0.65).min(span * 0.5);
+        Field { lift: [a.neck_pivot.x, upper as f32, pivot as f32, amount as f32], pitch: pitch_coefficients(neck, pivot, pitch, depth) }
+    }
+}
+
+/// `pitchCoefficients`: worked out once here, the shader takes them as they are; the last is
+/// the pitch itself, which the shader leaves alone and her touch looks at (`RigBodyLift.pitch`).
+fn pitch_coefficients(top: f64, lower: f64, pitch: f64, depth: f64) -> [f32; 4] {
+    let angle = pitch.clamp(-0.18, 0.18);
+    if angle == 0.0 || depth <= 0.0 {
+        return [top as f32, 0.0, 0.0, pitch as f32];
+    }
+    let span = (lower - top).max(1.0);
+    let z = depth.min(span * 0.45);
+    let local_y = -span * 0.55;
+    let (sin, cos) = angle.sin_cos();
+    let rotated_y = local_y * cos - z * sin;
+    let rotated_z = local_y * sin + z * cos;
+    let focal = (span * 6.0).max(z * 12.0);
+    let scale = (focal - z) / (focal - rotated_z);
+    [top as f32, (scale - 1.0) as f32, (rotated_y * scale - local_y) as f32, pitch as f32]
+}
+
+/// `RigBodyLift.project`: where `p` goes as her upper body leans and rises (as `lifted` in
+/// rig.wgsl does it).
+pub fn project(field: &Field, p: [f32; 2]) -> [f32; 2] {
+    let q = project64(field, [p[0] as f64, p[1] as f64]);
+    [q[0] as f32, q[1] as f32]
+}
+
+/// `project` in double, as the Mac works it out on the CPU.
+pub(crate) fn project64(field: &Field, p: [f64; 2]) -> [f64; 2] {
+    let [cx, upper, lower, amount] = field.lift.map(f64::from);
+    let [top, scale, shift, _] = field.pitch.map(f64::from);
+    let mut p = p;
+    if scale != 0.0 || shift != 0.0 {
+        let span = (lower - top).max(1.0);
+        let t = ((lower - p[1]) / span).clamp(0.0, 1.0);
+        let share = t * t * (3.0 - 2.0 * t);
+        p[0] = cx + (p[0] - cx) * (1.0 + scale * share);
+        p[1] += shift * share + if p[1] < top { (p[1] - top) * scale } else { scale * span * t * t * (1.0 - t) };
+    }
+    if amount != 0.0 {
+        let span = (lower - upper).max(1.0);
+        let t = ((lower - p[1]) / span).clamp(0.0, 1.0);
+        let a = amount.clamp(-span * 0.08, span * 0.08);
+        let gradient = a * 6.0 * t * (1.0 - t) / span;
+        p[0] = cx + (p[0] - cx) / (1.0 + gradient).sqrt();
+        p[1] -= a * t * t * (3.0 - 2.0 * t);
+    }
+    p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pitch_turns_her_chest_in_perspective_and_leaves_her_hips() {
+        // The Mac's full pitch, 0.18 rad, about a chest 80 deep, shoulders at 200, hips at 600:
+        // her shoulders go up and in by her chest's turning away (scale ≈ −1.7%, shift ≈ −6.7).
+        let field = Field { lift: [150.0, 300.0, 600.0, 0.0], pitch: pitch_coefficients(200.0, 600.0, 0.18, 80.0) };
+        let [top, scale, shift, _] = field.pitch;
+        assert_eq!(top, 200.0);
+        assert!((scale + 0.0172).abs() < 0.001 && (shift + 6.7).abs() < 0.2, "{scale} {shift}");
+        let shoulder = project(&field, [250.0, 200.0]);
+        assert!(shoulder[1] < 200.0 && shoulder[0] < 250.0, "{shoulder:?}");
+        assert_eq!(project(&field, [250.0, 600.0]), [250.0, 600.0]);
+        // The other way, down and out.
+        let back = Field { pitch: pitch_coefficients(200.0, 600.0, -0.18, 80.0), ..field };
+        let shoulder = project(&back, [250.0, 200.0]);
+        assert!(shoulder[1] > 200.0 && shoulder[0] > 250.0, "{shoulder:?}");
+        // Without a chest's depth (no torso), no pitch drawn, though she is still pitched.
+        assert_eq!(pitch_coefficients(200.0, 600.0, 0.18, 0.0), [200.0, 0.0, 0.0, 0.18]);
+    }
+
+    #[test]
+    fn a_nod_lifts_and_leans_her_on_a_spring() {
+        let mut posture = Posture::default();
+        let mut d = Driver::default();
+        d[Key::angleY] = 0.8;
+        posture.step(&d, 0.0, 1.0 / 60.0, true);
+        let early = (posture.lift.value, posture.pitch.value);
+        for _ in 0..120 {
+            posture.step(&d, 0.0, 1.0 / 60.0, true);
+        }
+        assert!(early.0 < 0.2 && early.1 < 0.2, "{early:?}");
+        assert!((posture.lift.value - 0.36).abs() < 0.01 && (posture.pitch.value - 0.28).abs() < 0.01, "{:?}", (posture.lift.value, posture.pitch.value));
+    }
+}

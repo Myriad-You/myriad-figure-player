@@ -1,0 +1,517 @@
+//! The modelled gesture arm against `myriad-figure`'s own runtime on the same inputs
+//! (`rust/scripts/arm3d-oracle.ts`, run at figure `75339b5`; `fixtures/arm3d-oracle.json`).
+
+use serde_json::Value;
+
+use super::math::V3;
+use super::model::{ArmModel, Bones, Shape};
+use super::motion::{Hang, Motion, Pose, blend_hands, forearm_over, lift_forearm};
+
+fn oracle() -> Value {
+    serde_json::from_str(include_str!("../../fixtures/arm3d-oracle.json")).unwrap()
+}
+
+#[track_caller]
+fn near(a: f64, b: &Value, what: &str) {
+    let b = b.as_f64().unwrap_or_else(|| panic!("{what}: {b}"));
+    assert!((a - b).abs() <= 1e-6 * (1.0 + b.abs()), "{what}: {a} against {b}");
+}
+
+#[track_caller]
+fn near3(a: V3, b: &Value, what: &str) {
+    for (k, x) in a.iter().enumerate() {
+        near(*x, &b[k], what);
+    }
+}
+
+#[track_caller]
+fn near_pose(a: &Pose, b: &Value, what: &str) {
+    near3(a.s, &b["s"], &format!("{what} s"));
+    near3(a.e, &b["e"], &format!("{what} e"));
+    near3(a.w, &b["w"], &format!("{what} w"));
+    for (j, p) in a.hand.iter().enumerate() {
+        near3(*p, &b["hand"][j], &format!("{what} hand {j}"));
+    }
+}
+
+/// The same JSON, numbers compared as numbers (`9.0` is `9`).
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+        _ => a == b,
+    }
+}
+
+pub(super) fn model(oracle: &Value, name: &str) -> ArmModel {
+    let mut m = oracle["models"][name].clone();
+    // (The archive's restReach entries are pairs or null; its outlines may be empty.)
+    if m["palmOutline"].is_null() {
+        m["palmOutline"] = Value::Null;
+    }
+    ArmModel::read(&m).unwrap_or_else(|| panic!("{name} reads"))
+}
+
+#[test]
+fn the_arm_rises_holds_and_comes_down_as_the_webs() {
+    let oracle = oracle();
+    for (name, model_name, wave, side, keep, hang) in [
+        ("bustWave", "bust", true, 0.0, false, false),
+        ("figureChin", "figure", false, -1.0, false, false),
+        ("figureKept", "figure", true, 1.0, true, false),
+        ("bustHung", "bust", false, 0.0, false, true),
+    ] {
+        let shape = Shape::of(&model(&oracle, model_name), 100.0, 50.0);
+        let hung = hang.then(|| Hang {
+            rest: Bones { s: shape.rest.s, e: [shape.rest.e[0] + 20.0, shape.rest.e[1] - 10.0, 5.0], w: [shape.rest.w[0] + 30.0, shape.rest.w[1] - 30.0, 10.0] },
+            upper: 220.0,
+            fore: 270.0,
+        });
+        let mut motion = Motion::new(&shape, wave, side, keep, hung);
+        let anchor = shape.rest.s;
+        let expected = &oracle[name];
+        near_pose(&motion.key_pose(0, anchor), &expected["key0"], &format!("{name} key 0"));
+        near_pose(&motion.key_pose(1, anchor), &expected["key1"], &format!("{name} key 1"));
+        let mut t = 0.0;
+        let mut k = 0;
+        for i in 0..150 {
+            motion.wanted = i < 90;
+            t += 1.0 / 60.0;
+            motion.step(t);
+            if i % 5 != 4 {
+                continue;
+            }
+            let f = &expected["frames"][k];
+            k += 1;
+            let what = format!("{name} frame {i}");
+            let pose = motion.pose(anchor);
+            near_pose(&pose, &f["pose"], &what);
+            near(motion.progress(), &f["progress"], &format!("{what} progress"));
+            near(motion.hand_rest(), &f["handRest"], &format!("{what} hand rest"));
+            near(motion.hand_turned(), &f["handTurned"], &format!("{what} hand turned"));
+            near(motion.hanging(), &f["hanging"], &format!("{what} hanging"));
+            near(motion.lowering(), &f["lowering"], &format!("{what} lowering"));
+            near(motion.upper(), &f["upper"], &format!("{what} upper"));
+            assert_eq!(motion.resting(), f["resting"] == true, "{what} resting");
+            near_pose(&lift_forearm(&shape, &pose), &f["lifted"], &format!("{what} lifted"));
+            let (from, to, r) = forearm_over(&shape.radius, &pose);
+            near(from[0], &f["over"]["from"][0], &what);
+            near(from[1], &f["over"]["from"][1], &what);
+            near(to[0], &f["over"]["to"][0], &what);
+            near(to[1], &f["over"]["to"][1], &what);
+            near(r, &f["over"]["r"], &what);
+        }
+        for (j, p) in motion.hang_hand().iter().enumerate() {
+            near3(*p, &expected["hang"][j], &format!("{name} hang {j}"));
+        }
+    }
+    let a = Shape::of(&model(&oracle, "bust"), 0.0, 0.0);
+    let (rest, raised) = (Motion::new(&a, false, 0.0, false, None).key_pose(0, a.rest.s), Motion::new(&a, false, 0.0, false, None).key_pose(1, a.rest.s));
+    for (j, p) in blend_hands(&rest.hand, &raised.hand, 0.37).iter().enumerate() {
+        near3(*p, &oracle["blend"][j], &format!("blend {j}"));
+    }
+}
+
+#[test]
+fn a_hand_is_aimed_carried_and_taken_between_stances_as_on_the_web() {
+    use super::reach::{Aim, Stance, Transit, aim_bones, aim_hand, aim_of, carry_hand};
+    let oracle = oracle();
+    let aims = [(0.3, 0.4, 0.2, 0.0), (-0.2, -0.9, 0.1, 0.6), (0.0, 0.0, 0.0, 0.0), (0.9, 0.5, 0.6, -1.2)];
+    for (k, (out, up, forward, swivel)) in aims.into_iter().enumerate() {
+        for (j, side) in [1.0, -1.0].into_iter().enumerate() {
+            let e = &oracle["aims"][k][j];
+            let (du, df) = aim_bones(&Aim { out, up, forward, swivel, hand: None }, side, 230.0, 280.0);
+            near3(du, &e["du"], "aim du");
+            near3(df, &e["df"], "aim df");
+            let back = aim_of(du, df, side, 230.0, 280.0);
+            for (name, value) in [("out", back.out), ("up", back.up), ("forward", back.forward), ("swivel", back.swivel)] {
+                near(value, &e["back"][name], &format!("aim {k} {side} {name}"));
+            }
+        }
+    }
+    let a = Shape::of(&model(&oracle, "bust"), 0.0, 0.0);
+    let hand: Vec<V3> = Motion::new(&a, false, 0.0, false, None).key_pose(1, a.rest.s).hand.iter().map(|q| [q[0] - 300.0, q[1] - 470.0, q[2]]).collect();
+    let cases = [([0.2, -0.9, 0.1], [0.7, 0.1, 0.3], 0.4, 0.0), ([0.2, -0.9, 0.1], [-0.3, 0.8, -0.2], -0.3, 5.9), ([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], 0.2, 0.3)];
+    for (k, (drawn, df, depth, turned)) in cases.into_iter().enumerate() {
+        let (h, t) = aim_hand(&hand, drawn, df, depth, turned);
+        near(t, &oracle["aimHand"][k]["turned"], "aim hand turn");
+        for (j, p) in h.iter().enumerate() {
+            near3(*p, &oracle["aimHand"][k]["hand"][j], "aim hand");
+        }
+    }
+    for (j, p) in carry_hand(&hand, [0.2, -0.9, 0.1], [-0.6, 0.5, 0.4], 0.5).iter().enumerate() {
+        near3(*p, &oracle["carryHand"][j], "carry hand");
+    }
+    let stance = |du: V3, df: V3, hanging: f64, hand_rest: f64| Stance {
+        du: super::math::norm(du),
+        df: super::math::norm(df),
+        upper: 230.0 + hanging * 10.0,
+        fore: 280.0 - hanging * 20.0,
+        hand: hand.iter().map(|q| [q[0] * (1.0 + hanging), q[1], q[2]]).collect(),
+        hand_rest,
+        hanging,
+    };
+    let stances = [stance([0.1, 1.0, 0.05], [0.0, 1.0, 0.1], 1.0, 1.0), stance([-0.6, -0.2, 0.5], [0.1, -0.9, 0.3], 0.0, 0.0), stance([0.7, 0.3, -0.2], [-0.2, -0.7, 0.6], 0.0, 0.2)];
+    for (n, hand_in_time) in [false, true].into_iter().enumerate() {
+        let mut transit = Transit::default();
+        transit.hand_in_time = hand_in_time;
+        let mut wanted = &stances[0];
+        for i in 0..120 {
+            for (at, to) in [(10, 1), (30, 2), (70, 0)] {
+                if i == at {
+                    wanted = &stances[to];
+                    transit.retarget(wanted);
+                }
+            }
+            let now = transit.pose(wanted, 1.0 / 60.0);
+            if i % 3 != 0 {
+                continue;
+            }
+            let e = &oracle["transit"][n][i / 3];
+            let what = format!("transit {hand_in_time} {i}");
+            near3(now.du, &e["du"], &what);
+            near3(now.df, &e["df"], &what);
+            near(now.upper, &e["upper"], &what);
+            near(now.fore, &e["fore"], &what);
+            near(now.hand_rest, &e["handRest"], &what);
+            near(now.hanging, &e["hanging"], &what);
+            near(transit.left(), &e["left"], &what);
+            assert_eq!(transit.idle(), e["idle"] == true, "{what}");
+            for (j, p) in now.hand.iter().enumerate() {
+                near3(*p, &e["hand"][j], &what);
+            }
+        }
+    }
+}
+
+#[test]
+fn one_look_wears_and_swings_are_the_webs() {
+    use super::look::{Wear, draped, in_look, mixed_wear, one_look, one_sleeve, swung, turn_wear, wear_drawn};
+    let oracle = oracle();
+    let (bust, figure) = (model(&oracle, "bust"), model(&oracle, "figure"));
+    let third = ArmModel {
+        radius: bust.radius.iter().map(|r| r + 3.0).collect(),
+        fingers: vec![0.0, 9.0, 7.0, 8.0, 6.0],
+        hidden_fingers: vec![0, 2],
+        finger_profile: vec![vec![1.0], vec![2.0], vec![3.0], vec![4.0], vec![5.0]],
+        key_profile: vec![vec![6.0], vec![7.0]],
+        rest_end: 0.5,
+        cuff: 0.7,
+        ..bust.clone()
+    };
+    let point = ArmModel { hidden_fingers: vec![0], ..bust.clone() };
+    let wave = ArmModel { cuff: 0.3, key_profile: vec![vec![1.0, 2.0]], ..figure.clone() };
+    let looks = [one_look(&[("chin", &third), ("chest", &bust), ("point", &point)]), one_look(&[("chin", &figure), ("wave", &wave)]), one_look(&[("chin", &figure), ("wave", &bust)])];
+    for (k, look) in looks.iter().enumerate() {
+        let e = &oracle["looks"][k];
+        let Some((lead, look, is_bust)) = look else {
+            assert!(e.is_null(), "look {k}");
+            continue;
+        };
+        assert_eq!((*lead as u64, *is_bust), (e["lead"].as_u64().unwrap(), e["bust"] == true), "look {k}");
+        let l = &e["look"];
+        assert!(same(&serde_json::to_value(&look.fingers).unwrap(), &l["fingers"]), "look {k} fingers");
+        assert!(same(&serde_json::to_value(&look.finger_profile).unwrap(), &l["fingerProfile"]), "look {k} finger profile");
+        assert!(same(&serde_json::to_value(&look.key_profile).unwrap(), &l["keyProfile"]), "look {k} key profile");
+        assert!(same(&serde_json::to_value(&look.hidden_fingers).unwrap(), &l["hiddenFingers"]), "look {k} hidden");
+        near(look.cuff, &l["cuff"], "look cuff");
+        near(look.rest_end, &l["restEnd"], "look rest end");
+    }
+    let shaped = Shape::of(&ArmModel { drawn_radius: Some(bust.radius.clone()), short_sleeve: Some(0.3), rest_band: Some([0.1, 0.2]), ..bust.clone() }, 5.0, 7.0);
+    let worn = in_look(&shaped, &looks[0].as_ref().unwrap().1);
+    let e = &oracle["inLook"];
+    assert!(worn.drawn_radius.is_none() && worn.short_sleeve.is_none() && worn.rest_band.is_none() && e["drawnRadius"].is_null() && e["shortSleeve"].is_null());
+    near3(worn.rest.s, &e["rest"]["s"], "in look keeps its bones");
+    assert!(same(&serde_json::to_value(&worn.fingers).unwrap(), &e["fingers"]));
+    for (k, (shares, to, step)) in [(vec![0.2, 0.5, 0.3], 0, 0.3), (vec![1.0, 0.0, 0.0], 2, 0.5), (vec![0.2, 0.8], 1, 0.9)].into_iter().enumerate() {
+        for (i, s) in turn_wear(&shares, to, step).iter().enumerate() {
+            near(*s, &oracle["turnWear"][k][i], "turn wear");
+        }
+    }
+    let wears = [Wear { radius: vec![10.0, 9.0, 8.0, 7.0], rest_end: 0.4, ink: 0.2 }, Wear { radius: vec![12.0, 11.0, 9.0, 8.0], rest_end: 0.5, ink: 0.4 }, Wear { radius: vec![8.0, 7.0], rest_end: 0.6, ink: 0.1 }];
+    for (k, (shares, of, lead, hung)) in [(vec![0.3, 0.7, 0.4], 0, 1, 0.25), (vec![0.0, 0.0, 1.0], 0, 1, 0.0), (vec![0.6, 0.4, 0.0], 1, 0, 1.0)].into_iter().enumerate() {
+        let w = mixed_wear(&wears, &shares, of, lead, hung);
+        let e = &oracle["mixedWear"][k];
+        near(w.rest_end, &e["restEnd"], "mixed rest end");
+        near(w.ink, &e["ink"], "mixed ink");
+        for (i, r) in w.radius.iter().enumerate() {
+            near(*r, &e["radius"][i], "mixed radius");
+        }
+    }
+    let drawn_cases: [(Vec<f64>, usize, i64, f64); 6] =
+        [(vec![0.5, 0.5, 0.0], 0, 1, 0.3), (vec![0.45, 0.55, 0.0], 1, 0, 0.0), (vec![0.1, 0.3, 0.6], 2, 0, 0.5), (vec![0.0, 1.0, 0.0], 0, -1, 1.0), (vec![1.0, 0.0, 0.0], 0, 0, 0.4), (vec![0.2, 0.2, 0.6], 1, 2, 0.0)];
+    for (k, (shares, drawn, lead, hung)) in drawn_cases.into_iter().enumerate() {
+        let (other, led) = wear_drawn(&shares, drawn, usize::try_from(lead).ok(), hung);
+        let e = &oracle["wearDrawn"][k];
+        near(led, &e["lead"], "wear drawn lead");
+        match other {
+            None => assert!(e["other"].is_null(), "wear drawn {k}"),
+            Some((of, much)) => {
+                assert_eq!(of as u64, e["other"][0].as_u64().unwrap(), "wear drawn {k}");
+                near(much, &e["other"][1], "wear drawn much");
+            }
+        }
+    }
+    let shaved = ArmModel { radius: bust.radius.iter().enumerate().map(|(i, r)| r - (i % 3) as f64).collect(), ..bust.clone() };
+    for (k, m) in one_sleeve(&[bust.clone(), third, shaved]).iter().enumerate() {
+        for (i, r) in m.radius.iter().enumerate() {
+            near(*r, &oracle["oneSleeve"][k][i], "one sleeve");
+        }
+    }
+    let a = Shape::of(&bust, 0.0, 0.0);
+    let posed = Motion::new(&a, false, 0.0, false, None).key_pose(1, a.rest.s);
+    near_pose(&swung(&posed, 0.2, -0.4, 0.3), &oracle["swung"], "swung");
+    near_pose(&draped(&posed, 0.1, -0.25), &oracle["draped"], "draped");
+}
+
+/// A mesh as the fixture sums it up: counts, sums weighted `1 + i % 7` and every 211th vertex.
+#[track_caller]
+fn same_mesh(m: &super::mesh::Mesh, e: &Value, what: &str) {
+    let sum = |a: &[f64]| a.iter().enumerate().map(|(i, x)| x * (1 + i % 7) as f64).sum::<f64>();
+    let close = |a: f64, b: &Value, part: &str| {
+        let b = b.as_f64().unwrap_or_else(|| panic!("{what} {part}: {b}"));
+        assert!((a - b).abs() <= 1e-8 * b.abs() + 1e-6, "{what} {part}: {a} against {b}");
+    };
+    assert_eq!(m.pos.len() / 3, e["n"].as_u64().unwrap() as usize, "{what} vertices");
+    assert_eq!(m.idx.len(), e["idx"].as_u64().unwrap() as usize, "{what} indices");
+    close(sum(&m.idx.iter().map(|i| *i as f64).collect::<Vec<_>>()), &e["idxSum"], "idx");
+    close(sum(&m.pos), &e["pos"], "pos");
+    close(sum(&m.nrm), &e["nrm"], "nrm");
+    close(sum(&m.uv), &e["uv"], "uv");
+    for (name, part) in [("along", &m.along), ("tip", &m.tip), ("part", &m.part), ("face", &m.face), ("own", &m.own)] {
+        match part {
+            Some(part) => close(sum(part), &e[name], name),
+            None => assert!(e[name].is_null(), "{what} {name}"),
+        }
+    }
+    for (name, value) in [("gained", m.gained), ("tubes", m.tubes), ("elbow", m.elbow)] {
+        assert_eq!(value.map(|v| v as u64), e[name].as_u64(), "{what} {name}");
+    }
+    match m.twist {
+        Some(t) => close(t, &e["twist"], "twist"),
+        None => assert!(e["twist"].is_null(), "{what} twist"),
+    }
+    for (k, p) in e["pick"].as_array().unwrap().iter().enumerate() {
+        near3(m.vertex(k * 211), p, &format!("{what} vertex {}", k * 211));
+    }
+    for (k, uv) in e["pickUv"].as_array().unwrap().iter().enumerate() {
+        near(m.uv[k * 211 * 2], &uv[0], &format!("{what} uv {}", k * 211));
+        near(m.uv[k * 211 * 2 + 1], &uv[1], &format!("{what} uv {}", k * 211));
+    }
+}
+
+#[test]
+fn every_kind_of_arm_is_meshed_as_on_the_web() {
+    use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, shoulder_is_bare, sleeve_mesh, wrist_mesh};
+    let oracle = oracle();
+    for name in ["bust", "figure", "short", "worn", "bare", "lined", "palmed"] {
+        let model = ArmModel::read(&oracle["meshModels"][name]).unwrap_or_else(|| panic!("{name} reads"));
+        let mut shape = Shape::of(&model, 100.0, 50.0);
+        shape.worn = name == "worn";
+        let mut motion = Motion::new(&shape, false, if shape.rest_fore.is_none() { 0.0 } else { -1.0 }, false, None);
+        let mut poses = vec![motion.key_pose(0, shape.rest.s), motion.key_pose(1, shape.rest.s)];
+        for i in 0..40 {
+            motion.wanted = true;
+            motion.step(i as f64 / 60.0);
+        }
+        poses.push(motion.pose(shape.rest.s));
+        near(cap_reach(&shape), &oracle["meshes"][format!("{name}Cap")], "cap reach");
+        for (k, pose) in poses.iter().enumerate() {
+            let e = &oracle["meshes"][name][k];
+            for (j, rest) in [1.0, 0.4, 0.0].into_iter().enumerate() {
+                same_mesh(&sleeve_mesh(&shape, pose, rest, 1.3, (k == 2).then_some(0.4)), &e["sleeve"][j], &format!("{name} pose {k} sleeve at {rest}"));
+            }
+            for (j, rest) in [1.0, 0.0].into_iter().enumerate() {
+                same_mesh(&wrist_mesh(&shape, pose, rest), &e["wrist"][j], &format!("{name} pose {k} wrist at {rest}"));
+            }
+            let palm = palm_as_modelled(&pose.hand, model.palm_outline.as_deref());
+            match &palm {
+                None => assert!(e["palm"].is_null(), "{name} palm"),
+                Some(palm) => {
+                    for (i, p) in palm.iter().enumerate() {
+                        near(p[0], &e["palm"][i][0], "palm");
+                        near(p[1], &e["palm"][i][1], "palm");
+                    }
+                }
+            }
+            same_mesh(&hand_mesh(&shape, pose, palm.as_deref()), &e["hand"], &format!("{name} pose {k} hand"));
+        }
+    }
+    let w = 40;
+    let mut pixels = vec![0u8; w * w * 4];
+    for y in 0..w {
+        for x in 0..w {
+            if (x > 5 && x < 25 && y > 5 && y < 30) || (x == 35 && y == 35) || (x > 30 && x < 34 && y < 3) {
+                pixels[(y * w + x) * 4 + 3] = 255;
+            }
+        }
+    }
+    keep_whole(&mut pixels, w, w, 0.05);
+    let kept: String = (0..w * w).map(|i| pixels[i * 4 + 3].to_string()).collect();
+    assert_eq!(kept, oracle["keepWhole"].as_str().unwrap());
+    for (k, (cx, cy, r)) in [(15.0, 20.0, 8.0), (15.0, 6.0, 4.0), (3.0, 3.0, 2.0), (30.0, 38.0, 12.0)].into_iter().enumerate() {
+        assert_eq!(shoulder_is_bare(&pixels, w, w, cx, cy, r), oracle["shoulders"][k] == true, "shoulder {k}");
+    }
+}
+
+fn unhex(v: &Value) -> Vec<u8> {
+    let s = v.as_str().unwrap();
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+}
+
+#[track_caller]
+fn same_pixels(a: &[u8], b: &Value, what: &str) {
+    let b = unhex(b);
+    assert_eq!(a.len(), b.len(), "{what} size");
+    if let Some(i) = a.iter().zip(&b).position(|(x, y)| x != y) {
+        panic!("{what}: byte {i} (pixel {}, channel {}) {} against {}", i / 4, i % 4, a[i], b[i]);
+    }
+}
+
+#[test]
+fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
+    use super::mesh::hand_mesh;
+    use super::prepare::{bare_below_sleeve, cloth_cuff_mouth, cut_sides, ink, project, ring_fill, spread_fill, upper_arm_alone, wrist_tone};
+    let oracle = oracle();
+    let ring = unhex(&oracle["ringIn"]);
+    let mut filled = ring.clone();
+    ring_fill(&mut filled, 32, 64, 0);
+    same_pixels(&filled, &oracle["ringFill"], "ring fill");
+    let mut inset = ring.clone();
+    ring_fill(&mut inset, 32, 64, 3);
+    same_pixels(&inset, &oracle["ringInset"], "ring fill inset");
+    let mut spread = ring.clone();
+    spread_fill(&mut spread, 32, 64);
+    same_pixels(&spread, &oracle["spreadFill"], "spread fill");
+    let mut bare = unhex(&oracle["bareIn"]);
+    bare_below_sleeve(&mut bare, 24, 50, 0.3, 0.5, &[240.0, 210.0, 196.0], &[210.0, 170.0, 160.0]);
+    same_pixels(&bare, &oracle["bareBelow"], "bare below the sleeve");
+    let mut cuff = unhex(&oracle["cuffIn"]);
+    cloth_cuff_mouth(&mut cuff, 20, 50);
+    same_pixels(&cuff, &oracle["cuffMouth"], "cuff mouth");
+    let (aw, ah) = (60, 80);
+    let input = &oracle["upperIn"];
+    let (gesture, portrait, front) = (unhex(&input["gesture"]), unhex(&input["portrait"]), unhex(&input["front"]));
+    let arm: Vec<f64> = input["arm"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32 as f64).collect();
+    let mut small = model(&oracle, "bust");
+    small.raised = super::model::Joints { shoulder: [30.0, 10.0, 0.0], elbow: [20.0, 40.0, 10.0], wrist: [35.0, 70.0, 20.0] };
+    small.radius = small.radius.iter().map(|r| r / 6.0).collect();
+    for (name, still) in [("upper", false), ("upperStill", true)] {
+        let u = upper_arm_alone(&gesture, &portrait, &front, aw, ah, &small, 1.3, &arm, still);
+        let e = &oracle[name];
+        same_pixels(&u.over, &e["over"], &format!("{name} over"));
+        same_pixels(&u.beside, &e["beside"], &format!("{name} beside"));
+        match (&u.fore, &u.fore_front) {
+            (Some(fore), Some(fore_front)) => {
+                same_pixels(fore, &e["fore"], &format!("{name} fore"));
+                same_pixels(fore_front, &e["foreFront"], &format!("{name} fore front"));
+            }
+            _ => assert!(e["fore"].is_null() && e["foreFront"].is_null()),
+        }
+    }
+    let mut disk = vec![0u8; 200 * 200 * 4];
+    for y in 0..200 {
+        for x in 0..200 {
+            let r = (x as f64 - 100.0).hypot(y as f64 - 100.0);
+            if r < 80.0 {
+                let c = if r > 74.0 { [120, 110, 105] } else { [200, 180, 170] };
+                disk[(y * 200 + x) * 4..][..4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+            }
+        }
+    }
+    near(ink(&disk, 200, 200), &oracle["ink"], "ink");
+    let sh = Shape::of(&model(&oracle, "bust"), 100.0, 50.0);
+    let hand = unhex(&oracle["handIn"]);
+    let to_layer = |x: f64, y: f64| [(x - 270.0) / 2.0, (y - 400.0) / 2.0];
+    near3(wrist_tone(&hand, aw, ah, &sh, &to_layer), &oracle["wristTone"][0], "wrist tone");
+    near3(wrist_tone(&hand, aw, ah, &Shape { rest_fore: Some(200.0), ..sh.clone() }, &to_layer), &oracle["wristTone"][1], "a figure's wrist tone");
+    let (a, b): (Vec<[f32; 2]>, Vec<[f32; 2]>) = (vec![[0.0, 10.0], [0.0, 90.0], [50.0, 50.0], [99.8, 40.0]], vec![[100.0, 0.0], [100.0, 100.0], [3.0, 3.0]]);
+    let sides = cut_sides(&[&a, &b], 100.0);
+    for (k, side) in sides.iter().enumerate() {
+        let expected: Vec<(usize, usize)> = oracle["cutSides"][k].as_array().unwrap().iter().map(|p| (p[0].as_u64().unwrap() as usize, p[1].as_u64().unwrap() as usize)).collect();
+        assert_eq!(side, &expected, "cut side {k}");
+    }
+    let m = hand_mesh(&sh, &Motion::new(&sh, false, 0.0, false, None).key_pose(1, sh.rest.s), None);
+    let (uv, wt) = project(&m, &|x, y| [x / 300.0, y / 500.0]);
+    for (k, v) in uv.iter().step_by(37).enumerate() {
+        assert!((*v as f64 - oracle["project"]["uv"][k].as_f64().unwrap()).abs() < 1e-6, "project uv {k}");
+    }
+    for (k, v) in wt.iter().step_by(19).enumerate() {
+        assert!((*v as f64 - oracle["project"]["wt"][k].as_f64().unwrap()).abs() < 1e-6, "project weight {k}");
+    }
+}
+
+#[test]
+fn a_cape_on_the_upper_arm_is_cut_meshed_and_moved_as_on_the_web() {
+    use super::cloth::{Limb, Sim, cut, mesh, over, pin};
+    let oracle = oracle();
+    let (cw, ch) = (140usize, 180usize);
+    let mut cape = vec![0u8; cw * ch * 4];
+    for y in 0..ch {
+        for x in 0..cw {
+            let (xf, yf) = (x as f64, y as f64);
+            let in_cape = y > 20 && y < 120 && xf > 40.0 + yf * 0.1 && xf < 100.0 + yf * 0.2;
+            let in_body = x < 45 && y > 30;
+            if in_cape || in_body {
+                cape[(y * cw + x) * 4 + 3] = if in_cape { 255 } else { 200 };
+            }
+        }
+    }
+    let piece = cut(&cape, cw, ch, [60.0, 30.0], [70.0, 110.0], 14.0, 1.0).expect("a cape is cut");
+    same_pixels(&piece.piece, &oracle["clothCut"]["piece"], "cloth piece");
+    same_pixels(&piece.seam, &oracle["clothCut"]["seam"], "cloth seam");
+    let bx: Vec<u64> = oracle["clothCut"]["box"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
+    assert_eq!([piece.x0, piece.y0, piece.x1, piece.y1].map(|v| v as u64).to_vec(), bx);
+    let m = mesh(&piece, cw, 6.0).expect("a cape is meshed");
+    let e = &oracle["clothMesh"];
+    assert_eq!(m.near as u64, e["near"].as_u64().unwrap());
+    let list = |v: &Value| v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect::<Vec<f64>>();
+    assert_eq!(m.pos.iter().map(|v| *v as f64).collect::<Vec<_>>(), list(&e["pos"]));
+    assert_eq!(m.idx.iter().map(|v| *v as f64).collect::<Vec<_>>(), list(&e["idx"]));
+    assert_eq!(m.links.iter().map(|v| *v as f64).collect::<Vec<_>>(), list(&e["links"]));
+    for (a, b) in m.from_seam.iter().zip(list(&e["fromSeam"])) {
+        assert!((*a as f64 - b).abs() < 1e-6, "from seam {a} {b}");
+    }
+    for (k, (d, r)) in [(0.0, 10.0), (5.0, 10.0), (19.0, 10.0), (25.0, 10.0)].into_iter().enumerate() {
+        near(over(d, r), &oracle["clothOver"][k], "cloth over");
+    }
+    let n = m.pos.len() / 2;
+    let mut rest = vec![0.0f32; n * 3];
+    let mut pins = vec![0.0f32; n];
+    for i in 0..n {
+        rest[i * 3] = m.pos[i * 2];
+        rest[i * 3 + 1] = m.pos[i * 2 + 1];
+        rest[i * 3 + 2] = over((m.pos[i * 2] as f64 - 65.0).abs(), 14.0) as f32;
+        pins[i] = pin((m.pos[i * 2 + 1] as f64 - 30.0) / 80.0, m.from_seam[i] as f64) as f32;
+    }
+    for (a, b) in pins.iter().zip(list(&oracle["clothPins"])) {
+        assert!((*a as f64 - b).abs() < 1e-6, "pin {a} {b}");
+    }
+    let mut sim = Sim::new(&rest, &pins, &m.links, m.near, 80.0, &m.idx.iter().map(|i| *i as u32).collect::<Vec<_>>());
+    let mut k = 0;
+    for i in 0..60 {
+        let lift = (i as f64 / 20.0).min(1.0) * if i < 40 { 1.0 } else { (1.0 - (i - 40) as f64 / 15.0).max(0.0) };
+        let elbow = [70.0 + 40.0 * lift, 110.0 - 60.0 * lift, 10.0 * lift];
+        let mut to = rest.clone();
+        for p in 0..n {
+            if pins[p] >= 1.0 {
+                to[p * 3] = (to[p * 3] as f64 + 3.0 * lift) as f32;
+                to[p * 3 + 1] = (to[p * 3 + 1] as f64 - 2.0 * lift) as f32;
+            }
+        }
+        let limbs = [Limb { a: [60.0, 30.0, 0.0], b: elbow, r: 14.0, worn: true }, Limb { a: elbow, b: [elbow[0] + 50.0 * lift, elbow[1] + 60.0, 0.0], r: 11.0, worn: false }];
+        sim.step(&to, &limbs, lift, if i == 30 { 0.05 } else { 1.0 / 60.0 });
+        if i % 6 == 5 {
+            let f = &oracle["cloth"]["frames"][k];
+            k += 1;
+            near(sim.off(&rest), &f["off"], &format!("cloth frame {i} off"));
+            for (j, (a, b)) in sim.x.iter().zip(list(&f["x"])).enumerate() {
+                assert!((*a as f64 - b).abs() <= 1e-4 * (1.0 + b.abs()), "cloth frame {i} node {} axis {}: {a} against {b}", j / 3, j % 3);
+            }
+        }
+    }
+    sim.settle(&rest, 0.5);
+    for (a, b) in sim.x.iter().zip(list(&oracle["cloth"]["settled"])) {
+        assert!((*a as f64 - b).abs() <= 1e-4 * (1.0 + b.abs()), "settled {a} against {b}");
+    }
+}
