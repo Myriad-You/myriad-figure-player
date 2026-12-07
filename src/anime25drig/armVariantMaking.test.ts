@@ -143,3 +143,38 @@ test('an arm that cannot be worked out or made is raised flat, with nothing left
     })
   }
 })
+
+test('the programs an arm is worked out with go when nothing shown draws with them, and stay while one does', () => {
+  const stand: Stand = { worked: 0 }
+  withStandIn(stand, () => {
+    // Worked out for a swap that then failed: nothing shown is modelled, so what working it out made goes.
+    const idle = setUp()
+    runSteps(idle.presenter.readySteps(idle.binding))
+    assert.ok((idle.ledger.live.Program ?? 0) > 0)
+    idle.presenter.releaseIdle()
+    assert.equal(idle.ledger.live.Program ?? 0, 0)
+    assert.equal(idle.ledger.live.VertexArray ?? 0, 0)
+    // Shown, its arm draws with them: they stay, and it is drawn as before.
+    const shown = setUp()
+    shown.presenter.adopt(shown.binding)
+    const programs = shown.ledger.live.Program
+    assert.ok((programs ?? 0) > 0)
+    shown.presenter.releaseIdle()
+    assert.equal(shown.ledger.live.Program, programs)
+    assert.deepEqual(shown.presenter.gestures(), { L: ['wave'], R: [] })
+  })
+})
+
+test('an outfit taken in with no modelled arm lets go of what readying another made', () => {
+  const stand: Stand = { worked: 0 }
+  withStandIn(stand, () => {
+    // Readied for a swap that another overtook; the outfit then taken has its arms raised flat.
+    const { ledger, presenter, binding } = setUp()
+    runSteps(presenter.readySteps(binding))
+    assert.ok((ledger.live.Program ?? 0) > 0)
+    const flat = presenter.measure([figure()[0]], CANVAS)
+    presenter.adopt(flat)
+    assert.equal(ledger.live.Program ?? 0, 0)
+    assert.equal(ledger.live.VertexArray ?? 0, 0)
+  })
+})

@@ -204,7 +204,14 @@ export class Anime25DStage<Measured = unknown> {
     const { signal } = atlasAbort
     this.atlasAbort = atlasAbort
     const stopped = () => this.disposed || signal.aborted
-    const image = await loadImage(atlasUrl, signal)
+    let image: HTMLImageElement
+    try {
+      image = await loadImage(atlasUrl, signal)
+    } catch (error) {
+      // What a swap this one stopped had readied its arms with goes, unless an outfit being taken is making arms with it.
+      if (!stopped() && !this.taking) this.armVariants.releaseIdle()
+      throw error
+    }
     // A swap still being taken is the outfit this one replaces.
     while (this.taking) await this.taking
     if (stopped()) throw abortError(signal)
@@ -215,8 +222,11 @@ export class Anime25DStage<Measured = unknown> {
       if (stopped()) throw abortError(signal)
       next = await runStepsSliced(prepareSwapSteps(this.parts, held, rigManifest, image, reads), { signal })
     } catch (error) {
-      // Stopped, it rejects with the stop, whatever step it was in.
-      throw stopped() ? abortError(signal) : error
+      // Stopped, it rejects with the stop, whatever step it was in: the swap that stopped it may be readying arms with
+      // what this one made. Failed, nothing comes after it, and the figure is left with no more on the GPU than before.
+      if (stopped()) throw abortError(signal)
+      this.armVariants.releaseIdle()
+      throw error
     } finally {
       reads?.release()
     }

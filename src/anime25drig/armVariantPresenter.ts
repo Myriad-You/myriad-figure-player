@@ -171,6 +171,8 @@ export class Anime25DArmVariants {
         if (layer.deformed === layer.rest) layer.deformed = layer.rest.slice()
       }
     }
+    // An outfit with no modelled arm leaves nothing to draw with what readying another's made.
+    this.releaseIdle()
   }
 
   /** A side's arm as a 3D model worked out from its pictures, if it can be; null raises its gestures flat. */
@@ -211,6 +213,16 @@ export class Anime25DArmVariants {
   private dropModelled(): void {
     for (const side of ['L', 'R'] as const) this.modelled[side]?.dispose()
     this.modelled = {}
+  }
+
+  /**
+   * Lets the modelled arms' programs go when no arm shown draws with them. readySteps makes them as it works an arm
+   * out; a swap that then fails takes nothing in, and what it made would stay until dispose().
+   */
+  releaseIdle(): void {
+    if (this.modelled.L || this.modelled.R) return
+    this.view?.dispose()
+    this.view = null
   }
 
   /** Releases the modelled arms' GPU resources. */
