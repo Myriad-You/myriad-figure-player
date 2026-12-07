@@ -13,12 +13,12 @@ let package = Package(
         .library(name: "FigureJSONValue", targets: ["FigureJSONValue"]),
     ],
     dependencies: [
-        // A range, so an app that pins its own copy resolves to it.
-        .package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0"),
+        // A range, so an app that pins its own copy resolves to it; the lowest version built against.
+        .package(url: "https://github.com/apple/swift-collections.git", from: "1.7.1"),
     ],
     targets: [
         .target(name: "FigureJSONValue", path: "swift/Sources/FigureJSONValue"),
-        // swift-json-schema's OrderedJSON (MIT, Sources/FigureOrderedJSON/LICENSE.txt) under a name of its own; never re-exported.
+        // swift-json-schema's OrderedJSON (MIT, Sources/FigureOrderedJSON/LICENSE.txt) under a name of its own; only its number literal type shows through (RigRawJSON.NumberLiteral).
         .target(name: "FigureOrderedJSON", dependencies: [.product(name: "OrderedCollections", package: "swift-collections")], path: "swift/Sources/FigureOrderedJSON", exclude: ["LICENSE.txt"]),
         .target(name: "MyriadFigurePlayer", dependencies: ["FigureJSONValue", "FigureOrderedJSON"], path: "swift/Sources/MyriadFigurePlayer", resources: [.process("Resources")]),
         .testTarget(name: "MyriadFigurePlayerTests", dependencies: ["MyriadFigurePlayer"], path: "swift/Tests/MyriadFigurePlayerTests"),
