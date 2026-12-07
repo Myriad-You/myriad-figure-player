@@ -752,6 +752,65 @@
         ],
         "seed": 5
       }
+    },
+    {
+      "from": {
+        "atmosphere": {
+          "bokeh": 0.6,
+          "seed": 5
+        }
+      },
+      "to": {
+        "atmosphere": {
+          "dust": 0.4,
+          "seed": 9
+        }
+      },
+      "seconds": [
+        0.016,
+        0.1,
+        0.5,
+        0.05,
+        0.033
+      ],
+      "after": {
+        "towardX": -0.7071067811865475,
+        "towardY": -0.7071067811865476,
+        "rimStrength": 0,
+        "rimWidth": 0.004,
+        "rimWrap": 0.3,
+        "rimColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "glowStrength": 0,
+        "glowRadius": 0.015,
+        "glowColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "gradeAmount": 0,
+        "gradeColor": [
+          1,
+          1,
+          1
+        ],
+        "bokeh": 0.46767003252962064,
+        "dust": 0.08821997831358624,
+        "atmosphereColor": [
+          1,
+          0.8,
+          0.58
+        ],
+        "atmosphereAccent": [
+          0.78,
+          0.72,
+          1
+        ],
+        "seed": 9
+      }
     }
   ],
   "atmosphere": [

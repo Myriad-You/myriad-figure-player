@@ -52,8 +52,8 @@ it is. Asking with `immediate` takes it at once; either way it is drawn with the
   `share`. The atmosphere's colours go by the larger of `bokeh` and `dust`, now and asked.
 - The direction: while the light now is all off it takes the target's at once; while the light asked is all off it
   stays (a light fading out does not turn); otherwise it turns by `share` of the shorter arc.
-- The seed goes as the atmosphere's colours do: it stays while the atmosphere fades out (asked `bokeh` and `dust`
-  both 0 while either is above 0 now), and is otherwise taken at once.
+- The seed is never eased: it stays while the atmosphere fades out (asked `bokeh` and `dust` both 0 while either is
+  above 0 now), so a fading layout only dims, and is otherwise taken at once.
 
 Sizes, colours and the direction are eased before the strengths of the same step, from the strengths as they were.
 

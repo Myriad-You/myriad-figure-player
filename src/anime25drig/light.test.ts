@@ -246,7 +246,7 @@ function conformance() {
   ]
   const resolved = asked.map(light => ({ light, resolved: resolveFigureLight(light) }))
   const eased: Array<{ from: FigureLight | null, to: FigureLight | null, seconds: number[], after: ResolvedFigureLight }> = []
-  for (const [from, to] of [[null, FIGURE_LIGHT_PRESETS.warm], [FIGURE_LIGHT_PRESETS.warm, { angle: -170, ...FIGURE_LIGHT_PRESETS.cool }], [FIGURE_LIGHT_PRESETS.atmosphere, null], [{ atmosphere: { bokeh: 0.6, seed: 5 } }, { rim: { strength: 0.3 } }]] as const) {
+  for (const [from, to] of [[null, FIGURE_LIGHT_PRESETS.warm], [FIGURE_LIGHT_PRESETS.warm, { angle: -170, ...FIGURE_LIGHT_PRESETS.cool }], [FIGURE_LIGHT_PRESETS.atmosphere, null], [{ atmosphere: { bokeh: 0.6, seed: 5 } }, { rim: { strength: 0.3 } }], [{ atmosphere: { bokeh: 0.6, seed: 5 } }, { atmosphere: { dust: 0.4, seed: 9 } }]] as const) {
     const seconds = [0.016, 0.1, 0.5, 0.05, 0.033]
     const current = resolveFigureLight(from)
     const target = resolveFigureLight(to)
