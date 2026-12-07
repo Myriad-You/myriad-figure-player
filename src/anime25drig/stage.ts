@@ -51,7 +51,7 @@ import { SpinnerSticker } from './spinnerSticker'
 import { abortError, runStepsSliced } from './steps'
 import { touchPointInView } from './touchHitTest'
 import { hitTestVisibleTouch } from './touchVisibility'
-import { compileProgram, loadImage } from './webglRuntime'
+import { compileProgram, createAtlasTexture, loadImage } from './webglRuntime'
 
 /** What the stage and its driving share: the driving writes them, the stage draws them. */
 export interface Anime25DStageShared {
@@ -448,6 +448,12 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
    * stage ticks, over about a second; `immediate` takes it at once. Either is drawn with the next tick or redraw. With
    * none asked for, nothing of it is compiled or drawn.
    */
+  /** PROTOTYPE: the light atlas (normal xy and height, laid out as the package's atlas), or null for none. */
+  setLightSurface(source: HTMLImageElement | ImageBitmap | null): void {
+    if (this.lighting.surfaceAtlas) this.gl.deleteTexture(this.lighting.surfaceAtlas)
+    this.lighting.surfaceAtlas = source ? createAtlasTexture(this.gl, source) : null
+  }
+
   setLight(light: FigureLight | null, options: { immediate?: boolean } = {}): void {
     this.lighting.set(light, options.immediate === true)
   }

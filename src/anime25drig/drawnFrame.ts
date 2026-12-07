@@ -30,6 +30,12 @@ export interface DrawingParts {
 /** Draws one frame; nothing of the figure moves. Its vertices are on the GPU by now. */
 export function drawFrame(parts: DrawingParts, atlas: WebGLTexture | null, frame: DrawnFrame, work?: Anime25DFrameWork): void {
   const { gl, program, bindings } = parts
+  // PROTOTYPE: the figure once from its light atlas, kept as the surface the light reads, then as ever.
+  const surface = atlas ? parts.lighting.surfaceFor() : null
+  if (surface) {
+    drawAnime25DFrame(gl, program, bindings, frame.layers, surface, frame.collarClip, frame.renderFrame)
+    parts.lighting.captureSurface(gl)
+  }
   drawAnime25DFrame(gl, program, bindings, frame.layers, atlas, frame.collarClip, frame.renderFrame, work)
   if (!atlas) return
   parts.armVariants.drawModelled(frame.arms, gl.drawingBufferWidth, gl.drawingBufferHeight,

@@ -22,6 +22,8 @@ uniform vec4 u_key;
 uniform vec3 u_key_color;
 uniform vec3 u_key_shadow_color;
 uniform vec2 u_key_reach;
+uniform sampler2D u_surface;
+uniform vec4 u_shadow;
 uniform vec4 u_rim;
 uniform vec3 u_rim_color;
 uniform vec3 u_glow;
@@ -91,6 +93,27 @@ void main() {
     float across = clamp(dot(uv - 0.5, u_toward) * u_key.z, -1.0, 1.0);
     float facing = clamp(-dot(slope, u_toward) * 1.5, -1.0, 1.0);
     float t = clamp(across + facing * u_key.w, -1.0, 1.0);
+    if (u_shadow.x > 0.0) {
+      // PROTOTYPE: the figure's surface (normal xy, height, premultiplied) drawn from the package's light atlas.
+      vec4 s = texelFetch(u_surface, ivec2(gl_FragCoord.xy), 0);
+      if (s.a > 0.02) {
+        vec2 nxy = (s.rg / s.a) * 2.0 - 1.0;
+        nxy.y = -nxy.y;
+        vec3 n = normalize(vec3(nxy, sqrt(max(0.0, 1.0 - dot(nxy, nxy))) + 0.05));
+        vec3 L = normalize(vec3(u_toward, u_shadow.w));
+        float form = clamp((dot(n, L) - L.z) * 1.8, -1.0, 1.0);
+        float h0 = s.b / s.a;
+        float shade = 0.0;
+        for (int i = 1; i <= 12; i++) {
+          float f = float(i) / 12.0;
+          vec4 q = textureLod(u_surface, uv + u_toward * (u_shadow.y * f) / u_size, 0.5 + 2.5 * f);
+          float hq = q.a > 0.02 ? q.b / q.a : 0.0;
+          shade = max(shade, smoothstep(0.03, 0.09, hq - h0 - u_shadow.z * f) * (1.0 - 0.6 * f));
+        }
+        t = clamp(across * 0.6 + form * u_key.w, -1.0, 1.0);
+        t = mix(t, -1.0, shade * u_shadow.x);
+      }
+    }
     vec3 lit = straight * (1.0 + u_key_color * u_key.x * max(t, 0.0) - (1.0 - u_key_shadow_color) * u_key.y * max(-t, 0.0));
     vec3 rolled = mix(lit, 0.75 + 0.25 * (1.0 - exp(-(lit - 0.75) / 0.25)), step(0.75, lit));
     straight = mix(lit, max(straight, rolled), step(straight, lit));
@@ -121,7 +144,7 @@ interface LightProgram {
   at: Record<string, WebGLUniformLocation | null>
 }
 
-const UNIFORMS = ['u_frame', 'u_size', 'u_toward', 'u_key', 'u_key_color', 'u_key_shadow_color', 'u_key_reach', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_atmosphere_accent', 'u_bokeh[0]', 'u_bokeh_hue[0]', 'u_dust[0]', 'u_dust_hue[0]'] as const
+const UNIFORMS = ['u_surface', 'u_shadow', 'u_frame', 'u_size', 'u_toward', 'u_key', 'u_key_color', 'u_key_shadow_color', 'u_key_reach', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_atmosphere_accent', 'u_bokeh[0]', 'u_bokeh_hue[0]', 'u_dust[0]', 'u_dust_hue[0]'] as const
 
 /**
  * The figure's light (light.ts) over a frame already drawn: the frame is copied out of the canvas, its coverage
@@ -140,6 +163,50 @@ export class FigureLighting {
   private readonly dust = new Float32Array(FIGURE_DUST_COUNT * 4)
   private readonly bokehHue = new Float32Array(FIGURE_BOKEH_COUNT)
   private readonly dustHue = new Float32Array(FIGURE_DUST_COUNT)
+
+  /** PROTOTYPE: the package's light atlas (normal xy, height; laid out as its atlas), and the frame drawn from it. */
+  surfaceAtlas: WebGLTexture | null = null
+  private surface: { texture: WebGLTexture, framebuffer: WebGLFramebuffer, width: number, height: number } | null = null
+
+  /** The light atlas to draw the figure's surface from before its colours, while a light that reads it is on. */
+  surfaceFor(): WebGLTexture | null {
+    return this.surfaceAtlas && (this.current.keyStrength > 0 || this.current.keyShadow > 0) ? this.surfaceAtlas : null
+  }
+
+  /** Keeps the canvas as it is now (the figure drawn from its light atlas) as the surface the light reads. */
+  captureSurface(gl: WebGL2RenderingContext): void {
+    const width = gl.drawingBufferWidth
+    const height = gl.drawingBufferHeight
+    if (this.surface && (this.surface.width !== width || this.surface.height !== height)) {
+      gl.deleteTexture(this.surface.texture)
+      gl.deleteFramebuffer(this.surface.framebuffer)
+      this.surface = null
+    }
+    if (!this.surface) {
+      const texture = gl.createTexture()
+      const framebuffer = gl.createFramebuffer()
+      if (!texture || !framebuffer) return
+      gl.activeTexture(gl.TEXTURE2)
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.texStorage2D(gl.TEXTURE_2D, 4, gl.RGBA8, width, height)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      this.surface = { texture, framebuffer, width, height }
+    }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.surface.framebuffer)
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, this.surface.texture)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.activeTexture(gl.TEXTURE0)
+  }
 
   /** Asks for `light` (null: none), eased toward from the light now; `immediate` takes it at once (drawn next). */
   set(light: FigureLight | null, immediate = false): void {
@@ -215,6 +282,12 @@ export class FigureLighting {
     gl.uniform3f(at.u_key_color!, l.keyColor[0], l.keyColor[1], l.keyColor[2])
     gl.uniform3f(at.u_key_shadow_color!, l.keyShadowColor[0], l.keyShadowColor[1], l.keyShadowColor[2])
     gl.uniform2f(at.u_key_reach!, keyPixels, lodFor(keyPixels))
+    const tune = (globalThis as { figureShadow?: { amount: number, reach: number, rise: number, z: number } }).figureShadow
+    gl.uniform1i(at.u_surface!, 2)
+    gl.uniform4f(at.u_shadow!, this.surface ? (tune?.amount ?? 0.85) : 0, (tune?.reach ?? 0.05) * height, tune?.rise ?? 0.05, tune?.z ?? 0.7)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, this.surface?.texture ?? null)
+    gl.activeTexture(gl.TEXTURE0)
     const rimPixels = l.rimWidth * height
     const glowPixels = l.glowRadius * height
     gl.uniform4f(at.u_rim!, l.rimStrength, rimPixels, l.rimWrap, lodFor(rimPixels))

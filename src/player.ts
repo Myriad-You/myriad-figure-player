@@ -50,6 +50,10 @@ export class FigurePlayer {
   }
 
   /** Lights the figure (docs/light.md); null is none. Eased toward over about a second unless `immediate`. */
+  setLightSurface(source: HTMLImageElement | ImageBitmap | null): void {
+    this.stage.setLightSurface(source)
+  }
+
   setLight(light: FigureLight | null, options?: { immediate?: boolean }): void {
     this.stage.setLight(light, options)
   }
