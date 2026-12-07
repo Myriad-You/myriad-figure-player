@@ -6,6 +6,20 @@
       "resolved": {
         "towardX": -0.7071067811865475,
         "towardY": -0.7071067811865476,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -59,6 +73,20 @@
       "resolved": {
         "towardX": 0,
         "towardY": -1,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 1,
         "rimWidth": 0.02,
         "rimWrap": 0,
@@ -66,6 +94,78 @@
           1,
           0,
           0.5
+        ],
+        "glowStrength": 0,
+        "glowRadius": 0.015,
+        "glowColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "gradeAmount": 0,
+        "gradeColor": [
+          1,
+          1,
+          1
+        ],
+        "bokeh": 0,
+        "dust": 0,
+        "atmosphereColor": [
+          1,
+          0.75,
+          0.4
+        ],
+        "atmosphereAccent": [
+          0.72,
+          0.58,
+          1
+        ],
+        "seed": 1
+      }
+    },
+    {
+      "light": {
+        "angle": 200,
+        "key": {
+          "strength": 2,
+          "shadow": null,
+          "spread": 9,
+          "round": -1,
+          "color": [
+            0.5,
+            2,
+            0
+          ],
+          "shadowColor": [
+            1,
+            1
+          ]
+        }
+      },
+      "resolved": {
+        "towardX": -0.9396926207859084,
+        "towardY": 0.34202014332566866,
+        "keyStrength": 1,
+        "keyColor": [
+          0.5,
+          1,
+          0
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 3,
+        "keyRound": 0,
+        "rimStrength": 0,
+        "rimWidth": 0.004,
+        "rimWrap": 0.3,
+        "rimColor": [
+          1,
+          0.96,
+          0.9
         ],
         "glowStrength": 0,
         "glowRadius": 0.015,
@@ -120,6 +220,20 @@
       "resolved": {
         "towardX": -0.7071067811865475,
         "towardY": -0.7071067811865476,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -189,6 +303,20 @@
       "resolved": {
         "towardX": -0.7071067811865475,
         "towardY": -0.7071067811865476,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -258,6 +386,400 @@
       "resolved": {
         "towardX": -0.7071067811865475,
         "towardY": -0.7071067811865476,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
+        "rimStrength": 0.8,
+        "rimWidth": 0.008,
+        "rimWrap": 0.35,
+        "rimColor": [
+          0.8,
+          0.9,
+          1
+        ],
+        "glowStrength": 0.3,
+        "glowRadius": 0.03,
+        "glowColor": [
+          0.7,
+          0.85,
+          1
+        ],
+        "gradeAmount": 0.3,
+        "gradeColor": [
+          0.8,
+          0.88,
+          1
+        ],
+        "bokeh": 0,
+        "dust": 0,
+        "atmosphereColor": [
+          1,
+          0.75,
+          0.4
+        ],
+        "atmosphereAccent": [
+          0.72,
+          0.58,
+          1
+        ],
+        "seed": 1
+      }
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "resolved": {
+        "towardX": -0.7071067811865475,
+        "towardY": -0.7071067811865476,
+        "keyStrength": 0.35,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0.45,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.3,
+        "keyRound": 0.9,
+        "rimStrength": 0.8,
+        "rimWidth": 0.008,
+        "rimWrap": 0.35,
+        "rimColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "glowStrength": 0.3,
+        "glowRadius": 0.03,
+        "glowColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "gradeAmount": 0,
+        "gradeColor": [
+          1,
+          1,
+          1
+        ],
+        "bokeh": 0,
+        "dust": 0,
+        "atmosphereColor": [
+          1,
+          0.75,
+          0.4
+        ],
+        "atmosphereAccent": [
+          0.72,
+          0.58,
+          1
+        ],
+        "seed": 1
+      }
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "resolved": {
+        "towardX": -0.7071067811865475,
+        "towardY": -0.7071067811865476,
+        "keyStrength": 0.5,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0.65,
+        "keyShadowColor": [
+          0.4,
+          0.4,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 1,
+        "rimStrength": 0.8,
+        "rimWidth": 0.008,
+        "rimWrap": 0.35,
+        "rimColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "glowStrength": 0.3,
+        "glowRadius": 0.03,
+        "glowColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "gradeAmount": 0,
+        "gradeColor": [
+          1,
+          1,
+          1
+        ],
+        "bokeh": 0,
+        "dust": 0,
+        "atmosphereColor": [
+          1,
+          0.75,
+          0.4
+        ],
+        "atmosphereAccent": [
+          0.72,
+          0.58,
+          1
+        ],
+        "seed": 1
+      }
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "resolved": {
+        "towardX": -0.7071067811865475,
+        "towardY": -0.7071067811865476,
+        "keyStrength": 0.5,
+        "keyColor": [
+          1,
+          0.75,
+          0.45
+        ],
+        "keyShadow": 0.6,
+        "keyShadowColor": [
+          0.35,
+          0.4,
+          0.85
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
+        "rimStrength": 0.8,
+        "rimWidth": 0.008,
+        "rimWrap": 0.35,
+        "rimColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "glowStrength": 0.3,
+        "glowRadius": 0.03,
+        "glowColor": [
+          1,
+          0.85,
+          0.65
+        ],
+        "gradeAmount": 0.3,
+        "gradeColor": [
+          1,
+          0.9,
+          0.76
+        ],
+        "bokeh": 0,
+        "dust": 0,
+        "atmosphereColor": [
+          1,
+          0.75,
+          0.4
+        ],
+        "atmosphereAccent": [
+          0.72,
+          0.58,
+          1
+        ],
+        "seed": 1
+      }
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "resolved": {
+        "towardX": -0.7071067811865475,
+        "towardY": -0.7071067811865476,
+        "keyStrength": 0.35,
+        "keyColor": [
+          0.6,
+          0.8,
+          1
+        ],
+        "keyShadow": 0.6,
+        "keyShadowColor": [
+          0.35,
+          0.4,
+          0.85
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -334,6 +856,20 @@
       "resolved": {
         "towardX": -0.7071067811865475,
         "towardY": -0.7071067811865476,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -390,6 +926,20 @@
       "resolved": {
         "towardX": 0.8660254037844387,
         "towardY": 0.49999999999999994,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -469,6 +1019,20 @@
       "after": {
         "towardX": -0.7071067811865475,
         "towardY": -0.7071067811865476,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0.1764399566271725,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -575,6 +1139,20 @@
       "after": {
         "towardX": -0.8399064947784624,
         "towardY": -0.542731130513956,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0.8,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -659,6 +1237,20 @@
       "after": {
         "towardX": -0.7071067811865475,
         "towardY": -0.7071067811865476,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0.6235600433728277,
         "rimWidth": 0.008,
         "rimWrap": 0.35,
@@ -717,6 +1309,20 @@
       "after": {
         "towardX": -0.7071067811865475,
         "towardY": -0.7071067811865476,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0.06616498373518968,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -776,6 +1382,20 @@
       "after": {
         "towardX": -0.7071067811865475,
         "towardY": -0.7071067811865476,
+        "keyStrength": 0,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
         "rimStrength": 0,
         "rimWidth": 0.004,
         "rimWrap": 0.3,
@@ -810,6 +1430,458 @@
           1
         ],
         "seed": 9
+      }
+    },
+    {
+      "from": null,
+      "to": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "seconds": [
+        0.016,
+        0.1,
+        0.5,
+        0.05,
+        0.033
+      ],
+      "after": {
+        "towardX": -0.7071067811865475,
+        "towardY": -0.7071067811865476,
+        "keyStrength": 0.11027497289198282,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0.14335746475957767,
+        "keyShadowColor": [
+          0.4,
+          0.4,
+          0.8
+        ],
+        "keySpread": 1.4,
+        "keyRound": 1,
+        "rimStrength": 0.1764399566271725,
+        "rimWidth": 0.008,
+        "rimWrap": 0.35,
+        "rimColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "glowStrength": 0.06616498373518968,
+        "glowRadius": 0.03,
+        "glowColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "gradeAmount": 0,
+        "gradeColor": [
+          1,
+          1,
+          1
+        ],
+        "bokeh": 0,
+        "dust": 0,
+        "atmosphereColor": [
+          1,
+          0.75,
+          0.4
+        ],
+        "atmosphereAccent": [
+          0.72,
+          0.58,
+          1
+        ],
+        "seed": 1
+      }
+    },
+    {
+      "from": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "to": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "seconds": [
+        0.016,
+        0.1,
+        0.5,
+        0.05,
+        0.033
+      ],
+      "after": {
+        "towardX": -0.7071067811865475,
+        "towardY": -0.7071067811865476,
+        "keyStrength": 0.4669175081324051,
+        "keyColor": [
+          0.9117800216864137,
+          0.7610274972891983,
+          0.5713024701811812
+        ],
+        "keyShadow": 0.6,
+        "keyShadowColor": [
+          0.35,
+          0.4,
+          0.85
+        ],
+        "keySpread": 1.4,
+        "keyRound": 0.9,
+        "rimStrength": 0.8,
+        "rimWidth": 0.008,
+        "rimWrap": 0.35,
+        "rimColor": [
+          0.9558900108432069,
+          0.9,
+          0.8051374864459915
+        ],
+        "glowStrength": 0.3,
+        "glowRadius": 0.03,
+        "glowColor": [
+          0.9338350162648102,
+          0.85,
+          0.7271924810243879
+        ],
+        "gradeAmount": 0.3,
+        "gradeColor": [
+          0.9558900108432069,
+          0.8955890010843206,
+          0.8129319869881516
+        ],
+        "bokeh": 0,
+        "dust": 0,
+        "atmosphereColor": [
+          1,
+          0.75,
+          0.4
+        ],
+        "atmosphereAccent": [
+          0.72,
+          0.58,
+          1
+        ],
+        "seed": 1
+      }
+    },
+    {
+      "from": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "to": null,
+      "seconds": [
+        0.016,
+        0.1,
+        0.5,
+        0.05,
+        0.033
+      ],
+      "after": {
+        "towardX": -0.7071067811865475,
+        "towardY": -0.7071067811865476,
+        "keyStrength": 0.27280751897561206,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0.35075252439721544,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.3,
+        "keyRound": 0.9,
+        "rimStrength": 0.6235600433728277,
+        "rimWidth": 0.008,
+        "rimWrap": 0.35,
+        "rimColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "glowStrength": 0.23383501626481032,
+        "glowRadius": 0.03,
+        "glowColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "gradeAmount": 0,
+        "gradeColor": [
+          1,
+          1,
+          1
+        ],
+        "bokeh": 0,
+        "dust": 0,
+        "atmosphereColor": [
+          1,
+          0.75,
+          0.4
+        ],
+        "atmosphereAccent": [
+          0.72,
+          0.58,
+          1
+        ],
+        "seed": 1
+      }
+    },
+    {
+      "from": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "to": {
+        "key": {
+          "shadow": 0.2
+        }
+      },
+      "seconds": [
+        0.016,
+        0.1,
+        0.5,
+        0.05,
+        0.033
+      ],
+      "after": {
+        "towardX": -0.7071067811865475,
+        "towardY": -0.7071067811865476,
+        "keyStrength": 0.27280751897561206,
+        "keyColor": [
+          1,
+          0.9,
+          0.75
+        ],
+        "keyShadow": 0.39486251355400864,
+        "keyShadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "keySpread": 1.3220549945783966,
+        "keyRound": 0.9,
+        "rimStrength": 0.6235600433728277,
+        "rimWidth": 0.008,
+        "rimWrap": 0.35,
+        "rimColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "glowStrength": 0.23383501626481032,
+        "glowRadius": 0.03,
+        "glowColor": [
+          1,
+          0.96,
+          0.9
+        ],
+        "gradeAmount": 0,
+        "gradeColor": [
+          1,
+          1,
+          1
+        ],
+        "bokeh": 0,
+        "dust": 0,
+        "atmosphereColor": [
+          1,
+          0.75,
+          0.4
+        ],
+        "atmosphereAccent": [
+          0.72,
+          0.58,
+          1
+        ],
+        "seed": 1
       }
     }
   ],
@@ -1491,6 +2563,14 @@
           0.1,
           0.5
         ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
         "toward": 0,
         "near": 0.3,
         "far": 0.8,
@@ -1529,6 +2609,14 @@
           0.1,
           0.1,
           1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
         ],
         "toward": 0,
         "near": 0.6,
@@ -1569,6 +2657,14 @@
           0.4,
           1
         ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
         "toward": 0.7,
         "near": 0.9,
         "far": 1,
@@ -1603,10 +2699,112 @@
       },
       "sample": {
         "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.95,
+        0.85,
+        0.9,
+        1
+      ]
+    },
+    {
+      "light": {
+        "angle": 90,
+        "rim": {
+          "strength": 4,
+          "width": 1,
+          "wrap": -1,
+          "color": [
+            2,
+            -1,
+            0.5
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.9,
+        0.8,
+        0.85,
+        1
+      ]
+    },
+    {
+      "light": {
+        "angle": 90,
+        "rim": {
+          "strength": 4,
+          "width": 1,
+          "wrap": -1,
+          "color": [
+            2,
+            -1,
+            0.5
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
           0.05,
           0.04,
           0.03,
           0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
         ],
         "toward": 0.1,
         "near": 0.15,
@@ -1647,6 +2845,14 @@
           0,
           0
         ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
         "toward": 0,
         "near": 0.1,
         "far": 0.35,
@@ -1683,6 +2889,430 @@
         "figure": [
           0,
           0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0,
+        "near": 0,
+        "far": 0.05,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "light": {
+        "angle": 200,
+        "key": {
+          "strength": 2,
+          "shadow": null,
+          "spread": 9,
+          "round": -1,
+          "color": [
+            0.5,
+            2,
+            0
+          ],
+          "shadowColor": [
+            1,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.2,
+          0.3,
+          0.1,
+          0.5
+        ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
+        "toward": 0,
+        "near": 0.3,
+        "far": 0.8,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.22559974434784433,
+        0.37678634599094374,
+        0.1,
+        0.5
+      ]
+    },
+    {
+      "light": {
+        "angle": 200,
+        "key": {
+          "strength": 2,
+          "shadow": null,
+          "spread": 9,
+          "round": -1,
+          "color": [
+            0.5,
+            2,
+            0
+          ],
+          "shadowColor": [
+            1,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.1,
+          0.1,
+          0.1,
+          1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
+        ],
+        "toward": 0,
+        "near": 0.6,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.1,
+        0.1,
+        0.1,
+        1
+      ]
+    },
+    {
+      "light": {
+        "angle": 200,
+        "key": {
+          "strength": 2,
+          "shadow": null,
+          "spread": 9,
+          "round": -1,
+          "color": [
+            0.5,
+            2,
+            0
+          ],
+          "shadowColor": [
+            1,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.6,
+          0.45,
+          0.4,
+          1
+        ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0.7,
+        "near": 0.9,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.6115043550360557,
+        0.46725653255408356,
+        0.4,
+        1
+      ]
+    },
+    {
+      "light": {
+        "angle": 200,
+        "key": {
+          "strength": 2,
+          "shadow": null,
+          "spread": 9,
+          "round": -1,
+          "color": [
+            0.5,
+            2,
+            0
+          ],
+          "shadowColor": [
+            1,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.9554364294141403,
+        0.9679590936483164,
+        0.9,
+        1
+      ]
+    },
+    {
+      "light": {
+        "angle": 200,
+        "key": {
+          "strength": 2,
+          "shadow": null,
+          "spread": 9,
+          "round": -1,
+          "color": [
+            0.5,
+            2,
+            0
+          ],
+          "shadowColor": [
+            1,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.9,
+        0.8,
+        0.85,
+        1
+      ]
+    },
+    {
+      "light": {
+        "angle": 200,
+        "key": {
+          "strength": 2,
+          "shadow": null,
+          "spread": 9,
+          "round": -1,
+          "color": [
+            0.5,
+            2,
+            0
+          ],
+          "shadowColor": [
+            1,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.05,
+          0.04,
+          0.03,
+          0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
+        ],
+        "toward": 0.1,
+        "near": 0.15,
+        "far": 0.5,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.05,
+        0.04,
+        0.03,
+        0.2
+      ]
+    },
+    {
+      "light": {
+        "angle": 200,
+        "key": {
+          "strength": 2,
+          "shadow": null,
+          "spread": 9,
+          "round": -1,
+          "color": [
+            0.5,
+            2,
+            0
+          ],
+          "shadowColor": [
+            1,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
+        "toward": 0,
+        "near": 0.1,
+        "far": 0.35,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "light": {
+        "angle": 200,
+        "key": {
+          "strength": 2,
+          "shadow": null,
+          "spread": 9,
+          "round": -1,
+          "color": [
+            0.5,
+            2,
+            0
+          ],
+          "shadowColor": [
+            1,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
           0,
           0
         ],
@@ -1733,6 +3363,14 @@
           0.1,
           0.5
         ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
         "toward": 0,
         "near": 0.3,
         "far": 0.8,
@@ -1779,6 +3417,14 @@
           0.1,
           0.1,
           1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
         ],
         "toward": 0,
         "near": 0.6,
@@ -1827,6 +3473,14 @@
           0.4,
           1
         ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
         "toward": 0.7,
         "near": 0.9,
         "far": 1,
@@ -1869,10 +3523,128 @@
       },
       "sample": {
         "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.95,
+        0.85,
+        0.9,
+        1
+      ]
+    },
+    {
+      "light": {
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.9,
+        0.8,
+        0.85,
+        1
+      ]
+    },
+    {
+      "light": {
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
           0.05,
           0.04,
           0.03,
           0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
         ],
         "toward": 0.1,
         "near": 0.15,
@@ -1921,6 +3693,14 @@
           0,
           0
         ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
         "toward": 0,
         "near": 0.1,
         "far": 0.35,
@@ -1965,6 +3745,14 @@
         "figure": [
           0,
           0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
           0,
           0
         ],
@@ -2023,6 +3811,14 @@
           0.1,
           0.5
         ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
         "toward": 0,
         "near": 0.3,
         "far": 0.8,
@@ -2077,6 +3873,14 @@
           0.1,
           0.1,
           1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
         ],
         "toward": 0,
         "near": 0.6,
@@ -2133,6 +3937,14 @@
           0.4,
           1
         ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
         "toward": 0.7,
         "near": 0.9,
         "far": 1,
@@ -2183,10 +3995,144 @@
       },
       "sample": {
         "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.965,
+        0.8464552160672716,
+        0.854830546130737,
+        1
+      ]
+    },
+    {
+      "light": {
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.9257995030582055,
+        0.7966396024465644,
+        0.8073183099728897,
+        1
+      ]
+    },
+    {
+      "light": {
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
           0.05,
           0.04,
           0.03,
           0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
         ],
         "toward": 0.1,
         "near": 0.15,
@@ -2243,6 +4189,14 @@
           0,
           0
         ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
         "toward": 0,
         "near": 0.1,
         "far": 0.35,
@@ -2295,6 +4249,14 @@
         "figure": [
           0,
           0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
           0,
           0
         ],
@@ -2353,6 +4315,14 @@
           0.1,
           0.5
         ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
         "toward": 0,
         "near": 0.3,
         "far": 0.8,
@@ -2407,6 +4377,14 @@
           0.1,
           0.1,
           1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
         ],
         "toward": 0,
         "near": 0.6,
@@ -2463,6 +4441,14 @@
           0.4,
           1
         ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
         "toward": 0.7,
         "near": 0.9,
         "far": 1,
@@ -2513,10 +4499,144 @@
       },
       "sample": {
         "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.926935199552057,
+        0.8527993806117614,
+        0.93,
+        1
+      ]
+    },
+    {
+      "light": {
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.8781700770590638,
+        0.8026551864577514,
+        0.8879785631947281,
+        1
+      ]
+    },
+    {
+      "light": {
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
           0.05,
           0.04,
           0.03,
           0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
         ],
         "toward": 0.1,
         "near": 0.15,
@@ -2573,6 +4693,14 @@
           0,
           0
         ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
         "toward": 0,
         "near": 0.1,
         "far": 0.35,
@@ -2625,6 +4753,2414 @@
         "figure": [
           0,
           0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0,
+        "near": 0,
+        "far": 0.05,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.010499999999999999,
+        0.01275,
+        0.015,
+        0.015
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.2,
+          0.3,
+          0.1,
+          0.5
+        ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
+        "toward": 0,
+        "near": 0.3,
+        "far": 0.8,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.511780398974568,
+        0.5296293908586251,
+        0.4481847094616482,
+        0.56
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.1,
+          0.1,
+          0.1,
+          1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
+        ],
+        "toward": 0,
+        "near": 0.6,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.7632640000000002,
+        0.73574344,
+        0.6996664000000001,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.6,
+          0.45,
+          0.4,
+          1
+        ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0.7,
+        "near": 0.9,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.7076173458793962,
+        0.5775034527424677,
+        0.5261956067802078,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.9702906765368976,
+        0.9425760813435079,
+        0.9466720321942712,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.67725,
+        0.602,
+        0.7735,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.05,
+          0.04,
+          0.03,
+          0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
+        ],
+        "toward": 0.1,
+        "near": 0.15,
+        "far": 0.5,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.2552672003788168,
+        0.24442799089141598,
+        0.23001418275653449,
+        0.29600000000000004
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
+        "toward": 0,
+        "near": 0.1,
+        "far": 0.35,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.105,
+        0.10079999999999999,
+        0.0945,
+        0.105
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.45,
+          "shadowColor": [
+            0.45,
+            0.45,
+            0.8
+          ],
+          "spread": 1.3,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0,
+        "near": 0,
+        "far": 0.05,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.015,
+        0.0144,
+        0.0135,
+        0.015
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.2,
+          0.3,
+          0.1,
+          0.5
+        ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
+        "toward": 0,
+        "near": 0.3,
+        "far": 0.8,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.5183847763108502,
+        0.5380198184514756,
+        0.4516520075631964,
+        0.56
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.1,
+          0.1,
+          0.1,
+          1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
+        ],
+        "toward": 0,
+        "near": 0.6,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.7596160000000001,
+        0.73167136,
+        0.6983448000000001,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.6,
+          0.45,
+          0.4,
+          1
+        ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0.7,
+        "near": 0.9,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.719903609045225,
+        0.5858859272961041,
+        0.5325040104310889,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.9831986218150626,
+        0.963712950379094,
+        0.9644314821033716,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.549,
+        0.488,
+        0.7394999999999999,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.05,
+          0.04,
+          0.03,
+          0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
+        ],
+        "toward": 0.1,
+        "near": 0.15,
+        "far": 0.5,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.253286,
+        0.24265484800000003,
+        0.22956948000000005,
+        0.29600000000000004
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
+        "toward": 0,
+        "near": 0.1,
+        "far": 0.35,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.105,
+        0.10079999999999999,
+        0.0945,
+        0.105
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ],
+          "shadow": 0.65,
+          "shadowColor": [
+            0.4,
+            0.4,
+            0.8
+          ],
+          "spread": 1.4,
+          "round": 1
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0,
+        "near": 0,
+        "far": 0.05,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.015,
+        0.0144,
+        0.0135,
+        0.015
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.2,
+          0.3,
+          0.1,
+          0.5
+        ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
+        "toward": 0,
+        "near": 0.3,
+        "far": 0.8,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.5191963077869706,
+        0.5216562929954266,
+        0.3844932899758707,
+        0.56
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.1,
+          0.1,
+          0.1,
+          1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
+        ],
+        "toward": 0,
+        "near": 0.6,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.7600728229125329,
+        0.6906679568412735,
+        0.5962202585526895,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.6,
+          0.45,
+          0.4,
+          1
+        ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0.7,
+        "near": 0.9,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.7334748820037083,
+        0.5729290219827149,
+        0.4886689840850439,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.98464469652125,
+        0.9522510427261115,
+        0.9238434384444367,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.5647376968655053,
+        0.5098493455658012,
+        0.7346596620753296,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.05,
+          0.04,
+          0.03,
+          0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
+        ],
+        "toward": 0.1,
+        "near": 0.15,
+        "far": 0.5,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.25364873526969484,
+        0.22470217279136329,
+        0.18599988796327427,
+        0.29600000000000004
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
+        "toward": 0,
+        "near": 0.1,
+        "far": 0.35,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.105,
+        0.08925,
+        0.06825,
+        0.105
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.5,
+          "color": [
+            1,
+            0.75,
+            0.45
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.9,
+            0.75
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.85,
+            0.65
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            1,
+            0.9,
+            0.76
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0,
+        "near": 0,
+        "far": 0.05,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.015,
+        0.01275,
+        0.00975,
+        0.015
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.2,
+          0.3,
+          0.1,
+          0.5
+        ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
+        "toward": 0,
+        "near": 0.3,
+        "far": 0.8,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.4451884452427129,
+        0.5159685187491811,
+        0.4873051528160138,
+        0.56
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.1,
+          0.1,
+          0.1,
+          1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
+        ],
+        "toward": 0,
+        "near": 0.6,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.6192838256075333,
+        0.690806325407638,
+        0.7683250419009335,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.6,
+          0.45,
+          0.4,
+          1
+        ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
+        "toward": 0.7,
+        "near": 0.9,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.6716448412796765,
+        0.5719317168928193,
+        0.5589858172234399,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.9434517332610126,
+        0.9362398689955046,
+        0.9669023951789735,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.5356837470060289,
+        0.5136993193329609,
+        0.8080604925072026,
+        1
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0.05,
+          0.04,
+          0.03,
+          0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
+        ],
+        "toward": 0.1,
+        "near": 0.15,
+        "far": 0.5,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.1990890267255464,
+        0.22479527625425078,
+        0.25282193441133066,
+        0.29600000000000004
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
+        "toward": 0,
+        "near": 0.1,
+        "far": 0.35,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.0735,
+        0.08925,
+        0.105,
+        0.105
+      ]
+    },
+    {
+      "light": {
+        "key": {
+          "strength": 0.35,
+          "color": [
+            0.6,
+            0.8,
+            1
+          ],
+          "shadow": 0.6,
+          "shadowColor": [
+            0.35,
+            0.4,
+            0.85
+          ],
+          "spread": 1.4,
+          "round": 0.9
+        },
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            0.8,
+            0.9,
+            1
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            0.7,
+            0.85,
+            1
+          ]
+        },
+        "grade": {
+          "amount": 0.3,
+          "color": [
+            0.8,
+            0.88,
+            1
+          ]
+        }
+      },
+      "sample": {
+        "figure": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
           0,
           0
         ],
@@ -2690,6 +7226,14 @@
           0.1,
           0.5
         ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
+        ],
         "toward": 0,
         "near": 0.3,
         "far": 0.8,
@@ -2751,6 +7295,14 @@
           0.1,
           0.1,
           1
+        ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
         ],
         "toward": 0,
         "near": 0.6,
@@ -2814,6 +7366,14 @@
           0.4,
           1
         ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
         "toward": 0.7,
         "near": 0.9,
         "far": 1,
@@ -2871,10 +7431,158 @@
       },
       "sample": {
         "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.95,
+        0.85,
+        0.9,
+        1
+      ]
+    },
+    {
+      "light": {
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "atmosphere": {
+          "bokeh": 0.8,
+          "dust": 0.8,
+          "color": [
+            1,
+            0.75,
+            0.4
+          ],
+          "accent": [
+            0.72,
+            0.58,
+            1
+          ],
+          "seed": 1
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.9,
+        0.8,
+        0.85,
+        1
+      ]
+    },
+    {
+      "light": {
+        "rim": {
+          "strength": 0.8,
+          "width": 0.008,
+          "wrap": 0.35,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "glow": {
+          "strength": 0.3,
+          "radius": 0.03,
+          "color": [
+            1,
+            0.96,
+            0.9
+          ]
+        },
+        "atmosphere": {
+          "bokeh": 0.8,
+          "dust": 0.8,
+          "color": [
+            1,
+            0.75,
+            0.4
+          ],
+          "accent": [
+            0.72,
+            0.58,
+            1
+          ],
+          "seed": 1
+        }
+      },
+      "sample": {
+        "figure": [
           0.05,
           0.04,
           0.03,
           0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
         ],
         "toward": 0.1,
         "near": 0.15,
@@ -2936,6 +7644,14 @@
           0,
           0,
           0,
+          0
+        ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
           0
         ],
         "toward": 0,
@@ -3000,6 +7716,14 @@
           0,
           0
         ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
+          0,
+          0
+        ],
         "toward": 0,
         "near": 0,
         "far": 0.05,
@@ -3041,6 +7765,14 @@
           0.3,
           0.1,
           0.5
+        ],
+        "place": [
+          0.3,
+          0.2
+        ],
+        "slope": [
+          0.3,
+          0.1
         ],
         "toward": 0,
         "near": 0.3,
@@ -3084,6 +7816,14 @@
           0.1,
           1
         ],
+        "place": [
+          0.7,
+          0.8
+        ],
+        "slope": [
+          -0.2,
+          -0.4
+        ],
         "toward": 0,
         "near": 0.6,
         "far": 1,
@@ -3126,6 +7866,14 @@
           0.4,
           1
         ],
+        "place": [
+          0.45,
+          0.4
+        ],
+        "slope": [
+          0,
+          0
+        ],
         "toward": 0.7,
         "near": 0.9,
         "far": 1,
@@ -3163,10 +7911,118 @@
       },
       "sample": {
         "figure": [
+          0.95,
+          0.85,
+          0.9,
+          1
+        ],
+        "place": [
+          0.2,
+          0.15
+        ],
+        "slope": [
+          0.5,
+          0.4
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.7134580624429767,
+        0.8517144275295374,
+        0.95,
+        1
+      ]
+    },
+    {
+      "light": {
+        "angle": -30,
+        "grade": {
+          "amount": 0.5,
+          "color": [
+            0.2,
+            0.4,
+            1
+          ]
+        },
+        "atmosphere": {
+          "bokeh": 0.7,
+          "dust": 0.3,
+          "seed": -12
+        }
+      },
+      "sample": {
+        "figure": [
+          0.9,
+          0.8,
+          0.85,
+          1
+        ],
+        "place": [
+          0.8,
+          0.9
+        ],
+        "slope": [
+          -0.5,
+          -0.3
+        ],
+        "toward": 1,
+        "near": 1,
+        "far": 1,
+        "wide": 0,
+        "behind": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "lit": [
+        0.6759904049290416,
+        0.8017607198738517,
+        0.925,
+        1
+      ]
+    },
+    {
+      "light": {
+        "angle": -30,
+        "grade": {
+          "amount": 0.5,
+          "color": [
+            0.2,
+            0.4,
+            1
+          ]
+        },
+        "atmosphere": {
+          "bokeh": 0.7,
+          "dust": 0.3,
+          "seed": -12
+        }
+      },
+      "sample": {
+        "figure": [
           0.05,
           0.04,
           0.03,
           0.2
+        ],
+        "place": [
+          0.9,
+          0.5
+        ],
+        "slope": [
+          -0.6,
+          0
         ],
         "toward": 0.1,
         "near": 0.15,
@@ -3210,6 +8066,14 @@
           0,
           0
         ],
+        "place": [
+          0.1,
+          0.6
+        ],
+        "slope": [
+          0.1,
+          0
+        ],
         "toward": 0,
         "near": 0.1,
         "far": 0.35,
@@ -3249,6 +8113,14 @@
         "figure": [
           0,
           0,
+          0,
+          0
+        ],
+        "place": [
+          0.05,
+          0.05
+        ],
+        "slope": [
           0,
           0
         ],

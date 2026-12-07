@@ -1,5 +1,6 @@
-// The figure's light (docs/light.md): a rim on the outline toward the light, a faint glow outside it, a grade of the
-// whole figure and an atmosphere behind it. A host or a direction asks for one (FigureLight); every port resolves it
+// The figure's light (docs/light.md): a key light across the figure (its side toward the light lit, the far side in
+// shade, rounded by its outline), a rim on the outline toward the light, a faint glow outside it, a grade of the whole
+// figure and an atmosphere behind it. A host or a direction asks for one (FigureLight); every port resolves it
 // the same way (resolveFigureLight), eases toward it the same way (easeFigureLight), lays out the atmosphere the same
 // way (figureAtmosphere) and draws each pixel by the same formula (figureLightPixel). Nothing here touches the GPU.
 
@@ -31,6 +32,22 @@ export interface FigureLight {
     radius?: number
     color?: FigureLightColor
   }
+  /**
+   * A light across the figure itself: the side toward the light brighter in `color`, the far side darker toward
+   * `shadowColor`, and near the outline more so, so that hair, sleeves and limbs read as rounded. The line work stays.
+   */
+  key?: {
+    /** 0…1: how much brighter the side toward the light. 0 is none. */
+    strength?: number
+    color?: FigureLightColor
+    /** 0…1: how much darker the far side. 0 is none. */
+    shadow?: number
+    shadowColor?: FigureLightColor
+    /** 0…3: how soon across the canvas it goes from shade to light (default 1.4). */
+    spread?: number
+    /** 0…1: how much the outline rounds it (default 0.9). */
+    round?: number
+  }
   /** The whole figure toward a colour, its lightness kept. */
   grade?: {
     /** 0…1. 0 is none. */
@@ -57,6 +74,12 @@ export interface ResolvedFigureLight {
   /** The way toward the light on the canvas, a unit vector with y down (canvas pixels). */
   towardX: number
   towardY: number
+  keyStrength: number
+  keyColor: [number, number, number]
+  keyShadow: number
+  keyShadowColor: [number, number, number]
+  keySpread: number
+  keyRound: number
   rimStrength: number
   rimWidth: number
   rimWrap: number
@@ -77,11 +100,16 @@ export const FIGURE_LIGHT_DEFAULT_ANGLE = 135
 const WARM_WHITE: FigureLightColor = [1, 0.96, 0.9]
 const GOLD: FigureLightColor = [1, 0.75, 0.4]
 const VIOLET: FigureLightColor = [0.72, 0.58, 1]
+const KEY_WARM: FigureLightColor = [1, 0.9, 0.75]
+const SHADE_VIOLET: FigureLightColor = [0.45, 0.45, 0.8]
+/** How far round the outline the key light's rounding reaches, as a share of the canvas height. */
+export const FIGURE_KEY_REACH = 0.022
 
 /**
- * Lights a direction can pick from: plain to see on a card, the outline lit from the upper left. Away from the
- * outline only `warm` and `cool` change the figure, by their grade. `atmosphere` is `backlight` with lights and motes
- * behind her.
+ * Lights a direction can pick from, plain to see on a card, all lit from the upper left. `backlight`, `warm`, `cool`
+ * and `atmosphere` light the outline (`warm` and `cool` grade the figure too, `atmosphere` adds lights and motes
+ * behind her); `lit` and `dramatic` light the figure itself, gently and strongly; `sunset` (warm light, cool shade) and
+ * `stage` (cold blue) light it as a scene would.
  */
 export const FIGURE_LIGHT_PRESETS = {
   backlight: {
@@ -94,6 +122,28 @@ export const FIGURE_LIGHT_PRESETS = {
     grade: { amount: 0.3, color: [1, 0.9, 0.76] },
   },
   cool: {
+    rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [0.8, 0.9, 1] },
+    glow: { strength: 0.3, radius: 0.03, color: [0.7, 0.85, 1] },
+    grade: { amount: 0.3, color: [0.8, 0.88, 1] },
+  },
+  lit: {
+    key: { strength: 0.35, color: KEY_WARM, shadow: 0.45, shadowColor: SHADE_VIOLET, spread: 1.3, round: 0.9 },
+    rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
+    glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
+  },
+  dramatic: {
+    key: { strength: 0.5, color: KEY_WARM, shadow: 0.65, shadowColor: [0.4, 0.4, 0.8], spread: 1.4, round: 1 },
+    rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
+    glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
+  },
+  sunset: {
+    key: { strength: 0.5, color: [1, 0.75, 0.45], shadow: 0.6, shadowColor: [0.35, 0.4, 0.85], spread: 1.4, round: 0.9 },
+    rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [1, 0.9, 0.75] },
+    glow: { strength: 0.3, radius: 0.03, color: [1, 0.85, 0.65] },
+    grade: { amount: 0.3, color: [1, 0.9, 0.76] },
+  },
+  stage: {
+    key: { strength: 0.35, color: [0.6, 0.8, 1], shadow: 0.6, shadowColor: [0.35, 0.4, 0.85], spread: 1.4, round: 0.9 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [0.8, 0.9, 1] },
     glow: { strength: 0.3, radius: 0.03, color: [0.7, 0.85, 1] },
     grade: { amount: 0.3, color: [0.8, 0.88, 1] },
@@ -127,10 +177,17 @@ export function resolveFigureLight(light: FigureLight | null | undefined): Resol
   const rim = part(asked.rim)
   const glow = part(asked.glow)
   const grade = part(asked.grade)
+  const key = part(asked.key)
   const atmosphere = part(asked.atmosphere)
   return {
     towardX: round(Math.cos(angle)),
     towardY: round(-Math.sin(angle)),
+    keyStrength: clamp(key.strength, 0, 1, 0),
+    keyColor: color(key.color, KEY_WARM),
+    keyShadow: clamp(key.shadow, 0, 1, 0),
+    keyShadowColor: color(key.shadowColor, SHADE_VIOLET),
+    keySpread: clamp(key.spread, 0, 3, 1.4),
+    keyRound: clamp(key.round, 0, 1, 0.9),
     rimStrength: clamp(rim.strength, 0, 1, 0),
     rimWidth: clamp(rim.width, 0.001, 0.02, 0.004),
     rimWrap: clamp(rim.wrap, 0, 1, 0.3),
@@ -155,7 +212,7 @@ function round(value: number): number {
 
 /** Whether nothing of `light` would be drawn. */
 export function figureLightIsOff(light: Readonly<ResolvedFigureLight>): boolean {
-  return light.rimStrength === 0 && light.glowStrength === 0 && light.gradeAmount === 0 && light.bokeh === 0 && light.dust === 0
+  return light.keyStrength === 0 && light.keyShadow === 0 && light.rimStrength === 0 && light.glowStrength === 0 && light.gradeAmount === 0 && light.bokeh === 0 && light.dust === 0
 }
 
 /** Seconds for a change of light to come 63% of the way. */
@@ -190,6 +247,12 @@ export function easeFigureLight(current: ResolvedFigureLight, target: Readonly<R
     current.towardX = round(Math.cos(next))
     current.towardY = round(Math.sin(next))
   }
+  const keyNow = Math.max(current.keyStrength, current.keyShadow)
+  const keyAsked = Math.max(target.keyStrength, target.keyShadow)
+  blend(keyNow, keyAsked, current.keyColor, target.keyColor)
+  blend(keyNow, keyAsked, current.keyShadowColor, target.keyShadowColor)
+  current.keySpread = settle(keyNow, keyAsked, current.keySpread, target.keySpread)
+  current.keyRound = settle(keyNow, keyAsked, current.keyRound, target.keyRound)
   current.rimWidth = settle(current.rimStrength, target.rimStrength, current.rimWidth, target.rimWidth)
   current.rimWrap = settle(current.rimStrength, target.rimStrength, current.rimWrap, target.rimWrap)
   blend(current.rimStrength, target.rimStrength, current.rimColor, target.rimColor)
@@ -200,6 +263,8 @@ export function easeFigureLight(current: ResolvedFigureLight, target: Readonly<R
   const atmosphereAsked = Math.max(target.bokeh, target.dust)
   blend(atmosphereNow, atmosphereAsked, current.atmosphereColor, target.atmosphereColor)
   blend(atmosphereNow, atmosphereAsked, current.atmosphereAccent, target.atmosphereAccent)
+  current.keyStrength = fade(current.keyStrength, target.keyStrength)
+  current.keyShadow = fade(current.keyShadow, target.keyShadow)
   current.rimStrength = fade(current.rimStrength, target.rimStrength)
   current.glowStrength = fade(current.glowStrength, target.glowStrength)
   current.gradeAmount = fade(current.gradeAmount, target.gradeAmount)
@@ -302,6 +367,13 @@ export const FIGURE_LIGHT_LUMA: readonly [number, number, number] = [0.2126, 0.7
 export interface FigureLightSample {
   /** The figure as drawn at the pixel. */
   figure: readonly [number, number, number, number]
+  /** Where the pixel is: its centre as a share of the canvas width and height, y down. Default the centre. */
+  place?: readonly [number, number]
+  /**
+   * How the figure's coverage, blurred over FIGURE_KEY_REACH of the canvas height, changes across the pixel: that
+   * coverage a reach to the right less a reach to the left, and a reach below less a reach above. Default none.
+   */
+  slope?: readonly [number, number]
   /** The figure's coverage blurred over the rim's width, a rim's width toward the light from the pixel. */
   toward: number
   /** The figure's coverage blurred over the rim's width, at the pixel. */
@@ -328,6 +400,22 @@ export function figureLightPixel(light: Readonly<ResolvedFigureLight>, sample: R
     const after = luma(tinted)
     const keep = after > 1e-4 ? before / after : 1
     for (let i = 0; i < 3; i += 1) straight[i] += (Math.min(1, tinted[i]! * keep) - straight[i]!) * light.gradeAmount
+  }
+  if (light.keyStrength > 0 || light.keyShadow > 0) {
+    const [u, v] = sample.place ?? [0.5, 0.5]
+    const [sx, sy] = sample.slope ?? [0, 0]
+    const unit = (value: number) => Math.min(1, Math.max(-1, value))
+    // Across the figure, from the far side (-1) to the side toward the light (1); then its outline rounds it.
+    const across = unit(((u - 0.5) * light.towardX + (v - 0.5) * light.towardY) * light.keySpread)
+    const facing = unit(-(sx * light.towardX + sy * light.towardY) * 1.5)
+    const t = unit(across + facing * light.keyRound)
+    for (let i = 0; i < 3; i += 1) {
+      const gain = 1 + light.keyColor[i]! * light.keyStrength * Math.max(t, 0) - (1 - light.keyShadowColor[i]!) * light.keyShadow * Math.max(-t, 0)
+      const lit = straight[i]! * gain
+      // Lit, it rolls off toward 1 above 0.75 rather than clipping, never below the colour unlit.
+      const rolled = lit > 0.75 ? 0.75 + 0.25 * (1 - Math.exp(-(lit - 0.75) / 0.25)) : lit
+      straight[i] = lit < straight[i]! ? lit : Math.max(straight[i]!, rolled)
+    }
   }
   if (light.rimStrength > 0) {
     const facing = 1 - sample.toward

@@ -59,6 +59,7 @@ test('every preset is on, plain to see, and short of washing the figure out', ()
     assert.ok(!figureLightIsOff(light), name)
     assert.ok(light.rimStrength >= 0.5 && light.glowStrength >= 0.2, name)
     assert.ok(light.rimStrength <= 0.85 && light.glowStrength <= 0.35 && light.gradeAmount <= 0.35, name)
+    assert.ok(light.keyStrength <= 0.5 && light.keyShadow <= 0.65, name)
   }
 })
 
@@ -141,6 +142,31 @@ test('the rim lights the outline toward the light only, never darkens, and stays
   close(lit[0], 1 - 0.9 * 0.6)
   for (const [i, value] of [0.1, 0.1, 0.1, 1].entries()) close(shaded[i]!, value, 1e-12)
   const outside = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0.5, wide: 0, behind: [0, 0, 0, 0] })
+  assert.deepEqual(outside, [0, 0, 0, 0])
+})
+
+test('the key light brightens the side toward the light and shades the far side, keeping lines and hue', () => {
+  const light = resolveFigureLight(FIGURE_LIGHT_PRESETS.dramatic)
+  const at = (figure: readonly [number, number, number, number], place: readonly [number, number], slope: readonly [number, number] = [0, 0]) =>
+    figureLightPixel(light, { figure, place, slope, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  const skin = [0.6, 0.5, 0.45, 1] as const
+  // Upper left (toward the light) brighter, lower right darker, the very centre with a flat outline as it was.
+  const lit = at(skin, [0.2, 0.2])
+  const shaded = at(skin, [0.8, 0.8])
+  const centre = at(skin, [0.5, 0.5])
+  for (let i = 0; i < 3; i += 1) {
+    assert.ok(lit[i]! > skin[i]! && shaded[i]! < skin[i]!, `channel ${i}`)
+    close(centre[i]!, skin[i]!, 1e-12)
+  }
+  // At the centre, an outline facing the light lights it; one facing away shades it.
+  assert.ok(at(skin, [0.5, 0.5], [0.4, 0.4])[0] > skin[0])
+  assert.ok(at(skin, [0.5, 0.5], [-0.4, -0.4])[0] < skin[0])
+  // Line work stays dark, and a pale colour lit never comes out darker than it was nor past 1.
+  assert.deepEqual(at([0, 0, 0, 1], [0.1, 0.1]).slice(0, 3), [0, 0, 0])
+  const pale = at([0.97, 0.8, 0.9, 1], [0, 0], [0.5, 0.5])
+  for (const [i, value] of [0.97, 0.8, 0.9].entries()) assert.ok(pale[i]! >= value && pale[i]! <= 1, `pale ${i}`)
+  // Nothing outside the figure (beyond the glow, here none).
+  const outside = figureLightPixel(light, { figure: [0, 0, 0, 0], place: [0.2, 0.2], slope: [0.4, 0.4], toward: 0, near: 0, far: 0, wide: 0, behind: [0, 0, 0, 0] })
   assert.deepEqual(outside, [0, 0, 0, 0])
 })
 
@@ -242,12 +268,13 @@ function conformance() {
   const asked: Array<FigureLight | null> = [
     null,
     { angle: 90, rim: { strength: 4, width: 1, wrap: -1, color: [2, -1, 0.5] } },
+    { angle: 200, key: { strength: 2, shadow: Number.NaN, spread: 9, round: -1, color: [0.5, 2, 0], shadowColor: [1, 1] } },
     ...Object.values(FIGURE_LIGHT_PRESETS),
     { angle: -30, grade: { amount: 0.5, color: [0.2, 0.4, 1] }, atmosphere: { bokeh: 0.7, dust: 0.3, seed: -12 } },
   ]
   const resolved = asked.map(light => ({ light, resolved: resolveFigureLight(light) }))
   const eased: Array<{ from: FigureLight | null, to: FigureLight | null, seconds: number[], after: ResolvedFigureLight }> = []
-  for (const [from, to] of [[null, FIGURE_LIGHT_PRESETS.warm], [FIGURE_LIGHT_PRESETS.warm, { angle: -170, ...FIGURE_LIGHT_PRESETS.cool }], [FIGURE_LIGHT_PRESETS.atmosphere, null], [{ atmosphere: { bokeh: 0.6, seed: 5 } }, { rim: { strength: 0.3 } }], [{ atmosphere: { bokeh: 0.6, seed: 5 } }, { atmosphere: { dust: 0.4, seed: 9 } }]] as const) {
+  for (const [from, to] of [[null, FIGURE_LIGHT_PRESETS.warm], [FIGURE_LIGHT_PRESETS.warm, { angle: -170, ...FIGURE_LIGHT_PRESETS.cool }], [FIGURE_LIGHT_PRESETS.atmosphere, null], [{ atmosphere: { bokeh: 0.6, seed: 5 } }, { rim: { strength: 0.3 } }], [{ atmosphere: { bokeh: 0.6, seed: 5 } }, { atmosphere: { dust: 0.4, seed: 9 } }], [null, FIGURE_LIGHT_PRESETS.dramatic], [FIGURE_LIGHT_PRESETS.sunset, FIGURE_LIGHT_PRESETS.stage], [FIGURE_LIGHT_PRESETS.lit, null], [FIGURE_LIGHT_PRESETS.lit, { key: { shadow: 0.2 } }]] as const) {
     const seconds = [0.016, 0.1, 0.5, 0.05, 0.033]
     const current = resolveFigureLight(from)
     const target = resolveFigureLight(to)
@@ -256,12 +283,14 @@ function conformance() {
   }
   const atmosphere = [[1, 0], [1, 37.5], [-12, 600]].map(([seed, time]) => ({ seed, time, ...figureAtmosphere(seed!, time!) }))
   const samples: FigureLightSample[] = [
-    { figure: [0.2, 0.3, 0.1, 0.5], toward: 0, near: 0.3, far: 0.8, wide: 0, behind: [0, 0, 0, 0] },
-    { figure: [0.1, 0.1, 0.1, 1], toward: 0, near: 0.6, far: 1, wide: 0, behind: [0, 0, 0, 0] },
-    { figure: [0.6, 0.45, 0.4, 1], toward: 0.7, near: 0.9, far: 1, wide: 0, behind: [0.1, 0.1, 0.1, 0.1] },
-    { figure: [0.05, 0.04, 0.03, 0.2], toward: 0.1, near: 0.15, far: 0.5, wide: 0.3, behind: [0.2, 0.19, 0.18, 0.2] },
-    { figure: [0, 0, 0, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },
-    { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0.05, wide: 0.02, behind: [0.15, 0.12, 0.1, 0.16] },
+    { figure: [0.2, 0.3, 0.1, 0.5], place: [0.3, 0.2], slope: [0.3, 0.1], toward: 0, near: 0.3, far: 0.8, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.1, 0.1, 0.1, 1], place: [0.7, 0.8], slope: [-0.2, -0.4], toward: 0, near: 0.6, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.6, 0.45, 0.4, 1], place: [0.45, 0.4], slope: [0, 0], toward: 0.7, near: 0.9, far: 1, wide: 0, behind: [0.1, 0.1, 0.1, 0.1] },
+    { figure: [0.95, 0.85, 0.9, 1], place: [0.2, 0.15], slope: [0.5, 0.4], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.9, 0.8, 0.85, 1], place: [0.8, 0.9], slope: [-0.5, -0.3], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.05, 0.04, 0.03, 0.2], place: [0.9, 0.5], slope: [-0.6, 0], toward: 0.1, near: 0.15, far: 0.5, wide: 0.3, behind: [0.2, 0.19, 0.18, 0.2] },
+    { figure: [0, 0, 0, 0], place: [0.1, 0.6], slope: [0.1, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },
+    { figure: [0, 0, 0, 0], place: [0.05, 0.05], slope: [0, 0], toward: 0, near: 0, far: 0.05, wide: 0.02, behind: [0.15, 0.12, 0.1, 0.16] },
   ]
   // A light with no atmosphere has nothing behind (a shader skips the atmosphere and its clearance).
   const quiet = (light: ResolvedFigureLight, sample: FigureLightSample): FigureLightSample => light.bokeh > 0 || light.dust > 0 ? sample : { ...sample, wide: 0, behind: [0, 0, 0, 0] }

@@ -12,6 +12,12 @@ Every part is optional. A part left out, or at strength 0, is not drawn.
 | Field | Range | Default | Meaning |
 |---|---|---|---|
 | `angle` | −1e6…1e6, degrees | 135 | Where the light comes from on the canvas, counter-clockwise from the right with up positive: 90 is straight above, 135 the upper left. The modelled arm's own shading has its light at the upper left, so other angles disagree with it. |
+| `key.strength` | 0…1 | 0 | The figure itself lit: its side toward the light brighter, in `key.color`. |
+| `key.color` | each 0…1 | [1, 0.9, 0.75] | |
+| `key.shadow` | 0…1 | 0 | Its far side darker, toward `key.shadowColor`. |
+| `key.shadowColor` | each 0…1 | [0.45, 0.45, 0.8] | |
+| `key.spread` | 0…3 | 1.4 | How soon across the canvas the figure goes from shade to light. |
+| `key.round` | 0…1 | 0.9 | How much its outline rounds it: near an outline facing the light lighter, near one facing away darker. |
 | `rim.strength` | 0…1 | 0 | A rim on the outline on the side toward the light. |
 | `rim.width` | 0.001…0.02 | 0.004 | How far in from the outline the rim reaches, as a share of the canvas height. |
 | `rim.wrap` | 0…1 | 0.3 | How much of the rim goes all round the outline rather than only on the light's side. |
@@ -35,9 +41,14 @@ anything that is not an object, resolves to all off. The angle becomes the unit 
 `towardX = cos(angle)`, `towardY = −sin(angle)`, each exactly 0 when its magnitude is below 1e−12. Resolving never
 fails.
 
-**Presets** (`FIGURE_LIGHT_PRESETS`): `backlight`, `warm`, `cool` and `atmosphere`. They are meant to be
-seen at the size of a card: the rim at 0.8, 0.008 wide, a little way round (wrap 0.35), the glow at 0.3 over 0.03, a
-grade of 0.3 (`warm` and `cool` only), the atmosphere at 0.8. Away from the outline only the grade changes the figure.
+**Presets** (`FIGURE_LIGHT_PRESETS`), meant to be seen at the size of a card, all lit from the upper left and all
+with the rim at 0.8, 0.008 wide, a little way round (wrap 0.35), and the glow at 0.3 over 0.03:
+
+- `backlight`: the outline only. `warm` and `cool` add a grade of 0.3; `atmosphere` adds lights and motes at 0.8.
+- `lit` and `dramatic` light the figure itself in warm white with a violet shade, gently (key 0.35, shadow 0.45) and
+  strongly (0.5, 0.65).
+- `sunset` lights it orange with a blue shade and a warm grade; `stage` lights it cold blue with a cool grade.
+
 A direction picks among them; a host may pass its own.
 
 ## 2. Easing
@@ -46,11 +57,13 @@ The light drawn eases toward the one asked for as the stage ticks (`easeFigureLi
 clamped to 0…0.1), by `share = 1 − exp(−dt / 1.2)`. Redrawing without a tick (a shown pose, a resize) draws the light as
 it is. Asking with `immediate` takes it at once; either way it is drawn with the next tick or redraw.
 
-- Strengths (`rim.strength`, `glow.strength`, `grade.amount`, `bokeh`, `dust`) move by `share`; one going to 0 that
+- Strengths (`key.strength`, `key.shadow`, `rim.strength`, `glow.strength`, `grade.amount`, `bokeh`, `dust`) move by
+  `share`; one going to 0 that
   falls below 0.001 becomes exactly 0.
 - A part's sizes and colours: while its strength now is 0 they take the target's at once (a part switched on starts in
   its own colour); while its asked strength is 0 they stay (a part fading out only dims); otherwise they move by
-  `share`. The atmosphere's colours go by the larger of `bokeh` and `dust`, now and asked.
+  `share`. The key's colours, spread and round go by the larger of `key.strength` and `key.shadow`, and the
+  atmosphere's colours by the larger of `bokeh` and `dust`, now and asked.
 - The direction: while the light now is all off it takes the target's at once; while the light asked is all off it
   stays (a light fading out does not turn); otherwise it turns by `share` of the shorter arc.
 - The seed is never eased: it stays while the atmosphere fades out (asked `bokeh` and `dust` both 0 while either is
@@ -89,6 +102,9 @@ each mote in order, with `s = alpha·dust·(1 − smoothstep(0, 1, d))`.
 The figure is drawn as without a light. Its finished frame is then lit, pixel by pixel, from:
 
 - `figure`: the frame's pixel, premultiplied (r, g, b, a);
+- `place`: the pixel's centre as a share of the canvas width and height, (u, v), y down;
+- `slope`: how the frame's coverage, blurred over about `reach` = 0.022 × the canvas height (in pixels), changes
+  across the pixel: (that coverage `reach` to the right − `reach` to the left, `reach` below − `reach` above);
 - `toward`: the frame's coverage blurred over about the rim's width, at the point a rim's width (`rim.width` × the
   canvas height, in pixels) from the pixel toward the light;
 - `near`: the same blurred coverage at the pixel;
@@ -102,15 +118,22 @@ With `straight = figure.rgb / figure.a` (0 where `a` is 0):
 1. Grade, while `grade.amount` > 0: `tinted = straight × grade.color`, scaled by `luma(straight) / luma(tinted)` (by 1
    when `luma(tinted)` ≤ 1e−4), each channel at most 1; `straight += (tinted − straight) × grade.amount`. `luma` uses
    the Rec. 709 weights (0.2126, 0.7152, 0.0722).
-2. Rim, while `rim.strength` > 0: `facing = 1 − toward`, `around = clamp(2·(1 − near), 0, 1)`,
+2. Key, while `key.strength` or `key.shadow` > 0, with `unit(x) = clamp(x, −1, 1)`:
+   `across = unit(((u − 0.5)·towardX + (v − 0.5)·towardY) × key.spread)`,
+   `facing = unit(−(slope.x·towardX + slope.y·towardY) × 1.5)`, `t = unit(across + facing × key.round)`; then each
+   channel `lit = straight × (1 + key.color × key.strength × max(t, 0) − (1 − key.shadowColor) × key.shadow ×
+   max(−t, 0))`, and `straight = lit` where `lit < straight`, otherwise `max(straight, roll(lit))` with
+   `roll(x) = x` up to 0.75 and `0.75 + 0.25·(1 − exp(−(x − 0.75) / 0.25))` above: the lit side rolls off toward 1
+   rather than clipping, and never comes out darker than it was. Black line work stays black.
+3. Rim, while `rim.strength` > 0: `facing = 1 − toward`, `around = clamp(2·(1 − near), 0, 1)`,
    `rim = rim.strength × (facing + (around − facing) × rim.wrap)`; each channel
    `straight = 1 − (1 − straight) × (1 − rim.color × rim)`, a screen, so it never darkens.
-3. `glow = glow.strength × far × (1 − a)`, `under = (1 − glow) × (1 − min(1, 2·wide))`: the atmosphere keeps its
+4. `glow = glow.strength × far × (1 − a)`, `under = (1 − glow) × (1 − min(1, 2·wide))`: the atmosphere keeps its
    distance from the outline.
-4. The result, premultiplied: rgb = `straight × a + (glow.color × glow + behind.rgb × under) × (1 − a)`,
+5. The result, premultiplied: rgb = `straight × a + (glow.color × glow + behind.rgb × under) × (1 − a)`,
    a = `a + (glow + behind.a × under) × (1 − a)`.
 
-So where the figure is opaque and more than a rim's width from its outline, only the grade changes it. The rim reaches
+So where the figure is opaque and more than a rim's width from its outline, only the key and the grade change it. The rim reaches
 a rim's width in from the outline; a translucent part with nothing behind it on the canvas counts as outline there.
 The glow and the atmosphere lie only where the figure does not cover.
 
@@ -123,7 +146,8 @@ a shown pose's alike:
    up to seven mip levels (fewer for a canvas under 64 pixels), clamped at the edges (a figure cut off by the canvas has no rim along the cut), and mipmapped.
 2. One full-canvas triangle draws §4 over the canvas, blending off. The blurred coverage is four taps half a texel
    apart at mip level `clamp(log2(pixels) − 1, 0, 6)`, for `pixels` the rim's width or the glow's radius in buffer
-   pixels; `toward` is taken that many pixels toward the light. `wide` is one sample at the last level.
+   pixels; `toward` is taken that many pixels toward the light. `wide` is one sample at the last level; each of
+   `slope`'s four is one sample at the level for `reach`.
 3. Blending is left on, premultiplied over, as the figure's own drawing expects.
 
 While no light is asked for, or once one has eased out to all off, it compiles, allocates and sends nothing, so a
@@ -132,12 +156,12 @@ shader that fails to link leaves the figure unlit; a copy that cannot be made le
 changes.
 
 Measured on an Apple M4 (Chrome, canvas 1073×1430): about 0.03 ms of CPU a frame for a rim and glow, 0.09 ms with the
-atmosphere; about 1 ms more GPU time a frame for a rim and glow, about 2.3 ms with the atmosphere's 30 spots (timer
-queries and synchronised frames, noisy).
+atmosphere. GPU time a frame, more than with no light: about 1 ms for a rim and glow, about 2 ms with the key light
+too, about 2.3 ms with the atmosphere's 30 spots (timer queries and synchronised frames, noisy).
 
 ## 6. Ports
 
 A port resolves, eases and lays out exactly as above (the conformance cases to within 1e−6) and draws §4 in its own
 shader (to within 1/255 of the cases' `lit`). How it blurs coverage is its own, so long as the blur reaches about the
-rim's width and the glow's radius. On a display that adds light to the room, where black is clear, a port may leave
-the glow and the atmosphere out; the rim and the grade still apply.
+rim's width, the glow's radius and the key's `reach`. On a display that adds light to the room, where black is clear, a port may leave
+the glow and the atmosphere out; the key, the rim and the grade still apply.
