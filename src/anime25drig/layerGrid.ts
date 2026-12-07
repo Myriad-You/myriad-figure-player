@@ -131,7 +131,8 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
   // Smile/wide-eye lid curves bend vertically inside the eye; four rows
   // can miss that curvature even when the outer contour is resolved.
   const curvedLid = source.role === 'eyewhite' || source.role === 'eyelash'
-  // Only an iris that will swell: an open-eye layer with a side (layerGpuAssembly binds no other).
+  // An iris that will swell: an open-eye layer with a side (layerGpuAssembly binds no other). Its lifted
+  // highlight (format.md §5.3.1) does not swell, but the grid goes by role, not name, so it is meshed alike.
   const iris = eyeFeature && source.role === 'irides' && source.fade === 'eyeOpen' && Boolean(source.side)
   // Thin eye art needs enough horizontal samples to retain its curve during
   // yaw/pitch and closure. Canvas-sized cells can leave just two columns.

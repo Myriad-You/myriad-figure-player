@@ -531,6 +531,15 @@ this table.
 
 `unknown` is a reserved role: "resolve from the name".
 
+**The iris's highlight.** An iris may come as two layers: the iris itself, and its main highlight lifted off it into a
+layer of its own. The highlight layer has role `irides`, the iris's `side` and `fade`, and a `name` whose base is
+`irides-highlight`, e.g. `irides-highlight-L`. The base is what steps 1.1 to 1.3 and 1.5 of the resolution below leave,
+without the renames of step 1.4 or the aliases of step 1.6. It is drawn right after its iris. The player moves it as the
+iris, except that the iris's swell (its middle swelling more than its rim) leaves it whole: it is scaled about its own
+centre and moved on its own instead. A reader that does not know the name moves and clips it as part of the iris, where
+it was drawn, so such a package needs no newer reader. The iris layer under it has what the highlight covered filled
+in, and the two drawn over each other give back the iris as drawn.
+
 The player resolves each layer before it meshes or draws it, with `resolveAnime25DLayerSemantics`
 (`src/rig/anime25dLayerSemantics.ts`). The validator's mesh check (§5.12) resolves layers the same way. Resolution
 works as follows:
