@@ -14,7 +14,7 @@ import { isAnime25DLiningPiece } from '../rig/anime25dLayerSemantics'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
-import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
+import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
 import { ARM3D_INK, arm3DCutSides, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, Arm3DTransit } from './arm3dReach'
@@ -303,7 +303,8 @@ export class Arm3DSide {
       const laid = own.restFore !== undefined
       // A full body's arm gives its drawn sizes on its own scale; a bust's on its canvas's.
       const px = (standing ? leadModel!.trialPixel : undefined) ?? model.trialPixel ?? bustPixel
-      const motion = new Arm3DMotion(own, layer.source.armVariant!.gesture === 'wave', own.restFore === undefined ? 0 : own.rest.s[0] < canvas.width / 2 ? -1 : 1, one !== null, one?.bust && layer !== lead ? leadShape! : undefined)
+      const away = own.rest.s[0] < canvas.width / 2 ? -1 : 1
+      const motion = new Arm3DMotion(own, layer.source.armVariant!.gesture === 'wave', own.restFore === undefined ? 0 : away, one !== null, one?.bust && layer !== lead ? leadShape! : undefined, away)
       const hanging = motion.keyPose(0, shape.rest.s)
       const raised = motion.keyPose(1, shape.rest.s)
       // The portrait about its hanging arm, whole and its arm alone (the arm layers say where the arm is).
@@ -908,7 +909,10 @@ export class Arm3DSide {
     else if (wears !== g) {
       if (this.transit.left < 0.5) this.worn = wears
     }
-    else if (worn !== g && worn.near <= 0.004 && handExactness(worn.bound.drawnHand, pose.hand, worn.bound.px, 2, 12) <= 0.004) { this.worn = g
+    // Nor while it still shows the face the last one did and this one does not (a pointing hand's palm turning into
+    // a chin rest's back): the new drawing laid on it would be the wrong way round, its palm a slab past the fingers.
+    // (Arrived, it takes the picture anyway: above.)
+    else if (worn !== g && worn.near <= 0.004 && handExactness(worn.bound.drawnHand, pose.hand, worn.bound.px, 2, 12) <= 0.004 && arm3DSameFace(g.bound.drawnHand, pose.hand)) { this.worn = g
 }
     this.body = body
     const binding = this.bases.find((b) => b.secondaryDeformation?.arm)?.secondaryDeformation
@@ -1004,7 +1008,9 @@ export class Arm3DSide {
     // The portrait's own hand comes onto a hand turning into it over the middle of the turn only: half on, the
     // lines of its curled fingers would lie across the back of an open hand for as long as the arm takes to fall.
     const handRest = this.oneLook ? smoothstep(0.3, 0.7, stance.handRest) : stance.handRest
-    return { bound: g.bound, frame: { pose: this.pose, presence, handRest, hanging: stance.hanging, restNear: this.restNear, unlined: this.unlined, view: this.canvas, foot, sides, held: this.heldMesh(g), rest, ...(also ? { also } : {}) } }
+    // (Not while aiming: an aimed hand is its drawing grown or shrunk with the reach, its own picture all the way.)
+    const switching = this.transit.idle || this.aiming ? 0 : this.transit.left
+    return { bound: g.bound, frame: { pose: this.pose, presence, handRest, hanging: stance.hanging, restNear: this.restNear, unlined: this.unlined, view: this.canvas, foot, sides, held: this.heldMesh(g), rest, ...(also ? { also } : {}), ...(switching > 0 ? { switching } : {}) } }
   }
 
   /** The gesture layer's mesh where the figure draws it this frame, for its drawn upper arm under the arm held there. */

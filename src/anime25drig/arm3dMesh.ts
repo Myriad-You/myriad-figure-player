@@ -5,7 +5,7 @@ import { ARM3D_WRIST as WRIST } from './arm3dHandMesh'
 import { add, cross, dot, len, lerp, mul, norm, smoothstep, sub } from './arm3dMath'
 import { ARM3D_BUILDER, tube, turns } from './arm3dTube'
 
-export { arm3DHandMesh, arm3DPalmAsModelled } from './arm3dHandMesh'
+export { arm3DHandMesh, arm3DPalmAsModelled, arm3DSameFace } from './arm3dHandMesh'
 export type { Arm3DMesh } from './arm3dTube'
 
 /** Rings along the sleeve (half to the upper arm, half to the forearm) and texels round it. */

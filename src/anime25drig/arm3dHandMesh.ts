@@ -92,11 +92,48 @@ function finger(d: Arm3DShape, m: Arm3DMeshBuilder, h: V3[], ci: number, chain: 
   }
 }
 
+/** Whether two hands show the same face (palm or back) to the viewer: their knuckle lines turn the same way about the wrist. */
+export function arm3DSameFace(a: readonly V3[], b: readonly V3[]): boolean {
+  const z = (h: readonly V3[]) => (h[5][0] - h[0][0]) * (h[17][1] - h[0][1]) - (h[5][1] - h[0][1]) * (h[17][0] - h[0][0])
+  return z(a) * z(b) > 0
+}
+
+/** The knuckles' extent across the palm (least, most), in the palm's own measure (as palmRing lays the outline). */
+function knucklesAcross(h: readonly V3[]): [number, number] {
+  const u = sub(h[9], h[0])
+  let v = mul(norm(cross(norm(cross(u, sub(h[17], h[5]))), u)), len(u))
+  if (dot(v, sub(h[17], h[5])) < 0) v = mul(v, -1)
+  const uu = dot(u, u)
+  const bs = [5, 9, 13, 17].map((j) => dot(sub(h[j], h[0]), v) / uu)
+  return [Math.min(...bs), Math.max(...bs)]
+}
+
+/**
+ * The drawn palm narrowed to the knuckles as `h` has them, where they lie closer together than on `drawn` (the hand
+ * the outline was drawn on). Between two gestures, a hand turning from one face to the other draws its knuckle line
+ * in to nothing and out again: the drawn palm, full width on it, stood out past the fingers as a flat pale slab.
+ * Narrowed less than the knuckles (by the root of it), so the fingers' roots stay on the plate.
+ */
+function narrowedPalm(h: readonly V3[], palm: Array<[number, number]>, drawn: readonly V3[], amount: number): Array<[number, number]> {
+  const [l0, h0] = knucklesAcross(drawn)
+  const [l1, h1] = knucklesAcross(h)
+  const k = (h1 - l1) / Math.max(1e-6, h0 - l0)
+  if (!(k < 0.97) || !(amount > 0)) return palm
+  const c0 = (l0 + h0) / 2
+  const c1 = (l1 + h1) / 2
+  const by = Math.sqrt(k / 0.97)
+  // Comes on as the knuckles draw in past 0.97 (and as `amount` does): at once, the move to their middle would jump.
+  const g = Math.min(1, (0.97 - k) / 0.1) * Math.min(1, amount)
+  return palm.map(([a, b]) => [a, b + (c1 + (b - c0) * by - b) * g])
+}
+
 /**
  * The hand: the fingers, and the palm as a thick plate in the drawn palm's shape (`palm`, from
- * arm3DPalmAsModelled), set back a little so a finger is over it wherever the two meet.
+ * arm3DPalmAsModelled), set back a little so a finger is over it wherever the two meet. With `drawn` (the hand the
+ * palm was drawn on; given only between gestures), the palm narrowed to the knuckles where they have drawn in, by
+ * `amount` (0–1) of that.
  */
-export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, number]> | null): Arm3DMesh {
+export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, number]> | null, drawn?: readonly V3[], amount = 1): Arm3DMesh {
   const m = ARM3D_BUILDER.begin()
   const h = p.hand
   const size = len(sub(h[9], h[0]))
@@ -108,7 +145,7 @@ export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, 
   const heel = Math.max(0, size * ARM3D_WRIST - r * 0.82)
   let ring = [add(h[0], mul(across, heel)), ...[1, 5, 9, 13, 17].map((i) => h[i]), sub(h[0], mul(across, heel))]
   let rims = ring.map(() => r * 0.82)
-  if (palm && palm.length >= 6) ({ ring, rims } = palmRing(h, n, palm, r))
+  if (palm && palm.length >= 6) ({ ring, rims } = palmRing(h, n, drawn ? narrowedPalm(h, palm, drawn, amount) : palm, r))
   const c = mul(ring.reduce((acc, q) => add(acc, q), [0, 0, 0] as V3), 1 / ring.length)
   const palmFrom = m.n
   for (const sgn of [1, -1]) {

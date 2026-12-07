@@ -33,6 +33,7 @@ import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } f
 import { drawFrame } from './drawnFrame'
 import { Anime25DFaceFrames } from './faceFrames'
 import { animationCatchupSeconds, animationElapsedSeconds, animationSubstepCount } from './frameClock'
+import { Anime25DGestureCarry } from './gestureCarry'
 import { deformLayers, settleDependentLayers } from './layerFrameDeformation'
 import { drawOrder } from './legOrder'
 import { FigureLighting } from './lightPass'
@@ -105,6 +106,7 @@ export class Anime25DStage<Measured = unknown> {
   private readonly armVariants = new Anime25DArmVariants()
   private readonly face: Anime25DFaceFrames
   private readonly poseInertia = new Anime25DPoseInertia()
+  private readonly gestureCarry = new Anime25DGestureCarry()
   private motionEnvelopeProfile!: Anime25DMotionEnvelopeProfile
   private collarClip: CollarClipMesh | null = null
   private disposed = false
@@ -549,10 +551,13 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
   /** One substep of the driver: the pose's inertia let go, the driving's step, posture, inertia again. */
   private smoothDriver(dt: number): void {
     this.spinnerSticker.update(this.time, this.driving.spinnerLevel())
+    this.gestureCarry.release(this.current)
     this.poseInertia.release(this.current)
     this.driving.step(dt, this.time)
     this.body.stepPosture(dt, this.time)
     this.poseInertia.step(this.current, dt, Boolean(this.body.secondaryDeformationFrame.figure?.pitch))
+    // The body's small answer to a raised hand (gestureCarry), on top of all the pose's own.
+    this.gestureCarry.step(this.current, dt, this.armVariants.raised())
   }
 
   /**

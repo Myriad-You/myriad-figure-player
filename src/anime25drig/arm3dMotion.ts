@@ -25,6 +25,28 @@ const RISE_LAG = 1.5
 /** Held waving, how far a figure's elbow stands out from where the picture drew it (radians), and the forearm with it. */
 const WAVE_OPEN = 0.3
 const WAVE_LEAN = 0.12
+/**
+ * A bust's held wave about the elbow (radians) and its rate (Hz): seen near, the hand is big in the picture, and
+ * the 0.2 rad at 1.6 Hz a figure waves with ran ~100 px in four frames and out past the picture's edge.
+ */
+const BUST_WAVE = 0.12
+const BUST_WAVE_HZ = 1.15
+/**
+ * Let go from the gesture, a bust's arm is lowered over this long (seconds), easing out of the pose and into hanging, as
+ * a hand is set down, not dropped. On the raise's spring a bust's hand left the picture five frames after being let
+ * go: the straight way down turns the forearm through half a turn, most of it in the spring's first tenth of a second.
+ */
+const LOWER_SECONDS = 1.0
+/** How far the forearm leads the upper arm down (an exponent on the forearm's share of the way): a bust's, a figure's. */
+const FALL_LEAD = 0.4
+const FIGURE_FALL_LEAD = 0.8
+/**
+ * Held (not waving), a bust's hand is never quite still: a slow drift of forearm and wrist (radians), two rates that
+ * do not repeat together. Kept under a degree or so, as a resting hand's. From nothing as the hold begins, so a hand
+ * let go hangs exactly as it did.
+ */
+const HOLD_DRIFT = 0.018
+const HOLD_WRIST = 0.014
 
 export interface Arm3DPose { s: V3; e: V3; w: V3; hand: V3[] }
 
@@ -51,6 +73,8 @@ export interface Arm3DFrame {
   rest: { corners: number[]; alpha: number } | null
   /** A bust's sleeve on its way between gestures: other gestures' drawings of it (their `sleeve`, `lifted`, band), the first that much of it, the second that much of what that gives. */
   also?: Array<{ bound: { sleeve: WebGLTexture; lifted?: WebGLTexture; elbow?: WebGLTexture; shape: Pick<Arm3DShape, 'restBand'> }; weight: number }>
+  /** On its way from one gesture to another (Arm3DTransit), how much of the way is left; absent or 0 else. */
+  switching?: number
 }
 
 export function arm3DShape(model: Anime25DArmModel, x: number, y: number): Arm3DShape {
@@ -133,6 +157,14 @@ export class Arm3DMotion {
   private direct = 0
   /** How far the forearm leads the upper arm down (1 let go from raised, 0 raised or at rest); eased, so raising mid-fall never snaps. */
   private fall = 0
+  /** Where the progress was let go from (null while wanted), how fast it was going then, and for how long it has been lowered. */
+  private lowerFrom: number | null = null
+  private lowerV = 0
+  private lowerT = 0
+  private get fallLead(): number {
+    return this.figure ? FIGURE_FALL_LEAD : FALL_LEAD
+  }
+
   private walkF: number[] = [0]
   private walkA: number[] = [0]
   wanted = false
@@ -148,7 +180,11 @@ export class Arm3DMotion {
    * gives the forearm another length, and the arm would hang another for each gesture last made), its bones turning
    * into this gesture's own lengths on the way up.
    */
-  constructor(private d: Arm3DShape, private wave: boolean, private out = 0, private keepHand = false, private hang?: Pick<Arm3DShape, 'rest' | 'upper' | 'fore'>) {
+  /**
+   * `away`: which way is away from the body for any arm (1 the picture's right, -1 its left; `out` for a figure), the
+   * side a lowered forearm swings by, so it is not seen end on as it passes the viewer.
+   */
+  constructor(private d: Arm3DShape, private wave: boolean, private out = 0, private keepHand = false, private hang?: Pick<Arm3DShape, 'rest' | 'upper' | 'fore'>, private away = out) {
     this.figure = Boolean(d.restHand)
     const all = [d.rest, d.raised]
     // Every pose hangs from the portrait's shoulder, its elbow where the picture drew it and as deep as the
@@ -222,7 +258,7 @@ export class Arm3DMotion {
     // Between the curve's pose space and the straight way's, as far as the arm follows each: switched at once,
     // the drawn hand's picture would jump as a raise is asked again on the way down.
     const along = this.keyAt(this.p.x)
-    const straight = Math.max(0, Math.min(1, this.p.x)) ** (1 + 0.8 * this.fall)
+    const straight = Math.max(0, Math.min(1, this.p.x)) ** (1 + this.fallLead * this.fall)
     const f = along + (straight - along) * this.direct
     // Over the hand's turn: gone sooner, the drawn picture would go in a frame or two of a quick rise.
     return 1 - smoothstep(HAND_TURNS[0] - 0.05, HAND_TURNS[1], f)
@@ -246,7 +282,7 @@ export class Arm3DMotion {
   get handTurned(): number {
     if (!this.figure) return 1
     const along = this.keyAt(this.p.x)
-    const straight = Math.max(0, Math.min(1, this.p.x)) ** (1 + 0.8 * this.fall)
+    const straight = Math.max(0, Math.min(1, this.p.x)) ** (1 + this.fallLead * this.fall)
     return smoothstep(HAND_TURNS[0], HAND_TURNS[1], along + (straight - along) * this.direct)
   }
 
@@ -277,15 +313,46 @@ export class Arm3DMotion {
     this.flick.v = 0
     this.direct = raised ? 0 : 1
     this.fall = 0
+    this.lowerFrom = null
     this.sway = 0
     this.held = 0
+  }
+
+  /**
+   * Let go: down along an eased curve over LOWER_SECONDS (less from part of the way up), setting out at the speed it
+   * had (let go on its way up, it carries on up a little and turns, not stopped dead in a frame).
+   */
+  private lower(dt: number): void {
+    if (this.lowerFrom === null) {
+      this.lowerFrom = this.p.x
+      this.lowerV = this.p.v
+      this.lowerT = 0
+    }
+    const from = this.lowerFrom
+    const v0 = this.lowerV
+    // At hanging and still (an arm never raised): nothing to lower, and its numbers left exactly as they were.
+    if (from === 0 && v0 === 0) return
+    const span = LOWER_SECONDS * Math.max(0.4, Math.min(1, from))
+    this.lowerT += dt
+    const u = Math.min(1, this.lowerT / span)
+    // Hermite from (from, v0) to (0, 0).
+    this.p.x = from * (2 * u * u * u - 3 * u * u + 1) + v0 * span * (u * u * u - 2 * u * u + u)
+    this.p.v = u < 1 ? from * (6 * u * u - 6 * u) / span + v0 * (3 * u * u - 4 * u + 1) : 0
   }
 
   step(time: number): void {
     const dt = this.last === null ? 0 : Math.min(1 / 30, Math.max(0, time - this.last))
     this.last = time
     const before = this.p.x
-    this.p.step(this.wanted ? 1 : 0, dt)
+    // (A whole figure's arm keeps the spring both ways: its modelled forearm, crossing the body, is not yet one to
+    // be seen at length.)
+    if (this.wanted || this.figure) {
+      this.lowerFrom = null
+      this.p.step(this.wanted ? 1 : 0, dt)
+    }
+    else {
+      this.lower(dt)
+    }
     // Let go, the arm comes straight down from where it is to hanging: back along the curve it would play the
     // gesture backward, not how anyone lowers a hand.
     this.direct += ((this.wanted ? 0 : 1) - this.direct) * Math.min(1, dt / 0.08)
@@ -371,7 +438,10 @@ export class Arm3DMotion {
    * shortest turn from a raised forearm to a hanging one could take it through the body).
    */
   private way(a: V3, b: V3, f: number): V3 {
-    const m = norm(add(add(a, b), [0, 0, 1.2 * (1 - (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) / 2]))
+    // A bust's: before the body and a little in across it. Straight at the viewer, a forearm passing there showed its
+    // sleeve end on, a round disc, for a frame or two; out from the body, a hand lowered from a wave left the picture.
+    const far = (1 - (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) / 2
+    const m = norm(add(add(a, b), mul([this.figure ? 0 : -this.away * 0.85, 0, 1], 1.2 * far)))
     return slerp(slerp(a, m, f), slerp(m, b, f), f)
   }
 
@@ -397,7 +467,7 @@ export class Arm3DMotion {
   private straight(f: number, fall: number): { du: V3; df: V3; hand: V3[] } {
     // Let go, the forearm falls ahead of the upper arm: level, it would come down last, pointing at the viewer
     // (its sleeve end a round ring) just where the arm slows into hanging. Not raised from it (the start of a raise).
-    const ff = f ** (1 + 0.8 * fall)
+    const ff = f ** (1 + this.fallLead * fall)
     const a = this.carried(0, 0, ff)
     const b = this.carried(1, 1, ff)
     const t = this.figure ? smoothstep(HAND_TURNS[0], HAND_TURNS[1], ff) : smoothstep(0.05, 0.3, ff)
@@ -416,8 +486,10 @@ export class Arm3DMotion {
     // Past the gesture the forearm runs on a little; held, it waves about the elbow.
     const ramp = this.sway
     let turn = Math.max(0, this.p.x - 1) * -0.9
-    if (this.wave) turn += ramp * 0.2 * Math.sin(this.held * 2 * Math.PI * 1.6)
-    else turn += ramp * 0.025 * Math.sin(this.held * 2 * Math.PI * 0.4)
+    const waveAmp = this.figure ? 0.2 : BUST_WAVE
+    const waveHz = this.figure ? 1.6 : BUST_WAVE_HZ
+    if (this.wave) turn += ramp * waveAmp * Math.sin(this.held * 2 * Math.PI * waveHz)
+    else turn += ramp * (0.025 * Math.sin(this.held * 2 * Math.PI * 0.4) + (this.figure ? 0 : HOLD_DRIFT) * Math.sin(this.held * 2 * Math.PI * 0.13))
     df = spin(df, turn)
     // The picture draws a wave with the elbow at the waist, the hand by the face: small on a whole figure seen
     // from far. Held, a figure's elbow comes out from the body, the forearm leaning with it.
@@ -428,7 +500,9 @@ export class Arm3DMotion {
     const s = anchor
     const e = add(s, mul(du, this.upper))
     const w = add(e, mul(df, this.foreAt(this.p.x)))
-    const wristTurn = turn + this.flick.x + (this.wave ? -ramp * 0.12 * Math.sin(this.held * 2 * Math.PI * 1.6 - 0.9) : 0)
+    const wristTurn = turn + this.flick.x + (this.wave
+      ? -ramp * (this.figure ? 0.12 : 0.08) * Math.sin(this.held * 2 * Math.PI * waveHz - 0.9)
+      : ramp * (this.figure ? 0 : HOLD_WRIST) * Math.sin(this.held * 2 * Math.PI * 0.21))
     return { s, e, w, hand: hand.map((o) => add(w, spin(o, wristTurn))) }
   }
 }
