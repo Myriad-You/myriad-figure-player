@@ -7,10 +7,10 @@ extension RigHostJSON {
 
     /// Check serde's number variant before Foundation erases `4` vs `4.0` vs `4e0`.
     /// Only the host contract uses this entry; the JavaScript manifest reader stays separate.
-    static func decode(_ data: Data, as shape: Shape, check: () throws -> Void) throws -> JSONValue {
+    public static func decode(_ data: Data, as shape: Shape, check: () throws -> Void) throws -> JSONValue {
         try convert(admit(data,as: shape,check: check),as: shape,hostNumbers: true,check: check)
     }
-    static func convert(_ parsed: RigRawJSON, as shape: Shape, hostNumbers: Bool = false, check: () throws -> Void) throws -> JSONValue {
+    public static func convert(_ parsed: RigRawJSON, as shape: Shape, hostNumbers: Bool = false, check: () throws -> Void) throws -> JSONValue {
         var count = 0
         func convert(_ value: RigRawJSON, _ shape: Shape) throws -> JSONValue {
             count += 1

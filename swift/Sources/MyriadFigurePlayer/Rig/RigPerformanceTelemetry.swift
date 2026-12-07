@@ -6,7 +6,7 @@ public struct RigPerformanceSample: Codable, Sendable, Equatable {
     public var deformedLayers = 0.0, deformedVertices = 0.0, uploadedBytes = 0.0, uploadSubmitMs = 0.0
     public var shaderOnlyLayers = 0.0, skippedVertices = 0.0, savedUploadBytes = 0.0, drawnLayers = 0.0, drawCalls = 0.0
     public init() {}
-    static var fields: [WritableKeyPath<Self,Double>] { [\.frameCpuMs,\.driverMs,\.springsMs,\.deformMs,\.drawSubmitMs,\.deformedLayers,\.deformedVertices,\.uploadedBytes,\.uploadSubmitMs,\.shaderOnlyLayers,\.skippedVertices,\.savedUploadBytes,\.drawnLayers,\.drawCalls] }
+    public static var fields: [WritableKeyPath<Self,Double>] { [\.frameCpuMs,\.driverMs,\.springsMs,\.deformMs,\.drawSubmitMs,\.deformedLayers,\.deformedVertices,\.uploadedBytes,\.uploadSubmitMs,\.shaderOnlyLayers,\.skippedVertices,\.savedUploadBytes,\.drawnLayers,\.drawCalls] }
 }
 public struct RigPerformanceTelemetry: Sendable {
     public struct Snapshot: Codable, Sendable, Equatable { public let sample: RigPerformanceSample, samples: Int }
@@ -41,7 +41,7 @@ public struct RigSceneInspection: Sendable {
     public init(document: RigPlaybackDocument, profile: RigMotionEnvelope.Profile, transferredEnergy: Double, current: RigDriver) {
         self.init(layers: document.layers,canvas: document.pixelCanvas,profile: profile,transferredEnergy: transferredEnergy,current: current)
     }
-    init(layers: [RigPlaybackDocument.Layer], canvas: RigPlaybackDocument.Size, profile: RigMotionEnvelope.Profile, transferredEnergy: Double, current: RigDriver) {
+    public init(layers: [RigPlaybackDocument.Layer], canvas: RigPlaybackDocument.Size, profile: RigMotionEnvelope.Profile, transferredEnergy: Double, current: RigDriver) {
         layerCount = layers.count; hairLayerCount = layers.filter { $0.phys == "hair" }.count
         strandCount = layers.reduce(0) { $0 + $1.strands.count }
         let fades = ["eyeOpen","eyeClose","eyeDizzy","eyeSqueeze","eyeCry","eyeSilly","lovestruckHeart","lovestruckFace","lovestruckDrool","maniacEyeShadow","angerMark","speechlessSweat","mouthOpen","mouthWide","mouthRound","mouthNarrow","mouthClose","mouthCry","mouthManiac","mouthSilly"]

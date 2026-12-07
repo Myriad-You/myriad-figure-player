@@ -2,7 +2,7 @@ import Foundation
 
 /// webglRuntime.ts vertex/fragment effects in Metal Shading Language; premultiplied throughout.
 enum RigMetalShaders {
-    static let source = """
+    public static let source = """
     #include <metal_stdlib>
     using namespace metal;
     struct Vertex { float4 position [[position]]; float2 uv; };

@@ -13,7 +13,7 @@ public enum RigKeyedGaze {
         public let white: RigTurnKeyforms.Bound
         /// The iris's key (its own, else the eye's) at the iris centre.
         public let iris: RigTurnKeyforms.Bound
-        let cx, cy, hx, hy, ix, iy: Double
+        public let cx, cy, hx, hy, ix, iy: Double
     }
     /// bindKeyedGaze: nil when the head has no key for this eye.
     public static func bind(_ keyforms: RigTurnKeyforms.Keyforms?, source: RigTurnKeyforms.Part, eye: RigEyeAnchor) -> Binding? {
@@ -40,7 +40,7 @@ public enum RigKeyedGaze {
     }
     /// The gaze move along one axis, in rest px: the key's look plus `wanted`, kept within ±reach of the
     /// rest look. The key's own look is never undone; the gaze only cannot push past it.
-    static func room(_ restLook: Double, _ keyLook: Double, _ wanted: Double, _ reach: Double) -> Double {
+    public static func room(_ restLook: Double, _ keyLook: Double, _ wanted: Double, _ reach: Double) -> Double {
         let lo = RigTurnKeyforms.jsMin(0,restLook - reach - keyLook), hi = RigTurnKeyforms.jsMax(0,restLook + reach - keyLook)
         return RigTurnKeyforms.jsMax(lo,RigTurnKeyforms.jsMin(hi,wanted))
     }

@@ -117,7 +117,7 @@ enum RigHiddenMaterial {
         func replace(_ column: Int) -> [[Double]] { m.enumerated().map { r,row in row.enumerated().map { k,cell in k == column ? v[r] : cell } } }
         return (det(replace(0)) / d,det(replace(1)) / d,det(replace(2)) / d)
     }
-    static func quantile(_ values: [Double], _ share: Double) -> Double {
+    public static func quantile(_ values: [Double], _ share: Double) -> Double {
         let sorted = values.sorted()
         return sorted[min(sorted.count - 1,max(0,Int(floor(share * Double(sorted.count)))))]
     }

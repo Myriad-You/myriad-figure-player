@@ -60,9 +60,9 @@ public struct RigStanding: Codable, Sendable {
         }
     }
     private struct Spring: Codable, Sendable {
-        var value = 0.0, velocity = 0.0
-        mutating func settle(_ target: Double) { value = target; velocity = 0 }
-        mutating func step(target: Double, elapsed: Double, frequency: Double, damping: Double) {
+        public var value = 0.0, velocity = 0.0
+        public mutating func settle(_ target: Double) { value = target; velocity = 0 }
+        public mutating func step(target: Double, elapsed: Double, frequency: Double, damping: Double) {
             let omega = 2 * Double.pi * frequency
             velocity += (-omega * omega * (value - target) - 2 * damping * omega * velocity) * elapsed
             value += velocity * elapsed

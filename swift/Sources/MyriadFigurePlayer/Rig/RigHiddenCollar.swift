@@ -9,11 +9,11 @@ import Foundation
 /// shows at rest changes.
 extension RigHiddenMaterial {
     struct CollarGarment {
-        let layer: RigLayerBounds, image: RigContactRaster
+        public let layer: RigLayerBounds, image: RigContactRaster
         /// In front of the neck (the front collar): its cloth is read, but what of it lies over the neck shows.
-        var inFront = false
+        public var inFront = false
         /// The back of a collar split from the top: all of what is hidden becomes cloth, drawn or not.
-        var backing = false
+        public var backing = false
     }
     /// Covered: the neck hides it.
     static let collarCovered: UInt8 = 128

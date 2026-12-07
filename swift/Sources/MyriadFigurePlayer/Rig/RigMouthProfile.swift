@@ -2,8 +2,8 @@ import Foundation
 
 public enum RigMouthMaterial: String, Codable, CaseIterable, Sendable {
     case mouthClose, mouthOpen, mouthWide, mouthRound, mouthNarrow, mouthManiac
-    var index: Int { Self.allCases.firstIndex(of: self)! }
-    var role: String { "mouth-" + rawValue.dropFirst(5).lowercased() }
+    public var index: Int { Self.allCases.firstIndex(of: self)! }
+    public var role: String { "mouth-" + rawValue.dropFirst(5).lowercased() }
 }
 public struct RigMouthProfile: Codable, Sendable {
     public enum Source: String, Codable, Sendable { case alphaContour = "alpha-contour", boundsFallback = "bounds-fallback" }
@@ -32,12 +32,15 @@ public struct RigMouthProfile: Codable, Sendable {
         }
     }
     public struct RasterLayer: Codable, Sendable {
+        public init(role: String, left: Double, top: Double, width: Int, height: Int, data: [UInt8]) { self.role = role; self.left = left; self.top = top; self.width = width; self.height = height; self.data = data }
         public let role: String
         public let left, top: Double
         public let width, height: Int
         public let data: [UInt8]
     }
-    public struct AnalysisFrame: Codable, Sendable { public let x, y, width, height: Double }
+    public struct AnalysisFrame: Codable, Sendable { public let x, y, width, height: Double
+        public init(x: Double, y: Double, width: Double, height: Double) { self.x = x; self.y = y; self.width = width; self.height = height }
+    }
     private struct Analyzed { let silhouette: Silhouette; let boxX, boxY: Double }
     /// Alpha quantiles, corner slopes and pair tuning from mouthProfile.ts.
     public static func analyze(layers: [RasterLayer], frame: AnalysisFrame, fallback: RigFacialAnchor) -> Self {

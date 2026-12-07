@@ -74,8 +74,8 @@ public struct RigDriver: Codable, Sendable {
     public var phys: Bool = true
     public init() {}
     private struct Name: CodingKey {
-        let stringValue: String
-        var intValue: Int? { nil }
+        public let stringValue: String
+        public var intValue: Int? { nil }
         init(_ name: String) { stringValue = name }
         init?(stringValue: String) { self.init(stringValue) }
         init?(intValue: Int) { return nil }
@@ -95,7 +95,7 @@ public struct RigDriver: Codable, Sendable {
     public static var workbench: Self { var d = Self(); d.idle = false; d.rand = false; d.talk = false; return d }
     public enum Key: String, CaseIterable, Codable, Sendable {
         case angleX, angleY, angleZ, eyeOpenL, eyeOpenR, eyeDizzy, eyeSqueeze, eyeCry, anger, speechless, accentNotes, accentQuestion, accentSleep, accentSparkle, accentBlush, maniac, silly, lovestruck, eyeX, eyeY, brow, mouthOpen, mouthWide, mouthRound, mouthNarrow, mouthSeal, mouthForm, mouthCY, body, bodyLift, bodyPitch, bodyYaw, torsoTurn, physAmp, soft, browAngL, browAngR, browAngSym, bangL, bangC, bangR, armY, armPos, armRaiseL, armRaiseR, armSwingL, armSwingR, bust, bustY, irisScale, eyeWide, eyeSmile, mouthEase, eyeEase, fhAmp, fhSoft, eyeCY, eyeCAng, mouthCAng, eyeScaleL, eyeScaleR, mouthScale
-        var path: WritableKeyPath<RigDriver, Double> {
+        public var path: WritableKeyPath<RigDriver, Double> {
             switch self {
             case .accentNotes: return \RigDriver.accentNotes
             case .accentQuestion: return \RigDriver.accentQuestion

@@ -5,7 +5,7 @@
     public init(from decoder: any Decoder) throws { wrappedValue = try decoder.singleValueContainer().decode(Double.self) }
 }
 extension KeyedDecodingContainer {
-    func decode(_ type: RigDefaultZero.Type, forKey key: Key) throws -> RigDefaultZero {
+    public func decode(_ type: RigDefaultZero.Type, forKey key: Key) throws -> RigDefaultZero {
         try decodeIfPresent(type,forKey: key) ?? .init(wrappedValue: 0)
     }
 }

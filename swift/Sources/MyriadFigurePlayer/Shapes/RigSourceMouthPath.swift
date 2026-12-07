@@ -1,7 +1,7 @@
 import Foundation
 
 extension RigSourceMouth {
-    static func path(_ kind: Kind) -> [Point] {
+    public static func path(_ kind: Kind) -> [Point] {
         switch kind {
         case .open, .narrow: return [.init(-0.2,-0.82),.init(0.22,-0.8),.init(0.54,-0.62),.init(0.7,-0.27),.init(0.67,0.2),.init(0.48,0.58),.init(0.15,0.78),.init(-0.2,0.76),.init(-0.5,0.56),.init(-0.67,0.19),.init(-0.68,-0.28),.init(-0.51,-0.63)]
         case .wide: return [.init(-0.93,-0.06),.init(-0.76,-0.36),.init(-0.4,-0.53),.init(0,-0.55),.init(0.4,-0.53),.init(0.76,-0.36),.init(0.93,-0.06),.init(0.8,0.26),.init(0.4,0.46),.init(0,0.5),.init(-0.4,0.46),.init(-0.8,0.26)]

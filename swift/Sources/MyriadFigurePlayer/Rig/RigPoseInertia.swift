@@ -6,7 +6,7 @@ import Foundation
 /// Without it a cue reached a 20° tilt in about 0.15 s (over 200°/s).
 public struct RigPoseInertia: Sendable {
     /// STIFFNESS (`:12`): natural frequency, rad/s; settles a step in about a fifth of a second.
-    static let stiffness = 24.0
+    public static let stiffness = 24.0
     /// SPEED_CAPS (`:15`): speed caps in driver units per second (head angles: 1 unit is 30°), in the source's key order.
     static let speedCaps: [(key: RigDriver.Key, cap: Double)] = [(.angleX,8.5),(.angleY,7),(.angleZ,6),(.body,5),(.torsoTurn,5),(.bodyLift,5)]
     private var position: [Double?] = Array(repeating: nil,count: speedCaps.count), velocity = Array(repeating: 0.0,count: speedCaps.count)

@@ -4,7 +4,9 @@ import Foundation
 public struct RigMouthMorph: Codable, Sendable {
     public var centerX, centerY, width, height, openMix, wide, round, narrow, openCenterY, openHeight: Double
 }
-public struct RigFacialAnchor: Codable, Sendable { public let x0, y0, x1, y1, cx, cy: Double }
+public struct RigFacialAnchor: Codable, Sendable { public let x0, y0, x1, y1, cx, cy: Double
+    public init(x0: Double, y0: Double, x1: Double, y1: Double, cx: Double, cy: Double) { self.x0 = x0; self.y0 = y0; self.x1 = x1; self.y1 = y1; self.cx = cx; self.cy = cy }
+}
 
 public enum RigMouthDeformation {
     public enum Kind: String, Codable, Sendable { case continuous, cry }

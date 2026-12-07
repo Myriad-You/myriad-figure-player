@@ -9,7 +9,7 @@ extension RigHostJSON {
 
     /// The backend's direct typed serde entry, before object members are coalesced.
     /// This deliberately does not replace the external JavaScript/raw package reader.
-    package static func admit(_ data: Data, as shape: Shape, check: () throws -> Void) throws -> RigRawJSON {
+    public static func admit(_ data: Data, as shape: Shape, check: () throws -> Void) throws -> RigRawJSON {
         try check()
         guard data.count <= RigManifestDocument.maximumBytes else { throw RigSourcePackageCompiler.Failure.invalidPackage }
         return try withoutActuallyEscaping(check) { cancellation in
@@ -27,7 +27,7 @@ extension RigHostJSON {
 private extension RigHostJSON {
     enum AdmissionInteger: Sendable {
         case variant, unsigned(UInt64), signed(Int64,Int64)
-        func validate(_ token: String) throws {
+        public func validate(_ token: String) throws {
             // The numeric bridge already checks the serde number variant. These are exact
             // destination-width checks, never a floating-point approximation of an integer.
             switch self {
@@ -59,17 +59,17 @@ private extension RigHostJSON {
         }
     }
     struct AdmissionField: Sendable {
-        let name: String, rule: AdmissionRule, allowsMissing: Bool
-        init(_ name: String, _ rule: AdmissionRule, defaulted: Bool = false) {
+        public let name: String, rule: AdmissionRule, allowsMissing: Bool
+        public init(_ name: String, _ rule: AdmissionRule, defaulted: Bool = false) {
             self.name = name; self.rule = rule
             if case .optional = rule { allowsMissing = true } else { allowsMissing = defaulted }
         }
     }
     struct AdmissionStructure: Sendable {
-        let fields: [AdmissionField], legacyNames: [String]?, denyUnknownFields: Bool
-        init(_ fields: [AdmissionField], legacyNames: [String]? = nil, denyUnknownFields: Bool = false) { self.fields = fields; self.legacyNames = legacyNames; self.denyUnknownFields = denyUnknownFields }
-        var names: [String] { fields.map(\.name) }
-        var byKey: [RigRawJSON.Key:AdmissionField] { Dictionary(uniqueKeysWithValues: fields.map { (.init($0.name),$0) }) }
+        public let fields: [AdmissionField], legacyNames: [String]?, denyUnknownFields: Bool
+        public init(_ fields: [AdmissionField], legacyNames: [String]? = nil, denyUnknownFields: Bool = false) { self.fields = fields; self.legacyNames = legacyNames; self.denyUnknownFields = denyUnknownFields }
+        public var names: [String] { fields.map(\.name) }
+        public var byKey: [RigRawJSON.Key:AdmissionField] { Dictionary(uniqueKeysWithValues: fields.map { (.init($0.name),$0) }) }
         var byName: [String:AdmissionField] { Dictionary(uniqueKeysWithValues: fields.map { ($0.name,$0) }) }
 
         // Exact field order, type and missing/null distinction from the current source:
@@ -88,30 +88,30 @@ private extension RigHostJSON {
         private static let profile: AdmissionRule = .unitEnum(["bust","fullBody"])
         private static let quality: AdmissionRule = .unitEnum(["layered-2d"])
         private static let topology: AdmissionRule = .unitEnum(["fitted","short-skirt","long-skirt","long-coat","wide-sleeve","cape","armor"])
-        static let point = Self([.init("x",f),.init("y",f)])
-        static let size = Self([.init("width",f),.init("height",f)])
-        static let rect = Self([.init("x",f),.init("y",f),.init("width",f),.init("height",f)])
-        static let atlas = Self([.init("id",.string),.init("width",u32),.init("height",u32)])
-        static let texture = Self([.init("id",.string),.init("url",.string),.init("width",u32),.init("height",u32)])
-        static let bone = Self([.init("id",.string),.init("parent",opt(.string)),.init("pivot",s(point))])
-        static let vertex = Self([.init("position",s(point)),.init("uv",s(point)),.init("joints",.list(u8,4)),.init("weights",.list(f,4))])
-        static let part = Self([.init("id",.string),.init("textureId",.string),.init("zIndex",i16),.init("opacity",f),.init("slot",opt(.string)),.init("variant",opt(.string)),.init("vertices",list(s(vertex))),.init("indices",list(u16))])
-        static let handle = Self([.init("boneId",.string),.init("start",s(point)),.init("end",s(point)),.init("falloff",f)])
-        static let mesh = Self([.init("vertices",list(s(point))),.init("indices",list(u16))])
-        static let layer = Self([.init("id",.string),.init("textureId",.string),.init("textureBounds",s(rect)),.init("zIndex",i16),.init("opacity",f),.init("slot",opt(.string)),.init("variant",opt(.string)),.init("contours",list(list(s(point))),defaulted: true),.init("mesh",opt(s(mesh))),.init("boneHandles",list(s(handle)))])
-        static let breath = Self([.init("minFrequencyHz",f),.init("maxFrequencyHz",f),.init("amplitude",f)])
-        static let blink = Self([.init("minIntervalSeconds",f),.init("maxIntervalSeconds",f),.init("durationSeconds",f),.init("doubleChance",f)])
-        static let secondary = Self([.init("enabled",.boolean),.init("frequencyHz",f),.init("dampingRatio",f),.init("response",f)])
-        static let motion = Self([.init("seed",u32),.init("breath",s(breath)),.init("blink",s(blink)),.init("secondary",s(secondary))])
-        static let outfit = Self([.init("topologies",list(topology)),.init("secondaryPartIds",list(.string)),.init("torsoTwistScale",f,defaulted: true),.init("secondaryMotionScale",f,defaulted: true)])
-        static let semantics = Self([.init("bones",.dictionary(.string),defaulted: true),.init("chains",.dictionary(list(.string)),defaulted: true),.init("secondaryBoneIds",list(.string),defaulted: true)])
-        static let anchor = Self([.init("boneId",.string),.init("offset",s(point))])
-        static let volume = Self([.init("id",.string),.init("boneId",.string),.init("offset",s(point)),.init("radius",s(point)),.init("padding",f,defaulted: true)])
-        static let spatial = Self([.init("collisionVolumes",list(s(volume)),defaulted: true)])
-        static let source = Self([
+        public static let point = Self([.init("x",f),.init("y",f)])
+        public static let size = Self([.init("width",f),.init("height",f)])
+        public static let rect = Self([.init("x",f),.init("y",f),.init("width",f),.init("height",f)])
+        public static let atlas = Self([.init("id",.string),.init("width",u32),.init("height",u32)])
+        public static let texture = Self([.init("id",.string),.init("url",.string),.init("width",u32),.init("height",u32)])
+        public static let bone = Self([.init("id",.string),.init("parent",opt(.string)),.init("pivot",s(point))])
+        public static let vertex = Self([.init("position",s(point)),.init("uv",s(point)),.init("joints",.list(u8,4)),.init("weights",.list(f,4))])
+        public static let part = Self([.init("id",.string),.init("textureId",.string),.init("zIndex",i16),.init("opacity",f),.init("slot",opt(.string)),.init("variant",opt(.string)),.init("vertices",list(s(vertex))),.init("indices",list(u16))])
+        public static let handle = Self([.init("boneId",.string),.init("start",s(point)),.init("end",s(point)),.init("falloff",f)])
+        public static let mesh = Self([.init("vertices",list(s(point))),.init("indices",list(u16))])
+        public static let layer = Self([.init("id",.string),.init("textureId",.string),.init("textureBounds",s(rect)),.init("zIndex",i16),.init("opacity",f),.init("slot",opt(.string)),.init("variant",opt(.string)),.init("contours",list(list(s(point))),defaulted: true),.init("mesh",opt(s(mesh))),.init("boneHandles",list(s(handle)))])
+        public static let breath = Self([.init("minFrequencyHz",f),.init("maxFrequencyHz",f),.init("amplitude",f)])
+        public static let blink = Self([.init("minIntervalSeconds",f),.init("maxIntervalSeconds",f),.init("durationSeconds",f),.init("doubleChance",f)])
+        public static let secondary = Self([.init("enabled",.boolean),.init("frequencyHz",f),.init("dampingRatio",f),.init("response",f)])
+        public static let motion = Self([.init("seed",u32),.init("breath",s(breath)),.init("blink",s(blink)),.init("secondary",s(secondary))])
+        public static let outfit = Self([.init("topologies",list(topology)),.init("secondaryPartIds",list(.string)),.init("torsoTwistScale",f,defaulted: true),.init("secondaryMotionScale",f,defaulted: true)])
+        public static let semantics = Self([.init("bones",.dictionary(.string),defaulted: true),.init("chains",.dictionary(list(.string)),defaulted: true),.init("secondaryBoneIds",list(.string),defaulted: true)])
+        public static let anchor = Self([.init("boneId",.string),.init("offset",s(point))])
+        public static let volume = Self([.init("id",.string),.init("boneId",.string),.init("offset",s(point)),.init("radius",s(point)),.init("padding",f,defaulted: true)])
+        public static let spatial = Self([.init("collisionVolumes",list(s(volume)),defaulted: true)])
+        public static let source = Self([
             .init("rigIrVersion",opt(u16)),.init("characterAssetContractVersion",u16),.init("profile",profile,defaulted: true),.init("sourceMasterAssetId",.string),.init("sourceGenerationFingerprint",opt(.string)),.init("canvas",s(size)),.init("atlas",s(atlas)),.init("bones",list(s(bone))),.init("layers",list(s(layer))),.init("motionProfile",opt(s(motion))),.init("outfitProfile",opt(s(outfit))),.init("semanticAnchors",.dictionary(s(anchor)),defaulted: true),.init("semantics",opt(s(semantics))),.init("spatialProfile",opt(s(spatial))),.init("anime25dPlayback",opt(.value))
         ],legacyNames: ["rigIrVersion","characterAssetContractVersion","sourceMasterAssetId","sourceGenerationFingerprint","canvas","atlas","bones","layers","motionProfile","outfitProfile","semanticAnchors","semantics","spatialProfile","anime25dPlayback"])
-        static let manifest = Self([
+        public static let manifest = Self([
             .init("schemaVersion",u8),.init("rigIrVersion",opt(u16)),.init("characterAssetContractVersion",opt(u16)),.init("profile",profile,defaulted: true),.init("sourceMasterAssetId",opt(.string)),.init("sourceGenerationFingerprint",opt(.string)),.init("quality",quality),.init("canvas",s(size)),.init("textures",list(s(texture))),.init("bones",list(s(bone))),.init("parts",list(s(part))),.init("motionProfile",opt(s(motion))),.init("outfitProfile",opt(s(outfit))),.init("semanticAnchors",.dictionary(s(anchor)),defaulted: true),.init("semantics",opt(s(semantics))),.init("spatialProfile",opt(s(spatial))),.init("anime25dPlayback",opt(.value))
         ],legacyNames: ["schemaVersion","rigIrVersion","characterAssetContractVersion","sourceMasterAssetId","sourceGenerationFingerprint","quality","canvas","textures","bones","parts","motionProfile","outfitProfile","semanticAnchors","semantics","spatialProfile","anime25dPlayback"])
         // Separate direct Rust performance.rs shapes. serde_json's typed f32 parser
@@ -122,35 +122,35 @@ private extension RigHostJSON {
         static let motionBaseline = Self([.init("expression",.string),.init("posture",.string),.init("motionEnergy",motionFloat,defaulted: true),.init("attention",motionFloat,defaulted: true),.init("pose",opt(s(motionPose))),.init("face",opt(.string))])
         static let motionCue = Self([.init("intent",.string),.init("atMs",u32,defaulted: true),.init("intensity",motionFloat,defaulted: true),.init("tempo",motionFloat,defaulted: true),.init("fadeInMs",u32,defaulted: true),.init("fadeOutMs",u32,defaulted: true),.init("interrupt",.string,defaulted: true)])
         static let motionPlan = Self([.init("baseline",opt(s(motionBaseline))),.init("cues",list(s(motionCue)),defaulted: true)])
-        static let catalog: [Self] = [point,size,rect,atlas,texture,bone,vertex,part,handle,mesh,layer,breath,blink,secondary,motion,outfit,semantics,anchor,volume,spatial,source,manifest,motionPose,motionBaseline,motionCue,motionPlan]
+        public static let catalog: [Self] = [point,size,rect,atlas,texture,bone,vertex,part,handle,mesh,layer,breath,blink,secondary,motion,outfit,semantics,anchor,volume,spatial,source,manifest,motionPose,motionBaseline,motionCue,motionPlan]
     }
 
     struct AdmissionReader {
-        let bytes: UnsafeBufferPointer<UInt8>, check: () throws -> Void
-        var index = 0, nextCheck = 4096
+        public let bytes: UnsafeBufferPointer<UInt8>, check: () throws -> Void
+        public var index = 0, nextCheck = 4096
         private let maximumDepth = 127
-        init(bytes: UnsafeBufferPointer<UInt8>, check: @escaping () throws -> Void) {
+        public init(bytes: UnsafeBufferPointer<UInt8>, check: @escaping () throws -> Void) {
             self.bytes = bytes; self.check = check
         }
-        mutating func checkpoint() throws {
+        public mutating func checkpoint() throws {
             if index >= nextCheck { try check(); nextCheck = index + 4096 }
         }
-        mutating func whitespace() throws {
+        public mutating func whitespace() throws {
             while index < bytes.count, Self.isWhitespace(bytes[index]) { index += 1; try checkpoint() }
         }
         private static func isWhitespace(_ b: UInt8) -> Bool { b == 9 || b == 10 || b == 13 || b == 32 }
         private static func isDigit(_ b: UInt8) -> Bool { b >= 48 && b <= 57 }
         private static func isHex(_ b: UInt8) -> Bool { isDigit(b) || b >= 65 && b <= 70 || b >= 97 && b <= 102 }
         private static func isTerminator(_ b: UInt8) -> Bool { isWhitespace(b) || b == 44 || b == 93 || b == 125 }
-        mutating func take(_ byte: UInt8) throws -> Bool {
+        public mutating func take(_ byte: UInt8) throws -> Bool {
             try whitespace()
             guard index < bytes.count, bytes[index] == byte else { return false }
             index += 1; try checkpoint(); return true
         }
-        mutating func require(_ byte: UInt8) throws {
+        public mutating func require(_ byte: UInt8) throws {
             guard try take(byte) else { throw RigRawJSON.Failure.invalidJSON }
         }
-        mutating func literal(_ text: String) throws {
+        public mutating func literal(_ text: String) throws {
             for byte in text.utf8 {
                 guard index < bytes.count, bytes[index] == byte else { throw RigRawJSON.Failure.invalidJSON }
                 index += 1
@@ -158,14 +158,14 @@ private extension RigHostJSON {
             guard index == bytes.count || Self.isTerminator(bytes[index]) else { throw RigRawJSON.Failure.invalidJSON }
             try checkpoint()
         }
-        mutating func enter(_ depth: Int) throws {
+        public mutating func enter(_ depth: Int) throws {
             guard depth < maximumDepth else { throw RigRawJSON.Failure.nestingLimit }
             try checkpoint()
         }
 
         /// serde_json::Read::ignore_str validates escapes/control bytes without interpreting
         /// Unicode. Ignored strings may contain lone surrogate escapes or raw non-UTF8 bytes.
-        mutating func scanString() throws -> Range<Int> {
+        public mutating func scanString() throws -> Range<Int> {
             guard index < bytes.count, bytes[index] == 34 else { throw RigRawJSON.Failure.invalidJSON }
             let start = index; index += 1
             while index < bytes.count {
@@ -188,7 +188,7 @@ private extension RigHostJSON {
             }
             throw RigRawJSON.Failure.invalidJSON
         }
-        mutating func string() throws -> String {
+        public mutating func string() throws -> String {
             let range = try scanString(), data = Data(bytes[range])
             guard String(data: data,encoding: .utf8) != nil else { throw RigSourcePackageCompiler.Failure.invalidPackage }
             guard case .string(let value) = try FigureOrderedJSON.JSONValue.parse(data) else { throw RigRawJSON.Failure.invalidJSON }
@@ -222,7 +222,7 @@ private extension RigHostJSON {
             guard index == bytes.count || Self.isTerminator(bytes[index]) else { throw RigRawJSON.Failure.invalidJSON }
             return start..<index
         }
-        mutating func number(_ shape: Shape, bounds: AdmissionInteger?) throws -> RigRawJSON {
+        public mutating func number(_ shape: Shape, bounds: AdmissionInteger?) throws -> RigRawJSON {
             let range = try scanNumber(), token = String(decoding: bytes[range],as: UTF8.self)
             let literal = try JSONNumberLiteral(token)
             // Validate the destination numeric type before retaining its original literal.
@@ -231,7 +231,7 @@ private extension RigHostJSON {
             return .numberLiteral(literal)
         }
 
-        mutating func read(_ rule: AdmissionRule, depth: Int) throws -> RigRawJSON {
+        public mutating func read(_ rule: AdmissionRule, depth: Int) throws -> RigRawJSON {
             try whitespace(); try checkpoint()
             guard index < bytes.count else { throw RigRawJSON.Failure.invalidJSON }
             if case .optional(let value) = rule {

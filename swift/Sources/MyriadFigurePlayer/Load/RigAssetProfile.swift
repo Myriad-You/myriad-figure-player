@@ -9,8 +9,8 @@ public enum RigAssetProfile: String, Codable, CaseIterable, Sendable {
     /// padded width. A standing figure sways from its feet about a tenth of its height each way, as a full-body 2D idle
     /// does, and is cut off without it; the registered canvas stays the contract's.
     public var stageMargin: Double { self == .fullBody ? 0.25 : 0 }
-    func contract(in shared: JSONValue) -> JSONValue { shared["characterAsset"]["profiles"][rawValue] }
-    static func read(_ value: JSONValue) throws -> Self {
+    public func contract(in shared: JSONValue) -> JSONValue { shared["characterAsset"]["profiles"][rawValue] }
+    public static func read(_ value: JSONValue) throws -> Self {
         guard let profile = value.object["profile"] else { return .bust }
         guard let name = profile.string, let result = Self(rawValue: name) else { throw RigSourcePackageCompiler.Failure.assetContract }
         return result

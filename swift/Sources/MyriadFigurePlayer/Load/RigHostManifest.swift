@@ -2,28 +2,28 @@ import Foundation
 
 /// rig.rs:266. The typed host contract is separate from the JavaScript manifest reader.
 /// Compile results pass this gate before the stricter native executable-playback boundary.
-enum RigHostManifest {
-    typealias Bone = RigSourcePackageCompiler.Bone
-    typealias Part = RigSourceSkinning.Part
-    typealias Key = [UInt8]
-    struct Size: Codable { let width, height: Float }
-    struct Texture: Codable { let id, url: String, width, height: UInt32 }
-    enum Quality: String, Codable { case layered2d = "layered-2d" }
-    struct Document: Codable {
-        let schemaVersion: UInt8, characterAssetContractVersion: UInt16?
-        var rigIrVersion: UInt16?
-        let profile: RigAssetProfile
-        let sourceMasterAssetId, sourceGenerationFingerprint: String?
-        let quality: Quality, canvas: Size, textures: [Texture], bones: [Bone], parts: [Part]
-        var motionProfile: RigSourceOptions.Motion?, outfitProfile: RigSourceOptions.Outfit?
-        var semantics: RigSourceOptions.Semantics?, spatialProfile: RigSourceOptions.Spatial?
-        let anime25dPlayback: JSONValue?
+public enum RigHostManifest {
+    public typealias Bone = RigSourcePackageCompiler.Bone
+    public typealias Part = RigSourceSkinning.Part
+    public typealias Key = [UInt8]
+    public struct Size: Codable { public let width, height: Float }
+    public struct Texture: Codable { public let id, url: String, width, height: UInt32 }
+    public enum Quality: String, Codable { case layered2d = "layered-2d" }
+    public struct Document: Codable {
+        public let schemaVersion: UInt8, characterAssetContractVersion: UInt16?
+        public var rigIrVersion: UInt16?
+        public let profile: RigAssetProfile
+        public let sourceMasterAssetId, sourceGenerationFingerprint: String?
+        public let quality: Quality, canvas: Size, textures: [Texture], bones: [Bone], parts: [Part]
+        public var motionProfile: RigSourceOptions.Motion?, outfitProfile: RigSourceOptions.Outfit?
+        public var semantics: RigSourceOptions.Semantics?, spatialProfile: RigSourceOptions.Spatial?
+        public let anime25dPlayback: JSONValue?
         // serde(default) applies only to an absent map; an explicit null is a decode error.
-        var semanticAnchors: [String:RigSourceOptions.Anchor]
-        enum CodingKeys: String, CodingKey {
+        public var semanticAnchors: [String:RigSourceOptions.Anchor]
+        public enum CodingKeys: String, CodingKey {
             case schemaVersion, rigIrVersion, characterAssetContractVersion, profile, sourceMasterAssetId, sourceGenerationFingerprint, quality, canvas, textures, bones, parts, motionProfile, outfitProfile, semantics, spatialProfile, anime25dPlayback, semanticAnchors
         }
-        init(from decoder: Decoder) throws {
+        public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             schemaVersion = try c.decode(UInt8.self,forKey: .schemaVersion)
             rigIrVersion = try c.decodeIfPresent(UInt16.self,forKey: .rigIrVersion)
@@ -40,7 +40,7 @@ enum RigHostManifest {
             anime25dPlayback = try c.decodeIfPresent(JSONValue.self,forKey: .anime25dPlayback)
             semanticAnchors = try c.contains(.semanticAnchors) ? c.decode([String:RigSourceOptions.Anchor].self,forKey: .semanticAnchors) : [:]
         }
-        func encode(to encoder: Encoder) throws {
+        public func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(schemaVersion,forKey: .schemaVersion); try c.encodeIfPresent(rigIrVersion,forKey: .rigIrVersion)
             try c.encodeIfPresent(characterAssetContractVersion,forKey: .characterAssetContractVersion)
@@ -53,15 +53,15 @@ enum RigHostManifest {
         }
 
     }
-    enum Failure: Error, Equatable { case schemaVersion, canvas, assetContract, bones, identifier, hierarchy, mesh, weights, semantics, playback }
-    static func validate(_ value: JSONValue, check: () throws -> Void = {}) throws {
+    public enum Failure: Error, Equatable { case schemaVersion, canvas, assetContract, bones, identifier, hierarchy, mesh, weights, semantics, playback }
+    public static func validate(_ value: JSONValue, check: () throws -> Void = {}) throws {
         try check()
         try validate(decode(value),check: check)
     }
-    static func decode(_ value: JSONValue) throws -> Document {
+    public static func decode(_ value: JSONValue) throws -> Document {
         try RigSourcePackageCompiler.decode(Document.self,RigHostJSON.normalize(value,as: RigHostJSON.manifest))
     }
-    static func validate(_ d: Document, check: () throws -> Void = {}) throws {
+    public static func validate(_ d: Document, check: () throws -> Void = {}) throws {
         try check()
         let c = try RigContract.read()
         func limit(_ key: String) -> Int { Int(RigSourcePackageCompiler.number(c["limits"][key])) }
@@ -110,13 +110,13 @@ enum RigHostManifest {
         if let p = d.spatialProfile { try RigSourceOptions.validateSpatial(p,bones: d.bones,width: w,height: h,contract: c) }
         try check()
     }
-    static func key(_ s: String) -> Key { Array(s.utf8) }
-    static func unique(_ values: [String]) throws -> Set<Key> {
+    public static func key(_ s: String) -> Key { Array(s.utf8) }
+    public static func unique(_ values: [String]) throws -> Set<Key> {
         var ids = Set<Key>()
         for id in values { guard !RigSourcePackageCompiler.rustTrim(id).isEmpty, ids.insert(key(id)).inserted else { throw Failure.identifier } }
         return ids
     }
-    static func presentation(_ parts: [Part], contract: JSONValue) throws {
+    public static func presentation(_ parts: [Part], contract: JSONValue) throws {
         var variants: [String:Set<String>] = [:]
         for p in parts {
             if let slot = p.slot, let variant = p.variant {

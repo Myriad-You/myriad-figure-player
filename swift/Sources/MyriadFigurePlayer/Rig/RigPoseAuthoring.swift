@@ -6,13 +6,13 @@ public enum RigPoseAuthoring {
     public struct Addition: Sendable { public let corrections: [RigPoseCorrection], index, patch: Int }
     /// What authoring reads of a playback, as the source reads it: raw roles, anchors and the head.
     public struct Asset: Sendable {
-        struct Eye: Sendable { let icx, closeY: Double? }
-        let centerX, centerY, radiusX, radiusY: Double
-        let eyeL, eyeR: Eye?
+        public struct Eye: Sendable { public let icx, closeY: Double? }
+        public let centerX, centerY, radiusX, radiusY: Double
+        public let eyeL, eyeR: Eye?
         let mouthX, mouthY, faceY1: Double
-        let roles: Set<String>
+        public let roles: Set<String>
         public init(_ playback: RigPlaybackDocument) throws { self.init(try JSONDecoder().decode(JSONValue.self,from: playback.originalData)) }
-        init(_ playback: JSONValue) {
+        public init(_ playback: JSONValue) {
             func n(_ value: JSONValue) -> Double { RigHostPlaybackValidation.number(value) ?? .nan }
             func eye(_ value: JSONValue) -> Eye? {
                 guard case .object = value else { return nil }
@@ -26,9 +26,9 @@ public enum RigPoseAuthoring {
         }
     }
     /// Math.round: half rounds toward +∞.
-    static func round(_ x: Double, _ scale: Double) -> Double { let v = x * scale, r = v.rounded(.down); return (v - r >= 0.5 ? r + 1 : r) / scale }
+    public static func round(_ x: Double, _ scale: Double) -> Double { let v = x * scale, r = v.rounded(.down); return (v - r >= 0.5 ? r + 1 : r) / scale }
     /// Math.max(min, Math.min(max, v)), NaN kept.
-    static func clamp(_ v: Double, _ low: Double, _ high: Double) -> Double { v.isNaN ? v : max(low,min(high,v)) }
+    public static func clamp(_ v: Double, _ low: Double, _ high: Double) -> Double { v.isNaN ? v : max(low,min(high,v)) }
     /// poseCorrectionRegionPoint: where a named region sits on this asset, in head radii, if the asset has it.
     public static func regionPoint(_ asset: Asset, _ region: Region) -> RigPoseCorrectionStage.Pick? {
         let eye = region == .leftEye ? asset.eyeL : region == .rightEye ? asset.eyeR : nil

@@ -87,8 +87,8 @@ public enum RigNeckSurface {
         }
         return candidates.count == 1 ? candidates[0] : nil
     }
-    static func valid(_ layer: RigPlaybackDocument.Layer) -> Bool { [layer.x,layer.y,layer.w,layer.h].allSatisfy(\.isFinite) && layer.w > 0 && layer.h > 0 }
-    static func pixel(_ image: RigContactRaster, _ layer: RigPlaybackDocument.Layer, _ x: Double, _ y: Double) -> Int? {
+    public static func valid(_ layer: RigPlaybackDocument.Layer) -> Bool { [layer.x,layer.y,layer.w,layer.h].allSatisfy(\.isFinite) && layer.w > 0 && layer.h > 0 }
+    public static func pixel(_ image: RigContactRaster, _ layer: RigPlaybackDocument.Layer, _ x: Double, _ y: Double) -> Int? {
         guard let px = Int(exactly: floor((x - layer.x) / layer.w * Double(image.width))), let py = Int(exactly: floor((y - layer.y) / layer.h * Double(image.height))), px >= 0, py >= 0, px < image.width, py < image.height else { return nil }
         return (py * image.width + px) * 4
     }

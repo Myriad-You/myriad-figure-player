@@ -32,7 +32,7 @@ public struct RigEarwearPhysics: Codable, Sendable {
         guard length > faceHeight * 0.05 else { return nil }
         return .init(length: length,faceHeight: faceHeight,side: attachment.x < centerX ? -1 : 1,tuning: RigPartPhysics.pendulumTuning(part))
     }
-    static func bind(role: String, phys: String?, fade: String?, side: String?, y sourceY: Double, w sourceW: Double, h sourceH: Double, attachmentY: Double?, image: RigContactRaster?, faceHeight: Double) -> Self? {
+    public static func bind(role: String, phys: String?, fade: String?, side: String?, y sourceY: Double, w sourceW: Double, h sourceH: Double, attachmentY: Double?, image: RigContactRaster?, faceHeight: Double) -> Self? {
         guard role == "earwear", let attachmentY, let image, image.valid,
               (phys ?? "").isEmpty, (fade ?? "").isEmpty else { return nil }
         var left = image.width, right = -1, top = image.height, bottom = -1
@@ -57,7 +57,7 @@ public struct RigEarwearPhysics: Codable, Sendable {
     }
     /// bendHanging (`:73`): a cut piece's vertices bent by its swing; `host` carries it as drawn, `swung` where its
     /// swing would carry it whole (both column-major 3×3). The swing in the piece's own space is host⁻¹ · swung.
-    static func bend(_ weights: [Float], host: [Float], swung: [Float], rest: [SIMD2<Float>], deformed: inout [SIMD2<Float>]) -> Bool {
+    public static func bend(_ weights: [Float], host: [Float], swung: [Float], rest: [SIMD2<Float>], deformed: inout [SIMD2<Float>]) -> Bool {
         let h0 = Double(host[0]), h1 = Double(host[1]), h3 = Double(host[3]), h4 = Double(host[4]), det = h0 * h4 - h3 * h1
         guard det != 0 else { return false }
         let ia = h4 / det, ib = -h1 / det, ic = -h3 / det, id = h0 / det

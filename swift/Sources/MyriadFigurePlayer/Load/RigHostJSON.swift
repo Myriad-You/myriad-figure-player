@@ -2,12 +2,12 @@ import Foundation
 
 /// serde derive also accepts structs as ordered JSON sequences. Normalize only typed host fields;
 /// arbitrary playback JSON and map keys retain their own contract.
-package enum RigHostJSON {
-    package indirect enum Shape: Sendable {
+public enum RigHostJSON {
+    public indirect enum Shape: Sendable {
         case raw, string, boolean, integer, float32, unitEnum, array(Shape), dictionary(Shape), structure([String],[String:Shape]), record([String:Shape])
     }
-    enum Failure: Error { case excessStructFields }
-    static func normalize(_ value: JSONValue, as shape: Shape) throws -> JSONValue {
+    public enum Failure: Error { case excessStructFields }
+    public static func normalize(_ value: JSONValue, as shape: Shape) throws -> JSONValue {
         switch shape {
         case .raw, .string, .boolean, .integer, .float32, .record: return value
         case .unitEnum:
@@ -91,29 +91,29 @@ package enum RigHostJSON {
         }
         return sequenceNames(names,values: values)
     }
-    static let point = Shape.structure(["x","y"],["x":.float32,"y":.float32])
-    static let size = Shape.structure(["width","height"],["width":.float32,"height":.float32])
-    static let rect = Shape.structure(["x","y","width","height"],["x":.float32,"y":.float32,"width":.float32,"height":.float32])
-    static let texture = Shape.structure(["id","url","width","height"],["width":.integer,"height":.integer])
-    static let bone = Shape.structure(["id","parent","pivot"],["pivot":point])
-    static let vertex = Shape.structure(["position","uv","joints","weights"],["position":point,"uv":point,"joints":.array(.integer),"weights":.array(.float32)])
-    static let part = Shape.structure(["id","textureId","zIndex","opacity","slot","variant","vertices","indices"],["vertices":.array(vertex),"opacity":.float32,"zIndex":.integer,"indices":.array(.integer)])
-    static let handle = Shape.structure(["boneId","start","end","falloff"],["start":point,"end":point,"falloff":.float32])
-    static let mesh = Shape.structure(["vertices","indices"],["vertices":.array(point),"indices":.array(.integer)])
-    static let layer = Shape.structure(["id","textureId","textureBounds","zIndex","opacity","slot","variant","contours","mesh","boneHandles"],["textureBounds":rect,"contours":.array(.array(point)),"mesh":mesh,"boneHandles":.array(handle),"zIndex":.integer,"opacity":.float32])
-    static let breath = Shape.structure(["minFrequencyHz","maxFrequencyHz","amplitude"],["minFrequencyHz":.float32,"maxFrequencyHz":.float32,"amplitude":.float32])
-    static let blink = Shape.structure(["minIntervalSeconds","maxIntervalSeconds","durationSeconds","doubleChance"],["minIntervalSeconds":.float32,"maxIntervalSeconds":.float32,"durationSeconds":.float32,"doubleChance":.float32])
-    static let secondary = Shape.structure(["enabled","frequencyHz","dampingRatio","response"],["frequencyHz":.float32,"dampingRatio":.float32,"response":.float32])
-    static let motion = Shape.structure(["seed","breath","blink","secondary"],["seed":.integer,"breath":breath,"blink":blink,"secondary":secondary])
-    static let outfit = Shape.structure(["topologies","secondaryPartIds","torsoTwistScale","secondaryMotionScale"],["topologies":.array(.unitEnum),"torsoTwistScale":.float32,"secondaryMotionScale":.float32])
-    static let semantics = Shape.structure(["bones","chains","secondaryBoneIds"],["bones":.dictionary(.string),"chains":.dictionary(.array(.string)),"secondaryBoneIds":.array(.string)])
-    static let anchor = Shape.structure(["boneId","offset"],["offset":point])
-    static let volume = Shape.structure(["id","boneId","offset","radius","padding"],["offset":point,"radius":point,"padding":.float32])
-    static let spatial = Shape.structure(["collisionVolumes"],["collisionVolumes":.array(volume)])
+    public static let point = Shape.structure(["x","y"],["x":.float32,"y":.float32])
+    public static let size = Shape.structure(["width","height"],["width":.float32,"height":.float32])
+    public static let rect = Shape.structure(["x","y","width","height"],["x":.float32,"y":.float32,"width":.float32,"height":.float32])
+    public static let texture = Shape.structure(["id","url","width","height"],["width":.integer,"height":.integer])
+    public static let bone = Shape.structure(["id","parent","pivot"],["pivot":point])
+    public static let vertex = Shape.structure(["position","uv","joints","weights"],["position":point,"uv":point,"joints":.array(.integer),"weights":.array(.float32)])
+    public static let part = Shape.structure(["id","textureId","zIndex","opacity","slot","variant","vertices","indices"],["vertices":.array(vertex),"opacity":.float32,"zIndex":.integer,"indices":.array(.integer)])
+    public static let handle = Shape.structure(["boneId","start","end","falloff"],["start":point,"end":point,"falloff":.float32])
+    public static let mesh = Shape.structure(["vertices","indices"],["vertices":.array(point),"indices":.array(.integer)])
+    public static let layer = Shape.structure(["id","textureId","textureBounds","zIndex","opacity","slot","variant","contours","mesh","boneHandles"],["textureBounds":rect,"contours":.array(.array(point)),"mesh":mesh,"boneHandles":.array(handle),"zIndex":.integer,"opacity":.float32])
+    public static let breath = Shape.structure(["minFrequencyHz","maxFrequencyHz","amplitude"],["minFrequencyHz":.float32,"maxFrequencyHz":.float32,"amplitude":.float32])
+    public static let blink = Shape.structure(["minIntervalSeconds","maxIntervalSeconds","durationSeconds","doubleChance"],["minIntervalSeconds":.float32,"maxIntervalSeconds":.float32,"durationSeconds":.float32,"doubleChance":.float32])
+    public static let secondary = Shape.structure(["enabled","frequencyHz","dampingRatio","response"],["frequencyHz":.float32,"dampingRatio":.float32,"response":.float32])
+    public static let motion = Shape.structure(["seed","breath","blink","secondary"],["seed":.integer,"breath":breath,"blink":blink,"secondary":secondary])
+    public static let outfit = Shape.structure(["topologies","secondaryPartIds","torsoTwistScale","secondaryMotionScale"],["topologies":.array(.unitEnum),"torsoTwistScale":.float32,"secondaryMotionScale":.float32])
+    public static let semantics = Shape.structure(["bones","chains","secondaryBoneIds"],["bones":.dictionary(.string),"chains":.dictionary(.array(.string)),"secondaryBoneIds":.array(.string)])
+    public static let anchor = Shape.structure(["boneId","offset"],["offset":point])
+    public static let volume = Shape.structure(["id","boneId","offset","radius","padding"],["offset":point,"radius":point,"padding":.float32])
+    public static let spatial = Shape.structure(["collisionVolumes"],["collisionVolumes":.array(volume)])
     // Source and manifest declare playback as Option<Value>. Its version gates
     // belong to body policy/final playback validation, after typed admission.
-    static let playback = Shape.raw
-    static let profiles: [String:Shape] = ["schemaVersion":.integer,"rigIrVersion":.integer,"characterAssetContractVersion":.integer,"profile":.unitEnum,"canvas":size,"bones":.array(bone),"motionProfile":motion,"outfitProfile":outfit,"semanticAnchors":.dictionary(anchor),"semantics":semantics,"spatialProfile":spatial,"anime25dPlayback":playback]
-    static let manifest = Shape.structure(["schemaVersion","rigIrVersion","characterAssetContractVersion","sourceMasterAssetId","sourceGenerationFingerprint","quality","canvas","textures","bones","parts","motionProfile","outfitProfile","semanticAnchors","semantics","spatialProfile","anime25dPlayback"],profiles.merging(["quality":.unitEnum,"textures":.array(texture),"parts":.array(part)]) { _,new in new })
-    static let source = Shape.structure(["rigIrVersion","characterAssetContractVersion","sourceMasterAssetId","sourceGenerationFingerprint","canvas","atlas","bones","layers","motionProfile","outfitProfile","semanticAnchors","semantics","spatialProfile","anime25dPlayback"],profiles.filter { $0.key != "schemaVersion" }.merging(["atlas":.structure(["id","width","height"],["width":.integer,"height":.integer]),"layers":.array(layer)]) { _,new in new })
+    public static let playback = Shape.raw
+    public static let profiles: [String:Shape] = ["schemaVersion":.integer,"rigIrVersion":.integer,"characterAssetContractVersion":.integer,"profile":.unitEnum,"canvas":size,"bones":.array(bone),"motionProfile":motion,"outfitProfile":outfit,"semanticAnchors":.dictionary(anchor),"semantics":semantics,"spatialProfile":spatial,"anime25dPlayback":playback]
+    public static let manifest = Shape.structure(["schemaVersion","rigIrVersion","characterAssetContractVersion","sourceMasterAssetId","sourceGenerationFingerprint","quality","canvas","textures","bones","parts","motionProfile","outfitProfile","semanticAnchors","semantics","spatialProfile","anime25dPlayback"],profiles.merging(["quality":.unitEnum,"textures":.array(texture),"parts":.array(part)]) { _,new in new })
+    public static let source = Shape.structure(["rigIrVersion","characterAssetContractVersion","sourceMasterAssetId","sourceGenerationFingerprint","canvas","atlas","bones","layers","motionProfile","outfitProfile","semanticAnchors","semantics","spatialProfile","anime25dPlayback"],profiles.filter { $0.key != "schemaVersion" }.merging(["atlas":.structure(["id","width","height"],["width":.integer,"height":.integer]),"layers":.array(layer)]) { _,new in new })
 }

@@ -37,7 +37,7 @@ public enum RigArmDynamics {
         public var x: Double, y: Double, reach: Double
         public init(x: Double, y: Double, reach: Double) { self.x = x; self.y = y; self.reach = reach }
     }
-    static func finite(_ value: Double) -> Double { value.isFinite ? value : 0 }
+    public static func finite(_ value: Double) -> Double { value.isFinite ? value : 0 }
 }
 public struct RigArmPendulum: Codable, Sendable {
     public enum Side: Int, Codable, Sendable { case left = 1, right = -1 }

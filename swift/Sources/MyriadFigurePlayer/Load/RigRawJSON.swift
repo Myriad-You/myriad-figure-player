@@ -4,21 +4,21 @@ import enum FigureJSONValue.JSONValue
 
 /// Rig-package JSON with byte-exact keys. Runtime typed views may use Swift dictionaries;
 /// preserved fields must never be serialized from those canonically-equivalent projections.
-package indirect enum RigRawJSON: Sendable {
-    package struct Key: Hashable, Sendable {
-        package let string: String, bytes: [UInt8]
-        package init(_ string: String) { self.string = string; bytes = Array(string.utf8) }
-        package static func == (a: Self, b: Self) -> Bool { a.bytes == b.bytes }
-        package func hash(into hasher: inout Hasher) { hasher.combine(bytes) }
+public indirect enum RigRawJSON: Sendable {
+    public struct Key: Hashable, Sendable {
+        public let string: String, bytes: [UInt8]
+        public init(_ string: String) { self.string = string; bytes = Array(string.utf8) }
+        public static func == (a: Self, b: Self) -> Bool { a.bytes == b.bytes }
+        public func hash(into hasher: inout Hasher) { hasher.combine(bytes) }
     }
     case null, boolean(Bool), string(String), numberLiteral(JSONNumberLiteral)
     case array([Self]), object([Key:Self])
-    enum Failure: Error { case invalidJSON, nestingLimit }
-    package subscript(_ key: String) -> Self? { if case .object(let fields) = self { fields[Key(key)] } else { nil } }
-    package var fields: [Key:Self]? { if case .object(let fields) = self { fields } else { nil } }
-    package var isNull: Bool { if case .null = self { true } else { false } }
+    public enum Failure: Error { case invalidJSON, nestingLimit }
+    public subscript(_ key: String) -> Self? { if case .object(let fields) = self { fields[Key(key)] } else { nil } }
+    public var fields: [Key:Self]? { if case .object(let fields) = self { fields } else { nil } }
+    public var isNull: Bool { if case .null = self { true } else { false } }
 
-    package static func parse(_ data: Data, maximumDepth: Int = 127, check: () throws -> Void = {}) throws -> Self {
+    public static func parse(_ data: Data, maximumDepth: Int = 127, check: () throws -> Void = {}) throws -> Self {
         try check()
         guard data.count <= RigManifestDocument.maximumBytes, String(data: data,encoding: .utf8) != nil else { throw RigSourcePackageCompiler.Failure.invalidPackage }
         return try data.withUnsafeBytes { buffer in
@@ -81,8 +81,8 @@ package indirect enum RigRawJSON: Sendable {
             try check(); return result
         }
     }
-    package static func from(_ value: JSONValue) throws -> Self { try parse(JSONEncoder().encode(value)) }
-    package func data(check: () throws -> Void = {}) throws -> Data {
+    public static func from(_ value: JSONValue) throws -> Self { try parse(JSONEncoder().encode(value)) }
+    public func data(check: () throws -> Void = {}) throws -> Data {
         var output = Data(), count = 0
         func append(_ text: String) throws {
             guard text.utf8.count <= RigManifestDocument.maximumBytes - output.count else { throw RigSourcePackageCompiler.Failure.invalidPackage }
@@ -110,4 +110,9 @@ package indirect enum RigRawJSON: Sendable {
         }
         try check(); try write(self); try check(); return output
     }
+}
+
+extension RigRawJSON {
+    /// A number as written in the package (its digits kept), for an app that writes raw fields back.
+    public typealias NumberLiteral = FigureOrderedJSON.JSONNumberLiteral
 }

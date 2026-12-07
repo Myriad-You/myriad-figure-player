@@ -25,7 +25,7 @@ public struct RigPreviewDocument: Sendable {
     /// The version the package is written in; every field here is read in version 8's form.
     public let version: RigPackageFormat.Version
     /// The package in version 8's form, as the typed readers decode it (a version 8 package's own bytes).
-    package let currentData: Data
+    public let currentData: Data
     public let pixelCanvas: Size
     public let layers: [Layer]
     public let anchors: RigBodyAnchors?
@@ -33,8 +33,8 @@ public struct RigPreviewDocument: Sendable {
     public let chestProfile: RigChestProfile?
     public let mouthProfile: RigMouthProfile?
     private struct Content: Decodable {
-        let pixelCanvas: Size, layers: [Layer], anchors: RigBodyAnchors?
-        let shellProfile: RigShellProfile?, chestProfile: RigChestProfile?, mouthProfile: RigMouthProfile?
+        public let pixelCanvas: Size, layers: [Layer], anchors: RigBodyAnchors?
+        public let shellProfile: RigShellProfile?, chestProfile: RigChestProfile?, mouthProfile: RigMouthProfile?
     }
 
     public init(data: Data) throws {

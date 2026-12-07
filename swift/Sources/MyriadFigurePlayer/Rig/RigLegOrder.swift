@@ -13,9 +13,9 @@ public struct RigLegOrder: Sendable, Equatable {
     }
     /// LEAD (`:19`): the freer leg comes over the other once it bends this much more: about as soon as the two pass, while
     /// the knees are still apart, and not back and forth (512c58b37: the knees no longer cross).
-    static let lead = 0.02
+    public static let lead = 0.02
     /// The stack's places the legs' layers hold, lowest first, and whose leg each is.
-    let slots: [Int], sides: [String]
+    public let slots: [Int], sides: [String]
     public private(set) var front: String?
 
     /// LegOrder.of (`:37`): each leg's legwear and footwear, and what hangs from them; nil without two legs.

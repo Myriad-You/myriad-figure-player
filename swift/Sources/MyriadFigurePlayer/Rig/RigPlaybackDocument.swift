@@ -59,7 +59,7 @@ public struct RigPlaybackDocument: Sendable {
         public init(name: String, layer: String?, separate: Bool, box: [Double], anchor: [Double], bone: String, motion: Motion, material: String, stiffness: Double, weight: Double) {
             self.name = name; self.layer = layer; self.separate = separate; self.box = box; self.anchor = anchor; self.bone = bone; self.motion = motion; self.material = material; self.stiffness = stiffness; self.weight = weight
         }
-        var valid: Bool { box.count == 4 && anchor.count == 2 && (box + anchor + [stiffness,weight]).allSatisfy(\.isFinite) }
+        public var valid: Bool { box.count == 4 && anchor.count == 2 && (box + anchor + [stiffness,weight]).allSatisfy(\.isFinite) }
     }
     /// types.ts Anime25DPartProfile: the parts the import's vision inventory named; `source` "none" when it found none or did not run.
     public struct PartProfile: Codable, Sendable, Equatable {
@@ -69,8 +69,8 @@ public struct RigPlaybackDocument: Sendable {
     /// types.ts `figureStance` (80ceeb944): a full figure stands on its soles (the default) or floats with its legs hanging.
     public enum FigureStance: String, Codable, Sendable { case ground, float }
     private struct Raw: Decodable {
-        let pixelCanvas: Size, layers: [Layer], anchors: Anchors
-        let mouthProfile: RigMouthProfile, chestProfile: RigChestProfile, shellProfile: RigShellProfile
+        public let pixelCanvas: Size, layers: [Layer], anchors: Anchors
+        public let mouthProfile: RigMouthProfile, chestProfile: RigChestProfile, shellProfile: RigShellProfile
     }
     public let originalData: Data
     /// The version the package is written in; what an edit writes back into originalData is written in it.

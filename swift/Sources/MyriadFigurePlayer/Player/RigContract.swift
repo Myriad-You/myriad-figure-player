@@ -12,7 +12,7 @@ public enum RigContract {
         guard let url = bundle.url(forResource: "merope_rig_contract", withExtension: "json") else { throw FigureError.missing(String(localized: "sharedContracts.error.missing", defaultValue: "共享契约文件缺失")) }
         return url
     }
-    static func packaged(resources: URL? = Bundle.main.resourceURL, executable: URL? = Bundle.main.executableURL) -> Bundle? {
+    public static func packaged(resources: URL? = Bundle.main.resourceURL, executable: URL? = Bundle.main.executableURL) -> Bundle? {
         var places: [URL] = []
         if let resources { places.append(resources) }
         if let executable { places.append(executable.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources")) }

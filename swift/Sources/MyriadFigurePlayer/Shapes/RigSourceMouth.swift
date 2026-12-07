@@ -1,21 +1,23 @@
 import Foundation
 
 /// The seven source mouth silhouettes, cel painter and maniac shadows from mouthExpression.ts.
-enum RigSourceMouth {
-    enum Kind: String, Codable, CaseIterable { case open, wide, round, narrow, cry, maniac, silly }
-    typealias Size = RigSourceEyeBitmap.Size
-    typealias Color = RigSourceEyeBitmap.Color
-    typealias Palette = RigSourceMouthPalette.Palette
-    typealias Point = SIMD2<Double>
-    struct Face: Codable { var width, height: Double; var mouthToChin: Double? }
-    static func clamp(_ v: Double, _ lo: Double = 0, _ hi: Double = 1) -> Double { RigSourceEyeBitmap.clamp(v,lo,hi) }
-    static func round(_ v: Double, _ lo: Int, _ hi: Int) -> Int { RigSourceEyeBitmap.round(v,lo,hi) }
-    static func smooth(_ v: Double) -> Double { let t = clamp(v); return pow(t,3) * (t * (t * 6 - 15) + 10) }
-    static func shade(_ c: Color, _ amount: Double) -> Color {
+public enum RigSourceMouth {
+    public enum Kind: String, Codable, CaseIterable, Sendable { case open, wide, round, narrow, cry, maniac, silly }
+    public typealias Size = RigSourceEyeBitmap.Size
+    public typealias Color = RigSourceEyeBitmap.Color
+    public typealias Palette = RigSourceMouthPalette.Palette
+    public typealias Point = SIMD2<Double>
+    public struct Face: Codable { public var width, height: Double; public var mouthToChin: Double?
+        public init(width: Double, height: Double, mouthToChin: Double? = nil) { self.width = width; self.height = height; self.mouthToChin = mouthToChin }
+    }
+    public static func clamp(_ v: Double, _ lo: Double = 0, _ hi: Double = 1) -> Double { RigSourceEyeBitmap.clamp(v,lo,hi) }
+    public static func round(_ v: Double, _ lo: Int, _ hi: Int) -> Int { RigSourceEyeBitmap.round(v,lo,hi) }
+    public static func smooth(_ v: Double) -> Double { let t = clamp(v); return pow(t,3) * (t * (t * 6 - 15) + 10) }
+    public static func shade(_ c: Color, _ amount: Double) -> Color {
         let kept = 1 - clamp(amount)
         return .init(red: floor(c.red * kept + 0.5),green: floor(c.green * kept + 0.5),blue: floor(c.blue * kept + 0.5))
     }
-    static func sizes(width: Double, height: Double, face: Face?) -> [String: Size] {
+    public static func sizes(width: Double, height: Double, face: Face?) -> [String: Size] {
         let w = max(1,width - 4), h = max(1,height - 4), fw = max(1,face?.width ?? 1)
         let speaking = face == nil ? w : max(w,fw * 0.12)
         let open = round(speaking * 0.96,24,128), wide = round(speaking * 1.24,28,152), circular = round(speaking * 0.76,20,112)
@@ -34,7 +36,7 @@ enum RigSourceMouth {
             "silly": .init(width: silly,height: round(max(h * 1.6,Double(silly) * 0.72),20,96))
         ]
     }
-    static func bitmap(_ kind: Kind, size: Size, palette: Palette, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func bitmap(_ kind: Kind, size: Size, palette: Palette, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let w = round(Double(size.width),16,kind == .maniac ? 360 : 160), h = round(Double(size.height),12,kind == .maniac ? 300 : 120)
         let outer = path(kind), inner = inset(outer,x: kind == .maniac ? 0.985 : kind == .cry ? 0.83 : 0.78,y: kind == .maniac ? 0.975 : kind == .cry ? 0.76 : 0.75,down: kind == .maniac ? 0.006 : kind == .cry ? 0.035 : kind == .wide ? 0.045 : 0.025)
         let tongueShade = RigSourceMouthPalette.mix(palette.cavity,palette.fill,0.48)
@@ -64,7 +66,7 @@ enum RigSourceMouth {
         }
         return .init(width: w,height: h,data: Data(data))
     }
-    static func shadow(_ size: Size, palette: Palette, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func shadow(_ size: Size, palette: Palette, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let w = round(Double(size.width),16,360), h = round(Double(size.height),12,300)
         let right: [Point] = [.init(0.728,-0.832),.init(0.976,-0.816),.init(1.078,-0.657),.init(0.976,-0.508),.init(0.874,-0.6),.init(0.965,-0.669),.init(0.758,-0.713)]
         let shadows = [right.map { Point(-$0.x,$0.y) },right]
@@ -116,8 +118,8 @@ enum RigSourceMouth {
         let lit = RigSourceMouthPalette.mix(p.fill,.init(red: 255,green: 236,blue: 241),clamp(center + rim,0,0.24))
         return RigSourceMouthPalette.mix(lit,p.cavity,edge)
     }
-    static func inset(_ path: [Point], x: Double, y: Double, down: Double) -> [Point] { path.map { Point($0.x * x,$0.y * y + down) } }
-    static func inside(_ x: Double, _ y: Double, _ points: [Point]) -> Bool {
+    public static func inset(_ path: [Point], x: Double, y: Double, down: Double) -> [Point] { path.map { Point($0.x * x,$0.y * y + down) } }
+    public static func inside(_ x: Double, _ y: Double, _ points: [Point]) -> Bool {
         var inside = false, previous = points.count - 1
         for i in points.indices {
             let p = points[i], q = points[previous]

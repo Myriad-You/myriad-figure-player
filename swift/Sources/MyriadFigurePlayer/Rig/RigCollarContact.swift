@@ -16,7 +16,7 @@ public struct RigCollarContact: Codable, Sendable {
         let maximumY = max(1, Int(floor(Double(h) * 0.62))), gap = max(3, Int((Double(w) * 0.025).rounded()))
         func opaque(_ x: Int, _ y: Int) -> Bool { image.pixels[(y * w + x) * 4 + 3] > 18 }
         struct Row {
-            let y, outerLeft, innerLeft, innerRight, outerRight: Int
+            public let y, outerLeft, innerLeft, innerRight, outerRight: Int
         }
         func row(_ y: Int) -> Row? {
             var il = Int(floor(cx)), ir = Int(ceil(cx))

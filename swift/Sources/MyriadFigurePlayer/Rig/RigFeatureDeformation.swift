@@ -1,6 +1,7 @@
 import Foundation
 
 public struct RigEyeAnchor: Codable, Sendable {
+    public init(x0: Double, y0: Double, x1: Double, y1: Double, icx: Double, icy: Double, closeY: Double) { self.x0 = x0; self.y0 = y0; self.x1 = x1; self.y1 = y1; self.icx = icx; self.icy = icy; self.closeY = closeY }
     public let x0, y0, x1, y1, icx, icy, closeY: Double
 }
 public struct RigFaceAxes: Codable, Sendable { public let cos, sin: Double }
@@ -106,7 +107,7 @@ public enum RigFeatureDeformation {
         let edge = e.closeY - (e.closeY - e.y0) * (1 - across * across).squareRoot()
         if p.y >= edge { p.y = e.closeY + (p.y - e.closeY) * open } else { p.y += (e.closeY - edge) * (1 - open) }
     }
-    static func rotate(_ p: SIMD2<Double>, center: SIMD2<Double>, radians: Double) -> SIMD2<Double> {
+    public static func rotate(_ p: SIMD2<Double>, center: SIMD2<Double>, radians: Double) -> SIMD2<Double> {
         guard radians != 0 else { return p }
         let c = cos(radians), s = sin(radians), r = p - center
         return SIMD2(center.x + r.x * c - r.y * s, center.y + r.x * s + r.y * c)

@@ -18,7 +18,7 @@ public enum RigHeadTurn {
     static let belowChinFade = 0.4, viewDistance = 8.0
     static let sliceRound = 0.8, sliceEdgeSlope = 2.0
     static let roundEnd = sqrt(1 - sliceRound * sliceRound), roundSlope = -sliceRound / roundEnd
-    static let ease = (-sliceEdgeSlope - roundSlope) / (2 * (1 - sliceRound))
+    public static let ease = (-sliceEdgeSlope - roundSlope) / (2 * (1 - sliceRound))
     static func featureLift(kind: String) -> Double { kind == "nose" ? 0.24 : kind == "brow" ? 0.03 : 0 }
     public struct Silhouette: Codable, Equatable, Sendable {
         public let top: Double, centerX, halfWidth: [Float]
@@ -138,7 +138,7 @@ public enum RigHeadTurn {
     /// fills the entry. Every update replaces the box, so copies never share a version's rows.
     private final class EdgeRows: @unchecked Sendable {
         private let lock = NSLock(); private var rows = [Int:Double]()
-        func value(_ key: Int, _ compute: () -> Double) -> Double {
+        public func value(_ key: Int, _ compute: () -> Double) -> Double {
             lock.lock(); defer { lock.unlock() }
             if let known = rows[key] { return known }
             let value = compute(); rows[key] = value; return value
@@ -244,7 +244,7 @@ public enum RigHeadTurn {
     }
     private static func nodAt(_ amount: Double, _ v: Double) -> Double { amount == 0 ? 0 : amount * nodSlideShape(amount > 0 ? v : -v) }
     /// Math.round: half rounds toward +∞.
-    static func jsRound(_ x: Double) -> Int { let r = x.rounded(.down); return Int(x - r >= 0.5 ? r + 1 : r) }
+    public static func jsRound(_ x: Double) -> Int { let r = x.rounded(.down); return Int(x - r >= 0.5 ? r + 1 : r) }
     /// Where a point of depth z (pixels ahead of the ball's middle) at x lands across.
     private static func turned(_ t: State, _ s: Silhouette, _ x: Double, _ z: Double) -> Double { x + (x - s.centerAtWidest) * (t.cosine - 1) + z * t.sine }
     /// How much a point grows as the turn brings it nearer (below 1: further).

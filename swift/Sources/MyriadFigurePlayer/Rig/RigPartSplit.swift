@@ -18,7 +18,7 @@ public enum RigPartSplit {
     /// Layers a piece may be drawn into, and those that go with the head (HOST_ROLES, HEAD_ROLES).
     static let hostRoles: Set<String> = ["front-hair","back-hair","headwear","neckwear","neck","topwear","bottomwear","legwear","footwear","handwear","objects"]
     static let headRoles: Set<String> = ["front-hair","back-hair","headwear"]
-    static let neighbours = [(-1,0),(1,0),(0,-1),(0,1)]
+    public static let neighbours = [(-1,0),(1,0),(0,-1),(0,1)]
 
     /// splitLayerName: the name of a piece's own layer, which says which part of the inventory it is.
     public static func layerName(_ index: Int, _ part: RigPlaybackDocument.Part) -> String { "part:\(index):\(part.name)" }
@@ -40,7 +40,7 @@ public enum RigPartSplit {
         return !part.separate && part.motion == .dangle && (b[2] - b[0]) * (b[3] - b[1]) <= maxAreaShare * canvas.width * canvas.height
     }
     /// hostOf: the layer the inventory named, or the topmost one opaque at the piece's middle.
-    static func host(_ part: RigPlaybackDocument.Part, layers: [(id: Int, layer: RigPlaybackDocument.Layer)], read: (Int) -> RigContactRaster?) -> (id: Int, layer: RigPlaybackDocument.Layer)? {
+    public static func host(_ part: RigPlaybackDocument.Part, layers: [(id: Int, layer: RigPlaybackDocument.Layer)], read: (Int) -> RigContactRaster?) -> (id: Int, layer: RigPlaybackDocument.Layer)? {
         if let name = part.layer { return layers.first { $0.layer.name == name && hostRoles.contains($0.layer.role) } }
         let cx = (part.box[0] + part.box[2]) / 2, cy = (part.box[1] + part.box[3]) / 2
         for entry in layers.reversed() {
@@ -51,9 +51,9 @@ public enum RigPartSplit {
         }
         return nil
     }
-    struct Mask { var mask: [UInt8]; let x0, y0, w, h: Int; let size: Int }
+    public struct Mask { public var mask: [UInt8]; let x0, y0, w, h: Int; let size: Int }
 
-    static func distance(_ px: [UInt8], _ i: Int, _ colour: [Int]) -> Int {
+    public static func distance(_ px: [UInt8], _ i: Int, _ colour: [Int]) -> Int {
         abs(Int(px[i]) - colour[0]) + abs(Int(px[i + 1]) - colour[1]) + abs(Int(px[i + 2]) - colour[2])
     }
     /// The mask's median: the sorted value at half its count.
@@ -113,7 +113,7 @@ public enum RigPartSplit {
         pieceMask(art,box: box,anchorY: anchorY ?? box[1],cloth: colour(art,away: box),height: box[3] - box[1],area: (box[2] - box[0]) * (box[3] - box[1])).map { applyCut(art,$0) }
     }
     /// Uint8ClampedArray's store: round half to even, clamped.
-    static func clamped(_ v: Double) -> UInt8 {
+    public static func clamped(_ v: Double) -> UInt8 {
         if !(v > 0) { return 0 }; if v >= 255 { return 255 }
         let f = floor(v), r = v - f
         return UInt8(r < 0.5 ? f : r > 0.5 ? f + 1 : (f.truncatingRemainder(dividingBy: 2) == 0 ? f : f + 1))
@@ -181,7 +181,7 @@ public enum RigPartSplit {
         return (.init(width: pw,height: ph,pixels: piece),x0 + bounds[0],y0 + bounds[1],found.size,.init(width: art.width,height: art.height,pixels: host))
     }
     /// colourOf (`:345`): a layer's cloth colour, the median of its opaque pixels sampled away from the piece's box widened by half.
-    static func colour(_ art: RigContactRaster, away: [Double]) -> [Int]? {
+    public static func colour(_ art: RigContactRaster, away: [Double]) -> [Int]? {
         var channels: [[Int]] = [[],[],[]]
         let step = max(1,Int(floor(sqrt(Double(art.width * art.height) / 20000))))
         let padX = (away[2] - away[0]) / 2, padY = (away[3] - away[1]) / 2
@@ -309,7 +309,7 @@ public enum RigPartSplit {
         return cloth
     }
     /// spread (`:567`): from `seed`, over `through`, out to `steps` px.
-    static func spread(_ seed: [UInt8], through: [UInt8], _ w: Int, _ h: Int, steps: Int) -> [UInt8] {
+    public static func spread(_ seed: [UInt8], through: [UInt8], _ w: Int, _ h: Int, steps: Int) -> [UInt8] {
         var out = seed, front = seed.indices.filter { seed[$0] == 1 }, step = 0
         while step < steps && !front.isEmpty {
             var next = [Int]()

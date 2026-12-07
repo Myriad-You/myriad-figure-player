@@ -48,8 +48,8 @@ public enum RigTurnKeyforms {
     public struct Part: Sendable {
         public let group, role: String, side: String?, name: String?
         public init(group: String, role: String, side: String?, name: String?) { self.group = group; self.role = role; self.side = side; self.name = name }
-        init(_ l: RigPlaybackDocument.Layer) { self.init(group: l.group,role: l.role,side: l.side,name: l.name) }
-        init(_ s: RigLayerAttachment.Source) { self.init(group: s.group,role: s.role,side: s.side,name: s.name) }
+        public init(_ l: RigPlaybackDocument.Layer) { self.init(group: l.group,role: l.role,side: l.side,name: l.name) }
+        public init(_ s: RigLayerAttachment.Source) { self.init(group: s.group,role: s.role,side: s.side,name: s.name) }
     }
     /// turnKeyformFamily: every drawing of one eye turns with that eye's key.
     public static func family(_ p: Part) -> String? {
@@ -70,7 +70,7 @@ public enum RigTurnKeyforms {
     /// face (c964a0861 `ON_THE_FACE`): a mouth too small to be found in every turned decomposition is not
     /// fitted at all, and turned by the computed head it slides off a keyed face. One keyed across but not
     /// nodding borrows the face's nod keys (19942e025).
-    static func key(_ keyforms: Keyforms?, _ p: Part) -> Key? {
+    public static func key(_ keyforms: Keyforms?, _ p: Part) -> Key? {
         guard let family = family(p), let keyforms else { return nil }
         if family == "front-hair", let name = p.name, name.hasPrefix("front-hair-") {
             let digits = name.dropFirst("front-hair-".count)
@@ -106,7 +106,7 @@ public enum RigTurnKeyforms {
         /// d834dc22a, 512c58b37).
         public var cylinder: [Float]? = nil
         public var corners: Corners? = nil
-        func fits(_ vertexCount: Int) -> Bool { [plus,minus,up ?? plus,down ?? plus].allSatisfy { $0.count == vertexCount * 2 } }
+        public func fits(_ vertexCount: Int) -> Bool { [plus,minus,up ?? plus,down ?? plus].allSatisfy { $0.count == vertexCount * 2 } }
     }
     /// bindTurnKeyform (turnKeyforms.ts:106): where in the turned drawing each rest point went. An accessory lying mostly
     /// outside its key's box takes none (0429e9ba0), and a mouth's key keeps only its move and stretch (4d74327b7).
@@ -123,7 +123,7 @@ public enum RigTurnKeyforms {
     /// instead.
     static let accessoryKeys: Set<String> = ["earwear","headwear"], heldShare = 0.5
     /// holds (`:129`): at least HELD_SHARE of the rest points inside the key's box, either way.
-    static func holds(_ key: Key, _ rest: [SIMD2<Float>]) -> Bool {
+    public static func holds(_ key: Key, _ rest: [SIMD2<Float>]) -> Bool {
         if rest.isEmpty { return true }
         var inside = 0
         for q in rest {
@@ -134,7 +134,7 @@ public enum RigTurnKeyforms {
         return Double(inside) >= Double(rest.count) * heldShare
     }
     /// MOUTH_SCALE (`:143`): a mouth's key scales it by at most this much either way: turned 30°, it narrows by cos 30°.
-    static let mouthScale = 0.25
+    public static let mouthScale = 0.25
     /// unsheared (`:154`, 4d74327b7): a mouth's key, as a move and a stretch along each axis only. It is fitted on the mouth
     /// the turned drawings drew, often another shape than the one shown: an open mouth over the closed one's fit reaches
     /// lattice cells only the fit's smoothing set, and came out sheared into a hard parallelogram. Per key, the offsets are
@@ -211,7 +211,7 @@ public enum RigTurnKeyforms {
         }
     }
     /// multiplyOf: a key's multiply colour, white without one; each channel `m[i]` held to 0.5…1.5 when a finite number.
-    static func multiply(of lattice: Lattice) -> [Float] {
+    public static func multiply(of lattice: Lattice) -> [Float] {
         let m = lattice.multiply
         return (0..<3).map { i in
             guard truthy(m) else { return 1 }
@@ -234,7 +234,7 @@ public enum RigTurnKeyforms {
     /// Stepping t ← q − back(t) finds it wherever the key moves its neighbourhood less than it moves itself; where a part is
     /// squeezed hard (the far eye at the full turn) the steps overshoot and swing back and forth for ever, so there t is
     /// solved on the lattice itself (latticeRoot). Points whose steps settle come out as before, bit for bit.
-    static func invert(_ lattice: Lattice, _ rest: [SIMD2<Float>]) -> [Float] {
+    public static func invert(_ lattice: Lattice, _ rest: [SIMD2<Float>]) -> [Float] {
         var out = [Float](repeating: 0,count: rest.count * 2), cells: Cells?
         for (i,q) in rest.enumerated() {
             let qx = Double(q.x), qy = Double(q.y)
@@ -257,14 +257,14 @@ public enum RigTurnKeyforms {
     /// LatticeCells (`:332`, `latticeCells` `:343`): the lattice as cells, each with where its corners land at rest (t + back(t)), ringed by cells
     /// reaching `far` beyond the box that carry the edge's offsets outward, as `sample` holds them past the box. Within a
     /// cell t + back(t) is bilinear, so a rest point's turned point solves a quadratic there.
-    struct Cells {
-        static let far = 1e5
-        let xs, ys: [Double]
+    public struct Cells {
+        public static let far = 1e5
+        public let xs, ys: [Double]
         /// Landing point per node of the ringed lattice (x, y per node, row by row).
-        let landed: [Double]
+        public let landed: [Double]
         /// Bounds of each cell's landed corners: x0, y0, x1, y1 per cell.
-        let bounds: [Double]
-        init(_ lattice: Lattice) {
+        public let bounds: [Double]
+        public init(_ lattice: Lattice) {
             let x0 = lattice.box[0], y0 = lattice.box[1], x1 = lattice.box[2], y1 = lattice.box[3], grid = lattice.grid, side = grid + 2
             var xs = [Double](repeating: 0,count: side), ys = [Double](repeating: 0,count: side)
             for k in 0..<grid {
@@ -296,7 +296,7 @@ public enum RigTurnKeyforms {
         }
         /// latticeRoot (`:388`): the turned point landing on (qx, qy), solved cell by cell; where a key folds and several
         /// do, the one nearest the rest point. Nil if none does.
-        func root(_ qx: Double, _ qy: Double) -> SIMD2<Double>? {
+        public func root(_ qx: Double, _ qy: Double) -> SIMD2<Double>? {
             let side = xs.count
             var best = Double.infinity, found = SIMD2<Double>.zero
             for j in 0..<(side - 1) {
@@ -340,10 +340,10 @@ public enum RigTurnKeyforms {
         }
     }
     /// Math.min/max: NaN wins.
-    static func jsMin(_ a: Double, _ b: Double) -> Double { a.isNaN || b.isNaN ? .nan : Swift.min(a,b) }
-    static func jsMax(_ a: Double, _ b: Double) -> Double { a.isNaN || b.isNaN ? .nan : Swift.max(a,b) }
+    public static func jsMin(_ a: Double, _ b: Double) -> Double { a.isNaN || b.isNaN ? .nan : Swift.min(a,b) }
+    public static func jsMax(_ a: Double, _ b: Double) -> Double { a.isNaN || b.isNaN ? .nan : Swift.max(a,b) }
     /// Bilinear backward offset at (x, y), stored as Float32 as the source's scratch array is.
-    static func sample(_ l: Lattice, _ x: Double, _ y: Double) -> SIMD2<Float> {
+    public static func sample(_ l: Lattice, _ x: Double, _ y: Double) -> SIMD2<Float> {
         let x0 = l.box[0], y0 = l.box[1], x1 = l.box[2], y1 = l.box[3], last = Double(l.grid - 1)
         let gx = jsMax(0,jsMin(last - 1e-6,((x - x0) / jsMax(1e-6,x1 - x0)) * last))
         let gy = jsMax(0,jsMin(last - 1e-6,((y - y0) / jsMax(1e-6,y1 - y0)) * last))

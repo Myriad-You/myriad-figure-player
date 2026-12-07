@@ -15,7 +15,7 @@ public enum RigSourceOptions {
     public struct Outfit: Codable {
         public var topologies, secondaryPartIds: [String]
         public var torsoTwistScale, secondaryMotionScale: Float
-        enum CodingKeys: String, CodingKey { case topologies, secondaryPartIds, torsoTwistScale, secondaryMotionScale }
+        public enum CodingKeys: String, CodingKey { case topologies, secondaryPartIds, torsoTwistScale, secondaryMotionScale }
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             topologies = try c.decode([String].self,forKey: .topologies); secondaryPartIds = try c.decode([String].self,forKey: .secondaryPartIds)
@@ -25,7 +25,7 @@ public enum RigSourceOptions {
     }
     public struct Semantics: Codable {
         public var bones: [String:String], chains: [String:[String]], secondaryBoneIds: [String]
-        enum CodingKeys: String, CodingKey { case bones, chains, secondaryBoneIds }
+        public enum CodingKeys: String, CodingKey { case bones, chains, secondaryBoneIds }
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             bones = try c.contains(.bones) ? c.decode([String:String].self,forKey: .bones) : [:]
@@ -38,7 +38,7 @@ public enum RigSourceOptions {
     }
     public struct Volume: Codable {
         public var id, boneId: String, offset, radius: Point, padding: Float
-        enum CodingKeys: String, CodingKey { case id, boneId, offset, radius, padding }
+        public enum CodingKeys: String, CodingKey { case id, boneId, offset, radius, padding }
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try c.decode(String.self,forKey: .id); boneId = try c.decode(String.self,forKey: .boneId)
@@ -48,7 +48,7 @@ public enum RigSourceOptions {
     }
     public struct Spatial: Codable {
         public var collisionVolumes: [Volume]
-        enum CodingKeys: String, CodingKey { case collisionVolumes }
+        public enum CodingKeys: String, CodingKey { case collisionVolumes }
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             collisionVolumes = try c.contains(.collisionVolumes) ? c.decode([Volume].self,forKey: .collisionVolumes) : []
@@ -96,7 +96,7 @@ public enum RigSourceOptions {
 public enum RigSourcePackageCompiler {
     public typealias Point = RigSourceSkinning.Point
     public struct Bone: Codable { public var id: String, parent: String?, pivot: Point
-        enum CodingKeys: String, CodingKey { case id, parent, pivot }
+        public enum CodingKeys: String, CodingKey { case id, parent, pivot }
         public init(id: String, parent: String?, pivot: Point) { self.id = id; self.parent = parent; self.pivot = pivot }
         public func encode(to encoder: Encoder) throws { var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(id,forKey: .id); try c.encode(parent,forKey: .parent); try c.encode(pivot,forKey: .pivot) }
     }

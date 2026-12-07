@@ -1,13 +1,13 @@
 import Foundation
 
 /// lipMouth.ts: detect painted lips and preserve their color identity in speaking mouths.
-enum RigSourceLipMouth {
-    typealias Color = RigSourceEyeBitmap.Color
-    typealias Size = RigSourceEyeBitmap.Size
-    typealias Kind = RigSourceMouth.Kind
-    struct Painted: Codable, Sendable { var lips, teeth: Color }
-    static let kinds: Set<Kind> = [.open,.wide,.round,.narrow,.cry,.maniac,.silly]
-    static func detect(_ image: RigBitmap, check: () throws -> Void = { try Task.checkCancellation() }) throws -> Painted? {
+public enum RigSourceLipMouth {
+    public typealias Color = RigSourceEyeBitmap.Color
+    public typealias Size = RigSourceEyeBitmap.Size
+    public typealias Kind = RigSourceMouth.Kind
+    public struct Painted: Codable, Sendable { public var lips, teeth: Color }
+    public static let kinds: Set<Kind> = [.open,.wide,.round,.narrow,.cry,.maniac,.silly]
+    public static func detect(_ image: RigBitmap, check: () throws -> Void = { try Task.checkCancellation() }) throws -> Painted? {
         try check()
         let width = image.width, height = image.height
         guard width >= 8, height >= 4, width <= Int.max / height / 4, image.data.count == width * height * 4 else { return nil }
@@ -34,13 +34,13 @@ enum RigSourceLipMouth {
         }
         return .init(lips: average(lips),teeth: Double(teeth.count) >= Double(visible) * 0.03 ? average(teeth) : .init(red: 246,green: 240,blue: 238))
     }
-    static func size(_ kind: Kind, _ source: Size) -> Size {
+    public static func size(_ kind: Kind, _ source: Size) -> Size {
         let share: Double
         switch kind { case .open: share = 0.5; case .wide: share = 0.3; case .round: share = 0.78; case .narrow: share = 0.2; default: return source }
         return .init(width: source.width,height: max(10,RigBitmap.round(Double(source.width) * share)))
     }
-    static func mix(_ a: Color, _ b: Color, _ amount: Double) -> Color { RigSourceMouthPalette.mix(a,b,RigSourceMouth.clamp(amount)) }
-    static func bitmap(_ kind: Kind, size: Size, painted: Painted, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func mix(_ a: Color, _ b: Color, _ amount: Double) -> Color { RigSourceMouthPalette.mix(a,b,RigSourceMouth.clamp(amount)) }
+    public static func bitmap(_ kind: Kind, size: Size, painted: Painted, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let w = RigSourceMouth.round(Double(size.width),16,kind == .maniac ? 360 : 200), h = RigSourceMouth.round(Double(size.height),10,kind == .maniac ? 300 : 160), outer = RigSourceMouth.path(kind)
         let cut: (x: Double,y: Double,lineX: Double,lineY: Double,teeth: Double)
         switch kind {

@@ -24,7 +24,7 @@ public struct RigMouthTransition: Codable, Sendable {
     }
     public static let handoffSeconds = 0.08
     private struct Coefficients: Sendable {
-        var width: Float = 0, height: Float = 0, neutral: Float = 0, x: Float = 0, y: Float = 0
+        public var width: Float = 0, height: Float = 0, neutral: Float = 0, x: Float = 0, y: Float = 0
     }
     private let profile: RigMouthProfile
     private var table: [Coefficients]

@@ -100,7 +100,7 @@ public enum RigAccessoryArtwork {
         }
         return duplicates
     }
-    static func overlaps(_ a: RigPlaybackDocument.Layer, _ b: RigPlaybackDocument.Layer) -> Bool { a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y }
+    public static func overlaps(_ a: RigPlaybackDocument.Layer, _ b: RigPlaybackDocument.Layer) -> Bool { a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y }
     private static func embedded(_ a: RigPlaybackDocument.Layer, _ b: RigPlaybackDocument.Layer, art: RigContactRaster?, base: RigContactRaster?) -> Bool {
         guard a.x >= b.x, a.y >= b.y, a.x + a.w <= b.x + b.w, a.y + a.h <= b.y + b.h, let art, let base, art.valid, base.valid else { return false }
         var count = 0, low = 255, high = 0

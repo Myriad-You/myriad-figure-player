@@ -1,32 +1,32 @@
 import Foundation
 
 /// Source sillyEye.ts: generated sclera, authored iris resampling and fallback iris artwork.
-enum RigSourceSillyEye {
-    typealias Color = RigSourceEyeBitmap.Color
-    typealias Eye = RigSourceEyeBitmap.Eye
-    typealias Side = RigSourceEyeBitmap.Side
-    struct Size: Codable, Equatable { var width, height, iris: Int }
-    struct Palette: Codable { var outline, sclera, scleraShade, iris, irisLight, irisDark, pupil: Color }
+public enum RigSourceSillyEye {
+    public typealias Color = RigSourceEyeBitmap.Color
+    public typealias Eye = RigSourceEyeBitmap.Eye
+    public typealias Side = RigSourceEyeBitmap.Side
+    public struct Size: Codable, Equatable { public var width, height, iris: Int }
+    public struct Palette: Codable { public var outline, sclera, scleraShade, iris, irisLight, irisDark, pupil: Color }
     static let fallbackSclera = Color(red: 250,green: 247,blue: 249)
     static let fallbackIris = Color(red: 102,green: 78,blue: 188)
-    static func clamp(_ value: Double, _ lo: Double = 0, _ hi: Double = 1) -> Double { RigSourceEyeBitmap.clamp(value,lo,hi) }
-    static func round(_ value: Double, _ lo: Int, _ hi: Int) -> Int { RigSourceEyeBitmap.round(value,lo,hi) }
-    static func smooth(_ value: Double) -> Double { let t = clamp(value); return t * t * (3 - 2 * t) }
-    static func mix(_ a: Color, _ b: Color, _ amount: Double) -> Color {
+    public static func clamp(_ value: Double, _ lo: Double = 0, _ hi: Double = 1) -> Double { RigSourceEyeBitmap.clamp(value,lo,hi) }
+    public static func round(_ value: Double, _ lo: Int, _ hi: Int) -> Int { RigSourceEyeBitmap.round(value,lo,hi) }
+    public static func smooth(_ value: Double) -> Double { let t = clamp(value); return t * t * (3 - 2 * t) }
+    public static func mix(_ a: Color, _ b: Color, _ amount: Double) -> Color {
         let t = clamp(amount)
         return .init(red: a.red + (b.red - a.red) * t,green: a.green + (b.green - a.green) * t,blue: a.blue + (b.blue - a.blue) * t)
     }
-    static func size(_ eye: Eye) -> Size {
+    public static func size(_ eye: Eye) -> Size {
         let width = round(max(1,eye.x1 - eye.x0) * 1.12,28,240)
         let preferred = max(max(1,eye.y1 - eye.y0) * 1.72,Double(width) * 0.82)
         let height = round(min(preferred,Double(width) * 1.04),28,240)
         return .init(width: width,height: height,iris: round(Double(min(width,height)) * 0.54,18,168))
     }
-    static func room(_ size: Size) -> SIMD2<Double> {
+    public static func room(_ size: Size) -> SIMD2<Double> {
         let half = Double(size.iris) / 2
         return .init(max(0,Double(size.width) * 0.94 / 2 - 3.2 - half),max(0,Double(size.height) * 0.985 / 2 - 3.2 - half))
     }
-    static func palette(outline: Color, irisPixels: Data?, scleraPixels: Data?) -> Palette {
+    public static func palette(outline: Color, irisPixels: Data?, scleraPixels: Data?) -> Palette {
         let iris = mix(sample(irisPixels,neutral: false) ?? fallbackIris,fallbackIris,0.14)
         let sclera = mix(sample(scleraPixels,neutral: true) ?? fallbackSclera,fallbackSclera,0.16)
         return .init(outline: outline,sclera: sclera,scleraShade: mix(sclera,iris,0.1),iris: iris,irisLight: mix(iris,sclera,0.34),irisDark: mix(iris,outline,0.58),pupil: mix(outline,.init(red: 6,green: 5,blue: 12),0.46))
@@ -50,7 +50,7 @@ enum RigSourceSillyEye {
         }
         return total > 0.001 ? .init(red: red / total,green: green / total,blue: blue / total) : nil
     }
-    static func white(_ requested: Size, palette: Palette, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func white(_ requested: Size, palette: Palette, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let width = round(Double(requested.width),28,240), height = round(Double(requested.height),28,240)
         let span = Double(max(1,min(width,height))), rotation = side == .left ? -0.035 : 0.028, cosine = cos(rotation), sine = sin(rotation)
         var data = [UInt8](repeating: 0,count: width * height * 4)
@@ -76,7 +76,7 @@ enum RigSourceSillyEye {
         }
         return .init(width: width,height: height,data: Data(data))
     }
-    static func artwork(_ source: RigBitmap, size requested: Double, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap? {
+    public static func artwork(_ source: RigBitmap, size requested: Double, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap? {
         try check(); let bytes = [UInt8](source.data)
         var x0 = source.width, y0 = source.height, x1 = -1, y1 = -1
         for y in 0..<source.height {
@@ -108,7 +108,7 @@ enum RigSourceSillyEye {
         }
         return .init(width: edge,height: edge,data: Data(data))
     }
-    static func iris(_ requested: Double, palette: Palette, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func iris(_ requested: Double, palette: Palette, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let edge = round(requested,18,168), center = Double(edge - 1) / 2, radius = Double(edge) * 0.48
         var data = [UInt8](repeating: 0,count: edge * edge * 4)
         func ellipse(_ x: Double, _ y: Double, _ cx: Double, _ cy: Double, _ rx: Double, _ ry: Double) -> Double {

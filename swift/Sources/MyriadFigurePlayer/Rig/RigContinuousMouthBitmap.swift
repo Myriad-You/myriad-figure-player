@@ -2,9 +2,9 @@ import Foundation
 
 /// continuousMouth.ts: Float32 radial outlines, upright placement and the original cel/lip painters.
 enum RigContinuousMouthBitmap {
-    struct Shape: Codable, Sendable { var wide, round, narrow: Double }
+    public struct Shape: Codable, Sendable { public var wide, round, narrow: Double }
     private struct Profile: Sendable {
-        var radius: [Float]
+        public var radius: [Float]
         var innerY, tongueBase, tongueCurve: Double
     }
     private static let angles = 128
@@ -27,7 +27,7 @@ enum RigContinuousMouthBitmap {
         return .init(radius: radii,innerY: offset,tongueBase: base,tongueCurve: curve)
     }
     private struct Outline {
-        var radius = [Float](repeating: 0,count: angles)
+        public var radius = [Float](repeating: 0,count: angles)
         var minRadius = Double.infinity, maxRadius = 0.0, innerX = 0.0, innerY = 0.0, innerOffset = 0.0, tongueBase = 0.0, tongueCurve = 0.0
         init(_ shape: Shape) {
             let w = unit(shape.wide), r = unit(shape.round), scale = w + r > 1 ? 1 / (w + r) : 1, weights = [1 - (w + r) * scale,w * scale,r * scale]
@@ -38,7 +38,7 @@ enum RigContinuousMouthBitmap {
             }
             for r in radius { minRadius = min(minRadius,Double(r)); maxRadius = max(maxRadius,Double(r)) }
         }
-        func inside(_ x: Double, _ y: Double) -> Bool {
+        public func inside(_ x: Double, _ y: Double) -> Bool {
             let squared = x * x + y * y
             if squared <= minRadius * minRadius { return true }
             if squared > maxRadius * maxRadius { return false }
@@ -48,7 +48,7 @@ enum RigContinuousMouthBitmap {
         }
     }
     private struct Placement {
-        let c, s, centerX, centerY, unitX, unitY, pixelX, pixelY: Double
+        public let c, s, centerX, centerY, unitX, unitY, pixelX, pixelY: Double
         init(_ outline: Outline, width: Int, height: Int, roll: Double, margin: Double) {
             var left = Double.infinity, right = -Double.infinity, top = Double.infinity, bottom = -Double.infinity
             for i in 0..<angles {
@@ -72,12 +72,12 @@ enum RigContinuousMouthBitmap {
             unitX = (right - left) / uprightW; unitY = (bottom - top) / uprightH
             pixelX = Double(width) / 2 - offsetX; pixelY = Double(height) / 2 - offsetY
         }
-        func point(_ x: Double, _ y: Double) -> SIMD2<Double> {
+        public func point(_ x: Double, _ y: Double) -> SIMD2<Double> {
             let vx = x - pixelX, vy = y - pixelY
             return .init(centerX + (vx * c + vy * s) * unitX,centerY + (-vx * s + vy * c) * unitY)
         }
     }
-    static func paint(_ shape: Shape, width: Int, height: Int, roll: Double, palette: RigSourceMouthPalette.Palette,
+    public static func paint(_ shape: Shape, width: Int, height: Int, roll: Double, palette: RigSourceMouthPalette.Palette,
                       lips: RigSourceLipMouth.Painted? = nil, check: () throws -> Void = { try Task.checkCancellation() }) throws -> Data {
         guard width > 0, height > 0, width <= 8192, height <= 8192, width * height <= 32 * 1024 * 1024, roll.isFinite else { throw FigureError.invalid(String(localized: "rigAsset.error.continuousMouthSize", defaultValue: "连续嘴形尺寸或角度无效")) }
         let outline = Outline(shape), place = Placement(outline,width: width,height: height,roll: roll,margin: lips == nil ? 0 : 1)

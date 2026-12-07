@@ -23,7 +23,7 @@ public struct RigThinkingSticker: Codable, Sendable {
 
 /// player.ts writeHeadWorldTransform/headWorldPoint, shared by the head's physical support and sticker.
 enum RigHeadWorldPose {
-    static func project(_ point: SIMD2<Double>, angleX: Double, frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>) -> SIMD2<Double> {
+    public static func project(_ point: SIMD2<Double>, angleX: Double, frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>) -> SIMD2<Double> {
         var m = RigLayerTransform(.init(headFollow: 1,headRotationCosine: frame.headRotationCosine,headRotationSine: frame.headRotationSine,neckPivotX: frame.neckPivotX,neckPivotY: frame.neckPivotY,faceScale: frame.faceScale,angleX: angleX,angleY: frame.headAngleY,depthOffset: 0.3,faceCenterY: frame.faceCenterY,specialOffsetY: frame.specialHeadOffset,breathOffset: frame.headBreathOffset)).matrix
         m[6] = Float(Double(m[6]) + frame.torsoNeckOffsetX)
         // The head hangs from the chest (bodyFrames.ts:592, e235667a5).

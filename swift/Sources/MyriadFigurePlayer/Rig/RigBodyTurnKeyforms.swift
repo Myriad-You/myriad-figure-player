@@ -89,7 +89,7 @@ public enum RigBodyTurnKeyforms {
         out.plus = mixed(torso.plus,toward: arm.plus,weight: w); out.minus = mixed(torso.minus,toward: arm.minus,weight: w)
         return out
     }
-    static func smooth(_ value: Double) -> Double {
+    public static func smooth(_ value: Double) -> Double {
         let t = Swift.max(0,Swift.min(1,value))
         return t * t * (3 - 2 * t)
     }

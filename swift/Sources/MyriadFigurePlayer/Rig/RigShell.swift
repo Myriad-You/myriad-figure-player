@@ -96,8 +96,8 @@ public enum RigShell {
         public let x, rootY: Double
         public init(x: Double, rootY: Double) { self.x = x; self.rootY = rootY }
     }
-    static func clamp(_ x: Double, _ low: Double = 0, _ high: Double = 1) -> Double { max(low, min(high, x)) }
-    static func smooth(_ x: Double) -> Double { let t = clamp(x); return t * t * (3 - 2 * t) }
+    public static func clamp(_ x: Double, _ low: Double = 0, _ high: Double = 1) -> Double { max(low, min(high, x)) }
+    public static func smooth(_ x: Double) -> Double { let t = clamp(x); return t * t * (3 - 2 * t) }
 
     /// `onSide`: ears and earrings sit on the side of the head, behind the cheek.
     public static func project(_ input: SIMD2<Double>, restY: Double, mode: RigShellMode, profile: RigShellProfile, rotation r: Rotation, depth: Double, turn: RigHeadTurn.State? = nil, feature: RigHeadTurn.Feature? = nil, onSide: Bool = false) -> SIMD2<Double> {

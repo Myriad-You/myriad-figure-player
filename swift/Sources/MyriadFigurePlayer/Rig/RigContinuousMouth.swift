@@ -4,8 +4,8 @@ import Foundation
 struct RigContinuousMouth: Sendable {
     struct Setup: Sendable {
         let layerID, regionWidth, regionHeight: Int
-        let roll: Double, lips: RigSourceLipMouth.Painted?, palette: RigSourceMouthPalette.Palette
-        static func prepare(_ artwork: RigPreparedArtwork) throws -> Self? {
+        public let roll: Double, lips: RigSourceLipMouth.Painted?, palette: RigSourceMouthPalette.Palette
+        public static func prepare(_ artwork: RigPreparedArtwork) throws -> Self? {
             let d = artwork.document, speaking = ["mouthOpen","mouthWide","mouthRound","mouthNarrow"].map { fade in d.layers.firstIndex { $0.fade == fade } }
             guard let open = speaking[0], !speaking.compactMap({ $0 }).contains(where: { d.layers[$0].synthetic != true }),
                   let closed = d.layers.first(where: { $0.fade == "mouthClose" }) else { return nil }
@@ -17,10 +17,10 @@ struct RigContinuousMouth: Sendable {
             return .init(layerID: open,regionWidth: w,regionHeight: h,roll: face.roll,lips: lips,palette: RigSourceMouthPalette.sample(Data(pixels.pixels)))
         }
     }
-    let setup: Setup
+    public let setup: Setup
     private var last: RigContinuousMouthBitmap.Shape?
     private(set) var snapshot: RigMouthTextureSnapshot
-    init(_ setup: Setup) throws {
+    public init(_ setup: Setup) throws {
         self.setup = setup
         let scale = setup.lips == nil ? 2 : 1, w = setup.regionWidth * scale, h = setup.regionHeight * scale
         guard w > 0, h > 0, w <= 8188, h <= 8188, (w + 4) * (h + 4) <= 32 * 1024 * 1024 else { throw FigureError.invalid(String(localized: "rigAsset.error.continuousMouthTexture", defaultValue: "连续嘴形纹理超出限制")) }

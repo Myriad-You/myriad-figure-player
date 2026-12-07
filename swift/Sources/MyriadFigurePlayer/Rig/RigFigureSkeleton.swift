@@ -11,18 +11,18 @@ public enum RigFigureSkeleton {
         public var a = 1.0, b = 0.0, c = 0.0, d = 1.0, tx = 0.0, ty = 0.0
         public init() {}
         public init(a: Double, b: Double, c: Double, d: Double, tx: Double, ty: Double) { self.a = a; self.b = b; self.c = c; self.d = d; self.tx = tx; self.ty = ty }
-        func apply(_ x: Double, _ y: Double) -> SIMD2<Double> { .init(a * x + c * y + tx,b * x + d * y + ty) }
+        public func apply(_ x: Double, _ y: Double) -> SIMD2<Double> { .init(a * x + c * y + tx,b * x + d * y + ty) }
         /// setRotationAbout (figureSkeleton.ts:178).
-        static func rotation(_ angle: Double, about x: Double, _ y: Double) -> Bone {
+        public static func rotation(_ angle: Double, about x: Double, _ y: Double) -> Bone {
             let c = cos(angle), s = sin(angle)
             return .init(a: c,b: s,c: -s,d: c,tx: x - (c * x - s * y),ty: y - (s * x + c * y))
         }
         /// compose (`:191`): p ∘ q.
-        static func compose(_ p: Bone, _ q: Bone) -> Bone {
+        public static func compose(_ p: Bone, _ q: Bone) -> Bone {
             .init(a: p.a * q.a + p.c * q.b,b: p.b * q.a + p.d * q.b,c: p.a * q.c + p.c * q.d,d: p.b * q.c + p.d * q.d,tx: p.a * q.tx + p.c * q.ty + p.tx,ty: p.b * q.tx + p.d * q.ty + p.ty)
         }
         /// setSegment (`:218`): the drawn segment p→q onto from→to, turned and stretched along its own length only.
-        static func segment(_ p: SIMD2<Double>, _ q: SIMD2<Double>, from: SIMD2<Double>, to: SIMD2<Double>) -> Bone {
+        public static func segment(_ p: SIMD2<Double>, _ q: SIMD2<Double>, from: SIMD2<Double>, to: SIMD2<Double>) -> Bone {
             let rx = q.x - p.x, ry = q.y - p.y, restLength = max(1e-6,RigJS.hypot(rx,ry))
             let ux = rx / restLength, uy = ry / restLength
             let length = RigJS.hypot(to.x - from.x,to.y - from.y), k = length / restLength
@@ -43,7 +43,7 @@ public enum RigFigureSkeleton {
         public let hips, waist, neckBase: SIMD2<Double>
         public let groundY, legSpan: Double
         public let legL, legR: LegRest
-        func leg(_ side: Side) -> LegRest { side == .left ? legL : legR }
+        public func leg(_ side: Side) -> LegRest { side == .left ? legL : legR }
     }
     public enum Side: String, Codable, Sendable { case left = "L", right = "R" }
     /// Every bone's world transform this frame (FigurePose).
@@ -212,7 +212,7 @@ public enum RigFigureSkeleton {
     /// How far below the joint at `at` a point is, blended over `band` either side (y grows downwards).
     private static func across(_ y: Double, _ at: Double, _ band: Double) -> Double { smoothstep((y - (at - band)) / max(1e-6,2 * band)) }
     /// bonesAt (`:351`): the bones a rest point rides and their weights, summing to 1 (at most four, none below 1e-6).
-    static func bones(_ skin: Skin, rest: Rest, pose: Pose, y: Double) -> [(Bone,Double)] {
+    public static func bones(_ skin: Skin, rest: Rest, pose: Pose, y: Double) -> [(Bone,Double)] {
         var w = [(Bone,Double)]()
         func add(_ bone: Bone, _ weight: Double) { if weight > 1e-6 { w.append((bone,weight)) } }
         switch skin {
@@ -297,7 +297,7 @@ public enum RigFigureSkeleton {
     }
     /// carryOnFigure (`:524`): a hem trails the hips and cloth hanging free in it trails its bone, on their own,
     /// then the bones carry the point; a layer the shader carries whole rides its bones in its layer transform instead.
-    static func carry(_ input: SIMD2<Double>, standing: RigStanding.Binding?, skin: Skin?, sways: [RigPartSway.Binding]?, shaderGlobalTransform: Bool, rest restPoint: SIMD2<Double>, frame f: RigSecondaryDeformation.Frame, figure: RigFigureBody) -> SIMD2<Double> {
+    public static func carry(_ input: SIMD2<Double>, standing: RigStanding.Binding?, skin: Skin?, sways: [RigPartSway.Binding]?, shaderGlobalTransform: Bool, rest restPoint: SIMD2<Double>, frame f: RigSecondaryDeformation.Frame, figure: RigFigureBody) -> SIMD2<Double> {
         var p = input
         if let standing, let stance = f.standing { p = RigStanding.applySkirtTrail(p,binding: standing,restX: restPoint.x,restY: restPoint.y,frame: stance) }
         if let sways { p = RigPartSway.apply(p,rest: restPoint,sways: sways,lags: figure.sways.lags) }
@@ -342,8 +342,8 @@ public struct RigFigureBody: Codable, Sendable {
 /// The hips trail the chest on a spring and overshoot; each leg is a pendulum on its hip; the knee of the leg
 /// the sway leaves behind bends, its shin seen shorter and its foot drawn up. Nothing is planted.
 public struct RigFigureFloat: Codable, Sendable {
-    struct Spring: Codable, Sendable {
-        var value = 0.0, velocity = 0.0
+    public struct Spring: Codable, Sendable {
+        public var value = 0.0, velocity = 0.0
         /// stepSpring: towards `target` with an extra push; returns its acceleration.
         @discardableResult mutating func step(_ target: Double, push: Double, elapsed: Double, frequency: Double, damping: Double) -> Double {
             let omega = 2 * Double.pi * frequency, acceleration = -omega * omega * (value - target) - 2 * damping * omega * velocity + push
@@ -351,14 +351,14 @@ public struct RigFigureFloat: Codable, Sendable {
             return acceleration
         }
     }
-    static let sway = 0.05, hipFrequency = 1.0, hipDamping = 0.4, legFrequency = 0.9, legDamping = 0.3, legReach = 0.3
+    public static let sway = 0.05, hipFrequency = 1.0, hipDamping = 0.4, legFrequency = 0.9, legDamping = 0.3, legReach = 0.3
     static let kneeFold = 0.35, kneeTurn = 0.15, kneeFrequency = 1.6, kneeDamping = 0.6
-    let rest: RigFigureSkeleton.Rest
-    var hips = Spring(), legL = Spring(), legR = Spring(), kneeL = Spring(), kneeR = Spring(), settled = false
-    init(rest: RigFigureSkeleton.Rest) { self.rest = rest }
+    public let rest: RigFigureSkeleton.Rest
+    public var hips = Spring(), legL = Spring(), legR = Spring(), kneeL = Spring(), kneeR = Spring(), settled = false
+    public init(rest: RigFigureSkeleton.Rest) { self.rest = rest }
     private func chestX(_ body: Double) -> Double { max(-1,min(1,body)) * Self.sway * rest.legSpan }
     /// Steps the hips, legs and knees after the chest moved to its sway at `body`.
-    mutating func step(elapsed dt: Double, body: Double, dynamic: Bool) {
+    public mutating func step(elapsed dt: Double, body: Double, dynamic: Bool) {
         let chest = chestX(body), sway = max(-1,min(1,body))
         // The leg the sway leaves behind folds back at the knee.
         let foldL = max(0,sway), foldR = max(0,-sway)
@@ -376,7 +376,7 @@ public struct RigFigureFloat: Codable, Sendable {
         kneeR.step(foldR,push: 0,elapsed: dt,frequency: Self.kneeFrequency,damping: Self.kneeDamping)
     }
     /// The bones of the floating figure at a sway of `body`.
-    func pose(body: Double) -> RigFigureSkeleton.Pose {
+    public func pose(body: Double) -> RigFigureSkeleton.Pose {
         var out = RigFigureSkeleton.Pose()
         let chestX = chestX(body), lean = max(-1,min(1,body)) * RigFigureSkeleton.lean
         // The chest sways and leans; the spine below bends to where the hips trail: at rest, plumb under the chest.

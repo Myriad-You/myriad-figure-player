@@ -2,24 +2,30 @@ import Foundation
 
 /// Pure pixel generators from dizzyEye.ts, squeezeEye.ts and cryEye.ts.
 /// Uses the source's explicit pixel coverage and rounding instead of platform drawing primitives.
-enum RigSourceEyeBitmap {
-    struct Color: Codable, Sendable { var red, green, blue: Double }
-    struct Size: Codable, Equatable { var width, height: Int }
-    struct Eye: Codable { var x0, x1, y0, y1: Double }
-    enum Side: String, Codable { case left, right }
+public enum RigSourceEyeBitmap {
+    public struct Color: Codable, Sendable { public var red, green, blue: Double
+        public init(red: Double, green: Double, blue: Double) { self.red = red; self.green = green; self.blue = blue }
+    }
+    public struct Size: Codable, Equatable { public var width, height: Int
+        public init(width: Int, height: Int) { self.width = width; self.height = height }
+    }
+    public struct Eye: Codable { public var x0, x1, y0, y1: Double
+        public init(x0: Double, x1: Double, y0: Double, y1: Double) { self.x0 = x0; self.x1 = x1; self.y0 = y0; self.y1 = y1 }
+    }
+    public enum Side: String, Codable { case left, right }
     private struct Node { var x, y, radius: Double }
-    static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double { max(lo,min(hi,v)) }
-    static func round(_ v: Double, _ lo: Int, _ hi: Int) -> Int { Int(floor(clamp(v,Double(lo),Double(hi)) + 0.5)) }
-    static func dizzySize(_ eye: Eye) -> Int { round(max(eye.x1 - eye.x0,eye.y1 - eye.y0) * 0.92,18,192) }
-    static func squeezeSize(_ eye: Eye) -> Size {
+    public static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double { max(lo,min(hi,v)) }
+    public static func round(_ v: Double, _ lo: Int, _ hi: Int) -> Int { Int(floor(clamp(v,Double(lo),Double(hi)) + 0.5)) }
+    public static func dizzySize(_ eye: Eye) -> Int { round(max(eye.x1 - eye.x0,eye.y1 - eye.y0) * 0.92,18,192) }
+    public static func squeezeSize(_ eye: Eye) -> Size {
         let width = round(max(1,eye.x1 - eye.x0) * 1.04,18,192)
         return .init(width: width,height: round(max(max(1,eye.y1 - eye.y0) * 0.82,Double(width) * 0.5),14,128))
     }
-    static func crySize(_ eye: Eye) -> Size {
+    public static func crySize(_ eye: Eye) -> Size {
         let w = max(1,eye.x1 - eye.x0), h = max(1,eye.y1 - eye.y0)
         return .init(width: round(w * 1.1,24,224),height: round(max(w * 1.64,h * 1.55),32,288))
     }
-    static func tint(_ rgba: Data?) -> Color {
+    public static func tint(_ rgba: Data?) -> Color {
         let fallback = Color(red: 54,green: 47,blue: 72)
         guard let rgba else { return fallback }; let bytes = [UInt8](rgba)
         var red = 0.0, green = 0.0, blue = 0.0, total = 0.0
@@ -31,7 +37,7 @@ enum RigSourceEyeBitmap {
         }
         return total <= 0.001 ? fallback : .init(red: red / total,green: green / total,blue: blue / total)
     }
-    static func dizzy(_ size: Double, tint: Color, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func dizzy(_ size: Double, tint: Color, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let edge = round(size,18,192), center = Double(edge - 1) / 2, radius = Double(edge) * 0.46, stroke = max(1.25,Double(edge) * 0.05)
         var points: [Node] = []
         for sample in 0...128 {
@@ -50,7 +56,7 @@ enum RigSourceEyeBitmap {
         }
         return .init(width: edge,height: edge,data: Data(data))
     }
-    static func squeeze(_ requested: Size, tint: Color, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func squeeze(_ requested: Size, tint: Color, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let width = round(Double(requested.width),18,192), height = round(Double(requested.height),14,128), radius = max(2,Double(min(width,height)) * 0.105)
         let layout: [[[Double]]] = side == .left ? [
             [[0.08,0.17,0.9],[0.23,0.19,1.11],[0.4,0.28,0.94],[0.55,0.39,1.08],[0.69,0.43,0.96],[0.83,0.51,1.06]],
@@ -76,7 +82,7 @@ enum RigSourceEyeBitmap {
         }
         return .init(width: width,height: height,data: Data(data))
     }
-    static func cry(_ requested: Size, tint: Color, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func cry(_ requested: Size, tint: Color, side: Side, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let w = round(Double(requested.width),24,224), h = round(Double(requested.height),32,288)
         let body: [[Double]] = side == .left ? [[0.23,0.29,0.038],[0.27,0.39,0.068],[0.24,0.52,0.061],[0.3,0.7,0.076],[0.27,0.89,0.057]] : [[0.77,0.3,0.041],[0.73,0.4,0.071],[0.76,0.53,0.061],[0.7,0.71,0.079],[0.73,0.9,0.055]]
         let highlight: [[Double]] = side == .left ? [[0.25,0.36,0.012],[0.27,0.46,0.016],[0.27,0.61,0.013]] : [[0.75,0.37,0.013],[0.73,0.47,0.016],[0.73,0.62,0.012]]
@@ -119,7 +125,7 @@ enum RigSourceEyeBitmap {
     private static func paint(_ data: inout [UInt8], offset: Int, tint: Color, coverage: Double) {
         data[offset] = UInt8(round(tint.red,0,255)); data[offset + 1] = UInt8(round(tint.green,0,255)); data[offset + 2] = UInt8(round(tint.blue,0,255)); data[offset + 3] = UInt8(round(coverage * 255,0,255))
     }
-    static func blend(_ data: inout [UInt8], offset: Int, color: Color, alpha: Double) {
+    public static func blend(_ data: inout [UInt8], offset: Int, color: Color, alpha: Double) {
         let source = clamp(alpha,0,1), destination = Double(data[offset + 3]) / 255, output = source + destination * (1 - source)
         if output <= 0 { return }; let retained = destination * (1 - source)
         for (c,value) in [color.red,color.green,color.blue].enumerated() { data[offset + c] = UInt8(round((value * source + Double(data[offset + c]) * retained) / output,0,255)) }

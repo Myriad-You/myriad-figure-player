@@ -1,11 +1,11 @@
 import Foundation
 
 /// Color-only sampling from mouthExpression.ts. Mouth shape generation is a separate stage.
-enum RigSourceMouthPalette {
-    typealias Color = RigSourceEyeBitmap.Color
-    struct Palette: Codable, Sendable { var line, cavity, fill: Color }
-    static let fallback = Palette(line: .init(red: 104,green: 57,blue: 75),cavity: .init(red: 91,green: 45,blue: 65),fill: .init(red: 232,green: 139,blue: 151))
-    static func sample(_ source: Data?) -> Palette {
+public enum RigSourceMouthPalette {
+    public typealias Color = RigSourceEyeBitmap.Color
+    public struct Palette: Codable, Sendable { public var line, cavity, fill: Color }
+    public static let fallback = Palette(line: .init(red: 104,green: 57,blue: 75),cavity: .init(red: 91,green: 45,blue: 65),fill: .init(red: 232,green: 139,blue: 151))
+    public static func sample(_ source: Data?) -> Palette {
         guard let source, source.count >= 4 else { return fallback }; let bytes = [UInt8](source)
         var visible: [(color: Color, luminance: Double, index: Int)] = []
         for i in stride(from: 0,to: bytes.count - 3,by: 4) where bytes[i + 3] >= 40 {
@@ -27,7 +27,7 @@ enum RigSourceMouthPalette {
         let n = Double(colors.count)
         return .init(red: floor(r / n + 0.5),green: floor(g / n + 0.5),blue: floor(b / n + 0.5))
     }
-    static func mix(_ a: Color, _ b: Color, _ t: Double) -> Color {
+    public static func mix(_ a: Color, _ b: Color, _ t: Double) -> Color {
         .init(red: floor(a.red + (b.red - a.red) * t + 0.5),green: floor(a.green + (b.green - a.green) * t + 0.5),blue: floor(a.blue + (b.blue - a.blue) * t + 0.5))
     }
 }

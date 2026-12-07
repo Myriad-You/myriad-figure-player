@@ -81,7 +81,7 @@ public struct RigPoseCorrection: Codable, Equatable, Sendable {
         public init(angleX: Double, angleY: Double, eyeOpenL: Double, eyeOpenR: Double, mouthOpen: Double) {
             self.angleX = angleX; self.angleY = angleY; self.eyeOpenL = eyeOpenL; self.eyeOpenR = eyeOpenR; self.mouthOpen = mouthOpen
         }
-        func value(_ axis: Axis) -> Double {
+        public func value(_ axis: Axis) -> Double {
             switch axis {
             case .headYaw: angleX
             case .headPitch: angleY

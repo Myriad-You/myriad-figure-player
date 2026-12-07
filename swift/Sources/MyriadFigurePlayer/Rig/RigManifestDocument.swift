@@ -27,7 +27,7 @@ public struct RigManifestDocument: Sendable {
         try self.init(data: data,validatedValue: value,retained: retained)
     }
     /// Generated source packages use the Rust host contract, not the frontend reader's coercions.
-    init(compiledHostData data: Data, check: () throws -> Void) throws {
+    public init(compiledHostData data: Data, check: () throws -> Void) throws {
         guard data.count <= Self.maximumBytes else { throw RigSourcePackageCompiler.Failure.invalidPackage }
         let input = try RigHostJSON.Input(data: data,shape: RigHostJSON.manifest,check: check)
         try RigHostManifest.validate(input.value,check: check)
@@ -53,32 +53,32 @@ public struct RigManifestDocument: Sendable {
 
 private enum ManifestValidation {
     // JavaScript identifiers use code-unit equality, not Swift's canonical Unicode equivalence.
-    typealias Key = [UInt16]
-    static func key(_ s: String) -> Key { Array(s.utf16) }
-    static func number(_ v: JSONValue) -> Double? {
+    public typealias Key = [UInt16]
+    public static func key(_ s: String) -> Key { Array(s.utf16) }
+    public static func number(_ v: JSONValue) -> Double? {
         switch v { case .number(let n): return n.isFinite ? n : nil; case .integer(let s): return Double(s); default: return nil }
     }
-    static func record(_ v: JSONValue) -> Bool { if case .object = v { true } else { false } }
-    static func array(_ v: JSONValue) -> [JSONValue]? { if case .array(let a) = v { a } else { nil } }
-    static func bool(_ v: JSONValue) -> Bool { if case .bool = v { true } else { false } }
-    static func range(_ v: JSONValue, _ lo: Double, _ hi: Double) -> Bool { number(v).map { $0 >= lo && $0 <= hi } ?? false }
-    static func positive(_ v: JSONValue) -> Bool { number(v).map { $0 > 0 } ?? false }
-    static func integer(_ v: JSONValue, _ lo: Double, _ hi: Double) -> Bool { range(v,lo,hi) && number(v)!.rounded(.towardZero) == number(v)! }
-    static func point(_ v: JSONValue) -> Bool { record(v) && number(v["x"]) != nil && number(v["y"]) != nil }
-    static func anchors(_ values: [(String,JSONValue)], boneIDs: Set<Key>) -> Bool {
+    public static func record(_ v: JSONValue) -> Bool { if case .object = v { true } else { false } }
+    public static func array(_ v: JSONValue) -> [JSONValue]? { if case .array(let a) = v { a } else { nil } }
+    public static func bool(_ v: JSONValue) -> Bool { if case .bool = v { true } else { false } }
+    public static func range(_ v: JSONValue, _ lo: Double, _ hi: Double) -> Bool { number(v).map { $0 >= lo && $0 <= hi } ?? false }
+    public static func positive(_ v: JSONValue) -> Bool { number(v).map { $0 > 0 } ?? false }
+    public static func integer(_ v: JSONValue, _ lo: Double, _ hi: Double) -> Bool { range(v,lo,hi) && number(v)!.rounded(.towardZero) == number(v)! }
+    public static func point(_ v: JSONValue) -> Bool { record(v) && number(v["x"]) != nil && number(v["y"]) != nil }
+    public static func anchors(_ values: [(String,JSONValue)], boneIDs: Set<Key>) -> Bool {
         values.allSatisfy { name,a in !name.isEmpty && name.utf16.count <= 64 && record(a) && a["boneId"].string.map { boneIDs.contains(key($0)) } == true && point(a["offset"]) }
     }
-    static func identifier(_ v: JSONValue, _ ids: inout Set<Key>) -> Bool {
+    public static func identifier(_ v: JSONValue, _ ids: inout Set<Key>) -> Bool {
         guard let s = v.string, !RigJS.trim(s).isEmpty else { return false }
         return ids.insert(key(s)).inserted
     }
-    static func references(_ v: JSONValue, _ ids: Set<Key>, maximum: Int) -> [String]? {
+    public static func references(_ v: JSONValue, _ ids: Set<Key>, maximum: Int) -> [String]? {
         guard let values = array(v), values.count <= maximum else { return nil }
         let strings = values.compactMap(\.string)
         guard strings.count == values.count, Set(strings.map(key)).count == strings.count, strings.allSatisfy({ ids.contains(key($0)) }) else { return nil }
         return strings
     }
-    static func validate(_ v: JSONValue, contract c: JSONValue) -> Bool {
+    public static func validate(_ v: JSONValue, contract c: JSONValue) -> Bool {
         let limits = c["limits"]
         func limit(_ name: String) -> Int { Int(number(limits[name]) ?? 0) }
         guard record(v), v["schemaVersion"] == c["schemaVersion"], v["quality"].string == "layered-2d",
@@ -167,12 +167,12 @@ private enum ManifestValidation {
         }
         return true
     }
-    static func vertex(_ v: JSONValue, bones: Int) -> Bool {
+    public static func vertex(_ v: JSONValue, bones: Int) -> Bool {
         guard record(v), point(v["position"]), point(v["uv"]), let joints = array(v["joints"]), joints.count == 4, let weights = array(v["weights"]), weights.count == 4,
               joints.allSatisfy({ integer($0,0,Double(bones - 1)) }), weights.allSatisfy({ range($0,0,1) }) else { return false }
         return abs(weights.reduce(0) { $0 + number($1)! } - 1) <= 0.002
     }
-    static func motionProfile(_ v: JSONValue) -> Bool {
+    public static func motionProfile(_ v: JSONValue) -> Bool {
         let b = v["breath"], k = v["blink"], s = v["secondary"]
         return record(v) && integer(v["seed"],0,4294967295) && record(b) && record(k) && record(s)
             && range(b["minFrequencyHz"],0.05,2) && range(b["maxFrequencyHz"],number(b["minFrequencyHz"]) ?? .infinity,2) && range(b["amplitude"],0,0.05)

@@ -1,9 +1,9 @@
 import Foundation
 
 /// Fields whose keys are authored data, rather than fixed ASCII Codable property names.
-struct RigRetainedFields {
-    let anchors, playback: RigRawJSON?
-    init(_ raw: RigRawJSON, shape: RigHostJSON.Shape) {
+public struct RigRetainedFields {
+    public let anchors, playback: RigRawJSON?
+    public init(_ raw: RigRawJSON, shape: RigHostJSON.Shape) {
         func field(_ name: String) -> RigRawJSON? {
             if case .array(let values) = raw, case .structure(let names,_) = shape {
                 let names = RigHostJSON.sequenceNames(names,rawItems: values)
@@ -21,7 +21,7 @@ struct RigRetainedFields {
             return (key.string,try RigHostJSON.convert(fields[key]!,as: host ? RigHostJSON.anchor : .raw,hostNumbers: host,check: check))
         }
     }
-    func validateHost(_ value: JSONValue, check: () throws -> Void) throws {
+    public func validateHost(_ value: JSONValue, check: () throws -> Void) throws {
         let entries = try anchorValues(host: true,check: check)
         guard !entries.isEmpty else { return }
         let bones = try RigSourcePackageCompiler.decode([RigSourcePackageCompiler.Bone].self,value["bones"])
@@ -32,7 +32,7 @@ struct RigRetainedFields {
             try RigSourceOptions.validateAnchors([name:anchor],bones: bones,width: canvas.width,height: canvas.height)
         }
     }
-    func encoding(_ value: JSONValue, check: () throws -> Void) throws -> Data {
+    public func encoding(_ value: JSONValue, check: () throws -> Void) throws -> Data {
         guard var fields = try RigRawJSON.from(value).fields else { throw RigSourcePackageCompiler.Failure.invalidPackage }
         if let anchors = anchors?.fields, !anchors.isEmpty {
             var canonical: [RigRawJSON.Key:RigRawJSON] = [:]
@@ -45,16 +45,16 @@ struct RigRetainedFields {
         if let playback, !playback.isNull { fields[RigRawJSON.Key("anime25dPlayback")] = playback }
         return try RigRawJSON.object(fields).data(check: check)
     }
-    func playbackData(check: () throws -> Void = {}) throws -> Data? {
+    public func playbackData(check: () throws -> Void = {}) throws -> Data? {
         guard let playback, !playback.isNull else { return nil }
         return try playback.data(check: check)
     }
 }
 
 extension RigHostJSON {
-    struct Input {
-        let value: JSONValue, retained: RigRetainedFields
-        init(data: Data, shape: Shape, check: () throws -> Void) throws {
+    public struct Input {
+        public let value: JSONValue, retained: RigRetainedFields
+        public init(data: Data, shape: Shape, check: () throws -> Void) throws {
             let raw = try RigHostJSON.admit(data,as: shape,check: check)
             value = try RigHostJSON.convert(raw,as: shape,hostNumbers: true,check: check)
             retained = RigRetainedFields(raw,shape: shape)

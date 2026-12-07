@@ -14,7 +14,7 @@ public struct RigLayerAttachment: Sendable {
             self.id = id; name = layer.name; role = layer.role; group = layer.group
             side = layer.side; fade = layer.fade; phys = layer.phys; x = layer.x; y = layer.y; w = layer.w; h = layer.h; cutFrom = layer.cutFrom
         }
-        var valid: Bool { [x,y,w,h].allSatisfy(\.isFinite) && w > 0 && h > 0 }
+        public var valid: Bool { [x,y,w,h].allSatisfy(\.isFinite) && w > 0 && h > 0 }
     }
     public struct Anchors: Codable, Sendable {
         public let neckTop, neckBottom: Double
@@ -27,12 +27,12 @@ public struct RigLayerAttachment: Sendable {
         public init(source: Source, binding: RigSecondaryDeformation.Binding, mesh: RigAttachmentMesh? = nil) { self.source = source; self.binding = binding; self.mesh = mesh }
     }
     public typealias ReadPixels = (Source) -> RigContactRaster?
-    struct Footprint { let x, y, weight: Double }
+    public struct Footprint { public let x, y, weight: Double }
     public let hostID: Int, hostName: String, x, y: Double
     public private(set) var binding: RigSecondaryDeformation.Binding
     public let meshSamples: [RigAttachmentMesh.Sample]?
 
-    static func image(_ source: Source, _ read: ReadPixels?) -> RigContactRaster? { guard let image = read?(source), image.valid else { return nil }; return image }
+    public static func image(_ source: Source, _ read: ReadPixels?) -> RigContactRaster? { guard let image = read?(source), image.valid else { return nil }; return image }
     static func footprint(_ source: Source, _ image: RigContactRaster?) -> [Footprint] {
         guard let image, image.valid else { return [] }
         var top = image.height, bottom = -1, opaque = 0
@@ -47,7 +47,7 @@ public struct RigLayerAttachment: Sendable {
         } }
         return samples
     }
-    static func coverage(_ samples: [Footprint], source: Source, image: RigContactRaster) -> Double {
+    public static func coverage(_ samples: [Footprint], source: Source, image: RigContactRaster) -> Double {
         var weight = 0.0, supported = 0.0
         for sample in samples {
             weight += sample.weight
@@ -56,7 +56,7 @@ public struct RigLayerAttachment: Sendable {
         }
         return weight > 0 ? supported / weight : 0
     }
-    static func centroid(_ points: [Footprint]) -> SIMD2<Double>? {
+    public static func centroid(_ points: [Footprint]) -> SIMD2<Double>? {
         let mass = points.reduce(0) { $0 + $1.weight }; guard mass > 0 else { return nil }
         return SIMD2(points.reduce(0) { $0 + $1.x * $1.weight } / mass,points.reduce(0) { $0 + $1.y * $1.weight } / mass)
     }

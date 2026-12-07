@@ -4,18 +4,18 @@ import Foundation
 /// version named by its `version` field alone and every version read by value. Renderer resource/geometry checks run
 /// separately.
 enum RigHostPlaybackValidation {
-    static let materials = ["mouthClose","mouthOpen","mouthWide","mouthRound","mouthNarrow","mouthManiac"]
-    static func object(_ v: JSONValue) -> Bool { if case .object = v { true } else { false } }
-    static func array(_ v: JSONValue) -> [JSONValue]? { if case .array(let a) = v { a } else { nil } }
-    static func boolean(_ v: JSONValue) -> Bool { if case .bool = v { true } else { false } }
-    static func number(_ v: JSONValue) -> Double? {
+    public static let materials = ["mouthClose","mouthOpen","mouthWide","mouthRound","mouthNarrow","mouthManiac"]
+    public static func object(_ v: JSONValue) -> Bool { if case .object = v { true } else { false } }
+    public static func array(_ v: JSONValue) -> [JSONValue]? { if case .array(let a) = v { a } else { nil } }
+    public static func boolean(_ v: JSONValue) -> Bool { if case .bool = v { true } else { false } }
+    public static func number(_ v: JSONValue) -> Double? {
         switch v { case .number(let n): return n.isFinite ? n : nil; case .integer(let s): return Double(s).flatMap { $0.isFinite ? $0 : nil }; default: return nil }
     }
-    static func range(_ v: JSONValue, _ lo: Double, _ hi: Double) -> Bool { number(v).map { $0 >= lo && $0 <= hi } ?? false }
-    static func named(_ v: JSONValue, _ names: [String]) -> Bool { v.string.map(names.contains) ?? false }
+    public static func range(_ v: JSONValue, _ lo: Double, _ hi: Double) -> Bool { number(v).map { $0 >= lo && $0 <= hi } ?? false }
+    public static func named(_ v: JSONValue, _ names: [String]) -> Bool { v.string.map(names.contains) ?? false }
     /// version_number: the four versions are read by value (`7`, `7.0` and `70e-1` alike), as the server reads them.
-    static func version(_ v: JSONValue, is expected: UInt64) -> Bool { RigPackageFormat.versionNumber(v) == expected }
-    static func validate(_ v: JSONValue) -> Bool {
+    public static func version(_ v: JSONValue, is expected: UInt64) -> Bool { RigPackageFormat.versionNumber(v) == expected }
+    public static func validate(_ v: JSONValue) -> Bool {
         guard object(v), object(v["pixelCanvas"]), let w = number(v["pixelCanvas"]["width"]), let h = number(v["pixelCanvas"]["height"]), w > 0, h > 0,
               let format = RigPackageFormat.version(v["version"]) else { return false }
         // The server checks version 7's engine but not its other credit texts, and version 8's credits.
@@ -24,7 +24,7 @@ enum RigHostPlaybackValidation {
             && array(v["layers"]).map { !$0.isEmpty } == true && object(v["anchors"])
             && mouth(v["mouthProfile"],w,h) && chest(v["chestProfile"],w,h) && shell(v["shellProfile"],w,h,format)
     }
-    static func mouth(_ p: JSONValue, _ w: Double, _ h: Double) -> Bool {
+    public static func mouth(_ p: JSONValue, _ w: Double, _ h: Double) -> Bool {
         guard object(p), version(p["version"],is: 1), named(p["source"],["alpha-contour","bounds-fallback"]),
               let silhouettes = array(p["silhouettes"]), silhouettes.count == 6, let bridges = array(p["bridges"]), bridges.count == 15 else { return false }
         var seen = Set<String>(), pairs = Set<[Int]>()
@@ -40,16 +40,16 @@ enum RigHostPlaybackValidation {
         }
         return seen.count == 6 && pairs.count == 15
     }
-    static func chest(_ p: JSONValue, _ w: Double, _ h: Double) -> Bool {
+    public static func chest(_ p: JSONValue, _ w: Double, _ h: Double) -> Bool {
         object(p) && version(p["version"],is: 2) && boolean(p["enabled"]) && named(p["source"],["ai-vision","geometry-fallback","gender-policy"])
             && range(p["centerX"],0,w) && range(p["centerY"],0,h) && range(p["radiusX"],1,w / 2) && range(p["radiusY"],1,h / 2)
             && range(p["visibleScale"],0,1) && range(p["motionScale"],0,1.25) && range(p["frequencyScale"],0.75,1.25)
             && range(p["supportScale"],0,1) && range(p["garmentMotionScale"],0,1) && range(p["confidence"],0,1)
     }
-    static func ellipsoid(_ p: JSONValue, _ w: Double, _ h: Double) -> Bool {
+    public static func ellipsoid(_ p: JSONValue, _ w: Double, _ h: Double) -> Bool {
         object(p) && range(p["centerX"],0,w) && range(p["centerY"],0,h) && range(p["radiusX"],1,w) && range(p["radiusY"],1,h) && range(p["radiusZ"],1,w)
     }
-    static func shell(_ p: JSONValue, _ w: Double, _ h: Double, _ format: RigPackageFormat.Version) -> Bool {
+    public static func shell(_ p: JSONValue, _ w: Double, _ h: Double, _ format: RigPackageFormat.Version) -> Bool {
         let f = p["faceProfile"], hair = p["hair"], pin = hair["hairlinePin"], torso = p["torso"]
         guard object(p), object(f), object(hair), object(pin), object(torso), let points = array(f["points"]), points.count == 5,
               let start = number(f["startY"]), let end = number(f["endY"]), range(f["startY"],0,h), range(f["endY"],0,h * 1.2), end > start,
@@ -67,7 +67,7 @@ enum RigHostPlaybackValidation {
         return true
     }
     /// pose_corrections_are_valid: keyed by the axes of the package's own version, in canonical order.
-    static func poseCorrections(_ v: JSONValue, _ format: RigPackageFormat.Version) -> Bool {
+    public static func poseCorrections(_ v: JSONValue, _ format: RigPackageFormat.Version) -> Bool {
         let axes = RigPoseCorrection.Axis.allCases.map { $0.key(in: format) }, head = Array(axes.prefix(2))
         guard let corrections = array(v), corrections.count <= 16 else { return false }
         var corners = Set<String>()

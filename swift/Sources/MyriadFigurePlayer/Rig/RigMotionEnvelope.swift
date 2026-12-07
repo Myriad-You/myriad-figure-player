@@ -46,7 +46,7 @@ public enum RigMotionEnvelope {
     }
     public struct Result: Codable, Sendable {
         public private(set) var clippedEnergy = 0.0, transferredEnergy = 0.0
-        mutating func note(_ amount: Double) { clippedEnergy += amount; transferredEnergy += amount }
+        public mutating func note(_ amount: Double) { clippedEnergy += amount; transferredEnergy += amount }
     }
     /// `keyedTurn`: keyed turns go to about 30°, others 11° (RigHeadTurn.turnRadians(keyed:)).
     public static func derive(roles: [String], outfit: Outfit? = nil, hands: Hands = .init(), keyedTurn: Bool = false) -> Profile {

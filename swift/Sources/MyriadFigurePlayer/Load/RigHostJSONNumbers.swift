@@ -33,7 +33,7 @@ extension RigHostJSON {
         var integerVariant: Bool {
             switch self { case .unsigned, .signed: return true; default: return false }
         }
-        var double: Double? {
+        public var double: Double? {
             switch self {
             case .unsigned(let value): return Double(value)
             case .signed(let value): return Double(value)
@@ -41,7 +41,7 @@ extension RigHostJSON {
             case .lexical(let token): return Double(token)
             }
         }
-        var single: Float? {
+        public var single: Float? {
             switch self {
             case .unsigned(let value): return Float(value)
             case .signed(let value): return Float(value)
@@ -66,7 +66,7 @@ extension RigHostJSON {
             + String(decoding: bytes[exponent...],as: UTF8.self)
     }
 
-    package static func numberValue(_ literal: JSONNumberLiteral, as shape: Shape) throws -> JSONValue {
+    public static func numberValue(_ literal: JSONNumberLiteral, as shape: Shape) throws -> JSONValue {
         let variant = RuntimeNumberVariant(literal)
         if case .integer = shape, !variant.integerVariant { throw NumberFailure.integerRequired }
         if case .float32 = shape {

@@ -1,25 +1,25 @@
 import Foundation
 
 /// Pure Swift artwork from lovestruckExpression.ts. Blending preserves source operation order.
-enum RigSourceLovestruck {
-    typealias Color = RigSourceEyeBitmap.Color
-    typealias Size = RigSourceEyeBitmap.Size
-    typealias Eye = RigSourceEyeBitmap.Eye
-    typealias Point = SIMD2<Double>
+public enum RigSourceLovestruck {
+    public typealias Color = RigSourceEyeBitmap.Color
+    public typealias Size = RigSourceEyeBitmap.Size
+    public typealias Eye = RigSourceEyeBitmap.Eye
+    public typealias Point = SIMD2<Double>
     static let hotPink = Color(red: 244,green: 74,blue: 132), rose = Color(red: 148,green: 49,blue: 91), blush = Color(red: 250,green: 119,blue: 146)
     static let sweatEdge = Color(red: 95,green: 157,blue: 194), sweatFill = Color(red: 213,green: 242,blue: 250), sweatLight = Color(red: 248,green: 254,blue: 255)
-    static func heartSize(_ eye: Eye) -> Size {
+    public static func heartSize(_ eye: Eye) -> Size {
         let w = RigSourceEyeBitmap.round(max(max(1,eye.x1 - eye.x0) * 0.29,max(1,eye.y1 - eye.y0) * 0.54),16,112)
         return .init(width: w,height: RigSourceEyeBitmap.round(Double(w) * 0.86,14,104))
     }
-    static func faceSize(_ face: Eye) -> Size {
+    public static func faceSize(_ face: Eye) -> Size {
         .init(width: RigSourceEyeBitmap.round(max(1,face.x1 - face.x0) * 0.94,96,768),height: RigSourceEyeBitmap.round(max(1,face.y1 - face.y0) * 0.72,96,640))
     }
-    static func droolSize(_ mouth: Eye, face: Eye) -> Size {
+    public static func droolSize(_ mouth: Eye, face: Eye) -> Size {
         let w = RigSourceEyeBitmap.round(max(max(1,mouth.x1 - mouth.x0) * 0.22,max(1,face.x1 - face.x0) * 0.018),8,42)
         return .init(width: w,height: RigSourceEyeBitmap.round(Double(w) * 1.4,12,58))
     }
-    static func heart(_ requested: Size, pink: Color, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func heart(_ requested: Size, pink: Color, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let w = RigSourceEyeBitmap.round(Double(requested.width),16,112), h = RigSourceEyeBitmap.round(Double(requested.height),14,104)
         let core = RigSourceSillyEye.mix(pink,hotPink,0.72), edge = RigSourceSillyEye.mix(core,rose,0.38)
         var data = [UInt8](repeating: 0,count: w * h * 4)
@@ -41,7 +41,7 @@ enum RigSourceLovestruck {
         }
         return .init(width: w,height: h,data: Data(data))
     }
-    static func face(_ requested: Size, pink: Color, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func face(_ requested: Size, pink: Color, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let w = RigSourceEyeBitmap.round(Double(requested.width),96,768), h = RigSourceEyeBitmap.round(Double(requested.height),96,640)
         let blush = RigSourceSillyEye.mix(pink,blush,0.8), hatch = RigSourceSillyEye.mix(blush,rose,0.3)
         var rails: [(Point,Point)] = [], data = [UInt8](repeating: 0,count: w * h * 4)
@@ -71,7 +71,7 @@ enum RigSourceLovestruck {
         }
         return .init(width: w,height: h,data: Data(data))
     }
-    static func drool(_ requested: Size, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
+    public static func drool(_ requested: Size, check: () throws -> Void = { try Task.checkCancellation() }) throws -> RigBitmap {
         let w = RigSourceEyeBitmap.round(Double(requested.width),8,42), h = RigSourceEyeBitmap.round(Double(requested.height),12,58)
         var data = [UInt8](repeating: 0,count: w * h * 4)
         try drop(&data,canvasWidth: w,canvasHeight: h,left: 0,top: 0,width: w,height: h,rotation: 0.08,check: check)
@@ -103,7 +103,7 @@ enum RigSourceLovestruck {
             }
         }
     }
-    static func insidePolygon(_ x: Double, _ y: Double, _ points: [Point]) -> Bool {
+    public static func insidePolygon(_ x: Double, _ y: Double, _ points: [Point]) -> Bool {
         var inside = false, previous = points.count - 1
         for i in points.indices {
             let p = points[i], q = points[previous], denominator = q.y - p.y
@@ -112,12 +112,12 @@ enum RigSourceLovestruck {
         }
         return inside
     }
-    static func segment(_ x: Double, _ y: Double, _ start: Point, _ end: Point) -> Double {
+    public static func segment(_ x: Double, _ y: Double, _ start: Point, _ end: Point) -> Double {
         let dx = end.x - start.x, dy = end.y - start.y, length = dx * dx + dy * dy
         let t = length > 0 ? RigSourceSillyEye.clamp(((x - start.x) * dx + (y - start.y) * dy) / length) : 0
         return hypot(x - (start.x + dx * t),y - (start.y + dy * t))
     }
-    static func paint(_ data: inout [UInt8], _ i: Int, _ c: Color, _ alpha: Double) {
+    public static func paint(_ data: inout [UInt8], _ i: Int, _ c: Color, _ alpha: Double) {
         let source = RigSourceSillyEye.clamp(alpha), destination = Double(data[i + 3]) / 255, output = source + destination * (1 - source)
         if output <= 0 { return }
         let sw = source / output, dw = (destination * (1 - source)) / output

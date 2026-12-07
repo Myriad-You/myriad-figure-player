@@ -37,10 +37,10 @@ public enum RigPartSway {
         public let spring: Int
         public let x0, y0, x1, y1, anchorY, gain: Double
     }
-    struct Spring: Codable, Sendable {
-        let bone: RigFigureSkeleton.BoneName
+    public struct Spring: Codable, Sendable {
+        public let bone: RigFigureSkeleton.BoneName
         let anchorX, anchorY, frequency, damping, reach: Double
-        var x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, settled = false
+        public var x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, settled = false
     }
     /// A region's lag gives out softly at this share of its length (LAG_REACH, 5cf8774b5).
     static let lagReach = 0.02
@@ -57,11 +57,11 @@ public enum RigPartSway {
         return sways.isEmpty ? nil : sways
     }
     /// swayGain: a hem's far end swings further than its bone moves, more for a ribbon, less as it gets heavier.
-    static func gain(_ part: RigPlaybackDocument.Part) -> Double {
+    public static func gain(_ part: RigPlaybackDocument.Part) -> Double {
         (part.motion == .flutter ? 2.6 : part.motion == .dangle ? 2.2 : 1.8) * (1.2 - 0.4 * part.weight)
     }
     /// boneOf: the bone a part's anchor rides on a figure; the head, neck and arms hang from the chest.
-    static func bone(_ part: RigPlaybackDocument.Part) -> RigFigureSkeleton.BoneName {
+    public static func bone(_ part: RigPlaybackDocument.Part) -> RigFigureSkeleton.BoneName {
         switch part.bone {
         case "hips": .pelvis
         case "waist": .abdomen
@@ -78,8 +78,8 @@ public enum RigPartSway {
     public struct State: Codable, Sendable {
         /// x, y of each part's lag by its index in the profile, in Float32 storage (zero for parts that do not sway).
         public private(set) var lags: [Float]
-        var springs: [Spring?]
-        init(_ profile: RigPlaybackDocument.PartProfile?) {
+        public var springs: [Spring?]
+        public init(_ profile: RigPlaybackDocument.PartProfile?) {
             let parts = profile?.parts ?? []
             lags = .init(repeating: 0,count: parts.count * 2)
             springs = parts.map { part in
@@ -89,7 +89,7 @@ public enum RigPartSway {
             }
         }
         /// Steps each spring towards where the bones carry its anchor now.
-        mutating func step(elapsed dt: Double, pose: RigFigureSkeleton.Pose, dynamic: Bool) {
+        public mutating func step(elapsed dt: Double, pose: RigFigureSkeleton.Pose, dynamic: Bool) {
             for index in springs.indices {
                 guard var s = springs[index] else { continue }
                 let bone = pose[s.bone], tx = bone.a * s.anchorX + bone.c * s.anchorY + bone.tx, ty = bone.b * s.anchorX + bone.d * s.anchorY + bone.ty
@@ -119,7 +119,7 @@ public enum RigPartSway {
         return across * pow(along,1.5) * below
     }
     /// applyPartSways (`:163`): a rest point of a layer moved by the lag of the regions it lies in.
-    static func apply(_ input: SIMD2<Double>, rest: SIMD2<Double>, sways: [Binding], lags: [Float]) -> SIMD2<Double> {
+    public static func apply(_ input: SIMD2<Double>, rest: SIMD2<Double>, sways: [Binding], lags: [Float]) -> SIMD2<Double> {
         var p = input
         for sway in sways {
             let s = share(sway,x: rest.x,y: rest.y)

@@ -1,9 +1,9 @@
 import Foundation
 
 /// pixelMasks.ts: masks over a drawing's pixels, one byte per pixel, row by row.
-enum RigPixelMasks {
+public enum RigPixelMasks {
     /// Chessboard dilation by `radius` pixels, as a separable max over rows then columns.
-    static func dilate(_ mask: [UInt8], width: Int, height: Int, radius: Int) -> [UInt8] { spread(mask,width,height,radius,1) }
+    public static func dilate(_ mask: [UInt8], width: Int, height: Int, radius: Int) -> [UInt8] { spread(mask,width,height,radius,1) }
     /// Chessboard erosion by `radius` pixels.
     static func erode(_ mask: [UInt8], width: Int, height: Int, radius: Int) -> [UInt8] { spread(mask,width,height,radius,0) }
     private static func spread(_ mask: [UInt8], _ width: Int, _ height: Int, _ radius: Int, _ value: UInt8) -> [UInt8] {
@@ -37,7 +37,7 @@ enum RigPixelMasks {
         return out
     }
     /// Pixels from the nearest pixel outside `mask`, two-pass chamfer, stored as Float32.
-    static func insideDistance(_ mask: [UInt8], width: Int, height: Int) -> [Float] {
+    public static func insideDistance(_ mask: [UInt8], width: Int, height: Int) -> [Float] {
         let far = Float(width + height)
         var distance = mask.map { $0 != 0 ? far : 0 }
         for y in 0..<height { for x in 0..<width {
@@ -55,12 +55,12 @@ enum RigPixelMasks {
         return distance
     }
     /// Math.round, then a Uint8ClampedArray store.
-    static func byte(_ value: Double) -> UInt8 {
+    public static func byte(_ value: Double) -> UInt8 {
         guard value.isFinite else { return value > 0 ? 255 : 0 }
         return UInt8(max(0,min(255,RigHeadTurn.jsRound(value))))
     }
     /// Which pixels of a drawing other drawings cover with at least `threshold` alpha, sampled at pixel centres.
-    static func covered(_ box: RigLayerBounds, width: Int, height: Int, by covers: [(layer: RigLayerBounds, image: RigContactRaster)], threshold: UInt8) -> [UInt8] {
+    public static func covered(_ box: RigLayerBounds, width: Int, height: Int, by covers: [(layer: RigLayerBounds, image: RigContactRaster)], threshold: UInt8) -> [UInt8] {
         let pixelX = box.w / Double(width), pixelY = box.h / Double(height)
         var covered = [UInt8](repeating: 0,count: width * height)
         for cover in covers {
@@ -77,9 +77,9 @@ enum RigPixelMasks {
         return covered
     }
     /// Math.floor as an index; NaN and out-of-range values index nothing.
-    static func index(_ value: Double) -> Int? {
+    public static func index(_ value: Double) -> Int? {
         let f = floor(value)
         return f.isFinite && abs(f) < 1e15 ? Int(f) : nil
     }
-    static func lightness(_ pixels: [UInt8], _ p: Int) -> Double { Double(pixels[p * 4]) * 0.299 + Double(pixels[p * 4 + 1]) * 0.587 + Double(pixels[p * 4 + 2]) * 0.114 }
+    public static func lightness(_ pixels: [UInt8], _ p: Int) -> Double { Double(pixels[p * 4]) * 0.299 + Double(pixels[p * 4 + 1]) * 0.587 + Double(pixels[p * 4 + 2]) * 0.114 }
 }
