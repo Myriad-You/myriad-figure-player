@@ -1,5 +1,6 @@
 import type { Anime25DBasicFigure } from './anime25drig/basicDriving'
 import type { Anime25DDriver } from './anime25drig/driver'
+import type { FigureLight } from './anime25drig/light'
 import type { Anime25DInspection } from './anime25drig/playerInspection'
 import type { Anime25DPose } from './anime25drig/pose'
 import type { VisibleTouchHit } from './anime25drig/touchVisibility'
@@ -46,6 +47,11 @@ export class FigurePlayer {
   /** The pointer over the canvas, −1…1 across and down it; followed while the driver's `followPointer` is on. */
   setPointer(x: number, y: number, inside: boolean): void {
     this.driving.setPointer(x, y, inside)
+  }
+
+  /** Lights the figure (docs/light.md); null is none. Eased toward over about a second unless `immediate`. */
+  setLight(light: FigureLight | null, options?: { immediate?: boolean }): void {
+    this.stage.setLight(light, options)
   }
 
   /** Blinks now, then goes on blinking at its own pace. */

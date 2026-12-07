@@ -1,0 +1,284 @@
+import type { FigureLight, ResolvedFigureLight } from './light'
+import type { Anime25DFrameWork } from './performanceTelemetry'
+import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_DUST_COUNT, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
+
+const VERTEX = `#version 300 es
+void main() {
+  gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+}`
+
+// figureLightPixel (light.ts) and figureAtmosphereBehind, per pixel; docs/light.md writes both out.
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D u_frame;
+uniform vec2 u_size;
+uniform vec2 u_toward;
+uniform vec4 u_rim;
+uniform vec3 u_rim_color;
+uniform vec3 u_glow;
+uniform vec3 u_glow_color;
+uniform vec4 u_grade;
+uniform vec2 u_atmosphere;
+uniform vec3 u_atmosphere_color;
+uniform vec4 u_bokeh[${FIGURE_BOKEH_COUNT}];
+uniform vec4 u_dust[${FIGURE_DUST_COUNT}];
+out vec4 out_color;
+
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+// Coverage blurred over about a texel of mip level lod: four taps of it, half a texel out each way.
+float coverage(vec2 at, float lod) {
+  vec2 d = exp2(lod) * 0.5 / u_size;
+  return 0.25 * (textureLod(u_frame, at + vec2(d.x, d.y), lod).a
+    + textureLod(u_frame, at + vec2(-d.x, d.y), lod).a
+    + textureLod(u_frame, at + vec2(d.x, -d.y), lod).a
+    + textureLod(u_frame, at + vec2(-d.x, -d.y), lod).a);
+}
+
+vec4 behind(vec2 p) {
+  float height = u_size.y;
+  float clear = 1.0;
+  if (u_atmosphere.x > 0.0) {
+    for (int i = 0; i < ${FIGURE_BOKEH_COUNT}; i++) {
+      vec4 s = u_bokeh[i];
+      float d = length(p - s.xy) / s.z;
+      float a = s.w * u_atmosphere.x * 0.35 * (1.0 - smoothstep(0.82, 1.0, d)) * (0.55 + 0.45 * smoothstep(0.55, 0.95, d));
+      clear *= 1.0 - a;
+    }
+  }
+  if (u_atmosphere.y > 0.0) {
+    for (int i = 0; i < ${FIGURE_DUST_COUNT}; i++) {
+      vec4 s = u_dust[i];
+      float d = length(p - s.xy) / s.z;
+      clear *= 1.0 - s.w * u_atmosphere.y * 0.8 * (1.0 - smoothstep(0.0, 1.0, d));
+    }
+  }
+  float a = 1.0 - clear;
+  return vec4(u_atmosphere_color * a, a);
+}
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / u_size;
+  vec4 figure = texelFetch(u_frame, ivec2(gl_FragCoord.xy), 0);
+  vec3 straight = figure.a > 0.0 ? figure.rgb / figure.a : vec3(0.0);
+  if (u_grade.w > 0.0) {
+    float before = dot(straight, LUMA);
+    vec3 tinted = straight * u_grade.rgb;
+    float after = dot(tinted, LUMA);
+    tinted = min(vec3(1.0), tinted * (after > 1e-4 ? before / after : 1.0));
+    straight += (tinted - straight) * u_grade.w;
+  }
+  if (u_rim.x > 0.0) {
+    float toward = coverage(uv + u_toward * u_rim.y / u_size, u_rim.w);
+    float near = coverage(uv, u_rim.w);
+    float facing = 1.0 - toward;
+    float around_ = clamp(2.0 * (1.0 - near), 0.0, 1.0);
+    float rim = u_rim.x * (facing + (around_ - facing) * u_rim.z);
+    straight = 1.0 - (1.0 - straight) * (1.0 - u_rim_color * rim);
+  }
+  float glow = u_glow.x > 0.0 ? u_glow.x * coverage(uv, u_glow.z) * (1.0 - figure.a) : 0.0;
+  vec4 back = behind(vec2(gl_FragCoord.x, gl_FragCoord.y));
+  float under = 1.0 - glow;
+  vec3 around = u_glow_color * glow + back.rgb * under;
+  out_color = vec4(straight * figure.a + around * (1.0 - figure.a), figure.a + (glow + back.a * under) * (1.0 - figure.a));
+}`
+
+/** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */
+const LEVELS = 7
+
+interface LightProgram {
+  program: WebGLProgram
+  vao: WebGLVertexArrayObject
+  at: Record<string, WebGLUniformLocation | null>
+}
+
+const UNIFORMS = ['u_frame', 'u_size', 'u_toward', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_bokeh[0]', 'u_dust[0]'] as const
+
+/**
+ * The figure's light (light.ts) over a frame already drawn: the frame is copied out of the canvas, its coverage
+ * blurred by mipmapping, and the lit frame written back over it in one full-canvas pass. Nothing is compiled,
+ * allocated or sent to the GPU until a light is asked for; a light eased all the way out sends nothing again.
+ */
+export class FigureLighting {
+  private target: ResolvedFigureLight = resolveFigureLight(null)
+  private readonly current: ResolvedFigureLight = resolveFigureLight(null)
+  private lastTime: number | null = null
+  private gpu: LightProgram | null = null
+  private failed = false
+  private copy: { texture: WebGLTexture, framebuffer: WebGLFramebuffer, width: number, height: number } | null = null
+  private readonly bokeh = new Float32Array(FIGURE_BOKEH_COUNT * 4)
+  private readonly dust = new Float32Array(FIGURE_DUST_COUNT * 4)
+
+  /** Asks for `light` (null: none), eased toward from the light now; `immediate` takes it at once. */
+  set(light: FigureLight | null, immediate = false): void {
+    this.target = resolveFigureLight(light)
+    if (immediate) Object.assign(this.current, structuredClone(this.target))
+  }
+
+  /** The light drawn now, as eased toward what was asked. */
+  now(): Readonly<ResolvedFigureLight> {
+    return this.current
+  }
+
+  /** Lights the frame on the canvas, drawn for `time` (the stage's seconds). Nothing at all while it is off. */
+  paint(gl: WebGL2RenderingContext, time: number, work?: Anime25DFrameWork): void {
+    const dt = this.lastTime === null ? 0 : time - this.lastTime
+    this.lastTime = time
+    easeFigureLight(this.current, this.target, dt)
+    if (figureLightIsOff(this.current)) {
+      this.release(gl)
+      return
+    }
+    if (this.failed) return
+    const gpu = this.gpu ?? this.compile(gl)
+    if (!gpu) return
+    const width = gl.drawingBufferWidth
+    const height = gl.drawingBufferHeight
+    const copy = this.copyOf(gl, width, height)
+    if (!copy) return
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, copy.framebuffer)
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, copy.texture)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    this.send(gl, gpu, width, height, time)
+    gl.disable(gl.STENCIL_TEST)
+    gl.disable(gl.BLEND)
+    gl.colorMask(true, true, true, true)
+    gl.bindVertexArray(gpu.vao)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.bindVertexArray(null)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    if (work) work.drawCalls += 1
+  }
+
+  dispose(gl: WebGL2RenderingContext): void {
+    this.release(gl)
+    if (this.gpu) {
+      gl.deleteProgram(this.gpu.program)
+      gl.deleteVertexArray(this.gpu.vao)
+    }
+    this.gpu = null
+  }
+
+  private send(gl: WebGL2RenderingContext, gpu: LightProgram, width: number, height: number, time: number): void {
+    const l = this.current
+    const { at } = gpu
+    gl.useProgram(gpu.program)
+    gl.uniform1i(at.u_frame!, 0)
+    gl.uniform2f(at.u_size!, width, height)
+    // The canvas is y down; the GL frame, y up.
+    gl.uniform2f(at.u_toward!, l.towardX, -l.towardY)
+    const rimPixels = l.rimWidth * height
+    const glowPixels = l.glowRadius * height
+    gl.uniform4f(at.u_rim!, l.rimStrength, rimPixels, l.rimWrap, lodFor(rimPixels))
+    gl.uniform3f(at.u_rim_color!, l.rimColor[0], l.rimColor[1], l.rimColor[2])
+    gl.uniform3f(at.u_glow!, l.glowStrength, glowPixels, lodFor(glowPixels))
+    gl.uniform3f(at.u_glow_color!, l.glowColor[0], l.glowColor[1], l.glowColor[2])
+    gl.uniform4f(at.u_grade!, l.gradeColor[0], l.gradeColor[1], l.gradeColor[2], l.gradeAmount)
+    gl.uniform2f(at.u_atmosphere!, l.bokeh, l.dust)
+    gl.uniform3f(at.u_atmosphere_color!, l.atmosphereColor[0], l.atmosphereColor[1], l.atmosphereColor[2])
+    if (l.bokeh > 0 || l.dust > 0) {
+      const { bokeh, dust } = figureAtmosphere(l.seed, time)
+      spots(this.bokeh, bokeh, width, height)
+      spots(this.dust, dust, width, height)
+      gl.uniform4fv(at['u_bokeh[0]']!, this.bokeh)
+      gl.uniform4fv(at['u_dust[0]']!, this.dust)
+    }
+  }
+
+  private compile(gl: WebGL2RenderingContext): LightProgram | null {
+    const program = gl.createProgram()
+    const vao = gl.createVertexArray()
+    const shaders: WebGLShader[] = []
+    let linked = false
+    if (program && vao) {
+      for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
+        const shader = gl.createShader(type)
+        if (!shader) break
+        gl.shaderSource(shader, source)
+        gl.compileShader(shader)
+        gl.attachShader(program, shader)
+        shaders.push(shader)
+      }
+      if (shaders.length === 2) {
+        gl.linkProgram(program)
+        linked = Boolean(gl.getProgramParameter(program, gl.LINK_STATUS))
+      }
+    }
+    for (const shader of shaders) gl.deleteShader(shader)
+    if (!linked || !program || !vao) {
+      if (program) gl.deleteProgram(program)
+      if (vao) gl.deleteVertexArray(vao)
+      // Without its shader the figure is drawn unlit, as it would be with no light asked for.
+      this.failed = true
+      return null
+    }
+    const at: LightProgram['at'] = {}
+    for (const name of UNIFORMS) at[name] = gl.getUniformLocation(program, name)
+    this.gpu = { program, vao, at }
+    return this.gpu
+  }
+
+  /** The frame's copy at the canvas's size, made or remade. */
+  private copyOf(gl: WebGL2RenderingContext, width: number, height: number): FigureLighting['copy'] {
+    if (this.copy && this.copy.width === width && this.copy.height === height) return this.copy
+    this.release(gl)
+    const texture = gl.createTexture()
+    const framebuffer = gl.createFramebuffer()
+    if (!texture || !framebuffer) {
+      if (texture) gl.deleteTexture(texture)
+      if (framebuffer) gl.deleteFramebuffer(framebuffer)
+      return null
+    }
+    const levels = Math.max(1, Math.min(LEVELS, Math.floor(Math.log2(Math.max(width, height))) + 1))
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, width, height)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels - 1)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    // Clamped: a figure the canvas cuts off at its edge reads as going on past it, with no rim along the cut.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    if (!complete) {
+      gl.deleteTexture(texture)
+      gl.deleteFramebuffer(framebuffer)
+      this.failed = true
+      return null
+    }
+    this.copy = { texture, framebuffer, width, height }
+    return this.copy
+  }
+
+  private release(gl: WebGL2RenderingContext): void {
+    if (!this.copy) return
+    gl.deleteFramebuffer(this.copy.framebuffer)
+    gl.deleteTexture(this.copy.texture)
+    this.copy = null
+  }
+}
+
+/** The mip level whose texels are about half of `pixels` across: four taps of it blur over about `pixels`. */
+export function lodFor(pixels: number): number {
+  return Math.min(LEVELS - 1, Math.max(0, Math.log2(Math.max(1, pixels)) - 1))
+}
+
+/** Spots as the shader takes them: centre and radius in buffer pixels, y up, and brightness. */
+function spots(out: Float32Array, from: ReturnType<typeof figureAtmosphere>['bokeh'], width: number, height: number): void {
+  from.forEach((spot, i) => {
+    out[i * 4] = spot.x * width
+    out[i * 4 + 1] = (1 - spot.y) * height
+    out[i * 4 + 2] = spot.radius * height
+    out[i * 4 + 3] = spot.alpha
+  })
+}

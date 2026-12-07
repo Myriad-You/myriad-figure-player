@@ -1,5 +1,6 @@
 import type { Anime25DArmVariants, DrawnArms } from './armVariantPresenter'
 import type { CollarClipMesh } from './collarRuntime'
+import type { FigureLighting } from './lightPass'
 import type { Anime25DFrameWork } from './performanceTelemetry'
 import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from './renderer'
 import type { Anime25DSpinnerFrame, SpinnerSticker } from './spinnerSticker'
@@ -22,6 +23,8 @@ export interface DrawingParts {
   bindings: Anime25DRendererBindings
   armVariants: Anime25DArmVariants
   sticker: SpinnerSticker
+  /** The figure's light, over all the rest; nothing while none is asked for. */
+  lighting: FigureLighting
 }
 
 /** Draws one frame; nothing of the figure moves. Its vertices are on the GPU by now. */
@@ -32,4 +35,5 @@ export function drawFrame(parts: DrawingParts, atlas: WebGLTexture | null, frame
   parts.armVariants.drawModelled(frame.arms, gl.drawingBufferWidth, gl.drawingBufferHeight,
     (layers, cut) => redrawAnime25DLayers(gl, program, bindings, layers, atlas, frame.renderFrame, cut))
   if (frame.sticker) parts.sticker.paint(gl, frame.sticker, frame.renderFrame.viewWidth, frame.renderFrame.viewHeight)
+  parts.lighting.paint(gl, frame.renderFrame.time, work)
 }

@@ -109,6 +109,23 @@ player.set({ lipCurve: 0.4, headYaw: 0.2 })
 
 > 将上述前 6 项默认开启的开关及 `followPointer` 全部关闭并等待物理停稳后，形象将完全静止，连续帧逐像素一致。另有 `talking`、`singing`、`thinking` 三个状态位供上层表演系统记录：舞台仅在 `talking` 或 `singing` 开启时让呼吸带动上身，`thinking` 舞台不读取。
 
+### 光照与氛围（`setLight`）
+
+默认不打光。`setLight` 打开后，在画好的人物上叠一层光：朝光一侧外轮廓的边缘光、轮廓外的微弱泛光、整体调色，以及人物身后的散景和浮尘。每一项都按需开启：
+
+```ts
+import { FIGURE_LIGHT_PRESETS } from '@myriad-you/figure-player'
+
+player.setLight(FIGURE_LIGHT_PRESETS.backlight) // 约 1 秒渐变过去；传 { immediate: true } 则立即生效
+player.setLight({ angle: 135, rim: { strength: 0.35 }, atmosphere: { bokeh: 0.5, dust: 0.5 } })
+player.setLight(null) // 渐变到关闭
+```
+
+- **对原画的影响**：边缘光只到外轮廓往里一圈（默认是画布高的 0.4%），泛光和氛围只出现在人物没有覆盖的地方。人物内部只有调色会改动，所以五官和画风不受影响。
+- **零变化保证**：没有请求光照、或者光照已渐变到全关时，不编译、不分配、不发送任何东西，画面与不打光时逐字节相同。
+- **开销**：Apple M4 上画布 1073×1430 时，每帧 CPU 约 0.03 ms（带氛围约 0.09 ms），GPU 约多 0.8 ms。
+- **三端一致**：参数、渐变、氛围布局和逐像素公式写在 [`docs/light.md`](docs/light.md)，各端按 `src/fixtures/lightConformance.json` 里的用例自查。预设有 `backlight`、`warm`、`cool`、`atmosphere`，什么时候用哪个由调度方决定。
+
 ### 自定义驱动（`Anime25DStage`）
 
 若需自行控制每帧参数写入，可直接构造舞台并传入实现 `Anime25DDriving` 的驱动对象：

@@ -62,6 +62,7 @@
     "!src/**/fixtures",
     "contracts",
     "docs/format.md",
+    "docs/light.md",
     "NOTICE"
   ],
   "scripts": {
