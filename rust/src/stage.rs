@@ -139,6 +139,7 @@ fn margin(first: usize, second: usize) -> f32 {
 /// What moves her this frame, as the stage is given it (`RigPhysicalMotion.Input`,
 /// `RigVisibleMotion.Input`).
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct StageFrame<'a> {
     /// Seconds since she began.
     pub t: f64,
@@ -171,22 +172,7 @@ pub struct StageFrame<'a> {
 /// Nothing of her body directed: each control at rest, its weight none.
 static NO_DIRECTION: std::sync::LazyLock<Driver> = std::sync::LazyLock::new(Driver::default);
 /// Her sticker faces as a driving with none of them leaves them.
-static STILL_STICKERS: Stickers = Stickers {
-    anger_mark_offset_y: 0.0,
-    anger_mark_rotation: 0.0,
-    anger_mark_scale: 0.0,
-    lovestruck_face_scale: 0.0,
-    lovestruck_drool_offset_y: 0.0,
-    lovestruck_heart_scale: 0.0,
-    maniac: 0.0,
-    silly_eye_scale: 0.0,
-    silly_iris_offset: [[0.0; 2]; 2],
-    silly_mouth_open: 0.0,
-    maniac_upper_mouth_pulse: 0.0,
-    sweat_offset: [0.0; 2],
-    sweat_rotation: 0.0,
-    sweat_scale: 0.0,
-};
+static STILL_STICKERS: std::sync::LazyLock<Stickers> = std::sync::LazyLock::new(Stickers::default);
 
 impl<'a> StageFrame<'a> {
     /// A frame that draws `driver` as it is: followed, aimed and drawn the same, nothing directed,

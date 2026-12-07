@@ -1,5 +1,5 @@
 //! The modelled gesture arm against `myriad-figure`'s own runtime on the same inputs
-//! (`scripts/arm3d-oracle.ts`, run at figure `75339b5`; `fixtures/arm3d-oracle.json`).
+//! (`rust/scripts/arm3d-oracle.ts`, run at figure `75339b5`; `fixtures/arm3d-oracle.json`).
 
 use serde_json::Value;
 

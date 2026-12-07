@@ -39,6 +39,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       # rustup installs the toolchain rust/rust-toolchain.toml names.
-      - run: rustup show active-toolchain || rustup toolchain install
+      - run: rustup toolchain install
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --release
+        env:
+          MYRIAD_REQUIRE_GPU: '1'

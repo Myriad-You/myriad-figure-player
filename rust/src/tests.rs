@@ -1902,6 +1902,8 @@ fn the_stage_given_a_driver_settles_her_where_it_says() {
 #[test]
 fn the_stage_is_drawn_premultiplied_and_centred() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
+        // CI sets this, so a GPU it cannot find fails instead of passing unseen.
+        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
