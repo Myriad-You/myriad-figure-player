@@ -287,9 +287,9 @@ export class FigureLighting {
     gl.uniform3f(at.u_key_shadow_color!, l.keyShadowColor[0], l.keyShadowColor[1], l.keyShadowColor[2])
     gl.uniform2f(at.u_key_reach!, keyPixels, lodFor(keyPixels))
     const tune = (globalThis as { figureShadow?: { amount: number, reach: number, rise: number, z: number, form?: number, cel?: number, across?: number } }).figureShadow
-    gl.uniform4f(at.u_style!, tune?.form ?? 1, tune?.cel ?? 0, tune?.across ?? 0.6, 0)
+    gl.uniform4f(at.u_style!, tune?.form ?? 0.45, tune?.cel ?? 0, tune?.across ?? 0.9, 0)
     gl.uniform1i(at.u_surface!, 2)
-    gl.uniform4f(at.u_shadow!, this.surface ? (tune?.amount ?? 0.85) : 0, (tune?.reach ?? 0.05) * height, tune?.rise ?? 0.05, tune?.z ?? 0.7)
+    gl.uniform4f(at.u_shadow!, this.surface ? (tune?.amount ?? 0.35) : 0, (tune?.reach ?? 0.02) * height, tune?.rise ?? 0.1, tune?.z ?? 0.7)
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, this.surface?.texture ?? null)
     gl.activeTexture(gl.TEXTURE0)
