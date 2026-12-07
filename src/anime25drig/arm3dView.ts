@@ -5,6 +5,7 @@ import type { V3 } from './arm3dMath'
 import type { Arm3DMesh } from './arm3dMesh'
 import type { Arm3DFrame, Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Arm3DPicture } from './arm3dPrepare'
+import type { Arm3DSurface } from './arm3dSurface'
 import type { Arm3DTarget } from './arm3dTarget'
 import type { Steps } from './steps'
 import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBakeSteps } from './arm3dBake'
@@ -15,6 +16,7 @@ import { arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristMesh } fr
 import { liftForearm, wristOverUpper } from './arm3dMotion'
 import { ARM3D_INK } from './arm3dPrepare'
 import { BAKE_FS, BAKE_VS, COMPOSITE_FS, FULL_VS, GAP2_FS, GAP_FS, HAND_FS, HAND_VS, HELD_FS, HELD_VS, SLEEVE_FS, SLEEVE_VS, WHOLE_FS } from './arm3dShaders'
+import { markArm3DHand } from './arm3dSurface'
 import { arm3DTexture, createArm3DTarget, dropArm3DTarget, setArm3DGround } from './arm3dTarget'
 import { runSteps } from './steps'
 
@@ -118,12 +120,6 @@ export interface Arm3DBound {
  * target of its own (antialiased, with depth), the gap shadow between the
  * fingers over it, then onto the figure.
  */
-/** The figure's surface for the light (docs/light.md §5), as large as its buffer and with a stencil, and the height an arm has on it. */
-export interface Arm3DSurface {
-  framebuffer: WebGLFramebuffer
-  height: number
-}
-
 export class Arm3DView {
   private sleeveProgram: Arm3DProgram
   private handProgram: Arm3DProgram
@@ -373,6 +369,16 @@ export class Arm3DView {
       gl.bindFramebuffer(gl.FRAMEBUFFER, surface.framebuffer)
       c.set1f('uFlat', surface.height)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
+      // Again where its hand and wrist are, at their own height.
+      markArm3DHand(gl, this.handProgram, ARM3D_STENCIL, frame, px, [[own.wrist, wrist], [own.hand, hand]])
+      gl.useProgram(c.program)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, t.resolvedTexture)
+      c.set1f('uFlat', surface.hand)
+      gl.bindVertexArray(this.vao)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.disable(gl.STENCIL_TEST)
+      gl.stencilMask(255)
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     }
     gl.bindVertexArray(null)

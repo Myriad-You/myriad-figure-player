@@ -147,7 +147,11 @@ With `straight = figure.rgb / figure.a` (0 where `a` is 0):
 
    With a `surface`, `t` is found from it instead. With `ramp(a, b, x)` GLSL's `smoothstep`:
    - `n = (normal.x, normal.y, sqrt(max(0, 1 − |normal|²)) + 0.05)`, `L = (towardX, towardY, 0.7)`,
-     `form = unit((n·L / (|n|·|L|) − 0.7 / |L|) × 1.8)`, `t = unit(across × 0.9 + form × key.round × 0.45)`.
+     `form = unit((n·L / (|n|·|L|) − 0.7 / |L|) × 1.8)`,
+     `clear = ramp(0.905, 0.915, height) × ramp(0.93, 0.96, about)`,
+     `t = unit(across × 0.9 × (1 − clear) + form × key.round × 0.45)`: what stands clear of the figure (a modelled
+     arm's hand, §5) is out of the light's fall across the canvas, and keeps the face's tone. `about` is the height
+     about the pixel (§5): the edge of one layer over another can read as high, a pixel or two wide, and is no hand.
    - `skin = 1 − ramp(0.66, 0.72, height)`. For i = 1…12 with `f = i / 12` and `h` the i-th of `ahead`:
      `shade = max(shade, ramp(0.03, 0.09, h − height − cast.rise × f) × (1 − 0.6·f) × (1 − skin × ramp(0.66, 0.72, h)))`;
      `cast = shade × cast.strength`. So on skin only what stands a little above it casts (a chin, a collar).
@@ -193,12 +197,14 @@ too, about 2.3 ms with the atmosphere's 30 spots (timer queries and synchronised
 With a light atlas and a key light, the figure is first drawn once more, before its colours, exactly as ever but
 from the light atlas in place of the atlas, with no layer tint and without layers that carry a texture of their own;
 that frame is kept (resolved, four mip levels) as the figure's surface, and the light pass reads it: `surface` at the
-pixel unfiltered, `ahead` at mip level `(0.5 + 2.5·f) × (1 − skin)`, `hairAhead` at level 2.5. Its normals are as the
+pixel unfiltered, `ahead` at mip level `(0.5 + 2.5·f) × (1 − skin)`, `hairAhead` at level 2.5, `about` at level 3. Its normals are as the
 layers lie at rest: a layer's turning does not turn them.
 
 A modelled arm is not in the light atlas. As it is laid over the figure it is laid on the kept surface too, by its
-own coverage: flat (normal 128, 128) at height 1, in front of all the rest, so it is lit evenly, nothing casts a
-shadow on it, and what lies behind a raised hand (hair, the body's edge) does not show through in its shading. What
+own coverage: flat (normal 128, 128) at height 0.9, and where its bare hand and wrist are at 1. Both are in front
+of all the rest (a light atlas's heights end at 0.88), so nothing casts a shadow on the arm but its own hand, and
+what lies behind a raised hand (hair, the body's edge) does not show through in its shading; the hand, by its
+height, is lit as the face is wherever it is held (§4), the sleeve as the body beside it. What
 the portrait draws in front of the arm (hair over a shoulder) is drawn onto the surface again over it, from the
 light atlas. The surface's mip levels are made after that, before the light pass reads them.
 

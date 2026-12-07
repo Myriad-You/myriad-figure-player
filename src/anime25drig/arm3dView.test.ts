@@ -214,16 +214,18 @@ test('with the figure\'s surface for the light, the arm is laid on it too: once 
   const plain = { clears: named(from, 'clear').length, laid: named(from, 'drawArrays').length }
   // With one: the figure first, then the surface, at its height. The arm itself is drawn once, and the figure's
   // buffer is bound again after.
-  const surface = { framebuffer: {} as WebGLFramebuffer, height: 1 }
+  const surface = { framebuffer: {} as WebGLFramebuffer, height: 0.9, hand: 1 }
   from = calls.length
   view.draw(arm, f, 300, 400, surface)
-  assert.deepEqual(flat(from), [1])
-  assert.equal(named(from, 'clear').length, plain.clears)
-  assert.equal(named(from, 'drawArrays').length, plain.laid + 1)
+  // All of it at the sleeve's height, then its hand and wrist again at theirs, within a stencil marked for them.
+  assert.deepEqual(flat(from), [0.9, 1])
+  assert.equal(named(from, 'clear').length, plain.clears + 1)
+  assert.equal(named(from, 'drawArrays').length, plain.laid + 2)
   const drawn = calls.slice(from)
   const at = drawn.findIndex((call) => call.name === 'uniform1f' && (call.args[0] as { name: string }).name === 'uFlat')
   assert.deepEqual([drawn[at - 1]!.name, drawn[at - 1]!.args[1]], ['bindFramebuffer', surface.framebuffer])
-  assert.deepEqual(drawn.slice(at + 1).filter((call) => call.name === 'drawArrays' || call.name === 'bindFramebuffer').map((call) => [call.name, call.name === 'bindFramebuffer' ? call.args[1] : 0]), [['drawArrays', 0], ['bindFramebuffer', null]])
+  const after = drawn.slice(at + 1).filter((call) => ['drawArrays', 'drawElements', 'bindFramebuffer', 'colorMask'].includes(call.name)).map((call) => call.name === 'bindFramebuffer' ? `bindFramebuffer:${call.args[1]}` : call.name === 'colorMask' ? `colorMask:${call.args[0]}` : call.name)
+  assert.deepEqual(after, ['drawArrays', 'colorMask:false', 'drawElements', 'drawElements', 'colorMask:true', 'drawArrays', 'bindFramebuffer:null'])
   // And as its colours again, the next time it is laid on the figure.
   from = calls.length
   view.draw(arm, f, 300, 400)

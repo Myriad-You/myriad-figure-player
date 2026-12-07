@@ -1,6 +1,6 @@
 import type { FigureLight, ResolvedFigureLight } from './light'
 import type { Anime25DFrameWork } from './performanceTelemetry'
-import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_CAST_STEPS, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_HAIR_HEIGHT, FIGURE_KEY_REACH, FIGURE_LIGHT_HEIGHT, FIGURE_SKIN_HEIGHT, FIGURE_SURFACE_ACROSS, FIGURE_SURFACE_FORM, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
+import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_CAST_STEPS, FIGURE_CLEAR_ABOUT, FIGURE_CLEAR_HEIGHT, FIGURE_CLEAR_LEVEL, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_HAIR_HEIGHT, FIGURE_KEY_REACH, FIGURE_LIGHT_HEIGHT, FIGURE_SKIN_HEIGHT, FIGURE_SURFACE_ACROSS, FIGURE_SURFACE_FORM, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
 
 /** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */
 const LEVELS = 7
@@ -132,7 +132,14 @@ void main() {
           hair_shade = 0.5 * (hair_at(a.a > 0.02 ? a.b / a.a : 0.0) + hair_at(b.a > 0.02 ? b.b / b.a : 0.0)) * skin * u_hair.x;
         }
         // u_style: how much the form counts, how much it falls into flat bands (cel), how much of across stays.
-        t = clamp(across * u_style.z + form * u_key.w * u_style.x, -1.0, 1.0);
+        // What stands clear of the figure (a modelled arm) is out of the light's fall across the canvas.
+        float clear = smoothstep(${glslFloat(FIGURE_CLEAR_HEIGHT[0])}, ${glslFloat(FIGURE_CLEAR_HEIGHT[1])}, h0);
+        if (clear > 0.0) {
+          // And about the pixel too: the edge of one layer over another can read as high, a pixel or two wide.
+          vec4 about = textureLod(u_surface, uv, ${FIGURE_CLEAR_LEVEL}.0);
+          clear *= smoothstep(${glslFloat(FIGURE_CLEAR_ABOUT[0])}, ${glslFloat(FIGURE_CLEAR_ABOUT[1])}, about.a > 0.02 ? about.b / about.a : 0.0);
+        }
+        t = clamp(across * u_style.z * (1.0 - clear) + form * u_key.w * u_style.x, -1.0, 1.0);
         cast_shade = shade * u_shadow.x;
       }
     }

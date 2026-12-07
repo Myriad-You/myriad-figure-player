@@ -142,8 +142,22 @@ export const FIGURE_SURFACE_FORM = 0.45
 export const FIGURE_SURFACE_ACROSS = 0.9
 /** How high the light stands off the canvas, against its unit way across it. */
 export const FIGURE_LIGHT_HEIGHT = 0.7
-/** The height a modelled arm's surface is given: in front of all the rest, so nothing casts a shadow on it. */
-export const FIGURE_ARM_HEIGHT = 1
+/**
+ * The heights a modelled arm's surface is given: in front of all the rest, so nothing casts a shadow on it. Its bare
+ * hand and wrist the higher.
+ */
+export const FIGURE_ARM_HEIGHT = 0.9
+export const FIGURE_HAND_HEIGHT = 1
+/**
+ * From the first of these heights to the second, a surface stands clear of the figure (a modelled arm's hand,
+ * wherever it is held): the key's light across the canvas falls away from it, so a raised hand keeps the tone of
+ * the face. A sleeve stays below, shaded as the body beside it. Both at the pixel and about it (FIGURE_CLEAR_LEVEL):
+ * a line a pixel or two wide that reads this high, as the edge of one layer over another can, is not a hand.
+ */
+export const FIGURE_CLEAR_HEIGHT: readonly [number, number] = [0.905, 0.915]
+/** The surface's mip level a height about the pixel is read at, and the heights it clears between. */
+export const FIGURE_CLEAR_LEVEL = 3
+export const FIGURE_CLEAR_ABOUT: readonly [number, number] = [0.93, 0.96]
 /** How many heights a cast shadow reads on its way toward the light. */
 export const FIGURE_CAST_STEPS = 12
 /** How far round the outline the key light's rounding reaches, as a share of the canvas height. */
@@ -448,6 +462,8 @@ export interface FigureLightSample {
     ahead: readonly number[]
     /** The heights half of and all of `cast.hairReach` × the canvas height toward the light. Default none. */
     hairAhead?: readonly [number, number]
+    /** The height about the pixel: the surface blurred over some 8 pixels (its mip level FIGURE_CLEAR_LEVEL). Default `height`. */
+    about?: number
   }
   /** The figure's coverage blurred over the rim's width, a rim's width toward the light from the pixel. */
   toward: number
@@ -498,7 +514,7 @@ export function figureLightPixel(light: Readonly<ResolvedFigureLight>, sample: R
       const reach = Math.hypot(1, FIGURE_LIGHT_HEIGHT)
       const flat = FIGURE_LIGHT_HEIGHT / reach
       const form = unit(((nx * light.towardX + ny * light.towardY + nz * FIGURE_LIGHT_HEIGHT) / (length * reach) - flat) * 1.8)
-      t = unit(across * FIGURE_SURFACE_ACROSS + form * light.keyRound * FIGURE_SURFACE_FORM)
+      t = unit(across * FIGURE_SURFACE_ACROSS * (1 - ramp(FIGURE_CLEAR_HEIGHT, sample.surface.height) * ramp(FIGURE_CLEAR_ABOUT, sample.surface.about ?? sample.surface.height)) + form * light.keyRound * FIGURE_SURFACE_FORM)
       // Shadows cast on it: anything on the way toward the light that stands higher than the light's ray there.
       const skin = 1 - ramp(FIGURE_SKIN_HEIGHT, sample.surface.height)
       let shade = 0

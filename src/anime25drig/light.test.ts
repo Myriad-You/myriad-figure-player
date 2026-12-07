@@ -5,8 +5,10 @@ import process from 'node:process'
 import test from 'node:test'
 import {
   easeFigureLight,
+  FIGURE_ARM_HEIGHT,
   FIGURE_BOKEH_COUNT,
   FIGURE_DUST_COUNT,
+  FIGURE_HAND_HEIGHT,
   FIGURE_LIGHT_PRESETS,
   figureAtmosphere,
   figureAtmosphereBehind,
@@ -169,6 +171,23 @@ test('the key light brightens the side toward the light and shades the far side,
   // Nothing outside the figure (beyond the glow, here none).
   const outside = figureLightPixel(light, { figure: [0, 0, 0, 0], place: [0.2, 0.2], slope: [0.4, 0.4], toward: 0, near: 0, far: 0, wide: 0, behind: [0, 0, 0, 0] })
   assert.deepEqual(outside, [0, 0, 0, 0])
+})
+
+test('a modelled arm\'s hand stands clear of the light\'s fall across the canvas; its sleeve does not', () => {
+  const light = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 }, cast: { strength: 0.5, hair: 1 } })
+  const skin = [0.6, 0.5, 0.45, 1] as const
+  // Far over on the side away from the light, hair all the way toward the light.
+  const at = (height: number) => figureLightPixel(light, { figure: skin, place: [0.9, 0.5], surface: { normal: [0, 0], height, ahead: Array.from({ length: 12 }, () => 0.88), hairAhead: [0.88, 0.88] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  // The hand: as it was drawn, whatever lies behind it. The sleeve: shaded as the body there is, with no shadow cast on it.
+  for (const [i, value] of skin.slice(0, 3).entries()) close(at(FIGURE_HAND_HEIGHT)[i]!, value, 1e-12)
+  // A line that reads as high, a pixel or two wide in hair: no hand, shaded as the rest.
+  const line = figureLightPixel(light, { figure: skin, place: [0.9, 0.5], surface: { normal: [0, 0], height: 1, ahead: [], about: 0.86 }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  assert.ok(line[0] < skin[0] - 0.02)
+  const sleeve = at(FIGURE_ARM_HEIGHT)
+  assert.ok(sleeve[0] < skin[0] - 0.02)
+  const plain = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 } })
+  const unshadowed = figureLightPixel(plain, { figure: skin, place: [0.9, 0.5], surface: { normal: [0, 0], height: 0.5, ahead: [] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  for (let i = 0; i < 3; i += 1) close(sleeve[i]!, unshadowed[i]!, 1e-12)
 })
 
 test('with a surface, the key light goes by its normals and what stands toward the light casts a shadow', () => {
@@ -388,6 +407,9 @@ function conformance() {
     { figure: [0.9, 0.8, 0.85, 1], place: [0.8, 0.9], slope: [-0.5, -0.3], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.6, 0.5, 0.45, 1], place: [0.4, 0.3], surface: { normal: [-0.4, -0.3], height: 0.5, ahead: [0.5, 0.5, 0.52, 0.6, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0, 0], hairAhead: [0.55, 0.88] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.8, 0.7, 0.75, 1], place: [0.6, 0.7], surface: { normal: [0.5, 0.2], height: 0.62, ahead: [0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.9, 0.78, 0.74, 1], place: [0.85, 0.45], surface: { normal: [0, 0], height: 1, ahead: [1, 1, 0.9, 0.9, 0.88, 0.88, 0.8, 0.8, 0.5, 0.5, 0, 0], hairAhead: [0.9, 0.88], about: 0.97 }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.45, 0.39, 0.37, 0.5], place: [0.85, 0.45], surface: { normal: [0, 0], height: 0.96, ahead: [], about: 0.91 }, toward: 0.6, near: 0.7, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.7, 0.6, 0.8, 1], place: [0.85, 0.7], surface: { normal: [0, 0], height: 0.9, ahead: [0.9, 0.9, 0.9, 0.88, 0.88, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0], hairAhead: [0.88, 0.5] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.05, 0.04, 0.03, 0.2], place: [0.9, 0.5], slope: [-0.6, 0], toward: 0.1, near: 0.15, far: 0.5, wide: 0.3, behind: [0.2, 0.19, 0.18, 0.2] },
     { figure: [0, 0, 0, 0], place: [0.1, 0.6], slope: [0.1, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },
     { figure: [0, 0, 0, 0], place: [0.05, 0.05], slope: [0, 0], toward: 0, near: 0, far: 0.05, wide: 0.02, behind: [0.15, 0.12, 0.1, 0.16] },
