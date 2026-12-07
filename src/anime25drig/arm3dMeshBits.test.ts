@@ -3,6 +3,8 @@ import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Anime25DArmModel } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { palmRing } from './arm3dHandMesh'
+import { add, cross, dot, len, mul, norm, sub } from './arm3dMath'
 import { arm3DHandMesh, arm3DPalmAsModelled, arm3DSameFace, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import * as was from './arm3dMeshAsWas.fixture'
 import { Arm3DMotion, arm3DShape, liftForearm } from './arm3dMotion'
@@ -121,7 +123,7 @@ test('the arm\'s meshes give the same bits', () => {
   assert.ok(numbers > 10_000_000, `${numbers} numbers compared`)
 })
 
-test('a palm on the hand it was drawn on is the drawn palm, to the bit; a hand whose knuckles drew in narrows it', () => {
+test('none of the way between gestures a hand is the held one, to the bit; a hand whose knuckles drew in narrows its palm', () => {
   const shape = arm3DShape(model, 100, 50)
   const pose = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
   const outline: Array<[number, number]> = Array.from({ length: 12 }, (_, i) => {
@@ -130,14 +132,19 @@ test('a palm on the hand it was drawn on is the drawn palm, to the bit; a hand w
   })
   const palm = arm3DPalmAsModelled(pose.hand, outline)
   assert.ok(palm)
-  assert.deepEqual(arm3DHandMesh(shape, pose, palm, pose.hand), arm3DHandMesh(shape, pose, palm))
+  assert.deepEqual(arm3DHandMesh(shape, pose, palm, pose.hand, 0), arm3DHandMesh(shape, pose, palm))
+  // All the way between, its joins closed up: the same vertices (the pictures baked for them still fit), placed otherwise.
+  const between = arm3DHandMesh(shape, pose, palm, pose.hand, 1)
+  assert.equal(between.pos.length, arm3DHandMesh(shape, pose, palm).pos.length)
+  assert.notDeepEqual(between.pos, arm3DHandMesh(shape, pose, palm).pos)
   // The knuckles drawn in toward the middle finger's, as a hand turning from palm to back draws them.
   const h = pose.hand.map((q) => [...q] as V3)
   for (const j of [5, 13, 17]) {
     for (let k = 0; k < 4; k += 1) h[j + k] = h[j + k].map((c, x) => c + (h[9 + k][x] - c) * 0.6) as V3
   }
   const squeezed = { ...pose, hand: h }
-  const plain = arm3DHandMesh(shape, squeezed, palm)
+  // (Both between gestures, the fingers the same: on the hand it was drawn on, the palm is not narrowed.)
+  const plain = arm3DHandMesh(shape, squeezed, palm, h)
   const narrowed = arm3DHandMesh(shape, squeezed, palm, pose.hand)
   // The palm's vertices, past the fingers' (which are the same in both).
   let from = 0
@@ -162,4 +169,26 @@ test('two hands show the same face when their knuckle lines turn the same way ab
   const mirrored = hand.map((q) => [2 * hand[0][0] - q[0], q[1], q[2]] as V3)
   assert.equal(arm3DSameFace(hand, hand), true)
   assert.equal(arm3DSameFace(hand, mirrored), false)
+})
+
+test('between gestures the palm keeps on a little past the knuckles of fingers curled out of it, closing the web', () => {
+  const shape = arm3DShape(model, 100, 50)
+  const pose = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
+  const h = pose.hand.map((q) => [...q] as V3)
+  const n = norm(cross(sub(h[5], h[0]), sub(h[17], h[0])))
+  // Each finger's bones turned straight out of the palm's plane.
+  for (const j of [5, 9, 13, 17]) {
+    const bone = len(sub(h[j + 1], h[j]))
+    for (let k = 1; k < 4; k += 1) h[j + k] = add(h[j], mul(n, bone * k))
+  }
+  const outline: Array<[number, number]> = Array.from({ length: 12 }, (_, i) => {
+    const a = (i / 12) * 2 * Math.PI
+    return [0.45 + 0.6 * Math.cos(a), 0.3 * Math.sin(a)]
+  })
+  const u = sub(h[9], h[0])
+  const r = len(u) * 0.085
+  const reach = (between: number) => Math.max(...palmRing(h, n, outline, r, between).ring.map((q) => dot(sub(q, h[0]), u) / len(u)))
+  const knuckles = Math.max(...[5, 9, 13, 17].map((j) => dot(sub(h[j], h[0]), u) / len(u)))
+  assert.ok(reach(0) < knuckles + 0.1 * r, `held, ${reach(0) - knuckles} past the knuckles`)
+  assert.ok(reach(1) > reach(0) + 0.5 * r, `between, ${reach(1) - reach(0)} further`)
 })
