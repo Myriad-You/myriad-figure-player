@@ -11,6 +11,7 @@ import type { FaceFrameInput } from './faceFrames'
 import type { Anime25DIrisRebound } from './irisRebound'
 import type { LayerDeformationContext } from './layerFrameDeformation'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
+import type { FigureLight, ResolvedFigureLight } from './light'
 import type { Anime25DMotionEnvelopeProfile } from './motionEnvelope'
 import type { Anime25DFrameWork } from './performanceTelemetry'
 import type { Anime25DDebugSnapshot } from './playerDebug'
@@ -34,6 +35,7 @@ import { Anime25DFaceFrames } from './faceFrames'
 import { animationCatchupSeconds, animationElapsedSeconds, animationSubstepCount } from './frameClock'
 import { deformLayers, settleDependentLayers } from './layerFrameDeformation'
 import { drawOrder } from './legOrder'
+import { FigureLighting } from './lightPass'
 import { readAnime25DPlayback } from './packageFormat'
 import { Anime25DFrameCostTelemetry, createAnime25DFrameWork } from './performanceTelemetry'
 import { describeAnime25DPlayback } from './playerDebug'
@@ -64,6 +66,7 @@ export interface Anime25DStageShared {
  */
 export class Anime25DStage<Measured = unknown> {
   private readonly spinnerSticker = new SpinnerSticker()
+  private readonly lighting = new FigureLighting()
   private readonly gl: WebGL2RenderingContext
   private playback!: Anime25DPlayback
   private rigManifest: MeropeRigManifest | undefined
@@ -168,7 +171,7 @@ export class Anime25DStage<Measured = unknown> {
     try {
       bindings = createAnime25DRendererBindings(gl, this.program)
       this.rendererBindings = bindings
-      this.poses = new PosePresenter({ gl, program: this.program, bindings, armVariants: this.armVariants, sticker: this.spinnerSticker })
+      this.poses = new PosePresenter({ gl, program: this.program, bindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting })
       this.adoptPackage(measurePackage(this.parts, held, rigManifest))
     } catch (error) {
       // A failed constructor has no owner that can call dispose().
@@ -439,6 +442,21 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     return !this.disposed && !this.making && this.layers.length > 0 && this.poses.show(this.presented(), pose)
   }
 
+  /**
+   * Lights the figure (docs/light.md): a rim on the outline toward the light, a faint glow, a grade and an atmosphere
+   * behind her, each only as asked; null is none, as it is until asked. The light eases from the one drawn now as the
+   * stage ticks, over about a second; `immediate` takes it at once. Either is drawn with the next tick or redraw. With
+   * none asked for, nothing of it is compiled or drawn.
+   */
+  setLight(light: FigureLight | null, options: { immediate?: boolean } = {}): void {
+    this.lighting.set(light, options.immediate === true)
+  }
+
+  /** The light drawn now, as eased toward what setLight asked. */
+  light(): Readonly<ResolvedFigureLight> {
+    return this.lighting.now()
+  }
+
   private presented(): PresentedFigure {
     return { layers: this.layers, collarClip: this.collarClip, armVariants: this.armVariants, atlas: this.atlasTexture, mouth: this.face.mouth }
   }
@@ -447,6 +465,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     if (this.disposed || this.making || this.layers.length === 0) return
     this.poses.leave(this.presented())
     const elapsed = animationElapsedSeconds(deltaSeconds)
+    this.lighting.advance(elapsed)
     const catchup = animationCatchupSeconds(elapsed)
     const substeps = animationSubstepCount(catchup)
     const dt = catchup / substeps
@@ -516,6 +535,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.gl.deleteProgram(this.program)
     disposeAnime25DRendererBindings(this.gl, this.rendererBindings)
     this.spinnerSticker.dispose(this.gl)
+    this.lighting.dispose(this.gl)
     // A canvas still in the document must keep the context
     try {
       const surface = this.gl.canvas
@@ -639,7 +659,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.renderFrame.eyeCry = this.current.eyeCry
     const frame = this.frameNow()
     this.drawn = frame
-    drawFrame({ gl: this.gl, program: this.program, bindings: this.rendererBindings, armVariants: this.armVariants, sticker: this.spinnerSticker }, this.atlasTexture, frame, work)
+    drawFrame({ gl: this.gl, program: this.program, bindings: this.rendererBindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting }, this.atlasTexture, frame, work)
     this.driving.drawn()
   }
 }

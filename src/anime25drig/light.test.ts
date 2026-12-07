@@ -1,0 +1,306 @@
+import type { FigureLight, FigureLightSample, ResolvedFigureLight } from './light'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import process from 'node:process'
+import test from 'node:test'
+import {
+  easeFigureLight,
+  FIGURE_BOKEH_COUNT,
+  FIGURE_DUST_COUNT,
+  FIGURE_LIGHT_PRESETS,
+  figureAtmosphere,
+  figureAtmosphereBehind,
+  figureLightIsOff,
+  figureLightPixel,
+  figureLightRandom,
+  resolveFigureLight,
+} from './light'
+import { FigureLighting, lodFor } from './lightPass'
+
+function close(actual: number, expected: number, epsilon = 1e-9) {
+  return assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} is not ${expected}`)
+}
+
+test('no light asked for resolves to all off, from the upper left', () => {
+  for (const asked of [null, undefined, {}, { rim: { strength: 0 } }]) {
+    const light = resolveFigureLight(asked as FigureLight | null)
+    assert.ok(figureLightIsOff(light))
+    close(light.towardX, -Math.SQRT1_2, 1e-12)
+    close(light.towardY, -Math.SQRT1_2, 1e-12)
+  }
+})
+
+test('a light is held to its ranges and its colours to 0…1, and never throws', () => {
+  const light = resolveFigureLight({
+    angle: 90,
+    rim: { strength: 4, width: 1, wrap: -1, color: [2, -1, Number.NaN] },
+    glow: { strength: -1, radius: 0 },
+    grade: { amount: 0.5, color: [1, 1] as unknown as [number, number, number] },
+    atmosphere: { bokeh: Infinity, dust: 0.25, seed: 7.9 },
+  })
+  assert.equal(light.towardX, 0)
+  assert.equal(light.towardY, -1)
+  assert.equal(light.rimStrength, 1)
+  assert.equal(light.rimWidth, 0.02)
+  assert.equal(light.rimWrap, 0)
+  assert.deepEqual(light.rimColor, [1, 0, 0.9])
+  assert.equal(light.glowStrength, 0)
+  assert.equal(light.glowRadius, 0.002)
+  assert.deepEqual(light.gradeColor, [1, 1, 1])
+  assert.equal(light.bokeh, 0)
+  assert.equal(light.dust, 0.25)
+  assert.equal(light.seed, 7)
+  assert.doesNotThrow(() => resolveFigureLight('dusk' as unknown as FigureLight))
+})
+
+test('every preset is on and restrained', () => {
+  for (const [name, preset] of Object.entries(FIGURE_LIGHT_PRESETS)) {
+    const light = resolveFigureLight(preset)
+    assert.ok(!figureLightIsOff(light), name)
+    assert.ok(light.rimStrength <= 0.5 && light.glowStrength <= 0.2 && light.gradeAmount <= 0.1, name)
+  }
+})
+
+test('a light eases in and all the way out, taking the shorter way round', () => {
+  const current = resolveFigureLight(null)
+  const target = resolveFigureLight(FIGURE_LIGHT_PRESETS.warm)
+  easeFigureLight(current, target, 0.1)
+  assert.ok(current.rimStrength > 0 && current.rimStrength < target.rimStrength)
+  // Switched on from off, its colour starts at the one it is going to.
+  assert.deepEqual(current.rimColor, target.rimColor)
+  for (let i = 0; i < 200; i += 1) easeFigureLight(current, target, 0.1)
+  close(current.rimStrength, target.rimStrength, 1e-6)
+  const off = resolveFigureLight(null)
+  for (let i = 0; i < 200; i += 1) easeFigureLight(current, off, 0.1)
+  assert.ok(figureLightIsOff(current))
+
+  const from = resolveFigureLight({ angle: 170, rim: { strength: 0.3 } })
+  easeFigureLight(from, resolveFigureLight({ angle: -170, rim: { strength: 0.3 } }), 0.1)
+  const degrees = Math.atan2(-from.towardY, from.towardX) * 180 / Math.PI
+  assert.ok(degrees > 170 || degrees < -170, `went the long way: ${degrees}`)
+})
+
+test('a light fading out only dims: its direction, colour and width stay', () => {
+  const current = resolveFigureLight({ angle: 45, rim: { strength: 0.5, width: 0.01, color: [0.2, 0.4, 1] } })
+  const off = resolveFigureLight(null)
+  for (let i = 0; i < 10; i += 1) easeFigureLight(current, off, 0.1)
+  assert.ok(current.rimStrength > 0 && current.rimStrength < 0.5)
+  close(current.towardX, Math.SQRT1_2, 1e-12)
+  close(current.towardY, -Math.SQRT1_2, 1e-12)
+  assert.deepEqual(current.rimColor, [0.2, 0.4, 1])
+  assert.equal(current.rimWidth, 0.01)
+  // Another part switched off while the rim stays keeps its own colour too.
+  const both = resolveFigureLight({ rim: { strength: 0.5 }, glow: { strength: 0.2, color: [0, 1, 0] } })
+  for (let i = 0; i < 10; i += 1) easeFigureLight(both, resolveFigureLight({ rim: { strength: 0.5 } }), 0.1)
+  assert.deepEqual(both.glowColor, [0, 1, 0])
+})
+
+test('a spot leaves wholly past an edge before it comes back at the other', () => {
+  let last = figureAtmosphere(1, 0)
+  for (let t = 0.5; t < 400; t += 0.5) {
+    const now = figureAtmosphere(1, t)
+    now.bokeh.forEach((spot, i) => {
+      const before = last.bokeh[i]!
+      // Drifting up, it went off the top with its whole disc (centre a radius above the edge) and comes in below.
+      if (Math.abs(spot.y - before.y) > 0.5) assert.ok(before.y + spot.radius < 0.005 && spot.y - spot.radius > 0.995, `jumped from ${before.y} to ${spot.y}`)
+    })
+    last = now
+  }
+})
+
+test('the atmosphere keeps its distance from the outline', () => {
+  const light = resolveFigureLight({ atmosphere: { bokeh: 1 } })
+  const behind = [0.2, 0.2, 0.2, 0.2] as const
+  const away = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0, wide: 0, behind })
+  const beside = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0, wide: 0.5, behind })
+  assert.deepEqual(away, [0.2, 0.2, 0.2, 0.2])
+  assert.deepEqual(beside, [0, 0, 0, 0])
+})
+
+test('a frame with no light is drawn as it was', () => {
+  const light = resolveFigureLight(null)
+  const figure = [0.2, 0.3, 0.1, 0.5] as const
+  assert.deepEqual(figureLightPixel(light, { figure, toward: 0, near: 0.3, far: 0.8, wide: 0, behind: [0, 0, 0, 0] }), [0.2, 0.3, 0.1, 0.5])
+})
+
+test('the rim lights the outline toward the light only, never darkens, and stays inside the figure', () => {
+  const light = resolveFigureLight({ rim: { strength: 0.4, wrap: 0, color: [1, 1, 1] } })
+  const figure = [0.1, 0.1, 0.1, 1] as const
+  const lit = figureLightPixel(light, { figure, toward: 0, near: 0.6, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  const shaded = figureLightPixel(light, { figure, toward: 1, near: 0.6, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  close(lit[0], 1 - 0.9 * 0.6)
+  for (const [i, value] of [0.1, 0.1, 0.1, 1].entries()) close(shaded[i]!, value, 1e-12)
+  const outside = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0.5, wide: 0, behind: [0, 0, 0, 0] })
+  assert.deepEqual(outside, [0, 0, 0, 0])
+})
+
+test('the grade keeps lightness and the glow shows only outside the figure', () => {
+  const light = resolveFigureLight({ grade: { amount: 1, color: [1, 0.8, 0.6] }, glow: { strength: 0.5, color: [1, 1, 1] } })
+  const [r, g, b, a] = figureLightPixel(light, { figure: [0.5, 0.5, 0.5, 1], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  close(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.5, 1e-9)
+  assert.ok(r > g && g > b)
+  assert.equal(a, 1)
+  const halo = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 1, near: 0.4, far: 0.4, wide: 0, behind: [0, 0, 0, 0] })
+  close(halo[3], 0.2)
+})
+
+test('the atmosphere is laid out the same for a seed, drifts, and lies behind the figure', () => {
+  assert.equal(figureLightRandom(1)(), figureLightRandom(1)())
+  const a = figureAtmosphere(3, 10)
+  assert.deepEqual(a, figureAtmosphere(3, 10))
+  assert.notDeepEqual(a, figureAtmosphere(4, 10))
+  assert.notDeepEqual(a, figureAtmosphere(3, 20))
+  assert.equal(a.bokeh.length, FIGURE_BOKEH_COUNT)
+  assert.equal(a.dust.length, FIGURE_DUST_COUNT)
+  for (const spot of [...a.bokeh, ...a.dust]) {
+    const inside = (v: number) => v >= -spot.radius && v < 1 + spot.radius
+    assert.ok(inside(spot.x) && inside(spot.y) && spot.alpha >= 0 && spot.hue >= 0 && spot.hue < 1)
+  }
+  for (const spot of a.bokeh) assert.ok(spot.x < 0.35 || spot.x > 0.65, 'a light in the middle, behind her face')
+  const light = resolveFigureLight({ atmosphere: { bokeh: 1, dust: 1 } })
+  const spot = a.bokeh[0]!
+  const behind = figureAtmosphereBehind(light, a, spot.x * 300, spot.y * 400, 300, 400)
+  assert.ok(behind[3] > 0)
+  const covered = figureLightPixel(light, { figure: [0.4, 0.4, 0.4, 1], toward: 1, near: 1, far: 1, wide: 0, behind })
+  assert.deepEqual(covered, [0.4, 0.4, 0.4, 1])
+})
+
+test('the blur reaches about as far as asked', () => {
+  assert.equal(lodFor(0.5), 0)
+  close(lodFor(8), 2)
+  assert.equal(lodFor(1e6), 6)
+})
+
+test('with no light asked for, lighting sends nothing to the GPU', () => {
+  const calls: string[] = []
+  const gl = recordingGl(calls)
+  const lighting = new FigureLighting()
+  for (let i = 0; i < 5; i += 1) {
+    lighting.advance(1 / 60)
+    lighting.paint(gl, i / 60)
+  }
+  lighting.set(null)
+  lighting.paint(gl, 1)
+  lighting.dispose(gl)
+  assert.deepEqual(calls, [])
+})
+
+test('a light compiles once, draws over the frame each paint, and lets go of its copy once eased out', () => {
+  const calls: string[] = []
+  const gl = recordingGl(calls)
+  const lighting = new FigureLighting()
+  lighting.set(FIGURE_LIGHT_PRESETS.atmosphere, true)
+  lighting.paint(gl, 0)
+  lighting.paint(gl, 1 / 60)
+  assert.equal(calls.filter(call => call === 'linkProgram').length, 1)
+  assert.equal(calls.filter(call => call === 'texStorage2D').length, 1)
+  assert.equal(calls.filter(call => call === 'blitFramebuffer').length, 2)
+  assert.equal(calls.filter(call => call === 'drawArrays').length, 2)
+  // Left as the figure's own drawing expects: blending on, premultiplied over.
+  const last = calls.lastIndexOf('drawArrays')
+  assert.deepEqual(calls.slice(last).filter(call => call === 'enable' || call === 'blendFunc'), ['enable', 'blendFunc'])
+  lighting.set(null)
+  let time = 2
+  while (!figureLightIsOff(lighting.now())) {
+    lighting.advance(0.1)
+    lighting.paint(gl, time += 0.1)
+  }
+  assert.equal(calls.filter(call => call === 'deleteTexture').length, 1)
+  const before = calls.length
+  lighting.paint(gl, time + 0.1)
+  assert.equal(calls.length, before)
+  lighting.dispose(gl)
+  assert.equal(calls.filter(call => call === 'deleteProgram').length, 1)
+})
+
+test('a light whose shader does not link leaves the figure unlit', () => {
+  const calls: string[] = []
+  const gl = recordingGl(calls, false)
+  const lighting = new FigureLighting()
+  lighting.set(FIGURE_LIGHT_PRESETS.backlight, true)
+  lighting.paint(gl, 0)
+  lighting.paint(gl, 0.1)
+  assert.equal(calls.filter(call => call === 'linkProgram').length, 1)
+  assert.equal(calls.filter(call => call === 'drawArrays').length, 0)
+})
+
+// The conformance cases every port's light is held to (docs/light.md): what a light resolves to, how it eases, where
+// the atmosphere is, and the lit pixel. LIGHT_CONFORMANCE_UPDATE=1 writes them from this implementation.
+const CONFORMANCE = new URL('../fixtures/lightConformance.json', import.meta.url)
+
+function conformance() {
+  const asked: Array<FigureLight | null> = [
+    null,
+    { angle: 90, rim: { strength: 4, width: 1, wrap: -1, color: [2, -1, 0.5] } },
+    ...Object.values(FIGURE_LIGHT_PRESETS),
+    { angle: -30, grade: { amount: 0.5, color: [0.2, 0.4, 1] }, atmosphere: { bokeh: 0.7, dust: 0.3, seed: -12 } },
+  ]
+  const resolved = asked.map(light => ({ light, resolved: resolveFigureLight(light) }))
+  const eased: Array<{ from: FigureLight | null, to: FigureLight | null, seconds: number[], after: ResolvedFigureLight }> = []
+  for (const [from, to] of [[null, FIGURE_LIGHT_PRESETS.warm], [FIGURE_LIGHT_PRESETS.warm, { angle: -170, ...FIGURE_LIGHT_PRESETS.cool }], [FIGURE_LIGHT_PRESETS.atmosphere, null]] as const) {
+    const seconds = [0.016, 0.1, 0.5, 0.05, 0.033]
+    const current = resolveFigureLight(from)
+    const target = resolveFigureLight(to)
+    for (const dt of seconds) easeFigureLight(current, target, dt)
+    eased.push({ from, to, seconds, after: current })
+  }
+  const atmosphere = [[1, 0], [1, 37.5], [-12, 600]].map(([seed, time]) => ({ seed, time, ...figureAtmosphere(seed!, time!) }))
+  const samples: FigureLightSample[] = [
+    { figure: [0.2, 0.3, 0.1, 0.5], toward: 0, near: 0.3, far: 0.8, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.1, 0.1, 0.1, 1], toward: 0, near: 0.6, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.6, 0.45, 0.4, 1], toward: 0.7, near: 0.9, far: 1, wide: 0, behind: [0.1, 0.1, 0.1, 0.1] },
+    { figure: [0.05, 0.04, 0.03, 0.2], toward: 0.1, near: 0.15, far: 0.5, wide: 0.3, behind: [0.2, 0.19, 0.18, 0.2] },
+    { figure: [0, 0, 0, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },
+    { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0.05, wide: 0.02, behind: [0.15, 0.12, 0.1, 0.16] },
+  ]
+  const pixels = resolved.slice(1).flatMap(({ light, resolved }) => samples.map(sample => ({ light, sample, lit: figureLightPixel(resolved, sample) })))
+  const behindLight = resolveFigureLight({ atmosphere: { bokeh: 0.8, dust: 0.6, color: [1, 0.9, 0.8] } })
+  const layout = figureAtmosphere(1, 37.5)
+  const behind = [[90, 300], [layout.bokeh[2]!.x * 1000, layout.bokeh[2]!.y * 1400], [layout.dust[5]!.x * 1000, layout.dust[5]!.y * 1400]].map(([x, y]) => ({
+    light: { atmosphere: { bokeh: 0.8, dust: 0.6, color: [1, 0.9, 0.8] } },
+    seed: 1,
+    time: 37.5,
+    x,
+    y,
+    width: 1000,
+    height: 1400,
+    behind: figureAtmosphereBehind(behindLight, layout, x!, y!, 1000, 1400),
+  }))
+  return {
+    about: 'Conformance cases for the figure\'s light (docs/light.md), written by src/anime25drig/light.test.ts from the TypeScript player (LIGHT_CONFORMANCE_UPDATE=1). Every port resolves each `light` to `resolved`, eases `from` toward `to` by each of `seconds` in turn to `after`, lays out the atmosphere for each `seed` and `time`, and lights each `sample` to `lit` and each point to `behind`, to within 1e-6 (a shader to within 1/255).',
+    resolved,
+    eased,
+    atmosphere,
+    pixels,
+    behind,
+  }
+}
+
+test('the conformance cases are this implementation\'s', () => {
+  // As the file holds it: through JSON, as a port reads it.
+  // eslint-disable-next-line unicorn/prefer-structured-clone
+  const now = JSON.parse(JSON.stringify(conformance()))
+  if (process.env.LIGHT_CONFORMANCE_UPDATE === '1') {
+    fs.writeFileSync(CONFORMANCE, `${JSON.stringify(now, null, 2)}\n`)
+    return
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(CONFORMANCE, 'utf8')), now)
+})
+
+/** A WebGL2 stand-in that writes down the name of every call. */
+function recordingGl(calls: string[], links = true): WebGL2RenderingContext {
+  const constants: Record<string, number> = { FRAMEBUFFER_COMPLETE: 36053, LINK_STATUS: 35714 }
+  return new Proxy({ drawingBufferWidth: 300, drawingBufferHeight: 400 } as Record<string | symbol, unknown>, {
+    get(target, name) {
+      if (name in target) return target[name]
+      if (typeof name === 'string' && /^[A-Z_0-9]+$/.test(name)) return constants[name] ?? name.length
+      return (...args: unknown[]) => {
+        calls.push(String(name))
+        if (name === 'getProgramParameter') return links
+        if (name === 'checkFramebufferStatus') return constants.FRAMEBUFFER_COMPLETE
+        if (name === 'getUniformLocation' || String(name).startsWith('create')) return { name: args[1] ?? name }
+        return undefined
+      }
+    },
+  }) as unknown as WebGL2RenderingContext
+}
