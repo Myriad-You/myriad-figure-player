@@ -124,9 +124,10 @@ void main() {
         }
         if (u_hair.x > 0.0) {
           vec2 moved = u_toward * u_hair.y / u_size;
-          vec4 a = textureLod(u_surface, uv + moved * 0.5, 2.0);
-          vec4 b = textureLod(u_surface, uv + moved, 2.0);
-          hair_shade = max(hair_at(a.a > 0.02 ? a.b / a.a : 0.0), hair_at(b.a > 0.02 ? b.b / b.a : 0.0)) * skin * u_hair.x;
+          vec4 a = textureLod(u_surface, uv + moved * 0.5, 2.5);
+          vec4 b = textureLod(u_surface, uv + moved, 2.5);
+          // Faint, thin and soft, as hair's shadow on a face is: the two taps' mean, so it thins out toward its far edge.
+          hair_shade = 0.5 * (hair_at(a.a > 0.02 ? a.b / a.a : 0.0) + hair_at(b.a > 0.02 ? b.b / b.a : 0.0)) * skin * u_hair.x;
         }
         // u_style: how much the form counts, how much it falls into flat bands (cel), how much of across stays.
         t = clamp(across * u_style.z + form * u_key.w * u_style.x, -1.0, 1.0);

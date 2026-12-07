@@ -63,10 +63,11 @@ export interface FigureLight {
     rise?: number
     /**
      * 0…1: the hair's shadow on the skin under it, which is drawn its own way, as illustrators paint it: the hair's
-     * own shape, moved away from the light, in one flat tone. 0 is none (default).
+     * own shape, moved a little away from the light, in one tone: faint, thin and soft, since hair seldom throws
+     * much of a shadow on a face. 0 is none (default).
      */
     hair?: number
-    /** How far the hair's shadow is moved, as a share of the canvas height: 0.003…0.06 (default 0.014). */
+    /** How far the hair's shadow is moved, as a share of the canvas height: 0.003…0.06 (default 0.007). */
     hairReach?: number
     /** What the skin is multiplied by in the hair's shadow (default a warm rose). */
     hairColor?: FigureLightColor
@@ -132,7 +133,7 @@ const GOLD: FigureLightColor = [1, 0.75, 0.4]
 const VIOLET: FigureLightColor = [0.72, 0.58, 1]
 const HAIR_SHADE: FigureLightColor = [0.9, 0.68, 0.7]
 /** Heights of a light atlas: at and above the second, hair; at and below the first of the others, skin under it. */
-export const FIGURE_HAIR_HEIGHT: readonly [number, number] = [0.7, 0.84]
+export const FIGURE_HAIR_HEIGHT: readonly [number, number] = [0.72, 0.86]
 export const FIGURE_SKIN_HEIGHT: readonly [number, number] = [0.66, 0.72]
 const KEY_WARM: FigureLightColor = [1, 0.9, 0.75]
 const SHADE_VIOLET: FigureLightColor = [0.45, 0.45, 0.8]
@@ -169,26 +170,26 @@ export const FIGURE_LIGHT_PRESETS = {
   },
   lit: {
     key: { strength: 0.35, color: KEY_WARM, shadow: 0.45, shadowColor: SHADE_VIOLET, spread: 1.3, round: 0.9 },
-    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.6 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.3 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
     glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
   },
   dramatic: {
     key: { strength: 0.5, color: KEY_WARM, shadow: 0.65, shadowColor: [0.4, 0.4, 0.8], spread: 1.4, round: 1 },
-    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.6 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.3 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
     glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
   },
   sunset: {
     key: { strength: 0.5, color: [1, 0.75, 0.45], shadow: 0.6, shadowColor: [0.35, 0.4, 0.85], spread: 1.4, round: 0.9 },
-    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.6 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.3 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [1, 0.9, 0.75] },
     glow: { strength: 0.3, radius: 0.03, color: [1, 0.85, 0.65] },
     grade: { amount: 0.3, color: [1, 0.9, 0.76] },
   },
   stage: {
     key: { strength: 0.35, color: [0.6, 0.8, 1], shadow: 0.6, shadowColor: [0.35, 0.4, 0.85], spread: 1.4, round: 0.9 },
-    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.6 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.3 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [0.8, 0.9, 1] },
     glow: { strength: 0.3, radius: 0.03, color: [0.7, 0.85, 1] },
     grade: { amount: 0.3, color: [0.8, 0.88, 1] },
@@ -239,7 +240,7 @@ export function resolveFigureLight(light: FigureLight | null | undefined): Resol
     castReach: clamp(cast.reach, 0.005, 0.1, 0.02),
     castRise: clamp(cast.rise, 0, 0.5, 0.1),
     castHair: clamp(cast.hair, 0, 1, 0),
-    castHairReach: clamp(cast.hairReach, 0.003, 0.06, 0.014),
+    castHairReach: clamp(cast.hairReach, 0.003, 0.06, 0.007),
     castHairColor: color(cast.hairColor, HAIR_SHADE),
     rimStrength: clamp(rim.strength, 0, 1, 0),
     rimWidth: clamp(rim.width, 0.001, 0.02, 0.004),
@@ -508,7 +509,7 @@ export function figureLightPixel(light: Readonly<ResolvedFigureLight>, sample: R
       }
       cast = shade * light.castStrength
       const [half, all] = sample.surface.hairAhead ?? [0, 0]
-      hairShade = Math.max(ramp(FIGURE_HAIR_HEIGHT, half), ramp(FIGURE_HAIR_HEIGHT, all)) * skin * light.castHair
+      hairShade = 0.5 * (ramp(FIGURE_HAIR_HEIGHT, half) + ramp(FIGURE_HAIR_HEIGHT, all)) * skin * light.castHair
     }
     if (light.keyCel > 0) {
       const step = (v: number) => {
