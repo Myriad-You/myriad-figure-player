@@ -1,6 +1,6 @@
 import type { Anime25DBasicFigure } from './anime25drig/basicDriving'
 import type { Anime25DDriver } from './anime25drig/driver'
-import type { FigureLight } from './anime25drig/light'
+import type { FigureLight, ResolvedFigureLight } from './anime25drig/light'
 import type { Anime25DInspection } from './anime25drig/playerInspection'
 import type { Anime25DPose } from './anime25drig/pose'
 import type { VisibleTouchHit } from './anime25drig/touchVisibility'
@@ -47,6 +47,24 @@ export class FigurePlayer {
   /** The pointer over the canvas, −1…1 across and down it; followed while the driver's `followPointer` is on. */
   setPointer(x: number, y: number, inside: boolean): void {
     this.driving.setPointer(x, y, inside)
+  }
+
+  /** The light drawn now, as eased toward what was asked: every value in range, every default filled in. */
+  light(): Readonly<ResolvedFigureLight> {
+    return this.stage.light()
+  }
+
+  /**
+   * The live package's light atlas (docs/light.md §7), or null for none: with it a key light shades the figure by
+   * its surface and its parts cast shadows on one another. A new package starts without one.
+   */
+  setLightAtlas(source: HTMLImageElement | ImageBitmap | null): void {
+    this.stage.setLightAtlas(source)
+  }
+
+  /** setLightAtlas from a URL, for the package live now: call it once that package is in. */
+  loadLightAtlas(url: string): Promise<void> {
+    return this.stage.loadLightAtlas(url)
   }
 
   /** Lights the figure (docs/light.md); null is none. Eased toward over about a second unless `immediate`. */

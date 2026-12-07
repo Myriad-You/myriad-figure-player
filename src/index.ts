@@ -25,6 +25,8 @@ export type {
 export { Anime25DIrisRebound } from './anime25drig/irisRebound'
 export type { FigureLight, FigureLightColor, FigureLightPreset, ResolvedFigureLight } from './anime25drig/light'
 export { FIGURE_LIGHT_PRESETS, resolveFigureLight } from './anime25drig/light'
+export type { FigureLightAtlasLayer } from './anime25drig/lightAtlas'
+export { makeFigureLightAtlas } from './anime25drig/lightAtlas'
 export type { Anime25DMotionEnvelopeProfile } from './anime25drig/motionEnvelope'
 export type { Anime25DPlaybackVersion } from './anime25drig/packageFormat'
 export { ANIME25D_PLAYBACK_VERSIONS_READ, readAnime25DPlayback, writeAnime25DPlayback } from './anime25drig/packageFormat'

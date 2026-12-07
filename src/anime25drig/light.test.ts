@@ -15,6 +15,7 @@ import {
   figureLightRandom,
   resolveFigureLight,
 } from './light'
+import { makeFigureLightAtlas } from './lightAtlas'
 import { FigureLighting, lodFor } from './lightPass'
 
 function close(actual: number, expected: number, epsilon = 1e-9) {
@@ -170,6 +171,61 @@ test('the key light brightens the side toward the light and shades the far side,
   assert.deepEqual(outside, [0, 0, 0, 0])
 })
 
+test('with a surface, the key light goes by its normals and what stands toward the light casts a shadow', () => {
+  const light = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 }, cast: { strength: 0.5 } })
+  const skin = [0.6, 0.5, 0.45, 1] as const
+  const at = (normal: readonly [number, number], ahead: readonly number[] = [], height = 0.5, with_ = light) =>
+    figureLightPixel(with_, { figure: skin, place: [0.5, 0.5], surface: { normal, height, ahead }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  // Flat and unshadowed at the centre: as it was. Turned toward the light (upper left): lit; away: shaded.
+  for (const [i, value] of skin.slice(0, 3).entries()) close(at([0, 0])[i]!, value, 1e-12)
+  assert.ok(at([-0.5, -0.5])[0] > skin[0] && at([0.5, 0.5])[0] < skin[0])
+  // Something well above it on the way to the light shades it; something level with it, or too far up the ray, not.
+  const hair = Array.from({ length: 12 }, (_, i) => i >= 3 ? 0.64 : 0.5)
+  assert.ok(at([0, 0], hair)[0] < skin[0])
+  close(at([0, 0], Array.from({ length: 12 }, () => 0.5))[0], skin[0], 1e-12)
+  close(at([0, 0], hair, 0.64)[0], skin[0], 1e-12)
+  // Hair over skin is the hair's own shadow: its shape moved from the light, one flat warm tone; not on the hair.
+  const hairLight = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 }, cast: { strength: 0.5, hair: 1, hairColor: [0.9, 0.7, 0.7] } })
+  const locks = Array.from({ length: 12 }, () => 0.9)
+  const under = (height: number, hairAhead: readonly [number, number]) =>
+    figureLightPixel(hairLight, { figure: skin, place: [0.5, 0.5], surface: { normal: [0, 0], height, ahead: locks, hairAhead }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  for (const [i, value] of [0.9, 0.7, 0.7].entries()) close(under(0.55, [0.9, 0.9])[i]!, skin[i]! * value, 1e-12)
+  // Thinning out toward its far edge: half as deep where only one of the two is hair.
+  close(under(0.55, [0.55, 0.9])[0], skin[0] * 0.95, 1e-12)
+  for (const [i, value] of skin.slice(0, 3).entries()) close(under(0.55, [0.55, 0.55])[i]!, value, 1e-12)
+  close(under(0.9, [0.9, 0.9])[0], skin[0], 1e-12)
+  // No cast strength: no shadow. Cel: the shading falls into bands, a slight turn as flat as none.
+  close(at([0, 0], hair, 0.5, resolveFigureLight({ key: { strength: 0.5, shadow: 0.6 } }))[0], skin[0], 1e-12)
+  const cel = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1, cel: 1 } })
+  close(at([-0.1, -0.1], [], 0.5, cel)[0], skin[0], 1e-12)
+  assert.ok(at([-0.1, -0.1])[0] > skin[0])
+})
+
+test('a light atlas rounds each layer from its outline, sets it at its depth, and lets features through', () => {
+  const size = 96
+  const pixels = new Uint8ClampedArray(size * size * 4)
+  // A disc of radius 30 in the left 64 texels; an opaque square in the right 32, which is a mouth.
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      if (x < 64 ? Math.hypot(x - 32, y - 32) < 30 : y < 32) pixels[(y * size + x) * 4 + 3] = 255
+    }
+  }
+  const layers = [{ atlas: { x: 0, y: 0, w: 64 / size, h: 64 / size }, role: 'front-hair', depth: 1.28 }, { atlas: { x: 64 / size, y: 0, w: 32 / size, h: 32 / size }, role: 'mouth-open', depth: 1.08 }]
+  const atlas = makeFigureLightAtlas(pixels, size, size, layers)
+  const at = (x: number, y: number) => [...atlas.slice((y * size + x) * 4, (y * size + x) * 4 + 4)]
+  // The centre faces the viewer; the left edge leans left, the top edge up (y down); alpha is the layer's own.
+  const [cx, cy, , ca] = at(32, 32)
+  assert.ok(Math.abs(cx! - 127.5) <= 2 && Math.abs(cy! - 127.5) <= 2 && ca === 255)
+  assert.ok(at(5, 32)[0]! < 100 && Math.abs(at(5, 32)[1]! - 127.5) <= 6)
+  assert.ok(at(32, 5)[1]! < 100 && at(59, 32)[0]! > 155)
+  // Front hair stands near the front, higher at its middle than at its edge.
+  assert.ok(at(32, 32)[2]! > 200 && at(32, 32)[2]! > at(5, 32)[2]!)
+  // The mouth, and everything outside a layer, is clear; the same input makes the same atlas.
+  assert.deepEqual(at(80, 16), [0, 0, 0, 0])
+  assert.deepEqual(at(70, 80), [0, 0, 0, 0])
+  assert.deepEqual(makeFigureLightAtlas(pixels, size, size, layers), atlas)
+})
+
 test('the grade keeps lightness and the glow shows only outside the figure', () => {
   const light = resolveFigureLight({ grade: { amount: 1, color: [1, 0.8, 0.6] }, glow: { strength: 0.5, color: [1, 1, 1] } })
   const [r, g, b, a] = figureLightPixel(light, { figure: [0.5, 0.5, 0.5, 1], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
@@ -249,6 +305,40 @@ test('a light compiles once, draws over the frame each paint, and lets go of its
   assert.equal(calls.filter(call => call === 'deleteProgram').length, 1)
 })
 
+test('the surface is drawn from a light atlas only with a key light, and let go of with the light', () => {
+  const calls: string[] = []
+  const gl = recordingGl(calls)
+  const lighting = new FigureLighting()
+  const atlas = {} as WebGLTexture
+  // No atlas: a key light asks for no surface. An atlas but no key light: none either.
+  lighting.set(FIGURE_LIGHT_PRESETS.lit, true)
+  assert.equal(lighting.surfaceFor(), null)
+  lighting.setAtlas(gl, atlas)
+  lighting.set(FIGURE_LIGHT_PRESETS.backlight, true)
+  assert.equal(lighting.surfaceFor(), null)
+  lighting.set(FIGURE_LIGHT_PRESETS.lit, true)
+  assert.equal(lighting.surfaceFor(), atlas)
+  // Kept once per size, the canvas's bindings left as they were found.
+  calls.length = 0
+  lighting.captureSurface(gl)
+  lighting.captureSurface(gl)
+  assert.equal(calls.filter(name => name === 'texStorage2D').length, 1)
+  assert.equal(calls.filter(name => name === 'blitFramebuffer').length, 2)
+  assert.equal(calls.at(-1), 'activeTexture')
+  // A light eased off, and an atlas taken away, each let go of the surface; the atlas itself goes with the latter.
+  lighting.paint(gl, 0)
+  lighting.set(null, true)
+  calls.length = 0
+  lighting.paint(gl, 0)
+  assert.equal(calls.filter(name => name === 'deleteTexture').length, 2)
+  lighting.set(FIGURE_LIGHT_PRESETS.lit, true)
+  lighting.captureSurface(gl)
+  calls.length = 0
+  lighting.setAtlas(gl, null)
+  assert.deepEqual(calls.filter(name => name.startsWith('delete')).sort(), ['deleteFramebuffer', 'deleteTexture', 'deleteTexture'])
+  assert.equal(lighting.surfaceFor(), null)
+})
+
 test('a light whose shader does not link leaves the figure unlit', () => {
   const calls: string[] = []
   const gl = recordingGl(calls, false)
@@ -269,6 +359,7 @@ function conformance() {
     null,
     { angle: 90, rim: { strength: 4, width: 1, wrap: -1, color: [2, -1, 0.5] } },
     { angle: 200, key: { strength: 2, shadow: Number.NaN, spread: 9, round: -1, color: [0.5, 2, 0], shadowColor: [1, 1] } },
+    { key: { strength: 0.4, shadow: 0.5, cel: 0.7 }, cast: { strength: 3, reach: 1, rise: -1 } },
     ...Object.values(FIGURE_LIGHT_PRESETS),
     { angle: -30, grade: { amount: 0.5, color: [0.2, 0.4, 1] }, atmosphere: { bokeh: 0.7, dust: 0.3, seed: -12 } },
   ]
@@ -288,6 +379,8 @@ function conformance() {
     { figure: [0.6, 0.45, 0.4, 1], place: [0.45, 0.4], slope: [0, 0], toward: 0.7, near: 0.9, far: 1, wide: 0, behind: [0.1, 0.1, 0.1, 0.1] },
     { figure: [0.95, 0.85, 0.9, 1], place: [0.2, 0.15], slope: [0.5, 0.4], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.9, 0.8, 0.85, 1], place: [0.8, 0.9], slope: [-0.5, -0.3], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.6, 0.5, 0.45, 1], place: [0.4, 0.3], surface: { normal: [-0.4, -0.3], height: 0.5, ahead: [0.5, 0.5, 0.52, 0.6, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0, 0], hairAhead: [0.55, 0.88] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.8, 0.7, 0.75, 1], place: [0.6, 0.7], surface: { normal: [0.5, 0.2], height: 0.62, ahead: [0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.05, 0.04, 0.03, 0.2], place: [0.9, 0.5], slope: [-0.6, 0], toward: 0.1, near: 0.15, far: 0.5, wide: 0.3, behind: [0.2, 0.19, 0.18, 0.2] },
     { figure: [0, 0, 0, 0], place: [0.1, 0.6], slope: [0.1, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },
     { figure: [0, 0, 0, 0], place: [0.05, 0.05], slope: [0, 0], toward: 0, near: 0, far: 0.05, wide: 0.02, behind: [0.15, 0.12, 0.1, 0.16] },

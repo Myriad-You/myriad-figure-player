@@ -47,6 +47,30 @@ export interface FigureLight {
     spread?: number
     /** 0…1: how much the outline rounds it (default 0.9). */
     round?: number
+    /** 0…1: how far its shading falls into flat bands, as cel painting does, rather than grading smoothly (default 0). */
+    cel?: number
+  }
+  /**
+   * Shadows the figure's parts cast on one another (hair on the face, the chin on the neck), moving with the light.
+   * Drawn only with a key light and a package that carries a light atlas.
+   */
+  cast?: {
+    /** 0…1. 0 is none. */
+    strength: number
+    /** How far a shadow reaches, as a share of the canvas height: 0.005…0.1 (default 0.02). */
+    reach?: number
+    /** 0…0.5: how fast the light climbs away from the surface; higher keeps shadows close to what casts them (default 0.1). */
+    rise?: number
+    /**
+     * 0…1: the hair's shadow on the skin under it, which is drawn its own way, as illustrators paint it: the hair's
+     * own shape, moved a little away from the light, in one tone: faint, thin and soft, since hair seldom throws
+     * much of a shadow on a face. 0 is none (default).
+     */
+    hair?: number
+    /** How far the hair's shadow is moved, as a share of the canvas height: 0.003…0.06 (default 0.011). */
+    hairReach?: number
+    /** What the skin is multiplied by in the hair's shadow (default a warm rose). */
+    hairColor?: FigureLightColor
   }
   /** The whole figure toward a colour, its lightness kept. */
   grade?: {
@@ -80,6 +104,13 @@ export interface ResolvedFigureLight {
   keyShadowColor: [number, number, number]
   keySpread: number
   keyRound: number
+  keyCel: number
+  castStrength: number
+  castReach: number
+  castRise: number
+  castHair: number
+  castHairReach: number
+  castHairColor: [number, number, number]
   rimStrength: number
   rimWidth: number
   rimWrap: number
@@ -100,8 +131,19 @@ export const FIGURE_LIGHT_DEFAULT_ANGLE = 135
 const WARM_WHITE: FigureLightColor = [1, 0.96, 0.9]
 const GOLD: FigureLightColor = [1, 0.75, 0.4]
 const VIOLET: FigureLightColor = [0.72, 0.58, 1]
+const HAIR_SHADE: FigureLightColor = [0.9, 0.68, 0.7]
+/** Heights of a light atlas: at and above the second, hair; at and below the first of the others, skin under it. */
+export const FIGURE_HAIR_HEIGHT: readonly [number, number] = [0.72, 0.86]
+export const FIGURE_SKIN_HEIGHT: readonly [number, number] = [0.66, 0.72]
 const KEY_WARM: FigureLightColor = [1, 0.9, 0.75]
 const SHADE_VIOLET: FigureLightColor = [0.45, 0.45, 0.8]
+/** With a surface to read: how much of the key's `round` its normals count for, and how much of `spread` stays. */
+export const FIGURE_SURFACE_FORM = 0.45
+export const FIGURE_SURFACE_ACROSS = 0.9
+/** How high the light stands off the canvas, against its unit way across it. */
+export const FIGURE_LIGHT_HEIGHT = 0.7
+/** How many heights a cast shadow reads on its way toward the light. */
+export const FIGURE_CAST_STEPS = 12
 /** How far round the outline the key light's rounding reaches, as a share of the canvas height. */
 export const FIGURE_KEY_REACH = 0.022
 
@@ -128,22 +170,26 @@ export const FIGURE_LIGHT_PRESETS = {
   },
   lit: {
     key: { strength: 0.35, color: KEY_WARM, shadow: 0.45, shadowColor: SHADE_VIOLET, spread: 1.3, round: 0.9 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.8 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
     glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
   },
   dramatic: {
     key: { strength: 0.5, color: KEY_WARM, shadow: 0.65, shadowColor: [0.4, 0.4, 0.8], spread: 1.4, round: 1 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.8 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
     glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
   },
   sunset: {
     key: { strength: 0.5, color: [1, 0.75, 0.45], shadow: 0.6, shadowColor: [0.35, 0.4, 0.85], spread: 1.4, round: 0.9 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.8 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [1, 0.9, 0.75] },
     glow: { strength: 0.3, radius: 0.03, color: [1, 0.85, 0.65] },
     grade: { amount: 0.3, color: [1, 0.9, 0.76] },
   },
   stage: {
     key: { strength: 0.35, color: [0.6, 0.8, 1], shadow: 0.6, shadowColor: [0.35, 0.4, 0.85], spread: 1.4, round: 0.9 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1, hair: 0.8 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [0.8, 0.9, 1] },
     glow: { strength: 0.3, radius: 0.03, color: [0.7, 0.85, 1] },
     grade: { amount: 0.3, color: [0.8, 0.88, 1] },
@@ -178,6 +224,7 @@ export function resolveFigureLight(light: FigureLight | null | undefined): Resol
   const glow = part(asked.glow)
   const grade = part(asked.grade)
   const key = part(asked.key)
+  const cast = part(asked.cast)
   const atmosphere = part(asked.atmosphere)
   return {
     towardX: round(Math.cos(angle)),
@@ -188,6 +235,13 @@ export function resolveFigureLight(light: FigureLight | null | undefined): Resol
     keyShadowColor: color(key.shadowColor, SHADE_VIOLET),
     keySpread: clamp(key.spread, 0, 3, 1.4),
     keyRound: clamp(key.round, 0, 1, 0.9),
+    keyCel: clamp(key.cel, 0, 1, 0),
+    castStrength: clamp(cast.strength, 0, 1, 0),
+    castReach: clamp(cast.reach, 0.005, 0.1, 0.02),
+    castRise: clamp(cast.rise, 0, 0.5, 0.1),
+    castHair: clamp(cast.hair, 0, 1, 0),
+    castHairReach: clamp(cast.hairReach, 0.003, 0.06, 0.011),
+    castHairColor: color(cast.hairColor, HAIR_SHADE),
     rimStrength: clamp(rim.strength, 0, 1, 0),
     rimWidth: clamp(rim.width, 0.001, 0.02, 0.004),
     rimWrap: clamp(rim.wrap, 0, 1, 0.3),
@@ -253,6 +307,11 @@ export function easeFigureLight(current: ResolvedFigureLight, target: Readonly<R
   blend(keyNow, keyAsked, current.keyShadowColor, target.keyShadowColor)
   current.keySpread = settle(keyNow, keyAsked, current.keySpread, target.keySpread)
   current.keyRound = settle(keyNow, keyAsked, current.keyRound, target.keyRound)
+  current.keyCel = settle(keyNow, keyAsked, current.keyCel, target.keyCel)
+  current.castReach = settle(current.castStrength, target.castStrength, current.castReach, target.castReach)
+  current.castRise = settle(current.castStrength, target.castStrength, current.castRise, target.castRise)
+  current.castHairReach = settle(current.castHair, target.castHair, current.castHairReach, target.castHairReach)
+  blend(current.castHair, target.castHair, current.castHairColor, target.castHairColor)
   current.rimWidth = settle(current.rimStrength, target.rimStrength, current.rimWidth, target.rimWidth)
   current.rimWrap = settle(current.rimStrength, target.rimStrength, current.rimWrap, target.rimWrap)
   blend(current.rimStrength, target.rimStrength, current.rimColor, target.rimColor)
@@ -265,6 +324,8 @@ export function easeFigureLight(current: ResolvedFigureLight, target: Readonly<R
   blend(atmosphereNow, atmosphereAsked, current.atmosphereAccent, target.atmosphereAccent)
   current.keyStrength = fade(current.keyStrength, target.keyStrength)
   current.keyShadow = fade(current.keyShadow, target.keyShadow)
+  current.castStrength = fade(current.castStrength, target.castStrength)
+  current.castHair = fade(current.castHair, target.castHair)
   current.rimStrength = fade(current.rimStrength, target.rimStrength)
   current.glowStrength = fade(current.glowStrength, target.glowStrength)
   current.gradeAmount = fade(current.gradeAmount, target.gradeAmount)
@@ -374,6 +435,18 @@ export interface FigureLightSample {
    * coverage a reach to the right less a reach to the left, and a reach below less a reach above. Default none.
    */
   slope?: readonly [number, number]
+  /**
+   * The figure's surface at the pixel, where the package has a light atlas: its normal's x and y (y down), its
+   * height 0…1, and the heights met on the way toward the light, FIGURE_CAST_STEPS of them, the i-th (from 1) at
+   * `cast.reach` × the canvas height × i / FIGURE_CAST_STEPS pixels (0 where there is no figure). Default none.
+   */
+  surface?: {
+    normal: readonly [number, number]
+    height: number
+    ahead: readonly number[]
+    /** The heights half of and all of `cast.hairReach` × the canvas height toward the light. Default none. */
+    hairAhead?: readonly [number, number]
+  }
   /** The figure's coverage blurred over the rim's width, a rim's width toward the light from the pixel. */
   toward: number
   /** The figure's coverage blurred over the rim's width, at the pixel. */
@@ -408,13 +481,52 @@ export function figureLightPixel(light: Readonly<ResolvedFigureLight>, sample: R
     // Across the figure, from the far side (-1) to the side toward the light (1); then its outline rounds it.
     const across = unit(((u - 0.5) * light.towardX + (v - 0.5) * light.towardY) * light.keySpread)
     const facing = unit(-(sx * light.towardX + sy * light.towardY) * 1.5)
-    const t = unit(across + facing * light.keyRound)
+    let t = unit(across + facing * light.keyRound)
+    let cast = 0
+    let hairShade = 0
+    const ramp = (edges: readonly [number, number], v: number) => {
+      const s = Math.min(1, Math.max(0, (v - edges[0]) / (edges[1] - edges[0])))
+      return s * s * (3 - 2 * s)
+    }
+    if (sample.surface) {
+      // By its surface instead: how far its normal turns toward the light, past what a flat surface gets.
+      const [nx, ny] = sample.surface.normal
+      const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)) + 0.05
+      const length = Math.hypot(nx, ny, nz)
+      const reach = Math.hypot(1, FIGURE_LIGHT_HEIGHT)
+      const flat = FIGURE_LIGHT_HEIGHT / reach
+      const form = unit(((nx * light.towardX + ny * light.towardY + nz * FIGURE_LIGHT_HEIGHT) / (length * reach) - flat) * 1.8)
+      t = unit(across * FIGURE_SURFACE_ACROSS + form * light.keyRound * FIGURE_SURFACE_FORM)
+      // Shadows cast on it: anything on the way toward the light that stands higher than the light's ray there.
+      const skin = 1 - ramp(FIGURE_SKIN_HEIGHT, sample.surface.height)
+      let shade = 0
+      for (let i = 1; i <= FIGURE_CAST_STEPS; i += 1) {
+        const f = i / FIGURE_CAST_STEPS
+        const over = (sample.surface.ahead[i - 1] ?? 0) - sample.surface.height - light.castRise * f
+        const s = Math.min(1, Math.max(0, (over - 0.03) / 0.06))
+        // On skin, only what stands a little above it casts (a chin, a collar): hair is left to its own shadow.
+        shade = Math.max(shade, s * s * (3 - 2 * s) * (1 - 0.6 * f) * (1 - skin * ramp(FIGURE_SKIN_HEIGHT, sample.surface.ahead[i - 1] ?? 0)))
+      }
+      cast = shade * light.castStrength
+      const [half, all] = sample.surface.hairAhead ?? [0, 0]
+      hairShade = 0.5 * (ramp(FIGURE_HAIR_HEIGHT, half) + ramp(FIGURE_HAIR_HEIGHT, all)) * skin * light.castHair
+    }
+    if (light.keyCel > 0) {
+      const step = (v: number) => {
+        const s = Math.min(1, Math.max(0, (v - 0.18) / 0.12))
+        return s * s * (3 - 2 * s)
+      }
+      t += ((step(t) - step(-t)) * 0.8 - t) * light.keyCel
+    }
+    t += (Math.min(t, -0.8) - t) * cast
     for (let i = 0; i < 3; i += 1) {
       const gain = 1 + light.keyColor[i]! * light.keyStrength * Math.max(t, 0) - (1 - light.keyShadowColor[i]!) * light.keyShadow * Math.max(-t, 0)
       const lit = straight[i]! * gain
       // Lit, it rolls off toward 1 above 0.75 rather than clipping, never below the colour unlit.
       const rolled = lit > 0.75 ? 0.75 + 0.25 * (1 - Math.exp(-(lit - 0.75) / 0.25)) : lit
       straight[i] = lit < straight[i]! ? lit : Math.max(straight[i]!, rolled)
+      // The hair's shadow: one flat tone over the skin, whatever the key made of it.
+      straight[i] *= 1 + (light.castHairColor[i]! - 1) * hairShade
     }
   }
   if (light.rimStrength > 0) {

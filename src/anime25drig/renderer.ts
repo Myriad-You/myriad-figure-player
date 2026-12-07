@@ -152,6 +152,12 @@ export function createAnime25DRendererBindings(
   return bindings
 }
 
+/**
+ * While the figure is drawn from its light atlas (its surface, for the light to read) rather than its colours:
+ * no tint, since its texels are not colours, and nothing with a texture of its own, which the light atlas lacks.
+ */
+let drawingSurface = false
+
 export function drawAnime25DFrame(
   gl: WebGL2RenderingContext,
   program: WebGLProgram,
@@ -161,7 +167,9 @@ export function drawAnime25DFrame(
   collarClip: CollarClipMesh | null,
   frame: Readonly<Anime25DRenderFrame>,
   work?: Anime25DFrameWork,
+  surface = false,
 ): void {
+  drawingSurface = surface
   gl.disable(gl.STENCIL_TEST)
   gl.stencilMask(255)
   gl.clearStencil(0)
@@ -225,6 +233,7 @@ function drawLayer(
   const opacity = layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share
   if (opacity < 0.004 && (share !== 1 || !layer.retainWhenHidden)) return
   if (layer.renderKind === 'iris' && eyeMaskChannel(layer) === null) return
+  if (drawingSurface && layer.ownTexture) return
   const usesOwnGeometry = anime25DLayerUsesOwnGeometry(
     layer.renderKind,
     Boolean(collarClip),
@@ -463,7 +472,8 @@ function bindLayerUniforms(
     ? layer.frameOpacity * (1 - (layer.behindFace ?? 0))
     : layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share)
   const multiply = layer.frameMultiply
-  gl.uniform3f(bindings.multiply, multiply ? multiply[0] : 1, multiply ? multiply[1] : 1, multiply ? multiply[2] : 1)
+  const tint = drawingSurface ? undefined : multiply
+  gl.uniform3f(bindings.multiply, tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1)
   gl.uniform2f(bindings.crownBand, 0, 0)
   gl.uniform2f(
     bindings.neckSurfaceFade,
@@ -506,6 +516,7 @@ function drawBehindFace(
     const behind = layer.behindFace ?? 0
     const opacity = layer.frameOpacity * (1 - behind)
     if (behind < 0.004 || opacity < 0.004 || !layer.vao) continue
+    if (drawingSurface && layer.ownTexture) continue
     bindLayerUniforms(gl, bindings, layer, frame)
     gl.uniform1f(bindings.opacity, opacity)
     gl.uniform1f(bindings.cut, 0)
