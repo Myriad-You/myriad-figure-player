@@ -1,0 +1,524 @@
+//! Her accessories held rigid on what they are on (`RigLayerAttachment`, `RigNeckwearBridge`,
+//! `RigAttachmentBindings`): an earring on her ear, a hair clip on her hair, glasses on her face,
+//! a choker on her neck. Read at load, each finds its host by where its drawing lies on it, and
+//! every frame rides the point of the host it is held at, turning as the surface there turns
+//! but never stretched by it, with its own turn as drawn on top. A necklace from her neck down
+//! her chest is held at both, and bends between them.
+
+use std::collections::HashMap;
+
+use crate::contact::{self, Sample};
+use crate::keyform::{self, Bound};
+use crate::mesh::Mesh;
+use crate::package::{Layer, Playback};
+use crate::split::{self, Art};
+use crate::turn::{HeadTurn, Surface, View};
+
+/// `RigLayerSemantics.rigidAttachment`: the kinds of accessory held rigid, unless they sway as
+/// hair or are a variant.
+pub(crate) fn rigid(layer: &Layer) -> bool {
+    layer.fade.as_deref().is_none_or(str::is_empty)
+        && layer.phys.as_deref().is_none_or(str::is_empty)
+        && ["neckwear", "eyewear", "earwear", "headwear", "wings", "tail", "objects", "unknown"].contains(&layer.role.as_str())
+}
+
+/// Where an accessory is held: its host and the point on it, canvas pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hold {
+    pub host: usize,
+    pub anchor: [f64; 2],
+    /// A head ornament on her back hair drawn over her front hair: it sits on the side of her head
+    /// and goes across as that does (`coiffure`).
+    pub coiffure: bool,
+}
+
+/// How an accessory is held: at one point, or (a necklace down from her neck) at her neck and at
+/// her top.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Held {
+    Rigid(Hold),
+    Bridge { upper: Hold, lower: Hold },
+}
+
+/// A footprint point: canvas position and its alpha's weight.
+type Footprint = (f64, f64, f64);
+
+/// `footprint`: the accessory's drawn points (an earring's top eighth or so, where it meets the
+/// ear), at most about 4096 of them.
+fn footprint(layer: &Layer, image: Option<&Art>) -> Vec<Footprint> {
+    let Some(image) = image else { return Vec::new() };
+    let alpha = |x: usize, y: usize| image.pixels[(y * image.width + x) * 4 + 3];
+    let (mut top, mut bottom, mut opaque) = (image.height as i64, -1i64, 0usize);
+    for y in 0..image.height {
+        for x in 0..image.width {
+            if alpha(x, y) >= 16 {
+                top = top.min(y as i64);
+                bottom = bottom.max(y as i64);
+                opaque += 1;
+            }
+        }
+    }
+    if bottom < top {
+        return Vec::new();
+    }
+    let root = if layer.role == "earwear" { (bottom as f64).min(top as f64 + (bottom - top + 1) as f64 * 0.12) } else { bottom as f64 };
+    let stride = (opaque as f64 / 4096.0).ceil().max(1.0) as usize;
+    let (mut index, mut samples) = (0, Vec::new());
+    for y in top as usize..=root.floor() as usize {
+        for x in 0..image.width {
+            let a = alpha(x, y);
+            if a < 16 {
+                continue;
+            }
+            let include = index % stride == 0;
+            index += 1;
+            if include {
+                let px = layer.x as f64 + (x as f64 + 0.5) / image.width as f64 * layer.w as f64;
+                let py = layer.y as f64 + (y as f64 + 0.5) / image.height as f64 * layer.h as f64;
+                samples.push((px, py, a as f64 / 255.0));
+            }
+        }
+    }
+    samples
+}
+
+/// `coverage`: how much of `samples`' weight lies on `layer`'s drawing.
+fn coverage(samples: &[Footprint], layer: &Layer, image: &Art) -> f64 {
+    let (mut weight, mut supported) = (0.0, 0.0);
+    for &(x, y, w) in samples {
+        weight += w;
+        let ix = ((x - layer.x as f64) / layer.w as f64 * image.width as f64).floor();
+        let iy = ((y - layer.y as f64) / layer.h as f64 * image.height as f64).floor();
+        if ix >= 0.0 && iy >= 0.0 && ix < image.width as f64 && iy < image.height as f64 {
+            supported += w * image.pixels[(iy as usize * image.width + ix as usize) * 4 + 3] as f64 / 255.0;
+        }
+    }
+    if weight > 0.0 { supported / weight } else { 0.0 }
+}
+
+fn centroid(points: &[Footprint]) -> Option<[f64; 2]> {
+    let mass: f64 = points.iter().map(|p| p.2).sum();
+    (mass > 0.0).then(|| [points.iter().map(|p| p.0 * p.2).sum::<f64>() / mass, points.iter().map(|p| p.1 * p.2).sum::<f64>() / mass])
+}
+
+/// `RigStanding.bind` for an accessory: a standing figure's lower body carries it by her legs.
+fn standing(layer: &Layer, playback: &Playback) -> bool {
+    let a = &playback.anchors;
+    let Some(ground) = a.ground_y else { return false };
+    let hip = a.body_pivot.y as f64;
+    layer.group.as_deref() == Some("body") && layer.role != "neckwear" && ((layer.y + layer.h / 2.0) as f64 - hip) / (ground as f64 - hip).max(1.0) > 0.45
+}
+
+/// Each accessory's hold, read from `rgba` (the atlas, straight, `width` × `height`) as her
+/// layers finally stand (`RigAttachmentBindings.init`). A piece cut out of its host hangs from
+/// it apart from this (`earwear::Pieces`).
+/// `halves`: each half of a split pair as it was drawn, which the Mac binds by (it crops them from
+/// the atlas as it came, a piece cut from one still on it).
+pub fn bind_all(playback: &Playback, width: usize, height: usize, rgba: &[u8], halves: &HashMap<usize, Art>) -> Vec<(usize, Held)> {
+    let layers = &playback.layers;
+    let image = |i: usize| halves.get(&i).cloned().or_else(|| split::crop(&layers[i], width, height, rgba));
+    let mut held = Vec::new();
+    for (i, layer) in layers.iter().enumerate() {
+        if !layer.drawable() || layer.cut.is_some() || !rigid(layer) || standing(layer, playback) {
+            continue;
+        }
+        if let Some((upper, lower)) = bridge(playback, i, &image) {
+            held.push((i, Held::Bridge { upper, lower }));
+        } else if let Some(hold) = hold(playback, i, &image) {
+            held.push((i, Held::Rigid(hold)));
+        }
+    }
+    share_earring_hosts(playback, &mut held);
+    share_hat_anchor(playback, &mut held, &image);
+    held
+}
+
+/// `RigLayerAttachment.bind` for each piece cut out of its host: where it hangs from is the middle
+/// of what of it lies on its host's drawing (`halves` as in `bind_all`), or of all of it where none
+/// does. A pair's half is drawn as it came, the piece still in it, so a piece hangs from the middle
+/// of where it overlaps that half, not from its cut.
+pub(crate) fn cut_anchors(playback: &mut Playback, width: usize, height: usize, rgba: &[u8], halves: &HashMap<usize, Art>) {
+    let layers = &playback.layers;
+    let image = |i: usize| halves.get(&i).cloned().or_else(|| split::crop(&layers[i], width, height, rgba));
+    let anchors: Vec<(usize, [f32; 2])> = layers
+        .iter()
+        .enumerate()
+        .filter_map(|(i, layer)| {
+            let cut = layer.cut.as_ref()?;
+            let host = layers.iter().position(|l| l.name == cut.from)?;
+            let samples = footprint(layer, image(i).as_ref());
+            let mut center = centroid(&samples).unwrap_or([(layer.x + layer.w / 2.0) as f64, (layer.y + layer.h / 2.0) as f64]);
+            if let Some(art) = image(host).filter(|_| !samples.is_empty()) {
+                let on: Vec<Footprint> = samples.iter().copied().filter(|s| coverage(&[*s], &layers[host], &art) > 0.5).collect();
+                if let Some(c) = centroid(&on) {
+                    center = c;
+                }
+            }
+            Some((i, [center[0] as f32, center[1] as f32]))
+        })
+        .collect();
+    for (i, anchor) in anchors {
+        if let Some(cut) = playback.layers[i].cut.as_mut() {
+            cut.anchor = anchor;
+        }
+    }
+}
+
+/// `RigLayerAttachment.bind`: the host its drawing lies on most, among the kinds it goes on in
+/// order, else the nearest of the first kind there is; held at the middle of what lies on it.
+fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>) -> Option<Hold> {
+    let layers = &playback.layers;
+    let source = &layers[index];
+    let samples = footprint(source, image(index).as_ref());
+    let mut center = centroid(&samples).unwrap_or([(source.x + source.w / 2.0) as f64, (source.y + source.h * if source.role == "earwear" { 0.12 } else { 0.5 }) as f64]);
+    let roles: &[&str] = match (source.group.as_deref(), source.role.as_str()) {
+        (Some("head"), "headwear") => &["front-hair", "back-hair", "face"],
+        (Some("head"), "earwear") => &["ears", "face"],
+        (Some("head"), _) => &["face"],
+        (_, "neckwear") if center[1] < playback.anchors.neck_bottom as f64 => &["neck", "topwear", "bottomwear"],
+        _ => &["topwear", "bottomwear", "neck", "legwear", "footwear"],
+    };
+    let (mut host, mut fallback, mut best) = (None, None, -1.0);
+    for role in roles {
+        let (mut distance, mut covered, mut nearest, mut role_fallback) = (f64::INFINITY, -1.0, f64::INFINITY, None);
+        for (c, candidate) in layers.iter().enumerate() {
+            if c == index || candidate.role != *role || !candidate.drawable() {
+                continue;
+            }
+            if let (Some(side), Some(other)) = (source.side.as_deref().filter(|s| !s.is_empty()), candidate.side.as_deref().filter(|s| !s.is_empty()))
+                && side != other
+            {
+                continue;
+            }
+            let (x, y, w, h) = (candidate.x as f64, candidate.y as f64, candidate.w as f64, candidate.h as f64);
+            let dx = (x - center[0]).max(0.0).max(center[0] - x - w);
+            let dy = (y - center[1]).max(0.0).max(center[1] - y - h);
+            let next_distance = dx * dx + dy * dy;
+            if next_distance < nearest {
+                (nearest, role_fallback) = (next_distance, Some(c));
+            }
+            let next = if samples.is_empty() { -1.0 } else { image(c).map_or(-1.0, |art| coverage(&samples, candidate, &art)) };
+            if next == 0.0 {
+                continue;
+            }
+            if next > covered || (next == covered && next_distance < distance) {
+                (distance, covered) = (next_distance, next);
+                if next > best {
+                    (host, best) = (Some(c), next);
+                }
+            }
+        }
+        if fallback.is_none() {
+            fallback = role_fallback;
+        }
+    }
+    let host = host.or(fallback)?;
+    if !samples.is_empty()
+        && let Some(art) = image(host)
+    {
+        let on: Vec<Footprint> = samples.iter().copied().filter(|s| coverage(&[*s], &layers[host], &art) > 0.5).collect();
+        if let Some(c) = centroid(&on) {
+            center = c;
+        }
+    }
+    Some(Hold { host, anchor: center, coiffure: over_front_hair(playback, index, host, &samples, image) })
+}
+
+/// Least share of a head ornament lying on her front hair for it to be pinned on her head's side.
+const COIFFURE_OVER: f64 = 0.05;
+
+/// `overFrontHair`: a head ornament drawn over her front hair is pinned on the side of her head, on
+/// hair that turns with it. One drawn behind her front hair sits in her back hair, on a braid, a
+/// bun or a lock, and goes as that hair does.
+fn over_front_hair(playback: &Playback, index: usize, host: usize, samples: &[Footprint], image: &impl Fn(usize) -> Option<Art>) -> bool {
+    let layers = &playback.layers;
+    let source = &layers[index];
+    source.role == "headwear"
+        && layers[host].role == "back-hair"
+        && !samples.is_empty()
+        && layers.iter().enumerate().any(|(c, candidate)| {
+            candidate.role == "front-hair" && candidate.z < source.z && image(c).is_some_and(|art| coverage(samples, candidate, &art) >= COIFFURE_OVER)
+        })
+}
+
+/// `RigNeckwearBridge.bind`: a necklace drawn across the foot of her neck, lying on her one neck
+/// above and her one top below over enough of it, held at each where it lies on them.
+fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>) -> Option<(Hold, Hold)> {
+    let layers = &playback.layers;
+    let source = &layers[index];
+    let neck_bottom = playback.anchors.neck_bottom as f64;
+    playback.anchors.neck_top?;
+    if source.role != "neckwear" || source.y as f64 >= neck_bottom || (source.y + source.h) as f64 <= neck_bottom {
+        return None;
+    }
+    let samples = footprint(source, image(index).as_ref());
+    let (upper, lower): (Vec<Footprint>, Vec<Footprint>) = samples.iter().partition(|s| s.1 < neck_bottom);
+    if upper.len() < 8 || lower.len() < 8 {
+        return None;
+    }
+    let held_by = |points: &[Footprint], role: &str| -> Option<Hold> {
+        let candidates: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].role == role && layers[i].drawable()).collect();
+        let [host] = candidates[..] else { return None };
+        let art = image(host)?;
+        let contact: Vec<Footprint> = points.iter().copied().filter(|p| coverage(&[*p], &layers[host], &art) >= 0.8).collect();
+        if contact.len() < 8 || (contact.len() as f64) < points.len() as f64 * 0.25 {
+            return None;
+        }
+        Some(Hold { host, anchor: centroid(&contact)?, coiffure: false })
+    };
+    Some((held_by(&upper, "neck")?, held_by(&lower, "topwear")?))
+}
+
+/// `shareEarringHosts`: one earring drawn as several touching layers hangs from one ear. Every
+/// piece is held where the piece on the ear is (else the largest), so a turning head never pulls
+/// them apart.
+fn share_earring_hosts(playback: &Playback, held: &mut [(usize, Held)]) {
+    let layers = &playback.layers;
+    let earrings: Vec<usize> = (0..held.len()).filter(|&k| layers[held[k].0].role == "earwear" && matches!(held[k].1, Held::Rigid(_))).collect();
+    let touches = |a: &Layer, b: &Layer| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    let hold_of = |h: &Held| match h {
+        Held::Rigid(hold) => *hold,
+        Held::Bridge { upper, .. } => *upper,
+    };
+    let mut placed = Vec::new();
+    for &earring in &earrings {
+        if placed.contains(&earring) {
+            continue;
+        }
+        let mut group = vec![earring];
+        let mut i = 0;
+        while i < group.len() {
+            for &other in &earrings {
+                if !group.contains(&other) && touches(&layers[held[group[i]].0], &layers[held[other].0]) {
+                    group.push(other);
+                }
+            }
+            i += 1;
+        }
+        placed.extend(&group);
+        if group.len() < 2 {
+            continue;
+        }
+        let area = |k: usize| layers[held[k].0].w * layers[held[k].0].h;
+        let lead = group.iter().copied().find(|&k| layers[hold_of(&held[k].1).host].role == "ears").unwrap_or_else(|| {
+            group[1..].iter().fold(group[0], |lead, &k| if area(k) > area(lead) { k } else { lead })
+        });
+        let shared = held[lead].1;
+        for &k in &group {
+            held[k].1 = shared;
+        }
+    }
+}
+
+/// `shareHatAnchor`: a hat drawn in several layers (its crown, its brim's front, its band) is one
+/// rigid thing. Each piece held at its own point on the hair under it goes as the hair bends there,
+/// and the pieces part along their seam, so pieces that overlap ride the largest one's anchor. One
+/// that swings on its own (a ribbon) keeps its own.
+fn share_hat_anchor(playback: &Playback, held: &mut [(usize, Held)], image: &impl Fn(usize) -> Option<Art>) {
+    let layers = &playback.layers;
+    let face_height = playback.anchors.face.height() as f64;
+    // `bindHangingPhysics`, as `Earwear` binds it from the same drawing once her mesh is built.
+    let swings = |k: usize| {
+        let index = held[k].0;
+        let layer = &layers[index];
+        let separate = playback.part_profile.as_ref().is_some_and(|p| p.parts.iter().any(|p| p.separate && p.layer.as_deref() == Some(layer.name.as_str())));
+        let from = image(index).filter(|_| separate).and_then(|art| crate::earwear::ornament_hang_start(layer, art.width, art.height, |x, y| art.pixels[(y * art.width + x) * 4 + 3]));
+        from.is_some_and(|from| (layer.y + layer.h) as f64 - from[1] > face_height * 0.05)
+    };
+    let pieces: Vec<usize> = (0..held.len())
+        .filter(|&k| {
+            let layer = &layers[held[k].0];
+            layer.group.as_deref() == Some("head") && layer.role == "headwear" && matches!(held[k].1, Held::Rigid(_)) && !swings(k)
+        })
+        .collect();
+    let touches = |a: &Layer, b: &Layer| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    let mut placed = Vec::new();
+    for &piece in &pieces {
+        if placed.contains(&piece) {
+            continue;
+        }
+        let mut group = vec![piece];
+        let mut i = 0;
+        while i < group.len() {
+            for &other in &pieces {
+                if !group.contains(&other) && touches(&layers[held[group[i]].0], &layers[held[other].0]) {
+                    group.push(other);
+                }
+            }
+            i += 1;
+        }
+        placed.extend(&group);
+        if group.len() < 2 {
+            continue;
+        }
+        let area = |k: usize| layers[held[k].0].w * layers[held[k].0].h;
+        let lead = group[1..].iter().fold(group[0], |lead, &k| if area(k) > area(lead) { k } else { lead });
+        let shared = held[lead].1;
+        let host_of = |h: &Held| if let Held::Rigid(hold) = h { Some(hold.host) } else { None };
+        for &k in &group {
+            if host_of(&held[k].1) == host_of(&shared) {
+                held[k].1 = shared;
+            }
+        }
+    }
+}
+
+/// A keyed accessory's own turn, less what its host's key already carries it by at its anchor
+/// (`RigTurnKeyforms.AttachmentTurn`).
+#[derive(Debug, Clone)]
+struct Turn {
+    own: Bound,
+    host: Option<Bound>,
+    anchor: [f64; 2],
+}
+
+impl Turn {
+    /// `hostKeyMove`: how far the host's key moves the anchor, and how far it turns there.
+    fn host_move(&self, amount: f64, nod: f64) -> [f64; 4] {
+        let Some(host) = &self.host else { return [0.0, 0.0, 1.0, 0.0] };
+        let origin = keyform::offset(host, 0, amount, nod);
+        let across = keyform::offset(host, 1, amount, nod);
+        let (dx, dy) = (1.0 + across[0] - origin[0], across[1] - origin[1]);
+        let length = dx.hypot(dy);
+        if length > 1e-6 { [origin[0], origin[1], dx / length, dy / length] } else { [origin[0], origin[1], 1.0, 0.0] }
+    }
+
+    /// `undoHostKey`: the rigid carry brings the host's key at the anchor; its own key already
+    /// holds where it goes, so that is taken back off once.
+    fn undo(&self, [mx, my, c, s]: [f64; 4], x: f64, y: f64) -> [f64; 2] {
+        let (rx, ry) = (x - self.anchor[0] - mx, y - self.anchor[1] - my);
+        [self.anchor[0] + rx * c + ry * s, self.anchor[1] - rx * s + ry * c]
+    }
+}
+
+#[derive(Debug, Clone)]
+enum Carry {
+    Rigid { anchor: [f64; 2], at: [Sample; 2], coiffure: bool },
+    Bridge { upper: ([f64; 2], [Sample; 2]), lower: ([f64; 2], [Sample; 2]), weights: Vec<f32> },
+}
+
+/// One accessory held this way, bound to its hosts' meshes.
+#[derive(Debug, Clone)]
+pub(crate) struct Attachment {
+    layer: usize,
+    carry: Carry,
+    turn: Option<Turn>,
+}
+
+impl Attachment {
+    /// Its layer, and the one layer it is held rigid on (a bridge has two).
+    pub(crate) fn layer(&self) -> usize {
+        self.layer
+    }
+
+    /// Whether it turns by keys of its own as drawn (`attachmentTurn`).
+    pub(crate) fn turned(&self) -> bool {
+        self.turn.is_some()
+    }
+
+    /// Every accessory read at load (`playback.attachments`), bound to its host's triangles, with
+    /// its own turn as drawn unless `swings` (a hanging earring rides its swing, not a key).
+    pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, swings: impl Fn(usize) -> bool) -> Vec<Attachment> {
+        let at = |hold: &Hold| -> Option<([f64; 2], [Sample; 2])> {
+            let span = &mesh.spans[hold.host];
+            let triangles = &mesh.indices[span.start as usize..span.end as usize];
+            let [x, y] = hold.anchor;
+            // A pixel across on the anchor's own triangle (`RigAttachmentMesh.offset`): located on
+            // its own, it can fall in the next cell over, and the carry takes the turn of a seam.
+            let origin = contact::locate(&mesh.rest, triangles, [x, y])?;
+            let across = origin.offset(&mesh.rest, [1.0, 0.0])?;
+            Some((hold.anchor, [origin, across]))
+        };
+        playback
+            .attachments
+            .iter()
+            .filter_map(|(layer, held)| {
+                let range = mesh.ranges[*layer].clone()?;
+                let rest = &mesh.rest[range];
+                let (carry, carrier) = match held {
+                    Held::Rigid(hold) => {
+                        let (anchor, at) = at(hold)?;
+                        (Carry::Rigid { anchor, at, coiffure: hold.coiffure }, *hold)
+                    }
+                    Held::Bridge { upper, lower } => {
+                        let a = &playback.anchors;
+                        let (top, bottom) = (a.neck_top? as f64, a.neck_bottom as f64);
+                        let span = (playback.layers[*layer].h as f64 * 0.35).min((bottom - top) * 0.5).max(1.0);
+                        let weights = rest.iter().map(|p| crate::shell::smooth((p[1] as f64 - (bottom - span / 2.0)) / span) as f32).collect();
+                        (Carry::Bridge { upper: at(upper)?, lower: at(lower)?, weights }, *upper)
+                    }
+                };
+                let turn = playback.turn_keyforms.as_ref().filter(|_| !swings(*layer)).and_then(|keys| {
+                    let own = keyform::bind_part(keys, &playback.layers[*layer], rest)?;
+                    let [x, y] = carrier.anchor;
+                    let host = keyform::bind_part(keys, &playback.layers[carrier.host], &[[x as f32, y as f32], [(x + 1.0) as f32, y as f32]]);
+                    Some(Turn { own, host, anchor: carrier.anchor })
+                });
+                Some(Attachment { layer: *layer, carry, turn })
+            })
+            .collect()
+    }
+
+    /// Sets the accessory in `positions` where its hosts there have gone this frame, by her head's
+    /// `turn`; `keyed`, by its keys' shares of her turn and nod.
+    /// `lean`: a standing figure leaning toward you or away, who shows what she carries nearer or
+    /// further: held rigid, it takes its host's size there, about the point it is held at
+    /// (`leanAnime25DAttachment`).
+    pub(crate) fn apply(&self, mesh: &Mesh, positions: &mut [[f32; 2]], turn: &HeadTurn, keyed: bool, lean: Option<&crate::figure::Body>) {
+        let (amount, nod) = (turn.amount, turn.nod_amount);
+        let Some(range) = mesh.ranges[self.layer].clone() else { return };
+        // `transform`: the host's surface at the anchor carries its rotation, never its stretch.
+        let carried = |anchor: [f64; 2], at: &[Sample; 2], positions: &[[f32; 2]]| {
+            let (o, t) = (at[0].carried(&mesh.rest, positions), at[1].carried(&mesh.rest, positions));
+            let (dx, dy) = (t[0] - o[0], t[1] - o[1]);
+            let length = dx.hypot(dy);
+            let (c, s) = if length > 1e-6 { (dx / length, dy / length) } else { (1.0, 0.0) };
+            let grown = lean.and_then(|b| b.lean_scale(self.layer, anchor)).unwrap_or(1.0);
+            let (c, s) = (c * grown, s * grown);
+            move |p: [f64; 2]| {
+                let (x, y) = (p[0] - anchor[0], p[1] - anchor[1]);
+                [o[0] + x * c - y * s, o[1] + x * s + y * c]
+            }
+        };
+        let host_move = self.turn.as_ref().map(|t| t.host_move(amount, nod));
+        match &self.carry {
+            Carry::Rigid { anchor, at, coiffure } => {
+                let m = carried(*anchor, at, positions);
+                // `carryWithCoiffure`: below the widest of her skull her back hair stays behind her
+                // outline as her head turns, and would leave an ornament on her head's side where
+                // it was. It goes across as the hair on her head's side does; her back hair still
+                // carries its sway and its nod. A keyed head's ornament takes its own keys.
+                let across = if *coiffure && !keyed && turn.moves(View::Full) && turn.sine() != 0.0 {
+                    let (side, rear) = (turn.offset(View::Full, *anchor, Surface::FrontHair, 0.0, 1.0), turn.offset(View::Full, *anchor, Surface::BackHair, 0.0, 1.0));
+                    [side[0] - rear[0], side[1] - rear[1]]
+                } else {
+                    [0.0, 0.0]
+                };
+                for (v, i) in range.enumerate() {
+                    let r = mesh.rest[i];
+                    let mut p = [r[0] as f64, r[1] as f64];
+                    if let (Some(turn), Some(moved)) = (&self.turn, host_move) {
+                        let o = keyform::offset(&turn.own, v, amount, nod);
+                        p = turn.undo(moved, p[0] + o[0], p[1] + o[1]);
+                    }
+                    let q = m(p);
+                    positions[i] = [(q[0] + across[0]) as f32, (q[1] + across[1]) as f32];
+                }
+            }
+            Carry::Bridge { upper, lower, weights } => {
+                let (a, b) = (carried(upper.0, &upper.1, positions), carried(lower.0, &lower.1, positions));
+                for (v, i) in range.enumerate() {
+                    let r = mesh.rest[i];
+                    let (x, y, w) = (r[0] as f64, r[1] as f64, weights[v] as f64);
+                    let (mut keyed, mut above) = ([0.0, 0.0], [x, y]);
+                    if let (Some(turn), Some(moved)) = (&self.turn, host_move) {
+                        keyed = keyform::offset(&turn.own, v, amount, nod);
+                        above = turn.undo(moved, x, y);
+                    }
+                    let (p, q) = (a(above), b([x, y]));
+                    positions[i] = [(p[0] * (1.0 - w) + q[0] * w + keyed[0]) as f32, (p[1] * (1.0 - w) + q[1] * w + keyed[1]) as f32];
+                }
+            }
+        }
+    }
+}

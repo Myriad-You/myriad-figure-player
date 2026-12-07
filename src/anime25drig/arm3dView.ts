@@ -509,11 +509,18 @@ export class Arm3DView {
     const gl = this.gl
     const p = this.handProgram
     const d = bound.shape
-    const hand = arm3DHandMesh(d, pose, bound.palm)
+    // How far between gestures, eased out over the last of the way: dropped at once as the arm arrives, the palm and
+    // the picture would jump back in a frame wherever the hand was not yet its drawing.
+    const between = smoothstep(0, 0.3, frame.switching ?? 0)
+    // (A bust's palm only: a standing figure's is laid on its lead gesture's hand, not on this one's.)
+    const hand = arm3DHandMesh(d, pose, bound.palm, between > 0 && !d.restHand ? bound.drawnHand : undefined, between)
     const wrist = arm3DWristMesh(d, pose, frame.hanging)
     const n = hand.pos.length / 3
     const fits = bound.handPic.length === n * 2
-    const wristFits = bound.wristPic.length === wrist.pos.length / 3 * 2 && bound.wristHangPic.length === bound.wristPic.length
+    // Each picture of the wrist as far as it was made for this wrist: a forearm modelled bare raised but not hanging
+    // (or the other way) has a wrist of other rings in each, and the one that fits is still the drawn skin.
+    const wristFits = bound.wristPic.length === wrist.pos.length / 3 * 2
+    const wristHangs = bound.wristHangPic.length === wrist.pos.length / 3 * 2
     const hangs = fits && bound.handHangPic?.length === n * 2
     gl.useProgram(p.program)
     setArm3DPlacing(p, frame, px)
@@ -540,6 +547,9 @@ export class Arm3DView {
     gl.activeTexture(gl.TEXTURE0)
     p.set1f('uExact', handExactness(bound.drawnHand, pose.hand, px, 1, 4))
     p.set1f('uNear', handExactness(bound.drawnHand, pose.hand, px, 2, 12))
+    // Between gestures, how far the hand has gone from its picture's: over a wider span than uNear, so the picture
+    // goes over a few frames, not all at once as the hand starts to move.
+    setUnworn(p, between > 0 ? (1 - handExactness(bound.drawnHand, pose.hand, px, 2, 40)) * between : 0)
     p.setv('uLit', 3, d.skin.map((c) => c / 255))
     p.setv('uShade', 3, d.shade.map((c) => c / 255 * 0.97))
     p.setv('uWristTone', 3, bound.wristTone)
@@ -550,7 +560,7 @@ export class Arm3DView {
     p.set1f('uAlpha', 1)
     // The drawings line a hand thinly, in a warm shade of the skin: a full dark line makes each finger a tube.
     const skinLine = line.map((c, i) => c * 0.35 + d.shade[i] / 255 * 0.55)
-    sendPart(own.wrist, wrist, wristFits ? bound.wristPic : null, wristFits ? bound.wristWt : null, wristFits ? bound.wristHangPic : null, wristFits ? bound.wristHangWt : null)
+    sendPart(own.wrist, wrist, wristFits ? bound.wristPic : null, wristFits ? bound.wristWt : null, wristHangs ? bound.wristHangPic : null, wristHangs ? bound.wristHangWt : null)
     sendPart(own.hand, hand, fits ? bound.handPic : null, fits ? bound.handWt : null, hangs ? bound.handHangPic! : null, hangs ? bound.handHangWt! : null)
     gl.enable(gl.CULL_FACE)
     gl.cullFace(gl.FRONT)
@@ -707,4 +717,16 @@ function sendPart(mesh: Arm3DGpuMesh, m: Arm3DMesh, pic: Float32Array | null, wt
   if (m.face) mesh.sendKept('face', m.face)
   else mesh.send('face', null, k)
   mesh.indicesKept(m.idx)
+}
+
+/**
+ * Each hand program's `uUnworn` as last set (0, a uniform's start, until set): set only when it changes, so a
+ * figure that never goes from one gesture to another issues exactly the calls it always did.
+ */
+const unwornSet = new WeakMap<Arm3DProgram, number>()
+
+function setUnworn(p: Arm3DProgram, unworn: number): void {
+  if ((unwornSet.get(p) ?? 0) === unworn) return
+  p.set1f('uUnworn', unworn)
+  unwornSet.set(p, unworn)
 }

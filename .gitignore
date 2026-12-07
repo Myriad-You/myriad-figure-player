@@ -2,3 +2,7 @@ node_modules
 test-results/
 dist/
 *.tgz
+rust/target/
+.build/
+.swiftpm/
+Package.resolved

@@ -1036,3 +1036,53 @@ test('a bust\'s gestures of one side are no wider in the forearm than the sleeve
   assert.deepEqual(arm3DOneSleeve([of([20, 25, 13])])[0].radius, [10, 10, 10, 20, 25, 13])
   assert.deepEqual(arm3DOneSleeve([of([20, 25, 13]), of([10, 10, 10])]).map((m) => m.radius.slice(3)), [[20, 25, 13], [10, 10, 10]])
 })
+
+test('let go, a bust\'s hand is set down over about a second, not dropped', () => {
+  const motion = new Arm3DMotion(shape, false)
+  motion.wanted = true
+  let t = run(motion, 0, 2)
+  motion.wanted = false
+  t = run(motion, t, 0.3)
+  assert.ok(motion.progress > 0.5, `${motion.progress.toFixed(2)} of the way up 0.3 s after letting go`)
+  run(motion, t, 0.8)
+  assert.ok(motion.progress < 0.01)
+})
+
+test('let go on its way up, a bust\'s hand carries on up a moment before it turns down', () => {
+  const motion = new Arm3DMotion(shape, false)
+  motion.wanted = true
+  let t = run(motion, 0, 0.1)
+  const at = motion.progress
+  motion.wanted = false
+  t = run(motion, t, 1 / 30)
+  assert.ok(motion.progress > at, `${motion.progress.toFixed(3)} after letting go at ${at.toFixed(3)}`)
+  run(motion, t, 1.2)
+  assert.ok(motion.progress < 0.01)
+})
+
+test('a bust\'s hand comes up before the body, not swung out past where it is raised to and back', () => {
+  // (Out is the picture's right here, where a bust's portrait is cut off: a hand swung out there came in from its edge.)
+  const motion = new Arm3DMotion(shape, false, 0, false, undefined, 1)
+  const anchor = shape.rest.s
+  const hanging = motion.keyPose(0, anchor).w
+  const raised = motion.keyPose(1, anchor).w
+  motion.wanted = true
+  let t = 0
+  let inside = false
+  let out = -Infinity
+  let past = -Infinity
+  let front = 0
+  // Up to where it arrives (held, it drifts a little about there).
+  for (let i = 0; i < 120 && motion.progress < 0.99; i += 1) {
+    t = run(motion, t, 1 / 60)
+    const w = motion.pose(anchor).w
+    // Never out past either end; once in from where it is raised to, not out past it again.
+    past = Math.max(past, w[0] - Math.max(hanging[0], raised[0]))
+    if (inside) out = Math.max(out, w[0] - raised[0])
+    inside ||= w[0] < raised[0]
+    front = Math.max(front, w[2] - anchor[2])
+  }
+  assert.ok(past <= 1, `${past.toFixed(1)} px out past where it hangs`)
+  assert.ok(inside && out < 8, `${out.toFixed(1)} px out past where it is raised to`)
+  assert.ok(front > 50, `${front.toFixed(1)} toward the viewer`)
+})

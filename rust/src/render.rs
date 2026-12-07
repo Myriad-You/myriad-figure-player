@@ -1,0 +1,856 @@
+//! Drawing her with wgpu: one vertex and index buffer for every layer, the eye mask pass, then
+//! the colour pass, aspect-fit and centred in the target. The target is whatever the caller
+//! gives: the headset's SurfaceEntity, or a texture read back to a file.
+
+use wgpu::util::DeviceExt;
+
+use std::collections::{HashMap, HashSet};
+
+use crate::arm3d::view::{DEPTH, STENCIL, View as ArmView};
+use crate::stage::Pose;
+use crate::mesh::{Mesh, Vertex};
+use crate::mouth::MouthTexture;
+use crate::package::{Rig, RigError, Side, half};
+
+const LAYER_SLOTS: usize = 512;
+
+/// The atlas is RGBA bytes as the Mac uploads them (`rgba8Unorm`, not sRGB): she blends in gamma
+/// space as she does on the web and the Mac. The target should be non-sRGB too.
+pub const ATLAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// How much of a bust's height fades out at its lower edge: the Mac's 40 of 341 points.
+const BUST_FADE: f32 = 0.12;
+
+pub struct Renderer {
+    color: wgpu::RenderPipeline,
+    mask: wgpu::RenderPipeline,
+    sticker: wgpu::RenderPipeline,
+    /// Her line colour, which the thinking sticker is drawn in.
+    ink: [f32; 3],
+    /// Her crying eyes, left and right: each one's layer and place in the atlas.
+    crying: [Option<(usize, [f32; 4])>; 2],
+    frame: wgpu::Buffer,
+    layers: wgpu::Buffer,
+    tints: wgpu::Buffer,
+    shared: wgpu::BindGroup,
+    mask_layout: wgpu::BindGroupLayout,
+    mask_target: Option<MaskTarget>,
+    positions: wgpu::Buffer,
+    vertex_count: usize,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+    /// Each layer's run of `indices`, and where the face's begins.
+    spans: Vec<std::ops::Range<u32>>,
+    /// Her neck is drawn through her collar's opening (`Mesh::clip`): the layers one by one.
+    clipped: bool,
+    face: Option<u32>,
+    /// Her face's layer, the back hair's redrawn over it within her face's silhouette, and the
+    /// band it fades through with the back hair's place in the atlas (`RigCrownOcclusion`).
+    crown: Option<(usize, usize, [f32; 4])>,
+    /// Her neck drawn over her open top, fading into its skin (`RigNeckSurface`), as the frame
+    /// carries it: its band and contour's span, its place in the atlas, its layer (−1 for none),
+    /// and the contour's 16 columns.
+    neck: [f32; 44],
+    mask_indices: Option<(wgpu::Buffer, u32)>,
+    canvas: [f32; 2],
+    /// A bust (no ground to stand on) fades out at its lower edge.
+    fade_bottom: bool,
+    /// The atlas, its mip levels, and which painting of her mouth is in it.
+    atlas: wgpu::Texture,
+    levels: u32,
+    mouth: Option<u64>,
+    /// A layer drawn with a picture of its own (`own_fs`), and what binds that picture by its layer
+    /// and picture.
+    own: wgpu::RenderPipeline,
+    own_layout: wgpu::BindGroupLayout,
+    own_sampler: wgpu::Sampler,
+    owned: HashMap<(usize, u64), wgpu::BindGroup>,
+    /// Each layer's place in the atlas.
+    rects: Vec<[f32; 4]>,
+    /// Her layers drawn again where the stencil marks a modelled arm's upper arm, those with
+    /// pictures of their own likewise, those drawn anywhere while the stencil is on, and a cloth
+    /// marking the stencil where it is drawn.
+    front: wgpu::RenderPipeline,
+    front_own: wgpu::RenderPipeline,
+    free_own: wgpu::RenderPipeline,
+    mark_own: wgpu::RenderPipeline,
+    /// The modelled gesture arms, and the stencil they mark on her frame.
+    arm: ArmView,
+    stencil: Option<((u32, u32), wgpu::TextureView)>,
+    /// How far she is lifted for glasses that add light to the room (`glowed`): 0 not at all.
+    glow: f32,
+}
+
+struct MaskTarget {
+    size: (u32, u32),
+    view: wgpu::TextureView,
+    group: wgpu::BindGroup,
+}
+
+impl Renderer {
+    /// Limits the rig's atlas asks of the device: as large as the adapter allows, up to 8192.
+    pub fn limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
+        let mut limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        limits.max_texture_dimension_2d = adapter.limits().max_texture_dimension_2d.min(crate::package::ATLAS_MAX_SIDE);
+        limits
+    }
+
+    /// Draws `rig` with `mesh` (`Mesh::build` of its playback).
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, rig: &Rig, mesh: &Mesh) -> Result<Renderer, RigError> {
+        let playback = &rig.playback;
+        if playback.layers.len() > LAYER_SLOTS {
+            return Err(RigError("rig layer count invalid"));
+        }
+        let atlas = &rig.atlas;
+        if atlas.width.max(atlas.height) > device.limits().max_texture_dimension_2d {
+            return Err(RigError("rig atlas larger than this GPU takes"));
+        }
+
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("rig atlas"),
+            size: wgpu::Extent3d { width: atlas.width, height: atlas.height, depth_or_array_layers: 1 },
+            mip_level_count: atlas.levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: ATLAS_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (level, pixels) in atlas.levels.iter().enumerate() {
+            let (width, height) = atlas.level_size(level);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                pixels,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
+                wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            );
+        }
+        let atlas_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        // The atlas keeps an 8 px gutter, so sampling stays above the second level.
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("rig atlas"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            lod_max_clamp: 1.5,
+            ..Default::default()
+        });
+
+        let frame = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rig frame"),
+            size: 352,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layers = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rig layers"),
+            size: (2 * LAYER_SLOTS * 16) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let tints = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rig tints"),
+            size: (LAYER_SLOTS * 16) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&tints, 0, bytemuck::cast_slice(&[[1.0f32; 4]; LAYER_SLOTS]));
+
+        let visible = wgpu::ShaderStages::VERTEX_FRAGMENT;
+        let shared_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rig shared"),
+            entries: &[
+                uniform_entry(0, visible),
+                uniform_entry(1, wgpu::ShaderStages::FRAGMENT),
+                texture_entry(2, true),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                uniform_entry(4, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
+        let mask_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rig eye mask"),
+            entries: &[texture_entry(0, false)],
+        });
+        let shared = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rig shared"),
+            layout: &shared_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: layers.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&atlas_view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry { binding: 4, resource: tints.as_entire_binding() },
+            ],
+        });
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("rig"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("rig.wgsl").into()),
+        });
+        // Positions change every frame; where each vertex samples and its layer do not.
+        let position_layout = wgpu::VertexBufferLayout {
+            array_stride: 8,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x2],
+        };
+        let vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![1 => Float32x2, 2 => Uint32],
+        };
+        let pipeline = |layouts: &[Option<&wgpu::BindGroupLayout>], entry: &str, format: wgpu::TextureFormat, blend: wgpu::BlendState, write: wgpu::ColorWrites, depth_stencil: Option<wgpu::DepthStencilState>| {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(entry),
+                bind_group_layouts: layouts,
+                ..Default::default()
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(position_layout.clone()), Some(vertex_layout.clone())],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(blend), write_mask: write })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let color = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "color_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None);
+        let own_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rig own picture"),
+            entries: &[
+                texture_entry(0, true),
+                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
+        let own = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "own_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None);
+        // Only where a modelled arm's upper arm is marked (`gl.EQUAL, ARM3D_STENCIL`); anywhere;
+        // marking it.
+        let stencil = |compare: wgpu::CompareFunction, pass_op: wgpu::StencilOperation, write_mask: u32| {
+            let face = wgpu::StencilFaceState { compare, fail_op: wgpu::StencilOperation::Keep, depth_fail_op: wgpu::StencilOperation::Keep, pass_op };
+            Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState { front: face, back: face, read_mask: STENCIL, write_mask },
+                bias: Default::default(),
+            })
+        };
+        let marked = || stencil(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Keep, 0);
+        let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+        let all = wgpu::ColorWrites::ALL;
+        let with_own = [Some(&shared_layout), Some(&mask_layout), Some(&own_layout)];
+        let front = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "color_fs", format, over, all, marked());
+        let front_own = pipeline(&with_own, "own_fs", format, over, all, marked());
+        let free_own = pipeline(&with_own, "own_fs", format, over, all, stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0));
+        let mark_own = pipeline(&with_own, "own_mark_fs", format, over, wgpu::ColorWrites::empty(), stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Replace, STENCIL));
+        // Left eye in red, right in green, each over itself only; her face's silhouette in blue.
+        let per_channel = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrc, operation: wgpu::BlendOperation::Add };
+        let mask = pipeline(
+            &[Some(&shared_layout)],
+            "mask_fs",
+            MASK_FORMAT,
+            wgpu::BlendState { color: per_channel, alpha: per_channel },
+            wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE,
+            None,
+        );
+
+        let sticker = {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("sticker"),
+                bind_group_layouts: &[Some(&shared_layout)],
+                ..Default::default()
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("sticker"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("sticker_vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("sticker_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+
+        let positions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("rig positions"),
+            contents: bytemuck::cast_slice(&mesh.rest),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("rig vertices"),
+            contents: bytemuck::cast_slice(&mesh.vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("rig indices"),
+            contents: bytemuck::cast_slice(&mesh.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let mask_indices = (!mesh.mask_indices.is_empty()).then(|| {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("rig eye whites"),
+                contents: bytemuck::cast_slice(&mesh.mask_indices),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            (buffer, mesh.mask_indices.len() as u32)
+        });
+        let canvas = [playback.pixel_canvas.width, playback.pixel_canvas.height];
+        // Through her front collar her neck is drawn only in its opening.
+        let mut spans = mesh.spans.clone();
+        if let Some(clip) = &mesh.clip {
+            spans[clip.layer] = clip.indices.clone();
+        }
+        let face = playback.layers.iter().position(|l| l.role == "face").map(|i| spans[i].start);
+        Ok(Renderer {
+            atlas: texture.clone(),
+            levels: atlas.levels.len() as u32,
+            mouth: None,
+            own,
+            own_layout,
+            own_sampler: device.create_sampler(&wgpu::SamplerDescriptor { label: Some("rig own picture"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
+            owned: HashMap::new(),
+            rects: playback.layers.iter().map(|l| [l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h]).collect(),
+            front,
+            front_own,
+            free_own,
+            mark_own,
+            arm: ArmView::new(device, format),
+            stencil: None,
+            glow: 0.0,
+            color,
+            mask,
+            sticker,
+            ink: ink(rig),
+            crying: [Side::Left, Side::Right].map(|side| {
+                playback.layers.iter().position(|l| l.fade.as_deref() == Some("eyeCry") && l.side() == Some(side)).map(|i| {
+                    let r = &playback.layers[i].atlas;
+                    (i, [r.x, r.y, r.w, r.h])
+                })
+            }),
+            frame,
+            layers,
+            tints,
+            shared,
+            mask_layout,
+            mask_target: None,
+            positions,
+            vertex_count: mesh.rest.len(),
+            vertices,
+            indices,
+            index_count: mesh.indices.len() as u32,
+            clipped: mesh.clip.is_some(),
+            spans,
+            face,
+            crown: playback.crown.map(|c| {
+                let r = &playback.layers[c.back].atlas;
+                (c.face, c.back, [c.band.start as f32, c.band.end as f32, r.y, r.h])
+            }),
+            mask_indices,
+            canvas,
+            fade_bottom: playback.anchors.ground_y.is_none(),
+            neck: {
+                let mut neck = [0f32; 44];
+                neck[8] = -1.0;
+                if let Some(n) = playback.neck.as_ref().filter(|n| n.neck < LAYER_SLOTS) {
+                    let r = playback.layers[n.neck].atlas;
+                    let c = &n.contour;
+                    neck[..4].copy_from_slice(&[n.fade_start as f32, n.fade_end as f32, c.left as f32, c.right as f32]);
+                    neck[4..8].copy_from_slice(&[r.x, r.y, r.w, r.h]);
+                    neck[8] = n.neck as f32;
+                    neck[12..].copy_from_slice(&c.bands);
+                }
+                neck
+            },
+        })
+    }
+
+    /// Draws `pose` with every vertex at `positions` (as many as the mesh has) into `target`
+    /// (`size` pixels), cleared to transparent first.
+    /// Her painted mouth into its block of the atlas, on every level.
+    fn paint_mouth(&mut self, queue: &wgpu::Queue, mouth: &MouthTexture) {
+        let [x, y, w, h] = mouth.block;
+        if mouth.pixels.len() != (w * h * 4) as usize {
+            return;
+        }
+        let mut pixels = mouth.pixels.as_ref().clone();
+        for level in 0..self.levels {
+            let (lw, lh) = (w >> level, h >> level);
+            if lw == 0 || lh == 0 {
+                break;
+            }
+            if level > 0 {
+                pixels = half(&pixels, w >> (level - 1), h >> (level - 1));
+            }
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &self.atlas, mip_level: level, origin: wgpu::Origin3d { x: x >> level, y: y >> level, z: 0 }, aspect: wgpu::TextureAspect::All },
+                &pixels,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(lw * 4), rows_per_image: Some(lh) },
+                wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
+            );
+        }
+        self.mouth = Some(mouth.revision);
+    }
+
+    /// Lifts her for glasses that add light to the room, where black is clear and her darks
+    /// faint (`glowed`): `amount` from 0, as she is drawn, to 1.
+    pub fn glow(&mut self, amount: f32) {
+        self.glow = amount.clamp(0.0, 1.0);
+        self.arm.glow = self.glow;
+    }
+
+    pub fn draw(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, size: (u32, u32), pose: &Pose, positions: &[[f32; 2]]) {
+        if size.0 == 0 || size.1 == 0 {
+            return;
+        }
+        if positions.len() == self.vertex_count {
+            queue.write_buffer(&self.positions, 0, bytemuck::cast_slice(positions));
+        }
+        if let Some(mouth) = &pose.mouth
+            && self.mouth != Some(mouth.revision)
+        {
+            self.paint_mouth(queue, mouth);
+        }
+        // Aspect-fit and centred; both passes share it, since the mask is read by pixel.
+        let ratio = (size.0 as f32 / self.canvas[0]).min(size.1 as f32 / self.canvas[1]);
+        let (w, h) = (self.canvas[0] * ratio, self.canvas[1] * ratio);
+        let viewport = ((size.0 as f32 - w) / 2.0, (size.1 as f32 - h) / 2.0, w, h);
+
+        let mut frame = [0f32; 88];
+        frame[..2].copy_from_slice(&self.canvas);
+        // A bust fades out at its lower edge instead of ending in a cut (the Mac's `edgeFade`).
+        if self.fade_bottom {
+            frame[2] = viewport.1 + h;
+            frame[3] = h * BUST_FADE;
+        }
+        frame[4..8].copy_from_slice(&pose.bend);
+        frame[8..12].copy_from_slice(&pose.lift);
+        frame[40..44].copy_from_slice(&pose.pitch);
+        frame[44..].copy_from_slice(&self.neck);
+        if let Some(sticker) = &pose.sticker {
+            frame[12..16].copy_from_slice(&[sticker.at[0], sticker.at[1], sticker.size, sticker.amount]);
+            frame[16..19].copy_from_slice(&self.ink);
+            frame[19] = sticker.phase;
+        }
+        frame[20..22].copy_from_slice(&pose.cry);
+        for (k, crying) in self.crying.iter().enumerate() {
+            frame[22 + k] = crying.map_or(-1.0, |(i, _)| i as f32);
+            frame[24 + 4 * k..28 + 4 * k].copy_from_slice(&crying.map_or([0.0, 0.0, 1.0, 1.0], |(_, r)| r));
+        }
+        let count = pose.layers.len().min(LAYER_SLOTS);
+        // What is seen from behind the face fades from its place as it shows behind it; there too
+        // it fades with its share, gone once its ear is behind her cheek: past her head's outline
+        // nothing covers it, and an earring left there floats off her head (`drawBehindFace`,
+        // 0429e9ba0).
+        let mut states = pose.layers[..count].to_vec();
+        let mut behind = Vec::new();
+        for &(i, b) in pose.behind.iter().filter(|_| self.face.is_some()) {
+            if let Some(state) = states.get_mut(i) {
+                state[0] *= 1.0 - b;
+                if b >= 0.004 && state[0] >= 0.004 {
+                    behind.push((i, [state[0], 0.0, 0.0, 0.0]));
+                }
+            }
+        }
+        // Her face draws its silhouette into the mask, and the back hair is drawn over it, each
+        // as opaque as it is in its place now.
+        let crown = self.crown.filter(|&(face, back, _)| face < count && back < count);
+        if let Some((face, back, band)) = crown {
+            frame[32..36].copy_from_slice(&band);
+            frame[36] = states[face][0];
+            frame[37] = states[back][0];
+        }
+        frame[38] = self.glow;
+        queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&frame));
+        queue.write_buffer(&self.layers, 0, bytemuck::cast_slice(&states));
+        for (i, state) in &behind {
+            queue.write_buffer(&self.layers, ((LAYER_SLOTS + i) * 16) as u64, bytemuck::cast_slice(&[*state]));
+        }
+        let count = pose.tints.len().min(LAYER_SLOTS);
+        queue.write_buffer(&self.tints, 0, bytemuck::cast_slice(&pose.tints[..count]));
+
+        if self.mask_target.as_ref().is_none_or(|m| m.size != size) {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("rig eye mask"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: MASK_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("rig eye mask"),
+                layout: &self.mask_layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }],
+            });
+            self.mask_target = Some(MaskTarget { size, view, group });
+        }
+        // The gesture layers a modelled arm leaves her body bare in, each drawn just after its host
+        // with a picture of its own, not in its own place (`followers`, `ownTexture`).
+        let mut followers: HashMap<usize, Vec<(usize, u64)>> = HashMap::new();
+        let mut follows = HashSet::new();
+        for f in &pose.follow {
+            for (layer, tex) in &f.layers {
+                if *layer >= self.rects.len() || f.host >= self.spans.len() {
+                    continue;
+                }
+                self.own_group(device, queue, *layer, tex, [0.0, 0.0, 1.0, 1.0]);
+                followers.entry(f.host).or_default().push((*layer, tex.id));
+                follows.insert(*layer);
+            }
+        }
+        // A layer a cloth is lifted off, drawn in its place without it.
+        let mut worn: HashMap<usize, u64> = HashMap::new();
+        let count = self.rects.len();
+        for (layer, tex) in pose.worn.iter().filter(|(l, _)| *l < count) {
+            self.own_group(device, queue, *layer, tex, [0.0, 0.0, 1.0, 1.0]);
+            worn.insert(*layer, tex.id);
+        }
+        // The cloths themselves, with their own pictures and vertices.
+        let mut cloths: Vec<Vec<Cloth>> = Vec::new();
+        for draw in &pose.arms {
+            let mut these = Vec::new();
+            for c in draw.cloths.iter().filter(|c| c.host < count) {
+                self.own_group(device, queue, c.host, &c.piece, c.piece_uv);
+                let vertices: Vec<Vertex> = c.uv.iter().map(|uv| Vertex { uv: *uv, layer: c.host as u32 }).collect();
+                let buffer = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
+                let indices = |idx: &[u32]| (!idx.is_empty()).then(|| (buffer("rig cloth indices", bytemuck::cast_slice(idx), wgpu::BufferUsages::INDEX), idx.len() as u32));
+                these.push(Cloth {
+                    group: (c.host, c.piece.id),
+                    positions: buffer("rig cloth", bytemuck::cast_slice(&c.xy), wgpu::BufferUsages::VERTEX),
+                    vertices: buffer("rig cloth", bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
+                    under: indices(&c.under),
+                    front: indices(&c.front),
+                    over: c.over.clone(),
+                });
+            }
+            cloths.push(these);
+        }
+        let mask = self.mask_target.as_ref().unwrap();
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rig") });
+        for (view, masking) in [(&mask.view, true), (target, false)] {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(if masking { "rig eye mask" } else { "rig" }),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
+            pass.set_bind_group(0, &self.shared, &[]);
+            pass.set_vertex_buffer(0, self.positions.slice(..));
+            pass.set_vertex_buffer(1, self.vertices.slice(..));
+            if masking {
+                pass.set_pipeline(&self.mask);
+                if let Some((indices, count)) = &self.mask_indices {
+                    pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..*count, 0, 0..1);
+                }
+                if let Some((face, _, _)) = crown {
+                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(self.spans[face].clone(), 0, 2..3);
+                }
+            } else {
+                pass.set_pipeline(&self.color);
+                pass.set_bind_group(1, &mask.group, &[]);
+                pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                // In layer order, as blending follows primitive order; what shows behind the face is
+                // drawn whole just before it, so the face and all over it cover it
+                // (`drawBehindFace`); her scalp just after it, so all over the face covers that.
+                let face = self.face.filter(|_| !behind.is_empty() || crown.is_some());
+                let around_face = |pass: &mut wgpu::RenderPass, i: usize| {
+                    if follows.contains(&i) {
+                        return;
+                    }
+                    let at_face = face.is_some_and(|f| self.spans[i].start == f);
+                    if at_face {
+                        for (b, _) in &behind {
+                            pass.draw_indexed(self.spans[*b].clone(), 0, 1..2);
+                        }
+                    }
+                    if let Some(id) = worn.get(&i) {
+                        pass.set_pipeline(&self.own);
+                        pass.set_bind_group(2, &self.owned[&(i, *id)], &[]);
+                        pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
+                        pass.set_pipeline(&self.color);
+                    } else {
+                        pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
+                    }
+                    if let Some((_, back, _)) = crown.filter(|_| at_face) {
+                        pass.draw_indexed(self.spans[back].clone(), 0, 2..3);
+                    }
+                    if let Some(after) = followers.get(&i) {
+                        pass.set_pipeline(&self.own);
+                        for (layer, id) in after {
+                            pass.set_bind_group(2, &self.owned[&(*layer, *id)], &[]);
+                            pass.draw_indexed(self.spans[*layer].clone(), 0, 0..1);
+                        }
+                        pass.set_pipeline(&self.color);
+                    }
+                };
+                match (&pose.order, face) {
+                    // Standing, her freer leg's layers come over the other's: layer by layer.
+                    (Some(order), _) => order.iter().for_each(|&i| around_face(&mut pass, i)),
+                    // Her neck through her collar's opening is drawn in its own place, not where
+                    // its triangles sit at the end of the buffer, and not its grid as well.
+                    (None, Some(_)) | (None, None) if self.clipped => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
+                    (None, Some(_)) => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
+                    (None, None) if !follows.is_empty() || !worn.is_empty() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
+                    (None, None) => pass.draw_indexed(0..self.index_count, 0, 0..1),
+                }
+                if pose.sticker.is_some() && pose.arms.is_empty() {
+                    pass.set_pipeline(&self.sticker);
+                    pass.draw(0..6, 0..1);
+                }
+            }
+        }
+        // The modelled gesture arms over her (`drawModelled`), each rendered into its own target and
+        // laid on; then what she draws over its upper arm drawn again there (hair over the shoulder).
+        if !pose.arms.is_empty() {
+            if self.stencil.as_ref().is_none_or(|(s, _)| *s != size) {
+                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("rig arm stencil"),
+                    size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: DEPTH,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                });
+                self.stencil = Some((size, texture.create_view(&Default::default())));
+            }
+            let arm_size = (w.round() as u32, h.round() as u32);
+            let mut base = 0;
+            for (draw, cloths) in pose.arms.iter().zip(&cloths) {
+                let Some(arm) = self.arm.render(device, queue, &mut encoder, draw, arm_size, [viewport.0, viewport.1], &mut base) else { continue };
+                let stencil = &self.stencil.as_ref().unwrap().1;
+                // A pass over her frame, its stencil cleared (`markUpperArm` clears it each time).
+                let begin = |encoder: &mut wgpu::CommandEncoder| {
+                    let mut pass = encoder
+                        .begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("rig arm"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                                view: stencil,
+                                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                                stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
+                            }),
+                            ..Default::default()
+                        })
+                        .forget_lifetime();
+                    pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
+                    pass
+                };
+                let mut pass = begin(&mut encoder);
+                self.arm.composite(device, &mut pass, &arm);
+                if arm.marks.is_some() && !draw.front.is_empty() {
+                    self.arm.mark(device, &mut pass, &arm, true);
+                    self.redraw(&mut pass, &mask.group, &draw.front, &worn);
+                }
+                drop(pass);
+                // The arm's cloth over it: what of it lies under the forearm, but for the forearm and
+                // hand come in front, then what lies over them; and over the cloth, where it is, what
+                // she draws over its layer.
+                if arm.marks.is_none() {
+                    continue;
+                }
+                for c in cloths {
+                    if let Some(under) = &c.under {
+                        let mut pass = begin(&mut encoder);
+                        self.cloth(&mut pass, &mask.group, c, under, &self.mark_own, STENCIL);
+                        self.arm.mark(device, &mut pass, &arm, false);
+                        self.cloth(&mut pass, &mask.group, c, under, &self.front_own, STENCIL);
+                    }
+                    if let Some(front) = &c.front {
+                        let mut pass = begin(&mut encoder);
+                        self.cloth(&mut pass, &mask.group, c, front, &self.free_own, 0);
+                    }
+                    if !c.over.is_empty() {
+                        let mut pass = begin(&mut encoder);
+                        if let Some(under) = &c.under {
+                            self.cloth(&mut pass, &mask.group, c, under, &self.mark_own, STENCIL);
+                        }
+                        self.arm.mark(device, &mut pass, &arm, false);
+                        if let Some(front) = &c.front {
+                            self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
+                        }
+                        self.redraw(&mut pass, &mask.group, &c.over, &worn);
+                    }
+                }
+            }
+            // The thinking sticker stays over all of her.
+            if pose.sticker.is_some() {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("rig sticker"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                    ..Default::default()
+                });
+                pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
+                pass.set_bind_group(0, &self.shared, &[]);
+                pass.set_pipeline(&self.sticker);
+                pass.draw(0..6, 0..1);
+            }
+        }
+        queue.submit([encoder.finish()]);
+    }
+}
+
+/// A cloth lifted off one of her layers, as drawn this frame: its picture's bind group (by layer
+/// and picture), its vertices, what of it lies under the forearm and over it, and what she draws
+/// over its layer.
+struct Cloth {
+    group: (usize, u64),
+    positions: wgpu::Buffer,
+    vertices: wgpu::Buffer,
+    under: Option<(wgpu::Buffer, u32)>,
+    front: Option<(wgpu::Buffer, u32)>,
+    over: std::sync::Arc<Vec<usize>>,
+}
+
+impl Renderer {
+    /// What binds a picture of its own drawn for `layer`, made the first time (`uv`: where the
+    /// layer's picture lies in it).
+    fn own_group(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layer: usize, tex: &crate::arm3d::picture::Tex, uv: [f32; 4]) {
+        if self.owned.contains_key(&(layer, tex.id)) {
+            return;
+        }
+        let view = self.arm.texture(device, queue, tex);
+        let mut at = self.rects[layer].to_vec();
+        at.extend_from_slice(&uv);
+        let rect = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rig own rect"), contents: bytemuck::cast_slice(&at), usage: wgpu::BufferUsages::UNIFORM });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rig own picture"),
+            layout: &self.own_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.own_sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: rect.as_entire_binding() },
+            ],
+        });
+        self.owned.insert((layer, tex.id), group);
+    }
+
+    /// `redraw`: `layers` again, only where the stencil is marked; those wearing a picture of
+    /// their own in it.
+    fn redraw(&self, pass: &mut wgpu::RenderPass, mask: &wgpu::BindGroup, layers: &[usize], worn: &HashMap<usize, u64>) {
+        pass.set_stencil_reference(STENCIL);
+        pass.set_bind_group(0, &self.shared, &[]);
+        pass.set_bind_group(1, mask, &[]);
+        pass.set_vertex_buffer(0, self.positions.slice(..));
+        pass.set_vertex_buffer(1, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for &i in layers.iter().filter(|&&i| i < self.spans.len()) {
+            match worn.get(&i) {
+                Some(id) => {
+                    pass.set_pipeline(&self.front_own);
+                    pass.set_bind_group(2, &self.owned[&(i, *id)], &[]);
+                }
+                None => pass.set_pipeline(&self.front),
+            }
+            pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
+        }
+    }
+
+    /// A cloth's triangles `indices` with `pipeline`, the stencil's reference `reference`.
+    fn cloth(&self, pass: &mut wgpu::RenderPass, mask: &wgpu::BindGroup, c: &Cloth, indices: &(wgpu::Buffer, u32), pipeline: &wgpu::RenderPipeline, reference: u32) {
+        pass.set_pipeline(pipeline);
+        pass.set_stencil_reference(reference);
+        pass.set_bind_group(0, &self.shared, &[]);
+        pass.set_bind_group(1, mask, &[]);
+        pass.set_bind_group(2, &self.owned[&c.group], &[]);
+        pass.set_vertex_buffer(0, c.positions.slice(..));
+        pass.set_vertex_buffer(1, c.vertices.slice(..));
+        pass.set_index_buffer(indices.0.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..indices.1, 0, 0..1);
+    }
+}
+
+/// Her line colour (`RigSourceEyeBitmap.tint`): the eyelash layer's pixels averaged, the darker
+/// and more opaque the more they count; a deep violet if she has none.
+pub(crate) fn ink(rig: &Rig) -> [f32; 3] {
+    let fallback = [54.0 / 255.0, 47.0 / 255.0, 72.0 / 255.0];
+    let Some(layer) = rig.playback.layers.iter().find(|l| l.role == "eyelash") else { return fallback };
+    let atlas = &rig.atlas;
+    let (w, h) = (atlas.width as f32, atlas.height as f32);
+    let r = &layer.atlas;
+    let x0 = (r.x * w).floor().clamp(0.0, w) as usize;
+    let y0 = (r.y * h).floor().clamp(0.0, h) as usize;
+    let x1 = ((r.x + r.w) * w).ceil().clamp(0.0, w) as usize;
+    let y1 = ((r.y + r.h) * h).ceil().clamp(0.0, h) as usize;
+    let pixels = &atlas.levels[0];
+    let (mut sum, mut total) = ([0f64; 3], 0f64);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = (y * atlas.width as usize + x) * 4;
+            let a = pixels[i + 3] as f64;
+            if a < 24.0 {
+                continue;
+            }
+            // The atlas is premultiplied; the Mac averages straight colour.
+            let c = [0, 1, 2].map(|k| (pixels[i + k] as f64 * 255.0 / a).min(255.0));
+            let dark = 1.0 - (c[0] + c[1] + c[2]) / 3.0 / 255.0;
+            let weight = a * dark * dark;
+            for k in 0..3 {
+                sum[k] += c[k] * weight;
+            }
+            total += weight;
+        }
+    }
+    if total <= 0.001 { fallback } else { sum.map(|v| (v / total / 255.0) as f32) }
+}
+
+fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+        count: None,
+    }
+}
+
+fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}

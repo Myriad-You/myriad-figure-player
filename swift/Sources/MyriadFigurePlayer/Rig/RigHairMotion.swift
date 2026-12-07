@@ -1,0 +1,74 @@
+import Foundation
+
+/// Owns root sampling → particle chains → local deformation → hair surface for one layer.
+/// Current bodyFrames.ts:363–382 steps this after primary pose preparation and before arms/soft-body.
+public struct RigHairMotion: Sendable {
+    public let mesh: RigLayerMesh
+    public private(set) var binding: RigLocalDeformation.Binding
+    public private(set) var springs: [RigHairPhysics.Spring]?
+    public private(set) var surface: RigHairSurface?
+    public private(set) var positions: [SIMD2<Float>]
+    public let rootSamples: [RigAttachmentMesh.Sample]
+
+    public init(mesh: RigLayerMesh, strands: [RigHairPhysics.Strand], physical: Bool, binding: RigLocalDeformation.Binding) throws {
+        guard mesh.rest.count == (mesh.alongStrand?.count ?? mesh.rest.count),
+              mesh.frontHair == binding.secondary.input.frontHair,
+              mesh.frontHairParallaxScale == binding.secondary.input.frontHairParallaxScale,
+              mesh.bangWeights == binding.secondary.input.bangWeights,
+              mesh.springs?.count == binding.secondary.input.springs?.count,
+              mesh.springs == nil || mesh.springs!.count == strands.count,
+              mesh.strandWeights == binding.secondary.input.strandWeights,
+              mesh.alongStrand == binding.secondary.input.alongStrand else { throw FigureError.invalid(String(localized: "rigAsset.error.hairMotionBinding", defaultValue: "头发运动绑定不匹配")) }
+        self.mesh = mesh; self.binding = binding; springs = mesh.springs; positions = mesh.rest
+        if !(springs ?? []).isEmpty {
+            let attachment = try RigAttachmentMesh(rest: mesh.rest,indices: mesh.indices)
+            let minX = Double(mesh.rest.map(\.x).min()!), maxX = Double(mesh.rest.map(\.x).max()!)
+            let minY = Double(mesh.rest.map(\.y).min()!), maxY = Double(mesh.rest.map(\.y).max()!)
+            rootSamples = try strands.map { strand in
+                let x = max(minX,min(maxX,strand.x)), y = max(minY,min(maxY,strand.rootY))
+                guard let sample = attachment.bind(x: x,y: y) else { throw FigureError.invalid(String(localized: "rigAsset.error.hairRootBinding", defaultValue: "发根必须绑定到生成网格")) }
+                return try attachment.offset(sample,dx: strand.x - x,dy: strand.rootY - y)
+            }
+        } else { rootSamples = [] }
+        if physical, ["front-hair","back-hair"].contains(binding.source.role), springs != nil, let along = mesh.alongStrand {
+            surface = try .init(rest: mesh.rest,indices: mesh.indices,along: along,pins: binding.secondary.input.hairlinePinWeights)
+        }
+    }
+    mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { binding.replacePoseCorrections(corrections) }
+    public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { binding.updatePoseCorrections(driver: driver) }
+    public mutating func step(frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>, idle: Bool, time: Double, elapsed: Double) throws {
+        guard frame.expression.phys, springs != nil else { return }
+        for i in rootSamples.indices {
+            let sample = rootSamples[i]; var x = sample.x, y = sample.y
+            for k in 0..<3 {
+                let vertex = sample.indices[k], r = SIMD2(Double(mesh.rest[vertex].x),Double(mesh.rest[vertex].y))
+                let p = RigSecondaryDeformation.deform(r,rest: r,vertex: vertex,binding: binding.secondary,frame: frame)
+                x += (Double(Float(p.x)) - r.x) * sample.weights[k]; y += (Double(Float(p.y)) - r.y) * sample.weights[k]
+            }
+            let c = frame.bodyRotationCosine, s = frame.bodyRotationSine
+            springs![i].supportX = bodyPivot.x + (x - bodyPivot.x) * c - (y - bodyPivot.y) * s - sample.x
+            springs![i].supportY = bodyPivot.y + (x - bodyPivot.x) * s + (y - bodyPivot.y) * c - sample.y
+            if let lift = frame.bodyLift {
+                let p = lift.project(.init(springs![i].supportX + sample.x,springs![i].supportY + sample.y))
+                springs![i].supportX = p.x - sample.x; springs![i].supportY = p.y - sample.y
+            }
+        }
+        // Gravity turns back from the head's tilt in the picture (bodyFrames.ts:414, 9619330da).
+        let tilt = frame.headTilt
+        for i in springs!.indices {
+            springs![i].step(frontHair: mesh.frontHair,idle: idle,faceScale: frame.faceScale,time: time,
+                             frontSoft: frame.expression.fhSoft,rearSoft: frame.expression.soft,tilt: tilt,elapsed: elapsed)
+        }
+        try binding.updateSprings(springs!.map(\.sample))
+    }
+    /// Returns whether the GPU's stored Float32 coordinates actually changed.
+    @discardableResult public mutating func deform(frame: RigLocalDeformation.Frame, layerIndex: Int = 0, softBody: RigSoftBodyMotion? = nil) throws -> Bool {
+        let vertices = mesh.rest.enumerated().map { i,r in
+            if let softBody { return RigLocalDeformation.deform(rest: r,vertex: i,layerIndex: layerIndex,binding: binding,frame: frame,softBody: softBody) }
+            return RigLocalDeformation.deform(rest: r,vertex: i,binding: binding,frame: frame)
+        }
+        var next = vertices.map(\.position)
+        if surface != nil { next = try surface!.constrain(base: vertices.map(\.hairSurfaceBase),candidate: next) }
+        let changed = next != positions; positions = next; return changed
+    }
+}

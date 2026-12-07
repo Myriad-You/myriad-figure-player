@@ -6,7 +6,10 @@ import { JellyVolume } from './jellyVolume'
  * the eyes go wide it dips, swells and bounces back a few times, the プルプル
  * of a hand-rigged eye, and its middle (the pupil) swells more than its rim.
  * A darting gaze only squashes and stretches it a little, keeping its area.
- * None of it is travel: the iris stays where the gaze puts it.
+ * None of it is travel: the iris stays where the gaze puts it. Its main
+ * highlight, when the package lifts it off the iris (`irides-highlight`),
+ * is not stretched with it: it rides up as the iris swells, glints larger and
+ * smaller, and trails a darting gaze a little, as a reflection on a wet surface.
  */
 
 /**
@@ -38,6 +41,15 @@ const GAZE_JELLY: Readonly<JellyTuning> = {
   swayLimit: 0,
 }
 
+/** The highlight trails the gaze: a light, quick spring, a pixel or two at most. */
+const HIGHLIGHT_DRIFT_JELLY: Readonly<JellyTuning> = {
+  hz: 5,
+  damping: 0.3,
+  gain: 0.3,
+  stretchLimit: 0.02,
+  swayLimit: 0.02,
+}
+
 /** A wide eye opens further than a plain one; the lid feels that too. */
 const WIDE_TRAVEL = 0.3
 /** An iris swells taller than it does wide, as a drop of water does. */
@@ -47,6 +59,13 @@ const SWELL_DOWN = 1.3
 const DIP = 0.5
 /** The pupil swells this many times as much as the iris around it. */
 const PUPIL_SWELL = 2.5
+/**
+ * The highlight rises this far (in half the eye's width) for each unit of the
+ * iris's swell, and glints this many times larger: a full surprise lifts it a
+ * few pixels and grows it by about a sixth, as in a hand-rigged eye.
+ */
+const HIGHLIGHT_RISE = 1.1
+const HIGHLIGHT_GLINT = 2
 /**
  * Eyes relaxing from wide ease back over about this long (seconds), so only
  * the widening jolts the iris, not the letting go.
@@ -68,10 +87,15 @@ export class Anime25DIrisRebound {
    * distance from the centre: the pupil growing and shrinking (layerDeformation).
    */
   swell = 0
+  /** The highlight's own move (in half the eye's width, down positive) and scale about its centre. */
+  highlightX = 0
+  highlightY = 0
+  highlightScale = 1
   private readonly lid = new JellyVolume(LID_JELLY)
   private readonly wide = new JellyVolume(WIDE_JELLY)
   private readonly gazeX = new JellyVolume(GAZE_JELLY)
   private readonly gazeY = new JellyVolume(GAZE_JELLY)
+  private readonly drift = new JellyVolume(HIGHLIGHT_DRIFT_JELLY)
   /** How wide the eyes are, as the springs feel it: at once going wide, slowly coming back. */
   private wideFelt = 0
 
@@ -96,6 +120,7 @@ export class Anime25DIrisRebound {
     this.wide.step(0, this.wideFelt, 0, 1, 1, elapsed, !suppressed)
     this.gazeX.step(gazeX, 0, 1, 0, 1, elapsed, !suppressed)
     this.gazeY.step(0, gazeY, 0, 1, 1, elapsed, !suppressed)
+    this.drift.step(gazeX, gazeY, 0, 1, 1, elapsed, !suppressed)
     // The lid and the widening swell it all round; the gaze stretches it one
     // way and narrows it the other, keeping its area.
     const wobble = this.lid.stretch + this.wide.stretch
@@ -105,10 +130,21 @@ export class Anime25DIrisRebound {
     this.x = (horizontal / vertical) * (1 + SWELL_ACROSS * bulge)
     this.y = (vertical / horizontal) * (1 + SWELL_DOWN * bulge)
     this.swell = PUPIL_SWELL * bulge
+    // Hung below the gaze, the drift's sideways lean points away from where it went.
+    this.highlightX = -this.drift.sway
+    this.highlightY = this.drift.stretch - HIGHLIGHT_RISE * bulge
+    this.highlightScale = 1 + HIGHLIGHT_GLINT * bulge
+    // The iris and its highlight come to rest each on its own: a package without a
+    // highlight waits for no drift.
     if (Math.abs(this.x - 1) < REST && Math.abs(this.y - 1) < REST && Math.abs(this.swell) < REST) {
       this.x = 1
       this.y = 1
       this.swell = 0
+    }
+    if (Math.abs(this.highlightX) < REST && Math.abs(this.highlightY) < REST && Math.abs(this.highlightScale - 1) < REST) {
+      this.highlightX = 0
+      this.highlightY = 0
+      this.highlightScale = 1
     }
   }
 }

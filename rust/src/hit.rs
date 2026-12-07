@@ -1,0 +1,207 @@
+//! Where on her figure a pointer is (`touchHitTest.ts`, `RigTouchPicking`): her hair, her face,
+//! her body or what she wears, on her as last drawn.
+
+use crate::mesh::Mesh;
+use crate::package::{Atlas, Playback};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Region {
+    Hair,
+    Face,
+    Body,
+    Accessory,
+}
+
+impl Region {
+    pub fn name(self) -> &'static str {
+        match self {
+            Region::Hair => "hair",
+            Region::Face => "face",
+            Region::Body => "body",
+            Region::Accessory => "accessory",
+        }
+    }
+
+    /// The part of her a layer is (`RigTouchPicking.region`).
+    fn of(role: &str) -> Option<Region> {
+        match role {
+            "front-hair" | "back-hair" => Some(Region::Hair),
+            "headwear" | "earwear" | "eyewear" | "neckwear" | "handwear" => Some(Region::Accessory),
+            "face" | "eyewhite" | "iris" | "eyelash" | "eyelash-l" | "eyelash-r" | "eyebrow" | "eyebrow-l" | "eyebrow-r" | "ears" | "ears-l" | "ears-r" | "mouth" | "eye-close" | "eye-close2" => Some(Region::Face),
+            "neck" | "topwear" | "bottomwear" | "collar-front" | "collar-back" => Some(Region::Body),
+            _ => None,
+        }
+    }
+}
+
+/// What of her is at `point` on her canvas as drawn (`positions`, layers at `opacities`, in
+/// `order`, rolled by `bend` and lifted by `lift`): the topmost layer opaque enough there to be
+/// touched, as the Mac picks it (`RigTouchPicking.visibleHit`). A layer of no part she answers
+/// to is still in the way; an iris only where its white shows; her scalp drawn over her face
+/// is her hair (`crowns`); a crying eye's water is not where she is touched.
+#[allow(clippy::too_many_arguments)]
+pub fn region_at(
+    playback: &Playback,
+    mesh: &Mesh,
+    positions: &[[f32; 2]],
+    opacities: &[[f32; 4]],
+    bend: [f32; 4],
+    lift: &crate::posture::Field,
+    order: Option<&[usize]>,
+    atlas: &Atlas,
+    point: [f32; 2],
+) -> Option<Region> {
+    // Her body risen or pitched, her mesh is bent and lifted where it is drawn and the point
+    // picked on it there; else the point is turned back from her roll (`RigTouchPicking.meshHit`).
+    let lifted = field_on(lift);
+    let p = if lifted { [point[0] as f64, point[1] as f64] } else { unroll(point, bend) };
+    let at = |vertex: usize| if lifted { drawn_at(positions[vertex], bend, lift) } else { positions[vertex] };
+    let plane = atlas.levels.first()?;
+    let (aw, ah) = (atlas.width as usize, atlas.height as usize);
+    if aw == 0 || ah == 0 || plane.len() < aw * ah * 4 {
+        return None;
+    }
+    // Between texels, as the GPU reads it (`RigTouchPicking.alpha`).
+    let alpha = |(u, v): (f64, f64)| {
+        if !(u.is_finite() && v.is_finite() && (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)) {
+            return 0.0;
+        }
+        let (x, y) = (u * aw as f64 - 0.5, v * ah as f64 - 0.5);
+        let (x0, y0, fx, fy) = (x.floor() as isize, y.floor() as isize, x - x.floor(), y - y.floor());
+        let at = |x: isize, y: isize| plane[(y.clamp(0, ah as isize - 1) as usize * aw + x.clamp(0, aw as isize - 1) as usize) * 4 + 3] as f64 / 255.0;
+        (at(x0, y0) * (1.0 - fx) + at(x0 + 1, y0) * fx) * (1.0 - fy) + (at(x0, y0 + 1) * (1.0 - fx) + at(x0 + 1, y0 + 1) * fx) * fy
+    };
+    // Where on the atlas the point falls on a layer, its last-drawn triangle there first.
+    let hit = |index: usize| -> Option<(f64, f64)> {
+        let span = mesh.ranges.get(index)?.as_ref().and(mesh.spans.get(index))?;
+        mesh.indices[span.start as usize..span.end as usize].chunks(3).rev().find_map(|tri| {
+            let tri = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+            let w = barycentric(p, at(tri[0]), at(tri[1]), at(tri[2]))?;
+            let uv = |k: usize| mesh.vertices[tri[k]].uv.map(f64::from);
+            let u = uv(0)[0] * w[0] + uv(1)[0] * w[1] + uv(2)[0] * w[2];
+            let v = uv(0)[1] * w[0] + uv(1)[1] * w[1] + uv(2)[1] * w[2];
+            (u.is_finite() && v.is_finite()).then_some((u, v))
+        })
+    };
+    let opacity = |index: usize| opacities.get(index).map_or(0.0, |s| s[0] as f64);
+    let shown = |index: usize| {
+        let o = opacity(index);
+        o.is_finite() && o >= 0.004
+    };
+    let white = |l: &crate::package::Layer| l.name.starts_with("eyewhite") || l.role == "eye-silly-white";
+    let iris = |l: &crate::package::Layer| l.name.starts_with("irides") || l.role == "iris-silly" || l.role == "lovestruck-heart";
+    let stacked: Vec<usize> = order.map_or_else(|| (0..playback.layers.len()).collect(), <[usize]>::to_vec);
+    // An eye's white is there where it shows enough, a hidden one kept for this.
+    let eye_seen = |side: Option<crate::package::Side>| {
+        side.is_some()
+            && stacked.iter().any(|&i| {
+                let l = &playback.layers[i];
+                white(l) && l.side() == side && hit(i).is_some_and(|uv| alpha(uv) >= 0.25)
+            })
+    };
+    for index in stacked.iter().copied().rev() {
+        let Some(layer) = playback.layers.get(index) else { continue };
+        if !shown(index) || layer.fade.as_deref() == Some("eyeCry") {
+            continue;
+        }
+        let Some(uv) = hit(index) else { continue };
+        if iris(layer) && !eye_seen(layer.side()) {
+            continue;
+        }
+        if let Some(crown) = playback.crown.as_ref().filter(|c| c.face == index)
+            && alpha(uv) >= 0.25
+            && let Some(hair) = playback.layers.get(crown.back)
+            && shown(crown.back)
+            && hair.atlas.h > 0.0
+            && let Some(at) = hit(crown.back)
+        {
+            let local = (at.1 - hair.atlas.y as f64) / hair.atlas.h as f64;
+            let band = crown.band;
+            let t = if band.end > band.start { ((local - band.start) / (band.end - band.start)).clamp(0.0, 1.0) } else { 0.0 };
+            if alpha(at) * opacity(crown.back) * (1.0 - t * t * (3.0 - 2.0 * t)) >= 0.1 {
+                return Region::of(&hair.role);
+            }
+        }
+        if alpha(uv) * opacity(index) * neck_opacity(playback, index, layer, uv.0 as f32, uv.1 as f32) as f64 >= 0.1 {
+            return Region::of(&layer.role);
+        }
+    }
+    None
+}
+
+/// `RigTouchPicking.neckOpacity`: how much of her neck shows at `(u, v)` in the atlas, where it
+/// fades into her open top's skin.
+fn neck_opacity(playback: &Playback, index: usize, layer: &crate::package::Layer, u: f32, v: f32) -> f32 {
+    let Some(neck) = playback.neck.as_ref().filter(|n| n.neck == index && n.fade_end > n.fade_start) else { return 1.0 };
+    let r = layer.atlas;
+    if r.w <= 0.0 || r.h <= 0.0 {
+        return 0.0;
+    }
+    let (x, y) = (((u - r.x) / r.w) as f64, ((v - r.y) / r.h) as f64);
+    let c = &neck.contour;
+    let (mut start, mut end) = (neck.fade_start, neck.fade_end);
+    if c.right > c.left {
+        let column = ((x - c.left) / (c.right - c.left)).clamp(0.0, 1.0) * 15.0;
+        let left = (column.floor() as usize).min(14);
+        let weight = column - left as f64;
+        start = c.bands[left * 2] as f64 * (1.0 - weight) + c.bands[left * 2 + 2] as f64 * weight;
+        end = c.bands[left * 2 + 1] as f64 * (1.0 - weight) + c.bands[left * 2 + 3] as f64 * weight;
+    }
+    if end <= start {
+        return if y < start { 1.0 } else { 0.0 };
+    }
+    let t = ((y - start) / (end - start)).clamp(0.0, 1.0);
+    (1.0 - t * t * (3.0 - 2.0 * t)) as f32
+}
+
+fn barycentric(p: [f64; 2], a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> Option<[f64; 3]> {
+    let d = |p: [f32; 2]| [p[0] as f64, p[1] as f64];
+    let (a, b, c) = (d(a), d(b), d(c));
+    let (ab, ac) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
+    let area = ab[0] * ac[1] - ab[1] * ac[0];
+    if !area.is_finite() || area.abs() < 1e-12 {
+        return None;
+    }
+    let q = [p[0] - a[0], p[1] - a[1]];
+    let wb = (q[0] * ac[1] - q[1] * ac[0]) / area;
+    let wc = (ab[0] * q[1] - ab[1] * q[0]) / area;
+    let wa = 1.0 - wb - wc;
+    ([wa, wb, wc].iter().all(|w| w.is_finite()) && wa.min(wb).min(wc) >= -1e-7).then_some([wa, wb, wc])
+}
+
+/// Whether her body is risen or pitched (`RigBodyLift`'s `amount`, `pitch`).
+fn field_on(lift: &crate::posture::Field) -> bool {
+    lift.lift[3] != 0.0 || lift.pitch[3] != 0.0
+}
+
+/// Her roll at `y` (`bend`: pivot, how high it reaches, the roll), as rig.wgsl's `bent` shares it.
+fn roll_at(y: f64, bend: [f32; 4]) -> f64 {
+    let [_, pivot_y, height, roll] = bend.map(f64::from);
+    if height <= 0.0 {
+        return roll;
+    }
+    let t = ((pivot_y - y) / height).clamp(0.0, 1.0);
+    roll * t * t * (3.0 - 2.0 * t)
+}
+
+/// Where a vertex at `p` is drawn: rolled with her body, then risen and pitched (`lifted(bent())`
+/// in rig.wgsl), worked in double and rounded to single as the Mac's picking keeps it.
+fn drawn_at(p: [f32; 2], bend: [f32; 4], lift: &crate::posture::Field) -> [f32; 2] {
+    let ([x, y], [pivot_x, pivot_y]) = ([p[0] as f64, p[1] as f64], [bend[0] as f64, bend[1] as f64]);
+    let (s, c) = roll_at(y, bend).sin_cos();
+    let q = crate::posture::project64(lift, [pivot_x + (x - pivot_x) * c - (y - pivot_y) * s, pivot_y + (x - pivot_x) * s + (y - pivot_y) * c]);
+    [q[0] as f32, q[1] as f32]
+}
+
+/// Where a point drawn at `q` was before her roll turned it, found as the Mac does (four
+/// rounds of turning it back by the roll where it was last thought to be, one if she rolls whole).
+fn unroll(q: [f32; 2], bend: [f32; 4]) -> [f64; 2] {
+    let (pivot_x, pivot_y) = (bend[0] as f64, bend[1] as f64);
+    let (dx, dy) = (q[0] as f64 - pivot_x, q[1] as f64 - pivot_y);
+    let (mut x, mut y) = (q[0] as f64, q[1] as f64);
+    for _ in 0..if bend[2] > 0.0 { 4 } else { 1 } {
+        let (s, c) = roll_at(y, bend).sin_cos();
+        (x, y) = (c * dx + s * dy + pivot_x, -s * dx + c * dy + pivot_y);
+    }
+    [x, y]
+}

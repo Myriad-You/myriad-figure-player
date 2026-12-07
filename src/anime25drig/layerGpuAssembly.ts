@@ -230,7 +230,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     playback.anchors.faceScale,
     current,
   )
-  if (eyeFeatureInput?.kind === 'eye-open-iris' && eye) {
+  if ((eyeFeatureInput?.kind === 'eye-open-iris' || eyeFeatureInput?.kind === 'eye-open-highlight') && eye) {
     eyeFeatureInput.keyedGaze = bindKeyedGaze(playback.turnKeyforms, source, eye) ?? undefined
   }
   const mouthDeformation = resolveAnime25DMouthDeformation(source.fade)

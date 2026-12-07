@@ -1,0 +1,820 @@
+//! The pictures the modelled arm wears, cut from the gesture's layer and the portrait
+//! (`arm3dPrepare.ts`).
+//!
+//! The web draws some of these with a Canvas 2D context (layers blitted from the atlas, outlines
+//! filled even-odd, CSS `blur()`); here a small rasterizer does the same: bilinear blits
+//! composited source-over in premultiplied colour, outlines filled at 4 × 4 samples a pixel, and
+//! a Gaussian blur whose deviation is the CSS radius. What it draws differs from Skia's only in
+//! how edges are anti-aliased, by a few levels of 255.
+
+use super::math::smoothstep;
+use super::mesh::Mesh;
+use super::model::{ArmModel, Shape};
+
+/// `Arm3DPicture`: a picture cut out of the playback canvas, straight RGBA, and its rectangle on
+/// the canvas.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Picture {
+    pub(crate) pixels: Vec<u8>,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+}
+
+/// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas (0–1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Source {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) atlas: [f64; 4],
+}
+
+/// A rectangle on the canvas.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Rect {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+}
+
+/// A value into a `Uint8ClampedArray`: clamped and rounded half to even, as `ToUint8Clamp`.
+pub(crate) fn clamp_u8(v: f64) -> u8 {
+    if v.is_nan() || v <= 0.0 {
+        return 0;
+    }
+    if v >= 255.0 {
+        return 255;
+    }
+    let f = v.floor();
+    let rounded = if v - f > 0.5 || (v - f == 0.5 && f % 2.0 != 0.0) { f + 1.0 } else { f };
+    rounded as u8
+}
+
+/// `Math.round`.
+fn js_round(v: f64) -> f64 {
+    (v + 0.5).floor()
+}
+
+/// A Gaussian blur of `deviation` pixels over premultiplied RGBA `w` × `h` floats, edges
+/// transparent (CSS `blur()`).
+fn blur(px: &mut [f64], w: usize, h: usize, deviation: f64) {
+    if deviation <= 0.0 {
+        return;
+    }
+    let radius = (deviation * 3.0).ceil() as i64;
+    let kernel: Vec<f64> = (-radius..=radius).map(|k| (-((k * k) as f64) / (2.0 * deviation * deviation)).exp()).collect();
+    let total: f64 = kernel.iter().sum();
+    let kernel: Vec<f64> = kernel.iter().map(|k| k / total).collect();
+    let mut tmp = vec![0.0; px.len()];
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..4 {
+                let mut s = 0.0;
+                for (k, wt) in kernel.iter().enumerate() {
+                    let xx = x as i64 + k as i64 - radius;
+                    if xx >= 0 && (xx as usize) < w {
+                        s += px[(y * w + xx as usize) * 4 + c] * wt;
+                    }
+                }
+                tmp[(y * w + x) * 4 + c] = s;
+            }
+        }
+    }
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..4 {
+                let mut s = 0.0;
+                for (k, wt) in kernel.iter().enumerate() {
+                    let yy = y as i64 + k as i64 - radius;
+                    if yy >= 0 && (yy as usize) < h {
+                        s += tmp[(yy as usize * w + x) * 4 + c] * wt;
+                    }
+                }
+                px[(y * w + x) * 4 + c] = s;
+            }
+        }
+    }
+}
+
+/// Premultiplied floats to straight RGBA bytes, as `getImageData` gives them.
+fn straight(px: &[f64]) -> Vec<u8> {
+    px.chunks(4)
+        .flat_map(|p| {
+            let a = p[3].clamp(0.0, 255.0);
+            if a <= 0.0 {
+                return [0, 0, 0, 0];
+            }
+            [clamp_u8(p[0] * 255.0 / a), clamp_u8(p[1] * 255.0 / a), clamp_u8(p[2] * 255.0 / a), clamp_u8(a)]
+        })
+        .collect()
+}
+
+/// The atlas's level 0 as premultiplied RGBA, `width` × `height` (as `Atlas` keeps it).
+pub(crate) struct AtlasPixels<'a> {
+    pub(crate) pixels: &'a [u8],
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+}
+
+impl AtlasPixels<'_> {
+    /// Bilinear, premultiplied, at `(u, v)` in atlas pixels, held within `[x0, y0, x1, y1]`.
+    fn sample(&self, u: f64, v: f64, bounds: [f64; 4]) -> [f64; 4] {
+        let u = u.clamp(bounds[0] + 0.5, bounds[2] - 0.5) - 0.5;
+        let v = v.clamp(bounds[1] + 0.5, bounds[3] - 0.5) - 0.5;
+        let (x0, y0) = (u.floor(), v.floor());
+        let (tx, ty) = (u - x0, v - y0);
+        let at = |x: f64, y: f64| {
+            let x = (x.max(0.0) as usize).min(self.width - 1);
+            let y = (y.max(0.0) as usize).min(self.height - 1);
+            let i = (y * self.width + x) * 4;
+            [self.pixels[i] as f64, self.pixels[i + 1] as f64, self.pixels[i + 2] as f64, self.pixels[i + 3] as f64]
+        };
+        let (a, b, c, d) = (at(x0, y0), at(x0 + 1.0, y0), at(x0, y0 + 1.0), at(x0 + 1.0, y0 + 1.0));
+        std::array::from_fn(|k| (a[k] * (1.0 - tx) + b[k] * tx) * (1.0 - ty) + (c[k] * (1.0 - tx) + d[k] * tx) * ty)
+    }
+}
+
+/// `composeArm3DPicture`: layers drawn in order, at rest, into `rect` of the canvas: one canvas
+/// pixel each, or `size` pixels in all; each softened by `blur` of those pixels as it is drawn.
+pub(crate) fn compose(atlas: &AtlasPixels, layers: &[Source], rect: Rect, size: Option<(f64, f64)>, blur_by: f64) -> Picture {
+    let width = js_round(size.map_or(rect.w, |s| s.0)).max(1.0) as usize;
+    let height = js_round(size.map_or(rect.h, |s| s.1)).max(1.0) as usize;
+    let (sx, sy) = (width as f64 / rect.w, height as f64 / rect.h);
+    let mut out = vec![0.0f64; width * height * 4];
+    for layer in layers {
+        let (ax, ay, aw, ah) = (layer.atlas[0] * atlas.width as f64, layer.atlas[1] * atlas.height as f64, layer.atlas[2] * atlas.width as f64, layer.atlas[3] * atlas.height as f64);
+        // Where it lands on this picture, in its pixels.
+        let (dx0, dy0) = ((layer.x - rect.x) * sx, (layer.y - rect.y) * sy);
+        let (dx1, dy1) = (dx0 + layer.w * sx, dy0 + layer.h * sy);
+        let mut drawn = vec![0.0f64; width * height * 4];
+        let (px0, px1) = (dx0.floor().max(0.0) as usize, (dx1.ceil().max(0.0) as usize).min(width));
+        let (py0, py1) = (dy0.floor().max(0.0) as usize, (dy1.ceil().max(0.0) as usize).min(height));
+        for y in py0..py1 {
+            let cover_y = ((y as f64 + 1.0).min(dy1) - (y as f64).max(dy0)).clamp(0.0, 1.0);
+            for x in px0..px1 {
+                let cover_x = ((x as f64 + 1.0).min(dx1) - (x as f64).max(dx0)).clamp(0.0, 1.0);
+                let cover = cover_x * cover_y;
+                if cover <= 0.0 {
+                    continue;
+                }
+                let u = ax + (x as f64 + 0.5 - dx0) / (dx1 - dx0) * aw;
+                let v = ay + (y as f64 + 0.5 - dy0) / (dy1 - dy0) * ah;
+                let s = atlas.sample(u, v, [ax, ay, ax + aw, ay + ah]);
+                let i = (y * width + x) * 4;
+                for c in 0..4 {
+                    drawn[i + c] = s[c] * cover;
+                }
+            }
+        }
+        blur(&mut drawn, width, height, blur_by);
+        // Source over.
+        for (o, d) in out.chunks_mut(4).zip(drawn.chunks(4)) {
+            let keep = 1.0 - d[3] / 255.0;
+            for c in 0..4 {
+                o[c] = d[c] + o[c] * keep;
+            }
+        }
+    }
+    Picture { pixels: straight(&out), width, height, x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+}
+
+/// `coverage`: rings filled even-odd on a `w` × `h` grid, `scale` grid pixels to a ring unit,
+/// softened by `blur_by` pixels; each pixel's share covered.
+pub(crate) fn coverage(rings: &[Vec<[f64; 2]>], w: usize, h: usize, scale: f64, blur_by: f64) -> Vec<f64> {
+    const SAMPLES: usize = 4;
+    let mut out = vec![0.0f64; w * h];
+    let edges: Vec<([f64; 2], [f64; 2])> = rings
+        .iter()
+        .filter(|r| r.len() >= 2)
+        .flat_map(|ring| (0..ring.len()).map(move |i| (ring[i], ring[(i + 1) % ring.len()])))
+        .map(|(a, b)| ([a[0] * scale, a[1] * scale], [b[0] * scale, b[1] * scale]))
+        .collect();
+    if edges.is_empty() {
+        return out;
+    }
+    let mut crossings: Vec<f64> = Vec::new();
+    for y in 0..h {
+        for sy in 0..SAMPLES {
+            let yy = y as f64 + (sy as f64 + 0.5) / SAMPLES as f64;
+            crossings.clear();
+            for (a, b) in &edges {
+                if (a[1] <= yy) != (b[1] <= yy) {
+                    crossings.push(a[0] + (yy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+                }
+            }
+            crossings.sort_by(f64::total_cmp);
+            for pair in crossings.chunks(2) {
+                let [x0, x1] = [pair[0], *pair.get(1).unwrap_or(&pair[0])];
+                for x in (x0.floor().max(0.0) as usize)..((x1.ceil().max(0.0) as usize).min(w)) {
+                    for sx in 0..SAMPLES {
+                        let xx = x as f64 + (sx as f64 + 0.5) / SAMPLES as f64;
+                        if xx >= x0 && xx < x1 {
+                            out[y * w + x] += 1.0 / (SAMPLES * SAMPLES) as f64;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if blur_by > 0.0 {
+        let mut rgba: Vec<f64> = out.iter().flat_map(|a| [0.0, 0.0, 0.0, a * 255.0]).collect();
+        blur(&mut rgba, w, h, blur_by);
+        // (Through the canvas's bytes, as `getImageData` rounds them.)
+        for (o, p) in out.iter_mut().zip(rgba.chunks(4)) {
+            *o = clamp_u8(p[3]) as f64 / 255.0;
+        }
+    } else {
+        for o in out.iter_mut() {
+            *o = clamp_u8(*o * 255.0) as f64 / 255.0;
+        }
+    }
+    out
+}
+
+/// `BORDER`: how far in from its box the ground is read, where the box cuts it.
+const BORDER: usize = 8;
+
+/// `arm3DGroundClip`: where a held arm is cut away (red, its edge green) on a rect of the canvas:
+/// the drawing's own ground well inside it, about the upper arm and elbow as raised, not along the
+/// forearm. `portrait_on`: the portrait's own picture on a rect, softened. None when nothing is cut.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w: [f64; 2], reach: f64, fore_reach: f64, portrait_on: &dyn Fn(Rect) -> Vec<u8>) -> Option<(Vec<u8>, Rect)> {
+    let points: Vec<[f64; 2]> = ground.iter().flatten().copied().collect();
+    if points.is_empty() {
+        return None;
+    }
+    let min = |k: usize| points.iter().map(|q| q[k]).fold(f64::INFINITY, f64::min);
+    let max = |k: usize| points.iter().map(|q| q[k]).fold(f64::NEG_INFINITY, f64::max);
+    let (x0, y0) = (min(0).floor(), min(1).floor());
+    let rect = Rect { x: x0, y: y0, w: (max(0).ceil() - x0).max(1.0), h: (max(1).ceil() - y0).max(1.0) };
+    let (rw, rh) = (rect.w as usize, rect.h as usize);
+    let moved: Vec<Vec<[f64; 2]>> = ground.iter().map(|ring| ring.iter().map(|[x, y]| [x - rect.x, y - rect.y]).collect()).collect();
+    let field = coverage(&moved, rw, rh, 1.0, 3.0);
+    let portrait = portrait_on(rect);
+    let mut pixels = vec![0u8; rw * rh * 4];
+    for p in pixels.chunks_mut(4) {
+        p[3] = 255;
+    }
+    let along = |x: f64, y: f64, a: [f64; 2], b: [f64; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let t = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
+        (t, (x - a[0] - dx * t).hypot(y - a[1] - dy * t))
+    };
+    let mut any = false;
+    for p in 0..rw * rh {
+        let x = rect.x + (p % rw) as f64 + 0.5;
+        let y = rect.y + (p / rw) as f64 + 0.5;
+        let fy = (p / rw).clamp(BORDER, (rh - 1).saturating_sub(BORDER).max(BORDER));
+        let fx = (p % rw).clamp(BORDER, (rw - 1).saturating_sub(BORDER).max(BORDER));
+        let f = field.get(fy * rw + fx).copied().unwrap_or(field[p]);
+        let cut = smoothstep(0.85, 1.0, f);
+        let edge = smoothstep(0.35, 0.6, f) * (1.0 - cut);
+        if edge + cut <= 0.0 {
+            continue;
+        }
+        let (_, up_d) = along(x, y, s, e);
+        let (fore_t, fore_d) = along(x, y, e, w);
+        let not_fore = 1.0 - smoothstep(0.12, 0.25, fore_t) * (1.0 - smoothstep(fore_reach * 0.9, fore_reach * 1.1, fore_d));
+        let zone = (1.0 - smoothstep(reach * 0.9, reach * 1.1, up_d)) * not_fore * (1.0 - smoothstep(0.02, 0.2, portrait[p * 4 + 3] as f64 / 255.0));
+        pixels[p * 4] = js_round(cut * zone * 255.0) as u8;
+        pixels[p * 4 + 1] = js_round(edge * zone * 255.0) as u8;
+        if cut * zone > 0.004 {
+            any = true;
+        }
+    }
+    any.then_some((pixels, rect))
+}
+
+/// What `split` gives: the hand alone, the arm as the sleeve's source, the body the portrait's
+/// arm leaves bare, and the portrait's arm's share at each pixel.
+pub(crate) struct Split {
+    pub(crate) hand: Vec<u8>,
+    pub(crate) arm: Vec<u8>,
+    pub(crate) body: Vec<u8>,
+    pub(crate) portrait_arm: Vec<f64>,
+}
+
+/// The portrait on the layer's pixels: as it rests, its arm alone, and that arm spread a little.
+pub(crate) struct PortraitOn<'a> {
+    pub(crate) whole: &'a [u8],
+    pub(crate) arm: &'a [u8],
+    pub(crate) near: &'a [u8],
+}
+
+/// `splitArm3DLayer`: the gesture layer split by its model's outlines. `scale`: layer pixels to a
+/// model unit. `portrait_only`: the body without the gesture's picture beside its arm.
+pub(crate) fn split(pixels: &[u8], w: usize, h: usize, model: &ArmModel, scale: f64, portrait: &PortraitOn, portrait_only: bool) -> Split {
+    let hand_cover = coverage(&model.hand_outline, w, h, scale, 0.0);
+    let arm_cover = coverage(&model.arm_outline, w, h, scale, 2.0 * scale);
+    let arm_hard = coverage(&model.arm_outline, w, h, scale, 0.0);
+    let [hx, hy] = model.hand[0];
+    let size = (model.hand[9][0] - hx).hypot(model.hand[9][1] - hy);
+    let (fx, fy) = (model.raised.wrist[0] - model.raised.elbow[0], model.raised.wrist[1] - model.raised.elbow[1]);
+    let fl = { let l = fx.hypot(fy); if l == 0.0 { 1.0 } else { l } };
+    let mut hand = vec![0u8; pixels.len()];
+    let mut arm = vec![0u8; pixels.len()];
+    let mut body = vec![0u8; pixels.len()];
+    let mut portrait_arm = vec![0.0; w * h];
+    let [ex, ey] = [model.raised.elbow[0], model.raised.elbow[1]];
+    let (cuff_x, cuff_y) = (ex + fx * model.cuff, ey + fy * model.cuff);
+    let r = &model.radius;
+    let core = |p: usize| {
+        let (x, y) = ((p % w) as f64 / scale, (p / w) as f64 / scale);
+        let (vx, vy) = (cuff_x - ex, cuff_y - ey);
+        let t = (((x - ex) * vx + (y - ey) * vy) / (vx * vx + vy * vy).max(1e-6)).clamp(0.0, 1.0);
+        let k = (0.5 + 0.5 * t) * (r.len() - 1) as f64;
+        let j = (r.len() - 2).min(k.floor() as usize);
+        let rr = 0.8 * (r[j] + (r[j + 1] - r[j]) * (k - j as f64));
+        let d = (x - ex - vx * t).hypot(y - ey - vy * t);
+        ((rr - d) * scale + 0.5).clamp(0.0, 1.0) * 255.0
+    };
+    let bare = model.bare.is_some();
+    let along_fore = |p: usize| (((p % w) as f64 / scale - ex) * fx + ((p / w) as f64 / scale - ey) * fy) / (fl * fl);
+    let bare_at = |p: usize| {
+        let (x, y) = ((p % w) as f64 / scale - ex, (p / w) as f64 / scale - ey);
+        let across = (x * -fy + y * fx) / fl - model.bare_shift;
+        ((model.bare.unwrap_or(0.0) - across.abs()) * scale + 0.5).clamp(0.0, 1.0)
+    };
+    for p in 0..w * h {
+        let i = p * 4;
+        let a = pixels[i + 3] as f64;
+        let near = (portrait.near[i + 3] as f64 / 255.0 * 3.0).min(1.0);
+        let fa = if portrait_only { 0.0 } else { a / 255.0 * (1.0 - arm_hard[p]) * near };
+        let pa = arm_hard[p] * portrait.arm[i + 3] as f64 / 255.0;
+        portrait_arm[p] = pa;
+        let ba = if portrait_only { 0.0 } else { fa + pa * (1.0 - fa) };
+        if ba > 0.0 {
+            for c in 0..3 {
+                body[i + c] = clamp_u8((pixels[i + c] as f64 * fa + portrait.whole[i + c] as f64 * pa * (1.0 - fa)) / ba);
+            }
+            body[i + 3] = clamp_u8(ba * 255.0);
+        }
+        let arm_a = core(p).max(((arm_cover[p] * 255.0 - 128.0) * 2.5 + 128.0).clamp(0.0, 255.0));
+        let k = a / 255.0;
+        let v: [f64; 3] = std::array::from_fn(|c| pixels[i + c] as f64 * k + portrait.whole[i + c] as f64 * (1.0 - k));
+        let x = (p % w) as f64 / scale;
+        let y = (p / w) as f64 / scale;
+        let into_hand = (((x - hx) * fx + (y - hy) * fy) / fl + 0.12 * size).max(0.0) / (0.08 * size);
+        let hand_a = (hand_cover[p] * into_hand.min(1.0)).max(if bare { bare_at(p) * ((along_fore(p) - model.cuff - 0.02) / 0.05).max(0.0).min(((1.04 - along_fore(p)) / 0.04).max(0.0)).min(1.0) } else { 0.0 });
+        if hand_a <= 0.0 && arm_a <= 0.0 {
+            continue;
+        }
+        let have = k + (1.0 - k) * portrait.whole[i + 3] as f64 / 255.0;
+        for c in 0..3 {
+            hand[i + c] = clamp_u8(v[c]);
+            arm[i + c] = if have > 0.0 { clamp_u8((pixels[i + c] as f64 * k + portrait.whole[i + c] as f64 * (1.0 - k) * portrait.whole[i + 3] as f64 / 255.0) / have) } else { 0 };
+        }
+        hand[i + 3] = clamp_u8(hand_a * 255.0);
+        arm[i + 3] = clamp_u8(arm_a * have);
+    }
+    Split { hand, arm, body, portrait_arm }
+}
+
+/// `arm3DWristTone`: the drawn skin just up the hand from its wrist point, 0–1 RGB.
+pub(crate) fn wrist_tone(hand: &[u8], w: usize, h: usize, shape: &Shape, to_layer: &dyn Fn(f64, f64) -> [f64; 2]) -> [f64; 3] {
+    let [wx, wy] = to_layer(shape.hand[0][0], shape.hand[0][1]);
+    let [kx, ky] = to_layer(shape.hand[9][0], shape.hand[9][1]);
+    let (cx, cy) = (wx + (kx - wx) * 0.15, wy + (ky - wy) * 0.15);
+    let r = ((kx - wx).hypot(ky - wy) * 0.25).max(4.0);
+    let mut got: Vec<[f64; 3]> = Vec::new();
+    let (y0, y1) = ((cy - r).floor().max(0.0) as usize, ((cy + r).ceil().max(0.0) as usize).min(h));
+    let (x0, x1) = ((cx - r).floor().max(0.0) as usize, ((cx + r).ceil().max(0.0) as usize).min(w));
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = (y * w + x) * 4;
+            if hand[i + 3] > 240 && (x as f64 - cx).hypot(y as f64 - cy) < r {
+                got.push([hand[i] as f64, hand[i + 1] as f64, hand[i + 2] as f64]);
+            }
+        }
+    }
+    let skin = shape.skin.map(|c| c / 255.0);
+    if got.len() < 20 {
+        return skin;
+    }
+    got.sort_by(|a, b| (b[0] + b[1] + b[2]).total_cmp(&(a[0] + a[1] + a[2])));
+    let top = &got[(got.len() as f64 * 0.1).floor() as usize..(got.len() as f64 * 0.5).floor() as usize];
+    let tone: [f64; 3] = std::array::from_fn(|c| top.iter().map(|q| q[c]).sum::<f64>() / top.len() as f64 / 255.0);
+    // A standing figure's wrist may wear a band there: what is far off its skin is not its skin.
+    if shape.rest_fore.is_some() && tone.iter().zip(&skin).any(|(v, s)| (v - s).abs() > 0.1) {
+        return skin;
+    }
+    tone
+}
+
+/// `bareBelowSleeve`: a baked sleeve's rows from a short sleeve's end `from` to a little past the
+/// bare elbow's row `to` as the nearest skin from the row `to` on.
+pub(crate) fn bare_below_sleeve(px: &mut [u8], w: usize, h: usize, from: f64, to: f64, skin: &[f64; 3], shade: &[f64; 3]) {
+    let y0 = (from * h as f64).floor().max(0.0) as usize;
+    let y1 = (h - 1).min(((to + 0.12) * h as f64).floor() as usize);
+    let at = (h - 1).min((to * h as f64).floor() as usize);
+    let off = |px: &[u8], i: usize, c: &[f64; 3]| super::math::hypot3(px[i] as f64 - c[0], px[i + 1] as f64 - c[1], px[i + 2] as f64 - c[2]);
+    let bare = |px: &[u8], i: usize| px[i + 3] > 0 && off(px, i, skin).min(off(px, i, shade)) < 48.0;
+    for x in 0..w {
+        let mut src = None;
+        let mut y = at;
+        while y <= y1 && src.is_none() {
+            if bare(px, (y * w + x) * 4) {
+                src = Some((y * w + x) * 4);
+            }
+            y += 1;
+        }
+        let Some(mut src) = src else { continue };
+        for y in (y0..=y1).rev() {
+            let i = (y * w + x) * 4;
+            if bare(px, i) {
+                src = i;
+            } else {
+                px.copy_within(src..src + 4, i);
+            }
+        }
+    }
+}
+
+/// `clothCuffMouth`: a cuff's last rows as its cloth all round; a dark band worn round its end is
+/// its trim and is left.
+pub(crate) fn cloth_cuff_mouth(px: &mut [u8], w: usize, h: usize) {
+    let from = (h as f64 * 0.88).floor() as usize;
+    let above = (h as f64 * 0.76).floor() as usize;
+    let light = |px: &[u8], i: usize| (px[i] as f64 * 0.3 + px[i + 1] as f64 * 0.59 + px[i + 2] as f64 * 0.11) / 255.0;
+    let tint = |px: &[u8], i: usize| {
+        let hi = px[i].max(px[i + 1]).max(px[i + 2]) as f64;
+        if hi > 0.0 { (hi - px[i].min(px[i + 1]).min(px[i + 2]) as f64) / hi } else { 1.0 }
+    };
+    let plain = |px: &[u8], i: usize| tint(px, i) < 0.24;
+    let mut lights: Vec<f64> = Vec::new();
+    for y in above..from {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            if px[i + 3] > 0 && plain(px, i) {
+                lights.push(light(px, i));
+            }
+        }
+    }
+    if !lights.is_empty() {
+        lights.sort_by(f64::total_cmp);
+        let dark = lights[lights.len() >> 1] * 0.5;
+        let mut banded = 0;
+        for y in from..h {
+            let (mut drawn, mut under) = (0, 0);
+            for x in 0..w {
+                let i = (y * w + x) * 4;
+                if px[i + 3] == 0 {
+                    continue;
+                }
+                drawn += 1;
+                if light(px, i) < dark {
+                    under += 1;
+                }
+            }
+            if drawn > 0 && under as f64 >= 0.85 * drawn as f64 {
+                banded += 1;
+            }
+        }
+        if banded as f64 >= 0.3 * (h - from) as f64 {
+            return;
+        }
+    }
+    for x in 0..w {
+        let mut cloth: Vec<usize> = (above..from).map(|y| (y * w + x) * 4).filter(|&i| px[i + 3] > 0 && plain(px, i)).collect();
+        if cloth.len() < 3 {
+            continue;
+        }
+        cloth.sort_by(|a, b| light(px, *a).total_cmp(&light(px, *b)));
+        let at = cloth[(cloth.len() as f64 * 0.75).floor() as usize];
+        let colour = [px[at], px[at + 1], px[at + 2]];
+        let reference = light(px, at);
+        for y in from..h {
+            let i = (y * w + x) * 4;
+            if px[i + 3] > 0 && (tint(px, i) < 0.4 || (tint(px, i) < 0.6 && light(px, i) < reference * 0.5)) {
+                px[i..i + 3].copy_from_slice(&colour);
+            }
+        }
+    }
+}
+
+/// `ringFill`: each row's unwritten texels take the nearest written one round the ring; a row
+/// with none, the nearest row. With `inset`, taken that many texels further into the written run.
+pub(crate) fn ring_fill(px: &mut [u8], w: usize, h: usize, inset: usize) {
+    let mut row_has = vec![false; h];
+    let mut near = vec![-1i64; w];
+    let mut dist = vec![1i64 << 30; w];
+    let (mut ahead, mut behind) = (vec![0usize; w], vec![0usize; w]);
+    for y in 0..h {
+        let row = y * w * 4;
+        near.fill(-1);
+        dist.fill(1 << 30);
+        let mut any = false;
+        for x in 0..w {
+            if px[row + x * 4 + 3] > 0 {
+                near[x] = x as i64;
+                dist[x] = 0;
+                any = true;
+            }
+        }
+        if !any {
+            continue;
+        }
+        row_has[y] = true;
+        // Twice round each way, so the nearest is found across the seam too.
+        for _ in 0..2 {
+            for k in 1..2 * w {
+                let (x, p) = (k % w, (k - 1) % w);
+                if near[p] >= 0 && dist[p] + 1 < dist[x] {
+                    near[x] = near[p];
+                    dist[x] = dist[p] + 1;
+                }
+            }
+            for k in (0..=2 * w - 2).rev() {
+                let (x, p) = (k % w, (k + 1) % w);
+                if near[p] >= 0 && dist[p] + 1 < dist[x] {
+                    near[x] = near[p];
+                    dist[x] = dist[p] + 1;
+                }
+            }
+        }
+        if inset > 0 {
+            ahead.fill(0);
+            behind.fill(0);
+            for k in (0..2 * w).rev() {
+                ahead[k % w] = if dist[k % w] == 0 { w.min(1 + ahead[(k + 1) % w]) } else { 0 };
+            }
+            for k in 0..2 * w {
+                behind[k % w] = if dist[k % w] == 0 { w.min(1 + behind[(k + w - 1) % w]) } else { 0 };
+            }
+        }
+        for x in 0..w {
+            if dist[x] == 0 {
+                continue;
+            }
+            let n = near[x] as usize;
+            let toward: i64 = if ((n + w - x) % w) as f64 <= w as f64 / 2.0 { 1 } else { -1 };
+            let run = if inset > 0 { if toward > 0 { ahead[n] } else { behind[n] } } else { 1 };
+            let step = inset.min((run.max(1) - 1) >> 1) as i64;
+            let s = row + ((n as i64 + toward * step + w as i64) as usize % w) * 4;
+            let d = row + x * 4;
+            px.copy_within(s..s + 3, d);
+            px[d + 3] = 255;
+        }
+    }
+    for y in 0..h {
+        if row_has[y] {
+            continue;
+        }
+        let mut best = None;
+        let mut k = 1;
+        while k < h && best.is_none() {
+            if y >= k && row_has[y - k] {
+                best = Some(y - k);
+            } else if y + k < h && row_has[y + k] {
+                best = Some(y + k);
+            }
+            k += 1;
+        }
+        if let Some(best) = best {
+            px.copy_within(best * w * 4..(best + 1) * w * 4, y * w * 4);
+        }
+    }
+}
+
+/// `spreadFill`: a texture's unwritten texels made the written ones' colours spread smoothly into
+/// them (round the ring; `w` and `h` powers of two).
+pub(crate) fn spread_fill(px: &mut [u8], w: usize, h: usize) {
+    assert!(w.is_power_of_two() && h.is_power_of_two(), "spreadFill: a power of two each way");
+    struct Level {
+        w: usize,
+        h: usize,
+        c: Vec<f32>,
+        a: Vec<f32>,
+    }
+    let mut first = Level { w, h, c: vec![0.0; w * h * 3], a: vec![0.0; w * h] };
+    for i in 0..w * h {
+        if px[i * 4 + 3] == 0 {
+            continue;
+        }
+        first.a[i] = 1.0;
+        for k in 0..3 {
+            first.c[i * 3 + k] = px[i * 4 + k] as f32;
+        }
+    }
+    let mut levels = vec![first];
+    while levels.last().is_some_and(|l| l.w > 1 && l.h > 1) {
+        let from = levels.last().unwrap();
+        let (tw, th) = (from.w >> 1, from.h >> 1);
+        let mut to = Level { w: tw, h: th, c: vec![0.0; tw * th * 3], a: vec![0.0; tw * th] };
+        for y in 0..th {
+            for x in 0..tw {
+                let o = y * tw + x;
+                for i in [2 * y * from.w + 2 * x, 2 * y * from.w + 2 * x + 1, (2 * y + 1) * from.w + 2 * x, (2 * y + 1) * from.w + 2 * x + 1] {
+                    to.a[o] += from.a[i] / 4.0;
+                    for k in 0..3 {
+                        to.c[o * 3 + k] += from.c[i * 3 + k] / 4.0;
+                    }
+                }
+            }
+        }
+        levels.push(to);
+    }
+    let top = levels.last_mut().unwrap();
+    for i in 0..top.a.len() {
+        if top.a[i] <= 0.0 {
+            continue;
+        }
+        for k in 0..3 {
+            top.c[i * 3 + k] /= top.a[i];
+        }
+        top.a[i] = 1.0;
+    }
+    for l in (0..levels.len() - 1).rev() {
+        let (lower, upper) = levels.split_at_mut(l + 1);
+        let (to, from) = (&mut lower[l], &upper[0]);
+        for y in 0..to.h {
+            let fy = ((y as f64 - 0.5) / 2.0).clamp(0.0, (from.h - 1) as f64);
+            let y0 = fy.floor() as usize;
+            let y1 = (from.h - 1).min(y0 + 1);
+            let ty = (fy - y0 as f64) as f32;
+            for x in 0..to.w {
+                let o = y * to.w + x;
+                if to.a[o] >= 1.0 {
+                    continue;
+                }
+                let fx = (x as f64 - 0.5) / 2.0;
+                let x0 = (fx.floor() as i64).rem_euclid(from.w as i64) as usize;
+                let x1 = (x0 + 1) % from.w;
+                let tx = (fx - fx.floor()) as f32;
+                let (mut a, mut c) = (0.0f32, [0.0f32; 3]);
+                for (i, wt) in [(y0 * from.w + x0, (1.0 - tx) * (1.0 - ty)), (y0 * from.w + x1, tx * (1.0 - ty)), (y1 * from.w + x0, (1.0 - tx) * ty), (y1 * from.w + x1, tx * ty)] {
+                    a += from.a[i] * wt;
+                    for k in 0..3 {
+                        c[k] += from.c[i * 3 + k] * wt;
+                    }
+                }
+                if a <= 0.0 {
+                    continue;
+                }
+                let lack = 1.0 - to.a[o];
+                for k in 0..3 {
+                    to.c[o * 3 + k] += c[k] / a * lack;
+                }
+                to.a[o] = 1.0;
+            }
+        }
+    }
+    let first = &levels[0];
+    for i in 0..w * h {
+        if px[i * 4 + 3] > 0 || first.a[i] <= 0.0 {
+            continue;
+        }
+        for k in 0..3 {
+            px[i * 4 + k] = js_round(first.c[i * 3 + k] as f64).clamp(0.0, 255.0) as u8;
+        }
+        px[i * 4 + 3] = 255;
+    }
+}
+
+/// `arm3DProject`: where each vertex of the hand lies in its picture, and how squarely the
+/// picture saw it.
+pub(crate) fn project(m: &Mesh, to_picture: &dyn Fn(f64, f64) -> [f64; 2]) -> (Vec<f32>, Vec<f32>) {
+    let n = m.pos.len() / 3;
+    let mut uv = vec![0.0f32; n * 2];
+    let mut wt = vec![0.0f32; n];
+    for i in 0..n {
+        let [u, v] = to_picture(m.pos[i * 3], m.pos[i * 3 + 1]);
+        uv[i * 2] = u as f32;
+        uv[i * 2 + 1] = v as f32;
+        let t = ((m.nrm[i * 3 + 2] - 0.1) / 0.3).clamp(0.0, 1.0);
+        wt[i] = (t * t * (3.0 - 2.0 * t) * (1.0 - m.tip.as_ref().map_or(0.0, |tip| tip[i]))) as f32;
+    }
+    (uv, wt)
+}
+
+/// What `upper_arm_alone` gives: laid over the sleeve, beside it, and a still forearm as drawn,
+/// apart where the portrait draws in front of it.
+pub(crate) struct UpperArm {
+    pub(crate) over: Vec<u8>,
+    pub(crate) beside: Vec<u8>,
+    pub(crate) fore: Option<Vec<u8>>,
+    pub(crate) fore_front: Option<Vec<u8>>,
+}
+
+/// `arm3DUpperArmAlone`: the gesture as drawn about its upper arm and elbow alone.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn upper_arm_alone(gesture: &[u8], portrait: &[u8], front: &[u8], w: usize, h: usize, model: &ArmModel, scale: f64, portrait_arm: &[f64], still: bool) -> UpperArm {
+    let mut out = vec![0u8; gesture.len()];
+    let mut beside = vec![0u8; gesture.len()];
+    let mut fore = still.then(|| vec![0u8; gesture.len()]);
+    let mut fore_front = still.then(|| vec![0u8; gesture.len()]);
+    let (s, e, wr) = (model.raised.shoulder, model.raised.elbow, model.raised.wrist);
+    let r = &model.radius;
+    let half = r.len() >> 1;
+    let upper_r = 1.25 * r[..=half].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let fore_r = 1.1 * r[half..].iter().sum::<f64>() / (r.len() - half) as f64;
+    let fore_wide = fore_r.max(1.1 * r[half..].iter().copied().fold(f64::NEG_INFINITY, f64::max));
+    let along = |x: f64, y: f64, a: [f64; 3], b: [f64; 3]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let t = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
+        (t, (x - a[0] - dx * t).hypot(y - a[1] - dy * t))
+    };
+    for p in 0..w * h {
+        let (x, y) = ((p % w) as f64 / scale, (p / w) as f64 / scale);
+        let (_, up_d) = along(x, y, s, e);
+        let (fore_t, fore_d) = along(x, y, e, wr);
+        let past_elbow = smoothstep(0.12, 0.25, fore_t);
+        let not_fore = 1.0 - past_elbow * (1.0 - smoothstep(fore_r * 0.9, fore_r * 1.1, fore_d));
+        let keep = (1.0 - smoothstep(upper_r * 0.9, upper_r * 1.1, up_d)) * not_fore;
+        let i = p * 4;
+        let k = gesture[i + 3] as f64 / 255.0;
+        let a = k.max(portrait[i + 3] as f64 / 255.0);
+        for c in 0..3 {
+            let v = clamp_u8(gesture[i + c] as f64 * k + portrait[i + c] as f64 * (1.0 - k));
+            out[i + c] = v;
+            beside[i + c] = v;
+        }
+        let in_front = front[i + 3] as f64 / 255.0;
+        out[i + 3] = clamp_u8(a * keep * (1.0 - in_front) * 255.0);
+        beside[i + 3] = clamp_u8(portrait_arm[p] * (1.0 - past_elbow) * (1.0 - in_front) * 255.0);
+        if let (Some(fore), Some(fore_front)) = (&mut fore, &mut fore_front) {
+            fore[i..i + 3].copy_from_slice(&out[i..i + 3]);
+            let sleeve = 1.0 - smoothstep(fore_wide * 1.15, fore_wide * 1.35, fore_d);
+            let drawn = k * past_elbow * sleeve;
+            let before = drawn * (1.0 - in_front);
+            fore[i + 3] = clamp_u8(before * 255.0);
+            fore_front[i + 3] = if before < 1.0 { clamp_u8(((drawn - before) / (1.0 - before)).min(1.0) * 255.0) } else { 0 };
+            fore_front[i..i + 3].copy_from_slice(&out[i..i + 3]);
+        }
+    }
+    UpperArm { over: out, beside, fore, fore_front }
+}
+
+/// `arm3DCutSides`: the points (layer, vertex) on the picture's left and right edges, as they
+/// rest, where the edge cuts the figure (what reaches it runs straight down it a tenth of
+/// `height`); empty for a side not cut.
+pub(crate) fn cut_sides(layers: &[&[[f32; 2]]], height: f64) -> [Vec<(usize, usize)>; 2] {
+    let mut out: [Vec<(usize, usize)>; 2] = [Vec::new(), Vec::new()];
+    for (k, sign) in [(0, -1.0f64), (1, 1.0)] {
+        let edge = layers.iter().flat_map(|l| l.iter()).map(|p| sign * p[0] as f64).fold(f64::NEG_INFINITY, f64::max);
+        let mut on = Vec::new();
+        let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
+        for (l, layer) in layers.iter().enumerate() {
+            for (i, p) in layer.iter().enumerate() {
+                if sign * (p[0] as f64) < edge - 0.5 {
+                    continue;
+                }
+                on.push((l, i));
+                top = top.min(p[1] as f64);
+                bottom = bottom.max(p[1] as f64);
+            }
+        }
+        if bottom - top > 0.1 * height {
+            out[k] = on;
+        }
+    }
+    out
+}
+
+/// `ARM3D_INK`: a sleeve's outline as dark as the drawings have theirs where nothing is measured.
+pub(crate) const INK: f64 = 0.4;
+
+/// `arm3DInk`: how dark the picture draws the line round its arm, of the cloth just inside it.
+pub(crate) fn ink(arm: &[u8], width: usize, height: usize) -> f64 {
+    let solid = |x: i64, y: i64| x >= 0 && y >= 0 && (x as usize) < width && (y as usize) < height && arm[(y as usize * width + x as usize) * 4 + 3] > 250;
+    let ringed = |x: usize, y: usize, r: f64| {
+        (0..8).all(|k| {
+            let a = k as f64 * std::f64::consts::FRAC_PI_4;
+            solid(js_round(x as f64 + a.cos() * r) as i64, js_round(y as f64 + a.sin() * r) as i64)
+        })
+    };
+    let luma = |x: usize, y: usize| {
+        let i = (y * width + x) * 4;
+        0.299 * arm[i] as f64 + 0.587 * arm[i + 1] as f64 + 0.114 * arm[i + 2] as f64
+    };
+    let r = js_round(width.max(height) as f64 / 400.0).max(2.0);
+    let (mut edge, mut inside) = (Vec::new(), Vec::new());
+    for y in (0..height).step_by(2) {
+        for x in (0..width).step_by(2) {
+            if !solid(x as i64, y as i64) {
+                continue;
+            }
+            if !ringed(x, y, r * 2.0) {
+                edge.push(luma(x, y));
+            } else if ringed(x, y, r * 5.0) && !ringed(x, y, r * 9.0) {
+                inside.push(luma(x, y));
+            }
+        }
+    }
+    if edge.len() < 200 || inside.len() < 200 {
+        return INK;
+    }
+    edge.sort_by(f64::total_cmp);
+    inside.sort_by(f64::total_cmp);
+    let cloth = inside[inside.len() >> 1];
+    if cloth < 1.0 {
+        return INK;
+    }
+    (edge[(edge.len() as f64 * 0.2).floor() as usize] / cloth).clamp(INK, 0.8)
+}

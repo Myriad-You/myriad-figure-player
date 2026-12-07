@@ -63,6 +63,47 @@ them under the MIT License for this package; the copies in myriad-figure stay
 under that repository's license.
 
 --------------------------------------------------------------------------------
+rust/ (the Rust/wgpu player)
+Ported from the Swift player of Myriad's Mac and iOS app, which follows the
+TypeScript player in src/; moved here from Myriad's Android XR app. Moving it,
+the per-frame part of its motion was split from what directs it
+(rust/src/stage.rs, rust/src/blink.rs, `respond` in rust/src/response.rs),
+touch hit-testing was taken out of the app's touch handling (rust/src/hit.rs),
+the sticker-face motion type moved in (`Stickers` in rust/src/face.rs), the
+host's package sync and content-id check, the driver-source composition and the
+capability judgement stayed in the app, and visibility was widened for the app.
+Its author licenses it under the MIT License for this package. Its binding,
+deformation and fade math, iris rebound and eye-white masks follow Anime2.5DRig,
+and its head and scalp shell, secondary and torso deformation follow the
+izumix77 research fork, as the TypeScript files they are ported from do (both
+above).
+rust/fixtures/figure-oracle.json holds values this repository's TypeScript
+runtime computes (rust/scripts/figure-oracle.ts); rust/fixtures/arm3d-oracle.json
+holds values myriad-figure's runtime computed at revision 75339b5
+(rust/scripts/arm3d-oracle.ts).
+
+--------------------------------------------------------------------------------
+swift/ (the Swift/Metal player)
+Moved here from Myriad's Mac and iOS app, where it was ported from the
+TypeScript player in src/. Moving it, the per-frame scene motion and renderer,
+package reading and checking, touch hit-testing and the expression-shape pixel
+functions came here; what drives her, the rig compiler and the app's playback
+policy stayed in the app, and visibility was widened for the app. Its author
+licenses it under the MIT License for this package. Like rust/, it follows the
+same TypeScript sources, so the Anime2.5DRig and izumix77 research-fork notices
+above apply to it as they do to src/ and rust/.
+
+--------------------------------------------------------------------------------
+swift-json-schema (OrderedJSON)
+https://github.com/ajevans99/swift-json-schema
+MIT License, Copyright (c) 2024 Austin Evans
+Version 0.14.1 (commit 1514dd27)
+
+swift/Sources/FigureOrderedJSON is the OrderedJSON module of swift-json-schema,
+renamed so it does not clash with an app's own copy; its license is in
+swift/Sources/FigureOrderedJSON/LICENSE.txt.
+
+--------------------------------------------------------------------------------
 Anime2.5DRig license text:
 
 MIT License

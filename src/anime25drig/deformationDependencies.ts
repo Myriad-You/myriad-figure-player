@@ -95,6 +95,7 @@ export interface Anime25DDeformationChangeState {
   irisReboundX: number
   irisReboundY: number
   irisReboundSwell: number
+  irisReboundHighlight: Float64Array
 }
 
 export interface Anime25DLayerDeformationPlan {
@@ -116,6 +117,7 @@ export function createAnime25DDeformationChangeState(): Anime25DDeformationChang
     irisReboundX: 1,
     irisReboundY: 1,
     irisReboundSwell: 0,
+    irisReboundHighlight: Float64Array.of(0, 0, 1),
   }
 }
 
@@ -126,7 +128,7 @@ export function captureAnime25DDeformationChanges(
   jawDrop: number,
   jawOpen: number,
   stickerFaceMotion: Readonly<Anime25DStickerFaceMotion> | null,
-  irisRebound?: Readonly<{ x: number; y: number; swell?: number }>,
+  irisRebound?: Readonly<{ x: number; y: number; swell?: number; highlightX?: number; highlightY?: number; highlightScale?: number }>,
 ): number {
   const firstFrame = !state.initialized
   let changes = ANIME25D_DEFORMATION_TIME
@@ -142,6 +144,15 @@ export function captureAnime25DDeformationChanges(
   state.irisReboundX = reboundX
   state.irisReboundY = reboundY
   state.irisReboundSwell = reboundSwell
+  const highlight = state.irisReboundHighlight
+  const highlightX = irisRebound?.highlightX ?? 0
+  const highlightY = irisRebound?.highlightY ?? 0
+  const highlightScale = irisRebound?.highlightScale ?? 1
+  if (highlightX !== highlight[0] || highlightY !== highlight[1] || highlightScale !== highlight[2])
+    changes |= ANIME25D_DEFORMATION_EYE
+  highlight[0] = highlightX
+  highlight[1] = highlightY
+  highlight[2] = highlightScale
   const mouthDriverChanged = captureValues(
     driver,
     MOUTH_DRIVER_KEYS,

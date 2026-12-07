@@ -199,7 +199,8 @@ export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): Dra
   }))
   const shadow = <T extends Anime25DRenderableLayer>(layer: T): Anime25DGpuLayer => shadows.get(layer)!
   for (const own of shadows.values()) {
-    if (own.followers) own.followers = own.followers.map(shadow)
+    // A glint on a piece of jewellery passes and is not part of the pose: it is drawn only live.
+    if (own.followers) own.followers = own.followers.flatMap(follower => shadows.has(follower) ? [shadow(follower)] : [])
     if (own.crownOccluders) own.crownOccluders = own.crownOccluders.map(crown => ({ ...crown, layer: shadow(crown.layer) }))
   }
   return {
