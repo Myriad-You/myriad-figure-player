@@ -1,0 +1,165 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import Metal
+import Testing
+import UniformTypeIdentifiers
+@testable import MyriadFigurePlayer
+
+// Every playback here is made up in the test: a face, two mouths and one eye on a 300 × 400 canvas. A whole
+// package's bones and meshes are an app's compiler's to make; the player reads the playback it carries.
+
+private func layer(_ name: String, _ role: String, side: String? = nil, fade: String? = nil, _ rect: [Double]) -> JSONValue {
+    .object(["name": .string(name), "role": .string(role), "group": .string("head"), "side": side.map(JSONValue.string) ?? .null,
+             "fade": fade.map(JSONValue.string) ?? .null, "phys": .null, "x": .number(rect[0]), "y": .number(rect[1]), "w": .number(rect[2]), "h": .number(rect[3]),
+             "z": .number(0), "depth": .number(1), "atlas": .object(["x": .number(0), "y": .number(0), "w": .number(0.5), "h": .number(0.5)]), "strands": .array([])])
+}
+
+private func playback(_ layers: [JSONValue], version: Double = 7) throws -> Data {
+    func point(_ x: Double, _ y: Double) -> JSONValue { .object(["x": .number(x), "y": .number(y)]) }
+    func numbers(_ fields: [String: Double]) -> JSONValue { .object(fields.mapValues(JSONValue.number)) }
+    let anchors: JSONValue = .object([
+        "bodyPivot": point(150,400), "neckPivot": point(150,220), "neckBottom": .number(240), "neckTop": .number(200), "faceScale": .number(1),
+        "face": numbers(["x0": 90, "x1": 210, "y0": 60, "y1": 200, "cx": 150, "cy": 130]),
+        "mouth": numbers(["x0": 140, "x1": 160, "y0": 170, "y1": 180, "cx": 150, "cy": 175]),
+        "eyeL": numbers(["x0": 100, "x1": 140, "y0": 100, "y1": 120, "icx": 120, "icy": 110, "closeY": 114]),
+        "eyeR": numbers(["x0": 160, "x1": 200, "y0": 100, "y1": 120, "icx": 180, "icy": 110, "closeY": 114])])
+    // The mouth as its anchor's bounds (no drawn mouth to measure), the chest as a guess from the canvas, and the
+    // head's and torso's volumes as the anchors would derive them.
+    func json<T: Encodable>(_ value: T) throws -> JSONValue { try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value)) }
+    let mouth = RigMouthProfile.analyze(layers: [], frame: .init(x: 0, y: 0, width: 300, height: 400),
+                                        fallback: try JSONDecoder().decode(RigFacialAnchor.self, from: JSONEncoder().encode(anchors["mouth"])))
+    let shell = try JSONValue.parse(#"""
+        {"version": 1, "source": "anchor-derived", "enabled": true, "blend": 0.5,
+         "head": {"centerX": 150, "centerY": 130, "radiusX": 110, "radiusY": 120, "radiusZ": 90},
+         "hair": {"centerX": 150, "centerY": 120, "radiusX": 125, "radiusY": 135, "radiusZ": 95, "frontGap": 0.18, "frontBulge": 1, "backDepth": 0.35, "crownRound": 0.22,
+                  "hairlinePin": {"enabled": false, "mode": "rectangle", "centerX": 0, "centerY": -0.45, "halfWidth": 1.1, "halfHeight": 0.32, "feather": 0.06}},
+         "faceProfile": {"enabled": true, "startY": 60, "endY": 200,
+                         "points": [{"v": 0.06, "z": 0.1}, {"v": 0.45, "z": 0.02}, {"v": 0.6, "z": 0.3}, {"v": 0.7, "z": 0.06}, {"v": 0.9, "z": 0.14}]},
+         "torso": {"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 80, "radiusZ": 50}}
+        """#)
+    return try JSONEncoder().encode(JSONValue.object(["kind": .string("anime-2.5d-rig"), "version": .number(version), "engine": .string("Anime2.5DRig"),
+                                                     "pixelCanvas": .object(["width": .number(300), "height": .number(400)]), "anchors": anchors, "layers": .array(layers),
+                                                     "mouthProfile": try json(mouth), "chestProfile": try json(RigChestProfile(centerX: 150, centerY: 320, radiusX: 60, radiusY: 40)),
+                                                     "shellProfile": shell]))
+}
+
+private let sampleLayers = [
+    layer("face","face",[0,0,300,400]),
+    layer("mouth-close","mouth-close",fade: "mouthClose",[140,170,20,10]),
+    layer("mouth-open","mouth-open",fade: "mouthOpen",[140,170,20,10]),
+    layer("eyewhite-L","eyewhite",side: "L",fade: "eyeOpen",[100,100,40,20]),
+    layer("irides-L","irides",side: "L",fade: "eyeOpen",[110,100,20,20]),
+    layer("eye-close-L","eye-close",side: "L",fade: "eyeClose",[100,100,40,20]),
+]
+
+private func png(width: Int, height: Int) throws -> Data {
+    let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(red: 0.9, green: 0.7, blue: 0.6, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let data = NSMutableData()
+    let destination = try #require(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+    #expect(CGImageDestinationFinalize(destination))
+    return data as Data
+}
+
+@Test func theContractIsTheRepositorysOwn() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let shipped = try Data(contentsOf: RigContract.url()), upstream = try Data(contentsOf: repository.appendingPathComponent("contracts/merope_rig_contract.json"))
+    #expect(shipped == upstream)
+    #expect(try RigContract.read()["characterAsset"]["profiles"]["bust"]["rig"]["maxRigidArmRotationDegrees"].finiteNumber != nil)
+}
+
+@Test func jsonNumbersPast2To53KeepTheirDigits() throws {
+    #expect(try JSONValue.parse("9007199254740992") == .number(9_007_199_254_740_992))
+    #expect(try JSONValue.parse("9007199254740993") == .integer("9007199254740993"))
+    #expect(try JSONValue.parse("-9007199254740993").json() == "-9007199254740993")
+    #expect(try JSONValue.parse("1.5").finiteNumber == 1.5)
+    #expect(throws: EncodingError.self) { try JSONValue.integer("123456789012345678901234567890").json() }
+    #expect(try JSONValue.parse(#"{"a":[1,"b",null,true]}"#)["a"].array.count == 4)
+}
+
+@Test func numbersAreWrittenAndMeasuredAsJavaScriptDoes() {
+    for (value,text) in [(0.0,"0"),(-0.0,"0"),(1.0,"1"),(-2.5,"-2.5"),(1e21,"1e+21"),(1e-7,"1e-7"),(123456.789,"123456.789"),(0.000001,"0.000001"),(.nan,"NaN"),(-.infinity,"-Infinity")] {
+        #expect(RigJS.number(value) == text)
+    }
+    #expect(RigJS.hypot(3,4) == 5)
+    #expect(RigJS.hypot(.infinity,.nan) == .infinity)
+    #expect(RigJS.hypot(.nan,1).isNaN)
+    #expect(RigJS.hypot() == 0)
+    #expect(RigJS.trim("\u{feff}\u{3000} a b \u{2028}") == "a b")
+    #expect(RigDriverMath.unit(.nan) == 0 && RigDriverMath.unit(2) == 1 && RigDriverMath.bounded(-3,-1,1) == -1)
+    #expect(RigBitmap.round(-0.5) == 0 && RigBitmap.round(2.5) == 3)
+}
+
+@Test func aSkeletonNamesOnlyItsOwnJoints() {
+    let joint = RigSkeletonPlayback.Joint(x: 1, y: 2, score: 0.9)
+    #expect(RigSkeletonPlayback(model: "pose", joints: ["nose": joint, "wristL": joint, "heelR": joint]).valid)
+    #expect(!RigSkeletonPlayback(model: "pose", joints: ["tail": joint]).valid)
+    #expect(!RigSkeletonPlayback(model: "", joints: [:]).valid)
+    #expect(!RigSkeletonPlayback(model: "pose", joints: ["nose": .init(x: .nan, y: 0, score: 1)]).valid)
+}
+
+@Test func whatAPackageShowsIsReadFromItsLayers() {
+    let layers = [RigAssetCapabilities.Layer(id: "a25d-eye-left-closed", slot: "eye-left", variant: "closed"),
+                  .init(id: "a25d-eye-right-closed", slot: "eye-right", variant: "closed"),
+                  .init(id: "accent-blush-1"), .init(id: "glove", role: "handwear", side: "left")]
+    #expect(RigAssetCapabilities.has("blink", layers: layers))
+    #expect(RigAssetCapabilities.has("blush", layers: layers))
+    #expect(RigAssetCapabilities.has("rigid-left-arm-fragment", layers: layers))
+    #expect(!RigAssetCapabilities.has("rigid-right-arm-fragment", layers: layers))
+    #expect(!RigAssetCapabilities.has("mouth-shapes", layers: layers))
+}
+
+@Test func onlyAVersion7PlaybackIsRead() throws {
+    let atlas = try png(width: 64, height: 64)
+    let asset = try RigPreviewAsset(playbackData: playback(sampleLayers), atlasData: atlas)
+    #expect(asset.document.layers.count == sampleLayers.count)
+    #expect(throws: (any Error).self) { try RigPreviewAsset(playbackData: playback(sampleLayers, version: 6), atlasData: atlas) }
+    #expect(throws: (any Error).self) { try RigPreviewAsset(playbackData: playback([layer("face","face",[0,0,-1,1])]), atlasData: atlas) }
+    #expect(throws: (any Error).self) { try RigPreviewAsset(playbackData: Data(#"{"schemaVersion":1}"#.utf8), atlasData: atlas) }
+}
+
+@Test @MainActor func herFigureStepsAndIsDrawnFromAFrameOfDriving() throws {
+    let asset = try RigPreviewAsset(playbackData: playback(sampleLayers), atlasData: png(width: 64, height: 64))
+    var scene = try RigSceneMotion(bindings: asset.prepareSceneBindings())
+    var driver = RigDriver(), time = 0.0
+    let closed = RigClosedEyePresentation(layers: scene.document.features)
+    var first: [SIMD2<Float>]? = nil, moved = false
+    for i in 0..<30 {
+        time += 1.0 / 30; driver.angleX = sin(Double(i) / 5); driver.mouthOpen = Double(i % 10) / 10
+        let input = RigPhysicalMotion.Input(driver: driver, time: time)
+        try scene.step(input, elapsed: 1.0 / 30)
+        let frame = try scene.present(physical: input, visible: .init(driver: driver, time: time, irisRebound: .init(), closedEyes: closed))
+        #expect(frame.layers.allSatisfy { $0.positions.allSatisfy { $0.x.isFinite && $0.y.isFinite } })
+        let face = try #require(frame.layers.first?.positions)
+        if let first { moved = moved || face != first } else { first = face }
+    }
+    #expect(moved)
+}
+
+@Test @MainActor func herFrameIsDrawnIntoATexture() throws {
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        // No GPU here: nothing to draw with. CI sets MYRIAD_REQUIRE_GPU so a runner without one fails instead.
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    let asset = try RigPreviewAsset(playbackData: playback(sampleLayers), atlasData: png(width: 64, height: 64))
+    let bindings = try asset.prepareSceneBindings()
+    var scene = try RigSceneMotion(bindings: bindings)
+    let renderer = try RigSceneRenderer(bindings: bindings, device: device)
+    let input = RigPhysicalMotion.Input(driver: RigDriver(), time: 0.5)
+    try scene.step(input, elapsed: 1.0 / 60)
+    let frame = try scene.present(physical: input, visible: .init(driver: RigDriver(), time: 0.5, irisRebound: .init(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 150, height: 200, mipmapped: false)
+    description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
+    let target = try #require(device.makeTexture(descriptor: description))
+    let commands = try renderer.makeCommandBuffer()
+    try renderer.encode(frame, to: target, commandBuffer: commands)
+    commands.commit(); commands.waitUntilCompleted()
+    #expect(commands.status == .completed)
+    var pixels = [UInt8](repeating: 0, count: 150 * 200 * 4)
+    target.getBytes(&pixels, bytesPerRow: 150 * 4, from: MTLRegionMake2D(0, 0, 150, 200), mipmapLevel: 0)
+    #expect(pixels.contains { $0 != 0 })   // Her face covers the canvas: something is drawn.
+}

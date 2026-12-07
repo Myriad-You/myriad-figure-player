@@ -152,8 +152,9 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 | 目录 | 语言与图形接口 | 说明 |
 | --- | --- | --- |
 | [`rust/`](rust/README.md) | Rust，wgpu（Vulkan / GLES / Metal） | crate `myriad-figure-player`：读包、舞台 `Stage`（变形、物理、透明度）、触摸命中、渲染器。驱动值由调用方逐帧给出。 |
+| [`swift/`](swift/README.md)（清单在仓库根的 `Package.swift`） | Swift，Metal（macOS 26 / iOS 26） | Swift 包 `MyriadFigurePlayer`：读包与校验、舞台 `RigSceneMotion`（每帧由调用方给 `RigPhysicalMotion.Input` 与 `RigVisibleMotion.Input`：变形、物理、材质）、触摸命中、渲染器 `RigSceneRenderer`。`FigureJSONValue` 是单独的 product，App 可从最底层起共用这一种 JSON 值。移植时的 TS 版本早于三维手臂，那部分还没有跟上。 |
 
-原生实现同样只是渲染层：表演、说话、触摸反应与行为排程留在各 App 里。
+原生实现同样只是渲染层：表演、说话、触摸反应与行为排程留在各 App 里。Swift 包用 `.package(url: "https://github.com/Myriad-You/myriad-figure-player.git", …)` 依赖，Rust crate 用 git 依赖；两者在 1.0 之前都不作跨版本承诺。
 
 ## 包入口一览
 
