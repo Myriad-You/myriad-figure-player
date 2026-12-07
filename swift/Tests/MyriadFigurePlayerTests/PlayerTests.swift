@@ -140,7 +140,11 @@ private func png(width: Int, height: Int) throws -> Data {
 }
 
 @Test @MainActor func herFrameIsDrawnIntoATexture() throws {
-    guard let device = MTLCreateSystemDefaultDevice() else { return }   // No GPU here: nothing to draw with.
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        // No GPU here: nothing to draw with. CI sets MYRIAD_REQUIRE_GPU so a runner without one fails instead.
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
     let asset = try RigPreviewAsset(playbackData: playback(sampleLayers), atlasData: png(width: 64, height: 64))
     let bindings = try asset.prepareSceneBindings()
     var scene = try RigSceneMotion(bindings: bindings)

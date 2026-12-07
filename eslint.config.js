@@ -7,7 +7,7 @@ export default antfu(
     react: false,
     // contracts/ hold byte copies of the shared rig contract, kept as written; rust/ is the native
     // player, checked by its own toolchain.
-    ignores: ['contracts/**', 'rust/**'],
+    ignores: ['contracts/**', 'rust/**', '.build/**'],
   },
   {
     rules: {

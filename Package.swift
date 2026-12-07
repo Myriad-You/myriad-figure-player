@@ -1,8 +1,9 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// The render layer of Myriad's 2.5D figure in Swift with Metal: a rig package read and checked, her figure
+// The render layer of Myriad's 2.5D figure in Swift with Metal (swift/): a rig package read and checked, her figure
 // moved frame by frame from what drives her, touch hit-testing, and the renderer. What drives her is the app's.
+// At the repository root so an app can depend on this repository by URL; the sources are under swift/.
 let package = Package(
     name: "myriad-figure-player",
     platforms: [.macOS("26.0"), .iOS("26.0")],
@@ -16,10 +17,10 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0"),
     ],
     targets: [
-        .target(name: "FigureJSONValue"),
+        .target(name: "FigureJSONValue", path: "swift/Sources/FigureJSONValue"),
         // swift-json-schema's OrderedJSON (MIT, Sources/FigureOrderedJSON/LICENSE.txt) under a name of its own; never re-exported.
-        .target(name: "FigureOrderedJSON", dependencies: [.product(name: "OrderedCollections", package: "swift-collections")], exclude: ["LICENSE.txt"]),
-        .target(name: "MyriadFigurePlayer", dependencies: ["FigureJSONValue", "FigureOrderedJSON"], resources: [.process("Resources")]),
-        .testTarget(name: "MyriadFigurePlayerTests", dependencies: ["MyriadFigurePlayer"]),
+        .target(name: "FigureOrderedJSON", dependencies: [.product(name: "OrderedCollections", package: "swift-collections")], path: "swift/Sources/FigureOrderedJSON", exclude: ["LICENSE.txt"]),
+        .target(name: "MyriadFigurePlayer", dependencies: ["FigureJSONValue", "FigureOrderedJSON"], path: "swift/Sources/MyriadFigurePlayer", resources: [.process("Resources")]),
+        .testTarget(name: "MyriadFigurePlayerTests", dependencies: ["MyriadFigurePlayer"], path: "swift/Tests/MyriadFigurePlayerTests"),
     ]
 )
