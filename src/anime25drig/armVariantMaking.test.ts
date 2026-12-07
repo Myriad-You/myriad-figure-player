@@ -164,3 +164,17 @@ test('the programs an arm is worked out with go when nothing shown draws with th
     assert.deepEqual(shown.presenter.gestures(), { L: ['wave'], R: [] })
   })
 })
+
+test('an outfit taken in with no modelled arm lets go of what readying another made', () => {
+  const stand: Stand = { worked: 0 }
+  withStandIn(stand, () => {
+    // Readied for a swap that another overtook; the outfit then taken has its arms raised flat.
+    const { ledger, presenter, binding } = setUp()
+    runSteps(presenter.readySteps(binding))
+    assert.ok((ledger.live.Program ?? 0) > 0)
+    const flat = presenter.measure([figure()[0]], CANVAS)
+    presenter.adopt(flat)
+    assert.equal(ledger.live.Program ?? 0, 0)
+    assert.equal(ledger.live.VertexArray ?? 0, 0)
+  })
+})

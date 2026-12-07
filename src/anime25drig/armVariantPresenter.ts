@@ -171,6 +171,8 @@ export class Anime25DArmVariants {
         if (layer.deformed === layer.rest) layer.deformed = layer.rest.slice()
       }
     }
+    // An outfit with no modelled arm leaves nothing to draw with what readying another's made.
+    this.releaseIdle()
   }
 
   /** A side's arm as a 3D model worked out from its pictures, if it can be; null raises its gestures flat. */

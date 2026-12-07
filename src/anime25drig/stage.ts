@@ -204,7 +204,14 @@ export class Anime25DStage<Measured = unknown> {
     const { signal } = atlasAbort
     this.atlasAbort = atlasAbort
     const stopped = () => this.disposed || signal.aborted
-    const image = await loadImage(atlasUrl, signal)
+    let image: HTMLImageElement
+    try {
+      image = await loadImage(atlasUrl, signal)
+    } catch (error) {
+      // What a swap this one stopped had readied its arms with goes, unless an outfit being taken is making arms with it.
+      if (!stopped() && !this.taking) this.armVariants.releaseIdle()
+      throw error
+    }
     // A swap still being taken is the outfit this one replaces.
     while (this.taking) await this.taking
     if (stopped()) throw abortError(signal)
