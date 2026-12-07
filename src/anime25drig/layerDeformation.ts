@@ -40,7 +40,20 @@ export interface Anime25DEyeFeatureInput {
   expression: Readonly<Anime25DEyeFeatureExpression>
   /** An iris of a keyed head: its gaze move this frame, kept inside the white (keyedGaze). */
   keyedGaze?: KeyedGaze
+  /** An iris's half width and half height at rest, over which its middle swells. */
+  irisRadiusX?: number
+  irisRadiusY?: number
 }
+
+/** How the iris wobbles this frame (irisRebound): its scale each way, and how much more its middle swells. */
+export interface Anime25DIrisReboundFrame {
+  x: number
+  y: number
+  swell?: number
+}
+
+/** A swell is held within these, so the pupil neither turns inside out nor fills the iris. */
+const SWELL_RANGE = [-0.3, 0.4] as const
 
 /** The eye or brow deformation a layer takes, if any: the closed lids, the open lids, the irises or a brow. */
 export function resolveAnime25DEyeFeature(
@@ -79,13 +92,14 @@ export function bindAnime25DEyeFeature(
     centerY: source.y + source.h / 2,
     faceScale,
     expression,
+    ...(kind === 'eye-open-iris' ? { irisRadiusX: source.w / 2, irisRadiusY: source.h / 2 } : {}),
   }
 }
 
 export function deformAnime25DEyeFeaturePoint(
   point: Anime25DMutablePoint,
   input: Readonly<Anime25DEyeFeatureInput>,
-  irisRebound?: Readonly<{ x: number; y: number }>,
+  irisRebound?: Readonly<Anime25DIrisReboundFrame>,
 ): void {
   const { expression } = input
   const eyeOpen = input.side === 'L' ? expression.lidL : expression.lidR
@@ -121,6 +135,7 @@ export function deformAnime25DEyeFeaturePoint(
     const visible = smoothstep((eyeOpen - 0.4) / 0.6)
     const scaleX = 1 + ((irisRebound?.x ?? 1) - 1) * visible
     const scaleY = 1 + ((irisRebound?.y ?? 1) - 1) * visible
+    swellIris(point, eye, input, (irisRebound?.swell ?? 0) * visible)
     point.x = eye.icx + (point.x - eye.icx) * expression.irisScale * scaleX
     point.y = eye.icy + (point.y - eye.icy) * expression.irisScale * scaleY
     if (input.keyedGaze) {
@@ -156,6 +171,31 @@ export function deformAnime25DEyeFeaturePoint(
       ? expression.browTiltL + expression.browTilt
       : expression.browTiltR - expression.browTilt) * 0.3
   rotateAround(point, input.centerX, input.centerY, rotation)
+}
+
+/**
+ * The middle of the iris (its pupil) swells more than its rim: a point is
+ * pushed out from the iris's centre by `swell` of its distance there, less
+ * the further out it lies, and the rim not at all. The falloff keeps every
+ * point in its order outward for any swell in SWELL_RANGE, so the drawing
+ * stretches and never folds.
+ */
+function swellIris(
+  point: Anime25DMutablePoint,
+  eye: Anime25DEyeAnchor,
+  input: Readonly<Anime25DEyeFeatureInput>,
+  swell: number,
+): void {
+  const radiusX = input.irisRadiusX ?? 0
+  const radiusY = input.irisRadiusY ?? 0
+  if (swell === 0 || !Number.isFinite(swell) || !(radiusX > 0) || !(radiusY > 0)) return
+  const dx = point.x - eye.icx
+  const dy = point.y - eye.icy
+  const r2 = (dx / radiusX) ** 2 + (dy / radiusY) ** 2
+  if (r2 >= 1) return
+  const amount = Math.max(SWELL_RANGE[0], Math.min(SWELL_RANGE[1], swell)) * (1 - r2) ** 2
+  point.x = eye.icx + dx * (1 + amount)
+  point.y = eye.icy + dy * (1 + amount)
 }
 
 /**

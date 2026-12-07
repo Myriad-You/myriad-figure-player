@@ -3,18 +3,30 @@ import { JellyVolume } from './jellyVolume'
 
 /**
  * The iris is a soft, wet thing, not a sticker: when the lid snaps open or
- * the gaze darts, it squashes and stretches a little and wobbles back, the
- * プルプル of a hand-rigged eye.
- * Both are volume, not travel: the iris stays where the gaze puts it and
- * keeps its area, it only changes shape.
+ * the eyes go wide it dips, swells and bounces back a few times, the プルプル
+ * of a hand-rigged eye, and its middle (the pupil) swells more than its rim.
+ * A darting gaze only squashes and stretches it a little, keeping its area.
+ * None of it is travel: the iris stays where the gaze puts it.
  */
 
-/** A small, taut body: quick and lively, settled within a third of a second. */
+/**
+ * A soft, slow body: about three and a half bounces a second, three of them
+ * seen before it settles within a second, as a rigger's eye wobble is timed.
+ */
 const LID_JELLY: Readonly<JellyTuning> = {
-  hz: 6,
-  damping: 0.24,
-  gain: 0.75,
-  stretchLimit: 0.055,
+  hz: 3.6,
+  damping: 0.2,
+  gain: 0.12,
+  stretchLimit: 0.06,
+  swayLimit: 0,
+}
+
+/** Eyes going wide is a jolt of its own: the iris swells further than after a blink. */
+const WIDE_JELLY: Readonly<JellyTuning> = {
+  hz: 3.6,
+  damping: 0.2,
+  gain: 0.32,
+  stretchLimit: 0.08,
   swayLimit: 0,
 }
 
@@ -26,21 +38,42 @@ const GAZE_JELLY: Readonly<JellyTuning> = {
   swayLimit: 0,
 }
 
-/** A wide eye opens further than a plain one; the iris feels that too. */
+/** A wide eye opens further than a plain one; the lid feels that too. */
 const WIDE_TRAVEL = 0.3
+/** An iris swells taller than it does wide, as a drop of water does. */
+const SWELL_ACROSS = 0.7
+const SWELL_DOWN = 1.3
+/** It dips before it swells, but only about half as far, as the drop it is. */
+const DIP = 0.5
+/** The pupil swells this many times as much as the iris around it. */
+const PUPIL_SWELL = 2.5
 /**
- * Below this the wobble is gone to the eye; report the iris as still, or
- * the eye's cached geometry would be rebuilt every frame for nothing.
+ * Eyes relaxing from wide ease back over about this long (seconds), so only
+ * the widening jolts the iris, not the letting go.
  */
-const REST = 2e-4
+const WIDE_RELAX = 0.4
+/**
+ * Below this the wobble is gone to the eye (a twentieth of a pixel on a
+ * 40 px iris); report the iris as still, or the eye's cached geometry would
+ * be rebuilt every frame for nothing.
+ */
+const REST = 1e-3
 
 export class Anime25DIrisRebound {
   /** Horizontal and vertical scale of the iris about its centre. */
   x = 1
   y = 1
+  /**
+   * How much more its middle swells than its rim, as a share of the rim's
+   * distance from the centre: the pupil growing and shrinking (layerDeformation).
+   */
+  swell = 0
   private readonly lid = new JellyVolume(LID_JELLY)
+  private readonly wide = new JellyVolume(WIDE_JELLY)
   private readonly gazeX = new JellyVolume(GAZE_JELLY)
   private readonly gazeY = new JellyVolume(GAZE_JELLY)
+  /** How wide the eyes are, as the springs feel it: at once going wide, slowly coming back. */
+  private wideFelt = 0
 
   /**
    * `eyeOpen` is how open the eye is drawn now, `gazeX/Y` where it looks.
@@ -54,18 +87,28 @@ export class Anime25DIrisRebound {
     gazeY: number,
     suppressed: boolean,
   ): void {
-    const lid = eyeOpen + WIDE_TRAVEL * eyeWide
-    this.lid.step(0, lid, 0, 1, 1, elapsed, !suppressed)
+    const wide = Number.isFinite(eyeWide) ? eyeWide : 0
+    const dt = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0
+    this.wideFelt = suppressed || wide >= this.wideFelt
+      ? wide
+      : this.wideFelt + (wide - this.wideFelt) * (1 - Math.exp(-dt / WIDE_RELAX))
+    this.lid.step(0, eyeOpen + WIDE_TRAVEL * this.wideFelt, 0, 1, 1, elapsed, !suppressed)
+    this.wide.step(0, this.wideFelt, 0, 1, 1, elapsed, !suppressed)
     this.gazeX.step(gazeX, 0, 1, 0, 1, elapsed, !suppressed)
     this.gazeY.step(0, gazeY, 0, 1, 1, elapsed, !suppressed)
-    // Each stretch keeps the iris's area: longer one way, narrower the other.
-    const vertical = 1 + this.lid.stretch + this.gazeY.stretch
+    // The lid and the widening swell it all round; the gaze stretches it one
+    // way and narrows it the other, keeping its area.
+    const wobble = this.lid.stretch + this.wide.stretch
+    const bulge = wobble < 0 ? DIP * wobble : wobble
+    const vertical = 1 + this.gazeY.stretch
     const horizontal = 1 + this.gazeX.stretch
-    this.x = horizontal / vertical
-    this.y = vertical / horizontal
-    if (Math.abs(this.x - 1) < REST && Math.abs(this.y - 1) < REST) {
+    this.x = (horizontal / vertical) * (1 + SWELL_ACROSS * bulge)
+    this.y = (vertical / horizontal) * (1 + SWELL_DOWN * bulge)
+    this.swell = PUPIL_SWELL * bulge
+    if (Math.abs(this.x - 1) < REST && Math.abs(this.y - 1) < REST && Math.abs(this.swell) < REST) {
       this.x = 1
       this.y = 1
+      this.swell = 0
     }
   }
 }

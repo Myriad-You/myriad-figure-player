@@ -31,6 +31,13 @@ const FIGURE_RIDER_CELLS = 12
  * three rows canvas-sized cells would give it, what is drawn on it in a layer of its own would do neither.
  */
 const FIGURE_SHOE_ROWS = 16
+/**
+ * An iris swells more in its middle than at its rim (irisRebound): a few px a cell, as a share of a
+ * 333-wide face, so the swell is a curve and not a fold across one or two eye-sized cells. A
+ * mis-cut iris far bigger than an eye still gets no more than IRIS_MAX_CELLS each way.
+ */
+const IRIS_CELL = 3.5
+const IRIS_MAX_CELLS = 32
 /** A piece cut out of its host has at least this many rows to bend over. */
 const CUT_PIECE_ROWS = 10
 /**
@@ -47,6 +54,7 @@ export type Anime25DLayerBindingExtension =
   | 'mouth-mesh-density'
   | 'cry-eye-mesh-density'
   | 'eye-mesh-density'
+  | 'iris-mesh-density'
   | 'head-turn-mesh-density'
   | 'face-profile-grid'
   | 'hair-length-dynamics'
@@ -123,6 +131,8 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
   // Smile/wide-eye lid curves bend vertically inside the eye; four rows
   // can miss that curvature even when the outer contour is resolved.
   const curvedLid = source.role === 'eyewhite' || source.role === 'eyelash'
+  // Only an iris that will swell: an open-eye layer with a side (layerGpuAssembly binds no other).
+  const iris = eyeFeature && source.role === 'irides' && source.fade === 'eyeOpen' && Boolean(source.side)
   // Thin eye art needs enough horizontal samples to retain its curve during
   // yaw/pitch and closure. Canvas-sized cells can leave just two columns.
   // The head turns as a curved surface, rendered vertex by vertex: canvas-sized
@@ -130,7 +140,9 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
   // Hair keeps the upstream topology its strand dynamics are bound to; faded
   // expression and mouth drawings have meshes of their own.
   const headSurface = source.group === 'head' && !eyeFeature && !source.phys && !source.fade
-  const cell = eyeFeature
+  const cell = iris
+    ? extension(extensions, 'iris-mesh-density', IRIS_CELL * Math.max(0.25, (input.face.x1 - input.face.x0) / 333))
+    : eyeFeature
     ? extension(extensions, 'eye-mesh-density', (curvedLid ? 4 : 12) * Math.max(0.25, (input.face.x1 - input.face.x0) / 333))
     : headSurface
       ? extension(extensions, 'head-turn-mesh-density', Math.max(4, (input.face.x1 - input.face.x0) * HEAD_TURN_CELL))
@@ -155,7 +167,7 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
     maniacMouthMesh ? 14 : sillyMouthMesh ? 10 : eyeFeature ? 8 : morphingMouth ? 6 : 2,
     input.figure && source.group === 'body' && FIGURE_LIMB_ROLES.has(source.role) ? FIGURE_LIMB_COLS : 0,
     figureRider ? FIGURE_RIDER_CELLS : 0,
-    Math.round(source.w / cell),
+    iris ? Math.min(IRIS_MAX_CELLS, Math.round(source.w / cell)) : Math.round(source.w / cell),
   )
   // A piece cut out of its host bends from its cut by its swing: it needs rows to bend over.
   const baseRows = Math.max(
@@ -174,7 +186,7 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
           : source.role === 'eye-cry'
             ? 3
             : 2,
-    Math.round(source.h / cell),
+    iris ? Math.min(IRIS_MAX_CELLS, Math.round(source.h / cell)) : Math.round(source.h / cell),
   )
   return { baseCols, baseRows, gridX, gridY, extensions }
 }
