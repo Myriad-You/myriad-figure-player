@@ -1,9 +1,11 @@
 import type { FigureLight, ResolvedFigureLight } from './light'
 import type { Anime25DFrameWork } from './performanceTelemetry'
-import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_DUST_COUNT, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
+import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_KEY_REACH, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
 
 /** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */
 const LEVELS = 7
+/** A number as a GLSL float literal, exactly as JavaScript prints it. */
+const glslFloat = (value: number): string => Number.isInteger(value) ? value.toFixed(1) : String(value)
 
 const VERTEX = `#version 300 es
 void main() {
@@ -16,6 +18,10 @@ precision highp float;
 uniform sampler2D u_frame;
 uniform vec2 u_size;
 uniform vec2 u_toward;
+uniform vec4 u_key;
+uniform vec3 u_key_color;
+uniform vec3 u_key_shadow_color;
+uniform vec2 u_key_reach;
 uniform vec4 u_rim;
 uniform vec3 u_rim_color;
 uniform vec3 u_glow;
@@ -52,13 +58,13 @@ vec4 behind(vec2 p) {
     for (int i = 0; i < ${FIGURE_BOKEH_COUNT}; i++) {
       vec4 s = u_bokeh[i];
       float d = length(p - s.xy) / s.z;
-      back = over(back, u_bokeh_hue[i], s.w * u_atmosphere.x * 0.22 * (1.0 - smoothstep(0.35, 1.0, d)) * (0.85 + 0.15 * smoothstep(0.55, 0.95, d)));
+      back = over(back, u_bokeh_hue[i], s.w * u_atmosphere.x * ${glslFloat(FIGURE_BOKEH_PEAK)} * (1.0 - smoothstep(0.35, 1.0, d)) * (0.85 + 0.15 * smoothstep(0.55, 0.95, d)));
     }
   }
   if (u_atmosphere.y > 0.0) {
     for (int i = 0; i < ${FIGURE_DUST_COUNT}; i++) {
       vec4 s = u_dust[i];
-      back = over(back, u_dust_hue[i], s.w * u_atmosphere.y * 0.8 * (1.0 - smoothstep(0.0, 1.0, length(p - s.xy) / s.z)));
+      back = over(back, u_dust_hue[i], s.w * u_atmosphere.y * ${glslFloat(FIGURE_DUST_PEAK)} * (1.0 - smoothstep(0.0, 1.0, length(p - s.xy) / s.z)));
     }
   }
   return back;
@@ -74,6 +80,20 @@ void main() {
     float after = dot(tinted, LUMA);
     tinted = min(vec3(1.0), tinted * (after > 1e-4 ? before / after : 1.0));
     straight += (tinted - straight) * u_grade.w;
+  }
+  if (u_key.x > 0.0 || u_key.y > 0.0) {
+    vec2 o = u_key_reach.x / u_size;
+    float lod = u_key_reach.y;
+    // One sample each way: at this level a texel is about half the reach, and filtering between texels blurs it over
+    // about the reach.
+    vec2 slope = vec2(textureLod(u_frame, uv + vec2(o.x, 0.0), lod).a - textureLod(u_frame, uv - vec2(o.x, 0.0), lod).a,
+      textureLod(u_frame, uv + vec2(0.0, o.y), lod).a - textureLod(u_frame, uv - vec2(0.0, o.y), lod).a);
+    float across = clamp(dot(uv - 0.5, u_toward) * u_key.z, -1.0, 1.0);
+    float facing = clamp(-dot(slope, u_toward) * 1.5, -1.0, 1.0);
+    float t = clamp(across + facing * u_key.w, -1.0, 1.0);
+    vec3 lit = straight * (1.0 + u_key_color * u_key.x * max(t, 0.0) - (1.0 - u_key_shadow_color) * u_key.y * max(-t, 0.0));
+    vec3 rolled = mix(lit, 0.75 + 0.25 * (1.0 - exp(-(lit - 0.75) / 0.25)), step(0.75, lit));
+    straight = mix(lit, max(straight, rolled), step(straight, lit));
   }
   if (u_rim.x > 0.0) {
     float toward = coverage(uv + u_toward * u_rim.y / u_size, u_rim.w);
@@ -101,7 +121,7 @@ interface LightProgram {
   at: Record<string, WebGLUniformLocation | null>
 }
 
-const UNIFORMS = ['u_frame', 'u_size', 'u_toward', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_atmosphere_accent', 'u_bokeh[0]', 'u_bokeh_hue[0]', 'u_dust[0]', 'u_dust_hue[0]'] as const
+const UNIFORMS = ['u_frame', 'u_size', 'u_toward', 'u_key', 'u_key_color', 'u_key_shadow_color', 'u_key_reach', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_atmosphere_accent', 'u_bokeh[0]', 'u_bokeh_hue[0]', 'u_dust[0]', 'u_dust_hue[0]'] as const
 
 /**
  * The figure's light (light.ts) over a frame already drawn: the frame is copied out of the canvas, its coverage
@@ -190,6 +210,11 @@ export class FigureLighting {
     gl.uniform2f(at.u_size!, width, height)
     // The canvas is y down; the GL frame, y up.
     gl.uniform2f(at.u_toward!, l.towardX, -l.towardY)
+    const keyPixels = FIGURE_KEY_REACH * height
+    gl.uniform4f(at.u_key!, l.keyStrength, l.keyShadow, l.keySpread, l.keyRound)
+    gl.uniform3f(at.u_key_color!, l.keyColor[0], l.keyColor[1], l.keyColor[2])
+    gl.uniform3f(at.u_key_shadow_color!, l.keyShadowColor[0], l.keyShadowColor[1], l.keyShadowColor[2])
+    gl.uniform2f(at.u_key_reach!, keyPixels, lodFor(keyPixels))
     const rimPixels = l.rimWidth * height
     const glowPixels = l.glowRadius * height
     gl.uniform4f(at.u_rim!, l.rimStrength, rimPixels, l.rimWrap, lodFor(rimPixels))
