@@ -540,6 +540,14 @@ centre and moved on its own instead. A reader that does not know the name moves 
 it was drawn, so such a package needs no newer reader. The iris layer under it has what the highlight covered filled
 in, and the two drawn over each other give back the iris as drawn.
 
+**Glints on jewellery.** The package says nothing of them; they are the player's own. When it loads a package, the
+player looks for small, round, near-white highlights painted well inside each `earwear`, `headwear` and `neckwear` layer
+drawn from the atlas (not a piece cut out of a layer it shared), and now and then draws a brief star of light on one:
+every few seconds across the figure while she is still, and sooner while a piece moves fast, as when she turns her head.
+The star is held on the layer's mesh, drawn right after it with its opacity and transform, and so covered by whatever
+covers it. It is seeded from the layer names, so a package glints the same way each time. A reader may draw no glints at
+all.
+
 The player resolves each layer before it meshes or draws it, with `resolveAnime25DLayerSemantics`
 (`src/rig/anime25dLayerSemantics.ts`). The validator's mesh check (§5.12) resolves layers the same way. Resolution
 works as follows:
