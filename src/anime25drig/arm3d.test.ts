@@ -1047,3 +1047,15 @@ test('let go, a bust\'s hand is set down over about a second, not dropped', () =
   run(motion, t, 0.8)
   assert.ok(motion.progress < 0.01)
 })
+
+test('let go on its way up, a bust\'s hand carries on up a moment before it turns down', () => {
+  const motion = new Arm3DMotion(shape, false)
+  motion.wanted = true
+  let t = run(motion, 0, 0.1)
+  const at = motion.progress
+  motion.wanted = false
+  t = run(motion, t, 1 / 30)
+  assert.ok(motion.progress > at, `${motion.progress.toFixed(3)} after letting go at ${at.toFixed(3)}`)
+  run(motion, t, 1.2)
+  assert.ok(motion.progress < 0.01)
+})

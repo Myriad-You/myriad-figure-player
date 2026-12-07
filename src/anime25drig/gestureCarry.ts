@@ -39,7 +39,11 @@ export class Anime25DGestureCarry {
   private readonly v: Record<CarryKey, number> = { headRoll: 0, headPitch: 0, bodyLean: 0 }
   private readonly applied: Record<CarryKey, number> = { headRoll: 0, headPitch: 0, bodyLean: 0 }
 
-  /** Takes off what the last step added, for the composition to go on from its own pose. */
+  /**
+   * Takes off what the last step added, for the composition to go on from its own pose. (The stage calls it just
+   * before the pose's inertia hands its own composed pose back, which would put these keys back as composed anyway:
+   * taken off here too, the carry is right whatever comes after it.)
+   */
   release(pose: Anime25DDriver): void {
     for (const key of KEYS) {
       if (this.applied[key] !== 0) pose[key] -= this.applied[key]
@@ -52,7 +56,9 @@ export class Anime25DGestureCarry {
     if (!(dt > 0)) return
     const target: Record<CarryKey, number> = { headRoll: 0, headPitch: 0, bodyLean: 0 }
     for (const side of ['L', 'R'] as const) {
-      const answer = raised[side] ? ANSWERS[raised[side]] : undefined
+      const name = raised[side]
+      // (Own keys only: a gesture named as an object's own method would read a function, and its NaN would stay.)
+      const answer = name && Object.hasOwn(ANSWERS, name) ? ANSWERS[name] : undefined
       if (!answer) continue
       const s = side === 'R' ? 1 : -1
       target.headRoll += s * answer.headRoll

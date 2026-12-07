@@ -1008,7 +1008,8 @@ export class Arm3DSide {
     // The portrait's own hand comes onto a hand turning into it over the middle of the turn only: half on, the
     // lines of its curled fingers would lie across the back of an open hand for as long as the arm takes to fall.
     const handRest = this.oneLook ? smoothstep(0.3, 0.7, stance.handRest) : stance.handRest
-    const switching = this.transit.idle ? 0 : this.transit.left
+    // (Not while aiming: an aimed hand is its drawing grown or shrunk with the reach, its own picture all the way.)
+    const switching = this.transit.idle || this.aiming ? 0 : this.transit.left
     return { bound: g.bound, frame: { pose: this.pose, presence, handRest, hanging: stance.hanging, restNear: this.restNear, unlined: this.unlined, view: this.canvas, foot, sides, held: this.heldMesh(g), rest, ...(also ? { also } : {}), ...(switching > 0 ? { switching } : {}) } }
   }
 
