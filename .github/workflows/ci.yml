@@ -44,3 +44,15 @@ jobs:
       - run: cargo test --locked --release
         env:
           MYRIAD_REQUIRE_GPU: '1'
+
+  # The Swift/Metal player (swift/). Its Metal test draws when the runner has a GPU, and passes over it otherwise.
+  swift:
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: swift
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version && swift --version
+      - run: swift build
+      - run: swift test

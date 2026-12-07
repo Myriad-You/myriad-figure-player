@@ -3,3 +3,6 @@ test-results/
 dist/
 *.tgz
 rust/target/
+swift/.build/
+swift/.swiftpm/
+swift/Package.resolved
