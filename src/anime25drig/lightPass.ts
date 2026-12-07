@@ -117,10 +117,12 @@ void main() {
         float shade = 0.0;
         for (int i = 1; i <= ${FIGURE_CAST_STEPS}; i++) {
           float f = float(i) / ${FIGURE_CAST_STEPS}.0;
-          vec4 q = textureLod(u_surface, uv + u_toward * (u_shadow.y * f) / u_size, 0.5 + 2.5 * f);
+          // On skin the heights are read unblurred: blurred, hair's height mixed with the skin's passes for a collar's.
+          vec4 q = textureLod(u_surface, uv + u_toward * (u_shadow.y * f) / u_size, (0.5 + 2.5 * f) * (1.0 - skin));
           float hq = q.a > 0.02 ? q.b / q.a : 0.0;
-          // Hair over skin is left to the hair's own shadow.
-          shade = max(shade, smoothstep(0.03, 0.09, hq - h0 - u_shadow.z * f) * (1.0 - 0.6 * f) * (1.0 - skin * hair_at(hq)));
+          // On skin, only what stands a little above it casts (a chin, a collar): hair, and its soft edges, are left
+          // to the hair's own shadow.
+          shade = max(shade, smoothstep(0.03, 0.09, hq - h0 - u_shadow.z * f) * (1.0 - 0.6 * f) * (1.0 - skin * smoothstep(${glslFloat(FIGURE_SKIN_HEIGHT[0])}, ${glslFloat(FIGURE_SKIN_HEIGHT[1])}, hq)));
         }
         if (u_hair.x > 0.0) {
           vec2 moved = u_toward * u_hair.y / u_size;

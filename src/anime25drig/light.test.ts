@@ -180,10 +180,10 @@ test('with a surface, the key light goes by its normals and what stands toward t
   for (const [i, value] of skin.slice(0, 3).entries()) close(at([0, 0])[i]!, value, 1e-12)
   assert.ok(at([-0.5, -0.5])[0] > skin[0] && at([0.5, 0.5])[0] < skin[0])
   // Something well above it on the way to the light shades it; something level with it, or too far up the ray, not.
-  const hair = Array.from({ length: 12 }, (_, i) => i >= 3 ? 0.74 : 0.5)
+  const hair = Array.from({ length: 12 }, (_, i) => i >= 3 ? 0.64 : 0.5)
   assert.ok(at([0, 0], hair)[0] < skin[0])
   close(at([0, 0], Array.from({ length: 12 }, () => 0.5))[0], skin[0], 1e-12)
-  close(at([0, 0], hair, 0.74)[0], skin[0], 1e-12)
+  close(at([0, 0], hair, 0.64)[0], skin[0], 1e-12)
   // Hair over skin is the hair's own shadow: its shape moved from the light, one flat warm tone; not on the hair.
   const hairLight = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 }, cast: { strength: 0.5, hair: 1, hairColor: [0.9, 0.7, 0.7] } })
   const locks = Array.from({ length: 12 }, () => 0.9)

@@ -16,6 +16,12 @@ export interface FigureLightAtlasLayer {
  */
 const FLAT_ROLE = /^(?:mouth|nose|eye|iri|maniac|lovestruck|anger|speechless|accent)/
 
+/**
+ * A layer's surface is where it is at least this opaque (of 255). What it paints more thinly than that (a shadow it
+ * lays on the skin under it, a soft glow) has no surface of its own: the light sees what lies behind.
+ */
+const SOLID = 128
+
 /** How far out a layer is read past its own rectangle, so its outline rounds the same at the rectangle's edge. */
 const MARGIN = 48
 /** The blurs a layer's outline is rounded over (radius in atlas texels, weight); a face only broadly. */
@@ -23,10 +29,15 @@ const SCALES: ReadonlyArray<readonly [number, number]> = [[3, 0.25], [9, 0.35], 
 const FACE_SCALES: ReadonlyArray<readonly [number, number]> = [[24, 0.4], [44, 0.6]]
 /** How steeply the rounding turns the surface; the most it may lean (the normal's xy length). */
 const LEAN = 0.9
+/** A face leans far less: its painted shading is not physical, and a rounded cheek puts a patch of shade on it. */
+const FACE_LEAN = 0.25
 const MOST_LEAN = 0.92
-/** A layer's height: its depth from 0.5…1.3 onto 0…0.85, plus this much of its own rounding. */
+/**
+ * A layer's height: its depth from 0.5…1.3 onto 0…0.85, plus this much of its own rounding. The rounding is kept
+ * under what casts a shadow (docs/light.md §4), so a layer never shades itself: only what is a layer in front does.
+ */
 const DEPTH_SHARE = 0.85
-const ROUND_SHARE = 0.12
+const ROUND_SHARE = 0.03
 
 function boxBlur(source: Float32Array, width: number, height: number, radius: number): Float32Array {
   const across = new Float32Array(width * height)
@@ -87,7 +98,10 @@ export function makeFigureLightAtlas(
     const ph = h + 2 * MARGIN
     const alpha = new Float32Array(pw * ph)
     for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) alpha[(y + MARGIN) * pw + x + MARGIN] = pixels[((top + y) * width + left + x) * 4 + 3]! / 255
+      for (let x = 0; x < w; x += 1) {
+        const a = pixels[((top + y) * width + left + x) * 4 + 3]!
+        alpha[(y + MARGIN) * pw + x + MARGIN] = a >= SOLID ? a / 255 : 0
+      }
     }
     const rounding = new Float32Array(pw * ph)
     const slopeX = new Float32Array(pw * ph)
@@ -103,16 +117,17 @@ export function makeFigureLightAtlas(
         }
       }
     }
+    const lean_ = layer.role === 'face' ? FACE_LEAN : LEAN
     const depth = typeof layer.depth === 'number' && Number.isFinite(layer.depth) ? layer.depth : 1
     const base = Math.min(1, Math.max(0, (depth - 0.5) / 0.8)) * DEPTH_SHARE
     for (let y = 0; y < h; y += 1) {
       for (let x = 0; x < w; x += 1) {
         const texel = (top + y) * width + left + x
         const a = pixels[texel * 4 + 3]!
-        if (a === 0) continue
+        if (a < SOLID) continue
         const i = (y + MARGIN) * pw + x + MARGIN
-        let nx = -slopeX[i]! * LEAN
-        let ny = -slopeY[i]! * LEAN
+        let nx = -slopeX[i]! * lean_
+        let ny = -slopeY[i]! * lean_
         const lean = Math.hypot(nx, ny)
         if (lean > MOST_LEAN) {
           nx *= MOST_LEAN / lean

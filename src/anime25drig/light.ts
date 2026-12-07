@@ -504,8 +504,8 @@ export function figureLightPixel(light: Readonly<ResolvedFigureLight>, sample: R
         const f = i / FIGURE_CAST_STEPS
         const over = (sample.surface.ahead[i - 1] ?? 0) - sample.surface.height - light.castRise * f
         const s = Math.min(1, Math.max(0, (over - 0.03) / 0.06))
-        // Hair over skin is left to the hair's own shadow.
-        shade = Math.max(shade, s * s * (3 - 2 * s) * (1 - 0.6 * f) * (1 - skin * ramp(FIGURE_HAIR_HEIGHT, sample.surface.ahead[i - 1] ?? 0)))
+        // On skin, only what stands a little above it casts (a chin, a collar): hair is left to its own shadow.
+        shade = Math.max(shade, s * s * (3 - 2 * s) * (1 - 0.6 * f) * (1 - skin * ramp(FIGURE_SKIN_HEIGHT, sample.surface.ahead[i - 1] ?? 0)))
       }
       cast = shade * light.castStrength
       const [half, all] = sample.surface.hairAhead ?? [0, 0]
