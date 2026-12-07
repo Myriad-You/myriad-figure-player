@@ -5,8 +5,9 @@ export default antfu(
   {
     formatters: false,
     react: false,
-    // contracts/ hold byte copies of the shared rig contract, kept as written.
-    ignores: ['contracts/**'],
+    // contracts/ hold byte copies of the shared rig contract, kept as written; rust/ and swift/ are the
+    // native players, checked by their own toolchains.
+    ignores: ['contracts/**', 'rust/**', 'swift/**'],
   },
   {
     rules: {

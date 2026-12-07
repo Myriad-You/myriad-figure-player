@@ -1,0 +1,789 @@
+//! Her figure drawn frame by frame from a driver (`RigScenePlayer`, `RigPhysicalMotion`,
+//! `RigVisibleMotion`): her jaw and mouths, her head on its ball (`turn`), her torso, posture and
+//! chest, her arms and bones, her hair swaying after them (`hair`), what she wears riding on
+//! her, and each layer's opacity. What moves her (the driver, as followed and weighted) is given
+//! each frame; nothing here decides it. Pure values.
+
+use std::f32::consts::TAU;
+
+use crate::arm::Arms;
+use crate::chest::Chest;
+use crate::driver::{Driver, Key};
+use crate::earwear::{Earwear, Pieces};
+use crate::envelope::Profile;
+use crate::face::{CLOSE, FaceFrame, Figure, MATERIALS, OPEN, Stickers, head_point, head_roll, mouth_scores, open_mix, smooth};
+use crate::figure::Body;
+use crate::hair::{Hair, HairFrame};
+use crate::hit::Region;
+use crate::mesh::Mesh;
+use crate::mouth::{ContinuousMouth, MouthTexture};
+use crate::package::{Atlas, Eye, Playback, Side};
+use crate::posture::{Field, Posture};
+use crate::rebound::IrisRebound;
+use crate::torso::{self, Torso};
+use crate::turn::{HeadTurn, Silhouette};
+use crate::volume::Volumes;
+
+/// What the shaders take for one frame, besides the vertex positions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pose {
+    /// `(pivot.x, pivot.y, bend height, angle)`: the body's roll about its pivot (`RigBodyPose`).
+    pub bend: [f32; 4],
+    /// `(center x, upper y, lower y, amount)`: her upper body's rise (`RigBodyLift`).
+    pub lift: [f32; 4],
+    /// `(shoulder y, scale − 1, shift, 0)`: her upper body's pitch (`RigBodyLift.pitchCoefficients`).
+    pub pitch: [f32; 4],
+    /// Per layer: `(opacity, iris side 0/1 left/2 right, mask side 0/1/2, mask weight)`.
+    pub layers: Vec<[f32; 4]>,
+    /// Per layer: its colour multiple `(r, g, b, 1)`.
+    pub tints: Vec<[f32; 4]>,
+    /// The thinking sticker by her head, while it shows.
+    pub sticker: Option<Sticker>,
+    /// `(seconds, eyeCry)`: how far she cries, and the clock her tears run on.
+    pub cry: [f32; 2],
+    /// Layers seen from behind her face as her head turns them away, and how far, 0…1.
+    pub behind: Vec<(usize, f32)>,
+    /// The layers in the order to draw them, when not as stacked: her neck over her open top
+    /// (`RigNeckSurfaceLayout`), and standing, her freer leg over the other (`RigLegOrder`).
+    pub order: Option<Vec<usize>>,
+    /// Her painted mouth, for its block of the atlas, when she has one.
+    pub mouth: Option<MouthTexture>,
+    /// Her gesture arms modelled in 3D, drawn over her (`drawModelled`).
+    pub arms: Vec<crate::arm3d::arms::Draw>,
+    /// Gesture layers drawn in their hosts' places, with pictures of their own.
+    pub follow: Vec<crate::arm3d::arms::Follow>,
+    /// Her layers drawn in their own place with a picture of their own: a layer a cloth is lifted
+    /// off, without it.
+    pub worn: Vec<(usize, crate::arm3d::picture::Tex)>,
+}
+
+/// The little turning ring by her head while she thinks (`RigThinkingSticker.Sample`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sticker {
+    /// Its centre in canvas pixels, before the body's roll and breath (the shader adds them).
+    pub at: [f32; 2],
+    /// Half its side, in canvas pixels.
+    pub size: f32,
+    /// How far it shows, 0 to 1.
+    pub amount: f32,
+    /// Where its sweep has turned to, in radians.
+    pub phase: f32,
+}
+
+/// Which drawn mouth is under the others, and the one it is taking over from
+/// (`RigMouthTransition`): a shape takes over only when clearly ahead, over 0.08 s.
+#[derive(Debug, Clone)]
+struct Mouths {
+    active: usize,
+    previous: Option<usize>,
+    since: f64,
+}
+
+const HANDOFF: f32 = 0.08;
+
+impl Mouths {
+    /// Each regular mouth's opacity: shut, open, wide, round, narrow. With her mouth painted as
+    /// it moves (`continuous`), the open one takes every open shape.
+    fn opacities(&mut self, d: &Driver, t: f64, continuous: bool) -> [f32; 5] {
+        // Among the regular mouths (the maniac's is drawn over them).
+        let scores = mouth_scores(d);
+        let best = (0..5).max_by(|a, b| scores[*a].total_cmp(&scores[*b])).unwrap_or(CLOSE);
+        if best != self.active && scores[best] > scores[self.active] + margin(best, self.active) {
+            // Turning back before a handoff is half done keeps the mouth it came from.
+            if (t - self.since) as f32 / HANDOFF >= 0.5 || self.previous.is_none() {
+                self.previous = Some(self.active);
+            }
+            self.active = best;
+            self.since = t;
+        }
+        let h = ((t - self.since) as f32 / HANDOFF).clamp(0.0, 1.0);
+        // Only one open shape hands over to another (`OpacityFrame.opacity`): the shut mouth comes
+        // at once, an open one as her lips part, and the shut one lingers as they do.
+        let painted = |m: usize| if continuous && m != CLOSE { OPEN } else { m };
+        let (active, previous) = (painted(self.active), self.previous.map(painted));
+        let handing = h < 1.0 && active != CLOSE && previous.is_some_and(|p| p != CLOSE && p != active);
+        let mix = open_mix(d);
+        let parting = smooth(mix / 0.08);
+        let mut out = [0.0; 5];
+        if active == CLOSE {
+            out[CLOSE] = 1.0;
+        } else {
+            out[active] = parting * if handing { smooth(2.0 * h) } else { 1.0 };
+            if let Some(p) = previous.filter(|_| handing) {
+                out[p] = parting * (1.0 - smooth(2.0 * h - 1.0));
+            }
+            out[CLOSE] = 1.0 - smooth(mix / 0.3);
+        }
+        out
+    }
+}
+
+/// How far ahead a mouth must be to take over from another (`RigMouthTransition.margin`): a
+/// narrow mouth only clearly, so a passing "u" does not flicker.
+fn margin(first: usize, second: usize) -> f32 {
+    const NARROW: usize = 4;
+    const ROUND: usize = 3;
+    if first == CLOSE || second == CLOSE {
+        0.04
+    } else if first == NARROW {
+        0.3
+    } else if first == ROUND || second == ROUND {
+        0.08
+    } else if second == NARROW {
+        0.07
+    } else {
+        0.08
+    }
+}
+
+/// What moves her this frame, as the stage is given it (`RigPhysicalMotion.Input`,
+/// `RigVisibleMotion.Input`).
+#[derive(Debug, Clone, Copy)]
+pub struct StageFrame<'a> {
+    /// Seconds since she began.
+    pub t: f64,
+    /// Seconds since the last frame, at most a quarter second.
+    pub elapsed: f64,
+    /// Her driver as drawn: followed, carried with its weight, her blink in it.
+    pub driver: &'a Driver,
+    /// Her driver as followed, before its weight (`RigMotionPlayer`'s torso and posture read it).
+    pub followed: &'a Driver,
+    /// What her driver was aimed at this frame, within her motion envelope.
+    pub target: &'a Driver,
+    /// How much of each directed body control is directed, as followed (`directedAuthority`):
+    /// `torsoTurn`, `bodyLift`, `bodyPitch`, `armRaiseL`/`R`, `armSwingL`/`R`.
+    pub authority: &'a Driver,
+    /// Opens her jaw a little wider than her mouth asks, 0 to 1 (a tenth wider at 1).
+    pub jaw_boost: f32,
+    /// How her sticker faces' drawings move, and how far their pulses move her head.
+    pub stickers: &'a Stickers,
+    pub head_offset: f32,
+    /// How far the thinking sticker by her head shows, 0 to 1.
+    pub spinner: f32,
+    /// How much of her silly face's own mouth is drawn (`sillyMouthShare`).
+    pub sticker_mouth_share: f32,
+    /// She is idle (not held for a picture): breath lifts her, a breeze stirs her hair.
+    pub idle: bool,
+    /// Her posture breathes (idle, or speaking).
+    pub breathing: bool,
+}
+
+/// Her figure on the stage: everything of her that is drawn, and moves as it is carried.
+#[derive(Debug, Clone)]
+pub struct Stage {
+    figure: Figure,
+    /// Her drawn gesture arms, raised flat (`armVariantPresenter`), and those carrying a 3D model,
+    /// played as it (`Arm3DSide`).
+    gestures: crate::gesture::Gestures,
+    modelled: crate::arm3d::arms::Arms,
+    /// How far she may move as drawn: her collar, her clothes, a hand on her head (`RigMotionEnvelope`).
+    envelope: Profile,
+    /// Which of her two closed-eye drawings shows (`RigClosedEyePresentation`).
+    closed_eyes: ClosedEyes,
+    /// How much head turn a directed torso turn brings with it (`RigBodyTurnKeyforms.headRidesBody`).
+    head_rides_body: f64,
+    /// Her upper body's own rise and pitch (`RigBodyLift.Motion`).
+    posture: Posture,
+    rebound: IrisRebound,
+    jaw: (f64, f64),
+    mouths: Mouths,
+    turn: HeadTurn,
+    /// How far her head ball has come in since she appeared (`shellActivation`): it reaches 1 in 0.125 s.
+    activation: f32,
+    hair: Hair,
+    earwear: Earwear,
+    /// The pieces cut out of the layers they were drawn into.
+    pieces: Pieces,
+    /// Her mouth painted as it moves, if her rig's speaking mouths were made up.
+    painted_mouth: Option<ContinuousMouth>,
+    torso: Torso,
+    chest: Option<Chest>,
+    /// Her bones, if she stands full length.
+    body: Option<Body>,
+    /// A bust's arms, which she lifts and carries (a standing figure's hang from her bones).
+    arms: Option<Arms>,
+    /// How her head and full-size sleeves give as they are carried.
+    volumes: Volumes,
+    /// Her bare arms held to the shoulders they lie on.
+    shoulders: Vec<crate::contact::Contact>,
+    /// Her accessories held rigid on what they are on.
+    attachments: Vec<crate::attach::Attachment>,
+    /// Her hair and arms cut off with her top, cut where it is.
+    crops: Vec<crate::contact::Crop>,
+    /// The last frame as drawn, for finding what of her a pointer is on.
+    drawn: Drawn,
+    positions: Vec<[f32; 2]>,
+    /// The positions before her hair sways.
+    base: Vec<[f32; 2]>,
+    /// Standing, her hair's roots on her bones as they stood while her physics stepped.
+    roots: Vec<[f32; 2]>,
+}
+
+/// The last frame as drawn: each layer's state, her body's roll, her rise and pitch, and the
+/// order her layers were drawn in.
+#[derive(Debug, Clone)]
+struct Drawn {
+    layers: Vec<[f32; 4]>,
+    bend: [f32; 4],
+    lift: Field,
+    order: Option<Vec<usize>>,
+}
+
+impl Stage {
+    /// Her figure with `mesh` (`Mesh::build` of `playback`); `atlas` shows her face's outline,
+    /// without which she does not turn.
+    pub fn new(playback: &Playback, mesh: &Mesh, atlas: Option<&Atlas>) -> Stage {
+        let silhouette = atlas.and_then(|atlas| Silhouette::of(playback, atlas));
+        let mut body = Body::new(playback, &mesh.ranges, &mesh.rest, atlas);
+        // A side whose gesture arms carry a model plays them as it.
+        let modelled = atlas.map_or_else(Default::default, |atlas| crate::arm3d::arms::Arms::bind(playback, mesh, atlas));
+        let crops = crate::contact::Crop::bind_all(playback, mesh, body.is_some());
+        let earwear = Earwear::new(playback, mesh, atlas);
+        let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.swings(layer));
+        // A standing figure's piece held rigid on a limb, turning by no keys of its own and not
+        // hanging, stands with that limb instead of riding its anchor (`standOnLimb`).
+        if let Some(body) = body.as_mut() {
+            attachments.retain(|a| {
+                let layer = a.layer();
+                let host = playback.attachments.iter().find(|(l, _)| *l == layer).and_then(|(_, held)| match held {
+                    crate::attach::Held::Rigid(hold) => Some(hold.host),
+                    crate::attach::Held::Bridge { .. } => None,
+                });
+                let Some(host) = host.filter(|_| !earwear.hangs(layer) && !a.turned()) else { return true };
+                let Some(range) = mesh.ranges[layer].clone() else { return true };
+                !body.ride(layer, host, &playback.layers, &playback.limbs, &mesh.rest[range])
+            });
+        }
+        let arms = body.is_none().then(|| Arms::new(&playback.layers, &playback.anchors, &mesh.ranges, &mesh.rest, atlas, crate::arm::BUST));
+        let linked = atlas.is_some_and(|atlas| crate::arm::linked(&playback.layers, atlas));
+        let mut figure = Figure::new(playback, mesh);
+        if linked {
+            figure.link_sleeves(&playback.layers);
+        }
+        let envelope = Profile::derive(
+            playback.layers.iter().map(|l| l.role.as_str()),
+            playback.outfit,
+            linked,
+            atlas.is_some_and(|atlas| crate::arm::on_head(&playback.layers, &playback.anchors, atlas)),
+            playback.turn_keyforms.is_some(),
+        );
+        let volumes = Volumes::new(&playback.anchors.face, arms.as_ref().or(body.as_ref().map(|b| b.arms())));
+        Stage {
+            turn: HeadTurn::new(silhouette, playback.turn_keyforms.is_some()),
+            activation: 0.0,
+            hair: Hair::new(playback, mesh),
+            earwear,
+            attachments,
+            pieces: Pieces::new(playback, mesh),
+            painted_mouth: playback.continuous_mouth.clone().map(ContinuousMouth::new),
+            torso: Torso::default(),
+            chest: Chest::new(playback),
+            body,
+            arms,
+            volumes,
+            shoulders: crate::contact::Contact::bind_all(playback, mesh),
+            crops,
+            drawn: Drawn { layers: Vec::new(), bend: [0.0; 4], lift: Field { lift: [0.0; 4], pitch: [0.0; 4] }, order: None },
+            base: Vec::new(),
+            roots: Vec::new(),
+            figure,
+            gestures: crate::gesture::Gestures::new(playback, &mesh.ranges, &mesh.rest, modelled.modelled()),
+            modelled,
+            envelope,
+            closed_eyes: ClosedEyes::new(playback),
+            head_rides_body: head_rides_body(playback),
+            posture: Posture::default(),
+            rebound: IrisRebound::new(),
+            jaw: (0.0, 0.0),
+            mouths: Mouths { active: CLOSE, previous: None, since: f64::NEG_INFINITY },
+            positions: Vec::new(),
+        }
+    }
+
+    /// She stands full length, on her bones.
+    pub fn standing(&self) -> bool {
+        self.body.is_some()
+    }
+
+    /// Standing, she leans as her weight shifts (`RigPoseInertia`'s lean).
+    pub fn leans(&self) -> bool {
+        self.body.as_ref().is_some_and(|b| b.leans())
+    }
+
+    /// How far she may move as drawn (`RigMotionEnvelope`): a target is projected into it before
+    /// it is followed.
+    pub fn envelope(&self) -> &Profile {
+        &self.envelope
+    }
+
+    /// The arms a driving may direct: a bust's bound arms where her outfit lets them move; a
+    /// standing figure's arms hang and go as her body carries them.
+    pub fn directed_arms(&self, playback: &Playback) -> Vec<&'static str> {
+        self.arms.as_ref().filter(|_| self.envelope.moves_arms() && playback.anchors.ground_y.is_none()).map_or(Vec::new(), |a| a.bound())
+    }
+
+    /// How much head turn a directed torso turn brings with it (`headRidesBody`).
+    pub fn head_rides_body(&self) -> f64 {
+        self.head_rides_body
+    }
+
+    /// How far her hair swings now, in canvas pixels.
+    pub fn hair_swing(&self) -> f64 {
+        self.hair.swing()
+    }
+
+    /// Every vertex's position as last drawn.
+    pub fn positions(&self) -> &[[f32; 2]] {
+        &self.positions
+    }
+
+    /// What of her is at `point` on her canvas as she was last drawn (`RigTouchPicking`); none
+    /// before she is first drawn.
+    pub fn region_at(&self, playback: &Playback, mesh: &Mesh, atlas: &Atlas, point: [f32; 2]) -> Option<Region> {
+        if self.positions.len() != mesh.rest.len() {
+            return None;
+        }
+        let d = &self.drawn;
+        crate::hit::region_at(playback, mesh, &self.positions, &d.layers, d.bend, &d.lift, d.order.as_deref(), atlas, point)
+    }
+
+    /// One frame: steps everything of her that moves as she is carried, and gives the uniforms
+    /// to draw her with; `positions()` then has every vertex.
+    pub fn step(&mut self, playback: &Playback, mesh: &Mesh, frame: &StageFrame) -> Pose {
+        let (t, elapsed, d, target, responded) = (frame.t, frame.elapsed, frame.driver, frame.target, frame.followed);
+        let dt = elapsed as f32;
+        let standing = self.body.is_some();
+        self.closed_eyes.step(target[Key::eyeOpenL] as f64, target[Key::eyeOpenR] as f64, elapsed);
+        self.jaw = jaw_spring(self.jaw, jaw_goal(d, frame.jaw_boost), elapsed);
+        let materials = self.mouths.opacities(d, t, self.painted_mouth.is_some());
+        let mouth = self.figure.mouth(d);
+        if let (Some(painted), Some(shape)) = (&mut self.painted_mouth, &mouth)
+            && shape.open_mix > 0.0
+        {
+            painted.paint(shape.wide as f64, shape.round as f64, shape.narrow as f64);
+        }
+
+        self.turn.update(d[Key::angleX] as f64, d[Key::angleY] as f64);
+        self.activation = (self.activation + dt * 8.0).min(1.0);
+        // Her irises give with her lids and gaze, unless a sticker face has her eyes.
+        let sticker_eyes = [Key::maniac, Key::silly, Key::lovestruck, Key::eyeCry, Key::eyeDizzy, Key::eyeSqueeze].iter().map(|k| d[*k].max(target[*k])).fold(0.0, f32::max);
+        self.rebound.step(elapsed, d[Key::eyeOpenL].max(d[Key::eyeOpenR]), d[Key::eyeWide], [d[Key::eyeX], d[Key::eyeY]], sticker_eyes > 0.03);
+        // Her torso follows a share of her head's turn and her body's sway (`stepAnime25DTorsoShellRotation`).
+        let follow = playback.shell_profile.as_ref().and_then(|s| s.torso.as_ref()).and_then(|t| t.yaw_follow_scale).unwrap_or(1.0)
+            * (responded[Key::bodyYaw] as f64).clamp(0.0, 1.0);
+        // What sways her: her body as she shows it, her breath and weight shift in it.
+        let sway = d[Key::body] as f64;
+        // Her head's own turn: what it took from a directed torso turn is not followed back; that
+        // turn is her torso's, as much as it is directed.
+        let own = responded[Key::angleX] as f64 - responded[Key::torsoTurn] as f64 * self.head_rides_body;
+        let directed_turn = (responded[Key::torsoTurn] as f64, (frame.authority[Key::torsoTurn] as f64).clamp(0.0, 1.0));
+        let yaw = self.torso.step(own, responded[Key::body] as f64, elapsed, follow, standing, directed_turn);
+        // Held for a picture, she is not idle (the Mac's `idle`): no breath lifts her, no breeze
+        // stirs her hair.
+        let idle = frame.idle;
+        self.posture.step(responded, t, elapsed, frame.breathing);
+        let posture = self.posture.field(playback, d, (frame.authority[Key::bodyLift] as f64).clamp(0.0, 1.0), (frame.authority[Key::bodyPitch] as f64).clamp(0.0, 1.0));
+        // Her chest moves after her head and body, and her top with it as she breathes.
+        let chest = self.chest.as_mut().map(|c| c.step(d, t, elapsed));
+        let face_frame = FaceFrame {
+            driver: d,
+            mouth,
+            jaw: self.jaw.0 as f32,
+            t,
+            turn: &self.turn,
+            activation: self.activation,
+            stickers: frame.stickers,
+            head_offset: frame.head_offset,
+            iris: self.rebound.scale,
+            torso: yaw,
+            chest,
+            volumes: None,
+            body: None,
+        };
+        let bend = bend(playback, d);
+        let [px, py, _, roll] = bend.map(|v| v as f64);
+        let (s, c) = roll.sin_cos();
+        let turned = |[x, y]: [f64; 2]| {
+            let q = crate::posture::project(&posture, [(px + (x - px) * c - (y - py) * s) as f32, (py + (x - px) * s + (y - py) * c) as f32]);
+            [q[0] as f64, q[1] as f64]
+        };
+        // Her arms, and her head and sleeves giving, step before she is drawn, from where the rest
+        // of her carried her shoulders and chin (`RigSoftBodyMotion.step` in her physics): first
+        // her arms' layers alone, for their shoulders.
+        let arm_layers: Vec<usize> = self.arms.as_ref().or(self.body.as_ref().map(|b| b.arms())).map_or_else(Vec::new, |a| a.joints().map(|(layer, _, _)| layer).collect());
+        if !arm_layers.is_empty() {
+            self.figure.deform(playback, mesh, &face_frame, Some(&arm_layers), &mut self.positions);
+        }
+        // Her chin as her head carries it, standing on her chest as it stands while her physics
+        // steps, rolled with her body and lifted (`RigHeadWorldPose.project`), and down for her
+        // head (`headTilt`).
+        let supporting = self.body.as_ref().map(|b| b.supporting(sway));
+        let face = &playback.anchors.face;
+        let mut chin = head_point(playback, d, t, [face.center().0, face.y1], 0.3, frame.head_offset);
+        chin[0] += torso::neck_offset(playback, self.activation as f64, yaw);
+        let chin = supporting.as_ref().map_or([chin[0] as f64, chin[1] as f64], |pose| pose.chest.apply([chin[0] as f64, chin[1] as f64]));
+        let tilt = head_roll(d[Key::angleZ]) as f64 + roll + supporting.as_ref().map_or(0.0, |pose| pose.chest.angle());
+        // A bust's arms swing from her shoulders as the rest of her carried them, swung as they
+        // were the frame before, rolled with her body and lifted with her chest
+        // (`RigSoftBodyMotion.support`).
+        if let Some(arms) = &mut self.arms {
+            let positions = &self.positions;
+            let joints: Vec<(usize, [f64; 2])> = arms
+                .joints()
+                .map(|(layer, joint, pivot)| {
+                    let at = mesh.ranges[layer].as_ref().map_or(0, |r| r.start) + joint;
+                    let r = [mesh.rest[at][0] as f64, mesh.rest[at][1] as f64];
+                    let p = arms.swing(layer, joint, [positions[at][0] as f64, positions[at][1] as f64], r);
+                    (layer, turned([pivot[0] + p[0] - r[0], pivot[1] + p[1] - r[1]]))
+                })
+                .collect();
+            let shoulder = |layer: usize| joints.iter().find(|(l, _)| *l == layer).map_or([0.0, 0.0], |(_, p)| *p);
+            let shrug = d[Key::armY] as f64 * crate::arm::SHRUG * playback.anchors.face_scale as f64;
+            arms.step_bust(d, frame.authority, shoulder, roll, shrug, elapsed);
+        }
+        // Standing, her bones carry all of it: her weight on one foot, the other knee easing, her
+        // skirt trailing, her legs turning by their keys; her hair then hangs from where they
+        // carried its roots, its locks swinging in the picture (`RigPrimaryMotion`: the bones
+        // step before the hair).
+        if let Some(body) = &mut self.body {
+            let (positions, rest) = (&self.positions, &mesh.rest);
+            let joint = |layer: usize, vertex: usize| {
+                let at = mesh.ranges[layer].as_ref()?.start + vertex;
+                let (p, r) = (positions.get(at)?, rest.get(at)?);
+                Some(([p[0] as f64, p[1] as f64], [r[0] as f64, r[1] as f64]))
+            };
+            // Then she leans toward you as directed and as her nod recruits, the way her torso
+            // faces, and comes round part after part in a turn she is directed to make.
+            let lean = crate::figure::Lean {
+                pitch: d[Key::bodyPitch] as f64,
+                recruited: -self.posture.recruited((frame.authority[Key::bodyPitch] as f64).clamp(0.0, 1.0)),
+                yaw,
+                blend: torso::cylinder(playback, self.activation as f64).map_or(0.0, |(_, blend)| blend),
+                turn: d[Key::torsoTurn] as f64,
+            };
+            body.step(
+                sway,
+                elapsed,
+                joint,
+                |p| {
+                    let q = crate::posture::project(&posture, [p[0] as f32, p[1] as f32]);
+                    [q[0] as f64, q[1] as f64]
+                },
+                lean,
+            );
+        }
+        let arms = self.arms.as_ref().or(self.body.as_ref().map(|b| b.arms()));
+        self.volumes.step(turned(chin), tilt, |layer| arms.and_then(|a| a.shoulder(layer)), elapsed);
+        let face_frame = FaceFrame { volumes: Some(&self.volumes), body: self.body.as_ref(), ..face_frame };
+        self.figure.deform(playback, mesh, &face_frame, None, &mut self.positions);
+        // Her hair's roots are where she is drawn before her head gives (`RigHairMotion.step`
+        // samples `RigSecondaryDeformation.deform`, past the facial stage that adds it).
+        let hair_layers: Vec<usize> = mesh.ranges.iter().enumerate().filter(|(_, r)| r.as_ref().is_some_and(|r| self.hair.holds(r))).map(|(layer, _)| layer).collect();
+        let given = self.volumes.moving() && !hair_layers.is_empty();
+        if given {
+            let face_frame = FaceFrame { volumes: None, ..face_frame };
+            self.figure.deform(playback, mesh, &face_frame, Some(&hair_layers), &mut self.roots);
+        }
+        if let Some(arms) = &self.arms {
+            arms.apply(&mesh.ranges, &mesh.rest, &mut self.positions);
+        }
+        if let Some(body) = &self.body {
+            // How far the torso's turn takes a point across, its front standing out by
+            // `figureFrontDepth` (`addShellShare`).
+            let a = &playback.anchors;
+            let chest_y = chest.map_or(a.neck_bottom as f64 + a.face.height().max(1.0) as f64 * 0.5, |c| c.region_y);
+            let shell = torso::cylinder(playback, self.activation as f64);
+            let turning = crate::figure::Turning { torso: shell.as_ref(), yaw, neck_bottom: a.neck_bottom as f64, chest_y };
+            // Her hair steps on her bones as they stood while her physics stepped, before her
+            // stance did (`RigPrimaryMotion.prepare`), its roots carried there.
+            if let Some(pose) = &supporting {
+                if !given {
+                    self.roots.clone_from(&self.positions);
+                }
+                let hair: Vec<_> = mesh.ranges.iter().map(|r| r.clone().filter(|r| self.hair.holds(r))).collect();
+                body.carry_on(pose, &hair, &mesh.rest, &mut self.roots, &turning, true);
+            }
+            body.carry(&mesh.ranges, &mesh.rest, &mut self.positions, &turning);
+        }
+        self.base.clone_from(&self.positions);
+        let roots = if given || supporting.is_some() { &self.roots } else { &self.base };
+        let hair = HairFrame {
+            t,
+            elapsed,
+            face_scale: playback.anchors.face_scale as f64,
+            // Her head's tilt in the picture (`headTilt`): its own roll, her body's, and standing
+            // her chest's as her hair steps.
+            tilt,
+            roll: bend[3] as f64,
+            activation: self.activation as f64,
+            amplitude: [d[Key::fhAmp] as f64, d[Key::physAmp] as f64 / 0.5],
+            softness: [d[Key::fhSoft] as f64, d[Key::soft] as f64],
+            idle,
+            bangs: [d[Key::bangL] as f64, d[Key::bangC] as f64, d[Key::bangR] as f64],
+        };
+        // Her body's roll about its pivot and her lift, as her drawing takes them
+        // (`RigHairMotion.step`'s support).
+        self.hair.step(roots, &mesh.rest, &hair, turned);
+        self.hair.apply(&mut self.positions, &mesh.rest, &self.base, &hair);
+        // Where a bare arm lies on her shoulder, it goes where her top has gone (`RigSurfaceBindings`).
+        for contact in &self.shoulders {
+            contact.apply(mesh, &mut self.positions);
+        }
+        // Then a cut by the canvas's bottom follows her top's cut (`RigCropBoundary`).
+        for crop in &self.crops {
+            crop.apply(mesh, &mut self.positions);
+        }
+        // Her accessories ride what they are on as it has gone (`RigAttachmentBindings.resolve`),
+        // and her earrings swing from there.
+        for attachment in &self.attachments {
+            attachment.apply(mesh, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref());
+        }
+        self.earwear.apply(&mut self.positions, mesh, playback, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()));
+        // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
+        // what they were cut from.
+        self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref());
+        // Her gesture arms: raised on each side as her drivers ask, her drawn arm fading under
+        // the one that comes up, which rises in from below once she is drawn.
+        self.gestures.follow(d);
+        self.modelled.follow(d);
+        let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
+        self.gestures.apply_opacity(t, &mut shown);
+        self.modelled.apply_opacity(t, &mut shown);
+        self.gestures.apply_lift(t, &mesh.ranges, &mut self.positions);
+        // A modelled arm is posed once she is drawn: hung from her shoulder as her body carries it,
+        // swung as her drawn arm would be, and put on her body as her shader puts every layer.
+        let on_body = |q: [f64; 3]| {
+            let [px, py, height, roll] = bend.map(f64::from);
+            let (ox, oy) = (q[0] - px, q[1] - py);
+            let share = if height > 0.0 { crate::shell::smooth(-oy / height) } else { 1.0 };
+            let (s, c) = (roll * share).sin_cos();
+            let p = crate::posture::project64(&posture, [px + ox * c - oy * s, py + ox * s + oy * c]);
+            [p[0], p[1], q[2]]
+        };
+        let drawn_arms = self.arms.as_ref().or(self.body.as_ref().map(|b| b.arms()));
+        let swing = |layer: usize| {
+            let (scale, elbow, wrist, drape, angles, arm) = drawn_arms?.sway(layer)?;
+            Some(crate::arm3d::side::Swing { scale, elbow, wrist, drape, angles, drape_weight: arm })
+        };
+        let chest = self.body.as_ref().map(|b| b.arm_carry());
+        self.modelled.apply_lift(&self.positions, mesh, &swing, chest, &on_body);
+        let arms = self.modelled.draws(&self.positions, mesh, &on_body);
+        let pose = Pose {
+            bend,
+            lift: posture.lift,
+            pitch: posture.pitch,
+            layers: shown,
+            arms,
+            follow: self.modelled.follows(),
+            worn: self.modelled.worn(),
+            tints: self.figure.tints(&self.turn),
+            sticker: sticker(playback, d, t, frame.spinner, frame.head_offset).map(|mut s| {
+                s.at[0] += torso::neck_offset(playback, self.activation as f64, yaw);
+                if let Some(body) = &self.body {
+                    s.at = body.on_chest(s.at);
+                }
+                s
+            }),
+            order: order(playback, self.body.as_ref()),
+            // Her tears' cycle (0.62 a second in the shader) comes round whole every 50 s.
+            cry: [(t % 50.0) as f32, d[Key::eyeCry].clamp(0.0, 1.0)],
+            behind: self.earwear.behind(self.turn.sine()),
+            mouth: self.painted_mouth.as_ref().map(|m| m.texture.clone()),
+        };
+        self.drawn = Drawn { layers: pose.layers.clone(), bend: pose.bend, lift: posture, order: pose.order.clone() };
+        pose
+    }
+}
+
+/// Her jaw's place and speed after `elapsed` on a damped spring toward `goal`, worked out exactly
+/// (`RigJawMotion.step`): quicker and stiffer opening than closing, a little past either end at
+/// most, still once it is all but there, and over 50 ms at most at a time.
+pub fn jaw_spring((value, velocity): (f64, f64), goal: f64, elapsed: f64) -> (f64, f64) {
+    let dt = if elapsed.is_finite() { elapsed.clamp(0.0, 0.05) } else { 0.0 };
+    if dt == 0.0 {
+        return (value, velocity);
+    }
+    let opening = goal > value;
+    let omega = TAU as f64 * if opening { 7.4 } else { 5.4 };
+    let damping: f64 = if opening { 0.86 } else { 0.72 };
+    let decay = damping * omega;
+    let damped = omega * (1.0 - damping.powi(2)).max(1e-5).sqrt();
+    let (offset, fade, (sine, cosine)) = (value - goal, (-decay * dt).exp(), (damped * dt).sin_cos());
+    let next = fade * (offset * cosine + (velocity + decay * offset) / damped * sine);
+    let next_velocity = fade * (velocity * cosine - (decay * velocity + omega.powi(2) * offset) / damped * sine);
+    let value = (goal + next).clamp(-0.045, 1.04);
+    if (value - goal).abs() < 1e-5 && next_velocity.abs() < 1e-4 { (goal, 0.0) } else { (value, next_velocity) }
+}
+
+/// How far her open mouth drops her jaw (`RigJawMotion.target`): less for a wide, round or narrow
+/// one, a little less sealed, and a tenth further on a stressed word.
+fn jaw_goal(d: &Driver, emphasis: f32) -> f64 {
+    let unit = |v: f32| if v.is_finite() { (v as f64).clamp(0.0, 1.0) } else { 0.0 };
+    let (w, r, n) = (unit(d[Key::mouthWide]), unit(d[Key::mouthRound]), unit(d[Key::mouthNarrow]));
+    let scale = if w + r + n > 1.0 { 1.0 / (w + r + n) } else { 1.0 };
+    let (w, r, n) = (w * scale, r * scale, n * scale);
+    let share = (1.0 - w - r - n).max(0.0) + w * 0.76 + r * 0.92 + n * 0.58;
+    let seal = unit(d[Key::mouthSeal]);
+    let sealed = seal * seal * seal * (seal * (seal * 6.0 - 15.0) + 10.0);
+    (unit(d[Key::mouthOpen]) * share * (1.0 - sealed * 0.08) * (1.0 + unit(emphasis) * 0.1)).clamp(0.0, 1.0)
+}
+
+/// The thinking sticker at its `amount`, just inside her face's upper corner on the far side
+/// and a little in front of it, so it turns and nods with her head (`RigThinkingSticker.sample`).
+fn sticker(playback: &Playback, d: &Driver, t: f64, amount: f32, head_offset: f32) -> Option<Sticker> {
+    if amount < 0.002 {
+        return None;
+    }
+    let face = &playback.anchors.face;
+    let width = face.x1 - face.x0;
+    let at = head_point(playback, d, t, [face.x1 - width * 0.04, face.y0 + face.height() * 0.08], 0.3, head_offset);
+    Some(Sticker { at, size: width * 0.155, amount, phase: ((t * std::f64::consts::PI * 1.5) % std::f64::consts::TAU) as f32 })
+}
+
+/// The layers in the order to draw them: her neck's over her open top, then her freer leg's over
+/// the other, if either.
+fn order(playback: &Playback, body: Option<&Body>) -> Option<Vec<usize>> {
+    let count = playback.layers.len();
+    let legs = body.and_then(|b| b.order(count));
+    let neck = playback.neck.as_ref().map(|n| n.order.clone()).filter(|o| o.len() == count);
+    match (neck, legs) {
+        (Some(neck), Some(legs)) => Some(neck.into_iter().map(|i| legs[i]).collect()),
+        (neck, legs) => neck.or(legs),
+    }
+}
+
+fn bend(playback: &Playback, d: &Driver) -> [f32; 4] {
+    let a = &playback.anchors;
+    // How her body sways (`body`, her breath in it) rolls it a little (`bodyRoll`); standing,
+    // her bones sway her instead.
+    let angle = if a.ground_y.is_some() { 0.0 } else { d[Key::body] * 0.05 };
+    [a.body_pivot.x, a.body_pivot.y, (a.body_pivot.y - a.neck_bottom).max(1.0), angle]
+}
+
+/// `RigBodyTurnKeyforms.headRidesBody`: with keyed turns of her head and body, a directed torso
+/// turn adds as much head turn as her body shows (all of it standing, half on a bust); a computed
+/// turn would slide her head and the top of her neck with it, shearing a choker against her collar.
+fn head_rides_body(playback: &Playback) -> f64 {
+    let standing = playback.anchors.ground_y.is_some();
+    if playback.turn_keyforms.is_none() || playback.body_turn_keyforms.is_none() {
+        return 0.0;
+    }
+    torso::HEAD_YAW_SHARE * if standing { 1.0 } else { 0.5 } / crate::turn::TURN_RADIANS
+}
+
+/// Each layer's opacity for the face `d` (`RigMouthRuntime` 121–181): which eyes, which mouth,
+/// which stickers and accents.
+/// Her two closed-eye drawings share one closed-eye channel and one blink
+/// (`RigClosedEyePresentation`, closedEyePresentation.ts): with an `eye-close2`, it takes over
+/// while her eye is meant shut (below 0.28 open, until above 0.38), crossfading in about 55 ms; a
+/// blink alone keeps the first.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ClosedEyes {
+    available: [bool; 2],
+    selected: [bool; 2],
+    mix: [f64; 2],
+}
+
+impl ClosedEyes {
+    pub(crate) fn new(playback: &Playback) -> ClosedEyes {
+        let has = |side| playback.layers.iter().any(|l| l.role == "eye-close2" && l.fade.as_deref() == Some("eyeClose") && l.side() == Some(side));
+        ClosedEyes { available: [has(Side::Left), has(Side::Right)], ..ClosedEyes::default() }
+    }
+
+    pub(crate) fn step(&mut self, open_left: f64, open_right: f64, dt: f64) {
+        let response = 1.0 - (-dt.max(0.0) / 0.055).exp();
+        for (k, open) in [open_left, open_right].into_iter().enumerate() {
+            if open < 0.28 {
+                self.selected[k] = true;
+            } else if open > 0.38 {
+                self.selected[k] = false;
+            }
+            let target = if self.available[k] && self.selected[k] { 1.0 } else { 0.0 };
+            self.mix[k] += (target - self.mix[k]) * response;
+            if (target - self.mix[k]).abs() < 0.0001 {
+                self.mix[k] = target;
+            }
+        }
+    }
+
+    /// `opacities` (one per layer, as `layers` gives them) with each closed-eye drawing's share.
+    pub(crate) fn apply(&self, playback: &Playback, mut opacities: Vec<[f32; 4]>) -> Vec<[f32; 4]> {
+        for (layer, state) in playback.layers.iter().zip(opacities.iter_mut()) {
+            if layer.fade.as_deref() != Some("eyeClose") {
+                continue;
+            }
+            let blend = match layer.side() {
+                Some(Side::Left) => self.mix[0],
+                Some(Side::Right) => self.mix[1],
+                None => 0.0,
+            };
+            state[0] *= (if layer.role == "eye-close2" { blend } else { 1.0 - blend }) as f32;
+        }
+        opacities
+    }
+}
+
+/// Each layer's opacity this frame (`RigMouthRuntime.OpacityFrame`): her special eyes and
+/// mouths, each smoothed in from her driver, cover what they are drawn over; `mouths` are her
+/// regular mouths as her mouth hands over between them; `silly_share` how far her voice leaves
+/// her silly face her mouth (`sillyMouthShare`).
+pub fn layers(playback: &Playback, d: &Driver, mouths: &[f32; 5], silly_share: f32) -> Vec<[f32; 4]> {
+    let s = smooth;
+    // A mouth arrives by its first half and covers what is under it by its second.
+    let arriving = |amount: f32| s(amount * 2.0);
+    let covered = |amount: f32| 1.0 - s(amount * 2.0 - 1.0);
+    let (dizzy, cry, squeeze) = (s(d[Key::eyeDizzy]), s(d[Key::eyeCry]), s(d[Key::eyeSqueeze]));
+    let (anger, speechless, maniac) = (s(d[Key::anger]), s(d[Key::speechless]), s(d[Key::maniac]));
+    let silly = s(d[Key::silly]) * (1.0 - dizzy) * (1.0 - cry) * (1.0 - squeeze) * (1.0 - maniac);
+    let love = s(d[Key::lovestruck]) * (1.0 - dizzy) * (1.0 - cry) * (1.0 - squeeze) * (1.0 - maniac) * (1.0 - silly);
+    let silly_mouth = silly * silly_share.clamp(0.0, 1.0);
+    let eyes_shown = (1.0 - dizzy) * (1.0 - squeeze) * (1.0 - cry) * (1.0 - silly);
+    let blocker = eyes_shown * (1.0 - love);
+    let mouth_cry = cry * (1.0 - dizzy);
+    let regular = covered(maniac) * covered(mouth_cry) * covered(silly_mouth);
+    let open = |side: Option<Side>| match side {
+        Some(Side::Left) => d[Key::eyeOpenL],
+        Some(Side::Right) => d[Key::eyeOpenR],
+        None => (d[Key::eyeOpenL] + d[Key::eyeOpenR]) / 2.0,
+    };
+    let share = |side| smooth((open(side) - (0.05 + d[Key::eyeEase] * 0.45)) / 0.07);
+    playback
+        .layers
+        .iter()
+        .map(|layer| {
+            let side = layer.side();
+            let opacity = match layer.fade.as_deref() {
+                None | Some("") => 1.0,
+                Some("eyeOpen") => share(side) * eyes_shown,
+                Some("eyeClose") => (1.0 - share(side)) * eyes_shown,
+                Some("eyeDizzy") => dizzy,
+                Some("eyeCry") => mouth_cry,
+                Some("eyeSqueeze") => squeeze * (1.0 - dizzy) * (1.0 - cry),
+                Some("eyeSilly") => silly,
+                Some("lovestruckHeart") => love * s((open(side) - 0.12) / 0.28),
+                Some("lovestruckFace" | "lovestruckDrool") => love,
+                Some("maniacEyeShadow" | "maniacMouthShadow") => maniac * blocker,
+                Some("angerMark") => anger * (1.0 - maniac) * blocker,
+                Some("speechlessSweat") => speechless * (1.0 - anger) * (1.0 - maniac) * blocker,
+                Some("accentNotes") => s(d[Key::accentNotes]),
+                Some("accentQuestion") => s(d[Key::accentQuestion]),
+                Some("accentSleep") => s(d[Key::accentSleep]),
+                Some("accentSparkle") => s(d[Key::accentSparkle]),
+                Some("accentBlush") => s(d[Key::accentBlush]),
+                Some("mouthManiac") => arriving(maniac),
+                Some("mouthCry") => arriving(mouth_cry),
+                Some("mouthSilly") => arriving(silly_mouth) * (1.0 - mouth_cry),
+                Some(f) => MATERIALS[..5].iter().position(|m| *m == f).map_or(0.0, |i| mouths[i] * regular),
+            };
+            let side_code = |s: Side| if s == Side::Left { 1.0 } else { 2.0 };
+            let (iris, mask) = match layer.eye() {
+                Eye::Iris(s) => (side_code(s), 0.0),
+                Eye::White(s) => (0.0, side_code(s)),
+                Eye::None => (0.0, 0.0),
+            };
+            // A shut eye's white still masks its iris (`retainedWhite`).
+            let masks = mask > 0.0 && (opacity >= 0.004 || layer.fade.as_deref() == Some("eyeOpen"));
+            [opacity.clamp(0.0, 1.0), iris, mask, if masks { 1.0 } else { 0.0 }]
+        })
+        .collect()
+}

@@ -2,3 +2,5 @@ node_modules
 test-results/
 dist/
 *.tgz
+rust/target/
+swift/.build/

@@ -1,0 +1,310 @@
+// Her layers, drawn as the Mac's Metal player draws them (RigPreviewRenderer, RigMetalShaders):
+// premultiplied colour in gamma space, the body's roll and breath in the vertex stage, and each
+// iris clipped by its own eye white through a mask drawn first; over them all, the thinking
+// sticker by her head.
+
+struct Frame {
+    // (width, height, lower edge in target pixels, fade height in target pixels; 0: no fade)
+    canvas: vec4<f32>,
+    // (pivot.x, pivot.y, bend height, angle)
+    bend: vec4<f32>,
+    // (center x, upper y, lower y, amount)
+    lift: vec4<f32>,
+    // The thinking sticker: (center x, center y, half side, amount); its ink (r, g, b, phase).
+    sticker: vec4<f32>,
+    ink: vec4<f32>,
+    // Her crying eyes: (seconds, eyeCry, left layer, right layer; -1 for none), and each one's
+    // place in the atlas (x, y, w, h).
+    cry: vec4<f32>,
+    cry_left: vec4<f32>,
+    cry_right: vec4<f32>,
+    // Her scalp redrawn over her face (`RigCrownOcclusion`): opaque above the band's start and
+    // gone below its end, in the back hair's own height (start, end), and the back hair's place
+    // in the atlas (y, h); then how opaque her face and the back hair are now.
+    crown: vec4<f32>,
+    // Then, in `z`, how far she is lifted for glasses that add light to the room (`glowed`).
+    crown_opacity: vec4<f32>,
+    // Her upper body's pitch (`RigBodyLift.pitchCoefficients`): (shoulder y, scale − 1, shift, 0).
+    pitch: vec4<f32>,
+    // Her neck drawn over her open top (`RigNeckSurface`): in its own height, the band it fades
+    // out through and across its drawing the contour's span (start, end, left, right); its place
+    // in the atlas (x, y, w, h); its layer (−1 for none); the contour's 16 columns' (start, end).
+    neck: vec4<f32>,
+    neck_atlas: vec4<f32>,
+    neck_layer: vec4<f32>,
+    neck_bands: array<vec4<f32>, 8>,
+};
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+// Per layer: (opacity, iris side, mask side, mask weight); sides are 1 left, 2 right.
+// Per layer, then (from 512) per layer seen from behind the face, as `Pose.behind` draws it again.
+@group(0) @binding(1) var<uniform> layers: array<vec4<f32>, 1024>;
+@group(0) @binding(2) var atlas: texture_2d<f32>;
+@group(0) @binding(3) var atlas_sampler: sampler;
+// Per layer: its colour multiple (r, g, b, 1), as a turn key holds it.
+@group(0) @binding(4) var<uniform> tints: array<vec4<f32>, 512>;
+@group(1) @binding(0) var eye_mask: texture_2d<f32>;
+
+struct Out {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) @interpolate(flat) layer: u32,
+    /// Its slot in `layers`: the layer's own, or 512 on for its copy behind the face; 1024 on, none:
+    /// her face's silhouette and her scalp over it, as opaque as `frame.crown_opacity` has them.
+    @location(2) @interpolate(flat) state: u32,
+};
+
+fn bent(p: vec2<f32>) -> vec2<f32> {
+    let b = frame.bend;
+    let offset = p - b.xy;
+    var share = 1.0;
+    if (b.z > 0.0) {
+        share = smoothstep(0.0, 1.0, -offset.y / b.z);
+    }
+    let angle = b.w * share;
+    let c = cos(angle);
+    let s = sin(angle);
+    return b.xy + vec2<f32>(offset.x * c - offset.y * s, offset.x * s + offset.y * c);
+}
+
+// Her upper body leans, turning in perspective, then rises (`RigBodyLift.project`).
+fn lifted(point: vec2<f32>) -> vec2<f32> {
+    let f = frame.lift;
+    let q = frame.pitch;
+    var p = point;
+    if (q.y != 0.0 || q.z != 0.0) {
+        let span = max(1.0, f.z - q.x);
+        let t = clamp((f.z - p.y) / span, 0.0, 1.0);
+        let share = t * t * (3.0 - 2.0 * t);
+        p.x = f.x + (p.x - f.x) * (1.0 + q.y * share);
+        p.y += q.z * share + select(q.y * span * t * t * (1.0 - t), (p.y - q.x) * q.y, p.y < q.x);
+    }
+    let span = max(1.0, f.z - f.y);
+    let t = clamp((f.z - p.y) / span, 0.0, 1.0);
+    let amount = clamp(f.w, -span * 0.08, span * 0.08);
+    let gradient = amount * 6.0 * t * (1.0 - t) / span;
+    return vec2<f32>(f.x + (p.x - f.x) / sqrt(1.0 + gradient), p.y - amount * t * t * (3.0 - 2.0 * t));
+}
+
+@vertex
+fn vs(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) layer: u32, @builtin(instance_index) behind: u32) -> Out {
+    let p = lifted(bent(position));
+    let c = frame.canvas.xy;
+    var out: Out;
+    out.position = vec4<f32>(p.x / c.x * 2.0 - 1.0, 1.0 - p.y / c.y * 2.0, 0.0, 1.0);
+    out.uv = uv;
+    out.layer = layer;
+    out.state = layer + 512u * behind;
+    return out;
+}
+
+@fragment
+fn mask_fs(in: Out) -> @location(0) vec4<f32> {
+    let alpha = textureSample(atlas, atlas_sampler, in.uv).a;
+    if (in.state >= 1024u) {
+        // Her face's silhouette, cut where it is less than a quarter opaque.
+        return vec4<f32>(0.0, 0.0, step(0.25, alpha * frame.crown_opacity.x), 0.0);
+    }
+    let l = layers[in.layer];
+    let a = alpha * l.w;
+    return vec4<f32>(select(0.0, a, l.z == 1.0), select(0.0, a, l.z == 2.0), 0.0, 0.0);
+}
+
+// Whether a crying eye's pixel is water (`tear_water_mask`): bluish, or a pale highlight, below
+// the eye.
+fn water(color: vec4<f32>, y: f32) -> f32 {
+    let straight = color.rgb / max(color.a, 0.001);
+    let blue = smoothstep(0.06, 0.18, straight.b - straight.r) * smoothstep(0.04, 0.16, straight.g - straight.r);
+    let pale = smoothstep(0.72, 0.94, max(straight.r, straight.g)) * smoothstep(-0.02, 0.08, straight.b - straight.r);
+    return max(blue, pale) * smoothstep(0.25, 0.33, y) * smoothstep(0.01, 0.12, color.a);
+}
+
+// Where the drawn tear runs across its layer at height `y` (`tear_center`), on the left or right.
+fn tear_center(y: f32, side: f32) -> f32 {
+    if (side < 0.0) {
+        if (y < 0.39) { return mix(0.23, 0.27, clamp((y - 0.29) / 0.10, 0.0, 1.0)); }
+        if (y < 0.52) { return mix(0.27, 0.24, (y - 0.39) / 0.13); }
+        if (y < 0.70) { return mix(0.24, 0.30, (y - 0.52) / 0.18); }
+        if (y < 0.89) { return mix(0.30, 0.27, (y - 0.70) / 0.19); }
+        return 0.27;
+    }
+    if (y < 0.40) { return mix(0.77, 0.73, clamp((y - 0.30) / 0.10, 0.0, 1.0)); }
+    if (y < 0.53) { return mix(0.73, 0.76, (y - 0.40) / 0.13); }
+    if (y < 0.71) { return mix(0.76, 0.70, (y - 0.53) / 0.18); }
+    if (y < 0.90) { return mix(0.70, 0.73, (y - 0.71) / 0.19); }
+    return 0.73;
+}
+
+// A crying eye's tears (`sceneFragment`'s cry): the drawn tear stretches down and draws back on
+// a cycle, and a drop falls from its foot. `color` is the layer's own pixel at `local`.
+fn crying(color: vec4<f32>, local: vec2<f32>, rect: vec4<f32>, side: f32, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
+    let root_y = select(0.30, 0.29, side < 0.0);
+    let span = 0.70;
+    let cycle = fract(frame.cry.x * 0.62 + select(0.055, 0.0, side < 0.0));
+    let grow = smoothstep(0.02, 0.29, cycle) * (1.0 - smoothstep(0.34, 0.52, cycle));
+    let recoil = smoothstep(0.34, 0.58, cycle) * (1.0 - smoothstep(0.78, 0.98, cycle));
+    let stretch = 0.775 + grow * 0.075 - recoil * 0.035;
+    let source_y = root_y + (local.y - root_y) / stretch;
+    let progress = clamp((local.y - root_y) / (span * stretch), 0.0, 1.0);
+    let tip = smoothstep(0.62, 0.98, progress);
+    let widen = 1.0 + tip * (0.07 + grow * 0.13);
+    let center = tear_center(source_y, side);
+    let source = vec2<f32>(center + (local.x - center) / widen, source_y);
+    let attached = textureSampleGrad(atlas, atlas_sampler, rect.xy + source * rect.zw, gx, gy);
+    let base = water(color, local.y);
+    let attached_water = water(attached, source_y) * step(root_y, local.y) * step(local.y, root_y + span * stretch);
+
+    let drop = clamp((cycle - 0.27) / 0.62, 0.0, 1.0);
+    let visible = smoothstep(0.25, 0.34, cycle) * (1.0 - smoothstep(0.84, 0.98, cycle));
+    let drop_y = select(0.90, 0.89, side < 0.0);
+    let drop_x = tear_center(drop_y, side);
+    let at = vec2<f32>(drop_x + side * drop * 0.012 + sin(drop * 3.14159265) * side * 0.004, 0.83 + drop * 0.10 + drop * drop * 0.035);
+    let radius = vec2<f32>(mix(0.042, 0.031, drop), mix(0.052, 0.039, drop));
+    let drop_source = vec2<f32>(drop_x + (local.x - at.x) * (0.068 / radius.x), drop_y + (local.y - at.y) * (0.072 / radius.y));
+    let drop_sample = textureSampleGrad(atlas, atlas_sampler, rect.xy + drop_source * rect.zw, gx, gy);
+    let drop_water = water(drop_sample, drop_source.y) * step(0.805, drop_source.y) * step(drop_source.y, 0.955) * visible;
+
+    let dry = color * (1.0 - base);
+    let tear = attached * attached_water;
+    let moving = tear + drop_sample * drop_water * (1.0 - tear.a);
+    return dry + moving * (1.0 - dry.a);
+}
+
+// One column of the neck's contour: (start, end).
+fn neck_band(i: i32) -> vec2<f32> {
+    let pair = frame.neck_bands[i / 2];
+    return select(pair.xy, pair.zw, i % 2 == 1);
+}
+
+// How much of her neck shows at `uv`, fading down its contour into her top's skin.
+fn neck_opacity(uv: vec2<f32>) -> f32 {
+    let local = (uv - frame.neck_atlas.xy) / frame.neck_atlas.zw;
+    var band = frame.neck.xy;
+    if (frame.neck.w > frame.neck.z) {
+        let column = clamp((local.x - frame.neck.z) / (frame.neck.w - frame.neck.z), 0.0, 1.0) * 15.0;
+        let left = min(i32(floor(column)), 14);
+        band = mix(neck_band(left), neck_band(left + 1), column - f32(left));
+    }
+    return 1.0 - smoothstep(band.x, band.y, local.y);
+}
+
+@fragment
+fn color_fs(in: Out) -> @location(0) vec4<f32> {
+    return shade(in, textureSample(atlas, atlas_sampler, in.uv));
+}
+
+// A layer with a picture of its own instead of its place in the atlas (`u_own_uv`): the body a
+// modelled gesture arm leaves bare, drawn in its host's place.
+@group(2) @binding(0) var own: texture_2d<f32>;
+@group(2) @binding(1) var own_sampler: sampler;
+// The layer's place in the atlas, and where its picture lies in its own (offset, scale).
+struct Own {
+    rect: vec4<f32>,
+    uv: vec4<f32>,
+};
+@group(2) @binding(2) var<uniform> own_at: Own;
+
+fn own_sample(in: Out) -> vec4<f32> {
+    return textureSample(own, own_sampler, own_at.uv.xy + (in.uv - own_at.rect.xy) / own_at.rect.zw * own_at.uv.zw);
+}
+
+@fragment
+fn own_fs(in: Out) -> @location(0) vec4<f32> {
+    return shade(in, own_sample(in));
+}
+
+// Only where it is drawn (`CLOTH_DRAWN`): a cloth marking the stencil, its colour left alone.
+@fragment
+fn own_mark_fs(in: Out) -> @location(0) vec4<f32> {
+    let color = own_sample(in);
+    if (color.a < 4.0 / 255.0) {
+        discard;
+    }
+    return color;
+}
+
+fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
+    let crowned = in.state >= 1024u;
+    var l = layers[min(in.state, 1023u)];
+    if (crowned) {
+        l = vec4<f32>(frame.crown_opacity.y, 0.0, 0.0, 0.0);
+    }
+    var color = sampled;
+    let gx = dpdx(in.uv);
+    let gy = dpdy(in.uv);
+    let layer = f32(in.layer);
+    if (frame.cry.y > 0.001 && (layer == frame.cry.z || layer == frame.cry.w)) {
+        let left = layer == frame.cry.z;
+        let rect = select(frame.cry_right, frame.cry_left, left);
+        color = crying(color, (in.uv - rect.xy) / rect.zw, rect, select(1.0, -1.0, left), gx, gy);
+    }
+    let eye = textureLoad(eye_mask, vec2<i32>(in.position.xy), 0);
+    var clip = 1.0;
+    if (l.y == 1.0) {
+        clip = eye.r;
+    } else if (l.y == 2.0) {
+        clip = eye.g;
+    }
+    if (crowned) {
+        let v = (in.uv.y - frame.crown.z) / frame.crown.w;
+        var crown = 1.0;
+        if (frame.crown.y > frame.crown.x) {
+            crown = 1.0 - smoothstep(frame.crown.x, frame.crown.y, v);
+        }
+        clip = eye.b * crown;
+    }
+    var fade = 1.0;
+    if (frame.canvas.w > 0.0) {
+        fade = smoothstep(0.0, 1.0, (frame.canvas.z - in.position.y) / frame.canvas.w);
+    }
+    if (!crowned && layer == frame.neck_layer.x && frame.neck.y > frame.neck.x) {
+        fade *= neck_opacity(in.uv);
+    }
+    return glowed(vec4<f32>(color.rgb * tints[in.layer].rgb, color.a) * l.x * clip * fade, frame.crown_opacity.z);
+}
+
+// The thinking sticker (`stickerVertex`, `stickerFragment`): a ring of her line colour around
+// paper, its inner band filling in as it turns, carried with her body's roll and breath.
+@vertex
+fn sticker_vs(@builtin(vertex_index) index: u32) -> Out {
+    var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+    let corner = corners[index];
+    let p = lifted(bent(frame.sticker.xy)) + corner * frame.sticker.z;
+    let c = frame.canvas.xy;
+    var out: Out;
+    out.position = vec4<f32>(p.x / c.x * 2.0 - 1.0, 1.0 - p.y / c.y * 2.0, 0.0, 1.0);
+    out.uv = corner;
+    out.layer = 0u;
+    out.state = 0u;
+    return out;
+}
+
+@fragment
+fn sticker_fs(in: Out) -> @location(0) vec4<f32> {
+    let r = length(in.uv);
+    let aa = max(fwidth(r), 0.01);
+    let ring = (1.0 - smoothstep(0.90 - aa, 0.90 + aa, r)) * smoothstep(0.39 - aa, 0.39 + aa, r);
+    let paper = (1.0 - smoothstep(0.86 - aa, 0.86 + aa, r)) * smoothstep(0.43 - aa, 0.43 + aa, r);
+    let inner = (1.0 - smoothstep(0.76 - aa, 0.76 + aa, r)) * smoothstep(0.53 - aa, 0.53 + aa, r);
+    let sweep = fract((atan2(in.uv.y, in.uv.x) - frame.ink.w) / 6.2831853);
+    let a = ring * frame.sticker.w;
+    var tint = mix(frame.ink.rgb, vec3<f32>(1.0), paper);
+    tint = mix(tint, frame.ink.rgb, inner * (0.2 + 0.8 * sweep));
+    return glowed(vec4<f32>(tint * a, a), frame.crown_opacity.z);
+}
+
+// On glasses that add light to the room, black is clear and what is dark is faint: her lines and
+// dark hair were gone, the room's edges seen through her. Lifted by `amount` (0 none, 1 the most),
+// her darkest is no longer black (0.3 of the way to white at the most) and her darks open up, her
+// middle tones hardly and her lights not at all: lifting them too washed a pale portrait out to
+// white on the glasses' emulator.
+// Premultiplied in and out.
+fn glowed(c: vec4<f32>, amount: f32) -> vec4<f32> {
+    if (amount <= 0.0 || c.a <= 0.0) {
+        return c;
+    }
+    let straight = clamp(c.rgb / c.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    let lift = 1.0 - straight;
+    let lifted = straight + 0.3 * amount * lift * lift * lift;
+    return vec4<f32>(lifted * c.a, c.a);
+}

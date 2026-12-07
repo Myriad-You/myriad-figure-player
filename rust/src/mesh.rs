@@ -1,0 +1,275 @@
+//! One grid per layer, as the Mac builds them (`RigLayerMesh`, `RigPreviewRenderer`): uniform
+//! for most of her, fine enough for the body to bend and breathe without seams; much finer for
+//! the eyes, so the lids can close over them, and for what turns with her head, which turns
+//! vertex by vertex; and at least 6 × 4 for the mouths, so they can open and change shape.
+
+use std::ops::Range;
+
+use bytemuck::{Pod, Zeroable};
+
+use crate::package::{Eye, Playback, RigError};
+
+/// A layer's grid holds at most this many vertices (the Mac indexes each layer in 16 bits).
+const MAX_LAYER_VERTICES: usize = 65_536;
+/// `headTurnCell`: what turns with her head is cut this share of her face's width apart, at least
+/// 4 pixels.
+const HEAD_TURN_CELL: f64 = 0.03;
+/// `figureTorsoFaceWidth`, `figureTorsoRoles`: standing, her top and collars are cut by her face's
+/// width against this one, not the canvas's.
+const FIGURE_TORSO_FACE_WIDTH: f64 = 310.0;
+const FIGURE_TORSO_ROLES: [&str; 3] = ["topwear", "collar-front", "collar-back"];
+const MAX_VERTICES: usize = 1_000_000;
+
+/// What a vertex keeps for good: where it samples the atlas and which layer it belongs to.
+/// Its position is computed every frame (`Mesh::rest` is where it starts).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct Vertex {
+    /// Atlas, normalized.
+    pub uv: [f32; 2],
+    /// Which layer, for its opacity and eye mask.
+    pub layer: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mesh {
+    /// Each vertex at rest, in canvas pixels.
+    pub rest: Vec<[f32; 2]>,
+    pub vertices: Vec<Vertex>,
+    /// Every layer in drawing order.
+    pub indices: Vec<u32>,
+    /// Only the eye whites, for the mask pass.
+    pub mask_indices: Vec<u32>,
+    /// Each layer's vertices; none for a layer that is not drawn.
+    pub ranges: Vec<Option<Range<usize>>>,
+    /// Each layer's grid, `[columns, rows]` of cells (`[0, 0]` when not drawn): its vertices are
+    /// `rows + 1` rows of `columns + 1`, top row first.
+    /// A bare arm lying on her top is cut into the top's triangles instead (`[0, 0]`).
+    pub grids: Vec<[usize; 2]>,
+    /// Each layer's triangles in `indices`.
+    pub spans: Vec<Range<u32>>,
+    /// Her neck drawn through her front collar's opening instead of its own grid, if she has one.
+    pub clip: Option<Clip>,
+}
+
+/// The opening of her front collar her neck is drawn through (`RigCollarMotion.Clip`): rows of a
+/// left and a right point, appended after every layer's, and their triangles after every layer's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip {
+    /// The neck's layer.
+    pub layer: usize,
+    pub vertices: Range<usize>,
+    pub indices: Range<u32>,
+}
+
+const MOUTH_FADES: [&str; 7] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthManiac", "mouthSilly"];
+
+impl Mesh {
+    pub fn build(playback: &Playback) -> Result<Mesh, RigError> {
+        let scale = (playback.pixel_canvas.width as f64 / 768.0).max(0.6);
+        let face = &playback.anchors.face;
+        let face_width = face.x1 as f64 - face.x0 as f64;
+        let eye_scale = (face_width / 333.0).max(0.25);
+        let figure = playback.anchors.ground_y.is_some();
+        // Her face is cut along its profile too, where it stands forward (`face-profile-grid`).
+        let profile = playback.shell_profile.as_ref().filter(|s| s.enabled && s.blend > 0.0 && s.face_profile.enabled).map(|shell| {
+            let width = (shell.head.radius_x * 0.34).max(1.0);
+            let xs: Vec<f64> = (0..17).map(|i| shell.head.center_x + (i as f64 - 8.0) * width / 4.0).collect();
+            let p = &shell.face_profile;
+            let mut ys = Vec::new();
+            for (i, point) in p.points.iter().enumerate() {
+                let (start, end) = (point.v, p.points.get(i + 1).map_or(point.v, |n| n.v));
+                for n in 0..if end == start { 1 } else { 8 } {
+                    ys.push(p.start_y + (start + (end - start) * n as f64 / 8.0) * (p.end_y - p.start_y));
+                }
+            }
+            (xs, ys)
+        });
+        let mut mesh = Mesh { rest: Vec::new(), vertices: Vec::new(), indices: Vec::new(), mask_indices: Vec::new(), ranges: Vec::new(), grids: Vec::new(), spans: Vec::new(), clip: None };
+        // Each layer's cuts across and down, in canvas pixels.
+        let grid = |index: usize| -> Result<(Vec<f32>, Vec<f32>), RigError> {
+            let layer = &playback.layers[index];
+            let role = layer.role.as_str();
+            let lid = matches!(role, "eyewhite" | "eyelash");
+            let eye = layer.head() && (lid || matches!(role, "irides" | "eye-close" | "eye-close2" | "eyebrow"));
+            let mouth = layer.fade.as_deref().is_some_and(|f| MOUTH_FADES.contains(&f));
+            let (phys, fade) = (layer.phys.as_deref().unwrap_or(""), layer.fade.as_deref().unwrap_or(""));
+            let [w, h] = layer.size();
+            let (cols, rows) = if eye {
+                let cell = if lid { 4.0 } else { 12.0 } * eye_scale;
+                (((w / cell).round() as usize).max(8), ((h / cell).round() as usize).max(if lid { 16 } else { 4 }))
+            } else {
+                // What turns with her head turns vertex by vertex: cells the canvas's size would
+                // fold a drawn line at every cell's edge. Hair keeps the topology its strands are
+                // bound to; faded expression and mouth art have their own.
+                let cell = if layer.head() && phys.is_empty() && fade.is_empty() {
+                    (face_width * HEAD_TURN_CELL).max(4.0)
+                } else {
+                    let base = match role {
+                        "neck" => 28.0,
+                        "collar-front" => 22.0,
+                        _ if !phys.is_empty() => 30.0,
+                        _ => 42.0,
+                    };
+                    base * if figure && FIGURE_TORSO_ROLES.contains(&role) { (face_width / FIGURE_TORSO_FACE_WIDTH).max(0.6) } else { scale }
+                };
+                let (min_cols, min_rows) = match layer.fade.as_deref() {
+                    Some("mouthManiac") => (14, 10),
+                    Some("mouthSilly") => (10, 8),
+                    _ if mouth => (6, 4),
+                    // A crying eye's tears run down it (`cry-eye-mesh-density`).
+                    _ if role == "eye-cry" => (2, 3),
+                    _ => (2, 2),
+                };
+                // A piece cut out of its host bends from its cut by its swing, over at least ten rows.
+                let min_rows = if layer.cut.is_some() { min_rows.max(10) } else { min_rows };
+                // A standing figure's limbs turn each as a column of its own (`figureColumns`): at
+                // least ten cells across, a leg forty down for its top's handing over and a shoe
+                // sixteen; what is drawn on a leg in a layer of its own twelve each way
+                // (`FIGURE_LIMB_COLS`, `FIGURE_LEG_ROWS`, `FIGURE_SHOE_ROWS`, `FIGURE_RIDER_CELLS`).
+                let on_body = figure && layer.group.as_deref() == Some("body");
+                let rider = on_body && role == "objects";
+                let min_cols = min_cols.max(if on_body && matches!(role, "legwear" | "footwear" | "handwear") { crate::columns::LIMB_COLS } else { 0 }).max(if rider { crate::columns::RIDER_CELLS } else { 0 });
+                let min_rows = min_rows
+                    .max(if on_body && role == "legwear" { crate::columns::LEG_ROWS } else { 0 })
+                    .max(if rider { crate::columns::RIDER_CELLS } else { 0 })
+                    .max(if on_body && role == "footwear" { crate::columns::SHOE_ROWS } else { 0 });
+                (((w / cell).round() as usize).max(min_cols), ((h / cell).round() as usize).max(min_rows))
+            };
+            // A front collar is cut along where it meets her neck as well (`collar-contact-grid`).
+            let contact = playback.collar_contacts.iter().find(|(i, _)| *i == index).map(|(_, c)| c);
+            let (mut extra_x, mut extra_y) = contact.map_or((Vec::new(), Vec::new()), |c| (c.grid_x.clone(), c.grid_y.clone()));
+            if let Some((xs, ys)) = profile.as_ref().filter(|_| role == "face") {
+                extra_x.extend(xs);
+                extra_y.extend(ys);
+            }
+            let axis = |origin: f32, length: f32, count: usize, extra: &[f64]| -> Vec<f32> {
+                let mut all: Vec<f64> = (0..=count).map(|i| origin as f64 + length as f64 * i as f64 / count as f64).collect();
+                all.extend(extra.iter().copied().filter(|&x| x >= origin as f64 && x <= (origin + length) as f64));
+                all.sort_by(f64::total_cmp);
+                let mut unique: Vec<f64> = Vec::new();
+                for x in all {
+                    if unique.last().is_none_or(|last| (x - last).abs() > 0.05) {
+                        unique.push(x);
+                    }
+                }
+                unique.into_iter().map(|x| x as f32).collect()
+            };
+            let (xs, ys) = (axis(layer.x, layer.w, cols, &extra_x), axis(layer.y, layer.h, rows, &extra_y));
+            if xs.len() * ys.len() > MAX_LAYER_VERTICES {
+                return Err(RigError("rig mesh over its limits"));
+            }
+            Ok((xs, ys))
+        };
+        // A bare arm lying wholly on her one top is cut into the top's triangles, so the two bend
+        // as one surface (`RigContactSurfaceMesh`); not one that sways as hair.
+        let mut surfaces: Vec<Option<crate::contact::Surface>> = vec![None; playback.layers.len()];
+        if let Some(shoulders) = &playback.shoulders
+            && playback.layers[shoulders.torso].drawable()
+        {
+            let (xs, ys) = grid(shoulders.torso)?;
+            let host: Vec<[f32; 2]> = ys.iter().flat_map(|&y| xs.iter().map(move |&x| [x, y])).collect();
+            let cols = xs.len() - 1;
+            let triangles: Vec<u32> = (0..ys.len() - 1)
+                .flat_map(|row| (0..cols).flat_map(move |col| {
+                    let a = (row * (cols + 1) + col) as u32;
+                    let (b, c) = (a + 1, a + cols as u32 + 1);
+                    [a, b, c, b, c + 1, c]
+                }))
+                .collect();
+            for (arm, _) in &shoulders.arms {
+                let layer = &playback.layers[*arm];
+                if layer.drawable() && layer.phys.as_deref() != Some("hair") {
+                    surfaces[*arm] = crate::contact::surface(&host, &triangles, [layer.x, layer.y, layer.w, layer.h].map(|v| v as f64));
+                }
+            }
+        }
+        for (index, layer) in playback.layers.iter().enumerate() {
+            let start = mesh.indices.len() as u32;
+            if !layer.drawable() {
+                mesh.ranges.push(None);
+                mesh.grids.push([0, 0]);
+                mesh.spans.push(start..start);
+                continue;
+            }
+            if let Some((points, triangles)) = surfaces[index].take() {
+                if mesh.rest.len() + points.len() > MAX_VERTICES {
+                    return Err(RigError("rig mesh over its limits"));
+                }
+                let base = mesh.rest.len();
+                for p in points {
+                    let (u, v) = ((p[0] - layer.x) / layer.w, (p[1] - layer.y) / layer.h);
+                    mesh.rest.push(p);
+                    mesh.vertices.push(Vertex { uv: [layer.atlas.x + u * layer.atlas.w, layer.atlas.y + v * layer.atlas.h], layer: index as u32 });
+                }
+                mesh.indices.extend(triangles.into_iter().map(|i| base as u32 + i));
+                mesh.ranges.push(Some(base..mesh.rest.len()));
+                mesh.grids.push([0, 0]);
+                mesh.spans.push(start..mesh.indices.len() as u32);
+                continue;
+            }
+            let (xs, ys) = grid(index)?;
+            let contact = playback.collar_contacts.iter().find(|(i, _)| *i == index).map(|(_, c)| c);
+            let (cols, rows) = (xs.len() - 1, ys.len() - 1);
+            if mesh.rest.len() + xs.len() * ys.len() > MAX_VERTICES {
+                return Err(RigError("rig mesh over its limits"));
+            }
+            // An axis cut along her collar or her face's profile is uneven, so its drawing is read
+            // where each cut falls, not by the cut's count (`layerBinding.ts`): counted, her jaw
+            // would break into steps at every cell.
+            let profiled = profile.as_ref().filter(|_| layer.role == "face");
+            let by_x = contact.is_some_and(|c| !c.grid_x.is_empty()) || profiled.is_some_and(|p| !p.0.is_empty());
+            let by_y = contact.is_some_and(|c| !c.grid_y.is_empty()) || profiled.is_some_and(|p| !p.1.is_empty());
+            let base = mesh.rest.len();
+            for (row, &y) in ys.iter().enumerate() {
+                for (col, &x) in xs.iter().enumerate() {
+                    let u = if by_x { (x - layer.x) / layer.w.max(1.0) } else { col as f32 / cols as f32 };
+                    let v = if by_y { (y - layer.y) / layer.h.max(1.0) } else { row as f32 / rows as f32 };
+                    mesh.rest.push([x, y]);
+                    mesh.vertices.push(Vertex {
+                        uv: [layer.atlas.x + u * layer.atlas.w, layer.atlas.y + v * layer.atlas.h],
+                        layer: index as u32,
+                    });
+                }
+            }
+            mesh.ranges.push(Some(base..mesh.rest.len()));
+            mesh.grids.push([cols, rows]);
+            let white = matches!(layer.eye(), Eye::White(_));
+            for row in 0..rows {
+                for col in 0..cols {
+                    let a = (base + row * (cols + 1) + col) as u32;
+                    let (b, c) = (a + 1, a + cols as u32 + 1);
+                    let quad = [a, b, c, b, c + 1, c];
+                    mesh.indices.extend_from_slice(&quad);
+                    if white {
+                        mesh.mask_indices.extend_from_slice(&quad);
+                    }
+                }
+            }
+            mesh.spans.push(start..mesh.indices.len() as u32);
+        }
+        // Through a front collar with a contact, the first, her neck shows only in its opening.
+        let neck = playback.layers.iter().position(|l| l.role == "neck").filter(|&n| mesh.ranges[n].is_some());
+        let collar = playback.collar_contacts.iter().min_by_key(|(i, _)| *i);
+        if let (Some(neck), Some((collar, contact))) = (neck, collar)
+            && let Some(points) = crate::collar::clip(contact, &playback.layers[neck], &playback.layers[*collar])
+            && points.len() >= 4
+            && mesh.rest.len() + points.len() <= MAX_VERTICES
+        {
+            let layer = &playback.layers[neck];
+            let base = mesh.rest.len();
+            for p in &points {
+                let (u, v) = ((p[0] - layer.x) / layer.w.max(1.0), (p[1] - layer.y) / layer.h.max(1.0));
+                mesh.rest.push(*p);
+                mesh.vertices.push(Vertex { uv: [layer.atlas.x + u * layer.atlas.w, layer.atlas.y + v * layer.atlas.h], layer: neck as u32 });
+            }
+            let start = mesh.indices.len() as u32;
+            for row in 0..points.len() / 2 - 1 {
+                let tl = (base + row * 2) as u32;
+                mesh.indices.extend_from_slice(&[tl, tl + 1, tl + 2, tl + 1, tl + 3, tl + 2]);
+            }
+            mesh.clip = Some(Clip { layer: neck, vertices: base..mesh.rest.len(), indices: start..mesh.indices.len() as u32 });
+        }
+        Ok(mesh)
+    }
+}

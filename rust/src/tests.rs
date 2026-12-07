@@ -1,0 +1,1971 @@
+use serde_json::json;
+
+use crate::*;
+
+fn layer(name: &str, role: &str, side: Option<&str>, fade: Option<&str>, [x, y, w, h]: [f32; 4]) -> serde_json::Value {
+    json!({"name": name, "role": role, "group": "head", "side": side, "fade": fade, "phys": null,
+           "x": x, "y": y, "w": w, "h": h, "z": 0, "depth": 1,
+           "atlas": {"x": 0.0, "y": 0.0, "w": 0.5, "h": 0.5}, "strands": []})
+}
+
+fn manifest(layers: Vec<serde_json::Value>) -> Vec<u8> {
+    // The parts every package names: open and shut eyes, and the five mouths.
+    let parts: Vec<serde_json::Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
+        .into_iter()
+        .chain(["closed", "open", "wide", "round", "narrow"].map(|v| ("mouth", v)))
+        .map(|(slot, variant)| json!({"id": format!("a25d-{slot}-{variant}"), "slot": slot, "variant": variant}))
+        .collect();
+    serde_json::to_vec(&json!({
+        "schemaVersion": 1,
+        "parts": parts,
+        "anime25dPlayback": {
+            "kind": "anime-2.5d-rig", "version": 7, "engine": "Anime2.5DRig",
+            "pixelCanvas": {"width": 300, "height": 400},
+            "anchors": {"bodyPivot": {"x": 150, "y": 400}, "neckPivot": {"x": 150, "y": 220}, "neckBottom": 240,
+                        "neckTop": 200, "faceScale": 1, "face": {"x0": 90, "x1": 210, "y0": 60, "y1": 200, "cx": 150, "cy": 130},
+                        "mouth": {"x0": 140, "x1": 160, "y0": 170, "y1": 180, "cx": 150, "cy": 175},
+                        "eyeL": {"x0": 100, "x1": 140, "y0": 100, "y1": 120, "icx": 120, "icy": 110, "closeY": 114},
+                        "eyeR": {"x0": 160, "x1": 200, "y0": 100, "y1": 120, "icx": 180, "icy": 110, "closeY": 114}},
+            "layers": layers,
+        }
+    }))
+    .unwrap()
+}
+
+fn sample() -> Playback {
+    Playback::read(&manifest(vec![
+        layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
+        layer("mouth-close", "mouth-close", None, Some("mouthClose"), [140.0, 170.0, 20.0, 10.0]),
+        layer("mouth-open", "mouth-open", None, Some("mouthOpen"), [140.0, 170.0, 20.0, 10.0]),
+        layer("eyewhite-L", "eyewhite", Some("L"), Some("eyeOpen"), [100.0, 100.0, 40.0, 20.0]),
+        layer("irides-L", "irides", Some("L"), Some("eyeOpen"), [110.0, 100.0, 20.0, 20.0]),
+        layer("eye-close-L", "eye-close", Some("L"), Some("eyeClose"), [100.0, 100.0, 40.0, 20.0]),
+        layer("irides", "irides", None, None, [0.0, 0.0, 10.0, 10.0]),
+        layer("accent-blush", "accent-blush", None, Some("accentBlush"), [0.0, 0.0, 10.0, 10.0]),
+    ]))
+    .unwrap()
+}
+
+#[test]
+fn only_a_v7_playback_with_sound_geometry_is_read() {
+    let playback = sample();
+    assert_eq!(playback.layers.len(), 8);
+    assert_eq!(playback.layers[3].eye(), Eye::White(Side::Left));
+    assert_eq!(playback.layers[4].eye(), Eye::Iris(Side::Left));
+    let mut wrong: serde_json::Value = serde_json::from_slice(&manifest(vec![layer("face", "face", None, None, [0.0, 0.0, 1.0, 1.0])])).unwrap();
+    wrong["anime25dPlayback"]["version"] = json!(6);
+    assert!(Playback::read(&serde_json::to_vec(&wrong).unwrap()).is_err());
+    assert!(Playback::read(&manifest(vec![layer("face", "face", None, None, [0.0, 0.0, -1.0, 1.0])])).is_err());
+    assert!(Playback::read(&manifest(vec![])).is_err());
+    assert!(Playback::read(br#"{"schemaVersion":1}"#).is_err());
+}
+
+#[test]
+fn each_layer_is_a_grid_finer_at_the_eyes_and_mouth() {
+    let playback = sample();
+    let mesh = Mesh::build(&playback).unwrap();
+    let count = |layer: u32| mesh.vertices.iter().filter(|v| v.layer == layer).count();
+    // The face turns with her head, vertex by vertex: cells 3% of her face's width (120), at
+    // least 4 px, so 75 columns and 100 rows (`headTurnCell`).
+    assert_eq!(count(0), 76 * 101);
+    // A mouth is at least 6 × 4 cells.
+    assert_eq!(count(1), 7 * 5);
+    // An eye white: cells of 4 × (120 / 333) px, at least 16 rows.
+    assert_eq!(count(3), 29 * 17);
+    // The sideless iris is not drawn.
+    assert_eq!(count(6), 0);
+    assert_eq!(mesh.mask_indices.len(), 28 * 16 * 6);
+    let range = mesh.ranges[3].clone().unwrap();
+    assert_eq!(mesh.rest[range.start], [100.0, 100.0]);
+    assert_eq!((mesh.rest[range.end - 1], mesh.vertices[range.end - 1].uv), ([140.0, 120.0], [0.5, 0.5]));
+    assert!(mesh.indices.iter().all(|&i| (i as usize) < mesh.rest.len()));
+    // What is not on her head keeps cells of 42 × 0.6 px.
+    let mut top = layer("topwear", "topwear", None, None, [0.0, 200.0, 300.0, 200.0]);
+    top["group"] = json!("body");
+    let body = Playback::read(&manifest(vec![top])).unwrap();
+    assert_eq!(Mesh::build(&body).unwrap().rest.len(), 13 * 9);
+    // With a face profile, her face is cut along it too: a quarter of a third of her head's
+    // width either side of its middle, 17 lines (`face-profile-grid`).
+    let profiled = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": shell()}))).unwrap();
+    let mesh = Mesh::build(&profiled).unwrap();
+    let step = 110.0 * 0.34 / 4.0;
+    for i in [-8.0, -1.0, 3.0, 8.0] {
+        let x = (150.0 + i * step) as f32;
+        assert!(mesh.rest.iter().any(|p| (p[0] - x).abs() < 1e-3), "{x}");
+    }
+    // Those cuts are uneven, so each vertex reads her drawing where it stands, not by its count.
+    for (p, vertex) in mesh.rest.iter().zip(&mesh.vertices) {
+        assert!((vertex.uv[0] - p[0] / 300.0 * 0.5).abs() < 1e-5, "{p:?} {:?}", vertex.uv);
+        assert!((vertex.uv[1] - p[1] / 400.0 * 0.5).abs() < 1e-5, "{p:?} {:?}", vertex.uv);
+    }
+}
+
+#[test]
+fn the_head_rolls_as_the_mac_maps_it_and_offsets_mix_softly() {
+    for roll in [0.0, 0.05, -0.2, 0.42] {
+        assert!((head_roll(angle_z_for_roll(roll)) - roll).abs() < 1e-4, "{roll}");
+    }
+    let mut d = Driver::default();
+    d[Key::brow] = 0.9;
+    d.mix(Key::brow, 0.5);
+    assert!(d[Key::brow] > 0.9 && d[Key::brow] < 1.0);
+    d.mix(Key::brow, -2.0);
+    assert!(d[Key::brow] < -0.8);
+}
+
+#[test]
+fn the_atlas_is_premultiplied_with_two_smaller_levels() {
+    let mut px = [200, 100, 50, 128];
+    premultiply(&mut px);
+    assert_eq!(px, [100, 50, 25, 128]);
+    let atlas = Atlas::decode(&png_bytes(5, 3, [255, 0, 0, 128])).unwrap();
+    assert_eq!(atlas.levels.len(), 3);
+    assert_eq!((atlas.level_size(1), atlas.level_size(2)), ((2, 1), (1, 1)));
+    assert_eq!(&atlas.levels[0][..4], &[128, 0, 0, 128]);
+    assert_eq!(&atlas.levels[2][..], &[128, 0, 0, 128]);
+    assert!(Atlas::decode(b"not a png").is_err());
+}
+
+fn png_bytes(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&rgba.repeat((width * height) as usize)).unwrap();
+    writer.finish().unwrap();
+    out
+}
+
+/// `layers`' manifest with `extra` added to its playback.
+fn manifest_with(layers: Vec<serde_json::Value>, extra: serde_json::Value) -> Vec<u8> {
+    let mut m: serde_json::Value = serde_json::from_slice(&manifest(layers)).unwrap();
+    for (k, v) in extra.as_object().unwrap() {
+        m["anime25dPlayback"][k] = v.clone();
+    }
+    serde_json::to_vec(&m).unwrap()
+}
+
+fn lattice(dx: f64) -> serde_json::Value {
+    json!({"box": [0, 0, 300, 400], "grid": 2, "back": [dx, 0, dx, 0, dx, 0, dx, 0]})
+}
+
+fn shell() -> serde_json::Value {
+    json!({"version": 1, "source": "anchor-derived", "enabled": true, "blend": 0.5,
+           "head": {"centerX": 150, "centerY": 130, "radiusX": 110, "radiusY": 120, "radiusZ": 90},
+           "hair": {"centerX": 150, "centerY": 120, "radiusX": 125, "radiusY": 135, "radiusZ": 95,
+                    "frontGap": 0.18, "frontBulge": 1, "backDepth": 0.35, "crownRound": 0.22,
+                    "hairlinePin": {"enabled": false, "centerX": 0, "centerY": -0.45, "halfWidth": 1.1, "halfHeight": 0.32, "feather": 0.06}},
+           "faceProfile": {"enabled": true, "startY": 60, "endY": 200,
+                           "points": [{"v": 0.06, "z": 0.1}, {"v": 0.45, "z": 0.02}, {"v": 0.6, "z": 0.3}, {"v": 0.7, "z": 0.06}, {"v": 0.9, "z": 0.14}]}})
+}
+
+#[test]
+fn her_irises_give_with_a_blink_and_settle_and_hold_still_under_a_sticker_face() {
+    use crate::rebound::IrisRebound;
+    let dt = 1.0 / 60.0;
+    let tf = dt as f32;
+    // A blink: shut over 0.07 s, held, open over 0.16 s.
+    let open = |t: f32| if t < 1.0 { 1.0 } else if t < 1.07 { 1.0 - (t - 1.0) / 0.07 } else if t < 1.11 { 0.0 } else { ((t - 1.11) / 0.16).min(1.0) };
+    let run = |suppressed: bool| {
+        let mut r = IrisRebound::new();
+        let (mut t, mut most) = (0.0, 0.0f32);
+        while t < 3.0 {
+            r.step(dt, open(t), 0.0, [0.0, 0.0], suppressed);
+            most = most.max((r.scale[1] - 1.0).abs());
+            t += tf;
+        }
+        (most, r.scale)
+    };
+    let (most, settled) = run(false);
+    // It gives a few percent, never past its limit, keeps its area and comes back to rest.
+    assert!(most > 0.01 && most < 0.06, "{most}");
+    assert_eq!(settled, [1.0, 1.0]);
+    let mut r = IrisRebound::new();
+    for i in 0..30 {
+        r.step(dt, open(1.0 + i as f32 * tf), 0.0, [0.0, 0.0], false);
+        assert!((r.scale[0] * r.scale[1] - 1.0).abs() < 1e-4);
+    }
+    assert_eq!(run(true).0, 0.0);
+}
+
+#[test]
+fn a_keyed_heads_gaze_adds_to_the_drawn_look_within_the_reach_at_rest() {
+    use crate::face::room;
+    // Drawn looking straight: the gaze goes its full way either side.
+    assert_eq!(room(0.0, 0.0, 11.0, 11.0), 11.0);
+    assert_eq!(room(0.0, 0.0, -11.0, 11.0), -11.0);
+    // Drawn already looking 8 to the right: only 3 more that way, the full way back.
+    assert_eq!(room(0.0, 8.0, 11.0, 11.0), 3.0);
+    assert_eq!(room(0.0, 8.0, -11.0, 11.0), -11.0);
+    // Drawn past the reach: the gaze cannot push further, nor is the drawn look undone.
+    assert_eq!(room(0.0, 14.0, 5.0, 11.0), 0.0);
+    assert_eq!(room(0.0, 14.0, -20.0, 11.0), -20.0);
+}
+
+#[test]
+fn between_two_mouths_at_an_even_balance_her_mouth_is_bridged_as_measured() {
+    use crate::package::MOUTHS;
+    let layers = vec![
+        layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
+        layer("mouth-close", "mouth-close", None, Some("mouthClose"), [140.0, 170.0, 20.0, 10.0]),
+        layer("mouth-open", "mouth-open", None, Some("mouthOpen"), [140.0, 170.0, 20.0, 10.0]),
+    ];
+    let mut manifest: serde_json::Value = serde_json::from_slice(&manifest(layers)).unwrap();
+    let mut bridges = Vec::new();
+    for (i, first) in MOUTHS.iter().enumerate() {
+        for second in &MOUTHS[i + 1..] {
+            bridges.push(json!({"first": first, "second": second, "widthScale": 0.8, "heightScale": 0.9, "neutralization": 0.5, "centerOffsetX": 2.0, "centerOffsetY": 0.0}));
+        }
+    }
+    let read = |bridges: Vec<serde_json::Value>| {
+        let mut m = manifest.clone();
+        m["anime25dPlayback"]["mouthProfile"] = json!({"version": 1, "bridges": bridges});
+        Playback::read(&serde_json::to_vec(&m).unwrap()).unwrap()
+    };
+    let whole = read(bridges.clone());
+    assert!(whole.mouth_bridges().is_some());
+    // Partial, or out of its bounds, it is not used.
+    assert!(read(bridges[..14].to_vec()).mouth_bridges().is_none());
+    let mut wild = bridges.clone();
+    wild[0]["widthScale"] = json!(0.5);
+    assert!(read(wild).mouth_bridges().is_none());
+    manifest["anime25dPlayback"]["mouthProfile"] = serde_json::Value::Null;
+    let plain = Playback::read(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+    // Half open, shut and open are evenly called for: the bridge narrows and shifts it.
+    let mut d = Driver::default();
+    let presence = |o: f32| crate::face::mouth_scores(&{ let mut d = Driver::default(); d[Key::mouthOpen] = o; d });
+    let half = (0..1000).map(|i| i as f32 / 1000.0).min_by(|a, b| { let s = presence(*a); (s[0] - s[1]).abs().total_cmp(&{ let t = presence(*b); (t[0] - t[1]).abs() }) }).unwrap();
+    d[Key::mouthOpen] = half;
+    let shape = |p: &Playback| Figure::new(p, &Mesh::build(p).unwrap()).mouth(&d).unwrap();
+    let (bridged, unbridged) = (shape(&whole), shape(&plain));
+    assert!((bridged.width / unbridged.width - 0.8).abs() < 0.02, "{} {}", bridged.width, unbridged.width);
+    // Clearly shut, there is nothing to bridge.
+    let shut = Driver::default();
+    let figure = Figure::new(&whole, &Mesh::build(&whole).unwrap());
+    let plain_figure = Figure::new(&plain, &Mesh::build(&plain).unwrap());
+    assert_eq!(figure.mouth(&shut).unwrap().width, plain_figure.mouth(&shut).unwrap().width);
+}
+
+#[test]
+fn an_earring_lags_her_head_swings_and_hangs_by_its_weight() {
+    use crate::earwear::Pendulum;
+    let mut p = Pendulum::new(180.0, 490.0, 1.0, None);
+    let mut t = 0.0;
+    let step = |p: &mut Pendulum, x: f64, roll: f64, t: &mut f64| {
+        p.step(x, 600.0, roll, *t, 0.0, 0.0);
+        *t += 1.0 / 60.0;
+    };
+    for _ in 0..30 {
+        step(&mut p, 400.0, 0.0, &mut t);
+    }
+    assert_eq!(p.roll, 0.0);
+    // Her head sets off to the right: the earring's foot is left behind, to the left.
+    for i in 0..12 {
+        step(&mut p, 400.0 + 4.0 * i as f64, 0.0, &mut t);
+    }
+    let lag = p.roll;
+    assert!(lag > 0.02, "{lag}");
+    // It settles, and on a tilted head hangs nearly straight down, not tilted with it.
+    for _ in 0..180 {
+        step(&mut p, 444.0, 0.4, &mut t);
+    }
+    assert!((p.roll - 0.06).abs() < 0.01, "{}", p.roll);
+    // A jump (she reappears elsewhere) puts it back on her head at once.
+    step(&mut p, 900.0, 0.4, &mut t);
+    assert_eq!((p.roll, p.pitch), (0.4, 0.0));
+}
+
+#[test]
+fn an_earring_is_set_where_it_hangs_by_her_first_frame_with_time_in_it() {
+    use crate::earwear::Pendulum;
+    // A first frame with no time in it hangs it on her head but does not set it there: the next,
+    // timed, frame sets it afresh where her head has moved, rather than swinging from the first.
+    let mut p = Pendulum::new(180.0, 490.0, 1.0, None);
+    p.first_step(400.0, 600.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    p.first_step(460.0, 600.0, 0.3, 1.0 / 60.0, 0.0, 0.0, 1.0 / 60.0);
+    let mut fresh = Pendulum::new(180.0, 490.0, 1.0, None);
+    fresh.first_step(460.0, 600.0, 0.3, 1.0 / 60.0, 0.0, 0.0, 1.0 / 60.0);
+    assert_eq!((p.roll, p.pitch), (fresh.roll, fresh.pitch));
+    // Once set, a frame with no time in it neither resets it nor moves it on.
+    p.first_step(500.0, 600.0, 0.3, 1.0 / 60.0, 0.0, 0.0, 0.0);
+    p.first_step(520.0, 600.0, 0.3, 2.0 / 60.0, 0.0, 0.0, 1.0 / 60.0);
+    fresh.first_step(520.0, 600.0, 0.3, 2.0 / 60.0, 0.0, 0.0, 1.0 / 60.0);
+    assert_eq!((p.roll, p.pitch), (fresh.roll, fresh.pitch));
+    assert!(p.roll != 0.3, "{}", p.roll);
+}
+
+#[test]
+fn a_part_profile_that_does_not_read_is_left_out() {
+    let part = json!({"name": "earring", "layer": "face", "separate": true, "box": [0, 0, 10, 40], "anchor": [5, 0], "bone": "head", "motion": "dangle", "material": "metal", "stiffness": 0.6, "weight": 0.5});
+    let read = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"partProfile": {"version": 1, "source": "ai-vision", "parts": [part]}}))).unwrap();
+    assert_eq!(read.part_profile.unwrap().parts[0].motion, crate::package::PartMotion::Dangle);
+    let odd = json!({"version": 1, "source": "ai-vision", "parts": [{"name": "x", "motion": "spin"}]});
+    let read = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"partProfile": odd}))).unwrap();
+    assert!(read.part_profile.is_none());
+}
+
+#[test]
+fn an_earring_goes_behind_her_face_as_her_head_turns_its_side_away() {
+    let playback = Playback::read(&manifest(vec![
+        layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
+        layer("earring-left", "earwear", None, None, [60.0, 150.0, 20.0, 60.0]),
+        layer("earring-right", "earwear", None, None, [220.0, 150.0, 20.0, 60.0]),
+        layer("pendant", "earwear", None, None, [145.0, 200.0, 10.0, 30.0]),
+    ]))
+    .unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let earwear = crate::earwear::Earwear::new(&playback, &mesh, None);
+    // Facing you, both show; turned toward +x the right of the picture goes behind, by 20° all of it.
+    assert!(earwear.behind(0.0).is_empty());
+    assert_eq!(earwear.behind(30f64.to_radians().sin()), [(2, 1.0)]);
+    let partly = earwear.behind(10f64.to_radians().sin());
+    assert!(partly.len() == 1 && partly[0].1 > 0.1 && partly[0].1 < 0.5, "{partly:?}");
+    // The other way, the left; one in front of her face never hides.
+    assert_eq!(earwear.behind(-0.5), [(1, 1.0)]);
+}
+
+#[test]
+fn her_torso_follows_a_share_of_her_head_across_its_cylinder() {
+    use crate::package::TorsoProfile;
+    use crate::torso::{Torso, offset_x};
+    let mut torso = Torso::default();
+    let mut yaw = 0.0;
+    for _ in 0..120 {
+        yaw = torso.step(1.0, 0.0, 1.0 / 60.0, 1.0, false, (0.0, 0.0));
+    }
+    assert!((yaw - 0.45).abs() < 1e-3, "{yaw}");
+    let p = TorsoProfile { enabled: true, blend: 0.5, center_x: 150.0, radius_x: 100.0, radius_z: 60.0, yaw_follow_scale: Some(1.0), neck_depth: None };
+    assert_eq!(offset_x(150.0, &p, 0.0, 1.0), 0.0);
+    // Turned toward +x its front carries across that way, its edges less.
+    let middle = offset_x(150.0, &p, 0.3, 1.0);
+    let edge = offset_x(240.0, &p, 0.3, 1.0);
+    assert!(middle > 10.0 && edge.abs() < middle, "{middle} {edge}");
+    assert!((offset_x(150.0, &p, 0.3, 0.5) - middle * 0.5).abs() < 1e-9);
+    // A follow that is null, or a profile out of range, is left out.
+    let shell = |torso: serde_json::Value| {
+        let mut s = shell();
+        s["torso"] = torso;
+        Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).unwrap().shell_profile.unwrap().torso
+    };
+    assert!(shell(json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 1})).is_some());
+    assert!(shell(json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": null})).is_none());
+    assert!(!shell(json!({"enabled": true, "blend": 2, "centerX": 150, "radiusX": 100, "radiusZ": 60})).unwrap().valid(300.0));
+}
+
+#[test]
+fn her_chest_moves_after_her_head_and_her_top_rises_with_her_breath() {
+    use crate::chest::Chest;
+    use crate::torso::offset;
+    let chest = |profile: serde_json::Value| {
+        let top = json!({"name": "top", "role": "topwear", "group": "body", "x": 0, "y": 300, "w": 300, "h": 100, "depth": 0.9, "z": 1,
+                         "atlas": {"x": 0, "y": 0, "w": 0.1, "h": 0.1}});
+        let playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]), top], json!({"chestProfile": profile}))).unwrap();
+        Chest::new(&playback)
+    };
+    // This rig's profile, as the import's vision measured it.
+    let profile = json!({"centerX": 150, "centerY": 350, "radiusX": 75, "radiusY": 40, "enabled": true, "source": "ai-vision", "version": 2,
+                         "visibleScale": 0.44, "motionScale": 0.616, "frequencyScale": 1.012, "supportScale": 0.61, "garmentMotionScale": 0.46, "confidence": 0.66});
+    let mut c = chest(profile.clone()).unwrap();
+    let mut d = Driver::default();
+    let still = c.step(&d, 0.0, 1.0 / 60.0);
+    assert_eq!(still.offset[0], 0.0);
+    // A sudden turn leaves the chest behind a moment; held, it settles ahead of what the top carries.
+    d[Key::angleX] = 1.0;
+    let first = c.step(&d, 1.0 / 60.0, 1.0 / 60.0);
+    let mut held = first;
+    for i in 2..120 {
+        held = c.step(&d, i as f64 / 60.0, 1.0 / 60.0);
+    }
+    assert!(first.offset[0] < held.offset[0] && held.offset[0] > 0.5, "{first:?} {held:?}");
+    // The two lobes take it most, the middle less; below the chest nothing.
+    let field = held.field;
+    assert!((field.weight(0.58, 0.0) - 1.0).abs() < 1e-9);
+    assert!(field.weight(0.0, 0.0) < 0.5 && field.weight(0.58, 1.4) == 0.0);
+    // Above the chest her top rises as she breathes in, and moves with the chest on it.
+    let mut breathing = held;
+    breathing.offset = [0.0, 0.0];
+    breathing.breath = 1.0;
+    let lifted = breathing.breathe([150.0, 320.0], [150.0, 320.0], 150.0, 1.0);
+    assert!(lifted[1] < 320.0 && lifted[1] > 317.0, "{lifted:?}");
+    let pushed = held.breathe([193.5, 350.0], [193.5, 350.0], 150.0, 1.0);
+    assert!(pushed[0] - 193.5 > held.offset[0] as f32 * 0.9, "{pushed:?}");
+    // Turning, her top stands out further over the chest on the side toward you.
+    let torso = crate::package::TorsoProfile { enabled: true, blend: 0.5, center_x: 150.0, radius_x: 100.0, radius_z: 60.0, yaw_follow_scale: Some(1.0), neck_depth: None };
+    let shape = held.shape.unwrap();
+    let flat = offset([193.5, 350.0], &torso, 0.3, 1.0, None, 1.0);
+    let swollen = offset([193.5, 350.0], &torso, 0.3, 1.0, Some((&shape, 1.0)), 1.0);
+    assert!(swollen > flat, "{flat} {swollen}");
+    // A profile that does not read, or is off, leaves her chest still; her rig still reads.
+    let mut off = profile.clone();
+    off["enabled"] = json!(false);
+    assert!(chest(off).is_none());
+    let mut wrong = profile;
+    wrong["version"] = json!(3);
+    assert!(chest(wrong).is_none());
+    assert!(chest(json!("flat")).is_none());
+}
+
+
+#[test]
+fn her_chest_is_set_where_it_hangs_by_her_first_frame_with_time_in_it() {
+    use crate::chest::Chest;
+    let top = json!({"name": "top", "role": "topwear", "group": "body", "x": 0, "y": 300, "w": 300, "h": 100, "depth": 0.9, "z": 1,
+                     "atlas": {"x": 0, "y": 0, "w": 0.1, "h": 0.1}});
+    let profile = json!({"centerX": 150, "centerY": 350, "radiusX": 75, "radiusY": 40, "enabled": true, "source": "ai-vision", "version": 2,
+                         "visibleScale": 0.44, "motionScale": 0.616, "frequencyScale": 1.012, "supportScale": 0.61, "garmentMotionScale": 0.46, "confidence": 0.66});
+    let playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]), top], json!({"chestProfile": profile}))).unwrap();
+    // A first frame with no time in it does not set it where she was then: turned by the next,
+    // timed, frame, it starts there, not lagging behind from where she was.
+    let (mut untimed, mut fresh) = (Chest::new(&playback).unwrap(), Chest::new(&playback).unwrap());
+    let mut d = Driver::default();
+    untimed.step(&d, 0.0, 0.0);
+    d[Key::angleX] = 1.0;
+    let after = untimed.step(&d, 1.0 / 60.0, 1.0 / 60.0);
+    assert_eq!(after.offset, fresh.step(&d, 1.0 / 60.0, 1.0 / 60.0).offset);
+}
+#[test]
+fn standing_her_legs_turn_from_their_soles_on_the_torsos_cylinder_not_by_their_keys() {
+    use crate::figure::Body;
+    let piece = |name: &str, role: &str, side: Option<&str>, rect: [f32; 4]| {
+        json!({"name": name, "role": role, "group": "body", "side": side, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": 1,
+               "atlas": {"x": 0, "y": 0, "w": 0.1, "h": 0.1}})
+    };
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let layers = vec![
+        layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
+        piece("legwear-L", "legwear", Some("L"), [110.0, 180.0, 35.0, 210.0]),
+        piece("footwear-L", "footwear", Some("L"), [105.0, 370.0, 45.0, 20.0]),
+    ];
+    // Keys measured on turned pictures that redraw her stance: her thigh and shin sent apart.
+    let keys = json!({"thigh:L": {"plus": lattice(-30.0), "minus": lattice(30.0)}, "shin:L": {"plus": lattice(30.0), "minus": lattice(-30.0)},
+                      "footwear:L": {"plus": lattice(-8.0), "minus": lattice(8.0)}});
+    let playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors, "bodyTurnKeyforms": keys}))).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+    // Turned on her trunk's cylinder (a leg whose drawing was not read is no column of its own).
+    let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
+    let turning = crate::figure::Turning { torso: Some(&torso), yaw: 0.3, neck_bottom: 100.0, chest_y: 140.0 };
+    let mut out = mesh.rest.clone();
+    body.carry(&mesh.ranges, &mesh.rest, &mut out, &turning);
+    let leg = mesh.ranges[1].clone().unwrap();
+    let across = |x: f32| crate::torso::offset_by([x as f64, 0.0], &torso.0, &crate::pitch::Rotation::of(0.3), 1.0, None, 1.0) as f32;
+    // All of it at her hips, none at the ground, straight down between; no key bends her knee.
+    assert!(leg.clone().all(|i| (out[i][0] - mesh.rest[i][0] - across(mesh.rest[i][0]) * (390.0 - mesh.rest[i][1]) / 210.0).abs() < 1e-3 && out[i][1] == mesh.rest[i][1]));
+    assert!(leg.clone().filter(|&i| mesh.rest[i][1] == 180.0).all(|i| out[i][0] - mesh.rest[i][0] > 5.0));
+    // Her shoe still turns by its own key.
+    let shoe = mesh.ranges[2].clone().unwrap();
+    assert!(shoe.clone().all(|i| (out[i][0] - mesh.rest[i][0]).abs() > 5.0), "{:?}", &out[shoe]);
+}
+
+#[test]
+fn standing_she_shifts_her_weight_onto_one_foot_and_the_free_knee_bends_in_over_the_other() {
+    use crate::figure::{Body, weight_shift};
+    let piece = |name: &str, role: &str, side: Option<&str>, rect: [f32; 4]| {
+        json!({"name": name, "role": role, "group": "body", "side": side, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": 1,
+               "atlas": {"x": 0, "y": 0, "w": 0.1, "h": 0.1}})
+    };
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let layers = vec![
+        layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
+        piece("legwear-L", "legwear", Some("L"), [110.0, 180.0, 35.0, 210.0]),
+        piece("legwear-R", "legwear", Some("R"), [155.0, 180.0, 35.0, 210.0]),
+        piece("bottomwear", "bottomwear", None, [100.0, 160.0, 100.0, 70.0]),
+    ];
+    let playback = Playback::read(&manifest_with(layers.clone(), json!({"anchors": anchors}))).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    assert!(Body::new(&sample(), &Mesh::build(&sample()).unwrap().ranges, &Mesh::build(&sample()).unwrap().rest, None).is_none());
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    // She starts standing straight, and holds each lean for seconds.
+    assert_eq!(weight_shift(0.0), 0.0);
+    assert!(weight_shift(4.0) > 0.5 && weight_shift(12.0) < -0.4, "{} {}", weight_shift(4.0), weight_shift(12.0));
+    // Leaning +x, over her right foot: a few frames in her skirt trails her hips.
+    let carried = |body: &Body| {
+        let mut out = mesh.rest.clone();
+        body.carry(&mesh.ranges, &mesh.rest, &mut out, &crate::figure::Turning { torso: None, yaw: 0.0, neck_bottom: 100.0, chest_y: 140.0 });
+        out
+    };
+    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+    for _ in 0..6 {
+        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+    }
+    let skirt = mesh.ranges[3].clone().unwrap();
+    let hem = |out: &[[f32; 2]]| out[skirt.clone()].iter().zip(&mesh.rest[skirt.clone()]).filter(|(_, r)| r[1] > 225.0).map(|(p, r)| p[0] - r[0]).sum::<f32>();
+    let trailing = hem(&carried(&body));
+    for _ in 0..600 {
+        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+    }
+    let out = carried(&body);
+    assert!(hem(&out) > trailing + 1.0, "the hem catches up: {trailing} {}", hem(&out));
+    let (left, right) = (mesh.ranges[1].clone().unwrap(), mesh.ranges[2].clone().unwrap());
+    // The row of a leg's grid drawn nearest `y`: where it is now and where it was drawn, averaged.
+    let row = |range: std::ops::Range<usize>, y: f32| {
+        let near = mesh.rest[range.clone()].iter().map(|r| r[1]).min_by(|a, b| (a - y).abs().total_cmp(&(b - y).abs())).unwrap();
+        let (mut now, mut was, mut n) = ([0.0f32; 2], [0.0f32; 2], 0.0);
+        for (p, r) in out[range.clone()].iter().zip(&mesh.rest[range]).filter(|(_, r)| r[1] == near) {
+            now = [now[0] + p[0], now[1] + p[1]];
+            was = [was[0] + r[0], was[1] + r[1]];
+            n += 1.0;
+        }
+        ([now[0] / n, now[1] / n], [was[0] / n, was[1] / n])
+    };
+    // Her hips are over her right foot, whose sole stays where it was drawn.
+    let (sole, sole_rest) = row(right.clone(), 390.0);
+    assert!((sole[0] - sole_rest[0]).abs() < 1.0 && (sole[1] - sole_rest[1]).abs() < 1.0, "{sole:?} {sole_rest:?}");
+    // Her left knee bends in, toward and over her right leg, and its heel rises.
+    let (knee, knee_rest) = row(left.clone(), 280.0);
+    assert!(knee[0] > knee_rest[0] + 10.0, "{knee:?} {knee_rest:?}");
+    let (heel, heel_rest) = row(left.clone(), 365.0);
+    assert!(heel[1] < heel_rest[1] - 5.0, "{heel:?} {heel_rest:?}");
+    // The free leg is drawn over the other.
+    let order = body.order(playback.layers.len()).unwrap();
+    assert!(order.iter().position(|&i| i == 1) > order.iter().position(|&i| i == 2), "{order:?}");
+}
+
+#[test]
+fn standing_her_arms_hang_plumb_from_her_leaning_chest_and_trail_as_she_moves_over() {
+    use crate::figure::Body;
+    let piece = |name: &str, role: &str, side: Option<&str>, rect: [f32; 4], atlas: [f32; 4]| {
+        json!({"name": name, "role": role, "group": "body", "side": side, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": 1,
+               "atlas": {"x": atlas[0], "y": atlas[1], "w": atlas[2], "h": atlas[3]}})
+    };
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50},
+                         "skeleton": {"joints": {"shoulderL": {"x": 105, "y": 105}, "shoulderR": {"x": 195, "y": 105}}}});
+    let layers = vec![
+        layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
+        piece("legwear-L", "legwear", Some("L"), [110.0, 180.0, 35.0, 210.0], [0.0, 0.0, 0.1, 0.1]),
+        piece("legwear-R", "legwear", Some("R"), [155.0, 180.0, 35.0, 210.0], [0.0, 0.0, 0.1, 0.1]),
+        piece("handwear-L", "handwear", Some("L"), [95.0, 100.0, 20.0, 100.0], [0.0, 0.0, 0.25, 0.5]),
+        piece("handwear-R", "handwear", Some("R"), [185.0, 100.0, 20.0, 100.0], [0.5, 0.0, 0.25, 0.5]),
+    ];
+    let playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    // Two bare arms, all skin.
+    let atlas = Atlas { width: 64, height: 64, levels: vec![[230u8, 190, 170, 255].repeat(64 * 64)] };
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, Some(&atlas)).unwrap();
+    let roll = |body: &Body| body.pose.chest.angle();
+    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+    assert_eq!(body.arm_angles().len(), 2, "both arms hang from her shoulders");
+    // As she starts over to her right, her shoulders move off and her arms trail them, swinging
+    // back the other way from where they hang.
+    let mut most: f64 = 0.0;
+    for _ in 0..20 {
+        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+        most = most.max(body.arm_angles()[0][0] + roll(&body));
+    }
+    assert!(most > 0.002, "the hand trails: {most}");
+    // Settled, each hangs plumb whichever way her chest leans, within the drawing's soft limit.
+    for _ in 0..600 {
+        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+    }
+    assert!(roll(&body).abs() > 0.01, "{}", roll(&body));
+    for angles in body.arm_angles() {
+        let limit = 15f64.to_radians();
+        assert!((angles[0] + limit * (roll(&body) / limit).tanh()).abs() < 1e-3, "plumb: {angles:?} {}", roll(&body));
+    }
+    // So drawn, a hand hangs below its shoulder still.
+    let mut out = mesh.rest.clone();
+    body.carry(&mesh.ranges, &mesh.rest, &mut out, &crate::figure::Turning { torso: None, yaw: 0.0, neck_bottom: 100.0, chest_y: 140.0 });
+    let sleeve = mesh.ranges[3].clone().unwrap();
+    let (top, bottom) = (out[sleeve.start], out[sleeve.end - 1]);
+    let (rest_top, rest_bottom) = (mesh.rest[sleeve.start], mesh.rest[sleeve.end - 1]);
+    let drift = (bottom[0] - top[0]) - (rest_bottom[0] - rest_top[0]);
+    assert!(drift.abs() < 1.0, "{drift}");
+}
+
+#[test]
+fn a_bust_lifts_one_arm_ahead_of_the_other_and_takes_a_directed_raise_and_swing() {
+    use crate::arm::{Arms, BUST};
+    let piece = |name: &str, side: &str, rect: [f32; 4], atlas: [f32; 4]| {
+        json!({"name": name, "role": "handwear", "group": "body", "side": side, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": 1,
+               "atlas": {"x": atlas[0], "y": atlas[1], "w": atlas[2], "h": atlas[3]}})
+    };
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 280}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50},
+                         "skeleton": {"joints": {"shoulderL": {"x": 105, "y": 105}, "shoulderR": {"x": 195, "y": 105}}}});
+    let layers = vec![
+        layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
+        piece("handwear-L", "L", [95.0, 100.0, 20.0, 100.0], [0.0, 0.0, 0.25, 0.5]),
+        piece("handwear-R", "R", [185.0, 100.0, 20.0, 100.0], [0.5, 0.0, 0.25, 0.5]),
+    ];
+    let playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let atlas = Atlas { width: 64, height: 64, levels: vec![[230u8, 190, 170, 255].repeat(64 * 64)] };
+    let new = || Arms::new(&playback.layers, &playback.anchors, &mesh.ranges, &mesh.rest, Some(&atlas), BUST);
+    assert_eq!(new().bound(), vec!["L", "R"]);
+    let open = |amount: f64| 15f64.to_radians() * (amount * 14f64.to_radians() / 15f64.to_radians()).tanh();
+    let settle = |arms: &mut Arms, d: &Driver, authority: &Driver| {
+        for _ in 0..600 {
+            arms.step_bust(d, authority, |_| [0.0, 0.0], 0.0, 0.0, 1.0 / 60.0);
+        }
+    };
+    // Lifting, one arm leads (her right, first) and the other follows with 40% of the lift; each
+    // opens off her body.
+    let mut d = Driver::default();
+    d[Key::armY] = 0.8;
+    let mut arms = new();
+    settle(&mut arms, &d, &Driver::default());
+    let [left, right] = [arms.angles()[0][0], arms.angles()[1][0]];
+    assert!((left - open(0.32)).abs() < 1e-3 && (right + open(0.8)).abs() < 1e-3, "{left} {right}");
+    // Looking to her left, that arm leads.
+    d[Key::angleX] = -0.3;
+    let mut arms = new();
+    settle(&mut arms, &d, &Driver::default());
+    assert!((arms.angles()[0][0] - open(0.8)).abs() < 1e-3, "{:?}", arms.angles());
+    // A directed raise of her left arm takes it over as far as it is directed; a directed swing
+    // of her right carries it across.
+    let mut d = Driver::default();
+    (d[Key::armRaiseL], d[Key::armSwingR]) = (1.0, 0.5);
+    let mut authority = Driver::default();
+    (authority[Key::armRaiseL], authority[Key::armSwingR]) = (1.0, 1.0);
+    let mut arms = new();
+    settle(&mut arms, &d, &authority);
+    let [left, right] = [arms.angles()[0][0], arms.angles()[1][0]];
+    assert!((left - open(1.0)).abs() < 1e-3 && (right + open(0.5)).abs() < 1e-3, "{left} {right}");
+    // So drawn, her raised left sleeve's hand swings out to its side, and her swung right one
+    // the way a sway goes, out to its own.
+    let mut out = mesh.rest.clone();
+    arms.apply(&mesh.ranges, &mesh.rest, &mut out);
+    let hand = |layer: usize| {
+        let at = mesh.ranges[layer].as_ref().unwrap().end - 1;
+        out[at][0] - mesh.rest[at][0]
+    };
+    assert!(hand(1) < -10.0 && hand(2) > 5.0, "{} {}", hand(1), hand(2));
+}
+
+#[test]
+fn a_pendant_cut_out_of_her_choker_rides_its_cut_and_swings_below_it() {
+    let choker = layer("neckwear", "neckwear", None, None, [100.0, 230.0, 100.0, 20.0]);
+    let gem = layer("part:0:gem", "objects", None, None, [140.0, 245.0, 20.0, 40.0]);
+    let mut playback = Playback::read(&manifest(vec![choker, gem])).unwrap();
+    playback.layers[1].cut = Some(Cut { from: "neckwear".into(), anchor: [150.0, 248.0] });
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "gem", "layer": "neckwear", "separate": false, "box": [140, 245, 160, 285],
+                                                 "anchor": [150, 248], "motion": "dangle", "bone": "neck", "stiffness": 0.6, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut pieces = earwear::Pieces::new(&playback, &mesh);
+    let [cols, rows] = mesh.grids[1];
+    assert!(rows >= 10, "it bends over enough rows");
+    let range = mesh.ranges[1].clone().unwrap();
+    let (top, bottom) = (range.start + cols / 2, range.start + rows * (cols + 1) + cols / 2);
+    let host = mesh.ranges[0].clone().unwrap();
+    let d = Driver::default();
+    let (mut lag, mut positions) = (0.0f32, mesh.rest.clone());
+    for frame in 0..240 {
+        let t = frame as f64 / 60.0;
+        // Her choker carried 30 px across in a third of a second, and held there.
+        let s = (t / 0.3).clamp(0.0, 1.0) as f32;
+        let offset = 30.0 * s * s * (3.0 - 2.0 * s);
+        positions.clone_from(&mesh.rest);
+        positions[host.clone()].iter_mut().for_each(|p| p[0] += offset);
+        pieces.apply(&mut positions, &mesh, &d, t, 1.0 / 60.0, None);
+        assert!((positions[top][0] - (mesh.rest[top][0] + offset)).abs() < 1e-3, "its cut stays on the choker");
+        lag = lag.max(mesh.rest[bottom][0] + offset - positions[bottom][0]);
+    }
+    assert!(lag > 2.0, "its bottom trails as the choker moves: {lag}");
+    assert!((positions[bottom][0] - (mesh.rest[bottom][0] + 30.0)).abs() < 0.5, "and hangs plumb again once it stops");
+    assert!(pieces.rolls()[0].abs() < 0.02);
+}
+
+#[test]
+fn her_head_follows_with_weight_and_never_faster_than_a_body_moves() {
+    let mut inertia = response::Inertia::default();
+    let mut pose = Driver::default();
+    inertia.step(&mut pose, 1.0 / 60.0, false);
+    // Asked all the way round at once, it takes its time and keeps under 8.5 units (255°) a second.
+    let (mut last, mut fastest, mut t) = (0.0f32, 0.0f32, 0.0);
+    while t < 1.0 {
+        pose[Key::angleX] = 1.0;
+        inertia.step(&mut pose, 1.0 / 60.0, false);
+        fastest = fastest.max((pose[Key::angleX] - last) * 60.0);
+        last = pose[Key::angleX];
+        t += 1.0 / 60.0;
+    }
+    assert!(fastest <= 8.5 + 1e-3, "{fastest}");
+    assert!(fastest > 4.0, "it does move briskly: {fastest}");
+    assert!((last - 1.0).abs() < 0.01, "and gets there: {last}");
+}
+
+#[test]
+fn her_second_closed_eye_drawing_takes_over_while_her_eye_is_meant_shut() {
+    let playback = Playback::read(&manifest(vec![
+        layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
+        layer("eye-close-L", "eye-close", Some("L"), Some("eyeClose"), [100.0, 100.0, 40.0, 20.0]),
+        layer("eye-close2-L", "eye-close2", Some("L"), Some("eyeClose"), [100.0, 100.0, 40.0, 20.0]),
+        layer("eye-close-R", "eye-close", Some("R"), Some("eyeClose"), [160.0, 100.0, 40.0, 20.0]),
+    ]))
+    .unwrap();
+    let mut eyes = crate::stage::ClosedEyes::new(&playback);
+    let shown = |eyes: &crate::stage::ClosedEyes| eyes.apply(&playback, vec![[1.0, 0.0, 0.0, 0.0]; 4]).iter().map(|s| s[0]).collect::<Vec<f32>>();
+    // Open: the first drawing (which the closed-eye channel then fades) and none of the second.
+    assert_eq!(shown(&eyes), vec![1.0, 1.0, 0.0, 1.0]);
+    // Meant shut a moment: the second has crossfaded in on the left; the right has only one.
+    for _ in 0..60 {
+        eyes.step(0.1, 0.1, 1.0 / 60.0);
+    }
+    assert_eq!(shown(&eyes), vec![1.0, 0.0, 1.0, 1.0]);
+    // Opening a little stays with it, until past 0.38.
+    eyes.step(0.33, 0.33, 0.5);
+    assert_eq!(shown(&eyes)[2], 1.0);
+    eyes.step(0.5, 0.5, 0.5);
+    eyes.step(0.5, 0.5, 0.5);
+    assert_eq!(shown(&eyes), vec![1.0, 1.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_slower_eye_ease_closes_her_open_eye_sooner() {
+    let playback = Playback::read(&manifest(vec![
+        layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
+        layer("eye-L", "eye", Some("L"), Some("eyeOpen"), [100.0, 100.0, 40.0, 20.0]),
+    ]))
+    .unwrap();
+    let shown = |open: f32, ease: f32| {
+        let mut d = Driver::default();
+        (d[Key::eyeOpenL], d[Key::eyeOpenR], d[Key::eyeEase]) = (open, open, ease);
+        crate::stage::layers(&playback, &d, &[1.0, 0.0, 0.0, 0.0, 0.0], 1.0)[1][0]
+    };
+    // At her rest ease (0.3) an eye 0.26 open is drawn open; a slower ease (0.5) has shut it.
+    assert!(shown(0.26, 0.3) == 1.0, "{}", shown(0.26, 0.3));
+    assert_eq!(shown(0.26, 0.5), 0.0);
+    assert_eq!(shown(1.0, 1.0), 1.0);
+}
+
+#[test]
+fn a_directed_torso_turn_takes_its_share_of_her_torso_over() {
+    let mut torso = crate::torso::Torso::default();
+    // Wholly directed, her torso shows the directed turn at the head's share, whatever her head does.
+    let mut yaw = 0.0;
+    for _ in 0..60 {
+        yaw = torso.step(1.0, 0.0, 1.0 / 60.0, 1.0, false, (0.7, 1.0));
+    }
+    assert!((yaw - 0.7 * 0.45).abs() < 1e-9, "{yaw}");
+    // Half directed, half her own following.
+    let own = torso.step(1.0, 0.0, 1.0 / 60.0, 1.0, false, (0.0, 0.0));
+    let half = torso.step(1.0, 0.0, 0.0, 1.0, false, (0.7, 0.5));
+    assert!((half - (own * 0.5 + 0.7 * 0.45)).abs() < 1e-9, "{half} {own}");
+}
+
+/// A layer to paint: `(name, role, [x, y, w, h], atlas x, its colour by canvas point)`.
+type Painted<'a> = (&'a str, &'a str, [f32; 4], usize, &'a dyn Fn(f32, f32) -> [u8; 4]);
+
+/// A 256 × 256 atlas (straight), and layers placed in it one canvas pixel to one atlas pixel.
+fn painted(layers: &[Painted]) -> (Playback, Vec<u8>) {
+    let mut rgba = vec![0u8; 256 * 256 * 4];
+    let mut json_layers = Vec::new();
+    for (name, role, [x, y, w, h], ax, paint) in layers {
+        for row in 0..*h as usize {
+            for col in 0..*w as usize {
+                let at = (row * 256 + ax + col) * 4;
+                rgba[at..at + 4].copy_from_slice(&paint(x + col as f32 + 0.5, y + row as f32 + 0.5));
+            }
+        }
+        json_layers.push(json!({"name": name, "role": role, "group": "body", "x": x, "y": y, "w": w, "h": h, "z": 0, "depth": 1,
+                                "atlas": {"x": *ax as f32 / 256.0, "y": 0.0, "w": w / 256.0, "h": h / 256.0}}));
+    }
+    let anchors = json!({"bodyPivot": {"x": 50, "y": 190}, "neckPivot": {"x": 50, "y": 75}, "neckBottom": 80, "faceScale": 1,
+                         "face": {"x0": 30, "x1": 70, "y0": 0, "y1": 40, "cx": 50, "cy": 20}});
+    (Playback::read(&manifest_with(json_layers, json!({"anchors": anchors}))).unwrap(), rgba)
+}
+
+const SKIN: [u8; 4] = [235, 196, 178, 255];
+const CLOTH: [u8; 4] = [60, 80, 200, 255];
+
+#[test]
+fn her_neck_is_drawn_over_her_open_top_fading_into_its_skin_with_her_choker_over_it() {
+    let skin = |_: f32, _: f32| SKIN;
+    let gold = |_: f32, _: f32| [210, 170, 60, 255];
+    // Her top from her collarbones down, open at the throat: its neckline drawn as her skin.
+    let open = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { SKIN } else { CLOTH };
+    let (playback, rgba) = painted(&[
+        ("neckwear", "neckwear", [40.0, 72.0, 20.0, 12.0], 0, &gold),
+        ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin),
+        ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 64, &open),
+    ]);
+    let neck = crate::neck::resolve(&playback, 256, 256, &rgba).expect("an open neckline");
+    assert_eq!((neck.neck, neck.body), (1, 2));
+    // It fades out down the rows where it is drawn as the top's skin, to its foot.
+    assert!((neck.fade_start - 40.5 / 70.0).abs() < 1e-9 && (neck.fade_end - 69.5 / 70.0).abs() < 1e-9, "{neck:?}");
+    // Over the top, and the choker it buried over it.
+    assert_eq!(neck.order, vec![2, 1, 0]);
+
+    // A top closed up to her chin is no open neckline, nor is one with a collar.
+    let closed = |_: f32, _: f32| CLOTH;
+    let (playback, rgba) = painted(&[("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin), ("topwear", "topwear", [0.0, 35.0, 100.0, 165.0], 64, &closed)]);
+    assert_eq!(crate::neck::resolve(&playback, 256, 256, &rgba), None);
+    let (playback, rgba) = painted(&[
+        ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin),
+        ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 64, &open),
+        ("collar-back", "collar-back", [30.0, 60.0, 40.0, 20.0], 170, &closed),
+    ]);
+    assert_eq!(crate::neck::resolve(&playback, 256, 256, &rgba), None);
+}
+
+#[test]
+fn what_her_neck_hides_of_her_top_is_plained_into_its_cloth_and_nothing_that_shows_changes() {
+    let skin = |_: f32, _: f32| SKIN;
+    // Under her neck the decomposition painted stray pink.
+    let scribbled = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { [250, 100, 150, 255] } else { CLOTH };
+    let (playback, mut rgba) = painted(&[("topwear", "topwear", [0.0, 40.0, 100.0, 160.0], 64, &scribbled), ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin)]);
+    let before = rgba.clone();
+    crate::collar::plain(&playback, 256, 256, &mut rgba);
+    let at = |rgba: &[u8], x: usize, y: usize| rgba[(y * 256 + 64 + x) * 4..][..4].to_vec();
+    // In the top's own pixels: canvas (50, 80) is under the neck, (10, 150) shows.
+    assert_eq!(at(&rgba, 50, 40), CLOTH.to_vec());
+    assert_eq!(at(&rgba, 10, 110), at(&before, 10, 110));
+}
+
+#[test]
+fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_it() {
+    // A front collar open over her neck down its upper half, closed below.
+    let collar = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 90.0 { [0, 0, 0, 0] } else { CLOTH };
+    let skin = |_: f32, _: f32| SKIN;
+    let (mut playback, rgba) = painted(&[("neck", "neck", [35.0, 20.0, 30.0, 70.0], 0, &skin), ("collar-front", "collar-front", [0.0, 60.0, 100.0, 60.0], 40, &collar)]);
+    let art = crate::split::crop(&playback.layers[1], 256, 256, &rgba).unwrap();
+    let contact = crate::collar::contact(&playback.layers[1], &art, 50.0).expect("an opening");
+    // Six rows down the opening, each where the collar stops and starts again; it closes below.
+    assert_eq!(contact.pairs.len(), 6);
+    assert_eq!(&contact.handles[..4], &[[0.0, 60.5], [40.0, 60.5], [60.0, 60.5], [100.0, 60.5]]);
+    assert_eq!(contact.closure, Some([50.5, 90.5]));
+    // Her neck shows whole above it, then through the opening a pixel either side of its edges,
+    // to where it closes.
+    let clip = crate::collar::clip(&contact, &playback.layers[0], &playback.layers[1]).unwrap();
+    assert_eq!(&clip[..4], &[[35.0, 20.0], [65.0, 20.0], [35.0, 53.5], [65.0, 53.5]]);
+    assert_eq!(clip[4], [39.0, 60.5]);
+    assert_eq!(&clip[clip.len() - 2..], &[[49.5, 90.5], [51.5, 90.5]]);
+    playback.collar_contacts = vec![(1, contact)];
+    let mesh = Mesh::build(&playback).unwrap();
+    let drawn = mesh.clip.clone().unwrap();
+    assert_eq!((drawn.layer, drawn.vertices.len(), drawn.indices.len()), (0, 18, 48));
+    // The collar is cut along the opening's edges.
+    let range = mesh.ranges[1].clone().unwrap();
+    assert!(mesh.rest[range.clone()].iter().any(|p| p[0] == 40.0) && mesh.rest[range].iter().any(|p| p[1] == 60.5));
+}
+
+#[test]
+fn her_bare_arm_on_her_shoulder_is_cut_into_her_tops_triangles_and_goes_where_it_goes() {
+    // Her top, bare skin to x 80; her bare arm lying on it from x 70, wholly within its box.
+    let shoulder = |x: f32, _: f32| if x < 80.0 { SKIN } else { CLOTH };
+    let arm = |_: f32, _: f32| [228, 190, 170, 255];
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &shoulder), ("handwear-R", "handwear", [70.0, 80.0, 30.0, 100.0], 100, &arm)]);
+    playback.shoulders = crate::shoulder::find(&playback, 256, 256, &rgba);
+    assert_eq!(playback.shoulders.as_ref().map(|s| (s.torso, s.arms.len())), Some((0, 1)), "her arm's skin lies on her shoulder's");
+    let mesh = Mesh::build(&playback).unwrap();
+    let range = mesh.ranges[1].clone().unwrap();
+    assert_eq!(mesh.grids[1], [0, 0]);
+    assert!(mesh.spans[1].len() >= 3 * 8 && mesh.spans[1].len().is_multiple_of(3), "{:?}", mesh.spans[1]);
+    // Every point within her arm's box, sampling her arm's drawing there.
+    for (p, v) in mesh.rest[range.clone()].iter().zip(&mesh.vertices[range.clone()]) {
+        assert!((70.0..=100.0).contains(&p[0]) && (80.0..=180.0).contains(&p[1]), "{p:?}");
+        assert!((v.uv[0] * 256.0 - (100.0 + p[0] - 70.0)).abs() < 1e-3 && (v.uv[1] * 256.0 - (p[1] - 80.0)).abs() < 1e-3, "{p:?} {:?}", v.uv);
+    }
+
+    // Her top carried 6 to the right; her arm left where it was drawn.
+    let contacts = crate::contact::Contact::bind_all(&playback, &mesh);
+    assert_eq!(contacts.len(), 1);
+    let mut positions = mesh.rest.clone();
+    for p in &mut positions[mesh.ranges[0].clone().unwrap()] {
+        p[0] += 6.0;
+    }
+    contacts[0].apply(&mesh, &mut positions);
+    let moved = |at: [f32; 2]| {
+        let i = range.clone().min_by(|&a, &b| {
+            let d = |i: usize| (mesh.rest[i][0] - at[0]).hypot(mesh.rest[i][1] - at[1]);
+            d(a).total_cmp(&d(b))
+        });
+        let i = i.unwrap();
+        positions[i][0] - mesh.rest[i][0]
+    };
+    // Where it touches, it goes with her top; far down her arm, it stays.
+    assert!((moved([71.0, 82.0]) - 6.0).abs() < 0.01, "{}", moved([71.0, 82.0]));
+    assert!(moved([100.0, 180.0]).abs() < 0.5, "{}", moved([100.0, 180.0]));
+
+    // An arm reaching out past her top keeps its own grid.
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &shoulder), ("handwear-R", "handwear", [75.0, 80.0, 30.0, 100.0], 100, &arm)]);
+    playback.shoulders = crate::shoulder::find(&playback, 256, 256, &rgba);
+    assert_eq!(playback.shoulders.as_ref().map(|s| s.arms.len()), Some(1));
+    assert_ne!(Mesh::build(&playback).unwrap().grids[1], [0, 0]);
+}
+
+
+#[test]
+fn her_earrings_drawn_in_one_layer_hang_one_each_side_and_a_repeated_layer_is_left_out() {
+    // Two earrings either side of her face (its middle at x 50), drawn in one layer, and that
+    // layer again.
+    let rings = |x: f32, _: f32| if !(20.0..80.0).contains(&x) { [200, 170, 60, 255] } else { [0, 0, 0, 0] };
+    let (mut playback, rgba) = painted(&[("earwear", "earwear", [0.0, 30.0, 100.0, 20.0], 0, &rings), ("again", "earwear", [0.0, 30.0, 100.0, 20.0], 100, &rings)]);
+    for layer in &mut playback.layers {
+        layer.group = Some("head".into());
+    }
+    // A charm cut out of the right one, drawn after it.
+    let mut charm = playback.layers[0].clone();
+    (charm.name, charm.x, charm.w, charm.cut) = ("charm".into(), 85.0, 10.0, Some(crate::package::Cut { from: "earwear".into(), anchor: [90.0, 40.0] }));
+    playback.layers.insert(1, charm);
+    crate::accessory::sort(&mut playback, 256, 256, &rgba);
+    let names: Vec<&str> = playback.layers.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["earwear-L", "earwear-R", "charm"]);
+    let [left, right] = [&playback.layers[0], &playback.layers[1]];
+    assert_eq!((left.side.as_deref(), left.x, left.w, right.side.as_deref(), right.x, right.w), (Some("L"), 0.0, 50.0, Some("R"), 50.0, 50.0));
+    assert!((right.atlas.x - 50.0 / 256.0).abs() < 1e-6 && (right.atlas.w - 50.0 / 256.0).abs() < 1e-6, "{:?}", right.atlas);
+    // The charm hangs from the earring it lies on.
+    assert_eq!(playback.layers[2].cut.as_ref().map(|c| c.from.as_str()), Some("earwear-R"));
+
+    // A band across her head stays whole.
+    let band = |_: f32, _: f32| [200, 170, 60, 255];
+    let (mut playback, rgba) = painted(&[("headwear", "headwear", [0.0, 0.0, 100.0, 20.0], 0, &band)]);
+    playback.layers[0].group = Some("head".into());
+    crate::accessory::sort(&mut playback, 256, 256, &rgba);
+    assert_eq!(playback.layers.len(), 1);
+}
+
+#[test]
+fn a_necklace_drawn_into_her_headwear_too_is_taken_out_of_it() {
+    // Her necklace from y 40 (her neck's top 35), its beads shaded across; her headwear has her
+    // hat above her neck and the necklace drawn again below.
+    let bead = |x: f32| [40 + (x as u8 % 10) * 15, 30 + (x as u8 % 10) * 12, 50 + (x as u8 % 10) * 10, 255];
+    let necklace = move |x: f32, _: f32| bead(x);
+    let headwear = move |x: f32, y: f32| match (x, y) {
+        (x, y) if y < 10.0 && (10.0..30.0).contains(&x) => [90, 60, 40, 255],
+        (x, y) if (45.0..55.0).contains(&y) && (20.0..40.0).contains(&x) => bead(x),
+        _ => [0, 0, 0, 0],
+    };
+    let (mut playback, mut rgba) = painted(&[("headwear", "headwear", [0.0, 0.0, 60.0, 60.0], 0, &headwear), ("neckwear", "neckwear", [10.0, 40.0, 40.0, 20.0], 64, &necklace)]);
+    playback.anchors.neck_top = Some(35.0);
+    crate::accessory::clear_necklaces(&playback, 256, 256, &mut rgba);
+    let alpha = |x: usize, y: usize| rgba[(y * 256 + x) * 4 + 3];
+    assert_eq!(alpha(25, 50), 0, "the necklace in her headwear is gone");
+    assert_eq!(alpha(15, 5), 255, "her hat stays");
+    assert_eq!(alpha(64 + 15, 10), 255, "the necklace itself stays");
+}
+
+
+#[test]
+fn her_sleeve_cut_off_by_the_canvas_with_her_top_is_cut_where_her_top_is() {
+    // Her top and her sleeve both run off the canvas's bottom at y 200.
+    let cloth = |_: f32, _: f32| CLOTH;
+    let sleeve = |_: f32, _: f32| [200, 200, 220, 255];
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 100.0, 100.0, 100.0], 0, &cloth), ("handwear-R", "handwear", [70.0, 120.0, 30.0, 80.0], 100, &sleeve)]);
+    playback.shoulders = crate::shoulder::find(&playback, 256, 256, &rgba);
+    playback.crops = crate::package::crops(&playback, 256, 256, &rgba);
+    assert_eq!(playback.crops, vec![1]);
+    let mesh = Mesh::build(&playback).unwrap();
+    let crops = crate::contact::Crop::bind_all(&playback, &mesh, false);
+    assert_eq!(crops.len(), 1);
+    // Her top's bottom carried down 5.
+    let mut positions = mesh.rest.clone();
+    for i in mesh.ranges[0].clone().unwrap() {
+        if mesh.rest[i][1] > 199.5 {
+            positions[i][1] += 5.0;
+        }
+    }
+    crops[0].apply(&mesh, &mut positions);
+    for i in mesh.ranges[1].clone().unwrap() {
+        let moved = positions[i][1] - mesh.rest[i][1];
+        match mesh.rest[i][1] {
+            y if y > 199.5 => assert!((moved - 5.0).abs() < 1e-3, "its cut goes with her top's: {moved}"),
+            y if y < 200.0 - 32.0 => assert_eq!(moved, 0.0, "above the band it stays"),
+            _ => assert!((0.0..5.0).contains(&moved)),
+        }
+    }
+
+    // Not where her top ends above the canvas's bottom.
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 100.0, 100.0, 90.0], 0, &cloth), ("handwear-R", "handwear", [70.0, 120.0, 30.0, 80.0], 100, &sleeve)]);
+    playback.shoulders = crate::shoulder::find(&playback, 256, 256, &rgba);
+    assert!(crate::package::crops(&playback, 256, 256, &rgba).is_empty());
+}
+
+#[test]
+fn she_does_not_blink_while_a_sticker_face_has_her_eyes_and_not_for_a_moment_after() {
+    let mut idle = Idle::new(7);
+    let frames = |from: usize, to: usize| (from..to).map(|i| i as f64 / 60.0);
+    // Her eyes held for ten seconds: no blink at all.
+    assert!(frames(0, 600).all(|t| idle.eyes(t, 1.0 / 60.0, true) == 1.0));
+    // Let go, she holds them open 1.8 seconds more, then blinks on her clock.
+    assert!(frames(600, 600 + 107).all(|t| idle.eyes(t, 1.0 / 60.0, false) == 1.0));
+    let first = frames(707, 1200).find(|&t| idle.eyes(t, 1.0 / 60.0, false) < 1.0).expect("a blink");
+    assert!(first < 11.85, "{first}");
+}
+
+/// The same package written as version 8 (myriad-figure-player `docs/format.md`): its identity in
+/// `credits`, the axes of its pose corrections renamed.
+fn as_eight(manifest: &[u8]) -> serde_json::Value {
+    let mut m: serde_json::Value = serde_json::from_slice(manifest).unwrap();
+    let p = m["anime25dPlayback"].as_object_mut().unwrap();
+    for gone in ["engine", "engineUrl", "license", "copyright"] {
+        p.remove(gone);
+    }
+    p.insert("kind".into(), json!("myriad-figure"));
+    p.insert("version".into(), json!(8));
+    p.insert("credits".into(), json!([{"name": "Anime2.5DRig", "url": "https://github.com/852wa/Anime2.5DRig", "license": "MIT", "copyright": "Copyright (c) 2026 hakoniwa"}]));
+    if let Some(corrections) = p.get_mut("shellProfile").and_then(|s| s.get_mut("poseCorrections")).and_then(|c| c.as_array_mut()) {
+        for c in corrections {
+            let at = c["at"].as_object().unwrap().clone();
+            let renamed: serde_json::Map<String, serde_json::Value> = at
+                .into_iter()
+                .map(|(k, v)| {
+                    let eight = [("angleX", "headYaw"), ("angleY", "headPitch"), ("eyeCloseL", "lidCloseL"), ("eyeCloseR", "lidCloseR"), ("mouthOpen", "jaw")]
+                        .iter()
+                        .find(|(seven, _)| *seven == k)
+                        .map_or(k.clone(), |(_, e)| e.to_string());
+                    (eight, v)
+                })
+                .collect();
+            c["at"] = serde_json::Value::Object(renamed);
+        }
+    }
+    m
+}
+
+#[test]
+fn a_package_of_version_8_is_read_as_the_same_one_of_7() {
+    let shell = {
+        let mut s = shell();
+        s["poseCorrections"] = json!([{"surface": "head", "at": {"angleX": 0.8, "angleY": 0.3, "mouthOpen": 0.5},
+                                       "patches": [{"x": 0.18, "y": 0.17, "radiusX": 0.5, "radiusY": 0.5, "dx": 0.1, "dy": 0}]}]);
+        s
+    };
+    let seven = manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": shell}));
+    let eight = as_eight(&seven);
+    let read = |m: &serde_json::Value| Playback::read(&serde_json::to_vec(m).unwrap());
+    let (a, b) = (Playback::read(&seven).unwrap(), read(&eight).unwrap());
+    // Everything she is drawn and moved by is the same, the corner of her correction too.
+    assert_eq!(a.layers, b.layers);
+    assert_eq!(a.anchors, b.anchors);
+    assert_eq!(a.shell_profile, b.shell_profile);
+    // `8.0` is version 8; `"8"`, 8.5 and a version not read are no package.
+    let mut whole = eight.clone();
+    whole["anime25dPlayback"]["version"] = json!(8.0);
+    assert!(read(&whole).is_ok());
+    for version in [json!("8"), json!(8.5), json!(9), json!(null)] {
+        let mut wrong = eight.clone();
+        wrong["anime25dPlayback"]["version"] = version.clone();
+        assert!(read(&wrong).is_err(), "{version}");
+    }
+    // Version 8 is credited: no credits, none, more than sixteen or a blank name is no package.
+    for credits in [json!(null), json!([]), json!(vec![json!({"name": "A"}); 17]), json!([{"name": " \u{feff}"}]), json!([{"name": "A", "url": null}])] {
+        let mut wrong = eight.clone();
+        if credits.is_null() {
+            wrong["anime25dPlayback"].as_object_mut().unwrap().remove("credits");
+        } else {
+            wrong["anime25dPlayback"]["credits"] = credits.clone();
+        }
+        assert!(read(&wrong).is_err(), "{credits}");
+    }
+    // Credits of any works, not the reference project's alone.
+    let mut others = eight.clone();
+    others["anime25dPlayback"]["credits"] = json!([{"name": "Someone's rig"}, {"name": "Anime2.5DRig", "license": "MIT"}]);
+    assert!(read(&others).is_ok());
+    // An axis of 7 in a package of 8 is not one of its axes.
+    let mut mixed = eight.clone();
+    mixed["anime25dPlayback"]["shellProfile"]["poseCorrections"][0]["at"] = json!({"angleX": 0.8, "headPitch": 0.3});
+    assert!(read(&mixed).is_err());
+    // Version 7 keeps its own identity: the kind of 8 with version 7 is no package.
+    let mut crossed = eight;
+    crossed["anime25dPlayback"]["version"] = json!(7);
+    assert!(read(&crossed).is_err());
+}
+
+#[test]
+fn a_brooch_rides_her_top_where_it_is_pinned_turning_with_it_but_never_stretched() {
+    let cloth = |_: f32, _: f32| CLOTH;
+    let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth), ("brooch", "neckwear", [40.0, 120.0, 10.0, 10.0], 100, &gold)]);
+    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    let [(1, crate::attach::Held::Rigid(hold))] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
+    assert_eq!(hold.host, 0);
+    assert!((hold.anchor[0] - 45.0).abs() < 0.01 && (hold.anchor[1] - 125.0).abs() < 0.01, "{:?}", hold.anchor);
+    let mesh = Mesh::build(&playback).unwrap();
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    // Her top turned 10° about the brooch's pin, carried 4 down, and stretched half again across.
+    let (s, c) = 10f32.to_radians().sin_cos();
+    let mut positions = mesh.rest.clone();
+    for p in &mut positions[mesh.ranges[0].clone().unwrap()] {
+        let (x, y) = ((p[0] - 45.0) * 1.5, p[1] - 125.0);
+        *p = [45.0 + x * c - y * s, 129.0 + x * s + y * c];
+    }
+    held[0].apply(&mesh, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None);
+    let brooch = mesh.ranges[1].clone().unwrap();
+    let (a, b) = (brooch.start, brooch.end - 1);
+    let span = |p: &[[f32; 2]]| (p[b][0] - p[a][0]).hypot(p[b][1] - p[a][1]);
+    assert!((span(&positions) - span(&mesh.rest)).abs() < 1e-3, "never stretched");
+    let turned = (positions[b][1] - positions[a][1]).atan2(positions[b][0] - positions[a][0]) - (mesh.rest[b][1] - mesh.rest[a][1]).atan2(mesh.rest[b][0] - mesh.rest[a][0]);
+    assert!(turned > 0.05, "it turns with her top: {turned}");
+    let middle = |p: &[[f32; 2]]| brooch.clone().fold([0.0, 0.0], |m, i| [m[0] + p[i][0] / brooch.len() as f32, m[1] + p[i][1] / brooch.len() as f32]);
+    assert!((middle(&positions)[1] - 129.0).abs() < 0.5, "carried where it is pinned: {:?}", middle(&positions));
+}
+
+#[test]
+fn a_necklace_from_her_neck_down_her_chest_is_held_at_both_and_bends_between() {
+    let skin = |_: f32, _: f32| SKIN;
+    let cloth = |_: f32, _: f32| CLOTH;
+    let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
+    let (mut playback, rgba) = painted(&[
+        ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth),
+        ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 100, &skin),
+        ("necklace", "neckwear", [44.0, 60.0, 12.0, 50.0], 130, &gold),
+    ]);
+    playback.anchors.neck_top = Some(40.0);
+    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    let [(2, crate::attach::Held::Bridge { upper, lower })] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
+    assert_eq!((upper.host, lower.host), (1, 0));
+    let mesh = Mesh::build(&playback).unwrap();
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    // Her neck lifted 6; her top stays.
+    let mut positions = mesh.rest.clone();
+    for p in &mut positions[mesh.ranges[1].clone().unwrap()] {
+        p[1] -= 6.0;
+    }
+    held[0].apply(&mesh, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None);
+    for i in mesh.ranges[2].clone().unwrap() {
+        let moved = positions[i][1] - mesh.rest[i][1];
+        match mesh.rest[i][1] {
+            y if y <= 60.5 => assert!((moved + 6.0).abs() < 1e-3, "its top goes with her neck: {moved}"),
+            y if y >= 109.5 => assert!(moved.abs() < 1e-3, "its foot stays on her top: {moved}"),
+            _ => assert!((-6.0..=0.0).contains(&moved)),
+        }
+    }
+}
+
+/// A 2 × 2 key over 300 × 400 whose corners are pulled back by `back` (x, y per corner).
+fn key_lattice(back: [f64; 8]) -> crate::package::Lattice {
+    serde_json::from_value(json!({"box": [0, 0, 300, 400], "grid": 2, "back": back})).unwrap()
+}
+
+#[test]
+fn a_turn_and_a_nod_that_each_narrow_her_compose_at_the_corner_instead_of_folding() {
+    // The turn and the nod each narrow her by half across, about x 150.
+    let narrow = || key_lattice([-150.0, 0.0, 150.0, 0.0, -150.0, 0.0, 150.0, 0.0]);
+    let key = crate::package::TurnKey { plus: narrow(), minus: narrow(), up: Some(narrow()), down: Some(narrow()) };
+    let bound = crate::keyform::bind(&key, &[[250.0, 200.0], [50.0, 200.0]]);
+    // Along each axis alone: half way in.
+    assert!((crate::keyform::offset(&bound, 0, 1.0, 0.0)[0] + 50.0).abs() < 0.01);
+    // At the corner the nod narrows what the turn left: a quarter way, not all the way to her middle.
+    let corner = crate::keyform::offset(&bound, 0, 1.0, 1.0)[0];
+    assert!((corner + 75.0).abs() < 0.01, "{corner}");
+    assert!((crate::keyform::offset(&bound, 1, -1.0, -1.0)[0] - 75.0).abs() < 0.01);
+}
+
+#[test]
+fn a_turn_key_that_squeezes_her_hard_is_solved_on_its_lattice() {
+    // Squeezed to a tenth across about x 150: stepping toward it swings out for ever.
+    let squeeze = key_lattice([-1350.0, 0.0, 1350.0, 0.0, -1350.0, 0.0, 1350.0, 0.0]);
+    let key = crate::package::TurnKey { plus: squeeze.clone(), minus: squeeze, up: None, down: None };
+    let bound = crate::keyform::bind(&key, &[[250.0, 200.0]]);
+    let o = crate::keyform::offset(&bound, 0, 1.0, 0.0);
+    assert!((o[0] + 90.0).abs() < 0.01 && o[1].abs() < 0.01, "{o:?}");
+}
+
+#[test]
+fn her_mouths_turn_key_moves_and_narrows_it_but_never_shears_it() {
+    // A key that pushes her mouth's top right and its bottom left, and moves it all 4 right.
+    let sheared = key_lattice([-4.0 + 20.0, 0.0, -4.0 + 20.0, 0.0, -4.0 - 20.0, 0.0, -4.0 - 20.0, 0.0]);
+    let key = crate::package::TurnKey { plus: sheared.clone(), minus: sheared, up: None, down: None };
+    let keyforms = std::collections::HashMap::from([("mouth".to_owned(), key)]);
+    let mouth: crate::package::Layer = serde_json::from_value(layer("mouth", "mouth", None, None, [130.0, 180.0, 40.0, 40.0])).unwrap();
+    let rest = [[130.0, 180.0], [170.0, 180.0], [130.0, 220.0], [170.0, 220.0]];
+    let bound = crate::keyform::bind_part(&keyforms, &mouth, &rest).unwrap();
+    let x: Vec<f64> = (0..4).map(|v| crate::keyform::offset(&bound, v, 1.0, 0.0)[0]).collect();
+    // Top and bottom go alike: moved, not sheared.
+    assert!((x[0] - x[2]).abs() < 1e-3 && (x[1] - x[3]).abs() < 1e-3 && (x[0] - 4.0).abs() < 0.5, "{x:?}");
+    // Any other part keeps the key as drawn.
+    let face: crate::package::Layer = serde_json::from_value(layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])).unwrap();
+    let keyforms = std::collections::HashMap::from([("face".to_owned(), keyforms["mouth"].clone())]);
+    let bound = crate::keyform::bind_part(&keyforms, &face, &rest).unwrap();
+    assert!((crate::keyform::offset(&bound, 0, 1.0, 0.0)[0] - crate::keyform::offset(&bound, 2, 1.0, 0.0)[0]).abs() > 1.0);
+}
+
+#[test]
+fn her_head_settles_as_smoothly_drawn_at_30_or_10_frames_a_second_as_at_60() {
+    // At this stiffness one step of 1/30 s or more overshoots and swings between the speed caps
+    // for good; it is taken in pieces of 1/240 s (`poseInertia.ts`).
+    let settle = |dt: f64| {
+        let mut inertia = crate::response::Inertia::default();
+        let mut pose = Driver::default();
+        inertia.step(&mut pose, dt, false);
+        let mut path = Vec::new();
+        let mut t = 0.0;
+        while t < 1.0 {
+            pose[Key::angleX] = 0.5;
+            inertia.step(&mut pose, dt, false);
+            path.push(pose[Key::angleX]);
+            t += dt;
+        }
+        path
+    };
+    for dt in [1.0 / 30.0, 0.05, 0.1] {
+        let path = settle(dt);
+        assert!(path.iter().all(|a| *a <= 0.5 + 1e-3), "{dt}: {path:?}");
+        assert!((path.last().unwrap() - 0.5).abs() < 1e-3, "{dt}: {path:?}");
+    }
+}
+
+#[test]
+fn every_frame_rate_carries_the_same_movement_the_same_way() {
+    // A head turn arriving at once, then a slow sway: at 120 fps and at 30 her body follows alike.
+    let at = |fps: usize| {
+        let mut inertia = crate::response::Inertia::default();
+        let mut samples = Vec::new();
+        for frame in 0..fps * 3 / 2 {
+            let time = (frame + 1) as f64 / fps as f64;
+            let mut pose = Driver::default();
+            pose[Key::angleX] = if time <= 0.1 { 0.0 } else { (0.9 + 0.3 * (time * 4.0).sin()) as f32 };
+            inertia.step(&mut pose, 1.0 / fps as f64, false);
+            if (frame + 1) % (fps / 10) == 0 {
+                samples.push(pose[Key::angleX]);
+            }
+        }
+        samples
+    };
+    let finest = at(240);
+    for fps in [30, 60, 120] {
+        let worst = at(fps).iter().zip(&finest).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(worst < 0.02, "{fps} fps strays {worst} from 240 fps");
+    }
+}
+
+#[test]
+fn what_moves_her_gets_its_own_pose_back_not_the_one_her_body_lags_at() {
+    let mut inertia = crate::response::Inertia::default();
+    let mut pose = Driver::default();
+    inertia.step(&mut pose, 1.0 / 60.0, false);
+    pose[Key::angleX] = 0.8;
+    pose[Key::eyeX] = 0.3;
+    inertia.step(&mut pose, 1.0 / 60.0, false);
+    assert!(pose[Key::angleX] < 0.8, "her body lags the jump");
+    inertia.release(&mut pose);
+    assert_eq!(pose[Key::angleX], 0.8);
+    assert_eq!(pose[Key::eyeX], 0.3, "channels it does not carry are left alone");
+}
+
+#[test]
+fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own() {
+    let cloth = |_: f32, _: f32| CLOTH;
+    let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth), ("charm", "objects", [40.0, 110.0, 10.0, 40.0], 100, &gold)]);
+    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    assert!(matches!(playback.attachments[..], [(1, crate::attach::Held::Rigid(_))]), "{:?}", playback.attachments);
+    let mesh = Mesh::build(&playback).unwrap();
+    let swings = |separate: bool, motion: &str| {
+        let mut playback = playback.clone();
+        playback.part_profile = Some(serde_json::from_value(json!({"parts": [{"name": "charm", "layer": "charm", "separate": separate,
+            "box": [40, 110, 50, 150], "anchor": [45, 112], "motion": motion, "stiffness": 0.3, "weight": 0.4}]})).unwrap());
+        crate::earwear::Earwear::new(&playback, &mesh, None).swings(1)
+    };
+    // Drawn alone in its layer and said to dangle: it swings from where it is pinned.
+    assert!(swings(true, "dangle"));
+    // Drawn with other things, or said to be rigid, or said nothing of: held still.
+    assert!(!swings(false, "dangle") && !swings(true, "rigid"));
+    assert!(!crate::earwear::Earwear::new(&playback, &mesh, None).swings(1));
+    let mut hanging = playback.clone();
+    hanging.part_profile = Some(serde_json::from_value(json!({"parts": [{"name": "charm", "layer": "charm", "separate": true,
+        "box": [40, 110, 50, 150], "anchor": [45, 112], "motion": "dangle", "stiffness": 0.3, "weight": 0.4}]})).unwrap());
+    let mut earwear = crate::earwear::Earwear::new(&hanging, &mesh, None);
+    let charm = mesh.ranges[1].clone().unwrap();
+    let lean = |p: &[[f32; 2]]| p[charm.end - 1][0] - p[charm.start][0];
+    // Her top carried to the right fast: the charm lags behind and swings.
+    let mut positions = mesh.rest.clone();
+    let mut leans = Vec::new();
+    for frame in 0..30 {
+        let dx = (frame as f32 * 2.0).min(30.0);
+        for (p, r) in positions.iter_mut().zip(&mesh.rest) {
+            *p = [r[0] + dx, r[1]];
+        }
+        earwear.apply(&mut positions, &mesh, &hanging, &Driver::default(), frame as f64 / 60.0, 1.0 / 60.0, 0.0);
+        leans.push(lean(&positions));
+    }
+    assert!(leans.iter().any(|l| (l - lean(&mesh.rest)).abs() > 1.0), "it swings: {leans:?}");
+}
+
+#[test]
+fn a_piece_cut_out_of_a_pairs_half_hangs_from_where_it_lay_on_that_half_as_drawn() {
+    let gold = |_: f32, _: f32| [210, 170, 60, 255];
+    // A hair ornament's half over her hair's top 60 rows, a charm hanging 40 down from row 40;
+    // as packed, the charm is cleared out of the half.
+    let (mut playback, mut rgba) = painted(&[("headwear-R", "headwear", [0.0, 0.0, 100.0, 60.0], 0, &gold), ("part:0:charm", "objects", [40.0, 40.0, 20.0, 40.0], 100, &gold)]);
+    for y in 40..60 {
+        rgba[(y * 256 + 40) * 4..(y * 256 + 60) * 4].fill(0);
+    }
+    playback.layers[1].cut = Some(Cut { from: "headwear-R".into(), anchor: [50.0, 40.0] });
+    // Cleared, nothing of it lies on the half: it hangs from its own middle.
+    crate::attach::cut_anchors(&mut playback, 256, 256, &rgba, &Default::default());
+    let anchor = playback.layers[1].cut.as_ref().unwrap().anchor;
+    assert!((anchor[0] - 50.0).abs() < 0.01 && (anchor[1] - 60.0).abs() < 0.01, "{anchor:?}");
+    // The half as drawn still has it: it hangs from the middle of its 20 rows on the half.
+    let drawn = crate::split::Art { width: 100, height: 60, pixels: [210, 170, 60, 255].repeat(100 * 60) };
+    crate::attach::cut_anchors(&mut playback, 256, 256, &rgba, &[(0, drawn)].into_iter().collect());
+    let anchor = playback.layers[1].cut.as_ref().unwrap().anchor;
+    assert!((anchor[0] - 50.0).abs() < 0.01 && (anchor[1] - 50.0).abs() < 0.01, "{anchor:?}");
+}
+
+#[test]
+fn a_hanging_piece_twists_with_her_head_as_an_earring_does() {
+    let choker = layer("neckwear", "neckwear", None, None, [100.0, 230.0, 100.0, 20.0]);
+    let gem = layer("part:0:gem", "objects", None, None, [140.0, 245.0, 20.0, 40.0]);
+    let mut playback = Playback::read(&manifest(vec![choker, gem])).unwrap();
+    playback.layers[1].cut = Some(Cut { from: "neckwear".into(), anchor: [150.0, 248.0] });
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "gem", "layer": "neckwear", "separate": false, "box": [140, 245, 160, 285],
+                                                 "anchor": [150, 248], "motion": "dangle", "bone": "neck", "stiffness": 0.6, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut pieces = earwear::Pieces::new(&playback, &mesh);
+    let [cols, rows] = mesh.grids[1];
+    let range = mesh.ranges[1].clone().unwrap();
+    let (left, right) = (range.start + rows * (cols + 1), range.start + rows * (cols + 1) + cols);
+    let mut d = Driver::default();
+    d[Key::angleX] = 1.0;
+    let mut positions = mesh.rest.clone();
+    for frame in 0..240 {
+        positions.clone_from(&mesh.rest);
+        pieces.apply(&mut positions, &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, None);
+    }
+    // Turned 0.4 of a radian about its string, its foot narrows to cos 0.4 of its width.
+    let width = |p: &[[f32; 2]]| p[right][0] - p[left][0];
+    let narrowed = width(&positions) / width(&mesh.rest);
+    assert!((narrowed - 0.4f32.cos()).abs() < 0.02, "{narrowed}");
+}
+
+#[test]
+fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
+    let mut hair = layer("back-hair", "back-hair", None, None, [60.0, 20.0, 180.0, 360.0]);
+    (hair["phys"], hair["strands"]) = (json!("hair"), json!([{"x": 150, "rootY": 30, "tipY": 370}]));
+    let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut locks = crate::hair::Hair::new(&playback, &mesh);
+    let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, bangs: [0.0; 3] };
+    for _ in 0..3 {
+        locks.step(&mesh.rest, &mesh.rest, &f, |p| p);
+    }
+    assert!(locks.swing() < 1e-6);
+    // Her mesh holds still where it is drawn, but her body's roll carries the root 8 px across
+    // as she is seen: the lock swings after it.
+    locks.step(&mesh.rest, &mesh.rest, &f, |[x, y]| [x + 8.0, y]);
+    assert!(locks.swing() > 100.0, "{}", locks.swing());
+}
+
+#[test]
+fn a_lock_is_set_where_it_hangs_by_its_first_step_with_time_in_it() {
+    let mut hair = layer("back-hair", "back-hair", None, None, [60.0, 20.0, 180.0, 360.0]);
+    (hair["phys"], hair["strands"]) = (json!("hair"), json!([{"x": 150, "rootY": 30, "tipY": 370}]));
+    let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut locks = crate::hair::Hair::new(&playback, &mesh);
+    let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, bangs: [0.0; 3] };
+    // Her first frame, with no time in it, hangs it; her first with time, already 8 px on (as the
+    // Mac's first frame finds her), hangs it again there rather than swinging it.
+    locks.step(&mesh.rest, &mesh.rest, &frame(0.0), |p| p);
+    locks.step(&mesh.rest, &mesh.rest, &frame(1.0 / 60.0), |[x, y]| [x + 8.0, y]);
+    assert!(locks.swing() < 1e-6, "{}", locks.swing());
+    // From then on it swings.
+    locks.step(&mesh.rest, &mesh.rest, &frame(1.0 / 60.0), |[x, y]| [x + 16.0, y]);
+    assert!(locks.swing() > 100.0, "{}", locks.swing());
+}
+
+#[test]
+fn her_springs_take_as_many_steps_as_the_mac_s_for_the_same_frame() {
+    // `ceil(dt / (1 / 240))`, as the Mac's springs count them: a sixtieth is four, and the
+    // difference of two frames' times that reads a hair over a sixtieth (548 of her first half
+    // minute's 1,799) is five, as it is on the Mac given the same times.
+    assert_eq!(crate::shell::steps(1.0 / 60.0, 240.0), 4);
+    let over = (1..1_800u32).filter(|&frame| crate::shell::steps(frame as f64 / 60.0 - (frame - 1) as f64 / 60.0, 240.0) == 5).count();
+    assert_eq!(over, 548);
+    assert_eq!(crate::shell::steps(1.0 / 30.0, 240.0), 8);
+    assert_eq!(crate::shell::steps(0.0175, 240.0), 5);
+}
+
+#[test]
+fn an_unmarked_hanging_earring_swings_as_the_right_one_wherever_it_hangs() {
+    // The Mac's `bind` takes an earring's side from its layer's mark, `L` or else the right: an
+    // unmarked one hanging left of her face swings toward her as a right one does.
+    let gold = |_: f32, _: f32| [210, 170, 60, 255];
+    let (mut playback, rgba) = painted(&[("earring", "earwear", [20.0, 30.0, 6.0, 20.0], 0, &gold), ("marked", "earwear", [20.0, 30.0, 6.0, 20.0], 16, &gold)]);
+    playback.layers[1].side = Some("L".into());
+    let atlas = Atlas { width: 256, height: 256, levels: vec![rgba] };
+    let mesh = Mesh::build(&playback).unwrap();
+    let earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
+    assert_eq!(earwear.swinging_sides(), [(0, 1.0), (1, -1.0)]);
+}
+
+#[test]
+fn her_jaw_drops_by_her_open_mouths_outlines_as_measured_else_by_their_layers() {
+    let layers = || vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]), layer("mouth-open", "mouth", None, Some("mouthOpen"), [130.0, 150.0, 40.0, 30.0])];
+    let travel = |extra: serde_json::Value| {
+        let playback = Playback::read(&manifest_with(layers(), extra)).unwrap();
+        crate::face::Figure::new(&playback, &Mesh::build(&playback).unwrap()).jaw_travel
+    };
+    // Its layer 30 high: 8% of it, within 1.1–1.9% of her face's 140.
+    assert!((travel(json!({})) - 2.4).abs() < 1e-4);
+    // Its drawing measured 22 high, inside its layer's margin (`RigJawMotion.travel`).
+    let profile = json!({"version": 1, "bridges": [], "silhouettes": [{"material": "mouthOpen", "height": 22}, {"material": "mouthClose", "height": 9}]});
+    assert!((travel(json!({"mouthProfile": profile})) - 1.76).abs() < 1e-4);
+}
+
+#[test]
+fn what_each_source_brings_her_pose_goes_on_after_the_last_eased_toward_the_end_of_its_range() {
+    use crate::driver::{PoseSum, Source};
+    // One source's parts add up; the next's goes on after it, eased past 0.8 of the way
+    // (`RigDriverComposition.accumulate`), so a cue's roll and its lift on top stay short of
+    // their sum.
+    let mut sum = PoseSum::default();
+    sum.add(Source::Performance, Key::angleZ, -0.5);
+    sum.add(Source::Performance, Key::angleZ, -0.3);
+    assert!((sum.get(Key::angleZ) + 0.8).abs() < 1e-6);
+    sum.add(Source::PerformanceLift, Key::angleZ, -0.15);
+    let z = sum.get(Key::angleZ);
+    assert!((z - crate::driver::mix(-0.8, -0.15, -1.0, 1.0, 0.0)).abs() < 1e-6 && z > -0.95, "{z}");
+    assert!(!sum.add(Source::Performance, Key::mouthForm, 0.2));
+}
+
+#[test]
+fn bangs_cut_into_a_side_lock_go_with_her_head_not_with_its_one_long_strand() {
+    let bind = |tip: f32| {
+        let mut lock = layer("front-hair-1", "front-hair", None, None, [60.0, 20.0, 220.0, 360.0]);
+        (lock["phys"], lock["strands"]) = (json!("hair"), json!([{"x": 250, "rootY": 22, "tipY": tip}]));
+        let playback = Playback::read(&manifest(vec![lock, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
+        let mesh = Mesh::build(&playback).unwrap();
+        let weights = crate::hair::Hair::new(&playback, &mesh).first_weights();
+        let rest = &mesh.rest[mesh.ranges[0].clone().unwrap()];
+        let at = |x: f32| {
+            let nearest = (0..rest.len()).min_by(|&a, &b| (rest[a][0] - x).abs().total_cmp(&(rest[b][0] - x).abs())).unwrap();
+            weights[nearest]
+        };
+        (at(250.0), at(70.0))
+    };
+    // Longer than her face (140 px): the bangs 180 px from its strand barely swing.
+    let (near, far) = bind(360.0);
+    assert!(near > 0.9 * 2.4 && far < 0.05, "{near} {far}");
+    // A lock of bangs alone keeps its one strand's swing across it.
+    let (near, far) = bind(120.0);
+    assert_eq!(near, far);
+}
+
+/// Her face over her back hair, with her front hair across the left of an ornament on the right
+/// of her head, the ornament drawn over her front hair or behind it, held as her rig holds it.
+fn ornament_on_her_back_hair(over: bool) -> Playback {
+    let mut back = layer("back-hair", "back-hair", None, None, [0.0, 0.0, 300.0, 400.0]);
+    let mut front = layer("front-hair", "front-hair", None, None, [200.0, 200.0, 70.0, 80.0]);
+    let mut art = layer("hairpin", "headwear", None, None, [250.0, 230.0, 40.0, 40.0]);
+    let mut face = layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]);
+    (back["z"], face["z"], front["z"], art["z"]) = (json!(0), json!(1), json!(2), json!(if over { 3 } else { 1 }));
+    art["group"] = json!("head");
+    let mut playback = Playback::read(&manifest(vec![back, face, front, art])).unwrap();
+    let rgba = [255u8; 4].repeat(64 * 64);
+    playback.attachments = crate::attach::bind_all(&playback, 64, 64, &rgba, &std::collections::HashMap::new());
+    playback
+}
+
+#[test]
+fn an_ornament_drawn_over_her_front_hair_sits_on_her_heads_side_and_one_behind_it_in_her_back_hair() {
+    let held = |over: bool| {
+        let playback = ornament_on_her_back_hair(over);
+        let art = playback.layers.iter().position(|l| l.name == "hairpin").unwrap();
+        let (_, held) = playback.attachments.iter().find(|(l, _)| *l == art).unwrap();
+        let crate::attach::Held::Rigid(hold) = *held else { panic!("not rigid") };
+        (playback.layers[hold.host].role.clone(), hold.coiffure)
+    };
+    assert_eq!(held(true), ("back-hair".to_string(), true));
+    assert_eq!(held(false), ("back-hair".to_string(), false));
+}
+
+/// A hair ornament in the top-left of a 64 px atlas: a full piece pinned in her hair (its top half)
+/// with three chains hanging below it, or none.
+fn ornament_atlas(chains: bool) -> Atlas {
+    let side = 64usize;
+    let mut pixels = vec![0u8; side * side * 4];
+    for y in 0..32 {
+        for x in 0..32 {
+            if (y < 16 && (3..29).contains(&x)) || (chains && y >= 16 && [6, 16, 26].contains(&x)) {
+                pixels[(y * side + x) * 4..][..4].copy_from_slice(&[255; 4]);
+            }
+        }
+    }
+    Atlas { width: side as u32, height: side as u32, levels: vec![pixels] }
+}
+
+#[test]
+fn a_head_ornament_hangs_from_the_bottom_of_the_piece_pinned_in_her_hair_not_from_its_top() {
+    let mut l = layer("headwear", "headwear", None, None, [100.0, 200.0, 32.0, 64.0]);
+    l["group"] = json!("head");
+    let playback = Playback::read(&manifest(vec![l])).unwrap();
+    let start = |atlas: &Atlas| {
+        let a = |x: usize, y: usize| atlas.levels[0][(y * 64 + x) * 4 + 3];
+        crate::earwear::ornament_hang_start(&playback.layers[0], 32, 32, a)
+    };
+    let [x, y] = start(&ornament_atlas(true)).unwrap();
+    assert_eq!(y, 232.0);
+    assert!((x - 116.5).abs() < 1.0, "under the middle of its chains: {x}");
+    // Nothing hangs: it never swings.
+    assert_eq!(start(&ornament_atlas(false)), None);
+}
+
+#[test]
+fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_piece_stays_on_its_host() {
+    let mut art = layer("headwear", "headwear", None, None, [100.0, 40.0, 32.0, 64.0]);
+    art["group"] = json!("head");
+    let front = layer("front-hair", "front-hair", None, None, [60.0, 20.0, 180.0, 200.0]);
+    let part = json!({"name": "hairpin", "layer": "headwear", "separate": true, "box": [100, 40, 132, 104], "anchor": [116, 60], "bone": "head", "motion": "dangle", "material": "metal", "stiffness": 0.35, "weight": 0.3});
+    let extra = json!({"partProfile": {"version": 1, "source": "ai-vision", "parts": [part]}});
+    let mut playback = Playback::read(&manifest_with(vec![front, art, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])], extra)).unwrap();
+    let atlas = ornament_atlas(true);
+    playback.attachments = crate::attach::bind_all(&playback, 64, 64, &atlas.levels[0], &std::collections::HashMap::new());
+    let mesh = Mesh::build(&playback).unwrap();
+    let earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
+    let hang = earwear.hang(1).expect("it hangs");
+    let rest = &mesh.rest[mesh.ranges[1].clone().unwrap()];
+    for (p, w) in rest.iter().zip(hang) {
+        if p[1] <= 72.0 {
+            assert_eq!(*w, 0.0, "the pinned piece: {p:?}");
+        }
+        if p[1] >= 80.0 {
+            assert_eq!(*w, 1.0, "its chains: {p:?}");
+        }
+    }
+    assert!(!earwear.swings(1), "it still turns by its keys");
+}
+
+#[test]
+fn a_hat_in_several_layers_rides_its_largest_pieces_anchor_and_a_ribbon_keeps_its_own() {
+    let head = |name: &str, [x, y, w, h]: [f32; 4]| {
+        let mut l = layer(name, "headwear", None, None, [x, y, w, h]);
+        l["group"] = json!("head");
+        l
+    };
+    let hair = layer("front-hair", "front-hair", None, None, [40.0, 10.0, 220.0, 200.0]);
+    let (crown, brim, mut ribbon) = (head("hat-crown", [80.0, 20.0, 140.0, 60.0]), head("hat-brim", [100.0, 70.0, 100.0, 20.0]), head("hat-ribbon", [190.0, 60.0, 30.0, 120.0]));
+    // Its own corner of the atlas: a knot, and one tail hanging down from it.
+    ribbon["atlas"] = json!({"x": 0.5, "y": 0.5, "w": 0.5, "h": 0.5});
+    let held = |profile: serde_json::Value| {
+        let bytes = manifest_with(vec![hair.clone(), crown.clone(), brim.clone(), ribbon.clone(), layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])], profile);
+        let playback = Playback::read(&bytes).unwrap();
+        let mut rgba = [255u8; 4].repeat(64 * 64);
+        for y in 32..64 {
+            for x in 32..64 {
+                rgba[(y * 64 + x) * 4 + 3] = if y < 44 || x == 48 { 255 } else { 0 };
+            }
+        }
+        crate::attach::bind_all(&playback, 64, 64, &rgba, &std::collections::HashMap::new())
+    };
+    let anchor = |held: &[(usize, crate::attach::Held)], index: usize| match held.iter().find(|(i, _)| *i == index).unwrap().1 {
+        crate::attach::Held::Rigid(hold) => hold.anchor,
+        _ => panic!("not rigid"),
+    };
+    let all = held(json!({}));
+    assert_eq!(anchor(&all, 2), anchor(&all, 1));
+    assert_eq!(anchor(&all, 3), anchor(&all, 1));
+    // A ribbon the inventory says hangs on its own swings, and keeps where it hangs from.
+    let part = json!({"partProfile": {"version": 1, "source": "ai-vision", "parts": [{"name": "ribbon", "layer": "hat-ribbon", "separate": true, "box": [190, 60, 220, 180], "anchor": [205, 60], "bone": "head", "motion": "dangle", "material": "cloth", "stiffness": 0.5, "weight": 0.5}]}});
+    let swinging = held(part);
+    assert_eq!(anchor(&swinging, 2), anchor(&swinging, 1));
+    assert_ne!(anchor(&swinging, 3), anchor(&swinging, 1));
+}
+
+#[test]
+fn her_jaw_springs_as_the_mac_works_it_out_whatever_her_frames() {
+    use crate::stage::jaw_spring;
+    // Worked out exactly, two sixtieths are one thirtieth on the way open.
+    let (twice, once) = (jaw_spring(jaw_spring((0.0, 0.0), 0.6, 1.0 / 60.0), 0.6, 1.0 / 60.0), jaw_spring((0.0, 0.0), 0.6, 2.0 / 60.0));
+    assert!((twice.0 - once.0).abs() < 1e-12 && (twice.1 - once.1).abs() < 1e-9, "{twice:?} {once:?}");
+    // A long frame is 50 ms of it.
+    assert_eq!(jaw_spring((0.0, 0.0), 0.6, 0.2), jaw_spring((0.0, 0.0), 0.6, 0.05));
+    // It swings a little past shut, never more than 0.045, and comes to rest exactly there.
+    let (mut jaw, mut lowest) = ((1.0, 0.0), 1.0f64);
+    for _ in 0..240 {
+        jaw = jaw_spring(jaw, 0.0, 1.0 / 60.0);
+        lowest = lowest.min(jaw.0);
+    }
+    assert!((-0.045..0.0).contains(&lowest), "{lowest}");
+    assert_eq!(jaw, (0.0, 0.0));
+}
+
+#[test]
+fn a_hanging_piece_rides_its_host_s_own_triangle_not_its_cell() {
+    let choker = layer("neckwear", "neckwear", None, None, [100.0, 230.0, 100.0, 20.0]);
+    let gem = layer("part:0:gem", "objects", None, None, [140.0, 245.0, 20.0, 40.0]);
+    let mut playback = Playback::read(&manifest(vec![choker, gem])).unwrap();
+    let anchor = [153.3f32, 241.7];
+    playback.layers[1].cut = Some(Cut { from: "neckwear".into(), anchor });
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "gem", "layer": "neckwear", "separate": false, "box": [140, 245, 160, 285],
+                                                 "anchor": [153.3, 241.7], "motion": "dangle", "bone": "neck", "stiffness": 0.6, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut pieces = earwear::Pieces::new(&playback, &mesh);
+    // The choker's triangle that holds the anchor (`RigAttachmentMesh.bind`), and the corner of
+    // its cell that triangle leaves out.
+    let span = mesh.spans[0].clone();
+    let inside = |t: &[u32]| {
+        let [a, b, c] = [0, 1, 2].map(|k| mesh.rest[t[k] as usize]);
+        let side = |p: [f32; 2], q: [f32; 2]| (q[0] - p[0]) * (anchor[1] - p[1]) - (q[1] - p[1]) * (anchor[0] - p[0]);
+        let s = [side(a, b), side(b, c), side(c, a)];
+        s.iter().all(|&v| v >= 0.0) || s.iter().all(|&v| v <= 0.0)
+    };
+    let triangle = mesh.indices[span.start as usize..span.end as usize].chunks(3).find(|t| inside(t)).unwrap().to_vec();
+    let [cols, _] = mesh.grids[0];
+    let host = mesh.ranges[0].clone().unwrap();
+    let layer = &playback.layers[0];
+    let (i, j) = (((anchor[0] - layer.x) / layer.w * cols as f32) as usize, ((anchor[1] - layer.y) / layer.h * mesh.grids[0][1] as f32) as usize);
+    let corners = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].map(|(i, j)| host.start + j * (cols + 1) + i);
+    let left_out = corners.into_iter().find(|v| !triangle.contains(&(*v as u32))).unwrap();
+    // That corner pulled down: the cell bends, but the anchor's own triangle does not move.
+    let mut positions = mesh.rest.clone();
+    positions[left_out][1] += 6.0;
+    pieces.apply(&mut positions, &mesh, &Driver::default(), 0.0, 1.0 / 60.0, None);
+    let gem = mesh.ranges[1].clone().unwrap();
+    for v in gem {
+        let (p, r) = (positions[v], mesh.rest[v]);
+        assert!((p[0] - r[0]).abs() < 1e-3 && (p[1] - r[1]).abs() < 1e-3, "{v}: {p:?} from {r:?}");
+    }
+}
+
+/// The figure's lean, its turn taken part after part, and its limbs' columns, against what
+/// `myriad-figure`'s own runtime gives on the same inputs (`scripts/figure-oracle.ts`, run at
+/// figure `75339b5`; `fixtures/figure-oracle.json`).
+#[test]
+fn a_standing_figures_lean_turn_and_columns_are_the_webs() {
+    use crate::columns::{Column, Limb};
+    use crate::figure::Bone;
+    use crate::package::TorsoProfile;
+    use crate::pitch::{self, Kind, Pitch, Rotation, Turn};
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap();
+    let near = |a: f64, b: &serde_json::Value, what: &str| {
+        let b = b.as_f64().unwrap();
+        assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{what}: {a} against {b}");
+    };
+    let torso = TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) };
+    let measures = pitch::Measures {
+        hips: [150.0, 200.0],
+        waist_y: 155.0,
+        neck_base: [150.0, 100.0],
+        ground_y: 400.0,
+        ankles: [370.0, 372.0],
+        face: (20.0, 80.0, 50.0),
+        eyes: &[48.0, 50.0],
+        shoulders: &[108.0, 112.0],
+        chest_y: 140.0,
+        standing: true,
+    };
+    let rest = pitch::Rest::of(measures, torso.clone());
+    for (key, value) in [("chestY", rest.chest_y), ("headY", rest.head_y), ("shoulderY", rest.shoulder_y), ("ankleY", rest.ankle_y), ("focal", rest.focal), ("eyeY", rest.eye_y)] {
+        near(value, &oracle["rest"][key], key);
+    }
+    let chest = Bone::of(0.03f64.cos(), 0.03f64.sin(), -0.03f64.sin(), 0.03f64.cos(), 2.0, -1.0);
+    let (mut lean, mut turn) = (Pitch::new(rest), Turn::new(140.0, 200.0, 200.0));
+    let yaw: f64 = 0.3 * 0.8;
+    for (i, frame) in oracle["frames"].as_array().unwrap().iter().enumerate() {
+        turn.follow(1.0 / 60.0, true);
+        lean.follow(1.0 / 60.0, true, turn.hips_speed() * 0.8);
+        turn.step(if i < 20 { 0.45 } else { -0.2 });
+        let directed = if i < 25 { 1.0 } else { -0.6 };
+        let angle = pitch::angle(directed, -0.3);
+        lean.step(angle, yaw, (1.0 - yaw * yaw).sqrt(), &chest, angle - pitch::angle(directed, 0.0));
+        let what = |name: &str| format!("frame {i} {name}");
+        near(lean.angle, &frame["angle"], &what("angle"));
+        assert_eq!(lean.active(), frame["active"] == true);
+        assert_eq!(lean.thrown(), frame["thrown"] == true);
+        near(lean.hips_across(), &frame["across"], &what("across"));
+        near(lean.hips_down(), &frame["down"], &what("down"));
+        near(lean.head_ahead(), &frame["ahead"], &what("ahead"));
+        for (name, kind, x, y) in [("head", Kind::Head, 0.0, 0.0), ("neck", Kind::Neck, 145.0, 90.0), ("trunk", Kind::Trunk, 170.0, 160.0), ("hem", Kind::Trunk, 160.0, 300.0), ("foot", Kind::Trunk, 130.0, 390.0), ("arm", Kind::Arm, 100.0, 150.0), ("hand", Kind::Arm, 100.0, 195.0)] {
+            let c = lean.carry_at(kind, x, y);
+            for (k, v) in [c.scale, c.x, c.y].into_iter().enumerate() {
+                near(v, &frame[name][k], &what(name));
+            }
+        }
+        let travel = lean.head_travel([140.0, 30.0]);
+        near(travel[0], &frame["travel"][0], &what("travel"));
+        near(travel[1], &frame["travel"][1], &what("travel"));
+        for (k, y) in [120.0, 170.0, 230.0].into_iter().enumerate() {
+            near(turn.trunk_lag(y), &frame["trunkLag"][k], &what("trunk lag"));
+        }
+        near(turn.leg_lag(), &frame["legLag"], &what("leg lag"));
+        near(turn.arm_lag(180.0, 100.0), &frame["armLag"], &what("arm lag"));
+        near(turn.hips_speed(), &frame["hipsSpeed"], &what("hips speed"));
+    }
+    let lagged = Rotation::of(0.3).lagged(0.12);
+    near(lagged.sine, &oracle["lagged"]["yawSine"], "lagged sine");
+    near(lagged.cosine, &oracle["lagged"]["yawCosine"], "lagged cosine");
+
+    // A leg drawn narrowing down with a strap beside its top, a shoe, an arm drawn behind her top.
+    let art = |w: usize, h: usize, drawn: &dyn Fn(usize, usize) -> bool| {
+        let mut pixels = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                if drawn(x, y) {
+                    pixels[(y * w + x) * 4..][..4].copy_from_slice(&[200, 150, 120, 255]);
+                }
+            }
+        }
+        crate::split::Art { width: w, height: h, pixels }
+    };
+    let playback = Playback::read(&manifest_with(
+        vec![layer("legwear-L", "legwear", Some("L"), None, [110.0, 200.0, 40.0, 200.0]), layer("footwear-L", "footwear", Some("L"), None, [115.0, 375.0, 30.0, 25.0]), layer("handwear-L", "handwear", Some("L"), None, [90.0, 100.0, 20.0, 100.0])],
+        json!({}),
+    ))
+    .unwrap();
+    let points = |p: &[f32]| p.chunks(2).map(|c| [c[0], c[1]]).collect::<Vec<[f32; 2]>>();
+    let leg_rest = points(&[115.0, 200.0, 135.0, 210.0, 150.0, 260.0, 140.0, 330.0, 128.0, 395.0, 152.0, 395.0]);
+    let leg_art = art(40, 100, &|x, y| (x >= 10 + y / 20 && x < 30 - y / 25) || (y < 15 && (34..37).contains(&x)));
+    let leg = Column::bind(&playback.layers[0], &Limb::read(&playback.layers[0], Some(&leg_art)).hemmed(Some(250.0)), &leg_rest, Some((200.0, 400.0))).unwrap();
+    let shoe_rest = points(&[120.0, 380.0, 130.0, 395.0, 140.0, 399.0]);
+    let shoe_art = art(30, 25, &|x, _| x > 3 && x < 27);
+    let shoe = Column::bind(&playback.layers[1], &Limb::read(&playback.layers[1], Some(&shoe_art)), &shoe_rest, Some((200.0, 400.0))).unwrap();
+    let arm_rest = points(&[95.0, 110.0, 100.0, 150.0, 104.0, 190.0]);
+    let arm_art = art(20, 100, &|x, _| x > 2 && x < 17);
+    let arm = Column::bind(&playback.layers[2], &Limb::read(&playback.layers[2], Some(&arm_art)).behind(), &arm_rest, Some((200.0, 400.0))).unwrap();
+    assert!(arm.whole);
+    let rotation = Rotation::of(0.35);
+    for (name, column, rest) in [("leg", &leg, &leg_rest), ("shoe", &shoe, &shoe_rest), ("arm", &arm, &arm_rest)] {
+        for (v, r) in rest.iter().enumerate() {
+            near(column.offset_x(r[0] as f64, v, &torso, &rotation, 0.9), &oracle[name]["offsets"][v], &format!("{name} {v}"));
+        }
+    }
+    for (v, _) in leg_rest.iter().enumerate() {
+        near(leg.trunk_share(v), &oracle["leg"]["trunk"][v], &format!("leg trunk {v}"));
+    }
+    for (k, x) in [100.0, 120.0, 160.0].into_iter().enumerate() {
+        for (j, behind) in [None, Some(101.0), Some(199.0)].into_iter().enumerate() {
+            near(crate::torso::figure_sleeve_offset_x(x, 7.0, &torso, &rotation, 0.9, 0.8, behind), &oracle["sleeve"][k][j], &format!("sleeve {x} {behind:?}"));
+        }
+    }
+    for (k, x) in [100.0, 140.0, 205.0, 215.0].into_iter().enumerate() {
+        near(crate::torso::offset_by([x, 0.0], &torso, &rotation, 0.9, None, 1.0), &oracle["cylinder"][k], &format!("cylinder {x}"));
+    }
+}
+
+/// A leg under a skirt hands its top over to its own column by the skirt's hem; under trousers'
+/// seat (the same drawing as the leg) slowly, down to a third of the way: as `myriad-figure`
+/// reads them off the drawing (`legHem`, `pairHem`; `fixtures/figure-oracle.json`).
+#[test]
+fn a_legs_top_hands_over_by_its_skirts_hem_and_slowly_under_its_seat_as_on_the_web() {
+    use crate::columns::Column;
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap();
+    let skin = [230u8, 190, 170];
+    for (case, cover) in [("skirt", [180u8, 40, 60]), ("seat", skin)] {
+        // The atlas: the two legs (40 × 100 each) and what covers them (100 × 100), side by side.
+        let (width, height) = (180usize, 100usize);
+        let mut rgba = vec![0u8; width * height * 4];
+        for y in 0..height {
+            for x in 0..width {
+                let colour = match x {
+                    4..36 | 44..76 => Some(skin),
+                    80.. if y < 70 => Some(cover),
+                    _ => None,
+                };
+                if let Some([r, g, b]) = colour {
+                    rgba[(y * width + x) * 4..][..4].copy_from_slice(&[r, g, b, 255]);
+                }
+            }
+        }
+        let piece = |name: &str, role: &str, rect: [f32; 4], at: f32, w: f32, z: f32| {
+            json!({"name": name, "role": role, "group": "body", "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": z,
+                   "atlas": {"x": at / 180.0, "y": 0, "w": w / 180.0, "h": 1}})
+        };
+        let anchors = json!({"bodyPivot": {"x": 150, "y": 200}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 400, "faceScale": 1,
+                             "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+        let layers = vec![
+            piece("legwear-L", "legwear", [110.0, 200.0, 40.0, 200.0], 0.0, 40.0, 1.0),
+            piece("legwear-R", "legwear", [152.0, 200.0, 40.0, 200.0], 40.0, 40.0, 1.0),
+            piece("bottomwear", "bottomwear", [100.0, 180.0, 100.0, 100.0], 80.0, 100.0, 2.0),
+        ];
+        let playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
+        let limbs = crate::columns::read(&playback, width, height, &rgba);
+        let (_, limb) = limbs.iter().find(|(i, _)| *i == 0).unwrap();
+        let points: Vec<[f32; 2]> = (0..21).map(|i| [130.0, 200.0 + i as f32 * 10.0]).collect();
+        let column = Column::bind(&playback.layers[0], limb, &points, Some((200.0, 400.0))).unwrap();
+        for v in 0..points.len() {
+            let expected = oracle[case][v].as_f64().unwrap();
+            assert!((column.trunk_share(v) - expected).abs() < 1e-5, "{case} {v}: {} against {expected}", column.trunk_share(v));
+        }
+    }
+}
+
+/// Laces drawn on a standing figure's shoe in a layer of their own, held on the shoe, stand with
+/// the shoe's own bones and turn as its column does under them (`standOnLimb`): where they lie on
+/// it they go as the shoe does there, not sliding on it as their own box would have them.
+#[test]
+fn laces_on_a_standing_figures_shoe_turn_with_the_shoe_under_them() {
+    use crate::figure::Body;
+    let piece = |name: &str, role: &str, side: Option<&str>, rect: [f32; 4]| {
+        json!({"name": name, "role": role, "group": "body", "side": side, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": 1,
+               "atlas": {"x": 0, "y": 0, "w": 1.0, "h": 1.0}})
+    };
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let layers = vec![
+        layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
+        piece("legwear-L", "legwear", Some("L"), [110.0, 180.0, 35.0, 200.0]),
+        piece("footwear-L", "footwear", Some("L"), [100.0, 350.0, 60.0, 40.0]),
+        piece("laces", "objects", None, [105.0, 355.0, 30.0, 20.0]),
+    ];
+    let mut playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
+    let rgba = [255u8; 4].repeat(64 * 64);
+    playback.limbs = crate::columns::read(&playback, 64, 64, &rgba);
+    assert!(playback.limbs.iter().any(|(i, _)| *i == 2), "the shoe is read as a limb");
+    let mesh = Mesh::build(&playback).unwrap();
+    let laces = mesh.ranges[3].clone().unwrap();
+    let shoe = mesh.ranges[2].clone().unwrap();
+    let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
+    let turning = crate::figure::Turning { torso: Some(&torso), yaw: 0.4, neck_bottom: 100.0, chest_y: 140.0 };
+    let turned = |ride: bool| {
+        let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+        if ride {
+            assert!(body.ride(3, 2, &playback.layers, &playback.limbs, &mesh.rest[laces.clone()]));
+        }
+        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+        let mut out = mesh.rest.clone();
+        body.carry(&mesh.ranges, &mesh.rest, &mut out, &turning);
+        // How far each lace point is from where the shoe's nearest point has gone with it.
+        laces
+            .clone()
+            .map(|i| {
+                let r = mesh.rest[i];
+                let near = shoe.clone().min_by(|&a, &b| {
+                    let d = |j: usize| (mesh.rest[j][0] - r[0]).hypot(mesh.rest[j][1] - r[1]);
+                    d(a).total_cmp(&d(b))
+                });
+                let j = near.unwrap();
+                let (dl, ds) = ([out[i][0] - r[0], out[i][1] - r[1]], [out[j][0] - mesh.rest[j][0], out[j][1] - mesh.rest[j][1]]);
+                (dl[0] - ds[0]).hypot(dl[1] - ds[1])
+            })
+            .fold(0f32, f32::max)
+    };
+    let (apart, with) = (turned(false), turned(true));
+    // (Against the shoe's nearest vertex, a cell of its grid away, not the shoe at that very point.)
+    assert!(with < 3.0 && with * 5.0 < apart, "standing with the shoe: {with}; on its own box: {apart}");
+}
+
+/// Twin tails swing looser than hair from the crown: the figure's own cases
+/// (`hairPhysics.test.ts`, myriad-figure dde13fa).
+#[test]
+fn a_pair_of_twin_tails_swings_looser_and_nothing_else_does() {
+    use crate::hair::rear_strand_characters;
+    use crate::package::{Span, Strand};
+    let face: Span = serde_json::from_value(json!({"x0": 350, "x1": 710, "y0": 215, "y1": 600})).unwrap();
+    let strand = |x: f64, root_y: f64| Strand { x, root_y, tip_y: root_y + 300.0 };
+    let crown = [strand(366.0, 177.0), strand(492.0, 79.0), strand(876.0, 248.0)];
+    let tails = [strand(243.0, 444.0), strand(999.0, 420.0)];
+    let tuned = rear_strand_characters(&[tails[0], crown[0], crown[1], crown[2], tails[1]], &face);
+    for tail in [tuned[0], tuned[4]] {
+        let (frequency, damping) = tail.expect("a twin tail");
+        assert!(damping < 0.5 && frequency < 1.0);
+    }
+    assert_eq!(&tuned[1..4], &[None, None, None]);
+    // One side alone is a braid.
+    assert_eq!(rear_strand_characters(&[tails[0], crown[0], crown[1], crown[2]], &face), vec![None; 4]);
+    // Rooted below the chin: hair spreading out, not tails.
+    assert_eq!(rear_strand_characters(&[strand(59.0, 841.0), crown[0], crown[1], crown[2], strand(1086.0, 900.0)], &face), vec![None; 5]);
+    // Rooted at heights too far apart to be a pair.
+    assert_eq!(rear_strand_characters(&[strand(120.0, 380.0), strand(963.0, 588.0)], &face), vec![None; 2]);
+}
+
+/// The stage alone, given `driver` each frame (no driving of its own): every frame's pose and
+/// positions at 60 frames a second up to `seconds`.
+fn staged(playback: &Playback, atlas: Option<&Atlas>, driver: &Driver, seconds: f64) -> (Pose, Vec<[f32; 2]>) {
+    let mesh = Mesh::build(playback).unwrap();
+    let mut stage = Stage::new(playback, &mesh, atlas);
+    let (mut t, mut last) = (0.0, None::<f64>);
+    loop {
+        let elapsed = last.map_or(0.0, |l| t - l);
+        last = Some(t);
+        let frame = StageFrame {
+            t,
+            elapsed,
+            driver,
+            followed: driver,
+            target: driver,
+            authority: &Driver::default(),
+            jaw_boost: 0.0,
+            stickers: &Stickers::default(),
+            head_offset: 0.0,
+            spinner: 0.0,
+            sticker_mouth_share: 1.0,
+            idle: true,
+            breathing: true,
+        };
+        let pose = stage.step(playback, &mesh, &frame);
+        if t >= seconds {
+            return (pose, stage.positions().to_vec());
+        }
+        t = (t + 1.0 / 60.0).min(seconds);
+    }
+}
+
+/// What the stage draws with, one test at a time (two devices at once can stop dead in some
+/// drivers' own locks).
+fn gpu() -> Option<(std::sync::MutexGuard<'static, ()>, wgpu::Device, wgpu::Queue)> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let instance = if cfg!(windows) {
+        wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::DX12, ..wgpu::InstanceDescriptor::new_without_display_handle() })
+    } else {
+        wgpu::Instance::default()
+    };
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: Renderer::limits(&adapter), ..Default::default() })).ok()?;
+    Some((guard, device, queue))
+}
+
+#[test]
+fn the_stage_given_a_driver_settles_her_where_it_says() {
+    let playback = sample();
+    let mut driver = Driver::default();
+    driver[Key::angleX] = 0.6;
+    driver[Key::eyeOpenL] = 1.0;
+    driver[Key::eyeOpenR] = 1.0;
+    let (still, rest) = staged(&playback, None, &Driver::default(), 1.0);
+    let (turned, moved) = staged(&playback, None, &driver, 1.0);
+    assert_eq!(still.layers.len(), playback.layers.len());
+    assert_eq!(rest.len(), moved.len());
+    // Her head turned, her face's vertices are not where they rest.
+    assert!(rest.iter().zip(&moved).any(|(a, b)| (a[0] - b[0]).abs() > 1.0), "{:?}", turned.bend);
+}
+
+/// Draws a one-layer rig off screen from the stage and reads the pixels back, where this machine
+/// has a GPU (where it has none, says so and passes).
+#[test]
+fn the_stage_is_drawn_premultiplied_and_centred() {
+    let Some((_one_at_a_time, device, queue)) = gpu() else {
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    let playback = Playback::read(&manifest(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])])).unwrap();
+    let rig = Rig { playback, atlas: Atlas::decode(&png_bytes(4, 4, [0, 255, 0, 255])).unwrap() };
+    let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(&rig.playback).unwrap()).unwrap();
+    let (w, h) = (64u32, 32u32);
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: ATLAS_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let (pose, positions) = staged(&rig.playback, None, &Driver::default(), 0.0);
+    renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, &positions);
+    let row = (w * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        target.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let data = buffer.slice(..).get_mapped_range().unwrap();
+    let at = |x: u32, y: u32| data[(y * row + x * 4) as usize..][..4].to_vec();
+    // 3:4 in 64×32 is 24 px wide, centred: transparent at the sides, green in the middle.
+    assert_eq!(at(32, 16), [0, 255, 0, 255]);
+    assert_eq!(at(2, 16), [0, 0, 0, 0]);
+    assert_eq!(at(61, 16), [0, 0, 0, 0]);
+}
