@@ -517,7 +517,10 @@ export class Arm3DView {
     const wrist = arm3DWristMesh(d, pose, frame.hanging)
     const n = hand.pos.length / 3
     const fits = bound.handPic.length === n * 2
-    const wristFits = bound.wristPic.length === wrist.pos.length / 3 * 2 && bound.wristHangPic.length === bound.wristPic.length
+    // Each picture of the wrist as far as it was made for this wrist: a forearm modelled bare raised but not hanging
+    // (or the other way) has a wrist of other rings in each, and the one that fits is still the drawn skin.
+    const wristFits = bound.wristPic.length === wrist.pos.length / 3 * 2
+    const wristHangs = bound.wristHangPic.length === wrist.pos.length / 3 * 2
     const hangs = fits && bound.handHangPic?.length === n * 2
     gl.useProgram(p.program)
     setArm3DPlacing(p, frame, px)
@@ -557,7 +560,7 @@ export class Arm3DView {
     p.set1f('uAlpha', 1)
     // The drawings line a hand thinly, in a warm shade of the skin: a full dark line makes each finger a tube.
     const skinLine = line.map((c, i) => c * 0.35 + d.shade[i] / 255 * 0.55)
-    sendPart(own.wrist, wrist, wristFits ? bound.wristPic : null, wristFits ? bound.wristWt : null, wristFits ? bound.wristHangPic : null, wristFits ? bound.wristHangWt : null)
+    sendPart(own.wrist, wrist, wristFits ? bound.wristPic : null, wristFits ? bound.wristWt : null, wristHangs ? bound.wristHangPic : null, wristHangs ? bound.wristHangWt : null)
     sendPart(own.hand, hand, fits ? bound.handPic : null, fits ? bound.handWt : null, hangs ? bound.handHangPic! : null, hangs ? bound.handHangWt! : null)
     gl.enable(gl.CULL_FACE)
     gl.cullFace(gl.FRONT)

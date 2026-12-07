@@ -19,7 +19,7 @@ export interface Arm3DShape extends Omit<Anime25DArmModel, 'rest' | 'raised' | '
 
 /** Pose space over which a figure's drawn hand turns into the gesture's. */
 const HAND_TURNS = [0.25, 0.7] as const
-/** A figure's raise: how far the forearm runs ahead of the upper arm, and the upper arm behind. */
+/** A raise: how far the forearm runs ahead of the upper arm (a figure's and a bust's), and the upper arm behind (a figure's). */
 const RISE_LEAD = 1.7
 const RISE_LAG = 1.5
 /** Held waving, how far a figure's elbow stands out from where the picture drew it (radians), and the forearm with it. */
@@ -47,6 +47,12 @@ const FIGURE_FALL_LEAD = 0.8
  */
 const HOLD_DRIFT = 0.018
 const HOLD_WRIST = 0.014
+
+/**
+ * A bust's forearm comes up before the body less far in across it than it goes down (in, toward the viewer): as far
+ * in, a hand raised to wave slid across the chest; straighter at the viewer, the sleeve's end showed as a ring.
+ */
+const RISE_WAY = [0.6, 0.8] as const
 
 export interface Arm3DPose { s: V3; e: V3; w: V3; hand: V3[] }
 
@@ -408,7 +414,10 @@ export class Arm3DMotion {
     // not level across the picture.
     const elbowFirst = this.figure && this.out !== 0
     const du = way((i) => this.dirsU[i], elbowFirst ? u ** RISE_LAG : u)
-    const df = elbowFirst ? this.before(this.dirsF[0], this.dirsF[1], 1 - (1 - u) ** RISE_LEAD) : way((i) => this.dirsF[i], u)
+    // A bust's forearm comes up before the body, as it goes down, and ahead of the upper arm: hanging and raised all but
+    // opposite, the turn between them took it out past the picture's edge, the hand rising alone from the side before
+    // its arm; and ahead, it points at the viewer (its sleeve's end a ring) while still below the picture's foot.
+    const df = elbowFirst ? this.before(this.dirsF[0], this.dirsF[1], 1 - (1 - u) ** RISE_LEAD) : this.figure ? way((i) => this.dirsF[i], u) : this.way(this.dirsF[0], this.dirsF[1], 1 - (1 - u) ** RISE_LEAD, RISE_WAY)
     // A figure's drawn hand first goes up as drawn, carried by the forearm (it wears the portrait's picture
     // there), and turns into the gesture's only on the way.
     const h = this.figure ? smoothstep(HAND_TURNS[0], HAND_TURNS[1], u) : u
@@ -434,14 +443,15 @@ export class Arm3DMotion {
   }
 
   /**
-   * One end's direction to the other's through in front of the body, the way a hand is lowered (the
-   * shortest turn from a raised forearm to a hanging one could take it through the body).
+   * One end's direction to the other's through in front of the body, the way a hand is lowered and a bust's raised
+   * (the shortest turn between a raised forearm and a hanging one could take it through the body, or out of the
+   * picture). `[inward, forward]`: how far it leans in across the body and toward the viewer on the way.
    */
-  private way(a: V3, b: V3, f: number): V3 {
+  private way(a: V3, b: V3, f: number, [inward, forward]: readonly [number, number] = [0.85, 1]): V3 {
     // A bust's: before the body and a little in across it. Straight at the viewer, a forearm passing there showed its
     // sleeve end on, a round disc, for a frame or two; out from the body, a hand lowered from a wave left the picture.
     const far = (1 - (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) / 2
-    const m = norm(add(add(a, b), mul([this.figure ? 0 : -this.away * 0.85, 0, 1], 1.2 * far)))
+    const m = norm(add(add(a, b), mul([this.figure ? 0 : -this.away * inward, 0, forward], 1.2 * far)))
     return slerp(slerp(a, m, f), slerp(m, b, f), f)
   }
 
