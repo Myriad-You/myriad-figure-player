@@ -53,11 +53,12 @@ test('a light is held to its ranges and its colours to 0…1, and never throws',
   assert.doesNotThrow(() => resolveFigureLight('dusk' as unknown as FigureLight))
 })
 
-test('every preset is on and restrained', () => {
+test('every preset is on, plain to see, and short of washing the figure out', () => {
   for (const [name, preset] of Object.entries(FIGURE_LIGHT_PRESETS)) {
     const light = resolveFigureLight(preset)
     assert.ok(!figureLightIsOff(light), name)
-    assert.ok(light.rimStrength <= 0.5 && light.glowStrength <= 0.2 && light.gradeAmount <= 0.1, name)
+    assert.ok(light.rimStrength >= 0.5 && light.glowStrength >= 0.2, name)
+    assert.ok(light.rimStrength <= 0.85 && light.glowStrength <= 0.35 && light.gradeAmount <= 0.35, name)
   }
 })
 

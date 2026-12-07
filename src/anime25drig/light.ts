@@ -75,32 +75,32 @@ export interface ResolvedFigureLight {
 
 export const FIGURE_LIGHT_DEFAULT_ANGLE = 135
 const WARM_WHITE: FigureLightColor = [1, 0.96, 0.9]
-const GOLD: FigureLightColor = [1, 0.8, 0.58]
-const VIOLET: FigureLightColor = [0.78, 0.72, 1]
+const GOLD: FigureLightColor = [1, 0.75, 0.4]
+const VIOLET: FigureLightColor = [0.72, 0.58, 1]
 
 /**
- * Lights a direction can pick from: restrained, the outline lit from the upper left. `atmosphere` is the same with
+ * Lights a direction can pick from: plain to see on a card, the outline lit from the upper left, the face itself untouched. `atmosphere` is the same with
  * lights and motes behind her.
  */
 export const FIGURE_LIGHT_PRESETS = {
   backlight: {
-    rim: { strength: 0.45, width: 0.004, wrap: 0.15, color: WARM_WHITE },
-    glow: { strength: 0.09, radius: 0.02, color: WARM_WHITE },
+    rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
+    glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
   },
   warm: {
-    rim: { strength: 0.45, width: 0.004, wrap: 0.15, color: [1, 0.93, 0.84] },
-    glow: { strength: 0.09, radius: 0.02, color: [1, 0.9, 0.78] },
-    grade: { amount: 0.1, color: [1, 0.9, 0.76] },
+    rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [1, 0.9, 0.75] },
+    glow: { strength: 0.3, radius: 0.03, color: [1, 0.85, 0.65] },
+    grade: { amount: 0.3, color: [1, 0.9, 0.76] },
   },
   cool: {
-    rim: { strength: 0.45, width: 0.004, wrap: 0.15, color: [0.9, 0.95, 1] },
-    glow: { strength: 0.09, radius: 0.02, color: [0.82, 0.9, 1] },
-    grade: { amount: 0.1, color: [0.8, 0.88, 1] },
+    rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [0.8, 0.9, 1] },
+    glow: { strength: 0.3, radius: 0.03, color: [0.7, 0.85, 1] },
+    grade: { amount: 0.3, color: [0.8, 0.88, 1] },
   },
   atmosphere: {
-    rim: { strength: 0.45, width: 0.004, wrap: 0.15, color: WARM_WHITE },
-    glow: { strength: 0.09, radius: 0.02, color: WARM_WHITE },
-    atmosphere: { bokeh: 0.6, dust: 0.5, color: GOLD, accent: VIOLET, seed: 1 },
+    rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
+    glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
+    atmosphere: { bokeh: 0.8, dust: 0.8, color: GOLD, accent: VIOLET, seed: 1 },
   },
 } as const satisfies Record<string, FigureLight>
 
@@ -210,7 +210,10 @@ export function easeFigureLight(current: ResolvedFigureLight, target: Readonly<R
 
 /** How many out-of-focus lights and motes the atmosphere has. */
 export const FIGURE_BOKEH_COUNT = 6
-export const FIGURE_DUST_COUNT = 10
+export const FIGURE_DUST_COUNT = 24
+/** The most a light or a mote covers at its centre, at full strength and brightness. */
+export const FIGURE_BOKEH_PEAK = 0.7
+export const FIGURE_DUST_PEAK = 1
 
 /**
  * One light or mote at a moment: its centre (x, y) as a share of the canvas width and height, its radius as a share
@@ -247,7 +250,7 @@ function wrapPast(value: number, margin: number): number {
  * The atmosphere at `time` seconds: FIGURE_BOKEH_COUNT lights, then FIGURE_DUST_COUNT motes. Each drifts slowly up
  * and sideways, wrapping round the canvas once wholly past its edge (across, for a canvas up to twice as tall as wide),
  * and breathes. The lights keep to the sides and the
- * upper part, where the figure covers least; one or two are bright, the rest faint. Drawn behind the figure, so nothing
+ * upper part, where the figure covers least; a few are bright, the rest fainter. Drawn behind the figure, so nothing
  * of it lies over her.
  */
 export function figureAtmosphere(seed: number, time: number): { bokeh: FigureAtmosphereSpot[], dust: FigureAtmosphereSpot[] } {
@@ -261,7 +264,7 @@ export function figureAtmosphere(seed: number, time: number): { bokeh: FigureAtm
     const sway = random() * Math.PI * 2
     const breath = 0.05 + random() * 0.07
     const radius = 0.04 + random() * 0.06
-    const bright = 0.15 + 0.85 * random() ** 3
+    const bright = 0.3 + 0.7 * random() ** 2
     const hue = random()
     bokeh.push({
       x: wrapPast(side + 0.015 * Math.sin(t * 0.11 + sway), 2 * radius),
@@ -278,7 +281,7 @@ export function figureAtmosphere(seed: number, time: number): { bokeh: FigureAtm
     const rise = 0.008 + random() * 0.012
     const sway = random() * Math.PI * 2
     const twinkle = 0.15 + random() * 0.35
-    const radius = 0.002 + random() * 0.002
+    const radius = 0.0025 + random() * 0.0025
     const hue = random()
     dust.push({
       x: wrapPast(x + 0.02 * Math.sin(t * 0.23 + sway), 2 * radius),
@@ -372,11 +375,11 @@ export function figureAtmosphereBehind(
   if (light.bokeh > 0) {
     for (const spot of atmosphere.bokeh) {
       const d = distance(spot)
-      over(spot, spot.alpha * light.bokeh * 0.22 * (1 - smooth(0.35, 1, d)) * (0.85 + 0.15 * smooth(0.55, 0.95, d)))
+      over(spot, spot.alpha * light.bokeh * FIGURE_BOKEH_PEAK * (1 - smooth(0.35, 1, d)) * (0.85 + 0.15 * smooth(0.55, 0.95, d)))
     }
   }
   if (light.dust > 0) {
-    for (const spot of atmosphere.dust) over(spot, spot.alpha * light.dust * 0.8 * (1 - smooth(0, 1, distance(spot))))
+    for (const spot of atmosphere.dust) over(spot, spot.alpha * light.dust * FIGURE_DUST_PEAK * (1 - smooth(0, 1, distance(spot))))
   }
   return out
 }

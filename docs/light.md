@@ -23,8 +23,8 @@ Every part is optional. A part left out, or at strength 0, is not drawn.
 | `grade.color` | each 0…1 | [1, 1, 1] | |
 | `atmosphere.bokeh` | 0…1 | 0 | Out-of-focus lights behind the figure. |
 | `atmosphere.dust` | 0…1 | 0 | Drifting motes behind the figure. |
-| `atmosphere.color` | each 0…1 | [1, 0.8, 0.58] | One end of the lights' and motes' colours. |
-| `atmosphere.accent` | each 0…1 | [0.78, 0.72, 1] | The other end; each light and mote lies somewhere between the two. |
+| `atmosphere.color` | each 0…1 | [1, 0.75, 0.4] | One end of the lights' and motes' colours. |
+| `atmosphere.accent` | each 0…1 | [0.72, 0.58, 1] | The other end; each light and mote lies somewhere between the two. |
 | `atmosphere.seed` | −2³¹…2³¹−1, truncated toward 0 | 1 | Which layout. |
 
 Colours are as the canvas holds them (sRGB, not linear).
@@ -35,8 +35,9 @@ anything that is not an object, resolves to all off. The angle becomes the unit 
 `towardX = cos(angle)`, `towardY = −sin(angle)`, each exactly 0 when its magnitude is below 1e−12. Resolving never
 fails.
 
-**Presets** (`FIGURE_LIGHT_PRESETS`): `backlight`, `warm`, `cool` and `atmosphere`. They are restrained on purpose: the
-rim at 0.45 with little wrap (0.15), the glow at 0.09, a grade of at most 0.1. A direction picks among them; a host
+**Presets** (`FIGURE_LIGHT_PRESETS`): `backlight`, `warm`, `cool` and `atmosphere`. They are meant to be seen at the size of
+a card: the rim at 0.8, 0.008 wide, a little way round (wrap 0.35), the glow at 0.3 over 0.03, a grade of 0.3, the
+atmosphere at 0.8; the face itself, away from the outline, changes only by the grade. A direction picks among them; a host
 may pass its own.
 
 ## 2. Easing
@@ -60,14 +61,14 @@ Sizes, colours and the direction are eased before the strengths of the same step
 ## 3. The atmosphere's layout (`figureAtmosphere`)
 
 The random stream is mulberry32 seeded with the seed (`figureLightRandom`). For `time` seconds (the time of the frame
-drawn: the stage's, or a shown pose's), 6 lights and then 10 motes, each drawing its numbers from the stream in this
+drawn: the stage's, or a shown pose's), 6 lights and then 24 motes, each drawing its numbers from the stream in this
 order:
 
 - Light: `pick` (left side if below 0.5), `across` (×0.3, and +0.7 on the right side), `height` (×0.55), `drift`
-  (0.003 + ×0.004), `sway` (×2π), `breath` (0.05 + ×0.07), `radius` (0.04 + ×0.06), `bright` (0.15 + 0.85·u³ for
+  (0.003 + ×0.004), `sway` (×2π), `breath` (0.05 + ×0.07), `radius` (0.04 + ×0.06), `bright` (0.3 + 0.7·u² for
   the draw u), `hue`. x = wrapPast(across + 0.015·sin(0.11·time + sway), 2·radius), y = wrapPast(height − time·drift,
   radius), alpha = bright·(0.75 + 0.25·sin(2π·breath·time + sway)).
-- Mote: `x0`, `y0`, `rise` (0.008 + ×0.012), `sway` (×2π), `twinkle` (0.15 + ×0.35), `radius` (0.002 + ×0.002),
+- Mote: `x0`, `y0`, `rise` (0.008 + ×0.012), `sway` (×2π), `twinkle` (0.15 + ×0.35), `radius` (0.0025 + ×0.0025),
   `hue`. x = wrapPast(x0 + 0.02·sin(0.23·time + sway), 2·radius), y = wrapPast(y0 − time·rise, radius), alpha =
   0.5 + 0.5·sin(2π·twinkle·time + sway).
 
@@ -80,8 +81,8 @@ Each pixel's atmosphere (`figureAtmosphereBehind`), premultiplied, starts clear 
 distance from the pixel over its radius (both in pixels), `smoothstep` as in GLSL, and each spot's colour
 `c = mix(atmosphere.color, atmosphere.accent, hue)`, each spot of coverage `s` is laid over it in turn:
 `rgb = c·s + rgb·(1 − s)`, `a = s + a·(1 − s)`. While `bokeh` > 0, each light in order, with
-`s = alpha·bokeh·0.22·(1 − smoothstep(0.35, 1, d))·(0.85 + 0.15·smoothstep(0.55, 0.95, d))`; then while `dust` > 0,
-each mote in order, with `s = alpha·dust·0.8·(1 − smoothstep(0, 1, d))`.
+`s = alpha·bokeh·0.7·(1 − smoothstep(0.35, 1, d))·(0.85 + 0.15·smoothstep(0.55, 0.95, d))`; then while `dust` > 0,
+each mote in order, with `s = alpha·dust·(1 − smoothstep(0, 1, d))`.
 
 ## 4. The lit pixel (`figureLightPixel`)
 
@@ -131,7 +132,8 @@ shader that fails to link leaves the figure unlit; a copy that cannot be made le
 changes.
 
 Measured on an Apple M4 (Chrome, canvas 1073×1430): about 0.03 ms of CPU a frame for a rim and glow, 0.09 ms with the
-atmosphere; about 1 ms more GPU time a frame for a rim and glow, 1.2 ms with the atmosphere (timer queries, noisy).
+atmosphere; about 1 ms more GPU time a frame for a rim and glow, about 2.3 ms with the atmosphere's 30 spots (timer
+queries and synchronised frames, noisy).
 
 ## 6. Ports
 
