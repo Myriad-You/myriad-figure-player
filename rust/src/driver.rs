@@ -121,54 +121,6 @@ impl IndexMut<Key> for Driver {
     }
 }
 
-/// Where an offset on her pose comes from, in the order they go into it
-/// (`RigDriverComposition.composedPose`): her looks, her clips, her thinking, her breath, her
-/// cues, her sticker faces and her voice's beats, then her cues' and beats' extra head and brow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    Ambient,
-    Random,
-    Thinking,
-    Breath,
-    Performance,
-    Stylized,
-    CoSpeech,
-    PerformanceLift,
-    CoSpeechLift,
-}
-
-/// What moves her head, body, arms, gaze and brow this frame, gathered from every source before
-/// it goes onto her once (`RigDriverComposition.composedPose`'s scratch, `RigPoseKey`): what one
-/// source brings adds up, and each source's goes on after the last's eased toward the end of
-/// its range (`accumulate`).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct PoseSum([[f32; 9]; 9]);
-
-impl PoseSum {
-    const KEYS: [Key; 9] = [Key::angleX, Key::angleY, Key::angleZ, Key::body, Key::armY, Key::armPos, Key::eyeX, Key::eyeY, Key::brow];
-
-    /// Adds `value` from `source` on `key` if it is one of her pose's; false for any other.
-    pub fn add(&mut self, source: Source, key: Key, value: f32) -> bool {
-        let Some(i) = Self::KEYS.iter().position(|k| *k == key) else { return false };
-        if value.is_finite() {
-            self.0[source as usize][i] += value;
-        }
-        true
-    }
-
-    /// Every source's offset on `key`, one after another; none off her pose.
-    pub fn get(&self, key: Key) -> f32 {
-        Self::KEYS.iter().position(|k| *k == key).map_or(0.0, |i| self.0.iter().fold(0.0, |sum, layer| mix(sum, layer[i], -1.0, 1.0, 0.0)))
-    }
-
-    /// The whole offset onto `target`, once.
-    pub fn onto(&self, target: &mut Driver) {
-        for key in Self::KEYS {
-            target.mix(key, self.get(key));
-        }
-    }
-}
-
 impl Driver {
     /// Adds `offset` to `key` the way the Mac mixes (`RigDriverMath.mix`): back toward neutral
     /// freely, then linearly to 80% of the way to the bound, then ever more softly.

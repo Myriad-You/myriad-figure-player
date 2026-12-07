@@ -168,6 +168,49 @@ pub struct StageFrame<'a> {
     pub breathing: bool,
 }
 
+/// Nothing of her body directed: each control at rest, its weight none.
+static NO_DIRECTION: std::sync::LazyLock<Driver> = std::sync::LazyLock::new(Driver::default);
+/// Her sticker faces as a driving with none of them leaves them.
+static STILL_STICKERS: Stickers = Stickers {
+    anger_mark_offset_y: 0.0,
+    anger_mark_rotation: 0.0,
+    anger_mark_scale: 0.0,
+    lovestruck_face_scale: 0.0,
+    lovestruck_drool_offset_y: 0.0,
+    lovestruck_heart_scale: 0.0,
+    maniac: 0.0,
+    silly_eye_scale: 0.0,
+    silly_iris_offset: [[0.0; 2]; 2],
+    silly_mouth_open: 0.0,
+    maniac_upper_mouth_pulse: 0.0,
+    sweat_offset: [0.0; 2],
+    sweat_rotation: 0.0,
+    sweat_scale: 0.0,
+};
+
+impl<'a> StageFrame<'a> {
+    /// A frame that draws `driver` as it is: followed, aimed and drawn the same, nothing directed,
+    /// her jaw as her mouth asks, her sticker faces still, no thinking sticker, her own silly mouth
+    /// drawn, idle and breathing. Set the other fields on it as a driving has them.
+    pub fn new(t: f64, elapsed: f64, driver: &'a Driver) -> StageFrame<'a> {
+        StageFrame {
+            t,
+            elapsed,
+            driver,
+            followed: driver,
+            target: driver,
+            authority: &NO_DIRECTION,
+            jaw_boost: 0.0,
+            stickers: &STILL_STICKERS,
+            head_offset: 0.0,
+            spinner: 0.0,
+            sticker_mouth_share: 1.0,
+            idle: true,
+            breathing: true,
+        }
+    }
+}
+
 /// Her figure on the stage: everything of her that is drawn, and moves as it is carried.
 #[derive(Debug, Clone)]
 pub struct Stage {

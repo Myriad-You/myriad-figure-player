@@ -97,8 +97,6 @@ const GAZE_CHANCE: f32 = 0.75;
 const GAZE_MOVING: f64 = 0.6;
 const GAZE_ARRIVED: f64 = 0.25;
 const GAZE_REST: f64 = 0.9;
-/// How often a full stop's pause takes a blink (`pauseBlinkChance`).
-pub const PAUSE_BLINK: f32 = 0.6;
 
 impl GazeBlink {
     /// Whether this look should start a blink now; `random` is drawn only once a long look is decided.

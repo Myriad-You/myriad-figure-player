@@ -1407,22 +1407,6 @@ fn her_jaw_drops_by_her_open_mouths_outlines_as_measured_else_by_their_layers() 
 }
 
 #[test]
-fn what_each_source_brings_her_pose_goes_on_after_the_last_eased_toward_the_end_of_its_range() {
-    use crate::driver::{PoseSum, Source};
-    // One source's parts add up; the next's goes on after it, eased past 0.8 of the way
-    // (`RigDriverComposition.accumulate`), so a cue's roll and its lift on top stay short of
-    // their sum.
-    let mut sum = PoseSum::default();
-    sum.add(Source::Performance, Key::angleZ, -0.5);
-    sum.add(Source::Performance, Key::angleZ, -0.3);
-    assert!((sum.get(Key::angleZ) + 0.8).abs() < 1e-6);
-    sum.add(Source::PerformanceLift, Key::angleZ, -0.15);
-    let z = sum.get(Key::angleZ);
-    assert!((z - crate::driver::mix(-0.8, -0.15, -1.0, 1.0, 0.0)).abs() < 1e-6 && z > -0.95, "{z}");
-    assert!(!sum.add(Source::Performance, Key::mouthForm, 0.2));
-}
-
-#[test]
 fn bangs_cut_into_a_side_lock_go_with_her_head_not_with_its_one_long_strand() {
     let bind = |tip: f32| {
         let mut lock = layer("front-hair-1", "front-hair", None, None, [60.0, 20.0, 220.0, 360.0]);
@@ -1874,21 +1858,7 @@ fn staged(playback: &Playback, atlas: Option<&Atlas>, driver: &Driver, seconds: 
     loop {
         let elapsed = last.map_or(0.0, |l| t - l);
         last = Some(t);
-        let frame = StageFrame {
-            t,
-            elapsed,
-            driver,
-            followed: driver,
-            target: driver,
-            authority: &Driver::default(),
-            jaw_boost: 0.0,
-            stickers: &Stickers::default(),
-            head_offset: 0.0,
-            spinner: 0.0,
-            sticker_mouth_share: 1.0,
-            idle: true,
-            breathing: true,
-        };
+        let frame = StageFrame::new(t, elapsed, driver);
         let pose = stage.step(playback, &mesh, &frame);
         if t >= seconds {
             return (pose, stage.positions().to_vec());

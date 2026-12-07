@@ -88,7 +88,7 @@ pub mod turn;
 pub mod volume;
 
 pub use attach::{Held, Hold};
-pub use blink::{GazeBlink, Idle, PAUSE_BLINK};
+pub use blink::{GazeBlink, Idle};
 pub use capability::Part;
 pub use collar::Contact;
 pub use crown::{Band, Crown};
@@ -101,14 +101,14 @@ pub use mesh::{Mesh, Vertex};
 pub use mouth::{MouthSetup, MouthTexture};
 pub use neck::{Contour, Neck};
 pub use package::{
-    ATLAS_MAX_BYTES, ATLAS_MAX_SIDE, Anchors, Atlas, Cut, Eye, EyeAnchor, Layer, Lattice, MANIFEST_MAX_BYTES, Playback, Rig, RigError, ShellProfile, Side, Strand,
-    TurnKey, premultiply,
+    ATLAS_MAX_BYTES, ATLAS_MAX_SIDE, Anchors, Atlas, Cut, Eye, EyeAnchor, Layer, Lattice, MANIFEST_MAX_BYTES, Playback, Rig, RigError, ShellProfile, Side,
+    Strand, TurnKey, premultiply,
 };
 pub use posture::Field;
 pub use render::{ATLAS_FORMAT, Renderer};
 pub use response::{Inertia, PoseResponse, respond};
 pub use shoulder::{Shoulders, Touch};
-pub use stage::{Pose, Stage, StageFrame, Sticker, jaw_spring, layers};
+pub use stage::{Pose, Stage, StageFrame, Sticker};
 pub use turn::HeadTurn;
 
 static STEADY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

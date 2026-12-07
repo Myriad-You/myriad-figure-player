@@ -5,25 +5,20 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 ## 边界
 
 - **本 crate 负责**：读包（`Rig::read`，第 7、8 版播放包，见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度）、触摸命中（`Stage::region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
+- **暂缺**：TS 版的驱动接口 `Anime25DDriving`、基础驱动 `Anime25DBasicDriving` 和把两者装在一起的 `FigurePlayer` 在 Rust 版还没有对应物；现在由调用方逐帧给出驱动值（`StageFrame`）并自己按 50 ms 子步追帧。
 - **不含**：决定她做什么的部分（心情、表演指令、说话口型、触摸反应、注视、待机生活、轻量模式、按需帧率），以及主机同步与包的内容 id 校验。这些在各 App 里。
 
 ## 用法
 
 ```rust
-use myriad_figure_player::{Driver, Mesh, Rig, Stage, StageFrame, Stickers};
+use myriad_figure_player::{Driver, Mesh, Rig, Stage, StageFrame};
 
 let rig = Rig::read(&manifest_bytes, &atlas_png)?;
 let mesh = Mesh::build(&rig.playback)?;
 let mut stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
 let driver = Driver::default(); // 由你的驱动逐帧写入
-let pose = stage.step(&rig.playback, &mesh, &StageFrame {
-    t, elapsed,
-    driver: &driver, followed: &driver, target: &driver,
-    authority: &Driver::default(),
-    jaw_boost: 0.0, stickers: &Stickers::default(), head_offset: 0.0,
-    spinner: 0.0, sticker_mouth_share: 1.0,
-    idle: true, breathing: true,
-});
+// 只给驱动值时其余取中性值；表演、贴纸脸等字段按需在其上改写
+let pose = stage.step(&rig.playback, &mesh, &StageFrame::new(t, elapsed, &driver));
 renderer.draw(&device, &queue, &view, size, &pose, stage.positions());
 ```
 

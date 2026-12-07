@@ -15,7 +15,7 @@ use crate::driver::{Driver, Key};
 use crate::package::Playback;
 
 /// `ARM_VARIANT_GESTURES`.
-pub(crate) const GESTURES: [&str; 4] = ["wave", "point", "chest", "chin"];
+pub const GESTURES: [&str; 4] = ["wave", "point", "chest", "chin"];
 /// `ARM_VARIANT_DRIVERS`: the driver that raises each gesture, each side.
 const DRIVERS: [[Key; 4]; 2] = [
     [Key::handWaveL, Key::handPointL, Key::handChestL, Key::handChinL],
