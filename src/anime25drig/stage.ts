@@ -67,6 +67,8 @@ export interface Anime25DStageShared {
 export class Anime25DStage<Measured = unknown> {
   private readonly spinnerSticker = new SpinnerSticker()
   private readonly lighting = new FigureLighting()
+  /** Counts the light atlases asked for, so one loading is dropped when another is asked for meanwhile. */
+  private lightAtlasAsked = 0
   private readonly gl: WebGL2RenderingContext
   private playback!: Anime25DPlayback
   private rigManifest: MeropeRigManifest | undefined
@@ -444,28 +446,34 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
   }
 
   /**
-   * Lights the figure (docs/light.md): a key light across the figure itself, a rim on the outline toward the light, a
-   * faint glow, a grade and an atmosphere behind her, each only as asked; null is none, as it is until asked. The light eases from the one drawn now as the
-   * stage ticks, over about a second; `immediate` takes it at once. Either is drawn with the next tick or redraw. With
-   * none asked for, nothing of it is compiled or drawn.
-   */
-  /**
    * The live package's light atlas (docs/light.md §7: its surface's normals and heights, laid out as its atlas), or
    * null for none. With one, a key light shades the figure by its surface and its parts cast shadows on one another;
    * without, the light goes by the figure's outline alone. A new package starts without one.
    */
   setLightAtlas(source: HTMLImageElement | ImageBitmap | null): void {
     if (this.disposed) return
+    this.lightAtlasAsked += 1
     this.lighting.setAtlas(this.gl, source ? createAtlasTexture(this.gl, source) : null)
   }
 
-  /** setLightAtlas from a URL; the atlas of a package swapped in meanwhile is left alone. */
+  /**
+   * setLightAtlas from a URL, for the package that is live when it is called: call it once that package is in (after
+   * loadAtlas or replaceLivePackage has resolved). It is dropped if another package is swapped in, or another light
+   * atlas asked for, before it arrives.
+   */
   async loadLightAtlas(url: string): Promise<void> {
     const texture = this.atlasTexture
+    const asked = this.lightAtlasAsked += 1
     const image = await loadImage(url)
-    if (this.atlasTexture === texture) this.setLightAtlas(image)
+    if (this.atlasTexture === texture && this.lightAtlasAsked === asked) this.setLightAtlas(image)
   }
 
+  /**
+   * Lights the figure (docs/light.md): a key light across the figure itself, a rim on the outline toward the light, a
+   * faint glow, a grade and an atmosphere behind her, each only as asked; null is none, as it is until asked. The
+   * light eases from the one drawn now as the stage ticks, over about a second; `immediate` takes it at once. Either
+   * is drawn with the next tick or redraw. With none asked for, nothing of it is compiled or drawn.
+   */
   setLight(light: FigureLight | null, options: { immediate?: boolean } = {}): void {
     this.lighting.set(light, options.immediate === true)
   }

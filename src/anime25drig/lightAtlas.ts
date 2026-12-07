@@ -128,7 +128,8 @@ export function makeFigureLightAtlas(
         const i = (y + MARGIN) * pw + x + MARGIN
         let nx = -slopeX[i]! * lean_
         let ny = -slopeY[i]! * lean_
-        const lean = Math.hypot(nx, ny)
+        // Not Math.hypot: its last bit differs between engines, and this decides a branch.
+        const lean = Math.sqrt(nx * nx + ny * ny)
         if (lean > MOST_LEAN) {
           nx *= MOST_LEAN / lean
           ny *= MOST_LEAN / lean

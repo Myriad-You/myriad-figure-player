@@ -516,6 +516,7 @@ function drawBehindFace(
     const behind = layer.behindFace ?? 0
     const opacity = layer.frameOpacity * (1 - behind)
     if (behind < 0.004 || opacity < 0.004 || !layer.vao) continue
+    if (drawingSurface && layer.ownTexture) continue
     bindLayerUniforms(gl, bindings, layer, frame)
     gl.uniform1f(bindings.opacity, opacity)
     gl.uniform1f(bindings.cut, 0)

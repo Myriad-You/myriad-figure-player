@@ -118,10 +118,12 @@ The figure is drawn as without a light. Its finished frame is then lit, pixel by
 - `place`: the pixel's centre as a share of the canvas width and height, (u, v), y down;
 - `slope`: how the frame's coverage, blurred over about `reach` = 0.022 × the canvas height (in pixels), changes
   across the pixel: (that coverage `reach` to the right − `reach` to the left, `reach` below − `reach` above);
-- `surface`, where the package has a light atlas (§7) and the figure covers the pixel: its `normal` (x, y; y down)
-  and `height` there; `ahead`, the 12 heights met toward the light, the i-th at `cast.reach` × the canvas height ×
+- `surface`, where the package has a light atlas (§7) and the figure's surface (§5) is more than 0.02 opaque at the
+  pixel: its `normal` (x, y; y down) and `height` there, each its premultiplied value over that alpha. Elsewhere in
+  the figure (a layer's thin parts, a layer with a texture of its own, a modelled arm) there is none; `ahead`, the 12 heights met toward the light, the i-th at `cast.reach` × the canvas height ×
   i / 12 pixels; and `hairAhead`, the heights at half of and all of `cast.hairReach` × the canvas height toward the
-  light (a height is 0 where there is no figure);
+  light. A height read toward the light is the surface's premultiplied blue over its alpha, as filtered (§5), and 0
+  where that alpha is 0.02 or less;
 - `toward`: the frame's coverage blurred over about the rim's width, at the point a rim's width (`rim.width` × the
   canvas height, in pixels) from the pixel toward the light;
 - `near`: the same blurred coverage at the pixel;
@@ -226,6 +228,12 @@ rectangle, role and `depth`, with no other input, so every tool makes the same o
 - `normal.xy = −slope × 0.9` (a face: × 0.25), its length held to 0.92;
   `height = min(1, clamp((depth − 0.5) / 0.8, 0, 1) × 0.85 + 0.03 × rounding)`. The rounding stays under what casts a
   shadow, so a layer never shades itself; front hair (depth 1.28) lands in the hair's heights, a face (1) in skin's.
-- Each channel is written as `floor(value × 255 + d)` with `d` a fixed hash of the texel and channel in 0…1, so
-  eight bits band less; normals as `normal × 0.5 + 0.5`.
+- Each channel is written as `floor(value × 255 + d)`, normals as `normal × 0.5 + 0.5`, so eight bits band less.
+  `d` is in 0…1, from the texel's index `i = y × width + x` in the whole atlas and the channel `c` (0, 1, 2), in
+  32-bit integer arithmetic: `h = imul(4i + c + 1, 0x9E3779B1)`, `h ^= h >>> 15`, `h = imul(h, 0x85EBCA6B)`,
+  `h ^= h >>> 13`, `d = (h as unsigned) / 2³²`.
+- A layer's rectangle in texels is its `atlas` x, y, w and h, each times the atlas's width or height and rounded to
+  the nearest integer on its own, kept inside the atlas; a layer under 2 texels either way is skipped. A `depth` that
+  is absent counts as 1. Layers are written in order, a later one over an earlier where rectangles overlap. Blurs
+  are kept in 32-bit floats; the normal's length is `sqrt(x² + y²)`.
 

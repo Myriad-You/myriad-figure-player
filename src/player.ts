@@ -49,7 +49,6 @@ export class FigurePlayer {
     this.driving.setPointer(x, y, inside)
   }
 
-  /** Lights the figure (docs/light.md); null is none. Eased toward over about a second unless `immediate`. */
   /** The light drawn now, as eased toward what was asked: every value in range, every default filled in. */
   light(): Readonly<ResolvedFigureLight> {
     return this.stage.light()
@@ -63,10 +62,12 @@ export class FigurePlayer {
     this.stage.setLightAtlas(source)
   }
 
+  /** setLightAtlas from a URL, for the package live now: call it once that package is in. */
   loadLightAtlas(url: string): Promise<void> {
     return this.stage.loadLightAtlas(url)
   }
 
+  /** Lights the figure (docs/light.md); null is none. Eased toward over about a second unless `immediate`. */
   setLight(light: FigureLight | null, options?: { immediate?: boolean }): void {
     this.stage.setLight(light, options)
   }

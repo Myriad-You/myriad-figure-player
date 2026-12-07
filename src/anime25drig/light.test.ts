@@ -305,6 +305,40 @@ test('a light compiles once, draws over the frame each paint, and lets go of its
   assert.equal(calls.filter(call => call === 'deleteProgram').length, 1)
 })
 
+test('the surface is drawn from a light atlas only with a key light, and let go of with the light', () => {
+  const calls: string[] = []
+  const gl = recordingGl(calls)
+  const lighting = new FigureLighting()
+  const atlas = {} as WebGLTexture
+  // No atlas: a key light asks for no surface. An atlas but no key light: none either.
+  lighting.set(FIGURE_LIGHT_PRESETS.lit, true)
+  assert.equal(lighting.surfaceFor(), null)
+  lighting.setAtlas(gl, atlas)
+  lighting.set(FIGURE_LIGHT_PRESETS.backlight, true)
+  assert.equal(lighting.surfaceFor(), null)
+  lighting.set(FIGURE_LIGHT_PRESETS.lit, true)
+  assert.equal(lighting.surfaceFor(), atlas)
+  // Kept once per size, the canvas's bindings left as they were found.
+  calls.length = 0
+  lighting.captureSurface(gl)
+  lighting.captureSurface(gl)
+  assert.equal(calls.filter(name => name === 'texStorage2D').length, 1)
+  assert.equal(calls.filter(name => name === 'blitFramebuffer').length, 2)
+  assert.equal(calls.at(-1), 'activeTexture')
+  // A light eased off, and an atlas taken away, each let go of the surface; the atlas itself goes with the latter.
+  lighting.paint(gl, 0)
+  lighting.set(null, true)
+  calls.length = 0
+  lighting.paint(gl, 0)
+  assert.equal(calls.filter(name => name === 'deleteTexture').length, 2)
+  lighting.set(FIGURE_LIGHT_PRESETS.lit, true)
+  lighting.captureSurface(gl)
+  calls.length = 0
+  lighting.setAtlas(gl, null)
+  assert.deepEqual(calls.filter(name => name.startsWith('delete')).sort(), ['deleteFramebuffer', 'deleteTexture', 'deleteTexture'])
+  assert.equal(lighting.surfaceFor(), null)
+})
+
 test('a light whose shader does not link leaves the figure unlit', () => {
   const calls: string[] = []
   const gl = recordingGl(calls, false)
