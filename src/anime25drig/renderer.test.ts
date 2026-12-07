@@ -7,7 +7,7 @@ import type { Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createAnime25DFrameWork } from './performanceTelemetry'
-import { anime25DLayerUsesOwnGeometry, drawAnime25DFrame } from './renderer'
+import { anime25DLayerUsesOwnGeometry, drawAnime25DFrame, redrawAnime25DLayers } from './renderer'
 
 test('renderer preserves collar stencil and eye mask order while skipping hidden art', () => {
   const calls: string[] = []
@@ -466,6 +466,24 @@ test('moved brows are drawn again after the last front hair, kept to the face sk
   const faceless = draw(0.3, false)
   assert.equal(draws(faceless).filter((call) => call === 'draw:brow_L:4').length, 1)
   assert.equal(faceless.some((call) => call.startsWith('uniform1f:faceMask')), false)
+})
+
+test('layers drawn again onto the figure\'s surface leave out what carries a texture of its own, as the surface itself does', () => {
+  const calls: string[] = []; let bound = 'none'
+  const gl = fakeGl(calls, vao => { bound = vao }, () => bound)
+  const hair = renderLayer('frontHair', 'ordinary', 1, 6)
+  const cloth = renderLayer('cape', 'ordinary', 1, 9)
+  cloth.ownTexture = { texture: {} as WebGLTexture, uv: [0, 0, 1, 1] }
+  const frame = { viewWidth: 100, viewHeight: 100, bodyPivotX: 50, bodyPivotY: 100,
+    bodyRotationCosine: 1, bodyRotationSine: 0, time: 0, eyeCry: 0 }
+  const drawn = (surface: boolean) => {
+    calls.length = 0
+    redrawAnime25DLayers(gl, {} as WebGLProgram, fakeBindings(), [hair, cloth], {} as WebGLTexture, frame, 0, surface)
+    return calls.filter(call => call.startsWith('draw:'))
+  }
+  assert.deepEqual(drawn(true), ['draw:frontHair:6'])
+  // Onto the figure after it, all of them again.
+  assert.deepEqual(drawn(false), ['draw:frontHair:6', 'draw:cape:9'])
 })
 
 function renderLayer(

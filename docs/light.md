@@ -120,7 +120,7 @@ The figure is drawn as without a light. Its finished frame is then lit, pixel by
   across the pixel: (that coverage `reach` to the right − `reach` to the left, `reach` below − `reach` above);
 - `surface`, where the package has a light atlas (§7) and the figure's surface (§5) is more than 0.02 opaque at the
   pixel: its `normal` (x, y; y down) and `height` there, each its premultiplied value over that alpha. Elsewhere in
-  the figure (a layer's thin parts, a layer with a texture of its own, a modelled arm) there is none; `ahead`, the 12 heights met toward the light, the i-th at `cast.reach` × the canvas height ×
+  the figure (a layer's thin parts, a layer with a texture of its own) there is none; `ahead`, the 12 heights met toward the light, the i-th at `cast.reach` × the canvas height ×
   i / 12 pixels; and `hairAhead`, the heights at half of and all of `cast.hairReach` × the canvas height toward the
   light. A height read toward the light is the surface's premultiplied blue over its alpha, as filtered (§5), and 0
   where that alpha is 0.02 or less;
@@ -194,7 +194,13 @@ With a light atlas and a key light, the figure is first drawn once more, before 
 from the light atlas in place of the atlas, with no layer tint and without layers that carry a texture of their own;
 that frame is kept (resolved, four mip levels) as the figure's surface, and the light pass reads it: `surface` at the
 pixel unfiltered, `ahead` at mip level `(0.5 + 2.5·f) × (1 − skin)`, `hairAhead` at level 2.5. Its normals are as the
-layers lie at rest: a layer's turning does not turn them. A modelled arm has no surface of its own yet.
+layers lie at rest: a layer's turning does not turn them.
+
+A modelled arm is not in the light atlas. As it is laid over the figure it is laid on the kept surface too, by its
+own coverage: flat (normal 128, 128) at height 1, in front of all the rest, so it is lit evenly, nothing casts a
+shadow on it, and what lies behind a raised hand (hair, the body's edge) does not show through in its shading. What
+the portrait draws in front of the arm (hair over a shoulder) is drawn onto the surface again over it, from the
+light atlas. The surface's mip levels are made after that, before the light pass reads them.
 
 Measured as above in synchronised frames (drawn, then waited for): 6.7 ms with no light, 9.5 ms with a rim and glow,
 10.1 ms with the key light too, 10.3 ms with a light atlas, cast shadows and the hair's shadow as well.

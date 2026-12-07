@@ -324,9 +324,15 @@ test('the surface is drawn from a light atlas only with a key light, and let go 
   lighting.captureSurface(gl)
   assert.equal(calls.filter(name => name === 'texStorage2D').length, 1)
   assert.equal(calls.filter(name => name === 'blitFramebuffer').length, 2)
-  assert.equal(calls.at(-1), 'activeTexture')
-  // A light eased off, and an atlas taken away, each let go of the surface; the atlas itself goes with the latter.
+  assert.equal(calls.at(-1), 'bindFramebuffer')
+  // It has a stencil, for what is drawn onto it after the figure (a modelled arm); its levels are made only once
+  // the frame is lit, with all of that on it.
+  assert.equal(calls.filter(name => name === 'renderbufferStorage').length, 1)
+  assert.ok(lighting.surfaceTarget())
+  assert.equal(calls.filter(name => name === 'generateMipmap').length, 0)
   lighting.paint(gl, 0)
+  assert.equal(calls.filter(name => name === 'generateMipmap').length, 2)
+  // A light eased off, and an atlas taken away, each let go of the surface; the atlas itself goes with the latter.
   lighting.set(null, true)
   calls.length = 0
   lighting.paint(gl, 0)
@@ -335,8 +341,9 @@ test('the surface is drawn from a light atlas only with a key light, and let go 
   lighting.captureSurface(gl)
   calls.length = 0
   lighting.setAtlas(gl, null)
-  assert.deepEqual(calls.filter(name => name.startsWith('delete')).sort(), ['deleteFramebuffer', 'deleteTexture', 'deleteTexture'])
+  assert.deepEqual(calls.filter(name => name.startsWith('delete')).sort(), ['deleteFramebuffer', 'deleteRenderbuffer', 'deleteTexture', 'deleteTexture'])
   assert.equal(lighting.surfaceFor(), null)
+  assert.equal(lighting.surfaceTarget(), null)
 })
 
 test('a light whose shader does not link leaves the figure unlit', () => {

@@ -142,6 +142,8 @@ export const FIGURE_SURFACE_FORM = 0.45
 export const FIGURE_SURFACE_ACROSS = 0.9
 /** How high the light stands off the canvas, against its unit way across it. */
 export const FIGURE_LIGHT_HEIGHT = 0.7
+/** The height a modelled arm's surface is given: in front of all the rest, so nothing casts a shadow on it. */
+export const FIGURE_ARM_HEIGHT = 1
 /** How many heights a cast shadow reads on its way toward the light. */
 export const FIGURE_CAST_STEPS = 12
 /** How far round the outline the key light's rounding reaches, as a share of the canvas height. */

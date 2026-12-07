@@ -3,7 +3,7 @@ import type { Arm3DBodyFrame, ReadLayer } from './arm3dArm'
 import type { Arm3DClothFold, Arm3DClothLayer } from './arm3dClothLayer'
 import type { Arm3DFrame } from './arm3dMotion'
 import type { Anime25DArmAim } from './arm3dReach'
-import type { Arm3DBound } from './arm3dView'
+import type { Arm3DBound, Arm3DSurface } from './arm3dView'
 import type { Anime25DDriver } from './driver'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { Anime25DRenderableLayer } from './renderer'
@@ -360,22 +360,32 @@ export class Anime25DArmVariants {
   /**
    * The modelled arms over the drawn frame (the figure's buffer bound, `width` × `height`), then
    * `redraw` of what the portrait draws in front of each upper arm, within the stencil marked for it
-   * (`cut`: only where it is that opaque).
+   * (`cut`: only where it is that opaque). With `surface`, each arm is laid on the figure's surface for the light
+   * too, flat, and what the portrait draws in front of it there by `surface.redraw`.
    */
-  drawModelled(arms: readonly DrawnArms[], width: number, height: number, redraw: (layers: readonly Anime25DRenderableLayer[], cut?: number) => void): void {
+  drawModelled(arms: readonly DrawnArms[], width: number, height: number, redraw: (layers: readonly Anime25DRenderableLayer[], cut?: number) => void, surface?: Arm3DSurface & { redraw: (layers: readonly Anime25DRenderableLayer[]) => void } | null): void {
     const view = this.view
     if (!view) return
+    // `layers` within what `mark` marks: on the figure, and on its surface.
+    const within = (mark: () => void, layers: readonly Anime25DRenderableLayer[]) => {
+      mark()
+      redraw(layers)
+      view.endUpperArm()
+      if (!surface) return
+      view.drawOnto(surface.framebuffer)
+      mark()
+      surface.redraw(layers)
+      view.endUpperArm()
+      view.drawOnto(null)
+    }
     for (const { leaving, now, front: over, cloths } of arms) {
-      if (leaving) view.draw(leaving.bound, leaving.frame, width, height)
+      if (leaving) view.draw(leaving.bound, leaving.frame, width, height, surface)
       if (!now) continue
-      view.draw(now.bound, now.frame, width, height)
-      if (over.length) {
-        view.markUpperArm(now.bound, now.frame)
-        redraw(over)
-        view.endUpperArm()
-      }
+      view.draw(now.bound, now.frame, width, height, surface)
+      if (over.length) within(() => view.markUpperArm(now.bound, now.frame), over)
       // The arm's cloth over it: what of it lies under the forearm, but for the forearm and hand come in front, then
-      // what lies over them; and over the cloth, where it is, what the portrait draws over its layer.
+      // what lies over them; and over the cloth, where it is, what the portrait draws over its layer. (The cloth has
+      // no surface of its own: the arm's, where it lies over the arm.)
       for (const { cloth, fold, host, over: above } of cloths) {
         const { under, front } = cloth.drawn(fold, host)
         if (under.indexCount) {
@@ -384,11 +394,7 @@ export class Anime25DArmVariants {
           view.endUpperArm()
         }
         if (front) redraw([front])
-        if (above.length) {
-          view.markUpperArm(now.bound, now.frame, () => redraw([under], CLOTH_DRAWN), front ? () => redraw([front], CLOTH_DRAWN) : undefined)
-          redraw(above)
-          view.endUpperArm()
-        }
+        if (above.length) within(() => view.markUpperArm(now.bound, now.frame, () => redraw([under], CLOTH_DRAWN), front ? () => redraw([front], CLOTH_DRAWN) : undefined), above)
       }
     }
   }

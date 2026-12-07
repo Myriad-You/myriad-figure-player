@@ -192,7 +192,7 @@ export class FigureLighting {
 
   /** The package's light atlas, and the frame last drawn from it: the figure's surface, for the light to read. */
   private surfaceAtlas: WebGLTexture | null = null
-  private surface: { texture: WebGLTexture, framebuffer: WebGLFramebuffer, width: number, height: number } | null = null
+  private surface: { texture: WebGLTexture, framebuffer: WebGLFramebuffer, stencil: WebGLRenderbuffer | null, width: number, height: number } | null = null
 
   /** Takes the package's light atlas (null: none), letting go of the one before and of the surface drawn from it. */
   setAtlas(gl: WebGL2RenderingContext, atlas: WebGLTexture | null): void {
@@ -205,6 +205,7 @@ export class FigureLighting {
     if (!this.surface) return
     gl.deleteTexture(this.surface.texture)
     gl.deleteFramebuffer(this.surface.framebuffer)
+    gl.deleteRenderbuffer(this.surface.stencil)
     this.surface = null
   }
 
@@ -236,17 +237,29 @@ export class FigureLighting {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+      // A stencil too: what is drawn onto it after the figure (a modelled arm) marks where the portrait lies over it.
+      const stencil = gl.createRenderbuffer()
+      if (stencil) {
+        gl.bindRenderbuffer(gl.RENDERBUFFER, stencil)
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.STENCIL_INDEX8, width, height)
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil)
+        gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-      this.surface = { texture, framebuffer, width, height }
+      this.surface = { texture, framebuffer, stencil, width, height }
     }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.surface.framebuffer)
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    gl.activeTexture(gl.TEXTURE2)
-    gl.bindTexture(gl.TEXTURE_2D, this.surface.texture)
-    gl.generateMipmap(gl.TEXTURE_2D)
-    gl.activeTexture(gl.TEXTURE0)
+  }
+
+  /**
+   * The surface kept for this frame, to draw onto what is drawn over the figure after it (a modelled arm): as large
+   * as the canvas, with a stencil. Null with none kept, or none with a stencil.
+   */
+  surfaceTarget(): WebGLFramebuffer | null {
+    return this.surface?.stencil ? this.surface.framebuffer : null
   }
 
   /** Asks for `light` (null: none), eased toward from the light now; `immediate` takes it at once (drawn next). */
@@ -333,6 +346,8 @@ export class FigureLighting {
     gl.uniform4f(at.u_shadow!, this.surface ? Math.max(l.castStrength, 1e-4) : 0, l.castReach * height, l.castRise, FIGURE_LIGHT_HEIGHT)
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, this.surface?.texture ?? null)
+    // Its levels only now: all that goes onto the surface this frame is on it.
+    if (this.surface) gl.generateMipmap(gl.TEXTURE_2D)
     gl.activeTexture(gl.TEXTURE0)
     const rimPixels = l.rimWidth * height
     const glowPixels = l.glowRadius * height

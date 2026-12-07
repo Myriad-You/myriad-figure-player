@@ -476,10 +476,13 @@ void main() {
   o = vec4(uTone * m.r, m.r);
 }`
 
-/** The arm's target laid on the figure, nothing below the picture's foot (uFoot: x, y pairs left to right) nor past its cut sides. */
+/**
+ * The arm's target laid on the figure, nothing below the picture's foot (uFoot: x, y pairs left to right) nor past its cut sides.
+ * With uFlat, not its colours but its surface for the light (docs/light.md §5): flat, at that height.
+ */
 export const COMPOSITE_FS = `#version 300 es
 precision highp float;
-uniform sampler2D uArm; uniform vec2 uPixel; uniform vec2 uToView; uniform vec2 uFoot[16]; uniform int uFeet; uniform vec2 uSides; uniform float uAlpha;
+uniform sampler2D uArm; uniform vec2 uPixel; uniform vec2 uToView; uniform vec2 uFoot[16]; uniform int uFeet; uniform vec2 uSides; uniform float uAlpha; uniform float uFlat;
 out vec4 o;
 void main() {
   vec2 uv = gl_FragCoord.xy * uPixel;
@@ -496,4 +499,5 @@ void main() {
   // One pixel's slack: the edge pixel itself, half the figure's, keeps the arm's half too.
   if (p.x < uSides.x - uToView.x || p.x > uSides.y + uToView.x) discard;
   o = texture(uArm, uv) * uAlpha;
+  if (uFlat > 0.0) o = vec4(vec2(128.0 / 255.0), uFlat, 1.0) * o.a;
 }`

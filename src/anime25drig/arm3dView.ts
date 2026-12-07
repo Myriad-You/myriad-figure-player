@@ -118,6 +118,12 @@ export interface Arm3DBound {
  * target of its own (antialiased, with depth), the gap shadow between the
  * fingers over it, then onto the figure.
  */
+/** The figure's surface for the light (docs/light.md §5), as large as its buffer and with a stencil, and the height an arm has on it. */
+export interface Arm3DSurface {
+  framebuffer: WebGLFramebuffer
+  height: number
+}
+
 export class Arm3DView {
   private sleeveProgram: Arm3DProgram
   private handProgram: Arm3DProgram
@@ -292,9 +298,10 @@ export class Arm3DView {
 
   /**
    * The arm into its own target and onto the figure's buffer (bound, `width` × `height`). Leaves the
-   * figure's blending as it found it (premultiplied over), depth and culling off.
+   * figure's blending as it found it (premultiplied over), depth and culling off. With `surface`, laid on that
+   * too (the figure's surface for the light, the same size), not as its colours but flat, at that height (0…1).
    */
-  draw(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number): void {
+  draw(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number, surface?: Arm3DSurface | null): void {
     const gl = this.gl
     const t = this.ensureTarget(width, height)
     const px = bound.px
@@ -359,9 +366,21 @@ export class Arm3DView {
     c.set1i('uFeet', feet)
     c.set2f('uSides', Math.max(-1e9, frame.sides[0]), Math.min(1e9, frame.sides[1]))
     c.set1f('uAlpha', frame.presence)
+    c.set1f('uFlat', 0)
     gl.bindVertexArray(this.vao)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (surface) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, surface.framebuffer)
+      c.set1f('uFlat', surface.height)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    }
     gl.bindVertexArray(null)
+  }
+
+  /** What is drawn next goes to `framebuffer` (the figure's surface for the light), or with null to the figure's buffer again. */
+  drawOnto(framebuffer: WebGLFramebuffer | null): void {
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, framebuffer)
   }
 
   /** The sleeve as posed, its elbow turned the way it was last frame (afresh once the arm hangs). */
