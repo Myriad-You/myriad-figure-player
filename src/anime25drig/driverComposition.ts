@@ -32,6 +32,13 @@ export interface Anime25DStickerTargets {
 export interface Anime25DBlinkState {
   activeSeconds: number
   nextAtSeconds: number
+  /**
+   * This blink's: how far the right lid trails the left (seconds; negative,
+   * the left trails) and how much slower than a waking blink it runs (1 and
+   * up). Set as each blink starts.
+   */
+  lagSeconds?: number
+  pace?: number
 }
 
 type RandomSource = () => number
@@ -138,9 +145,67 @@ export const BLINK_SECONDS = BLINK_CLOSE_SECONDS + BLINK_SHUT_SECONDS + BLINK_OP
 /** A double blink leaves the eye open this long between the two. */
 const DOUBLE_BLINK_GAP_SECONDS = 0.12
 
+/** The two lids of one blink part by at most this: less than a frame, even at 30 fps. */
+const BLINK_LAG_SECONDS = 0.01
+/** A drowsy blink (lids already low) runs up to this much slower, and comes this much less often. */
+const DROWSY_BLINK_SLOWER = 0.8
+const DROWSY_BLINK_RARER = 0.5
+/** Eyes held wide stare: blinks come up to this much less often. */
+const STARING_BLINK_RARER = 0.6
+
+/**
+ * Seconds to the next blink from one draw: most near three seconds apart, now
+ * and then a quick one, sometimes a long stare, as people do (rather than
+ * evenly spread), drawn out further when drowsy or staring.
+ */
+export function blinkInterval(draw: number, target: Readonly<Anime25DDriver>): number {
+  const d = Number.isFinite(draw) ? Math.max(0, Math.min(1, draw)) : 0.5
+  const spread = Math.max(1.2, Math.min(8, 2.8 * ((d + 0.02) / (1.02 - d)) ** 0.3))
+  return spread * (1 + DROWSY_BLINK_RARER * drowsiness(target) + STARING_BLINK_RARER * staring(target))
+}
+
+/**
+ * How drowsy the eyes look: lids held well down, before any blink (a
+ * narrowed, sceptical look is not drowsy).
+ */
+function drowsiness(target: Readonly<Anime25DDriver>): number {
+  return smoothUnit((0.7 - Math.max(target.lidL, target.lidR)) / 0.4)
+}
+
+function staring(target: Readonly<Anime25DDriver>): number {
+  return smoothUnit(target.eyeWide)
+}
+
+function smoothUnit(value: number): number {
+  const bounded = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
+  return bounded * bounded * (3 - 2 * bounded)
+}
+
+/** How open a lid is `elapsed` into a blink run `pace` times slower than a waking one. */
+function blinkOpen(elapsed: number, pace: number): number {
+  const close = BLINK_CLOSE_SECONDS * pace
+  const shut = BLINK_SHUT_SECONDS * pace
+  const open = BLINK_OPEN_SECONDS * pace
+  if (elapsed <= 0) return 1
+  if (elapsed < close) {
+    const t = elapsed / close
+    return 1 - t * t
+  }
+  if (elapsed < close + shut) return 0
+  if (elapsed < close + shut + open) {
+    const t = (elapsed - close - shut) / open
+    return 1 - (1 - t) * (1 - t)
+  }
+  return 1
+}
+
 /**
  * Advances the blink and closes `target`'s eyes by it. Apply it to the eyes as
  * shown, after any smoothing: smoothed, a quarter-second blink never shuts.
+ *
+ * The two lids do not move as one: one trails the other by a frame or so. A
+ * drowsy face (lids already low) blinks slower and less often, eyes held wide
+ * less often still.
  */
 export function stepAnime25DBlink(
   target: Anime25DDriver,
@@ -158,27 +223,30 @@ export function stepAnime25DBlink(
   } else {
     if (state.activeSeconds < 0 && timeSeconds > state.nextAtSeconds) {
       state.activeSeconds = 0
-      state.nextAtSeconds = timeSeconds + 1.6 + random() * 3.8
-      if (random() < 0.18) state.nextAtSeconds = timeSeconds + BLINK_SECONDS + DOUBLE_BLINK_GAP_SECONDS
+      state.nextAtSeconds = timeSeconds + blinkInterval(random(), target)
+      if (random() < 0.18) {
+        const pace = 1 + DROWSY_BLINK_SLOWER * drowsiness(target)
+        state.nextAtSeconds = timeSeconds + BLINK_SECONDS * pace + DOUBLE_BLINK_GAP_SECONDS
+      }
     }
     if (state.activeSeconds < 0) return
   }
+  if (state.activeSeconds === 0 || state.pace === undefined || state.lagSeconds === undefined) {
+    // Which lid trails, and by how much, from the moment: no draw of its own,
+    // so the rest of the motion's chances stay as they were.
+    const phase = (((timeSeconds * 7.31) % 1) + 1) % 1
+    state.lagSeconds = BLINK_LAG_SECONDS * (phase * 2 - 1)
+    state.pace = 1 + DROWSY_BLINK_SLOWER * drowsiness(target)
+  }
   state.activeSeconds += elapsedSeconds
   const elapsed = state.activeSeconds
-  let open = 1
-  if (elapsed < BLINK_CLOSE_SECONDS) {
-    const t = elapsed / BLINK_CLOSE_SECONDS
-    open = 1 - t * t
-  } else if (elapsed < BLINK_CLOSE_SECONDS + BLINK_SHUT_SECONDS) {
-    open = 0
-  } else if (elapsed < BLINK_SECONDS) {
-    const t = (elapsed - BLINK_CLOSE_SECONDS - BLINK_SHUT_SECONDS) / BLINK_OPEN_SECONDS
-    open = 1 - (1 - t) * (1 - t)
-  } else {
-    state.activeSeconds = -1
-  }
-  target.lidL = Math.min(target.lidL, open)
-  target.lidR = Math.min(target.lidR, open)
+  const pace = state.pace
+  const lag = state.lagSeconds
+  const openL = blinkOpen(elapsed - Math.max(0, -lag), pace)
+  const openR = blinkOpen(elapsed - Math.max(0, lag), pace)
+  if (elapsed >= BLINK_SECONDS * pace + Math.abs(lag)) state.activeSeconds = -1
+  target.lidL = Math.min(target.lidL, openL)
+  target.lidR = Math.min(target.lidR, openR)
 }
 
 /** Applies the final driver and secondary-motion response without allocations. */

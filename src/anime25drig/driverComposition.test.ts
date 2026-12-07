@@ -90,9 +90,10 @@ test('a blink shuts fast, stays shut a moment and opens a little slower', () => 
   const shutUntil = lids.findLastIndex((open) => open === 0)
   const openedAt = lids.findIndex((open, index) => index > shutUntil && open === 1)
   // Closing and holding take a little over a tenth of a second; the whole blink about a quarter.
-  assert.ok(shutFrom >= 7 && shutFrom <= 9, `shut at ${shutFrom}`)
+  // (Either lid may trail the other by up to 10 ms, a frame here.)
+  assert.ok(shutFrom >= 7 && shutFrom <= 11, `shut at ${shutFrom}`)
   assert.ok(shutUntil - shutFrom >= 3 && shutUntil - shutFrom <= 6, `held ${shutUntil - shutFrom}`)
-  assert.ok(Math.abs(openedAt / 120 - BLINK_SECONDS) < 0.02, `opened at ${openedAt / 120}`)
+  assert.ok(Math.abs(openedAt / 120 - BLINK_SECONDS) < 0.036, `opened at ${openedAt / 120}`)
   // The lid drops gathering speed and lifts quick at first.
   assert.ok(1 - lids[1] < lids[3] - lids[5], `${lids.slice(0, 8)}`)
   const lift = lids.slice(shutUntil + 1, openedAt)
@@ -342,4 +343,49 @@ test('silly mouth ownership only attenuates owned speech channels', () => {
       mouthCY: 0.25,
     },
   )
+})
+
+test('a drowsy face blinks slower and less often; eyes held wide less often still', () => {
+  function blinkOf(target: typeof IDENTITY_DRIVER): { shutFor: number, next: number } {
+    const state = { activeSeconds: -1, nextAtSeconds: 0 }
+    let shutFor = 0
+    for (let frame = 0; frame < 120; frame += 1) {
+      const lids = { ...target }
+      stepAnime25DBlink(lids, state, (frame + 1) / 120, 1 / 120, true, false, () => 0.5)
+      if (Math.max(lids.lidL, lids.lidR) === 0) shutFor += 1 / 120
+    }
+    return { shutFor, next: state.nextAtSeconds }
+  }
+  const awake = blinkOf({ ...IDENTITY_DRIVER })
+  const drowsy = blinkOf({ ...IDENTITY_DRIVER, lidL: 0.4, lidR: 0.4 })
+  const staring = blinkOf({ ...IDENTITY_DRIVER, eyeWide: 1 })
+  assert.ok(drowsy.shutFor > awake.shutFor * 1.4, `${drowsy.shutFor} vs ${awake.shutFor}`)
+  assert.ok(drowsy.next > awake.next * 1.3, `${drowsy.next} vs ${awake.next}`)
+  assert.ok(staring.next > awake.next * 1.4, `${staring.next} vs ${awake.next}`)
+  // A wink is not drowsiness: the open eye blinks at its waking pace.
+  const winking = blinkOf({ ...IDENTITY_DRIVER, lidL: 0, lidR: 1 })
+  assert.equal(winking.next, awake.next)
+})
+
+test('a drowsy double blink still opens between the two', () => {
+  const state = { activeSeconds: -1, nextAtSeconds: 0 }
+  // The second draw chooses the double blink.
+  const draws = [0.5, 0.1, 0.5, 0.9]
+  let draw = 0
+  const random = () => draws[draw++ % draws.length]
+  const lids: number[] = []
+  for (let frame = 0; frame < 240; frame += 1) {
+    const target = { ...IDENTITY_DRIVER, lidL: 0.3, lidR: 0.3 }
+    stepAnime25DBlink(target, state, (frame + 1) / 120, 1 / 120, true, false, random)
+    lids.push(Math.max(target.lidL, target.lidR))
+  }
+  let closures = 0
+  for (let index = 1; index < lids.length; index += 1) {
+    if (lids[index] === 0 && lids[index - 1] > 0) closures += 1
+  }
+  assert.equal(closures, 2)
+  // Between the two the lids are back where they were held, for a while.
+  const shut = lids.map((open, index) => (open === 0 ? index : -1)).filter(index => index >= 0)
+  const between = lids.slice(shut[0], shut.at(-1)).filter(open => open === 0.3).length
+  assert.ok(between >= 10, `${between} frames open between`)
 })

@@ -37,9 +37,10 @@ function blinks(frames: readonly Anime25DDriver[]): { start: number, shut: numbe
   let start = -1
   let shut = -1
   frames.forEach((frame, index) => {
-    if (start < 0 && frame.lidL < 0.999) start = index
-    if (start >= 0 && shut < 0 && frame.lidL === 0) shut = index
-    if (start >= 0 && frame.lidL >= 0.999) {
+    // The first lid to move starts it; it is shut once both are, open once both are.
+    if (start < 0 && Math.min(frame.lidL, frame.lidR) < 0.999) start = index
+    if (start >= 0 && shut < 0 && Math.max(frame.lidL, frame.lidR) === 0) shut = index
+    if (start >= 0 && Math.min(frame.lidL, frame.lidR) >= 0.999) {
       found.push({ start, shut, open: index })
       start = -1
       shut = -1
@@ -48,7 +49,7 @@ function blinks(frames: readonly Anime25DDriver[]): { start: number, shut: numbe
   return found
 }
 
-test('lids shut and open again in a quarter of a second, every 1.6 to 5.4 seconds or as a double blink', () => {
+test('lids shut and open again in a quarter of a second, every 1.2 to 8 seconds, most near three, or as a double blink', () => {
   const driving = new Anime25DBasicDriving(seeded(7))
   const frames = run(driving, 60)
   const found = blinks(frames)
@@ -57,16 +58,20 @@ test('lids shut and open again in a quarter of a second, every 1.6 to 5.4 second
   assert.ok(Math.abs(found[0].start * DT - 1.8) <= 2 * DT, `first at ${found[0].start * DT}`)
   for (const blink of found) {
     assert.ok(blink.shut > blink.start, 'every blink shuts the lids')
-    assert.ok((blink.shut - blink.start) * DT <= 0.07 + 2 * DT, `shut after ${(blink.shut - blink.start) * DT}`)
-    assert.ok((blink.open - blink.start) * DT <= BLINK_SECONDS + 2 * DT, `open after ${(blink.open - blink.start) * DT}`)
+    assert.ok((blink.shut - blink.start) * DT <= 0.07 + 0.01 + 2 * DT, `shut after ${(blink.shut - blink.start) * DT}`)
+    assert.ok((blink.open - blink.start) * DT <= BLINK_SECONDS + 0.01 + 2 * DT, `open after ${(blink.open - blink.start) * DT}`)
   }
   for (let index = 1; index < found.length; index += 1) {
     const gap = (found[index].start - found[index - 1].start) * DT
-    const double = Math.abs(gap - (BLINK_SECONDS + 0.12)) <= 2 * DT
-    assert.ok(double || (gap >= 1.6 - 2 * DT && gap <= 5.4 + 2 * DT), `blinks ${gap}s apart`)
+    const double = Math.abs(gap - (BLINK_SECONDS + 0.12)) <= 3 * DT
+    assert.ok(double || (gap >= 1.2 - 2 * DT && gap <= 8 + 2 * DT), `blinks ${gap}s apart`)
   }
-  // Both eyes blink together.
-  assert.ok(frames.every(frame => frame.lidL === frame.lidR))
+  // The eyes blink together, one lid trailing the other by a frame or so, not as one.
+  assert.ok(frames.some(frame => frame.lidL !== frame.lidR))
+  frames.forEach((frame, index) => {
+    const near = frames.slice(Math.max(0, index - 1), index + 2)
+    assert.ok(near.some(other => Math.abs(other.lidR - frame.lidL) < 0.35), `lids apart at ${index * DT}`)
+  })
 })
 
 test('the same seed blinks the same; another seed differently', () => {
