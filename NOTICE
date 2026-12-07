@@ -63,6 +63,19 @@ them under the MIT License for this package; the copies in myriad-figure stay
 under that repository's license.
 
 --------------------------------------------------------------------------------
+rust/ (the Rust/wgpu player)
+Ported from the Swift player of Myriad's Mac and iOS app, which follows the
+TypeScript player in src/; moved here from Myriad's Android XR app with only its
+module paths and visibility changed, and the per-frame part of its motion split
+from what directs it (rust/src/stage.rs, rust/src/blink.rs). Its author licenses
+it under the MIT License for this package. Its binding, deformation and fade
+math, iris rebound and eye-white masks follow Anime2.5DRig, and its head and
+scalp shell, secondary and torso deformation follow the izumix77 research fork,
+as the TypeScript files they are ported from do (both above).
+rust/fixtures/figure-oracle.json and rust/fixtures/arm3d-oracle.json are values
+the TypeScript runtime computes (rust/scripts/*-oracle.ts).
+
+--------------------------------------------------------------------------------
 Anime2.5DRig license text:
 
 MIT License

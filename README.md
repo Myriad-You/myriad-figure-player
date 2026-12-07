@@ -145,6 +145,16 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 
 也可以将 `Anime25DBasicDriving` 直接交给 `Anime25DStage`（`new Anime25DStage(canvas, playback, rigManifest, driving, driving.shared)`），在其 `target` 之上叠加自定义控制。
 
+## 原生实现
+
+同一个播放器的原生实现也在本仓库，与 TS 版共用 `contracts/` 与 [docs/format.md](docs/format.md)，行为跟随 TS 版：
+
+| 目录 | 语言与图形接口 | 说明 |
+| --- | --- | --- |
+| [`rust/`](rust/README.md) | Rust，wgpu（Vulkan / GLES / Metal） | crate `myriad-figure-player`：读包、舞台 `Stage`（变形、物理、透明度）、触摸命中、渲染器。驱动值由调用方逐帧给出。 |
+
+原生实现同样只是渲染层：表演、说话、触摸反应与行为排程留在各 App 里。
+
 ## 包入口一览
 
 `package.json` 的 `exports` 公开以下入口（以及 `./package.json`），目录内其余文件均为内部实现：
