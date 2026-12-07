@@ -1,6 +1,6 @@
 import type { Anime25DBasicFigure } from './anime25drig/basicDriving'
 import type { Anime25DDriver } from './anime25drig/driver'
-import type { FigureLight } from './anime25drig/light'
+import type { FigureLight, ResolvedFigureLight } from './anime25drig/light'
 import type { Anime25DInspection } from './anime25drig/playerInspection'
 import type { Anime25DPose } from './anime25drig/pose'
 import type { VisibleTouchHit } from './anime25drig/touchVisibility'
@@ -50,6 +50,11 @@ export class FigurePlayer {
   }
 
   /** Lights the figure (docs/light.md); null is none. Eased toward over about a second unless `immediate`. */
+  /** The light drawn now, as eased toward what was asked: every value in range, every default filled in. */
+  light(): Readonly<ResolvedFigureLight> {
+    return this.stage.light()
+  }
+
   setLightSurface(source: HTMLImageElement | ImageBitmap | null): void {
     this.stage.setLightSurface(source)
   }

@@ -47,6 +47,20 @@ export interface FigureLight {
     spread?: number
     /** 0…1: how much the outline rounds it (default 0.9). */
     round?: number
+    /** 0…1: how far its shading falls into flat bands, as cel painting does, rather than grading smoothly (default 0). */
+    cel?: number
+  }
+  /**
+   * Shadows the figure's parts cast on one another (hair on the face, the chin on the neck), moving with the light.
+   * Drawn only with a key light and a package that carries a light atlas.
+   */
+  cast?: {
+    /** 0…1. 0 is none. */
+    strength: number
+    /** How far a shadow reaches, as a share of the canvas height: 0.005…0.1 (default 0.02). */
+    reach?: number
+    /** 0…0.5: how fast the light climbs away from the surface; higher keeps shadows close to what casts them (default 0.1). */
+    rise?: number
   }
   /** The whole figure toward a colour, its lightness kept. */
   grade?: {
@@ -80,6 +94,10 @@ export interface ResolvedFigureLight {
   keyShadowColor: [number, number, number]
   keySpread: number
   keyRound: number
+  keyCel: number
+  castStrength: number
+  castReach: number
+  castRise: number
   rimStrength: number
   rimWidth: number
   rimWrap: number
@@ -128,22 +146,26 @@ export const FIGURE_LIGHT_PRESETS = {
   },
   lit: {
     key: { strength: 0.35, color: KEY_WARM, shadow: 0.45, shadowColor: SHADE_VIOLET, spread: 1.3, round: 0.9 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
     glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
   },
   dramatic: {
     key: { strength: 0.5, color: KEY_WARM, shadow: 0.65, shadowColor: [0.4, 0.4, 0.8], spread: 1.4, round: 1 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: WARM_WHITE },
     glow: { strength: 0.3, radius: 0.03, color: WARM_WHITE },
   },
   sunset: {
     key: { strength: 0.5, color: [1, 0.75, 0.45], shadow: 0.6, shadowColor: [0.35, 0.4, 0.85], spread: 1.4, round: 0.9 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [1, 0.9, 0.75] },
     glow: { strength: 0.3, radius: 0.03, color: [1, 0.85, 0.65] },
     grade: { amount: 0.3, color: [1, 0.9, 0.76] },
   },
   stage: {
     key: { strength: 0.35, color: [0.6, 0.8, 1], shadow: 0.6, shadowColor: [0.35, 0.4, 0.85], spread: 1.4, round: 0.9 },
+    cast: { strength: 0.35, reach: 0.02, rise: 0.1 },
     rim: { strength: 0.8, width: 0.008, wrap: 0.35, color: [0.8, 0.9, 1] },
     glow: { strength: 0.3, radius: 0.03, color: [0.7, 0.85, 1] },
     grade: { amount: 0.3, color: [0.8, 0.88, 1] },
@@ -178,6 +200,7 @@ export function resolveFigureLight(light: FigureLight | null | undefined): Resol
   const glow = part(asked.glow)
   const grade = part(asked.grade)
   const key = part(asked.key)
+  const cast = part(asked.cast)
   const atmosphere = part(asked.atmosphere)
   return {
     towardX: round(Math.cos(angle)),
@@ -188,6 +211,10 @@ export function resolveFigureLight(light: FigureLight | null | undefined): Resol
     keyShadowColor: color(key.shadowColor, SHADE_VIOLET),
     keySpread: clamp(key.spread, 0, 3, 1.4),
     keyRound: clamp(key.round, 0, 1, 0.9),
+    keyCel: clamp(key.cel, 0, 1, 0),
+    castStrength: clamp(cast.strength, 0, 1, 0),
+    castReach: clamp(cast.reach, 0.005, 0.1, 0.02),
+    castRise: clamp(cast.rise, 0, 0.5, 0.1),
     rimStrength: clamp(rim.strength, 0, 1, 0),
     rimWidth: clamp(rim.width, 0.001, 0.02, 0.004),
     rimWrap: clamp(rim.wrap, 0, 1, 0.3),
@@ -253,6 +280,9 @@ export function easeFigureLight(current: ResolvedFigureLight, target: Readonly<R
   blend(keyNow, keyAsked, current.keyShadowColor, target.keyShadowColor)
   current.keySpread = settle(keyNow, keyAsked, current.keySpread, target.keySpread)
   current.keyRound = settle(keyNow, keyAsked, current.keyRound, target.keyRound)
+  current.keyCel = settle(keyNow, keyAsked, current.keyCel, target.keyCel)
+  current.castReach = settle(current.castStrength, target.castStrength, current.castReach, target.castReach)
+  current.castRise = settle(current.castStrength, target.castStrength, current.castRise, target.castRise)
   current.rimWidth = settle(current.rimStrength, target.rimStrength, current.rimWidth, target.rimWidth)
   current.rimWrap = settle(current.rimStrength, target.rimStrength, current.rimWrap, target.rimWrap)
   blend(current.rimStrength, target.rimStrength, current.rimColor, target.rimColor)
@@ -265,6 +295,7 @@ export function easeFigureLight(current: ResolvedFigureLight, target: Readonly<R
   blend(atmosphereNow, atmosphereAsked, current.atmosphereAccent, target.atmosphereAccent)
   current.keyStrength = fade(current.keyStrength, target.keyStrength)
   current.keyShadow = fade(current.keyShadow, target.keyShadow)
+  current.castStrength = fade(current.castStrength, target.castStrength)
   current.rimStrength = fade(current.rimStrength, target.rimStrength)
   current.glowStrength = fade(current.glowStrength, target.glowStrength)
   current.gradeAmount = fade(current.gradeAmount, target.gradeAmount)
