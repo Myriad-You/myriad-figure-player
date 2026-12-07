@@ -252,6 +252,7 @@ export class Anime25DStage<Measured = unknown> {
     const { compiled } = prepared
     this.adoptPackage(next.state)
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)
+    this.lighting.setAtlas(this.gl, null)
     this.atlasTexture = prepared.texture
     this.layers = compiled.layers
     this.collarClip = compiled.collarClip
@@ -448,10 +449,21 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
    * stage ticks, over about a second; `immediate` takes it at once. Either is drawn with the next tick or redraw. With
    * none asked for, nothing of it is compiled or drawn.
    */
-  /** PROTOTYPE: the light atlas (normal xy and height, laid out as the package's atlas), or null for none. */
-  setLightSurface(source: HTMLImageElement | ImageBitmap | null): void {
-    if (this.lighting.surfaceAtlas) this.gl.deleteTexture(this.lighting.surfaceAtlas)
-    this.lighting.surfaceAtlas = source ? createAtlasTexture(this.gl, source) : null
+  /**
+   * The live package's light atlas (docs/light.md §7: its surface's normals and heights, laid out as its atlas), or
+   * null for none. With one, a key light shades the figure by its surface and its parts cast shadows on one another;
+   * without, the light goes by the figure's outline alone. A new package starts without one.
+   */
+  setLightAtlas(source: HTMLImageElement | ImageBitmap | null): void {
+    if (this.disposed) return
+    this.lighting.setAtlas(this.gl, source ? createAtlasTexture(this.gl, source) : null)
+  }
+
+  /** setLightAtlas from a URL; the atlas of a package swapped in meanwhile is left alone. */
+  async loadLightAtlas(url: string): Promise<void> {
+    const texture = this.atlasTexture
+    const image = await loadImage(url)
+    if (this.atlasTexture === texture) this.setLightAtlas(image)
   }
 
   setLight(light: FigureLight | null, options: { immediate?: boolean } = {}): void {

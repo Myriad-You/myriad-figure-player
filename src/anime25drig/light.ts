@@ -120,6 +120,13 @@ const GOLD: FigureLightColor = [1, 0.75, 0.4]
 const VIOLET: FigureLightColor = [0.72, 0.58, 1]
 const KEY_WARM: FigureLightColor = [1, 0.9, 0.75]
 const SHADE_VIOLET: FigureLightColor = [0.45, 0.45, 0.8]
+/** With a surface to read: how much of the key's `round` its normals count for, and how much of `spread` stays. */
+export const FIGURE_SURFACE_FORM = 0.45
+export const FIGURE_SURFACE_ACROSS = 0.9
+/** How high the light stands off the canvas, against its unit way across it. */
+export const FIGURE_LIGHT_HEIGHT = 0.7
+/** How many heights a cast shadow reads on its way toward the light. */
+export const FIGURE_CAST_STEPS = 12
 /** How far round the outline the key light's rounding reaches, as a share of the canvas height. */
 export const FIGURE_KEY_REACH = 0.022
 
@@ -405,6 +412,12 @@ export interface FigureLightSample {
    * coverage a reach to the right less a reach to the left, and a reach below less a reach above. Default none.
    */
   slope?: readonly [number, number]
+  /**
+   * The figure's surface at the pixel, where the package has a light atlas: its normal's x and y (y down), its
+   * height 0…1, and the heights met on the way toward the light, FIGURE_CAST_STEPS of them, the i-th (from 1) at
+   * `cast.reach` × the canvas height × i / FIGURE_CAST_STEPS pixels (0 where there is no figure). Default none.
+   */
+  surface?: { normal: readonly [number, number], height: number, ahead: readonly number[] }
   /** The figure's coverage blurred over the rim's width, a rim's width toward the light from the pixel. */
   toward: number
   /** The figure's coverage blurred over the rim's width, at the pixel. */
@@ -439,7 +452,35 @@ export function figureLightPixel(light: Readonly<ResolvedFigureLight>, sample: R
     // Across the figure, from the far side (-1) to the side toward the light (1); then its outline rounds it.
     const across = unit(((u - 0.5) * light.towardX + (v - 0.5) * light.towardY) * light.keySpread)
     const facing = unit(-(sx * light.towardX + sy * light.towardY) * 1.5)
-    const t = unit(across + facing * light.keyRound)
+    let t = unit(across + facing * light.keyRound)
+    let cast = 0
+    if (sample.surface) {
+      // By its surface instead: how far its normal turns toward the light, past what a flat surface gets.
+      const [nx, ny] = sample.surface.normal
+      const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)) + 0.05
+      const length = Math.hypot(nx, ny, nz)
+      const reach = Math.hypot(1, FIGURE_LIGHT_HEIGHT)
+      const flat = FIGURE_LIGHT_HEIGHT / reach
+      const form = unit(((nx * light.towardX + ny * light.towardY + nz * FIGURE_LIGHT_HEIGHT) / (length * reach) - flat) * 1.8)
+      t = unit(across * FIGURE_SURFACE_ACROSS + form * light.keyRound * FIGURE_SURFACE_FORM)
+      // Shadows cast on it: anything on the way toward the light that stands higher than the light's ray there.
+      let shade = 0
+      for (let i = 1; i <= FIGURE_CAST_STEPS; i += 1) {
+        const f = i / FIGURE_CAST_STEPS
+        const over = (sample.surface.ahead[i - 1] ?? 0) - sample.surface.height - light.castRise * f
+        const s = Math.min(1, Math.max(0, (over - 0.03) / 0.06))
+        shade = Math.max(shade, s * s * (3 - 2 * s) * (1 - 0.6 * f))
+      }
+      cast = shade * light.castStrength
+    }
+    if (light.keyCel > 0) {
+      const step = (v: number) => {
+        const s = Math.min(1, Math.max(0, (v - 0.18) / 0.12))
+        return s * s * (3 - 2 * s)
+      }
+      t += ((step(t) - step(-t)) * 0.8 - t) * light.keyCel
+    }
+    t += (Math.min(t, -0.8) - t) * cast
     for (let i = 0; i < 3; i += 1) {
       const gain = 1 + light.keyColor[i]! * light.keyStrength * Math.max(t, 0) - (1 - light.keyShadowColor[i]!) * light.keyShadow * Math.max(-t, 0)
       const lit = straight[i]! * gain

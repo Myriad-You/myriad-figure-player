@@ -1,6 +1,6 @@
 import type { FigureLight, ResolvedFigureLight } from './light'
 import type { Anime25DFrameWork } from './performanceTelemetry'
-import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_KEY_REACH, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
+import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_CAST_STEPS, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_KEY_REACH, FIGURE_LIGHT_HEIGHT, FIGURE_SURFACE_ACROSS, FIGURE_SURFACE_FORM, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
 
 /** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */
 const LEVELS = 7
@@ -94,8 +94,9 @@ void main() {
     float across = clamp(dot(uv - 0.5, u_toward) * u_key.z, -1.0, 1.0);
     float facing = clamp(-dot(slope, u_toward) * 1.5, -1.0, 1.0);
     float t = clamp(across + facing * u_key.w, -1.0, 1.0);
+    float cast = 0.0;
     if (u_shadow.x > 0.0) {
-      // PROTOTYPE: the figure's surface (normal xy, height, premultiplied) drawn from the package's light atlas.
+      // The figure's surface at the pixel, drawn from the package's light atlas: normal xy, height, premultiplied.
       vec4 s = texelFetch(u_surface, ivec2(gl_FragCoord.xy), 0);
       if (s.a > 0.02) {
         vec2 nxy = (s.rg / s.a) * 2.0 - 1.0;
@@ -105,19 +106,20 @@ void main() {
         float form = clamp((dot(n, L) - L.z) * 1.8, -1.0, 1.0);
         float h0 = s.b / s.a;
         float shade = 0.0;
-        for (int i = 1; i <= 12; i++) {
-          float f = float(i) / 12.0;
+        for (int i = 1; i <= ${FIGURE_CAST_STEPS}; i++) {
+          float f = float(i) / ${FIGURE_CAST_STEPS}.0;
           vec4 q = textureLod(u_surface, uv + u_toward * (u_shadow.y * f) / u_size, 0.5 + 2.5 * f);
           float hq = q.a > 0.02 ? q.b / q.a : 0.0;
           shade = max(shade, smoothstep(0.03, 0.09, hq - h0 - u_shadow.z * f) * (1.0 - 0.6 * f));
         }
         // u_style: how much the form counts, how much it falls into flat bands (cel), how much of across stays.
         t = clamp(across * u_style.z + form * u_key.w * u_style.x, -1.0, 1.0);
-        float band = smoothstep(0.18, 0.3, t) - smoothstep(0.18, 0.3, -t);
-        t = mix(t, band * 0.8, u_style.y);
-        t = mix(t, min(t, -0.8), shade * u_shadow.x);
+        cast = shade * u_shadow.x;
       }
     }
+    float band = smoothstep(0.18, 0.3, t) - smoothstep(0.18, 0.3, -t);
+    t = mix(t, band * 0.8, u_style.y);
+    t = mix(t, min(t, -0.8), cast);
     vec3 lit = straight * (1.0 + u_key_color * u_key.x * max(t, 0.0) - (1.0 - u_key_shadow_color) * u_key.y * max(-t, 0.0));
     vec3 rolled = mix(lit, 0.75 + 0.25 * (1.0 - exp(-(lit - 0.75) / 0.25)), step(0.75, lit));
     straight = mix(lit, max(straight, rolled), step(straight, lit));
@@ -168,9 +170,23 @@ export class FigureLighting {
   private readonly bokehHue = new Float32Array(FIGURE_BOKEH_COUNT)
   private readonly dustHue = new Float32Array(FIGURE_DUST_COUNT)
 
-  /** PROTOTYPE: the package's light atlas (normal xy, height; laid out as its atlas), and the frame drawn from it. */
-  surfaceAtlas: WebGLTexture | null = null
+  /** The package's light atlas, and the frame last drawn from it: the figure's surface, for the light to read. */
+  private surfaceAtlas: WebGLTexture | null = null
   private surface: { texture: WebGLTexture, framebuffer: WebGLFramebuffer, width: number, height: number } | null = null
+
+  /** Takes the package's light atlas (null: none), letting go of the one before and of the surface drawn from it. */
+  setAtlas(gl: WebGL2RenderingContext, atlas: WebGLTexture | null): void {
+    if (this.surfaceAtlas) gl.deleteTexture(this.surfaceAtlas)
+    this.surfaceAtlas = atlas
+    this.dropSurface(gl)
+  }
+
+  private dropSurface(gl: WebGL2RenderingContext): void {
+    if (!this.surface) return
+    gl.deleteTexture(this.surface.texture)
+    gl.deleteFramebuffer(this.surface.framebuffer)
+    this.surface = null
+  }
 
   /** The light atlas to draw the figure's surface from before its colours, while a light that reads it is on. */
   surfaceFor(): WebGLTexture | null {
@@ -181,11 +197,7 @@ export class FigureLighting {
   captureSurface(gl: WebGL2RenderingContext): void {
     const width = gl.drawingBufferWidth
     const height = gl.drawingBufferHeight
-    if (this.surface && (this.surface.width !== width || this.surface.height !== height)) {
-      gl.deleteTexture(this.surface.texture)
-      gl.deleteFramebuffer(this.surface.framebuffer)
-      this.surface = null
-    }
+    if (this.surface && (this.surface.width !== width || this.surface.height !== height)) this.dropSurface(gl)
     if (!this.surface) {
       const texture = gl.createTexture()
       const framebuffer = gl.createFramebuffer()
@@ -234,6 +246,7 @@ export class FigureLighting {
    */
   paint(gl: WebGL2RenderingContext, time: number, work?: Anime25DFrameWork): void {
     if (figureLightIsOff(this.current)) {
+      this.dropSurface(gl)
       this.release(gl)
       return
     }
@@ -265,6 +278,7 @@ export class FigureLighting {
   }
 
   dispose(gl: WebGL2RenderingContext): void {
+    this.setAtlas(gl, null)
     this.release(gl)
     if (this.gpu) {
       gl.deleteProgram(this.gpu.program)
@@ -286,10 +300,10 @@ export class FigureLighting {
     gl.uniform3f(at.u_key_color!, l.keyColor[0], l.keyColor[1], l.keyColor[2])
     gl.uniform3f(at.u_key_shadow_color!, l.keyShadowColor[0], l.keyShadowColor[1], l.keyShadowColor[2])
     gl.uniform2f(at.u_key_reach!, keyPixels, lodFor(keyPixels))
-    gl.uniform4f(at.u_style!, 0.5, l.keyCel, 0.65, 0)
+    gl.uniform4f(at.u_style!, FIGURE_SURFACE_FORM, l.keyCel, FIGURE_SURFACE_ACROSS, 0)
     gl.uniform1i(at.u_surface!, 2)
     // x: whether there is a surface to read (then the cast shadows' strength, kept above 0); y, z: their reach and rise.
-    gl.uniform4f(at.u_shadow!, this.surface ? Math.max(l.castStrength, 1e-4) : 0, l.castReach * height, l.castRise, 0.7)
+    gl.uniform4f(at.u_shadow!, this.surface ? Math.max(l.castStrength, 1e-4) : 0, l.castReach * height, l.castRise, FIGURE_LIGHT_HEIGHT)
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, this.surface?.texture ?? null)
     gl.activeTexture(gl.TEXTURE0)

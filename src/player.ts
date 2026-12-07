@@ -55,8 +55,16 @@ export class FigurePlayer {
     return this.stage.light()
   }
 
-  setLightSurface(source: HTMLImageElement | ImageBitmap | null): void {
-    this.stage.setLightSurface(source)
+  /**
+   * The live package's light atlas (docs/light.md §7), or null for none: with it a key light shades the figure by
+   * its surface and its parts cast shadows on one another. A new package starts without one.
+   */
+  setLightAtlas(source: HTMLImageElement | ImageBitmap | null): void {
+    this.stage.setLightAtlas(source)
+  }
+
+  loadLightAtlas(url: string): Promise<void> {
+    return this.stage.loadLightAtlas(url)
   }
 
   setLight(light: FigureLight | null, options?: { immediate?: boolean }): void {
