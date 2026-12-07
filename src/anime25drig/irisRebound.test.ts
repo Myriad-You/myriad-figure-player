@@ -7,7 +7,8 @@ import {
 } from './deformationDependencies'
 import { IDENTITY_DRIVER } from './driver'
 import { Anime25DIrisRebound } from './irisRebound'
-import { deformAnime25DEyeFeaturePoint } from './layerDeformation'
+import { bindAnime25DEyeFeature, deformAnime25DEyeFeaturePoint } from './layerDeformation'
+import { resolveLayerGrid } from './layerGrid'
 
 /** A blink: closed in 0.08 s, held, open again by 0.58 s. */
 function blink(t: number) {
@@ -22,20 +23,51 @@ test('a still eye is a still iris', () => {
   }
 })
 
-test('a reopening lid sets the iris wobbling, gently, keeping its area, and it settles still', () => {
+test('a reopening lid swells the iris and bounces it a few times, softly, before it settles still', () => {
   for (const fps of [30, 60, 144]) {
     const iris = new Anime25DIrisRebound()
-    let afterOpening = 0
+    let swelled = 0
+    let turns = 0
+    let last = 0
     for (let i = 0; i <= fps * 2; i++) {
       const t = i / fps
       iris.step(1 / fps, blink(t), 0, 0, 0, false)
-      assert.ok(Math.abs(iris.x * iris.y - 1) < 1e-9)
-      assert.ok(Math.abs(iris.x - 1) < 0.11 && Math.abs(iris.y - 1) < 0.11)
-      if (t > 0.58 && t < 1) afterOpening = Math.max(afterOpening, Math.abs(iris.y - 1))
+      assert.ok(Math.abs(iris.x - 1) < 0.12 && Math.abs(iris.y - 1) < 0.12, `${fps} fps ${iris.x} ${iris.y}`)
+      assert.ok(iris.swell > -0.3 && iris.swell < 0.4)
+      if (t > 0.58 && t < 1.4) {
+        swelled = Math.max(swelled, iris.y - 1)
+        // Swelling and shrinking together, not one way at the other's cost.
+        assert.ok((iris.x - 1) * (iris.y - 1) >= -1e-9)
+        if (iris.swell * last < 0) turns += 1
+        if (iris.swell !== 0) last = iris.swell
+      }
     }
-    assert.ok(afterOpening > 0.01, `${fps} fps wobble ${afterOpening}`)
-    assert.deepEqual([iris.x, iris.y], [1, 1])
+    assert.ok(swelled > 0.02, `${fps} fps swell ${swelled}`)
+    assert.ok(turns >= 2, `${fps} fps bounces ${turns}`)
+    assert.deepEqual([iris.x, iris.y, iris.swell], [1, 1, 0])
   }
+})
+
+test('eyes going wide swell the iris further than a blink does, its middle most', () => {
+  const most = (wide: (t: number) => number, lid: (t: number) => number) => {
+    const iris = new Anime25DIrisRebound()
+    let y = 0
+    let swell = 0
+    for (let i = 0; i <= 120; i++) {
+      iris.step(1 / 60, lid(i / 60), wide(i / 60), 0, 0, false)
+      if (i / 60 > 0.58) {
+        y = Math.max(y, iris.y - 1)
+        swell = Math.max(swell, iris.swell)
+      }
+    }
+    return { y, swell }
+  }
+  const surprised = most(t => Math.min(1, Math.max(0, (t - 0.6) / 0.15)), () => 1)
+  const blinked = most(() => 0, blink)
+  assert.ok(surprised.y > blinked.y, `${surprised.y} vs ${blinked.y}`)
+  // Letting go of wide eyes is no jolt: under half a blink's swell.
+  const relaxed = most(t => Math.min(1, Math.max(0, 1 - (t - 0.6) / 0.15)), () => 1)
+  assert.ok(relaxed.y < blinked.y / 2, `${relaxed.y} vs ${blinked.y}`)
 })
 
 test('a darting gaze wobbles the iris too, and effects that redraw the eye hold it still', () => {
@@ -49,8 +81,8 @@ test('a darting gaze wobbles the iris too, and effects that redraw the eye hold 
   assert.ok(most > 0.005, `gaze wobble ${most}`)
   const held = new Anime25DIrisRebound()
   for (let i = 0; i < 60; i++) {
-    held.step(1 / 60, blink(i / 60), 0, Math.sin(i), 0, true)
-    assert.deepEqual([held.x, held.y], [1, 1])
+    held.step(1 / 60, blink(i / 60), Math.sin(i * 0.3), Math.sin(i), 0, true)
+    assert.deepEqual([held.x, held.y, held.swell], [1, 1, 0])
   }
 })
 
@@ -96,4 +128,55 @@ test('only ordinary iris geometry rebounds and cache sees both activation and re
   assert.ok(capture(1.04) & ANIME25D_DEFORMATION_EYE)
   assert.ok(capture(1) & ANIME25D_DEFORMATION_EYE)
   assert.equal(capture(1) & ANIME25D_DEFORMATION_EYE, 0)
+  const swelling = (swell: number) =>
+    captureAnime25DDeformationChanges(state, expression, {} as never, 0, 0, null, { x: 1, y: 1, swell })
+  assert.ok(swelling(0.1) & ANIME25D_DEFORMATION_EYE)
+  assert.ok(swelling(0) & ANIME25D_DEFORMATION_EYE)
+  assert.equal(swelling(0) & ANIME25D_DEFORMATION_EYE, 0)
+})
+
+test('the pupil swells more than the rim, the rim stays, and the iris never folds', () => {
+  const eye = { x0: 0, x1: 60, y0: 0, y1: 40, icx: 30, icy: 20, closeY: 20 }
+  const input = bindAnime25DEyeFeature(
+    { fade: 'eyeOpen', role: 'irides', side: 'L', x: 10, y: 0, w: 40, h: 40 },
+    eye,
+    1,
+    { ...IDENTITY_DRIVER },
+  )!
+  assert.deepEqual([input.irisRadiusX, input.irisRadiusY], [20, 20])
+  const moved = (x: number, swell: number) => {
+    const point = { x, y: 20 }
+    deformAnime25DEyeFeaturePoint(point, input, { x: 1, y: 1, swell })
+    return point.x - 30
+  }
+  for (const swell of [-0.3, -0.1, 0.15, 0.4, 2]) {
+    let previous = -Infinity
+    for (let d = 0; d <= 22; d += 0.5) {
+      const now = moved(30 + d, swell)
+      assert.ok(now > previous, `swell ${swell} folds at ${d}`)
+      previous = now
+    }
+    assert.equal(moved(50, swell), 20)
+  }
+  assert.ok(moved(33, 0.3) / 3 > moved(45, 0.3) / 15)
+  assert.ok(moved(33, 0.3) > 3 && moved(33, -0.2) < 3)
+  // Only the iris has a radius to swell over.
+  const lid = bindAnime25DEyeFeature({ fade: 'eyeOpen', role: 'eyewhite', side: 'L', x: 0, y: 0, w: 60, h: 40 }, eye, 1, { ...IDENTITY_DRIVER })!
+  assert.equal(lid.irisRadiusX, undefined)
+})
+
+test('an iris is meshed finely enough to swell as a curve, and a mis-cut one is still bounded', () => {
+  const face = { x0: 300, y0: 200, x1: 700, y1: 640, cx: 500, cy: 420 }
+  const layer = (role: string, w: number, h: number) => ({
+    name: role, role, z: 0, depth: 1, group: 'head' as const, x: 450, y: 400, w, h,
+    atlas: { x: 0, y: 0, w: 1, h: 1 }, strands: [], phys: null, fade: 'eyeOpen' as const, side: 'L' as const,
+  })
+  const iris = resolveLayerGrid({ source: layer('irides', 70, 70), canvasWidth: 1088, face, layerZ: 0 }, false)
+  assert.ok(iris.extensions.includes('iris-mesh-density'))
+  // A 70 px iris on a 400 px face: cells of about 4 px, not 14.
+  assert.ok(iris.baseCols >= 15 && iris.baseRows >= 15, `${iris.baseCols}×${iris.baseRows}`)
+  const huge = resolveLayerGrid({ source: layer('irides', 4000, 4000), canvasWidth: 1088, face, layerZ: 0 }, false)
+  assert.deepEqual([huge.baseCols, huge.baseRows], [32, 32])
+  const white = resolveLayerGrid({ source: layer('eyewhite', 70, 70), canvasWidth: 1088, face, layerZ: 0 }, false)
+  assert.ok(!white.extensions.includes('iris-mesh-density'))
 })
