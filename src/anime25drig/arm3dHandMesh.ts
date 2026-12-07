@@ -34,8 +34,11 @@ export function arm3DPalmAsModelled(h: V3[], palm: Array<[number, number]> | nul
   })
 }
 
-/** One finger as a tube along a smooth curve through its joints, as wide as the drawing has it. */
-function finger(d: Arm3DShape, m: Arm3DMeshBuilder, h: V3[], ci: number, chain: number[], r: number): void {
+/**
+ * One finger as a tube along a smooth curve through its joints, as wide as the drawing has it. `between` (0–1, how far
+ * the hand is between gestures) narrows its root into the palm.
+ */
+function finger(d: Arm3DShape, m: Arm3DMeshBuilder, h: V3[], ci: number, chain: number[], r: number, between: number): void {
   // A finger the drawing hides is as thick as a finger is by rule: measured, it would take in the hand drawn over it.
   const hid = d.hiddenFingers.includes(ci)
   const drawn = hid ? 0 : d.fingers[ci] ?? 0
@@ -58,11 +61,13 @@ function finger(d: Arm3DShape, m: Arm3DMeshBuilder, h: V3[], ci: number, chain: 
   const vs: number[] = []
   const at = (i: number) => h[chain[Math.max(from, Math.min(chain.length - 1, i))]]
   const SUB = 6
-  // Rooted a little inside the palm: the knuckles found sit a little out along the fingers.
+  // Rooted a little inside the palm: the knuckles found sit a little out along the fingers. Between gestures, deeper
+  // and narrowed into it: the palm passing edge on, the root's open end, wider than the plate is thick, stood past it
+  // as a square stub.
   const inner = ci > 0 ? 1 : 0
   if (inner) {
-    pts.push(add(h[chain[1]], mul(sub(h[0], h[chain[1]]), 0.15)))
-    radii.push(width(0))
+    pts.push(add(h[chain[1]], mul(sub(h[0], h[chain[1]]), 0.15 + 0.2 * between)))
+    radii.push(width(0) * (1 - 0.6 * between))
     vs.push(0)
   }
   for (let i = from; i < chain.length - 1; i += 1) {
@@ -131,26 +136,32 @@ function narrowedPalm(h: readonly V3[], palm: Array<[number, number]>, drawn: re
  * The hand: the fingers, and the palm as a thick plate in the drawn palm's shape (`palm`, from
  * arm3DPalmAsModelled), set back a little so a finger is over it wherever the two meet. With `drawn` (the hand the
  * palm was drawn on; given only between gestures), the palm narrowed to the knuckles where they have drawn in, by
- * `amount` (0–1) of that.
+ * `amount` (0–1) of that; and by as much, the joins between palm and fingers closed up (held, the drawing worn over
+ * the hand hides them; between gestures the bare model shows them).
  */
 export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, number]> | null, drawn?: readonly V3[], amount = 1): Arm3DMesh {
   const m = ARM3D_BUILDER.begin()
   const h = p.hand
   const size = len(sub(h[9], h[0]))
   const r = size * 0.085
-  for (const [ci, chain] of HAND_CHAINS.entries()) finger(d, m, h, ci, chain, r)
+  // How far between gestures (none held or hanging): the drawing worn over the hand hides its joins there.
+  const between = drawn ? Math.max(0, Math.min(1, amount)) : 0
+  for (const [ci, chain] of HAND_CHAINS.entries()) finger(d, m, h, ci, chain, r, between)
+  const thick = 1 + 0.6 * between
   const n = norm(cross(sub(h[5], h[0]), sub(h[17], h[0])))
   let across = norm(cross(n, sub(h[9], h[0])))
   if (dot(across, sub(h[1], h[0])) < 0) across = mul(across, -1)
   const heel = Math.max(0, size * ARM3D_WRIST - r * 0.82)
   let ring = [add(h[0], mul(across, heel)), ...[1, 5, 9, 13, 17].map((i) => h[i]), sub(h[0], mul(across, heel))]
   let rims = ring.map(() => r * 0.82)
-  if (palm && palm.length >= 6) ({ ring, rims } = palmRing(h, n, drawn ? narrowedPalm(h, palm, drawn, amount) : palm, r))
+  if (palm && palm.length >= 6) ({ ring, rims } = palmRing(h, n, drawn ? narrowedPalm(h, palm, drawn, amount) : palm, r, between))
   const c = mul(ring.reduce((acc, q) => add(acc, q), [0, 0, 0] as V3), 1 / ring.length)
   const palmFrom = m.n
   for (const sgn of [1, -1]) {
     const b = m.n
-    const off = mul(n, sgn * r * 0.8)
+    // Between gestures thicker, nearer the fingers' roots (its face then about level with the palm's middle, no longer
+    // set back): passing edge on, a plate thinner than they are steps at each.
+    const off = mul(n, sgn * r * 0.8 * thick)
     const middle = add(c, off)
     const facing = mul(n, sgn)
     m.vertex(middle[0], middle[1], middle[2], facing[0], facing[1], facing[2], 0, 0)
@@ -169,8 +180,8 @@ export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, 
       else m.triangle(b, i2, i1)
     }
   }
-  // The palm's edge, joining the two plates.
-  tube(m, [...ring, ring[0]], [...rims, rims[0]], Array.from({ length: ring.length + 1 }, () => 0), 12)
+  // The palm's edge, joining the two plates: as much thicker as they are apart, else a band between them along the side.
+  tube(m, [...ring, ring[0]], [...rims, rims[0]].map((x) => x * thick), Array.from({ length: ring.length + 1 }, () => 0), 12)
   m.mark(m.n - m.markedCount, 0, 0, 5, 0)
   for (let i = palmFrom; i < m.n; i += 1) m.pos[i * 3 + 2] -= r * 1.2
   return m.mesh(true)
@@ -179,9 +190,10 @@ export function arm3DHandMesh(d: Arm3DShape, p: Arm3DPose, palm: Array<[number, 
 /**
  * The drawn palm's outline in the palm's plane, taken in by the rim's thickness. Past the knuckle line only
  * as far as its finger still lies in the palm's plane (a finger curled away would leave the plate standing over
- * where it goes), nor out to the side past the outermost knuckles (a pale tab beside the hand).
+ * where it goes), nor out to the side past the outermost knuckles (a pale tab beside the hand). `between` (0–1, between
+ * gestures) keeps a little past the line whatever the fingers do.
  */
-function palmRing(h: V3[], n: V3, outline: Array<[number, number]>, r: number): { ring: V3[]; rims: number[] } {
+export function palmRing(h: V3[], n: V3, outline: Array<[number, number]>, r: number, between = 0): { ring: V3[]; rims: number[] } {
   const u = sub(h[9], h[0])
   let v = mul(norm(cross(norm(cross(u, sub(h[17], h[5]))), u)), len(u))
   if (dot(v, sub(h[17], h[5])) < 0) v = mul(v, -1)
@@ -229,7 +241,9 @@ function palmRing(h: V3[], n: V3, outline: Array<[number, number]>, r: number): 
   const pts = filled.map(([a, b]) => {
     const k = knAt(b)
     const past = a > k.a
-    const a2 = past ? k.a + (a - k.a) * k.keep : a
+    // Between gestures (the drawing off the hand) a little past the knuckle line whatever the fingers do: the web
+    // between two roots, else open where splayed fingers curl out of the plane, a hole the gap pass leaves dark.
+    const a2 = past ? k.a + Math.max((a - k.a) * k.keep, Math.min(a - k.a, between * 0.9 * r / Math.sqrt(uu))) : a
     const b2 = !past ? b : b > hi.b ? hi.b + (b - hi.b) * hi.keep : b < lo.b ? lo.b + (b - lo.b) * lo.keep : b
     return add(h[0], add(mul(u, a2), mul(v, b2)))
   })
