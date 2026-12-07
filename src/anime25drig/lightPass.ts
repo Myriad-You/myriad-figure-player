@@ -24,6 +24,7 @@ uniform vec3 u_key_shadow_color;
 uniform vec2 u_key_reach;
 uniform sampler2D u_surface;
 uniform vec4 u_shadow;
+uniform vec4 u_style;
 uniform vec4 u_rim;
 uniform vec3 u_rim_color;
 uniform vec3 u_glow;
@@ -110,8 +111,11 @@ void main() {
           float hq = q.a > 0.02 ? q.b / q.a : 0.0;
           shade = max(shade, smoothstep(0.03, 0.09, hq - h0 - u_shadow.z * f) * (1.0 - 0.6 * f));
         }
-        t = clamp(across * 0.6 + form * u_key.w, -1.0, 1.0);
-        t = mix(t, -1.0, shade * u_shadow.x);
+        // u_style: how much the form counts, how much it falls into flat bands (cel), how much of across stays.
+        t = clamp(across * u_style.z + form * u_key.w * u_style.x, -1.0, 1.0);
+        float band = smoothstep(0.18, 0.3, t) - smoothstep(0.18, 0.3, -t);
+        t = mix(t, band * 0.8, u_style.y);
+        t = mix(t, min(t, -0.8), shade * u_shadow.x);
       }
     }
     vec3 lit = straight * (1.0 + u_key_color * u_key.x * max(t, 0.0) - (1.0 - u_key_shadow_color) * u_key.y * max(-t, 0.0));
@@ -144,7 +148,7 @@ interface LightProgram {
   at: Record<string, WebGLUniformLocation | null>
 }
 
-const UNIFORMS = ['u_surface', 'u_shadow', 'u_frame', 'u_size', 'u_toward', 'u_key', 'u_key_color', 'u_key_shadow_color', 'u_key_reach', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_atmosphere_accent', 'u_bokeh[0]', 'u_bokeh_hue[0]', 'u_dust[0]', 'u_dust_hue[0]'] as const
+const UNIFORMS = ['u_style', 'u_surface', 'u_shadow', 'u_frame', 'u_size', 'u_toward', 'u_key', 'u_key_color', 'u_key_shadow_color', 'u_key_reach', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_atmosphere_accent', 'u_bokeh[0]', 'u_bokeh_hue[0]', 'u_dust[0]', 'u_dust_hue[0]'] as const
 
 /**
  * The figure's light (light.ts) over a frame already drawn: the frame is copied out of the canvas, its coverage
@@ -282,7 +286,8 @@ export class FigureLighting {
     gl.uniform3f(at.u_key_color!, l.keyColor[0], l.keyColor[1], l.keyColor[2])
     gl.uniform3f(at.u_key_shadow_color!, l.keyShadowColor[0], l.keyShadowColor[1], l.keyShadowColor[2])
     gl.uniform2f(at.u_key_reach!, keyPixels, lodFor(keyPixels))
-    const tune = (globalThis as { figureShadow?: { amount: number, reach: number, rise: number, z: number } }).figureShadow
+    const tune = (globalThis as { figureShadow?: { amount: number, reach: number, rise: number, z: number, form?: number, cel?: number, across?: number } }).figureShadow
+    gl.uniform4f(at.u_style!, tune?.form ?? 1, tune?.cel ?? 0, tune?.across ?? 0.6, 0)
     gl.uniform1i(at.u_surface!, 2)
     gl.uniform4f(at.u_shadow!, this.surface ? (tune?.amount ?? 0.85) : 0, (tune?.reach ?? 0.05) * height, tune?.rise ?? 0.05, tune?.z ?? 0.7)
     gl.activeTexture(gl.TEXTURE2)
