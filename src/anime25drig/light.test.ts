@@ -80,30 +80,67 @@ test('a light eases in and all the way out, taking the shorter way round', () =>
   assert.ok(degrees > 170 || degrees < -170, `went the long way: ${degrees}`)
 })
 
+test('a light fading out only dims: its direction, colour and width stay', () => {
+  const current = resolveFigureLight({ angle: 45, rim: { strength: 0.5, width: 0.01, color: [0.2, 0.4, 1] } })
+  const off = resolveFigureLight(null)
+  for (let i = 0; i < 10; i += 1) easeFigureLight(current, off, 0.1)
+  assert.ok(current.rimStrength > 0 && current.rimStrength < 0.5)
+  close(current.towardX, Math.SQRT1_2, 1e-12)
+  close(current.towardY, -Math.SQRT1_2, 1e-12)
+  assert.deepEqual(current.rimColor, [0.2, 0.4, 1])
+  assert.equal(current.rimWidth, 0.01)
+  // Another part switched off while the rim stays keeps its own colour too.
+  const both = resolveFigureLight({ rim: { strength: 0.5 }, glow: { strength: 0.2, color: [0, 1, 0] } })
+  for (let i = 0; i < 10; i += 1) easeFigureLight(both, resolveFigureLight({ rim: { strength: 0.5 } }), 0.1)
+  assert.deepEqual(both.glowColor, [0, 1, 0])
+})
+
+test('a spot leaves wholly past an edge before it comes back at the other', () => {
+  let last = figureAtmosphere(1, 0)
+  for (let t = 0.5; t < 400; t += 0.5) {
+    const now = figureAtmosphere(1, t)
+    now.bokeh.forEach((spot, i) => {
+      const before = last.bokeh[i]!
+      // Drifting up, it went off the top with its whole disc (centre a radius above the edge) and comes in below.
+      if (Math.abs(spot.y - before.y) > 0.5) assert.ok(before.y + spot.radius < 0.005 && spot.y - spot.radius > 0.995, `jumped from ${before.y} to ${spot.y}`)
+    })
+    last = now
+  }
+})
+
+test('the atmosphere keeps its distance from the outline', () => {
+  const light = resolveFigureLight({ atmosphere: { bokeh: 1 } })
+  const behind = [0.2, 0.2, 0.2, 0.2] as const
+  const away = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0, wide: 0, behind })
+  const beside = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0, wide: 0.5, behind })
+  assert.deepEqual(away, [0.2, 0.2, 0.2, 0.2])
+  assert.deepEqual(beside, [0, 0, 0, 0])
+})
+
 test('a frame with no light is drawn as it was', () => {
   const light = resolveFigureLight(null)
   const figure = [0.2, 0.3, 0.1, 0.5] as const
-  assert.deepEqual(figureLightPixel(light, { figure, toward: 0, near: 0.3, far: 0.8, behind: [0, 0, 0, 0] }), [0.2, 0.3, 0.1, 0.5])
+  assert.deepEqual(figureLightPixel(light, { figure, toward: 0, near: 0.3, far: 0.8, wide: 0, behind: [0, 0, 0, 0] }), [0.2, 0.3, 0.1, 0.5])
 })
 
 test('the rim lights the outline toward the light only, never darkens, and stays inside the figure', () => {
   const light = resolveFigureLight({ rim: { strength: 0.4, wrap: 0, color: [1, 1, 1] } })
   const figure = [0.1, 0.1, 0.1, 1] as const
-  const lit = figureLightPixel(light, { figure, toward: 0, near: 0.6, far: 1, behind: [0, 0, 0, 0] })
-  const shaded = figureLightPixel(light, { figure, toward: 1, near: 0.6, far: 1, behind: [0, 0, 0, 0] })
+  const lit = figureLightPixel(light, { figure, toward: 0, near: 0.6, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  const shaded = figureLightPixel(light, { figure, toward: 1, near: 0.6, far: 1, wide: 0, behind: [0, 0, 0, 0] })
   close(lit[0], 1 - 0.9 * 0.6)
   for (const [i, value] of [0.1, 0.1, 0.1, 1].entries()) close(shaded[i]!, value, 1e-12)
-  const outside = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0.5, behind: [0, 0, 0, 0] })
+  const outside = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0.5, wide: 0, behind: [0, 0, 0, 0] })
   assert.deepEqual(outside, [0, 0, 0, 0])
 })
 
 test('the grade keeps lightness and the glow shows only outside the figure', () => {
   const light = resolveFigureLight({ grade: { amount: 1, color: [1, 0.8, 0.6] }, glow: { strength: 0.5, color: [1, 1, 1] } })
-  const [r, g, b, a] = figureLightPixel(light, { figure: [0.5, 0.5, 0.5, 1], toward: 1, near: 1, far: 1, behind: [0, 0, 0, 0] })
+  const [r, g, b, a] = figureLightPixel(light, { figure: [0.5, 0.5, 0.5, 1], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
   close(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.5, 1e-9)
   assert.ok(r > g && g > b)
   assert.equal(a, 1)
-  const halo = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 1, near: 0.4, far: 0.4, behind: [0, 0, 0, 0] })
+  const halo = figureLightPixel(light, { figure: [0, 0, 0, 0], toward: 1, near: 0.4, far: 0.4, wide: 0, behind: [0, 0, 0, 0] })
   close(halo[3], 0.2)
 })
 
@@ -115,13 +152,16 @@ test('the atmosphere is laid out the same for a seed, drifts, and lies behind th
   assert.notDeepEqual(a, figureAtmosphere(3, 20))
   assert.equal(a.bokeh.length, FIGURE_BOKEH_COUNT)
   assert.equal(a.dust.length, FIGURE_DUST_COUNT)
-  for (const spot of [...a.bokeh, ...a.dust]) assert.ok(spot.x >= 0 && spot.x < 1 && spot.y >= 0 && spot.y < 1 && spot.alpha >= 0)
+  for (const spot of [...a.bokeh, ...a.dust]) {
+    const inside = (v: number) => v >= -spot.radius && v < 1 + spot.radius
+    assert.ok(inside(spot.x) && inside(spot.y) && spot.alpha >= 0 && spot.hue >= 0 && spot.hue < 1)
+  }
   for (const spot of a.bokeh) assert.ok(spot.x < 0.35 || spot.x > 0.65, 'a light in the middle, behind her face')
   const light = resolveFigureLight({ atmosphere: { bokeh: 1, dust: 1 } })
   const spot = a.bokeh[0]!
   const behind = figureAtmosphereBehind(light, a, spot.x * 300, spot.y * 400, 300, 400)
   assert.ok(behind[3] > 0)
-  const covered = figureLightPixel(light, { figure: [0.4, 0.4, 0.4, 1], toward: 1, near: 1, far: 1, behind })
+  const covered = figureLightPixel(light, { figure: [0.4, 0.4, 0.4, 1], toward: 1, near: 1, far: 1, wide: 0, behind })
   assert.deepEqual(covered, [0.4, 0.4, 0.4, 1])
 })
 
@@ -135,7 +175,10 @@ test('with no light asked for, lighting sends nothing to the GPU', () => {
   const calls: string[] = []
   const gl = recordingGl(calls)
   const lighting = new FigureLighting()
-  for (let i = 0; i < 5; i += 1) lighting.paint(gl, i / 60)
+  for (let i = 0; i < 5; i += 1) {
+    lighting.advance(1 / 60)
+    lighting.paint(gl, i / 60)
+  }
   lighting.set(null)
   lighting.paint(gl, 1)
   lighting.dispose(gl)
@@ -158,7 +201,10 @@ test('a light compiles once, draws over the frame each paint, and lets go of its
   assert.deepEqual(calls.slice(last).filter(call => call === 'enable' || call === 'blendFunc'), ['enable', 'blendFunc'])
   lighting.set(null)
   let time = 2
-  while (!figureLightIsOff(lighting.now())) lighting.paint(gl, time += 0.1)
+  while (!figureLightIsOff(lighting.now())) {
+    lighting.advance(0.1)
+    lighting.paint(gl, time += 0.1)
+  }
   assert.equal(calls.filter(call => call === 'deleteTexture').length, 1)
   const before = calls.length
   lighting.paint(gl, time + 0.1)
@@ -200,11 +246,12 @@ function conformance() {
   }
   const atmosphere = [[1, 0], [1, 37.5], [-12, 600]].map(([seed, time]) => ({ seed, time, ...figureAtmosphere(seed!, time!) }))
   const samples: FigureLightSample[] = [
-    { figure: [0.2, 0.3, 0.1, 0.5], toward: 0, near: 0.3, far: 0.8, behind: [0, 0, 0, 0] },
-    { figure: [0.1, 0.1, 0.1, 1], toward: 0, near: 0.6, far: 1, behind: [0, 0, 0, 0] },
-    { figure: [0.6, 0.45, 0.4, 1], toward: 0.7, near: 0.9, far: 1, behind: [0.1, 0.1, 0.1, 0.1] },
-    { figure: [0.05, 0.04, 0.03, 0.2], toward: 0.1, near: 0.15, far: 0.5, behind: [0.2, 0.19, 0.18, 0.2] },
-    { figure: [0, 0, 0, 0], toward: 0, near: 0.1, far: 0.35, behind: [0.3, 0.29, 0.27, 0.3] },
+    { figure: [0.2, 0.3, 0.1, 0.5], toward: 0, near: 0.3, far: 0.8, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.1, 0.1, 0.1, 1], toward: 0, near: 0.6, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.6, 0.45, 0.4, 1], toward: 0.7, near: 0.9, far: 1, wide: 0, behind: [0.1, 0.1, 0.1, 0.1] },
+    { figure: [0.05, 0.04, 0.03, 0.2], toward: 0.1, near: 0.15, far: 0.5, wide: 0.3, behind: [0.2, 0.19, 0.18, 0.2] },
+    { figure: [0, 0, 0, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },
+    { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0.05, wide: 0.02, behind: [0.15, 0.12, 0.1, 0.16] },
   ]
   const pixels = resolved.slice(1).flatMap(({ light, resolved }) => samples.map(sample => ({ light, sample, lit: figureLightPixel(resolved, sample) })))
   const behindLight = resolveFigureLight({ atmosphere: { bokeh: 0.8, dust: 0.6, color: [1, 0.9, 0.8] } })

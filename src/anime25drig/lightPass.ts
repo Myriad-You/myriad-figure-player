@@ -2,6 +2,9 @@ import type { FigureLight, ResolvedFigureLight } from './light'
 import type { Anime25DFrameWork } from './performanceTelemetry'
 import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_DUST_COUNT, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
 
+/** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */
+const LEVELS = 7
+
 const VERTEX = `#version 300 es
 void main() {
   gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
@@ -20,8 +23,11 @@ uniform vec3 u_glow_color;
 uniform vec4 u_grade;
 uniform vec2 u_atmosphere;
 uniform vec3 u_atmosphere_color;
+uniform vec3 u_atmosphere_accent;
 uniform vec4 u_bokeh[${FIGURE_BOKEH_COUNT}];
+uniform float u_bokeh_hue[${FIGURE_BOKEH_COUNT}];
 uniform vec4 u_dust[${FIGURE_DUST_COUNT}];
+uniform float u_dust_hue[${FIGURE_DUST_COUNT}];
 out vec4 out_color;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -35,26 +41,27 @@ float coverage(vec2 at, float lod) {
     + textureLod(u_frame, at + vec2(-d.x, -d.y), lod).a);
 }
 
+vec4 over(vec4 back, float hue, float a) {
+  vec3 c = mix(u_atmosphere_color, u_atmosphere_accent, hue);
+  return vec4(c * a + back.rgb * (1.0 - a), a + back.a * (1.0 - a));
+}
+
 vec4 behind(vec2 p) {
-  float height = u_size.y;
-  float clear = 1.0;
+  vec4 back = vec4(0.0);
   if (u_atmosphere.x > 0.0) {
     for (int i = 0; i < ${FIGURE_BOKEH_COUNT}; i++) {
       vec4 s = u_bokeh[i];
       float d = length(p - s.xy) / s.z;
-      float a = s.w * u_atmosphere.x * 0.35 * (1.0 - smoothstep(0.82, 1.0, d)) * (0.55 + 0.45 * smoothstep(0.55, 0.95, d));
-      clear *= 1.0 - a;
+      back = over(back, u_bokeh_hue[i], s.w * u_atmosphere.x * 0.22 * (1.0 - smoothstep(0.35, 1.0, d)) * (0.85 + 0.15 * smoothstep(0.55, 0.95, d)));
     }
   }
   if (u_atmosphere.y > 0.0) {
     for (int i = 0; i < ${FIGURE_DUST_COUNT}; i++) {
       vec4 s = u_dust[i];
-      float d = length(p - s.xy) / s.z;
-      clear *= 1.0 - s.w * u_atmosphere.y * 0.8 * (1.0 - smoothstep(0.0, 1.0, d));
+      back = over(back, u_dust_hue[i], s.w * u_atmosphere.y * 0.8 * (1.0 - smoothstep(0.0, 1.0, length(p - s.xy) / s.z)));
     }
   }
-  float a = 1.0 - clear;
-  return vec4(u_atmosphere_color * a, a);
+  return back;
 }
 
 void main() {
@@ -77,14 +84,16 @@ void main() {
     straight = 1.0 - (1.0 - straight) * (1.0 - u_rim_color * rim);
   }
   float glow = u_glow.x > 0.0 ? u_glow.x * coverage(uv, u_glow.z) * (1.0 - figure.a) : 0.0;
-  vec4 back = behind(vec2(gl_FragCoord.x, gl_FragCoord.y));
+  vec4 back = vec4(0.0);
   float under = 1.0 - glow;
+  if (u_atmosphere.x > 0.0 || u_atmosphere.y > 0.0) {
+    back = behind(gl_FragCoord.xy);
+    // The atmosphere keeps its distance from the outline.
+    under *= 1.0 - min(1.0, 2.0 * textureLod(u_frame, uv, ${LEVELS - 1}.0).a);
+  }
   vec3 around = u_glow_color * glow + back.rgb * under;
   out_color = vec4(straight * figure.a + around * (1.0 - figure.a), figure.a + (glow + back.a * under) * (1.0 - figure.a));
 }`
-
-/** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */
-const LEVELS = 7
 
 interface LightProgram {
   program: WebGLProgram
@@ -92,7 +101,7 @@ interface LightProgram {
   at: Record<string, WebGLUniformLocation | null>
 }
 
-const UNIFORMS = ['u_frame', 'u_size', 'u_toward', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_bokeh[0]', 'u_dust[0]'] as const
+const UNIFORMS = ['u_frame', 'u_size', 'u_toward', 'u_rim', 'u_rim_color', 'u_glow', 'u_glow_color', 'u_grade', 'u_atmosphere', 'u_atmosphere_color', 'u_atmosphere_accent', 'u_bokeh[0]', 'u_bokeh_hue[0]', 'u_dust[0]', 'u_dust_hue[0]'] as const
 
 /**
  * The figure's light (light.ts) over a frame already drawn: the frame is copied out of the canvas, its coverage
@@ -102,14 +111,17 @@ const UNIFORMS = ['u_frame', 'u_size', 'u_toward', 'u_rim', 'u_rim_color', 'u_gl
 export class FigureLighting {
   private target: ResolvedFigureLight = resolveFigureLight(null)
   private readonly current: ResolvedFigureLight = resolveFigureLight(null)
-  private lastTime: number | null = null
   private gpu: LightProgram | null = null
   private failed = false
+  /** The canvas size a copy of the frame could not be made at: not tried again until the size changes. */
+  private copyFailed: { width: number, height: number } | null = null
   private copy: { texture: WebGLTexture, framebuffer: WebGLFramebuffer, width: number, height: number } | null = null
   private readonly bokeh = new Float32Array(FIGURE_BOKEH_COUNT * 4)
   private readonly dust = new Float32Array(FIGURE_DUST_COUNT * 4)
+  private readonly bokehHue = new Float32Array(FIGURE_BOKEH_COUNT)
+  private readonly dustHue = new Float32Array(FIGURE_DUST_COUNT)
 
-  /** Asks for `light` (null: none), eased toward from the light now; `immediate` takes it at once. */
+  /** Asks for `light` (null: none), eased toward from the light now; `immediate` takes it at once (drawn next). */
   set(light: FigureLight | null, immediate = false): void {
     this.target = resolveFigureLight(light)
     if (immediate) Object.assign(this.current, structuredClone(this.target))
@@ -120,11 +132,16 @@ export class FigureLighting {
     return this.current
   }
 
-  /** Lights the frame on the canvas, drawn for `time` (the stage's seconds). Nothing at all while it is off. */
+  /** Moves the light on by `seconds` toward what was asked: with the stage's ticks, not with each drawing. */
+  advance(seconds: number): void {
+    easeFigureLight(this.current, this.target, seconds)
+  }
+
+  /**
+   * Lights the frame on the canvas, drawn for `time` (its own seconds: a shown pose's, or the stage's), which moves
+   * the atmosphere. Nothing at all while the light is off.
+   */
   paint(gl: WebGL2RenderingContext, time: number, work?: Anime25DFrameWork): void {
-    const dt = this.lastTime === null ? 0 : time - this.lastTime
-    this.lastTime = time
-    easeFigureLight(this.current, this.target, dt)
     if (figureLightIsOff(this.current)) {
       this.release(gl)
       return
@@ -182,12 +199,15 @@ export class FigureLighting {
     gl.uniform4f(at.u_grade!, l.gradeColor[0], l.gradeColor[1], l.gradeColor[2], l.gradeAmount)
     gl.uniform2f(at.u_atmosphere!, l.bokeh, l.dust)
     gl.uniform3f(at.u_atmosphere_color!, l.atmosphereColor[0], l.atmosphereColor[1], l.atmosphereColor[2])
+    gl.uniform3f(at.u_atmosphere_accent!, l.atmosphereAccent[0], l.atmosphereAccent[1], l.atmosphereAccent[2])
     if (l.bokeh > 0 || l.dust > 0) {
       const { bokeh, dust } = figureAtmosphere(l.seed, time)
-      spots(this.bokeh, bokeh, width, height)
-      spots(this.dust, dust, width, height)
+      spots(this.bokeh, this.bokehHue, bokeh, width, height)
+      spots(this.dust, this.dustHue, dust, width, height)
       gl.uniform4fv(at['u_bokeh[0]']!, this.bokeh)
+      gl.uniform1fv(at['u_bokeh_hue[0]']!, this.bokehHue)
       gl.uniform4fv(at['u_dust[0]']!, this.dust)
+      gl.uniform1fv(at['u_dust_hue[0]']!, this.dustHue)
     }
   }
 
@@ -227,12 +247,14 @@ export class FigureLighting {
   /** The frame's copy at the canvas's size, made or remade. */
   private copyOf(gl: WebGL2RenderingContext, width: number, height: number): FigureLighting['copy'] {
     if (this.copy && this.copy.width === width && this.copy.height === height) return this.copy
+    if (this.copyFailed && this.copyFailed.width === width && this.copyFailed.height === height) return null
     this.release(gl)
     const texture = gl.createTexture()
     const framebuffer = gl.createFramebuffer()
     if (!texture || !framebuffer) {
       if (texture) gl.deleteTexture(texture)
       if (framebuffer) gl.deleteFramebuffer(framebuffer)
+      this.copyFailed = { width, height }
       return null
     }
     const levels = Math.max(1, Math.min(LEVELS, Math.floor(Math.log2(Math.max(width, height))) + 1))
@@ -253,9 +275,10 @@ export class FigureLighting {
     if (!complete) {
       gl.deleteTexture(texture)
       gl.deleteFramebuffer(framebuffer)
-      this.failed = true
+      this.copyFailed = { width, height }
       return null
     }
+    this.copyFailed = null
     this.copy = { texture, framebuffer, width, height }
     return this.copy
   }
@@ -273,12 +296,13 @@ export function lodFor(pixels: number): number {
   return Math.min(LEVELS - 1, Math.max(0, Math.log2(Math.max(1, pixels)) - 1))
 }
 
-/** Spots as the shader takes them: centre and radius in buffer pixels, y up, and brightness. */
-function spots(out: Float32Array, from: ReturnType<typeof figureAtmosphere>['bokeh'], width: number, height: number): void {
+/** Spots as the shader takes them: centre and radius in buffer pixels, y up, and brightness; their hues apart. */
+function spots(out: Float32Array, hues: Float32Array, from: ReturnType<typeof figureAtmosphere>['bokeh'], width: number, height: number): void {
   from.forEach((spot, i) => {
     out[i * 4] = spot.x * width
     out[i * 4 + 1] = (1 - spot.y) * height
     out[i * 4 + 2] = spot.radius * height
     out[i * 4 + 3] = spot.alpha
+    hues[i] = spot.hue
   })
 }

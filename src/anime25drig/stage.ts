@@ -444,9 +444,9 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
 
   /**
    * Lights the figure (docs/light.md): a rim on the outline toward the light, a faint glow, a grade and an atmosphere
-   * behind her, each only as asked; null is none, as it is until asked. The light eases from the one drawn now over
-   * about a second of ticks; `immediate` takes it at once (drawn with the next tick or redraw). With none asked for,
-   * nothing of it is compiled or drawn.
+   * behind her, each only as asked; null is none, as it is until asked. The light eases from the one drawn now as the
+   * stage ticks, over about a second; `immediate` takes it at once. Either is drawn with the next tick or redraw. With
+   * none asked for, nothing of it is compiled or drawn.
    */
   setLight(light: FigureLight | null, options: { immediate?: boolean } = {}): void {
     this.lighting.set(light, options.immediate === true)
@@ -465,6 +465,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     if (this.disposed || this.making || this.layers.length === 0) return
     this.poses.leave(this.presented())
     const elapsed = animationElapsedSeconds(deltaSeconds)
+    this.lighting.advance(elapsed)
     const catchup = animationCatchupSeconds(elapsed)
     const substeps = animationSubstepCount(catchup)
     const dt = catchup / substeps
