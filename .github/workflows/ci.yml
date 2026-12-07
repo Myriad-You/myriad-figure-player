@@ -28,3 +28,17 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm pack --dry-run
+
+  # The Rust/wgpu player (rust/). Its GPU tests draw on Mesa's software Vulkan (lavapipe).
+  rust:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+      # rustup installs the toolchain rust/rust-toolchain.toml names.
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --release
