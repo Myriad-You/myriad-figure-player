@@ -213,6 +213,16 @@ export class Anime25DArmVariants {
     this.modelled = {}
   }
 
+  /**
+   * Lets the modelled arms' programs go when no arm shown draws with them. readySteps makes them as it works an arm
+   * out; a swap that then fails takes nothing in, and what it made would stay until dispose().
+   */
+  releaseIdle(): void {
+    if (this.modelled.L || this.modelled.R) return
+    this.view?.dispose()
+    this.view = null
+  }
+
   /** Releases the modelled arms' GPU resources. */
   dispose(): void {
     this.dropModelled()

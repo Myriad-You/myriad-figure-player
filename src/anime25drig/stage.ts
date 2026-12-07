@@ -215,8 +215,11 @@ export class Anime25DStage<Measured = unknown> {
       if (stopped()) throw abortError(signal)
       next = await runStepsSliced(prepareSwapSteps(this.parts, held, rigManifest, image, reads), { signal })
     } catch (error) {
-      // Stopped, it rejects with the stop, whatever step it was in.
-      throw stopped() ? abortError(signal) : error
+      // Stopped, it rejects with the stop, whatever step it was in: the swap that stopped it may be readying arms with
+      // what this one made. Failed, nothing comes after it, and the figure is left with no more on the GPU than before.
+      if (stopped()) throw abortError(signal)
+      this.armVariants.releaseIdle()
+      throw error
     } finally {
       reads?.release()
     }
