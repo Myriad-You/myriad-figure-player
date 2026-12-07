@@ -95,6 +95,15 @@ test('a light fading out only dims: its direction, colour and width stay', () =>
   assert.deepEqual(both.glowColor, [0, 1, 0])
 })
 
+test('an atmosphere fading out keeps its layout', () => {
+  const current = resolveFigureLight({ atmosphere: { bokeh: 0.6, seed: 5 } })
+  easeFigureLight(current, resolveFigureLight(null), 0.1)
+  assert.ok(current.bokeh > 0)
+  assert.equal(current.seed, 5)
+  easeFigureLight(current, resolveFigureLight({ atmosphere: { bokeh: 0.6, seed: 9 } }), 0.1)
+  assert.equal(current.seed, 9)
+})
+
 test('a spot leaves wholly past an edge before it comes back at the other', () => {
   let last = figureAtmosphere(1, 0)
   for (let t = 0.5; t < 400; t += 0.5) {
@@ -237,7 +246,7 @@ function conformance() {
   ]
   const resolved = asked.map(light => ({ light, resolved: resolveFigureLight(light) }))
   const eased: Array<{ from: FigureLight | null, to: FigureLight | null, seconds: number[], after: ResolvedFigureLight }> = []
-  for (const [from, to] of [[null, FIGURE_LIGHT_PRESETS.warm], [FIGURE_LIGHT_PRESETS.warm, { angle: -170, ...FIGURE_LIGHT_PRESETS.cool }], [FIGURE_LIGHT_PRESETS.atmosphere, null]] as const) {
+  for (const [from, to] of [[null, FIGURE_LIGHT_PRESETS.warm], [FIGURE_LIGHT_PRESETS.warm, { angle: -170, ...FIGURE_LIGHT_PRESETS.cool }], [FIGURE_LIGHT_PRESETS.atmosphere, null], [{ atmosphere: { bokeh: 0.6, seed: 5 } }, { rim: { strength: 0.3 } }], [{ atmosphere: { bokeh: 0.6, seed: 5 } }, { atmosphere: { dust: 0.4, seed: 9 } }]] as const) {
     const seconds = [0.016, 0.1, 0.5, 0.05, 0.033]
     const current = resolveFigureLight(from)
     const target = resolveFigureLight(to)
@@ -253,7 +262,12 @@ function conformance() {
     { figure: [0, 0, 0, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },
     { figure: [0, 0, 0, 0], toward: 0, near: 0, far: 0.05, wide: 0.02, behind: [0.15, 0.12, 0.1, 0.16] },
   ]
-  const pixels = resolved.slice(1).flatMap(({ light, resolved }) => samples.map(sample => ({ light, sample, lit: figureLightPixel(resolved, sample) })))
+  // A light with no atmosphere has nothing behind (a shader skips the atmosphere and its clearance).
+  const quiet = (light: ResolvedFigureLight, sample: FigureLightSample): FigureLightSample => light.bokeh > 0 || light.dust > 0 ? sample : { ...sample, wide: 0, behind: [0, 0, 0, 0] }
+  const pixels = resolved.slice(1).flatMap(({ light, resolved }) => samples.map((sample) => {
+    const held = quiet(resolved, sample)
+    return { light, sample: held, lit: figureLightPixel(resolved, held) }
+  }))
   const behindLight = resolveFigureLight({ atmosphere: { bokeh: 0.8, dust: 0.6, color: [1, 0.9, 0.8] } })
   const layout = figureAtmosphere(1, 37.5)
   const behind = [[90, 300], [layout.bokeh[2]!.x * 1000, layout.bokeh[2]!.y * 1400], [layout.dust[5]!.x * 1000, layout.dust[5]!.y * 1400]].map(([x, y]) => ({
