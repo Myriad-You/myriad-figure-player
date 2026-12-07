@@ -166,7 +166,7 @@ const OFF_BELOW = 1e-3
  * `current` moved toward `target` over `seconds` (clamped to 0…0.1), in place: strengths, sizes and colours
  * exponentially, the way toward the light along the shorter arc. A part switching on takes its target's size and
  * colour at once; a part fading out keeps its own, and a light fading out all the way keeps its direction, so it only
- * dims. The layout's seed is taken at once.
+ * dims. The layout's seed goes with the atmosphere's colours.
  */
 export function easeFigureLight(current: ResolvedFigureLight, target: Readonly<ResolvedFigureLight>, seconds: number): void {
   const dt = Math.min(0.1, Math.max(0, Number.isFinite(seconds) ? seconds : 0))
@@ -204,7 +204,8 @@ export function easeFigureLight(current: ResolvedFigureLight, target: Readonly<R
   current.gradeAmount = fade(current.gradeAmount, target.gradeAmount)
   current.bokeh = fade(current.bokeh, target.bokeh)
   current.dust = fade(current.dust, target.dust)
-  current.seed = target.seed
+  // Like the atmosphere's colours: the layout stays while it fades out, so its lights only dim.
+  if (atmosphereNow === 0 || atmosphereAsked > 0) current.seed = target.seed
 }
 
 /** How many out-of-focus lights and motes the atmosphere has. */
@@ -244,7 +245,8 @@ function wrapPast(value: number, margin: number): number {
 
 /**
  * The atmosphere at `time` seconds: FIGURE_BOKEH_COUNT lights, then FIGURE_DUST_COUNT motes. Each drifts slowly up
- * and sideways, wrapping round the canvas once wholly past its edge, and breathes. The lights keep to the sides and the
+ * and sideways, wrapping round the canvas once wholly past its edge (across, for a canvas up to twice as tall as wide),
+ * and breathes. The lights keep to the sides and the
  * upper part, where the figure covers least; one or two are bright, the rest faint. Drawn behind the figure, so nothing
  * of it lies over her.
  */
@@ -262,7 +264,7 @@ export function figureAtmosphere(seed: number, time: number): { bokeh: FigureAtm
     const bright = 0.15 + 0.85 * random() ** 3
     const hue = random()
     bokeh.push({
-      x: wrapPast(side + 0.015 * Math.sin(t * 0.11 + sway), radius),
+      x: wrapPast(side + 0.015 * Math.sin(t * 0.11 + sway), 2 * radius),
       y: wrapPast(height - t * drift, radius),
       radius,
       alpha: bright * (0.75 + 0.25 * Math.sin(t * breath * Math.PI * 2 + sway)),
@@ -279,7 +281,7 @@ export function figureAtmosphere(seed: number, time: number): { bokeh: FigureAtm
     const radius = 0.002 + random() * 0.002
     const hue = random()
     dust.push({
-      x: wrapPast(x + 0.02 * Math.sin(t * 0.23 + sway), radius),
+      x: wrapPast(x + 0.02 * Math.sin(t * 0.23 + sway), 2 * radius),
       y: wrapPast(y - t * rise, radius),
       radius,
       alpha: 0.5 + 0.5 * Math.sin(t * twinkle * Math.PI * 2 + sway),

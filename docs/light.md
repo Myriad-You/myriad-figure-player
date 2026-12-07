@@ -11,7 +11,7 @@ Every part is optional. A part left out, or at strength 0, is not drawn.
 
 | Field | Range | Default | Meaning |
 |---|---|---|---|
-| `angle` | any finite number, degrees | 135 | Where the light comes from on the canvas, counter-clockwise from the right with up positive: 90 is straight above, 135 the upper left. The modelled arm's own shading has its light at the upper left, so other angles disagree with it. |
+| `angle` | −1e6…1e6, degrees | 135 | Where the light comes from on the canvas, counter-clockwise from the right with up positive: 90 is straight above, 135 the upper left. The modelled arm's own shading has its light at the upper left, so other angles disagree with it. |
 | `rim.strength` | 0…1 | 0 | A rim on the outline on the side toward the light. |
 | `rim.width` | 0.001…0.02 | 0.004 | How far in from the outline the rim reaches, as a share of the canvas height. |
 | `rim.wrap` | 0…1 | 0.3 | How much of the rim goes all round the outline rather than only on the light's side. |
@@ -25,7 +25,7 @@ Every part is optional. A part left out, or at strength 0, is not drawn.
 | `atmosphere.dust` | 0…1 | 0 | Drifting motes behind the figure. |
 | `atmosphere.color` | each 0…1 | [1, 0.8, 0.58] | One end of the lights' and motes' colours. |
 | `atmosphere.accent` | each 0…1 | [0.78, 0.72, 1] | The other end; each light and mote lies somewhere between the two. |
-| `atmosphere.seed` | integer (truncated toward 0) | 1 | Which layout. |
+| `atmosphere.seed` | −2³¹…2³¹−1, truncated toward 0 | 1 | Which layout. |
 
 Colours are as the canvas holds them (sRGB, not linear).
 
@@ -52,7 +52,8 @@ it is. Asking with `immediate` takes it at once; either way it is drawn with the
   `share`. The atmosphere's colours go by the larger of `bokeh` and `dust`, now and asked.
 - The direction: while the light now is all off it takes the target's at once; while the light asked is all off it
   stays (a light fading out does not turn); otherwise it turns by `share` of the shorter arc.
-- The seed is taken at once.
+- The seed goes as the atmosphere's colours do: it stays while the atmosphere fades out (asked `bokeh` and `dust`
+  both 0 while either is above 0 now), and is otherwise taken at once.
 
 Sizes, colours and the direction are eased before the strengths of the same step, from the strengths as they were.
 
@@ -64,14 +65,15 @@ order:
 
 - Light: `pick` (left side if below 0.5), `across` (×0.3, and +0.7 on the right side), `height` (×0.55), `drift`
   (0.003 + ×0.004), `sway` (×2π), `breath` (0.05 + ×0.07), `radius` (0.04 + ×0.06), `bright` (0.15 + 0.85·u³ for
-  the draw u), `hue`. x = wrapPast(across + 0.015·sin(0.11·time + sway), radius), y = wrapPast(height − time·drift,
+  the draw u), `hue`. x = wrapPast(across + 0.015·sin(0.11·time + sway), 2·radius), y = wrapPast(height − time·drift,
   radius), alpha = bright·(0.75 + 0.25·sin(2π·breath·time + sway)).
 - Mote: `x0`, `y0`, `rise` (0.008 + ×0.012), `sway` (×2π), `twinkle` (0.15 + ×0.35), `radius` (0.002 + ×0.002),
-  `hue`. x = wrapPast(x0 + 0.02·sin(0.23·time + sway), radius), y = wrapPast(y0 − time·rise, radius), alpha =
+  `hue`. x = wrapPast(x0 + 0.02·sin(0.23·time + sway), 2·radius), y = wrapPast(y0 − time·rise, radius), alpha =
   0.5 + 0.5·sin(2π·twinkle·time + sway).
 
 `wrapPast(v, m)` wraps `v` into −m…1 + m: with `span = 1 + 2m` and `t = (v + m) / span`, it is
-`(t − floor(t))·span − m`. So a spot leaves wholly past one edge before it comes back at the other. x is a share of
+`(t − floor(t))·span − m`. x wraps with `m = 2·radius`, y with `m = radius`. So a spot leaves wholly past one edge
+before it comes back at the other (across, for a canvas up to twice as tall as wide). x is a share of
 the canvas width, y of its height (down), radius of its height.
 
 Each pixel's atmosphere (`figureAtmosphereBehind`), premultiplied, starts clear (0, 0, 0, 0). With `d` a spot's
@@ -91,7 +93,8 @@ The figure is drawn as without a light. Its finished frame is then lit, pixel by
 - `near`: the same blurred coverage at the pixel;
 - `far`: the coverage blurred over about the glow's radius, at the pixel;
 - `wide`: the coverage blurred widely (the reference player's mip level 6, about 64 pixels), at the pixel;
-- `behind`: the atmosphere at the pixel (§3).
+- `behind`: the atmosphere at the pixel (§3); (0, 0, 0, 0) while `bokeh` and `dust` are both 0, when `wide` does not
+  matter either.
 
 With `straight = figure.rgb / figure.a` (0 where `a` is 0):
 
