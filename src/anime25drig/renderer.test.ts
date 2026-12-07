@@ -408,6 +408,66 @@ test('renderer clears the frame but submits no layers before atlas readiness', (
   )
 })
 
+test('moved brows are drawn again after the last front hair, kept to the face skin, and only then', () => {
+  function draw(overHair: number, withFace = true): string[] {
+    const calls: string[] = []
+    let bound = 'none'
+    const gl = fakeGl(calls, (vao) => { bound = vao }, () => bound)
+    Object.assign(gl, {
+      uniform1f: (location: WebGLUniformLocation, value: number) => calls.push(`uniform1f:${location}:${value}`),
+      colorMask: (r: boolean, g: boolean, b: boolean, a: boolean) => calls.push(`colorMask:${+r}${+g}${+b}${+a}`),
+    })
+    const layers = [
+      renderLayer('eyewhite_L', 'eye-open', 1, 9),
+      renderLayer('irides_L', 'iris', 1, 9),
+      ...(withFace ? [renderLayer('face', 'face', 1, 18)] : []),
+      renderLayer('brow_L', 'eyebrow', 1, 4),
+      renderLayer('bangs', 'front-hair', 1, 12),
+      renderLayer('clip', 'accessory', 1, 3),
+    ]
+    for (const layer of layers) (layer.source as { group?: string }).group = 'head'
+    layers.find((layer) => layer.source.name === 'brow_L')!.overHair = overHair
+    drawAnime25DFrame(gl, 'program' as unknown as WebGLProgram, fakeBindings(), layers, 'atlas' as unknown as WebGLTexture, null, {
+      viewWidth: 900,
+      viewHeight: 1200,
+      bodyPivotX: 450,
+      bodyPivotY: 780,
+      bodyRotationCosine: 1,
+      bodyRotationSine: 0,
+      time: 1,
+    })
+    return calls
+  }
+  const draws = (calls: string[]) => calls.filter((call) => call.startsWith('draw:'))
+  const eyes = (calls: string[]) =>
+    calls.filter((call) => call.startsWith('draw:eyewhite') || call.startsWith('draw:irides') || call.startsWith('uniform2f:eyeMaskChannel'))
+
+  // At rest: drawn once each, in order, and the face never goes into the mask.
+  const still = draw(0)
+  assert.deepEqual(draws(still), ['draw:eyewhite_L:9', 'draw:eyewhite_L:9', 'draw:irides_L:9', 'draw:face:18', 'draw:brow_L:4', 'draw:bangs:12', 'draw:clip:3'])
+  assert.equal(still.includes('colorMask:0010'), false)
+  assert.equal(still.some((call) => call.startsWith('uniform1f:faceMask')), false)
+
+  // Moved: the face fills the mask's blue alone, and the brows come again
+  // straight after the bangs (before later art), the face mask on just for them.
+  const moved = draw(0.3)
+  const face = moved.indexOf('colorMask:0010')
+  assert.ok(face >= 0 && draws(moved.slice(face))[0] === 'draw:face:18')
+  assert.deepEqual(draws(moved), ['draw:eyewhite_L:9', 'draw:face:18', 'draw:eyewhite_L:9', 'draw:irides_L:9', 'draw:face:18', 'draw:brow_L:4', 'draw:bangs:12', 'draw:brow_L:4', 'draw:clip:3'])
+  const bangs = moved.indexOf('draw:bangs:12')
+  assert.deepEqual(
+    moved.slice(bangs).filter((call) => call.startsWith('draw:') || call.startsWith('uniform1f:faceMask')).slice(0, 5),
+    ['draw:bangs:12', 'uniform1f:faceMask:1', 'draw:brow_L:4', 'uniform1f:faceMask:0', 'draw:clip:3'],
+  )
+  // The irises' own mask is as it was.
+  assert.deepEqual(eyes(moved), eyes(still))
+
+  // No face skin to keep them to: no second pass at all.
+  const faceless = draw(0.3, false)
+  assert.equal(draws(faceless).filter((call) => call === 'draw:brow_L:4').length, 1)
+  assert.equal(faceless.some((call) => call.startsWith('uniform1f:faceMask')), false)
+})
+
 function renderLayer(
   name: string,
   role: string,
@@ -455,6 +515,7 @@ function fakeBindings(): Anime25DRendererBindings {
     crownBand: location('crownBand'),
     eyeMaskChannel: location('eyeMaskChannel'),
     eyeMaskPass: location('eyeMaskPass'),
+    faceMask: location('faceMask'),
     eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 },
     neckSurfaceFade: location('neckSurfaceFade'),
     neckSurfaceContour: location('neckSurfaceContour'),
