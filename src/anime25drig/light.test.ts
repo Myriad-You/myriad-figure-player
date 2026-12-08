@@ -5,8 +5,10 @@ import process from 'node:process'
 import test from 'node:test'
 import {
   easeFigureLight,
+  FIGURE_ARM_HEIGHT,
   FIGURE_BOKEH_COUNT,
   FIGURE_DUST_COUNT,
+  FIGURE_HAND_HEIGHT,
   FIGURE_LIGHT_PRESETS,
   figureAtmosphere,
   figureAtmosphereBehind,
@@ -171,6 +173,23 @@ test('the key light brightens the side toward the light and shades the far side,
   assert.deepEqual(outside, [0, 0, 0, 0])
 })
 
+test('a modelled arm\'s hand stands clear of the light\'s fall across the canvas; its sleeve does not', () => {
+  const light = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 }, cast: { strength: 0.5, hair: 1 } })
+  const skin = [0.6, 0.5, 0.45, 1] as const
+  // Far over on the side away from the light, hair all the way toward the light.
+  const at = (height: number) => figureLightPixel(light, { figure: skin, place: [0.9, 0.5], surface: { normal: [0, 0], height, ahead: Array.from({ length: 12 }, () => 0.88), hairAhead: [0.88, 0.88] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  // The hand: as it was drawn, whatever lies behind it. The sleeve: shaded as the body there is, with no shadow cast on it.
+  for (const [i, value] of skin.slice(0, 3).entries()) close(at(FIGURE_HAND_HEIGHT)[i]!, value, 1e-12)
+  // A line that reads as high, a pixel or two wide in hair: no hand, shaded as the rest.
+  const line = figureLightPixel(light, { figure: skin, place: [0.9, 0.5], surface: { normal: [0, 0], height: 1, ahead: [], about: 0.86 }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  assert.ok(line[0] < skin[0] - 0.02)
+  const sleeve = at(FIGURE_ARM_HEIGHT)
+  assert.ok(sleeve[0] < skin[0] - 0.02)
+  const plain = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 } })
+  const unshadowed = figureLightPixel(plain, { figure: skin, place: [0.9, 0.5], surface: { normal: [0, 0], height: 0.5, ahead: [] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
+  for (let i = 0; i < 3; i += 1) close(sleeve[i]!, unshadowed[i]!, 1e-12)
+})
+
 test('with a surface, the key light goes by its normals and what stands toward the light casts a shadow', () => {
   const light = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 }, cast: { strength: 0.5 } })
   const skin = [0.6, 0.5, 0.45, 1] as const
@@ -189,11 +208,14 @@ test('with a surface, the key light goes by its normals and what stands toward t
   const locks = Array.from({ length: 12 }, () => 0.9)
   const under = (height: number, hairAhead: readonly [number, number]) =>
     figureLightPixel(hairLight, { figure: skin, place: [0.5, 0.5], surface: { normal: [0, 0], height, ahead: locks, hairAhead }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
-  for (const [i, value] of [0.9, 0.7, 0.7].entries()) close(under(0.55, [0.9, 0.9])[i]!, skin[i]! * value, 1e-12)
+  for (const [i, value] of [0.9, 0.7, 0.7].entries()) close(under(0.55, [0.88, 0.88])[i]!, skin[i]! * value, 1e-12)
   // Thinning out toward its far edge: half as deep where only one of the two is hair.
-  close(under(0.55, [0.55, 0.9])[0], skin[0] * 0.95, 1e-12)
+  close(under(0.55, [0.55, 0.88])[0], skin[0] * 0.95, 1e-12)
   for (const [i, value] of skin.slice(0, 3).entries()) close(under(0.55, [0.55, 0.55])[i]!, value, 1e-12)
-  close(under(0.9, [0.9, 0.9])[0], skin[0], 1e-12)
+  close(under(0.9, [0.88, 0.88])[0], skin[0], 1e-12)
+  // What stands above hair (a modelled arm's sleeve, its hand) is no hair: it casts none of hair's shadow.
+  for (const arm of [0.9, 1]) { for (const [i, value] of skin.slice(0, 3).entries()) close(under(0.55, [arm, arm])[i]!, value, 1e-12)
+}
   // No cast strength: no shadow. Cel: the shading falls into bands, a slight turn as flat as none.
   close(at([0, 0], hair, 0.5, resolveFigureLight({ key: { strength: 0.5, shadow: 0.6 } }))[0], skin[0], 1e-12)
   const cel = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1, cel: 1 } })
@@ -324,9 +346,18 @@ test('the surface is drawn from a light atlas only with a key light, and let go 
   lighting.captureSurface(gl)
   assert.equal(calls.filter(name => name === 'texStorage2D').length, 1)
   assert.equal(calls.filter(name => name === 'blitFramebuffer').length, 2)
-  assert.equal(calls.at(-1), 'activeTexture')
-  // A light eased off, and an atlas taken away, each let go of the surface; the atlas itself goes with the latter.
+  assert.equal(calls.at(-1), 'bindFramebuffer')
+  // It has a stencil, for what is drawn onto it after the figure (a modelled arm); its levels are made only once
+  // the frame is lit, with all of that on it.
+  assert.equal(calls.filter(name => name === 'renderbufferStorage').length, 1)
+  assert.ok(lighting.surfaceTarget())
+  assert.equal(calls.filter(name => name === 'generateMipmap').length, 0)
   lighting.paint(gl, 0)
+  assert.equal(calls.filter(name => name === 'generateMipmap').length, 2)
+  // And not again for a surface not kept anew.
+  lighting.paint(gl, 0)
+  assert.equal(calls.filter(name => name === 'generateMipmap').length, 3)
+  // A light eased off, and an atlas taken away, each let go of the surface; the atlas itself goes with the latter.
   lighting.set(null, true)
   calls.length = 0
   lighting.paint(gl, 0)
@@ -335,8 +366,9 @@ test('the surface is drawn from a light atlas only with a key light, and let go 
   lighting.captureSurface(gl)
   calls.length = 0
   lighting.setAtlas(gl, null)
-  assert.deepEqual(calls.filter(name => name.startsWith('delete')).sort(), ['deleteFramebuffer', 'deleteTexture', 'deleteTexture'])
+  assert.deepEqual(calls.filter(name => name.startsWith('delete')).sort(), ['deleteFramebuffer', 'deleteRenderbuffer', 'deleteTexture', 'deleteTexture'])
   assert.equal(lighting.surfaceFor(), null)
+  assert.equal(lighting.surfaceTarget(), null)
 })
 
 test('a light whose shader does not link leaves the figure unlit', () => {
@@ -381,6 +413,9 @@ function conformance() {
     { figure: [0.9, 0.8, 0.85, 1], place: [0.8, 0.9], slope: [-0.5, -0.3], toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.6, 0.5, 0.45, 1], place: [0.4, 0.3], surface: { normal: [-0.4, -0.3], height: 0.5, ahead: [0.5, 0.5, 0.52, 0.6, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0, 0], hairAhead: [0.55, 0.88] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.8, 0.7, 0.75, 1], place: [0.6, 0.7], surface: { normal: [0.5, 0.2], height: 0.62, ahead: [0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.9, 0.78, 0.74, 1], place: [0.85, 0.45], surface: { normal: [0, 0], height: 1, ahead: [1, 1, 0.9, 0.9, 0.88, 0.88, 0.8, 0.8, 0.5, 0.5, 0, 0], hairAhead: [0.9, 0.88], about: 0.97 }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.45, 0.39, 0.37, 0.5], place: [0.85, 0.45], surface: { normal: [0, 0], height: 0.96, ahead: [], about: 0.91 }, toward: 0.6, near: 0.7, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.7, 0.6, 0.8, 1], place: [0.85, 0.7], surface: { normal: [0, 0], height: 0.9, ahead: [0.9, 0.9, 0.9, 0.88, 0.88, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0], hairAhead: [0.88, 0.5] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.05, 0.04, 0.03, 0.2], place: [0.9, 0.5], slope: [-0.6, 0], toward: 0.1, near: 0.15, far: 0.5, wide: 0.3, behind: [0.2, 0.19, 0.18, 0.2] },
     { figure: [0, 0, 0, 0], place: [0.1, 0.6], slope: [0.1, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },
     { figure: [0, 0, 0, 0], place: [0.05, 0.05], slope: [0, 0], toward: 0, near: 0, far: 0.05, wide: 0.02, behind: [0.15, 0.12, 0.1, 0.16] },

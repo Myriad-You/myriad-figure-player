@@ -305,7 +305,8 @@ function drawLayer(
  * Ordinary `layers` drawn again over the frame, wherever the stencil the
  * caller set up passes: what the portrait draws over a modelled arm's
  * shoulder stays in front of it. `cut`, only where they are at least that
- * opaque (to mark where they are drawn, not to draw them).
+ * opaque (to mark where they are drawn, not to draw them). With `surface`, `atlasTexture` is the light atlas and
+ * they are drawn as the figure's surface is: no tint, and none that carries a texture of its own.
  */
 export function redrawAnime25DLayers(
   gl: WebGL2RenderingContext,
@@ -315,7 +316,9 @@ export function redrawAnime25DLayers(
   atlasTexture: WebGLTexture,
   frame: Readonly<Anime25DRenderFrame>,
   cut = 0,
+  surface = false,
 ): void {
+  drawingSurface = surface
   gl.useProgram(program)
   gl.activeTexture(gl.TEXTURE0)
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
@@ -323,6 +326,7 @@ export function redrawAnime25DLayers(
   for (const layer of layers) {
     if (layer.renderKind !== 'ordinary' || !layer.vao) continue
     if (layer.frameOpacity * (1 - (layer.behindFace ?? 0)) < 0.004) continue
+    if (surface && layer.ownTexture) continue
     bindLayerUniforms(gl, bindings, layer, frame)
     gl.uniform1f(bindings.cut, cut)
     gl.bindVertexArray(layer.vao)
@@ -338,6 +342,7 @@ export function redrawAnime25DLayers(
     }
   }
   gl.bindVertexArray(null)
+  drawingSurface = false
 }
 
 /**

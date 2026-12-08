@@ -5,6 +5,7 @@ import type { V3 } from './arm3dMath'
 import type { Arm3DMesh } from './arm3dMesh'
 import type { Arm3DFrame, Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Arm3DPicture } from './arm3dPrepare'
+import type { Arm3DSurface } from './arm3dSurface'
 import type { Arm3DTarget } from './arm3dTarget'
 import type { Steps } from './steps'
 import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBakeSteps } from './arm3dBake'
@@ -15,6 +16,7 @@ import { arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristMesh } fr
 import { liftForearm, wristOverUpper } from './arm3dMotion'
 import { ARM3D_INK } from './arm3dPrepare'
 import { BAKE_FS, BAKE_VS, COMPOSITE_FS, FULL_VS, GAP2_FS, GAP_FS, HAND_FS, HAND_VS, HELD_FS, HELD_VS, SLEEVE_FS, SLEEVE_VS, WHOLE_FS } from './arm3dShaders'
+import { markArm3DHand } from './arm3dSurface'
 import { arm3DTexture, createArm3DTarget, dropArm3DTarget, setArm3DGround } from './arm3dTarget'
 import { runSteps } from './steps'
 
@@ -292,9 +294,10 @@ export class Arm3DView {
 
   /**
    * The arm into its own target and onto the figure's buffer (bound, `width` × `height`). Leaves the
-   * figure's blending as it found it (premultiplied over), depth and culling off.
+   * figure's blending as it found it (premultiplied over), depth and culling off. With `surface`, laid on that
+   * too (the figure's surface for the light, the same size), not as its colours but flat, at that height (0…1).
    */
-  draw(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number): void {
+  draw(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number, surface?: Arm3DSurface | null): void {
     const gl = this.gl
     const t = this.ensureTarget(width, height)
     const px = bound.px
@@ -359,9 +362,31 @@ export class Arm3DView {
     c.set1i('uFeet', feet)
     c.set2f('uSides', Math.max(-1e9, frame.sides[0]), Math.min(1e9, frame.sides[1]))
     c.set1f('uAlpha', frame.presence)
+    c.set1f('uFlat', 0)
     gl.bindVertexArray(this.vao)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (surface) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, surface.framebuffer)
+      c.set1f('uFlat', surface.height)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      // Again where its hand and wrist are, at their own height.
+      markArm3DHand(gl, this.handProgram, ARM3D_STENCIL, frame, px, [[own.wrist, wrist], [own.hand, hand]])
+      gl.useProgram(c.program)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, t.resolvedTexture)
+      c.set1f('uFlat', surface.hand)
+      gl.bindVertexArray(this.vao)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.disable(gl.STENCIL_TEST)
+      gl.stencilMask(255)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    }
     gl.bindVertexArray(null)
+  }
+
+  /** What is drawn next goes to `framebuffer` (the figure's surface for the light), or with null to the figure's buffer again. */
+  drawOnto(framebuffer: WebGLFramebuffer | null): void {
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, framebuffer)
   }
 
   /** The sleeve as posed, its elbow turned the way it was last frame (afresh once the arm hangs). */

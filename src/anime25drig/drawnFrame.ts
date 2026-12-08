@@ -4,6 +4,7 @@ import type { FigureLighting } from './lightPass'
 import type { Anime25DFrameWork } from './performanceTelemetry'
 import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from './renderer'
 import type { Anime25DSpinnerFrame, SpinnerSticker } from './spinnerSticker'
+import { FIGURE_ARM_HEIGHT, FIGURE_HAND_HEIGHT } from './light'
 import { drawAnime25DFrame, redrawAnime25DLayers } from './renderer'
 
 /** All that drawing one frame takes: the live figure's, or a pose's. */
@@ -38,8 +39,12 @@ export function drawFrame(parts: DrawingParts, atlas: WebGLTexture | null, frame
   }
   drawAnime25DFrame(gl, program, bindings, frame.layers, atlas, frame.collarClip, frame.renderFrame, work)
   if (!atlas) return
+  // A modelled arm goes onto the surface as it goes onto the figure, flat and in front of all the rest: what lies
+  // behind a raised hand (hair, the body's edge) is not the hand's surface.
+  const kept = surface && parts.lighting.surfaceTarget()
   parts.armVariants.drawModelled(frame.arms, gl.drawingBufferWidth, gl.drawingBufferHeight,
-    (layers, cut) => redrawAnime25DLayers(gl, program, bindings, layers, atlas, frame.renderFrame, cut))
+    (layers, cut) => redrawAnime25DLayers(gl, program, bindings, layers, atlas, frame.renderFrame, cut),
+    surface && kept ? { framebuffer: kept, height: FIGURE_ARM_HEIGHT, hand: FIGURE_HAND_HEIGHT, redraw: (layers) => redrawAnime25DLayers(gl, program, bindings, layers, surface, frame.renderFrame, 0, true) } : null)
   if (frame.sticker) parts.sticker.paint(gl, frame.sticker, frame.renderFrame.viewWidth, frame.renderFrame.viewHeight)
   parts.lighting.paint(gl, frame.renderFrame.time, work)
 }
