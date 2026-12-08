@@ -155,7 +155,8 @@ With `straight = figure.rgb / figure.a` (0 where `a` is 0):
    - `skin = 1 − ramp(0.66, 0.72, height)`. For i = 1…12 with `f = i / 12` and `h` the i-th of `ahead`:
      `shade = max(shade, ramp(0.03, 0.09, h − height − cast.rise × f) × (1 − 0.6·f) × (1 − skin × ramp(0.66, 0.72, h)))`;
      `cast = shade × cast.strength`. So on skin only what stands a little above it casts (a chin, a collar).
-   - `hair = 0.5 × (ramp(0.72, 0.86, hairAhead[0]) + ramp(0.72, 0.86, hairAhead[1])) × skin × cast.hair`.
+   - `hairAt(h) = ramp(0.72, 0.86, h) × (1 − ramp(0.885, 0.9, h))`: what stands above hair (a modelled arm, §5) is
+     no hair. `hair = 0.5 × (hairAt(hairAhead[0]) + hairAt(hairAhead[1])) × skin × cast.hair`.
 
    Then, surface or not: `band = ramp(0.18, 0.3, t) − ramp(0.18, 0.3, −t)`, `t += (0.8·band − t) × key.cel`, and
    `t += (min(t, −0.8) − t) × cast` (`cast` and `hair` are 0 without a surface); `lit` and `straight` as above; last,
@@ -206,7 +207,11 @@ of all the rest (a light atlas's heights end at 0.88), so nothing casts a shadow
 what lies behind a raised hand (hair, the body's edge) does not show through in its shading; the hand, by its
 height, is lit as the face is wherever it is held (§4), the sleeve as the body beside it. What
 the portrait draws in front of the arm (hair over a shoulder) is drawn onto the surface again over it, from the
-light atlas. The surface's mip levels are made after that, before the light pass reads them.
+light atlas. The surface's mip levels are made after that, before the light pass reads them. An arm casts no hair's
+shadow (§4), though the blurred edge of one over skin can read as hair, a few pixels wide. Cloth drawn with a texture
+of its own over an arm is not on the surface: past the arm it has the surface of what lies behind it. An arm fading
+in or out over the empty canvas has its full height from the first: its shadow on hair and clothing does not fade
+with it.
 
 Measured as above in synchronised frames (drawn, then waited for): 6.7 ms with no light, 9.5 ms with a rim and glow,
 10.1 ms with the key light too, 10.3 ms with a light atlas, cast shadows and the hair's shadow as well.

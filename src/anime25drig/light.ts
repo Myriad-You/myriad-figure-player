@@ -134,6 +134,8 @@ const VIOLET: FigureLightColor = [0.72, 0.58, 1]
 const HAIR_SHADE: FigureLightColor = [0.9, 0.68, 0.7]
 /** Heights of a light atlas: at and above the second, hair; at and below the first of the others, skin under it. */
 export const FIGURE_HAIR_HEIGHT: readonly [number, number] = [0.72, 0.86]
+/** From the first of these heights to the second, a surface is above hair (a modelled arm) and casts no hair's shadow. */
+export const FIGURE_HAIR_OVER: readonly [number, number] = [0.885, 0.9]
 export const FIGURE_SKIN_HEIGHT: readonly [number, number] = [0.66, 0.72]
 const KEY_WARM: FigureLightColor = [1, 0.9, 0.75]
 const SHADE_VIOLET: FigureLightColor = [0.45, 0.45, 0.8]
@@ -527,7 +529,8 @@ export function figureLightPixel(light: Readonly<ResolvedFigureLight>, sample: R
       }
       cast = shade * light.castStrength
       const [half, all] = sample.surface.hairAhead ?? [0, 0]
-      hairShade = 0.5 * (ramp(FIGURE_HAIR_HEIGHT, half) + ramp(FIGURE_HAIR_HEIGHT, all)) * skin * light.castHair
+      const hairAt = (height: number) => ramp(FIGURE_HAIR_HEIGHT, height) * (1 - ramp(FIGURE_HAIR_OVER, height))
+      hairShade = 0.5 * (hairAt(half) + hairAt(all)) * skin * light.castHair
     }
     if (light.keyCel > 0) {
       const step = (v: number) => {

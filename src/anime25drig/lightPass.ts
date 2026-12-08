@@ -1,6 +1,6 @@
 import type { FigureLight, ResolvedFigureLight } from './light'
 import type { Anime25DFrameWork } from './performanceTelemetry'
-import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_CAST_STEPS, FIGURE_CLEAR_ABOUT, FIGURE_CLEAR_HEIGHT, FIGURE_CLEAR_LEVEL, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_HAIR_HEIGHT, FIGURE_KEY_REACH, FIGURE_LIGHT_HEIGHT, FIGURE_SKIN_HEIGHT, FIGURE_SURFACE_ACROSS, FIGURE_SURFACE_FORM, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
+import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_CAST_STEPS, FIGURE_CLEAR_ABOUT, FIGURE_CLEAR_HEIGHT, FIGURE_CLEAR_LEVEL, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_HAIR_HEIGHT, FIGURE_HAIR_OVER, FIGURE_KEY_REACH, FIGURE_LIGHT_HEIGHT, FIGURE_SKIN_HEIGHT, FIGURE_SURFACE_ACROSS, FIGURE_SURFACE_FORM, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
 
 /** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */
 const LEVELS = 7
@@ -54,7 +54,8 @@ float coverage(vec2 at, float lod) {
 
 // How much of hair a height of the light atlas is.
 float hair_at(float height) {
-  return smoothstep(${glslFloat(FIGURE_HAIR_HEIGHT[0])}, ${glslFloat(FIGURE_HAIR_HEIGHT[1])}, height);
+  // Up to hair's height and no further: what stands above it (a modelled arm) is no hair, and casts no hair's shadow.
+  return smoothstep(${glslFloat(FIGURE_HAIR_HEIGHT[0])}, ${glslFloat(FIGURE_HAIR_HEIGHT[1])}, height) * (1.0 - smoothstep(${glslFloat(FIGURE_HAIR_OVER[0])}, ${glslFloat(FIGURE_HAIR_OVER[1])}, height));
 }
 
 vec4 over(vec4 back, float hue, float a) {
@@ -200,6 +201,8 @@ export class FigureLighting {
   /** The package's light atlas, and the frame last drawn from it: the figure's surface, for the light to read. */
   private surfaceAtlas: WebGLTexture | null = null
   private surface: { texture: WebGLTexture, framebuffer: WebGLFramebuffer, stencil: WebGLRenderbuffer | null, width: number, height: number } | null = null
+  /** Whether the surface was kept anew since its mip levels were last made. */
+  private surfaceFresh = false
 
   /** Takes the package's light atlas (null: none), letting go of the one before and of the surface drawn from it. */
   setAtlas(gl: WebGL2RenderingContext, atlas: WebGLTexture | null): void {
@@ -245,12 +248,18 @@ export class FigureLighting {
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
       // A stencil too: what is drawn onto it after the figure (a modelled arm) marks where the portrait lies over it.
-      const stencil = gl.createRenderbuffer()
+      let stencil: WebGLRenderbuffer | null = gl.createRenderbuffer()
       if (stencil) {
         gl.bindRenderbuffer(gl.RENDERBUFFER, stencil)
         gl.renderbufferStorage(gl.RENDERBUFFER, gl.STENCIL_INDEX8, width, height)
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil)
         gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+        // Where the two do not go together, the surface is kept as before, without one.
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, null)
+          gl.deleteRenderbuffer(stencil)
+          stencil = null
+        }
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       this.surface = { texture, framebuffer, stencil, width, height }
@@ -259,6 +268,7 @@ export class FigureLighting {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.surface.framebuffer)
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    this.surfaceFresh = true
   }
 
   /**
@@ -354,7 +364,8 @@ export class FigureLighting {
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, this.surface?.texture ?? null)
     // Its levels only now: all that goes onto the surface this frame is on it.
-    if (this.surface) gl.generateMipmap(gl.TEXTURE_2D)
+    if (this.surface && this.surfaceFresh) gl.generateMipmap(gl.TEXTURE_2D)
+    this.surfaceFresh = false
     gl.activeTexture(gl.TEXTURE0)
     const rimPixels = l.rimWidth * height
     const glowPixels = l.glowRadius * height

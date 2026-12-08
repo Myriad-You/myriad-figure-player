@@ -208,11 +208,14 @@ test('with a surface, the key light goes by its normals and what stands toward t
   const locks = Array.from({ length: 12 }, () => 0.9)
   const under = (height: number, hairAhead: readonly [number, number]) =>
     figureLightPixel(hairLight, { figure: skin, place: [0.5, 0.5], surface: { normal: [0, 0], height, ahead: locks, hairAhead }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })
-  for (const [i, value] of [0.9, 0.7, 0.7].entries()) close(under(0.55, [0.9, 0.9])[i]!, skin[i]! * value, 1e-12)
+  for (const [i, value] of [0.9, 0.7, 0.7].entries()) close(under(0.55, [0.88, 0.88])[i]!, skin[i]! * value, 1e-12)
   // Thinning out toward its far edge: half as deep where only one of the two is hair.
-  close(under(0.55, [0.55, 0.9])[0], skin[0] * 0.95, 1e-12)
+  close(under(0.55, [0.55, 0.88])[0], skin[0] * 0.95, 1e-12)
   for (const [i, value] of skin.slice(0, 3).entries()) close(under(0.55, [0.55, 0.55])[i]!, value, 1e-12)
-  close(under(0.9, [0.9, 0.9])[0], skin[0], 1e-12)
+  close(under(0.9, [0.88, 0.88])[0], skin[0], 1e-12)
+  // What stands above hair (a modelled arm's sleeve, its hand) is no hair: it casts none of hair's shadow.
+  for (const arm of [0.9, 1]) { for (const [i, value] of skin.slice(0, 3).entries()) close(under(0.55, [arm, arm])[i]!, value, 1e-12)
+}
   // No cast strength: no shadow. Cel: the shading falls into bands, a slight turn as flat as none.
   close(at([0, 0], hair, 0.5, resolveFigureLight({ key: { strength: 0.5, shadow: 0.6 } }))[0], skin[0], 1e-12)
   const cel = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1, cel: 1 } })
@@ -351,6 +354,9 @@ test('the surface is drawn from a light atlas only with a key light, and let go 
   assert.equal(calls.filter(name => name === 'generateMipmap').length, 0)
   lighting.paint(gl, 0)
   assert.equal(calls.filter(name => name === 'generateMipmap').length, 2)
+  // And not again for a surface not kept anew.
+  lighting.paint(gl, 0)
+  assert.equal(calls.filter(name => name === 'generateMipmap').length, 3)
   // A light eased off, and an atlas taken away, each let go of the surface; the atlas itself goes with the latter.
   lighting.set(null, true)
   calls.length = 0
