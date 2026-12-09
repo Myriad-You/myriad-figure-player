@@ -1,0 +1,4 @@
+# The export crate copies these into every bundle; they are LF on every checkout so a bundle is the same bytes.
+LICENSE text eol=lf
+NOTICE text eol=lf
+docs/driver.json text eol=lf

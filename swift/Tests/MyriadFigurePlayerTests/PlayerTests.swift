@@ -230,11 +230,18 @@ func png(width: Int, height: Int) throws -> Data {
     let manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "docs/driver.json"))) as? [String: Any])
     let numbers = try #require(manifest["numbers"] as? [[String: Any]])
     let rest = RigDriver()
+    var matched = Set<String>()
     for key in RigDriver.Key.allCases {
         let field = try #require(numbers.first { $0["poseV1Key"] as? String == key.rawValue }
             ?? numbers.first { $0["poseV1Key"] == nil && $0["name"] as? String == key.rawValue }, "\(key.rawValue) is not in docs/driver.json")
         let value = { (what: String) in (field[what] as? NSNumber)?.doubleValue }
         #expect(rest[keyPath: key.path] == value("rest"), "\(key.rawValue) rest")
         #expect(key.limits.lowerBound == value("min") && key.limits.upperBound == value("max"), "\(key.rawValue) range")
+        matched.insert(try #require(field["name"] as? String))
     }
+    // And the other way: every number in it is one key here, so it is the whole list (docs/engine-export.md §3),
+    // but for the gesture arms' numbers, as this player draws no gesture arms yet.
+    let lacking = Set(numbers.compactMap { $0["name"] as? String }).subtracting(matched)
+    #expect(lacking == Set(["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"]),
+            "docs/driver.json has numbers this player has no key for")
 }

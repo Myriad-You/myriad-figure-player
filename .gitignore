@@ -7,3 +7,4 @@ rust/target/
 .swiftpm/
 Package.resolved
 edit/target/
+export/target/
