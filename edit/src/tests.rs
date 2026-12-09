@@ -1232,3 +1232,39 @@ fn a_new_piece_stops_at_the_most_the_table_lists() {
     ]));
     assert_eq!(outcomes, [Outcome::Done, Outcome::Skipped(Skip::TooManyPieces), Outcome::Done, Outcome::Skipped(Skip::TooManyPieces)]);
 }
+
+#[test]
+fn before_pieces_masks_mounts_and_a_full_table_are_carried_as_they_were() {
+    // Version 8 does not define them (docs/format.md §2.5): a stray mask is not moved, a garment keeps its mount on its
+    // layer as it always did, and a stray table of 128 stops nothing.
+    let older = |manifest: &mut Value| {
+        with_masks(manifest);
+        manifest["anime25dPlayback"]["version"] = json!(8);
+        let pieces: Vec<Value> = (0..MAX_PIECES).map(|index| json!({ "id": format!("objects:p{index}x") })).collect();
+        manifest["anime25dPlayback"]["pieces"]["pieces"] = json!(pieces);
+    };
+    let (manifest, atlas, outcomes) = run_on(older, json!([
+        { "op": "add", "target": "headwear:moon", "label": "月亮", "image": moon(), "x": 90, "y": 80, "mount": "back-hair", "above": "headwear" },
+        { "op": "remove", "target": "neckwear" },
+        { "op": "assign", "target": "topwear:ribbon", "label": "缎带", "from": "topwear", "mask": square(), "x": 120, "y": 104, "mount": "torso" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    assert_eq!(atlas.unwrap().height, 60, "grown");
+    assert_eq!(layer(&manifest, "topwear")["pieceRegions"][0]["mask"]["h"], json!(8.0 / 32.0), "as it was written");
+    assert_eq!(layer(&manifest, "topwear:ribbon")["mount"], "torso");
+}
+
+#[test]
+fn assigning_from_a_layer_a_mask_lies_over_is_skipped() {
+    // A mask over the cardigan's own pixels breaks §5.14.4; the brush would clear its alpha, so it leaves it alone.
+    let over = |manifest: &mut Value| {
+        with_masks(manifest);
+        manifest["anime25dPlayback"]["pieces"]["pieces"][0]["accents"][0]["mask"]["x"] = json!(20.0 / 64.0);
+    };
+    let (_, atlas, outcomes) = run_on(over, json!([
+        { "op": "remove", "target": "neckwear" },
+        { "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear", "mask": square(), "x": 120, "y": 104 }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done, Outcome::Skipped(Skip::SharedCut)]);
+    assert!(atlas.is_none());
+}

@@ -261,9 +261,10 @@ fn shares([x, y]: [u32; 2], [w, h]: [u32; 2], [width, height]: [u32; 2]) -> Valu
 }
 
 /// The layers, with every cut's shares written for an atlas of `to` pixels that was `from`, each cut on whole pixels
-/// (`Work::room` grows no atlas with a cut that is not): the whole pixels it was on, divided by the new size. The masks
-/// of their `pieceRegions` are written so with them (docs/format.md §5.14.4); the table's are `regrid_accents`'.
-fn regridded(all: &[Value], from: [u32; 2], to: [u32; 2]) -> Vec<Value> {
+/// (`Work::room` grows no atlas with a cut that is not): the whole pixels it was on, divided by the new size. From
+/// version 9 (`pieces`) the masks of their `pieceRegions` are written so with them (docs/format.md §5.14.4); the
+/// table's are `regrid_accents`'. Before it those fields mean nothing and are carried as they are (§2.5).
+fn regridded(all: &[Value], from: [u32; 2], to: [u32; 2], pieces: bool) -> Vec<Value> {
     let mut all = all.to_vec();
     if from == to {
         return all;
@@ -272,7 +273,8 @@ fn regridded(all: &[Value], from: [u32; 2], to: [u32; 2]) -> Vec<Value> {
         if let Some(cut) = layer.get_mut("atlas") {
             regrid(cut, from, to);
         }
-        for region in layer.get_mut("pieceRegions").and_then(Value::as_array_mut).into_iter().flatten() {
+        let regions = layer.get_mut("pieceRegions").filter(|_| pieces).and_then(Value::as_array_mut);
+        for region in regions.into_iter().flatten() {
             if let Some(mask) = region.get_mut("mask") {
                 regrid(mask, from, to);
             }
@@ -417,7 +419,7 @@ pub(crate) fn add(playback: &mut Map<String, Value>, work: &mut Work, step: Addi
         layer["piece"] = json!(id);
     }
     let current = work.pixels.as_ref().map(|pixels| [pixels.width, pixels.height]).expect("read above");
-    let mut all = regridded(layers(playback), current, room.atlas);
+    let mut all = regridded(layers(playback), current, room.atlas, pieces);
     if let Err(skip) = place(&mut all, vec![layer], &rest, step.reference.above) {
         return Ok(Outcome::Skipped(skip));
     }
@@ -497,6 +499,10 @@ pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: A
             return skip(Skip::SharedCut);
         }
     }
+    // A mask is read by its pixels' alpha, which the taken pixels lose: none may lie over them (docs/format.md §5.14.4).
+    if masks(playback).into_iter().filter_map(|mask| rect_cut(mask, width, height)).any(|mask| atlas::overlaps(own, mask)) {
+        return skip(Skip::SharedCut);
+    }
     // Each of the layer's pixels is taken when the mask's pixel under its middle, on the canvas, is in the mask.
     let rect = ["x", "y", "w", "h"].map(|key| from.get(key).and_then(Value::as_f64).unwrap_or(0.0));
     let [x0, y0, x1, y1] = own;
@@ -571,8 +577,9 @@ pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: A
             layer.insert("phys".into(), Value::Null);
             layer.insert("fade".into(), Value::Null);
             layer.insert("side".into(), json!(piece_side(step.target)));
-            // Only where the player reads it: a garment's layer is played as its role's family whatever it says.
-            if let Some(mount) = step.mount.filter(|_| MOUNTED_CLASSES.contains(&role)) {
+            // From version 9 only where the player reads it: a garment's layer is played as its role's family whatever
+            // it says, and the table keeps what it is worn on as its `host`. Before, as it always was.
+            if let Some(mount) = step.mount.filter(|_| !pieces || MOUNTED_CLASSES.contains(&role)) {
                 layer.insert("mount".into(), json!(mount));
             }
             if pieces {
@@ -585,7 +592,7 @@ pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: A
     }
     layer.insert("atlas".into(), shares(room.corner, size, room.atlas));
     layer.insert("strands".into(), json!([]));
-    let mut all = regridded(all, [width, height], room.atlas);
+    let mut all = regridded(all, [width, height], room.atlas, pieces);
     // Drawn directly over the layer it was taken from, where its pixels were.
     if let Err(skip) = place(&mut all, vec![Value::Object(layer)], &[source], true) {
         return Ok(Outcome::Skipped(skip));

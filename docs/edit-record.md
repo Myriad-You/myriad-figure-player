@@ -140,7 +140,7 @@ Each step ends `done` or `skipped` with a reason:
 |---|---|
 | `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it. For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list. |
 | `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6). |
-| `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`). |
+| `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`), or a mask lies over `assign`'s `from` (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`. |
 | `would-empty` | Removing it would leave no layers. |
 | `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`, `add`, `assign`). |
@@ -324,11 +324,12 @@ The new layer is stacked directly over the source, so at rest the figure looks a
 
 - for a new piece: `name` the id, `role` its class, `depth` the source's (so it keeps its place as the head turns),
   `group` the class's, else (`objects`) the mount's, else the source's; `side` by the id; `phys`, `fade` `null`;
-  `mount` when given and the class is one whose layers the player carries on what they are worn on (`headwear`,
-  `earwear`, `neckwear`, `objects`: docs/format.md §5.3.7); `piece` and a table entry (`source: "human"`, `host` the
-  mount, `follow: "host"` when the layer has a `mount`) from version 9. A garment (`topwear`, `bottomwear`, `legwear`,
-  `footwear`) given a mount keeps it only as the table's `host`: a garment's layers are played by its role's family
-  whatever they say (docs/format.md §5.14.5), so it follows that (`follow` absent);
+  `mount` when given (from version 9, only when the class is one whose layers the player carries on what they are
+  worn on: `headwear`, `earwear`, `neckwear`, `objects`, docs/format.md §5.3.7); `piece` and a table entry
+  (`source: "human"`, `host` the mount, `follow: "host"` when the layer has a `mount`) from version 9. From version 9
+  a garment (`topwear`, `bottomwear`, `legwear`, `footwear`) given a mount keeps it only as the table's `host`: a
+  garment's layers are played by its role's family whatever they say (docs/format.md §5.14.5), so it follows that
+  (`follow` absent);
 - for a piece the package has: a layer of that piece named `<target>.brush` (then `.brush-b`, … `.brush-z`), with the
   `role`, `depth`, `group`, `phys`, `fade`, `side`, `mount` and `piece` of the piece's first layer, so it is drawn and
   turned as the piece is. It takes none of the piece's moving parts (`partProfile` names parts by layer): of a piece that
