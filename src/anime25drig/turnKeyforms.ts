@@ -3,6 +3,7 @@ import type { HeadTurn } from './headTurn'
 import type { Anime25DPlaybackLayer } from './types'
 import { everyItem } from '../rig/lists'
 import { indexBoxes } from './boxIndex'
+import { layerMount } from './layerMount'
 
 /**
  * A head turn drawn, not computed: as a 2D rigger keys a lattice at the full
@@ -42,7 +43,12 @@ export interface Anime25DTurnKey {
 /** Keyed by part family (turnKeyformFamily). */
 export type Anime25DTurnKeyforms = Record<string, Anime25DTurnKey>
 
-type KeyedLayer = Pick<Anime25DPlaybackLayer, 'group' | 'role' | 'side'> & { name?: string }
+type KeyedLayer = Pick<Anime25DPlaybackLayer, 'group' | 'role' | 'side'> & {
+  name?: string
+  fade?: string | null
+  phys?: string | null
+  mount?: unknown
+}
 
 /** Which keyed part a layer turns with: every drawing of one eye with that eye's key. */
 export function turnKeyformFamily(layer: KeyedLayer): string | null {
@@ -66,7 +72,8 @@ export function turnKeyformFamily(layer: KeyedLayer): string | null {
  */
 function turnKeyFor(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer: KeyedLayer): Anime25DTurnKey | undefined {
   const family = turnKeyformFamily(layer)
-  if (!family || !keyforms) return undefined
+  // A piece that follows what it is worn on takes no key: its role's were fitted on other pieces (layerMount.ts).
+  if (!family || !keyforms || layerMount(layer)) return undefined
   const lock = family === 'front-hair' ? /^front-hair-(\d+)$/.exec(layer.name ?? '') : null
   const iris = family.startsWith('eye:') && /iris|irides|lovestruck-heart/.test(layer.role) ? `iris:${layer.side}` : null
   const own = lock ? `front-hair:${lock[1]}` : iris

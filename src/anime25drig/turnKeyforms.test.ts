@@ -260,3 +260,14 @@ test('an accessory lying outside its key\'s box is another piece: it is not move
   // Other parts keep their key wherever they lie.
   assert.ok(bindTurnKeyform({ face: key }, { group: 'head', role: 'face', side: null }, new Float32Array([250, 50, 260, 60])))
 })
+
+test('a piece that follows what it is worn on takes no key of its role', () => {
+  const keyforms = { headwear: { plus: lattice(3, () => [5, 0]), minus: lattice(3, () => [-5, 0]) } }
+  const rest = new Float32Array([40, 50, 60, 50])
+  assert.ok(bindTurnKeyform(keyforms, { group: 'head', role: 'headwear', side: null }, rest))
+  const added = { group: 'head' as const, role: 'headwear', side: null, mount: 'front-hair' }
+  assert.equal(bindTurnKeyform(keyforms, added, rest), null)
+  assert.equal(bindAttachmentTurn(keyforms, added, rest, undefined, { x: 50, y: 50 }), null)
+  // A mount the player does not read leaves the layer as its role says.
+  assert.ok(bindTurnKeyform(keyforms, { ...added, mount: 'hat' }, rest))
+})

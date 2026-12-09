@@ -426,6 +426,7 @@ An array of 1 to 128 layers. The maximum is the rig contract's `limits.maxParts`
 | `strands` | array | yes | §5.3.4. May be empty. |
 | `synthetic` | boolean | no | the type declares only `true`. The validator accepts `false`. |
 | `armVariant` | record | no | §5.3.5 |
+| `mount` | string | no | §5.3.7. Not checked by the validator. |
 
 Meaning of each field:
 
@@ -466,6 +467,7 @@ Meaning of each field:
   decided it; changing it to every layer would change how existing packages with a second, drawn mouth play, so the
   format states the rule as it is. A writer gives each mouth fade one layer.)
 - **`armVariant`**: present on a gesture-arm layer (§5.3.5).
+- **`mount`**: what a piece worn or held is worn on, for the player to carry it there (§5.3.7).
 
 #### 5.3.1 Roles and their resolution
 
@@ -731,6 +733,43 @@ Cross-field invariants:
 
 - `drawnRadius` (when present) and `restReach` have the same length as `radius`.
 - The `ground` rings of all layers together are limited in area (§5.12).
+
+#### 5.3.7 `mount`: what a piece is worn on
+
+Optional, a string. A piece worn or held that follows what it is worn on, frame by frame, instead of taking a turn key
+of its own role. Written by the program that applies edit records (docs/edit-record.md §4.5, §4.6) on a piece it adds:
+the keys a role shares (`headwear`, `earwear`, `neckwear`, §5.8) were fitted on the pieces the import found, cover the
+whole head, and would pull a new piece apart.
+
+| Value | The layers it is worn on |
+|---|---|
+| `front-hair`, `back-hair`, `face`, `neck` | layers of that role |
+| `ears@l`, `ears@r` | layers of role `ears`, of side `L` (`R`) or of none |
+| `torso` | layers of role `topwear` |
+| `waist` | layers of role `bottomwear`; without any, `topwear` |
+| `handwear@l`, `handwear@r`, `legwear@l`, `legwear@r`, `footwear@l`, `footwear@r` | layers of that role, of that side or of none |
+| a piece id (docs/edit-record.md §2), or a worn or held coarse class | the layer named it, its sub-layers (named it and `.`), or, for a coarse class, layers of that role |
+
+The player reads it on a layer it carries rigid on what it is worn on: no `phys`, `fade` `null` (or `armVariant`), and
+role `headwear`, `earwear`, `neckwear`, `eyewear`, `objects`, `wings`, `tail`, `arm-variant` or `unknown`. On such a
+layer:
+
+- the layer rides one of the layers it is worn on, as an ornament rides its host: the one it covers most, else the
+  nearest, by the same rule the player picks any ornament's host with among the roles it guesses;
+- it takes no key of its own from `turnKeyforms` or `bodyTurnKeyforms`: it turns as its host does where it rides it;
+- the player does not split it, as it may split a layer holding a pair of ornaments, nor take a neck ornament out of it
+  or take it out of a hat as one, nor bridge it between the neck and the body, nor carry it with another hat piece or
+  earring it touches;
+- a piece the player cuts out of it to swing (§5.10) hangs from it, whatever it is worn on.
+
+A value not in the table is ignored: the layer plays as its role says, as does a layer of another role. A value in the
+table that no layer is leaves the layer riding the host its role guesses, still with no key of its own and not split,
+bridged or shared. The validator does not check it.
+
+`mount` was added after versions 7 and 8 were defined, in both; no writer put a meaning in it before (§2.5), so a
+package without it plays as it did. A reader that does not know it plays the layer as its
+role says: a valid package, the piece riding the host the reader guesses and taking its role's shared key where one is
+held (§5.8), so it may be pulled out of shape as the head turns.
 
 ### 5.4 `anchors`
 

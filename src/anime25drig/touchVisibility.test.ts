@@ -101,3 +101,13 @@ test('replayed scalp hair is touchable only inside the face stencil and the uppe
   hair.mesh!.atlasUvs = new Float32Array([0, 0, 0.5, 0, 0, 1, 0.5, 1])
   assert.equal(hitTestVisibleTouch(50, 20, layers, { alpha: new Uint8Array([255, 50]), width: 2, height: 1 }, frame)?.region, 'face')
 })
+
+test('a layer drawn from a picture of its own is touched where that picture covers, not the atlas', () => {
+  const face = layer('face')
+  const clip = { ...layer('headwear'), alpha: { alpha: new Uint8Array([255, 0]), width: 2, height: 1 } }
+  // Its left half is drawn, its right half clear: the face shows through there.
+  assert.equal(hitTestVisibleTouch(25, 50, [face, clip], atlas, frame)?.layerIndex, 1)
+  assert.equal(hitTestVisibleTouch(75, 50, [face, clip], atlas, frame)?.layerIndex, 0)
+  // The atlas clear under it does not hide it.
+  assert.equal(hitTestVisibleTouch(25, 50, [clip], { ...atlas, alpha: new Uint8Array([0]) }, frame)?.layerIndex, 0)
+})

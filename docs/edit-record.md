@@ -421,6 +421,36 @@ package layer is drawn under a point, past hidden ones, optionally among only th
 picked through the hair over it). Layers are named as in the package, whichever halves or cut-out pieces the player
 draws them as.
 
+`added` draws pieces as `add` steps (§4.5) would add them, before their images are stored anywhere. Each is the step's
+fields with the picture itself in place of its hash:
+
+```ts
+export interface Anime25DEditAddition {
+  name: string // the new piece's id, `target` in the step
+  image: { width: number; height: number; pixels: Uint8ClampedArray } // straight 8-bit RGBA, 1:1 on the canvas
+  x: number
+  y: number
+  mount: string
+  above?: string
+  below?: string
+}
+```
+
+The layer is made as the step makes it (role, side, depth and group from the id and the mount, `mount` on the layer,
+its `z` as §4.5 places it) and rides what it is mounted on (docs/format.md §5.3.7); one mounted on an addition before
+it rides that. It is drawn straight over the last layer `above` names, or under the first `below` names. It is named,
+hidden, recoloured, selected and picked by its `name`, as a package layer is. As the step skips one (§3), an addition
+is drawn as nothing when a layer is already the piece it names (an earlier addition among them), no layer is what
+`above` or `below` names (`reference-missing`) or what it is mounted on (`mount-missing`), its place is out of bounds,
+or the package with the additions before it already has 128 layers; the layers looked at are the package's, those
+the player does not draw among them. One whose reference or mount is only a layer the player does not draw is drawn as
+nothing too, though saving adds it. The same list again (the same objects in the same order) keeps the layers; any
+other list makes them all anew, and draws the figure again at once. A pose shown (`renderPose`) is taken away when
+they change, and a pose taken before does not fit the figure after. `previewEdits` throws, changing nothing, when an
+addition is not one as the step's check would refuse it: a name not a piece id (§2) of `headwear`, `earwear`,
+`neckwear` or `objects`, not exactly one of `above` and `below` (a text, not blank), a mount the step does not take for its class (§4.5),
+a position not a number within ±16384, or an image not 1 to 8192 pixels a side with four bytes to a pixel.
+
 A preview is close to, not the same as, what saving makes:
 
 - the shader shifts colours after the atlas is sampled and filtered, the program before, so edges and colours a few
@@ -431,6 +461,9 @@ A preview is close to, not the same as, what saving makes:
 - a modelled arm's sleeve, hand and what it holds are baked from the atlas when the package is bound: a raised arm
   shows them unchanged;
 - `order` and `motion` are not previewed: their result shows once saved;
+- an added piece is drawn from its own picture, not from a grown atlas; it picks its host by the atlas's pixels as
+  drawn (an earlier addition's own picture for one riding it), not with what the player paints into some layers as it binds the package (the skin under the hair, the neck
+  cut back), and a piece on the chest has no chest weight; `assign` and `joint` are not previewed;
 - a layer named in two `recolor` entries takes the last (an editor gives each target one change); hiding is meant for
   what is worn or held (§2), and the face's or eyes' own masks do not follow it.
 

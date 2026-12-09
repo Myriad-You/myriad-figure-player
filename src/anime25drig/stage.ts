@@ -7,7 +7,8 @@ import type { CollarClipMesh } from './collarRuntime'
 import type { DrawnFrame } from './drawnFrame'
 import type { Anime25DDriver } from './driver'
 import type { Anime25DDriving } from './driving'
-import type { Anime25DEditPreview } from './editPreview'
+import type { AddedLayers } from './editAddition'
+import type { Anime25DEditAddition, Anime25DEditPreview } from './editPreview'
 import type { FaceFrameInput } from './faceFrames'
 import type { Anime25DIrisRebound } from './irisRebound'
 import type { LayerDeformationContext } from './layerFrameDeformation'
@@ -35,6 +36,7 @@ import { AtlasSamplingProgram } from './atlasSamplingProgram'
 import { Anime25DBodyFrames } from './bodyFrames'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from './collarRuntime'
 import { drawFrame } from './drawnFrame'
+import { checkAdditions, placeAddedLayers } from './editAddition'
 import { applyEditPreview, packageLayerOf } from './editPreview'
 import { Anime25DFaceFrames } from './faceFrames'
 import { animationCatchupSeconds, animationElapsedSeconds, animationSubstepCount } from './frameClock'
@@ -106,6 +108,10 @@ export class Anime25DStage<Measured = unknown> {
   private touchLayers: TouchPaintLayer[] = []
   /** What an editor previews over the figure (previewEdits); null for none. */
   private editPreview: Readonly<Anime25DEditPreview> | null = null
+  /** The layers that preview adds, among `layers` (editAddition.ts). */
+  private added: AddedLayers = { entries: [] }
+  /** The live package's atlas, which an added layer's hosts' pixels are read from. */
+  private atlasImage: HTMLImageElement | null = null
   private readonly performanceTelemetry = new Anime25DFrameCostTelemetry()
   private readonly current: Anime25DDriver
   private readonly deformationPoint = { x: 0, y: 0 }
@@ -255,7 +261,7 @@ export class Anime25DStage<Measured = unknown> {
       throw abortError(signal)
     }
     const texelsPerUnit = atlasTexelsPerUnit(held.layers, image.naturalWidth)
-    const taking = runStepsSliced(this.commitSwap(next, texelsPerUnit), { signal: this.takingAbort.signal })
+    const taking = runStepsSliced(this.commitSwap(next, texelsPerUnit, image), { signal: this.takingAbort.signal })
     this.taking = taking.then(() => {}, () => {})
     try {
       await taking
@@ -265,7 +271,7 @@ export class Anime25DStage<Measured = unknown> {
   }
 
   /** Takes a prepared outfit in place of the live one, whose GPU resources go. Cannot fail, but for dispose(). */
-  private* commitSwap(next: PreparedSwap<Measured>, texelsPerUnit: number): Steps<void> {
+  private* commitSwap(next: PreparedSwap<Measured>, texelsPerUnit: number, image: HTMLImageElement): Steps<void> {
     const { prepared } = next
     const { compiled } = prepared
     this.adoptPackage(next.state)
@@ -275,8 +281,12 @@ export class Anime25DStage<Measured = unknown> {
     this.atlasTexelsPerUnit = texelsPerUnit
     this.updateAtlasSampling()
     this.layers = compiled.layers
-    applyEditPreview(this.layers, this.editPreview)
     this.collarClip = compiled.collarClip
+    this.atlasImage = image
+    // What an editor previews adding goes onto the new outfit's layers, which it rides; a pose of the one before goes.
+    this.added = { entries: [] }
+    this.poses.reset()
+    this.takeAdditions()
     this.face.bindAtlas(next.mouth)
     // Last of what is taken on the GPU: modelled arms are made here, with all of the outfit before gone.
     this.making = true
@@ -285,6 +295,8 @@ export class Anime25DStage<Measured = unknown> {
     } finally {
       this.making = false
     }
+    // A preview changed while the arms were made is placed now.
+    this.takeAdditions()
     this.driving.bindCapabilities(next.capabilities)
     this.touchAtlas = prepared.touchAtlas
     this.spinnerSticker.setTint(next.tint)
@@ -343,10 +355,53 @@ export class Anime25DStage<Measured = unknown> {
    * would leave it (editPreview.ts), null for as it is, and draws it so now. The package itself is never changed.
    */
   previewEdits(preview: Readonly<Anime25DEditPreview> | null): void {
+    checkAdditions(preview?.added ?? [])
+    const drawn = this.drawn !== null
+    // Placed first: one that cannot be made (a lost context) throws with the preview before still shown.
+    const changed = !this.disposed && !this.making && this.layers.length > 0 && this.placeAdditions(preview?.added ?? [])
     this.editPreview = preview
+    if (changed) {
+      // Other layers are another figure: a pose of the one before is not of it, nor is its last frame.
+      this.drawn = null
+      this.poses.reset()
+    }
     applyEditPreview(this.layers, preview)
-    // Seen at once on a figure that is not ticking; a pose shown meanwhile takes it when it is shown again.
-    if (!this.disposed && !this.making && this.drawn && !this.poses.showing) this.draw()
+    // Seen at once on a figure that is not ticking (a layer added where the figure now is); a pose shown meanwhile
+    // takes it when it is shown again.
+    if (!this.disposed && !this.making && drawn && !this.poses.showing) {
+      if (changed) {
+        this.deform()
+        this.uploadGeometry()
+      }
+      this.draw()
+    }
+  }
+
+  /** The preview's additions placed while an outfit is taken, which cannot fail: one that cannot be made is left out. */
+  private takeAdditions(): void {
+    try {
+      this.placeAdditions(this.editPreview?.added ?? [])
+    }
+    catch {
+      // Only a lost context fails here (previewEdits checked them), and nothing was changed.
+    }
+    applyEditPreview(this.layers, this.editPreview)
+  }
+
+  /**
+   * The live layers with the preview's additions among them (editAddition.ts), and what is picked among them; true
+   * when they changed. A pose shown is taken away: its frame draws the layers before.
+   */
+  private placeAdditions(additions: readonly Readonly<Anime25DEditAddition>[]): boolean {
+    const unchanged = additions.length === this.added.entries.length &&
+      additions.every((addition, index) => this.added.entries[index].addition === addition)
+    if (unchanged) return false
+    this.layers = placeAddedLayers(this.added, this.layers, additions, {
+      gl: this.gl, program: this.program, playback: this.playback, current: this.current, collarClip: this.collarClip, atlas: this.atlasImage,
+    })
+    this.poses.leave(this.presented())
+    this.touchLayers = touchLayersFor(this.layers, this.collarClip)
+    return true
   }
 
   /**
@@ -612,6 +667,8 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)
     this.face.dispose()
     this.layers = []
+    this.added = { entries: [] }
+    this.atlasImage = null
     this.collarClip = null
     this.atlasTexture = null
     this.touchAtlas = null
