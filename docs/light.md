@@ -223,6 +223,16 @@ shader (to within 1/255 of the cases' `lit`). How it blurs coverage is its own, 
 rim's width, the glow's radius and the key's `reach`. On a display that adds light to the room, where black is clear, a port may leave
 the glow and the atmosphere out; the key, the rim and the grade still apply.
 
+The Rust and Swift ports make each mip level of the frame's copy and of the surface as one bilinear sample of the
+level above at the texel's centre, kept in the frame's format (8 bits a channel here): a 2×2 mean where the level above
+is even; where it is odd, two neighbouring texels mixed unequally by where the centre falls, so some of its rows or
+columns go unread and a line a texel wide may not reach the next level. That is what the reference player's `generateMipmap` gave where it was measured (Chrome,
+ANGLE on Metal: level 6 of a 628 × 837 frame to within 1 of 255). Each port's light pass over that same frame then comes
+to within 1.1/255 of the reference player's at every pixel, and the two ports to within 0.7/255 of each other.
+How `generateMipmap` filters a level of odd size is the browser's and the GPU's own, outside this player's control;
+where a browser filters otherwise, the terms read from the levels (`slope`, `toward`, `near`, `far`, `wide`, `ahead`)
+may differ from these by up to what its levels differ.
+
 ## 7. The light atlas (`makeFigureLightAtlas`)
 
 A package may carry a light atlas beside its atlas: an image of the same size and layout, RGBA, not premultiplied.

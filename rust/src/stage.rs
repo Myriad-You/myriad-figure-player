@@ -58,6 +58,8 @@ pub struct Pose {
     /// How much of her brows is drawn again over her front hair, over her face's skin only: none at
     /// rest; raised, lowered or knit, they show through the bangs (faceFrames.ts `browOverHair`).
     pub brows_over_hair: f32,
+    /// The stage's clock this frame, in seconds: what moves her light's atmosphere.
+    pub time: f64,
 }
 
 /// The little turning ring by her head while she thinks (`RigThinkingSticker.Sample`).
@@ -625,6 +627,7 @@ impl Stage {
             behind: self.earwear.behind(self.turn.sine()),
             mouth: self.painted_mouth.as_ref().map(|m| m.texture.clone()),
             brows_over_hair: self.brows_over_hair(brow_over_hair(d), t) as f32,
+            time: t,
         };
         self.drawn = Drawn { layers: pose.layers.clone(), bend: pose.bend, lift: posture, order: pose.order.clone() };
         pose

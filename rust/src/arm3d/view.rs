@@ -101,6 +101,8 @@ enum Ds {
     NotHand,
     /// Her frame's upper arm mark: written with the reference given, colour untouched.
     MarkArm,
+    /// Only where her upper arm's bit is set (the hand marked on her surface).
+    OnArm,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -121,6 +123,10 @@ enum Program {
     Gap,
     Gap2,
     Composite,
+    /// Laid on her surface for the light, flat at an arm's height.
+    SurfaceArm,
+    /// Laid on her surface for the light, flat at a hand's height.
+    SurfaceHand,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -243,6 +249,8 @@ impl View {
                 Program::Gap => ("full_vs", "gap_fs"),
                 Program::Gap2 => ("full_vs", "gap2_fs"),
                 Program::Composite => ("full_vs", "composite_fs"),
+                Program::SurfaceArm => ("full_vs", "surface_arm_fs"),
+                Program::SurfaceHand => ("full_vs", "surface_hand_fs"),
             };
             let attrs: Vec<(u32, wgpu::VertexFormat)> = match key.program {
                 Program::Sleeve => vec![(0, wgpu::VertexFormat::Float32x3), (1, wgpu::VertexFormat::Float32x3), (2, wgpu::VertexFormat::Float32x2), (3, wgpu::VertexFormat::Float32x2), (4, wgpu::VertexFormat::Float32x2)],
@@ -295,6 +303,7 @@ impl View {
                         Ds::MarkHand => (stencil_face(wgpu::CompareFunction::Always, wgpu::StencilOperation::Replace), 0xff, 0xff),
                         Ds::NotHand => (stencil_face(wgpu::CompareFunction::NotEqual, wgpu::StencilOperation::Keep), 0xff, 0),
                         Ds::MarkArm => (stencil_face(wgpu::CompareFunction::Always, wgpu::StencilOperation::Replace), STENCIL, STENCIL),
+                        Ds::OnArm => (stencil_face(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Keep), STENCIL, 0),
                         _ => (stencil_face(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep), 0xff, 0),
                     };
                     Some(wgpu::DepthStencilState {
@@ -393,7 +402,9 @@ impl View {
     /// The arm of `draw` into its own target, ready to be laid on her (`draw`, up to the composite);
     /// `size` is her canvas's size in the frame. Uniform blocks are written into `blocks`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, draw: &Draw, size: (u32, u32), origin: [f32; 2], base: &mut usize) -> Option<Pass> {
+    /// With `surface`, it is to be laid on her surface for the light as well, its hand marked there.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, draw: &Draw, size: (u32, u32), origin: [f32; 2], base: &mut usize, surface: bool) -> Option<Pass> {
         if size.0 == 0 || size.1 == 0 {
             return None;
         }
@@ -639,12 +650,17 @@ impl View {
             mu.at(C, 2, ground_on);
             let mut up = mu;
             up.at(SIZE, 2, 2.0 * px);
+            (push(&mut blocks, up), push(&mut blocks, mu))
+        });
+        // Its hand and wrist, solid, pushed a pixel toward the eye: what marks her stencil there
+        // (`markUpperArm`'s last step, `markArm3DHand`).
+        let hand_mark = (mark.is_some() || surface).then(|| {
             let mut hu = U::default();
             common(&mut hu);
             hu.at(SIZE, 2, px);
             hu.set(SOLID, [1.0, 1.0, 1.0, 1.0]);
             hu.set(LINE, [0.0, 0.0, 0.0, 1.0]);
-            (push(&mut blocks, up), push(&mut blocks, mu), push(&mut blocks, hu))
+            push(&mut blocks, hu)
         });
         let bytes: Vec<u8> = blocks.iter().flat_map(|b| {
             let mut v = bytemuck::cast_slice::<[f32; 4], u8>(&b.0).to_vec();
@@ -768,14 +784,15 @@ impl View {
             }
         }
         let composite_group = self.group(device, &[&t.resolved]);
-        let marks = mark.map(|(up, rest_slot, hand_slot)| {
+        let marks = mark.map(|(up, rest_slot)| {
             let up_idx = mark_rows(&sleeve, frame, &bound.rest_arm.2, &pose, true);
             let low_idx = mark_rows(&sleeve, frame, &bound.rest_arm.2, &pose, false);
             let gpu_up = sleeve_buffers_with(device, &sleeve, &up_idx);
             let gpu_low = sleeve_buffers_with(device, &sleeve, &low_idx);
-            Marks { up: (at(up), gpu_up), low: (at(rest_slot), gpu_low), hand: at(hand_slot), wrist: hand_buffers(device, &wrist, None), hand_gpu: hand_buffers(device, &hand, None) }
+            Marks { up: (at(up), gpu_up), low: (at(rest_slot), gpu_low) }
         });
-        Some(Pass { composite: (composite_group, at(composite_slot)), sleeve_group, hand_group, marks })
+        let hand_mark = hand_mark.map(|slot| HandMark { slot: at(slot), wrist: hand_buffers(device, &wrist, None), hand: hand_buffers(device, &hand, None) });
+        Some(Pass { composite: (composite_group, at(composite_slot)), sleeve_group, hand_group, marks, hand_mark })
     }
 
     /// Lays the arm rendered last onto her frame (`pass` open on it, her canvas's viewport set),
@@ -791,7 +808,7 @@ impl View {
     /// `markUpperArm`: the stencil bit set where her upper arm is (with `upper`; else only where it
     /// was set before), less where the forearm or hand crosses it.
     pub(crate) fn mark(&mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass, arm: &Pass, upper: bool) {
-        let Some(m) = &arm.marks else { return };
+        let (Some(m), Some(h)) = (&arm.marks, &arm.hand_mark) else { return };
         for (program, cull) in [(Program::Sleeve, false), (Program::Hand, false)] {
             self.pipeline(device, Key { program, cull, ds: Ds::MarkArm, blend: Blend::Mark, target: Into::Frame });
         }
@@ -807,9 +824,35 @@ impl View {
         pass.set_bind_group(0, &arm.sleeve_group, &[m.low.0]);
         draw_gpu(pass, &m.low.1);
         pass.set_pipeline(hand);
-        pass.set_bind_group(0, &arm.hand_group, &[m.hand]);
-        draw_gpu(pass, &m.wrist);
-        draw_gpu(pass, &m.hand_gpu);
+        pass.set_bind_group(0, &arm.hand_group, &[h.slot]);
+        draw_gpu(pass, &h.wrist);
+        draw_gpu(pass, &h.hand);
+    }
+
+    /// Lays the arm rendered last on her surface for the light (`pass` open on it with its stencil
+    /// cleared, her canvas's viewport set): flat at an arm's height, and again where its hand and
+    /// wrist are at a hand's, what lies behind it no part of its surface (`draw` with a surface).
+    pub(crate) fn lay_on_surface(&mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass, arm: &Pass) {
+        let keys = [
+            Key { program: Program::SurfaceArm, cull: false, ds: Ds::Off, blend: Blend::Over, target: Into::Frame },
+            Key { program: Program::Hand, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: Into::Frame },
+            Key { program: Program::SurfaceHand, cull: false, ds: Ds::OnArm, blend: Blend::Over, target: Into::Frame },
+        ];
+        for key in keys {
+            self.pipeline(device, key);
+        }
+        pass.set_pipeline(&self.pipelines[&keys[0]]);
+        pass.set_bind_group(0, &arm.composite.0, &[arm.composite.1]);
+        pass.draw(0..3, 0..1);
+        let Some(h) = &arm.hand_mark else { return };
+        pass.set_stencil_reference(STENCIL);
+        pass.set_pipeline(&self.pipelines[&keys[1]]);
+        pass.set_bind_group(0, &arm.hand_group, &[h.slot]);
+        draw_gpu(pass, &h.wrist);
+        draw_gpu(pass, &h.hand);
+        pass.set_pipeline(&self.pipelines[&keys[2]]);
+        pass.set_bind_group(0, &arm.composite.0, &[arm.composite.1]);
+        pass.draw(0..3, 0..1);
     }
 
     /// Forgets what pictures no frame draws any more.
@@ -822,9 +865,13 @@ impl View {
 pub(crate) struct Marks {
     up: (u32, Gpu),
     low: (u32, Gpu),
-    hand: u32,
+}
+
+/// Its hand and wrist as they mark a stencil: their uniforms' slot and their meshes.
+pub(crate) struct HandMark {
+    slot: u32,
     wrist: Gpu,
-    hand_gpu: Gpu,
+    hand: Gpu,
 }
 
 /// An arm rendered into its own target, ready to lay on her.
@@ -833,6 +880,7 @@ pub(crate) struct Pass {
     sleeve_group: wgpu::BindGroup,
     hand_group: wgpu::BindGroup,
     pub(crate) marks: Option<Marks>,
+    hand_mark: Option<HandMark>,
 }
 
 fn plain_pass<'e>(encoder: &'e mut wgpu::CommandEncoder, view: &wgpu::TextureView, label: &str) -> wgpu::RenderPass<'e> {

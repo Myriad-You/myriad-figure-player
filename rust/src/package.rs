@@ -961,7 +961,7 @@ impl Atlas {
     }
 
     /// The atlas's pixels as drawn, straight RGBA.
-    fn straight(png_bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), RigError> {
+    pub(crate) fn straight(png_bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), RigError> {
         let unreadable = RigError("unreadable rig atlas");
         if png_bytes.len() > ATLAS_MAX_BYTES {
             return Err(RigError("rig atlas too large"));
@@ -991,7 +991,7 @@ impl Atlas {
         Ok((width, height, rgba))
     }
 
-    fn with_mips(width: u32, height: u32, base: Vec<u8>) -> Atlas {
+    pub(crate) fn with_mips(width: u32, height: u32, base: Vec<u8>) -> Atlas {
         let mut levels = vec![base];
         let (mut w, mut h) = (width, height);
         while (levels.len() as u32) < MIP_LEVELS && (w > 1 || h > 1) {

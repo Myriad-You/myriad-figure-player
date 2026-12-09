@@ -51,6 +51,9 @@ pub mod hit;
 #[doc(hidden)]
 pub mod keyform;
 #[doc(hidden)]
+pub mod light;
+mod light_pass;
+#[doc(hidden)]
 pub mod mesh;
 #[doc(hidden)]
 pub mod mouth;
@@ -127,5 +130,7 @@ pub(crate) fn steady() -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_light;
 #[cfg(test)]
 mod tests_support;

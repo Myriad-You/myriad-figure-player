@@ -3,12 +3,16 @@
 //! The package directory holds `manifest.json` and `atlas.png`; the driver is the TypeScript driver's fields
 //! (`docs/driver.json` names them), the rest at rest. She is held still (not idle, not breathing) and stepped at
 //! 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA.
+//! A seventh argument lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives
+//! her the light atlas made from her package's atlas (`light::atlas_of`). With `LIGHT_OVER` naming a
+//! PNG another player drew (straight RGBA, `width` × `height`), only her light is drawn, over that frame.
 
 use myriad_figure_player::{ATLAS_FORMAT, Driver, Key, Mesh, Renderer, Rig, Stage, StageFrame};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let [_, dir, driver, seconds, width, height, out] = &args[..] else {
+    let (args, light) = if args.len() > 7 { (&args[..7], Some(&args[7..])) } else { (&args[..], None) };
+    let [_, dir, driver, seconds, width, height, out] = args else {
         eprintln!("usage: render <package dir> '<driver JSON>' <seconds> <width> <height> <out.png>");
         std::process::exit(2);
     };
@@ -42,6 +46,16 @@ fn main() {
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("a GPU");
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: Renderer::limits(&adapter), ..Default::default() })).unwrap();
     let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &mesh).unwrap();
+    if let Some(light) = light {
+        renderer.set_light(&serde_json::from_str(&light[0]).unwrap(), true);
+        if light.get(1).is_some_and(|a| a == "atlas") {
+            let (w, h, atlas) = myriad_figure_player::light::atlas_of(&std::fs::read(dir.join("manifest.json")).unwrap(), &std::fs::read(dir.join("atlas.png")).unwrap()).unwrap();
+            if let Some(path) = std::env::var_os("LIGHT_ATLAS_OUT") {
+                std::fs::write(path, &atlas).unwrap();
+            }
+            renderer.set_light_atlas(&device, &queue, Some((w, h, &atlas)));
+        }
+    }
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -52,7 +66,22 @@ fn main() {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, stage.positions());
+    if let Some(path) = std::env::var_os("LIGHT_OVER") {
+        let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut straight = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut straight).unwrap();
+        let frame: Vec<u8> = straight
+            .chunks(4)
+            .flat_map(|p| {
+                let a = p[3] as f32 / 255.0;
+                [(p[0] as f32 * a).round() as u8, (p[1] as f32 * a).round() as u8, (p[2] as f32 * a).round() as u8, p[3]]
+            })
+            .collect();
+        renderer.light_over(&device, &queue, &target.create_view(&Default::default()), (w, h), &frame, pose.time);
+    } else {
+        renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, stage.positions());
+    }
     let row = (w * 4).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let mut encoder = device.create_command_encoder(&Default::default());

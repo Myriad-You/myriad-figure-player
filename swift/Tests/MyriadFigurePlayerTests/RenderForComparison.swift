@@ -1,3 +1,4 @@
+import FigureJSONValue
 import Foundation
 import ImageIO
 import Metal
@@ -10,11 +11,12 @@ import UniformTypeIdentifiers
 /// rendersAPackageForComparison`. The package directory holds `manifest.json` and `atlas.png`; the driver is the
 /// TypeScript driver's fields, the rest at rest. She is held still (not idle, not breathing, not blinking) and stepped at
 /// 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA. Without the variable it
-/// does nothing.
+/// does nothing. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
+/// light atlas made from her package's atlas (`RigFigureLightAtlas.make`).
 @Test @MainActor func rendersAPackageForComparison() throws {
     guard let spec = ProcessInfo.processInfo.environment["MYRIAD_RENDER"] else { return }
     let parts = spec.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-    try #require(parts.count == 6, "MYRIAD_RENDER takes six fields")
+    try #require((6...8).contains(parts.count), "MYRIAD_RENDER takes six to eight fields")
     let dir = URL(fileURLWithPath: parts[0])
     let fields = try JSONSerialization.jsonObject(with: Data(parts[1].utf8))
     let seconds = try #require(Double(parts[2])), width = try #require(Int(parts[3])), height = try #require(Int(parts[4]))
@@ -23,6 +25,12 @@ import UniformTypeIdentifiers
     let bindings = try asset.prepareSceneBindings()
     var scene = try RigSceneMotion(bindings: bindings)
     let renderer = try RigSceneRenderer(bindings: bindings, device: device)
+    if parts.count > 6 {
+        renderer.lighting.set(try JSONValue.parse(parts[6]), immediate: true)
+        if parts.count > 7, parts[7] == "atlas" {
+            try renderer.setLightAtlas(try RigFigureLightAtlas.make(manifest: Data(contentsOf: dir.appending(path: "manifest.json")), atlasPNG: Data(contentsOf: dir.appending(path: "atlas.png"))))
+        }
+    }
     var driver = try driverFromTS(fields)
     driver.idle = false; driver.blink = false
     var rebound = RigIrisRebound()
@@ -41,6 +49,47 @@ import UniformTypeIdentifiers
     let commands = try renderer.makeCommandBuffer()
     try renderer.encode(try #require(frame), to: target, commandBuffer: commands)
     commands.commit(); commands.waitUntilCompleted()
+    try writeStraightPNG(target, to: URL(fileURLWithPath: parts[5]))
+}
+
+/// The light pass alone over a frame another port drew: `MYRIAD_LIGHT_ONLY='<package dir>|<frame.png>|<light JSON>|<seconds>|<out.png>'
+/// swift test --filter lightsAFrameForComparison`. The frame (straight RGBA) is taken as her copy; her light, taken at
+/// once, is drawn over it as at `seconds`, with no surface. Without the variable it does nothing.
+@Test @MainActor func lightsAFrameForComparison() throws {
+    guard let spec = ProcessInfo.processInfo.environment["MYRIAD_LIGHT_ONLY"] else { return }
+    let parts = spec.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+    try #require(parts.count == 5, "MYRIAD_LIGHT_ONLY takes five fields")
+    let dir = URL(fileURLWithPath: parts[0]), seconds = try #require(Double(parts[3]))
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let asset = try RigPreviewAsset(playbackData: Data(contentsOf: dir.appending(path: "manifest.json")), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
+    let renderer = try RigSceneRenderer(bindings: try asset.prepareSceneBindings(), device: device)
+    renderer.lighting.set(try JSONValue.parse(parts[2]), immediate: true)
+    let source = try #require(CGImageSourceCreateWithURL(URL(fileURLWithPath: parts[1]) as CFURL, nil))
+    let picture = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    let (width, height) = (picture.width, picture.height)
+    var rgba = [UInt8](repeating: 0, count: width * height * 4)
+    let context = try #require(CGContext(data: &rgba, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+    context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+    var bgra = rgba
+    for i in stride(from: 0, to: rgba.count, by: 4) { bgra[i] = rgba[i + 2]; bgra[i + 2] = rgba[i] }
+    let levels = min(RigFigureLight.levels, Int(log2(Double(max(width, height)))) + 1)
+    let frameDescription = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: true)
+    frameDescription.mipmapLevelCount = levels; frameDescription.usage = [.renderTarget, .shaderRead]; frameDescription.storageMode = .shared
+    let frame = try #require(device.makeTexture(descriptor: frameDescription))
+    frame.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bgra, bytesPerRow: width * 4)
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+    description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
+    let target = try #require(device.makeTexture(descriptor: description))
+    let commands = try renderer.makeCommandBuffer()
+    try renderer.lightOnly(frame: frame, onto: target, time: seconds, commandBuffer: commands)
+    commands.commit(); commands.waitUntilCompleted()
+    try writeStraightPNG(target, to: URL(fileURLWithPath: parts[4]))
+}
+
+/// A BGRA premultiplied texture written as a straight RGBA PNG.
+func writeStraightPNG(_ target: MTLTexture, to url: URL) throws {
+    let (width, height) = (target.width, target.height)
     var bgra = [UInt8](repeating: 0, count: width * height * 4)
     target.getBytes(&bgra, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
     var rgba = [UInt8](repeating: 0, count: bgra.count)
@@ -52,7 +101,7 @@ import UniformTypeIdentifiers
     let provider = try #require(CGDataProvider(data: Data(rgba) as CFData))
     let image = try #require(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
-    let out = try #require(CGImageDestinationCreateWithURL(URL(fileURLWithPath: parts[5]) as CFURL, UTType.png.identifier as CFString, 1, nil))
+    let out = try #require(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
     CGImageDestinationAddImage(out, image, nil)
     #expect(CGImageDestinationFinalize(out))
 }
