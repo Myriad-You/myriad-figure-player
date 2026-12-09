@@ -167,3 +167,31 @@ test('previewed additions go onto the next outfit, as the preview is when it is 
     restore()
   }
 })
+
+test('a point on the page is a point of the package canvas, and back; an addition may be drawn faint', async () => {
+  const { restore, player, live, layers } = await stage()
+  try {
+    const { width, height } = conformancePackage().pixelCanvas
+    const canvas = (live as unknown as { gl: { canvas: Record<string, unknown> } }).gl.canvas
+    canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: width / 2, height: height / 2 })
+    assert.deepEqual(live.canvasPointAtClient(10, 20), { x: 0, y: 0 })
+    assert.deepEqual(live.canvasPointAtClient(10 + width / 4, 20 + height / 2), { x: width / 2, y: height })
+    assert.deepEqual(live.clientPointOfCanvas(width, height / 2), { x: 10 + width / 2, y: 20 + height / 4 })
+    assert.deepEqual(live.clientPointOfCanvas(-8, 0), { x: 6, y: 20 }, 'off the canvas too')
+    assert.equal(live.canvasPointAtClient(Number.NaN, 0), null)
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 })
+    assert.equal(live.clientPointOfCanvas(1, 1), null, 'not laid out')
+    // Faint, and marked when selected; drawn as it was without an opacity.
+    live.previewEdits({ added: [clip('headwear:star', { opacity: 0.4 })], selected: ['headwear:star'] })
+    assert.deepEqual([layers()[1].editLook?.opacity, layers()[1].editLook?.selected], [0.4, true])
+    assert.equal(layers()[0].editLook, undefined)
+    live.previewEdits({ added: [clip('headwear:star')] })
+    assert.equal(layers()[1].editLook, undefined)
+    assert.throws(() => live.previewEdits({ added: [clip('headwear:star', { opacity: 1.5 })] }), /Invalid edit addition/)
+  }
+  finally {
+    player.dispose()
+    live.previewEdits(null)
+    restore()
+  }
+})

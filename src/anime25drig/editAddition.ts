@@ -228,7 +228,8 @@ function isAddition(addition: Readonly<Anime25DEditAddition>): boolean {
   // A body part fits a class that keeps a group when it is of that group (docs/edit-record.md §4.5): a hat on the head.
   const fixed = roleGroup(roleOf(addition.name))
   const fits = !!mount && (!mount.roles || !fixed || (HEAD_ROLES.has(mount.roles[0]) ? 'head' : 'body') === fixed)
-  return fits && coordinate(addition.x) && coordinate(addition.y) &&
+  const opacity = addition.opacity === undefined || (Number.isFinite(addition.opacity) && addition.opacity >= 0 && addition.opacity <= 1)
+  return fits && opacity && coordinate(addition.x) && coordinate(addition.y) &&
     edge(image?.width) && edge(image?.height) && image.pixels?.length === image.width * image.height * 4
 }
 

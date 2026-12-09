@@ -35,6 +35,11 @@ export interface Anime25DEditAddition {
   /** Exactly one: drawn straight over the layers `above` names, or under those `below` names; nothing if none is. */
   above?: string
   below?: string
+  /**
+   * How opaque it is drawn, 0 to 1 (1 without it): a piece being dragged drawn faint over what it covers. Name it in
+   * `selected` to have it drawn marked. Only the preview's: an `add` step has no opacity.
+   */
+  opacity?: number
 }
 
 export interface Anime25DEditRecolor {
@@ -50,6 +55,8 @@ export interface Anime25DEditLook {
   /** Hue (turns), saturation and lightness (shares, -1…1), and 1: as the shader takes it. Absent: unshifted. */
   shift: Float32Array | null
   selected: boolean
+  /** What its opacity is multiplied by: an addition's `opacity`, else 1. */
+  opacity: number
 }
 
 const packageLayers = new WeakMap<Anime25DPlaybackLayer, Anime25DPlaybackLayer>()
@@ -75,6 +82,7 @@ function clampedShare(value: number, most: number): number {
 export function applyEditPreview(layers: readonly Anime25DRenderableLayer[], preview: Readonly<Anime25DEditPreview> | null): void {
   const hidden = new Set(preview?.hidden ?? [])
   const selected = new Set(preview?.selected ?? [])
+  const faded = new Map((preview?.added ?? []).flatMap(({ name, opacity }) => opacity === undefined || opacity >= 1 ? [] : [[name, opacity] as const]))
   const shifts = new Map<string, Float32Array>()
   for (const step of preview?.recolor ?? []) {
     const shift = new Float32Array([clampedShare(step.hue, 180) / 2, clampedShare(step.saturation, 100), clampedShare(step.lightness, 100), 1])
@@ -83,8 +91,8 @@ export function applyEditPreview(layers: readonly Anime25DRenderableLayer[], pre
   // A layer's followers (a glint, which comes and goes) are not marked: they go where it goes (renderer.ts).
   for (const layer of layers) {
     const name = packageLayerOf(layer.source).name
-    const own: Anime25DEditLook = { hidden: hidden.has(name), shift: shifts.get(name) ?? null, selected: selected.has(name) }
-    layer.editLook = own.hidden || own.shift || own.selected ? own : undefined
+    const own: Anime25DEditLook = { hidden: hidden.has(name), shift: shifts.get(name) ?? null, selected: selected.has(name), opacity: faded.get(name) ?? 1 }
+    layer.editLook = own.hidden || own.shift || own.selected || own.opacity < 1 ? own : undefined
   }
 }
 

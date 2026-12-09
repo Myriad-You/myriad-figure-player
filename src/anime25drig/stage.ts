@@ -405,6 +405,35 @@ export class Anime25DStage<Measured = unknown> {
   }
 
   /**
+   * For authoring tools (see the ./workbench entry; no stability promise): the point of the package's canvas
+   * (docs/format.md §2.1, canvas pixels) shown at a point in client coordinates, as an `add` step's `x` and `y` are
+   * given; null with no canvas on the page or none laid out. A point off the canvas maps as well, beyond its edges.
+   * The stage draws the whole canvas over its element, so this holds as the figure moves: she turns, breathes and
+   * leans on the canvas, which stays where it is on the page. A CSS rotation or skew of the element is not followed.
+   */
+  canvasPointAtClient(clientX: number, clientY: number): { x: number; y: number } | null {
+    const shown = this.canvasOnPage()
+    if (!shown || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return null
+    return { x: (clientX - shown.rect.left) * shown.width / shown.rect.width, y: (clientY - shown.rect.top) * shown.height / shown.rect.height }
+  }
+
+  /** For authoring tools: the client point a point of the package's canvas is shown at (canvasPointAtClient's inverse). */
+  clientPointOfCanvas(x: number, y: number): { x: number; y: number } | null {
+    const shown = this.canvasOnPage()
+    if (!shown || !Number.isFinite(x) || !Number.isFinite(y)) return null
+    return { x: shown.rect.left + x * shown.rect.width / shown.width, y: shown.rect.top + y * shown.rect.height / shown.height }
+  }
+
+  /** The canvas element's box on the page and the package canvas it shows; null with none laid out. */
+  private canvasOnPage(): { rect: DOMRect; width: number; height: number } | null {
+    const canvas = this.gl.canvas
+    if (this.disposed || !(canvas instanceof HTMLCanvasElement)) return null
+    const rect = canvas.getBoundingClientRect()
+    const { width, height } = this.playback.pixelCanvas
+    return rect.width > 0 && rect.height > 0 && width > 0 && height > 0 ? { rect, width, height } : null
+  }
+
+  /**
    * For authoring tools (see the ./workbench entry; no stability promise): the package's layer drawn uppermost under
    * a point in client coordinates, among those `accept` takes (all, without it), past any the preview hides; null
    * for none. What lies over the ones not taken does not stop the pick: an earring is picked through the hair.
