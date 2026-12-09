@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "core": "myriad-figure-player (rust/), FigureCore",
+  "unsupported": [
+    {
+      "name": "gesture-arms",
+      "about": "The modelled gesture arms: drawn by a pipeline of their own, not in a frame. Their numbers move nothing.",
+      "numbers": ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"],
+      "switches": []
+    },
+    {
+      "name": "light",
+      "about": "The light over the figure (docs/light.md): a pass of its own over the whole frame.",
+      "numbers": [],
+      "switches": []
+    },
+    {
+      "name": "tears",
+      "about": "Crying eyes' running tears: a frame gives their clock and layers, the plugin draws them or not.",
+      "numbers": [],
+      "switches": []
+    },
+    {
+      "name": "thinking-sticker",
+      "about": "The turning ring by the head while the figure thinks.",
+      "numbers": [],
+      "switches": []
+    },
+    {
+      "name": "atlas-sampling",
+      "about": "Sampling the atlas by how large it is drawn (Catmull-Rom up close): the engine's own sampler decides.",
+      "numbers": [],
+      "switches": []
+    },
+    {
+      "name": "physics-switch",
+      "about": "Turning physics off: the core's hair and chest always swing as their physics move them.",
+      "numbers": [],
+      "switches": ["physics"]
+    },
+    {
+      "name": "glow",
+      "about": "The lift a host gives the whole figure for glasses that add light to the room: a setting of the renderer, not of the pose.",
+      "numbers": [],
+      "switches": []
+    },
+    {
+      "name": "cry-mouth",
+      "about": "The web player's driving lets a crying figure's mouth quiver and open (eyeCry); the core keeps her mouth as set.",
+      "numbers": [],
+      "switches": []
+    },
+    {
+      "name": "sticker-mouth",
+      "about": "The web player's driving sets her own mouth aside under the silly face (silly); the core keeps it as set.",
+      "numbers": [],
+      "switches": []
+    }
+  ]
+}

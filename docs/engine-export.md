@@ -76,7 +76,8 @@ it; a host may remove both.
 
 ## 3. Parameters
 
-`parameters.json` is `docs/driver.json`, copied as it is. It is the one list of what moves a figure, for every host:
+`parameters.json` is `docs/driver.json` as it is, with `docs/engine-support.json` added as its last field,
+`engineCore`. It is the one list of what moves a figure, for every host:
 
 ```json
 {
@@ -86,7 +87,7 @@ it; a host may remove both.
 }
 ```
 
-(one entry of each shown; the file has 70 numbers and 10 switches)
+(one entry of each shown, `engineCore` left out; the file has 70 numbers and 10 switches)
 
 - Each number has its **rest** (what the figure shows with nothing driving it) and its **range**; the player clamps
   to the range. Each switch has its rest.
@@ -100,6 +101,23 @@ it; a host may remove both.
   exactly those). The export crate copies it in at build time.
 - `version` is the list's own version: raised when a field is renamed or removed or a rest or range changes meaning.
   Adding a field keeps it.
+- `engineCore` is what the native core an engine plugin draws with (§8) does not carry yet, each part with the
+  numbers and switches that only it reads (setting them moves nothing in a plugin):
+
+  ```json
+  {
+    "version": 1,
+    "core": "myriad-figure-player (rust/), FigureCore",
+    "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": ["handWaveL", "…"], "switches": [] }]
+  }
+  ```
+
+  Today: `gesture-arms` (the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
+  `physics-switch` (the `physics` switch: her hair and chest always swing), `glow` (a renderer setting for
+  glasses), `cry-mouth` and `sticker-mouth` (what the web player's driving does to her mouth under `eyeCry` and
+  `silly`). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
+  file by its tests; a part comes off the list when the core carries it. The sequence frames (§4) are drawn by the
+  TypeScript player and show everything.
 
 ## 4. Sequence frames
 
@@ -209,7 +227,7 @@ Use the player itself (`@myriad-you/figure-player`, the README): it reads `figur
 
 ### Anything else
 
-Play the frames, or read the package with the Rust core (`rust/`) and draw its layers.
+Play the frames, or read the package with the native core (§8) and draw what it computes.
 
 ## 7. Writing a bundle
 
@@ -241,3 +259,58 @@ cargo run --release --manifest-path export/Cargo.toml -- [--zip] [--frames <dir>
 
 `<package dir>` holds `manifest.json` and `atlas.png`; `<out>` is the new folder, or with `--zip` the zip file. The
 bundle is called after the package's folder unless `--name` is given.
+
+## 8. The native core
+
+An engine plugin does not draw with the player's renderer; it asks the Rust crate (`rust/`,
+`myriad_figure_player::FigureCore`) for each frame as numbers and draws them with the engine's own meshes and
+shaders. Nothing in it is any engine's: Godot's plugin wraps it first, Unity's and Unreal's will wrap the same.
+
+```rust
+use myriad_figure_player::FigureCore;
+
+let mut core = FigureCore::read(&manifest_bytes, &atlas_bytes)?;
+let layout = core.layout();          // once: atlas, UVs, triangles, layers
+core.set("headYaw", 0.4);            // any number of parameters.json, by name, clamped to its range
+core.set_switch("breathing", true);  // breathing, torsoBreath, hairWind, talking, singing
+let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
+```
+
+- What is set is where she goes, as with the web player's `set`: each frame the core composes it as the player's own
+  driving does (her head turns with her torso, everything is kept within what her outfit lets her do), eases her
+  there at the player's rates, and lets her head and body follow with their weight (but for `cry-mouth` and
+  `sticker-mouth`). A host sets targets; it does not ease them itself. The core plays no blinks, sway or speech of
+  its own: `autoBlink`, `idleSway`, `followPointer` and `thinking` are the host's to play, a sway by setting numbers
+  and a blink with `set_blink(left, right)`, which is laid over her eased lids as the player lays its own (Godot's
+  plugin plays both). `talking` and `singing` only let her breath lift her body, as `torsoBreath` does; her mouth is
+  its numbers.
+- `Layout` does not change while the package is the same: the canvas size, the atlas (RGBA, premultiplied, gamma
+  space, top row first), each vertex's UV, the triangles, and per layer its name, role, side, vertices and
+  triangles (take the vertices a range of triangles uses from its indices: her neck under a collar draws through
+  the collar's opening, whose vertices come after every layer's). Her neck's fade into an open top (`NeckFade`),
+  her crying eyes' places and how much of a bust may fade at its lower edge (`bottom_fade`) are there too.
+- `Frame` is one frame: every vertex where it is drawn (canvas pixels, y down, the body's roll, rise and pitch
+  already applied), the mask draws, the draws in order (each a layer's triangles with its opacity, colour multiple,
+  clip, neck fade and why it is there: `Own`, `Behind` her face, her scalp's `Crown` redraw, a `BrowOverHair`), a
+  block of the atlas when the painted mouth was painted anew, and `missing`: the parts of `engineCore` this frame
+  shows and does not carry.
+- Drawing a frame: clear four mask channels and draw `masks` into them, each `src + dst·(1 − src)` per channel; then
+  draw `draws` in order over a transparent target with premultiplied blending (one, one minus source alpha),
+  multiplying the sampled colour by `tint` and then everything by `opacity`, and clipping by the mask as `Clip`
+  says: an iris by its eye white's channel, the scalp's redraw by the face's silhouette and its band, a brow shown
+  through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says. A host may fade a bust's
+  lower edge as `bottom_fade` says (off by default, as the TypeScript player draws the cut). Upload the atlas as it
+  is (no sRGB decode) and blend in gamma space, as the player does; sample its mipmaps no coarser than level 1.5
+  (its regions are 8 pixels apart). That is what the TypeScript player draws, step by step, but for what
+  `engineCore` lists.
+- `step` keeps the player's clock: at least a millisecond, at most a quarter second caught up (the rest let go), in
+  even substeps of at most 0.05 s.
+
+It is held to the TypeScript player by numbers: `rust/fixtures/frame-oracle.json` is what the player itself
+(`FigurePlayer`, its own driving) drew of the test figure (`src/fixtures/test-figure/`) asked through two seconds of
+turns, nods, lids, mouths, a torso turn and the body's lean, rise and pitch, every tenth frame's layers (opacity, and
+each vertex where the GPU puts it, for every layer drawn). `rust/src/tests_frame.rs` asks the core the same and fails
+beyond 0.001 px, an opacity off by 0.0001 or a different order (today: 0.0001 px at most); further tests there
+check the redraws behind her face, of her scalp and of her brows, the eye masks, tints and substeps on poses the
+test figure does not reach by itself. `pnpm exec tsx rust/scripts/frame-oracle.ts >
+rust/fixtures/frame-oracle.json` makes the reference again, with Chromium from `pnpm exec playwright install chromium`.

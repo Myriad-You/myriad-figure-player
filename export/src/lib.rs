@@ -31,6 +31,9 @@ pub const FRAMES_VERSION: u32 = 1;
 pub const PLAYBACK_VERSIONS: [u64; 2] = [7, 8];
 /// The driver's parameters as the TypeScript player writes them out (`driverManifest()`): names, rests, ranges.
 pub const DRIVER_MANIFEST: &str = include_str!("../../docs/driver.json");
+/// What the native core (`rust/`, `FigureCore`) does not carry yet (docs/engine-export.md §3): the bundle's
+/// `parameters.json` gives it as its `engineCore`.
+pub const ENGINE_SUPPORT: &str = include_str!("../../docs/engine-support.json");
 
 const LICENSE: &str = include_str!("../../LICENSE");
 const NOTICE: &str = include_str!("../../NOTICE");
@@ -140,7 +143,7 @@ pub fn bundle<'a>(package: Package<'a>, options: &Options<'a>) -> Result<Vec<Fil
     let mut files = vec![
         File { path: "figure/manifest.json".into(), bytes: Cow::Borrowed(package.manifest) },
         File { path: "figure/atlas.png".into(), bytes: Cow::Borrowed(package.atlas) },
-        File { path: "parameters.json".into(), bytes: text(DRIVER_MANIFEST) },
+        File { path: "parameters.json".into(), bytes: Cow::Owned(parameters().into_bytes()) },
         File { path: "LICENSE.txt".into(), bytes: text(LICENSE) },
         File { path: "NOTICE.txt".into(), bytes: text(NOTICE) },
         File { path: "README.md".into(), bytes: Cow::Owned(readme(options.frames.is_some()).into_bytes()) },
@@ -168,6 +171,16 @@ pub fn bundle<'a>(package: Package<'a>, options: &Options<'a>) -> Result<Vec<Fil
     json.push(b'\n');
     files.insert(0, File { path: "bundle.json".into(), bytes: Cow::Owned(json) });
     Ok(files)
+}
+
+/// `parameters.json`: `docs/driver.json` as it is, with `docs/engine-support.json` added as its last field,
+/// `engineCore`, indented in its place. LF line ends.
+fn parameters() -> String {
+    let driver = DRIVER_MANIFEST.replace("\r\n", "\n");
+    let support = ENGINE_SUPPORT.replace("\r\n", "\n");
+    let open = driver.trim_end().strip_suffix('}').expect("docs/driver.json is an object").trim_end();
+    let nested = support.trim_end().lines().collect::<Vec<_>>().join("\n  ");
+    format!("{open},\n  \"engineCore\": {nested}\n}}\n")
 }
 
 /// A name for a scratch file or folder beside a target, used by nothing else: this process, a count, the time.

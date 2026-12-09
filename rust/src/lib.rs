@@ -42,6 +42,8 @@ pub mod envelope;
 pub mod face;
 #[doc(hidden)]
 pub mod figure;
+/// Her figure computed, not drawn, for a renderer that is not this crate's (a game engine's plugin).
+pub mod frame;
 #[doc(hidden)]
 pub mod gesture;
 #[doc(hidden)]
@@ -104,6 +106,7 @@ pub use crown::{Band, Crown};
 pub use driver::{Driver, Key};
 pub use envelope::{Outfit, Profile as MotionEnvelope};
 pub use face::{Figure, Stickers, angle_z_for_roll, head_roll};
+pub use frame::FigureCore;
 pub use hair::Hair;
 pub use hit::Region;
 pub use mesh::{Mesh, Vertex};
@@ -136,6 +139,8 @@ pub(crate) fn steady() -> bool {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_frame;
 #[cfg(test)]
 mod tests_light;
 #[cfg(test)]
