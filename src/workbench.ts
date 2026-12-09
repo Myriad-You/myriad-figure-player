@@ -10,6 +10,8 @@ export { ANIME25D_COPYRIGHT, ANIME25D_LICENSE, ANIME25D_PROJECT_NAME, ANIME25D_P
 export { WORKBENCH_DRIVER } from './anime25drig/driver'
 export type { Anime25DEditAddition, Anime25DEditPreview, Anime25DEditRecolor } from './anime25drig/editPreview'
 export { packageLayerOf } from './anime25drig/editPreview'
+export type { FigureFrameClip, FigureFrameOptions, FigureFramesIndex } from './anime25drig/frameRecorder'
+export { checkFrameClips, FIGURE_FRAME_CLIPS, recordFigureFrames } from './anime25drig/frameRecorder'
 export type { Anime25DMotionEnvelopeProbeId } from './anime25drig/motionEnvelope'
 export { ANIME25D_MOTION_ENVELOPE_PROBES } from './anime25drig/motionEnvelope'
 export type { PoseCorrectionProblem, PoseCorrectionRegion } from './anime25drig/poseAuthoring'
