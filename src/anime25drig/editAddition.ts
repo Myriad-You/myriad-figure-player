@@ -168,11 +168,10 @@ function isTarget(layer: Readonly<Anime25DPlaybackLayer>, target: string): boole
   return layer.name === target || layer.name.startsWith(`${target}.`) || layer.role === target
 }
 
-/** Where an addition goes among the drawn `layers`: over the last of what `above` names, under the first of `below`. */
+/** Where an addition goes among the drawn `layers`, one of which is its reference: over the last of what `above` names, under the first of `below`. */
 function stackedAt(layers: readonly Anime25DGpuLayer[], addition: Readonly<Anime25DEditAddition>): number {
   const reference = (addition.above ?? addition.below)!
   const matching = layers.flatMap((layer, index) => isTarget(packageLayerOf(layer.source), reference) ? [index] : [])
-  if (!matching.length) return layers.length
   return addition.above !== undefined ? matching[matching.length - 1] + 1 : matching[0]
 }
 
@@ -224,7 +223,7 @@ function isAddition(addition: Readonly<Anime25DEditAddition>): boolean {
     return false
   // Exactly one of `above` and `below`, a text (docs/format.md §2.4).
   const reference = [addition.above, addition.below].filter(side => side !== undefined)
-  if (reference.length !== 1 || typeof reference[0] !== 'string' || reference[0].length > 512) return false
+  if (reference.length !== 1 || typeof reference[0] !== 'string' || !reference[0].trim() || reference[0].length > 512) return false
   const mount = typeof addition.mount === 'string' ? mountOf(addition) : null
   // A body part fits a class that keeps a group when it is of that group (docs/edit-record.md §4.5): a hat on the head.
   const fixed = roleGroup(roleOf(addition.name))
@@ -236,8 +235,9 @@ function isAddition(addition: Readonly<Anime25DEditAddition>): boolean {
 /**
  * The live layers with `additions` in place of the ones `added` holds. The same additions (the same objects, in the
  * same order) keep their layers and the list itself; any other list makes them all anew, the old released once the
- * new are made. As an `add` step skips one, an addition named as a layer already is (an earlier addition among them),
- * or mounted on what no layer is, is drawn as nothing. A host forgets a layer taken away and learns of one put on it.
+ * new are made. An addition the `add` step would skip (docs/edit-record.md §7) is drawn as nothing, as is one whose
+ * reference or mount is only a layer the player does not draw. A host forgets a layer taken away and learns of one put
+ * on it.
  */
 export function placeAddedLayers(
   added: AddedLayers,
@@ -259,8 +259,13 @@ export function placeAddedLayers(
     for (const addition of additions) {
       const mount = mountOf(addition)!
       const place = packagePlace(known, addition)
+      const reference = (addition.above ?? addition.below)!
+      // As the step skips it; and where what it goes over (under) or rides is only a layer the player does not draw,
+      // it has nowhere to be drawn.
       const skipped = known.some(layer => isTarget(layer, addition.name)) || !place ||
-        !known.some(layer => mount.holds(layer)) || known.length >= MAX_RIG_PARTS
+        !known.some(layer => mount.holds(layer)) || known.length >= MAX_RIG_PARTS ||
+        !live.some(layer => isTarget(packageLayerOf(layer.source), reference)) ||
+        !live.some(layer => mount.holds(packageLayerOf(layer.source)))
       if (skipped) {
         entries.push({ addition, layer: null })
         continue

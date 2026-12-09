@@ -443,11 +443,12 @@ hidden, recoloured, selected and picked by its `name`, as a package layer is. As
 is drawn as nothing when a layer is already the piece it names (an earlier addition among them), no layer is what
 `above` or `below` names (`reference-missing`) or what it is mounted on (`mount-missing`), its place is out of bounds,
 or the package with the additions before it already has 128 layers; the layers looked at are the package's, those
-the player does not draw among them. The same list again (the same objects in the same order) keeps the layers; any
+the player does not draw among them. One whose reference or mount is only a layer the player does not draw is drawn as
+nothing too, though saving adds it. The same list again (the same objects in the same order) keeps the layers; any
 other list makes them all anew, and draws the figure again at once. A pose shown (`renderPose`) is taken away when
 they change, and a pose taken before does not fit the figure after. `previewEdits` throws, changing nothing, when an
 addition is not one as the step's check would refuse it: a name not a piece id (§2) of `headwear`, `earwear`,
-`neckwear` or `objects`, not exactly one of `above` and `below`, a mount the step does not take for its class (§4.5),
+`neckwear` or `objects`, not exactly one of `above` and `below` (a text, not blank), a mount the step does not take for its class (§4.5),
 a position not a number within ±16384, or an image not 1 to 8192 pixels a side with four bytes to a pixel.
 
 A preview is close to, not the same as, what saving makes:
@@ -461,7 +462,7 @@ A preview is close to, not the same as, what saving makes:
   shows them unchanged;
 - `order` and `motion` are not previewed: their result shows once saved;
 - an added piece is drawn from its own picture, not from a grown atlas; it picks its host by the atlas's pixels as
-  drawn, not with what the player paints into some layers as it binds the package (the skin under the hair, the neck
+  drawn (an earlier addition's own picture for one riding it), not with what the player paints into some layers as it binds the package (the skin under the hair, the neck
   cut back), and a piece on the chest has no chest weight; `assign` and `joint` are not previewed;
 - a layer named in two `recolor` entries takes the last (an editor gives each target one change); hiding is meant for
   what is worn or held (§2), and the face's or eyes' own masks do not follow it.
