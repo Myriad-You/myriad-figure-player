@@ -68,9 +68,7 @@ import Metal
             mask = device.makeTexture(descriptor: d)
         }
         guard let mask else { throw FigureError.invalid(String(localized: "rigAsset.error.eyeMaskAlloc", defaultValue: "无法分配眼部遮罩")) }
-        let ratio = min(Double(target.width) / Double(document.pixelCanvas.width), Double(target.height) / Double(document.pixelCanvas.height))
-        let w = Double(document.pixelCanvas.width) * ratio, h = Double(document.pixelCanvas.height) * ratio
-        let viewport = MTLViewport(originX: (Double(target.width) - w) / 2, originY: (Double(target.height) - h) / 2, width: w, height: h, znear: 0, zfar: 1)
+        let viewport = RigSceneRenderer.fit(width: target.width, height: target.height, canvasWidth: Double(document.pixelCanvas.width), canvasHeight: Double(document.pixelCanvas.height))
         for maskPass in [true, false] {
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = maskPass ? mask : target

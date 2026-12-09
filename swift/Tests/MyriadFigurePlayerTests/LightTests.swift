@@ -174,3 +174,13 @@ func lightSample(_ v: JSONValue) -> RigFigureLight.Sample {
     #expect(RigAtlasSampling.texelsPerUnit(layers: [], atlasWidth: 1000) == 1)
     #expect(RigAtlasSampling.texelsPerUnit(layers: layers, atlasWidth: 0) == 1)
 }
+
+@Test func aTargetTheReferenceWouldMakeIsFilledAndAnyOtherFitted() {
+    for scale in [0.2, 0.6053, 0.6055, 1.0, 1.23, 1.6] {
+        let w = Int((1133.25 * scale).rounded()), h = Int((1511 * scale).rounded())
+        let v = RigSceneRenderer.fit(width: w, height: h, canvasWidth: 1133.25, canvasHeight: 1511)
+        #expect(v.originX == 0 && v.originY == 0 && v.width == Double(w) && v.height == Double(h), "\(w)×\(h)")
+    }
+    let v = RigSceneRenderer.fit(width: 800, height: 800, canvasWidth: 1133.25, canvasHeight: 1511)
+    #expect(v.height == 800 && abs(v.width - 800 * 1133.25 / 1511) < 1e-9 && abs(v.originX - (800 - v.width) / 2) < 1e-9 && v.originY == 0)
+}

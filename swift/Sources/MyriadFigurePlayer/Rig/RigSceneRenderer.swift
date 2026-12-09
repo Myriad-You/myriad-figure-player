@@ -37,6 +37,18 @@ import Metal
     /// bustFade.ts BUST_FADE: the share of her drawn height a bust fades out over.
     public static let bustFadeShare = 0.12
 
+    /// Where a `canvas` is drawn in a target of `width` × `height` pixels. A target the reference would make for it (each
+    /// side the canvas's at one scale, rounded: runtimePolicy.ts resolveAnime25DRenderSurface) is filled as it fills it,
+    /// each side to its edges; any other is fitted whole at one scale and centred.
+    public nonisolated static func fit(width: Int, height: Int, canvasWidth cw: Double, canvasHeight ch: Double) -> MTLViewport {
+        let w = Double(width), h = Double(height)
+        if max((w - 0.5) / cw,(h - 0.5) / ch) <= min((w + 0.5) / cw,(h + 0.5) / ch) {
+            return MTLViewport(originX: 0,originY: 0,width: w,height: h,znear: 0,zfar: 1)
+        }
+        let ratio = min(w / cw,h / ch)
+        return MTLViewport(originX: (w - cw * ratio) / 2,originY: (h - ch * ratio) / 2,width: cw * ratio,height: ch * ratio,znear: 0,zfar: 1)
+    }
+
     public init(bindings: RigSceneBindings, device: MTLDevice) throws {
         self.device = device; geometry = bindings.geometry
         guard let queue = device.makeCommandQueue() else { throw FigureError.invalid(String(localized: "rigAsset.error.metalQueue", defaultValue: "Metal 命令队列不可用")) }; self.queue = queue
@@ -180,11 +192,10 @@ import Metal
         let collarOffset = try frame.collar.flatMap { c in try collarMesh.map { try append(c.deformed,$0) } }
         guard let vertices = device.makeBuffer(bytes: packed,length: packed.count * MemoryLayout<SIMD4<Float>>.stride) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneVerticesUpload", defaultValue: "无法上传场景顶点")) }
         if measure { work.uploadedBytes = Double(packed.count * MemoryLayout<SIMD4<Float>>.stride); work.uploadSubmitMs = now() - uploadStarted }
-        let canvas = geometry.artwork.document.pixelCanvas, ratio = min(Double(target.width) / canvas.width,Double(target.height) / canvas.height)
-        let viewport = MTLViewport(originX: (Double(target.width) - canvas.width * ratio) / 2,originY: (Double(target.height) - canvas.height * ratio) / 2,width: canvas.width * ratio,height: canvas.height * ratio,znear: 0,zfar: 1)
+        let canvas = geometry.artwork.document.pixelCanvas, viewport = Self.fit(width: target.width,height: target.height,canvasWidth: canvas.width,canvasHeight: canvas.height)
         let states = Dictionary(uniqueKeysWithValues: frame.layers.map { ($0.id,$0) })
         // How the atlas is read, by how large an atlas pixel is drawn (updateAtlasSampling).
-        let sampling = RigAtlasSampling.plan(magnification: ratio / texelsPerUnit)
+        let sampling = RigAtlasSampling.plan(magnification: viewport.width / canvas.width / texelsPerUnit)
         // With a light, she is drawn into a copy of the target and lit from it onto the target (FigureLighting.paint);
         // with a key light and a light atlas, drawn once more from that before her colours, as her surface.
         let light = lighting.now

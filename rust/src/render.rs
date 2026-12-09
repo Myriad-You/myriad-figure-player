@@ -628,10 +628,9 @@ impl Renderer {
         {
             self.paint_mouth(device, queue, mouth);
         }
-        // Aspect-fit and centred; both passes share it, since the mask is read by pixel.
-        let ratio = (size.0 as f32 / self.canvas[0]).min(size.1 as f32 / self.canvas[1]);
-        let (w, h) = (self.canvas[0] * ratio, self.canvas[1] * ratio);
-        let viewport = ((size.0 as f32 - w) / 2.0, (size.1 as f32 - h) / 2.0, w, h);
+        // Where she is drawn in the target; every pass shares it, since the mask is read by pixel.
+        let viewport = fit(size, self.canvas);
+        let (w, h) = (viewport.2, viewport.3);
 
         let mut frame = [0f32; 92];
         frame[..2].copy_from_slice(&self.canvas);
@@ -1156,6 +1155,21 @@ const ATLAS_MAX_ANISOTROPY: u16 = 4;
 
 /// `planAtlasSampling`: for an atlas drawn `m` target pixels per atlas pixel, how its layers read it
 /// (`frame.sampling`: 0 as always, 1 Catmull-Rom, 2 a LOD bias) and the bias.
+/// Where a `canvas` is drawn in a target of `size` pixels: (x, y, width, height). A target the
+/// reference would make for it (each side the canvas's at one scale, rounded:
+/// `resolveAnime25DRenderSurface`) is filled as it fills it, each side to its edges; any other is
+/// fitted whole at one scale and centred.
+pub fn fit(size: (u32, u32), canvas: [f32; 2]) -> (f32, f32, f32, f32) {
+    let (width, height) = (size.0 as f64, size.1 as f64);
+    let (cw, ch) = (canvas[0] as f64, canvas[1] as f64);
+    if (((width - 0.5) / cw).max((height - 0.5) / ch)) <= ((width + 0.5) / cw).min((height + 0.5) / ch) {
+        return (0.0, 0.0, size.0 as f32, size.1 as f32);
+    }
+    let ratio = (size.0 as f32 / canvas[0]).min(size.1 as f32 / canvas[1]);
+    let (w, h) = (canvas[0] * ratio, canvas[1] * ratio);
+    ((size.0 as f32 - w) / 2.0, (size.1 as f32 - h) / 2.0, w, h)
+}
+
 pub(crate) fn plan_atlas_sampling(m: f64) -> (f32, f32) {
     if m > MAGNIFY_THRESHOLD {
         return (1.0, 0.0);
@@ -1179,4 +1193,24 @@ pub(crate) fn texels_per_unit(layers: &[crate::package::Layer], atlas_width: f64
     }
     let texels = widest.filter(|_| atlas_width > 0.0).map_or(1.0, |l| atlas_width * l.atlas.w as f64 / l.w as f64);
     if texels.is_finite() && texels > 0.0 { texels } else { 1.0 }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::fit;
+
+    #[test]
+    fn a_target_the_reference_would_make_is_filled_and_any_other_fitted() {
+        // resolveAnime25DRenderSurface: each side of the canvas at one scale, rounded.
+        let canvas = [1133.25f32, 1511.0];
+        for scale in [0.2, 0.6053, 0.6055, 1.0, 1.23, 1.6] {
+            let size = ((1133.25f64 * scale).round() as u32, (1511f64 * scale).round() as u32);
+            assert_eq!(fit(size, canvas), (0.0, 0.0, size.0 as f32, size.1 as f32), "{size:?}");
+        }
+        // Wider or taller than her: whole, at one scale, centred.
+        let (x, y, w, h) = fit((800, 800), canvas);
+        assert!((h - 800.0).abs() < 1e-3 && (w - 800.0 * 1133.25 / 1511.0).abs() < 1e-3 && (x - (800.0 - w) / 2.0).abs() < 1e-3 && y == 0.0);
+        let (x, y, w, h) = fit((686, 1000), canvas);
+        assert!(w == 686.0 && x == 0.0 && (y - (1000.0 - h) / 2.0).abs() < 1e-3 && h < 1000.0);
+    }
 }
