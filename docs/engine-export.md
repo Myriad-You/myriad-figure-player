@@ -285,7 +285,7 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
   space, top row first), each vertex's UV, the triangles, and per layer its name, role, side, vertices and
   triangles (take the vertices a range of triangles uses from its indices: her neck under a collar draws through
   the collar's opening, whose vertices come after every layer's). Her neck's fade into an open top (`NeckFade`),
-  her crying eyes' places and a bust's fade at its lower edge (`bottom_fade`) are there too.
+  her crying eyes' places and how much of a bust may fade at its lower edge (`bottom_fade`) are there too.
 - `Frame` is one frame: every vertex where it is drawn (canvas pixels, y down, the body's roll, rise and pitch
   already applied), the mask draws, the draws in order (each a layer's triangles with its opacity, colour multiple,
   clip, neck fade and why it is there: `Own`, `Behind` her face, her scalp's `Crown` redraw, a `BrowOverHair`), a
@@ -295,10 +295,11 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
   draw `draws` in order over a transparent target with premultiplied blending (one, one minus source alpha),
   multiplying the sampled colour by `tint` and then everything by `opacity`, and clipping by the mask as `Clip`
   says: an iris by its eye white's channel, the scalp's redraw by the face's silhouette and its band, a brow shown
-  through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says, and on a bust every draw
-  fades as `bottom_fade` says. Upload the atlas as it is (no sRGB decode) and blend in gamma space, as the player
-  does; sample its mipmaps no coarser than level 1.5 (its regions are 8 pixels apart). That is this crate's own
-  renderer, step by step, but for what `engineCore` lists.
+  through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says. A host may fade a bust's
+  lower edge as `bottom_fade` says (off by default, as the TypeScript player draws the cut). Upload the atlas as it
+  is (no sRGB decode) and blend in gamma space, as the player does; sample its mipmaps no coarser than level 1.5
+  (its regions are 8 pixels apart). That is this crate's own renderer, step by step, but for what `engineCore`
+  lists.
 - `step` keeps the player's clock: at least a millisecond, at most a quarter second caught up (the rest let go), in
   even substeps of at most 0.05 s.
 
@@ -308,6 +309,5 @@ turns, nods, lids, mouths, a torso turn and the body's lean, rise and pitch, eve
 each vertex where the GPU puts it, for every layer drawn). `rust/src/tests_frame.rs` asks the core the same and fails
 beyond 0.001 px, an opacity off by 0.0001 or a different order (today: 0.0001 px at most); further tests there
 check the redraws behind her face, of her scalp and of her brows, the eye masks, tints and substeps on poses the
-test figure does not reach by itself. The TypeScript player draws a bust's lower edge as a cut; the native players,
-and so the plugins, fade it. `pnpm exec tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle.json` makes
-the reference again, with Chromium from `pnpm exec playwright install chromium`.
+test figure does not reach by itself. `pnpm exec tsx rust/scripts/frame-oracle.ts >
+rust/fixtures/frame-oracle.json` makes the reference again, with Chromium from `pnpm exec playwright install chromium`.

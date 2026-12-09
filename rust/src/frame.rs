@@ -67,10 +67,10 @@ pub struct Layout {
     /// Her crying eyes, left then right: the layer and its place in the atlas `[x, y, w, h]`, for a renderer that runs
     /// their tears (`Frame::cry`).
     pub crying: [Option<(usize, [f32; 4])>; 2],
-    /// A bust (no ground under her) fades out at its lower edge instead of ending in a cut: over this share of the
-    /// canvas's height at its bottom, every draw is multiplied by `smoothstep(0, 1, (canvas_h − y) / (share ·
-    /// canvas_h))` at the drawn point's canvas `y`. `None` for a figure standing on the ground. (This crate's renderer
-    /// and the Mac's fade; the TypeScript player draws the cut.)
+    /// A bust (no ground under her) may fade out at its lower edge instead of ending in a cut, if the host wants it:
+    /// over this share of the canvas's height at its bottom, every draw multiplied by `smoothstep(0, 1, (canvas_h −
+    /// y) / (share · canvas_h))` at the drawn point's canvas `y`. `None` for a figure standing on the ground. Off
+    /// unless a host turns it on, as in the TypeScript player, which draws the cut.
     pub bottom_fade: Option<f32>,
 }
 
@@ -441,6 +441,9 @@ static KEYS: std::sync::LazyLock<std::collections::HashMap<String, Key>> = std::
     keys
 });
 
+/// How much of a bust's height may fade at its lower edge (`Layout::bottom_fade`): this crate's renderer's.
+pub const BUST_FADE: f32 = 0.12;
+
 /// The longest substep (the TypeScript stage's `MAX_ANIMATION_STEP_SECONDS`).
 pub const SUBSTEP: f64 = 0.05;
 
@@ -488,7 +491,7 @@ impl FigureCore {
                     columns,
                 }
             }),
-            bottom_fade: playback.anchors.ground_y.is_none().then_some(crate::render::BUST_FADE),
+            bottom_fade: playback.anchors.ground_y.is_none().then_some(BUST_FADE),
             crying: [Side::Left, Side::Right].map(|side| {
                 playback.layers.iter().position(|l| l.fade.as_deref() == Some("eyeCry") && l.side() == Some(side)).map(|i| {
                     let r = &playback.layers[i].atlas;

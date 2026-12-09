@@ -256,7 +256,7 @@ fn a_long_step_is_the_substeps_it_is_split_into() {
 }
 
 #[test]
-fn a_bust_fades_at_its_lower_edge() {
+fn a_bust_may_fade_at_its_lower_edge() {
     let core = test_figure();
-    assert_eq!(core.layout().bottom_fade, Some(crate::render::BUST_FADE));
+    assert_eq!(core.layout().bottom_fade, Some(crate::frame::BUST_FADE));
 }
