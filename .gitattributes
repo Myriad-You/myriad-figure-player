@@ -2,3 +2,4 @@
 LICENSE text eol=lf
 NOTICE text eol=lf
 docs/driver.json text eol=lf
+docs/engine-support.json text eol=lf

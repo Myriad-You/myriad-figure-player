@@ -49,7 +49,14 @@ fn a_bundle_holds_the_package_as_given_its_parameters_and_the_players_license() 
     assert_eq!(*file(&files, "figure/atlas.png").bytes, *atlas);
     // The package's bytes are borrowed, not copied.
     assert!(matches!(file(&files, "figure/atlas.png").bytes, Cow::Borrowed(_)));
-    assert_eq!(*file(&files, "parameters.json").bytes, *DRIVER_MANIFEST.replace("\r\n", "\n").as_bytes());
+    // docs/driver.json as it is, and what the native core does not carry as its `engineCore`.
+    let given: Value = serde_json::from_slice(&file(&files, "parameters.json").bytes).unwrap();
+    let mut driver: Value = serde_json::from_str(DRIVER_MANIFEST).unwrap();
+    driver["engineCore"] = serde_json::from_str(ENGINE_SUPPORT).unwrap();
+    assert_eq!(given, driver);
+    let text = std::str::from_utf8(&file(&files, "parameters.json").bytes).unwrap();
+    assert!(text.starts_with(DRIVER_MANIFEST.replace("\r\n", "\n").trim_end().strip_suffix('}').unwrap().trim_end()));
+    assert!(!text.contains('\r') && text.ends_with("\n  }\n}\n"));
     assert!(String::from_utf8_lossy(&file(&files, "LICENSE.txt").bytes).starts_with("MIT License"));
 
     let index: Value = serde_json::from_slice(&files[0].bytes).unwrap();
@@ -85,6 +92,15 @@ fn the_parameters_are_the_drivers_every_number_with_a_rest_inside_its_range() {
     }
     for s in parameters["switches"].as_array().unwrap() {
         assert!(names.insert(s["name"].as_str().unwrap()) && s["rest"].is_boolean());
+    }
+    // What the native core does not carry names only numbers the list has.
+    let support: Value = serde_json::from_str(ENGINE_SUPPORT).unwrap();
+    assert_eq!(support["version"], 1);
+    for part in support["unsupported"].as_array().unwrap() {
+        assert!(part["name"].is_string() && part["about"].is_string());
+        for n in part["numbers"].as_array().unwrap() {
+            assert!(names.contains(n.as_str().unwrap()), "{n}");
+        }
     }
 }
 

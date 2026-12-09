@@ -1,0 +1,536 @@
+//! Her figure computed, not drawn: for a game engine's plugin (docs/engine-export.md) or any renderer that is not
+//! this crate's. Each frame, from her driver and the seconds since the last, every vertex where it is drawn (the body's
+//! roll, rise and pitch the shader would add already applied), and the list of what to draw in order: each layer's
+//! triangles with its opacity, colour multiple and what clips it, and the masks those clips read. The atlas it all
+//! samples is the one the package was read into (its hidden skin filled in, its painted mouth's block added), with the
+//! painted mouth's block handed over again whenever it is painted anew.
+//!
+//! It is `Renderer::draw` step by step, without the GPU: a renderer that draws `Frame::draws` in order over a
+//! transparent target with premultiplied alpha blending (one, one minus source alpha), sampling the atlas
+//! (premultiplied, gamma space, as `Layout::atlas` gives it) and clipping as `Clip` says from a mask drawn first from
+//! `Frame::masks`, draws what this crate's renderer draws, but for what `UNSUPPORTED` lists. Engine-neutral: plain
+//! numbers, no engine's types.
+
+use std::ops::Range;
+
+use crate::driver::{Driver, Key};
+use crate::mesh::Mesh;
+use crate::package::{Rig, RigError, Side};
+use crate::response::Inertia;
+use crate::stage::{Pose, Stage, StageFrame};
+
+/// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
+/// §3): a plugin cannot show them yet.
+pub const UNSUPPORTED: [&str; 5] = [
+    // The modelled gesture arms are drawn by their own pipeline; their driver numbers do nothing here.
+    "gesture-arms",
+    // The light over her (docs/light.md) is a pass of its own over the whole frame.
+    "light",
+    // Her crying eyes' tears run in the fragment shader; the frame gives the clock (`Frame::cry`) and the layers.
+    "tears",
+    // The thinking sticker by her head.
+    "thinking-sticker",
+    // How the atlas is sampled by how large it is drawn (Catmull-Rom up close): the engine's sampler decides.
+    "atlas-sampling",
+];
+
+/// The driver numbers a frame here does not move her by: the gesture arms' (`UNSUPPORTED`).
+pub const UNSUPPORTED_NUMBERS: [&str; 8] = ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"];
+
+/// What does not change while the package is the same: the atlas, every vertex's place in it, the triangles, and
+/// what a renderer needs to know of the layers.
+#[derive(Debug, Clone)]
+pub struct Layout {
+    /// The canvas every position is in, in pixels: `[width, height]`, y down.
+    pub canvas: [f32; 2],
+    /// The atlas: `width` × `height`, RGBA premultiplied, gamma space, top row first. Upload it as is (no sRGB
+    /// decode); make mipmaps from it if the engine samples smaller than drawn.
+    pub atlas_width: u32,
+    pub atlas_height: u32,
+    pub atlas: Vec<u8>,
+    /// Each vertex's place in the atlas, normalised, y down.
+    pub uvs: Vec<[f32; 2]>,
+    /// Triangles, three vertex indices each: every layer's, then the neck's opening through her collar.
+    pub indices: Vec<u32>,
+    pub layers: Vec<LayerInfo>,
+    /// Her neck fading into her open top, if it does (`Draw::neck_fade` marks its draws).
+    pub neck: Option<NeckFade>,
+    /// Her crying eyes, left then right: the layer and its place in the atlas `[x, y, w, h]`, for a renderer that runs
+    /// their tears (`Frame::cry`).
+    pub crying: [Option<(usize, [f32; 4])>; 2],
+}
+
+/// One layer as the package names it.
+#[derive(Debug, Clone)]
+pub struct LayerInfo {
+    pub name: String,
+    pub role: String,
+    pub side: Option<Side>,
+    /// Its vertices in `Frame::positions` and `Layout::uvs`; none for a layer not drawn.
+    pub vertices: Option<Range<usize>>,
+    /// Its triangles in `Layout::indices` (a range of index positions, a multiple of 3 long).
+    pub triangles: Range<u32>,
+    /// Its place in the atlas `[x, y, w, h]`, normalised.
+    pub atlas: [f32; 4],
+}
+
+/// Her neck drawn over her open top fades down its contour (`RigNeckSurface`): at a point of the neck's layer whose
+/// place in the neck's atlas rectangle is `(u, v)` (0…1 across and down it), its opacity is
+/// `1 − smoothstep(start(u), end(u), v)`, where between `left` and `right` across it the band is interpolated from
+/// the 16 columns' `(start, end)`, and outside them (or when `right ≤ left`) it is `(fade_start, fade_end)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NeckFade {
+    pub layer: usize,
+    pub fade_start: f32,
+    pub fade_end: f32,
+    pub left: f32,
+    pub right: f32,
+    /// The neck's place in the atlas `[x, y, w, h]`.
+    pub atlas: [f32; 4],
+    /// The 16 columns' `(start, end)`.
+    pub columns: [[f32; 2]; 16],
+}
+
+/// What clips a draw, read from the mask at the pixel drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Clip {
+    None,
+    /// An iris: by the left or right eye whites' channel of the mask.
+    Eye(Side),
+    /// Her scalp drawn over her face: by the face's silhouette channel, and by a band down the back hair's own height:
+    /// at atlas `v`, with `h = (v − atlas_y) / atlas_h`, `1 − smoothstep(start, end, h)` (1 when `end ≤ start`).
+    Crown {
+        start: f32,
+        end: f32,
+        atlas_y: f32,
+        atlas_h: f32,
+    },
+    /// A brow shown through her hair: by her face's coverage channel.
+    FaceCoverage,
+}
+
+/// One draw: a layer's triangles over all before it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Draw {
+    pub layer: usize,
+    /// In `Layout::indices`.
+    pub triangles: Range<u32>,
+    /// Multiplies the premultiplied colour.
+    pub opacity: f32,
+    /// Multiplies the colour (not alpha) before the opacity.
+    pub tint: [f32; 3],
+    pub clip: Clip,
+    /// It fades as `Layout::neck` says.
+    pub neck_fade: bool,
+}
+
+/// The mask's channels: four, each blended as `src + dst · (1 − src)` on its own, cleared to 0 each frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// The left eye whites (red in this crate's renderer).
+    LeftEye,
+    /// The right eye whites (green).
+    RightEye,
+    /// Her face's silhouette: 1 where its atlas alpha times `MaskDraw::weight` is at least 0.25, else 0 (blue).
+    FaceSilhouette,
+    /// Her face's coverage: its atlas alpha (alpha).
+    FaceCoverage,
+}
+
+/// One draw into the mask: atlas alpha times `weight` (for `FaceSilhouette`, thresholded) into one channel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaskDraw {
+    pub layer: usize,
+    /// Positions in `Layout::indices` of the triangles to draw, as ranges.
+    pub triangles: Vec<Range<u32>>,
+    pub channel: Channel,
+    pub weight: f32,
+}
+
+/// A block of the atlas painted anew: `[x, y, w, h]` in pixels, its RGBA premultiplied, top row first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AtlasPatch {
+    pub block: [u32; 4],
+    pub pixels: std::sync::Arc<Vec<u8>>,
+}
+
+/// One frame, computed.
+#[derive(Debug, Clone)]
+pub struct Frame {
+    /// Every vertex where it is drawn, canvas pixels, y down.
+    pub positions: Vec<[f32; 2]>,
+    /// What goes into the mask, before any draw.
+    pub masks: Vec<MaskDraw>,
+    /// What is drawn, in order.
+    pub draws: Vec<Draw>,
+    /// The painted mouth's block of the atlas, when it was painted anew since the last frame.
+    pub atlas_patch: Option<AtlasPatch>,
+    /// `(seconds, eyeCry)`: how far she cries and her tears' clock (`Layout::crying`).
+    pub cry: [f32; 2],
+    /// The stage's clock, in seconds.
+    pub time: f64,
+    /// Parts of `UNSUPPORTED` this frame needs and does not carry (empty when it carries all it shows).
+    pub missing: Vec<&'static str>,
+}
+
+/// What the renderer works out of a package once (`Renderer::new`): the triangles each layer draws (her neck through
+/// her collar's opening instead of its grid), her face, brows and front hair, her scalp over her face and her neck
+/// over her top.
+#[derive(Debug, Clone)]
+pub(crate) struct Fixed {
+    pub spans: Vec<Range<u32>>,
+    /// Where the first face layer's triangles start, if she has one.
+    pub face: Option<u32>,
+    pub brows: Vec<usize>,
+    pub front_hair: Vec<bool>,
+    pub head_face: Vec<usize>,
+    pub crown: Option<(usize, usize, [f32; 4])>,
+}
+
+impl Fixed {
+    pub(crate) fn of(rig: &Rig, mesh: &Mesh) -> Fixed {
+        let playback = &rig.playback;
+        let mut spans = mesh.spans.clone();
+        if let Some(clip) = &mesh.clip {
+            spans[clip.layer] = clip.indices.clone();
+        }
+        let face = playback.layers.iter().position(|l| l.role == "face").map(|i| spans[i].start);
+        let head = |l: &crate::package::Layer| l.group.as_deref() == Some("head");
+        let brows = playback.layers.iter().enumerate().filter(|(i, l)| l.role == "eyebrow" && !spans[*i].is_empty()).map(|(i, _)| i).collect();
+        let front_hair = playback.layers.iter().map(|l| l.role == "front-hair" && head(l)).collect();
+        let head_face = playback.layers.iter().enumerate().filter(|(i, l)| l.role == "face" && head(l) && !spans[*i].is_empty()).map(|(i, _)| i).collect();
+        let crown = playback.crown.map(|c| {
+            let r = &playback.layers[c.back].atlas;
+            (c.face, c.back, [c.band.start as f32, c.band.end as f32, r.y, r.h])
+        });
+        Fixed { spans, face, brows, front_hair, head_face, crown }
+    }
+}
+
+/// WGSL's `smoothstep(0, 1, x)`.
+fn smooth01(x: f32) -> f32 {
+    let t = x.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Where the vertex stage puts a point (`rig.wgsl` `lifted(bent(p))`): her body's roll about its pivot, then her upper
+/// body's pitch in perspective and its rise. In f32 as the shader computes it.
+pub fn body_point(pose: &Pose, p: [f32; 2]) -> [f32; 2] {
+    let b = pose.bend;
+    let offset = [p[0] - b[0], p[1] - b[1]];
+    let share = if b[2] > 0.0 { smooth01(-offset[1] / b[2]) } else { 1.0 };
+    let angle = b[3] * share;
+    let (s, c) = angle.sin_cos();
+    let mut p = [b[0] + offset[0] * c - offset[1] * s, b[1] + offset[0] * s + offset[1] * c];
+    let f = pose.lift;
+    let q = pose.pitch;
+    if q[1] != 0.0 || q[2] != 0.0 {
+        let span = (f[2] - q[0]).max(1.0);
+        let t = ((f[2] - p[1]) / span).clamp(0.0, 1.0);
+        let share = t * t * (3.0 - 2.0 * t);
+        p[0] = f[0] + (p[0] - f[0]) * (1.0 + q[1] * share);
+        p[1] += q[2] * share + if p[1] < q[0] { (p[1] - q[0]) * q[1] } else { q[1] * span * t * t * (1.0 - t) };
+    }
+    let span = (f[2] - f[1]).max(1.0);
+    let t = ((f[2] - p[1]) / span).clamp(0.0, 1.0);
+    let amount = f[3].clamp(-span * 0.08, span * 0.08);
+    let gradient = amount * 6.0 * t * (1.0 - t) / span;
+    [f[0] + (p[0] - f[0]) / (1.0 + gradient).sqrt(), p[1] - amount * t * t * (3.0 - 2.0 * t)]
+}
+
+/// The list `Renderer::draw` draws a pose by: the masks and the draws, in order. Pure.
+/// `neck_fade` is left false: `FigureCore::frame_of` marks it.
+pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh: &Mesh, pose: &Pose) -> (Vec<MaskDraw>, Vec<Draw>) {
+    let layer_count = fixed.spans.len();
+    let count = pose.layers.len().min(layer_count);
+    // What is seen from behind the face fades from its place as it shows behind it, and is drawn again there.
+    let mut states = pose.layers[..count].to_vec();
+    let mut behind = Vec::new();
+    for &(i, b) in pose.behind.iter().filter(|_| fixed.face.is_some()) {
+        if let Some(state) = states.get_mut(i) {
+            state[0] *= 1.0 - b;
+            if b >= 0.004 && state[0] >= 0.004 {
+                behind.push((i, state[0]));
+            }
+        }
+    }
+    let crown = fixed.crown.filter(|&(face, back, _)| face < count && back < count);
+    let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..layer_count).collect());
+    let brows_after = (pose.brows_over_hair > 0.0 && !fixed.brows.is_empty() && !fixed.head_face.is_empty())
+        .then(|| sequence.iter().rev().find(|&&i| fixed.front_hair.get(i).copied().unwrap_or(false)).copied())
+        .flatten();
+    let brows_over: Vec<usize> = fixed.brows.iter().copied().filter(|&b| states.get(b).is_some_and(|s| s[0] * pose.brows_over_hair >= 0.004)).collect();
+    let brows_share = if brows_after.is_some() { pose.brows_over_hair } else { 0.0 };
+    let state = |i: usize| states.get(i).copied().unwrap_or([0.0; 4]);
+    let tint = |i: usize| pose.tints.get(i).map_or([1.0; 3], |t| [t[0], t[1], t[2]]);
+    let follows: Vec<usize> = pose.follow.iter().flat_map(|f| f.layers.iter().map(|(l, _)| *l)).collect();
+
+    // The mask: her face's coverage, the eye whites, her face's silhouette.
+    let mut masks = Vec::new();
+    if brows_after.is_some() {
+        for &face in &fixed.head_face {
+            masks.push(MaskDraw { layer: face, triangles: vec![fixed.spans[face].clone()], channel: Channel::FaceCoverage, weight: 1.0 });
+        }
+    }
+    for (layer, triangles) in eye_white_runs(playback, mesh) {
+        let s = state(layer);
+        let channel = match s[2] {
+            1.0 => Channel::LeftEye,
+            2.0 => Channel::RightEye,
+            _ => continue,
+        };
+        masks.push(MaskDraw { layer, triangles, channel, weight: s[3] });
+    }
+    if let Some((face, _, _)) = crown {
+        masks.push(MaskDraw { layer: face, triangles: vec![fixed.spans[face].clone()], channel: Channel::FaceSilhouette, weight: state(face)[0] });
+    }
+
+    let eye_clip = |s: [f32; 4]| match s[1] {
+        1.0 => Clip::Eye(Side::Left),
+        2.0 => Clip::Eye(Side::Right),
+        _ => Clip::None,
+    };
+    let mut draws = Vec::new();
+    let face = fixed.face.filter(|_| !behind.is_empty() || crown.is_some());
+    for &i in &sequence {
+        if i >= layer_count || follows.contains(&i) {
+            continue;
+        }
+        let at_face = face.is_some_and(|f| fixed.spans[i].start == f);
+        if at_face {
+            for &(b, opacity) in &behind {
+                draws.push(Draw { layer: b, triangles: fixed.spans[b].clone(), opacity, tint: tint(b), clip: Clip::None, neck_fade: false });
+            }
+        }
+        let s = state(i);
+        draws.push(Draw { layer: i, triangles: fixed.spans[i].clone(), opacity: s[0], tint: tint(i), clip: eye_clip(s), neck_fade: false });
+        if let Some((_, back, band)) = crown.filter(|_| at_face) {
+            let clip = Clip::Crown { start: band[0], end: band[1], atlas_y: band[2], atlas_h: band[3] };
+            draws.push(Draw { layer: back, triangles: fixed.spans[back].clone(), opacity: state(back)[0], tint: tint(back), clip, neck_fade: false });
+        }
+        if brows_after == Some(i) {
+            for &brow in &brows_over {
+                draws.push(Draw {
+                    layer: brow,
+                    triangles: fixed.spans[brow].clone(),
+                    opacity: state(brow)[0] * brows_share,
+                    tint: tint(brow),
+                    clip: Clip::FaceCoverage,
+                    neck_fade: false,
+                });
+            }
+        }
+    }
+    draws.retain(|d| !d.triangles.is_empty());
+    (masks, draws)
+}
+
+/// The eye whites' triangles, by layer in layer order: `Mesh::mask_indices` is every eye white's whole grid, as
+/// `Mesh::build` adds them, and the same triangles are the layer's own in `Mesh::indices`.
+fn eye_white_runs(playback: &crate::package::Playback, mesh: &Mesh) -> Vec<(usize, Vec<Range<u32>>)> {
+    playback
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| matches!(l.eye(), crate::package::Eye::White(_)) && mesh.spans.get(*i).is_some_and(|s| !s.is_empty()))
+        .map(|(i, _)| (i, vec![mesh.spans[i].clone()]))
+        .collect()
+}
+
+/// A package read for computing frames: her rig, mesh and stage, and her driver as last set.
+pub struct FigureCore {
+    rig: Rig,
+    mesh: Mesh,
+    stage: Stage,
+    fixed: Fixed,
+    layout: Layout,
+    driver: Driver,
+    t: f64,
+    mouth_revision: Option<u64>,
+    switches: Switches,
+    inertia: Inertia,
+}
+
+/// The driver's switches the stage reads (`docs/driver.json`), each at its rest (on) until set.
+#[derive(Debug, Clone, Copy)]
+struct Switches {
+    breathing: bool,
+    torso_breath: bool,
+    hair_wind: bool,
+}
+
+/// A driver number's key here, by its name in `docs/driver.json` (or the older name it gives as `poseV1Key`).
+pub fn key_named(name: &str) -> Option<Key> {
+    let manifest: &serde_json::Value = &DRIVER_MANIFEST;
+    let field = manifest["numbers"].as_array()?.iter().find(|f| f["name"] == name || f["poseV1Key"] == name)?;
+    let key = field.get("poseV1Key").and_then(|k| k.as_str()).or_else(|| field["name"].as_str())?;
+    Key::ALL.iter().copied().find(|k| format!("{k:?}") == key)
+}
+
+static DRIVER_MANIFEST: std::sync::LazyLock<serde_json::Value> =
+    std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../../docs/driver.json")).expect("docs/driver.json is JSON"));
+
+/// The longest substep (the TypeScript stage's `MAX_ANIMATION_STEP_SECONDS`).
+pub const SUBSTEP: f64 = 0.05;
+
+impl FigureCore {
+    /// Reads a package (`manifest.json`, `atlas.png`) as `Rig::read` does.
+    pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<FigureCore, RigError> {
+        let rig = Rig::read(manifest, atlas_png)?;
+        let mesh = Mesh::build(&rig.playback)?;
+        let stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+        let fixed = Fixed::of(&rig, &mesh);
+        let playback = &rig.playback;
+        let layout = Layout {
+            canvas: [playback.pixel_canvas.width, playback.pixel_canvas.height],
+            atlas_width: rig.atlas.width,
+            atlas_height: rig.atlas.height,
+            atlas: rig.atlas.levels[0].clone(),
+            uvs: mesh.vertices.iter().map(|v| v.uv).collect(),
+            indices: mesh.indices.clone(),
+            layers: playback
+                .layers
+                .iter()
+                .enumerate()
+                .map(|(i, l)| LayerInfo {
+                    name: l.name.clone(),
+                    role: l.role.clone(),
+                    side: l.side(),
+                    vertices: mesh.ranges[i].clone(),
+                    triangles: fixed.spans[i].clone(),
+                    atlas: [l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h],
+                })
+                .collect(),
+            neck: playback.neck.as_ref().filter(|n| n.neck < playback.layers.len()).map(|n| {
+                let r = playback.layers[n.neck].atlas;
+                let mut columns = [[0.0; 2]; 16];
+                for (k, c) in columns.iter_mut().enumerate() {
+                    *c = [n.contour.bands[2 * k], n.contour.bands[2 * k + 1]];
+                }
+                NeckFade {
+                    layer: n.neck,
+                    fade_start: n.fade_start as f32,
+                    fade_end: n.fade_end as f32,
+                    left: n.contour.left as f32,
+                    right: n.contour.right as f32,
+                    atlas: [r.x, r.y, r.w, r.h],
+                    columns,
+                }
+            }),
+            crying: [Side::Left, Side::Right].map(|side| {
+                playback.layers.iter().position(|l| l.fade.as_deref() == Some("eyeCry") && l.side() == Some(side)).map(|i| {
+                    let r = &playback.layers[i].atlas;
+                    (i, [r.x, r.y, r.w, r.h])
+                })
+            }),
+        };
+        Ok(FigureCore {
+            rig,
+            mesh,
+            stage,
+            fixed,
+            layout,
+            driver: Driver::default(),
+            t: 0.0,
+            mouth_revision: None,
+            switches: Switches { breathing: true, torso_breath: true, hair_wind: true },
+            inertia: Inertia::default(),
+        })
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// Her driver as last set (each number at its rest until set).
+    pub fn driver(&self) -> &Driver {
+        &self.driver
+    }
+
+    /// Sets a driver number by its `docs/driver.json` name, clamped to its range. False for a name it has none for.
+    pub fn set(&mut self, name: &str, value: f32) -> bool {
+        match key_named(name) {
+            Some(key) if value.is_finite() => {
+                let (min, max) = key.range();
+                self.driver[key] = value.clamp(min, max);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Every driver number back at its rest (the switches stay as set).
+    pub fn rest(&mut self) {
+        self.driver = Driver::default();
+    }
+
+    /// Sets one of the driver's switches the stage reads, by its `docs/driver.json` name: `breathing` (she breathes at
+    /// all: off, her head and body ease to mid-breath and hold), `torsoBreath` (the breath lifts her body) and
+    /// `hairWind` (a breeze stirs her hair). All on at first, as their rests. False for any other name: the rest
+    /// (`autoBlink`, `idleSway`, `talking`, …) are the host's to play by setting numbers.
+    pub fn set_switch(&mut self, name: &str, on: bool) -> bool {
+        let switch = match name {
+            "breathing" => &mut self.switches.breathing,
+            "torsoBreath" => &mut self.switches.torso_breath,
+            "hairWind" => &mut self.switches.hair_wind,
+            _ => return false,
+        };
+        *switch = on;
+        true
+    }
+
+    /// Moves her on by `dt` seconds and computes the frame. As the TypeScript stage's clock: at least a millisecond,
+    /// at most a quarter second caught up (the rest let go), in even substeps of at most `SUBSTEP`; each substep her
+    /// head and body follow the driver with their weight (`Inertia`), not jumping to it.
+    pub fn step(&mut self, dt: f64) -> Frame {
+        let elapsed = if dt.is_finite() { dt.max(0.001) } else { 0.001 };
+        let catchup = elapsed.min(0.25);
+        let substeps = ((catchup / SUBSTEP).ceil() as usize).max(1);
+        let h = catchup / substeps as f64;
+        self.t += elapsed - catchup;
+        let mut pose = None;
+        for _ in 0..substeps {
+            self.t += h;
+            let mut carried = self.driver.clone();
+            self.inertia.step(&mut carried, h, self.stage.leans());
+            let mut frame = StageFrame::new(self.t, h, &carried);
+            // Her posture follows the driver as composed, before its weight (as the TypeScript stage steps it).
+            frame.followed = &self.driver;
+            frame.target = &self.driver;
+            frame.breath = self.switches.breathing;
+            frame.breathing = self.switches.torso_breath;
+            frame.idle = self.switches.hair_wind;
+            pose = Some(self.stage.step(&self.rig.playback, &self.mesh, &frame));
+        }
+        let pose = pose.expect("a substep at least");
+        self.frame_of(&pose)
+    }
+
+    /// The frame of a pose this figure's stage made, with its positions as they stand.
+    pub fn frame_of(&mut self, pose: &Pose) -> Frame {
+        let positions = self.stage.positions().iter().map(|&p| body_point(pose, p)).collect();
+        let (masks, mut draws) = draw_list(&self.fixed, &self.rig.playback, &self.mesh, pose);
+        if let Some(neck) = &self.layout.neck {
+            for d in draws.iter_mut().filter(|d| d.layer == neck.layer && neck.fade_end > neck.fade_start) {
+                // Not her scalp's redraw, which is the back hair.
+                d.neck_fade = !matches!(d.clip, Clip::Crown { .. });
+            }
+        }
+        let atlas_patch =
+            pose.mouth.as_ref().filter(|m| Some(m.revision) != self.mouth_revision).map(|m| AtlasPatch { block: m.block, pixels: m.pixels.clone() });
+        if let Some(m) = &pose.mouth {
+            self.mouth_revision = Some(m.revision);
+        }
+        let mut missing = Vec::new();
+        if !pose.arms.is_empty() || !pose.follow.is_empty() || !pose.worn.is_empty() {
+            missing.push("gesture-arms");
+        }
+        if pose.sticker.is_some() {
+            missing.push("thinking-sticker");
+        }
+        if pose.cry[1] > 0.001 && self.layout.crying.iter().any(Option::is_some) {
+            missing.push("tears");
+        }
+        Frame { positions, masks, draws, atlas_patch, cry: pose.cry, time: pose.time, missing }
+    }
+}

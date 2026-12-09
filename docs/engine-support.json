@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "core": "myriad-figure-player (rust/), FigureCore",
+  "unsupported": [
+    {
+      "name": "gesture-arms",
+      "about": "The modelled gesture arms: drawn by a pipeline of their own, not in a frame. Their numbers move nothing.",
+      "numbers": ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"]
+    },
+    {
+      "name": "light",
+      "about": "The light over the figure (docs/light.md): a pass of its own over the whole frame.",
+      "numbers": []
+    },
+    {
+      "name": "tears",
+      "about": "Crying eyes' running tears: a frame gives their clock and layers, the plugin draws them or not.",
+      "numbers": []
+    },
+    {
+      "name": "thinking-sticker",
+      "about": "The turning ring by the head while the figure thinks.",
+      "numbers": []
+    },
+    {
+      "name": "atlas-sampling",
+      "about": "Sampling the atlas by how large it is drawn (Catmull-Rom up close): the engine's own sampler decides.",
+      "numbers": []
+    }
+  ]
+}
