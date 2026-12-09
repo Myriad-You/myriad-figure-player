@@ -1071,3 +1071,21 @@ fn a_piece_of_several_layers_is_drawn_together_at_their_scales() {
     assert_eq!(pixel(&picture, 6, 4), [30, 60, 160, 255], "the knot over it");
     assert_eq!(pixel(&picture, 2, 20)[3], 0, "clear where neither is");
 }
+
+#[test]
+fn a_mount_taken_out_is_one_an_addition_takes() {
+    let hosted = |host: &'static str| {
+        move |manifest: &mut Value| {
+            manifest["anime25dPlayback"]["pieces"] = json!({ "version": 1, "pieces": [{ "id": "earwear:birdcage@l", "host": host }] });
+        }
+    };
+    for (host, kept) in [("ears@l", Some("ears@l")), ("chest", None), ("head", None)] {
+        let (manifest, atlas) = package();
+        let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
+        hosted(host)(&mut manifest);
+        let taken = extract(&serde_json::to_vec(&manifest).unwrap(), &atlas, "earwear:birdcage@l").unwrap().unwrap();
+        assert_eq!(taken.mount.as_deref(), kept, "{host}");
+    }
+    assert!(mount_fits("earwear", "ears@l") && mount_fits("objects", "torso") && mount_fits("headwear", "topwear:bow"));
+    assert!(!mount_fits("headwear", "torso") && !mount_fits("neckwear", "face") && !mount_fits("objects", "chest"));
+}

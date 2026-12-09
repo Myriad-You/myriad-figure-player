@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use crate::record::{MotionKind, PartMotion};
+use crate::record::{Mount, MotionKind, PartMotion};
 use crate::{EditError, atlas, cut_of, field, has_pieces, image_id, layers, piece_entry, targets};
 
 /// What `extract` takes out of a package.
@@ -21,7 +21,8 @@ pub struct Extracted {
     pub role: String,
     /// How it moves on its own: the first moving part (`partProfile`) drawn in one of its layers, if it has one.
     pub motion: Option<PartMotion>,
-    /// What it is worn on: its first layer's `mount`, else its piece table entry's `host` (playback version 9 on).
+    /// What it is worn on: its first layer's `mount`, else its piece table entry's `host` (playback version 9 on); only
+    /// a value an `add` step takes. Whether it fits the class the caller adds the piece as is `mount_fits`'s.
     pub mount: Option<String>,
     /// Its piece table entry's `label` (playback version 9 on).
     pub label: Option<String>,
@@ -99,7 +100,11 @@ pub fn extract(manifest: &[u8], atlas: &[u8], target: &str) -> Result<Option<Ext
         .and_then(|parts| parts.iter().find(|part| field(part, "layer").is_some_and(|layer| names.contains(&layer))))
         .and_then(part_motion);
     let entry = if has_pieces(playback) { piece_entry(playback, target) } else { None };
-    let mount = field(first, "mount").or_else(|| entry.and_then(|entry| field(entry, "host"))).map(str::to_owned);
+    // Only what an `add` step takes: another value (an import's own word for a place) is no mount to it.
+    let mount = field(first, "mount")
+        .or_else(|| entry.and_then(|entry| field(entry, "host")))
+        .filter(|mount| Mount::read(mount).is_some())
+        .map(str::to_owned);
     Ok(Some(Extracted {
         image: image_id(&png),
         png,

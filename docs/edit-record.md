@@ -329,7 +329,7 @@ layer is `target` (§2: a piece, a coarse class, a layer):
 | `x`, `y` | its top-left corner on the canvas, whole pixels: `add`'s `x`, `y` |
 | `role` | the role of the target's first layer. `add` makes pieces of `headwear`, `earwear`, `neckwear`, `objects`; the caller names a piece of another role as one of those (a brooch from a blouse as `objects:…`). |
 | `motion` | the first moving part drawn in one of its layers, as `motion` gives it (§4.4); `None` without one |
-| `mount` | its first layer's `mount`, else its table entry's `host` (version 9 on); `None` without either |
+| `mount` | its first layer's `mount`, else its table entry's `host` (version 9 on), when it is one `add` takes (§4.5); else `None`. `mount_fits(class, mount)` says whether it fits the class the piece is added as. |
 | `label` | its table entry's `label` (version 9 on) |
 
 The picture covers the whole canvas pixels the target's layers' rectangles cover (each rectangle's left and top
@@ -341,7 +341,8 @@ pixels exactly. It is written as the crate writes every PNG (§5), so the same p
 hash. A target larger than 8192 a side is an error.
 
 A piece taken out of another figure was drawn for that figure's canvas: the caller places it (`x`, `y`) and stacks
-it on the new one, under a new id when the new one has that piece already.
+it on the new one, under a new id when the new one has that piece already. `motion.anchor` is in the old figure's
+canvas too: moved by an offset, the piece's anchor moves by the same.
 
 ## 5. What the result is
 

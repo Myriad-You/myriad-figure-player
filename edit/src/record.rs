@@ -371,6 +371,15 @@ impl<'a> Mount<'a> {
     }
 }
 
+/// Whether an `add` step (or an `assign` making a new piece) takes `mount` for a piece of `class`: a mount it reads
+/// (docs/edit-record.md §4.5), worn where a piece of that class is.
+pub fn mount_fits(class: &str, mount: &str) -> bool {
+    Mount::read(mount).is_some_and(|mount| match (role_group(class), mount.group()) {
+        (Some(fixed), Some(on)) => fixed == on,
+        _ => true,
+    })
+}
+
 /// docs/format.md §5.4: `nose`, and each of these followed by `L` or `R`.
 pub(crate) fn is_joint(name: &str) -> bool {
     const SIDED: [&str; 11] = ["eye", "ear", "shoulder", "elbow", "wrist", "hip", "knee", "ankle", "bigToe", "smallToe", "heel"];
