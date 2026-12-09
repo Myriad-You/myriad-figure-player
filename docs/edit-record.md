@@ -436,16 +436,19 @@ export interface Anime25DEditAddition {
 }
 ```
 
-The layer is made as the step makes it (role, side, depth and group from the id and the mount, `mount` on the layer)
-and rides what it is mounted on (docs/format.md §5.3.7). It is stacked over the last layer `above` names or under the
-first `below` names, over everything when neither names a layer. It is named, hidden, recoloured, selected and picked
-by its `name`, as a package layer is. As the step skips one (§3), an addition is drawn as nothing when a layer is
-already the piece it names (an earlier addition among them) or no layer is what it is mounted on. The same list again
-(the same objects in the same order) keeps the layers; any other list makes them all anew. A pose shown (`renderPose`)
-is taken away when they change, and a pose taken before does not fit the figure after. `previewEdits` throws, changing
-nothing, when an addition is not one: a name not of `headwear`, `earwear`, `neckwear` or `objects`, a mount the step
-does not take for its class (§4.5), a position not a number within ±16384, or an image not 1 to 8192 pixels a side
-with four bytes to a pixel.
+The layer is made as the step makes it (role, side, depth and group from the id and the mount, `mount` on the layer,
+its `z` as §4.5 places it) and rides what it is mounted on (docs/format.md §5.3.7); one mounted on an addition before
+it rides that. It is drawn straight over the last layer `above` names, or under the first `below` names. It is named,
+hidden, recoloured, selected and picked by its `name`, as a package layer is. As the step skips one (§3), an addition
+is drawn as nothing when a layer is already the piece it names (an earlier addition among them), no layer is what
+`above` or `below` names (`reference-missing`) or what it is mounted on (`mount-missing`), its place is out of bounds,
+or the package with the additions before it already has 128 layers; the layers looked at are the package's, those
+the player does not draw among them. The same list again (the same objects in the same order) keeps the layers; any
+other list makes them all anew, and draws the figure again at once. A pose shown (`renderPose`) is taken away when
+they change, and a pose taken before does not fit the figure after. `previewEdits` throws, changing nothing, when an
+addition is not one as the step's check would refuse it: a name not a piece id (§2) of `headwear`, `earwear`,
+`neckwear` or `objects`, not exactly one of `above` and `below`, a mount the step does not take for its class (§4.5),
+a position not a number within ±16384, or an image not 1 to 8192 pixels a side with four bytes to a pixel.
 
 A preview is close to, not the same as, what saving makes:
 

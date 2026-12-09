@@ -7,13 +7,14 @@ import type { Anime25DLayerMount } from './layerMount'
 import type { Anime25DPlayback, Anime25DPlaybackLayer } from './types'
 import type { CroppedLayerPixels } from './webglRuntime'
 import { resolveAnime25DLayerSemantics } from '../rig/anime25dLayerSemantics'
+import { MAX_RIG_PARTS } from '../rig/contract'
 import { packageLayerOf } from './editPreview'
 import { figureRestOf } from './figureSkeleton'
 import { headTurnFeatures } from './headTurn'
 import { bindAnime25DLayerAttachment } from './layerAttachment'
 import { buildAnime25DLayerBinding } from './layerBinding'
 import { bindAttachmentRide, buildGpuLayer } from './layerGpuAssembly'
-import { layerMount } from './layerMount'
+import { isPieceId, layerMount } from './layerMount'
 import { createCutTexture } from './partSplit'
 import { releaseCompiledGpu } from './playerPackage'
 import { readLayerPixels } from './webglRuntime'
@@ -42,15 +43,15 @@ function roleGroup(role: string): 'head' | 'body' | null {
 
 /**
  * The layer an `add` step would make of `addition` (docs/edit-record.md §4.5), its atlas the image alone. An `objects`
- * piece takes the group of the body part it is mounted on, or of the first of `layers` that is the piece it is
- * mounted on (body without one).
+ * piece takes the group of the body part it is mounted on, or of the first of the package's `layers` that is the piece
+ * it is mounted on (body without one).
  */
-export function addedLayer(addition: Readonly<Anime25DEditAddition>, layers: readonly Anime25DGpuLayer[] = []): Anime25DPlaybackLayer {
+export function addedLayer(addition: Readonly<Anime25DEditAddition>, layers: readonly Anime25DPlaybackLayer[] = []): Anime25DPlaybackLayer {
   const role = roleOf(addition.name)
   const mount = mountOf(addition)
   const group = roleGroup(role)
     ?? (mount?.roles ? (HEAD_ROLES.has(mount.roles[0]) ? 'head' : 'body') : null)
-    ?? (mount && layers.map(layer => packageLayerOf(layer.source)).find(layer => mount.holds(layer))?.group)
+    ?? (mount && layers.find(layer => mount.holds(layer))?.group)
     ?? 'body'
   return resolveAnime25DLayerSemantics({
     name: addition.name,
@@ -83,9 +84,12 @@ export interface AddedLayerContext {
 /** Reads a live layer's pixels from the atlas, each once. */
 type HostPixels = (layer: Anime25DPlaybackLayer) => CroppedLayerPixels | null
 
-function hostPixelsOf(atlas: HTMLImageElement | null): HostPixels {
+/** An addition made before (in `made`) is read from its own image, which is not in the atlas. */
+function hostPixelsOf(atlas: HTMLImageElement | null, made: ReadonlyMap<Anime25DPlaybackLayer, CroppedLayerPixels>): HostPixels {
   const read = new Map<Anime25DPlaybackLayer, CroppedLayerPixels | null>()
   return (layer) => {
+    const own = made.get(packageLayerOf(layer))
+    if (own) return own
     if (!atlas) return null
     if (!read.has(layer)) read.set(layer, readLayerPixels(atlas, layer))
     return read.get(layer) ?? null
@@ -164,23 +168,44 @@ function isTarget(layer: Readonly<Anime25DPlaybackLayer>, target: string): boole
   return layer.name === target || layer.name.startsWith(`${target}.`) || layer.role === target
 }
 
-/** Where an addition goes among `layers`: over the last of `above`, under the first of `below`, else over all. */
+/** Where an addition goes among the drawn `layers`: over the last of what `above` names, under the first of `below`. */
 function stackedAt(layers: readonly Anime25DGpuLayer[], addition: Readonly<Anime25DEditAddition>): number {
-  const reference = addition.above ?? addition.below
-  const matching = reference === undefined
-    ? []
-    : layers.flatMap((layer, index) => isTarget(packageLayerOf(layer.source), reference) ? [index] : [])
+  const reference = (addition.above ?? addition.below)!
+  const matching = layers.flatMap((layer, index) => isTarget(packageLayerOf(layer.source), reference) ? [index] : [])
   if (!matching.length) return layers.length
   return addition.above !== undefined ? matching[matching.length - 1] + 1 : matching[0]
 }
 
-/** A place in the stacking the player compares (docs/format.md §5.3 `z`) between the layers either side of `at`. */
-function stackedZ(layers: readonly Anime25DGpuLayer[], at: number): number {
-  const z = (index: number) => layers[index].source.z ?? index
-  if (layers.length === 0) return 0
-  if (at === 0) return z(0) - 1
-  if (at === layers.length) return z(at - 1) + 1
-  return (z(at - 1) + z(at)) / 2
+/**
+ * Where an `add` step puts the addition among the package's layers (`known`, with those added before it), and its
+ * `z`, as the edit program places a layer (edit/src/lib.rs `place`): over every layer `above` names and under the one
+ * it then meets, or the other way about. Null where the step would skip it: no layer is the reference, or the `z` is
+ * out of bounds.
+ */
+function packagePlace(known: readonly Anime25DPlaybackLayer[], addition: Readonly<Anime25DEditAddition>): { index: number; z: number } | null {
+  const reference = (addition.above ?? addition.below)!
+  const rest = known.flatMap((layer, index) => isTarget(layer, reference) ? [index] : [])
+  if (!rest.length) return null
+  const zOf = (index: number) => typeof known[index].z === 'number' && Number.isFinite(known[index].z) ? known[index].z! : index
+  const stacked = rest.map(zOf)
+  let index: number
+  let low: number
+  let high: number
+  if (addition.above !== undefined) {
+    index = rest[rest.length - 1] + 1
+    low = Math.max(...stacked)
+    // The layer it meets, counted where it will be (after the addition).
+    const next = index < known.length ? (typeof known[index].z === 'number' && Number.isFinite(known[index].z) ? known[index].z! : index + 1) : null
+    high = next !== null && next > low ? next : low + 1
+  }
+  else {
+    index = rest[0]
+    high = Math.min(...stacked)
+    const before = index > 0 ? zOf(index - 1) : null
+    low = before !== null && before < high ? before : high - 1
+  }
+  const z = low + (high - low) / 2
+  return Number.isFinite(z) && Math.abs(z) <= 16_384 ? { index, z } : null
 }
 
 /**
@@ -195,7 +220,11 @@ function isAddition(addition: Readonly<Anime25DEditAddition>): boolean {
   const { image } = addition
   const edge = (value: number) => Number.isInteger(value) && value >= 1 && value <= 8192
   const coordinate = (value: number) => Number.isFinite(value) && Math.abs(value) <= 16_384
-  if (typeof addition.name !== 'string' || !/^(?:headwear|earwear|neckwear|objects):/.test(addition.name)) return false
+  if (typeof addition.name !== 'string' || !/^(?:headwear|earwear|neckwear|objects):/.test(addition.name) || !isPieceId(addition.name))
+    return false
+  // Exactly one of `above` and `below`, a text (docs/format.md §2.4).
+  const reference = [addition.above, addition.below].filter(side => side !== undefined)
+  if (reference.length !== 1 || typeof reference[0] !== 'string' || reference[0].length > 512) return false
   const mount = typeof addition.mount === 'string' ? mountOf(addition) : null
   // A body part fits a class that keeps a group when it is of that group (docs/edit-record.md §4.5): a hat on the head.
   const fixed = roleGroup(roleOf(addition.name))
@@ -221,21 +250,27 @@ export function placeAddedLayers(
     return layers
   const gone = new Set(added.entries.flatMap(({ layer }) => layer ? [layer] : []))
   let live = layers.filter(layer => !gone.has(layer))
-  const hostPixels = hostPixelsOf(context.atlas)
+  // The package's layers with those added so far, as the edit program has them when it reaches each step.
+  let known: readonly Anime25DPlaybackLayer[] = context.playback.layers
+  const made = new Map<Anime25DPlaybackLayer, CroppedLayerPixels>()
+  const hostPixels = hostPixelsOf(context.atlas, made)
   const entries: AddedLayers['entries'] = []
   try {
     for (const addition of additions) {
       const mount = mountOf(addition)!
-      const taken = live.some(layer => isTarget(packageLayerOf(layer.source), addition.name))
-      const held = live.some(layer => mount.holds(packageLayerOf(layer.source)))
-      if (taken || !held) {
+      const place = packagePlace(known, addition)
+      const skipped = known.some(layer => isTarget(layer, addition.name)) || !place ||
+        !known.some(layer => mount.holds(layer)) || known.length >= MAX_RIG_PARTS
+      if (skipped) {
         entries.push({ addition, layer: null })
         continue
       }
       const at = stackedAt(live, addition)
-      const source = { ...addedLayer(addition, live), z: stackedZ(live, at) }
+      const source = { ...addedLayer(addition, known), z: place.z }
       const layer = buildAddedLayer(source, addition.image, context, live, at, hostPixels)
       live = [...live.slice(0, at), layer, ...live.slice(at)]
+      known = [...known.slice(0, place.index), source, ...known.slice(place.index)]
+      made.set(source, addition.image as CroppedLayerPixels)
       entries.push({ addition, layer })
     }
   }

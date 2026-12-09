@@ -2,6 +2,7 @@ import type { Anime25DEditAddition } from './editPreview'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { Anime25DStage } from './stage'
 import type { GlLedger } from './stage.test-support'
+import type { Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FigurePlayer } from '../player'
@@ -11,7 +12,7 @@ import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-s
 
 /** A clip `size` a side, opaque. */
 function clip(name: string, extra: Partial<Anime25DEditAddition> = {}, size = 4): Anime25DEditAddition {
-  return { name, image: { width: size, height: size, pixels: new Uint8ClampedArray(size * size * 4).fill(255) }, x: 40, y: 30, mount: 'face', ...extra }
+  return { name, image: { width: size, height: size, pixels: new Uint8ClampedArray(size * size * 4).fill(255) }, x: 40, y: 30, mount: 'face', above: 'face', ...extra }
 }
 
 async function stage() {
@@ -60,7 +61,7 @@ test('a previewed addition rides its mount on the live stage, and goes again wit
     assert.equal(layers()[1], added)
     assert.equal(added.editLook?.hidden, true)
     // Under the face, then gone: what it made is released, and the face forgets it.
-    live.previewEdits({ added: [clip('headwear:star@l', { below: 'face' })] })
+    live.previewEdits({ added: [clip('headwear:star@l', { above: undefined, below: 'face' })] })
     assert.equal(layers()[0].source.name, 'headwear:star@l')
     assert.ok(!face.attachmentDependents?.includes(added))
     live.previewEdits(null)
@@ -78,7 +79,7 @@ test('a previewed addition rides its mount on the live stage, and goes again wit
 })
 
 test('an objects piece on a piece takes that piece\'s group, and an addition is refused a mount its step would be', () => {
-  const hat = { source: { name: 'headwear:hat', role: 'headwear', group: 'head' } } as unknown as Anime25DGpuLayer
+  const hat = { name: 'headwear:hat', role: 'headwear', group: 'head' } as Anime25DPlaybackLayer
   assert.equal(addedLayer(clip('objects:pin', { mount: 'headwear:hat' }), [hat]).group, 'head')
   assert.equal(addedLayer(clip('objects:pin', { mount: 'headwear' }), [hat]).group, 'head')
   assert.equal(addedLayer(clip('objects:pin', { mount: 'headwear:cap' }), [hat]).group, 'body')
@@ -86,6 +87,11 @@ test('an objects piece on a piece takes that piece\'s group, and an addition is 
   assert.throws(() => checkAdditions([clip('neckwear:scarf', { mount: 'front-hair' })]), /Invalid edit addition/)
   assert.throws(() => checkAdditions([clip('objects:pin', { mount: 'shoulder' })]), /Invalid edit addition/)
   checkAdditions([clip('objects:pin', { mount: 'torso' }), clip('neckwear:scarf', { mount: 'headwear:hat' })])
+  // As the step's check refuses: a name not a piece id, neither or both of above and below.
+  for (const name of ['headwear:', 'headwear:Hat', 'objects:pin-2', 'objects:a.b', `objects:${'a'.repeat(33)}`])
+    assert.throws(() => checkAdditions([clip(name)]), /Invalid edit addition/, name)
+  assert.throws(() => checkAdditions([clip('objects:pin', { above: undefined })]), /Invalid edit addition/)
+  assert.throws(() => checkAdditions([clip('objects:pin', { below: 'face' })]), /Invalid edit addition/)
 })
 
 test('a previewed addition the step would skip is drawn as nothing, and a pose shown goes when they change', async () => {
@@ -96,13 +102,26 @@ test('a previewed addition the step would skip is drawn as nothing, and a pose s
     const star = clip('headwear:star')
     // Named as one before it, or on what no layer is: nothing; the rest are drawn.
     live.previewEdits({ added: [star, clip('headwear:star', { x: 50 }), clip('objects:pin', { mount: 'torso' }), clip('earwear:drop')] })
-    assert.deepEqual(layers().map(layer => layer.source.name), ['face', 'headwear:star', 'earwear:drop'])
-    assert.equal(ledger.live.Texture, (before.Texture ?? 0) + 2)
-    // Another list makes them all anew; the GPU holds only what is drawn.
-    const drop = layers()[2]
-    live.previewEdits({ added: [star, clip('earwear:drop', { above: 'face' })] })
+    // Each straight over the face, as the step stacks it.
     assert.deepEqual(layers().map(layer => layer.source.name), ['face', 'earwear:drop', 'headwear:star'])
-    assert.notEqual(layers()[1], drop)
+    assert.equal(ledger.live.Texture, (before.Texture ?? 0) + 2)
+    // Over or under what is not there: nothing, as the step skips it.
+    live.previewEdits({ added: [star, clip('objects:pin', { above: 'topwear' })] })
+    assert.deepEqual(layers().map(layer => layer.source.name), ['face', 'headwear:star'])
+    // On a piece added before it, read from its own picture: it rides that, over it, as the step stacks it.
+    live.previewEdits({ added: [star, clip('objects:pin', { mount: 'headwear:star', above: 'headwear:star', x: 41, y: 31 }, 2), clip('earwear:drop')] })
+    assert.deepEqual(layers().map(layer => layer.source.name), ['face', 'earwear:drop', 'headwear:star', 'objects:pin'])
+    const [, , starLayer, pin] = layers()
+    assert.equal(pin.source.name, 'objects:pin')
+    assert.equal(pin.attachment?.hostName, 'headwear:star')
+    assert.equal(pin.source.group, 'head', 'the group of the piece it is on')
+    assert.ok(pin.source.z! > starLayer.source.z!)
+    assert.ok(starLayer.attachmentDependents?.includes(pin))
+    // Another list makes them all anew; the GPU holds only what is drawn.
+    const drop = layers()[1]
+    live.previewEdits({ added: [star, clip('earwear:drop', { above: 'headwear:star' })] })
+    assert.deepEqual(layers().map(layer => layer.source.name), ['face', 'headwear:star', 'earwear:drop'])
+    assert.notEqual(layers()[2], drop)
     assert.equal(ledger.live.Texture, (before.Texture ?? 0) + 2)
     // A pose of the figure before does not fit the figure after, and the one shown is taken away.
     const pose = live.getPose()!

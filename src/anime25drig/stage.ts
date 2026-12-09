@@ -356,16 +356,25 @@ export class Anime25DStage<Measured = unknown> {
    */
   previewEdits(preview: Readonly<Anime25DEditPreview> | null): void {
     checkAdditions(preview?.added ?? [])
-    this.editPreview = preview
     const drawn = this.drawn !== null
-    if (!this.disposed && !this.making && this.layers.length > 0 && this.placeAdditions(preview?.added ?? [])) {
+    // Placed first: one that cannot be made (a lost context) throws with the preview before still shown.
+    const changed = !this.disposed && !this.making && this.layers.length > 0 && this.placeAdditions(preview?.added ?? [])
+    this.editPreview = preview
+    if (changed) {
       // Other layers are another figure: a pose of the one before is not of it, nor is its last frame.
       this.drawn = null
       this.poses.reset()
     }
     applyEditPreview(this.layers, preview)
-    // Seen at once on a figure that is not ticking; a pose shown meanwhile takes it when it is shown again.
-    if (!this.disposed && !this.making && drawn && !this.poses.showing) this.draw()
+    // Seen at once on a figure that is not ticking (a layer added where the figure now is); a pose shown meanwhile
+    // takes it when it is shown again.
+    if (!this.disposed && !this.making && drawn && !this.poses.showing) {
+      if (changed) {
+        this.deform()
+        this.uploadGeometry()
+      }
+      this.draw()
+    }
   }
 
   /** The preview's additions placed while an outfit is taken, which cannot fail: one that cannot be made is left out. */
@@ -381,16 +390,16 @@ export class Anime25DStage<Measured = unknown> {
 
   /**
    * The live layers with the preview's additions among them (editAddition.ts), and what is picked among them; true
-   * when they changed. A pose shown is taken away first: its frame draws the layers before.
+   * when they changed. A pose shown is taken away: its frame draws the layers before.
    */
   private placeAdditions(additions: readonly Readonly<Anime25DEditAddition>[]): boolean {
     const unchanged = additions.length === this.added.entries.length &&
       additions.every((addition, index) => this.added.entries[index].addition === addition)
     if (unchanged) return false
-    this.poses.leave(this.presented())
     this.layers = placeAddedLayers(this.added, this.layers, additions, {
       gl: this.gl, program: this.program, playback: this.playback, current: this.current, collarClip: this.collarClip, atlas: this.atlasImage,
     })
+    this.poses.leave(this.presented())
     this.touchLayers = touchLayersFor(this.layers, this.collarClip)
     return true
   }

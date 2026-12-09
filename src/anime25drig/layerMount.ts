@@ -39,7 +39,7 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const STRIPPED_SUFFIX = /(?:^|-)(?:\d+|l|r|left|right|top|bottom|lining|copy)$/
 
 /** A piece id (`<class>:<slug>`, then `@l`/`@r` for one of a pair), or a worn or held coarse class alone. */
-function isPieceId(value: string): boolean {
+export function isPieceId(value: string): boolean {
   const colon = value.indexOf(':')
   if (colon < 0) return PIECE_CLASSES.has(value)
   const kind = value.slice(0, colon)

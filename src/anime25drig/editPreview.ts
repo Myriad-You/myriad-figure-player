@@ -32,7 +32,7 @@ export interface Anime25DEditAddition {
   y: number
   /** What it is worn on (docs/format.md §5.3.7). */
   mount: string
-  /** Drawn directly over the layers this names, or under (`below`); over everything without either. */
+  /** Exactly one: drawn straight over the layers `above` names, or under those `below` names; nothing if none is. */
   above?: string
   below?: string
 }
