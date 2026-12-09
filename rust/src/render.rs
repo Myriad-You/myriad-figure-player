@@ -85,7 +85,7 @@ pub struct Renderer {
     /// only: the brow layers, the front hair's, and her head's face, whose coverage keeps them to it.
     brows: Vec<usize>,
     front_hair: Vec<bool>,
-    head_face: Option<usize>,
+    head_face: Vec<usize>,
 }
 
 struct MaskTarget {
@@ -337,7 +337,7 @@ impl Renderer {
         let head = |l: &crate::package::Layer| l.group.as_deref() == Some("head");
         let brows = playback.layers.iter().enumerate().filter(|(i, l)| l.role == "eyebrow" && !spans[*i].is_empty()).map(|(i, _)| i).collect();
         let front_hair = playback.layers.iter().map(|l| l.role == "front-hair" && head(l)).collect();
-        let head_face = playback.layers.iter().enumerate().find(|(i, l)| l.role == "face" && head(l) && !spans[*i].is_empty()).map(|(i, _)| i);
+        let head_face: Vec<usize> = playback.layers.iter().enumerate().filter(|(i, l)| l.role == "face" && head(l) && !spans[*i].is_empty()).map(|(i, _)| i).collect();
         Ok(Renderer {
             brows,
             front_hair,
@@ -503,10 +503,11 @@ impl Renderer {
         // Her brows drawn again after the last front hair drawn, as they show through it
         // (`lastFrontHairShowingBrows`): only with hair to show through and a face to keep to.
         let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..self.spans.len()).collect());
-        let brows_after = self
-            .head_face
-            .filter(|_| pose.brows_over_hair > 0.0 && !self.brows.is_empty())
-            .and_then(|_| sequence.iter().rev().find(|&&i| self.front_hair.get(i).copied().unwrap_or(false)).copied());
+        let brows_after = (pose.brows_over_hair > 0.0 && !self.brows.is_empty() && !self.head_face.is_empty())
+            .then(|| sequence.iter().rev().find(|&&i| self.front_hair.get(i).copied().unwrap_or(false)).copied())
+            .flatten();
+        // A brow fainter than this over the hair is not drawn there (`drawLayer` with a share).
+        let brows_over: Vec<usize> = self.brows.iter().copied().filter(|&b| states.get(b).is_some_and(|s| s[0] * pose.brows_over_hair >= 0.004)).collect();
         frame[39] = if brows_after.is_some() { pose.brows_over_hair } else { 0.0 };
         queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&frame));
         queue.write_buffer(&self.layers, 0, bytemuck::cast_slice(&states));
@@ -598,9 +599,11 @@ impl Renderer {
                 pass.set_pipeline(&self.mask);
                 // Her face's coverage first, into the mask's alpha, for brows shown through her hair;
                 // the eye whites and her face's silhouette are added over it in their own channels.
-                if let (Some(face), Some(_)) = (self.head_face, brows_after) {
+                if brows_after.is_some() {
                     pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(self.spans[face].clone(), 0, 3..4);
+                    for &face in &self.head_face {
+                        pass.draw_indexed(self.spans[face].clone(), 0, 3..4);
+                    }
                 }
                 if let Some((indices, count)) = &self.mask_indices {
                     pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -648,7 +651,7 @@ impl Renderer {
                         pass.set_pipeline(&self.color);
                     }
                     if brows_after == Some(i) {
-                        for &brow in &self.brows {
+                        for &brow in &brows_over {
                             pass.draw_indexed(self.spans[brow].clone(), 0, 3..4);
                         }
                     }

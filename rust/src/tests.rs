@@ -1035,6 +1035,10 @@ fn drawn_eyes_take_hers_and_its_iris_is_meshed_as_the_typescript_player_has_them
         let mesh = Mesh::build(&playback).unwrap();
         if c[2] == 1.0 {
             assert_eq!(mesh.rest.len(), (c[3] as usize + 1) * (c[4] as usize + 1), "{case}");
+        } else {
+            // An iris with no eye is never drawn (renderer.ts `drawLayer` returns before it), so here it is given no
+            // vertices at all rather than the grid the TypeScript player builds and leaves unused.
+            assert_eq!(mesh.rest.len(), 0, "{case}");
         }
     }
 }
@@ -1055,6 +1059,19 @@ fn her_brows_show_through_her_hair_as_the_typescript_player_has_them() {
         let shown = stage.brows_over_hair(f[5], f[0]);
         assert!((shown - f[6]).abs() < 1e-9, "{frame}: {shown}");
     }
+    // And the stage hands it on: a second of brows raised, then two at rest.
+    let mut stage = Stage::new(&playback, &mesh, None);
+    let mut d = Driver::default();
+    d[Key::brow] = 0.8;
+    let mut shown = Vec::new();
+    for i in 1..=180 {
+        if i == 61 {
+            d[Key::brow] = 0.0;
+        }
+        shown.push(stage.step(&playback, &mesh, &StageFrame::new(i as f64 / 60.0, 1.0 / 60.0, &d)).brows_over_hair);
+    }
+    assert!((shown[59] - 0.45).abs() < 1e-3, "raised: {}", shown[59]);
+    assert!(shown[60] > 0.4 && shown[179] < 0.05, "{} {}", shown[60], shown[179]);
 }
 
 #[test]
@@ -1964,7 +1981,7 @@ fn staged(playback: &Playback, atlas: Option<&Atlas>, driver: &Driver, seconds: 
 
 /// What the stage draws with, one test at a time (two devices at once can stop dead in some
 /// drivers' own locks).
-fn gpu() -> Option<(std::sync::MutexGuard<'static, ()>, wgpu::Device, wgpu::Queue)> {
+pub(crate) fn gpu() -> Option<(std::sync::MutexGuard<'static, ()>, wgpu::Device, wgpu::Queue)> {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let guard = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let instance = if cfg!(windows) {

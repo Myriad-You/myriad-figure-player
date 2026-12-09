@@ -15,7 +15,7 @@ func oracleNumber(_ value: Any?) -> Double { (value as? NSNumber)?.doubleValue ?
 
 @Test func blinksKeepTheTypeScriptClock() throws {
     let oracle = try figureOracle()
-    for case let c as [Any] in try #require(oracle["blinkInterval"] as? [Any]) {
+    for case let c as [Any] in try nonEmpty(oracle["blinkInterval"] as? [Any]) {
         let eyes = RigBlinkMotion.Eyes(eyeOpenL: oracleNumber(c[1]), eyeOpenR: oracleNumber(c[2]), eyeWide: oracleNumber(c[3]))
         let got = RigBlinkMotion.interval(draw: oracleNumber(c[0]), eyes: eyes)
         #expect(abs(got - oracleNumber(c[4])) < 1e-9, "\(c): \(got)")
@@ -25,7 +25,7 @@ func oracleNumber(_ value: Any?) -> Double { (value as? NSNumber)?.doubleValue ?
     var k = 0
     let random = { () -> Double in k += 1; return draws[(k - 1) % draws.count] }
     var motion = RigBlinkMotion(nextAtSeconds: 1.8)
-    for case let frame as [Any] in try #require(blink["frames"] as? [Any]) {
+    for case let frame as [Any] in try nonEmpty(blink["frames"] as? [Any]) {
         let f = frame.map(oracleNumber)
         var eyes = RigBlinkMotion.Eyes(eyeOpenL: f[2], eyeOpenR: f[2] * 0.95, eyeWide: f[3])
         motion.step(target: &eyes, time: f[0], elapsed: f[1], enabled: f[4] == 1, suppressed: f[5] == 1, random: random)
@@ -52,7 +52,7 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
 @Test func irisesReboundAsTheTypeScriptPlayerHasThem() throws {
     // irisRebound.ts: [dt, open, wide, gazeX, gazeY, suppressed, x, y, swell, highlightX, highlightY, highlightScale] a frame.
     var rebound = RigIrisRebound()
-    for case let frame as [Any] in try #require(try figureOracle()["irisRebound"] as? [Any]) {
+    for case let frame as [Any] in try nonEmpty(try figureOracle()["irisRebound"] as? [Any]) {
         let f = frame.map(oracleNumber)
         rebound.step(elapsed: f[0], eyeOpen: f[1], eyeWide: f[2], eyeX: f[3], eyeY: f[4], suppressed: f[5] == 1)
         let got = [rebound.x, rebound.y, rebound.swell, rebound.highlightX, rebound.highlightY, rebound.highlightScale]
@@ -67,7 +67,7 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
     let eye = RigEyeAnchor(x0: oracleNumber(e["x0"]), y0: oracleNumber(e["y0"]), x1: oracleNumber(e["x1"]), y1: oracleNumber(e["y1"]), icx: oracleNumber(e["icx"]), icy: oracleNumber(e["icy"]), closeY: oracleNumber(e["closeY"]))
     let faceScale = oracleNumber(o["faceScale"])
     var layers = [String: RigFeatureLayer]()
-    for case let l as [String: Any] in try #require(o["layers"] as? [Any]) {
+    for case let l as [String: Any] in try nonEmpty(o["layers"] as? [Any]) {
         let name = try #require(l["name"] as? String)
         let role = try #require(l["role"] as? String)
         layers[name] = RigFeatureLayer(role: role, fade: l["fade"] as? String, side: l["side"] as? String,
@@ -75,7 +75,7 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
     }
     let points = try #require(o["points"] as? [[Double]])
     var worst = 0.0
-    for case let c as [String: Any] in try #require(o["cases"] as? [Any]) {
+    for case let c as [String: Any] in try nonEmpty(o["cases"] as? [Any]) {
         let name = try #require(c["layer"] as? String)
         let layer = try #require(layers[name])
         let binding = try #require(RigFeatureDeformation.Binding(source: layer, eye: eye))
@@ -96,14 +96,14 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
     let oracle = try figureOracle()
     let o = try #require(oracle["eyeOpacity"] as? [String: Any])
     let fades = try #require(o["fades"] as? [[Any]])
-    for case let c as [String: Any] in try #require(o["cases"] as? [Any]) {
+    for case let c as [String: Any] in try nonEmpty(o["cases"] as? [Any]) {
         let driver = try driverFromTS(c["driver"]).mouthRuntimeDriver
         for (fade, want) in zip(fades, try #require(c["opacity"] as? [Double])) {
             let got = RigMouthRuntime.opacity(fade: fade[0] as? String, side: fade[1] as? String, driver: driver)
             #expect(abs(got - want) < 1e-9, "\(fade) under \(c["driver"] ?? ""): \(got) want \(want)")
         }
     }
-    for case let c as [Double] in try #require(oracle["irisGrid"] as? [Any]) {
+    for case let c as [Double] in try nonEmpty(oracle["irisGrid"] as? [Any]) {
         let side = c[2] == 1 ? "\"L\"" : "null"
         let input = try JSONDecoder().decode(RigLayerMesh.Input.self, from: Data(#"""
             {"source": {"role": "irides", "group": "head", "phys": null, "fade": "eyeOpen", "side": \#(side), "x": 110, "y": 100, "w": \#(c[0]), "h": \#(c[1]),
@@ -111,7 +111,7 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
              "canvasWidth": 300, "face": {"cx": 150, "x0": 90, "x1": 210, "y0": 60, "y1": 200}, "layerZ": 0}
             """#.utf8))
         let mesh = try RigLayerMesh(input)
-        if c[2] == 1 { #expect(mesh.cols == Int(c[3]) && mesh.rows == Int(c[4]), "\(c): \(mesh.cols)×\(mesh.rows)") }
+        #expect(mesh.cols == Int(c[3]) && mesh.rows == Int(c[4]), "\(c): \(mesh.cols)×\(mesh.rows)")
     }
 }
 
@@ -126,4 +126,27 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
         let shown = brows.step(f[5], time: f[0])
         #expect(abs(shown - f[6]) < 1e-9, "\(f): \(shown)")
     }
+}
+
+/// An array the oracle holds, never empty: a fixture that changed shape fails rather than passing on nothing.
+func nonEmpty(_ value: [Any]?, sourceLocation: SourceLocation = #_sourceLocation) throws -> [Any] {
+    let array = try #require(value, sourceLocation: sourceLocation)
+    try #require(!array.isEmpty, sourceLocation: sourceLocation)
+    return array
+}
+
+@Test func herSceneHandsOnHowFarHerBrowsShowThroughHerHair() throws {
+    // RigSceneMotion.present carries RigBrowsOverHair on: a second of brows raised, then two at rest.
+    let asset = try RigPreviewAsset(playbackData: playback(sampleLayers), atlasData: png(width: 64, height: 64))
+    var scene = try RigSceneMotion(bindings: try asset.prepareSceneBindings())
+    var driver = RigDriver(), shown = [Double]()
+    driver.brow = 0.8
+    for i in 1...180 {
+        if i == 61 { driver.brow = 0 }
+        let time = Double(i) / 60, input = RigPhysicalMotion.Input(driver: driver, time: time)
+        try scene.step(input, elapsed: 1.0 / 60)
+        shown.append(try scene.present(physical: input, visible: .init(driver: driver, time: time, irisRebound: .init(), closedEyes: RigClosedEyePresentation(layers: scene.document.features))).browsOverHair)
+    }
+    #expect(abs(shown[59] - 0.45) < 1e-3, "raised: \(shown[59])")
+    #expect(shown[60] > 0.4 && shown[179] < 0.05, "\(shown[60]) \(shown[179])")
 }

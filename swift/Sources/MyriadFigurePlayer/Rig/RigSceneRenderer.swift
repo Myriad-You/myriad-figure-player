@@ -189,6 +189,18 @@ import Metal
                     if measure { work.drawnLayers += 1 }
                 }
             }
+            // After the last front hair, whether or not that is drawn this frame (renderer.ts overHairAfter).
+            defer {
+                if g.id == browsAfter {
+                    e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
+                    for b in brows {
+                        let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace) * frame.browsOverHair
+                        guard opacity >= 0.004 else { continue }
+                        draw(e,b,opacity: Float(opacity),faceSkin: true)
+                        if measure { work.drawnLayers += 1 }
+                    }
+                }
+            }
             guard l.opacity * (1 - l.behindFace) >= 0.004 || s.name.hasPrefix("eyewhite"), s.renderKind != .iris || s.side != nil else { continue }
             if measure { work.drawnLayers += 1 }
             e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
@@ -202,15 +214,6 @@ import Metal
                 e.setRenderPipelineState(invisible); e.setDepthStencilState(writeStencil); e.setStencilReferenceValue(8); draw(e,g,cut: 0.25)
                 e.setRenderPipelineState(paint); e.setDepthStencilState(readStencil)
                 if let back = geometry.layers.first(where: { $0.id == crown.hostID }), states[back.id]!.opacity >= 0.004 { draw(e,back,crown: SIMD2(Float(crown.band.start),Float(crown.band.end))) }
-            }
-            if g.id == browsAfter {
-                e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
-                for b in brows {
-                    let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace) * frame.browsOverHair
-                    guard opacity >= 0.004 else { continue }
-                    draw(e,b,opacity: Float(opacity),faceSkin: true)
-                    if measure { work.drawnLayers += 1 }
-                }
             }
         }
         if let sample = frame.thinkingSticker, sample.amount >= 0.002 {

@@ -642,7 +642,9 @@ const BROW_OVER_HAIR_OUT: f64 = 0.7;
 
 /// How much of her brows shows through her front hair as `d` moves them (`browOverHair`).
 pub(crate) fn brow_over_hair(d: &Driver) -> f64 {
-    let moved = (d[Key::brow].abs()).max((d[Key::browAngL] + d[Key::browAngSym]).abs()).max((d[Key::browAngR] - d[Key::browAngSym]).abs()) as f64;
+    let each = [d[Key::brow].abs(), (d[Key::browAngL] + d[Key::browAngSym]).abs(), (d[Key::browAngR] - d[Key::browAngSym]).abs()];
+    // `Math.max`: any NaN makes it NaN, and NaN is not past the start.
+    let moved = if each.iter().any(|v| v.is_nan()) { f64::NAN } else { each.iter().fold(0f32, |m, v| m.max(*v)) as f64 };
     if moved.is_nan() || moved <= BROW_OVER_HAIR_FROM {
         return 0.0;
     }

@@ -15,8 +15,9 @@ public struct RigBrowsOverHair: Sendable, Equatable {
     public init() {}
     /// The share the driver asks for.
     public static func target(_ d: RigDriver) -> Double {
-        let moved = max(abs(d.brow),abs(d.browAngL + d.browAngSym),abs(d.browAngR - d.browAngSym))
-        guard moved > from else { return 0 }
+        let each = [abs(d.brow),abs(d.browAngL + d.browAngSym),abs(d.browAngR - d.browAngSym)]
+        // Math.max: any NaN makes it NaN, and NaN is not past `from`.
+        guard !each.contains(where: \.isNaN), let moved = each.max(), moved > from else { return 0 }
         let t = min(1,(moved - from) / (by - from))
         return most * t * t * (3 - 2 * t)
     }
