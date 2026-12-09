@@ -90,11 +90,13 @@ fn a_driver_number_is_set_by_its_name_or_its_older_one_and_clamped() {
     let mut core = test_figure();
     assert!(core.set("headYaw", 5.0));
     let key = key_named("headYaw").unwrap();
-    assert_eq!(core.driver()[key], key.range().1);
+    assert_eq!(core.get("headYaw"), Some(key.range().1));
+    assert_eq!(core.get("angleX"), Some(key.range().1));
+    assert_eq!(core.get("noSuchNumber"), None);
     assert!(!core.set("headYaw", f32::NAN));
     assert!(!core.set("noSuchNumber", 0.5));
     core.rest();
-    assert_eq!(core.driver()[key], key.rest());
+    assert_eq!(core.get("headYaw"), Some(key.rest()));
     // Every number docs/driver.json lists is one it sets, by its name.
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
     for field in manifest["numbers"].as_array().unwrap() {
@@ -250,13 +252,42 @@ fn a_long_step_is_the_substeps_it_is_split_into() {
     assert_eq!(a.time, b.time);
     let worst = a.positions.iter().zip(&b.positions).map(|(p, q)| (p[0] - q[0]).abs().max((p[1] - q[1]).abs())).fold(0.0, f32::max);
     assert!(worst < 1e-4, "{worst}");
-    // More than a quarter second is let go, not caught up.
-    let mut late = test_figure();
-    assert!((late.step(10.0).time - 10.0).abs() < 1e-9);
+    // More than a quarter second is let go, not caught up: ten seconds move her as a quarter second does (with
+    // nothing that runs on the clock itself, her breath and the breeze).
+    let (mut late, mut quarter) = (test_figure(), test_figure());
+    for core in [&mut late, &mut quarter] {
+        assert!(core.set("headYaw", 0.8) && core.set_switch("breathing", false) && core.set_switch("hairWind", false));
+    }
+    let (a, b) = (late.step(10.0), quarter.step(0.25));
+    assert!((a.time - 10.0).abs() < 1e-9);
+    let worst = a.positions.iter().zip(&b.positions).map(|(p, q)| (p[0] - q[0]).abs().max((p[1] - q[1]).abs())).fold(0.0, f32::max);
+    assert!(worst < 1e-3, "{worst}");
 }
 
 #[test]
 fn a_bust_may_fade_at_its_lower_edge() {
     let core = test_figure();
     assert_eq!(core.layout().bottom_fade, Some(crate::frame::BUST_FADE));
+}
+
+#[test]
+fn what_is_set_is_composed_her_head_turning_with_her_torso_within_her_envelope() {
+    use crate::driver::{Driver, Key};
+    use crate::envelope::Profile;
+    let open = Profile::derive(["face"], None, false, false, true);
+    let mut set = Driver::default();
+    set[Key::torsoTurn] = 0.4;
+    set[Key::angleX] = 0.1;
+    // Her head takes the share of her torso's turn it rides with.
+    let composed = crate::frame::compose(&set, 0.5, &open);
+    assert!((composed[Key::angleX] - 0.3).abs() < 1e-6, "{}", composed[Key::angleX]);
+    assert_eq!(crate::frame::compose(&set, 0.0, &open)[Key::angleX], 0.1);
+    // A high collar keeps her nod within it, as projecting into her envelope does.
+    let collar = Profile::derive(["face", "collar-front"], None, false, false, true);
+    set[Key::angleY] = 1.0;
+    let mut projected = set.clone();
+    collar.project(&mut projected);
+    let composed = crate::frame::compose(&set, 0.0, &collar);
+    assert!(composed[Key::angleY] < 1.0);
+    assert_eq!(composed, projected);
 }

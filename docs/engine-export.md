@@ -113,8 +113,9 @@ it; a host may remove both.
   ```
 
   Today: `gesture-arms` (the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
-  `physics-switch` (the `physics` switch: her hair and chest always swing) and `glow` (a renderer setting for
-  glasses). The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
+  `physics-switch` (the `physics` switch: her hair and chest always swing), `glow` (a renderer setting for
+  glasses), `cry-mouth` and `sticker-mouth` (what the web player's driving does to her mouth under `eyeCry` and
+  `silly`). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
   file by its tests; a part comes off the list when the core carries it. The sequence frames (§4) are drawn by the
   TypeScript player and show everything.
 
@@ -277,7 +278,8 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
 
 - What is set is where she goes, as with the web player's `set`: each frame the core composes it as the player's own
   driving does (her head turns with her torso, everything is kept within what her outfit lets her do), eases her
-  there at the player's rates, and lets her head and body follow with their weight. A host sets targets; it does
+  there at the player's rates, and lets her head and body follow with their weight (but for `cry-mouth` and
+  `sticker-mouth`). A host sets targets; it does
   not ease them itself. The core plays no blinks, sway or speech of its own: `autoBlink`, `idleSway`,
   `followPointer` and `thinking` are the host's to play by setting numbers (Godot's plugin plays a blink and a
   sway). `talking` and `singing` only let her breath lift her body, as `torsoBreath` does; her mouth is its numbers.
@@ -298,8 +300,8 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
   through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says. A host may fade a bust's
   lower edge as `bottom_fade` says (off by default, as the TypeScript player draws the cut). Upload the atlas as it
   is (no sRGB decode) and blend in gamma space, as the player does; sample its mipmaps no coarser than level 1.5
-  (its regions are 8 pixels apart). That is this crate's own renderer, step by step, but for what `engineCore`
-  lists.
+  (its regions are 8 pixels apart). That is what the TypeScript player draws, step by step, but for what
+  `engineCore` lists.
 - `step` keeps the player's clock: at least a millisecond, at most a quarter second caught up (the rest let go), in
   even substeps of at most 0.05 s.
 

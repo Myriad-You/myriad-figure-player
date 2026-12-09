@@ -8,8 +8,8 @@
 //! It is `Renderer::draw` step by step, without the GPU: a renderer that draws `Frame::draws` in order over a
 //! transparent target with premultiplied alpha blending (one, one minus source alpha), sampling the atlas
 //! (premultiplied, gamma space, as `Layout::atlas` gives it) and clipping as `Clip` says from a mask drawn first from
-//! `Frame::masks`, draws what this crate's renderer draws, but for what `UNSUPPORTED` lists. Engine-neutral: plain
-//! numbers, no engine's types.
+//! `Frame::masks`, draws what the TypeScript player draws (and this crate's renderer, with its bust fade left to the
+//! host: `Layout::bottom_fade`), but for what `UNSUPPORTED` lists. Engine-neutral: plain numbers, no engine's types.
 
 use std::ops::Range;
 
@@ -21,7 +21,7 @@ use crate::stage::{Pose, Stage, StageFrame};
 
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
 /// §3): a plugin cannot show them yet.
-pub const UNSUPPORTED: [&str; 7] = [
+pub const UNSUPPORTED: [&str; 9] = [
     // The modelled gesture arms are drawn by their own pipeline; their driver numbers do nothing here.
     "gesture-arms",
     // The light over her (docs/light.md) is a pass of its own over the whole frame.
@@ -36,6 +36,10 @@ pub const UNSUPPORTED: [&str; 7] = [
     "physics-switch",
     // `Renderer::glow`, for glasses that add light to the room: the renderer's setting, not the pose's.
     "glow",
+    // The TypeScript driving's crying mouth (`applyAnime25DCryMouth`): with `eyeCry`, her mouth quivers and opens.
+    "cry-mouth",
+    // Its silly face closing her own mouth (`applyAnime25DStickerMouthShare`): with `silly`, her mouth is set aside.
+    "sticker-mouth",
 ];
 
 /// The driver switches a frame here does not read (`UNSUPPORTED`).
@@ -441,6 +445,16 @@ static KEYS: std::sync::LazyLock<std::collections::HashMap<String, Key>> = std::
     keys
 });
 
+/// What a host set, composed as the TypeScript player's driving composes it before following it: her head turned
+/// with her torso by `head_rides_body` of its turn, then everything kept within her motion envelope (what each key
+/// cannot take passed on to others).
+pub(crate) fn compose(set: &Driver, head_rides_body: f64, envelope: &crate::envelope::Profile) -> Driver {
+    let mut working = set.clone();
+    working[Key::angleX] += working[Key::torsoTurn] * head_rides_body as f32;
+    envelope.project(&mut working);
+    working
+}
+
 /// How much of a bust's height may fade at its lower edge (`Layout::bottom_fade`): this crate's renderer's.
 pub const BUST_FADE: f32 = 0.12;
 
@@ -519,14 +533,15 @@ impl FigureCore {
         &self.layout
     }
 
-    /// Her driver as last set: where she is going (each number at its rest until set).
-    pub fn driver(&self) -> &Driver {
-        &self.driver
+    /// A number as last set, by its `docs/driver.json` name: where she is going (its rest until set). `None` for a
+    /// name it has none for.
+    pub fn get(&self, name: &str) -> Option<f32> {
+        key_named(name).map(|k| self.driver[k])
     }
 
-    /// Her driver as it has followed there so far, before her head and body's weight.
-    pub fn current(&self) -> &Driver {
-        &self.current
+    /// A number as she has followed it so far (before her head and body's weight), by its name.
+    pub fn current(&self, name: &str) -> Option<f32> {
+        key_named(name).map(|k| self.current[k])
     }
 
     /// Sets a driver number by its `docs/driver.json` name, clamped to its range. False for a name it has none for.
@@ -541,7 +556,7 @@ impl FigureCore {
         }
     }
 
-    /// Every driver number back at its rest (the switches stay as set).
+    /// Every number set back to its rest (the switches stay as set): she eases back there over the next frames.
     pub fn rest(&mut self) {
         self.driver = Driver::default();
     }
@@ -566,10 +581,11 @@ impl FigureCore {
     }
 
     /// Moves her on by `dt` seconds and computes the frame, as the TypeScript player does for a driver set on it
-    /// (`FigurePlayer.set`, `BasicDriving`). Its clock: at least a millisecond, at most a quarter second caught up (the
-    /// rest let go), in even substeps of at most `SUBSTEP`. Each substep, what the host set is composed (her head
-    /// turned with her torso, everything kept within what her outfit lets her do: `Profile::project`), her driver
-    /// follows it at its rates (`respond`), and her head and body follow that with their weight (`Inertia`).
+    /// (`FigurePlayer.set`, `BasicDriving`), but for its crying mouth and its silly face's closing of her own mouth
+    /// (`cry-mouth`, `sticker-mouth` in `docs/engine-support.json`). Its clock: at least a millisecond, at most a
+    /// quarter second caught up (the rest let go), in even substeps of at most `SUBSTEP`. Each substep, what the host
+    /// set is composed (`compose`), her driver follows it at its rates (`respond`), and her head and body follow that
+    /// with their weight (`Inertia`).
     pub fn step(&mut self, dt: f64) -> Frame {
         let elapsed = if dt.is_finite() { dt.max(0.001) } else { 0.001 };
         let catchup = elapsed.min(0.25);
@@ -579,9 +595,7 @@ impl FigureCore {
         let mut pose = None;
         for _ in 0..substeps {
             self.t += h;
-            let mut working = self.driver.clone();
-            working[Key::angleX] += working[Key::torsoTurn] * self.stage.head_rides_body() as f32;
-            self.stage.envelope().project(&mut working);
+            let working = compose(&self.driver, self.stage.head_rides_body(), self.stage.envelope());
             respond(&mut self.response, &mut self.current, &working, h, 1.0);
             let mut carried = self.current.clone();
             self.inertia.step(&mut carried, h, self.stage.leans());
