@@ -279,10 +279,11 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
 - What is set is where she goes, as with the web player's `set`: each frame the core composes it as the player's own
   driving does (her head turns with her torso, everything is kept within what her outfit lets her do), eases her
   there at the player's rates, and lets her head and body follow with their weight (but for `cry-mouth` and
-  `sticker-mouth`). A host sets targets; it does
-  not ease them itself. The core plays no blinks, sway or speech of its own: `autoBlink`, `idleSway`,
-  `followPointer` and `thinking` are the host's to play by setting numbers (Godot's plugin plays a blink and a
-  sway). `talking` and `singing` only let her breath lift her body, as `torsoBreath` does; her mouth is its numbers.
+  `sticker-mouth`). A host sets targets; it does not ease them itself. The core plays no blinks, sway or speech of
+  its own: `autoBlink`, `idleSway`, `followPointer` and `thinking` are the host's to play, a sway by setting numbers
+  and a blink with `set_blink(left, right)`, which is laid over her eased lids as the player lays its own (Godot's
+  plugin plays both). `talking` and `singing` only let her breath lift her body, as `torsoBreath` does; her mouth is
+  its numbers.
 - `Layout` does not change while the package is the same: the canvas size, the atlas (RGBA, premultiplied, gamma
   space, top row first), each vertex's UV, the triangles, and per layer its name, role, side, vertices and
   triangles (take the vertices a range of triangles uses from its indices: her neck under a collar draws through

@@ -291,3 +291,28 @@ fn what_is_set_is_composed_her_head_turning_with_her_torso_within_her_envelope()
     assert!(composed[Key::angleY] < 1.0);
     assert_eq!(composed, projected);
 }
+
+#[test]
+fn a_blink_shuts_her_eyes_at_once_where_a_lid_set_eases() {
+    let (mut blinked, mut lidded, mut open) = (test_figure(), test_figure(), test_figure());
+    for core in [&mut blinked, &mut lidded, &mut open] {
+        core.step(1.0 / 60.0);
+    }
+    blinked.set_blink(0.0, 0.0);
+    assert!(lidded.set("lidL", 0.0) && lidded.set("lidR", 0.0));
+    let (b, l, o) = (blinked.step(1.0 / 60.0), lidded.step(1.0 / 60.0), open.step(1.0 / 60.0));
+    let closed = blinked.layout().layers.iter().position(|l| l.name == "eye-close-L").unwrap();
+    // How much of her left closed eye shows.
+    let shut = |f: &Frame| {
+        let i = closed;
+        f.draws.iter().find(|d| d.layer == i && d.kind == DrawKind::Own).map_or(0.0, |d| d.opacity)
+    };
+    // Blinked, her closed eye shows wholly in the first frame; a lid set is a frame's easing of the way there.
+    assert!(shut(&b) > 0.99, "{}", shut(&b));
+    assert!(shut(&l) < 0.5, "{}", shut(&l));
+    assert_eq!(shut(&o), 0.0);
+    // Let go, she opens again, and the lid set is untouched by it.
+    blinked.set_blink(1.0, 1.0);
+    assert_eq!(shut(&blinked.step(1.0 / 60.0)), 0.0);
+    assert_eq!(blinked.get("lidL"), Some(1.0));
+}

@@ -411,6 +411,8 @@ pub struct FigureCore {
     t: f64,
     mouth_revision: Option<u64>,
     switches: Switches,
+    /// How far a blink the host plays lets her eyes open, left and right (1 open): over her eased lids.
+    blink: [f32; 2],
     inertia: Inertia,
 }
 
@@ -521,6 +523,7 @@ impl FigureCore {
             layout,
             driver: Driver::default(),
             current: Driver::default(),
+            blink: [1.0, 1.0],
             response: PoseResponse::default(),
             t: 0.0,
             mouth_revision: None,
@@ -580,6 +583,14 @@ impl FigureCore {
         true
     }
 
+    /// A blink the host plays: how far each eye is let open now, left and right, 0 shut to 1 (no blink). It is laid
+    /// over her lids as they are eased, as the TypeScript player lays its own blinks, so a quick blink shuts them
+    /// fully and shows her ordinary closed eyes; a lid set with `set("lidL", …)` is a held expression and eases.
+    pub fn set_blink(&mut self, left: f32, right: f32) {
+        let open = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
+        self.blink = [open(left), open(right)];
+    }
+
     /// Moves her on by `dt` seconds and computes the frame, as the TypeScript player does for a driver set on it
     /// (`FigurePlayer.set`, `BasicDriving`), but for its crying mouth and its silly face's closing of her own mouth
     /// (`cry-mouth`, `sticker-mouth` in `docs/engine-support.json`). Its clock: at least a millisecond, at most a
@@ -598,6 +609,10 @@ impl FigureCore {
             let working = compose(&self.driver, self.stage.head_rides_body(), self.stage.envelope());
             respond(&mut self.response, &mut self.current, &working, h, 1.0);
             let mut carried = self.current.clone();
+            // A blink is laid over her lids after they are eased, not eased itself (`stepAnime25DBlink`): it shuts
+            // them as fast as it is played, and her closed eyes stay her ordinary ones (they follow `working`).
+            carried[Key::eyeOpenL] *= self.blink[0];
+            carried[Key::eyeOpenR] *= self.blink[1];
             self.inertia.step(&mut carried, h, self.stage.leans());
             let mut frame = StageFrame::new(self.t, h, &carried);
             // Her posture follows her driver before its weight; her closed eyes, what it is going to.
