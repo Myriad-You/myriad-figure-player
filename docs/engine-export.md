@@ -140,13 +140,14 @@ is one tick of `1 / fps` seconds) and seeds what is left to chance, so the same 
 on the same browser and GPU. A frame the same as one already made (a held pose) is written once and named again.
 
 Each clip starts from rest: the driver back at every rest, nothing moving her on her own (no idle sway, hair wind or
-blinks), held still at mid-breath, then run 1.5 s unrecorded so her hair and chest settle. Then the driver is asked for
+blinks), held still at mid-breath, then run 1.5 s unrecorded so her hair and chest settle (4 s after a clip that
+breathed, as the breath fades out over about 3). Then the driver is asked for
 the clip's values, and she eases there as she does for any host, while frames are taken. So every clip but `idle`
 begins at the same pose, and a game can cut from one clip's first frame to another's.
 
 | Clip | Loops | Seconds | What drives it |
 |---|---|---|---|
-| `idle` | yes | 3.4 | breathing only: one whole breath, recorded from a whole breath on, so its last frame leads into its first |
+| `idle` | yes | 3.4 | breathing only: whole breaths, as many (up to 10) as make a whole number of frames, so its last frame leads into its first: one at 30 or 60 fps, five at 12 or 24 |
 | `blink` | no | 0.5 | one blink |
 | `mouth-a`, `-i`, `-u`, `-e`, `-o` | no | 0.4 | the mouth opening to each vowel's shape (`jaw`, `mouthWide`, `mouthRound`), held at its end |
 | `smile`, `angry`, `sad`, `surprised`, `blush` | no | 0.8 | an expression (`eyeSmile`, `lipCurve`, `anger`, `browLift`, `eyeWide`, `accentBlush`, …), held at its end |
@@ -164,10 +165,12 @@ pnpm record-frames <package dir> <out dir> [--width W] [--height H] [--fps N] [-
 ```
 
 It writes `index.json` and the frames into the new `<out dir>`, ready for `myriad-figure-export --frames <out dir>`.
-Frames default to 768 pixels wide at the canvas's aspect, 30 fps. `--software` draws with SwiftShader, on a machine
-without a GPU (CI does). `--check` fails if a frame is all but empty or a clip never moves off the rest pose. The
-whole set of the test figure (`src/fixtures/test-figure/`, drawn from shapes by `scripts/test-figure.ts` so CI has a
-package without anyone's artwork) is 466 frames.
+Frames default to the package's canvas, scaled down to 768 pixels wide where it is wider, at 30 fps. The figure is
+fitted inside the frame and centred; the player draws it at most twice its canvas's size, so in a frame larger than
+that it stays that size. `--software` draws with SwiftShader, on a machine without a GPU (CI does). `--check` fails if
+a frame is all but empty or a clip never moves within itself. The test figure (`src/fixtures/test-figure/`, drawn from
+shapes by `scripts/test-figure.ts` so CI has a package without anyone's artwork) makes 466 frames at 30 fps, fewer
+files: a held pose is written once.
 
 ## 5. License
 

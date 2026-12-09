@@ -4,7 +4,7 @@
 //
 // <package dir> holds manifest.json and atlas.png; <out dir> (new) gets index.json and each clip's frames, ready for
 // `myriad-figure-export --frames <out dir>`. --software draws with SwiftShader (no GPU, as on CI). --check fails when a
-// frame is empty or a clip never moves off the idle's first frame. Chromium comes from `pnpm exec playwright install
+// frame is all but empty or a clip never moves. Chromium comes from `pnpm exec playwright install
 // chromium`.
 
 import type { FigureFramesIndex } from '../src/anime25drig/frameRecorder'
@@ -96,21 +96,21 @@ function differing(a: Uint8Array, b: Uint8Array): number {
   return n
 }
 
-/** Each frame has the figure in it, and each clip but idle moves off idle's first frame somewhere. */
+/** Each frame has the figure in it, and each clip moves: some frame of it differs from its first. */
 function check(index: FigureFramesIndex, dir: string): string[] {
   const problems: string[] = []
   const read = (path: string) => pixelsOf(readFileSync(join(dir, path))).rgba
-  const rest = read(index.clips.find(c => c.name === 'idle')?.frames[0] ?? index.clips[0]!.frames[0]!)
   for (const clip of index.clips) {
-    let moved = clip.name === 'idle'
+    const first = read(clip.frames[0]!)
+    let moved = false
     for (const path of new Set(clip.frames)) {
       const rgba = read(path)
       let covered = 0
       for (let i = 3; i < rgba.length; i += 4) covered += rgba[i]! > 0 ? 1 : 0
       if (covered < rgba.length / 4 / 50) problems.push(`${path} is all but empty (${covered} pixels drawn)`)
-      if (differing(rgba, rest) > 20) moved = true
+      if (differing(rgba, first) > 20) moved = true
     }
-    if (!moved) problems.push(`${clip.name} never moves off the rest pose`)
+    if (!moved) problems.push(`${clip.name} never moves`)
     console.log(`${clip.name}: ${clip.frames.length} frames, ${new Set(clip.frames).size} files${moved ? '' : ' (still)'}`)
   }
   return problems
@@ -128,8 +128,12 @@ async function main(): Promise<void> {
     // SwiftShader is WebGL2 on the CPU: slow, but on any machine; Chromium only falls back to it when told it may.
     args: args.software ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-unsafe-swiftshader'],
   })
-  // Written beside the out dir, moved into place when whole.
+  // Written beside the out dir, moved into place when whole; gone again if stopped.
   const partial = `${args.out}.partial-${process.pid}`
+  process.once('SIGINT', () => {
+    rmSync(partial, { recursive: true, force: true })
+    process.exit(130)
+  })
   try {
     const page = await browser.newPage()
     page.on('console', message => message.type() === 'error' && console.error(`page: ${message.text()}`))

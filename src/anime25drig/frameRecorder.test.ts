@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { inflateSync } from 'node:zlib'
 import { makeTestFigure } from '../../scripts/test-figure'
 import { DRIVER_LIMITS } from './driver'
-import { encodeRgbaPng, straightFromReadPixels } from './framePng'
+import { encodeRgbaPng, sha256Hex, straightFromReadPixels } from './framePng'
 import { checkFrameClips, FIGURE_FRAME_CLIPS, frameCount } from './frameRecorder'
 import { isAnime25DPlayback } from './types'
 
@@ -74,7 +75,6 @@ test('every PNG chunk carries its CRC', async () => {
 
 test('the clips are named as folders, once each, and drive only what the driver has, within its ranges', () => {
   checkFrameClips(FIGURE_FRAME_CLIPS, 30)
-  assert.equal(FIGURE_FRAME_CLIPS[0]!.name, 'idle', 'idle first: it starts the stage clock at a whole breath')
   const names = FIGURE_FRAME_CLIPS.map(c => c.name)
   for (const needed of ['idle', 'blink', 'mouth-a', 'mouth-i', 'mouth-u', 'mouth-e', 'mouth-o', 'smile', 'angry', 'sad', 'surprised']) assert.ok(names.includes(needed), needed)
   assert.equal(names.filter(n => n.startsWith('look-')).length, 8)
@@ -84,12 +84,17 @@ test('the clips are named as folders, once each, and drive only what the driver 
       assert.ok(range && value >= range[0] && value <= range[1], `${clip.name} ${field} ${value}`)
     }
   }
-  // The idle loop is one whole breath at 30 and 60 fps, so it comes round.
-  for (const fps of [30, 60]) assert.equal(frameCount(FIGURE_FRAME_CLIPS[0]!, fps), 3.4 * fps)
+  // The idle loop is whole breaths, a whole number of frames, so it comes round: one at 30 and 60 fps, five at 12 and 24.
+  const idle = FIGURE_FRAME_CLIPS.find(c => c.name === 'idle')!
+  for (const [fps, frames] of [[30, 102], [60, 204], [12, 204], [24, 408], [25, 85]]) assert.equal(frameCount(idle, fps), frames, `${fps} fps`)
+  // A held clip is its seconds, rounded.
+  assert.equal(frameCount({ name: 'a', loop: false, seconds: 3.4, set: {} }, 12), 41)
   assert.throws(() => checkFrameClips([{ name: 'Idle', loop: true, seconds: 1, set: {} }], 30), /lower-case/)
   assert.throws(() => checkFrameClips([{ name: 'a', loop: true, seconds: 1, set: {} }, { name: 'a', loop: true, seconds: 1, set: {} }], 30), /two clips/)
   assert.throws(() => checkFrameClips([{ name: 'a', loop: true, seconds: 0, set: {} }], 30), /runs 0 s/)
   assert.throws(() => checkFrameClips([], 0), /fps 0/)
+  assert.throws(() => checkFrameClips([{ name: 'aux', loop: false, seconds: 1, set: {} }], 30), /device/)
+  assert.throws(() => checkFrameClips(Array.from({ length: 40 }, (_, i) => ({ name: `c${i}`, loop: false, seconds: 60, set: {} })), 30), /more than a bundle carries/)
   assert.equal(frameCount({ name: 'a', loop: false, seconds: 0.001, set: {} }, 30), 1)
 })
 
@@ -103,4 +108,11 @@ test('the test figure is the package scripts/test-figure.ts makes, and one this 
   const fresh = pngRows(made.atlas)
   assert.deepEqual([stored.width, stored.height, stored.header], [fresh.width, fresh.height, fresh.header])
   assert.ok(Buffer.from(stored.rows).equals(Buffer.from(fresh.rows)))
+})
+
+test('a frame is known again by its SHA-256', () => {
+  for (const length of [0, 1, 55, 56, 63, 64, 65, 1000, 70_001]) {
+    const bytes = Uint8Array.from({ length }, (_, i) => (i * 31 + 7) & 0xFF)
+    assert.equal(sha256Hex(bytes), createHash('sha256').update(bytes).digest('hex'), `${length} bytes`)
+  }
 })
