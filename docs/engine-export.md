@@ -143,7 +143,9 @@ Each clip starts from rest: the driver back at every rest, nothing moving her on
 blinks), held still at mid-breath, then run 1.5 s unrecorded so her hair and chest settle (4 s after a clip that
 breathed, as the breath fades out over about 3). Then the driver is asked for
 the clip's values, and she eases there as she does for any host, while frames are taken. So every clip but `idle`
-begins at the same pose, and a game can cut from one clip's first frame to another's.
+begins at the same pose, and a game can cut from one clip's first frame to another's. (A blink's left and right lids
+close a moment apart by the player's clock, so `blink` recorded alone and `blink` recorded after other clips can
+differ in the eyes by a few pixels; the same clips with the same options make the same frames.)
 
 | Clip | Loops | Seconds | What drives it |
 |---|---|---|---|
@@ -169,8 +171,8 @@ Frames default to the package's canvas, scaled down to 768 pixels wide where it 
 fitted inside the frame and centred; the player draws it at most twice its canvas's size, so in a frame larger than
 that it stays that size. `--software` draws with SwiftShader, on a machine without a GPU (CI does). `--check` fails if
 a frame is all but empty or a clip never moves within itself. The test figure (`src/fixtures/test-figure/`, drawn from
-shapes by `scripts/test-figure.ts` so CI has a package without anyone's artwork) makes 466 frames at 30 fps, fewer
-files: a held pose is written once.
+shapes by `scripts/test-figure.ts` so CI has a package without anyone's artwork) makes 489 frames at 30 fps; a held
+pose is written once, so there are fewer files.
 
 ## 5. License
 

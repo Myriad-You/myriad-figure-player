@@ -214,6 +214,9 @@ export async function recordFigureFrames(
     // The figure fitted inside the frame: a drawing buffer of the package's canvas at that scale (its size rounded
     // as the stage rounds it, so a little smaller when it would round over), laid centred into the frame.
     let scale = Math.min(width / source.width, height / source.height, 2)
+    const [cssWidth, cssHeight] = surfaceFor(source.width, source.height, scale)
+    // The stage keeps its size when asked for less than a pixel: say so, not that it drew too much.
+    if (cssWidth < 1 || cssHeight < 1) throw new RangeError(`a ${width} × ${height} frame is too small for a ${source.width} × ${source.height} figure: it would be drawn under a pixel across`)
     for (let tries = 0; ; tries++) {
       player.resize(...surfaceFor(source.width, source.height, scale))
       if ((canvas.width <= width && canvas.height <= height) || tries === 20) break
