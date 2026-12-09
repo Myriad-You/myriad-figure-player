@@ -348,6 +348,17 @@ fn her_torso_follows_a_share_of_her_head_across_its_cylinder() {
 }
 
 #[test]
+fn not_breathing_she_holds_at_mid_breath() {
+    // bodyFrames.ts: `breath = 0.5 + residual · weight`, `breathHead = 0.5 + 0.5 sin(…) · weight`.
+    for t in [0.0, 0.7, 1.9, 3.1] {
+        assert_eq!(crate::face::breath(t, 0.0), (1.0, 0.8));
+        let (body, head) = crate::face::breath(t, 1.0);
+        let phase = t * std::f64::consts::PI * 2.0 / 3.4;
+        assert!((body as f64 - 2.0 * (0.5 + 0.5 * phase.sin())).abs() < 1e-6 && (head as f64 - 1.6 * (0.5 + 0.5 * (phase - 0.6).sin())).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn her_chest_moves_after_her_head_and_her_top_rises_with_her_breath() {
     use crate::chest::Chest;
     use crate::torso::offset;
@@ -362,14 +373,14 @@ fn her_chest_moves_after_her_head_and_her_top_rises_with_her_breath() {
                          "visibleScale": 0.44, "motionScale": 0.616, "frequencyScale": 1.012, "supportScale": 0.61, "garmentMotionScale": 0.46, "confidence": 0.66});
     let mut c = chest(profile.clone()).unwrap();
     let mut d = Driver::default();
-    let still = c.step(&d, 0.0, 1.0 / 60.0);
+    let still = c.step(&d, 0.0, 1.0 / 60.0, 1.0);
     assert_eq!(still.offset[0], 0.0);
     // A sudden turn leaves the chest behind a moment; held, it settles ahead of what the top carries.
     d[Key::angleX] = 1.0;
-    let first = c.step(&d, 1.0 / 60.0, 1.0 / 60.0);
+    let first = c.step(&d, 1.0 / 60.0, 1.0 / 60.0, 1.0);
     let mut held = first;
     for i in 2..120 {
-        held = c.step(&d, i as f64 / 60.0, 1.0 / 60.0);
+        held = c.step(&d, i as f64 / 60.0, 1.0 / 60.0, 1.0);
     }
     assert!(first.offset[0] < held.offset[0] && held.offset[0] > 0.5, "{first:?} {held:?}");
     // The two lobes take it most, the middle less; below the chest nothing.
@@ -413,10 +424,10 @@ fn her_chest_is_set_where_it_hangs_by_her_first_frame_with_time_in_it() {
     // timed, frame, it starts there, not lagging behind from where she was.
     let (mut untimed, mut fresh) = (Chest::new(&playback).unwrap(), Chest::new(&playback).unwrap());
     let mut d = Driver::default();
-    untimed.step(&d, 0.0, 0.0);
+    untimed.step(&d, 0.0, 0.0, 1.0);
     d[Key::angleX] = 1.0;
-    let after = untimed.step(&d, 1.0 / 60.0, 1.0 / 60.0);
-    assert_eq!(after.offset, fresh.step(&d, 1.0 / 60.0, 1.0 / 60.0).offset);
+    let after = untimed.step(&d, 1.0 / 60.0, 1.0 / 60.0, 1.0);
+    assert_eq!(after.offset, fresh.step(&d, 1.0 / 60.0, 1.0 / 60.0, 1.0).offset);
 }
 #[test]
 fn standing_her_legs_turn_from_their_soles_on_the_torsos_cylinder_not_by_their_keys() {

@@ -32,6 +32,11 @@ public struct RigPhysicalMotion: Sendable {
     public private(set) var chestTarget = SIMD2<Double>.zero, chestSpringTarget = SIMD2<Double>.zero, chestParentTarget = SIMD2<Double>.zero
     public private(set) var dynamics: RigChestPhysics.Dynamics, field: RigChestPhysics.SpatialField, geometry: RigChestPhysics.MotionGeometry
     public private(set) var jawTravel: Double
+    /// bodyFrames.ts `breathWeight`: how much of the breath comes through, 1 while `breathing` is on, easing to 0
+    /// (mid-breath) while it is off; nil until the first step, which takes it as the driver has it.
+    public private(set) var breathWeight: Double?
+    /// How fast the breath eases out and back in (per second), and where it counts as there (`BREATH_EASE_RATE`).
+    static let breathEaseRate = 3.0, breathSettled = 1e-4
     public init(configuration: Configuration, frame: inout RigSecondaryDeformation.Frame, layers: [RigSoftBodyMotion.Layer]) throws {
         try Self.validate(configuration)
         self.configuration = configuration; softBody = try .init()
@@ -63,10 +68,16 @@ public struct RigPhysicalMotion: Sendable {
     public mutating func step(_ input: Input, elapsed: Double, frame: inout RigSecondaryDeformation.Frame,
                               hair: inout [RigHairMotion], layers: [RigSoftBodyMotion.Layer]) throws {
         let e = input.driver, c = configuration
+        // stepPosture: the breath eases toward `breathing` before anything reads it.
+        let wanted = e.breathing ? 1.0 : 0.0
+        if let w = breathWeight, w != wanted {
+            let eased = w + (wanted - w) * (1 - exp(-Self.breathEaseRate * elapsed))
+            breathWeight = abs(eased - wanted) < Self.breathSettled ? wanted : eased
+        } else if breathWeight == nil { breathWeight = wanted }
         jaw.step(target: RigJawMotion.target(e.jawMotionInput,emphasis: input.jawEmphasis),elapsed: elapsed)
         if c.chestProfile.enabled {
             chestTarget = RigChestPhysics.motionTarget(e.chestMotionInput,faceScale: c.faceScale)
-            chestTarget.y += RigChestPhysics.breathTargetY(residual: RigChestPhysics.breathResidual(input.time),faceScale: c.faceScale,motionScale: dynamics.breathMotionScale)
+            chestTarget.y += RigChestPhysics.breathTargetY(residual: RigChestPhysics.breathResidual(input.time) * breath(e),faceScale: c.faceScale,motionScale: dynamics.breathMotionScale)
             chestSpringTarget.x = chestTarget.x
             chestSpringTarget.y = chestTarget.y + RigChestPhysics.bodyExcitationY(body: e.body,faceScale: c.faceScale,scale: dynamics.bodyExcitationScale)
             chestParentTarget = RigChestPhysics.topwearMotion(e.chestMotionInput,geometry: geometry)
@@ -95,14 +106,16 @@ public struct RigPhysicalMotion: Sendable {
         frame.chestOffsetX = (chestTarget.x - chestParentTarget.x) * follow + chest.offsetX * response * dynamics.inertiaGain
         frame.chestOffsetY = (chestTarget.y - chestParentTarget.y) * follow + chest.offsetY * response * dynamics.inertiaGain
         frame.chestStretch = e.phys ? RigJellyVolume.chestStretch(lagY: chest.offsetY * response * dynamics.inertiaGain,radiusY: p.radiusY) * dynamics.volumeScale : 0
-        frame.chestVolumeScale = 1 + RigChestPhysics.breathResidual(input.time) * dynamics.breathVolumeScale
+        frame.chestVolumeScale = 1 + RigChestPhysics.breathResidual(input.time) * breath(e) * dynamics.breathVolumeScale
         return .init(jawDrop: jaw.value * jawTravel,jawOpen: max(0,jaw.value))
     }
     private func preparePrimary(_ input: Input, frame: inout RigSecondaryDeformation.Frame) {
         frame.bodyLift = input.bodyPosture.field(faceHeight: configuration.face.y1 - configuration.face.y0,centerX: configuration.neckPivot.x,
             neckBottom: frame.neckBottom,bodyPivotY: configuration.bodyPivot.y,torsoEnabled: frame.torsoProfile.enabled,radiusZ: frame.torsoProfile.radiusZ,directedLift: input.driver.bodyLift,directedPitch: input.driver.bodyPitch,liftShare: input.directedAuthority[.bodyLift] ?? 0,pitchShare: input.directedAuthority[.bodyPitch] ?? 0)
-        RigPrimaryMotion.prepare(&frame,driver: input.driver,time: input.time,shellActivation: input.shellActivation,torsoRotation: input.torsoRotation,stylized: input.stylized,stylizedHeadShare: input.stylizedHeadShare)
+        RigPrimaryMotion.prepare(&frame,driver: input.driver,time: input.time,shellActivation: input.shellActivation,torsoRotation: input.torsoRotation,stylized: input.stylized,stylizedHeadShare: input.stylizedHeadShare,breathWeight: breath(input.driver))
     }
+    /// The breath's weight now; before the first step, as the driver has it.
+    public func breath(_ e: RigDriver) -> Double { breathWeight ?? (e.breathing ? 1 : 0) }
     private static func geometry(_ c: Configuration) -> RigChestPhysics.MotionGeometry {
         .init(faceScale: c.faceScale,faceCenterY: c.face.cy,neckX: c.neckPivot.x,neckY: c.neckPivot.y,centerX: c.chestProfile.centerX,centerY: c.chestProfile.centerY,depth: c.topwearDepth)
     }

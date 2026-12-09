@@ -65,6 +65,9 @@ public struct RigDriver: Codable, Sendable {
     public var eyeScaleR: Double = 1
     public var mouthScale: Double = 1
     public var idle: Bool = true
+    /// driver.ts `breathing`: the stage's breath, one every 3.4 s. Off, her head and body ease to mid-breath and stay
+    /// there (one made with it off starts there), her chest holds, and `idle`, `talk` and `singing` lift nothing.
+    public var breathing: Bool = true
     public var blink: Bool = true
     public var rand: Bool = true
     public var thinking: Bool = false
@@ -91,6 +94,7 @@ public struct RigDriver: Codable, Sendable {
         rand = try c.decode(Bool.self,forKey: Name("rand")); thinking = try c.decode(Bool.self,forKey: Name("thinking"))
         singing = try c.decode(Bool.self,forKey: Name("singing")); talk = try c.decode(Bool.self,forKey: Name("talk"))
         mouse = try c.decode(Bool.self,forKey: Name("mouse")); phys = try c.decode(Bool.self,forKey: Name("phys"))
+        breathing = try c.decodeIfPresent(Bool.self,forKey: Name("breathing")) ?? true
     }
     public static var workbench: Self { var d = Self(); d.idle = false; d.rand = false; d.talk = false; return d }
     public enum Key: String, CaseIterable, Codable, Sendable {

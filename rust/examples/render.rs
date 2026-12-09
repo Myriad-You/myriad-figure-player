@@ -1,7 +1,7 @@
 //! Draws a package off screen to a PNG, for setting a frame beside the TypeScript player's:
 //! `cargo run --release --example render -- <package dir> '<driver JSON>' <seconds> <width> <height> <out.png>`.
 //! The package directory holds `manifest.json` and `atlas.png`; the driver is the TypeScript driver's fields
-//! (`docs/driver.json` names them), the rest at rest. She is held still (not idle, not breathing) and stepped at
+//! (`docs/driver.json` names them), the rest at rest. She is held still (not idle, not breathing at all) and stepped at
 //! 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA.
 //! A seventh argument lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives
 //! her the light atlas made from her package's atlas (`light::atlas_of`). With `LIGHT_OVER` naming a
@@ -37,6 +37,7 @@ fn main() {
         let mut frame = StageFrame::new(i as f64 / 60.0, 1.0 / 60.0, &d);
         frame.idle = false;
         frame.breathing = false;
+        frame.breath = false;
         pose = Some(stage.step(&rig.playback, &mesh, &frame));
     }
     let pose = pose.unwrap();
