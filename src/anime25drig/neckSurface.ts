@@ -6,6 +6,7 @@ import {
   buildNeckSurfaceContour,
   opaquePixelBounds,
 } from './neckSurfaceContour'
+import { wornSurface } from './wornSurface'
 
 export interface Anime25DNeckSurface {
   neck: Anime25DPlaybackLayer
@@ -34,7 +35,12 @@ export function resolveAnime25DNeckSurface(
   const visibleHeight = bounds.bottom - bounds.top
   const visibleWidth = bounds.right - bounds.left
   const candidates: Anime25DNeckSurface[] = []
-  for (const body of layers.filter((l) => l.role === 'topwear' && !isAnime25DLiningPiece(l.name))) {
+  // A split figure's top is one body, its topmost piece standing for it (readPixels gives the surface's pixels).
+  const surface = wornSurface(layers, 'topwear')
+  const bodies = surface && surface.length > 1
+    ? [surface.at(-1)!]
+    : layers.filter((l) => l.role === 'topwear' && !isAnime25DLiningPiece(l.name))
+  for (const body of bodies) {
     if (
       body.x >= neck.x + neck.w ||
       body.x + body.w <= neck.x ||

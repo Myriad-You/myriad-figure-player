@@ -211,8 +211,9 @@ Versions defined by this document:
 >
 > A reader written today must read 7, 8 and 9.
 >
-> Reading version 9 means drawing its pieces as §5.14.5 says. The reference player of this release validates version 9
-> and draws it as it draws version 8, its pieces not yet as §5.14.5 says; no writer may emit version 9 to it.
+> Reading version 9 means drawing its pieces as §5.14.5 says. The reference player's TypeScript stage of this release
+> does; its Rust and Swift stages validate version 9 and draw it as they draw version 8, its pieces not yet as §5.14.5
+> says, so no writer may emit version 9 to them.
 
 ### 3.2 Unknown versions
 

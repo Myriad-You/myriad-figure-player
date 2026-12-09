@@ -47,6 +47,7 @@ import { drawOrder } from './legOrder'
 import { FigureLighting } from './lightPass'
 import { readAnime25DPlayback } from './packageFormat'
 import { Anime25DFrameCostTelemetry, createAnime25DFrameWork } from './performanceTelemetry'
+import { playPieces } from './piecePlay'
 import { describeAnime25DPlayback } from './playerDebug'
 import { inspectAnime25DFrame } from './playerInspection'
 import { releaseCompiledGpu, touchLayersFor } from './playerPackage'
@@ -164,7 +165,7 @@ export class Anime25DStage<Measured = unknown> {
     private readonly driving: Anime25DDriving<Measured>,
     shared: Anime25DStageShared,
   ) {
-    const held = readAnime25DPlayback(playback)
+    const held = playPieces(readAnime25DPlayback(playback))
     this.current = shared.current
     this.irisRebound = shared.irisRebound
     this.closedEyes = shared.closedEyes
@@ -229,7 +230,7 @@ export class Anime25DStage<Measured = unknown> {
     rigManifest: MeropeRigManifest | undefined,
     atlasUrl: string,
   ): Promise<void> {
-    const held = readAnime25DPlayback(playback)
+    const held = playPieces(readAnime25DPlayback(playback))
     this.atlasAbort?.abort()
     const atlasAbort = new AbortController()
     const { signal } = atlasAbort

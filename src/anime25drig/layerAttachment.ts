@@ -254,6 +254,7 @@ export function bindAnime25DLayerAttachment(
   chestWeights: ChestWeightField | null,
   canvasWidth: number,
   readPixels?: ReadAttachmentPixels,
+  surfaceAliases?: ReadonlyMap<Anime25DPlaybackLayer, readonly Anime25DPlaybackLayer[]>,
 ): Anime25DLayerAttachment | null {
   if (!isAnime25DRigidAttachment(source)) return null
   // A piece cut out of a layer (partSplit) hangs from that layer, whatever its role.
@@ -275,8 +276,13 @@ export function bindAnime25DLayerAttachment(
   // piece cut out of a layer hangs from that layer whatever the layer is worn on. A host is the package's layer it is
   // drawn for, whatever halves or pieces the player draws it as.
   const mount = cutHost ? null : layerMount(source)
+  const matchesMount = (layer: Anime25DPlaybackLayer): boolean =>
+    layer !== source && mount!.holds({ ...layer, name: packageLayerOf(layer).name })
   const holding = mount
-    ? hosts.filter((candidate) => candidate.source !== source && mount.holds({ ...candidate.source, name: packageLayerOf(candidate.source).name }))
+    ? hosts.filter((candidate) =>
+        matchesMount(candidate.source)
+        || (surfaceAliases?.get(candidate.source)?.some(matchesMount) ?? false),
+      )
     : []
   // A body part's first role that is drawn (a waist: the skirt, else the top); a piece's layers, whatever their roles.
   const first = mount?.roles?.find((role) => holding.some((candidate) => candidate.source.role === role))
