@@ -29,6 +29,9 @@ pub enum EditError {
     Record(String),
     /// The record was made on another portrait (`basis`): it no longer applies and is not replayed.
     Basis,
+    /// The package was itself made by a record (it carries `editRecord`): a record is applied to the package it was
+    /// made on, `editBase`, as a whole.
+    Edited,
 }
 
 impl std::fmt::Display for EditError {
@@ -38,6 +41,7 @@ impl std::fmt::Display for EditError {
             EditError::Atlas(message) => write!(f, "atlas: {message}"),
             EditError::Record(message) => write!(f, "record: {message}"),
             EditError::Basis => write!(f, "the record was made on another portrait"),
+            EditError::Edited => write!(f, "the package was made by a record; apply records to its base"),
         }
     }
 }
@@ -83,9 +87,14 @@ pub struct Edited {
     pub outcomes: Vec<Outcome>,
 }
 
-/// Applies `record` to the package (`manifest`, the manifest's JSON with the playback inside; `atlas`, its PNG).
-pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord) -> Result<Edited, EditError> {
+/// Applies `record` to the package (`manifest`, the manifest's JSON with the playback inside; `atlas`, its PNG), whose
+/// id (docs/format.md §1.3) is `base`. The record is the whole of what was changed since the figure was built, not
+/// what was added since it was last saved: the result carries it (`editRecord`) and `base` (`editBase`).
+pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord, base: &str) -> Result<Edited, EditError> {
     record::check(record).map_err(EditError::Record)?;
+    if base.len() != 64 || !base.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
+        return Err(EditError::Record("base must be a package id: 64 lowercase hex digits".into()));
+    }
     let mut manifest: Value = serde_json::from_slice(manifest).map_err(|error| EditError::Manifest(error.to_string()))?;
     let source = manifest.get("sourceMasterAssetId").and_then(Value::as_str);
     if source != Some(record.basis.source_master_asset_id.as_str()) {
@@ -103,6 +112,9 @@ pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord) -> Result<Edite
     if layer_count.is_none_or(|count| count == 0) || !all_records {
         return Err(EditError::Manifest("anime25dPlayback.layers must be layers with names".into()));
     }
+    if playback.contains_key("editRecord") || playback.contains_key("editBase") {
+        return Err(EditError::Edited);
+    }
     let mut pixels: Option<atlas::Atlas> = None;
     let mut touched = false;
     let mut outcomes = Vec::with_capacity(record.steps.len());
@@ -119,6 +131,13 @@ pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord) -> Result<Edite
             Step::Motion { target, motion } => set_motion(playback, target, motion.as_ref()),
         };
         outcomes.push(outcome);
+    }
+    // What it was made with, for an editor to show and change, and for the figure built again to be made the same.
+    // A record with no step leaves the package as it was.
+    if !record.steps.is_empty() {
+        let carried = serde_json::to_value(record).map_err(|error| EditError::Record(error.to_string()))?;
+        playback.insert("editRecord".into(), carried);
+        playback.insert("editBase".into(), Value::String(base.into()));
     }
     let manifest = serde_json::to_vec(&sorted(manifest)).map_err(|error| EditError::Manifest(error.to_string()))?;
     let atlas = pixels.filter(|_| touched).map(|pixels| atlas::write(&pixels)).transpose().map_err(EditError::Atlas)?;

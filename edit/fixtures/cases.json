@@ -4,7 +4,7 @@
     {
       "expect": {
         "atlas": null,
-        "manifest": "7b11a907b2448e0239a44bb06407d21d34bdc99542a35b4d04700f34d031e980",
+        "manifest": "0757be171699a06388607c7676831ed1955301b24628ad498dec31d3a8ab20d4",
         "outcomes": [
           {
             "status": "done"
@@ -28,7 +28,7 @@
     {
       "expect": {
         "atlas": null,
-        "manifest": "56d7f9a03e1b728dc61c4b4b8d3714839b0de34d6365eaf4c905df78f94efdae",
+        "manifest": "e38a6d85f68d402398c01f5899830effc87562f2ee87cc61f2bd9d01c8e91705",
         "outcomes": [
           {
             "status": "done"
@@ -52,7 +52,7 @@
     {
       "expect": {
         "atlas": "1803f2d3358157de0a11e6d78c44e38b78a8e58c58b293e771a637dd55ae7c13",
-        "manifest": "1df72b08530b681cc6fa2e145332101d2a2941972c622b21f022970b276ed021",
+        "manifest": "f1b7692fa1af81a823adb01d65667c5d44147e281b3040dff97986c7c5bd09cd",
         "outcomes": [
           {
             "status": "done"
@@ -79,7 +79,7 @@
     {
       "expect": {
         "atlas": "28a79a3381389bbb84433afb7e58d512825a08a7e0be0eb00e6bc369d6bcb08c",
-        "manifest": "1df72b08530b681cc6fa2e145332101d2a2941972c622b21f022970b276ed021",
+        "manifest": "0014b55b38f871f8bbb8fe568fe7fd4b58462daab4010618f1f03cad1047bc50",
         "outcomes": [
           {
             "status": "done"
@@ -116,7 +116,7 @@
     {
       "expect": {
         "atlas": null,
-        "manifest": "1df72b08530b681cc6fa2e145332101d2a2941972c622b21f022970b276ed021",
+        "manifest": "b43fb616e1b8c906a54a80e62813aba0e7375f8c0fe488e0f616bce0d0dea3e5",
         "outcomes": [
           {
             "reason": "not-editable",
@@ -170,7 +170,7 @@
     {
       "expect": {
         "atlas": null,
-        "manifest": "92fa319d2ce19b4eeff8f6b4bd8ca144fba765a219b97b6b9304f58428e180c8",
+        "manifest": "feb3621e190035eecef7a56dbb401d0f378bf341e4474c6a8e1112b148df4b87",
         "outcomes": [
           {
             "status": "done"
@@ -229,7 +229,7 @@
     {
       "expect": {
         "atlas": "80c66331fac6a623ee3104ca212864d2ccf708aef1399d195986e2ae52f5e655",
-        "manifest": "696947e1d2cc2a4386ab15afe6f4102e9f2c64c4b2ef61bdd9bdfbf9fe00cfc3",
+        "manifest": "74e80f662d0011a7b9be9e7caeecd4fa2847f52bab78b80139504e802f5339d8",
         "outcomes": [
           {
             "status": "done"

@@ -375,6 +375,8 @@ Both versions hold the same content besides their identity. The only exception i
 | `enhancement` | record | no | §5.9 |
 | `partProfile` | record | no | §5.10 |
 | `figureStance` | string | no | §5.11 |
+| `editRecord` | record | no | §5.13 |
+| `editBase` | string | no | §5.13 |
 
 Package-wide limits that span several blocks are collected in §5.12.
 
@@ -1091,6 +1093,13 @@ import tool's bounds: a document at most 4096 a side, and layers no larger than 
 layers relative to the face. It should then check the result with the reference validator (`isAnime25DPlayback`).
 
 ---
+
+### 5.13 `editRecord` and `editBase`
+
+Optional, together; not read by the player, not checked by the validator. Written by the program that applies edit
+records (docs/edit-record.md) to a package it made: `editRecord` is the record it applied, `editBase` the id (§1.3) of
+the package it applied it to. A host building the same portrait's figure again applies `editRecord` to the new
+package; an editor shows the record and saves a changed one onto `editBase`.
 
 ## 6. Pose corrections
 
