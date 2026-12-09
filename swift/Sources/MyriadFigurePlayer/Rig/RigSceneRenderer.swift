@@ -10,6 +10,8 @@ import Metal
     private let noStencil, writeStencil, readStencil: MTLDepthStencilState
     private struct Mesh { let indices: MTLBuffer, count: Int, uvs: [SIMD2<Float>] }
     private let meshes: [Int:Mesh], collarMesh: Mesh?
+    /// A glint on her jewellery (accessoryGlint.ts): the star, premultiplied white, and the square it is drawn on.
+    private let star: MTLTexture, glintIndices: MTLBuffer
     /// createCutTexture (partSplit.ts, 340aaf38e): a cut piece's own pixels, premultiplied, drawn whole (uv 0,0,1,1).
     private let cutTextures: [Int:MTLTexture]
     private var mask: MTLTexture?, stencil: MTLTexture?
@@ -87,6 +89,13 @@ import Metal
             cuts[id] = texture
         }
         cutTextures = cuts
+        let starDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: RigAccessoryGlint.starSize,height: RigAccessoryGlint.starSize,mipmapped: false)
+        starDescriptor.usage = [.shaderRead]; starDescriptor.storageMode = .shared
+        let quad: [UInt16] = [0,1,2,2,1,3]
+        guard let star = device.makeTexture(descriptor: starDescriptor), let glintIndices = device.makeBuffer(bytes: quad,length: quad.count * 2) else { throw FigureError.invalid(String(localized: "rigAsset.error.glintAlloc", defaultValue: "无法分配饰品闪光")) }
+        let starPixels = RigAccessoryGlint.starPixels()
+        starPixels.withUnsafeBytes { star.replace(region: MTLRegionMake2D(0,0,RigAccessoryGlint.starSize,RigAccessoryGlint.starSize),mipmapLevel: 0,withBytes: $0.baseAddress!,bytesPerRow: RigAccessoryGlint.starSize * 4) }
+        self.star = star; self.glintIndices = glintIndices
     }
     /// Takes her package's light atlas (docs/light.md §7): straight RGBA laid out as her atlas, as
     /// `RigFigureLightAtlas.make` makes it; nil lets it go. Without one her light has no surface.
@@ -148,6 +157,14 @@ import Metal
             packed.append(contentsOf: zip(positions,mesh.uvs).map { SIMD4($0.0.x,$0.0.y,$0.1.x,$0.1.y) }); return offset
         }
         for l in frame.layers { offsets[l.id] = try append(l.positions,meshes[l.id]!) }
+        // Each glint's square in its piece's own frame, reading its piece's place in the atlas corner to corner.
+        var glints = [Int:[(offset: Int, glint: RigAccessoryGlint.Draw)]]()
+        let byIDSource = frame.glints.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,$0.entry.source) })
+        for g in frame.glints where meshes[g.layerID] != nil && g.corners.count == 4 && g.corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) {
+            let a = byIDSource[g.layerID]!.atlas, (x, y, w, h) = (Float(a.x),Float(a.y),Float(a.w),Float(a.h))
+            glints[g.layerID,default: []].append((packed.count * MemoryLayout<SIMD4<Float>>.stride,g))
+            packed.append(contentsOf: zip(g.corners,[SIMD2(x,y),SIMD2(x + w,y),SIMD2(x,y + h),SIMD2(x + w,y + h)]).map { SIMD4($0.0.x,$0.0.y,$0.1.x,$0.1.y) })
+        }
         let collarOffset = try frame.collar.flatMap { c in try collarMesh.map { try append(c.deformed,$0) } }
         guard let vertices = device.makeBuffer(bytes: packed,length: packed.count * MemoryLayout<SIMD4<Float>>.stride) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneVerticesUpload", defaultValue: "无法上传场景顶点")) }
         if measure { work.uploadedBytes = Double(packed.count * MemoryLayout<SIMD4<Float>>.stride); work.uploadSubmitMs = now() - uploadStarted }
@@ -186,10 +203,10 @@ import Metal
             e.setViewport(viewport); e.setFragmentTexture(paintAtlas,index: 0); e.setFragmentTexture(maskPass ? paintAtlas : mask,index: 1); e.setFragmentSamplerState(sampler,index: 0)
             return e
         }
-        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil, faceSkin: Bool = false) {
+        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil, faceSkin: Bool = false, glint: (offset: Int, glint: RigAccessoryGlint.Draw)? = nil) {
             let s = g.entry.source, state = states[g.id]!, m = state.transform
             // Her surface has nothing of what has a picture of its own, which her light atlas lacks.
-            if onSurface, !maskPass, frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
+            if onSurface, !maskPass, glint != nil || frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
             var v: [Float] = [m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,Float(canvas.width),Float(canvas.height),0,0,Float(frame.bodyPivot.x),Float(frame.bodyPivot.y),Float(frame.bodyRoll),Float(frame.bodyBendHeight)]
             let lift = frame.bodyLift, pitch = lift?.pitchCoefficients ?? .zero
             v.append(contentsOf: [Float(lift?.centerX ?? 0),Float(lift?.upperY ?? 0),Float(lift?.lowerY ?? 1),Float(lift?.amount ?? 0),Float(pitch.x),Float(pitch.y),Float(pitch.z),0])
@@ -197,18 +214,26 @@ import Metal
             let direction = s.fade == "eyeCry" ? (s.side == "L" ? -1.0 : 1.0) : 0
             // Its own place draws what is left of it once its share seen from behind the face is drawn there (52c0b0c7b).
             var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace)),cut,Float(frame.presentation.frame.mouth.time),aperture ? 0 : Float(direction * frame.presentation.frame.mouth.expression.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : !maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0,maskPass ? 1 : 0]
-            let own = !maskPass && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
-            let cutTexture = maskPass || own != nil || s.renderKind == .iris ? nil : cutTextures[g.id]
-            let uv = own?.uv ?? (cutTexture == nil ? .zero : SIMD4(0,0,1,1))
+            let own = !maskPass && glint == nil && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
+            let cutTexture = maskPass || own != nil || glint != nil || s.renderKind == .iris ? nil : cutTextures[g.id]
+            let uv = glint != nil ? SIMD4(0,0,1,1) : own?.uv ?? (cutTexture == nil ? .zero : SIMD4(0,0,1,1))
             f.append(contentsOf: [Float(uv.x),Float(uv.y),Float(uv.z),Float(uv.w)])
             // bindLayerUniforms: the keyed multiply colour, white without one.
             // No tint on her surface: its texels are not colours.
-            f.append(contentsOf: onSurface ? [1,1,1,1] : [state.multiply.x,state.multiply.y,state.multiply.z,1])
+            // A glint takes its piece's in its own (accessoryGlint.ts present).
+            let multiply = glint?.glint.multiply ?? state.multiply
+            f.append(contentsOf: onSurface ? [1,1,1,1] : [multiply.x,multiply.y,multiply.z,1])
             f.append(contentsOf: [sampling.variant,sampling.bias,0,0])
-            e.setFragmentTexture(cutTexture ?? (own == nil ? paintAtlas : mouthTexture),index: 0)
-            e.setFragmentSamplerState(own == nil && cutTexture == nil ? sampler : mouthSampler,index: 0)
+            e.setFragmentTexture(glint != nil ? star : cutTexture ?? (own == nil ? paintAtlas : mouthTexture),index: 0)
+            e.setFragmentSamplerState(own == nil && cutTexture == nil && glint == nil ? sampler : mouthSampler,index: 0)
             f.append(contentsOf: fade?.contour.bands ?? Array(repeating: 0,count: 32))
             e.setVertexBytes(&v,length: v.count * 4,index: 1); e.setFragmentBytes(&f,length: f.count * 4,index: 0)
+            if let glint {
+                e.setVertexBuffer(vertices,offset: glint.offset,index: 0)
+                e.drawIndexedPrimitives(type: .triangle,indexCount: 6,indexType: .uint16,indexBuffer: glintIndices,indexBufferOffset: 0)
+                if measure && !onSurface { work.drawCalls += 1 }
+                return
+            }
             let mesh = aperture ? collarMesh! : meshes[g.id]!, offset = aperture ? collarOffset! : offsets[g.id]!
             e.setVertexBuffer(vertices,offset: offset,index: 0)
             e.drawIndexedPrimitives(type: .triangle,indexCount: mesh.count,indexType: .uint16,indexBuffer: mesh.indices,indexBufferOffset: 0)
@@ -264,6 +289,17 @@ import Metal
                         draw(e,b,opacity: Float(opacity),faceSkin: true)
                         if measure && !onSurface { work.drawnLayers += 1 }
                     }
+                }
+            }
+            // What follows it, a glint on it, right after it, whether or not it is drawn (renderer.ts followers); before
+            // the brows shown through the bangs, as Swift runs the later defer first.
+            defer {
+                for (offset, glint) in glints[g.id] ?? [] {
+                    let opacity = glint.opacity * (1 - l.behindFace)
+                    guard opacity >= 0.004 else { continue }
+                    e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
+                    draw(e,g,opacity: Float(opacity),glint: (offset,glint))
+                    if measure && !onSurface { work.drawnLayers += 1 }
                 }
             }
             guard l.opacity * (1 - l.behindFace) >= 0.004 || s.name.hasPrefix("eyewhite"), s.renderKind != .iris || s.side != nil else { continue }

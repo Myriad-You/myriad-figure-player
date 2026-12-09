@@ -70,6 +70,8 @@ pub struct Renderer {
     own_layout: wgpu::BindGroupLayout,
     own_sampler: wgpu::Sampler,
     owned: HashMap<(usize, u64), wgpu::BindGroup>,
+    /// Her jewellery's glints, each drawn right after its piece.
+    glint: crate::glint_pass::GlintPass,
     /// Each layer's place in the atlas.
     rects: Vec<[f32; 4]>,
     /// Her layers drawn again where the stencil marks a modelled arm's upper arm, those with
@@ -271,6 +273,9 @@ impl Renderer {
             ],
         });
         let own = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "own_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None);
+        let own_sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("rig own picture"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        let glint_pipeline = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "glint_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None);
+        let glint = crate::glint_pass::GlintPass::new(device, queue, glint_pipeline, &own_layout, &own_sampler, ATLAS_FORMAT);
         // Only where a modelled arm's upper arm is marked (`gl.EQUAL, ARM3D_STENCIL`); anywhere;
         // marking it.
         let stencil = |compare: wgpu::CompareFunction, pass_op: wgpu::StencilOperation, write_mask: u32| {
@@ -376,8 +381,9 @@ impl Renderer {
             mouth: None,
             own,
             own_layout,
-            own_sampler: device.create_sampler(&wgpu::SamplerDescriptor { label: Some("rig own picture"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() }),
+            own_sampler,
             owned: HashMap::new(),
+            glint,
             rects: playback.layers.iter().map(|l| [l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h]).collect(),
             front,
             front_own,
@@ -720,6 +726,13 @@ impl Renderer {
             cloths.push(these);
         }
         let mask = self.mask_target.as_ref().unwrap();
+        // Her jewellery's glints, each after its piece unless something else follows it there, and
+        // not once faded below what shows (`drawLayer`'s 0.004).
+        let mut glints: HashMap<usize, Vec<usize>> = HashMap::new();
+        let shown: Vec<_> = pose.glints.iter().filter(|g| !followers.contains_key(&g.layer) && states.get(g.layer).is_some_and(|s| g.strength * s[0] >= 0.004)).cloned().collect();
+        for (layer, slot) in self.glint.write(queue, &shown, &self.rects) {
+            glints.entry(layer).or_default().push(slot);
+        }
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rig") });
         // Her surface first, from her light atlas (nothing with a picture of its own, which it lacks), then her colours.
@@ -801,6 +814,15 @@ impl Renderer {
                         }
                         pass.set_pipeline(&self.color);
                     }
+                    if let Some(slots) = glints.get(&i).filter(|_| !on_surface) {
+                        for &slot in slots {
+                            self.glint.draw(pass, slot);
+                        }
+                        pass.set_pipeline(&self.color);
+                        pass.set_vertex_buffer(0, self.positions.slice(..));
+                        pass.set_vertex_buffer(1, self.vertices.slice(..));
+                        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    }
                     if brows_after == Some(i) {
                         for &brow in &brows_over {
                             pass.draw_indexed(self.spans[brow].clone(), 0, 3..4);
@@ -814,7 +836,7 @@ impl Renderer {
                     // its triangles sit at the end of the buffer, and not its grid as well.
                     (None, Some(_)) | (None, None) if self.clipped => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
                     (None, Some(_)) => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
-                    (None, None) if !follows.is_empty() || !worn.is_empty() || brows_after.is_some() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
+                    (None, None) if !follows.is_empty() || !worn.is_empty() || brows_after.is_some() || !glints.is_empty() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
                     (None, None) => pass.draw_indexed(0..self.index_count, 0, 0..1),
                 }
                 if pose.sticker.is_some() && pose.arms.is_empty() && !on_surface {

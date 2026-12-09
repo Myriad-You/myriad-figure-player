@@ -45,6 +45,8 @@ pub mod figure;
 #[doc(hidden)]
 pub mod gesture;
 #[doc(hidden)]
+pub mod glint;
+#[doc(hidden)]
 pub mod hair;
 #[doc(hidden)]
 pub mod hit;
@@ -52,6 +54,7 @@ pub mod hit;
 pub mod keyform;
 #[doc(hidden)]
 pub mod light;
+mod glint_pass;
 mod levels;
 mod light_pass;
 #[doc(hidden)]
@@ -133,5 +136,7 @@ pub(crate) fn steady() -> bool {
 mod tests;
 #[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_glint;
 #[cfg(test)]
 mod tests_support;

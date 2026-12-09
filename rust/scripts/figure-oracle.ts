@@ -13,6 +13,8 @@ import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityF
 import { resolveLayerGrid } from './anime25drig/layerGrid'
 import { Anime25DFaceFrames, browOverHair } from './anime25drig/faceFrames'
 import { makeFigureLightAtlas } from './anime25drig/lightAtlas'
+import { Anime25DAccessoryGlints, glintEnvelope, glintStarPixels } from './anime25drig/accessoryGlint'
+import { findAccessoryGlintSpots, placeInMesh } from './anime25drig/accessoryGlintSpots'
 
 const out: Record<string, unknown> = {}
 const torso = { enabled: true, blend: 1, centerX: 150, radiusX: 60, radiusZ: 45, neckDepth: 0.25 } as any
@@ -213,5 +215,91 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     { atlas: null, role: 'neck' },
   ]
   out.lightAtlas = { width, height, pixels: Buffer.from(pixels).toString('base64'), layers, out: Buffer.from(makeFigureLightAtlas(pixels, width, height, layers)).toString('base64') }
+}
+{
+  // accessoryGlintSpots.ts and accessoryGlint.ts: the highlights found on a piece's pixels (straight, as read off the
+  // atlas), the glint's course and star, where a point is held in a mesh, and the glints a figure of four pieces makes
+  // over 40 seconds at 30 frames a second, still and then turning. Bytes as base64.
+  const DARK = [70, 40, 110]
+  const piece = (w: number, h: number, dabs: Array<[number, number]>, size = 3, paint?: (x: number, y: number) => number[] | null, alpha?: (x: number, y: number) => number) => {
+    const pixels = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const inDab = dabs.some(([dx, dy]) => x >= dx && x < dx + size && y >= dy && y < dy + size)
+        const rgb = inDab ? [250, 250, 252] : (paint?.(x, y) ?? DARK)
+        pixels.set([...rgb, alpha ? alpha(x, y) : 255], (y * w + x) * 4)
+      }
+    }
+    return { pixels, width: w, height: h }
+  }
+  const dots: Array<[number, number]> = []
+  for (let y = 6; y < 34; y += 9) for (let x = 6; x < 34; x += 9) dots.push([x, y])
+  // A gem drawn as a painter would: a soft round edge, shaded, a bright dab with a falloff and a fainter second one.
+  const gem = piece(52, 46, [], 3, (x, y) => {
+    const shine = Math.max(0, 1 - Math.hypot(x - 18.3, y - 15.6) / 3.2) + 0.8 * Math.max(0, 1 - Math.hypot(x - 36.2, y - 30.4) / 2.4)
+    const base = [90 + ((x * 37 + y * 11) % 23), 60 + ((x * 5 + y * 17) % 19), 140 + ((x + y * 3) % 29)]
+    return base.map((c) => Math.round(c + (255 - c) * Math.min(1, shine * 1.4)))
+  }, (x, y) => Math.round(255 * Math.max(0, Math.min(1, (22 - Math.hypot((x - 26) / 1.05, (y - 23) * 1.08)) / 3))))
+  const pieces: Array<[{ role: string, x: number, y: number, w: number, h: number }, ReturnType<typeof piece>]> = [
+    [{ role: 'earwear', x: 100, y: 200, w: 80, h: 80 }, piece(40, 40, [[19, 19]])],
+    [{ role: 'earwear', x: 100, y: 200, w: 80, h: 80 }, piece(40, 40, [[8, 8], [28, 28], [8, 28]])],
+    [{ role: 'headwear', x: 100, y: 200, w: 80, h: 80 }, piece(40, 40, dots)],
+    [{ role: 'headwear', x: 100, y: 200, w: 80, h: 80 }, piece(40, 40, dots.slice(0, 3))],
+    [{ role: 'earwear', x: 100, y: 200, w: 80, h: 80 }, piece(40, 40, [[8, 8]], 4, (x, y) => (x >= 28 && x < 30 && y >= 28 && y < 30 ? [235, 235, 238] : null))],
+    [{ role: 'earwear', x: 100, y: 200, w: 80, h: 80 }, piece(40, 40, [], 3, (x, y) => (x >= 16 && x < 24 && y >= 16 && y < 24 && (x < 18 || y < 18) ? [250, 250, 252] : null))],
+    [{ role: 'earwear', x: 100, y: 200, w: 80, h: 80 }, piece(40, 40, [[17, 17]], 5)],
+    [{ role: 'earwear', x: 100, y: 200, w: 80, h: 80 }, piece(40, 40, [[10, 10]], 12)],
+    [{ role: 'neckwear', x: 311.5, y: 702.25, w: 77.3, h: 61.9 }, gem],
+    [{ role: 'hair', x: 100, y: 200, w: 80, h: 80 }, piece(40, 40, [[19, 19]])],
+  ]
+  const spots = pieces.map(([source, image]) => ({ source, width: image.width, height: image.height, pixels: Buffer.from(image.pixels).toString('base64'), spots: findAccessoryGlintSpots(source, image) }))
+  const envelope = Array.from({ length: 52 }, (_, i) => { const t = (i - 1) / 100; const e = glintEnvelope(t); return [t, e.strength, e.size] })
+  const star = glintStarPixels()
+  const alpha = Uint8Array.from({ length: 64 * 64 }, (_, i) => star[i * 4 + 3]!)
+  // A square of two triangles and a fan, and points inside, on an edge and outside them.
+  const square = { rest: [0, 0, 10, 0, 0, 10, 10, 10], indices: [0, 1, 2, 2, 1, 3] }
+  const fan = { rest: [50, 50, 60, 48, 63, 57, 55, 64, 46, 58, 50, 50], indices: [0, 1, 2, 0, 2, 3, 0, 3, 4, 5, 5, 5] }
+  const points = [[7, 6], [10.5, 5], [5, 5], [0, 0], [-3, 12], [56, 55], [70, 70], [48.5, 49.25]]
+  const places = [square, fan].map((mesh) => ({ ...mesh, places: points.map(([x, y]) => placeInMesh(Float32Array.from(mesh.rest), Uint16Array.from(mesh.indices), x!, y!)) }))
+  // Four pieces on a square, each turned and moved by its own transform, its multiply and opacity as the frame has
+  // them; still for 12 seconds, then swinging a face's width back and forth each second; the clock then set back.
+  const REST = Float32Array.of(0, 0, 10, 0, 0, 10, 10, 10)
+  const INDICES = Uint16Array.of(0, 1, 2, 2, 1, 3)
+  const fake = () => new Proxy({}, { get: (_, key) => (typeof key === 'string' && /^[A-Z_0-9]+$/.test(key) ? 0 : () => ({})) }) as any
+  const four = [
+    { name: 'recovered-earwear', role: 'earwear', angle: 0.2, at: [300, 200], opacity: 1, multiply: [1, 0.9, 0.8], spots: [{ x: 5, y: 5, radius: 1.2, color: [0.98, 0.97, 1], score: 10 }] },
+    { name: 'recovered-earwear-2', role: 'earwear', angle: -0.1, at: [420, 205], opacity: 0.85, multiply: [1, 1, 1], spots: [{ x: 3, y: 4, radius: 0.8, color: [1, 1, 1], score: 6 }, { x: 8, y: 7.5, radius: 2.5, color: [0.9, 0.92, 0.95], score: 4.5 }] },
+    { name: 'headwear', role: 'headwear', angle: 0, at: [250, 80], opacity: 1, multiply: null, spots: [{ x: 6, y: 2, radius: 3, color: [1, 0.95, 0.9], score: 14 }] },
+    { name: 'neckwear', role: 'neckwear', angle: 0.05, at: [360, 330], opacity: 0.02, multiply: [0.7, 0.7, 0.75], spots: [{ x: 5, y: 9.5, radius: 0.4, color: [0.95, 0.95, 0.95], score: 8 }] },
+  ]
+  const layers = four.map((p) => ({
+    source: { name: p.name, role: p.role, atlas: { x: 0.1, y: 0.2, w: 0.05, h: 0.04 } },
+    rest: REST.slice(), deformed: REST.slice(), indices: INDICES, vao: {}, frameOpacity: p.opacity,
+    frameMultiply: p.multiply ? Float32Array.from(p.multiply) : undefined,
+    layerTransform: Float32Array.of(Math.cos(p.angle) * 1.5, Math.sin(p.angle) * 1.5, 0, -Math.sin(p.angle) * 1.5, Math.cos(p.angle) * 1.5, 0, p.at[0]!, p.at[1]!, 1),
+    behindFace: 0, glintSpots: p.spots,
+  })) as any[]
+  const glints = new Anime25DAccessoryGlints(fake(), {} as WebGLProgram, layers, 100)
+  const shown: unknown[] = []
+  const times: number[] = []
+  // A frame without a time while a glint shows: it stays as it was.
+  for (let frame = 0; frame <= 40 * 30; frame += 1) times.push(...(frame === 168 ? [Number.NaN] : []), frame / 30)
+  times.push(Number.NaN, 3, 3 + 1 / 30)
+  for (let frame = 1; frame <= 12 * 30; frame += 1) times.push(3 + 1 / 30 + frame / 30)
+  for (const [step, time] of times.entries()) {
+    const shift = time > 12 && time <= 40 ? 50 * Math.sin((time - 12) * Math.PI) : 0
+    for (const layer of layers) for (let i = 0; i < REST.length; i += 2) layer.deformed[i] = REST[i]! + shift
+    glints.update(time)
+    for (const [index, layer] of layers.entries()) {
+      const f = layer.followers?.[0]
+      if (!f) continue
+      const m = layer.layerTransform
+      const p = f.vao === undefined ? [] : Array.from((glints as any).pieces.find((x: any) => x.layer === layer).positions as Float32Array)
+      const corners: number[] = []
+      for (let i = 0; i < 8; i += 2) corners.push(m[0] * p[i]! + m[3] * p[i + 1]! + m[6], m[1] * p[i]! + m[4] * p[i + 1]! + m[7])
+      shown.push({ step, index, opacity: f.frameOpacity, multiply: Array.from(f.frameMultiply as Float32Array), corners })
+    }
+  }
+  out.glint = { spots, envelope, star: Buffer.from(alpha).toString('base64'), places, run: { four, faceWidth: 100, times: times.map((t) => (Number.isNaN(t) ? null : t)), shown } }
 }
 console.log(JSON.stringify(out))
