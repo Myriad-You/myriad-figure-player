@@ -447,6 +447,7 @@ fn each_case_makes_the_bytes_it_made_before() {
         }
     }
     if update {
-        std::fs::write(path, serde_json::to_string_pretty(&cases).unwrap() + "\n").unwrap();
+        // Keys sorted, whichever order the test build's serde_json keeps: the file changes only where a digest does.
+        std::fs::write(path, serde_json::to_string_pretty(&sorted(cases)).unwrap() + "\n").unwrap();
     }
 }

@@ -3,13 +3,13 @@
   "cases": [
     {
       "expect": {
+        "atlas": null,
+        "manifest": "62c7fbdd17e6e1ad0600a2030bcbe6d0755c757dddb2f12dac7b06da9ab76f23",
         "outcomes": [
           {
             "status": "done"
           }
-        ],
-        "manifest": "62c7fbdd17e6e1ad0600a2030bcbe6d0755c757dddb2f12dac7b06da9ab76f23",
-        "atlas": null
+        ]
       },
       "name": "remove a piece",
       "record": {
@@ -27,13 +27,13 @@
     },
     {
       "expect": {
+        "atlas": null,
+        "manifest": "9399d5de4e73c990ce9aca118bffc5921f6af473552d63a934da2b96fc2d0f84",
         "outcomes": [
           {
             "status": "done"
           }
-        ],
-        "manifest": "9399d5de4e73c990ce9aca118bffc5921f6af473552d63a934da2b96fc2d0f84",
-        "atlas": null
+        ]
       },
       "name": "remove an unsplit coarse class",
       "record": {
@@ -51,13 +51,13 @@
     },
     {
       "expect": {
+        "atlas": "1803f2d3358157de0a11e6d78c44e38b78a8e58c58b293e771a637dd55ae7c13",
+        "manifest": "d28e091c4f1ba219e926a22417157e279ee1ca27d854e4c10179c2413e9389bc",
         "outcomes": [
           {
             "status": "done"
           }
-        ],
-        "manifest": "d28e091c4f1ba219e926a22417157e279ee1ca27d854e4c10179c2413e9389bc",
-        "atlas": "1803f2d3358157de0a11e6d78c44e38b78a8e58c58b293e771a637dd55ae7c13"
+        ]
       },
       "name": "recolour a piece",
       "record": {
@@ -78,6 +78,8 @@
     },
     {
       "expect": {
+        "atlas": "28a79a3381389bbb84433afb7e58d512825a08a7e0be0eb00e6bc369d6bcb08c",
+        "manifest": "3b41ac2ef6b6d285e1636ab68591449802bc16687c6817f783207e2ec5956197",
         "outcomes": [
           {
             "status": "done"
@@ -85,9 +87,7 @@
           {
             "status": "done"
           }
-        ],
-        "manifest": "3b41ac2ef6b6d285e1636ab68591449802bc16687c6817f783207e2ec5956197",
-        "atlas": "28a79a3381389bbb84433afb7e58d512825a08a7e0be0eb00e6bc369d6bcb08c"
+        ]
       },
       "name": "recolour twice",
       "record": {
@@ -115,26 +115,26 @@
     },
     {
       "expect": {
+        "atlas": null,
+        "manifest": "cdf7d8d6b11dd8bc0621909a88b3b50869967e516bd2ab77da6ce5921004956c",
         "outcomes": [
           {
-            "status": "skipped",
-            "reason": "not-editable"
+            "reason": "not-editable",
+            "status": "skipped"
           },
           {
-            "status": "skipped",
-            "reason": "shared-cut"
+            "reason": "shared-cut",
+            "status": "skipped"
           },
           {
-            "status": "skipped",
-            "reason": "reference-missing"
+            "reason": "reference-missing",
+            "status": "skipped"
           },
           {
-            "status": "skipped",
-            "reason": "target-missing"
+            "reason": "target-missing",
+            "status": "skipped"
           }
-        ],
-        "manifest": "cdf7d8d6b11dd8bc0621909a88b3b50869967e516bd2ab77da6ce5921004956c",
-        "atlas": null
+        ]
       },
       "name": "skips",
       "record": {
@@ -169,6 +169,8 @@
     },
     {
       "expect": {
+        "atlas": null,
+        "manifest": "d89213e796a761636a7b87b9bbd67ce5c89826e2ee1a75815d2748cce00bf99b",
         "outcomes": [
           {
             "status": "done"
@@ -182,9 +184,7 @@
           {
             "status": "done"
           }
-        ],
-        "manifest": "d89213e796a761636a7b87b9bbd67ce5c89826e2ee1a75815d2748cce00bf99b",
-        "atlas": null
+        ]
       },
       "name": "order and motion",
       "record": {
@@ -228,6 +228,8 @@
     },
     {
       "expect": {
+        "atlas": "80c66331fac6a623ee3104ca212864d2ccf708aef1399d195986e2ae52f5e655",
+        "manifest": "4717dfcdc56bbda0e9b48369498c3c40840261c61c59bc95c88456962112d26a",
         "outcomes": [
           {
             "status": "done"
@@ -239,12 +241,10 @@
             "status": "done"
           },
           {
-            "status": "skipped",
-            "reason": "target-missing"
+            "reason": "target-missing",
+            "status": "skipped"
           }
-        ],
-        "manifest": "4717dfcdc56bbda0e9b48369498c3c40840261c61c59bc95c88456962112d26a",
-        "atlas": "80c66331fac6a623ee3104ca212864d2ccf708aef1399d195986e2ae52f5e655"
+        ]
       },
       "name": "everything, then a step on what is gone",
       "record": {
