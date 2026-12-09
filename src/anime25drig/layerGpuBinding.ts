@@ -32,6 +32,7 @@ import { anime25DArmsTouch, anime25DHandTouchesHead, bindArmRig, bindArmRigMesh 
 import { readAtlasOnPage } from './atlasReads'
 import { buildFrontCollarContactModel } from './collarContact'
 import { createCollarClipMesh, disposeCollarClipMesh } from './collarRuntime'
+import { drawnFor } from './editPreview'
 
 import { figureRestOf } from './figureSkeleton'
 import { headSilhouetteFromFace, headTurnFeatures } from './headTurn'
@@ -262,6 +263,7 @@ export function* compileAnime25DGpuLayerSteps(
         const middle = piece.x + piece.w / 2
         hangCutFrom(piece, (own.find((part) => middle >= part.x && middle < part.x + part.w) ?? own[0]).name)
       }
+      for (const drawn of [...own, ...pieces]) drawnFor(drawn, source)
       return [...own, ...pieces]
     }
     const renderSources: Anime25DPlayback['layers'][number][] = []

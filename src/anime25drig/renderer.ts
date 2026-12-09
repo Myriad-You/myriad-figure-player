@@ -1,5 +1,6 @@
 import type { Anime25DBodyLift } from './bodyLift'
 import type { CollarClipMesh } from './collarRuntime'
+import type { Anime25DEditLook } from './editPreview'
 import type { NeckSurfaceContour } from './neckSurfaceContour'
 import type { Anime25DFrameWork } from './performanceTelemetry'
 import type { Anime25DPlaybackLayer } from './types'
@@ -45,6 +46,8 @@ export interface Anime25DRenderableLayer {
    * or knit shows through the bangs that hide it at rest (browOverHair).
    */
   overHair?: number
+  /** How an editor's preview draws it (editPreview.ts); absent, as ever. */
+  editLook?: Anime25DEditLook
 }
 
 export interface Anime25DOwnTexture {
@@ -83,6 +86,8 @@ export interface Anime25DRendererBindings {
   eyeMaskPass: WebGLUniformLocation
   /** Set while a brow is drawn over the hair: it shows only over the face's skin (the mask's blue). */
   faceMask: WebGLUniformLocation
+  editShift: WebGLUniformLocation
+  editSelected: WebGLUniformLocation
   /** Canvas-sized eye-white coverage, rebuilt when the drawing buffer resizes. */
   eyeMask: Anime25DEyeMaskTarget
 }
@@ -141,6 +146,8 @@ export function createAnime25DRendererBindings(
     eyeMaskChannel: requiredUniform(gl, program, 'u_eye_mask_channel'),
     eyeMaskPass: requiredUniform(gl, program, 'u_eye_mask_pass'),
     faceMask: requiredUniform(gl, program, 'u_face_mask'),
+    editShift: requiredUniform(gl, program, 'u_edit_shift'),
+    editSelected: requiredUniform(gl, program, 'u_edit_selected'),
     eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 },
   }
   gl.useProgram(program)
@@ -230,6 +237,7 @@ function drawLayer(
   work?: Anime25DFrameWork,
   share = 1,
 ): void {
+  if (layer.editLook?.hidden) return
   const opacity = layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share
   if (opacity < 0.004 && (share !== 1 || !layer.retainWhenHidden)) return
   if (layer.renderKind === 'iris' && eyeMaskChannel(layer) === null) return
@@ -324,7 +332,7 @@ export function redrawAnime25DLayers(
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
   gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
   for (const layer of layers) {
-    if (layer.renderKind !== 'ordinary' || !layer.vao) continue
+    if (layer.renderKind !== 'ordinary' || !layer.vao || layer.editLook?.hidden) continue
     if (layer.frameOpacity * (1 - (layer.behindFace ?? 0)) < 0.004) continue
     if (surface && layer.ownTexture) continue
     bindLayerUniforms(gl, bindings, layer, frame)
@@ -479,6 +487,11 @@ function bindLayerUniforms(
   const multiply = layer.frameMultiply
   const tint = drawingSurface ? undefined : multiply
   gl.uniform3f(bindings.multiply, tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1)
+  // The light atlas is drawn as it is: a preview's colours are the figure's, not its surface's.
+  const look = drawingSurface ? undefined : layer.editLook
+  const shift = look?.shift
+  gl.uniform4f(bindings.editShift, shift ? shift[0] : 0, shift ? shift[1] : 0, shift ? shift[2] : 0, shift ? 1 : 0)
+  gl.uniform1f(bindings.editSelected, look?.selected ? 1 : 0)
   gl.uniform2f(bindings.crownBand, 0, 0)
   gl.uniform2f(
     bindings.neckSurfaceFade,
@@ -520,7 +533,7 @@ function drawBehindFace(
   for (const layer of layers) {
     const behind = layer.behindFace ?? 0
     const opacity = layer.frameOpacity * (1 - behind)
-    if (behind < 0.004 || opacity < 0.004 || !layer.vao) continue
+    if (behind < 0.004 || opacity < 0.004 || !layer.vao || layer.editLook?.hidden) continue
     if (drawingSurface && layer.ownTexture) continue
     bindLayerUniforms(gl, bindings, layer, frame)
     gl.uniform1f(bindings.opacity, opacity)

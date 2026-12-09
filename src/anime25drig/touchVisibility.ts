@@ -7,7 +7,7 @@ export type Anime25DTouchRegion = 'hair' | 'face' | 'body' | 'accessory'
 
 export interface TouchPaintLayer {
   paint: Pick<Anime25DRenderableLayer,
-    'source' | 'renderKind' | 'frameOpacity' | 'retainWhenHidden' | 'neckSurfaceFade' | 'cryDirection' | 'crownOccluders'>
+    'source' | 'renderKind' | 'frameOpacity' | 'retainWhenHidden' | 'neckSurfaceFade' | 'cryDirection' | 'crownOccluders' | 'editLook'>
   /** Must be the replacement mesh for a clipped neck, never mesh. */
   mesh: TouchMesh | null
 }
