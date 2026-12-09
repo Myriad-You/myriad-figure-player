@@ -2,212 +2,234 @@
   "about": "Edit records and what each makes of the package built in src/tests.rs (package()): the outcome of every step, and the SHA-256 of the manifest and atlas bytes written (atlas null: unchanged). Written by EDIT_CASES_UPDATE=1 cargo test; a change here is a change to what saved figures become.",
   "cases": [
     {
+      "expect": {
+        "atlas": null,
+        "manifest": "7b11a907b2448e0239a44bb06407d21d34bdc99542a35b4d04700f34d031e980",
+        "outcomes": [
+          {
+            "status": "done"
+          }
+        ]
+      },
       "name": "remove a piece",
       "record": {
-        "recordVersion": 1,
         "basis": {
           "sourceMasterAssetId": "master-1"
         },
+        "recordVersion": 1,
         "steps": [
           {
             "op": "remove",
             "target": "earwear:birdcage@l"
           }
         ]
-      },
+      }
+    },
+    {
       "expect": {
+        "atlas": null,
+        "manifest": "56d7f9a03e1b728dc61c4b4b8d3714839b0de34d6365eaf4c905df78f94efdae",
         "outcomes": [
           {
             "status": "done"
           }
-        ],
-        "manifest": "a0aabe7d8fc7035f4eb897f9a9a2d231a2d53c1e39d0fc62e862ca3996da4783",
-        "atlas": null
-      }
-    },
-    {
+        ]
+      },
       "name": "remove an unsplit coarse class",
       "record": {
-        "recordVersion": 1,
         "basis": {
           "sourceMasterAssetId": "master-1"
         },
+        "recordVersion": 1,
         "steps": [
           {
             "op": "remove",
             "target": "neckwear"
           }
         ]
-      },
+      }
+    },
+    {
       "expect": {
+        "atlas": "1803f2d3358157de0a11e6d78c44e38b78a8e58c58b293e771a637dd55ae7c13",
+        "manifest": "1df72b08530b681cc6fa2e145332101d2a2941972c622b21f022970b276ed021",
         "outcomes": [
           {
             "status": "done"
           }
-        ],
-        "manifest": "d0df5ee946cbf1674bcdfa99eda21f31ba4909f85dd4d07e5cef47f57ff6541a",
-        "atlas": null
-      }
-    },
-    {
+        ]
+      },
       "name": "recolour a piece",
       "record": {
-        "recordVersion": 1,
         "basis": {
           "sourceMasterAssetId": "master-1"
         },
+        "recordVersion": 1,
         "steps": [
           {
-            "op": "recolor",
-            "target": "topwear:bow",
             "hue": 120,
+            "lightness": -15,
+            "op": "recolor",
             "saturation": 10,
-            "lightness": -15
+            "target": "topwear:bow"
           }
         ]
-      },
-      "expect": {
-        "outcomes": [
-          {
-            "status": "done"
-          }
-        ],
-        "manifest": "3c08e7b8003c956893a15b677678659d9a48fc53b0b508707a0562804861b0b3",
-        "atlas": "3c35b072f94e050671cd682c4af539a857c9623ad1d81af916913e382d12b724"
       }
     },
     {
+      "expect": {
+        "atlas": "28a79a3381389bbb84433afb7e58d512825a08a7e0be0eb00e6bc369d6bcb08c",
+        "manifest": "1df72b08530b681cc6fa2e145332101d2a2941972c622b21f022970b276ed021",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
       "name": "recolour twice",
       "record": {
-        "recordVersion": 1,
         "basis": {
           "sourceMasterAssetId": "master-1"
         },
+        "recordVersion": 1,
         "steps": [
           {
-            "op": "recolor",
-            "target": "topwear",
             "hue": -40,
+            "lightness": 0,
+            "op": "recolor",
             "saturation": 0,
-            "lightness": 0
+            "target": "topwear"
           },
           {
-            "op": "recolor",
-            "target": "earwear:birdcage@r",
             "hue": 0,
+            "lightness": -30,
+            "op": "recolor",
             "saturation": 0,
-            "lightness": -30
+            "target": "earwear:birdcage@r"
           }
         ]
-      },
-      "expect": {
-        "outcomes": [
-          {
-            "status": "done"
-          },
-          {
-            "status": "done"
-          }
-        ],
-        "manifest": "3c08e7b8003c956893a15b677678659d9a48fc53b0b508707a0562804861b0b3",
-        "atlas": "2f23c4f128ba07a3de144b0fb9bf3c003892c81e828c813b7c7668124f73cdb2"
       }
     },
     {
+      "expect": {
+        "atlas": null,
+        "manifest": "1df72b08530b681cc6fa2e145332101d2a2941972c622b21f022970b276ed021",
+        "outcomes": [
+          {
+            "reason": "not-editable",
+            "status": "skipped"
+          },
+          {
+            "reason": "shared-cut",
+            "status": "skipped"
+          },
+          {
+            "reason": "reference-missing",
+            "status": "skipped"
+          },
+          {
+            "reason": "target-missing",
+            "status": "skipped"
+          }
+        ]
+      },
       "name": "skips",
       "record": {
-        "recordVersion": 1,
         "basis": {
           "sourceMasterAssetId": "master-1"
         },
+        "recordVersion": 1,
         "steps": [
           {
             "op": "remove",
             "target": "front-hair"
           },
           {
-            "op": "recolor",
-            "target": "headwear",
             "hue": 90,
+            "lightness": 0,
+            "op": "recolor",
             "saturation": 0,
-            "lightness": 0
+            "target": "headwear"
           },
           {
+            "above": "nothing",
             "op": "order",
-            "target": "topwear:bow",
-            "above": "nothing"
+            "target": "topwear:bow"
           },
           {
+            "motion": null,
             "op": "motion",
-            "target": "earwear",
-            "motion": null
+            "target": "earwear"
           }
         ]
-      },
-      "expect": {
-        "outcomes": [
-          {
-            "status": "skipped",
-            "reason": "not-editable"
-          },
-          {
-            "status": "skipped",
-            "reason": "shared-cut"
-          },
-          {
-            "status": "skipped",
-            "reason": "reference-missing"
-          },
-          {
-            "status": "skipped",
-            "reason": "target-missing"
-          }
-        ],
-        "manifest": "3c08e7b8003c956893a15b677678659d9a48fc53b0b508707a0562804861b0b3",
-        "atlas": null
       }
     },
     {
+      "expect": {
+        "atlas": null,
+        "manifest": "92fa319d2ce19b4eeff8f6b4bd8ca144fba765a219b97b6b9304f58428e180c8",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
       "name": "order and motion",
       "record": {
-        "recordVersion": 1,
         "basis": {
           "sourceMasterAssetId": "master-1"
         },
+        "recordVersion": 1,
         "steps": [
           {
+            "above": "front-hair",
             "op": "order",
-            "target": "topwear:bow",
-            "above": "front-hair"
+            "target": "topwear:bow"
           },
           {
+            "below": "back-hair",
             "op": "order",
-            "target": "earwear:birdcage@r",
-            "below": "back-hair"
+            "target": "earwear:birdcage@r"
           },
           {
-            "op": "motion",
-            "target": "topwear:bow",
             "motion": {
-              "motion": "flutter",
               "anchor": [
                 154.5,
                 100
               ],
               "bone": "chest",
               "material": "ribbon",
+              "motion": "flutter",
               "stiffness": 0.2,
               "weight": 0.25
-            }
+            },
+            "op": "motion",
+            "target": "topwear:bow"
           },
           {
+            "motion": null,
             "op": "motion",
-            "target": "neckwear",
-            "motion": null
+            "target": "neckwear"
           }
         ]
-      },
+      }
+    },
+    {
       "expect": {
+        "atlas": "80c66331fac6a623ee3104ca212864d2ccf708aef1399d195986e2ae52f5e655",
+        "manifest": "696947e1d2cc2a4386ab15afe6f4102e9f2c64c4b2ef61bdd9bdfbf9fe00cfc3",
         "outcomes": [
           {
             "status": "done"
@@ -219,62 +241,40 @@
             "status": "done"
           },
           {
-            "status": "done"
+            "reason": "target-missing",
+            "status": "skipped"
           }
-        ],
-        "manifest": "b5373a287403480c14516ded7c4a5a5a5234b61b2beafe0a564d633d67399bb2",
-        "atlas": null
-      }
-    },
-    {
+        ]
+      },
       "name": "everything, then a step on what is gone",
       "record": {
-        "recordVersion": 1,
         "basis": {
           "sourceMasterAssetId": "master-1"
         },
+        "recordVersion": 1,
         "steps": [
           {
-            "op": "recolor",
-            "target": "topwear:bow",
             "hue": 180,
+            "lightness": 10,
+            "op": "recolor",
             "saturation": -20,
-            "lightness": 10
+            "target": "topwear:bow"
           },
           {
+            "below": "front-hair",
             "op": "order",
-            "target": "headwear",
-            "below": "front-hair"
+            "target": "headwear"
           },
           {
             "op": "remove",
             "target": "earwear:birdcage@l"
           },
           {
+            "motion": null,
             "op": "motion",
-            "target": "earwear:birdcage@l",
-            "motion": null
+            "target": "earwear:birdcage@l"
           }
         ]
-      },
-      "expect": {
-        "outcomes": [
-          {
-            "status": "done"
-          },
-          {
-            "status": "done"
-          },
-          {
-            "status": "done"
-          },
-          {
-            "status": "skipped",
-            "reason": "target-missing"
-          }
-        ],
-        "manifest": "0fb83c5ccfb6f80fdd003d6446422266cdc14b8ba2b89e9db7dcc2c648473f8b",
-        "atlas": "0dffe72f88ba17d3ee472980fa64264f28acd97b3f0438fc95dce6bf75bfd6a5"
       }
     }
   ]

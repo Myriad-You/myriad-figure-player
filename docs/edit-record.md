@@ -34,6 +34,10 @@ is not applied in part.
 |---|---|
 | `recordVersion` | exactly `1` |
 | `basis.sourceMasterAssetId` | text(512). The manifest's `sourceMasterAssetId`: the portrait the figure was made from. |
+
+Every text field of a record (`sourceMasterAssetId`, `target`, `above`, `below`, `bone`, `material`) is text(n) as
+docs/format.md §2.4 counts it: UTF-16 code units, not blank once trimmed. A `motion` step must write its `motion` out;
+a missing one is not taken for `null`.
 | `steps` | array, applied in order |
 
 **Basis.** A record applies only to a package whose manifest has the same `sourceMasterAssetId`. A package of another
@@ -52,15 +56,21 @@ Every step names a `target`:
   before pieces is every layer of that role;
 - on a package without pieces, a **layer name** (`recovered-earwear-2`).
 
+Layers name their piece in a `piece` field, and the playback lists its pieces in a table (`pieces.pieces`, each with
+an `id` and a `kind`), from playback version 9 (the version the import pipeline's piece contract introduces; not yet
+in docs/format.md). On an older playback those fields mean nothing (docs/format.md §2.5) and are not read: a layer is
+found by its name or role alone.
+
 A layer is the target when:
 
-- its `piece` is the target; or
+- its `piece` is the target (version 9 on); or
 - its `name` is the target, or begins with the target and a `.` (a piece's sub-layers, `topwear:cardigan.front@l`); or
-- it has no `piece` and its `role` is the target.
+- it names no piece and its `role` is the target.
 
 `remove`, `recolor`, `order` and `motion` change only what is worn or held. Every layer of the target must have one of
 the roles `headwear`, `earwear`, `neckwear`, `topwear`, `bottomwear`, `legwear`, `footwear`, `objects`; otherwise the
-step is skipped (`not-editable`). `handwear` is the arm and hand.
+step is skipped (`not-editable`). `handwear` is the arm and hand. A layer of a piece whose table entry has `kind: "body"` (skin
+left inside a garment's coarse layer) is not editable either.
 
 ## 3. Outcomes
 
@@ -73,6 +83,8 @@ Each step ends `done` or `skipped` with a reason:
 | `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`). |
 | `would-empty` | Removing it would leave no layers. |
+| `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`). |
+| `too-many-parts` | A new moving part would make more than 64 (`motion`; docs/format.md §5.10). |
 
 A skipped step stays in the record; the host shows the reason beside it and lets the user clear it. A record that is
 not well formed (bad version, unknown op or field, a value out of bounds) is an error for the whole record.
@@ -82,9 +94,9 @@ not well formed (bad version, unknown op or field, a value out of bounds) is an 
 ### 4.1 `remove`
 
 Takes the target's layers out of `layers`; its moving parts (`partProfile.parts` whose `layer` is one of them); and,
-when the target is a piece id (it contains `:`), its own keys in `turnKeyforms` and `bodyTurnKeyforms` and its entry
-in a piece table (`pieces.pieces`, `id`). A coarse class's turn keys are shared with what else wears that class and
-stay. The atlas is not changed: the removed layers' pixels stay in it, unused.
+when a removed layer names the target as its piece, the target's own keys in `turnKeyforms` and `bodyTurnKeyforms`
+and its entry in the piece table. A coarse class's turn keys are shared with what else wears that class, and a family
+merely spelt like a layer's name is another thing: both stay. The atlas is not changed: the removed layers' pixels stay in it, unused.
 
 ### 4.2 `recolor`
 
@@ -94,8 +106,8 @@ stay. The atlas is not changed: the removed layers' pixels stay in it, unused.
 | `saturation` | integer, −100…100: percent of the way toward full saturation (+) or grey (−) |
 | `lightness` | integer, −100…100: percent of the way toward white (+) or black (−) |
 
-For each pixel inside the target's atlas cuts (each cut's corners rounded as docs/format.md §7 says, once per pixel
-where cuts overlap) with alpha above 0: convert straight RGB to HSL; turn the hue; move saturation and lightness as
+For each pixel inside the target's atlas cuts (each cut in whole pixels as the player crops it, `layerCropRect`: the
+corner and the size each rounded to the nearest pixel, at least one; once per pixel where cuts overlap) with alpha above 0: convert straight RGB to HSL; turn the hue; move saturation and lightness as
 above; convert back and round each channel to the nearest of 0…255. Alpha is kept. A pixel with no saturation (a grey,
 an outline) keeps none: only its lightness moves. If any other layer's cut overlaps the target's, nothing is changed
 (`shared-cut`).
@@ -107,9 +119,17 @@ target's colour changes into one step.
 ### 4.3 `order`
 
 Exactly one of `above` and `below`, a target named as §2 (any role). The target's layers, in their own order, move to
-directly after the last layer of `above`, or directly before the first layer of `below`. When the moved layers have a
-`z`, each takes a `z` evenly between its new neighbours' (a neighbour without one counts its index), because the
-player compares stacking by `z` (docs/format.md §5.3).
+directly after the last layer of `above`, or directly before the first layer of `below`. The player compares stacking
+by `z` (docs/format.md §5.3; a layer without one counts its index), so each moved layer takes a `z` too, evenly spaced
+between two bounds:
+
+- `above`: from the highest `z` among the reference's layers, to the `z` of the layer now after the moved ones if that
+  is higher, else to one more than the highest;
+- `below`: from the `z` of the layer now before the moved ones if that is lower than the lowest among the reference's
+  layers, else one less than the lowest, to that lowest.
+
+So the moved layers stack over every layer of `above` (under every layer of `below`) in the player's comparisons as
+in the drawing order. If a new `z` would leave ±16384, nothing moves (`out-of-range`).
 
 ### 4.4 `motion`
 
@@ -125,15 +145,21 @@ player compares stacking by `z` (docs/format.md §5.3).
 
 `null` removes the target's moving parts. Otherwise each existing part drawn in one of the target's layers takes these
 fields (its `name`, `box` and `separate` stay). If there is none, a part is added: `name` the target, `layer` its first
-layer, `separate: true`, `box` that layer's rectangle. A package without `partProfile` gets one with `source: "none"`.
+layer, `separate: true`, `box` that layer's rectangle, unless the profile already holds 64 (`too-many-parts`). A
+package without `partProfile` gets one with `source: "none"`.
 
 ## 5. What the result is
 
-- The manifest is written as compact JSON, its keys in the order they came; everything a step did not change is
-  kept, including the manifest's fields outside the playback. The host names the package (docs/format.md §1.3).
-- The atlas is written only when a step changed a pixel, as 8-bit RGBA PNG with the crate's pinned encoder and fixed
-  settings; otherwise the old atlas's bytes stand. Cuts are never moved, so texture coordinates elsewhere in the
-  manifest stay true.
+- The manifest is written as compact JSON, every object's keys sorted; every value a step did not change is kept,
+  including the manifest's fields outside the playback, and numbers keep whether they were written as integers. The
+  host names the package (docs/format.md §1.3).
+- The atlas is written only when a step changed a pixel; otherwise the old atlas's bytes stand. It is written by the
+  crate itself, not through a PNG library's encoder (whose zlib backend a host's other crates can switch): 8-bit RGBA,
+  each row with the filter whose bytes, read as signed, sum smallest (the lowest filter type on a tie), the rows
+  compressed by `miniz_oxide` (pinned to one release) at level 6 into a single IDAT, no other chunks. Cuts are never
+  moved, so texture coordinates elsewhere in the manifest stay true.
+- A host must not switch on serde_json's `arbitrary_precision` for this crate's build: it would keep numbers' source
+  spelling and change the manifest's bytes.
 - The result is not validated here; the host checks it as it checks any package it stores.
 
 ## 6. Not yet

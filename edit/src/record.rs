@@ -39,8 +39,13 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         below: Option<String>,
     },
-    /// Set how the piece moves on its own; `null` holds it still.
-    Motion { target: String, motion: Option<PartMotion> },
+    /// Set how the piece moves on its own; `null` holds it still. The field must be written out: a missing one is not
+    /// taken for `null`.
+    Motion {
+        target: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        motion: Option<PartMotion>,
+    },
 }
 
 impl Step {
@@ -94,7 +99,7 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
         return Err(format!("record version {} is not {RECORD_VERSION}", record.record_version));
     }
     let text = |value: &str, what: &str, most: usize| {
-        if value.is_empty() || value.len() > most { Err(format!("{what} must be 1 to {most} bytes")) } else { Ok(()) }
+        if is_text(value, most) { Ok(()) } else { Err(format!("{what} must be text({most}) (docs/format.md §2.4)")) }
     };
     text(&record.basis.source_master_asset_id, "basis.sourceMasterAssetId", 512)?;
     for (index, step) in record.steps.iter().enumerate() {
@@ -130,4 +135,14 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// docs/format.md §2.4 text(n): at most `most` UTF-16 code units, and not empty once ECMAScript's `trim()` has taken
+/// its white space and line terminators off both ends.
+pub(crate) fn is_text(value: &str, most: usize) -> bool {
+    let space = |character: char| {
+        matches!(character, '\u{9}' | '\u{a}' | '\u{b}' | '\u{c}' | '\u{d}' | '\u{20}' | '\u{a0}' | '\u{1680}'
+            | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+    };
+    value.encode_utf16().count() <= most && !value.trim_matches(space).is_empty()
 }

@@ -59,7 +59,7 @@ pub enum Outcome {
 pub enum Skip {
     /// No layer is that piece (it was taken off, or the outfit was split again without it).
     TargetMissing,
-    /// The target's layers include one that is not worn or held (`EDITABLE_ROLES`).
+    /// The target's layers include one that is not worn or held (`EDITABLE_ROLES`, or a body piece).
     NotEditable,
     /// Another layer is cut from the same atlas pixels, so changing them would change it too.
     SharedCut,
@@ -67,11 +67,15 @@ pub enum Skip {
     ReferenceMissing,
     /// Taking it off would leave no layers.
     WouldEmpty,
+    /// Its new stacking place would fall outside the coordinates the format allows.
+    OutOfRange,
+    /// A new moving part would pass the most `partProfile` holds (`MAX_PARTS`).
+    TooManyParts,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edited {
-    /// The new manifest, compact JSON, keys in the order they came.
+    /// The new manifest, compact JSON, every object's keys in sorted order.
     pub manifest: Vec<u8>,
     /// The new atlas; `None` when no step touched a pixel, and the old atlas's bytes stand.
     pub atlas: Option<Vec<u8>>,
@@ -133,29 +137,67 @@ fn field<'a>(layer: &'a Value, key: &str) -> Option<&'a str> {
     layer.get(key).and_then(Value::as_str)
 }
 
+/// The first playback version whose layers may name a piece (`piece`) and that carries a piece table (`pieces`).
+/// Before it those fields mean nothing (docs/format.md §2.5), and a layer is found by its name or role alone.
+pub const PIECES_VERSION: u64 = 9;
+
+fn has_pieces(playback: &Map<String, Value>) -> bool {
+    playback.get("version").and_then(Value::as_u64).is_some_and(|version| version >= PIECES_VERSION)
+}
+
+/// The piece a layer names, on a playback that has pieces.
+fn piece_of(layer: &Value, pieces: bool) -> Option<&str> {
+    if pieces { field(layer, "piece") } else { None }
+}
+
 /// Whether `layer` is (part of) `target`: the piece it names; a layer named the target or one of its sub-layers
-/// (`<target>.<sub>`); or, for a layer that names no piece, its coarse class (its role).
-pub fn is_target(layer: &Value, target: &str) -> bool {
+/// (`<target>.<sub>`); or, for a layer that names no piece, its coarse class (its role). `pieces`: whether the
+/// playback has pieces (`PIECES_VERSION`).
+pub fn is_target(layer: &Value, target: &str, pieces: bool) -> bool {
     let name = field(layer, "name").unwrap_or("");
     let named = name == target || name.strip_prefix(target).is_some_and(|rest| rest.starts_with('.'));
-    match field(layer, "piece") {
+    match piece_of(layer, pieces) {
         Some(piece) => piece == target || named,
         None => named || field(layer, "role") == Some(target),
     }
 }
 
 fn targets(playback: &Map<String, Value>, target: &str) -> Vec<usize> {
-    layers(playback).iter().enumerate().filter(|(_, layer)| is_target(layer, target)).map(|(index, _)| index).collect()
+    let pieces = has_pieces(playback);
+    layers(playback).iter().enumerate().filter(|(_, layer)| is_target(layer, target, pieces)).map(|(index, _)| index).collect()
 }
 
-/// The target's layers, when there are any and every one is worn or held.
+/// The piece table's entry for `id`.
+fn piece_entry<'a>(playback: &'a Map<String, Value>, id: &str) -> Option<&'a Value> {
+    playback.get("pieces")?.get("pieces")?.as_array()?.iter().find(|piece| field(piece, "id") == Some(id))
+}
+
+/// The target's layers, when there are any and every one is worn or held: of an editable role, and not of a piece the
+/// table calls part of the body (skin left in a garment's coarse layer).
 fn editable(playback: &Map<String, Value>, target: &str) -> Result<Vec<usize>, Skip> {
     let found = targets(playback, target);
     if found.is_empty() {
         return Err(Skip::TargetMissing);
     }
-    let worn = |index: &usize| field(&layers(playback)[*index], "role").is_some_and(|role| EDITABLE_ROLES.contains(&role));
+    let pieces = has_pieces(playback);
+    let worn = |index: &usize| {
+        let layer = &layers(playback)[*index];
+        let role = field(layer, "role").is_some_and(|role| EDITABLE_ROLES.contains(&role));
+        let body = piece_of(layer, pieces)
+            .and_then(|piece| piece_entry(playback, piece))
+            .is_some_and(|entry| field(entry, "kind") == Some("body"));
+        role && !body
+    };
     if found.iter().all(worn) { Ok(found) } else { Err(Skip::NotEditable) }
+}
+
+fn without(list: &mut Vec<Value>, drop: &[usize]) {
+    let mut index = 0;
+    list.retain(|_| {
+        let keep = !drop.contains(&index);
+        index += 1;
+        keep
+    });
 }
 
 fn remove(playback: &mut Map<String, Value>, target: &str) -> Outcome {
@@ -166,26 +208,24 @@ fn remove(playback: &mut Map<String, Value>, target: &str) -> Outcome {
     if found.len() == layers(playback).len() {
         return Outcome::Skipped(Skip::WouldEmpty);
     }
-    let names: Vec<String> = found.iter().map(|index| field(&layers(playback)[*index], "name").unwrap_or("").to_owned()).collect();
-    let mut index = 0;
-    layers_mut(playback).retain(|_| {
-        let keep = !found.contains(&index);
-        index += 1;
-        keep
-    });
-    // Its moving parts: the ones drawn in a layer that is gone.
+    let pieces = has_pieces(playback);
+    let all = layers(playback);
+    let names: Vec<String> = found.iter().map(|index| field(&all[*index], "name").unwrap_or("").to_owned()).collect();
+    // Its own turn keys and table entry go only when it is a piece some removed layer names: a coarse class's keys,
+    // and a family that merely shares the target's spelling, belong to what else is drawn.
+    let own_piece = found.iter().any(|index| piece_of(&all[*index], pieces) == Some(target));
+    without(layers_mut(playback), &found);
     if let Some(parts) = playback.get_mut("partProfile").and_then(|profile| profile.get_mut("parts")).and_then(Value::as_array_mut) {
         parts.retain(|part| field(part, "layer").is_none_or(|layer| !names.iter().any(|name| name == layer)));
     }
-    // Its own turn keys and its entry in the piece table, when it is a piece (a coarse class's keys are shared).
-    if target.contains(':') {
+    if own_piece {
         for keys in ["turnKeyforms", "bodyTurnKeyforms"] {
             if let Some(keys) = playback.get_mut(keys).and_then(Value::as_object_mut) {
-                keys.shift_remove(target);
+                keys.remove(target);
             }
         }
-        if let Some(pieces) = playback.get_mut("pieces").and_then(|table| table.get_mut("pieces")).and_then(Value::as_array_mut) {
-            pieces.retain(|piece| field(piece, "id") != Some(target));
+        if let Some(table) = playback.get_mut("pieces").and_then(|table| table.get_mut("pieces")).and_then(Value::as_array_mut) {
+            table.retain(|piece| field(piece, "id") != Some(target));
         }
     }
     Outcome::Done
@@ -213,16 +253,11 @@ fn recolor(
     let image = pixels.as_mut().expect("read above");
     let (width, height) = (image.width, image.height);
     let all = layers(playback);
-    let mut cuts = Vec::with_capacity(found.len());
-    for index in &found {
-        cuts.push(cut_of(&all[*index], width, height).ok_or_else(|| EditError::Manifest(format!("layer {index} has no atlas cut")))?);
-    }
-    for (index, layer) in all.iter().enumerate() {
-        if found.contains(&index) {
-            continue;
-        }
-        let other = cut_of(layer, width, height).ok_or_else(|| EditError::Manifest(format!("layer {index} has no atlas cut")))?;
-        if cuts.iter().any(|cut| atlas::overlaps(*cut, other)) {
+    let cut = |index: usize| cut_of(&all[index], width, height).ok_or_else(|| EditError::Manifest(format!("layer {index} has no atlas cut")));
+    let cuts = found.iter().map(|index| cut(*index)).collect::<Result<Vec<_>, _>>()?;
+    for index in (0..all.len()).filter(|index| !found.contains(index)) {
+        let other = cut(index)?;
+        if cuts.iter().any(|mine| atlas::overlaps(*mine, other)) {
             return Ok(Outcome::Skipped(Skip::SharedCut));
         }
     }
@@ -246,6 +281,8 @@ fn recolor(
     Ok(Outcome::Done)
 }
 
+/// A layer's place in the stacking the player compares: its `z`, or its index where it gives none (docs/format.md
+/// §5.3).
 fn z_of(layer: &Value, index: usize) -> f64 {
     layer.get("z").and_then(Value::as_f64).unwrap_or(index as f64)
 }
@@ -260,34 +297,43 @@ fn order(playback: &mut Map<String, Value>, target: &str, above: Option<&str>, b
     if others.is_empty() || others.iter().any(|index| found.contains(index)) {
         return Outcome::Skipped(Skip::ReferenceMissing);
     }
-    let all = layers_mut(playback);
+    let pieces = has_pieces(playback);
+    let mut all = layers(playback).clone();
     let moved: Vec<Value> = found.iter().map(|index| all[*index].clone()).collect();
-    let mut index = 0;
-    all.retain(|_| {
-        let keep = !found.contains(&index);
-        index += 1;
-        keep
-    });
-    // Where the reference's layers are now, with the target out of the list.
-    let rest: Vec<usize> = all.iter().enumerate().filter(|(_, layer)| is_target(layer, reference)).map(|(index, _)| index).collect();
-    let at = if above.is_some() { rest[rest.len() - 1] + 1 } else { rest[0] };
+    without(&mut all, &found);
+    // The reference's layers and their stacking, with the target out of the list.
+    let rest: Vec<usize> = all.iter().enumerate().filter(|(_, layer)| is_target(layer, reference, pieces)).map(|(index, _)| index).collect();
+    let stacked: Vec<f64> = rest.iter().map(|index| z_of(&all[*index], *index)).collect();
     let count = moved.len();
-    let had_z = moved.iter().any(|layer| layer.get("z").is_some());
+    let (at, low, high) = if above.is_some() {
+        let at = rest[rest.len() - 1] + 1;
+        let low = stacked.iter().copied().fold(f64::MIN, f64::max);
+        let next = all.get(at).map(|layer| z_of(layer, at + count)).filter(|next| *next > low);
+        (at, low, next.unwrap_or(low + 1.0))
+    } else {
+        let at = rest[0];
+        let high = stacked.iter().copied().fold(f64::MAX, f64::min);
+        let before = at.checked_sub(1).map(|index| z_of(&all[index], index)).filter(|before| *before < high);
+        (at, before.unwrap_or(high - 1.0), high)
+    };
+    // The moved layers take places evenly between: over every layer of `above` (under every layer of `below`) and
+    // under (over) the neighbour they now meet, so the player's comparisons agree with the drawing order.
+    let places: Vec<f64> = (0..count).map(|step| low + (high - low) * (step + 1) as f64 / (count + 1) as f64).collect();
+    if places.iter().any(|z| !z.is_finite() || z.abs() > 16384.0) {
+        return Outcome::Skipped(Skip::OutOfRange);
+    }
     all.splice(at..at, moved);
-    // The player compares stacking by `z` (docs/format.md §5.3), so the moved layers take places between their new
-    // neighbours'. Layers that gave none keep giving none.
-    if had_z {
-        let low = if at == 0 { z_of(&all[at + count], at + count) - 1.0 } else { z_of(&all[at - 1], at - 1) };
-        let high = if at + count < all.len() { z_of(&all[at + count], at + count) } else { low + count as f64 + 1.0 };
-        for step in 0..count {
-            let z = low + (high - low) * (step + 1) as f64 / (count + 1) as f64;
-            if let (Some(layer), Some(z)) = (all[at + step].as_object_mut(), Number::from_f64(z)) {
-                layer.insert("z".into(), Value::Number(z));
-            }
+    for (step, z) in places.into_iter().enumerate() {
+        if let (Some(layer), Some(z)) = (all[at + step].as_object_mut(), Number::from_f64(z)) {
+            layer.insert("z".into(), Value::Number(z));
         }
     }
+    *layers_mut(playback) = all;
     Outcome::Done
 }
+
+/// The most moving parts `partProfile` holds (docs/format.md §5.10).
+pub const MAX_PARTS: usize = 64;
 
 fn set_motion(playback: &mut Map<String, Value>, target: &str, motion: Option<&PartMotion>) -> Outcome {
     let found = match editable(playback, target) {
@@ -298,13 +344,17 @@ fn set_motion(playback: &mut Map<String, Value>, target: &str, motion: Option<&P
     let names: Vec<String> = found.iter().map(|index| field(&all[*index], "name").unwrap_or("").to_owned()).collect();
     let first = &all[found[0]];
     let rect = ["x", "y", "w", "h"].map(|key| first.get(key).and_then(Value::as_f64).unwrap_or(0.0));
+    let mine = |part: &Value| field(part, "layer").is_some_and(|layer| names.iter().any(|name| name == layer));
+    let existing = playback.get("partProfile").and_then(|profile| profile.get("parts")).and_then(Value::as_array);
+    if existing.is_some_and(|parts| parts.len() >= MAX_PARTS && motion.is_some() && !parts.iter().any(mine)) {
+        return Outcome::Skipped(Skip::TooManyParts);
+    }
     let profile = playback.entry("partProfile").or_insert_with(|| {
         serde_json::json!({ "version": 1, "source": "none", "parts": [] })
     });
     let Some(parts) = profile.get_mut("parts").and_then(Value::as_array_mut) else {
         return Outcome::Skipped(Skip::TargetMissing);
     };
-    let mine = |part: &Value| field(part, "layer").is_some_and(|layer| names.iter().any(|name| name == layer));
     let Some(motion) = motion else {
         parts.retain(|part| !mine(part));
         return Outcome::Done;

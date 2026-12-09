@@ -57,7 +57,7 @@ fn package() -> (Vec<u8>, Vec<u8>) {
         "sourceMasterAssetId": "master-1",
         "textures": [{ "id": "atlas", "url": "asset://atlas/atlas", "width": width, "height": height }],
         "anime25dPlayback": {
-            "version": 7,
+            "version": 9,
             "pixelCanvas": { "width": 400, "height": 400 },
             "layers": layers,
             "anchors": {},
@@ -88,8 +88,15 @@ fn record(steps: Value) -> EditRecord {
 }
 
 fn run(steps: Value) -> (Value, Option<atlas::Atlas>, Vec<Outcome>) {
+    run_on(|_| {}, steps)
+}
+
+/// As `run`, on the package changed first by `change` (given the manifest).
+fn run_on(change: impl FnOnce(&mut Value), steps: Value) -> (Value, Option<atlas::Atlas>, Vec<Outcome>) {
     let (manifest, atlas) = package();
-    let edited = apply(&manifest, &atlas, &record(steps)).unwrap();
+    let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
+    change(&mut manifest);
+    let edited = apply(&serde_json::to_vec(&manifest).unwrap(), &atlas, &record(steps)).unwrap();
     let manifest = serde_json::from_slice(&edited.manifest).unwrap();
     (manifest, edited.atlas.map(|bytes| atlas::read(&bytes).unwrap()), edited.outcomes)
 }
@@ -182,7 +189,7 @@ fn ordering_draws_the_piece_over_its_reference_and_places_its_z_between() {
     let (manifest, _, _) = run(json!([{ "op": "order", "target": "topwear:bow", "above": "front-hair" }]));
     assert_eq!(names(&manifest).last(), Some(&"topwear:bow"));
     let layers = manifest["anime25dPlayback"]["layers"].as_array().unwrap();
-    assert_eq!(layers[layers.len() - 1]["z"].as_f64(), Some(9.0), "past the last, one step on");
+    assert_eq!(layers[layers.len() - 1]["z"].as_f64(), Some(8.5), "past the last: halfway to one step on");
 }
 
 #[test]
@@ -250,6 +257,130 @@ fn the_rest_of_the_manifest_is_kept_as_it_came() {
     assert_eq!(edited.manifest, manifest);
     assert_eq!(edited.outcomes, []);
     assert!(edited.atlas.is_none());
+}
+
+#[test]
+fn before_pieces_a_layer_s_piece_field_means_nothing() {
+    let older = |manifest: &mut Value| manifest["anime25dPlayback"]["version"] = json!(8);
+    let (manifest, _, outcomes) = run_on(older, json!([{ "op": "remove", "target": "earwear" }]));
+    assert_eq!(outcomes, [Outcome::Done], "both earrings are of the class: neither names a piece here");
+    assert!(!names(&manifest).iter().any(|name| name.starts_with("earwear")));
+    // A layer named like a piece is still found by its name, and a turn family spelt the same is not its to take.
+    let (manifest, _, outcomes) = run_on(older, json!([{ "op": "remove", "target": "earwear:birdcage@l" }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    assert!(manifest["anime25dPlayback"]["turnKeyforms"].get("earwear:birdcage@l").is_some());
+}
+
+#[test]
+fn a_body_piece_is_not_a_record_s_to_change() {
+    let skin = |manifest: &mut Value| {
+        let playback = &mut manifest["anime25dPlayback"];
+        playback["layers"][1]["piece"] = json!("skin");
+        playback["pieces"] = json!({ "version": 1, "pieces": [{ "id": "skin", "kind": "body" }] });
+    };
+    let (_, _, outcomes) = run_on(skin, json!([
+        { "op": "recolor", "target": "skin", "hue": 40, "saturation": 0, "lightness": 0 },
+        { "op": "remove", "target": "skin" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::NotEditable); 2]);
+}
+
+#[test]
+fn a_new_moving_part_stops_at_the_most_the_profile_holds() {
+    let full = |manifest: &mut Value| {
+        let parts = manifest["anime25dPlayback"]["partProfile"]["parts"].as_array_mut().unwrap();
+        while parts.len() < MAX_PARTS {
+            let mut part = parts[1].clone();
+            part["layer"] = json!("back-hair");
+            parts.push(part);
+        }
+    };
+    let motion = json!({ "motion": "sway", "anchor": [154, 100], "bone": "chest", "material": "ribbon", "stiffness": 0.2, "weight": 0.25 });
+    let (manifest, _, outcomes) = run_on(full, json!([
+        { "op": "motion", "target": "topwear:bow", "motion": motion },
+        { "op": "motion", "target": "neckwear", "motion": motion }
+    ]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TooManyParts), Outcome::Done], "changing one it has is not adding one");
+    assert_eq!(manifest["anime25dPlayback"]["partProfile"]["parts"].as_array().unwrap().len(), MAX_PARTS);
+}
+
+#[test]
+fn a_package_without_moving_parts_gets_a_profile_for_its_first() {
+    let none = |manifest: &mut Value| {
+        manifest["anime25dPlayback"].as_object_mut().unwrap().remove("partProfile");
+    };
+    let motion = json!({ "motion": "dangle", "anchor": [128, 124], "bone": "head", "material": "metal", "stiffness": 0.7, "weight": 0.6 });
+    let (manifest, _, outcomes) = run_on(none, json!([{ "op": "motion", "target": "earwear:birdcage@r", "motion": motion }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let profile = &manifest["anime25dPlayback"]["partProfile"];
+    assert_eq!(profile["source"], "none");
+    assert_eq!(profile["parts"][0]["layer"], "earwear:birdcage@r");
+}
+
+#[test]
+fn ordering_compares_with_the_reference_s_own_place_even_where_z_and_index_disagree() {
+    // The front hair stacks at 40 though it is fifth in the list, and the layer after it gives no z.
+    let skewed = |manifest: &mut Value| {
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        layers[3]["z"] = json!(40);
+        layers[4].as_object_mut().unwrap().remove("z");
+    };
+    let (manifest, _, outcomes) = run_on(skewed, json!([{ "op": "order", "target": "topwear:bow", "above": "front-hair" }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let layers = manifest["anime25dPlayback"]["layers"].as_array().unwrap();
+    let bow = layers.iter().position(|layer| layer["name"] == "topwear:bow").unwrap();
+    assert!(layers[bow]["z"].as_f64().unwrap() > 40.0, "over the front hair in the player's comparison too");
+    // Under the first layer: below its place.
+    let (manifest, _, _) = run(json!([{ "op": "order", "target": "headwear", "below": "back-hair" }]));
+    assert_eq!(manifest["anime25dPlayback"]["layers"][0]["z"].as_f64(), Some(-0.5));
+    // Past what the format allows: skipped, nothing moved.
+    let edge = |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][0]["z"] = json!(-16384);
+    let (manifest, _, outcomes) = run_on(edge, json!([{ "op": "order", "target": "headwear", "below": "back-hair" }]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::OutOfRange)]);
+    assert_eq!(names(&manifest)[0], "back-hair");
+}
+
+#[test]
+fn cuts_of_one_piece_that_overlap_are_recoloured_once() {
+    let twice = |manifest: &mut Value| {
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        let mut copy = layers[6].clone();
+        copy["name"] = json!("topwear:bow.knot");
+        layers.push(copy);
+    };
+    let (_, atlas, outcomes) = run_on(twice, json!([{ "op": "recolor", "target": "topwear:bow", "hue": 0, "saturation": 0, "lightness": -50 }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let once = recolor::shift([200, 30, 40], recolor::Shift { hue: 0, saturation: 0, lightness: -50 });
+    assert_eq!(pixel(&atlas.unwrap(), 55, 4)[..3], once);
+}
+
+#[test]
+fn text_is_counted_and_trimmed_as_the_reader_does() {
+    assert!(record::is_text(&"金".repeat(64), 64), "64 characters of one UTF-16 unit each");
+    assert!(!record::is_text(&"金".repeat(65), 64));
+    assert!(!record::is_text(&"😀".repeat(33), 64), "two units each");
+    assert!(!record::is_text(" \u{3000}\u{feff}", 64), "white space alone is empty");
+    let (manifest, atlas) = package();
+    let blank = record(json!([{ "op": "motion", "target": "topwear:bow", "motion": { "motion": "sway", "anchor": [0, 0], "bone": "  ", "material": "cloth", "stiffness": 0.5, "weight": 0.5 } }]));
+    assert!(matches!(apply(&manifest, &atlas, &blank), Err(EditError::Record(_))));
+}
+
+#[test]
+fn a_motion_step_must_say_its_motion() {
+    let missing = serde_json::from_value::<EditRecord>(json!({
+        "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [{ "op": "motion", "target": "neckwear" }]
+    }));
+    assert!(missing.is_err(), "a missing motion is not a null one");
+}
+
+#[test]
+fn the_atlas_written_reads_back_as_the_same_pixels() {
+    let (width, height) = (37u32, 23u32);
+    let pixels: Vec<u8> = (0..width * height * 4).map(|index| (index * 7 % 251) as u8).collect();
+    let bytes = atlas::write(&atlas::Atlas { width, height, pixels: pixels.clone() }).unwrap();
+    let read = atlas::read(&bytes).unwrap();
+    assert_eq!((read.width, read.height), (width, height));
+    assert_eq!(read.pixels, pixels);
 }
 
 fn hex(bytes: &[u8]) -> String {

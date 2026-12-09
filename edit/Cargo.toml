@@ -8,12 +8,17 @@ license = "MIT"
 repository = "https://github.com/Myriad-You/myriad-figure-player"
 publish = false
 
-# Pinned exactly: what a record makes must not change under a host that builds it later. A bump is a change of the
-# output, and the cases in fixtures/cases.json say so.
 [dependencies]
-png = "=0.18.1"
+# The atlas is compressed by this crate's own call into miniz_oxide, pinned exactly: what a record makes must not
+# change with the zlib backend a host's other crates pick for flate2, nor with a later release. A bump is a change of
+# the output, and fixtures/cases.json says so. Nothing else is pinned: reading PNG and JSON does not decide the bytes.
+miniz_oxide = "=0.8.9"
+png = "0.18"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "=1.0.157", features = ["float_roundtrip", "preserve_order"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 
 [dev-dependencies]
+# flate2 with the zlib backend Myriad's server switches on: the tests run as that host links this crate, and the
+# cases must still hold.
+flate2 = { version = "1", features = ["zlib-rs"] }
 sha2 = "0.10"
