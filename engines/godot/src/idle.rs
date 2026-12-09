@@ -48,6 +48,10 @@ impl Idle {
         }
         self.t += dt;
         let length = BLINK.0 + BLINK.1 + BLINK.2;
+        // A long jump (a paused game, a script's huge step) starts the gaps afresh rather than counting them all out.
+        if self.t - self.next_blink > 60.0 {
+            self.next_blink = self.t + BLINK_GAP.0;
+        }
         while self.t > self.next_blink + length {
             let gap = if self.random() < DOUBLE_BLINK { 0.12 } else { BLINK_GAP.0 + self.random() * (BLINK_GAP.1 - BLINK_GAP.0) };
             self.next_blink += length + gap;
@@ -125,6 +129,13 @@ mod tests {
         }
         idle.sway = false;
         assert!(idle.sway().all(|(_, by)| by == 0.0));
+    }
+
+    #[test]
+    fn a_huge_step_does_not_hang() {
+        let mut idle = Idle::new(5);
+        idle.step(1e12);
+        assert!(idle.openness() == 1.0);
     }
 
     #[test]

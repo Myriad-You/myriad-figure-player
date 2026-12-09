@@ -1,18 +1,19 @@
 //! `MyriadFigure`: a Myriad figure package drawn live in a 2D scene. The native core (`FigureCore`) computes each
 //! frame; this node hands its triangles to Godot's canvas, in order, each with its own material, and draws the masks
-//! the irises, her scalp and her brows are clipped by into viewports of their own first (docs/engine-export.md §8).
+//! the irides, her scalp and her brows are clipped by into viewports of their own first (docs/engine-export.md §8).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 
-use godot::classes::rendering_server::CanvasItemTextureFilter;
+use godot::classes::image::Format;
+use godot::classes::node::InternalMode;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::{FileAccess, INode2D, Image, ImageTexture, Node2D, RenderingServer, Shader, ShaderMaterial, SubViewport};
-use godot::classes::image::Format;
-use godot::register::info::{PropertyHint, PropertyHintInfo, PropertyInfo};
 use godot::prelude::*;
-use myriad_figure_player::frame::{Channel, Clip, Frame, Layout};
+use godot::register::info::{PropertyHint, PropertyHintInfo, PropertyInfo};
 use myriad_figure_player::FigureCore;
+use myriad_figure_player::frame::{Channel, Clip, Frame, Layout};
 
 use crate::idle::Idle;
 use crate::shaders;
@@ -49,8 +50,28 @@ fn parameters() -> &'static Parameters {
 /// `followPointer`, `thinking`) are kept, and move nothing.
 const CORE_SWITCHES: [&str; 5] = ["breathing", "torsoBreath", "hairWind", "talking", "singing"];
 
-/// The longest side a mask is drawn at, in pixels: finer than this the clip edges do not show it.
+/// The longest side a mask is drawn at, in pixels. The masks are looked up by canvas position, so their resolution only
+/// softens the clip edges a little when she is drawn larger than this.
 const MASK_SIDE: f32 = 1024.0;
+
+/// The two shaders, compiled once for every figure (Godot's objects live on the main thread).
+fn shaders() -> (Gd<Shader>, Gd<Shader>) {
+    thread_local! {
+        static SHADERS: RefCell<Option<(Gd<Shader>, Gd<Shader>)>> = const { RefCell::new(None) };
+    }
+    SHADERS.with(|cell| {
+        cell.borrow_mut()
+            .get_or_insert_with(|| {
+                let make = |code: &str| {
+                    let mut shader = Shader::new_gd();
+                    shader.set_code(code);
+                    shader
+                };
+                (make(shaders::DRAW), make(shaders::MASK))
+            })
+            .clone()
+    })
+}
 
 /// A range of triangles ready for the canvas: its indices from its first vertex, and the vertices it spans.
 struct Geometry {
@@ -67,29 +88,61 @@ struct Mask {
     material: Gd<ShaderMaterial>,
 }
 
-/// A package read and set up for drawing.
+/// The painted mouth's block of the atlas, as a small texture of its own that is painted anew as she speaks.
+struct Mouth {
+    block: [u32; 4],
+    texture: Gd<ImageTexture>,
+}
+
+/// A package read and set up for drawing. Dropped, it frees what it drew with.
 struct Loaded {
     core: FigureCore,
-    atlas_image: Gd<Image>,
-    atlas: Gd<ImageTexture>,
+    mouth: Option<Mouth>,
     geometry: HashMap<(u32, u32), Geometry>,
-    /// By channel: left eye, right eye, face silhouette, face coverage; only those the package draws into.
+    /// By channel: left eye, right eye, face silhouette, face coverage; all four always drawn into, empty or not.
     masks: [Option<Mask>; 4],
-    /// Not clipped, by the left eye, by the right eye, her scalp, her brows over her hair, her neck fading.
     materials: Materials,
+    /// The canvas item every draw hangs from: under this node's own, drawn before any child node of it.
+    container: Rid,
     items: Vec<Rid>,
-    /// This node's canvas item, which the draws' hang from.
-    items_parent: Rid,
+    /// Her scalp's band, as last given to its material.
+    crown: Option<[f32; 4]>,
     frame: Option<Frame>,
     warned: Vec<&'static str>,
 }
 
+impl Drop for Loaded {
+    fn drop(&mut self) {
+        let mut server = RenderingServer::singleton();
+        for item in self.items.drain(..) {
+            server.free_rid(item);
+        }
+        server.free_rid(self.container);
+        for mask in self.masks.iter_mut().flatten() {
+            for item in mask.items.drain(..) {
+                server.free_rid(item);
+            }
+            // Freed with this node when it is freed; when only the package changes, freed here.
+            if mask.viewport.is_instance_valid() {
+                mask.viewport.queue_free();
+            }
+        }
+    }
+}
+
+/// Not clipped, by the left eye, by the right eye, her scalp, her brows over her hair, her neck fading.
 struct Materials {
     plain: Gd<ShaderMaterial>,
-    eye: [Option<Gd<ShaderMaterial>>; 2],
-    crown: Option<Gd<ShaderMaterial>>,
-    coverage: Option<Gd<ShaderMaterial>>,
+    eye: [Gd<ShaderMaterial>; 2],
+    crown: Gd<ShaderMaterial>,
+    coverage: Gd<ShaderMaterial>,
     neck: Option<Gd<ShaderMaterial>>,
+}
+
+impl Materials {
+    fn all(&mut self) -> impl Iterator<Item = &mut Gd<ShaderMaterial>> {
+        [&mut self.plain, &mut self.crown, &mut self.coverage].into_iter().chain(self.eye.iter_mut()).chain(self.neck.iter_mut())
+    }
 }
 
 fn channel_index(channel: Channel) -> usize {
@@ -120,7 +173,7 @@ pub struct MyriadFigure {
     bust_fade: bool,
     values: HashMap<String, f32>,
     switches: HashMap<String, bool>,
-    idle: Idle,
+    idle: Option<Idle>,
     loaded: Option<Loaded>,
 }
 
@@ -135,20 +188,24 @@ impl INode2D for MyriadFigure {
             bust_fade: false,
             values: p.numbers.iter().map(|(n, rest, _, _)| (n.clone(), *rest)).collect(),
             switches: p.switches.iter().map(|(n, rest)| (n.clone(), *rest)).collect(),
-            idle: Idle::new(1),
+            idle: None,
             loaded: None,
         }
     }
 
-    fn ready(&mut self) {
+    /// Read when she first enters the tree, and again if she left it without her package (a package set while she
+    /// was out); leaving the tree keeps her as she is, so a reparented or pooled figure is drawn at once.
+    fn enter_tree(&mut self) {
+        if self.idle.is_none() {
+            // Her own blink and sway: two figures in a scene do not blink together.
+            let id = self.base().instance_id().to_i64() as u64;
+            self.idle = Some(Idle::new((id ^ (id >> 32)) as u32));
+            self.apply_switches();
+        }
         if !self.package.is_empty() && self.loaded.is_none() {
             let path = self.package.clone();
             self.load_package(path);
         }
-    }
-
-    fn exit_tree(&mut self) {
-        self.unload();
     }
 
     fn process(&mut self, delta: f64) {
@@ -212,12 +269,13 @@ impl MyriadFigure {
     #[func]
     fn set_package(&mut self, path: GString) {
         self.package = path.clone();
-        if self.base().is_inside_tree() {
-            if path.is_empty() {
-                self.unload();
-            } else {
-                self.load_package(path);
-            }
+        if path.is_empty() {
+            self.loaded = None;
+        } else if self.base().is_inside_tree() {
+            self.load_package(path);
+        } else {
+            // Read when she enters the tree.
+            self.loaded = None;
         }
     }
 
@@ -233,13 +291,13 @@ impl MyriadFigure {
     /// it from the next frame. False, with an error printed, when it cannot.
     #[func]
     pub fn load_package(&mut self, path: GString) -> bool {
-        self.unload();
+        self.loaded = None;
         let dir = path.to_string().trim_end_matches('/').to_owned();
         let dir = if FileAccess::file_exists(&format!("{dir}/figure/manifest.json")) { format!("{dir}/figure") } else { dir };
         let manifest = FileAccess::get_file_as_bytes(&format!("{dir}/manifest.json"));
         let atlas = FileAccess::get_file_as_bytes(&format!("{dir}/atlas.png"));
         if manifest.is_empty() || atlas.is_empty() {
-            godot_error!("MyriadFigure: no manifest.json and atlas.png in {dir}");
+            godot_error!("MyriadFigure: no manifest.json and atlas.png in {dir} (exported? see the plugin's README)");
             return false;
         }
         let core = match FigureCore::read(manifest.as_slice(), atlas.as_slice()) {
@@ -266,7 +324,8 @@ impl MyriadFigure {
         self.loaded.is_some()
     }
 
-    /// Sets a number of `parameters.json` by its name, clamped to its range. False for a name it does not have.
+    /// Sets a number of `parameters.json` by its name, clamped to its range: where she goes, eased there. False for a
+    /// name it does not have.
     #[func]
     pub fn set_parameter(&mut self, name: GString, value: f32) -> bool {
         let name = name.to_string();
@@ -289,8 +348,15 @@ impl MyriadFigure {
         parameters().numbers.iter().map(|n| GString::from(n.0.as_str())).collect()
     }
 
-    /// Sets a switch of `parameters.json` by its name: `breathing`, `torsoBreath` and `hairWind` move her breath and
-    /// hair; `autoBlink` and `idleSway` her idle. False for a name it does not have.
+    /// Every switch's name, in `parameters.json`'s order.
+    #[func]
+    fn switch_names(&self) -> PackedStringArray {
+        parameters().switches.iter().map(|s| GString::from(s.0.as_str())).collect()
+    }
+
+    /// Sets a switch of `parameters.json` by its name: `breathing` (she breathes), `torsoBreath`, `talking` and
+    /// `singing` (while any is on, her breath lifts her body) and `hairWind` move her; `autoBlink` and `idleSway` are
+    /// her idle. False for a name it does not have.
     #[func]
     pub fn set_switch(&mut self, name: GString, on: bool) -> bool {
         let name = name.to_string();
@@ -310,17 +376,15 @@ impl MyriadFigure {
     /// Moves her on by `delta` seconds and draws her there.
     #[func]
     pub fn advance(&mut self, delta: f64) {
-        self.idle.step(delta);
-        let openness = self.idle.openness();
-        let sway: Vec<(&str, f32)> = self.idle.sway().collect();
+        let idle = self.idle.get_or_insert_with(|| Idle::new(1));
+        idle.step(delta);
+        let openness = idle.openness();
+        let sway: Vec<(&str, f32)> = idle.sway().collect();
         let Some(loaded) = self.loaded.as_mut() else { return };
         let core = &mut loaded.core;
         core.rest();
         for (name, rest, _, _) in &parameters().numbers {
             let mut value = self.values.get(name).copied().unwrap_or(*rest);
-            if name == "lidL" || name == "lidR" {
-                value *= openness;
-            }
             if let Some((_, by)) = sway.iter().find(|(n, _)| n == name) {
                 value += by;
             }
@@ -328,6 +392,7 @@ impl MyriadFigure {
                 core.set(name, value);
             }
         }
+        core.set_blink(openness, openness);
         let frame = core.step(delta);
         for &part in &frame.missing {
             if !loaded.warned.contains(&part) {
@@ -336,7 +401,7 @@ impl MyriadFigure {
             }
         }
         if let Some(patch) = &frame.atlas_patch {
-            Self::patch_atlas(loaded, patch.block, &patch.pixels);
+            Self::patch_mouth(loaded, patch.block, &patch.pixels);
         }
         Self::draw(loaded, &frame);
         loaded.frame = Some(frame);
@@ -382,9 +447,12 @@ impl MyriadFigure {
 impl MyriadFigure {
     fn apply_switches(&mut self) {
         let on = |name: &str| self.switches.get(name).copied().unwrap_or(true);
-        self.idle.blink = on("autoBlink");
-        self.idle.sway = on("idleSway");
+        let (blink, sway) = (on("autoBlink"), on("idleSway"));
         let states: Vec<(&str, bool)> = CORE_SWITCHES.iter().map(|&n| (n, on(n))).collect();
+        if let Some(idle) = self.idle.as_mut() {
+            idle.blink = blink;
+            idle.sway = sway;
+        }
         if let Some(loaded) = self.loaded.as_mut() {
             for (name, value) in states {
                 loaded.core.set_switch(name, value);
@@ -392,17 +460,26 @@ impl MyriadFigure {
         }
     }
 
+    fn apply_bust_fade(loaded: &mut Loaded, on: bool) {
+        let share = if on { loaded.core.layout().bottom_fade.unwrap_or(0.0) } else { 0.0 };
+        for material in loaded.materials.all() {
+            material.set_shader_parameter("bottom_fade", &share.to_variant());
+        }
+    }
+
     /// The atlas as a texture, the masks' viewports and the materials, for a package just read.
     fn set_up(&mut self, core: FigureCore) -> Option<Loaded> {
         let layout = core.layout();
         let bytes = PackedByteArray::from(layout.atlas.as_slice());
-        let Some(atlas_image) = Image::create_from_data(layout.atlas_width as i32, layout.atlas_height as i32, false, Format::RGBA8, &bytes) else {
+        let Some(mut image) = Image::create_from_data(layout.atlas_width as i32, layout.atlas_height as i32, false, Format::RGBA8, &bytes) else {
             godot_error!("MyriadFigure: the atlas could not be made an image");
             return None;
         };
-        let mut mipmapped = atlas_image.duplicate_resource();
-        mipmapped.generate_mipmaps();
-        let atlas = ImageTexture::create_from_image(&mipmapped)?;
+        image.generate_mipmaps();
+        let Some(atlas) = ImageTexture::create_from_image(&image) else {
+            godot_error!("MyriadFigure: the atlas could not be made a texture");
+            return None;
+        };
         let canvas = Vector2::new(layout.canvas[0], layout.canvas[1]);
 
         let mut geometry = HashMap::new();
@@ -410,11 +487,12 @@ impl MyriadFigure {
             add_geometry(&mut geometry, layout, &layer.triangles);
         }
 
-        // The four mask channels, each a viewport of its own the size of her canvas (at most MASK_SIDE): one with
-        // nothing drawn into it costs a clear a frame.
+        // The four mask channels, each a viewport of its own the size of her canvas (at most MASK_SIDE), kept inside
+        // this node (not among its children a game sees or duplicates). One with nothing drawn into it costs a clear
+        // a frame.
         let scale = (MASK_SIDE / canvas.x.max(canvas.y)).min(1.0);
         let size = Vector2i::new((canvas.x * scale).ceil().max(1.0) as i32, (canvas.y * scale).ceil().max(1.0) as i32);
-        let mask_shader = shader(shaders::MASK);
+        let (draw_shader, mask_shader) = shaders();
         let mut masks: [Option<Mask>; 4] = [None, None, None, None];
         for (channel, slot) in masks.iter_mut().enumerate() {
             let mut viewport = SubViewport::new_alloc();
@@ -422,11 +500,10 @@ impl MyriadFigure {
             viewport.set_transparent_background(true);
             viewport.set_disable_3d(true);
             viewport.set_update_mode(UpdateMode::ALWAYS);
-            viewport.set_default_canvas_item_texture_filter(godot::classes::viewport::DefaultCanvasItemTextureFilter::LINEAR);
             let mut node = Node2D::new_alloc();
             node.set_scale(Vector2::new(scale, scale));
             viewport.add_child(&node);
-            self.base_mut().add_child(&viewport);
+            self.base_mut().add_child_ex(&viewport).internal(InternalMode::FRONT).done();
             let mut material = ShaderMaterial::new_gd();
             material.set_shader(&mask_shader);
             material.set_shader_parameter("atlas", &atlas.to_variant());
@@ -434,7 +511,6 @@ impl MyriadFigure {
             *slot = Some(Mask { viewport, canvas: node, items: Vec::new(), material });
         }
 
-        let draw_shader = shader(shaders::DRAW);
         let material = |clip: i32, mask: Option<&Mask>| {
             let mut m = ShaderMaterial::new_gd();
             m.set_shader(&draw_shader);
@@ -448,9 +524,9 @@ impl MyriadFigure {
         };
         let materials = Materials {
             plain: material(0, None),
-            eye: [masks[0].as_ref().map(|m| material(1, Some(m))), masks[1].as_ref().map(|m| material(1, Some(m)))],
-            crown: masks[2].as_ref().map(|m| material(2, Some(m))),
-            coverage: masks[3].as_ref().map(|m| material(1, Some(m))),
+            eye: [material(1, masks[0].as_ref()), material(1, masks[1].as_ref())],
+            crown: material(2, masks[2].as_ref()),
+            coverage: material(1, masks[3].as_ref()),
             neck: layout.neck.as_ref().map(|neck| {
                 let mut mat = material(0, None);
                 mat.set_shader_parameter("neck", &true.to_variant());
@@ -461,46 +537,55 @@ impl MyriadFigure {
                 mat
             }),
         };
-        let items_parent = self.base().get_canvas_item();
-        Some(Loaded { core, atlas_image, atlas, geometry, masks, materials, items: Vec::new(), items_parent, frame: None, warned: Vec::new() })
-    }
 
-    /// Frees what a package was drawn with.
-    fn unload(&mut self) {
-        let Some(loaded) = self.loaded.take() else { return };
+        // Her draws under one item of their own, sorted before this node's children: a hat or a speech bubble added
+        // as a child is drawn over her, not between her layers.
         let mut server = RenderingServer::singleton();
-        for item in loaded.items {
-            server.free_rid(item);
-        }
-        for mask in loaded.masks.into_iter().flatten() {
-            for item in mask.items {
-                server.free_rid(item);
-            }
-            let mut viewport = mask.viewport;
-            viewport.queue_free();
-        }
+        let container = server.canvas_item_create();
+        server.canvas_item_set_parent(container, self.base().get_canvas_item());
+        server.canvas_item_set_draw_index(container, i32::MIN);
+        Some(Loaded {
+            core,
+            mouth: None,
+            geometry,
+            masks,
+            materials,
+            container,
+            items: Vec::new(),
+            crown: None,
+            frame: None,
+            warned: Vec::new(),
+        })
     }
 
-    fn apply_bust_fade(loaded: &mut Loaded, on: bool) {
-        let share = if on { loaded.core.layout().bottom_fade.unwrap_or(0.0) } else { 0.0 };
-        let m = &mut loaded.materials;
-        let all = std::iter::once(&mut m.plain).chain(m.eye.iter_mut().flatten()).chain(m.crown.iter_mut()).chain(m.coverage.iter_mut()).chain(m.neck.iter_mut());
-        for material in all {
-            material.set_shader_parameter("bottom_fade", &share.to_variant());
-        }
-    }
-
-    fn patch_atlas(loaded: &mut Loaded, block: [u32; 4], pixels: &[u8]) {
+    /// Her painted mouth's block painted anew: into its own small texture (made at the first), which the materials
+    /// read in place of the atlas inside the block. The atlas itself is never uploaded again.
+    fn patch_mouth(loaded: &mut Loaded, block: [u32; 4], pixels: &[u8]) {
         let [x, y, w, h] = block;
+        if w == 0 || h == 0 || pixels.len() != (w * h * 4) as usize {
+            godot_error!("MyriadFigure: a mouth of {} bytes for a {w} × {h} block", pixels.len());
+            return;
+        }
         let bytes = PackedByteArray::from(pixels);
-        let Some(patch) = Image::create_from_data(w as i32, h as i32, false, Format::RGBA8, &bytes) else { return };
-        loaded.atlas_image.blit_rect(&patch, Rect2i::new(Vector2i::ZERO, Vector2i::new(w as i32, h as i32)), Vector2i::new(x as i32, y as i32));
-        let mut copy = loaded.atlas_image.duplicate_resource();
-        copy.generate_mipmaps();
-        loaded.atlas.update(&copy);
+        let Some(mut image) = Image::create_from_data(w as i32, h as i32, false, Format::RGBA8, &bytes) else { return };
+        image.generate_mipmaps();
+        match loaded.mouth.as_mut() {
+            Some(mouth) if mouth.block == block => mouth.texture.update(&image),
+            _ => {
+                let Some(texture) = ImageTexture::create_from_image(&image) else { return };
+                let layout = loaded.core.layout();
+                let (aw, ah) = (layout.atlas_width as f32, layout.atlas_height as f32);
+                let rect = Vector4::new(x as f32 / aw, y as f32 / ah, w as f32 / aw, h as f32 / ah);
+                for material in loaded.materials.all() {
+                    material.set_shader_parameter("mouth", &texture.to_variant());
+                    material.set_shader_parameter("mouth_block", &rect.to_variant());
+                }
+                loaded.mouth = Some(Mouth { block, texture });
+            }
+        }
     }
 
-    /// Hands a frame to the canvas: the masks into their viewports, then every draw in order under this node.
+    /// Hands a frame to the canvas: the masks into their viewports, then every draw in order under her container.
     fn draw(loaded: &mut Loaded, frame: &Frame) {
         let mut server = RenderingServer::singleton();
         let points: PackedVector2Array = frame.positions.iter().map(|p| Vector2::new(p[0], p[1])).collect();
@@ -513,11 +598,8 @@ impl MyriadFigure {
             let c = channel_index(draw.channel);
             let Some(mask) = loaded.masks[c].as_mut() else { continue };
             for triangles in &draw.triangles {
-                let key = (triangles.start, triangles.end);
-                if !loaded.geometry.contains_key(&key) {
-                    add_geometry(&mut loaded.geometry, layout, triangles);
-                }
-                let g = &loaded.geometry[&key];
+                add_geometry(&mut loaded.geometry, layout, triangles);
+                let Some(g) = loaded.geometry.get(&(triangles.start, triangles.end)) else { continue };
                 let parent = mask.canvas.get_canvas_item();
                 let item = item_at(&mut server, &mut mask.items, used[c], parent);
                 used[c] += 1;
@@ -534,30 +616,28 @@ impl MyriadFigure {
         }
 
         // The draws, in order.
-        let parent = loaded.items_parent;
         let mut n = 0;
         for draw in &frame.draws {
             let material = match draw.clip {
                 Clip::None if draw.neck_fade => loaded.materials.neck.as_ref(),
                 Clip::None => Some(&loaded.materials.plain),
-                Clip::Eye(side) => loaded.materials.eye[usize::from(side == myriad_figure_player::package::Side::Right)].as_ref(),
+                Clip::Eye(side) => Some(&loaded.materials.eye[usize::from(side == myriad_figure_player::package::Side::Right)]),
                 Clip::Crown { start, end, atlas_y, atlas_h } => {
-                    if let Some(m) = loaded.materials.crown.as_mut() {
-                        m.set_shader_parameter("crown", &Vector4::new(start, end, atlas_y, atlas_h).to_variant());
+                    let band = [start, end, atlas_y, atlas_h];
+                    if loaded.crown != Some(band) {
+                        loaded.materials.crown.set_shader_parameter("crown", &Vector4::new(start, end, atlas_y, atlas_h).to_variant());
+                        loaded.crown = Some(band);
                     }
-                    loaded.materials.crown.as_ref()
+                    Some(&loaded.materials.crown)
                 }
-                Clip::FaceCoverage => loaded.materials.coverage.as_ref(),
+                Clip::FaceCoverage => Some(&loaded.materials.coverage),
             };
             let Some(material) = material else { continue };
-            let key = (draw.triangles.start, draw.triangles.end);
-            if !loaded.geometry.contains_key(&key) {
-                add_geometry(&mut loaded.geometry, layout, &draw.triangles);
-            }
-            let item = item_at(&mut server, &mut loaded.items, n, parent);
+            add_geometry(&mut loaded.geometry, layout, &draw.triangles);
+            let Some(g) = loaded.geometry.get(&(draw.triangles.start, draw.triangles.end)) else { continue };
+            let item = item_at(&mut server, &mut loaded.items, n, loaded.container);
             server.canvas_item_set_material(item, material.get_rid());
             server.canvas_item_set_draw_index(item, n as i32);
-            let g = &loaded.geometry[&key];
             add_triangles(&mut server, item, g, points, Color::from_rgba(draw.tint[0], draw.tint[1], draw.tint[2], draw.opacity));
             n += 1;
         }
@@ -567,18 +647,11 @@ impl MyriadFigure {
     }
 }
 
-fn shader(code: &str) -> Gd<Shader> {
-    let mut shader = Shader::new_gd();
-    shader.set_code(code);
-    shader
-}
-
 /// The canvas item at `index` under `parent`, made when there is none yet; cleared for this frame.
 fn item_at(server: &mut Gd<RenderingServer>, items: &mut Vec<Rid>, index: usize, parent: Rid) -> Rid {
     while items.len() <= index {
         let item = server.canvas_item_create();
         server.canvas_item_set_parent(item, parent);
-        server.canvas_item_set_default_texture_filter(item, CanvasItemTextureFilter::LINEAR_WITH_MIPMAPS);
         items.push(item);
     }
     let item = items[index];
@@ -586,6 +659,7 @@ fn item_at(server: &mut Gd<RenderingServer>, items: &mut Vec<Rid>, index: usize,
     item
 }
 
+/// Adds a range of triangles' geometry, unless it is there or empty.
 fn add_geometry(geometry: &mut HashMap<(u32, u32), Geometry>, layout: &Layout, triangles: &Range<u32>) {
     let key = (triangles.start, triangles.end);
     if geometry.contains_key(&key) || triangles.is_empty() {

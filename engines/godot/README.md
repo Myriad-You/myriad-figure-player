@@ -15,11 +15,16 @@ engines/godot/stage.sh --release
 builds the library (Rust from `rust-toolchain.toml`) into `demo/addons/myriad_figure/bin/` and copies the test figure
 into `demo/figure/`. Open `demo/` in Godot: the figure follows the pointer and smiles while the mouse button is held.
 
-To use it in a game, copy `demo/addons/myriad_figure/` (with its `bin/`) into the project, add a `MyriadFigure` node
-and set its `package` to the folder holding the package's `manifest.json` and `atlas.png` (or an export bundle's
-folder, which holds them in `figure/`). The node reads them as files: when exporting the game, add the package's
-`atlas.png` and `manifest.json` to the export's non-resource files (Export → Resources → "Filters to export
-non-resource files"), or load the package from `user://`.
+To use it in a game, copy `engines/godot/demo/addons/myriad_figure/` (with its `bin/`) into the project, add a
+`MyriadFigure` node and set its `package` to the folder holding the package's `manifest.json` and `atlas.png` (or
+an export bundle's folder, which holds them in `figure/`). The node reads them as files, so an exported game must
+carry them as they are: select the package's `atlas.png` in the FileSystem dock, set its importer to "Keep File
+(exported as is)" in the Import dock and reimport, and add `*.json` to the export's non-resource files (Export →
+Resources → "Filters to export non-resource files"). Or download the package to `user://` at run time and point
+`package` there.
+
+Keep the project's `rendering/viewport/hdr_2d` off (its default): the figure is drawn and blended in gamma space, as
+the player draws her; with HDR 2D, Godot blends in linear light and her soft edges and shadows come out otherwise.
 
 ## The node
 
@@ -28,11 +33,13 @@ non-resource files"), or load the package from `user://`.
 - Every number and switch of `parameters.json` (docs/driver.json) is a property, under `parameters/` and `switches/`,
   shown in the inspector with its range. From code: `set_parameter(name, value)`, `get_parameter(name)`,
   `set_switch(name, on)`, `parameter_names()`.
-- `playing` (on): she moves by herself each frame. Off, `advance(seconds)` moves her.
+- `playing` (on): she moves by herself each frame, in the editor too. Off, `advance(seconds)` moves her.
 - `bust_fade` (off): a bust fades out at its lower edge instead of ending in a cut.
+- What is set is where she goes: she eases there as in the web player.
 - Her idle plays over what the game sets: she blinks (`switches/autoBlink`), sways a little (`switches/idleSway`) and
-  breathes (`switches/breathing`, with `torsoBreath` lifting her body and `hairWind` stirring her hair). Turn them off
-  to drive her wholly.
+  breathes (`switches/breathing`; her breath lifts her body while `torsoBreath`, `talking` or `singing` is on, and
+  `hairWind` stirs her hair). Turn them off to drive her wholly. Each figure blinks and sways on its own clock.
+- Her layers are drawn before the node's children: a hat or a speech bubble added as a child is drawn over her.
 - What the core does not carry yet (`engineCore` in `parameters.json`: the gesture arms, light, tears, the thinking
   sticker) is not drawn; the node warns once when a figure shows one, and `missing()` names them.
 

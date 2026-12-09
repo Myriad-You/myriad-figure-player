@@ -203,10 +203,10 @@ figure's artwork, in `figure/` and `frames/`, is not licensed by them; it stays 
 ### Godot 4
 
 - With the plugin (`engines/godot/`, its README): build it (`engines/godot/stage.sh --release`), copy
-  `addons/myriad_figure/` into the project, add a `MyriadFigure` node and set its `package` to the bundle's folder
-  (or its `figure/`). It draws the figure live with the native core (§8) and exposes every parameter in
-  `parameters.json` by its `name` as a property; it blinks, breathes and sways by itself unless those switches are
-  turned off. Godot 4.4 or later.
+  `engines/godot/demo/addons/myriad_figure/` into the project, add a `MyriadFigure` node and set its `package` to
+  the bundle's folder (or its `figure/`). It draws the figure live with the native core (§8) and exposes every
+  parameter in `parameters.json` by its `name` as a property; it blinks, breathes and sways by itself unless those
+  switches are turned off. Godot 4.4 or later; for an exported game, see its README on carrying the package.
 - Without it: import `frames/` and build a `SpriteFrames` resource with one animation per clip (speed `fps`, looping
   as `loop`), played by an `AnimatedSprite2D`. Keep the textures' filter linear and their import's
   "Premult Alpha" off: the PNGs hold straight alpha.

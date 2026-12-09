@@ -28,6 +28,25 @@ uniform float bottom_fade = 0.0;
 varying vec2 canvas_uv;
 varying vec4 draw_state;
 
+// The atlas's regions are 8 pixels apart: read no coarser than level 1.5, so a region drawn small does not take in
+// its neighbours (as the player's sampler's lod_max_clamp). Her painted mouth's block is read from its own texture.
+uniform sampler2D mouth : filter_linear_mipmap, repeat_disable;
+uniform vec4 mouth_block = vec4(0.0);
+
+vec4 atlas_at(vec2 uv) {
+	vec2 size = vec2(textureSize(atlas, 0));
+	vec2 dx = dFdx(uv * size);
+	vec2 dy = dFdy(uv * size);
+	float lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)), 0.0, 1.5);
+	if (mouth_block.z > 0.0) {
+		vec2 local = (uv - mouth_block.xy) / mouth_block.zw;
+		if (all(greaterThanEqual(local, vec2(0.0))) && all(lessThan(local, vec2(1.0)))) {
+			return textureLod(mouth, local, lod);
+		}
+	}
+	return textureLod(atlas, uv, lod);
+}
+
 void vertex() {
 	canvas_uv = VERTEX / canvas_size;
 	draw_state = COLOR;
@@ -45,7 +64,7 @@ float neck_opacity(vec2 uv) {
 }
 
 void fragment() {
-	vec4 color = texture(atlas, UV);
+	vec4 color = atlas_at(UV);
 	color.rgb *= draw_state.rgb;
 	float k = draw_state.a;
 	if (clip >= 1) {
@@ -75,12 +94,31 @@ uniform bool silhouette = false;
 
 varying float weight;
 
+// The atlas's regions are 8 pixels apart: read no coarser than level 1.5, so a region drawn small does not take in
+// its neighbours (as the player's sampler's lod_max_clamp). Her painted mouth's block is read from its own texture.
+uniform sampler2D mouth : filter_linear_mipmap, repeat_disable;
+uniform vec4 mouth_block = vec4(0.0);
+
+vec4 atlas_at(vec2 uv) {
+	vec2 size = vec2(textureSize(atlas, 0));
+	vec2 dx = dFdx(uv * size);
+	vec2 dy = dFdy(uv * size);
+	float lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)), 0.0, 1.5);
+	if (mouth_block.z > 0.0) {
+		vec2 local = (uv - mouth_block.xy) / mouth_block.zw;
+		if (all(greaterThanEqual(local, vec2(0.0))) && all(lessThan(local, vec2(1.0)))) {
+			return textureLod(mouth, local, lod);
+		}
+	}
+	return textureLod(atlas, uv, lod);
+}
+
 void vertex() {
 	weight = COLOR.a;
 }
 
 void fragment() {
-	float a = texture(atlas, UV).a * weight;
+	float a = atlas_at(UV).a * weight;
 	if (silhouette) {
 		a = step(0.25, a);
 	}
