@@ -28,6 +28,7 @@
     "./contract": "./src/contract.ts",
     "./internals": "./src/internals.ts",
     "./workbench": "./src/workbench.ts",
+    "./driver.json": "./docs/driver.json",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -49,6 +50,7 @@
         "types": "./dist/workbench.d.ts",
         "default": "./dist/workbench.js"
       },
+      "./driver.json": "./docs/driver.json",
       "./package.json": "./package.json"
     },
     "types": "./dist/index.d.ts"
@@ -61,6 +63,7 @@
     "!src/**/*.fixture.ts",
     "!src/**/fixtures",
     "contracts",
+    "docs/driver.json",
     "docs/format.md",
     "docs/light.md",
     "NOTICE"

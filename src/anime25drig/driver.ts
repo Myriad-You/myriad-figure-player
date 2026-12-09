@@ -217,7 +217,8 @@ export const WORKBENCH_DRIVER: Anime25DDriver = {
   physics: true,
 }
 
-const DRIVER_LIMITS: Partial<
+/** Each number's range, as sanitizeDriverPatch clamps it (docs/driver.json lists them with their rests). */
+export const DRIVER_LIMITS: Partial<
   Record<keyof Anime25DDriver, readonly [number, number]>
 > = {
   headYaw: [-1, 1],

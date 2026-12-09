@@ -80,7 +80,7 @@ export interface Anime25DPose {
 export const POSE_VERSION = 2
 
 /** The key a pose's JSON of version 1 keeps each of these driver fields under; every other field is kept under its own name. */
-const DRIVER_V1_KEYS = {
+export const DRIVER_V1_KEYS = {
   headYaw: 'angleX',
   headPitch: 'angleY',
   headRoll: 'angleZ',

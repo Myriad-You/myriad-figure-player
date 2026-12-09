@@ -164,7 +164,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 | 入口 | 源码文件 | 稳定性 | 职责说明 |
 | --- | --- | --- | --- |
 | `@myriad-you/figure-player` | `src/index.ts` | 预发布 | 播放核心导出：`FigurePlayer`、`Anime25DStage`、驱动接口与基础驱动、`Anime25DPose` 序列化与混合（`poseToJSON` / `poseFromJSON` / `blendPoses`）、`FigureError`、`sameLiveFaceRuntime` 及直接相关类型。 |
-| `@myriad-you/figure-player/contract` | `src/contract.ts` | 无稳定承诺 | 表演契约（`sanitizePerformanceDirective`、`meropePerformanceEventDetail`、`meropeStateEventDetail`、`moodBand`、`FACE_PRESETS`、`tierExtent`）与 rig 契约（`MeropeRigManifest`、版本上限、`CHARACTER_ASSET_PROFILES`、`isRigManifest`、`isLiveMeropeManifest`、`MeropeRigImportSource`、重画表情种类、`isDocumentTurnKeyforms` 等）。目录与校验逻辑统一在此维护。 |
+| `@myriad-you/figure-player/contract` | `src/contract.ts` | 无稳定承诺 | 表演契约（`sanitizePerformanceDirective`、`meropePerformanceEventDetail`、`meropeStateEventDetail`、`moodBand`、`FACE_PRESETS`、`tierExtent`）与 rig 契约（`MeropeRigManifest`、版本上限、`CHARACTER_ASSET_PROFILES`、`isRigManifest`、`isLiveMeropeManifest`、`MeropeRigImportSource`、重画表情种类、`isDocumentTurnKeyforms` 等），以及驱动参数清单 `driverManifest()`（与 `docs/driver.json` 相同）。目录与校验逻辑统一在此维护。 |
 | `@myriad-you/figure-player/workbench` | `src/workbench.ts` | 无稳定承诺 | 仅限制作/调试工作台使用：舞台当前帧与 GPU 图层（`PoseCorrectionStageSource`，经 `Anime25DStage.poseStage()` 获取）、姿势修正拾取/投影/几何、`WORKBENCH_DRIVER`、运动包络探针与署名字段。`Anime25DStage.previewPoseCorrections()` 亦仅面向工作台。 |
 | `@myriad-you/figure-player/internals` | `src/internals.ts` | 无稳定承诺 | 供在舞台之上自建完整驱动的宿主使用的底层零件：包格式类型与图层名解析词表、驱动参数响应与合成步骤、变形与姿势辅助、以及基于图集像素的眼/嘴表情图形生成辅助。本身不含表演系统与 rig 制作工具，普通播放页无需引入。 |
 
@@ -200,6 +200,7 @@ pnpm build   # 生成 dist/ 下四个入口的 ESM、.d.ts 与 source map
 - **打包与发版**：`package.json` 顶层 `exports` 指向 `src/` 以支持从 Git 直接消费源码；`publishConfig.exports` 会在打包发布时切换为 `dist/`，因此必须使用 `pnpm pack` / `pnpm publish`（`npm pack` 不会替换 `exports`）。`.github/workflows/release.yml` 在推送版本 tag（`v*.*.*`）时执行校验与 npm OIDC 可信发布（带 provenance）；若 `package.json` 含 `private: true`、版本仍为 `0.0.0`、tag 与版本不一致或提交不在 `main` 上，会在构建前中止。
 - **第三方许可打包说明**：每个编译产物 JS 头部均保留 `/*! ... */` 第三方署名注释，[LICENSE](LICENSE) 末尾附有第三方 MIT 全文，[NOTICE](NOTICE) 列出源码归属。webpack（terser）压缩会提取至 `*.LICENSE.txt`；Vite 8 默认剥离许可注释，请开启 `build.license: true` 以生成包含本包及第三方完整许可的 `.vite/license.md`。
 - **共享契约副本**：`contracts/merope_rig_contract.json`、`contracts/merope_performance_contract.json` 与 `contracts/figure_package_conformance.json` 是 [Myriad-You/myriad-core](https://github.com/Myriad-You/myriad-core) 对应契约与一致性文件的逐字节副本，**禁止直接手改**。副本来源提交记录在 `contracts/core-revision`，由 `src/performance/vocabulary.contract.test.ts` 与 CI 脚本 `scripts/check-contract-copies.sh` 逐字校验。
+- **驱动参数清单**：`docs/driver.json` 列出每个驱动字段的静止值、范围和版本 1 的旧名，给其他语言的宿主（引擎插件、原生播放器）读。它由 `driverManifest()` 写出，`src/anime25drig/driverManifest.test.ts` 校验两者一致（`DRIVER_MANIFEST_UPDATE=1 pnpm test` 重写），Rust 端 `rust/src/tests.rs`、Swift 端 `swift/Tests/MyriadFigurePlayerTests/PlayerTests.swift` 校验各自旧名表的静止值和范围与它一致。JS 宿主可用 `@myriad-you/figure-player/driver.json` 取到它。
 
 ## 许可
 

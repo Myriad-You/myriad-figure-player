@@ -1941,3 +1941,23 @@ fn the_stage_is_drawn_premultiplied_and_centred() {
     assert_eq!(at(2, 16), [0, 0, 0, 0]);
     assert_eq!(at(61, 16), [0, 0, 0, 0]);
 }
+
+#[test]
+fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
+    // docs/driver.json is the TypeScript driver written out (driverManifest()); this player keeps some fields under
+    // their version 1 keys, which the manifest gives as `poseV1Key`. A key is matched on those first, and on a name
+    // only among the fields that keep their name, so a version 1 key equal to another field's name cannot mismatch.
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
+    let numbers = manifest["numbers"].as_array().unwrap();
+    for key in driver::Key::ALL {
+        let name = format!("{key:?}");
+        let field = numbers
+            .iter()
+            .find(|field| field["poseV1Key"].as_str() == Some(&name))
+            .or_else(|| numbers.iter().find(|field| field.get("poseV1Key").is_none() && field["name"].as_str() == Some(&name)))
+            .unwrap_or_else(|| panic!("{name} is not in docs/driver.json"));
+        let read = |what: &str| field[what].as_f64().unwrap() as f32;
+        assert_eq!(key.rest(), read("rest"), "{name} rest");
+        assert_eq!(key.range(), (read("min"), read("max")), "{name} range");
+    }
+}
