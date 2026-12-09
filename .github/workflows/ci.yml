@@ -109,24 +109,23 @@ jobs:
           grep " ${{ matrix.zip }}\$" SHA512-SUMS.txt | shasum -a 512 -c -
           unzip -q "${{ matrix.zip }}" -d godot
           echo "GODOT=$RUNNER_TEMP/godot/${{ matrix.binary }}" >> "$GITHUB_ENV"
-      - name: Packages for drawing and debugging (Linux)
+      - name: Packages for drawing (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri gdb
-      - name: Import the demo (registers the extension; under gdb on Linux, for a backtrace if it crashes)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri
+      - name: Import the demo (registers the extension)
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            gdb -batch -return-child-result -ex run -ex bt --args "$GODOT" --headless --verbose --path engines/godot/demo --import
-          else
-            "$GODOT" --headless --verbose --path engines/godot/demo --import
-          fi
+          # Pre-seed extension_list.cfg so Godot loads the extension at startup instead of registering it mid-import (which segfaults on headless --import teardown in 4.7).
+          mkdir -p engines/godot/demo/.godot
+          printf 'res://addons/myriad_figure/myriad_figure.gdextension\n' > engines/godot/demo/.godot/extension_list.cfg
+          "$GODOT" --headless --path engines/godot/demo --import
         env:
-          RUST_BACKTRACE: "1"
+          RUST_BACKTRACE: '1'
       - name: Smoke test, drawn (Linux)
         if: runner.os == 'Linux'
         run: |
-          SMOKE_OUT="$RUNNER_TEMP/smoke.png" xvfb-run -a -s "-screen 0 1280x720x24" gdb -batch -return-child-result -ex run -ex bt --args "$GODOT" --path engines/godot/demo --rendering-driver opengl3 -s res://smoke.gd
+          SMOKE_OUT="$RUNNER_TEMP/smoke.png" xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path engines/godot/demo --rendering-driver opengl3 -s res://smoke.gd
         env:
-          RUST_BACKTRACE: "1"
+          RUST_BACKTRACE: '1'
       - name: Smoke test, headless (macOS)
         if: runner.os == 'macOS'
         run: '"$GODOT" --headless --path engines/godot/demo -s res://smoke.gd'
