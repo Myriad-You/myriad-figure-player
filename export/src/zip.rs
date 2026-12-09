@@ -16,16 +16,26 @@ const DOS_DATE: u16 = 1 << 5 | 1;
 /// A regular file, rw-r--r--.
 const FILE_MODE: u32 = 0o100644 << 16;
 
-pub(crate) fn stored(entries: &[(String, &[u8])], out: &mut impl std::io::Write) -> Result<(), String> {
+/// Why a zip was not written: too large for a zip without ZIP64 (nothing was written), or the writer failed.
+#[derive(Debug)]
+pub(crate) enum ZipError {
+    TooLarge(String),
+    Write(std::io::Error),
+}
+
+pub(crate) fn stored(entries: &[(String, &[u8])], out: &mut impl std::io::Write) -> Result<(), ZipError> {
     // 0xFFFF in the count means "see the ZIP64 record", which this zip has none of.
     if entries.len() >= usize::from(u16::MAX) {
-        return Err(format!("{} files, more than a zip without ZIP64 holds", entries.len()));
+        return Err(ZipError::TooLarge(format!("{} files, more than a zip without ZIP64 holds", entries.len())));
     }
+    // Its whole size first, so a zip too large is refused before anything is written.
+    let total: usize = entries.iter().map(|(name, bytes)| 30 + 46 + 2 * name.len() + bytes.len()).sum::<usize>() + 22;
+    small(total)?;
     let mut written = 0usize;
     let mut central = Vec::new();
     for (name, bytes) in entries {
         let size = small(bytes.len())?;
-        let name_len = u16::try_from(name.len()).map_err(|_| format!("{name}: name too long"))?;
+        let name_len = u16::try_from(name.len()).map_err(|_| ZipError::TooLarge(format!("{name}: name too long")))?;
         let crc = crc32(bytes);
         let common = |b: &mut Vec<u8>| {
             for v in [UTF8, 0, DOS_TIME, DOS_DATE] {
@@ -72,14 +82,14 @@ pub(crate) fn stored(entries: &[(String, &[u8])], out: &mut impl std::io::Write)
     put(out, &mut written, &central)
 }
 
-fn put(out: &mut impl std::io::Write, written: &mut usize, bytes: &[u8]) -> Result<(), String> {
-    out.write_all(bytes).map_err(|error| error.to_string())?;
+fn put(out: &mut impl std::io::Write, written: &mut usize, bytes: &[u8]) -> Result<(), ZipError> {
+    out.write_all(bytes).map_err(ZipError::Write)?;
     *written += bytes.len();
     Ok(())
 }
 
-fn small(n: usize) -> Result<u32, String> {
-    u32::try_from(n).ok().filter(|&n| n < u32::MAX).ok_or_else(|| "the bundle is larger than a zip without ZIP64 holds (4 GiB)".to_owned())
+fn small(n: usize) -> Result<u32, ZipError> {
+    u32::try_from(n).ok().filter(|&n| n < u32::MAX).ok_or_else(|| ZipError::TooLarge("the bundle is larger than a zip without ZIP64 holds (4 GiB)".to_owned()))
 }
 
 /// CRC-32 (IEEE, reflected), as zip and PNG use it, a byte at a time from its table.

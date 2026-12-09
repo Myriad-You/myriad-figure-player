@@ -36,14 +36,17 @@ const LICENSE: &str = include_str!("../../LICENSE");
 const NOTICE: &str = include_str!("../../NOTICE");
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
 /// The most frames a bundle carries (a zip without ZIP64 holds fewer than 65 535 entries, and the bundle's own files
-/// are among them): 30 clips of 60 s at 30 fps would not fit, and no set the recorder makes comes near it.
+/// are among them): 30 clips of 60 s at 30 fps, 54 000 frames, fit; no set the recorder makes comes near it.
 pub const MAX_FRAMES: usize = 60_000;
 /// The most pixels a side of a frame has.
 pub const MAX_FRAME_SIDE: u64 = 16_384;
-/// The longest name `safe_name` makes, in characters: a zip's root and a folder must fit any file system's 255 bytes.
+/// The longest name `safe_name` makes, in characters and in UTF-8 bytes: a zip's root and a folder must fit any file
+/// system's 255 bytes.
 const MAX_NAME_CHARS: usize = 64;
+const MAX_NAME_BYTES: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ExportError {
     /// The manifest is not a playback package's.
     Manifest(String),
@@ -57,6 +60,8 @@ pub enum ExportError {
     Io(PathBuf, std::io::ErrorKind, String),
     /// The zip's root folder is not a name `safe_name` makes.
     Root(String),
+    /// The bundle is too large for a zip without ZIP64 (4 GiB, 65 535 files); nothing was written.
+    TooLarge(String),
 }
 
 impl std::fmt::Display for ExportError {
@@ -68,6 +73,7 @@ impl std::fmt::Display for ExportError {
             ExportError::Exists(path) => write!(f, "{} already exists", path.display()),
             ExportError::Io(path, _, message) => write!(f, "{}: {message}", path.display()),
             ExportError::Root(root) => write!(f, "{root:?} is not a folder name for a bundle (safe_name makes one)"),
+            ExportError::TooLarge(message) => write!(f, "{message}"),
         }
     }
 }
@@ -174,7 +180,9 @@ fn scratch_beside(target: &Path, what: &str) -> PathBuf {
 
 /// Writes the files into the new folder `dir`, whose parent must exist. The folder is claimed first (it must not be
 /// there yet, and no other writer can take it after), the files are written into a scratch folder beside it, and that
-/// is moved into its place: a bundle is either there whole or not at all, and on failure nothing is left.
+/// is moved into its place: a bundle is either there whole or not at all, and on failure nothing is left. Only a crash
+/// or a kill midway can leave the empty claimed folder and a hidden `.<name>.partial-…` folder beside it; a host may
+/// remove both.
 pub fn write_dir(files: &[File<'_>], dir: &Path) -> Result<PathBuf, ExportError> {
     if dir.file_name().is_none() {
         return Err(ExportError::Io(dir.to_path_buf(), std::io::ErrorKind::InvalidInput, "names no folder".into()));
@@ -209,7 +217,10 @@ pub fn write_zip(files: &[File<'_>], root: &str, out: &mut impl std::io::Write) 
         return Err(ExportError::Root(root.to_owned()));
     }
     let entries: Vec<(String, &[u8])> = files.iter().map(|f| (format!("{root}/{}", f.path), &*f.bytes)).collect();
-    zip::stored(&entries, out).map_err(|message| ExportError::Io(PathBuf::from(root), std::io::ErrorKind::Other, message))
+    zip::stored(&entries, out).map_err(|error| match error {
+        zip::ZipError::TooLarge(message) => ExportError::TooLarge(message),
+        zip::ZipError::Write(error) => ExportError::Io(PathBuf::from(root), error.kind(), error.to_string()),
+    })
 }
 
 /// `write_zip` into the new file `path`, whose parent must exist: written beside it, then moved into its place only
@@ -222,7 +233,10 @@ pub fn write_zip_file(files: &[File<'_>], root: &str, path: &Path) -> Result<Pat
     let written = (|| {
         let file = std::fs::File::create_new(&partial).map_err(|error| io(error, &partial))?;
         let mut out = std::io::BufWriter::new(file);
-        write_zip(files, root, &mut out)?;
+        write_zip(files, root, &mut out).map_err(|error| match error {
+            ExportError::Io(_, kind, message) => ExportError::Io(partial.clone(), kind, message),
+            other => other,
+        })?;
         let file = out.into_inner().map_err(|error| io(error.into_error(), &partial))?;
         file.sync_all().map_err(|error| io(error, &partial))?;
         // A hard link fails if anything took the name meanwhile, where a rename would replace it. Where the file
@@ -242,10 +256,16 @@ pub fn write_zip_file(files: &[File<'_>], root: &str, path: &Path) -> Result<Pat
 }
 
 /// A name for the bundle's folder or zip root from what the figure is called: letters, digits, `-`, `_` and inner
-/// spaces kept, anything else `_`, at most 64 characters; a name Windows keeps for a device (`CON`, `COM1`, …) gets a
-/// `_` after it; "figure" when nothing is left.
+/// spaces kept, anything else `_`, at most 64 characters and 128 bytes of UTF-8; a name Windows keeps for a device
+/// (`CON`, `COM1`, …) gets a `_` after it; "figure" when nothing is left.
 pub fn safe_name(name: &str) -> String {
-    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).take(MAX_NAME_CHARS).collect();
+    let mut safe = String::new();
+    for c in name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).take(MAX_NAME_CHARS) {
+        if safe.len() + c.len_utf8() > MAX_NAME_BYTES {
+            break;
+        }
+        safe.push(c);
+    }
     match safe.trim() {
         "" => "figure".to_owned(),
         trimmed if reserved_on_windows(trimmed) => format!("{trimmed}_"),
@@ -253,12 +273,17 @@ pub fn safe_name(name: &str) -> String {
     }
 }
 
-/// Whether Windows keeps a name for a device: CON, PRN, AUX, NUL, COM1–9 and LPT1–9 (with or without what follows a
-/// dot), in any case.
+/// Whether Windows keeps a name for a device: CON, PRN, AUX, NUL, and COM or LPT followed by a digit 0–9 or a
+/// superscript ¹, ² or ³ (with or without what follows a dot), in any case.
 fn reserved_on_windows(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or(part).trim_end().to_ascii_lowercase();
-    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
-        || ((stem.starts_with("com") || stem.starts_with("lpt")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0')
+    if matches!(stem.as_str(), "con" | "prn" | "aux" | "nul") {
+        return true;
+    }
+    let mut chars = stem.chars();
+    let head: String = chars.by_ref().take(3).collect();
+    let rest: Vec<char> = chars.collect();
+    (head == "com" || head == "lpt") && matches!(rest.as_slice(), [c] if c.is_ascii_digit() || matches!(c, '¹' | '²' | '³'))
 }
 
 #[derive(Serialize)]

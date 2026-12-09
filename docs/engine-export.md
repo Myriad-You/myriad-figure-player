@@ -28,7 +28,7 @@ frames.
 ```
 
 As a zip, every file is under one root folder named after the figure (`safe_name`: letters, digits, `-`, `_` and
-inner spaces kept, anything else `_`, at most 64 characters, a `_` after a name Windows keeps for a device such as
+inner spaces kept, anything else `_`, at most 64 characters and 128 bytes, a `_` after a name Windows keeps for a device such as
 `CON`). Entries are stored, not compressed (the atlas and frames are PNGs already), dated 1980-01-01 and named in
 UTF-8, so the same files make the same zip. There is no ZIP64: a bundle of 4 GiB or more, or of 65 535 files or more,
 is refused. The text files the writer carries (`parameters.json`, `LICENSE.txt`, `NOTICE.txt`) are written with LF
@@ -37,7 +37,8 @@ line ends wherever it was built.
 A bundle is written whole or not at all, and never over anything: the folder's name is claimed first (it must not be
 there), the files are written into a scratch folder beside it and moved into its place; a zip file is written beside
 its place and linked into it only if the name is still free. On failure nothing is left. The folder's or file's parent
-must exist.
+must exist. Only a crash or a kill midway can leave the empty claimed folder and a hidden `.<name>.partial-…` beside
+it; a host may remove both.
 
 ## 2. `bundle.json`
 

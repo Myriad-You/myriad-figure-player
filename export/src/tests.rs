@@ -258,9 +258,13 @@ fn a_safe_name_is_a_plain_short_folder_name_on_every_system() {
     assert_eq!(safe_name("  "), "figure");
     assert_eq!(safe_name("con"), "con_");
     assert_eq!(safe_name("COM1"), "COM1_");
-    assert_eq!(safe_name("com0"), "com0");
+    assert_eq!(safe_name("com0"), "com0_");
+    assert_eq!(safe_name("LPT²"), "LPT²_");
+    assert_eq!(safe_name("com10"), "com10");
+    assert!(safe_name(&"𠀀".repeat(64)).len() <= 128);
     assert_eq!(safe_name("..."), "___");
-    assert_eq!(safe_name(&"長".repeat(100)).chars().count(), 64);
+    assert_eq!(safe_name(&"長".repeat(100)).chars().count(), 42);
+    assert_eq!(safe_name(&"a".repeat(100)).chars().count(), 64);
     for name in ["Mira / edited", "con", "...", "  x  "] {
         assert_eq!(safe_name(&safe_name(name)), safe_name(name));
     }
