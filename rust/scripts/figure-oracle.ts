@@ -282,7 +282,8 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   const glints = new Anime25DAccessoryGlints(fake(), {} as WebGLProgram, layers, 100)
   const shown: unknown[] = []
   const times: number[] = []
-  for (let frame = 0; frame <= 40 * 30; frame += 1) times.push(frame / 30)
+  // A frame without a time while a glint shows: it stays as it was.
+  for (let frame = 0; frame <= 40 * 30; frame += 1) times.push(...(frame === 168 ? [Number.NaN] : []), frame / 30)
   times.push(Number.NaN, 3, 3 + 1 / 30)
   for (let frame = 1; frame <= 12 * 30; frame += 1) times.push(3 + 1 / 30 + frame / 30)
   for (const [step, time] of times.entries()) {

@@ -208,6 +208,17 @@ impl<'a> StageFrame<'a> {
     }
 }
 
+/// Her jewellery with highlights, in the order the reference takes them: as her layers are
+/// compiled, with what hangs at her neck lifted over it (`liftNeckOverBody`), which seeds and
+/// orders the glints.
+fn glint_order(playback: &Playback) -> Vec<(usize, Vec<crate::glint::Spot>)> {
+    let mut found = playback.glints.clone();
+    if let Some(order) = playback.neck.as_ref().map(|n| &n.order).filter(|o| o.len() == playback.layers.len()) {
+        found.sort_by_key(|(layer, _)| order.iter().position(|l| l == layer).unwrap_or(usize::MAX));
+    }
+    found
+}
+
 /// Her figure on the stage: everything of her that is drawn, and moves as it is carried.
 #[derive(Debug, Clone)]
 pub struct Stage {
@@ -346,7 +357,7 @@ impl Stage {
             breath: None,
             mouths: Mouths { active: CLOSE, previous: None, since: f64::NEG_INFINITY },
             positions: Vec::new(),
-            glints: crate::glint::Glints::new(&playback.glints, &mesh.rest, &mesh.indices, &mesh.spans, playback.anchors.face.x1 as f64 - playback.anchors.face.x0 as f64, |layer| playback.layers[layer].name.clone()),
+            glints: crate::glint::Glints::new(&glint_order(playback), &mesh.rest, &mesh.indices, &mesh.spans, playback.anchors.face.x1 as f64 - playback.anchors.face.x0 as f64, |layer| playback.layers[layer].name.clone()),
         }
     }
 

@@ -299,6 +299,8 @@ public enum RigAccessoryGlint {
         let faceWidth: Double
         var lastStart = -Double.infinity, lastTime: Double?, budget = RigAccessoryGlint.budget, nextIdle = Double.infinity
         var random: Random?
+        /// What showed last, kept through a frame without a time (the reference leaves its followers).
+        var shown: [Draw] = []
 
         /// For the pieces `found` (layer id, name, its rest and triangles, its spots), in drawing order; `faceWidth` her face's.
         public init(found: [(id: Int, name: String, rest: [SIMD2<Float>], indices: [UInt16], spots: [Spot])], faceWidth: Double) {
@@ -324,7 +326,8 @@ public enum RigAccessoryGlint {
         /// update: moves the glints on to `time` (her own seconds) once she is deformed for it: starts the ones due, places
         /// and fades the ones under way. The glints showing, each to draw right after its piece.
         public mutating func update(time: Double, pieces frame: [Int:Piece]) -> [Draw] {
-            guard time.isFinite, !pieces.isEmpty else { return [] }
+            guard !pieces.isEmpty else { return [] }
+            guard time.isFinite else { return shown }
             if lastTime == nil || time < lastTime! {
                 lastTime = time; budget = RigAccessoryGlint.budget
                 nextIdle = time + firstMin + (firstMax - firstMin) * nextRandom()
@@ -360,7 +363,8 @@ public enum RigAccessoryGlint {
                     nextIdle = time + idleMin + (idleMax - idleMin) * nextRandom()
                 }
             }
-            return pieces.compactMap { present($0,time,frame) }
+            shown = pieces.compactMap { present($0,time,frame) }
+            return shown
         }
 
         mutating func pickPiece(_ candidates: [Int]) -> Int {

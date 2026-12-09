@@ -519,6 +519,8 @@ pub struct Glints {
     budget: f64,
     next_idle: f64,
     random: Option<Random>,
+    /// What showed last, kept through a frame without a time (the reference leaves its followers).
+    shown: Vec<Draw>,
 }
 
 impl Glints {
@@ -569,8 +571,11 @@ impl Glints {
     /// where her vertices are drawn (`rest` where they started, `indices` her triangles) and
     /// `opacity` each layer's this frame. The glints showing, to draw over their pieces.
     pub fn update(&mut self, time: f64, rest: &[[f32; 2]], positions: &[[f32; 2]], indices: &[u32], opacity: impl Fn(usize) -> f64) -> Vec<Draw> {
-        if !time.is_finite() || self.pieces.is_empty() {
+        if self.pieces.is_empty() {
             return Vec::new();
+        }
+        if !time.is_finite() {
+            return self.shown.clone();
         }
         if self.last_time.is_none_or(|last| time < last) {
             self.last_time = Some(time);
@@ -619,7 +624,8 @@ impl Glints {
                 self.next_idle = time + IDLE_MIN + (IDLE_MAX - IDLE_MIN) * self.random();
             }
         }
-        self.pieces.iter().filter_map(|piece| self.present(piece, time, rest, positions, indices)).collect()
+        self.shown = self.pieces.iter().filter_map(|piece| self.present(piece, time, rest, positions, indices)).collect();
+        self.shown.clone()
     }
 
     fn room(&self, showing: usize, time: f64) -> bool {
