@@ -157,6 +157,10 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 
 原生实现同样只是渲染层：表演、说话、触摸反应与行为排程留在各 App 里。Swift 包用 `.package(url: "https://github.com/Myriad-You/myriad-figure-player.git", …)` 依赖，Rust crate 用 git 依赖；两者在 1.0 之前都不作跨版本承诺。
 
+## 改包程序
+
+[`edit/`](edit/)：Rust crate `myriad-figure-edit`，把「编辑记录」（删掉一件、换色、调前后、改动法）应用到一个形象包上，得出新包。各端保存编辑都调这一份，同一张记录在哪里做出来的包都一样；记录的格式与每一步的规则见 [docs/edit-record.md](docs/edit-record.md)，`edit/fixtures/cases.json` 钉住它写出的字节。它只改播放内容和图集像素，不动图集里各层的位置；包的命名（id）由宿主算。
+
 ## 包入口一览
 
 `package.json` 的 `exports` 公开以下入口（以及 `./package.json`），目录内其余文件均为内部实现：

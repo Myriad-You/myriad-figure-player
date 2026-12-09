@@ -6,3 +6,4 @@ rust/target/
 .build/
 .swiftpm/
 Package.resolved
+edit/target/
