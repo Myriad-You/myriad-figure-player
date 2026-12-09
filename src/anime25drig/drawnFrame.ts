@@ -1,6 +1,6 @@
 import type { Anime25DArmVariants, DrawnArms } from './armVariantPresenter'
-import type { CollarClipMesh } from './collarRuntime'
 import type { BustFade } from './bustFade'
+import type { CollarClipMesh } from './collarRuntime'
 import type { FigureLighting } from './lightPass'
 import type { Anime25DFrameWork } from './performanceTelemetry'
 import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from './renderer'
