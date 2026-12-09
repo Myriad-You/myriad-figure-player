@@ -251,6 +251,38 @@ fn a_record_of_another_portrait_or_version_is_refused() {
 }
 
 #[test]
+fn the_package_carries_every_record_applied_to_it_in_order() {
+    let (manifest, atlas) = package();
+    let first = record(json!([{ "op": "remove", "target": "earwear:birdcage@l" }, { "op": "remove", "target": "nothing" }]));
+    let once = apply(&manifest, &atlas, &first).unwrap();
+    let carried: Value = serde_json::from_slice(&once.manifest).unwrap();
+    assert_eq!(carried["anime25dPlayback"]["editRecord"], serde_json::to_value(&first).unwrap(), "skipped steps too");
+
+    let second = record(json!([{ "op": "recolor", "target": "topwear:bow", "hue": 30, "saturation": 0, "lightness": 0 }]));
+    let twice = apply(&once.manifest, once.atlas.as_deref().unwrap_or(&atlas), &second).unwrap();
+    let carried: Value = serde_json::from_slice(&twice.manifest).unwrap();
+    let steps: Vec<&str> = carried["anime25dPlayback"]["editRecord"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["target"].as_str().unwrap())
+        .collect();
+    assert_eq!(steps, ["earwear:birdcage@l", "nothing", "topwear:bow"]);
+
+    // Built again, the figure takes the record its last package carried, and comes out the same.
+    let all: EditRecord = serde_json::from_value(carried["anime25dPlayback"]["editRecord"].clone()).unwrap();
+    let again = apply(&manifest, &atlas, &all).unwrap();
+    assert_eq!(again.manifest, twice.manifest);
+    assert_eq!(again.atlas, twice.atlas);
+
+    // A package's record of another portrait is not added to.
+    let mut odd = carried.clone();
+    odd["anime25dPlayback"]["editRecord"]["basis"]["sourceMasterAssetId"] = json!("master-2");
+    let refused = apply(&serde_json::to_vec(&odd).unwrap(), &atlas, &second);
+    assert!(matches!(refused, Err(EditError::Manifest(_))));
+}
+
+#[test]
 fn the_rest_of_the_manifest_is_kept_as_it_came() {
     let (manifest, atlas) = package();
     let edited = apply(&manifest, &atlas, &record(json!([]))).unwrap();

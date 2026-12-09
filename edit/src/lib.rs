@@ -120,9 +120,36 @@ pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord) -> Result<Edite
         };
         outcomes.push(outcome);
     }
+    carry(playback, record)?;
     let manifest = serde_json::to_vec(&sorted(manifest)).map_err(|error| EditError::Manifest(error.to_string()))?;
     let atlas = pixels.filter(|_| touched).map(|pixels| atlas::write(&pixels)).transpose().map_err(EditError::Atlas)?;
     Ok(Edited { manifest, atlas, outcomes })
+}
+
+/// The package keeps what was asked of it (`editRecord` in the playback): the steps of the record it was made with,
+/// after those of the one its source carried. Building the figure again applies that to the new package; an editor
+/// shows it. Skipped steps are kept too: they wait until someone clears them (docs/edit-record.md §3).
+fn carry(playback: &mut Map<String, Value>, record: &EditRecord) -> Result<(), EditError> {
+    let mut steps = match playback.get("editRecord") {
+        None => Vec::new(),
+        Some(earlier) => {
+            let earlier: EditRecord = serde_json::from_value(earlier.clone())
+                .map_err(|error| EditError::Manifest(format!("editRecord: {error}")))?;
+            record::check(&earlier).map_err(|error| EditError::Manifest(format!("editRecord: {error}")))?;
+            if earlier.basis != record.basis {
+                return Err(EditError::Manifest("editRecord was made on another portrait".into()));
+            }
+            earlier.steps
+        }
+    };
+    steps.extend(record.steps.iter().cloned());
+    if steps.is_empty() {
+        return Ok(());
+    }
+    let carried = EditRecord { record_version: RECORD_VERSION, basis: record.basis.clone(), steps };
+    let carried = serde_json::to_value(&carried).map_err(|error| EditError::Manifest(error.to_string()))?;
+    playback.insert("editRecord".into(), carried);
+    Ok(())
 }
 
 /// The value with every object's keys in the byte order of their UTF-8, at every depth. serde_json writes a map in

@@ -6,7 +6,8 @@ record to the package it was made on; the result is a new package (docs/format.m
 
 The record, not the package, is what is kept: when the same portrait's figure is built again (fitted again, an
 expression or gesture redrawn, imported again), the host applies the record to the new package before using it. A
-package that should carry a record and has not had it applied is not used.
+package that should carry a record and has not had it applied is not used. The package itself carries the record it
+was made with (`editRecord`, §5), so a host takes the record from the package it replaces.
 
 One program applies records: the Rust crate in `edit/` (`myriad_figure_edit::apply`). Every host links it, so a
 record makes the same bytes wherever it is applied. This document is its contract; `edit/fixtures/cases.json` pins
@@ -161,6 +162,11 @@ package without `partProfile` gets one with `source: "none"`.
   moved, so texture coordinates elsewhere in the manifest stay true.
 - A host must not switch on serde_json's `arbitrary_precision` for this crate's build: it would keep numbers' source
   spelling and change the manifest's bytes.
+- The playback carries `editRecord`: a record (§1) with this record's `basis`, whose steps are those of the
+  `editRecord` the package already carried, then this record's, skipped ones included (they wait to be cleared, §3).
+  Applying it to the package the first record was applied to makes the same package again. It is left out when it
+  would hold no step. A package whose `editRecord` is not a record this program applies, or was made on another
+  portrait, is refused (`EditError::Manifest`). Players do not read it (docs/format.md §5.13).
 - The result is not validated here; the host checks it as it checks any package it stores.
 
 ## 6. Not yet
