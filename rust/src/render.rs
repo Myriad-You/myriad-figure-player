@@ -20,7 +20,7 @@ pub const ATLAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// How much of a bust's height fades out at its lower edge: the Mac's 40 of 341 points.
-const BUST_FADE: f32 = 0.12;
+pub(crate) const BUST_FADE: f32 = 0.12;
 
 pub struct Renderer {
     color: wgpu::RenderPipeline,

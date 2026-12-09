@@ -1,6 +1,6 @@
-// Reference frames from the TypeScript player for rust/src/frame.rs (`FigureCore`): the test figure
-// (src/fixtures/test-figure/) driven 2 s at 60 fps through turns, nods, blinks, mouths and the body's lean, rise and
-// pitch, every 10th frame's layers as drawn (opacity, and each vertex where the GPU puts it). Run from the repository
+// Reference frames from the TypeScript player (`FigurePlayer`) for rust/src/frame.rs (`FigureCore`): the test figure
+// (src/fixtures/test-figure/) driven 2 s at 60 fps through turns, nods, lids, mouths, the torso's turn and the body's
+// lean, rise and pitch, every 10th frame's layers as drawn (opacity, and each vertex where the GPU puts it). Run from the repository
 // root, with Chromium from `pnpm exec playwright install chromium`:
 //
 //   pnpm exec tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle.json
@@ -30,6 +30,8 @@ const MOVES: Array<[string, number, number, number]> = [
   ['browLift', 1.4, 1.7, 0.6],
   ['bodyLift', 1.4, 1.8, 0.5],
   ['bodyPitch', 1.5, 1.9, 0.4],
+  ['torsoTurn', 0.2, 0.7, 0.5],
+  ['eyeWide', 1.6, 1.8, 0.6],
 ]
 const REST: Record<string, number> = { lidL: 1, lidR: 1 }
 
@@ -62,12 +64,12 @@ async function main(): Promise<void> {
     await page.addScriptTag({ content: script })
     const frames = Array.from({ length: FRAMES }, (_, i) => driverAt((i + 1) * DT))
     const sampled = Array.from({ length: FRAMES / 10 }, (_, i) => i * 10 + 9)
-    // Breathing, its lift and the breeze on, as the Rust stage's `idle` and `breathing` are; nothing else moves her.
-    const switches = { breathing: true, torsoBreath: true, hairWind: true, talking: false, idleSway: false, autoBlink: false, followPointer: false }
+    // Breathing, its lift and the breeze on; nothing the player would play by itself (blinks, sway, talking).
+    const switches = { breathing: true, torsoBreath: true, hairWind: true, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
     const request = JSON.stringify({ manifest, frames, sampled, dt: DT, switches })
     const samples = await page.evaluate(`FrameOracle.run(${request})`)
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/frame-oracle.ts: the TypeScript stage on src/fixtures/test-figure, driven by `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them.',
+      about: 'rust/scripts/frame-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure, asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them.',
       dt: DT,
       switches,
       frames,

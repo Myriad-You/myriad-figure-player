@@ -16,12 +16,12 @@ use std::ops::Range;
 use crate::driver::{Driver, Key};
 use crate::mesh::Mesh;
 use crate::package::{Rig, RigError, Side};
-use crate::response::Inertia;
+use crate::response::{Inertia, PoseResponse, respond};
 use crate::stage::{Pose, Stage, StageFrame};
 
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
 /// §3): a plugin cannot show them yet.
-pub const UNSUPPORTED: [&str; 5] = [
+pub const UNSUPPORTED: [&str; 7] = [
     // The modelled gesture arms are drawn by their own pipeline; their driver numbers do nothing here.
     "gesture-arms",
     // The light over her (docs/light.md) is a pass of its own over the whole frame.
@@ -32,7 +32,14 @@ pub const UNSUPPORTED: [&str; 5] = [
     "thinking-sticker",
     // How the atlas is sampled by how large it is drawn (Catmull-Rom up close): the engine's sampler decides.
     "atlas-sampling",
+    // The stage has no switch for her physics: her hair and chest always swing.
+    "physics-switch",
+    // `Renderer::glow`, for glasses that add light to the room: the renderer's setting, not the pose's.
+    "glow",
 ];
+
+/// The driver switches a frame here does not read (`UNSUPPORTED`).
+pub const UNSUPPORTED_SWITCHES: [&str; 1] = ["physics"];
 
 /// The driver numbers a frame here does not move her by: the gesture arms' (`UNSUPPORTED`).
 pub const UNSUPPORTED_NUMBERS: [&str; 8] = ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"];
@@ -44,7 +51,9 @@ pub struct Layout {
     /// The canvas every position is in, in pixels: `[width, height]`, y down.
     pub canvas: [f32; 2],
     /// The atlas: `width` × `height`, RGBA premultiplied, gamma space, top row first. Upload it as is (no sRGB
-    /// decode); make mipmaps from it if the engine samples smaller than drawn.
+    /// decode) and blend in gamma space too (a non-sRGB target): a renderer that blends in linear light draws her
+    /// edges and soft shadows otherwise than this crate's. Its regions are kept 8 pixels apart; this crate samples
+    /// its mipmaps no coarser than level 1.5 (`lod_max_clamp`), so a region does not bleed into the next.
     pub atlas_width: u32,
     pub atlas_height: u32,
     pub atlas: Vec<u8>,
@@ -58,6 +67,11 @@ pub struct Layout {
     /// Her crying eyes, left then right: the layer and its place in the atlas `[x, y, w, h]`, for a renderer that runs
     /// their tears (`Frame::cry`).
     pub crying: [Option<(usize, [f32; 4])>; 2],
+    /// A bust (no ground under her) fades out at its lower edge instead of ending in a cut: over this share of the
+    /// canvas's height at its bottom, every draw is multiplied by `smoothstep(0, 1, (canvas_h − y) / (share ·
+    /// canvas_h))` at the drawn point's canvas `y`. `None` for a figure standing on the ground. (This crate's renderer
+    /// and the Mac's fade; the TypeScript player draws the cut.)
+    pub bottom_fade: Option<f32>,
 }
 
 /// One layer as the package names it.
@@ -68,7 +82,9 @@ pub struct LayerInfo {
     pub side: Option<Side>,
     /// Its vertices in `Frame::positions` and `Layout::uvs`; none for a layer not drawn.
     pub vertices: Option<Range<usize>>,
-    /// Its triangles in `Layout::indices` (a range of index positions, a multiple of 3 long).
+    /// Its triangles in `Layout::indices` (a range of index positions, a multiple of 3 long). Their vertices are
+    /// mostly its own `vertices`, but not always: her neck under a collar draws through the collar's opening, whose
+    /// vertices come after every layer's. Take the vertices a range of triangles uses from the indices themselves.
     pub triangles: Range<u32>,
     /// Its place in the atlas `[x, y, w, h]`, normalised.
     pub atlas: [f32; 4],
@@ -109,10 +125,24 @@ pub enum Clip {
     FaceCoverage,
 }
 
+/// Why a layer is drawn where it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrawKind {
+    /// In its own place in the order.
+    Own,
+    /// Again just before her face, as much as it is seen from behind it (`Pose::behind`); faded from its own place.
+    Behind,
+    /// Her back hair again just after her face, as her scalp over it (`Clip::Crown`).
+    Crown,
+    /// A brow again just after her last front hair, shown through it (`Clip::FaceCoverage`).
+    BrowOverHair,
+}
+
 /// One draw: a layer's triangles over all before it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Draw {
     pub layer: usize,
+    pub kind: DrawKind,
     /// In `Layout::indices`.
     pub triangles: Range<u32>,
     /// Multiplies the premultiplied colour.
@@ -299,19 +329,44 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
         let at_face = face.is_some_and(|f| fixed.spans[i].start == f);
         if at_face {
             for &(b, opacity) in &behind {
-                draws.push(Draw { layer: b, triangles: fixed.spans[b].clone(), opacity, tint: tint(b), clip: Clip::None, neck_fade: false });
+                draws.push(Draw {
+                    layer: b,
+                    kind: DrawKind::Behind,
+                    triangles: fixed.spans[b].clone(),
+                    opacity,
+                    tint: tint(b),
+                    clip: Clip::None,
+                    neck_fade: false,
+                });
             }
         }
         let s = state(i);
-        draws.push(Draw { layer: i, triangles: fixed.spans[i].clone(), opacity: s[0], tint: tint(i), clip: eye_clip(s), neck_fade: false });
+        draws.push(Draw {
+            layer: i,
+            kind: DrawKind::Own,
+            triangles: fixed.spans[i].clone(),
+            opacity: s[0],
+            tint: tint(i),
+            clip: eye_clip(s),
+            neck_fade: false,
+        });
         if let Some((_, back, band)) = crown.filter(|_| at_face) {
             let clip = Clip::Crown { start: band[0], end: band[1], atlas_y: band[2], atlas_h: band[3] };
-            draws.push(Draw { layer: back, triangles: fixed.spans[back].clone(), opacity: state(back)[0], tint: tint(back), clip, neck_fade: false });
+            draws.push(Draw {
+                layer: back,
+                kind: DrawKind::Crown,
+                triangles: fixed.spans[back].clone(),
+                opacity: state(back)[0],
+                tint: tint(back),
+                clip,
+                neck_fade: false,
+            });
         }
         if brows_after == Some(i) {
             for &brow in &brows_over {
                 draws.push(Draw {
                     layer: brow,
+                    kind: DrawKind::BrowOverHair,
                     triangles: fixed.spans[brow].clone(),
                     opacity: state(brow)[0] * brows_share,
                     tint: tint(brow),
@@ -344,7 +399,11 @@ pub struct FigureCore {
     stage: Stage,
     fixed: Fixed,
     layout: Layout,
+    /// What the host set: where her driver is going.
     driver: Driver,
+    /// Her driver as it has followed there (the response), before her head and body's weight.
+    current: Driver,
+    response: PoseResponse,
     t: f64,
     mouth_revision: Option<u64>,
     switches: Switches,
@@ -357,18 +416,30 @@ struct Switches {
     breathing: bool,
     torso_breath: bool,
     hair_wind: bool,
+    talking: bool,
+    singing: bool,
 }
 
 /// A driver number's key here, by its name in `docs/driver.json` (or the older name it gives as `poseV1Key`).
 pub fn key_named(name: &str) -> Option<Key> {
-    let manifest: &serde_json::Value = &DRIVER_MANIFEST;
-    let field = manifest["numbers"].as_array()?.iter().find(|f| f["name"] == name || f["poseV1Key"] == name)?;
-    let key = field.get("poseV1Key").and_then(|k| k.as_str()).or_else(|| field["name"].as_str())?;
-    Key::ALL.iter().copied().find(|k| format!("{k:?}") == key)
+    KEYS.get(name).copied()
 }
 
-static DRIVER_MANIFEST: std::sync::LazyLock<serde_json::Value> =
-    std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../../docs/driver.json")).expect("docs/driver.json is JSON"));
+/// Every number of `docs/driver.json` by its name and by its older name, built once.
+static KEYS: std::sync::LazyLock<std::collections::HashMap<String, Key>> = std::sync::LazyLock::new(|| {
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).expect("docs/driver.json is JSON");
+    let by_debug: std::collections::HashMap<String, Key> = Key::ALL.iter().map(|k| (format!("{k:?}"), *k)).collect();
+    let mut keys = std::collections::HashMap::new();
+    for field in manifest["numbers"].as_array().into_iter().flatten() {
+        let Some(name) = field["name"].as_str() else { continue };
+        let old = field.get("poseV1Key").and_then(|k| k.as_str()).unwrap_or(name);
+        if let Some(&key) = by_debug.get(old) {
+            keys.insert(name.to_owned(), key);
+            keys.entry(old.to_owned()).or_insert(key);
+        }
+    }
+    keys
+});
 
 /// The longest substep (the TypeScript stage's `MAX_ANIMATION_STEP_SECONDS`).
 pub const SUBSTEP: f64 = 0.05;
@@ -417,6 +488,7 @@ impl FigureCore {
                     columns,
                 }
             }),
+            bottom_fade: playback.anchors.ground_y.is_none().then_some(crate::render::BUST_FADE),
             crying: [Side::Left, Side::Right].map(|side| {
                 playback.layers.iter().position(|l| l.fade.as_deref() == Some("eyeCry") && l.side() == Some(side)).map(|i| {
                     let r = &playback.layers[i].atlas;
@@ -431,9 +503,11 @@ impl FigureCore {
             fixed,
             layout,
             driver: Driver::default(),
+            current: Driver::default(),
+            response: PoseResponse::default(),
             t: 0.0,
             mouth_revision: None,
-            switches: Switches { breathing: true, torso_breath: true, hair_wind: true },
+            switches: Switches { breathing: true, torso_breath: true, hair_wind: true, talking: true, singing: false },
             inertia: Inertia::default(),
         })
     }
@@ -442,9 +516,14 @@ impl FigureCore {
         &self.layout
     }
 
-    /// Her driver as last set (each number at its rest until set).
+    /// Her driver as last set: where she is going (each number at its rest until set).
     pub fn driver(&self) -> &Driver {
         &self.driver
+    }
+
+    /// Her driver as it has followed there so far, before her head and body's weight.
+    pub fn current(&self) -> &Driver {
+        &self.current
     }
 
     /// Sets a driver number by its `docs/driver.json` name, clamped to its range. False for a name it has none for.
@@ -465,23 +544,29 @@ impl FigureCore {
     }
 
     /// Sets one of the driver's switches the stage reads, by its `docs/driver.json` name: `breathing` (she breathes at
-    /// all: off, her head and body ease to mid-breath and hold), `torsoBreath` (the breath lifts her body) and
-    /// `hairWind` (a breeze stirs her hair). All on at first, as their rests. False for any other name: the rest
-    /// (`autoBlink`, `idleSway`, `talking`, …) are the host's to play by setting numbers.
+    /// all: off, her head and body ease to mid-breath and hold), `hairWind` (a breeze stirs her hair), and
+    /// `torsoBreath`, `talking` and `singing` (while any is on, her breath lifts her body). Each at its rest at first.
+    /// `talking` and `singing` move nothing else here: her mouth is the numbers the host sets. False for any other
+    /// name: `autoBlink`, `idleSway`, `followPointer` and `thinking` are the host's to play, and `physics` is not
+    /// read (`docs/engine-support.json`).
     pub fn set_switch(&mut self, name: &str, on: bool) -> bool {
         let switch = match name {
             "breathing" => &mut self.switches.breathing,
             "torsoBreath" => &mut self.switches.torso_breath,
             "hairWind" => &mut self.switches.hair_wind,
+            "talking" => &mut self.switches.talking,
+            "singing" => &mut self.switches.singing,
             _ => return false,
         };
         *switch = on;
         true
     }
 
-    /// Moves her on by `dt` seconds and computes the frame. As the TypeScript stage's clock: at least a millisecond,
-    /// at most a quarter second caught up (the rest let go), in even substeps of at most `SUBSTEP`; each substep her
-    /// head and body follow the driver with their weight (`Inertia`), not jumping to it.
+    /// Moves her on by `dt` seconds and computes the frame, as the TypeScript player does for a driver set on it
+    /// (`FigurePlayer.set`, `BasicDriving`). Its clock: at least a millisecond, at most a quarter second caught up (the
+    /// rest let go), in even substeps of at most `SUBSTEP`. Each substep, what the host set is composed (her head
+    /// turned with her torso, everything kept within what her outfit lets her do: `Profile::project`), her driver
+    /// follows it at its rates (`respond`), and her head and body follow that with their weight (`Inertia`).
     pub fn step(&mut self, dt: f64) -> Frame {
         let elapsed = if dt.is_finite() { dt.max(0.001) } else { 0.001 };
         let catchup = elapsed.min(0.25);
@@ -491,14 +576,18 @@ impl FigureCore {
         let mut pose = None;
         for _ in 0..substeps {
             self.t += h;
-            let mut carried = self.driver.clone();
+            let mut working = self.driver.clone();
+            working[Key::angleX] += working[Key::torsoTurn] * self.stage.head_rides_body() as f32;
+            self.stage.envelope().project(&mut working);
+            respond(&mut self.response, &mut self.current, &working, h, 1.0);
+            let mut carried = self.current.clone();
             self.inertia.step(&mut carried, h, self.stage.leans());
             let mut frame = StageFrame::new(self.t, h, &carried);
-            // Her posture follows the driver as composed, before its weight (as the TypeScript stage steps it).
-            frame.followed = &self.driver;
-            frame.target = &self.driver;
+            // Her posture follows her driver before its weight; her closed eyes, what it is going to.
+            frame.followed = &self.current;
+            frame.target = &working;
             frame.breath = self.switches.breathing;
-            frame.breathing = self.switches.torso_breath;
+            frame.breathing = self.switches.torso_breath || self.switches.talking || self.switches.singing;
             frame.idle = self.switches.hair_wind;
             pose = Some(self.stage.step(&self.rig.playback, &self.mesh, &frame));
         }
@@ -507,7 +596,7 @@ impl FigureCore {
     }
 
     /// The frame of a pose this figure's stage made, with its positions as they stand.
-    pub fn frame_of(&mut self, pose: &Pose) -> Frame {
+    fn frame_of(&mut self, pose: &Pose) -> Frame {
         let positions = self.stage.positions().iter().map(|&p| body_point(pose, p)).collect();
         let (masks, mut draws) = draw_list(&self.fixed, &self.rig.playback, &self.mesh, pose);
         if let Some(neck) = &self.layout.neck {

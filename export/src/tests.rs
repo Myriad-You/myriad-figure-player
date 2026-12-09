@@ -98,7 +98,7 @@ fn the_parameters_are_the_drivers_every_number_with_a_rest_inside_its_range() {
     assert_eq!(support["version"], 1);
     for part in support["unsupported"].as_array().unwrap() {
         assert!(part["name"].is_string() && part["about"].is_string());
-        for n in part["numbers"].as_array().unwrap() {
+        for n in part["numbers"].as_array().unwrap().iter().chain(part["switches"].as_array().unwrap()) {
             assert!(names.contains(n.as_str().unwrap()), "{n}");
         }
     }

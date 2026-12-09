@@ -1,8 +1,11 @@
 //! `FigureCore` against the TypeScript player: rust/fixtures/frame-oracle.json is what the TypeScript stage drew of the
 //! test figure (src/fixtures/test-figure/) driven the same way (rust/scripts/frame-oracle.ts makes it again).
 
-use crate::frame::{Clip, FigureCore, Frame, body_point, key_named};
+use crate::frame::{Channel, Clip, DrawKind, FigureCore, Fixed, Frame, body_point, draw_list, key_named};
 use crate::stage::Pose;
+
+/// How far a vertex may stand from where the TypeScript player put it, in canvas pixels.
+const PLACE: f32 = 1e-3;
 
 fn test_figure() -> FigureCore {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
@@ -15,16 +18,10 @@ fn oracle() -> serde_json::Value {
     serde_json::from_str(include_str!("../fixtures/frame-oracle.json")).unwrap()
 }
 
-/// The layers a frame draws, in order, each once: its own draw, not a copy behind her face, her scalp's redraw or a
-/// brow through her hair.
+/// The layers a frame draws in their own places, in order: not a copy behind her face, her scalp's redraw or a brow
+/// through her hair.
 fn drawn_layers(frame: &Frame) -> Vec<(usize, f32)> {
-    let mut seen = Vec::new();
-    for d in &frame.draws {
-        if matches!(d.clip, Clip::None | Clip::Eye(_)) && !seen.iter().any(|&(l, _)| l == d.layer) {
-            seen.push((d.layer, d.opacity));
-        }
-    }
-    seen
+    frame.draws.iter().filter(|d| d.kind == DrawKind::Own).map(|d| (d.layer, d.opacity)).collect()
 }
 
 #[test]
@@ -32,9 +29,9 @@ fn frames_match_the_typescript_player() {
     let oracle = oracle();
     let mut core = test_figure();
     for (name, on) in oracle["switches"].as_object().unwrap() {
-        // The switches it does not read are the host's, and off here as there.
+        // The switches it does not read are the host's to play, and off here; `physics` is listed as not read, and on.
         if !core.set_switch(name, on.as_bool().unwrap()) {
-            assert!(!on.as_bool().unwrap() || name == "talking" || name == "idleSway" || name == "autoBlink", "{name}");
+            assert!(!on.as_bool().unwrap() || name == "physics", "{name}");
         }
     }
     let dt = oracle["dt"].as_f64().unwrap();
@@ -59,7 +56,7 @@ fn frames_match_the_typescript_player() {
             let opacity = seen["opacity"].as_f64().unwrap() as f32;
             let ours = drawn.iter().find(|&&(l, _)| l == i).map_or(0.0, |&(_, o)| o);
             worst_opacity = worst_opacity.max((ours - opacity).abs());
-            assert!((ours - opacity).abs() < 2e-3, "frame {index} {}: opacity {ours} for {opacity}", layer.name);
+            assert!((ours - opacity).abs() < 1e-4, "frame {index} {}: opacity {ours} for {opacity}", layer.name);
             // A layer not drawn is not placed anew by the TypeScript stage: where it stands does not show.
             if opacity == 0.0 {
                 continue;
@@ -71,7 +68,7 @@ fn frames_match_the_typescript_player() {
                 let [x, y] = frame.positions[at];
                 let error = (x - points[2 * k]).abs().max((y - points[2 * k + 1]).abs());
                 worst_place = worst_place.max(error);
-                assert!(error < 0.05, "frame {index} {} vertex {k}: ({x}, {y}) for ({}, {})", layer.name, points[2 * k], points[2 * k + 1]);
+                assert!(error < PLACE, "frame {index} {} vertex {k}: ({x}, {y}) for ({}, {})", layer.name, points[2 * k], points[2 * k + 1]);
             }
         }
         // Drawn in the order it draws them: those it draws at all.
@@ -107,14 +104,19 @@ fn a_driver_number_is_set_by_its_name_or_its_older_one_and_clamped() {
     assert!(core.set_switch("hairWind", false) && !core.set_switch("autoBlink", true));
 }
 
-/// A pose the test figure's stage made, to change the body's fields of.
-fn a_pose() -> Pose {
+/// The test figure's rig and mesh, and a pose its stage made, to change the fields of.
+fn rig_and_pose() -> (crate::package::Rig, crate::mesh::Mesh, Pose) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
     let rig = crate::package::Rig::read(&std::fs::read(format!("{dir}manifest.json")).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
     let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
     let mut stage = crate::stage::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
     let driver = crate::driver::Driver::default();
-    stage.step(&rig.playback, &mesh, &crate::stage::StageFrame::new(0.1, 0.1, &driver))
+    let pose = stage.step(&rig.playback, &mesh, &crate::stage::StageFrame::new(0.1, 0.1, &driver));
+    (rig, mesh, pose)
+}
+
+fn a_pose() -> Pose {
+    rig_and_pose().2
 }
 
 #[test]
@@ -167,6 +169,94 @@ fn what_a_frame_does_not_carry_is_what_docs_engine_support_json_lists() {
     assert_eq!(names, crate::frame::UNSUPPORTED);
     let numbers: Vec<&str> = parts.iter().flat_map(|p| p["numbers"].as_array().unwrap()).map(|n| n.as_str().unwrap()).collect();
     assert_eq!(numbers, crate::frame::UNSUPPORTED_NUMBERS);
+    let switches: Vec<&str> = parts.iter().flat_map(|p| p["switches"].as_array().unwrap()).map(|n| n.as_str().unwrap()).collect();
+    assert_eq!(switches, crate::frame::UNSUPPORTED_SWITCHES);
+    let mut core = test_figure();
+    assert!(switches.iter().all(|s| !core.set_switch(s, false)));
     // Each a number it has a key for: set, it moves nothing a frame carries.
     assert!(numbers.iter().all(|n| key_named(n).is_some()));
+}
+
+/// A layer of the test figure, by name.
+fn layer_named(rig: &crate::package::Rig, name: &str) -> usize {
+    rig.playback.layers.iter().position(|l| l.name == name).unwrap_or_else(|| panic!("{name}"))
+}
+
+#[test]
+fn what_is_seen_behind_her_face_is_drawn_again_before_it_and_faded_from_its_place() {
+    let (rig, mesh, mut pose) = rig_and_pose();
+    let fixed = Fixed::of(&rig, &mesh);
+    let lash = layer_named(&rig, "eyelash-L");
+    let face = layer_named(&rig, "face");
+    let before = pose.layers[lash][0];
+    pose.behind = vec![(lash, 0.25)];
+    let (_, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    let at_face = draws.iter().position(|d| d.layer == face && d.kind == DrawKind::Own).unwrap();
+    let copy = &draws[at_face - 1];
+    assert_eq!((copy.layer, copy.kind, copy.clip), (lash, DrawKind::Behind, Clip::None));
+    assert!((copy.opacity - before * 0.75).abs() < 1e-6);
+    let own = draws.iter().find(|d| d.layer == lash && d.kind == DrawKind::Own).unwrap();
+    assert!((own.opacity - before * 0.75).abs() < 1e-6);
+    // Her scalp is drawn again right after her face, clipped by its silhouette, which the mask draws from the face.
+    let crown = &draws[at_face + 1];
+    assert_eq!((crown.layer, crown.kind), (layer_named(&rig, "back-hair"), DrawKind::Crown));
+    assert!(matches!(crown.clip, Clip::Crown { .. }));
+}
+
+#[test]
+fn her_brows_show_through_her_hair_after_the_last_front_hair_by_her_faces_coverage() {
+    let (rig, mesh, mut pose) = rig_and_pose();
+    let fixed = Fixed::of(&rig, &mesh);
+    let (masks, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    assert!(draws.iter().all(|d| d.kind != DrawKind::BrowOverHair) && masks.iter().all(|m| m.channel != Channel::FaceCoverage));
+    pose.brows_over_hair = 0.5;
+    let brow = layer_named(&rig, "eyebrow-L");
+    let (masks, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    let hair = draws.iter().position(|d| d.layer == layer_named(&rig, "front-hair") && d.kind == DrawKind::Own).unwrap();
+    let over: Vec<_> = draws[hair + 1..].iter().filter(|d| d.kind == DrawKind::BrowOverHair).collect();
+    assert_eq!(over.len(), 2);
+    assert_eq!((over[0].layer, over[0].clip), (brow, Clip::FaceCoverage));
+    assert!((over[0].opacity - pose.layers[brow][0] * 0.5).abs() < 1e-6);
+    let coverage: Vec<_> = masks.iter().filter(|m| m.channel == Channel::FaceCoverage).collect();
+    assert_eq!(coverage.len(), 1);
+    assert_eq!((coverage[0].layer, coverage[0].weight), (layer_named(&rig, "face"), 1.0));
+}
+
+#[test]
+fn each_eye_white_masks_its_own_eye_and_tints_carry_to_the_draws() {
+    let (rig, mesh, mut pose) = rig_and_pose();
+    let fixed = Fixed::of(&rig, &mesh);
+    let iris = layer_named(&rig, "irides-R");
+    pose.tints[iris] = [0.5, 0.25, 1.0, 1.0];
+    let (masks, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    let named = |c: Channel| masks.iter().filter(|m| m.channel == c).map(|m| rig.playback.layers[m.layer].name.as_str()).collect::<Vec<_>>();
+    assert_eq!(named(Channel::LeftEye), ["eyewhite-L"]);
+    assert_eq!(named(Channel::RightEye), ["eyewhite-R"]);
+    let drawn = draws.iter().find(|d| d.layer == iris).unwrap();
+    assert_eq!(drawn.clip, Clip::Eye(crate::package::Side::Right));
+    assert_eq!(drawn.tint, [0.5, 0.25, 1.0]);
+}
+
+#[test]
+fn a_long_step_is_the_substeps_it_is_split_into() {
+    let (mut once, mut twice) = (test_figure(), test_figure());
+    for core in [&mut once, &mut twice] {
+        assert!(core.set("headYaw", 0.8) && core.set("jaw", 0.5));
+    }
+    // 0.1 s is two substeps of 0.05.
+    let a = once.step(0.1);
+    twice.step(0.05);
+    let b = twice.step(0.05);
+    assert_eq!(a.time, b.time);
+    let worst = a.positions.iter().zip(&b.positions).map(|(p, q)| (p[0] - q[0]).abs().max((p[1] - q[1]).abs())).fold(0.0, f32::max);
+    assert!(worst < 1e-4, "{worst}");
+    // More than a quarter second is let go, not caught up.
+    let mut late = test_figure();
+    assert!((late.step(10.0).time - 10.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_bust_fades_at_its_lower_edge() {
+    let core = test_figure();
+    assert_eq!(core.layout().bottom_fade, Some(crate::render::BUST_FADE));
 }

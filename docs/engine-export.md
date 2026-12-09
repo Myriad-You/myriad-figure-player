@@ -102,20 +102,21 @@ it; a host may remove both.
 - `version` is the list's own version: raised when a field is renamed or removed or a rest or range changes meaning.
   Adding a field keeps it.
 - `engineCore` is what the native core an engine plugin draws with (§8) does not carry yet, each part with the
-  numbers that only it reads (setting them moves nothing in a plugin):
+  numbers and switches that only it reads (setting them moves nothing in a plugin):
 
   ```json
   {
     "version": 1,
     "core": "myriad-figure-player (rust/), FigureCore",
-    "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": ["handWaveL", "…"] }]
+    "unsupported": [{ "name": "gesture-arms", "about": "…", "numbers": ["handWaveL", "…"], "switches": [] }]
   }
   ```
 
-  Today: `gesture-arms` (the eight `hand…` numbers), `light`, `tears`, `thinking-sticker` and `atlas-sampling`.
-  The Rust crate's `frame::UNSUPPORTED` and `UNSUPPORTED_NUMBERS` are held to this file by its tests; a part comes
-  off the list when the core carries it. The sequence frames (§4) are drawn by the TypeScript player and show
-  everything.
+  Today: `gesture-arms` (the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
+  `physics-switch` (the `physics` switch: her hair and chest always swing) and `glow` (a renderer setting for
+  glasses). The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
+  file by its tests; a part comes off the list when the core carries it. The sequence frames (§4) are drawn by the
+  TypeScript player and show everything.
 
 ## 4. Sequence frames
 
@@ -270,33 +271,43 @@ use myriad_figure_player::FigureCore;
 let mut core = FigureCore::read(&manifest_bytes, &atlas_bytes)?;
 let layout = core.layout();          // once: atlas, UVs, triangles, layers
 core.set("headYaw", 0.4);            // any number of parameters.json, by name, clamped to its range
-core.set_switch("breathing", true);  // breathing, torsoBreath, hairWind
+core.set_switch("breathing", true);  // breathing, torsoBreath, hairWind, talking, singing
 let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
 ```
 
+- What is set is where she goes, as with the web player's `set`: each frame the core composes it as the player's own
+  driving does (her head turns with her torso, everything is kept within what her outfit lets her do), eases her
+  there at the player's rates, and lets her head and body follow with their weight. A host sets targets; it does
+  not ease them itself. The core plays no blinks, sway or speech of its own: `autoBlink`, `idleSway`,
+  `followPointer` and `thinking` are the host's to play by setting numbers (Godot's plugin plays a blink and a
+  sway). `talking` and `singing` only let her breath lift her body, as `torsoBreath` does; her mouth is its numbers.
 - `Layout` does not change while the package is the same: the canvas size, the atlas (RGBA, premultiplied, gamma
-  space, top row first: upload as is, without an sRGB decode), each vertex's UV, the triangles, and per layer its
-  name, role, side, vertices and triangles. Her neck's fade into an open top (`NeckFade`) and her crying eyes'
-  places are there too.
+  space, top row first), each vertex's UV, the triangles, and per layer its name, role, side, vertices and
+  triangles (take the vertices a range of triangles uses from its indices: her neck under a collar draws through
+  the collar's opening, whose vertices come after every layer's). Her neck's fade into an open top (`NeckFade`),
+  her crying eyes' places and a bust's fade at its lower edge (`bottom_fade`) are there too.
 - `Frame` is one frame: every vertex where it is drawn (canvas pixels, y down, the body's roll, rise and pitch
   already applied), the mask draws, the draws in order (each a layer's triangles with its opacity, colour multiple,
-  clip and neck fade), a block of the atlas when the painted mouth was painted anew, and `missing`: the parts of
-  `engineCore` this frame shows and does not carry.
-- Drawing a frame: clear a mask target (four channels) and draw `masks` into it, each `src + dst·(1 − src)` per
-  channel; then draw `draws` in order over a transparent target with premultiplied blending (one, one minus source
-  alpha), multiplying the sampled colour by `tint` and then everything by `opacity`, and clipping by the mask as
-  `Clip` says: an iris by its eye white's channel, the scalp's redraw by the face's silhouette and its band, a brow
-  shown through the hair by the face's coverage. That is the player's own renderer, step by step.
-- `step` keeps the player's clock: at least a millisecond, at most a quarter second caught up, in even substeps of
-  at most 0.05 s; her head and body follow the driver through their weight (the player's pose inertia), not
-  jumping to it. The driver is what the host sets: the core runs no blinks, sway or talking of its own (`autoBlink`,
-  `idleSway`, `talking` and the like are the host's to play by setting numbers); breathing, its lift and the hair's
-  breeze are switches.
+  clip, neck fade and why it is there: `Own`, `Behind` her face, her scalp's `Crown` redraw, a `BrowOverHair`), a
+  block of the atlas when the painted mouth was painted anew, and `missing`: the parts of `engineCore` this frame
+  shows and does not carry.
+- Drawing a frame: clear four mask channels and draw `masks` into them, each `src + dst·(1 − src)` per channel; then
+  draw `draws` in order over a transparent target with premultiplied blending (one, one minus source alpha),
+  multiplying the sampled colour by `tint` and then everything by `opacity`, and clipping by the mask as `Clip`
+  says: an iris by its eye white's channel, the scalp's redraw by the face's silhouette and its band, a brow shown
+  through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says, and on a bust every draw
+  fades as `bottom_fade` says. Upload the atlas as it is (no sRGB decode) and blend in gamma space, as the player
+  does; sample its mipmaps no coarser than level 1.5 (its regions are 8 pixels apart). That is this crate's own
+  renderer, step by step, but for what `engineCore` lists.
+- `step` keeps the player's clock: at least a millisecond, at most a quarter second caught up (the rest let go), in
+  even substeps of at most 0.05 s.
 
-It is held to the TypeScript player by numbers: `rust/fixtures/frame-oracle.json` is what the TypeScript stage drew
-of the test figure (`src/fixtures/test-figure/`) driven through two seconds of turns, nods, lids, mouths and the
-body's lean, rise and pitch, every tenth frame's layers (opacity, and each vertex where the GPU puts it, for every
-layer drawn). `rust/src/tests_frame.rs` drives the core the same way and fails beyond 0.05 px or a different
-opacity or order (today: 0.04 px at most, opacity to 0.00003). `pnpm exec tsx rust/scripts/frame-oracle.ts >
-rust/fixtures/frame-oracle.json` makes the reference again, with Chromium from `pnpm exec playwright install
-chromium`.
+It is held to the TypeScript player by numbers: `rust/fixtures/frame-oracle.json` is what the player itself
+(`FigurePlayer`, its own driving) drew of the test figure (`src/fixtures/test-figure/`) asked through two seconds of
+turns, nods, lids, mouths, a torso turn and the body's lean, rise and pitch, every tenth frame's layers (opacity, and
+each vertex where the GPU puts it, for every layer drawn). `rust/src/tests_frame.rs` asks the core the same and fails
+beyond 0.001 px, an opacity off by 0.0001 or a different order (today: 0.0001 px at most); further tests there
+check the redraws behind her face, of her scalp and of her brows, the eye masks, tints and substeps on poses the
+test figure does not reach by itself. The TypeScript player draws a bust's lower edge as a cut; the native players,
+and so the plugins, fade it. `pnpm exec tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle.json` makes
+the reference again, with Chromium from `pnpm exec playwright install chromium`.
