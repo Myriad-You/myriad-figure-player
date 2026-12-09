@@ -1,5 +1,7 @@
+import type { AtlasShaderVariant } from './atlasSampling'
 import type { Anime25DPlaybackLayer } from './types'
 import { FigureError } from '../errors'
+import { fragmentShaderVariant, vertexShaderVariant } from './atlasSampling'
 import { BODY_LIFT_GLSL } from './bodyLift'
 import { NECK_SURFACE_COLUMNS } from './neckSurfaceContour'
 
@@ -385,31 +387,42 @@ export function createAtlasTexture(
 }
 
 export function compileProgram(gl: WebGL2RenderingContext): WebGLProgram {
-  const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER)
-  let fragment: WebGLShader
-  try {
-    fragment = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER)
-  } catch (error) {
-    gl.deleteShader(vertex)
-    throw error
-  }
   const program = gl.createProgram()
-  if (!program) {
-    gl.deleteShader(vertex)
-    gl.deleteShader(fragment)
-    throw new FigureError('anime25dPlaybackFailed')
-  }
+  if (!program) throw new FigureError('anime25dPlaybackFailed')
   try {
-    gl.attachShader(program, vertex)
-    gl.attachShader(program, fragment)
-    gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new FigureError('anime25dPlaybackFailed')
-    }
+    linkProgram(gl, program, null)
     return program
   } catch (error) {
     gl.deleteProgram(program)
     throw error
+  }
+}
+
+/** 顶点属性固定在这几个位置，换着色器变体（重新链接同一个程序）后各图层的 VAO 仍然有效。 */
+export const ANIME25D_ATTRIBUTE_LOCATIONS = { a_pos: 0, a_uv: 1, a_prev: 2 } as const
+
+/**
+ * 试验：把同一个程序对象重新链接成另一个着色器变体（atlasSampling.ts）。null 是默认着色器。
+ * 链接后旧的 uniform 位置全部作废，调用方要重取（refreshAnime25DRendererBindings）。
+ */
+export function linkProgram(gl: WebGL2RenderingContext, program: WebGLProgram, variant: Readonly<AtlasShaderVariant> | null): void {
+  const vertex = compileShader(gl, gl.VERTEX_SHADER, variant ? vertexShaderVariant(VERTEX_SHADER, variant) : VERTEX_SHADER)
+  let fragment: WebGLShader
+  try {
+    fragment = compileShader(gl, gl.FRAGMENT_SHADER, variant ? fragmentShaderVariant(FRAGMENT_SHADER, variant) : FRAGMENT_SHADER)
+  } catch (error) {
+    gl.deleteShader(vertex)
+    throw error
+  }
+  try {
+    for (const shader of gl.getAttachedShaders(program) ?? []) gl.detachShader(program, shader)
+    gl.attachShader(program, vertex)
+    gl.attachShader(program, fragment)
+    for (const [name, at] of Object.entries(ANIME25D_ATTRIBUTE_LOCATIONS)) gl.bindAttribLocation(program, at, name)
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new FigureError('anime25dPlaybackFailed')
+    }
   } finally {
     gl.deleteShader(vertex)
     gl.deleteShader(fragment)
@@ -525,3 +538,6 @@ export function loadImage(
 export function resetCachedAtlasImagesForTests(): void {
   cachedAtlasImages.clear()
 }
+
+/** 测试用：默认着色器源码。 */
+export const __shaderSourcesForTests = { vertex: VERTEX_SHADER, fragment: FRAGMENT_SHADER }

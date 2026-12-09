@@ -85,6 +85,16 @@ export interface Anime25DRendererBindings {
   faceMask: WebGLUniformLocation
   /** Canvas-sized eye-white coverage, rebuilt when the drawing buffer resizes. */
   eyeMask: Anime25DEyeMaskTarget
+  /** 试验（atlasSampling.ts）：TAA 变体才有的 uniform；默认着色器下为 null，一个 uniform 也不多发。 */
+  taa?: Anime25DTaaBindings | null
+}
+
+export interface Anime25DTaaBindings {
+  prevLayerTransform: WebGLUniformLocation
+  prevBodyTransform: WebGLUniformLocation
+  prevBodyLift: WebGLUniformLocation
+  prevBodyPitch: WebGLUniformLocation
+  jitter: WebGLUniformLocation
 }
 
 /**
@@ -117,7 +127,21 @@ export function createAnime25DRendererBindings(
   gl: WebGL2RenderingContext,
   program: WebGLProgram,
 ): Anime25DRendererBindings {
-  const bindings = {
+  const bindings: Anime25DRendererBindings = {
+    ...rendererUniforms(gl, program),
+    eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 },
+  }
+  gl.useProgram(program)
+  gl.uniform1i(requiredUniform(gl, program, 'u_texture'), 0)
+  gl.uniform1i(requiredUniform(gl, program, 'u_eye_mask'), EYE_MASK_UNIT)
+  gl.enable(gl.BLEND)
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
+  return bindings
+}
+
+function rendererUniforms(gl: WebGL2RenderingContext, program: WebGLProgram): Omit<Anime25DRendererBindings, 'eyeMask' | 'taa'> {
+  return {
     view: requiredUniform(gl, program, 'u_view'),
     layerTransform: requiredUniform(gl, program, 'u_layer_transform'),
     bodyTransform: requiredUniform(gl, program, 'u_body_transform'),
@@ -141,15 +165,95 @@ export function createAnime25DRendererBindings(
     eyeMaskChannel: requiredUniform(gl, program, 'u_eye_mask_channel'),
     eyeMaskPass: requiredUniform(gl, program, 'u_eye_mask_pass'),
     faceMask: requiredUniform(gl, program, 'u_face_mask'),
-    eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 },
   }
+}
+
+/** 试验：程序重新链接成另一个变体后，就地换掉 bindings 里的 uniform 位置，并重设取样单元。 */
+export function refreshAnime25DRendererBindings(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram,
+  bindings: Anime25DRendererBindings,
+  taa: boolean,
+): void {
+  Object.assign(bindings, rendererUniforms(gl, program))
+  bindings.taa = taa
+    ? {
+        prevLayerTransform: requiredUniform(gl, program, 'u_prev_layer_transform'),
+        prevBodyTransform: requiredUniform(gl, program, 'u_prev_body_transform'),
+        prevBodyLift: requiredUniform(gl, program, 'u_prev_body_lift'),
+        prevBodyPitch: requiredUniform(gl, program, 'u_prev_body_pitch'),
+        jitter: requiredUniform(gl, program, 'u_jitter'),
+      }
+    : null
   gl.useProgram(program)
   gl.uniform1i(requiredUniform(gl, program, 'u_texture'), 0)
   gl.uniform1i(requiredUniform(gl, program, 'u_eye_mask'), EYE_MASK_UNIT)
-  gl.enable(gl.BLEND)
-  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
-  return bindings
+}
+
+/** TAA：每个图层上一帧的变换、顶点缓冲的副本；整帧上一帧的身体变换。 */
+const previousTransforms = new WeakMap<object, Float32Array>()
+const previousVertices = new WeakMap<WebGLVertexArrayObject, { buffer: WebGLBuffer; bytes: number }>()
+const previousBody = new WeakMap<object, { transform: Float32Array; lift: Float32Array; pitch: Float32Array }>()
+let taaJitter: readonly [number, number, number, number] = [1, 1, 0, 0]
+
+/** 本帧的缓冲尺寸与抖动（缓冲像素），TAA 变体画之前设。 */
+export function setAnime25DTaaJitter(width: number, height: number, x: number, y: number): void {
+  taaJitter = [width, height, x, y]
+}
+
+function bodyUniformValues(frame: Readonly<Anime25DRenderFrame>) {
+  const lift = frame.bodyLift
+  const pitch = bodyPitchUniform(lift, new Float32Array(3))
+  return {
+    transform: Float32Array.of(frame.bodyPivotX, frame.bodyPivotY, Math.atan2(frame.bodyRotationSine, frame.bodyRotationCosine), frame.bodyBendHeight),
+    lift: Float32Array.of(lift?.centerX ?? 0, lift?.upperY ?? 0, lift?.lowerY ?? 1, lift?.amount ?? 0),
+    pitch: Float32Array.from(pitch),
+  }
+}
+
+/**
+ * TAA：一帧画完，记下这一帧的图层变换、身体变换，并把各图层的顶点缓冲复制一份当"上一帧"（GPU 内复制），
+ * 第一次见到的图层顺便把副本接到它 VAO 的 a_prev 上。
+ */
+export function recordAnime25DTaaFrame(
+  gl: WebGL2RenderingContext,
+  bindings: Anime25DRendererBindings,
+  layers: readonly Anime25DRenderableLayer[],
+  frame: Readonly<Anime25DRenderFrame>,
+): void {
+  previousBody.set(bindings, bodyUniformValues(frame))
+  const visit = (layer: Anime25DRenderableLayer) => {
+    previousTransforms.set(layer, Float32Array.from(layer.layerTransform))
+    const source = (layer as { vertexBuffer?: WebGLBuffer | null }).vertexBuffer
+    if (!layer.vao || !source) return
+    let prev = previousVertices.get(layer.vao)
+    gl.bindBuffer(gl.COPY_READ_BUFFER, source)
+    const bytes = gl.getBufferParameter(gl.COPY_READ_BUFFER, gl.BUFFER_SIZE) as number
+    if (!prev || prev.bytes !== bytes) {
+      const buffer = gl.createBuffer()
+      if (!buffer) return
+      gl.bindBuffer(gl.COPY_WRITE_BUFFER, buffer)
+      gl.bufferData(gl.COPY_WRITE_BUFFER, bytes, gl.DYNAMIC_COPY)
+      prev = { buffer, bytes }
+      previousVertices.set(layer.vao, prev)
+      gl.bindVertexArray(layer.vao)
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+      gl.enableVertexAttribArray(2)
+      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0)
+      gl.bindVertexArray(null)
+    }
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, prev.buffer)
+    gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, bytes)
+  }
+  for (const layer of layers) {
+    visit(layer)
+    for (const follower of layer.followers ?? []) visit(follower)
+  }
+  gl.bindBuffer(gl.COPY_READ_BUFFER, null)
+  gl.bindBuffer(gl.COPY_WRITE_BUFFER, null)
+  gl.bindBuffer(gl.ARRAY_BUFFER, null)
+  // 没接上一帧缓冲的几何（领口裁剪、饰品高光）：通用值 w = 0，着色器当作不动。
+  gl.vertexAttrib4f(2, 0, 0, 0, 0)
 }
 
 /**
@@ -190,6 +294,13 @@ export function drawAnime25DFrame(
   gl.uniform4f(bindings.bodyLift, lift?.centerX ?? 0, lift?.upperY ?? 0, lift?.lowerY ?? 1, lift?.amount ?? 0)
   const pitch = bodyPitchUniform(lift, bodyPitchValue)
   gl.uniform3f(bindings.bodyPitch, pitch[0], pitch[1], pitch[2])
+  if (bindings.taa) {
+    const prev = previousBody.get(bindings) ?? bodyUniformValues(frame)
+    gl.uniform4fv(bindings.taa.prevBodyTransform, prev.transform)
+    gl.uniform4fv(bindings.taa.prevBodyLift, prev.lift)
+    gl.uniform3fv(bindings.taa.prevBodyPitch, prev.pitch)
+    gl.uniform4f(bindings.taa.jitter, taaJitter[0], taaJitter[1], taaJitter[2], taaJitter[3])
+  }
   gl.activeTexture(gl.TEXTURE0)
   if (!atlasTexture) return
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
@@ -473,6 +584,7 @@ function bindLayerUniforms(
   share = 1,
 ): void {
   gl.uniformMatrix3fv(bindings.layerTransform, false, layer.layerTransform)
+  if (bindings.taa) gl.uniformMatrix3fv(bindings.taa.prevLayerTransform, false, previousTransforms.get(layer) ?? layer.layerTransform)
   gl.uniform1f(bindings.opacity, share === 1
     ? layer.frameOpacity * (1 - (layer.behindFace ?? 0))
     : layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share)

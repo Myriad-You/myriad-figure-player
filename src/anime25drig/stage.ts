@@ -2,9 +2,10 @@ import type { MeropeRigManifest } from '../rig/types'
 import type { Anime25DArmAim } from './arm3dReach'
 import type { Anime25DArmSide } from './armVariantPresenter'
 import type { AtlasReads } from './atlasReads'
+import type { AtlasSamplingOptions, AtlasSamplingPlan, AtlasShaderVariant } from './atlasSampling'
 import type { Anime25DClosedEyePresentation } from './closedEyePresentation'
 import type { CollarClipMesh } from './collarRuntime'
-import type { DrawnFrame } from './drawnFrame'
+import type { DrawingParts, DrawnFrame } from './drawnFrame'
 import type { Anime25DDriver } from './driver'
 import type { Anime25DDriving } from './driving'
 import type { FaceFrameInput } from './faceFrames'
@@ -29,6 +30,7 @@ import { FigureError } from '../errors'
 import { Anime25DAccessoryGlints } from './accessoryGlint'
 import { Anime25DArmVariants } from './armVariantPresenter'
 import { AtlasReader } from './atlasReads'
+import { ATLAS_SAMPLING_DEFAULT, AtlasSamplingPasses, isDefaultVariant, planAtlasSampling, variantKey } from './atlasSampling'
 import { Anime25DBodyFrames } from './bodyFrames'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from './collarRuntime'
 import { drawFrame } from './drawnFrame'
@@ -47,13 +49,13 @@ import { measurePackage, prepareSwapSteps, releaseSwap } from './playerSwap'
 import { bindPoseCorrections, isPoseCorrections } from './poseCorrections'
 import { Anime25DPoseInertia } from './poseInertia'
 import { PosePresenter } from './posePresenter'
-import { createAnime25DRendererBindings, disposeAnime25DRendererBindings } from './renderer'
+import { createAnime25DRendererBindings, disposeAnime25DRendererBindings, refreshAnime25DRendererBindings } from './renderer'
 import { resolveAnime25DRenderSurface, shouldApplyAnime25DResize } from './runtimePolicy'
 import { SpinnerSticker } from './spinnerSticker'
 import { abortError, runStepsSliced } from './steps'
 import { touchPointInView } from './touchHitTest'
 import { hitTestVisibleTouch } from './touchVisibility'
-import { compileProgram, createAtlasTexture, loadImage } from './webglRuntime'
+import { compileProgram, createAtlasTexture, linkProgram, loadImage } from './webglRuntime'
 
 /** What the stage and its driving share: the driving writes them, the stage draws them. */
 export interface Anime25DStageShared {
@@ -95,6 +97,14 @@ export class Anime25DStage<Measured = unknown> {
 
   private layers: Anime25DGpuLayer[] = []
   private atlasTexture: WebGLTexture | null = null
+  /** 试验：图集取样方式（atlasSampling.ts）。 */
+  private sampling: AtlasSamplingOptions = { ...ATLAS_SAMPLING_DEFAULT }
+  private samplingPasses: AtlasSamplingPasses | null = null
+  private samplingVariant = 'default'
+  /** 每个画布单位占多少图集像素（图集宽 × 切块宽比例 ÷ 图层宽）；放大过的图集大于 1。 */
+  private atlasTexelsPerUnit = 1
+  private pendingTexelsPerUnit = 1
+  private appliedAnisotropy: { texture: WebGLTexture; value: number } | null = null
   private touchAtlas: TouchAtlas | null = null
   private touchLayers: TouchPaintLayer[] = []
   private readonly performanceTelemetry = new Anime25DFrameCostTelemetry()
@@ -222,6 +232,8 @@ export class Anime25DStage<Measured = unknown> {
       if (!stopped() && !this.taking) this.armVariants.releaseIdle()
       throw error
     }
+    const first = held.layers.find((layer) => layer.w > 0 && layer.atlas.w > 0)
+    this.pendingTexelsPerUnit = first ? image.naturalWidth * first.atlas.w / first.w : 1
     // A swap still being taken is the outfit this one replaces.
     while (this.taking) await this.taking
     if (stopped()) throw abortError(signal)
@@ -261,6 +273,8 @@ export class Anime25DStage<Measured = unknown> {
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)
     this.lighting.setAtlas(this.gl, null)
     this.atlasTexture = prepared.texture
+    this.atlasTexelsPerUnit = this.pendingTexelsPerUnit
+    this.samplingPasses?.resetHistory()
     this.layers = compiled.layers
     this.collarClip = compiled.collarClip
     this.face.bindAtlas(next.mouth)
@@ -575,6 +589,8 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.atlasTexture = null
     this.touchAtlas = null
     this.touchLayers = []
+    this.samplingPasses?.dispose()
+    this.samplingPasses = null
     this.gl.deleteProgram(this.program)
     disposeAnime25DRendererBindings(this.gl, this.rendererBindings)
     this.spinnerSticker.dispose(this.gl)
@@ -700,12 +716,69 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     }
   }
 
+  /**
+   * 试验，无稳定性承诺：图集取样方式（atlasSampling.ts）。放大显示（一个图集像素占多于一个缓冲像素）时换取样核，
+   * 缩小显示时可加负 LOD bias、各向异性和时间方向抗锯齿。默认值下与不调用完全相同。下一帧生效。
+   */
+  setAtlasSampling(options: Partial<AtlasSamplingOptions>): void {
+    if (this.disposed) return
+    this.sampling = { ...this.sampling, ...options }
+    this.samplingPasses?.resetHistory()
+  }
+
+  /** 试验：当前缓冲尺寸下的取样方案。 */
+  atlasSamplingPlan(): AtlasSamplingPlan {
+    const canvas = this.gl.canvas
+    const bufferWidth = canvas.width
+    const magnification = bufferWidth / (this.playback.pixelCanvas.width * this.atlasTexelsPerUnit)
+    return planAtlasSampling(this.sampling, magnification)
+  }
+
+  private samplingFrame(): DrawingParts['sampling'] {
+    const s = this.sampling
+    const isDefault = s.magnify === 'bilinear' && s.lodBias === 0 && s.anisotropy <= 1 && !s.taa
+    if (isDefault && this.samplingVariant === 'default' && !this.appliedAnisotropy) return undefined
+    this.applyAnisotropy()
+    this.samplingPasses ??= new AtlasSamplingPasses(this.gl)
+    return {
+      options: s,
+      passes: this.samplingPasses,
+      plan: () => {
+        const plan = this.atlasSamplingPlan()
+        this.useVariant(plan.variant)
+        return plan
+      },
+    }
+  }
+
+  private useVariant(variant: AtlasShaderVariant): void {
+    const key = isDefaultVariant(variant) ? 'default' : variantKey(variant)
+    if (key === this.samplingVariant) return
+    linkProgram(this.gl, this.program, key === 'default' ? null : variant)
+    refreshAnime25DRendererBindings(this.gl, this.program, this.rendererBindings, variant.taa)
+    this.samplingVariant = key
+    this.samplingPasses?.resetHistory()
+  }
+
+  private applyAnisotropy(): void {
+    const texture = this.atlasTexture
+    if (!texture) return
+    const value = Math.max(1, this.sampling.anisotropy)
+    if (this.appliedAnisotropy?.texture === texture && this.appliedAnisotropy.value === value) return
+    const ext = this.gl.getExtension('EXT_texture_filter_anisotropic')
+    if (!ext) return
+    const most = this.gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number
+    this.gl.bindTexture(this.gl.TEXTURE_2D, texture)
+    this.gl.texParameterf(this.gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(value, most))
+    this.appliedAnisotropy = value > 1 ? { texture, value } : null
+  }
+
   private draw(work?: Anime25DFrameWork): void {
     this.renderFrame.time = this.time
     this.renderFrame.eyeCry = this.current.eyeCry
     const frame = this.frameNow()
     this.drawn = frame
-    drawFrame({ gl: this.gl, program: this.program, bindings: this.rendererBindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting }, this.atlasTexture, frame, work)
+    drawFrame({ gl: this.gl, program: this.program, bindings: this.rendererBindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting, sampling: this.samplingFrame() }, this.atlasTexture, frame, work)
     this.driving.drawn()
   }
 }
