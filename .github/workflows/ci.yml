@@ -110,7 +110,9 @@ jobs:
           unzip -q "${{ matrix.zip }}" -d godot
           echo "GODOT=$RUNNER_TEMP/godot/${{ matrix.binary }}" >> "$GITHUB_ENV"
       - name: Import the demo (registers the extension)
-        run: '"$GODOT" --headless --path engines/godot/demo --import'
+        run: '"$GODOT" --headless --verbose --path engines/godot/demo --import'
+        env:
+          RUST_BACKTRACE: "1"
       - name: Smoke test, drawn (Linux)
         if: runner.os == 'Linux'
         run: |
