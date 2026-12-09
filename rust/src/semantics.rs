@@ -3,9 +3,10 @@
 use unicode_normalization::UnicodeNormalization;
 
 /// The kinds of layer the Mac knows (`descriptors`' keys).
-const KNOWN: [&str; 52] = [
+const KNOWN: [&str; 54] = [
     "accent-music-notes", "accent-question", "accent-sleep", "accent-sparkle", "accent-blush", "back-hair", "bottomwear", "legwear", "footwear",
-    "collar-back", "neck", "collar-front", "topwear", "handwear", "earwear", "neckwear", "eyewear", "wings", "tail", "objects", "ears", "face",
+    "collar-back", "neck", "collar-front", "topwear", "handwear", "arm-variant", "arm-variant-hand", "earwear", "neckwear", "eyewear", "wings",
+    "tail", "objects", "ears", "face",
     "facedetail", "lovestruck-face-effect", "maniac-eye-shadow", "maniac-mouth-shadow", "headwear", "mouth-close", "mouth-open", "mouth-wide",
     "mouth-round", "mouth-narrow", "mouth-cry", "mouth-maniac", "mouth-silly", "lovestruck-drool", "nose", "eyewhite", "eyebrow", "irides",
     "lovestruck-heart", "eyelash", "eye-close", "eye-close2", "eye-dizzy", "eye-squeeze", "eye-cry", "eye-silly-white", "iris-silly",
@@ -20,7 +21,7 @@ const ALIASES: [(&str, &str); 23] = [
     ("hair-ornament", "headwear"),
 ];
 
-const BODY: [&str; 11] = ["neck", "neckwear", "topwear", "bottomwear", "legwear", "footwear", "handwear", "collar-front", "collar-back", "wings", "tail"];
+const BODY: [&str; 12] = ["neck", "neckwear", "topwear", "bottomwear", "legwear", "footwear", "handwear", "arm-variant", "collar-front", "collar-back", "wings", "tail"];
 
 /// ECMAScript's whitespace (`whitespace`).
 fn space(c: char) -> bool {

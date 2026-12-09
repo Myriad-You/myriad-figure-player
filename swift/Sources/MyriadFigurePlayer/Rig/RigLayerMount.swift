@@ -15,7 +15,6 @@ public struct RigLayerMount: Codable, Sendable, Equatable {
         ("handwear@r",["handwear"],"R"),("legwear@l",["legwear"],"L"),("legwear@r",["legwear"],"R"),("footwear@l",["footwear"],"L"),("footwear@r",["footwear"],"R"),
     ]
     private static let pieceClasses: Set<String> = ["headwear","earwear","neckwear","topwear","bottomwear","legwear","footwear","objects"]
-    private static let rigidRoles: Set<String> = ["neckwear","eyewear","earwear","headwear","wings","tail","objects","arm-variant","unknown"]
 
     public let name: String
     /// A part of her body: the roles of the layers it is, in order (a waist: her skirt, else her top). Nil for a piece.
@@ -38,7 +37,7 @@ public struct RigLayerMount: Codable, Sendable, Equatable {
     /// layerMount: what a layer is worn on, where it says one the player reads, on a piece it carries rigid (no `phys`,
     /// `fade` none or `armVariant`). Any other value, or a layer of another kind, has none: it plays as its role says.
     public static func of(role: String, fade: String?, phys: String?, mount: String?) -> Self? {
-        guard let mount, (fade ?? "").isEmpty || fade == "armVariant", (phys ?? "").isEmpty, rigidRoles.contains(role) else { return nil }
+        guard let mount, RigLayerSemantics.rigidAttachment(role: role, fade: fade, phys: phys) else { return nil }
         if let part = body.first(where: { $0.name == mount }) { return .init(name: mount,roles: part.roles,side: part.side) }
         return isPieceID(mount) ? .init(name: mount,roles: nil,side: nil) : nil
     }

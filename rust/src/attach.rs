@@ -14,12 +14,13 @@ use crate::package::{Layer, Playback};
 use crate::split::{self, Art};
 use crate::turn::{HeadTurn, Surface, View};
 
-/// `RigLayerSemantics.rigidAttachment`: the kinds of accessory held rigid, unless they sway as
-/// hair or are a variant.
+/// `isAnime25DRigidAttachment`: the kinds of accessory held rigid, unless they sway as hair or
+/// fade with an expression. A gesture arm (`fade` `armVariant`) fades in and out whole, and rides
+/// her top like a pin.
 pub(crate) fn rigid(layer: &Layer) -> bool {
-    layer.fade.as_deref().is_none_or(str::is_empty)
+    layer.fade.as_deref().is_none_or(|f| f.is_empty() || f == "armVariant")
         && layer.phys.as_deref().is_none_or(str::is_empty)
-        && ["neckwear", "eyewear", "earwear", "headwear", "wings", "tail", "objects", "unknown"].contains(&layer.role.as_str())
+        && ["neckwear", "eyewear", "earwear", "headwear", "wings", "tail", "objects", "arm-variant", "unknown"].contains(&layer.role.as_str())
 }
 
 /// Where an accessory is held: its host and the point on it, canvas pixels.
