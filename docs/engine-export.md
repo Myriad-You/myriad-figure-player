@@ -47,13 +47,18 @@ it; a host may remove both.
   "format": "myriad-figure-bundle",
   "bundleVersion": 1,
   "name": "Mira",
-  "packageId": "…",
-  "figure": { "manifest": "figure/manifest.json", "atlas": "figure/atlas.png",
-              "playbackVersion": 7, "atlasWidth": 2912, "atlasHeight": 2912 },
+  "packageId": "5f0c…",
+  "figure": {
+    "manifest": "figure/manifest.json",
+    "atlas": "figure/atlas.png",
+    "playbackVersion": 7,
+    "atlasWidth": 2912,
+    "atlasHeight": 2912
+  },
   "parameters": "parameters.json",
   "frames": { "index": "frames/index.json", "clips": ["idle", "blink"] },
   "license": { "player": "MIT", "text": "LICENSE.txt", "notice": "NOTICE.txt" },
-  "files": [ { "path": "LICENSE.txt", "bytes": 2584, "sha256": "…" } ]
+  "files": [{ "path": "LICENSE.txt", "bytes": 2584, "sha256": "4b67…" }]
 }
 ```
 
@@ -74,10 +79,14 @@ it; a host may remove both.
 `parameters.json` is `docs/driver.json`, copied as it is. It is the one list of what moves a figure, for every host:
 
 ```json
-{ "version": 1,
-  "numbers": [ { "name": "headYaw", "rest": 0, "min": -1, "max": 1, "poseV1Key": "angleX" }, … ],
-  "switches": [ { "name": "breathing", "rest": true }, … ] }
+{
+  "version": 1,
+  "numbers": [{ "name": "headYaw", "rest": 0, "min": -1, "max": 1, "poseV1Key": "angleX" }],
+  "switches": [{ "name": "breathing", "rest": true }]
+}
 ```
+
+(one entry of each shown; the file has 70 numbers and 10 switches)
 
 - Each number has its **rest** (what the figure shows with nothing driving it) and its **range**; the player clamps
   to the range. Each switch has its rest.
