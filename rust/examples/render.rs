@@ -57,6 +57,8 @@ fn main() {
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("a GPU");
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: Renderer::limits(&adapter), ..Default::default() })).unwrap();
     let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &mesh).unwrap();
+    // `BUST_FADE=1`: a bust's lower edge fades, as a host asks with `set_bust_fade`.
+    renderer.set_bust_fade(std::env::var_os("BUST_FADE").is_some());
     if let Some(light) = light {
         renderer.set_light(&serde_json::from_str(&light[0]).unwrap(), true);
         if light.get(1).is_some_and(|a| a == "atlas") {

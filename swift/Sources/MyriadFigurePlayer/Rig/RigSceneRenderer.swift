@@ -29,6 +29,13 @@ import Metal
     private var lightCopy: MTLTexture?, lightSurface: MTLTexture?
     /// Its pipelines would not build: she is drawn unlit from then on, as lightPass.ts does once it fails to compile.
     private var lightFailed = false
+    private let bustFadePipeline: MTLRenderPipelineState
+    /// Whether a bust ends in a soft fade over its lowest eighth or so (bustFade.ts BUST_FADE) instead of a cut: off
+    /// until asked, as a host that fades her in its own view (edgeFade) would fade her twice. A standing figure (one
+    /// with ground) never fades.
+    public var bustFade = false
+    /// bustFade.ts BUST_FADE: the share of her drawn height a bust fades out over.
+    public static let bustFadeShare = 0.12
 
     public init(bindings: RigSceneBindings, device: MTLDevice) throws {
         self.device = device; geometry = bindings.geometry
@@ -44,6 +51,11 @@ import Metal
         paint = try pipeline(.all,stencil: true); invisible = try pipeline([],stencil: true)
         whiteL = try pipeline(.red,stencil: false); whiteR = try pipeline(.green,stencil: false); faceSkin = try pipeline(.blue,stencil: false)
         sticker = try pipeline(.all,stencil: true,sticker: true)
+        // What is drawn, colour and alpha alike (premultiplied), times how much of it shows there.
+        let fade = MTLRenderPipelineDescriptor(); fade.vertexFunction = library.makeFunction(name: "bustFadeVertex"); fade.fragmentFunction = library.makeFunction(name: "bustFadeFragment")
+        let fc = fade.colorAttachments[0]!; fc.pixelFormat = .bgra8Unorm; fc.isBlendingEnabled = true
+        fc.sourceRGBBlendFactor = .zero; fc.sourceAlphaBlendFactor = .zero; fc.destinationRGBBlendFactor = .sourceAlpha; fc.destinationAlphaBlendFactor = .sourceAlpha
+        bustFadePipeline = try device.makeRenderPipelineState(descriptor: fade)
         let line = try bindings.geometry.artwork.document.layers.first { $0.role == "eyelash" }.map { try bindings.geometry.artwork.atlas.crop($0.atlas) }
         let ink = RigSourceEyeBitmap.tint(line.map { Data($0.pixels) })
         stickerInk = .init(Float(ink.red / 255),Float(ink.green / 255),Float(ink.blue / 255),0)
@@ -335,6 +347,15 @@ import Metal
         try paintFigure()
         if let copy = lightCopy, let gpu = lightGPU {
             try paintLight(copy: copy,surface: lightSurface,onto: target,gpu: gpu,light: light,time: frame.presentation.frame.mouth.time,commandBuffer: commandBuffer)
+            if measure { work.drawCalls += 1 }
+        }
+        // A bust's soft lower edge, over all of her once she is drawn, light and all.
+        if bustFade, geometry.artwork.document.anchors.groundY == nil {
+            let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = target; p.colorAttachments[0].loadAction = .load; p.colorAttachments[0].storeAction = .store
+            guard let e = commandBuffer.makeRenderCommandEncoder(descriptor: p) else { throw FigureError.invalid(String(localized: "rigAsset.error.metalSceneEncoder", defaultValue: "Metal 场景编码器不可用")) }
+            var edge = SIMD2<Float>(Float(viewport.originY + viewport.height),Float(viewport.height * Self.bustFadeShare))
+            e.setRenderPipelineState(bustFadePipeline); e.setFragmentBytes(&edge,length: MemoryLayout<SIMD2<Float>>.stride,index: 0)
+            e.drawPrimitives(type: .triangle,vertexStart: 0,vertexCount: 3); e.endEncoding()
             if measure { work.drawCalls += 1 }
         }
         if measure { work.frameCpuMs = now() - started; work.drawSubmitMs = work.frameCpuMs - work.uploadSubmitMs; lastWork = work }

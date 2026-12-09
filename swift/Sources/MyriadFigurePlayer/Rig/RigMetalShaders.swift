@@ -23,6 +23,14 @@ enum RigMetalShaders {
         tint = mix(tint,u.ink.xyz,inner*(0.2f+0.8f*sweep));
         return float4(tint*a,a);
     }
+    // bustFade.ts: over the finished figure, what is drawn times how much of it shows there; below her lower edge
+    // (edge.x, in target pixels; edge.y the fade's height) is not hers.
+    vertex float4 bustFadeVertex(uint id [[vertex_id]]) { return float4(id == 1 ? 3.0f : -1.0f, id == 2 ? 3.0f : -1.0f, 0, 1); }
+    fragment float4 bustFadeFragment(float4 at [[position]], constant float2 &edge [[buffer(0)]]) {
+        float shown = smoothstep(0.0f, 1.0f, (edge.x - at.y) / edge.y);
+        if (shown >= 1.0f || at.y > edge.x) discard_fragment();
+        return float4(0, 0, 0, shown);
+    }
     struct VertexUniforms { float4 c0, c1, c2, canvas, body, lift, pitch; };
     struct FragmentUniforms { float4 effects, atlas, neck, crown, own, multiply, sampling; float2 bands[16]; };
     float2 finalBodyPosture(float2 p, float4 f, float3 pose) {

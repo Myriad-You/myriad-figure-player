@@ -26,6 +26,8 @@ pub struct Renderer {
     color: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
     sticker: wgpu::RenderPipeline,
+    /// A bust's soft lower edge, over the finished figure (`bustFade.ts`).
+    bust_fade: wgpu::RenderPipeline,
     /// Her line colour, which the thinking sticker is drawn in.
     ink: [f32; 3],
     /// Her crying eyes, left and right: each one's layer and place in the atlas.
@@ -58,7 +60,10 @@ pub struct Renderer {
     /// Atlas pixels per canvas unit (`atlasTexelsPerUnit`): how the atlas is read follows from it.
     texels_per_unit: f64,
     /// A bust (no ground to stand on) fades out at its lower edge.
-    fade_bottom: bool,
+    /// Whether she is a bust (no ground under her) whose lower edge fades, as the host asked
+    /// (`set_bust_fade`); off until asked.
+    bust: bool,
+    fade_asked: bool,
     /// The atlas, its mip levels, and which painting of her mouth is in it.
     atlas: wgpu::Texture,
     /// What makes the atlas's levels again where her mouth is painted.
@@ -332,6 +337,32 @@ impl Renderer {
             })
         };
 
+        let bust_fade = {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("bust fade"),
+                bind_group_layouts: &[Some(&shared_layout)],
+                ..Default::default()
+            });
+            // What is drawn, colour and alpha alike (premultiplied), times how much of it shows there.
+            let times = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("bust fade"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("bust_fade_vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("bust_fade_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState { color: times, alpha: times }), write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+
         let positions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("rig positions"),
             contents: bytemuck::cast_slice(&mesh.rest),
@@ -423,7 +454,9 @@ impl Renderer {
             mask_indices,
             canvas,
             texels_per_unit: texels_per_unit(&playback.layers, rig.atlas.width as f64),
-            fade_bottom: playback.anchors.ground_y.is_none(),
+            bust: playback.anchors.ground_y.is_none(),
+            fade_asked: false,
+            bust_fade,
             neck: {
                 let mut neck = [0f32; 44];
                 neck[8] = -1.0;
@@ -470,6 +503,13 @@ impl Renderer {
 
     /// Asks for her light (a `FigureLight` as JSON, `docs/light.md`; `null` for none), eased toward
     /// from the light now as [`Renderer::advance_light`] is called; `immediate` takes it at once.
+    /// Whether a bust ends in a soft fade over its lowest eighth or so (`BUST_FADE`) instead of a
+    /// cut: off until asked, as a host that fades her in its own view would fade her twice. A
+    /// standing figure (one with ground) never fades.
+    pub fn set_bust_fade(&mut self, on: bool) {
+        self.fade_asked = on;
+    }
+
     pub fn set_light(&mut self, light: &serde_json::Value, immediate: bool) {
         self.lighting.set(light, immediate);
     }
@@ -595,8 +635,10 @@ impl Renderer {
 
         let mut frame = [0f32; 92];
         frame[..2].copy_from_slice(&self.canvas);
-        // A bust fades out at its lower edge instead of ending in a cut (the Mac's `edgeFade`).
-        if self.fade_bottom {
+        // A bust fades out at its lower edge instead of ending in a cut, over all of her once she
+        // is drawn (`bustFade.ts`).
+        let fading = self.bust && self.fade_asked;
+        if fading {
             frame[2] = viewport.1 + h;
             frame[3] = h * BUST_FADE;
         }
@@ -963,6 +1005,16 @@ impl Renderer {
         }
         if let Some(lp) = &self.light_pass {
             lp.paint(device, queue, &mut encoder, &out, &light, pose.time, surface.is_some());
+        }
+        if fading {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("bust fade"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &out, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &self.shared, &[]);
+            pass.set_pipeline(&self.bust_fade);
+            pass.draw(0..3, 0..1);
         }
         queue.submit([encoder.finish()]);
     }

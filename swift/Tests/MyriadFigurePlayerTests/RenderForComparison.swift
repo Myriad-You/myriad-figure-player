@@ -25,6 +25,8 @@ import UniformTypeIdentifiers
     let bindings = try asset.prepareSceneBindings()
     var scene = try RigSceneMotion(bindings: bindings)
     let renderer = try RigSceneRenderer(bindings: bindings, device: device)
+    // BUST_FADE: a bust's lower edge fades, as a host asks with `bustFade`.
+    renderer.bustFade = ProcessInfo.processInfo.environment["BUST_FADE"] != nil
     if parts.count > 6 {
         renderer.lighting.set(try JSONValue.parse(parts[6]), immediate: true)
         if parts.count > 7, parts[7] == "atlas" {

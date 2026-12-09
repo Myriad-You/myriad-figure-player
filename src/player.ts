@@ -72,6 +72,14 @@ export class FigurePlayer {
     this.stage.setLight(light, options)
   }
 
+  /**
+   * Whether a bust ends in a soft fade at its lower edge instead of a cut; off until asked. A host that fades the
+   * figure in its own view leaves it off. A standing figure never fades.
+   */
+  setBustFade(on: boolean): void {
+    this.stage.setBustFade(on)
+  }
+
   /** Blinks now, then goes on blinking at its own pace. */
   blinkNow(): void {
     this.driving.blinkNow(this.stage.animationTime())
