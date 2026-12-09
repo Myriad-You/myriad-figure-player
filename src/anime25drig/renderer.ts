@@ -510,9 +510,11 @@ function bindLayerUniforms(
   share = 1,
 ): void {
   gl.uniformMatrix3fv(bindings.layerTransform, false, layer.layerTransform)
+  // A preview's faded addition (editPreview.ts); 1 for any other layer, which leaves the product exactly as it was.
+  const faded = layer.editLook?.opacity ?? 1
   gl.uniform1f(bindings.opacity, share === 1
-    ? layer.frameOpacity * (1 - (layer.behindFace ?? 0))
-    : layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share)
+    ? layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * faded
+    : layer.frameOpacity * (1 - (layer.behindFace ?? 0)) * share * faded)
   const multiply = layer.frameMultiply
   const tint = drawingSurface ? undefined : multiply
   gl.uniform3f(bindings.multiply, tint ? tint[0] : 1, tint ? tint[1] : 1, tint ? tint[2] : 1)
@@ -564,8 +566,8 @@ function drawBehindFace(
     const opacity = layer.frameOpacity * (1 - behind)
     if (behind < 0.004 || opacity < 0.004 || !layer.vao || layer.editLook?.hidden) continue
     if (drawingSurface && layer.ownTexture) continue
+    // Its opacity as bindLayerUniforms gives it: the share before the face, and a preview's fade.
     bindLayerUniforms(gl, bindings, layer, frame)
-    gl.uniform1f(bindings.opacity, opacity)
     gl.uniform1f(bindings.cut, 0)
     const own = layer.ownTexture
     if (own) {

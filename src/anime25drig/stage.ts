@@ -110,6 +110,8 @@ export class Anime25DStage<Measured = unknown> {
   private editPreview: Readonly<Anime25DEditPreview> | null = null
   /** The layers that preview adds, among `layers` (editAddition.ts). */
   private added: AddedLayers = { entries: [] }
+  /** Whether resize has laid the canvas out: before, nothing is drawn where it is on the page. */
+  private laidOut = false
   /** The live package's atlas, which an added layer's hosts' pixels are read from. */
   private atlasImage: HTMLImageElement | null = null
   private readonly performanceTelemetry = new Anime25DFrameCostTelemetry()
@@ -365,7 +367,7 @@ export class Anime25DStage<Measured = unknown> {
       this.drawn = null
       this.poses.reset()
     }
-    applyEditPreview(this.layers, preview)
+    this.applyPreview()
     // Seen at once on a figure that is not ticking (a layer added where the figure now is); a pose shown meanwhile
     // takes it when it is shown again.
     if (!this.disposed && !this.making && drawn && !this.poses.showing) {
@@ -377,6 +379,12 @@ export class Anime25DStage<Measured = unknown> {
     }
   }
 
+  /** Each live layer's look for the preview; an addition's opacity is its own drawn layer's. */
+  private applyPreview(): void {
+    const added = new Map(this.added.entries.flatMap(({ addition, layer }) => layer ? [[layer, addition] as const] : []))
+    applyEditPreview(this.layers, this.editPreview, added)
+  }
+
   /** The preview's additions placed while an outfit is taken, which cannot fail: one that cannot be made is left out. */
   private takeAdditions(): void {
     try {
@@ -385,7 +393,7 @@ export class Anime25DStage<Measured = unknown> {
     catch {
       // Only a lost context fails here (previewEdits checked them), and nothing was changed.
     }
-    applyEditPreview(this.layers, this.editPreview)
+    this.applyPreview()
   }
 
   /**
@@ -402,6 +410,37 @@ export class Anime25DStage<Measured = unknown> {
     this.poses.leave(this.presented())
     this.touchLayers = touchLayersFor(this.layers, this.collarClip)
     return true
+  }
+
+  /**
+   * For authoring tools (see the ./workbench entry; no stability promise): the point of the package's canvas
+   * (docs/format.md §2.1, canvas pixels) shown at a point in client coordinates, as an `add` step's `x` and `y` are
+   * given; null with no canvas on the page or none laid out (resize). A point off the canvas maps as well, beyond its
+   * edges. The stage draws the whole canvas over its element, so this holds as the figure moves: she turns, breathes
+   * and leans on the canvas, which stays where it is on the page. The element's border box is taken for it: a CSS
+   * border, padding, object-fit, rotation or skew on it is not followed.
+   */
+  canvasPointAtClient(clientX: number, clientY: number): { x: number; y: number } | null {
+    const shown = this.canvasOnPage()
+    if (!shown || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return null
+    return { x: (clientX - shown.rect.left) * shown.width / shown.rect.width, y: (clientY - shown.rect.top) * shown.height / shown.rect.height }
+  }
+
+  /** For authoring tools: the client point a point of the package's canvas is shown at (canvasPointAtClient's inverse). */
+  clientPointOfCanvas(x: number, y: number): { x: number; y: number } | null {
+    const shown = this.canvasOnPage()
+    if (!shown || !Number.isFinite(x) || !Number.isFinite(y)) return null
+    return { x: shown.rect.left + x * shown.rect.width / shown.width, y: shown.rect.top + y * shown.rect.height / shown.height }
+  }
+
+  /** The canvas element's box on the page and the package canvas it shows; null with none laid out. */
+  private canvasOnPage(): { rect: DOMRect; width: number; height: number } | null {
+    const canvas = this.gl.canvas
+    if (this.disposed || !(canvas instanceof HTMLCanvasElement)) return null
+    const rect = canvas.getBoundingClientRect()
+    // The canvas as it is drawn (resize): the view the shader maps, as touches are mapped (touchPointInView).
+    const { viewWidth: width, viewHeight: height } = this.renderFrame
+    return this.laidOut && rect.width > 0 && rect.height > 0 && width > 0 && height > 0 ? { rect, width, height } : null
   }
 
   /**
@@ -527,6 +566,7 @@ export class Anime25DStage<Measured = unknown> {
     }
     this.renderFrame.viewWidth = pixelWidth
     this.renderFrame.viewHeight = pixelHeight
+    this.laidOut = true
     this.gl.viewport(0, 0, surface.bufferWidth, surface.bufferHeight)
     this.updateAtlasSampling()
     // 改缓冲区会清空画布；ResizeObserver 跑在本帧 rAF 之后、绘制之前，不当场补画就空一帧。
