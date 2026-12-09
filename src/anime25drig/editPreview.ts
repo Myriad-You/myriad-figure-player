@@ -7,7 +7,7 @@ import type { Anime25DPlaybackLayer } from './types'
  * the package, whatever the player makes of them when it draws (a pair split in two, a hanging piece cut out).
  */
 export interface Anime25DEditPreview {
-  /** Not drawn, and not picked: a `remove` step. */
+  /** Not drawn, and not picked: a `remove` step. Meant for what is worn or held (docs/edit-record.md §2). */
   hidden?: readonly string[]
   /** Drawn with their colours shifted as a `recolor` step shifts the atlas (hue in degrees, the others in percent). */
   recolor?: readonly Anime25DEditRecolor[]
@@ -46,7 +46,10 @@ function clampedShare(value: number, most: number): number {
   return Number.isFinite(value) ? Math.max(-most, Math.min(most, value)) / most : 0
 }
 
-/** Sets each layer's (and its followers') look for `preview`; null takes every look away. */
+/**
+ * Sets each layer's look for `preview`; null takes every look away. A layer named in two `recolor` entries takes the
+ * last: an editor gives each target one colour change (docs/edit-record.md §4.2).
+ */
 export function applyEditPreview(layers: readonly Anime25DRenderableLayer[], preview: Readonly<Anime25DEditPreview> | null): void {
   const hidden = new Set(preview?.hidden ?? [])
   const selected = new Set(preview?.selected ?? [])
@@ -55,24 +58,21 @@ export function applyEditPreview(layers: readonly Anime25DRenderableLayer[], pre
     const shift = new Float32Array([clampedShare(step.hue, 180) / 2, clampedShare(step.saturation, 100), clampedShare(step.lightness, 100), 1])
     for (const name of step.layers) shifts.set(name, shift)
   }
-  const look = (layer: Anime25DRenderableLayer): void => {
+  // A layer's followers (a glint, which comes and goes) are not marked: they go where it goes (renderer.ts).
+  for (const layer of layers) {
     const name = packageLayerOf(layer.source).name
     const own: Anime25DEditLook = { hidden: hidden.has(name), shift: shifts.get(name) ?? null, selected: selected.has(name) }
     layer.editLook = own.hidden || own.shift || own.selected ? own : undefined
-  }
-  for (const layer of layers) {
-    look(layer)
-    for (const follower of layer.followers ?? []) look(follower)
   }
 }
 
 /** The shader's half: a pixel's straight colour shifted as edit/src/recolor.rs shifts it, a grey only in lightness. */
 export const EDIT_SHIFT_GLSL = `
-float edit_toward(float value, float amount) {
+highp float edit_toward(highp float value, highp float amount) {
   return amount >= 0.0 ? value + (1.0 - value) * amount : value * (1.0 + amount);
 }
 
-float edit_channel(float p, float q, float t) {
+highp float edit_channel(highp float p, highp float q, highp float t) {
   t = t < 0.0 ? t + 1.0 : (t > 1.0 ? t - 1.0 : t);
   if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t;
   if (t < 0.5) return q;
@@ -80,21 +80,23 @@ float edit_channel(float p, float q, float t) {
   return p;
 }
 
-vec3 edit_shift(vec3 rgb, vec3 by) {
-  float high = max(rgb.r, max(rgb.g, rgb.b));
-  float low = min(rgb.r, min(rgb.g, rgb.b));
-  float lightness = (high + low) * 0.5;
-  float spread = high - low;
-  if (spread <= 0.0) return vec3(edit_toward(lightness, by.z));
-  float saturation = lightness > 0.5 ? spread / (2.0 - high - low) : spread / (high + low);
-  float hue = high == rgb.r ? (rgb.g - rgb.b) / spread + (rgb.g < rgb.b ? 6.0 : 0.0)
+vec3 edit_shift(highp vec3 straight, highp vec3 by) {
+  // At full precision, held to 0…1 (unpremultiplying may pass it), and never dividing by nothing.
+  highp vec3 rgb = clamp(straight, 0.0, 1.0);
+  highp float high = max(rgb.r, max(rgb.g, rgb.b));
+  highp float low = min(rgb.r, min(rgb.g, rgb.b));
+  highp float lightness = (high + low) * 0.5;
+  highp float spread = high - low;
+  if (spread <= 1e-5) return vec3(edit_toward(lightness, by.z));
+  highp float saturation = clamp(lightness > 0.5 ? spread / max(2.0 - high - low, 1e-5) : spread / max(high + low, 1e-5), 0.0, 1.0);
+  highp float hue = high == rgb.r ? (rgb.g - rgb.b) / spread + (rgb.g < rgb.b ? 6.0 : 0.0)
     : (high == rgb.g ? (rgb.b - rgb.r) / spread + 2.0 : (rgb.r - rgb.g) / spread + 4.0);
   hue = fract(hue / 6.0 + by.x);
   saturation = edit_toward(saturation, by.y);
   lightness = edit_toward(lightness, by.z);
   if (saturation <= 0.0) return vec3(lightness);
-  float q = lightness < 0.5 ? lightness * (1.0 + saturation) : lightness + saturation - lightness * saturation;
-  float p = 2.0 * lightness - q;
+  highp float q = lightness < 0.5 ? lightness * (1.0 + saturation) : lightness + saturation - lightness * saturation;
+  highp float p = 2.0 * lightness - q;
   return vec3(edit_channel(p, q, hue + 1.0 / 3.0), edit_channel(p, q, hue), edit_channel(p, q, hue - 1.0 / 3.0));
 }
 `

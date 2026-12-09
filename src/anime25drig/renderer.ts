@@ -212,7 +212,10 @@ export function drawAnime25DFrame(
       drawBehindFace(gl, bindings, layers, frame, atlasTexture, work)
     }
     drawLayer(gl, bindings, layer, atlasTexture, collarClip, frame, work)
-    for (const follower of layer.followers ?? []) drawLayer(gl, bindings, follower, atlasTexture, collarClip, frame, work)
+    // A layer an editor hides takes what follows it (a glint on it) along.
+    if (!layer.editLook?.hidden) {
+      for (const follower of layer.followers ?? []) drawLayer(gl, bindings, follower, atlasTexture, collarClip, frame, work)
+    }
     if (index === overHairAfter) {
       // Over the face's skin only: never onto the side hair past the face.
       gl.uniform1f(bindings.faceMask, 1)
@@ -297,7 +300,7 @@ function drawLayer(
     gl.stencilFunc(gl.EQUAL, CROWN_STENCIL, CROWN_STENCIL)
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
     for (const crown of layer.crownOccluders) {
-      if (!crown.layer.vao || crown.layer.frameOpacity < 0.004) continue
+      if (!crown.layer.vao || crown.layer.frameOpacity < 0.004 || crown.layer.editLook?.hidden) continue
       bindLayerUniforms(gl, bindings, crown.layer, frame)
       gl.uniform2f(bindings.crownBand, crown.start, crown.end)
       gl.uniform1f(bindings.cut, 0)

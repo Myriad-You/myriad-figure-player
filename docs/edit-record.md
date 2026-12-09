@@ -184,9 +184,16 @@ A preview is close to, not the same as, what saving makes:
 - the shader shifts colours after the atlas is sampled and filtered, the program before, so edges and colours a few
   levels apart can differ;
 - where the player fills one layer from another's pixels as it binds the package (a sleeve fitted under a cardigan's
-  edge, the skin between collar and neck), those fills keep the old colours until the package is saved and bound
-  again;
-- `order` and `motion` are not previewed: their result shows once saved.
+  edge, the skin between collar and neck, a shoulder patch), those fills keep the old colours, and keep showing what a
+  hidden layer gave them, until the package is saved and bound again;
+- a modelled arm's sleeve, hand and what it holds are baked from the atlas when the package is bound: a raised arm
+  shows them unchanged;
+- `order` and `motion` are not previewed: their result shows once saved;
+- a layer named in two `recolor` entries takes the last (an editor gives each target one change); hiding is meant for
+  what is worn or held (§2), and the face's or eyes' own masks do not follow it.
+
+A glint on a hidden layer is hidden with it. A preview set while a pose is shown (`renderPose`) shows once the pose
+is shown again or the live figure is.
 
 The saved package is what the figure is; an editor saves (and binds the result) to show it exactly.
 

@@ -331,11 +331,13 @@ export class Anime25DStage<Measured = unknown> {
 
   /**
    * For authoring tools (see the ./workbench entry; no stability promise): draws the live figure as an edit record
-   * would leave it (editPreview.ts), null for as it is. The package itself is never changed.
+   * would leave it (editPreview.ts), null for as it is, and draws it so now. The package itself is never changed.
    */
   previewEdits(preview: Readonly<Anime25DEditPreview> | null): void {
     this.editPreview = preview
     applyEditPreview(this.layers, preview)
+    // Seen at once on a figure that is not ticking; a pose shown meanwhile takes it when it is shown again.
+    if (!this.disposed && !this.making && this.drawn && !this.poses.showing) this.draw()
   }
 
   /**
