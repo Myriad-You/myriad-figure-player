@@ -21,6 +21,7 @@ import type { Anime25DOwnTexture, Anime25DRenderableLayer } from './renderer'
 import type { Anime25DSecondaryDeformationBinding } from './secondaryDeformation'
 import type { Steps } from './steps'
 import type { SurfaceContact } from './surfaceContact'
+import type { TouchAtlas } from './touchVisibility'
 import type { AttachmentTurn } from './turnKeyforms'
 import type { Anime25DPlayback, Anime25DShellProfile } from './types'
 import type { AtlasPixelPatch, CroppedLayerPixels } from './webglRuntime'
@@ -103,6 +104,8 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   cropBoundary?: CropBoundary
   /** The highlights painted on a piece of jewellery that glint now and then (accessoryGlint). */
   glintSpots?: AccessoryGlintSpot[]
+  /** Where a layer drawn from its own texture is opaque, which a touch samples in place of the atlas (editAddition). */
+  touchAlpha?: TouchAtlas
 }
 
 export interface Anime25DCompiledGpuLayers {

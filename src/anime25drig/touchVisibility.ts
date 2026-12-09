@@ -10,6 +10,8 @@ export interface TouchPaintLayer {
     'source' | 'renderKind' | 'frameOpacity' | 'retainWhenHidden' | 'neckSurfaceFade' | 'cryDirection' | 'crownOccluders' | 'editLook'>
   /** Must be the replacement mesh for a clipped neck, never mesh. */
   mesh: TouchMesh | null
+  /** Its own coverage, for a layer drawn from a texture of its own and not from the atlas (an editor's addition). */
+  alpha?: TouchAtlas
 }
 
 export interface TouchAtlas {
@@ -64,7 +66,7 @@ export function hitTestVisibleTouch(
     })
   }
   for (let index = layers.length - 1; index >= 0; index--) {
-    const { paint, mesh } = layers[index]
+    const { paint, mesh, alpha } = layers[index]
     if (!mesh || !Number.isFinite(paint.frameOpacity) || paint.frameOpacity < 0.004) continue
     // They are a visual effect, not a touchable body surface
     if (paint.cryDirection !== 0) continue
@@ -88,7 +90,8 @@ export function hitTestVisibleTouch(
         if (opacity >= 0.1) return { ...hairHit, layerIndex: hairIndex, region: touchRegionForRole(hair.paint.source.role) }
       }
     }
-    const opacity = alphaAt(hit) * paint.frameOpacity * touchNeckOpacity(paint, hit)
+    const covered = alpha ? sampleTouchAlpha(alpha.alpha, alpha.width, alpha.height, hit.u, hit.v) : alphaAt(hit)
+    const opacity = covered * paint.frameOpacity * touchNeckOpacity(paint, hit)
     if (opacity < 0.1) continue
     return { ...hit, layerIndex: index, region: touchRegionForRole(paint.source.role) }
   }

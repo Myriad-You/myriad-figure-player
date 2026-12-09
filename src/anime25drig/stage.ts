@@ -7,7 +7,8 @@ import type { CollarClipMesh } from './collarRuntime'
 import type { DrawnFrame } from './drawnFrame'
 import type { Anime25DDriver } from './driver'
 import type { Anime25DDriving } from './driving'
-import type { Anime25DEditPreview } from './editPreview'
+import type { AddedLayers } from './editAddition'
+import type { Anime25DEditAddition, Anime25DEditPreview } from './editPreview'
 import type { FaceFrameInput } from './faceFrames'
 import type { Anime25DIrisRebound } from './irisRebound'
 import type { LayerDeformationContext } from './layerFrameDeformation'
@@ -35,6 +36,7 @@ import { AtlasSamplingProgram } from './atlasSamplingProgram'
 import { Anime25DBodyFrames } from './bodyFrames'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from './collarRuntime'
 import { drawFrame } from './drawnFrame'
+import { checkAdditions, placeAddedLayers } from './editAddition'
 import { applyEditPreview, packageLayerOf } from './editPreview'
 import { Anime25DFaceFrames } from './faceFrames'
 import { animationCatchupSeconds, animationElapsedSeconds, animationSubstepCount } from './frameClock'
@@ -106,6 +108,8 @@ export class Anime25DStage<Measured = unknown> {
   private touchLayers: TouchPaintLayer[] = []
   /** What an editor previews over the figure (previewEdits); null for none. */
   private editPreview: Readonly<Anime25DEditPreview> | null = null
+  /** The layers that preview adds, among `layers` (editAddition.ts). */
+  private added: AddedLayers = { entries: [] }
   private readonly performanceTelemetry = new Anime25DFrameCostTelemetry()
   private readonly current: Anime25DDriver
   private readonly deformationPoint = { x: 0, y: 0 }
@@ -275,8 +279,11 @@ export class Anime25DStage<Measured = unknown> {
     this.atlasTexelsPerUnit = texelsPerUnit
     this.updateAtlasSampling()
     this.layers = compiled.layers
-    applyEditPreview(this.layers, this.editPreview)
     this.collarClip = compiled.collarClip
+    // What an editor previews adding goes onto the new outfit's layers, which it rides.
+    this.added = { entries: [] }
+    this.placeAdditions(this.editPreview?.added ?? [])
+    applyEditPreview(this.layers, this.editPreview)
     this.face.bindAtlas(next.mouth)
     // Last of what is taken on the GPU: modelled arms are made here, with all of the outfit before gone.
     this.making = true
@@ -343,10 +350,21 @@ export class Anime25DStage<Measured = unknown> {
    * would leave it (editPreview.ts), null for as it is, and draws it so now. The package itself is never changed.
    */
   previewEdits(preview: Readonly<Anime25DEditPreview> | null): void {
+    checkAdditions(preview?.added ?? [])
     this.editPreview = preview
+    if (!this.disposed && !this.making && this.layers.length > 0) this.placeAdditions(preview?.added ?? [])
     applyEditPreview(this.layers, preview)
     // Seen at once on a figure that is not ticking; a pose shown meanwhile takes it when it is shown again.
     if (!this.disposed && !this.making && this.drawn && !this.poses.showing) this.draw()
+  }
+
+  /** The live layers with the preview's additions among them (editAddition.ts), and what is picked among them. */
+  private placeAdditions(additions: readonly Readonly<Anime25DEditAddition>[]): void {
+    const layers = placeAddedLayers(this.added, this.layers, additions,
+      { gl: this.gl, program: this.program, playback: this.playback, current: this.current, collarClip: this.collarClip })
+    if (layers === this.layers) return
+    this.layers = layers
+    this.touchLayers = touchLayersFor(this.layers, this.collarClip)
   }
 
   /**

@@ -13,6 +13,28 @@ export interface Anime25DEditPreview {
   recolor?: readonly Anime25DEditRecolor[]
   /** Drawn marked: the piece the editor has selected. */
   selected?: readonly string[]
+  /**
+   * Drawn as an `add` step would add them (docs/edit-record.md §4.5), each following what it is mounted on, before the
+   * images are saved anywhere. An addition passed again as the same object is kept; another is made anew. They are
+   * named, hidden, recoloured and selected as package layers are, by their `name`.
+   */
+  added?: readonly Anime25DEditAddition[]
+}
+
+/** A piece an editor previews adding: the fields of an `add` step, with the image itself. */
+export interface Anime25DEditAddition {
+  /** The new piece's id, `<class>:<slug>` (`@l`/`@r` for one of a pair): the layer's name; its class is its role. */
+  name: string
+  /** Its picture, straight (not premultiplied) 8-bit RGBA, rows top to bottom, one pixel to one canvas pixel. */
+  image: { width: number; height: number; pixels: Uint8ClampedArray }
+  /** Its top-left corner on the canvas. */
+  x: number
+  y: number
+  /** What it is worn on (docs/format.md §5.3.7). */
+  mount: string
+  /** Drawn directly over the layers this names, or under (`below`); over everything without either. */
+  above?: string
+  below?: string
 }
 
 export interface Anime25DEditRecolor {

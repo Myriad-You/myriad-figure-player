@@ -141,6 +141,7 @@ export function touchLayersFor(
         indices: mesh.indices,
         layerTransform: layer.layerTransform,
       },
+      ...(layer.touchAlpha ? { alpha: layer.touchAlpha } : {}),
     }
   })
 }

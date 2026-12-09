@@ -421,6 +421,29 @@ package layer is drawn under a point, past hidden ones, optionally among only th
 picked through the hair over it). Layers are named as in the package, whichever halves or cut-out pieces the player
 draws them as.
 
+`added` draws pieces as `add` steps (§4.5) would add them, before their images are stored anywhere. Each is the step's
+fields with the picture itself in place of its hash:
+
+```ts
+export interface Anime25DEditAddition {
+  name: string // the new piece's id, `target` in the step
+  image: { width: number; height: number; pixels: Uint8ClampedArray } // straight 8-bit RGBA, 1:1 on the canvas
+  x: number
+  y: number
+  mount: string
+  above?: string
+  below?: string
+}
+```
+
+The layer is made as the step makes it (role, side, depth and group from the id and the mount, `mount` on the layer)
+and rides what it is mounted on (docs/format.md §5.3.7). It is stacked over the last layer `above` names or under the
+first `below` names, over everything when neither names a layer. It is named, hidden, recoloured, selected and picked
+by its `name`, as a package layer is. An addition passed again as the same object keeps its layer; another object makes
+it anew, and one left out is taken away. `previewEdits` throws, changing nothing, when an addition is not one: a name
+not of `headwear`, `earwear`, `neckwear` or `objects`, a mount not a string, a position not a number within ±16384, or
+an image not 1 to 8192 pixels a side with four bytes to a pixel.
+
 A preview is close to, not the same as, what saving makes:
 
 - the shader shifts colours after the atlas is sampled and filtered, the program before, so edges and colours a few
@@ -431,6 +454,9 @@ A preview is close to, not the same as, what saving makes:
 - a modelled arm's sleeve, hand and what it holds are baked from the atlas when the package is bound: a raised arm
   shows them unchanged;
 - `order` and `motion` are not previewed: their result shows once saved;
+- an added piece is drawn from its own picture, not from a grown atlas, and rides the nearest of the layers it is
+  mounted on, where saving binds it to the one it covers most (the two differ only where those layers overlap it);
+  `assign` and `joint` are not previewed;
 - a layer named in two `recolor` entries takes the last (an editor gives each target one change); hiding is meant for
   what is worn or held (§2), and the face's or eyes' own masks do not follow it.
 
