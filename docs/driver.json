@@ -1,0 +1,489 @@
+{
+  "version": 1,
+  "numbers": [
+    {
+      "name": "headYaw",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "angleX"
+    },
+    {
+      "name": "headPitch",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "angleY"
+    },
+    {
+      "name": "headRoll",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "angleZ"
+    },
+    {
+      "name": "lidL",
+      "rest": 1,
+      "min": 0,
+      "max": 1,
+      "v1": "eyeOpenL"
+    },
+    {
+      "name": "lidR",
+      "rest": 1,
+      "min": 0,
+      "max": 1,
+      "v1": "eyeOpenR"
+    },
+    {
+      "name": "eyeDizzy",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "eyeSqueeze",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "eyeCry",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "anger",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "speechless",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "accentNotes",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "accentQuestion",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "accentSleep",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "accentSparkle",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "accentBlush",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "handWaveL",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "handPointL",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "handChestL",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "handChinL",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "handWaveR",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "handPointR",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "handChestR",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "handChinR",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "maniac",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "silly",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "lovestruck",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "gazeX",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "eyeX"
+    },
+    {
+      "name": "gazeY",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "eyeY"
+    },
+    {
+      "name": "browLift",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "brow"
+    },
+    {
+      "name": "jaw",
+      "rest": 0,
+      "min": 0,
+      "max": 1,
+      "v1": "mouthOpen"
+    },
+    {
+      "name": "mouthWide",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "mouthRound",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "mouthNarrow",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "mouthSeal",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "lipCurve",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "mouthForm"
+    },
+    {
+      "name": "mouthCY",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "bodyLean",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "body"
+    },
+    {
+      "name": "torsoFollow",
+      "rest": 1,
+      "min": 0,
+      "max": 1,
+      "v1": "bodyYaw"
+    },
+    {
+      "name": "torsoTurn",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "bodyLift",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "bodyPitch",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "rearHairSway",
+      "rest": 0.5,
+      "min": 0,
+      "max": 3,
+      "v1": "physAmp"
+    },
+    {
+      "name": "soft",
+      "rest": 2,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "name": "browTiltL",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "browAngL"
+    },
+    {
+      "name": "browTiltR",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "browAngR"
+    },
+    {
+      "name": "browTilt",
+      "rest": 0,
+      "min": -1,
+      "max": 1,
+      "v1": "browAngSym"
+    },
+    {
+      "name": "bangL",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "bangC",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "bangR",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "armY",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "armPos",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "armRaiseL",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "armRaiseR",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "armSwingL",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "armSwingR",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "bust",
+      "rest": 2.5,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "name": "bustY",
+      "rest": 1,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "name": "irisScale",
+      "rest": 1,
+      "min": 0.5,
+      "max": 1.3
+    },
+    {
+      "name": "eyeSmile",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "eyeWide",
+      "rest": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "mouthEase",
+      "rest": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "eyeEase",
+      "rest": 0.3,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "fhAmp",
+      "rest": 1,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "name": "fhSoft",
+      "rest": 0.4,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "name": "eyeCY",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "eyeCAng",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "mouthCAng",
+      "rest": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "eyeScaleL",
+      "rest": 1,
+      "min": 0.5,
+      "max": 1.5
+    },
+    {
+      "name": "eyeScaleR",
+      "rest": 1,
+      "min": 0.5,
+      "max": 1.5
+    },
+    {
+      "name": "mouthScale",
+      "rest": 1,
+      "min": 0.5,
+      "max": 1.5
+    }
+  ],
+  "switches": [
+    {
+      "name": "breathing",
+      "rest": true
+    },
+    {
+      "name": "torsoBreath",
+      "rest": true,
+      "v1": "idle"
+    },
+    {
+      "name": "hairWind",
+      "rest": true
+    },
+    {
+      "name": "physics",
+      "rest": true,
+      "v1": "phys"
+    },
+    {
+      "name": "idleSway",
+      "rest": true,
+      "v1": "rand"
+    },
+    {
+      "name": "autoBlink",
+      "rest": true,
+      "v1": "blink"
+    },
+    {
+      "name": "followPointer",
+      "rest": false,
+      "v1": "mouse"
+    },
+    {
+      "name": "thinking",
+      "rest": false
+    },
+    {
+      "name": "singing",
+      "rest": false
+    },
+    {
+      "name": "talking",
+      "rest": true,
+      "v1": "talk"
+    }
+  ]
+}

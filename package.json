@@ -61,6 +61,7 @@
     "!src/**/*.fixture.ts",
     "!src/**/fixtures",
     "contracts",
+    "docs/driver.json",
     "docs/format.md",
     "docs/light.md",
     "NOTICE"

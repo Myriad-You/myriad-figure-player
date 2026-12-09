@@ -5,6 +5,8 @@
 // figure, stores her rig or takes one in reads and checks them here, whatever plays the figure. Unstable: names
 // and shapes here may change in any release before 1.0.
 
+export type { Anime25DDriverManifest, Anime25DDriverNumber, Anime25DDriverSwitch } from './anime25drig/driverManifest'
+export { DRIVER_MANIFEST_VERSION, driverManifest } from './anime25drig/driverManifest'
 export type { FaceLife, FaceShift } from './performance/contract'
 export {
   BODY_CONTROLS,
