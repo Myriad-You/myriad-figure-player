@@ -79,7 +79,8 @@ public struct RigPreparedArtwork: Sendable {
         let layers = document.layers.enumerated().map { RigAccessoryArtwork.Layer(id: $0.offset,source: $0.element) }
         var images = [Int:RigContactRaster]()
         for layer in layers { images[layer.id] = try atlas.crop(layer.source.atlas) }
-        plan = try .init(layers: layers,images: images,neckTop: document.anchors.neckTop,faceCenterX: document.anchors.face.cx,turnKeyforms: document.turnKeyforms,parts: document.partProfile,canvas: document.pixelCanvas)
+        plan = try .init(layers: layers,images: images,neckTop: document.anchors.neckTop,faceCenterX: document.anchors.face.cx,turnKeyforms: document.turnKeyforms,parts: document.partProfile,canvas: document.pixelCanvas,
+                         eyes: document.anchors.eyeL.flatMap { l in document.anchors.eyeR.map { (l,$0) } })
         images = plan.bindingImages
         // A cut piece reads its own pixels, not the atlas under it.
         for entry in plan.renderSources where entry.id != entry.originalID && !entry.cut { images[entry.id] = try atlas.crop(entry.source.atlas) }

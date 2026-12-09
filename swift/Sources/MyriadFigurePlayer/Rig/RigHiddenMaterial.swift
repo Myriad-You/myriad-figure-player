@@ -97,6 +97,37 @@ enum RigHiddenMaterial {
         }
         return .init(width: width,height: height,pixels: out)
     }
+    /// clearHiddenTemples: beside the eyes and above them the head is hair, down to the eyes' height. What the hair
+    /// covers there is cleared, outline and all, so the back hair behind the face shows; a column where skin shows at
+    /// rest keeps its skin from that height down. Nothing that shows at rest changes. Nil when nothing is cleared.
+    static func clearTemples(face: RigLayerBounds, image: RigContactRaster, covers: [Cover], eyeL: RigEyeAnchor, eyeR: RigEyeAnchor) -> RigContactRaster? {
+        let width = image.width, height = image.height, pixels = image.pixels
+        guard width >= 4, height >= 4, pixels.count == width * height * 4 else { return nil }
+        let pixelX = face.w / Double(width), pixelY = face.h / Double(height), count = width * height
+        let covered = RigPixelMasks.covered(face,width: width,height: height,by: covers,threshold: 230)
+        // The highest skin that shows in each column.
+        let seen = (0..<width).map { x in (0..<height).first { y in covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > 192 } ?? height }
+        let reach = max(0,RigHeadTurn.jsRound(8 / pixelX))
+        var temple = [UInt8](repeating: 0,count: count), any = false
+        for x in 0..<width {
+            let canvasX = face.x + (Double(x) + 0.5) * pixelX
+            guard let eyeY = canvasX < eyeL.x0 ? eyeL.y0 : canvasX > eyeR.x1 ? eyeR.y0 : nil else { continue }
+            let rows = ((eyeY - face.y) / pixelY).rounded(.down)
+            var limit = rows < Double(height) ? (rows.isFinite ? Int(rows) : 0) : height
+            for k in max(0,x - reach)...min(width - 1,x + reach) { limit = min(limit,seen[k]) }
+            for y in 0..<max(0,limit) {
+                let p = y * width + x
+                if covered[p] != 0 && pixels[p * 4 + 3] > 0 { temple[p] = 1; any = true }
+            }
+        }
+        guard any else { return nil }
+        // It fades in from the skin that stays, and goes all at once out to the drawing's edge.
+        let cleared = (0..<count).map { temple[$0] != 0 || pixels[$0 * 4 + 3] == 0 ? UInt8(1) : 0 }
+        let distance = RigPixelMasks.insideDistance(cleared,width: width,height: height), feather = max(1,6 / pixelX)
+        var out = pixels
+        for p in 0..<count where temple[p] != 0 { out[p * 4 + 3] = RigPixelMasks.byte(Double(pixels[p * 4 + 3]) * (1 - min(1,Double(distance[p]) / feather))) }
+        return .init(width: width,height: height,pixels: out)
+    }
     private static func fitPlane(_ samples: [Int], _ pixels: [UInt8], _ channel: Int, _ width: Int, _ height: Int) -> (a: Double, b: Double, c: Double, low: Double, high: Double) {
         // Normal equations for value ≈ a + b·x + c·y, coordinates centred and scaled.
         var n = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, syy = 0.0, sxy = 0.0, sv = 0.0, sxv = 0.0, syv = 0.0, values = [Double]()

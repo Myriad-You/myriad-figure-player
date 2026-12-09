@@ -16,8 +16,9 @@ public struct RigArtworkPlan: Sendable {
     /// Cleaned original crops. Split entries must be cropped from their adjusted atlas rects.
     public let bindingImages: [Int:RigContactRaster]
     /// `turnKeyforms`: a keyed head carries the hair its turn uncovers, and a keyed neck what its turns
-    /// uncover, drawn from the turned pictures; the generic fills stand in only without them.
-    public init(layers: [RigAccessoryArtwork.Layer], images: [Int:RigContactRaster], neckTop: Double, faceCenterX: Double, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, parts: RigPlaybackDocument.PartProfile? = nil, canvas: RigPlaybackDocument.Size? = nil) throws {
+    /// uncover, drawn from the turned pictures; the generic fills stand in only without them. `eyes`: her eyes, by
+    /// which her temples are cleared of the skin drawn under her side locks.
+    public init(layers: [RigAccessoryArtwork.Layer], images: [Int:RigContactRaster], neckTop: Double, faceCenterX: Double, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, parts: RigPlaybackDocument.PartProfile? = nil, canvas: RigPlaybackDocument.Size? = nil, eyes: (left: RigEyeAnchor, right: RigEyeAnchor)? = nil) throws {
         guard layers.count <= 512, Set(layers.map(\.id)).count == layers.count, neckTop.isFinite, faceCenterX.isFinite,
               images.values.allSatisfy(\.valid) else { throw FigureError.invalid(String(localized: "rigAsset.error.accessoryLayers", defaultValue: "饰品图层身份、锚点或像素无效")) }
         var bindingImages = images, patches = [Patch]()
@@ -45,8 +46,12 @@ public struct RigArtworkPlan: Sendable {
             bindingImages[back.id] = shaded; patches.append(.init(sourceID: back.id,atlas: back.source.atlas,image: shaded))
         }
         // The face under the hair is plain skin either way, as a rigger paints it.
-        if let face, let faceImage, let plain = RigHiddenMaterial.fillSkin(face: bounds(face),image: faceImage,covers: hairCovers) {
-            bindingImages[face.id] = plain; patches.append(.init(sourceID: face.id,atlas: face.source.atlas,image: plain))
+        // Above the eyes beside them it is hair: what the side locks cover there goes, and the back hair shows.
+        if let face, let faceImage {
+            let filled = RigHiddenMaterial.fillSkin(face: bounds(face),image: faceImage,covers: hairCovers)
+            if let plain = eyes.flatMap({ RigHiddenMaterial.clearTemples(face: bounds(face),image: filled ?? faceImage,covers: hairCovers,eyeL: $0.left,eyeR: $0.right) }) ?? filled {
+                bindingImages[face.id] = plain; patches.append(.init(sourceID: face.id,atlas: face.source.atlas,image: plain))
+            }
         }
         // Hanging pieces drawn into a layer they share swing on layers of their own (layerGpuBinding.ts:203, 340aaf38e).
         let cuts = canvas.map { canvas in RigPartSplit.split(layers: layers.map { ($0.id,$0.source) },profile: parts,canvas: canvas,read: { bindingImages[$0] }) } ?? []

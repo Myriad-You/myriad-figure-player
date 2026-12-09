@@ -52,7 +52,67 @@ pub(crate) fn fill(playback: &Playback, width: usize, height: usize, rgba: &mut 
     if let Some(face) = face {
         let hair = covers(rgba, &|l| l.head() && (l.role == "front-hair" || l.role == "headwear"));
         patch(face, rgba, &|image| fill_skin(bounds(face), image, &hair));
+        // Above the eyes beside them it is hair: what the side locks cover there goes, and the back
+        // hair shows (layerGpuBinding.ts, after the skin is filled).
+        if let (Some(l), Some(r)) = (playback.anchors.eye_l, playback.anchors.eye_r) {
+            patch(face, rgba, &|image| clear_temples(bounds(face), image, &hair, [l.x0 as f64, l.y0 as f64], [r.x1 as f64, r.y0 as f64]));
+        }
     }
+}
+
+/// `clearHiddenTemples`: beside the eyes and above them the head is hair, down to the eyes' height.
+/// What the hair covers there is cleared, outline and all, so the back hair behind the face shows;
+/// a column where skin shows at rest keeps its skin from that height down. Nothing that shows at
+/// rest changes. `eye_l` is the left eye's (x0, y0), `eye_r` the right's (x1, y0). None when nothing
+/// is cleared.
+fn clear_temples(face: Bounds, image: &Art, covers: &[(Bounds, Art)], eye_l: [f64; 2], eye_r: [f64; 2]) -> Option<Art> {
+    let (width, height, pixels) = (image.width, image.height, &image.pixels);
+    if width < 4 || height < 4 || pixels.len() != width * height * 4 {
+        return None;
+    }
+    let (pixel_x, pixel_y) = (face[2] / width as f64, face[3] / height as f64);
+    let count = width * height;
+    let covered = covered(face, width, height, covers, 230);
+    // The highest skin that shows in each column.
+    let seen: Vec<i64> = (0..width).map(|x| (0..height).find(|&y| covered[y * width + x] == 0 && pixels[(y * width + x) * 4 + 3] > 192).unwrap_or(height) as i64).collect();
+    let reach = js_round(8.0 / pixel_x).max(0) as usize;
+    let mut temple = vec![0u8; count];
+    let mut any = false;
+    for x in 0..width {
+        let canvas_x = face[0] + (x as f64 + 0.5) * pixel_x;
+        let eye_y = if canvas_x < eye_l[0] {
+            eye_l[1]
+        } else if canvas_x > eye_r[0] {
+            eye_r[1]
+        } else {
+            continue;
+        };
+        let mut limit = (height as i64).min(((eye_y - face[1]) / pixel_y).floor() as i64);
+        for &skin in &seen[x.saturating_sub(reach)..=(x + reach).min(width - 1)] {
+            limit = limit.min(skin);
+        }
+        for y in 0..limit.max(0) as usize {
+            let p = y * width + x;
+            if covered[p] != 0 && pixels[p * 4 + 3] > 0 {
+                temple[p] = 1;
+                any = true;
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    // It fades in from the skin that stays, and goes all at once out to the drawing's edge.
+    let cleared: Vec<u8> = (0..count).map(|p| (temple[p] != 0 || pixels[p * 4 + 3] == 0) as u8).collect();
+    let distance = inside_distance(&cleared, width, height);
+    let feather = (6.0 / pixel_x).max(1.0);
+    let mut out = pixels.clone();
+    for p in 0..count {
+        if temple[p] != 0 {
+            out[p * 4 + 3] = byte(pixels[p * 4 + 3] as f64 * (1.0 - (distance[p] as f64 / feather).min(1.0)));
+        }
+    }
+    Some(Art { width, height, pixels: out })
 }
 
 /// `trimNeck`: none when her face hides none of her neck, or too little of it shows whole.
@@ -485,6 +545,22 @@ mod tests {
         // At the edge, mostly as drawn; what shows, untouched.
         assert!(at(&shaded, 10, 20)[0] > 105);
         assert_eq!(at(&shaded, 35, 5), at(&hair, 35, 5));
+    }
+
+    #[test]
+    fn her_temples_under_her_side_locks_clear_as_the_reference_clears_them() {
+        let all: serde_json::Value = serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap();
+        let art = |v: &serde_json::Value| Art { width: v["width"].as_u64().unwrap() as usize, height: v["height"].as_u64().unwrap() as usize, pixels: crate::tests_support::base64(v["pixels"].as_str().unwrap()) };
+        let bounds = |v: &serde_json::Value| ["x", "y", "w", "h"].map(|k| v[k].as_f64().unwrap());
+        let cases = all["temples"].as_array().unwrap();
+        assert_eq!(cases.len(), 9);
+        for (n, c) in cases.iter().enumerate() {
+            let covers: Vec<(Bounds, Art)> = c["covers"].as_array().unwrap().iter().map(|v| (bounds(&v["layer"]), art(v))).collect();
+            let eye = |e: &serde_json::Value, x: &str| [e[x].as_f64().unwrap(), e["y0"].as_f64().unwrap()];
+            let got = clear_temples(bounds(&c["face"]), &art(&c["image"]), &covers, eye(&c["eyeL"], "x0"), eye(&c["eyeR"], "x1"));
+            let want = c["out"].as_str().map(crate::tests_support::base64);
+            assert_eq!(got.map(|a| a.pixels), want, "case {n}");
+        }
     }
 
     #[test]
