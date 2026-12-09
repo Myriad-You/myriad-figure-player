@@ -6,11 +6,21 @@
 
 use std::path::PathBuf;
 
-use myriad_figure_export::{Frames, Options, Package, bundle, safe_name, write_dir, write_zip};
+use myriad_figure_export::{Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
 
 const USAGE: &str = "usage: myriad-figure-export [--zip] [--frames <dir>] [--name <name>] [--package-id <id>] <package dir> <out>";
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("myriad-figure-export: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let (mut zip, mut frames, mut name, mut package_id, mut paths) = (false, None, None, None, Vec::new());
     while let Some(arg) = args.next() {
@@ -38,10 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options { name: &name, package_id: package_id.as_deref(), frames: frames.as_ref() };
     let files = bundle(Package { manifest: &manifest, atlas: &atlas }, &options)?;
     if zip {
-        if out.exists() {
-            return Err(format!("{} already exists", out.display()).into());
-        }
-        std::fs::write(out, write_zip(&files, &safe_name(&name))?)?;
+        write_zip_file(&files, &safe_name(&name), out)?;
     } else {
         write_dir(&files, out)?;
     }

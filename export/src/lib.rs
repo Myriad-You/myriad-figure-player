@@ -4,12 +4,18 @@
 //! package and frames make the same bundle wherever it runs.
 //!
 //! It neither reads nor changes the figure: the package's bytes go in as given. What it checks is only what an
-//! engine's plugin would otherwise trip over later: a manifest that is a playback package, an atlas that is the PNG
-//! the format stores, and frames whose index names exactly the files there are.
+//! engine's plugin would otherwise trip over later: a manifest that is a playback package of a version the player
+//! reads, an atlas that is the PNG the format stores, and frames whose index names exactly the files there are, by
+//! paths that mean the same files on every system.
+//!
+//! Every call blocks on the disk or on hashing; a host with an event loop runs them off it (Tauri: `spawn_blocking`).
 
 mod zip;
 
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -21,14 +27,21 @@ pub const BUNDLE_FORMAT: &str = "myriad-figure-bundle";
 pub const BUNDLE_VERSION: u32 = 1;
 /// The frames index's version (`frames/index.json`, docs/engine-export.md §4).
 pub const FRAMES_VERSION: u32 = 1;
+/// The playback versions the player reads (docs/format.md §3.1); a bundle of another would load nowhere.
+pub const PLAYBACK_VERSIONS: [u64; 2] = [7, 8];
 /// The driver's parameters as the TypeScript player writes them out (`driverManifest()`): names, rests, ranges.
 pub const DRIVER_MANIFEST: &str = include_str!("../../docs/driver.json");
 
 const LICENSE: &str = include_str!("../../LICENSE");
 const NOTICE: &str = include_str!("../../NOTICE");
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
-/// The most frames a bundle carries: 60 s at 60 fps in each of 64 clips is far past any set the recorder makes.
-const MAX_FRAMES: usize = 65_000;
+/// The most frames a bundle carries (a zip without ZIP64 holds fewer than 65 535 entries, and the bundle's own files
+/// are among them): 30 clips of 60 s at 30 fps would not fit, and no set the recorder makes comes near it.
+pub const MAX_FRAMES: usize = 60_000;
+/// The most pixels a side of a frame has.
+pub const MAX_FRAME_SIDE: u64 = 16_384;
+/// The longest name `safe_name` makes, in characters: a zip's root and a folder must fit any file system's 255 bytes.
+const MAX_NAME_CHARS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExportError {
@@ -38,8 +51,12 @@ pub enum ExportError {
     Atlas(String),
     /// The frames' index or files do not agree.
     Frames(String),
-    /// Reading or writing on disk failed.
-    Io(String),
+    /// Where the bundle was to go is taken: a folder or file is there already.
+    Exists(PathBuf),
+    /// Reading or writing on disk failed: the path, the error's kind and what it said.
+    Io(PathBuf, std::io::ErrorKind, String),
+    /// The zip's root folder is not a name `safe_name` makes.
+    Root(String),
 }
 
 impl std::fmt::Display for ExportError {
@@ -48,7 +65,9 @@ impl std::fmt::Display for ExportError {
             ExportError::Manifest(message) => write!(f, "manifest: {message}"),
             ExportError::Atlas(message) => write!(f, "atlas: {message}"),
             ExportError::Frames(message) => write!(f, "frames: {message}"),
-            ExportError::Io(message) => write!(f, "{message}"),
+            ExportError::Exists(path) => write!(f, "{} already exists", path.display()),
+            ExportError::Io(path, _, message) => write!(f, "{}: {message}", path.display()),
+            ExportError::Root(root) => write!(f, "{root:?} is not a folder name for a bundle (safe_name makes one)"),
         }
     }
 }
@@ -56,7 +75,10 @@ impl std::fmt::Display for ExportError {
 impl std::error::Error for ExportError {}
 
 fn io(error: std::io::Error, what: &Path) -> ExportError {
-    ExportError::Io(format!("{}: {error}", what.display()))
+    if error.kind() == std::io::ErrorKind::AlreadyExists {
+        return ExportError::Exists(what.to_path_buf());
+    }
+    ExportError::Io(what.to_path_buf(), error.kind(), error.to_string())
 }
 
 /// A figure package: its `manifest.json` and `atlas.png`, as stored.
@@ -97,29 +119,31 @@ pub struct Options<'a> {
     pub frames: Option<&'a Frames>,
 }
 
-/// One file of a bundle, by its path under the bundle's root.
+/// One file of a bundle, by its path under the bundle's root. The package's and the frames' bytes are borrowed.
 #[derive(Debug, Clone, PartialEq)]
-pub struct File {
+pub struct File<'a> {
     pub path: String,
-    pub bytes: Vec<u8>,
+    pub bytes: Cow<'a, [u8]>,
 }
 
-/// The files of a bundle, `bundle.json` first and the rest in path order. Nothing is written.
-pub fn bundle(package: Package<'_>, options: &Options<'_>) -> Result<Vec<File>, ExportError> {
+/// The files of a bundle, `bundle.json` first and the rest in byte order of their paths. Nothing is written.
+pub fn bundle<'a>(package: Package<'a>, options: &Options<'a>) -> Result<Vec<File<'a>>, ExportError> {
     let figure = check_package(package)?;
+    // The text this crate carries is written with LF line ends, however the checkout it was built from has them.
+    let text = |s: &str| Cow::Owned(s.replace("\r\n", "\n").into_bytes());
     let mut files = vec![
-        File { path: "figure/manifest.json".into(), bytes: package.manifest.to_vec() },
-        File { path: "figure/atlas.png".into(), bytes: package.atlas.to_vec() },
-        File { path: "parameters.json".into(), bytes: DRIVER_MANIFEST.as_bytes().to_vec() },
-        File { path: "LICENSE.txt".into(), bytes: LICENSE.as_bytes().to_vec() },
-        File { path: "NOTICE.txt".into(), bytes: NOTICE.as_bytes().to_vec() },
-        File { path: "README.md".into(), bytes: readme(options.frames.is_some()).into_bytes() },
+        File { path: "figure/manifest.json".into(), bytes: Cow::Borrowed(package.manifest) },
+        File { path: "figure/atlas.png".into(), bytes: Cow::Borrowed(package.atlas) },
+        File { path: "parameters.json".into(), bytes: text(DRIVER_MANIFEST) },
+        File { path: "LICENSE.txt".into(), bytes: text(LICENSE) },
+        File { path: "NOTICE.txt".into(), bytes: text(NOTICE) },
+        File { path: "README.md".into(), bytes: Cow::Owned(readme(options.frames.is_some()).into_bytes()) },
     ];
     let mut clips = Vec::new();
     if let Some(frames) = options.frames {
         clips = check_frames(frames)?;
-        files.push(File { path: "frames/index.json".into(), bytes: frames.index.clone() });
-        files.extend(frames.files.iter().map(|(path, bytes)| File { path: format!("frames/{path}"), bytes: bytes.clone() }));
+        files.push(File { path: "frames/index.json".into(), bytes: Cow::Borrowed(&frames.index) });
+        files.extend(frames.files.iter().map(|(path, bytes)| File { path: format!("frames/{path}"), bytes: Cow::Borrowed(bytes.as_slice()) }));
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     let name = options.name.trim();
@@ -136,47 +160,105 @@ pub fn bundle(package: Package<'_>, options: &Options<'_>) -> Result<Vec<File>, 
     };
     let mut json = serde_json::to_vec_pretty(&index).expect("the index is JSON");
     json.push(b'\n');
-    files.insert(0, File { path: "bundle.json".into(), bytes: json });
+    files.insert(0, File { path: "bundle.json".into(), bytes: Cow::Owned(json) });
     Ok(files)
 }
 
-/// Writes the files into a new folder `dir` (it must not exist yet): into a folder beside it first, then renamed,
-/// so a bundle is either there whole or not at all.
-pub fn write_dir(files: &[File], dir: &Path) -> Result<PathBuf, ExportError> {
-    if dir.exists() {
-        return Err(ExportError::Io(format!("{} already exists", dir.display())));
+/// A name for a scratch file or folder beside a target, used by nothing else: this process, a count, the time.
+fn scratch_beside(target: &Path, what: &str) -> PathBuf {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let name = target.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    target.with_file_name(format!(".{name}.{what}-{}-{}-{nanos}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)))
+}
+
+/// Writes the files into the new folder `dir`, whose parent must exist. The folder is claimed first (it must not be
+/// there yet, and no other writer can take it after), the files are written into a scratch folder beside it, and that
+/// is moved into its place: a bundle is either there whole or not at all, and on failure nothing is left.
+pub fn write_dir(files: &[File<'_>], dir: &Path) -> Result<PathBuf, ExportError> {
+    if dir.file_name().is_none() {
+        return Err(ExportError::Io(dir.to_path_buf(), std::io::ErrorKind::InvalidInput, "names no folder".into()));
     }
-    let name = dir.file_name().ok_or_else(|| ExportError::Io(format!("{} names no folder", dir.display())))?;
-    let partial = dir.with_file_name(format!(".{}.partial-{}", name.to_string_lossy(), std::process::id()));
+    std::fs::create_dir(dir).map_err(|error| io(error, dir))?;
+    let partial = scratch_beside(dir, "partial");
     let written = (|| {
+        std::fs::create_dir(&partial).map_err(|error| io(error, &partial))?;
         for file in files {
             let path = partial.join(&file.path);
             std::fs::create_dir_all(path.parent().expect("a file is under the root")).map_err(|error| io(error, &path))?;
             std::fs::write(&path, &file.bytes).map_err(|error| io(error, &path))?;
         }
+        // The claim is an empty folder: renaming over it replaces it on Unix; elsewhere it goes first.
+        if cfg!(not(unix)) {
+            std::fs::remove_dir(dir).map_err(|error| io(error, dir))?;
+        }
         std::fs::rename(&partial, dir).map_err(|error| io(error, dir))
     })();
     if written.is_err() {
         let _ = std::fs::remove_dir_all(&partial);
+        let _ = std::fs::remove_dir(dir);
     }
     written.map(|()| dir.to_path_buf())
 }
 
-/// The files as one zip, each under `root/` (a folder name: `safe_name` makes one), stored uncompressed: the atlas
-/// and frames are PNGs already. The same files make the same bytes.
-pub fn write_zip(files: &[File], root: &str) -> Result<Vec<u8>, ExportError> {
-    let entries: Vec<(String, &[u8])> = files.iter().map(|f| (format!("{root}/{}", f.path), f.bytes.as_slice())).collect();
-    zip::stored(&entries).map_err(ExportError::Io)
+/// Writes the files as one zip into `out`, each under `root/` (a name `safe_name` makes), stored uncompressed: the
+/// atlas and frames are PNGs already. The same files make the same bytes. A file's bytes go out as they are; nothing
+/// is gathered in memory but the central directory.
+pub fn write_zip(files: &[File<'_>], root: &str, out: &mut impl std::io::Write) -> Result<(), ExportError> {
+    if safe_name(root) != root {
+        return Err(ExportError::Root(root.to_owned()));
+    }
+    let entries: Vec<(String, &[u8])> = files.iter().map(|f| (format!("{root}/{}", f.path), &*f.bytes)).collect();
+    zip::stored(&entries, out).map_err(|message| ExportError::Io(PathBuf::from(root), std::io::ErrorKind::Other, message))
 }
 
-/// A name for the bundle's folder from what the figure is called: letters, digits, `-`, `_` and spaces kept,
-/// anything else `_`; "figure" when nothing is left.
+/// `write_zip` into the new file `path`, whose parent must exist: written beside it, then moved into its place only
+/// if nothing is there; on failure nothing is left.
+pub fn write_zip_file(files: &[File<'_>], root: &str, path: &Path) -> Result<PathBuf, ExportError> {
+    if path.exists() {
+        return Err(ExportError::Exists(path.to_path_buf()));
+    }
+    let partial = scratch_beside(path, "partial");
+    let written = (|| {
+        let file = std::fs::File::create_new(&partial).map_err(|error| io(error, &partial))?;
+        let mut out = std::io::BufWriter::new(file);
+        write_zip(files, root, &mut out)?;
+        let file = out.into_inner().map_err(|error| io(error.into_error(), &partial))?;
+        file.sync_all().map_err(|error| io(error, &partial))?;
+        // A hard link fails if anything took the name meanwhile, where a rename would replace it. Where the file
+        // system has no hard links (FAT on a stick), a rename after one more look.
+        match std::fs::hard_link(&partial, path) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                if path.exists() {
+                    return Err(ExportError::Exists(path.to_path_buf()));
+                }
+                std::fs::rename(&partial, path).map_err(|error| io(error, path))
+            }
+            linked => linked.map_err(|error| io(error, path)),
+        }
+    })();
+    let _ = std::fs::remove_file(&partial);
+    written.map(|()| path.to_path_buf())
+}
+
+/// A name for the bundle's folder or zip root from what the figure is called: letters, digits, `-`, `_` and inner
+/// spaces kept, anything else `_`, at most 64 characters; a name Windows keeps for a device (`CON`, `COM1`, …) gets a
+/// `_` after it; "figure" when nothing is left.
 pub fn safe_name(name: &str) -> String {
-    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
+    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).take(MAX_NAME_CHARS).collect();
     match safe.trim() {
         "" => "figure".to_owned(),
+        trimmed if reserved_on_windows(trimmed) => format!("{trimmed}_"),
         trimmed => trimmed.to_owned(),
     }
+}
+
+/// Whether Windows keeps a name for a device: CON, PRN, AUX, NUL, COM1–9 and LPT1–9 (with or without what follows a
+/// dot), in any case.
+fn reserved_on_windows(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or(part).trim_end().to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || ((stem.starts_with("com") || stem.starts_with("lpt")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit() && stem.as_bytes()[3] != b'0')
 }
 
 #[derive(Serialize)]
@@ -232,11 +314,18 @@ fn hex(bytes: &[u8]) -> String {
 
 /// The width, height, bit depth, colour type and interlace of a PNG, from its header.
 fn png_header(bytes: &[u8]) -> Option<(u32, u32, u8, u8, u8)> {
-    if bytes.len() < 33 || bytes[..8] != PNG_SIGNATURE || &bytes[12..16] != b"IHDR" {
+    if bytes.len() < 33 || bytes[..8] != PNG_SIGNATURE || bytes[8..12] != [0, 0, 0, 13] || &bytes[12..16] != b"IHDR" {
         return None;
     }
     let be = |at: usize| u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
     Some((be(16), be(20), bytes[24], bytes[25], bytes[28]))
+}
+
+/// Whether a PNG header is the one docs/format.md §7 gives an atlas, and the recorder its frames: 8-bit RGBA, not
+/// interlaced, not empty.
+fn rgba8(header: (u32, u32, u8, u8, u8)) -> bool {
+    let (width, height, depth, colour, interlace) = header;
+    width > 0 && height > 0 && depth == 8 && colour == 6 && interlace == 0
 }
 
 fn check_package(package: Package<'_>) -> Result<IndexFigure<'static>, ExportError> {
@@ -245,27 +334,30 @@ fn check_package(package: Package<'_>) -> Result<IndexFigure<'static>, ExportErr
         .get("anime25dPlayback")
         .filter(|p| p.is_object())
         .ok_or_else(|| ExportError::Manifest("no anime25dPlayback".into()))?;
-    // A version is a non-negative integer, however written (docs/format.md §3.1).
+    // A version is read by its value, however written (docs/format.md §3.1), and one the player does not read is
+    // refused (§3.2).
     let playback_version = playback
         .get("version")
         .and_then(Value::as_f64)
-        .filter(|v| *v >= 0.0 && v.fract() == 0.0 && *v <= u32::MAX as f64)
-        .ok_or_else(|| ExportError::Manifest("the playback has no version".into()))? as u64;
+        .filter(|v| *v >= 0.0 && v.fract() == 0.0)
+        .ok_or_else(|| ExportError::Manifest("the playback has no version".into()))?;
+    let playback_version = PLAYBACK_VERSIONS
+        .into_iter()
+        .find(|v| *v as f64 == playback_version)
+        .ok_or_else(|| ExportError::Manifest(format!("playback version {playback_version} is not one the player reads ({PLAYBACK_VERSIONS:?})")))?;
     if !playback.get("layers").is_some_and(Value::is_array) {
         return Err(ExportError::Manifest("the playback has no layers".into()));
     }
-    let (width, height, depth, colour, interlace) = png_header(package.atlas).ok_or_else(|| ExportError::Atlas("not a PNG".into()))?;
-    if depth != 8 || colour != 6 || interlace != 0 {
+    let header = png_header(package.atlas).ok_or_else(|| ExportError::Atlas("not a PNG".into()))?;
+    if !rgba8(header) {
         return Err(ExportError::Atlas("not 8-bit RGBA without interlace (docs/format.md §7)".into()));
     }
-    if width == 0 || height == 0 {
-        return Err(ExportError::Atlas("empty".into()));
-    }
+    let (width, height, ..) = header;
     // Where the manifest gives the atlas's size, it is this one's.
     if let Some(texture) = manifest.get("textures").and_then(Value::as_array).and_then(|t| t.first()) {
-        let said = |key: &str| texture.get(key).and_then(Value::as_u64);
+        let said = |key: &str| texture.get(key).and_then(Value::as_f64);
         if let (Some(w), Some(h)) = (said("width"), said("height"))
-            && (w, h) != (u64::from(width), u64::from(height))
+            && (w, h) != (f64::from(width), f64::from(height))
         {
             return Err(ExportError::Atlas(format!("{width}×{height}, the manifest says {w}×{h}")));
         }
@@ -281,21 +373,35 @@ fn parse_index(index: &[u8]) -> Result<Value, ExportError> {
     Ok(value)
 }
 
-/// A frame's path: relative, `/`-separated, of letters, digits, `-`, `_` and `.`, ending `.png`, with no part that is
-/// empty or only dots. Anything else could land outside `frames/` or mean different files on different systems.
+/// A frame's path: relative and `/`-separated, each part of lower-case ASCII letters, digits, `-`, `_` and `.`, not
+/// starting or ending with a dot and not a name Windows keeps for a device, ending `.png`. Anything else could land
+/// outside `frames/`, or name one file on a system that ignores case and two on one that does not.
 fn safe_frame_path(path: &str) -> bool {
     path.ends_with(".png")
         && path.len() <= 200
-        && path.split('/').all(|part| !part.is_empty() && !part.chars().all(|c| c == '.') && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+        && path.split('/').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('.')
+                && !part.ends_with('.')
+                && part.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_' | b'.'))
+                && !reserved_on_windows(part)
+        })
 }
 
-/// Every frame the index names, in its order; each once.
+/// Every frame the index names, in its order; each once. No frame is a folder of another, nor under `index.json`.
 fn frame_paths(index: &Value) -> Result<Vec<String>, ExportError> {
     let clips = index.get("clips").and_then(Value::as_array).ok_or_else(|| ExportError::Frames("index.json has no clips".into()))?;
     let mut paths = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
+    let mut names = HashSet::new();
     for clip in clips {
         let name = clip.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).ok_or_else(|| ExportError::Frames("a clip has no name".into()))?;
+        if !names.insert(name) {
+            return Err(ExportError::Frames(format!("two clips are named {name}")));
+        }
+        if !clip.get("loop").is_some_and(Value::is_boolean) {
+            return Err(ExportError::Frames(format!("clip {name} does not say whether it loops")));
+        }
         let frames = clip.get("frames").and_then(Value::as_array).filter(|f| !f.is_empty()).ok_or_else(|| ExportError::Frames(format!("clip {name} has no frames")))?;
         for frame in frames {
             let path = frame.as_str().filter(|p| safe_frame_path(p)).ok_or_else(|| ExportError::Frames(format!("clip {name} names a frame that is not a plain .png path: {frame}")))?;
@@ -308,6 +414,13 @@ fn frame_paths(index: &Value) -> Result<Vec<String>, ExportError> {
     if paths.len() > MAX_FRAMES {
         return Err(ExportError::Frames(format!("{} frames, more than {MAX_FRAMES}", paths.len())));
     }
+    let folders: HashSet<&str> = paths.iter().flat_map(|p| p.match_indices('/').map(move |(at, _)| &p[..at])).collect();
+    if let Some(path) = paths.iter().find(|p| folders.contains(p.as_str())) {
+        return Err(ExportError::Frames(format!("{path} is both a frame and a folder of frames")));
+    }
+    if folders.contains("index.json") {
+        return Err(ExportError::Frames("a frame is under index.json".into()));
+    }
     Ok(paths)
 }
 
@@ -315,15 +428,15 @@ fn frame_paths(index: &Value) -> Result<Vec<String>, ExportError> {
 /// index gives, and no file is there that the index does not name.
 fn check_frames(frames: &Frames) -> Result<Vec<String>, ExportError> {
     let index = parse_index(&frames.index)?;
-    let size = |key: &str| index.get(key).and_then(Value::as_u64).filter(|v| (1..=16384).contains(v)).map(|v| v as u32);
+    let size = |key: &str| index.get(key).and_then(Value::as_u64).filter(|v| (1..=MAX_FRAME_SIDE).contains(v)).map(|v| v as u32);
     let (Some(width), Some(height)) = (size("width"), size("height")) else {
-        return Err(ExportError::Frames("index.json has no width and height".into()));
+        return Err(ExportError::Frames(format!("index.json has no width and height of 1 to {MAX_FRAME_SIDE}")));
     };
     if !index.get("fps").and_then(Value::as_f64).is_some_and(|fps| fps > 0.0 && fps <= 240.0) {
-        return Err(ExportError::Frames("index.json has no fps".into()));
+        return Err(ExportError::Frames("index.json has no fps over 0 and up to 240".into()));
     }
     let named = frame_paths(&index)?;
-    let mut given = std::collections::HashMap::new();
+    let mut given = HashMap::new();
     for (path, bytes) in &frames.files {
         if given.insert(path.as_str(), bytes).is_some() {
             return Err(ExportError::Frames(format!("{path} is given twice")));
@@ -332,8 +445,8 @@ fn check_frames(frames: &Frames) -> Result<Vec<String>, ExportError> {
     for path in &named {
         let bytes = given.remove(path.as_str()).ok_or_else(|| ExportError::Frames(format!("{path} is named but not given")))?;
         match png_header(bytes) {
-            Some((w, h, 8, 6, _)) if (w, h) == (width, height) => {}
-            Some((w, h, ..)) => return Err(ExportError::Frames(format!("{path} is {w}×{h} (or not 8-bit RGBA), the index says {width}×{height}"))),
+            Some(header) if rgba8(header) && (header.0, header.1) == (width, height) => {}
+            Some((w, h, ..)) => return Err(ExportError::Frames(format!("{path} is {w}×{h} (or not 8-bit RGBA without interlace), the index says {width}×{height}"))),
             None => return Err(ExportError::Frames(format!("{path} is not a PNG"))),
         }
     }

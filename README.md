@@ -163,7 +163,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 
 ## 游戏引擎导出
 
-[`export/`](export/)：Rust crate `myriad-figure-export`，把一个形象包写成给游戏引擎用的导出包（文件夹或 zip）：原样的包、驱动参数清单（`docs/driver.json`）、可选的序列帧、播放器的许可。各端导出都调这一份；目录结构、`bundle.json` 字段、序列帧索引和各引擎的接法见 [docs/engine-export.md](docs/engine-export.md)。命令行：`cargo run --release --manifest-path export/Cargo.toml -- [--zip] [--frames <目录>] <包目录> <输出>`。
+[`export/`](export/)：Rust crate `myriad-figure-export`，把一个形象包写成给游戏引擎用的导出包（文件夹或 zip）：原样的包、驱动参数清单（`docs/driver.json`）、可选的序列帧、播放器的许可。各端导出都调这一份；目录结构、`bundle.json` 字段、序列帧索引和各引擎的接法见 [docs/engine-export.md](docs/engine-export.md)。命令行：`cargo run --release --manifest-path export/Cargo.toml -- [--zip] [--frames <目录>] [--name <名字>] [--package-id <id>] <包目录> <输出>`。
 
 ## 包入口一览
 

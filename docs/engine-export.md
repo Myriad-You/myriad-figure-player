@@ -28,12 +28,16 @@ frames.
 ```
 
 As a zip, every file is under one root folder named after the figure (`safe_name`: letters, digits, `-`, `_` and
-spaces kept, anything else `_`). Entries are stored, not compressed (the atlas and frames are PNGs already), dated
-1980-01-01 and named in UTF-8, so the same files make the same zip. There is no ZIP64: a bundle over 4 GiB or 65 535
-files is refused.
+inner spaces kept, anything else `_`, at most 64 characters, a `_` after a name Windows keeps for a device such as
+`CON`). Entries are stored, not compressed (the atlas and frames are PNGs already), dated 1980-01-01 and named in
+UTF-8, so the same files make the same zip. There is no ZIP64: a bundle of 4 GiB or more, or of 65 535 files or more,
+is refused. The text files the writer carries (`parameters.json`, `LICENSE.txt`, `NOTICE.txt`) are written with LF
+line ends wherever it was built.
 
-A bundle is written whole or not at all: the folder is written beside its place and renamed into it, and an existing
-folder is never written over.
+A bundle is written whole or not at all, and never over anything: the folder's name is claimed first (it must not be
+there), the files are written into a scratch folder beside it and moved into its place; a zip file is written beside
+its place and linked into it only if the name is still free. On failure nothing is left. The folder's or file's parent
+must exist.
 
 ## 2. `bundle.json`
 
@@ -57,10 +61,12 @@ folder is never written over.
 - `packageId` is the host's id for the package (docs/format.md §1.3), recorded as given and absent when the host gave
   none. The bundle writer does not compute or check it.
 - `figure.playbackVersion` and the atlas size are read from the package. The writer checks only what a plugin would
-  otherwise trip over later: the manifest is JSON with an `anime25dPlayback` that has a version and layers, and the
-  atlas is an 8-bit RGBA PNG without interlace whose size is the one the manifest's first texture gives.
+  otherwise trip over later: the manifest is JSON with an `anime25dPlayback` that has layers and a version the player
+  reads (7 or 8, docs/format.md §3), and the atlas is an 8-bit RGBA PNG without interlace whose size is the one the
+  manifest's first texture gives, where it gives one.
 - `frames` is `null` when the bundle has no frames; otherwise it names the clips in the index's order.
-- `files` lists every other file with its size and SHA-256, in path order. `bundle.json` is not in it.
+- `files` lists every other file with its size and SHA-256, in byte order of the paths (so `LICENSE.txt` comes before
+  `figure/…`). `bundle.json` is not in it.
 
 ## 3. Parameters
 
@@ -103,12 +109,16 @@ play as sprite animation. `frames/index.json`:
 }
 ```
 
-- Every frame is an 8-bit RGBA PNG of `width` × `height` pixels, straight (not premultiplied) alpha, sRGB, the
-  figure where the player draws it on a canvas of that size (aspect-fit, centred).
-- A clip plays its `frames` in order at `fps`; `loop` says whether its last frame leads back to its first. A clip may
-  name a frame twice (a hold): it is one file.
-- Frame paths are relative, `/`-separated, of ASCII letters, digits, `-`, `_` and `.`, and end in `.png`. The writer
-  refuses an index whose files are missing, extra, of another size or not PNGs.
+- Every frame is an 8-bit RGBA PNG, not interlaced, of `width` × `height` pixels (each 1 to 16 384), straight (not
+  premultiplied) alpha, sRGB, the figure where the player draws it on a canvas of that size (aspect-fit, centred).
+- `fps` is over 0 and at most 240. A clip plays its `frames` in order at `fps`; `loop` (required, a boolean) says
+  whether its last frame leads back to its first. Clip names are unique (an engine makes an animation of each). A
+  clip may name a frame twice (a hold): it is one file. At most 60 000 frames in all.
+- Frame paths are relative and `/`-separated; each part is lower-case ASCII letters, digits, `-`, `_` and `.`, neither
+  starts nor ends with a dot and is not a name Windows keeps for a device (`con`, `aux`, `com1`, …); the path ends in
+  `.png`. So a path names the same one file on every system, whether it ignores case or not. No frame is also a folder
+  of frames, nor under `index.json`. The writer refuses an index whose files are missing, extra, of another size or
+  not PNGs.
 - An index may carry more fields (what drove each clip, for one); readers ignore what they do not know.
 
 ## 5. License
@@ -153,16 +163,22 @@ Play the frames, or read the package with the Rust core (`rust/`) and draw its l
 From Rust (the studio links this crate by git revision, as it links `myriad-figure-edit`):
 
 ```rust
-use myriad_figure_export::{Frames, Options, Package, bundle, safe_name, write_dir, write_zip};
+use myriad_figure_export::{ExportError, Frames, Options, Package, bundle, safe_name, write_dir, write_zip_file};
 
 let frames = Frames::read_dir(&frames_dir)?; // or Frames { index, files } built in memory
 let files = bundle(
     Package { manifest: &manifest_bytes, atlas: &atlas_bytes },
     &Options { name: "Mira", package_id: Some(&id), frames: Some(&frames) },
 )?;
-write_dir(&files, &out_dir)?;                              // a new folder
-std::fs::write(&zip_path, write_zip(&files, &safe_name("Mira"))?)?; // or a zip
+write_dir(&files, &out_dir)?;                                  // a new folder
+write_zip_file(&files, &safe_name("Mira"), &zip_path)?;        // or a new zip file
+// write_zip(&files, root, &mut any_writer) streams the same zip anywhere.
 ```
+
+`bundle` borrows the package's and the frames' bytes; a zip streams out file by file, so memory holds the files once.
+Every call blocks on the disk or on hashing: a host with an event loop runs it off that loop (Tauri:
+`tauri::async_runtime::spawn_blocking`). `ExportError::Exists` means the folder or file is already there (pick
+another name); the other variants say what was wrong with the package, the frames or the disk.
 
 From a shell:
 
