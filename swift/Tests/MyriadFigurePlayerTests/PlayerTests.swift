@@ -163,3 +163,20 @@ private func png(width: Int, height: Int) throws -> Data {
     target.getBytes(&pixels, bytesPerRow: 150 * 4, from: MTLRegionMake2D(0, 0, 150, 200), mipmapLevel: 0)
     #expect(pixels.contains { $0 != 0 })   // Her face covers the canvas: something is drawn.
 }
+
+// docs/driver.json is the TypeScript driver written out (driverManifest()); this player keeps some fields under their
+// version 1 keys, which the manifest gives as `poseV1Key`: a key is matched on those first, then on a name among the
+// fields that keep theirs.
+@Test func everyDriverKeyRestsAndRangesAsTheDriverManifestSays() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "docs/driver.json"))) as? [String: Any])
+    let numbers = try #require(manifest["numbers"] as? [[String: Any]])
+    let rest = RigDriver()
+    for key in RigDriver.Key.allCases {
+        let field = try #require(numbers.first { $0["poseV1Key"] as? String == key.rawValue }
+            ?? numbers.first { $0["poseV1Key"] == nil && $0["name"] as? String == key.rawValue }, "\(key.rawValue) is not in docs/driver.json")
+        let value = { (what: String) in (field[what] as? NSNumber)?.doubleValue }
+        #expect(rest[keyPath: key.path] == value("rest"), "\(key.rawValue) rest")
+        #expect(key.limits.lowerBound == value("min") && key.limits.upperBound == value("max"), "\(key.rawValue) range")
+    }
+}

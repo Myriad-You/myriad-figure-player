@@ -1352,9 +1352,9 @@ figure the pose is drawn on.
 - Booleans: `breathing`, `torsoBreath`, `hairWind`, `physics`, `idleSway`, `autoBlink`, `followPointer`, `thinking`,
   `singing`, `talking`.
 
-Their ranges are `DRIVER_LIMITS` in `src/anime25drig/driver.ts`. `docs/driver.json` lists every field with its rest
-and range (and its version 1 key where it has one) as data, for a host in another language; `driverManifest()` in
-`./contract` returns the same.
+Their ranges are `DRIVER_LIMITS` in `src/anime25drig/driver.ts`. `docs/driver.json` (`@myriad-you/figure-player/driver.json`)
+lists every field with its rest and range, and as `poseV1Key` its version 1 key where §9.3 renames it, as data for a
+host in another language; `driverManifest()` in `./contract` returns the same.
 
 ### 9.5 Binding a pose to its package
 

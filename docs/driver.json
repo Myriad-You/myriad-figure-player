@@ -6,35 +6,35 @@
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "angleX"
+      "poseV1Key": "angleX"
     },
     {
       "name": "headPitch",
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "angleY"
+      "poseV1Key": "angleY"
     },
     {
       "name": "headRoll",
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "angleZ"
+      "poseV1Key": "angleZ"
     },
     {
       "name": "lidL",
       "rest": 1,
       "min": 0,
       "max": 1,
-      "v1": "eyeOpenL"
+      "poseV1Key": "eyeOpenL"
     },
     {
       "name": "lidR",
       "rest": 1,
       "min": 0,
       "max": 1,
-      "v1": "eyeOpenR"
+      "poseV1Key": "eyeOpenR"
     },
     {
       "name": "eyeDizzy",
@@ -167,28 +167,28 @@
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "eyeX"
+      "poseV1Key": "eyeX"
     },
     {
       "name": "gazeY",
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "eyeY"
+      "poseV1Key": "eyeY"
     },
     {
       "name": "browLift",
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "brow"
+      "poseV1Key": "brow"
     },
     {
       "name": "jaw",
       "rest": 0,
       "min": 0,
       "max": 1,
-      "v1": "mouthOpen"
+      "poseV1Key": "mouthOpen"
     },
     {
       "name": "mouthWide",
@@ -219,7 +219,7 @@
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "mouthForm"
+      "poseV1Key": "mouthForm"
     },
     {
       "name": "mouthCY",
@@ -232,14 +232,14 @@
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "body"
+      "poseV1Key": "body"
     },
     {
       "name": "torsoFollow",
       "rest": 1,
       "min": 0,
       "max": 1,
-      "v1": "bodyYaw"
+      "poseV1Key": "bodyYaw"
     },
     {
       "name": "torsoTurn",
@@ -264,7 +264,7 @@
       "rest": 0.5,
       "min": 0,
       "max": 3,
-      "v1": "physAmp"
+      "poseV1Key": "physAmp"
     },
     {
       "name": "soft",
@@ -277,21 +277,21 @@
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "browAngL"
+      "poseV1Key": "browAngL"
     },
     {
       "name": "browTiltR",
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "browAngR"
+      "poseV1Key": "browAngR"
     },
     {
       "name": "browTilt",
       "rest": 0,
       "min": -1,
       "max": 1,
-      "v1": "browAngSym"
+      "poseV1Key": "browAngSym"
     },
     {
       "name": "bangL",
@@ -446,7 +446,7 @@
     {
       "name": "torsoBreath",
       "rest": true,
-      "v1": "idle"
+      "poseV1Key": "idle"
     },
     {
       "name": "hairWind",
@@ -455,22 +455,22 @@
     {
       "name": "physics",
       "rest": true,
-      "v1": "phys"
+      "poseV1Key": "phys"
     },
     {
       "name": "idleSway",
       "rest": true,
-      "v1": "rand"
+      "poseV1Key": "rand"
     },
     {
       "name": "autoBlink",
       "rest": true,
-      "v1": "blink"
+      "poseV1Key": "blink"
     },
     {
       "name": "followPointer",
       "rest": false,
-      "v1": "mouse"
+      "poseV1Key": "mouse"
     },
     {
       "name": "thinking",
@@ -483,7 +483,7 @@
     {
       "name": "talking",
       "rest": true,
-      "v1": "talk"
+      "poseV1Key": "talk"
     }
   ]
 }
