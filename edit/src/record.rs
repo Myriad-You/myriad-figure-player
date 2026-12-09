@@ -2,8 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The record's own version. Raised when a step is renamed or removed, or a step's meaning changes; a new kind of step
-/// raises it too, so a program that does not know a step refuses the record instead of skipping what it was asked.
+/// The record's own version. Raised when a step or a field is renamed or removed, or a step's meaning changes. A new
+/// kind of step does not raise it: a program that does not know a step refuses the whole record already (an unknown
+/// `op` is not well formed), and every record written before means what it meant.
 pub const RECORD_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +47,41 @@ pub enum Step {
         #[serde(deserialize_with = "Option::deserialize")]
         motion: Option<PartMotion>,
     },
+    /// Make a new piece, `target`, from an image (by content, `image`: the SHA-256 of its PNG bytes, supplied beside
+    /// the record), placed 1:1 with its top-left at (`x`, `y`) on the canvas, following `mount`, and drawn directly
+    /// over `above` or directly under `below`, as `order` places a piece (docs/edit-record.md §4.5).
+    Add {
+        target: String,
+        label: String,
+        image: String,
+        x: f64,
+        y: f64,
+        mount: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        above: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        below: Option<String>,
+        /// How it moves on its own; absent or `null`, it does not.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        motion: Option<PartMotion>,
+    },
+    /// Move the pixels of the layer `from` under a mask (by content, `mask`, placed 1:1 at (`x`, `y`) on the canvas)
+    /// into a layer of their own: of the piece `target`, a new one when `label` is given, else one the package has
+    /// (docs/edit-record.md §4.6).
+    Assign {
+        target: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        from: String,
+        mask: String,
+        x: f64,
+        y: f64,
+        /// For a new piece: what it follows, as `add`'s `mount`; absent, it moves as its role does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mount: Option<String>,
+    },
+    /// Put the skeleton's joint `target` (`elbowL`, …: docs/format.md §5.4) at (`x`, `y`) on the canvas.
+    Joint { target: String, x: f64, y: f64 },
 }
 
 impl Step {
@@ -54,8 +90,34 @@ impl Step {
             Step::Remove { target }
             | Step::Recolor { target, .. }
             | Step::Order { target, .. }
-            | Step::Motion { target, .. } => target,
+            | Step::Motion { target, .. }
+            | Step::Add { target, .. }
+            | Step::Assign { target, .. }
+            | Step::Joint { target, .. } => target,
         }
+    }
+
+    /// The image the step reads from the image store, by content hash.
+    pub fn image(&self) -> Option<&str> {
+        match self {
+            Step::Add { image, .. } => Some(image),
+            Step::Assign { mask, .. } => Some(mask),
+            _ => None,
+        }
+    }
+}
+
+impl EditRecord {
+    /// Every image the record reads (`add`'s `image`, `assign`'s `mask`), each once, in the order the steps first name
+    /// them: what a host supplies beside it (`Images`).
+    pub fn images(&self) -> Vec<&str> {
+        let mut hashes: Vec<&str> = Vec::new();
+        for hash in self.steps.iter().filter_map(Step::image) {
+            if !hashes.contains(&hash) {
+                hashes.push(hash);
+            }
+        }
+        hashes
     }
 }
 
@@ -115,26 +177,198 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
                     return Err(at("saturation and lightness must be within -100..=100".into()));
                 }
             }
-            Step::Order { above, below, .. } => match (above, below) {
-                (Some(other), None) | (None, Some(other)) => text(other, "above/below", 512).map_err(at)?,
-                _ => return Err(at("give exactly one of above and below".into())),
-            },
-            Step::Motion { motion: Some(motion), .. } => {
-                let share = |value: f64| (0.0..=1.0).contains(&value);
-                let coordinate = |value: f64| value.is_finite() && value.abs() <= 16384.0;
-                if !share(motion.stiffness) || !share(motion.weight) {
-                    return Err(at("stiffness and weight must be within 0..=1".into()));
-                }
-                if !motion.anchor.iter().all(|value| coordinate(*value)) {
-                    return Err(at("anchor must be two coordinates".into()));
-                }
-                text(&motion.bone, "bone", 64).map_err(at)?;
-                text(&motion.material, "material", 64).map_err(at)?;
-            }
+            Step::Order { above, below, .. } => reference(above, below).map_err(at)?,
+            Step::Motion { motion: Some(motion), .. } => check_motion(motion).map_err(at)?,
             Step::Motion { motion: None, .. } => {}
+            Step::Add { target, label, image, x, y, mount, above, below, motion } => {
+                let class = piece_class(target).filter(|class| ADDED_ROLES.contains(class) && target.contains(':'));
+                let Some(class) = class else {
+                    return Err(at(format!("target must be a piece id of one of {ADDED_ROLES:?} (the pieces contract)")));
+                };
+                text(label, "label", 64).map_err(at)?;
+                hash(image, "image").map_err(at)?;
+                point(*x, *y).map_err(at)?;
+                let mount = Mount::read(mount).ok_or_else(|| at("mount must be a body part or a piece id".into()))?;
+                if let (Some(fixed), Some(on)) = (role_group(class), mount.group())
+                    && fixed != on
+                {
+                    return Err(at(format!("a {class} is worn on the {fixed}, not on {}", mount.name())));
+                }
+                reference(above, below).map_err(at)?;
+                if let Some(motion) = motion {
+                    check_motion(motion).map_err(at)?;
+                }
+            }
+            Step::Assign { target, label, from, mask, x, y, mount } => {
+                if piece_class(target).is_none_or(|class| !crate::EDITABLE_ROLES.contains(&class)) {
+                    return Err(at("target must be a piece id, or a coarse class, of a worn or held role".into()));
+                }
+                text(from, "from", 512).map_err(at)?;
+                hash(mask, "mask").map_err(at)?;
+                point(*x, *y).map_err(at)?;
+                match (label, mount) {
+                    (Some(label), mount) => {
+                        if !target.contains(':') {
+                            return Err(at("a new piece's id is <class>:<slug>, not a coarse class".into()));
+                        }
+                        text(label, "label", 64).map_err(at)?;
+                        if mount.as_deref().is_some_and(|mount| Mount::read(mount).is_none()) {
+                            return Err(at("mount must be a body part or a piece id".into()));
+                        }
+                    }
+                    (None, Some(_)) => return Err(at("mount is for a new piece (with a label)".into())),
+                    (None, None) => {}
+                }
+            }
+            Step::Joint { target, x, y } => {
+                if !is_joint(target) {
+                    return Err(at("target must be a joint name (docs/format.md §5.4)".into()));
+                }
+                point(*x, *y).map_err(at)?;
+            }
         }
     }
     Ok(())
+}
+
+fn check_motion(motion: &PartMotion) -> Result<(), String> {
+    let share = |value: f64| (0.0..=1.0).contains(&value);
+    if !share(motion.stiffness) || !share(motion.weight) {
+        return Err("stiffness and weight must be within 0..=1".into());
+    }
+    if !motion.anchor.iter().all(|value| is_coordinate(*value)) {
+        return Err("anchor must be two coordinates".into());
+    }
+    if !is_text(&motion.bone, 64) || !is_text(&motion.material, 64) {
+        return Err("bone and material must be text(64) (docs/format.md §2.4)".into());
+    }
+    Ok(())
+}
+
+fn reference(above: &Option<String>, below: &Option<String>) -> Result<(), String> {
+    match (above, below) {
+        (Some(other), None) | (None, Some(other)) if is_text(other, 512) => Ok(()),
+        (Some(_), None) | (None, Some(_)) => Err("above/below must be text(512) (docs/format.md §2.4)".into()),
+        _ => Err("give exactly one of above and below".into()),
+    }
+}
+
+/// docs/format.md §2.4 coordinate.
+fn is_coordinate(value: f64) -> bool {
+    value.is_finite() && value.abs() <= 16384.0
+}
+
+fn point(x: f64, y: f64) -> Result<(), String> {
+    if is_coordinate(x) && is_coordinate(y) { Ok(()) } else { Err("x and y must be coordinates".into()) }
+}
+
+/// An image's name in the store: the SHA-256 of its PNG bytes, 64 lowercase hex digits.
+fn hash(value: &str, what: &str) -> Result<(), String> {
+    let hex = value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    if hex { Ok(()) } else { Err(format!("{what} must be a SHA-256: 64 lowercase hex digits")) }
+}
+
+/// The coarse classes `add` makes a piece of: what is worn or held and the player carries rigid on what it is worn on
+/// (docs/format.md §5.3.7). A brooch on a blouse is an `objects` piece mounted on the torso.
+pub const ADDED_ROLES: [&str; 4] = ["headwear", "earwear", "neckwear", "objects"];
+
+/// The group the player gives a role whatever the layer says (docs/format.md §5.3.1); `None` for `objects`, which
+/// keeps the layer's own, and for roles this program does not place.
+pub(crate) fn role_group(role: &str) -> Option<&'static str> {
+    match role {
+        "headwear" | "earwear" | "front-hair" | "back-hair" | "face" | "ears" => Some("head"),
+        "neckwear" | "topwear" | "bottomwear" | "legwear" | "footwear" | "handwear" | "neck" => Some("body"),
+        _ => None,
+    }
+}
+
+/// A piece id's coarse class: `<class>:<slug>` with an optional `@l`/`@r`, or a coarse class alone, as the import
+/// pipeline's pieces contract spells them: the slug `[a-z0-9]+(-[a-z0-9]+)*`, at most 32 characters, its last segment
+/// neither all digits nor one of the suffixes the player's role resolution strips (docs/format.md §5.3.1).
+pub fn piece_class(id: &str) -> Option<&str> {
+    let Some((class, rest)) = id.split_once(':') else {
+        return crate::EDITABLE_ROLES.contains(&id).then_some(id);
+    };
+    if !crate::EDITABLE_ROLES.contains(&class) && class != "handwear" {
+        return None;
+    }
+    let slug = rest.strip_suffix("@l").or_else(|| rest.strip_suffix("@r")).unwrap_or(rest);
+    let segments: Vec<&str> = slug.split('-').collect();
+    let well_formed = !slug.is_empty()
+        && slug.len() <= 32
+        && segments.iter().all(|segment| !segment.is_empty() && segment.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()));
+    let last = segments[segments.len() - 1];
+    let stripped = last.bytes().all(|byte| byte.is_ascii_digit())
+        || ["l", "r", "left", "right", "top", "bottom", "lining", "copy"].contains(&last);
+    (well_formed && !stripped).then_some(class)
+}
+
+/// The side a piece id names (`@l`, `@r`) as a layer's `side`.
+pub(crate) fn piece_side(id: &str) -> Option<&'static str> {
+    if id.ends_with("@l") {
+        Some("L")
+    } else if id.ends_with("@r") {
+        Some("R")
+    } else {
+        None
+    }
+}
+
+/// What an added piece follows (docs/format.md §5.3.7): a part of the body, or a piece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mount<'a> {
+    /// The layers of a role (`roles`, in order of preference), of the given side or of none.
+    Body { name: &'a str, roles: &'static [&'static str], side: Option<&'static str> },
+    /// The layers of a piece, or of a coarse class not split into pieces (docs/edit-record.md §2).
+    Piece(&'a str),
+}
+
+/// The body parts a piece is mounted on, as the pieces contract lists them, and the roles of the layers that are each.
+pub(crate) const BODY_MOUNTS: [(&str, &[&str], Option<&str>); 14] = [
+    ("front-hair", &["front-hair"], None),
+    ("back-hair", &["back-hair"], None),
+    ("face", &["face"], None),
+    ("ears@l", &["ears"], Some("L")),
+    ("ears@r", &["ears"], Some("R")),
+    ("neck", &["neck"], None),
+    ("torso", &["topwear"], None),
+    ("waist", &["bottomwear", "topwear"], None),
+    ("handwear@l", &["handwear"], Some("L")),
+    ("handwear@r", &["handwear"], Some("R")),
+    ("legwear@l", &["legwear"], Some("L")),
+    ("legwear@r", &["legwear"], Some("R")),
+    ("footwear@l", &["footwear"], Some("L")),
+    ("footwear@r", &["footwear"], Some("R")),
+];
+
+impl<'a> Mount<'a> {
+    pub(crate) fn read(value: &'a str) -> Option<Mount<'a>> {
+        if let Some((_, roles, side)) = BODY_MOUNTS.iter().find(|(name, _, _)| *name == value) {
+            return Some(Mount::Body { name: value, roles, side: *side });
+        }
+        piece_class(value).map(|_| Mount::Piece(value))
+    }
+
+    pub(crate) fn name(&self) -> &'a str {
+        match self {
+            Mount::Body { name, .. } => name,
+            Mount::Piece(id) => id,
+        }
+    }
+
+    /// The group of what it is: a body part's own; a piece's is the package's to say.
+    pub(crate) fn group(&self) -> Option<&'static str> {
+        match self {
+            Mount::Body { roles, .. } => role_group(roles[0]),
+            Mount::Piece(_) => None,
+        }
+    }
+}
+
+/// docs/format.md §5.4: `nose`, and each of these followed by `L` or `R`.
+pub(crate) fn is_joint(name: &str) -> bool {
+    const SIDED: [&str; 11] = ["eye", "ear", "shoulder", "elbow", "wrist", "hip", "knee", "ankle", "bigToe", "smallToe", "heel"];
+    name == "nose" || name.strip_suffix('L').or_else(|| name.strip_suffix('R')).is_some_and(|base| SIDED.contains(&base))
 }
 
 /// docs/format.md §2.4 text(n): at most `most` UTF-16 code units, and not empty once ECMAScript's `trim()` has taken

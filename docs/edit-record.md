@@ -39,10 +39,17 @@ is not applied in part.
     { "op": "remove", "target": "earwear:birdcage@l" },
     { "op": "recolor", "target": "topwear:bow", "hue": 120, "saturation": 0, "lightness": -10 },
     { "op": "order", "target": "headwear:clip-star", "above": "front-hair" },
-    { "op": "motion", "target": "neckwear:choker", "motion": null }
+    { "op": "motion", "target": "neckwear:choker", "motion": null },
+    { "op": "add", "target": "headwear:clip-star@l", "label": "星星发夹", "image": "41f970ac…", "x": 412, "y": 160,
+      "mount": "front-hair", "above": "front-hair" },
+    { "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear", "mask": "0c9a7966…",
+      "x": 380, "y": 520, "mount": "torso" },
+    { "op": "joint", "target": "elbowL", "x": 212.5, "y": 640 }
   ]
 }
 ```
+
+(The image hashes are cut short here; a record writes all 64 digits.)
 
 | Field | Rule |
 |---|---|
@@ -50,16 +57,28 @@ is not applied in part.
 | `basis.sourceMasterAssetId` | text(512). The manifest's `sourceMasterAssetId`: the portrait the figure was made from. |
 | `steps` | array, applied in order |
 
-Every text field of a record (`sourceMasterAssetId`, `target`, `above`, `below`, `bone`, `material`) is text(n) as
-docs/format.md §2.4 counts it: UTF-16 code units, not blank once trimmed. A `motion` step must write its `motion` out;
-a missing one is not taken for `null`.
+Every text field of a record (`sourceMasterAssetId`, `target`, `above`, `below`, `bone`, `material`, `label`, `from`)
+is text(n) as docs/format.md §2.4 counts it: UTF-16 code units, not blank once trimmed. A `motion` step must write its
+`motion` out; a missing one is not taken for `null`. A coordinate (`x`, `y`, `anchor`) is docs/format.md §2.4's: a
+number within ±16384, in canvas pixels.
 
 **Basis.** A record applies only to a package whose manifest has the same `sourceMasterAssetId`. A package of another
 portrait (the portrait redrawn or uploaded again) voids the record: the premise it was made on is gone. The program
 refuses it (`EditError::Basis`); the host does not replay it.
 
-**Versions.** A new kind of step, a renamed field, or a step whose meaning changes raises `recordVersion`. A program
-refuses a version it does not know.
+**Versions.** A renamed or removed step or field, or a step whose meaning changes, raises `recordVersion`. A program
+refuses a version it does not know. A new kind of step does not raise it: a program that does not know the step
+refuses the whole record already (an unknown `op` is not well formed), and every record written before it means what it
+meant. `add`, `assign` and `joint` came after the first four steps, in version 1.
+
+**Images.** A record never holds an image. `add` and `assign` name theirs by content: `image` and `mask` are the
+SHA-256 of the PNG file's bytes, 64 lowercase hex digits. The host keeps the images (an image store) and supplies them
+beside the record when it applies it (`apply_with_images(manifest, atlas, record, base, &images)`, where `images` is
+any `Images`: a `HashMap` or `BTreeMap` from hash to bytes, or the host's own store; `image_id(bytes)` names an image,
+`EditRecord::images()` lists the ones a record needs). The store is kept with the record: a record is applied again
+whenever the figure is built again (above), so an image is kept as long as a record names it. An image that is not
+supplied, whose bytes are not the ones its hash names, or that is not an 8-bit RGBA PNG, not interlaced, at most 8192
+a side, is an error for the whole record (`EditError::Image`): the record cannot be applied as written.
 
 ## 2. Targets
 
@@ -81,6 +100,12 @@ A layer is the target when:
 - its `name` is the target, or begins with the target and a `.` (a piece's sub-layers, `topwear:cardigan.front@l`); or
 - it names no piece and its `role` is the target.
 
+A **piece id** a step makes (`add`, `assign`) is spelt as the pieces contract spells one: `<class>:<slug>`, then `@l`
+or `@r` for one of a pair (the side of the picture, docs/format.md §2.2). The class is one of the roles below; the slug
+is `[a-z0-9]+(-[a-z0-9]+)*`, at most 32 characters, its last segment neither all digits nor `l`, `r`, `left`, `right`,
+`top`, `bottom`, `lining` or `copy` (suffixes the player's role resolution strips). A second piece of one kind takes
+`-b`, `-c`, not `-2`. An id spelt otherwise is an error for the record.
+
 `remove`, `recolor`, `order` and `motion` change only what is worn or held. Every layer of the target must have one of
 the roles `headwear`, `earwear`, `neckwear`, `topwear`, `bottomwear`, `legwear`, `footwear`, `objects`; otherwise the
 step is skipped (`not-editable`). `handwear` is the arm and hand. A layer of a piece whose table entry has `kind: "body"` (skin
@@ -98,7 +123,12 @@ Each step ends `done` or `skipped` with a reason:
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`). |
 | `would-empty` | Removing it would leave no layers. |
 | `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`). |
-| `too-many-parts` | A new moving part would make more than 64 (`motion`; docs/format.md §5.10). |
+| `too-many-parts` | A new moving part would make more than 64 (`motion`, `add`; docs/format.md §5.10). |
+| `exists` | The piece a step would make is there already (`add`, `assign` with a `label`). |
+| `mount-missing` | Nothing in the package is what the new piece is mounted on (`add`, `assign`). |
+| `atlas-full` | The atlas has no room for the new pixels and cannot grow to hold them within 8192 a side, or the cuts would cover it more than four times over (`add`, `assign`; docs/format.md §5.12). |
+| `too-many-layers` | A new layer would make more than 128 (`add`, `assign`; docs/format.md §5.3). |
+| `mask-empty` | The mask covers none of the layer's drawn pixels (`assign`). |
 
 A skipped step stays in the record; the host shows the reason beside it and lets the user clear it. A record that is
 not well formed (bad version, unknown op or field, a value out of bounds) is an error for the whole record.
@@ -162,17 +192,132 @@ fields (its `name`, `box` and `separate` stay). If there is none, a part is adde
 layer, `separate: true`, `box` that layer's rectangle, unless the profile already holds 64 (`too-many-parts`). A
 package without `partProfile` gets one with `source: "none"`.
 
+### 4.5 `add`
+
+A new piece from an image: an accessory the user drew, or one a generator made for them.
+
+```json
+{ "op": "add", "target": "headwear:clip-star@l", "label": "星星发夹",
+  "image": "41f970ac5832ceaf7d8bb53c2c41d381ccaaa71b9a995058bd68c7576ef089c5",
+  "x": 412, "y": 160, "mount": "front-hair", "above": "front-hair",
+  "motion": { "motion": "dangle", "anchor": [418, 160], "bone": "head", "material": "metal", "stiffness": 0.6, "weight": 0.4 } }
+```
+
+| Field | Rule |
+|---|---|
+| `target` | the new piece's id (§2): class `headwear`, `earwear`, `neckwear` or `objects` |
+| `label` | text(64): the name people see (the piece table's `label`) |
+| `image` | the image, by hash (§1): a cut-out, clear around the piece |
+| `x`, `y` | coordinates: where the image's top-left corner goes on the canvas. It is placed 1:1, one image pixel to one canvas pixel. |
+| `mount` | what it is worn on and follows (docs/format.md §5.3.7): `front-hair`, `back-hair`, `face`, `ears@l`, `ears@r`, `neck`, `torso`, `waist`, `handwear@l`, `handwear@r`, `legwear@l`, `legwear@r`, `footwear@l`, `footwear@r`, or a piece id (a coarse class included) |
+| `above` / `below` | exactly one, a target named as §2: where it is stacked, as `order` places a piece (§4.3) |
+| `motion` | optional: how it moves on its own, as `motion`'s (§4.4); absent or `null`, it does not |
+
+The classes are what is worn or held and carried rigid on what it is worn on (docs/format.md §5.3.7); a brooch on a
+blouse is an `objects` piece mounted on the `torso`. A `headwear` or `earwear` piece is worn on the head (`front-hair`,
+`back-hair`, `face`, `ears@*`), a `neckwear` piece on the body (any other part); an `objects` piece on either, and any
+of them on a piece. Another pairing is an error for the record.
+
+The step makes one layer: `name` the id; `role` its class; `group` `head` for `headwear` and `earwear`, `body` for
+`neckwear`, and for `objects` the mount's (`head` on the head's parts above, `body` on the others, the group of the
+mount's first layer on a piece); `depth` the import tool's for the role (`headwear` 1.2, `earwear` 0.97, else 1);
+`side` `L` or `R` by the id's `@l`/`@r`, else `null`; `phys`, `fade` `null`; `x`, `y` as given and `w`, `h` the image's
+size; `strands` empty; `mount`; and, from playback version 9, `piece` the id. It is stacked as `order` would place it.
+With `motion`, it gets a moving part as `motion` adds one. From version 9 the piece table gets
+`{ id, label, kind: "accessory", side, host: mount, follow: "host", source: "human", motion }` (`motion` `null` when
+it has none), and a table where there was none.
+
+**Where its pixels go.** The image is copied, pixel for pixel, into the atlas at the first place, by rows from the top
+and then by columns from the left, at least 8 pixels (docs/format.md §7's gutter) from every layer's cut and from every
+rectangle the rig manifest's parts (`parts[].vertices[].uv`, those of `textures[0]`) draw from. The places tried are
+the atlas's edge and 8 pixels past each such rectangle's right or bottom edge. The 8 pixels about the new cut are
+cleared. When there is no such place, the atlas grows: 8 pixels and the image's height taller (and as wide as the image,
+if it is wider), the image at its left edge below everything; every layer's cut, the parts' texture coordinates and
+`textures[0]`'s `width` and `height` are written for the new size, each cut the same pixels as before. A cut written
+again is `share × old / new` in double precision; a share of 0 is left as written.
+
+Skipped: `exists` (a layer is the target, or the table lists it), `reference-missing`, `mount-missing` (no layer is
+the mount: a body part's role, of its side or of none; a piece's layers as §2), `too-many-layers`, `too-many-parts`
+(with `motion`), `atlas-full`, `out-of-range` (§4.3). A skipped `add` changes nothing.
+
+### 4.6 `assign`
+
+The ownership brush: pixels the import gave the wrong layer (a brooch left in the blouse, a clip in the fringe) moved
+into a layer of their own.
+
+```json
+{ "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear",
+  "mask": "0c9a7966f390d8c109755e02ee81ac260221f4525773e2fe952dd91f7b52f9f6", "x": 380, "y": 520, "mount": "torso" }
+{ "op": "assign", "target": "topwear:bow", "from": "topwear", "mask": "…", "x": 380, "y": 520 }
+```
+
+| Field | Rule |
+|---|---|
+| `from` | text(512): the layer whose pixels move, by `name` (the first so named) |
+| `mask` | an image, by hash (§1), placed 1:1 with its top-left at (`x`, `y`) on the canvas: a pixel is in the mask when its alpha is 128 or more |
+| `x`, `y` | coordinates |
+| `target` | where the pixels go: with `label`, a new piece (an id as §2, of a worn or held class); without, a piece the package has (an id or a coarse class, §2) |
+| `label` | text(64), for a new piece |
+| `mount` | optional, for a new piece only: what it follows, as `add`'s |
+
+**Why a mask image and not a polygon.** The brush paints pixels, and a mask is what it paints; a polygon would have to
+approximate the strokes, and filling one pins a rasterising rule (which pixels an edge takes) every host would have to
+match. A mask in canvas coordinates, not the atlas's, still means the same pixels when the figure is built again and
+its atlas is packed differently.
+
+Each pixel of the layer's cut (whole pixels, as `recolor` takes it) whose alpha is above 0 moves when the mask's pixel
+under the middle of where it is drawn on the canvas is in the mask: for the cut `[x0, y0, x1, y1)` and the layer's
+rectangle (`x`, `y`, `w`, `h`), cut pixel (u, v) is drawn at `x + (u − x0 + 0.5)/(x1 − x0)·w`,
+`y + (v − y0 + 0.5)/(y1 − y0)·h`. The moved pixels' bounding box, with only the moved pixels in it, becomes a new cut,
+placed as `add` places an image (§4.5, the atlas grown if need be), and a new layer drawn over the canvas that box
+covered, at the source's scale. In the source the moved pixels become clear (all four channels 0).
+
+The new layer is stacked directly over the source, so at rest the figure looks as it did. It is:
+
+- for a new piece: `name` the id, `role` its class, `depth` the source's (so it keeps its place as the head turns),
+  `group` the class's, else (`objects`) the mount's, else the source's; `side` by the id; `phys`, `fade` `null`;
+  `mount` when given; `piece` and a table entry (`source: "human"`, `follow: "host"` when mounted) from version 9;
+- for a piece the package has: a layer of that piece named `<target>.brush` (then `.brush-b`, … `.brush-z`), with the
+  `role`, `depth`, `group`, `phys`, `fade`, `side`, `mount` and `piece` of the piece's first layer, so it moves as the
+  piece does.
+
+**What is left under them.** Nothing is painted into the hole: the source keeps no pixels where the moved ones were,
+and at rest the new layer covers it exactly. Where the new layer then moves differently from the source (its own
+swing, another role's motion, another depth), what was drawn under the source shows at the edge; taken off later
+(`remove`), the piece leaves the hole, as any piece does that was drawn over something not drawn whole (the pieces
+contract's `hiddenComplete`). Between two layers of one depth and one role that move together, nothing shows.
+
+`from` must be a layer of a worn or held role (§2), or of the hair (`front-hair`, `back-hair`), and not a body piece.
+Skipped: `reference-missing` (no layer is `from`), `not-editable` (`from`, or the piece the pixels join, is not one
+`assign` may change), `exists`, `target-missing` (the package has no piece `target` to join), `mount-missing`, `too-many-layers`, `shared-cut` (another layer's cut
+overlaps `from`'s), `mask-empty`, `atlas-full`, `out-of-range`.
+
+### 4.7 `joint`
+
+```json
+{ "op": "joint", "target": "elbowL", "x": 212.5, "y": 640 }
+```
+
+Puts a joint of the skeleton found on the portrait (`anchors.skeleton.joints`, docs/format.md §5.4) at (`x`, `y`),
+coordinates. `target` is one of the 23 joint names: `nose`, and `eye`, `ear`, `shoulder`, `elbow`, `wrist`, `hip`,
+`knee`, `ankle`, `bigToe`, `smallToe`, `heel` each with `L` or `R` (the side of the picture). Its `score` is kept. A
+joint the skeleton does not list is listed, with `score` 1; a package without a skeleton gets one,
+`{ "model": "edit-record", "joints": { … } }`. The atlas is not changed. Other points the format keeps are not joints
+of this step: the anchors (`neckPivot`, `bodyPivot`, …) and a gesture arm's own model (`armVariant.model.rest`).
+
 ## 5. What the result is
 
 - The manifest is written as compact JSON, every object's keys sorted in the byte order of their UTF-8 (by the crate itself, whatever
   order the host's serde_json keeps); every value a step did not change is kept,
   including the manifest's fields outside the playback, and numbers keep whether they were written as integers. The
   host names the package (docs/format.md §1.3).
-- The atlas is written only when a step changed a pixel; otherwise the old atlas's bytes stand. It is written by the
+- The atlas is written only when a step changed a pixel (`recolor`, `add`, `assign`); otherwise the old atlas's bytes
+  stand. It is written by the
   crate itself, not through a PNG library's encoder (whose zlib backend a host's other crates can switch): 8-bit RGBA,
   each row with the filter whose bytes, read as signed, sum smallest (the lowest filter type on a tie), the rows
   compressed by `miniz_oxide` (pinned to one release) at level 6 into a single IDAT, no other chunks. Cuts are never
-  moved, so texture coordinates elsewhere in the manifest stay true.
+  moved. An atlas grown by `add` or `assign` (§4.5) keeps every cut's pixels where they were and writes the shares
+  that name them, in the playback and the rig manifest's parts, for its new size.
 - A host must not switch on serde_json's `arbitrary_precision` for this crate's build: it would keep numbers' source
   spelling and change the manifest's bytes.
 - When the record has a step, the playback carries the record as the program reads it (`editRecord`, written out
@@ -186,10 +331,11 @@ package without `partProfile` gets one with `source: "none"`.
 
 ## 6. Not yet
 
-Adding a piece (a new layer and atlas space), assigning pixels between pieces, joints, and keeping a piece's accent
-colours out of a recolour wait for the import pipeline's piece table (version 9 of the playback). Gesture-arm layers
-that list a piece among their `pieces` are not changed by a step on that piece until those layers carry per-piece
-regions.
+Keeping a piece's accent colours out of a recolour waits for the import pipeline's piece table (version 9 of the
+playback). Gesture-arm layers that list a piece among their `pieces` are not changed by a step on that piece until
+those layers carry per-piece regions. A gesture arm or a modelled sleeve does not draw an added piece: one mounted on a
+hand follows the hand as the portrait draws it, not a raised arm's. The piece table's `over` and `hiddenComplete` are not
+written for a piece a step makes.
 
 ## 7. Previewing before saving
 

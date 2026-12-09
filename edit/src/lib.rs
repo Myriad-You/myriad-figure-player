@@ -6,14 +6,19 @@
 //! in the atlas, so the rest of the manifest (its parts' texture coordinates included) stays true and is kept as it
 //! was. Naming the result (the package id) is the host's.
 
+mod added;
 mod atlas;
 mod recolor;
 mod record;
 
+use std::collections::{BTreeMap, HashMap};
+
 use serde::Serialize;
 use serde_json::{Map, Number, Value};
+use sha2::{Digest, Sha256};
 
-pub use record::{Basis, EditRecord, MotionKind, PartMotion, RECORD_VERSION, Step};
+pub use added::MAX_LAYERS;
+pub use record::{ADDED_ROLES, Basis, EditRecord, MotionKind, PartMotion, RECORD_VERSION, Step, piece_class};
 
 /// The roles a record may change: what is worn or held, not the body. `handwear` is the arm and hand itself.
 pub const EDITABLE_ROLES: [&str; 8] =
@@ -32,6 +37,9 @@ pub enum EditError {
     /// The package was itself made by a record (it carries `editRecord`): a record is applied to the package it was
     /// made on, `editBase`, as a whole.
     Edited,
+    /// An image the record names (`add`'s `image`, `assign`'s `mask`) was not supplied, is not the image its hash
+    /// names, or is not an 8-bit RGBA PNG.
+    Image(String),
 }
 
 impl std::fmt::Display for EditError {
@@ -42,6 +50,7 @@ impl std::fmt::Display for EditError {
             EditError::Record(message) => write!(f, "record: {message}"),
             EditError::Basis => write!(f, "the record was made on another portrait"),
             EditError::Edited => write!(f, "the package was made by a record; apply records to its base"),
+            EditError::Image(message) => write!(f, "image: {message}"),
         }
     }
 }
@@ -75,6 +84,50 @@ pub enum Skip {
     OutOfRange,
     /// A new moving part would pass the most `partProfile` holds (`MAX_PARTS`).
     TooManyParts,
+    /// The piece a step would make is there already (`add`, `assign` with a label).
+    Exists,
+    /// Nothing in the package is what the new piece is mounted on (`add`, `assign`).
+    MountMissing,
+    /// The atlas has no room for the new pixels, nor can it grow to hold them within 8192 a side (`add`, `assign`).
+    AtlasFull,
+    /// A new layer would pass the most `layers` holds (`MAX_LAYERS`).
+    TooManyLayers,
+    /// The mask covers none of the layer's pixels (`assign`).
+    MaskEmpty,
+}
+
+/// Where a host keeps the images a record names (`add`'s `image`, `assign`'s `mask`): by content, the SHA-256 of the
+/// PNG's bytes as 64 lowercase hex digits (`image_id`). A record never holds an image itself; it is applied with the
+/// images beside it (`apply_with_images`), and `EditRecord::images` lists the ones it needs.
+pub trait Images {
+    /// The PNG whose SHA-256 is `hash`, if the host has it.
+    fn png(&self, hash: &str) -> Option<&[u8]>;
+}
+
+impl<S: std::hash::BuildHasher> Images for HashMap<String, Vec<u8>, S> {
+    fn png(&self, hash: &str) -> Option<&[u8]> {
+        self.get(hash).map(Vec::as_slice)
+    }
+}
+
+impl Images for BTreeMap<String, Vec<u8>> {
+    fn png(&self, hash: &str) -> Option<&[u8]> {
+        self.get(hash).map(Vec::as_slice)
+    }
+}
+
+/// No images: for a record that names none.
+pub struct NoImages;
+
+impl Images for NoImages {
+    fn png(&self, _: &str) -> Option<&[u8]> {
+        None
+    }
+}
+
+/// An image's name in a record and in the image store: the SHA-256 of its bytes, 64 lowercase hex digits.
+pub fn image_id(png: &[u8]) -> String {
+    Sha256::digest(png).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -89,8 +142,20 @@ pub struct Edited {
 
 /// Applies `record` to the package (`manifest`, the manifest's JSON with the playback inside; `atlas`, its PNG), whose
 /// id (docs/format.md §1.3) is `base`. The record is the whole of what was changed since the figure was built, not
-/// what was added since it was last saved: the result carries it (`editRecord`) and `base` (`editBase`).
+/// what was added since it was last saved: the result carries it (`editRecord`) and `base` (`editBase`). A record that
+/// names images (`EditRecord::images`) is applied with them, by `apply_with_images`.
 pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord, base: &str) -> Result<Edited, EditError> {
+    apply_with_images(manifest, atlas, record, base, &NoImages)
+}
+
+/// As `apply`, with the images the record names (`add`'s `image`, `assign`'s `mask`) from `images`, by content hash.
+pub fn apply_with_images(
+    manifest: &[u8],
+    atlas: &[u8],
+    record: &EditRecord,
+    base: &str,
+    images: &dyn Images,
+) -> Result<Edited, EditError> {
     record::check(record).map_err(EditError::Record)?;
     if base.len() != 64 || !base.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
         return Err(EditError::Record("base must be a package id: 64 lowercase hex digits".into()));
@@ -100,6 +165,8 @@ pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord, base: &str) -> 
     if source != Some(record.basis.source_master_asset_id.as_str()) {
         return Err(EditError::Basis);
     }
+    // What of the atlas the rig manifest's parts draw from: a new cut is not laid over it.
+    let reserved = added::reserved(&manifest);
     let playback = manifest
         .get_mut("anime25dPlayback")
         .and_then(Value::as_object_mut)
@@ -115,20 +182,27 @@ pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord, base: &str) -> 
     if playback.contains_key("editRecord") || playback.contains_key("editBase") {
         return Err(EditError::Edited);
     }
-    let mut pixels: Option<atlas::Atlas> = None;
-    let mut touched = false;
+    let mut work = added::Work::new(atlas, images, reserved);
     let mut outcomes = Vec::with_capacity(record.steps.len());
     for step in &record.steps {
         let outcome = match step {
             Step::Remove { target } => remove(playback, target),
             Step::Recolor { target, hue, saturation, lightness } => {
                 let by = recolor::Shift { hue: *hue, saturation: *saturation, lightness: *lightness };
-                let outcome = recolor(playback, target, by, &mut pixels, atlas)?;
-                touched |= outcome == Outcome::Done;
+                let outcome = recolor(playback, target, by, &mut work.pixels, atlas)?;
+                work.touched |= outcome == Outcome::Done;
                 outcome
             }
             Step::Order { target, above, below } => order(playback, target, above.as_deref(), below.as_deref()),
             Step::Motion { target, motion } => set_motion(playback, target, motion.as_ref()),
+            Step::Add { target, label, image, x, y, mount, above, below, motion } => {
+                let reference = added::Reference { name: above.as_deref().or(below.as_deref()).unwrap_or(""), above: above.is_some() };
+                added::add(playback, &mut work, added::Addition { target, label, image, at: [*x, *y], mount, reference, motion: motion.as_ref() })?
+            }
+            Step::Assign { target, label, from, mask, x, y, mount } => {
+                added::assign(playback, &mut work, added::Assignment { target, label: label.as_deref(), from, mask, at: [*x, *y], mount: mount.as_deref() })?
+            }
+            Step::Joint { target, x, y } => added::joint(playback, target, *x, *y),
         };
         outcomes.push(outcome);
     }
@@ -139,8 +213,10 @@ pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord, base: &str) -> 
         playback.insert("editRecord".into(), carried);
         playback.insert("editBase".into(), Value::String(base.into()));
     }
+    // A grown atlas: the manifest's own record of its size, and its parts' texture coordinates, follow.
+    work.regrid_manifest(&mut manifest);
     let manifest = serde_json::to_vec(&sorted(manifest)).map_err(|error| EditError::Manifest(error.to_string()))?;
-    let atlas = pixels.filter(|_| touched).map(|pixels| atlas::write(&pixels)).transpose().map_err(EditError::Atlas)?;
+    let atlas = work.pixels.filter(|_| work.touched).map(|pixels| atlas::write(&pixels)).transpose().map_err(EditError::Atlas)?;
     Ok(Edited { manifest, atlas, outcomes })
 }
 
@@ -337,9 +413,22 @@ fn order(playback: &mut Map<String, Value>, target: &str, above: Option<&str>, b
     without(&mut all, &found);
     // The reference's layers and their stacking, with the target out of the list.
     let rest: Vec<usize> = all.iter().enumerate().filter(|(_, layer)| is_target(layer, reference, pieces)).map(|(index, _)| index).collect();
+    match place(&mut all, moved, &rest, above.is_some()) {
+        Ok(()) => {
+            *layers_mut(playback) = all;
+            Outcome::Done
+        }
+        Err(skip) => Outcome::Skipped(skip),
+    }
+}
+
+/// Puts `moved` into `all` directly after the last of the layers `rest` (indices in `all`), or directly before the
+/// first, each with a `z` evenly spaced between two bounds (docs/edit-record.md §4.3); nothing moves when a `z` would
+/// leave the coordinates.
+fn place(all: &mut Vec<Value>, moved: Vec<Value>, rest: &[usize], above: bool) -> Result<(), Skip> {
     let stacked: Vec<f64> = rest.iter().map(|index| z_of(&all[*index], *index)).collect();
     let count = moved.len();
-    let (at, low, high) = if above.is_some() {
+    let (at, low, high) = if above {
         let at = rest[rest.len() - 1] + 1;
         let low = stacked.iter().copied().fold(f64::MIN, f64::max);
         let next = all.get(at).map(|layer| z_of(layer, at + count)).filter(|next| *next > low);
@@ -354,7 +443,7 @@ fn order(playback: &mut Map<String, Value>, target: &str, above: Option<&str>, b
     // under (over) the neighbour they now meet, so the player's comparisons agree with the drawing order.
     let places: Vec<f64> = (0..count).map(|step| low + (high - low) * (step + 1) as f64 / (count + 1) as f64).collect();
     if places.iter().any(|z| !z.is_finite() || z.abs() > 16384.0) {
-        return Outcome::Skipped(Skip::OutOfRange);
+        return Err(Skip::OutOfRange);
     }
     all.splice(at..at, moved);
     for (step, z) in places.into_iter().enumerate() {
@@ -362,8 +451,7 @@ fn order(playback: &mut Map<String, Value>, target: &str, above: Option<&str>, b
             layer.insert("z".into(), Value::Number(z));
         }
     }
-    *layers_mut(playback) = all;
-    Outcome::Done
+    Ok(())
 }
 
 /// The most moving parts `partProfile` holds (docs/format.md §5.10).

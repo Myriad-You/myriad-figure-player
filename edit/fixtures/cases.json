@@ -276,6 +276,191 @@
           }
         ]
       }
+    },
+    {
+      "expect": {
+        "atlas": "9b987fbe228a5e7c9138117587e5721557112eedcfed56eb32bab8b16e1407d3",
+        "manifest": "c3650996a7c1431311d6ff80cac635148f72c2ac8205e74f32abc0983000d5d7",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "add a piece where the atlas has room",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "op": "remove",
+            "target": "topwear:bow"
+          },
+          {
+            "above": "front-hair",
+            "image": "41f970ac5832ceaf7d8bb53c2c41d381ccaaa71b9a995058bd68c7576ef089c5",
+            "label": "星星发夹",
+            "mount": "front-hair",
+            "op": "add",
+            "target": "headwear:clip-star@l",
+            "x": 112.5,
+            "y": 98
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "atlas": "9e272a6712054913f3ac40491ecd3a8cfc4b24bc03d6ee82d52c3f1e8da7a0d5",
+        "manifest": "cddc715e1b679b4478731b8553f291125d903b07d730e0ebb3ec13f290984029",
+        "outcomes": [
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "add a piece that grows the atlas, with motion",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "below": "headwear",
+            "image": "abc50d7b87896a1838dcf1de49926e380e9e79fada29a1c1ebec5012dc4cae4f",
+            "label": "月亮挂件",
+            "motion": {
+              "anchor": [
+                100,
+                80
+              ],
+              "bone": "head",
+              "material": "metal",
+              "motion": "dangle",
+              "stiffness": 0.6,
+              "weight": 0.4
+            },
+            "mount": "back-hair",
+            "op": "add",
+            "target": "objects:moon-charm",
+            "x": 90,
+            "y": 80
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "atlas": "fe96ead835cbb763668de5dc109b7c9769c53d95a6328cde6db9dfdca09741be",
+        "manifest": "bd143f49edd4d594b5e00d6de0fd1c137db37bbc9f5b1a1b089b9e640a3857c3",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "assign pixels to a new piece",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "op": "remove",
+            "target": "neckwear"
+          },
+          {
+            "from": "topwear",
+            "label": "胸针",
+            "mask": "0c9a7966f390d8c109755e02ee81ac260221f4525773e2fe952dd91f7b52f9f6",
+            "mount": "torso",
+            "op": "assign",
+            "target": "objects:brooch",
+            "x": 120,
+            "y": 104
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "atlas": "fe96ead835cbb763668de5dc109b7c9769c53d95a6328cde6db9dfdca09741be",
+        "manifest": "1cd371107093afed2d615e49d313029622ec0b2813226fd29a040cb69af49fe0",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "assign pixels to a piece the package has",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "op": "remove",
+            "target": "neckwear"
+          },
+          {
+            "from": "topwear",
+            "mask": "0c9a7966f390d8c109755e02ee81ac260221f4525773e2fe952dd91f7b52f9f6",
+            "op": "assign",
+            "target": "topwear:bow",
+            "x": 120,
+            "y": 104
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "atlas": null,
+        "manifest": "66dd63d7679dfd357bf96f55f9ffff723a0999ffc7011a50d2368435a73c4970",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "move and list joints",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "op": "joint",
+            "target": "elbowL",
+            "x": 130.5,
+            "y": 210
+          },
+          {
+            "op": "joint",
+            "target": "shoulderR",
+            "x": 260,
+            "y": 150
+          }
+        ]
+      }
     }
   ]
 }
