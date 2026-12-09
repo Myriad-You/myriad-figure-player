@@ -80,24 +80,35 @@ vec4 atlasSample(highp vec2 uv) {
 `
 
 const ATLAS_READ = 'texture(u_texture, '
-const UV_IN = 'in vec2 v_uv;'
 const SAMPLERS_BEFORE = 'vec2 atlas_uv(vec2 local_uv) {'
+/**
+ * Where an atlas coordinate is made, in highp in a variant: the interpolated one, and the tears' and a live-painted
+ * layer's, made from the layer's own coordinate and its rectangle. A 4096 px atlas needs more than mediump's
+ * 11 bits to place a texel, and Catmull-Rom weighs the taps by where in the texel it falls.
+ */
+const TO_HIGHP: readonly (readonly [string, string])[] = [
+  ['in vec2 v_uv;', 'in highp vec2 v_uv;'],
+  ['uniform vec4 u_atlas_rect;', 'uniform highp vec4 u_atlas_rect;'],
+  ['uniform vec4 u_own_uv;', 'uniform highp vec4 u_own_uv;'],
+  ['  vec2 local_uv = (v_uv - u_atlas_rect.xy) / u_atlas_rect.zw;', '  highp vec2 local_uv = (v_uv - u_atlas_rect.xy) / u_atlas_rect.zw;'],
+]
 
 /**
  * The layer fragment shader for a variant: 'default' is the source as it is; another reads every atlas sample
- * through atlasSample(), with the interpolated coordinate in highp (a 4096 px atlas needs more than mediump's
- * 11 bits to place a texel).
+ * through atlasSample(), its coordinates made in highp (TO_HIGHP).
  */
 export function fragmentShaderVariant(source: string, variant: AtlasShaderVariant): string {
   if (variant === 'default') return source
-  if (!source.includes(UV_IN) || !source.includes(SAMPLERS_BEFORE) || !source.includes(ATLAS_READ))
+  const once = (text: string) => source.split(text).length === 2
+  if (!once(SAMPLERS_BEFORE) || !source.includes(ATLAS_READ) || !TO_HIGHP.every(([from]) => once(from)))
     throw new Error('layer shader without the atlas reads a sampling variant replaces')
   const sampler = variant === 'catmullRom' ? CATMULL_ROM_GLSL : LOD_BIAS_GLSL
-  return source
-    .replace(UV_IN, 'in highp vec2 v_uv;')
+  let result = source
+  for (const [from, to] of TO_HIGHP) result = result.replace(from, to)
+  return result
     // Before the sampler goes in, whose own reads stay as they are.
     .replaceAll(ATLAS_READ, 'atlasSample(')
-    .replace(SAMPLERS_BEFORE, `${sampler}\n${SAMPLERS_BEFORE}`)
+    .replace(SAMPLERS_BEFORE, `${sampler}\nhighp vec2 atlas_uv(highp vec2 local_uv) {`)
 }
 
 /**

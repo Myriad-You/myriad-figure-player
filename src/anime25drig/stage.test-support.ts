@@ -27,6 +27,8 @@ export interface GlLedger {
   sources?: string[]
   /** Whether a shader of this source compiles; without, every one does. */
   compiles?: (source: string) => boolean
+  /** Whether a program of these shaders' sources (joined) links; without, every one does. */
+  links?: (sources: string) => boolean
   /** Floats set on uniforms (uniform1f), by the uniform's name, where a test reads them. */
   floats?: Array<[string, number]>
 }
@@ -84,7 +86,17 @@ export function fakeGl(ledger: GlLedger, canvas: unknown): WebGL2RenderingContex
       return undefined
     }
     if (name === 'getShaderParameter') return ledger.compiles?.((args[0] as { source?: string }).source ?? '') ?? true
-    if (name === 'getProgramParameter') return true
+    if (name === 'attachShader' || name === 'detachShader') {
+      const [program, shader] = args as [{ shaders?: { source?: string }[] }, { source?: string }]
+      program.shaders = (program.shaders ?? []).filter(attached => attached !== shader)
+      if (name === 'attachShader') program.shaders.push(shader)
+      return undefined
+    }
+    if (name === 'getAttachedShaders') return (args[0] as { shaders?: unknown[] }).shaders ?? []
+    if (name === 'getProgramParameter') {
+      const shaders = (args[0] as { shaders?: { source?: string }[] }).shaders ?? []
+      return ledger.links?.(shaders.map(shader => shader.source ?? '').join('\n')) ?? true
+    }
     if (name === 'uniform1f') {
       ledger.floats?.push([(args[0] as { name?: string } | null)?.name ?? '', args[1] as number])
       return undefined
@@ -99,7 +111,9 @@ export function fakeGl(ledger: GlLedger, canvas: unknown): WebGL2RenderingContex
     if (name === 'isContextLost') return false
     return null
   }
-  return new Proxy({ canvas, drawingBufferWidth: 300, drawingBufferHeight: 400 } as Record<string, unknown>, {
+  // The drawing buffer is as wide as the canvas is made (stage.resize()).
+  const target = { canvas, get drawingBufferWidth() { return (canvas as { width?: number }).width ?? 300 }, drawingBufferHeight: 400 }
+  return new Proxy(target as Record<string, unknown>, {
     get(target, name) {
       if (typeof name !== 'string' || name in target) return target[name as string]
       if (/^[A-Z][A-Z0-9_]*$/.test(name)) return constant(name)

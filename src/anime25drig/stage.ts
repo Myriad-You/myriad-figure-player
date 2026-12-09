@@ -741,9 +741,13 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     }
   }
 
-  /** The layer program's atlas sampling for how large an atlas pixel is drawn now (atlasSamplingProgram.ts). */
+  /**
+   * The layer program's atlas sampling for how large an atlas pixel is drawn now (atlasSamplingProgram.ts): drawing
+   * buffer pixels over the atlas pixels across the view. Not before the first resize(), before which nothing is drawn.
+   */
   private updateAtlasSampling(): void {
-    if (!this.disposed) this.sampling.update(this.gl.canvas.width / (this.playback.pixelCanvas.width * this.atlasTexelsPerUnit))
+    const { viewWidth } = this.renderFrame
+    if (!this.disposed && viewWidth > 1) this.sampling.update(this.gl.drawingBufferWidth / (viewWidth * this.atlasTexelsPerUnit))
   }
 
   private draw(work?: Anime25DFrameWork): void {

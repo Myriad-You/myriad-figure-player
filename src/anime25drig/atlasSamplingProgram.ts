@@ -7,12 +7,13 @@ import { linkProgram, requiredUniform } from './webglRuntime'
 /**
  * The layer program's atlas sampling (atlasSampling.ts) for how large an atlas pixel is drawn: the program is linked
  * again only when the variant changes (after a resize or another atlas), never per frame, and in place, so what
- * holds it stays valid. Should a variant not link, the program is linked as it always was and stays so.
+ * holds it stays valid. A variant that does not link is not tried again: the program is linked as it always was.
  */
 export class AtlasSamplingProgram {
   private variant: AtlasShaderVariant = 'default'
   private lodBias = 0
-  private fixed = false
+  /** Variants that did not link here: drawn as the shader always was instead. */
+  private readonly failed = new Set<AtlasShaderVariant>()
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -22,8 +23,9 @@ export class AtlasSamplingProgram {
 
   /** `magnification`: drawing-buffer pixels per atlas pixel. */
   update(magnification: number): void {
-    if (this.fixed || this.gl.isContextLost()) return
+    if (this.gl.isContextLost()) return
     const plan = planAtlasSampling(magnification)
+    if (this.failed.has(plan.variant)) plan.variant = 'default'
     try {
       if (plan.variant !== this.variant) this.link(plan.variant)
       if (this.variant === 'lodBias' && plan.lodBias !== this.lodBias) {
@@ -33,7 +35,7 @@ export class AtlasSamplingProgram {
       }
     }
     catch {
-      this.fixed = true
+      this.failed.add(plan.variant)
       try {
         this.link('default')
       }

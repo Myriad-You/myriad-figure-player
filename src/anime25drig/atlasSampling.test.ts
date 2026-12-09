@@ -43,6 +43,11 @@ test('a variant reads every atlas sample through its sampler, the coordinate in 
     assert.match(source, /\nin highp vec2 v_uv;\n/)
     assert.doesNotMatch(source, /\nin vec2 v_uv;/)
     assert.match(source, /vec4 atlasSample\(highp vec2 uv\) \{/)
+    // The tears' and a live-painted layer's coordinates too, from the layer's own and its rectangle.
+    assert.match(source, /\nuniform highp vec4 u_atlas_rect;\n/)
+    assert.match(source, /\nuniform highp vec4 u_own_uv;\n/)
+    assert.match(source, /\nhighp vec2 atlas_uv\(highp vec2 local_uv\) \{\n/)
+    assert.match(source, /\n {2}highp vec2 local_uv = \(v_uv/)
     assert.ok(source.indexOf('vec4 atlasSample(') < source.indexOf('void main()'), variant)
   }
   const catmullRom = fragmentShaderVariant(fragment, 'catmullRom')
@@ -86,6 +91,8 @@ test('the stage links the layer shader for how large the atlas is drawn, and aga
   const ledger: GlLedger = { live: {}, draws: 0, sources: [], floats: [] }
   const { player, restore } = await stage(ledger)
   try {
+    // Loaded before its first resize(): nothing drawn yet, and no other shader made for a size it does not have.
+    assert.deepEqual(layerFragments(ledger), [fragment])
     const last = () => layerFragments(ledger).at(-1)
     // Drawn 1:1, 100 px: as it always was.
     player.resize(100, 120, 1)
@@ -125,11 +132,33 @@ test('a sampling variant that does not compile leaves the shader as it always wa
     const draws = ledger.draws
     player.tick(1 / 60)
     assert.ok(ledger.draws > draws)
-    // Tried once: no other variant is asked for again.
+    // Tried once: Catmull-Rom is not asked for again.
     const linked = layerFragments(ledger).length
-    player.resize(50, 60, 1)
     player.resize(100, 120, 2)
+    player.resize(200, 240, 2)
     assert.equal(layerFragments(ledger).length, linked)
+  } finally {
+    player.dispose()
+    restore()
+  }
+})
+
+test('a variant that does not link is not asked for again; the other still is', async () => {
+  const ledger: GlLedger = { live: {}, draws: 0, sources: [], links: (sources) => !sources.includes('textureLod(') }
+  const { player, restore } = await stage(ledger)
+  try {
+    player.resize(100, 120, 2)
+    assert.equal(layerFragments(ledger).at(-1), fragment)
+    const draws = ledger.draws
+    player.tick(1 / 60)
+    assert.ok(ledger.draws > draws)
+    player.resize(50, 60, 1)
+    assert.equal(layerFragments(ledger).at(-1), fragmentShaderVariant(fragment, 'lodBias'))
+    const linked = layerFragments(ledger).length
+    player.resize(100, 120, 2)
+    // Back to the shader as it was, not to Catmull-Rom again.
+    assert.equal(layerFragments(ledger).length, linked + 1)
+    assert.equal(layerFragments(ledger).at(-1), fragment)
   } finally {
     player.dispose()
     restore()
