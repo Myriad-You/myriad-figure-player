@@ -8,7 +8,7 @@ use serde_json::{Map, Number, Value, json};
 use crate::record::{Mount, piece_side, role_group};
 use crate::{
     EDITABLE_ROLES, EditError, Images, MAX_PARTS, Outcome, PartMotion, Skip, atlas, cut_of, editable, field,
-    has_pieces, image_id, layers, layers_mut, piece_entry, piece_of, place, set_motion, targets,
+    has_pieces, image_id, layers, layers_mut, masks, piece_entry, piece_of, place, rect_cut, set_motion, targets,
 };
 
 /// The most layers a playback holds (docs/format.md §5.3, the rig contract's `limits.maxParts`).
@@ -61,13 +61,17 @@ impl<'a> Work<'a> {
         Ok(image)
     }
 
-    /// The atlas pixels new cuts keep off: every layer's cut, and the rig manifest's parts' rectangles.
+    /// The atlas pixels new cuts keep off: every layer's cut, every mask (docs/format.md §5.14.4: its pixels are its
+    /// own), and the rig manifest's parts' rectangles.
     fn occupied(&self, playback: &Map<String, Value>) -> Result<Vec<[u32; 4]>, EditError> {
         let image = self.pixels.as_ref().expect("read before");
         let [width, height] = self.original.expect("read before");
         let mut taken = Vec::new();
         for (index, layer) in layers(playback).iter().enumerate() {
             taken.push(cut_of(layer, image.width, image.height).ok_or_else(|| EditError::Manifest(format!("layer {index} has no atlas cut")))?);
+        }
+        for mask in masks(playback) {
+            taken.push(rect_cut(mask, image.width, image.height).ok_or_else(|| EditError::Manifest("a mask is not a cut of the atlas".into()))?);
         }
         for [u0, v0, u1, v1] in &self.reserved {
             let pixels = |share: f64, edge: u32, up: bool| {
@@ -93,16 +97,18 @@ impl<'a> Work<'a> {
                     return Ok(None);
                 }
                 // Written again for a new size, a cut between pixels could round to other pixels than it did.
-                if !layers(playback).iter().all(|layer| on_whole_pixels(layer, [image.width, image.height])) {
+                let cuts = layers(playback).iter().filter_map(|layer| layer.get("atlas")).chain(masks(playback));
+                if !cuts.into_iter().all(|cut| on_whole_pixels(cut, [image.width, image.height])) {
                     return Ok(None);
                 }
                 Room { corner: [0, image.height + atlas::GUTTER], atlas: grown }
             }
         };
-        // The cuts' shares of the atlas, with this one, within what the format allows.
+        // The cuts' shares of the atlas, the masks' with them, and this one, within what the format allows.
         let mut cover = f64::from(size[0]) * f64::from(size[1]) / (f64::from(room.atlas[0]) * f64::from(room.atlas[1]));
-        for layer in layers(playback) {
-            let share = |key: &str| layer.get("atlas").and_then(|cut| cut.get(key)).and_then(Value::as_f64).unwrap_or(0.0);
+        let cuts = layers(playback).iter().filter_map(|layer| layer.get("atlas")).chain(masks(playback));
+        for cut in cuts {
+            let share = |key: &str| cut.get(key).and_then(Value::as_f64).unwrap_or(0.0);
             cover += share("w") * share("h") * f64::from(image.width) * f64::from(image.height)
                 / (f64::from(room.atlas[0]) * f64::from(room.atlas[1]));
         }
@@ -172,9 +178,9 @@ fn rescale(object: &mut Map<String, Value>, key: &str, old: u32, new: u32) {
 /// places or in single precision loses, well short of a cut truly between pixels.
 const WHOLE: f64 = 1e-3;
 
-/// Whether a layer's cut lies on whole pixels of an atlas of `edges` (docs/format.md §7: writers place them so).
-fn on_whole_pixels(layer: &Value, [width, height]: [u32; 2]) -> bool {
-    let Some(cut) = layer.get("atlas") else { return false };
+/// Whether a cut (a layer's `atlas`, a mask) lies on whole pixels of an atlas of `edges` (docs/format.md §7: writers
+/// place them so).
+fn on_whole_pixels(cut: &Value, [width, height]: [u32; 2]) -> bool {
     [("x", width), ("w", width), ("y", height), ("h", height)].into_iter().all(|(key, edge)| {
         cut.get(key).and_then(Value::as_f64).is_some_and(|share| {
             let pixels = share * f64::from(edge);
@@ -255,30 +261,76 @@ fn shares([x, y]: [u32; 2], [w, h]: [u32; 2], [width, height]: [u32; 2]) -> Valu
 }
 
 /// The layers, with every cut's shares written for an atlas of `to` pixels that was `from`, each cut on whole pixels
-/// (`Work::room` grows no atlas with a cut that is not): the whole pixels it was on, divided by the new size.
+/// (`Work::room` grows no atlas with a cut that is not): the whole pixels it was on, divided by the new size. The masks
+/// of their `pieceRegions` are written so with them (docs/format.md §5.14.4); the table's are `regrid_accents`'.
 fn regridded(all: &[Value], from: [u32; 2], to: [u32; 2]) -> Vec<Value> {
     let mut all = all.to_vec();
     if from == to {
         return all;
     }
     for layer in &mut all {
-        if let Some(cut) = layer.get_mut("atlas").and_then(Value::as_object_mut) {
-            for (key, old, new) in [("x", from[0], to[0]), ("w", from[0], to[0]), ("y", from[1], to[1]), ("h", from[1], to[1])] {
-                let Some(share) = cut.get(key).and_then(Value::as_f64) else { continue };
-                if share == 0.0 || old == new {
-                    continue;
-                }
-                cut.insert(key.into(), number((share * f64::from(old)).round() / f64::from(new)));
+        if let Some(cut) = layer.get_mut("atlas") {
+            regrid(cut, from, to);
+        }
+        for region in layer.get_mut("pieceRegions").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(mask) = region.get_mut("mask") {
+                regrid(mask, from, to);
             }
         }
     }
     all
 }
 
+/// The masks of the piece table's accents written for an atlas of `to` pixels that was `from`, as `regridded` writes
+/// the layers'.
+fn regrid_accents(playback: &mut Map<String, Value>, from: [u32; 2], to: [u32; 2]) {
+    if from == to || !has_pieces(playback) {
+        return;
+    }
+    let pieces = playback.get_mut("pieces").and_then(|table| table.get_mut("pieces")).and_then(Value::as_array_mut);
+    for piece in pieces.into_iter().flatten() {
+        for accent in piece.get_mut("accents").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(mask) = accent.get_mut("mask") {
+                regrid(mask, from, to);
+            }
+        }
+    }
+}
+
+/// A cut's shares written for an atlas of `to` pixels that was `from`.
+fn regrid(cut: &mut Value, from: [u32; 2], to: [u32; 2]) {
+    let Some(cut) = cut.as_object_mut() else { return };
+    for (key, old, new) in [("x", from[0], to[0]), ("w", from[0], to[0]), ("y", from[1], to[1]), ("h", from[1], to[1])] {
+        let Some(share) = cut.get(key).and_then(Value::as_f64) else { continue };
+        if share == 0.0 || old == new {
+            continue;
+        }
+        cut.insert(key.into(), number((share * f64::from(old)).round() / f64::from(new)));
+    }
+}
+
+/// The classes whose layers the player carries on what they are worn on, reading their `mount` (docs/format.md §5.3.7).
+const MOUNTED_CLASSES: [&str; 5] = ["headwear", "eyewear", "earwear", "neckwear", "objects"];
+
+/// The most pieces the table lists (docs/format.md §5.14.3).
+pub const MAX_PIECES: usize = 128;
+
+/// Whether the piece table has room for one more.
+fn table_full(playback: &Map<String, Value>) -> bool {
+    has_pieces(playback)
+        && playback.get("pieces").and_then(|table| table.get("pieces")).and_then(Value::as_array).is_some_and(|pieces| pieces.len() >= MAX_PIECES)
+}
+
 /// The piece table's entry for a piece a step made (playback version 9 on: docs/edit-record.md §2).
 fn table_entry(playback: &mut Map<String, Value>, id: &str, label: &str, mount: Option<&str>, motion: Option<&PartMotion>) {
-    let role = crate::record::piece_class(id).unwrap_or(id);
-    let kind = if crate::ADDED_ROLES.contains(&role) { "accessory" } else { "garment" };
+    let class = crate::record::piece_class(id).unwrap_or(id);
+    let kind = if class == "skin" {
+        "body"
+    } else if crate::ADDED_ROLES.contains(&class) || class == "eyewear" {
+        "accessory"
+    } else {
+        "garment"
+    };
     let mut entry = json!({
         "id": id, "label": label, "kind": kind, "side": piece_side(id), "host": mount, "source": "human",
         "motion": motion.map(|motion| json!({
@@ -287,7 +339,9 @@ fn table_entry(playback: &mut Map<String, Value>, id: &str, label: &str, mount: 
             "stiffness": number(motion.stiffness), "weight": number(motion.weight),
         })),
     });
-    if mount.is_some() {
+    // It follows its host where the player reads a mount on its layers (docs/format.md §5.14.5); a garment's are
+    // played by its family's key whatever the table says, so it keeps the default.
+    if mount.is_some() && MOUNTED_CLASSES.contains(&class) {
         entry["follow"] = json!("host");
     }
     let table = playback.entry("pieces").or_insert_with(|| json!({ "version": 1, "pieces": [] }));
@@ -334,6 +388,9 @@ pub(crate) fn add(playback: &mut Map<String, Value>, work: &mut Work, step: Addi
     if layers(playback).len() >= MAX_LAYERS {
         return skip(Skip::TooManyLayers);
     }
+    if table_full(playback) {
+        return skip(Skip::TooManyPieces);
+    }
     if step.motion.is_some() {
         // As `motion` adds a part: into the profile's list, a profile made where there is none.
         match playback.get("partProfile").map(|profile| profile.get("parts").and_then(Value::as_array)) {
@@ -365,6 +422,7 @@ pub(crate) fn add(playback: &mut Map<String, Value>, work: &mut Work, step: Addi
         return Ok(Outcome::Skipped(skip));
     }
     *layers_mut(playback) = all;
+    regrid_accents(playback, current, room.atlas);
     work.put(room, &image);
     if pieces {
         table_entry(playback, id, step.label, Some(step.mount), step.motion);
@@ -415,6 +473,9 @@ pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: A
             let mount = step.mount.map(|mount| Mount::read(mount).expect("checked in record::check"));
             if mount.is_some_and(|mount| mount_layers(playback, &mount).is_empty()) {
                 return skip(Skip::MountMissing);
+            }
+            if table_full(playback) {
+                return skip(Skip::TooManyPieces);
             }
             None
         }
@@ -510,7 +571,8 @@ pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: A
             layer.insert("phys".into(), Value::Null);
             layer.insert("fade".into(), Value::Null);
             layer.insert("side".into(), json!(piece_side(step.target)));
-            if let Some(mount) = step.mount {
+            // Only where the player reads it: a garment's layer is played as its role's family whatever it says.
+            if let Some(mount) = step.mount.filter(|_| MOUNTED_CLASSES.contains(&role)) {
                 layer.insert("mount".into(), json!(mount));
             }
             if pieces {
@@ -529,6 +591,7 @@ pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: A
         return Ok(Outcome::Skipped(skip));
     }
     *layers_mut(playback) = all;
+    regrid_accents(playback, [width, height], room.atlas);
     let image = work.pixels.as_mut().expect("read above");
     for [u, v] in &taken {
         let at = (*v as usize * width as usize + *u as usize) * 4;

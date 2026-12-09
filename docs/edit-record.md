@@ -119,9 +119,11 @@ A layer is the target when:
 - its `name` is the target, or begins with the target and a `.` (a piece's sub-layers, `topwear:cardigan.front@l`); or
 - it names no piece and its `role` is the target.
 
-A **piece id** a step makes (`add`, `assign`) is spelt as the pieces contract spells one: `<class>:<slug>`, then `@l`
-or `@r` for one of a pair (the side of the picture, docs/format.md §2.2). The class is one of the roles below; the slug
-is `[a-z0-9]+(-[a-z0-9]+)*`, at most 32 characters, its last segment neither all digits nor `l`, `r`, `left`, `right`,
+A **piece id** is spelt as playback version 9 spells one (docs/format.md §5.14.1): `<class>:<slug>`, then `@l` or `@r`
+for one of a pair (the side of the picture, docs/format.md §2.2), or a class alone. The class is one of `headwear`,
+`eyewear`, `earwear`, `neckwear`, `topwear`, `bottomwear`, `handwear`, `legwear`, `footwear`, `objects` and `skin`
+(`PIECE_CLASSES`); a target or a `mount` may name a piece of any of them, and a step makes pieces of the classes its
+section says (`add` §4.5, `assign` §4.6). The slug is `[a-z0-9]+(-[a-z0-9]+)*`, at most 32 characters, its last segment neither all digits nor `l`, `r`, `left`, `right`,
 `top`, `bottom`, `lining` or `copy` (suffixes the player's role resolution strips). A second piece of one kind takes
 `-b`, `-c`, not `-2`. An id spelt otherwise is an error for the record.
 
@@ -148,6 +150,7 @@ Each step ends `done` or `skipped` with a reason:
 | `atlas-full` | The atlas has no room for the new pixels and cannot grow to hold them within 8192 a side, or the cuts would cover it more than four times over (`add`, `assign`; docs/format.md §5.12). |
 | `too-many-layers` | A new layer would make more than 128 (`add`, `assign`; docs/format.md §5.3). |
 | `mask-empty` | The mask covers none of the layer's drawn pixels (`assign`). |
+| `too-many-pieces` | A new piece would make the piece table list more than 128 (`add`, `assign` with a `label`; version 9 on, docs/format.md §5.14.3). |
 
 A skipped step stays in the record; the host shows the reason beside it and lets the user clear it. A record that is
 not well formed (bad version, unknown op or field, a value out of bounds) is an error for the whole record.
@@ -254,22 +257,23 @@ With `motion`, it gets a moving part as `motion` adds one. From version 9 the pi
 it has none), and a table where there was none.
 
 **Where its pixels go.** The image is copied, pixel for pixel, into the atlas at the first place, by rows from the top
-and then by columns from the left, at least 8 pixels (docs/format.md §7's gutter) from every layer's cut and from every
-rectangle the rig manifest's parts (`parts[].vertices[].uv`, those of `textures[0]`) draw from. The places tried are
+and then by columns from the left, at least 8 pixels (docs/format.md §7's gutter) from every layer's cut, every mask
+(version 9: the layers' `pieceRegions` and the pieces' `accents`, docs/format.md §5.14.4, whose pixels are their own)
+and every rectangle the rig manifest's parts (`parts[].vertices[].uv`, those of `textures[0]`) draw from. The places tried are
 the atlas's edge and 8 pixels past each such rectangle's right or bottom edge. The 8 pixels about the new cut are
 cleared. When there is no such place, the atlas grows: 8 pixels and the image's height taller (and as wide as the image,
-if it is wider), the image at its left edge below everything. Every layer's cut is written for the new size: each share
-is `round(share × old) / new` (in pixels of the old edge, rounded, divided by the new edge, in double precision), so
-each cut names the same pixels as before. The atlas grows only when every cut lies on whole pixels (each share times
-its edge within 1e-3 of a whole number; docs/format.md §7 asks writers for that): a cut between pixels could round to
-other pixels at the new size, so an atlas holding one has no room (`atlas-full`). The rig manifest's parts' texture
+if it is wider), the image at its left edge below everything. Every layer's cut and every mask is written for the new
+size: each share is `round(share × old) / new` (in pixels of the old edge, rounded, divided by the new edge, in double
+precision), so each names the same pixels as before. The atlas grows only when every cut and mask lies on whole pixels
+(each share times its edge within 1e-3 of a whole number; docs/format.md §7 asks writers for that): one between pixels
+could round to other pixels at the new size, so an atlas holding one has no room (`atlas-full`). The rig manifest's parts' texture
 coordinates (those of `textures[0]`) are written as `(uv × old) / new`, and `textures[0]`'s `width` and `height`, where
-it gives them, as the new size. A share or coordinate of 0 is left as written. A cover over four (docs/format.md §5.12)
-is no room either, whether the image would fit or the atlas would grow.
+it gives them, as the new size. A share or coordinate of 0 is left as written. A cover over four (docs/format.md §5.12,
+the masks counted with the cuts) is no room either, whether the image would fit or the atlas would grow.
 
 Skipped: `exists` (a layer is the target, or the table lists it), `reference-missing`, `mount-missing` (no layer is
-the mount: a body part's role, of its side or of none; a piece's layers as §2), `too-many-layers`, `too-many-parts`
-(with `motion`), `atlas-full`, `out-of-range` (§4.3). A skipped `add` changes nothing.
+the mount: a body part's role, of its side or of none; a piece's layers as §2), `too-many-layers`, `too-many-pieces`,
+`too-many-parts` (with `motion`), `atlas-full`, `out-of-range` (§4.3). A skipped `add` changes nothing.
 
 ### 4.6 `assign`
 
@@ -320,13 +324,18 @@ The new layer is stacked directly over the source, so at rest the figure looks a
 
 - for a new piece: `name` the id, `role` its class, `depth` the source's (so it keeps its place as the head turns),
   `group` the class's, else (`objects`) the mount's, else the source's; `side` by the id; `phys`, `fade` `null`;
-  `mount` when given; `piece` and a table entry (`source: "human"`, `follow: "host"` when mounted) from version 9;
+  `mount` when given and the class is one whose layers the player carries on what they are worn on (`headwear`,
+  `earwear`, `neckwear`, `objects`: docs/format.md §5.3.7); `piece` and a table entry (`source: "human"`, `host` the
+  mount, `follow: "host"` when the layer has a `mount`) from version 9. A garment (`topwear`, `bottomwear`, `legwear`,
+  `footwear`) given a mount keeps it only as the table's `host`: a garment's layers are played by its role's family
+  whatever they say (docs/format.md §5.14.5), so it follows that (`follow` absent);
 - for a piece the package has: a layer of that piece named `<target>.brush` (then `.brush-b`, … `.brush-z`), with the
   `role`, `depth`, `group`, `phys`, `fade`, `side`, `mount` and `piece` of the piece's first layer, so it is drawn and
   turned as the piece is. It takes none of the piece's moving parts (`partProfile` names parts by layer): of a piece that
   swings or dangles on its own, the moved pixels stay with what the piece is worn on while the rest of it swings.
 
-A new piece's table entry has `kind` `accessory` for the classes `add` makes, `garment` for the others.
+A new piece's table entry has `kind` `accessory` for the classes `add` makes (and `eyewear`), `body` for `skin`,
+`garment` for the others.
 
 **What is left under them.** Nothing is painted into the hole: the source keeps no pixels where the moved ones were,
 and at rest the new layer covers it exactly. Where the new layer then moves differently from the source (its own
@@ -336,7 +345,7 @@ contract's `hiddenComplete`). Between two layers of one depth and one role that 
 
 `from` must be a layer of a worn or held role (§2), or of the hair (`front-hair`, `back-hair`), and not a body piece.
 Skipped: `reference-missing` (no layer is `from`), `not-editable` (`from`, or the piece the pixels join, is not one
-`assign` may change), `exists`, `target-missing` (the package has no piece `target` to join), `mount-missing`, `too-many-layers`, `shared-cut` (another layer's cut
+`assign` may change), `exists`, `target-missing` (the package has no piece `target` to join), `mount-missing`, `too-many-layers`, `too-many-pieces`, `shared-cut` (another layer's cut
 overlaps `from`'s), `mask-empty`, `atlas-full`, `out-of-range`.
 
 ### 4.7 `joint`

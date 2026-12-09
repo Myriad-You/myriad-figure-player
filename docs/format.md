@@ -748,7 +748,7 @@ whole head, and would pull a new piece apart.
 | `torso` | layers of role `topwear` |
 | `waist` | layers of role `bottomwear`; without any, `topwear` |
 | `handwear@l`, `handwear@r`, `legwear@l`, `legwear@r`, `footwear@l`, `footwear@r` | layers of that role, of that side or of none |
-| a piece id (docs/edit-record.md §2), or a worn or held coarse class | the layer named it, its sub-layers (named it and `.`), or, for a coarse class, layers of that role |
+| a piece id or a class alone (docs/edit-record.md §2) | the layer named it, its sub-layers (named it and `.`), or, for a class alone, layers of that role |
 
 The player reads it on a layer it carries rigid on what it is worn on: no `phys`, `fade` `null` (or `armVariant`), and
 role `headwear`, `earwear`, `neckwear`, `eyewear`, `objects`, `wings`, `tail`, `arm-variant` or `unknown`. On such a

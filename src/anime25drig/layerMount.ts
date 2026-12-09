@@ -33,17 +33,16 @@ const BODY_MOUNTS: Readonly<Record<string, { roles: readonly string[]; side: 'L'
   'footwear@r': { roles: ['footwear'], side: 'R' },
 }
 
-/** The classes a piece id may be of: what is worn or held, and the hand (docs/edit-record.md §2). */
-const PIECE_CLASSES = new Set(['headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects'])
+/** The classes a piece id may be of (docs/format.md §5.14.1): what is worn or held, and skin taken out of a garment. */
+const PIECE_CLASSES = new Set(['headwear', 'eyewear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'handwear', 'legwear', 'footwear', 'objects', 'skin'])
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const STRIPPED_SUFFIX = /(?:^|-)(?:\d+|l|r|left|right|top|bottom|lining|copy)$/
 
-/** A piece id (`<class>:<slug>`, then `@l`/`@r` for one of a pair), or a worn or held coarse class alone. */
+/** A piece id (`<class>:<slug>`, then `@l`/`@r` for one of a pair), or a class alone (docs/format.md §5.14.1). */
 export function isPieceId(value: string): boolean {
   const colon = value.indexOf(':')
   if (colon < 0) return PIECE_CLASSES.has(value)
-  const kind = value.slice(0, colon)
-  if (!PIECE_CLASSES.has(kind) && kind !== 'handwear') return false
+  if (!PIECE_CLASSES.has(value.slice(0, colon))) return false
   const slug = value.slice(colon + 1).replace(/@[lr]$/, '')
   return slug.length <= 32 && SLUG.test(slug) && !STRIPPED_SUFFIX.test(slug)
 }

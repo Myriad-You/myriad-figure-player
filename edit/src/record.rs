@@ -288,14 +288,19 @@ pub(crate) fn role_group(role: &str) -> Option<&'static str> {
     }
 }
 
-/// A piece id's coarse class: `<class>:<slug>` with an optional `@l`/`@r`, or a coarse class alone, as the import
-/// pipeline's pieces contract spells them: the slug `[a-z0-9]+(-[a-z0-9]+)*`, at most 32 characters, its last segment
-/// neither all digits nor one of the suffixes the player's role resolution strips (docs/format.md §5.3.1).
+/// The classes of pieces (docs/format.md §5.14.1): the roles of what is worn or held, and `skin`, skin a garment's
+/// layer was drawn over and taken out of it.
+pub const PIECE_CLASSES: [&str; 11] =
+    ["headwear", "eyewear", "earwear", "neckwear", "topwear", "bottomwear", "handwear", "legwear", "footwear", "objects", "skin"];
+
+/// A piece id's class (docs/format.md §5.14.1): `<class>:<slug>` with an optional `@l`/`@r`, or a class alone. The
+/// slug is `[a-z0-9]+(-[a-z0-9]+)*`, at most 32 characters, its last segment neither all digits nor one of the
+/// suffixes the player's role resolution strips (docs/format.md §5.3.1).
 pub fn piece_class(id: &str) -> Option<&str> {
     let Some((class, rest)) = id.split_once(':') else {
-        return crate::EDITABLE_ROLES.contains(&id).then_some(id);
+        return PIECE_CLASSES.contains(&id).then_some(id);
     };
-    if !crate::EDITABLE_ROLES.contains(&class) && class != "handwear" {
+    if !PIECE_CLASSES.contains(&class) {
         return None;
     }
     let slug = rest.strip_suffix("@l").or_else(|| rest.strip_suffix("@r")).unwrap_or(rest);
