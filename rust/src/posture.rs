@@ -44,9 +44,10 @@ pub struct Field {
 
 impl Posture {
     /// `stepAutomatic`: a nod lifts and leans her, raised hands lift her, and so does her breath
-    /// (`current` as she shows it, at `t`), while she is `breathing` (idle or voiced).
-    pub(crate) fn step(&mut self, current: &Driver, t: f64, dt: f64, breathing: bool) {
-        let breath = if breathing { crate::chest::breath_residual(t) * 0.7 } else { 0.0 };
+    /// (`current` as she shows it, at `t`), while she is `breathing` (idle or voiced), as much of
+    /// it as comes through (`weight`).
+    pub(crate) fn step(&mut self, current: &Driver, t: f64, dt: f64, breathing: bool, weight: f64) {
+        let breath = if breathing { crate::chest::breath_residual(t) * weight * 0.7 } else { 0.0 };
         let lift = current[Key::angleY] as f64 * 0.45 + current[Key::armY] as f64 * 0.2 + breath;
         self.lift.step(lift.clamp(-1.0, 1.0), dt);
         self.pitch.step((current[Key::angleY] as f64 * 0.35).clamp(-1.0, 1.0), dt);
@@ -149,14 +150,26 @@ mod tests {
     }
 
     #[test]
+    fn her_breath_lifts_her_only_as_much_as_comes_through() {
+        let d = Driver::default();
+        let (mut still, mut breathing) = (Posture::default(), Posture::default());
+        for i in 0..60 {
+            still.step(&d, 0.85 + i as f64 / 60.0, 1.0 / 60.0, true, 0.0);
+            breathing.step(&d, 0.85 + i as f64 / 60.0, 1.0 / 60.0, true, 1.0);
+        }
+        assert_eq!(still.lift.value, 0.0);
+        assert!(breathing.lift.value.abs() > 0.01, "{}", breathing.lift.value);
+    }
+
+    #[test]
     fn a_nod_lifts_and_leans_her_on_a_spring() {
         let mut posture = Posture::default();
         let mut d = Driver::default();
         d[Key::angleY] = 0.8;
-        posture.step(&d, 0.0, 1.0 / 60.0, true);
+        posture.step(&d, 0.0, 1.0 / 60.0, true, 1.0);
         let early = (posture.lift.value, posture.pitch.value);
         for _ in 0..120 {
-            posture.step(&d, 0.0, 1.0 / 60.0, true);
+            posture.step(&d, 0.0, 1.0 / 60.0, true, 1.0);
         }
         assert!(early.0 < 0.2 && early.1 < 0.2, "{early:?}");
         assert!((posture.lift.value - 0.36).abs() < 0.01 && (posture.pitch.value - 0.28).abs() < 0.01, "{:?}", (posture.lift.value, posture.pitch.value));

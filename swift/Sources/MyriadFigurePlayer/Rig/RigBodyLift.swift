@@ -37,14 +37,15 @@ public struct RigBodyLift: Codable, Sendable {
     public struct Motion: Codable, Sendable {
         public private(set) var lift = Response(), pitch = Response()
         public init() {}
-        public mutating func step(authored: RigDriver, current: RigDriver, time: Double, elapsed: Double) {
-            let target = authored.bodyLift + current.angleY * 0.45 + current.armY * 0.2 + (current.idle || current.talk || current.singing ? RigChestPhysics.breathResidual(time) * 0.7 : 0)
+        /// `breathWeight`: how much of the breath comes through this step (`RigPhysicalMotion.breath(after:elapsed:)`).
+        public mutating func step(authored: RigDriver, current: RigDriver, time: Double, elapsed: Double, breathWeight: Double) {
+            let target = authored.bodyLift + current.angleY * 0.45 + current.armY * 0.2 + (current.idle || current.talk || current.singing ? RigChestPhysics.breathResidual(time) * breathWeight * 0.7 : 0)
             lift.step(target: max(-1,min(1,target)),elapsed: elapsed)
             pitch.step(target: max(-1,min(1,authored.bodyPitch + current.angleY * 0.35)),elapsed: elapsed)
         }
         /// Current bodyFrames.ts: directed lift/pitch already has a continuous response.
-        public mutating func stepAutomatic(current: RigDriver,time: Double,elapsed: Double) {
-            lift.step(target: max(-1,min(1,current.angleY * 0.45 + current.armY * 0.2 + (current.idle || current.talk || current.singing ? RigChestPhysics.breathResidual(time) * 0.7 : 0))),elapsed: elapsed)
+        public mutating func stepAutomatic(current: RigDriver,time: Double,elapsed: Double,breathWeight: Double) {
+            lift.step(target: max(-1,min(1,current.angleY * 0.45 + current.armY * 0.2 + (current.idle || current.talk || current.singing ? RigChestPhysics.breathResidual(time) * breathWeight * 0.7 : 0))),elapsed: elapsed)
             pitch.step(target: max(-1,min(1,current.angleY * 0.35)),elapsed: elapsed)
         }
         public func field(faceHeight: Double, centerX: Double, neckBottom: Double, bodyPivotY: Double, torsoEnabled: Bool, radiusZ: Double, directedLift: Double = 0, directedPitch: Double = 0, liftShare: Double = 0, pitchShare: Double = 0) -> RigBodyLift {

@@ -285,13 +285,13 @@ impl Chest {
     }
 
     /// Steps the chest after her head and body `d` by `dt` seconds at `t`, and says how her top
-    /// moves with it (`step`, then `prepareVisibleFrame`).
-    pub fn step(&mut self, d: &Driver, t: f64, dt: f64) -> ChestFrame {
+    /// moves with it (`step`, then `prepareVisibleFrame`); `weight` of her breath comes through.
+    pub fn step(&mut self, d: &Driver, t: f64, dt: f64, weight: f64) -> ChestFrame {
         let (ax, ay, az) = (d[Key::angleX] as f64, d[Key::angleY] as f64, d[Key::angleZ] as f64);
         let f = self.face_scale;
         let (p, dy) = (&self.profile, &self.dynamics);
         // Where the chest would be with the head and the breath, and the body's push.
-        let residual = breath_residual(t);
+        let residual = breath_residual(t) * weight;
         let breath_y = if residual == 0.0 || dy.breath_motion <= 0.0 { 0.0 } else { -residual.clamp(-0.5, 0.5) * 1.2 * f * dy.breath_motion.clamp(0.0, 1.0) };
         let target = [(ax * 5.5 - az * 4.5) * f, -ay * 4.5 * f + breath_y];
         let excitation = d[Key::body] as f64 * 20.0 * f * dy.body_excitation.clamp(0.0, 1.0);

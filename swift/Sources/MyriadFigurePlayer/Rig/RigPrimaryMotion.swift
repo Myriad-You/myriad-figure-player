@@ -4,9 +4,10 @@ import Foundation
 public enum RigPrimaryMotion {
     public static func prepare(_ frame: inout RigSecondaryDeformation.Frame, driver e: RigDriver, time: Double,
                                shellActivation: Double, torsoRotation: RigTorso.Rotation,
-                               stylized: RigStylizedSample? = nil, stylizedHeadShare: Double = 1) {
+                               stylized: RigStylizedSample? = nil, stylizedHeadShare: Double = 1, breathWeight: Double = 1) {
         frame.expression = e.secondaryMotionInput
-        let breath = 0.5 + RigChestPhysics.breathResidual(time), breathHead = 0.5 + 0.5 * sin((time * .pi * 2) / 3.4 - 0.6)
+        // As much of the breath as `breathing` lets through (bodyFrames.ts `breathWeight`).
+        let breath = 0.5 + RigChestPhysics.breathResidual(time) * breathWeight, breathHead = 0.5 + 0.5 * sin((time * .pi * 2) / 3.4 - 0.6) * breathWeight
         // bodyFrames.ts:447 (9619330da): about 24° at a full directed tilt.
         let roll = RigBodyPose.headRoll(e.angleZ)
         frame.headAngleY = e.angleY; frame.headRoll = roll; frame.headRotationCosine = cos(roll); frame.headRotationSine = sin(roll)

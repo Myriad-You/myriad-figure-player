@@ -65,6 +65,9 @@ public struct RigDriver: Codable, Sendable {
     public var eyeScaleR: Double = 1
     public var mouthScale: Double = 1
     public var idle: Bool = true
+    /// driver.ts `breathing`: the stage's breath, one every 3.4 s. Off, her head and body ease to mid-breath and stay
+    /// there (one made with it off starts there), her chest holds, and `idle`, `talk` and `singing` lift nothing.
+    public var breathing: Bool = true
     public var blink: Bool = true
     public var rand: Bool = true
     public var thinking: Bool = false
@@ -91,6 +94,7 @@ public struct RigDriver: Codable, Sendable {
         rand = try c.decode(Bool.self,forKey: Name("rand")); thinking = try c.decode(Bool.self,forKey: Name("thinking"))
         singing = try c.decode(Bool.self,forKey: Name("singing")); talk = try c.decode(Bool.self,forKey: Name("talk"))
         mouse = try c.decode(Bool.self,forKey: Name("mouse")); phys = try c.decode(Bool.self,forKey: Name("phys"))
+        breathing = try c.decodeIfPresent(Bool.self,forKey: Name("breathing")) ?? true
     }
     public static var workbench: Self { var d = Self(); d.idle = false; d.rand = false; d.talk = false; return d }
     public enum Key: String, CaseIterable, Codable, Sendable {
@@ -224,7 +228,7 @@ public struct RigDriver: Codable, Sendable {
     }
     public static func sanitize(_ patch: [String: JSONValue]) -> [String: JSONValue] {
         var result: [String: JSONValue] = [:]
-        let flags: Set<String> = ["idle", "blink", "rand", "thinking", "singing", "talk", "mouse", "phys"]
+        let flags: Set<String> = ["idle", "breathing", "blink", "rand", "thinking", "singing", "talk", "mouse", "phys"]
         for (name,value) in patch {
             if flags.contains(name) { if case .bool = value { result[name] = value }; continue }
             let number: Double
@@ -246,6 +250,7 @@ public struct RigDriver: Codable, Sendable {
             if case .bool(let flag) = value {
                 switch name {
                 case "idle": idle = flag
+                case "breathing": breathing = flag
                 case "blink": blink = flag
                 case "rand": rand = flag
                 case "thinking": thinking = flag
@@ -260,6 +265,7 @@ public struct RigDriver: Codable, Sendable {
     }
     mutating func copyAutomation(from d: Self) {
         idle = d.idle
+        breathing = d.breathing
         blink = d.blink
         rand = d.rand
         thinking = d.thinking

@@ -139,6 +139,43 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(moved)
 }
 
+@Test @MainActor func notBreathingSheHoldsAtMidBreathAndEasesBackIn() throws {
+    // bodyFrames.ts `breathWeight`: a figure made with `breathing` off starts still at mid-breath; switched on, the breath
+    // eases in at 3 a second, and the head and body bob as much of it as has come through.
+    let asset = try RigPreviewAsset(playbackData: playback(sampleLayers), atlasData: png(width: 64, height: 64))
+    var scene = try RigSceneMotion(bindings: asset.prepareSceneBindings())
+    var driver = RigDriver(), time = 0.0
+    driver.breathing = false
+    for _ in 0..<40 {
+        time += 1.0 / 60
+        try scene.step(RigPhysicalMotion.Input(driver: driver, time: time), elapsed: 1.0 / 60)
+        #expect(scene.physics.breathWeight == 0)
+        #expect(scene.secondary.bodyBreathOffset == 1 && abs(scene.secondary.headBreathOffset - 0.8) < 1e-12)
+    }
+    driver.breathing = true
+    time += 1.0 / 60
+    try scene.step(RigPhysicalMotion.Input(driver: driver, time: time), elapsed: 1.0 / 60)
+    let w = try #require(scene.physics.breathWeight)
+    #expect(abs(w - (1 - exp(-3.0 / 60))) < 1e-12)
+    #expect(abs(scene.secondary.bodyBreathOffset - 2 * (0.5 + 0.5 * sin(time * .pi * 2 / 3.4) * w)) < 1e-12)
+    for _ in 0..<600 { time += 1.0 / 60; try scene.step(RigPhysicalMotion.Input(driver: driver, time: time), elapsed: 1.0 / 60) }
+    #expect(scene.physics.breathWeight == 1)
+    // A host steps her posture before her physics, with the weight that step comes to (the reference's same substep).
+    driver.breathing = false
+    let next = scene.physics.breath(after: driver, elapsed: 1.0 / 60)
+    time += 1.0 / 60; try scene.step(RigPhysicalMotion.Input(driver: driver, time: time), elapsed: 1.0 / 60)
+    #expect(scene.physics.breathWeight == next && abs(next - exp(-3.0 / 60)) < 1e-12)
+    for _ in 0..<600 { time += 1.0 / 60; try scene.step(RigPhysicalMotion.Input(driver: driver, time: time), elapsed: 1.0 / 60) }
+    #expect(scene.physics.breathWeight == 0)
+    // Set as any switch is: by a patch, and carried to the driver as followed.
+    var patched = RigDriver()
+    patched.apply(["breathing": .bool(false)])
+    #expect(!patched.breathing && RigDriver.sanitize(["breathing": .bool(false)])["breathing"] == .bool(false))
+    var followed = RigDriver()
+    followed.copyAutomation(from: patched)
+    #expect(!followed.breathing)
+}
+
 @Test @MainActor func herFrameIsDrawnIntoATexture() throws {
     guard let device = MTLCreateSystemDefaultDevice() else {
         // No GPU here: nothing to draw with. CI sets MYRIAD_REQUIRE_GPU so a runner without one fails instead.

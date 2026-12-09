@@ -172,6 +172,9 @@ pub struct StageFrame<'a> {
     pub idle: bool,
     /// Her posture breathes (idle, or speaking).
     pub breathing: bool,
+    /// She breathes at all (the driver's `breathing`): off, her head and body ease to mid-breath
+    /// and stay there, her chest holds, and `breathing` lifts nothing.
+    pub breath: bool,
 }
 
 /// Nothing of her body directed: each control at rest, its weight none.
@@ -198,6 +201,7 @@ impl<'a> StageFrame<'a> {
             sticker_mouth_share: 1.0,
             idle: true,
             breathing: true,
+            breath: true,
         }
     }
 }
@@ -222,6 +226,9 @@ pub struct Stage {
     /// How far her brows show through her hair, eased in time, and the clock it was last eased at.
     brows: (f64, Option<f64>),
     jaw: (f64, f64),
+    /// How much of her breath comes through (`breathWeight`): 1 while she breathes, easing to 0
+    /// (mid-breath) while she does not; none until her first frame, which takes it as it is.
+    breath: Option<f64>,
     mouths: Mouths,
     turn: HeadTurn,
     /// How far her head ball has come in since she appeared (`shellActivation`): it reaches 1 in 0.125 s.
@@ -332,6 +339,7 @@ impl Stage {
             rebound: IrisRebound::new(),
             brows: (0.0, None),
             jaw: (0.0, 0.0),
+            breath: None,
             mouths: Mouths { active: CLOSE, previous: None, since: f64::NEG_INFINITY },
             positions: Vec::new(),
         }
@@ -418,15 +426,17 @@ impl Stage {
         // Held for a picture, she is not idle (the Mac's `idle`): no breath lifts her, no breeze
         // stirs her hair.
         let idle = frame.idle;
-        self.posture.step(responded, t, elapsed, frame.breathing);
+        let breath = self.breathe(frame.breath, elapsed);
+        self.posture.step(responded, t, elapsed, frame.breathing, breath);
         let posture = self.posture.field(playback, d, (frame.authority[Key::bodyLift] as f64).clamp(0.0, 1.0), (frame.authority[Key::bodyPitch] as f64).clamp(0.0, 1.0));
         // Her chest moves after her head and body, and her top with it as she breathes.
-        let chest = self.chest.as_mut().map(|c| c.step(d, t, elapsed));
+        let chest = self.chest.as_mut().map(|c| c.step(d, t, elapsed, breath));
         let face_frame = FaceFrame {
             driver: d,
             mouth,
             jaw: self.jaw.0 as f32,
             t,
+            breath,
             turn: &self.turn,
             activation: self.activation,
             stickers: frame.stickers,
@@ -456,7 +466,7 @@ impl Stage {
         // head (`headTilt`).
         let supporting = self.body.as_ref().map(|b| b.supporting(sway));
         let face = &playback.anchors.face;
-        let mut chin = head_point(playback, d, t, [face.center().0, face.y1], 0.3, frame.head_offset);
+        let mut chin = head_point(playback, d, (t, breath), [face.center().0, face.y1], 0.3, frame.head_offset);
         chin[0] += torso::neck_offset(playback, self.activation as f64, yaw);
         let chin = supporting.as_ref().map_or([chin[0] as f64, chin[1] as f64], |pose| pose.chest.apply([chin[0] as f64, chin[1] as f64]));
         let tilt = head_roll(d[Key::angleZ]) as f64 + roll + supporting.as_ref().map_or(0.0, |pose| pose.chest.angle());
@@ -614,7 +624,7 @@ impl Stage {
             follow: self.modelled.follows(),
             worn: self.modelled.worn(),
             tints: self.figure.tints(&self.turn),
-            sticker: sticker(playback, d, t, frame.spinner, frame.head_offset).map(|mut s| {
+            sticker: sticker(playback, d, (t, breath), frame.spinner, frame.head_offset).map(|mut s| {
                 s.at[0] += torso::neck_offset(playback, self.activation as f64, yaw);
                 if let Some(body) = &self.body {
                     s.at = body.on_chest(s.at);
@@ -631,6 +641,29 @@ impl Stage {
         };
         self.drawn = Drawn { layers: pose.layers.clone(), bend: pose.bend, lift: posture, order: pose.order.clone() };
         pose
+    }
+}
+
+/// How fast her breath eases out and back in as she is set to breathe or not (per second), and
+/// where it counts as there (`BREATH_EASE_RATE`, `BREATH_SETTLED`).
+const BREATH_EASE_RATE: f64 = 3.0;
+const BREATH_SETTLED: f64 = 1e-4;
+
+impl Stage {
+    /// Her breath's weight after `dt` toward `on` (`stepPosture`): her first frame takes it as it
+    /// is, so she starts still when she starts not breathing.
+    fn breathe(&mut self, on: bool, dt: f64) -> f64 {
+        let wanted = if on { 1.0 } else { 0.0 };
+        let weight = match self.breath {
+            None => wanted,
+            Some(w) if w != wanted => {
+                let eased = w + (wanted - w) * (1.0 - (-BREATH_EASE_RATE * dt).exp());
+                if (eased - wanted).abs() < BREATH_SETTLED { wanted } else { eased }
+            }
+            Some(w) => w,
+        };
+        self.breath = Some(weight);
+        weight
     }
 }
 
@@ -705,14 +738,14 @@ fn jaw_goal(d: &Driver, emphasis: f32) -> f64 {
 
 /// The thinking sticker at its `amount`, just inside her face's upper corner on the far side
 /// and a little in front of it, so it turns and nods with her head (`RigThinkingSticker.sample`).
-fn sticker(playback: &Playback, d: &Driver, t: f64, amount: f32, head_offset: f32) -> Option<Sticker> {
+fn sticker(playback: &Playback, d: &Driver, t: (f64, f64), amount: f32, head_offset: f32) -> Option<Sticker> {
     if amount < 0.002 {
         return None;
     }
     let face = &playback.anchors.face;
     let width = face.x1 - face.x0;
     let at = head_point(playback, d, t, [face.x1 - width * 0.04, face.y0 + face.height() * 0.08], 0.3, head_offset);
-    Some(Sticker { at, size: width * 0.155, amount, phase: ((t * std::f64::consts::PI * 1.5) % std::f64::consts::TAU) as f32 })
+    Some(Sticker { at, size: width * 0.155, amount, phase: ((t.0 * std::f64::consts::PI * 1.5) % std::f64::consts::TAU) as f32 })
 }
 
 /// The layers in the order to draw them: her neck's over her open top, then her freer leg's over

@@ -7,7 +7,6 @@
 //! `RigLayerTransform`, `RigSecondaryDeformation`, `RigNeckFollow`); each step cites its source.
 
 use std::collections::HashMap;
-use std::f64::consts::TAU;
 
 use crate::chest::ChestFrame;
 use crate::driver::{Driver, Key};
@@ -656,10 +655,11 @@ impl Figure {
 }
 
 /// Her breath, as the head and body bob with it (`RigPrimaryMotion` 9–13), in pixels before the
-/// face scale: `(body, head)`.
-pub fn breath(t: f64) -> (f32, f32) {
-    let phase = TAU * t / 3.4;
-    ((2.0 * (0.5 + 0.5 * phase.sin())) as f32, (1.6 * (0.5 + 0.5 * (phase - 0.6).sin())) as f32)
+/// face scale: `(body, head)`; `weight` of its swing about mid-breath (`breathWeight`).
+pub fn breath(t: f64, weight: f64) -> (f32, f32) {
+    let body = 0.5 + crate::chest::breath_residual(t) * weight;
+    let head = 0.5 + 0.5 * ((t * std::f64::consts::PI * 2.0) / 3.4 - 0.6).sin() * weight;
+    ((body * 2.0) as f32, (head * 1.6) as f32)
 }
 
 /// How far a crying eye's tears have drifted and run (`RigCryMotion.tears`), in canvas pixels.
@@ -694,7 +694,7 @@ pub fn angle_z_for_roll(radians: f32) -> f32 {
 /// Where a point `depth` in front of the face plane goes as her head moves, before the body's
 /// roll and breath (`RigHeadWorldPose.project`): rolled about the neck, carried flat with the
 /// head and lifted by its breath.
-pub fn head_point(playback: &Playback, d: &Driver, t: f64, p: [f32; 2], depth: f32, head_offset: f32) -> [f32; 2] {
+pub fn head_point(playback: &Playback, d: &Driver, (t, weight): (f64, f64), p: [f32; 2], depth: f32, head_offset: f32) -> [f32; 2] {
     let a = &playback.anchors;
     let f = a.face_scale;
     let neck = [a.neck_pivot.x, a.neck_pivot.y];
@@ -703,7 +703,7 @@ pub fn head_point(playback: &Playback, d: &Driver, t: f64, p: [f32; 2], depth: f
     let p = rotate(p, neck, head_roll(d[Key::angleZ]));
     [
         p[0] + f * (ax * (14.0 + 40.0 * depth) + ax * (neck[1] - p[1]) * 0.028),
-        p[1] + f * (-ay * (9.0 + 30.0 * depth) - ay * depth * (p[1] - face_cy) * 0.05) - breath(t).1 * f + head_offset * f,
+        p[1] + f * (-ay * (9.0 + 30.0 * depth) - ay * depth * (p[1] - face_cy) * 0.05) - breath(t, weight).1 * f + head_offset * f,
     ]
 }
 
@@ -729,6 +729,8 @@ pub struct FaceFrame<'a> {
     pub jaw: f32,
     /// Seconds on her clock.
     pub t: f64,
+    /// How much of her breath comes through, 0 (held at mid-breath) to 1 (`breathWeight`).
+    pub breath: f64,
     /// The head ball, turned for this frame.
     pub turn: &'a HeadTurn,
     /// How far the ball has come in since she appeared, 0 to 1.
@@ -789,7 +791,7 @@ impl Figure {
         let d = frame.driver;
         let f = a.face_scale;
         let jaw_drop = frame.jaw * self.jaw_travel;
-        let (body_breath, head_breath) = breath(frame.t);
+        let (body_breath, head_breath) = breath(frame.t, frame.breath);
         let theta = head_roll(d[Key::angleZ]);
         let (ax, ay) = (d[Key::angleX], d[Key::angleY]);
         let neck = [a.neck_pivot.x, a.neck_pivot.y];
