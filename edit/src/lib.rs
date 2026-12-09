@@ -9,6 +9,7 @@
 
 mod added;
 mod atlas;
+mod extract;
 mod recolor;
 mod record;
 
@@ -20,6 +21,7 @@ use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 
 pub use added::MAX_LAYERS;
+pub use extract::{Extracted, extract};
 pub use record::{ADDED_ROLES, Basis, EditRecord, MotionKind, PartMotion, RECORD_VERSION, Step, piece_class};
 
 /// The roles a record may change: what is worn or held, not the body. `handwear` is the arm and hand itself.

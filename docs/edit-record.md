@@ -238,7 +238,7 @@ cleared. When there is no such place, the atlas grows: 8 pixels and the image's 
 if it is wider), the image at its left edge below everything. Every layer's cut is written for the new size: each share
 is `round(share × old) / new` (in pixels of the old edge, rounded, divided by the new edge, in double precision), so
 each cut names the same pixels as before. The atlas grows only when every cut lies on whole pixels (each share times
-its edge within 1e-6 of a whole number; docs/format.md §7 asks writers for that): a cut between pixels could round to
+its edge within 1e-3 of a whole number; docs/format.md §7 asks writers for that): a cut between pixels could round to
 other pixels at the new size, so an atlas holding one has no room (`atlas-full`). The rig manifest's parts' texture
 coordinates (those of `textures[0]`) are written as `(uv × old) / new`, and `textures[0]`'s `width` and `height`, where
 it gives them, as the new size. A share or coordinate of 0 is left as written. A cover over four (docs/format.md §5.12)
@@ -316,6 +316,32 @@ joint the skeleton does not list is listed, with `score` 1; a package without a 
 `{ "model": "edit-record", "joints": { … } }`. The atlas is not changed. Skipped (`target-missing`) when the playback
 has no `anchors` record, or its `skeleton`, its `joints` or the joint is there but not a record. Other points the format keeps are not joints
 of this step: the anchors (`neckPivot`, `bodyPivot`, …) and a gesture arm's own model (`armVariant.model.rest`).
+
+### 4.8 Taking a piece out of a package
+
+Not a step: `myriad_figure_edit::extract(manifest, atlas, target)` reads a package and changes nothing. It gives what an
+`add` step needs to put the same piece on another figure (an editor's "take it from another outfit"), or `None` when no
+layer is `target` (§2: a piece, a coarse class, a layer):
+
+| Field | What |
+|---|---|
+| `png`, `image` | the picture, and its hash (§1), for the image store and `add`'s `image` |
+| `x`, `y` | its top-left corner on the canvas, whole pixels: `add`'s `x`, `y` |
+| `role` | the role of the target's first layer. `add` makes pieces of `headwear`, `earwear`, `neckwear`, `objects`; the caller names a piece of another role as one of those (a brooch from a blouse as `objects:…`). |
+| `motion` | the first moving part drawn in one of its layers, as `motion` gives it (§4.4); `None` without one |
+| `mount` | its first layer's `mount`, else its table entry's `host` (version 9 on); `None` without either |
+| `label` | its table entry's `label` (version 9 on) |
+
+The picture covers the whole canvas pixels the target's layers' rectangles cover (each rectangle's left and top
+rounded down, right and bottom up). Each layer is drawn in the package's order as the player stretches its cut
+(whole pixels, as `recolor` takes it) over its rectangle: canvas pixel (i, j) takes the cut pixel under its middle,
+nearest; each over the ones before with straight alpha (`α = a + b(1 − a)`, colour `(c·a + d·b(1 − a)) / α`, each
+channel rounded to the nearest level, in double precision). A layer drawn 1:1 on whole pixels gives back its cut's
+pixels exactly. It is written as the crate writes every PNG (§5), so the same pixels make the same bytes and the same
+hash. A target larger than 8192 a side is an error.
+
+A piece taken out of another figure was drawn for that figure's canvas: the caller places it (`x`, `y`) and stacks
+it on the new one, under a new id when the new one has that piece already.
 
 ## 5. What the result is
 

@@ -168,8 +168,9 @@ fn rescale(object: &mut Map<String, Value>, key: &str, old: u32, new: u32) {
     }
 }
 
-/// How far a cut's share may lie from a whole pixel and still be taken for it.
-const WHOLE: f64 = 1e-6;
+/// How far a cut may lie from a whole pixel, in pixels, and still be taken for one: past what a share kept to six
+/// places or in single precision loses, well short of a cut truly between pixels.
+const WHOLE: f64 = 1e-3;
 
 /// Whether a layer's cut lies on whole pixels of an atlas of `edges` (docs/format.md §7: writers place them so).
 fn on_whole_pixels(layer: &Value, [width, height]: [u32; 2]) -> bool {

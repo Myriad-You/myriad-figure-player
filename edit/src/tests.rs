@@ -1020,3 +1020,54 @@ fn a_new_piece_s_mount_pairs_with_its_class_in_assign_as_in_add() {
     let record = serde_json::from_value::<EditRecord>(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] })).unwrap();
     assert!(matches!(apply_with_images(&manifest, &atlas, &record, BASE, &images()), Err(EditError::Record(_))));
 }
+
+#[test]
+fn a_piece_taken_out_of_a_package_is_what_an_addition_takes() {
+    let (manifest, atlas) = package();
+    let taken = extract(&manifest, &atlas, "earwear:birdcage@l").unwrap().unwrap();
+    assert_eq!((taken.x, taken.y, taken.role.as_str()), (124.0, 124.0, "earwear"));
+    assert_eq!(taken.image, image_id(&taken.png));
+    let picture = atlas::read(&taken.png).unwrap();
+    assert_eq!((picture.width, picture.height), (8, 8));
+    assert_eq!(pixel(&picture, 3, 3), [180, 180, 190, 255], "a 1:1 layer gives back its cut's pixels");
+    let motion = taken.motion.clone().unwrap();
+    assert_eq!((motion.motion, motion.anchor), (MotionKind::Dangle, [128.0, 124.0]));
+    assert_eq!((taken.mount, taken.label), (None, None));
+    assert!(extract(&manifest, &atlas, "nothing").unwrap().is_none());
+    // Fed to `add` on the same package under another id, it makes a piece of the same pixels.
+    let mut store = images();
+    store.insert(taken.image.clone(), taken.png.clone());
+    let steps = json!([
+        { "op": "remove", "target": "topwear:bow" },
+        { "op": "add", "target": "earwear:birdcage-b@l", "label": "鸟笼", "image": taken.image, "x": taken.x, "y": taken.y, "mount": "front-hair", "above": "earwear:birdcage@l",
+          "motion": serde_json::to_value(&motion).unwrap() }
+    ]);
+    let edited = apply_with_images(&manifest, &atlas, &record(steps), BASE, &store).unwrap();
+    assert_eq!(edited.outcomes, [Outcome::Done; 2]);
+    let again = extract(&edited.manifest, edited.atlas.as_deref().unwrap(), "earwear:birdcage-b@l").unwrap().unwrap();
+    assert_eq!((again.png, again.x, again.y, again.mount.as_deref()), (taken.png, 124.0, 124.0, Some("front-hair")));
+}
+
+#[test]
+fn a_piece_of_several_layers_is_drawn_together_at_their_scales() {
+    // The bow as two layers: its own, and a second drawn twice its cut's size half over it, from (156, 100).
+    let two = |manifest: &mut Value| {
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        let mut knot = layers[1].clone();
+        knot["name"] = json!("topwear:bow.knot");
+        knot["piece"] = json!("topwear:bow");
+        knot["x"] = json!(156);
+        knot["w"] = json!(32);
+        knot["h"] = json!(32);
+        layers.push(knot);
+    };
+    let (manifest, atlas) = package();
+    let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
+    two(&mut manifest);
+    let taken = extract(&serde_json::to_vec(&manifest).unwrap(), &atlas, "topwear:bow").unwrap().unwrap();
+    let picture = atlas::read(&taken.png).unwrap();
+    assert_eq!((taken.x, taken.y, picture.width, picture.height), (152.0, 100.0, 36, 32));
+    assert_eq!(pixel(&picture, 1, 4), [200, 30, 40, 255], "the bow where the knot is not");
+    assert_eq!(pixel(&picture, 6, 4), [30, 60, 160, 255], "the knot over it");
+    assert_eq!(pixel(&picture, 2, 20)[3], 0, "clear where neither is");
+}
