@@ -32,3 +32,12 @@ test('a mount is read only on what the player carries rigid, and only as the for
     assert.equal(layerMount({ role: 'headwear', mount }), null, String(mount))
   assert.ok(layerMount({ role: 'headwear', mount: 'headwear:clip-b@l' }))
 })
+
+test('a piece of every class of version 9 may be mounted on: glasses, skin, a glove', () => {
+  for (const mount of ['eyewear:glasses', 'eyewear', 'skin', 'skin:neckline', 'handwear', 'handwear:glove@l'])
+    assert.ok(layerMount({ role: 'objects', mount }), mount)
+  assert.ok(layerMount({ role: 'objects', mount: 'eyewear:glasses' })!.holds(at('eyewear', 'eyewear:glasses.lens')))
+  assert.ok(layerMount({ role: 'objects', mount: 'skin' })!.holds(at('topwear', 'skin')))
+  for (const mount of ['hair:lock', 'skin:neck-2', 'Eyewear:glasses'])
+    assert.equal(layerMount({ role: 'objects', mount }), null, mount)
+})

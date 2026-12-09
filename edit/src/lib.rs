@@ -20,9 +20,9 @@ use serde::Serialize;
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 
-pub use added::MAX_LAYERS;
+pub use added::{MAX_LAYERS, MAX_PIECES};
 pub use extract::{Extracted, extract};
-pub use record::{ADDED_ROLES, Basis, EditRecord, MotionKind, PartMotion, RECORD_VERSION, Step, mount_fits, piece_class};
+pub use record::{ADDED_ROLES, Basis, EditRecord, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, mount_fits, piece_class};
 
 /// The roles a record may change: what is worn or held, not the body. `handwear` is the arm and hand itself.
 pub const EDITABLE_ROLES: [&str; 8] =
@@ -98,6 +98,8 @@ pub enum Skip {
     TooManyLayers,
     /// The mask covers none of the layer's pixels (`assign`).
     MaskEmpty,
+    /// A new piece would pass the most the piece table lists (`MAX_PIECES`; playback version 9 on).
+    TooManyPieces,
 }
 
 /// Where a host keeps the images a record names (`add`'s `image`, `assign`'s `mask`): by content, the SHA-256 of the
@@ -353,8 +355,28 @@ fn remove(playback: &mut Map<String, Value>, target: &str) -> Outcome {
 }
 
 fn cut_of(layer: &Value, width: u32, height: u32) -> Option<[u32; 4]> {
-    let share = |key: &str| layer.get("atlas")?.get(key)?.as_f64();
+    rect_cut(layer.get("atlas")?, width, height)
+}
+
+/// The atlas pixels a cut's shares (a layer's `atlas`, a mask) cover.
+fn rect_cut(rect: &Value, width: u32, height: u32) -> Option<[u32; 4]> {
+    let share = |key: &str| rect.get(key)?.as_f64();
     Some(atlas::cut([share("x")?, share("y")?, share("w")?, share("h")?], width, height))
+}
+
+/// Every mask a version 9 playback holds (docs/format.md §5.14.4): the layers' `pieceRegions` and the pieces'
+/// `accents`. Each is a cut of the atlas of its own, which no layer's cut nor other mask lies over.
+fn masks(playback: &Map<String, Value>) -> Vec<&Value> {
+    if !has_pieces(playback) {
+        return Vec::new();
+    }
+    let regions = layers(playback).iter().flat_map(|layer| list(layer.get("pieceRegions")));
+    let accents = list(playback.get("pieces").and_then(|table| table.get("pieces"))).into_iter().flat_map(|piece| list(piece.get("accents")));
+    regions.chain(accents).filter_map(|holder| holder.get("mask")).collect()
+}
+
+fn list(value: Option<&Value>) -> Vec<&Value> {
+    value.and_then(Value::as_array).map(|items| items.iter().collect()).unwrap_or_default()
 }
 
 fn recolor(
