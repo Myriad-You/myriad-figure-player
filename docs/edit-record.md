@@ -40,10 +40,26 @@ is not applied in part.
     { "op": "recolor", "target": "topwear:bow", "hue": 120, "saturation": 0, "lightness": -10 },
     { "op": "order", "target": "headwear:clip-star", "above": "front-hair" },
     { "op": "motion", "target": "neckwear:choker", "motion": null },
-    { "op": "add", "target": "headwear:clip-star@l", "label": "星星发夹", "image": "41f970ac…", "x": 412, "y": 160,
-      "mount": "front-hair", "above": "front-hair" },
-    { "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear", "mask": "0c9a7966…",
-      "x": 380, "y": 520, "mount": "torso" },
+    {
+      "op": "add",
+      "target": "headwear:clip-star@l",
+      "label": "星星发夹",
+      "image": "41f970ac…",
+      "x": 412,
+      "y": 160,
+      "mount": "front-hair",
+      "above": "front-hair"
+    },
+    {
+      "op": "assign",
+      "target": "objects:brooch",
+      "label": "胸针",
+      "from": "topwear",
+      "mask": "0c9a7966…",
+      "x": 380,
+      "y": 520,
+      "mount": "torso"
+    },
     { "op": "joint", "target": "elbowL", "x": 212.5, "y": 640 }
   ]
 }
@@ -200,10 +216,17 @@ package without `partProfile` gets one with `source: "none"`.
 A new piece from an image: an accessory the user drew, or one a generator made for them.
 
 ```json
-{ "op": "add", "target": "headwear:clip-star@l", "label": "星星发夹",
+{
+  "op": "add",
+  "target": "headwear:clip-star@l",
+  "label": "星星发夹",
   "image": "41f970ac5832ceaf7d8bb53c2c41d381ccaaa71b9a995058bd68c7576ef089c5",
-  "x": 412, "y": 160, "mount": "front-hair", "above": "front-hair",
-  "motion": { "motion": "dangle", "anchor": [418, 160], "bone": "head", "material": "metal", "stiffness": 0.6, "weight": 0.4 } }
+  "x": 412,
+  "y": 160,
+  "mount": "front-hair",
+  "above": "front-hair",
+  "motion": { "motion": "dangle", "anchor": [418, 160], "bone": "head", "material": "metal", "stiffness": 0.6, "weight": 0.4 }
+}
 ```
 
 | Field | Rule |
@@ -254,9 +277,22 @@ The ownership brush: pixels the import gave the wrong layer (a brooch left in th
 into a layer of their own.
 
 ```json
-{ "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear",
-  "mask": "0c9a7966f390d8c109755e02ee81ac260221f4525773e2fe952dd91f7b52f9f6", "x": 380, "y": 520, "mount": "torso" }
-{ "op": "assign", "target": "topwear:bow", "from": "topwear", "mask": "…", "x": 380, "y": 520 }
+{
+  "op": "assign",
+  "target": "objects:brooch",
+  "label": "胸针",
+  "from": "topwear",
+  "mask": "0c9a7966f390d8c109755e02ee81ac260221f4525773e2fe952dd91f7b52f9f6",
+  "x": 380,
+  "y": 520,
+  "mount": "torso"
+}
+```
+
+Into a piece the package has:
+
+```json
+{ "op": "assign", "target": "topwear:bow", "from": "topwear", "mask": "0c9a7966…", "x": 380, "y": 520 }
 ```
 
 | Field | Rule |
