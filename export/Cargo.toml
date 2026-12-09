@@ -1,0 +1,21 @@
+[package]
+name = "myriad-figure-export"
+version = "0.1.0"
+description = "Writes a Myriad figure package out for a game engine: the package, its driver's parameters, sequence frames and the player's license, as a folder or a zip."
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/Myriad-You/myriad-figure-player"
+publish = false
+
+[[bin]]
+name = "myriad-figure-export"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+png = "0.18"

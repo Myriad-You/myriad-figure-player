@@ -2071,6 +2071,7 @@ fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
     // only among the fields that keep their name, so a version 1 key equal to another field's name cannot mismatch.
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
     let numbers = manifest["numbers"].as_array().unwrap();
+    let mut matched = std::collections::HashSet::new();
     for key in driver::Key::ALL {
         let name = format!("{key:?}");
         let field = numbers
@@ -2081,5 +2082,8 @@ fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
         let read = |what: &str| field[what].as_f64().unwrap() as f32;
         assert_eq!(key.rest(), read("rest"), "{name} rest");
         assert_eq!(key.range(), (read("min"), read("max")), "{name} range");
+        matched.insert(field["name"].as_str().unwrap());
     }
+    // And the other way: every number in it is one key here, so it is the whole list (docs/engine-export.md §3).
+    assert_eq!(matched.len(), numbers.len(), "docs/driver.json has numbers this player has no key for");
 }

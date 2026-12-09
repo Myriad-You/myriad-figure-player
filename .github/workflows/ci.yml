@@ -60,6 +60,21 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --release
 
+  # The game-engine bundle writer (export/): what every host exports a figure for an engine with.
+  export:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: export
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --release
+
   # The Swift/Metal player (swift/; its Package.swift is at the root so apps can depend on it by URL).
   swift:
     runs-on: macos-26
