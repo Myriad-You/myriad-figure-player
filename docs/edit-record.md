@@ -69,12 +69,15 @@ refuses it (`EditError::Basis`); the host does not replay it.
 **Versions.** A renamed or removed step or field, or a step whose meaning changes, raises `recordVersion`. A program
 refuses a version it does not know. A new kind of step does not raise it: a program that does not know the step
 refuses the whole record already (an unknown `op` is not well formed), and every record written before it means what it
-meant. `add`, `assign` and `joint` came after the first four steps, in version 1.
+meant. `add`, `assign` and `joint` came after the first four steps, in version 1. A host keeps a record its program
+cannot read, as it keeps any other (it may have been made by a newer program): it does not apply it, and it does not
+throw it away.
 
 **Images.** A record never holds an image. `add` and `assign` name theirs by content: `image` and `mask` are the
 SHA-256 of the PNG file's bytes, 64 lowercase hex digits. The host keeps the images (an image store) and supplies them
 beside the record when it applies it (`apply_with_images(manifest, atlas, record, base, &images)`, where `images` is
-any `Images`: a `HashMap` or `BTreeMap` from hash to bytes, or the host's own store; `image_id(bytes)` names an image,
+any `Images`: a `HashMap` or `BTreeMap` from hash to bytes, or the host's own store, which may lend the bytes or
+fetch them when asked (`fn png(&self, hash) -> Option<Cow<[u8]>>`); `image_id(bytes)` names an image,
 `EditRecord::images()` lists the ones a record needs). The store is kept with the record: a record is applied again
 whenever the figure is built again (above), so an image is kept as long as a record names it. An image that is not
 supplied, whose bytes are not the ones its hash names, or that is not an 8-bit RGBA PNG, not interlaced, at most 8192
@@ -117,14 +120,14 @@ Each step ends `done` or `skipped` with a reason:
 
 | Reason | When |
 |---|---|
-| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it. |
-| `not-editable` | A layer of the target is not worn or held. |
-| `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`). |
-| `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`). |
+| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it. For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list. |
+| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6). |
+| `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`). |
+| `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`. |
 | `would-empty` | Removing it would leave no layers. |
-| `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`). |
+| `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`, `add`, `assign`). |
 | `too-many-parts` | A new moving part would make more than 64 (`motion`, `add`; docs/format.md §5.10). |
-| `exists` | The piece a step would make is there already (`add`, `assign` with a `label`). |
+| `exists` | The piece a step would make is there already (`add`, `assign` with a `label`), or the piece joined has every name `assign` gives a layer of it. |
 | `mount-missing` | Nothing in the package is what the new piece is mounted on (`add`, `assign`). |
 | `atlas-full` | The atlas has no room for the new pixels and cannot grow to hold them within 8192 a side, or the cuts would cover it more than four times over (`add`, `assign`; docs/format.md §5.12). |
 | `too-many-layers` | A new layer would make more than 128 (`add`, `assign`; docs/format.md §5.3). |
@@ -232,9 +235,14 @@ and then by columns from the left, at least 8 pixels (docs/format.md §7's gutte
 rectangle the rig manifest's parts (`parts[].vertices[].uv`, those of `textures[0]`) draw from. The places tried are
 the atlas's edge and 8 pixels past each such rectangle's right or bottom edge. The 8 pixels about the new cut are
 cleared. When there is no such place, the atlas grows: 8 pixels and the image's height taller (and as wide as the image,
-if it is wider), the image at its left edge below everything; every layer's cut, the parts' texture coordinates and
-`textures[0]`'s `width` and `height` are written for the new size, each cut the same pixels as before. A cut written
-again is `share × old / new` in double precision; a share of 0 is left as written.
+if it is wider), the image at its left edge below everything. Every layer's cut is written for the new size: each share
+is `round(share × old) / new` (in pixels of the old edge, rounded, divided by the new edge, in double precision), so
+each cut names the same pixels as before. The atlas grows only when every cut lies on whole pixels (each share times
+its edge within 1e-6 of a whole number; docs/format.md §7 asks writers for that): a cut between pixels could round to
+other pixels at the new size, so an atlas holding one has no room (`atlas-full`). The rig manifest's parts' texture
+coordinates (those of `textures[0]`) are written as `(uv × old) / new`, and `textures[0]`'s `width` and `height`, where
+it gives them, as the new size. A share or coordinate of 0 is left as written. A cover over four (docs/format.md §5.12)
+is no room either, whether the image would fit or the atlas would grow.
 
 Skipped: `exists` (a layer is the target, or the table lists it), `reference-missing`, `mount-missing` (no layer is
 the mount: a body part's role, of its side or of none; a piece's layers as §2), `too-many-layers`, `too-many-parts`
@@ -278,8 +286,11 @@ The new layer is stacked directly over the source, so at rest the figure looks a
   `group` the class's, else (`objects`) the mount's, else the source's; `side` by the id; `phys`, `fade` `null`;
   `mount` when given; `piece` and a table entry (`source: "human"`, `follow: "host"` when mounted) from version 9;
 - for a piece the package has: a layer of that piece named `<target>.brush` (then `.brush-b`, … `.brush-z`), with the
-  `role`, `depth`, `group`, `phys`, `fade`, `side`, `mount` and `piece` of the piece's first layer, so it moves as the
-  piece does.
+  `role`, `depth`, `group`, `phys`, `fade`, `side`, `mount` and `piece` of the piece's first layer, so it is drawn and
+  turned as the piece is. It takes none of the piece's moving parts (`partProfile` names parts by layer): of a piece that
+  swings or dangles on its own, the moved pixels stay with what the piece is worn on while the rest of it swings.
+
+A new piece's table entry has `kind` `accessory` for the classes `add` makes, `garment` for the others.
 
 **What is left under them.** Nothing is painted into the hole: the source keeps no pixels where the moved ones were,
 and at rest the new layer covers it exactly. Where the new layer then moves differently from the source (its own
@@ -302,7 +313,8 @@ Puts a joint of the skeleton found on the portrait (`anchors.skeleton.joints`, d
 coordinates. `target` is one of the 23 joint names: `nose`, and `eye`, `ear`, `shoulder`, `elbow`, `wrist`, `hip`,
 `knee`, `ankle`, `bigToe`, `smallToe`, `heel` each with `L` or `R` (the side of the picture). Its `score` is kept. A
 joint the skeleton does not list is listed, with `score` 1; a package without a skeleton gets one,
-`{ "model": "edit-record", "joints": { … } }`. The atlas is not changed. Other points the format keeps are not joints
+`{ "model": "edit-record", "joints": { … } }`. The atlas is not changed. Skipped (`target-missing`) when the playback
+has no `anchors` record, or its `skeleton`, its `joints` or the joint is there but not a record. Other points the format keeps are not joints
 of this step: the anchors (`neckPivot`, `bodyPivot`, …) and a gesture arm's own model (`armVariant.model.rest`).
 
 ## 5. What the result is

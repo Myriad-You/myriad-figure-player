@@ -3,14 +3,16 @@
 //! makes the same bytes wherever it runs.
 //!
 //! It changes the playback (`anime25dPlayback` in the manifest) and the atlas's pixels in place; it does not move cuts
-//! in the atlas, so the rest of the manifest (its parts' texture coordinates included) stays true and is kept as it
-//! was. Naming the result (the package id) is the host's.
+//! in the atlas, so the rest of the manifest stays true and is kept as it was, but for an atlas grown to hold a new
+//! piece (docs/edit-record.md §4.5): then the manifest's record of its size and its parts' texture coordinates are
+//! written for the new size. Naming the result (the package id) is the host's.
 
 mod added;
 mod atlas;
 mod recolor;
 mod record;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
@@ -98,21 +100,28 @@ pub enum Skip {
 
 /// Where a host keeps the images a record names (`add`'s `image`, `assign`'s `mask`): by content, the SHA-256 of the
 /// PNG's bytes as 64 lowercase hex digits (`image_id`). A record never holds an image itself; it is applied with the
-/// images beside it (`apply_with_images`), and `EditRecord::images` lists the ones it needs.
+/// images beside it (`apply_with_images`), and `EditRecord::images` lists the ones it needs. A store may hold the
+/// bytes (a map) or fetch them when asked (from disk, a database).
 pub trait Images {
     /// The PNG whose SHA-256 is `hash`, if the host has it.
-    fn png(&self, hash: &str) -> Option<&[u8]>;
+    fn png(&self, hash: &str) -> Option<Cow<'_, [u8]>>;
+}
+
+impl<T: Images + ?Sized> Images for &T {
+    fn png(&self, hash: &str) -> Option<Cow<'_, [u8]>> {
+        (**self).png(hash)
+    }
 }
 
 impl<S: std::hash::BuildHasher> Images for HashMap<String, Vec<u8>, S> {
-    fn png(&self, hash: &str) -> Option<&[u8]> {
-        self.get(hash).map(Vec::as_slice)
+    fn png(&self, hash: &str) -> Option<Cow<'_, [u8]>> {
+        self.get(hash).map(|bytes| Cow::Borrowed(bytes.as_slice()))
     }
 }
 
 impl Images for BTreeMap<String, Vec<u8>> {
-    fn png(&self, hash: &str) -> Option<&[u8]> {
-        self.get(hash).map(Vec::as_slice)
+    fn png(&self, hash: &str) -> Option<Cow<'_, [u8]>> {
+        self.get(hash).map(|bytes| Cow::Borrowed(bytes.as_slice()))
     }
 }
 
@@ -120,7 +129,7 @@ impl Images for BTreeMap<String, Vec<u8>> {
 pub struct NoImages;
 
 impl Images for NoImages {
-    fn png(&self, _: &str) -> Option<&[u8]> {
+    fn png(&self, _: &str) -> Option<Cow<'_, [u8]>> {
         None
     }
 }
@@ -189,7 +198,7 @@ pub fn apply_with_images(
             Step::Remove { target } => remove(playback, target),
             Step::Recolor { target, hue, saturation, lightness } => {
                 let by = recolor::Shift { hue: *hue, saturation: *saturation, lightness: *lightness };
-                let outcome = recolor(playback, target, by, &mut work.pixels, atlas)?;
+                let outcome = recolor(playback, target, by, &mut work)?;
                 work.touched |= outcome == Outcome::Done;
                 outcome
             }
@@ -350,17 +359,13 @@ fn recolor(
     playback: &mut Map<String, Value>,
     target: &str,
     by: recolor::Shift,
-    pixels: &mut Option<atlas::Atlas>,
-    png: &[u8],
+    work: &mut added::Work,
 ) -> Result<Outcome, EditError> {
     let found = match editable(playback, target) {
         Ok(found) => found,
         Err(skip) => return Ok(Outcome::Skipped(skip)),
     };
-    if pixels.is_none() {
-        *pixels = Some(atlas::read(png).map_err(EditError::Atlas)?);
-    }
-    let image = pixels.as_mut().expect("read above");
+    let image = work.atlas()?;
     let (width, height) = (image.width, image.height);
     let all = layers(playback);
     let cut = |index: usize| cut_of(&all[index], width, height).ok_or_else(|| EditError::Manifest(format!("layer {index} has no atlas cut")));

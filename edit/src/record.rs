@@ -212,8 +212,14 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
                             return Err(at("a new piece's id is <class>:<slug>, not a coarse class".into()));
                         }
                         text(label, "label", 64).map_err(at)?;
-                        if mount.as_deref().is_some_and(|mount| Mount::read(mount).is_none()) {
-                            return Err(at("mount must be a body part or a piece id".into()));
+                        if let Some(mount) = mount {
+                            let mount = Mount::read(mount).ok_or_else(|| at("mount must be a body part or a piece id".into()))?;
+                            let class = piece_class(target).unwrap_or("");
+                            if let (Some(fixed), Some(on)) = (role_group(class), mount.group())
+                                && fixed != on
+                            {
+                                return Err(at(format!("a {class} is worn on the {fixed}, not on {}", mount.name())));
+                            }
                         }
                     }
                     (None, Some(_)) => return Err(at("mount is for a new piece (with a label)".into())),

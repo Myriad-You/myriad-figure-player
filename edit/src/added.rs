@@ -38,7 +38,8 @@ impl<'a> Work<'a> {
         Work { png, images, pixels: None, touched: false, reserved, original: None }
     }
 
-    fn atlas(&mut self) -> Result<&mut atlas::Atlas, EditError> {
+    /// The atlas's pixels as the steps have left them, read from the package's PNG the first time.
+    pub(crate) fn atlas(&mut self) -> Result<&mut atlas::Atlas, EditError> {
         if self.pixels.is_none() {
             let read = atlas::read(self.png).map_err(EditError::Atlas)?;
             self.original = Some([read.width, read.height]);
@@ -50,10 +51,10 @@ impl<'a> Work<'a> {
     /// The image the store holds under `hash`, checked to be that image.
     fn image(&self, hash: &str) -> Result<atlas::Atlas, EditError> {
         let bytes = self.images.png(hash).ok_or_else(|| EditError::Image(format!("{hash} was not supplied")))?;
-        if image_id(bytes) != hash {
+        if image_id(&bytes) != hash {
             return Err(EditError::Image(format!("the bytes supplied as {hash} are another image")));
         }
-        let image = atlas::read(bytes).map_err(|error| EditError::Image(format!("{hash}: {error}")))?;
+        let image = atlas::read(&bytes).map_err(|error| EditError::Image(format!("{hash}: {error}")))?;
         if image.width > MAX_ATLAS_EDGE || image.height > MAX_ATLAS_EDGE {
             return Err(EditError::Image(format!("{hash} is larger than 8192 a side")));
         }
@@ -89,6 +90,10 @@ impl<'a> Work<'a> {
                 // Below everything, the atlas as wide as it was or as the cut.
                 let grown = [image.width.max(size[0]), image.height + atlas::GUTTER + size[1]];
                 if grown[0] > MAX_ATLAS_EDGE || grown[1] > MAX_ATLAS_EDGE {
+                    return Ok(None);
+                }
+                // Written again for a new size, a cut between pixels could round to other pixels than it did.
+                if !layers(playback).iter().all(|layer| on_whole_pixels(layer, [image.width, image.height])) {
                     return Ok(None);
                 }
                 Room { corner: [0, image.height + atlas::GUTTER], atlas: grown }
@@ -130,18 +135,20 @@ impl<'a> Work<'a> {
         if [width, height] == [image.width, image.height] {
             return;
         }
-        let scale = [f64::from(width) / f64::from(image.width), f64::from(height) / f64::from(image.height)];
         let texture = manifest.get("textures").and_then(|textures| textures.get(0)).and_then(|texture| field(texture, "id")).map(str::to_owned);
         if let Some(texture) = manifest.get_mut("textures").and_then(|textures| textures.get_mut(0)).and_then(Value::as_object_mut) {
-            texture.insert("width".into(), json!(image.width));
-            texture.insert("height".into(), json!(image.height));
+            for (key, edge) in [("width", image.width), ("height", image.height)] {
+                if texture.contains_key(key) {
+                    texture.insert(key.into(), json!(edge));
+                }
+            }
         }
         let Some(parts) = manifest.get_mut("parts").and_then(Value::as_array_mut) else { return };
         for part in parts.iter_mut().filter(|part| texture.is_some() && field(part, "textureId") == texture.as_deref()) {
             for vertex in part.get_mut("vertices").and_then(Value::as_array_mut).into_iter().flatten() {
                 if let Some(uv) = vertex.get_mut("uv").and_then(Value::as_object_mut) {
-                    for (key, by) in [("x", scale[0]), ("y", scale[1])] {
-                        rescale(uv, key, by);
+                    for (key, [old, new]) in [("x", [width, image.width]), ("y", [height, image.height])] {
+                        rescale(uv, key, old, new);
                     }
                 }
             }
@@ -149,15 +156,30 @@ impl<'a> Work<'a> {
     }
 }
 
-/// A share written again as `by` of itself; a zero, and what is not a number, stay as written.
-fn rescale(object: &mut Map<String, Value>, key: &str, by: f64) {
+/// A share of an edge of `old` pixels written again for one of `new`: `(share × old) / new`, in double precision. A
+/// zero, and what is not a number, stay as written.
+fn rescale(object: &mut Map<String, Value>, key: &str, old: u32, new: u32) {
     let Some(value) = object.get(key).and_then(Value::as_f64) else { return };
-    if value == 0.0 || by == 1.0 {
+    if value == 0.0 || old == new {
         return;
     }
-    if let Some(number) = Number::from_f64(value * by) {
+    if let Some(number) = Number::from_f64(value * f64::from(old) / f64::from(new)) {
         object.insert(key.into(), Value::Number(number));
     }
+}
+
+/// How far a cut's share may lie from a whole pixel and still be taken for it.
+const WHOLE: f64 = 1e-6;
+
+/// Whether a layer's cut lies on whole pixels of an atlas of `edges` (docs/format.md §7: writers place them so).
+fn on_whole_pixels(layer: &Value, [width, height]: [u32; 2]) -> bool {
+    let Some(cut) = layer.get("atlas") else { return false };
+    [("x", width), ("w", width), ("y", height), ("h", height)].into_iter().all(|(key, edge)| {
+        cut.get(key).and_then(Value::as_f64).is_some_and(|share| {
+            let pixels = share * f64::from(edge);
+            (pixels - pixels.round()).abs() <= WHOLE
+        })
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -231,17 +253,21 @@ fn shares([x, y]: [u32; 2], [w, h]: [u32; 2], [width, height]: [u32; 2]) -> Valu
     })
 }
 
-/// The layers, with every cut's shares written for an atlas of `to` pixels that was `from`: each the same pixels.
+/// The layers, with every cut's shares written for an atlas of `to` pixels that was `from`, each cut on whole pixels
+/// (`Work::room` grows no atlas with a cut that is not): the whole pixels it was on, divided by the new size.
 fn regridded(all: &[Value], from: [u32; 2], to: [u32; 2]) -> Vec<Value> {
     let mut all = all.to_vec();
     if from == to {
         return all;
     }
-    let by = [f64::from(from[0]) / f64::from(to[0]), f64::from(from[1]) / f64::from(to[1])];
     for layer in &mut all {
         if let Some(cut) = layer.get_mut("atlas").and_then(Value::as_object_mut) {
-            for (key, scale) in [("x", by[0]), ("w", by[0]), ("y", by[1]), ("h", by[1])] {
-                rescale(cut, key, scale);
+            for (key, old, new) in [("x", from[0], to[0]), ("w", from[0], to[0]), ("y", from[1], to[1]), ("h", from[1], to[1])] {
+                let Some(share) = cut.get(key).and_then(Value::as_f64) else { continue };
+                if share == 0.0 || old == new {
+                    continue;
+                }
+                cut.insert(key.into(), number((share * f64::from(old)).round() / f64::from(new)));
             }
         }
     }
@@ -291,10 +317,10 @@ pub(crate) fn add(playback: &mut Map<String, Value>, work: &mut Work, step: Addi
     let image = work.image(step.image)?;
     let id = step.target;
     let skip = |skip: Skip| Ok(Outcome::Skipped(skip));
-    if !targets(playback, id).is_empty() || piece_entry(playback, id).is_some() {
+    let pieces = has_pieces(playback);
+    if !targets(playback, id).is_empty() || (pieces && piece_entry(playback, id).is_some()) {
         return skip(Skip::Exists);
     }
-    let pieces = has_pieces(playback);
     let rest = targets(playback, step.reference.name);
     if rest.is_empty() {
         return skip(Skip::ReferenceMissing);
@@ -307,9 +333,13 @@ pub(crate) fn add(playback: &mut Map<String, Value>, work: &mut Work, step: Addi
     if layers(playback).len() >= MAX_LAYERS {
         return skip(Skip::TooManyLayers);
     }
-    let parts = playback.get("partProfile").and_then(|profile| profile.get("parts")).and_then(Value::as_array);
-    if step.motion.is_some() && parts.is_some_and(|parts| parts.len() >= MAX_PARTS) {
-        return skip(Skip::TooManyParts);
+    if step.motion.is_some() {
+        // As `motion` adds a part: into the profile's list, a profile made where there is none.
+        match playback.get("partProfile").map(|profile| profile.get("parts").and_then(Value::as_array)) {
+            Some(None) => return skip(Skip::TargetMissing),
+            Some(Some(parts)) if parts.len() >= MAX_PARTS => return skip(Skip::TooManyParts),
+            _ => {}
+        }
     }
     work.atlas()?;
     let size = [image.width, image.height];
@@ -339,8 +369,8 @@ pub(crate) fn add(playback: &mut Map<String, Value>, work: &mut Work, step: Addi
         table_entry(playback, id, step.label, Some(step.mount), step.motion);
     }
     if let Some(motion) = step.motion {
-        let outcome = set_motion(playback, id, Some(motion));
-        debug_assert_eq!(outcome, Outcome::Done);
+        // Checked above: it adds the part.
+        set_motion(playback, id, Some(motion));
     }
     Ok(Outcome::Done)
 }
@@ -378,7 +408,7 @@ pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: A
     // What the pixels join: a new piece, or the layers of one the package has.
     let joined = match step.label {
         Some(_) => {
-            if !targets(playback, step.target).is_empty() || piece_entry(playback, step.target).is_some() {
+            if !targets(playback, step.target).is_empty() || (pieces && piece_entry(playback, step.target).is_some()) {
                 return skip(Skip::Exists);
             }
             let mount = step.mount.map(|mount| Mount::read(mount).expect("checked in record::check"));
