@@ -47,9 +47,11 @@ public enum RigTurnKeyforms {
     /// The layer fields a key is chosen by.
     public struct Part: Sendable {
         public let group, role: String, side: String?, name: String?
-        public init(group: String, role: String, side: String?, name: String?) { self.group = group; self.role = role; self.side = side; self.name = name }
-        public init(_ l: RigPlaybackDocument.Layer) { self.init(group: l.group,role: l.role,side: l.side,name: l.name) }
-        public init(_ s: RigLayerAttachment.Source) { self.init(group: s.group,role: s.role,side: s.side,name: s.name) }
+        /// It follows what it is worn on (RigLayerMount): it takes no key of its own.
+        public let mounted: Bool
+        public init(group: String, role: String, side: String?, name: String?, mounted: Bool = false) { self.group = group; self.role = role; self.side = side; self.name = name; self.mounted = mounted }
+        public init(_ l: RigPlaybackDocument.Layer) { self.init(group: l.group,role: l.role,side: l.side,name: l.name,mounted: l.layerMount != nil) }
+        public init(_ s: RigLayerAttachment.Source) { self.init(group: s.group,role: s.role,side: s.side,name: s.name,mounted: s.mount != nil) }
     }
     /// turnKeyformFamily: every drawing of one eye turns with that eye's key.
     public static func family(_ p: Part) -> String? {
@@ -70,8 +72,9 @@ public enum RigTurnKeyforms {
     /// face (c964a0861 `ON_THE_FACE`): a mouth too small to be found in every turned decomposition is not
     /// fitted at all, and turned by the computed head it slides off a keyed face. One keyed across but not
     /// nodding borrows the face's nod keys (19942e025).
+    /// A piece that follows what it is worn on takes none: its role's were fitted on other pieces (layerMount.ts).
     public static func key(_ keyforms: Keyforms?, _ p: Part) -> Key? {
-        guard let family = family(p), let keyforms else { return nil }
+        guard let family = family(p), let keyforms, !p.mounted else { return nil }
         if family == "front-hair", let name = p.name, name.hasPrefix("front-hair-") {
             let digits = name.dropFirst("front-hair-".count)
             if !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }), let own = keyforms["front-hair:" + digits] { return own }

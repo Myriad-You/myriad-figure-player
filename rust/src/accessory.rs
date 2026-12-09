@@ -22,11 +22,13 @@ fn plain(value: &Option<String>) -> bool {
 pub(crate) fn clear_necklaces(playback: &Playback, width: usize, height: usize, rgba: &mut [u8]) {
     let layers = &playback.layers;
     let Some(neck_top) = playback.anchors.neck_top.map(|t| t as f64).filter(|t| t.is_finite()) else { return };
-    let necklaces: Vec<&Layer> = layers.iter().filter(|l| l.role == "neckwear").collect();
+    // A piece that follows what it is worn on (`mount`) is one piece, as the editor that added it
+    // drew it: none is taken out of it, nor is it taken out of another.
+    let necklaces: Vec<&Layer> = layers.iter().filter(|l| l.role == "neckwear" && crate::mount::of(l).is_none()).collect();
     if necklaces.is_empty() {
         return;
     }
-    for layer in layers.iter().filter(|l| l.role == "headwear") {
+    for layer in layers.iter().filter(|l| l.role == "headwear" && crate::mount::of(l).is_none()) {
         if !necklaces.iter().any(|n| overlaps(layer, n)) {
             continue;
         }
@@ -283,6 +285,7 @@ fn pair(source: &Layer, image: &Art, face_x: f64) -> Option<[Layer; 2]> {
         || !plain(&source.side)
         || !plain(&source.phys)
         || !plain(&source.fade)
+        || crate::mount::of(source).is_some()
         || image.width < 4
     {
         return None;

@@ -22,9 +22,11 @@ public struct RigArtworkPlan: Sendable {
         guard layers.count <= 512, Set(layers.map(\.id)).count == layers.count, neckTop.isFinite, faceCenterX.isFinite,
               images.values.allSatisfy(\.valid) else { throw FigureError.invalid(String(localized: "rigAsset.error.accessoryLayers", defaultValue: "饰品图层身份、锚点或像素无效")) }
         var bindingImages = images, patches = [Patch]()
-        let ornaments = layers.filter { $0.source.role == "neckwear" }
+        // A piece that follows what it is worn on (RigLayerMount) is one piece, as the editor that added it drew it: none
+        // is taken out of it, nor is it taken out of another.
+        let ornaments = layers.filter { $0.source.role == "neckwear" && $0.source.layerMount == nil }
         if !ornaments.isEmpty {
-            for layer in layers where layer.source.role == "headwear" {
+            for layer in layers where layer.source.role == "headwear" && layer.source.layerMount == nil {
                 guard ornaments.contains(where: { RigAccessoryArtwork.overlaps(layer.source,$0.source) }), let art = bindingImages[layer.id] else { continue }
                 let targets = ornaments.compactMap { target -> RigAccessoryArtwork.Target? in bindingImages[target.id].map { .init(layer: target.source,image: $0) } }
                 if let patch = RigAccessoryArtwork.removeNeckComponents(layer.source,image: art,targets: targets,neckTop: neckTop) {

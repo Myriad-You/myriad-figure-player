@@ -184,6 +184,15 @@ pub struct Layer {
     /// raises it. One that does not read is none, and the layer stays hidden.
     #[serde(default, rename = "armVariant", deserialize_with = "lenient_variant")]
     pub arm_variant: Option<ArmVariant>,
+    /// What a piece worn or held is worn on (`mount`, docs/format.md §5.3.7): a part of her body
+    /// (`front-hair`, `ears@l`, `torso`, …) or a piece, which it follows instead of taking its
+    /// role's turn keys. Anything but a string is none.
+    #[serde(default, deserialize_with = "lenient_string")]
+    pub mount: Option<String>,
+}
+
+fn lenient_string<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)?.as_str().map(str::to_owned))
 }
 
 /// A gesture arm (`Anime25DArmVariant`): the gesture it draws, how it rises in (`whole`, or

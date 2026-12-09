@@ -15,7 +15,7 @@ public enum RigAccessoryArtwork {
     /// clipped to) instead of both from a point between them. Only across a clear transparent gap about the face's middle;
     /// a band or a hat that goes across stays whole.
     public static func splitPairedHeadAccessory(_ source: RigPlaybackDocument.Layer, image: RigContactRaster?, faceCenterX: Double, fallbackZ: Double? = nil) -> [RigPlaybackDocument.Layer]? {
-        guard ["earwear","headwear"].contains(source.role), source.group == "head", (source.side ?? "").isEmpty, (source.phys ?? "").isEmpty, (source.fade ?? "").isEmpty, let image, image.valid, image.width >= 4,
+        guard ["earwear","headwear"].contains(source.role), source.group == "head", (source.side ?? "").isEmpty, (source.phys ?? "").isEmpty, (source.fade ?? "").isEmpty, source.layerMount == nil, let image, image.valid, image.width >= 4,
               let center = Int(exactly: floor((faceCenterX - source.x) / source.w * Double(image.width))), center > 0, center < image.width - 1 else { return nil }
         var columns = Array(repeating: 0,count: image.width)
         for y in 0..<image.height { for x in 0..<image.width where image.pixels[(y * image.width + x) * 4 + 3] > 0 { columns[x] += 1 } }

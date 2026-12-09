@@ -1250,6 +1250,33 @@ fn a_brooch_rides_her_top_where_it_is_pinned_turning_with_it_but_never_stretched
 }
 
 #[test]
+fn a_piece_that_says_what_it_is_worn_on_rides_that_alone() {
+    let skin = |_: f32, _: f32| SKIN;
+    let cloth = |_: f32, _: f32| CLOTH;
+    let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
+    let (mut playback, rgba) = painted(&[
+        ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth),
+        ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 100, &skin),
+        ("necklace", "neckwear", [44.0, 60.0, 12.0, 50.0], 130, &gold),
+        ("brooch", "neckwear", [40.0, 120.0, 10.0, 10.0], 140, &gold),
+    ]);
+    playback.anchors.neck_top = Some(40.0);
+    // Worn on her torso, the necklace across her neck's foot rides her top alone, not both; a
+    // brooch on her top said to be worn on her neck rides her neck, the nearest of it.
+    playback.layers[2].mount = Some("torso".into());
+    playback.layers[3].mount = Some("neck".into());
+    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    let [(2, crate::attach::Held::Rigid(necklace)), (3, crate::attach::Held::Rigid(brooch))] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
+    assert_eq!((necklace.host, brooch.host), (0, 1));
+    // A value it does not know, or one no layer is, leaves it riding what its role guesses.
+    playback.layers[2].mount = Some("sleeve".into());
+    playback.layers[3].mount = Some("footwear@l".into());
+    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    let [(2, crate::attach::Held::Bridge { .. }), (3, crate::attach::Held::Rigid(brooch))] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
+    assert_eq!(brooch.host, 0);
+}
+
+#[test]
 fn a_necklace_from_her_neck_down_her_chest_is_held_at_both_and_bends_between() {
     let skin = |_: f32, _: f32| SKIN;
     let cloth = |_: f32, _: f32| CLOTH;
