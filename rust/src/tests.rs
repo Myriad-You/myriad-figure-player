@@ -114,15 +114,14 @@ fn the_head_rolls_as_the_mac_maps_it_and_offsets_mix_softly() {
 }
 
 #[test]
-fn the_atlas_is_premultiplied_with_two_smaller_levels() {
+fn the_atlas_is_premultiplied_and_drawn_with_two_smaller_levels() {
     let mut px = [200, 100, 50, 128];
     premultiply(&mut px);
     assert_eq!(px, [100, 50, 25, 128]);
     let atlas = Atlas::decode(&png_bytes(5, 3, [255, 0, 0, 128])).unwrap();
-    assert_eq!(atlas.levels.len(), 3);
-    assert_eq!((atlas.level_size(1), atlas.level_size(2)), ((2, 1), (1, 1)));
+    // Level 0 here; the two under it are made on the GPU, as the reference player's are.
+    assert_eq!((atlas.levels.len(), atlas.level_count()), (1, 3));
     assert_eq!(&atlas.levels[0][..4], &[128, 0, 0, 128]);
-    assert_eq!(&atlas.levels[2][..], &[128, 0, 0, 128]);
     assert!(Atlas::decode(b"not a png").is_err());
 }
 

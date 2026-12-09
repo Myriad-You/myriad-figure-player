@@ -10,7 +10,7 @@ use crate::arm3d::view::{DEPTH, STENCIL, View as ArmView};
 use crate::stage::Pose;
 use crate::mesh::{Mesh, Vertex};
 use crate::mouth::MouthTexture;
-use crate::package::{Rig, RigError, Side, half};
+use crate::package::{Rig, RigError, Side};
 
 const LAYER_SLOTS: usize = 512;
 
@@ -55,11 +55,14 @@ pub struct Renderer {
     neck: [f32; 44],
     mask_indices: Option<(wgpu::Buffer, u32)>,
     canvas: [f32; 2],
+    /// Atlas pixels per canvas unit (`atlasTexelsPerUnit`): how the atlas is read follows from it.
+    texels_per_unit: f64,
     /// A bust (no ground to stand on) fades out at its lower edge.
     fade_bottom: bool,
     /// The atlas, its mip levels, and which painting of her mouth is in it.
     atlas: wgpu::Texture,
-    levels: u32,
+    /// What makes the atlas's levels again where her mouth is painted.
+    atlas_levels: crate::levels::Levels,
     mouth: Option<u64>,
     /// A layer drawn with a picture of its own (`own_fs`), and what binds that picture by its layer
     /// and picture.
@@ -131,22 +134,24 @@ impl Renderer {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rig atlas"),
             size: wgpu::Extent3d { width: atlas.width, height: atlas.height, depth_or_array_layers: 1 },
-            mip_level_count: atlas.levels.len() as u32,
+            mip_level_count: atlas.level_count(),
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: ATLAS_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        for (level, pixels) in atlas.levels.iter().enumerate() {
-            let (width, height) = atlas.level_size(level);
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                pixels,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
-                wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-            );
-        }
+        // Level 0 as decoded; the rest made on the GPU, as the reference player's are (`levels`).
+        queue.write_texture(
+            texture.as_image_copy(),
+            &atlas.levels[0],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(atlas.width * 4), rows_per_image: Some(atlas.height) },
+            wgpu::Extent3d { width: atlas.width, height: atlas.height, depth_or_array_layers: 1 },
+        );
+        let atlas_levels = crate::levels::Levels::new(device, &texture, ATLAS_FORMAT);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rig atlas levels") });
+        atlas_levels.make(&mut encoder, None);
+        queue.submit([encoder.finish()]);
         let atlas_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         // The atlas keeps an 8 px gutter, so sampling stays above the second level.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -155,12 +160,14 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             lod_max_clamp: 1.5,
+            // Drawn smaller and slanted, hair strands and outlines keep their line (`ATLAS_MAX_ANISOTROPY`).
+            anisotropy_clamp: ATLAS_MAX_ANISOTROPY,
             ..Default::default()
         });
 
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rig frame"),
-            size: 352,
+            size: 368,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -365,7 +372,7 @@ impl Renderer {
             front_hair,
             head_face,
             atlas: texture.clone(),
-            levels: atlas.levels.len() as u32,
+            atlas_levels,
             mouth: None,
             own,
             own_layout,
@@ -409,6 +416,7 @@ impl Renderer {
             }),
             mask_indices,
             canvas,
+            texels_per_unit: texels_per_unit(&playback.layers, rig.atlas.width as f64),
             fade_bottom: playback.anchors.ground_y.is_none(),
             neck: {
                 let mut neck = [0f32; 44];
@@ -428,28 +436,22 @@ impl Renderer {
 
     /// Draws `pose` with every vertex at `positions` (as many as the mesh has) into `target`
     /// (`size` pixels), cleared to transparent first.
-    /// Her painted mouth into its block of the atlas, on every level.
-    fn paint_mouth(&mut self, queue: &wgpu::Queue, mouth: &MouthTexture) {
+    /// Her painted mouth into its block of the atlas, and the levels under it made again there on
+    /// the GPU, as the rest of the atlas's are (its block lies on multiples of 4).
+    fn paint_mouth(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, mouth: &MouthTexture) {
         let [x, y, w, h] = mouth.block;
         if mouth.pixels.len() != (w * h * 4) as usize {
             return;
         }
-        let mut pixels = mouth.pixels.as_ref().clone();
-        for level in 0..self.levels {
-            let (lw, lh) = (w >> level, h >> level);
-            if lw == 0 || lh == 0 {
-                break;
-            }
-            if level > 0 {
-                pixels = half(&pixels, w >> (level - 1), h >> (level - 1));
-            }
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &self.atlas, mip_level: level, origin: wgpu::Origin3d { x: x >> level, y: y >> level, z: 0 }, aspect: wgpu::TextureAspect::All },
-                &pixels,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(lw * 4), rows_per_image: Some(lh) },
-                wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
-            );
-        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &self.atlas, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All },
+            mouth.pixels.as_ref(),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rig mouth levels") });
+        self.atlas_levels.make(&mut encoder, Some(mouth.block));
+        queue.submit([encoder.finish()]);
         self.mouth = Some(mouth.revision);
     }
 
@@ -515,23 +517,21 @@ impl Renderer {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rig light atlas"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-            mip_level_count: atlas.levels.len() as u32,
+            mip_level_count: atlas.level_count(),
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: ATLAS_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        for (level, pixels) in atlas.levels.iter().enumerate() {
-            let (w, h) = atlas.level_size(level);
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                pixels,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
-                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            );
-        }
-        let frame = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rig light frame"), size: 352, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        queue.write_texture(
+            texture.as_image_copy(),
+            &atlas.levels[0],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        crate::levels::make(device, queue, &texture, ATLAS_FORMAT);
+        let frame = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rig light frame"), size: 368, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         // No tint: its texels are not colours.
         let white = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rig light tints"), contents: bytemuck::cast_slice(&[[1.0f32; 4]; LAYER_SLOTS]), usage: wgpu::BufferUsages::UNIFORM });
         let view = texture.create_view(&Default::default());
@@ -580,14 +580,14 @@ impl Renderer {
         if let Some(mouth) = &pose.mouth
             && self.mouth != Some(mouth.revision)
         {
-            self.paint_mouth(queue, mouth);
+            self.paint_mouth(device, queue, mouth);
         }
         // Aspect-fit and centred; both passes share it, since the mask is read by pixel.
         let ratio = (size.0 as f32 / self.canvas[0]).min(size.1 as f32 / self.canvas[1]);
         let (w, h) = (self.canvas[0] * ratio, self.canvas[1] * ratio);
         let viewport = ((size.0 as f32 - w) / 2.0, (size.1 as f32 - h) / 2.0, w, h);
 
-        let mut frame = [0f32; 88];
+        let mut frame = [0f32; 92];
         frame[..2].copy_from_slice(&self.canvas);
         // A bust fades out at its lower edge instead of ending in a cut (the Mac's `edgeFade`).
         if self.fade_bottom {
@@ -597,7 +597,7 @@ impl Renderer {
         frame[4..8].copy_from_slice(&pose.bend);
         frame[8..12].copy_from_slice(&pose.lift);
         frame[40..44].copy_from_slice(&pose.pitch);
-        frame[44..].copy_from_slice(&self.neck);
+        frame[44..88].copy_from_slice(&self.neck);
         if let Some(sticker) = &pose.sticker {
             frame[12..16].copy_from_slice(&[sticker.at[0], sticker.at[1], sticker.size, sticker.amount]);
             frame[16..19].copy_from_slice(&self.ink);
@@ -632,6 +632,10 @@ impl Renderer {
             frame[37] = states[back][0];
         }
         frame[38] = self.glow;
+        // How the atlas is read, by how large an atlas pixel is drawn (`updateAtlasSampling`).
+        let sampling = plan_atlas_sampling(w as f64 / (self.canvas[0] as f64 * self.texels_per_unit));
+        frame[88] = sampling.0;
+        frame[89] = sampling.1;
         // Her brows drawn again after the last front hair drawn, as they show through it
         // (`lastFrontHairShowingBrows`): only with hair to show through and a face to keep to.
         let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..self.spans.len()).collect());
@@ -1068,4 +1072,37 @@ fn texture_entry(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
         },
         count: None,
     }
+}
+
+/// `MAGNIFY_THRESHOLD`: above this an atlas pixel is drawn larger than it is (a little over 1, so a
+/// canvas drawn 1:1 keeps bilinear).
+const MAGNIFY_THRESHOLD: f64 = 1.05;
+/// `ATLAS_MAX_ANISOTROPY`.
+const ATLAS_MAX_ANISOTROPY: u16 = 4;
+
+/// `planAtlasSampling`: for an atlas drawn `m` target pixels per atlas pixel, how its layers read it
+/// (`frame.sampling`: 0 as always, 1 Catmull-Rom, 2 a LOD bias) and the bias.
+pub(crate) fn plan_atlas_sampling(m: f64) -> (f32, f32) {
+    if m > MAGNIFY_THRESHOLD {
+        return (1.0, 0.0);
+    }
+    if m.is_nan() || m <= 0.0 || !m.is_finite() {
+        return (0.0, 0.0);
+    }
+    // −clamp(log2(1/m) − 0.4, 0, 0.5): none until drawn smaller than 2^−0.4, at most half a level.
+    let lean = ((1.0 / m).log2() - 0.4).clamp(0.0, 0.5);
+    if lean > 1e-9 { (2.0, -lean as f32) } else { (0.0, 0.0) }
+}
+
+/// `atlasTexelsPerUnit`: atlas pixels per canvas unit, from the widest drawing (the least rounded by
+/// packing); 1 for none.
+pub(crate) fn texels_per_unit(layers: &[crate::package::Layer], atlas_width: f64) -> f64 {
+    let mut widest: Option<&crate::package::Layer> = None;
+    for layer in layers {
+        if layer.w > 0.0 && layer.atlas.w > 0.0 && widest.is_none_or(|w| layer.w > w.w) {
+            widest = Some(layer);
+        }
+    }
+    let texels = widest.filter(|_| atlas_width > 0.0).map_or(1.0, |l| atlas_width * l.atlas.w as f64 / l.w as f64);
+    if texels.is_finite() && texels > 0.0 { texels } else { 1.0 }
 }

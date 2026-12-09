@@ -24,7 +24,7 @@ enum RigMetalShaders {
         return float4(tint*a,a);
     }
     struct VertexUniforms { float4 c0, c1, c2, canvas, body, lift, pitch; };
-    struct FragmentUniforms { float4 effects, atlas, neck, crown, own, multiply; float2 bands[16]; };
+    struct FragmentUniforms { float4 effects, atlas, neck, crown, own, multiply, sampling; float2 bands[16]; };
     float2 finalBodyPosture(float2 p, float4 f, float3 pose) {
         if (pose.y != 0 || pose.z != 0) {
             float span = max(1.0f, f.z - pose.x), t = clamp((f.z - p.y) / span, 0.0f, 1.0f);
@@ -45,6 +45,40 @@ enum RigMetalShaders {
         float2 transformed = u.body.xy + float2(offset.x * c - offset.y * s, offset.x * s + offset.y * c);
         transformed = finalBodyPosture(transformed, u.lift, u.pitch.xyz);
         return {float4(transformed.x / u.canvas.x * 2 - 1, 1 - transformed.y / u.canvas.y * 2, 0, 1), p.zw};
+    }
+    // Catmull-Rom in 9 bilinear taps of level 0 (atlasSampling.ts CATMULL_ROM_GLSL): the 16 texels of the 4×4 kernel,
+    // the middle pairs merged by where their weights put them; clamped back to premultiplied colour, as it overshoots.
+    float4 catmullRom(texture2d<float> t, sampler s, float2 uv) {
+      float2 size = float2(t.get_width(0), t.get_height(0));
+      float2 samplePos = uv * size;
+      float2 texPos1 = floor(samplePos - 0.5) + 0.5;
+      float2 f = samplePos - texPos1;
+      float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+      float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+      float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+      float2 w3 = f * f * (-0.5 + 0.5 * f);
+      float2 w12 = w1 + w2;
+      float2 offset12 = w2 / w12;
+      float2 p0 = (texPos1 - 1.0) / size, p3 = (texPos1 + 2.0) / size, p12 = (texPos1 + offset12) / size;
+      float4 r = float4(0.0);
+      r += t.sample(s, float2(p0.x, p0.y), level(0)) * w0.x * w0.y;
+      r += t.sample(s, float2(p12.x, p0.y), level(0)) * w12.x * w0.y;
+      r += t.sample(s, float2(p3.x, p0.y), level(0)) * w3.x * w0.y;
+      r += t.sample(s, float2(p0.x, p12.y), level(0)) * w0.x * w12.y;
+      r += t.sample(s, float2(p12.x, p12.y), level(0)) * w12.x * w12.y;
+      r += t.sample(s, float2(p3.x, p12.y), level(0)) * w3.x * w12.y;
+      r += t.sample(s, float2(p0.x, p3.y), level(0)) * w0.x * w3.y;
+      r += t.sample(s, float2(p12.x, p3.y), level(0)) * w12.x * w3.y;
+      r += t.sample(s, float2(p3.x, p3.y), level(0)) * w3.x * w3.y;
+      r.a = clamp(r.a, 0.0, 1.0);
+      r.rgb = clamp(r.rgb, float3(0.0), float3(r.a));
+      return r;
+    }
+    // A read of the atlas (or a picture of its own) as u.sampling has it (atlasSample).
+    float4 atlasSample(texture2d<float> t, sampler s, float2 uv, constant FragmentUniforms &u) {
+      if (u.sampling.x == 1.0) return catmullRom(t, s, uv);
+      if (u.sampling.x == 2.0) return t.sample(s, uv, bias(u.sampling.y));
+      return t.sample(s, uv);
     }
     float2 atlas_uv(float2 local_uv, constant FragmentUniforms &u) {
       return u.atlas.xy + local_uv * u.atlas.zw;
@@ -79,7 +113,7 @@ enum RigMetalShaders {
     fragment float4 sceneFragment(Vertex v [[stage_in]], texture2d<float> atlas [[texture(0)]], texture2d<float, access::read> mask [[texture(1)]], sampler s [[sampler(0)]], constant FragmentUniforms &u [[buffer(0)]]) {
 
       float2 local_uv = (v.uv - u.atlas.xy) / u.atlas.zw;
-      float4 color = atlas.sample(s, u.own.z > 0.0 ? u.own.xy + local_uv * u.own.zw : v.uv);
+      float4 color = atlasSample(atlas, s, u.own.z > 0.0 ? u.own.xy + local_uv * u.own.zw : v.uv, u);
       float cry_amount = abs(u.effects.w);
       if (cry_amount > 0.001) {
         float side = u.effects.w < 0.0 ? -1.0 : 1.0;
@@ -102,7 +136,7 @@ enum RigMetalShaders {
         float width_scale = 1.0 + tip_weight * (0.07 + grow * 0.13);
         float source_center = tear_center(source_y, side);
         float source_x = source_center + (local_uv.x - source_center) / width_scale;
-        float4 attached_sample = atlas.sample(s, atlas_uv(float2(source_x, source_y), u));
+        float4 attached_sample = atlasSample(atlas, s, atlas_uv(float2(source_x, source_y), u), u);
         float base_water = tear_water_mask(color, local_uv.y);
         float attached_water = tear_water_mask(attached_sample, source_y)
           * step(root_y, local_uv.y)
@@ -125,7 +159,7 @@ enum RigMetalShaders {
           drop_source_x + (local_uv.x - drop_center_x) * (0.068 / drop_radius_x),
           drop_source_y + (local_uv.y - drop_center_y) * (0.072 / drop_radius_y)
         );
-        float4 drop_sample = atlas.sample(s, atlas_uv(drop_source_uv, u));
+        float4 drop_sample = atlasSample(atlas, s, atlas_uv(drop_source_uv, u), u);
         float drop_water = tear_water_mask(drop_sample, drop_source_uv.y)
           * step(0.805, drop_source_uv.y)
           * step(drop_source_uv.y, 0.955)

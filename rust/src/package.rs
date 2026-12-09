@@ -949,7 +949,8 @@ impl Playback {
 pub struct Atlas {
     pub width: u32,
     pub height: u32,
-    /// Level 0 first; each level is `max(1, previous / 2)` on a side.
+    /// Level 0, premultiplied, alone: the levels under it are made on the GPU (`level_count` of them
+    /// in all).
     pub levels: Vec<Vec<u8>>,
 }
 
@@ -991,20 +992,15 @@ impl Atlas {
         Ok((width, height, rgba))
     }
 
+    /// Level 0 only: the levels under it are made on the GPU (`levels`), as the reference
+    /// player's `generateMipmap` makes them.
     pub(crate) fn with_mips(width: u32, height: u32, base: Vec<u8>) -> Atlas {
-        let mut levels = vec![base];
-        let (mut w, mut h) = (width, height);
-        while (levels.len() as u32) < MIP_LEVELS && (w > 1 || h > 1) {
-            let next = half(levels.last().unwrap(), w, h);
-            w = (w / 2).max(1);
-            h = (h / 2).max(1);
-            levels.push(next);
-        }
-        Atlas { width, height, levels }
+        Atlas { width, height, levels: vec![base] }
     }
 
-    pub fn level_size(&self, level: usize) -> (u32, u32) {
-        ((self.width >> level).max(1), (self.height >> level).max(1))
+    /// How many mip levels it is drawn with: three, fewer for an atlas under 4 pixels.
+    pub fn level_count(&self) -> u32 {
+        MIP_LEVELS.min(self.width.max(self.height).max(1).ilog2() + 1)
     }
 }
 
@@ -1018,21 +1014,6 @@ pub fn premultiply(rgba: &mut [u8]) {
     }
 }
 
-/// One mip level down: the mean of each 2×2 block, edges clamped.
-pub(crate) fn half(src: &[u8], w: u32, h: u32) -> Vec<u8> {
-    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-    let mut out = Vec::with_capacity((nw * nh * 4) as usize);
-    let at = |x: u32, y: u32, c: usize| src[((y.min(h - 1) * w + x.min(w - 1)) * 4) as usize + c] as u32;
-    for y in 0..nh {
-        for x in 0..nw {
-            for c in 0..4 {
-                let sum = at(2 * x, 2 * y, c) + at(2 * x + 1, 2 * y, c) + at(2 * x, 2 * y + 1, c) + at(2 * x + 1, 2 * y + 1, c);
-                out.push(((sum + 2) / 4) as u8);
-            }
-        }
-    }
-    out
-}
 
 /// Her hair and arms whose drawings run off the canvas's bottom where her top's does
 /// (`RigSurfaceBindings`, `RigCropBoundary.bind`): only with her one top, and an arm.

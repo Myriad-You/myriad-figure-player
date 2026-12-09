@@ -32,25 +32,6 @@ pub(crate) struct LightPass {
     pub surface: Option<Levels>,
 }
 
-/// Each texel the level above sampled bilinearly at its centre: a 2×2 mean where the level above is
-/// even, a little of a third row or column where it is odd. As the reference player's
-/// `generateMipmap` makes its levels where it was measured (ANGLE on Metal); other implementations
-/// of it may filter otherwise.
-const HALF: &str = "
-@group(0) @binding(0) var level_above: texture_2d<f32>;
-@group(0) @binding(1) var filtered: sampler;
-
-@vertex
-fn half_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    return vec4<f32>(select(-1.0, 3.0, i == 1u), select(-1.0, 3.0, i == 2u), 0.0, 1.0);
-}
-
-@fragment
-fn half_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    let here = max(vec2<f32>(1.0), floor(vec2<f32>(textureDimensions(level_above)) / 2.0));
-    return textureSampleLevel(level_above, filtered, at.xy / here, 0.0);
-}
-";
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
@@ -99,7 +80,7 @@ impl LightPass {
             })
         };
         let light = pipeline(&module, &layout, "light_vs", "light_fs");
-        let half_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("rig light levels"), source: wgpu::ShaderSource::Wgsl(HALF.into()) });
+        let half_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("rig light levels"), source: wgpu::ShaderSource::Wgsl(crate::levels::HALF.into()) });
         let half_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rig light levels"), entries: &[texture_entry(0), sampler_entry(1)] });
         let half = pipeline(&half_module, &half_layout, "half_vs", "half_fs");
         // Clamped: a figure the canvas cuts off at its edge reads as going on past it, with no rim along the cut.
