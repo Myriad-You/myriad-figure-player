@@ -1,0 +1,166 @@
+import type { GlLedger } from './stage.test-support'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { FigurePlayer } from '../player'
+import { fakePage } from './atlasReads.test-support'
+import { atlasLodBias, atlasTexelsPerUnit, fragmentShaderVariant, MAGNIFY_THRESHOLD, planAtlasSampling } from './atlasSampling'
+import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-support'
+import { __layerShaderSourcesForTests } from './webglRuntime'
+
+const { fragment } = __layerShaderSourcesForTests
+
+test('LOD bias: none until the atlas is drawn smaller than 2^−0.4, then at most half a level', () => {
+  const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≠ ${expected}`)
+  assert.equal(atlasLodBias(1), 0)
+  assert.equal(atlasLodBias(0.8), 0)
+  assert.ok(Object.is(atlasLodBias(2 ** -0.4), 0))
+  close(atlasLodBias(0.65), -(Math.log2(1 / 0.65) - 0.4))
+  assert.ok(Math.abs(atlasLodBias(0.65) + 0.2215) < 1e-4)
+  assert.equal(atlasLodBias(0.53), -0.5)
+  assert.equal(atlasLodBias(0.31), -0.5)
+  for (const nonsense of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(atlasLodBias(nonsense), 0)
+})
+
+test('Catmull-Rom only drawn larger, the LOD bias only drawn smaller, the shader as it was in between', () => {
+  assert.deepEqual(planAtlasSampling(2), { variant: 'catmullRom', lodBias: 0 })
+  assert.deepEqual(planAtlasSampling(1.2), { variant: 'catmullRom', lodBias: 0 })
+  for (const m of [MAGNIFY_THRESHOLD, 1, 0.8, 2 ** -0.4]) assert.deepEqual(planAtlasSampling(m), { variant: 'default', lodBias: 0 }, `m ${m}`)
+  assert.equal(planAtlasSampling(0.65).variant, 'lodBias')
+  assert.deepEqual(planAtlasSampling(0.31), { variant: 'lodBias', lodBias: -0.5 })
+})
+
+test('the default variant is the layer shader to the byte', () => {
+  assert.equal(fragmentShaderVariant(fragment, 'default'), fragment)
+})
+
+test('a variant reads every atlas sample through its sampler, the coordinate in highp', () => {
+  const reads = fragment.split('texture(u_texture, ').length - 1
+  assert.ok(reads >= 3)
+  for (const variant of ['catmullRom', 'lodBias'] as const) {
+    const source = fragmentShaderVariant(fragment, variant)
+    // One definition and every read; the sampler's own reads are the only ones of the texture left.
+    assert.equal(source.split('atlasSample(').length - 1, 1 + reads, variant)
+    assert.match(source, /\nin highp vec2 v_uv;\n/)
+    assert.doesNotMatch(source, /\nin vec2 v_uv;/)
+    assert.match(source, /vec4 atlasSample\(highp vec2 uv\) \{/)
+    // The tears' and a live-painted layer's coordinates too, from the layer's own and its rectangle.
+    assert.match(source, /\nuniform highp vec4 u_atlas_rect;\n/)
+    assert.match(source, /\nuniform highp vec4 u_own_uv;\n/)
+    assert.match(source, /\nhighp vec2 atlas_uv\(highp vec2 local_uv\) \{\n/)
+    assert.match(source, /\n {2}highp vec2 local_uv = \(v_uv/)
+    assert.ok(source.indexOf('vec4 atlasSample(') < source.indexOf('void main()'), variant)
+  }
+  const catmullRom = fragmentShaderVariant(fragment, 'catmullRom')
+  assert.equal(catmullRom.split('textureLod(u_texture, ').length - 1, 9)
+  assert.equal(catmullRom.split('texture(u_texture, ').length - 1, 0)
+  // Back to premultiplied colour after the kernel's overshoot.
+  assert.match(catmullRom, /result\.a = clamp\(result\.a, 0\.0, 1\.0\);\n {2}result\.rgb = clamp\(result\.rgb, vec3\(0\.0\), vec3\(result\.a\)\);/)
+  const lodBias = fragmentShaderVariant(fragment, 'lodBias')
+  assert.match(lodBias, /uniform float u_lod_bias;/)
+  assert.equal(lodBias.split('texture(u_texture, ').length - 1, 1)
+  assert.match(lodBias, /return texture\(u_texture, uv, u_lod_bias\);/)
+})
+
+test('a shader without the reads a variant replaces is refused, not half changed', () => {
+  assert.throws(() => fragmentShaderVariant('#version 300 es\nvoid main() {}', 'catmullRom'))
+})
+
+test('atlas pixels per canvas unit come from the widest drawing', () => {
+  const layers = [{ w: 0, atlas: { w: 0 } }, { w: 10, atlas: { w: 0.0101 } }, { w: 400, atlas: { w: 0.4 } }]
+  assert.equal(atlasTexelsPerUnit(layers, 2000), 2)
+  assert.equal(atlasTexelsPerUnit(layers, 1000), 1)
+  assert.equal(atlasTexelsPerUnit([], 1000), 1)
+  assert.equal(atlasTexelsPerUnit(layers, 0), 1)
+})
+
+/**
+ * The conformance package: a 100 px wide canvas whose widest drawing (60 units) takes half the atlas. An atlas
+ * 120 px wide is packed 1:1, so a drawing buffer `n` px wide draws an atlas pixel n/100 buffer pixels wide.
+ */
+async function stage(ledger: GlLedger) {
+  const page = fakePage({ width: 120, height: 144 })
+  const restore = installStagePage(page, true)
+  const player = new FigurePlayer(fakeCanvas(ledger), conformancePackage(), undefined, () => 0.5)
+  await player.loadAtlas('atlas.png')
+  return { player, restore }
+}
+
+const layerFragments = (ledger: GlLedger) => (ledger.sources ?? []).filter((source) => source.includes('u_eye_mask_channel'))
+
+test('the stage links the layer shader for how large the atlas is drawn, and again only when that changes', async () => {
+  const ledger: GlLedger = { live: {}, draws: 0, sources: [], floats: [] }
+  const { player, restore } = await stage(ledger)
+  try {
+    // Loaded before its first resize(): nothing drawn yet, and no other shader made for a size it does not have.
+    assert.deepEqual(layerFragments(ledger), [fragment])
+    const last = () => layerFragments(ledger).at(-1)
+    // Drawn 1:1, 100 px: as it always was.
+    player.resize(100, 120, 1)
+    assert.equal(last(), fragment)
+    const linked = () => layerFragments(ledger).length
+    // 200 px (a 2× screen): Catmull-Rom.
+    player.resize(100, 120, 2)
+    assert.equal(last(), fragmentShaderVariant(fragment, 'catmullRom'))
+    const atCatmullRom = linked()
+    player.resize(200, 240, 2)
+    assert.equal(linked(), atCatmullRom, 'still drawn larger: not linked again')
+    player.tick(1 / 60)
+    const draws = ledger.draws
+    player.tick(1 / 60)
+    assert.ok(ledger.draws > draws)
+    // Half size, 55 px: the LOD bias, as its uniform.
+    player.resize(50, 60, 1)
+    assert.equal(last(), fragmentShaderVariant(fragment, 'lodBias'))
+    const bias = ledger.floats!.filter(([name]) => name === 'u_lod_bias').at(-1)
+    assert.ok(bias)
+    assert.ok(Math.abs(bias[1] - atlasLodBias(55 / 100)) < 1e-9, `${bias[1]}`)
+    // A little smaller than 1:1 (83 px, m 0.83): as it always was again.
+    player.resize(80, 96, 1)
+    assert.equal(last(), fragment)
+  } finally {
+    player.dispose()
+    restore()
+  }
+})
+
+test('a sampling variant that does not compile leaves the shader as it always was', async () => {
+  const ledger: GlLedger = { live: {}, draws: 0, sources: [], compiles: (source) => !source.includes('atlasSample(') }
+  const { player, restore } = await stage(ledger)
+  try {
+    player.resize(100, 120, 2)
+    assert.equal(layerFragments(ledger).at(-1), fragment)
+    const draws = ledger.draws
+    player.tick(1 / 60)
+    assert.ok(ledger.draws > draws)
+    // Tried once: Catmull-Rom is not asked for again.
+    const linked = layerFragments(ledger).length
+    player.resize(100, 120, 2)
+    player.resize(200, 240, 2)
+    assert.equal(layerFragments(ledger).length, linked)
+  } finally {
+    player.dispose()
+    restore()
+  }
+})
+
+test('a variant that does not link is not asked for again; the other still is', async () => {
+  const ledger: GlLedger = { live: {}, draws: 0, sources: [], links: (sources) => !sources.includes('textureLod(') }
+  const { player, restore } = await stage(ledger)
+  try {
+    player.resize(100, 120, 2)
+    assert.equal(layerFragments(ledger).at(-1), fragment)
+    const draws = ledger.draws
+    player.tick(1 / 60)
+    assert.ok(ledger.draws > draws)
+    player.resize(50, 60, 1)
+    assert.equal(layerFragments(ledger).at(-1), fragmentShaderVariant(fragment, 'lodBias'))
+    const linked = layerFragments(ledger).length
+    player.resize(100, 120, 2)
+    // Back to the shader as it was, not to Catmull-Rom again.
+    assert.equal(layerFragments(ledger).length, linked + 1)
+    assert.equal(layerFragments(ledger).at(-1), fragment)
+  } finally {
+    player.dispose()
+    restore()
+  }
+})

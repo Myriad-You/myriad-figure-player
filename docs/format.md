@@ -1202,6 +1202,8 @@ no `phys`, no fade other than `armVariant`, and role `neckwear`, `eyewear`, `ear
   `atlas.y · height` to whole pixels. Writers should place cuts on whole pixels.
 - **Gutters.** The player samples the atlas with mipmaps up to level 2. That assumes an 8-pixel transparent gutter
   between neighbouring cuts (`ANIME25D_ATLAS_MIP_GUTTER_PX`). Writers should leave at least 8 pixels between cuts.
+  When the atlas is drawn larger than it is, the player samples level 0 with a Catmull-Rom filter, which reads up to
+  2 pixels beyond a cut; the same gutter covers that.
 - **Size.** The player enforces no atlas size limit of its own, beyond what the browser and GPU can load; the server
   stores atlases of 256 to 8192 pixels on each side (§1.1).
 

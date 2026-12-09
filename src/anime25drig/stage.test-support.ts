@@ -23,6 +23,14 @@ export interface GlLedger {
   refuse?: (kind: string) => boolean
   /** What readPixels reads: it fills the array handed to it. Without, the array is left as it is. */
   read?: (into: ArrayBufferView) => void
+  /** Each shader's source as it is given (shaderSource), where a test reads them. */
+  sources?: string[]
+  /** Whether a shader of this source compiles; without, every one does. */
+  compiles?: (source: string) => boolean
+  /** Whether a program of these shaders' sources (joined) links; without, every one does. */
+  links?: (sources: string) => boolean
+  /** Floats set on uniforms (uniform1f), by the uniform's name, where a test reads them. */
+  floats?: Array<[string, number]>
 }
 
 /** A ledger that also keeps what was ever made and what was deleted twice. */
@@ -71,18 +79,41 @@ export function fakeGl(ledger: GlLedger, canvas: unknown): WebGL2RenderingContex
     }
     if (name === 'drawElements' || name === 'drawArrays') ledger.draws++
     if ((name === 'bufferData' || name === 'bufferSubData') && ledger.sent !== undefined) ledger.sent++
-    if (name === 'getShaderParameter' || name === 'getProgramParameter') return true
+    if (name === 'shaderSource') {
+      const [shader, source] = args as [{ source?: string }, string]
+      shader.source = source
+      ledger.sources?.push(source)
+      return undefined
+    }
+    if (name === 'getShaderParameter') return ledger.compiles?.((args[0] as { source?: string }).source ?? '') ?? true
+    if (name === 'attachShader' || name === 'detachShader') {
+      const [program, shader] = args as [{ shaders?: { source?: string }[] }, { source?: string }]
+      program.shaders = (program.shaders ?? []).filter(attached => attached !== shader)
+      if (name === 'attachShader') program.shaders.push(shader)
+      return undefined
+    }
+    if (name === 'getAttachedShaders') return (args[0] as { shaders?: unknown[] }).shaders ?? []
+    if (name === 'getProgramParameter') {
+      const shaders = (args[0] as { shaders?: { source?: string }[] }).shaders ?? []
+      return ledger.links?.(shaders.map(shader => shader.source ?? '').join('\n')) ?? true
+    }
+    if (name === 'uniform1f') {
+      ledger.floats?.push([(args[0] as { name?: string } | null)?.name ?? '', args[1] as number])
+      return undefined
+    }
     if (name === 'checkFramebufferStatus') return constant('FRAMEBUFFER_COMPLETE')
     if (name === 'getParameter') {
       if (args[0] === constant('VIEWPORT')) return new Int32Array([0, 0, 300, 400])
       return SIZES.has(nameOf(args[0])) ? 4096 : null
     }
-    if (name === 'getUniformLocation') return {}
+    if (name === 'getUniformLocation') return { name: args[1] }
     if (name === 'getAttribLocation' || name === 'getError') return 0
     if (name === 'isContextLost') return false
     return null
   }
-  return new Proxy({ canvas, drawingBufferWidth: 300, drawingBufferHeight: 400 } as Record<string, unknown>, {
+  // The drawing buffer is as wide as the canvas is made (stage.resize()).
+  const target = { canvas, get drawingBufferWidth() { return (canvas as { width?: number }).width ?? 300 }, drawingBufferHeight: 400 }
+  return new Proxy(target as Record<string, unknown>, {
     get(target, name) {
       if (typeof name !== 'string' || name in target) return target[name as string]
       if (/^[A-Z][A-Z0-9_]*$/.test(name)) return constant(name)

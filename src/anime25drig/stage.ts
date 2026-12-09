@@ -30,6 +30,8 @@ import { FigureError } from '../errors'
 import { Anime25DAccessoryGlints } from './accessoryGlint'
 import { Anime25DArmVariants } from './armVariantPresenter'
 import { AtlasReader } from './atlasReads'
+import { atlasTexelsPerUnit } from './atlasSampling'
+import { AtlasSamplingProgram } from './atlasSamplingProgram'
 import { Anime25DBodyFrames } from './bodyFrames'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from './collarRuntime'
 import { drawFrame } from './drawnFrame'
@@ -97,6 +99,9 @@ export class Anime25DStage<Measured = unknown> {
 
   private layers: Anime25DGpuLayer[] = []
   private atlasTexture: WebGLTexture | null = null
+  /** Atlas pixels per canvas unit of the live atlas: with the drawing buffer's size, how large an atlas pixel is drawn. */
+  private atlasTexelsPerUnit = 1
+  private readonly sampling: AtlasSamplingProgram
   private touchAtlas: TouchAtlas | null = null
   private touchLayers: TouchPaintLayer[] = []
   /** What an editor previews over the figure (previewEdits); null for none. */
@@ -182,6 +187,7 @@ export class Anime25DStage<Measured = unknown> {
     try {
       bindings = createAnime25DRendererBindings(gl, this.program)
       this.rendererBindings = bindings
+      this.sampling = new AtlasSamplingProgram(gl, this.program, bindings)
       this.poses = new PosePresenter({ gl, program: this.program, bindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting })
       this.adoptPackage(measurePackage(this.parts, held, rigManifest))
     } catch (error) {
@@ -248,7 +254,8 @@ export class Anime25DStage<Measured = unknown> {
       releaseSwap(this.parts, next)
       throw abortError(signal)
     }
-    const taking = runStepsSliced(this.commitSwap(next), { signal: this.takingAbort.signal })
+    const texelsPerUnit = atlasTexelsPerUnit(held.layers, image.naturalWidth)
+    const taking = runStepsSliced(this.commitSwap(next, texelsPerUnit), { signal: this.takingAbort.signal })
     this.taking = taking.then(() => {}, () => {})
     try {
       await taking
@@ -258,13 +265,15 @@ export class Anime25DStage<Measured = unknown> {
   }
 
   /** Takes a prepared outfit in place of the live one, whose GPU resources go. Cannot fail, but for dispose(). */
-  private* commitSwap(next: PreparedSwap<Measured>): Steps<void> {
+  private* commitSwap(next: PreparedSwap<Measured>, texelsPerUnit: number): Steps<void> {
     const { prepared } = next
     const { compiled } = prepared
     this.adoptPackage(next.state)
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)
     this.lighting.setAtlas(this.gl, null)
     this.atlasTexture = prepared.texture
+    this.atlasTexelsPerUnit = texelsPerUnit
+    this.updateAtlasSampling()
     this.layers = compiled.layers
     applyEditPreview(this.layers, this.editPreview)
     this.collarClip = compiled.collarClip
@@ -464,6 +473,7 @@ export class Anime25DStage<Measured = unknown> {
     this.renderFrame.viewWidth = pixelWidth
     this.renderFrame.viewHeight = pixelHeight
     this.gl.viewport(0, 0, surface.bufferWidth, surface.bufferHeight)
+    this.updateAtlasSampling()
     // 改缓冲区会清空画布；ResizeObserver 跑在本帧 rAF 之后、绘制之前，不当场补画就空一帧。
     // 换装正在建手臂时不补画（新装还没建完）：画布空着，建完后由 commitSwap 补画一次。
 if (cleared && this.making && !this.disposed) this.owesFrame = true
@@ -729,6 +739,15 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
         ? this.spinnerSticker.shown(this.time, this.driving.spinnerLevel(), point.x, point.y, faceWidth * 0.155)
         : null,
     }
+  }
+
+  /**
+   * The layer program's atlas sampling for how large an atlas pixel is drawn now (atlasSamplingProgram.ts): drawing
+   * buffer pixels over the atlas pixels across the view. Not before the first resize(), before which nothing is drawn.
+   */
+  private updateAtlasSampling(): void {
+    const { viewWidth } = this.renderFrame
+    if (!this.disposed && viewWidth > 1) this.sampling.update(this.gl.drawingBufferWidth / (viewWidth * this.atlasTexelsPerUnit))
   }
 
   private draw(work?: Anime25DFrameWork): void {
