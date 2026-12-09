@@ -16,6 +16,7 @@ import { makeFigureLightAtlas } from './anime25drig/lightAtlas'
 import { Anime25DAccessoryGlints, glintEnvelope, glintStarPixels } from './anime25drig/accessoryGlint'
 import { findAccessoryGlintSpots, placeInMesh } from './anime25drig/accessoryGlintSpots'
 import { clearHiddenTemples } from './anime25drig/hiddenSkin'
+import { isPieceId, layerMount } from './anime25drig/layerMount'
 
 const out: Record<string, unknown> = {}
 const torso = { enabled: true, blend: 1, centerX: 150, radiusX: 60, radiusZ: 45, neckDepth: 0.25 } as any
@@ -340,5 +341,40 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     }
   }
   out.temples = cases
+}
+
+// What a piece is worn on (layerMount.ts): which values it reads on which layers, and which layers each holds.
+{
+  const values: unknown[] = [
+    'front-hair', 'back-hair', 'face', 'ears@l', 'ears@r', 'neck', 'torso', 'waist', 'handwear@l', 'handwear@r', 'legwear@l',
+    'legwear@r', 'footwear@l', 'footwear@r', 'ears', 'hair', 'toString', '__proto__', 'constructor',
+    'headwear', 'earwear', 'neckwear', 'topwear', 'bottomwear', 'legwear', 'footwear', 'objects', 'handwear', 'eyewear',
+    'headwear:ribbon', 'headwear:big-ribbon', 'headwear:ribbon-2', 'headwear:ribbon-l', 'headwear:ribbon@l', 'earwear:pearl@r',
+    'handwear:glove@l', 'handwear:glove', 'objects:a', 'objects:copy', 'objects:my-copy', 'objects:a-left', 'objects:top-hat',
+    'objects:Ribbon', 'objects:-a', 'objects:a--b', 'objects:a-', 'objects:', 'objects:a@x', 'objects:a@l@r', 'eyewear:glasses',
+    'wings:a', 'objects:' + 'a'.repeat(32), 'objects:' + 'a'.repeat(33), 'objects:' + 'a'.repeat(32) + '@l', 'objects:a:b', '',
+    7, null, ['face'], { face: 1 },
+  ]
+  const kinds = [
+    { role: 'headwear', fade: null, phys: null }, { role: 'earwear' }, { role: 'objects', fade: 'armVariant' },
+    { role: 'arm-variant', fade: 'armVariant' }, { role: 'unknown' }, { role: 'headwear', fade: 'blush' },
+    { role: 'headwear', phys: 'hair' }, { role: 'topwear' }, { role: 'front-hair' }, { role: 'wings', fade: '' },
+  ]
+  const hosts = [
+    { name: 'front-hair-2', role: 'front-hair', side: null }, { name: 'ears-L', role: 'ears', side: 'L' },
+    { name: 'ears-R', role: 'ears', side: 'R' }, { name: 'ears', role: 'ears', side: null }, { name: 'top', role: 'topwear', side: null },
+    { name: 'skirt', role: 'bottomwear', side: null }, { name: 'glove-L', role: 'handwear', side: 'L' },
+    { name: 'headwear:ribbon', role: 'headwear', side: null }, { name: 'headwear:ribbon.knot', role: 'headwear', side: null },
+    { name: 'headwear:ribbons', role: 'headwear', side: null }, { name: 'earwear:pearl@r', role: 'earwear', side: 'R' },
+    { name: 'pearl', role: 'earwear', side: null }, { name: 'hat', role: 'headwear', side: null }, { name: 'objects:a', role: 'objects', side: null },
+  ]
+  out.mount = {
+    pieces: values.filter((v): v is string => typeof v === 'string').map(v => [v, isPieceId(v)]),
+    reads: kinds.flatMap(kind => values.map(mount => {
+      const got = layerMount({ ...kind, mount })
+      return { layer: { ...kind, mount }, mount: got && { name: got.name, roles: got.roles, holds: hosts.map(h => got.holds(h)) } }
+    })),
+    hosts,
+  }
 }
 console.log(JSON.stringify(out))

@@ -10,9 +10,13 @@ public struct RigLayerAttachment: Sendable {
         public var x, y, w, h: Double
         /// partSplit.ts cutFrom (340aaf38e): the layer a piece was cut out of, which it hangs from whatever its role.
         public var cutFrom: String? = nil
+        /// What it is worn on, as the player reads it (RigLayerMount), and the package's layer it is drawn for.
+        public var mount: RigLayerMount? = nil
+        public var packageName: String? = nil
         public init(layer: RigPlaybackDocument.Layer, id: Int) {
             self.id = id; name = layer.name; role = layer.role; group = layer.group
             side = layer.side; fade = layer.fade; phys = layer.phys; x = layer.x; y = layer.y; w = layer.w; h = layer.h; cutFrom = layer.cutFrom
+            mount = layer.layerMount; packageName = layer.packageName
         }
         public var valid: Bool { [x,y,w,h].allSatisfy(\.isFinite) && w > 0 && h > 0 }
     }
@@ -71,13 +75,22 @@ public struct RigLayerAttachment: Sendable {
         // layerAttachment.ts:263 (340aaf38e): a cut piece hangs from the layer it was cut out of; a charm on a
         // stocking or a shoe of a standing figure rides its leg (188649d47).
         let cutHost = source.cutFrom.flatMap { name in hosts.first { $0.source.name == name } }
-        let roles = cutHost.map { [$0.source.role] } ?? (source.group == "head" ? (source.role == "headwear" ? ["front-hair","back-hair","face"] : source.role == "earwear" ? ["ears","face"] : ["face"]) : source.role == "neckwear" && center.y < anchors.neckBottom ? ["neck","topwear","bottomwear"] : ["topwear","bottomwear","neck","legwear","footwear"])
+        // What it is worn on, where the package says (RigLayerMount) and has it: else its host is guessed by its role. A
+        // piece cut out of a layer hangs from that layer whatever the layer is worn on.
+        let mount = cutHost == nil ? source.mount : nil
+        var mounted = mount.map { m in hosts.filter { $0.source.id != source.id && m.holds(name: $0.source.packageName ?? $0.source.name,role: $0.source.role,side: $0.source.side) } } ?? []
+        if let first = mount?.roles?.first(where: { role in mounted.contains { $0.source.role == role } }) { mounted = mounted.filter { $0.source.role == first } }
+        let mountedIDs = Set(mounted.map(\.source.id))
+        var mountedRoles = [String]()
+        for candidate in mounted where !mountedRoles.contains(candidate.source.role) { mountedRoles.append(candidate.source.role) }
+        let roles = !mounted.isEmpty ? mountedRoles : cutHost.map { [$0.source.role] } ?? (source.group == "head" ? (source.role == "headwear" ? ["front-hair","back-hair","face"] : source.role == "earwear" ? ["ears","face"] : ["face"]) : source.role == "neckwear" && center.y < anchors.neckBottom ? ["neck","topwear","bottomwear"] : ["topwear","bottomwear","neck","legwear","footwear"])
         var host: Host?, fallback: Host?, bestCoverage = -1.0
         for role in roles {
             var distance = Double.infinity, coverage = -1.0, fallbackDistance = Double.infinity, roleFallback: Host?
             for candidate in hosts where candidate.source.id != source.id && candidate.source.role == role && (cutHost == nil || candidate.source.id == cutHost!.source.id) {
                 let bounds = candidate.source
-                if let side = source.side, !side.isEmpty, let other = bounds.side, !other.isEmpty, other != side { continue }
+                if !mounted.isEmpty { if !mountedIDs.contains(bounds.id) { continue } }
+                else if let side = source.side, !side.isEmpty, let other = bounds.side, !other.isEmpty, other != side { continue }
                 let dx = max(bounds.x - center.x,0,center.x - bounds.x - bounds.w), dy = max(bounds.y - center.y,0,center.y - bounds.y - bounds.h), nextDistance = dx * dx + dy * dy
                 if nextDistance < fallbackDistance { fallbackDistance = nextDistance; roleFallback = candidate }
                 let pixels = samples.isEmpty ? nil : image(bounds,readPixels)
@@ -139,7 +152,8 @@ public struct RigNeckwearBridge: Sendable {
     }
     public static func bind(source: RigLayerAttachment.Source, hosts: [RigLayerAttachment.Host], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, rest: [SIMD2<Float>], readPixels: @escaping RigLayerAttachment.ReadPixels) throws -> Self? {
         guard source.valid, anchors.neckTop.isFinite, anchors.neckBottom.isFinite, rest.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { throw FigureError.invalid(String(localized: "rigAsset.error.neckwearBridge", defaultValue: "颈饰桥接几何无效")) }
-        guard source.role == "neckwear", source.y < anchors.neckBottom, source.y + source.h > anchors.neckBottom else { return nil }
+        // One that follows what it is worn on rides that, not the neck and the body both.
+        guard source.role == "neckwear", source.mount == nil, source.y < anchors.neckBottom, source.y + source.h > anchors.neckBottom else { return nil }
         let samples = RigLayerAttachment.footprint(source,RigLayerAttachment.image(source,readPixels))
         let upperPoints = samples.filter { $0.y < anchors.neckBottom }, lowerPoints = samples.filter { $0.y >= anchors.neckBottom }
         guard upperPoints.count >= 8, lowerPoints.count >= 8 else { return nil }

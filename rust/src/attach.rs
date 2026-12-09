@@ -166,12 +166,30 @@ pub(crate) fn cut_anchors(playback: &mut Playback, width: usize, height: usize, 
 
 /// `RigLayerAttachment.bind`: the host its drawing lies on most, among the kinds it goes on in
 /// order, else the nearest of the first kind there is; held at the middle of what lies on it.
+/// A piece that says what it is worn on (`mount`) picks among those layers only, where there are
+/// any: of a part of her body, those of its first role drawn; of a piece, that piece's layers.
 fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>) -> Option<Hold> {
     let layers = &playback.layers;
     let source = &layers[index];
     let samples = footprint(source, image(index).as_ref());
     let mut center = centroid(&samples).unwrap_or([(source.x + source.w / 2.0) as f64, (source.y + source.h * if source.role == "earwear" { 0.12 } else { 0.5 }) as f64]);
+    let holding: Vec<usize> = crate::mount::of(source).map_or_else(Vec::new, |mount| {
+        let holding: Vec<usize> = (0..layers.len())
+            .filter(|&c| c != index && layers[c].drawable() && mount.holds(crate::mount::package_name(layers, c), &layers[c].role, layers[c].side.as_deref()))
+            .collect();
+        match mount.roles.and_then(|roles| roles.iter().find(|r| holding.iter().any(|&c| layers[c].role == **r))) {
+            Some(first) => holding.into_iter().filter(|&c| layers[c].role == *first).collect(),
+            None => holding,
+        }
+    });
+    let mut mounted_roles: Vec<&str> = Vec::new();
+    for &c in &holding {
+        if !mounted_roles.contains(&layers[c].role.as_str()) {
+            mounted_roles.push(&layers[c].role);
+        }
+    }
     let roles: &[&str] = match (source.group.as_deref(), source.role.as_str()) {
+        _ if !holding.is_empty() => &mounted_roles,
         (Some("head"), "headwear") => &["front-hair", "back-hair", "face"],
         (Some("head"), "earwear") => &["ears", "face"],
         (Some("head"), _) => &["face"],
@@ -185,7 +203,11 @@ fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>
             if c == index || candidate.role != *role || !candidate.drawable() {
                 continue;
             }
-            if let (Some(side), Some(other)) = (source.side.as_deref().filter(|s| !s.is_empty()), candidate.side.as_deref().filter(|s| !s.is_empty()))
+            if !holding.is_empty() {
+                if !holding.contains(&c) {
+                    continue;
+                }
+            } else if let (Some(side), Some(other)) = (source.side.as_deref().filter(|s| !s.is_empty()), candidate.side.as_deref().filter(|s| !s.is_empty()))
                 && side != other
             {
                 continue;
@@ -248,7 +270,8 @@ fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Ar
     let source = &layers[index];
     let neck_bottom = playback.anchors.neck_bottom as f64;
     playback.anchors.neck_top?;
-    if source.role != "neckwear" || source.y as f64 >= neck_bottom || (source.y + source.h) as f64 <= neck_bottom {
+    // One that follows what it is worn on rides that, not her neck and her top both.
+    if source.role != "neckwear" || crate::mount::of(source).is_some() || source.y as f64 >= neck_bottom || (source.y + source.h) as f64 <= neck_bottom {
         return None;
     }
     let samples = footprint(source, image(index).as_ref());
@@ -274,7 +297,10 @@ fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Ar
 /// them apart.
 fn share_earring_hosts(playback: &Playback, held: &mut [(usize, Held)]) {
     let layers = &playback.layers;
-    let earrings: Vec<usize> = (0..held.len()).filter(|&k| layers[held[k].0].role == "earwear" && matches!(held[k].1, Held::Rigid(_))).collect();
+    // One that follows what it is worn on rides that itself.
+    let earrings: Vec<usize> = (0..held.len())
+        .filter(|&k| layers[held[k].0].role == "earwear" && matches!(held[k].1, Held::Rigid(_)) && crate::mount::of(&layers[held[k].0]).is_none())
+        .collect();
     let touches = |a: &Layer, b: &Layer| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     let hold_of = |h: &Held| match h {
         Held::Rigid(hold) => *hold,
@@ -328,7 +354,7 @@ fn share_hat_anchor(playback: &Playback, held: &mut [(usize, Held)], image: &imp
     let pieces: Vec<usize> = (0..held.len())
         .filter(|&k| {
             let layer = &layers[held[k].0];
-            layer.group.as_deref() == Some("head") && layer.role == "headwear" && matches!(held[k].1, Held::Rigid(_)) && !swings(k)
+            layer.group.as_deref() == Some("head") && layer.role == "headwear" && matches!(held[k].1, Held::Rigid(_)) && !swings(k) && crate::mount::of(layer).is_none()
         })
         .collect();
     let touches = |a: &Layer, b: &Layer| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

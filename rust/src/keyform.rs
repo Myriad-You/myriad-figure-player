@@ -39,8 +39,13 @@ fn family(layer: &Layer) -> Option<String> {
 /// `turnKeyFor`: a lock of front hair cut into its own layer turns by its own key where one was
 /// measured; an iris by its own inside the white; a mouth, nose or brow without one with the face;
 /// one keyed across but not nodding borrows the face's nod, without its colour.
+/// A piece that follows what it is worn on (`mount`) takes none: its role's were fitted on other
+/// pieces.
 pub(crate) fn key(keyforms: &HashMap<String, TurnKey>, layer: &Layer) -> Option<TurnKey> {
     let family = family(layer)?;
+    if crate::mount::of(layer).is_some() {
+        return None;
+    }
     if family == "front-hair"
         && let Some(digits) = layer.name.strip_prefix("front-hair-")
         && !digits.is_empty()

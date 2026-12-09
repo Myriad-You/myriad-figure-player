@@ -22,7 +22,16 @@ public struct RigPlaybackDocument: Sendable {
         public let x, y, w, h: Double, atlas: RigCollarMotion.AtlasRect, strands: [RigHairPhysics.Strand]
         /// partSplit.ts cutFrom (340aaf38e): a hanging piece cut out at load from the layer named here; never read from a package.
         public internal(set) var cutFrom: String? = nil
-        private enum CodingKeys: String, CodingKey { case name, synthetic, role, group, z, depth, phys, fade, side, x, y, w, h, atlas, strands }
+        /// What a piece worn or held is worn on (docs/format.md §5.3.7, RigLayerMount): read as it came, kept by a piece cut
+        /// out of it.
+        public internal(set) var mount: RigLayerMount.Raw? = nil
+        /// The package's layer this one is drawn for (packageLayerOf): a half of a pair's, a cut piece's host's; nil for itself.
+        public internal(set) var drawnFor: String? = nil
+        private enum CodingKeys: String, CodingKey { case name, synthetic, role, group, z, depth, phys, fade, side, x, y, w, h, atlas, strands, mount }
+        /// What it is worn on, as the player reads it (layerMount.ts).
+        public var layerMount: RigLayerMount? { RigLayerMount.of(role: role,fade: fade,phys: phys,mount: mount?.value) }
+        /// The name of the package's layer it is drawn for.
+        public var packageName: String { drawnFor ?? name }
         public var feature: RigFeatureLayer { .init(role: role,fade: fade,side: side,x: x,y: y,w: w,h: h,name: name) }
         public var meshSource: RigLayerMesh.Source { .init(role: role,group: group,phys: phys,fade: fade,x: x,y: y,w: w,h: h,atlas: atlas,strands: strands,name: name,side: side,cutPiece: cutFrom == nil ? nil : true) }
         public var secondarySource: RigSecondaryDeformation.Source { .init(depth: depth,group: group,role: role,side: side,x: x,y: y,w: w,h: h) }
@@ -38,11 +47,12 @@ public struct RigPlaybackDocument: Sendable {
         /// physics or fade, keeping the rest of this layer's fields.
         func cutPiece(name: String, z: Double, x: Double, y: Double, w: Double, h: Double, atlas: RigCollarMotion.AtlasRect) -> Self {
             var piece = Self(name: name,synthetic: synthetic,role: "objects",group: group,z: z,depth: depth,phys: nil,fade: nil,side: nil,x: x,y: y,w: w,h: h,atlas: atlas,strands: strands)
-            piece.cutFrom = self.name; return piece
+            piece.cutFrom = self.name; piece.mount = mount; piece.drawnFor = packageName; return piece
         }
         func earwearPart(side: String, start: Double, end: Double, fallbackZ: Double?) -> Self {
-            .init(name: name + "-" + side,synthetic: synthetic,role: role,group: group,z: z ?? fallbackZ,depth: depth,phys: phys,fade: fade,side: side,x: x + w * start,y: y,w: w * (end - start),h: h,
-                  atlas: .init(x: atlas.x + atlas.w * start,y: atlas.y,w: atlas.w * (end - start),h: atlas.h),strands: strands)
+            var part = Self(name: name + "-" + side,synthetic: synthetic,role: role,group: group,z: z ?? fallbackZ,depth: depth,phys: phys,fade: fade,side: side,x: x + w * start,y: y,w: w * (end - start),h: h,
+                            atlas: .init(x: atlas.x + atlas.w * start,y: atlas.y,w: atlas.w * (end - start),h: atlas.h),strands: strands)
+            part.mount = mount; part.drawnFor = packageName; return part
         }
     }
     /// types.ts Anime25DPart (upstream 318ecb73b): a part that moves on its own, as a rigger would give it a bone and a

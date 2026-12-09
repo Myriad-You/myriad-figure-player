@@ -60,6 +60,8 @@ mod light_pass;
 #[doc(hidden)]
 pub mod mesh;
 #[doc(hidden)]
+pub mod mount;
+#[doc(hidden)]
 pub mod mouth;
 #[doc(hidden)]
 pub mod neck;
