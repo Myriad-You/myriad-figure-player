@@ -18,7 +18,7 @@ export { ANIME25D_PLAYBACK_CURRENT_KIND, ANIME25D_PLAYBACK_CURRENT_VERSION, ANIM
 export type { Anime25DCryMouthMotion } from './anime25drig/cryMotion'
 export { DEFAULT_FRONT_HAIR_SWAY, DEFAULT_REAR_HAIR_SWAY, sanitizeDriverPatch } from './anime25drig/driver'
 export type { Anime25DBlinkState, Anime25DPointerPose } from './anime25drig/driverComposition'
-export { applyAnime25DCryMouth, applyAnime25DStickerMouthShare, prepareAnime25DWorkingTarget, smoothAnime25DUnit, stepAnime25DBlink, stepAnime25DDriverResponse } from './anime25drig/driverComposition'
+export { applyAnime25DCryMouth, applyAnime25DStickerMouthShare, blinkInterval, prepareAnime25DWorkingTarget, smoothAnime25DUnit, stepAnime25DBlink, stepAnime25DDriverResponse } from './anime25drig/driverComposition'
 export { FIGURE_PITCH_BACK, FIGURE_PITCH_FORWARD } from './anime25drig/figurePitch'
 export { GazeShiftBlink } from './anime25drig/gazeBlink'
 export type { Anime25DHairStrandDynamics } from './anime25drig/hairPhysics'
