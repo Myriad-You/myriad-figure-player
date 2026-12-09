@@ -286,7 +286,8 @@ impl Chest {
 
     /// Steps the chest after her head and body `d` by `dt` seconds at `t`, and says how her top
     /// moves with it (`step`, then `prepareVisibleFrame`); `weight` of her breath comes through.
-    pub fn step(&mut self, d: &Driver, t: f64, dt: f64, weight: f64) -> ChestFrame {
+    /// Without her `physics` it keeps no volume: the spring still steps (`bodyFrames.ts`).
+    pub fn step(&mut self, d: &Driver, t: f64, dt: f64, weight: f64, physics: bool) -> ChestFrame {
         let (ax, ay, az) = (d[Key::angleX] as f64, d[Key::angleY] as f64, d[Key::angleZ] as f64);
         let f = self.face_scale;
         let (p, dy) = (&self.profile, &self.dynamics);
@@ -322,7 +323,7 @@ impl Chest {
             motion_y: center_y,
             radius_x: p.radius_x,
             offset: [(target[0] - parent[0]) * follow + lag[0], (target[1] - parent[1]) * follow + lag[1]],
-            stretch: stretch * dy.volume,
+            stretch: if physics { stretch * dy.volume } else { 0.0 },
             volume: 1.0 + residual * dy.breath_volume,
             field: self.field,
             shape: self.shape.map(|shape| Shape { center_y, ..shape }),

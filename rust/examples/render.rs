@@ -45,6 +45,7 @@ fn main() {
         frame.idle = false;
         frame.breathing = false;
         frame.breath = false;
+        frame.physics = std::env::var("PHYSICS").map_or(true, |v| v != "0");
         pose = Some(stage.step(&rig.playback, &mesh, &frame));
         for g in pose.iter().flat_map(|p| &p.glints).filter(|_| glints) {
             eprintln!("glint {i} {} {:.4}", rig.playback.layers[g.layer].name, g.strength);

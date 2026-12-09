@@ -98,8 +98,9 @@ impl Choreography {
         Choreography { next_lead: 1, ..Choreography::default() }
     }
 
-    /// `step`: `open` her lift, `sway` her carry across, `head_turn` where she looks.
-    fn step(&mut self, open: f64, sway: f64, head_turn: f64, elbows: [bool; 2], dt: f64) {
+    /// `step`: `open` her lift, `sway` her carry across, `head_turn` where she looks; not
+    /// `dynamic` (her physics off), the follower is where it is asked at once.
+    fn step(&mut self, open: f64, sway: f64, head_turn: f64, elbows: [bool; 2], dt: f64, dynamic: bool) {
         let open = finite(open);
         if self.lead.is_none() && open.abs() >= 0.08 {
             let lead = self.choose(head_turn, sway);
@@ -110,12 +111,13 @@ impl Choreography {
         }
         let target = if self.lead.is_none() { open } else { open * 0.4 };
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
-        if self.started {
+        if self.started && dynamic {
             self.followed += (target - self.followed) * (1.0 - (-dt / 0.25).exp());
         } else {
             // Set where it is asked by its first step with time in it (the Mac's first frame
-            // always has some).
-            (self.started, self.followed) = (dt > 0.0, target);
+            // always has some), and at each step without her physics.
+            self.started |= dt > 0.0;
+            self.followed = target;
         }
         for (side, elbow) in elbows.into_iter().enumerate() {
             self.sides[side] = lift(if side == self.follower { self.followed } else { open }, elbow);
@@ -592,10 +594,12 @@ impl Arms {
     /// follow of her lift (`armY`), her carry across (`armPos`), each side's directed raise and
     /// swing by `authority`'s share, from her shoulders (`shoulder`, by layer) on her body rolled by
     /// `roll`, raised by `shrug`.
-    pub(crate) fn step_bust(&mut self, d: &Driver, authority: &Driver, shoulder: impl Fn(usize) -> [f64; 2], roll: f64, shrug: f64, dt: f64) {
+    /// Without her `physics` each arm is where it is asked at once.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn step_bust(&mut self, d: &Driver, authority: &Driver, shoulder: impl Fn(usize) -> [f64; 2], roll: f64, shrug: f64, dt: f64, physics: bool) {
         let elbow = |outward: f64| self.sides.iter().any(|s| s.arm.outward == outward && s.arm.elbow.is_some());
         let elbows = [elbow(1.0), elbow(-1.0)];
-        self.choreography.step(d[Key::armY] as f64, d[Key::armPos] as f64, d[Key::angleX] as f64, elbows, dt);
+        self.choreography.step(d[Key::armY] as f64, d[Key::armPos] as f64, d[Key::angleX] as f64, elbows, dt, physics);
         let share = |k: Key| (authority[k] as f64).clamp(0.0, 1.0);
         let intents: Vec<Intent> = self
             .sides
@@ -608,25 +612,26 @@ impl Arms {
             })
             .collect();
         self.shrug = shrug;
-        self.pendulum(&intents, |i, _| shoulder(i), roll, dt);
+        self.pendulum(&intents, |i, _| shoulder(i), roll, dt, physics);
     }
 
     /// Steps each arm hanging from its shoulder, carried by her chest (`shoulder`, by layer, joint
     /// vertex and drawn shoulder; her chest turns it by `roll`), over `dt` seconds
-    /// (`RigArmPendulum`, `RigArmDrape`, `RigArmSegment`).
-    pub(crate) fn step(&mut self, shoulder: impl Fn(usize, usize, [f64; 2]) -> [f64; 2], roll: f64, dt: f64) {
+    /// (`RigArmPendulum`, `RigArmDrape`, `RigArmSegment`); without her `physics`, hanging as
+    /// they are carried.
+    pub(crate) fn step(&mut self, shoulder: impl Fn(usize, usize, [f64; 2]) -> [f64; 2], roll: f64, dt: f64, physics: bool) {
         let intents = vec![HANGING; self.sides.len()];
         let joints: Vec<(usize, usize)> = self.sides.iter().map(|s| (s.layer, s.joint)).collect();
         let joint = |layer: usize| joints.iter().find(|(l, _)| *l == layer).map_or(0, |(_, j)| *j);
-        self.pendulum(&intents, |layer, pivot| shoulder(layer, joint(layer), pivot), roll, dt);
+        self.pendulum(&intents, |layer, pivot| shoulder(layer, joint(layer), pivot), roll, dt, physics);
     }
 
     /// `RigArmPendulum`, `RigArmDrape`, `RigArmSegment`: each arm toward what it is asked to do
     /// (`intents`, by side), from its shoulder (`shoulder`, by layer and drawn shoulder).
-    fn pendulum(&mut self, intents: &[Intent], shoulder: impl Fn(usize, [f64; 2]) -> [f64; 2], roll: f64, dt: f64) {
+    fn pendulum(&mut self, intents: &[Intent], shoulder: impl Fn(usize, [f64; 2]) -> [f64; 2], roll: f64, dt: f64, physics: bool) {
         // Its first step with time in it sets it where it is asked (`initialized`: the Mac's first
-        // frame always has some).
-        let (dt, started) = ((self.started && dt > 0.0).then_some(dt.min(0.05)), dt > 0.0);
+        // frame always has some), as does every step without her physics (`!input.dynamic`).
+        let (dt, started) = ((self.started && dt > 0.0 && physics).then_some(dt.min(0.05)), dt > 0.0);
         self.started |= started;
         let tuning = self.swing;
         for (side, intent) in self.sides.iter_mut().zip(intents) {
@@ -747,11 +752,11 @@ mod tests {
         // A first frame with no time in it does not hold the follower at that frame's lift: the
         // next, timed, one sets it at its own, as a lift too small to lead leaves both arms.
         let mut c = Choreography::new();
-        c.step(0.0, 0.0, 0.0, [false; 2], 0.0);
-        c.step(0.03, 0.0, 0.0, [false; 2], 1.0 / 60.0);
+        c.step(0.0, 0.0, 0.0, [false; 2], 0.0, true);
+        c.step(0.03, 0.0, 0.0, [false; 2], 1.0 / 60.0, true);
         assert_eq!((c.sides[0].open, c.sides[1].open), (0.03, 0.03));
         // Once set, it eases a quarter second behind.
-        c.step(0.05, 0.0, 0.0, [false; 2], 1.0 / 60.0);
+        c.step(0.05, 0.0, 0.0, [false; 2], 1.0 / 60.0, true);
         assert!(c.sides[c.follower].open < 0.05, "{:?}", c.sides);
     }
 
