@@ -72,7 +72,7 @@ fn soft_limit(value: f64, limit: f64) -> f64 {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Jelly {
     pub(crate) stretch: f64,
-    sway: f64,
+    pub(crate) sway: f64,
     along: f64,
     across: f64,
     along_velocity: f64,

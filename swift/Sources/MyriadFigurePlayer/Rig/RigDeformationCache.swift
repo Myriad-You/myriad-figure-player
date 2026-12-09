@@ -39,22 +39,23 @@ public enum RigDeformationCache {
     }
     public struct Changes: Sendable {
         public private(set) var initialized = false
-        public private(set) var eye = [Double](repeating: 0,count: 16), mouthDriver = [Double](repeating: 0,count: 5), mouthMorph = [Double](repeating: 0,count: 10), stylized = [Double](repeating: 0,count: 18)
-        public private(set) var jawDrop = 0.0, jawOpen = 0.0, irisReboundX = 1.0, irisReboundY = 1.0
+        public private(set) var eye = [Double](repeating: 0,count: 19), mouthDriver = [Double](repeating: 0,count: 5), mouthMorph = [Double](repeating: 0,count: 10), stylized = [Double](repeating: 0,count: 18)
+        public private(set) var jawDrop = 0.0, jawOpen = 0.0, irisRebound = RigIrisReboundFrame()
         public init() {}
-        public mutating func capture(driver d: RigDriver, morph m: RigMouthMorph, jawDrop: Double, jawOpen: Double, stylized s: RigStylizedSample?, irisRebound: SIMD2<Double>? = nil) throws -> Int {
-            let e = [d.eyeOpenL,d.eyeOpenR,d.eyeScaleL,d.eyeScaleR,d.eyeCY,d.eyeCAng,d.eyeX,d.eyeY,d.irisScale,d.eyeSmile,d.eyeWide,d.brow,d.browAngL,d.browAngR,d.browAngSym,d.eyeCry]
+        public mutating func capture(driver d: RigDriver, morph m: RigMouthMorph, jawDrop: Double, jawOpen: Double, stylized s: RigStylizedSample?, irisRebound: RigIrisReboundFrame? = nil) throws -> Int {
+            // A drawn eye taking hers shuts her own (eyeTakeover): eyeDizzy, eyeSqueeze and silly move her eyes too.
+            let e = [d.eyeOpenL,d.eyeOpenR,d.eyeScaleL,d.eyeScaleR,d.eyeCY,d.eyeCAng,d.eyeX,d.eyeY,d.irisScale,d.eyeSmile,d.eyeWide,d.brow,d.browAngL,d.browAngR,d.browAngSym,d.eyeCry,d.eyeDizzy,d.eyeSqueeze,d.silly]
             let md = [d.mouthForm,d.mouthCY,d.mouthCAng,d.mouthScale,d.eyeCry], mm = [m.centerX,m.centerY,m.width,m.height,m.openMix,m.wide,m.round,m.narrow,m.openCenterY,m.openHeight]
             let st: [Double] = s.map { s -> [Double] in [s.maniac,s.maniacUpperMouthPulse,s.sillyEyeScale,s.sillyIrisOffsetXL,s.sillyIrisOffsetYL,s.sillyIrisOffsetXR,s.sillyIrisOffsetYR,s.sillyMouthOpen,s.lovestruckHeartScale,s.lovestruckFaceScale,s.lovestruckDroolOffsetY,s.angerMarkScale,s.angerMarkOffsetY,s.angerMarkRotation,s.speechlessSweatScale,s.speechlessSweatOffsetX,s.speechlessSweatOffsetY,s.speechlessSweatRotation] } ?? Array(repeating: 0.0,count: 18)
-            let rebound = irisRebound ?? SIMD2(1,1)
-            guard [e,md,mm,st,[jawDrop,jawOpen,rebound.x,rebound.y]].allSatisfy({ $0.allSatisfy(\.isFinite) }) else { throw FigureError.invalid(String(localized: "rigAsset.error.deformationCacheInput", defaultValue: "变形缓存输入不是有限值")) }
+            let rebound = irisRebound ?? RigIrisReboundFrame()
+            guard [e,md,mm,st,[jawDrop,jawOpen,rebound.x,rebound.y,rebound.swell,rebound.highlightX,rebound.highlightY,rebound.highlightScale]].allSatisfy({ $0.allSatisfy(\.isFinite) }) else { throw FigureError.invalid(String(localized: "rigAsset.error.deformationCacheInput", defaultValue: "变形缓存输入不是有限值")) }
             var changes = RigDeformationCache.time
-            if e != eye || rebound.x != irisReboundX || rebound.y != irisReboundY { changes |= RigDeformationCache.eye }
+            if e != eye || rebound != self.irisRebound { changes |= RigDeformationCache.eye }
             if md != mouthDriver || mm != mouthMorph { changes |= RigDeformationCache.mouth }
             if jawDrop != self.jawDrop || jawOpen != self.jawOpen { changes |= RigDeformationCache.jaw }
             if st != stylized { changes |= RigDeformationCache.stylized }
             let first = !initialized
-            eye = e; mouthDriver = md; mouthMorph = mm; stylized = st; self.jawDrop = jawDrop; self.jawOpen = jawOpen; irisReboundX = rebound.x; irisReboundY = rebound.y; initialized = true
+            eye = e; mouthDriver = md; mouthMorph = mm; stylized = st; self.jawDrop = jawDrop; self.jawOpen = jawOpen; self.irisRebound = rebound; initialized = true
             return first ? RigDeformationCache.all : changes
         }
     }

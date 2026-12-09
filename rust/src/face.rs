@@ -202,6 +202,9 @@ struct Part {
     /// Front hair stands off the face less toward its root (`RigHairPhysics.frontParallax`).
     parallax: Option<Vec<f32>>,
     gaze: Option<Gaze>,
+    /// An iris's main highlight lifted into a layer of its own (`irides-highlight`, format.md
+    /// §5.3.1): it moves on its own, unstretched by the iris's middle.
+    highlight: bool,
     /// How the torso's turn takes it (`RigTorso.Mode`); a neck turns with it as `Kind::Neck`.
     torso: Option<TorsoMode>,
 }
@@ -286,6 +289,7 @@ impl Figure {
                     part.corrections = Correction::bind(profile, part.mode, layer, rest);
                 }
                 part.keyform = playback.turn_keyforms.as_ref().and_then(|k| keyform::bind_part(k, layer, rest));
+                // Its lifted highlight looks with it.
                 if let (Kind::Iris(side), Some(keyforms)) = (part.kind, &playback.turn_keyforms) {
                     part.gaze = a.eye(side).and_then(|eye| Gaze::bind(keyforms, layer, eye));
                 }
@@ -400,6 +404,7 @@ fn part(layer: &Layer, eyes: bool) -> Part {
         topwear: role == "topwear",
         parallax: None,
         gaze: None,
+        highlight: matches!(kind, Kind::Iris(_)) && is_iris_highlight(layer),
         torso: match (layer.group.as_deref(), role) {
             (Some("body"), "topwear" | "bottomwear" | "collar-front" | "collar-back") => Some(TorsoMode::Surface),
             (Some("body"), "handwear") => Some(TorsoMode::Sleeve),
@@ -407,6 +412,34 @@ fn part(layer: &Layer, eyes: bool) -> Part {
             _ => None,
         },
     }
+}
+
+/// An iris's main highlight in a layer of its own (`isAnime25DIrisHighlight`): role `irides`, named
+/// `irides-highlight` (with any side or number after).
+pub(crate) fn is_iris_highlight(layer: &Layer) -> bool {
+    layer.role == "irides" && crate::semantics::parts(&crate::semantics::canonical(&layer.name)).0 == "irides-highlight"
+}
+
+/// How far a drawn eye has taken hers (eyeTakeover.ts): the largest of them. The silly eyes give
+/// way to a maniac face, which keeps her own eyes, so they take hers only as far as it lets them.
+pub(crate) fn eye_takeover(d: &Driver) -> f32 {
+    let share = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+    share(d[Key::eyeDizzy]).max(share(d[Key::eyeCry])).max(share(d[Key::eyeSqueeze])).max(share(d[Key::silly]) * (1.0 - smooth(share(d[Key::maniac]))))
+}
+
+/// By this share of a drawn eye's coming her own eye is shut; the drawn one comes in over the
+/// short span after (a swap, not a fade: two half-seen pairs of eyes read as a double exposure).
+const TAKEOVER_SHUT_BY: f32 = 0.4;
+const TAKEOVER_REVEAL_OVER: f32 = 0.12;
+
+/// How open her own eye may be at `takeover`: shut before anything else is shown.
+pub(crate) fn eye_takeover_open_limit(takeover: f32) -> f32 {
+    1.0 - smooth(takeover / TAKEOVER_SHUT_BY)
+}
+
+/// How much of a drawn eye at `amount` is shown: only once her own is shut.
+pub(crate) fn eye_takeover_shown(amount: f32) -> f32 {
+    smooth((amount - TAKEOVER_SHUT_BY) / TAKEOVER_REVEAL_OVER)
 }
 
 /// One pose correction bound to a part (`RigPoseCorrection.Binding`): its corner's axes and
@@ -704,8 +737,9 @@ pub struct FaceFrame<'a> {
     /// at face scale 1).
     pub stickers: &'a Stickers,
     pub head_offset: f32,
-    /// How much wider and taller her irises give (`IrisRebound`), 1 at rest.
-    pub iris: [f32; 2],
+    /// How her irises give (`IrisRebound`): `[x, y]` scale (1 at rest), how much more their middle
+    /// swells, their highlight's move (half the eye's width) and scale.
+    pub iris: IrisFrame,
     /// Her torso's turn, radians toward +x (`Torso`).
     pub torso: f64,
     /// Her chest's motion and breath under her top, if her rig measured her chest.
@@ -715,6 +749,21 @@ pub struct FaceFrame<'a> {
     /// A standing figure's body: her limbs' columns and her directed turn as her hips and arms come
     /// after her chest (`figureColumns`, `figureTurn`).
     pub(crate) body: Option<&'a crate::figure::Body>,
+}
+
+/// How the iris wobbles this frame (`Anime25DIrisReboundFrame`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IrisFrame {
+    pub scale: [f32; 2],
+    pub swell: f32,
+    pub highlight: [f32; 2],
+    pub highlight_scale: f32,
+}
+
+impl Default for IrisFrame {
+    fn default() -> IrisFrame {
+        IrisFrame { scale: [1.0; 2], swell: 0.0, highlight: [0.0; 2], highlight_scale: 1.0 }
+    }
 }
 
 impl Figure {
@@ -788,11 +837,11 @@ impl Figure {
             match part.kind {
                 Kind::Lid(side) | Kind::Iris(side) | Kind::EyeClose(side) | Kind::Brow(side) => {
                     let Some(eye) = a.eye(side) else { continue };
-                    let open = d[if side == Side::Left { Key::eyeOpenL } else { Key::eyeOpenR }].clamp(0.0, 1.0);
+                    let open = eye_open(d, side);
                     // A keyed head's iris looks within its turned white.
                     let look = part.gaze.as_ref().and_then(|g| g.shift(turn.amount, turn.nod_amount, [d[Key::eyeX], d[Key::eyeY]], f));
                     for p in points.iter_mut() {
-                        *p = eye_point(part, eye, d, open, f, frame.iris, look, *p);
+                        *p = eye_point(part, eye, d, open, f, &frame.iris, look, *p);
                     }
                 }
                 Kind::Mouth { speaking, close, maniac } => {
@@ -1187,18 +1236,44 @@ impl Figure {
     }
 }
 
-/// An eye layer's vertex (`RigFeatureDeformation` 41–106).
+/// How open her own `side` eye is drawn: its lid, held down by any drawn eye taking hers
+/// (eyeTakeover), which shuts her own first.
+fn eye_open(d: &Driver, side: Side) -> f32 {
+    d[if side == Side::Left { Key::eyeOpenL } else { Key::eyeOpenR }].clamp(0.0, 1.0).min(eye_takeover_open_limit(eye_takeover(d)))
+}
+
+/// At a full smile the lower lid's middle sits this share of the eye's height below the eye's
+/// middle line, bowing down by `SMILE_LID_BOW` toward the corners until it meets the lid as drawn;
+/// the upper lid comes down `SMILE_UPPER_DROP`, and the iris rides up `SMILE_IRIS_LIFT`.
+const SMILE_LID_MIDDLE: f32 = 0.19;
+const SMILE_LID_BOW: f32 = 0.18;
+const SMILE_UPPER_DROP: f32 = 0.08;
+const SMILE_IRIS_LIFT: f32 = 0.06;
+/// A fully smiling closed lid bows up by this share of the eye's height at its middle.
+const CLOSED_SMILE_BOW: f32 = 0.22;
+/// Opened wide, the upper lid lifts this share of the eye's height, the lower drops a little, and
+/// the iris tightens.
+const WIDE_UPPER_LIFT: f32 = 0.2;
+const WIDE_LOWER_DROP: f32 = 0.06;
+const WIDE_IRIS_SHRINK: f32 = 0.12;
+/// A swell is held within these, so the pupil neither turns inside out nor fills the iris.
+const SWELL_RANGE: [f32; 2] = [-0.3, 0.4];
+
+/// A share 0 to 1, a value that is not a number none (`smileAmount`).
+fn amount(value: f32) -> f32 {
+    if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// An eye layer's vertex (layerDeformation.ts `deformAnime25DEyeFeaturePoint`); `open` is her lid,
+/// already held down by any drawn eye taking hers.
 #[allow(clippy::too_many_arguments)]
-fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: [f32; 2], look: Option<[f32; 2]>, mut p: [f32; 2]) -> [f32; 2] {
-    let hw = ((eye.x1 - eye.x0) / 2.0).max(1.0);
+fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: &IrisFrame, look: Option<[f32; 2]>, mut p: [f32; 2]) -> [f32; 2] {
     let cx = (eye.x0 + eye.x1) / 2.0;
-    let h = eye.y1 - eye.y0;
-    let smile = d[Key::eyeSmile].clamp(0.0, 1.0);
-    let wide = d[Key::eyeWide].clamp(0.0, 1.0);
     match part.kind {
         Kind::Lid(_) => {
             // The lids go 85% of the way; the drawn shut eye takes over from there.
             let o = 1.0 - 0.85 * (1.0 - open);
+            let hw = ((eye.x1 - eye.x0) / 2.0).max(1.0);
             let across = ((p[0] - cx).abs() / hw).min(1.0);
             let edge = eye.close_y - (eye.close_y - eye.y0) * (1.0 - across * across).sqrt();
             if p[1] >= edge {
@@ -1206,56 +1281,48 @@ fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: 
             } else {
                 p[1] += (eye.close_y - edge) * (1.0 - o);
             }
-            let a = ((p[0] - cx).abs() / (1.25 * hw)).min(1.0);
-            if smile > 0.0 {
-                let mid = eye.y0 + 0.45 * h;
-                let arch = 1.0 - 0.55 * a * a;
-                if p[1] > mid {
-                    p[1] -= smile * h * 0.36 * smooth((p[1] - mid) / (eye.y1 + 0.2 * h - mid)) * arch;
-                } else {
-                    p[1] += smile * h * 0.08 * smooth((mid - p[1]) / (mid - eye.y0 + 0.3 * h)) * arch;
-                }
-            }
-            if wide > 0.0 {
-                let mid = eye.y0 + 0.5 * h;
-                let arch = 1.0 - 0.5 * a * a;
-                if p[1] < mid {
-                    p[1] -= wide * h * 0.2 * smooth((mid - p[1]) / (mid - eye.y0 + 0.3 * h)) * arch;
-                } else {
-                    p[1] += wide * h * 0.06 * smooth((p[1] - mid) / (eye.y1 + 0.2 * h - mid)) * arch;
-                }
-            }
+            smile_lids(&mut p, eye, amount(d[Key::eyeSmile]));
+            wide_lids(&mut p, eye, amount(d[Key::eyeWide]));
         }
         Kind::Iris(_) => {
             // Its give from the lids and gaze shows as far as the eye is open.
             let visible = smooth((open - 0.4) / 0.6);
-            let [sx, sy] = iris.map(|s| 1.0 + (s - 1.0) * visible);
+            let [sx, sy] = iris.scale.map(|s| 1.0 + (s - 1.0) * visible);
+            // The highlight moves on its own, then with the iris's outline, unstretched by its middle.
+            if part.highlight {
+                glint_highlight(&mut p, eye, part, iris, visible);
+            } else {
+                swell_iris(&mut p, eye, part, iris.swell * visible);
+            }
             let scale = d[Key::irisScale];
             p = [eye.icx + (p[0] - eye.icx) * scale * sx, eye.icy + (p[1] - eye.icy) * scale * sy];
             let look = look.unwrap_or([d[Key::eyeX] * REACH[0] * f, d[Key::eyeY] * REACH[1] * f]);
             p[0] += look[0];
             p[1] += look[1];
             p[1] = eye.close_y + (p[1] - eye.close_y) * (1.0 - 0.8 * smooth((0.32 - open) / 0.32));
-            p[1] -= smile * h * 0.06;
+            // The iris only rides up a little; the rising lid, not a squash, hides its lower part.
+            p[1] -= amount(d[Key::eyeSmile]) * (eye.y1 - eye.y0) * SMILE_IRIS_LIFT;
+            // Wide eyes show white all round a tightened iris.
+            let wide = amount(d[Key::eyeWide]);
             if wide > 0.0 {
-                let k = 1.0 - 0.12 * wide;
+                let k = 1.0 - WIDE_IRIS_SHRINK * wide;
                 p = [eye.icx + (p[0] - eye.icx) * k, eye.icy + (p[1] - eye.icy) * k];
             }
         }
         Kind::EyeClose(side) => {
-            // Sized about her eye's middle, set lower and turned (`eyeScaleL/R`, `eyeCY`,
-            // `eyeCAng`) as the Mac's and the web's shut eye is.
+            // Sized about her eye's middle, set lower and turned (`eyeScaleL/R`, `eyeCY`, `eyeCAng`).
             let scale = d[if side == Side::Left { Key::eyeScaleL } else { Key::eyeScaleR }];
             if scale != 1.0 {
                 let cy = (eye.y0 + eye.y1) / 2.0;
                 p = [cx + (p[0] - cx) * scale, cy + (p[1] - cy) * scale];
             }
             p[1] -= open * 3.0;
+            // A smiling closed eye arches up into ^: the lid line bows from its sag.
+            let smile = amount(d[Key::eyeSmile]);
             if smile > 0.0 {
+                let hw = ((eye.x1 - eye.x0) / 2.0).max(1.0);
                 let across = (p[0] - cx) / hw;
-                // A full closed smile bows up 22% of her eye's height at its middle
-                // (`CLOSED_SMILE_BOW`, 8bcdba129); past her eye's ends it bows down.
-                p[1] -= smile * h * 0.22 * (1.0 - across * across);
+                p[1] -= smile * (eye.y1 - eye.y0) * CLOSED_SMILE_BOW * (1.0 - across * across);
             }
             p[1] += d[Key::eyeCY] * 14.0 * f;
             let turn = d[Key::eyeCAng] * 0.3 * if side == Side::Left { 1.0 } else { -1.0 };
@@ -1272,6 +1339,83 @@ fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: 
         _ => {}
     }
     p
+}
+
+/// The highlight scaled about its own centre and moved, as much as the eye is open to show it.
+fn glint_highlight(p: &mut [f32; 2], eye: &EyeAnchor, part: &Part, iris: &IrisFrame, visible: f32) {
+    let scale = 1.0 + (iris.highlight_scale - 1.0) * visible;
+    let reach = ((eye.x1 - eye.x0) / 2.0).max(1.0) * visible;
+    let [mx, my] = iris.highlight;
+    if (scale == 1.0 && mx == 0.0 && my == 0.0) || ![scale, mx, my].iter().all(|v| v.is_finite()) {
+        return;
+    }
+    let (cx, cy) = part.rect.center();
+    *p = [cx + (p[0] - cx) * scale + mx * reach, cy + (p[1] - cy) * scale + my * reach];
+}
+
+/// The middle of the iris (its pupil) swells more than its rim: a point is pushed out from the
+/// iris's centre by `swell` of its distance there, less the further out it lies, and the rim not
+/// at all, so the drawing stretches and never folds.
+fn swell_iris(p: &mut [f32; 2], eye: &EyeAnchor, part: &Part, swell: f32) {
+    let (rx, ry) = (part.rect.w / 2.0, part.rect.h / 2.0);
+    if swell == 0.0 || !swell.is_finite() || rx.is_nan() || rx <= 0.0 || ry.is_nan() || ry <= 0.0 {
+        return;
+    }
+    let (dx, dy) = (p[0] - eye.icx, p[1] - eye.icy);
+    let r2 = (dx / rx).powi(2) + (dy / ry).powi(2);
+    if r2 >= 1.0 {
+        return;
+    }
+    let amount = swell.clamp(SWELL_RANGE[0], SWELL_RANGE[1]) * (1.0 - r2).powi(2);
+    *p = [eye.icx + dx * (1.0 + amount), eye.icy + dy * (1.0 + amount)];
+}
+
+/// A smile reaching the eyes: the lower lid rises into an upward bow, so the open eye reads as a
+/// crescent, highest in the middle, easing back to the lid as drawn at the corners; the upper lid
+/// settles a little.
+fn smile_lids(p: &mut [f32; 2], eye: &EyeAnchor, smile: f32) {
+    if smile <= 0.0 {
+        return;
+    }
+    let height = (eye.y1 - eye.y0).max(1.0);
+    let hw = ((eye.x1 - eye.x0) / 2.0).max(1.0);
+    let cx = (eye.x0 + eye.x1) / 2.0;
+    let middle = eye.y0 + height * 0.45;
+    let across = ((p[0] - cx).abs() / (hw * 1.25)).min(1.0);
+    let arch = 1.0 - 0.55 * across * across;
+    if p[1] > middle {
+        // Between the middle line and the lid the column is drawn together; the lower lashes beyond
+        // the lid ride along whole.
+        let side = ((p[0] - cx).abs() / hw).min(1.0);
+        let drawn = (eye.y1 - middle) * (1.0 - side * side).sqrt();
+        if drawn <= 0.0 {
+            return;
+        }
+        let bowed = drawn.min(height * (SMILE_LID_MIDDLE + SMILE_LID_BOW * side * side));
+        let to_corner = (1.0 - side * side).powf(1.5);
+        p[1] -= smile * (drawn - bowed) * to_corner * ((p[1] - middle) / drawn).min(1.0);
+    } else {
+        let upper = smooth((middle - p[1]) / (middle - eye.y0 + height * 0.3));
+        p[1] += smile * height * SMILE_UPPER_DROP * upper * arch;
+    }
+}
+
+fn wide_lids(p: &mut [f32; 2], eye: &EyeAnchor, wide: f32) {
+    if wide <= 0.0 {
+        return;
+    }
+    let height = (eye.y1 - eye.y0).max(1.0);
+    let hw = ((eye.x1 - eye.x0) / 2.0).max(1.0);
+    let middle = eye.y0 + height * 0.5;
+    let across = ((p[0] - (eye.x0 + eye.x1) / 2.0).abs() / (hw * 1.25)).min(1.0);
+    let arch = 1.0 - 0.5 * across * across;
+    if p[1] < middle {
+        let upper = smooth((middle - p[1]) / (middle - eye.y0 + height * 0.3));
+        p[1] -= wide * height * WIDE_UPPER_LIFT * upper * arch;
+    } else {
+        let lower = smooth((p[1] - middle) / (eye.y1 + height * 0.2 - middle));
+        p[1] += wide * height * WIDE_LOWER_DROP * lower * arch;
+    }
 }
 
 /// A mouth layer's vertex, morphed into this frame's mouth (`RigMouthDeformation` 31–52).
@@ -1313,5 +1457,45 @@ mod tests {
         let quick = mouth_scores(&d);
         d[Key::mouthEase] = 1.0;
         assert!(mouth_scores(&d)[0] > quick[0], "{:?} {quick:?}", mouth_scores(&d));
+    }
+}
+
+#[cfg(test)]
+mod oracle {
+    use super::*;
+    use crate::tests_support::{driver_from_ts, figure_oracle, layer_json, manifest_of};
+
+    #[test]
+    fn her_eyes_deform_as_the_typescript_player_does() {
+        // layerDeformation.ts's deformAnime25DEyeFeaturePoint on the TypeScript runtime (fixtures/figure-oracle.json).
+        let oracle = figure_oracle();
+        let o = &oracle["eyePoints"];
+        let layers: Vec<serde_json::Value> = o["layers"].as_array().unwrap().iter().map(layer_json).collect();
+        let playback = Playback::read(&manifest_of(layers)).unwrap();
+        let eye = playback.anchors.eye(Side::Left).unwrap();
+        let f = o["faceScale"].as_f64().unwrap() as f32;
+        let points: Vec<[f32; 2]> = o["points"].as_array().unwrap().iter().map(|p| [p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32]).collect();
+        let mut worst = 0.0f32;
+        for case in o["cases"].as_array().unwrap() {
+            let index = playback.layers.iter().position(|l| l.name == case["layer"].as_str().unwrap()).unwrap();
+            let part = part(&playback.layers[index], true);
+            let d = driver_from_ts(&case["expression"]);
+            let r = &case["iris"];
+            let n = |k: &str, or: f64| r.get(k).and_then(|v| v.as_f64()).unwrap_or(or) as f32;
+            let iris = IrisFrame { scale: [n("x", 1.0), n("y", 1.0)], swell: n("swell", 0.0), highlight: [n("highlightX", 0.0), n("highlightY", 0.0)], highlight_scale: n("highlightScale", 1.0) };
+            let side = match part.kind {
+                Kind::Lid(s) | Kind::Iris(s) | Kind::EyeClose(s) | Kind::Brow(s) => s,
+                other => panic!("{other:?}"),
+            };
+            for (p, want) in points.iter().zip(case["points"].as_array().unwrap()) {
+                let got = eye_point(&part, eye, &d, eye_open(&d, side), f, &iris, None, *p);
+                for (g, w) in got.iter().zip(want.as_array().unwrap()) {
+                    let err = (*g as f64 - w.as_f64().unwrap()).abs() as f32;
+                    worst = worst.max(err);
+                    assert!(err < 2e-4, "{} {} {:?}: {p:?} → {got:?}, want {want}", case["layer"], case["expression"], case["iris"]);
+                }
+            }
+        }
+        eprintln!("eye points: worst {worst} px");
     }
 }

@@ -5,7 +5,7 @@ import Metal
 @MainActor public final class RigSceneRenderer {
     public let device: MTLDevice, geometry: RigSceneGeometry
     private let queue: MTLCommandQueue, atlas: MTLTexture, sampler: MTLSamplerState, mouthSampler: MTLSamplerState
-    private let paint, invisible, whiteL, whiteR, sticker: MTLRenderPipelineState
+    private let paint, invisible, whiteL, whiteR, faceSkin, sticker: MTLRenderPipelineState
     private let stickerInk: SIMD4<Float>
     private let noStencil, writeStencil, readStencil: MTLDepthStencilState
     private struct Mesh { let indices: MTLBuffer, count: Int, uvs: [SIMD2<Float>] }
@@ -28,7 +28,7 @@ import Metal
             return try device.makeRenderPipelineState(descriptor: p)
         }
         paint = try pipeline(.all,stencil: true); invisible = try pipeline([],stencil: true)
-        whiteL = try pipeline(.red,stencil: false); whiteR = try pipeline(.green,stencil: false)
+        whiteL = try pipeline(.red,stencil: false); whiteR = try pipeline(.green,stencil: false); faceSkin = try pipeline(.blue,stencil: false)
         sticker = try pipeline(.all,stencil: true,sticker: true)
         let line = try bindings.geometry.artwork.document.layers.first { $0.role == "eyelash" }.map { try bindings.geometry.artwork.atlas.crop($0.atlas) }
         let ink = RigSourceEyeBitmap.tint(line.map { Data($0.pixels) })
@@ -126,7 +126,7 @@ import Metal
             e.setViewport(viewport); e.setFragmentTexture(atlas,index: 0); e.setFragmentTexture(maskPass ? atlas : mask,index: 1); e.setFragmentSamplerState(sampler,index: 0)
             return e
         }
-        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil) {
+        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil, faceSkin: Bool = false) {
             let s = g.entry.source, state = states[g.id]!, m = state.transform
             var v: [Float] = [m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,Float(canvas.width),Float(canvas.height),0,0,Float(frame.bodyPivot.x),Float(frame.bodyPivot.y),Float(frame.bodyRoll),Float(frame.bodyBendHeight)]
             let lift = frame.bodyLift, pitch = lift?.pitchCoefficients ?? .zero
@@ -134,7 +134,7 @@ import Metal
             let fade = geometry.artwork.neckLayout.surface.flatMap { $0.neckID == g.id ? $0 : nil }
             let direction = s.fade == "eyeCry" ? (s.side == "L" ? -1.0 : 1.0) : 0
             // Its own place draws what is left of it once its share seen from behind the face is drawn there (52c0b0c7b).
-            var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace)),cut,Float(frame.presentation.frame.mouth.time),aperture ? 0 : Float(direction * frame.presentation.frame.mouth.expression.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,!maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0,maskPass ? 1 : 0]
+            var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace)),cut,Float(frame.presentation.frame.mouth.time),aperture ? 0 : Float(direction * frame.presentation.frame.mouth.expression.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : !maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0,maskPass ? 1 : 0]
             let own = !maskPass && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
             let cutTexture = maskPass || own != nil || s.renderKind == .iris ? nil : cutTextures[g.id]
             let uv = own?.uv ?? (cutTexture == nil ? .zero : SIMD4(0,0,1,1))
@@ -150,18 +150,28 @@ import Metal
             e.drawIndexedPrimitives(type: .triangle,indexCount: mesh.count,indexType: .uint16,indexBuffer: mesh.indices,indexBufferOffset: 0)
             if measure { work.drawCalls += 1 }
         }
+        // A standing figure's freer leg over the other (frame.order, legOrder.ts).
+        let byID = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,$0) })
+        let stack = try frame.order.map { ids in try ids.map { id -> RigSceneGeometry.Layer in guard let g = byID[id] else { throw FigureError.invalid(String(localized: "rigAsset.error.drawOrder", defaultValue: "绘制顺序无效")) }; return g } } ?? geometry.layers
+        guard stack.count == geometry.layers.count else { throw FigureError.invalid(String(localized: "rigAsset.error.drawOrder", defaultValue: "绘制顺序无效")) }
+        // lastFrontHairShowingBrows (renderer.ts): the brows showing through the bangs are drawn again after the last
+        // front hair, kept to the face's skin; none when no brow shows through, or there is no hair or face to keep to.
+        func headFace(_ g: RigSceneGeometry.Layer) -> Bool { g.entry.source.role == "face" && g.entry.source.group == "head" }
+        let brows = frame.browsOverHair > 0 ? stack.filter { $0.entry.source.role == "eyebrow" } : []
+        let browsAfter = brows.isEmpty || !stack.contains(where: headFace) ? nil
+            : stack.last { $0.entry.source.role == "front-hair" && $0.entry.source.group == "head" }?.id
         let eye = try begin(maskPass: true,clear: true)
         for g in geometry.layers {
             let s = g.entry.source, l = states[g.id]!
             guard s.renderKind == .eyewhite, let side = s.side, l.opacity >= 0.004 || s.name.hasPrefix("eyewhite") else { continue }
             eye.setRenderPipelineState(side == "L" ? whiteL : whiteR); draw(eye,g,maskPass: true)
         }
+        if browsAfter != nil {
+            eye.setRenderPipelineState(faceSkin)
+            for g in geometry.layers where headFace(g) { draw(eye,g,maskPass: true) }
+        }
         eye.endEncoding()
         var e = try begin(maskPass: false,clear: true)
-        // A standing figure's freer leg over the other (frame.order, legOrder.ts).
-        let byID = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,$0) })
-        let stack = try frame.order.map { ids in try ids.map { id -> RigSceneGeometry.Layer in guard let g = byID[id] else { throw FigureError.invalid(String(localized: "rigAsset.error.drawOrder", defaultValue: "绘制顺序无效")) }; return g } } ?? geometry.layers
-        guard stack.count == geometry.layers.count else { throw FigureError.invalid(String(localized: "rigAsset.error.drawOrder", defaultValue: "绘制顺序无效")) }
         var behindDrawn = false
         for g in stack {
             let s = g.entry.source, l = states[g.id]!
@@ -192,6 +202,15 @@ import Metal
                 e.setRenderPipelineState(invisible); e.setDepthStencilState(writeStencil); e.setStencilReferenceValue(8); draw(e,g,cut: 0.25)
                 e.setRenderPipelineState(paint); e.setDepthStencilState(readStencil)
                 if let back = geometry.layers.first(where: { $0.id == crown.hostID }), states[back.id]!.opacity >= 0.004 { draw(e,back,crown: SIMD2(Float(crown.band.start),Float(crown.band.end))) }
+            }
+            if g.id == browsAfter {
+                e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
+                for b in brows {
+                    let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace) * frame.browsOverHair
+                    guard opacity >= 0.004 else { continue }
+                    draw(e,b,opacity: Float(opacity),faceSkin: true)
+                    if measure { work.drawnLayers += 1 }
+                }
             }
         }
         if let sample = frame.thinkingSticker, sample.amount >= 0.002 {

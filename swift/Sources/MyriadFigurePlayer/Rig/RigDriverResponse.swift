@@ -127,6 +127,7 @@ extension RigDriver {
     public var featureDriver: RigFeatureDeformation.Driver {
         .init(brow: brow,browAngL: browAngL,browAngR: browAngR,browAngSym: browAngSym,eyeCAng: eyeCAng,eyeCY: eyeCY,
               eyeOpenL: eyeOpenL,eyeOpenR: eyeOpenR,eyeScaleL: eyeScaleL,eyeScaleR: eyeScaleR,eyeX: eyeX,eyeY: eyeY,
-              irisScale: irisScale,eyeSmile: eyeSmile,eyeWide: eyeWide)
+              irisScale: irisScale,eyeSmile: eyeSmile,eyeWide: eyeWide,
+              eyeDizzy: eyeDizzy,eyeCry: eyeCry,eyeSqueeze: eyeSqueeze,silly: silly,maniac: maniac)
     }
 }

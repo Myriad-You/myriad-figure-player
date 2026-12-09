@@ -55,6 +55,9 @@ pub struct Pose {
     /// Her layers drawn in their own place with a picture of their own: a layer a cloth is lifted
     /// off, without it.
     pub worn: Vec<(usize, crate::arm3d::picture::Tex)>,
+    /// How much of her brows is drawn again over her front hair, over her face's skin only: none at
+    /// rest; raised, lowered or knit, they show through the bangs (faceFrames.ts `browOverHair`).
+    pub brows_over_hair: f32,
 }
 
 /// The little turning ring by her head while she thinks (`RigThinkingSticker.Sample`).
@@ -214,6 +217,8 @@ pub struct Stage {
     /// Her upper body's own rise and pitch (`RigBodyLift.Motion`).
     posture: Posture,
     rebound: IrisRebound,
+    /// How far her brows show through her hair, eased in time, and the clock it was last eased at.
+    brows: (f64, Option<f64>),
     jaw: (f64, f64),
     mouths: Mouths,
     turn: HeadTurn,
@@ -323,6 +328,7 @@ impl Stage {
             head_rides_body: head_rides_body(playback),
             posture: Posture::default(),
             rebound: IrisRebound::new(),
+            brows: (0.0, None),
             jaw: (0.0, 0.0),
             mouths: Mouths { active: CLOSE, previous: None, since: f64::NEG_INFINITY },
             positions: Vec::new(),
@@ -423,7 +429,7 @@ impl Stage {
             activation: self.activation,
             stickers: frame.stickers,
             head_offset: frame.head_offset,
-            iris: self.rebound.scale,
+            iris: crate::face::IrisFrame { scale: self.rebound.scale, swell: self.rebound.swell, highlight: self.rebound.highlight, highlight_scale: self.rebound.highlight_scale },
             torso: yaw,
             chest,
             volumes: None,
@@ -618,9 +624,44 @@ impl Stage {
             cry: [(t % 50.0) as f32, d[Key::eyeCry].clamp(0.0, 1.0)],
             behind: self.earwear.behind(self.turn.sine()),
             mouth: self.painted_mouth.as_ref().map(|m| m.texture.clone()),
+            brows_over_hair: self.brows_over_hair(brow_over_hair(d), t) as f32,
         };
         self.drawn = Drawn { layers: pose.layers.clone(), bend: pose.bend, lift: posture, order: pose.order.clone() };
         pose
+    }
+}
+
+/// At most this share of a brow shows through the bangs; a brow moved less than `FROM` stays as
+/// drawn, under the hair, and shows through fully once moved `BY`. It comes through over about
+/// `IN` seconds and fades back over about `OUT`, so the beats of speech do not make it pulse.
+const BROW_OVER_HAIR: f64 = 0.45;
+const BROW_OVER_HAIR_FROM: f64 = 0.18;
+const BROW_OVER_HAIR_BY: f64 = 0.5;
+const BROW_OVER_HAIR_IN: f64 = 0.08;
+const BROW_OVER_HAIR_OUT: f64 = 0.7;
+
+/// How much of her brows shows through her front hair as `d` moves them (`browOverHair`).
+pub(crate) fn brow_over_hair(d: &Driver) -> f64 {
+    let moved = (d[Key::brow].abs()).max((d[Key::browAngL] + d[Key::browAngSym]).abs()).max((d[Key::browAngR] - d[Key::browAngSym]).abs()) as f64;
+    if moved.is_nan() || moved <= BROW_OVER_HAIR_FROM {
+        return 0.0;
+    }
+    let t = ((moved - BROW_OVER_HAIR_FROM) / (BROW_OVER_HAIR_BY - BROW_OVER_HAIR_FROM)).min(1.0);
+    BROW_OVER_HAIR * t * t * (3.0 - 2.0 * t)
+}
+
+impl Stage {
+    /// Her brows' show through her hair toward `target` at `t` seconds (`browOverHairShown`).
+    pub(crate) fn brows_over_hair(&mut self, target: f64, t: f64) -> f64 {
+        let (shown, at) = &mut self.brows;
+        let elapsed = at.map_or(0.0, |at| (t - at).clamp(0.0, 0.25));
+        *at = Some(t);
+        let seconds = if target > *shown { BROW_OVER_HAIR_IN } else { BROW_OVER_HAIR_OUT };
+        *shown += (target - *shown) * (1.0 - (-elapsed / seconds).exp());
+        if target == 0.0 && *shown < 0.02 {
+            *shown = 0.0;
+        }
+        *shown
     }
 }
 
@@ -761,21 +802,22 @@ pub fn layers(playback: &Playback, d: &Driver, mouths: &[f32; 5], silly_share: f
     // A mouth arrives by its first half and covers what is under it by its second.
     let arriving = |amount: f32| s(amount * 2.0);
     let covered = |amount: f32| 1.0 - s(amount * 2.0 - 1.0);
-    let (dizzy, cry, squeeze) = (s(d[Key::eyeDizzy]), s(d[Key::eyeCry]), s(d[Key::eyeSqueeze]));
+    // Drawn eyes come in only once her own are shut (eyeTakeover).
+    let shown = crate::face::eye_takeover_shown;
+    let (dizzy, cry, squeeze) = (shown(d[Key::eyeDizzy]), shown(d[Key::eyeCry]), shown(d[Key::eyeSqueeze]));
     let (anger, speechless, maniac) = (s(d[Key::anger]), s(d[Key::speechless]), s(d[Key::maniac]));
-    let silly = s(d[Key::silly]) * (1.0 - dizzy) * (1.0 - cry) * (1.0 - squeeze) * (1.0 - maniac);
+    let silly = shown(d[Key::silly]) * (1.0 - dizzy) * (1.0 - cry) * (1.0 - squeeze) * (1.0 - maniac);
     let love = s(d[Key::lovestruck]) * (1.0 - dizzy) * (1.0 - cry) * (1.0 - squeeze) * (1.0 - maniac) * (1.0 - silly);
     let silly_mouth = silly * silly_share.clamp(0.0, 1.0);
     let eyes_shown = (1.0 - dizzy) * (1.0 - squeeze) * (1.0 - cry) * (1.0 - silly);
     let blocker = eyes_shown * (1.0 - love);
     let mouth_cry = cry * (1.0 - dizzy);
     let regular = covered(maniac) * covered(mouth_cry) * covered(silly_mouth);
-    let open = |side: Option<Side>| match side {
-        Some(Side::Left) => d[Key::eyeOpenL],
-        Some(Side::Right) => d[Key::eyeOpenR],
-        None => (d[Key::eyeOpenL] + d[Key::eyeOpenR]) / 2.0,
-    };
-    let share = |side| smooth((open(side) - (0.05 + d[Key::eyeEase] * 0.45)) / 0.07);
+    // A layer without a side goes by the right eye, as the web's does.
+    let open = |side: Option<Side>| if side == Some(Side::Left) { d[Key::eyeOpenL] } else { d[Key::eyeOpenR] };
+    // Her own eye shut before a drawn one is shown (`openEyeShare`).
+    let open_limit = crate::face::eye_takeover_open_limit(crate::face::eye_takeover(d));
+    let share = |side| smooth((open(side).min(open_limit) - (0.05 + d[Key::eyeEase] * 0.45)) / 0.07);
     playback
         .layers
         .iter()

@@ -1,0 +1,58 @@
+import Foundation
+import ImageIO
+import Metal
+import Testing
+import UniformTypeIdentifiers
+@testable import MyriadFigurePlayer
+
+/// Draws a package off screen to a PNG, for setting a frame beside the TypeScript player's (as `rust/examples/render.rs`
+/// does): `MYRIAD_RENDER='<package dir>|<driver JSON>|<seconds>|<width>|<height>|<out.png>' swift test --filter
+/// rendersAPackageForComparison`. The package directory holds `manifest.json` and `atlas.png`; the driver is the
+/// TypeScript driver's fields, the rest at rest. She is held still (not idle, not breathing, not blinking) and stepped at
+/// 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA. Without the variable it
+/// does nothing.
+@Test @MainActor func rendersAPackageForComparison() throws {
+    guard let spec = ProcessInfo.processInfo.environment["MYRIAD_RENDER"] else { return }
+    let parts = spec.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+    try #require(parts.count == 6, "MYRIAD_RENDER takes six fields")
+    let dir = URL(fileURLWithPath: parts[0])
+    let fields = try JSONSerialization.jsonObject(with: Data(parts[1].utf8))
+    let seconds = try #require(Double(parts[2])), width = try #require(Int(parts[3])), height = try #require(Int(parts[4]))
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let asset = try RigPreviewAsset(playbackData: Data(contentsOf: dir.appending(path: "manifest.json")), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
+    let bindings = try asset.prepareSceneBindings()
+    var scene = try RigSceneMotion(bindings: bindings)
+    let renderer = try RigSceneRenderer(bindings: bindings, device: device)
+    var driver = try driverFromTS(fields)
+    driver.idle = false; driver.blink = false
+    var rebound = RigIrisRebound()
+    let frames = max(1, Int((seconds * 60).rounded()))
+    var frame: RigSceneMotion.Frame?
+    for i in 1...frames {
+        let time = Double(i) / 60
+        let input = RigPhysicalMotion.Input(driver: driver, time: time)
+        try scene.step(input, elapsed: 1.0 / 60)
+        rebound.step(elapsed: 1.0 / 60, eyeOpen: max(driver.eyeOpenL, driver.eyeOpenR), eyeWide: driver.eyeWide, eyeX: driver.eyeX, eyeY: driver.eyeY, suppressed: false)
+        frame = try scene.present(physical: input, visible: .init(driver: driver, time: time, irisRebound: rebound, closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
+    }
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+    description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
+    let target = try #require(device.makeTexture(descriptor: description))
+    let commands = try renderer.makeCommandBuffer()
+    try renderer.encode(try #require(frame), to: target, commandBuffer: commands)
+    commands.commit(); commands.waitUntilCompleted()
+    var bgra = [UInt8](repeating: 0, count: width * height * 4)
+    target.getBytes(&bgra, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+    var rgba = [UInt8](repeating: 0, count: bgra.count)
+    for i in stride(from: 0, to: bgra.count, by: 4) {
+        let a = Double(bgra[i + 3]) / 255
+        let straight = { (c: UInt8) -> UInt8 in a > 0 ? UInt8(min(255, (Double(c) / a).rounded())) : 0 }
+        rgba[i] = straight(bgra[i + 2]); rgba[i + 1] = straight(bgra[i + 1]); rgba[i + 2] = straight(bgra[i]); rgba[i + 3] = bgra[i + 3]
+    }
+    let provider = try #require(CGDataProvider(data: Data(rgba) as CFData))
+    let image = try #require(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                     bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+    let out = try #require(CGImageDestinationCreateWithURL(URL(fileURLWithPath: parts[5]) as CFURL, UTType.png.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(out, image, nil)
+    #expect(CGImageDestinationFinalize(out))
+}

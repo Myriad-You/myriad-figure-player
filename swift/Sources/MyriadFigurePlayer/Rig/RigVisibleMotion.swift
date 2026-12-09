@@ -71,7 +71,7 @@ public struct RigVisibleMotion: Sendable {
             expression: .init(eyeCry: d.eyeCry,mouthCAng: d.mouthCAng,mouthCY: d.mouthCY,mouthForm: d.mouthForm,mouthScale: d.mouthScale),jawDrop: 0,jawOpen: 0,time: input.time,stylizedMotion: input.stylized?.mouthMotion)
         jaw.write(to: &mouthFrame)
         let expression = RigExpressionDeformation.Frame(expression: .init(eyeOpenL: d.eyeOpenL,eyeOpenR: d.eyeOpenR,eyeX: d.eyeX,eyeY: d.eyeY,irisScale: d.irisScale),faceAxes: faceFrame.axes,faceScale: c.faceScale,mouthMorph: mouth.morph,stylizedMotion: input.stylized?.expressionMotion)
-        let frame = RigLocalDeformation.Frame(feature: d.featureDriver,expression: expression,mouth: mouthFrame,secondary: secondary,irisRebound: SIMD2(input.irisRebound.x,input.irisRebound.y),tearHorizontal: 0,tearVertical: 0)
+        let frame = RigLocalDeformation.Frame(feature: d.featureDriver,expression: expression,mouth: mouthFrame,secondary: secondary,irisRebound: input.irisRebound.frame,tearHorizontal: 0,tearVertical: 0)
         return .init(mouth: mouth,faceFrame: faceFrame,frame: frame,input: input)
     }
     private static func validate(_ c: Configuration) throws {

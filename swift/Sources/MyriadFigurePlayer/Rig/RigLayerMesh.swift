@@ -9,6 +9,8 @@ public struct RigLayerMesh: Sendable {
         public var atlas: RigCollarMotion.AtlasRect
         public var strands: [RigHairPhysics.Strand]
         public var name: String?
+        /// Its eye, `L` or `R`: an iris with one swells (layerGpuAssembly binds no other), so its grid is finer.
+        public var side: String? = nil
         /// A piece cut out of its host (partSplit, 188649d47): it bends from its cut by its swing, over at least ten rows.
         public var cutPiece: Bool? = nil
     }
@@ -32,6 +34,8 @@ public struct RigLayerMesh: Sendable {
     public private(set) var frontHairParallaxScale, strandWeights, alongStrand, bangWeights: [Float]?
     public private(set) var springs: [RigHairPhysics.Spring]?
     public private(set) var extensions: [String]
+    /// layerGrid.ts IRIS_CELL, IRIS_MAX_CELLS.
+    static let irisCell = 3.5, irisMaxCells = 32.0
     /// A head drawing's mesh cell, as a share of the face's width.
     static let headTurnCell = 0.03
 
@@ -59,15 +63,20 @@ public struct RigLayerMesh: Sendable {
         // The head turns vertex by vertex: canvas-sized cells would fold a drawn line at every cell edge.
         // Hair keeps the topology its strands are bound to; faded expression and mouth art have their own.
         let headSurface = s.group == "head" && !eye && (s.phys ?? "").isEmpty && (s.fade ?? "").isEmpty
+        // An iris swells more in its middle than at its rim (irisRebound): a few px a cell, no more than 32 each way.
+        // Its lifted highlight goes by role, not name, and is meshed alike.
+        let iris = eye && s.role == "irides" && s.fade == "eyeOpen" && !(s.side ?? "").isEmpty
         let cell: Double
-        if eye { ext.append("eye-mesh-density"); cell = (curvedLid ? 4 : 12) * max(0.25,(f.x1 - f.x0) / 333) }
+        if iris { ext.append("iris-mesh-density"); cell = Self.irisCell * max(0.25,(f.x1 - f.x0) / 333) }
+        else if eye { ext.append("eye-mesh-density"); cell = (curvedLid ? 4 : 12) * max(0.25,(f.x1 - f.x0) / 333) }
         else if headSurface { ext.append("head-turn-mesh-density"); cell = max(4,(f.x1 - f.x0) * Self.headTurnCell) }
         else { cell = (flexible ?? ((s.phys ?? "").isEmpty ? 42 : 30)) * max(0.6,input.figure == true && Self.figureTorsoRoles.contains(s.role) ? (f.x1 - f.x0) / Self.figureTorsoFaceWidth : input.canvasWidth / 768) }
         let mouth = ["mouthOpen","mouthWide","mouthRound","mouthNarrow","mouthClose","mouthManiac","mouthSilly"].contains(s.fade ?? "")
         let maniac = s.fade == "mouthManiac", silly = s.fade == "mouthSilly"
         if mouth { ext.append("mouth-mesh-density") }; if s.role == "eye-cry" { ext.append("cry-eye-mesh-density") }
-        let nc = max(Double(maniac ? 14 : silly ? 10 : eye ? 8 : mouth ? 6 : 2),floor(s.w / cell + 0.5))
-        let nr = max(s.cutPiece == true ? 10 : 0,max(Double(maniac ? 10 : silly ? 8 : curvedLid ? 16 : mouth || eye ? 4 : s.role == "eye-cry" ? 3 : 2),floor(s.h / cell + 0.5)))
+        let cellsAcross = floor(s.w / cell + 0.5), cellsDown = floor(s.h / cell + 0.5)
+        let nc = max(Double(maniac ? 14 : silly ? 10 : eye ? 8 : mouth ? 6 : 2),iris ? min(Self.irisMaxCells,cellsAcross) : cellsAcross)
+        let nr = max(s.cutPiece == true ? 10 : 0,max(Double(maniac ? 10 : silly ? 8 : curvedLid ? 16 : mouth || eye ? 4 : s.role == "eye-cry" ? 3 : 2),iris ? min(Self.irisMaxCells,cellsDown) : cellsDown))
         guard nc.isFinite, nr.isFinite, nc < 65536, nr < 65536 else { throw FigureError.invalid(String(localized: "rigAsset.error.layerMeshTooDense", defaultValue: "图层网格过密")) }
         func axis(_ origin: Double, _ length: Double, _ count: Int, _ extra: [Double]) -> [Double] {
             let all = (0...count).map { origin + length * Double($0) / Double(count) } + extra.filter { $0 >= origin && $0 <= origin + length }

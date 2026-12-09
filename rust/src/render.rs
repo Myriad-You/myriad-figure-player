@@ -81,6 +81,11 @@ pub struct Renderer {
     stencil: Option<((u32, u32), wgpu::TextureView)>,
     /// How far she is lifted for glasses that add light to the room (`glowed`): 0 not at all.
     glow: f32,
+    /// Her brows, drawn again over her front hair as they show through it, over her face's skin
+    /// only: the brow layers, the front hair's, and her head's face, whose coverage keeps them to it.
+    brows: Vec<usize>,
+    front_hair: Vec<bool>,
+    head_face: Option<usize>,
 }
 
 struct MaskTarget {
@@ -263,14 +268,15 @@ impl Renderer {
         let front_own = pipeline(&with_own, "own_fs", format, over, all, marked());
         let free_own = pipeline(&with_own, "own_fs", format, over, all, stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0));
         let mark_own = pipeline(&with_own, "own_mark_fs", format, over, wgpu::ColorWrites::empty(), stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Replace, STENCIL));
-        // Left eye in red, right in green, each over itself only; her face's silhouette in blue.
+        // Left eye in red, right in green, each over itself only; her face's silhouette in blue; her
+        // face's coverage, for brows shown through her hair, in alpha.
         let per_channel = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrc, operation: wgpu::BlendOperation::Add };
         let mask = pipeline(
             &[Some(&shared_layout)],
             "mask_fs",
             MASK_FORMAT,
             wgpu::BlendState { color: per_channel, alpha: per_channel },
-            wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE,
+            wgpu::ColorWrites::ALL,
             None,
         );
 
@@ -328,7 +334,14 @@ impl Renderer {
             spans[clip.layer] = clip.indices.clone();
         }
         let face = playback.layers.iter().position(|l| l.role == "face").map(|i| spans[i].start);
+        let head = |l: &crate::package::Layer| l.group.as_deref() == Some("head");
+        let brows = playback.layers.iter().enumerate().filter(|(i, l)| l.role == "eyebrow" && !spans[*i].is_empty()).map(|(i, _)| i).collect();
+        let front_hair = playback.layers.iter().map(|l| l.role == "front-hair" && head(l)).collect();
+        let head_face = playback.layers.iter().enumerate().find(|(i, l)| l.role == "face" && head(l) && !spans[*i].is_empty()).map(|(i, _)| i);
         Ok(Renderer {
+            brows,
+            front_hair,
+            head_face,
             atlas: texture.clone(),
             levels: atlas.levels.len() as u32,
             mouth: None,
@@ -487,6 +500,14 @@ impl Renderer {
             frame[37] = states[back][0];
         }
         frame[38] = self.glow;
+        // Her brows drawn again after the last front hair drawn, as they show through it
+        // (`lastFrontHairShowingBrows`): only with hair to show through and a face to keep to.
+        let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..self.spans.len()).collect());
+        let brows_after = self
+            .head_face
+            .filter(|_| pose.brows_over_hair > 0.0 && !self.brows.is_empty())
+            .and_then(|_| sequence.iter().rev().find(|&&i| self.front_hair.get(i).copied().unwrap_or(false)).copied());
+        frame[39] = if brows_after.is_some() { pose.brows_over_hair } else { 0.0 };
         queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&frame));
         queue.write_buffer(&self.layers, 0, bytemuck::cast_slice(&states));
         for (i, state) in &behind {
@@ -575,6 +596,12 @@ impl Renderer {
             pass.set_vertex_buffer(1, self.vertices.slice(..));
             if masking {
                 pass.set_pipeline(&self.mask);
+                // Her face's coverage first, into the mask's alpha, for brows shown through her hair;
+                // the eye whites and her face's silhouette are added over it in their own channels.
+                if let (Some(face), Some(_)) = (self.head_face, brows_after) {
+                    pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(self.spans[face].clone(), 0, 3..4);
+                }
                 if let Some((indices, count)) = &self.mask_indices {
                     pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..*count, 0, 0..1);
@@ -620,6 +647,11 @@ impl Renderer {
                         }
                         pass.set_pipeline(&self.color);
                     }
+                    if brows_after == Some(i) {
+                        for &brow in &self.brows {
+                            pass.draw_indexed(self.spans[brow].clone(), 0, 3..4);
+                        }
+                    }
                 };
                 match (&pose.order, face) {
                     // Standing, her freer leg's layers come over the other's: layer by layer.
@@ -628,7 +660,7 @@ impl Renderer {
                     // its triangles sit at the end of the buffer, and not its grid as well.
                     (None, Some(_)) | (None, None) if self.clipped => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
                     (None, Some(_)) => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
-                    (None, None) if !follows.is_empty() || !worn.is_empty() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
+                    (None, None) if !follows.is_empty() || !worn.is_empty() || brows_after.is_some() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
                     (None, None) => pass.draw_indexed(0..self.index_count, 0, 0..1),
                 }
                 if pose.sticker.is_some() && pose.arms.is_empty() {

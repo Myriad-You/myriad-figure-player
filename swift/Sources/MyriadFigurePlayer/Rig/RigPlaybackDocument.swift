@@ -22,8 +22,8 @@ public struct RigPlaybackDocument: Sendable {
         /// partSplit.ts cutFrom (340aaf38e): a hanging piece cut out at load from the layer named here; never read from a package.
         public internal(set) var cutFrom: String? = nil
         private enum CodingKeys: String, CodingKey { case name, synthetic, role, group, z, depth, phys, fade, side, x, y, w, h, atlas, strands }
-        public var feature: RigFeatureLayer { .init(role: role,fade: fade,side: side,x: x,y: y,w: w,h: h) }
-        public var meshSource: RigLayerMesh.Source { .init(role: role,group: group,phys: phys,fade: fade,x: x,y: y,w: w,h: h,atlas: atlas,strands: strands,name: name,cutPiece: cutFrom == nil ? nil : true) }
+        public var feature: RigFeatureLayer { .init(role: role,fade: fade,side: side,x: x,y: y,w: w,h: h,name: name) }
+        public var meshSource: RigLayerMesh.Source { .init(role: role,group: group,phys: phys,fade: fade,x: x,y: y,w: w,h: h,atlas: atlas,strands: strands,name: name,side: side,cutPiece: cutFrom == nil ? nil : true) }
         public var secondarySource: RigSecondaryDeformation.Source { .init(depth: depth,group: group,role: role,side: side,x: x,y: y,w: w,h: h) }
         public var baseRole: String { RigLayerSemantics.baseName(role: role) }
         public var renderKind: RigLayerSemantics.RenderKind { RigLayerSemantics.renderKind(name: name,role: role) }

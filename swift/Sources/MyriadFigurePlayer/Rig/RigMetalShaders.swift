@@ -156,7 +156,9 @@ enum RigMetalShaders {
       }
       float crown_opacity = u.crown.xy.y > u.crown.xy.x
         ? 1.0 - smoothstep(u.crown.xy.x, u.crown.xy.y, local_uv.y) : 1.0;
-      float eye_mask = u.crown.z == 0 ? 1.0 : (u.crown.z == 1 ? mask.read(uint2(v.position.xy)).r : mask.read(uint2(v.position.xy)).g);
+      // 3: a brow drawn over the hair, kept to the face's skin (the mask's blue).
+      float4 masks = mask.read(uint2(v.position.xy));
+      float eye_mask = u.crown.z == 0 ? 1.0 : (u.crown.z == 1 ? masks.r : (u.crown.z == 2 ? masks.g : masks.b));
       float4 out_color = color * (u.effects.x * neck_opacity * crown_opacity * eye_mask);
       out_color.rgb *= u.multiply.rgb;
       return out_color;

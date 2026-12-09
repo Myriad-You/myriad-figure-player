@@ -62,6 +62,10 @@ pub struct Clip {
     pub indices: Range<u32>,
 }
 
+/// An iris's cells, canvas pixels at a 333-wide face, and how many at most each way.
+const IRIS_CELL: f64 = 3.5;
+const IRIS_MAX_CELLS: usize = 32;
+
 const MOUTH_FADES: [&str; 7] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthManiac", "mouthSilly"];
 
 impl Mesh {
@@ -95,7 +99,15 @@ impl Mesh {
             let mouth = layer.fade.as_deref().is_some_and(|f| MOUTH_FADES.contains(&f));
             let (phys, fade) = (layer.phys.as_deref().unwrap_or(""), layer.fade.as_deref().unwrap_or(""));
             let [w, h] = layer.size();
-            let (cols, rows) = if eye {
+            // An iris swells more in its middle than at its rim (`iris-mesh-density`): a few pixels a
+            // cell, so the swell is a curve and not a fold, no more than IRIS_MAX_CELLS each way. Its
+            // lifted highlight goes by role, not name, and is meshed alike.
+            let iris = eye && role == "irides" && layer.fade.as_deref() == Some("eyeOpen") && layer.side().is_some();
+            let (cols, rows) = if iris {
+                let cell = IRIS_CELL * eye_scale;
+                let cells = |n: f64| ((n / cell).round() as usize).min(IRIS_MAX_CELLS);
+                (cells(w).max(8), cells(h).max(4))
+            } else if eye {
                 let cell = if lid { 4.0 } else { 12.0 } * eye_scale;
                 (((w / cell).round() as usize).max(8), ((h / cell).round() as usize).max(if lid { 16 } else { 4 }))
             } else {

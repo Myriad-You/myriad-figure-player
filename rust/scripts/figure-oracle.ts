@@ -1,10 +1,17 @@
-// Reference values from the TypeScript player's own runtime for the Rust port's standing figure
-// (`rust/src/pitch.rs`, `columns.rs`, `torso.rs`). Run from the repository root:
+// Reference values from the TypeScript player's own runtime for the native ports (rust/, swift/): the standing figure
+// (`rust/src/pitch.rs`, `columns.rs`, `torso.rs`) and each piece carried over since (blink, …). Run from the repository root:
 // `cp rust/scripts/figure-oracle.ts src/ && pnpm exec tsx src/figure-oracle.ts > rust/fixtures/figure-oracle.json; rm src/figure-oracle.ts`.
 import { FigurePitch, figurePitchAngle, figurePitchRest } from './anime25drig/figurePitch'
 import { FigureTurn, laggedTurn } from './anime25drig/figureTurn'
 import { bindFigureColumn, bindLimbColumn, figureColumnOffsetX } from './anime25drig/figureColumns'
 import { figureSleeveOffsetX, anime25DTorsoShellOffsetX } from './anime25drig/torsoDeformation'
+import { blinkInterval, stepAnime25DBlink } from './anime25drig/driverComposition'
+import { IDENTITY_DRIVER } from './anime25drig/driver'
+import { Anime25DIrisRebound } from './anime25drig/irisRebound'
+import { bindAnime25DEyeFeature, deformAnime25DEyeFeaturePoint } from './anime25drig/layerDeformation'
+import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityFrame } from './anime25drig/mouthRuntime'
+import { resolveLayerGrid } from './anime25drig/layerGrid'
+import { Anime25DFaceFrames, browOverHair } from './anime25drig/faceFrames'
 
 const out: Record<string, unknown> = {}
 const torso = { enabled: true, blend: 1, centerX: 150, radiusX: 60, radiusZ: 45, neckDepth: 0.25 } as any
@@ -81,5 +88,103 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   const art = (layer?: any) => pixels.get((layer ?? legs[0]).name)
   const column = bindLimbColumn(legPoints, legs[0] as any, layers as any, art, { hipY: 200, groundY: 400 })!
   out[name] = Array.from(column.trunk!)
+}
+// The blink clock (driverComposition): its draws taken in turn from `draws`; the lids' target goes drowsy, then wide;
+// a sticker face holds the eyes a while, the automation is off a while, and frames come uneven now and then.
+{
+  const draws = [0.03, 0.97, 0.5, 0.1, 0.17, 0.9, 0.62, 0.01, 0.4, 0.75, 0.2, 0.05]
+  let k = 0
+  const random = () => draws[k++ % draws.length]
+  const state: any = { activeSeconds: -1, nextAtSeconds: 1.8 }
+  const frames: unknown[] = []
+  let t = 0
+  for (let i = 0; i < 1800; i += 1) {
+    const dt = i % 97 === 0 ? 0.05 : i % 13 === 0 ? 1 / 30 : 1 / 60
+    t += dt
+    const lid = i < 700 ? 1 : i < 1200 ? 0.35 : 0.9
+    const target = { ...IDENTITY_DRIVER, lidL: lid, lidR: lid * 0.95, eyeWide: i < 1300 ? 0 : 1 }
+    stepAnime25DBlink(target, state, t, dt, !(i >= 450 && i < 520), i >= 300 && i < 380, random)
+    frames.push([t, dt, lid, target.eyeWide, i >= 450 && i < 520 ? 0 : 1, i >= 300 && i < 380 ? 1 : 0, target.lidL, target.lidR, state.activeSeconds, state.nextAtSeconds])
+  }
+  out.blink = { draws, frames }
+  out.blinkInterval = [-1, 0, 0.001, 0.25, 0.5, 0.75, 0.999, 1, 2, Number.NaN].flatMap(draw =>
+    [[1, 1, 0], [0.4, 0.5, 0], [1, 1, 1], [0.2, 0.2, 0.6]].map(([l, r, w]) =>
+      [Number.isNaN(draw) ? null : draw, l, r, w, blinkInterval(draw, { ...IDENTITY_DRIVER, lidL: l, lidR: r, eyeWide: w })]))
+}
+// The eyes (#19, #21, #23): the iris's rebound over a run of blinks, widenings and darting looks; the eye layers'
+// points under a range of expressions and rebounds; the eye layers' opacity as drawn eyes take hers; an iris's grid.
+{
+  const rebound = new Anime25DIrisRebound()
+  const frames: unknown[] = []
+  for (let i = 0; i < 400; i += 1) {
+    const dt = i % 37 === 0 ? 1 / 30 : 1 / 60
+    const t = i / 60
+    const open = i % 90 < 6 ? Math.abs(i % 90 - 3) / 3 : 1
+    const wide = i >= 150 && i < 230 ? 1 : i >= 230 && i < 260 ? 0.4 : 0
+    const gazeX = i >= 280 && i < 300 ? 0.8 : i >= 300 && i < 330 ? -0.6 : 0.1 * Math.sin(t)
+    const gazeY = i >= 320 && i < 350 ? 0.5 : 0
+    const suppressed = i >= 360 && i < 375
+    rebound.step(dt, open, wide, gazeX, gazeY, suppressed)
+    frames.push([dt, open, wide, gazeX, gazeY, suppressed ? 1 : 0, rebound.x, rebound.y, rebound.swell, rebound.highlightX, rebound.highlightY, rebound.highlightScale])
+  }
+  out.irisRebound = frames
+  const eye = { x0: 100, x1: 140, y0: 100, y1: 120, icx: 120, icy: 110, closeY: 114 }
+  const layers = [
+    { name: 'eyewhite-L', role: 'eyewhite', side: 'L', fade: 'eyeOpen', x: 100, y: 100, w: 40, h: 20 },
+    { name: 'eyelash-R', role: 'eyelash', side: 'R', fade: 'eyeOpen', x: 98, y: 96, w: 44, h: 28 },
+    { name: 'irides-L', role: 'irides', side: 'L', fade: 'eyeOpen', x: 110, y: 100, w: 20, h: 20 },
+    { name: 'irides-highlight-L', role: 'irides', side: 'L', fade: 'eyeOpen', x: 112, y: 102, w: 8, h: 8 },
+    { name: 'eye-close-L', role: 'eye-close', side: 'L', fade: 'eyeClose', x: 100, y: 104, w: 40, h: 14 },
+    { name: 'eyebrow-R', role: 'eyebrow', side: 'R', fade: null, x: 100, y: 86, w: 40, h: 8 },
+  ]
+  const expressions = [
+    {},
+    { lidL: 0.6, lidR: 0.3, eyeSmile: 0.5 },
+    { eyeSmile: 1, irisScale: 1.1, gazeX: 0.4, gazeY: -0.3 },
+    { eyeWide: 1, gazeX: -0.7 },
+    { lidL: 0.15, lidR: 0.9, eyeSmile: 0.8, eyeScaleL: 1.2, eyeCY: 0.3, eyeCAng: -0.4 },
+    { eyeDizzy: 0.25, browLift: 0.6, browTiltL: 0.3, browTiltR: -0.2, browTilt: 0.5 },
+    { eyeCry: 0.5, lidL: 0.9 },
+    { silly: 0.9, maniac: 0.5, eyeWide: 0.4, eyeSmile: 0.3 },
+  ]
+  const rebounds = [
+    { x: 1, y: 1 },
+    { x: 1.04, y: 1.08, swell: 0.2, highlightX: 0.03, highlightY: -0.1, highlightScale: 1.15 },
+    { x: 0.98, y: 0.97, swell: -0.5, highlightX: -0.01, highlightY: 0.02, highlightScale: 0.9 },
+  ]
+  const points: number[][] = []
+  for (let y = 84; y <= 128; y += 4) for (let x = 96; x <= 144; x += 4) points.push([x, y])
+  const cases: unknown[] = []
+  for (const layer of layers) for (const expression of expressions) for (const iris of rebounds) {
+    const driver = { ...IDENTITY_DRIVER, ...expression }
+    const input = bindAnime25DEyeFeature(layer as any, eye, 1.2, driver)!
+    cases.push({ layer: layer.name, expression, iris, points: points.map(([x, y]) => { const p = { x, y }; deformAnime25DEyeFeaturePoint(p, input, iris); return [p.x, p.y] }) })
+  }
+  out.eyePoints = { eye, faceScale: 1.2, layers, points, cases }
+  const fades = [['eyeOpen', 'L'], ['eyeOpen', 'R'], ['eyeClose', 'L'], ['eyeClose', 'R'], ['eyeDizzy', 'L'], ['eyeCry', 'L'], ['eyeSqueeze', 'R'], ['eyeSilly', 'L'], ['lovestruckHeart', 'L'], ['lovestruckFace', null], ['maniacEyeShadow', null], ['angerMark', null], ['speechlessSweat', null], ['accentSparkle', null], [null, null]]
+  const drivers = [{}, { eyeDizzy: 0.3 }, { eyeDizzy: 0.45 }, { eyeDizzy: 0.7 }, { eyeCry: 0.42, lidL: 0.8 }, { eyeSqueeze: 0.6, eyeEase: 0.5 }, { silly: 0.5, maniac: 0.2 }, { silly: 1 }, { lovestruck: 0.7, lidL: 0.3 }, { maniac: 0.6, anger: 1 }, { speechless: 0.8, anger: 0.2, accentSparkle: 0.5 }, { lidL: 0.1, lidR: 0.4, eyeEase: 0.2 }]
+  const frame = createAnime25DOpacityFrame()
+  out.eyeOpacity = { fades, cases: drivers.map(d => {
+    writeAnime25DOpacityFrame(frame, { ...IDENTITY_DRIVER, ...d }, 'mouthClose')
+    return { driver: d, opacity: fades.map(([fade, side]) => fadeOpacityFromFrame({ fade, side } as any, frame)) }
+  }) }
+  const face = { x0: 90, x1: 210, y0: 60, y1: 200, cx: 150, cy: 130 }
+  out.irisGrid = [[20, 20], [8, 8], [60, 50], [200, 160], [3, 3]].flatMap(([w, h]) => [true, false].map(iris => {
+    const source = { name: 'irides-L', role: 'irides', group: 'head', side: iris ? 'L' : null, fade: 'eyeOpen', x: 110, y: 100, w, h } as any
+    const grid = resolveLayerGrid({ source, canvasWidth: 300, face, layerZ: 0 }, false)
+    return [w, h, iris ? 1 : 0, grid.baseCols, grid.baseRows]
+  }))
+  // Brows through the bangs (#21): how far for each look, and eased in time over a run of frames.
+  const eased = { browShown: 0, browShownAt: null }
+  const shown = (Anime25DFaceFrames.prototype as any).browOverHairShown
+  const brows: unknown[] = []
+  let time = 0
+  for (let i = 0; i < 160; i += 1) {
+    time += i % 23 === 0 ? 0.3 : 1 / 60
+    const look = { browLift: i < 40 ? 0.1 : i < 70 ? 0.7 : i < 100 ? -0.3 : 0, browTilt: i >= 120 && i < 130 ? 0.4 : 0, browTiltL: i >= 100 && i < 110 ? 0.25 : 0, browTiltR: i >= 140 ? -0.6 : 0 }
+    const target = browOverHair(look)
+    brows.push([time, look.browLift, look.browTilt, look.browTiltL, look.browTiltR, target, shown.call(eased, target, time)])
+  }
+  out.browOverHair = brows
 }
 console.log(JSON.stringify(out))

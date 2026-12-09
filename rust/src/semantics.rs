@@ -29,7 +29,7 @@ fn space(c: char) -> bool {
 
 /// `canonicalName`: compatibility-composed, trimmed, lower case, a trailing "copy" (or "のコピー",
 /// with its number) dropped, runs of space and `_` one `-`.
-fn canonical(value: &str) -> String {
+pub(crate) fn canonical(value: &str) -> String {
     let name = value.nfkc().collect::<String>().trim_matches(space).to_lowercase();
     let mut name = name.as_str();
     // `[ws]*(?:のコピー|copy)(?:[ws]*[0-9]+)?$`
@@ -52,7 +52,7 @@ fn canonical(value: &str) -> String {
 }
 
 /// `parts`: a name and its trailing `-2`, `-l`, `-right`… run.
-fn parts(name: &str) -> (&str, &str) {
+pub(crate) fn parts(name: &str) -> (&str, &str) {
     let mut base = name;
     while let Some((head, last)) = base.rsplit_once('-') {
         if !(matches!(last, "l" | "r" | "left" | "right" | "top" | "bottom") || (!last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()))) {

@@ -28,7 +28,7 @@ public enum RigLocalDeformation {
         public let expression: RigExpressionDeformation.Frame
         public let mouth: RigMouthDeformation.Frame
         public let secondary: RigSecondaryDeformation.Frame
-        public let irisRebound: SIMD2<Double>?
+        public let irisRebound: RigIrisReboundFrame?
         public let tearHorizontal, tearVertical: Double
         /// This layer's keyed gaze move (RigKeyedGaze.shift), worked out once per layer and frame.
         public var keyedGazeShift: SIMD2<Double>? = nil

@@ -43,7 +43,8 @@ public struct RigSceneBindings: Sendable {
             let secondary = try RigSecondaryDeformation.Binding(.init(source: s.secondarySource,baseRole: s.baseRole,shaderGlobalTransform: policy.shaderGlobalTransform,collarContact: g.collarContact != nil,frontHair: mesh.frontHair,frontHairParallaxScale: mesh.frontHairParallaxScale,chestWeights: weights,bangWeights: mesh.bangWeights,strandWeights: mesh.strandWeights,alongStrand: mesh.alongStrand,springs: mesh.springs?.map(\.sample),shellMode: shellMode,hairlinePinWeights: pins,torsoShellMode: torsoMode,arm: g.arm,armMesh: g.armMesh,handwearAnchorX: geometry.linkedArmAnchorX,standing: standing,turnFeature: g.entry.cut ? nil : geometry.turnFeatures[g.entry.originalID],neckFollowBottom: neckFollowBottom,turnKeyform: RigTurnKeyforms.bind(document.turnKeyforms,part: .init(s),rest: g.rest),bodyTurnKeyform: bodyTurnKeyform,figureSkin: figureSkin,partSways: partSways,collarNeckWeights: collarNeckWeights),vertexCount: g.rest.count,poseCorrections: corrections)
             let eye = s.side == "L" ? a.eyeL : s.side == "R" ? a.eyeR : nil
             var local = try RigLocalDeformation.Binding(source: s.feature,eye: eye,secondary: secondary)
-            if local.feature?.kind == .iris, let eye { local.keyedGaze = RigKeyedGaze.bind(document.turnKeyforms,source: .init(s),eye: eye) }
+            // Its lifted highlight looks with it.
+            if local.feature?.kind == .iris || local.feature?.kind == .highlight, let eye { local.keyedGaze = RigKeyedGaze.bind(document.turnKeyforms,source: .init(s),eye: eye) }
             let dependencies = RigDeformationCache.dependencies(.init(baseRole: s.baseRole,fade: s.fade,shaderGlobalTransform: policy.shaderGlobalTransform,localDynamic: policy.localDynamic,upstreamFeatureKind: local.feature?.kind,expressionDeformationKind: local.expression?.kind,mouthDeformationKind: local.mouth))
             var hair: RigHairMotion?
             if mesh.springs != nil {
