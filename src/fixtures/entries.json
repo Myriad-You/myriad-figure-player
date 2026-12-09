@@ -274,6 +274,7 @@
     "applyPoseCorrections",
     "bindAnime25DEyeFeature",
     "bindPoseCorrections",
+    "blinkInterval",
     "bodyKeyShare",
     "bodyPitchUniform",
     "buildAnime25DLayerBinding",
