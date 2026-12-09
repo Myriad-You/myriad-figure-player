@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 import CoreGraphics
 
-/// Consumes only the fields needed for a neutral preview, read from a package of version 7 or 8 in version 8's form
+/// Consumes only the fields needed for a neutral preview, read from a package of version 7, 8 or 9 in version 8's form
 /// (RigPackageFormat). The original document is retained verbatim.
 public struct RigPreviewDocument: Sendable {
     // Keep document-space bounds at JSON precision through validation; convert at the GPU boundary.
@@ -24,7 +24,7 @@ public struct RigPreviewDocument: Sendable {
     }
     /// The version the package is written in; every field here is read in version 8's form.
     public let version: RigPackageFormat.Version
-    /// The package in version 8's form, as the typed readers decode it (a version 8 package's own bytes).
+    /// The package in version 8's form, as the typed readers decode it (a version 8 or 9 package's own bytes).
     public let currentData: Data
     public let pixelCanvas: Size
     public let layers: [Layer]

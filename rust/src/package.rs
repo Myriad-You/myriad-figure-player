@@ -1,5 +1,5 @@
 //! A rig package: its manifest and its atlas. What the player draws is the manifest's
-//! `anime25dPlayback` (Anime2.5DRig v7 and v8, docs/format.md), as the Mac's `RigPreviewAsset`
+//! `anime25dPlayback` (Anime2.5DRig v7, v8 and v9, docs/format.md), as the Mac's `RigPreviewAsset`
 //! reads it.
 
 use std::collections::HashMap;
@@ -270,10 +270,11 @@ impl Layer {
 }
 
 /// `anime25dPlayback`, the part of the manifest the player draws. Of version 7 (`kind`
-/// `anime-2.5d-rig`, the reference project credited by `engine`) or of version 8 (`kind`
+/// `anime-2.5d-rig`, the reference project credited by `engine`) or of version 8 or 9 (`kind`
 /// `myriad-figure`, credited by `credits`), as the figure package format has them
-/// (myriad-figure-player `docs/format.md` §3, §4): the rest is the same in both but for the axes
-/// of pose corrections, renamed in 8 (§6.3), which are read here by their names of 7.
+/// (myriad-figure-player `docs/format.md` §3, §4): the rest is the same in all but for the axes
+/// of pose corrections, renamed in 8 (§6.3), which are read here by their names of 7, and the
+/// pieces version 9 adds (§5.14), which are not read here.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Playback {
@@ -845,9 +846,9 @@ impl Playback {
         }
         let outer: Outer = serde_json::from_slice(manifest).map_err(|_| RigError("unreadable rig playback"))?;
         let mut playback = outer.playback.ok_or(RigError("rig has no 2.5D playback"))?;
-        // Version 8 names the axes of a pose correction otherwise: read by their names of 7. Any
-        // other key, one of 7's names among them, is not an axis of 8, and is refused with it.
-        if playback.version == 8 {
+        // Versions 8 and 9 name the axes of a pose correction otherwise: read by their names of 7.
+        // Any other key, one of 7's names among them, is not an axis of 8, and is refused with it.
+        if matches!(playback.version, 8 | 9) {
             for correction in playback.shell_profile.iter_mut().flat_map(|p| p.pose_corrections.iter_mut().flatten()) {
                 correction.at = std::mem::take(&mut correction.at)
                     .into_iter()
@@ -895,7 +896,7 @@ impl Playback {
     fn check(&self) -> Result<(), RigError> {
         let seven = self.kind == "anime-2.5d-rig" && self.version == 7 && self.engine == "Anime2.5DRig";
         let eight = self.kind == "myriad-figure"
-            && self.version == 8
+            && matches!(self.version, 8 | 9)
             && self.credits.as_ref().is_some_and(|c| (1..=16).contains(&c.len()) && c.iter().all(Credit::valid));
         if !seven && !eight {
             return Err(RigError("unsupported rig playback version"));

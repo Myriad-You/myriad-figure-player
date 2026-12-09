@@ -902,12 +902,114 @@
    "valid": false
   },
   {
-   "name": "version 9",
+   "name": "version 9 as written",
    "package": "v8",
    "set": [
     [
      "/version",
      9
+    ]
+   ],
+   "valid": true
+  },
+  {
+   "name": "version 9 written as 9.0",
+   "package": "v8",
+   "set": [
+    [
+     "/version",
+     "FLOAT:9.0"
+    ]
+   ],
+   "valid": true
+  },
+  {
+   "name": "version 10",
+   "package": "v8",
+   "set": [
+    [
+     "/version",
+     10
+    ]
+   ],
+   "valid": false
+  },
+  {
+   "name": "version 9 of the version 7 kind",
+   "package": "v8",
+   "set": [
+    [
+     "/version",
+     9
+    ],
+    [
+     "/kind",
+     "anime-2.5d-rig"
+    ]
+   ],
+   "valid": false
+  },
+  {
+   "name": "version 9 without credits",
+   "package": "v8",
+   "set": [
+    [
+     "/version",
+     9
+    ]
+   ],
+   "remove": [
+    "/credits"
+   ],
+   "valid": false
+  },
+  {
+   "name": "version 9 with the axes of version 7",
+   "package": "v8",
+   "set": [
+    [
+     "/version",
+     9
+    ],
+    [
+     "/shellProfile/poseCorrections",
+     [
+      {
+       "surface": "head",
+       "at": {
+        "angleX": 0.8,
+        "angleY": -0.6
+       },
+       "patches": [
+        {
+         "x": 0,
+         "y": 0,
+         "radiusX": 0.6,
+         "radiusY": 0.4,
+         "dx": 0.05,
+         "dy": -0.04
+        }
+       ]
+      },
+      {
+       "surface": "front-hair",
+       "at": {
+        "angleY": 0.5,
+        "eyeCloseL": 1,
+        "mouthOpen": 0.4
+       },
+       "patches": [
+        {
+         "x": 0,
+         "y": 0,
+         "radiusX": 0.6,
+         "radiusY": 0.4,
+         "dx": 0.05,
+         "dy": -0.04
+        }
+       ]
+      }
+     ]
     ]
    ],
    "valid": false

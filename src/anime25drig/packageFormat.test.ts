@@ -1,4 +1,4 @@
-import type { Anime25DPlayback, Anime25DPlaybackV7 } from './types'
+import type { Anime25DPlayback, Anime25DPlaybackV7, Anime25DPlaybackV8 } from './types'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -70,13 +70,13 @@ function packageV7(): Anime25DPlaybackV7 {
   }
 }
 
-/** The same package written by hand in version 8. */
-function packageV8(): Anime25DPlayback {
+/** The same package written by hand in the current version, 9. */
+function packageV9(): Anime25DPlayback {
   const { shell, ...rest } = content()
   const { pixelCanvas, layers, anchors, mouthProfile, chestProfile } = rest
   return {
     kind: 'myriad-figure',
-    version: 8,
+    version: 9,
     credits: [{ name: ANIME25D_PROJECT_NAME, url: ANIME25D_PROJECT_URL, license: ANIME25D_LICENSE, copyright: ANIME25D_COPYRIGHT }],
     pixelCanvas,
     layers,
@@ -91,19 +91,34 @@ function packageV8(): Anime25DPlayback {
   }
 }
 
-test('a package of either version holds, and both read as the same package', () => {
+/** The same package in version 8: version 9's but for its version. */
+function packageV8(): Anime25DPlaybackV8 {
+  return { ...packageV9(), version: 8 } as Anime25DPlaybackV8
+}
+
+test('a package of any version holds, and all read as the same package', () => {
   assert.equal(isAnime25DPlayback(packageV7()), true)
   assert.equal(isAnime25DPlayback(packageV8()), true)
-  const fromV7 = readAnime25DPlayback(packageV7())
-  assert.deepEqual(fromV7, packageV8())
-  assert.equal(JSON.stringify(fromV7), JSON.stringify(packageV8()), 'every field in the same place')
-  assert.equal(isAnime25DPlayback(fromV7), true)
+  assert.equal(isAnime25DPlayback(packageV9()), true)
+  for (const older of [packageV7(), packageV8()]) {
+    const held = readAnime25DPlayback(older)
+    assert.deepEqual(held, packageV9())
+    assert.equal(JSON.stringify(held), JSON.stringify(packageV9()), 'every field in the same place')
+    assert.equal(isAnime25DPlayback(held), true)
+  }
 })
 
 test('a package of the current version is held as it is', () => {
-  const current = packageV8()
+  const current = packageV9()
   assert.equal(readAnime25DPlayback(current), current)
-  assert.equal(writeAnime25DPlayback(current, 8), current)
+  assert.equal(writeAnime25DPlayback(current, 9), current)
+})
+
+test('a package of version 8 read and written as version 8 again is the same, byte for byte', () => {
+  const v8 = packageV8()
+  assert.equal(JSON.stringify(writeAnime25DPlayback(readAnime25DPlayback(v8), 8)), JSON.stringify(v8))
+  assert.equal(JSON.stringify(writeAnime25DPlayback(packageV9(), 8)), JSON.stringify(v8))
+  assert.notEqual(readAnime25DPlayback(v8), v8, 'held as a copy')
 })
 
 test('a package of version 7 read and written as version 7 again is the same, byte for byte', () => {
@@ -136,14 +151,14 @@ test('a package kept with sorted keys reads and writes back to the same value; i
 test('a version 7 package\'s own credits field is carried, and is credits again in version 7', () => {
   const v7 = { ...packageV7(), credits: [{ name: 'other' }] } as unknown as Anime25DPlaybackV7
   const held = readAnime25DPlayback(v7) as unknown as Record<string, unknown>
-  assert.deepEqual(held.credits, packageV8().credits)
+  assert.deepEqual(held.credits, packageV9().credits)
   assert.deepEqual(held[V7_CREDITS_CARRIED], [{ name: 'other' }])
   assert.equal(JSON.stringify(writeAnime25DPlayback(held as never, 7)), JSON.stringify(v7))
-  assert.throws(() => readAnime25DPlayback({ ...v7, [V7_CREDITS_CARRIED]: [] } as never), unconvertible(8, V7_CREDITS_CARRIED))
+  assert.throws(() => readAnime25DPlayback({ ...v7, [V7_CREDITS_CARRIED]: [] } as never), unconvertible(9, V7_CREDITS_CARRIED))
 })
 
 test('credits version 7 cannot hold fail the conversion to version 7 instead of being dropped', () => {
-  const credit = packageV8().credits[0]!
+  const credit = packageV9().credits[0]!
   const cases: Array<[string, Record<string, unknown>]> = [
     ['credits', { credits: [credit, { name: 'Painter' }] }],
     ['credits', { credits: [{ ...credit, name: 'Painter' }] }],
@@ -155,7 +170,7 @@ test('credits version 7 cannot hold fail the conversion to version 7 instead of 
     ['copyright', { copyright: 'other' }],
   ]
   for (const [field, change] of cases) {
-    assert.throws(() => writeAnime25DPlayback({ ...packageV8(), ...change } as never, 7), unconvertible(7, field), field)
+    assert.throws(() => writeAnime25DPlayback({ ...packageV9(), ...change } as never, 7), unconvertible(7, field), field)
   }
 })
 
@@ -189,7 +204,7 @@ test('an axis key that names something every object has is kept as it is', () =>
 })
 
 test('credits are bounded: 1 to 16, names and texts at most 512 UTF-16 code units, texts strings when given', () => {
-  const v8 = packageV8() as unknown as Record<string, unknown>
+  const v8 = packageV9() as unknown as Record<string, unknown>
   const with_ = (credits: unknown) => isAnime25DPlayback({ ...v8, credits })
   assert.equal(with_(Array.from({ length: 16 }, () => ({ name: 'a' }))), true)
   assert.equal(with_(Array.from({ length: 17 }, () => ({ name: 'a' }))), false)
@@ -244,7 +259,7 @@ test('the version says which identity and which axis keys a package has', () => 
     ['version 7 crediting no engine', { ...v7, engine: undefined }],
     ['version 7 as a string', { ...v7, version: '7' }],
     ['version 6', { ...v7, version: 6 }],
-    ['version 9', { ...v8, version: 9 }],
+    ['version 10', { ...v8, version: 10 }],
     ['a credit with no name', { ...v8, credits: [{ url: ANIME25D_PROJECT_URL }] }],
     ['credits that are not a list', { ...v8, credits: { name: ANIME25D_PROJECT_NAME } }],
   ]
@@ -259,10 +274,10 @@ function unconvertible(version: number, field: string) {
 }
 
 test('a package of a version this player does not read is refused by name', () => {
-  for (const version of [6, 9, '8']) {
-    assert.throws(() => readAnime25DPlayback({ ...packageV8(), version } as never), (error: unknown) =>
+  for (const version of [6, 10, '8']) {
+    assert.throws(() => readAnime25DPlayback({ ...packageV9(), version } as never), (error: unknown) =>
       error instanceof FigureError && error.code === 'anime25dPlaybackVersion' && error.params.version === String(version) &&
-      error.message === `This figure package is of version ${version}; this player reads versions 7, 8.`)
-    assert.throws(() => writeAnime25DPlayback(packageV8(), version as never), FigureError)
+      error.message === `This figure package is of version ${version}; this player reads versions 7, 8, 9.`)
+    assert.throws(() => writeAnime25DPlayback(packageV9(), version as never), FigureError)
   }
 })

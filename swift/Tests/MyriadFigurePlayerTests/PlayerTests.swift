@@ -121,6 +121,27 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(throws: (any Error).self) { try RigPreviewAsset(playbackData: Data(#"{"schemaVersion":1}"#.utf8), atlasData: atlas) }
 }
 
+/// Version 9 has version 8's identity, and pieces (format.md §5.14) this player does not read: the same layers again.
+@Test func aVersion9PlaybackIsReadAsItsLayers() throws {
+    let atlas = try png(width: 64, height: 64)
+    func written(_ version: Int) throws -> Data {
+        var document = try #require(JSONSerialization.jsonObject(with: playback(sampleLayers)) as? [String: Any])
+        document["engine"] = nil
+        document["kind"] = "myriad-figure"
+        document["version"] = version
+        document["credits"] = [["name": "Anime2.5DRig"]]
+        document["pieces"] = ["version": 1, "pieces": [["id": "skin", "label": "皮肤", "kind": "body", "source": "ai-vision"]]]
+        var layers = try #require(document["layers"] as? [[String: Any]])
+        layers[0]["piece"] = "skin"
+        document["layers"] = layers
+        return try JSONSerialization.data(withJSONObject: document)
+    }
+    let asset = try RigPreviewAsset(playbackData: written(9), atlasData: atlas)
+    #expect(asset.document.version == .v9)
+    #expect(asset.document.layers.count == sampleLayers.count)
+    #expect(throws: (any Error).self) { try RigPreviewAsset(playbackData: written(10), atlasData: atlas) }
+}
+
 @Test @MainActor func herFigureStepsAndIsDrawnFromAFrameOfDriving() throws {
     let asset = try RigPreviewAsset(playbackData: playback(sampleLayers), atlasData: png(width: 64, height: 64))
     var scene = try RigSceneMotion(bindings: asset.prepareSceneBindings())

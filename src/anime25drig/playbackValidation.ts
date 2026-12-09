@@ -21,8 +21,8 @@ export const MAX_PLAYBACK_EDGE = 8192
 /** A drawing may lie off the frame (legs a bust's crop cuts): this far at most. */
 const MAX_COORDINATE = MAX_PLAYBACK_EDGE * 2
 /** Layer and part names come from a PSD's, which holds 255 characters. */
-const MAX_NAME = 512
-const MAX_TAG = 64
+export const MAX_NAME = 512
+export const MAX_TAG = 64
 /** The narrowest drawing the mesh grid can still cut into cells (layerBinding drops lines closer than 0.05). */
 const MIN_LAYER_EDGE = 0.5
 /** The import tool finds at most ten strands in a lock. */
@@ -40,7 +40,7 @@ const MAX_RING_POINTS = 16_384
 /** A ring may run past its layer (the ground about a raised arm) by this many of the layer's own sizes. */
 const RING_REACH = 2
 /** How many times over the layers may cut out the whole atlas: the import lays each in a place of its own (under 1). */
-const MAX_ATLAS_CUTS = 4
+export const MAX_ATLAS_CUTS = 4
 /** Pixels of gesture-arm ground in one package. Eight arms on a 1133 × 1511 bust come to 2.1 million. */
 const MAX_GROUND_AREA = 2 * 4096 ** 2
 /** Where the cuff starts is divided by where it ends, hanging, which the import reads from 0.75 of the forearm on. */
@@ -62,7 +62,7 @@ const JOINTS: Readonly<Record<Anime25DJointName, true>> = {
   hipL: true, hipR: true, kneeL: true, kneeR: true, ankleL: true, ankleR: true,
   bigToeL: true, bigToeR: true, smallToeL: true, smallToeR: true, heelL: true, heelR: true,
 }
-const PART_MOTIONS: Readonly<Record<Anime25DPart['motion'], true>> = { rigid: true, sway: true, dangle: true, flutter: true }
+export const PART_MOTIONS: Readonly<Record<Anime25DPart['motion'], true>> = { rigid: true, sway: true, dangle: true, flutter: true }
 
 type Canvas = Anime25DPlayback['pixelCanvas']
 
@@ -124,7 +124,7 @@ function isPlaybackLayer(value: unknown): value is Anime25DPlaybackLayer {
 }
 
 /** Where a drawing lies in the atlas, as shares of it: all of it inside. */
-function isAtlasRect(value: unknown): boolean {
+export function isAtlasRect(value: unknown): boolean {
   return isRecord(value) &&
     isShare(value.x) && isShare(value.y) &&
     isShare(value.w) && isShare(value.h) &&
@@ -200,14 +200,15 @@ function isSkeleton(value: unknown): value is Anime25DSkeleton {
       isOneOf(JOINTS, name) && isPointAt(joint, 'x', 'y') && isBetween((joint as Record<string, unknown>).score, 0, 16))
 }
 
-export function isOptionalPartProfile(value: unknown): value is Anime25DPartProfile | undefined {
-  return value === undefined || isPartProfile(value)
+/** `human` (a person's edit of the parts) is a source from version 9 on (docs/format.md §5.10). */
+export function isOptionalPartProfile(value: unknown, human = false): value is Anime25DPartProfile | undefined {
+  return value === undefined || isPartProfile(value, human)
 }
 
-function isPartProfile(value: unknown): value is Anime25DPartProfile {
+function isPartProfile(value: unknown, human: boolean): value is Anime25DPartProfile {
   return isRecord(value) &&
     value.version === 1 &&
-    (value.source === 'ai-vision' || value.source === 'none') &&
+    (value.source === 'ai-vision' || value.source === 'none' || (human && value.source === 'human')) &&
     Array.isArray(value.parts) &&
     value.parts.length <= MAX_PROFILE_PARTS &&
     everyItem(value.parts, (part) =>
@@ -326,7 +327,7 @@ function isPoints(value: unknown, least: number, most: number, within: (v: unkno
   return Array.isArray(value) && value.length >= least && value.length <= most && everyItem(value, (point) => isNumbers(point, 2, within))
 }
 
-function isNumbers(value: unknown, length: number, within: (v: unknown) => boolean): boolean {
+export function isNumbers(value: unknown, length: number, within: (v: unknown) => boolean): boolean {
   return Array.isArray(value) && value.length === length && everyItem(value, within)
 }
 
@@ -352,7 +353,7 @@ function isPointAt(value: unknown, x: string, y: string): boolean {
   return isRecord(value) && isCoordinate(value[x]) && isCoordinate(value[y])
 }
 
-function isOneOf(names: Readonly<Record<string, true>>, value: unknown): boolean {
+export function isOneOf(names: Readonly<Record<string, true>>, value: unknown): boolean {
   return typeof value === 'string' && Object.hasOwn(names, value)
 }
 
@@ -361,11 +362,11 @@ function isOptional(value: unknown, within: (v: unknown) => boolean): boolean {
 }
 
 /** A key left out, or written as nothing: a layer's optional marks come either way. */
-function isAbsent(value: unknown): boolean {
+export function isAbsent(value: unknown): boolean {
   return value === undefined || value === null
 }
 
-function isCoordinate(value: unknown): value is number {
+export function isCoordinate(value: unknown): value is number {
   return isBetween(value, -MAX_COORDINATE, MAX_COORDINATE)
 }
 
@@ -383,7 +384,7 @@ function isAlong(value: unknown): value is number {
   return isBetween(value, 0, 4)
 }
 
-function isShare(value: unknown): value is number {
+export function isShare(value: unknown): value is number {
   return isBetween(value, 0, 1)
 }
 
@@ -391,7 +392,7 @@ function isLevel(value: unknown): value is number {
   return isBetween(value, 0, 255)
 }
 
-function isText(value: unknown, most: number): value is string {
+export function isText(value: unknown, most: number): value is string {
   return typeof value === 'string' && value.trim() !== '' && value.length <= most
 }
 
@@ -399,7 +400,7 @@ function isBetween(value: unknown, least: number, most: number): value is number
   return typeof value === 'number' && value >= least && value <= most
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 

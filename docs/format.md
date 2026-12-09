@@ -21,6 +21,7 @@ report it: the disagreement is a defect in one of them.
 8. [Rig manifest and rig contract](#8-rig-manifest-and-rig-contract)
 9. [Pose JSON](#9-pose-json)
 10. [Changes from version 7 to version 8](#10-changes-from-version-7-to-version-8)
+11. [Changes from version 8 to version 9](#11-changes-from-version-8-to-version-9)
 
 ---
 
@@ -199,15 +200,19 @@ Versions defined by this document:
 | `version` | `kind` | Status |
 |---|---|---|
 | 7 | `"anime-2.5d-rig"` | Frozen. **The version writers emit today.** |
-| 8 | `"myriad-figure"` | Defined and read now. The current form the reference runtime holds every package in. |
+| 8 | `"myriad-figure"` | Defined and read now. |
+| 9 | `"myriad-figure"` | Defined and read now: version 8 with a figure split into pieces (§5.14). The current form the reference runtime holds every package in. |
 
 > **Writers emit version 7.**
 >
-> Version 8 is defined, and readers read it now, so that readers ship before writers do. A writer may switch to
-> emitting version 8 only once every reader it reaches reads version 8. That includes servers that validate uploaded or
-> stored packages, other players, and tools. Until then, write version 7.
+> Versions 8 and 9 are defined, and readers read them now, so that readers ship before writers do. A writer may switch
+> to emitting a version only once every reader it reaches reads that version. That includes servers that validate
+> uploaded or stored packages, other players, and tools. Until then, write version 7.
 >
-> A reader written today must read both 7 and 8.
+> A reader written today must read 7, 8 and 9.
+>
+> Reading version 9 means drawing its pieces as §5.14.5 says. The reference player of this release validates version 9
+> and draws it as it draws version 8, its pieces not yet as §5.14.5 says; no writer may emit version 9 to it.
 
 ### 3.2 Unknown versions
 
@@ -215,21 +220,22 @@ A reader refuses a package whose `version` it does not read. It does not fall ba
 
 - `isAnime25DPlayback` returns `false`.
 - `readAnime25DPlayback` and `writeAnime25DPlayback` throw a `FigureError` with code `anime25dPlaybackVersion` and
-  params `version` (the value found, as a string) and `read` (the versions read, as `"7, 8"`). The English fallback
+  params `version` (the value found, as a string) and `read` (the versions read, as `"7, 8, 9"`). The English fallback
   message is `This figure package is of version {version}; this player reads versions {read}.`
-- The list of versions read is exported as `ANIME25D_PLAYBACK_VERSIONS_READ` (`[7, 8]`, oldest first).
+- The list of versions read is exported as `ANIME25D_PLAYBACK_VERSIONS_READ` (`[7, 8, 9]`, oldest first).
 
 ### 3.3 Fixed sub-block versions
 
 Some sub-blocks carry a `version` of their own. Within each package version these values are fixed. They are not
 independent version numbers:
 
-| Block | `version` in package 7 and 8 |
+| Block | `version` in package 7, 8 and 9 |
 |---|---|
 | `mouthProfile` | 1 |
 | `chestProfile` | 2 |
 | `shellProfile` | 1 |
 | `partProfile` | 1 |
+| `pieces` | 1 (version 9 only, §5.14.3) |
 
 A package with any other value fails validation.
 
@@ -240,8 +246,8 @@ A package with any other value fails validation.
 2. A version, once defined, is frozen. Its rules do not change.
 3. A reader keeps reading every version it read before.
 4. Converting between versions renames only. Every field keeps its place and its value. The reference conversion is
-   `readAnime25DPlayback` (any version read → version 8) and `writeAnime25DPlayback(playback, version)` (version 8 →
-   7 or 8) in `src/anime25drig/packageFormat.ts`.
+   `readAnime25DPlayback` (any version read → version 9) and `writeAnime25DPlayback(playback, version)` (version 9 →
+   7, 8 or 9) in `src/anime25drig/packageFormat.ts`.
 
 The conversion between 7 and 8 does this:
 
@@ -261,13 +267,29 @@ The conversion between 7 and 8 does this:
   its `shellProfile` is not an object, its `poseCorrections` is present but not an array, or a correction or its `at`
   is not an object. Nothing else is checked; that is `isAnime25DPlayback`'s.
 
+The conversion between 8 and 9 renames only the `version`, and carries what version 9 defines:
+
+- Reading version 7 or 8, the fields version 9 gives a meaning to and the document holds undefined (§2.5) are carried
+  under their name with `@8` added, in place: the playback's `pieces` as `pieces@8`, a layer's `piece`, `pieces` and
+  `pieceRegions` as `piece@8`, `pieces@8` and `pieceRegions@8`. A document that already holds one of those carried names
+  where it would carry one cannot be read (`anime25dPlaybackUnconvertible`, params `version` 9 and `field`, its path:
+  `pieces@8`, `layers.0.piece@8`). Reading version 7 does this as well as the conversion to 8.
+- Writing version 7 or 8, the carried names are written back as their own. A package that holds pieces as version 9
+  means them (the playback's `pieces`, a layer's `piece`, `pieces` or `pieceRegions`, or a `partProfile` whose `source`
+  is `human`) cannot be written in either (`anime25dPlaybackUnconvertible`, params the version and `field`: `pieces`,
+  `layers.3.piece`, `partProfile.source`). This is checked before anything else of the conversion.
+- `version` keeps its place: only its value changes, `8` to `9` or back.
+
+So a version 8 document read and written as 8 again is the same, byte for byte, whatever the order of its keys, as is
+one of version 9 with no pieces written as 8 and read again.
+
 So version 7 → 8 → 7 gives the same value: every key with the same value, and a JavaScript reader's `JSON.stringify`
 of it the same text when the version 7 document had its identity first (`kind`, `version`, `engine`, then whichever of
 `engineUrl`, `license`, `copyright` are present), as the reference writer lays it out. A document with its keys in
 another order (the server's store keeps keys sorted, §1.3) comes back with its identity where `kind` was, so the same
 value in a different key order. The package id (§1.3) does not depend on key order.
 
-Converting version 8 → 8 returns the document itself.
+Converting version 9 → 9 returns the document itself. Reading version 8 returns a copy.
 
 ---
 
@@ -359,8 +381,8 @@ credit. Absent credit fields are left out.
 
 ## 5. Playback content
 
-Both versions hold the same content besides their identity. The only exception is the keys of pose-correction axes
-(§6.3). The top-level fields are:
+Every version holds the same content besides its identity, with two exceptions: the keys of pose-correction axes
+(§6.3), and the pieces version 9 adds (§5.14). The top-level fields are:
 
 | Field | Type | Required | Section |
 |---|---|---|---|
@@ -377,6 +399,7 @@ Both versions hold the same content besides their identity. The only exception i
 | `figureStance` | string | no | §5.11 |
 | `editRecord` | record | no | §5.13 |
 | `editBase` | string | no | §5.13 |
+| `pieces` | record | no; version 9 only | §5.14.3 |
 
 Package-wide limits that span several blocks are collected in §5.12.
 
@@ -427,6 +450,9 @@ An array of 1 to 128 layers. The maximum is the rig contract's `limits.maxParts`
 | `synthetic` | boolean | no | the type declares only `true`. The validator accepts `false`. |
 | `armVariant` | record | no | §5.3.5 |
 | `mount` | string | no | §5.3.7. Not checked by the validator. |
+| `piece` | string | no; version 9 only | a piece id (§5.14.2) |
+| `pieces` | array of string | no; version 9 only | at most 128 piece ids (§5.14.2) |
+| `pieceRegions` | array | no; version 9 only | at most 128 regions (§5.14.2) |
 
 Meaning of each field:
 
@@ -468,6 +494,8 @@ Meaning of each field:
   format states the rule as it is. A writer gives each mouth fade one layer.)
 - **`armVariant`**: present on a gesture-arm layer (§5.3.5).
 - **`mount`**: what a piece worn or held is worn on, for the player to carry it there (§5.3.7).
+- **`piece`**, **`pieces`**, **`pieceRegions`**: the piece the layer is of, and the other pieces it holds part of
+  (§5.14.2).
 
 #### 5.3.1 Roles and their resolution
 
@@ -766,7 +794,7 @@ A value not in the table is ignored: the layer plays as its role says, as does a
 table that no layer is leaves the layer riding the host its role guesses, still with no key of its own and not split,
 bridged or shared. The validator does not check it.
 
-`mount` was added after versions 7 and 8 were defined, in both; no writer put a meaning in it before (§2.5), so a
+`mount` was added after versions 7 and 8 were defined, in both (version 9 has it too); no writer put a meaning in it before (§2.5), so a
 package without it plays as it did. A reader that does not know it plays the layer as its
 role says: a valid package, the piece riding the host the reader guesses and taking its role's shared key where one is
 held (§5.8), so it may be pulled out of shape as the head turns.
@@ -1051,7 +1079,8 @@ On a standing figure, only the families whose names start with `thigh`, `shin`, 
 Its trunk, sleeves, neck and head turn on the torso's cylinder. A standing figure's legs turn from their soles and do
 not use their keys' offsets. Their keys' presence still matters, because it is what makes the head turn with the body.
 
-Families with other names are valid and ignored.
+Families with other names are valid and ignored, but for a piece's own key in version 9: a family of either record
+named by a piece id (§5.14.1) is that piece's key, used as §5.14.5 says.
 
 ### 5.9 `enhancement`
 
@@ -1072,7 +1101,7 @@ bone and a swing.
 | Field | Type | Rule |
 |---|---|---|
 | `version` | number | exactly `1` |
-| `source` | string | `"ai-vision"` or `"none"` |
+| `source` | string | `"ai-vision"` or `"none"`; in version 9 also `"human"`, a person changed the parts |
 | `parts` | array | at most 64 parts |
 
 **Part** (canvas pixels):
@@ -1106,7 +1135,7 @@ Optional. `"ground"` or `"float"`. When absent, `"ground"` applies. It is read o
 | Limit | Rule |
 |---|---|
 | Layers | 1 ≤ `layers.length` ≤ 128 (`contracts/merope_rig_contract.json`, `limits.maxParts`) |
-| Atlas cuts | Σ over layers of `atlas.w · atlas.h` ≤ 4. The atlas may be cut out at most four times over. The import tool lays each layer in a place of its own, so its sum stays under 1. |
+| Atlas cuts | Σ over layers of `atlas.w · atlas.h` ≤ 4. The atlas may be cut out at most four times over. The import tool lays each layer in a place of its own, so its sum stays under 1. In version 9 the masks (§5.14.4) count with the layers' cuts. |
 | Gesture-arm ground | Σ over layers of the bounding-box area of all points of `armVariant.model.ground`, where the area of one layer's rings is `(max x − min x + 1) · (max y − min y + 1)`. Must be ≤ 2 · 4096² = 33 554 432. |
 | Mesh vertices per layer | ≤ 65 535 |
 | Mesh vertices in total | ≤ 8 · 65 535 = 524 280 |
@@ -1139,6 +1168,120 @@ Optional, together; not read by the player, not checked by the validator. Writte
 records (docs/edit-record.md) to a package it made: `editRecord` is the record it applied, `editBase` the id (§1.3) of
 the package it applied it to. A host building the same portrait's figure again applies `editRecord` to the new
 package; an editor shows the record and saves a changed one onto `editBase`.
+
+### 5.14 Pieces (version 9)
+
+A figure **split into pieces** has its clothes and accessories each in layers of their own: a cardigan, the shirt
+under it, a bow, a brooch, each of a pair of earrings. The layers keep their roles (a cardigan's layers are of role
+`topwear`), so a reader that does not know pieces draws the figure as it did before it was split; version 9 says which
+piece each layer is of, and holds a table of the pieces. Validated by `isAnime25DPlayback` for a version 9 package
+(`src/anime25drig/pieces.ts`); version 7 and 8 do not define these fields (§3.4 says how they are carried).
+
+#### 5.14.1 Piece ids
+
+A **piece id** is
+
+- a **class** alone: `headwear`, `eyewear`, `earwear`, `neckwear`, `topwear`, `bottomwear`, `handwear`, `legwear`,
+  `footwear`, `objects` (the roles of what is worn or held, §5.3.1), or `skin`. A class alone is the piece of every
+  layer of that role that names no other: an outfit not split, or what was left of a role unsplit;
+- or a class, `:`, a **slug**, and for one of a pair `@l` or `@r`: the side of the picture it is on (§2.2). The slug is
+  `[a-z0-9]+(-[a-z0-9]+)*`, at most 32 characters. Its last segment is neither all digits nor `l`, `r`, `left`,
+  `right`, `top`, `bottom`, `lining` or `copy` (suffixes the role resolution strips, §5.3.1). A second piece of one kind
+  takes `-b`, `-c`, not `-2`.
+
+Examples: `topwear:cardigan`, `topwear:bow`, `headwear:clip-star`, `earwear:birdcage@l`, `skin`. Everything in an id is
+lower case. `skin` is skin a garment's layer was drawn over (a neckline, a bare waist), taken out of the garment as a
+piece of its own.
+
+Exported as `pieceClass(id)` (its class, or `null` for a string that is not a piece id) and `pieceSide(id)`
+(`./internals`).
+
+#### 5.14.2 Layer fields
+
+| Field | Type | Rule | Meaning |
+|---|---|---|---|
+| `piece` | string | a piece id | The piece the layer is of. Absent, the layer is of its role's class (or, for a role that is not a class, of no piece). |
+| `pieces` | array | at most 128 piece ids | Pieces the layer holds part of besides its own: the sleeve of a cardigan in an arm's `handwear` or `arm-variant` layer, a bracelet on a hand. |
+| `pieceRegions` | array | at most 128 regions | Where each of those is in the layer. |
+
+A **region** is a record: `piece`, a piece id that `pieces` lists; `mask`, a mask (§5.14.4) over this layer.
+
+A piece's layers are the layers whose `piece` is its id. A piece of several layers names them with its id as it is, a
+`.` and a name of the part (`topwear:cardigan.front`, `earwear:birdcage@l.chain`); a lining ends in `-lining`. A
+reader goes by `piece`, not by the name, but for a `mount` naming a piece (§5.3.7), which is read by name.
+A layer may name a piece the table does not list, or the package may have no table; such a piece is played with no
+host, its family's key and no motion (§5.14.5).
+
+#### 5.14.3 The table: `pieces`
+
+Optional. A record:
+
+| Field | Type | Rule |
+|---|---|---|
+| `version` | number | exactly `1` |
+| `pieces` | array | at most 128 pieces, each id once |
+
+A **piece**:
+
+| Field | Type | Required | Rule | Meaning |
+|---|---|---|---|---|
+| `id` | string | yes | a piece id, not used by another piece | |
+| `label` | string | yes | text(64) | The name people see |
+| `kind` | string | yes | `"garment"`, `"accessory"`, or `"body"` exactly when its class is `skin` | A garment is worn on the body; an accessory on the body or on a piece |
+| `side` | `"L"`, `"R"` or `null` | when its id names a side | the side its id names; `null` or absent when it names none | |
+| `host` | string or `null` | no | one of `front-hair`, `back-hair`, `face`, `ears@l`, `ears@r`, `neck`, `torso`, `waist`, `handwear@l`, `handwear@r`, `legwear@l`, `legwear@r`, `footwear@l`, `footwear@r` (as §5.3.7 reads them), or a piece id other than its own | What it is worn on. `null` or absent for a garment worn on the body itself. |
+| `over` | array | no | at most 128 piece ids, not its own | The pieces it lies directly over. The drawing order is still the layers' (§5.2). |
+| `hiddenComplete` | boolean | no | | Taking off what lies over it leaves no hole in it: what was hidden under those is drawn. Absent, it is not known to be. |
+| `follow` | string | no | `"own"`, `"host"` or `"family"` | How it turns with the head (§5.14.5). Absent is `"family"`. |
+| `motion` | record or `null` | no | | How it moves on its own: a part's `motion`, `anchor`, `bone`, `material`, `stiffness` and `weight`, with their rules (§5.10). `null` or absent, it does not. |
+| `source` | string | yes | `"ai-vision"`, `"human"` or `"none"` | Where it comes from: found in the picture, added by a person, or neither |
+| `humanFields` | array | no | each of `label`, `kind`, `host`, `over`, `hiddenComplete`, `follow`, `motion`, `accents` at most once | The fields a person set by hand. Finding the pieces again keeps them. |
+| `mergedFrom` | array | no | at most 128 piece ids | Pieces joined into this one when the figure was split again |
+| `accents` | array | no | at most 128 accents | Parts of it in a colour of their own |
+
+An **accent** is a record: `label`, text(64); `layer`, text(512), the name of one of the piece's layers; `mask`, a mask
+(§5.14.4) over that layer. It marks the pixels of the layer that are not of the piece's own colour: a button, a print,
+lace, skin left in a garment's layer, a fringe of another piece. An editor recolouring the piece leaves them alone or
+recolours them apart.
+
+The validator checks the rules in the tables. It does not check that a layer, a host or an `over` names something the
+package holds: an edit that takes a piece off may leave a name to nothing, which a reader ignores.
+
+#### 5.14.4 Masks
+
+A **mask** is a cut of the atlas, with the fields and rules of a layer's `atlas` (§5.3.3), stretched over the canvas
+rectangle of the layer it is over as that layer's own cut is, read at the nearest atlas pixel. A pixel of the layer
+is inside the mask when the mask's alpha there is at least 128 of 255; its colour is not read. A mask is never drawn.
+The masks count toward the atlas cuts (§5.12).
+
+A mask's pixels are its own: no layer's cut and no other mask lies over them (the validator does not check it). A writer that grows, moves or repacks
+the atlas moves and rewrites the masks with the layers' cuts, and does not draw a new picture over a mask.
+
+#### 5.14.5 How a reader plays them
+
+- **What the body wears.** The layers of role `topwear` are worn on the body itself, whatever their pieces: the
+  garments, an accessory split out of a garment's layer (a bow), and `skin`, which keeps the role of the layer it was
+  taken out of. Drawn together they are what one `topwear` layer was before the figure was split. A reader deforms
+  them as one: one surface, turned, bent and pinned as a single `topwear` layer is, each layer drawn on it with its own
+  picture, so that none parts from another at rest or moving. The layers of role `bottomwear` are deformed as one in
+  the same way, as a single `bottomwear` layer is. The surface takes its role's keys (§5.8); a layer on it takes no key of its
+  piece's own, whatever its `follow`.
+- **Hosts.** A layer of a piece whose `follow` is `"host"` and whose `host` is not null is played as a layer whose
+  `mount` (§5.3.7) is the piece's `host`, where §5.3.7 reads a `mount` on a layer of its kind; the layer's own `mount`,
+  where it has one, comes first. On a layer §5.3.7 reads no `mount` on (a garment's), and for a piece with no host, it
+  is played as `"family"`.
+- **Turn keys.** A layer of a piece whose `follow` is `"own"` takes the key named by the piece's id: from
+  `turnKeyforms` for a head layer, from `bodyTurnKeyforms` for a body layer (on a standing figure, only where §5.8 lets
+  a body layer take a key at all); where there is none of that name, its family's key (§5.8). A layer with a `mount`
+  §5.3.7 reads takes no key of its own, whatever its piece's `follow`. `"family"` takes its family's key, as in every
+  version.
+- **Motion.** The player moves parts by `partProfile` (§5.10), as in every version; it does not read a piece's
+  `motion`. A writer that gives a piece a `motion` writes the same in a part of `partProfile` too, `layer` the piece's
+  first layer and `separate` true.
+- **Not cut again.** A layer whose `piece` is not a class alone is a piece already: the player does not cut parts out
+  of it (§5.10).
+- `label`, `over`, `hiddenComplete`, `source`, `humanFields`, `mergedFrom`, `accents`, `pieces` and `pieceRegions` are
+  for the tools that edit a figure; the player does not read them.
 
 ## 6. Pose corrections
 
@@ -1254,7 +1397,7 @@ no `phys`, no fade other than `armVariant`, and role `neckwear`, `eyewear`, `ear
 `profile`, `sourceMasterAssetId`, `sourceGenerationFingerprint`, `quality`, `canvas`, `textures`, `bones`, `parts`,
 `motionProfile`, `outfitProfile`, `semanticAnchors`, `semantics`, `spatialProfile`, `anime25dPlayback`) and the rig
 contract `contracts/merope_rig_contract.json` are part of the persisted format. They are frozen as they are and owned
-by the shared rig contract. Playback versions 7 and 8 do not change them. The contract file in this repository is a
+by the shared rig contract. Playback versions 7, 8 and 9 do not change them. The contract file in this repository is a
 byte-for-byte copy and is never edited here. They are persisted names because servers and other ports read stored
 manifests by them, and because a stored package is named by a hash of its atlas and manifest bytes: renaming a field
 would change every stored package's name. A change to them is a change to the shared rig contract (its
@@ -1448,3 +1591,15 @@ compare it for equality, and keep it unchanged.
 
 Separately from the package versions, pose JSON version 2 writes under their own names the 16 driver fields and 6
 switches that version 1 keeps under other keys (§9.3).
+
+## 11. Changes from version 8 to version 9
+
+- [ ] `version`: `8` → `9`. `kind`, `credits` and the pose-correction axes are version 8's.
+- [ ] New: the playback's `pieces` table, and on layers `piece`, `pieces` and `pieceRegions` (§5.14). A
+      `turnKeyforms` or `bodyTurnKeyforms` family named by a piece id is that piece's key. `partProfile.source` may be `"human"`. Masks count toward the
+      atlas cuts.
+- [ ] Everything else is unchanged.
+- [ ] A version 8 package is a version 9 package with no pieces, but for its `version`. Fields a version 7 or 8
+      document held under the names version 9 defines are carried as `<name>@8` (§3.4).
+- [ ] Writers keep emitting version 7 until every reader they reach reads version 9, pieces drawn as §5.14.5 says
+      (§3.1).

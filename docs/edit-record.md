@@ -109,14 +109,13 @@ Every step names a `target`:
 - on a package without pieces, a **layer name** (`recovered-earwear-2`).
 
 Layers name their piece in a `piece` field, and the playback lists its pieces in a table (`pieces.pieces`, each with
-an `id` and a `kind`), from playback version 9 (the version the import pipeline's piece contract introduces; not yet
-in docs/format.md). On an older playback those fields mean nothing (docs/format.md §2.5) and are not read: a layer is
-found by its name or role alone.
+an `id` and a `kind`), from playback version 9 (docs/format.md §5.14). On an older playback those fields mean nothing
+(docs/format.md §2.5) and are not read: a layer is found by its name or role alone.
 
 A layer is the target when:
 
 - its `piece` is the target (version 9 on); or
-- its `name` is the target, or begins with the target and a `.` (a piece's sub-layers, `topwear:cardigan.front@l`); or
+- its `name` is the target, or begins with the target and a `.` (a piece's sub-layers, `topwear:cardigan.front`); or
 - it names no piece and its `role` is the target.
 
 A **piece id** a step makes (`add`, `assign`) is spelt as the pieces contract spells one: `<class>:<slug>`, then `@l`

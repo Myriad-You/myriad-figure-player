@@ -1,6 +1,7 @@
 import Foundation
 
-/// Complete runtime fields of a figure package of version 7 or 8, read in version 8's form (RigPackageFormat),
+/// Complete runtime fields of a figure package of version 7, 8 or 9, read in version 8's form (RigPackageFormat;
+/// version 9's is the same, its pieces not read),
 /// preserving the original JSON, in the version it is written in, for export.
 /// The preview reader remains compatible with partial preview documents; animation requires this reader.
 public struct RigPlaybackDocument: Sendable {
