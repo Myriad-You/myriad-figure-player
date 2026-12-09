@@ -22,6 +22,8 @@ let pose = stage.step(&rig.playback, &mesh, &StageFrame::new(t, elapsed, &driver
 renderer.draw(&device, &queue, &view, size, &pose, stage.positions());
 ```
 
+打光（见 [docs/light.md](../docs/light.md)）：`renderer.set_light(&light_json, immediate)` 设定，随舞台每帧 `renderer.advance_light(elapsed)` 渐变；包的光照图集用 `light::atlas_of(&manifest, &atlas_png)` 生成后交给 `renderer.set_light_atlas`（宽度与图集不同或比图集高时不收，原有的光照图集也一并放掉；Swift 的 `setLightAtlas` 此时抛错）。关灯时什么都不分配、不绘制。
+
 `elapsed` 不超过 0.25 秒；帧间隔超过 50 ms 时由调用方按 50 ms 的子步追帧（App 里的 `Motion::frame` 就是这样做的）。各模块为了让 App 在舞台之上搭完整驱动而公开（`#[doc(hidden)]`），1.0 之前不作跨版本承诺；用上面重导出的名字。
 
 ## 开发

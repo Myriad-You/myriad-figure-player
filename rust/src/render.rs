@@ -86,6 +86,21 @@ pub struct Renderer {
     brows: Vec<usize>,
     front_hair: Vec<bool>,
     head_face: Vec<usize>,
+    /// Her light (`docs/light.md`): asked and eased, drawn over her frame once asked for; her light
+    /// atlas, and what draws her from it as her surface.
+    lighting: crate::light::Lighting,
+    light_pass: Option<crate::light_pass::LightPass>,
+    light_atlas: Option<LightAtlas>,
+    format: wgpu::TextureFormat,
+    shared_layout: wgpu::BindGroupLayout,
+    atlas_sampler: wgpu::Sampler,
+}
+
+/// Her light atlas on the GPU, and what draws her from it: its own frame uniforms (not lifted for
+/// glasses), her layers' states, the light atlas in place of the atlas and no tints.
+struct LightAtlas {
+    frame: wgpu::Buffer,
+    shared: wgpu::BindGroup,
 }
 
 struct MaskTarget {
@@ -183,6 +198,7 @@ impl Renderer {
             label: Some("rig eye mask"),
             entries: &[texture_entry(0, false)],
         });
+        let atlas_sampler = sampler.clone();
         let shared = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rig shared"),
             layout: &shared_layout,
@@ -339,6 +355,12 @@ impl Renderer {
         let front_hair = playback.layers.iter().map(|l| l.role == "front-hair" && head(l)).collect();
         let head_face: Vec<usize> = playback.layers.iter().enumerate().filter(|(i, l)| l.role == "face" && head(l) && !spans[*i].is_empty()).map(|(i, _)| i).collect();
         Ok(Renderer {
+            lighting: crate::light::Lighting::default(),
+            light_pass: None,
+            light_atlas: None,
+            format,
+            shared_layout,
+            atlas_sampler,
             brows,
             front_hair,
             head_face,
@@ -438,10 +460,120 @@ impl Renderer {
         self.arm.glow = self.glow;
     }
 
+    /// Asks for her light (a `FigureLight` as JSON, `docs/light.md`; `null` for none), eased toward
+    /// from the light now as [`Renderer::advance_light`] is called; `immediate` takes it at once.
+    pub fn set_light(&mut self, light: &serde_json::Value, immediate: bool) {
+        self.lighting.set(light, immediate);
+    }
+
+    /// Moves her light on by `seconds` toward what was asked: with the stage's ticks, not with each drawing.
+    pub fn advance_light(&mut self, seconds: f64) {
+        self.lighting.advance(seconds);
+    }
+
+    /// Her light drawn now, as eased toward what was asked.
+    pub fn light(&self) -> &crate::light::Light {
+        self.lighting.now()
+    }
+
+    /// Her light (as it is now) over `frame`, premultiplied RGBA of `size` drawn by another player,
+    /// onto `target`, without her surface: the light pass alone, for setting beside that player's.
+    #[doc(hidden)]
+    pub fn light_over(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, size: (u32, u32), frame: &[u8], time: f64) {
+        if frame.len() != (size.0 * size.1 * 4) as usize {
+            return;
+        }
+        let light = *self.lighting.now();
+        let bgra = matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        let frame: std::borrow::Cow<[u8]> = if bgra { frame.chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect::<Vec<u8>>().into() } else { frame.into() };
+        let lp = self.light_pass.get_or_insert_with(|| crate::light_pass::LightPass::new(device, queue, self.format));
+        lp.copy_at(device, size);
+        lp.write_copy(queue, &frame);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        lp.paint(device, queue, &mut encoder, target, &light, time, false);
+        queue.submit([encoder.finish()]);
+    }
+
+    /// Takes her package's light atlas (`docs/light.md` §7): straight RGBA laid out as the package's
+    /// atlas, `(width, height, pixels)` (as [`crate::light::atlas_of`] makes it); `None` lets it go.
+    /// Without one her light has no surface. What this player adds below the package's atlas (pieces
+    /// cut from their layers, her painted mouth) has none, as a piece with a picture of its own has none.
+    pub fn set_light_atlas(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, atlas: Option<(u32, u32, &[u8])>) {
+        self.light_atlas = None;
+        if let Some(lp) = &mut self.light_pass {
+            lp.drop_surface();
+        }
+        let Some((given_width, given_height, pixels)) = atlas else { return };
+        let (width, height) = (self.atlas.width(), self.atlas.height());
+        if given_width != width || given_height > height || pixels.len() != (given_width * given_height * 4) as usize {
+            return;
+        }
+        let mut rgba = pixels.to_vec();
+        rgba.resize((width * height * 4) as usize, 0);
+        crate::package::premultiply(&mut rgba);
+        let atlas = crate::package::Atlas::with_mips(width, height, rgba);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("rig light atlas"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: atlas.levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: ATLAS_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (level, pixels) in atlas.levels.iter().enumerate() {
+            let (w, h) = atlas.level_size(level);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                pixels,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+        }
+        let frame = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rig light frame"), size: 352, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        // No tint: its texels are not colours.
+        let white = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rig light tints"), contents: bytemuck::cast_slice(&[[1.0f32; 4]; LAYER_SLOTS]), usage: wgpu::BufferUsages::UNIFORM });
+        let view = texture.create_view(&Default::default());
+        let shared = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rig light shared"),
+            layout: &self.shared_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: self.layers.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.atlas_sampler) },
+                wgpu::BindGroupEntry { binding: 4, resource: white.as_entire_binding() },
+            ],
+        });
+        self.light_atlas = Some(LightAtlas { frame, shared });
+    }
+
     pub fn draw(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::TextureView, size: (u32, u32), pose: &Pose, positions: &[[f32; 2]]) {
         if size.0 == 0 || size.1 == 0 {
             return;
         }
+        // With a light, she is drawn into a copy of the target's size and lit from it onto the target
+        // (`FigureLighting.paint`); with a key light and a light atlas, drawn once more from that, before
+        // her colours, as her surface. With none, nothing of it is made or kept.
+        let light = *self.lighting.now();
+        let out = target.clone();
+        let copy = if light.is_off() {
+            self.light_pass = None;
+            None
+        } else {
+            let lp = self.light_pass.get_or_insert_with(|| crate::light_pass::LightPass::new(device, queue, self.format));
+            Some(lp.copy_at(device, size))
+        };
+        let target = copy.as_ref().unwrap_or(target);
+        let surface = match (&mut self.light_pass, &self.light_atlas) {
+            (Some(lp), Some(_)) if light.key_strength > 0.0 || light.key_shadow > 0.0 => Some(lp.surface_at(device, size)),
+            (Some(lp), _) => {
+                lp.drop_surface();
+                None
+            }
+            _ => None,
+        };
         if positions.len() == self.vertex_count {
             queue.write_buffer(&self.positions, 0, bytemuck::cast_slice(positions));
         }
@@ -510,6 +642,12 @@ impl Renderer {
         let brows_over: Vec<usize> = self.brows.iter().copied().filter(|&b| states.get(b).is_some_and(|s| s[0] * pose.brows_over_hair >= 0.004)).collect();
         frame[39] = if brows_after.is_some() { pose.brows_over_hair } else { 0.0 };
         queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&frame));
+        if let (Some(la), Some(_)) = (&self.light_atlas, &surface) {
+            // Her surface is not lifted for glasses: its texels are not colours.
+            let mut flat = frame;
+            flat[38] = 0.0;
+            queue.write_buffer(&la.frame, 0, bytemuck::cast_slice(&flat));
+        }
         queue.write_buffer(&self.layers, 0, bytemuck::cast_slice(&states));
         for (i, state) in &behind {
             queue.write_buffer(&self.layers, ((LAYER_SLOTS + i) * 16) as u64, bytemuck::cast_slice(&[*state]));
@@ -580,6 +718,13 @@ impl Renderer {
         let mask = self.mask_target.as_ref().unwrap();
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rig") });
+        // Her surface first, from her light atlas (nothing with a picture of its own, which it lacks), then her colours.
+        let mut runs: Vec<(&wgpu::BindGroup, &wgpu::TextureView, bool)> = Vec::new();
+        if let (Some(la), Some(view)) = (&self.light_atlas, &surface) {
+            runs.push((&la.shared, view, true));
+        }
+        runs.push((&self.shared, target, false));
+        for (shared, target, on_surface) in runs {
         for (view, masking) in [(&mask.view, true), (target, false)] {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(if masking { "rig eye mask" } else { "rig" }),
@@ -592,7 +737,7 @@ impl Renderer {
                 ..Default::default()
             });
             pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
-            pass.set_bind_group(0, &self.shared, &[]);
+            pass.set_bind_group(0, shared, &[]);
             pass.set_vertex_buffer(0, self.positions.slice(..));
             pass.set_vertex_buffer(1, self.vertices.slice(..));
             if masking {
@@ -627,11 +772,13 @@ impl Renderer {
                     }
                     let at_face = face.is_some_and(|f| self.spans[i].start == f);
                     if at_face {
-                        for (b, _) in &behind {
+                        for (b, _) in behind.iter().filter(|(b, _)| !(on_surface && worn.contains_key(b))) {
                             pass.draw_indexed(self.spans[*b].clone(), 0, 1..2);
                         }
                     }
-                    if let Some(id) = worn.get(&i) {
+                    if on_surface && worn.contains_key(&i) {
+                        // Nothing of it on her surface: its own picture has none.
+                    } else if let Some(id) = worn.get(&i) {
                         pass.set_pipeline(&self.own);
                         pass.set_bind_group(2, &self.owned[&(i, *id)], &[]);
                         pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
@@ -642,7 +789,7 @@ impl Renderer {
                     if let Some((_, back, _)) = crown.filter(|_| at_face) {
                         pass.draw_indexed(self.spans[back].clone(), 0, 2..3);
                     }
-                    if let Some(after) = followers.get(&i) {
+                    if let Some(after) = followers.get(&i).filter(|_| !on_surface) {
                         pass.set_pipeline(&self.own);
                         for (layer, id) in after {
                             pass.set_bind_group(2, &self.owned[&(*layer, *id)], &[]);
@@ -666,11 +813,12 @@ impl Renderer {
                     (None, None) if !follows.is_empty() || !worn.is_empty() || brows_after.is_some() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
                     (None, None) => pass.draw_indexed(0..self.index_count, 0, 0..1),
                 }
-                if pose.sticker.is_some() && pose.arms.is_empty() {
+                if pose.sticker.is_some() && pose.arms.is_empty() && !on_surface {
                     pass.set_pipeline(&self.sticker);
                     pass.draw(0..6, 0..1);
                 }
             }
+        }
         }
         // The modelled gesture arms over her (`drawModelled`), each rendered into its own target and
         // laid on; then what she draws over its upper arm drawn again there (hair over the shoulder).
@@ -691,10 +839,11 @@ impl Renderer {
             let arm_size = (w.round() as u32, h.round() as u32);
             let mut base = 0;
             for (draw, cloths) in pose.arms.iter().zip(&cloths) {
-                let Some(arm) = self.arm.render(device, queue, &mut encoder, draw, arm_size, [viewport.0, viewport.1], &mut base) else { continue };
+                let on_surface = surface.as_ref().zip(self.light_atlas.as_ref());
+                let Some(arm) = self.arm.render(device, queue, &mut encoder, draw, arm_size, [viewport.0, viewport.1], &mut base, on_surface.is_some()) else { continue };
                 let stencil = &self.stencil.as_ref().unwrap().1;
-                // A pass over her frame, its stencil cleared (`markUpperArm` clears it each time).
-                let begin = |encoder: &mut wgpu::CommandEncoder| {
+                // A pass over her frame (or her surface), its stencil cleared (`markUpperArm` clears it each time).
+                let begin_on = |encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView| {
                     let mut pass = encoder
                         .begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some("rig arm"),
@@ -710,13 +859,27 @@ impl Renderer {
                     pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
                     pass
                 };
+                let begin = |encoder: &mut wgpu::CommandEncoder| begin_on(encoder, target);
                 let mut pass = begin(&mut encoder);
                 self.arm.composite(device, &mut pass, &arm);
                 if arm.marks.is_some() && !draw.front.is_empty() {
                     self.arm.mark(device, &mut pass, &arm, true);
-                    self.redraw(&mut pass, &mask.group, &draw.front, &worn);
+                    self.redraw(&mut pass, &self.shared, &mask.group, &draw.front, &worn);
                 }
                 drop(pass);
+                // On her surface too, flat and in front of all the rest (what lies behind a raised hand
+                // is not the hand's surface); then what she draws in front of its upper arm, from her
+                // light atlas. Its cloth has no surface of its own: the arm's, where it lies over it.
+                if let Some((view, la)) = on_surface {
+                    let mut pass = begin_on(&mut encoder, view);
+                    self.arm.lay_on_surface(device, &mut pass, &arm);
+                    drop(pass);
+                    if arm.marks.is_some() && !draw.front.is_empty() {
+                        let mut pass = begin_on(&mut encoder, view);
+                        self.arm.mark(device, &mut pass, &arm, true);
+                        self.redraw(&mut pass, &la.shared, &mask.group, &draw.front, &worn);
+                    }
+                }
                 // The arm's cloth over it: what of it lies under the forearm, but for the forearm and
                 // hand come in front, then what lies over them; and over the cloth, where it is, what
                 // she draws over its layer.
@@ -743,7 +906,19 @@ impl Renderer {
                         if let Some(front) = &c.front {
                             self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
                         }
-                        self.redraw(&mut pass, &mask.group, &c.over, &worn);
+                        self.redraw(&mut pass, &self.shared, &mask.group, &c.over, &worn);
+                        drop(pass);
+                        if let Some((view, la)) = on_surface {
+                            let mut pass = begin_on(&mut encoder, view);
+                            if let Some(under) = &c.under {
+                                self.cloth(&mut pass, &mask.group, c, under, &self.mark_own, STENCIL);
+                            }
+                            self.arm.mark(device, &mut pass, &arm, false);
+                            if let Some(front) = &c.front {
+                                self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
+                            }
+                            self.redraw(&mut pass, &la.shared, &mask.group, &c.over, &worn);
+                        }
                     }
                 }
             }
@@ -759,6 +934,9 @@ impl Renderer {
                 pass.set_pipeline(&self.sticker);
                 pass.draw(0..6, 0..1);
             }
+        }
+        if let Some(lp) = &self.light_pass {
+            lp.paint(device, queue, &mut encoder, &out, &light, pose.time, surface.is_some());
         }
         queue.submit([encoder.finish()]);
     }
@@ -801,14 +979,16 @@ impl Renderer {
 
     /// `redraw`: `layers` again, only where the stencil is marked; those wearing a picture of
     /// their own in it.
-    fn redraw(&self, pass: &mut wgpu::RenderPass, mask: &wgpu::BindGroup, layers: &[usize], worn: &HashMap<usize, u64>) {
+    /// From the light atlas (`shared` its), on her surface: nothing with a picture of its own.
+    fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], worn: &HashMap<usize, u64>) {
+        let on_surface = !std::ptr::eq(shared, &self.shared);
         pass.set_stencil_reference(STENCIL);
-        pass.set_bind_group(0, &self.shared, &[]);
+        pass.set_bind_group(0, shared, &[]);
         pass.set_bind_group(1, mask, &[]);
         pass.set_vertex_buffer(0, self.positions.slice(..));
         pass.set_vertex_buffer(1, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for &i in layers.iter().filter(|&&i| i < self.spans.len()) {
+        for &i in layers.iter().filter(|&&i| i < self.spans.len() && !(on_surface && worn.contains_key(&i))) {
             match worn.get(&i) {
                 Some(id) => {
                     pass.set_pipeline(&self.front_own);

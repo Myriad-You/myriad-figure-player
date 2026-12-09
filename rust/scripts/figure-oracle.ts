@@ -12,6 +12,7 @@ import { bindAnime25DEyeFeature, deformAnime25DEyeFeaturePoint } from './anime25
 import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityFrame } from './anime25drig/mouthRuntime'
 import { resolveLayerGrid } from './anime25drig/layerGrid'
 import { Anime25DFaceFrames, browOverHair } from './anime25drig/faceFrames'
+import { makeFigureLightAtlas } from './anime25drig/lightAtlas'
 
 const out: Record<string, unknown> = {}
 const torso = { enabled: true, blend: 1, centerX: 150, radiusX: 60, radiusZ: 45, neckDepth: 0.25 } as any
@@ -186,5 +187,31 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     brows.push([time, look.browLift, look.browTilt, look.browTiltL, look.browTiltR, target, shown.call(eased, target, time)])
   }
   out.browOverHair = brows
+}
+{
+  // The light atlas (docs/light.md §7) of a small atlas: overlapping layers, a face, a feature the light passes
+  // through, one under 2 texels, one partly off the atlas, thin alpha and a missing depth. Bytes as base64.
+  const width = 120
+  const height = 90
+  const pixels = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4
+      const blob = Math.hypot((x - 40) / 30, (y - 40) / 28) < 1 || Math.hypot((x - 88) / 22, (y - 52) / 30) < 1
+      pixels[i] = (x * 7) & 255
+      pixels[i + 1] = (y * 5) & 255
+      pixels[i + 2] = (x + y) & 255
+      pixels[i + 3] = blob ? (x * 13 + y * 7) % 3 === 0 ? 100 : 180 + ((x * 3 + y) % 76) : 0
+    }
+  }
+  const layers = [
+    { atlas: { x: 0.05, y: 0.08, w: 0.55, h: 0.8 }, role: 'face', depth: 1 },
+    { atlas: { x: 0.3, y: 0.1, w: 0.5, h: 0.6 }, role: 'front-hair', depth: 1.28 },
+    { atlas: { x: 0.2, y: 0.3, w: 0.2, h: 0.2 }, role: 'eyewhite', depth: 1.1 },
+    { atlas: { x: 0.6, y: 0.2, w: 0.5, h: 0.9 }, role: 'body' },
+    { atlas: { x: 0.9, y: 0.9, w: 0.01, h: 0.3 }, role: 'hair', depth: 0.7 },
+    { atlas: null, role: 'neck' },
+  ]
+  out.lightAtlas = { width, height, pixels: Buffer.from(pixels).toString('base64'), layers, out: Buffer.from(makeFigureLightAtlas(pixels, width, height, layers)).toString('base64') }
 }
 console.log(JSON.stringify(out))

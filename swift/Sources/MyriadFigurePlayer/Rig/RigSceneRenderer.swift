@@ -15,6 +15,16 @@ import Metal
     private var mask: MTLTexture?, stencil: MTLTexture?
     private var mouthCache: (snapshot: RigMouthTextureSnapshot, texture: MTLTexture, command: MTLCommandBuffer)?
     public private(set) var lastWork: RigPerformanceSample?
+    /// Her light (docs/light.md): asked for and moved on by the host with its ticks (`set`, `advance`), drawn over her
+    /// frame once on. While it is off nothing of it is compiled, allocated or drawn.
+    public var lighting = RigFigureLighting()
+    /// Her package's light atlas (setLightAtlas), and what the light is drawn with: its pipelines, the frame's copy and
+    /// her surface, made as they are needed.
+    private var lightAtlas: MTLTexture?
+    private var lightGPU: (light: MTLRenderPipelineState, level: MTLRenderPipelineState, none: MTLTexture)?
+    private var lightCopy: MTLTexture?, lightSurface: MTLTexture?
+    /// Its pipelines would not build: she is drawn unlit from then on, as lightPass.ts does once it fails to compile.
+    private var lightFailed = false
 
     public init(bindings: RigSceneBindings, device: MTLDevice) throws {
         self.device = device; geometry = bindings.geometry
@@ -73,6 +83,27 @@ import Metal
         }
         cutTextures = cuts
     }
+    /// Takes her package's light atlas (docs/light.md §7): straight RGBA laid out as her atlas, as
+    /// `RigFigureLightAtlas.make` makes it; nil lets it go. Without one her light has no surface.
+    public func setLightAtlas(_ light: (width: Int, height: Int, pixels: [UInt8])?) throws {
+        lightAtlas = nil; lightSurface = nil
+        guard let light else { return }
+        // Her atlas here may have rows below the package's (pieces cut from it); they have no surface.
+        let width = atlas.width, height = atlas.height
+        guard light.width == width, light.height <= height, light.pixels.count == light.width * light.height * 4 else {
+            throw FigureError.invalid(String(localized: "rigAsset.error.lightAtlas", defaultValue: "光照图集与图集大小不符"))
+        }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: width,height: height,mipmapped: true)
+        d.mipmapLevelCount = atlas.mipmapLevelCount; d.usage = [.shaderRead]; d.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: d) else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasAlloc", defaultValue: "无法分配图集")) }
+        let data = RigAtlasPixels.premultiply(light.pixels + [UInt8](repeating: 0,count: (height - light.height) * width * 4))
+        data.withUnsafeBytes { texture.replace(region: MTLRegionMake2D(0,0,width,height),mipmapLevel: 0,withBytes: $0.baseAddress!,bytesPerRow: width * 4) }
+        if d.mipmapLevelCount > 1 {
+            guard let command = queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasMipmaps", defaultValue: "无法生成图集层级")) }
+            blit.generateMipmaps(for: texture); blit.endEncoding(); command.commit(); command.waitUntilCompleted()
+        }
+        lightAtlas = texture
+    }
     public func makeCommandBuffer() throws -> MTLCommandBuffer {
         guard let command = queue.makeCommandBuffer() else { throw FigureError.invalid(String(localized: "rigAsset.error.metalCommandBuffer", defaultValue: "Metal 命令缓冲不可用")) }; return command
     }
@@ -118,16 +149,40 @@ import Metal
         let canvas = geometry.artwork.document.pixelCanvas, ratio = min(Double(target.width) / canvas.width,Double(target.height) / canvas.height)
         let viewport = MTLViewport(originX: (Double(target.width) - canvas.width * ratio) / 2,originY: (Double(target.height) - canvas.height * ratio) / 2,width: canvas.width * ratio,height: canvas.height * ratio,znear: 0,zfar: 1)
         let states = Dictionary(uniqueKeysWithValues: frame.layers.map { ($0.id,$0) })
+        // With a light, she is drawn into a copy of the target and lit from it onto the target (FigureLighting.paint);
+        // with a key light and a light atlas, drawn once more from that before her colours, as her surface.
+        let light = lighting.now
+        func lightTexture(_ old: MTLTexture?, levels: Int, label: String) throws -> MTLTexture {
+            if let old, old.width == target.width, old.height == target.height { return old }
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,width: target.width,height: target.height,mipmapped: true)
+            d.mipmapLevelCount = levels; d.usage = [.renderTarget,.shaderRead]; d.storageMode = .private
+            guard let t = device.makeTexture(descriptor: d) else { throw FigureError.invalid(String(localized: "rigAsset.error.lightAlloc", defaultValue: "无法分配光照纹理")) }
+            t.label = label; return t
+        }
+        if !light.isOff, !lightFailed, lightGPU == nil {
+            do { lightGPU = try makeLightGPU() } catch { lightFailed = true }
+        }
+        if light.isOff || lightGPU == nil { lightCopy = nil; lightSurface = nil }
+        else {
+            // Without room for the copy she is drawn unlit; without room for her surface, lit by her outline alone.
+            lightCopy = try? lightTexture(lightCopy,levels: min(RigFigureLight.levels,Int(log2(Double(max(target.width,target.height)))) + 1),label: "light frame")
+            if lightCopy != nil, lightAtlas != nil, light.keyStrength > 0 || light.keyShadow > 0 {
+                lightSurface = try? lightTexture(lightSurface,levels: max(1,min(4,Int(log2(Double(max(1,min(target.width,target.height))))) + 1)),label: "light surface")
+            } else { lightSurface = nil }
+        }
+        var paintTarget: MTLTexture = lightCopy ?? target, paintAtlas: MTLTexture = atlas, onSurface = false
         func begin(maskPass: Bool, clear: Bool) throws -> MTLRenderCommandEncoder {
-            let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = maskPass ? mask : target
+            let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = maskPass ? mask : paintTarget
             p.colorAttachments[0].loadAction = clear ? .clear : .load; p.colorAttachments[0].storeAction = .store; p.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
             if !maskPass { p.stencilAttachment.texture = stencil; p.stencilAttachment.loadAction = .clear; p.stencilAttachment.storeAction = .dontCare; p.stencilAttachment.clearStencil = 0 }
             guard let e = commandBuffer.makeRenderCommandEncoder(descriptor: p) else { throw FigureError.invalid(String(localized: "rigAsset.error.metalSceneEncoder", defaultValue: "Metal 场景编码器不可用")) }
-            e.setViewport(viewport); e.setFragmentTexture(atlas,index: 0); e.setFragmentTexture(maskPass ? atlas : mask,index: 1); e.setFragmentSamplerState(sampler,index: 0)
+            e.setViewport(viewport); e.setFragmentTexture(paintAtlas,index: 0); e.setFragmentTexture(maskPass ? paintAtlas : mask,index: 1); e.setFragmentSamplerState(sampler,index: 0)
             return e
         }
         func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil, faceSkin: Bool = false) {
             let s = g.entry.source, state = states[g.id]!, m = state.transform
+            // Her surface has nothing of what has a picture of its own, which her light atlas lacks.
+            if onSurface, !maskPass, frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
             var v: [Float] = [m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,Float(canvas.width),Float(canvas.height),0,0,Float(frame.bodyPivot.x),Float(frame.bodyPivot.y),Float(frame.bodyRoll),Float(frame.bodyBendHeight)]
             let lift = frame.bodyLift, pitch = lift?.pitchCoefficients ?? .zero
             v.append(contentsOf: [Float(lift?.centerX ?? 0),Float(lift?.upperY ?? 0),Float(lift?.lowerY ?? 1),Float(lift?.amount ?? 0),Float(pitch.x),Float(pitch.y),Float(pitch.z),0])
@@ -140,15 +195,16 @@ import Metal
             let uv = own?.uv ?? (cutTexture == nil ? .zero : SIMD4(0,0,1,1))
             f.append(contentsOf: [Float(uv.x),Float(uv.y),Float(uv.z),Float(uv.w)])
             // bindLayerUniforms: the keyed multiply colour, white without one.
-            f.append(contentsOf: [state.multiply.x,state.multiply.y,state.multiply.z,1])
-            e.setFragmentTexture(cutTexture ?? (own == nil ? atlas : mouthTexture),index: 0)
+            // No tint on her surface: its texels are not colours.
+            f.append(contentsOf: onSurface ? [1,1,1,1] : [state.multiply.x,state.multiply.y,state.multiply.z,1])
+            e.setFragmentTexture(cutTexture ?? (own == nil ? paintAtlas : mouthTexture),index: 0)
             e.setFragmentSamplerState(own == nil && cutTexture == nil ? sampler : mouthSampler,index: 0)
             f.append(contentsOf: fade?.contour.bands ?? Array(repeating: 0,count: 32))
             e.setVertexBytes(&v,length: v.count * 4,index: 1); e.setFragmentBytes(&f,length: f.count * 4,index: 0)
             let mesh = aperture ? collarMesh! : meshes[g.id]!, offset = aperture ? collarOffset! : offsets[g.id]!
             e.setVertexBuffer(vertices,offset: offset,index: 0)
             e.drawIndexedPrimitives(type: .triangle,indexCount: mesh.count,indexType: .uint16,indexBuffer: mesh.indices,indexBufferOffset: 0)
-            if measure { work.drawCalls += 1 }
+            if measure && !onSurface { work.drawCalls += 1 }
         }
         // A standing figure's freer leg over the other (frame.order, legOrder.ts).
         let byID = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,$0) })
@@ -160,6 +216,7 @@ import Metal
         let brows = frame.browsOverHair > 0 ? stack.filter { $0.entry.source.role == "eyebrow" } : []
         let browsAfter = brows.isEmpty || !stack.contains(where: headFace) ? nil
             : stack.last { $0.entry.source.role == "front-hair" && $0.entry.source.group == "head" }?.id
+        func paintFigure() throws {
         let eye = try begin(maskPass: true,clear: true)
         for g in geometry.layers {
             let s = g.entry.source, l = states[g.id]!
@@ -186,7 +243,7 @@ import Metal
                     let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace)
                     guard state.behindFace >= 0.004, opacity >= 0.004 else { continue }
                     draw(e,b,opacity: Float(opacity))
-                    if measure { work.drawnLayers += 1 }
+                    if measure && !onSurface { work.drawnLayers += 1 }
                 }
             }
             // After the last front hair, whether or not that is drawn this frame (renderer.ts overHairAfter).
@@ -197,12 +254,12 @@ import Metal
                         let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace) * frame.browsOverHair
                         guard opacity >= 0.004 else { continue }
                         draw(e,b,opacity: Float(opacity),faceSkin: true)
-                        if measure { work.drawnLayers += 1 }
+                        if measure && !onSurface { work.drawnLayers += 1 }
                     }
                 }
             }
             guard l.opacity * (1 - l.behindFace) >= 0.004 || s.name.hasPrefix("eyewhite"), s.renderKind != .iris || s.side != nil else { continue }
-            if measure { work.drawnLayers += 1 }
+            if measure && !onSurface { work.drawnLayers += 1 }
             e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
             if s.renderKind == .neck, collarMesh != nil {
                 e.endEncoding(); e = try begin(maskPass: false,clear: false)
@@ -216,7 +273,7 @@ import Metal
                 if let back = geometry.layers.first(where: { $0.id == crown.hostID }), states[back.id]!.opacity >= 0.004 { draw(e,back,crown: SIMD2(Float(crown.band.start),Float(crown.band.end))) }
             }
         }
-        if let sample = frame.thinkingSticker, sample.amount >= 0.002 {
+        if let sample = frame.thinkingSticker, sample.amount >= 0.002, !onSurface {
             var uniforms = [SIMD4<Float>(Float(sample.x),Float(sample.y),Float(sample.size),Float(sample.amount)),
                             SIMD4<Float>(Float(canvas.width),Float(canvas.height),Float(sample.phase),0),stickerInk]
             e.setRenderPipelineState(sticker); e.setDepthStencilState(noStencil)
@@ -225,6 +282,62 @@ import Metal
             e.drawPrimitives(type: .triangle,vertexStart: 0,vertexCount: 6)
         }
         e.endEncoding()
+        }
+        if let surface = lightSurface, let lightAtlas {
+            paintTarget = surface; paintAtlas = lightAtlas; onSurface = true
+            try paintFigure()
+            paintTarget = lightCopy ?? target; paintAtlas = atlas; onSurface = false
+        }
+        try paintFigure()
+        if let copy = lightCopy, let gpu = lightGPU {
+            try paintLight(copy: copy,surface: lightSurface,onto: target,gpu: gpu,light: light,time: frame.presentation.frame.mouth.time,commandBuffer: commandBuffer)
+            if measure { work.drawCalls += 1 }
+        }
         if measure { work.frameCpuMs = now() - started; work.drawSubmitMs = work.frameCpuMs - work.uploadSubmitMs; lastWork = work }
+    }
+
+    private func makeLightGPU() throws -> (light: MTLRenderPipelineState, level: MTLRenderPipelineState, none: MTLTexture) {
+        let library = try device.makeLibrary(source: RigLightShaders.source,options: nil)
+        func pipeline(_ fragment: String) throws -> MTLRenderPipelineState {
+            let p = MTLRenderPipelineDescriptor(); p.vertexFunction = library.makeFunction(name: "fullVertex"); p.fragmentFunction = library.makeFunction(name: fragment)
+            // Blending off: every pixel is written.
+            p.colorAttachments[0].pixelFormat = .bgra8Unorm
+            return try device.makeRenderPipelineState(descriptor: p)
+        }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,width: 1,height: 1,mipmapped: false); d.usage = [.shaderRead]; d.storageMode = .shared
+        guard let none = device.makeTexture(descriptor: d) else { throw FigureError.invalid(String(localized: "rigAsset.error.lightAlloc", defaultValue: "无法分配光照纹理")) }
+        none.replace(region: MTLRegionMake2D(0,0,1,1),mipmapLevel: 0,withBytes: [UInt8](repeating: 0,count: 4),bytesPerRow: 4)
+        return (try pipeline("lightFragment"),try pipeline("levelFragment"),none)
+    }
+
+    /// Her light (as it is now) over `frame`, premultiplied BGRA with mip levels to make, onto `target`, without her
+    /// surface: the light pass alone, for setting beside another port's over the same frame.
+    func lightOnly(frame: MTLTexture, onto target: MTLTexture, time: Double, commandBuffer: MTLCommandBuffer) throws {
+        if lightGPU == nil { lightGPU = try makeLightGPU() }
+        try paintLight(copy: frame,surface: nil,onto: target,gpu: lightGPU!,light: lighting.now,time: time,commandBuffer: commandBuffer)
+    }
+
+    /// lightPass.ts paint: the copy's and her surface's mip levels made, then the lit frame written onto `target`.
+    private func paintLight(copy: MTLTexture, surface: MTLTexture?, onto target: MTLTexture, gpu: (light: MTLRenderPipelineState, level: MTLRenderPipelineState, none: MTLTexture),
+                            light: RigFigureLight, time: Double, commandBuffer: MTLCommandBuffer) throws {
+        let unavailable = FigureError.invalid(String(localized: "rigAsset.error.metalSceneEncoder", defaultValue: "Metal 场景编码器不可用"))
+        for texture in [copy] + (surface.map { [$0] } ?? []) where texture.mipmapLevelCount > 1 {
+            for level in 1..<texture.mipmapLevelCount {
+                let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = texture; p.colorAttachments[0].level = level
+                p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+                guard let e = commandBuffer.makeRenderCommandEncoder(descriptor: p),
+                      let above = texture.makeTextureView(pixelFormat: texture.pixelFormat,textureType: .type2D,levels: (level - 1)..<level,slices: 0..<1) else { throw unavailable }
+                e.setRenderPipelineState(gpu.level); e.setFragmentTexture(above,index: 0)
+                e.drawPrimitives(type: .triangle,vertexStart: 0,vertexCount: 3); e.endEncoding()
+            }
+        }
+        var uniforms = light.uniforms(width: Double(copy.width),height: Double(copy.height),surface: surface != nil,time: time)
+        let p = MTLRenderPassDescriptor(); p.colorAttachments[0].texture = target
+        p.colorAttachments[0].loadAction = .dontCare; p.colorAttachments[0].storeAction = .store
+        guard let e = commandBuffer.makeRenderCommandEncoder(descriptor: p) else { throw unavailable }
+        e.setRenderPipelineState(gpu.light)
+        e.setFragmentBytes(&uniforms,length: uniforms.count * 4,index: 0)
+        e.setFragmentTexture(copy,index: 0); e.setFragmentTexture(surface ?? gpu.none,index: 1)
+        e.drawPrimitives(type: .triangle,vertexStart: 0,vertexCount: 3); e.endEncoding()
     }
 }

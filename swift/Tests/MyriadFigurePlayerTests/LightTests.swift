@@ -1,0 +1,160 @@
+import FigureJSONValue
+import Foundation
+import Metal
+import Testing
+@testable import MyriadFigurePlayer
+
+// Her light against the conformance cases every port is held to (src/fixtures/lightConformance.json, docs/light.md),
+// and her light atlas against the TypeScript player's, byte for byte.
+
+private func conformance() throws -> JSONValue {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../src/fixtures/lightConformance.json").standardizedFileURL
+    return try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))
+}
+
+private func n(_ v: JSONValue) -> Double { v.finiteNumber ?? .nan }
+private func v2(_ v: JSONValue) -> SIMD2<Double> { SIMD2(n(v.array[0]), n(v.array[1])) }
+private func v3(_ v: JSONValue) -> SIMD3<Double> { SIMD3(n(v.array[0]), n(v.array[1]), n(v.array[2])) }
+private func v4(_ v: JSONValue) -> SIMD4<Double> { SIMD4(n(v.array[0]), n(v.array[1]), n(v.array[2]), n(v.array[3])) }
+
+private func same(_ got: RigFigureLight, _ want: JSONValue, _ what: String) {
+    func close(_ g: Double, _ w: JSONValue, _ name: String) { #expect(abs(g - n(w)) < 1e-6, "\(what) \(name): \(g) want \(w)") }
+    close(got.toward.x, want["towardX"], "towardX"); close(got.toward.y, want["towardY"], "towardY")
+    let values: [(Double, String)] = [(got.keyStrength, "keyStrength"), (got.keyShadow, "keyShadow"), (got.keySpread, "keySpread"), (got.keyRound, "keyRound"),
+                                      (got.keyCel, "keyCel"), (got.castStrength, "castStrength"), (got.castReach, "castReach"), (got.castRise, "castRise"),
+                                      (got.castHair, "castHair"), (got.castHairReach, "castHairReach"), (got.rimStrength, "rimStrength"), (got.rimWidth, "rimWidth"),
+                                      (got.rimWrap, "rimWrap"), (got.glowStrength, "glowStrength"), (got.glowRadius, "glowRadius"), (got.gradeAmount, "gradeAmount"),
+                                      (got.bokeh, "bokeh"), (got.dust, "dust")]
+    for (g, name) in values { close(g, want[name], name) }
+    let colors: [(SIMD3<Double>, String)] = [(got.keyColor, "keyColor"), (got.keyShadowColor, "keyShadowColor"), (got.castHairColor, "castHairColor"),
+                                             (got.rimColor, "rimColor"), (got.glowColor, "glowColor"), (got.gradeColor, "gradeColor"),
+                                             (got.atmosphereColor, "atmosphereColor"), (got.atmosphereAccent, "atmosphereAccent")]
+    for (g, name) in colors { for i in 0..<3 { close(g[i], want[name].array[i], name) } }
+    #expect(Double(got.seed) == n(want["seed"]), "\(what) seed")
+}
+
+func lightSample(_ v: JSONValue) -> RigFigureLight.Sample {
+    let s = v["surface"]
+    let surface = s == .null ? nil : RigFigureLight.Surface(normal: v2(s["normal"]), height: n(s["height"]), ahead: s["ahead"].array.map(n),
+                                                             hairAhead: s["hairAhead"] == .null ? nil : v2(s["hairAhead"]), about: s["about"] == .null ? nil : n(s["about"]))
+    return .init(figure: v4(v["figure"]), place: v["place"] == .null ? SIMD2(0.5, 0.5) : v2(v["place"]), slope: v["slope"] == .null ? .zero : v2(v["slope"]),
+                 surface: surface, toward: n(v["toward"]), near: n(v["near"]), far: n(v["far"]), wide: n(v["wide"]), behind: v4(v["behind"]))
+}
+
+@Test func herLightResolvesAndEasesAsEveryPortDoes() throws {
+    let c = try conformance()
+    #expect(!c["resolved"].array.isEmpty && !c["eased"].array.isEmpty)
+    for case_ in c["resolved"].array { same(RigFigureLight.resolve(case_["light"]), case_["resolved"], try case_["light"].json()) }
+    for case_ in c["eased"].array {
+        var current = RigFigureLight.resolve(case_["from"])
+        let target = RigFigureLight.resolve(case_["to"])
+        for dt in case_["seconds"].array { current.ease(toward: target, seconds: n(dt)) }
+        same(current, case_["after"], "\(try case_["from"].json()) → \(try case_["to"].json())")
+    }
+}
+
+@Test func herAtmosphereLiesWhereEveryPortHasIt() throws {
+    let c = try conformance()
+    #expect(!c["atmosphere"].array.isEmpty && !c["behind"].array.isEmpty)
+    for case_ in c["atmosphere"].array {
+        let got = RigFigureLight.atmosphere(seed: Int32(n(case_["seed"])), time: n(case_["time"]))
+        for (spots, want) in [(got.bokeh, case_["bokeh"].array), (got.dust, case_["dust"].array)] {
+            #expect(spots.count == want.count)
+            for (g, w) in zip(spots, want) {
+                for (value, name) in [(g.x, "x"), (g.y, "y"), (g.radius, "radius"), (g.alpha, "alpha"), (g.hue, "hue")] {
+                    #expect(abs(value - n(w[name])) < 1e-6, "\(name): \(value) want \(w[name])")
+                }
+            }
+        }
+    }
+    for case_ in c["behind"].array {
+        let light = RigFigureLight.resolve(case_["light"])
+        let got = light.behind(RigFigureLight.atmosphere(seed: Int32(n(case_["seed"])), time: n(case_["time"])), x: n(case_["x"]), y: n(case_["y"]),
+                               width: n(case_["width"]), height: n(case_["height"]))
+        for i in 0..<4 { #expect(abs(got[i] - n(case_["behind"].array[i])) < 1e-6) }
+    }
+}
+
+@Test func herPixelsAreLitAsEveryPortLightsThem() throws {
+    let pixels = try conformance()["pixels"].array
+    #expect(pixels.count > 100)
+    for case_ in pixels {
+        let got = RigFigureLight.resolve(case_["light"]).pixel(lightSample(case_["sample"]))
+        let what = "\(try case_["light"].json()) \(try case_["sample"].json())"
+        for i in 0..<4 { #expect(abs(got[i] - n(case_["lit"].array[i])) < 1e-6, "\(what)") }
+    }
+}
+
+@Test func herLightAtlasIsTheTypeScriptPlayersToTheByte() throws {
+    let o = try #require(try figureOracle()["lightAtlas"] as? [String: Any])
+    let width = Int(oracleNumber(o["width"])), height = Int(oracleNumber(o["height"]))
+    let pixelText = try #require(o["pixels"] as? String), wantText = try #require(o["out"] as? String)
+    let pixels = [UInt8](try #require(Data(base64Encoded: pixelText))), want = [UInt8](try #require(Data(base64Encoded: wantText)))
+    let layers = try nonEmpty(o["layers"] as? [Any]).map { item -> RigFigureLightAtlas.Layer in
+        let l = try #require(item as? [String: Any])
+        let rect = (l["atlas"] as? [String: Any]).map { SIMD4(oracleNumber($0["x"]), oracleNumber($0["y"]), oracleNumber($0["w"]), oracleNumber($0["h"])) }
+        let role = try #require(l["role"] as? String)
+        return .init(atlas: rect, role: role, depth: l["depth"].map(oracleNumber))
+    }
+    let got = RigFigureLightAtlas.make(pixels: pixels, width: width, height: height, layers: layers)
+    #expect(stride(from: 3, to: want.count, by: 4).filter { want[$0] > 0 }.count > 1000)
+    #expect(got.count == want.count)
+    #expect(zip(got, want).filter { $0 != $1 }.count == 0)
+}
+
+@Test func herLightShaderLightsPixelsAsEveryPortDoes() throws {
+    // RigLightShaders' `lit` on the GPU, each conformance pixel in its own thread.
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    let cases = try conformance()["pixels"].array
+    var reads = [Float](), uniforms = [Float]()
+    for case_ in cases {
+        let s = lightSample(case_["sample"]), g = s.surface
+        let ahead = (0..<12).map { i in g.map { i < $0.ahead.count ? $0.ahead[i] : 0 } ?? 0 }, hair = g?.hairAhead ?? .zero
+        let height = g?.height ?? 0
+        let read: [Double] = [s.figure.x, s.figure.y, s.figure.z, s.figure.w, s.place.x, s.place.y, s.slope.x, s.slope.y,
+                              g == nil ? 0 : 1, height, g?.about ?? height, s.toward, s.near, s.far, s.wide, 0,
+                              g?.normal.x ?? 0, g?.normal.y ?? 0, hair.x, hair.y] + ahead + [s.behind.x, s.behind.y, s.behind.z, s.behind.w]
+        reads += read.map { Float($0) }
+        uniforms += RigFigureLight.resolve(case_["light"]).uniforms(width: 1000, height: 1400, surface: g != nil, time: 0)
+    }
+    let library = try device.makeLibrary(source: RigLightShaders.source, options: nil)
+    let pipeline = try device.makeComputePipelineState(function: try #require(library.makeFunction(name: "lightConformance")))
+    let queue = try #require(device.makeCommandQueue())
+    let input = try #require(device.makeBuffer(bytes: reads, length: reads.count * 4))
+    let constants = try #require(device.makeBuffer(bytes: uniforms, length: uniforms.count * 4))
+    let output = try #require(device.makeBuffer(length: cases.count * 16, options: .storageModeShared))
+    let command = try #require(queue.makeCommandBuffer()), encoder = try #require(command.makeComputeCommandEncoder())
+    encoder.setComputePipelineState(pipeline)
+    encoder.setBuffer(input, offset: 0, index: 0); encoder.setBuffer(constants, offset: 0, index: 1); encoder.setBuffer(output, offset: 0, index: 2)
+    encoder.dispatchThreads(MTLSize(width: cases.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+    encoder.endEncoding(); command.commit(); command.waitUntilCompleted()
+    let got = output.contents().bindMemory(to: Float.self, capacity: cases.count * 4)
+    var worst = 0.0
+    for (i, case_) in cases.enumerated() {
+        for k in 0..<4 {
+            let d = abs(Double(got[i * 4 + k]) - n(case_["lit"].array[k]))
+            worst = max(worst, d)
+            #expect(d <= 1.0 / 255, "case \(i) channel \(k): \(got[i * 4 + k]) want \(case_["lit"].array[k])")
+        }
+    }
+    print("light shader: worst \(worst) over \(cases.count) pixels")
+}
+
+@Test func aLayerWhoseRectangleIsMissingAPartOrLiesOffTheAtlasIsPassedOver() {
+    // As makeFigureLightAtlas does in doubles: NaN anywhere, or a rectangle off the atlas, draws nothing (and nothing traps).
+    let pixels = [UInt8](repeating: 255, count: 16 * 16 * 4)
+    let layer = { (a: SIMD4<Double>) in RigFigureLightAtlas.Layer(atlas: a, role: "body", depth: nil) }
+    for a in [SIMD4(.nan, 0, 0.5, 0.5), SIMD4(0, .nan, 0.5, 0.5), SIMD4(0, 0, 0.5, .nan), SIMD4(1e300, 0, 0.5, 0.5), SIMD4(.infinity, 0, 0.5, 0.5), SIMD4(0, 0, 1e300, 1e300)] {
+        let out = RigFigureLightAtlas.make(pixels: pixels, width: 16, height: 16, layers: [layer(a)])
+        #expect(a.z == 1e300 ? out.contains { $0 != 0 } : out.allSatisfy { $0 == 0 }, "\(a)")
+    }
+    #expect(RigFigureLightAtlas.make(pixels: pixels, width: 16, height: 16, layers: [layer(SIMD4(0, 0, 0.5, 0.5))]).contains { $0 != 0 })
+}
+
+@Test func aSeedPastTwoToThe53IsClampedAsANumber() throws {
+    // JSON's integers past 2^53 are numbers in TypeScript too: clamped to the largest seed, not taken as none.
+    #expect(RigFigureLight.resolve(try JSONValue.parse(#"{"atmosphere":{"seed":100000000000000000000}}"#)).seed == Int32.max)
+}

@@ -599,6 +599,23 @@ fn gap2_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 
 @fragment
 fn composite_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return glowed(laid(at), u.k.w) * u.line.a;
+}
+
+// On her surface for the light (`uFlat`): not its colours but flat, at an arm's height (`FIGURE_ARM_HEIGHT`)
+// or a hand's (`FIGURE_HAND_HEIGHT`).
+@fragment
+fn surface_arm_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(vec2<f32>(128.0 / 255.0), 0.9, 1.0) * (laid(at).a * u.line.a);
+}
+
+@fragment
+fn surface_hand_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return vec4<f32>(vec2<f32>(128.0 / 255.0), 1.0, 1.0) * (laid(at).a * u.line.a);
+}
+
+// The arm's target where it lies on her (before its presence); discarded below the picture's foot and past its cut sides.
+fn laid(at: vec4<f32>) -> vec4<f32> {
     let local = at.xy - u.sides.zw;
     let uv = local * u.pixel.xy;
     let p = local * u.j.xy;
@@ -624,7 +641,7 @@ fn composite_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     if (p.x < u.sides.x - u.j.x || p.x > u.sides.y + u.j.x) {
         discard;
     }
-    return glowed(textureSampleLevel(t0, clamp_s, uv, 0.0), u.k.w) * u.line.a;
+    return textureSampleLevel(t0, clamp_s, uv, 0.0);
 }
 
 // Lifted for glasses that add light to the room, as her layers are (`glowed` in rig.wgsl).
