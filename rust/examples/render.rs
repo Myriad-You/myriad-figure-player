@@ -6,6 +6,7 @@
 //! A seventh argument lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives
 //! her the light atlas made from her package's atlas (`light::atlas_of`). With `LIGHT_OVER` naming a
 //! PNG another player drew (straight RGBA, `width` × `height`), only her light is drawn, over that frame.
+//! With `GLINTS` set, the highlights found on her jewellery and each frame's glints are written to stderr.
 
 use myriad_figure_player::{ATLAS_FORMAT, Driver, Key, Mesh, Renderer, Rig, Stage, StageFrame};
 
@@ -20,6 +21,12 @@ fn main() {
     let rig = Rig::read(&std::fs::read(dir.join("manifest.json")).unwrap(), &std::fs::read(dir.join("atlas.png")).unwrap()).unwrap();
     let mesh = Mesh::build(&rig.playback).unwrap();
     let mut stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+    let glints = std::env::var_os("GLINTS").is_some();
+    if glints {
+        for (layer, spots) in &rig.playback.glints {
+            eprintln!("spots {} {spots:?}", rig.playback.layers[*layer].name);
+        }
+    }
 
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
     let mut d = Driver::default();
@@ -39,6 +46,9 @@ fn main() {
         frame.breathing = false;
         frame.breath = false;
         pose = Some(stage.step(&rig.playback, &mesh, &frame));
+        for g in pose.iter().flat_map(|p| &p.glints).filter(|_| glints) {
+            eprintln!("glint {i} {} {:.4}", rig.playback.layers[g.layer].name, g.strength);
+        }
     }
     let pose = pose.unwrap();
 

@@ -351,6 +351,10 @@ pub struct Playback {
     /// The package's parts beside the playback (`parts`), for what her rig can show.
     #[serde(skip)]
     pub parts: Vec<crate::capability::Part>,
+    /// The highlights painted on her jewellery, by layer, that glint now and then
+    /// (`crate::glint`); read at load.
+    #[serde(skip)]
+    pub glints: Vec<(usize, Vec<crate::glint::Spot>)>,
 }
 
 fn lenient_keys<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<HashMap<String, TurnKey>>, D::Error> {
@@ -944,6 +948,37 @@ impl Playback {
     }
 }
 
+/// The highlights on each piece of her jewellery (`findAccessoryGlintSpots` over `readBindingPixels`):
+/// read off the atlas as it is once a necklace drawn into her headwear is taken out of it and the
+/// pieces cut out of a layer have left it; a piece cut out draws pixels of its own and does not glint,
+/// and each half of a pair drawn in one layer is read off the atlas as it came (`drawn`).
+fn glint_spots(playback: &Playback, width: usize, height: usize, rgba: &[u8], drawn: &[(String, Region, crate::split::Art)], drawn_width: usize) -> Vec<(usize, Vec<crate::glint::Spot>)> {
+    playback
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| crate::glint::GLINT_ROLES.contains(&l.role.as_str()) && l.cut.is_none())
+        .filter_map(|(i, l)| {
+            let art = match &l.halved {
+                Some((from, start, end)) => {
+                    let (_, region, art) = drawn.iter().find(|(name, ..)| name == from)?;
+                    // `layerCropRect` of the half's place in the atlas as it came, within its pair's.
+                    let px = |x: f64| (x * drawn_width as f64).round().max(0.0) as usize;
+                    let (x0, x) = (px(region.x as f64), px(region.x as f64 + region.w as f64 * start));
+                    let columns = (region.w as f64 * (end - start) * drawn_width as f64).round().max(1.0) as usize;
+                    let left = x.saturating_sub(x0).min(art.width);
+                    let columns = columns.min(art.width - left);
+                    let pixels = (0..art.height).flat_map(|y| art.pixels[(y * art.width + left) * 4..(y * art.width + left + columns) * 4].iter().copied()).collect();
+                    crate::split::Art { width: columns, height: art.height, pixels }
+                }
+                None => crate::split::crop(l, width, height, rgba)?,
+            };
+            let spots = crate::glint::find_spots(&l.role, [l.x as f64, l.y as f64, l.w as f64, l.h as f64], &art.pixels, art.width, art.height);
+            (!spots.is_empty()).then_some((i, spots))
+        })
+        .collect()
+}
+
 /// The atlas as the GPU takes it: RGBA8, premultiplied, with its mipmaps.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Atlas {
@@ -1104,6 +1139,7 @@ impl Rig {
         playback.limbs = crate::columns::read(&playback, width as usize, height, &rgba);
         playback.attachments = crate::attach::bind_all(&playback, width as usize, height, &rgba, &halves);
         crate::attach::cut_anchors(&mut playback, width as usize, height, &rgba, &halves);
+        playback.glints = glint_spots(&playback, width as usize, height, &rgba, &drawn, atlas_width);
         let height = crate::mouth::reserve(&mut playback, width as usize, height, &mut rgba) as u32;
         premultiply(&mut rgba);
         Ok(Rig { playback, atlas: Atlas::with_mips(width, height, rgba) })

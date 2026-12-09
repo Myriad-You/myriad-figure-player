@@ -24,6 +24,8 @@ public struct RigSceneMotion: Sendable {
         public var order: [Int]? = nil
         /// How much of her brows shows through her front hair this frame (faceFrames.ts browOverHairShown), 0 at rest.
         public var browsOverHair = 0.0
+        /// Her jewellery's glints showing now, each drawn right after its piece (accessoryGlint.ts).
+        public var glints: [RigAccessoryGlint.Draw] = []
     }
     public private(set) var bindings: RigSceneBindings, physics: RigPhysicalMotion, secondary: RigSecondaryDeformation.Frame
     public private(set) var presentation: RigVisibleMotion, changes = RigDeformationCache.Changes(), collar: RigCollarMotion.Clip?
@@ -40,6 +42,8 @@ public struct RigSceneMotion: Sendable {
     /// Which of a standing figure's legs draws over the other; rebuilt with the layers, as upstream keys it by them.
     public private(set) var legOrder: RigLegOrder?
     private var brows = RigBrowsOverHair()
+    /// Her jewellery catching the light now and then (accessoryGlint.ts), for the outfit taken.
+    public private(set) var glints = RigAccessoryGlint.Glints(found: [],faceWidth: 0)
     private static let identity: [Float] = [1,0,0,0,1,0,0,0,1]
     private static func profile(_ b: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?) -> RigMotionEnvelope.Profile {
         RigMotionEnvelope.derive(roles: b.geometry.artwork.document.layers.map(\.role),outfit: outfit,hands: .init(linked: b.geometry.armsLinked,touchingHead: b.geometry.handTouchesHead),keyedTurn: b.geometry.artwork.document.turnKeyforms != nil)
@@ -72,6 +76,15 @@ public struct RigSceneMotion: Sendable {
             .init(name: g.entry.source.name,role: g.entry.source.role,side: g.entry.source.side,hostName: entry.attachment?.hostName) })
         positions = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
         transforms = Dictionary(uniqueKeysWithValues: bindings.layers.map { ($0.id,Self.identity) })
+        // The highlights on each piece of jewellery drawn from the atlas, read off its pixels as bound (layerGpuBinding.ts):
+        // a piece cut out of a layer it shared draws pixels of its own and does not glint.
+        let artwork = bindings.geometry.artwork, face = doc.anchors.face
+        glints = .init(found: bindings.geometry.layers.compactMap { g in
+            let s = g.entry.source
+            guard RigAccessoryGlint.roles.contains(s.role), !g.entry.cut else { return nil }
+            let spots = RigAccessoryGlint.spots(role: s.role,rect: (s.x,s.y,s.w,s.h),image: artwork.images[g.id])
+            return spots.isEmpty ? nil : (g.id,s.name,g.rest,g.indices,spots)
+        },faceWidth: face.x1 - face.x0)
     }
     /// Compile the replacement first. If binding fails, the current outfit remains usable.
     public mutating func bind(_ bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
@@ -154,6 +167,11 @@ public struct RigSceneMotion: Sendable {
         for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,dirty: &dirty,evaluated: &evaluated) }
         var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,dirty: dirty,evaluated: evaluated)
         frame.browsOverHair = brows.step(RigBrowsOverHair.target(visible.driver),time: visible.time)
+        // The glints once she is deformed and her layers' opacities are known (stage.ts: deform, then glints.update).
+        if glints.shining {
+            let pieces = Dictionary(uniqueKeysWithValues: frame.layers.map { ($0.id,RigAccessoryGlint.Piece(id: $0.id,deformed: $0.positions,transform: $0.transform,opacity: $0.opacity,multiply: $0.multiply)) })
+            frame.glints = glints.update(time: visible.time,pieces: pieces)
+        }
         return frame
     }
     /// The high collar's aperture, deformed with the neck and carried by a standing figure's bones.

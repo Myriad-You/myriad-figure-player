@@ -273,6 +273,14 @@ fn own_fs(in: Out) -> @location(0) vec4<f32> {
     return shade(in, own_sample(in));
 }
 
+// A glint on a piece of her jewellery (`accessoryGlint.ts`): the star, its own picture, read
+// across the square from its piece's place in the atlas; as bright and coloured as `own_at.uv`
+// has it (the light's colour times how bright, how bright), then shaded as its piece.
+@fragment
+fn glint_fs(in: Out) -> @location(0) vec4<f32> {
+    return shade(in, atlas_sample(own, own_sampler, (in.uv - own_at.rect.xy) / own_at.rect.zw) * own_at.uv);
+}
+
 // Only where it is drawn (`CLOTH_DRAWN`): a cloth marking the stencil, its colour left alone.
 @fragment
 fn own_mark_fs(in: Out) -> @location(0) vec4<f32> {

@@ -60,6 +60,8 @@ pub struct Pose {
     pub brows_over_hair: f32,
     /// The stage's clock this frame, in seconds: what moves her light's atmosphere.
     pub time: f64,
+    /// Her jewellery's glints showing now, each drawn right after its piece (`crate::glint`).
+    pub glints: Vec<crate::glint::Draw>,
 }
 
 /// The little turning ring by her head while she thinks (`RigThinkingSticker.Sample`).
@@ -256,6 +258,8 @@ pub struct Stage {
     /// The last frame as drawn, for finding what of her a pointer is on.
     drawn: Drawn,
     positions: Vec<[f32; 2]>,
+    /// Her jewellery catching the light now and then.
+    glints: crate::glint::Glints,
     /// The positions before her hair sways.
     base: Vec<[f32; 2]>,
     /// Standing, her hair's roots on her bones as they stood while her physics stepped.
@@ -342,6 +346,7 @@ impl Stage {
             breath: None,
             mouths: Mouths { active: CLOSE, previous: None, since: f64::NEG_INFINITY },
             positions: Vec::new(),
+            glints: crate::glint::Glints::new(&playback.glints, &mesh.rest, &mesh.indices, &mesh.spans, playback.anchors.face.x1 as f64 - playback.anchors.face.x0 as f64, |layer| playback.layers[layer].name.clone()),
         }
     }
 
@@ -615,6 +620,8 @@ impl Stage {
         let chest = self.body.as_ref().map(|b| b.arm_carry());
         self.modelled.apply_lift(&self.positions, mesh, &swing, chest, &on_body);
         let arms = self.modelled.draws(&self.positions, mesh, &on_body);
+        // Her jewellery's glints, once she is deformed and her layers' opacities are known.
+        let glints = self.glints.update(t, &mesh.rest, &self.positions, &mesh.indices, |layer| shown.get(layer).map_or(0.0, |s| s[0] as f64));
         let pose = Pose {
             bend,
             lift: posture.lift,
@@ -638,6 +645,7 @@ impl Stage {
             mouth: self.painted_mouth.as_ref().map(|m| m.texture.clone()),
             brows_over_hair: self.brows_over_hair(brow_over_hair(d), t) as f32,
             time: t,
+            glints,
         };
         self.drawn = Drawn { layers: pose.layers.clone(), bend: pose.bend, lift: posture, order: pose.order.clone() };
         pose
