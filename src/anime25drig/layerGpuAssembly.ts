@@ -29,6 +29,7 @@ import { bindKeyedGaze } from './keyedGaze'
 import { bindAnime25DLayerAttachment, bindNeckwearBridge } from './layerAttachment'
 import { bindAnime25DEyeFeature } from './layerDeformation'
 import { resolveAnime25DLayerDeformationPolicy } from './layerDeformationPolicy'
+import { layerMount } from './layerMount'
 import { writeIdentityLayerTransform } from './layerTransform'
 import { resolveAnime25DMouthDeformation } from './mouthDeformation'
 import { resolveAnime25DNeckSurface } from './neckSurface'
@@ -88,8 +89,9 @@ export function patchNeckOrnaments(
   const atlasPatches: AtlasPixelPatch[] = []
   const neckOrnaments = playback.layers.filter((l) => l.role === 'neckwear')
   if (neckOrnaments.length) {
+    // A piece an editor added holds no neck ornament the import left in it.
     for (const source of playback.layers.filter(
-      (l) => l.role === 'headwear',
+      (l) => l.role === 'headwear' && !layerMount(l),
     )) {
       if (
         !neckOrnaments.some(
@@ -620,7 +622,8 @@ function shareEarringHosts(
   playback: Readonly<Anime25DPlayback>,
   readBindingPixels: ReadPixels,
 ): void {
-  const earrings = layers.filter((layer) => layer.source.role === 'earwear' && layer.attachment)
+  // One that follows what it is worn on rides that itself (layerMount.ts).
+  const earrings = layers.filter((layer) => layer.source.role === 'earwear' && layer.attachment && !layerMount(layer.source))
   const touches = (a: PlaybackLayer, b: PlaybackLayer) =>
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
   const placed = new Set<Anime25DGpuLayer>()
@@ -656,7 +659,7 @@ function shareEarringHosts(
  */
 function shareHatAnchor(layers: Anime25DGpuLayer[], playback: Readonly<Anime25DPlayback>): void {
   const pieces = layers.filter((layer) =>
-    layer.source.group === 'head' && layer.source.role === 'headwear' && layer.attachment && !layer.earwearPhysics)
+    layer.source.group === 'head' && layer.source.role === 'headwear' && layer.attachment && !layer.earwearPhysics && !layerMount(layer.source))
   const touches = (a: PlaybackLayer, b: PlaybackLayer) =>
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
   const placed = new Set<Anime25DGpuLayer>()

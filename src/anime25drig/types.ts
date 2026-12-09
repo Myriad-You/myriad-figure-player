@@ -67,6 +67,11 @@ export interface Anime25DPlaybackLayer {
   synthetic?: true
   /** An arm-variant layer: the gesture it draws and how it rises in. */
   armVariant?: Anime25DArmVariant
+  /**
+   * What a piece worn or held is worn on, which it follows instead of taking its role's turn keys
+   * (docs/format.md §5.3.7; layerMount.ts): a part of the body (`front-hair`, `ears@l`, `torso`, …) or a piece.
+   */
+  mount?: string
 }
 
 /**

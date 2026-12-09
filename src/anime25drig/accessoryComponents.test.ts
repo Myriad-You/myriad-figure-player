@@ -27,6 +27,7 @@ test('a paired head piece splits only across transparent face space and preserve
   assert.deepEqual(splitPairedHeadAccessory({ ...source, role: 'headwear' }, art, 150)!.map(p => p.side), ['L', 'R'])
   assert.equal(splitPairedHeadAccessory({ ...source, role: 'neckwear' }, art, 150), null)
   assert.equal(splitPairedHeadAccessory(source, null, 150), null)
+  assert.equal(splitPairedHeadAccessory({ ...source, mount: 'face' }, art, 150), null, 'a piece an editor added is one piece')
   art.pixels[(8 * 20 + 10) * 4 + 3] = 1
   assert.equal(splitPairedHeadAccessory(source, art, 150), null, 'even a translucent connector is not cut')
 })

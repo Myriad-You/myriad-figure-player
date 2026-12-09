@@ -157,6 +157,28 @@ test('headwear chooses supported back hair over unsupported front hair', () => {
   assert.equal(attachment?.hostName, back.name)
 })
 
+test('a piece that follows what it is worn on rides that, whatever its role would guess', () => {
+  // Supported by the back hair, which a head ornament's guess prefers; mounted on the front hair, it rides that.
+  const art = { ...layer('headwear', 'head', 10, 10, 10, 10), mount: 'front-hair' }
+  const front = layer('front-hair', 'head', 0, 0, 30, 30)
+  const back = layer('back-hair', 'head', 0, 0, 30, 30)
+  const read = (l: Anime25DPlaybackLayer) => pixels(30, 30, () => l !== front)
+  assert.equal(bindAnime25DLayerAttachment(art, [host(front), host(back)], anchors, null, 1024, read)?.hostName, front.name)
+  // On a sided ear, the ear of that side; on a piece, that piece's layer.
+  const ears = (['L', 'R'] as const).map((side, index) => ({ ...layer('ears', 'head', index * 40, 0, 20, 20), name: `ears-${side}`, side }))
+  const clip = { ...layer('earwear', 'head', 2, 2, 6, 6), mount: 'ears@r' }
+  assert.equal(bindAnime25DLayerAttachment(clip, ears.map(host), anchors, null, 1024)?.hostName, 'ears-R')
+  const bow = { ...layer('topwear', 'body', 300, 700, 40, 40), name: 'topwear:bow' }
+  const charm = { ...layer('objects', 'body', 210, 650, 8, 8), mount: 'topwear:bow' }
+  assert.equal(bindAnime25DLayerAttachment(charm, [host(topwear), host(bow)], anchors, null, 1024)?.hostName, 'topwear:bow')
+  // A mount the package does not have: its host is guessed by its role.
+  const lost = { ...layer('headwear', 'head', 10, 10, 10, 10), mount: 'topwear:sash' }
+  assert.equal(bindAnime25DLayerAttachment(lost, [host(front), host(back)], anchors, null, 1024, read)?.hostName, back.name)
+  // And no bridge between the neck and the body.
+  const pendant = { ...necklace, mount: 'neck' }
+  assert.equal(bindNeckwearBridge(pendant, hosts, anchors, null, 1024, new Float32Array(2), () => pixels(1, 1, () => true)), null)
+})
+
 test('a head ornament on the back hair sits on the head side only when drawn over the front hair', () => {
   const art = layer('headwear', 'head', 10, 10, 10, 10)
   const front = layer('front-hair', 'head', 0, 0, 30, 30)

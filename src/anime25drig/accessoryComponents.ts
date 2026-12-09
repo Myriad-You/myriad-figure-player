@@ -1,5 +1,6 @@
 import type { Anime25DPlaybackLayer } from './types'
 import type { CroppedLayerPixels } from './webglRuntime'
+import { layerMount } from './layerMount'
 
 /** Head pieces drawn as a pair either side of the face, which one layer may hold both of. */
 const PAIRED_ROLES = new Set(['earwear', 'headwear'])
@@ -16,7 +17,8 @@ export function splitPairedHeadAccessory(
   art: CroppedLayerPixels | null,
   faceCenterX: number,
 ): Anime25DPlaybackLayer[] | null {
-  if (!PAIRED_ROLES.has(source.role) || source.group !== 'head' || source.side || source.phys || source.fade || !art) return null
+  // One that follows what it is worn on is one piece, as the editor that added it drew it (layerMount.ts).
+  if (!PAIRED_ROLES.has(source.role) || source.group !== 'head' || source.side || source.phys || source.fade || !art || layerMount(source)) return null
   if (art.width < 4 || art.height < 1 || art.pixels.length !== art.width * art.height * 4) return null
   const center = Math.floor((faceCenterX - source.x) / source.w * art.width)
   if (center <= 0 || center >= art.width - 1) return null
