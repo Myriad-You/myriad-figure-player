@@ -22,7 +22,8 @@ struct Frame {
     // gone below its end, in the back hair's own height (start, end), and the back hair's place
     // in the atlas (y, h); then how opaque her face and the back hair are now.
     crown: vec4<f32>,
-    // Then, in `z`, how far she is lifted for glasses that add light to the room (`glowed`).
+    // Then, in `z`, how far she is lifted for glasses that add light to the room (`glowed`); in `w`,
+    // how much of her brows is drawn again over her front hair (`browOverHair`).
     crown_opacity: vec4<f32>,
     // Her upper body's pitch (`RigBodyLift.pitchCoefficients`): (shoulder y, scale − 1, shift, 0).
     pitch: vec4<f32>,
@@ -50,7 +51,8 @@ struct Out {
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) layer: u32,
     /// Its slot in `layers`: the layer's own, or 512 on for its copy behind the face; 1024 on, none:
-    /// her face's silhouette and her scalp over it, as opaque as `frame.crown_opacity` has them.
+    /// her face's silhouette and her scalp over it, as opaque as `frame.crown_opacity` has them;
+    /// 1536 on, a brow drawn again over her hair, kept to her face's coverage (the mask's alpha).
     @location(2) @interpolate(flat) state: u32,
 };
 
@@ -101,6 +103,10 @@ fn vs(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, @location(2)
 @fragment
 fn mask_fs(in: Out) -> @location(0) vec4<f32> {
     let alpha = textureSample(atlas, atlas_sampler, in.uv).a;
+    if (in.state >= 1536u) {
+        // Her face's coverage, for brows shown through her hair.
+        return vec4<f32>(0.0, 0.0, 0.0, alpha);
+    }
     if (in.state >= 1024u) {
         // Her face's silhouette, cut where it is less than a quarter opaque.
         return vec4<f32>(0.0, 0.0, step(0.25, alpha * frame.crown_opacity.x), 0.0);
@@ -224,10 +230,14 @@ fn own_mark_fs(in: Out) -> @location(0) vec4<f32> {
 }
 
 fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
-    let crowned = in.state >= 1024u;
-    var l = layers[min(in.state, 1023u)];
+    let over_hair = in.state >= 1536u;
+    let crowned = in.state >= 1024u && !over_hair;
+    var l = layers[min(select(in.state, in.layer, over_hair), 1023u)];
     if (crowned) {
         l = vec4<f32>(frame.crown_opacity.y, 0.0, 0.0, 0.0);
+    }
+    if (over_hair) {
+        l.x *= frame.crown_opacity.w;
     }
     var color = sampled;
     let gx = dpdx(in.uv);
@@ -252,6 +262,9 @@ fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
             crown = 1.0 - smoothstep(frame.crown.x, frame.crown.y, v);
         }
         clip = eye.b * crown;
+    }
+    if (over_hair) {
+        clip *= eye.a;
     }
     var fade = 1.0;
     if (frame.canvas.w > 0.0) {

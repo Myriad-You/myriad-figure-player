@@ -15,7 +15,7 @@ private func layer(_ name: String, _ role: String, side: String? = nil, fade: St
              "z": .number(0), "depth": .number(1), "atlas": .object(["x": .number(0), "y": .number(0), "w": .number(0.5), "h": .number(0.5)]), "strands": .array([])])
 }
 
-private func playback(_ layers: [JSONValue], version: Double = 7) throws -> Data {
+func playback(_ layers: [JSONValue], version: Double = 7) throws -> Data {
     func point(_ x: Double, _ y: Double) -> JSONValue { .object(["x": .number(x), "y": .number(y)]) }
     func numbers(_ fields: [String: Double]) -> JSONValue { .object(fields.mapValues(JSONValue.number)) }
     let anchors: JSONValue = .object([
@@ -44,7 +44,7 @@ private func playback(_ layers: [JSONValue], version: Double = 7) throws -> Data
                                                      "shellProfile": shell]))
 }
 
-private let sampleLayers = [
+let sampleLayers = [
     layer("face","face",[0,0,300,400]),
     layer("mouth-close","mouth-close",fade: "mouthClose",[140,170,20,10]),
     layer("mouth-open","mouth-open",fade: "mouthOpen",[140,170,20,10]),
@@ -53,7 +53,7 @@ private let sampleLayers = [
     layer("eye-close-L","eye-close",side: "L",fade: "eyeClose",[100,100,40,20]),
 ]
 
-private func png(width: Int, height: Int) throws -> Data {
+func png(width: Int, height: Int) throws -> Data {
     let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.setFillColor(CGColor(red: 0.9, green: 0.7, blue: 0.6, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: width, height: height))

@@ -178,14 +178,9 @@ fn her_irises_give_with_a_blink_and_settle_and_hold_still_under_a_sticker_face()
         (most, r.scale)
     };
     let (most, settled) = run(false);
-    // It gives a few percent, never past its limit, keeps its area and comes back to rest.
-    assert!(most > 0.01 && most < 0.06, "{most}");
+    // It swells a few percent, never past its limit, and comes back to rest within the three seconds.
+    assert!(most > 0.01 && most < 0.12, "{most}");
     assert_eq!(settled, [1.0, 1.0]);
-    let mut r = IrisRebound::new();
-    for i in 0..30 {
-        r.step(dt, open(1.0 + i as f32 * tf), 0.0, [0.0, 0.0], false);
-        assert!((r.scale[0] * r.scale[1] - 1.0).abs() < 1e-4);
-    }
     assert_eq!(run(true).0, 0.0);
 }
 
@@ -983,12 +978,129 @@ fn her_sleeve_cut_off_by_the_canvas_with_her_top_is_cut_where_her_top_is() {
 fn she_does_not_blink_while_a_sticker_face_has_her_eyes_and_not_for_a_moment_after() {
     let mut idle = Idle::new(7);
     let frames = |from: usize, to: usize| (from..to).map(|i| i as f64 / 60.0);
+    let mut eyes = |t: f64, suppressed: bool| {
+        let mut d = Driver::default();
+        idle.step(&mut d, t, 1.0 / 60.0, true, suppressed);
+        d[driver::Key::eyeOpenL].min(d[driver::Key::eyeOpenR])
+    };
     // Her eyes held for ten seconds: no blink at all.
-    assert!(frames(0, 600).all(|t| idle.eyes(t, 1.0 / 60.0, true) == 1.0));
+    assert!(frames(0, 600).all(|t| eyes(t, true) == 1.0));
     // Let go, she holds them open 1.8 seconds more, then blinks on her clock.
-    assert!(frames(600, 600 + 107).all(|t| idle.eyes(t, 1.0 / 60.0, false) == 1.0));
-    let first = frames(707, 1200).find(|&t| idle.eyes(t, 1.0 / 60.0, false) < 1.0).expect("a blink");
+    assert!(frames(600, 600 + 107).all(|t| eyes(t, false) == 1.0));
+    let first = frames(707, 1200).find(|&t| eyes(t, false) < 1.0).expect("a blink");
     assert!(first < 11.85, "{first}");
+}
+
+#[test]
+fn her_irises_rebound_as_the_typescript_player_has_them() {
+    // irisRebound.ts on the TypeScript runtime (fixtures/figure-oracle.json): [dt, open, wide, gazeX, gazeY,
+    // suppressed, x, y, swell, highlightX, highlightY, highlightScale] a frame.
+    let oracle = crate::tests_support::figure_oracle();
+    let mut r = crate::rebound::IrisRebound::new();
+    let mut worst = 0.0f64;
+    for frame in oracle["irisRebound"].as_array().unwrap() {
+        let f: Vec<f64> = frame.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        r.step(f[0], f[1] as f32, f[2] as f32, [f[3] as f32, f[4] as f32], f[5] == 1.0);
+        for (got, want) in r.frame().iter().zip(&f[6..]) {
+            worst = worst.max((*got as f64 - want).abs());
+            assert!((*got as f64 - want).abs() < 1e-6, "{frame}: {:?}", r.frame());
+        }
+    }
+    eprintln!("iris rebound: worst {worst}");
+}
+
+#[test]
+fn drawn_eyes_take_hers_and_its_iris_is_meshed_as_the_typescript_player_has_them() {
+    // mouthRuntime.ts's opacity for each eye fade, and layerGrid.ts's iris grid (fixtures/figure-oracle.json).
+    let oracle = crate::tests_support::figure_oracle();
+    let fades = oracle["eyeOpacity"]["fades"].as_array().unwrap();
+    let layers = fades
+        .iter()
+        .enumerate()
+        .map(|(i, f)| crate::tests_support::layer_json(&json!({"name": format!("layer-{i}"), "role": "facedetail", "side": f[1], "fade": f[0], "x": 0, "y": 0, "w": 10, "h": 10})))
+        .collect();
+    let playback = Playback::read(&crate::tests_support::manifest_of(layers)).unwrap();
+    for case in oracle["eyeOpacity"]["cases"].as_array().unwrap() {
+        let d = crate::tests_support::driver_from_ts(&case["driver"]);
+        let got = crate::stage::layers(&playback, &d, &[0.0; 5], 1.0);
+        for ((g, want), fade) in got.iter().zip(case["opacity"].as_array().unwrap()).zip(fades) {
+            assert!((g[0] as f64 - want.as_f64().unwrap()).abs() < 1e-6, "{fade} under {}: {} want {want}", case["driver"], g[0]);
+        }
+    }
+    for case in oracle["irisGrid"].as_array().unwrap() {
+        let c: Vec<f64> = case.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let side = if c[2] == 1.0 { json!("L") } else { json!(null) };
+        let layer = crate::tests_support::layer_json(&json!({"name": "irides-L", "role": "irides", "side": side, "fade": "eyeOpen", "x": 110, "y": 100, "w": c[0], "h": c[1]}));
+        let playback = Playback::read(&crate::tests_support::manifest_of(vec![layer])).unwrap();
+        let mesh = Mesh::build(&playback).unwrap();
+        if c[2] == 1.0 {
+            assert_eq!(mesh.rest.len(), (c[3] as usize + 1) * (c[4] as usize + 1), "{case}");
+        } else {
+            // An iris with no eye is never drawn (renderer.ts `drawLayer` returns before it), so here it is given no
+            // vertices at all rather than the grid the TypeScript player builds and leaves unused.
+            assert_eq!(mesh.rest.len(), 0, "{case}");
+        }
+    }
+}
+
+#[test]
+fn her_brows_show_through_her_hair_as_the_typescript_player_has_them() {
+    // faceFrames.ts's browOverHair, eased by browOverHairShown (fixtures/figure-oracle.json): [time, browLift,
+    // browTilt, browTiltL, browTiltR, target, shown] a frame.
+    let oracle = crate::tests_support::figure_oracle();
+    let playback = sample();
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut stage = Stage::new(&playback, &mesh, None);
+    for frame in oracle["browOverHair"].as_array().unwrap() {
+        let f: Vec<f64> = frame.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let d = crate::tests_support::driver_from_ts(&json!({"browLift": f[1], "browTilt": f[2], "browTiltL": f[3], "browTiltR": f[4]}));
+        let target = crate::stage::brow_over_hair(&d);
+        assert!((target - f[5]).abs() < 1e-6, "{frame}: {target}");
+        let shown = stage.brows_over_hair(f[5], f[0]);
+        assert!((shown - f[6]).abs() < 1e-9, "{frame}: {shown}");
+    }
+    // And the stage hands it on: a second of brows raised, then two at rest.
+    let mut stage = Stage::new(&playback, &mesh, None);
+    let mut d = Driver::default();
+    d[Key::brow] = 0.8;
+    let mut shown = Vec::new();
+    for i in 1..=180 {
+        if i == 61 {
+            d[Key::brow] = 0.0;
+        }
+        shown.push(stage.step(&playback, &mesh, &StageFrame::new(i as f64 / 60.0, 1.0 / 60.0, &d)).brows_over_hair);
+    }
+    assert!((shown[59] - 0.45).abs() < 1e-3, "raised: {}", shown[59]);
+    assert!(shown[60] > 0.4 && shown[179] < 0.05, "{} {}", shown[60], shown[179]);
+}
+
+#[test]
+fn her_blinks_keep_the_typescript_clock() {
+    // driverComposition.ts's stepAnime25DBlink and blinkInterval on the TypeScript runtime (fixtures/figure-oracle.json).
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap();
+    let n = |v: &serde_json::Value| v.as_f64().unwrap_or(f64::NAN);
+    for case in oracle["blinkInterval"].as_array().unwrap() {
+        let c = case.as_array().unwrap();
+        let mut d = Driver::default();
+        (d[driver::Key::eyeOpenL], d[driver::Key::eyeOpenR], d[driver::Key::eyeWide]) = (n(&c[1]) as f32, n(&c[2]) as f32, n(&c[3]) as f32);
+        let got = crate::blink::blink_interval(n(&c[0]), &d);
+        assert!((got - n(&c[4])).abs() < 1e-6, "{case}: {got}");
+    }
+    let draws: Vec<f64> = oracle["blink"]["draws"].as_array().unwrap().iter().map(n).collect();
+    let mut k = 0;
+    let mut random = || {
+        k += 1;
+        draws[(k - 1) % draws.len()]
+    };
+    let mut idle = Idle::new(1);
+    for frame in oracle["blink"]["frames"].as_array().unwrap() {
+        let f: Vec<f64> = frame.as_array().unwrap().iter().map(n).collect();
+        let mut d = Driver::default();
+        (d[driver::Key::eyeOpenL], d[driver::Key::eyeOpenR], d[driver::Key::eyeWide]) = (f[2] as f32, (f[2] * 0.95) as f32, f[3] as f32);
+        idle.step_drawing(&mut d, f[0], f[1], f[4] == 1.0, f[5] == 1.0, &mut random);
+        assert!((d[driver::Key::eyeOpenL] as f64 - f[6]).abs() < 1e-6 && (d[driver::Key::eyeOpenR] as f64 - f[7]).abs() < 1e-6, "{frame}: {} {}", d[driver::Key::eyeOpenL], d[driver::Key::eyeOpenR]);
+        assert!((idle.next_blink() - f[9]).abs() < 1e-6 && idle.blinking() == (f[8] >= 0.0), "{frame}");
+    }
 }
 
 /// The same package written as version 8 (myriad-figure-player `docs/format.md`): its identity in
@@ -1869,7 +1981,7 @@ fn staged(playback: &Playback, atlas: Option<&Atlas>, driver: &Driver, seconds: 
 
 /// What the stage draws with, one test at a time (two devices at once can stop dead in some
 /// drivers' own locks).
-fn gpu() -> Option<(std::sync::MutexGuard<'static, ()>, wgpu::Device, wgpu::Queue)> {
+pub(crate) fn gpu() -> Option<(std::sync::MutexGuard<'static, ()>, wgpu::Device, wgpu::Queue)> {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let guard = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let instance = if cfg!(windows) {

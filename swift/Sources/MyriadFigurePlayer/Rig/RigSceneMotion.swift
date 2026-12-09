@@ -22,6 +22,8 @@ public struct RigSceneMotion: Sendable {
         /// The layer ids in the order to draw them: a standing figure's freer leg over the other (legOrder.ts drawOrder,
         /// player.ts:652, 49af12386). Nil draws them as bound.
         public var order: [Int]? = nil
+        /// How much of her brows shows through her front hair this frame (faceFrames.ts browOverHairShown), 0 at rest.
+        public var browsOverHair = 0.0
     }
     public private(set) var bindings: RigSceneBindings, physics: RigPhysicalMotion, secondary: RigSecondaryDeformation.Frame
     public private(set) var presentation: RigVisibleMotion, changes = RigDeformationCache.Changes(), collar: RigCollarMotion.Clip?
@@ -37,6 +39,7 @@ public struct RigSceneMotion: Sendable {
     public private(set) var standing: RigStanding?
     /// Which of a standing figure's legs draws over the other; rebuilt with the layers, as upstream keys it by them.
     public private(set) var legOrder: RigLegOrder?
+    private var brows = RigBrowsOverHair()
     private static let identity: [Float] = [1,0,0,0,1,0,0,0,1]
     private static func profile(_ b: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?) -> RigMotionEnvelope.Profile {
         RigMotionEnvelope.derive(roles: b.geometry.artwork.document.layers.map(\.role),outfit: outfit,hands: .init(linked: b.geometry.armsLinked,touchingHead: b.geometry.handTouchesHead),keyedTurn: b.geometry.artwork.document.turnKeyforms != nil)
@@ -149,7 +152,9 @@ public struct RigSceneMotion: Sendable {
         if collar != nil { try presentCollar(driver: input.driver) }
         var dirty = Set<Int>(), evaluated = Set<Int>()
         for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,dirty: &dirty,evaluated: &evaluated) }
-        return try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,dirty: dirty,evaluated: evaluated)
+        var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,dirty: dirty,evaluated: evaluated)
+        frame.browsOverHair = brows.step(RigBrowsOverHair.target(visible.driver),time: visible.time)
+        return frame
     }
     /// The high collar's aperture, deformed with the neck and carried by a standing figure's bones.
     private mutating func presentCollar(driver e: RigDriver) throws {
