@@ -4,7 +4,7 @@
 // sticker by her head.
 
 struct Frame {
-    // (width, height, lower edge in target pixels, fade height in target pixels; 0: no fade)
+    // (width, height, her lower edge in target pixels, a bust's fade height in target pixels)
     canvas: vec4<f32>,
     // (pivot.x, pivot.y, bend height, angle)
     bend: vec4<f32>,
@@ -329,13 +329,27 @@ fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
         clip *= eye.a;
     }
     var fade = 1.0;
-    if (frame.canvas.w > 0.0) {
-        fade = smoothstep(0.0, 1.0, (frame.canvas.z - in.position.y) / frame.canvas.w);
-    }
     if (!crowned && layer == frame.neck_layer.x && frame.neck.y > frame.neck.x) {
         fade *= neck_opacity(in.uv);
     }
     return glowed(vec4<f32>(color.rgb * tints[in.layer].rgb, color.a) * l.x * clip * fade, frame.crown_opacity.z);
+}
+
+// A bust's soft lower edge (`bustFade.ts`): over the finished figure, light and all, what is drawn
+// times how much of it shows there, so layers over layers fade as one.
+@vertex
+fn bust_fade_vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(select(-1.0, 3.0, index == 1u), select(-1.0, 3.0, index == 2u), 0.0, 1.0);
+}
+
+@fragment
+fn bust_fade_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    // Below her lower edge (a target wider than her proportions leaves room there) is not hers.
+    let shown = smoothstep(0.0, 1.0, (frame.canvas.z - at.y) / frame.canvas.w);
+    if (shown >= 1.0 || at.y > frame.canvas.z) {
+        discard;
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, shown);
 }
 
 // The thinking sticker (`stickerVertex`, `stickerFragment`): a ring of her line colour around

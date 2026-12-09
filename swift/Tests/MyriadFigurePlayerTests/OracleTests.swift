@@ -150,3 +150,25 @@ func nonEmpty(_ value: [Any]?, sourceLocation: SourceLocation = #_sourceLocation
     #expect(abs(shown[59] - 0.45) < 1e-3, "raised: \(shown[59])")
     #expect(shown[60] > 0.4 && shown[179] < 0.05, "\(shown[60]) \(shown[179])")
 }
+
+@Test func herTemplesUnderHerSideLocksClearAsTheReferenceClearsThem() throws {
+    func raster(_ v: [String: Any]) throws -> RigContactRaster {
+        let text = try #require(v["pixels"] as? String)
+        return .init(width: Int(oracleNumber(v["width"])), height: Int(oracleNumber(v["height"])), pixels: [UInt8](try #require(Data(base64Encoded: text))))
+    }
+    func bounds(_ v: Any?) throws -> RigLayerBounds {
+        let b = try #require(v as? [String: Any])
+        return .init(x: oracleNumber(b["x"]), y: oracleNumber(b["y"]), w: oracleNumber(b["w"]), h: oracleNumber(b["h"]), side: nil)
+    }
+    let cases = try #require(try figureOracle()["temples"] as? [[String: Any]])
+    #expect(cases.count == 9)
+    for (n, c) in cases.enumerated() {
+        let covers = try #require(c["covers"] as? [[String: Any]]).map { (try bounds($0["layer"]), try raster($0)) }
+        let l = try #require(c["eyeL"] as? [String: Any]), r = try #require(c["eyeR"] as? [String: Any])
+        let eyeL = RigEyeAnchor(x0: oracleNumber(l["x0"]), y0: oracleNumber(l["y0"]), x1: 0, y1: 0, icx: 0, icy: 0, closeY: 0)
+        let eyeR = RigEyeAnchor(x0: 0, y0: oracleNumber(r["y0"]), x1: oracleNumber(r["x1"]), y1: 0, icx: 0, icy: 0, closeY: 0)
+        let got = RigHiddenMaterial.clearTemples(face: try bounds(c["face"]), image: try raster(try #require(c["image"] as? [String: Any])), covers: covers, eyeL: eyeL, eyeR: eyeR)
+        let want = (c["out"] as? String).flatMap { Data(base64Encoded: $0) }.map { [UInt8]($0) }
+        #expect(got?.pixels == want, "case \(n)")
+    }
+}

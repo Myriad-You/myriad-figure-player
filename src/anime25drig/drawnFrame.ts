@@ -1,4 +1,5 @@
 import type { Anime25DArmVariants, DrawnArms } from './armVariantPresenter'
+import type { BustFade } from './bustFade'
 import type { CollarClipMesh } from './collarRuntime'
 import type { FigureLighting } from './lightPass'
 import type { Anime25DFrameWork } from './performanceTelemetry'
@@ -26,6 +27,8 @@ export interface DrawingParts {
   sticker: SpinnerSticker
   /** The figure's light, over all the rest; nothing while none is asked for. */
   lighting: FigureLighting
+  /** A bust's soft lower edge, over the finished figure, light and all; null while it ends in a cut. */
+  bustFade: () => BustFade | null
 }
 
 /** Draws one frame; nothing of the figure moves. Its vertices are on the GPU by now. */
@@ -47,4 +50,5 @@ export function drawFrame(parts: DrawingParts, atlas: WebGLTexture | null, frame
     surface && kept ? { framebuffer: kept, height: FIGURE_ARM_HEIGHT, hand: FIGURE_HAND_HEIGHT, redraw: (layers) => redrawAnime25DLayers(gl, program, bindings, layers, surface, frame.renderFrame, 0, true) } : null)
   if (frame.sticker) parts.sticker.paint(gl, frame.sticker, frame.renderFrame.viewWidth, frame.renderFrame.viewHeight)
   parts.lighting.paint(gl, frame.renderFrame.time, work)
+  parts.bustFade()?.paint(gl, gl.drawingBufferWidth, gl.drawingBufferHeight)
 }

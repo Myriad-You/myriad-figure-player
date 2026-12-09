@@ -174,3 +174,27 @@ func lightSample(_ v: JSONValue) -> RigFigureLight.Sample {
     #expect(RigAtlasSampling.texelsPerUnit(layers: [], atlasWidth: 1000) == 1)
     #expect(RigAtlasSampling.texelsPerUnit(layers: layers, atlasWidth: 0) == 1)
 }
+
+@Test func aTargetTheReferenceWouldMakeIsFilledAndAnyOtherFitted() {
+    for scale in [0.2, 0.6053, 0.6055, 1.0, 1.23, 1.6] {
+        let w = Int((1133.25 * scale).rounded()), h = Int((1511 * scale).rounded())
+        let v = RigSceneRenderer.fit(width: w, height: h, canvasWidth: 1133.25, canvasHeight: 1511)
+        #expect(v.originX == 0 && v.originY == 0 && v.width == Double(w) && v.height == Double(h), "\(w)×\(h)")
+    }
+    let v = RigSceneRenderer.fit(width: 800, height: 800, canvasWidth: 1133.25, canvasHeight: 1511)
+    #expect(v.height == 800 && abs(v.width - 800 * 1133.25 / 1511) < 1e-9 && abs(v.originX - (800 - v.width) / 2) < 1e-9 && v.originY == 0)
+}
+
+@Test func aTouchFindsTheCanvasWhereTheSceneDrawsIt() throws {
+    let canvas = SIMD2(1133.25, 1511.0)
+    // A view whose drawable the canvas fills: its corners are the canvas's, each axis at its own scale.
+    let bounds = SIMD2(343.0, 457.5), size = (bounds * 2).rounded(.toNearestOrAwayFromZero)
+    let corner = try #require(RigTouchPicking.aspectFitPoint(bounds - 1e-6, bounds: bounds, canvas: canvas, scale: 2))
+    #expect(abs(corner.x - canvas.x) < 1e-3 && abs(corner.y - canvas.y) < 1e-3, "\(corner) \(size)")
+    let origin = try #require(RigTouchPicking.aspectFitPoint(SIMD2(0, 0), bounds: bounds, canvas: canvas, scale: 2))
+    #expect(origin == SIMD2(0, 0))
+    // Any other is fitted whole and centred: its margin is not the canvas.
+    #expect(RigTouchPicking.aspectFitPoint(SIMD2(1, 400), bounds: SIMD2(800, 800), canvas: canvas) == nil)
+    let middle = try #require(RigTouchPicking.aspectFitPoint(SIMD2(400, 400), bounds: SIMD2(800, 800), canvas: canvas))
+    #expect(abs(middle.x - canvas.x / 2) < 1e-9 && abs(middle.y - canvas.y / 2) < 1e-9)
+}

@@ -127,6 +127,10 @@ player.setLight(null) // 渐变到关闭
 - **开销**：Apple M4 上画布 1073×1430 时，每帧 CPU 约 0.03 ms（带氛围约 0.09 ms），GPU 约多 1 ms（加主光约 2 ms，带氛围约 2.3 ms）。
 - **三端一致**：参数、渐变、氛围布局和逐像素公式写在 [`docs/light.md`](docs/light.md)，各端按 `src/fixtures/lightConformance.json` 里的用例自查。什么时候用哪个预设由调度方决定。
 
+### 胸像下沿淡出（`setBustFade`）
+
+半身像默认在画布下沿直接截断。`player.setBustFade(true)` 后改为在下沿最后 12% 的高度里平滑淡出（smoothstep）。淡出作用在画完的整个人物上，光照也包括在内，所以叠在一起的图层会一起淡出。全身像（包里有 `groundY`）不受影响。宿主如果已经在自己的视图里给人物做了淡出，就不要打开，否则会淡两次。Rust 端是 `Renderer::set_bust_fade`，Swift 端是 `RigSceneRenderer.bustFade`。
+
 ### 自定义驱动（`Anime25DStage`）
 
 若需自行控制每帧参数写入，可直接构造舞台并传入实现 `Anime25DDriving` 的驱动对象：

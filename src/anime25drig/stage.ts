@@ -34,6 +34,7 @@ import { AtlasReader } from './atlasReads'
 import { atlasTexelsPerUnit } from './atlasSampling'
 import { AtlasSamplingProgram } from './atlasSamplingProgram'
 import { Anime25DBodyFrames } from './bodyFrames'
+import { BustFade } from './bustFade'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from './collarRuntime'
 import { drawFrame } from './drawnFrame'
 import { checkAdditions, placeAddedLayers } from './editAddition'
@@ -74,6 +75,8 @@ export interface Anime25DStageShared {
  */
 export class Anime25DStage<Measured = unknown> {
   private readonly spinnerSticker = new SpinnerSticker()
+  private readonly fade = new BustFade()
+  private fadeAsked = false
   private readonly lighting = new FigureLighting()
   /** Counts the light atlases asked for, so one loading is dropped when another is asked for meanwhile. */
   private lightAtlasAsked = 0
@@ -196,7 +199,7 @@ export class Anime25DStage<Measured = unknown> {
       bindings = createAnime25DRendererBindings(gl, this.program)
       this.rendererBindings = bindings
       this.sampling = new AtlasSamplingProgram(gl, this.program, bindings)
-      this.poses = new PosePresenter({ gl, program: this.program, bindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting })
+      this.poses = new PosePresenter({ gl, program: this.program, bindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting, bustFade: () => this.bustFade() })
       this.adoptPackage(measurePackage(this.parts, held, rigManifest))
     } catch (error) {
       // A failed constructor has no owner that can call dispose().
@@ -627,6 +630,19 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.lighting.set(light, options.immediate === true)
   }
 
+  /**
+   * Whether a bust ends in a soft fade over its lowest eighth or so (BUST_FADE) instead of a cut: off unless asked, as a
+   * host that fades the figure itself would fade it twice. A standing figure (one with ground) never fades. Drawn
+   * with the next tick or redraw.
+   */
+  setBustFade(on: boolean): void {
+    this.fadeAsked = on === true
+  }
+
+  private bustFade(): BustFade | null {
+    return this.fadeAsked && this.playback?.anchors.groundY === undefined ? this.fade : null
+  }
+
   /** The light drawn now, as eased toward what setLight asked. */
   light(): Readonly<ResolvedFigureLight> {
     return this.lighting.now()
@@ -716,6 +732,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.gl.deleteProgram(this.program)
     disposeAnime25DRendererBindings(this.gl, this.rendererBindings)
     this.spinnerSticker.dispose(this.gl)
+    this.fade.dispose(this.gl)
     this.lighting.dispose(this.gl)
     // A canvas still in the document must keep the context
     try {
@@ -852,7 +869,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.renderFrame.eyeCry = this.current.eyeCry
     const frame = this.frameNow()
     this.drawn = frame
-    drawFrame({ gl: this.gl, program: this.program, bindings: this.rendererBindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting }, this.atlasTexture, frame, work)
+    drawFrame({ gl: this.gl, program: this.program, bindings: this.rendererBindings, armVariants: this.armVariants, sticker: this.spinnerSticker, lighting: this.lighting, bustFade: () => this.bustFade() }, this.atlasTexture, frame, work)
     this.driving.drawn()
   }
 }

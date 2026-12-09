@@ -26,6 +26,8 @@ pub struct Renderer {
     color: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
     sticker: wgpu::RenderPipeline,
+    /// A bust's soft lower edge, over the finished figure (`bustFade.ts`).
+    bust_fade: wgpu::RenderPipeline,
     /// Her line colour, which the thinking sticker is drawn in.
     ink: [f32; 3],
     /// Her crying eyes, left and right: each one's layer and place in the atlas.
@@ -58,7 +60,10 @@ pub struct Renderer {
     /// Atlas pixels per canvas unit (`atlasTexelsPerUnit`): how the atlas is read follows from it.
     texels_per_unit: f64,
     /// A bust (no ground to stand on) fades out at its lower edge.
-    fade_bottom: bool,
+    /// Whether she is a bust (no ground under her) whose lower edge fades, as the host asked
+    /// (`set_bust_fade`); off until asked.
+    bust: bool,
+    fade_asked: bool,
     /// The atlas, its mip levels, and which painting of her mouth is in it.
     atlas: wgpu::Texture,
     /// What makes the atlas's levels again where her mouth is painted.
@@ -332,6 +337,32 @@ impl Renderer {
             })
         };
 
+        let bust_fade = {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("bust fade"),
+                bind_group_layouts: &[Some(&shared_layout)],
+                ..Default::default()
+            });
+            // What is drawn, colour and alpha alike (premultiplied), times how much of it shows there.
+            let times = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("bust fade"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("bust_fade_vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("bust_fade_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState { color: times, alpha: times }), write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+
         let positions = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("rig positions"),
             contents: bytemuck::cast_slice(&mesh.rest),
@@ -423,7 +454,9 @@ impl Renderer {
             mask_indices,
             canvas,
             texels_per_unit: texels_per_unit(&playback.layers, rig.atlas.width as f64),
-            fade_bottom: playback.anchors.ground_y.is_none(),
+            bust: playback.anchors.ground_y.is_none(),
+            fade_asked: false,
+            bust_fade,
             neck: {
                 let mut neck = [0f32; 44];
                 neck[8] = -1.0;
@@ -466,6 +499,13 @@ impl Renderer {
     pub fn glow(&mut self, amount: f32) {
         self.glow = amount.clamp(0.0, 1.0);
         self.arm.glow = self.glow;
+    }
+
+    /// Whether a bust ends in a soft fade over its lowest eighth or so (`BUST_FADE`) instead of a
+    /// cut: off until asked, as a host that fades her in its own view would fade her twice. A
+    /// standing figure (one with ground) never fades.
+    pub fn set_bust_fade(&mut self, on: bool) {
+        self.fade_asked = on;
     }
 
     /// Asks for her light (a `FigureLight` as JSON, `docs/light.md`; `null` for none), eased toward
@@ -588,15 +628,16 @@ impl Renderer {
         {
             self.paint_mouth(device, queue, mouth);
         }
-        // Aspect-fit and centred; both passes share it, since the mask is read by pixel.
-        let ratio = (size.0 as f32 / self.canvas[0]).min(size.1 as f32 / self.canvas[1]);
-        let (w, h) = (self.canvas[0] * ratio, self.canvas[1] * ratio);
-        let viewport = ((size.0 as f32 - w) / 2.0, (size.1 as f32 - h) / 2.0, w, h);
+        // Where she is drawn in the target; every pass shares it, since the mask is read by pixel.
+        let viewport = fit(size, self.canvas);
+        let (w, h) = (viewport.2, viewport.3);
 
         let mut frame = [0f32; 92];
         frame[..2].copy_from_slice(&self.canvas);
-        // A bust fades out at its lower edge instead of ending in a cut (the Mac's `edgeFade`).
-        if self.fade_bottom {
+        // A bust fades out at its lower edge instead of ending in a cut, over all of her once she
+        // is drawn (`bustFade.ts`).
+        let fading = self.bust && self.fade_asked;
+        if fading {
             frame[2] = viewport.1 + h;
             frame[3] = h * BUST_FADE;
         }
@@ -964,6 +1005,16 @@ impl Renderer {
         if let Some(lp) = &self.light_pass {
             lp.paint(device, queue, &mut encoder, &out, &light, pose.time, surface.is_some());
         }
+        if fading {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("bust fade"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &out, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &self.shared, &[]);
+            pass.set_pipeline(&self.bust_fade);
+            pass.draw(0..3, 0..1);
+        }
         queue.submit([encoder.finish()]);
     }
 }
@@ -1102,6 +1153,21 @@ const MAGNIFY_THRESHOLD: f64 = 1.05;
 /// `ATLAS_MAX_ANISOTROPY`.
 const ATLAS_MAX_ANISOTROPY: u16 = 4;
 
+/// Where a `canvas` is drawn in a target of `size` pixels: (x, y, width, height). A target the
+/// reference would make for it (each side the canvas's at one scale, rounded:
+/// `resolveAnime25DRenderSurface`) is filled as it fills it, each side to its edges; any other is
+/// fitted whole at one scale and centred.
+pub fn fit(size: (u32, u32), canvas: [f32; 2]) -> (f32, f32, f32, f32) {
+    let (width, height) = (size.0 as f64, size.1 as f64);
+    let (cw, ch) = (canvas[0] as f64, canvas[1] as f64);
+    if (((width - 0.5) / cw).max((height - 0.5) / ch)) <= ((width + 0.5) / cw).min((height + 0.5) / ch) {
+        return (0.0, 0.0, size.0 as f32, size.1 as f32);
+    }
+    let ratio = (size.0 as f32 / canvas[0]).min(size.1 as f32 / canvas[1]);
+    let (w, h) = (canvas[0] * ratio, canvas[1] * ratio);
+    ((size.0 as f32 - w) / 2.0, (size.1 as f32 - h) / 2.0, w, h)
+}
+
 /// `planAtlasSampling`: for an atlas drawn `m` target pixels per atlas pixel, how its layers read it
 /// (`frame.sampling`: 0 as always, 1 Catmull-Rom, 2 a LOD bias) and the bias.
 pub(crate) fn plan_atlas_sampling(m: f64) -> (f32, f32) {
@@ -1127,4 +1193,24 @@ pub(crate) fn texels_per_unit(layers: &[crate::package::Layer], atlas_width: f64
     }
     let texels = widest.filter(|_| atlas_width > 0.0).map_or(1.0, |l| atlas_width * l.atlas.w as f64 / l.w as f64);
     if texels.is_finite() && texels > 0.0 { texels } else { 1.0 }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::fit;
+
+    #[test]
+    fn a_target_the_reference_would_make_is_filled_and_any_other_fitted() {
+        // resolveAnime25DRenderSurface: each side of the canvas at one scale, rounded.
+        let canvas = [1133.25f32, 1511.0];
+        for scale in [0.2, 0.6053, 0.6055, 1.0, 1.23, 1.6] {
+            let size = ((1133.25f64 * scale).round() as u32, (1511f64 * scale).round() as u32);
+            assert_eq!(fit(size, canvas), (0.0, 0.0, size.0 as f32, size.1 as f32), "{size:?}");
+        }
+        // Wider or taller than her: whole, at one scale, centred.
+        let (x, y, w, h) = fit((800, 800), canvas);
+        assert!((h - 800.0).abs() < 1e-3 && (w - 800.0 * 1133.25 / 1511.0).abs() < 1e-3 && (x - (800.0 - w) / 2.0).abs() < 1e-3 && y == 0.0);
+        let (x, y, w, h) = fit((686, 1000), canvas);
+        assert!(w == 686.0 && x == 0.0 && (y - (1000.0 - h) / 2.0).abs() < 1e-3 && h < 1000.0);
+    }
 }
