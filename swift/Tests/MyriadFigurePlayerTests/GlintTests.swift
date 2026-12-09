@@ -40,11 +40,18 @@ private func spot(_ v: [String: Any]) -> RigAccessoryGlint.Spot {
     let starText = try #require(o["star"] as? String)
     let star = RigAccessoryGlint.starPixels(), want = [UInt8](try #require(Data(base64Encoded: starText)))
     #expect(stride(from: 3, to: star.count, by: 4).map { star[$0] } == want)
-    #expect(stride(from: 0, to: star.count, by: 4).allSatisfy { star[$0] == star[$0 + 3] && star[$0 + 1] == star[$0 + 3] && star[$0 + 2] == star[$0 + 3] })
+    // Premultiplied white: every channel its alpha.
+    var white = true
+    for i in stride(from: 0, to: star.count, by: 4) {
+        let a: UInt8 = star[i + 3]
+        if star[i] != a || star[i + 1] != a || star[i + 2] != a { white = false }
+    }
+    #expect(white)
 }
 
 @Test func aPointIsHeldInAMeshAsTheReferenceHoldsIt() throws {
-    let points: [(Double, Double)] = [(7, 6), (10.5, 5), (5, 5), (0, 0), (-3, 12), (56, 55), (70, 70), (48.5, 49.25)]
+    let xs: [Double] = [7, 10.5, 5, 0, -3, 56, 70, 48.5], ys: [Double] = [6, 5, 5, 0, 12, 55, 70, 49.25]
+    let points = Array(zip(xs, ys))
     for case let mesh as [String: Any] in try #require(try glintOracle()["places"] as? [Any]) {
         let r = try #require(mesh["rest"] as? [Any]).map(oracleNumber)
         let rest = stride(from: 0, to: r.count, by: 2).map { SIMD2(Float(r[$0]), Float(r[$0 + 1])) }
