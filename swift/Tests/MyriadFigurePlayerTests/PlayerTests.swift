@@ -245,3 +245,28 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(lacking == Set(["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"]),
             "docs/driver.json has numbers this player has no key for")
 }
+
+@Test func armVariantIsRigidAttachmentUnlessSwayingOrOtherFade() throws {
+    #expect(RigLayerSemantics.rigidAttachment(role: "arm-variant", fade: "armVariant", phys: nil))
+    #expect(RigLayerSemantics.rigidAttachment(role: "arm-variant", fade: "", phys: ""))
+    #expect(RigLayerSemantics.rigidAttachment(role: "objects", fade: "armVariant", phys: ""))
+    #expect(!RigLayerSemantics.rigidAttachment(role: "arm-variant", fade: "eyeOpen", phys: nil))
+    #expect(!RigLayerSemantics.rigidAttachment(role: "topwear", fade: "armVariant", phys: nil))
+    #expect(!RigLayerSemantics.rigidAttachment(role: "arm-variant", fade: "armVariant", phys: "hair"))
+    #expect(RigLayerSemantics.resolved(name: "arm-variant", role: "arm-variant", group: "head") == (role: "arm-variant", group: "body"))
+    #expect(RigLayerSemantics.resolved(name: "arm-variant-hand", role: "arm-variant-hand", group: "body") == (role: "arm-variant-hand", group: "head"))
+    #expect(RigLayerMount.of(role: "arm-variant", fade: "armVariant", phys: nil, mount: "torso")?.roles == ["topwear"])
+    #expect(RigLayerMount.of(role: "topwear", fade: "armVariant", phys: nil, mount: "torso") == nil)
+    let docData = try playback(sampleLayers + [
+        layer("topwear", "topwear", [20, 180, 260, 220]),
+        layer("arm-wave-L", "arm-variant", side: "L", fade: "armVariant", [40, 190, 40, 80]),
+    ])
+    let asset = try RigPreviewAsset(playbackData: docData, atlasData: png(width: 64, height: 64))
+    let bindings = try asset.prepareSceneBindings()
+    let armIndex = try #require(bindings.geometry.layers.firstIndex { $0.entry.source.role == "arm-variant" })
+    #expect(bindings.geometry.layers[armIndex].entry.source.group == "body")
+    #expect(bindings.geometry.layers[armIndex].entry.source.rigidAttachment)
+    #expect(bindings.layers[armIndex].policy.deformationExtensions.contains("rigid-surface-attachment"))
+    #expect(!bindings.layers[armIndex].policy.localDynamic)
+    #expect(bindings.layers[armIndex].local.secondary.poseCorrections == nil)
+}

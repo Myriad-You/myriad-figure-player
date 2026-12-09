@@ -454,9 +454,7 @@ impl Correction {
     /// for a layer held rigid on its host.
     fn bind(profile: &crate::package::ShellProfile, mode: Option<Mode>, layer: &Layer, rest: &[[f32; 2]]) -> Vec<Correction> {
         use crate::package::Surface;
-        let rigid = layer.fade.as_deref().is_none_or(str::is_empty)
-            && layer.phys.as_deref().is_none_or(str::is_empty)
-            && ["neckwear", "eyewear", "earwear", "headwear", "wings", "tail", "objects", "unknown"].contains(&layer.role.as_str());
+        let rigid = crate::attach::rigid(layer);
         let surface = match mode {
             Some(Mode::Head) => Surface::Head,
             Some(Mode::FrontHair) => Surface::FrontHair,
@@ -1459,6 +1457,36 @@ mod tests {
         let quick = mouth_scores(&d);
         d[Key::mouthEase] = 1.0;
         assert!(mouth_scores(&d)[0] > quick[0], "{:?} {quick:?}", mouth_scores(&d));
+    }
+
+    #[test]
+    fn rigid_arm_variant_skips_pose_corrections() {
+        let playback = Playback::read(&crate::tests_support::manifest_of(vec![
+            crate::tests_support::layer_json(&serde_json::json!({
+                "name": "arm-wave-L", "role": "arm-variant", "group": "head", "side": "L", "fade": "armVariant", "phys": null,
+                "x": 140.0, "y": 120.0, "w": 20.0, "h": 20.0, "z": 0, "depth": 1,
+                "atlas": {"x": 0.0, "y": 0.0, "w": 0.5, "h": 0.5}, "strands": []
+            })),
+        ]))
+        .unwrap();
+        let profile: crate::package::ShellProfile = serde_json::from_value(serde_json::json!({
+            "version": 1, "source": "anchor-derived", "enabled": true, "blend": 0.5,
+            "head": {"centerX": 150.0, "centerY": 130.0, "radiusX": 110.0, "radiusY": 120.0, "radiusZ": 90.0},
+            "hair": {"centerX": 150.0, "centerY": 120.0, "radiusX": 125.0, "radiusY": 135.0, "radiusZ": 95.0, "frontGap": 0.18, "frontBulge": 1.0, "backDepth": 0.35, "crownRound": 0.22,
+                     "hairlinePin": {"enabled": false, "mode": "rectangle", "centerX": 0.0, "centerY": -0.45, "halfWidth": 1.1, "halfHeight": 0.32, "feather": 0.06}},
+            "faceProfile": {"enabled": true, "startY": 60.0, "endY": 200.0, "points": [{"v": 0.1, "z": 0.1}]},
+            "poseCorrections": [{
+                "surface": "head",
+                "at": {"angleX": 1.0},
+                "patches": [{"x": 0.0, "y": 0.0, "radiusX": 1.0, "radiusY": 1.0, "dx": 0.1, "dy": 0.1}]
+            }]
+        }))
+        .unwrap();
+        assert!(Correction::bind(&profile, Some(Mode::Head), &playback.layers[0], &[[150.0, 130.0]]).is_empty());
+        let mut non_rigid = playback.layers[0].clone();
+        non_rigid.role = "face".into();
+        non_rigid.fade = None;
+        assert_eq!(Correction::bind(&profile, Some(Mode::Head), &non_rigid, &[[150.0, 130.0]]).len(), 1);
     }
 }
 

@@ -2142,3 +2142,35 @@ fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
     // And the other way: every number in it is one key here, so it is the whole list (docs/engine-export.md §3).
     assert_eq!(matched.len(), numbers.len(), "docs/driver.json has numbers this player has no key for");
 }
+
+#[test]
+fn gesture_arm_with_arm_variant_fade_is_a_rigid_attachment() {
+    assert_eq!(crate::semantics::resolved("arm-variant", "arm-variant", Some("head")), ("arm-variant".into(), Some("body".into())));
+    assert_eq!(crate::semantics::resolved("arm-variant-hand", "arm-variant-hand", Some("body")), ("arm-variant-hand".into(), Some("head".into())));
+    let mut entry = layer("arm-wave-L", "arm-variant", Some("L"), Some("armVariant"), [10.0, 20.0, 30.0, 40.0]);
+    entry["mount"] = json!("torso");
+    let mut unmounted = layer("arm-point-L", "arm-variant", Some("L"), Some("armVariant"), [10.0, 20.0, 30.0, 40.0]);
+    unmounted["group"] = json!("head");
+    let mut wrong_fade = layer("arm-blink", "arm-variant", Some("L"), Some("eyeOpen"), [10.0, 20.0, 30.0, 40.0]);
+    wrong_fade["mount"] = json!("torso");
+    let mut empty_fade_phys = layer("arm-empty", "arm-variant", Some("L"), Some(""), [10.0, 20.0, 30.0, 40.0]);
+    empty_fade_phys["phys"] = json!("");
+    let mut non_rigid_role = layer("top", "topwear", None, Some("armVariant"), [0.0, 70.0, 100.0, 130.0]);
+    non_rigid_role["mount"] = json!("neck");
+    let mut hair_phys = layer("arm-sway", "arm-variant", Some("L"), Some("armVariant"), [10.0, 20.0, 30.0, 40.0]);
+    hair_phys["phys"] = json!("hair");
+    let topwear = layer("topwear", "topwear", None, None, [0.0, 70.0, 100.0, 130.0]);
+    let face = layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]);
+    let mut playback = Playback::read(&manifest(vec![face, topwear, entry, unmounted, wrong_fade, empty_fade_phys, non_rigid_role, hair_phys])).unwrap();
+    assert_eq!(playback.layers[3].group.as_deref(), Some("body"), "arm-variant resolves to body group");
+    assert!(crate::attach::rigid(&playback.layers[2]));
+    assert!(crate::mount::of(&playback.layers[2]).is_some());
+    assert!(!crate::attach::rigid(&playback.layers[4]));
+    assert!(crate::mount::of(&playback.layers[4]).is_none());
+    assert!(crate::attach::rigid(&playback.layers[5]));
+    assert!(!crate::attach::rigid(&playback.layers[6]), "non-rigid role with fade armVariant is not rigid");
+    assert!(crate::mount::of(&playback.layers[6]).is_none());
+    assert!(!crate::attach::rigid(&playback.layers[7]));
+    playback.attachments = crate::attach::bind_all(&playback, 300, 400, &[0u8; 300 * 400 * 4], &Default::default());
+    assert!(playback.attachments.iter().any(|(i, held)| matches!(held, crate::attach::Held::Rigid(h) if *i == 3 && h.host == 1)), "unmounted arm-variant binds to topwear host");
+}

@@ -24,14 +24,6 @@ const BODY: [(&str, &[&str], Option<&str>); 14] = [
 
 const PIECE_CLASSES: [&str; 8] = ["headwear", "earwear", "neckwear", "topwear", "bottomwear", "legwear", "footwear", "objects"];
 
-/// `isAnime25DRigidAttachment`: a piece carried rigid on what it is worn on (an arm variant, which
-/// fades whole, too).
-fn rigid(layer: &Layer) -> bool {
-    layer.fade.as_deref().is_none_or(|f| f.is_empty() || f == "armVariant")
-        && layer.phys.as_deref().is_none_or(str::is_empty)
-        && ["neckwear", "eyewear", "earwear", "headwear", "wings", "tail", "objects", "arm-variant", "unknown"].contains(&layer.role.as_str())
-}
-
 /// `isPieceId`: a piece id (`class:slug`, docs/edit-record.md §2) or a coarse class.
 pub fn is_piece_id(value: &str) -> bool {
     let Some((kind, slug)) = value.split_once(':') else { return PIECE_CLASSES.contains(&value) };
@@ -75,7 +67,7 @@ impl Mount {
 /// rigid. Any other value, or a layer of another kind, has none: it plays as its role says.
 pub fn of(layer: &Layer) -> Option<Mount> {
     let name = layer.mount.as_deref()?;
-    if !rigid(layer) {
+    if !crate::attach::rigid(layer) {
         return None;
     }
     if let Some(&(_, roles, side)) = BODY.iter().find(|(n, _, _)| *n == name) {
