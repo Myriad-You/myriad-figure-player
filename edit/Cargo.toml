@@ -21,4 +21,7 @@ serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # flate2 with the zlib backend Myriad's server switches on: the tests run as that host links this crate, and the
 # cases must still hold.
 flate2 = { version = "1", features = ["zlib-rs"] }
+# And serde_json keeping insertion order, as a host's other crates may switch on: the manifest must still be written
+# sorted.
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha2 = "0.10"

@@ -120,9 +120,24 @@ pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord) -> Result<Edite
         };
         outcomes.push(outcome);
     }
-    let manifest = serde_json::to_vec(&manifest).map_err(|error| EditError::Manifest(error.to_string()))?;
+    let manifest = serde_json::to_vec(&sorted(manifest)).map_err(|error| EditError::Manifest(error.to_string()))?;
     let atlas = pixels.filter(|_| touched).map(|pixels| atlas::write(&pixels)).transpose().map_err(EditError::Atlas)?;
     Ok(Edited { manifest, atlas, outcomes })
+}
+
+/// The value with every object's keys in the byte order of their UTF-8, at every depth. serde_json writes a map in
+/// its own order: sorted by default, but in insertion order when any crate in a host's build switches on its
+/// `preserve_order`. Inserting the keys sorted gives the same bytes either way.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(String, Value)> = map.into_iter().collect();
+            entries.sort_by(|(a, _), (b, _)| a.as_bytes().cmp(b.as_bytes()));
+            Value::Object(entries.into_iter().map(|(key, value)| (key, sorted(value))).collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
 }
 
 fn layers(playback: &Map<String, Value>) -> &Vec<Value> {

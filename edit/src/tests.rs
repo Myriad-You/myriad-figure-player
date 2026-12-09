@@ -254,7 +254,12 @@ fn a_record_of_another_portrait_or_version_is_refused() {
 fn the_rest_of_the_manifest_is_kept_as_it_came() {
     let (manifest, atlas) = package();
     let edited = apply(&manifest, &atlas, &record(json!([]))).unwrap();
-    assert_eq!(edited.manifest, manifest);
+    let before: Value = serde_json::from_slice(&manifest).unwrap();
+    let after: Value = serde_json::from_slice(&edited.manifest).unwrap();
+    assert_eq!(after, before);
+    assert_eq!(edited.manifest, serde_json::to_vec(&sorted(before)).unwrap());
+    let text = String::from_utf8(edited.manifest.clone()).unwrap();
+    assert!(text.find("\"anime25dPlayback\"").unwrap() < text.find("\"schemaVersion\"").unwrap(), "keys sorted");
     assert_eq!(edited.outcomes, []);
     assert!(edited.atlas.is_none());
 }

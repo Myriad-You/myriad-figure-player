@@ -150,7 +150,8 @@ package without `partProfile` gets one with `source: "none"`.
 
 ## 5. What the result is
 
-- The manifest is written as compact JSON, every object's keys sorted; every value a step did not change is kept,
+- The manifest is written as compact JSON, every object's keys sorted in the byte order of their UTF-8 (by the crate itself, whatever
+  order the host's serde_json keeps); every value a step did not change is kept,
   including the manifest's fields outside the playback, and numbers keep whether they were written as integers. The
   host names the package (docs/format.md §1.3).
 - The atlas is written only when a step changed a pixel; otherwise the old atlas's bytes stand. It is written by the
