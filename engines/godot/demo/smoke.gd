@@ -82,10 +82,10 @@ func _check_pixels() -> PackedStringArray:
 			if c.r > 0.85 and c.g > 0.75 and c.b > 0.65 and c.r > c.b:
 				skin += 1
 	var irides: Array[int] = []
-	for centre in [Vector2(118, 140), Vector2(182, 140)]:
+	for centre: Vector2 in [Vector2(118, 140), Vector2(182, 140)]:
 		var count := 0
-		var lo := figure.get_global_transform() * (centre - Vector2(20, 16))
-		var hi := figure.get_global_transform() * (centre + Vector2(20, 16))
+		var lo: Vector2 = figure.get_global_transform() * (centre - Vector2(20, 16))
+		var hi: Vector2 = figure.get_global_transform() * (centre + Vector2(20, 16))
 		for y in range(int(lo.y), int(hi.y)):
 			for x in range(int(lo.x), int(hi.x)):
 				if x < 0 or y < 0 or x >= image.get_width() or y >= image.get_height():

@@ -22,12 +22,15 @@ pub struct Idle {
     seed: u32,
     /// When the next blink starts.
     next_blink: f64,
+    /// Where her sway's waves start, from her seed: two figures do not sway together.
+    phase: f64,
 }
 
 impl Idle {
     pub fn new(seed: u32) -> Idle {
-        let mut idle = Idle { blink: true, sway: true, t: 0.0, seed: seed | 1, next_blink: 0.0 };
+        let mut idle = Idle { blink: true, sway: true, t: 0.0, seed: seed | 1, next_blink: 0.0, phase: 0.0 };
         idle.next_blink = 1.2 + idle.random() * 2.0;
+        idle.phase = idle.random() * 20.0;
         idle
     }
 
@@ -82,7 +85,8 @@ impl Idle {
     pub fn sway(&self) -> impl Iterator<Item = (&'static str, f32)> + '_ {
         SWAY.iter().map(move |&(name, amplitude, a, b)| {
             let tau = std::f64::consts::TAU;
-            let wave = 0.6 * (tau * self.t / a).sin() + 0.4 * (tau * self.t / b + 1.3).sin();
+            let t = self.t + self.phase;
+            let wave = 0.6 * (tau * t / a).sin() + 0.4 * (tau * t / b + 1.3).sin();
             (name, if self.sway { amplitude * wave as f32 } else { 0.0 })
         })
     }
@@ -129,6 +133,14 @@ mod tests {
         }
         idle.sway = false;
         assert!(idle.sway().all(|(_, by)| by == 0.0));
+    }
+
+    #[test]
+    fn two_figures_sway_apart() {
+        let (mut a, mut b) = (Idle::new(11), Idle::new(12));
+        a.step(1.0);
+        b.step(1.0);
+        assert_ne!(a.sway().next(), b.sway().next());
     }
 
     #[test]

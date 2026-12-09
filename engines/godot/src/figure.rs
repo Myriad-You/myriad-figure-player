@@ -2,7 +2,6 @@
 //! frame; this node hands its triangles to Godot's canvas, in order, each with its own material, and draws the masks
 //! the irides, her scalp and her brows are clipped by into viewports of their own first (docs/engine-export.md §8).
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -54,23 +53,15 @@ const CORE_SWITCHES: [&str; 5] = ["breathing", "torsoBreath", "hairWind", "talki
 /// softens the clip edges a little when she is drawn larger than this.
 const MASK_SIDE: f32 = 1024.0;
 
-/// The two shaders, compiled once for every figure (Godot's objects live on the main thread).
+/// The two shaders, made for each figure. (Not kept for all figures in a static: a Godot object held past the
+/// extension's teardown would be released into an engine that is gone, and abort the process as it exits.)
 fn shaders() -> (Gd<Shader>, Gd<Shader>) {
-    thread_local! {
-        static SHADERS: RefCell<Option<(Gd<Shader>, Gd<Shader>)>> = const { RefCell::new(None) };
-    }
-    SHADERS.with(|cell| {
-        cell.borrow_mut()
-            .get_or_insert_with(|| {
-                let make = |code: &str| {
-                    let mut shader = Shader::new_gd();
-                    shader.set_code(code);
-                    shader
-                };
-                (make(shaders::DRAW), make(shaders::MASK))
-            })
-            .clone()
-    })
+    let make = |code: &str| {
+        let mut shader = Shader::new_gd();
+        shader.set_code(code);
+        shader
+    };
+    (make(shaders::DRAW), make(shaders::MASK))
 }
 
 /// A range of triangles ready for the canvas: its indices from its first vertex, and the vertices it spans.
@@ -140,6 +131,7 @@ struct Materials {
 }
 
 impl Materials {
+    /// The draws' materials (the masks' have their own).
     fn all(&mut self) -> impl Iterator<Item = &mut Gd<ShaderMaterial>> {
         [&mut self.plain, &mut self.crown, &mut self.coverage].into_iter().chain(self.eye.iter_mut()).chain(self.neck.iter_mut())
     }
