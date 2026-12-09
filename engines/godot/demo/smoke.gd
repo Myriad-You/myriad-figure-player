@@ -20,21 +20,32 @@ func _initialize() -> void:
 	if not figure.load_package("res://figure"):
 		_finish(["the test figure did not load"])
 		return
-	var canvas: Vector2 = figure.canvas_size()
-	var view := root.get_visible_rect().size
-	var s := minf(view.x / canvas.x, view.y / canvas.y)
-	figure.scale = Vector2(s, s)
-	figure.position = (view - canvas * s) / 2.0
+	root.size_changed.connect(_fit)
+	_fit()
 	# Looking ahead with her eyes open, so her irides stand where the test figure paints them.
 	figure.set_switch("autoBlink", false)
 	figure.set_switch("idleSway", false)
 	figure.set_parameter("jaw", 0.4)
 
 
+func _fit() -> void:
+	if figure == null:
+		return
+	var canvas: Vector2 = figure.canvas_size()
+	var view := root.get_visible_rect().size
+	if canvas == Vector2.ZERO or view.x <= 0.0 or view.y <= 0.0:
+		return
+	var s := minf(view.x / canvas.x, view.y / canvas.y)
+	figure.scale = Vector2(s, s)
+	figure.position = (view - canvas * s) / 2.0
+
+
 func _process(_delta: float) -> bool:
 	if figure == null:
 		return true
 	frames += 1
+	if frames == 1:
+		_fit()
 	if frames <= 40:
 		figure.advance(1.0 / 60.0)
 		return false
