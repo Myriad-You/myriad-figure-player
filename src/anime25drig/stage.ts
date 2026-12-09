@@ -7,6 +7,7 @@ import type { CollarClipMesh } from './collarRuntime'
 import type { DrawnFrame } from './drawnFrame'
 import type { Anime25DDriver } from './driver'
 import type { Anime25DDriving } from './driving'
+import type { Anime25DEditPreview } from './editPreview'
 import type { FaceFrameInput } from './faceFrames'
 import type { Anime25DIrisRebound } from './irisRebound'
 import type { LayerDeformationContext } from './layerFrameDeformation'
@@ -24,7 +25,7 @@ import type { PresentedFigure } from './posePresenter'
 import type { Anime25DRendererBindings, Anime25DRenderFrame } from './renderer'
 import type { Steps } from './steps'
 import type { TouchAtlas, TouchPaintLayer, VisibleTouchHit } from './touchVisibility'
-import type { Anime25DPlayback, Anime25DPlaybackDocument } from './types'
+import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer } from './types'
 import { FigureError } from '../errors'
 import { Anime25DAccessoryGlints } from './accessoryGlint'
 import { Anime25DArmVariants } from './armVariantPresenter'
@@ -32,6 +33,7 @@ import { AtlasReader } from './atlasReads'
 import { Anime25DBodyFrames } from './bodyFrames'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from './collarRuntime'
 import { drawFrame } from './drawnFrame'
+import { applyEditPreview, packageLayerOf } from './editPreview'
 import { Anime25DFaceFrames } from './faceFrames'
 import { animationCatchupSeconds, animationElapsedSeconds, animationSubstepCount } from './frameClock'
 import { Anime25DGestureCarry } from './gestureCarry'
@@ -97,6 +99,8 @@ export class Anime25DStage<Measured = unknown> {
   private atlasTexture: WebGLTexture | null = null
   private touchAtlas: TouchAtlas | null = null
   private touchLayers: TouchPaintLayer[] = []
+  /** What an editor previews over the figure (previewEdits); null for none. */
+  private editPreview: Readonly<Anime25DEditPreview> | null = null
   private readonly performanceTelemetry = new Anime25DFrameCostTelemetry()
   private readonly current: Anime25DDriver
   private readonly deformationPoint = { x: 0, y: 0 }
@@ -262,6 +266,7 @@ export class Anime25DStage<Measured = unknown> {
     this.lighting.setAtlas(this.gl, null)
     this.atlasTexture = prepared.texture
     this.layers = compiled.layers
+    applyEditPreview(this.layers, this.editPreview)
     this.collarClip = compiled.collarClip
     this.face.bindAtlas(next.mouth)
     // Last of what is taken on the GPU: modelled arms are made here, with all of the outfit before gone.
@@ -321,6 +326,32 @@ export class Anime25DStage<Measured = unknown> {
   }
 
   hitTestTouch(clientX: number, clientY: number): VisibleTouchHit | null {
+    return this.hitAmong(clientX, clientY, this.touchLayers)
+  }
+
+  /**
+   * For authoring tools (see the ./workbench entry; no stability promise): draws the live figure as an edit record
+   * would leave it (editPreview.ts), null for as it is, and draws it so now. The package itself is never changed.
+   */
+  previewEdits(preview: Readonly<Anime25DEditPreview> | null): void {
+    this.editPreview = preview
+    applyEditPreview(this.layers, preview)
+    // Seen at once on a figure that is not ticking; a pose shown meanwhile takes it when it is shown again.
+    if (!this.disposed && !this.making && this.drawn && !this.poses.showing) this.draw()
+  }
+
+  /**
+   * For authoring tools (see the ./workbench entry; no stability promise): the package's layer drawn uppermost under
+   * a point in client coordinates, among those `accept` takes (all, without it), past any the preview hides; null
+   * for none. What lies over the ones not taken does not stop the pick: an earring is picked through the hair.
+   */
+  pickPackageLayer(clientX: number, clientY: number, accept?: (layer: Readonly<Anime25DPlaybackLayer>) => boolean): Anime25DPlaybackLayer | null {
+    const among = this.touchLayers.filter(({ paint }) => !paint.editLook?.hidden && (!accept || accept(packageLayerOf(paint.source))))
+    const hit = this.hitAmong(clientX, clientY, among)
+    return hit ? packageLayerOf(among[hit.layerIndex].paint.source) : null
+  }
+
+  private hitAmong(clientX: number, clientY: number, layers: TouchPaintLayer[]): VisibleTouchHit | null {
     const canvas = this.gl.canvas
     if (
       this.disposed ||
@@ -344,7 +375,7 @@ export class Anime25DStage<Measured = unknown> {
       ? hitTestVisibleTouch(
           point.x,
           point.y,
-          this.touchLayers,
+          layers,
           this.touchAtlas,
           this.renderFrame,
         )
