@@ -40,6 +40,35 @@ test('uploads a packed character atlas through one WebGL texture allocation', ()
   assert.equal(parameter(calls, gl.TEXTURE_MAG_FILTER), gl.LINEAR)
 })
 
+test('the atlas asks for 4× anisotropic filtering where the browser has it', () => {
+  const MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
+  const TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
+  const atMost = (most: number) => stubAtlasGl({
+    getExtension: (name: string) => name === 'EXT_texture_filter_anisotropic'
+      ? { MAX_TEXTURE_MAX_ANISOTROPY_EXT, TEXTURE_MAX_ANISOTROPY_EXT }
+      : null,
+    getParameter: (pname: number) => pname === MAX_TEXTURE_MAX_ANISOTROPY_EXT ? most : null,
+  })
+  for (const [most, asked] of [[16, 4], [2, 2], [1, undefined]] as const) {
+    const { gl, calls } = atMost(most)
+    createAtlasTexture(gl, {} as HTMLImageElement)
+    assert.equal(parameter(calls, TEXTURE_MAX_ANISOTROPY_EXT), asked, `at most ${most}`)
+  }
+})
+
+test('without anisotropic filtering the atlas is filtered as before', () => {
+  const { gl, calls } = stubAtlasGl()
+  createAtlasTexture(gl, {} as HTMLImageElement)
+  assert.deepEqual(calls.parameters.map((entry) => entry.pname), [
+    gl.TEXTURE_MAG_FILTER,
+    gl.TEXTURE_WRAP_S,
+    gl.TEXTURE_WRAP_T,
+    gl.TEXTURE_MIN_FILTER,
+    gl.TEXTURE_MAX_LEVEL,
+    gl.TEXTURE_MAX_LOD,
+  ])
+})
+
 test('releases an atlas texture when its upload fails', () => {
   const texture = {} as WebGLTexture
   let deleted = false
@@ -301,6 +330,9 @@ function stubAtlasGl(
     texParameterf(_target: number, pname: number, param: number) {
       calls.parameters.push({ pname, param })
     },
+    // No anisotropic filtering unless a test gives it.
+    getExtension: () => null,
+    getParameter: () => null,
     texImage2D() {
       calls.image += 1
     },

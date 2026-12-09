@@ -1,5 +1,7 @@
+import type { AtlasShaderVariant } from './atlasSampling'
 import type { Anime25DPlaybackLayer } from './types'
 import { FigureError } from '../errors'
+import { ATLAS_MAX_ANISOTROPY, fragmentShaderVariant } from './atlasSampling'
 import { BODY_LIFT_GLSL } from './bodyLift'
 import { EDIT_SHIFT_GLSL } from './editPreview'
 import { NECK_SURFACE_COLUMNS } from './neckSurfaceContour'
@@ -353,6 +355,13 @@ export function createAtlasTexture(
       )
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, maxLevel)
       gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, maxLod)
+      // Drawn smaller and slanted, hair strands and outlines keep their line; without the extension, as before.
+      const anisotropic = gl.getExtension('EXT_texture_filter_anisotropic')
+      if (anisotropic) {
+        const most = Number(gl.getParameter(anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT))
+        const anisotropy = Math.min(ATLAS_MAX_ANISOTROPY, Number.isFinite(most) ? most : 1)
+        if (anisotropy > 1) gl.texParameterf(gl.TEXTURE_2D, anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, anisotropy)
+      }
     } else {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     }
@@ -391,37 +400,53 @@ export function createAtlasTexture(
   }
 }
 
-export function compileProgram(gl: WebGL2RenderingContext): WebGLProgram {
+/** Where the layer program's attributes are, bound before every link so a relinked program keeps its meshes' layout. */
+export const ANIME25D_ATTRIBUTE_LOCATIONS = { a_pos: 0, a_uv: 1 } as const
+
+/**
+ * Links `program` with the layer shaders, the fragment one in its atlas sampling variant (atlasSampling.ts). Linking
+ * the same program again keeps what holds it (meshes, glints, poses) valid; its uniforms' locations and values are
+ * new, and are looked up again (refreshAnime25DRendererBindings).
+ */
+export function linkProgram(gl: WebGL2RenderingContext, program: WebGLProgram, variant: AtlasShaderVariant = 'default'): void {
   const vertex = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER)
   let fragment: WebGLShader
   try {
-    fragment = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER)
+    fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentShaderVariant(FRAGMENT_SHADER, variant))
   } catch (error) {
     gl.deleteShader(vertex)
     throw error
   }
-  const program = gl.createProgram()
-  if (!program) {
-    gl.deleteShader(vertex)
-    gl.deleteShader(fragment)
-    throw new FigureError('anime25dPlaybackFailed')
-  }
   try {
+    for (const shader of gl.getAttachedShaders(program) ?? []) gl.detachShader(program, shader)
     gl.attachShader(program, vertex)
     gl.attachShader(program, fragment)
+    for (const [name, location] of Object.entries(ANIME25D_ATTRIBUTE_LOCATIONS))
+      gl.bindAttribLocation(program, location, name)
     gl.linkProgram(program)
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       throw new FigureError('anime25dPlaybackFailed')
     }
-    return program
-  } catch (error) {
-    gl.deleteProgram(program)
-    throw error
   } finally {
     gl.deleteShader(vertex)
     gl.deleteShader(fragment)
   }
 }
+
+export function compileProgram(gl: WebGL2RenderingContext): WebGLProgram {
+  const program = gl.createProgram()
+  if (!program) throw new FigureError('anime25dPlaybackFailed')
+  try {
+    linkProgram(gl, program)
+    return program
+  } catch (error) {
+    gl.deleteProgram(program)
+    throw error
+  }
+}
+
+/** The layer shaders' sources, for the sampling variants' tests. */
+export const __layerShaderSourcesForTests = { vertex: VERTEX_SHADER, fragment: FRAGMENT_SHADER }
 
 function compileShader(
   gl: WebGL2RenderingContext,

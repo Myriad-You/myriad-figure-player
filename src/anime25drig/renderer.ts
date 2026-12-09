@@ -122,7 +122,41 @@ export function createAnime25DRendererBindings(
   gl: WebGL2RenderingContext,
   program: WebGLProgram,
 ): Anime25DRendererBindings {
-  const bindings = {
+  const bindings: Anime25DRendererBindings = {
+    ...rendererUniforms(gl, program),
+    eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 },
+  }
+  bindSamplerUnits(gl, program)
+  gl.enable(gl.BLEND)
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
+  return bindings
+}
+
+/**
+ * After the program is linked again in another atlas sampling variant (linkProgram): its uniforms are looked up
+ * anew into the same bindings, which whatever draws with them holds, and its samplers put back on their units.
+ */
+export function refreshAnime25DRendererBindings(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram,
+  bindings: Anime25DRendererBindings,
+): void {
+  Object.assign(bindings, rendererUniforms(gl, program))
+  bindSamplerUnits(gl, program)
+}
+
+function bindSamplerUnits(gl: WebGL2RenderingContext, program: WebGLProgram): void {
+  gl.useProgram(program)
+  gl.uniform1i(requiredUniform(gl, program, 'u_texture'), 0)
+  gl.uniform1i(requiredUniform(gl, program, 'u_eye_mask'), EYE_MASK_UNIT)
+}
+
+function rendererUniforms(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram,
+): Omit<Anime25DRendererBindings, 'eyeMask'> {
+  return {
     view: requiredUniform(gl, program, 'u_view'),
     layerTransform: requiredUniform(gl, program, 'u_layer_transform'),
     bodyTransform: requiredUniform(gl, program, 'u_body_transform'),
@@ -148,15 +182,7 @@ export function createAnime25DRendererBindings(
     faceMask: requiredUniform(gl, program, 'u_face_mask'),
     editShift: requiredUniform(gl, program, 'u_edit_shift'),
     editSelected: requiredUniform(gl, program, 'u_edit_selected'),
-    eyeMask: { framebuffer: null, texture: null, width: 0, height: 0 },
   }
-  gl.useProgram(program)
-  gl.uniform1i(requiredUniform(gl, program, 'u_texture'), 0)
-  gl.uniform1i(requiredUniform(gl, program, 'u_eye_mask'), EYE_MASK_UNIT)
-  gl.enable(gl.BLEND)
-  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
-  return bindings
 }
 
 /**
