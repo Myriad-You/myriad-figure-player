@@ -5,12 +5,13 @@ import FigureJSONValue
 /// src/anime25drig/packageFormat.ts readAnime25DPlayback, and the server's myriad-merope anime25d_contract.rs at
 /// core f79d709e7). Which version a package is of is its `version` field alone, read by value: 8, 8.0 and 80e-1 are
 /// all 8. The runtime holds every package in version 8's form: reading a version 7 package renames its identity to
-/// one credit and its pose-correction axes to version 8's keys and keeps every other field as it is. What this app
-/// writes into a stored package is written in that package's own version, and the packages it makes are version 7
-/// (format.md §3.1: writers emit 7 until every reader they reach reads 8).
+/// one credit and its pose-correction axes to version 8's keys and keeps every other field as it is. Version 9 has
+/// version 8's identity and axes, and adds pieces (format.md §5.14) this app does not read: a version 9 package is
+/// held as it is. What this app writes into a stored package is written in that package's own version, and the
+/// packages it makes are version 7 (format.md §3.1: writers emit 7 until every reader they reach reads 8).
 public enum RigPackageFormat {
     public enum Version: Int, CaseIterable, Sendable {
-        case v7 = 7, v8 = 8
+        case v7 = 7, v8 = 8, v9 = 9
         public var kind: String { self == .v7 ? "anime-2.5d-rig" : "myriad-figure" }
     }
     /// The version the packages this app makes are written in.
@@ -52,7 +53,7 @@ public enum RigPackageFormat {
         case nil: found = "—"
         default: found = (try? playback["version"]!.data()).map { String(decoding: $0,as: UTF8.self) } ?? "?"
         }
-        throw FigureError.invalid(String(format: String(localized: "rigAsset.error.packageVersion %@", defaultValue: "这个角色包是第 %@ 版；这里只读第 7、8 版"),found))
+        throw FigureError.invalid(String(format: String(localized: "rigAsset.error.packageVersion %@", defaultValue: "这个角色包是第 %@ 版；这里只读第 7、8、9 版"),found))
     }
 
     /// isCredits / credits_are_valid: 1 to 16 credits, each a name that is not blank and at most 512 UTF-16 units,
@@ -70,21 +71,21 @@ public enum RigPackageFormat {
     static func hasContent(_ text: String) -> Bool { text.unicodeScalars.contains { !$0.properties.isWhitespace && $0 != "\u{FEFF}" } }
 
     /// isAnime25DPlayback's identity checks (types.ts): version 7's kind and engine, and its credit texts strings of at
-    /// most 512 when present; version 8's kind and credits. `field` gives a top-level field, nil when absent.
+    /// most 512 when present; version 8's and 9's kind and credits. `field` gives a top-level field, nil when absent.
     static func identityIsValid(_ version: Version, _ field: (String) -> JSONValue?) -> Bool {
         guard field("kind") == .string(version.kind) else { return false }
         switch version {
         case .v7:
             return field("engine") == .string(projectName)
                 && ["engineUrl","license","copyright"].allSatisfy { name in field(name).map { $0.string.map(fits) ?? false } ?? true }
-        case .v8:
+        case .v8, .v9:
             return creditsAreValid(field("credits"))
         }
     }
 
-    /// readAnime25DPlayback: the package in version 8's form, and the version it is written in. A version 7 package's
-    /// pose-correction axes must all be version 7's (isPoseCorrectionsV7), since renaming would otherwise let a key of
-    /// version 8 through; whether the rest holds is the typed reader's to check.
+    /// readAnime25DPlayback: the package in version 8's form (a version 9 package as it is), and the version it is
+    /// written in. A version 7 package's pose-correction axes must all be version 7's (isPoseCorrectionsV7), since
+    /// renaming would otherwise let a key of version 8 through; whether the rest holds is the typed reader's to check.
     public static func read(_ playback: RigRawJSON) throws -> (current: RigRawJSON, version: Version) {
         guard var fields = playback.fields else { throw invalid() }
         let version = try Self.version(of: playback)
@@ -115,12 +116,12 @@ public enum RigPackageFormat {
         }
         return (.object(fields),version)
     }
-    /// `read` on a package's bytes: the version 8 form as bytes for the typed readers (a version 8 package is its
-    /// own bytes), and the version it is written in.
+    /// `read` on a package's bytes: the version 8 form as bytes for the typed readers (a version 8 or 9 package is
+    /// its own bytes), and the version it is written in.
     public static func read(data: Data) throws -> (current: Data, version: Version) {
         let parsed = try RigRawJSON.parse(data,maximumDepth: 512)
         let (current,version) = try read(parsed)
-        return (version == .v8 ? data : try current.data(),version)
+        return (version == .v7 ? try current.data() : data,version)
     }
     /// The credits of a package in version 8's form.
     static func credits(_ current: JSONValue) -> [Credit] {

@@ -1163,7 +1163,14 @@ fn a_package_of_version_8_is_read_as_the_same_one_of_7() {
     let mut whole = eight.clone();
     whole["anime25dPlayback"]["version"] = json!(8.0);
     assert!(read(&whole).is_ok());
-    for version in [json!("8"), json!(8.5), json!(9), json!(null)] {
+    // Version 9 has 8's identity and axes, and pieces, which are not read here: the same one again.
+    let mut nine = eight.clone();
+    nine["anime25dPlayback"]["version"] = json!(9);
+    nine["anime25dPlayback"]["pieces"] = json!({"version": 1, "pieces": [{"id": "skin", "label": "皮肤", "kind": "body", "source": "ai-vision"}]});
+    nine["anime25dPlayback"]["layers"][0]["piece"] = json!("skin");
+    let c = read(&nine).unwrap();
+    assert_eq!((&a.layers, &a.anchors, &a.shell_profile), (&c.layers, &c.anchors, &c.shell_profile));
+    for version in [json!("8"), json!(8.5), json!(10), json!(null)] {
         let mut wrong = eight.clone();
         wrong["anime25dPlayback"]["version"] = version.clone();
         assert!(read(&wrong).is_err(), "{version}");

@@ -1,12 +1,14 @@
 import type { PoseCorrection, PoseCorrectionV7 } from './poseCorrections'
 import type { Anime25DTurnKeyforms } from './turnKeyforms'
 import {
+  ANIME25D_PLAYBACK_CREDITS_VERSION,
   ANIME25D_PLAYBACK_CURRENT_KIND,
   ANIME25D_PLAYBACK_CURRENT_VERSION,
   ANIME25D_PLAYBACK_KIND,
   ANIME25D_PLAYBACK_VERSION,
   ANIME25D_PROJECT_NAME,
 } from './credit'
+import { isPieceContent } from './pieces'
 import { isCredits, isEnhancement, isOptionalPartProfile, isPlaybackAnchors, isPlaybackCanvas, isPlaybackLayers, playbackMeshesFit } from './playbackValidation'
 import { isPoseCorrections, isPoseCorrectionsV7 } from './poseCorrections'
 import { isAnime25DTurnKeyforms } from './turnKeyforms'
@@ -72,6 +74,72 @@ export interface Anime25DPlaybackLayer {
    * (docs/format.md §5.3.7; layerMount.ts): a part of the body (`front-hair`, `ears@l`, `torso`, …) or a piece.
    */
   mount?: string
+  /** Version 9 on: the piece the layer is of (docs/format.md §5.14.2); absent, the coarse class its role names. */
+  piece?: string
+  /** Version 9 on: the pieces a layer holds part of besides its own (a sleeve in an arm's layer). */
+  pieces?: string[]
+  /** Version 9 on: where each of `pieces` is in the layer. */
+  pieceRegions?: Anime25DPieceRegion[]
+}
+
+/**
+ * Which pixels of a layer are something (docs/format.md §5.14.4): a cut of the atlas, stretched over the layer's
+ * rectangle as its own cut is, whose alpha marks them. Never drawn.
+ */
+export interface Anime25DPieceMask { x: number; y: number; w: number; h: number }
+
+/** Where one of the pieces a layer holds part of is in it. */
+export interface Anime25DPieceRegion {
+  piece: string
+  mask: Anime25DPieceMask
+}
+
+/** A part of a piece in another colour than the piece's own (a button, a print, skin left in a garment's layer). */
+export interface Anime25DPieceAccent {
+  label: string
+  /** The layer of the piece the mask is over. */
+  layer: string
+  mask: Anime25DPieceMask
+}
+
+/** How a piece moves on its own, as a part of the part profile does (§5.10). Canvas pixels. */
+export interface Anime25DPieceMotion {
+  motion: 'rigid' | 'sway' | 'dangle' | 'flutter'
+  anchor: [number, number]
+  bone: string
+  material: string
+  stiffness: number
+  weight: number
+}
+
+/** One piece of a figure split into pieces (docs/format.md §5.14.3). */
+export interface Anime25DPiece {
+  id: string
+  /** The name people see. */
+  label: string
+  kind: 'garment' | 'accessory' | 'body'
+  side?: 'L' | 'R' | null
+  /** What it is worn on: a part of the body or a piece; null or absent for a garment worn on the body itself. */
+  host?: string | null
+  /** The pieces it lies directly over. */
+  over?: string[]
+  /** Taking off what lies over it leaves no hole in it. */
+  hiddenComplete?: boolean
+  /** How it turns with the head: its own key, its host's, or its class's (the default). */
+  follow?: 'own' | 'host' | 'family'
+  motion?: Anime25DPieceMotion | null
+  source: 'ai-vision' | 'human' | 'none'
+  /** The fields a person set by hand, which finding the pieces again keeps. */
+  humanFields?: string[]
+  /** The ids of pieces joined into this one when the figure was split again. */
+  mergedFrom?: string[]
+  accents?: Anime25DPieceAccent[]
+}
+
+/** A version 9 playback's pieces. */
+export interface Anime25DPieceTable {
+  version: 1
+  pieces: Anime25DPiece[]
 }
 
 /**
@@ -398,6 +466,15 @@ export interface Anime25DPlayback extends Anime25DPlaybackContent<PoseCorrection
   kind: typeof ANIME25D_PLAYBACK_CURRENT_KIND
   version: typeof ANIME25D_PLAYBACK_CURRENT_VERSION
   credits: Anime25DCredit[]
+  /** The pieces the figure is split into (docs/format.md §5.14.3); absent, its layers name none but by class. */
+  pieces?: Anime25DPieceTable
+}
+
+/** A package of version 8: the current version's kind and credits, without pieces. */
+export interface Anime25DPlaybackV8 extends Anime25DPlaybackContent<PoseCorrection> {
+  kind: typeof ANIME25D_PLAYBACK_CURRENT_KIND
+  version: typeof ANIME25D_PLAYBACK_CREDITS_VERSION
+  credits: Anime25DCredit[]
 }
 
 /** A package of version 7: its identity names the reference project, and its pose-correction axes have their old keys. */
@@ -411,7 +488,7 @@ export interface Anime25DPlaybackV7 extends Anime25DPlaybackContent<PoseCorrecti
 }
 
 /** A package of any version this player reads. */
-export type Anime25DPlaybackDocument = Anime25DPlayback | Anime25DPlaybackV7
+export type Anime25DPlaybackDocument = Anime25DPlayback | Anime25DPlaybackV8 | Anime25DPlaybackV7
 
 /**
  * A part that moves on its own (an earring, a charm, a skirt, a ribbon), as a
@@ -438,7 +515,8 @@ export interface Anime25DPart {
 
 export interface Anime25DPartProfile {
   version: 1
-  source: 'ai-vision' | 'none'
+  /** `human` from version 9 on: a person changed the parts. */
+  source: 'ai-vision' | 'none' | 'human'
   parts: Anime25DPart[]
 }
 
@@ -468,16 +546,17 @@ export function isAnime25DPlayback(value: unknown): value is Anime25DPlaybackDoc
         record.engine === ANIME25D_PROJECT_NAME &&
         [record.engineUrl, record.license, record.copyright].every(isCredit) &&
         isPlaybackContent(record, isPoseCorrectionsV7)
+    case ANIME25D_PLAYBACK_CREDITS_VERSION:
     case ANIME25D_PLAYBACK_CURRENT_VERSION:
       return record.kind === ANIME25D_PLAYBACK_CURRENT_KIND &&
         isCredits(record.credits) &&
-        isPlaybackContent(record, isPoseCorrections)
+        isPlaybackContent(record, isPoseCorrections, record.version === ANIME25D_PLAYBACK_CURRENT_VERSION)
     default:
       return false
   }
 }
 
-function isPlaybackContent(record: Record<string, unknown>, isCorrections: (value: unknown) => boolean): boolean {
+function isPlaybackContent(record: Record<string, unknown>, isCorrections: (value: unknown) => boolean, pieces = false): boolean {
   const { pixelCanvas: canvas, layers, anchors, chestProfile, shellProfile, mouthProfile } = record
   return (
     isPlaybackCanvas(canvas) &&
@@ -489,7 +568,8 @@ function isPlaybackContent(record: Record<string, unknown>, isCorrections: (valu
     (record.turnKeyforms === undefined || isAnime25DTurnKeyforms(record.turnKeyforms)) &&
     (record.bodyTurnKeyforms === undefined || isAnime25DTurnKeyforms(record.bodyTurnKeyforms)) &&
     (record.enhancement === undefined || isEnhancement(record.enhancement)) &&
-    isOptionalPartProfile(record.partProfile) &&
+    isOptionalPartProfile(record.partProfile, pieces) &&
+    (!pieces || isPieceContent(record.pieces, layers)) &&
     playbackMeshesFit({ layers, anchors, pixelCanvas: canvas, partProfile: record.partProfile }, shellProfile) &&
     (record.figureStance === undefined || record.figureStance === 'ground' || record.figureStance === 'float')
   )
