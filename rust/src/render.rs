@@ -501,8 +501,6 @@ impl Renderer {
         self.arm.glow = self.glow;
     }
 
-    /// Asks for her light (a `FigureLight` as JSON, `docs/light.md`; `null` for none), eased toward
-    /// from the light now as [`Renderer::advance_light`] is called; `immediate` takes it at once.
     /// Whether a bust ends in a soft fade over its lowest eighth or so (`BUST_FADE`) instead of a
     /// cut: off until asked, as a host that fades her in its own view would fade her twice. A
     /// standing figure (one with ground) never fades.
@@ -510,6 +508,8 @@ impl Renderer {
         self.fade_asked = on;
     }
 
+    /// Asks for her light (a `FigureLight` as JSON, `docs/light.md`; `null` for none), eased toward
+    /// from the light now as [`Renderer::advance_light`] is called; `immediate` takes it at once.
     pub fn set_light(&mut self, light: &serde_json::Value, immediate: bool) {
         self.lighting.set(light, immediate);
     }
@@ -1153,8 +1153,6 @@ const MAGNIFY_THRESHOLD: f64 = 1.05;
 /// `ATLAS_MAX_ANISOTROPY`.
 const ATLAS_MAX_ANISOTROPY: u16 = 4;
 
-/// `planAtlasSampling`: for an atlas drawn `m` target pixels per atlas pixel, how its layers read it
-/// (`frame.sampling`: 0 as always, 1 Catmull-Rom, 2 a LOD bias) and the bias.
 /// Where a `canvas` is drawn in a target of `size` pixels: (x, y, width, height). A target the
 /// reference would make for it (each side the canvas's at one scale, rounded:
 /// `resolveAnime25DRenderSurface`) is filled as it fills it, each side to its edges; any other is
@@ -1170,6 +1168,8 @@ pub fn fit(size: (u32, u32), canvas: [f32; 2]) -> (f32, f32, f32, f32) {
     ((size.0 as f32 - w) / 2.0, (size.1 as f32 - h) / 2.0, w, h)
 }
 
+/// `planAtlasSampling`: for an atlas drawn `m` target pixels per atlas pixel, how its layers read it
+/// (`frame.sampling`: 0 as always, 1 Catmull-Rom, 2 a LOD bias) and the bias.
 pub(crate) fn plan_atlas_sampling(m: f64) -> (f32, f32) {
     if m > MAGNIFY_THRESHOLD {
         return (1.0, 0.0);

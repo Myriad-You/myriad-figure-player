@@ -122,10 +122,14 @@ public enum RigTouchPicking {
         if end <= start { return y < start ? 1 : 0 }
         let t = max(0,min(1,(y - start) / (end - start))); return 1 - t * t * (3 - 2 * t)
     }
-    /// Native Metal uses an aspect-fit viewport; letterbox pixels are not part of the character canvas.
-    public static func aspectFitPoint(_ point: SIMD2<Double>, bounds: SIMD2<Double>, canvas: SIMD2<Double>) -> SIMD2<Double>? {
-        guard [point.x,point.y,bounds.x,bounds.y,canvas.x,canvas.y].allSatisfy(\.isFinite), min(bounds.x,bounds.y,canvas.x,canvas.y) > 0 else { return nil }
-        let scale = min(bounds.x / canvas.x,bounds.y / canvas.y), origin = (bounds - canvas * scale) / 2, p = (point - origin) / scale
+    /// A point in a view of `bounds` (drawn `scale` pixels to the point) on the canvas, where the Metal scene
+    /// draws it (`RigSceneRenderer.fit` on the view's drawable): a drawable the canvas fills is filled to its
+    /// edges, any other is fitted whole and centred, its margin not part of the canvas.
+    public static func aspectFitPoint(_ point: SIMD2<Double>, bounds: SIMD2<Double>, canvas: SIMD2<Double>, scale: Double = 1) -> SIMD2<Double>? {
+        guard [point.x,point.y,bounds.x,bounds.y,canvas.x,canvas.y,scale].allSatisfy(\.isFinite), min(bounds.x,bounds.y,canvas.x,canvas.y,scale) > 0 else { return nil }
+        let size = (bounds * scale).rounded(.toNearestOrAwayFromZero), v = RigSceneRenderer.fit(width: Int(size.x),height: Int(size.y),canvasWidth: canvas.x,canvasHeight: canvas.y)
+        let pixel = point * scale
+        let p = SIMD2((pixel.x - v.originX) / v.width * canvas.x,(pixel.y - v.originY) / v.height * canvas.y)
         return p.x >= 0 && p.y >= 0 && p.x < canvas.x && p.y < canvas.y ? p : nil
     }
 }
