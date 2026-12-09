@@ -350,6 +350,10 @@
     "Anime25DEditRecolor",
     "Anime25DMotionEnvelopeProbeId",
     "CREDITED_AUTHORS",
+    "FIGURE_FRAME_CLIPS",
+    "FigureFrameClip",
+    "FigureFrameOptions",
+    "FigureFramesIndex",
     "POSE_CORRECTION_REGIONS",
     "PoseCorrection",
     "PoseCorrectionAtlas",
@@ -366,6 +370,7 @@
     "PoseCorrectionV7",
     "WORKBENCH_DRIVER",
     "appendPoseCorrectionPatch",
+    "checkFrameClips",
     "clampPoseCorrectionPatch",
     "clientDeltaToPoseCorrection",
     "countPoseCorrectionChanges",
@@ -382,6 +387,7 @@
     "poseCorrectionTransitionDriver",
     "poseCorrectionsFromV7",
     "poseCorrectionsToV7",
-    "projectPoseCorrectionToClient"
+    "projectPoseCorrectionToClient",
+    "recordFigureFrames"
   ]
 }

@@ -131,6 +131,44 @@ play as sprite animation. `frames/index.json`:
   not PNGs.
 - An index may carry more fields (what drove each clip, for one); readers ignore what they do not know.
 
+### 4.1 Recording frames
+
+The frames are drawn by this player and read back from its canvas (`recordFigureFrames` in
+`src/anime25drig/frameRecorder.ts`, exported from `@myriad-you/figure-player/workbench`). It runs in any page with
+WebGL2: the studio's webview, or headless Chromium from the script below. The recorder keeps its own clock (each frame
+is one tick of `1 / fps` seconds) and seeds what is left to chance, so the same package and options make the same frames
+on the same browser and GPU. A frame the same as one already made (a held pose) is written once and named again.
+
+Each clip starts from rest: the driver back at every rest, nothing moving her on her own (no idle sway, hair wind or
+blinks), held still at mid-breath, then run 1.5 s unrecorded so her hair and chest settle. Then the driver is asked for
+the clip's values, and she eases there as she does for any host, while frames are taken. So every clip but `idle`
+begins at the same pose, and a game can cut from one clip's first frame to another's.
+
+| Clip | Loops | Seconds | What drives it |
+|---|---|---|---|
+| `idle` | yes | 3.4 | breathing only: one whole breath, recorded from a whole breath on, so its last frame leads into its first |
+| `blink` | no | 0.5 | one blink |
+| `mouth-a`, `-i`, `-u`, `-e`, `-o` | no | 0.4 | the mouth opening to each vowel's shape (`jaw`, `mouthWide`, `mouthRound`), held at its end |
+| `smile`, `angry`, `sad`, `surprised`, `blush` | no | 0.8 | an expression (`eyeSmile`, `lipCurve`, `anger`, `browLift`, `eyeWide`, `accentBlush`, …), held at its end |
+| `look-n`, `-ne`, `-e`, `-se`, `-s`, `-sw`, `-w`, `-nw` | no | 0.8 | the head and eyes turning toward that way on the picture (north up, east image right), held |
+
+The index gives each clip's driver values (`set`, and `blink` or `breathing` where they apply), so a clip can be
+recorded again or matched by a live plugin. Played backwards, a held clip returns to rest. A host can record its own
+clips: `recordFigureFrames(playback, atlasUrl, rigManifest, { clips, width, height, fps, onFrame })` with
+`FigureFrameClip` records, checked by `checkFrameClips`.
+
+From a shell (Chromium from `pnpm exec playwright install chromium`):
+
+```sh
+pnpm record-frames <package dir> <out dir> [--width W] [--height H] [--fps N] [--clips idle,blink] [--software] [--check]
+```
+
+It writes `index.json` and the frames into the new `<out dir>`, ready for `myriad-figure-export --frames <out dir>`.
+Frames default to 768 pixels wide at the canvas's aspect, 30 fps. `--software` draws with SwiftShader, on a machine
+without a GPU (CI does). `--check` fails if a frame is all but empty or a clip never moves off the rest pose. The
+whole set of the test figure (`src/fixtures/test-figure/`, drawn from shapes by `scripts/test-figure.ts` so CI has a
+package without anyone's artwork) is 466 frames.
+
 ## 5. License
 
 `LICENSE.txt` and `NOTICE.txt` are the repository's `LICENSE` and `NOTICE`: the player, its native ports and its

@@ -1,0 +1,237 @@
+import type { MeropeRigManifest } from '../rig/types'
+import type { Anime25DDriver } from './driver'
+import type { Anime25DPlaybackDocument } from './types'
+import { FigurePlayer } from '../player'
+import { IDENTITY_DRIVER } from './driver'
+import { encodeRgbaPng, straightFromReadPixels } from './framePng'
+
+// The figure drawn by this player as sequence frames (docs/engine-export.md §4): clips of an idle breath, a blink,
+// mouth shapes, expressions and the head turned eight ways, each frame read back from the canvas as a transparent PNG.
+// The fallback any game engine can play. Runs in a page with WebGL2 (the studio's webview, or headless Chromium from
+// scripts/record-frames.ts); the clock is the recorder's, so the same package and options make the same frames on
+// the same browser and GPU.
+
+/** One clip: from rest, the driver eased toward `set` while frames are taken. */
+export interface FigureFrameClip {
+  /** Its name, and its frames' folder: lower-case letters, digits and `-`. */
+  name: string
+  /** Whether its last frame leads back to its first. */
+  loop: boolean
+  /** How long it runs, in seconds. */
+  seconds: number
+  /** What the driver is asked for from its first frame; the figure eases there as set() eases. */
+  set: Partial<Anime25DDriver>
+  /** Blinks once on its first frame. */
+  blink?: boolean
+  /** Breathes while it runs (otherwise held still at mid-breath, so clips follow one another). */
+  breathing?: boolean
+  /** Seconds run from rest before its first frame, unrecorded. Default 1.5. */
+  settle?: number
+}
+
+/** The player's breath (bodyFrames.ts): 3.4 s, so a breath recorded from a whole number of them loops. */
+const BREATH_SECONDS = 3.4
+const SHAPE_SECONDS = 0.4
+const EXPRESSION_SECONDS = 0.8
+const LOOK_SECONDS = 0.8
+
+/** The eight ways the head turns, by compass on the picture: north is up, east is image right. */
+const LOOKS: Array<[string, number, number]> = [
+  ['n', 0, -1],
+  ['ne', Math.SQRT1_2, -Math.SQRT1_2],
+  ['e', 1, 0],
+  ['se', Math.SQRT1_2, Math.SQRT1_2],
+  ['s', 0, 1],
+  ['sw', -Math.SQRT1_2, Math.SQRT1_2],
+  ['w', -1, 0],
+  ['nw', -Math.SQRT1_2, -Math.SQRT1_2],
+]
+
+/** The clips recorded unless others are given: idle first, as it starts the stage's clock at a whole breath. */
+export const FIGURE_FRAME_CLIPS: readonly FigureFrameClip[] = [
+  { name: 'idle', loop: true, seconds: BREATH_SECONDS, set: {}, breathing: true, settle: 2 * BREATH_SECONDS },
+  { name: 'blink', loop: false, seconds: 0.5, set: {}, blink: true },
+  // Mouth shapes for lip sync, by the five vowels.
+  { name: 'mouth-a', loop: false, seconds: SHAPE_SECONDS, set: { jaw: 0.85 } },
+  { name: 'mouth-i', loop: false, seconds: SHAPE_SECONDS, set: { jaw: 0.25, mouthWide: 0.85 } },
+  { name: 'mouth-u', loop: false, seconds: SHAPE_SECONDS, set: { jaw: 0.3, mouthRound: 0.85 } },
+  { name: 'mouth-e', loop: false, seconds: SHAPE_SECONDS, set: { jaw: 0.5, mouthWide: 0.5 } },
+  { name: 'mouth-o', loop: false, seconds: SHAPE_SECONDS, set: { jaw: 0.6, mouthRound: 0.6 } },
+  { name: 'smile', loop: false, seconds: EXPRESSION_SECONDS, set: { eyeSmile: 0.85, lipCurve: 0.7 } },
+  { name: 'angry', loop: false, seconds: EXPRESSION_SECONDS, set: { anger: 1, browLift: -0.7, lipCurve: -0.5 } },
+  { name: 'sad', loop: false, seconds: EXPRESSION_SECONDS, set: { browLift: 0.5, lipCurve: -0.7, lidL: 0.8, lidR: 0.8, gazeY: 0.3 } },
+  { name: 'surprised', loop: false, seconds: EXPRESSION_SECONDS, set: { eyeWide: 1, browLift: 0.8, jaw: 0.4, mouthRound: 0.4 } },
+  { name: 'blush', loop: false, seconds: EXPRESSION_SECONDS, set: { accentBlush: 1, eyeSmile: 0.4, lipCurve: 0.4 } },
+  ...LOOKS.map(([way, x, y]): FigureFrameClip => ({
+    name: `look-${way}`,
+    loop: false,
+    seconds: LOOK_SECONDS,
+    // headPitch raises the face; gazeY looks down the picture.
+    set: { headYaw: 0.8 * x, headPitch: -0.8 * y, gazeX: 0.6 * x, gazeY: 0.6 * y },
+  })),
+]
+
+export interface FigureFrameOptions {
+  /** Each frame's size in pixels; the figure is fitted inside it and centred. Default 768 × the canvas's aspect. */
+  width?: number
+  height?: number
+  /** Frames a second. Default 30. */
+  fps?: number
+  clips?: readonly FigureFrameClip[]
+  /** Seeds the blinks and anything else left to chance. Default 1. */
+  seed?: number
+  /** Each frame as it is made, in order: its path under `frames/` and its PNG. */
+  onFrame?: (path: string, png: Uint8Array) => void | Promise<void>
+}
+
+/** The frames index (docs/engine-export.md §4), each clip with what drove it. */
+export interface FigureFramesIndex {
+  framesVersion: 1
+  fps: number
+  width: number
+  height: number
+  clips: Array<{ name: string, loop: boolean, frames: string[], set: Partial<Anime25DDriver>, blink?: boolean, breathing?: boolean }>
+}
+
+/** The rest of every number, the switches set for recording: nothing moves her but the clip. */
+function restDriver(breathing: boolean): Partial<Anime25DDriver> {
+  return {
+    ...IDENTITY_DRIVER,
+    breathing,
+    torsoBreath: breathing,
+    // The wind and the idle sway do not come round again within a clip, and a clip should loop or hold.
+    hairWind: false,
+    idleSway: false,
+    autoBlink: false,
+    followPointer: false,
+    talking: false,
+    singing: false,
+    thinking: false,
+  }
+}
+
+const CLIP_NAME = /^[a-z0-9][a-z0-9-]*$/
+
+/** Checks the clips before anything is drawn: names that are folder names, once each; times that make frames. */
+export function checkFrameClips(clips: readonly FigureFrameClip[], fps: number): void {
+  if (!(fps > 0 && fps <= 240)) throw new RangeError(`fps ${fps} is not over 0 and up to 240`)
+  const names = new Set<string>()
+  for (const clip of clips) {
+    if (!CLIP_NAME.test(clip.name) || clip.name.length > 64) throw new RangeError(`clip name ${JSON.stringify(clip.name)} is not lower-case letters, digits and -`)
+    if (names.has(clip.name)) throw new RangeError(`two clips are named ${clip.name}`)
+    names.add(clip.name)
+    if (!(clip.seconds > 0 && clip.seconds <= 60)) throw new RangeError(`clip ${clip.name} runs ${clip.seconds} s`)
+    if (clip.settle !== undefined && !(clip.settle >= 0 && clip.settle <= 60)) throw new RangeError(`clip ${clip.name} settles ${clip.settle} s`)
+  }
+}
+
+/** How many frames a clip has: at least one, its seconds at `fps` rounded. */
+export function frameCount(clip: FigureFrameClip, fps: number): number {
+  return Math.max(1, Math.round(clip.seconds * fps))
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** The canvas's pixels as drawn, whatever the stage left bound for reading (put back after). */
+function readCanvas(gl: WebGL2RenderingContext, width: number, height: number, into: Uint8Array): void {
+  const framebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
+  const pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null
+  const alignment = gl.getParameter(gl.PACK_ALIGNMENT) as number
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+  gl.pixelStorei(gl.PACK_ALIGNMENT, 4)
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, into)
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer)
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack)
+  gl.pixelStorei(gl.PACK_ALIGNMENT, alignment)
+}
+
+/** A key for a frame's bytes, to find one already written. */
+function digest(bytes: Uint8Array): string {
+  let h = 0x811C9DC5
+  for (let i = 0; i < bytes.length; i += 7) h = Math.imul(h ^ bytes[i]!, 0x01000193)
+  return `${bytes.length}:${h >>> 0}`
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
+/**
+ * Records the clips of one package: the index, and each frame through `onFrame` as it is made. A frame the same as
+ * one already made (a held pose) is not made again: the index names the first.
+ */
+export async function recordFigureFrames(
+  playback: Anime25DPlaybackDocument,
+  atlasUrl: string,
+  rigManifest?: MeropeRigManifest,
+  options: FigureFrameOptions = {},
+): Promise<FigureFramesIndex> {
+  const fps = options.fps ?? 30
+  const clips = options.clips ?? FIGURE_FRAME_CLIPS
+  checkFrameClips(clips, fps)
+  const canvasSize = playback.pixelCanvas
+  const width = Math.round(options.width ?? 768)
+  const height = Math.round(options.height ?? (options.width ?? 768) * canvasSize.height / canvasSize.width)
+  if (!(width >= 1 && width <= 16384 && height >= 1 && height <= 16384)) throw new RangeError(`frames of ${width} × ${height}`)
+
+  const canvas = document.createElement('canvas')
+  const player = new FigurePlayer(canvas, playback, rigManifest, mulberry32(options.seed ?? 1))
+  try {
+    player.resize(width, height, 1)
+    await player.loadAtlas(atlasUrl)
+    const gl = canvas.getContext('webgl2')
+    if (!gl) throw new Error('the player has no WebGL2 context to read')
+    const read = new Uint8Array(width * height * 4)
+    const dt = 1 / fps
+    const made = new Map<string, Array<[string, Uint8Array]>>()
+    const index: FigureFramesIndex = { framesVersion: 1, fps, width, height, clips: [] }
+    for (const clip of clips) {
+      player.set(restDriver(clip.breathing ?? false))
+      for (let t = 0, settle = Math.round((clip.settle ?? 1.5) * fps); t < settle; t++) player.tick(dt)
+      player.set(clip.set)
+      if (clip.blink) player.blinkNow()
+      const frames: string[] = []
+      for (let f = 0, count = frameCount(clip, fps); f < count; f++) {
+        player.tick(dt)
+        readCanvas(gl, width, height, read)
+        const png = await encodeRgbaPng(straightFromReadPixels(read, width, height), width, height)
+        const key = digest(png)
+        const same = made.get(key)?.find(([, bytes]) => sameBytes(bytes, png))
+        if (same) {
+          frames.push(same[0])
+          continue
+        }
+        const path = `${clip.name}/${String(f).padStart(4, '0')}.png`
+        made.set(key, [...(made.get(key) ?? []), [path, png]])
+        frames.push(path)
+        await options.onFrame?.(path, png)
+      }
+      index.clips.push({
+        name: clip.name,
+        loop: clip.loop,
+        frames,
+        set: { ...clip.set },
+        ...(clip.blink ? { blink: true } : {}),
+        ...(clip.breathing ? { breathing: true } : {}),
+      })
+    }
+    return index
+  }
+  finally {
+    player.dispose()
+  }
+}

@@ -167,7 +167,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 
 ## 游戏引擎导出
 
-[`export/`](export/)：Rust crate `myriad-figure-export`，把一个形象包写成给游戏引擎用的导出包（文件夹或 zip）：原样的包、驱动参数清单（`docs/driver.json`）、可选的序列帧、播放器的许可。各端导出都调这一份；目录结构、`bundle.json` 字段、序列帧索引和各引擎的接法见 [docs/engine-export.md](docs/engine-export.md)。命令行：`cargo run --release --manifest-path export/Cargo.toml -- [--zip] [--frames <目录>] [--name <名字>] [--package-id <id>] <包目录> <输出>`。
+[`export/`](export/)：Rust crate `myriad-figure-export`，把一个形象包写成给游戏引擎用的导出包（文件夹或 zip）：原样的包、驱动参数清单（`docs/driver.json`）、可选的序列帧、播放器的许可。各端导出都调这一份；目录结构、`bundle.json` 字段、序列帧索引和各引擎的接法见 [docs/engine-export.md](docs/engine-export.md)。命令行：`cargo run --release --manifest-path export/Cargo.toml -- [--zip] [--frames <目录>] [--name <名字>] [--package-id <id>] <包目录> <输出>`。序列帧由本播放器画出、从画布读回（`recordFigureFrames`，在 `@myriad-you/figure-player/workbench`）：待机呼吸、眨眼、五个口型、几种表情和八个方向的转头；命令行 `pnpm record-frames <包目录> <输出目录> [--software] [--check]` 用无头 Chromium 录（见 docs/engine-export.md §4.1）。`src/fixtures/test-figure/` 是 `scripts/test-figure.ts` 用图形画出的测试形象，CI 用它，不含任何人的美术。
 
 ## 包入口一览
 
@@ -177,7 +177,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 | --- | --- | --- | --- |
 | `@myriad-you/figure-player` | `src/index.ts` | 预发布 | 播放核心导出：`FigurePlayer`、`Anime25DStage`、驱动接口与基础驱动、`Anime25DPose` 序列化与混合（`poseToJSON` / `poseFromJSON` / `blendPoses`）、`FigureError`、`sameLiveFaceRuntime` 及直接相关类型。 |
 | `@myriad-you/figure-player/contract` | `src/contract.ts` | 无稳定承诺 | 表演契约（`sanitizePerformanceDirective`、`meropePerformanceEventDetail`、`meropeStateEventDetail`、`moodBand`、`FACE_PRESETS`、`tierExtent`）与 rig 契约（`MeropeRigManifest`、版本上限、`CHARACTER_ASSET_PROFILES`、`isRigManifest`、`isLiveMeropeManifest`、`MeropeRigImportSource`、重画表情种类、`isDocumentTurnKeyforms` 等），以及驱动参数清单 `driverManifest()`（与 `docs/driver.json` 相同）。目录与校验逻辑统一在此维护。 |
-| `@myriad-you/figure-player/workbench` | `src/workbench.ts` | 无稳定承诺 | 仅限制作/调试工作台使用：编辑预览（`Anime25DStage.previewEdits()` 藏起、换色、标出选中、先画出要加的件，`canvasPointAtClient()`/`clientPointOfCanvas()` 换算页面点与画布像素，`pickPackageLayer()` 点选回包里的层名，见 [docs/edit-record.md](docs/edit-record.md) §7）、舞台当前帧与 GPU 图层（`PoseCorrectionStageSource`，经 `Anime25DStage.poseStage()` 获取）、姿势修正拾取/投影/几何、`WORKBENCH_DRIVER`、运动包络探针与署名字段。`Anime25DStage.previewPoseCorrections()` 亦仅面向工作台。 |
+| `@myriad-you/figure-player/workbench` | `src/workbench.ts` | 无稳定承诺 | 仅限制作/调试工作台使用：编辑预览（`Anime25DStage.previewEdits()` 藏起、换色、标出选中、先画出要加的件，`canvasPointAtClient()`/`clientPointOfCanvas()` 换算页面点与画布像素，`pickPackageLayer()` 点选回包里的层名，见 [docs/edit-record.md](docs/edit-record.md) §7）、舞台当前帧与 GPU 图层（`PoseCorrectionStageSource`，经 `Anime25DStage.poseStage()` 获取）、姿势修正拾取/投影/几何、`WORKBENCH_DRIVER`、运动包络探针与署名字段，以及给游戏引擎录序列帧的 `recordFigureFrames`、`FIGURE_FRAME_CLIPS`、`checkFrameClips`（docs/engine-export.md §4.1）。`Anime25DStage.previewPoseCorrections()` 亦仅面向工作台。 |
 | `@myriad-you/figure-player/internals` | `src/internals.ts` | 无稳定承诺 | 供在舞台之上自建完整驱动的宿主使用的底层零件：包格式类型与图层名解析词表、驱动参数响应与合成步骤、变形与姿势辅助、以及基于图集像素的眼/嘴表情图形生成辅助。本身不含表演系统与 rig 制作工具，普通播放页无需引入。 |
 
 ## 错误码
