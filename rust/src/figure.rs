@@ -445,15 +445,17 @@ impl Float {
         body.clamp(-1.0, 1.0) * FLOAT_SWAY * rest.leg_span
     }
 
-    /// Steps the hips, legs and knees after the chest moved to its sway at `body`.
-    fn step(&mut self, rest: &Rest, dt: f64, body: f64) {
+    /// Steps the hips, legs and knees after the chest moved to its sway at `body`; without her
+    /// `physics` they are where the sway puts them at once (`figureFloat.ts` `!dynamic`).
+    fn step(&mut self, rest: &Rest, dt: f64, body: f64, physics: bool) {
         let chest = Float::chest_x(rest, body);
         let sway = body.clamp(-1.0, 1.0);
         // The leg the sway leaves behind folds back at the knee.
         let fold = [sway.max(0.0), (-sway).max(0.0)];
-        if !self.settled || dt.is_nan() || dt <= 0.0 {
-            // Settled from its first step with time in it (the Mac's first frame always has some).
-            let settled = self.settled || dt > 0.0;
+        if !physics || !self.settled || dt.is_nan() || dt <= 0.0 {
+            // Settled from its first step with time in it (the Mac's first frame always has some),
+            // or one without her physics.
+            let settled = self.settled || dt > 0.0 || !physics;
             *self = Float { hips: Swing { value: chest, velocity: 0.0 }, knees: fold.map(|f| Swing { value: f, velocity: 0.0 }), settled, ..Float::default() };
             return;
         }
@@ -790,8 +792,10 @@ impl Lag {
 
     /// `PartSways.step`: toward where the bones carry its anchor now, its lag giving out softly.
     /// What hangs free is thrown by a lean as by a sway: its anchor goes where her trunk's lean
-    /// has it too (`lean`, once one is thrown).
-    fn step(&mut self, pose: &Pose, dt: Option<f64>, lean: Option<&Pitch>) {
+    /// has it too (`lean`, once one is thrown). Without her `physics` it is at its target, and
+    /// starts from there when she has it again (`partSway.ts`: `settled` as it is set).
+    fn step(&mut self, pose: &Pose, dt: Option<f64>, lean: Option<&Pitch>, physics: bool) {
+        let dt = dt.filter(|_| physics);
         let target = self.carrier.bone(pose).apply(self.anchor);
         let target = lean.map_or(target, |p| p.carry_point(target, pitch::Kind::Trunk, self.anchor));
         let at = match (self.at, dt) {
@@ -809,8 +813,9 @@ impl Lag {
                 target
             }
         };
-        // It starts from its first step with time in it (the Mac's first frame always has some).
-        self.at = (self.at.is_some() || dt.is_some()).then_some(at);
+        // It starts from its first step with time in it (the Mac's first frame always has some), or
+        // one without her physics.
+        self.at = (self.at.is_some() || dt.is_some() || !physics).then_some(at);
         let (x, y) = (at[0] - target[0], at[1] - target[1]);
         let lag = x.hypot(y);
         let keep = if lag > 0.0 { self.reach * (lag / self.reach).tanh() / lag } else { 1.0 };
@@ -1001,7 +1006,10 @@ impl Body {
     ///
     /// Then she leans toward you or away and turns as `lean` says (`FigureBody.step`), her hips,
     /// chest and arms having come after the last lean and turn with her physics (`stepParts`).
-    pub fn step(&mut self, body: f64, dt: f64, joint: impl Fn(usize, usize) -> Option<([f64; 2], [f64; 2])>, lift: impl Fn([f64; 2]) -> [f64; 2], lean: Lean) {
+    ///
+    /// Without her `physics` (the driver's) nothing of it gives: each part is where it is asked
+    /// at once, her skirt on her hips, her knees as her weight sets them (`settle`).
+    pub fn step(&mut self, body: f64, dt: f64, joint: impl Fn(usize, usize) -> Option<([f64; 2], [f64; 2])>, lift: impl Fn([f64; 2]) -> [f64; 2], lean: Lean, physics: bool) {
         let body_reach = body * self.reach;
         let pose = self.posed(body_reach);
         let substep = (dt.is_finite() && dt > 0.0).then_some(dt.min(0.05));
@@ -1015,15 +1023,15 @@ impl Body {
             }
             None => pose.chest.apply(pivot),
         };
-        self.arms.step(shoulder, pose.chest.angle(), substep.unwrap_or(0.0));
+        self.arms.step(shoulder, pose.chest.angle(), substep.unwrap_or(0.0), physics);
         if let Some(float) = &mut self.float {
-            float.step(&self.rest, dt, body_reach);
+            float.step(&self.rest, dt, body_reach, physics);
         }
         let thrown = self.pitch.as_ref().filter(|p| p.thrown());
         for lag in self.lags.iter_mut().flatten() {
-            lag.step(&pose, substep, thrown);
+            lag.step(&pose, substep, thrown, physics);
         }
-        let dynamic = substep.is_some();
+        let dynamic = substep.is_some() && physics;
         if let Some(turn) = &mut self.turn {
             turn.follow(substep.unwrap_or(0.0), dynamic);
         }
@@ -1040,10 +1048,15 @@ impl Body {
         let free = [weight.max(0.0), (-weight).max(0.0)];
         self.stance.pelvis_tilt = weight * 0.045;
         match substep {
-            Some(dt) => self.fall.step(down, dt, self.skirt_tuning.0, self.skirt_tuning.1),
-            None => self.fall = Spring { value: down, velocity: 0.0 },
+            Some(dt) if physics => self.fall.step(down, dt, self.skirt_tuning.0, self.skirt_tuning.1),
+            _ => self.fall = Spring { value: down, velocity: 0.0 },
         }
-        if let Some(dt) = substep {
+        if !physics {
+            self.skirt = Spring { value: hips, velocity: 0.0 };
+            for (knee, f) in self.knees.iter_mut().zip(free) {
+                *knee = Spring { value: f, velocity: 0.0 };
+            }
+        } else if let Some(dt) = substep {
             self.skirt.step(hips, dt, self.skirt_tuning.0, self.skirt_tuning.1);
             for (knee, f) in self.knees.iter_mut().zip(free) {
                 knee.step(f, dt, 1.8, 0.75);
@@ -1277,11 +1290,11 @@ mod tests {
         let leg = |x: f64, inward: f64| LegRest { hip: [x, 200.0], knee: [x, 290.0], ankle: [x, 370.0], toe: [x, 400.0], inward };
         let rest = Rest { hips: [150.0, 200.0], waist: [150.0, 150.0], neck_base: [150.0, 100.0], ground_y: 400.0, leg_span: 200.0, legs: [leg(130.0, 1.0), leg(170.0, -1.0)] };
         let mut float = Float::default();
-        float.step(&rest, 1.0 / 60.0, 0.0);
+        float.step(&rest, 1.0 / 60.0, 0.0, true);
         // She sways full toward +x: her chest goes 10 across at once, her hips after it.
         let mut most: f64 = 0.0;
         for _ in 0..30 {
-            float.step(&rest, 1.0 / 60.0, 1.0);
+            float.step(&rest, 1.0 / 60.0, 1.0, true);
             let pose = float.pose(&rest, 1.0);
             // Her legs swing back from her hips' start, the other way.
             most = most.max(float.legs[0].value.abs());
@@ -1289,7 +1302,7 @@ mod tests {
         }
         assert!(most > 0.01, "{most}");
         for _ in 0..600 {
-            float.step(&rest, 1.0 / 60.0, 1.0);
+            float.step(&rest, 1.0 / 60.0, 1.0, true);
         }
         let pose = float.pose(&rest, 1.0);
         // Settled, her hips come under where her chest went (10 across), her spine bending back

@@ -17,7 +17,7 @@ pub(crate) struct Tuning {
 }
 
 const HEAD: Tuning = Tuning { hz: 3.4, damping: 0.22, gain: 1.6, stretch_limit: 0.03, sway_limit: 0.0 };
-const SLEEVE: Tuning = Tuning { hz: 3.0, damping: 0.22, gain: 4.5, stretch_limit: 0.07, sway_limit: 0.0 };
+pub(crate) const SLEEVE: Tuning = Tuning { hz: 3.0, damping: 0.22, gain: 4.5, stretch_limit: 0.07, sway_limit: 0.0 };
 
 /// Where a volume hangs as drawn (`RigJellyVolume.Element`): from `anchor` along `axis`, `length`
 /// long; cut off by the canvas at `cut_y`; giving all along it (`soft_reach` 1), or in its middle
@@ -84,10 +84,11 @@ pub(crate) struct Jelly {
 }
 
 impl Jelly {
-    /// Its anchor at `anchor` after `dt` seconds, hanging along `axis`, `length` long.
-    pub(crate) fn step(&mut self, tuning: &Tuning, anchor: [f64; 2], axis: [f64; 2], length: f64, dt: f64) {
+    /// Its anchor at `anchor` after `dt` seconds, hanging along `axis`, `length` long; not
+    /// `dynamic` (her physics off), it rests where its anchor is.
+    pub(crate) fn step(&mut self, tuning: &Tuning, anchor: [f64; 2], axis: [f64; 2], length: f64, dt: f64, dynamic: bool) {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
-        if !(anchor[0].is_finite() && anchor[1].is_finite()) || length <= 0.0 {
+        if !dynamic || !(anchor[0].is_finite() && anchor[1].is_finite()) || length <= 0.0 {
             self.reset(anchor);
             return;
         }
@@ -168,14 +169,14 @@ impl Volumes {
 
     /// Steps her head's volume from where her chin was carried (`chin`), and each sleeve's from
     /// where its shoulder was (`shoulder`, by layer), over `dt` seconds, down being the way her
-    /// head is tilted (`tilt`, `headTilt`).
-    pub fn step(&mut self, chin: [f64; 2], tilt: f64, shoulder: impl Fn(usize) -> Option<[f64; 2]>, dt: f64) {
+    /// head is tilted (`tilt`, `headTilt`); not `dynamic` (her physics off), each rests where it is.
+    pub fn step(&mut self, chin: [f64; 2], tilt: f64, shoulder: impl Fn(usize) -> Option<[f64; 2]>, dt: f64, dynamic: bool) {
         let Some((head, jelly)) = &mut self.head else { return };
         let down = [-tilt.sin(), tilt.cos()];
-        jelly.step(&HEAD, chin, [-down[0], -down[1]], head.length, dt);
+        jelly.step(&HEAD, chin, [-down[0], -down[1]], head.length, dt, dynamic);
         for (layer, element, jelly) in &mut self.sleeves {
             if let Some(at) = shoulder(*layer) {
-                jelly.step(&SLEEVE, at, down, element.length, dt);
+                jelly.step(&SLEEVE, at, down, element.length, dt, dynamic);
             }
         }
     }
@@ -218,7 +219,7 @@ mod tests {
         let mut most = 0.0_f64;
         for frame in 0..240 {
             let y = if frame < 10 { 0.0 } else if frame < 16 { -(frame - 10) as f64 * 3.0 } else { -18.0 };
-            jelly.step(&SLEEVE, [0.0, y], [0.0, 1.0], 100.0, 1.0 / 60.0);
+            jelly.step(&SLEEVE, [0.0, y], [0.0, 1.0], 100.0, 1.0 / 60.0, true);
             most = most.max(jelly.stretch.abs());
         }
         assert!(most > 0.005 && most <= 0.07, "{most}");

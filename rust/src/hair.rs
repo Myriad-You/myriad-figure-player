@@ -263,6 +263,8 @@ pub struct HairFrame {
     pub softness: [f64; 2],
     /// Idle, a breeze stirs it (the Mac's `idle`).
     pub idle: bool,
+    /// Her physics (the driver's `physics`): off, her locks hold as they are and add nothing.
+    pub physics: bool,
     /// How far her fringe's left, middle and right are pushed across (`bangL`, `bangC`, `bangR`).
     pub bangs: [f64; 3],
 }
@@ -339,7 +341,9 @@ impl Hair {
                 let along = layer.along[local] as f64;
                 let pin = layer.pins.as_ref().map_or(0.0, |p| p[local] as f64) * f.activation;
                 let (mut x, mut y) = (0.0, 0.0);
-                for (j, lock) in layer.locks.iter().enumerate() {
+                // Without her physics her locks add nothing; her fringe is still pushed across
+                // (`secondaryDeformation.ts`: the bangs before the physics test).
+                for (j, lock) in layer.locks.iter().enumerate().filter(|_| f.physics) {
                     let w = layer.weights[local * n + j] as f64 / lock.amplitude;
                     if w < 0.001 {
                         continue;

@@ -53,7 +53,7 @@ pub(crate) struct IrisRebound {
 /// Steps `jelly` toward `anchor`, or holds it there (`dynamic` false), as `JellyVolume.step`.
 fn follow(jelly: &mut Jelly, tuning: &Tuning, anchor: [f64; 2], axis: [f64; 2], dt: f64, dynamic: bool) {
     if dynamic {
-        jelly.step(tuning, anchor, axis, 1.0, dt);
+        jelly.step(tuning, anchor, axis, 1.0, dt, true);
     } else {
         jelly.reset(anchor);
     }

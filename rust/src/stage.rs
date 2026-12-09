@@ -177,6 +177,9 @@ pub struct StageFrame<'a> {
     /// She breathes at all (the driver's `breathing`): off, her head and body ease to mid-breath
     /// and stay there, her chest holds, and `breathing` lifts nothing.
     pub breath: bool,
+    /// Her physics (the driver's `physics`): off, her hair, her chest's volume, her soft parts,
+    /// her arms' swing, her standing body's give and her earrings hold still as she is posed.
+    pub physics: bool,
 }
 
 /// Nothing of her body directed: each control at rest, its weight none.
@@ -204,6 +207,7 @@ impl<'a> StageFrame<'a> {
             idle: true,
             breathing: true,
             breath: true,
+            physics: true,
         }
     }
 }
@@ -446,7 +450,7 @@ impl Stage {
         self.posture.step(responded, t, elapsed, frame.breathing, breath);
         let posture = self.posture.field(playback, d, (frame.authority[Key::bodyLift] as f64).clamp(0.0, 1.0), (frame.authority[Key::bodyPitch] as f64).clamp(0.0, 1.0));
         // Her chest moves after her head and body, and her top with it as she breathes.
-        let chest = self.chest.as_mut().map(|c| c.step(d, t, elapsed, breath));
+        let chest = self.chest.as_mut().map(|c| c.step(d, t, elapsed, breath, frame.physics));
         let face_frame = FaceFrame {
             driver: d,
             mouth,
@@ -502,7 +506,7 @@ impl Stage {
                 .collect();
             let shoulder = |layer: usize| joints.iter().find(|(l, _)| *l == layer).map_or([0.0, 0.0], |(_, p)| *p);
             let shrug = d[Key::armY] as f64 * crate::arm::SHRUG * playback.anchors.face_scale as f64;
-            arms.step_bust(d, frame.authority, shoulder, roll, shrug, elapsed);
+            arms.step_bust(d, frame.authority, shoulder, roll, shrug, elapsed, frame.physics);
         }
         // Standing, her bones carry all of it: her weight on one foot, the other knee easing, her
         // skirt trailing, her legs turning by their keys; her hair then hangs from where they
@@ -533,10 +537,11 @@ impl Stage {
                     [q[0] as f64, q[1] as f64]
                 },
                 lean,
+                frame.physics,
             );
         }
         let arms = self.arms.as_ref().or(self.body.as_ref().map(|b| b.arms()));
-        self.volumes.step(turned(chin), tilt, |layer| arms.and_then(|a| a.shoulder(layer)), elapsed);
+        self.volumes.step(turned(chin), tilt, |layer| arms.and_then(|a| a.shoulder(layer)), elapsed, frame.physics);
         let face_frame = FaceFrame { volumes: Some(&self.volumes), body: self.body.as_ref(), ..face_frame };
         self.figure.deform(playback, mesh, &face_frame, None, &mut self.positions);
         // Her hair's roots are where she is drawn before her head gives (`RigHairMotion.step`
@@ -582,11 +587,15 @@ impl Stage {
             amplitude: [d[Key::fhAmp] as f64, d[Key::physAmp] as f64 / 0.5],
             softness: [d[Key::fhSoft] as f64, d[Key::soft] as f64],
             idle,
+            physics: frame.physics,
             bangs: [d[Key::bangL] as f64, d[Key::bangC] as f64, d[Key::bangR] as f64],
         };
         // Her body's roll about its pivot and her lift, as her drawing takes them
-        // (`RigHairMotion.step`'s support).
-        self.hair.step(roots, &mesh.rest, &hair, turned);
+        // (`RigHairMotion.step`'s support). Without her physics her locks hold as they were
+        // (`stepAnime25DHairLayerSprings` returns at once).
+        if frame.physics {
+            self.hair.step(roots, &mesh.rest, &hair, turned);
+        }
         self.hair.apply(&mut self.positions, &mesh.rest, &self.base, &hair);
         // Where a bare arm lies on her shoulder, it goes where her top has gone (`RigSurfaceBindings`).
         for contact in &self.shoulders {
@@ -601,10 +610,10 @@ impl Stage {
         for attachment in &self.attachments {
             attachment.apply(mesh, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref());
         }
-        self.earwear.apply(&mut self.positions, mesh, playback, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()));
+        self.earwear.apply(&mut self.positions, mesh, playback, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()), frame.physics);
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.
-        self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref());
+        self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
         // Her gesture arms: raised on each side as her drivers ask, her drawn arm fading under
         // the one that comes up, which rises in from below once she is drawn.
         self.gestures.follow(d);

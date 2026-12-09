@@ -75,13 +75,14 @@ impl Pendulum {
 
     /// Follows its anchor carried to `x`, `y` on a host turned `host_roll`, at `now`; `yaw` and
     /// `nod` bring it toward her or away (`RigEarwearPhysics.apply`). A long gap or a jump settles
-    /// it on the host at once.
-    pub fn step(&mut self, x: f64, y: f64, host_roll: f64, now: f64, yaw: f64, nod: f64) {
+    /// it on the host at once, as every step does without her physics (not `enabled`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn step(&mut self, x: f64, y: f64, host_roll: f64, now: f64, yaw: f64, nod: f64, enabled: bool) {
         let z = self.face_height * (self.side * yaw * 0.12 + nod * 0.08) + self.ahead;
         let dt = self.time.map_or(0.0, |t| now - t);
         let [px, py, pz] = self.at;
         let jump = ((x - px).hypot(y - py)).hypot(z - pz);
-        if self.time.is_none() || !(0.0..=0.1).contains(&dt) || jump > self.face_height * 0.4 {
+        if !enabled || self.time.is_none() || !(0.0..=0.1).contains(&dt) || jump > self.face_height * 0.4 {
             self.roll = host_roll;
             self.pitch = 0.0;
             self.roll_velocity = 0.0;
@@ -123,9 +124,9 @@ impl Pendulum {
     /// `step` on a frame `elapsed` after the last: one with no time in it hangs it but leaves it
     /// to be set again by the first with time (the Mac's first frame always has some).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn first_step(&mut self, x: f64, y: f64, host_roll: f64, now: f64, yaw: f64, nod: f64, elapsed: f32) {
+    pub(crate) fn first_step(&mut self, x: f64, y: f64, host_roll: f64, now: f64, yaw: f64, nod: f64, elapsed: f32, enabled: bool) {
         let fresh = self.time.is_none();
-        self.step(x, y, host_roll, now, yaw, nod);
+        self.step(x, y, host_roll, now, yaw, nod, enabled);
         if fresh && elapsed <= 0.0 {
             self.time = None;
         }
@@ -288,9 +289,10 @@ impl Earwear {
         self.earrings.iter().map(|e| (e.layer, e.pendulum.side)).collect()
     }
 
-    /// Swings each earring in `positions` (carried by her head) at `t`.
+    /// Swings each earring in `positions` (carried by her head) at `t`; without her `physics` it
+    /// hangs as her head carries it, neither swung nor twisted (`earwearPhysics.ts` `!enabled`).
     #[allow(clippy::too_many_arguments)]
-    pub fn apply(&mut self, positions: &mut [[f32; 2]], mesh: &Mesh, playback: &Playback, d: &Driver, t: f64, dt: f32, ahead: f64) {
+    pub fn apply(&mut self, positions: &mut [[f32; 2]], mesh: &Mesh, playback: &Playback, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
         let (yaw, nod) = (d[Key::angleX] as f64, d[Key::angleY] as f64);
         for e in &mut self.earrings {
             e.pendulum.ahead = ahead;
@@ -301,7 +303,10 @@ impl Earwear {
             let b = carried(grid, cols, rows, layer, [e.anchor[0] + 1.0, e.anchor[1]]);
             let host_roll = ((b[1] - a[1]) as f64).atan2((b[0] - a[0]) as f64);
             let p = &mut e.pendulum;
-            p.first_step(a[0] as f64, a[1] as f64, host_roll, t, yaw, nod, dt);
+            p.first_step(a[0] as f64, a[1] as f64, host_roll, t, yaw, nod, dt, physics);
+            if !physics {
+                continue;
+            }
             // Hung by its swing in place of its host's turn, foreshortened as it swings toward her,
             // and twisted as her head turns: a swinging earring takes no key of its own, keyed head
             // or not (`keyRoll` nil).
@@ -378,7 +383,9 @@ impl Pieces {
     /// Hangs each piece in `positions` from where its host has been carried this frame at `t`.
     /// `lean`: a standing figure leaning toward you or away (`ahead`, how far her head besides),
     /// whose pieces grow with their host there, about their cut (`leanAnime25DAttachment`).
-    pub fn apply(&mut self, positions: &mut [[f32; 2]], mesh: &Mesh, d: &Driver, t: f64, dt: f32, lean: Option<&crate::figure::Body>) {
+    /// Without her `physics` each rides its host unbent (`bendHanging` from an unswung pendulum).
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply(&mut self, positions: &mut [[f32; 2]], mesh: &Mesh, d: &Driver, t: f64, dt: f32, lean: Option<&crate::figure::Body>, physics: bool) {
         let (yaw, nod) = (d[Key::angleX] as f64, d[Key::angleY] as f64);
         for p in &mut self.0 {
             let Some(range) = mesh.ranges[p.layer].clone() else { continue };
@@ -387,7 +394,7 @@ impl Pieces {
             let (a, b) = (p.at[0].carried(&mesh.rest, positions), p.at[1].carried(&mesh.rest, positions));
             // Its host's surface carries its rotation only, not its stretch.
             let host_roll = (b[1] - a[1]).atan2(b[0] - a[0]);
-            p.pendulum.first_step(a[0], a[1], host_roll, t, yaw, nod, dt);
+            p.pendulum.first_step(a[0], a[1], host_roll, t, yaw, nod, dt, physics);
             let (hs, hc) = host_roll.sin_cos();
             let (s, c) = p.pendulum.roll.sin_cos();
             let (sp, cp) = p.pendulum.pitch.sin_cos();
@@ -399,7 +406,7 @@ impl Pieces {
                 let held = [dx * hc - dy * hs, dx * hs + dy * hc];
                 let (x, y) = (ct * dx, sp * st * dx + cp * dy);
                 let swung = [x * c - y * s, x * s + y * c];
-                let w = p.bend[i] as f64;
+                let w = if physics { p.bend[i] as f64 } else { 0.0 };
                 *v = [(a[0] + (held[0] + w * (swung[0] - held[0])) * grown) as f32, (a[1] + (held[1] + w * (swung[1] - held[1])) * grown) as f32];
             }
         }

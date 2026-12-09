@@ -247,7 +247,7 @@ fn an_earring_lags_her_head_swings_and_hangs_by_its_weight() {
     let mut p = Pendulum::new(180.0, 490.0, 1.0, None);
     let mut t = 0.0;
     let step = |p: &mut Pendulum, x: f64, roll: f64, t: &mut f64| {
-        p.step(x, 600.0, roll, *t, 0.0, 0.0);
+        p.step(x, 600.0, roll, *t, 0.0, 0.0, true);
         *t += 1.0 / 60.0;
     };
     for _ in 0..30 {
@@ -271,20 +271,41 @@ fn an_earring_lags_her_head_swings_and_hangs_by_its_weight() {
 }
 
 #[test]
+fn without_her_physics_an_earring_and_her_soft_parts_rest_as_she_is_posed() {
+    use crate::earwear::Pendulum;
+    // An earring follows her head's turn at once, unswung (`earwearPhysics.ts`, not `enabled`).
+    let mut p = Pendulum::new(180.0, 490.0, 1.0, None);
+    for i in 0..30 {
+        p.step(400.0 + 6.0 * i as f64, 600.0, 0.3, i as f64 / 60.0, 0.0, 0.0, false);
+        assert_eq!((p.roll, p.pitch), (0.3, 0.0));
+    }
+    // Turned on again, it swings from there.
+    p.step(600.0, 600.0, 0.3, 0.5, 0.0, 0.0, true);
+    p.step(640.0, 600.0, 0.3, 0.5 + 1.0 / 60.0, 0.0, 0.0, true);
+    assert!(p.roll != 0.3);
+    // Her soft parts rest where their anchor is, however it moves (`jellyVolume.ts`, not `dynamic`).
+    let mut jelly = crate::volume::Jelly::default();
+    for i in 0..30 {
+        jelly.step(&crate::volume::SLEEVE, [0.0, 10.0 * (i * i) as f64], [0.0, 1.0], 100.0, 1.0 / 60.0, false);
+        assert_eq!((jelly.stretch, jelly.sway), (0.0, 0.0));
+    }
+}
+
+#[test]
 fn an_earring_is_set_where_it_hangs_by_her_first_frame_with_time_in_it() {
     use crate::earwear::Pendulum;
     // A first frame with no time in it hangs it on her head but does not set it there: the next,
     // timed, frame sets it afresh where her head has moved, rather than swinging from the first.
     let mut p = Pendulum::new(180.0, 490.0, 1.0, None);
-    p.first_step(400.0, 600.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    p.first_step(460.0, 600.0, 0.3, 1.0 / 60.0, 0.0, 0.0, 1.0 / 60.0);
+    p.first_step(400.0, 600.0, 0.0, 0.0, 0.0, 0.0, 0.0, true);
+    p.first_step(460.0, 600.0, 0.3, 1.0 / 60.0, 0.0, 0.0, 1.0 / 60.0, true);
     let mut fresh = Pendulum::new(180.0, 490.0, 1.0, None);
-    fresh.first_step(460.0, 600.0, 0.3, 1.0 / 60.0, 0.0, 0.0, 1.0 / 60.0);
+    fresh.first_step(460.0, 600.0, 0.3, 1.0 / 60.0, 0.0, 0.0, 1.0 / 60.0, true);
     assert_eq!((p.roll, p.pitch), (fresh.roll, fresh.pitch));
     // Once set, a frame with no time in it neither resets it nor moves it on.
-    p.first_step(500.0, 600.0, 0.3, 1.0 / 60.0, 0.0, 0.0, 0.0);
-    p.first_step(520.0, 600.0, 0.3, 2.0 / 60.0, 0.0, 0.0, 1.0 / 60.0);
-    fresh.first_step(520.0, 600.0, 0.3, 2.0 / 60.0, 0.0, 0.0, 1.0 / 60.0);
+    p.first_step(500.0, 600.0, 0.3, 1.0 / 60.0, 0.0, 0.0, 0.0, true);
+    p.first_step(520.0, 600.0, 0.3, 2.0 / 60.0, 0.0, 0.0, 1.0 / 60.0, true);
+    fresh.first_step(520.0, 600.0, 0.3, 2.0 / 60.0, 0.0, 0.0, 1.0 / 60.0, true);
     assert_eq!((p.roll, p.pitch), (fresh.roll, fresh.pitch));
     assert!(p.roll != 0.3, "{}", p.roll);
 }
@@ -373,14 +394,14 @@ fn her_chest_moves_after_her_head_and_her_top_rises_with_her_breath() {
                          "visibleScale": 0.44, "motionScale": 0.616, "frequencyScale": 1.012, "supportScale": 0.61, "garmentMotionScale": 0.46, "confidence": 0.66});
     let mut c = chest(profile.clone()).unwrap();
     let mut d = Driver::default();
-    let still = c.step(&d, 0.0, 1.0 / 60.0, 1.0);
+    let still = c.step(&d, 0.0, 1.0 / 60.0, 1.0, true);
     assert_eq!(still.offset[0], 0.0);
     // A sudden turn leaves the chest behind a moment; held, it settles ahead of what the top carries.
     d[Key::angleX] = 1.0;
-    let first = c.step(&d, 1.0 / 60.0, 1.0 / 60.0, 1.0);
+    let first = c.step(&d, 1.0 / 60.0, 1.0 / 60.0, 1.0, true);
     let mut held = first;
     for i in 2..120 {
-        held = c.step(&d, i as f64 / 60.0, 1.0 / 60.0, 1.0);
+        held = c.step(&d, i as f64 / 60.0, 1.0 / 60.0, 1.0, true);
     }
     assert!(first.offset[0] < held.offset[0] && held.offset[0] > 0.5, "{first:?} {held:?}");
     // The two lobes take it most, the middle less; below the chest nothing.
@@ -424,10 +445,10 @@ fn her_chest_is_set_where_it_hangs_by_her_first_frame_with_time_in_it() {
     // timed, frame, it starts there, not lagging behind from where she was.
     let (mut untimed, mut fresh) = (Chest::new(&playback).unwrap(), Chest::new(&playback).unwrap());
     let mut d = Driver::default();
-    untimed.step(&d, 0.0, 0.0, 1.0);
+    untimed.step(&d, 0.0, 0.0, 1.0, true);
     d[Key::angleX] = 1.0;
-    let after = untimed.step(&d, 1.0 / 60.0, 1.0 / 60.0, 1.0);
-    assert_eq!(after.offset, fresh.step(&d, 1.0 / 60.0, 1.0 / 60.0, 1.0).offset);
+    let after = untimed.step(&d, 1.0 / 60.0, 1.0 / 60.0, 1.0, true);
+    assert_eq!(after.offset, fresh.step(&d, 1.0 / 60.0, 1.0 / 60.0, 1.0, true).offset);
 }
 #[test]
 fn standing_her_legs_turn_from_their_soles_on_the_torsos_cylinder_not_by_their_keys() {
@@ -449,7 +470,7 @@ fn standing_her_legs_turn_from_their_soles_on_the_torsos_cylinder_not_by_their_k
     let playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors, "bodyTurnKeyforms": keys}))).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
-    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     // Turned on her trunk's cylinder (a leg whose drawing was not read is no column of its own).
     let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
     let turning = crate::figure::Turning { torso: Some(&torso), yaw: 0.3, neck_bottom: 100.0, chest_y: 140.0 };
@@ -493,15 +514,15 @@ fn standing_she_shifts_her_weight_onto_one_foot_and_the_free_knee_bends_in_over_
         body.carry(&mesh.ranges, &mesh.rest, &mut out, &crate::figure::Turning { torso: None, yaw: 0.0, neck_bottom: 100.0, chest_y: 140.0 });
         out
     };
-    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     for _ in 0..6 {
-        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     }
     let skirt = mesh.ranges[3].clone().unwrap();
     let hem = |out: &[[f32; 2]]| out[skirt.clone()].iter().zip(&mesh.rest[skirt.clone()]).filter(|(_, r)| r[1] > 225.0).map(|(p, r)| p[0] - r[0]).sum::<f32>();
     let trailing = hem(&carried(&body));
     for _ in 0..600 {
-        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     }
     let out = carried(&body);
     assert!(hem(&out) > trailing + 1.0, "the hem catches up: {trailing} {}", hem(&out));
@@ -553,19 +574,19 @@ fn standing_her_arms_hang_plumb_from_her_leaning_chest_and_trail_as_she_moves_ov
     let atlas = Atlas { width: 64, height: 64, levels: vec![[230u8, 190, 170, 255].repeat(64 * 64)] };
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, Some(&atlas)).unwrap();
     let roll = |body: &Body| body.pose.chest.angle();
-    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     assert_eq!(body.arm_angles().len(), 2, "both arms hang from her shoulders");
     // As she starts over to her right, her shoulders move off and her arms trail them, swinging
     // back the other way from where they hang.
     let mut most: f64 = 0.0;
     for _ in 0..20 {
-        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
         most = most.max(body.arm_angles()[0][0] + roll(&body));
     }
     assert!(most > 0.002, "the hand trails: {most}");
     // Settled, each hangs plumb whichever way her chest leans, within the drawing's soft limit.
     for _ in 0..600 {
-        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     }
     assert!(roll(&body).abs() > 0.01, "{}", roll(&body));
     for angles in body.arm_angles() {
@@ -605,7 +626,7 @@ fn a_bust_lifts_one_arm_ahead_of_the_other_and_takes_a_directed_raise_and_swing(
     let open = |amount: f64| 15f64.to_radians() * (amount * 14f64.to_radians() / 15f64.to_radians()).tanh();
     let settle = |arms: &mut Arms, d: &Driver, authority: &Driver| {
         for _ in 0..600 {
-            arms.step_bust(d, authority, |_| [0.0, 0.0], 0.0, 0.0, 1.0 / 60.0);
+            arms.step_bust(d, authority, |_| [0.0, 0.0], 0.0, 0.0, 1.0 / 60.0, true);
         }
     };
     // Lifting, one arm leads (her right, first) and the other follows with 40% of the lift; each
@@ -669,7 +690,7 @@ fn a_pendant_cut_out_of_her_choker_rides_its_cut_and_swings_below_it() {
         let offset = 30.0 * s * s * (3.0 - 2.0 * s);
         positions.clone_from(&mesh.rest);
         positions[host.clone()].iter_mut().for_each(|p| p[0] += offset);
-        pieces.apply(&mut positions, &mesh, &d, t, 1.0 / 60.0, None);
+        pieces.apply(&mut positions, &mesh, &d, t, 1.0 / 60.0, None, true);
         assert!((positions[top][0] - (mesh.rest[top][0] + offset)).abs() < 1e-3, "its cut stays on the choker");
         lag = lag.max(mesh.rest[bottom][0] + offset - positions[bottom][0]);
     }
@@ -1397,7 +1418,7 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         for (p, r) in positions.iter_mut().zip(&mesh.rest) {
             *p = [r[0] + dx, r[1]];
         }
-        earwear.apply(&mut positions, &mesh, &hanging, &Driver::default(), frame as f64 / 60.0, 1.0 / 60.0, 0.0);
+        earwear.apply(&mut positions, &mesh, &hanging, &Driver::default(), frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
         leans.push(lean(&positions));
     }
     assert!(leans.iter().any(|l| (l - lean(&mesh.rest)).abs() > 1.0), "it swings: {leans:?}");
@@ -1445,7 +1466,7 @@ fn a_hanging_piece_twists_with_her_head_as_an_earring_does() {
     let mut positions = mesh.rest.clone();
     for frame in 0..240 {
         positions.clone_from(&mesh.rest);
-        pieces.apply(&mut positions, &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, None);
+        pieces.apply(&mut positions, &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, None, true);
     }
     // Turned 0.4 of a radian about its string, its foot narrows to cos 0.4 of its width.
     let width = |p: &[[f32; 2]]| p[right][0] - p[left][0];
@@ -1460,7 +1481,7 @@ fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
     let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut locks = crate::hair::Hair::new(&playback, &mesh);
-    let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, bangs: [0.0; 3] };
+    let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     for _ in 0..3 {
         locks.step(&mesh.rest, &mesh.rest, &f, |p| p);
     }
@@ -1478,7 +1499,7 @@ fn a_lock_is_set_where_it_hangs_by_its_first_step_with_time_in_it() {
     let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut locks = crate::hair::Hair::new(&playback, &mesh);
-    let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, bangs: [0.0; 3] };
+    let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     // Her first frame, with no time in it, hangs it; her first with time, already 8 px on (as the
     // Mac's first frame finds her), hangs it again there rather than swinging it.
     locks.step(&mesh.rest, &mesh.rest, &frame(0.0), |p| p);
@@ -1722,7 +1743,7 @@ fn a_hanging_piece_rides_its_host_s_own_triangle_not_its_cell() {
     // That corner pulled down: the cell bends, but the anchor's own triangle does not move.
     let mut positions = mesh.rest.clone();
     positions[left_out][1] += 6.0;
-    pieces.apply(&mut positions, &mesh, &Driver::default(), 0.0, 1.0 / 60.0, None);
+    pieces.apply(&mut positions, &mesh, &Driver::default(), 0.0, 1.0 / 60.0, None, true);
     let gem = mesh.ranges[1].clone().unwrap();
     for v in gem {
         let (p, r) = (positions[v], mesh.rest[v]);
@@ -1924,7 +1945,7 @@ fn laces_on_a_standing_figures_shoe_turn_with_the_shoe_under_them() {
         if ride {
             assert!(body.ride(3, 2, &playback.layers, &playback.limbs, &mesh.rest[laces.clone()]));
         }
-        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default());
+        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
         let mut out = mesh.rest.clone();
         body.carry(&mesh.ranges, &mesh.rest, &mut out, &turning);
         // How far each lace point is from where the shoe's nearest point has gone with it.
