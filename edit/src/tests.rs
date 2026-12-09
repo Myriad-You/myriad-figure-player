@@ -82,6 +82,9 @@ fn package() -> (Vec<u8>, Vec<u8>) {
     (serde_json::to_vec(&manifest).unwrap(), atlas)
 }
 
+/// The id the test package goes by.
+const BASE: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
 fn record(steps: Value) -> EditRecord {
     serde_json::from_value(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": steps }))
         .unwrap()
@@ -96,7 +99,7 @@ fn run_on(change: impl FnOnce(&mut Value), steps: Value) -> (Value, Option<atlas
     let (manifest, atlas) = package();
     let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
     change(&mut manifest);
-    let edited = apply(&serde_json::to_vec(&manifest).unwrap(), &atlas, &record(steps)).unwrap();
+    let edited = apply(&serde_json::to_vec(&manifest).unwrap(), &atlas, &record(steps), BASE).unwrap();
     let manifest = serde_json::from_slice(&edited.manifest).unwrap();
     (manifest, edited.atlas.map(|bytes| atlas::read(&bytes).unwrap()), edited.outcomes)
 }
@@ -234,10 +237,10 @@ fn a_record_of_another_portrait_or_version_is_refused() {
     let (manifest, atlas) = package();
     let mut other = record(json!([]));
     other.basis.source_master_asset_id = "master-2".into();
-    assert_eq!(apply(&manifest, &atlas, &other), Err(EditError::Basis));
+    assert_eq!(apply(&manifest, &atlas, &other, BASE), Err(EditError::Basis));
     let mut newer = record(json!([]));
     newer.record_version = 2;
-    assert!(matches!(apply(&manifest, &atlas, &newer), Err(EditError::Record(_))));
+    assert!(matches!(apply(&manifest, &atlas, &newer, BASE), Err(EditError::Record(_))));
     let unknown = serde_json::from_value::<EditRecord>(json!({
         "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [{ "op": "replace", "target": "x" }]
     }));
@@ -247,45 +250,46 @@ fn a_record_of_another_portrait_or_version_is_refused() {
     }));
     assert!(stray.is_err(), "nor does a field it does not know");
     let wide = record(json!([{ "op": "recolor", "target": "topwear:bow", "hue": 200, "saturation": 0, "lightness": 0 }]));
-    assert!(matches!(apply(&manifest, &atlas, &wide), Err(EditError::Record(_))));
+    assert!(matches!(apply(&manifest, &atlas, &wide, BASE), Err(EditError::Record(_))));
 }
 
 #[test]
-fn the_package_carries_every_record_applied_to_it_in_order() {
+fn the_package_carries_its_record_and_base_and_is_not_edited_again() {
     let (manifest, atlas) = package();
-    let first = record(json!([{ "op": "remove", "target": "earwear:birdcage@l" }, { "op": "remove", "target": "nothing" }]));
-    let once = apply(&manifest, &atlas, &first).unwrap();
+    let steps = json!([
+        { "op": "remove", "target": "earwear:birdcage@l" },
+        { "op": "remove", "target": "nothing" },
+        { "op": "recolor", "target": "topwear:bow", "hue": 30, "saturation": 0, "lightness": 0 },
+        { "op": "order", "target": "neckwear", "above": "front-hair" },
+        { "op": "motion", "target": "earwear:birdcage@r", "motion": null }
+    ]);
+    let once = apply(&manifest, &atlas, &record(steps.clone()), BASE).unwrap();
     let carried: Value = serde_json::from_slice(&once.manifest).unwrap();
-    assert_eq!(carried["anime25dPlayback"]["editRecord"], serde_json::to_value(&first).unwrap(), "skipped steps too");
+    let playback = &carried["anime25dPlayback"];
+    assert_eq!(playback["editRecord"], serde_json::to_value(record(steps.clone())).unwrap(), "skipped steps too");
+    assert_eq!(playback["editBase"], json!(BASE));
 
-    let second = record(json!([{ "op": "recolor", "target": "topwear:bow", "hue": 30, "saturation": 0, "lightness": 0 }]));
-    let twice = apply(&once.manifest, once.atlas.as_deref().unwrap_or(&atlas), &second).unwrap();
-    let carried: Value = serde_json::from_slice(&twice.manifest).unwrap();
-    let steps: Vec<&str> = carried["anime25dPlayback"]["editRecord"]["steps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|step| step["target"].as_str().unwrap())
-        .collect();
-    assert_eq!(steps, ["earwear:birdcage@l", "nothing", "topwear:bow"]);
+    // The whole record again, on the package it was made on, makes the same package.
+    let again = apply(&manifest, &atlas, &record(steps.clone()), BASE).unwrap();
+    assert_eq!((again.manifest, again.atlas), (once.manifest.clone(), once.atlas.clone()));
 
-    // Built again, the figure takes the record its last package carried, and comes out the same.
-    let all: EditRecord = serde_json::from_value(carried["anime25dPlayback"]["editRecord"].clone()).unwrap();
-    let again = apply(&manifest, &atlas, &all).unwrap();
-    assert_eq!(again.manifest, twice.manifest);
-    assert_eq!(again.atlas, twice.atlas);
+    // A package a record made is not edited again: a record goes on its base, as a whole.
+    let edited_atlas = once.atlas.clone().unwrap();
+    assert_eq!(apply(&once.manifest, &edited_atlas, &record(steps), BASE), Err(EditError::Edited));
+    let mut stray: Value = serde_json::from_slice(&manifest).unwrap();
+    stray["anime25dPlayback"]["editBase"] = json!(BASE);
+    assert_eq!(apply(&serde_json::to_vec(&stray).unwrap(), &atlas, &record(json!([])), BASE), Err(EditError::Edited));
 
-    // A package's record of another portrait is not added to.
-    let mut odd = carried.clone();
-    odd["anime25dPlayback"]["editRecord"]["basis"]["sourceMasterAssetId"] = json!("master-2");
-    let refused = apply(&serde_json::to_vec(&odd).unwrap(), &atlas, &second);
-    assert!(matches!(refused, Err(EditError::Manifest(_))));
+    // A base that is not a package id is refused.
+    for base in ["", "0123", &BASE.to_uppercase()] {
+        assert!(matches!(apply(&manifest, &atlas, &record(json!([])), base), Err(EditError::Record(_))));
+    }
 }
 
 #[test]
 fn the_rest_of_the_manifest_is_kept_as_it_came() {
     let (manifest, atlas) = package();
-    let edited = apply(&manifest, &atlas, &record(json!([]))).unwrap();
+    let edited = apply(&manifest, &atlas, &record(json!([])), BASE).unwrap();
     let before: Value = serde_json::from_slice(&manifest).unwrap();
     let after: Value = serde_json::from_slice(&edited.manifest).unwrap();
     assert_eq!(after, before);
@@ -399,7 +403,7 @@ fn text_is_counted_and_trimmed_as_the_reader_does() {
     assert!(!record::is_text(" \u{3000}\u{feff}", 64), "white space alone is empty");
     let (manifest, atlas) = package();
     let blank = record(json!([{ "op": "motion", "target": "topwear:bow", "motion": { "motion": "sway", "anchor": [0, 0], "bone": "  ", "material": "cloth", "stiffness": 0.5, "weight": 0.5 } }]));
-    assert!(matches!(apply(&manifest, &atlas, &blank), Err(EditError::Record(_))));
+    assert!(matches!(apply(&manifest, &atlas, &blank, BASE), Err(EditError::Record(_))));
 }
 
 #[test]
@@ -434,7 +438,7 @@ fn each_case_makes_the_bytes_it_made_before() {
     let update = std::env::var("EDIT_CASES_UPDATE").as_deref() == Ok("1");
     for case in cases["cases"].as_array_mut().unwrap() {
         let record: EditRecord = serde_json::from_value(case["record"].clone()).unwrap();
-        let edited = apply(&manifest, &atlas, &record).unwrap();
+        let edited = apply(&manifest, &atlas, &record, BASE).unwrap();
         let made = json!({
             "outcomes": edited.outcomes,
             "manifest": hex(&edited.manifest),

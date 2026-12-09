@@ -6,8 +6,21 @@ record to the package it was made on; the result is a new package (docs/format.m
 
 The record, not the package, is what is kept: when the same portrait's figure is built again (fitted again, an
 expression or gesture redrawn, imported again), the host applies the record to the new package before using it. A
-package that should carry a record and has not had it applied is not used. The package itself carries the record it
-was made with (`editRecord`, §5), so a host takes the record from the package it replaces.
+package that should carry a record and has not had it applied is not used.
+
+A record is always the whole of what was changed since the figure was built, applied to the package as built (its
+**base**), never to a package a record made. The result carries both (`editRecord`, `editBase`, §5), so wherever the
+package goes the record goes with it:
+
+- **Saving** an edit: the host applies the editor's whole record to the base the current package names (or to the
+  current package, when it names none). Clearing a skipped step, undoing one, or folding two colour changes of one
+  piece into one (§4.2) is a change to the record, saved the same way.
+- **Building again**: the host applies the record the replaced package carries to the new package, which becomes the
+  base.
+- **Changing what a record does not** (pose corrections, moving parts found again, a stance): the host makes that
+  change on the base, then applies the record to the result.
+
+The host keeps the base: a package is never deleted while a package names it.
 
 One program applies records: the Rust crate in `edit/` (`myriad_figure_edit::apply`). Every host links it, so a
 record makes the same bytes wherever it is applied. This document is its contract; `edit/fixtures/cases.json` pins
@@ -35,11 +48,11 @@ is not applied in part.
 |---|---|
 | `recordVersion` | exactly `1` |
 | `basis.sourceMasterAssetId` | text(512). The manifest's `sourceMasterAssetId`: the portrait the figure was made from. |
+| `steps` | array, applied in order |
 
 Every text field of a record (`sourceMasterAssetId`, `target`, `above`, `below`, `bone`, `material`) is text(n) as
 docs/format.md §2.4 counts it: UTF-16 code units, not blank once trimmed. A `motion` step must write its `motion` out;
 a missing one is not taken for `null`.
-| `steps` | array, applied in order |
 
 **Basis.** A record applies only to a package whose manifest has the same `sourceMasterAssetId`. A package of another
 portrait (the portrait redrawn or uploaded again) voids the record: the premise it was made on is gone. The program
@@ -162,11 +175,11 @@ package without `partProfile` gets one with `source: "none"`.
   moved, so texture coordinates elsewhere in the manifest stay true.
 - A host must not switch on serde_json's `arbitrary_precision` for this crate's build: it would keep numbers' source
   spelling and change the manifest's bytes.
-- The playback carries `editRecord`: a record (§1) with this record's `basis`, whose steps are those of the
-  `editRecord` the package already carried, then this record's, skipped ones included (they wait to be cleared, §3).
-  Applying it to the package the first record was applied to makes the same package again. It is left out when it
-  would hold no step. A package whose `editRecord` is not a record this program applies, or was made on another
-  portrait, is refused (`EditError::Manifest`). Players do not read it (docs/format.md §5.13).
+- When the record has a step, the playback carries the record as given (`editRecord`, skipped steps included: they
+  wait for the user to clear them, §3) and the base's id (`editBase`, docs/format.md §1.3, given by the host). With no
+  step, neither is written and the result is the base as it was. A package whose playback already has `editRecord` or
+  `editBase` is refused (`EditError::Edited`): its record goes on its base. A base that is not 64 lowercase hex digits
+  is an error for the record. The same record on the same base makes the same bytes.
 - The result is not validated here; the host checks it as it checks any package it stores.
 
 ## 6. Not yet
