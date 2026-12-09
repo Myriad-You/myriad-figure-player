@@ -82,6 +82,42 @@ fn package() -> (Vec<u8>, Vec<u8>) {
     (serde_json::to_vec(&manifest).unwrap(), atlas)
 }
 
+/// A small picture, `size` a side: a diamond of `colour`, clear about it, its edge half clear.
+fn diamond(size: u32, colour: [u8; 3]) -> Vec<u8> {
+    let middle = (size as i32 - 1) as f64 / 2.0;
+    let pixels = (0..size * size)
+        .flat_map(|at| {
+            let (x, y) = (f64::from(at % size), f64::from(at / size));
+            let reach = (x - middle).abs() + (y - middle).abs();
+            let alpha = if reach < middle { 255 } else if reach <= middle + 0.5 { 128 } else { 0 };
+            [colour[0], colour[1], colour[2], alpha]
+        })
+        .collect();
+    atlas::write(&atlas::Atlas { width: size, height: size, pixels }).unwrap()
+}
+
+/// A mask `w` × `h`, all in.
+fn mask(w: u32, h: u32) -> Vec<u8> {
+    atlas::write(&atlas::Atlas { width: w, height: h, pixels: [0, 0, 0, 255].repeat((w * h) as usize) }).unwrap()
+}
+
+/// The images the tests' records name, as a host keeps them: by content.
+fn images() -> std::collections::BTreeMap<String, Vec<u8>> {
+    [diamond(6, [240, 200, 40]), diamond(20, [90, 200, 240]), mask(4, 4)].into_iter().map(|png| (image_id(&png), png)).collect()
+}
+
+fn star() -> String {
+    image_id(&diamond(6, [240, 200, 40]))
+}
+
+fn moon() -> String {
+    image_id(&diamond(20, [90, 200, 240]))
+}
+
+fn square() -> String {
+    image_id(&mask(4, 4))
+}
+
 /// The id the test package goes by.
 const BASE: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -94,12 +130,12 @@ fn run(steps: Value) -> (Value, Option<atlas::Atlas>, Vec<Outcome>) {
     run_on(|_| {}, steps)
 }
 
-/// As `run`, on the package changed first by `change` (given the manifest).
+/// As `run`, on the package changed first by `change` (given the manifest), with the fixture images (`images()`).
 fn run_on(change: impl FnOnce(&mut Value), steps: Value) -> (Value, Option<atlas::Atlas>, Vec<Outcome>) {
     let (manifest, atlas) = package();
     let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
     change(&mut manifest);
-    let edited = apply(&serde_json::to_vec(&manifest).unwrap(), &atlas, &record(steps), BASE).unwrap();
+    let edited = apply_with_images(&serde_json::to_vec(&manifest).unwrap(), &atlas, &record(steps), BASE, &images()).unwrap();
     let manifest = serde_json::from_slice(&edited.manifest).unwrap();
     (manifest, edited.atlas.map(|bytes| atlas::read(&bytes).unwrap()), edited.outcomes)
 }
@@ -438,7 +474,7 @@ fn each_case_makes_the_bytes_it_made_before() {
     let update = std::env::var("EDIT_CASES_UPDATE").as_deref() == Ok("1");
     for case in cases["cases"].as_array_mut().unwrap() {
         let record: EditRecord = serde_json::from_value(case["record"].clone()).unwrap();
-        let edited = apply(&manifest, &atlas, &record, BASE).unwrap();
+        let edited = apply_with_images(&manifest, &atlas, &record, BASE, &images()).unwrap();
         let made = json!({
             "outcomes": edited.outcomes,
             "manifest": hex(&edited.manifest),
@@ -454,4 +490,602 @@ fn each_case_makes_the_bytes_it_made_before() {
         // Keys sorted, whichever order the test build's serde_json keeps: the file changes only where a digest does.
         std::fs::write(path, serde_json::to_string_pretty(&sorted(cases)).unwrap() + "\n").unwrap();
     }
+}
+
+fn layer<'a>(manifest: &'a Value, name: &str) -> &'a Value {
+    manifest["anime25dPlayback"]["layers"].as_array().unwrap().iter().find(|layer| layer["name"] == name).unwrap()
+}
+
+/// A layer's cut, in whole pixels, of an atlas.
+fn cut_in(layer: &Value, atlas: &atlas::Atlas) -> [u32; 4] {
+    cut_of(layer, atlas.width, atlas.height).unwrap()
+}
+
+#[test]
+fn adding_makes_a_layer_of_the_image_mounted_and_stacked_where_asked() {
+    // The bow taken off first leaves room for the star beside where it was.
+    let (manifest, atlas, outcomes) = run(json!([
+        { "op": "remove", "target": "topwear:bow" },
+        { "op": "add", "target": "headwear:clip-star@l", "label": "星星发夹", "image": star(), "x": 112.5, "y": 98,
+          "mount": "front-hair", "above": "front-hair" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 2]);
+    let atlas = atlas.expect("the image is put into the atlas");
+    assert_eq!((atlas.width, atlas.height), (64, 32), "it fit where the bow was: the atlas did not grow");
+    let star_layer = layer(&manifest, "headwear:clip-star@l");
+    assert_eq!(star_layer["role"], "headwear");
+    assert_eq!(star_layer["group"], "head");
+    assert_eq!(star_layer["side"], "L");
+    assert_eq!(star_layer["mount"], "front-hair");
+    assert_eq!(star_layer["piece"], "headwear:clip-star@l", "version 9 names its piece");
+    assert_eq!(
+        [&star_layer["x"], &star_layer["y"], &star_layer["w"], &star_layer["h"]],
+        [&json!(112.5), &json!(98.0), &json!(6), &json!(6)]
+    );
+    // Its pixels, 1:1, where its cut says, and the gutter about them clear.
+    let [x0, y0, x1, y1] = cut_in(star_layer, &atlas);
+    assert_eq!([x1 - x0, y1 - y0], [6, 6]);
+    assert_eq!(pixel(&atlas, x0 + 3, y0 + 3), [240, 200, 40, 255]);
+    assert_eq!(pixel(&atlas, x0, y0)[3], 0);
+    // Over every front-hair layer: last drawn, highest.
+    let order = names(&manifest);
+    assert_eq!(order.last(), Some(&"headwear:clip-star@l"));
+    // The piece table lists it, made by a person, following what it is mounted on.
+    let entry = manifest["anime25dPlayback"]["pieces"]["pieces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|piece| piece["id"] == "headwear:clip-star@l")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        entry,
+        json!({ "id": "headwear:clip-star@l", "label": "星星发夹", "kind": "accessory", "side": "L", "host": "front-hair",
+        "follow": "host", "source": "human", "motion": null })
+    );
+}
+
+#[test]
+fn an_added_piece_is_a_piece_like_any_other() {
+    let (manifest, atlas, outcomes) = run(json!([
+        { "op": "remove", "target": "neckwear" },
+        { "op": "add", "target": "objects:brooch", "label": "胸针", "image": star(), "x": 120, "y": 104, "mount": "torso", "below": "topwear:bow",
+          "motion": { "motion": "sway", "anchor": [123, 104], "bone": "chest", "material": "metal", "stiffness": 0.5, "weight": 0.5 } },
+        { "op": "recolor", "target": "objects:brooch", "hue": 180, "saturation": 0, "lightness": 0 },
+        { "op": "order", "target": "objects:brooch", "above": "topwear:bow" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 4]);
+    let brooch = layer(&manifest, "objects:brooch");
+    assert_eq!(brooch["group"], "body", "an object takes its mount's group");
+    let order = names(&manifest);
+    assert_eq!(order[order.iter().position(|name| *name == "objects:brooch").unwrap() - 1], "topwear:bow");
+    let parts = manifest["anime25dPlayback"]["partProfile"]["parts"].as_array().unwrap();
+    let part = parts.iter().find(|part| part["layer"] == "objects:brooch").unwrap();
+    assert_eq!((&part["motion"], &part["box"]), (&json!("sway"), &json!([120.0, 104.0, 126.0, 110.0])));
+    let atlas = atlas.unwrap();
+    let [x0, y0, ..] = cut_in(brooch, &atlas);
+    let [r, g, b, _] = pixel(&atlas, x0 + 3, y0 + 3);
+    assert!(b > r && g > r, "yellow turned half way round is blue: {r} {g} {b}");
+    // And taken off again, with its moving part and table entry.
+    let (manifest, _, outcomes) = run(json!([
+        { "op": "remove", "target": "neckwear" },
+        { "op": "add", "target": "objects:brooch", "label": "胸针", "image": star(), "x": 120, "y": 104, "mount": "torso", "above": "topwear",
+          "motion": { "motion": "sway", "anchor": [123, 104], "bone": "chest", "material": "metal", "stiffness": 0.5, "weight": 0.5 } },
+        { "op": "remove", "target": "objects:brooch" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    assert!(!names(&manifest).contains(&"objects:brooch"));
+    assert!(manifest["anime25dPlayback"]["pieces"]["pieces"].as_array().unwrap().is_empty());
+    assert_eq!(manifest["anime25dPlayback"]["partProfile"]["parts"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn an_atlas_without_room_grows_below_and_every_cut_keeps_its_pixels() {
+    let (before, _) = package();
+    let before: Value = serde_json::from_slice(&before).unwrap();
+    let (manifest, atlas, outcomes) = run(json!([
+        { "op": "add", "target": "headwear:moon", "label": "月亮", "image": moon(), "x": 90, "y": 80, "mount": "back-hair", "above": "headwear" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let atlas = atlas.unwrap();
+    assert_eq!((atlas.width, atlas.height), (64, 32 + 8 + 20));
+    assert_eq!(manifest["textures"][0]["height"], 60, "the manifest's record of the atlas follows");
+    let (_, old_png) = package();
+    let old = atlas::read(&old_png).unwrap();
+    for (index, was) in before["anime25dPlayback"]["layers"].as_array().unwrap().iter().enumerate() {
+        let now = &manifest["anime25dPlayback"]["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|layer| layer["name"] == was["name"])
+            .unwrap();
+        assert_eq!(cut_in(was, &old), cut_in(now, &atlas), "layer {index} is cut from the same pixels");
+    }
+    let moon_layer = layer(&manifest, "headwear:moon");
+    assert_eq!(cut_in(moon_layer, &atlas), [0, 40, 20, 60]);
+    assert_eq!(pixel(&atlas, 10, 50), [90, 200, 240, 255]);
+    // Within 8192 a side it grows; past it there is no room.
+    let tall = |manifest: &mut Value| {
+        manifest["anime25dPlayback"]["version"] = json!(8);
+    };
+    let (manifest, _, _) = run_on(
+        tall,
+        json!([
+            { "op": "add", "target": "headwear:moon", "label": "月亮", "image": moon(), "x": 90, "y": 80, "mount": "back-hair", "above": "headwear" }
+        ]),
+    );
+    let moon_layer = layer(&manifest, "headwear:moon");
+    assert!(moon_layer.get("piece").is_none(), "before version 9 a layer names no piece");
+    assert!(manifest["anime25dPlayback"].get("pieces").is_none());
+}
+
+#[test]
+fn an_addition_that_does_not_fit_the_package_is_skipped() {
+    let add = |id: &str, mount: &str, above: &str| json!({ "op": "add", "target": id, "label": "x", "image": star(), "x": 0, "y": 0, "mount": mount, "above": above });
+    let (manifest, atlas, outcomes) = run(json!([
+        add("earwear:birdcage@l", "front-hair", "front-hair"),
+        add("headwear:clip", "ears@l", "front-hair"),
+        add("headwear:clip", "front-hair", "no-such-layer"),
+        add("headwear:clip", "earwear:hoop@r", "front-hair")
+    ]));
+    assert_eq!(
+        outcomes,
+        [
+            Outcome::Skipped(Skip::Exists),
+            Outcome::Skipped(Skip::MountMissing),
+            Outcome::Skipped(Skip::ReferenceMissing),
+            Outcome::Skipped(Skip::MountMissing),
+        ]
+    );
+    assert!(atlas.is_none());
+    assert_eq!(names(&manifest).len(), 9);
+    let full = |manifest: &mut Value| {
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        while layers.len() < MAX_LAYERS {
+            let mut copy = layers[0].clone();
+            copy["name"] = json!(format!("back-hair-{}", layers.len()));
+            layers.push(copy);
+        }
+    };
+    let (_, _, outcomes) = run_on(full, json!([add("headwear:clip", "front-hair", "front-hair")]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TooManyLayers)]);
+}
+
+#[test]
+fn a_record_s_images_are_supplied_beside_it_and_checked() {
+    let (manifest, atlas) = package();
+    let steps = json!([
+        { "op": "add", "target": "headwear:clip", "label": "发夹", "image": star(), "x": 0, "y": 0, "mount": "front-hair", "above": "front-hair" },
+        { "op": "assign", "target": "objects:x", "label": "x", "from": "topwear", "mask": square(), "x": 0, "y": 0 },
+        { "op": "add", "target": "headwear:clip-b", "label": "发夹", "image": star(), "x": 0, "y": 0, "mount": "front-hair", "above": "front-hair" }
+    ]);
+    assert_eq!(record(steps.clone()).images(), [star(), square()]);
+    assert!(matches!(apply(&manifest, &atlas, &record(steps.clone()), BASE), Err(EditError::Image(_))), "not supplied");
+    let mut wrong = images();
+    let star_bytes = wrong.remove(&star()).unwrap();
+    wrong.insert(star(), star_bytes[..star_bytes.len() - 1].to_vec());
+    assert!(
+        matches!(apply_with_images(&manifest, &atlas, &record(steps.clone()), BASE, &wrong), Err(EditError::Image(_))),
+        "not that image"
+    );
+    let mut grey = images();
+    let png = {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 2, 2);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.write_header().unwrap().write_image_data(&[0, 0, 0, 0]).unwrap();
+        bytes
+    };
+    let hash = image_id(&png);
+    grey.insert(hash.clone(), png);
+    let steps = json!([{ "op": "add", "target": "headwear:clip", "label": "发夹", "image": hash, "x": 0, "y": 0, "mount": "front-hair", "above": "front-hair" }]);
+    assert!(
+        matches!(apply_with_images(&manifest, &atlas, &record(steps), BASE, &grey), Err(EditError::Image(_))),
+        "not RGBA"
+    );
+}
+
+#[test]
+fn an_addition_is_well_formed_or_the_record_is_refused() {
+    let (manifest, atlas) = package();
+    let refused = |step: Value| {
+        let record = serde_json::from_value::<EditRecord>(
+            json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] }),
+        );
+        record.is_err() || matches!(apply_with_images(&manifest, &atlas, &record.unwrap(), BASE, &images()), Err(EditError::Record(_)))
+    };
+    let add = |id: &str, mount: &str| json!({ "op": "add", "target": id, "label": "x", "image": star(), "x": 0, "y": 0, "mount": mount, "above": "front-hair" });
+    assert!(!refused(add("headwear:clip", "front-hair")));
+    assert!(!refused(add("objects:charm", "topwear:bow")), "on a piece");
+    assert!(!refused(add("neckwear:locket", "neck")));
+    for (id, mount) in [
+        ("headwear:clip-2", "front-hair"),
+        ("headwear:clip-l", "front-hair"),
+        ("headwear:Clip", "front-hair"),
+        ("headwear", "front-hair"),
+        ("topwear:patch", "torso"),
+        ("headwear:clip", "torso"),
+        ("neckwear:locket", "face"),
+        ("headwear:clip", "ears"),
+        ("headwear:clip", "ear-l"),
+    ] {
+        assert!(refused(add(id, mount)), "{id} on {mount}");
+    }
+    let mut both = add("headwear:clip", "front-hair");
+    both["below"] = json!("back-hair");
+    assert!(refused(both));
+    let mut short = add("headwear:clip", "front-hair");
+    short["image"] = json!("abc");
+    assert!(refused(short));
+    assert!(
+        refused(
+            json!({ "op": "assign", "target": "objects:x", "from": "topwear", "mask": square(), "x": 0, "y": 0, "mount": "torso" })
+        ),
+        "a mount without a new piece"
+    );
+    assert!(
+        refused(
+            json!({ "op": "assign", "target": "topwear", "label": "x", "from": "topwear", "mask": square(), "x": 0, "y": 0 })
+        ),
+        "a coarse class is no new piece"
+    );
+    assert!(refused(json!({ "op": "joint", "target": "elbow", "x": 0, "y": 0 })));
+    assert!(refused(json!({ "op": "joint", "target": "elbowL", "x": 0, "y": 20000 })));
+}
+
+#[test]
+fn assigning_moves_the_masked_pixels_into_a_new_piece_over_where_they_were() {
+    // The mask covers canvas (120, 104)–(124, 108): the cardigan's pixels at (20, 4)–(24, 8) of the atlas.
+    let (manifest, atlas, outcomes) = run(json!([
+        { "op": "remove", "target": "neckwear" },
+        { "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear", "mask": square(), "x": 120, "y": 104, "mount": "torso" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 2]);
+    let atlas = atlas.unwrap();
+    assert_eq!(pixel(&atlas, 21, 5), [0, 0, 0, 0], "taken out of the cardigan");
+    assert_eq!(pixel(&atlas, 19, 5), [30, 60, 160, 255], "the rest of it stays");
+    let brooch = layer(&manifest, "objects:brooch");
+    assert_eq!(
+        [&brooch["x"], &brooch["y"], &brooch["w"], &brooch["h"]],
+        [&json!(120.0), &json!(104.0), &json!(4.0), &json!(4.0)]
+    );
+    assert_eq!((&brooch["depth"], &brooch["group"], &brooch["mount"]), (&json!(1.0), &json!("body"), &json!("torso")));
+    let [x0, y0, x1, y1] = cut_in(brooch, &atlas);
+    assert_eq!([x1 - x0, y1 - y0], [4, 4]);
+    assert_eq!(pixel(&atlas, x0, y0), [30, 60, 160, 255]);
+    let order = names(&manifest);
+    assert_eq!(
+        order[order.iter().position(|name| *name == "objects:brooch").unwrap() - 1],
+        "topwear",
+        "drawn right over it"
+    );
+    let entry = &manifest["anime25dPlayback"]["pieces"]["pieces"][0];
+    assert_eq!(
+        (&entry["id"], &entry["host"], &entry["follow"]),
+        (&json!("objects:brooch"), &json!("torso"), &json!("host"))
+    );
+}
+
+#[test]
+fn assigning_to_a_piece_the_package_has_makes_a_layer_of_that_piece() {
+    let (manifest, _, outcomes) = run(json!([
+        { "op": "remove", "target": "neckwear" },
+        { "op": "assign", "target": "topwear:bow", "from": "topwear", "mask": square(), "x": 120, "y": 104 },
+        { "op": "recolor", "target": "topwear:bow", "hue": 90, "saturation": 0, "lightness": 0 }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    let joined = layer(&manifest, "topwear:bow.brush");
+    assert_eq!(
+        (&joined["piece"], &joined["role"], &joined["depth"]),
+        (&json!("topwear:bow"), &json!("topwear"), &json!(1.0))
+    );
+}
+
+#[test]
+fn an_assignment_that_does_not_fit_the_package_is_skipped() {
+    let assign = |target: &str, label: Option<&str>, from: &str, x: f64| {
+        let y = if from == "front-hair" { 116 } else { 104 };
+        let mut step = json!({ "op": "assign", "target": target, "from": from, "mask": square(), "x": x, "y": y });
+        if let Some(label) = label {
+            step["label"] = json!(label);
+        }
+        step
+    };
+    let (_, atlas, outcomes) = run(json!([
+        assign("objects:a", Some("a"), "nothing", 120.0),
+        assign("objects:a", Some("a"), "face", 120.0),
+        assign("topwear:bow", Some("a"), "topwear", 120.0),
+        assign("topwear:shirt", None, "topwear", 120.0),
+        assign("objects:a", Some("a"), "topwear", 400.0),
+        assign("objects:a", Some("a"), "headwear", 152.0)
+    ]));
+    assert_eq!(
+        outcomes,
+        [
+            Outcome::Skipped(Skip::ReferenceMissing),
+            Outcome::Skipped(Skip::ReferenceMissing),
+            Outcome::Skipped(Skip::Exists),
+            Outcome::Skipped(Skip::TargetMissing),
+            Outcome::Skipped(Skip::MaskEmpty),
+            Outcome::Skipped(Skip::SharedCut),
+        ]
+    );
+    assert!(atlas.is_none());
+    let (_, _, outcomes) = run(json!([assign("objects:a", Some("a"), "front-hair", 100.0)]));
+    assert_eq!(outcomes, [Outcome::Done], "pixels may be taken out of the hair");
+    let (_, _, outcomes) = run(json!([assign("objects:a", None, "topwear", 120.0)]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TargetMissing)]);
+}
+
+#[test]
+fn a_joint_is_put_where_it_is_asked_listed_if_it_was_not() {
+    let skeleton = |manifest: &mut Value| {
+        manifest["anime25dPlayback"]["anchors"]["skeleton"] =
+            json!({ "model": "pose", "joints": { "elbowL": { "x": 10, "y": 20, "score": 0.9 } } });
+    };
+    let (manifest, atlas, outcomes) = run_on(
+        skeleton,
+        json!([
+            { "op": "joint", "target": "elbowL", "x": 12.5, "y": 22 },
+            { "op": "joint", "target": "wristL", "x": 30, "y": 40 }
+        ]),
+    );
+    assert_eq!(outcomes, [Outcome::Done; 2]);
+    assert!(atlas.is_none());
+    let joints = &manifest["anime25dPlayback"]["anchors"]["skeleton"]["joints"];
+    assert_eq!(joints["elbowL"], json!({ "x": 12.5, "y": 22.0, "score": 0.9 }));
+    assert_eq!(joints["wristL"], json!({ "x": 30.0, "y": 40.0, "score": 1 }));
+    let (manifest, _, _) = run(json!([{ "op": "joint", "target": "nose", "x": 1, "y": 2 }]));
+    assert_eq!(
+        manifest["anime25dPlayback"]["anchors"]["skeleton"],
+        json!({ "model": "edit-record", "joints": { "nose": { "x": 1.0, "y": 2.0, "score": 1 } } })
+    );
+}
+
+#[test]
+fn the_rig_manifest_s_parts_keep_their_pixels_and_follow_a_grown_atlas() {
+    // A part of the rig manifest drawn from where the bow was: nothing new is laid over it, and when the atlas grows
+    // its texture coordinates name the same pixels.
+    let drawn = |manifest: &mut Value| {
+        manifest["parts"] = json!([
+            { "id": "a25d-bow", "textureId": "atlas", "vertices": [
+                { "position": { "x": 0, "y": 0 }, "uv": { "x": 0.8125, "y": 0 } },
+                { "position": { "x": 1, "y": 1 }, "uv": { "x": 1, "y": 0.25 } }
+            ] },
+            { "id": "other", "textureId": "elsewhere", "vertices": [{ "uv": { "x": 0.5, "y": 0.5 } }] }
+        ]);
+    };
+    let (manifest, atlas, outcomes) = run_on(
+        drawn,
+        json!([
+            { "op": "remove", "target": "topwear:bow" },
+            { "op": "add", "target": "headwear:clip-star@l", "label": "星星发夹", "image": star(), "x": 112.5, "y": 98, "mount": "front-hair", "above": "front-hair" }
+        ]),
+    );
+    assert_eq!(outcomes, [Outcome::Done; 2]);
+    let atlas = atlas.unwrap();
+    assert_eq!((atlas.width, atlas.height), (64, 46), "no room left beside the part: it grew");
+    let parts = &manifest["parts"];
+    assert_eq!(parts[0]["vertices"][0]["uv"], json!({ "x": 0.8125, "y": 0 }), "zero stays as written");
+    assert_eq!(parts[0]["vertices"][1]["uv"]["y"].as_f64().unwrap() * 46.0, 8.0);
+    assert_eq!(
+        parts[1]["vertices"][0]["uv"],
+        json!({ "x": 0.5, "y": 0.5 }),
+        "another texture's part is not this atlas's"
+    );
+    assert_eq!(manifest["textures"][0]["height"], 46);
+}
+
+#[test]
+fn a_recolour_before_an_addition_shares_the_atlas_with_it() {
+    let (manifest, atlas, outcomes) = run(json!([
+        { "op": "recolor", "target": "topwear:bow", "hue": 120, "saturation": 0, "lightness": 0 },
+        { "op": "remove", "target": "neckwear" },
+        { "op": "add", "target": "headwear:clip", "label": "发夹", "image": star(), "x": 0, "y": 0, "mount": "front-hair", "above": "front-hair" },
+        { "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear", "mask": square(), "x": 120, "y": 104, "mount": "torso" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 4]);
+    let atlas = atlas.unwrap();
+    let bow = cut_in(layer(&manifest, "topwear:bow"), &atlas);
+    let [r, g, _, _] = pixel(&atlas, bow[0] + 3, bow[1] + 4);
+    assert!(g > r, "the recolour stands in the atlas the later steps grew");
+}
+
+#[test]
+fn assigning_maps_the_canvas_to_a_cut_drawn_at_another_scale() {
+    // The cardigan drawn twice its cut's size: its 16 × 16 pixels cover 32 × 32 of the canvas from (116, 100).
+    let doubled = |manifest: &mut Value| {
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        layers[1]["w"] = json!(32);
+        layers[1]["h"] = json!(32);
+    };
+    // A 4 × 4 mask at (124, 108) covers the middles of cut pixels (20, 4)–(21, 5): two by two.
+    let (manifest, atlas, outcomes) = run_on(doubled, json!([
+        { "op": "remove", "target": "neckwear" },
+        { "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear", "mask": square(), "x": 124, "y": 108 }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 2]);
+    let atlas = atlas.unwrap();
+    for (x, y) in [(20, 4), (21, 5)] {
+        assert_eq!(pixel(&atlas, x, y)[3], 0, "({x}, {y}) moved");
+    }
+    for (x, y) in [(19, 4), (22, 4), (20, 6)] {
+        assert_eq!(pixel(&atlas, x, y)[3], 255, "({x}, {y}) stays");
+    }
+    let brooch = layer(&manifest, "objects:brooch");
+    assert_eq!([&brooch["x"], &brooch["y"], &brooch["w"], &brooch["h"]], [&json!(124.0), &json!(108.0), &json!(4.0), &json!(4.0)]);
+    assert_eq!(cut_in(brooch, &atlas)[2] - cut_in(brooch, &atlas)[0], 2);
+    // A mask lying partly off the layer takes what it covers of it.
+    let (manifest, _, outcomes) = run(json!([
+        { "op": "remove", "target": "neckwear" },
+        { "op": "assign", "target": "objects:edge", "label": "边", "from": "topwear", "mask": square(), "x": 114, "y": 98 }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 2]);
+    let edge = layer(&manifest, "objects:edge");
+    assert_eq!([&edge["x"], &edge["y"], &edge["w"], &edge["h"]], [&json!(116.0), &json!(100.0), &json!(2.0), &json!(2.0)]);
+}
+
+#[test]
+fn an_atlas_grows_wider_for_a_wider_image_and_not_past_what_the_format_holds() {
+    let narrow = |manifest: &mut Value| {
+        // Only the back hair, in an atlas 64 wide: the moon (20) is narrower, a wide image is not.
+        let playback = &mut manifest["anime25dPlayback"];
+        let back = playback["layers"][0].clone();
+        playback["layers"] = json!([back]);
+    };
+    let (manifest, atlas) = package();
+    let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
+    narrow(&mut manifest);
+    let wide = atlas::write(&atlas::Atlas { width: 70, height: 3, pixels: [9, 9, 9, 255].repeat(210) }).unwrap();
+    let mut store = images();
+    store.insert(image_id(&wide), wide.clone());
+    let steps = json!([{ "op": "add", "target": "headwear:band", "label": "发带", "image": image_id(&wide), "x": 0, "y": 0, "mount": "back-hair", "above": "back-hair" }]);
+    let edited = apply_with_images(&serde_json::to_vec(&manifest).unwrap(), &atlas, &record(steps), BASE, &store).unwrap();
+    assert_eq!(edited.outcomes, [Outcome::Done]);
+    let grown = atlas::read(&edited.atlas.unwrap()).unwrap();
+    assert_eq!((grown.width, grown.height), (70, 32 + 8 + 3));
+    let after: Value = serde_json::from_slice(&edited.manifest).unwrap();
+    assert_eq!(cut_in(&after["anime25dPlayback"]["layers"][0], &grown), [0, 0, 8, 8]);
+    assert_eq!(after["textures"][0]["width"], 70);
+    // Past 8192 a side there is no room.
+    let tall = atlas::write(&atlas::Atlas { width: 1, height: 8192, pixels: vec![255; 8192 * 4] }).unwrap();
+    store.insert(image_id(&tall), tall.clone());
+    let steps = json!([{ "op": "add", "target": "headwear:pole", "label": "杆", "image": image_id(&tall), "x": 0, "y": 0, "mount": "back-hair", "above": "back-hair" }]);
+    let edited = apply_with_images(&serde_json::to_vec(&manifest).unwrap(), &atlas, &record(steps), BASE, &store).unwrap();
+    assert_eq!((edited.outcomes, edited.atlas), (vec![Outcome::Skipped(Skip::AtlasFull)], None));
+}
+
+#[test]
+fn an_atlas_with_a_cut_between_pixels_is_not_grown() {
+    // Written again for a larger atlas, a cut half a pixel off could round to other pixels: no room instead.
+    let between = |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][0]["atlas"]["x"] = json!(0.5 / 64.0);
+    let (manifest, atlas, outcomes) = run_on(between, json!([
+        { "op": "add", "target": "headwear:moon", "label": "月亮", "image": moon(), "x": 90, "y": 80, "mount": "back-hair", "above": "headwear" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::AtlasFull)]);
+    assert!(atlas.is_none());
+    assert!(!names(&manifest).contains(&"headwear:moon"));
+}
+
+#[test]
+fn an_added_piece_s_motion_makes_a_profile_where_there_was_none() {
+    let none = |manifest: &mut Value| {
+        manifest["anime25dPlayback"].as_object_mut().unwrap().remove("partProfile");
+    };
+    let motion = json!({ "motion": "dangle", "anchor": [3, 0], "bone": "head", "material": "metal", "stiffness": 0.6, "weight": 0.4 });
+    let (manifest, _, outcomes) = run_on(none, json!([
+        { "op": "add", "target": "headwear:clip", "label": "发夹", "image": star(), "x": 0, "y": 0, "mount": "front-hair", "above": "front-hair", "motion": motion }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let profile = &manifest["anime25dPlayback"]["partProfile"];
+    assert_eq!((&profile["source"], &profile["parts"][0]["layer"]), (&json!("none"), &json!("headwear:clip")));
+    // A profile whose parts are not a list takes none: the step changes nothing.
+    let broken = |manifest: &mut Value| manifest["anime25dPlayback"]["partProfile"]["parts"] = json!(null);
+    let (manifest, atlas, outcomes) = run_on(broken, json!([
+        { "op": "add", "target": "headwear:clip", "label": "发夹", "image": star(), "x": 0, "y": 0, "mount": "front-hair", "above": "front-hair", "motion": motion }
+    ]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TargetMissing)]);
+    assert!(atlas.is_none() && !names(&manifest).contains(&"headwear:clip"));
+}
+
+#[test]
+fn before_pieces_a_stray_piece_table_does_not_stop_an_addition() {
+    let stray = |manifest: &mut Value| {
+        let playback = &mut manifest["anime25dPlayback"];
+        playback["version"] = json!(8);
+        playback["pieces"] = json!({ "version": 1, "pieces": [{ "id": "headwear:clip" }] });
+    };
+    let (_, _, outcomes) = run_on(stray, json!([
+        { "op": "add", "target": "headwear:clip", "label": "发夹", "image": star(), "x": 0, "y": 0, "mount": "front-hair", "above": "front-hair" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done]);
+}
+
+#[test]
+fn a_joint_without_a_place_to_go_is_skipped() {
+    let no_anchors = |manifest: &mut Value| {
+        manifest["anime25dPlayback"].as_object_mut().unwrap().remove("anchors");
+    };
+    let (_, _, outcomes) = run_on(no_anchors, json!([{ "op": "joint", "target": "nose", "x": 1, "y": 2 }]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TargetMissing)]);
+    let null_skeleton = |manifest: &mut Value| manifest["anime25dPlayback"]["anchors"]["skeleton"] = json!(null);
+    let (_, _, outcomes) = run_on(null_skeleton, json!([{ "op": "joint", "target": "nose", "x": 1, "y": 2 }]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TargetMissing)]);
+}
+
+#[test]
+fn a_new_piece_s_mount_pairs_with_its_class_in_assign_as_in_add() {
+    let (manifest, atlas) = package();
+    let step = json!({ "op": "assign", "target": "headwear:x", "label": "x", "from": "topwear", "mask": square(), "x": 0, "y": 0, "mount": "torso" });
+    let record = serde_json::from_value::<EditRecord>(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] })).unwrap();
+    assert!(matches!(apply_with_images(&manifest, &atlas, &record, BASE, &images()), Err(EditError::Record(_))));
+}
+
+#[test]
+fn a_piece_taken_out_of_a_package_is_what_an_addition_takes() {
+    let (manifest, atlas) = package();
+    let taken = extract(&manifest, &atlas, "earwear:birdcage@l").unwrap().unwrap();
+    assert_eq!((taken.x, taken.y, taken.role.as_str()), (124.0, 124.0, "earwear"));
+    assert_eq!(taken.image, image_id(&taken.png));
+    let picture = atlas::read(&taken.png).unwrap();
+    assert_eq!((picture.width, picture.height), (8, 8));
+    assert_eq!(pixel(&picture, 3, 3), [180, 180, 190, 255], "a 1:1 layer gives back its cut's pixels");
+    let motion = taken.motion.clone().unwrap();
+    assert_eq!((motion.motion, motion.anchor), (MotionKind::Dangle, [128.0, 124.0]));
+    assert_eq!((taken.mount, taken.label), (None, None));
+    assert!(extract(&manifest, &atlas, "nothing").unwrap().is_none());
+    // Fed to `add` on the same package under another id, it makes a piece of the same pixels.
+    let mut store = images();
+    store.insert(taken.image.clone(), taken.png.clone());
+    let steps = json!([
+        { "op": "remove", "target": "topwear:bow" },
+        { "op": "add", "target": "earwear:birdcage-b@l", "label": "鸟笼", "image": taken.image, "x": taken.x, "y": taken.y, "mount": "front-hair", "above": "earwear:birdcage@l",
+          "motion": serde_json::to_value(&motion).unwrap() }
+    ]);
+    let edited = apply_with_images(&manifest, &atlas, &record(steps), BASE, &store).unwrap();
+    assert_eq!(edited.outcomes, [Outcome::Done; 2]);
+    let again = extract(&edited.manifest, edited.atlas.as_deref().unwrap(), "earwear:birdcage-b@l").unwrap().unwrap();
+    assert_eq!((again.png, again.x, again.y, again.mount.as_deref()), (taken.png, 124.0, 124.0, Some("front-hair")));
+}
+
+#[test]
+fn a_piece_of_several_layers_is_drawn_together_at_their_scales() {
+    // The bow as two layers: its own, and a second drawn twice its cut's size half over it, from (156, 100).
+    let two = |manifest: &mut Value| {
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        let mut knot = layers[1].clone();
+        knot["name"] = json!("topwear:bow.knot");
+        knot["piece"] = json!("topwear:bow");
+        knot["x"] = json!(156);
+        knot["w"] = json!(32);
+        knot["h"] = json!(32);
+        layers.push(knot);
+    };
+    let (manifest, atlas) = package();
+    let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
+    two(&mut manifest);
+    let taken = extract(&serde_json::to_vec(&manifest).unwrap(), &atlas, "topwear:bow").unwrap().unwrap();
+    let picture = atlas::read(&taken.png).unwrap();
+    assert_eq!((taken.x, taken.y, picture.width, picture.height), (152.0, 100.0, 36, 32));
+    assert_eq!(pixel(&picture, 1, 4), [200, 30, 40, 255], "the bow where the knot is not");
+    assert_eq!(pixel(&picture, 6, 4), [30, 60, 160, 255], "the knot over it");
+    assert_eq!(pixel(&picture, 2, 20)[3], 0, "clear where neither is");
+}
+
+#[test]
+fn a_mount_taken_out_is_one_an_addition_takes() {
+    let hosted = |host: &'static str| {
+        move |manifest: &mut Value| {
+            manifest["anime25dPlayback"]["pieces"] = json!({ "version": 1, "pieces": [{ "id": "earwear:birdcage@l", "host": host }] });
+        }
+    };
+    for (host, kept) in [("ears@l", Some("ears@l")), ("chest", None), ("head", None)] {
+        let (manifest, atlas) = package();
+        let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
+        hosted(host)(&mut manifest);
+        let taken = extract(&serde_json::to_vec(&manifest).unwrap(), &atlas, "earwear:birdcage@l").unwrap().unwrap();
+        assert_eq!(taken.mount.as_deref(), kept, "{host}");
+    }
+    assert!(mount_fits("earwear", "ears@l") && mount_fits("objects", "torso") && mount_fits("headwear", "topwear:bow"));
+    assert!(!mount_fits("headwear", "torso") && !mount_fits("neckwear", "face") && !mount_fits("objects", "chest"));
 }

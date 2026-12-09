@@ -159,7 +159,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 
 ## 改包程序
 
-[`edit/`](edit/)：Rust crate `myriad-figure-edit`，把「编辑记录」（删掉一件、换色、调前后、改动法）应用到一个形象包上，得出新包。各端保存编辑都调这一份，同一张记录在哪里做出来的包都一样；记录的格式与每一步的规则见 [docs/edit-record.md](docs/edit-record.md)，`edit/fixtures/cases.json` 钉住它写出的字节。它只改播放内容和图集像素，不动图集里各层的位置；包的命名（id）由宿主算。
+[`edit/`](edit/)：Rust crate `myriad-figure-edit`，把「编辑记录」（删掉一件、换色、调前后、改动法、从图片加一件、把画错层的像素划给另一件、挪关节点）应用到一个形象包上，得出新包。加件和划归属用到的图片不放进记录，按内容哈希（PNG 字节的 SHA-256）引用，应用时由宿主一并交给它。各端保存编辑都调这一份，同一张记录在哪里做出来的包都一样；记录的格式与每一步的规则见 [docs/edit-record.md](docs/edit-record.md)，`edit/fixtures/cases.json` 钉住它写出的字节。它只改播放内容和图集像素，不挪图集里已有各层的像素（图集放不下新图时向下加高，各层的比例坐标随之改写）；包的命名（id）由宿主算。
 
 ## 包入口一览
 

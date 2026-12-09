@@ -16,6 +16,8 @@ miniz_oxide = "=0.8.9"
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+# An image a record names (add, assign) is named by the SHA-256 of its bytes.
+sha2 = "0.10"
 
 [dev-dependencies]
 # flate2 with the zlib backend Myriad's server switches on: the tests run as that host links this crate, and the
@@ -24,4 +26,3 @@ flate2 = { version = "1", features = ["zlib-rs"] }
 # And serde_json keeping insertion order, as a host's other crates may switch on: the manifest must still be written
 # sorted.
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
-sha2 = "0.10"

@@ -139,3 +139,63 @@ pub(crate) fn cut(share: [f64; 4], width: u32, height: u32) -> [u32; 4] {
 pub(crate) fn overlaps(a: [u32; 4], b: [u32; 4]) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
+
+/// The transparent pixels the player wants between two cuts (docs/format.md §7: mipmaps to level 2).
+pub(crate) const GUTTER: u32 = 8;
+
+/// Where a cut of `size` pixels fits in an atlas of `edges` pixels, at least `GUTTER` from every rectangle of `taken`:
+/// the first corner, by rows then columns, of those at the atlas's edge or a gutter past a taken rectangle's far edge.
+pub(crate) fn find_room(edges: [u32; 2], taken: &[[u32; 4]], size: [u32; 2]) -> Option<[u32; 2]> {
+    let [width, height] = edges;
+    let [w, h] = size;
+    if w > width || h > height {
+        return None;
+    }
+    let corners = |far: usize| {
+        let mut values: Vec<u32> = std::iter::once(0).chain(taken.iter().map(|rect| rect[far] + GUTTER)).collect();
+        values.sort_unstable();
+        values.dedup();
+        values
+    };
+    let (columns, rows) = (corners(2), corners(3));
+    for y in rows.into_iter().filter(|y| y + h <= height) {
+        for x in columns.iter().copied().filter(|x| x + w <= width) {
+            let kept = [x.saturating_sub(GUTTER), y.saturating_sub(GUTTER), x + w + GUTTER, y + h + GUTTER];
+            if taken.iter().all(|rect| !overlaps(kept, *rect)) {
+                return Some([x, y]);
+            }
+        }
+    }
+    None
+}
+
+/// The atlas made `edges` pixels, what it held where it was, the rest clear.
+pub(crate) fn grow(atlas: &mut Atlas, edges: [u32; 2]) {
+    let [width, height] = edges;
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    let row = atlas.width as usize * 4;
+    for y in 0..atlas.height as usize {
+        let to = y * width as usize * 4;
+        pixels[to..to + row].copy_from_slice(&atlas.pixels[y * row..(y + 1) * row]);
+    }
+    *atlas = Atlas { width, height, pixels };
+}
+
+/// Clears `[x0, y0, x1, y1)`, held to the atlas.
+pub(crate) fn clear(atlas: &mut Atlas, rect: [u32; 4]) {
+    let [x0, y0] = [rect[0].min(atlas.width), rect[1].min(atlas.height)];
+    let [x1, y1] = [rect[2].min(atlas.width), rect[3].min(atlas.height)];
+    for y in y0..y1 {
+        let at = (y as usize * atlas.width as usize + x0 as usize) * 4;
+        atlas.pixels[at..at + (x1 - x0) as usize * 4].fill(0);
+    }
+}
+
+/// `image`'s pixels as they are, its top-left at `corner`; it must fit.
+pub(crate) fn copy(atlas: &mut Atlas, image: &Atlas, corner: [u32; 2]) {
+    let row = image.width as usize * 4;
+    for y in 0..image.height as usize {
+        let at = ((corner[1] as usize + y) * atlas.width as usize + corner[0] as usize) * 4;
+        atlas.pixels[at..at + row].copy_from_slice(&image.pixels[y * row..(y + 1) * row]);
+    }
+}
