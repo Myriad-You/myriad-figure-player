@@ -160,6 +160,20 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(abs(scene.secondary.bodyBreathOffset - 2 * (0.5 + 0.5 * sin(time * .pi * 2 / 3.4) * w)) < 1e-12)
     for _ in 0..<600 { time += 1.0 / 60; try scene.step(RigPhysicalMotion.Input(driver: driver, time: time), elapsed: 1.0 / 60) }
     #expect(scene.physics.breathWeight == 1)
+    // A host steps her posture before her physics, with the weight that step comes to (the reference's same substep).
+    driver.breathing = false
+    let next = scene.physics.breath(after: driver, elapsed: 1.0 / 60)
+    time += 1.0 / 60; try scene.step(RigPhysicalMotion.Input(driver: driver, time: time), elapsed: 1.0 / 60)
+    #expect(scene.physics.breathWeight == next && abs(next - exp(-3.0 / 60)) < 1e-12)
+    for _ in 0..<600 { time += 1.0 / 60; try scene.step(RigPhysicalMotion.Input(driver: driver, time: time), elapsed: 1.0 / 60) }
+    #expect(scene.physics.breathWeight == 0)
+    // Set as any switch is: by a patch, and carried to the driver as followed.
+    var patched = RigDriver()
+    patched.apply(["breathing": .bool(false)])
+    #expect(!patched.breathing && RigDriver.sanitize(["breathing": .bool(false)])["breathing"] == .bool(false))
+    var followed = RigDriver()
+    followed.copyAutomation(from: patched)
+    #expect(!followed.breathing)
 }
 
 @Test @MainActor func herFrameIsDrawnIntoATexture() throws {

@@ -228,7 +228,7 @@ public struct RigDriver: Codable, Sendable {
     }
     public static func sanitize(_ patch: [String: JSONValue]) -> [String: JSONValue] {
         var result: [String: JSONValue] = [:]
-        let flags: Set<String> = ["idle", "blink", "rand", "thinking", "singing", "talk", "mouse", "phys"]
+        let flags: Set<String> = ["idle", "breathing", "blink", "rand", "thinking", "singing", "talk", "mouse", "phys"]
         for (name,value) in patch {
             if flags.contains(name) { if case .bool = value { result[name] = value }; continue }
             let number: Double
@@ -250,6 +250,7 @@ public struct RigDriver: Codable, Sendable {
             if case .bool(let flag) = value {
                 switch name {
                 case "idle": idle = flag
+                case "breathing": breathing = flag
                 case "blink": blink = flag
                 case "rand": rand = flag
                 case "thinking": thinking = flag
@@ -264,6 +265,7 @@ public struct RigDriver: Codable, Sendable {
     }
     mutating func copyAutomation(from d: Self) {
         idle = d.idle
+        breathing = d.breathing
         blink = d.blink
         rand = d.rand
         thinking = d.thinking

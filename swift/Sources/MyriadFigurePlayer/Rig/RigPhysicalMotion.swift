@@ -69,11 +69,7 @@ public struct RigPhysicalMotion: Sendable {
                               hair: inout [RigHairMotion], layers: [RigSoftBodyMotion.Layer]) throws {
         let e = input.driver, c = configuration
         // stepPosture: the breath eases toward `breathing` before anything reads it.
-        let wanted = e.breathing ? 1.0 : 0.0
-        if let w = breathWeight, w != wanted {
-            let eased = w + (wanted - w) * (1 - exp(-Self.breathEaseRate * elapsed))
-            breathWeight = abs(eased - wanted) < Self.breathSettled ? wanted : eased
-        } else if breathWeight == nil { breathWeight = wanted }
+        breathWeight = breath(after: e,elapsed: elapsed)
         jaw.step(target: RigJawMotion.target(e.jawMotionInput,emphasis: input.jawEmphasis),elapsed: elapsed)
         if c.chestProfile.enabled {
             chestTarget = RigChestPhysics.motionTarget(e.chestMotionInput,faceScale: c.faceScale)
@@ -116,6 +112,15 @@ public struct RigPhysicalMotion: Sendable {
     }
     /// The breath's weight now; before the first step, as the driver has it.
     public func breath(_ e: RigDriver) -> Double { breathWeight ?? (e.breathing ? 1 : 0) }
+    /// The breath's weight the next step of `elapsed` with `e` comes to (bodyFrames.ts stepPosture): what a host steps
+    /// `RigBodyLift.Motion` with before that step, as the reference lifts her with the weight of the same substep.
+    public func breath(after e: RigDriver, elapsed: Double) -> Double {
+        let wanted = e.breathing ? 1.0 : 0.0
+        guard let w = breathWeight else { return wanted }
+        if w == wanted { return w }
+        let eased = w + (wanted - w) * (1 - exp(-Self.breathEaseRate * elapsed))
+        return abs(eased - wanted) < Self.breathSettled ? wanted : eased
+    }
     private static func geometry(_ c: Configuration) -> RigChestPhysics.MotionGeometry {
         .init(faceScale: c.faceScale,faceCenterY: c.face.cy,neckX: c.neckPivot.x,neckY: c.neckPivot.y,centerX: c.chestProfile.centerX,centerY: c.chestProfile.centerY,depth: c.topwearDepth)
     }
