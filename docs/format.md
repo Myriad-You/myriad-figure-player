@@ -757,8 +757,10 @@ layer:
 - the layer rides one of the layers it is worn on, as an ornament rides its host: the one it covers most, else the
   nearest, by the same rule the player picks any ornament's host with among the roles it guesses;
 - it takes no key of its own from `turnKeyforms` or `bodyTurnKeyforms`: it turns as its host does where it rides it;
-- the player does not split it, as it may split a layer holding a pair of ornaments, nor take a neck ornament out of it,
-  nor bridge it between the neck and the body, nor carry it with another hat piece it touches.
+- the player does not split it, as it may split a layer holding a pair of ornaments, nor take a neck ornament out of it
+  or take it out of a hat as one, nor bridge it between the neck and the body, nor carry it with another hat piece or
+  earring it touches;
+- a piece the player cuts out of it to swing (§5.10) hangs from it, whatever it is worn on.
 
 A value not in the table is ignored: the layer plays as its role says, as does a layer of another role. A value in the
 table that no layer is leaves the layer riding the host its role guesses, still with no key of its own and not split,

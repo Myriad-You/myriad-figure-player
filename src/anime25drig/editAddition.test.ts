@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FigurePlayer } from '../player'
 import { fakePage } from './atlasReads.test-support'
-import { addedLayer } from './editAddition'
+import { addedLayer, checkAdditions } from './editAddition'
 import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-support'
 
 /** A clip `size` a side, opaque. */
@@ -49,7 +49,7 @@ test('a previewed addition rides its mount on the live stage, and goes again wit
     const added = layers()[1]
     assert.equal(added.source.name, 'headwear:star@l')
     assert.equal(added.attachment?.hostName, 'face')
-    assert.equal(added.attachmentTurn, undefined)
+    assert.ok(!added.attachmentTurn, 'no key of its own')
     assert.ok(face.attachmentDependents?.includes(added))
     assert.equal(ledger.live.Texture, (before.Texture ?? 0) + 1, 'its picture as a texture of its own')
     const draws = ledger.draws
@@ -70,6 +70,78 @@ test('a previewed addition rides its mount on the live stage, and goes again wit
     assert.throws(() => live.previewEdits({ added: [{ ...clip('headwear:a'), image: { width: 2, height: 2, pixels: new Uint8ClampedArray(3) } }] }))
     // A preview refused leaves the last one shown.
     assert.deepEqual(layers(), [face])
+  }
+  finally {
+    player.dispose()
+    restore()
+  }
+})
+
+test('an objects piece on a piece takes that piece\'s group, and an addition is refused a mount its step would be', () => {
+  const hat = { source: { name: 'headwear:hat', role: 'headwear', group: 'head' } } as unknown as Anime25DGpuLayer
+  assert.equal(addedLayer(clip('objects:pin', { mount: 'headwear:hat' }), [hat]).group, 'head')
+  assert.equal(addedLayer(clip('objects:pin', { mount: 'headwear' }), [hat]).group, 'head')
+  assert.equal(addedLayer(clip('objects:pin', { mount: 'headwear:cap' }), [hat]).group, 'body')
+  assert.throws(() => checkAdditions([clip('headwear:cap', { mount: 'torso' })]), /Invalid edit addition/)
+  assert.throws(() => checkAdditions([clip('neckwear:scarf', { mount: 'front-hair' })]), /Invalid edit addition/)
+  assert.throws(() => checkAdditions([clip('objects:pin', { mount: 'shoulder' })]), /Invalid edit addition/)
+  checkAdditions([clip('objects:pin', { mount: 'torso' }), clip('neckwear:scarf', { mount: 'headwear:hat' })])
+})
+
+test('a previewed addition the step would skip is drawn as nothing, and a pose shown goes when they change', async () => {
+  const { restore, ledger, player, live, layers } = await stage()
+  try {
+    const before = { ...ledger.live }
+    const [face] = layers()
+    const star = clip('headwear:star')
+    // Named as one before it, or on what no layer is: nothing; the rest are drawn.
+    live.previewEdits({ added: [star, clip('headwear:star', { x: 50 }), clip('objects:pin', { mount: 'torso' }), clip('earwear:drop')] })
+    assert.deepEqual(layers().map(layer => layer.source.name), ['face', 'headwear:star', 'earwear:drop'])
+    assert.equal(ledger.live.Texture, (before.Texture ?? 0) + 2)
+    // Another list makes them all anew; the GPU holds only what is drawn.
+    const drop = layers()[2]
+    live.previewEdits({ added: [star, clip('earwear:drop', { above: 'face' })] })
+    assert.deepEqual(layers().map(layer => layer.source.name), ['face', 'earwear:drop', 'headwear:star'])
+    assert.notEqual(layers()[1], drop)
+    assert.equal(ledger.live.Texture, (before.Texture ?? 0) + 2)
+    // A pose of the figure before does not fit the figure after, and the one shown is taken away.
+    const pose = live.getPose()!
+    assert.ok(live.renderPose(pose))
+    live.previewEdits({ added: [star] })
+    assert.equal((live as unknown as { poses: { showing: boolean } }).poses.showing, false)
+    assert.equal(live.renderPose(pose), false)
+    assert.ok(live.getPose(), 'drawn again at once')
+    live.previewEdits(null)
+    assert.deepEqual(layers(), [face])
+    assert.deepEqual(ledger.live, before)
+  }
+  finally {
+    player.dispose()
+    restore()
+  }
+})
+
+test('previewed additions go onto the next outfit, as the preview is when it is taken', async () => {
+  const { restore, ledger, player, live, layers } = await stage()
+  try {
+    const before = { ...ledger.live }
+    live.previewEdits({ added: [clip('headwear:star')] })
+    const swap = player.replaceLivePackage(conformancePackage(), undefined, 'atlas.png')
+    // Changed while the outfit is being taken in, at whatever point it is.
+    for (let i = 0; i < 40; i++) {
+      live.previewEdits({ added: [clip(i % 2 ? 'headwear:star' : 'earwear:drop')] })
+      player.tick(1 / 60)
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    const last = clip('earwear:last')
+    live.previewEdits({ added: [last] })
+    await swap
+    assert.deepEqual(layers().map(layer => layer.source.name), ['face', 'earwear:last'])
+    assert.equal(layers()[1].attachment?.hostName, 'face')
+    assert.ok(layers()[0].attachmentDependents?.includes(layers()[1]))
+    assert.equal(ledger.live.Texture, (before.Texture ?? 0) + 1)
+    player.dispose()
+    for (const [kind, count] of Object.entries(ledger.live)) assert.equal(count, 0, kind)
   }
   finally {
     player.dispose()

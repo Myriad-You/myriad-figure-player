@@ -87,7 +87,7 @@ export function patchNeckOrnaments(
   bindingPixels: Map<PlaybackLayer, CroppedLayerPixels | null>,
 ): AtlasPixelPatch[] {
   const atlasPatches: AtlasPixelPatch[] = []
-  const neckOrnaments = playback.layers.filter((l) => l.role === 'neckwear')
+  const neckOrnaments = playback.layers.filter((l) => l.role === 'neckwear' && !layerMount(l))
   if (neckOrnaments.length) {
     // A piece an editor added holds no neck ornament the import left in it.
     for (const source of playback.layers.filter(
@@ -476,35 +476,7 @@ export function bindLayerAttachments(
       playback.pixelCanvas.width,
       readBindingPixels,
     )
-    if (layer.neckwearBridge) {
-      // A keyed bridge rides the neck at its upper anchor.
-      const { upper } = layer.neckwearBridge
-      layer.attachmentTurn = bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, upper.hostSource, upper)
-    } else if (layer.attachment) {
-      // A piece that hangs and swings is rigid: it rides its anchor and turns
-      // with its swing, not by a key warping it like a patch of its host.
-      layer.earwearPhysics = bindHangingPhysics(layer.source, layer.attachment, playback, readBindingPixels)
-      bindHangBend(layer, playback.partProfile)
-      if (layer.source.role === 'earwear') layer.earSide = earSideOf(layer.attachment.x, playback.anchors.face)
-      const { hostSource } = layer.attachment
-      layer.attachmentTurn = layer.earwearPhysics ? null : bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
-      if (layer.attachmentTurn) layer.deformed = layer.rest.slice()
-      // A head ornament whose chains swing still turns by its keys, as drawn; only its chains swing.
-      const pinned = layer.earwearPhysics?.from && bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
-      if (pinned) layer.pinnedTurn = { turn: pinned, keyed: layer.rest.slice() }
-    }
-    standOnLimb(layer, playback, readBindingPixels)
-    for (const attachment of [layer.attachment, layer.neckwearBridge?.upper, layer.neckwearBridge?.lower]) {
-      // Its host's body key, per vertex of the host, is taken at the anchor and a pixel across (vertices 0, 1).
-      if (attachment?.hostSource) {
-        const points = Float32Array.of(attachment.x, attachment.y, attachment.x + 1, attachment.y)
-        attachment.binding.bodyTurnKeyform = bindBodyTurnKeyform(playbackBodyKeys(playback), attachment.hostSource, points, standingLegOf(playback))
-        // ...and its host's column in a figure's turn, which it copied per vertex of the host.
-        if (attachment.binding.figureColumn) {
-          attachment.binding.figureColumn = bindLimbColumn(points, attachment.hostSource, playback.layers, (layer) => readBindingPixels((layer ?? attachment.hostSource) as Anime25DPlaybackLayer), standingLegOf(playback))
-        }
-      }
-    }
+    bindAttachmentRide(layer, playback, readBindingPixels)
   }
   shareEarringHosts(layers, playback, readBindingPixels)
   shareHatAnchor(layers, playback)
@@ -517,6 +489,47 @@ export function bindLayerAttachments(
     for (const parent of layers) {
       if (sources.has(parent.source))
         (parent.attachmentDependents ??= []).push(child)
+    }
+  }
+}
+
+/**
+ * What a layer's attachment (or neck bridge) brings with it once bound: how it hangs, turns and stands, and its host's
+ * body key and figure column at its anchor. For a layer bound in a package (bindLayerAttachments) and one an editor's
+ * preview adds (editAddition.ts) alike.
+ */
+export function bindAttachmentRide(
+  layer: Anime25DGpuLayer,
+  playback: Readonly<Anime25DPlayback>,
+  readBindingPixels: ReadPixels,
+): void {
+  if (layer.neckwearBridge) {
+    // A keyed bridge rides the neck at its upper anchor.
+    const { upper } = layer.neckwearBridge
+    layer.attachmentTurn = bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, upper.hostSource, upper)
+  } else if (layer.attachment) {
+    // A piece that hangs and swings is rigid: it rides its anchor and turns
+    // with its swing, not by a key warping it like a patch of its host.
+    layer.earwearPhysics = bindHangingPhysics(layer.source, layer.attachment, playback, readBindingPixels)
+    bindHangBend(layer, playback.partProfile)
+    if (layer.source.role === 'earwear') layer.earSide = earSideOf(layer.attachment.x, playback.anchors.face)
+    const { hostSource } = layer.attachment
+    layer.attachmentTurn = layer.earwearPhysics ? null : bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
+    if (layer.attachmentTurn) layer.deformed = layer.rest.slice()
+    // A head ornament whose chains swing still turns by its keys, as drawn; only its chains swing.
+    const pinned = layer.earwearPhysics?.from && bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
+    if (pinned) layer.pinnedTurn = { turn: pinned, keyed: layer.rest.slice() }
+  }
+  standOnLimb(layer, playback, readBindingPixels)
+  for (const attachment of [layer.attachment, layer.neckwearBridge?.upper, layer.neckwearBridge?.lower]) {
+    // Its host's body key, per vertex of the host, is taken at the anchor and a pixel across (vertices 0, 1).
+    if (attachment?.hostSource) {
+      const points = Float32Array.of(attachment.x, attachment.y, attachment.x + 1, attachment.y)
+      attachment.binding.bodyTurnKeyform = bindBodyTurnKeyform(playbackBodyKeys(playback), attachment.hostSource, points, standingLegOf(playback))
+      // ...and its host's column in a figure's turn, which it copied per vertex of the host.
+      if (attachment.binding.figureColumn) {
+        attachment.binding.figureColumn = bindLimbColumn(points, attachment.hostSource, playback.layers, (layer) => readBindingPixels((layer ?? attachment.hostSource) as Anime25DPlaybackLayer), standingLegOf(playback))
+      }
     }
   }
 }

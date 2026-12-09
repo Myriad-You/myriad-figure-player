@@ -10,6 +10,7 @@ import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from './types'
 import { isAnime25DRigidAttachment } from '../rig/anime25dLayerSemantics'
 import { bindAttachmentMesh, offsetAttachmentMeshSample, sampleAttachmentMesh } from './attachmentMesh'
 import { sampleChestWeight } from './chestPhysics'
+import { packageLayerOf } from './editPreview'
 import { headTurnOffset } from './headTurn'
 import { layerMount } from './layerMount'
 import { cutFrom } from './partSplit'
@@ -270,9 +271,13 @@ export function bindAnime25DLayerAttachment(
         totalWeight
       : source.y + source.h * (source.role === 'earwear' ? 0.12 : 0.5)
   const cutHost = cutHostName ? hosts.find((candidate) => candidate.source.name === cutHostName) : undefined
-  // What it is worn on, where the package says (layerMount.ts) and has it: else its host is guessed by its role.
-  const mount = layerMount(source)
-  const holding = mount ? hosts.filter((candidate) => candidate.source !== source && mount.holds(candidate.source)) : []
+  // What it is worn on, where the package says (layerMount.ts) and has it: else its host is guessed by its role. A
+  // piece cut out of a layer hangs from that layer whatever the layer is worn on. A host is the package's layer it is
+  // drawn for, whatever halves or pieces the player draws it as.
+  const mount = cutHost ? null : layerMount(source)
+  const holding = mount
+    ? hosts.filter((candidate) => candidate.source !== source && mount.holds({ ...candidate.source, name: packageLayerOf(candidate.source).name }))
+    : []
   // A body part's first role that is drawn (a waist: the skirt, else the top); a piece's layers, whatever their roles.
   const first = mount?.roles?.find((role) => holding.some((candidate) => candidate.source.role === role))
   const mounted = first ? holding.filter((candidate) => candidate.source.role === first) : holding

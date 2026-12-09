@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { resolveChestSpatialField } from './chestPhysics'
 import { IDENTITY_DRIVER } from './driver'
+import { drawnFor } from './editPreview'
 import { createHeadTurn, headSilhouetteFromFace, headTurnOffset, PLAIN_HEAD_TURN_RADIANS, updateHeadTurn } from './headTurn'
 import {
   bindAnime25DLayerAttachment,
@@ -24,6 +25,7 @@ import {
   compileAnime25DGpuLayers,
   disposeAnime25DGpuLayers,
 } from './layerGpuBinding'
+import { splitHangingParts } from './partSplit'
 import {
   createAnime25DSecondaryDeformationBinding,
   deformAnime25DSecondaryPoint,
@@ -177,6 +179,32 @@ test('a piece that follows what it is worn on rides that, whatever its role woul
   // And no bridge between the neck and the body.
   const pendant = { ...necklace, mount: 'neck' }
   assert.equal(bindNeckwearBridge(pendant, hosts, anchors, null, 1024, new Float32Array(2), () => pixels(1, 1, () => true)), null)
+})
+
+test('a piece cut out of a mounted layer hangs from it, and a mount holds a layer the player draws in halves', () => {
+  // A pendant the inventory places in a choker worn on the neck: cut out, it hangs from the choker, not the neck.
+  const choker = { ...layer('neckwear', 'body', 100, 100, 60, 40), name: 'neckwear:choker', atlas: { x: 0, y: 0, w: 0.1, h: 0.1 }, mount: 'neck' }
+  const throat = { ...layer('neck', 'body', 90, 60, 80, 120), name: 'neck' }
+  const art = new Uint8ClampedArray(60 * 40 * 4)
+  for (let y = 0; y < 40; y++) {
+    for (let x = 0; x < 60; x++) {
+      const gold = x >= 16 && x < 24 && y >= 14 && y < 30
+      art.set([...(gold ? [210, 160, 40] : [240, 170, 190]), gold || y < 16 ? 255 : 0], (y * 60 + x) * 4)
+    }
+  }
+  const profile = { version: 1 as const, source: 'ai-vision' as const, parts: [{
+    name: 'pendant', layer: 'neckwear:choker', separate: false, box: [114, 112, 126, 132] as [number, number, number, number],
+    anchor: [120, 112] as [number, number], bone: 'neck', motion: 'dangle' as const, material: 'metal', stiffness: 0.6, weight: 0.5,
+  }] }
+  const [cut] = splitHangingParts([throat, choker], profile, { width: 1000, height: 1000 }, l => l === choker ? { pixels: art, width: 60, height: 40 } : null)
+  assert.equal(cut.source.mount, 'neck')
+  assert.equal(bindAnime25DLayerAttachment(cut.source, [host(throat), host(choker)], anchors, null, 1024)?.hostName, 'neckwear:choker')
+  // A hat the player draws as two halves is still the piece a mount names.
+  const hat = { ...layer('headwear', 'head', 0, 0, 30, 30), name: 'headwear:ribbons' }
+  const half = { ...hat, name: 'headwear:ribbons-L', side: 'L' as const, w: 15 }
+  drawnFor(half, hat)
+  const star = { ...layer('objects', 'head', 4, 4, 6, 6), mount: 'headwear:ribbons' }
+  assert.equal(bindAnime25DLayerAttachment(star, [host(layer('face', 'head', 0, 0, 30, 30)), host(half)], anchors, null, 1024)?.hostName, half.name)
 })
 
 test('a head ornament on the back hair sits on the head side only when drawn over the front hair', () => {

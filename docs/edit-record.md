@@ -439,10 +439,13 @@ export interface Anime25DEditAddition {
 The layer is made as the step makes it (role, side, depth and group from the id and the mount, `mount` on the layer)
 and rides what it is mounted on (docs/format.md §5.3.7). It is stacked over the last layer `above` names or under the
 first `below` names, over everything when neither names a layer. It is named, hidden, recoloured, selected and picked
-by its `name`, as a package layer is. An addition passed again as the same object keeps its layer; another object makes
-it anew, and one left out is taken away. `previewEdits` throws, changing nothing, when an addition is not one: a name
-not of `headwear`, `earwear`, `neckwear` or `objects`, a mount not a string, a position not a number within ±16384, or
-an image not 1 to 8192 pixels a side with four bytes to a pixel.
+by its `name`, as a package layer is. As the step skips one (§3), an addition is drawn as nothing when a layer is
+already the piece it names (an earlier addition among them) or no layer is what it is mounted on. The same list again
+(the same objects in the same order) keeps the layers; any other list makes them all anew. A pose shown (`renderPose`)
+is taken away when they change, and a pose taken before does not fit the figure after. `previewEdits` throws, changing
+nothing, when an addition is not one: a name not of `headwear`, `earwear`, `neckwear` or `objects`, a mount the step
+does not take for its class (§4.5), a position not a number within ±16384, or an image not 1 to 8192 pixels a side
+with four bytes to a pixel.
 
 A preview is close to, not the same as, what saving makes:
 
@@ -454,9 +457,9 @@ A preview is close to, not the same as, what saving makes:
 - a modelled arm's sleeve, hand and what it holds are baked from the atlas when the package is bound: a raised arm
   shows them unchanged;
 - `order` and `motion` are not previewed: their result shows once saved;
-- an added piece is drawn from its own picture, not from a grown atlas, and rides the nearest of the layers it is
-  mounted on, where saving binds it to the one it covers most (the two differ only where those layers overlap it);
-  `assign` and `joint` are not previewed;
+- an added piece is drawn from its own picture, not from a grown atlas; it picks its host by the atlas's pixels as
+  drawn, not with what the player paints into some layers as it binds the package (the skin under the hair, the neck
+  cut back), and a piece on the chest has no chest weight; `assign` and `joint` are not previewed;
 - a layer named in two `recolor` entries takes the last (an editor gives each target one change); hiding is meant for
   what is worn or held (§2), and the face's or eyes' own masks do not follow it.
 
