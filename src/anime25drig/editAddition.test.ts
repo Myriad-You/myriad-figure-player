@@ -187,6 +187,10 @@ test('a point on the page is a point of the package canvas, and back; an additio
     assert.equal(layers()[0].editLook, undefined)
     live.previewEdits({ added: [clip('headwear:star')] })
     assert.equal(layers()[1].editLook, undefined)
+    // One skipped (its name taken) fades nothing: its opacity is its own layer's.
+    live.previewEdits({ added: [clip('headwear:star'), clip('headwear:star', { opacity: 0.3 })] })
+    assert.equal(layers().length, 2)
+    assert.equal(layers()[1].editLook, undefined)
     assert.throws(() => live.previewEdits({ added: [clip('headwear:star', { opacity: 1.5 })] }), /Invalid edit addition/)
   }
   finally {

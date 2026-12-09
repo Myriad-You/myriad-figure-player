@@ -451,12 +451,14 @@ they change, and a pose taken before does not fit the figure after. `previewEdit
 addition is not one as the step's check would refuse it: a name not a piece id (§2) of `headwear`, `earwear`,
 `neckwear` or `objects`, not exactly one of `above` and `below` (a text, not blank), a mount the step does not take for its class (§4.5),
 a position not a number within ±16384, an image not 1 to 8192 pixels a side with four bytes to a pixel, or an opacity
-not in [0, 1]. An addition named in `selected` is drawn marked.
+not in [0, 1]. An addition named in `selected` is drawn marked; its opacity is its own layer's, nothing when it is not
+drawn.
 
 `canvasPointAtClient(clientX, clientY)` gives the point of the package canvas (docs/format.md §2.1) shown at a point on
 the page, and `clientPointOfCanvas(x, y)` the other way: where an editor puts a piece it drags (`x`, `y`) or a mask it
 paints. The stage draws the whole canvas over its element, so they hold at any pose: the figure moves on the canvas, the
-canvas stays where it is. Both are null while the canvas is not laid out; a CSS rotation or skew of it is not followed.
+canvas stays where it is. Both are null until the stage is first sized (`resize`); a CSS border, padding, `object-fit`,
+rotation or skew on the canvas element is not followed.
 
 A preview is close to, not the same as, what saving makes:
 

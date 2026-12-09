@@ -566,8 +566,8 @@ function drawBehindFace(
     const opacity = layer.frameOpacity * (1 - behind)
     if (behind < 0.004 || opacity < 0.004 || !layer.vao || layer.editLook?.hidden) continue
     if (drawingSurface && layer.ownTexture) continue
+    // Its opacity as bindLayerUniforms gives it: the share before the face, and a preview's fade.
     bindLayerUniforms(gl, bindings, layer, frame)
-    gl.uniform1f(bindings.opacity, opacity)
     gl.uniform1f(bindings.cut, 0)
     const own = layer.ownTexture
     if (own) {
