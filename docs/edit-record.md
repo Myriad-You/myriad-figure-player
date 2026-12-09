@@ -175,8 +175,10 @@ package without `partProfile` gets one with `source: "none"`.
   moved, so texture coordinates elsewhere in the manifest stay true.
 - A host must not switch on serde_json's `arbitrary_precision` for this crate's build: it would keep numbers' source
   spelling and change the manifest's bytes.
-- When the record has a step, the playback carries the record as given (`editRecord`, skipped steps included: they
-  wait for the user to clear them, §3) and the base's id (`editBase`, docs/format.md §1.3, given by the host). With no
+- When the record has a step, the playback carries the record as the program reads it (`editRecord`, written out
+  again: an absent `above`/`below` is left out, a number is written as the crate writes it; skipped steps included:
+  they wait for the user to clear them, §3) and the base's id (`editBase`, docs/format.md §1.3). The host gives the
+  id and answers for it being the base's: the program checks only its form. With no
   step, neither is written and the result is the base as it was. A package whose playback already has `editRecord` or
   `editBase` is refused (`EditError::Edited`): its record goes on its base. A base that is not 64 lowercase hex digits
   is an error for the record. The same record on the same base makes the same bytes.
