@@ -583,8 +583,8 @@ impl FigureCore {
         true
     }
 
-    /// A blink the host plays: how far each eye is let open now, left and right, 0 shut to 1 (no blink). It is laid
-    /// over her lids as they are eased, as the TypeScript player lays its own blinks, so a quick blink shuts them
+    /// A blink the host plays: how far each eye is let open now, left and right, 0 shut to 1 (no blink). Her lids, as
+    /// they are eased, are opened no further than it, as the TypeScript player lays its own blinks, so a quick blink shuts them
     /// fully and shows her ordinary closed eyes; a lid set with `set("lidL", …)` is a held expression and eases.
     pub fn set_blink(&mut self, left: f32, right: f32) {
         let open = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
@@ -611,8 +611,8 @@ impl FigureCore {
             let mut carried = self.current.clone();
             // A blink is laid over her lids after they are eased, not eased itself (`stepAnime25DBlink`): it shuts
             // them as fast as it is played, and her closed eyes stay her ordinary ones (they follow `working`).
-            carried[Key::eyeOpenL] *= self.blink[0];
-            carried[Key::eyeOpenR] *= self.blink[1];
+            carried[Key::eyeOpenL] = carried[Key::eyeOpenL].min(self.blink[0]);
+            carried[Key::eyeOpenR] = carried[Key::eyeOpenR].min(self.blink[1]);
             self.inertia.step(&mut carried, h, self.stage.leans());
             let mut frame = StageFrame::new(self.t, h, &carried);
             // Her posture follows her driver before its weight; her closed eyes, what it is going to.
@@ -651,6 +651,13 @@ impl FigureCore {
         }
         if pose.cry[1] > 0.001 && self.layout.crying.iter().any(Option::is_some) {
             missing.push("tears");
+        }
+        // What the web player's driving would do to her mouth (`cry-mouth`, `sticker-mouth`).
+        if self.current[Key::eyeCry].max(self.driver[Key::eyeCry]) > 0.001 {
+            missing.push("cry-mouth");
+        }
+        if self.current[Key::silly].max(self.driver[Key::silly]) > 0.001 {
+            missing.push("sticker-mouth");
         }
         Frame { positions, masks, draws, atlas_patch, cry: pose.cry, time: pose.time, missing }
     }

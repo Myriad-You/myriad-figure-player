@@ -316,3 +316,12 @@ fn a_blink_shuts_her_eyes_at_once_where_a_lid_set_eases() {
     assert_eq!(shut(&blinked.step(1.0 / 60.0)), 0.0);
     assert_eq!(blinked.get("lidL"), Some(1.0));
 }
+
+#[test]
+fn a_frame_says_when_she_shows_what_the_core_does_not_carry() {
+    let mut core = test_figure();
+    assert!(core.step(1.0 / 60.0).missing.is_empty());
+    assert!(core.set("eyeCry", 0.5) && core.set("silly", 0.5));
+    let missing = core.step(1.0 / 60.0).missing;
+    assert!(missing.contains(&"cry-mouth") && missing.contains(&"sticker-mouth"), "{missing:?}");
+}
