@@ -127,3 +127,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+godot-rust (gdext)
+https://github.com/godot-rust/gdext
+Mozilla Public License 2.0
+
+The Godot plugin (engines/godot/) links the `godot` crate as published on
+crates.io, unmodified. Its source is available at the address above; the MPL
+covers those files only.

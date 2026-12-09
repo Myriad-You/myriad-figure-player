@@ -1,0 +1,22 @@
+[package]
+name = "myriad-figure-godot"
+version = "0.1.0"
+description = "A Myriad figure in Godot 4: the MyriadFigure node, drawing what the native core (rust/, FigureCore) computes."
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/Myriad-You/myriad-figure-player"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# godot-rust (MPL-2.0), used as published. Built against Godot 4.4's API: it loads in Godot 4.4 and later.
+godot = { version = "0.5.6", features = ["api-4-4"] }
+myriad-figure-player = { path = "../../rust" }
+serde_json = "1"
+
+[profile.release]
+# A plugin is loaded into the editor and games: small and quick to load.
+strip = "debuginfo"

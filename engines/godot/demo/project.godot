@@ -1,0 +1,15 @@
+; The MyriadFigure plugin's demo: the test figure, looking toward the pointer. Run engines/godot/stage.sh first: it
+; builds the plugin into addons/myriad_figure/bin/ and copies the test figure into figure/.
+
+config_version=5
+
+[application]
+
+config/name="Myriad figure demo"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

@@ -1,0 +1,4 @@
+# The toolchain the apps built on this crate use.
+[toolchain]
+channel = "1.99"
+components = ["rustfmt", "clippy"]

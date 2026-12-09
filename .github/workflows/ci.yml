@@ -75,6 +75,67 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --release
 
+  # The Godot plugin (engines/godot/, docs/engine-export.md §6, §8): built on Linux and macOS, then Godot 4.7.2 loads
+  # it in the demo project and smoke.gd draws the test figure: on Linux on a real (software, Mesa) renderer under Xvfb,
+  # its frame read back and checked for her skin and irides; on macOS headless, what the core computed.
+  godot:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            zip: Godot_v4.7.2-stable_linux.x86_64.zip
+            binary: Godot_v4.7.2-stable_linux.x86_64
+          - os: macos-15
+            zip: Godot_v4.7.2-stable_macos.universal.zip
+            binary: Godot.app/Contents/MacOS/Godot
+    runs-on: ${{ matrix.os }}
+    env:
+      GODOT_RELEASE: https://github.com/godotengine/godot/releases/download/4.7.2-stable
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+        working-directory: engines/godot
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: engines/godot
+      - run: cargo test --locked
+        working-directory: engines/godot
+      - run: engines/godot/stage.sh --release
+      - name: Godot 4.7.2, checked against the release's SHA-512 sums
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "$GODOT_RELEASE/${{ matrix.zip }}"
+          curl -sSfLO "$GODOT_RELEASE/SHA512-SUMS.txt"
+          grep " ${{ matrix.zip }}\$" SHA512-SUMS.txt | shasum -a 512 -c -
+          unzip -q "${{ matrix.zip }}" -d godot
+          echo "GODOT=$RUNNER_TEMP/godot/${{ matrix.binary }}" >> "$GITHUB_ENV"
+      - name: Packages for drawing (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri
+      - name: Import the demo (registers the extension)
+        run: |
+          # Pre-seed extension_list.cfg so Godot loads the extension at startup instead of registering it mid-import (which segfaults on headless --import teardown in 4.7).
+          mkdir -p engines/godot/demo/.godot
+          printf 'res://addons/myriad_figure/myriad_figure.gdextension\n' > engines/godot/demo/.godot/extension_list.cfg
+          "$GODOT" --headless --path engines/godot/demo --import
+        env:
+          RUST_BACKTRACE: '1'
+      - name: Smoke test, drawn (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          SMOKE_OUT="$RUNNER_TEMP/smoke.png" xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path engines/godot/demo --rendering-driver opengl3 -s res://smoke.gd
+        env:
+          RUST_BACKTRACE: '1'
+      - name: Smoke test, headless (macOS)
+        if: runner.os == 'macOS'
+        run: '"$GODOT" --headless --path engines/godot/demo -s res://smoke.gd'
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux'
+        with:
+          name: godot-smoke
+          path: ${{ runner.temp }}/smoke.png
+          if-no-files-found: ignore
+
   # Sequence frames (docs/engine-export.md §4.1): the test figure recorded in headless Chromium on SwiftShader, checked
   # (no empty frame, every clip moves) and written into a bundle by the export crate, which checks the index and files.
   frames:
