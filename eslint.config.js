@@ -6,8 +6,9 @@ export default antfu(
     formatters: false,
     react: false,
     // contracts/ hold byte copies of the shared rig contract, kept as written; rust/ is the native
-    // player, edit/ the edit program and export/ the engine bundle writer, each checked by its own toolchain.
-    ignores: ['contracts/**', 'rust/**', 'edit/**', 'export/**', '.build/**'],
+    // player, edit/ the edit program, export/ the engine bundle writer and engines/ the engine plugins, each checked by
+    // its own toolchain.
+    ignores: ['contracts/**', 'rust/**', 'edit/**', 'export/**', 'engines/**', '.build/**'],
   },
   {
     rules: {

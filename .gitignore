@@ -8,3 +8,7 @@ rust/target/
 Package.resolved
 edit/target/
 export/target/
+engines/godot/target/
+engines/godot/demo/.godot/
+engines/godot/demo/addons/myriad_figure/bin/
+engines/godot/demo/figure/
