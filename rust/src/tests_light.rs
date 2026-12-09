@@ -309,3 +309,23 @@ fn a_layer_whose_rectangle_is_missing_a_part_or_lies_off_the_atlas_is_passed_ove
     }
     assert!(crate::light::make_atlas(&pixels, w, h, &[layer([0.0, 0.0, 0.5, 0.5])]).iter().any(|&b| b != 0));
 }
+
+#[test]
+fn the_atlas_is_read_as_the_typescript_player_reads_it_for_how_large_it_is_drawn() {
+    // atlasSampling.test.ts: Catmull-Rom only drawn larger, a LOD bias only drawn smaller than 2^−0.4, at most half a level.
+    use crate::render::plan_atlas_sampling as plan;
+    assert_eq!(plan(2.0), (1.0, 0.0));
+    assert_eq!(plan(1.2), (1.0, 0.0));
+    for m in [1.05, 1.0, 0.8, 2f64.powf(-0.4)] {
+        assert_eq!(plan(m), (0.0, 0.0), "m {m}");
+    }
+    let (variant, bias) = plan(0.65);
+    assert_eq!(variant, 2.0);
+    assert!((bias as f64 + ((1.0f64 / 0.65).log2() - 0.4)).abs() < 1e-6);
+    assert!((bias + 0.2215).abs() < 1e-4);
+    assert_eq!(plan(0.53), (2.0, -0.5));
+    assert_eq!(plan(0.31), (2.0, -0.5));
+    for nonsense in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(plan(nonsense).1, 0.0, "{nonsense}");
+    }
+}

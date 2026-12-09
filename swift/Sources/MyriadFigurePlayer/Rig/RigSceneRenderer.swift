@@ -18,6 +18,8 @@ import Metal
     /// Her light (docs/light.md): asked for and moved on by the host with its ticks (`set`, `advance`), drawn over her
     /// frame once on. While it is off nothing of it is compiled, allocated or drawn.
     public var lighting = RigFigureLighting()
+    /// Atlas pixels per canvas unit: how the atlas is read follows from it (RigAtlasSampling).
+    private let texelsPerUnit: Double
     /// Her package's light atlas (setLightAtlas), and what the light is drawn with: its pipelines, the frame's copy and
     /// her surface, made as they are needed.
     private var lightAtlas: MTLTexture?
@@ -61,10 +63,13 @@ import Metal
             blit.generateMipmaps(for: texture); blit.endEncoding(); command.commit(); command.waitUntilCompleted()
             guard command.status == .completed else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasMipmaps", defaultValue: "无法生成图集层级")) }
         }
+        texelsPerUnit = RigAtlasSampling.texelsPerUnit(layers: geometry.artwork.document.layers.map { ($0.w, $0.atlas.w) }, atlasWidth: Double(width))
         let sd = MTLSamplerDescriptor(); sd.minFilter = .linear; sd.magFilter = .linear; sd.mipFilter = .linear
         sd.sAddressMode = .clampToEdge; sd.tAddressMode = .clampToEdge; sd.lodMaxClamp = Float(RigAtlasPixels.maxLod(gutter: 8))
+        // Drawn smaller and slanted, hair strands and outlines keep their line (ATLAS_MAX_ANISOTROPY).
+        sd.maxAnisotropy = RigAtlasSampling.maxAnisotropy
         guard let sampler = device.makeSamplerState(descriptor: sd) else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasSamplerAlloc", defaultValue: "无法分配图集采样器")) }; self.sampler = sampler
-        sd.lodMaxClamp = .greatestFiniteMagnitude
+        sd.lodMaxClamp = .greatestFiniteMagnitude; sd.maxAnisotropy = 1
         guard let mouthSampler = device.makeSamplerState(descriptor: sd) else { throw FigureError.invalid(String(localized: "rigAsset.error.mouthSamplerAlloc", defaultValue: "无法分配嘴形采样器")) }; self.mouthSampler = mouthSampler
         func mesh(_ indices: [UInt16], _ uvs: [SIMD2<Float>]) throws -> Mesh {
             guard !indices.isEmpty, let buffer = device.makeBuffer(bytes: indices,length: indices.count * 2) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneMeshAlloc", defaultValue: "无法分配场景网格")) }
@@ -149,6 +154,8 @@ import Metal
         let canvas = geometry.artwork.document.pixelCanvas, ratio = min(Double(target.width) / canvas.width,Double(target.height) / canvas.height)
         let viewport = MTLViewport(originX: (Double(target.width) - canvas.width * ratio) / 2,originY: (Double(target.height) - canvas.height * ratio) / 2,width: canvas.width * ratio,height: canvas.height * ratio,znear: 0,zfar: 1)
         let states = Dictionary(uniqueKeysWithValues: frame.layers.map { ($0.id,$0) })
+        // How the atlas is read, by how large an atlas pixel is drawn (updateAtlasSampling).
+        let sampling = RigAtlasSampling.plan(magnification: ratio / texelsPerUnit)
         // With a light, she is drawn into a copy of the target and lit from it onto the target (FigureLighting.paint);
         // with a key light and a light atlas, drawn once more from that before her colours, as her surface.
         let light = lighting.now
@@ -197,6 +204,7 @@ import Metal
             // bindLayerUniforms: the keyed multiply colour, white without one.
             // No tint on her surface: its texels are not colours.
             f.append(contentsOf: onSurface ? [1,1,1,1] : [state.multiply.x,state.multiply.y,state.multiply.z,1])
+            f.append(contentsOf: [sampling.variant,sampling.bias,0,0])
             e.setFragmentTexture(cutTexture ?? (own == nil ? paintAtlas : mouthTexture),index: 0)
             e.setFragmentSamplerState(own == nil && cutTexture == nil ? sampler : mouthSampler,index: 0)
             f.append(contentsOf: fade?.contour.bands ?? Array(repeating: 0,count: 32))

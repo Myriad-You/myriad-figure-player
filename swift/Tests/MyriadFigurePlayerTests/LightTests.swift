@@ -158,3 +158,19 @@ func lightSample(_ v: JSONValue) -> RigFigureLight.Sample {
     // JSON's integers past 2^53 are numbers in TypeScript too: clamped to the largest seed, not taken as none.
     #expect(RigFigureLight.resolve(try JSONValue.parse(#"{"atmosphere":{"seed":100000000000000000000}}"#)).seed == Int32.max)
 }
+
+@Test func theAtlasIsReadAsTheTypeScriptPlayerReadsItForHowLargeItIsDrawn() {
+    // atlasSampling.test.ts: Catmull-Rom only drawn larger, a LOD bias only drawn smaller than 2^−0.4, at most half a level.
+    let plan = RigAtlasSampling.plan(magnification:)
+    #expect(plan(2) == (1, 0) && plan(1.2) == (1, 0))
+    for m in [1.05, 1, 0.8, pow(2, -0.4)] { #expect(plan(m) == (0, 0), "m \(m)") }
+    #expect(plan(0.65).variant == 2 && abs(Double(plan(0.65).bias) + (log2(1 / 0.65) - 0.4)) < 1e-6)
+    #expect(plan(0.53) == (2, -0.5) && plan(0.31) == (2, -0.5))
+    for nonsense in [0, -1, Double.nan, .infinity] { #expect(plan(nonsense).bias == 0) }
+    // atlasTexelsPerUnit: from the widest drawing.
+    let layers: [(w: Double, atlasW: Double)] = [(0, 0), (10, 0.0101), (400, 0.4)]
+    #expect(RigAtlasSampling.texelsPerUnit(layers: layers, atlasWidth: 2000) == 2)
+    #expect(RigAtlasSampling.texelsPerUnit(layers: layers, atlasWidth: 1000) == 1)
+    #expect(RigAtlasSampling.texelsPerUnit(layers: [], atlasWidth: 1000) == 1)
+    #expect(RigAtlasSampling.texelsPerUnit(layers: layers, atlasWidth: 0) == 1)
+}
