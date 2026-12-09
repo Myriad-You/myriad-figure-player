@@ -50,6 +50,7 @@ import { bindAttachmentTurn, bindTurnKeyform } from './turnKeyforms'
 import {
   createIndexedDeformableMesh,
 } from './webglRuntime'
+import { shareSurfacePatch, surfacePixels, wornSurface } from './wornSurface'
 
 type PlaybackLayer = Anime25DPlayback['layers'][number]
 type ReadPixels = (source: PlaybackLayer) => CroppedLayerPixels | null
@@ -344,10 +345,14 @@ export function liftNeckOverBody(
   readBindingPixels: ReadPixels,
 ): Anime25DGpuLayer[] {
   let layers = initial
+  // A split figure's top pieces are read as the one surface they draw.
+  const surface = wornSurface(playback.layers, 'topwear')
+  const surfaceImage = surface && surface.length > 1 ? surfacePixels(surface, readBindingPixels) : null
+  const read: ReadPixels = (source) => surfaceImage && surface!.includes(source) ? surfaceImage : readBindingPixels(source)
   const neckSurface = resolveAnime25DNeckSurface(
     playback.layers,
     playback.anchors,
-    readBindingPixels,
+    read,
   )
   if (neckSurface) {
     const neckIndex = layers.findIndex(
@@ -391,7 +396,7 @@ export function liftNeckOverBody(
           layers
             .slice(index + 1, recoveredNeckIndex)
             .map((entry) => entry.source),
-          readBindingPixels,
+          (source) => surfaceImage && source === neckSurface.body ? surfaceImage : readBindingPixels(source),
         ),
     )
     for (const accessory of accessories) {
@@ -445,36 +450,46 @@ export function bindLayerAttachments(
   chestWeightField: ChestWeightField | null,
   readBindingPixels: ReadPixels,
 ): void {
+  // A split figure's top pieces deform as one surface (wornSurface): to what rides it they are one host, the first
+  // piece, read as the surface's pixels; the pieces themselves ride nothing, as the one top layer rode nothing.
+  const surface = wornSurface(playback.layers, 'topwear')
+  const split = surface && surface.length > 1 ? surface : null
+  const surfaceImage = split ? surfacePixels(split, readBindingPixels) : null
+  const read: ReadPixels = (source) => split?.[0] === source ? surfaceImage : readBindingPixels(source)
   // High-collar necks are rendered by the aperture mesh, not a
   // rectangular neck grid. Attachments must sample that same visible surface.
-  const attachmentHosts = layers.map((layer) =>
-    layer.renderKind === 'neck' && collarClip
-      ? {
-          ...layer,
-          rest: collarClip.rest,
-          deformed: collarClip.deformed,
-          indices: collarClip.indices,
-        }
-      : layer,
+  const attachmentHosts = layers.flatMap((layer) =>
+    split && split.indexOf(layer.source) > 0
+      ? []
+      : layer.renderKind === 'neck' && collarClip
+        ? [{
+            ...layer,
+            rest: collarClip.rest,
+            deformed: collarClip.deformed,
+            indices: collarClip.indices,
+          }]
+        : [layer],
   )
   for (const layer of layers) {
-    layer.neckwearBridge = bindNeckwearBridge(
+    const worn = split?.includes(layer.source) ?? false
+    layer.neckwearBridge = worn ? null : bindNeckwearBridge(
       layer.source,
       attachmentHosts,
       playback.anchors,
       chestWeightField,
       playback.pixelCanvas.width,
       layer.rest,
-      readBindingPixels,
+      read,
     )
     if (layer.neckwearBridge) layer.deformed = layer.rest.slice()
-    layer.attachment = bindAnime25DLayerAttachment(
+    layer.attachment = worn ? null : bindAnime25DLayerAttachment(
       layer.source,
       attachmentHosts,
       playback.anchors,
       chestWeightField,
       playback.pixelCanvas.width,
-      readBindingPixels,
+      read,
+      split ? new Map([[split[0], split]]) : undefined,
     )
     bindAttachmentRide(layer, playback, readBindingPixels)
   }
@@ -534,16 +549,20 @@ export function bindAttachmentRide(
   }
 }
 
-/** The torso's shoulders repainted where sleeves meet it. */
+/**
+ * The torso's shoulders repainted where sleeves meet it. A split figure's surface is repainted as one, and each pixel
+ * written to the piece drawn on top there.
+ */
 export function fuseShoulderPatch(
   layers: Anime25DGpuLayer[],
-  torso: PlaybackLayer | null,
+  torsoSurface: readonly PlaybackLayer[] | null,
   torsoPixels: CroppedLayerPixels | null,
   readBindingPixels: ReadPixels,
   atlasImage: HTMLImageElement,
   atlasPatches: AtlasPixelPatch[],
 ): void {
-  if (torso && torsoPixels) {
+  const torso = torsoSurface?.[0]
+  if (torsoSurface && torso && torsoPixels) {
     const arms = layers
       .filter((layer) => layer.surfaceContact)
       .flatMap((layer) => {
@@ -551,13 +570,15 @@ export function fuseShoulderPatch(
         return image ? [{ layer: layer.source, image }] : []
       })
     const patch = fuseShoulderSurface(torso, torsoPixels, arms)
-    if (patch) {
+    if (!patch) return
+    const shares = torsoSurface.length === 1 ? [{ layer: torso, pixels: patch }] : shareSurfacePatch(torsoSurface, torsoPixels, patch, readBindingPixels)
+    for (const { layer, pixels } of shares) {
       atlasPatches.push({
-        ...patch,
-        x: Math.round(torso.atlas.x * atlasImage.width),
-        y: Math.round(torso.atlas.y * atlasImage.height),
+        ...pixels,
+        x: Math.round(layer.atlas.x * atlasImage.width),
+        y: Math.round(layer.atlas.y * atlasImage.height),
       })
-}
+    }
   }
 }
 

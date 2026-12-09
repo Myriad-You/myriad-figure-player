@@ -2,6 +2,7 @@ import type { Anime25DTorsoShellRotation } from './torsoDeformation'
 import type { Anime25DTurnKeyforms, BoundTurnKeyform } from './turnKeyforms'
 import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from './types'
 import { HEAD_TURN_RADIANS } from './headTurn'
+import { ownPieceKey } from './piecePlay'
 import { isStandingFigure } from './standing'
 import { HEAD_YAW_SHARE } from './torsoDeformation'
 import { bindTurnKey, turnKeyformOffset } from './turnKeyforms'
@@ -51,8 +52,10 @@ export function bindBodyTurnKeyform(
   leg?: Readonly<StandingLeg>,
 ): BoundTurnKeyform | null {
   const family = bodyTurnKeyFamily(layer)
-  // Each leg and shoe turns by its own key where one was measured, else with both.
-  const key = family && (keyforms?.[family] ?? keyforms?.[family.split(':')[0]])
+  // A piece that follows its own key takes it where one was measured (format §5.14.5); each leg and shoe its own,
+  // else with both.
+  const own = family ? ownPieceKey(layer) : undefined
+  const key = family && ((own ? keyforms?.[own] : undefined) ?? keyforms?.[family] ?? keyforms?.[family.split(':')[0]])
   const legKey = layer.role === 'legwear' ? (layer.side && keyforms?.[`thigh:${layer.side}`]) || key : null
   if (legKey && leg) return fromSole(bindTurnKey(legKey, rest), rest, leg)
   if (!key) return null

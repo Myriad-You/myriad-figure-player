@@ -25,7 +25,6 @@ import type { TouchAtlas } from './touchVisibility'
 import type { AttachmentTurn } from './turnKeyforms'
 import type { Anime25DPlayback, Anime25DShellProfile } from './types'
 import type { AtlasPixelPatch, CroppedLayerPixels } from './webglRuntime'
-import { isAnime25DLiningPiece } from '../rig/anime25dLayerSemantics'
 import { splitPairedHeadAccessory } from './accessoryComponents'
 import { duplicateAccessoryLayers } from './accessoryDuplicate'
 import { findAccessoryGlintSpots, GLINT_ROLES } from './accessoryGlintSpots'
@@ -55,6 +54,7 @@ import {
 import { createCutTexture, hangCutFrom, splitHangingPartSteps } from './partSplit'
 import { runSteps } from './steps'
 import { disposeIndexedDeformableMesh } from './webglRuntime'
+import { surfacePixels, wornSurface } from './wornSurface'
 
 export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   baseRole: string
@@ -280,11 +280,12 @@ export function* compileAnime25DGpuLayerSteps(
       readBindingPixels(source)
       yield
     }
-    const torsos = playback.layers.filter((layer) => layer.role === 'topwear' && !isAnime25DLiningPiece(layer.name))
-    const torso = torsos.length === 1 ? torsos[0] : null
+    // The torso: the one top layer, or a split figure's top pieces as one surface, the first standing for them.
+    const torsoSurface = wornSurface(playback.layers, 'topwear')
+    const torso = torsoSurface?.[0] ?? null
     const torsoPixels =
-      torso && playback.layers.some((layer) => layer.role === 'handwear')
-        ? readBindingPixels(torso)
+      torsoSurface && playback.layers.some((layer) => layer.role === 'handwear')
+        ? surfacePixels(torsoSurface, readBindingPixels)
         : null
     const neck = playback.layers.find((layer) => layer.role === 'neck')
     const collarContacts = new Map<
@@ -402,7 +403,7 @@ export function* compileAnime25DGpuLayerSteps(
     yield
     bindLayerAttachments(layers, collarClip, playback, chestWeightField, readBindingPixels)
     yield
-    fuseShoulderPatch(layers, torso, torsoPixels, readBindingPixels, atlasImage, atlasPatches)
+    fuseShoulderPatch(layers, torsoSurface, torsoPixels, readBindingPixels, atlasImage, atlasPatches)
     yield
     bindCropBoundaries(layers, torso, torsoPixels, readBindingPixels)
     return { layers, collarClip, atlasPatches, armsLinked, handTouchesHead, headSilhouette }

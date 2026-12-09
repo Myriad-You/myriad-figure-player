@@ -4,6 +4,7 @@ import type { Anime25DPlaybackLayer } from './types'
 import { everyItem } from '../rig/lists'
 import { indexBoxes } from './boxIndex'
 import { layerMount } from './layerMount'
+import { ownPieceKey } from './piecePlay'
 
 /**
  * A head turn drawn, not computed: as a 2D rigger keys a lattice at the full
@@ -76,7 +77,8 @@ function turnKeyFor(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer:
   if (!family || !keyforms || layerMount(layer)) return undefined
   const lock = family === 'front-hair' ? /^front-hair-(\d+)$/.exec(layer.name ?? '') : null
   const iris = family.startsWith('eye:') && /iris|irides|lovestruck-heart/.test(layer.role) ? `iris:${layer.side}` : null
-  const own = lock ? `front-hair:${lock[1]}` : iris
+  // A lock, an iris, or a piece that follows its own key (format §5.14.5) has a key of its own; else its family's.
+  const own = (lock ? `front-hair:${lock[1]}` : iris) ?? ownPieceKey(layer)
   const key = (own ? keyforms[own] : undefined) ?? keyforms[family]
   if (!ON_THE_FACE.test(family)) return key
   if (!key) return keyforms.face

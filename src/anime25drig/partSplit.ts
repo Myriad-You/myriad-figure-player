@@ -2,6 +2,7 @@ import type { Anime25DOwnTexture } from './renderer'
 import type { Steps } from './steps'
 import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from './types'
 import type { CroppedLayerPixels } from './webglRuntime'
+import { isSplitPiece } from './piecePlay'
 import { createPixelTexture } from './pixelTexture'
 import { runSteps } from './steps'
 
@@ -113,7 +114,7 @@ export function largestPieces(
 
 /** Whether a piece may be cut from a layer: hostOf's answer, as far as it goes without looking at pixels. */
 function mayHost(part: Readonly<Anime25DPart>, layer: Readonly<Anime25DPlaybackLayer>, layers: readonly Anime25DPlaybackLayer[]): boolean {
-  if (!HOST_ROLES.has(layer.role) || (part.bone === 'head') !== HEAD_ROLES.has(layer.role)) return false
+  if (!HOST_ROLES.has(layer.role) || (part.bone === 'head') !== HEAD_ROLES.has(layer.role) || isSplitPiece(layer)) return false
   return part.layer
     ? layer === layers.find((each) => each.name === part.layer && HOST_ROLES.has(each.role))
     : !layer.fade && liesOn(part, layer)
@@ -138,7 +139,11 @@ function hostOf(
   layers: readonly Anime25DPlaybackLayer[],
   read: (layer: Anime25DPlaybackLayer) => CroppedLayerPixels | null,
 ): Anime25DPlaybackLayer | null {
-  if (part.layer) return layers.find((layer) => layer.name === part.layer && HOST_ROLES.has(layer.role)) ?? null
+  // A layer that is a piece already is not cut again (format §5.14.5): nothing is cut where one is drawn on top.
+  if (part.layer) {
+    const named = layers.find((layer) => layer.name === part.layer && HOST_ROLES.has(layer.role)) ?? null
+    return named && !isSplitPiece(named) ? named : null
+  }
   const cx = (part.box[0] + part.box[2]) / 2
   const cy = (part.box[1] + part.box[3]) / 2
   for (let i = layers.length - 1; i >= 0; i--) {
@@ -148,7 +153,7 @@ function hostOf(
     if (!art) continue
     const px = Math.floor(((cx - layer.x) / layer.w) * art.width)
     const py = Math.floor(((cy - layer.y) / layer.h) * art.height)
-    if (art.pixels[(py * art.width + px) * 4 + 3] > 128) return layer
+    if (art.pixels[(py * art.width + px) * 4 + 3] > 128) return isSplitPiece(layer) ? null : layer
   }
   return null
 }
