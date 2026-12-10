@@ -1,0 +1,703 @@
+import Foundation
+
+/// The pictures the modelled arm wears, cut from the gesture's layer and the portrait (`arm3dPrepare.ts`,
+/// `arm3dFill.ts`, `arm3dGap.ts`; rust/src/arm3d/prepare.rs).
+///
+/// The reference draws some of these with a Canvas 2D context (layers blitted from the atlas, outlines filled even-odd,
+/// CSS `blur()`); here, as in the Rust port, a small rasterizer does the same: bilinear blits composited source-over in
+/// premultiplied colour, outlines filled at 4 × 4 samples a pixel, and a Gaussian blur whose deviation is the CSS
+/// radius. What it draws differs from the browser's only in how edges are anti-aliased, by a few levels of 255.
+extension Arm3D {
+    /// `Arm3DPicture`: a picture cut out of the playback canvas, straight RGBA, and its rectangle on the canvas.
+    struct Picture: Equatable, Sendable {
+        var pixels: [UInt8]
+        var width: Int, height: Int
+        var x: Double, y: Double, w: Double, h: Double
+    }
+
+    /// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas (0–1: x, y, w, h).
+    struct SourceLayer: Equatable, Sendable {
+        var x: Double, y: Double, w: Double, h: Double
+        var atlas: SIMD4<Double>
+    }
+
+    /// A rectangle on the canvas.
+    struct Rect: Equatable, Sendable { var x: Double, y: Double, w: Double, h: Double }
+
+    /// A value into a `Uint8ClampedArray`: clamped and rounded half to even, as `ToUint8Clamp`.
+    static func clampU8(_ v: Double) -> UInt8 {
+        if v.isNaN || v <= 0 { return 0 }
+        if v >= 255 { return 255 }
+        let f = v.rounded(.down)
+        let up = v - f > 0.5 || (v - f == 0.5 && f.truncatingRemainder(dividingBy: 2) != 0)
+        return UInt8(up ? f + 1 : f)
+    }
+
+    /// A number to a byte as Rust's `as u8` takes it: NaN and below zero 0, past 255 255, whole toward zero.
+    static func asU8(_ v: Double) -> UInt8 {
+        guard v > 0 else { return 0 }
+        return v >= 255 ? 255 : UInt8(v)
+    }
+
+    /// A Gaussian blur of `deviation` pixels over premultiplied RGBA `w` × `h` floats, edges transparent (CSS
+    /// `blur()`).
+    fileprivate static func blur(_ px: inout [Double], _ w: Int, _ h: Int, _ deviation: Double) {
+        if deviation <= 0 { return }
+        let radius = asIndex((deviation * 3).rounded(.up))
+        let raw = (-radius...radius).map { k in exp(-Double(k * k) / (2 * deviation * deviation)) }
+        let total = raw.reduce(0, +)
+        let kernel = raw.map { $0 / total }
+        var tmp = [Double](repeating: 0, count: px.count)
+        for y in 0..<h {
+            for x in 0..<w {
+                for c in 0..<4 {
+                    var s = 0.0
+                    for (k, wt) in kernel.enumerated() {
+                        let xx = x + k - radius
+                        if xx >= 0 && xx < w { s += px[(y * w + xx) * 4 + c] * wt }
+                    }
+                    tmp[(y * w + x) * 4 + c] = s
+                }
+            }
+        }
+        for y in 0..<h {
+            for x in 0..<w {
+                for c in 0..<4 {
+                    var s = 0.0
+                    for (k, wt) in kernel.enumerated() {
+                        let yy = y + k - radius
+                        if yy >= 0 && yy < h { s += tmp[(yy * w + x) * 4 + c] * wt }
+                    }
+                    px[(y * w + x) * 4 + c] = s
+                }
+            }
+        }
+    }
+
+    /// Premultiplied floats to straight RGBA bytes, as `getImageData` gives them.
+    fileprivate static func straight(_ px: [Double]) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: px.count)
+        for i in stride(from: 0, to: px.count, by: 4) {
+            let a = clamp(px[i + 3], 0, 255)
+            if a <= 0 { continue }
+            out[i] = clampU8(px[i] * 255 / a)
+            out[i + 1] = clampU8(px[i + 1] * 255 / a)
+            out[i + 2] = clampU8(px[i + 2] * 255 / a)
+            out[i + 3] = clampU8(a)
+        }
+        return out
+    }
+
+    /// The atlas's level 0 as premultiplied RGBA, `width` × `height` (as the renderer keeps it).
+    struct AtlasPixels: Sendable {
+        var pixels: [UInt8]
+        var width: Int, height: Int
+
+        /// Bilinear, premultiplied, at (`u`, `v`) in atlas pixels, held within `bounds` (x0, y0, x1, y1).
+        fileprivate func sample(_ u: Double, _ v: Double, _ bounds: SIMD4<Double>) -> SIMD4<Double> {
+            let u = clamp(u, bounds[0] + 0.5, bounds[2] - 0.5) - 0.5
+            let v = clamp(v, bounds[1] + 0.5, bounds[3] - 0.5) - 0.5
+            let x0 = u.rounded(.down), y0 = v.rounded(.down)
+            let tx = u - x0, ty = v - y0
+            func at(_ x: Double, _ y: Double) -> SIMD4<Double> {
+                let x = Swift.min(asIndex(fmax(x, 0)), width - 1)
+                let y = Swift.min(asIndex(fmax(y, 0)), height - 1)
+                let i = (y * width + x) * 4
+                return SIMD4(Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]), Double(pixels[i + 3]))
+            }
+            let a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1)
+            let top = a * (1 - tx) + b * tx, bottom = c * (1 - tx) + d * tx
+            return top * (1 - ty) + bottom * ty
+        }
+    }
+
+    /// `composeArm3DPicture`: layers drawn in order, at rest, into `rect` of the canvas: one canvas pixel each, or
+    /// `size` pixels in all; each softened by `blurBy` of those pixels as it is drawn.
+    static func compose(_ atlas: AtlasPixels, _ layers: [SourceLayer], _ rect: Rect, size: (Double, Double)?, blurBy: Double) -> Picture {
+        let width = asIndex(fmax(jsRound(size?.0 ?? rect.w), 1))
+        let height = asIndex(fmax(jsRound(size?.1 ?? rect.h), 1))
+        let sx = Double(width) / rect.w, sy = Double(height) / rect.h
+        var out = [Double](repeating: 0, count: width * height * 4)
+        for layer in layers {
+            let aw0 = Double(atlas.width), ah0 = Double(atlas.height)
+            let ax = layer.atlas[0] * aw0, ay = layer.atlas[1] * ah0, aw = layer.atlas[2] * aw0, ah = layer.atlas[3] * ah0
+            // Where it lands on this picture, in its pixels.
+            let dx0 = (layer.x - rect.x) * sx, dy0 = (layer.y - rect.y) * sy
+            let dx1 = dx0 + layer.w * sx, dy1 = dy0 + layer.h * sy
+            var drawn = [Double](repeating: 0, count: width * height * 4)
+            let px0 = asIndex(fmax(dx0.rounded(.down), 0)), px1 = Swift.min(asIndex(fmax(dx1.rounded(.up), 0)), width)
+            let py0 = asIndex(fmax(dy0.rounded(.down), 0)), py1 = Swift.min(asIndex(fmax(dy1.rounded(.up), 0)), height)
+            let bounds = SIMD4(ax, ay, ax + aw, ay + ah)
+            for y in stride(from: py0, to: py1, by: 1) {
+                let coverY = clamp(fmin(Double(y) + 1, dy1) - fmax(Double(y), dy0), 0, 1)
+                for x in stride(from: px0, to: px1, by: 1) {
+                    let coverX = clamp(fmin(Double(x) + 1, dx1) - fmax(Double(x), dx0), 0, 1)
+                    let cover = coverX * coverY
+                    if cover <= 0 { continue }
+                    let u = ax + (Double(x) + 0.5 - dx0) / (dx1 - dx0) * aw
+                    let v = ay + (Double(y) + 0.5 - dy0) / (dy1 - dy0) * ah
+                    let s = atlas.sample(u, v, bounds)
+                    let i = (y * width + x) * 4
+                    for c in 0..<4 { drawn[i + c] = s[c] * cover }
+                }
+            }
+            blur(&drawn, width, height, blurBy)
+            // Source over.
+            for i in stride(from: 0, to: out.count, by: 4) {
+                let keep = 1 - drawn[i + 3] / 255
+                for c in 0..<4 { out[i + c] = drawn[i + c] + out[i + c] * keep }
+            }
+        }
+        return Picture(pixels: straight(out), width: width, height: height, x: rect.x, y: rect.y, w: rect.w, h: rect.h)
+    }
+
+    /// `coverage`: rings filled even-odd on a `w` × `h` grid, `scale` grid pixels to a ring unit, softened by `blurBy`
+    /// pixels; each pixel's share covered.
+    static func coverage(_ rings: [[P2]], _ w: Int, _ h: Int, _ scale: Double, _ blurBy: Double) -> [Double] {
+        let samples = 4
+        var out = [Double](repeating: 0, count: w * h)
+        var edges: [(P2, P2)] = []
+        for ring in rings where ring.count >= 2 {
+            for i in ring.indices {
+                let a = ring[i], b = ring[(i + 1) % ring.count]
+                edges.append((P2(a.x * scale, a.y * scale), P2(b.x * scale, b.y * scale)))
+            }
+        }
+        if edges.isEmpty { return out }
+        let share = 1.0 / Double(samples * samples)
+        var crossings: [Double] = []
+        for y in 0..<h {
+            for sy in 0..<samples {
+                let yy = Double(y) + (Double(sy) + 0.5) / Double(samples)
+                crossings.removeAll(keepingCapacity: true)
+                for (a, b) in edges where (a.y <= yy) != (b.y <= yy) {
+                    crossings.append(a.x + (yy - a.y) / (b.y - a.y) * (b.x - a.x))
+                }
+                crossings.sort(by: totalOrderBefore)
+                for k in stride(from: 0, to: crossings.count, by: 2) {
+                    let x0 = crossings[k], x1 = k + 1 < crossings.count ? crossings[k + 1] : crossings[k]
+                    let from = asIndex(fmax(x0.rounded(.down), 0)), to = Swift.min(asIndex(fmax(x1.rounded(.up), 0)), w)
+                    for x in stride(from: from, to: to, by: 1) {
+                        for sx in 0..<samples {
+                            let xx = Double(x) + (Double(sx) + 0.5) / Double(samples)
+                            if xx >= x0 && xx < x1 { out[y * w + x] += share }
+                        }
+                    }
+                }
+            }
+        }
+        if blurBy > 0 {
+            var rgba = [Double](repeating: 0, count: w * h * 4)
+            for i in out.indices { rgba[i * 4 + 3] = out[i] * 255 }
+            blur(&rgba, w, h, blurBy)
+            // (Through the canvas's bytes, as `getImageData` rounds them.)
+            for i in out.indices { out[i] = Double(clampU8(rgba[i * 4 + 3])) / 255 }
+        } else {
+            for i in out.indices { out[i] = Double(clampU8(out[i] * 255)) / 255 }
+        }
+        return out
+    }
+
+    /// `BORDER`: how far in from its box the ground is read, where the box cuts it.
+    fileprivate static let groundBorder = 8
+
+    /// Along the segment from `a` to `b`, (x, y)'s share of the way (held to it) and its distance from there.
+    fileprivate static func along(_ x: Double, _ y: Double, _ a: P2, _ b: P2) -> (Double, Double) {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let t = clamp(((x - a.x) * dx + (y - a.y) * dy) / fmax(dx * dx + dy * dy, 1e-6), 0, 1)
+        return (t, hypot(x - a.x - dx * t, y - a.y - dy * t))
+    }
+
+    /// `arm3DGroundClip`: where a held arm is cut away (red, its edge green) on a rect of the canvas: the drawing's own
+    /// ground well inside it, about the upper arm and elbow as raised, not along the forearm. `portraitOn`: the
+    /// portrait's own picture on a rect, softened. None when nothing is cut.
+    static func groundClip(_ ground: [[P2]], s: P2, e: P2, w: P2, reach: Double, foreReach: Double,
+                           portraitOn: (Rect) -> [UInt8]) -> (pixels: [UInt8], rect: Rect)? {
+        let points = ground.flatMap { $0 }
+        if points.isEmpty { return nil }
+        let x0 = points.reduce(Double.infinity) { fmin($0, $1.x) }.rounded(.down)
+        let y0 = points.reduce(Double.infinity) { fmin($0, $1.y) }.rounded(.down)
+        let x1 = points.reduce(-Double.infinity) { fmax($0, $1.x) }.rounded(.up)
+        let y1 = points.reduce(-Double.infinity) { fmax($0, $1.y) }.rounded(.up)
+        let rect = Rect(x: x0, y: y0, w: fmax(x1 - x0, 1), h: fmax(y1 - y0, 1))
+        let rw = asIndex(rect.w), rh = asIndex(rect.h)
+        let moved = ground.map { $0.map { P2($0.x - rect.x, $0.y - rect.y) } }
+        let field = coverage(moved, rw, rh, 1, 3)
+        let portrait = portraitOn(rect)
+        var pixels = [UInt8](repeating: 0, count: rw * rh * 4)
+        for p in 0..<(rw * rh) { pixels[p * 4 + 3] = 255 }
+        let border = groundBorder
+        var any = false
+        for p in 0..<(rw * rh) {
+            let x = rect.x + Double(p % rw) + 0.5
+            let y = rect.y + Double(p / rw) + 0.5
+            let fy = Swift.min(Swift.max(p / rw, border), Swift.max(Swift.max(rh - 1 - border, 0), border))
+            let fx = Swift.min(Swift.max(p % rw, border), Swift.max(Swift.max(rw - 1 - border, 0), border))
+            let fi = fy * rw + fx
+            let f = fi < field.count ? field[fi] : field[p]
+            let cut = smoothstep(0.85, 1, f)
+            let edge = smoothstep(0.35, 0.6, f) * (1 - cut)
+            if edge + cut <= 0 { continue }
+            let (_, upD) = along(x, y, s, e)
+            let (foreT, foreD) = along(x, y, e, w)
+            let notFore = 1 - smoothstep(0.12, 0.25, foreT) * (1 - smoothstep(foreReach * 0.9, foreReach * 1.1, foreD))
+            let behind = 1 - smoothstep(0.02, 0.2, Double(portrait[p * 4 + 3]) / 255)
+            let zone = (1 - smoothstep(reach * 0.9, reach * 1.1, upD)) * notFore * behind
+            pixels[p * 4] = asU8(jsRound(cut * zone * 255))
+            pixels[p * 4 + 1] = asU8(jsRound(edge * zone * 255))
+            if cut * zone > 0.004 { any = true }
+        }
+        return any ? (pixels, rect) : nil
+    }
+
+    /// What `split` gives: the hand alone, the arm as the sleeve's source, the body the portrait's arm leaves bare, and
+    /// the portrait's arm's share at each pixel.
+    struct Split: Sendable { var hand: [UInt8], arm: [UInt8], body: [UInt8], portraitArm: [Double] }
+
+    /// The portrait on the layer's pixels: as it rests, its arm alone, and that arm spread a little.
+    struct PortraitOn: Sendable { var whole: [UInt8], arm: [UInt8], near: [UInt8] }
+
+    /// `splitArm3DLayer`: the gesture layer split by its model's outlines. `scale`: layer pixels to a model unit.
+    /// `portraitOnly`: the body without the gesture's picture beside its arm.
+    static func split(_ pixels: [UInt8], _ w: Int, _ h: Int, _ model: ArmModel, _ scale: Double, _ portrait: PortraitOn, portraitOnly: Bool) -> Split {
+        let handCover = coverage(model.handOutline, w, h, scale, 0)
+        let armCover = coverage(model.armOutline, w, h, scale, 2 * scale)
+        let armHard = coverage(model.armOutline, w, h, scale, 0)
+        let hx = model.hand[0].x, hy = model.hand[0].y
+        let size = hypot(model.hand[9].x - hx, model.hand[9].y - hy)
+        let fx = model.raised.wrist.x - model.raised.elbow.x, fy = model.raised.wrist.y - model.raised.elbow.y
+        let fl0 = hypot(fx, fy), fl = fl0 == 0 ? 1 : fl0
+        var hand = [UInt8](repeating: 0, count: pixels.count)
+        var arm = [UInt8](repeating: 0, count: pixels.count)
+        var body = [UInt8](repeating: 0, count: pixels.count)
+        var portraitArm = [Double](repeating: 0, count: w * h)
+        let ex = model.raised.elbow.x, ey = model.raised.elbow.y
+        let cuffX = ex + fx * model.cuff, cuffY = ey + fy * model.cuff
+        let r = model.radius
+        func core(_ p: Int) -> Double {
+            let x = Double(p % w) / scale, y = Double(p / w) / scale
+            let vx = cuffX - ex, vy = cuffY - ey
+            let t = clamp(((x - ex) * vx + (y - ey) * vy) / fmax(vx * vx + vy * vy, 1e-6), 0, 1)
+            let k = (0.5 + 0.5 * t) * Double(r.count - 1)
+            let j = Swift.min(r.count - 2, asIndex(k.rounded(.down)))
+            let rr = 0.8 * (r[j] + (r[j + 1] - r[j]) * (k - Double(j)))
+            let d = hypot(x - ex - vx * t, y - ey - vy * t)
+            return clamp((rr - d) * scale + 0.5, 0, 1) * 255
+        }
+        let bare = model.bare != nil
+        func alongFore(_ p: Int) -> Double { ((Double(p % w) / scale - ex) * fx + (Double(p / w) / scale - ey) * fy) / (fl * fl) }
+        func bareAt(_ p: Int) -> Double {
+            let x = Double(p % w) / scale - ex, y = Double(p / w) / scale - ey
+            let across = (x * -fy + y * fx) / fl - model.bareShift
+            return clamp(((model.bare ?? 0) - abs(across)) * scale + 0.5, 0, 1)
+        }
+        for p in 0..<(w * h) {
+            let i = p * 4
+            let a = Double(pixels[i + 3])
+            let near = fmin(Double(portrait.near[i + 3]) / 255 * 3, 1)
+            let fa = portraitOnly ? 0 : a / 255 * (1 - armHard[p]) * near
+            let pa = armHard[p] * Double(portrait.arm[i + 3]) / 255
+            portraitArm[p] = pa
+            let ba = portraitOnly ? 0 : fa + pa * (1 - fa)
+            if ba > 0 {
+                for c in 0..<3 { body[i + c] = clampU8((Double(pixels[i + c]) * fa + Double(portrait.whole[i + c]) * pa * (1 - fa)) / ba) }
+                body[i + 3] = clampU8(ba * 255)
+            }
+            let armA = fmax(core(p), clamp((armCover[p] * 255 - 128) * 2.5 + 128, 0, 255))
+            let k = a / 255
+            let x = Double(p % w) / scale, y = Double(p / w) / scale
+            let intoHand = fmax(((x - hx) * fx + (y - hy) * fy) / fl + 0.12 * size, 0) / (0.08 * size)
+            var bareHand = 0.0
+            if bare {
+                let af = alongFore(p)
+                bareHand = bareAt(p) * fmin(fmin(fmax((af - model.cuff - 0.02) / 0.05, 0), fmax((1.04 - af) / 0.04, 0)), 1)
+            }
+            let handA = fmax(handCover[p] * fmin(intoHand, 1), bareHand)
+            if handA <= 0 && armA <= 0 { continue }
+            let w3 = Double(portrait.whole[i + 3])
+            let have = k + (1 - k) * w3 / 255
+            for c in 0..<3 {
+                let g = Double(pixels[i + c]), o = Double(portrait.whole[i + c])
+                hand[i + c] = clampU8(g * k + o * (1 - k))
+                arm[i + c] = have > 0 ? clampU8((g * k + o * (1 - k) * w3 / 255) / have) : 0
+            }
+            hand[i + 3] = clampU8(handA * 255)
+            arm[i + 3] = clampU8(armA * have)
+        }
+        return Split(hand: hand, arm: arm, body: body, portraitArm: portraitArm)
+    }
+
+    /// `arm3DWristTone`: the drawn skin just up the hand from its wrist point, 0–1 RGB.
+    static func wristTone(_ hand: [UInt8], _ w: Int, _ h: Int, _ shape: Shape, _ toLayer: (Double, Double) -> P2) -> V3 {
+        let wp = toLayer(shape.hand[0].x, shape.hand[0].y)
+        let kp = toLayer(shape.hand[9].x, shape.hand[9].y)
+        let cx = wp.x + (kp.x - wp.x) * 0.15, cy = wp.y + (kp.y - wp.y) * 0.15
+        let r = fmax(hypot(kp.x - wp.x, kp.y - wp.y) * 0.25, 4)
+        var got: [V3] = []
+        let y0 = asIndex(fmax((cy - r).rounded(.down), 0)), y1 = Swift.min(asIndex(fmax((cy + r).rounded(.up), 0)), h)
+        let x0 = asIndex(fmax((cx - r).rounded(.down), 0)), x1 = Swift.min(asIndex(fmax((cx + r).rounded(.up), 0)), w)
+        for y in stride(from: y0, to: y1, by: 1) {
+            for x in stride(from: x0, to: x1, by: 1) {
+                let i = (y * w + x) * 4
+                if hand[i + 3] > 240 && hypot(Double(x) - cx, Double(y) - cy) < r {
+                    got.append(V3(Double(hand[i]), Double(hand[i + 1]), Double(hand[i + 2])))
+                }
+            }
+        }
+        let skin = V3(shape.skin.x / 255, shape.skin.y / 255, shape.skin.z / 255)
+        if got.count < 20 { return skin }
+        // Brightest first; ties as they came (Rust's sort is stable).
+        func sum(_ q: V3) -> Double { q.x + q.y + q.z }
+        got = got.enumerated().sorted { p, q in
+            sum(p.element) > sum(q.element) || (sum(p.element) == sum(q.element) && p.offset < q.offset)
+        }.map(\.element)
+        let top = got[asIndex((Double(got.count) * 0.1).rounded(.down))..<asIndex((Double(got.count) * 0.5).rounded(.down))]
+        func tone(_ c: Int) -> Double { top.reduce(0.0) { $0 + $1[c] } / Double(top.count) / 255 }
+        let t = V3(tone(0), tone(1), tone(2))
+        // A standing figure's wrist may wear a band there: what is far off its skin is not its skin.
+        if shape.restFore != nil && (0..<3).contains(where: { abs(t[$0] - skin[$0]) > 0.1 }) { return skin }
+        return t
+    }
+
+    /// `bareBelowSleeve`: a baked sleeve's rows from a short sleeve's end `from` to a little past the bare elbow's row
+    /// `to` as the nearest skin from the row `to` on.
+    static func bareBelowSleeve(_ px: inout [UInt8], _ w: Int, _ h: Int, _ from: Double, _ to: Double, _ skin: V3, _ shade: V3) {
+        let y0 = asIndex(fmax((from * Double(h)).rounded(.down), 0))
+        let y1 = Swift.min(h - 1, asIndex(((to + 0.12) * Double(h)).rounded(.down)))
+        let at = Swift.min(h - 1, asIndex((to * Double(h)).rounded(.down)))
+        func off(_ i: Int, _ c: V3) -> Double { hypot3(Double(px[i]) - c.x, Double(px[i + 1]) - c.y, Double(px[i + 2]) - c.z) }
+        func bare(_ i: Int) -> Bool { px[i + 3] > 0 && fmin(off(i, skin), off(i, shade)) < 48 }
+        for x in 0..<w {
+            var src: Int? = nil
+            var y = at
+            while y <= y1 && src == nil {
+                if bare((y * w + x) * 4) { src = (y * w + x) * 4 }
+                y += 1
+            }
+            guard var s = src else { continue }
+            for y in stride(from: y1, through: y0, by: -1) {
+                let i = (y * w + x) * 4
+                if bare(i) {
+                    s = i
+                } else {
+                    for c in 0..<4 { px[i + c] = px[s + c] }
+                }
+            }
+        }
+    }
+
+    /// `clothCuffMouth`: a cuff's last rows as its cloth all round; a dark band worn round its end is its trim and is
+    /// left.
+    static func clothCuffMouth(_ px: inout [UInt8], _ w: Int, _ h: Int) {
+        let from = asIndex((Double(h) * 0.88).rounded(.down))
+        let above = asIndex((Double(h) * 0.76).rounded(.down))
+        func light(_ i: Int) -> Double { (Double(px[i]) * 0.3 + Double(px[i + 1]) * 0.59 + Double(px[i + 2]) * 0.11) / 255 }
+        func tint(_ i: Int) -> Double {
+            let hi = Double(Swift.max(px[i], px[i + 1], px[i + 2]))
+            return hi > 0 ? (hi - Double(Swift.min(px[i], px[i + 1], px[i + 2]))) / hi : 1
+        }
+        func plain(_ i: Int) -> Bool { tint(i) < 0.24 }
+        var lights: [Double] = []
+        for y in stride(from: above, to: from, by: 1) {
+            for x in 0..<w {
+                let i = (y * w + x) * 4
+                if px[i + 3] > 0 && plain(i) { lights.append(light(i)) }
+            }
+        }
+        if !lights.isEmpty {
+            lights.sort()
+            let dark = lights[lights.count >> 1] * 0.5
+            var banded = 0
+            for y in stride(from: from, to: h, by: 1) {
+                var drawn = 0, under = 0
+                for x in 0..<w {
+                    let i = (y * w + x) * 4
+                    if px[i + 3] == 0 { continue }
+                    drawn += 1
+                    if light(i) < dark { under += 1 }
+                }
+                if drawn > 0 && Double(under) >= 0.85 * Double(drawn) { banded += 1 }
+            }
+            if Double(banded) >= 0.3 * Double(h - from) { return }
+        }
+        for x in 0..<w {
+            // (Rust's sort is stable: equally light texels keep their rows' order.)
+            let cloth = stride(from: above, to: from, by: 1).map { ($0 * w + x) * 4 }.filter { px[$0 + 3] > 0 && plain($0) }
+                .sorted { a, b in light(a) < light(b) || (light(a) == light(b) && a < b) }
+            if cloth.count < 3 { continue }
+            let at = cloth[asIndex((Double(cloth.count) * 0.75).rounded(.down))]
+            let colour = (px[at], px[at + 1], px[at + 2])
+            let reference = light(at)
+            for y in stride(from: from, to: h, by: 1) {
+                let i = (y * w + x) * 4
+                if px[i + 3] > 0 && (tint(i) < 0.4 || (tint(i) < 0.6 && light(i) < reference * 0.5)) {
+                    px[i] = colour.0; px[i + 1] = colour.1; px[i + 2] = colour.2
+                }
+            }
+        }
+    }
+
+    /// `ringFill`: each row's unwritten texels take the nearest written one round the ring; a row with none, the
+    /// nearest row. With `inset`, taken that many texels further into the written run.
+    static func ringFill(_ px: inout [UInt8], _ w: Int, _ h: Int, _ inset: Int) {
+        var rowHas = [Bool](repeating: false, count: h)
+        var near = [Int](repeating: -1, count: w)
+        var dist = [Int](repeating: 1 << 30, count: w)
+        var ahead = [Int](repeating: 0, count: w), behind = [Int](repeating: 0, count: w)
+        for y in 0..<h {
+            let row = y * w * 4
+            for x in 0..<w { near[x] = -1; dist[x] = 1 << 30 }
+            var any = false
+            for x in 0..<w where px[row + x * 4 + 3] > 0 {
+                near[x] = x; dist[x] = 0; any = true
+            }
+            if !any { continue }
+            rowHas[y] = true
+            // Twice round each way, so the nearest is found across the seam too.
+            for _ in 0..<2 {
+                for k in 1..<(2 * w) {
+                    let x = k % w, p = (k - 1) % w
+                    if near[p] >= 0 && dist[p] + 1 < dist[x] { near[x] = near[p]; dist[x] = dist[p] + 1 }
+                }
+                for k in stride(from: 2 * w - 2, through: 0, by: -1) {
+                    let x = k % w, p = (k + 1) % w
+                    if near[p] >= 0 && dist[p] + 1 < dist[x] { near[x] = near[p]; dist[x] = dist[p] + 1 }
+                }
+            }
+            if inset > 0 {
+                for x in 0..<w { ahead[x] = 0; behind[x] = 0 }
+                for k in stride(from: 2 * w - 1, through: 0, by: -1) {
+                    ahead[k % w] = dist[k % w] == 0 ? Swift.min(w, 1 + ahead[(k + 1) % w]) : 0
+                }
+                for k in 0..<(2 * w) {
+                    behind[k % w] = dist[k % w] == 0 ? Swift.min(w, 1 + behind[(k + w - 1) % w]) : 0
+                }
+            }
+            for x in 0..<w where dist[x] != 0 {
+                let n = near[x]
+                let toward = Double((n + w - x) % w) <= Double(w) / 2 ? 1 : -1
+                let run = inset > 0 ? (toward > 0 ? ahead[n] : behind[n]) : 1
+                let step = Swift.min(inset, (Swift.max(run, 1) - 1) >> 1)
+                let s = row + ((n + toward * step + w) % w) * 4
+                let d = row + x * 4
+                px[d] = px[s]; px[d + 1] = px[s + 1]; px[d + 2] = px[s + 2]
+                px[d + 3] = 255
+            }
+        }
+        for y in 0..<h where !rowHas[y] {
+            var best: Int? = nil
+            var k = 1
+            while k < h && best == nil {
+                if y >= k && rowHas[y - k] {
+                    best = y - k
+                } else if y + k < h && rowHas[y + k] {
+                    best = y + k
+                }
+                k += 1
+            }
+            if let best {
+                for i in 0..<(w * 4) { px[y * w * 4 + i] = px[best * w * 4 + i] }
+            }
+        }
+    }
+
+    /// `spreadFill`: a texture's unwritten texels made the written ones' colours spread smoothly into them (round the
+    /// ring; `w` and `h` powers of two). Single precision, as the reference's `Float32Array`s.
+    static func spreadFill(_ px: inout [UInt8], _ w: Int, _ h: Int) {
+        precondition(w > 0 && h > 0 && w & (w - 1) == 0 && h & (h - 1) == 0, "spreadFill: a power of two each way")
+        struct Level { var w: Int, h: Int, c: [Float], a: [Float] }
+        var first = Level(w: w, h: h, c: [Float](repeating: 0, count: w * h * 3), a: [Float](repeating: 0, count: w * h))
+        for i in 0..<(w * h) where px[i * 4 + 3] != 0 {
+            first.a[i] = 1
+            for k in 0..<3 { first.c[i * 3 + k] = Float(px[i * 4 + k]) }
+        }
+        var levels = [first]
+        while let from = levels.last, from.w > 1 && from.h > 1 {
+            let tw = from.w >> 1, th = from.h >> 1
+            var to = Level(w: tw, h: th, c: [Float](repeating: 0, count: tw * th * 3), a: [Float](repeating: 0, count: tw * th))
+            for y in 0..<th {
+                for x in 0..<tw {
+                    let o = y * tw + x
+                    let i0 = 2 * y * from.w + 2 * x, i2 = (2 * y + 1) * from.w + 2 * x
+                    func box(_ i: Int) {
+                        to.a[o] += from.a[i] / 4
+                        for k in 0..<3 { to.c[o * 3 + k] += from.c[i * 3 + k] / 4 }
+                    }
+                    box(i0); box(i0 + 1); box(i2); box(i2 + 1)
+                }
+            }
+            levels.append(to)
+        }
+        var top = levels[levels.count - 1]
+        for i in top.a.indices where top.a[i] > 0 {
+            for k in 0..<3 { top.c[i * 3 + k] /= top.a[i] }
+            top.a[i] = 1
+        }
+        levels[levels.count - 1] = top
+        for l in stride(from: levels.count - 2, through: 0, by: -1) {
+            let from = levels[l + 1]
+            var to = levels[l]
+            for y in 0..<to.h {
+                let fy = clamp((Double(y) - 0.5) / 2, 0, Double(from.h - 1))
+                let y0 = asIndex(fy.rounded(.down))
+                let y1 = Swift.min(from.h - 1, y0 + 1)
+                let ty = Float(fy - Double(y0))
+                for x in 0..<to.w {
+                    let o = y * to.w + x
+                    if to.a[o] >= 1 { continue }
+                    let fx = (Double(x) - 0.5) / 2
+                    let fx0 = asInt(fx.rounded(.down))
+                    let x0 = ((fx0 % from.w) + from.w) % from.w
+                    let x1 = (x0 + 1) % from.w
+                    let tx = Float(fx - fx.rounded(.down))
+                    var a: Float = 0
+                    var c: (Float, Float, Float) = (0, 0, 0)
+                    // (The four taps unrolled, in Rust's order: no array made for each texel.)
+                    func tap(_ i: Int, _ wt: Float) {
+                        a += from.a[i] * wt
+                        c.0 += from.c[i * 3] * wt
+                        c.1 += from.c[i * 3 + 1] * wt
+                        c.2 += from.c[i * 3 + 2] * wt
+                    }
+                    tap(y0 * from.w + x0, (1 - tx) * (1 - ty))
+                    tap(y0 * from.w + x1, tx * (1 - ty))
+                    tap(y1 * from.w + x0, (1 - tx) * ty)
+                    tap(y1 * from.w + x1, tx * ty)
+                    if a <= 0 { continue }
+                    let lack = 1 - to.a[o]
+                    to.c[o * 3] += c.0 / a * lack
+                    to.c[o * 3 + 1] += c.1 / a * lack
+                    to.c[o * 3 + 2] += c.2 / a * lack
+                    to.a[o] = 1
+                }
+            }
+            levels[l] = to
+        }
+        let done = levels[0]
+        for i in 0..<(w * h) {
+            if px[i * 4 + 3] > 0 || done.a[i] <= 0 { continue }
+            for k in 0..<3 { px[i * 4 + k] = asU8(clamp(jsRound(Double(done.c[i * 3 + k])), 0, 255)) }
+            px[i * 4 + 3] = 255
+        }
+    }
+
+    /// `arm3DProject`: where each vertex of the hand lies in its picture, and how squarely the picture saw it.
+    static func project(_ m: Mesh, _ toPicture: (Double, Double) -> P2) -> (uv: [Float], wt: [Float]) {
+        let n = m.pos.count / 3
+        var uv = [Float](repeating: 0, count: n * 2)
+        var wt = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            let q = toPicture(m.pos[i * 3], m.pos[i * 3 + 1])
+            uv[i * 2] = Float(q.x)
+            uv[i * 2 + 1] = Float(q.y)
+            let t = clamp((m.nrm[i * 3 + 2] - 0.1) / 0.3, 0, 1)
+            wt[i] = Float(t * t * (3 - 2 * t) * (1 - (m.tip?[i] ?? 0)))
+        }
+        return (uv, wt)
+    }
+
+    /// What `upperArmAlone` gives: laid over the sleeve, beside it, and a still forearm as drawn, apart where the
+    /// portrait draws in front of it.
+    struct UpperArm: Sendable { var over: [UInt8], beside: [UInt8], fore: [UInt8]?, foreFront: [UInt8]? }
+
+    /// `arm3DUpperArmAlone`: the gesture as drawn about its upper arm and elbow alone.
+    static func upperArmAlone(_ gesture: [UInt8], _ portrait: [UInt8], _ front: [UInt8], _ w: Int, _ h: Int, _ model: ArmModel,
+                              _ scale: Double, _ portraitArm: [Double], still: Bool) -> UpperArm {
+        var out = [UInt8](repeating: 0, count: gesture.count)
+        var beside = [UInt8](repeating: 0, count: gesture.count)
+        var fore = [UInt8](repeating: 0, count: still ? gesture.count : 0)
+        var foreFront = [UInt8](repeating: 0, count: still ? gesture.count : 0)
+        let s = P2(model.raised.shoulder.x, model.raised.shoulder.y)
+        let e = P2(model.raised.elbow.x, model.raised.elbow.y)
+        let wr = P2(model.raised.wrist.x, model.raised.wrist.y)
+        let r = model.radius
+        let half = r.count >> 1
+        let upperR = 1.25 * r[...half].reduce(-Double.infinity, fmax)
+        let foreR = 1.1 * r[half...].reduce(0, +) / Double(r.count - half)
+        let foreWide = fmax(foreR, 1.1 * r[half...].reduce(-Double.infinity, fmax))
+        for p in 0..<(w * h) {
+            let x = Double(p % w) / scale, y = Double(p / w) / scale
+            let (_, upD) = along(x, y, s, e)
+            let (foreT, foreD) = along(x, y, e, wr)
+            let pastElbow = smoothstep(0.12, 0.25, foreT)
+            let notFore = 1 - pastElbow * (1 - smoothstep(foreR * 0.9, foreR * 1.1, foreD))
+            let keep = (1 - smoothstep(upperR * 0.9, upperR * 1.1, upD)) * notFore
+            let i = p * 4
+            let k = Double(gesture[i + 3]) / 255
+            let a = fmax(k, Double(portrait[i + 3]) / 255)
+            for c in 0..<3 {
+                let v = clampU8(Double(gesture[i + c]) * k + Double(portrait[i + c]) * (1 - k))
+                out[i + c] = v
+                beside[i + c] = v
+            }
+            let inFront = Double(front[i + 3]) / 255
+            out[i + 3] = clampU8(a * keep * (1 - inFront) * 255)
+            beside[i + 3] = clampU8(portraitArm[p] * (1 - pastElbow) * (1 - inFront) * 255)
+            if still {
+                for c in 0..<3 { fore[i + c] = out[i + c]; foreFront[i + c] = out[i + c] }
+                let sleeve = 1 - smoothstep(foreWide * 1.15, foreWide * 1.35, foreD)
+                let drawn = k * pastElbow * sleeve
+                let before = drawn * (1 - inFront)
+                fore[i + 3] = clampU8(before * 255)
+                foreFront[i + 3] = before < 1 ? clampU8(fmin((drawn - before) / (1 - before), 1) * 255) : 0
+            }
+        }
+        return UpperArm(over: out, beside: beside, fore: still ? fore : nil, foreFront: still ? foreFront : nil)
+    }
+
+    /// `arm3DCutSides`: the points (layer, vertex) on the picture's left and right edges, as they rest, where the edge
+    /// cuts the figure (what reaches it runs straight down it a tenth of `height`); empty for a side not cut.
+    static func cutSides(_ layers: [[SIMD2<Float>]], _ height: Double) -> [[(layer: Int, vertex: Int)]] {
+        var out: [[(layer: Int, vertex: Int)]] = [[], []]
+        for (k, sign) in [(0, -1.0), (1, 1.0)] {
+            let edge = layers.joined().reduce(-Double.infinity) { fmax($0, sign * Double($1.x)) }
+            var on: [(layer: Int, vertex: Int)] = []
+            var top = Double.infinity, bottom = -Double.infinity
+            for (l, layer) in layers.enumerated() {
+                for (i, p) in layer.enumerated() {
+                    if sign * Double(p.x) < edge - 0.5 { continue }
+                    on.append((l, i))
+                    top = fmin(top, Double(p.y))
+                    bottom = fmax(bottom, Double(p.y))
+                }
+            }
+            if bottom - top > 0.1 * height { out[k] = on }
+        }
+        return out
+    }
+
+    /// `ARM3D_INK`: a sleeve's outline as dark as the drawings have theirs where nothing is measured.
+    static let armInk = 0.4
+
+    /// `arm3DInk`: how dark the picture draws the line round its arm, of the cloth just inside it.
+    static func ink(_ arm: [UInt8], _ width: Int, _ height: Int) -> Double {
+        func solid(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < width && y < height && arm[(y * width + x) * 4 + 3] > 250 }
+        func ringed(_ x: Int, _ y: Int, _ r: Double) -> Bool {
+            (0..<8).allSatisfy { k in
+                let a = Double(k) * (Double.pi / 4)
+                return solid(asInt(jsRound(Double(x) + cos(a) * r)), asInt(jsRound(Double(y) + sin(a) * r)))
+            }
+        }
+        func luma(_ x: Int, _ y: Int) -> Double {
+            let i = (y * width + x) * 4
+            return 0.299 * Double(arm[i]) + 0.587 * Double(arm[i + 1]) + 0.114 * Double(arm[i + 2])
+        }
+        let r = fmax(jsRound(Double(Swift.max(width, height)) / 400), 2)
+        var edge: [Double] = [], inside: [Double] = []
+        for y in stride(from: 0, to: height, by: 2) {
+            for x in stride(from: 0, to: width, by: 2) where solid(x, y) {
+                if !ringed(x, y, r * 2) {
+                    edge.append(luma(x, y))
+                } else if ringed(x, y, r * 5) && !ringed(x, y, r * 9) {
+                    inside.append(luma(x, y))
+                }
+            }
+        }
+        if edge.count < 200 || inside.count < 200 { return armInk }
+        edge.sort()
+        inside.sort()
+        let cloth = inside[inside.count >> 1]
+        if cloth < 1 { return armInk }
+        return clamp(edge[asIndex((Double(edge.count) * 0.2).rounded(.down))] / cloth, armInk, 0.8)
+    }
+}

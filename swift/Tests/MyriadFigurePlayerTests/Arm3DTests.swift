@@ -363,3 +363,344 @@ private func squeezed(_ hand: [V3]) -> [V3] {
     off[1].y += 30
     #expect(Arm3D.handExactness(hand, off, px: 1, full: 1, none: 5) == 0)
 }
+
+/// A mesh as the fixture sums it up: counts, sums weighted `1 + i % 7` and every 211th vertex.
+private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLocation: SourceLocation = #_sourceLocation) {
+    func sum(_ a: [Double]) -> Double {
+        var s = 0.0
+        for (i, x) in a.enumerated() { s += x * Double(1 + i % 7) }
+        return s
+    }
+    func close(_ a: Double, _ b: JSONValue, _ part: String) {
+        guard let b = b.finiteNumber else { Issue.record("\(what) \(part): \(b)", sourceLocation: sourceLocation); return }
+        #expect(abs(a - b) <= 1e-8 * abs(b) + 1e-6, "\(what) \(part): \(a) against \(b)", sourceLocation: sourceLocation)
+    }
+    #expect(Double(m.count) == e["n"].finiteNumber, "\(what) vertices", sourceLocation: sourceLocation)
+    #expect(Double(m.idx.count) == e["idx"].finiteNumber, "\(what) indices", sourceLocation: sourceLocation)
+    close(sum(m.idx.map { Double($0) }), e["idxSum"], "idx")
+    close(sum(m.pos), e["pos"], "pos")
+    close(sum(m.nrm), e["nrm"], "nrm")
+    close(sum(m.uv), e["uv"], "uv")
+    for (name, part) in [("along", m.along), ("tip", m.tip), ("part", m.part), ("face", m.face), ("own", m.own)] {
+        if let part { close(sum(part), e[name], name) } else { #expect(e[name] == .null, "\(what) \(name)", sourceLocation: sourceLocation) }
+    }
+    for (name, value) in [("gained", m.gained), ("tubes", m.tubes), ("elbow", m.elbow)] {
+        #expect(value.map { Double($0) } == e[name].finiteNumber, "\(what) \(name)", sourceLocation: sourceLocation)
+    }
+    if let t = m.twist { close(t, e["twist"], "twist") } else { #expect(e["twist"] == .null, "\(what) twist", sourceLocation: sourceLocation) }
+    #expect(!e["pick"].array.isEmpty, "\(what) picks", sourceLocation: sourceLocation)
+    for (k, p) in e["pick"].array.enumerated() { near3(m.vertex(k * 211), p, "\(what) vertex \(k * 211)", sourceLocation: sourceLocation) }
+    for (k, uv) in e["pickUv"].array.enumerated() {
+        near(m.uv[k * 211 * 2], uv[0], "\(what) uv \(k * 211)", sourceLocation: sourceLocation)
+        near(m.uv[k * 211 * 2 + 1], uv[1], "\(what) uv \(k * 211)", sourceLocation: sourceLocation)
+    }
+}
+
+@Test func everyKindOfArmIsMeshedAsTheReferences() throws {
+    for name in ["bust", "figure", "short", "worn", "bare", "lined", "palmed"] {
+        let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")
+        var shape = Arm3D.Shape.of(model, x: 100, y: 50)
+        shape.worn = name == "worn"
+        let out = shape.restFore == nil ? 0.0 : -1.0
+        var motion = Arm3D.Motion(shape, wave: false, out: out, keepHand: false, hang: nil, away: out)
+        var poses = [motion.keyPose(0, shape.rest.s), motion.keyPose(1, shape.rest.s)]
+        for i in 0..<40 {
+            motion.wanted = true
+            motion.step(Double(i) / 60)
+        }
+        poses.append(motion.pose(shape.rest.s))
+        near(Arm3D.capReach(shape), oracle["meshes"]["\(name)Cap"], "cap reach")
+        for (k, pose) in poses.enumerated() {
+            let e = oracle["meshes"][name][k]
+            for (j, rest) in [1.0, 0.4, 0.0].enumerated() {
+                sameMesh(Arm3D.sleeveMesh(shape, pose, rest: rest, px: 1.3, near: k == 2 ? 0.4 : nil), e["sleeve"][j], "\(name) pose \(k) sleeve at \(rest)")
+            }
+            for (j, rest) in [1.0, 0.0].enumerated() {
+                sameMesh(Arm3D.wristMesh(shape, pose, rest: rest), e["wrist"][j], "\(name) pose \(k) wrist at \(rest)")
+            }
+            let palm = Arm3D.palmAsModelled(pose.hand, model.palmOutline)
+            if let palm {
+                #expect(palm.count == e["palm"].array.count, "\(name) palm")
+                for (i, p) in palm.enumerated() {
+                    near(p.x, e["palm"][i][0], "palm")
+                    near(p.y, e["palm"][i][1], "palm")
+                }
+            } else {
+                #expect(e["palm"] == .null, "\(name) palm")
+            }
+            sameMesh(Arm3D.handMesh(shape, pose, palm: palm, drawn: nil), e["hand"], "\(name) pose \(k) hand")
+            // Between gestures, the palm drawn on the raised hand.
+            let raised = poses[1].hand
+            let drawnPalm = Arm3D.palmAsModelled(raised, model.palmOutline)
+            for (j, amount) in [0.4, 1.0].enumerated() {
+                sameMesh(Arm3D.handMesh(shape, pose, palm: drawnPalm, drawn: (raised, amount)), e["between"][j], "\(name) pose \(k) hand \(amount) between")
+            }
+            var squeezedPose = pose
+            squeezedPose.hand = squeezed(pose.hand)
+            sameMesh(Arm3D.handMesh(shape, squeezedPose, palm: drawnPalm, drawn: (raised, 0.7)), e["squeezed"], "\(name) pose \(k) hand squeezed")
+        }
+    }
+    let w = 40
+    var pixels = [UInt8](repeating: 0, count: w * w * 4)
+    for y in 0..<w {
+        for x in 0..<w where (x > 5 && x < 25 && y > 5 && y < 30) || (x == 35 && y == 35) || (x > 30 && x < 34 && y < 3) {
+            pixels[(y * w + x) * 4 + 3] = 255
+        }
+    }
+    Arm3D.keepWhole(&pixels, w, w, 0.05)
+    let kept = (0..<(w * w)).map { String(pixels[$0 * 4 + 3]) }.joined()
+    #expect(kept == oracle["keepWhole"].string)
+    for (k, (cx, cy, r)) in [(15.0, 20.0, 8.0), (15.0, 6.0, 4.0), (3.0, 3.0, 2.0), (30.0, 38.0, 12.0)].enumerated() {
+        #expect(Arm3D.shoulderIsBare(pixels, w, w, cx, cy, r) == (oracle["shoulders"][k] == .bool(true)), "shoulder \(k)")
+    }
+}
+
+private func unhex(_ v: JSONValue) -> [UInt8] {
+    let s = Array((v.string ?? "").utf8)
+    func nibble(_ c: UInt8) -> UInt8 { c >= 97 ? c - 87 : c >= 65 ? c - 55 : c - 48 }
+    return stride(from: 0, to: s.count - 1, by: 2).map { nibble(s[$0]) << 4 | nibble(s[$0 + 1]) }
+}
+
+private func samePixels(_ a: [UInt8], _ b: JSONValue, _ what: String, sourceLocation: SourceLocation = #_sourceLocation) {
+    let b = unhex(b)
+    #expect(!b.isEmpty && a.count == b.count, "\(what) size \(a.count) against \(b.count)", sourceLocation: sourceLocation)
+    if let i = zip(a, b).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset {
+        Issue.record("\(what): byte \(i) (pixel \(i / 4), channel \(i % 4)) \(a[i]) against \(b[i])", sourceLocation: sourceLocation)
+    }
+}
+
+@Test func thePicturesTheArmWearsAreWorkedAsTheReferences() throws {
+    let ring = unhex(oracle["ringIn"])
+    var filled = ring
+    Arm3D.ringFill(&filled, 32, 64, 0)
+    samePixels(filled, oracle["ringFill"], "ring fill")
+    var inset = ring
+    Arm3D.ringFill(&inset, 32, 64, 3)
+    samePixels(inset, oracle["ringInset"], "ring fill inset")
+    var spread = ring
+    Arm3D.spreadFill(&spread, 32, 64)
+    samePixels(spread, oracle["spreadFill"], "spread fill")
+    var bare = unhex(oracle["bareIn"])
+    Arm3D.bareBelowSleeve(&bare, 24, 50, 0.3, 0.5, V3(240, 210, 196), V3(210, 170, 160))
+    samePixels(bare, oracle["bareBelow"], "bare below the sleeve")
+    var cuff = unhex(oracle["cuffIn"])
+    Arm3D.clothCuffMouth(&cuff, 20, 50)
+    samePixels(cuff, oracle["cuffMouth"], "cuff mouth")
+    let aw = 60, ah = 80
+    let input = oracle["upperIn"]
+    let gesture = unhex(input["gesture"]), portrait = unhex(input["portrait"]), front = unhex(input["front"])
+    // (Kept as Float, as the reference keeps them.)
+    let arm = input["arm"].array.map { Double(Float($0.finiteNumber ?? .nan)) }
+    #expect(arm.count == aw * ah)
+    var small = try model("bust")
+    small.raised = Arm3D.Joints(shoulder: V3(30, 10, 0), elbow: V3(20, 40, 10), wrist: V3(35, 70, 20))
+    small.radius = small.radius.map { $0 / 6 }
+    for (name, still) in [("upper", false), ("upperStill", true)] {
+        let u = Arm3D.upperArmAlone(gesture, portrait, front, aw, ah, small, 1.3, arm, still: still)
+        let e = oracle[name]
+        samePixels(u.over, e["over"], "\(name) over")
+        samePixels(u.beside, e["beside"], "\(name) beside")
+        if let fore = u.fore, let foreFront = u.foreFront {
+            samePixels(fore, e["fore"], "\(name) fore")
+            samePixels(foreFront, e["foreFront"], "\(name) fore front")
+        } else {
+            #expect(u.fore == nil && u.foreFront == nil && e["fore"] == .null && e["foreFront"] == .null, "\(name) fore")
+        }
+    }
+    var disk = [UInt8](repeating: 0, count: 200 * 200 * 4)
+    for y in 0..<200 {
+        for x in 0..<200 {
+            let r = hypot(Double(x) - 100, Double(y) - 100)
+            guard r < 80 else { continue }
+            let c: [UInt8] = r > 74 ? [120, 110, 105] : [200, 180, 170]
+            disk[(y * 200 + x) * 4] = c[0]; disk[(y * 200 + x) * 4 + 1] = c[1]; disk[(y * 200 + x) * 4 + 2] = c[2]; disk[(y * 200 + x) * 4 + 3] = 255
+        }
+    }
+    near(Arm3D.ink(disk, 200, 200), oracle["ink"], "ink")
+    let sh = Arm3D.Shape.of(try model("bust"), x: 100, y: 50)
+    let hand = unhex(oracle["handIn"])
+    let toLayer = { (x: Double, y: Double) in Arm3D.P2((x - 270) / 2, (y - 400) / 2) }
+    near3(Arm3D.wristTone(hand, aw, ah, sh, toLayer), oracle["wristTone"][0], "wrist tone")
+    var figure = sh
+    figure.restFore = 200
+    near3(Arm3D.wristTone(hand, aw, ah, figure, toLayer), oracle["wristTone"][1], "a figure's wrist tone")
+    let a: [SIMD2<Float>] = [SIMD2(0, 10), SIMD2(0, 90), SIMD2(50, 50), SIMD2(99.8, 40)], b: [SIMD2<Float>] = [SIMD2(100, 0), SIMD2(100, 100), SIMD2(3, 3)]
+    let sides = Arm3D.cutSides([a, b], 100)
+    for (k, side) in sides.enumerated() {
+        let expected = oracle["cutSides"][k].array.map { (Int($0[0].finiteNumber ?? -1), Int($0[1].finiteNumber ?? -1)) }
+        #expect(side.map(\.layer) == expected.map(\.0) && side.map(\.vertex) == expected.map(\.1), "cut side \(k)")
+    }
+    let m = Arm3D.handMesh(sh, drawnPose(sh), palm: nil, drawn: nil)
+    let (uv, wt) = Arm3D.project(m) { x, y in Arm3D.P2(x / 300, y / 500) }
+    let uvs = oracle["project"]["uv"].array, wts = oracle["project"]["wt"].array
+    #expect(uvs.count == (uv.count + 36) / 37 && wts.count == (wt.count + 18) / 19)
+    for (k, i) in stride(from: 0, to: uv.count, by: 37).enumerated() { #expect(abs(Double(uv[i]) - (uvs[k].finiteNumber ?? .nan)) < 1e-6, "project uv \(k)") }
+    for (k, i) in stride(from: 0, to: wt.count, by: 19).enumerated() { #expect(abs(Double(wt[i]) - (wts[k].finiteNumber ?? .nan)) < 1e-6, "project weight \(k)") }
+}
+
+/// The bust's gesture pose as drawn, from the shoulder where the portrait has it.
+private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
+    Arm3D.Motion(shape, wave: false, out: 0, keepHand: false, hang: nil, away: 0).keyPose(1, shape.rest.s)
+}
+
+/// What the oracle reaches only through the view (4d): the textures' bytes, the bake's sampling and its triangles, the
+/// outlines' coverage, on cases worked by hand.
+@Test func theArmsTexturesAndBakeHoldOnCasesWorkedByHand() throws {
+    // Uint8ClampedArray's rounding: half to even, clamped.
+    #expect([0.5, 1.5, 2.5, 254.5, -3, 300, .nan].map(Arm3D.clampU8) == [0, 2, 2, 254, 0, 255, 0])
+    // A body texture premultiplied, rounded half up; a sleeve's mip chain each a rounded 2 × 2 box of the last (an odd
+    // last column left out, below).
+    let body = Arm3D.Tex.body([255, 128, 1, 128], 1, 1)
+    #expect(body.pixels == [128, 64, 1, 128] && body.premultiplied && !body.mip)
+    var px = [UInt8](repeating: 0, count: 3 * 2 * 4)
+    for (i, v) in [11, 21, 99, 40, 50, 7].enumerated() { px[i * 4] = UInt8(v) }
+    let sleeve = Arm3D.Tex.sleeve(px, 3, 2)
+    let levels = sleeve.levels()
+    #expect(levels.map(\.width) == [3, 1] && levels.map(\.height) == [2, 1] && levels[1].pixels[0] == 31 && sleeve.repeatU)
+    #expect(sleeve != Arm3D.Tex.sleeve(px, 3, 2), "each made its own")
+    // A side down to one texel has it taken twice: one wide, two tall, the box is the column's two each twice.
+    let column = Arm3D.Tex.sleeve([10, 0, 0, 0, 21, 0, 0, 0], 1, 2).levels()
+    #expect(column.map(\.width) == [1, 1] && column.map(\.height) == [2, 1] && column[1].pixels == [16, 0, 0, 0])
+    // Bilinear, clamped at the edge.
+    let source = Arm3D.BakeSource(pixels: [0, 0, 0, 255, 255, 51, 0, 0], width: 2, height: 1)
+    #expect(source.sample(0.5, 0.5) == SIMD4(127.5, 25.5, 0, 127.5) / 255 && source.sample(-1, 7) == SIMD4(0, 0, 0, 1))
+    // A square ring covers its own pixels whole and no others; softened, it spreads past them.
+    let square: [[Arm3D.P2]] = [[Arm3D.P2(1, 1), Arm3D.P2(3, 1), Arm3D.P2(3, 3), Arm3D.P2(1, 3)]]
+    let hard = Arm3D.coverage(square, 4, 4, 1, 0)
+    #expect(hard == (0..<16).map { [5, 6, 9, 10].contains($0) ? 1 : 0 })
+    let soft = Arm3D.coverage(square, 4, 4, 1, 1)
+    #expect(soft[0] > 0 && soft[5] < 1)
+    // Crossings sorted as `total_cmp` sorts them, NaN last: a ring with a corner at NaN pairs its one real crossing
+    // with its NaN, covering nothing, and leaves the square's pair alone.
+    let torn: [[Arm3D.P2]] = [[Arm3D.P2(5, 0), Arm3D.P2(.nan, 2), Arm3D.P2(7, 4)]] + square
+    #expect(Arm3D.coverage(torn, 8, 4, 1, 0) == (0..<32).map { [9, 10, 17, 18].contains($0) ? 1 : 0 })
+    // A sleeve baked from one picture all of one colour wears that colour wherever it was written, and round the ring.
+    let shape = Arm3D.Shape.of(try model("bust"), x: 100, y: 50)
+    let solid = Arm3D.BakeSource(pixels: [UInt8](repeating: 0, count: 4 * 4 * 4).enumerated().map { [200, 100, 50, 255][$0.offset % 4] }, width: 4, height: 4)
+    let pass = Arm3D.BakePass(src: solid, rect: SIMD4(0, 0, 1, 1), pose: drawnPose(shape), rest: 0, minFace: -2, maskFrom: 10, vmax: 10, over: nil, inset: 0)
+    let baked = Arm3D.bake(shape, px: 1, view: Arm3D.P2(1000, 1500), passes: [pass], elbow: false)
+    // The tubes' triangles counted from 0, past the worn piece's before them in the sleeve.
+    var wornShape = shape
+    wornShape.worn = true
+    wornShape.shortSleeve = 0.3
+    wornShape.restFore = wornShape.restFore ?? 0.9
+    let sleeveMesh = Arm3D.sleeveMesh(wornShape, drawnPose(wornShape), rest: 0, px: 1, near: nil)
+    let tubes = Arm3D.tubeIndices(sleeveMesh), from = try #require(sleeveMesh.tubes)
+    #expect(from == 6 && tubes.startIndex == 0 && tubes.count == 2 * (Arm3D.armRings / 2) * Arm3D.armAround * 6)
+    #expect(tubes == Array(sleeveMesh.idx[from..<from + tubes.count]))
+    #expect(baked.width == 1024 && baked.height == 2048 && baked.written > 100_000)
+    let colours = Set(stride(from: 0, to: baked.pixels.count, by: 4).map { i in baked.pixels[i..<i + 4].map { Int($0) } })
+    #expect(colours == [[200, 100, 50, 255]], "\(colours.prefix(4))")
+}
+
+/// What the oracle's cases leave alone (their reach the same either side, their insides one colour, their runs long):
+/// worked by hand, so each is held as the reference has it.
+@Test func whatTheOraclesCasesLeaveAloneHoldsOnCasesWorkedByHand() throws {
+    let bust = try model("bust")
+    let hand = drawnPose(Arm3D.Shape.of(bust, x: 100, y: 50)).hand
+    // Hanging, each side of the sleeve reaches as far as the drawn arm does on that side.
+    var even = bust, uneven = bust
+    even.restReach = bust.restReach.map { _ in Arm3D.P2(60, 60) }
+    uneven.restReach = bust.restReach.map { _ in Arm3D.P2(60, 30) }
+    let evenShape = Arm3D.Shape.of(even, x: 100, y: 50), unevenShape = Arm3D.Shape.of(uneven, x: 100, y: 50)
+    let hung = Arm3D.Pose(s: evenShape.rest.s, e: evenShape.rest.e, w: evenShape.rest.w, hand: hand)
+    let a = Arm3D.sleeveMesh(evenShape, hung, rest: 1, px: 1, near: nil), b = Arm3D.sleeveMesh(unevenShape, hung, rest: 1, px: 1, near: nil)
+    let way = Arm3D.norm(V3(hung.e.x - hung.s.x, hung.e.y - hung.s.y, 0)), across = Arm3D.P2(-way.y, way.x)
+    var plus = 0, minus = 0
+    for i in 0...Arm3D.armAround {
+        let ca = (a.vertex(i).x - hung.s.x) * across.x + (a.vertex(i).y - hung.s.y) * across.y
+        let cb = (b.vertex(i).x - hung.s.x) * across.x + (b.vertex(i).y - hung.s.y) * across.y
+        if ca > 1e-6 {
+            plus += 1; #expect(abs(cb - ca) < 1e-9 * (1 + abs(ca)), "vertex \(i)")
+        } else if ca < -1e-6 {
+            minus += 1; #expect(abs(cb - ca * 0.5) < 1e-9 * (1 + abs(ca)), "vertex \(i)")
+        }
+    }
+    #expect(plus > 5 && minus > 5)
+    // The elbow's rings keep the last frame's way round while within a sixth of a turn past the half, and no further.
+    let shape = Arm3D.Shape.of(bust, x: 100, y: 50)
+    var found: (Arm3D.Pose, Double)? = nil
+    search: for i in 0..<36 {
+        for j in 1..<18 {
+            let th = Double(i) / 36 * 2 * Double.pi, ph = Double(j) / 18 * Double.pi
+            let df = V3(sin(ph) * cos(th), cos(ph), sin(ph) * sin(th))
+            let pose = Arm3D.Pose(s: V3(100, 100, 0), e: V3(100, 200, 0), w: V3(100, 200, 0) + df * 100, hand: hand)
+            let direct = try #require(Arm3D.sleeveMesh(shape, pose, rest: 0, px: 1, near: nil).twist)
+            if direct > -0.745 * Double.pi && direct < -0.67 * Double.pi { found = (pose, direct); break search }
+        }
+    }
+    let (bent, direct) = try #require(found)
+    #expect(Arm3D.sleeveMesh(shape, bent, rest: 0, px: 1, near: direct + 2 * Double.pi).twist.map { abs($0 - direct - 2 * Double.pi) < 1e-9 } == true)
+    #expect(Arm3D.sleeveMesh(shape, bent, rest: 0, px: 1, near: direct + 4 * Double.pi).twist == direct)
+    // Sorted as `total_cmp` sorts: -0 before +0, NaN last, ties in the order they came; cast as `as i64` casts.
+    #expect(Arm3D.stableTotalOrder([.nan, 2, 0.0, -0.0, 2, -.infinity]) == [5, 3, 2, 1, 4, 0])
+    #expect([2.7, -2.7, .nan, 1e300, -1e300].map(Arm3D.asInt) == [2, -2, 0, Int.max, Int.min])
+    // A worn piece whose hanging arm's length is NaN is still made (Rust's `l0 < 1e-6` is false for NaN), as one with
+    // its length is.
+    var worn = Arm3D.Shape.of(bust, x: 100, y: 50)
+    worn.worn = true
+    worn.shortSleeve = 0.3
+    worn.restFore = worn.restFore ?? 0.9
+    var unmeasured = worn
+    unmeasured.rest.e.x = .nan
+    var stub = worn
+    stub.rest.e = stub.rest.s
+    let wornCount = Arm3D.sleeveMesh(worn, hung, rest: 1, px: 1, near: nil).count
+    #expect(Arm3D.sleeveMesh(unmeasured, hung, rest: 1, px: 1, near: nil).count == wornCount)
+    #expect(Arm3D.sleeveMesh(stub, hung, rest: 1, px: 1, near: nil).count == wornCount - 4, "\(wornCount)")
+    // A palm too small for its rim is taken in to 0.3 of the way to its middle, no further.
+    let n = Arm3D.norm(Arm3D.cross(hand[5] - hand[0], hand[17] - hand[0]))
+    let outline = [Arm3D.P2(0.1, -0.1), Arm3D.P2(0.3, 0), Arm3D.P2(0.1, 0.2), Arm3D.P2(-0.1, 0)]
+    let bare = Arm3D.palmRing(hand, n, outline, 0, 0).ring, thick = Arm3D.palmRing(hand, n, outline, 1e6, 0).ring
+    let mid = bare.reduce(V3.zero, +) / Double(bare.count)
+    for i in bare.indices { #expect(Arm3D.len(thick[i] - (mid + (bare[i] - mid) * 0.3)) < 1e-9, "palm point \(i)") }
+    // A row's unwritten texels take the nearest written one round the ring (across the seam too); with an inset, half
+    // the written run in at most; a row with none, the nearest row.
+    var row = [UInt8](repeating: 0, count: 16 * 2 * 4)
+    for x in 0..<6 { row[x * 4] = UInt8(x * 10); row[x * 4 + 3] = 255 }
+    var plain = row, inset = row
+    Arm3D.ringFill(&plain, 16, 2, 0)
+    Arm3D.ringFill(&inset, 16, 2, 3)
+    #expect(plain[6 * 4] == 50 && plain[15 * 4] == 0 && inset[6 * 4] == 30 && inset[15 * 4] == 20 && inset[10 * 4] == 30)
+    #expect(Array(inset[64...]) == Array(inset[..<64]) && inset.enumerated().allSatisfy { $0.offset % 4 != 3 || $0.element == 255 })
+    // A cuff's mouth is taken from the plain cloth above it (a tinted one is not cloth, and is left).
+    var cuff = [UInt8](repeating: 0, count: 2 * 50 * 4)
+    for y in 38..<50 {
+        let colours: [[UInt8]] = y < 44 ? [[100, 80, 73, 255], [120, 110, 108, 255]] : [[90, 90, 90, 255], [90, 90, 90, 255]]
+        for x in 0..<2 { for c in 0..<4 { cuff[(y * 2 + x) * 4 + c] = colours[x][c] } }
+    }
+    Arm3D.clothCuffMouth(&cuff, 2, 50)
+    for y in 44..<50 {
+        #expect(Array(cuff[(y * 2) * 4..<(y * 2) * 4 + 3]) == [90, 90, 90] && Array(cuff[(y * 2 + 1) * 4..<(y * 2 + 1) * 4 + 3]) == [120, 110, 108], "row \(y)")
+    }
+    // The line round a drawn arm is measured against the cloth a band in from it (its inside graded here, so which
+    // band shows): worked out apart from either player.
+    var disk = [UInt8](repeating: 0, count: 200 * 200 * 4)
+    for y in 0..<200 {
+        for x in 0..<200 {
+            let r = hypot(Double(x) - 100, Double(y) - 100)
+            guard r < 80 else { continue }
+            let g = UInt8(100 + Int(r))
+            let c: [UInt8] = r > 74 ? [120, 110, 105] : [g, g, g]
+            for k in 0..<3 { disk[(y * 200 + x) * 4 + k] = c[k] }
+            disk[(y * 200 + x) * 4 + 3] = 255
+        }
+    }
+    #expect(abs(Arm3D.ink(disk, 200, 200) - 0.6772289156626505) < 1e-12)
+    // A layer composed where it lies: its colour where it covers, nothing beside it.
+    let atlas = Arm3D.AtlasPixels(pixels: (0..<64).map { [100, 50, 25, 255][$0 % 4] }, width: 4, height: 4)
+    let layer = Arm3D.SourceLayer(x: 10, y: 20, w: 4, h: 4, atlas: SIMD4(0, 0, 1, 1))
+    let picture = Arm3D.compose(atlas, [layer], Arm3D.Rect(x: 8, y: 20, w: 8, h: 4), size: nil, blurBy: 0)
+    #expect(picture.width == 8 && picture.height == 4)
+    for p in 0..<32 { #expect(Array(picture.pixels[p * 4..<p * 4 + 4]) == (p % 8 < 2 || p % 8 >= 6 ? [0, 0, 0, 0] : [100, 50, 25, 255]), "pixel \(p)") }
+    // A held arm is cut away where its drawing's ground is, about the upper arm, not where the portrait is.
+    let ground = [[Arm3D.P2(0, 0), Arm3D.P2(100, 0), Arm3D.P2(100, 100), Arm3D.P2(0, 100)]]
+    let clear = { (r: Arm3D.Rect) in [UInt8](repeating: 0, count: Int(r.w * r.h) * 4) }
+    let cut = try #require(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: clear))
+    #expect(cut.rect == Arm3D.Rect(x: 0, y: 0, w: 100, h: 100))
+    #expect(Array(cut.pixels[(30 * 100 + 50) * 4..<(30 * 100 + 50) * 4 + 4]) == [255, 0, 0, 255])
+    #expect(Array(cut.pixels[(30 * 100 + 90) * 4..<(30 * 100 + 90) * 4 + 4]) == [0, 0, 0, 255])
+    #expect(Array(cut.pixels[(90 * 100 + 50) * 4..<(90 * 100 + 50) * 4 + 2]) == [0, 0], "along the forearm")
+    let behind = { (r: Arm3D.Rect) in [UInt8](repeating: 255, count: Int(r.w * r.h) * 4) }
+    #expect(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: behind) == nil)
+}
