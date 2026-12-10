@@ -35,6 +35,11 @@ export interface GlReport {
   lights: Record<string, number>
   /** For each of the other frames drawn (each atlas sampling variant, the arms), how many of its pixels are drawn. */
   drawn: Record<string, number>
+  /**
+   * For each atlas sampling variant's frame, how many pixels the figure would cover had it been drawn whole: the
+   * unlit figure's at the first size, scaled by the buffer's area.
+   */
+  whole: Record<string, number>
   /** How many pixels the spinner sticker changed against the same pose without it. */
   spinner: number
   /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
@@ -123,7 +128,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, spinner: 0, arms: { modelled: [], warned: [] }, glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, arms: { modelled: [], warned: [] }, glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -187,10 +192,12 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
   // Unlit (so nothing but the figure is drawn), the atlas drawn far smaller than it is (the LOD-bias variant of the
   // layer shader); at twice the pixels, larger (the Catmull-Rom one): the canvas's buffer is never larger than the
   // package's pixels times the device pixel ratio (atlasSampling.ts, runtimePolicy.ts); and back to the default.
+  const first = { pixels: covered(without), area: canvas.width * canvas.height }
   for (const [name, scale, ratio] of [['smaller', 0.2, 1], ['larger', 1, 2], ['back', 1, 1]] as const) {
     stage.resize(Math.round(width * scale), Math.round(height * scale), ratio)
     for (let i = 0; i < 3; i += 1) stage.tick(1 / 60)
     report.drawn[name] = covered(read())
+    report.whole[name] = Math.round(first.pixels * canvas.width * canvas.height / first.area)
   }
   report.glError = gl.getError()
   stage.dispose()
