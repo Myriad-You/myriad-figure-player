@@ -75,7 +75,8 @@
     "test": "tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "record-frames": "tsx scripts/record-frames.ts",
-    "parity": "tsx scripts/parity.ts"
+    "parity": "tsx scripts/parity.ts",
+    "check-gl": "tsx scripts/check-gl.ts"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^9.5.1",

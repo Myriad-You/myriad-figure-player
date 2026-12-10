@@ -189,7 +189,10 @@ a shown pose's alike:
 While no light is asked for, or once one has eased out to all off, it compiles, allocates and sends nothing, so a
 figure without a light is drawn to the byte as before. Its copy of the frame is let go when the light is off. A
 shader that fails to link leaves the figure unlit; a copy that cannot be made leaves it unlit until the canvas's size
-changes.
+changes. Since nothing says so, `pnpm check-gl` (`scripts/check-gl.ts`, run by CI on Chromium's SwiftShader and Firefox's
+Mesa) draws the test figure on a real WebGL2 in every preset and one light with every part, with a light atlas: it fails
+on any shader that does not compile or program that does not link, and on any light that leaves the frame as it was. The unit tests' stand-in
+WebGL compiles nothing.
 
 Measured on an Apple M4 (Chrome, canvas 1073×1430): about 0.03 ms of CPU a frame for a rim and glow, 0.09 ms with the
 atmosphere. GPU time a frame, more than with no light: about 1 ms for a rim and glow, about 2 ms with the key light

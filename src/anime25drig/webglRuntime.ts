@@ -428,6 +428,12 @@ export function linkProgram(gl: WebGL2RenderingContext, program: WebGLProgram, v
       throw new FigureError('anime25dPlaybackFailed')
     }
   } finally {
+    // Detached as well as deleted: a linked program keeps what it linked, and the next link of it (another atlas
+    // sampling variant) attaches its own pair. Left attached, a deleted shader is no longer listed by
+    // getAttachedShaders in Firefox, so it stayed on the program beside the new pair and that link failed
+    // (a duplicate definition), and with it the program.
+    gl.detachShader(program, vertex)
+    gl.detachShader(program, fragment)
     gl.deleteShader(vertex)
     gl.deleteShader(fragment)
   }
