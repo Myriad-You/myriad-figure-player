@@ -62,6 +62,7 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         ("bustHung", "bust", false, 0.0, false, true, 0.0),
         ("bustHeld", "bust", false, 0.0, false, false, 1.0),
         ("bustWaveAway", "bust", true, 0.0, false, true, -1.0),
+        ("bustCaught", "bust", false, 0.0, false, false, -1.0),
     ] {
         let shape = Shape::of(&model(&oracle, model_name), 100.0, 50.0);
         let hung = hang.then(|| Hang {
@@ -77,7 +78,8 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         let mut t = 0.0;
         let mut k = 0;
         for i in 0..150 {
-            motion.wanted = i < 90;
+            // (Caught: let go on its way up, raised again on its way down, let go again.)
+            motion.wanted = if name == "bustCaught" { i < 12 || (30..50).contains(&i) } else { i < 90 };
             t += 1.0 / 60.0;
             motion.step(t);
             if i % 5 != 4 {
@@ -570,5 +572,61 @@ fn her_body_answers_raised_hands_as_on_the_web() {
             let want = e["frames"][i][k].as_f64().unwrap();
             assert!((pose[*key] as f64 - want).abs() <= 1e-6, "frame {i} key {k}: {} against {want}", pose[*key]);
         }
+    }
+}
+
+#[test]
+fn an_arm_takes_the_next_gestures_picture_only_once_off_the_last_and_showing_its_face() {
+    use super::side::takes_picture;
+    let oracle = oracle();
+    let sh = Shape::of(&model(&oracle, "bust"), 100.0, 50.0);
+    let h = Motion::new(&sh, false, 0.0, false, None, 0.0).key_pose(1, sh.rest.s).hand;
+    let mirrored: Vec<V3> = h.iter().map(|q| [2.0 * h[0][0] - q[0], q[1], q[2]]).collect();
+    assert!(takes_picture(0.0, || 0.0, &h, &h));
+    assert!(!takes_picture(0.0, || 0.0, &h, &mirrored), "the other face still showing");
+    assert!(!takes_picture(0.01, || 0.0, &h, &h), "near the last one's drawing");
+    assert!(!takes_picture(0.0, || 0.01, &h, &h), "its hand still the last one's");
+}
+
+#[test]
+fn between_gestures_an_arm_is_switching_by_what_is_left_of_the_way_not_at_rest_nor_aiming() {
+    use super::reach::{Stance, Transit};
+    use super::side::switching;
+    let stance = |du: V3, df: V3| Stance { du: super::math::norm(du), df: super::math::norm(df), upper: 230.0, fore: 280.0, hand: vec![[0.0; 3]; 21], hand_rest: 0.0, hanging: 0.0 };
+    let (a, b) = (stance([0.1, 1.0, 0.05], [0.0, 1.0, 0.1]), stance([-0.6, -0.2, 0.5], [0.1, -0.9, 0.3]));
+    let mut transit = Transit::default();
+    transit.pose(&a, 1.0 / 60.0);
+    assert_eq!(switching(&transit, false), 0.0);
+    transit.retarget(&b);
+    transit.pose(&b, 1.0 / 60.0);
+    let left = switching(&transit, false);
+    assert!(left > 0.5 && left == transit.left(), "{left}");
+    assert_eq!(switching(&transit, true), 0.0, "aiming");
+    for _ in 0..240 {
+        transit.pose(&b, 1.0 / 60.0);
+    }
+    assert_eq!(switching(&transit, false), 0.0, "arrived");
+}
+
+#[test]
+fn snapped_while_it_is_lowered_an_arm_is_lowered_afresh_as_on_the_web() {
+    let oracle = oracle();
+    let shape = Shape::of(&model(&oracle, "bust"), 100.0, 50.0);
+    let mut motion = Motion::new(&shape, false, 0.0, false, None, 1.0);
+    let mut t = 0.0;
+    for i in 0..90 {
+        motion.wanted = i < 30;
+        if i == 40 {
+            motion.snap(false);
+        }
+        if i == 55 {
+            motion.snap(true);
+        }
+        if i == 56 {
+            motion.wanted = false;
+        }
+        t += 1.0 / 60.0;
+        motion.step(t);
+        near(motion.progress(), &oracle["snapped"][i], &format!("frame {i}"));
     }
 }

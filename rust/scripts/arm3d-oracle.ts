@@ -53,6 +53,7 @@ for (const [name, model, wave, side, keep, hang, away] of [
   ['bustHung', bust, false, 0, false, true, 0],
   ['bustHeld', bust, false, 0, false, false, 1],
   ['bustWaveAway', bust, true, 0, false, true, -1],
+  ['bustCaught', bust, false, 0, false, false, -1],
 ] as const) {
   const shape = arm3DShape(model, 100, 50)
   const hung = hang ? { rest: { s: shape.rest.s, e: [shape.rest.e[0] + 20, shape.rest.e[1] - 10, 5], w: [shape.rest.w[0] + 30, shape.rest.w[1] - 30, 10] }, upper: 220, fore: 270 } as any : undefined
@@ -61,7 +62,8 @@ for (const [name, model, wave, side, keep, hang, away] of [
   const frames: unknown[] = []
   let t = 0
   for (let i = 0; i < 150; i += 1) {
-    motion.wanted = i < 90
+    // (Caught: let go on its way up, raised again on its way down, let go again.)
+    motion.wanted = name === 'bustCaught' ? i < 12 || (i >= 30 && i < 50) : i < 90
     t += 1 / 60
     motion.step(t)
     const pose = motion.pose(anchor)
@@ -69,6 +71,23 @@ for (const [name, model, wave, side, keep, hang, away] of [
       lifted: poseOf(liftForearm(shape, pose)), over: forearmOver(shape, pose) })
   }
   out[name] = { key0: poseOf(motion.keyPose(0, anchor)), key1: poseOf(motion.keyPose(1, anchor)), hang: motion.hangHand.map(v), frames }
+}
+// Put at hanging or held at once while it is being lowered, then let go again: the lowering starts afresh.
+{
+  const shape = arm3DShape(bust, 100, 50)
+  const motion = new Arm3DMotion(shape, false, 0, false, undefined, 1)
+  const progress: number[] = []
+  let t = 0
+  for (let i = 0; i < 90; i += 1) {
+    motion.wanted = i < 30
+    if (i === 40) motion.snap(false)
+    if (i === 55) motion.snap(true)
+    if (i === 56) motion.wanted = false
+    t += 1 / 60
+    motion.step(t)
+    progress.push(motion.progress)
+  }
+  out.snapped = progress
 }
 const a = arm3DShape(bust, 0, 0)
 out.blend = blendHands(new Arm3DMotion(a, false).keyPose(0, a.rest.s).hand, new Arm3DMotion(a, false).keyPose(1, a.rest.s).hand, 0.37).map(v)

@@ -817,6 +817,15 @@ fn finger(d: &Shape, m: &mut Mesh, h: &[V3], ci: usize, chain: &[usize; 5], r: f
     }
 }
 
+/// `Math.min`, `Math.max`: NaN if either is (Rust's `min`/`max` drop it).
+fn js_min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
+}
+
+fn js_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
+}
+
 /// `arm3DSameFace`: whether two hands show the same face (palm or back) to the viewer, their
 /// knuckle lines turning the same way about the wrist.
 pub(crate) fn same_face(a: &[V3], b: &[V3]) -> bool {
@@ -834,7 +843,7 @@ fn knuckles_across(h: &[V3]) -> [f64; 2] {
     }
     let uu = dot(u, u);
     let bs = [5, 9, 13, 17].map(|j| dot(sub(h[j], h[0]), v) / uu);
-    [bs.iter().copied().fold(f64::INFINITY, f64::min), bs.iter().copied().fold(f64::NEG_INFINITY, f64::max)]
+    [bs.iter().fold(f64::INFINITY, |m, &x| js_min(m, x)), bs.iter().fold(f64::NEG_INFINITY, |m, &x| js_max(m, x))]
 }
 
 /// `narrowedPalm`: the drawn palm narrowed to the knuckles as `h` has them, where they lie closer
@@ -843,7 +852,7 @@ fn knuckles_across(h: &[V3]) -> [f64; 2] {
 fn narrowed_palm(h: &[V3], palm: &[[f64; 2]], drawn: &[V3], amount: f64) -> Vec<[f64; 2]> {
     let [l0, h0] = knuckles_across(drawn);
     let [l1, h1] = knuckles_across(h);
-    let k = (h1 - l1) / (h0 - l0).max(1e-6);
+    let k = (h1 - l1) / js_max(1e-6, h0 - l0);
     // (`!(k < 0.97) || !(amount > 0)`: NaN leaves it as drawn.)
     if k.is_nan() || k >= 0.97 || amount.is_nan() || amount <= 0.0 {
         return palm.to_vec();
@@ -989,7 +998,7 @@ pub(crate) fn palm_ring(h: &[V3], n: V3, outline: &[[f64; 2]], r: f64, between: 
         .map(|&[a, b]| {
             let k = kn_at(b);
             let past = a > k.a;
-            let a2 = if past { k.a + ((a - k.a) * k.keep).max((a - k.a).min(between * 0.9 * r / uu.sqrt())) } else { a };
+            let a2 = if past { k.a + js_max((a - k.a) * k.keep, js_min(a - k.a, between * 0.9 * r / uu.sqrt())) } else { a };
             let b2 = if !past {
                 b
             } else if b > hi.b {

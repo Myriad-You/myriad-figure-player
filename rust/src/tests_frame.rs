@@ -202,17 +202,32 @@ fn a_raised_hand_tips_her_head_toward_it_and_let_go_she_comes_back() {
 }
 
 #[test]
-fn the_core_draws_no_gesture_arms_and_its_hand_numbers_move_nothing() {
-    // (docs/engine-support.json: `gesture-arms`' numbers move nothing; her body's answer to a hand comes with the arm.)
+fn the_core_tips_her_head_toward_a_drawn_gesture_arm_it_shows_and_let_go_she_comes_back() {
+    // (Her drawn gesture arms are in its frames, and her body answers them as the TypeScript player's does; her modelled
+    // arms are not, `gesture-arms`, and nor is its answer to them.)
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
     let (mut raised, mut still) = (FigureCore::read(&with_a_wave(), &atlas).unwrap(), FigureCore::read(&with_a_wave(), &atlas).unwrap());
-    let face = raised.layout().layers.iter().position(|l| l.role == "face").unwrap();
-    let r = raised.layout().layers[face].vertices.clone().unwrap();
+    let layers = &raised.layout().layers;
+    let (face, arm) = (layers.iter().position(|l| l.role == "face").unwrap(), layers.iter().position(|l| l.name == "arm-wave-R").unwrap());
+    let r = layers[face].vertices.clone().unwrap();
+    let apart = |a: &Frame, b: &Frame| a.positions[r.clone()].iter().zip(&b.positions[r.clone()]).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).fold(0.0f32, f32::max);
     assert!(raised.set("handWaveR", 1.0));
+    let mut most = 0.0f32;
+    let mut shown = false;
     for _ in 0..60 {
         let (a, b) = (raised.step(1.0 / 60.0), still.step(1.0 / 60.0));
-        assert_eq!(a.positions[r.clone()], b.positions[r.clone()]);
+        assert!(a.missing.is_empty(), "{:?}", a.missing);
+        shown |= a.draws.iter().any(|d| d.layer == arm && d.opacity > 0.5);
+        most = most.max(apart(&a, &b));
     }
+    assert!(shown, "her arm drawn waving");
+    assert!(most > 1.0, "her face {most} px from where it stands with her hand down");
+    assert!(raised.set("handWaveR", 0.0));
+    let mut last = f32::INFINITY;
+    for _ in 0..360 {
+        last = apart(&raised.step(1.0 / 60.0), &still.step(1.0 / 60.0));
+    }
+    assert!(last < 1e-3, "her face {last} px off six seconds after letting go");
 }
 
 /// Drives `core` as the TypeScript player was driven for `rust/fixtures/frame-oracle.json` and holds every sampled

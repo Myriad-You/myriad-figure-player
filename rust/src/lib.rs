@@ -111,6 +111,7 @@ pub use driver::{Driver, Key};
 pub use envelope::{Outfit, Profile as MotionEnvelope};
 pub use face::{Figure, Stickers, angle_z_for_roll, head_roll};
 pub use frame::FigureCore;
+pub use gesture_carry::GestureCarry;
 pub use hair::Hair;
 pub use hit::Region;
 pub use mesh::{Mesh, Vertex};
@@ -122,7 +123,6 @@ pub use package::{
 };
 pub use posture::Field;
 pub use render::{ATLAS_FORMAT, Renderer};
-pub use gesture_carry::GestureCarry;
 pub use response::{Inertia, PoseResponse, respond};
 pub use shoulder::{Shoulders, Touch};
 pub use stage::{Pose, Stage, StageFrame, Sticker};

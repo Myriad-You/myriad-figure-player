@@ -151,6 +151,20 @@ pub struct Frame {
     pub(crate) switching: f64,
 }
 
+/// Whether the arm takes the picture of the gesture it is going to (`drawn`, its hand as drawn) before it is there:
+/// once the last one's is all gone from it (`near`, and `off`, how far its hand still is that one's), and not while it
+/// still shows the face the last one did and this one does not (the new drawing laid on it would be the wrong way
+/// round, its palm a slab past the fingers).
+pub(crate) fn takes_picture(near: f64, off: impl FnOnce() -> f64, drawn: &[V3], hand: &[V3]) -> bool {
+    near <= 0.004 && off() <= 0.004 && same_face(drawn, hand)
+}
+
+/// `switching`: on its way from one gesture to another, how much of the way is left; 0 at rest in one, and while
+/// aiming (an aimed hand is its drawing grown or shrunk with the reach, its own picture all the way).
+pub(crate) fn switching(transit: &Transit, aiming: bool) -> f64 {
+    if transit.idle() || aiming { 0.0 } else { transit.left() }
+}
+
 /// One gesture of the side (`Gesture`).
 #[derive(Debug, Clone)]
 struct Gesture {
@@ -983,9 +997,7 @@ impl Side {
             }
             Some(worn) => {
                 let w = &self.gestures[worn];
-                // Nor while it still shows the face the last one did and this one does not: the new
-                // drawing laid on it would be the wrong way round.
-                if worn != gi && w.near <= 0.004 && hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0) <= 0.004 && same_face(&self.gestures[gi].bound.drawn_hand, &pose.hand) {
+                if worn != gi && takes_picture(w.near, || hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0), &self.gestures[gi].bound.drawn_hand, &pose.hand) {
                     self.worn = Some(gi);
                 }
             }
@@ -1092,8 +1104,7 @@ impl Side {
         let hand_rest = if self.one_look { smoothstep(0.3, 0.7, stance.hand_rest) } else { stance.hand_rest };
         let held = self.held_mesh(gi, placed);
         let bound = self.gestures[gi].bound.clone();
-        // (Not while aiming: an aimed hand is its drawing grown or shrunk with the reach.)
-        let switching = if self.transit.idle() || self.aiming { 0.0 } else { self.transit.left() };
+        let switching = switching(&self.transit, self.aiming);
         Some((bound, Frame { pose, presence, hand_rest, hanging: stance.hanging, rest_near: self.rest_near, unlined: self.unlined, view: self.canvas, foot, sides, held, rest, also, switching }))
     }
 

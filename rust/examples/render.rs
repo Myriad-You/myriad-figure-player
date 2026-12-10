@@ -46,7 +46,7 @@ fn main() {
         let mut carried = d.clone();
         carry.step(&mut carried, 1.0 / 60.0, stage.raised());
         let mut frame = StageFrame::new(i as f64 / 60.0, 1.0 / 60.0, &carried);
-        // Her torso and posture follow her driver without it, as the TypeScript player's do.
+        // Followed (her torso, her posture) and aimed (her closed eyes) without it, as the TypeScript player's do.
         frame.followed = &d;
         frame.target = &d;
         frame.idle = false;

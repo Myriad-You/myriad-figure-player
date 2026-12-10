@@ -459,6 +459,8 @@ pub struct FigureCore {
     /// How far a blink the host plays lets her eyes open, left and right (1 open): over her eased lids.
     blink: [f32; 2],
     inertia: Inertia,
+    /// Her body's small answer to a hand she raises, of those it draws (`gestureCarry`).
+    carry: crate::gesture_carry::GestureCarry,
 }
 
 /// The driver's switches the stage reads (`docs/driver.json`), each at its rest (on) until set.
@@ -577,6 +579,7 @@ impl FigureCore {
             mouth_revision: None,
             switches: Switches { breathing: true, torso_breath: true, hair_wind: true, talking: true, singing: false, physics: true },
             inertia: Inertia::default(),
+            carry: Default::default(),
         })
     }
 
@@ -663,6 +666,10 @@ impl FigureCore {
             carried[Key::eyeOpenL] = carried[Key::eyeOpenL].min(self.blink[0]);
             carried[Key::eyeOpenR] = carried[Key::eyeOpenR].min(self.blink[1]);
             self.inertia.step(&mut carried, h, self.stage.leans());
+            // Her body's small answer to a raised hand, on top of all the pose's own (`gestureCarry`): to her drawn
+            // gesture arms', which the frame draws; not to her modelled arms', which it does not (`gesture-arms`).
+            // (`carried` is made afresh each substep, so nothing of it need be released.)
+            self.carry.step(&mut carried, h, self.stage.raised_drawn());
             let mut frame = StageFrame::new(self.t, h, &carried);
             // Her posture follows her driver before its weight; her closed eyes, what it is going to.
             frame.followed = &self.current;

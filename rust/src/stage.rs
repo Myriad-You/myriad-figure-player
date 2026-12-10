@@ -379,6 +379,11 @@ impl Stage {
         [0, 1].map(|i| if on[i] { modelled[i] } else { drawn[i] })
     }
 
+    /// What each side (`[L, R]`) whose gestures are drawn (not modelled) shows or is raising now.
+    pub fn raised_drawn(&self) -> [Option<&str>; 2] {
+        self.gestures.raised()
+    }
+
     /// Standing, she leans as her weight shifts (`RigPoseInertia`'s lean).
     pub fn leans(&self) -> bool {
         self.body.as_ref().is_some_and(|b| b.leans())
