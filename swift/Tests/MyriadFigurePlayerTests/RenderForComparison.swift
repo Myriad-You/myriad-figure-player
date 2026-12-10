@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 /// rendersAPackageForComparison`. The package directory holds `manifest.json` and `atlas.png`; the driver is the
 /// TypeScript driver's fields, the rest at rest. She is held still (not idle, not breathing at all, not blinking, not talking) and stepped at
 /// 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA. Without the variable it
-/// does nothing. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
+/// does nothing. `CARRY=0` leaves out her body's answer to a raised gesture arm. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
 /// light atlas made from her package's atlas (`RigFigureLightAtlas.make`). Several frames go one to a line
 /// (`scripts/parity.ts` asks for all of a run's at once); one that cannot be drawn is recorded and the rest are drawn.
 @Test @MainActor func rendersAPackageForComparison() throws {
@@ -48,13 +48,15 @@ import UniformTypeIdentifiers
     driver.phys = ProcessInfo.processInfo.environment["PHYSICS"] != "0"
     var rebound = RigIrisRebound()
     // Her body's answer to a gesture arm she raised, on the driver as given (as `rust/examples/render.rs` does).
+    // CARRY=0: none, to tell her arm's part of a frame from her body's.
     var carry = RigGestureCarry()
+    let carrying = ProcessInfo.processInfo.environment["CARRY"] != "0"
     let frames = max(1, Int((seconds * 60).rounded()))
     var frame: RigSceneMotion.Frame?
     for i in 1...frames {
         let time = Double(i) / 60
         var carried = driver
-        carry.step(&carried, elapsed: 1.0 / 60, raised: scene.raisedGestures)
+        if carrying { carry.step(&carried, elapsed: 1.0 / 60, raised: scene.raisedGestures) }
         let input = RigPhysicalMotion.Input(driver: carried, time: time)
         try scene.step(input, elapsed: 1.0 / 60)
         rebound.step(elapsed: 1.0 / 60, eyeOpen: max(carried.eyeOpenL, carried.eyeOpenR), eyeWide: carried.eyeWide, eyeX: carried.eyeX, eyeY: carried.eyeY, suppressed: false)

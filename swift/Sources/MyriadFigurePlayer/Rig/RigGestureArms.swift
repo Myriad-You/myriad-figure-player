@@ -150,7 +150,8 @@ public struct RigGestureArms: Sendable {
         return positions.enumerated().map { v, p in SIMD2(p.x, Float(Double(p.y) + lift.shift * (lift.weights?[v] ?? 1))) }
     }
 
-    /// (`(1 - x) ** 3` as the reference has it: its `**` is the library's pow.)
+    /// (`(1 - x) ** 3` as the reference has it, as a pow; its engine's pow and this library's may differ in the last
+    /// bit, which the Float vertices then nearly always round away.)
     static func easeOutCubic(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
 
     /// liftWeights: none at the shoulder, all of it `shoulderReach` of the arm's length away. The shoulder is the top of
