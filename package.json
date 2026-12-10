@@ -74,7 +74,8 @@
     "lint": "eslint .",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "record-frames": "tsx scripts/record-frames.ts"
+    "record-frames": "tsx scripts/record-frames.ts",
+    "parity": "tsx scripts/parity.ts"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^9.5.1",
