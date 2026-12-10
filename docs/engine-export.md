@@ -68,7 +68,7 @@ it; a host may remove both.
   none. The bundle writer does not compute or check it.
 - `figure.playbackVersion` and the atlas size are read from the package. The writer checks only what a plugin would
   otherwise trip over later: the manifest is JSON with an `anime25dPlayback` that has layers and a version the player
-  reads (7 or 8, docs/format.md §3), and the atlas is an 8-bit RGBA PNG without interlace whose size is the one the
+  reads (7, 8 or 9, docs/format.md §3), and the atlas is an 8-bit RGBA PNG without interlace whose size is the one the
   manifest's first texture gives, where it gives one.
 - `frames` is `null` when the bundle has no frames; otherwise it names the clips in the index's order.
 - `files` lists every other file with its size and SHA-256, in byte order of the paths (so `LICENSE.txt` comes before

@@ -181,7 +181,11 @@ fn a_package_that_is_not_one_is_refused() {
     assert!(matches!(made(json!({ "anime25dPlayback": { "version": 7 } }), &atlas), Some(ExportError::Manifest(_))));
     // A version is read by its value however written (docs/format.md §3.1); one the player does not read is refused.
     assert_eq!(made(json!({ "anime25dPlayback": { "version": 8.0, "layers": [] } }), &atlas), None);
-    assert!(matches!(made(json!({ "anime25dPlayback": { "version": 9, "layers": [] } }), &atlas), Some(ExportError::Manifest(m)) if m.contains("not one the player reads")));
+    let v9 = serde_json::to_vec(&json!({ "anime25dPlayback": { "version": 9, "layers": [] } })).unwrap();
+    let v9_files = bundle(Package { manifest: &v9, atlas: &atlas }, &Options::default()).unwrap();
+    let v9_index: Value = serde_json::from_slice(&v9_files[0].bytes).unwrap();
+    assert_eq!(v9_index["figure"]["playbackVersion"], 9);
+    assert!(matches!(made(json!({ "anime25dPlayback": { "version": 10, "layers": [] } }), &atlas), Some(ExportError::Manifest(m)) if m.contains("not one the player reads")));
     assert!(matches!(made(json!({ "anime25dPlayback": { "version": 6, "layers": [] } }), &atlas), Some(ExportError::Manifest(_))));
     let playback = json!({ "anime25dPlayback": { "version": 7, "layers": [] } });
     assert!(matches!(made(playback.clone(), b"GIF89a"), Some(ExportError::Atlas(_))));
