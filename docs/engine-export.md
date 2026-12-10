@@ -113,9 +113,9 @@ it; a host may remove both.
   ```
 
   Today: `gesture-arms` (the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
-  `physics-switch` (the `physics` switch: her hair and chest always swing), `glow` (a renderer setting for
-  glasses), `cry-mouth` and `sticker-mouth` (what the web player's driving does to her mouth under `eyeCry` and
-  `silly`). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
+  `glow` (a renderer setting for glasses), `cry-mouth` and `sticker-mouth` (what the web player's driving does to
+  her mouth under `eyeCry` and `silly`), and `pieces` (a version 9 figure split into pieces is drawn as version 8,
+  not as docs/format.md §5.14.5 plays it; a frame names it for such a package). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
   file by its tests; a part comes off the list when the core carries it. The sequence frames (§4) are drawn by the
   TypeScript player and show everything.
 
@@ -274,7 +274,7 @@ use myriad_figure_player::FigureCore;
 let mut core = FigureCore::read(&manifest_bytes, &atlas_bytes)?;
 let layout = core.layout();          // once: atlas, UVs, triangles, layers
 core.set("headYaw", 0.4);            // any number of parameters.json, by name, clamped to its range
-core.set_switch("breathing", true);  // breathing, torsoBreath, hairWind, talking, singing
+core.set_switch("breathing", true);  // breathing, torsoBreath, hairWind, talking, singing, physics
 let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
 ```
 
@@ -285,22 +285,28 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
   its own: `autoBlink`, `idleSway`, `followPointer` and `thinking` are the host's to play, a sway by setting numbers
   and a blink with `set_blink(left, right)`, which is laid over her eased lids as the player lays its own (Godot's
   plugin plays both). `talking` and `singing` only let her breath lift her body, as `torsoBreath` does; her mouth is
-  its numbers.
+  its numbers. `physics` off stops her hair, her chest's volume, her soft parts, her standing body's give and her
+  earrings swinging: they follow her pose and hold where they are, as in the player.
 - `Layout` does not change while the package is the same: the canvas size, the atlas (RGBA, premultiplied, gamma
   space, top row first), each vertex's UV, the triangles, and per layer its name, role, side, vertices and
   triangles (take the vertices a range of triangles uses from its indices: her neck under a collar draws through
   the collar's opening, whose vertices come after every layer's). Her neck's fade into an open top (`NeckFade`),
-  her crying eyes' places and how much of a bust may fade at its lower edge (`bottom_fade`) are there too.
+  her crying eyes' places and how much of a bust may fade at its lower edge (`bottom_fade`) are there too, and the
+  star her jewellery's glints draw (`star`, `star_size` pixels square, premultiplied white).
 - `Frame` is one frame: every vertex where it is drawn (canvas pixels, y down, the body's roll, rise and pitch
   already applied), the mask draws, the draws in order (each a layer's triangles with its opacity, colour multiple,
-  clip, neck fade and why it is there: `Own`, `Behind` her face, her scalp's `Crown` redraw, a `BrowOverHair`), a
-  block of the atlas when the painted mouth was painted anew, and `missing`: the parts of `engineCore` this frame
-  shows and does not carry.
+  clip, neck fade and why it is there: `Own`, `Behind` her face, her scalp's `Crown` redraw, a `BrowOverHair`), her
+  jewellery's glints (`glints`: at most two, each the four corners of a square, the draw it comes right after, a
+  colour multiple and an opacity), a block of the atlas when the painted mouth was painted anew, and `missing`: the
+  parts of `engineCore` this frame shows and does not carry.
 - Drawing a frame: clear four mask channels and draw `masks` into them, each `src + dst·(1 − src)` per channel; then
   draw `draws` in order over a transparent target with premultiplied blending (one, one minus source alpha),
   multiplying the sampled colour by `tint` and then everything by `opacity`, and clipping by the mask as `Clip`
   says: an iris by its eye white's channel, the scalp's redraw by the face's silhouette and its band, a brow shown
-  through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says. A host may fade a bust's
+  through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says. Right after the draw a
+  glint names, draw the star on its square (two triangles, `0, 1, 2` and `2, 1, 3`, the star's corners at its
+  corners, read at its full size with bilinear filtering and no mipmaps), blended and multiplied as a draw is and
+  not clipped; what is drawn after covers it. A host may fade a bust's
   lower edge as `bottom_fade` says (off by default, as the TypeScript player draws the cut). Upload the atlas as it
   is (no sRGB decode) and blend in gamma space, as the player does; sample its mipmaps no coarser than level 1.5
   (its regions are 8 pixels apart). That is what the TypeScript player draws, step by step, but for what
