@@ -173,7 +173,7 @@ extension Arm3D {
                 for (a, b) in edges where (a.y <= yy) != (b.y <= yy) {
                     crossings.append(a.x + (yy - a.y) / (b.y - a.y) * (b.x - a.x))
                 }
-                crossings.sort()
+                crossings.sort(by: totalOrderBefore)
                 for k in stride(from: 0, to: crossings.count, by: 2) {
                     let x0 = crossings[k], x1 = k + 1 < crossings.count ? crossings[k + 1] : crossings[k]
                     let from = asIndex(fmax(x0.rounded(.down), 0)), to = Swift.min(asIndex(fmax(x1.rounded(.up), 0)), w)
@@ -519,10 +519,11 @@ extension Arm3D {
                 for x in 0..<tw {
                     let o = y * tw + x
                     let i0 = 2 * y * from.w + 2 * x, i2 = (2 * y + 1) * from.w + 2 * x
-                    for i in [i0, i0 + 1, i2, i2 + 1] {
+                    func box(_ i: Int) {
                         to.a[o] += from.a[i] / 4
                         for k in 0..<3 { to.c[o * 3 + k] += from.c[i * 3 + k] / 4 }
                     }
+                    box(i0); box(i0 + 1); box(i2); box(i2 + 1)
                 }
             }
             levels.append(to)
@@ -545,20 +546,23 @@ extension Arm3D {
                     let o = y * to.w + x
                     if to.a[o] >= 1 { continue }
                     let fx = (Double(x) - 0.5) / 2
-                    let fx0 = Int(fx.rounded(.down))
+                    let fx0 = asInt(fx.rounded(.down))
                     let x0 = ((fx0 % from.w) + from.w) % from.w
                     let x1 = (x0 + 1) % from.w
                     let tx = Float(fx - fx.rounded(.down))
                     var a: Float = 0
                     var c: (Float, Float, Float) = (0, 0, 0)
-                    let taps: [(Int, Float)] = [(y0 * from.w + x0, (1 - tx) * (1 - ty)), (y0 * from.w + x1, tx * (1 - ty)),
-                                                (y1 * from.w + x0, (1 - tx) * ty), (y1 * from.w + x1, tx * ty)]
-                    for (i, wt) in taps {
+                    // (The four taps unrolled, in Rust's order: no array made for each texel.)
+                    func tap(_ i: Int, _ wt: Float) {
                         a += from.a[i] * wt
                         c.0 += from.c[i * 3] * wt
                         c.1 += from.c[i * 3 + 1] * wt
                         c.2 += from.c[i * 3 + 2] * wt
                     }
+                    tap(y0 * from.w + x0, (1 - tx) * (1 - ty))
+                    tap(y0 * from.w + x1, tx * (1 - ty))
+                    tap(y1 * from.w + x0, (1 - tx) * ty)
+                    tap(y1 * from.w + x1, tx * ty)
                     if a <= 0 { continue }
                     let lack = 1 - to.a[o]
                     to.c[o * 3] += c.0 / a * lack
@@ -671,7 +675,7 @@ extension Arm3D {
         func ringed(_ x: Int, _ y: Int, _ r: Double) -> Bool {
             (0..<8).allSatisfy { k in
                 let a = Double(k) * (Double.pi / 4)
-                return solid(Int(jsRound(Double(x) + cos(a) * r)), Int(jsRound(Double(y) + sin(a) * r)))
+                return solid(asInt(jsRound(Double(x) + cos(a) * r)), asInt(jsRound(Double(y) + sin(a) * r)))
             }
         }
         func luma(_ x: Int, _ y: Int) -> Double {

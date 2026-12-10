@@ -62,6 +62,20 @@ extension Arm3D {
         return x >= 9.2e18 ? Int.max : Int(x)
     }
     /// `Math.min`, `Math.max`: NaN if either is (Rust's `min`/`max`, and Foundation's `fmin`/`fmax`, drop it).
+    /// Rust's `as i64` (and `as isize`): toward zero, NaN 0, saturating.
+    static func asInt(_ x: Double) -> Int {
+        if x.isNaN { return 0 }
+        if x >= 9.2e18 { return Int.max }
+        return x <= -9.2e18 ? Int.min : Int(x)
+    }
+    /// `f64::total_cmp`'s `Less`: IEEE 754's total order, so -0 before +0, and a (positive) NaN after everything.
+    static func totalOrderBefore(_ a: Double, _ b: Double) -> Bool { !b.isTotallyOrdered(belowOrEqualTo: a) }
+    /// The order of `keys` sorted by `total_cmp`, stably (Rust's `sort_by`): ties keep the order they came in.
+    static func stableTotalOrder(_ keys: [Double]) -> [Int] {
+        keys.indices.sorted { i, j in
+            totalOrderBefore(keys[i], keys[j]) || (!totalOrderBefore(keys[j], keys[i]) && i < j)
+        }
+    }
     static func jsMin(_ a: Double, _ b: Double) -> Double { a.isNaN || b.isNaN ? .nan : Swift.min(a, b) }
     static func jsMax(_ a: Double, _ b: Double) -> Double { a.isNaN || b.isNaN ? .nan : Swift.max(a, b) }
     /// `x.powi(4)` as Rust's compiler multiplies it.
@@ -189,12 +203,16 @@ extension Arm3D {
             while let at = stack.popLast() {
                 count += 1
                 let x = at % width
-                let next: [Int?] = [x > 0 ? at - 1 : nil, x < width - 1 ? at + 1 : nil, at >= width ? at - width : nil, at + width]
-                for case let next? in next {
-                    if next >= n || piece[next] >= 0 || pixels[next * 4 + 3] < 255 { continue }
+                // (The four neighbours unrolled: no array made for each pixel popped.)
+                func visit(_ next: Int) {
+                    if next >= n || piece[next] >= 0 || pixels[next * 4 + 3] < 255 { return }
                     piece[next] = id
                     stack.append(next)
                 }
+                if x > 0 { visit(at - 1) }
+                if x < width - 1 { visit(at + 1) }
+                if at >= width { visit(at - width) }
+                visit(at + width)
             }
             sizes.append(count)
         }
@@ -259,7 +277,9 @@ extension Arm3D {
         let l0 = hypot(hung.x, hung.y)
         let now = norm(sub(p.e, p.s))
         let l = hypot(now.x, now.y)
-        guard let short = d.shortSleeve, l0 >= 1e-6 else { return }
+        guard let short = d.shortSleeve else { return }
+        // (As Rust has it: a NaN length goes on.)
+        if l0 < 1e-6 { return }
         let a0 = P2(hung.x / l0, hung.y / l0)
         let a1 = l < 1e-6 ? a0 : P2(now.x / l, now.y / l)
         let along = l / fmax(l0 / len(hung), 1e-6)
@@ -830,10 +850,7 @@ extension Arm3D {
             let bone = norm(sub(h[j + 1], h[j]))
             return Knuckle(a: dot(k, u) / uu, b: dot(k, v) / uu, keep: 1 - smoothstep(0.2, 0.7, abs(dot(bone, n))))
         }
-        // (Rust's sort is stable: ties keep their order.)
-        let kn = unsorted.enumerated().sorted { p, q in
-            p.element.b < q.element.b || (p.element.b == q.element.b && p.offset < q.offset)
-        }.map(\.element)
+        let kn = stableTotalOrder(unsorted.map(\.b)).map { unsorted[$0] }
         func knAt(_ b: Double) -> Knuckle {
             if b <= kn[0].b { return kn[0] }
             for i in 0..<(kn.count - 1) {

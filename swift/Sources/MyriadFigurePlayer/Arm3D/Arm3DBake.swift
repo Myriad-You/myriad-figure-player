@@ -54,9 +54,9 @@ extension Arm3D {
     fileprivate struct Vary { var src: P2, face: Double, v: Double }
 
     /// The two tubes' triangles of a sleeve `m`, for what is drawn of them alone (and baked).
-    static func tubeIndices(_ m: Mesh) -> ArraySlice<UInt32> {
+    static func tubeIndices(_ m: Mesh) -> [UInt32] {
         let from = m.tubes ?? 0
-        return m.idx[from..<Swift.min(from + 2 * (armRings / 2) * armAround * 6, m.idx.count)]
+        return Array(m.idx[from..<Swift.min(from + 2 * (armRings / 2) * armAround * 6, m.idx.count)])
     }
 
     /// `bake`: the sleeve's texture from `passes` (a sleeve `shape`, `px` a trial pixel, on a canvas `view` wide and
@@ -79,7 +79,7 @@ extension Arm3D {
             let vary = (0..<n).map { Vary(src: P2(m.pos[$0 * 3] / view.x, m.pos[$0 * 3 + 1] / view.y), face: m.nrm[$0 * 3 + 2], v: uv[$0].y) }
             // The two tubes only (the elbow's balls and the cuff's end have their own v); or the elbow's pieces by their
             // own.
-            let idx = elbow ? m.idx[(m.elbow ?? m.idx.count)...] : tubeIndices(m)
+            let idx = elbow ? Array(m.idx[(m.elbow ?? m.idx.count)...]) : tubeIndices(m)
             // Under the forearm: the upper sleeve; of the elbow's pieces, what goes on past the elbow.
             let overRows = elbow ? (elbowChartPast.0 - 0.01, 10.0) : (-10.0, 0.5)
             func corner(_ k: Int) -> (P2, Vary) {
@@ -87,7 +87,7 @@ extension Arm3D {
                 // (Rows as the texture holds them: v = 0 the first.)
                 return (P2(uv[i].x * Double(w), uv[i].y * Double(h)), vary[i])
             }
-            for t in stride(from: idx.startIndex, to: idx.endIndex, by: 3) {
+            for t in stride(from: 0, to: idx.count, by: 3) {
                 fill(&out, w, h, corner(t), corner(t + 1), corner(t + 2)) { fragment($0, pass, view, overRows) }
             }
         }

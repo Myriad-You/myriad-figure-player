@@ -548,8 +548,8 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
 @Test func theArmsTexturesAndBakeHoldOnCasesWorkedByHand() throws {
     // Uint8ClampedArray's rounding: half to even, clamped.
     #expect([0.5, 1.5, 2.5, 254.5, -3, 300, .nan].map(Arm3D.clampU8) == [0, 2, 2, 254, 0, 255, 0])
-    // A body texture premultiplied, rounded half up; a sleeve's mip chain each a rounded 2 × 2 box of the last, the odd
-    // column taken again at the edge.
+    // A body texture premultiplied, rounded half up; a sleeve's mip chain each a rounded 2 × 2 box of the last (an odd
+    // last column left out, below).
     let body = Arm3D.Tex.body([255, 128, 1, 128], 1, 1)
     #expect(body.pixels == [128, 64, 1, 128] && body.premultiplied && !body.mip)
     var px = [UInt8](repeating: 0, count: 3 * 2 * 4)
@@ -558,6 +558,9 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     let levels = sleeve.levels()
     #expect(levels.map(\.width) == [3, 1] && levels.map(\.height) == [2, 1] && levels[1].pixels[0] == 31 && sleeve.repeatU)
     #expect(sleeve != Arm3D.Tex.sleeve(px, 3, 2), "each made its own")
+    // A side down to one texel has it taken twice: one wide, two tall, the box is the column's two each twice.
+    let column = Arm3D.Tex.sleeve([10, 0, 0, 0, 21, 0, 0, 0], 1, 2).levels()
+    #expect(column.map(\.width) == [1, 1] && column.map(\.height) == [2, 1] && column[1].pixels == [16, 0, 0, 0])
     // Bilinear, clamped at the edge.
     let source = Arm3D.BakeSource(pixels: [0, 0, 0, 255, 255, 51, 0, 0], width: 2, height: 1)
     #expect(source.sample(0.5, 0.5) == SIMD4(127.5, 25.5, 0, 127.5) / 255 && source.sample(-1, 7) == SIMD4(0, 0, 0, 1))
@@ -567,11 +570,24 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(hard == (0..<16).map { [5, 6, 9, 10].contains($0) ? 1 : 0 })
     let soft = Arm3D.coverage(square, 4, 4, 1, 1)
     #expect(soft[0] > 0 && soft[5] < 1)
+    // Crossings sorted as `total_cmp` sorts them, NaN last: a ring with a corner at NaN pairs its one real crossing
+    // with its NaN, covering nothing, and leaves the square's pair alone.
+    let torn: [[Arm3D.P2]] = [[Arm3D.P2(5, 0), Arm3D.P2(.nan, 2), Arm3D.P2(7, 4)]] + square
+    #expect(Arm3D.coverage(torn, 8, 4, 1, 0) == (0..<32).map { [9, 10, 17, 18].contains($0) ? 1 : 0 })
     // A sleeve baked from one picture all of one colour wears that colour wherever it was written, and round the ring.
     let shape = Arm3D.Shape.of(try model("bust"), x: 100, y: 50)
     let solid = Arm3D.BakeSource(pixels: [UInt8](repeating: 0, count: 4 * 4 * 4).enumerated().map { [200, 100, 50, 255][$0.offset % 4] }, width: 4, height: 4)
     let pass = Arm3D.BakePass(src: solid, rect: SIMD4(0, 0, 1, 1), pose: drawnPose(shape), rest: 0, minFace: -2, maskFrom: 10, vmax: 10, over: nil, inset: 0)
     let baked = Arm3D.bake(shape, px: 1, view: Arm3D.P2(1000, 1500), passes: [pass], elbow: false)
+    // The tubes' triangles counted from 0, past the worn piece's before them in the sleeve.
+    var wornShape = shape
+    wornShape.worn = true
+    wornShape.shortSleeve = 0.3
+    wornShape.restFore = wornShape.restFore ?? 0.9
+    let sleeveMesh = Arm3D.sleeveMesh(wornShape, drawnPose(wornShape), rest: 0, px: 1, near: nil)
+    let tubes = Arm3D.tubeIndices(sleeveMesh), from = try #require(sleeveMesh.tubes)
+    #expect(from == 6 && tubes.startIndex == 0 && tubes.count == 2 * (Arm3D.armRings / 2) * Arm3D.armAround * 6)
+    #expect(tubes == Array(sleeveMesh.idx[from..<from + tubes.count]))
     #expect(baked.width == 1024 && baked.height == 2048 && baked.written > 100_000)
     let colours = Set(stride(from: 0, to: baked.pixels.count, by: 4).map { i in baked.pixels[i..<i + 4].map { Int($0) } })
     #expect(colours == [[200, 100, 50, 255]], "\(colours.prefix(4))")
@@ -616,6 +632,22 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     let (bent, direct) = try #require(found)
     #expect(Arm3D.sleeveMesh(shape, bent, rest: 0, px: 1, near: direct + 2 * Double.pi).twist.map { abs($0 - direct - 2 * Double.pi) < 1e-9 } == true)
     #expect(Arm3D.sleeveMesh(shape, bent, rest: 0, px: 1, near: direct + 4 * Double.pi).twist == direct)
+    // Sorted as `total_cmp` sorts: -0 before +0, NaN last, ties in the order they came; cast as `as i64` casts.
+    #expect(Arm3D.stableTotalOrder([.nan, 2, 0.0, -0.0, 2, -.infinity]) == [5, 3, 2, 1, 4, 0])
+    #expect([2.7, -2.7, .nan, 1e300, -1e300].map(Arm3D.asInt) == [2, -2, 0, Int.max, Int.min])
+    // A worn piece whose hanging arm's length is NaN is still made (Rust's `l0 < 1e-6` is false for NaN), as one with
+    // its length is.
+    var worn = Arm3D.Shape.of(bust, x: 100, y: 50)
+    worn.worn = true
+    worn.shortSleeve = 0.3
+    worn.restFore = worn.restFore ?? 0.9
+    var unmeasured = worn
+    unmeasured.rest.e.x = .nan
+    var stub = worn
+    stub.rest.e = stub.rest.s
+    let wornCount = Arm3D.sleeveMesh(worn, hung, rest: 1, px: 1, near: nil).count
+    #expect(Arm3D.sleeveMesh(unmeasured, hung, rest: 1, px: 1, near: nil).count == wornCount)
+    #expect(Arm3D.sleeveMesh(stub, hung, rest: 1, px: 1, near: nil).count == wornCount - 4, "\(wornCount)")
     // A palm too small for its rim is taken in to 0.3 of the way to its middle, no further.
     let n = Arm3D.norm(Arm3D.cross(hand[5] - hand[0], hand[17] - hand[0]))
     let outline = [Arm3D.P2(0.1, -0.1), Arm3D.P2(0.3, 0), Arm3D.P2(0.1, 0.2), Arm3D.P2(-0.1, 0)]
