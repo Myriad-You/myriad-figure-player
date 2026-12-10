@@ -1136,7 +1136,7 @@ fn her_blinks_keep_the_typescript_clock() {
 
 /// The same package written as version 8 (myriad-figure-player `docs/format.md`): its identity in
 /// `credits`, the axes of its pose corrections renamed.
-fn as_eight(manifest: &[u8]) -> serde_json::Value {
+pub(crate) fn as_eight(manifest: &[u8]) -> serde_json::Value {
     let mut m: serde_json::Value = serde_json::from_slice(manifest).unwrap();
     let p = m["anime25dPlayback"].as_object_mut().unwrap();
     for gone in ["engine", "engineUrl", "license", "copyright"] {

@@ -33,12 +33,6 @@
       "switches": []
     },
     {
-      "name": "physics-switch",
-      "about": "Turning physics off: the core's hair and chest always swing as their physics move them.",
-      "numbers": [],
-      "switches": ["physics"]
-    },
-    {
       "name": "glow",
       "about": "The lift a host gives the whole figure for glasses that add light to the room: a setting of the renderer, not of the pose.",
       "numbers": [],
@@ -53,6 +47,12 @@
     {
       "name": "sticker-mouth",
       "about": "The web player's driving sets her own mouth aside under the silly face (silly); the core keeps it as set.",
+      "numbers": [],
+      "switches": []
+    },
+    {
+      "name": "pieces",
+      "about": "A version 9 figure split into pieces (docs/format.md §5.14.5): the core draws it as version 8, without the worn surface, a piece following its host or its own key, or keeping a piece from being cut again.",
       "numbers": [],
       "switches": []
     }
