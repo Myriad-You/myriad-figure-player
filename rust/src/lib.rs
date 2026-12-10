@@ -46,6 +46,8 @@ pub mod figure;
 pub mod frame;
 #[doc(hidden)]
 pub mod gesture;
+/// Her body's small answer to a raised hand (`gestureCarry.ts`).
+pub mod gesture_carry;
 #[doc(hidden)]
 pub mod glint;
 #[doc(hidden)]
@@ -120,6 +122,7 @@ pub use package::{
 };
 pub use posture::Field;
 pub use render::{ATLAS_FORMAT, Renderer};
+pub use gesture_carry::GestureCarry;
 pub use response::{Inertia, PoseResponse, respond};
 pub use shoulder::{Shoulders, Touch};
 pub use stage::{Pose, Stage, StageFrame, Sticker};

@@ -753,7 +753,8 @@ pub(crate) fn palm_as_modelled(h: &[V3], palm: Option<&[[f64; 2]]>) -> Option<Ve
 }
 
 /// `finger`: one finger as a tube along a smooth curve through its joints, as wide as drawn.
-fn finger(d: &Shape, m: &mut Mesh, h: &[V3], ci: usize, chain: &[usize; 5], r: f64) {
+/// `between` (0–1, how far the hand is between gestures) narrows its root into the palm.
+fn finger(d: &Shape, m: &mut Mesh, h: &[V3], ci: usize, chain: &[usize; 5], r: f64, between: f64) {
     let hid = d.hidden_fingers.contains(&ci);
     let drawn = if hid { 0.0 } else { d.fingers.get(ci).copied().unwrap_or(0.0) };
     let from = if chain[0] == 0 { 1 } else { 0 };
@@ -781,8 +782,10 @@ fn finger(d: &Shape, m: &mut Mesh, h: &[V3], ci: usize, chain: &[usize; 5], r: f
     const SUB: usize = 6;
     let inner = if ci > 0 { 1 } else { 0 };
     if inner == 1 {
-        pts.push(add(h[chain[1]], mul(sub(h[0], h[chain[1]]), 0.15)));
-        radii.push(width(0.0));
+        // Between gestures, deeper and narrowed into the palm: passing edge on, the root's open
+        // end stood past the plate as a square stub.
+        pts.push(add(h[chain[1]], mul(sub(h[0], h[chain[1]]), 0.15 + 0.2 * between)));
+        radii.push(width(0.0) * (1.0 - 0.6 * between));
         vs.push(0.0);
     }
     for i in from..chain.len() - 1 {
@@ -814,16 +817,60 @@ fn finger(d: &Shape, m: &mut Mesh, h: &[V3], ci: usize, chain: &[usize; 5], r: f
     }
 }
 
+/// `arm3DSameFace`: whether two hands show the same face (palm or back) to the viewer, their
+/// knuckle lines turning the same way about the wrist.
+pub(crate) fn same_face(a: &[V3], b: &[V3]) -> bool {
+    let z = |h: &[V3]| (h[5][0] - h[0][0]) * (h[17][1] - h[0][1]) - (h[5][1] - h[0][1]) * (h[17][0] - h[0][0]);
+    z(a) * z(b) > 0.0
+}
+
+/// `knucklesAcross`: the knuckles' extent across the palm (least, most), in the palm's own
+/// measure (as `palm_ring` lays the outline).
+fn knuckles_across(h: &[V3]) -> [f64; 2] {
+    let u = sub(h[9], h[0]);
+    let mut v = mul(norm(cross(norm(cross(u, sub(h[17], h[5]))), u)), len(u));
+    if dot(v, sub(h[17], h[5])) < 0.0 {
+        v = mul(v, -1.0);
+    }
+    let uu = dot(u, u);
+    let bs = [5, 9, 13, 17].map(|j| dot(sub(h[j], h[0]), v) / uu);
+    [bs.iter().copied().fold(f64::INFINITY, f64::min), bs.iter().copied().fold(f64::NEG_INFINITY, f64::max)]
+}
+
+/// `narrowedPalm`: the drawn palm narrowed to the knuckles as `h` has them, where they lie closer
+/// together than on `drawn` (the hand the outline was drawn on): between two gestures a hand
+/// turning from one face to the other draws its knuckle line in to nothing and out again.
+fn narrowed_palm(h: &[V3], palm: &[[f64; 2]], drawn: &[V3], amount: f64) -> Vec<[f64; 2]> {
+    let [l0, h0] = knuckles_across(drawn);
+    let [l1, h1] = knuckles_across(h);
+    let k = (h1 - l1) / (h0 - l0).max(1e-6);
+    // (`!(k < 0.97) || !(amount > 0)`: NaN leaves it as drawn.)
+    if k.is_nan() || k >= 0.97 || amount.is_nan() || amount <= 0.0 {
+        return palm.to_vec();
+    }
+    let c0 = (l0 + h0) / 2.0;
+    let c1 = (l1 + h1) / 2.0;
+    let by = (k / 0.97).sqrt();
+    // Comes on as the knuckles draw in past 0.97 (and as `amount` does).
+    let g = ((0.97 - k) / 0.1).min(1.0) * amount.min(1.0);
+    palm.iter().map(|&[a, b]| [a, b + (c1 + (b - c0) * by - b) * g]).collect()
+}
+
 /// `arm3DHandMesh`: the fingers, and the palm as a thick plate in the drawn palm's shape, set
-/// back a little so a finger is over it wherever the two meet.
-pub(crate) fn hand_mesh(d: &Shape, p: &Pose, palm: Option<&[[f64; 2]]>) -> Mesh {
+/// back a little so a finger is over it wherever the two meet. With `drawn` (the hand the palm was
+/// drawn on and how far between gestures it is, given only between them), the palm narrowed to
+/// the knuckles where they have drawn in, by that much, and the joins between palm and fingers
+/// closed up by as much.
+pub(crate) fn hand_mesh(d: &Shape, p: &Pose, palm: Option<&[[f64; 2]]>, drawn: Option<(&[V3], f64)>) -> Mesh {
     let mut m = Mesh { along: Some(Vec::new()), tip: Some(Vec::new()), part: Some(Vec::new()), face: Some(Vec::new()), ..Mesh::default() };
     let h = &p.hand;
     let size = len(sub(h[9], h[0]));
     let r = size * 0.085;
+    let between = drawn.map_or(0.0, |(_, amount)| amount.clamp(0.0, 1.0));
     for (ci, chain) in HAND_CHAINS.iter().enumerate() {
-        finger(d, &mut m, h, ci, chain, r);
+        finger(d, &mut m, h, ci, chain, r, between);
     }
+    let thick = 1.0 + 0.6 * between;
     let n = norm(cross(sub(h[5], h[0]), sub(h[17], h[0])));
     let mut across = norm(cross(n, sub(h[9], h[0])));
     if dot(across, sub(h[1], h[0])) < 0.0 {
@@ -831,7 +878,10 @@ pub(crate) fn hand_mesh(d: &Shape, p: &Pose, palm: Option<&[[f64; 2]]>) -> Mesh 
     }
     let heel = (size * WRIST - r * 0.82).max(0.0);
     let (ring, rims) = match palm.filter(|p| p.len() >= 6) {
-        Some(palm) => palm_ring(h, n, palm, r),
+        Some(palm) => match drawn {
+            Some((drawn, amount)) => palm_ring(h, n, &narrowed_palm(h, palm, drawn, amount), r, between),
+            None => palm_ring(h, n, palm, r, between),
+        },
         None => {
             let ring: Vec<V3> = std::iter::once(add(h[0], mul(across, heel))).chain([1, 5, 9, 13, 17].iter().map(|&i| h[i])).chain(std::iter::once(sub(h[0], mul(across, heel)))).collect();
             let rims = vec![r * 0.82; ring.len()];
@@ -842,7 +892,8 @@ pub(crate) fn hand_mesh(d: &Shape, p: &Pose, palm: Option<&[[f64; 2]]>) -> Mesh 
     let palm_from = m.count();
     for sgn in [1.0, -1.0] {
         let b = m.count();
-        let off = mul(n, sgn * r * 0.8);
+        // Between gestures thicker, nearer the fingers' roots.
+        let off = mul(n, sgn * r * 0.8 * thick);
         m.push(add(c, off), mul(n, sgn), 0.0, 0.0);
         for q in &ring {
             m.push(add(*q, off), norm(add(mul(n, sgn), mul(norm(sub(*q, c)), 0.6))), 0.0, 0.0);
@@ -860,9 +911,9 @@ pub(crate) fn hand_mesh(d: &Shape, p: &Pose, palm: Option<&[[f64; 2]]>) -> Mesh 
             }
         }
     }
-    // The palm's edge, joining the two plates.
+    // The palm's edge, joining the two plates: as much thicker as they are apart.
     let closed: Vec<V3> = ring.iter().copied().chain(std::iter::once(ring[0])).collect();
-    let closed_rims: Vec<f64> = rims.iter().copied().chain(std::iter::once(rims[0])).collect();
+    let closed_rims: Vec<f64> = rims.iter().copied().chain(std::iter::once(rims[0])).map(|x| x * thick).collect();
     tube(&mut m, &closed, &closed_rims, &vec![0.0; ring.len() + 1], 12, false, None);
     while m.part.as_ref().unwrap().len() < m.count() {
         m.part.as_mut().unwrap().push(5.0);
@@ -877,7 +928,8 @@ pub(crate) fn hand_mesh(d: &Shape, p: &Pose, palm: Option<&[[f64; 2]]>) -> Mesh 
 }
 
 /// `palmRing`: the drawn palm's outline in the palm's plane, taken in by the rim's thickness.
-fn palm_ring(h: &[V3], n: V3, outline: &[[f64; 2]], r: f64) -> (Vec<V3>, Vec<f64>) {
+/// `between` (0–1, between gestures) keeps a little past the knuckle line whatever the fingers do.
+pub(crate) fn palm_ring(h: &[V3], n: V3, outline: &[[f64; 2]], r: f64, between: f64) -> (Vec<V3>, Vec<f64>) {
     let u = sub(h[9], h[0]);
     let mut v = mul(norm(cross(norm(cross(u, sub(h[17], h[5]))), u)), len(u));
     if dot(v, sub(h[17], h[5])) < 0.0 {
@@ -937,7 +989,7 @@ fn palm_ring(h: &[V3], n: V3, outline: &[[f64; 2]], r: f64) -> (Vec<V3>, Vec<f64
         .map(|&[a, b]| {
             let k = kn_at(b);
             let past = a > k.a;
-            let a2 = if past { k.a + (a - k.a) * k.keep } else { a };
+            let a2 = if past { k.a + ((a - k.a) * k.keep).max((a - k.a).min(between * 0.9 * r / uu.sqrt())) } else { a };
             let b2 = if !past {
                 b
             } else if b > hi.b {

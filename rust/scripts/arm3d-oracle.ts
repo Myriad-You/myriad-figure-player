@@ -1,7 +1,6 @@
 // Reference values from the TypeScript player's own runtime for the Rust port of the modelled
-// gesture arm (`rust/src/arm3d`). `rust/fixtures/arm3d-oracle.json` was recorded with myriad-figure at
-// 75339b5; this repository's runtime has since dropped `Arm3DClothSim.off`, so as written the script no
-// longer runs here. It was run from the repository root as:
+// gesture arm (`rust/src/arm3d`) and her body's answer to it (`rust/src/gesture_carry.rs`), recorded with
+// this repository's runtime, from its root:
 // `cp rust/scripts/arm3d-oracle.ts src/ && pnpm exec tsx src/arm3d-oracle.ts > rust/fixtures/arm3d-oracle.json; rm src/arm3d-oracle.ts`.
 import type { Anime25DArmModel } from './anime25drig/types'
 import { Arm3DMotion, arm3DShape, blendHands, forearmOver, liftForearm } from './anime25drig/arm3dMotion'
@@ -11,9 +10,17 @@ import { arm3DOneSleeve } from './anime25drig/arm3dSleeveFit'
 import { draped, swung } from './anime25drig/arm3dSwing'
 import { Arm3DClothSim, arm3DClothMesh, arm3DClothOver, arm3DClothPin, cutArm3DCloth } from './anime25drig/arm3dCloth'
 import { arm3DCutSides, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './anime25drig/arm3dPrepare'
-import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './anime25drig/arm3dMesh'
+import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './anime25drig/arm3dMesh'
+import { IDENTITY_DRIVER } from './anime25drig/driver'
+import { Anime25DGestureCarry } from './anime25drig/gestureCarry'
 
 const out: Record<string, unknown> = {}
+// How far the cloth is from `to` at most (`Arm3DClothSim.off`, since dropped from the runtime).
+const clothOff = (s: any, to: Float32Array) => {
+  let m = 0
+  for (let i = 0; i < s.pin.length; i += 1) m = Math.max(m, Math.hypot(s.x[i * 3] - to[i * 3], s.x[i * 3 + 1] - to[i * 3 + 1], s.x[i * 3 + 2] - to[i * 3 + 2]))
+  return m
+}
 
 // The arm test suite's left arm (arm3d.test.ts): hanging from (420, 620), raised beside the head; its layer at (100, 50).
 const hand: Array<[number, number]> = [[200, 420]]
@@ -38,15 +45,18 @@ const figure: Anime25DArmModel = {
 out.models = { bust, figure }
 const v = (p: number[]) => p.map((x) => +x)
 const poseOf = (p: { s: number[]; e: number[]; w: number[]; hand: number[][] }) => ({ s: v(p.s), e: v(p.e), w: v(p.w), hand: p.hand.map(v) })
-for (const [name, model, wave, side, keep, hang] of [
-  ['bustWave', bust, true, 0, false, false],
-  ['figureChin', figure, false, -1, false, false],
-  ['figureKept', figure, true, 1, true, false],
-  ['bustHung', bust, false, 0, false, true],
+// (A bust's arms pass in across her body by `away`: the left's to the picture's right, the right's to its left.)
+for (const [name, model, wave, side, keep, hang, away] of [
+  ['bustWave', bust, true, 0, false, false, 0],
+  ['figureChin', figure, false, -1, false, false, -1],
+  ['figureKept', figure, true, 1, true, false, 1],
+  ['bustHung', bust, false, 0, false, true, 0],
+  ['bustHeld', bust, false, 0, false, false, 1],
+  ['bustWaveAway', bust, true, 0, false, true, -1],
 ] as const) {
   const shape = arm3DShape(model, 100, 50)
   const hung = hang ? { rest: { s: shape.rest.s, e: [shape.rest.e[0] + 20, shape.rest.e[1] - 10, 5], w: [shape.rest.w[0] + 30, shape.rest.w[1] - 30, 10] }, upper: 220, fore: 270 } as any : undefined
-  const motion = new Arm3DMotion(shape, wave, side, keep, hung)
+  const motion = new Arm3DMotion(shape, wave, side, keep, hung, away)
   const anchor = shape.rest.s
   const frames: unknown[] = []
   let t = 0
@@ -55,7 +65,7 @@ for (const [name, model, wave, side, keep, hang] of [
     t += 1 / 60
     motion.step(t)
     const pose = motion.pose(anchor)
-    if (i % 5 === 4) frames.push({ pose: poseOf(pose), progress: motion.progress, handRest: motion.handRest, handTurned: motion.handTurned, hanging: motion.hanging, lowering: motion.lowering, resting: motion.resting, upper: motion.upper,
+    if (i % 5 === 4) frames.push({ pose: poseOf(pose), progress: motion.progress, handRest: motion.handRest, handTurned: motion.handTurned, hanging: motion.hanging, resting: motion.resting, upper: motion.upper,
       lifted: poseOf(liftForearm(shape, pose)), over: forearmOver(shape, pose) })
   }
   out[name] = { key0: poseOf(motion.keyPose(0, anchor)), key1: poseOf(motion.keyPose(1, anchor)), hang: motion.hangHand.map(v), frames }
@@ -121,6 +131,12 @@ const kinds = {
 }
 out.meshModels = kinds
 const meshes: Record<string, unknown> = {}
+// A hand's knuckles drawn in toward its middle finger's, as a hand turning from palm to back draws them.
+const squeezed = (hand: Array<[number, number, number]>) => {
+  const h = hand.map((q) => [...q] as [number, number, number])
+  for (const j of [5, 13, 17]) for (let k = 0; k < 4; k += 1) h[j + k] = h[j + k].map((c, x) => c + (h[9 + k][x] - c) * 0.6) as [number, number, number]
+  return h
+}
 for (const [name, model] of Object.entries(kinds)) {
   const shape = arm3DShape(model as any, 100, 50)
   if (name === 'worn') (shape as any).worn = true
@@ -133,10 +149,33 @@ for (const [name, model] of Object.entries(kinds)) {
     wrist: [1, 0].map((rest) => summary(arm3DWristMesh(shape, pose, rest))),
     hand: summary(arm3DHandMesh(shape, pose, arm3DPalmAsModelled(pose.hand, (model as any).palmOutline))),
     palm: arm3DPalmAsModelled(pose.hand, (model as any).palmOutline),
+    // Between gestures, the palm drawn on the raised hand: part and all of the way, and on a hand whose knuckles drew in.
+    between: [0.4, 1].map((amount) => summary(arm3DHandMesh(shape, pose, arm3DPalmAsModelled(poses[1].hand, (model as any).palmOutline), poses[1].hand, amount))),
+    squeezed: summary(arm3DHandMesh(shape, { ...pose, hand: squeezed(pose.hand) }, arm3DPalmAsModelled(poses[1].hand, (model as any).palmOutline), poses[1].hand, 0.7)),
   }))
   meshes[name + 'Cap'] = arm3DCapReach(shape)
 }
 out.meshes = meshes
+// Which hands show the same face: one, it mirrored, it squeezed, it turned over.
+{
+  const sh = arm3DShape(bust, 100, 50)
+  const h = new Arm3DMotion(sh, false).keyPose(1, sh.rest.s).hand
+  const hands = [h, h.map((q) => [2 * h[0][0] - q[0], q[1], q[2]]), squeezed(h as any), h.map((q) => [q[0], 2 * h[0][1] - q[1], -q[2]])] as Array<Array<[number, number, number]>>
+  out.sameFace = hands.map((a) => hands.map((b) => arm3DSameFace(a, b)))
+}
+// Her body's answer to raised hands: a right wave, then a left chin rest too, then both let go; steps of uneven length.
+{
+  const carry = new Anime25DGestureCarry()
+  const pose = { ...IDENTITY_DRIVER, headRoll: 0.1, headPitch: -0.05, bodyLean: 0.2 }
+  const frames: unknown[] = []
+  for (let i = 0; i < 150; i += 1) {
+    const raised = { L: i >= 40 && i < 80 ? 'chin' : null, R: i < 60 ? 'wave' : i < 70 ? 'point' : null }
+    carry.release(pose)
+    carry.step(pose, i % 3 === 0 ? 1 / 30 : 1 / 60, raised)
+    frames.push([pose.headRoll, pose.headPitch, pose.bodyLean])
+  }
+  out.carry = { from: [0.1, -0.05, 0.2], frames }
+}
 // Pixels kept whole, a shoulder bare or worn.
 const w = 40
 const pixels = new Uint8ClampedArray(w * w * 4)
@@ -223,7 +262,7 @@ for (let i = 0; i < 60; i += 1) {
   const to = new Float32Array(restCloth)
   for (let k = 0; k < n; k += 1) if (pins[k] >= 1) { to[k * 3] += 3 * lift; to[k * 3 + 1] -= 2 * lift }
   sim.step(to, [{ a: [60, 30, 0], b: elbow, r: 14, worn: true }, { a: elbow, b: [elbow[0] + 50 * lift, elbow[1] + 60, 0], r: 11 }], lift, i === 30 ? 0.05 : 1 / 60)
-  if (i % 6 === 5) clothFrames.push({ x: Array.from(sim.x), off: sim.off(restCloth) })
+  if (i % 6 === 5) clothFrames.push({ x: Array.from(sim.x), off: clothOff(sim, restCloth) })
 }
 sim.settle(restCloth, 0.5)
 out.cloth = { frames: clothFrames, settled: Array.from(sim.x) }

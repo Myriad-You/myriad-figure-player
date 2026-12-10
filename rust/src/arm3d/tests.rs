@@ -1,5 +1,5 @@
-//! The modelled gesture arm against `myriad-figure`'s own runtime on the same inputs
-//! (`rust/scripts/arm3d-oracle.ts`, run at figure `75339b5`; `fixtures/arm3d-oracle.json`).
+//! The modelled gesture arm, and her body's answer to it, against the TypeScript player's own runtime on the same
+//! inputs (`rust/scripts/arm3d-oracle.ts`; `fixtures/arm3d-oracle.json`).
 
 use serde_json::Value;
 
@@ -55,11 +55,13 @@ pub(super) fn model(oracle: &Value, name: &str) -> ArmModel {
 #[test]
 fn the_arm_rises_holds_and_comes_down_as_the_webs() {
     let oracle = oracle();
-    for (name, model_name, wave, side, keep, hang) in [
-        ("bustWave", "bust", true, 0.0, false, false),
-        ("figureChin", "figure", false, -1.0, false, false),
-        ("figureKept", "figure", true, 1.0, true, false),
-        ("bustHung", "bust", false, 0.0, false, true),
+    for (name, model_name, wave, side, keep, hang, away) in [
+        ("bustWave", "bust", true, 0.0, false, false, 0.0),
+        ("figureChin", "figure", false, -1.0, false, false, -1.0),
+        ("figureKept", "figure", true, 1.0, true, false, 1.0),
+        ("bustHung", "bust", false, 0.0, false, true, 0.0),
+        ("bustHeld", "bust", false, 0.0, false, false, 1.0),
+        ("bustWaveAway", "bust", true, 0.0, false, true, -1.0),
     ] {
         let shape = Shape::of(&model(&oracle, model_name), 100.0, 50.0);
         let hung = hang.then(|| Hang {
@@ -67,7 +69,7 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
             upper: 220.0,
             fore: 270.0,
         });
-        let mut motion = Motion::new(&shape, wave, side, keep, hung);
+        let mut motion = Motion::new(&shape, wave, side, keep, hung, away);
         let anchor = shape.rest.s;
         let expected = &oracle[name];
         near_pose(&motion.key_pose(0, anchor), &expected["key0"], &format!("{name} key 0"));
@@ -90,7 +92,6 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
             near(motion.hand_rest(), &f["handRest"], &format!("{what} hand rest"));
             near(motion.hand_turned(), &f["handTurned"], &format!("{what} hand turned"));
             near(motion.hanging(), &f["hanging"], &format!("{what} hanging"));
-            near(motion.lowering(), &f["lowering"], &format!("{what} lowering"));
             near(motion.upper(), &f["upper"], &format!("{what} upper"));
             assert_eq!(motion.resting(), f["resting"] == true, "{what} resting");
             near_pose(&lift_forearm(&shape, &pose), &f["lifted"], &format!("{what} lifted"));
@@ -106,7 +107,7 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         }
     }
     let a = Shape::of(&model(&oracle, "bust"), 0.0, 0.0);
-    let (rest, raised) = (Motion::new(&a, false, 0.0, false, None).key_pose(0, a.rest.s), Motion::new(&a, false, 0.0, false, None).key_pose(1, a.rest.s));
+    let (rest, raised) = (Motion::new(&a, false, 0.0, false, None, 0.0).key_pose(0, a.rest.s), Motion::new(&a, false, 0.0, false, None, 0.0).key_pose(1, a.rest.s));
     for (j, p) in blend_hands(&rest.hand, &raised.hand, 0.37).iter().enumerate() {
         near3(*p, &oracle["blend"][j], &format!("blend {j}"));
     }
@@ -130,7 +131,7 @@ fn a_hand_is_aimed_carried_and_taken_between_stances_as_on_the_web() {
         }
     }
     let a = Shape::of(&model(&oracle, "bust"), 0.0, 0.0);
-    let hand: Vec<V3> = Motion::new(&a, false, 0.0, false, None).key_pose(1, a.rest.s).hand.iter().map(|q| [q[0] - 300.0, q[1] - 470.0, q[2]]).collect();
+    let hand: Vec<V3> = Motion::new(&a, false, 0.0, false, None, 0.0).key_pose(1, a.rest.s).hand.iter().map(|q| [q[0] - 300.0, q[1] - 470.0, q[2]]).collect();
     let cases = [([0.2, -0.9, 0.1], [0.7, 0.1, 0.3], 0.4, 0.0), ([0.2, -0.9, 0.1], [-0.3, 0.8, -0.2], -0.3, 5.9), ([0.0, 0.0, 1.0], [0.0, 0.0, 1.0], 0.2, 0.3)];
     for (k, (drawn, df, depth, turned)) in cases.into_iter().enumerate() {
         let (h, t) = aim_hand(&hand, drawn, df, depth, turned);
@@ -259,7 +260,7 @@ fn one_look_wears_and_swings_are_the_webs() {
         }
     }
     let a = Shape::of(&bust, 0.0, 0.0);
-    let posed = Motion::new(&a, false, 0.0, false, None).key_pose(1, a.rest.s);
+    let posed = Motion::new(&a, false, 0.0, false, None, 0.0).key_pose(1, a.rest.s);
     near_pose(&swung(&posed, 0.2, -0.4, 0.3), &oracle["swung"], "swung");
     near_pose(&draped(&posed, 0.1, -0.25), &oracle["draped"], "draped");
 }
@@ -308,7 +309,7 @@ fn every_kind_of_arm_is_meshed_as_on_the_web() {
         let model = ArmModel::read(&oracle["meshModels"][name]).unwrap_or_else(|| panic!("{name} reads"));
         let mut shape = Shape::of(&model, 100.0, 50.0);
         shape.worn = name == "worn";
-        let mut motion = Motion::new(&shape, false, if shape.rest_fore.is_none() { 0.0 } else { -1.0 }, false, None);
+        let mut motion = { let out = if shape.rest_fore.is_none() { 0.0 } else { -1.0 }; Motion::new(&shape, false, out, false, None, out) };
         let mut poses = vec![motion.key_pose(0, shape.rest.s), motion.key_pose(1, shape.rest.s)];
         for i in 0..40 {
             motion.wanted = true;
@@ -334,7 +335,15 @@ fn every_kind_of_arm_is_meshed_as_on_the_web() {
                     }
                 }
             }
-            same_mesh(&hand_mesh(&shape, pose, palm.as_deref()), &e["hand"], &format!("{name} pose {k} hand"));
+            same_mesh(&hand_mesh(&shape, pose, palm.as_deref(), None), &e["hand"], &format!("{name} pose {k} hand"));
+            // Between gestures, the palm drawn on the raised hand.
+            let raised = &poses[1].hand;
+            let drawn_palm = palm_as_modelled(raised, model.palm_outline.as_deref());
+            for (j, amount) in [0.4, 1.0].into_iter().enumerate() {
+                same_mesh(&hand_mesh(&shape, pose, drawn_palm.as_deref(), Some((raised, amount))), &e["between"][j], &format!("{name} pose {k} hand {amount} between"));
+            }
+            let squeezed = Pose { hand: squeezed(&pose.hand), ..pose.clone() };
+            same_mesh(&hand_mesh(&shape, &squeezed, drawn_palm.as_deref(), Some((raised, 0.7))), &e["squeezed"], &format!("{name} pose {k} hand squeezed"));
         }
     }
     let w = 40;
@@ -431,7 +440,7 @@ fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
         let expected: Vec<(usize, usize)> = oracle["cutSides"][k].as_array().unwrap().iter().map(|p| (p[0].as_u64().unwrap() as usize, p[1].as_u64().unwrap() as usize)).collect();
         assert_eq!(side, &expected, "cut side {k}");
     }
-    let m = hand_mesh(&sh, &Motion::new(&sh, false, 0.0, false, None).key_pose(1, sh.rest.s), None);
+    let m = hand_mesh(&sh, &Motion::new(&sh, false, 0.0, false, None, 0.0).key_pose(1, sh.rest.s), None, None);
     let (uv, wt) = project(&m, &|x, y| [x / 300.0, y / 500.0]);
     for (k, v) in uv.iter().step_by(37).enumerate() {
         assert!((*v as f64 - oracle["project"]["uv"][k].as_f64().unwrap()).abs() < 1e-6, "project uv {k}");
@@ -513,5 +522,53 @@ fn a_cape_on_the_upper_arm_is_cut_meshed_and_moved_as_on_the_web() {
     sim.settle(&rest, 0.5);
     for (a, b) in sim.x.iter().zip(list(&oracle["cloth"]["settled"])) {
         assert!((*a as f64 - b).abs() <= 1e-4 * (1.0 + b.abs()), "settled {a} against {b}");
+    }
+}
+
+/// A hand's knuckles drawn in toward its middle finger's, as a hand turning from palm to back draws them.
+fn squeezed(hand: &[V3]) -> Vec<V3> {
+    let mut h = hand.to_vec();
+    for j in [5, 13, 17] {
+        for k in 0..4 {
+            h[j + k] = [0, 1, 2].map(|x| h[j + k][x] + (h[9 + k][x] - h[j + k][x]) * 0.6);
+        }
+    }
+    h
+}
+
+#[test]
+fn hands_show_the_same_face_as_on_the_web() {
+    let oracle = oracle();
+    let sh = Shape::of(&model(&oracle, "bust"), 100.0, 50.0);
+    let h = Motion::new(&sh, false, 0.0, false, None, 0.0).key_pose(1, sh.rest.s).hand;
+    let hands = [h.clone(), h.iter().map(|q| [2.0 * h[0][0] - q[0], q[1], q[2]]).collect(), squeezed(&h), h.iter().map(|q| [q[0], 2.0 * h[0][1] - q[1], -q[2]]).collect()];
+    for (i, a) in hands.iter().enumerate() {
+        for (j, b) in hands.iter().enumerate() {
+            assert_eq!(super::mesh::same_face(a, b), oracle["sameFace"][i][j] == true, "hands {i} and {j}");
+        }
+    }
+}
+
+#[test]
+fn her_body_answers_raised_hands_as_on_the_web() {
+    use crate::driver::{Driver, Key};
+    let oracle = oracle();
+    let e = &oracle["carry"];
+    let mut carry = crate::gesture_carry::GestureCarry::default();
+    let mut pose = Driver::default();
+    let keys = [Key::angleZ, Key::angleY, Key::body];
+    for (k, key) in keys.iter().enumerate() {
+        pose[*key] = e["from"][k].as_f64().unwrap() as f32;
+    }
+    for i in 0..150 {
+        let left = (40..80).contains(&i).then_some("chin");
+        let right = if i < 60 { Some("wave") } else if i < 70 { Some("point") } else { None };
+        carry.release(&mut pose);
+        carry.step(&mut pose, if i % 3 == 0 { 1.0 / 30.0 } else { 1.0 / 60.0 }, [left, right]);
+        for (k, key) in keys.iter().enumerate() {
+            // (Her driver's numbers are f32: as near as that holds them.)
+            let want = e["frames"][i][k].as_f64().unwrap();
+            assert!((pose[*key] as f64 - want).abs() <= 1e-6, "frame {i} key {k}: {} against {want}", pose[*key]);
+        }
     }
 }

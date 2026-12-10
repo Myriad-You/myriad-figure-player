@@ -139,6 +139,82 @@ fn the_core_plays_a_version_9_package_split_into_pieces_as_section_5_14_5_says()
     assert!(worn[0].positions[shirt.clone()] != worn[29].positions[shirt], "her top turns with her");
 }
 
+/// The test figure's manifest with a drawn gesture arm, a wave on her right (drawn with her nose's pixels).
+fn with_a_wave() -> Vec<u8> {
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let mut arm = layers.iter().find(|l| l["name"] == "nose").unwrap().clone();
+    for (k, v) in [
+        ("name", serde_json::json!("arm-wave-R")),
+        ("role", serde_json::json!("arm-variant")),
+        ("side", serde_json::json!("R")),
+        ("fade", serde_json::json!("armVariant")),
+        ("armVariant", serde_json::json!({"gesture": "wave"})),
+        ("z", serde_json::json!(30.0)),
+    ] {
+        arm[k] = v;
+    }
+    layers.push(arm);
+    serde_json::to_vec(&m).unwrap()
+}
+
+/// Her face's vertices where they are drawn, from her stage stepped `frames` times with `d`, her body answering a hand
+/// she raises (`GestureCarry`) as a host that draws her arms adds it; and what she has raised then.
+fn face_with_a_wave(stage: &mut crate::Stage, carry: &mut crate::GestureCarry, rig: &crate::Rig, mesh: &crate::Mesh, d: &crate::Driver, t: &mut f64, frames: usize) -> (Vec<[f32; 2]>, [Option<String>; 2]) {
+    let mut pose = None;
+    for _ in 0..frames {
+        *t += 1.0 / 60.0;
+        let mut carried = d.clone();
+        carry.step(&mut carried, 1.0 / 60.0, stage.raised());
+        let mut frame = crate::StageFrame::new(*t, 1.0 / 60.0, &carried);
+        frame.followed = d;
+        frame.target = d;
+        pose = Some(stage.step(&rig.playback, mesh, &frame));
+    }
+    let pose = pose.unwrap();
+    let face = rig.playback.layers.iter().position(|l| l.role == "face").unwrap();
+    let r = mesh.ranges[face].clone().unwrap();
+    (stage.positions()[r].iter().map(|&p| body_point(&pose, p)).collect(), stage.raised().map(|g| g.map(str::to_owned)))
+}
+
+#[test]
+fn a_raised_hand_tips_her_head_toward_it_and_let_go_she_comes_back() {
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let rig = crate::Rig::read(&with_a_wave(), &atlas).unwrap();
+    let mesh = crate::Mesh::build(&rig.playback).unwrap();
+    let (mut raised, mut still) = (crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas)), crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas)));
+    let (mut carry, mut calm) = (crate::GestureCarry::default(), crate::GestureCarry::default());
+    let (mut up, rest) = (crate::Driver::default(), crate::Driver::default());
+    up[crate::driver::Key::handWaveR] = 1.0;
+    let (mut t, mut u) = (0.0, 0.0);
+    let apart = |a: &[[f32; 2]], b: &[[f32; 2]]| a.iter().zip(b).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).fold(0.0f32, f32::max);
+    let (face, shown) = face_with_a_wave(&mut raised, &mut carry, &rig, &mesh, &up, &mut t, 60);
+    let (calm_face, none) = face_with_a_wave(&mut still, &mut calm, &rig, &mesh, &rest, &mut u, 60);
+    assert_eq!(shown, [None, Some("wave".to_owned())]);
+    assert_eq!(none, [None, None]);
+    // (Nothing else of a drawn gesture moves her face.)
+    let most = apart(&face, &calm_face);
+    assert!(most > 1.0, "her face {most} px from where it stands with her hand down");
+    let (face, _) = face_with_a_wave(&mut raised, &mut carry, &rig, &mesh, &rest, &mut t, 360);
+    let (calm_face, _) = face_with_a_wave(&mut still, &mut calm, &rig, &mesh, &rest, &mut u, 360);
+    let last = apart(&face, &calm_face);
+    assert!(last < 1e-3, "her face {last} px off six seconds after letting go");
+}
+
+#[test]
+fn the_core_draws_no_gesture_arms_and_its_hand_numbers_move_nothing() {
+    // (docs/engine-support.json: `gesture-arms`' numbers move nothing; her body's answer to a hand comes with the arm.)
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let (mut raised, mut still) = (FigureCore::read(&with_a_wave(), &atlas).unwrap(), FigureCore::read(&with_a_wave(), &atlas).unwrap());
+    let face = raised.layout().layers.iter().position(|l| l.role == "face").unwrap();
+    let r = raised.layout().layers[face].vertices.clone().unwrap();
+    assert!(raised.set("handWaveR", 1.0));
+    for _ in 0..60 {
+        let (a, b) = (raised.step(1.0 / 60.0), still.step(1.0 / 60.0));
+        assert_eq!(a.positions[r.clone()], b.positions[r.clone()]);
+    }
+}
+
 /// Drives `core` as the TypeScript player was driven for `rust/fixtures/frame-oracle.json` and holds every sampled
 /// frame to what it drew.
 fn match_the_typescript_player(mut core: FigureCore) {
