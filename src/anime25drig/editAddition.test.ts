@@ -2,8 +2,9 @@ import type { Anime25DEditAddition } from './editPreview'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { Anime25DStage } from './stage'
 import type { GlLedger } from './stage.test-support'
-import type { Anime25DPlaybackLayer } from './types'
+import type { Anime25DPlaybackDocument, Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { FigurePlayer } from '../player'
 import { fakePage } from './atlasReads.test-support'
@@ -15,10 +16,10 @@ function clip(name: string, extra: Partial<Anime25DEditAddition> = {}, size = 4)
   return { name, image: { width: size, height: size, pixels: new Uint8ClampedArray(size * size * 4).fill(255) }, x: 40, y: 30, mount: 'face', above: 'face', ...extra }
 }
 
-async function stage() {
+async function stage(playback: Anime25DPlaybackDocument = conformancePackage()) {
   const restore = installStagePage(fakePage({ width: 200, height: 240 }))
   const ledger: GlLedger = { live: {}, draws: 0 }
-  const player = new FigurePlayer(fakeCanvas(ledger), conformancePackage(), undefined, () => 0.5)
+  const player = new FigurePlayer(fakeCanvas(ledger), playback, undefined, () => 0.5)
   await player.loadAtlas('atlas.png')
   player.resize(300, 400, 1)
   player.tick(1 / 60)
@@ -197,5 +198,142 @@ test('a point on the page is a point of the package canvas, and back; an additio
     player.dispose()
     live.previewEdits(null)
     restore()
+  }
+})
+
+/**
+ * A version 9 package: the conformance face, an earring left of its coarse class (no `piece`), and over it the piece
+ * `earwear:drop@l` in a layer named otherwise, as an import may name it; the table lists `listed` more pieces besides.
+ */
+function piecesPackage(listed: string[] = []): Anime25DPlaybackDocument {
+  const cases = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8'))
+  const v8 = structuredClone(cases.packages.v8)
+  const [face] = v8.layers
+  const earring = (name: string, at: number, piece?: string) => ({
+    ...face, name, role: 'earwear', side: 'L', x: 14 + at * 10, y: 40, w: 8, h: 12, atlas: { x: 0.5 + at * 0.1, y: 0, w: 0.04, h: 0.05 }, ...(piece ? { piece } : {}),
+  })
+  const piece = (id: string) => ({ id, label: id, kind: 'accessory', source: 'ai-vision' })
+  return {
+    ...v8,
+    version: 9,
+    layers: [face, earring('recovered-earwear-2', 0), earring('recovered-earwear-3', 1, 'earwear:drop@l')],
+    pieces: { version: 1, pieces: [piece('earwear:drop@l'), ...listed.map(piece)] },
+  }
+}
+
+test('on a version 9 package an addition finds a piece by its layers\' `piece`, and a coarse class by the layers naming none', async () => {
+  const { restore, player, live, layers } = await stage(piecesPackage())
+  try {
+    const names = () => layers().map(layer => layer.source.name)
+    assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3'])
+    // Over the piece, its layer named otherwise: drawn straight over it, as the step stacks it.
+    live.previewEdits({ added: [clip('headwear:star', { above: 'earwear:drop@l' })] })
+    assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3', 'headwear:star'])
+    live.previewEdits({ added: [clip('headwear:star', { above: undefined, below: 'earwear:drop@l' })] })
+    assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'headwear:star', 'recovered-earwear-3'])
+    // Over the coarse class: over the layer naming no piece, not over the piece of that class.
+    live.previewEdits({ added: [clip('headwear:star', { above: 'earwear' })] })
+    assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'headwear:star', 'recovered-earwear-3'])
+    // Mounted on the piece: the step finds what it is worn on, and its group is that layer's.
+    live.previewEdits({ added: [clip('objects:charm', { mount: 'earwear:drop@l', above: 'earwear:drop@l' })] })
+    assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3', 'objects:charm'])
+    assert.equal(layers()[3].source.group, 'head')
+    // Named as the piece the package has: the step skips it (`exists`), so it is drawn as nothing.
+    live.previewEdits({ added: [clip('earwear:drop@l', { above: 'face' })] })
+    assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3'])
+    // An addition names its piece, as the step writes it: the coarse class after it is still only the layer naming none.
+    live.previewEdits({ added: [clip('earwear:new@l', { above: 'earwear:drop@l' }), clip('objects:pin', { above: 'earwear' })] })
+    assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'objects:pin', 'recovered-earwear-3', 'earwear:new@l'])
+    assert.equal(layers()[4].source.piece, 'earwear:new@l')
+    // ...and is no layer of its coarse class to stack over or be mounted on: no layer of `headwear` names none.
+    live.previewEdits({ added: [clip('headwear:star'), clip('objects:pin', { above: 'headwear' }), clip('objects:charm', { mount: 'headwear' })] })
+    assert.deepEqual(names(), ['face', 'headwear:star', 'recovered-earwear-2', 'recovered-earwear-3'])
+  }
+  finally {
+    player.dispose()
+    restore()
+  }
+})
+
+test('on a version 9 package an addition the piece table has no room for, or already lists, is drawn as nothing', async () => {
+  // The table lists 127 pieces with the drop: room for one more.
+  const listed = Array.from({ length: 126 }, (_, index) => `objects:p${index}x`)
+  const { restore, player, live, layers } = await stage(piecesPackage(listed))
+  try {
+    const names = () => layers().map(layer => layer.source.name)
+    live.previewEdits({ added: [clip('headwear:star'), clip('headwear:moon')] })
+    assert.deepEqual(names(), ['face', 'headwear:star', 'recovered-earwear-2', 'recovered-earwear-3'], 'the second would pass 128 (`too-many-pieces`)')
+    // A piece the table lists with no layer is there already (`exists`).
+    live.previewEdits({ added: [clip('objects:p3x', { mount: 'face' })] })
+    assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3'])
+  }
+  finally {
+    player.dispose()
+    restore()
+  }
+})
+
+test('on a figure whose top is split into pieces, an addition rides the surface they draw, as a package\'s layer does', async () => {
+  const cases = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8'))
+  const v8 = structuredClone(cases.packages.v8)
+  const [face] = v8.layers
+  // The shirt, and a bow split out of it on the same rectangle: one surface (docs/format.md §5.14.5).
+  const top = (name: string, at: number, piece: string) => ({
+    ...face, name, role: 'topwear', group: 'body', x: 10, y: 80, w: 80, h: 40, atlas: { x: 0, y: 0.5 + at * 0.2, w: 0.4, h: 0.15 }, piece,
+  })
+  const playback = { ...v8, version: 9, layers: [top('topwear:shirt', 0, 'topwear:shirt'), top('topwear:bow', 1, 'topwear:bow'), face] }
+  const { restore, player, live, layers } = await stage(playback)
+  try {
+    const [shirt, bow] = layers()
+    assert.deepEqual([shirt.source.name, bow.source.name], ['topwear:shirt', 'topwear:bow'])
+    assert.equal(bow.attachment ?? null, null, 'the pieces of the surface ride nothing')
+    for (const mount of ['topwear:bow', 'torso']) {
+      live.previewEdits({ added: [clip('objects:pin', { mount, above: 'topwear:bow', x: 50, y: 90 })] })
+      const pin = layers().find(layer => layer.source.name === 'objects:pin')!
+      assert.equal(pin.attachment?.hostSource, shirt.source, mount)
+      assert.ok(shirt.attachmentDependents?.includes(pin), mount)
+    }
+  }
+  finally {
+    player.dispose()
+    restore()
+  }
+})
+
+test('a layer naming a piece the table does not list is that piece; on a version 8 package a layer names none', async () => {
+  // No table: the drop is found by its layer's `piece` alone.
+  {
+    const { restore, player, live, layers } = await stage({ ...piecesPackage(), pieces: undefined } as Anime25DPlaybackDocument)
+    try {
+      const names = () => layers().map(layer => layer.source.name)
+      live.previewEdits({ added: [clip('earwear:drop@l', { above: 'face' })] })
+      assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3'], 'exists')
+      live.previewEdits({ added: [clip('headwear:star', { above: 'earwear:drop@l' })] })
+      assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3', 'headwear:star'])
+    }
+    finally {
+      player.dispose()
+      restore()
+    }
+  }
+  // Version 8: `piece` and the table mean nothing (carried under other names), as the step reads them.
+  {
+    const listed = Array.from({ length: 127 }, (_, index) => `objects:p${index}x`)
+    const { restore, player, live, layers } = await stage({ ...piecesPackage(listed), version: 8 } as Anime25DPlaybackDocument)
+    try {
+      const names = () => layers().map(layer => layer.source.name)
+      live.previewEdits({ added: [clip('headwear:star', { above: 'earwear:drop@l' })] })
+      assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3'], 'no layer is the piece')
+      live.previewEdits({ added: [clip('headwear:star', { above: 'earwear' })] })
+      assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3', 'headwear:star'], 'over every earring')
+      assert.equal(layers()[3].source.piece, undefined, 'it names no piece')
+      // Neither the table's ids nor its size count.
+      live.previewEdits({ added: [clip('earwear:drop@l'), clip('objects:p3x', { mount: 'face' })] })
+      assert.deepEqual(names(), ['face', 'objects:p3x', 'earwear:drop@l', 'recovered-earwear-2', 'recovered-earwear-3'])
+    }
+    finally {
+      player.dispose()
+      restore()
+    }
   }
 })
