@@ -198,7 +198,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 ## 包格式与契约
 
 - **播放包格式**：详尽字段类型、单位、坐标约定与校验界限见 [docs/format.md](docs/format.md)。本包不包含生成或转换图集的工具。
-- **格式版本**：由顶层 `version` 区分 **7**（当前写入版本；待所有读取方均支持新版本后再切换写出版本）、**8**（`kind: "myriad-figure"`，姿势修正轴直接使用驱动参数名）与 **9**（8 加上按件拆分：层的 `piece` 与包里的件表，见 format.md §5.14），其余版本一律拒绝。加载前应先用 `isAnime25DPlayback()` 校验（`FigurePlayer` 与 `Anime25DStage` 自身不做这项结构校验）；舞台内部经 `readAnime25DPlayback()` 统一读成版本 9 形状，`writeAnime25DPlayback()` 可按指定版本写回。TS 舞台按 §5.14.5 播放件（同一角色的上衣/下装件当作一个面变形，`follow` 的宿主与自身关键形，已是件的层不再切出部件）；Rust 与 Swift 舞台暂按版本 8 绘制。
+- **格式版本**：由顶层 `version` 区分 **7**（当前写入版本；待所有读取方均支持新版本后再切换写出版本）、**8**（`kind: "myriad-figure"`，姿势修正轴直接使用驱动参数名）与 **9**（8 加上按件拆分：层的 `piece` 与包里的件表，见 format.md §5.14），其余版本一律拒绝。加载前应先用 `isAnime25DPlayback()` 校验（`FigurePlayer` 与 `Anime25DStage` 自身不做这项结构校验）；舞台内部经 `readAnime25DPlayback()` 统一读成版本 9 形状，`writeAnime25DPlayback()` 可按指定版本写回。TS、Rust 与 Swift 舞台都按 §5.14.5 播放件（同一角色的上衣/下装件当作一个面变形，`follow` 的宿主与自身关键形，已是件的层不再切出部件）。
 - **姿势 JSON**：当前写出版本 **2**（驱动键使用本包参数名），读取时兼容版本 1。
 
 ## 开发、契约同步与发布

@@ -32,7 +32,9 @@ public enum RigBodyTurnKeyforms {
     /// its own; each shoe turns by its own key where one was measured, else with both; a sleeve is sewn to the torso's key.
     public static func bind(_ keyforms: RigTurnKeyforms.Keyforms?, part p: RigTurnKeyforms.Part, rest: [SIMD2<Float>], leg: StandingLeg? = nil) -> RigTurnKeyforms.Bound? {
         let family = family(p)
-        let key = family.flatMap { keyforms?[$0] ?? keyforms?[String($0.split(separator: ":",omittingEmptySubsequences: false)[0])] }
+        // A piece that follows its own key takes it where one was measured (docs/format.md §5.14.5); each leg and shoe its
+        // own, else with both.
+        let key = family.flatMap { f in p.ownKey.flatMap { keyforms?[$0] } ?? keyforms?[f] ?? keyforms?[String(f.split(separator: ":",omittingEmptySubsequences: false)[0])] }
         // `(layer.side && keyforms?.[thigh:side]) || key`: an empty side reads no thigh.
         let legKey = p.role == "legwear" ? (p.side.flatMap { $0.isEmpty ? nil : keyforms?["thigh:" + $0] } ?? key) : nil
         if let legKey, let leg { return fromSole(RigTurnKeyforms.bind(legKey,rest: rest),rest: rest,leg: leg) }

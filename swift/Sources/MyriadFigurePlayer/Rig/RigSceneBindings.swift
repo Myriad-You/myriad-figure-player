@@ -59,7 +59,7 @@ public struct RigSceneBindings: Sendable {
             hosts[g.id] = host; surfaceLayers.append(.init(host: host,policy: policy))
             layers.append(.init(id: g.id,policy: policy,local: local,hair: hair,deformationPlan: .init(cacheable: policy.shaderGlobalTransform && policy.localDynamic,dependencyMask: dependencies),frameOpacity: (s.fade ?? "").isEmpty ? 1 : 0,retainWhenHidden: s.name.hasPrefix("eyewhite"),cryDirection: s.fade == "eyeCry" ? (s.side == "L" ? -1 : 1) : 0))
         }
-        let surfaces = try RigSurfaceBindings(layers: surfaceLayers,images: geometry.artwork.images,anchors: .init(neckTop: a.neckTop,neckBottom: a.neckBottom),chestWeights: chestWeights,canvasWidth: document.pixelCanvas.width,turnKeyforms: document.turnKeyforms,bodyTurnKeyforms: bodyKeys,standingLeg: RigBodyTurnKeyforms.standingLeg(a),hanging: .init(parts: document.partProfile,face: a.face),torsoImages: geometry.artwork.unplained)
+        let surfaces = try RigSurfaceBindings(layers: surfaceLayers,images: geometry.artwork.images,anchors: .init(neckTop: a.neckTop,neckBottom: a.neckBottom),chestWeights: chestWeights,canvasWidth: document.pixelCanvas.width,turnKeyforms: document.turnKeyforms,bodyTurnKeyforms: bodyKeys,standingLeg: RigBodyTurnKeyforms.standingLeg(a),hanging: .init(parts: document.partProfile,face: a.face),torsoImages: geometry.artwork.unplained,wornTop: geometry.artwork.wornTop)
         for i in layers.indices { layers[i].earwear = surfaces.attachments.entries[i].earwear }
         for i in layers.indices where surfaces.uncacheable.contains(layers[i].id) { layers[i].deformationPlan.cacheable = false }
         texturePatches = try geometry.artwork.texturePatches(shoulderContactIDs: Set(surfaces.contacts.keys))

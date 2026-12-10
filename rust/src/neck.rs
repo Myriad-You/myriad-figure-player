@@ -141,13 +141,23 @@ pub(crate) fn resolve(playback: &Playback, width: usize, height: usize, rgba: &[
     let (nx, ny, nw, nh) = (neck.x as f64, neck.y as f64, neck.w as f64, neck.h as f64);
     let (visible_height, visible_width) = ((bounds.bottom - bounds.top) as f64, (bounds.right - bounds.left) as f64);
     let mut candidates = Vec::new();
-    // A lining tucked behind the neck is no body the neck meets.
-    for (body_id, body) in layers.iter().enumerate().filter(|(_, l)| l.role == "topwear" && !crate::shoulder::lining(&l.name)) {
+    // A lining tucked behind the neck is no body the neck meets. A split figure's top is one body, its
+    // topmost piece standing for it, read as the surface its pieces draw (format §5.14.5).
+    let surface = crate::pieces::split_top(layers);
+    let read = |i: usize| match &surface {
+        Some(surface) if surface.contains(&i) => crate::pieces::surface_pixels(surface, |j| split::crop(&layers[j], width, height, rgba)),
+        _ => split::crop(&layers[i], width, height, rgba),
+    };
+    let bodies: Vec<usize> = match &surface {
+        Some(surface) => vec![*surface.last()?],
+        None => (0..layers.len()).filter(|&i| layers[i].role == "topwear" && !crate::shoulder::lining(&layers[i].name)).collect(),
+    };
+    for (body_id, body) in bodies.into_iter().map(|i| (i, &layers[i])) {
         let (bx, by, bw) = (body.x as f64, body.y as f64, body.w as f64);
         if !Drawing::valid(body) || !(bx < nx + nw && bx + bw > nx && by < ny + nh) {
             continue;
         }
-        let Some(image) = split::crop(body, width, height, rgba) else { continue };
+        let Some(image) = read(body_id) else { continue };
         let top_drawing = Drawing { layer: body, art: &image };
         let top = ny.max(face_bottom);
         let upper_end = top + (neck_bottom - top).max(0.0) * 0.35;
@@ -277,7 +287,12 @@ fn layout(layers: &[Layer], neck: usize, body: usize, width: usize, height: usiz
 /// it, with nothing it crosses on the way up drawn over it.
 #[allow(clippy::too_many_arguments)]
 fn can_lift(layers: &[Layer], accessory: usize, neck: usize, body: usize, crossed: &[usize], width: usize, height: usize, rgba: &[u8]) -> bool {
-    let crop = |i: usize| split::crop(&layers[i], width, height, rgba);
+    // A split figure's top: the body is read as the surface its pieces draw (format §5.14.5).
+    let surface = crate::pieces::split_top(layers);
+    let crop = |i: usize| match &surface {
+        Some(surface) if i == body => crate::pieces::surface_pixels(surface, |j| split::crop(&layers[j], width, height, rgba)),
+        _ => split::crop(&layers[i], width, height, rgba),
+    };
     if ![accessory, neck, body].iter().all(|&i| Drawing::valid(&layers[i])) {
         return false;
     }

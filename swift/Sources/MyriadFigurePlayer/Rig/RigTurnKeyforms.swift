@@ -49,9 +49,11 @@ public enum RigTurnKeyforms {
         public let group, role: String, side: String?, name: String?
         /// It follows what it is worn on (RigLayerMount): it takes no key of its own.
         public let mounted: Bool
-        public init(group: String, role: String, side: String?, name: String?, mounted: Bool = false) { self.group = group; self.role = role; self.side = side; self.name = name; self.mounted = mounted }
-        public init(_ l: RigPlaybackDocument.Layer) { self.init(group: l.group,role: l.role,side: l.side,name: l.name,mounted: l.layerMount != nil) }
-        public init(_ s: RigLayerAttachment.Source) { self.init(group: s.group,role: s.role,side: s.side,name: s.name,mounted: s.mount != nil) }
+        /// The key of its own its piece follows (ownPieceKey, docs/format.md §5.14.5), taken where one was measured.
+        public let ownKey: String?
+        public init(group: String, role: String, side: String?, name: String?, mounted: Bool = false, ownKey: String? = nil) { self.group = group; self.role = role; self.side = side; self.name = name; self.mounted = mounted; self.ownKey = ownKey }
+        public init(_ l: RigPlaybackDocument.Layer) { self.init(group: l.group,role: l.role,side: l.side,name: l.name,mounted: l.layerMount != nil,ownKey: l.ownKey) }
+        public init(_ s: RigLayerAttachment.Source) { self.init(group: s.group,role: s.role,side: s.side,name: s.name,mounted: s.mount != nil,ownKey: s.ownKey) }
     }
     /// turnKeyformFamily: every drawing of one eye turns with that eye's key.
     public static func family(_ p: Part) -> String? {
@@ -71,16 +73,17 @@ public enum RigTurnKeyforms {
     /// the white, else with the whole eye (e14bf7b8c). A mouth, nose or brow without a key turns with the
     /// face (c964a0861 `ON_THE_FACE`): a mouth too small to be found in every turned decomposition is not
     /// fitted at all, and turned by the computed head it slides off a keyed face. One keyed across but not
-    /// nodding borrows the face's nod keys (19942e025).
+    /// nodding borrows the face's nod keys (19942e025). A piece that follows its own key (docs/format.md §5.14.5) takes it
+    /// where one was measured.
     /// A piece that follows what it is worn on takes none: its role's were fitted on other pieces (layerMount.ts).
     public static func key(_ keyforms: Keyforms?, _ p: Part) -> Key? {
         guard let family = family(p), let keyforms, !p.mounted else { return nil }
-        if family == "front-hair", let name = p.name, name.hasPrefix("front-hair-") {
-            let digits = name.dropFirst("front-hair-".count)
-            if !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }), let own = keyforms["front-hair:" + digits] { return own }
-        }
-        if family.hasPrefix("eye:"), ["iris","irides","lovestruck-heart"].contains(where: p.role.contains), let own = keyforms["iris:" + family.dropFirst("eye:".count)] { return own }
-        let key = keyforms[family]
+        // A lock, an iris, or a piece that follows its own key has a key of its own; else its family's.
+        var own = p.ownKey
+        let digits = p.name.flatMap { $0.hasPrefix("front-hair-") ? $0.dropFirst("front-hair-".count) : nil }
+        if family == "front-hair", let digits, !digits.isEmpty, digits.allSatisfy({ ("0"..."9").contains($0) }) { own = "front-hair:" + digits }
+        else if family.hasPrefix("eye:"), ["iris","irides","lovestruck-heart"].contains(where: p.role.contains) { own = "iris:" + family.dropFirst("eye:".count) }
+        let key = own.flatMap { keyforms[$0] } ?? keyforms[family]
         guard ["mouth","nose","brow:L","brow:R"].contains(family) else { return key }
         guard let key else { return keyforms["face"] }
         // 19942e025: one keyed across but not nodding nods with the skin under it (the face's up/down, without the

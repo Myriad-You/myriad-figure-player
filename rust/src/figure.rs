@@ -635,14 +635,16 @@ impl LegOrder {
 /// `BODY_KEY_YAW`: the turn her body keys were drawn at.
 const KEY_YAW: f64 = 20.0 * std::f64::consts::PI / 180.0;
 /// `bindBodyTurnKeyform` for what a standing figure turns by key (`playbackBodyKeys`): her shoes,
-/// each by its own key where one was measured, else with both; the rest of her turns on the
+/// each by its piece's own key or its own where one was measured, else with both; the rest of her turns on the
 /// torso's cylinder. Her legs are left to `from_sole`.
 fn body_key(keys: &HashMap<String, TurnKey>, layer: &Layer, rest: &[[f32; 2]]) -> Option<Bound> {
     if layer.group.as_deref() != Some("body") || layer.role != "footwear" {
         return None;
     }
     let family = layer.side.as_deref().filter(|s| !s.is_empty()).map_or("footwear".to_string(), |s| format!("footwear:{s}"));
-    keys.get(&family).or_else(|| keys.get("footwear")).map(|k| keyform::bind(k, rest))
+    // A piece that follows its own key takes it where one was measured (format §5.14.5).
+    let own = layer.own_key.as_ref().and_then(|k| keys.get(k));
+    own.or_else(|| keys.get(&family)).or_else(|| keys.get("footwear")).map(|k| keyform::bind(k, rest))
 }
 
 /// `fromSole`: a standing leg with a key (its thigh's, else its own) turns as one from its sole:
@@ -655,7 +657,7 @@ fn from_sole(keys: &HashMap<String, TurnKey>, layer: &Layer, rest: &[[f32; 2]], 
         return None;
     }
     let side = layer.side.as_deref().filter(|s| !s.is_empty());
-    let own = side.and_then(|s| keys.get(&format!("legwear:{s}"))).or_else(|| keys.get("legwear"));
+    let own = layer.own_key.as_ref().and_then(|k| keys.get(k)).or_else(|| side.and_then(|s| keys.get(&format!("legwear:{s}")))).or_else(|| keys.get("legwear"));
     side.and_then(|s| keys.get(&format!("thigh:{s}"))).or(own)?;
     let span = (ground_y - hip_y).max(1.0);
     Some(rest.iter().map(|p| ((ground_y - p[1] as f64) / span).clamp(0.0, 1.0)).collect())

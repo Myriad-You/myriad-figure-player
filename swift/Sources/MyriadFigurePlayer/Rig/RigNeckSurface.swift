@@ -46,8 +46,11 @@ public enum RigNeckSurface {
         guard necks.count == 1, let entry = necks.first, valid(entry.source), let art = images[entry.id], art.height >= 8, let bounds = opaqueBounds(art) else { return nil }
         let neck = entry.source, visibleHeight = Double(bounds.bottom - bounds.top), visibleWidth = Double(bounds.right - bounds.left)
         var candidates = [Plan]()
-        // A lining tucked behind the neck is no body the neck meets (53aaeb640).
-        for target in layers where target.source.role == "topwear" && !RigLayerSemantics.isLiningPiece(target.source.name) {
+        // A lining tucked behind the neck is no body the neck meets (53aaeb640). A split figure's top is one body, its
+        // topmost piece standing for it (`images` give the surface's pixels, RigNeckSurfaceLayout; docs/format.md §5.14.5).
+        let split = RigPieces.splitTop(layers.map { ($0.id,$0.source) })
+        let bodies = split.map { s in layers.filter { $0.id == s.last } } ?? layers.filter { $0.source.role == "topwear" && !RigLayerSemantics.isLiningPiece($0.source.name) }
+        for target in bodies {
             let body = target.source
             guard valid(body), body.x < neck.x + neck.w, body.x + body.w > neck.x, body.y < neck.y + neck.h, let image = images[target.id], image.valid else { continue }
             let top = max(neck.y,faceBottom), upperEnd = top + max(0,neckBottom - top) * 0.35

@@ -4,8 +4,13 @@ import Foundation
 /// Compile once from fresh render sources. Feeding repaired order back can change occlusion evidence.
 public struct RigNeckSurfaceLayout: Sendable {
     public let surface: RigNeckSurface.Plan?, drawOrder: [Int]
-    public init(original: [RigAccessoryArtwork.Layer], render: [RigAccessoryArtwork.Layer], images: [Int:RigContactRaster], faceBottom: Double, neckBottom: Double) throws {
+    public init(original: [RigAccessoryArtwork.Layer], render: [RigAccessoryArtwork.Layer], images drawn: [Int:RigContactRaster], faceBottom: Double, neckBottom: Double) throws {
         guard Set(render.map(\.id)).count == render.count, Set(original.map(\.id)).count == original.count else { throw FigureError.invalid(String(localized: "rigAsset.error.neckLayerDuplicate", defaultValue: "颈部渲染图层身份重复")) }
+        // A split figure's top pieces are read as the one surface they draw (docs/format.md §5.14.5).
+        var images = drawn
+        if let split = RigPieces.splitTop(original.map { ($0.id,$0.source) }), let surface = RigPieces.surfacePixels(split,read: { drawn[$0] }) {
+            for id in split { images[id] = surface }
+        }
         let plan = RigNeckSurface.resolve(layers: original,images: images,faceBottom: faceBottom,neckBottom: neckBottom)
         var ordered = render
         if let plan {

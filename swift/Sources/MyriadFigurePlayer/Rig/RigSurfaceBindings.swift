@@ -14,16 +14,24 @@ public struct RigSurfaceBindings: Sendable {
     public let contactHosts: [Int:Int], dependents: [Int:[Int]], uncacheable: Set<Int>
     private let order: [Int]
     private var finalContactGeometry: [Int:[SIMD2<Float>]]
-    public init(layers: [Layer], images: [Int:RigContactRaster], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: RigAttachmentBindings.Hanging? = nil, torsoImages: [Int:RigContactRaster] = [:]) throws {
+    public init(layers: [Layer], images: [Int:RigContactRaster], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: RigAttachmentBindings.Hanging? = nil, torsoImages: [Int:RigContactRaster] = [:], wornTop: [Int]? = nil) throws {
         let hosts = layers.map(\.host)
         guard !hosts.isEmpty, hosts.allSatisfy({ $0.mesh != nil }) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneSurfaceMesh", defaultValue: "场景表面缺少网格")) }
         let rest = Dictionary(hosts.map { ($0.source.id,$0.mesh!.rest) },uniquingKeysWith: { first,_ in first })
-        attachments = try .init(hosts: hosts,rest: rest,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: { images[$0.id] },turnKeyforms: turnKeyforms,bodyTurnKeyforms: bodyTurnKeyforms,standingLeg: standingLeg,hanging: hanging)
+        // The top as one worn surface (`wornTop`, RigPreparedArtwork.wornTop; without it, the one top layer there is): a
+        // split figure's pieces are one host to what rides them, the first read as the surface they draw (§5.14.5).
+        let surface = wornTop ?? {
+            let torsos = hosts.filter { $0.source.role == "topwear" && !RigLayerSemantics.isLiningPiece($0.source.name) }
+            return torsos.count == 1 ? [torsos[0].source.id] : nil
+        }()
+        let split = surface.flatMap { $0.count > 1 ? $0 : nil }
+        let splitImage = split.flatMap { RigPieces.surfacePixels($0,read: { images[$0] }) }
+        attachments = try .init(hosts: hosts,rest: rest,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: { split?.first == $0.id ? splitImage : images[$0.id] },turnKeyforms: turnKeyforms,bodyTurnKeyforms: bodyTurnKeyforms,standingLeg: standingLeg,hanging: hanging,splitTop: split)
         var contacts = [Int:RigSurfaceContact](), contactHosts = [Int:Int](), crops = [Int:RigCropBoundary](), dependents = [Int:[Int]]()
-        let torsos = hosts.filter { $0.source.role == "topwear" && !RigLayerSemantics.isLiningPiece($0.source.name) }, torso = torsos.count == 1 ? torsos[0] : nil
+        let torso = surface.flatMap { s in hosts.first { $0.source.id == s[0] } }
         // Preserve the compiler's torso-raster eligibility: it reads this surface for split arms.
         // The top as read before its collar's inside is plained (`torsoImages`, b698ab4be).
-        let torsoImage = hosts.contains { $0.source.role == "handwear" } ? torso.flatMap { torsoImages[$0.source.id] ?? images[$0.source.id] } : nil
+        let torsoImage = hosts.contains { $0.source.role == "handwear" } ? surface.flatMap { RigPieces.surfacePixels($0,read: { torsoImages[$0] ?? images[$0] }) } : nil
         func bounds(_ source: RigLayerAttachment.Source) -> RigLayerBounds { .init(x: source.x,y: source.y,w: source.w,h: source.h,side: source.side) }
         if let torso, let body = torsoImage, let mesh = torso.mesh {
             for host in hosts where host.source.role == "handwear" {

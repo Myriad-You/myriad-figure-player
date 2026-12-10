@@ -41,9 +41,10 @@ public struct RigSceneGeometry: Sendable {
             let c = contacts[entry.id], mesh = try RigLayerMesh(.init(source: entry.source.meshSource,canvasWidth: document.pixelCanvas.width,face: .init(cx: face.cx,x0: face.x0,x1: face.x1,y0: face.y0,y1: face.y1),layerZ: entry.source.z ?? Double(entry.originalID),extraGridX: c?.gridX,extraGridY: c?.gridY,faceShell: document.shellProfile.enabled && document.shellProfile.blend > 0 ? document.shellProfile : nil,figure: RigFigureSkeleton.rest(document.anchors) != nil))
             grids[entry.id] = mesh; return mesh
         }
-        // A lining is a piece of the top, not the torso the arms are sewn to (12f8708d4).
-        let torsos = sources.indices.filter { sources[$0].role == "topwear" && !RigLayerSemantics.isLiningPiece(sources[$0].name) }, torsoID = torsos.count == 1 ? torsos[0] : nil
-        let torsoImage = sources.contains { $0.role == "handwear" } ? torsoID.flatMap { artwork.torsoImage($0) } : nil
+        // A lining is a piece of the top, not the torso the arms are sewn to (12f8708d4). A split figure's top pieces are
+        // one torso, the first standing for them, read as the surface they draw (docs/format.md §5.14.5).
+        let torsoID = artwork.wornTop?.first
+        let torsoImage = sources.contains { $0.role == "handwear" } ? artwork.wornTopImage() : nil
         var compiled = [Int:Layer]()
         for entry in entries {
             let source = entry.source, mesh = try grid(entry); var surface: RigContactSurfaceMesh?

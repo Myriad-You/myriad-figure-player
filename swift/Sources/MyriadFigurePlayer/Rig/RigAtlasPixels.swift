@@ -75,6 +75,11 @@ public struct RigPreparedArtwork: Sendable {
     public let unplained: [Int:RigContactRaster]
     /// What shoulder seams, contacts and crops read for the top.
     public func torsoImage(_ id: Int) -> RigContactRaster? { unplained[id] ?? images[id] }
+    /// The top as one worn surface (RigPieces.wornSurface, docs/format.md §5.14.5): the one top layer, or a split figure's
+    /// top pieces, the first standing for them; nil for none and for several tops of a figure not split.
+    public var wornTop: [Int]? { RigPieces.wornSurface(document.layers) }
+    /// The top as shoulder seams, contacts and crops read it (`torsoImage`): a split figure's pieces drawn together.
+    public func wornTopImage() -> RigContactRaster? { wornTop.flatMap { RigPieces.surfacePixels($0,read: torsoImage) } }
     public init(document: RigPlaybackDocument, atlas: RigAtlasPixels) throws {
         let layers = document.layers.enumerated().map { RigAccessoryArtwork.Layer(id: $0.offset,source: $0.element) }
         var images = [Int:RigContactRaster]()
@@ -112,10 +117,15 @@ public struct RigPreparedArtwork: Sendable {
     /// Only arms with a bound shoulder contact can contribute a skin donor, as in layerGpuBinding.ts.
     public func texturePatches(shoulderContactIDs: Set<Int>) throws -> [RigAtlasPixels.Patch] {
         var patches = try (plan.patches + collarPatches).map { try atlas.patch(rect: $0.atlas,image: $0.image) }
-        let torsos = plan.renderSources.filter { $0.source.role == "topwear" && !RigLayerSemantics.isLiningPiece($0.source.name) }
-        if torsos.count == 1, let body = torsoImage(torsos[0].id) {
+        // A split figure's top is repainted as one surface, each pixel written to the piece drawn on top there
+        // (shareSurfacePatch, docs/format.md §5.14.5).
+        if let surface = wornTop, let body = RigPieces.surfacePixels(surface,read: torsoImage) {
+            let torso = document.layers[surface[0]]
             let arms = plan.renderSources.filter { $0.source.role == "handwear" && shoulderContactIDs.contains($0.id) }.compactMap { entry -> RigAccessoryArtwork.Target? in images[entry.id].map { .init(layer: entry.source,image: $0) } }
-            if let fused = RigShoulderSurface.fuse(torso: torsos[0].source,body: body,arms: arms) { patches.append(try atlas.patch(rect: torsos[0].source.atlas,image: fused)) }
+            if let fused = RigShoulderSurface.fuse(torso: torso,body: body,arms: arms) {
+                let shares = surface.count == 1 ? [(id: surface[0],image: fused)] : RigPieces.sharePatch(surface,before: body,after: fused,read: torsoImage)
+                for share in shares { patches.append(try atlas.patch(rect: document.layers[share.id].atlas,image: share.image)) }
+            }
         }
         return patches
     }

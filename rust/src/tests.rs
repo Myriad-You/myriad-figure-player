@@ -1184,13 +1184,19 @@ fn a_package_of_version_8_is_read_as_the_same_one_of_7() {
     let mut whole = eight.clone();
     whole["anime25dPlayback"]["version"] = json!(8.0);
     assert!(read(&whole).is_ok());
-    // Version 9 has 8's identity and axes, and pieces, which are not read here: the same one again.
+    // Version 9 has 8's identity and axes, and pieces: the same one again, but for the piece it names.
     let mut nine = eight.clone();
     nine["anime25dPlayback"]["version"] = json!(9);
     nine["anime25dPlayback"]["pieces"] = json!({"version": 1, "pieces": [{"id": "skin", "label": "皮肤", "kind": "body", "source": "ai-vision"}]});
     nine["anime25dPlayback"]["layers"][0]["piece"] = json!("skin");
-    let c = read(&nine).unwrap();
+    let mut c = read(&nine).unwrap();
+    assert_eq!(c.layers[0].piece.as_deref(), Some("skin"));
+    c.layers[0].piece = None;
     assert_eq!((&a.layers, &a.anchors, &a.shell_profile), (&c.layers, &c.anchors, &c.shell_profile));
+    // Version 8 carries no pieces: such fields are not read.
+    let mut carried = eight.clone();
+    carried["anime25dPlayback"]["layers"][0]["piece"] = json!("skin");
+    assert_eq!(read(&carried).unwrap().layers[0].piece, None);
     for version in [json!("8"), json!(8.5), json!(10), json!(null)] {
         let mut wrong = eight.clone();
         wrong["anime25dPlayback"]["version"] = version.clone();
@@ -2173,4 +2179,85 @@ fn gesture_arm_with_arm_variant_fade_is_a_rigid_attachment() {
     assert!(!crate::attach::rigid(&playback.layers[7]));
     playback.attachments = crate::attach::bind_all(&playback, 300, 400, &[0u8; 300 * 400 * 4], &Default::default());
     assert!(playback.attachments.iter().any(|(i, held)| matches!(held, crate::attach::Held::Rigid(h) if *i == 3 && h.host == 1)), "unmounted arm-variant binds to topwear host");
+}
+
+/// A version 9 package of `layers` with a table of `pieces` (format §5.14).
+fn nine_with(layers: Vec<serde_json::Value>, pieces: serde_json::Value, extra: serde_json::Value) -> Vec<u8> {
+    let mut m = as_eight(&manifest_with(layers, extra));
+    m["anime25dPlayback"]["version"] = json!(9);
+    m["anime25dPlayback"]["pieces"] = json!({"version": 1, "pieces": pieces});
+    serde_json::to_vec(&m).unwrap()
+}
+
+fn piece(id: &str, extra: serde_json::Value) -> serde_json::Value {
+    let mut p = json!({"id": id, "label": id, "kind": if id.starts_with("topwear") { "garment" } else { "accessory" }, "source": "human"});
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    p
+}
+
+fn with(mut layer: serde_json::Value, fields: serde_json::Value) -> serde_json::Value {
+    layer.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+    layer
+}
+
+#[test]
+fn pieces_play_their_hosts_and_own_keys_as_section_5_14_5_says() {
+    let body = json!({"group": "body"});
+    let layers = vec![
+        layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
+        with(layer("neck", "neck", None, None, [120.0, 180.0, 60.0, 80.0]), body.clone()),
+        with(layer("topwear", "topwear", None, None, [0.0, 220.0, 300.0, 180.0]), json!({"group": "body", "piece": "topwear:shirt"})),
+        with(layer("topwear:cardigan", "topwear", None, None, [0.0, 220.0, 300.0, 180.0]), json!({"group": "body", "piece": "topwear:cardigan"})),
+        with(layer("choker", "neckwear", None, None, [130.0, 230.0, 40.0, 20.0]), json!({"group": "body", "piece": "neckwear:choker"})),
+        with(layer("brooch", "neckwear", None, None, [130.0, 260.0, 20.0, 20.0]), json!({"group": "body", "piece": "neckwear:brooch", "mount": "topwear:shirt"})),
+        with(layer("ring-l", "earwear", Some("L"), None, [80.0, 150.0, 20.0, 40.0]), json!({"piece": "earwear:ring@l"})),
+        with(layer("ring-r", "earwear", Some("R"), None, [200.0, 150.0, 20.0, 40.0]), json!({"piece": "earwear:ring@r"})),
+        with(layer("clip", "headwear", None, None, [100.0, 40.0, 30.0, 20.0]), json!({})),
+    ];
+    let pieces = json!([
+        piece("topwear:shirt", json!({"follow": "own"})),
+        piece("topwear:cardigan", json!({"follow": "own"})),
+        piece("neckwear:choker", json!({"host": "neck", "follow": "host"})),
+        piece("neckwear:brooch", json!({"host": "neck", "follow": "host"})),
+        piece("earwear:ring@l", json!({"side": "L", "host": "ears@l", "follow": "own"})),
+        piece("earwear:ring@r", json!({"side": "R", "follow": "host"})),
+        piece("headwear", json!({"host": "front-hair", "follow": "host"})),
+    ]);
+    let p = Playback::read(&nine_with(layers.clone(), pieces.clone(), json!({}))).unwrap();
+    let named = |n: &str| p.layers.iter().find(|l| l.name == n).unwrap();
+    // A rigid piece that follows its host is worn on it; its own `mount` comes first.
+    assert_eq!(named("choker").mount.as_deref(), Some("neck"));
+    assert_eq!(named("brooch").mount.as_deref(), Some("topwear:shirt"));
+    // A layer of no piece of its own is of its role's class, which the table may list.
+    assert_eq!(named("clip").mount.as_deref(), Some("front-hair"));
+    // One that follows its own key is marked to take it; one with no host follows its family.
+    assert_eq!(named("ring-l").own_key.as_deref(), Some("earwear:ring@l"));
+    assert_eq!((named("ring-r").mount.as_deref(), named("ring-r").own_key.as_deref()), (None, None));
+    // The worn top takes no key or host of a piece's own, and is one surface of two layers.
+    assert!(p.layers.iter().filter(|l| l.role == "topwear").all(|l| l.own_key.is_none() && l.mount.is_none()));
+    let surface = crate::pieces::worn_surface(&p.layers, "topwear").unwrap();
+    assert_eq!(surface.iter().map(|&i| p.layers[i].name.as_str()).collect::<Vec<_>>(), ["topwear", "topwear:cardigan"]);
+    assert!(crate::pieces::is_split(named("topwear")) && !crate::pieces::is_split(named("clip")));
+    // Tops of a figure not split (no piece named), or not on one rectangle, are no surface.
+    let mut loose = p.layers.clone();
+    loose[3].y += 1.0;
+    assert_eq!(crate::pieces::worn_surface(&loose, "topwear"), None);
+    for l in &mut loose {
+        l.piece = None;
+    }
+    loose[3].y -= 1.0;
+    assert_eq!(crate::pieces::worn_surface(&loose, "topwear"), None);
+
+    // The left ring turns by its own key where one was measured, else by its family's.
+    let lattice = |v: f64| json!({"box": [0.0, 0.0, 300.0, 400.0], "grid": 2, "back": vec![v; 8]});
+    let key = |v: f64| serde_json::from_value::<TurnKey>(json!({"plus": lattice(v), "minus": lattice(-v)})).unwrap();
+    let mut keys = std::collections::HashMap::from([("earwear".to_string(), key(1.0))]);
+    assert_eq!(crate::keyform::key(&keys, named("ring-l")), Some(key(1.0)));
+    keys.insert("earwear:ring@l".into(), key(2.0));
+    assert_eq!(crate::keyform::key(&keys, named("ring-l")), Some(key(2.0)));
+    assert_eq!(crate::keyform::key(&keys, named("ring-r")), Some(key(1.0)));
+
+    // Without a table, and in version 8, nothing is played as a piece.
+    let bare = Playback::read(&nine_with(layers.clone(), json!([]), json!({}))).unwrap();
+    assert!(bare.layers.iter().all(|l| l.own_key.is_none()) && bare.layers.iter().find(|l| l.name == "choker").unwrap().mount.is_none());
 }
