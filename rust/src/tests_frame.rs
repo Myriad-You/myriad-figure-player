@@ -93,6 +93,12 @@ fn a_package_of_version_9_split_into_pieces_says_the_core_does_not_play_them() {
         }
     };
     assert!(missing(&surface("topwear-2")).contains(&"pieces"));
+    // Of a role resolved by its name.
+    let unknown = |p: &mut serde_json::Value| {
+        surface("topwear-2")(p);
+        p["layers"][2]["role"] = serde_json::json!("unknown");
+    };
+    assert!(missing(&unknown).contains(&"pieces"));
     assert!(missing(&surface("topwear-lining")).is_empty());
 }
 
@@ -462,8 +468,12 @@ fn a_glint_is_drawn_right_after_its_pieces_own_draw_as_the_renderer_draws_it() {
     assert_eq!(g.tint, [0.5, 0.9, 0.2]);
     assert_eq!(g.corners, corners.map(|c| body_point(&pose, c)));
     assert_ne!(g.corners, corners);
-    // Where something follows its piece there, the renderer draws none.
+    // Where something follows its piece there, the renderer draws none; a follow with nothing to draw takes none.
     pose.follow = vec![crate::arm3d::arms::Follow { host: hair, layers: Vec::new() }];
+    assert_eq!(glints_of(&pose, &draws), glints);
+    let tex =
+        crate::arm3d::picture::Tex { id: 1, pixels: std::sync::Arc::new(vec![0; 4]), width: 1, height: 1, mip: false, repeat_u: false, premultiplied: true };
+    pose.follow[0].layers.push((nose, tex));
     assert!(glints_of(&pose, &draws).is_empty());
     // The star it draws is the renderer's.
     let core = test_figure();

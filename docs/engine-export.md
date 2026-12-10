@@ -285,8 +285,8 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
   its own: `autoBlink`, `idleSway`, `followPointer` and `thinking` are the host's to play, a sway by setting numbers
   and a blink with `set_blink(left, right)`, which is laid over her eased lids as the player lays its own (Godot's
   plugin plays both). `talking` and `singing` only let her breath lift her body, as `torsoBreath` does; her mouth is
-  its numbers. `physics` off holds her hair, her chest's volume, her soft parts, her standing body's give and her
-  earrings still as she is posed, as in the player.
+  its numbers. `physics` off stops her hair, her chest's volume, her soft parts, her standing body's give and her
+  earrings swinging: they follow her pose and hold where they are, as in the player.
 - `Layout` does not change while the package is the same: the canvas size, the atlas (RGBA, premultiplied, gamma
   space, top row first), each vertex's UV, the triangles, and per layer its name, role, side, vertices and
   triangles (take the vertices a range of triangles uses from its indices: her neck under a collar draws through
@@ -305,7 +305,8 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
   says: an iris by its eye white's channel, the scalp's redraw by the face's silhouette and its band, a brow shown
   through the hair by the face's coverage; a neck draw marked so fades as `NeckFade` says. Right after the draw a
   glint names, draw the star on its square (two triangles, `0, 1, 2` and `2, 1, 3`, the star's corners at its
-  corners), blended and multiplied as a draw is and not clipped; what is drawn after covers it. A host may fade a bust's
+  corners, read at its full size with bilinear filtering and no mipmaps), blended and multiplied as a draw is and
+  not clipped; what is drawn after covers it. A host may fade a bust's
   lower edge as `bottom_fade` says (off by default, as the TypeScript player draws the cut). Upload the atlas as it
   is (no sRGB decode) and blend in gamma space, as the player does; sample its mipmaps no coarser than level 1.5
   (its regions are 8 pixels apart). That is what the TypeScript player draws, step by step, but for what

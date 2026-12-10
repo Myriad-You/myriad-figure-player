@@ -413,14 +413,13 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
 /// right after its piece's own draw, but where something else follows the piece there (`Pose::follow`, drawn by no
 /// frame), its piece is not drawn, or it shows less than a draw does at all (`drawLayer`'s 0.004).
 pub(crate) fn glints_of(pose: &Pose, draws: &[Draw]) -> Vec<Glint> {
-    let tint = |i: usize| pose.tints.get(i).map_or([1.0; 3], |t| [t[0], t[1], t[2]]);
     pose.glints
         .iter()
-        .filter(|g| !pose.follow.iter().any(|f| f.host == g.layer))
+        .filter(|g| !pose.follow.iter().any(|f| f.host == g.layer && !f.layers.is_empty()))
         .filter_map(|g| {
             let after = draws.iter().position(|d| d.layer == g.layer && d.kind == DrawKind::Own)?;
             let opacity = g.strength * draws[after].opacity;
-            let host = tint(g.layer);
+            let host = draws[after].tint;
             (opacity >= 0.004).then(|| Glint {
                 layer: g.layer,
                 after,
@@ -529,8 +528,13 @@ fn plays_pieces(manifest: &[u8]) -> bool {
     let layers = p["layers"].as_array().map(Vec::as_slice).unwrap_or_default();
     let split = layers.iter().any(|l| l["piece"].as_str().is_some_and(|id| id.contains(':')));
     let surface = ["topwear", "bottomwear"].iter().any(|role| {
+        // By role as resolved (a layer of role `unknown` by its name), as the TypeScript player resolves it first.
+        let resolved = |l: &serde_json::Value| {
+            let (name, raw) = (l["name"].as_str().unwrap_or_default(), l["role"].as_str().unwrap_or_default());
+            crate::semantics::resolved(name, raw, l["group"].as_str()).0
+        };
         let worn: Vec<&serde_json::Value> =
-            layers.iter().filter(|l| l["role"].as_str() == Some(role) && !l["name"].as_str().is_some_and(crate::shoulder::lining)).collect();
+            layers.iter().filter(|l| resolved(l) == *role && !l["name"].as_str().is_some_and(crate::shoulder::lining)).collect();
         worn.len() > 1 && worn.iter().any(|l| l.get("piece").is_some())
     });
     follows || split || surface

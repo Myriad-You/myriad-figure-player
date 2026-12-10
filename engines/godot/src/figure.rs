@@ -475,6 +475,17 @@ impl MyriadFigure {
             return None;
         };
         let canvas = Vector2::new(layout.canvas[0], layout.canvas[1]);
+        // The star a glint draws, read across its square at its full size (no mipmaps), as the player reads it.
+        let star = PackedByteArray::from(layout.star.as_slice());
+        let side = layout.star_size as i32;
+        let Some(star) = Image::create_from_data(side, side, false, Format::RGBA8, &star) else {
+            godot_error!("MyriadFigure: the glint's star could not be made an image");
+            return None;
+        };
+        let Some(star) = ImageTexture::create_from_image(&star) else {
+            godot_error!("MyriadFigure: the glint's star could not be made a texture");
+            return None;
+        };
 
         let mut geometry = HashMap::new();
         for layer in &layout.layers {
@@ -515,18 +526,6 @@ impl MyriadFigure {
                 m.set_shader_parameter("mask", &mask.viewport.get_texture().to_variant());
             }
             m
-        };
-        // The star a glint draws, read across its square as a layer's cut of the atlas is read.
-        let star = PackedByteArray::from(layout.star.as_slice());
-        let size = layout.star_size as i32;
-        let Some(mut star) = Image::create_from_data(size, size, false, Format::RGBA8, &star) else {
-            godot_error!("MyriadFigure: the glint's star could not be made an image");
-            return None;
-        };
-        star.generate_mipmaps();
-        let Some(star) = ImageTexture::create_from_image(&star) else {
-            godot_error!("MyriadFigure: the glint's star could not be made a texture");
-            return None;
         };
         let mut glint = material(0, None);
         glint.set_shader_parameter("atlas", &star.to_variant());

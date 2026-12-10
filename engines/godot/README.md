@@ -39,7 +39,7 @@ the player draws her; with HDR 2D, Godot blends in linear light and her soft edg
 - Her idle plays over what the game sets: she blinks (`switches/autoBlink`), sways a little (`switches/idleSway`) and
   breathes (`switches/breathing`; her breath lifts her body while `torsoBreath`, `talking` or `singing` is on, and
   `hairWind` stirs her hair). Turn them off to drive her wholly. Each figure blinks and sways on its own clock.
-  `switches/physics` off holds her hair, chest and earrings still as she is posed.
+  `switches/physics` off stops her hair, chest and earrings swinging: they follow her pose and hold where they are.
 - Her jewellery glints now and then, as in the web player: a small star over an earring, a hair ornament or a
   necklace, drawn right after its piece.
 - Her layers are drawn before the node's children: a hat or a speech bubble added as a child is drawn over her.
