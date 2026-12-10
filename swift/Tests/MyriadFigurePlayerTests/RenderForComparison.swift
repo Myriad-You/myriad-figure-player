@@ -12,9 +12,14 @@ import UniformTypeIdentifiers
 /// TypeScript driver's fields, the rest at rest. She is held still (not idle, not breathing at all, not blinking) and stepped at
 /// 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA. Without the variable it
 /// does nothing. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
-/// light atlas made from her package's atlas (`RigFigureLightAtlas.make`).
+/// light atlas made from her package's atlas (`RigFigureLightAtlas.make`). Several frames go one to a line
+/// (`scripts/parity.ts` asks for all of a run's at once); one that cannot be drawn is recorded and the rest are drawn.
 @Test @MainActor func rendersAPackageForComparison() throws {
-    guard let spec = ProcessInfo.processInfo.environment["MYRIAD_RENDER"] else { return }
+    guard let specs = ProcessInfo.processInfo.environment["MYRIAD_RENDER"] else { return }
+    for spec in specs.split(separator: "\n") where !spec.isEmpty { try? renderForComparison(String(spec)) }
+}
+
+@MainActor func renderForComparison(_ spec: String) throws {
     let parts = spec.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
     try #require((6...8).contains(parts.count), "MYRIAD_RENDER takes six to eight fields")
     let dir = URL(fileURLWithPath: parts[0])
