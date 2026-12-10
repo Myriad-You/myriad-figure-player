@@ -13,9 +13,10 @@
 // ports again (`none`: compares the frames out dir has); a frame a port cannot draw (Swift without a driver field) is
 // reported as not drawn.
 //
-// Each player is asked for the driver as its host asks it: this one through FigurePlayer's own driving (set(), eased
-// toward over `seconds`), the native ones through their stages with the driver's values as given; each keeps her within
-// her motion envelope. Part of a difference in a pose can so come from how the driving gets there, not the drawing.
+// This player is asked for the driver through FigurePlayer's own driving (set(), eased toward over `seconds`, kept within
+// her motion envelope, her head following her torso's turn); the native ones through their stages with the driver's
+// values as given, raw, without the envelope or the head following. Part of a difference in a pose can so come from
+// how the driving gets there, not the drawing.
 //
 // Each two frames are compared premultiplied, channel by channel, in 1/255 units: the largest and mean difference of
 // each channel, how many pixels differ by more than 1/255, and where: on her outline (within 2 px of where coverage
@@ -213,10 +214,12 @@ export function difference(a: Picture, b: Picture): { difference: Difference, he
     }
     if (worst[i]! <= 1 + 1e-9) continue
     over++
-    if (edge[i]) { outline++
-}
-    else if (partial[i]) { translucent++
-}
+    if (edge[i]) {
+      outline++
+    }
+    else if (partial[i]) {
+      translucent++
+    }
     else {
       inside[i] = 1
       insideCount++
@@ -458,9 +461,18 @@ async function run(argv: string[]): Promise<void> {
     console.log(`sw: ${cases.length} frames in ${((Date.now() - started) / 1000).toFixed(1)} s`)
   }
   for (const c of cases) {
-    const drawn = ports.filter(p => existsSync(join(out, `${p}-${c.name}.png`)))
-    const pictures = Object.fromEntries(drawn.map(p => [p, readPng(readFileSync(join(out, `${p}-${c.name}.png`)))])) as Partial<Record<Port, Picture>>
-    const pairs: Record<string, Difference | 'not drawn'> = {}
+    const pictures: Partial<Record<Port, Picture>> = {}
+    const pairs: Record<string, Difference | 'not drawn' | { error: string }> = {}
+    for (const p of ports.filter(p => existsSync(join(out, `${p}-${c.name}.png`)))) {
+      try {
+        pictures[p] = readPng(readFileSync(join(out, `${p}-${c.name}.png`)))
+      }
+      catch (error) {
+        // A frame that does not read is reported with the pairs it is in, not the run's end.
+        console.log(`  ${p}-${c.name}.png: ${error instanceof Error ? error.message : error}`)
+      }
+    }
+    const drawn = ports.filter(p => pictures[p])
     console.log(`== ${c.name}${drawn.length < ports.length ? `  (not drawn: ${ports.filter(p => !drawn.includes(p)).join(', ')})` : ''}`)
     for (const [x, y] of [['ts', 'rs'], ['ts', 'sw'], ['rs', 'sw']] as const) {
       if (!ports.includes(x) || !ports.includes(y)) continue
@@ -473,9 +485,10 @@ async function run(argv: string[]): Promise<void> {
         compared = difference(pictures[x], pictures[y])
       }
       catch (error) {
-        // A frame left from another run at another size.
-        pairs[`${x}-${y}`] = 'not drawn'
-        console.log(`  ${x}-${y}  ${error instanceof Error ? error.message : error}`)
+        // Both drawn, at different sizes (a frame left from another run).
+        const message = error instanceof Error ? error.message : String(error)
+        pairs[`${x}-${y}`] = { error: message }
+        console.log(`  ${x}-${y}  ${message}`)
         continue
       }
       const { difference: d, heat } = compared
@@ -502,7 +515,7 @@ function diff(argv: string[]): void {
 // Run, not imported (its PNG and difference helpers are for other scripts too).
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2)
-  const main = command === 'run' ? run(rest) : command === 'diff' ? Promise.resolve(diff(rest)) : Promise.reject(new Error(USAGE))
+  const main = command === 'run' ? run(rest) : command === 'diff' ? Promise.resolve().then(() => diff(rest)) : Promise.reject(new Error(USAGE))
   main.catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error)
     process.exit(1)
