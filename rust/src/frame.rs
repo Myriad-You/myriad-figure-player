@@ -22,7 +22,8 @@ use crate::stage::{Pose, Stage, StageFrame};
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
 /// §3): a plugin cannot show them yet.
 pub const UNSUPPORTED: [&str; 8] = [
-    // The modelled gesture arms are drawn by their own pipeline; their driver numbers do nothing here.
+    // The modelled gesture arms are drawn by their own pipeline, not here, nor her body's answer to them (her drawn
+    // gesture arms, and her answer to them, are in the frame).
     "gesture-arms",
     // The light over her (docs/light.md) is a pass of its own over the whole frame.
     "light",
@@ -43,7 +44,8 @@ pub const UNSUPPORTED: [&str; 8] = [
 /// The driver switches a frame here does not read (`UNSUPPORTED`): none.
 pub const UNSUPPORTED_SWITCHES: [&str; 0] = [];
 
-/// The driver numbers a frame here does not move her by: the gesture arms' (`UNSUPPORTED`).
+/// The driver numbers whose part a frame here does not carry: the gesture arms' (`UNSUPPORTED`), which raise her
+/// modelled arms (not in the frame) as well as her drawn ones (in it).
 pub const UNSUPPORTED_NUMBERS: [&str; 8] = ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"];
 
 /// What does not change while the package is the same: the atlas, every vertex's place in it, the triangles, and
