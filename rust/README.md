@@ -35,7 +35,7 @@ cargo test --release
 
 - 代码是手排的，**不要跑 `cargo fmt`**。
 - GPU 测试在没有适配器的机器上打印 `no GPU here; skipped` 后通过；CI 装 Mesa 的软件 Vulkan（lavapipe）让它们真正跑。
-- `fixtures/figure-oracle.json` 由 `scripts/figure-oracle.ts` 在本仓库的 TS 运行时上算出，与 TS 版逐值一致；`fixtures/arm3d-oracle.json` 记录于 myriad-figure 的 75339b5（脚本头部有说明）。
+- `fixtures/figure-oracle.json` 由 `scripts/figure-oracle.ts` 在本仓库的 TS 运行时上算出，与 TS 版逐值一致；`fixtures/arm3d-oracle.json` 由 `scripts/arm3d-oracle.ts` 在本仓库的 TS 运行时上算出（跑法见脚本头部）。
 
 ## 许可
 

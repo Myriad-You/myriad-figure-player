@@ -1,7 +1,7 @@
 import Foundation
 
 /// Complete runtime fields of a figure package of version 7, 8 or 9, read in version 8's form (RigPackageFormat;
-/// version 9's is the same, its pieces not read),
+/// version 9's is the same, its pieces played as docs/format.md §5.14.5 says, RigPieces),
 /// preserving the original JSON, in the version it is written in, for export.
 /// The preview reader remains compatible with partial preview documents; animation requires this reader.
 public struct RigPlaybackDocument: Sendable {
@@ -27,7 +27,18 @@ public struct RigPlaybackDocument: Sendable {
         public internal(set) var mount: RigLayerMount.Raw? = nil
         /// The package's layer this one is drawn for (packageLayerOf): a half of a pair's, a cut piece's host's; nil for itself.
         public internal(set) var drawnFor: String? = nil
-        private enum CodingKeys: String, CodingKey { case name, synthetic, role, group, z, depth, phys, fade, side, x, y, w, h, atlas, strands, mount }
+        /// Version 9: the piece it is of (`piece`, docs/format.md §5.14.2); nil, its role's class. Not read in versions 7
+        /// and 8, which carry it apart; anything but a string is none.
+        public internal(set) var piece: String? = nil
+        /// The piece whose own turn key it takes, where its piece follows its own key (ownPieceKey, §5.14.5); set at load
+        /// (RigPieces.play), never read from a package.
+        public internal(set) var ownKey: String? = nil
+        /// `piece` as it came, read as `piece` in version 9 only.
+        var pieceAsCame: RigLayerMount.Raw? = nil
+        /// A gesture arm's own (`armVariant`, docs/format.md §5.3.5): the gesture it draws and how it lifts; one that
+        /// cannot be read is none.
+        public internal(set) var armVariant: RigGestureArms.Variant.Raw? = nil
+        private enum CodingKeys: String, CodingKey { case name, synthetic, role, group, z, depth, phys, fade, side, x, y, w, h, atlas, strands, mount, pieceAsCame = "piece", armVariant }
         /// What it is worn on, as the player reads it (layerMount.ts).
         public var layerMount: RigLayerMount? { RigLayerMount.of(role: role,fade: fade,phys: phys,mount: mount?.value) }
         /// The name of the package's layer it is drawn for.
@@ -47,12 +58,12 @@ public struct RigPlaybackDocument: Sendable {
         /// physics or fade, keeping the rest of this layer's fields.
         func cutPiece(name: String, z: Double, x: Double, y: Double, w: Double, h: Double, atlas: RigCollarMotion.AtlasRect) -> Self {
             var piece = Self(name: name,synthetic: synthetic,role: "objects",group: group,z: z,depth: depth,phys: nil,fade: nil,side: nil,x: x,y: y,w: w,h: h,atlas: atlas,strands: strands)
-            piece.cutFrom = self.name; piece.mount = mount; piece.drawnFor = packageName; return piece
+            piece.cutFrom = self.name; piece.mount = mount; piece.drawnFor = packageName; piece.piece = self.piece; piece.ownKey = ownKey; return piece
         }
         func earwearPart(side: String, start: Double, end: Double, fallbackZ: Double?) -> Self {
             var part = Self(name: name + "-" + side,synthetic: synthetic,role: role,group: group,z: z ?? fallbackZ,depth: depth,phys: phys,fade: fade,side: side,x: x + w * start,y: y,w: w * (end - start),h: h,
                             atlas: .init(x: atlas.x + atlas.w * start,y: atlas.y,w: atlas.w * (end - start),h: atlas.h),strands: strands)
-            part.mount = mount; part.drawnFor = packageName; return part
+            part.mount = mount; part.drawnFor = packageName; part.piece = piece; part.ownKey = ownKey; return part
         }
     }
     /// types.ts Anime25DPart (upstream 318ecb73b): a part that moves on its own, as a rigger would give it a bone and a
@@ -132,7 +143,10 @@ public struct RigPlaybackDocument: Sendable {
         }
         originalData = data; version = preview.version; credits = RigPackageFormat.credits(json)
         pixelCanvas = raw.pixelCanvas; anchors = a; mouthProfile = raw.mouthProfile; chestProfile = raw.chestProfile; shellProfile = raw.shellProfile
-        layers = raw.layers.map { var layer = $0; layer.resolve(); return layer }
+        // Pieces are version 9's (§5.14): 7 and 8 carry such fields under other names, unread. Then her pieces as the
+        // player plays them (§5.14.5), each layer's role resolved first.
+        let nine = preview.version == .v9
+        layers = RigPieces.play(raw.layers.map { var layer = $0; layer.resolve(); layer.piece = nine ? layer.pieceAsCame?.value : nil; return layer },table: nine ? RigPieces.table(json.object["pieces"]) : nil)
     }
     public var features: [RigFeatureLayer] { layers.map(\.feature) }
     public var physicalConfiguration: RigPhysicalMotion.Configuration {

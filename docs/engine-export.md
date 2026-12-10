@@ -102,7 +102,9 @@ it; a host may remove both.
 - `version` is the list's own version: raised when a field is renamed or removed or a rest or range changes meaning.
   Adding a field keeps it.
 - `engineCore` is what the native core an engine plugin draws with (§8) does not carry yet, each part with the
-  numbers and switches that only it reads (setting them moves nothing in a plugin):
+  numbers and switches that only it reads (setting them moves nothing in a plugin, but for what an entry's `about`
+  says the frame does carry: the `hand…` numbers raise her drawn gesture arms, and her body answers them, in the frame;
+  only her modelled arms are not in it):
 
   ```json
   {
@@ -112,12 +114,12 @@ it; a host may remove both.
   }
   ```
 
-  Today: `gesture-arms` (the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
+  Today: `gesture-arms` (her modelled gesture arms; the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
   `glow` (a renderer setting for glasses), `cry-mouth` and `sticker-mouth` (what the web player's driving does to
-  her mouth under `eyeCry` and `silly`), and `pieces` (a version 9 figure split into pieces is drawn as version 8,
-  not as docs/format.md §5.14.5 plays it; a frame names it for such a package). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
+  her mouth under `eyeCry` and `silly`). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
   file by its tests; a part comes off the list when the core carries it. The sequence frames (§4) are drawn by the
-  TypeScript player and show everything.
+  TypeScript player and show everything. A version 9 figure split into pieces is played by the core as
+  docs/format.md §5.14.5 says, so `pieces` is not on the list.
 
 ## 4. Sequence frames
 

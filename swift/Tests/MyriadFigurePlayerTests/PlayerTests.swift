@@ -121,7 +121,8 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(throws: (any Error).self) { try RigPreviewAsset(playbackData: Data(#"{"schemaVersion":1}"#.utf8), atlasData: atlas) }
 }
 
-/// Version 9 has version 8's identity, and pieces (format.md §5.14) this player does not read: the same layers again.
+/// Version 9 has version 8's identity, and pieces (format.md §5.14), played as §5.14.5 says (PieceTests): the same layers
+/// again, each with its piece; version 8 carries no piece the player reads.
 @Test func aVersion9PlaybackIsReadAsItsLayers() throws {
     let atlas = try png(width: 64, height: 64)
     func written(_ version: Int) throws -> Data {
@@ -139,6 +140,8 @@ func png(width: Int, height: Int) throws -> Data {
     let asset = try RigPreviewAsset(playbackData: written(9), atlasData: atlas)
     #expect(asset.document.version == .v9)
     #expect(asset.document.layers.count == sampleLayers.count)
+    #expect(try asset.runtimeDocument().layers[0].piece == "skin")
+    #expect(try RigPreviewAsset(playbackData: written(8), atlasData: atlas).runtimeDocument().layers[0].piece == nil)
     #expect(throws: (any Error).self) { try RigPreviewAsset(playbackData: written(10), atlasData: atlas) }
 }
 
@@ -239,11 +242,9 @@ func png(width: Int, height: Int) throws -> Data {
         #expect(key.limits.lowerBound == value("min") && key.limits.upperBound == value("max"), "\(key.rawValue) range")
         matched.insert(try #require(field["name"] as? String))
     }
-    // And the other way: every number in it is one key here, so it is the whole list (docs/engine-export.md §3),
-    // but for the gesture arms' numbers, as this player draws no gesture arms yet.
+    // And the other way: every number in it is one key here, so it is the whole list (docs/engine-export.md §3).
     let lacking = Set(numbers.compactMap { $0["name"] as? String }).subtracting(matched)
-    #expect(lacking == Set(["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"]),
-            "docs/driver.json has numbers this player has no key for")
+    #expect(lacking.isEmpty, "docs/driver.json has numbers this player has no key for: \(lacking)")
 }
 
 @Test func armVariantIsRigidAttachmentUnlessSwayingOrOtherFade() throws {

@@ -4,7 +4,7 @@
   "unsupported": [
     {
       "name": "gesture-arms",
-      "about": "The modelled gesture arms: drawn by a pipeline of their own, not in a frame. Their numbers move nothing.",
+      "about": "The modelled gesture arms, and her body's answer to them: drawn by a pipeline of their own, not in a frame. Her drawn (flat) gesture arms, and her body's answer to them, are in the frame; for a side whose arms are modelled, the frame shows neither its arm raised (missing names gesture-arms) nor her answer to it.",
       "numbers": ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"],
       "switches": []
     },
@@ -47,12 +47,6 @@
     {
       "name": "sticker-mouth",
       "about": "The web player's driving sets her own mouth aside under the silly face (silly); the core keeps it as set.",
-      "numbers": [],
-      "switches": []
-    },
-    {
-      "name": "pieces",
-      "about": "A version 9 figure split into pieces (docs/format.md §5.14.5): the core draws it as version 8, without the worn surface, a piece following its host or its own key, or keeping a piece from being cut again.",
       "numbers": [],
       "switches": []
     }

@@ -1,0 +1,142 @@
+[
+  {
+    "name": "rest",
+    "driver": {},
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "rest-big",
+    "driver": {},
+    "seconds": 2,
+    "width": 1150,
+    "height": 1533
+  },
+  {
+    "name": "rest-hidpi",
+    "driver": {},
+    "seconds": 2,
+    "width": 640,
+    "height": 853,
+    "dpr": 2
+  },
+  {
+    "name": "smile",
+    "driver": {
+      "lipCurve": 1,
+      "eyeSmile": 1
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "brow",
+    "driver": {
+      "browLift": 0.8
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "yaw",
+    "driver": {
+      "headYaw": 0.6
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "roll",
+    "driver": {
+      "headRoll": 0.5
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "turn",
+    "driver": {
+      "headYaw": 0.6,
+      "bodyLean": 0.5,
+      "armY": 0.6,
+      "torsoFollow": 0.5
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "waveR",
+    "driver": {
+      "handWaveR": 1
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "chinL",
+    "driver": {
+      "handChinL": 1
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "lit",
+    "driver": {},
+    "seconds": 2,
+    "width": 628,
+    "height": 837,
+    "light": {
+      "key": {
+        "strength": 0.35,
+        "color": [
+          1,
+          0.9,
+          0.75
+        ],
+        "shadow": 0.45,
+        "shadowColor": [
+          0.45,
+          0.45,
+          0.8
+        ],
+        "spread": 1.3,
+        "round": 0.9
+      },
+      "cast": {
+        "strength": 0.35,
+        "reach": 0.02,
+        "rise": 0.1,
+        "hair": 0.8
+      },
+      "rim": {
+        "strength": 0.8,
+        "width": 0.008,
+        "wrap": 0.35,
+        "color": [
+          1,
+          0.96,
+          0.9
+        ]
+      },
+      "glow": {
+        "strength": 0.3,
+        "radius": 0.03,
+        "color": [
+          1,
+          0.96,
+          0.9
+        ]
+      }
+    },
+    "atlas": true
+  }
+]

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { fakeGl, newGlLedger } from './stage.test-support'
 import {
   ANIME25D_ATLAS_MIP_GUTTER_PX,
   anime25DAtlasMaxLod,
@@ -7,6 +8,7 @@ import {
   atlasUrlNeedsCors,
   createAtlasTexture,
   createIndexedDeformableMesh,
+  linkProgram,
   loadImage,
   resetCachedAtlasImagesForTests,
 } from './webglRuntime'
@@ -23,6 +25,27 @@ test('mip lod clamp tracks the packed atlas gutter', () => {
   assert.equal(anime25DAtlasMaxMipLevel(1), 0)
   assert.equal(anime25DAtlasMaxMipLevel(0), 0)
   assert.equal(anime25DAtlasMaxMipLevel(Number.NaN), 0)
+})
+
+test('the layer program links again in another sampling variant where a deleted shader is no longer listed as attached', () => {
+  // As Firefox: getAttachedShaders leaves out a shader once deleted, though it is still on the program; and a program
+  // that has two of a kind attached (a duplicate definition) does not link.
+  const ledger = { ...newGlLedger(), links: (sources: string) => sources.split('#version').length - 1 === 2 }
+  const inner = fakeGl(ledger, {})
+  const gl = new Proxy(inner as unknown as Record<string, unknown>, {
+    get(target, name) {
+      if (name === 'getAttachedShaders') {
+        return (program: { shaders?: Array<{ deleted?: boolean }> }) => (program.shaders ?? []).filter(shader => !shader.deleted)
+      }
+      return target[name as string]
+    },
+  }) as unknown as WebGL2RenderingContext
+  const program = gl.createProgram()!
+  for (const variant of ['default', 'catmullRom', 'lodBias', 'default'] as const) {
+    assert.doesNotThrow(() => linkProgram(gl, program, variant), variant)
+    assert.equal((program as { shaders?: unknown[] }).shaders?.length, 0, `${variant}: shaders left on the program`)
+  }
+  assert.equal(ledger.live.Shader ?? 0, 0)
 })
 
 test('uploads a packed character atlas through one WebGL texture allocation', () => {

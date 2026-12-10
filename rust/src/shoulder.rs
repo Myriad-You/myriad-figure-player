@@ -73,15 +73,16 @@ impl Touch {
 }
 
 /// Which of her arms lie on her top, read from `rgba` (the atlas, straight, `width` × `height`)
-/// before her shoulders' seams are painted; none without exactly one top.
+/// before her shoulders' seams are painted; none without exactly one top, or one split figure's top
+/// (format §5.14.5), whose pieces are read as the one surface they draw, the first standing for them.
 pub(crate) fn find(playback: &Playback, width: usize, height: usize, rgba: &[u8]) -> Option<Shoulders> {
     let layers = &playback.layers;
-    let torsos: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].role == "topwear" && !lining(&layers[i].name)).collect();
-    let [torso] = torsos[..] else { return None };
+    let surface = crate::pieces::worn_surface(layers, "topwear")?;
+    let torso = surface[0];
     if !layers.iter().any(|l| l.role == "handwear") {
         return None;
     }
-    let body = split::crop(&layers[torso], width, height, rgba)?;
+    let body = crate::pieces::surface_pixels(&surface, |i| split::crop(&layers[i], width, height, rgba))?;
     let arms = (0..layers.len())
         .filter(|&i| layers[i].role == "handwear")
         .filter_map(|i| Some((i, touch(Bounds::of(&layers[i]), &split::crop(&layers[i], width, height, rgba)?, Bounds::of(&layers[torso]), &body)?)))
@@ -92,17 +93,23 @@ pub(crate) fn find(playback: &Playback, width: usize, height: usize, rgba: &[u8]
 /// Paints the seams where her bare arms lie on her bare shoulders, in `rgba` (the atlas,
 /// straight, `width` × `height`). Only an arm whose skin touches the top's (`shoulders`) gives,
 /// as `layerGpuBinding.ts` binds its shoulder contact.
+/// A split figure's top is painted as the one surface, each pixel written to the piece drawn on top
+/// there.
 pub(crate) fn fill(playback: &Playback, shoulders: Option<&Shoulders>, width: usize, height: usize, rgba: &mut [u8]) {
     let Some(shoulders) = shoulders.filter(|s| !s.arms.is_empty()) else { return };
     let torso = &playback.layers[shoulders.torso];
-    let Some(body) = split::crop(torso, width, height, rgba) else { return };
+    let surface = crate::pieces::worn_surface(&playback.layers, "topwear").unwrap_or_else(|| vec![shoulders.torso]);
+    let read = |i: usize| split::crop(&playback.layers[i], width, height, rgba);
+    let Some(body) = crate::pieces::surface_pixels(&surface, read) else { return };
     let arms: Vec<(Bounds, Art)> = shoulders
         .arms
         .iter()
         .filter_map(|(i, _)| split::crop(&playback.layers[*i], width, height, rgba).map(|art| (Bounds::of(&playback.layers[*i]), art)))
         .collect();
-    if let Some(fused) = fuse(Bounds::of(torso), &body, &arms) {
-        split::paste(&fused, split::rect(torso, width, height), width, rgba);
+    let Some(fused) = fuse(Bounds::of(torso), &body, &arms) else { return };
+    let shares = if surface.len() == 1 { vec![(shoulders.torso, fused)] } else { crate::pieces::share_patch(&surface, &body, &fused, read) };
+    for (layer, art) in shares {
+        split::paste(&art, split::rect(&playback.layers[layer], width, height), width, rgba);
     }
 }
 

@@ -52,7 +52,7 @@ public struct RigPreviewDocument: Sendable {
         try chestProfile?.validate(canvasWidth: Double(pixelCanvas.width), canvasHeight: Double(pixelCanvas.height))
         try mouthProfile?.validate(canvasWidth: Double(pixelCanvas.width), canvasHeight: Double(pixelCanvas.height))
         let fades: Set<String> = ["accentNotes","accentQuestion","accentSleep","accentSparkle","accentBlush","eyeOpen", "eyeClose", "eyeDizzy", "eyeSqueeze", "eyeCry", "eyeSilly", "lovestruckHeart", "lovestruckFace", "lovestruckDrool", "maniacEyeShadow", "maniacMouthShadow", "angerMark", "speechlessSweat", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthClose", "mouthCry", "mouthManiac", "mouthSilly",
-                                   // Gesture arm layers (myriad-figure src/anime25drig/types.ts:41 at 0dc7c73c1): kept hidden, see RigMouthRuntime.
+                                   // Gesture arm layers (types.ts), shown by RigGestureArms.
                                    "armVariant"]
         let bound = Float(max(pixelCanvas.width, pixelCanvas.height) * 16)
         for layer in layers {

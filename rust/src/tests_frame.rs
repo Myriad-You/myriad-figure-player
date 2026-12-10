@@ -66,40 +66,168 @@ fn a_package_of_version_9_not_split_further_is_drawn_as_the_typescript_player_dr
     }
 }
 
-#[test]
-fn a_package_of_version_9_split_into_pieces_says_the_core_does_not_play_them() {
-    let missing = |edit: &dyn Fn(&mut serde_json::Value)| test_figure_nine(edit).step(1.0 / 60.0).missing;
-    let pieces = |p: &mut serde_json::Value, more: serde_json::Value| p["pieces"]["pieces"].as_array_mut().unwrap().push(more);
-    // A piece of its own: not cut again.
-    let split = |p: &mut serde_json::Value| p["layers"][1]["piece"] = serde_json::json!("topwear:shirt");
-    assert!(missing(&split).contains(&"pieces"));
-    // Turning with its own key, or with its host.
-    let own = |p: &mut serde_json::Value| pieces(p, serde_json::json!({"id": "skin", "label": "皮肤", "kind": "body", "source": "ai-vision", "follow": "own"}));
-    assert!(missing(&own).contains(&"pieces"));
-    let host = |p: &mut serde_json::Value| {
-        pieces(p, serde_json::json!({"id": "headwear", "label": "发饰", "kind": "accessory", "source": "human", "host": "front-hair", "follow": "host"}))
-    };
-    assert!(missing(&host).contains(&"pieces"));
-    // With no host it follows its family, as version 8.
-    let no_host =
-        |p: &mut serde_json::Value| pieces(p, serde_json::json!({"id": "headwear", "label": "发饰", "kind": "accessory", "source": "human", "follow": "host"}));
-    assert!(missing(&no_host).is_empty());
-    // Two layers of her top, one naming its piece: worn as one surface. A lining is not on it.
-    let surface = |lining: &'static str| {
-        move |p: &mut serde_json::Value| {
-            let mut second = p["layers"][1].clone();
-            second["name"] = serde_json::json!(lining);
-            p["layers"].as_array_mut().unwrap().insert(2, second);
+/// The test figure as a package of version 9 with a hair clip over her front hair (drawn with her nose's pixels), its
+/// piece `headwear:clip`, and `turn` as its turn keys; `edit` changes the playback before it is read.
+fn with_a_clip(turn: serde_json::Value, edit: impl Fn(&mut serde_json::Value)) -> FigureCore {
+    test_figure_nine(|p| {
+        let nose = p["layers"].as_array().unwrap().iter().find(|l| l["name"] == "nose").unwrap().clone();
+        let mut clip = nose;
+        for (k, v) in [("name", serde_json::json!("clip")), ("role", serde_json::json!("headwear")), ("piece", serde_json::json!("headwear:clip"))] {
+            clip[k] = v;
         }
+        for (k, v) in [("x", 100.0), ("y", 30.0), ("z", 21.0)] {
+            clip[k] = serde_json::json!(v);
+        }
+        p["layers"].as_array_mut().unwrap().push(clip);
+        p["turnKeyforms"] = turn.clone();
+        edit(p);
+    })
+}
+
+/// Her frames over a turn of her head, which carries a clip by what it is worn on and turns it by its key.
+fn turning(mut core: FigureCore) -> Vec<Frame> {
+    assert!(core.set("headYaw", 0.6) && core.set("headRoll", 0.3));
+    (0..30).map(|_| core.step(1.0 / 60.0)).collect()
+}
+
+fn same(a: &[Frame], b: &[Frame]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (&a.positions, &a.draws, &a.masks) == (&b.positions, &b.draws, &b.masks))
+}
+
+#[test]
+fn the_core_plays_a_version_9_package_split_into_pieces_as_section_5_14_5_says() {
+    let piece = |p: &mut serde_json::Value, more: serde_json::Value| p["pieces"]["pieces"].as_array_mut().unwrap().push(more);
+    let clip = |extra: serde_json::Value| {
+        let mut entry = serde_json::json!({"id": "headwear:clip", "label": "发夹", "kind": "accessory", "source": "human"});
+        entry.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        entry
     };
-    assert!(missing(&surface("topwear-2")).contains(&"pieces"));
-    // Of a role resolved by its name.
-    let unknown = |p: &mut serde_json::Value| {
-        surface("topwear-2")(p);
-        p["layers"][2]["role"] = serde_json::json!("unknown");
-    };
-    assert!(missing(&unknown).contains(&"pieces"));
-    assert!(missing(&surface("topwear-lining")).is_empty());
+    let lattice = |v: f64| serde_json::json!({"box": [60.0, 20.0, 240.0, 120.0], "grid": 2, "back": vec![v; 8]});
+    let key = |v: f64| serde_json::json!({"plus": lattice(v), "minus": lattice(-v)});
+    let keys = serde_json::json!({"headwear": key(2.0), "headwear:clip": key(6.0)});
+
+    // A piece that follows its host is worn on it, as a layer whose `mount` names it; and nothing is missing.
+    let followed = turning(with_a_clip(keys.clone(), |p| piece(p, clip(serde_json::json!({"host": "face", "follow": "host"})))));
+    let mounted = turning(with_a_clip(keys.clone(), |p| p["layers"].as_array_mut().unwrap().last_mut().unwrap()["mount"] = serde_json::json!("face")));
+    let guessed = turning(with_a_clip(keys.clone(), |_| {}));
+    assert!(same(&followed, &mounted));
+    assert!(!same(&followed, &guessed), "the face, not the front hair it is drawn over");
+    assert!(followed.iter().all(|f| f.missing.is_empty()), "{:?}", followed[0].missing);
+
+    // A piece that follows its own key turns by it, as one whose role's key it were.
+    let own = turning(with_a_clip(keys.clone(), |p| piece(p, clip(serde_json::json!({"follow": "own"})))));
+    let as_its_roles = turning(with_a_clip(serde_json::json!({"headwear": key(6.0)}), |_| {}));
+    assert!(same(&own, &as_its_roles));
+    assert!(!same(&own, &guessed), "its own key, not its role's");
+    assert!(own.iter().all(|f| f.missing.is_empty()));
+
+    // Two layers of her top on one rectangle, one naming its piece, deform as one surface.
+    let split = test_figure_nine(|p| {
+        let mut second = p["layers"][1].clone();
+        second["name"] = serde_json::json!("topwear:cardigan");
+        second["piece"] = serde_json::json!("topwear:cardigan");
+        p["layers"][1]["piece"] = serde_json::json!("topwear:shirt");
+        p["layers"].as_array_mut().unwrap().insert(2, second);
+    });
+    let whole = test_figure_nine(|_| {});
+    let span = |core: &FigureCore, i: usize| core.layout().layers[i].vertices.clone().unwrap();
+    let (shirt, cardigan, top) = (span(&split, 1), span(&split, 2), span(&whole, 1));
+    assert_eq!(split.layout().layers[2].name, "topwear:cardigan");
+    let (worn, alone) = (turning(split), turning(whole));
+    assert!(worn.iter().all(|f| f.missing.is_empty()));
+    assert!(worn.iter().zip(&alone).all(|(w, a)| w.positions[shirt.clone()] == w.positions[cardigan.clone()] && w.positions[shirt.clone()] == a.positions[top.clone()]), "both pieces where her top alone is");
+    assert!(worn[0].positions[shirt.clone()] != worn[29].positions[shirt], "her top turns with her");
+}
+
+/// The test figure's manifest with a drawn gesture arm, a wave on her right (drawn with her nose's pixels).
+fn with_a_wave() -> Vec<u8> {
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let mut arm = layers.iter().find(|l| l["name"] == "nose").unwrap().clone();
+    for (k, v) in [
+        ("name", serde_json::json!("arm-wave-R")),
+        ("role", serde_json::json!("arm-variant")),
+        ("side", serde_json::json!("R")),
+        ("fade", serde_json::json!("armVariant")),
+        ("armVariant", serde_json::json!({"gesture": "wave"})),
+        ("z", serde_json::json!(30.0)),
+    ] {
+        arm[k] = v;
+    }
+    layers.push(arm);
+    serde_json::to_vec(&m).unwrap()
+}
+
+/// Her face's vertices where they are drawn, from her stage stepped `frames` times with `d`, her body answering a hand
+/// she raises (`GestureCarry`) as a host that draws her arms adds it; and what she has raised then.
+fn face_with_a_wave(stage: &mut crate::Stage, carry: &mut crate::GestureCarry, rig: &crate::Rig, mesh: &crate::Mesh, d: &crate::Driver, t: &mut f64, frames: usize) -> (Vec<[f32; 2]>, [Option<String>; 2]) {
+    let mut pose = None;
+    for _ in 0..frames {
+        *t += 1.0 / 60.0;
+        let mut carried = d.clone();
+        carry.step(&mut carried, 1.0 / 60.0, stage.raised());
+        let mut frame = crate::StageFrame::new(*t, 1.0 / 60.0, &carried);
+        frame.followed = d;
+        frame.target = d;
+        pose = Some(stage.step(&rig.playback, mesh, &frame));
+    }
+    let pose = pose.unwrap();
+    let face = rig.playback.layers.iter().position(|l| l.role == "face").unwrap();
+    let r = mesh.ranges[face].clone().unwrap();
+    (stage.positions()[r].iter().map(|&p| body_point(&pose, p)).collect(), stage.raised().map(|g| g.map(str::to_owned)))
+}
+
+#[test]
+fn a_raised_hand_tips_her_head_toward_it_and_let_go_she_comes_back() {
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let rig = crate::Rig::read(&with_a_wave(), &atlas).unwrap();
+    let mesh = crate::Mesh::build(&rig.playback).unwrap();
+    let (mut raised, mut still) = (crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas)), crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas)));
+    let (mut carry, mut calm) = (crate::GestureCarry::default(), crate::GestureCarry::default());
+    let (mut up, rest) = (crate::Driver::default(), crate::Driver::default());
+    up[crate::driver::Key::handWaveR] = 1.0;
+    let (mut t, mut u) = (0.0, 0.0);
+    let apart = |a: &[[f32; 2]], b: &[[f32; 2]]| a.iter().zip(b).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).fold(0.0f32, f32::max);
+    let (face, shown) = face_with_a_wave(&mut raised, &mut carry, &rig, &mesh, &up, &mut t, 60);
+    let (calm_face, none) = face_with_a_wave(&mut still, &mut calm, &rig, &mesh, &rest, &mut u, 60);
+    assert_eq!(shown, [None, Some("wave".to_owned())]);
+    assert_eq!(none, [None, None]);
+    // (Nothing else of a drawn gesture moves her face.)
+    let most = apart(&face, &calm_face);
+    assert!(most > 1.0, "her face {most} px from where it stands with her hand down");
+    let (face, _) = face_with_a_wave(&mut raised, &mut carry, &rig, &mesh, &rest, &mut t, 360);
+    let (calm_face, _) = face_with_a_wave(&mut still, &mut calm, &rig, &mesh, &rest, &mut u, 360);
+    let last = apart(&face, &calm_face);
+    assert!(last < 1e-3, "her face {last} px off six seconds after letting go");
+}
+
+#[test]
+fn the_core_tips_her_head_toward_a_drawn_gesture_arm_it_shows_and_let_go_she_comes_back() {
+    // (Her drawn gesture arms are in its frames, and her body answers them as the TypeScript player's does; her modelled
+    // arms are not, `gesture-arms`, and nor is its answer to them.)
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let (mut raised, mut still) = (FigureCore::read(&with_a_wave(), &atlas).unwrap(), FigureCore::read(&with_a_wave(), &atlas).unwrap());
+    let layers = &raised.layout().layers;
+    let (face, arm) = (layers.iter().position(|l| l.role == "face").unwrap(), layers.iter().position(|l| l.name == "arm-wave-R").unwrap());
+    let r = layers[face].vertices.clone().unwrap();
+    let apart = |a: &Frame, b: &Frame| a.positions[r.clone()].iter().zip(&b.positions[r.clone()]).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).fold(0.0f32, f32::max);
+    assert!(raised.set("handWaveR", 1.0));
+    let mut most = 0.0f32;
+    let mut shown = false;
+    for _ in 0..60 {
+        let (a, b) = (raised.step(1.0 / 60.0), still.step(1.0 / 60.0));
+        assert!(a.missing.is_empty(), "{:?}", a.missing);
+        shown |= a.draws.iter().any(|d| d.layer == arm && d.opacity > 0.5);
+        most = most.max(apart(&a, &b));
+    }
+    assert!(shown, "her arm drawn waving");
+    assert!(most > 1.0, "her face {most} px from where it stands with her hand down");
+    assert!(raised.set("handWaveR", 0.0));
+    let mut last = f32::INFINITY;
+    for _ in 0..360 {
+        last = apart(&raised.step(1.0 / 60.0), &still.step(1.0 / 60.0));
+    }
+    assert!(last < 1e-3, "her face {last} px off six seconds after letting go");
 }
 
 /// Drives `core` as the TypeScript player was driven for `rust/fixtures/frame-oracle.json` and holds every sampled

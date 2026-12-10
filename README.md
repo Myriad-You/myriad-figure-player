@@ -159,6 +159,8 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 | [`rust/`](rust/README.md) | Rust，wgpu（Vulkan / GLES / Metal） | crate `myriad-figure-player`：读包、舞台 `Stage`（变形、物理、透明度）、触摸命中、渲染器。驱动值由调用方逐帧给出。 |
 | [`swift/`](swift/README.md)（清单在仓库根的 `Package.swift`） | Swift，Metal（macOS 26 / iOS 26） | Swift 包 `MyriadFigurePlayer`：读包与校验、舞台 `RigSceneMotion`（每帧由调用方给 `RigPhysicalMotion.Input` 与 `RigVisibleMotion.Input`：变形、物理、材质）、触摸命中、渲染器 `RigSceneRenderer`。`FigureJSONValue` 是单独的 product，App 可从最底层起共用这一种 JSON 值。移植时的 TS 版本早于三维手臂，那部分还没有跟上。 |
 
+三端对照：`pnpm parity run <包目录> <输出目录> scripts/parity-cases.json` 让本播放器（无头 Chromium）、Rust（`rust/examples/render.rs`，先 `cargo build --release --example render`）和 Swift（`swift test --filter rendersAPackageForComparison`）对同一个包、同一组驱动、同一时刻各画一帧，两两按预乘逐通道比，报 max/mean（1/255 单位）、超过 1/255 的像素数、落在轮廓带、半透明处还是内部、内部差异的成团位置，并写出差异热图；`pnpm parity diff <a.png> <b.png>` 比任意两帧。本播放器经 `FigurePlayer` 自己的驱动缓动到驱动值，原生端在各自的 stage 里直接取驱动值，姿态帧里有一部分差异来自驱动过程而不是绘制。
+
 原生实现同样只是渲染层：表演、说话、触摸反应与行为排程留在各 App 里。Swift 包用 `.package(url: "https://github.com/Myriad-You/myriad-figure-player.git", …)` 依赖，Rust crate 用 git 依赖；两者在 1.0 之前都不作跨版本承诺。
 
 ## 改包程序
@@ -196,7 +198,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 ## 包格式与契约
 
 - **播放包格式**：详尽字段类型、单位、坐标约定与校验界限见 [docs/format.md](docs/format.md)。本包不包含生成或转换图集的工具。
-- **格式版本**：由顶层 `version` 区分 **7**（当前写入版本；待所有读取方均支持新版本后再切换写出版本）、**8**（`kind: "myriad-figure"`，姿势修正轴直接使用驱动参数名）与 **9**（8 加上按件拆分：层的 `piece` 与包里的件表，见 format.md §5.14），其余版本一律拒绝。加载前应先用 `isAnime25DPlayback()` 校验（`FigurePlayer` 与 `Anime25DStage` 自身不做这项结构校验）；舞台内部经 `readAnime25DPlayback()` 统一读成版本 9 形状，`writeAnime25DPlayback()` 可按指定版本写回。TS 舞台按 §5.14.5 播放件（同一角色的上衣/下装件当作一个面变形，`follow` 的宿主与自身关键形，已是件的层不再切出部件）；Rust 与 Swift 舞台暂按版本 8 绘制。
+- **格式版本**：由顶层 `version` 区分 **7**（当前写入版本；待所有读取方均支持新版本后再切换写出版本）、**8**（`kind: "myriad-figure"`，姿势修正轴直接使用驱动参数名）与 **9**（8 加上按件拆分：层的 `piece` 与包里的件表，见 format.md §5.14），其余版本一律拒绝。加载前应先用 `isAnime25DPlayback()` 校验（`FigurePlayer` 与 `Anime25DStage` 自身不做这项结构校验）；舞台内部经 `readAnime25DPlayback()` 统一读成版本 9 形状，`writeAnime25DPlayback()` 可按指定版本写回。TS、Rust 与 Swift 舞台都按 §5.14.5 播放件（同一角色的上衣/下装件当作一个面变形，`follow` 的宿主与自身关键形，已是件的层不再切出部件）。
 - **姿势 JSON**：当前写出版本 **2**（驱动键使用本包参数名），读取时兼容版本 1。
 
 ## 开发、契约同步与发布
@@ -207,7 +209,10 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build   # 生成 dist/ 下四个入口的 ESM、.d.ts 与 source map
+pnpm check-gl --software   # 真 WebGL2 上编译网页播放器的着色器、画每种光（需先 pnpm exec playwright install chromium）
 ```
+
+- **真 GL 检查**：单元测试用的是不编译着色器的替身 WebGL，着色器编不过（比如用了 GLSL 保留字）只在真 GL 上暴露，而播放器遇到光照、胸像淡出、转圈贴纸的着色器链接失败时会照常画下去、只是不画那一步。`pnpm check-gl`（`scripts/check-gl.ts`）在浏览器的真 WebGL2 上画测试形象：不打光、每个光照预设和一个全开的光（带光照图集）、胸像淡出、转圈贴纸、图集三种取样变体并切回默认；再画一个带建模手臂的形象（`armFigure.test-support.ts`）把两侧手臂举起来。以下情况都算失败：任何着色器编译或程序链接失败；`getError` 不为零；预期的程序没有全部链接过（各取样变体、光照、胸像淡出、贴纸，以及手臂的 8 个程序）；某种光或贴纸没让画面有任何变化；某一帧什么都没画，或取样变体那几帧里人物不到完整时的一半；手臂退回平面画法。`--software` 用无头外壳里的 SwiftShader（CI 这样跑），不加时 Chromium 用完整浏览器的新无头模式、走本机 GPU（打印的渲染器名可核对）。`--engine firefox|webkit` 换引擎，`--headed` 开窗口画（Linux CI 上 Firefox 无头没有 WebGL，在 xvfb 里这样跑）。
 
 - **打包与发版**：`package.json` 顶层 `exports` 指向 `src/` 以支持从 Git 直接消费源码；`publishConfig.exports` 会在打包发布时切换为 `dist/`，因此必须使用 `pnpm pack` / `pnpm publish`（`npm pack` 不会替换 `exports`）。`.github/workflows/release.yml` 在推送版本 tag（`v*.*.*`）时执行校验与 npm OIDC 可信发布（带 provenance）；若 `package.json` 含 `private: true`、版本仍为 `0.0.0`、tag 与版本不一致或提交不在 `main` 上，会在构建前中止。
 - **第三方许可打包说明**：每个编译产物 JS 头部均保留 `/*! ... */` 第三方署名注释，[LICENSE](LICENSE) 末尾附有第三方 MIT 全文，[NOTICE](NOTICE) 列出源码归属。webpack（terser）压缩会提取至 `*.LICENSE.txt`；Vite 8 默认剥离许可注释，请开启 `build.license: true` 以生成包含本包及第三方完整许可的 `.vite/license.md`。

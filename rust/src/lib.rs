@@ -46,6 +46,8 @@ pub mod figure;
 pub mod frame;
 #[doc(hidden)]
 pub mod gesture;
+/// Her body's small answer to a raised hand (`gestureCarry.ts`).
+pub mod gesture_carry;
 #[doc(hidden)]
 pub mod glint;
 #[doc(hidden)]
@@ -69,6 +71,8 @@ pub mod mouth;
 pub mod neck;
 #[doc(hidden)]
 pub mod package;
+#[doc(hidden)]
+pub mod pieces;
 #[doc(hidden)]
 pub mod pitch;
 #[doc(hidden)]
@@ -107,6 +111,7 @@ pub use driver::{Driver, Key};
 pub use envelope::{Outfit, Profile as MotionEnvelope};
 pub use face::{Figure, Stickers, angle_z_for_roll, head_roll};
 pub use frame::FigureCore;
+pub use gesture_carry::GestureCarry;
 pub use hair::Hair;
 pub use hit::Region;
 pub use mesh::{Mesh, Vertex};

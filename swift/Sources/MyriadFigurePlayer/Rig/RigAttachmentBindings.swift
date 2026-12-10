@@ -39,14 +39,21 @@ public struct RigAttachmentBindings: Sendable {
     }
     public private(set) var entries: [Entry]
     public let dependents: [Int:[Int]]
-    public init(hosts: [RigLayerAttachment.Host], rest: [Int:[SIMD2<Float>]], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: @escaping RigLayerAttachment.ReadPixels, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: Hanging? = nil) throws {
+    /// `splitTop`: the ids of a split figure's top pieces (RigPieces.splitTop), which deform as one surface (docs/format.md
+    /// §5.14.5): to what rides it they are one host, the first piece (`readPixels` giving it as the surface's pixels), and
+    /// a mount naming any of them holds it; the pieces themselves ride nothing, as the one top layer rode nothing.
+    public init(hosts: [RigLayerAttachment.Host], rest: [Int:[SIMD2<Float>]], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: @escaping RigLayerAttachment.ReadPixels, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: Hanging? = nil, splitTop: [Int]? = nil) throws {
         guard Set(hosts.map { $0.source.id }).count == hosts.count else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneLayerDuplicate", defaultValue: "场景图层身份重复")) }
         var entries = [Entry](), dependents = [Int:[Int]]()
         let sources = Dictionary(uniqueKeysWithValues: hosts.map { ($0.source.id,$0.source) })
+        let split = splitTop ?? [], hidden = Set(split.dropFirst())
+        let candidates = hosts.filter { !hidden.contains($0.source.id) }
+        let aliases = split.first.map { [$0: split.compactMap { sources[$0] }] } ?? [:]
         for host in hosts {
             guard let rest = rest[host.source.id], !rest.isEmpty else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneLayerMissingMesh", defaultValue: "场景图层缺少原始网格")) }
-            var bridge = try RigNeckwearBridge.bind(source: host.source,hosts: hosts,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,rest: rest,readPixels: readPixels)
-            var attachment = try RigLayerAttachment.bind(source: host.source,hosts: hosts,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: readPixels)
+            let worn = split.contains(host.source.id)
+            var bridge = worn ? nil : try RigNeckwearBridge.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,rest: rest,readPixels: readPixels)
+            var attachment = worn ? nil : try RigLayerAttachment.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: readPixels,aliases: aliases)
             // Its host's body key is taken at the anchor and a pixel across (aa341cc52), a standing leg's from its sole
             // (layerGpuAssembly.ts:491, 512c58b37).
             let carrier = attachment.flatMap { sources[$0.hostID] }

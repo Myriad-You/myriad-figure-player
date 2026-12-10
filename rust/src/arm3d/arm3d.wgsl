@@ -36,7 +36,7 @@ struct Arm {
     i: vec4<f32>,
     // lit.rgb, plain_wrist
     lit: vec4<f32>,
-    // shade.rgb, unused
+    // shade.rgb, unworn
     shade: vec4<f32>,
     // wrist tone.rgb, unused
     wrist: vec4<f32>,
@@ -344,6 +344,8 @@ fn hand_fs(i: HandOut) -> @location(0) vec4<f32> {
     let ink = 1.0 - smoothstep(0.05, 0.2, dot(t.rgb - shade_c * 0.85, vec3<f32>(0.3, 0.59, 0.11)));
     let drop = on_f * (0.35 + 0.65 * side_on);
     var w = t.a * e * i.wt * (1.0 - ink * max(drop, 1.0 - u.i.z));
+    // Between gestures the drawing only as near as the hand still is to it.
+    w *= 1.0 - u.shade.w;
     let inside = smoothstep(0.85, 0.98, hand2);
     w = max(w, exact * max(inside, smoothstep(0.5, 0.95, t.a)) * t.a);
     let hang_level = textureSampleLevel(t1, clamp_s, i.hang_pic, 3.0).a;

@@ -1,0 +1,124 @@
+// Draws the test figure with this player on a real WebGL2 (Chromium, Firefox or WebKit), unlit and in every light, and
+// a figure with modelled arms, and fails when a shader does not compile, a program does not link, the context reports
+// an error, a light leaves the frame as it was, or a frame is drawn without the figure whole. The player's unit
+// tests run on a stand-in WebGL that compiles nothing: a shader the GPU refuses (a GLSL reserved word for a name, say)
+// only shows on a real one, and the player then draws on without that pass, silently.
+//
+//   pnpm check-gl [--software] [--headed] [--engine chromium|firefox|webkit]
+//
+// --software draws Chromium with SwiftShader (no GPU, as on CI), in Playwright's headless shell. Without it Chromium
+// is the full browser in its new headless mode, which draws with the machine's GPU (ANGLE on Metal, D3D or Vulkan;
+// the renderer is printed). Firefox and WebKit draw with what the machine has. Browsers come from
+// `pnpm exec playwright install <engine>`. --headed opens a window (on a Linux runner, under xvfb-run): Firefox
+// headless there has no WebGL.
+
+import type { GlReport } from './check-gl.page'
+import { readFileSync } from 'node:fs'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+import { chromium, firefox, webkit } from 'playwright'
+
+const FIGURE = new URL('../src/fixtures/test-figure/', import.meta.url)
+/** The canvas: a site card's size in CSS pixels. Its buffer is the package's own pixels, at most (runtimePolicy.ts). */
+const WIDTH = 470
+const HEIGHT = 627
+/**
+ * The programs the frames must have linked, by what they draw (check-gl.page.ts programName), the layers' at least
+ * twice (first, and back from the other variants), and the modelled arms' eight (arm3dView.ts). One missing is a path
+ * of the player's this check no longer takes: a threshold moved, say, so that a size no longer takes its variant.
+ */
+const PROGRAMS = ['layers', 'light', 'bust fade', 'spinner', 'layers (LOD bias)', 'layers (Catmull-Rom)', 'layers']
+const ARM_PROGRAMS = 8
+
+async function pageScript(): Promise<string> {
+  const bundled = await build({
+    entryPoints: [fileURLToPath(new URL('check-gl.page.ts', import.meta.url))],
+    bundle: true,
+    format: 'iife',
+    globalName: 'MyriadGl',
+    platform: 'browser',
+    target: 'es2022',
+    write: false,
+    logLevel: 'warning',
+  })
+  return bundled.outputFiles[0]!.text
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2)
+  const software = argv.includes('--software')
+  const headed = argv.includes('--headed')
+  const at = argv.indexOf('--engine')
+  const engine = at >= 0 ? argv[at + 1] : 'chromium'
+  const browserType = { chromium, firefox, webkit }[engine ?? '']
+  if (!browserType) throw new Error(`no engine ${engine}: chromium, firefox or webkit`)
+  const unknown = argv.filter((arg, i) => arg.startsWith('--') ? !['--software', '--headed', '--engine'].includes(arg) : argv[i - 1] !== '--engine')
+  if (unknown.length > 0) throw new Error(`unknown argument ${unknown[0]}\nusage: check-gl [--software] [--headed] [--engine chromium|firefox|webkit]`)
+
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', FIGURE), 'utf8'))
+  const atlas = readFileSync(new URL('atlas.png', FIGURE))
+  const browser = await browserType.launch({
+    headless: !headed,
+    args: engine === 'chromium' && software ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [],
+    // The headless shell has no GPU: the full browser, headless, has.
+    ...(engine === 'chromium' && !software ? { channel: 'chromium' } : {}),
+    // Firefox turns WebGL off on a machine without a GPU it trusts (a CI runner); asked to, it draws with Mesa's.
+    ...(engine === 'firefox' ? { firefoxUserPrefs: { 'webgl.force-enabled': true } } : {}),
+  })
+  try {
+    const page = await browser.newPage()
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+    await page.route('http://figure.test/**', (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><body></body>' })
+      if (path === '/atlas.png') return route.fulfill({ contentType: 'image/png', body: atlas })
+      return route.fulfill({ status: 404 })
+    })
+    await page.goto('http://figure.test/')
+    await page.addScriptTag({ content: await pageScript() })
+    const refused = await page.evaluate('MyriadGl.webgl2()') as string | null
+    if (refused) throw new Error(`${engine}: ${refused}`)
+    const request = JSON.stringify({ manifest, width: WIDTH, height: HEIGHT })
+    const report = await page.evaluate(`MyriadGl.check(${request})`) as GlReport
+    console.log(`${engine} on ${report.renderer}: ${report.compiled} shaders compiled (${report.sources} different), ${report.linked} programs linked`)
+    console.log(`  programs: ${report.programs.join(', ')}`)
+    for (const [name, changed] of Object.entries(report.lights)) console.log(`  ${name}: ${changed} pixels changed`)
+    console.log(`  spinner: ${report.spinner} pixels changed`)
+    for (const [name, covered] of Object.entries(report.drawn)) console.log(`  ${name}: ${covered} pixels drawn`)
+    console.log(`  modelled arms: ${report.arms.modelled.join(', ') || 'none'}`)
+    const problems = [...report.failures, ...pageErrors.map(message => `page: ${message}`)]
+    if (report.glError !== 0) problems.push(`gl.getError() is ${report.glError} after the frames`)
+    const linked = [...report.programs]
+    for (const name of PROGRAMS) {
+      const at = linked.indexOf(name)
+      if (at < 0) problems.push(`no ${name} program was linked`)
+      else linked.splice(at, 1)
+    }
+    const armPrograms = report.programs.filter(name => name.startsWith('arm ')).length
+    if (armPrograms !== ARM_PROGRAMS) problems.push(`${armPrograms} programs of the modelled arms linked, not ${ARM_PROGRAMS}`)
+    if (report.arms.modelled.join() !== 'L,R') problems.push(`the modelled arms taken in are ${report.arms.modelled.join() || 'none'}, not L and R`)
+    for (const warning of report.arms.warned) problems.push(`arms: ${warning}`)
+    if (report.spinner === 0) problems.push('the spinner sticker left the frame as it was')
+    for (const [name, changed] of Object.entries(report.lights)) {
+      if (changed === 0) problems.push(`the light ${name} left the frame as it was: its pass did not draw`)
+    }
+    for (const [name, covered] of Object.entries(report.drawn)) {
+      if (covered === 0) problems.push(`nothing was drawn in the frame ${name}`)
+      // Half of what the figure covers whole: the frames differ in how the atlas is sampled and how the figure
+      // breathes, not in whether it is there.
+      const whole = report.whole[name]
+      if (whole !== undefined && covered < whole / 2) problems.push(`the frame ${name} has ${covered} pixels of the figure's ${whole}: it was not drawn whole`)
+    }
+    if (problems.length > 0) throw new Error(`the player's GL does not hold up on ${report.renderer}:\n${problems.join('\n')}`)
+  }
+  finally {
+    await browser.close()
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error)
+  process.exit(1)
+})
