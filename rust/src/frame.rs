@@ -32,18 +32,18 @@ pub const UNSUPPORTED: [&str; 9] = [
     "thinking-sticker",
     // How the atlas is sampled by how large it is drawn (Catmull-Rom up close): the engine's sampler decides.
     "atlas-sampling",
-    // The stage has no switch for her physics: her hair and chest always swing.
-    "physics-switch",
     // `Renderer::glow`, for glasses that add light to the room: the renderer's setting, not the pose's.
     "glow",
     // The TypeScript driving's crying mouth (`applyAnime25DCryMouth`): with `eyeCry`, her mouth quivers and opens.
     "cry-mouth",
     // Its silly face closing her own mouth (`applyAnime25DStickerMouthShare`): with `silly`, her mouth is set aside.
     "sticker-mouth",
+    // Version 9's pieces played as pieces (docs/format.md §5.14.5): the core plays a version 9 package as version 8.
+    "pieces",
 ];
 
-/// The driver switches a frame here does not read (`UNSUPPORTED`).
-pub const UNSUPPORTED_SWITCHES: [&str; 1] = ["physics"];
+/// The driver switches a frame here does not read (`UNSUPPORTED`): none.
+pub const UNSUPPORTED_SWITCHES: [&str; 0] = [];
 
 /// The driver numbers a frame here does not move her by: the gesture arms' (`UNSUPPORTED`).
 pub const UNSUPPORTED_NUMBERS: [&str; 8] = ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"];
@@ -76,6 +76,10 @@ pub struct Layout {
     /// y) / (share · canvas_h))` at the drawn point's canvas `y`. `None` for a figure standing on the ground. Off
     /// unless a host turns it on, as in the TypeScript player, which draws the cut.
     pub bottom_fade: Option<f32>,
+    /// The star a glint on her jewellery draws (`Frame::glints`): `star_size` pixels square, RGBA premultiplied
+    /// white, gamma space, top row first. Sampled across each glint's square corner to corner.
+    pub star_size: u32,
+    pub star: Vec<u8>,
 }
 
 /// One layer as the package names it.
@@ -188,6 +192,25 @@ pub struct AtlasPatch {
     pub pixels: std::sync::Arc<Vec<u8>>,
 }
 
+/// A glint on a piece of her jewellery (`crate::glint`): the star of `Layout::star` drawn on a square right after its
+/// piece's own draw, blended as a draw is (premultiplied), its colour multiplied by `tint` and then everything by
+/// `opacity`. What is drawn over its piece covers it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Glint {
+    /// Its piece's layer.
+    pub layer: usize,
+    /// The draw in `Frame::draws` it is drawn right after: its piece's own (`DrawKind::Own`).
+    pub after: usize,
+    /// The square's corners where drawn, canvas pixels, y down (the body's roll, rise and pitch applied): top left,
+    /// top right, bottom left, bottom right, where the star's `(0, 0)`, `(1, 0)`, `(0, 1)`, `(1, 1)` are drawn. Two
+    /// triangles: `0, 1, 2` and `2, 1, 3`.
+    pub corners: [[f32; 2]; 4],
+    /// The light's colour times its piece's colour multiple.
+    pub tint: [f32; 3],
+    /// How bright, times its piece's opacity as its own draw has it.
+    pub opacity: f32,
+}
+
 /// One frame, computed.
 #[derive(Debug, Clone)]
 pub struct Frame {
@@ -197,6 +220,8 @@ pub struct Frame {
     pub masks: Vec<MaskDraw>,
     /// What is drawn, in order.
     pub draws: Vec<Draw>,
+    /// Her jewellery's glints showing now, each right after a draw of `draws`, in its order: at most two.
+    pub glints: Vec<Glint>,
     /// The painted mouth's block of the atlas, when it was painted anew since the last frame.
     pub atlas_patch: Option<AtlasPatch>,
     /// `(seconds, eyeCry)`: how far she cries and her tears' clock (`Layout::crying`).
@@ -384,6 +409,29 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
     (masks, draws)
 }
 
+/// The glints of a pose (`Pose::glints`) as `Renderer::draw` draws them, among the draws `draw_list` made of it: each
+/// right after its piece's own draw, but where something else follows the piece there (`Pose::follow`, drawn by no
+/// frame), its piece is not drawn, or it shows less than a draw does at all (`drawLayer`'s 0.004).
+pub(crate) fn glints_of(pose: &Pose, draws: &[Draw]) -> Vec<Glint> {
+    let tint = |i: usize| pose.tints.get(i).map_or([1.0; 3], |t| [t[0], t[1], t[2]]);
+    pose.glints
+        .iter()
+        .filter(|g| !pose.follow.iter().any(|f| f.host == g.layer))
+        .filter_map(|g| {
+            let after = draws.iter().position(|d| d.layer == g.layer && d.kind == DrawKind::Own)?;
+            let opacity = g.strength * draws[after].opacity;
+            let host = tint(g.layer);
+            (opacity >= 0.004).then(|| Glint {
+                layer: g.layer,
+                after,
+                corners: g.corners.map(|c| body_point(pose, c)),
+                tint: [g.tint[0] * host[0], g.tint[1] * host[1], g.tint[2] * host[2]],
+                opacity,
+            })
+        })
+        .collect()
+}
+
 /// The eye whites' triangles, by layer in layer order: `Mesh::mask_indices` is every eye white's whole grid, as
 /// `Mesh::build` adds them, and the same triangles are the layer's own in `Mesh::indices`.
 fn eye_white_runs(playback: &crate::package::Playback, mesh: &Mesh) -> Vec<(usize, Vec<Range<u32>>)> {
@@ -414,6 +462,8 @@ pub struct FigureCore {
     /// How far a blink the host plays lets her eyes open, left and right (1 open): over her eased lids.
     blink: [f32; 2],
     inertia: Inertia,
+    /// It is a version 9 package whose pieces the TypeScript player plays otherwise than as version 8 (`pieces`).
+    pieces: bool,
 }
 
 /// The driver's switches the stage reads (`docs/driver.json`), each at its rest (on) until set.
@@ -424,6 +474,7 @@ struct Switches {
     hair_wind: bool,
     talking: bool,
     singing: bool,
+    physics: bool,
 }
 
 /// A driver number's key here, by its name in `docs/driver.json` (or the older name it gives as `poseV1Key`).
@@ -455,6 +506,34 @@ pub(crate) fn compose(set: &Driver, head_rides_body: f64, envelope: &crate::enve
     working[Key::angleX] += working[Key::torsoTurn] * head_rides_body as f32;
     envelope.project(&mut working);
     working
+}
+
+/// Whether a package is of version 9 and split into pieces the TypeScript player plays otherwise than version 8
+/// (docs/format.md §5.14.5), which the core does not yet: a piece following its host or its own key, a layer that is
+/// a piece already (not cut again), or several layers of `topwear` or of `bottomwear` (linings aside) one of which
+/// names its piece (worn as one surface). Over-reports where those change nothing (a host the layer takes no `mount`
+/// from, a piece no part is cut from, layers not on one rectangle): it says what the core leaves out, not that it
+/// shows.
+fn plays_pieces(manifest: &[u8]) -> bool {
+    let Ok(m) = serde_json::from_slice::<serde_json::Value>(manifest) else { return false };
+    let p = &m["anime25dPlayback"];
+    if p["version"].as_f64() != Some(9.0) {
+        return false;
+    }
+    let table = p["pieces"]["pieces"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let follows = table.iter().any(|piece| match piece["follow"].as_str() {
+        Some("own") => true,
+        Some("host") => piece["host"].is_string(),
+        _ => false,
+    });
+    let layers = p["layers"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let split = layers.iter().any(|l| l["piece"].as_str().is_some_and(|id| id.contains(':')));
+    let surface = ["topwear", "bottomwear"].iter().any(|role| {
+        let worn: Vec<&serde_json::Value> =
+            layers.iter().filter(|l| l["role"].as_str() == Some(role) && !l["name"].as_str().is_some_and(crate::shoulder::lining)).collect();
+        worn.len() > 1 && worn.iter().any(|l| l.get("piece").is_some())
+    });
+    follows || split || surface
 }
 
 /// How much of a bust's height may fade at its lower edge (`Layout::bottom_fade`): this crate's renderer's.
@@ -514,7 +593,10 @@ impl FigureCore {
                     (i, [r.x, r.y, r.w, r.h])
                 })
             }),
+            star_size: crate::glint::STAR_SIZE as u32,
+            star: crate::glint::star_pixels(crate::glint::STAR_SIZE),
         };
+        let pieces = plays_pieces(manifest);
         Ok(FigureCore {
             rig,
             mesh,
@@ -527,8 +609,9 @@ impl FigureCore {
             response: PoseResponse::default(),
             t: 0.0,
             mouth_revision: None,
-            switches: Switches { breathing: true, torso_breath: true, hair_wind: true, talking: true, singing: false },
+            switches: Switches { breathing: true, torso_breath: true, hair_wind: true, talking: true, singing: false, physics: true },
             inertia: Inertia::default(),
+            pieces,
         })
     }
 
@@ -566,10 +649,10 @@ impl FigureCore {
 
     /// Sets one of the driver's switches the stage reads, by its `docs/driver.json` name: `breathing` (she breathes at
     /// all: off, her head and body ease to mid-breath and hold), `hairWind` (a breeze stirs her hair), and
-    /// `torsoBreath`, `talking` and `singing` (while any is on, her breath lifts her body). Each at its rest at first.
-    /// `talking` and `singing` move nothing else here: her mouth is the numbers the host sets. False for any other
-    /// name: `autoBlink`, `idleSway`, `followPointer` and `thinking` are the host's to play, and `physics` is not
-    /// read (`docs/engine-support.json`).
+    /// `torsoBreath`, `talking` and `singing` (while any is on, her breath lifts her body), and `physics` (off, her
+    /// hair, her chest's volume, her soft parts, her standing body's give and her earrings hold still as she is posed).
+    /// Each at its rest at first. `talking` and `singing` move nothing else here: her mouth is the numbers the host
+    /// sets. False for any other name: `autoBlink`, `idleSway`, `followPointer` and `thinking` are the host's to play.
     pub fn set_switch(&mut self, name: &str, on: bool) -> bool {
         let switch = match name {
             "breathing" => &mut self.switches.breathing,
@@ -577,6 +660,7 @@ impl FigureCore {
             "hairWind" => &mut self.switches.hair_wind,
             "talking" => &mut self.switches.talking,
             "singing" => &mut self.switches.singing,
+            "physics" => &mut self.switches.physics,
             _ => return false,
         };
         *switch = on;
@@ -621,6 +705,7 @@ impl FigureCore {
             frame.breath = self.switches.breathing;
             frame.breathing = self.switches.torso_breath || self.switches.talking || self.switches.singing;
             frame.idle = self.switches.hair_wind;
+            frame.physics = self.switches.physics;
             pose = Some(self.stage.step(&self.rig.playback, &self.mesh, &frame));
         }
         let pose = pose.expect("a substep at least");
@@ -659,6 +744,10 @@ impl FigureCore {
         if self.current[Key::silly].max(self.driver[Key::silly]) > 0.001 {
             missing.push("sticker-mouth");
         }
-        Frame { positions, masks, draws, atlas_patch, cry: pose.cry, time: pose.time, missing }
+        if self.pieces {
+            missing.push("pieces");
+        }
+        let glints = glints_of(pose, &draws);
+        Frame { positions, masks, draws, glints, atlas_patch, cry: pose.cry, time: pose.time, missing }
     }
 }

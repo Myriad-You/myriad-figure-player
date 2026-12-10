@@ -1,17 +1,36 @@
 //! `FigureCore` against the TypeScript player: rust/fixtures/frame-oracle.json is what the TypeScript stage drew of the
 //! test figure (src/fixtures/test-figure/) driven the same way (rust/scripts/frame-oracle.ts makes it again).
 
-use crate::frame::{Channel, Clip, DrawKind, FigureCore, Fixed, Frame, body_point, draw_list, key_named};
+use crate::frame::{Channel, Clip, DrawKind, FigureCore, Fixed, Frame, body_point, draw_list, glints_of, key_named};
 use crate::stage::Pose;
 
 /// How far a vertex may stand from where the TypeScript player put it, in canvas pixels.
 const PLACE: f32 = 1e-3;
 
+const TEST_FIGURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
+
 fn test_figure() -> FigureCore {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
-    let manifest = std::fs::read(format!("{dir}manifest.json")).unwrap();
-    let atlas = std::fs::read(format!("{dir}atlas.png")).unwrap();
+    let manifest = std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap();
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
     FigureCore::read(&manifest, &atlas).unwrap()
+}
+
+/// The test figure as a package of version 9 (docs/format.md §5.14): version 8's identity and axes, each layer of a
+/// class naming its piece, and the table of them, as the reference runtime holds a figure not split further. `edit`
+/// changes the playback before it is read.
+fn test_figure_nine(edit: impl FnOnce(&mut serde_json::Value)) -> FigureCore {
+    let mut m = crate::tests::as_eight(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap());
+    let p = &mut m["anime25dPlayback"];
+    p["version"] = serde_json::json!(9);
+    for layer in p["layers"].as_array_mut().unwrap() {
+        if layer["role"] == "topwear" {
+            layer["piece"] = serde_json::json!("topwear");
+        }
+    }
+    p["pieces"] = serde_json::json!({"version": 1, "pieces": [{"id": "topwear", "label": "上衣", "kind": "garment", "source": "ai-vision"}]});
+    edit(p);
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    FigureCore::read(&serde_json::to_vec(&m).unwrap(), &atlas).unwrap()
 }
 
 fn oracle() -> serde_json::Value {
@@ -26,12 +45,65 @@ fn drawn_layers(frame: &Frame) -> Vec<(usize, f32)> {
 
 #[test]
 fn frames_match_the_typescript_player() {
+    match_the_typescript_player(test_figure());
+}
+
+#[test]
+fn a_package_of_version_9_not_split_further_is_drawn_as_the_typescript_player_draws_it() {
+    // Its pieces are its layers' classes, with no host, key or motion of their own: drawn as the same figure of
+    // version 7 is (§5.14.5), which the TypeScript player drew for the reference, and nothing is missing.
+    match_the_typescript_player(test_figure_nine(|_| ()));
+    let (mut seven, mut nine) = (test_figure(), test_figure_nine(|_| ()));
+    assert_eq!(nine.layout().layers.len(), seven.layout().layers.len());
+    assert_eq!((&nine.layout().uvs, &nine.layout().indices), (&seven.layout().uvs, &seven.layout().indices));
+    for core in [&mut seven, &mut nine] {
+        assert!(core.set("headYaw", 0.6) && core.set("jaw", 0.5));
+    }
+    for _ in 0..30 {
+        let (a, b) = (seven.step(1.0 / 60.0), nine.step(1.0 / 60.0));
+        assert_eq!((a.positions, a.draws, a.masks), (b.positions, b.draws, b.masks));
+        assert!(b.missing.is_empty(), "{:?}", b.missing);
+    }
+}
+
+#[test]
+fn a_package_of_version_9_split_into_pieces_says_the_core_does_not_play_them() {
+    let missing = |edit: &dyn Fn(&mut serde_json::Value)| test_figure_nine(edit).step(1.0 / 60.0).missing;
+    let pieces = |p: &mut serde_json::Value, more: serde_json::Value| p["pieces"]["pieces"].as_array_mut().unwrap().push(more);
+    // A piece of its own: not cut again.
+    let split = |p: &mut serde_json::Value| p["layers"][1]["piece"] = serde_json::json!("topwear:shirt");
+    assert!(missing(&split).contains(&"pieces"));
+    // Turning with its own key, or with its host.
+    let own = |p: &mut serde_json::Value| pieces(p, serde_json::json!({"id": "skin", "label": "皮肤", "kind": "body", "source": "ai-vision", "follow": "own"}));
+    assert!(missing(&own).contains(&"pieces"));
+    let host = |p: &mut serde_json::Value| {
+        pieces(p, serde_json::json!({"id": "headwear", "label": "发饰", "kind": "accessory", "source": "human", "host": "front-hair", "follow": "host"}))
+    };
+    assert!(missing(&host).contains(&"pieces"));
+    // With no host it follows its family, as version 8.
+    let no_host =
+        |p: &mut serde_json::Value| pieces(p, serde_json::json!({"id": "headwear", "label": "发饰", "kind": "accessory", "source": "human", "follow": "host"}));
+    assert!(missing(&no_host).is_empty());
+    // Two layers of her top, one naming its piece: worn as one surface. A lining is not on it.
+    let surface = |lining: &'static str| {
+        move |p: &mut serde_json::Value| {
+            let mut second = p["layers"][1].clone();
+            second["name"] = serde_json::json!(lining);
+            p["layers"].as_array_mut().unwrap().insert(2, second);
+        }
+    };
+    assert!(missing(&surface("topwear-2")).contains(&"pieces"));
+    assert!(missing(&surface("topwear-lining")).is_empty());
+}
+
+/// Drives `core` as the TypeScript player was driven for `rust/fixtures/frame-oracle.json` and holds every sampled
+/// frame to what it drew.
+fn match_the_typescript_player(mut core: FigureCore) {
     let oracle = oracle();
-    let mut core = test_figure();
     for (name, on) in oracle["switches"].as_object().unwrap() {
-        // The switches it does not read are the host's to play, and off here; `physics` is listed as not read, and on.
+        // The switches it does not read are the host's to play, and off here.
         if !core.set_switch(name, on.as_bool().unwrap()) {
-            assert!(!on.as_bool().unwrap() || name == "physics", "{name}");
+            assert!(!on.as_bool().unwrap(), "{name}");
         }
     }
     let dt = oracle["dt"].as_f64().unwrap();
@@ -175,6 +247,12 @@ fn what_a_frame_does_not_carry_is_what_docs_engine_support_json_lists() {
     assert_eq!(switches, crate::frame::UNSUPPORTED_SWITCHES);
     let mut core = test_figure();
     assert!(switches.iter().all(|s| !core.set_switch(s, false)));
+    // Every switch of `docs/driver.json` but the host's to play is read.
+    let driver: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
+    let hosts = ["autoBlink", "idleSway", "followPointer", "thinking"];
+    for name in driver["switches"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()) {
+        assert_eq!(core.set_switch(name, true), !hosts.contains(&name) && !switches.contains(&name), "{name}");
+    }
     // Each a number it has a key for: set, it moves nothing a frame carries.
     assert!(numbers.iter().all(|n| key_named(n).is_some()));
 }
@@ -324,4 +402,73 @@ fn a_frame_says_when_she_shows_what_the_core_does_not_carry() {
     assert!(core.set("eyeCry", 0.5) && core.set("silly", 0.5));
     let missing = core.step(1.0 / 60.0).missing;
     assert!(missing.contains(&"cry-mouth") && missing.contains(&"sticker-mouth"), "{missing:?}");
+}
+
+#[test]
+fn with_physics_off_her_hair_holds_as_she_is_posed() {
+    // Her back hair as locks that swing on strands (docs/format.md §5.3.4), which the test figure's does not.
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
+    let hair = m["anime25dPlayback"]["layers"].as_array_mut().unwrap().iter_mut().find(|l| l["name"] == "back-hair").unwrap();
+    hair["phys"] = serde_json::json!("hair");
+    hair["strands"] = serde_json::json!([{"x": 70, "rootY": 60, "tipY": 290}, {"x": 110, "rootY": 40, "tipY": 290}, {"x": 190, "rootY": 40, "tipY": 290}, {"x": 230, "rootY": 60, "tipY": 290}]);
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let read = || FigureCore::read(&serde_json::to_vec(&m).unwrap(), &atlas).unwrap();
+    let (mut on, mut off, mut still) = (read(), read(), read());
+    assert!(off.set_switch("physics", false) && still.set_switch("physics", false));
+    let hair = on.layout().layers.iter().position(|l| l.name == "back-hair").unwrap();
+    let tips: Vec<usize> = on.layout().layers[hair].vertices.clone().unwrap().collect();
+    let gap = |a: &Frame, b: &Frame| {
+        tips.iter().map(|&v| (a.positions[v][0] - b.positions[v][0]).abs().max((a.positions[v][1] - b.positions[v][1]).abs())).fold(0.0f32, f32::max)
+    };
+    // Her head turned a quarter second and back: with physics on, her locks swing on after it; off, they hold as her
+    // head is, and once it is back they stand where they stand on one who never turned.
+    let (mut swung, mut held) = (0.0f32, 0.0f32);
+    for frame in 0..240 {
+        for core in [&mut on, &mut off] {
+            assert!(core.set("headYaw", if frame < 15 { 0.8 } else { 0.0 }));
+        }
+        let (a, b, c) = (on.step(1.0 / 60.0), off.step(1.0 / 60.0), still.step(1.0 / 60.0));
+        assert!(b.missing.is_empty(), "{:?}", b.missing);
+        if frame >= 120 {
+            swung = swung.max(gap(&a, &b));
+            held = held.max(gap(&b, &c));
+        }
+    }
+    assert!(swung > 1.0, "her locks hold alike with physics on and off: {swung} px apart at most");
+    assert!(held < 1e-4, "with physics off her locks swing on: {held} px from where they hold");
+}
+
+#[test]
+fn a_glint_is_drawn_right_after_its_pieces_own_draw_as_the_renderer_draws_it() {
+    let (rig, mesh, mut pose) = rig_and_pose();
+    let fixed = Fixed::of(&rig, &mesh);
+    let hair = layer_named(&rig, "front-hair");
+    let nose = layer_named(&rig, "nose");
+    // Rolled, so its corners are carried as her vertices are.
+    pose.bend = [150.0, 300.0, 0.0, 0.1];
+    pose.tints[hair] = [0.5, 1.0, 0.25, 1.0];
+    pose.layers[nose][0] = 0.0;
+    let corners = [[100.0, 50.0], [110.0, 50.0], [100.0, 60.0], [110.0, 60.0]];
+    let glint = |layer: usize, strength: f32| crate::glint::Draw { layer, corners, strength, tint: [1.0, 0.9, 0.8] };
+    // Its piece's, one too faint to show, and one on a layer not drawn.
+    pose.glints = vec![glint(hair, 0.5), glint(hair, 0.001), glint(nose, 1.0)];
+    let (_, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    let glints = glints_of(&pose, &draws);
+    assert_eq!(glints.len(), 1, "{glints:?}");
+    let g = &glints[0];
+    let own = draws.iter().position(|d| d.layer == hair && d.kind == DrawKind::Own).unwrap();
+    assert_eq!((g.layer, g.after), (hair, own));
+    assert!((g.opacity - 0.5 * draws[own].opacity).abs() < 1e-6);
+    assert_eq!(g.tint, [0.5, 0.9, 0.2]);
+    assert_eq!(g.corners, corners.map(|c| body_point(&pose, c)));
+    assert_ne!(g.corners, corners);
+    // Where something follows its piece there, the renderer draws none.
+    pose.follow = vec![crate::arm3d::arms::Follow { host: hair, layers: Vec::new() }];
+    assert!(glints_of(&pose, &draws).is_empty());
+    // The star it draws is the renderer's.
+    let core = test_figure();
+    let layout = core.layout();
+    assert_eq!(layout.star_size as usize, crate::glint::STAR_SIZE);
+    assert_eq!(layout.star, crate::glint::star_pixels(crate::glint::STAR_SIZE));
+    assert_eq!(layout.star.len(), (layout.star_size * layout.star_size * 4) as usize);
 }

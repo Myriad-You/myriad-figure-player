@@ -12,7 +12,7 @@ use godot::classes::{FileAccess, INode2D, Image, ImageTexture, Node2D, Rendering
 use godot::prelude::*;
 use godot::register::info::{PropertyHint, PropertyHintInfo, PropertyInfo};
 use myriad_figure_player::FigureCore;
-use myriad_figure_player::frame::{Channel, Clip, Frame, Layout};
+use myriad_figure_player::frame::{Channel, Clip, Frame, Glint, Layout};
 
 use crate::idle::Idle;
 use crate::shaders;
@@ -45,9 +45,9 @@ fn parameters() -> &'static Parameters {
     &LIST
 }
 
-/// The switches the core reads; `autoBlink` and `idleSway` are this node's idle; the rest (`physics`,
-/// `followPointer`, `thinking`) are kept, and move nothing.
-const CORE_SWITCHES: [&str; 5] = ["breathing", "torsoBreath", "hairWind", "talking", "singing"];
+/// The switches the core reads; `autoBlink` and `idleSway` are this node's idle; the rest (`followPointer`,
+/// `thinking`) are kept, and move nothing.
+const CORE_SWITCHES: [&str; 6] = ["breathing", "torsoBreath", "hairWind", "talking", "singing", "physics"];
 
 /// The longest side a mask is drawn at, in pixels. The masks are looked up by canvas position, so their resolution only
 /// softens the clip edges a little when she is drawn larger than this.
@@ -93,6 +93,8 @@ struct Loaded {
     /// By channel: left eye, right eye, face silhouette, face coverage; all four always drawn into, empty or not.
     masks: [Option<Mask>; 4],
     materials: Materials,
+    /// Her jewellery's glints: the draws' shader reading the star (`Layout::star`) in place of the atlas.
+    glint: Gd<ShaderMaterial>,
     /// The canvas item every draw hangs from: under this node's own, drawn before any child node of it.
     container: Rid,
     items: Vec<Rid>,
@@ -454,7 +456,7 @@ impl MyriadFigure {
 
     fn apply_bust_fade(loaded: &mut Loaded, on: bool) {
         let share = if on { loaded.core.layout().bottom_fade.unwrap_or(0.0) } else { 0.0 };
-        for material in loaded.materials.all() {
+        for material in loaded.materials.all().chain([&mut loaded.glint]) {
             material.set_shader_parameter("bottom_fade", &share.to_variant());
         }
     }
@@ -514,6 +516,20 @@ impl MyriadFigure {
             }
             m
         };
+        // The star a glint draws, read across its square as a layer's cut of the atlas is read.
+        let star = PackedByteArray::from(layout.star.as_slice());
+        let size = layout.star_size as i32;
+        let Some(mut star) = Image::create_from_data(size, size, false, Format::RGBA8, &star) else {
+            godot_error!("MyriadFigure: the glint's star could not be made an image");
+            return None;
+        };
+        star.generate_mipmaps();
+        let Some(star) = ImageTexture::create_from_image(&star) else {
+            godot_error!("MyriadFigure: the glint's star could not be made a texture");
+            return None;
+        };
+        let mut glint = material(0, None);
+        glint.set_shader_parameter("atlas", &star.to_variant());
         let materials = Materials {
             plain: material(0, None),
             eye: [material(1, masks[0].as_ref()), material(1, masks[1].as_ref())],
@@ -542,6 +558,7 @@ impl MyriadFigure {
             geometry,
             masks,
             materials,
+            glint,
             container,
             items: Vec::new(),
             crown: None,
@@ -607,9 +624,14 @@ impl MyriadFigure {
             }
         }
 
-        // The draws, in order.
+        // The draws, in order, each followed by the glints drawn right after it.
         let mut n = 0;
-        for draw in &frame.draws {
+        for (k, draw) in frame.draws.iter().enumerate() {
+            for glint in frame.glints.iter().filter(|g| g.after + 1 == k) {
+                let item = item_at(&mut server, &mut loaded.items, n, loaded.container);
+                add_glint(&mut server, item, loaded.glint.get_rid(), n, glint);
+                n += 1;
+            }
             let material = match draw.clip {
                 Clip::None if draw.neck_fade => loaded.materials.neck.as_ref(),
                 Clip::None => Some(&loaded.materials.plain),
@@ -631,6 +653,11 @@ impl MyriadFigure {
             server.canvas_item_set_material(item, material.get_rid());
             server.canvas_item_set_draw_index(item, n as i32);
             add_triangles(&mut server, item, g, points, Color::from_rgba(draw.tint[0], draw.tint[1], draw.tint[2], draw.opacity));
+            n += 1;
+        }
+        for glint in frame.glints.iter().filter(|g| g.after + 1 == frame.draws.len()) {
+            let item = item_at(&mut server, &mut loaded.items, n, loaded.container);
+            add_glint(&mut server, item, loaded.glint.get_rid(), n, glint);
             n += 1;
         }
         for &item in &loaded.items[n..] {
@@ -674,4 +701,15 @@ fn add_triangles(server: &mut Gd<RenderingServer>, item: Rid, g: &Geometry, poin
     let points = PackedVector2Array::from(&points[g.vertices.clone()]);
     let colors: PackedColorArray = std::iter::repeat_n(color, g.vertices.len()).collect();
     server.canvas_item_add_triangle_array_ex(item, &g.indices, &points, &colors).uvs(&g.uvs).done();
+}
+
+/// A glint's square: the star across it corner to corner, its colour multiple and opacity as a draw's.
+fn add_glint(server: &mut Gd<RenderingServer>, item: Rid, material: Rid, n: usize, glint: &Glint) {
+    server.canvas_item_set_material(item, material);
+    server.canvas_item_set_draw_index(item, n as i32);
+    let indices = PackedInt32Array::from(&[0, 1, 2, 2, 1, 3]);
+    let points: PackedVector2Array = glint.corners.iter().map(|c| Vector2::new(c[0], c[1])).collect();
+    let uvs = PackedVector2Array::from(&[Vector2::new(0.0, 0.0), Vector2::new(1.0, 0.0), Vector2::new(0.0, 1.0), Vector2::new(1.0, 1.0)]);
+    let colors: PackedColorArray = std::iter::repeat_n(Color::from_rgba(glint.tint[0], glint.tint[1], glint.tint[2], glint.opacity), 4).collect();
+    server.canvas_item_add_triangle_array_ex(item, &indices, &points, &colors).uvs(&uvs).done();
 }
