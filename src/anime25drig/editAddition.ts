@@ -8,7 +8,6 @@ import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer 
 import type { CroppedLayerPixels } from './webglRuntime'
 import { resolveAnime25DLayerSemantics } from '../rig/anime25dLayerSemantics'
 import { MAX_RIG_PARTS } from '../rig/contract'
-import { ANIME25D_PLAYBACK_CURRENT_VERSION } from './credit'
 import { packageLayerOf } from './editPreview'
 import { figureRestOf } from './figureSkeleton'
 import { headTurnFeatures } from './headTurn'
@@ -17,7 +16,7 @@ import { buildAnime25DLayerBinding } from './layerBinding'
 import { bindAttachmentRide, buildGpuLayer } from './layerGpuAssembly'
 import { isPieceId, layerMount } from './layerMount'
 import { createCutTexture } from './partSplit'
-import { MAX_PIECES } from './pieces'
+import { MAX_PIECES, PIECES_VERSION } from './pieces'
 import { releaseCompiledGpu } from './playerPackage'
 import { readLayerPixels } from './webglRuntime'
 import { surfacePixels, wornSurface } from './wornSurface'
@@ -51,7 +50,7 @@ function roleGroup(role: string): 'head' | 'body' | null {
  */
 export function holdsPieces(document: Readonly<Anime25DPlaybackDocument>): boolean {
   const { version } = document as { version?: unknown }
-  return typeof version === 'number' && version >= ANIME25D_PLAYBACK_CURRENT_VERSION
+  return typeof version === 'number' && version >= PIECES_VERSION
 }
 
 /**

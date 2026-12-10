@@ -37,6 +37,8 @@ export const PIECE_HUMAN_FIELDS = ['label', 'kind', 'host', 'over', 'hiddenCompl
 
 /** The most pieces a table lists, and the most items in each of a piece's or a layer's lists: the most layers. */
 export const MAX_PIECES = 128
+/** The first playback version whose layers may name a piece and that carries a piece table (edit/src/lib.rs `PIECES_VERSION`). */
+export const PIECES_VERSION = 9
 const MAX_LABEL = 64
 const MAX_SLUG = 32
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
