@@ -27,6 +27,9 @@ extension Arm3D {
         var canvas: P2
         /// Layers drawn as ordinary pictures (not eyes).
         var ordinary: [Bool]
+        /// The pieces cut out of a layer she shared, each drawn from pixels of its own (`createCutTexture`, their
+        /// `ownTexture`).
+        var cutPieces: Set<Int> = []
 
         func source(_ i: Int) -> SourceLayer {
             let l = layers[i]
@@ -578,7 +581,10 @@ extension Arm3D {
                 }
                 for layer in front {
                     let l = layers[layer]
-                    if l.role != "topwear" || RigLayerSemantics.isLiningPiece(l.name) || figure.rest[layer].isEmpty || owns.contains(where: { $0.layer == layer }) { continue }
+                    // (Nor of a piece cut out of a layer, drawn from a picture of its own, as arm3dArm.ts has it. Rust differs here
+                    // (side.rs binds one, its pieces laid in its atlas), to be changed on the Rust side.)
+                    if l.role != "topwear" || RigLayerSemantics.isLiningPiece(l.name) || figure.rest[layer].isEmpty || figure.cutPieces.contains(layer)
+                        || owns.contains(where: { $0.layer == layer }) { continue }
                     let over = (layer + 1..<layers.count).filter { figure.ordinary[$0] && !mine($0) }
                     let host = ClothHost(rect: SIMD4(l.x, l.y, l.w, l.h), atlasRect: figure.regions[layer], uvRect: SIMD4(l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h),
                                          atlas: figure.atlas.pixels, aw: figure.atlas.width, ah: figure.atlas.height, rest: figure.rest[layer], indices: figure.indices[layer])

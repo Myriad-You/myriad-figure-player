@@ -61,6 +61,8 @@ extension Arm3D {
             var rest: [SIMD2<Float>]
             var indices: [UInt32]
             var region: SIMD4<Double>? = nil
+            /// A piece cut out of a layer she shared (`RigArtworkPlan.cutPixels`).
+            var cut = false
         }
 
         private var sides: [(index: Int, side: Side, front: [Int])] = []
@@ -87,7 +89,7 @@ extension Arm3D {
             guard carriesModel(layers.lazy.map(\.source)), let atlas, atlas.width > 0, atlas.height > 0, atlas.pixels.count >= atlas.width * atlas.height * 4 else { return arms }
             let regions = layers.map { $0.region ?? SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h) }
             let figure = Figure(layers: layers.map(\.source), regions: regions, rest: arms.rest, indices: arms.indices, atlas: atlas, canvas: canvas,
-                                ordinary: layers.map { Arm3D.ordinary($0.source) })
+                                ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
             for (i, code) in [(0, "L"), (1, "R")] {
                 guard let side = Side.bind(figure, code) else { continue }
                 arms.sides.append((i, side, side.front.map { arms.ids[$0] }))
@@ -113,7 +115,7 @@ extension Arm3D {
             let canvas = P2(artwork.document.pixelCanvas.width, artwork.document.pixelCanvas.height)
             let byID = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, $0) })
             var layers = artwork.plan.renderSources.compactMap { byID[$0.id] }.map { g in
-                Layer(id: g.id, source: g.entry.source, rest: g.rest, indices: g.indices.map(UInt32.init))
+                Layer(id: g.id, source: g.entry.source, rest: g.rest, indices: g.indices.map(UInt32.init), cut: artwork.plan.cutPixels[g.id] != nil)
             }
             guard carriesModel(layers.lazy.map(\.source)) else { return bind(layers, canvas: canvas, atlas: nil) }
             let texture = try texture()

@@ -445,12 +445,15 @@ extension Arm3D {
                     return m - w(c + k)
                 }
                 let across = (moved(0) * nx + moved(1) * ny + moved(2) * nz) / 3
-                for i in [ta, tb, tc] {
+                func blow(_ i: Int) {
                     blown[i * 4] = Float(Double(blown[i * 4]) + across * nx)
                     blown[i * 4 + 1] = Float(Double(blown[i * 4 + 1]) + across * ny)
                     blown[i * 4 + 2] = Float(Double(blown[i * 4 + 2]) + across * nz)
                     blown[i * 4 + 3] += 1
                 }
+                blow(ta)
+                blow(tb)
+                blow(tc)
             }
             for i in pin.indices {
                 let n = Double(blown[i * 4 + 3])

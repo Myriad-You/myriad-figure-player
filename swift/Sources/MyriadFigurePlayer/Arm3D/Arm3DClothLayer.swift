@@ -3,6 +3,7 @@ import Foundation
 /// A cloth cut out of one of her layers and drawn as a piece of its own while the arm under it is away from where it
 /// hangs (`Arm3DClothLayer`, `arm3dClothLayer.ts`; rust/src/arm3d/cloth_layer.rs): the layer wears its picture without
 /// the cloth meanwhile. With the arm hanging and the cloth come to rest it is the layer's own picture again, to the pixel.
+/// It follows arm3dClothLayer.ts where the Rust port differs from it (each place says so).
 ///
 /// Layers are named here by their place among her layers as a side is bound from them (`Figure`); `Arms` names them by
 /// their ids in her scene for the renderer.
@@ -26,8 +27,9 @@ extension Arm3D {
     /// pixels as the atlas holds them (premultiplied, `aw` × `ah`), and its mesh at rest (positions, triangles).
     ///
     /// `uvRect` is where her renderer reads the layer from (her package's own `atlas`), which the cloth's texture
-    /// coordinates are given in; `atlasRect` may differ from it only where her pieces were laid below the atlas for the
-    /// bind to read (`Arms.laidBelow`). The Rust port, laying none, has one for both.
+    /// coordinates are given in; `atlasRect` differs from it wherever she has pieces laid below the atlas for the bind
+    /// to read (`Arms.laidBelow`): the atlas taller, every layer's region moved with it, though a cloth's layer is never
+    /// a piece. The Rust port, drawing from the atlas it lays them in, has one for both.
     struct ClothHost {
         var rect: SIMD4<Double>
         var atlasRect: SIMD4<Double>
@@ -163,15 +165,17 @@ extension Arm3D {
         mutating func step(_ now: [SIMD2<Float>], s: V3, e: V3, w: V3, active: Double, dt: Double, worn: inout [Int: UInt64]) {
             if !awake && active <= 0 { return }
             for i in 0..<count {
-                var x: Float = 0, y: Float = 0
+                // (Summed in Double, rounded once as Float32Array stores it, as arm3dClothLayer.ts has it. Rust differs here
+                // (cloth_layer.rs sums in f32), to be changed on the Rust side.)
+                var x = 0.0, y = 0.0
                 for k in 0..<3 {
                     let at = Int(onAt[i * 3 + k])
                     let v = at < now.count ? now[at] : .zero
-                    x += v.x * onShare[i * 3 + k]
-                    y += v.y * onShare[i * 3 + k]
+                    x += Double(v.x) * Double(onShare[i * 3 + k])
+                    y += Double(v.y) * Double(onShare[i * 3 + k])
                 }
-                to[i * 3] = x
-                to[i * 3 + 1] = y
+                to[i * 3] = Float(x)
+                to[i * 3 + 1] = Float(y)
                 to[i * 3 + 2] = rest[i * 3 + 2]
             }
             if !awake {

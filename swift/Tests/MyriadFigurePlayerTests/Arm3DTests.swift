@@ -1082,3 +1082,50 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     }
     #expect(try cut(16).piece[30 * cw + 39] == 1 && cut(15).piece[30 * cw + 39] == 3 && cut(15).piece[30 * cw + 38] == 1)
 }
+
+/// Two cloths of one layer (each side's arm under its own): the layer wears one's cut at a time, the other staying in
+/// it until the first is back; and one put back takes off only its own cut.
+@Test func oneLayerWearsOneClothsCutAtATime() throws {
+    let host = Arm3D.ClothHost(rect: SIMD4(330, 560, 100, 240), atlasRect: SIMD4(0, 0, 1, 1), uvRect: SIMD4(0, 0, 1, 1),
+                               atlas: [UInt8](repeating: 255, count: 16 * 16 * 4), aw: 16, ah: 16, rest: corners(330, 560, 100, 240), indices: [0, 1, 2, 1, 3, 2])
+    let arm = Arm3D.ClothArm(s: V3(380, 580, 0), e: V3(385, 800, 0), w: V3(388, 1000, 0), upper: 30, fore: 25, side: -1)
+    var a = try #require(Arm3D.ClothLayer.bind(2, host, over: [], arm), "a cloth on the arm")
+    var b = try #require(Arm3D.ClothLayer.bind(2, host, over: [], arm))
+    #expect(a.piece.id != b.piece.id)
+    var worn: [Int: UInt64] = [:]
+    let raised = (s: V3(380, 580, 0), e: V3(450, 500, 0), w: V3(470, 380, 0))
+    a.step(host.rest, s: raised.s, e: raised.e, w: raised.w, active: 1, dt: 1.0 / 60, worn: &worn)
+    b.step(host.rest, s: raised.s, e: raised.e, w: raised.w, active: 1, dt: 1.0 / 60, worn: &worn)
+    #expect(a.awake && !b.awake && worn == [2: a.piece.id])
+    // Its layer wearing another's cut meanwhile (as it never does here), the first put back leaves it on.
+    worn[2] = b.piece.id
+    for _ in 0..<120 where a.awake { a.step(host.rest, s: arm.s, e: arm.e, w: arm.w, active: 0, dt: 1.0 / 60, worn: &worn) }
+    #expect(!a.awake && worn == [2: b.piece.id])
+    // Its own cut taken off once it is back, the other's turn.
+    worn = [:]
+    a.step(host.rest, s: raised.s, e: raised.e, w: raised.w, active: 1, dt: 1.0 / 60, worn: &worn)
+    for _ in 0..<120 where a.awake { a.step(host.rest, s: arm.s, e: arm.e, w: arm.w, active: 0, dt: 1.0 / 60, worn: &worn) }
+    #expect(!a.awake && worn.isEmpty)
+    b.step(host.rest, s: raised.s, e: raised.e, w: raised.w, active: 1, dt: 1.0 / 60, worn: &worn)
+    #expect(b.awake && worn == [2: b.piece.id])
+}
+
+/// A piece cut out of a layer she shared, drawn from a picture of its own, is no cloth (arm3dArm.ts); the layer it is
+/// beside, cut the same, is.
+@MainActor @Test func aPieceCutOutOfHerLayerIsNoCloth() throws {
+    var layers = try herLayers([("wave", oracle["models"]["figure"])])
+    for name in ["cape", "cape-piece"] {
+        let cape = try armSource(name, role: "topwear", side: nil, at: (330, 560, 100, 240), region: SIMD4(0.75, 0.25, 0.25, 0.25))
+        layers.insert(Arm3D.Arms.Layer(id: 30 + layers.count, source: cape, rest: corners(330, 560, 100, 240), indices: [0, 1, 2, 1, 3, 2], cut: name == "cape-piece"), at: 5)
+    }
+    // (Her atlas four times as fine, opaque throughout.)
+    let fine = (0..<64 * 64).flatMap { p -> [UInt8] in
+        let at = ((p / 64 / 4) * 16 + p % 64 / 4) * 4
+        return Array(herAtlas.pixels[at..<at + 4])
+    }
+    let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return SIMD4(a.x, a.y, a.w, a.h) },
+                              rest: layers.map(\.rest), indices: layers.map(\.indices), atlas: Arm3D.AtlasPixels(pixels: fine, width: 64, height: 64),
+                              canvas: herCanvas, ordinary: layers.map { !$0.source.name.hasPrefix("eyewhite") }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
+    let side = try #require(Arm3D.Side.bind(figure, "L"))
+    #expect(side.cloths.map { layers[$0.host].source.name } == ["cape"])
+}

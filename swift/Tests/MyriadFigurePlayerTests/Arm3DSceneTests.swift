@@ -93,6 +93,14 @@ private func armedPlayback() throws -> Data {
     return (scene, ids)
 }
 
+/// `f` with its layers as `change` has them.
+private func relayered(_ f: RigSceneMotion.Frame, _ change: (RigSceneMotion.Layer) -> RigSceneMotion.Layer) -> RigSceneMotion.Frame {
+    RigSceneMotion.Frame(layers: f.layers.map(change), collar: f.collar, visible: f.visible, evaluated: f.evaluated, deformationChanges: f.deformationChanges,
+                         presentation: f.presentation, work: f.work, bodyLift: f.bodyLift, mouthTexture: f.mouthTexture, thinkingSticker: f.thinkingSticker,
+                         bodyPivot: f.bodyPivot, bodyBendHeight: f.bodyBendHeight, bodyRoll: f.bodyRoll, order: f.order, browsOverHair: f.browsOverHair,
+                         glints: f.glints, arms: f.arms, follows: f.follows, worn: f.worn, armPictures: f.armPictures)
+}
+
 @MainActor private func present(_ scene: inout RigSceneMotion, _ driver: RigDriver, _ i: Int) throws -> RigSceneMotion.Frame {
     let time = Double(i) / 60, input = RigPhysicalMotion.Input(driver: driver, time: time)
     try scene.step(input, elapsed: 1.0 / 60)
@@ -390,7 +398,7 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     ])
     var scene = try RigSceneMotion(bindings: try RigPreviewAsset(playbackData: playback, atlasData: atlasPNG(patches: [(rect: [48, 16, 16, 16], rgb: [250, 140, 200])])).prepareSceneBindings())
     let ids = Dictionary(uniqueKeysWithValues: scene.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
-    let (cape, brooch) = (try #require(ids["cape"]), try #require(ids["necklace"]))
+    let (cape, brooch, top) = (try #require(ids["cape"]), try #require(ids["necklace"]), try #require(ids["top"]))
     #expect(scene.modelled.modelled.left)
     var driver = RigDriver.workbench
     driver.breathing = false
@@ -452,6 +460,24 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         let cut = try drawn(bare)
         #expect(pinkInItsPlace(unlifted) > 600, "\(pinkInItsPlace(unlifted))")
         #expect(pinkInItsPlace(cut) * 10 < pinkInItsPlace(unlifted), "her layer drawn without the cape: \(pinkInItsPlace(cut))")
+        // Half of it seen from behind her face (her top not drawn over it): there too her layer is drawn without the
+        // cape (renderer.ts drawBehindFace).
+        func behind(_ f: RigSceneMotion.Frame, _ opacity: Double = 1) -> RigSceneMotion.Frame {
+            relayered(f) { l in
+                RigSceneMotion.Layer(id: l.id, positions: l.positions, transform: l.transform, opacity: l.id == top ? 0 : l.id == cape ? opacity : l.opacity,
+                                     geometryChanged: l.geometryChanged, multiply: l.multiply, behindFace: l.id == cape ? 0.5 : l.behindFace)
+            }
+        }
+        let unseen = try drawn(behind(bare, 0))
+        func seen(_ p: [UInt8]) -> Int {
+            var n = 0
+            for y in stride(from: 560, to: 800, by: 4) {
+                for x in stride(from: 330, to: 430, by: 4) where pixel(p, SIMD2(Float(x), Float(y))) != pixel(unseen, SIMD2(Float(x), Float(y))) { n += 1 }
+            }
+            return n
+        }
+        let (seenWhole, seenCut) = (seen(try drawn(behind(before))), seen(try drawn(behind(bare))))
+        #expect(seenWhole > 600 && seenCut * 10 < seenWhole, "\(seenWhole) \(seenCut)")
         // The cape where its own vertices are: in each of its triangles, well inside its picture, under the forearm or
         // over it.
         let s = try #require(scene.bindings.geometry.layers.first { $0.id == cape }).entry.source.atlas
