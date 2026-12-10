@@ -265,3 +265,30 @@ test('on a version 9 package an addition the piece table has no room for, or alr
     restore()
   }
 })
+
+test('on a figure whose top is split into pieces, an addition rides the surface they draw, as a package\'s layer does', async () => {
+  const cases = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8'))
+  const v8 = structuredClone(cases.packages.v8)
+  const [face] = v8.layers
+  // The shirt, and a bow split out of it on the same rectangle: one surface (docs/format.md §5.14.5).
+  const top = (name: string, at: number, piece: string) => ({
+    ...face, name, role: 'topwear', group: 'body', x: 10, y: 80, w: 80, h: 40, atlas: { x: 0, y: 0.5 + at * 0.2, w: 0.4, h: 0.15 }, piece,
+  })
+  const playback = { ...v8, version: 9, layers: [top('topwear:shirt', 0, 'topwear:shirt'), top('topwear:bow', 1, 'topwear:bow'), face] }
+  const { restore, player, live, layers } = await stage(playback)
+  try {
+    const [shirt, bow] = layers()
+    assert.deepEqual([shirt.source.name, bow.source.name], ['topwear:shirt', 'topwear:bow'])
+    assert.equal(bow.attachment ?? null, null, 'the pieces of the surface ride nothing')
+    for (const mount of ['topwear:bow', 'torso']) {
+      live.previewEdits({ added: [clip('objects:pin', { mount, above: 'topwear:bow', x: 50, y: 90 })] })
+      const pin = layers().find(layer => layer.source.name === 'objects:pin')!
+      assert.equal(pin.attachment?.hostSource, shirt.source, mount)
+      assert.ok(shirt.attachmentDependents?.includes(pin), mount)
+    }
+  }
+  finally {
+    player.dispose()
+    restore()
+  }
+})

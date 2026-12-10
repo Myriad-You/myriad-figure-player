@@ -36,7 +36,7 @@ export const PIECE_BODY_HOSTS = [
 export const PIECE_HUMAN_FIELDS = ['label', 'kind', 'host', 'over', 'hiddenComplete', 'follow', 'motion', 'accents'] as const
 
 /** The most pieces a table lists, and the most items in each of a piece's or a layer's lists: the most layers. */
-const MAX_PIECES = 128
+export const MAX_PIECES = 128
 const MAX_LABEL = 64
 const MAX_SLUG = 32
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/

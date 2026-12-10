@@ -16,8 +16,10 @@ import { buildAnime25DLayerBinding } from './layerBinding'
 import { bindAttachmentRide, buildGpuLayer } from './layerGpuAssembly'
 import { isPieceId, layerMount } from './layerMount'
 import { createCutTexture } from './partSplit'
+import { MAX_PIECES } from './pieces'
 import { releaseCompiledGpu } from './playerPackage'
 import { readLayerPixels } from './webglRuntime'
+import { surfacePixels, wornSurface } from './wornSurface'
 
 /** The depth the import tool gives a role (docs/format.md §5.3.1), as an added piece takes it (docs/edit-record.md §4.5). */
 function conventionalDepth(role: string): number {
@@ -51,7 +53,7 @@ export function addedLayer(addition: Readonly<Anime25DEditAddition>, layers: rea
   const mount = mountOf(addition)
   const group = roleGroup(role)
     ?? (mount?.roles ? (HEAD_ROLES.has(mount.roles[0]) ? 'head' : 'body') : null)
-    ?? (mount && layers.find(layer => mount.holds(layer))?.group)
+    ?? (mount && layers.find(layer => isMountedOn(layer, mount))?.group)
     ?? 'body'
   return resolveAnime25DLayerSemantics({
     name: addition.name,
@@ -84,6 +86,20 @@ export interface AddedLayerContext {
 /** Reads a live layer's pixels from the atlas, each once. */
 type HostPixels = (layer: Anime25DPlaybackLayer) => CroppedLayerPixels | null
 
+/**
+ * A split figure's top pieces, which deform as one surface (wornSurface): to what rides them they are one host, the
+ * first piece, read as the surface's pixels (bindLayerAttachments). Null for a figure not split so.
+ */
+interface SurfaceHost {
+  split: readonly Anime25DPlaybackLayer[]
+  pixels: CroppedLayerPixels | null
+}
+
+function surfaceHostOf(playback: Readonly<Anime25DPlayback>, hostPixels: HostPixels): SurfaceHost | null {
+  const surface = wornSurface(playback.layers, 'topwear')
+  return surface && surface.length > 1 ? { split: surface, pixels: surfacePixels(surface, hostPixels) } : null
+}
+
 /** An addition made before (in `made`) is read from its own image, which is not in the atlas. */
 function hostPixelsOf(atlas: HTMLImageElement | null, made: ReadonlyMap<Anime25DPlaybackLayer, CroppedLayerPixels>): HostPixels {
   const read = new Map<Anime25DPlaybackLayer, CroppedLayerPixels | null>()
@@ -109,9 +125,11 @@ function buildAddedLayer(
   layers: readonly Anime25DGpuLayer[],
   at: number,
   hostPixels: HostPixels,
+  surface: SurfaceHost | null,
 ): Anime25DGpuLayer {
   const { gl, program, playback, current, collarClip } = context
   const readBindingPixels = (layer: Anime25DPlaybackLayer) => layer === source ? image as CroppedLayerPixels : hostPixels(layer)
+  const readHostPixels = (layer: Anime25DPlaybackLayer) => surface?.split[0] === layer ? surface.pixels : readBindingPixels(layer)
   const build: GpuLayerBuildContext = {
     gl,
     program,
@@ -143,12 +161,16 @@ function buildAddedLayer(
     for (let i = 0; i < alpha.length; i++) alpha[i] = image.pixels[i * 4 + 3]
     layer.touchAlpha = { alpha, width: image.width, height: image.height }
     // As bindLayerAttachments binds it: among the live layers in their order with it in its place (where it lies
-    // over the front hair counts), the collar's clip standing in for a neck drawn through it.
+    // over the front hair counts), the collar's clip standing in for a neck drawn through it, and a split figure's
+    // top pieces one host, the first, read as the surface they draw.
     const placed = [...layers.slice(0, at), layer, ...layers.slice(at)]
-    const hosts = placed.map(host => host.renderKind === 'neck' && collarClip
-      ? { ...host, rest: collarClip.rest, deformed: collarClip.deformed, indices: collarClip.indices }
-      : host)
-    layer.attachment = bindAnime25DLayerAttachment(source, hosts, playback.anchors, null, playback.pixelCanvas.width, readBindingPixels)
+    const hosts = placed.flatMap(host => surface && surface.split.indexOf(host.source) > 0
+      ? []
+      : host.renderKind === 'neck' && collarClip
+        ? [{ ...host, rest: collarClip.rest, deformed: collarClip.deformed, indices: collarClip.indices }]
+        : [host])
+    const aliases = surface ? new Map([[surface.split[0], surface.split]]) : undefined
+    layer.attachment = bindAnime25DLayerAttachment(source, hosts, playback.anchors, null, playback.pixelCanvas.width, readHostPixels, aliases)
     bindAttachmentRide(layer, playback, readBindingPixels)
   }
   catch (error) {
@@ -163,9 +185,23 @@ export interface AddedLayers {
   entries: { addition: Readonly<Anime25DEditAddition>; layer: Anime25DGpuLayer | null }[]
 }
 
-/** Whether `layer` is (part of) `target` as docs/edit-record.md §2 names one, on a package read without pieces. */
+/**
+ * Whether `layer` is (part of) `target` as docs/edit-record.md §2 names one (edit/src/lib.rs `is_target`): the piece
+ * it names; a layer named the target or one of its sub-layers; or, for a layer that names no piece, its coarse class.
+ * A layer names a piece only from version 9: the runtime reads an older package's `piece` under another name (§3.4).
+ */
 function isTarget(layer: Readonly<Anime25DPlaybackLayer>, target: string): boolean {
-  return layer.name === target || layer.name.startsWith(`${target}.`) || layer.role === target
+  const named = layer.name === target || layer.name.startsWith(`${target}.`)
+  return layer.piece !== undefined ? layer.piece === target || named : named || layer.role === target
+}
+
+/**
+ * Whether `layer` is what an `add` step finds `mount` to be (edit/src/added.rs `mount_layers`): a body part's, as the
+ * player reads it; a piece's or a coarse class's layers, as §2 names them. The player rides a piece's by name
+ * (docs/format.md §5.14.2), and one it finds none so named it rides the host its role guesses (§5.3.7).
+ */
+function isMountedOn(layer: Readonly<Anime25DPlaybackLayer>, mount: Readonly<Anime25DLayerMount>): boolean {
+  return mount.roles ? mount.holds(layer) : isTarget(layer, mount.name)
 }
 
 /** Where an addition goes among the drawn `layers`, one of which is its reference: over the last of what `above` names, under the first of `below`. */
@@ -253,8 +289,12 @@ export function placeAddedLayers(
   let live = layers.filter(layer => !gone.has(layer))
   // The package's layers with those added so far, as the edit program has them when it reaches each step.
   let known: readonly Anime25DPlaybackLayer[] = context.playback.layers
+  // The piece table, version 9 on: what it lists, and how many with those added so far (each adds one).
+  const listed = context.playback.pieces?.pieces ?? []
+  let pieces = listed.length
   const made = new Map<Anime25DPlaybackLayer, CroppedLayerPixels>()
   const hostPixels = hostPixelsOf(context.atlas, made)
+  let surface: SurfaceHost | null | undefined
   const entries: AddedLayers['entries'] = []
   try {
     for (const addition of additions) {
@@ -263,19 +303,21 @@ export function placeAddedLayers(
       const reference = (addition.above ?? addition.below)!
       // As the step skips it; and where what it goes over (under) or rides is only a layer the player does not draw,
       // it has nowhere to be drawn.
-      const skipped = known.some(layer => isTarget(layer, addition.name)) || !place ||
-        !known.some(layer => mount.holds(layer)) || known.length >= MAX_RIG_PARTS ||
+      const skipped = known.some(layer => isTarget(layer, addition.name)) || listed.some(piece => piece.id === addition.name) ||
+        !place || !known.some(layer => isMountedOn(layer, mount)) || known.length >= MAX_RIG_PARTS || pieces >= MAX_PIECES ||
         !live.some(layer => isTarget(packageLayerOf(layer.source), reference)) ||
-        !live.some(layer => mount.holds(packageLayerOf(layer.source)))
+        !live.some(layer => isMountedOn(packageLayerOf(layer.source), mount))
       if (skipped) {
         entries.push({ addition, layer: null })
         continue
       }
       const at = stackedAt(live, addition)
       const source = { ...addedLayer(addition, known), z: place.z }
-      const layer = buildAddedLayer(source, addition.image, context, live, at, hostPixels)
+      if (surface === undefined) surface = surfaceHostOf(context.playback, hostPixels)
+      const layer = buildAddedLayer(source, addition.image, context, live, at, hostPixels, surface)
       live = [...live.slice(0, at), layer, ...live.slice(at)]
       known = [...known.slice(0, place.index), source, ...known.slice(place.index)]
+      pieces += 1
       made.set(source, addition.image as CroppedLayerPixels)
       entries.push({ addition, layer })
     }
