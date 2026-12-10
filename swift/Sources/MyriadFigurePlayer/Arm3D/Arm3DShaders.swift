@@ -1,0 +1,629 @@
+import Foundation
+
+/// The modelled gesture arm's shaders (`arm3dShaders.ts`; rust/src/arm3d/arm3d.wgsl) in Metal Shading Language. Positions
+/// are on the playback canvas (`size`), depth toward the viewer; textures are straight (not premultiplied) and every
+/// output is premultiplied.
+///
+/// As the Rust port's: clip depth runs 0…1 (GL's −1…1 halved and shifted); a fragment's position counts rows from the top
+/// (GL's `gl_FragCoord` from the bottom), so what read `rows - y` reads `y`; a fragment takes its derivatives first and
+/// samples with them, or at the level GL's `textureLod` names. Textures `t0`…`t11` are bound at 0…11, the repeating
+/// sampler at 0 and the clamped one at 1, the arm's uniforms (`Arm`) at fragment buffer 0 and vertex buffer 1, a mesh's
+/// vertices (floats side by side) at vertex buffer 0.
+extension Arm3D {
+    enum Shaders {
+        static let source = """
+        #include <metal_stdlib>
+        using namespace metal;
+
+        struct Arm {
+            float4 size;      // size.xy, push, depth
+            float4 a;         // back, fold, rest, unlined
+            float4 solid;
+            float4 mask_rect;
+            float4 b;         // fade_top, rest_end, open, lined
+            float4 band;      // band (from, to, on), ink
+            float4 band_b;
+            float4 band_c;
+            float4 c;         // also.xy, ground_on, unused
+            float4 elbow_on;  // elbow on (own, b, c), unused
+            float4 line;      // line.rgb, alpha
+            float4 ground_rect;
+            float4 to_drawn0;
+            float4 to_drawn1;
+            float4 h;         // hanging, rest_near, hand_hang, hand_rest
+            float4 i;         // rest_shown, exact, near, has_full
+            float4 lit;       // lit.rgb, plain_wrist
+            float4 shade;     // shade.rgb, unworn
+            float4 wrist;     // wrist tone.rgb, unused
+            float4 full_map;
+            float4 pic_map;
+            float4 j;         // to_view.xy, rows, whole solid
+            float4 row0;
+            float4 row1;
+            float4 axis;
+            float4 pixel;     // pixel.xy, step.xy
+            float4 k;         // sigma, reach, feet, glow (the composite's)
+            float4 hole_tone;
+            float4 skin;
+            float4 tone;
+            float4 sides;     // sides.xy, origin.xy
+            float4 foot[8];
+        };
+
+        float4 project(float3 p, constant Arm &u) {
+            float z = (u.a.x - p.z) / u.size.w;
+            return float4(p.x / u.size.x * 2.0 - 1.0, 1.0 - p.y / u.size.y * 2.0, z * 0.5 + 0.5, 1.0);
+        }
+
+        // ---- The sleeve: t0 the sleeve, t1 its arm mask, t2 lifted, t3 the ground's cut, t4 the shoulder cap, t5/t6
+        // another gesture's sleeve and lifted, t7/t8 a third's, t9 its elbow's own, t10/t11 the others' elbows.
+
+        struct SleeveOut {
+            float4 at [[position]];
+            float2 uv;
+            float3 nrm;
+            float v;
+            float2 pic;
+            float2 on;
+            float2 own;
+        };
+
+        vertex SleeveOut sleeveVertex(uint id [[vertex_id]], const device float *m [[buffer(0)]], constant Arm &u [[buffer(1)]]) {
+            const device float *q = m + id * 12;
+            float3 pos = float3(q[0], q[1], q[2]), nrm = float3(q[3], q[4], q[5]);
+            float2 uv = float2(q[6], q[7]);
+            SleeveOut o;
+            // The upper arm set back (in depth only) under a forearm folded over it, into the elbow.
+            o.at = project(pos + nrm * u.size.z - float3(0.0, 0.0, u.a.y * (1.0 - smoothstep(0.42, 0.5, uv.y))), u);
+            o.uv = uv;
+            o.nrm = nrm;
+            o.v = uv.y;
+            o.pic = float2(q[8], q[9]);
+            o.on = (pos + nrm * u.size.z).xy;
+            o.own = float2(q[10], q[11]);
+            return o;
+        }
+
+        struct Grads { float2 uv_x, uv_y, own_x, own_y; };
+
+        float3 cloth_of(texture2d<float> tex, texture2d<float> lifted, texture2d<float> elbow, sampler rs, float has_elbow, float3 band,
+                        float2 uv, float2 own, Grads g, constant Arm &u) {
+            float off = band.z * (1.0 - smoothstep(0.55, 0.995, u.a.z)) * smoothstep(band.x - 0.015, band.x, uv.y) * (1.0 - smoothstep(band.y, band.y + 0.015, uv.y));
+            float mine = step(1.5, uv.x) * has_elbow * (1.0 - smoothstep(0.9, 0.995, u.a.z));
+            float3 e = elbow.sample(rs, own, gradient2d(g.own_x, g.own_y)).rgb;
+            float3 s = tex.sample(rs, uv, gradient2d(g.uv_x, g.uv_y)).rgb;
+            float3 l = lifted.sample(rs, uv, gradient2d(g.uv_x, g.uv_y)).rgb;
+            return mix(mix(s, l, off), e, mine);
+        }
+
+        // The cuff's cloth at its palest round the rim.
+        float3 pale(texture2d<float> t0, sampler rs) {
+            float3 hi = float3(0.0);
+            for (int i = 0; i < 8; i++) {
+                float3 t = t0.sample(rs, float2(float(i) / 8.0, 0.93), level(3.0)).rgb;
+                if (dot(t, float3(1.0)) > dot(hi, float3(1.0))) {
+                    hi = t;
+                }
+            }
+            return hi;
+        }
+
+        fragment float4 sleeveFragment(SleeveOut v [[stage_in]], bool front [[front_facing]], constant Arm &u [[buffer(0)]],
+                                       sampler rs [[sampler(0)]], sampler cs [[sampler(1)]],
+                                       texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]], texture2d<float> t2 [[texture(2)]],
+                                       texture2d<float> t3 [[texture(3)]], texture2d<float> t4 [[texture(4)]], texture2d<float> t5 [[texture(5)]],
+                                       texture2d<float> t6 [[texture(6)]], texture2d<float> t7 [[texture(7)]], texture2d<float> t8 [[texture(8)]],
+                                       texture2d<float> t9 [[texture(9)]], texture2d<float> t10 [[texture(10)]], texture2d<float> t11 [[texture(11)]]) {
+            // Derivatives first, while every fragment of the quad is here.
+            Grads g;
+            g.uv_x = dfdx(v.uv);
+            g.uv_y = dfdy(v.uv);
+            g.own_x = dfdx(v.own);
+            g.own_y = dfdy(v.own);
+            float2 m = (v.pic - u.mask_rect.xy) / u.mask_rect.zw;
+            float2 mask_x = dfdx(m);
+            float2 mask_y = dfdy(m);
+            float mask_a = t1.sample(cs, m, gradient2d(mask_x, mask_y)).a;
+            float4 cap = t4.sample(cs, m, gradient2d(mask_x, mask_y));
+            float3 c0 = cloth_of(t0, t2, t9, rs, u.elbow_on.x, u.band.xyz, v.uv, v.own, g, u);
+            float3 cb = cloth_of(t5, t6, t10, rs, u.elbow_on.y, u.band_b.xyz, v.uv, v.own, g, u);
+            float3 cc = cloth_of(t7, t8, t11, rs, u.elbow_on.z, u.band_c.xyz, v.uv, v.own, g, u);
+            c0 = mix(c0, cb, select(0.0, u.c.x, u.c.x > 0.0));
+            c0 = mix(c0, cc, select(0.0, u.c.y, u.c.y > 0.0));
+            float nz = normalize(v.nrm).z;
+            float rest = u.a.z;
+            float unlined = smoothstep(0.9, 0.995, rest);
+            unlined = max(unlined, u.a.w);
+            float upper_face = smoothstep(0.2, 0.5, nz) * (1.0 - smoothstep(u.b.y, u.b.y + 0.02, v.v));
+            float in_picture = step(0.0, v.pic.x) * step(v.pic.x, 1.0) * step(0.0, v.pic.y) * step(v.pic.y, 1.0);
+            float hang = smoothstep(0.985, 1.0, rest);
+            float a = max(smoothstep(0.0, u.b.x, v.v), max(smoothstep(0.2, 0.8, rest), upper_face) * smoothstep(0.0, 0.03, v.v)) * mix(1.0, in_picture, hang);
+            float in_mask = step(0.0, m.x) * step(m.x, 1.0) * step(0.0, m.y) * step(m.y, 1.0);
+            a *= mix(1.0, mask_a * in_mask, hang * smoothstep(u.b.y - 0.02, u.b.y + 0.02, v.v));
+            // The shoulder's cap (its v below the sleeve's): the portrait's own picture of the arm there.
+            if (v.v < -0.5) {
+                if (u.solid.a > 0.0) {
+                    discard_fragment();
+                    return float4(0.0);
+                }
+                float4 t = cap * in_mask;
+                float ca = t.a * v.uv.x;
+                if (ca < 0.004) {
+                    discard_fragment();
+                    return float4(0.0);
+                }
+                return float4(t.rgb * ca, ca);
+            }
+            float edge = 0.0;
+            if (u.c.z > 0.0) {
+                float2 gp = (float2(dot(u.to_drawn0.xyz, float3(v.on, 1.0)), dot(u.to_drawn1.xyz, float3(v.on, 1.0))) - u.ground_rect.xy) / u.ground_rect.zw;
+                float2 mm = 24.0 / u.ground_rect.zw;
+                float in_g = step(-mm.x, gp.x) * step(gp.x, 1.0 + mm.x) * step(-mm.y, gp.y) * step(gp.y, 1.0 + mm.y);
+                float2 cut = t3.sample(cs, gp, level(0.0)).rg * in_g * u.c.z;
+                a *= 1.0 - cut.r;
+                edge = cut.g;
+            }
+            // The outline takes the fabric's own colour, darkened.
+            if (u.solid.a > 1.5) {
+                float la = a * (1.0 - unlined);
+                return float4(mix(u.solid.rgb, c0 * u.band.w, 0.75) * la, la);
+            }
+            // A mark (the upper arm's stencil): only where it is all but solid.
+            if (u.solid.a > 0.0) {
+                if (a < 0.5) {
+                    discard_fragment();
+                    return float4(0.0);
+                }
+                return float4(u.solid.rgb * a, a);
+            }
+            float3 c = c0;
+            c *= mix(mix(0.82, 1.0, smoothstep(-0.2, 0.6, nz)), 1.0, smoothstep(0.9, 0.995, rest));
+            float open = u.b.z;
+            float lined = u.b.w;
+            if (!front) {
+                float3 lo = float3(1.0);
+                float3 avg = float3(0.0);
+                for (int k = 0; k < 8; k++) {
+                    float3 t = t0.sample(rs, float2(float(k) / 8.0, open - 0.035), level(0.0)).rgb;
+                    if (dot(t, float3(1.0)) < dot(lo, float3(1.0))) {
+                        lo = t;
+                    }
+                    avg += t / 8.0;
+                }
+                float3 into;
+                if (lined > 0.5) {
+                    into = pale(t0, rs) * mix(float3(0.8, 0.7, 0.66), float3(0.93, 0.86, 0.81), smoothstep(open - 0.07, open, v.v));
+                } else {
+                    into = mix(lo, avg, 0.45) * mix(0.3, 0.68, smoothstep(open - 0.07, open, v.v));
+                }
+                c = mix(c, into, smoothstep(open - 0.4, open - 0.3, v.v));
+                a *= smoothstep(0.15, 0.3, v.v);
+            } else if (v.v > 1.005) {
+                float3 rim = t0.sample(rs, float2(v.uv.x, 0.93), level(3.0)).rgb;
+                if (v.v < 1.02) {
+                    c = mix(u.line.rgb, rim * 0.4, 0.75);
+                } else if (lined > 0.5 && v.v > 1.055) {
+                    c = pale(t0, rs) * mix(float3(0.95, 0.88, 0.83), float3(0.82, 0.72, 0.68), smoothstep(1.06, 1.1, v.v));
+                } else {
+                    c = rim * mix(float3(1.0), select(float3(0.62), float3(0.95, 0.88, 0.83), lined > 0.5), smoothstep(1.025, 1.05, v.v));
+                }
+            }
+            c = mix(c, mix(u.line.rgb, c * 0.4, 0.75), edge);
+            return float4(c * a, a);
+        }
+
+        // ---- The wrist and hand: t0 the hand, t1 the arm mask (hanging), t2 the gesture's layer, t3 the whole drawn hand.
+
+        struct HandOut {
+            float4 at [[position]];
+            float3 nrm;
+            float2 uv;
+            float2 pic;
+            float wt;
+            float2 hang_pic;
+            float hang_wt;
+            float along;
+            float face;
+        };
+
+        vertex HandOut handVertex(uint id [[vertex_id]], const device float *m [[buffer(0)]], constant Arm &u [[buffer(1)]]) {
+            const device float *q = m + id * 16;
+            float3 pos = float3(q[0], q[1], q[2]), nrm = float3(q[3], q[4], q[5]);
+            HandOut o;
+            // Brought forward (in depth only) over the elbow a folded forearm lies across.
+            o.at = project(pos + nrm * u.size.z + float3(0.0, 0.0, u.a.y), u);
+            o.nrm = nrm;
+            o.uv = float2(q[6], q[7]);
+            o.pic = float2(q[8], q[9]);
+            o.wt = q[10];
+            o.hang_pic = float2(q[11], q[12]);
+            o.hang_wt = q[13];
+            o.along = q[14];
+            o.face = q[15];
+            return o;
+        }
+
+        fragment float4 handFragment(HandOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]],
+                                     texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]],
+                                     texture2d<float> t2 [[texture(2)]], texture2d<float> t3 [[texture(3)]]) {
+            float2 pic_x = dfdx(v.pic);
+            float2 pic_y = dfdy(v.pic);
+            float2 hang_x = dfdx(v.hang_pic);
+            float2 hang_y = dfdy(v.hang_pic);
+            float2 fp = v.pic * u.full_map.zw + u.full_map.xy;
+            float2 fp_x = dfdx(fp);
+            float2 fp_y = dfdy(fp);
+            float4 hung_s = t1.sample(cs, v.hang_pic, gradient2d(hang_x, hang_y));
+            float4 t_s = t0.sample(cs, v.pic, gradient2d(pic_x, pic_y));
+            float4 full = t3.sample(cs, fp, gradient2d(fp_x, fp_y));
+            float al = u.line.a;
+            float on_mask = step(0.0, v.hang_pic.x) * step(v.hang_pic.x, 1.0) * step(0.0, v.hang_pic.y) * step(v.hang_pic.y, 1.0);
+            float4 hung = hung_s * on_mask;
+            float hang_hand = u.h.z * step(-1.5, v.uv.y) * u.h.w;
+            al *= mix(1.0, hung.a, hang_hand * max(u.i.x, smoothstep(0.75, 0.98, u.h.w)));
+            float2 in01 = step(float2(0.0), v.pic) * step(v.pic, float2(1.0));
+            float in_pic = in01.x * in01.y;
+            float differs = t2.sample(cs, v.pic, level(2.0)).a * in_pic;
+            float hand2 = t0.sample(cs, v.pic, level(2.0)).a;
+            float drawn_here = max(smoothstep(0.03, 0.25, hand2 * in_pic) * smoothstep(0.03, 0.2, differs), smoothstep(0.5, 0.9, differs));
+            float2 edge = min(fp, 1.0 - fp);
+            float fin = u.i.w * smoothstep(0.0, 0.04, min(edge.x, edge.y));
+            float worn = select(1.0, 1.0 - u.lit.w, v.uv.y < -1.5);
+            float exact = u.i.y;
+            float held = exact * fin * full.a * worn;
+            if (v.uv.y >= -1.5) {
+                al *= mix(1.0, drawn_here, exact * (1.0 - fin));
+            }
+            al *= mix(1.0, full.a, exact * fin * worn);
+            if (u.solid.a > 0.0) {
+                float under = exact * smoothstep(0.85, 0.98, hand2) * t_s.a * in_pic * worn;
+                return float4(mix(mix(mix(u.solid.rgb, t_s.rgb, under), full.rgb, held), hung.rgb, hang_hand * hung.a) * al, al);
+            }
+            float3 n = normalize(v.nrm);
+            float d = dot(n, normalize(float3(-0.45, -0.55, 0.7)));
+            float3 shade_c = u.shade.rgb;
+            float3 lit = mix(u.lit.rgb, shade_c, 0.3);
+            float3 shade = mix(shade_c, lit, 0.45);
+            float3 toon = mix(shade, lit, smoothstep(-0.3, -0.05, d));
+            float on_f = step(0.001, v.along);
+            toon = mix(toon, mix(mix(shade_c, lit, 0.15), lit, smoothstep(-0.2, 0.15, d)), on_f);
+            float rim = 1.0 - smoothstep(0.3, 0.92, abs(n.z));
+            float end_on = smoothstep(0.45, 0.8, v.face);
+            toon = mix(toon, shade_c * float3(0.96, 0.86, 0.86) * float3(0.9, 0.79, 0.79), rim * on_f * 0.95 * (1.0 - 0.8 * end_on));
+            float4 t = t_s * in_pic;
+            float lod = mix(3.0, 1.5, on_f);
+            float e = smoothstep(0.4, 0.95, t0.sample(cs, v.pic, level(lod)).a * in_pic);
+            float side_on = 1.0 - smoothstep(0.35, 0.75, abs(n.z));
+            float ink = 1.0 - smoothstep(0.05, 0.2, dot(t.rgb - shade_c * 0.85, float3(0.3, 0.59, 0.11)));
+            float drop = on_f * (0.35 + 0.65 * side_on);
+            float w = t.a * e * v.wt * (1.0 - ink * max(drop, 1.0 - u.i.z));
+            // Between gestures the drawing only as near as the hand still is to it.
+            w *= 1.0 - u.shade.w;
+            float inside = smoothstep(0.85, 0.98, hand2);
+            w = max(w, exact * max(inside, smoothstep(0.5, 0.95, t.a)) * t.a);
+            float hang_level = t1.sample(cs, v.hang_pic, level(3.0)).a;
+            if (v.uv.y < -1.5) {
+                float side = 1.0 - smoothstep(0.15, 0.7, abs(n.z));
+                toon = mix(u.wrist.rgb, mix(shade_c, u.wrist.rgb, 0.45), 1.0 - smoothstep(-0.3, -0.05, d));
+                toon = mix(toon, shade_c * float3(0.93, 0.85, 0.84), max(v.uv.x * 0.85, side * 0.32));
+                toon = mix(toon, u.wrist.rgb, smoothstep(0.45, 0.8, -2.0 - v.uv.y));
+                float4 hh = hung_s;
+                float hw = hh.a * smoothstep(0.4, 0.95, hang_level) * v.hang_wt * u.h.y;
+                hw *= on_mask;
+                float rw = w * (1.0 - u.h.x) * worn;
+                w = rw + hw * (1.0 - rw);
+                if (w > 0.0) {
+                    t = float4((t.rgb * rw + hh.rgb * hw * (1.0 - rw)) / w, t.a);
+                }
+            } else {
+                w = mix(w, 1.0, hang_hand * hung.a);
+                t = float4(mix(t.rgb, hung.rgb, hang_hand * hung.a), t.a);
+            }
+            toon = mix(toon, toon * float3(1.0, 0.86, 0.84), smoothstep(0.72, 0.97, v.along) * 0.75);
+            float joint = max(1.0 - smoothstep(0.004, 0.02, abs(v.along - 0.3333)), 0.7 * (1.0 - smoothstep(0.004, 0.018, abs(v.along - 0.6667))));
+            toon = mix(toon, shade_c * float3(0.82, 0.68, 0.66), joint * smoothstep(0.45, 0.8, n.z) * step(0.01, v.along) * 0.35);
+            return float4(mix(mix(toon, t.rgb, w), full.rgb, held) * al, al);
+        }
+
+        // ---- A drawing laid on the arm: t0.
+
+        struct HeldOut {
+            float4 at [[position]];
+            float2 uv;
+        };
+
+        vertex HeldOut heldVertex(uint id [[vertex_id]], const device float *m [[buffer(0)]], constant Arm &u [[buffer(1)]]) {
+            const device float *q = m + id * 4;
+            HeldOut o;
+            o.at = float4(q[0] / u.size.x * 2.0 - 1.0, 1.0 - q[1] / u.size.y * 2.0, 0.5, 1.0);
+            o.uv = float2(q[2], q[3]);
+            return o;
+        }
+
+        fragment float4 heldFragment(HeldOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]], texture2d<float> t0 [[texture(0)]]) {
+            float4 c = t0.sample(cs, v.uv);
+            float a = c.a * u.line.a;
+            return float4(c.rgb * a, a);
+        }
+
+        // ---- A full-screen triangle.
+
+        struct FullOut { float4 at [[position]]; };
+
+        vertex FullOut fullVertex(uint id [[vertex_id]]) {
+            float2 p = float2(float((id << 1u) & 2u), float(id & 2u));
+            FullOut o;
+            o.at = float4(p * 2.0 - 1.0, 0.5, 1.0);
+            return o;
+        }
+
+        // ---- The whole drawn hand where it was drawn, carried with the hand: t0 the hand's cut-out, t1 the whole drawn hand.
+
+        fragment float4 wholeFragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]],
+                                      texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]]) {
+            float3 p = float3(v.at.xy * u.j.xy, 1.0);
+            float2 q = float2(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
+            float2 uv = (q - u.pic_map.xy) * u.pic_map.zw;
+            float along = smoothstep(-0.12, 0.0, dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw));
+            float2 fp = uv * u.full_map.zw + u.full_map.xy;
+            float2 edge = min(fp, 1.0 - fp);
+            float4 c = t1.sample(cs, fp, level(0.0));
+            float2 in01 = step(float2(0.0), uv) * step(uv, float2(1.0));
+            float a = u.i.y * along * smoothstep(0.0, 0.04, min(edge.x, edge.y)) * smoothstep(0.5, 0.9, t0.sample(cs, uv, level(0.0)).a) * c.a * in01.x * in01.y;
+            if (u.j.w > 0.0) {
+                if (a < 0.5) {
+                    discard_fragment();
+                    return float4(0.0);
+                }
+                return float4(1.0);
+            }
+            return float4(c.rgb * a, a);
+        }
+
+        // ---- The gap shadow between fingers and the small holes the hand closes: t0 the arm's own target, t1 what the
+        // hand covers.
+
+        float3 gap_fill(float2 uv, constant Arm &u, sampler cs, texture2d<float> t0, texture2d<float> t1) {
+            float3 s = float3(0.0);
+            float w = 0.0;
+            float2 step_ = u.pixel.zw;
+            for (int a = 0; a < 16; a++) {
+                float th = float(a) * 0.392699;
+                float2 dir = float2(cos(th), sin(th));
+                for (int i = 1; i <= 28; i++) {
+                    float d = u.k.y * float(i) / 28.0;
+                    if (t1.sample(cs, uv + dir * d * step_, level(0.0)).a < 0.5) {
+                        continue;
+                    }
+                    float4 c = t0.sample(cs, uv + dir * (d + 3.0) * step_, level(0.0));
+                    if (c.a > 0.9) {
+                        float3 col = c.rgb / c.a;
+                        float3 e = col - u.skin.rgb;
+                        float k = exp(-dot(e, e) * 12.0) / d;
+                        s += col * k;
+                        w += k;
+                    }
+                    break;
+                }
+            }
+            return select(u.hole_tone.rgb, mix(u.hole_tone.rgb, s / w, 0.85), w > 1e-4);
+        }
+
+        fragment float4 gapFragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]],
+                                    texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]]) {
+            float2 uv = v.at.xy * u.pixel.xy;
+            float2 step_ = u.pixel.zw;
+            float sigma = u.k.x;
+            float own = t1.sample(cs, uv, level(0.0)).a;
+            float s = 0.0;
+            float w = 0.0;
+            for (int y = -3; y <= 3; y++) {
+                for (int x = -3; x <= 3; x++) {
+                    float2 d = float2(float(x), float(y)) * sigma * 0.7;
+                    float g = exp(-dot(d, d) / (2.0 * sigma * sigma));
+                    s += t1.sample(cs, uv + d * step_, level(0.0)).a * g;
+                    w += g;
+                }
+            }
+            float k = clamp((s / w - 0.6) / 0.2, 0.0, 1.0) * (1.0 - own) * 0.85;
+            bool wide = own < 0.5;
+            for (int y = -3; y <= 3 && wide; y++) {
+                for (int x = -3; x <= 3 && wide; x++) {
+                    if (x * x + y * y <= 10) {
+                        wide = t1.sample(cs, uv + float2(float(x), float(y)) * step_, level(0.0)).a < 0.5;
+                    }
+                }
+            }
+            if (own < 0.5) {
+                int open = 0;
+                for (int a = 0; a < 16 && open <= 6 && (open == 0 || !wide); a++) {
+                    float th = float(a) * 0.392699;
+                    float2 dir = float2(cos(th), sin(th));
+                    bool hit = false;
+                    for (int i = 1; i <= 14 && !hit; i++) {
+                        hit = t1.sample(cs, uv + dir * u.k.y * float(i) / 14.0 * step_, level(0.0)).a > 0.5;
+                    }
+                    if (!hit) {
+                        open++;
+                    }
+                }
+                if (open == 0 && wide) {
+                    float3 c = gap_fill(uv, u, cs, t0, t1);
+                    return float4(c.r, 1.0, c.g, c.b);
+                }
+                if (open <= 6 && !wide) {
+                    return float4(k, 0.4, own, 1.0);
+                }
+            }
+            return float4(k, 0.0, own, 1.0);
+        }
+
+        // ---- Laid over the arm: the gap's shadow, a hole's skin: t0 the gap mask.
+
+        int cores_at(float2 c, constant Arm &u, sampler cs, texture2d<float> t0) {
+            int n = 0;
+            for (int y = -9; y <= 9; y++) {
+                for (int x = -9; x <= 9; x++) {
+                    if (x * x + y * y <= 81 && t0.sample(cs, c + float2(float(x), float(y)) * u.pixel.zw, level(0.0)).g > 0.7) {
+                        n++;
+                    }
+                }
+            }
+            return n;
+        }
+
+        fragment float4 gap2Fragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]], texture2d<float> t0 [[texture(0)]]) {
+            const int min_core = 18;
+            float2 uv = v.at.xy * u.pixel.xy;
+            float2 step_ = u.pixel.zw;
+            float4 m = t0.sample(cs, uv, level(0.0));
+            int best = 99;
+            float3 col = u.hole_tone.rgb;
+            float2 at0 = float2(0.0);
+            for (int y = -6; y <= 6; y++) {
+                for (int x = -6; x <= 6; x++) {
+                    int r = x * x + y * y;
+                    if (r > 36 || r >= best) {
+                        continue;
+                    }
+                    float4 n = t0.sample(cs, uv + float2(float(x), float(y)) * step_, level(0.0));
+                    if (n.g > 0.7) {
+                        best = r;
+                        col = float3(n.r, n.b, n.a);
+                        at0 = float2(float(x), float(y)) * step_;
+                    }
+                }
+            }
+            if (best < 99 && cores_at(uv + at0, u, cs, t0) < min_core && cores_at(uv, u, cs, t0) < min_core) {
+                if (m.g > 0.7) {
+                    return float4(u.tone.rgb * 0.85, 0.85);
+                }
+                best = 99;
+            }
+            if (m.g > 0.7) {
+                return float4(m.r, m.b, m.a, 1.0);
+            }
+            if (best <= 10 && m.b < 0.5) {
+                return float4(col, 1.0);
+            }
+            if (best < 99 && m.b < 0.5) {
+                bool clear = true;
+                for (int t = 1; t < 6 && clear; t++) {
+                    clear = t0.sample(cs, uv + at0 * float(t) / 6.0, level(0.0)).b < 0.5;
+                }
+                if (clear) {
+                    return float4(col, 1.0);
+                }
+            }
+            if (best < 99 && m.b >= 0.5) {
+                float a = mix(1.0, 0.6, clamp(float(best - 25) / 11.0, 0.0, 1.0));
+                return float4(col * a, a);
+            }
+            if (m.g > 0.2) {
+                float2 near = float2(0.0);
+                for (int y = -8; y <= 8; y++) {
+                    for (int x = -8; x <= 8; x++) {
+                        int r = x * x + y * y;
+                        if (r > 64) {
+                            continue;
+                        }
+                        float2 d = float2(float(x), float(y)) * step_;
+                        float4 n = t0.sample(cs, uv + d, level(0.0));
+                        if (n.g < 0.7) {
+                            continue;
+                        }
+                        bool clear = true;
+                        for (int t = 1; t < 8 && clear; t++) {
+                            clear = t0.sample(cs, uv + d * float(t) / 8.0, level(0.0)).b < 0.5;
+                        }
+                        if (clear && r < best) {
+                            best = r;
+                            col = float3(n.r, n.b, n.a);
+                            near = d;
+                        }
+                    }
+                }
+                if (best < 99 && (cores_at(uv + near, u, cs, t0) >= min_core || cores_at(uv, u, cs, t0) >= min_core)) {
+                    return float4(col, 1.0);
+                }
+            }
+            return float4(u.tone.rgb * m.r, m.r);
+        }
+
+        // ---- The arm's target laid on her: t0 the arm, nothing below the picture's foot nor past its cut sides.
+        // `origin` is where her canvas starts in the frame drawn into.
+
+        // The arm's target where it lies on her (before its presence); false where it is cut away (below the picture's
+        // foot, past its cut sides).
+        bool laid(float4 at, constant Arm &u, sampler cs, texture2d<float> t0, thread float4 &out) {
+            float2 local = at.xy - u.sides.zw;
+            float2 uv = local * u.pixel.xy;
+            float2 p = local * u.j.xy;
+            int feet = int(u.k.z);
+            if (feet >= 2) {
+                float foot = u.foot[0].y;
+                for (int i = 1; i < 16; i++) {
+                    if (i >= feet) {
+                        break;
+                    }
+                    float4 a4 = u.foot[(i - 1) / 2];
+                    float4 b4 = u.foot[i / 2];
+                    float2 a = select(a4.xy, a4.zw, ((i - 1) % 2) == 1);
+                    float2 b = select(b4.xy, b4.zw, (i % 2) == 1);
+                    if (p.x >= a.x) {
+                        foot = select(b.y, mix(a.y, b.y, (p.x - a.x) / max(1e-4, b.x - a.x)), p.x <= b.x);
+                    }
+                }
+                if (p.y > foot) {
+                    return false;
+                }
+            }
+            if (p.x < u.sides.x - u.j.x || p.x > u.sides.y + u.j.x) {
+                return false;
+            }
+            out = t0.sample(cs, uv, level(0.0));
+            return true;
+        }
+
+        // Lifted for glasses that add light to the room, as her layers are.
+        float4 glowed(float4 c, float amount) {
+            if (amount <= 0.0 || c.a <= 0.0) {
+                return c;
+            }
+            float3 straight = clamp(c.rgb / c.a, float3(0.0), float3(1.0));
+            float3 lift = 1.0 - straight;
+            float3 lifted = straight + 0.3 * amount * lift * lift * lift;
+            return float4(lifted * c.a, c.a);
+        }
+
+        fragment float4 compositeFragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]], texture2d<float> t0 [[texture(0)]]) {
+            float4 c;
+            if (!laid(v.at, u, cs, t0, c)) {
+                discard_fragment();
+                return float4(0.0);
+            }
+            return glowed(c, u.k.w) * u.line.a;
+        }
+
+        // On her surface for the light: not its colours but flat, at an arm's height (`FIGURE_ARM_HEIGHT`) or a hand's
+        // (`FIGURE_HAND_HEIGHT`).
+        fragment float4 surfaceArmFragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]], texture2d<float> t0 [[texture(0)]]) {
+            float4 c;
+            if (!laid(v.at, u, cs, t0, c)) {
+                discard_fragment();
+                return float4(0.0);
+            }
+            return float4(float2(128.0 / 255.0), 0.9, 1.0) * (c.a * u.line.a);
+        }
+
+        fragment float4 surfaceHandFragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]], texture2d<float> t0 [[texture(0)]]) {
+            float4 c;
+            if (!laid(v.at, u, cs, t0, c)) {
+                discard_fragment();
+                return float4(0.0);
+            }
+            return float4(float2(128.0 / 255.0), 1.0, 1.0) * (c.a * u.line.a);
+        }
+        """
+    }
+}

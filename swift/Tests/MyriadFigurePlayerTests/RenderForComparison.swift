@@ -47,7 +47,8 @@ import UniformTypeIdentifiers
     // PHYSICS=0: her hanging parts held still, as a host asks with the driver's `physics` off.
     driver.phys = ProcessInfo.processInfo.environment["PHYSICS"] != "0"
     var rebound = RigIrisRebound()
-    // Her body's answer to a gesture arm she raised, on the driver as given (as `rust/examples/render.rs` does).
+    // Her body's answer to a gesture arm she raised, modelled or drawn (`raisedGestures`, stage.rs `raised`), on the
+    // driver as given (as `rust/examples/render.rs` does); her modelled arms are drawn from her frame.
     // CARRY=0: none, to tell her arm's part of a frame from her body's.
     var carry = RigGestureCarry()
     let carrying = ProcessInfo.processInfo.environment["CARRY"] != "0"
