@@ -35,7 +35,10 @@ public struct RigPlaybackDocument: Sendable {
         public internal(set) var ownKey: String? = nil
         /// `piece` as it came, read as `piece` in version 9 only.
         var pieceAsCame: RigLayerMount.Raw? = nil
-        private enum CodingKeys: String, CodingKey { case name, synthetic, role, group, z, depth, phys, fade, side, x, y, w, h, atlas, strands, mount, pieceAsCame = "piece" }
+        /// A gesture arm's own (`armVariant`, docs/format.md §5.3.5): the gesture it draws and how it lifts; one that
+        /// cannot be read is none.
+        public internal(set) var armVariant: RigGestureArms.Variant.Raw? = nil
+        private enum CodingKeys: String, CodingKey { case name, synthetic, role, group, z, depth, phys, fade, side, x, y, w, h, atlas, strands, mount, pieceAsCame = "piece", armVariant }
         /// What it is worn on, as the player reads it (layerMount.ts).
         public var layerMount: RigLayerMount? { RigLayerMount.of(role: role,fade: fade,phys: phys,mount: mount?.value) }
         /// The name of the package's layer it is drawn for.

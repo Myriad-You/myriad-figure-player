@@ -147,8 +147,7 @@ public enum RigMouthRuntime {
         public func opacity(fade: String?, side: String?) -> Double {
             guard let fade, !fade.isEmpty else { return 1 }
             switch fade {
-            // Upstream shows gesture arms by its arm variant presenter alone (myriad-figure mouthRuntime.ts:242, :429 at
-            // 0dc7c73c1); native has no presenter yet (docs/FULL-BODY.md, 2026-11-10), so they stay hidden.
+            // Gesture arms are shown by their presenter alone (mouthRuntime.ts), RigGestureArms, after this.
             case "armVariant": return 0
             case "accentNotes": return accentNotes
             case "accentQuestion": return accentQuestion

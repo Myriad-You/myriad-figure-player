@@ -242,11 +242,9 @@ func png(width: Int, height: Int) throws -> Data {
         #expect(key.limits.lowerBound == value("min") && key.limits.upperBound == value("max"), "\(key.rawValue) range")
         matched.insert(try #require(field["name"] as? String))
     }
-    // And the other way: every number in it is one key here, so it is the whole list (docs/engine-export.md §3),
-    // but for the gesture arms' numbers, as this player draws no gesture arms yet.
+    // And the other way: every number in it is one key here, so it is the whole list (docs/engine-export.md §3).
     let lacking = Set(numbers.compactMap { $0["name"] as? String }).subtracting(matched)
-    #expect(lacking == Set(["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"]),
-            "docs/driver.json has numbers this player has no key for")
+    #expect(lacking.isEmpty, "docs/driver.json has numbers this player has no key for: \(lacking)")
 }
 
 @Test func armVariantIsRigidAttachmentUnlessSwayingOrOtherFade() throws {
