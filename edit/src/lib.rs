@@ -324,7 +324,7 @@ fn without(list: &mut Vec<Value>, drop: &[usize]) {
 }
 
 fn remove(playback: &mut Map<String, Value>, target: &str, work: &mut added::Work) -> Result<Outcome, EditError> {
-    let found = match editable(playback, target) {
+    let found = match editable_or_held(playback, target) {
         Ok(found) => found,
         Err(skip) => return Ok(Outcome::Skipped(skip)),
     };
@@ -335,11 +335,20 @@ fn remove(playback: &mut Map<String, Value>, target: &str, work: &mut added::Wor
     let holders = regions_of(playback, target, &found);
     if !holders.is_empty() {
         let image = work.atlas()?;
-        let Some(pixels) = region_pixels(layers(playback), &holders, image)? else { return Ok(Outcome::Skipped(Skip::SharedCut)) };
+        let (width, height) = (image.width, image.height);
+        // A mask is read by its pixels' alpha, which clearing loses: none may lie over a holder (§5.14.4).
+        let all = layers(playback);
+        let holder_cuts: Vec<[u32; 4]> = holders.iter().filter_map(|(holder, _)| cut_of(&all[*holder], width, height)).collect();
+        let over = masks(playback).into_iter().filter_map(|mask| rect_cut(mask, width, height));
+        if over.into_iter().any(|mask| holder_cuts.iter().any(|cut| atlas::overlaps(*cut, mask))) {
+            return Ok(Outcome::Skipped(Skip::SharedCut));
+        }
+        let Some(pixels) = region_pixels(all, &holders, image)? else { return Ok(Outcome::Skipped(Skip::SharedCut)) };
+        let cleared = !pixels.is_empty();
         for at in pixels {
             image.pixels[at..at + 4].fill(0);
         }
-        work.touched = true;
+        work.touched |= cleared;
         let mut held: Vec<usize> = holders.iter().map(|(holder, _)| *holder).collect();
         held.dedup();
         for holder in held {
@@ -358,9 +367,10 @@ fn remove(playback: &mut Map<String, Value>, target: &str, work: &mut added::Wor
     let pieces = has_pieces(playback);
     let all = layers(playback);
     let names: Vec<String> = found.iter().map(|index| field(&all[*index], "name").unwrap_or("").to_owned()).collect();
-    // Its own turn keys and table entry go only when it is a piece some removed layer names: a coarse class's keys,
-    // and a family that merely shares the target's spelling, belong to what else is drawn.
-    let own_piece = found.iter().any(|index| piece_of(&all[*index], pieces) == Some(target));
+    // Its own turn keys and table entry go only when it is a piece some removed layer names, or one only other layers
+    // hold part of: a coarse class's keys, and a family that merely shares the target's spelling, belong to what else
+    // is drawn.
+    let own_piece = found.is_empty() || found.iter().any(|index| piece_of(&all[*index], pieces) == Some(target));
     without(layers_mut(playback), &found);
     if let Some(parts) = playback.get_mut("partProfile").and_then(|profile| profile.get_mut("parts")).and_then(Value::as_array_mut) {
         parts.retain(|part| field(part, "layer").is_none_or(|layer| !names.iter().any(|name| name == layer)));
@@ -376,6 +386,20 @@ fn remove(playback: &mut Map<String, Value>, target: &str, work: &mut added::Wor
         }
     }
     Ok(Outcome::Done)
+}
+
+/// The target's layers as `editable` finds them; none for a piece only other layers hold part of (version 9's
+/// `pieceRegions`: a bracelet on a hand), when its class is one a step changes and the table does not call it the
+/// body's.
+fn editable_or_held(playback: &Map<String, Value>, target: &str) -> Result<Vec<usize>, Skip> {
+    match editable(playback, target) {
+        Err(Skip::TargetMissing) if !regions_of(playback, target, &[]).is_empty() => {
+            let worn = piece_class(target).is_some_and(|class| EDITABLE_ROLES.contains(&class));
+            let body = piece_entry(playback, target).is_some_and(|entry| field(entry, "kind") == Some("body"));
+            if worn && !body { Ok(Vec::new()) } else { Err(Skip::NotEditable) }
+        }
+        other => other,
+    }
 }
 
 /// The layers besides the target's (`found`) that hold part of it, each with the mask of where (version 9's
@@ -409,7 +433,7 @@ fn region_pixels(all: &[Value], regions: &[(usize, &Value)], image: &atlas::Atla
                 return Ok(None);
             }
         }
-        let Some(mask) = rect_cut(mask, width, height) else { continue };
+        let mask = rect_cut(mask, width, height).ok_or_else(|| EditError::Manifest(format!("a region of layer {holder} has no mask cut")))?;
         let [x0, y0, x1, y1] = own;
         for y in y0..y1 {
             for x in x0..x1 {
@@ -440,22 +464,27 @@ fn masked(image: &atlas::Atlas, layer: [u32; 4], mask: [u32; 4], x: u32, y: u32)
     image.pixels[(my as usize * image.width as usize + mx as usize) * 4 + 3] >= added::MASKED
 }
 
-/// The masks of the pieces' accents over the layers `found` (docs/format.md §5.14.3), each with its layer: parts of a
-/// piece in a colour of their own, which a recolour leaves alone.
-fn accents_over<'a>(playback: &'a Map<String, Value>, found: &[usize]) -> Vec<(usize, &'a Value)> {
+/// The masks over the layers `found` whose pixels a recolour of `target` leaves alone, each with its layer: the pieces'
+/// accents (docs/format.md §5.14.3), parts of a piece in a colour of their own; and the regions of other pieces in
+/// them (§5.14.2), which are those pieces'.
+fn kept_over<'a>(playback: &'a Map<String, Value>, target: &str, found: &[usize]) -> Vec<(usize, &'a Value)> {
     if !has_pieces(playback) {
         return Vec::new();
     }
     let all = layers(playback);
     let table = list(playback.get("pieces").and_then(|table| table.get("pieces")));
-    table
-        .into_iter()
-        .flat_map(|piece| list(piece.get("accents")))
-        .filter_map(|accent| {
-            let layer = found.iter().copied().find(|index| field(&all[*index], "name") == field(accent, "layer"))?;
-            Some((layer, accent.get("mask")?))
-        })
-        .collect()
+    // An accent's layer is the first of that name, as a name is read (docs/format.md §5.3).
+    let accents = table.into_iter().flat_map(|piece| list(piece.get("accents"))).filter_map(|accent| {
+        let layer = all.iter().position(|layer| field(layer, "name").is_some() && field(layer, "name") == field(accent, "layer"))?;
+        found.contains(&layer).then_some((layer, accent.get("mask")?))
+    });
+    let others = found.iter().flat_map(|&index| {
+        list(all[index].get("pieceRegions"))
+            .into_iter()
+            .filter(|region| field(region, "piece") != Some(target))
+            .filter_map(move |region| Some((index, region.get("mask")?)))
+    });
+    accents.chain(others).collect()
 }
 
 fn cut_of(layer: &Value, width: u32, height: u32) -> Option<[u32; 4]> {
@@ -489,7 +518,7 @@ fn recolor(
     by: recolor::Shift,
     work: &mut added::Work,
 ) -> Result<Outcome, EditError> {
-    let found = match editable(playback, target) {
+    let found = match editable_or_held(playback, target) {
         Ok(found) => found,
         Err(skip) => return Ok(Outcome::Skipped(skip)),
     };
@@ -508,8 +537,8 @@ fn recolor(
     let Some(mut pixels) = region_pixels(all, &regions_of(playback, target, &found), image)? else {
         return Ok(Outcome::Skipped(Skip::SharedCut));
     };
-    // Its accents (version 9) keep their own colours.
-    let accents: Vec<([u32; 4], [u32; 4])> = accents_over(playback, &found)
+    // Its accents, and other pieces' regions in its layers (version 9), keep their own colours.
+    let kept: Vec<([u32; 4], [u32; 4])> = kept_over(playback, target, &found)
         .into_iter()
         .filter_map(|(layer, mask)| Some((cut_of(&all[layer], width, height)?, rect_cut(mask, width, height)?)))
         .collect();
@@ -523,7 +552,7 @@ fn recolor(
             if !cuts.iter().any(|cut| inside(cut, x, y)) {
                 continue;
             }
-            if accents.iter().any(|(layer, mask)| inside(layer, x, y) && masked(image, *layer, *mask, x, y)) {
+            if kept.iter().any(|(layer, mask)| inside(layer, x, y) && masked(image, *layer, *mask, x, y)) {
                 continue;
             }
             pixels.push((y as usize * width as usize + x as usize) * 4);

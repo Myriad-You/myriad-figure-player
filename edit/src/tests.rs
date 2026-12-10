@@ -1273,6 +1273,11 @@ fn assigning_from_a_layer_a_mask_lies_over_is_skipped() {
 /// (docs/format.md §5.14.4): an accent over the bow's left half, a clasp of another colour; and a region of the
 /// bow's in the choker's layer, its upper half, where the bow's tails lie over the choker.
 fn run_with_bow_masks(region_in: &str, steps: Value) -> (Value, Option<atlas::Atlas>, Vec<Outcome>) {
+    run_with_bow_masks_and(region_in, |_| {}, steps)
+}
+
+/// As `run_with_bow_masks`, with the playback changed by `change` after.
+fn run_with_bow_masks_and(region_in: &str, change: impl FnOnce(&mut Value), steps: Value) -> (Value, Option<atlas::Atlas>, Vec<Outcome>) {
     let (manifest, atlas) = package();
     let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
     let mut pixels = atlas::read(&atlas).unwrap();
@@ -1293,6 +1298,7 @@ fn run_with_bow_masks(region_in: &str, steps: Value) -> (Value, Option<atlas::At
     let holder = playback["layers"].as_array_mut().unwrap().iter_mut().find(|layer| layer["name"] == region_in).unwrap();
     holder["pieces"] = json!(["topwear:bow"]);
     holder["pieceRegions"] = json!([{ "piece": "topwear:bow", "mask": { "x": 32.0 / 64.0, "y": 8.0 / 32.0, "w": 8.0 / 64.0, "h": 8.0 / 32.0 } }]);
+    change(playback);
     let atlas = atlas::write(&pixels).unwrap();
     let edited = apply_with_images(&serde_json::to_vec(&manifest).unwrap(), &atlas, &record(steps), BASE, &images()).unwrap();
     let manifest = serde_json::from_slice(&edited.manifest).unwrap();
@@ -1335,8 +1341,102 @@ fn removing_a_piece_clears_its_region_in_another_layer() {
     assert_eq!(pixel(&atlas, 44, 1), [0, 0, 0, 0], "the bow's tails over the choker go with it");
     assert_eq!(pixel(&atlas, 44, 6), [200, 200, 40, 255], "the choker stays");
     let choker = layer(&manifest, "neckwear");
-    assert!(choker.get("pieceRegions").is_none_or(|regions| regions.as_array().unwrap().is_empty()), "{choker}");
-    assert!(choker.get("pieces").is_none_or(|held| held.as_array().unwrap().is_empty()), "{choker}");
+    assert!(choker.get("pieceRegions").is_none() && choker.get("pieces").is_none(), "emptied, they are dropped: {choker}");
+}
+
+/// A scarf's region in the choker's layer too, at [32, 12, 8, 4] (the region painting's lower, clear half: in nowhere,
+/// so it marks none of the choker's pixels), beside the bow's.
+fn with_a_scarf_in_the_choker(playback: &mut Value) {
+    let choker = playback["layers"].as_array_mut().unwrap().iter_mut().find(|layer| layer["name"] == "neckwear").unwrap();
+    choker["pieces"] = json!(["topwear:bow", "topwear:scarf"]);
+    choker["pieceRegions"].as_array_mut().unwrap().push(json!({ "piece": "topwear:scarf", "mask": { "x": 32.0 / 64.0, "y": 12.0 / 32.0, "w": 8.0 / 64.0, "h": 4.0 / 32.0 } }));
+}
+
+#[test]
+fn removing_a_piece_keeps_the_regions_of_others_in_the_same_layer() {
+    let (manifest, _, outcomes) = run_with_bow_masks_and("neckwear", with_a_scarf_in_the_choker, json!([{ "op": "remove", "target": "topwear:bow" }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let choker = layer(&manifest, "neckwear");
+    assert_eq!(choker["pieces"], json!(["topwear:scarf"]));
+    assert_eq!(choker["pieceRegions"].as_array().unwrap().len(), 1);
+    assert_eq!(choker["pieceRegions"][0]["piece"], "topwear:scarf");
+}
+
+#[test]
+fn recolouring_a_layer_leaves_the_regions_of_other_pieces_in_it() {
+    let (_, atlas, outcomes) = run_with_bow_masks("neckwear", json!([{ "op": "recolor", "target": "neckwear", "hue": 120, "saturation": 0, "lightness": 0 }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let atlas = atlas.unwrap();
+    assert_eq!(pixel(&atlas, 44, 1), [200, 200, 40, 255], "the bow's tails over the choker are the bow's");
+    assert_ne!(pixel(&atlas, 44, 6), [200, 200, 40, 255], "the choker turns");
+}
+
+#[test]
+fn a_mask_is_stretched_over_its_layer_as_the_layer_s_cut_is() {
+    // The region's mask at [32, 10, 4, 4]: half the choker's size each way, its upper half in (rows 10 and 11). Over
+    // the choker's 8 × 8 cut it marks the upper four rows; read 1:1 from its corner it would mark only two.
+    let smaller = |playback: &mut Value| {
+        let choker = playback["layers"].as_array_mut().unwrap().iter_mut().find(|layer| layer["name"] == "neckwear").unwrap();
+        choker["pieceRegions"][0]["mask"] = json!({ "x": 32.0 / 64.0, "y": 10.0 / 32.0, "w": 4.0 / 64.0, "h": 4.0 / 32.0 });
+    };
+    let (_, atlas, outcomes) = run_with_bow_masks_and("neckwear", smaller, json!([{ "op": "remove", "target": "topwear:bow" }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let atlas = atlas.unwrap();
+    for x in [40, 47] {
+        assert_eq!(pixel(&atlas, x, 3), [0, 0, 0, 0], "row 3 of the choker is under the mask's row 11");
+        assert_eq!(pixel(&atlas, x, 4), [200, 200, 40, 255], "row 4 is under its row 12, out");
+    }
+}
+
+#[test]
+fn a_piece_only_other_layers_hold_part_of_is_removed_and_recoloured_there() {
+    let without_its_layer = |playback: &mut Value| playback["layers"].as_array_mut().unwrap().retain(|layer| layer["name"] != "topwear:bow");
+    let (_, atlas, outcomes) =
+        run_with_bow_masks_and("neckwear", without_its_layer, json!([{ "op": "recolor", "target": "topwear:bow", "hue": 120, "saturation": 0, "lightness": 0 }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let atlas = atlas.unwrap();
+    assert_ne!(pixel(&atlas, 44, 1), [200, 200, 40, 255]);
+    assert_eq!(pixel(&atlas, 44, 6), [200, 200, 40, 255]);
+    let (manifest, atlas, outcomes) = run_with_bow_masks_and("neckwear", without_its_layer, json!([{ "op": "remove", "target": "topwear:bow" }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    assert_eq!(pixel(&atlas.unwrap(), 44, 1), [0, 0, 0, 0]);
+    assert!(layer(&manifest, "neckwear").get("pieceRegions").is_none());
+    assert!(manifest["anime25dPlayback"]["pieces"]["pieces"].as_array().unwrap().is_empty(), "its table entry goes");
+    // Of a class a step does not change (the arm and hand), it is not editable.
+    let on_a_hand = |playback: &mut Value| {
+        without_its_layer(playback);
+        let choker = playback["layers"].as_array_mut().unwrap().iter_mut().find(|layer| layer["name"] == "neckwear").unwrap();
+        choker["pieces"] = json!(["handwear:bracelet"]);
+        choker["pieceRegions"][0]["piece"] = json!("handwear:bracelet");
+    };
+    let (_, _, outcomes) = run_with_bow_masks_and("neckwear", on_a_hand, json!([{ "op": "remove", "target": "handwear:bracelet" }]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::NotEditable)]);
+}
+
+#[test]
+fn clearing_a_region_under_a_mask_is_left_alone() {
+    // The bow's accent moved over the choker's cut (the validator does not check it): clearing would lose its alpha.
+    let accent_over_the_choker = |playback: &mut Value| {
+        playback["pieces"]["pieces"][0]["accents"][0]["mask"] = json!({ "x": 44.0 / 64.0, "y": 0, "w": 4.0 / 64.0, "h": 4.0 / 32.0 });
+    };
+    let (_, atlas, outcomes) = run_with_bow_masks_and("neckwear", accent_over_the_choker, json!([{ "op": "remove", "target": "topwear:bow" }]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::SharedCut)]);
+    assert!(atlas.is_none());
+}
+
+#[test]
+fn before_version_9_regions_and_accents_mean_nothing() {
+    let eight = |playback: &mut Value| playback["version"] = json!(8);
+    let (manifest, atlas, outcomes) = run_with_bow_masks_and("neckwear", eight, json!([
+        { "op": "recolor", "target": "topwear:bow", "hue": 120, "saturation": 0, "lightness": 0 },
+        { "op": "remove", "target": "topwear:bow" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done, Outcome::Done]);
+    let atlas = atlas.unwrap();
+    let [r, g, b, _] = pixel(&atlas, 54, 4);
+    assert!(g > r && g > b, "the clasp turns with the bow: {r} {g} {b}");
+    assert_eq!(pixel(&atlas, 44, 1), [200, 200, 40, 255], "the choker is the choker's");
+    assert!(layer(&manifest, "neckwear").get("pieceRegions").is_some());
 }
 
 #[test]
