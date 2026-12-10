@@ -40,35 +40,53 @@ extension Arm3D {
     }
 
     /// A Gaussian blur of `deviation` pixels over premultiplied RGBA `w` × `h` floats, edges transparent (CSS
-    /// `blur()`).
-    fileprivate static func blur(_ px: inout [Double], _ w: Int, _ h: Int, _ deviation: Double) {
+    /// `blur()`). Only `within` (x0, y0, x1, y1, ends excluded) may be other than clear: the sums are those of the whole
+    /// picture, term for term, with the clear terms (adding nothing) left out, so the bind is not held up by pictures
+    /// mostly clear (a layer of the portrait laid on a corner of it).
+    fileprivate static func blur(_ px: inout [Double], _ w: Int, _ h: Int, _ deviation: Double, within: (Int, Int, Int, Int)? = nil) {
         if deviation <= 0 { return }
         let radius = asIndex((deviation * 3).rounded(.up))
         let raw = (-radius...radius).map { k in exp(-Double(k * k) / (2 * deviation * deviation)) }
         let total = raw.reduce(0, +)
         let kernel = raw.map { $0 / total }
-        var tmp = [Double](repeating: 0, count: px.count)
-        for y in 0..<h {
-            for x in 0..<w {
-                for c in 0..<4 {
-                    var s = 0.0
-                    for (k, wt) in kernel.enumerated() {
-                        let xx = x + k - radius
-                        if xx >= 0 && xx < w { s += px[(y * w + xx) * 4 + c] * wt }
+        let (x0, y0, x1, y1) = within ?? (0, 0, w, h)
+        if x0 >= x1 || y0 >= y1 { return }
+        // Where the blurred picture may be other than clear.
+        let bx0 = Swift.max(x0 - radius, 0), bx1 = Swift.min(x1 + radius, w)
+        let by0 = Swift.max(y0 - radius, 0), by1 = Swift.min(y1 + radius, h)
+        let tw = bx1 - bx0
+        var tmp = [Double](repeating: 0, count: tw * (y1 - y0) * 4)
+        kernel.withUnsafeBufferPointer { kernel in
+            px.withUnsafeMutableBufferPointer { px in
+                tmp.withUnsafeMutableBufferPointer { tmp in
+                    for y in y0..<y1 {
+                        for x in bx0..<bx1 {
+                            let from = Swift.max(x - radius, x0), to = Swift.min(x + radius + 1, x1)
+                            for c in 0..<4 {
+                                var s = 0.0
+                                var xx = from
+                                while xx < to {
+                                    s += px[(y * w + xx) * 4 + c] * kernel[xx - x + radius]
+                                    xx += 1
+                                }
+                                tmp[((y - y0) * tw + x - bx0) * 4 + c] = s
+                            }
+                        }
                     }
-                    tmp[(y * w + x) * 4 + c] = s
-                }
-            }
-        }
-        for y in 0..<h {
-            for x in 0..<w {
-                for c in 0..<4 {
-                    var s = 0.0
-                    for (k, wt) in kernel.enumerated() {
-                        let yy = y + k - radius
-                        if yy >= 0 && yy < h { s += tmp[(yy * w + x) * 4 + c] * wt }
+                    for y in by0..<by1 {
+                        let from = Swift.max(y - radius, y0), to = Swift.min(y + radius + 1, y1)
+                        for x in bx0..<bx1 {
+                            for c in 0..<4 {
+                                var s = 0.0
+                                var yy = from
+                                while yy < to {
+                                    s += tmp[((yy - y0) * tw + x - bx0) * 4 + c] * kernel[yy - y + radius]
+                                    yy += 1
+                                }
+                                px[(y * w + x) * 4 + c] = s
+                            }
+                        }
                     }
-                    px[(y * w + x) * 4 + c] = s
                 }
             }
         }
@@ -141,11 +159,23 @@ extension Arm3D {
                     for c in 0..<4 { drawn[i + c] = s[c] * cover }
                 }
             }
-            blur(&drawn, width, height, blurBy)
+            // Clear past where it lands, and so past where it is blurred to: nothing to lay over there.
+            if px0 >= px1 || py0 >= py1 { continue }
+            blur(&drawn, width, height, blurBy, within: (px0, py0, px1, py1))
+            let spread = blurBy > 0 ? asIndex((blurBy * 3).rounded(.up)) : 0
+            let ox0 = Swift.max(px0 - spread, 0), ox1 = Swift.min(px1 + spread, width)
+            let oy0 = Swift.max(py0 - spread, 0), oy1 = Swift.min(py1 + spread, height)
             // Source over.
-            for i in stride(from: 0, to: out.count, by: 4) {
-                let keep = 1 - drawn[i + 3] / 255
-                for c in 0..<4 { out[i + c] = drawn[i + c] + out[i + c] * keep }
+            drawn.withUnsafeBufferPointer { drawn in
+                out.withUnsafeMutableBufferPointer { out in
+                    for y in oy0..<oy1 {
+                        for x in ox0..<ox1 {
+                            let i = (y * width + x) * 4
+                            let keep = 1 - drawn[i + 3] / 255
+                            for c in 0..<4 { out[i + c] = drawn[i + c] + out[i + c] * keep }
+                        }
+                    }
+                }
             }
         }
         return Picture(pixels: straight(out), width: width, height: height, x: rect.x, y: rect.y, w: rect.w, h: rect.h)
