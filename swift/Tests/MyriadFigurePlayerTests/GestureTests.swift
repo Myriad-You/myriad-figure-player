@@ -32,11 +32,13 @@ private struct Figure {
         self.layers = layers.enumerated().map { ($0.offset, $0.element.0, $0.element.1) }
         arms = RigGestureArms(layers: self.layers, canvasHeight: 1000)
     }
-    mutating func frame(_ t: Double) -> (opacity: [Double], y: [[Float]]) {
+    /// Also the layers whose vertices moved this frame.
+    mutating func frame(_ t: Double) -> (opacity: [Double], y: [[Float]], moved: Set<Int>) {
         var opacities = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.source.fade == "armVariant" ? 0.0 : 1) })
         arms.applyOpacity(time: t, &opacities)
         let lifts = arms.lifts(time: t)
-        return (layers.map { opacities[$0.id]! }, layers.map { l in lifts[l.id].map { RigGestureArms.lifted(l.rest, by: $0) }.map { $0.map(\.y) } ?? l.rest.map(\.y) })
+        return (layers.map { opacities[$0.id]! }, layers.map { l in lifts[l.id].map { RigGestureArms.lifted(l.rest, by: $0) }.map { $0.map(\.y) } ?? l.rest.map(\.y) },
+                Set(lifts.keys))
     }
 }
 
@@ -56,6 +58,9 @@ private struct Figure {
     #expect(fading > 0.4 && fading < 0.6)
     now = f.frame(1 + rise)
     #expect(now.opacity[0] == 0 && now.y[1][0] == 300)
+    // Moved to where it is held that frame, and then left alone.
+    #expect(now.moved == [1])
+    #expect(f.frame(2).moved.isEmpty)
     #expect(f.frame(5).opacity == [0, 1])
 }
 
@@ -75,6 +80,9 @@ private struct Figure {
     now = f.frame(2 + rise * 1.01)
     #expect(now.opacity == [1, 0])
     #expect(now.y[1] == [300, 300, 800])
+    // Moved back to rest that frame (geometryDirty), and then left alone.
+    #expect(now.moved == [1])
+    #expect(f.frame(3).moved.isEmpty)
 }
 
 @Test func anotherGestureOnTheSameSideWaitsForThisOneToGoDownUnknownOnesPutItDown() throws {
@@ -98,6 +106,9 @@ private struct Figure {
     let before = f.frame(rise / 2).y[1][0]
     f.arms.request(side: 0, nil)
     #expect(abs(f.frame(rise / 2).y[1][0] - before) < 1e-3)
+    // And on down at once, not up first.
+    #expect(f.arms.raised == [nil, nil])
+    #expect(f.frame(rise * 0.6).y[1][0] > before)
 }
 
 @Test func anArmAcrossTheBodyStaysOnItsShoulderAndLiftsMostAtTheHand() throws {
@@ -105,6 +116,29 @@ private struct Figure {
     f.arms.request(side: 0, "chest")
     // The vertex at the shoulder does not move; the hand, past 60% of the arm away, takes all of it.
     #expect(f.frame(0).y[1] == [600, Float(800 + 0.35 * 400)])
+}
+
+@Test func anArmAcrossTheBodyLiftsBetweenByHowFarItIsFromTheShoulder() throws {
+    // 100 px below the shoulder (300, 600) of an arm 400 long: 100 / (0.6 × 400) of the way, eased.
+    let across = (try source("arm-variant", side: "L", variant: variant("chest", "shoulder")), points([300, 700]))
+    var f = Figure([try arm(), across])
+    f.arms.request(side: 0, "chest")
+    let x = 100.0 / 240, w = Double(Float(x * x * (3 - 2 * x)))
+    #expect(f.frame(0).y[1] == [Float(700 + 0.35 * 300 * w)])
+}
+
+@Test func aGestureDriverAtHalfRaisesItAndOfTwoAsStrongTheLaterWins() throws {
+    var f = Figure([try arm(), try wave(), try chest()])
+    var d = RigDriver()
+    d.handWaveL = 0.5
+    f.arms.follow(d)
+    _ = f.frame(0)
+    #expect(f.arms.raised == ["wave", nil])
+    var g = Figure([try arm(), try wave(), try chest()])
+    d.handChestL = 0.5
+    g.arms.follow(d)
+    _ = g.frame(0)
+    #expect(g.arms.raised == ["chest", nil])
 }
 
 @Test func theGestureDriversRaiseTheStrongestGesturePastHalfOnEachSide() throws {
@@ -204,14 +238,16 @@ private func wavingFigure() throws -> RigSceneMotion {
     frame = try present(2)
     // Up at once, from 35% of the drop from its top to the canvas floor below where it is worn.
     #expect(try layer(frame, wave).opacity == 1 && layer(frame, arm).opacity == 1)
-    let low = try layer(frame, wave)
+    // (Down from where it is worn this frame, which the scene keeps unshifted.)
+    let low = try layer(frame, wave), worn = try #require(scene.positions[wave])
+    let top = try #require(scene.bindings.geometry.layers.first { $0.id == wave }).rest.map { Double($0.y) }.min()!
     #expect(low.geometryChanged)
+    #expect(zip(low.positions, worn).allSatisfy { $0.x == $1.x && $0.y == Float(Double($1.y) + 0.35 * (400 - top)) }, "\(low.positions) \(worn)")
     #expect(scene.raisedGestures == ["wave", nil])
     // Risen, her drawn arm gone under it; her head tipped toward it, and her body leaning that way.
     for i in 3...40 { frame = try present(i) }
     #expect(try layer(frame, wave).opacity == 1 && layer(frame, arm).opacity == 0)
-    let held = try layer(frame, wave).positions
-    #expect(zip(low.positions, held).allSatisfy { abs(Double($0.y - $1.y) - 0.35 * 210) < 1e-2 && $0.x == $1.x }, "\(low.positions) \(held)")
+    #expect(try layer(frame, wave).positions == scene.positions[wave])
     var carried = driver
     carry.step(&carried, elapsed: 1.0 / 60, raised: scene.raisedGestures)
     #expect(carried.angleZ < -0.05 && carried.body < -0.03 && carried.angleY > 0)
@@ -224,4 +260,26 @@ private func wavingFigure() throws -> RigSceneMotion {
     carried = driver
     carry.step(&carried, elapsed: 1.0 / 60, raised: scene.raisedGestures)
     #expect(carried.angleZ == driver.angleZ && carried.body == driver.body && carried.angleY == driver.angleY)
+    // Raised again and her outfit bound afresh, she starts again with her arms down (adopt).
+    driver.handWaveL = 1
+    _ = try present(401)
+    #expect(scene.raisedGestures == ["wave", nil])
+    try scene.bind(scene.bindings)
+    #expect(scene.raisedGestures == [nil, nil])
+}
+
+@Test func aDriverWrittenWithoutTheGestureArmsNumbersReadsThemAtRest() throws {
+    var d = RigDriver()
+    d.handChinR = 0.7
+    var fields = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(d)) as? [String: Any])
+    #expect(fields["handChinR"] as? Double == 0.7)
+    let back = try JSONDecoder().decode(RigDriver.self, from: JSONSerialization.data(withJSONObject: fields))
+    #expect(back.handChinR == 0.7)
+    for key in RigDriver.handKeys { fields[key.rawValue] = nil }
+    let old = try JSONDecoder().decode(RigDriver.self, from: JSONSerialization.data(withJSONObject: fields))
+    #expect(RigDriver.handKeys.allSatisfy { old[$0] == 0 })
+    // And a patch past its range is held to it.
+    var patched = RigDriver()
+    patched.apply(["handWaveL": .number(3), "handPointR": .number(-1)])
+    #expect(patched.handWaveL == 1 && patched.handPointR == 0)
 }

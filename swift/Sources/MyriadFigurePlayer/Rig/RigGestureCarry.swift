@@ -30,7 +30,8 @@ public struct RigGestureCarry: Sendable {
 
     /// Moves the answer toward what the gestures `raised` on each side ([L, R]) ask, and adds it to `pose`.
     public mutating func step(_ pose: inout RigDriver, elapsed dt: Double, raised: [String?]) {
-        if !(dt > 0) { return }
+        // (Nor a step of no finite length: the reference would never finish its substeps.)
+        if !(dt > 0) || !dt.isFinite { return }
         var target = [0.0, 0.0, 0.0]
         for (name, s) in zip(raised, [-1.0, 1.0]) {
             guard let name, let answer = Self.answers[name] else { continue }

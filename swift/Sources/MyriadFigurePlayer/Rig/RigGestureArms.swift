@@ -55,17 +55,19 @@ public struct RigGestureArms: Sendable {
         /// Her drawn arm on this side.
         var bases: [Int] = [], variants: [Bound] = []
         var shown: Int?, phase: Phase?, since = 0.0, wanted: String?
-        /// The shift last written, so a held arm is marked moved once, as it comes to rest.
+        /// The shift last written, so an arm is marked moved once more as it comes to rest, held or hidden.
         var written = 0.0
+        /// The layer of an arm put down this frame with a shift still written: back to unshifted.
+        var settled: Int?
     }
-    /// A shown gesture arm's shift this frame: down by `shift` canvas pixels, times each vertex's weight.
-    public struct Lift: Sendable { public let shift: Double, weights: [Double]?, changed: Bool }
+    /// A gesture arm's shift this frame: down by `shift` canvas pixels, times each vertex's weight.
+    public struct Lift: Sendable { public let shift: Double, weights: [Double]? }
     var sides = [Side(), Side()]
 
     /// Her gesture arms and her drawn arms from her package's layers, in its order, each with its mesh's rest vertices,
     /// on a canvas `canvasHeight` tall. A side in `modelled` plays as a 3D model and raises nothing here.
-    public init(layers: [(id: Int, source: RigPlaybackDocument.Layer, rest: [SIMD2<Float>])], canvasHeight: Double, modelled: [Bool] = [false, false]) {
-        for (i, code) in ["L", "R"].enumerated() where !modelled[i] {
+    public init(layers: [(id: Int, source: RigPlaybackDocument.Layer, rest: [SIMD2<Float>])], canvasHeight: Double, modelled: (left: Bool, right: Bool) = (false, false)) {
+        for (i, code) in ["L", "R"].enumerated() where !(i == 0 ? modelled.left : modelled.right) {
             let on = layers.filter { $0.source.side == code }
             let bases = on.filter { $0.source.role == "handwear" }
             let variants: [Bound] = on.compactMap { layer in
@@ -121,11 +123,13 @@ public struct RigGestureArms: Sendable {
         }
     }
 
-    /// applyLift: each shown gesture arm's shift down at `time`, by layer id, once her layers are deformed. A held arm
-    /// is listed once more, unshifted, as it comes to rest.
+    /// applyLift: each shown gesture arm's shift down at `time`, by layer id, once her layers are deformed. An arm whose
+    /// shift has just changed is listed (its vertices moved), so one coming to rest, held or put down, is listed once
+    /// more, unshifted.
     public mutating func lifts(time t: Double) -> [Int: Lift] {
         var out: [Int: Lift] = [:]
         for i in sides.indices {
+            if let id = sides[i].settled { out[id] = Lift(shift: 0, weights: nil); sides[i].settled = nil }
             let side = sides[i]
             guard let shown = side.shown, let phase = side.phase else { continue }
             let variant = side.variants[shown], x = side.progress(t)
@@ -136,7 +140,7 @@ public struct RigGestureArms: Sendable {
             }
             let changed = shift != side.written
             sides[i].written = shift
-            if shift != 0 || changed { out[variant.id] = Lift(shift: shift, weights: variant.weights, changed: changed) }
+            if shift != 0 || changed { out[variant.id] = Lift(shift: shift, weights: variant.weights) }
         }
         return out
     }
@@ -146,6 +150,7 @@ public struct RigGestureArms: Sendable {
         return positions.enumerated().map { v, p in SIMD2(p.x, Float(Double(p.y) + lift.shift * (lift.weights?[v] ?? 1))) }
     }
 
+    /// (`(1 - x) ** 3` as the reference has it: its `**` is the library's pow.)
     static func easeOutCubic(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
 
     /// liftWeights: none at the shoulder, all of it `shoulderReach` of the arm's length away. The shoulder is the top of
@@ -161,7 +166,8 @@ public struct RigGestureArms: Sendable {
         let reach = max(1, shoulderReach * (bottom - top))
         return rest.map { p in
             let x = min(1, hypot(Double(p.x) - shoulderX, Double(p.y) - top) / reach)
-            return x * x * (3 - 2 * x)
+            // (Kept as Float, as the reference keeps them.)
+            return Double(Float(x * x * (3 - 2 * x)))
         }
     }
 }
@@ -174,7 +180,10 @@ extension RigGestureArms.Side {
         let x = progress(t)
         if phase == .rising && x >= 1 { phase = .held }
         // Back to rest, hidden, for the next time it comes up.
-        if phase == .lowering && x >= 1 { phase = nil; shown = nil }
+        if phase == .lowering && x >= 1 {
+            if let shown, written != 0 { settled = variants[shown].id }
+            phase = nil; shown = nil; written = 0
+        }
         if phase == .rising || phase == .held, shown.map({ variants[$0].gesture }) != wanted {
             // Down from wherever it is now, so the arm never jumps.
             let at = phase == .rising ? 1 - RigGestureArms.easeOutCubic(x) : 0

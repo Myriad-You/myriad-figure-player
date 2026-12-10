@@ -24,6 +24,7 @@ let asset = try RigPreviewAsset(playbackData: manifest, atlasData: atlasPNG)
 let bindings = try asset.prepareSceneBindings()
 var scene = try RigSceneMotion(bindings: bindings)
 let renderer = try RigSceneRenderer(bindings: bindings, device: device)
+var carry = RigGestureCarry()
 
 // 每帧：只给驱动值和时间时其余取中性值
 // 她抬起的手势臂（scene.raisedGestures，上一帧的）让头和身体略微倾向它：叠在合成与惯性之后，
