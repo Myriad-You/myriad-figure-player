@@ -128,8 +128,10 @@ private struct Figure {
 }
 
 @Test func aShouldersLiftWeightIsKeptAsAFloatAsTheReferenceKeepsIt() throws {
-    // 51 px below the shoulder: its weight kept as a Float (armVariantPresenter.ts liftWeights, a Float32Array) puts the
-    // vertex at 665.20331; kept as a Double (as rust/src/gesture.rs has it), at 665.20325, a Float lower.
+    // 51 px below the shoulder: its weight kept as a Float (armVariantPresenter.ts liftWeights, a Float32Array) and the
+    // lifted y rounded once (`fround(rest + shift * w)`) puts the vertex at 665.20331; its weight kept as a Double, at
+    // 665.20325, a Float lower. (rust/src/gesture.rs keeps it as a Double and rounds the shift to f32 before adding it,
+    // which comes to 665.20325 with either weight: it differs from the reference in both.)
     let across = (try source("arm-variant", side: "L", variant: variant("chest", "shoulder")), points([300, 651]))
     var f = Figure([try arm(), across])
     f.arms.request(side: 0, "chest")
