@@ -122,14 +122,21 @@ fn the_core_plays_a_version_9_package_split_into_pieces_as_section_5_14_5_says()
     assert!(own.iter().all(|f| f.missing.is_empty()));
 
     // Two layers of her top on one rectangle, one naming its piece, deform as one surface.
-    let worn = turning(test_figure_nine(|p| {
+    let split = test_figure_nine(|p| {
         let mut second = p["layers"][1].clone();
         second["name"] = serde_json::json!("topwear:cardigan");
         second["piece"] = serde_json::json!("topwear:cardigan");
         p["layers"][1]["piece"] = serde_json::json!("topwear:shirt");
         p["layers"].as_array_mut().unwrap().insert(2, second);
-    }));
+    });
+    let whole = test_figure_nine(|_| {});
+    let span = |core: &FigureCore, i: usize| core.layout().layers[i].vertices.clone().unwrap();
+    let (shirt, cardigan, top) = (span(&split, 1), span(&split, 2), span(&whole, 1));
+    assert_eq!(split.layout().layers[2].name, "topwear:cardigan");
+    let (worn, alone) = (turning(split), turning(whole));
     assert!(worn.iter().all(|f| f.missing.is_empty()));
+    assert!(worn.iter().zip(&alone).all(|(w, a)| w.positions[shirt.clone()] == w.positions[cardigan.clone()] && w.positions[shirt.clone()] == a.positions[top.clone()]), "both pieces where her top alone is");
+    assert!(worn[0].positions[shirt.clone()] != worn[29].positions[shirt], "her top turns with her");
 }
 
 /// Drives `core` as the TypeScript player was driven for `rust/fixtures/frame-oracle.json` and holds every sampled
