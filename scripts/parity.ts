@@ -2,7 +2,7 @@
 // (rust/examples/render.rs) and the Swift player (swift/Tests/…/RenderForComparison.swift), each asked for the same
 // frame, and reports how far apart each two are.
 //
-//   pnpm parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>] [--rust <render binary>] [--slot <wrapper>] [--software]
+//   pnpm parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software]
 //   pnpm parity diff <a.png> <b.png> [--heat <out.png>]
 //
 // cases.json is an array of { name, driver, seconds, width, height, dpr?, light?, atlas?, bustFade?, physics? }: the
@@ -10,13 +10,18 @@
 // native players draw the buffer the TypeScript player makes of it: runtimePolicy.ts). `--rust` defaults to rust/target/release/examples/render
 // (built beforehand); the Swift frames come from one `swift test --filter rendersAPackageForComparison` run, behind
 // `--slot` (a command the run is wrapped in, such as a machine's build queue) when given. `--render` draws only those
-// ports again (none: compares the frames out dir has); a frame a port cannot draw (Swift without a driver field) is
+// ports again (`none`: compares the frames out dir has); a frame a port cannot draw (Swift without a driver field) is
 // reported as not drawn.
+//
+// Each player is asked for the driver as its host asks it: this one through FigurePlayer's own driving (set(), eased
+// toward over `seconds`), the native ones through their stages with the driver's values as given; each keeps her within
+// her motion envelope. Part of a difference in a pose can so come from how the driving gets there, not the drawing.
 //
 // Each two frames are compared premultiplied, channel by channel, in 1/255 units: the largest and mean difference of
 // each channel, how many pixels differ by more than 1/255, and where: on her outline (within 2 px of where coverage
-// changes, so sampling) or inside her, in clusters with their boxes. out dir gets the frames, report.json and, per
-// pair and case, a heat map of the differences (×8).
+// changes steeply, so sampling), where she is translucent (partly covered in either frame, away from such an edge: hair
+// tips, a glow) or inside her, the last in clusters with their boxes. The same either way round. out dir gets the
+// frames, report.json and, per pair and case, a heat map of the differences (×8).
 
 import type { ParityFrame } from './parity.page'
 import { Buffer } from 'node:buffer'
@@ -24,17 +29,19 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { deflateSync, inflateSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
 import { resolveAnime25DRenderSurface } from '../src/anime25drig/runtimePolicy'
 
-const USAGE = `usage: parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>] [--rust <render binary>] [--slot <wrapper>] [--software]
+const USAGE = `usage: parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software]
        parity diff <a.png> <b.png> [--heat <out.png>]`
 
 interface Case extends ParityFrame { name: string, physics?: boolean }
 type Port = 'ts' | 'rs' | 'sw'
-const REPO = resolve(new URL('..', import.meta.url).pathname)
+const REPO = fileURLToPath(new URL('..', import.meta.url))
+const PORTS: readonly Port[] = ['ts', 'rs', 'sw']
 
 // ---- PNG ------------------------------------------------------------------------------------------------------------
 
@@ -65,21 +72,7 @@ export function readPng(png: Uint8Array): Picture {
       const a = x >= channels ? out[y * row + x - channels]! : 0
       const b = y > 0 ? out[(y - 1) * row + x]! : 0
       const c = x >= channels && y > 0 ? out[(y - 1) * row + x - channels]! : 0
-      let predicted = 0
-      if (filter === 1) { predicted = a
-}
-      else if (filter === 2) { predicted = b
-}
-      else if (filter === 3) { predicted = (a + b) >> 1
-}
-      else if (filter === 4) {
-        const p = a + b - c
-        const pa = Math.abs(p - a)
-        const pb = Math.abs(p - b)
-        const pc = Math.abs(p - c)
-        predicted = pa <= pb && pa <= pc ? a : pb <= pc ? b : c
-      }
-      out[y * row + x] = (raw[src + x]! + predicted) & 0xFF
+      out[y * row + x] = (raw[src + x]! + predict(filter, a, b, c)) & 0xFF
     }
   }
   if (channels === 4) return { width, height, rgba: out }
@@ -90,6 +83,23 @@ export function readPng(png: Uint8Array): Picture {
     rgba.set([r, g, b, channels === 2 ? s[1]! : channels === 4 ? s[3]! : 255], i * 4)
   }
   return { width, height, rgba }
+}
+
+/** A row filter's prediction of a byte from the one to its left (a), above (b) and above-left (c). */
+function predict(filter: number, a: number, b: number, c: number): number {
+  switch (filter) {
+    case 1: return a
+    case 2: return b
+    case 3: return (a + b) >> 1
+    case 4: {
+      const p = a + b - c
+      const pa = Math.abs(p - a)
+      const pb = Math.abs(p - b)
+      const pc = Math.abs(p - c)
+      return pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+    }
+    default: return 0
+  }
 }
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
@@ -125,9 +135,10 @@ export interface Cluster { px: number, box: [number, number, number, number], ma
 export interface Difference {
   max: [number, number, number, number]
   mean: [number, number, number, number]
-  /** Pixels differing by more than 1/255 in some channel, and of those on her outline and inside her. */
+  /** Pixels differing by more than 1/255 in some channel, and of those on her outline, where she is translucent and inside her. */
   over: number
   outline: number
+  translucent: number
   inside: number
   insideMax: number
   clusters: Cluster[]
@@ -167,7 +178,7 @@ export function difference(a: Picture, b: Picture): { difference: Difference, he
       worst[i] = Math.max(worst[i]!, d[i * 4 + c]!)
     }
   }
-  // Her outline: where coverage changes steeply (Sobel of the larger alpha over 64) or is partial in the first frame.
+  // Her outline: where coverage changes steeply (Sobel of the larger alpha over 64); translucent, partly covered in either.
   const alpha = (x: number, y: number) => {
     const cx = Math.min(width - 1, Math.max(0, x))
     const cy = Math.min(height - 1, Math.max(0, y))
@@ -181,15 +192,16 @@ export function difference(a: Picture, b: Picture): { difference: Difference, he
       const gx = alpha(x + 1, y - 1) + 2 * alpha(x + 1, y) + alpha(x + 1, y + 1) - alpha(x - 1, y - 1) - 2 * alpha(x - 1, y) - alpha(x - 1, y + 1)
       const gy = alpha(x - 1, y + 1) + 2 * alpha(x, y + 1) + alpha(x + 1, y + 1) - alpha(x - 1, y - 1) - 2 * alpha(x, y - 1) - alpha(x + 1, y - 1)
       steep[y * width + x] = Math.abs(gx) + Math.abs(gy) > 64 ? 1 : 0
-      const own = a.rgba[(y * width + x) * 4 + 3]!
-      partial[y * width + x] = own > 0 && own < 255 ? 1 : 0
+      const i = y * width + x
+      const partly = (v: number) => v > 0 && v < 255
+      partial[i] = partly(a.rgba[i * 4 + 3]!) || partly(b.rgba[i * 4 + 3]!) ? 1 : 0
     }
   }
-  const edgeSteep = grow(steep, width, height, 2)
-  const edgePartial = grow(partial, width, height, 2)
+  const edge = grow(steep, width, height, 2)
   const inside = new Uint8Array(n)
   let over = 0
   let outline = 0
+  let translucent = 0
   let insideCount = 0
   let insideMax = 0
   const max: [number, number, number, number] = [0, 0, 0, 0]
@@ -201,7 +213,9 @@ export function difference(a: Picture, b: Picture): { difference: Difference, he
     }
     if (worst[i]! <= 1 + 1e-9) continue
     over++
-    if (edgeSteep[i] || edgePartial[i]) { outline++
+    if (edge[i]) { outline++
+}
+    else if (partial[i]) { translucent++
 }
     else {
       inside[i] = 1
@@ -258,6 +272,7 @@ export function difference(a: Picture, b: Picture): { difference: Difference, he
       mean: sum.map(v => round(v / n, 3)) as Difference['mean'],
       over,
       outline,
+      translucent,
       inside: insideCount,
       insideMax: round(insideMax, 1),
       clusters: clusters.slice(0, 8),
@@ -268,7 +283,7 @@ export function difference(a: Picture, b: Picture): { difference: Difference, he
 
 export function describe(d: Difference): string {
   const clusters = d.clusters.slice(0, 4).map(c => `${c.px}px@${c.box.join(',')} max ${c.max}`).join('; ')
-  return `max ${d.max.join('/')}  mean ${d.mean.join('/')}  >1/255 ${d.over} (outline ${d.outline}, inside ${d.inside}, inside max ${d.insideMax})${clusters ? `  [${clusters}]` : ''}`
+  return `max ${d.max.join('/')}  mean ${d.mean.join('/')}  >1/255 ${d.over} (outline ${d.outline}, translucent ${d.translucent}, inside ${d.inside}, inside max ${d.insideMax})${clusters ? `  [${clusters}]` : ''}`
 }
 
 // ---- Rendering ------------------------------------------------------------------------------------------------------
@@ -286,6 +301,9 @@ async function renderTs(pkg: string, cases: Case[], out: string, software: boole
   })
   const manifest = readFileSync(join(pkg, 'manifest.json'), 'utf8')
   const atlas = readFileSync(join(pkg, 'atlas.png'))
+  // The light atlas is made from the atlas's straight pixels, decoded here as the native players decode them (a 2D
+  // canvas would keep them premultiplied).
+  const straight = cases.some(c => c.atlas && c.light !== undefined) ? readPng(atlas) : null
   const browser = await chromium.launch({
     headless: true,
     args: software ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-gpu', '--ignore-gpu-blocklist'],
@@ -299,18 +317,21 @@ async function renderTs(pkg: string, cases: Case[], out: string, software: boole
       const path = new URL(route.request().url()).pathname
       if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><body style="margin:0"></body>' })
       if (path === '/atlas.png') return route.fulfill({ contentType: 'image/png', body: atlas })
+      if (path === '/atlas.rgba' && straight) {
+        return route.fulfill({ contentType: 'application/octet-stream', headers: { 'x-width': String(straight.width), 'x-height': String(straight.height) }, body: Buffer.from(straight.rgba) })
+      }
       return route.fulfill({ status: 404 })
     })
     await page.goto('http://figure.test/')
     await page.addScriptTag({ content: bundled.outputFiles[0]!.text })
     await page.evaluate(`window.parityManifest = ${manifest}`)
+    renderer = await page.evaluate('MyriadParity.renderer()') as string
     for (const c of cases) {
       const frame: ParityFrame = { ...c, driver: c.physics === false ? { ...c.driver, physics: false } : c.driver }
-      const got = await page.evaluate(`MyriadParity.render(window.parityManifest, ${JSON.stringify(frame)})`) as { png: string, width: number, height: number, renderer: string }
+      const got = await page.evaluate(`MyriadParity.render(window.parityManifest, ${JSON.stringify(frame)})`) as { png: string, width: number, height: number }
       const [w, h] = bufferSize(c)
       if (got.width !== w || got.height !== h) throw new Error(`${c.name}: the TypeScript player drew ${got.width} × ${got.height}, not ${w} × ${h}`)
       writeFileSync(join(out, `ts-${c.name}.png`), Buffer.from(got.png, 'base64'))
-      renderer = got.renderer
     }
   }
   finally {
@@ -327,23 +348,40 @@ function bufferSize(c: Case): [number, number] {
   return [surface.bufferWidth, surface.bufferHeight]
 }
 
+/** What a child's output may run to (a cold Swift build behind --slot says a lot). */
+const MAX_BUFFER = 256 << 20
+
+/** The environment without the settings the native renders read, so none is left over from the caller's. */
+function withoutRenderSettings(): NodeJS.ProcessEnv {
+  const env = { ...process.env }
+  for (const name of ['BUST_FADE', 'PHYSICS', 'LIGHT_OVER', 'LIGHT_ATLAS_OUT', 'GLINTS', 'MYRIAD_RENDER', 'MYRIAD_LIGHT_ONLY']) delete env[name]
+  return env
+}
+
 function renderRust(pkg: string, cases: Case[], out: string, binary: string): void {
   if (!existsSync(binary)) throw new Error(`no ${binary}: build it with cargo build --release --example render (in rust/)`)
   for (const c of cases) {
     const [w, h] = bufferSize(c)
     const args = [pkg, JSON.stringify(c.driver), String(c.seconds), String(w), String(h), join(out, `rs-${c.name}.png`)]
     if (c.light !== undefined) args.push(JSON.stringify(c.light), ...(c.atlas ? ['atlas'] : []))
-    const env = { ...process.env, ...(c.physics === false ? { PHYSICS: '0' } : {}), ...(c.bustFade ? { BUST_FADE: '1' } : {}) }
-    const run = spawnSync(binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' })
+    const env = withoutRenderSettings()
+    if (c.physics === false) env.PHYSICS = '0'
+    if (c.bustFade) env.BUST_FADE = '1'
+    const run = spawnSync(binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', maxBuffer: MAX_BUFFER })
+    if (run.error) throw run.error
     if (run.status !== 0) throw new Error(`${c.name}: the Rust render failed\n${run.stderr}`)
   }
 }
 
 function renderSwift(pkg: string, cases: Case[], out: string, slot: string | undefined): void {
-  // One spec a line, all in one run (RenderForComparison.swift); the bust fade is the run's, so one run for each.
-  for (const fade of [false, true]) {
-    const some = cases.filter(c => Boolean(c.bustFade) === fade)
-    if (some.length === 0) continue
+  // One spec a line, all in one run (RenderForComparison.swift); the bust fade and physics are the run's, so one run
+  // for each of them asked for.
+  const runs = new Map<string, Case[]>()
+  for (const c of cases) {
+    const key = `${Boolean(c.bustFade)}|${c.physics !== false}`
+    runs.set(key, [...runs.get(key) ?? [], c])
+  }
+  for (const some of runs.values()) {
     const specs = some.map((c) => {
       const [w, h] = bufferSize(c)
       const fields = [pkg, JSON.stringify(c.driver), String(c.seconds), String(w), String(h), join(out, `sw-${c.name}.png`)]
@@ -352,11 +390,14 @@ function renderSwift(pkg: string, cases: Case[], out: string, slot: string | und
     })
     const command = ['swift', 'test', '--filter', 'rendersAPackageForComparison']
     const [file, ...args] = slot ? ['zsh', slot, ...command] : command
-    const env: NodeJS.ProcessEnv = { ...process.env, MYRIAD_RENDER: specs.join('\n'), DEVELOPER_DIR: process.env.DEVELOPER_DIR ?? '/Applications/Xcode.app/Contents/Developer' }
-    delete env.BUST_FADE
-    if (fade) env.BUST_FADE = '1'
+    const env = withoutRenderSettings()
+    env.MYRIAD_RENDER = specs.join('\n')
+    env.DEVELOPER_DIR ??= '/Applications/Xcode.app/Contents/Developer'
+    if (some[0]!.bustFade) env.BUST_FADE = '1'
+    if (some[0]!.physics === false) env.PHYSICS = '0'
     for (const c of some) rmSync(join(out, `sw-${c.name}.png`), { force: true })
-    const run = spawnSync(file!, args, { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' })
+    const run = spawnSync(file!, args, { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: MAX_BUFFER })
+    if (run.error) throw run.error
     // A frame it cannot draw (a driver field it does not have) is recorded and the rest drawn: reported, not fatal.
     const issues = run.stdout.split('\n').filter(line => /recorded an issue|↳ .* is not a key here/.test(line))
     if (issues.length > 0) console.warn(`sw: ${issues.join('\n    ')}`)
@@ -373,12 +414,23 @@ async function run(argv: string[]): Promise<void> {
   let rust = join(REPO, 'rust/target/release/examples/render')
   let slot: string | undefined
   let software = false
+  const value = (i: number): string => {
+    const v = argv[i]
+    if (v === undefined || v.startsWith('--')) throw new Error(`${argv[i - 1]} takes a value\n${USAGE}`)
+    return v
+  }
+  const portsOf = (list: string): Port[] => {
+    const named = list.split(',').filter(Boolean)
+    const unknown = named.filter(p => !PORTS.includes(p as Port))
+    if (unknown.length > 0) throw new Error(`no port ${unknown.join(', ')}: ports are ${PORTS.join(', ')}`)
+    return named as Port[]
+  }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
-    if (arg === '--ports') ports = argv[++i]!.split(',') as Port[]
-    else if (arg === '--render') render = argv[++i]!.split(',').filter(Boolean) as Port[]
-    else if (arg === '--rust') rust = resolve(argv[++i]!)
-    else if (arg === '--slot') slot = resolve(argv[++i]!)
+    if (arg === '--ports') ports = portsOf(value(++i))
+    else if (arg === '--render') render = value(++i) === 'none' ? [] : portsOf(argv[i]!)
+    else if (arg === '--rust') rust = resolve(value(++i))
+    else if (arg === '--slot') slot = resolve(value(++i))
     else if (arg === '--software') software = true
     else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}\n${USAGE}`)
     else paths.push(arg)
@@ -416,7 +468,17 @@ async function run(argv: string[]): Promise<void> {
         pairs[`${x}-${y}`] = 'not drawn'
         continue
       }
-      const { difference: d, heat } = difference(pictures[x], pictures[y])
+      let compared: ReturnType<typeof difference>
+      try {
+        compared = difference(pictures[x], pictures[y])
+      }
+      catch (error) {
+        // A frame left from another run at another size.
+        pairs[`${x}-${y}`] = 'not drawn'
+        console.log(`  ${x}-${y}  ${error instanceof Error ? error.message : error}`)
+        continue
+      }
+      const { difference: d, heat } = compared
       pairs[`${x}-${y}`] = d
       writeFileSync(join(out, `heat-${x}-${y}-${c.name}.png`), writePng(heat))
       console.log(`  ${x}-${y}  ${describe(d)}`)
@@ -438,7 +500,7 @@ function diff(argv: string[]): void {
 }
 
 // Run, not imported (its PNG and difference helpers are for other scripts too).
-if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...rest] = process.argv.slice(2)
   const main = command === 'run' ? run(rest) : command === 'diff' ? Promise.resolve(diff(rest)) : Promise.reject(new Error(USAGE))
   main.catch((error: unknown) => {

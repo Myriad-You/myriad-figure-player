@@ -12,30 +12,42 @@ import { isRigManifest } from '../src/rig/manifestValidation'
 export interface ParityFrame {
   driver: Partial<Record<keyof Anime25DDriver, number | boolean>>
   seconds: number
-  /** The canvas's CSS size; its buffer is each side rounded after `dpr`. */
+  /**
+   * The canvas's CSS size and device pixel ratio; its buffer is what runtimePolicy.ts makes of them (the package's
+   * canvas scaled by the share of it shown, to a power, times the ratio up to 2), which the native players are asked for.
+   */
   width: number
   height: number
   dpr?: number
   light?: FigureLight
-  /** With `light`: the light atlas made from the package's own atlas, as a host makes it. */
+  /** With `light`: the light atlas made from the package's own atlas, as a host makes it (from its straight pixels). */
   atlas?: boolean
   bustFade?: boolean
 }
 
 const STILL: Partial<Anime25DDriver> = { breathing: false, torsoBreath: false, hairWind: false, idleSway: false, autoBlink: false, followPointer: false, talking: false }
 
+/** The light atlas made from the atlas's straight pixels, which the script serves decoded (as the native players read them). */
 async function lightAtlasOf(manifest: { anime25dPlayback: { layers: never } }): Promise<ImageBitmap> {
-  const image = await createImageBitmap(await (await fetch('/atlas.png')).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-  const canvas = new OffscreenCanvas(image.width, image.height)
-  const g = canvas.getContext('2d', { colorSpace: 'srgb' })!
-  g.drawImage(image, 0, 0)
-  const pixels = g.getImageData(0, 0, image.width, image.height).data
-  const out = makeFigureLightAtlas(pixels, image.width, image.height, manifest.anime25dPlayback.layers)
-  return createImageBitmap(new ImageData(new Uint8ClampedArray(out), image.width, image.height), { premultiplyAlpha: 'none' })
+  const response = await fetch('/atlas.rgba')
+  const width = Number(response.headers.get('x-width'))
+  const height = Number(response.headers.get('x-height'))
+  const pixels = new Uint8ClampedArray(await response.arrayBuffer())
+  const out = makeFigureLightAtlas(pixels, width, height, manifest.anime25dPlayback.layers)
+  return createImageBitmap(new ImageData(new Uint8ClampedArray(out), width, height), { premultiplyAlpha: 'none' })
 }
 
-/** The frame as a base64 PNG, with the buffer's size and the renderer WebGL reports. */
-export async function render(manifest: { anime25dPlayback: never }, frame: ParityFrame): Promise<{ png: string, width: number, height: number, renderer: string }> {
+/** The renderer WebGL reports, for the report. */
+export function renderer(): string {
+  const gl = document.createElement('canvas').getContext('webgl2')
+  const info = gl?.getExtension('WEBGL_debug_renderer_info')
+  const name = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'unknown'
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  return name
+}
+
+/** The frame as a base64 PNG, with the buffer's size. */
+export async function render(manifest: { anime25dPlayback: never }, frame: ParityFrame): Promise<{ png: string, width: number, height: number }> {
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
   // Nothing in a held-still frame is random; a constant all the same.
@@ -44,7 +56,8 @@ export async function render(manifest: { anime25dPlayback: never }, frame: Parit
     player.resize(frame.width, frame.height, frame.dpr ?? 1)
     await player.loadAtlas('/atlas.png')
     if (frame.light !== undefined) player.setLight(frame.light, { immediate: true })
-    if (frame.atlas) player.setLightAtlas(await lightAtlasOf(manifest))
+    // As the native renders: the atlas only with a light.
+    if (frame.light !== undefined && frame.atlas) player.setLightAtlas(await lightAtlasOf(manifest))
     if (frame.bustFade) player.setBustFade(true)
     player.set({ ...STILL, ...frame.driver } as Partial<Anime25DDriver>)
     const frames = Math.max(1, Math.round(frame.seconds * 60))
@@ -54,10 +67,7 @@ export async function render(manifest: { anime25dPlayback: never }, frame: Parit
     const bytes = new Uint8Array(await blob.arrayBuffer())
     let binary = ''
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-    const gl = document.createElement('canvas').getContext('webgl2')
-    const info = gl?.getExtension('WEBGL_debug_renderer_info')
-    const renderer = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'unknown'
-    return { png: btoa(binary), width: canvas.width, height: canvas.height, renderer }
+    return { png: btoa(binary), width: canvas.width, height: canvas.height }
   }
   finally {
     player.dispose()

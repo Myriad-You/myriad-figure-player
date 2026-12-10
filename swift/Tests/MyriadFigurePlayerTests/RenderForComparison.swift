@@ -9,14 +9,18 @@ import UniformTypeIdentifiers
 /// Draws a package off screen to a PNG, for setting a frame beside the TypeScript player's (as `rust/examples/render.rs`
 /// does): `MYRIAD_RENDER='<package dir>|<driver JSON>|<seconds>|<width>|<height>|<out.png>' swift test --filter
 /// rendersAPackageForComparison`. The package directory holds `manifest.json` and `atlas.png`; the driver is the
-/// TypeScript driver's fields, the rest at rest. She is held still (not idle, not breathing at all, not blinking) and stepped at
+/// TypeScript driver's fields, the rest at rest. She is held still (not idle, not breathing at all, not blinking, not talking) and stepped at
 /// 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA. Without the variable it
 /// does nothing. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
 /// light atlas made from her package's atlas (`RigFigureLightAtlas.make`). Several frames go one to a line
 /// (`scripts/parity.ts` asks for all of a run's at once); one that cannot be drawn is recorded and the rest are drawn.
 @Test @MainActor func rendersAPackageForComparison() throws {
     guard let specs = ProcessInfo.processInfo.environment["MYRIAD_RENDER"] else { return }
-    for spec in specs.split(separator: "\n") where !spec.isEmpty { try? renderForComparison(String(spec)) }
+    for spec in specs.split(separator: "\n") where !spec.isEmpty {
+        do { try renderForComparison(String(spec)) } catch is ExpectationFailedError {
+            // Recorded where it failed.
+        } catch { Issue.record(error, "\(spec)") }
+    }
 }
 
 @MainActor func renderForComparison(_ spec: String) throws {
@@ -39,7 +43,9 @@ import UniformTypeIdentifiers
         }
     }
     var driver = try driverFromTS(fields)
-    driver.idle = false; driver.blink = false; driver.breathing = false
+    driver.idle = false; driver.blink = false; driver.breathing = false; driver.talk = false
+    // PHYSICS=0: her hanging parts held still, as a host asks with the driver's `physics` off.
+    driver.phys = ProcessInfo.processInfo.environment["PHYSICS"] != "0"
     var rebound = RigIrisRebound()
     let frames = max(1, Int((seconds * 60).rounded()))
     var frame: RigSceneMotion.Frame?
