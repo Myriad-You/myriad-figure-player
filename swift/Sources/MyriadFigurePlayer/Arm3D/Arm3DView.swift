@@ -130,8 +130,8 @@ extension Arm3D {
         ]
         private let repeatSampler: MTLSamplerState, clampSampler: MTLSamplerState
         private var textures: [UInt64: MTLTexture] = [:]
-        /// The pictures drawn since the last `endFrame`.
-        private var used: Set<UInt64> = []
+        /// How many pictures have been uploaded, all told.
+        private(set) var uploads = 0
         private let blank: MTLTexture
         private var target: Target?
         /// How far round each bound's elbow turned last frame, by its pictures' sleeve.
@@ -247,7 +247,6 @@ extension Arm3D {
 
         /// A picture's texture, uploaded the first time it is drawn, its mip levels as `Tex.levels` makes them.
         func texture(_ tex: Tex) -> MTLTexture? {
-            used.insert(tex.id)
             if let t = textures[tex.id] { return t }
             let levels = tex.levels()
             guard tex.width > 0, tex.height > 0 else { return nil }
@@ -258,18 +257,16 @@ extension Arm3D {
                 pixels.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: level, withBytes: $0.baseAddress!, bytesPerRow: w * 4) }
             }
             textures[tex.id] = t
+            uploads += 1
             return t
         }
 
-        /// Forgets what pictures no frame draws any more.
+        /// Forgets the pictures not among `live` (her arms' as bound, `Arm3D.Arms.pictures`): those of what she wore
+        /// before. One of hers stays uploaded whether or not a frame draws it (another gesture raised, her arms down,
+        /// no arm drawn), so raised again it is not made anew.
         func keep(_ live: Set<UInt64>) {
+            guard textures.keys.contains(where: { !live.contains($0) }) else { return }
             textures = textures.filter { live.contains($0.key) }
-        }
-
-        /// Once a frame is drawn: keeps only the pictures it drew (her outfit changed, her arms' pictures are new ones).
-        func endFrame() {
-            keep(used)
-            used.removeAll(keepingCapacity: true)
         }
 
         /// How many pictures are uploaded now.

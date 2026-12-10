@@ -65,6 +65,9 @@ extension Arm3D {
         private var ids: [Int] = []
         private var rest: [[SIMD2<Float>]] = []
         private var indices: [[UInt32]] = []
+        /// Every picture her modelled sides are drawn with, their gesture layers' own too, as bound: what the renderer
+        /// keeps uploaded while she wears them (`Arm3D.View.keep`), however many frames go by without one of them drawn.
+        private(set) var pictures: Set<UInt64> = []
 
         /// No modelled side.
         init() {}
@@ -84,6 +87,7 @@ extension Arm3D {
             for (i, code) in [(0, "L"), (1, "R")] {
                 guard let side = Side.bind(figure, code) else { continue }
                 arms.sides.append((i, side, side.front.map { arms.ids[$0] }))
+                arms.pictures.formUnion(side.pictures)
             }
             return arms
         }
@@ -121,6 +125,14 @@ extension Arm3D {
         /// below it, one under another from its left edge, and each layer's region (`regions`, by place) where its pixels
         /// now are. Should any piece not fit (wider than the atlas, or not whole), none is laid, as the Rust port's split
         /// then leaves her whole.
+        ///
+        /// Not as the Rust port's split in three ways, each for her scene as this port draws it: her pieces are laid one
+        /// under another, not on shelves padded `PAD` apart (only where they are read from differs); one that fits the
+        /// atlas's width is laid however little room is left beside it, and however tall the atlas grows past
+        /// `ATLAS_MAX_SIDE` (this atlas is only read here, never uploaded; there the atlas is one texture and a piece
+        /// must fit it); and one not laid stays a layer, read where her package has it. Her renderer draws each piece
+        /// from its own texture (`RigArtworkPlan.cutPixels`) whatever the atlas's size, so her pieces are her layers
+        /// here as they are there, where the Rust port, not splitting, has none.
         static func laidBelow(_ atlas: AtlasPixels, regions: [SIMD4<Double>], cuts: [(layer: Int, pixels: RigContactRaster)]) -> (AtlasPixels, [SIMD4<Double>]) {
             guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width <= atlas.width && $0.layer < regions.count }) else { return (atlas, regions) }
             let fits = cuts

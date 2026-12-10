@@ -146,7 +146,7 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
         return
     }
-    var (scene, _) = try armedScene()
+    var (scene, ids) = try armedScene()
     let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
     var driver = RigDriver.workbench
     driver.breathing = false
@@ -167,16 +167,36 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         return pixels
     }
     let with = try drawn(frame)
-    // Drawn again with her gesture layer's picture made anew (as a new outfit's arms are), the last one is let go.
-    let uploaded = renderer.armPicturesUploaded
-    var renewed = frame
-    let old = try #require(renewed.follows.first?.layers.first).picture
-    renewed.follows[0].layers[0].picture = Arm3D.Tex.body(old.pixels, old.width, old.height)
-    _ = try drawn(renewed)
-    #expect(uploaded > 1 && renderer.armPicturesUploaded == uploaded, "\(uploaded) \(renderer.armPicturesUploaded)")
+    let uploaded = renderer.armPicturesUploaded, uploads = renderer.armPictureUploads
+    #expect(uploaded > 1 && uploads == uploaded && frame.armPictures.count >= uploaded, "\(uploaded) \(uploads) \(frame.armPictures.count)")
     var without = frame
     without.arms = []
     let bare = try drawn(without)
+    // A frame without her arm lets none of its pictures go: drawn again, none is made anew.
+    _ = try drawn(frame)
+    #expect(renderer.armPicturesUploaded == uploaded && renderer.armPictureUploads == uploads, "\(renderer.armPicturesUploaded) \(renderer.armPictureUploads)")
+    // No glint on what her gesture layer follows (render.rs): one there draws nothing; on her necklace, it shows.
+    let necklaceID = try #require(ids["necklace"]), armLID = try #require(ids["armL"])
+    let square = [SIMD2<Float>(540, 900), SIMD2(640, 900), SIMD2(540, 1000), SIMD2(640, 1000)]
+    func glinting(_ id: Int) -> RigSceneMotion.Frame {
+        var f = without
+        f.glints = [RigAccessoryGlint.Draw(layerID: id, corners: square, opacity: 1, multiply: SIMD3(1, 1, 1))]
+        return f
+    }
+    #expect(try drawn(glinting(armLID)) == bare)
+    let shone = try drawn(glinting(necklaceID))
+    var lit = 0
+    for y in 900 / 5..<1000 / 5 { for x in 540 / 5..<640 / 5 where shone[(y * width + x) * 4 + 1] > bare[(y * width + x) * 4 + 1] { lit += 1 } }
+    #expect(lit > 20, "\(lit)")
+    // Her gesture layer's picture made anew, as a new outfit's arms are: the last one is let go, the new one kept.
+    var renewed = frame
+    let old = try #require(renewed.follows.first?.layers.first).picture
+    let new = Arm3D.Tex.body(old.pixels, old.width, old.height)
+    renewed.follows[0].layers[0].picture = new
+    renewed.armPictures.remove(old.id); renewed.armPictures.insert(new.id)
+    _ = try drawn(renewed)
+    _ = try drawn(renewed)
+    #expect(renderer.armPicturesUploaded == uploaded && renderer.armPictureUploads == uploads + 1, "\(renderer.armPicturesUploaded) \(renderer.armPictureUploads)")
     // (b, g, r, a) at a point of her canvas, a share of the way down her upper arm.
     func at(_ pixels: [UInt8], _ share: Double) -> SIMD4<Int> {
         let x = Int((arm.s.x + (arm.e.x - arm.s.x) * share) / 5), y = Int((arm.s.y + (arm.e.y - arm.s.y) * share) / 5)
@@ -201,6 +221,53 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(changed > 400, "\(changed)")
     let hand = SIMD2(Int(arm.hand[9].x / 5), Int(arm.hand[9].y / 5)), h = (hand.y * width + hand.x) * 4
     #expect(with[h + 3] == 255 && with[h + 2] > 180 && with[h + 2] > with[h] + 20, "\(with[h..<h + 4])")
+}
+
+/// Her arms' pictures stay uploaded while she wears them, whatever is raised or drawn: one gesture after another and back,
+/// her arm put down, a frame without it. Her left arm both waves and lays its hand on her chest, as modelled.
+@Test @MainActor func herArmsPicturesStayUploadedWhileSheWearsThemWhicheverGestureIsRaisedOrNone() throws {
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    let chest: [String: JSONValue] = ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("chest"), "model": armOracle["models"]["bust"]])]
+    let playback = try playback900([
+        layer("top", "topwear", side: nil, [200, 500, 500, 800]),
+        layer("armL", "handwear", side: "L", [330, 560, 160, 640]),
+        layer("necklace", "neckwear", side: nil, [370, 640, 100, 100]),
+        layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], wave),
+        layer("chest", "arm-variant", side: "L", [0, 0, 600, 1200], region: regions.first { $0.name == "wave" }!.rect, chest),
+    ])
+    var scene = try RigSceneMotion(bindings: try RigPreviewAsset(playbackData: playback, atlasData: atlasPNG()).prepareSceneBindings())
+    #expect(scene.modelled.modelled.left)
+    let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 90, height: 130, mipmapped: false)
+    description.usage = [.renderTarget, .shaderRead]
+    let target = try #require(device.makeTexture(descriptor: description))
+    func draw(_ f: RigSceneMotion.Frame) throws {
+        let commands = try renderer.makeCommandBuffer()
+        try renderer.encode(f, to: target, commandBuffer: commands)
+        commands.commit(); commands.waitUntilCompleted()
+        #expect(commands.status == .completed)
+    }
+    var driver = RigDriver.workbench
+    driver.breathing = false
+    var i = 0, raised: [String?] = []
+    // Wave, lay the hand on her chest, wave again, put it down; drawn every few frames, once more without her arm.
+    for (waving, onChest) in [(1.0, 0.0), (0, 1), (1, 0), (0, 0)] {
+        driver.handWaveL = waving; driver.handChestL = onChest
+        for _ in 0..<60 {
+            i += 1
+            var frame = try present(&scene, driver, i)
+            if i % 4 == 0 { try draw(frame) }
+            if i % 20 == 0 { frame.arms = []; try draw(frame) }
+            #expect(renderer.armPicturesUploaded <= frame.armPictures.count)
+        }
+        raised.append(scene.raisedGestures[0])
+    }
+    #expect(raised == ["wave", "chest", "wave", nil], "\(raised)")
+    // Each picture uploaded once, and kept.
+    #expect(renderer.armPicturesUploaded > 1 && renderer.armPictureUploads == renderer.armPicturesUploaded, "\(renderer.armPicturesUploaded) \(renderer.armPictureUploads)")
 }
 
 /// Her surface for the light: her modelled arm laid on it flat, at an arm's height and at its hand a hand's, and what

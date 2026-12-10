@@ -110,6 +110,13 @@ extension Arm3D {
         let parts: Parts
         init(_ parts: Parts) { self.parts = parts }
         subscript<T>(dynamicMember key: KeyPath<Parts, T>) -> T { parts[keyPath: key] }
+
+        /// Every picture it is drawn with.
+        var pictures: [Tex] {
+            let p = parts
+            return [p.sleeve, p.hand, p.drawn, p.armMask, p.restArm.tex]
+                + [p.lifted, p.full, p.cap, p.elbow, p.held, p.heldBeside, p.heldFore, p.heldForeFront, p.groundClip?.tex].compactMap { $0 }
+        }
     }
 
     /// The drawing laid on as held (`held`): the gesture layer's mesh where it is drawn this frame, its texture places,
@@ -243,6 +250,8 @@ extension Arm3D {
         private(set) var owns: [(layer: Int, picture: Tex)] = []
         /// The drawn arm's layer the gesture layers are drawn after.
         private(set) var host: Int?
+        /// Every picture its arms and its gesture layers are drawn with, as bound.
+        var pictures: Set<UInt64> { Set(gestures.flatMap { $0.bound.pictures.map(\.id) } + owns.map { $0.picture.id }) }
         // (`cloths`: the cloths her layers in front of a standing figure's arm draw over it, cut out to go with it, are
         // 4e's.)
 

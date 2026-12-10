@@ -30,6 +30,9 @@ public struct RigSceneMotion: Sendable {
         /// and the gesture layers they leave her body bare in, each drawn in its host's place with a picture of its own.
         var arms: [Arm3D.Draw] = []
         var follows: [Arm3D.Follow] = []
+        /// Every picture her modelled arms are drawn with while she wears them, drawn this frame or not
+        /// (`Arm3D.Arms.pictures`): what her renderer keeps uploaded.
+        var armPictures: Set<UInt64> = []
     }
     public private(set) var bindings: RigSceneBindings, physics: RigPhysicalMotion, secondary: RigSecondaryDeformation.Frame
     public private(set) var presentation: RigVisibleMotion, changes = RigDeformationCache.Changes(), collar: RigCollarMotion.Clip?
@@ -205,6 +208,7 @@ public struct RigSceneMotion: Sendable {
     /// arm would be, and put on her body as her shader puts every layer; read from where her layers are drawn this frame
     /// (a drawn gesture arm's lift and a layer's own transform on), which the scene keeps as they were.
     private mutating func presentArms(_ frame: inout Frame) {
+        frame.armPictures = modelled.pictures
         guard modelled.modelled.left || modelled.modelled.right else { return }
         var drawn = [Int: [SIMD2<Float>]]()
         for l in frame.layers {

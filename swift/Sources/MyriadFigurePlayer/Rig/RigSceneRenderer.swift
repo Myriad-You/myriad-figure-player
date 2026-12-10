@@ -440,8 +440,9 @@ import Metal
         }
         try paintFigure()
         if !frame.arms.isEmpty { try paintArms() }
-        // Only the pictures this frame drew stay uploaded: a new outfit's arms leave the last one's behind.
-        arms?.endFrame()
+        // Her arms' pictures stay uploaded while she wears them, drawn this frame or not; once she is bound anew, the
+        // last outfit's are let go.
+        arms?.keep(frame.armPictures)
         if let copy = lightCopy, let gpu = lightGPU {
             try paintLight(copy: copy,surface: lightSurface,onto: target,gpu: gpu,light: light,time: frame.presentation.frame.mouth.time,commandBuffer: commandBuffer)
             if measure { work.drawCalls += 1 }
@@ -460,6 +461,8 @@ import Metal
 
     /// How many of her modelled arms' pictures are uploaded now (for tests).
     var armPicturesUploaded: Int { arms?.uploaded ?? 0 }
+    /// How many times one of them has been uploaded, all told (for tests).
+    var armPictureUploads: Int { arms?.uploads ?? 0 }
     /// Her surface for the light as last drawn (for tests).
     var lightSurfaceTexture: MTLTexture? { lightSurface }
 
