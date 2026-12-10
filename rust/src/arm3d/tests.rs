@@ -78,8 +78,8 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         let mut t = 0.0;
         let mut k = 0;
         for i in 0..150 {
-            // (Caught: let go on its way up, raised again on its way down, let go again.)
-            motion.wanted = if name == "bustCaught" { i < 12 || (30..50).contains(&i) } else { i < 90 };
+            // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
+            motion.wanted = if name == "bustCaught" { i < 4 || (20..50).contains(&i) } else { i < 90 };
             t += 1.0 / 60.0;
             motion.step(t);
             if i % 5 != 4 {

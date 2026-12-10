@@ -62,8 +62,8 @@ for (const [name, model, wave, side, keep, hang, away] of [
   const frames: unknown[] = []
   let t = 0
   for (let i = 0; i < 150; i += 1) {
-    // (Caught: let go on its way up, raised again on its way down, let go again.)
-    motion.wanted = name === 'bustCaught' ? i < 12 || (i >= 30 && i < 50) : i < 90
+    // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
+    motion.wanted = name === 'bustCaught' ? i < 4 || (i >= 20 && i < 50) : i < 90
     t += 1 / 60
     motion.step(t)
     const pose = motion.pose(anchor)
