@@ -1,14 +1,18 @@
 // The page's side of scripts/check-gl.ts, bundled into the page as `MyriadGl`: draws the figure with this player's
 // stage on a real WebGL2, unlit and then in every light, with a light atlas, a bust fade and the spinner sticker, at
-// sizes that take each atlas sampling variant, and reports every shader that did not compile and every program that
-// did not link, and every light that left the frame as it was.
+// sizes that take each atlas sampling variant and back; then a figure with modelled arms (armFigure.test-support),
+// raised. Reports every shader that did not compile, every program that did not link and which programs did, every
+// light that left the frame as it was and every frame with nothing in it.
 
 import type { FigureLight } from '../src/anime25drig/light'
 import type { Anime25DPlaybackDocument } from '../src/anime25drig/types'
+import { FIGURE_CANVAS, modelledFigure } from '../src/anime25drig/armFigure.test-support'
+import { Anime25DArmVariants } from '../src/anime25drig/armVariantPresenter'
 import { Anime25DBasicDriving } from '../src/anime25drig/basicDriving'
 import { FIGURE_LIGHT_PRESETS } from '../src/anime25drig/light'
 import { makeFigureLightAtlas } from '../src/anime25drig/lightAtlas'
 import { Anime25DStage } from '../src/anime25drig/stage'
+import { runSteps } from '../src/anime25drig/steps'
 import { isRigManifest } from '../src/rig/manifestValidation'
 
 interface Request {
@@ -25,10 +29,16 @@ export interface GlReport {
   compiled: number
   sources: number
   linked: number
+  /** Each program linked, in order, by what it draws (programName): the layers in each sampling variant, and so on. */
+  programs: string[]
   /** For each light, how many pixels it changed against the unlit frame (more than 2/255 in some channel). */
   lights: Record<string, number>
-  /** For each of the other frames drawn (the spinner, each atlas sampling variant), how many of its pixels are drawn. */
+  /** For each of the other frames drawn (each atlas sampling variant, the arms), how many of its pixels are drawn. */
   drawn: Record<string, number>
+  /** How many pixels the spinner sticker changed against the same pose without it. */
+  spinner: number
+  /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
+  arms: { modelled: string[], warned: string[] }
   /** What gl.getError() said after the frames, if not NO_ERROR. */
   glError: number
 }
@@ -43,6 +53,21 @@ const EVERYTHING: FigureLight = {
   grade: { amount: 0.4, color: [1, 0.8, 0.6] },
   atmosphere: { bokeh: 1, dust: 1, seed: 3 },
 }
+
+/** What a program draws, by its fragment shader. Programs of the modelled arms are named apart, by when they link. */
+function programName(fragment: string): string {
+  if (fragment.includes('u_frame')) return 'light'
+  if (fragment.includes('uniform float phase')) return 'spinner'
+  if (fragment.includes('uniform float edge')) return 'bust fade'
+  if (fragment.includes('atlas_uv(')) {
+    if (fragment.includes('u_lod_bias')) return 'layers (LOD bias)'
+    if (fragment.includes('texPos12')) return 'layers (Catmull-Rom)'
+    return 'layers'
+  }
+  return 'other'
+}
+
+let naming: ((fragment: string) => string) = programName
 
 /** Counts and checks every compile and link the player asks of this page's WebGL2. */
 function watchShaders(report: GlReport): void {
@@ -62,6 +87,8 @@ function watchShaders(report: GlReport): void {
   proto.linkProgram = function (this: WebGL2RenderingContext, program: WebGLProgram) {
     linkProgram.call(this, program)
     report.linked += 1
+    const fragment = (this.getAttachedShaders(program) ?? []).find(shader => this.getShaderParameter(shader, this.SHADER_TYPE) === this.FRAGMENT_SHADER)
+    report.programs.push(naming(fragment ? this.getShaderSource(fragment) ?? '' : ''))
     if (!this.getProgramParameter(program, this.LINK_STATUS) && !this.isContextLost())
       report.failures.push(`program did not link: ${this.getProgramInfoLog(program)?.trim()}`)
   }
@@ -87,8 +114,16 @@ class SpinningDriving extends Anime25DBasicDriving {
   }
 }
 
+/** Whether this browser gives a WebGL2 context, and if not what it said (webglcontextcreationerror's statusMessage). */
+export function webgl2(): string | null {
+  const canvas = document.createElement('canvas')
+  let said = ''
+  canvas.addEventListener('webglcontextcreationerror', event => { said = (event as WebGLContextEvent).statusMessage })
+  return canvas.getContext('webgl2') ? null : `no WebGL2: ${said || 'the browser did not say why'}`
+}
+
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, lights: {}, drawn: {}, glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, spinner: 0, arms: { modelled: [], warned: [] }, glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -129,25 +164,93 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
     }
     report.lights[name] = changed
   }
-  // The spinner sticker; then the atlas drawn far smaller than it is (the LOD-bias variant of the layer shader) and,
-  // at twice the pixels, larger (the Catmull-Rom one): the canvas's buffer is never larger than the package's pixels
-  // times the device pixel ratio (atlasSampling.ts, runtimePolicy.ts).
-  const live = (name: string) => {
-    for (let i = 0; i < 3; i += 1) stage.tick(1 / 60)
+  // The spinner sticker: a pose drawn with it, against the same pose with it taken out.
+  const read = (): Uint8Array => {
     const pixels = new Uint8Array(canvas.width * canvas.height * 4)
     gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-    let covered = 0
-    for (let i = 3; i < pixels.length; i += 4) covered += pixels[i]! > 0 ? 1 : 0
-    report.drawn[name] = covered
+    return pixels
   }
+  stage.setLight(null, { immediate: true })
   driving.spinning = true
-  live('spinner')
+  for (let i = 0; i < 30; i += 1) stage.tick(1 / 60)
   driving.spinning = false
-  for (const [name, scale, ratio] of [['smaller', 0.2, 1], ['larger', 1, 2]] as const) {
+  const spinning = stage.getPose()
+  if (!spinning?.sticker) throw new Error('no spinner sticker in the pose drawn while spinning')
+  if (!stage.renderPose({ ...spinning, sticker: null })) throw new Error('the pose was not drawn again')
+  const without = read()
+  if (!stage.renderPose(spinning)) throw new Error('the pose was not drawn again')
+  const sticker = read()
+  for (let i = 0; i < without.length; i += 4) {
+    if (without[i] !== sticker[i] || without[i + 1] !== sticker[i + 1] || without[i + 2] !== sticker[i + 2] || without[i + 3] !== sticker[i + 3])
+      report.spinner += 1
+  }
+  // Unlit (so nothing but the figure is drawn), the atlas drawn far smaller than it is (the LOD-bias variant of the
+  // layer shader); at twice the pixels, larger (the Catmull-Rom one): the canvas's buffer is never larger than the
+  // package's pixels times the device pixel ratio (atlasSampling.ts, runtimePolicy.ts); and back to the default.
+  for (const [name, scale, ratio] of [['smaller', 0.2, 1], ['larger', 1, 2], ['back', 1, 1]] as const) {
     stage.resize(Math.round(width * scale), Math.round(height * scale), ratio)
-    live(name)
+    for (let i = 0; i < 3; i += 1) stage.tick(1 / 60)
+    report.drawn[name] = covered(read())
   }
   report.glError = gl.getError()
   stage.dispose()
+  await arms(report)
   return report
+}
+
+function covered(pixels: Uint8Array): number {
+  let count = 0
+  for (let i = 3; i < pixels.length; i += 4) count += pixels[i]! > 0 ? 1 : 0
+  return count
+}
+
+/** A picture's pixels (RGBA, straight alpha) as an image a 2D canvas draws from, as the atlas is. */
+async function imageOf({ width, height, pixels }: { width: number, height: number, pixels: Uint8ClampedArray }): Promise<HTMLImageElement> {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
+  const image = new Image()
+  image.src = canvas.toDataURL('image/png')
+  await image.decode()
+  return image
+}
+
+/** The modelled arms' programs, worked out, taken in and drawn raised on a context of their own. */
+async function arms(report: GlReport): Promise<void> {
+  const canvas = document.createElement('canvas')
+  canvas.width = FIGURE_CANVAS.width
+  canvas.height = FIGURE_CANVAS.height
+  document.body.append(canvas)
+  const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, stencil: true, antialias: true, preserveDrawingBuffer: true })
+  if (!gl) throw new Error('no WebGL2 for the arms')
+  const { atlas, layers } = modelledFigure()
+  const image = await imageOf(atlas as unknown as { width: number, height: number, pixels: Uint8ClampedArray })
+  const warn = console.warn
+  console.warn = (...args: unknown[]) => { report.arms.warned.push(args.map(String).join(' ')) }
+  naming = fragment => `arm ${programName(fragment) === 'other' ? 'program' : programName(fragment)}`
+  const presenter = new Anime25DArmVariants()
+  try {
+    const binding = presenter.measure(layers, FIGURE_CANVAS.height, { gl, atlas: image, canvasWidth: FIGURE_CANVAS.width })
+    runSteps(presenter.readySteps(binding))
+    runSteps(presenter.adoptSteps(binding))
+    report.arms.modelled = presenter.modelledArms().map(({ side }) => side)
+    for (const { side, arm } of presenter.modelledArms()) presenter.request(side, arm.gestures[0]!.gesture)
+    for (let i = 0; i <= 30; i += 1) {
+      presenter.applyOpacity(i / 30)
+      presenter.applyLift(i / 30)
+      gl.clearColor(0, 0, 0, 0)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      presenter.drawModelled(presenter.drawnArms(), FIGURE_CANVAS.width, FIGURE_CANVAS.height, () => {})
+    }
+    const pixels = new Uint8Array(canvas.width * canvas.height * 4)
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    report.drawn.arms = covered(pixels)
+    report.glError ||= gl.getError()
+  }
+  finally {
+    console.warn = warn
+    naming = programName
+    presenter.dispose()
+  }
 }
