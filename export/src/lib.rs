@@ -28,7 +28,7 @@ pub const BUNDLE_VERSION: u32 = 1;
 /// The frames index's version (`frames/index.json`, docs/engine-export.md §4).
 pub const FRAMES_VERSION: u32 = 1;
 /// The playback versions the player reads (docs/format.md §3.1); a bundle of another would load nowhere.
-pub const PLAYBACK_VERSIONS: [u64; 2] = [7, 8];
+pub const PLAYBACK_VERSIONS: [u64; 3] = [7, 8, 9];
 /// The driver's parameters as the TypeScript player writes them out (`driverManifest()`): names, rests, ranges.
 pub const DRIVER_MANIFEST: &str = include_str!("../../docs/driver.json");
 /// What the native core (`rust/`, `FigureCore`) does not carry yet (docs/engine-export.md §3): the bundle's
