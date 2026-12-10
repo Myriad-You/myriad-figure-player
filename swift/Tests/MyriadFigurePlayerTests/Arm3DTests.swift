@@ -8,10 +8,11 @@ import Testing
 
 private typealias V3 = Arm3D.V3
 
-/// (Read by JSONDecoder, which reads each number to the double written.)
+/// (Read by JSONDecoder, which reads each number to the double written.) One that cannot be read stops the run, saying
+/// why, rather than failing every test as a model that does not read.
 private let oracle: JSONValue = {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/arm3d-oracle.json").standardizedFileURL
-    return (try? JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))) ?? .null
+    do { return try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url)) } catch { fatalError("\(url.path): \(error)") }
 }()
 
 private func near(_ a: Double, _ b: JSONValue, _ what: @autoclosure () -> String, sourceLocation: SourceLocation = #_sourceLocation) {
@@ -250,9 +251,11 @@ private func squeezed(_ hand: [V3]) -> [V3] {
         }
     }
     // A hand seen edge on, its knuckle line through the wrist, shows neither face.
-    var edge = h
-    edge[17] = h[0] + (h[5] - h[0]) * 2
-    #expect(!Arm3D.sameFace(edge, edge) && !Arm3D.sameFace(h, edge))
+    // (Made about a wrist at the origin, in small whole numbers, so its turn is exactly none.)
+    let at0 = h.map { $0 - h[0] }
+    var edge = at0
+    edge[5] = V3(1, 2, 0); edge[17] = V3(2, 4, 0)
+    #expect(!Arm3D.sameFace(edge, edge) && !Arm3D.sameFace(at0, edge) && Arm3D.sameFace(at0, at0))
 }
 
 @Test func anArmTakesTheNextGesturesPictureOnlyOnceOffTheLastAndShowingItsFace() throws {
@@ -333,4 +336,30 @@ private func squeezed(_ hand: [V3]) -> [V3] {
         #expect(abs(Arm3D.len(r) - (long ? Arm3D.tau - angle : angle)) < 1e-9, "\(angle) how far")
         #expect(long ? mid.z > 0 : mid.z < 0, "\(angle) by way of \(mid)")
     }
+}
+
+/// The helpers the oracle reaches only through meshes and views (4c, 4d), on cases worked by hand.
+@Test func theMathHelpersHoldOnCasesWorkedByHand() throws {
+    // hypot3 as V8's Math.hypot: an infinity wins over NaN, in any order; NaN otherwise; scaled, so no overflow.
+    #expect(Arm3D.hypot3(.nan, .infinity, 0) == .infinity && Arm3D.hypot3(0, .nan, -.infinity) == .infinity)
+    #expect(Arm3D.hypot3(.nan, 1, 0).isNaN && Arm3D.hypot3(0, 0, 0) == 0)
+    #expect(Arm3D.hypot3(3e300, 4e300, 0) == 5e300 && abs(Arm3D.hypot3(2, 3, 6) - 7) < 1e-12)
+    // Catmull–Rom passes through its middle two points.
+    let p = [V3(0, 0, 0), V3(1, 2, 3), V3(4, 1, -2), V3(5, 5, 5)]
+    #expect(Arm3D.catmull(p[0], p[1], p[2], p[3], 0) == p[1] && Arm3D.catmull(p[0], p[1], p[2], p[3], 1) == p[2])
+    // similarity2D finds a quarter turn, doubled, shifted by (10, -5); none for points all in one place.
+    let from = [V3(0, 0, 0), V3(1, 0, 0), V3(0, 1, 0), V3(1, 1, 0)]
+    let to = from.map { V3(10 - 2 * $0.y, -5 + 2 * $0.x, 0) }
+    let (r0, r1) = try #require(Arm3D.similarity2D(from, to))
+    for (got, want) in [(r0, V3(0, -2, 10)), (r1, V3(2, 0, -5))] { for k in 0..<3 { #expect(abs(got[k] - want[k]) < 1e-12, "\(got)") } }
+    #expect(Arm3D.similarity2D(Array(repeating: V3(3, 4, 0), count: 3), to) == nil)
+    // handExactness: a hand turned whole is exact; one off by 3 px of a full 1 and none 5 is half exact; past none, 0.
+    let hand = [V3(0, 0, 0), V3(10, 0, 0), V3(0, 10, 0)]
+    let turned = hand.map { V3(-$0.y, $0.x, 0) }
+    #expect(abs(Arm3D.handExactness(hand, turned, px: 1, full: 1, none: 5) - 1) < 1e-12)
+    var off = hand; off[1].y += 3; off[2].y -= 3
+    let half = Arm3D.handExactness(hand, off, px: 1, full: 1, none: 5)
+    #expect(half > 0 && half < 1, "\(half)")
+    off[1].y += 30
+    #expect(Arm3D.handExactness(hand, off, px: 1, full: 1, none: 5) == 0)
 }

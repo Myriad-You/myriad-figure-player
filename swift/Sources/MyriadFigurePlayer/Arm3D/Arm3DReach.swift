@@ -21,7 +21,7 @@ extension Arm3D {
     }
 
     /// `POLE`: where an elbow falls of itself, seen from the shoulder: down, a little out and back.
-    static let pole = V3(0.35, 1, -0.5)
+    fileprivate static let pole = V3(0.35, 1, -0.5)
 
     /// `poleFrame`: across the line to the hand `t`, toward where the elbow falls, and square to that.
     static func poleFrame(_ t: V3, _ side: Double) -> (V3, V3) {
@@ -62,7 +62,7 @@ extension Arm3D {
     }
 
     /// `VIEWER`: how far off you stand, in arm lengths: a hand reached toward you grows as if seen from there.
-    static let viewer = 3.5
+    fileprivate static let viewer = 3.5
 
     /// `arm3DAimHand`: a drawn hand (from its wrist, forearm along `drawn`) on a forearm along `df`, turned in the
     /// picture's plane as the forearm is seen to turn and larger the nearer it comes; `turned` the turn it had last.
@@ -111,7 +111,7 @@ extension Arm3D {
 
     /// `FORWARD`: how far a half turn swings out toward you on its way. `STILL`: a turn is over within this. `FASTEST`:
     /// the fastest a bone is taken to be turning as it is caught.
-    static let forward = 0.9, still = 2e-4, fastest = 14.0
+    fileprivate static let forward = 0.9, still = 2e-4, fastest = 14.0
 
     /// One bone's turn off where it is wanted, dying away like a sprung weight (`Turn`).
     struct Turn: Equatable, Sendable {
@@ -154,7 +154,7 @@ extension Arm3D {
     }
 
     /// `LEAST`: the least a change takes. `HAND`: what a hand takes to turn into the next in its own time.
-    static let least = 0.15, handTime = 0.3
+    fileprivate static let least = 0.15, handTime = 0.3
 
     /// `Arm3DTransit`: takes the arm from wherever it is to wherever it is next wanted, with no stop between, each bone a
     /// sprung weight, the hand turning from the one into the other meanwhile.

@@ -30,17 +30,20 @@ extension Arm3D {
     /// with the reference's.
     static func hypot3(_ x: Double, _ y: Double, _ z: Double) -> Double {
         let x = abs(x), y = abs(y), z = abs(z)
-        let most = Swift.max(Swift.max(x, y), z)
+        // (f64::max as Rust has it, a NaN giving way to the other: an infinity anywhere wins, as in V8.)
+        func most(_ a: Double, _ b: Double) -> Double { a.isNaN ? b : b.isNaN ? a : Swift.max(a, b) }
+        let most = most(most(x, y), z)
         if most == .infinity { return .infinity }
         if most == 0 || most.isNaN { return x.isNaN || y.isNaN || z.isNaN ? .nan : 0 }
         var sum = 0.0, compensation = 0.0
-        for v in [x, y, z] {
+        func add(_ v: Double) {
             let r = v / most
             let summand = r * r - compensation
             let preliminary = sum + summand
             compensation = (preliminary - sum) - summand
             sum = preliminary
         }
+        add(x); add(y); add(z)
         return sum.squareRoot() * most
     }
 

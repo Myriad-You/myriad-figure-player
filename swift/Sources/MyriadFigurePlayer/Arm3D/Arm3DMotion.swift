@@ -4,30 +4,30 @@ import Foundation
 /// along a curve near the drawn poses, held with a wave or a sway, and let go straight down to hanging.
 extension Arm3D {
     /// `HAND_TURNS`: pose space over which a figure's drawn hand turns into the gesture's.
-    static let handTurns = (0.25, 0.7)
+    fileprivate static let handTurns = (0.25, 0.7)
     /// `RISE_LEAD`, `RISE_LAG`: a raise, the forearm running ahead of the upper arm (a figure's and a bust's), and the
     /// upper arm behind (a figure's).
-    static let riseLead = 1.7, riseLag = 1.5
+    fileprivate static let riseLead = 1.7, riseLag = 1.5
     /// `WAVE_OPEN`, `WAVE_LEAN`: held waving, a figure's elbow stands out from where the picture drew it, the forearm
     /// with it (radians).
-    static let waveOpen = 0.3, waveLean = 0.12
+    fileprivate static let waveOpen = 0.3, waveLean = 0.12
     /// `BUST_WAVE`, `BUST_WAVE_HZ`: a bust's held wave about the elbow (radians) and its rate (Hz), smaller and slower
     /// than a figure's: seen near, her hand ran out past the picture's edge.
-    static let bustWave = 0.12, bustWaveHz = 1.15
+    fileprivate static let bustWave = 0.12, bustWaveHz = 1.15
     /// `LOWER_SECONDS`: let go from the gesture, a bust's arm is lowered over this long, set down, not dropped.
-    static let lowerSeconds = 1.0
+    fileprivate static let lowerSeconds = 1.0
     /// `FALL_LEAD`, `FIGURE_FALL_LEAD`: how far the forearm leads the upper arm down (an exponent on the forearm's share
     /// of the way), a bust's and a figure's.
-    static let fallLead = 0.4, figureFallLead = 0.8
+    fileprivate static let fallLead = 0.4, figureFallLead = 0.8
     /// `HOLD_DRIFT`, `HOLD_WRIST`: held (not waving), a bust's hand drifts a little, forearm and wrist (radians).
-    static let holdDrift = 0.018, holdWrist = 0.014
+    fileprivate static let holdDrift = 0.018, holdWrist = 0.014
     /// `RISE_WAY`: how far a bust's forearm leans in across her body and toward the viewer on its way up (`way`'s
     /// `[inward, forward]`).
-    static let riseWay = (0.6, 0.8)
+    fileprivate static let riseWay = (0.6, 0.8)
     /// `ARRIVES`: progress from which a rise slows into the gesture.
-    static let arrives = 0.8
+    fileprivate static let arrives = 0.8
     /// The hand's way is walked in this many steps (`STEPS`).
-    static let steps = 64
+    fileprivate static let steps = 64
 
     /// One arm posed (`Arm3DPose`): shoulder, elbow, wrist and its hand's 21 points.
     struct Pose: Equatable, Sendable { var s, e, w: V3; var hand: [V3] }
@@ -239,10 +239,11 @@ extension Arm3D {
             let span = lowerSeconds * clamp(from, 0.4, 1)
             lowerT += dt
             let u = Swift.min(lowerT / span, 1)
-            let u2 = u * u, u3 = u * u * u
-            // Hermite from (from, v0) to (0, 0).
-            p.x = from * (2 * u3 - 3 * u2 + 1) + v0 * span * (u3 - 2 * u2 + u)
-            p.v = u < 1 ? from * (6 * u2 - 6 * u) / span + v0 * (3 * u2 - 4 * u + 1) : 0
+            // Hermite from (from, v0) to (0, 0), multiplied left to right as the reference writes it.
+            let x0 = 2 * u * u * u - 3 * u * u + 1, x1 = u * u * u - 2 * u * u + u
+            p.x = from * x0 + v0 * span * x1
+            let v0s = 6 * u * u - 6 * u, v1s = 3 * u * u - 4 * u + 1
+            p.v = u < 1 ? from * v0s / span + v0 * v1s : 0
         }
 
         mutating func step(_ time: Double) {
@@ -422,7 +423,9 @@ extension Arm3D {
         let se = sub(pose.e, pose.s)
         let l2 = se.x * se.x + se.y * se.y
         let t = clamp(((pose.w.x - pose.s.x) * se.x + (pose.w.y - pose.s.y) * se.y) / Swift.max(l2, 1e-6), 0, 1)
-        let ru = d.radius[Int(jsRound(t * (Double(d.radius.count) / 2 - 1)))]
+        // (As Rust's `as usize`: NaN, from a pose gone bad, is the first ring, never a trap; past the end is the last.)
+        let ring = jsRound(t * (Double(d.radius.count) / 2 - 1))
+        let ru = d.radius[ring.isNaN || ring < 0 ? 0 : Int(Swift.min(ring, Double(d.radius.count - 1)))]
         let off = hypot(pose.w.x - (pose.s.x + se.x * t), pose.w.y - (pose.s.y + se.y * t))
         return (se, t, ru, 1 - smoothstep(ru, ru * 1.5, off))
     }
