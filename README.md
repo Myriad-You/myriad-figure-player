@@ -209,7 +209,10 @@ pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build   # 生成 dist/ 下四个入口的 ESM、.d.ts 与 source map
+pnpm check-gl --software   # 真 WebGL2 上编译每个着色器、画每种光（需先 pnpm exec playwright install chromium）
 ```
+
+- **真 GL 检查**：单元测试用的是不编译着色器的替身 WebGL，着色器编不过（比如用了 GLSL 保留字）只在真 GL 上暴露，而播放器遇到光照、胸像淡出、转圈贴纸的着色器链接失败时会照常画下去、只是不画那一步。`pnpm check-gl`（`scripts/check-gl.ts`）在无头浏览器的真 WebGL2 上画测试形象：不打光、每个光照预设和一个全开的光（带光照图集）、胸像淡出、转圈贴纸、图集三种取样变体；任何着色器编译或程序链接失败、`getError` 不为零、某种光没让画面有任何变化，都算失败。`--software` 用 SwiftShader（CI 这样跑），`--engine firefox|webkit` 换引擎。
 
 - **打包与发版**：`package.json` 顶层 `exports` 指向 `src/` 以支持从 Git 直接消费源码；`publishConfig.exports` 会在打包发布时切换为 `dist/`，因此必须使用 `pnpm pack` / `pnpm publish`（`npm pack` 不会替换 `exports`）。`.github/workflows/release.yml` 在推送版本 tag（`v*.*.*`）时执行校验与 npm OIDC 可信发布（带 provenance）；若 `package.json` 含 `private: true`、版本仍为 `0.0.0`、tag 与版本不一致或提交不在 `main` 上，会在构建前中止。
 - **第三方许可打包说明**：每个编译产物 JS 头部均保留 `/*! ... */` 第三方署名注释，[LICENSE](LICENSE) 末尾附有第三方 MIT 全文，[NOTICE](NOTICE) 列出源码归属。webpack（terser）压缩会提取至 `*.LICENSE.txt`；Vite 8 默认剥离许可注释，请开启 `build.license: true` 以生成包含本包及第三方完整许可的 `.vite/license.md`。
