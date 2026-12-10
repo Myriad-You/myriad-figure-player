@@ -199,7 +199,7 @@ pub fn apply_with_images(
     let mut outcomes = Vec::with_capacity(record.steps.len());
     for step in &record.steps {
         let outcome = match step {
-            Step::Remove { target } => remove(playback, target),
+            Step::Remove { target } => remove(playback, target, &mut work)?,
             Step::Recolor { target, hue, saturation, lightness } => {
                 let by = recolor::Shift { hue: *hue, saturation: *saturation, lightness: *lightness };
                 let outcome = recolor(playback, target, by, &mut work)?;
@@ -323,13 +323,37 @@ fn without(list: &mut Vec<Value>, drop: &[usize]) {
     });
 }
 
-fn remove(playback: &mut Map<String, Value>, target: &str) -> Outcome {
+fn remove(playback: &mut Map<String, Value>, target: &str, work: &mut added::Work) -> Result<Outcome, EditError> {
     let found = match editable(playback, target) {
         Ok(found) => found,
-        Err(skip) => return Outcome::Skipped(skip),
+        Err(skip) => return Ok(Outcome::Skipped(skip)),
     };
     if found.len() == layers(playback).len() {
-        return Outcome::Skipped(Skip::WouldEmpty);
+        return Ok(Outcome::Skipped(Skip::WouldEmpty));
+    }
+    // Its pixels in other layers (version 9's `pieceRegions`) go with it: cleared there, and the regions dropped.
+    let holders = regions_of(playback, target, &found);
+    if !holders.is_empty() {
+        let image = work.atlas()?;
+        let Some(pixels) = region_pixels(layers(playback), &holders, image)? else { return Ok(Outcome::Skipped(Skip::SharedCut)) };
+        for at in pixels {
+            image.pixels[at..at + 4].fill(0);
+        }
+        work.touched = true;
+        let mut held: Vec<usize> = holders.iter().map(|(holder, _)| *holder).collect();
+        held.dedup();
+        for holder in held {
+            let layer = layers_mut(playback)[holder].as_object_mut().expect("layers are records");
+            for key in ["pieceRegions", "pieces"] {
+                let emptied = layer.get_mut(key).and_then(Value::as_array_mut).is_some_and(|items| {
+                    items.retain(|item| item.as_str().or_else(|| field(item, "piece")) != Some(target));
+                    items.is_empty()
+                });
+                if emptied {
+                    layer.remove(key);
+                }
+            }
+        }
     }
     let pieces = has_pieces(playback);
     let all = layers(playback);
@@ -351,7 +375,87 @@ fn remove(playback: &mut Map<String, Value>, target: &str) -> Outcome {
             table.retain(|piece| field(piece, "id") != Some(target));
         }
     }
-    Outcome::Done
+    Ok(Outcome::Done)
+}
+
+/// The layers besides the target's (`found`) that hold part of it, each with the mask of where (version 9's
+/// `pieceRegions`, docs/format.md §5.14.2): the sleeve of a cardigan in an arm's layer.
+fn regions_of<'a>(playback: &'a Map<String, Value>, target: &str, found: &[usize]) -> Vec<(usize, &'a Value)> {
+    if !has_pieces(playback) {
+        return Vec::new();
+    }
+    let all = layers(playback);
+    let holders = (0..all.len()).filter(|index| !found.contains(index));
+    holders
+        .flat_map(|index| {
+            list(all[index].get("pieceRegions"))
+                .into_iter()
+                .filter(|region| field(region, "piece") == Some(target))
+                .filter_map(move |region| region.get("mask").map(|mask| (index, mask)))
+        })
+        .collect()
+}
+
+/// The atlas offsets of the pixels the regions (`regions_of`) mark in their layers, each once; `None` when another
+/// layer's cut overlaps a holder's, so that changing them would change it too (`shared-cut`).
+fn region_pixels(all: &[Value], regions: &[(usize, &Value)], image: &atlas::Atlas) -> Result<Option<Vec<usize>>, EditError> {
+    let (width, height) = (image.width, image.height);
+    let cut = |index: usize| cut_of(&all[index], width, height).ok_or_else(|| EditError::Manifest(format!("layer {index} has no atlas cut")));
+    let mut pixels = Vec::new();
+    for (holder, mask) in regions {
+        let own = cut(*holder)?;
+        for index in (0..all.len()).filter(|index| index != holder) {
+            if atlas::overlaps(own, cut(index)?) {
+                return Ok(None);
+            }
+        }
+        let Some(mask) = rect_cut(mask, width, height) else { continue };
+        let [x0, y0, x1, y1] = own;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if masked(image, own, mask, x, y) {
+                    pixels.push((y as usize * width as usize + x as usize) * 4);
+                }
+            }
+        }
+    }
+    pixels.sort_unstable();
+    pixels.dedup();
+    Ok(Some(pixels))
+}
+
+/// Whether a layer's atlas pixel `(x, y)`, inside its cut `layer` (whole pixels), is in a mask cut `mask` over that
+/// layer (docs/format.md §5.14.4): the mask stretched over the layer's canvas rectangle as the layer's own cut is,
+/// read at the atlas pixel under the pixel's middle; in from an alpha of 128.
+fn masked(image: &atlas::Atlas, layer: [u32; 4], mask: [u32; 4], x: u32, y: u32) -> bool {
+    let at = |p: u32, from: u32, to: u32, onto_from: u32, onto_to: u32| {
+        let share = (f64::from(p - from) + 0.5) / f64::from(to - from);
+        (onto_from + (share * f64::from(onto_to - onto_from)) as u32).min(onto_to - 1)
+    };
+    if mask[2] <= mask[0] || mask[3] <= mask[1] {
+        return false;
+    }
+    let mx = at(x, layer[0], layer[2], mask[0], mask[2]);
+    let my = at(y, layer[1], layer[3], mask[1], mask[3]);
+    image.pixels[(my as usize * image.width as usize + mx as usize) * 4 + 3] >= added::MASKED
+}
+
+/// The masks of the pieces' accents over the layers `found` (docs/format.md §5.14.3), each with its layer: parts of a
+/// piece in a colour of their own, which a recolour leaves alone.
+fn accents_over<'a>(playback: &'a Map<String, Value>, found: &[usize]) -> Vec<(usize, &'a Value)> {
+    if !has_pieces(playback) {
+        return Vec::new();
+    }
+    let all = layers(playback);
+    let table = list(playback.get("pieces").and_then(|table| table.get("pieces")));
+    table
+        .into_iter()
+        .flat_map(|piece| list(piece.get("accents")))
+        .filter_map(|accent| {
+            let layer = found.iter().copied().find(|index| field(&all[*index], "name") == field(accent, "layer"))?;
+            Some((layer, accent.get("mask")?))
+        })
+        .collect()
 }
 
 fn cut_of(layer: &Value, width: u32, height: u32) -> Option<[u32; 4]> {
@@ -400,22 +504,37 @@ fn recolor(
             return Ok(Outcome::Skipped(Skip::SharedCut));
         }
     }
+    // Its pixels in other layers (version 9's `pieceRegions`) turn with it.
+    let Some(mut pixels) = region_pixels(all, &regions_of(playback, target, &found), image)? else {
+        return Ok(Outcome::Skipped(Skip::SharedCut));
+    };
+    // Its accents (version 9) keep their own colours.
+    let accents: Vec<([u32; 4], [u32; 4])> = accents_over(playback, &found)
+        .into_iter()
+        .filter_map(|(layer, mask)| Some((cut_of(&all[layer], width, height)?, rect_cut(mask, width, height)?)))
+        .collect();
+    let inside = |cut: &[u32; 4], x: u32, y: u32| x >= cut[0] && x < cut[2] && y >= cut[1] && y < cut[3];
     let [x0, y0, x1, y1] = cuts.iter().fold([u32::MAX, u32::MAX, 0, 0], |[a, b, c, d], cut| {
         [a.min(cut[0]), b.min(cut[1]), c.max(cut[2]), d.max(cut[3])]
     });
     for y in y0..y1 {
         for x in x0..x1 {
             // Once per pixel, however many of the target's cuts cover it.
-            if !cuts.iter().any(|cut| x >= cut[0] && x < cut[2] && y >= cut[1] && y < cut[3]) {
+            if !cuts.iter().any(|cut| inside(cut, x, y)) {
                 continue;
             }
-            let at = (y as usize * width as usize + x as usize) * 4;
-            if image.pixels[at + 3] == 0 {
+            if accents.iter().any(|(layer, mask)| inside(layer, x, y) && masked(image, *layer, *mask, x, y)) {
                 continue;
             }
-            let [r, g, b] = recolor::shift([image.pixels[at], image.pixels[at + 1], image.pixels[at + 2]], by);
-            image.pixels[at..at + 3].copy_from_slice(&[r, g, b]);
+            pixels.push((y as usize * width as usize + x as usize) * 4);
         }
+    }
+    for at in pixels {
+        if image.pixels[at + 3] == 0 {
+            continue;
+        }
+        let [r, g, b] = recolor::shift([image.pixels[at], image.pixels[at + 1], image.pixels[at + 2]], by);
+        image.pixels[at..at + 3].copy_from_slice(&[r, g, b]);
     }
     Ok(Outcome::Done)
 }
