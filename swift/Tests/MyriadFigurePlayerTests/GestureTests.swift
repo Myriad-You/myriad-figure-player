@@ -127,6 +127,21 @@ private struct Figure {
     #expect(f.frame(0).y[1] == [Float(700 + 0.35 * 300 * w)])
 }
 
+@Test func aShouldersLiftWeightIsKeptAsAFloatAsTheReferenceKeepsIt() throws {
+    // 51 px below the shoulder: its weight kept as a Float (armVariantPresenter.ts liftWeights, a Float32Array) and the
+    // lifted y rounded once (`fround(rest + shift * w)`) puts the vertex at 665.20331; its weight kept as a Double, at
+    // 665.20325, a Float lower. (rust/src/gesture.rs keeps it as a Double and rounds the shift to f32 before adding it,
+    // which comes to 665.20325 with either weight: it differs from the reference in both.)
+    let across = (try source("arm-variant", side: "L", variant: variant("chest", "shoulder")), points([300, 651]))
+    var f = Figure([try arm(), across])
+    f.arms.request(side: 0, "chest")
+    let x = 51.0 / 240, w = x * x * (3 - 2 * x), shift = 0.35 * (1000 - 651)
+    #expect(Float(651 + shift * Double(Float(w))) != Float(651 + shift * w))
+    let y = f.frame(0).y[1]
+    #expect(y == [Float(651 + shift * Double(Float(w)))])
+    #expect(y == [665.2033081054688])
+}
+
 @Test func aGestureDriverAtHalfRaisesItAndOfTwoAsStrongTheLaterWins() throws {
     var f = Figure([try arm(), try wave(), try chest()])
     var d = RigDriver()
