@@ -44,6 +44,11 @@ public struct RigSceneMotion: Sendable {
     private var brows = RigBrowsOverHair()
     /// Her jewellery catching the light now and then (accessoryGlint.ts), for the outfit taken.
     public private(set) var glints = RigAccessoryGlint.Glints(found: [],faceWidth: 0)
+    /// Her drawn gesture arms, raised as her driver asks (armVariantPresenter.ts).
+    public private(set) var gestures: RigGestureArms
+    /// What each side ([L, R]) shows or is raising now, as of the last frame presented: what her body answers
+    /// (`RigGestureCarry`).
+    public var raisedGestures: [String?] { gestures.raised }
     private static let identity: [Float] = [1,0,0,0,1,0,0,0,1]
     private static func profile(_ b: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?) -> RigMotionEnvelope.Profile {
         RigMotionEnvelope.derive(roles: b.geometry.artwork.document.layers.map(\.role),outfit: outfit,hands: .init(linked: b.geometry.armsLinked,touchingHead: b.geometry.handTouchesHead),keyedTurn: b.geometry.artwork.document.turnKeyforms != nil)
@@ -74,7 +79,9 @@ public struct RigSceneMotion: Sendable {
         secondary = frame; presentation = try .init(configuration: doc.visibleConfiguration); collar = bindings.geometry.collar?.mesh
         legOrder = RigLegOrder(zip(bindings.geometry.layers,bindings.surfaces.attachments.entries).map { g,entry in
             .init(name: g.entry.source.name,role: g.entry.source.role,side: g.entry.source.side,hostName: entry.attachment?.hostName) })
-        positions = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
+        let rests = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
+        positions = rests
+        gestures = RigGestureArms(layers: doc.layers.enumerated().map { ($0.offset,$0.element,rests[$0.offset] ?? []) },canvasHeight: doc.pixelCanvas.height)
         transforms = Dictionary(uniqueKeysWithValues: bindings.layers.map { ($0.id,Self.identity) })
         // The highlights on each piece of jewellery drawn from the atlas, read off its pixels as bound (layerGpuBinding.ts):
         // a piece cut out of a layer it shared draws pixels of its own and does not glint.
@@ -159,13 +166,16 @@ public struct RigSceneMotion: Sendable {
             try continuousMouth?.paint(.init(wide: m.wide,round: m.round,narrow: m.narrow))
         }
         let geometry = bindings.geometry
-        let opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,sample.opacity(for: $0.entry.source.feature)) })
+        var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,sample.opacity(for: $0.entry.source.feature)) })
+        // Her gesture arms: raised on each side as her driver asks, her drawn arm fading under the one that comes up.
+        gestures.follow(visible.driver)
+        gestures.applyOpacity(time: visible.time,&opacities)
         let visibleIDs = Set(geometry.layers.filter { RigMouthRuntime.shouldDeform(name: $0.entry.source.name,opacity: opacities[$0.id]!) }.map(\.id))
         let required = visibleIDs.union(bindings.surfaces.requiredHosts(visible: visibleIDs))
         if collar != nil { try presentCollar(driver: input.driver) }
         var dirty = Set<Int>(), evaluated = Set<Int>()
         for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,dirty: &dirty,evaluated: &evaluated) }
-        var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,dirty: dirty,evaluated: evaluated)
+        var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))
         frame.browsOverHair = brows.step(RigBrowsOverHair.target(visible.driver),time: visible.time)
         // The glints once she is deformed and her layers' opacities are known (stage.ts: deform, then glints.update).
         if glints.shining {
@@ -236,7 +246,7 @@ public struct RigSceneMotion: Sendable {
         return m
     }
     /// Attachments settle on the primary layers, then the frame is put together in draw order.
-    private mutating func settle(_ input: RigPhysicalMotion.Input, sample: RigVisibleMotion.Sample, change: Int, opacities: [Int:Double], visible visibleIDs: Set<Int>, dirty: Set<Int>, evaluated: Set<Int>) throws -> Frame {
+    private mutating func settle(_ input: RigPhysicalMotion.Input, sample: RigVisibleMotion.Sample, change: Int, opacities: [Int:Double], visible visibleIDs: Set<Int>, dirty: Set<Int>, evaluated: Set<Int>, lifts: [Int:RigGestureArms.Lift]) throws -> Frame {
         let geometry = bindings.geometry, a = document.anchors, e = input.driver
         // Attachments settle in draw order with their pendulums (settleDependentLayers): a piece hung from another
         // attachment reads it as already swung this frame.
@@ -256,8 +266,10 @@ public struct RigSceneMotion: Sendable {
         }
         let entries = bindings.surfaces.attachments.entries, turnSine = secondary.headTurn?.sine ?? 0
         return .init(layers: geometry.layers.enumerated().map { i,g in
-            let side = entries[i].earSide
-            return .init(id: g.id,positions: positions[g.id]!,transform: transforms[g.id]!,opacity: opacities[g.id]!,geometryChanged: finalDirty.contains(g.id),multiply: multiplies[g.id] ?? .one,
+            let side = entries[i].earSide, lift = lifts[g.id]
+            // A gesture arm coming up or going down, from below where it is worn (applyLift).
+            return .init(id: g.id,positions: lift.map { RigGestureArms.lifted(positions[g.id]!,by: $0) } ?? positions[g.id]!,transform: transforms[g.id]!,opacity: opacities[g.id]!,
+                         geometryChanged: finalDirty.contains(g.id) || lift != nil,multiply: multiplies[g.id] ?? .one,
                          behindFace: side != 0 ? RigEarwearPhysics.behindFace(side: side,turnSine: turnSine) : 0)
         },collar: collar,visible: visibleIDs,evaluated: evaluated,deformationChanges: change,presentation: sample,bodyLift: secondary.bodyLift,mouthTexture: continuousMouth?.snapshot,bodyPivot: SIMD2(a.bodyPivot.x,a.bodyPivot.y),bodyBendHeight: secondary.bodyBendHeight ?? 0,bodyRoll: secondary.figure == nil ? e.body * 0.05 : 0,order: order)
     }
