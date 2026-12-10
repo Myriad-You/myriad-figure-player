@@ -93,6 +93,12 @@ impl Arms {
         [0, 1].map(|i| self.sides.iter().any(|(s, ..)| *s == i))
     }
 
+    /// What each modelled side (`[L, R]`) shows or is raising now (`Arm3DSide.raised`); `None` while down or going
+    /// down, or not modelled.
+    pub fn raised(&self) -> [Option<&str>; 2] {
+        [0, 1].map(|i| self.sides.iter().find(|(s, ..)| *s == i).and_then(|(_, side, _)| side.raised()))
+    }
+
     /// `follow`: raises on each side the gesture whose driver is strongest past a half.
     pub fn follow(&mut self, d: &Driver) {
         for (i, side, _) in &mut self.sides {

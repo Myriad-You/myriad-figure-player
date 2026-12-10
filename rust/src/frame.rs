@@ -22,7 +22,8 @@ use crate::stage::{Pose, Stage, StageFrame};
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
 /// §3): a plugin cannot show them yet.
 pub const UNSUPPORTED: [&str; 8] = [
-    // The modelled gesture arms are drawn by their own pipeline; their driver numbers do nothing here.
+    // The modelled gesture arms are drawn by their own pipeline, not here, nor her body's answer to them (her drawn
+    // gesture arms, and her answer to them, are in the frame).
     "gesture-arms",
     // The light over her (docs/light.md) is a pass of its own over the whole frame.
     "light",
@@ -43,7 +44,8 @@ pub const UNSUPPORTED: [&str; 8] = [
 /// The driver switches a frame here does not read (`UNSUPPORTED`): none.
 pub const UNSUPPORTED_SWITCHES: [&str; 0] = [];
 
-/// The driver numbers a frame here does not move her by: the gesture arms' (`UNSUPPORTED`).
+/// The driver numbers whose part a frame here does not carry: the gesture arms' (`UNSUPPORTED`), which raise her
+/// modelled arms (not in the frame) as well as her drawn ones (in it).
 pub const UNSUPPORTED_NUMBERS: [&str; 8] = ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"];
 
 /// What does not change while the package is the same: the atlas, every vertex's place in it, the triangles, and
@@ -459,6 +461,8 @@ pub struct FigureCore {
     /// How far a blink the host plays lets her eyes open, left and right (1 open): over her eased lids.
     blink: [f32; 2],
     inertia: Inertia,
+    /// Her body's small answer to a hand she raises, of those it draws (`gestureCarry`).
+    carry: crate::gesture_carry::GestureCarry,
 }
 
 /// The driver's switches the stage reads (`docs/driver.json`), each at its rest (on) until set.
@@ -577,6 +581,7 @@ impl FigureCore {
             mouth_revision: None,
             switches: Switches { breathing: true, torso_breath: true, hair_wind: true, talking: true, singing: false, physics: true },
             inertia: Inertia::default(),
+            carry: Default::default(),
         })
     }
 
@@ -663,6 +668,10 @@ impl FigureCore {
             carried[Key::eyeOpenL] = carried[Key::eyeOpenL].min(self.blink[0]);
             carried[Key::eyeOpenR] = carried[Key::eyeOpenR].min(self.blink[1]);
             self.inertia.step(&mut carried, h, self.stage.leans());
+            // Her body's small answer to a raised hand, on top of all the pose's own (`gestureCarry`): to her drawn
+            // gesture arms', which the frame draws; not to her modelled arms', which it does not (`gesture-arms`).
+            // (`carried` is made afresh each substep, so nothing of it need be released.)
+            self.carry.step(&mut carried, h, self.stage.raised_drawn());
             let mut frame = StageFrame::new(self.t, h, &carried);
             // Her posture follows her driver before its weight; her closed eyes, what it is going to.
             frame.followed = &self.current;

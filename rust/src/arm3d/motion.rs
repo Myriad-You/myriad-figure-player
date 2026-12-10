@@ -7,13 +7,32 @@ use super::model::{Bones, Shape};
 
 /// `HAND_TURNS`: pose space over which a figure's drawn hand turns into the gesture's.
 const HAND_TURNS: [f64; 2] = [0.25, 0.7];
-/// `RISE_LEAD`, `RISE_LAG`: a figure's raise, the forearm running ahead of the upper arm.
+/// `RISE_LEAD`, `RISE_LAG`: a raise, the forearm running ahead of the upper arm (a figure's and a
+/// bust's), and the upper arm behind (a figure's).
 const RISE_LEAD: f64 = 1.7;
 const RISE_LAG: f64 = 1.5;
 /// `WAVE_OPEN`, `WAVE_LEAN`: held waving, a figure's elbow stands out from where the picture drew
 /// it, the forearm with it (radians).
 const WAVE_OPEN: f64 = 0.3;
 const WAVE_LEAN: f64 = 0.12;
+/// `BUST_WAVE`, `BUST_WAVE_HZ`: a bust's held wave about the elbow (radians) and its rate (Hz),
+/// smaller and slower than a figure's: seen near, her hand ran out past the picture's edge.
+const BUST_WAVE: f64 = 0.12;
+const BUST_WAVE_HZ: f64 = 1.15;
+/// `LOWER_SECONDS`: let go from the gesture, a bust's arm is lowered over this long, set down,
+/// not dropped.
+const LOWER_SECONDS: f64 = 1.0;
+/// `FALL_LEAD`, `FIGURE_FALL_LEAD`: how far the forearm leads the upper arm down (an exponent on
+/// the forearm's share of the way), a bust's and a figure's.
+const FALL_LEAD: f64 = 0.4;
+const FIGURE_FALL_LEAD: f64 = 0.8;
+/// `HOLD_DRIFT`, `HOLD_WRIST`: held (not waving), a bust's hand drifts a little, forearm and
+/// wrist (radians).
+const HOLD_DRIFT: f64 = 0.018;
+const HOLD_WRIST: f64 = 0.014;
+/// `RISE_WAY`: how far a bust's forearm leans in across her body and toward the viewer on its
+/// way up (`way`'s `[inward, forward]`).
+const RISE_WAY: [f64; 2] = [0.6, 0.8];
 /// `ARRIVES`: progress from which a rise slows into the gesture.
 const ARRIVES: f64 = 0.8;
 /// The hand's way is walked in this many steps (`STEPS`).
@@ -106,6 +125,14 @@ pub(crate) struct Motion {
     last: Option<f64>,
     direct: f64,
     fall: f64,
+    /// `lowerFrom`, `lowerV`, `lowerT`: where the progress was let go from (`None` while wanted),
+    /// how fast it was going then, and for how long it has been lowered.
+    lower_from: Option<f64>,
+    lower_v: f64,
+    lower_t: f64,
+    /// `away`: which way is away from her body (1 the picture's right), the side a lowered
+    /// forearm swings by.
+    away: f64,
     walk_f: Vec<f64>,
     walk_a: Vec<f64>,
     pub(crate) wanted: bool,
@@ -128,8 +155,9 @@ fn spline(get: &dyn Fn(usize) -> V3, at: f64) -> V3 {
 impl Motion {
     /// `out`: which way is away from her body for a standing figure's arm (1 the picture's right,
     /// −1 its left), raising it elbow first. `keep_hand`: a figure's hand hangs as the gesture's
-    /// own. `hang`: the arm it hangs as.
-    pub(crate) fn new(d: &Shape, wave: bool, out: f64, keep_hand: bool, hang: Option<Hang>) -> Motion {
+    /// own. `hang`: the arm it hangs as. `away`: which way is away from her body for any arm (`out`
+    /// for a figure), the side a bust's forearm passes by.
+    pub(crate) fn new(d: &Shape, wave: bool, out: f64, keep_hand: bool, hang: Option<Hang>, away: f64) -> Motion {
         let figure = d.rest_hand.is_some();
         let all = [d.rest, d.raised];
         // Every pose hangs from the portrait's shoulder, its elbow where the picture drew it and as
@@ -170,6 +198,10 @@ impl Motion {
             last: None,
             direct: 0.0,
             fall: 0.0,
+            lower_from: None,
+            lower_v: 0.0,
+            lower_t: 0.0,
+            away,
             walk_f: vec![0.0],
             walk_a: vec![0.0],
             wanted: false,
@@ -213,10 +245,15 @@ impl Motion {
         self.walk_f[lo] + (self.walk_f[hi] - self.walk_f[lo]) * (t - a[lo]) / (a[hi] - a[lo]).max(1e-9)
     }
 
+    /// `fallLead`.
+    fn fall_lead(&self) -> f64 {
+        if self.figure { FIGURE_FALL_LEAD } else { FALL_LEAD }
+    }
+
     /// Between the curve's pose space and the straight way's, as far as the arm follows each.
     fn turned_at(&self) -> f64 {
         let along = self.key_at(self.p.x);
-        let straight = self.p.x.clamp(0.0, 1.0).powf(1.0 + 0.8 * self.fall);
+        let straight = self.p.x.clamp(0.0, 1.0).powf(1.0 + self.fall_lead() * self.fall);
         along + (straight - along) * self.direct
     }
 
@@ -258,11 +295,6 @@ impl Motion {
         self.p.x
     }
 
-    /// `lowering`: 1 while the arm is let go, 0 while raised.
-    pub(crate) fn lowering(&self) -> f64 {
-        self.direct
-    }
-
     /// `resting`: back at hanging and still.
     pub(crate) fn resting(&self) -> bool {
         !self.wanted && self.p.x.abs() < 0.002 && self.p.v.abs() < 0.01 && self.sway < 0.01 && self.flick.x.abs() < 1e-3
@@ -277,15 +309,46 @@ impl Motion {
         self.flick.v = 0.0;
         self.direct = if raised { 0.0 } else { 1.0 };
         self.fall = 0.0;
+        self.lower_from = None;
         self.sway = 0.0;
         self.held = 0.0;
+    }
+
+    /// `lower`: let go, down along an eased curve over `LOWER_SECONDS` (less from part of the way
+    /// up), setting out at the speed it had.
+    fn lower(&mut self, dt: f64) {
+        let (from, v0) = match self.lower_from {
+            Some(from) => (from, self.lower_v),
+            None => {
+                self.lower_from = Some(self.p.x);
+                self.lower_v = self.p.v;
+                self.lower_t = 0.0;
+                (self.p.x, self.p.v)
+            }
+        };
+        // At hanging and still (an arm never raised): its numbers left exactly as they were.
+        if from == 0.0 && v0 == 0.0 {
+            return;
+        }
+        let span = LOWER_SECONDS * from.clamp(0.4, 1.0);
+        self.lower_t += dt;
+        let u = (self.lower_t / span).min(1.0);
+        // Hermite from (from, v0) to (0, 0).
+        self.p.x = from * (2.0 * u * u * u - 3.0 * u * u + 1.0) + v0 * span * (u * u * u - 2.0 * u * u + u);
+        self.p.v = if u < 1.0 { from * (6.0 * u * u - 6.0 * u) / span + v0 * (3.0 * u * u - 4.0 * u + 1.0) } else { 0.0 };
     }
 
     pub(crate) fn step(&mut self, time: f64) {
         let dt = self.last.map_or(0.0, |last| (time - last).clamp(0.0, 1.0 / 30.0));
         self.last = Some(time);
         let before = self.p.x;
-        self.p.step(if self.wanted { 1.0 } else { 0.0 }, dt);
+        // (A whole figure's arm keeps the spring both ways.)
+        if self.wanted || self.figure {
+            self.lower_from = None;
+            self.p.step(if self.wanted { 1.0 } else { 0.0 }, dt);
+        } else {
+            self.lower(dt);
+        }
         // Let go, the arm comes straight down from where it is to hanging.
         self.direct += (if self.wanted { 0.0 } else { 1.0 } - self.direct) * (dt / 0.08).min(1.0);
         self.fall += (if !self.wanted && self.p.x > 0.05 { 1.0 } else { 0.0 } - self.fall) * (dt / 0.08).min(1.0);
@@ -337,7 +400,14 @@ impl Motion {
         // A standing figure bends its elbow first and lifts the upper arm after.
         let elbow_first = self.figure && self.out != 0.0;
         let du = spline(&|i| self.dirs_u[i], if elbow_first { u.powf(RISE_LAG) } else { u });
-        let df = if elbow_first { self.before(self.dirs_f[0], self.dirs_f[1], 1.0 - (1.0 - u).powf(RISE_LEAD)) } else { spline(&|i| self.dirs_f[i], u) };
+        // A bust's forearm comes up before her body, as it goes down, and ahead of the upper arm.
+        let df = if elbow_first {
+            self.before(self.dirs_f[0], self.dirs_f[1], 1.0 - (1.0 - u).powf(RISE_LEAD))
+        } else if self.figure {
+            spline(&|i| self.dirs_f[i], u)
+        } else {
+            self.way_by(self.dirs_f[0], self.dirs_f[1], 1.0 - (1.0 - u).powf(RISE_LEAD), RISE_WAY)
+        };
         // A figure's drawn hand first goes up as drawn, carried by the forearm, and turns into the
         // gesture's only on the way.
         let h = if self.figure { smoothstep(HAND_TURNS[0], HAND_TURNS[1], u) } else { u };
@@ -357,9 +427,17 @@ impl Motion {
         Shaped { du, df, w: add(mul(du, self.upper_at(u)), mul(df, self.fore_at(u))), hand }
     }
 
-    /// `way`: one end's direction to the other's through in front of her body.
+    /// `way`: one end's direction to the other's through in front of her body, the way a hand is
+    /// lowered.
     fn way(&self, a: V3, b: V3, f: f64) -> V3 {
-        let m = norm(add(add(a, b), [0.0, 0.0, 1.2 * (1.0 - (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) / 2.0]));
+        self.way_by(a, b, f, [0.85, 1.0])
+    }
+
+    /// `way` with its `[inward, forward]`: how far a bust's leans in across her body and toward the
+    /// viewer on the way.
+    fn way_by(&self, a: V3, b: V3, f: f64, [inward, forward]: [f64; 2]) -> V3 {
+        let far = (1.0 - (a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) / 2.0;
+        let m = norm(add(add(a, b), mul([if self.figure { 0.0 } else { -self.away * inward }, 0.0, forward], 1.2 * far)));
         slerp(slerp(a, m, f), slerp(m, b, f), f)
     }
 
@@ -384,7 +462,7 @@ impl Motion {
 
     /// `straight`: let go, the forearm falls ahead of the upper arm.
     fn straight(&self, f: f64, fall: f64) -> (V3, V3, Vec<V3>) {
-        let ff = f.powf(1.0 + 0.8 * fall);
+        let ff = f.powf(1.0 + self.fall_lead() * fall);
         let (a, b) = (self.carried(0, 0.0, ff), self.carried(1, 1.0, ff));
         let t = if self.figure { smoothstep(HAND_TURNS[0], HAND_TURNS[1], ff) } else { smoothstep(0.05, 0.3, ff) };
         (self.way(self.dirs_u[0], self.dirs_u[1], f), self.way(self.dirs_f[0], self.dirs_f[1], ff), blend_hands(&a, &b, t))
@@ -403,10 +481,12 @@ impl Motion {
         // Past the gesture the forearm runs on a little; held, it waves about the elbow.
         let ramp = self.sway;
         let mut turn = (self.p.x - 1.0).max(0.0) * -0.9;
+        let (wave_amp, wave_hz) = if self.figure { (0.2, 1.6) } else { (BUST_WAVE, BUST_WAVE_HZ) };
         if self.wave {
-            turn += ramp * 0.2 * (self.held * std::f64::consts::TAU * 1.6).sin();
+            turn += ramp * wave_amp * (self.held * std::f64::consts::TAU * wave_hz).sin();
         } else {
-            turn += ramp * 0.025 * (self.held * std::f64::consts::TAU * 0.4).sin();
+            let drift = if self.figure { 0.0 } else { HOLD_DRIFT };
+            turn += ramp * (0.025 * (self.held * std::f64::consts::TAU * 0.4).sin() + drift * (self.held * std::f64::consts::TAU * 0.13).sin());
         }
         df = spin(df, turn);
         // Held, a waving figure's elbow comes out from her body, the forearm leaning with it.
@@ -417,7 +497,9 @@ impl Motion {
         let s = anchor;
         let e = add(s, mul(du, self.upper()));
         let w = add(e, mul(df, self.fore_at(self.p.x)));
-        let wrist_turn = turn + self.flick.x + if self.wave { -ramp * 0.12 * (self.held * std::f64::consts::TAU * 1.6 - 0.9).sin() } else { 0.0 };
+        let (wave_wrist, hold_wrist) = if self.figure { (0.12, 0.0) } else { (0.08, HOLD_WRIST) };
+        let wrist = if self.wave { -ramp * wave_wrist * (self.held * std::f64::consts::TAU * wave_hz - 0.9).sin() } else { ramp * hold_wrist * (self.held * std::f64::consts::TAU * 0.21).sin() };
+        let wrist_turn = turn + self.flick.x + wrist;
         Pose { s, e, w, hand: hand.iter().map(|o| add(w, spin(*o, wrist_turn))).collect() }
     }
 }

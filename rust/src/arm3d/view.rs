@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 use super::arms::Draw;
-use super::math::{hand_exactness, len, similarity2d, sub};
+use super::math::{hand_exactness, len, similarity2d, smoothstep, sub};
 use super::mesh::{Mesh, bare_from_elbow, hand_mesh, sleeve_mesh, wrist_mesh};
 use super::motion::{Pose, lift_forearm, wrist_over_upper};
 use super::picture::Tex;
@@ -424,7 +424,10 @@ impl View {
         if let Some(t) = sleeve.twist {
             self.twist.insert(bound.sleeve.id, t);
         }
-        let hand = hand_mesh(&bound.shape, &pose, bound.palm.as_deref());
+        // How far between gestures, eased out over the last of the way. (A bust's palm only: a
+        // standing figure's is laid on its lead gesture's hand.)
+        let between = smoothstep(0.0, 0.3, frame.switching);
+        let hand = hand_mesh(&bound.shape, &pose, bound.palm.as_deref(), (between > 0.0 && bound.shape.rest_hand.is_none()).then_some((&bound.drawn_hand[..], between)));
         let wrist = wrist_mesh(&bound.shape, &pose, frame.hanging);
         let line = bound.shape.line.map(|c| c / 255.0 * 0.85);
         // Sleeve uniforms.
@@ -483,7 +486,9 @@ impl View {
         h.set(H, [frame.hanging, frame.rest_near, if hangs { 1.0 } else { 0.0 }, frame.hand_rest]);
         h.set(I, [frame.rest.as_ref().map_or(0.0, |r| r.1), hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0), hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 12.0), bound.full.is_some() as u8 as f64]);
         h.set(LIT, [d.skin[0] / 255.0, d.skin[1] / 255.0, d.skin[2] / 255.0, if d.rest_cuff.is_none() { 0.0 } else { 1.0 }]);
-        h.set(SHADE, [d.shade[0] / 255.0 * 0.97, d.shade[1] / 255.0 * 0.97, d.shade[2] / 255.0 * 0.97, 0.0]);
+        // Between gestures, how far the hand has gone from its picture's (`uUnworn`).
+        let unworn = if between > 0.0 { (1.0 - hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 40.0)) * between } else { 0.0 };
+        h.set(SHADE, [d.shade[0] / 255.0 * 0.97, d.shade[1] / 255.0 * 0.97, d.shade[2] / 255.0 * 0.97, unworn]);
         h.set(WRIST, [bound.wrist_tone[0], bound.wrist_tone[1], bound.wrist_tone[2], 0.0]);
         h.set(FULL_MAP, bound.full_map);
         h.set(LINE, [line[0], line[1], line[2], 1.0]);
@@ -514,9 +519,11 @@ impl View {
         let hand_group = self.group(device, &[&hand_t, &mask_t, &drawn_t, &full_t]);
         // Meshes.
         let sleeve_gpu = sleeve_buffers(device, &sleeve, bound, frame);
-        let wrist_gpu = hand_buffers(device, &wrist, if bound.wrist_pic.len() == wrist.pos.len() / 3 * 2 && bound.wrist_hang_pic.len() == bound.wrist_pic.len() { Some((&bound.wrist_pic, &bound.wrist_wt, &bound.wrist_hang_pic, &bound.wrist_hang_wt)) } else { None });
-        let hand_hang = bound.hand_hang.as_ref().filter(|_| hangs);
-        let hand_gpu = hand_buffers(device, &hand, fits.then(|| (&bound.hand_pic, &bound.hand_wt, hand_hang.map_or(&bound.hand_pic, |h| &h.0), hand_hang.map_or(&bound.hand_wt, |h| &h.1))));
+        // Each picture of the wrist as far as it was made for this wrist: a forearm modelled bare
+        // raised but not hanging (or the other way) has a wrist of other rings in each.
+        let wrist_n = wrist.pos.len() / 3 * 2;
+        let wrist_gpu = hand_buffers(device, &wrist, (bound.wrist_pic.len() == wrist_n).then_some((&bound.wrist_pic, &bound.wrist_wt)), (bound.wrist_hang_pic.len() == wrist_n).then_some((&bound.wrist_hang_pic, &bound.wrist_hang_wt)));
+        let hand_gpu = hand_buffers(device, &hand, fits.then_some((&bound.hand_pic, &bound.hand_wt)), bound.hand_hang.as_ref().filter(|_| hangs).map(|h| (&h.0, &h.1)));
         let held = frame.held.as_ref().filter(|h| h.near > 0.004);
         let mut layers_laid: Vec<(wgpu::BindGroup, Gpu, U, Blend, Ds)> = Vec::new();
         // The portrait's arm as it hangs, laid under the tube, near its rest.
@@ -791,7 +798,7 @@ impl View {
             let gpu_low = sleeve_buffers_with(device, &sleeve, &low_idx);
             Marks { up: (at(up), gpu_up), low: (at(rest_slot), gpu_low) }
         });
-        let hand_mark = hand_mark.map(|slot| HandMark { slot: at(slot), wrist: hand_buffers(device, &wrist, None), hand: hand_buffers(device, &hand, None) });
+        let hand_mark = hand_mark.map(|slot| HandMark { slot: at(slot), wrist: hand_buffers(device, &wrist, None, None), hand: hand_buffers(device, &hand, None, None) });
         Some(Pass { composite: (composite_group, at(composite_slot)), sleeve_group, hand_group, marks, hand_mark })
     }
 
@@ -954,14 +961,16 @@ fn sleeve_with(device: &wgpu::Device, m: &Mesh, idx: &[u32], with: Option<(&Boun
 }
 
 /// Where a hand's points lie on its pictures and how much each shows there, as drawn and hanging.
-type Pics<'a> = (&'a Vec<f32>, &'a Vec<f32>, &'a Vec<f32>, &'a Vec<f32>);
+/// A picture laid on a mesh (`pic`, `wt`).
+type Pic<'a> = (&'a Vec<f32>, &'a Vec<f32>);
 
-/// `drawHand`'s attributes; without pictures, nothing of them.
-fn hand_buffers(device: &wgpu::Device, m: &Mesh, pics: Option<Pics>) -> Gpu {
+/// `sendPart`: `drawHand`'s attributes; a picture not given, nothing of it.
+fn hand_buffers(device: &wgpu::Device, m: &Mesh, pic: Option<Pic>, hang: Option<Pic>) -> Gpu {
     let n = m.pos.len() / 3;
     let zeros2 = vec![0.0f32; n * 2];
     let zeros1 = vec![0.0f32; n];
-    let (pic, wt, hang_pic, hang_wt) = pics.map_or((&zeros2, &zeros1, &zeros2, &zeros1), |(a, b, c, d)| (a, b, c, d));
+    let (pic, wt) = pic.unwrap_or((&zeros2, &zeros1));
+    let (hang_pic, hang_wt) = hang.unwrap_or((&zeros2, &zeros1));
     let opt = |v: &Option<Vec<f64>>| v.as_ref().map_or_else(|| zeros1.clone(), |v| f32s(v));
     let (indices, count) = index_buffer(device, &m.idx);
     Gpu {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::bake::{self, Pass, Source};
 use super::look::{self, BUST_LIFTED, Wear};
 use super::math::{V3, add, hand_exactness, hypot3, mul, norm, smoothstep, sub};
-use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, shoulder_is_bare, sleeve_mesh, wrist_mesh};
+use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, same_face, shoulder_is_bare, sleeve_mesh, wrist_mesh};
 use super::model::{ArmModel, Shape};
 use super::motion::{Hang, Motion, Pose, forearm_over};
 use super::picture::Tex;
@@ -147,6 +147,22 @@ pub struct Frame {
     pub(crate) rest: Option<(Vec<f64>, f64)>,
     /// A bust's sleeve on its way between gestures: other gestures' drawings and how much of each.
     pub(crate) also: Option<[(Arc<Bound>, f64); 2]>,
+    /// `switching`: on its way from one gesture to another, how much of the way is left; 0 else.
+    pub(crate) switching: f64,
+}
+
+/// Whether the arm takes the picture of the gesture it is going to (`drawn`, its hand as drawn) before it is there:
+/// once the last one's is all gone from it (`near`, and `off`, how far its hand still is that one's), and not while it
+/// still shows the face the last one did and this one does not (the new drawing laid on it would be the wrong way
+/// round, its palm a slab past the fingers).
+pub(crate) fn takes_picture(near: f64, off: impl FnOnce() -> f64, drawn: &[V3], hand: &[V3]) -> bool {
+    near <= 0.004 && off() <= 0.004 && same_face(drawn, hand)
+}
+
+/// `switching`: on its way from one gesture to another, how much of the way is left; 0 at rest in one, and while
+/// aiming (an aimed hand is its drawing grown or shrunk with the reach, its own picture all the way).
+pub(crate) fn switching(transit: &Transit, aiming: bool) -> f64 {
+    if transit.idle() || aiming { 0.0 } else { transit.left() }
 }
 
 /// One gesture of the side (`Gesture`).
@@ -325,7 +341,7 @@ impl Side {
         let lead_model = lead.map(|l| &fitted[l]);
         let lead_shape = lead.map(|l| Shape::of(&fitted[l], layers[models[l].0].x as f64, layers[models[l].0].y as f64));
         let one_palm = match (&lead_shape, lead_model) {
-            (Some(shape), Some(model)) => palm_as_modelled(&Motion::new(shape, false, 0.0, false, None).key_pose(1, shape.rest.s).hand, model.palm_outline.as_deref()),
+            (Some(shape), Some(model)) => palm_as_modelled(&Motion::new(shape, false, 0.0, false, None, 0.0).key_pose(1, shape.rest.s).hand, model.palm_outline.as_deref()),
             _ => None,
         };
         self.one_look = standing;
@@ -354,17 +370,18 @@ impl Side {
             };
             let laid = own_shape.rest_fore.is_some();
             let px = if standing { lead_model.and_then(|m| m.trial_pixel) } else { None }.or(model.trial_pixel).unwrap_or(bust_pixel);
-            let out = if own_shape.rest_fore.is_none() { 0.0 } else if own_shape.rest.s[0] < canvas[0] / 2.0 { -1.0 } else { 1.0 };
+            let away = if own_shape.rest.s[0] < canvas[0] / 2.0 { -1.0 } else { 1.0 };
+            let out = if own_shape.rest_fore.is_none() { 0.0 } else { away };
             let hang = match (&one, &lead_shape) {
                 (Some((lead, _, true)), Some(lead_shape)) if *lead != k => Some(Hang::of(lead_shape)),
                 _ => None,
             };
-            let motion = Motion::new(&own_shape, gesture == "wave", out, one.is_some(), hang);
+            let motion = Motion::new(&own_shape, gesture == "wave", out, one.is_some(), hang, away);
             let hanging = motion.key_pose(0, shape.rest.s);
             let raised = motion.key_pose(1, shape.rest.s);
             let hang_wrist = wrist_mesh(&shape, &hanging, 1.0);
             let palm = if standing { one_palm.clone() } else { palm_as_modelled(&raised.hand, model.palm_outline.as_deref()) };
-            let hang_hand = shape.rest_hand.as_ref().map(|_| hand_mesh(&shape, &hanging, palm.as_deref()));
+            let hang_hand = shape.rest_hand.as_ref().map(|_| hand_mesh(&shape, &hanging, palm.as_deref(), None));
             let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
             // (With room for a short sleeve's shoulder piece, should it prove to wear one.)
             let roomy = if shape.rest_fore.is_some() && shape.short_sleeve.is_some() { Shape { worn: true, ..shape.clone() } } else { shape.clone() };
@@ -497,7 +514,7 @@ impl Side {
                 let [lx, ly] = to_layer(x - dx, y - dy);
                 [lx / pw as f64, ly / ph as f64]
             };
-            let (hand_pic, hand_wt) = project(&hand_mesh(&shape, &raised, palm.as_deref()), &on_layer);
+            let (hand_pic, hand_wt) = project(&hand_mesh(&shape, &raised, palm.as_deref(), None), &on_layer);
             let (wrist_pic, wrist_wt) = project(&wrist_mesh(&shape, &raised, 0.0), &on_layer);
             let on_mask = |x: f64, y: f64| [(x - rect.x) / rect.w, (y - rect.y) / rect.h];
             let (wrist_hang_pic, wrist_hang_wt) = project(&hang_wrist, &on_mask);
@@ -980,7 +997,7 @@ impl Side {
             }
             Some(worn) => {
                 let w = &self.gestures[worn];
-                if worn != gi && w.near <= 0.004 && hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0) <= 0.004 {
+                if worn != gi && takes_picture(w.near, || hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0), &self.gestures[gi].bound.drawn_hand, &pose.hand) {
                     self.worn = Some(gi);
                 }
             }
@@ -1087,7 +1104,8 @@ impl Side {
         let hand_rest = if self.one_look { smoothstep(0.3, 0.7, stance.hand_rest) } else { stance.hand_rest };
         let held = self.held_mesh(gi, placed);
         let bound = self.gestures[gi].bound.clone();
-        Some((bound, Frame { pose, presence, hand_rest, hanging: stance.hanging, rest_near: self.rest_near, unlined: self.unlined, view: self.canvas, foot, sides, held, rest, also }))
+        let switching = switching(&self.transit, self.aiming);
+        Some((bound, Frame { pose, presence, hand_rest, hanging: stance.hanging, rest_near: self.rest_near, unlined: self.unlined, view: self.canvas, foot, sides, held, rest, also, switching }))
     }
 
     /// `heldMesh`: the gesture layer's mesh where it is drawn this frame, put on her body.

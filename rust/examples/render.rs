@@ -2,13 +2,14 @@
 //! `cargo run --release --example render -- <package dir> '<driver JSON>' <seconds> <width> <height> <out.png>`.
 //! The package directory holds `manifest.json` and `atlas.png`; the driver is the TypeScript driver's fields
 //! (`docs/driver.json` names them), the rest at rest. She is held still (not idle, not breathing at all) and stepped at
-//! 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA.
+//! 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA. Her body answers a hand
+//! she raises (`GestureCarry`), as the TypeScript player's does, on top of the driver.
 //! A seventh argument lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives
 //! her the light atlas made from her package's atlas (`light::atlas_of`). With `LIGHT_OVER` naming a
 //! PNG another player drew (straight RGBA, `width` × `height`), only her light is drawn, over that frame.
 //! With `GLINTS` set, the highlights found on her jewellery and each frame's glints are written to stderr.
 
-use myriad_figure_player::{ATLAS_FORMAT, Driver, Key, Mesh, Renderer, Rig, Stage, StageFrame};
+use myriad_figure_player::{ATLAS_FORMAT, Driver, GestureCarry, Key, Mesh, Renderer, Rig, Stage, StageFrame};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -40,8 +41,14 @@ fn main() {
     let seconds: f64 = seconds.parse().unwrap();
     let frames = (seconds * 60.0).round().max(1.0) as usize;
     let mut pose = None;
+    let mut carry = GestureCarry::default();
     for i in 1..=frames {
-        let mut frame = StageFrame::new(i as f64 / 60.0, 1.0 / 60.0, &d);
+        let mut carried = d.clone();
+        carry.step(&mut carried, 1.0 / 60.0, stage.raised());
+        let mut frame = StageFrame::new(i as f64 / 60.0, 1.0 / 60.0, &carried);
+        // Followed (her torso, her posture) and aimed (her closed eyes) without it, as the TypeScript player's do.
+        frame.followed = &d;
+        frame.target = &d;
         frame.idle = false;
         frame.breathing = false;
         frame.breath = false;

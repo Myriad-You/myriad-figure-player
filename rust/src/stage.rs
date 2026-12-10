@@ -370,6 +370,20 @@ impl Stage {
         self.body.is_some()
     }
 
+    /// What each side (`[L, R]`) shows or is raising now, modelled or drawn; `None` while down or going down
+    /// (`Anime25DArmVariants.raised`).
+    pub fn raised(&self) -> [Option<&str>; 2] {
+        let modelled = self.modelled.raised();
+        let drawn = self.gestures.raised();
+        let on = self.modelled.modelled();
+        [0, 1].map(|i| if on[i] { modelled[i] } else { drawn[i] })
+    }
+
+    /// What each side (`[L, R]`) whose gestures are drawn (not modelled) shows or is raising now.
+    pub fn raised_drawn(&self) -> [Option<&str>; 2] {
+        self.gestures.raised()
+    }
+
     /// Standing, she leans as her weight shifts (`RigPoseInertia`'s lean).
     pub fn leans(&self) -> bool {
         self.body.as_ref().is_some_and(|b| b.leans())
