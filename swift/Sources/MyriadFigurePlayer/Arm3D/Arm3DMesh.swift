@@ -61,7 +61,6 @@ extension Arm3D {
         guard x > 0 else { return 0 }
         return x >= 9.2e18 ? Int.max : Int(x)
     }
-    /// `Math.min`, `Math.max`: NaN if either is (Rust's `min`/`max`, and Foundation's `fmin`/`fmax`, drop it).
     /// Rust's `as i64` (and `as isize`): toward zero, NaN 0, saturating.
     static func asInt(_ x: Double) -> Int {
         if x.isNaN { return 0 }
@@ -76,6 +75,7 @@ extension Arm3D {
             totalOrderBefore(keys[i], keys[j]) || (!totalOrderBefore(keys[j], keys[i]) && i < j)
         }
     }
+    /// `Math.min`, `Math.max`: NaN if either is (Rust's `min`/`max`, and Foundation's `fmin`/`fmax`, drop it).
     static func jsMin(_ a: Double, _ b: Double) -> Double { a.isNaN || b.isNaN ? .nan : Swift.min(a, b) }
     static func jsMax(_ a: Double, _ b: Double) -> Double { a.isNaN || b.isNaN ? .nan : Swift.max(a, b) }
     /// `x.powi(4)` as Rust's compiler multiplies it.
