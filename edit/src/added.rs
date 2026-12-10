@@ -449,7 +449,7 @@ pub(crate) struct Assignment<'a> {
 const ASSIGNED_FROM: [&str; 2] = ["front-hair", "back-hair"];
 
 /// A mask's pixel is in it from this alpha on.
-const MASKED: u8 = 128;
+pub(crate) const MASKED: u8 = 128;
 
 /// `assign` (docs/edit-record.md §4.6).
 pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: Assignment) -> Result<Outcome, EditError> {

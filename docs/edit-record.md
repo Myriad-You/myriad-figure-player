@@ -137,9 +137,9 @@ Each step ends `done` or `skipped` with a reason:
 
 | Reason | When |
 |---|---|
-| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it. For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list. |
-| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6). |
-| `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`), or a mask lies over `assign`'s `from` (version 9). |
+| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove` and `recolor`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list. |
+| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
+| `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`; for `remove` and `recolor`, also as a layer holding a region of the target, version 9), or a mask lies over a layer `remove` clears a region in, or a mask lies over `assign`'s `from` (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`. |
 | `would-empty` | Removing it would leave no layers. |
 | `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`, `add`, `assign`). |
@@ -161,7 +161,17 @@ not well formed (bad version, unknown op or field, a value out of bounds) is an 
 Takes the target's layers out of `layers`; its moving parts (`partProfile.parts` whose `layer` is one of them); and,
 when a removed layer names the target as its piece, the target's own keys in `turnKeyforms` and `bodyTurnKeyforms`
 and its entry in the piece table. A coarse class's turn keys are shared with what else wears that class, and a family
-merely spelt like a layer's name is another thing: both stay. The atlas is not changed: the removed layers' pixels stay in it, unused.
+merely spelt like a layer's name is another thing: both stay. The removed layers' pixels stay in the atlas, unused;
+before version 9, and where the target lies in no other layer, the atlas is not changed at all.
+
+From version 9, a piece also lies in other layers where their `pieceRegions` say (docs/format.md §5.14.2: a cardigan's
+sleeve in an arm's layer). Removing it clears those pixels in each such layer (every channel to 0) and takes the
+target out of that layer's `pieceRegions` and `pieces` (each field dropped when it is left empty). A pixel is in a
+region as docs/format.md §5.14.4 reads a mask: its middle, on the canvas, over the mask stretched across the layer's
+canvas rectangle, at the atlas pixel there, in from an alpha of 128. If another layer's cut overlaps such a layer's,
+or a mask lies over it (clearing would lose the mask's alpha), nothing is changed (`shared-cut`). A piece that only
+other layers hold part of (a bracelet in a hand's layer) is a target too, when its class is one of the roles above and
+the table does not call it the body's: removing it clears its regions and takes its turn keys and table entry.
 
 ### 4.2 `recolor`
 
@@ -176,6 +186,16 @@ corner and the size each rounded to the nearest pixel, at least one; once per pi
 above; convert back and round each channel to the nearest of 0…255. Alpha is kept. A pixel with no saturation (a grey,
 an outline) keeps none: only its lightness moves. If any other layer's cut overlaps the target's, nothing is changed
 (`shared-cut`).
+
+From version 9:
+
+- a pixel of the target's layers inside an accent's mask (docs/format.md §5.14.3, the accents of any piece in the
+  table whose `layer` names one of the target's layers, the first layer of that name) keeps its colour: a button or
+  a print stays as it was; so does a pixel inside another piece's region in the target's layers, which is that
+  piece's;
+- the target's regions in other layers (`pieceRegions`, as §4.1 reads them) are recoloured with it, pixel by pixel
+  as above, and so is a piece that only other layers hold part of (§4.1). If another layer's cut overlaps such a
+  layer's, nothing is changed (`shared-cut`).
 
 The arithmetic is plain IEEE double precision, with no fused operations and no trigonometry
 (`edit/src/recolor.rs`), so every platform rounds the same. Recolouring twice is two lossy steps; an editor merges a
@@ -395,7 +415,7 @@ canvas too: moved by an offset, the piece's anchor moves by the same.
   order the host's serde_json keeps); every value a step did not change is kept,
   including the manifest's fields outside the playback, and numbers keep whether they were written as integers. The
   host names the package (docs/format.md §1.3).
-- The atlas is written only when a step changed a pixel (`recolor`, `add`, `assign`); otherwise the old atlas's bytes
+- The atlas is written only when a step changed a pixel (`recolor`, `add`, `assign`, and `remove` clearing a region, §4.1); otherwise the old atlas's bytes
   stand. It is written by the
   crate itself, not through a PNG library's encoder (whose zlib backend a host's other crates can switch): 8-bit RGBA,
   each row with the filter whose bytes, read as signed, sum smallest (the lowest filter type on a tie), the rows
@@ -415,9 +435,12 @@ canvas too: moved by an offset, the piece's anchor moves by the same.
 
 ## 6. Not yet
 
-Keeping a piece's accent colours out of a recolour waits for the import pipeline's piece table (version 9 of the
-playback). Gesture-arm layers that list a piece among their `pieces` are not changed by a step on that piece until
-those layers carry per-piece regions. A gesture arm or a modelled sleeve does not draw an added piece: one mounted on a
+A layer that lists a piece among its `pieces` with no region of it in `pieceRegions` is not changed by a step on that
+piece: where the piece is in it is not known. The live preview (§7) recolours a piece's accents with it and not its
+regions in other layers, nor hides those regions: the saved package (§4.1, §4.2) is what counts. Removing a layer
+takes with it the regions of other pieces it holds (an arm's layer, the cardigan's sleeve in it). `extract` (§4.8)
+takes the piece's own layers only, not its regions in others. A piece only other layers hold part of is a target of
+`remove` and `recolor` alone: `order` and `motion` find no layer of it (`target-missing`). A gesture arm or a modelled sleeve does not draw an added piece: one mounted on a
 hand follows the hand as the portrait draws it, not a raised arm's. The piece table's `over` and `hiddenComplete` are not
 written for a piece a step makes.
 
