@@ -9,7 +9,8 @@ import Foundation
 /// `draws` and `follows` for the renderer. Layers are named by their ids in her scene (`RigSceneGeometry.Layer.id`)
 /// throughout; within, as in the Rust port, by their place in her layers as her package gives them (pieces cut from a
 /// layer just after it), not as her neck's repair reorders them to draw her (`RigNeckSurfaceLayout.drawOrder`).
-/// The cloths lifted off her layers with a standing figure's arm (`Draw.cloths`, `worn`) are 4e's.
+/// The cloths lifted off her layers with a standing figure's arm are drawn with it (`Draw.cloths`), their layers meanwhile
+/// in their places without them (`worn`).
 extension Arm3D {
     /// One arm to draw this frame (`drawModelled`): its gesture's pictures, where it is, and what of her is drawn again
     /// over its upper arm.
@@ -20,11 +21,12 @@ extension Arm3D {
         let front: [Int]
         /// Drawn under the arm turned to, while that comes in (`leavingFrame`): no front of its own.
         let leaving: Bool
-        // (`cloths`: the cloths lifted off her layers with it, drawn over it: 4e.)
+        /// The cloths lifted off her layers with it, drawn over it (their layers, and what is drawn over those, by id).
+        var cloths: [ClothDraw] = []
 
         /// (Two draws are the same arm, posed alike, in the same pictures.)
         static func == (a: Draw, b: Draw) -> Bool {
-            a.bound === b.bound && a.leaving == b.leaving && a.frame.pose == b.frame.pose && a.frame.presence == b.frame.presence
+            a.bound === b.bound && a.leaving == b.leaving && a.frame.pose == b.frame.pose && a.frame.presence == b.frame.presence && a.cloths == b.cloths
         }
     }
 
@@ -65,6 +67,8 @@ extension Arm3D {
         private var ids: [Int] = []
         private var rest: [[SIMD2<Float>]] = []
         private var indices: [[UInt32]] = []
+        /// Which of her layers (by place) wear a cloth's cut now, by the cloth's piece.
+        private var worn: [Int: UInt64] = [:]
         /// Every picture her modelled sides are drawn with, their gesture layers' own too, as bound: what the renderer
         /// keeps uploaded while she wears them (`Arm3D.View.keep`), however many frames go by without one of them drawn.
         private(set) var pictures: Set<UInt64> = []
@@ -191,7 +195,7 @@ extension Arm3D {
             let now = ids.map { positions[$0] }
             for k in sides.indices {
                 let base = sides[k].side.bases.first
-                sides[k].side.applyLift(positions: now, rest: rest, swing: base.flatMap { swing(ids[$0]) }, chest: chest, onBody: onBody)
+                sides[k].side.applyLift(positions: now, rest: rest, swing: base.flatMap { swing(ids[$0]) }, chest: chest, onBody: onBody, worn: &worn)
             }
         }
 
@@ -202,9 +206,23 @@ extension Arm3D {
             for k in sides.indices {
                 let front = sides[k].front
                 if let drawn = sides[k].side.leavingFrame(placed) { out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: true)) }
-                if let drawn = sides[k].side.frame(placed) { out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false)) }
+                if let drawn = sides[k].side.frame(placed) {
+                    let ids = self.ids
+                    let cloths = sides[k].side.cloths.filter(\.awake).map { c in
+                        var d = c.drawn()
+                        d.host = ids[d.host]
+                        d.over = d.over.map { ids[$0] }
+                        return d
+                    }
+                    out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false, cloths: cloths))
+                }
             }
             return out
+        }
+
+        /// Her layers wearing their pictures without the cloth cut from them, while it is lifted (by id).
+        func wornPictures() -> [Own] {
+            sides.flatMap { $0.side.cloths }.filter { $0.awake && worn[$0.host] == $0.piece.id }.map { Own(layer: ids[$0.host], picture: $0.without) }
         }
 
         /// The gesture layers drawn in their hosts' places, with pictures of their own.

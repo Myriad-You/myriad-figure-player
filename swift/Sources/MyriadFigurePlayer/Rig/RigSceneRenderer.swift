@@ -10,6 +10,11 @@ import Metal
     private let noStencil, writeStencil, readStencil: MTLDepthStencilState
     /// Only where a modelled arm's upper arm is marked (`gl.EQUAL, ARM3D_STENCIL`): what she draws over it, drawn again.
     private let armFront: MTLDepthStencilState
+    /// A cloth lifted off her with a modelled arm marking the arm's stencil bit where it is drawn (render.rs `mark_own`).
+    private let clothMark: MTLDepthStencilState
+    /// What a cloth's picture, and her layer's without it, are read with: as her atlas is (arm3dClothLayer.ts
+    /// `createTexture`: its levels, as far as her atlas's gutter allows).
+    private let clothSampler: MTLSamplerState
     /// Her modelled gesture arms (rust/src/arm3d/view.rs), made the first time a frame has one or a picture of its own
     /// for her; the pictures of her own they leave her body in are uploaded with theirs.
     private var arms: Arm3D.View?
@@ -88,6 +93,11 @@ import Metal
         front.frontFaceStencil = marked; front.backFaceStencil = marked
         guard let armFront = device.makeDepthStencilState(descriptor: front) else { throw FigureError.invalid(String(localized: "rigAsset.error.occlusionStateAlloc", defaultValue: "无法分配遮挡状态")) }
         self.armFront = armFront
+        let mark = MTLDepthStencilDescriptor(), marking = MTLStencilDescriptor()
+        marking.stencilCompareFunction = .always; marking.depthStencilPassOperation = .replace; marking.readMask = Arm3D.View.stencil; marking.writeMask = Arm3D.View.stencil
+        mark.frontFaceStencil = marking; mark.backFaceStencil = marking
+        guard let clothMark = device.makeDepthStencilState(descriptor: mark) else { throw FigureError.invalid(String(localized: "rigAsset.error.occlusionStateAlloc", defaultValue: "无法分配遮挡状态")) }
+        self.clothMark = clothMark
         let art = geometry.artwork.atlas, width = art.straight.width, height = art.straight.height
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: width,height: height,mipmapped: true)
         td.mipmapLevelCount = min(3,Int(floor(log2(Double(max(width,height))))) + 1); td.usage = [.shaderRead]; td.storageMode = .shared
@@ -105,7 +115,9 @@ import Metal
         // Drawn smaller and slanted, hair strands and outlines keep their line (ATLAS_MAX_ANISOTROPY).
         sd.maxAnisotropy = RigAtlasSampling.maxAnisotropy
         guard let sampler = device.makeSamplerState(descriptor: sd) else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasSamplerAlloc", defaultValue: "无法分配图集采样器")) }; self.sampler = sampler
-        sd.lodMaxClamp = .greatestFiniteMagnitude; sd.maxAnisotropy = 1
+        sd.maxAnisotropy = 1
+        guard let clothSampler = device.makeSamplerState(descriptor: sd) else { throw FigureError.invalid(String(localized: "rigAsset.error.atlasSamplerAlloc", defaultValue: "无法分配图集采样器")) }; self.clothSampler = clothSampler
+        sd.lodMaxClamp = .greatestFiniteMagnitude
         guard let mouthSampler = device.makeSamplerState(descriptor: sd) else { throw FigureError.invalid(String(localized: "rigAsset.error.mouthSamplerAlloc", defaultValue: "无法分配嘴形采样器")) }; self.mouthSampler = mouthSampler
         func mesh(_ indices: [UInt16], _ uvs: [SIMD2<Float>]) throws -> Mesh {
             guard !indices.isEmpty, let buffer = device.makeBuffer(bytes: indices,length: indices.count * 2) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneMeshAlloc", defaultValue: "无法分配场景网格")) }
@@ -236,10 +248,12 @@ import Metal
             e.setViewport(viewport); e.setFragmentTexture(paintAtlas,index: 0); e.setFragmentTexture(maskPass ? paintAtlas : mask,index: 1); e.setFragmentSamplerState(sampler,index: 0)
             return e
         }
-        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil, faceSkin: Bool = false, glint: (offset: Int, glint: RigAccessoryGlint.Draw)? = nil, picture: MTLTexture? = nil) {
-            let s = g.entry.source, state = states[g.id]!, m = state.transform
-            // Her surface has nothing of what has a picture of its own, which her light atlas lacks.
-            if onSurface, !maskPass, glint != nil || picture != nil || frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
+        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil, faceSkin: Bool = false, glint: (offset: Int, glint: RigAccessoryGlint.Draw)? = nil, picture: MTLTexture? = nil, pictureUV: SIMD4<Double>? = nil, pictureSampler: MTLSamplerState? = nil, cloth: (vertices: MTLBuffer, indices: MTLBuffer, count: Int, marking: Bool)? = nil) {
+            // A cloth's vertices are where they are drawn, her layer's transform on (`Arm3D.Arms.applyLift`).
+            let s = g.entry.source, state = states[g.id]!, m = cloth == nil ? state.transform : [1,0,0,0,1,0,0,0,1]
+            // Her surface has nothing of what has a picture of its own, which her light atlas lacks; a cloth marks her
+            // stencil there all the same.
+            if onSurface, !maskPass, !(cloth?.marking ?? false), glint != nil || picture != nil || frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
             var v: [Float] = [m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,Float(canvas.width),Float(canvas.height),0,0,Float(frame.bodyPivot.x),Float(frame.bodyPivot.y),Float(frame.bodyRoll),Float(frame.bodyBendHeight)]
             let lift = frame.bodyLift, pitch = lift?.pitchCoefficients ?? .zero
             v.append(contentsOf: [Float(lift?.centerX ?? 0),Float(lift?.upperY ?? 0),Float(lift?.lowerY ?? 1),Float(lift?.amount ?? 0),Float(pitch.x),Float(pitch.y),Float(pitch.z),0])
@@ -250,7 +264,7 @@ import Metal
             // A picture of its own given (a gesture layer drawn in its host's place, Arm3D.Follow) is drawn whole.
             let own = !maskPass && glint == nil && picture == nil && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
             let cutTexture = maskPass || own != nil || glint != nil || s.renderKind == .iris ? nil : picture ?? cutTextures[g.id]
-            let uv = glint != nil ? SIMD4(0,0,1,1) : own?.uv ?? (cutTexture == nil ? .zero : SIMD4(0,0,1,1))
+            let uv = glint != nil ? SIMD4(0,0,1,1) : own?.uv ?? (cutTexture == nil ? .zero : picture != nil ? pictureUV ?? SIMD4(0,0,1,1) : SIMD4(0,0,1,1))
             f.append(contentsOf: [Float(uv.x),Float(uv.y),Float(uv.z),Float(uv.w)])
             // bindLayerUniforms: the keyed multiply colour, white without one.
             // No tint on her surface: its texels are not colours.
@@ -259,12 +273,18 @@ import Metal
             f.append(contentsOf: onSurface ? [1,1,1,1] : [multiply.x,multiply.y,multiply.z,1])
             f.append(contentsOf: [sampling.variant,sampling.bias,0,0])
             e.setFragmentTexture(glint != nil ? star : cutTexture ?? (own == nil ? paintAtlas : mouthTexture),index: 0)
-            e.setFragmentSamplerState(own == nil && cutTexture == nil && glint == nil ? sampler : mouthSampler,index: 0)
+            e.setFragmentSamplerState(own == nil && cutTexture == nil && glint == nil ? sampler : picture != nil ? pictureSampler ?? mouthSampler : mouthSampler,index: 0)
             f.append(contentsOf: fade?.contour.bands ?? Array(repeating: 0,count: 32))
             e.setVertexBytes(&v,length: v.count * 4,index: 1); e.setFragmentBytes(&f,length: f.count * 4,index: 0)
             if let glint {
                 e.setVertexBuffer(vertices,offset: glint.offset,index: 0)
                 e.drawIndexedPrimitives(type: .triangle,indexCount: 6,indexType: .uint16,indexBuffer: glintIndices,indexBufferOffset: 0)
+                if measure && !onSurface { work.drawCalls += 1 }
+                return
+            }
+            if let cloth {
+                e.setVertexBuffer(cloth.vertices,offset: 0,index: 0)
+                e.drawIndexedPrimitives(type: .triangle,indexCount: cloth.count,indexType: .uint32,indexBuffer: cloth.indices,indexBufferOffset: 0)
                 if measure && !onSurface { work.drawCalls += 1 }
                 return
             }
@@ -288,6 +308,35 @@ import Metal
                 for own in f.layers where byID[own.layer] != nil {
                     guard let picture = view.texture(own.picture) else { continue }
                     followers[f.host, default: []].append((own.layer, picture)); following.insert(own.layer)
+                }
+            }
+        }
+        // A layer a cloth is lifted off, drawn in its place without it (render.rs `worn`); the cloths themselves, with their
+        // own pictures and vertices, each arm's.
+        var worn = [Int: MTLTexture]()
+        struct Cloth {
+            var host: RigSceneGeometry.Layer
+            var picture: MTLTexture, uv: SIMD4<Double>
+            var vertices: MTLBuffer
+            var under: (MTLBuffer, Int)?, front: (MTLBuffer, Int)?
+            var over: [Int]
+        }
+        var cloths: [[Cloth]] = frame.arms.map { _ in [] }
+        if !frame.worn.isEmpty || frame.arms.contains(where: { !$0.cloths.isEmpty }) {
+            let view = try armView()
+            for w in frame.worn where byID[w.layer] != nil {
+                if let picture = view.texture(w.picture) { worn[w.layer] = picture }
+            }
+            for (k, d) in frame.arms.enumerated() {
+                for c in d.cloths {
+                    guard let host = byID[c.host], c.xy.count == c.uv.count, !c.xy.isEmpty, let picture = view.texture(c.piece) else { continue }
+                    let packed = zip(c.xy, c.uv).map { SIMD4($0.0.x, $0.0.y, $0.1.x, $0.1.y) }
+                    guard let vertices = device.makeBuffer(bytes: packed, length: packed.count * MemoryLayout<SIMD4<Float>>.stride) else { continue }
+                    func indices(_ idx: [UInt32]) -> (MTLBuffer, Int)? {
+                        idx.isEmpty ? nil : device.makeBuffer(bytes: idx, length: idx.count * 4).map { ($0, idx.count) }
+                    }
+                    let uv = SIMD4<Double>(Double(c.pieceUV.x), Double(c.pieceUV.y), Double(c.pieceUV.z), Double(c.pieceUV.w))
+                    cloths[k].append(Cloth(host: host, picture: picture, uv: uv, vertices: vertices, under: indices(c.under), front: indices(c.front), over: c.over))
                 }
             }
         }
@@ -328,7 +377,8 @@ import Metal
                 // off the head.
                 behindDrawn = true
                 e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
-                for b in stack {
+                // (One a cloth is lifted off is drawn here from her atlas whole, as render.rs draws it; on her surface, not.)
+                for b in stack where !(onSurface && worn[b.id] != nil) {
                     let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace)
                     guard state.behindFace >= 0.004, opacity >= 0.004 else { continue }
                     draw(e,b,opacity: Float(opacity))
@@ -376,7 +426,7 @@ import Metal
                 e.endEncoding(); e = try begin(maskPass: false,clear: false)
                 e.setRenderPipelineState(invisible); e.setDepthStencilState(writeStencil); e.setStencilReferenceValue(4); draw(e,g,aperture: true,opacity: 1)
                 e.setRenderPipelineState(paint); e.setDepthStencilState(readStencil); draw(e,g,aperture: true)
-            } else { draw(e,g) }
+            } else { draw(e,g,picture: worn[g.id],pictureSampler: clothSampler) }
             if let crown = geometry.crowns[g.id] {
                 e.endEncoding(); e = try begin(maskPass: false,clear: false)
                 e.setRenderPipelineState(invisible); e.setDepthStencilState(writeStencil); e.setStencilReferenceValue(8); draw(e,g,cut: 0.25)
@@ -394,18 +444,33 @@ import Metal
             e.setFragmentTexture(mask,index: 1)
             for id in ids {
                 guard let g = byID[id] else { continue }
-                draw(e,g,aperture: g.entry.source.renderKind == .neck && collarMesh != nil)
+                draw(e,g,aperture: g.entry.source.renderKind == .neck && collarMesh != nil,picture: worn[id],pictureSampler: clothSampler)
             }
+        }
+        /// How a cloth's triangles are drawn (render.rs `mark_own`, `front_own`, `free_own`): marking the arm's stencil bit
+        /// where it is drawn, colour untouched; only where that bit is set; anywhere.
+        enum ClothPass { case mark, front, free }
+        /// `cloth`: a cloth's triangles `indices` as `pass` has them.
+        func drawCloth(_ e: MTLRenderCommandEncoder, _ c: Cloth, _ indices: (MTLBuffer, Int), _ pass: ClothPass) {
+            switch pass {
+            case .mark: e.setRenderPipelineState(invisible); e.setDepthStencilState(clothMark); e.setStencilReferenceValue(Arm3D.View.stencil)
+            case .front: e.setRenderPipelineState(paint); e.setDepthStencilState(armFront); e.setStencilReferenceValue(Arm3D.View.stencil)
+            case .free: e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil); e.setStencilReferenceValue(0)
+            }
+            e.setFragmentTexture(mask,index: 1)
+            // Only where it is drawn (`CLOTH_DRAWN`: rig.wgsl `own_mark_fs`).
+            draw(e,c.host,cut: pass == .mark ? 4.0 / 255 : 0,picture: c.picture,pictureUV: c.uv,pictureSampler: clothSampler,
+                 cloth: (c.vertices,indices.0,indices.1,pass == .mark))
         }
         // The modelled gesture arms over her (drawModelled, render.rs), each rendered into its own target and laid on;
         // then what she draws over its upper arm drawn again there (hair over the shoulder). On her surface too, flat
         // and in front of all the rest (what lies behind a raised hand is not the hand's surface), and what she draws in
-        // front of its upper arm, from her light atlas. (The cloths lifted off her with a standing figure's arm are 4e's.)
+        // front of its upper arm, from her light atlas. Then the cloths lifted off her with a standing figure's arm.
         func paintArms() throws {
             let view = try armView()
             let width = Int(viewport.width.rounded()), height = Int(viewport.height.rounded())
             let surface = lightSurface.flatMap { s in lightAtlas.map { (s,$0) } }
-            for d in frame.arms {
+            for (k, d) in frame.arms.enumerated() {
                 guard let arm = view.render(d,width: width,height: height,origin: SIMD2(viewport.originX,viewport.originY),surface: surface != nil,commands: commandBuffer) else { continue }
                 // Each pass over her frame (or her surface) with its stencil cleared (markUpperArm clears it each time).
                 var e = try begin(maskPass: false,clear: false)
@@ -423,6 +488,36 @@ import Metal
                         e = try begin(maskPass: false,clear: false)
                         view.mark(e,arm,upper: true); redraw(e,d.front)
                         e.endEncoding()
+                    }
+                }
+                // The arm's cloth over it: what of it lies under the forearm, but for the forearm and hand come in front,
+                // then what lies over them; and over the cloth, where it is, what she draws over its layer (render.rs).
+                guard arm.marks != nil else { continue }
+                for c in cloths[k] {
+                    if let under = c.under {
+                        e = try begin(maskPass: false,clear: false)
+                        drawCloth(e,c,under,.mark); view.mark(e,arm,upper: false); drawCloth(e,c,under,.front)
+                        e.endEncoding()
+                    }
+                    if let front = c.front {
+                        e = try begin(maskPass: false,clear: false)
+                        drawCloth(e,c,front,.free)
+                        e.endEncoding()
+                    }
+                    if c.over.isEmpty { continue }
+                    func over() throws {
+                        let e = try begin(maskPass: false,clear: false)
+                        if let under = c.under { drawCloth(e,c,under,.mark) }
+                        view.mark(e,arm,upper: false)
+                        if let front = c.front { drawCloth(e,c,front,.mark) }
+                        redraw(e,c.over)
+                        e.endEncoding()
+                    }
+                    try over()
+                    if let (texture, light) = surface {
+                        paintTarget = texture; paintAtlas = light; onSurface = true
+                        defer { paintTarget = lightCopy ?? target; paintAtlas = atlas; onSurface = false }
+                        try over()
                     }
                 }
             }

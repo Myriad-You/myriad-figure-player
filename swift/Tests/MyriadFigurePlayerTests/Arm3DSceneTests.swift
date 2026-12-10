@@ -374,3 +374,127 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     let arms = Arm3D.Arms.bind(geometry: geometry, texture: { read = true; return Data() })
     #expect(!read && !arms.modelled.left && !arms.modelled.right)
 }
+
+/// A standing figure's left arm of one look (the oracle's figure model) under a pink cape off her shoulder, its own layer
+/// in front of her drawn arm, a blue brooch on it: raised, the cape is cut off her layer and goes with the arm, drawn from
+/// its own vertices and picture (the brooch drawn again over it), while her layer is drawn in its place without it; put
+/// down and come to rest, it is her layer's again.
+@Test @MainActor func aCapeIsLiftedOffHerLayerWithAStandingFiguresArmAndHerLayerDrawnWithoutIt() throws {
+    let figure: [String: JSONValue] = ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("wave"), "model": armOracle["models"]["figure"]])]
+    let playback = try playback900([
+        layer("top", "topwear", side: nil, [200, 500, 500, 800]),
+        layer("armL", "handwear", side: "L", [330, 560, 160, 640]),
+        layer("cape", "topwear", side: nil, [330, 560, 100, 240], region: [0.75, 0.25, 0.25, 0.25]),
+        layer("necklace", "neckwear", side: nil, [345, 595, 30, 30]),
+        layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], figure),
+    ])
+    var scene = try RigSceneMotion(bindings: try RigPreviewAsset(playbackData: playback, atlasData: atlasPNG(patches: [(rect: [48, 16, 16, 16], rgb: [250, 140, 200])])).prepareSceneBindings())
+    let ids = Dictionary(uniqueKeysWithValues: scene.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
+    let (cape, brooch) = (try #require(ids["cape"]), try #require(ids["necklace"]))
+    #expect(scene.modelled.modelled.left)
+    var driver = RigDriver.workbench
+    driver.breathing = false
+    // Hanging, nothing is lifted: her cape is her layer's.
+    var frame = try present(&scene, driver, 1)
+    #expect(frame.arms.count == 1 && frame.worn.isEmpty && frame.arms.first?.cloths.isEmpty == true)
+    driver.handWaveL = 1
+    for i in 2...45 { frame = try present(&scene, driver, i) }
+    // Raised: her cape's layer wears its picture without the cape (but for a corner above the cut), the cape goes with
+    // the arm, under the brooch drawn over her layer.
+    #expect(frame.worn.map(\.layer) == [cape])
+    let without = try #require(frame.worn.first).picture
+    let left = stride(from: 3, to: without.pixels.count, by: 4).filter { without.pixels[$0] > 0 }.count
+    #expect(without.premultiplied && without.pixels.count == without.width * without.height * 4 && left * 10 < without.width * without.height, "\(left)")
+    let cloth = try #require(frame.arms.first?.cloths.first)
+    #expect(frame.arms.first?.cloths.count == 1 && cloth.host == cape && cloth.over == [brooch])
+    #expect(cloth.xy.count == cloth.uv.count && cloth.xy.count >= 9 && !cloth.under.isEmpty && !cloth.front.isEmpty)
+    let rest = try #require(scene.bindings.geometry.layers.first { $0.id == cape }).rest
+    let (lo, hi) = (rest.reduce(SIMD2<Float>(1e9, 1e9)) { pointwiseMin($0, $1) }, rest.reduce(SIMD2<Float>(-1e9, -1e9)) { pointwiseMax($0, $1) })
+    var moved: Float = 0
+    for p in cloth.xy { moved = max(moved, lo.x - p.x, p.x - hi.x, lo.y - p.y, p.y - hi.y) }
+    #expect(moved > 5, "the cape out of its layer's place by \(moved)")
+    if let device = MTLCreateSystemDefaultDevice() {
+        let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
+        // Drawn at a quarter of her canvas.
+        let (width, height) = (225, 325)
+        func drawn(_ f: RigSceneMotion.Frame) throws -> [UInt8] {
+            let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+            description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
+            let target = try #require(device.makeTexture(descriptor: description))
+            let commands = try renderer.makeCommandBuffer()
+            try renderer.encode(f, to: target, commandBuffer: commands)
+            commands.commit(); commands.waitUntilCompleted()
+            #expect(commands.status == .completed)
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            target.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            return pixels
+        }
+        func pixel(_ p: [UInt8], _ at: SIMD2<Float>) -> SIMD4<Int> {
+            let i = (Int(at.y / 4) * width + Int(at.x / 4)) * 4
+            return SIMD4(Int(p[i]), Int(p[i + 1]), Int(p[i + 2]), Int(p[i + 3]))
+        }
+        func isPink(_ c: SIMD4<Int>) -> Bool { abs(c[0] - 200) < 24 && abs(c[1] - 140) < 24 && abs(c[2] - 250) < 24 }
+        // (Her cape's place: x 330–430, y 560–800.)
+        func pinkInItsPlace(_ p: [UInt8]) -> Int {
+            var n = 0
+            for y in stride(from: 560, to: 800, by: 4) { for x in stride(from: 330, to: 430, by: 4) where isPink(pixel(p, SIMD2(Float(x), Float(y)))) { n += 1 } }
+            return n
+        }
+        let with = try drawn(frame)
+        // As 4d drew her: her cape in her layer, nothing lifted.
+        var before = frame
+        before.worn = []
+        before.arms[0].cloths = []
+        let unlifted = try drawn(before)
+        // Her layer without the cape, and no cape: next to nothing of it.
+        var bare = frame
+        bare.arms[0].cloths = []
+        let cut = try drawn(bare)
+        #expect(pinkInItsPlace(unlifted) > 600, "\(pinkInItsPlace(unlifted))")
+        #expect(pinkInItsPlace(cut) * 10 < pinkInItsPlace(unlifted), "her layer drawn without the cape: \(pinkInItsPlace(cut))")
+        // The cape where its own vertices are: in each of its triangles, well inside its picture, under the forearm or
+        // over it.
+        let s = try #require(scene.bindings.geometry.layers.first { $0.id == cape }).entry.source.atlas
+        func middles(_ idx: [UInt32]) -> [SIMD2<Float>] {
+            stride(from: 0, to: idx.count, by: 3).compactMap { t in
+                let v = (0..<3).map { Int(idx[t + $0]) }
+                let uv = v.reduce(SIMD2<Float>.zero) { $0 + cloth.uv[$1] } / 3
+                let local = SIMD2((Double(uv.x) - s.x) / s.w, (Double(uv.y) - s.y) / s.h)
+                guard local.x > 0.2 && local.x < 0.8 && local.y > 0.2 && local.y < 0.8 else { return nil }
+                return v.reduce(SIMD2<Float>.zero) { $0 + cloth.xy[$1] } / 3
+            }
+        }
+        // (Away from her brooch.)
+        let shown = (middles(cloth.front) + middles(cloth.under)).filter { !((340...380).contains($0.x) && (590...630).contains($0.y)) }
+        #expect(shown.count > 6 && shown.allSatisfy { isPink(pixel(with, $0)) }, "\(shown.map { pixel(with, $0) })")
+        // Her brooch over it, where it is drawn over her layer, as without it.
+        let middle = SIMD2<Float>(360, 610)
+        #expect(cloth.front.count + cloth.under.count > 0 && pixel(with, middle) == pixel(unlifted, middle), "\(pixel(with, middle)) \(pixel(unlifted, middle))")
+        // Laid all under the forearm, where the forearm crosses it the arm shows; elsewhere the cape.
+        let pose = try #require(frame.arms.first).frame.pose
+        let fore = SIMD2<Float>(Float(pose.e.x + pose.w.x) / 2, Float(pose.e.y + pose.w.y) / 2)
+        let centre = cloth.xy.reduce(SIMD2<Float>.zero, +) / Float(cloth.xy.count)
+        var crossed = frame
+        crossed.arms[0].cloths[0].xy = cloth.xy.map { $0 + fore - centre }
+        crossed.arms[0].cloths[0].under = cloth.under + cloth.front
+        crossed.arms[0].cloths[0].front = []
+        crossed.arms[0].cloths[0].over = []
+        let laid = try drawn(crossed)
+        #expect(!isPink(pixel(laid, fore)) && pixel(laid, fore) == pixel(cut, fore), "\(pixel(laid, fore)) \(pixel(cut, fore))")
+        #expect(middles(cloth.front + cloth.under).map { $0 + fore - centre }.contains { isPink(pixel(laid, $0)) })
+        // Drawn again, its pictures are not made anew.
+        let uploads = renderer.armPictureUploads
+        _ = try drawn(frame)
+        #expect(renderer.armPictureUploads == uploads && frame.armPictures.contains(without.id) && frame.armPictures.contains(cloth.piece.id))
+    } else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+    }
+    // Put down and come to rest, her cape is her layer's again.
+    driver.handWaveL = 0
+    var rested = false
+    for i in 46...260 {
+        frame = try present(&scene, driver, i)
+        if frame.worn.isEmpty && frame.arms.first?.cloths.isEmpty == true { rested = true; break }
+    }
+    #expect(rested && frame.arms.count == 1)
+}

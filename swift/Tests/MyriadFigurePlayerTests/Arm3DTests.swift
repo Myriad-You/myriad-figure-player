@@ -995,3 +995,90 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     #expect(play.arms.raised == ["wave", nil] && (draws.first?.frame.hanging ?? 1) < 0.01)
     #expect(draws.first?.frame.rest == nil, "no copy of the hanging arm beside one of one look")
 }
+
+/// A cape off her shoulder lying on her upper arm (rust/src/arm3d/tests.rs): cut out of its layer beside her body, meshed,
+/// hung, and moved by the arm rising under it and coming down again, a frame of 0.05 s among them.
+@Test func aCapeOnTheUpperArmIsCutMeshedAndMovedAsTheReferences() throws {
+    let (cw, ch) = (140, 180)
+    var cape = [UInt8](repeating: 0, count: cw * ch * 4)
+    for y in 0..<ch {
+        for x in 0..<cw {
+            let xf = Double(x), yf = Double(y)
+            let inCape = y > 20 && y < 120 && xf > 40 + yf * 0.1 && xf < 100 + yf * 0.2
+            let inBody = x < 45 && y > 30
+            if inCape || inBody { cape[(y * cw + x) * 4 + 3] = inCape ? 255 : 200 }
+        }
+    }
+    let piece = try #require(Arm3D.cutCloth(cape, cw, ch, Arm3D.P2(60, 30), Arm3D.P2(70, 110), 14, 1), "a cape is cut")
+    samePixels(piece.piece, oracle["clothCut"]["piece"], "cloth piece")
+    samePixels(piece.seam, oracle["clothCut"]["seam"], "cloth seam")
+    #expect([piece.x0, piece.y0, piece.x1, piece.y1] == oracle["clothCut"]["box"].array.map { Int($0.finiteNumber ?? -1) })
+    let m = try #require(Arm3D.clothMesh(piece, cw, 6), "a cape is meshed")
+    let e = oracle["clothMesh"]
+    func list(_ v: JSONValue) -> [Double] { v.array.map { $0.finiteNumber ?? .nan } }
+    #expect(Double(m.near) == e["near"].finiteNumber)
+    #expect(m.pos.map { Double($0) } == list(e["pos"]))
+    #expect(m.idx.map { Double($0) } == list(e["idx"]))
+    #expect(m.links.map { Double($0) } == list(e["links"]))
+    let seams = list(e["fromSeam"])
+    #expect(m.fromSeam.count == seams.count)
+    for (a, b) in zip(m.fromSeam, seams) { #expect(abs(Double(a) - b) < 1e-6, "from seam \(a) \(b)") }
+    for (k, (d, r)) in [(0.0, 10.0), (5, 10), (19, 10), (25, 10)].enumerated() { near(Arm3D.clothOver(d, r), oracle["clothOver"][k], "cloth over") }
+    let n = m.pos.count / 2
+    var rest = [Float](repeating: 0, count: n * 3)
+    var pins = [Float](repeating: 0, count: n)
+    for i in 0..<n {
+        rest[i * 3] = m.pos[i * 2]
+        rest[i * 3 + 1] = m.pos[i * 2 + 1]
+        rest[i * 3 + 2] = Float(Arm3D.clothOver(abs(Double(m.pos[i * 2]) - 65), 14))
+        pins[i] = Float(Arm3D.clothPin((Double(m.pos[i * 2 + 1]) - 30) / 80, Double(m.fromSeam[i])))
+    }
+    let pinned = list(oracle["clothPins"])
+    #expect(pins.count == pinned.count)
+    for (a, b) in zip(pins, pinned) { #expect(abs(Double(a) - b) < 1e-6, "pin \(a) \(b)") }
+    var sim = Arm3D.ClothSim(rest: rest, pin: pins, links: m.links, near: m.near, unit: 80, faces: m.idx.map { UInt32($0) })
+    var k = 0
+    for i in 0..<60 {
+        let lift = fmin(Double(i) / 20, 1) * (i < 40 ? 1 : fmax(1 - Double(i - 40) / 15, 0))
+        let elbow = V3(70 + 40 * lift, 110 - 60 * lift, 10 * lift)
+        var to = rest
+        for p in 0..<n where pins[p] >= 1 {
+            to[p * 3] = Float(Double(to[p * 3]) + 3 * lift)
+            to[p * 3 + 1] = Float(Double(to[p * 3 + 1]) - 2 * lift)
+        }
+        let limbs = [Arm3D.ClothLimb(a: V3(60, 30, 0), b: elbow, r: 14, worn: true),
+                     Arm3D.ClothLimb(a: elbow, b: V3(elbow.x + 50 * lift, elbow.y + 60, 0), r: 11, worn: false)]
+        sim.step(to, limbs, active: lift, dt: i == 30 ? 0.05 : 1.0 / 60)
+        if i % 6 == 5 {
+            let f = oracle["cloth"]["frames"][k]
+            k += 1
+            near(sim.off(rest), f["off"], "cloth frame \(i) off")
+            let xs = list(f["x"])
+            #expect(sim.x.count == xs.count)
+            for (j, (a, b)) in zip(sim.x, xs).enumerated() where abs(Double(a) - b) > 1e-4 * (1 + abs(b)) {
+                Issue.record("cloth frame \(i) node \(j / 3) axis \(j % 3): \(a) against \(b)")
+                break
+            }
+        }
+    }
+    #expect(k == 10)
+    sim.settle(rest, 0.5)
+    let settled = list(oracle["cloth"]["settled"])
+    #expect(sim.x.count == settled.count)
+    for (a, b) in zip(sim.x, settled) where abs(Double(a) - b) > 1e-4 * (1 + abs(b)) {
+        Issue.record("settled \(a) against \(b)")
+        break
+    }
+}
+
+/// `DRAWN`: a pixel 16 opaque is drawn, one 15 is not (the oracle's cape has none between clear and 200): a faint edge
+/// of the cape is cut with it from 16, and is the cape's soft rim below.
+@Test func aClothsFaintEdgeIsCutWithItFromSixteenOpaque() throws {
+    let (cw, ch) = (60, 80)
+    func cut(_ faint: UInt8) throws -> Arm3D.ClothCut {
+        var px = [UInt8](repeating: 0, count: cw * ch * 4)
+        for y in 5..<60 { for x in 25...39 { px[(y * cw + x) * 4 + 3] = x == 39 ? faint : 255 } }
+        return try #require(Arm3D.cutCloth(px, cw, ch, Arm3D.P2(30, 5), Arm3D.P2(30, 65), 10, 1))
+    }
+    #expect(try cut(16).piece[30 * cw + 39] == 1 && cut(15).piece[30 * cw + 39] == 3 && cut(15).piece[30 * cw + 38] == 1)
+}

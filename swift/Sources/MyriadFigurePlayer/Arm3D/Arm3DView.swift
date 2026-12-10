@@ -516,10 +516,10 @@ extension Arm3D {
             }
             comp.set(Self.sides, Swift.max(frame.sides.x, -1e9), Swift.min(frame.sides.y, 1e9), origin.x, origin.y)
             comp.set(Self.line, 0, 0, 0, frame.presence)
-            // The upper arm's mark on her frame (`markUpperArm`), when what is drawn over it is to be drawn again there.
-            // (Cloths, which would mark it too, are 4e's.)
+            // The upper arm's mark on her frame (`markUpperArm`), when what is drawn over it is to be drawn again there, or
+            // a cloth lifted off her with it is drawn over it.
             var markU: (up: U, low: U)?
-            if !draw.leaving && !draw.front.isEmpty {
+            if !draw.leaving && (!draw.front.isEmpty || !draw.cloths.isEmpty) {
                 var mu = U()
                 common(&mu)
                 mu.at(Self.a, 2, 0)
