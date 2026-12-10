@@ -11,9 +11,8 @@ import UniformTypeIdentifiers
 /// rendersAPackageForComparison`. The package directory holds `manifest.json` and `atlas.png`; the driver is the
 /// TypeScript driver's fields, the rest at rest. She is held still (not idle, not breathing at all, not blinking, not talking) and stepped at
 /// 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA. Without the variable it
-/// does nothing. `CARRY=0` leaves out her body's answer to a raised gesture arm; `HOST` picks which of what a host steps
-/// beside her are stepped (`a` her head's shell coming in, `t` her torso, `p` her body's posture; all without it, and
-/// none with a value that has none of those letters, as `HOST=0`). A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
+/// does nothing. She is stepped with `RigBodyPosture`, as a host steps her; `CARRY=0` leaves out her body's answer to a
+/// raised gesture arm. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
 /// light atlas made from her package's atlas (`RigFigureLightAtlas.make`). Several frames go one to a line
 /// (`scripts/parity.ts` asks for all of a run's at once); one that cannot be drawn is recorded and the rest are drawn.
 @Test @MainActor func rendersAPackageForComparison() throws {
@@ -49,32 +48,17 @@ import UniformTypeIdentifiers
     // PHYSICS=0: her hanging parts held still, as a host asks with the driver's `physics` off.
     driver.phys = ProcessInfo.processInfo.environment["PHYSICS"] != "0"
     var rebound = RigIrisRebound()
-    // Her body's answer to a gesture arm she raised, modelled or drawn (`raisedGestures`, stage.rs `raised`), on the
-    // driver as given (as `rust/examples/render.rs` does); her modelled arms are drawn from her frame.
-    // CARRY=0: none, to tell her arm's part of a frame from her body's.
-    var carry = RigGestureCarry()
-    let carrying = ProcessInfo.processInfo.environment["CARRY"] != "0"
-    // What a host steps beside her (stage.rs `step`, bodyFrames.ts stepPosture, the Mac's RigMotionPlayer): her head's
-    // shell coming in, her torso following her head's turn and her sway, her body lifting and pitching with her look.
-    // Her torso and body follow the driver as given, before her arm's carry; a turn of her torso asked for is hers whatever
-    // its share (`render.rs` directs none of it). HOST: which of them, `a` (activation),
-    // `t` (torso), `p` (posture); all without it, none with `HOST=0`.
-    let host = ProcessInfo.processInfo.environment["HOST"] ?? "atp"
-    var activation = 0.0, torso = RigTorso.YawState(), posture = RigBodyLift.Motion()
+    // What a host steps beside her (`RigBodyPosture`, as stage.rs `step` and bodyFrames.ts stepPosture do), on the driver
+    // as given (as `rust/examples/render.rs` does): her head's shell, torso and posture, and her body's answer to a
+    // gesture arm she raised, modelled or drawn (`raisedGestures`); her modelled arms are drawn from her frame.
+    // CARRY=0: no answer to a raised arm, to tell her arm's part of a frame from her body's.
+    var posture = RigBodyPosture()
+    posture.answersGestures = ProcessInfo.processInfo.environment["CARRY"] != "0"
     let frames = max(1, Int((seconds * 60).rounded()))
     var frame: RigSceneMotion.Frame?
     for i in 1...frames {
         let time = Double(i) / 60
-        var carried = driver
-        if carrying { carry.step(&carried, elapsed: 1.0 / 60, raised: scene.raisedGestures) }
-        if host.contains("a") { activation = min(1, activation + 8.0 / 60) }
-        let rotation = host.contains("t")
-            ? torso.step(angleX: driver.angleX - driver.torsoTurn * scene.headRidesBody, body: driver.body, deltaSeconds: 1.0 / 60,
-                         yawFollowScale: RigTorso.yawFollow(scene.secondary.torsoProfile, bodyYaw: driver.bodyYaw),
-                         directedTurn: driver.torsoTurn, figure: scene.secondary.figure != nil)
-            : RigTorso.Rotation(yaw: 0)
-        if host.contains("p") { posture.stepAutomatic(current: driver, time: time, elapsed: 1.0 / 60, breathWeight: scene.physics.breath(after: driver, elapsed: 1.0 / 60)) }
-        let input = RigPhysicalMotion.Input(driver: carried, time: time, shellActivation: activation, torsoRotation: rotation, bodyPosture: posture)
+        let input = posture.step(driver, scene: scene, time: time, elapsed: 1.0 / 60), carried = input.driver
         try scene.step(input, elapsed: 1.0 / 60)
         rebound.step(elapsed: 1.0 / 60, eyeOpen: max(carried.eyeOpenL, carried.eyeOpenR), eyeWide: carried.eyeWide, eyeX: carried.eyeX, eyeY: carried.eyeY, suppressed: false)
         frame = try scene.present(physical: input, visible: .init(driver: carried, time: time, irisRebound: rebound, closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
