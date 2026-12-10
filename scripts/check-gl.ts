@@ -47,6 +47,8 @@ async function main(): Promise<void> {
   const browser = await browserType.launch({
     headless: true,
     args: engine !== 'chromium' ? [] : software ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-unsafe-swiftshader'],
+    // Firefox turns WebGL off on a machine without a GPU it trusts (a CI runner); asked to, it draws with Mesa's.
+    ...(engine === 'firefox' ? { firefoxUserPrefs: { 'webgl.force-enabled': true } } : {}),
   })
   try {
     const page = await browser.newPage()

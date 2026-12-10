@@ -177,6 +177,8 @@ jobs:
       - run: npm install --global pnpm@11.25.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps ${{ matrix.engine }}
+      - if: matrix.engine == 'firefox'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1
       - run: pnpm check-gl --engine ${{ matrix.engine }} ${{ matrix.flags }}
 
   # The Swift/Metal player (swift/; its Package.swift is at the root so apps can depend on it by URL).
