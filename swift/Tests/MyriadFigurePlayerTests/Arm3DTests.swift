@@ -704,3 +704,291 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     let behind = { (r: Arm3D.Rect) in [UInt8](repeating: 255, count: Int(r.w * r.h) * 4) }
     #expect(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: behind) == nil)
 }
+
+// MARK: One side's arm, and her two (4d): bound from her layers, stepped frame by frame.
+
+/// `sleeveLineHeldOff`: the line held off fully near hanging, let go over a fifth of a second once lifted.
+@Test func theSleevesLineIsHeldOffNearHangingAndLetGoOverAFifthOfASecond() {
+    #expect(Arm3D.lineHeldOff(1, 1, 0) == 1)
+    #expect(Arm3D.lineHeldOff(1, 0, 0.05) == 0.75)
+    #expect(Arm3D.lineHeldOff(0, 0, 0.05) == 0)
+    // Half way into the band near hanging (0.85 to 1) it is held off half, whatever was let go before.
+    #expect(abs(Arm3D.lineHeldOff(0.2, 0.925, 0.1) - 0.5) < 1e-12)
+    #expect(abs(Arm3D.lineHeldOff(0.9, 0.925, 0.02) - 0.8) < 1e-12)
+}
+
+/// `affineFit`, worked by hand: an exact map recovered, a least-squares one on a square, none on a line.
+@Test func anAffineMapIsFitByLeastSquaresAndNoneOnALine() throws {
+    let square = [0.0, 0, 1, 0, 0, 1, 1, 1]
+    func mapped(_ p: [Double]) -> [Double] {
+        stride(from: 0, to: p.count, by: 2).flatMap { (i: Int) -> [Double] in
+            let x = p[i], y = p[i + 1]
+            let u: Double = 2 * x + 0.5 * y + 5
+            let v: Double = 3 * y - x - 2
+            return [u, v]
+        }
+    }
+    let exact = try #require(Arm3D.affineFit(square, mapped(square)))
+    for (a, b) in zip(exact, [2.0, 0.5, 5, -1, 3, -2] as [Double]) { #expect(abs(a - b) < 1e-12, "\(exact)") }
+    // Only as many points as both have: three corners fit exactly too.
+    let three = try #require(Arm3D.affineFit(square, Array(mapped(square).prefix(6))))
+    for (a, b) in zip(three, [2.0, 0.5, 5, -1, 3, -2] as [Double]) { #expect(abs(a - b) < 1e-12, "\(three)") }
+    // One corner lifted by 0.4: the plane through the square's four heights least far from them all.
+    let fit = try #require(Arm3D.affineFit(square, [0, 0, 1, 0, 0, 1, 1, 1.4]))
+    for (a, b) in zip(fit, [1.0, 0, 0, 0.2, 1.2, -0.1] as [Double]) { #expect(abs(a - b) < 1e-12, "\(fit)") }
+    #expect(Arm3D.affineFit([0, 0, 1, 1, 2, 2], [0, 0, 1, 1, 2, 2]) == nil)
+    #expect(Arm3D.affineFit([], []) == nil)
+}
+
+/// A layer's pixels read from the premultiplied atlas as the Rust port reads them: its corner and size rounded, cut
+/// at the atlas's edge, made straight; and a cut piece's own pixels laid below the atlas, read back from there.
+@Test func aLayersPixelsAreReadStraightAndACutPiecesFromBelowTheAtlas() throws {
+    let atlas = Arm3D.AtlasPixels(pixels: [100, 50, 0, 128, 0, 0, 0, 0, 255, 255, 255, 255, 9, 9, 9, 9], width: 4, height: 1)
+    let layer = try armSource("a", role: "objects", side: nil, at: (0, 0, 4, 1), region: SIMD4(0, 0, 1, 1))
+    func figure(_ regions: [SIMD4<Double>], _ atlas: Arm3D.AtlasPixels) -> Arm3D.Figure {
+        Arm3D.Figure(layers: regions.map { _ in layer }, regions: regions, rest: regions.map { _ in [] }, indices: regions.map { _ in [] }, atlas: atlas,
+                     canvas: Arm3D.P2(4, 1), ordinary: regions.map { _ in true })
+    }
+    let read = figure([SIMD4(0, 0, 0.5, 1), SIMD4(0.24, 0, 0.5, 1), SIMD4(0.75, 0, 0.5, 1), SIMD4(1, 0, 0.5, 1)], atlas)
+    let whole = try #require(read.pixels(0))
+    // (100 · 255 + 64) / 128 and (50 · 255 + 64) / 128, whole; nothing where nothing covers.
+    #expect(whole.width == 2 && whole.height == 1 && whole.pixels == [199, 100, 0, 128, 0, 0, 0, 0])
+    #expect(try #require(read.pixels(1)).pixels == [0, 0, 0, 0, 255, 255, 255, 255], "its corner rounded to the next pixel")
+    #expect(try #require(read.pixels(2)).pixels == [255, 255, 255, 9], "cut at the atlas's edge")
+    #expect(read.pixels(3) == nil, "nothing left of it")
+    // A piece 1 × 1 laid below a 4 × 1 atlas: the atlas two rows tall, the others' regions half as tall.
+    let piece = RigContactRaster(width: 1, height: 1, pixels: [200, 100, 0, 128])
+    let (below, regions) = Arm3D.Arms.laidBelow(atlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)], cuts: [(layer: 1, pixels: piece)])
+    #expect(below.width == 4 && below.height == 2 && Array(below.pixels[..<16]) == atlas.pixels)
+    #expect(Array(below.pixels[16..<20]) == [100, 50, 0, 128] && below.pixels[20...].allSatisfy { $0 == 0 })
+    #expect(regions == [SIMD4(0, 0, 0.5, 0.5), SIMD4(0, 0.5, 0.25, 0.5)])
+    #expect(try #require(figure(regions, below).pixels(1)).pixels == [199, 100, 0, 128])
+    // One wider than the atlas is left where it was.
+    let wide = RigContactRaster(width: 5, height: 1, pixels: [UInt8](repeating: 1, count: 20))
+    #expect(Arm3D.Arms.laidBelow(atlas, regions: [SIMD4(0, 0, 1, 1)], cuts: [(layer: 0, pixels: wide)]).0.height == 1)
+}
+
+private func armSource(_ name: String, role: String, side: String?, at box: (Double, Double, Double, Double), region: SIMD4<Double>,
+                       variant: JSONValue? = nil) throws -> RigPlaybackDocument.Layer {
+    var fields: [String: JSONValue] = ["name": .string(name), "role": .string(role), "group": .string("body"), "depth": .number(1), "strands": .array([]),
+                                       "x": .number(box.0), "y": .number(box.1), "w": .number(box.2), "h": .number(box.3),
+                                       "atlas": .object(["x": .number(region[0]), "y": .number(region[1]), "w": .number(region[2]), "h": .number(region[3])])]
+    if let side { fields["side"] = .string(side) }
+    if let variant { fields["armVariant"] = variant; fields["fade"] = .string("armVariant") }
+    return try JSONDecoder().decode(RigPlaybackDocument.Layer.self, from: JSONEncoder().encode(JSONValue.object(fields)))
+}
+
+private func corners(_ x: Float, _ y: Float, _ w: Float, _ h: Float) -> [SIMD2<Float>] { [SIMD2(x, y), SIMD2(x + w, y), SIMD2(x, y + h), SIMD2(x + w, y + h)] }
+
+/// A 16 × 16 atlas, opaque, each pixel its own colour.
+private let herAtlas = Arm3D.AtlasPixels(pixels: (0..<256).flatMap { p -> [UInt8] in [UInt8(p % 16 * 16), UInt8(p / 16 * 16), 128, 255] }, width: 16, height: 16)
+private let herCanvas = Arm3D.P2(900, 1300)
+
+/// A model as the oracle's, its cuff and its upper sleeve's widths changed.
+private func reshaped(_ model: JSONValue, cuff: Double, wider: Double) -> JSONValue {
+    var o = model.object
+    o["cuff"] = .number(cuff)
+    let r = model["radius"].array.compactMap(\.finiteNumber)
+    o["radius"] = numbers(r.enumerated().map { $0.offset < r.count / 2 ? $0.element + wider : $0.element })
+    return .object(o)
+}
+
+/// Her layers, ids from 10 in the order she is drawn: a face, her top with a vertex at the oracle's models' shoulder,
+/// her drawn left arm (unless `base` is false), a necklace and an eye white in front of it, then her gesture arms on
+/// `side`, each a layer as big as the oracle's models are measured in.
+private func herLayers(_ gestures: [(String, JSONValue)], side: String = "L", base: Bool = true, region: SIMD4<Double> = SIMD4(0, 0.5, 0.5, 0.5)) throws -> [Arm3D.Arms.Layer] {
+    var out: [Arm3D.Arms.Layer] = []
+    func add(_ source: RigPlaybackDocument.Layer, _ rest: [SIMD2<Float>]) {
+        out.append(Arm3D.Arms.Layer(id: 10 + out.count, source: source, rest: rest, indices: [0, 1, 2, 1, 3, 2]))
+    }
+    add(try armSource("face", role: "face", side: nil, at: (150, 100, 300, 300), region: SIMD4(0, 0, 0.25, 0.25)), corners(150, 100, 300, 300))
+    add(try armSource("topwear", role: "topwear", side: nil, at: (200, 500, 500, 800), region: SIMD4(0.25, 0, 0.25, 0.25)), corners(200, 500, 500, 800) + [SIMD2(420, 620)])
+    if base { add(try armSource("handwear-L", role: "handwear", side: "L", at: (330, 560, 160, 640), region: SIMD4(0.5, 0, 0.25, 0.25)), corners(330, 560, 160, 640)) }
+    add(try armSource("necklace", role: "neckwear", side: nil, at: (300, 450, 200, 100), region: SIMD4(0.75, 0, 0.25, 0.25)), corners(300, 450, 200, 100))
+    add(try armSource("eyewhite-L", role: "eyewhite", side: "L", at: (250, 200, 50, 20), region: SIMD4(0, 0.25, 0.25, 0.25)), corners(250, 200, 50, 20))
+    for (i, (gesture, model)) in gestures.enumerated() {
+        let at = SIMD4(region[0] + 0.5 * Double(i % 2), region[1], region[2], region[3])
+        let variant = JSONValue.object(["gesture": .string(gesture), "model": model])
+        add(try armSource("arm-variant-\(gesture)", role: "arm-variant", side: side, at: (0, 0, 600, 1200), region: at, variant: variant), corners(0, 0, 600, 1200))
+    }
+    return out
+}
+
+/// A bust's left arm with two gestures: a wave as the oracle's bust model, and a hand on her chest a little wider in
+/// the upper sleeve, with a shorter cuff. (Bound once: three sleeves baked for each.)
+@MainActor private var bustCache: (layers: [Arm3D.Arms.Layer], arms: Arm3D.Arms)?
+@MainActor private func bust() throws -> (layers: [Arm3D.Arms.Layer], arms: Arm3D.Arms) {
+    if let bustCache { return bustCache }
+    let model = oracle["models"]["bust"]
+    let layers = try herLayers([("wave", model), ("chest", reshaped(model, cuff: 0.3, wider: 10))])
+    let made = (layers, Arm3D.Arms.bind(layers, canvas: herCanvas, atlas: herAtlas))
+    bustCache = made
+    return made
+}
+
+/// Her arms played frame by frame as her scene will: her layers' opacities written first, her mesh at rest but for what
+/// is moved, her body putting nothing on.
+private struct Played {
+    var arms: Arm3D.Arms
+    var opacities: [Int: Double]
+    var positions: [Int: [SIMD2<Float>]]
+    var onBody: (Arm3D.V3) -> Arm3D.V3 = { $0 }
+    var chest: (turn: Double, near: Double)?
+    init(_ arms: Arm3D.Arms, _ layers: [Arm3D.Arms.Layer]) {
+        self.arms = arms
+        opacities = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.source.role == "arm-variant" ? 0.0 : 1) })
+        positions = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.rest) })
+    }
+    mutating func frame(_ t: Double, _ d: RigDriver) -> [Arm3D.Draw] {
+        arms.follow(d)
+        arms.applyOpacity(time: t, &opacities)
+        arms.applyLift(positions: positions, swing: { _ in nil }, chest: chest, onBody: onBody)
+        return arms.draws(positions: positions, onBody: onBody)
+    }
+}
+
+private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
+    var d = RigDriver()
+    d[key] = value
+    return d
+}
+
+@MainActor @Test func aSideIsModelledOnlyWhereItsGestureArmsCarryAModelThatBinds() throws {
+    let model = oracle["models"]["bust"]
+    func modelled(_ layers: [Arm3D.Arms.Layer], atlas: Arm3D.AtlasPixels? = herAtlas) -> Bool {
+        let arms = Arm3D.Arms.bind(layers, canvas: herCanvas, atlas: atlas)
+        #expect(arms.raised == [nil, nil] && arms.follows().isEmpty)
+        return arms.modelled.left || arms.modelled.right
+    }
+    #expect(!modelled(try herLayers([("wave", model)]), atlas: nil), "no atlas to read it from")
+    #expect(!modelled(try herLayers([("wave", model)], base: false)), "no drawn arm on its side")
+    #expect(!modelled(try herLayers([("wave", model)], side: "R")), "its drawn arm on the other side")
+    #expect(!modelled(try herLayers([("wave", .object(["upper": .number(230)]))])), "a model that does not read")
+    #expect(!modelled(try herLayers([("wave", .null)])), "no model")
+    #expect(!modelled(try herLayers([("wave", model)], region: SIMD4(0, 0.5, 0, 0.5))), "no pixels to make it of")
+}
+
+@MainActor @Test func aBustsArmIsBoundFromHerLayersAndRaisedAsHerDriversAsk() throws {
+    let (layers, arms) = try bust()
+    #expect(arms.modelled.left && !arms.modelled.right)
+    #expect(arms.raised == [nil, nil])
+    // Its gesture layers drawn in her drawn arm's place; drawn again over its upper arm, what lies in front of her drawn
+    // arm and is drawn as a picture (her necklace, not her eye).
+    let follows = arms.follows()
+    #expect(follows.count == 1 && follows.first?.host == 12 && follows.first?.layers.map(\.layer) == [15, 16])
+    var play = Played(arms, layers)
+    #expect(play.arms.draws(positions: play.positions, onBody: { $0 }).isEmpty, "nothing to draw before it is first lifted")
+    // Hanging: the shown gesture's body patch shown, the other's not, her drawn arm hidden under the model.
+    var t = 0.0
+    var draws = play.frame(t, RigDriver())
+    #expect(play.opacities == [10: 1, 11: 1, 12: 0, 13: 1, 14: 1, 15: 1, 16: 0])
+    #expect(draws.count == 1 && !draws[0].leaving && draws[0].front == [13])
+    var frame = try #require(draws.first).frame
+    #expect(frame.pose.s == Arm3D.V3(420, 620, 0) && frame.hanging == 1 && frame.presence == 1 && frame.unlined == 1 && frame.switching == 0)
+    #expect(frame.view == herCanvas && frame.held == nil)
+    // A driver short of a half raises nothing; one for a gesture it does not have, nothing.
+    draws = play.frame(1.0 / 60, driving(.handWaveL, 0.4))
+    #expect(play.arms.raised == [nil, nil])
+    draws = play.frame(2.0 / 60, driving(.handPointL))
+    #expect(play.arms.raised == [nil, nil])
+    // Waved: raised at once, up within a second and a half, its line let go a fifth of a second after it leaves hanging.
+    t = 2.0 / 60
+    var unlined = frame.unlined
+    for _ in 0..<90 {
+        let last = t
+        t += 1.0 / 60
+        draws = play.frame(t, driving(.handWaveL))
+        frame = try #require(draws.first).frame
+        unlined = fmax(Arm3D.smoothstep(0.85, 1, frame.restNear), unlined - (t - last) / 0.2)
+        #expect(frame.unlined == unlined)
+    }
+    #expect(play.arms.raised == ["wave", nil])
+    #expect(frame.hanging < 0.01 && frame.pose.w.y < 500 && frame.unlined == 0)
+    // Held as drawn, its layer's mesh laid on it as it lies.
+    let held = try #require(frame.held)
+    #expect(held.near > 0.9 && held.pos.count == 8 && held.idx == [0, 1, 2, 1, 3, 2])
+    for (a, b) in zip(try #require(held.toDrawn), [1.0, 0, 0, 0, 1, 0]) { #expect(abs(a - b) < 1e-9, "\(held.toDrawn ?? [])") }
+    let cuff = try #require(draws.first).bound.shape.cuff
+    #expect(cuff == 0.6)
+    // Turned to her chest while raised: the wave's picture kept over the chest's coming in, the sleeve turning into
+    // the chest's (wider above the elbow) and sliding to its cuff.
+    let last = t
+    t += 1.0 / 60
+    draws = play.frame(t, driving(.handChestL))
+    let dt = t - last
+    #expect(play.arms.raised == ["chest", nil])
+    #expect(play.opacities[15] == 1 && play.opacities[16] == Arm3D.smoothstep(0, 1, dt / 0.14) && play.opacities[12] == 0)
+    let drawn = try #require(draws.first)
+    let s = dt / 0.35
+    #expect(abs(drawn.bound.shape.radius[0] - (50 * (1 - s) + 60 * s)) < 1e-12, "\(drawn.bound.shape.radius[0])")
+    let to = 0.6 + (0.3 - 0.6) * (1 - drawn.frame.hanging)
+    #expect(abs(drawn.bound.shape.cuff - (0.6 + (to - 0.6) * (dt / 0.1))) < 1e-12, "\(drawn.bound.shape.cuff)")
+    #expect(drawn.frame.switching > 0)
+    // The wave's picture gone once the switch is.
+    for _ in 0..<10 { t += 1.0 / 60; _ = play.frame(t, driving(.handChestL)) }
+    #expect(play.opacities[15] == 0 && play.opacities[16] == 1)
+    // A layer her scene does not have is not written.
+    play.opacities[12] = nil
+    _ = play.frame(t + 1.0 / 60, driving(.handChestL))
+    #expect(play.opacities[12] == nil && play.opacities[16] == 1)
+}
+
+@MainActor @Test func aModelledArmHangsFromHerShoulderAsHerBodyCarriesIt() throws {
+    let (layers, arms) = try bust()
+    var play = Played(arms, layers)
+    // Her top's vertex at the shoulder moved: the arm hangs from where it went.
+    play.positions[11]![4] = SIMD2(430, 616)
+    var frame = try #require(play.frame(0, RigDriver()).first).frame
+    #expect(frame.pose.s == Arm3D.V3(430, 616, 0))
+    // Carried by her chest instead (here not turned), and put on her body, moved 5 to the right.
+    play.chest = (0, 1)
+    play.onBody = { Arm3D.V3($0.x + 5, $0.y, $0.z) }
+    frame = try #require(play.frame(1.0 / 60, RigDriver()).first).frame
+    #expect(frame.pose.s == Arm3D.V3(435, 616, 0))
+    // Turned a quarter by her chest, the elbow below the shoulder goes to its side.
+    play.chest = (Double.pi / 2, 1)
+    play.onBody = { $0 }
+    frame = try #require(play.frame(2.0 / 60, RigDriver()).first).frame
+    #expect(frame.pose.s == Arm3D.V3(430, 616, 0) && frame.pose.e.x < 300 && abs(frame.pose.e.y - 616) < 40)
+}
+
+/// A standing figure's gesture arm that is not of one look (its hanging hand not measured): it comes in over her drawn
+/// arm before it rises, and only then is her drawn arm hidden.
+@MainActor @Test func aStandingFiguresModelledArmComesInOverHerDrawnOneBeforeItRises() throws {
+    var model = oracle["models"]["figure"].object
+    model["restHand"] = nil
+    let layers = try herLayers([("wave", .object(model))])
+    let arms = Arm3D.Arms.bind(layers, canvas: herCanvas, atlas: herAtlas)
+    #expect(arms.modelled.left)
+    var play = Played(arms, layers)
+    var t = 0.0
+    // At rest it is not there: her drawn arm as it was, its gesture layer hidden.
+    #expect(play.frame(t, RigDriver()).isEmpty)
+    #expect(play.opacities[12] == 1 && play.opacities[15] == 0)
+    var presence = 0.0
+    for frame in 1...8 {
+        let last = t
+        t += 1.0 / 60
+        let draws = play.frame(t, driving(.handWaveL))
+        presence = min(1, presence + (t - last) / 0.12)
+        #expect(draws.count == 1 && abs((draws.first?.frame.presence ?? 0) - presence) < 1e-12, "frame \(frame)")
+        // (Not raised until wholly in.)
+        #expect(play.arms.raised == [presence < 1 ? nil : "wave", nil], "frame \(frame)")
+        #expect(play.opacities[12] == (presence < 1 ? 1 : 0) && play.opacities[15] == (presence < 1 ? 0 : 1), "frame \(frame)")
+    }
+}
+
+/// A standing figure's arm of one look: bound with the one sleeve its gestures wear, hanging in its gesture's hand.
+@MainActor @Test func aStandingFiguresArmOfOneLookIsBoundAndRaised() throws {
+    let layers = try herLayers([("wave", oracle["models"]["figure"])])
+    let arms = Arm3D.Arms.bind(layers, canvas: herCanvas, atlas: herAtlas)
+    #expect(arms.modelled.left && arms.follows().first?.host == 12)
+    var play = Played(arms, layers)
+    var t = 0.0
+    var draws = play.frame(t, RigDriver())
+    // Its leading gesture's layer drawn, her drawn arm hidden, from the first frame.
+    #expect(draws.count == 1 && play.opacities[15] == 1 && play.opacities[12] == 0)
+    for _ in 0..<90 { t += 1.0 / 60; draws = play.frame(t, driving(.handWaveL)) }
+    #expect(play.arms.raised == ["wave", nil] && (draws.first?.frame.hanging ?? 1) < 0.01)
+    #expect(draws.first?.frame.rest == nil, "no copy of the hanging arm beside one of one look")
+}

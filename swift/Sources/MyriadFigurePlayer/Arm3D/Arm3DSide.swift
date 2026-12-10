@@ -1,8 +1,150 @@
 import Foundation
 
-/// One side's modelled arm (`arm3dArm.ts`; rust/src/arm3d/side.rs): for now only what it decides between two gestures,
-/// which needs nothing drawn. The side itself comes with its drawing (4d).
+/// One side's arm as a 3D model (`Arm3DSide`, `arm3dArm.ts`; rust/src/arm3d/side.rs): always the arm on that side,
+/// hanging too, raised to whichever of its gestures is wanted, one at a time. Bound once from her layers (its pictures
+/// made on the CPU, `Tex`), stepped each frame, and handed to the renderer as a `Bound` and a `Frame` to draw.
+///
+/// Not yet bound into her scene or drawn (4f); the cloths her layers in front of a standing figure's arm lift off with it
+/// are 4e.
 extension Arm3D {
+    /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its sleeve, in about this
+    /// long. `HANDOVER`: a standing figure's modelled arm comes in over its drawn one, and goes, in this long. `SWITCH`:
+    /// one gesture's picture gives way to another's. `STAYED`: how long an arm has hung before the portrait's arm is all
+    /// there again.
+    fileprivate static let cuffTime = 0.1, wearTime = 0.35, handoverTime = 0.12, switchTime = 0.14, stayedTime = 0.3
+
+    /// What of her a side is bound from (`Figure`): her layers as they rest, in the order they are drawn, their meshes,
+    /// her atlas.
+    struct Figure: Sendable {
+        var layers: [RigPlaybackDocument.Layer]
+        /// Where each layer's pixels are in `atlas` (0–1: x, y, w, h): its own `atlas` unless they were moved.
+        var regions: [SIMD4<Double>]
+        /// Each layer's vertices at rest, and its triangles (the layer's own indices).
+        var rest: [[SIMD2<Float>]]
+        var indices: [[UInt32]]
+        /// The atlas she is drawn from, premultiplied.
+        var atlas: AtlasPixels
+        var canvas: P2
+        /// Layers drawn as ordinary pictures (not eyes).
+        var ordinary: [Bool]
+
+        func source(_ i: Int) -> SourceLayer {
+            let l = layers[i]
+            return SourceLayer(x: l.x, y: l.y, w: l.w, h: l.h, atlas: regions[i])
+        }
+
+        /// `readLayerPixels`: the layer's own pixels from the atlas, straight (as the Rust port reads them, byte for
+        /// byte: its corner and size rounded, cut at the atlas's edge, none if nothing is left).
+        func pixels(_ i: Int) -> (pixels: [UInt8], width: Int, height: Int)? {
+            let r = regions[i]
+            let aw = atlas.width, ah = atlas.height
+            let x0 = asIndex((r[0] * Double(aw)).rounded())
+            let y0 = asIndex((r[1] * Double(ah)).rounded())
+            let w = Swift.min(asIndex((r[2] * Double(aw)).rounded()), aw > x0 ? aw - x0 : 0)
+            let h = Swift.min(asIndex((r[3] * Double(ah)).rounded()), ah > y0 ? ah - y0 : 0)
+            if w == 0 || h == 0 { return nil }
+            var out = [UInt8](repeating: 0, count: w * h * 4)
+            let from = atlas.pixels
+            for y in 0..<h {
+                for x in 0..<w {
+                    let i = ((y0 + y) * aw + x0 + x) * 4
+                    let a = UInt32(from[i + 3])
+                    let o = (y * w + x) * 4
+                    for c in 0..<3 {
+                        out[o + c] = a == 0 ? 0 : UInt8(Swift.min((UInt32(from[i + c]) * 255 + a / 2) / a, 255))
+                    }
+                    out[o + 3] = from[i + 3]
+                }
+            }
+            return (out, w, h)
+        }
+
+        func compose(_ layers: [Int], _ rect: Rect, size: (Double, Double)?, blur: Double) -> Picture {
+            Arm3D.compose(atlas, layers.map(source), rect, size: size, blurBy: blur)
+        }
+    }
+
+    /// A vertex of a layer, followed: where it is now against where it rests (`Followed`).
+    struct Followed: Equatable, Sendable {
+        var layer: Int
+        var vertex: Int
+    }
+
+    /// `Arm3DBound`: one gesture's arm, bound: its model, its pictures and where they lie. One object, so that what
+    /// draws it can tell the same arm in the same pictures from another (`Arc::ptr_eq`); its pictures read through it.
+    @dynamicMemberLookup
+    final class Bound: Sendable {
+        struct Parts: Sendable {
+            var shape: Shape
+            var px: Double
+            var sleeve: Tex
+            var lifted: Tex?
+            var hand: Tex
+            var drawn: Tex
+            var full: Tex?
+            var fullMap: SIMD4<Double>
+            var drawnPic: SIMD4<Double>
+            var armMask: Tex
+            var cap: Tex?
+            var maskRect: SIMD4<Double>
+            var handPic: [Float], handWt: [Float]
+            var wristPic: [Float], wristWt: [Float]
+            var wristHangPic: [Float], wristHangWt: [Float]
+            var handHang: (uv: [Float], wt: [Float])?
+            var hangPic: [Float]
+            var palm: [P2]?
+            var wristTone: V3
+            var ink: Double?
+            var elbow: Tex?
+            var drawnHand: [V3]
+            var held: Tex?
+            var heldBeside: Tex?
+            var heldFore: Tex?
+            var heldForeFront: Tex?
+            /// The cut over the drawing's ground and its rect on the canvas (x, y, w, h).
+            var groundClip: (tex: Tex, rect: SIMD4<Double>)?
+            /// The portrait's arm as it hangs, its rect on the canvas, and the arm's points (`armPoints`) as it lies there.
+            var restArm: (tex: Tex, rect: SIMD4<Double>, points: [Double])
+        }
+
+        let parts: Parts
+        init(_ parts: Parts) { self.parts = parts }
+        subscript<T>(dynamicMember key: KeyPath<Parts, T>) -> T { parts[keyPath: key] }
+    }
+
+    /// The drawing laid on as held (`held`): the gesture layer's mesh where it is drawn this frame, its texture places,
+    /// how near the arm is held to the drawing, and the map back to it.
+    struct Held: Sendable {
+        var pos: [Float]
+        var uv: [Float]
+        var idx: [UInt32]
+        var near: Double
+        var exact: Double
+        /// `[a, b, c, d, e, f]` (`affineFit`).
+        var toDrawn: [Double]?
+    }
+
+    /// `Arm3DFrame`: what the renderer draws of one arm this frame.
+    struct Frame: Sendable {
+        var pose: Pose
+        var presence: Double
+        var handRest: Double
+        var hanging: Double
+        var restNear: Double
+        var unlined: Double
+        var view: P2
+        var foot: [P2]
+        /// How far her picture's cut edges reach, left and right (±∞ for a side not cut).
+        var sides: P2
+        var held: Held?
+        /// The portrait's arm laid where the arm hangs: its rect's corners on the canvas (x, y by four), and how much.
+        var rest: (corners: [Double], much: Double)?
+        /// A bust's sleeve on its way between gestures: other gestures' drawings and how much of each.
+        var also: [(bound: Bound, much: Double)]?
+        /// `switching`: on its way from one gesture to another, how much of the way is left; 0 else.
+        var switching: Double
+    }
+
     /// Whether the arm takes the picture of the gesture it is going to (`drawn`, its hand as drawn) before it is there:
     /// once the last one's is all gone from it (`near`, and `off`, how far its hand still is that one's), and not while
     /// it still shows the face the last one did and this one does not (the new drawing laid on it would be the wrong way
@@ -14,4 +156,901 @@ extension Arm3D {
     /// `switching`: on its way from one gesture to another, how much of the way is left; 0 at rest in one, and while
     /// aiming (an aimed hand is its drawing grown or shrunk with the reach, its own picture all the way).
     static func switching(_ transit: Transit, aiming: Bool) -> Double { transit.idle || aiming ? 0 : transit.left() }
+
+    /// One gesture of the side (`Gesture`).
+    fileprivate struct Gesture: Sendable {
+        var layer: Int
+        /// Its layer's box on the canvas.
+        var src: SIMD4<Double>
+        var gesture: String
+        var bound: Bound
+        var motion: Motion
+        var touch: Followed?
+        var order: Int
+        var near: Double
+        var exact: Double
+        var cuff: Double
+        var own: Wear
+    }
+
+    /// Her layers where she is drawn this frame: each layer's vertices now (none for one not drawn), at rest, and its
+    /// triangles, and her body's lean and lift as her shader puts them on (`arm3DOnBody`).
+    struct Placed {
+        var positions: [[SIMD2<Float>]?]
+        var rest: [[SIMD2<Float>]]
+        var indices: [[UInt32]]
+        var onBody: (V3) -> V3
+    }
+
+    /// What the drawn arm a modelled one stands for does this frame (`ArmRig` and its turns).
+    struct Swing {
+        var scale: Double
+        var elbow: Bool
+        var wrist: Bool
+        var drape: Bool
+        /// `[arm, drape, forearm, hand]`.
+        var angles: SIMD4<Double>
+        /// The drawn arm's drape weight at a height (`armDrapeWeight`).
+        var drapeWeight: (Double) -> Double
+    }
+
+    /// `trialPixel`: the trial drew the figure 540 wide.
+    fileprivate static func trialPixel(_ canvas: P2) -> Double { canvas.x / 540 }
+
+    fileprivate static func smooth01(_ x: Double) -> Double { smoothstep(0, 1, x) }
+
+    /// `Arm3DSide`.
+    struct Side: Sendable {
+        fileprivate var gestures: [Gesture] = []
+        private var shown: Int?
+        private var oneLook = false
+        private var bustLook = false
+        private var wear: [Double] = []
+        private var cuff: Double?
+        private var hangCuff = 1.0
+        private var rests: Int?
+        private var hangs: Int?
+        private var worn: Int?
+        private var led: Int?
+        private var wanted: String?
+        private var shoulder: Followed?
+        private var foot: [Followed] = []
+        private var sides: [[Followed]] = [[], []]
+        /// What the portrait draws in front of the upper arm, drawn again there.
+        private(set) var front: [Int] = []
+        /// Her drawn arm on this side, and pieces cut out of it.
+        private(set) var bases: [Int]
+        private(set) var pieces: [Int]
+        private var pose: Pose?
+        private var restNear = 1.0
+        private var restWhole = 1.0
+        private var restStayed = 1.0
+        private var unlined = 1.0
+        private var time: Double?
+        private var dt = 0.0
+        private var presence = 1.0
+        private var lastTime: Double?
+        private var aim: Aim?
+        private var aiming = false
+        private var aimTurn = 0.0
+        private var aimLast: Aim?
+        private var transit = Transit()
+        private var turned = false
+        private var leaving: (gesture: Int, time: Double)?
+        private var stance: Stance?
+        private let canvas: P2
+        /// Each gesture layer's own picture: the body its arm leaves bare.
+        private(set) var owns: [(layer: Int, picture: Tex)] = []
+        /// The drawn arm's layer the gesture layers are drawn after.
+        private(set) var host: Int?
+        // (`cloths`: the cloths her layers in front of a standing figure's arm draw over it, cut out to go with it, are
+        // 4e's.)
+
+        private init(canvas: P2, bases: [Int], pieces: [Int]) {
+            self.canvas = canvas
+            self.bases = bases
+            self.pieces = pieces
+        }
+
+        /// `bind`: the side `code` (`L`, `R`) of her figure, if its gesture arms carry a model and at least one binds;
+        /// none raises them flat.
+        static func bind(_ figure: Figure, _ code: String) -> Side? {
+            let layers = figure.layers
+            func on(_ l: RigPlaybackDocument.Layer) -> Bool { l.side == code }
+            let bases = layers.indices.filter { layers[$0].role == "handwear" && on(layers[$0]) }
+            var models: [(layer: Int, model: ArmModel)] = []
+            for i in layers.indices where layers[i].role == "arm-variant" && on(layers[i]) {
+                guard let json = layers[i].armVariant?.value?.model, let model = ArmModel.read(json) else { continue }
+                models.append((i, model))
+            }
+            if models.isEmpty || bases.isEmpty { return nil }
+            let names = Set(bases.map { layers[$0].name })
+            // A standing figure's arm pieces (a charm cut from the sleeve) go with its drawn arm.
+            let figureArm = models.contains { $0.model.restFore != nil }
+            let pieces = figureArm ? layers.indices.filter { i in layers[i].cutFrom.map { names.contains($0) } ?? false } : []
+            var side = Side(canvas: figure.canvas, bases: bases, pieces: pieces)
+            side.bindGestures(figure, models)
+            return side.gestures.isEmpty ? nil : side
+        }
+
+        /// A standing figure's gesture waiting for the one sleeve all of them wear to be baked.
+        private struct Waiting {
+            var lead: Bool
+            var shape: Shape
+            var px: Double
+            var tone: V3
+            var passes: [[BakePass]]
+            var made: (Tex, Tex?, V3) -> Gesture
+        }
+
+        private mutating func bindGestures(_ figure: Figure, _ models: [(layer: Int, model: ArmModel)]) {
+            let layers = figure.layers
+            let canvas = self.canvas
+            let bustPixel = Arm3D.trialPixel(canvas)
+            let still = layers.indices.filter { layers[$0].role != "arm-variant" && (layers[$0].fade ?? "").isEmpty }
+            // (A bust's gestures as wide in the forearm as the one sleeve they all wear.)
+            let fitted: [ArmModel] = models.allSatisfy { $0.model.restFore == nil } ? oneSleeve(models.map(\.model)) : models.map(\.model)
+            let bases = self.bases, pieces = self.pieces
+            let baseAt = bases.max() ?? 0
+            front = layers.indices.filter { i in
+                let r = layers[i].role
+                return r != "arm-variant" && r != "arm-variant-hand" && r != "handwear" && !pieces.contains(i) && r != "back-hair" && figure.ordinary[i]
+                    && (i > baseAt || r.contains("hair"))
+            }
+            func gestureOf(_ i: Int) -> String { layers[i].armVariant?.value?.gesture ?? "" }
+            let one = Arm3D.oneLook(zip(models, fitted).map { (gestureOf($0.0.layer), $0.1) })
+            let standing = one.map { !$0.bust } ?? false
+            let lead = one?.lead
+            let leadModel = lead.map { fitted[$0] }
+            let leadShape = lead.map { Shape.of(fitted[$0], x: layers[models[$0].layer].x, y: layers[models[$0].layer].y) }
+            var onePalm: [P2]?
+            if let shape = leadShape, let model = leadModel {
+                let drawn = Motion(shape, wave: false, out: 0, keepHand: false, hang: nil, away: 0).keyPose(1, shape.rest.s)
+                onePalm = palmAsModelled(drawn.hand, model.palmOutline)
+            }
+            oneLook = standing
+            hangCuff = one.map { $0.look.cuff } ?? 1
+            bustLook = one?.bust ?? false
+            transit.handInTime = standing
+            var waiting: [Waiting] = []
+            for (k, entry) in models.enumerated() {
+                let layer = entry.layer
+                let model = fitted[k]
+                guard let read = figure.pixels(layer) else { continue }
+                let (pixels, pw, ph) = read
+                let l = layers[layer]
+                let gesture = gestureOf(layer)
+                let ownShape = Shape.of(model, x: l.x, y: l.y)
+                var shape = ownShape
+                if let one, standing { shape = inLook(ownShape, one.look) }
+                let laid = ownShape.restFore != nil
+                let px = (standing ? leadModel?.trialPixel : nil) ?? model.trialPixel ?? bustPixel
+                let away: Double = ownShape.rest.s.x < canvas.x / 2 ? -1 : 1
+                let out: Double = ownShape.restFore == nil ? 0 : away
+                var hang: Hang?
+                if let one, one.bust, one.lead != k, let leadShape { hang = Hang.of(leadShape) }
+                let motion = Motion(ownShape, wave: gesture == "wave", out: out, keepHand: one != nil, hang: hang, away: away)
+                let hanging = motion.keyPose(0, shape.rest.s)
+                let raised = motion.keyPose(1, shape.rest.s)
+                let hangWrist = wristMesh(shape, hanging, rest: 1)
+                let palm = standing ? onePalm : palmAsModelled(raised.hand, model.palmOutline)
+                let hangHand = shape.restHand != nil ? handMesh(shape, hanging, palm: palm, drawn: nil) : nil
+                var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
+                // (With room for a short sleeve's shoulder piece, should it prove to wear one.)
+                var roomy = shape
+                if shape.restFore != nil && shape.shortSleeve != nil { roomy.worn = true }
+                let hangSleeve = sleeveMesh(roomy, hanging, rest: 1, px: px, near: nil)
+                for pos in [hangSleeve.pos, hangWrist.pos] + (hangHand.map { [$0.pos] } ?? []) {
+                    for i in stride(from: 0, to: pos.count, by: 3) {
+                        x0 = fmin(x0, pos[i]); x1 = fmax(x1, pos[i])
+                        y0 = fmin(y0, pos[i + 1]); y1 = fmax(y1, pos[i + 1])
+                    }
+                }
+                let pad = 8 * px
+                let rx = fmax((x0 - pad).rounded(.down), 0)
+                let ry = fmax((y0 - pad).rounded(.down), 0)
+                let rw = fmax(fmin((x1 + pad).rounded(.up), canvas.x) - rx, 1)
+                let rh = fmax(fmin((y1 + pad).rounded(.up), canvas.y) - ry, 1)
+                let rect = Rect(x: rx, y: ry, w: rw, h: rh)
+                let whole = figure.compose(still, rect, size: nil, blur: 0)
+                var armOnly = figure.compose(bases + pieces, rect, size: nil, blur: 0)
+                let aw = armOnly.width, ah = armOnly.height
+                // The portrait's arm as it hangs, below the elbow only, come in across it.
+                var restPixels = armOnly.pixels
+                let elbowY = hanging.e.y - rect.y
+                let across = 0.2 * shape.upper
+                for y in 0..<ah {
+                    let k = smoothstep(elbowY - across, elbowY, (Double(y) + 0.5) * rect.h / Double(ah))
+                    for x in 0..<aw {
+                        let i = (y * aw + x) * 4 + 3
+                        restPixels[i] = clampU8(Double(restPixels[i]) * k)
+                    }
+                }
+                let restArm = Tex(pixels: restPixels, width: aw, height: ah, mip: true)
+                let hasCap = shape.restFore != nil
+                var cap = hasCap ? figure.compose(bases, rect, size: nil, blur: 0).pixels : []
+                let capDrawn = cap
+                let wholePixels = whole.pixels
+                for i in stride(from: 0, to: wholePixels.count, by: 4) {
+                    let drawn = armOnly.pixels[i + 3] >= 128
+                    if hasCap {
+                        var off = 0
+                        for c in 0..<3 { off += abs(Int(wholePixels[i + c]) - Int(cap[i + c])) }
+                        cap[i + 3] = cap[i + 3] >= 128 && off < 48 ? 255 : 0
+                        if cap[i + 3] == 0 { for c in 0..<3 { cap[i + c] = wholePixels[i + c] } }
+                    }
+                    if !standing || !drawn { for c in 0..<3 { armOnly.pixels[i + c] = wholePixels[i + c] } }
+                    armOnly.pixels[i + 3] = drawn ? 255 : 0
+                }
+                if hasCap {
+                    let k = Double(aw) / rect.w
+                    let bare = standing && shoulderIsBare(cap, aw, ah, (hanging.s.x - rect.x) * k, (hanging.s.y - rect.y) * k, capReach(shape) * k)
+                    if !bare { cap = [UInt8](repeating: 0, count: cap.count) }
+                    // Something worn there over a short sleeve: the arm layer's own drawing of it all.
+                    if !bare, standing, shape.shortSleeve != nil {
+                        shape.worn = true
+                        let length = hypot(hanging.e.x - hanging.s.x, hanging.e.y - hanging.s.y)
+                        let hungL = length == 0 ? 1 : length
+                        let hx = (hanging.e.x - hanging.s.x) / hungL, hy = (hanging.e.y - hanging.s.y) / hungL
+                        for i in stride(from: 0, to: capDrawn.count, by: 4) {
+                            let at = i / 4
+                            let alongX = ((Double(at % aw) + 0.5) / k + rect.x - hanging.s.x) * hx
+                            let alongY = ((Double(at / aw) + 0.5) / k + rect.y - hanging.s.y) * hy
+                            let down = alongX + alongY
+                            var off = 0
+                            for c in 0..<3 { off += abs(Int(wholePixels[i + c]) - Int(capDrawn[i + c])) }
+                            if capDrawn[i + 3] >= 128 && (off < 48 || down > 0.2 * shape.upper) {
+                                for c in 0..<3 { cap[i + c] = capDrawn[i + c] }
+                                cap[i + 3] = 255
+                            } else {
+                                for c in 0..<3 { cap[i + c] = wholePixels[i + c] }
+                                cap[i + 3] = 0
+                            }
+                        }
+                        keepWhole(&cap, aw, ah, 0.02)
+                    }
+                }
+                let src = figure.source(layer)
+                let layerRect = Rect(x: src.x, y: src.y, w: src.w, h: src.h)
+                func atLayer(_ from: [Int], _ blur: Double) -> [UInt8] {
+                    figure.compose(from, layerRect, size: (Double(pw), Double(ph)), blur: blur).pixels
+                }
+                let portraitHere = atLayer(still, 0)
+                let scale = Double(pw) / src.w
+                let portrait = PortraitOn(whole: portraitHere, arm: atLayer(bases, 0), near: atLayer(bases, 4 * px * scale))
+                let parted = split(pixels, pw, ph, model, scale, portrait, portraitOnly: standing)
+                let toLayer = { (x: Double, y: Double) -> P2 in P2((x - src.x) / src.w * Double(pw), (y - src.y) / src.h * Double(ph)) }
+                func share(_ r: Rect) -> SIMD4<Double> { SIMD4(r.x / canvas.x, r.y / canvas.y, r.w / canvas.x, r.h / canvas.y) }
+                let layerShare = share(layerRect)
+                let armMask = Tex(pixels: armOnly.pixels, width: aw, height: ah, mip: true)
+                let capTex = hasCap ? Tex(pixels: cap, width: aw, height: ah, mip: true) : nil
+                // A bust's lifted upper sleeve is the gesture's drawing only where that shows it.
+                let over = forearmOver(shape.radius, raised)
+                let rectShare = share(rect)
+                let armPixels = armOnly.pixels
+                let keyPixels = parted.arm
+                let restEnd = shape.restEnd
+                func passes(_ upTo: Double, _ apart: Bool) -> [BakePass] {
+                    let portraitSource = BakeSource(pixels: standing ? armPixels : wholePixels, width: aw, height: ah)
+                    let arm = BakeSource(pixels: armPixels, width: aw, height: ah)
+                    let key = BakeSource(pixels: keyPixels, width: pw, height: ph)
+                    var list = [
+                        BakePass(src: portraitSource, rect: rectShare, pose: hanging, rest: 1, minFace: -0.05, maskFrom: standing ? 0 : 2,
+                                 vmax: fmin(restEnd, upTo), over: nil, inset: 0),
+                        BakePass(src: arm, rect: rectShare, pose: hanging, rest: 1, minFace: -0.05, maskFrom: 0, vmax: upTo, over: nil, inset: 0),
+                        BakePass(src: key, rect: layerShare, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2, over: apart ? over : nil, inset: 0),
+                    ]
+                    if apart {
+                        let whole = BakeSource(pixels: wholePixels, width: aw, height: ah)
+                        list.append(BakePass(src: whole, rect: rectShare, pose: hanging, rest: 1, minFace: -0.05, maskFrom: 2, vmax: restEnd, over: nil, inset: 0))
+                        list.append(BakePass(src: key, rect: layerShare, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2, over: nil, inset: 0))
+                    }
+                    return list
+                }
+                // A wave's forearm swings off the drawing; the others' is held where drawn.
+                let alone = laid ? upperArmAlone(pixels, portraitHere, atLayer(front, 0), pw, ph, model, scale, parted.portraitArm, still: gesture != "wave") : nil
+                func piece(_ of: [UInt8]?) -> Tex? { of.map { Tex(pixels: $0, width: pw, height: ph, mip: true) } }
+                let held = piece(alone?.over)
+                let heldBeside = piece(alone?.beside)
+                let heldFore = piece(alone.flatMap { $0.fore })
+                let heldForeFront = piece(alone.flatMap { $0.foreFront })
+                let r = model.radius
+                let half = r.count >> 1
+                var ground: (pixels: [UInt8], rect: Rect)? = nil
+                if let g = model.ground {
+                    let moved = g.map { ring in ring.map { P2($0.x + src.x, $0.y + src.y) } }
+                    let reach = 1.25 * r[...half].reduce(-Double.infinity, fmax)
+                    let foreReach = 1.1 * r[half...].reduce(0, +) / Double(r.count - half)
+                    let raisedAt = shape.raised
+                    ground = groundClip(moved, s: P2(raisedAt.s.x, raisedAt.s.y), e: P2(raisedAt.e.x, raisedAt.e.y), w: P2(raisedAt.w.x, raisedAt.w.y),
+                                        reach: reach, foreReach: foreReach, portraitOn: { figure.compose(still, $0, size: nil, blur: 3).pixels })
+                }
+                let groundCut = ground.map { (tex: Tex(pixels: $0.pixels, width: asIndex($0.rect.w), height: asIndex($0.rect.h), mip: false),
+                                               rect: SIMD4($0.rect.x, $0.rect.y, $0.rect.w, $0.rect.h)) }
+                let hangMesh = sleeveMesh(shape, hanging, rest: 1, px: px, near: nil)
+                var hangPic: [Float] = []
+                hangPic.reserveCapacity(hangMesh.pos.count / 3 * 2)
+                for i in stride(from: 0, to: hangMesh.pos.count, by: 3) {
+                    hangPic.append(Float(hangMesh.pos[i] / canvas.x))
+                    hangPic.append(Float(hangMesh.pos[i + 1] / canvas.y))
+                }
+                let dx = raised.hand[0].x - shape.hand[0].x, dy = raised.hand[0].y - shape.hand[0].y
+                let onLayer = { (x: Double, y: Double) -> P2 in
+                    let at = toLayer(x - dx, y - dy)
+                    return P2(at.x / Double(pw), at.y / Double(ph))
+                }
+                let (handPic, handWt) = project(handMesh(shape, raised, palm: palm, drawn: nil), onLayer)
+                let (wristPic, wristWt) = project(wristMesh(shape, raised, rest: 0), onLayer)
+                let onMask = { (x: Double, y: Double) -> P2 in P2((x - rect.x) / rect.w, (y - rect.y) / rect.h) }
+                let (wristHangPic, wristHangWt) = project(hangWrist, onMask)
+                let handHang = hangHand.map { project($0, onMask) }
+                let tone = wristTone(parted.hand, pw, ph, shape, toLayer)
+                let inkOf = laid ? armInk : ink(parted.arm, pw, ph)
+                let (full, fullMap) = wholeHand(figure, layer)
+                let restPoints = armPoints(hanging)
+                let touch = Arm3D.touchOf(figure, shape)
+                let handTex = Tex(pixels: parted.hand, width: pw, height: ph, mip: true)
+                let drawnTex = Tex(pixels: pixels, width: pw, height: ph, mip: true)
+                let drawnHand = raised.hand
+                let ownWear = Wear(radius: shape.radius, restEnd: shape.restEnd, ink: inkOf)
+                let cuff = shape.cuff
+                let shapeForBound = shape
+                let drawnPic = SIMD4(dx + src.x, dy + src.y, 1 / src.w, 1 / src.h)
+                let restRect = SIMD4(rect.x, rect.y, rect.w, rect.h)
+                let made = { (sleeve: Tex, lifted: Tex?, wristTone: V3, elbow: Tex?) -> Gesture in
+                    let parts = Bound.Parts(
+                        shape: shapeForBound, px: px, sleeve: sleeve, lifted: lifted, hand: handTex, drawn: drawnTex, full: full, fullMap: fullMap,
+                        drawnPic: drawnPic, armMask: armMask, cap: capTex, maskRect: rectShare, handPic: handPic, handWt: handWt,
+                        wristPic: wristPic, wristWt: wristWt, wristHangPic: wristHangPic, wristHangWt: wristHangWt, handHang: handHang,
+                        hangPic: hangPic, palm: palm, wristTone: wristTone, ink: laid ? nil : inkOf, elbow: elbow, drawnHand: drawnHand,
+                        held: held, heldBeside: heldBeside, heldFore: heldFore, heldForeFront: heldForeFront, groundClip: groundCut,
+                        restArm: (restArm, restRect, restPoints))
+                    return Gesture(layer: layer, src: SIMD4(src.x, src.y, src.w, src.h), gesture: gesture, bound: Bound(parts), motion: motion,
+                                   touch: touch, order: layer, near: 0, exact: 0, cuff: cuff, own: ownWear)
+                }
+                if standing {
+                    let lifted = shape.restBand.map { passes($0.x, false) } ?? []
+                    waiting.append(Waiting(lead: lead == k, shape: shape, px: px, tone: tone, passes: [passes(2, false), lifted],
+                                           made: { made($0, $1, $2, nil) }))
+                } else {
+                    // Lifted, the portrait's sleeve stops short of a band the gestures draw at the wrist.
+                    if !laid && shape.restBand == nil { shape.restBand = P2(bustLifted.0, bustLifted.1) }
+                    let view = canvas
+                    let bakeShape = shape
+                    func baked(_ list: [BakePass], _ elbow: Bool) -> Baked { bake(bakeShape, px: px, view: view, passes: list, elbow: elbow) }
+                    let sleeve = baked(passes(2, false), false)
+                    let lifted = bakeShape.restBand.map { baked(passes($0.x, !laid), false) }
+                    var elbow: Tex?
+                    if !laid {
+                        let key = BakeSource(pixels: keyPixels, width: pw, height: ph)
+                        let list = [BakePass(src: key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: 6 * px)]
+                        let b = baked(list, true)
+                        if Double(b.written) >= 0.005 * Double(elbowSize * elbowSize) { elbow = Tex(pixels: b.pixels, width: b.width, height: b.height, mip: true) }
+                    }
+                    // (A bust's rest band, set just now, is the bound's too.)
+                    var g = made(Tex.sleeve(sleeve.pixels, sleeve.width, sleeve.height), lifted.map { Tex.sleeve($0.pixels, $0.width, $0.height) }, tone, elbow)
+                    var parts = g.bound.parts
+                    parts.shape.restBand = bakeShape.restBand
+                    g.bound = Bound(parts)
+                    gestures.append(g)
+                }
+                owns.append((layer, Tex.body(parted.body, pw, ph)))
+            }
+            // A standing figure's gestures wear the one sleeve, baked from all their pictures.
+            if let led = waiting.firstIndex(where: { $0.lead }) ?? (waiting.isEmpty ? nil : 0) {
+                let view = canvas
+                let others = waiting.indices.filter { $0 != led }.compactMap { waiting[$0].passes[0].count > 2 ? waiting[$0].passes[0][2] : nil }
+                let othersLifted = waiting.indices.filter { $0 != led }.compactMap { waiting[$0].passes[1].count > 2 ? waiting[$0].passes[1][2] : nil }
+                let w = waiting[led]
+                func bakeWith(_ own: [BakePass], _ others: [BakePass]) -> Baked { bake(w.shape, px: w.px, view: view, passes: own + others, elbow: false) }
+                let sleeveBaked = bakeWith(w.passes[0], others)
+                let liftedBaked = w.shape.restBand.map { _ in bakeWith(w.passes[1], othersLifted) }
+                let sleeve = Tex.sleeve(sleeveBaked.pixels, sleeveBaked.width, sleeveBaked.height)
+                let lifted = liftedBaked.map { Tex.sleeve($0.pixels, $0.width, $0.height) }
+                let tone = w.tone
+                for w in waiting { gestures.append(w.made(sleeve, lifted, tone)) }
+                gestures.sort { $0.layer < $1.layer }
+            }
+            guard let first = gestures.first?.bound.shape else { return }
+            host = bases.max()
+            // (A standing figure of one look: what of her layers in front lies on the hanging arm is cut out of it as a
+            // cloth, to go with the arm: 4e.)
+            shoulder = Arm3D.nearest(figure, first.rest.s.x, first.rest.s.y) { i in
+                let r = layers[i].role
+                return r != "arm-variant" && r != "arm-variant-hand" && r != "handwear" && !r.contains("hair")
+            }
+            // The picture's foot: the layers' lowest points as they rest, followed.
+            let drawnLayers = layers.indices.filter { layers[$0].role != "arm-variant-hand" }
+            var footY = -Double.infinity
+            for i in drawnLayers { for p in figure.rest[i] { footY = fmax(footY, Double(p.y)) } }
+            for i in drawnLayers {
+                for (v, p) in figure.rest[i].enumerated() where Double(p.y) >= footY - 0.5 { foot.append(Followed(layer: i, vertex: v)) }
+            }
+            // Its sides likewise where the picture's edge cuts it; a standing figure is never cut so.
+            let standingFigure = gestures.contains { $0.bound.shape.restFore != nil }
+            if !standingFigure {
+                sides = cutSides(figure.rest, canvas.y).map { side in side.map { Followed(layer: $0.layer, vertex: $0.vertex) } }
+            }
+            // One of one look hangs in a gesture's hand from the first frame.
+            var hangs: Int?
+            if oneLook {
+                for name in ["chest", "chin", "wave", "point"] {
+                    if let at = gestures.firstIndex(where: { $0.gesture == name }) { hangs = at; break }
+                }
+            }
+            self.hangs = hangs
+            if let h = hangs {
+                let hand = gestures[h].motion.hangHand
+                for i in gestures.indices { gestures[i].motion.hangIn(hand) }
+            }
+            shown = hangs ?? (gestures.isEmpty ? nil : 0)
+            worn = shown
+            let leadLayer = lead.map { models[$0].layer }
+            let leadAt = leadLayer.flatMap { l in gestures.firstIndex { $0.layer == l } }
+            led = standing ? leadAt : nil
+            rests = bustLook ? leadAt : nil
+        }
+
+        /// `wholeHand`: the gesture's whole drawn hand (its own layer, never shown) and where it lies on the gesture's
+        /// layer.
+        private func wholeHand(_ figure: Figure, _ gesture: Int) -> (Tex?, SIMD4<Double>) {
+            let g = figure.layers[gesture]
+            let prefix = "arm-variant-"
+            let name = "arm-variant-hand-" + (g.name.hasPrefix(prefix) ? String(g.name.dropFirst(prefix.count)) : g.name)
+            guard let own = figure.layers.firstIndex(where: { $0.role == "arm-variant-hand" && $0.name == name }),
+                  let read = figure.pixels(own) else { return (nil, SIMD4(0, 0, 1, 1)) }
+            let o = figure.layers[own]
+            let map = SIMD4((g.x - o.x) / o.w, (g.y - o.y) / o.h, g.w / o.w, g.h / o.h)
+            return (Tex(pixels: read.pixels, width: read.width, height: read.height, mip: true), map)
+        }
+
+        /// Its gestures, by name.
+        func gestureNames() -> [String] { gestures.map(\.gesture) }
+
+        /// `request`: raise `gesture`, or put the arm down with none.
+        mutating func request(_ gesture: String?) {
+            wanted = gesture.flatMap { g in gestures.contains { $0.gesture == g } ? g : nil }
+        }
+
+        /// `aimAt`: put the hand where `aim` says; none lets it follow the gestures asked for again.
+        mutating func aimAt(_ aim: Aim?) {
+            let sound = aim.map { [$0.out, $0.up, $0.forward, $0.swivel].allSatisfy(\.isFinite) } ?? false
+            self.aim = sound && !gestures.isEmpty ? aim : nil
+        }
+
+        private func aimLeapt(_ aim: Aim) -> Bool {
+            guard let last = aimLast else { return false }
+            if last == aim { return false }
+            return hypot3(aim.out - last.out, aim.up - last.up, aim.forward - last.forward) > 0.06 || abs(aim.swivel - last.swivel) > 0.15
+        }
+
+        /// `aimOf`: the aim that holds the arm as `gesture` is drawn.
+        func aimOf(_ gesture: String) -> Aim? {
+            guard let g = gestures.first(where: { $0.gesture == gesture }) else { return nil }
+            var aim = drawnAim(g)
+            aim.hand = gesture
+            return aim
+        }
+
+        private func drawnAim(_ g: Gesture) -> Aim {
+            let d = g.bound.shape
+            let drawn = g.motion.keyPose(1, .zero)
+            return Arm3D.aimOf(norm(drawn.e), norm(sub(drawn.w, drawn.e)), side: out(d), upper: d.upper, fore: d.fore)
+        }
+
+        private func out(_ d: Shape) -> Double { d.rest.s.x < canvas.x / 2 ? -1 : 1 }
+
+        private func aimLook(_ aim: Aim, _ shown: Int) -> Int {
+            if let named = aim.hand.flatMap({ h in gestures.firstIndex { $0.gesture == h } }) { return named }
+            if aiming { return shown }
+            var best = shown
+            var nearest = Double.infinity
+            for (i, g) in gestures.enumerated() {
+                let at = drawnAim(g)
+                let off = hypot3(at.out - aim.out, at.up - aim.up, at.forward - aim.forward)
+                if off < nearest {
+                    nearest = off
+                    best = i
+                }
+            }
+            return best
+        }
+
+        private mutating func aimed(_ aim: Aim, _ g: Int) -> Stance {
+            let d = gestures[g].bound.shape
+            let (du, df) = aimBones(aim, side: out(d), upper: d.upper, fore: d.fore)
+            let drawn = gestures[g].motion.keyPose(1, .zero)
+            let depth = (du.z * d.upper + df.z * d.fore - drawn.w.z) / (d.upper + d.fore)
+            let from = drawn.hand.map { sub($0, drawn.w) }
+            let along = norm(sub(drawn.w, drawn.e))
+            if oneLook {
+                return Stance(du: du, df: df, upper: d.upper, fore: d.fore, hand: carryHand(from, drawn: along, df: df, depth: depth), handRest: 0, hanging: 0)
+            }
+            let (hand, turned) = aimHand(from, drawn: along, df: df, depth: depth, turned: aimTurn)
+            aimTurn = turned
+            return Stance(du: du, df: df, upper: d.upper, fore: d.fore, hand: hand, handRest: 0, hanging: 0)
+        }
+
+        /// `raised`: what it shows or is raising now.
+        func raised() -> String? {
+            guard let shown else { return nil }
+            let g = gestures[shown]
+            return g.motion.wanted ? g.gesture : nil
+        }
+
+        private mutating func turnTo(_ to: Int?) {
+            guard let from = shown else { return }
+            let next = to ?? from
+            if next != from {
+                leaving = (from, 0)
+                gestures[from].motion.snap(false)
+                shown = next
+            }
+            if !aiming && aim != nil { aimTurn = 0 }
+            aiming = aim != nil
+            gestures[next].motion.snap(to != nil)
+            turned = true
+        }
+
+        /// `applyOpacity`: steps the arm to `time` and writes the layers' opacities (`set`, by layer): the gesture's
+        /// body patch shown, her drawn arm hidden while the model is.
+        mutating func applyOpacity(_ time: Double, _ set: (Int, Double) -> Void) {
+            guard let shown else { return }
+            dt = self.time.map { clamp(time - $0, 0, 0.1) } ?? 0
+            self.time = time
+            let handover = gestures[shown].bound.shape.restFore != nil && !oneLook
+            let up = !handover || presence >= 1
+            let want = wanted.flatMap { w in gestures.firstIndex { $0.gesture == w } }
+            if let aim {
+                let look = aimLook(aim, shown)
+                if up && (!aiming || look != shown) {
+                    turnTo(look)
+                } else if aiming && aimLeapt(aim) {
+                    turned = true
+                }
+                if aiming { aimLast = aim }
+            } else if aiming || want.map({ $0 != shown && !(gestures[shown].motion.resting && transit.idle) }) ?? false {
+                turnTo(want)
+            }
+            let now = self.shown ?? shown
+            if !aiming { gestures[now].motion.wanted = gestures[now].gesture == wanted }
+            if !gestures[now].motion.wanted && wanted != nil && gestures[now].motion.resting && transit.idle {
+                self.shown = want ?? now
+            } else if let rests, aim == nil, wanted == nil, now != rests, gestures[now].motion.resting, transit.idle {
+                self.shown = rests
+            }
+            show(time, handover, set)
+        }
+
+        private mutating func show(_ time: Double, _ handover: Bool, _ set: (Int, Double) -> Void) {
+            guard let now = shown else { return }
+            let dt = lastTime.map { clamp(time - $0, 0, 1.0 / 30) } ?? 0
+            if handover {
+                let g = gestures[now]
+                let active = wanted != nil || aim != nil || turned || !g.motion.resting || !transit.idle
+                if lastTime == nil {
+                    presence = active ? 1 : 0
+                } else {
+                    presence = clamp(presence + (active ? 1 : -1) * dt / handoverTime, 0, 1)
+                }
+                // It sets off once wholly in.
+                if presence < 1 && !aiming { gestures[now].motion.wanted = false }
+            }
+            lastTime = time
+            gestures[now].motion.step(time)
+            if let was = leaving {
+                let on = was.time + dt
+                leaving = on >= switchTime || was.gesture == now ? nil : (was.gesture, on)
+            }
+            let own = !handover || presence >= 1
+            for (i, g) in gestures.enumerated() { set(g.layer, i == now && own ? 1 : 0) }
+            // Coming in or going, her drawn arm stays whole under it.
+            if !own { return }
+            if oneLook, let led {
+                for (i, g) in gestures.enumerated() { set(g.layer, i == led ? 1 : 0) }
+            } else if let left = leaving?.gesture {
+                let over = gestures[now].order > gestures[left].order
+                let share = switched()
+                set(gestures[left].layer, over ? 1 : 1 - share)
+                set(gestures[now].layer, over ? share : 1)
+            }
+            for b in bases + pieces { set(b, 0) }
+        }
+
+        private func switched() -> Double { leaving.map { smooth01($0.time / switchTime) } ?? 1 }
+
+        /// `applyLift`: this frame's pose once her layers are carried (`positions` by layer, against `rest`): hung from
+        /// the shoulder as her body carries it, swung as the drawn arm it stands for would be (`swing`), carried by her
+        /// chest (`chest`: its turn and her lean's scale there) and put on her body (`onBody`).
+        mutating func applyLift(positions: [[SIMD2<Float>]?], rest: [[SIMD2<Float>]], swing: Swing?, chest: (turn: Double, near: Double)?,
+                                onBody: (V3) -> V3) {
+            guard let gi = shown else { return }
+            // (A layer not drawn, or a vertex past its mesh, has not moved.)
+            func moved(_ f: Followed) -> P2 {
+                guard f.layer < positions.count, f.layer < rest.count, let now = positions[f.layer], f.vertex < now.count, f.vertex < rest[f.layer].count else { return .zero }
+                let p = now[f.vertex], r = rest[f.layer][f.vertex]
+                return P2(Double(p.x - r.x), Double(p.y - r.y))
+            }
+            let m = shoulder.map(moved) ?? .zero
+            let mx = m.x, my = m.y
+            let shift = chest != nil ? P2.zero : m
+            let a = gestures[gi].bound.shape.rest.s
+            let anchor = V3(a.x + shift.x, a.y + shift.y, a.z)
+            let asked = gestures[gi].motion.pose(anchor)
+            let wanted: Stance
+            if aiming, let aim {
+                wanted = aimed(aim, gi)
+            } else {
+                let motion = gestures[gi].motion
+                wanted = Stance(du: norm(sub(asked.e, asked.s)), df: norm(sub(asked.w, asked.e)), upper: motion.upper,
+                                fore: hypot3(asked.w.x - asked.e.x, asked.w.y - asked.e.y, asked.w.z - asked.e.z), hand: asked.hand.map { sub($0, asked.w) },
+                                handRest: motion.handRest(), hanging: motion.hanging())
+            }
+            if turned { transit.retarget(wanted) }
+            turned = false
+            let stance = transit.pose(wanted, fmin(dt, 1.0 / 30))
+            self.stance = stance
+            if bustLook {
+                wear = wear.count == gestures.count ? turnWear(wear, to: gi, step: dt / wearTime) : gestures.indices.map { $0 == gi ? 1 : 0 }
+                let to = hangCuff + (gestures[gi].cuff - hangCuff) * (1 - stance.hanging)
+                cuff = cuff.map { $0 + (to - $0) * fmin(dt / cuffTime, 1) } ?? to
+            }
+            var pose = asked
+            if stance != wanted || aiming {
+                let e = add(anchor, mul(stance.du, stance.upper))
+                let w = add(e, mul(stance.df, stance.fore))
+                pose = Pose(s: anchor, e: e, w: w, hand: stance.hand.map { add(w, $0) })
+            }
+            let hang = gestures[gi].motion.keyPose(0, anchor)
+            let fore = gestures[gi].bound.shape.fore
+            restNear = 1 - smoothstep(0.03 * fore, 0.25 * fore, hypot3(pose.w.x - hang.w.x, pose.w.y - hang.w.y, pose.w.z - hang.w.z))
+            unlined = lineHeldOff(unlined, restNear, dt)
+            let upper = gestures[gi].bound.shape.upper
+            if oneLook {
+                let elbowOff = hypot3(pose.e.x - hang.e.x, pose.e.y - hang.e.y, pose.e.z - hang.e.z)
+                restWhole = restNear * (1 - smoothstep(0.03 * upper, 0.25 * upper, elbowOff))
+            } else {
+                restWhole = restNear
+            }
+            restStayed = oneLook && restWhole < 0.85 ? 0 : fmin(restStayed + dt / stayedTime, 1)
+            // Held as drawn: its elbow where the gesture has it, its hand near.
+            var nearOf: [Int] = []
+            if !oneLook {
+                nearOf.append(gi)
+                if let l = leaving?.gesture { nearOf.append(l) }
+                if bustLook, let w = worn { nearOf.append(w) }
+                nearOf = Array(Set(nearOf)).sorted()
+            }
+            for it in nearOf {
+                let g = gestures[it]
+                let drawn = g.motion.restPose(anchor)
+                let upper = g.bound.shape.upper, reach = g.bound.shape.fore
+                let offW = hypot3(pose.w.x - drawn.w.x, pose.w.y - drawn.w.y, pose.w.z - drawn.w.z)
+                let offE = hypot3(pose.e.x - drawn.e.x, pose.e.y - drawn.e.y, pose.e.z - drawn.e.z)
+                let near = (1 - smoothstep(0.01 * upper, 0.05 * upper, offE)) * (1 - smoothstep(0.35 * reach, 0.6 * reach, offW))
+                gestures[it].near = near
+                gestures[it].exact = near * (1 - smoothstep(0.06 * reach, 0.2 * reach, offW))
+            }
+            // The arm takes the hand's picture of the gesture it has turned to once its hand is no longer the last
+            // one's; near hanging, the one it hangs in.
+            var wears = gi
+            if oneLook, !aiming, let h = hangs, gestures[gi].motion.handTurned() < 0.5 { wears = h }
+            switch worn {
+            case .some where !(oneLook || bustLook) || transit.idle:
+                worn = wears
+            case .none:
+                worn = wears
+            case .some where wears != gi:
+                if transit.left() < 0.5 { worn = wears }
+            case .some(let was):
+                let w = gestures[was]
+                let hand = pose.hand
+                if was != gi && takesPicture(near: w.near, off: { handExactness(w.bound.drawnHand, hand, px: w.bound.px, full: 2, none: 12) },
+                                             drawn: gestures[gi].bound.drawnHand, hand: hand) {
+                    worn = gi
+                }
+            }
+            if let s = swing, s.scale * stance.hanging > 0 {
+                let k = s.scale * stance.hanging
+                let arm = s.angles[0] * k
+                pose = swung(pose, arm: arm, forearm: s.elbow ? s.angles[2] * k : 0, hand: s.wrist ? s.angles[3] * k : 0)
+                let drape = s.drape ? s.angles[1] * k - arm : 0
+                if drape != 0 {
+                    let r = gestures[gi].bound.shape.rest
+                    pose = draped(pose, atElbow: drape * s.drapeWeight(r.e.y), atWrist: drape * s.drapeWeight(r.w.y))
+                }
+            }
+            if let touch = gestures[gi].touch {
+                let g = gestures[gi]
+                let held = aiming ? 0 : clamp((g.motion.progress - 0.85) / 0.15, 0, 1) * (1 - transit.left())
+                let f = moved(touch)
+                let tx = (f.x - mx) * held, ty = (f.y - my) * held
+                func m(_ q: V3, _ f: Double) -> V3 { V3(q.x + tx * f, q.y + ty * f, q.z) }
+                pose = Pose(s: pose.s, e: m(pose.e, 0.5), w: m(pose.w, 1), hand: pose.hand.map { m($0, 1) })
+            }
+            if let chest {
+                let c = cos(chest.turn) * chest.near, sn = sin(chest.turn) * chest.near
+                func carried(_ q: V3) -> V3 {
+                    let x = q.x - a.x, y = q.y - a.y
+                    return V3(a.x + mx + x * c - y * sn, a.y + my + x * sn + y * c, q.z)
+                }
+                pose = Pose(s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried))
+            }
+            // (Here, before the body's lean, each cloth lifted off her layers steps with the arm: 4e.)
+            pose = Pose(s: onBody(pose.s), e: onBody(pose.e), w: onBody(pose.w), hand: pose.hand.map(onBody))
+            self.pose = pose
+        }
+
+        /// `frame`: this frame's arm, for the renderer; none before the first lift.
+        mutating func frame(_ at: Placed) -> (Bound, Frame)? {
+            if oneLook || bustLook {
+                guard let worn else { return nil }
+                return frameOf(worn, presence, at)
+            }
+            guard let shown else { return nil }
+            return frameOf(shown, presence * switched(), at)
+        }
+
+        /// `leavingFrame`: the arm in the picture of the gesture it just turned from.
+        mutating func leavingFrame(_ at: Placed) -> (Bound, Frame)? {
+            guard let g = leaving?.gesture, !oneLook, !bustLook else { return nil }
+            return frameOf(g, presence, at)
+        }
+
+        private mutating func frameOf(_ gi: Int, _ presence: Double, _ placed: Placed) -> (Bound, Frame)? {
+            guard let stance, let pose else { return nil }
+            if presence <= 0 { return nil }
+            var also: [(bound: Bound, much: Double)]?
+            if bustLook {
+                let lead = rests
+                let hung = lead != nil ? smoothstep(0.55, 0.995, stance.hanging) : 0
+                let wears = gestures.map(\.own)
+                let wear = mixedWear(wears, shares: self.wear, of: shown ?? gi, lead: lead ?? Int.max, hung: hung)
+                var parts = gestures[gi].bound.parts
+                if let c = cuff { parts.shape.cuff = c }
+                parts.shape.radius = wear.radius
+                parts.shape.restEnd = wear.restEnd
+                parts.ink = wear.ink
+                gestures[gi].bound = Bound(parts)
+                let (other, led) = wearDrawn(self.wear, drawn: gi, lead: lead, hung: hung)
+                let first = other.map { (bound: gestures[$0.of].bound, much: $0.much) } ?? (bound: gestures[gi].bound, much: 0)
+                let second = (bound: gestures[lead ?? gi].bound, much: led)
+                if first.much > 0 || second.much > 0 { also = [first, second] }
+            }
+            func at(_ f: Followed) -> P2? {
+                guard f.layer < placed.positions.count, let now = placed.positions[f.layer], f.vertex < now.count else { return nil }
+                return P2(Double(now[f.vertex].x), Double(now[f.vertex].y))
+            }
+            let found = foot.compactMap(at)
+            let pts = stableTotalOrder(found.map(\.x)).map { found[$0] }
+            let footNow = pts.count <= 16 ? pts : (0..<16).map { k in pts[asIndex(jsRound(Double(k) * Double(pts.count - 1) / 15))] }
+            func side(_ on: [Followed], _ sign: Double) -> Double {
+                on.isEmpty ? sign * .infinity : sign * on.compactMap(at).map { sign * $0.x }.reduce(-Double.infinity, fmax)
+            }
+            let sides = P2(side(self.sides[0], -1), side(self.sides[1], 1))
+            let g = gestures[gi]
+            let to = restWhole > 0.85 && !oneLook ? affineFit(g.bound.restArm.points, armPoints(pose)) : nil
+            let r = g.bound.restArm.rect
+            let x = r[0], y = r[1], w = r[2], h = r[3]
+            let rest = to.map { to -> (corners: [Double], much: Double) in
+                var corners: [Double] = []
+                for c in [P2(x, y), P2(x + w, y), P2(x + w, y + h), P2(x, y + h)] {
+                    corners.append(to[0] * c.x + to[1] * c.y + to[2])
+                    corners.append(to[3] * c.x + to[4] * c.y + to[5])
+                }
+                return (corners, smoothstep(0.85, 1, restWhole) * (oneLook ? smoothstep(0.55, 1, restStayed) : 1))
+            }
+            let handRest = oneLook ? smoothstep(0.3, 0.7, stance.handRest) : stance.handRest
+            let held = heldMesh(gi, placed)
+            let bound = gestures[gi].bound
+            let switching = Arm3D.switching(transit, aiming: aiming)
+            return (bound, Frame(pose: pose, presence: presence, handRest: handRest, hanging: stance.hanging, restNear: restNear, unlined: unlined,
+                                 view: canvas, foot: footNow, sides: sides, held: held, rest: rest, also: also, switching: switching))
+        }
+
+        /// `heldMesh`: the gesture layer's mesh where it is drawn this frame, put on her body.
+        private func heldMesh(_ gi: Int, _ at: Placed) -> Held? {
+            let g = gestures[gi]
+            if g.near <= 0.004 { return nil }
+            guard g.layer < at.positions.count, let now = at.positions[g.layer] else { return nil }
+            let rest = at.rest[g.layer]
+            let n = rest.count
+            // (Fewer vertices drawn than it rests with: not its mesh.)
+            guard now.count >= n else { return nil }
+            var pos = [Float](repeating: 0, count: n * 2), uv = [Float](repeating: 0, count: n * 2)
+            let src = g.src
+            for i in 0..<n {
+                let p = now[i]
+                let q = at.onBody(V3(Double(p.x), Double(p.y), 0))
+                pos[i * 2] = Float(q.x)
+                pos[i * 2 + 1] = Float(q.y)
+                uv[i * 2] = Float((Double(rest[i].x) - src[0]) / src[2])
+                uv[i * 2 + 1] = Float((Double(rest[i].y) - src[1]) / src[3])
+            }
+            let restFlat = rest.flatMap { [Double($0.x), Double($0.y)] }
+            let posFlat = pos.map(Double.init)
+            return Held(pos: pos, uv: uv, idx: at.indices[g.layer], near: g.near, exact: g.exact, toDrawn: affineFit(posFlat, restFlat))
+        }
+
+        /// The gesture layers this side draws in its host's place.
+        func followers() -> [Int] { gestures.map(\.layer) }
+    }
+
+    /// `nearest`: the vertex of a layer `keep` takes nearest (`x`, `y`) at rest.
+    fileprivate static func nearest(_ figure: Figure, _ x: Double, _ y: Double, _ keep: (Int) -> Bool) -> Followed? {
+        var best = Double.infinity
+        var found: Followed?
+        for (layer, rest) in figure.rest.enumerated() where keep(layer) {
+            for (vertex, p) in rest.enumerated() {
+                let d = hypot(Double(p.x) - x, Double(p.y) - y)
+                if d < best {
+                    best = d
+                    found = Followed(layer: layer, vertex: vertex)
+                }
+            }
+        }
+        return found
+    }
+
+    /// `touchOf`: a hand drawn touching her face (at the chin) stays on it while her head turns.
+    fileprivate static func touchOf(_ figure: Figure, _ shape: Shape) -> Followed? {
+        let tip = shape.hand[8]
+        var best = Double.infinity
+        var found: Followed?
+        for (layer, rest) in figure.rest.enumerated() where figure.layers[layer].role == "face" {
+            for (vertex, p) in rest.enumerated() {
+                let d = hypot(Double(p.x) - tip.x, Double(p.y) - tip.y)
+                if d < best {
+                    best = d
+                    found = Followed(layer: layer, vertex: vertex)
+                }
+            }
+        }
+        let size = hypot(shape.hand[9].x - shape.hand[0].x, shape.hand[9].y - shape.hand[0].y)
+        return best <= size * 0.6 ? found : nil
+    }
+
+    /// `sleeveLineHeldOff`: how far the sleeve's own line is still held off (1 hanging).
+    static func lineHeldOff(_ previous: Double, _ restNear: Double, _ dt: Double) -> Double {
+        fmax(smoothstep(0.85, 1, restNear), previous - dt / 0.2)
+    }
+
+    /// `affineFit`: the affine map taking each `from` point (x, y pairs) nearest its `to`, least squares, as
+    /// `[a, b, c, d, e, f]`; none when the points are all on one line.
+    static func affineFit(_ from: [Double], _ to: [Double]) -> [Double]? {
+        let n = Swift.min(from.count, to.count) >> 1
+        var sxx = 0.0, sxy = 0.0, syy = 0.0, sx = 0.0, sy = 0.0
+        var ux = 0.0, uy = 0.0, u1 = 0.0, vx = 0.0, vy = 0.0, v1 = 0.0
+        for i in 0..<n {
+            let x = from[i * 2], y = from[i * 2 + 1], u = to[i * 2], v = to[i * 2 + 1]
+            sxx += x * x
+            sxy += x * y
+            syy += y * y
+            sx += x
+            sy += y
+            ux += u * x
+            uy += u * y
+            u1 += u
+            vx += v * x
+            vy += v * y
+            v1 += v
+        }
+        let nf = Double(n)
+        let m = [sxx, sxy, sx, sxy, syy, sy, sx, sy, nf]
+        func det3(_ c: [Double]) -> Double {
+            let a = c[0] * (c[4] * c[8] - c[5] * c[7])
+            let b = c[1] * (c[3] * c[8] - c[5] * c[6])
+            let d = c[2] * (c[3] * c[7] - c[4] * c[6])
+            return a - b + d
+        }
+        let det = det3(m)
+        if abs(det) < 1e-9 { return nil }
+        func solve(_ r0: Double, _ r1: Double, _ r2: Double) -> [Double] {
+            [det3([r0, m[1], m[2], r1, m[4], m[5], r2, m[7], m[8]]) / det,
+             det3([m[0], r0, m[2], m[3], r1, m[5], m[6], r2, m[8]]) / det,
+             det3([m[0], m[1], r0, m[3], m[4], r1, m[6], m[7], r2]) / det]
+        }
+        let a = solve(ux, uy, u1), b = solve(vx, vy, v1)
+        return [a[0], a[1], a[2], b[0], b[1], b[2]]
+    }
 }

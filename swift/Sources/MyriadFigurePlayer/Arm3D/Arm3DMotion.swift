@@ -98,19 +98,19 @@ extension Arm3D {
         let keepHand: Bool
         let hang: Hang?
         let dirsU: [V3], dirsF: [V3]
-        var hands: [[V3]]
-        var p = Spring(0, omega: tau * 1.25, zeta: 0.72)
-        var flick = Spring(0, omega: tau * 3.6, zeta: 0.38)
-        var held = 0.0, sway = 0.0
-        var last: Double?
-        var direct = 0.0, fall = 0.0
+        private(set) var hands: [[V3]]
+        private(set) var p = Spring(0, omega: tau * 1.25, zeta: 0.72)
+        private(set) var flick = Spring(0, omega: tau * 3.6, zeta: 0.38)
+        private(set) var held = 0.0, sway = 0.0
+        private(set) var last: Double?
+        private(set) var direct = 0.0, fall = 0.0
         /// `lowerFrom`, `lowerV`, `lowerT`: where the progress was let go from (none while wanted), how fast it was
         /// going then, and for how long it has been lowered.
-        var lowerFrom: Double?
-        var lowerV = 0.0, lowerT = 0.0
+        private(set) var lowerFrom: Double?
+        private(set) var lowerV = 0.0, lowerT = 0.0
         /// `away`: which way is away from her body (1 the picture's right), the side a lowered forearm swings by.
         let away: Double
-        var walkF = [0.0], walkA = [0.0]
+        private(set) var walkF = [0.0], walkA = [0.0]
         var wanted = false
         let figure: Bool
 
