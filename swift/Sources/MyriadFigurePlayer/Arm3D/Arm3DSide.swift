@@ -4,8 +4,8 @@ import Foundation
 /// hanging too, raised to whichever of its gestures is wanted, one at a time. Bound once from her layers (its pictures
 /// made on the CPU, `Tex`), stepped each frame, and handed to the renderer as a `Bound` and a `Frame` to draw.
 ///
-/// Not yet bound into her scene or drawn (4f); the cloths her layers in front of a standing figure's arm lift off with it
-/// are 4e.
+/// The cloths her layers in front of a standing figure's arm of one look draw over it are cut out at bind and stepped
+/// with it each frame (`ClothLayer`).
 extension Arm3D {
     /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its sleeve, in about this
     /// long. `HANDOVER`: a standing figure's modelled arm comes in over its drawn one, and goes, in this long. `SWITCH`:
@@ -27,6 +27,9 @@ extension Arm3D {
         var canvas: P2
         /// Layers drawn as ordinary pictures (not eyes).
         var ordinary: [Bool]
+        /// The pieces cut out of a layer she shared, each drawn from pixels of its own (`createCutTexture`, their
+        /// `ownTexture`).
+        var cutPieces: Set<Int> = []
 
         func source(_ i: Int) -> SourceLayer {
             let l = layers[i]
@@ -251,9 +254,12 @@ extension Arm3D {
         /// The drawn arm's layer the gesture layers are drawn after.
         private(set) var host: Int?
         /// Every picture its arms and its gesture layers are drawn with, as bound.
-        var pictures: Set<UInt64> { Set(gestures.flatMap { $0.bound.pictures.map(\.id) } + owns.map { $0.picture.id }) }
-        // (`cloths`: the cloths her layers in front of a standing figure's arm draw over it, cut out to go with it, are
-        // 4e's.)
+        var pictures: Set<UInt64> {
+            Set(gestures.flatMap { $0.bound.pictures.map(\.id) } + owns.map { $0.picture.id } + cloths.flatMap { [$0.piece.id, $0.without.id] })
+        }
+        /// The cloths her layers in front of the arm draw over it, cut out to go with it (a standing figure's of one
+        /// look).
+        private(set) var cloths: [ClothLayer] = []
 
         private init(canvas: P2, bases: [Int], pieces: [Int]) {
             self.canvas = canvas
@@ -562,8 +568,29 @@ extension Arm3D {
             }
             guard let first = gestures.first?.bound.shape else { return }
             host = bases.max()
-            // (A standing figure of one look: what of her layers in front lies on the hanging arm is cut out of it as a
-            // cloth, to go with the arm: 4e.)
+            // A standing figure of one look: what of her layers in front lies on the hanging arm as a cloth is cut out
+            // of it, to go with the arm.
+            if oneLook {
+                let half = first.radius.count >> 1
+                func most(_ r: ArraySlice<Double>) -> Double { r.reduce(-Double.infinity) { fmax($0, $1) } }
+                let hanging = ClothArm(s: first.rest.s, e: first.rest.e, w: first.rest.w, upper: most(first.radius[..<Swift.min(half + 1, first.radius.count)]),
+                                       fore: most(first.radius[half...]), side: out(first))
+                func mine(_ i: Int) -> Bool {
+                    let r = layers[i].role
+                    return r == "arm-variant" || r == "arm-variant-hand" || r == "handwear" || pieces.contains(i)
+                }
+                for layer in front {
+                    let l = layers[layer]
+                    // (Nor of a piece cut out of a layer, drawn from a picture of its own, as arm3dArm.ts has it. Rust differs here
+                    // (side.rs binds one, its pieces laid in its atlas), to be changed on the Rust side.)
+                    if l.role != "topwear" || RigLayerSemantics.isLiningPiece(l.name) || figure.rest[layer].isEmpty || figure.cutPieces.contains(layer)
+                        || owns.contains(where: { $0.layer == layer }) { continue }
+                    let over = (layer + 1..<layers.count).filter { figure.ordinary[$0] && !mine($0) }
+                    let host = ClothHost(rect: SIMD4(l.x, l.y, l.w, l.h), atlasRect: figure.regions[layer], uvRect: SIMD4(l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h),
+                                         atlas: figure.atlas.pixels, aw: figure.atlas.width, ah: figure.atlas.height, rest: figure.rest[layer], indices: figure.indices[layer])
+                    if let cloth = ClothLayer.bind(layer, host, over: over, hanging) { cloths.append(cloth) }
+                }
+            }
             shoulder = Arm3D.nearest(figure, first.rest.s.x, first.rest.s.y) { i in
                 let r = layers[i].role
                 return r != "arm-variant" && r != "arm-variant-hand" && r != "handwear" && !r.contains("hair")
@@ -772,7 +799,7 @@ extension Arm3D {
         /// the shoulder as her body carries it, swung as the drawn arm it stands for would be (`swing`), carried by her
         /// chest (`chest`: its turn and her lean's scale there) and put on her body (`onBody`).
         mutating func applyLift(positions: [[SIMD2<Float>]?], rest: [[SIMD2<Float>]], swing: Swing?, chest: (turn: Double, near: Double)?,
-                                onBody: (V3) -> V3) {
+                                onBody: (V3) -> V3, worn clothWorn: inout [Int: UInt64]) {
             guard let gi = shown else { return }
             // (A layer not drawn, or a vertex past its mesh, has not moved.)
             func moved(_ f: Followed) -> P2 {
@@ -885,7 +912,13 @@ extension Arm3D {
                 }
                 pose = Pose(s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried))
             }
-            // (Here, before the body's lean, each cloth lifted off her layers steps with the arm: 4e.)
+            // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
+            let active = 1 - restNear, clothDt = fmin(dt, 1.0 / 30)
+            for k in cloths.indices {
+                let host = cloths[k].host
+                let now = host < positions.count ? positions[host] ?? [] : []
+                cloths[k].step(now, s: pose.s, e: pose.e, w: pose.w, active: active, dt: clothDt, worn: &clothWorn)
+            }
             pose = Pose(s: onBody(pose.s), e: onBody(pose.e), w: onBody(pose.w), hand: pose.hand.map(onBody))
             self.pose = pose
         }

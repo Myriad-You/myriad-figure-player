@@ -30,6 +30,8 @@ public struct RigSceneMotion: Sendable {
         /// and the gesture layers they leave her body bare in, each drawn in its host's place with a picture of its own.
         var arms: [Arm3D.Draw] = []
         var follows: [Arm3D.Follow] = []
+        /// Her layers a cloth is lifted off with a modelled arm, each drawn in its place without it (`Arm3D.Arms.worn`).
+        var worn: [Arm3D.Own] = []
         /// Every picture her modelled arms are drawn with while she wears them, drawn this frame or not
         /// (`Arm3D.Arms.pictures`): what her renderer keeps uploaded.
         var armPictures: Set<UInt64> = []
@@ -238,6 +240,7 @@ public struct RigSceneMotion: Sendable {
         modelled.applyLift(positions: drawn,swing: swing,chest: chest,onBody: onBody)
         frame.arms = modelled.draws(positions: drawn,onBody: onBody)
         frame.follows = modelled.follows()
+        frame.worn = modelled.wornPictures()
     }
     /// The high collar's aperture, deformed with the neck and carried by a standing figure's bones.
     private mutating func presentCollar(driver e: RigDriver) throws {

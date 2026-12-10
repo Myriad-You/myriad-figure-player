@@ -45,6 +45,11 @@ extension Arm3D {
             return Tex(pixels, width, height, mip: false, repeatU: false, premultiplied: true)
         }
 
+        /// A picture already premultiplied (a cloth's piece, a layer without it: as read from the atlas), mipmapped or not.
+        static func premultiplied(_ pixels: [UInt8], _ width: Int, _ height: Int, mip: Bool) -> Tex {
+            Tex(pixels, width, height, mip: mip, repeatU: false, premultiplied: true)
+        }
+
         /// Its mip chain as GL's `generateMipmap` makes it: each level a 2 × 2 box of the last, rounded.
         func levels() -> [(width: Int, height: Int, pixels: [UInt8])] {
             var out: [(width: Int, height: Int, pixels: [UInt8])] = [(width, height, pixels)]
