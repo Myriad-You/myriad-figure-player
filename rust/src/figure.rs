@@ -643,8 +643,18 @@ fn body_key(keys: &HashMap<String, TurnKey>, layer: &Layer, rest: &[[f32; 2]]) -
     }
     let family = layer.side.as_deref().filter(|s| !s.is_empty()).map_or("footwear".to_string(), |s| format!("footwear:{s}"));
     // A piece that follows its own key takes it where one was measured (format §5.14.5).
-    let own = layer.own_key.as_ref().and_then(|k| keys.get(k));
+    let own = own_key(keys, layer);
     own.or_else(|| keys.get(&family)).or_else(|| keys.get("footwear")).map(|k| keyform::bind(k, rest))
+}
+
+/// The key of its own a layer's piece follows (format §5.14.5), where one was measured and a standing
+/// figure keeps it (`playbackBodyKeys`: `/^(thigh|shin|legwear|footwear)\b/`, her legs' and shoes').
+fn own_key<'a>(keys: &'a HashMap<String, TurnKey>, layer: &Layer) -> Option<&'a TurnKey> {
+    let name = layer.own_key.as_deref()?;
+    let kept = ["thigh", "shin", "legwear", "footwear"]
+        .iter()
+        .any(|prefix| name.strip_prefix(prefix).is_some_and(|rest| !rest.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')));
+    if kept { keys.get(name) } else { None }
 }
 
 /// `fromSole`: a standing leg with a key (its thigh's, else its own) turns as one from its sole:
@@ -657,7 +667,7 @@ fn from_sole(keys: &HashMap<String, TurnKey>, layer: &Layer, rest: &[[f32; 2]], 
         return None;
     }
     let side = layer.side.as_deref().filter(|s| !s.is_empty());
-    let own = layer.own_key.as_ref().and_then(|k| keys.get(k)).or_else(|| side.and_then(|s| keys.get(&format!("legwear:{s}")))).or_else(|| keys.get("legwear"));
+    let own = own_key(keys, layer).or_else(|| side.and_then(|s| keys.get(&format!("legwear:{s}")))).or_else(|| keys.get("legwear"));
     side.and_then(|s| keys.get(&format!("thigh:{s}"))).or(own)?;
     let span = (ground_y - hip_y).max(1.0);
     Some(rest.iter().map(|p| ((ground_y - p[1] as f64) / span).clamp(0.0, 1.0)).collect())
@@ -1319,5 +1329,29 @@ mod tests {
         // with her hips and the turn of her spine.
         let toe = pose.foot[1].apply(rest.legs[1].toe);
         assert!(length(toe, rest.legs[1].toe) > 5.0, "{toe:?}");
+    }
+
+    #[test]
+    fn a_shoe_takes_its_pieces_own_key_where_a_standing_figure_keeps_one() {
+        let lattice = |v: f64| serde_json::json!({"box": [0.0, 0.0, 100.0, 100.0], "grid": 2, "back": vec![v; 8]});
+        let key = |v: f64| serde_json::from_value::<TurnKey>(serde_json::json!({"plus": lattice(v), "minus": lattice(-v)})).unwrap();
+        let mut shoe: Layer = serde_json::from_value(serde_json::json!({
+            "name": "shoe", "role": "footwear", "group": "body", "side": "L", "x": 0, "y": 0, "w": 100, "h": 100,
+            "atlas": {"x": 0, "y": 0, "w": 1, "h": 1}
+        }))
+        .unwrap();
+        let rest = [[10.0, 10.0]];
+        let mut keys = HashMap::from([("footwear:L".to_string(), key(1.0)), ("footwear:boot@l".to_string(), key(2.0)), ("objects:boot".to_string(), key(3.0))]);
+        let moved = |keys: &HashMap<String, TurnKey>, shoe: &Layer| format!("{:?}", body_key(keys, shoe, &rest).unwrap());
+        let by = |k: &str, keys: &HashMap<String, TurnKey>| format!("{:?}", keyform::bind(&keys[k], &rest));
+        assert_eq!(moved(&keys, &shoe), by("footwear:L", &keys));
+        shoe.own_key = Some("footwear:boot@l".into());
+        assert_eq!(moved(&keys, &shoe), by("footwear:boot@l", &keys));
+        // A key a standing figure does not keep (`playbackBodyKeys`) is none of hers.
+        shoe.own_key = Some("objects:boot".into());
+        assert_eq!(moved(&keys, &shoe), by("footwear:L", &keys));
+        shoe.own_key = Some("footwearx".into());
+        keys.insert("footwearx".into(), key(4.0));
+        assert_eq!(moved(&keys, &shoe), by("footwear:L", &keys));
     }
 }

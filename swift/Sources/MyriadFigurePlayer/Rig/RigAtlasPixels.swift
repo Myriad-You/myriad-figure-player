@@ -123,7 +123,9 @@ public struct RigPreparedArtwork: Sendable {
             let torso = document.layers[surface[0]]
             let arms = plan.renderSources.filter { $0.source.role == "handwear" && shoulderContactIDs.contains($0.id) }.compactMap { entry -> RigAccessoryArtwork.Target? in images[entry.id].map { .init(layer: entry.source,image: $0) } }
             if let fused = RigShoulderSurface.fuse(torso: torso,body: body,arms: arms) {
-                let shares = surface.count == 1 ? [(id: surface[0],image: fused)] : RigPieces.sharePatch(surface,before: body,after: fused,read: torsoImage)
+                // Each piece's share on its drawing as it is drawn now, its collar's inside plained (shareSurfacePatch reads
+                // the binding's pixels after hiddenCollar.ts has plained them).
+                let shares = surface.count == 1 ? [(id: surface[0],image: fused)] : RigPieces.sharePatch(surface,before: body,after: fused,read: { images[$0] })
                 for share in shares { patches.append(try atlas.patch(rect: document.layers[share.id].atlas,image: share.image)) }
             }
         }

@@ -193,4 +193,24 @@ mod tests {
         let first = shares.iter().find(|(k, _)| *k == 10).expect("the first takes x 1");
         assert_eq!(&first.1.pixels[4..], &[4, 5, 6, 255]);
     }
+
+    #[test]
+    fn a_layer_read_at_another_size_takes_its_share_at_its_nearest_pixel() {
+        // The first 4 × 2; the second 2 × 1 over the same rectangle, drawn on its left half.
+        let mut upper = art(2, 1, [0, 0, 0, 0]);
+        upper.pixels[..4].copy_from_slice(&[0, 0, 200, 255]);
+        let layers = [art(4, 2, [9, 9, 9, 255]), upper];
+        let before = surface_pixels(&[0, 1], |i| Some(layers[i].clone())).unwrap();
+        assert_eq!((before.width, before.height), (4, 2));
+        assert_eq!(&before.pixels[4..8], &[0, 0, 200, 255], "x 1 samples the upper's x 0");
+        assert_eq!(&before.pixels[8..12], &[9, 9, 9, 255], "x 2 samples its x 1, nothing");
+        let mut after = before.clone();
+        after.pixels[4..8].copy_from_slice(&[1, 1, 1, 255]); // (1, 0): the upper's (0, 0)
+        after.pixels[(4 + 3) * 4..(4 + 3) * 4 + 4].copy_from_slice(&[2, 2, 2, 255]); // (3, 1): the first's own
+        let shares = share_patch(&[0, 1], &before, &after, |i| Some(layers[i].clone()));
+        assert_eq!(shares.iter().map(|(k, _)| *k).collect::<Vec<_>>(), [1, 0]);
+        assert_eq!((shares[0].1.width, shares[0].1.height), (2, 1));
+        assert_eq!(&shares[0].1.pixels[..4], &[1, 1, 1, 255]);
+        assert_eq!(&shares[1].1.pixels[28..32], &[2, 2, 2, 255]);
+    }
 }

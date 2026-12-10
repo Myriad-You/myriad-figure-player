@@ -5,16 +5,12 @@ import Foundation
 /// that follows its own key marked to take it, and a layer that is a piece already not cut again.
 public enum RigPieces {
     /// The table of a version 9 package's pieces (`pieces`, §5.14.3), as far as the player reads it.
+    /// A piece whose `host` or `follow` is anything but a string or nothing makes the table one that does not read, as the
+    /// Rust player reads it.
     public struct Piece: Decodable, Sendable, Equatable {
         public let id: String
         public var host: String? = nil, follow: String? = nil
-        private enum CodingKeys: String, CodingKey { case id, host, follow }
         public init(id: String, host: String? = nil, follow: String? = nil) { self.id = id; self.host = host; self.follow = follow }
-        public init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            id = try c.decode(String.self,forKey: .id)
-            host = try? c.decodeIfPresent(String.self,forKey: .host); follow = try? c.decodeIfPresent(String.self,forKey: .follow)
-        }
     }
     /// The table as it reads: one that does not is none (the Rust player's `lenient_pieces`).
     static func table(_ json: JSONValue?) -> [Piece]? {

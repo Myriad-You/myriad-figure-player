@@ -2201,6 +2201,32 @@ fn with(mut layer: serde_json::Value, fields: serde_json::Value) -> serde_json::
 }
 
 #[test]
+fn a_split_tops_first_piece_holds_what_is_worn_on_any_of_them_and_the_pieces_ride_nothing() {
+    let body = |l: serde_json::Value, extra: serde_json::Value| with(with(l, json!({"group": "body"})), extra);
+    let layers = vec![
+        layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0]),
+        body(layer("neck", "neck", None, None, [120.0, 180.0, 60.0, 80.0]), json!({})),
+        body(layer("topwear", "topwear", None, None, [0.0, 220.0, 300.0, 180.0]), json!({"piece": "topwear:shirt"})),
+        body(layer("topwear:cardigan", "topwear", None, None, [0.0, 220.0, 300.0, 180.0]), json!({"piece": "topwear:cardigan"})),
+        // A head's piece, so that only its mount takes it to her top.
+        with(layer("brooch", "headwear", None, None, [60.0, 300.0, 20.0, 20.0]), json!({"mount": "topwear:cardigan"})),
+        body(layer("badge", "objects", None, None, [200.0, 330.0, 20.0, 20.0]), json!({})),
+    ];
+    let p = Playback::read(&nine_with(layers, json!([piece("topwear:shirt", json!({})), piece("topwear:cardigan", json!({}))]), json!({}))).unwrap();
+    let held = crate::attach::bind_all(&p, 64, 64, &[255u8; 4].repeat(64 * 64), &std::collections::HashMap::new());
+    let host = |i: usize| match held.iter().find(|(h, _)| *h == i).map(|(_, held)| *held) {
+        Some(crate::attach::Held::Rigid(hold)) => Some(hold.host),
+        _ => None,
+    };
+    // The brooch is worn on the cardigan, which the first piece, the shirt, stands for; the badge is held by it, by its role.
+    assert_eq!(host(4), Some(2));
+    assert_eq!(host(5), Some(2));
+    // The pieces themselves ride nothing, and nothing rides the second.
+    assert!(held.iter().all(|(i, _)| ![2, 3].contains(i)), "{held:?}");
+    assert!(held.iter().all(|(_, h)| !matches!(h, crate::attach::Held::Rigid(hold) if hold.host == 3)));
+}
+
+#[test]
 fn pieces_play_their_hosts_and_own_keys_as_section_5_14_5_says() {
     let body = json!({"group": "body"});
     let layers = vec![
@@ -2260,4 +2286,14 @@ fn pieces_play_their_hosts_and_own_keys_as_section_5_14_5_says() {
     // Without a table, and in version 8, nothing is played as a piece.
     let bare = Playback::read(&nine_with(layers.clone(), json!([]), json!({}))).unwrap();
     assert!(bare.layers.iter().all(|l| l.own_key.is_none()) && bare.layers.iter().find(|l| l.name == "choker").unwrap().mount.is_none());
+    let mut eight: serde_json::Value = serde_json::from_slice(&nine_with(layers.clone(), pieces.clone(), json!({}))).unwrap();
+    eight["anime25dPlayback"]["version"] = json!(8);
+    let eight = Playback::read(&serde_json::to_vec(&eight).unwrap()).unwrap();
+    assert!(eight.layers.iter().all(|l| l.own_key.is_none() && l.piece.is_none()) && eight.pieces.is_none());
+    assert!(eight.layers.iter().find(|l| l.name == "choker").unwrap().mount.is_none());
+    assert_eq!(crate::pieces::worn_surface(&eight.layers, "topwear"), None);
+
+    // A half of a pair, a layer cloned from its own, keeps its own key.
+    let half = Layer { name: "ring-l-L".into(), ..named("ring-l").clone() };
+    assert_eq!(half.own_key.as_deref(), Some("earwear:ring@l"));
 }

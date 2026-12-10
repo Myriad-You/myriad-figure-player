@@ -55,7 +55,7 @@ public struct RigPlaybackDocument: Sendable {
         /// physics or fade, keeping the rest of this layer's fields.
         func cutPiece(name: String, z: Double, x: Double, y: Double, w: Double, h: Double, atlas: RigCollarMotion.AtlasRect) -> Self {
             var piece = Self(name: name,synthetic: synthetic,role: "objects",group: group,z: z,depth: depth,phys: nil,fade: nil,side: nil,x: x,y: y,w: w,h: h,atlas: atlas,strands: strands)
-            piece.cutFrom = self.name; piece.mount = mount; piece.drawnFor = packageName; piece.ownKey = ownKey; return piece
+            piece.cutFrom = self.name; piece.mount = mount; piece.drawnFor = packageName; piece.piece = self.piece; piece.ownKey = ownKey; return piece
         }
         func earwearPart(side: String, start: Double, end: Double, fallbackZ: Double?) -> Self {
             var part = Self(name: name + "-" + side,synthetic: synthetic,role: role,group: group,z: z ?? fallbackZ,depth: depth,phys: phys,fade: fade,side: side,x: x + w * start,y: y,w: w * (end - start),h: h,

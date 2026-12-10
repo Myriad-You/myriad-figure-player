@@ -14,13 +14,16 @@ private func piece(_ name: String, _ role: String, side: String? = nil, group: S
 
 /// The playback of `layers` written in `version`, with the table `pieces`.
 private func written(_ layers: [JSONValue], pieces: [JSONValue]?, version: Int = 9) throws -> RigPlaybackDocument {
+    try RigPlaybackDocument(data: writtenData(layers, pieces: pieces, version: version))
+}
+private func writtenData(_ layers: [JSONValue], pieces: [JSONValue]?, version: Int = 9) throws -> Data {
     var document = try #require(JSONSerialization.jsonObject(with: playback(layers)) as? [String: Any])
     document["engine"] = nil
     document["kind"] = "myriad-figure"
     document["version"] = version
     document["credits"] = [["name": "Anime2.5DRig"]]
     if let pieces { document["pieces"] = ["version": 1, "pieces": try JSONSerialization.jsonObject(with: JSONEncoder().encode(JSONValue.array(pieces)))] }
-    return try RigPlaybackDocument(data: JSONSerialization.data(withJSONObject: document))
+    return try JSONSerialization.data(withJSONObject: document)
 }
 
 private func entry(_ id: String, _ fields: [String: JSONValue] = [:]) -> JSONValue {
@@ -88,6 +91,40 @@ private let splitTable = [
         #expect(bare.layers.first { $0.name == "choker" }?.layerMount == nil)
     }
     #expect(try written(splitLayers, pieces: splitTable, version: 8).layers.allSatisfy { $0.piece == nil })
+    // A table with a piece's `follow` not a string does not read.
+    #expect(try written(splitLayers, pieces: splitTable + [entry("objects:bad", ["follow": .number(1)])]).layers.allSatisfy { $0.ownKey == nil })
+
+    // A half of a pair keeps its piece and own key.
+    let half = try named("ring-l").earwearPart(side: "L", start: 0, end: 0.5, fallbackZ: nil)
+    #expect(half.ownKey == "earwear:ring@l" && half.piece == "earwear:ring@l")
+    // A shoe takes its piece's own body key where one was measured, else its own side's.
+    let rest: [SIMD2<Float>] = [.init(10, 10)]
+    let body: RigTurnKeyforms.Keyforms = ["footwear:L": try key(1), "footwear:boot@l": try key(2)]
+    func shoe(_ own: String?) -> RigTurnKeyforms.Part { .init(group: "body", role: "footwear", side: "L", name: "shoe", ownKey: own) }
+    #expect(RigBodyTurnKeyforms.bind(body, part: shoe(nil), rest: rest) == RigTurnKeyforms.bind(try key(1), rest: rest))
+    #expect(RigBodyTurnKeyforms.bind(body, part: shoe("footwear:boot@l"), rest: rest) == RigTurnKeyforms.bind(try key(2), rest: rest))
+    #expect(RigBodyTurnKeyforms.bind(body, part: shoe("footwear:none@l"), rest: rest) == RigTurnKeyforms.bind(try key(1), rest: rest))
+}
+
+@Test func aSplitTopsFirstPieceHoldsWhatIsWornOnAnyOfThemAndThePiecesRideNothing() throws {
+    let layers = [
+        piece("face", "face", [90, 60, 120, 140]),
+        piece("neck", "neck", group: "body", [120, 180, 60, 80]),
+        piece("topwear", "topwear", group: "body", [0, 220, 300, 180], ["piece": .string("topwear:shirt")]),
+        piece("topwear:cardigan", "topwear", group: "body", [0, 220, 300, 180], ["piece": .string("topwear:cardigan")]),
+        // A head's piece, so that only its mount takes it to her top.
+        piece("brooch", "headwear", [60, 300, 20, 20], ["mount": .string("topwear:cardigan")]),
+        piece("badge", "objects", group: "body", [200, 330, 20, 20]),
+    ]
+    let asset = try RigPreviewAsset(playbackData: writtenData(layers, pieces: [entry("topwear:shirt"), entry("topwear:cardigan")]), atlasData: png(width: 64, height: 64))
+    let entries = try asset.prepareSceneBindings().surfaces.attachments.entries
+    func host(_ name: String) -> Int? { entries.first { $0.source.name == name }?.attachment?.hostID }
+    // The brooch is worn on the cardigan, which the first piece, the shirt, stands for; the badge is held by it, by its role.
+    #expect(host("brooch") == 2)
+    #expect(host("badge") == 2)
+    // The pieces themselves ride nothing, and nothing rides the second.
+    #expect(entries.filter { [2, 3].contains($0.source.id) }.allSatisfy { $0.attachment == nil && $0.bridge == nil })
+    #expect(!entries.contains { $0.attachment?.hostID == 3 })
 }
 
 @Test func aSurfaceIsItsLayersDrawnOverOneAnotherAndAPatchGoesToTheTopmostThere() throws {
@@ -110,6 +147,21 @@ private let splitTable = [
     #expect(shares.map(\.id) == [1, 0])
     #expect(shares[0].image.pixels == [7, 0, 51, 255, 0, 0, 0, 0, 0, 0, 101, 128, 0, 0, 0, 0])
     #expect(shares[1].image.pixels == under.pixels.enumerated().map { $0.offset == 12 ? 9 : $0.element })
+}
+
+@Test func aLayerReadAtAnotherSizeTakesItsShareAtItsNearestPixel() throws {
+    // The first 4 × 2; the second 2 × 1 over the same rectangle, drawn on its left half.
+    let first = RigContactRaster(width: 4, height: 2, pixels: Array([[UInt8]](repeating: [9, 9, 9, 255], count: 8).joined()))
+    let upper = RigContactRaster(width: 2, height: 1, pixels: [0, 0, 200, 255, 0, 0, 0, 0])
+    let read = { (id: Int) in id == 0 ? first : upper }
+    let before = try #require(RigPieces.surfacePixels([0, 1], read: read))
+    #expect(before.pixels[4..<8] == [0, 0, 200, 255] && before.pixels[8..<12] == [9, 9, 9, 255])
+    var after = before.pixels
+    after.replaceSubrange(4..<8, with: [1, 1, 1, 255]); after.replaceSubrange(28..<32, with: [2, 2, 2, 255])
+    let shares = RigPieces.sharePatch([0, 1], before: before, after: .init(width: 4, height: 2, pixels: after), read: read)
+    #expect(shares.map(\.id) == [1, 0])
+    #expect(shares[0].image.width == 2 && shares[0].image.pixels[0..<4] == [1, 1, 1, 255])
+    #expect(shares[1].image.pixels[28..<32] == [2, 2, 2, 255])
 }
 
 @Test func aLayerThatIsAPieceAlreadyIsNotCutAgain() throws {
