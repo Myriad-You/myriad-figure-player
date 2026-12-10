@@ -330,3 +330,30 @@ fn pair(source: &Layer, image: &Art, face_x: f64) -> Option<[Layer; 2]> {
     };
     Some([part("L", 0.0, cut), part("R", cut, 1.0)])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_half_of_a_pair_keeps_its_pieces_own_key() {
+        let mut source: Layer = serde_json::from_value(serde_json::json!({
+            "name": "rings", "role": "earwear", "group": "head", "x": 0, "y": 0, "w": 20, "h": 4,
+            "atlas": {"x": 0, "y": 0, "w": 1, "h": 1}
+        }))
+        .unwrap();
+        source.piece = Some("earwear:ring".into());
+        source.own_key = Some("earwear:ring".into());
+        // Drawn on its four columns either side, clear between.
+        let mut image = Art { width: 20, height: 4, pixels: vec![0; 20 * 4 * 4] };
+        for y in 0..4 {
+            for x in (0..4).chain(16..20) {
+                image.pixels[(y * 20 + x) * 4 + 3] = 255;
+            }
+        }
+        let halves = pair(&source, &image, 10.0).expect("a pair");
+        for half in &halves {
+            assert_eq!((half.piece.as_deref(), half.own_key.as_deref()), (Some("earwear:ring"), Some("earwear:ring")), "{}", half.name);
+        }
+    }
+}

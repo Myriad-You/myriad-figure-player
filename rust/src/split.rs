@@ -208,12 +208,14 @@ fn cut(layers: &[Layer], parts: &[Part], canvas: [f64; 2], read: impl Fn(&Layer)
 
 /// The layer the inventory named, or the topmost one opaque at the piece's middle (`hostOf`).
 fn host(part: &Part, layers: &[Layer], read: &impl Fn(&Layer) -> Option<Art>) -> Option<usize> {
+    // A layer that is a piece already is not cut again (format §5.14.5): nothing is cut where one is
+    // drawn on top.
     if let Some(name) = &part.layer {
-        return layers.iter().position(|l| &l.name == name && HOST_ROLES.contains(&l.role.as_str()));
+        return layers.iter().position(|l| &l.name == name && HOST_ROLES.contains(&l.role.as_str())).filter(|&i| !crate::pieces::is_split(&layers[i]));
     }
     let b = &part.bounds;
     let (cx, cy) = ((b[0] + b[2]) as f64 / 2.0, (b[1] + b[3]) as f64 / 2.0);
-    (0..layers.len()).rev().find(|&i| {
+    let host = (0..layers.len()).rev().find(|&i| {
         let l = &layers[i];
         let (x, y, w, h) = (l.x as f64, l.y as f64, l.w as f64, l.h as f64);
         if !HOST_ROLES.contains(&l.role.as_str()) || l.fade.as_deref().is_some_and(|f| !f.is_empty()) || cx < x || cx >= x + w || cy < y || cy >= y + h {
@@ -223,7 +225,8 @@ fn host(part: &Part, layers: &[Layer], read: &impl Fn(&Layer) -> Option<Art>) ->
         let px = ((cx - x) / w * art.width as f64).floor() as usize;
         let py = ((cy - y) / h * art.height as f64).floor() as usize;
         art.pixels[art.at(px, py) + 3] > 128
-    })
+    })?;
+    (!crate::pieces::is_split(&layers[host])).then_some(host)
 }
 
 /// Where a piece hangs from its host (`RigLayerAttachment.bind`, `footprint`): the middle of its
@@ -829,6 +832,27 @@ mod tests {
         assert_eq!(alpha(&found.host, 10, 12), 255, "the band is still there");
         assert_eq!(&found.host.pixels[found.host.at(30, 12)..][..3], &[30, 30, 40], "the band runs on where it was cut");
         assert_eq!(alpha(&found.piece, 30 - found.x, 30 - found.y), 255);
+    }
+
+    #[test]
+    fn a_layer_that_is_a_piece_already_is_not_cut_again() {
+        let art = choker();
+        let choker: Layer = serde_json::from_value(serde_json::json!({
+            "name": "neckwear", "role": "neckwear", "group": "body", "x": 0, "y": 0, "w": 60, "h": 60,
+            "atlas": {"x": 0, "y": 0, "w": 1, "h": 1}
+        }))
+        .unwrap();
+        let read = |_: &Layer| Some(art.clone());
+        let mut found = gem();
+        assert_eq!(host(&found, std::slice::from_ref(&choker), &read), Some(0));
+        found.layer = None;
+        assert_eq!(host(&found, std::slice::from_ref(&choker), &read), Some(0), "found by its pixels");
+        // A layer whose piece names more than a class (format §5.14.5) is not cut, named or found.
+        let piece = Layer { piece: Some("neckwear:choker".into()), ..choker.clone() };
+        assert_eq!(host(&found, std::slice::from_ref(&piece), &read), None);
+        assert_eq!(host(&gem(), std::slice::from_ref(&piece), &read), None);
+        let class = Layer { piece: Some("neckwear".into()), ..choker };
+        assert_eq!(host(&gem(), std::slice::from_ref(&class), &read), Some(0));
     }
 
     #[test]

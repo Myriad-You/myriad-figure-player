@@ -70,6 +70,8 @@ pub mod neck;
 #[doc(hidden)]
 pub mod package;
 #[doc(hidden)]
+pub mod pieces;
+#[doc(hidden)]
 pub mod pitch;
 #[doc(hidden)]
 pub mod posture;

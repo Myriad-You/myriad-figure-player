@@ -39,15 +39,16 @@ public enum RigPartSplit {
         let b = part.box
         return !part.separate && part.motion == .dangle && (b[2] - b[0]) * (b[3] - b[1]) <= maxAreaShare * canvas.width * canvas.height
     }
-    /// hostOf: the layer the inventory named, or the topmost one opaque at the piece's middle.
+    /// hostOf: the layer the inventory named, or the topmost one opaque at the piece's middle. A layer that is a piece
+    /// already is not cut again (docs/format.md §5.14.5): nothing is cut where one is drawn on top.
     public static func host(_ part: RigPlaybackDocument.Part, layers: [(id: Int, layer: RigPlaybackDocument.Layer)], read: (Int) -> RigContactRaster?) -> (id: Int, layer: RigPlaybackDocument.Layer)? {
-        if let name = part.layer { return layers.first { $0.layer.name == name && hostRoles.contains($0.layer.role) } }
+        if let name = part.layer { return layers.first { $0.layer.name == name && hostRoles.contains($0.layer.role) }.flatMap { RigPieces.isSplit($0.layer) ? nil : $0 } }
         let cx = (part.box[0] + part.box[2]) / 2, cy = (part.box[1] + part.box[3]) / 2
         for entry in layers.reversed() {
             let l = entry.layer
             guard hostRoles.contains(l.role), (l.fade ?? "").isEmpty, cx >= l.x, cx < l.x + l.w, cy >= l.y, cy < l.y + l.h, let art = read(entry.id) else { continue }
             let px = Int(floor((cx - l.x) / l.w * Double(art.width))), py = Int(floor((cy - l.y) / l.h * Double(art.height)))
-            if art.pixels[(py * art.width + px) * 4 + 3] > 128 { return entry }
+            if art.pixels[(py * art.width + px) * 4 + 3] > 128 { return RigPieces.isSplit(l) ? nil : entry }
         }
         return nil
     }

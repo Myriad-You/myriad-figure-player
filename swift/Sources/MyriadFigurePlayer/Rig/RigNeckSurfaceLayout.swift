@@ -4,9 +4,16 @@ import Foundation
 /// Compile once from fresh render sources. Feeding repaired order back can change occlusion evidence.
 public struct RigNeckSurfaceLayout: Sendable {
     public let surface: RigNeckSurface.Plan?, drawOrder: [Int]
-    public init(original: [RigAccessoryArtwork.Layer], render: [RigAccessoryArtwork.Layer], images: [Int:RigContactRaster], faceBottom: Double, neckBottom: Double) throws {
+    public init(original: [RigAccessoryArtwork.Layer], render: [RigAccessoryArtwork.Layer], images drawn: [Int:RigContactRaster], faceBottom: Double, neckBottom: Double) throws {
         guard Set(render.map(\.id)).count == render.count, Set(original.map(\.id)).count == original.count else { throw FigureError.invalid(String(localized: "rigAsset.error.neckLayerDuplicate", defaultValue: "颈部渲染图层身份重复")) }
-        let plan = RigNeckSurface.resolve(layers: original,images: images,faceBottom: faceBottom,neckBottom: neckBottom)
+        // A split figure's top pieces are read as the one surface they draw (docs/format.md §5.14.5): where the neck meets
+        // it, and as the body a necklace is lifted over; the pieces it crosses on the way up are read as they are.
+        let split = RigPieces.splitTop(original.map { ($0.id,$0.source) }), surfaceImage = split.flatMap { RigPieces.surfacePixels($0,read: { drawn[$0] }) }
+        var surfaced = drawn
+        if let split, let surfaceImage { for id in split { surfaced[id] = surfaceImage } }
+        let plan = RigNeckSurface.resolve(layers: original,images: surfaced,faceBottom: faceBottom,neckBottom: neckBottom)
+        var images = drawn
+        if let plan, let surfaceImage, split?.contains(plan.bodyID) == true { images[plan.bodyID] = surfaceImage }
         var ordered = render
         if let plan {
             guard let neckIndex = ordered.firstIndex(where: { $0.id == plan.neckID }), let bodyIndex = ordered.firstIndex(where: { $0.id == plan.bodyID }) else { throw FigureError.invalid(String(localized: "rigAsset.error.neckRepairSurface", defaultValue: "颈部修复所需表面缺失")) }

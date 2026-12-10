@@ -189,6 +189,14 @@ pub struct Layer {
     /// role's turn keys. Anything but a string is none.
     #[serde(default, deserialize_with = "lenient_string")]
     pub mount: Option<String>,
+    /// Version 9: the piece the layer is of (`piece`, docs/format.md §5.14.2); none, its role's
+    /// class. Anything but a string is none; not read in versions 7 and 8, which carry it apart.
+    #[serde(default, deserialize_with = "lenient_string")]
+    pub piece: Option<String>,
+    /// The piece whose own turn key it takes, where its piece follows its own key (`ownPieceKey`,
+    /// §5.14.5); set at load (`pieces::play`), never read from a package.
+    #[serde(skip)]
+    pub own_key: Option<String>,
 }
 
 fn lenient_string<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
@@ -283,7 +291,7 @@ impl Layer {
 /// `myriad-figure`, credited by `credits`), as the figure package format has them
 /// (myriad-figure-player `docs/format.md` §3, §4): the rest is the same in all but for the axes
 /// of pose corrections, renamed in 8 (§6.3), which are read here by their names of 7, and the
-/// pieces version 9 adds (§5.14), which are not read here.
+/// pieces version 9 adds (§5.14), played as §5.14.5 says (`crate::pieces`).
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Playback {
@@ -324,6 +332,10 @@ pub struct Playback {
     /// Her chest under her top (`RigChestProfile`); one that does not read is left out.
     #[serde(default, deserialize_with = "lenient_chest")]
     pub chest_profile: Option<ChestProfile>,
+    /// Version 9: the table of her pieces (§5.14.3), as far as the player reads it; one that does not
+    /// read is none. Not read in versions 7 and 8.
+    #[serde(default, deserialize_with = "lenient_pieces")]
+    pub pieces: Option<crate::pieces::Table>,
     /// Her speaking mouth painted as it moves, when her rig's were made up (`RigContinuousMouth`);
     /// read at load, never from a package.
     #[serde(skip)]
@@ -372,6 +384,11 @@ fn lenient_keys<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Opt
     let Ok(keys) = serde_json::from_value::<HashMap<String, TurnKey>>(value) else { return Ok(None) };
     let keys: HashMap<String, TurnKey> = keys.into_iter().filter(|(_, k)| k.check()).collect();
     Ok((!keys.is_empty()).then_some(keys))
+}
+
+fn lenient_pieces<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<crate::pieces::Table>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 fn lenient_chest<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<ChestProfile>, D::Error> {
@@ -891,6 +908,15 @@ impl Playback {
         for layer in &mut playback.layers {
             (layer.role, layer.group) = crate::semantics::resolved(&layer.name, &layer.role, layer.group.as_deref());
         }
+        // Pieces are version 9's (§5.14): 7 and 8 carry such fields under other names, unread.
+        if playback.version != 9 {
+            playback.pieces = None;
+            for layer in &mut playback.layers {
+                layer.piece = None;
+            }
+        }
+        // Then her pieces as the player plays them (§5.14.5).
+        crate::pieces::play(&mut playback);
         if let Ok(sizes) = serde_json::from_slice::<Sizes>(manifest) {
             for (layer, size) in playback.layers.iter_mut().zip(sizes.playback.layers) {
                 layer.exact = [size.w, size.h];
@@ -1069,7 +1095,13 @@ pub(crate) fn crops(playback: &Playback, width: usize, height: usize, rgba: &[u8
     let bottom = |l: &Layer| (l.y + l.h) as f64;
     let content = layers.iter().filter(|l| l.drawable()).map(bottom).fold(f64::NEG_INFINITY, f64::max);
     let cut = |l: &Layer| crate::split::crop(l, width, height, rgba).is_some_and(|art| crate::contact::cut_edge(&art));
-    if !cut(torso) {
+    // A split figure's top is read as the one surface it draws (format §5.14.5).
+    let surface = crate::pieces::split_top(layers);
+    let torso_cut = match &surface {
+        Some(surface) => crate::pieces::surface_pixels(surface, |i| crate::split::crop(&layers[i], width, height, rgba)).is_some_and(|art| crate::contact::cut_edge(&art)),
+        None => cut(torso),
+    };
+    if !torso_cut {
         return Vec::new();
     }
     (0..layers.len())

@@ -38,7 +38,8 @@ fn family(layer: &Layer) -> Option<String> {
 
 /// `turnKeyFor`: a lock of front hair cut into its own layer turns by its own key where one was
 /// measured; an iris by its own inside the white; a mouth, nose or brow without one with the face;
-/// one keyed across but not nodding borrows the face's nod, without its colour.
+/// one keyed across but not nodding borrows the face's nod, without its colour; a piece that follows
+/// its own key (§5.14.5) takes it where one was measured.
 /// A piece that follows what it is worn on (`mount`) takes none: its role's were fitted on other
 /// pieces.
 pub(crate) fn key(keyforms: &HashMap<String, TurnKey>, layer: &Layer) -> Option<TurnKey> {
@@ -46,21 +47,16 @@ pub(crate) fn key(keyforms: &HashMap<String, TurnKey>, layer: &Layer) -> Option<
     if crate::mount::of(layer).is_some() {
         return None;
     }
-    if family == "front-hair"
-        && let Some(digits) = layer.name.strip_prefix("front-hair-")
-        && !digits.is_empty()
-        && digits.bytes().all(|b| b.is_ascii_digit())
-        && let Some(own) = keyforms.get(&format!("front-hair:{digits}"))
-    {
-        return Some(own.clone());
-    }
-    if let Some(side) = family.strip_prefix("eye:")
-        && ["iris", "irides", "lovestruck-heart"].iter().any(|k| layer.role.contains(k))
-        && let Some(own) = keyforms.get(&format!("iris:{side}"))
-    {
-        return Some(own.clone());
-    }
-    let key = keyforms.get(&family);
+    // A lock, an iris, or a piece that follows its own key (format §5.14.5) has a key of its own;
+    // else its family's.
+    let lock = layer.name.strip_prefix("front-hair-").filter(|digits| family == "front-hair" && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()));
+    let iris = family.strip_prefix("eye:").filter(|_| ["iris", "irides", "lovestruck-heart"].iter().any(|k| layer.role.contains(k)));
+    let own = match (lock, iris) {
+        (Some(digits), _) => Some(format!("front-hair:{digits}")),
+        (None, Some(side)) => Some(format!("iris:{side}")),
+        _ => layer.own_key.clone(),
+    };
+    let key = own.and_then(|own| keyforms.get(&own)).or_else(|| keyforms.get(&family));
     if !["mouth", "nose", "brow:L", "brow:R"].contains(&family.as_str()) {
         return key.cloned();
     }

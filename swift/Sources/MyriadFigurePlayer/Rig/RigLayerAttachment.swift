@@ -13,10 +13,12 @@ public struct RigLayerAttachment: Sendable {
         /// What it is worn on, as the player reads it (RigLayerMount), and the package's layer it is drawn for.
         public var mount: RigLayerMount? = nil
         public var packageName: String? = nil
+        /// The key of its own its piece follows (docs/format.md §5.14.5).
+        public var ownKey: String? = nil
         public init(layer: RigPlaybackDocument.Layer, id: Int) {
             self.id = id; name = layer.name; role = layer.role; group = layer.group
             side = layer.side; fade = layer.fade; phys = layer.phys; x = layer.x; y = layer.y; w = layer.w; h = layer.h; cutFrom = layer.cutFrom
-            mount = layer.layerMount; packageName = layer.packageName
+            mount = layer.layerMount; packageName = layer.packageName; ownKey = layer.ownKey
         }
         public var valid: Bool { [x,y,w,h].allSatisfy(\.isFinite) && w > 0 && h > 0 }
     }
@@ -64,7 +66,9 @@ public struct RigLayerAttachment: Sendable {
         let mass = points.reduce(0) { $0 + $1.weight }; guard mass > 0 else { return nil }
         return SIMD2(points.reduce(0) { $0 + $1.x * $1.weight } / mass,points.reduce(0) { $0 + $1.y * $1.weight } / mass)
     }
-    public static func bind(source: Source, hosts: [Host], anchors: Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: ReadPixels? = nil) throws -> Self? {
+    /// `aliases`: the layers a host stands for (a split figure's top pieces, for the first of them, docs/format.md
+    /// §5.14.5): a mount naming any of them holds it.
+    public static func bind(source: Source, hosts: [Host], anchors: Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: ReadPixels? = nil, aliases: [Int:[Source]] = [:]) throws -> Self? {
         // Native gate: a standing layer is not an attachment (its stance moves it). A piece cut out of its host
         // (partSplit, 340aaf38e) hangs from that host and swings there, as upstream binds every rigid layer.
         if source.cutFrom == nil, hosts.first(where: { $0.source.id == source.id })?.binding.input.standing != nil { return nil }
@@ -78,7 +82,11 @@ public struct RigLayerAttachment: Sendable {
         // What it is worn on, where the package says (RigLayerMount) and has it: else its host is guessed by its role. A
         // piece cut out of a layer hangs from that layer whatever the layer is worn on.
         let mount = cutHost == nil ? source.mount : nil
-        var mounted = mount.map { m in hosts.filter { $0.source.id != source.id && m.holds(name: $0.source.packageName ?? $0.source.name,role: $0.source.role,side: $0.source.side) } } ?? []
+        var mounted = [Host]()
+        if let m = mount {
+            let matches = { (c: Source) -> Bool in c.id != source.id && m.holds(name: c.packageName ?? c.name,role: c.role,side: c.side) }
+            mounted = hosts.filter { matches($0.source) || (aliases[$0.source.id]?.contains(where: matches) ?? false) }
+        }
         if let first = mount?.roles?.first(where: { role in mounted.contains { $0.source.role == role } }) { mounted = mounted.filter { $0.source.role == first } }
         let mountedIDs = Set(mounted.map(\.source.id))
         var mountedRoles = [String]()

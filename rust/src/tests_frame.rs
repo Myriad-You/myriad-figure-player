@@ -66,40 +66,77 @@ fn a_package_of_version_9_not_split_further_is_drawn_as_the_typescript_player_dr
     }
 }
 
-#[test]
-fn a_package_of_version_9_split_into_pieces_says_the_core_does_not_play_them() {
-    let missing = |edit: &dyn Fn(&mut serde_json::Value)| test_figure_nine(edit).step(1.0 / 60.0).missing;
-    let pieces = |p: &mut serde_json::Value, more: serde_json::Value| p["pieces"]["pieces"].as_array_mut().unwrap().push(more);
-    // A piece of its own: not cut again.
-    let split = |p: &mut serde_json::Value| p["layers"][1]["piece"] = serde_json::json!("topwear:shirt");
-    assert!(missing(&split).contains(&"pieces"));
-    // Turning with its own key, or with its host.
-    let own = |p: &mut serde_json::Value| pieces(p, serde_json::json!({"id": "skin", "label": "皮肤", "kind": "body", "source": "ai-vision", "follow": "own"}));
-    assert!(missing(&own).contains(&"pieces"));
-    let host = |p: &mut serde_json::Value| {
-        pieces(p, serde_json::json!({"id": "headwear", "label": "发饰", "kind": "accessory", "source": "human", "host": "front-hair", "follow": "host"}))
-    };
-    assert!(missing(&host).contains(&"pieces"));
-    // With no host it follows its family, as version 8.
-    let no_host =
-        |p: &mut serde_json::Value| pieces(p, serde_json::json!({"id": "headwear", "label": "发饰", "kind": "accessory", "source": "human", "follow": "host"}));
-    assert!(missing(&no_host).is_empty());
-    // Two layers of her top, one naming its piece: worn as one surface. A lining is not on it.
-    let surface = |lining: &'static str| {
-        move |p: &mut serde_json::Value| {
-            let mut second = p["layers"][1].clone();
-            second["name"] = serde_json::json!(lining);
-            p["layers"].as_array_mut().unwrap().insert(2, second);
+/// The test figure as a package of version 9 with a hair clip over her front hair (drawn with her nose's pixels), its
+/// piece `headwear:clip`, and `turn` as its turn keys; `edit` changes the playback before it is read.
+fn with_a_clip(turn: serde_json::Value, edit: impl Fn(&mut serde_json::Value)) -> FigureCore {
+    test_figure_nine(|p| {
+        let nose = p["layers"].as_array().unwrap().iter().find(|l| l["name"] == "nose").unwrap().clone();
+        let mut clip = nose;
+        for (k, v) in [("name", serde_json::json!("clip")), ("role", serde_json::json!("headwear")), ("piece", serde_json::json!("headwear:clip"))] {
+            clip[k] = v;
         }
+        for (k, v) in [("x", 100.0), ("y", 30.0), ("z", 21.0)] {
+            clip[k] = serde_json::json!(v);
+        }
+        p["layers"].as_array_mut().unwrap().push(clip);
+        p["turnKeyforms"] = turn.clone();
+        edit(p);
+    })
+}
+
+/// Her frames over a turn of her head, which carries a clip by what it is worn on and turns it by its key.
+fn turning(mut core: FigureCore) -> Vec<Frame> {
+    assert!(core.set("headYaw", 0.6) && core.set("headRoll", 0.3));
+    (0..30).map(|_| core.step(1.0 / 60.0)).collect()
+}
+
+fn same(a: &[Frame], b: &[Frame]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (&a.positions, &a.draws, &a.masks) == (&b.positions, &b.draws, &b.masks))
+}
+
+#[test]
+fn the_core_plays_a_version_9_package_split_into_pieces_as_section_5_14_5_says() {
+    let piece = |p: &mut serde_json::Value, more: serde_json::Value| p["pieces"]["pieces"].as_array_mut().unwrap().push(more);
+    let clip = |extra: serde_json::Value| {
+        let mut entry = serde_json::json!({"id": "headwear:clip", "label": "发夹", "kind": "accessory", "source": "human"});
+        entry.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        entry
     };
-    assert!(missing(&surface("topwear-2")).contains(&"pieces"));
-    // Of a role resolved by its name.
-    let unknown = |p: &mut serde_json::Value| {
-        surface("topwear-2")(p);
-        p["layers"][2]["role"] = serde_json::json!("unknown");
-    };
-    assert!(missing(&unknown).contains(&"pieces"));
-    assert!(missing(&surface("topwear-lining")).is_empty());
+    let lattice = |v: f64| serde_json::json!({"box": [60.0, 20.0, 240.0, 120.0], "grid": 2, "back": vec![v; 8]});
+    let key = |v: f64| serde_json::json!({"plus": lattice(v), "minus": lattice(-v)});
+    let keys = serde_json::json!({"headwear": key(2.0), "headwear:clip": key(6.0)});
+
+    // A piece that follows its host is worn on it, as a layer whose `mount` names it; and nothing is missing.
+    let followed = turning(with_a_clip(keys.clone(), |p| piece(p, clip(serde_json::json!({"host": "face", "follow": "host"})))));
+    let mounted = turning(with_a_clip(keys.clone(), |p| p["layers"].as_array_mut().unwrap().last_mut().unwrap()["mount"] = serde_json::json!("face")));
+    let guessed = turning(with_a_clip(keys.clone(), |_| {}));
+    assert!(same(&followed, &mounted));
+    assert!(!same(&followed, &guessed), "the face, not the front hair it is drawn over");
+    assert!(followed.iter().all(|f| f.missing.is_empty()), "{:?}", followed[0].missing);
+
+    // A piece that follows its own key turns by it, as one whose role's key it were.
+    let own = turning(with_a_clip(keys.clone(), |p| piece(p, clip(serde_json::json!({"follow": "own"})))));
+    let as_its_roles = turning(with_a_clip(serde_json::json!({"headwear": key(6.0)}), |_| {}));
+    assert!(same(&own, &as_its_roles));
+    assert!(!same(&own, &guessed), "its own key, not its role's");
+    assert!(own.iter().all(|f| f.missing.is_empty()));
+
+    // Two layers of her top on one rectangle, one naming its piece, deform as one surface.
+    let split = test_figure_nine(|p| {
+        let mut second = p["layers"][1].clone();
+        second["name"] = serde_json::json!("topwear:cardigan");
+        second["piece"] = serde_json::json!("topwear:cardigan");
+        p["layers"][1]["piece"] = serde_json::json!("topwear:shirt");
+        p["layers"].as_array_mut().unwrap().insert(2, second);
+    });
+    let whole = test_figure_nine(|_| {});
+    let span = |core: &FigureCore, i: usize| core.layout().layers[i].vertices.clone().unwrap();
+    let (shirt, cardigan, top) = (span(&split, 1), span(&split, 2), span(&whole, 1));
+    assert_eq!(split.layout().layers[2].name, "topwear:cardigan");
+    let (worn, alone) = (turning(split), turning(whole));
+    assert!(worn.iter().all(|f| f.missing.is_empty()));
+    assert!(worn.iter().zip(&alone).all(|(w, a)| w.positions[shirt.clone()] == w.positions[cardigan.clone()] && w.positions[shirt.clone()] == a.positions[top.clone()]), "both pieces where her top alone is");
+    assert!(worn[0].positions[shirt.clone()] != worn[29].positions[shirt], "her top turns with her");
 }
 
 /// Drives `core` as the TypeScript player was driven for `rust/fixtures/frame-oracle.json` and holds every sampled

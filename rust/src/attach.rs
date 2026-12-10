@@ -115,23 +115,50 @@ fn standing(layer: &Layer, playback: &Playback) -> bool {
 /// it apart from this (`earwear::Pieces`).
 /// `halves`: each half of a split pair as it was drawn, which the Mac binds by (it crops them from
 /// the atlas as it came, a piece cut from one still on it).
+/// A split figure's top pieces deform as one surface (format §5.14.5): to what rides it they are one
+/// host, the first piece, read as the surface's drawing, and a `mount` naming any of them holds it;
+/// the pieces themselves ride nothing, as the one top layer rode nothing.
 pub fn bind_all(playback: &Playback, width: usize, height: usize, rgba: &[u8], halves: &HashMap<usize, Art>) -> Vec<(usize, Held)> {
     let layers = &playback.layers;
-    let image = |i: usize| halves.get(&i).cloned().or_else(|| split::crop(&layers[i], width, height, rgba));
+    let surface = crate::pieces::split_top(layers);
+    let surface_image = surface.as_ref().and_then(|s| crate::pieces::surface_pixels(s, |i| split::crop(&layers[i], width, height, rgba)));
+    let image = |i: usize| match (&surface, &surface_image) {
+        (Some(s), _) if s[0] == i => surface_image.clone(),
+        _ => halves.get(&i).cloned().or_else(|| split::crop(&layers[i], width, height, rgba)),
+    };
+    let hosts = Hosts { surface: surface.as_deref().unwrap_or(&[]) };
     let mut held = Vec::new();
     for (i, layer) in layers.iter().enumerate() {
-        if !layer.drawable() || layer.cut.is_some() || !rigid(layer) || standing(layer, playback) {
+        if !layer.drawable() || layer.cut.is_some() || !rigid(layer) || standing(layer, playback) || hosts.surface.contains(&i) {
             continue;
         }
-        if let Some((upper, lower)) = bridge(playback, i, &image) {
+        if let Some((upper, lower)) = bridge(playback, i, &image, &hosts) {
             held.push((i, Held::Bridge { upper, lower }));
-        } else if let Some(hold) = hold(playback, i, &image) {
+        } else if let Some(hold) = hold(playback, i, &image, &hosts) {
             held.push((i, Held::Rigid(hold)));
         }
     }
     share_earring_hosts(playback, &mut held);
     share_hat_anchor(playback, &mut held, &image);
     held
+}
+
+/// What may hold an accessory: every layer but a split top's pieces after its first, which stands for
+/// them all (`bindLayerAttachments`' `attachmentHosts`, `surfaceAliases`).
+struct Hosts<'a> {
+    surface: &'a [usize],
+}
+
+impl Hosts<'_> {
+    fn hides(&self, c: usize) -> bool {
+        self.surface.iter().skip(1).any(|&s| s == c)
+    }
+
+    /// Whether candidate `c` is held by a mount that holds `holds`: itself, or for the surface's first
+    /// layer, any of the surface's.
+    fn holds(&self, c: usize, holds: impl Fn(usize) -> bool) -> bool {
+        holds(c) || (self.surface.first() == Some(&c) && self.surface.iter().any(|&s| holds(s)))
+    }
 }
 
 /// `RigLayerAttachment.bind` for each piece cut out of its host: where it hangs from is the middle
@@ -169,14 +196,19 @@ pub(crate) fn cut_anchors(playback: &mut Playback, width: usize, height: usize, 
 /// order, else the nearest of the first kind there is; held at the middle of what lies on it.
 /// A piece that says what it is worn on (`mount`) picks among those layers only, where there are
 /// any: of a part of her body, those of its first role drawn; of a piece, that piece's layers.
-fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>) -> Option<Hold> {
+fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>, hosts: &Hosts) -> Option<Hold> {
     let layers = &playback.layers;
     let source = &layers[index];
     let samples = footprint(source, image(index).as_ref());
     let mut center = centroid(&samples).unwrap_or([(source.x + source.w / 2.0) as f64, (source.y + source.h * if source.role == "earwear" { 0.12 } else { 0.5 }) as f64]);
     let holding: Vec<usize> = crate::mount::of(source).map_or_else(Vec::new, |mount| {
         let holding: Vec<usize> = (0..layers.len())
-            .filter(|&c| c != index && layers[c].drawable() && mount.holds(crate::mount::package_name(layers, c), &layers[c].role, layers[c].side.as_deref()))
+            .filter(|&c| {
+                c != index
+                    && layers[c].drawable()
+                    && !hosts.hides(c)
+                    && hosts.holds(c, |m| m != index && mount.holds(crate::mount::package_name(layers, m), &layers[m].role, layers[m].side.as_deref()))
+            })
             .collect();
         match mount.roles.and_then(|roles| roles.iter().find(|r| holding.iter().any(|&c| layers[c].role == **r))) {
             Some(first) => holding.into_iter().filter(|&c| layers[c].role == *first).collect(),
@@ -201,7 +233,7 @@ fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>
     for role in roles {
         let (mut distance, mut covered, mut nearest, mut role_fallback) = (f64::INFINITY, -1.0, f64::INFINITY, None);
         for (c, candidate) in layers.iter().enumerate() {
-            if c == index || candidate.role != *role || !candidate.drawable() {
+            if c == index || candidate.role != *role || !candidate.drawable() || hosts.hides(c) {
                 continue;
             }
             if !holding.is_empty() {
@@ -266,7 +298,7 @@ fn over_front_hair(playback: &Playback, index: usize, host: usize, samples: &[Fo
 
 /// `RigNeckwearBridge.bind`: a necklace drawn across the foot of her neck, lying on her one neck
 /// above and her one top below over enough of it, held at each where it lies on them.
-fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>) -> Option<(Hold, Hold)> {
+fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>, hosts: &Hosts) -> Option<(Hold, Hold)> {
     let layers = &playback.layers;
     let source = &layers[index];
     let neck_bottom = playback.anchors.neck_bottom as f64;
@@ -281,7 +313,7 @@ fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Ar
         return None;
     }
     let held_by = |points: &[Footprint], role: &str| -> Option<Hold> {
-        let candidates: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].role == role && layers[i].drawable()).collect();
+        let candidates: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].role == role && layers[i].drawable() && !hosts.hides(i)).collect();
         let [host] = candidates[..] else { return None };
         let art = image(host)?;
         let contact: Vec<Footprint> = points.iter().copied().filter(|p| coverage(&[*p], &layers[host], &art) >= 0.8).collect();
