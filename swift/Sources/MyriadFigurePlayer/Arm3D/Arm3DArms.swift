@@ -1,0 +1,217 @@
+import Foundation
+
+/// Her two sides' modelled arms, as her motion steps them (`Anime25DArmVariants` for the sides whose gesture arms carry a
+/// model; rust/src/arm3d/arms.rs): bound once, raised as her drivers ask, posed once she is drawn, and handed to the
+/// renderer.
+///
+/// Each frame (`RigSceneMotion`), once her layers' opacities are written and with her drawn gesture arms' (`RigGestureArms`,
+/// which leaves alone the sides `modelled` names): `follow`, `applyOpacity`; once she is deformed: `applyLift`, then
+/// `draws` and `follows` for the renderer. Layers are named by their ids in her scene (`RigSceneGeometry.Layer.id`)
+/// throughout; within, as in the Rust port, by their place in her layers as her package gives them (pieces cut from a
+/// layer just after it), not as her neck's repair reorders them to draw her (`RigNeckSurfaceLayout.drawOrder`).
+/// The cloths lifted off her layers with a standing figure's arm (`Draw.cloths`, `worn`) are 4e's.
+extension Arm3D {
+    /// One arm to draw this frame (`drawModelled`): its gesture's pictures, where it is, and what of her is drawn again
+    /// over its upper arm.
+    struct Draw: Equatable, Sendable {
+        let bound: Bound
+        let frame: Frame
+        /// What of her is drawn again over its upper arm: her layers, by id, in the order she is drawn.
+        let front: [Int]
+        /// Drawn under the arm turned to, while that comes in (`leavingFrame`): no front of its own.
+        let leaving: Bool
+        // (`cloths`: the cloths lifted off her layers with it, drawn over it: 4e.)
+
+        /// (Two draws are the same arm, posed alike, in the same pictures.)
+        static func == (a: Draw, b: Draw) -> Bool {
+            a.bound === b.bound && a.leaving == b.leaving && a.frame.pose == b.frame.pose && a.frame.presence == b.frame.presence
+        }
+    }
+
+    /// A gesture layer drawn in its host's place with a picture of its own (the body its arm leaves bare).
+    struct Own: Equatable, Sendable {
+        var layer: Int
+        var picture: Tex
+    }
+
+    /// What of her the renderer draws of the modelled arms beside them (`Follow`): each gesture layer drawn in its host's
+    /// place (`host`, by id) with a picture of its own.
+    struct Follow: Equatable, Sendable {
+        var host: Int
+        var layers: [Own]
+    }
+
+    /// Rust's `Layer::eye() == Eye::None`: an eye's white or iris, on a side, is not drawn as an ordinary picture.
+    fileprivate static func ordinary(_ l: RigPlaybackDocument.Layer) -> Bool {
+        let white = l.name.hasPrefix("eyewhite") || l.role == "eye-silly-white"
+        let iris = l.name.hasPrefix("irides") || l.role == "iris-silly" || l.role == "lovestruck-heart"
+        let sided = l.side == "L" || l.side == "R"
+        return !(sided && (white || iris))
+    }
+
+    /// Her modelled sides.
+    struct Arms: Sendable {
+        /// One of her layers as a side is bound from it: its id, its record, its mesh at rest, and where its pixels are
+        /// in the atlas (0–1: x, y, w, h; none, its record's own).
+        struct Layer: Sendable {
+            var id: Int
+            var source: RigPlaybackDocument.Layer
+            var rest: [SIMD2<Float>]
+            var indices: [UInt32]
+            var region: SIMD4<Double>? = nil
+        }
+
+        private var sides: [(index: Int, side: Side, front: [Int])] = []
+        private var ids: [Int] = []
+        private var rest: [[SIMD2<Float>]] = []
+        private var indices: [[UInt32]] = []
+        /// Every picture her modelled sides are drawn with, their gesture layers' own too, as bound: what the renderer
+        /// keeps uploaded while she wears them (`Arm3D.View.keep`), however many frames go by without one of them drawn.
+        private(set) var pictures: Set<UInt64> = []
+
+        /// No modelled side.
+        init() {}
+
+        /// Each side whose gesture arms carry a model that binds, `L` then `R`: from her `layers` in her package's order
+        /// (pieces cut from a layer just after it), on a canvas `canvas` wide and tall, drawn from `atlas` (premultiplied; none binds nothing).
+        static func bind(_ layers: [Layer], canvas: P2, atlas: AtlasPixels?) -> Arms {
+            var arms = Arms()
+            arms.ids = layers.map(\.id)
+            arms.rest = layers.map(\.rest)
+            arms.indices = layers.map(\.indices)
+            // (Nothing modelled to bind: no work.)
+            guard carriesModel(layers.lazy.map(\.source)), let atlas, atlas.width > 0, atlas.height > 0, atlas.pixels.count >= atlas.width * atlas.height * 4 else { return arms }
+            let regions = layers.map { $0.region ?? SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h) }
+            let figure = Figure(layers: layers.map(\.source), regions: regions, rest: arms.rest, indices: arms.indices, atlas: atlas, canvas: canvas,
+                                ordinary: layers.map { Arm3D.ordinary($0.source) })
+            for (i, code) in [(0, "L"), (1, "R")] {
+                guard let side = Side.bind(figure, code) else { continue }
+                arms.sides.append((i, side, side.front.map { arms.ids[$0] }))
+                arms.pictures.formUnion(side.pictures)
+            }
+            return arms
+        }
+
+        /// Whether any of her layers is a gesture arm that carries a model.
+        static func carriesModel(_ sources: some Sequence<RigPlaybackDocument.Layer>) -> Bool {
+            sources.contains { $0.role == "arm-variant" && $0.armVariant?.value?.model != nil }
+        }
+
+        /// Her scene's layers (`geometry`), in her package's order (`renderSources`, as the Rust port's playback has
+        /// them; not her draw order, which her neck's repair may change), drawn from `texture`: the atlas as her renderer
+        /// uploads it, premultiplied, its patches on (`RigAtlasPixels.textureData(patches:)` with her bindings'
+        /// `texturePatches`), asked for only when a gesture arm carries a model. A piece cut out of a layer draws its own
+        /// pixels, not the atlas's (`createCutTexture`): they are laid below the atlas, as the Rust port's split lays
+        /// them, and read from there.
+        static func bind(geometry: RigSceneGeometry, texture: () throws -> Data) rethrows -> Arms {
+            let artwork = geometry.artwork
+            let width = artwork.atlas.straight.width, height = artwork.atlas.straight.height
+            let canvas = P2(artwork.document.pixelCanvas.width, artwork.document.pixelCanvas.height)
+            let byID = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, $0) })
+            var layers = artwork.plan.renderSources.compactMap { byID[$0.id] }.map { g in
+                Layer(id: g.id, source: g.entry.source, rest: g.rest, indices: g.indices.map(UInt32.init))
+            }
+            guard carriesModel(layers.lazy.map(\.source)) else { return bind(layers, canvas: canvas, atlas: nil) }
+            let texture = try texture()
+            guard texture.count == width * height * 4 else { return bind(layers, canvas: canvas, atlas: nil) }
+            let regions = layers.map { SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h) }
+            let cuts = layers.indices.compactMap { i in artwork.plan.cutPixels[layers[i].id].map { (layer: i, pixels: $0) } }
+            let (atlas, moved) = laidBelow(AtlasPixels(pixels: [UInt8](texture), width: width, height: height), regions: regions, cuts: cuts)
+            for i in layers.indices { layers[i].region = moved[i] }
+            return bind(layers, canvas: canvas, atlas: atlas)
+        }
+
+        /// `atlas` with each cut piece's own pixels (straight; premultiplied here as the renderer premultiplies them) laid
+        /// below it, one under another from its left edge, and each layer's region (`regions`, by place) where its pixels
+        /// now are. Should any piece not fit (wider than the atlas, or not whole), none is laid, as the Rust port's split
+        /// then leaves her whole.
+        ///
+        /// Not as the Rust port's split in three ways, each for her scene as this port draws it: her pieces are laid one
+        /// under another, not on shelves padded `PAD` apart (only where they are read from differs); one that fits the
+        /// atlas's width is laid however little room is left beside it, and however tall the atlas grows past
+        /// `ATLAS_MAX_SIDE` (this atlas is only read here, never uploaded; there the atlas is one texture and a piece
+        /// must fit it); and one not laid stays a layer, read where her package has it. Her renderer draws each piece
+        /// from its own texture (`RigArtworkPlan.cutPixels`) whatever the atlas's size, so her pieces are her layers
+        /// here as they are there, where the Rust port, not splitting, has none.
+        static func laidBelow(_ atlas: AtlasPixels, regions: [SIMD4<Double>], cuts: [(layer: Int, pixels: RigContactRaster)]) -> (AtlasPixels, [SIMD4<Double>]) {
+            guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width <= atlas.width && $0.layer < regions.count }) else { return (atlas, regions) }
+            let fits = cuts
+            let w = atlas.width, h = atlas.height
+            let total = h + fits.reduce(0) { $0 + $1.pixels.height }
+            var pixels = atlas.pixels
+            pixels.append(contentsOf: repeatElement(0, count: (total - h) * w * 4))
+            let k = Double(h) / Double(total)
+            var out = regions.map { SIMD4($0[0], $0[1] * k, $0[2], $0[3] * k) }
+            var top = h
+            for cut in fits {
+                let own = [UInt8](RigAtlasPixels.premultiply(cut.pixels.pixels))
+                let row = cut.pixels.width * 4
+                for y in 0..<cut.pixels.height {
+                    let at = (top + y) * w * 4
+                    pixels.replaceSubrange(at..<at + row, with: own[y * row..<(y + 1) * row])
+                }
+                out[cut.layer] = SIMD4(0, Double(top) / Double(total), Double(cut.pixels.width) / Double(w), Double(cut.pixels.height) / Double(total))
+                top += cut.pixels.height
+            }
+            return (AtlasPixels(pixels: pixels, width: w, height: total), out)
+        }
+
+        /// Which sides play their gestures as a model (for `RigGestureArms(modelled:)`).
+        var modelled: (left: Bool, right: Bool) { (sides.contains { $0.index == 0 }, sides.contains { $0.index == 1 }) }
+
+        /// What each modelled side (`[L, R]`) shows or is raising now (`Arm3DSide.raised`); none while down or going
+        /// down, or not modelled.
+        var raised: [String?] { [0, 1].map { i in sides.first { $0.index == i }?.side.raised() } }
+
+        /// `follow`: raises on each side the gesture whose driver is strongest past a half.
+        mutating func follow(_ d: RigDriver) {
+            for k in sides.indices {
+                let best = RigGestureArms.strongest(d, side: sides[k].index, among: sides[k].side.gestureNames())
+                sides[k].side.request(best)
+            }
+        }
+
+        /// `applyOpacity`, both sides: steps each to `t` and writes its layers' opacities into `opacities` (by id; a layer
+        /// not there is left out).
+        mutating func applyOpacity(time t: Double, _ opacities: inout [Int: Double]) {
+            let ids = self.ids
+            for k in sides.indices {
+                sides[k].side.applyOpacity(t) { layer, value in
+                    let id = ids[layer]
+                    if opacities[id] != nil { opacities[id] = value }
+                }
+            }
+        }
+
+        /// `applyLift`, both sides, once her layers are deformed (`positions`, by id): `swing` gives the drawn arm of a
+        /// layer (by id) as a modelled one stands for it, `chest` her chest's turn and her lean's scale at her shoulders
+        /// (a standing figure's), `onBody` her body's lean and lift as her shader puts them on.
+        mutating func applyLift(positions: [Int: [SIMD2<Float>]], swing: (Int) -> Swing?, chest: (turn: Double, near: Double)?, onBody: (V3) -> V3) {
+            let ids = self.ids, rest = self.rest
+            let now = ids.map { positions[$0] }
+            for k in sides.indices {
+                let base = sides[k].side.bases.first
+                sides[k].side.applyLift(positions: now, rest: rest, swing: base.flatMap { swing(ids[$0]) }, chest: chest, onBody: onBody)
+            }
+        }
+
+        /// `drawModelled`'s arms this frame, each side's leaving one under its own.
+        mutating func draws(positions: [Int: [SIMD2<Float>]], onBody: @escaping (V3) -> V3) -> [Draw] {
+            let placed = Placed(positions: ids.map { positions[$0] }, rest: rest, indices: indices, onBody: onBody)
+            var out: [Draw] = []
+            for k in sides.indices {
+                let front = sides[k].front
+                if let drawn = sides[k].side.leavingFrame(placed) { out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: true)) }
+                if let drawn = sides[k].side.frame(placed) { out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false)) }
+            }
+            return out
+        }
+
+        /// The gesture layers drawn in their hosts' places, with pictures of their own.
+        func follows() -> [Follow] {
+            sides.compactMap { s in
+                s.side.host.map { host in Follow(host: ids[host], layers: s.side.owns.map { Own(layer: ids[$0.layer], picture: $0.picture) }) }
+            }
+        }
+    }
+}

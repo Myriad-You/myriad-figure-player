@@ -248,6 +248,8 @@ private func wavingFigure() throws -> RigSceneMotion {
     for i in 3...40 { frame = try present(i) }
     #expect(try layer(frame, wave).opacity == 1 && layer(frame, arm).opacity == 0)
     #expect(try layer(frame, wave).positions == scene.positions[wave])
+    // Nothing modelled: no arm drawn as a model, raised or at rest, and her body answers the drawn one.
+    #expect(frame.arms.isEmpty && frame.follows.isEmpty && scene.raisedDrawnGestures == scene.raisedGestures)
     var carried = driver
     carry.step(&carried, elapsed: 1.0 / 60, raised: scene.raisedGestures)
     #expect(carried.angleZ < -0.05 && carried.body < -0.03 && carried.angleY > 0)

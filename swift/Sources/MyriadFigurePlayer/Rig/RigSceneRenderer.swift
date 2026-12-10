@@ -8,6 +8,11 @@ import Metal
     private let paint, invisible, whiteL, whiteR, faceSkin, sticker: MTLRenderPipelineState
     private let stickerInk: SIMD4<Float>
     private let noStencil, writeStencil, readStencil: MTLDepthStencilState
+    /// Only where a modelled arm's upper arm is marked (`gl.EQUAL, ARM3D_STENCIL`): what she draws over it, drawn again.
+    private let armFront: MTLDepthStencilState
+    /// Her modelled gesture arms (rust/src/arm3d/view.rs), made the first time a frame has one or a picture of its own
+    /// for her; the pictures of her own they leave her body in are uploaded with theirs.
+    private var arms: Arm3D.View?
     private struct Mesh { let indices: MTLBuffer, count: Int, uvs: [SIMD2<Float>] }
     private let meshes: [Int:Mesh], collarMesh: Mesh?
     /// A glint on her jewellery (accessoryGlint.ts): the star, premultiplied white, and the square it is drawn on.
@@ -78,6 +83,11 @@ import Metal
             guard let result = device.makeDepthStencilState(descriptor: d) else { throw FigureError.invalid(String(localized: "rigAsset.error.occlusionStateAlloc", defaultValue: "无法分配遮挡状态")) }; return result
         }
         noStencil = try state(0); writeStencil = try state(1); readStencil = try state(2)
+        let front = MTLDepthStencilDescriptor(), marked = MTLStencilDescriptor()
+        marked.stencilCompareFunction = .equal; marked.depthStencilPassOperation = .keep; marked.readMask = Arm3D.View.stencil; marked.writeMask = 0
+        front.frontFaceStencil = marked; front.backFaceStencil = marked
+        guard let armFront = device.makeDepthStencilState(descriptor: front) else { throw FigureError.invalid(String(localized: "rigAsset.error.occlusionStateAlloc", defaultValue: "无法分配遮挡状态")) }
+        self.armFront = armFront
         let art = geometry.artwork.atlas, width = art.straight.width, height = art.straight.height
         let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,width: width,height: height,mipmapped: true)
         td.mipmapLevelCount = min(3,Int(floor(log2(Double(max(width,height))))) + 1); td.usage = [.shaderRead]; td.storageMode = .shared
@@ -226,10 +236,10 @@ import Metal
             e.setViewport(viewport); e.setFragmentTexture(paintAtlas,index: 0); e.setFragmentTexture(maskPass ? paintAtlas : mask,index: 1); e.setFragmentSamplerState(sampler,index: 0)
             return e
         }
-        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil, faceSkin: Bool = false, glint: (offset: Int, glint: RigAccessoryGlint.Draw)? = nil) {
+        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil, faceSkin: Bool = false, glint: (offset: Int, glint: RigAccessoryGlint.Draw)? = nil, picture: MTLTexture? = nil) {
             let s = g.entry.source, state = states[g.id]!, m = state.transform
             // Her surface has nothing of what has a picture of its own, which her light atlas lacks.
-            if onSurface, !maskPass, glint != nil || frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
+            if onSurface, !maskPass, glint != nil || picture != nil || frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
             var v: [Float] = [m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,Float(canvas.width),Float(canvas.height),0,0,Float(frame.bodyPivot.x),Float(frame.bodyPivot.y),Float(frame.bodyRoll),Float(frame.bodyBendHeight)]
             let lift = frame.bodyLift, pitch = lift?.pitchCoefficients ?? .zero
             v.append(contentsOf: [Float(lift?.centerX ?? 0),Float(lift?.upperY ?? 0),Float(lift?.lowerY ?? 1),Float(lift?.amount ?? 0),Float(pitch.x),Float(pitch.y),Float(pitch.z),0])
@@ -237,8 +247,9 @@ import Metal
             let direction = s.fade == "eyeCry" ? (s.side == "L" ? -1.0 : 1.0) : 0
             // Its own place draws what is left of it once its share seen from behind the face is drawn there (52c0b0c7b).
             var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace)),cut,Float(frame.presentation.frame.mouth.time),aperture ? 0 : Float(direction * frame.presentation.frame.mouth.expression.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : !maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0,maskPass ? 1 : 0]
-            let own = !maskPass && glint == nil && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
-            let cutTexture = maskPass || own != nil || glint != nil || s.renderKind == .iris ? nil : cutTextures[g.id]
+            // A picture of its own given (a gesture layer drawn in its host's place, Arm3D.Follow) is drawn whole.
+            let own = !maskPass && glint == nil && picture == nil && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
+            let cutTexture = maskPass || own != nil || glint != nil || s.renderKind == .iris ? nil : picture ?? cutTextures[g.id]
             let uv = glint != nil ? SIMD4(0,0,1,1) : own?.uv ?? (cutTexture == nil ? .zero : SIMD4(0,0,1,1))
             f.append(contentsOf: [Float(uv.x),Float(uv.y),Float(uv.z),Float(uv.w)])
             // bindLayerUniforms: the keyed multiply colour, white without one.
@@ -268,10 +279,30 @@ import Metal
         guard stack.count == geometry.layers.count else { throw FigureError.invalid(String(localized: "rigAsset.error.drawOrder", defaultValue: "绘制顺序无效")) }
         // lastFrontHairShowingBrows (renderer.ts): the brows showing through the bangs are drawn again after the last
         // front hair, kept to the face's skin; none when no brow shows through, or there is no hair or face to keep to.
+        // The gesture layers a modelled arm leaves her body bare in, each drawn just after its host with a picture of its
+        // own, not in its own place (render.rs `followers`, `ownTexture`).
+        var followers = [Int: [(id: Int, picture: MTLTexture)]](), following = Set<Int>()
+        if !frame.follows.isEmpty {
+            let view = try armView()
+            for f in frame.follows where byID[f.host] != nil {
+                for own in f.layers where byID[own.layer] != nil {
+                    guard let picture = view.texture(own.picture) else { continue }
+                    followers[f.host, default: []].append((own.layer, picture)); following.insert(own.layer)
+                }
+            }
+        }
         func headFace(_ g: RigSceneGeometry.Layer) -> Bool { g.entry.source.role == "face" && g.entry.source.group == "head" }
         let brows = frame.browsOverHair > 0 ? stack.filter { $0.entry.source.role == "eyebrow" } : []
         let browsAfter = brows.isEmpty || !stack.contains(where: headFace) ? nil
             : stack.last { $0.entry.source.role == "front-hair" && $0.entry.source.group == "head" }?.id
+        func drawSticker(_ e: MTLRenderCommandEncoder, _ sample: RigThinkingSticker.Sample) {
+            var uniforms = [SIMD4<Float>(Float(sample.x),Float(sample.y),Float(sample.size),Float(sample.amount)),
+                            SIMD4<Float>(Float(canvas.width),Float(canvas.height),Float(sample.phase),0),stickerInk]
+            e.setRenderPipelineState(sticker); e.setDepthStencilState(noStencil)
+            e.setVertexBytes(&uniforms,length: uniforms.count * MemoryLayout<SIMD4<Float>>.stride,index: 0)
+            e.setFragmentBytes(&uniforms,length: uniforms.count * MemoryLayout<SIMD4<Float>>.stride,index: 0)
+            e.drawPrimitives(type: .triangle,vertexStart: 0,vertexCount: 6)
+        }
         func paintFigure() throws {
         let eye = try begin(maskPass: true,clear: true)
         for g in geometry.layers {
@@ -288,6 +319,8 @@ import Metal
         var behindDrawn = false
         for g in stack {
             let s = g.entry.source, l = states[g.id]!
+            // Drawn after its host, with a picture of its own, not here.
+            if following.contains(g.id) { continue }
             if !behindDrawn && s.role == "face" {
                 // drawBehindFace (renderer.ts:405): what is seen from behind the face, drawn just before it; the face and
                 // everything over it hide what of it they cover. Here too it fades with its share (0429e9ba0), gone once
@@ -316,13 +349,24 @@ import Metal
             }
             // What follows it, a glint on it, right after it, whether or not it is drawn (renderer.ts followers); before
             // the brows shown through the bangs, as Swift runs the later defer first.
+            // (None on what a gesture layer follows: render.rs, accessoryGlint.ts.)
             defer {
-                for (offset, glint) in glints[g.id] ?? [] {
+                for (offset, glint) in followers[g.id] == nil ? glints[g.id] ?? [] : [] {
                     let opacity = glint.opacity * (1 - l.behindFace)
                     guard opacity >= 0.004 else { continue }
                     e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
                     draw(e,g,opacity: Float(opacity),glint: (offset,glint))
                     if measure && !onSurface { work.drawnLayers += 1 }
+                }
+            }
+            // The gesture layers following it, right after it whether or not it is drawn, before its glints (render.rs
+            // followers); none on her surface, which has nothing of what has a picture of its own.
+            defer {
+                for (id, picture) in followers[g.id] ?? [] where !onSurface {
+                    guard let f = byID[id] else { continue }
+                    e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
+                    draw(e,f,picture: picture)
+                    if measure { work.drawnLayers += 1 }
                 }
             }
             guard l.opacity * (1 - l.behindFace) >= 0.004 || s.name.hasPrefix("eyewhite"), s.renderKind != .iris || s.side != nil else { continue }
@@ -340,15 +384,54 @@ import Metal
                 if let back = geometry.layers.first(where: { $0.id == crown.hostID }), states[back.id]!.opacity >= 0.004 { draw(e,back,crown: SIMD2(Float(crown.band.start),Float(crown.band.end))) }
             }
         }
-        if let sample = frame.thinkingSticker, sample.amount >= 0.002, !onSurface {
-            var uniforms = [SIMD4<Float>(Float(sample.x),Float(sample.y),Float(sample.size),Float(sample.amount)),
-                            SIMD4<Float>(Float(canvas.width),Float(canvas.height),Float(sample.phase),0),stickerInk]
-            e.setRenderPipelineState(sticker); e.setDepthStencilState(noStencil)
-            e.setVertexBytes(&uniforms,length: uniforms.count * MemoryLayout<SIMD4<Float>>.stride,index: 0)
-            e.setFragmentBytes(&uniforms,length: uniforms.count * MemoryLayout<SIMD4<Float>>.stride,index: 0)
-            e.drawPrimitives(type: .triangle,vertexStart: 0,vertexCount: 6)
-        }
+        // With a modelled arm the sticker is drawn over it, once it is laid on her.
+        if frame.arms.isEmpty, let sample = frame.thinkingSticker, sample.amount >= 0.002, !onSurface { drawSticker(e,sample) }
         e.endEncoding()
+        }
+        // `redraw`: `ids` again, only where the stencil marks a modelled arm's upper arm.
+        func redraw(_ e: MTLRenderCommandEncoder, _ ids: [Int]) {
+            e.setRenderPipelineState(paint); e.setDepthStencilState(armFront); e.setStencilReferenceValue(Arm3D.View.stencil)
+            e.setFragmentTexture(mask,index: 1)
+            for id in ids {
+                guard let g = byID[id] else { continue }
+                draw(e,g,aperture: g.entry.source.renderKind == .neck && collarMesh != nil)
+            }
+        }
+        // The modelled gesture arms over her (drawModelled, render.rs), each rendered into its own target and laid on;
+        // then what she draws over its upper arm drawn again there (hair over the shoulder). On her surface too, flat
+        // and in front of all the rest (what lies behind a raised hand is not the hand's surface), and what she draws in
+        // front of its upper arm, from her light atlas. (The cloths lifted off her with a standing figure's arm are 4e's.)
+        func paintArms() throws {
+            let view = try armView()
+            let width = Int(viewport.width.rounded()), height = Int(viewport.height.rounded())
+            let surface = lightSurface.flatMap { s in lightAtlas.map { (s,$0) } }
+            for d in frame.arms {
+                guard let arm = view.render(d,width: width,height: height,origin: SIMD2(viewport.originX,viewport.originY),surface: surface != nil,commands: commandBuffer) else { continue }
+                // Each pass over her frame (or her surface) with its stencil cleared (markUpperArm clears it each time).
+                var e = try begin(maskPass: false,clear: false)
+                view.composite(e,arm)
+                if arm.marks != nil && !d.front.isEmpty { view.mark(e,arm,upper: true); redraw(e,d.front) }
+                e.endEncoding()
+                if measure { work.drawCalls += 1 }
+                if let (texture, light) = surface {
+                    paintTarget = texture; paintAtlas = light; onSurface = true
+                    defer { paintTarget = lightCopy ?? target; paintAtlas = atlas; onSurface = false }
+                    e = try begin(maskPass: false,clear: false)
+                    view.layOnSurface(e,arm)
+                    e.endEncoding()
+                    if arm.marks != nil && !d.front.isEmpty {
+                        e = try begin(maskPass: false,clear: false)
+                        view.mark(e,arm,upper: true); redraw(e,d.front)
+                        e.endEncoding()
+                    }
+                }
+            }
+            // The thinking sticker stays over all of her.
+            if let sample = frame.thinkingSticker, sample.amount >= 0.002 {
+                let e = try begin(maskPass: false,clear: false)
+                drawSticker(e,sample)
+                e.endEncoding()
+            }
         }
         if let surface = lightSurface, let lightAtlas {
             paintTarget = surface; paintAtlas = lightAtlas; onSurface = true
@@ -356,6 +439,10 @@ import Metal
             paintTarget = lightCopy ?? target; paintAtlas = atlas; onSurface = false
         }
         try paintFigure()
+        if !frame.arms.isEmpty { try paintArms() }
+        // Her arms' pictures stay uploaded while she wears them, drawn this frame or not; once she is bound anew, the
+        // last outfit's are let go.
+        arms?.keep(frame.armPictures)
         if let copy = lightCopy, let gpu = lightGPU {
             try paintLight(copy: copy,surface: lightSurface,onto: target,gpu: gpu,light: light,time: frame.presentation.frame.mouth.time,commandBuffer: commandBuffer)
             if measure { work.drawCalls += 1 }
@@ -370,6 +457,20 @@ import Metal
             if measure { work.drawCalls += 1 }
         }
         if measure { work.frameCpuMs = now() - started; work.drawSubmitMs = work.frameCpuMs - work.uploadSubmitMs; lastWork = work }
+    }
+
+    /// How many of her modelled arms' pictures are uploaded now (for tests).
+    var armPicturesUploaded: Int { arms?.uploaded ?? 0 }
+    /// How many times one of them has been uploaded, all told (for tests).
+    var armPictureUploads: Int { arms?.uploads ?? 0 }
+    /// Her surface for the light as last drawn (for tests).
+    var lightSurfaceTexture: MTLTexture? { lightSurface }
+
+    private func armView() throws -> Arm3D.View {
+        if let arms { return arms }
+        let made = try Arm3D.View(device: device,frameColor: .bgra8Unorm,frameStencil: .stencil8)
+        arms = made
+        return made
     }
 
     private func makeLightGPU() throws -> (light: MTLRenderPipelineState, level: MTLRenderPipelineState, none: MTLTexture) {

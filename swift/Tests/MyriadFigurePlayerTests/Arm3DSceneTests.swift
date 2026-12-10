@@ -1,0 +1,376 @@
+import CoreGraphics
+import FigureJSONValue
+import Foundation
+import ImageIO
+import Metal
+import Testing
+import UniformTypeIdentifiers
+@testable import MyriadFigurePlayer
+
+// Her modelled gesture arms in her scene and drawn by her renderer (stage.rs, render.rs): a bust made up here, her left
+// arm modelled as the oracle's bust model, her right drawn flat.
+
+private let armOracle: JSONValue = {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/arm3d-oracle.json").standardizedFileURL
+    do { return try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url)) } catch { fatalError("\(url.path): \(error)") }
+}()
+
+/// Where each of her layers' pixels are in her 64 × 64 atlas, and their colour there: her face's corner skin, her top
+/// red, her drawn left arm yellow, her necklace blue, her left gesture arm green, her right arm and its gesture grey.
+private let regions: [(name: String, rect: [Double], rgb: [UInt8])] = [
+    ("top", [0.5, 0, 0.25, 0.25], [204, 30, 30]), ("armL", [0.75, 0, 0.25, 0.25], [200, 190, 40]),
+    ("necklace", [0.5, 0.25, 0.25, 0.25], [30, 40, 220]), ("wave", [0, 0.5, 0.5, 0.5], [30, 160, 60]),
+    ("armR", [0.5, 0.5, 0.25, 0.25], [120, 120, 120]), ("point", [0.75, 0.5, 0.25, 0.25], [90, 90, 90]),
+]
+
+/// The atlas, and over it `patches` (atlas pixels: x, y, w, h, and their colour).
+private func atlasPNG(patches: [(rect: [Int], rgb: [UInt8])] = []) throws -> Data {
+    let size = 64
+    var rgba = [UInt8](repeating: 0, count: size * size * 4)
+    func fill(_ r: [Double], _ c: [UInt8]) {
+        for y in Int(r[1] * 64)..<Int((r[1] + r[3]) * 64) { for x in Int(r[0] * 64)..<Int((r[0] + r[2]) * 64) {
+            rgba.replaceSubrange((y * size + x) * 4..<(y * size + x) * 4 + 4, with: c + [255])
+        } }
+    }
+    fill([0, 0, 0.5, 0.5], [230, 180, 150])
+    for r in regions { fill(r.rect, r.rgb) }
+    for p in patches { fill(p.rect.map { Double($0) / 64 }, p.rgb) }
+    let context = try #require(CGContext(data: &rgba, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let data = NSMutableData()
+    let destination = try #require(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+    #expect(CGImageDestinationFinalize(destination))
+    return data as Data
+}
+
+/// One of her body's layers, its pixels at `regions`' `name` (or `region`).
+private func layer(_ name: String, _ role: String, side: String?, _ rect: [Double], region: [Double]? = nil, _ extra: [String: JSONValue] = [:]) -> JSONValue {
+    let region = region ?? regions.first { $0.name == name }!.rect
+    return .object(["name": .string(name), "role": .string(role), "group": .string("body"), "side": side.map(JSONValue.string) ?? .null, "fade": .null, "phys": .null,
+                    "x": .number(rect[0]), "y": .number(rect[1]), "w": .number(rect[2]), "h": .number(rect[3]), "z": .number(0), "depth": .number(1),
+                    "atlas": .object(["x": .number(region[0]), "y": .number(region[1]), "w": .number(region[2]), "h": .number(region[3])]), "strands": .array([])]
+        .merging(extra) { $1 })
+}
+
+/// `layers` (with the sample's face) as a playback on a canvas 900 × 1300, the oracle's models' (its anchors' neck
+/// ending at `neckBottom`).
+private func playback900(_ layers: [JSONValue], neckBottom: Double? = nil) throws -> Data {
+    var fields = try JSONDecoder().decode(JSONValue.self, from: playback(sampleLayers + layers)).object
+    fields["pixelCanvas"] = .object(["width": .number(900), "height": .number(1300)])
+    if let neckBottom {
+        var anchors = fields["anchors"]!.object
+        anchors["neckBottom"] = .number(neckBottom)
+        fields["anchors"] = .object(anchors)
+    }
+    return try JSONEncoder().encode(JSONValue.object(fields))
+}
+
+private let wave: [String: JSONValue] = ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("wave"), "model": armOracle["models"]["bust"]])]
+
+/// A bust on a canvas 900 × 1300 (the oracle's models are measured on one): her top, her drawn left arm with the
+/// oracle's bust model waving for it, a necklace over its upper arm, and her right arm with a point drawn flat for it.
+private func armedPlayback() throws -> Data {
+    try playback900([
+        layer("top", "topwear", side: nil, [200, 500, 500, 800]),
+        layer("armL", "handwear", side: "L", [330, 560, 160, 640]),
+        layer("armR", "handwear", side: "R", [700, 560, 120, 600]),
+        layer("necklace", "neckwear", side: nil, [370, 640, 100, 100]),
+        layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], wave),
+        layer("point", "arm-variant", side: "R", [650, 300, 200, 500],
+              ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("point"), "lift": .string("whole")])]),
+    ])
+}
+
+/// Her scene as bound (once: her arm's sleeves are baked as it is bound), and her layers' ids by name.
+@MainActor private var armedCache: (scene: RigSceneMotion, ids: [String: Int])?
+@MainActor private func armedScene() throws -> (scene: RigSceneMotion, ids: [String: Int]) {
+    if let armedCache { return armedCache }
+    let asset = try RigPreviewAsset(playbackData: armedPlayback(), atlasData: atlasPNG())
+    let scene = try RigSceneMotion(bindings: try asset.prepareSceneBindings())
+    let ids = Dictionary(uniqueKeysWithValues: scene.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
+    armedCache = (scene, ids)
+    return (scene, ids)
+}
+
+@MainActor private func present(_ scene: inout RigSceneMotion, _ driver: RigDriver, _ i: Int) throws -> RigSceneMotion.Frame {
+    let time = Double(i) / 60, input = RigPhysicalMotion.Input(driver: driver, time: time)
+    try scene.step(input, elapsed: 1.0 / 60)
+    return try scene.present(physical: input, visible: .init(driver: driver, time: time, irisRebound: RigIrisRebound(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
+}
+
+private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMotion.Layer { try #require(f.layers.first { $0.id == id }) }
+
+// (On the main thread: a scene's frame is deep for a debug test thread's stack.)
+@Test @MainActor func aModelledSideIsPlayedAsItsModelAndTheOtherFlatWhatHerBodyAnswersBoth() throws {
+    var (scene, ids) = try armedScene()
+    let (armL, wave, point, necklace) = (try #require(ids["armL"]), try #require(ids["wave"]), try #require(ids["point"]), try #require(ids["necklace"]))
+    #expect(scene.modelled.modelled.left && !scene.modelled.modelled.right)
+    // The modelled side raises nothing flat.
+    #expect(scene.gestures.raisable == [[], ["point"]])
+    var driver = RigDriver.workbench
+    driver.breathing = false
+    // At rest her arm hangs as modelled: drawn over her, her drawn arm hidden under it and its gesture layer drawn in its
+    // place with a picture of its own; her necklace drawn again over its upper arm.
+    var frame = try present(&scene, driver, 1)
+    #expect(frame.arms.count == 1 && frame.arms.first?.leaving == false && frame.arms.first?.frame.hanging == 1)
+    #expect(frame.arms.first?.front == [necklace])
+    #expect(frame.follows.count == 1 && frame.follows.first?.host == armL && frame.follows.first?.layers.map(\.layer) == [wave])
+    #expect(try layer(frame, armL).opacity == 0 && layer(frame, wave).opacity == 1 && layer(frame, point).opacity == 0)
+    #expect(scene.raisedGestures == [nil, nil])
+    // Both raised: the modelled one is not lifted flat (its layer where the scene keeps it), the drawn one is; each side
+    // says what it raised, the modelled one as its model has it.
+    driver.handWaveL = 1; driver.handPointR = 1
+    frame = try present(&scene, driver, 2)
+    #expect(try layer(frame, wave).positions == scene.positions[wave])
+    #expect(try layer(frame, point).positions != scene.positions[point])
+    #expect(scene.raisedGestures == ["wave", "point"] && scene.raisedDrawnGestures == [nil, "point"])
+    for i in 3...50 { frame = try present(&scene, driver, i) }
+    let raised = try #require(frame.arms.first).frame
+    #expect(frame.arms.count == 1 && raised.hanging < 0.05 && raised.pose.w.y < 700, "\(raised.hanging) \(raised.pose.w)")
+    #expect(try layer(frame, wave).positions == scene.positions[wave])
+    // Her body answers what both sides raised.
+    var carry = RigGestureCarry(), carried = driver
+    carry.step(&carried, elapsed: 1.0 / 60, raised: scene.raisedGestures)
+    var drawnOnly = RigGestureCarry(), flat = driver
+    drawnOnly.step(&flat, elapsed: 1.0 / 60, raised: scene.raisedDrawnGestures)
+    #expect(carried.angleZ != flat.angleZ || carried.body != flat.body)
+    // Put down, the modelled arm hangs again, still drawn.
+    driver.handWaveL = 0; driver.handPointR = 0
+    for i in 51...150 { frame = try present(&scene, driver, i) }
+    #expect(scene.raisedGestures == [nil, nil] && frame.arms.count == 1 && frame.arms.first?.frame.hanging == 1)
+}
+
+@Test @MainActor func aModelledArmIsDrawnOverHerAndWhatIsInFrontOfItsUpperArmAgainOverIt() throws {
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    var (scene, ids) = try armedScene()
+    let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
+    var driver = RigDriver.workbench
+    driver.breathing = false
+    let frame = try present(&scene, driver, 1)
+    let arm = try #require(frame.arms.first).frame.pose
+    // Drawn at a fifth of her canvas.
+    let (width, height) = (180, 260)
+    func drawn(_ f: RigSceneMotion.Frame) throws -> [UInt8] {
+        let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
+        let target = try #require(device.makeTexture(descriptor: description))
+        let commands = try renderer.makeCommandBuffer()
+        try renderer.encode(f, to: target, commandBuffer: commands)
+        commands.commit(); commands.waitUntilCompleted()
+        #expect(commands.status == .completed)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        target.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return pixels
+    }
+    let with = try drawn(frame)
+    let uploaded = renderer.armPicturesUploaded, uploads = renderer.armPictureUploads
+    #expect(uploaded > 1 && uploads == uploaded && frame.armPictures.count >= uploaded, "\(uploaded) \(uploads) \(frame.armPictures.count)")
+    var without = frame
+    without.arms = []
+    let bare = try drawn(without)
+    // A frame without her arm lets none of its pictures go: drawn again, none is made anew.
+    _ = try drawn(frame)
+    #expect(renderer.armPicturesUploaded == uploaded && renderer.armPictureUploads == uploads, "\(renderer.armPicturesUploaded) \(renderer.armPictureUploads)")
+    // No glint on what her gesture layer follows (render.rs): one there draws nothing; on her necklace, it shows.
+    let necklaceID = try #require(ids["necklace"]), armLID = try #require(ids["armL"])
+    let square = [SIMD2<Float>(540, 900), SIMD2(640, 900), SIMD2(540, 1000), SIMD2(640, 1000)]
+    func glinting(_ id: Int) -> RigSceneMotion.Frame {
+        var f = without
+        f.glints = [RigAccessoryGlint.Draw(layerID: id, corners: square, opacity: 1, multiply: SIMD3(1, 1, 1))]
+        return f
+    }
+    #expect(try drawn(glinting(armLID)) == bare)
+    let shone = try drawn(glinting(necklaceID))
+    var lit = 0
+    for y in 900 / 5..<1000 / 5 { for x in 540 / 5..<640 / 5 where shone[(y * width + x) * 4 + 1] > bare[(y * width + x) * 4 + 1] { lit += 1 } }
+    #expect(lit > 20, "\(lit)")
+    // Her gesture layer's picture made anew, as a new outfit's arms are: the last one is let go, the new one kept.
+    var renewed = frame
+    let old = try #require(renewed.follows.first?.layers.first).picture
+    let new = Arm3D.Tex.body(old.pixels, old.width, old.height)
+    renewed.follows[0].layers[0].picture = new
+    renewed.armPictures.remove(old.id); renewed.armPictures.insert(new.id)
+    _ = try drawn(renewed)
+    _ = try drawn(renewed)
+    #expect(renderer.armPicturesUploaded == uploaded && renderer.armPictureUploads == uploads + 1, "\(renderer.armPicturesUploaded) \(renderer.armPictureUploads)")
+    // (b, g, r, a) at a point of her canvas, a share of the way down her upper arm.
+    func at(_ pixels: [UInt8], _ share: Double) -> SIMD4<Int> {
+        let x = Int((arm.s.x + (arm.e.x - arm.s.x) * share) / 5), y = Int((arm.s.y + (arm.e.y - arm.s.y) * share) / 5)
+        let i = (y * width + x) * 4
+        return SIMD4(Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]), Int(pixels[i + 3]))
+    }
+    // Her upper arm below her necklace: its sleeve, cut from her drawn arm's yellow, where without it her gesture layer's
+    // green shows (drawn in her drawn arm's place, over her top).
+    let sleeve = at(with, 0.75), under = at(bare, 0.75)
+    #expect(sleeve[2] > sleeve[0] + 60 && sleeve[1] > sleeve[0] + 60 && sleeve[3] == 255, "\(sleeve)")
+    #expect(under[1] > under[2] + 100 && under[1] > under[0] + 60, "\(under)")
+    // Over its upper arm her necklace, drawn again where it marked her stencil, as it is without the arm (its sleeve,
+    // worn from her portrait, shows it too, but not as sharp).
+    let necklace = at(with, 0.3)
+    #expect(necklace[0] > necklace[1] + 100, "\(necklace)")
+    var off = 0
+    for y in 640 / 5..<740 / 5 { for x in 370 / 5..<470 / 5 { for c in 0..<4 { off = max(off, abs(Int(with[(y * width + x) * 4 + c]) - Int(bare[(y * width + x) * 4 + c]))) } } }
+    #expect(off <= 6, "\(off)")
+    // Its hand, drawn in her skin as the model has it, where without it nothing of her is.
+    var changed = 0
+    for i in stride(from: 0, to: with.count, by: 4) where abs(Int(with[i]) - Int(bare[i])) + abs(Int(with[i + 1]) - Int(bare[i + 1])) + abs(Int(with[i + 2]) - Int(bare[i + 2])) > 24 { changed += 1 }
+    #expect(changed > 400, "\(changed)")
+    let hand = SIMD2(Int(arm.hand[9].x / 5), Int(arm.hand[9].y / 5)), h = (hand.y * width + hand.x) * 4
+    #expect(with[h + 3] == 255 && with[h + 2] > 180 && with[h + 2] > with[h] + 20, "\(with[h..<h + 4])")
+}
+
+/// Her arms' pictures stay uploaded while she wears them, whatever is raised or drawn: one gesture after another and back,
+/// her arm put down, a frame without it. Her left arm both waves and lays its hand on her chest, as modelled.
+@Test @MainActor func herArmsPicturesStayUploadedWhileSheWearsThemWhicheverGestureIsRaisedOrNone() throws {
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    let chest: [String: JSONValue] = ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("chest"), "model": armOracle["models"]["bust"]])]
+    let playback = try playback900([
+        layer("top", "topwear", side: nil, [200, 500, 500, 800]),
+        layer("armL", "handwear", side: "L", [330, 560, 160, 640]),
+        layer("necklace", "neckwear", side: nil, [370, 640, 100, 100]),
+        layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], wave),
+        layer("chest", "arm-variant", side: "L", [0, 0, 600, 1200], region: regions.first { $0.name == "wave" }!.rect, chest),
+    ])
+    var scene = try RigSceneMotion(bindings: try RigPreviewAsset(playbackData: playback, atlasData: atlasPNG()).prepareSceneBindings())
+    #expect(scene.modelled.modelled.left)
+    let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 90, height: 130, mipmapped: false)
+    description.usage = [.renderTarget, .shaderRead]
+    let target = try #require(device.makeTexture(descriptor: description))
+    func draw(_ f: RigSceneMotion.Frame) throws {
+        let commands = try renderer.makeCommandBuffer()
+        try renderer.encode(f, to: target, commandBuffer: commands)
+        commands.commit(); commands.waitUntilCompleted()
+        #expect(commands.status == .completed)
+    }
+    var driver = RigDriver.workbench
+    driver.breathing = false
+    var i = 0, raised: [String?] = []
+    // Wave, lay the hand on her chest, wave again, put it down; drawn every few frames, once more without her arm.
+    for (waving, onChest) in [(1.0, 0.0), (0, 1), (1, 0), (0, 0)] {
+        driver.handWaveL = waving; driver.handChestL = onChest
+        for _ in 0..<60 {
+            i += 1
+            var frame = try present(&scene, driver, i)
+            if i % 4 == 0 { try draw(frame) }
+            if i % 20 == 0 { frame.arms = []; try draw(frame) }
+            #expect(renderer.armPicturesUploaded <= frame.armPictures.count)
+        }
+        raised.append(scene.raisedGestures[0])
+    }
+    #expect(raised == ["wave", "chest", "wave", nil], "\(raised)")
+    // Each picture uploaded once, and kept.
+    #expect(renderer.armPicturesUploaded > 1 && renderer.armPictureUploads == renderer.armPicturesUploaded, "\(renderer.armPicturesUploaded) \(renderer.armPictureUploads)")
+}
+
+/// Her surface for the light: her modelled arm laid on it flat, at an arm's height and at its hand a hand's, and what
+/// she draws in front of its upper arm drawn there again from her light atlas.
+@Test @MainActor func aModelledArmIsLaidOnHerSurfaceForTheLightAndHerNecklaceAgainOverIt() throws {
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    var (scene, ids) = try armedScene()
+    let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
+    renderer.lighting.set(.object(["key": .object(["strength": .number(0.8)])]), immediate: true)
+    // Her light atlas one colour throughout, her necklace's another.
+    let (aw, ah) = (scene.bindings.geometry.artwork.atlas.straight.width, scene.bindings.geometry.artwork.atlas.straight.height)
+    var light = [UInt8](repeating: 0, count: aw * ah * 4)
+    let necklaceAt = regions.first { $0.name == "necklace" }!.rect.map { Int($0 * 64) }
+    for y in 0..<ah { for x in 0..<aw {
+        let mine = x >= necklaceAt[0] && x < necklaceAt[0] + necklaceAt[2] && y >= necklaceAt[1] && y < necklaceAt[1] + necklaceAt[3]
+        light.replaceSubrange((y * aw + x) * 4..<(y * aw + x) * 4 + 4, with: mine ? [40, 200, 90, 255] : [100, 60, 20, 255])
+    } }
+    try renderer.setLightAtlas((aw, ah, light))
+    var driver = RigDriver.workbench
+    driver.breathing = false
+    let frame = try present(&scene, driver, 1)
+    #expect(frame.arms.first?.front == [try #require(ids["necklace"])])
+    let arm = try #require(frame.arms.first).frame.pose
+    let (width, height) = (180, 260)
+    // Her surface as drawn, BGRA.
+    func surface(_ f: RigSceneMotion.Frame) throws -> [UInt8] {
+        let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        description.usage = [.renderTarget, .shaderRead]; description.storageMode = .private
+        let target = try #require(device.makeTexture(descriptor: description))
+        let commands = try renderer.makeCommandBuffer()
+        try renderer.encode(f, to: target, commandBuffer: commands)
+        let drawn = try #require(renderer.lightSurfaceTexture)
+        let copy = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: drawn.pixelFormat, width: width, height: height, mipmapped: false)
+        copy.storageMode = .shared
+        let read = try #require(device.makeTexture(descriptor: copy))
+        let blit = try #require(commands.makeBlitCommandEncoder())
+        blit.copy(from: drawn, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: width, height: height, depth: 1),
+                  to: read, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
+        blit.endEncoding()
+        commands.commit(); commands.waitUntilCompleted()
+        #expect(commands.status == .completed)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        read.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return pixels
+    }
+    let with = try surface(frame)
+    var without = frame
+    without.arms = []
+    let bare = try surface(without)
+    func at(_ pixels: [UInt8], _ x: Double, _ y: Double) -> SIMD4<Int> {
+        let i = (Int(y / 5) * width + Int(x / 5)) * 4
+        return SIMD4(Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]), Int(pixels[i + 3]))
+    }
+    // Its upper arm below her necklace at an arm's height (0.9 in blue, flat), where without it her top is.
+    let upper = at(with, arm.s.x + (arm.e.x - arm.s.x) * 0.75, arm.s.y + (arm.e.y - arm.s.y) * 0.75)
+    #expect(abs(upper[0] - 230) <= 3 && abs(upper[1] - 128) <= 3 && abs(upper[2] - 128) <= 3 && upper[3] == 255, "\(upper)")
+    let under = at(bare, arm.s.x + (arm.e.x - arm.s.x) * 0.75, arm.s.y + (arm.e.y - arm.s.y) * 0.75)
+    #expect(abs(under[0] - 230) > 20, "\(under)")
+    // Its hand at a hand's (1).
+    let hand = at(with, arm.hand[9].x, arm.hand[9].y)
+    #expect(hand[0] >= 252 && abs(hand[1] - 128) <= 3 && abs(hand[2] - 128) <= 3, "\(hand)")
+    // Her necklace over its upper arm from her light atlas, as without it.
+    var off = 0
+    for y in 640 / 5..<740 / 5 { for x in 370 / 5..<470 / 5 { for c in 0..<4 { off = max(off, abs(Int(with[(y * width + x) * 4 + c]) - Int(bare[(y * width + x) * 4 + c]))) } } }
+    #expect(off <= 6, "\(off)")
+}
+
+/// Her neck drawn behind her top in her package, its skin carried on into her top's: her scene draws it after her top
+/// (`RigNeckSurfaceLayout`), past her drawn left arm, which her package has between them. What her modelled arm draws
+/// again over its upper arm is read in her package's order, as the Rust port reads it: her top, not her neck.
+@Test func aModelledArmsFrontIsReadInHerPackagesOrderNotAsHerNeckIsDrawn() throws {
+    let asset = try RigPreviewAsset(playbackData: playback900([
+        layer("neck", "neck", side: nil, [380, 200, 80, 500], region: [0.25, 0, 0.25, 0.25]),
+        layer("armL", "handwear", side: "L", [330, 560, 160, 640]),
+        layer("top", "topwear", side: nil, [200, 500, 500, 800]),
+        layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], wave),
+    ], neckBottom: 640), atlasData: atlasPNG(patches: [(rect: [37, 0, 4, 4], rgb: [230, 180, 150])]))
+    let bindings = try asset.prepareSceneBindings()
+    let geometry = bindings.geometry
+    let ids = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.entry.source.name, $0.id) })
+    let (neck, armL, top) = (try #require(ids["neck"]), try #require(ids["armL"]), try #require(ids["top"]))
+    let drawn = geometry.layers.map(\.id)
+    #expect(geometry.artwork.neckLayout.surface != nil)
+    let (neckDrawn, armDrawn) = (try #require(drawn.firstIndex(of: neck)), try #require(drawn.firstIndex(of: armL)))
+    #expect(neck < armL && neckDrawn > armDrawn, "\(drawn)")
+    var arms = try Arm3D.Arms.bind(geometry: geometry, texture: { try geometry.artwork.atlas.textureData(patches: bindings.texturePatches) })
+    #expect(arms.modelled.left)
+    let positions = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, $0.rest) })
+    var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, 1.0) })
+    arms.follow(RigDriver())
+    arms.applyOpacity(time: 0, &opacities)
+    arms.applyLift(positions: positions, swing: { _ in nil }, chest: nil, onBody: { $0 })
+    let draws = arms.draws(positions: positions, onBody: { $0 })
+    #expect(draws.count == 1 && draws.first?.front == [top], "\(draws.map(\.front)), neck \(neck)")
+}
+
+/// Without a gesture arm that carries a model, her atlas is not read for one.
+@Test func withoutAModelledArmHerAtlasIsNotReadForOne() throws {
+    let geometry = try RigPreviewAsset(playbackData: playback900([layer("armL", "handwear", side: "L", [330, 560, 160, 640])]), atlasData: atlasPNG()).prepareSceneGeometry()
+    var read = false
+    let arms = Arm3D.Arms.bind(geometry: geometry, texture: { read = true; return Data() })
+    #expect(!read && !arms.modelled.left && !arms.modelled.right)
+}

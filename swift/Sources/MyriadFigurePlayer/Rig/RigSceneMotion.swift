@@ -26,6 +26,13 @@ public struct RigSceneMotion: Sendable {
         public var browsOverHair = 0.0
         /// Her jewellery's glints showing now, each drawn right after its piece (accessoryGlint.ts).
         public var glints: [RigAccessoryGlint.Draw] = []
+        /// Her modelled gesture arms to draw over her this frame (`drawModelled`), each side's leaving one under its own;
+        /// and the gesture layers they leave her body bare in, each drawn in its host's place with a picture of its own.
+        var arms: [Arm3D.Draw] = []
+        var follows: [Arm3D.Follow] = []
+        /// Every picture her modelled arms are drawn with while she wears them, drawn this frame or not
+        /// (`Arm3D.Arms.pictures`): what her renderer keeps uploaded.
+        var armPictures: Set<UInt64> = []
     }
     public private(set) var bindings: RigSceneBindings, physics: RigPhysicalMotion, secondary: RigSecondaryDeformation.Frame
     public private(set) var presentation: RigVisibleMotion, changes = RigDeformationCache.Changes(), collar: RigCollarMotion.Clip?
@@ -44,11 +51,18 @@ public struct RigSceneMotion: Sendable {
     private var brows = RigBrowsOverHair()
     /// Her jewellery catching the light now and then (accessoryGlint.ts), for the outfit taken.
     public private(set) var glints = RigAccessoryGlint.Glints(found: [],faceWidth: 0)
-    /// Her drawn gesture arms, raised as her driver asks (armVariantPresenter.ts).
+    /// Her drawn gesture arms, raised as her driver asks (armVariantPresenter.ts), on the sides not modelled.
     public private(set) var gestures: RigGestureArms
-    /// What each side ([L, R]) shows or is raising now, as of the last frame presented: what her body answers
-    /// (`RigGestureCarry`).
-    public var raisedGestures: [String?] { gestures.raised }
+    /// The sides whose gesture arms carry a 3D model, played as it (`Anime25DArmVariants`, Arm3D.Arms).
+    private(set) var modelled: Arm3D.Arms
+    /// What each side ([L, R]) shows or is raising now, modelled or drawn, as of the last frame presented: what her body
+    /// answers (`RigGestureCarry`; stage.rs `raised`).
+    public var raisedGestures: [String?] {
+        let on = modelled.modelled, arms = modelled.raised, drawn = gestures.raised
+        return [on.left ? arms[0] : drawn[0], on.right ? arms[1] : drawn[1]]
+    }
+    /// What each side ([L, R]) whose gestures are drawn (not modelled) shows or is raising now (stage.rs `raised_drawn`).
+    public var raisedDrawnGestures: [String?] { gestures.raised }
     private static let identity: [Float] = [1,0,0,0,1,0,0,0,1]
     private static func profile(_ b: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?) -> RigMotionEnvelope.Profile {
         RigMotionEnvelope.derive(roles: b.geometry.artwork.document.layers.map(\.role),outfit: outfit,hands: .init(linked: b.geometry.armsLinked,touchingHead: b.geometry.handTouchesHead),keyedTurn: b.geometry.artwork.document.turnKeyforms != nil)
@@ -81,7 +95,10 @@ public struct RigSceneMotion: Sendable {
             .init(name: g.entry.source.name,role: g.entry.source.role,side: g.entry.source.side,hostName: entry.attachment?.hostName) })
         let rests = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
         positions = rests
-        gestures = RigGestureArms(layers: doc.layers.enumerated().map { ($0.offset,$0.element,rests[$0.offset] ?? []) },canvasHeight: doc.pixelCanvas.height)
+        // A side whose gesture arms carry a model plays them as it, drawn from the atlas as her renderer uploads it (read
+        // only when one does).
+        modelled = try Arm3D.Arms.bind(geometry: bindings.geometry,texture: { try bindings.geometry.artwork.atlas.textureData(patches: bindings.texturePatches) })
+        gestures = RigGestureArms(layers: doc.layers.enumerated().map { ($0.offset,$0.element,rests[$0.offset] ?? []) },canvasHeight: doc.pixelCanvas.height,modelled: modelled.modelled)
         transforms = Dictionary(uniqueKeysWithValues: bindings.layers.map { ($0.id,Self.identity) })
         // The highlights on each piece of jewellery drawn from the atlas, read off its pixels as bound (layerGpuBinding.ts):
         // a piece cut out of a layer it shared draws pixels of its own and does not glint.
@@ -169,7 +186,9 @@ public struct RigSceneMotion: Sendable {
         var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,sample.opacity(for: $0.entry.source.feature)) })
         // Her gesture arms: raised on each side as her driver asks, her drawn arm fading under the one that comes up.
         gestures.follow(visible.driver)
+        modelled.follow(visible.driver)
         gestures.applyOpacity(time: visible.time,&opacities)
+        modelled.applyOpacity(time: visible.time,&opacities)
         let visibleIDs = Set(geometry.layers.filter { RigMouthRuntime.shouldDeform(name: $0.entry.source.name,opacity: opacities[$0.id]!) }.map(\.id))
         let required = visibleIDs.union(bindings.surfaces.requiredHosts(visible: visibleIDs))
         if collar != nil { try presentCollar(driver: input.driver) }
@@ -177,12 +196,48 @@ public struct RigSceneMotion: Sendable {
         for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,dirty: &dirty,evaluated: &evaluated) }
         var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))
         frame.browsOverHair = brows.step(RigBrowsOverHair.target(visible.driver),time: visible.time)
+        presentArms(&frame)
         // The glints once she is deformed and her layers' opacities are known (stage.ts: deform, then glints.update).
         if glints.shining {
             let pieces = Dictionary(uniqueKeysWithValues: frame.layers.map { ($0.id,RigAccessoryGlint.Piece(id: $0.id,deformed: $0.positions,transform: $0.transform,opacity: $0.opacity,multiply: $0.multiply)) })
             frame.glints = glints.update(time: visible.time,pieces: pieces)
         }
         return frame
+    }
+    /// Her modelled arms, once she is drawn (stage.rs): hung from her shoulder as her body carries it, swung as her drawn
+    /// arm would be, and put on her body as her shader puts every layer; read from where her layers are drawn this frame
+    /// (a drawn gesture arm's lift and a layer's own transform on), which the scene keeps as they were.
+    private mutating func presentArms(_ frame: inout Frame) {
+        frame.armPictures = modelled.pictures
+        guard modelled.modelled.left || modelled.modelled.right else { return }
+        var drawn = [Int: [SIMD2<Float>]]()
+        for l in frame.layers {
+            let m = l.transform
+            if m.count < 9 || m == Self.identity { drawn[l.id] = l.positions; continue }
+            drawn[l.id] = l.positions.map { p in SIMD2(m[0] * p.x + m[3] * p.y + m[6], m[1] * p.x + m[4] * p.y + m[7]) }
+        }
+        let pivot = frame.bodyPivot, height = frame.bodyBendHeight, roll = frame.bodyRoll, lift = frame.bodyLift
+        let onBody: (Arm3D.V3) -> Arm3D.V3 = { q in
+            let ox = q.x - pivot.x, oy = q.y - pivot.y
+            let share = height > 0 ? RigShell.smooth(-oy / height) : 1
+            let s = sin(roll * share), c = cos(roll * share)
+            var p = SIMD2(pivot.x + ox * c - oy * s, pivot.y + ox * s + oy * c)
+            if let lift { p = lift.project(p) }
+            return Arm3D.V3(p.x, p.y, q.z)
+        }
+        // The drawn arm a modelled one stands for, as it swings this frame (`ArmRig` and its turns).
+        let f = secondary, layers = bindings.geometry.layers
+        let swing: (Int) -> Arm3D.Swing? = { id in
+            guard let g = layers.first(where: { $0.id == id }), let arm = g.arm else { return nil }
+            let left = g.entry.source.side == "L"
+            let angles = left ? SIMD4(f.armAngleL, f.armDrapeL, f.forearmL, f.handL) : SIMD4(f.armAngleR, f.armDrapeR, f.forearmR, f.handR)
+            return Arm3D.Swing(scale: arm.scale, elbow: arm.elbow != nil, wrist: arm.wrist != nil, drape: arm.drape, angles: angles, drapeWeight: { arm.drapeWeight(y: $0) })
+        }
+        // A standing figure's chest's turn; this port has no lean toward the viewer, so her arms hang at their own scale.
+        let chest = f.figure.map { (turn: $0.pose.chestAngle, near: 1.0) }
+        modelled.applyLift(positions: drawn,swing: swing,chest: chest,onBody: onBody)
+        frame.arms = modelled.draws(positions: drawn,onBody: onBody)
+        frame.follows = modelled.follows()
     }
     /// The high collar's aperture, deformed with the neck and carried by a standing figure's bones.
     private mutating func presentCollar(driver e: RigDriver) throws {

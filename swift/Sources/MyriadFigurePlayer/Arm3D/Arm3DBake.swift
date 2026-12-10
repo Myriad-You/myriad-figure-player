@@ -16,17 +16,35 @@ extension Arm3D {
 
         /// `texture(…, uv)`: bilinear, clamped to the edge, 0–1.
         func sample(_ u: Double, _ v: Double) -> SIMD4<Double> {
+            // (Channel by channel, as the vector sums would go: a debug build is not held up by vector arithmetic.)
+            let i = corners(u, v)
+            return pixels.withUnsafeBufferPointer { p in SIMD4(Self.mix(p, i, 0), Self.mix(p, i, 1), Self.mix(p, i, 2), Self.mix(p, i, 3)) }
+        }
+
+        /// `texture(…, uv).a` alone.
+        func alpha(_ u: Double, _ v: Double) -> Double {
+            let i = corners(u, v)
+            return pixels.withUnsafeBufferPointer { Self.mix($0, i, 3) }
+        }
+
+        /// The four texels around (`u`, `v`) (their first bytes: top left, top right, bottom left, bottom right) and
+        /// how far across them it is.
+        private func corners(_ u: Double, _ v: Double) -> Corners {
             let x = clamp(u * Double(width) - 0.5, 0, Double(width - 1))
             let y = clamp(v * Double(height) - 0.5, 0, Double(height - 1))
             let x0 = asIndex(x.rounded(.down)), y0 = asIndex(y.rounded(.down))
             let x1 = Swift.min(x0 + 1, width - 1), y1 = Swift.min(y0 + 1, height - 1)
-            let tx = x - Double(x0), ty = y - Double(y0)
-            func at(_ x: Int, _ y: Int) -> SIMD4<Double> {
-                let i = (y * width + x) * 4
-                return SIMD4(Double(pixels[i]) / 255, Double(pixels[i + 1]) / 255, Double(pixels[i + 2]) / 255, Double(pixels[i + 3]) / 255)
-            }
-            let top = at(x0, y0) * (1 - tx) + at(x1, y0) * tx
-            let bottom = at(x0, y1) * (1 - tx) + at(x1, y1) * tx
+            return Corners(a: (y0 * width + x0) * 4, b: (y0 * width + x1) * 4, c: (y1 * width + x0) * 4, d: (y1 * width + x1) * 4,
+                           tx: x - Double(x0), ty: y - Double(y0))
+        }
+
+        private struct Corners { var a: Int, b: Int, c: Int, d: Int, tx: Double, ty: Double }
+
+        private static func mix(_ p: UnsafeBufferPointer<UInt8>, _ i: Corners, _ c: Int) -> Double {
+            let tx = i.tx, ty = i.ty
+            // (Through `Int`: a byte straight to a `Double` is a generic conversion, slow in a debug build.)
+            let top = Double(Int(p[i.a + c])) / 255 * (1 - tx) + Double(Int(p[i.b + c])) / 255 * tx
+            let bottom = Double(Int(p[i.c + c])) / 255 * (1 - tx) + Double(Int(p[i.d + c])) / 255 * tx
             return top * (1 - ty) + bottom * ty
         }
     }
@@ -121,8 +139,8 @@ extension Arm3D {
                 // (0.7853982, as `BAKE_FS` writes it.)
                 let t = Double(i) * (Double.pi / 4)
                 let c = cos(t), sn = sin(t)
-                let far = pass.src.sample(s.x + d.x * c, s.y + d.y * sn)[3] >= 0.5
-                let halfway = pass.src.sample(s.x + 0.5 * d.x * c, s.y + 0.5 * d.y * sn)[3] >= 0.5
+                let far = pass.src.alpha(s.x + d.x * c, s.y + d.y * sn) >= 0.5
+                let halfway = pass.src.alpha(s.x + 0.5 * d.x * c, s.y + 0.5 * d.y * sn) >= 0.5
                 drew = drew && far && halfway
             }
         }

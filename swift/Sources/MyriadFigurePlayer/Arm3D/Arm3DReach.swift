@@ -115,7 +115,7 @@ extension Arm3D {
 
     /// One bone's turn off where it is wanted, dying away like a sprung weight (`Turn`).
     struct Turn: Equatable, Sendable {
-        var r = V3.zero, v = V3.zero, from = 0.0, lift = 0.0
+        private(set) var r = V3.zero, v = V3.zero, from = 0.0, lift = 0.0
         let omega: Double, zeta: Double
         init(omega: Double, zeta: Double) { self.omega = omega; self.zeta = zeta }
 
@@ -159,12 +159,12 @@ extension Arm3D {
     /// `Arm3DTransit`: takes the arm from wherever it is to wherever it is next wanted, with no stop between, each bone a
     /// sprung weight, the hand turning from the one into the other meanwhile.
     struct Transit: Equatable, Sendable {
-        var upper = Turn(omega: tau * 1.35, zeta: 0.85)
-        var fore = Turn(omega: tau * 1.1, zeta: 0.68)
-        var from: Stance?
-        var since = 0.0
-        var now: Stance?
-        var turning = (V3.zero, V3.zero)
+        private(set) var upper = Turn(omega: tau * 1.35, zeta: 0.85)
+        private(set) var fore = Turn(omega: tau * 1.1, zeta: 0.68)
+        private(set) var from: Stance?
+        private(set) var since = 0.0
+        private(set) var now: Stance?
+        private(set) var turning = (V3.zero, V3.zero)
         /// The hand turns into the next one in its own time, not the bones' (`handInTime`).
         var handInTime = false
 
