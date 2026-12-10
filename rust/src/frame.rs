@@ -38,7 +38,9 @@ pub const UNSUPPORTED: [&str; 9] = [
     "cry-mouth",
     // Its silly face closing her own mouth (`applyAnime25DStickerMouthShare`): with `silly`, her mouth is set aside.
     "sticker-mouth",
-    // Version 9's pieces played as pieces (docs/format.md §5.14.5): the core plays a version 9 package as version 8.
+    // Version 9's pieces played as pieces (docs/format.md §5.14.5). The core reads its package through `Rig::read`,
+    // which plays them (`crate::pieces`); this stays listed, over-reporting, until docs/engine-support.json, which it
+    // is held to, takes it off.
     "pieces",
 ];
 
@@ -508,7 +510,7 @@ pub(crate) fn compose(set: &Driver, head_rides_body: f64, envelope: &crate::enve
 }
 
 /// Whether a package is of version 9 and split into pieces the TypeScript player plays otherwise than version 8
-/// (docs/format.md §5.14.5), which the core does not yet: a piece following its host or its own key, a layer that is
+/// (docs/format.md §5.14.5), as `Rig::read` now plays them too (`UNSUPPORTED` says why it is still named): a piece following its host or its own key, a layer that is
 /// a piece already (not cut again), or several layers of `topwear` or of `bottomwear` (linings aside) one of which
 /// names its piece (worn as one surface). Over-reports where those change nothing (a host the layer takes no `mount`
 /// from, a piece no part is cut from, layers not on one rectangle): it says what the core leaves out, not that it

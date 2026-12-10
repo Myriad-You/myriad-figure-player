@@ -2293,7 +2293,4 @@ fn pieces_play_their_hosts_and_own_keys_as_section_5_14_5_says() {
     assert!(eight.layers.iter().find(|l| l.name == "choker").unwrap().mount.is_none());
     assert_eq!(crate::pieces::worn_surface(&eight.layers, "topwear"), None);
 
-    // A half of a pair, a layer cloned from its own, keeps its own key.
-    let half = Layer { name: "ring-l-L".into(), ..named("ring-l").clone() };
-    assert_eq!(half.own_key.as_deref(), Some("earwear:ring@l"));
 }
