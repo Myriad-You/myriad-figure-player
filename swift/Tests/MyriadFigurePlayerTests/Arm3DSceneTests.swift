@@ -23,7 +23,8 @@ private let regions: [(name: String, rect: [Double], rgb: [UInt8])] = [
     ("armR", [0.5, 0.5, 0.25, 0.25], [120, 120, 120]), ("point", [0.75, 0.5, 0.25, 0.25], [90, 90, 90]),
 ]
 
-private func atlasPNG() throws -> Data {
+/// The atlas, and over it `patches` (atlas pixels: x, y, w, h, and their colour).
+private func atlasPNG(patches: [(rect: [Int], rgb: [UInt8])] = []) throws -> Data {
     let size = 64
     var rgba = [UInt8](repeating: 0, count: size * size * 4)
     func fill(_ r: [Double], _ c: [UInt8]) {
@@ -33,6 +34,7 @@ private func atlasPNG() throws -> Data {
     }
     fill([0, 0, 0.5, 0.5], [230, 180, 150])
     for r in regions { fill(r.rect, r.rgb) }
+    for p in patches { fill(p.rect.map { Double($0) / 64 }, p.rgb) }
     let context = try #require(CGContext(data: &rgba, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     let data = NSMutableData()
@@ -42,30 +44,42 @@ private func atlasPNG() throws -> Data {
     return data as Data
 }
 
+/// One of her body's layers, its pixels at `regions`' `name` (or `region`).
+private func layer(_ name: String, _ role: String, side: String?, _ rect: [Double], region: [Double]? = nil, _ extra: [String: JSONValue] = [:]) -> JSONValue {
+    let region = region ?? regions.first { $0.name == name }!.rect
+    return .object(["name": .string(name), "role": .string(role), "group": .string("body"), "side": side.map(JSONValue.string) ?? .null, "fade": .null, "phys": .null,
+                    "x": .number(rect[0]), "y": .number(rect[1]), "w": .number(rect[2]), "h": .number(rect[3]), "z": .number(0), "depth": .number(1),
+                    "atlas": .object(["x": .number(region[0]), "y": .number(region[1]), "w": .number(region[2]), "h": .number(region[3])]), "strands": .array([])]
+        .merging(extra) { $1 })
+}
+
+/// `layers` (with the sample's face) as a playback on a canvas 900 × 1300, the oracle's models' (its anchors' neck
+/// ending at `neckBottom`).
+private func playback900(_ layers: [JSONValue], neckBottom: Double? = nil) throws -> Data {
+    var fields = try JSONDecoder().decode(JSONValue.self, from: playback(sampleLayers + layers)).object
+    fields["pixelCanvas"] = .object(["width": .number(900), "height": .number(1300)])
+    if let neckBottom {
+        var anchors = fields["anchors"]!.object
+        anchors["neckBottom"] = .number(neckBottom)
+        fields["anchors"] = .object(anchors)
+    }
+    return try JSONEncoder().encode(JSONValue.object(fields))
+}
+
+private let wave: [String: JSONValue] = ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("wave"), "model": armOracle["models"]["bust"]])]
+
 /// A bust on a canvas 900 × 1300 (the oracle's models are measured on one): her top, her drawn left arm with the
 /// oracle's bust model waving for it, a necklace over its upper arm, and her right arm with a point drawn flat for it.
 private func armedPlayback() throws -> Data {
-    func layer(_ name: String, _ role: String, side: String?, _ rect: [Double], _ extra: [String: JSONValue] = [:]) -> JSONValue {
-        let region = regions.first { $0.name == name }!.rect
-        return .object(["name": .string(name), "role": .string(role), "group": .string("body"), "side": side.map(JSONValue.string) ?? .null, "fade": .null, "phys": .null,
-                        "x": .number(rect[0]), "y": .number(rect[1]), "w": .number(rect[2]), "h": .number(rect[3]), "z": .number(0), "depth": .number(1),
-                        "atlas": .object(["x": .number(region[0]), "y": .number(region[1]), "w": .number(region[2]), "h": .number(region[3])]), "strands": .array([])]
-            .merging(extra) { $1 })
-    }
-    let model = armOracle["models"]["bust"]
-    let data = try playback(sampleLayers + [
+    try playback900([
         layer("top", "topwear", side: nil, [200, 500, 500, 800]),
         layer("armL", "handwear", side: "L", [330, 560, 160, 640]),
         layer("armR", "handwear", side: "R", [700, 560, 120, 600]),
         layer("necklace", "neckwear", side: nil, [370, 640, 100, 100]),
-        layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200],
-              ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("wave"), "model": model])]),
+        layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], wave),
         layer("point", "arm-variant", side: "R", [650, 300, 200, 500],
               ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("point"), "lift": .string("whole")])]),
     ])
-    var fields = try JSONDecoder().decode(JSONValue.self, from: data).object
-    fields["pixelCanvas"] = .object(["width": .number(900), "height": .number(1300)])
-    return try JSONEncoder().encode(JSONValue.object(fields))
 }
 
 /// Her scene as bound (once: her arm's sleeves are baked as it is bound), and her layers' ids by name.
@@ -153,6 +167,13 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         return pixels
     }
     let with = try drawn(frame)
+    // Drawn again with her gesture layer's picture made anew (as a new outfit's arms are), the last one is let go.
+    let uploaded = renderer.armPicturesUploaded
+    var renewed = frame
+    let old = try #require(renewed.follows.first?.layers.first).picture
+    renewed.follows[0].layers[0].picture = Arm3D.Tex.body(old.pixels, old.width, old.height)
+    _ = try drawn(renewed)
+    #expect(uploaded > 1 && renderer.armPicturesUploaded == uploaded, "\(uploaded) \(renderer.armPicturesUploaded)")
     var without = frame
     without.arms = []
     let bare = try drawn(without)
@@ -180,4 +201,109 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(changed > 400, "\(changed)")
     let hand = SIMD2(Int(arm.hand[9].x / 5), Int(arm.hand[9].y / 5)), h = (hand.y * width + hand.x) * 4
     #expect(with[h + 3] == 255 && with[h + 2] > 180 && with[h + 2] > with[h] + 20, "\(with[h..<h + 4])")
+}
+
+/// Her surface for the light: her modelled arm laid on it flat, at an arm's height and at its hand a hand's, and what
+/// she draws in front of its upper arm drawn there again from her light atlas.
+@Test @MainActor func aModelledArmIsLaidOnHerSurfaceForTheLightAndHerNecklaceAgainOverIt() throws {
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    var (scene, ids) = try armedScene()
+    let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
+    renderer.lighting.set(.object(["key": .object(["strength": .number(0.8)])]), immediate: true)
+    // Her light atlas one colour throughout, her necklace's another.
+    let (aw, ah) = (scene.bindings.geometry.artwork.atlas.straight.width, scene.bindings.geometry.artwork.atlas.straight.height)
+    var light = [UInt8](repeating: 0, count: aw * ah * 4)
+    let necklaceAt = regions.first { $0.name == "necklace" }!.rect.map { Int($0 * 64) }
+    for y in 0..<ah { for x in 0..<aw {
+        let mine = x >= necklaceAt[0] && x < necklaceAt[0] + necklaceAt[2] && y >= necklaceAt[1] && y < necklaceAt[1] + necklaceAt[3]
+        light.replaceSubrange((y * aw + x) * 4..<(y * aw + x) * 4 + 4, with: mine ? [40, 200, 90, 255] : [100, 60, 20, 255])
+    } }
+    try renderer.setLightAtlas((aw, ah, light))
+    var driver = RigDriver.workbench
+    driver.breathing = false
+    let frame = try present(&scene, driver, 1)
+    #expect(frame.arms.first?.front == [try #require(ids["necklace"])])
+    let arm = try #require(frame.arms.first).frame.pose
+    let (width, height) = (180, 260)
+    // Her surface as drawn, BGRA.
+    func surface(_ f: RigSceneMotion.Frame) throws -> [UInt8] {
+        let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        description.usage = [.renderTarget, .shaderRead]; description.storageMode = .private
+        let target = try #require(device.makeTexture(descriptor: description))
+        let commands = try renderer.makeCommandBuffer()
+        try renderer.encode(f, to: target, commandBuffer: commands)
+        let drawn = try #require(renderer.lightSurfaceTexture)
+        let copy = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: drawn.pixelFormat, width: width, height: height, mipmapped: false)
+        copy.storageMode = .shared
+        let read = try #require(device.makeTexture(descriptor: copy))
+        let blit = try #require(commands.makeBlitCommandEncoder())
+        blit.copy(from: drawn, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: width, height: height, depth: 1),
+                  to: read, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
+        blit.endEncoding()
+        commands.commit(); commands.waitUntilCompleted()
+        #expect(commands.status == .completed)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        read.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return pixels
+    }
+    let with = try surface(frame)
+    var without = frame
+    without.arms = []
+    let bare = try surface(without)
+    func at(_ pixels: [UInt8], _ x: Double, _ y: Double) -> SIMD4<Int> {
+        let i = (Int(y / 5) * width + Int(x / 5)) * 4
+        return SIMD4(Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]), Int(pixels[i + 3]))
+    }
+    // Its upper arm below her necklace at an arm's height (0.9 in blue, flat), where without it her top is.
+    let upper = at(with, arm.s.x + (arm.e.x - arm.s.x) * 0.75, arm.s.y + (arm.e.y - arm.s.y) * 0.75)
+    #expect(abs(upper[0] - 230) <= 3 && abs(upper[1] - 128) <= 3 && abs(upper[2] - 128) <= 3 && upper[3] == 255, "\(upper)")
+    let under = at(bare, arm.s.x + (arm.e.x - arm.s.x) * 0.75, arm.s.y + (arm.e.y - arm.s.y) * 0.75)
+    #expect(abs(under[0] - 230) > 20, "\(under)")
+    // Its hand at a hand's (1).
+    let hand = at(with, arm.hand[9].x, arm.hand[9].y)
+    #expect(hand[0] >= 252 && abs(hand[1] - 128) <= 3 && abs(hand[2] - 128) <= 3, "\(hand)")
+    // Her necklace over its upper arm from her light atlas, as without it.
+    var off = 0
+    for y in 640 / 5..<740 / 5 { for x in 370 / 5..<470 / 5 { for c in 0..<4 { off = max(off, abs(Int(with[(y * width + x) * 4 + c]) - Int(bare[(y * width + x) * 4 + c]))) } } }
+    #expect(off <= 6, "\(off)")
+}
+
+/// Her neck drawn behind her top in her package, its skin carried on into her top's: her scene draws it after her top
+/// (`RigNeckSurfaceLayout`), past her drawn left arm, which her package has between them. What her modelled arm draws
+/// again over its upper arm is read in her package's order, as the Rust port reads it: her top, not her neck.
+@Test func aModelledArmsFrontIsReadInHerPackagesOrderNotAsHerNeckIsDrawn() throws {
+    let asset = try RigPreviewAsset(playbackData: playback900([
+        layer("neck", "neck", side: nil, [380, 200, 80, 500], region: [0.25, 0, 0.25, 0.25]),
+        layer("armL", "handwear", side: "L", [330, 560, 160, 640]),
+        layer("top", "topwear", side: nil, [200, 500, 500, 800]),
+        layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], wave),
+    ], neckBottom: 640), atlasData: atlasPNG(patches: [(rect: [37, 0, 4, 4], rgb: [230, 180, 150])]))
+    let bindings = try asset.prepareSceneBindings()
+    let geometry = bindings.geometry
+    let ids = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.entry.source.name, $0.id) })
+    let (neck, armL, top) = (try #require(ids["neck"]), try #require(ids["armL"]), try #require(ids["top"]))
+    let drawn = geometry.layers.map(\.id)
+    #expect(geometry.artwork.neckLayout.surface != nil)
+    let (neckDrawn, armDrawn) = (try #require(drawn.firstIndex(of: neck)), try #require(drawn.firstIndex(of: armL)))
+    #expect(neck < armL && neckDrawn > armDrawn, "\(drawn)")
+    var arms = try Arm3D.Arms.bind(geometry: geometry, texture: { try geometry.artwork.atlas.textureData(patches: bindings.texturePatches) })
+    #expect(arms.modelled.left)
+    let positions = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, $0.rest) })
+    var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, 1.0) })
+    arms.follow(RigDriver())
+    arms.applyOpacity(time: 0, &opacities)
+    arms.applyLift(positions: positions, swing: { _ in nil }, chest: nil, onBody: { $0 })
+    let draws = arms.draws(positions: positions, onBody: { $0 })
+    #expect(draws.count == 1 && draws.first?.front == [top], "\(draws.map(\.front)), neck \(neck)")
+}
+
+/// Without a gesture arm that carries a model, her atlas is not read for one.
+@Test func withoutAModelledArmHerAtlasIsNotReadForOne() throws {
+    let geometry = try RigPreviewAsset(playbackData: playback900([layer("armL", "handwear", side: "L", [330, 560, 160, 640])]), atlasData: atlasPNG()).prepareSceneGeometry()
+    var read = false
+    let arms = Arm3D.Arms.bind(geometry: geometry, texture: { read = true; return Data() })
+    #expect(!read && !arms.modelled.left && !arms.modelled.right)
 }

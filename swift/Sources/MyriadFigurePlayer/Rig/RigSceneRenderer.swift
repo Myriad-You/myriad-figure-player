@@ -349,8 +349,9 @@ import Metal
             }
             // What follows it, a glint on it, right after it, whether or not it is drawn (renderer.ts followers); before
             // the brows shown through the bangs, as Swift runs the later defer first.
+            // (None on what a gesture layer follows: render.rs, accessoryGlint.ts.)
             defer {
-                for (offset, glint) in glints[g.id] ?? [] {
+                for (offset, glint) in followers[g.id] == nil ? glints[g.id] ?? [] : [] {
                     let opacity = glint.opacity * (1 - l.behindFace)
                     guard opacity >= 0.004 else { continue }
                     e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
@@ -362,8 +363,7 @@ import Metal
             // followers); none on her surface, which has nothing of what has a picture of its own.
             defer {
                 for (id, picture) in followers[g.id] ?? [] where !onSurface {
-                    let state = states[id]!
-                    guard state.opacity * (1 - state.behindFace) >= 0.004, let f = byID[id] else { continue }
+                    guard let f = byID[id] else { continue }
                     e.setRenderPipelineState(paint); e.setDepthStencilState(noStencil)
                     draw(e,f,picture: picture)
                     if measure { work.drawnLayers += 1 }
@@ -440,6 +440,8 @@ import Metal
         }
         try paintFigure()
         if !frame.arms.isEmpty { try paintArms() }
+        // Only the pictures this frame drew stay uploaded: a new outfit's arms leave the last one's behind.
+        arms?.endFrame()
         if let copy = lightCopy, let gpu = lightGPU {
             try paintLight(copy: copy,surface: lightSurface,onto: target,gpu: gpu,light: light,time: frame.presentation.frame.mouth.time,commandBuffer: commandBuffer)
             if measure { work.drawCalls += 1 }
@@ -455,6 +457,11 @@ import Metal
         }
         if measure { work.frameCpuMs = now() - started; work.drawSubmitMs = work.frameCpuMs - work.uploadSubmitMs; lastWork = work }
     }
+
+    /// How many of her modelled arms' pictures are uploaded now (for tests).
+    var armPicturesUploaded: Int { arms?.uploaded ?? 0 }
+    /// Her surface for the light as last drawn (for tests).
+    var lightSurfaceTexture: MTLTexture? { lightSurface }
 
     private func armView() throws -> Arm3D.View {
         if let arms { return arms }

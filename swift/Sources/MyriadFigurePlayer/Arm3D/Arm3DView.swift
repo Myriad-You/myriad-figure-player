@@ -116,8 +116,22 @@ extension Arm3D {
         private let frameColor: MTLPixelFormat, frameStencil: MTLPixelFormat
         private var pipelines: [Key: MTLRenderPipelineState] = [:]
         private var states: [Ds: MTLDepthStencilState] = [:]
+        /// What could not be made, not asked for again each frame.
+        private var failed: Set<Key> = [], failedStates: Set<Ds> = []
+        /// Every pipeline an arm is drawn with: made when the view is.
+        private static let keys: [Key] = [
+            Key(program: .sleeve, blend: .over, into: .msaa), Key(program: .held, blend: .over, into: .msaa),
+            Key(program: .held, blend: .overDrawn, into: .msaa), Key(program: .hand, blend: .over, into: .msaa),
+            Key(program: .whole, blend: .over, into: .msaa), Key(program: .hand, blend: .none, into: .plain),
+            Key(program: .whole, blend: .none, into: .plain), Key(program: .gap, blend: .none, into: .plain),
+            Key(program: .gap2, blend: .over, into: .plain), Key(program: .composite, blend: .over, into: .frame),
+            Key(program: .sleeve, blend: .mark, into: .frame), Key(program: .hand, blend: .mark, into: .frame),
+            Key(program: .surfaceArm, blend: .over, into: .frame), Key(program: .surfaceHand, blend: .over, into: .frame),
+        ]
         private let repeatSampler: MTLSamplerState, clampSampler: MTLSamplerState
         private var textures: [UInt64: MTLTexture] = [:]
+        /// The pictures drawn since the last `endFrame`.
+        private var used: Set<UInt64> = []
         private let blank: MTLTexture
         private var target: Target?
         /// How far round each bound's elbow turned last frame, by its pictures' sleeve.
@@ -147,10 +161,13 @@ extension Arm3D {
             guard let blank = device.makeTexture(descriptor: d) else { throw FigureError.invalid("arm3d blank") }
             blank.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [UInt8](repeating: 0, count: 4), bytesPerRow: 4)
             self.blank = blank
+            for key in Self.keys { _ = pipeline(key) }
+            for ds in [Ds.depth, .off, .markHand, .notHand, .markArm, .onArm] { _ = state(ds) }
         }
 
         private func pipeline(_ key: Key) -> MTLRenderPipelineState? {
             if let p = pipelines[key] { return p }
+            if failed.contains(key) { return nil }
             let (vs, fs): (String, String) = switch key.program {
             case .sleeve: ("sleeveVertex", "sleeveFragment")
             case .hand: ("handVertex", "handFragment")
@@ -189,13 +206,14 @@ extension Arm3D {
             case .none: break
             case .mark: c.writeMask = []
             }
-            guard let made = try? device.makeRenderPipelineState(descriptor: p) else { return nil }
+            guard let made = try? device.makeRenderPipelineState(descriptor: p) else { failed.insert(key); return nil }
             pipelines[key] = made
             return made
         }
 
         private func state(_ ds: Ds) -> MTLDepthStencilState? {
             if let s = states[ds] { return s }
+            if failedStates.contains(ds) { return nil }
             let d = MTLDepthStencilDescriptor()
             if ds == .depth { d.depthCompareFunction = .lessEqual; d.isDepthWriteEnabled = true }
             let s = MTLStencilDescriptor()
@@ -208,7 +226,7 @@ extension Arm3D {
             case .depth, .off: s.stencilCompareFunction = .always; s.depthStencilPassOperation = .keep; s.readMask = 0xff; s.writeMask = 0
             }
             d.frontFaceStencil = s; d.backFaceStencil = s
-            guard let made = device.makeDepthStencilState(descriptor: d) else { return nil }
+            guard let made = device.makeDepthStencilState(descriptor: d) else { failedStates.insert(ds); return nil }
             states[ds] = made
             return made
         }
@@ -229,6 +247,7 @@ extension Arm3D {
 
         /// A picture's texture, uploaded the first time it is drawn, its mip levels as `Tex.levels` makes them.
         func texture(_ tex: Tex) -> MTLTexture? {
+            used.insert(tex.id)
             if let t = textures[tex.id] { return t }
             let levels = tex.levels()
             guard tex.width > 0, tex.height > 0 else { return nil }
@@ -246,6 +265,15 @@ extension Arm3D {
         func keep(_ live: Set<UInt64>) {
             textures = textures.filter { live.contains($0.key) }
         }
+
+        /// Once a frame is drawn: keeps only the pictures it drew (her outfit changed, her arms' pictures are new ones).
+        func endFrame() {
+            keep(used)
+            used.removeAll(keepingCapacity: true)
+        }
+
+        /// How many pictures are uploaded now.
+        var uploaded: Int { textures.count }
 
         private func ensureTarget(_ width: Int, _ height: Int) -> Target? {
             if let t = target, t.width == width, t.height == height { return t }

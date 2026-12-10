@@ -766,6 +766,9 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     // One wider than the atlas is left where it was.
     let wide = RigContactRaster(width: 5, height: 1, pixels: [UInt8](repeating: 1, count: 20))
     #expect(Arm3D.Arms.laidBelow(atlas, regions: [SIMD4(0, 0, 1, 1)], cuts: [(layer: 0, pixels: wide)]).0.height == 1)
+    // And with it none is, not even one that fits (as the Rust port's split leaves her whole).
+    let both = Arm3D.Arms.laidBelow(atlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)], cuts: [(layer: 1, pixels: piece), (layer: 0, pixels: wide)])
+    #expect(both.0.height == 1 && both.1 == [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)])
 }
 
 private func armSource(_ name: String, role: String, side: String?, at box: (Double, Double, Double, Double), region: SIMD4<Double>,
