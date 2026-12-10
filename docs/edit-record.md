@@ -447,7 +447,7 @@ export interface Anime25DEditAddition {
 ```
 
 The layer is made as the step makes it (role, side, depth and group from the id and the mount, `mount` on the layer,
-its `z` as §4.5 places it) and rides what it is mounted on (docs/format.md §5.3.7); one mounted on an addition before
+`piece` on a package written in version 9, its `z` as §4.5 places it) and rides what it is mounted on (docs/format.md §5.3.7); one mounted on an addition before
 it rides that. It is drawn straight over the last layer `above` names, or under the first `below` names. It is named,
 hidden, recoloured, selected and picked by its `name`, as a package layer is. As the step skips one (§3), an addition
 is drawn as nothing when a layer is already the piece it names (an earlier addition among them) or the piece table

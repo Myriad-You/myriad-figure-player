@@ -241,6 +241,13 @@ test('on a version 9 package an addition finds a piece by its layers\' `piece`, 
     // Named as the piece the package has: the step skips it (`exists`), so it is drawn as nothing.
     live.previewEdits({ added: [clip('earwear:drop@l', { above: 'face' })] })
     assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3'])
+    // An addition names its piece, as the step writes it: the coarse class after it is still only the layer naming none.
+    live.previewEdits({ added: [clip('earwear:new@l', { above: 'earwear:drop@l' }), clip('objects:pin', { above: 'earwear' })] })
+    assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'objects:pin', 'recovered-earwear-3', 'earwear:new@l'])
+    assert.equal(layers()[4].source.piece, 'earwear:new@l')
+    // ...and is no layer of its coarse class to stack over or be mounted on: no layer of `headwear` names none.
+    live.previewEdits({ added: [clip('headwear:star'), clip('objects:pin', { above: 'headwear' }), clip('objects:charm', { mount: 'headwear' })] })
+    assert.deepEqual(names(), ['face', 'headwear:star', 'recovered-earwear-2', 'recovered-earwear-3'])
   }
   finally {
     player.dispose()
@@ -290,5 +297,43 @@ test('on a figure whose top is split into pieces, an addition rides the surface 
   finally {
     player.dispose()
     restore()
+  }
+})
+
+test('a layer naming a piece the table does not list is that piece; on a version 8 package a layer names none', async () => {
+  // No table: the drop is found by its layer's `piece` alone.
+  {
+    const { restore, player, live, layers } = await stage({ ...piecesPackage(), pieces: undefined } as Anime25DPlaybackDocument)
+    try {
+      const names = () => layers().map(layer => layer.source.name)
+      live.previewEdits({ added: [clip('earwear:drop@l', { above: 'face' })] })
+      assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3'], 'exists')
+      live.previewEdits({ added: [clip('headwear:star', { above: 'earwear:drop@l' })] })
+      assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3', 'headwear:star'])
+    }
+    finally {
+      player.dispose()
+      restore()
+    }
+  }
+  // Version 8: `piece` and the table mean nothing (carried under other names), as the step reads them.
+  {
+    const listed = Array.from({ length: 127 }, (_, index) => `objects:p${index}x`)
+    const { restore, player, live, layers } = await stage({ ...piecesPackage(listed), version: 8 } as Anime25DPlaybackDocument)
+    try {
+      const names = () => layers().map(layer => layer.source.name)
+      live.previewEdits({ added: [clip('headwear:star', { above: 'earwear:drop@l' })] })
+      assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3'], 'no layer is the piece')
+      live.previewEdits({ added: [clip('headwear:star', { above: 'earwear' })] })
+      assert.deepEqual(names(), ['face', 'recovered-earwear-2', 'recovered-earwear-3', 'headwear:star'], 'over every earring')
+      assert.equal(layers()[3].source.piece, undefined, 'it names no piece')
+      // Neither the table's ids nor its size count.
+      live.previewEdits({ added: [clip('earwear:drop@l'), clip('objects:p3x', { mount: 'face' })] })
+      assert.deepEqual(names(), ['face', 'objects:p3x', 'earwear:drop@l', 'recovered-earwear-2', 'recovered-earwear-3'])
+    }
+    finally {
+      player.dispose()
+      restore()
+    }
   }
 })

@@ -37,7 +37,7 @@ import { Anime25DBodyFrames } from './bodyFrames'
 import { BustFade } from './bustFade'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from './collarRuntime'
 import { drawFrame } from './drawnFrame'
-import { checkAdditions, placeAddedLayers } from './editAddition'
+import { checkAdditions, holdsPieces, placeAddedLayers } from './editAddition'
 import { applyEditPreview, packageLayerOf } from './editPreview'
 import { Anime25DFaceFrames } from './faceFrames'
 import { animationCatchupSeconds, animationElapsedSeconds, animationSubstepCount } from './frameClock'
@@ -118,6 +118,8 @@ export class Anime25DStage<Measured = unknown> {
   private laidOut = false
   /** The live package's atlas, which an added layer's hosts' pixels are read from. */
   private atlasImage: HTMLImageElement | null = null
+  /** Whether the live package was written in a version whose layers name pieces (holdsPieces), as an `add` step reads it. */
+  private holdsPieces = false
   private readonly performanceTelemetry = new Anime25DFrameCostTelemetry()
   private readonly current: Anime25DDriver
   private readonly deformationPoint = { x: 0, y: 0 }
@@ -166,6 +168,7 @@ export class Anime25DStage<Measured = unknown> {
     shared: Anime25DStageShared,
   ) {
     const held = playPieces(readAnime25DPlayback(playback))
+    this.holdsPieces = holdsPieces(playback)
     this.current = shared.current
     this.irisRebound = shared.irisRebound
     this.closedEyes = shared.closedEyes
@@ -230,6 +233,16 @@ export class Anime25DStage<Measured = unknown> {
     rigManifest: MeropeRigManifest | undefined,
     atlasUrl: string,
   ): Promise<void> {
+    await this.swapPackage(playback, rigManifest, atlasUrl, holdsPieces(playback))
+  }
+
+  /** replaceLivePackage, `pieces` whether the package as written holds pieces (holdsPieces): the one held is read as the current version. */
+  private async swapPackage(
+    playback: Anime25DPlaybackDocument,
+    rigManifest: MeropeRigManifest | undefined,
+    atlasUrl: string,
+    pieces: boolean,
+  ): Promise<void> {
     const held = playPieces(readAnime25DPlayback(playback))
     this.atlasAbort?.abort()
     const atlasAbort = new AbortController()
@@ -267,7 +280,7 @@ export class Anime25DStage<Measured = unknown> {
       throw abortError(signal)
     }
     const texelsPerUnit = atlasTexelsPerUnit(held.layers, image.naturalWidth)
-    const taking = runStepsSliced(this.commitSwap(next, texelsPerUnit, image), { signal: this.takingAbort.signal })
+    const taking = runStepsSliced(this.commitSwap(next, texelsPerUnit, image, pieces), { signal: this.takingAbort.signal })
     this.taking = taking.then(() => {}, () => {})
     try {
       await taking
@@ -277,10 +290,11 @@ export class Anime25DStage<Measured = unknown> {
   }
 
   /** Takes a prepared outfit in place of the live one, whose GPU resources go. Cannot fail, but for dispose(). */
-  private* commitSwap(next: PreparedSwap<Measured>, texelsPerUnit: number, image: HTMLImageElement): Steps<void> {
+  private* commitSwap(next: PreparedSwap<Measured>, texelsPerUnit: number, image: HTMLImageElement, pieces: boolean): Steps<void> {
     const { prepared } = next
     const { compiled } = prepared
     this.adoptPackage(next.state)
+    this.holdsPieces = pieces
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)
     this.lighting.setAtlas(this.gl, null)
     this.atlasTexture = prepared.texture
@@ -325,7 +339,7 @@ export class Anime25DStage<Measured = unknown> {
   }
 
   async loadAtlas(url: string): Promise<void> {
-    await this.replaceLivePackage(this.playback, this.rigManifest, url)
+    await this.swapPackage(this.playback, this.rigManifest, url, this.holdsPieces)
   }
 
   /**
@@ -409,7 +423,7 @@ export class Anime25DStage<Measured = unknown> {
       additions.every((addition, index) => this.added.entries[index].addition === addition)
     if (unchanged) return false
     this.layers = placeAddedLayers(this.added, this.layers, additions, {
-      gl: this.gl, program: this.program, playback: this.playback, current: this.current, collarClip: this.collarClip, atlas: this.atlasImage,
+      gl: this.gl, program: this.program, playback: this.playback, current: this.current, collarClip: this.collarClip, atlas: this.atlasImage, pieces: this.holdsPieces,
     })
     this.poses.leave(this.presented())
     this.touchLayers = touchLayersFor(this.layers, this.collarClip)

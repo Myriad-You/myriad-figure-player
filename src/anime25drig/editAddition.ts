@@ -4,10 +4,11 @@ import type { Anime25DEditAddition } from './editPreview'
 import type { GpuLayerBuildContext } from './layerGpuAssembly'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { Anime25DLayerMount } from './layerMount'
-import type { Anime25DPlayback, Anime25DPlaybackLayer } from './types'
+import type { Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackLayer } from './types'
 import type { CroppedLayerPixels } from './webglRuntime'
 import { resolveAnime25DLayerSemantics } from '../rig/anime25dLayerSemantics'
 import { MAX_RIG_PARTS } from '../rig/contract'
+import { ANIME25D_PLAYBACK_CURRENT_VERSION } from './credit'
 import { packageLayerOf } from './editPreview'
 import { figureRestOf } from './figureSkeleton'
 import { headTurnFeatures } from './headTurn'
@@ -44,11 +45,21 @@ function roleGroup(role: string): 'head' | 'body' | null {
 }
 
 /**
+ * Whether a package as written is of a version whose layers name pieces and that carries a piece table (version 9
+ * on, edit/src/lib.rs `PIECES_VERSION`). The runtime holds every package as the current version (readAnime25DPlayback),
+ * so only the document says: an `add` step on a version 8 package writes no `piece` and no table entry.
+ */
+export function holdsPieces(document: Readonly<Anime25DPlaybackDocument>): boolean {
+  const { version } = document as { version?: unknown }
+  return typeof version === 'number' && version >= ANIME25D_PLAYBACK_CURRENT_VERSION
+}
+
+/**
  * The layer an `add` step would make of `addition` (docs/edit-record.md §4.5), its atlas the image alone. An `objects`
  * piece takes the group of the body part it is mounted on, or of the first of the package's `layers` that is the piece
- * it is mounted on (body without one).
+ * it is mounted on (body without one). On a package that holds pieces (holdsPieces) it names its own, its id.
  */
-export function addedLayer(addition: Readonly<Anime25DEditAddition>, layers: readonly Anime25DPlaybackLayer[] = []): Anime25DPlaybackLayer {
+export function addedLayer(addition: Readonly<Anime25DEditAddition>, layers: readonly Anime25DPlaybackLayer[] = [], pieces = false): Anime25DPlaybackLayer {
   const role = roleOf(addition.name)
   const mount = mountOf(addition)
   const group = roleGroup(role)
@@ -70,6 +81,7 @@ export function addedLayer(addition: Readonly<Anime25DEditAddition>, layers: rea
     atlas: { x: 0, y: 0, w: 1, h: 1 },
     strands: [],
     mount: addition.mount,
+    ...(pieces ? { piece: addition.name } : {}),
   })
 }
 
@@ -81,6 +93,8 @@ export interface AddedLayerContext {
   collarClip: CollarClipMesh | null
   /** The live package's atlas, which the hosts' pixels are read from; null where there is none to read. */
   atlas: HTMLImageElement | null
+  /** Whether the live package as written holds pieces (holdsPieces): an addition then names its piece and takes a table entry. */
+  pieces: boolean
 }
 
 /** Reads a live layer's pixels from the atlas, each once. */
@@ -290,7 +304,7 @@ export function placeAddedLayers(
   // The package's layers with those added so far, as the edit program has them when it reaches each step.
   let known: readonly Anime25DPlaybackLayer[] = context.playback.layers
   // The piece table, version 9 on: what it lists, and how many with those added so far (each adds one).
-  const listed = context.playback.pieces?.pieces ?? []
+  const listed = context.pieces ? context.playback.pieces?.pieces ?? [] : []
   let pieces = listed.length
   const made = new Map<Anime25DPlaybackLayer, CroppedLayerPixels>()
   const hostPixels = hostPixelsOf(context.atlas, made)
@@ -304,7 +318,7 @@ export function placeAddedLayers(
       // As the step skips it; and where what it goes over (under) or rides is only a layer the player does not draw,
       // it has nowhere to be drawn.
       const skipped = known.some(layer => isTarget(layer, addition.name)) || listed.some(piece => piece.id === addition.name) ||
-        !place || !known.some(layer => isMountedOn(layer, mount)) || known.length >= MAX_RIG_PARTS || pieces >= MAX_PIECES ||
+        !place || !known.some(layer => isMountedOn(layer, mount)) || known.length >= MAX_RIG_PARTS || (context.pieces && pieces >= MAX_PIECES) ||
         !live.some(layer => isTarget(packageLayerOf(layer.source), reference)) ||
         !live.some(layer => isMountedOn(packageLayerOf(layer.source), mount))
       if (skipped) {
@@ -312,7 +326,7 @@ export function placeAddedLayers(
         continue
       }
       const at = stackedAt(live, addition)
-      const source = { ...addedLayer(addition, known), z: place.z }
+      const source = { ...addedLayer(addition, known, context.pieces), z: place.z }
       if (surface === undefined) surface = surfaceHostOf(context.playback, hostPixels)
       const layer = buildAddedLayer(source, addition.image, context, live, at, hostPixels, surface)
       live = [...live.slice(0, at), layer, ...live.slice(at)]
