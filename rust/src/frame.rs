@@ -21,7 +21,7 @@ use crate::stage::{Pose, Stage, StageFrame};
 
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
 /// §3): a plugin cannot show them yet.
-pub const UNSUPPORTED: [&str; 9] = [
+pub const UNSUPPORTED: [&str; 8] = [
     // The modelled gesture arms are drawn by their own pipeline; their driver numbers do nothing here.
     "gesture-arms",
     // The light over her (docs/light.md) is a pass of its own over the whole frame.
@@ -38,10 +38,6 @@ pub const UNSUPPORTED: [&str; 9] = [
     "cry-mouth",
     // Its silly face closing her own mouth (`applyAnime25DStickerMouthShare`): with `silly`, her mouth is set aside.
     "sticker-mouth",
-    // Version 9's pieces played as pieces (docs/format.md §5.14.5). The core reads its package through `Rig::read`,
-    // which plays them (`crate::pieces`); this stays listed, over-reporting, until docs/engine-support.json, which it
-    // is held to, takes it off.
-    "pieces",
 ];
 
 /// The driver switches a frame here does not read (`UNSUPPORTED`): none.
@@ -463,8 +459,6 @@ pub struct FigureCore {
     /// How far a blink the host plays lets her eyes open, left and right (1 open): over her eased lids.
     blink: [f32; 2],
     inertia: Inertia,
-    /// It is a version 9 package whose pieces the TypeScript player plays otherwise than as version 8 (`pieces`).
-    pieces: bool,
 }
 
 /// The driver's switches the stage reads (`docs/driver.json`), each at its rest (on) until set.
@@ -507,39 +501,6 @@ pub(crate) fn compose(set: &Driver, head_rides_body: f64, envelope: &crate::enve
     working[Key::angleX] += working[Key::torsoTurn] * head_rides_body as f32;
     envelope.project(&mut working);
     working
-}
-
-/// Whether a package is of version 9 and split into pieces the TypeScript player plays otherwise than version 8
-/// (docs/format.md §5.14.5), as `Rig::read` now plays them too (`UNSUPPORTED` says why it is still named): a piece following its host or its own key, a layer that is
-/// a piece already (not cut again), or several layers of `topwear` or of `bottomwear` (linings aside) one of which
-/// names its piece (worn as one surface). Over-reports where those change nothing (a host the layer takes no `mount`
-/// from, a piece no part is cut from, layers not on one rectangle): it says what the core leaves out, not that it
-/// shows.
-fn plays_pieces(manifest: &[u8]) -> bool {
-    let Ok(m) = serde_json::from_slice::<serde_json::Value>(manifest) else { return false };
-    let p = &m["anime25dPlayback"];
-    if p["version"].as_f64() != Some(9.0) {
-        return false;
-    }
-    let table = p["pieces"]["pieces"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let follows = table.iter().any(|piece| match piece["follow"].as_str() {
-        Some("own") => true,
-        Some("host") => piece["host"].is_string(),
-        _ => false,
-    });
-    let layers = p["layers"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let split = layers.iter().any(|l| l["piece"].as_str().is_some_and(|id| id.contains(':')));
-    let surface = ["topwear", "bottomwear"].iter().any(|role| {
-        // By role as resolved (a layer of role `unknown` by its name), as the TypeScript player resolves it first.
-        let resolved = |l: &serde_json::Value| {
-            let (name, raw) = (l["name"].as_str().unwrap_or_default(), l["role"].as_str().unwrap_or_default());
-            crate::semantics::resolved(name, raw, l["group"].as_str()).0
-        };
-        let worn: Vec<&serde_json::Value> =
-            layers.iter().filter(|l| resolved(l) == *role && !l["name"].as_str().is_some_and(crate::shoulder::lining)).collect();
-        worn.len() > 1 && worn.iter().any(|l| l.get("piece").is_some())
-    });
-    follows || split || surface
 }
 
 /// How much of a bust's height may fade at its lower edge (`Layout::bottom_fade`): this crate's renderer's.
@@ -602,7 +563,6 @@ impl FigureCore {
             star_size: crate::glint::STAR_SIZE as u32,
             star: crate::glint::star_pixels(crate::glint::STAR_SIZE),
         };
-        let pieces = plays_pieces(manifest);
         Ok(FigureCore {
             rig,
             mesh,
@@ -617,7 +577,6 @@ impl FigureCore {
             mouth_revision: None,
             switches: Switches { breathing: true, torso_breath: true, hair_wind: true, talking: true, singing: false, physics: true },
             inertia: Inertia::default(),
-            pieces,
         })
     }
 
@@ -749,9 +708,6 @@ impl FigureCore {
         }
         if self.current[Key::silly].max(self.driver[Key::silly]) > 0.001 {
             missing.push("sticker-mouth");
-        }
-        if self.pieces {
-            missing.push("pieces");
         }
         let glints = glints_of(pose, &draws);
         Frame { positions, masks, draws, glints, atlas_patch, cry: pose.cry, time: pose.time, missing }
