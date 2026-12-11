@@ -524,6 +524,51 @@ fn standing_her_legs_turn_from_their_soles_on_the_torsos_cylinder_not_by_their_k
     assert!(shoe.clone().all(|i| (out[i][0] - mesh.rest[i][0]).abs() > 5.0), "{:?}", &out[shoe]);
 }
 
+/// Stands her on the ground at 390 with her trunk's cylinder about `center_x` and her chest at
+/// `chest_y`, as `Body::new` needs them to lean her (`figurePitch`) and turn her (`figureTurn`).
+fn stand(playback: &mut Playback, center_x: f64, chest_y: f64) {
+    let mut s = shell();
+    s["torso"] = json!({"enabled": true, "blend": 1, "centerX": center_x, "radiusX": 40, "radiusZ": 30});
+    playback.anchors.ground_y = Some(390.0);
+    playback.shell_profile = Some(serde_json::from_value(s).unwrap());
+    playback.chest_profile = Some(serde_json::from_value(json!({"centerX": center_x, "centerY": chest_y, "radiusX": 30, "radiusY": 20})).unwrap());
+}
+
+#[test]
+fn standing_a_leg_on_the_torsos_cylinder_turns_with_her_torso_not_behind_with_her_hips() {
+    // `turnWithTorso`: a leg that is no column takes `addTorsoShellShare`, which turns it by
+    // `frame.torsoShellRotation`, however far behind her chest her hips still are (`figureTurn`).
+    use crate::figure::{Body, Lean};
+    use crate::pitch::Rotation;
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let mut leg = layer("legwear-L", "legwear", Some("L"), None, [110.0, 180.0, 35.0, 210.0]);
+    leg["group"] = json!("body");
+    let keys = json!({"thigh:L": {"plus": lattice(-30.0), "minus": lattice(30.0)}, "shin:L": {"plus": lattice(30.0), "minus": lattice(-30.0)}});
+    let mut playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]), leg], json!({"anchors": anchors, "bodyTurnKeyforms": keys}))).unwrap();
+    stand(&mut playback, 150.0, 140.0);
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    // Directed round at once with her physics on: her hips are left behind her chest.
+    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { turn: 1.0, ..Default::default() }, true);
+    let turn = *body.turn().unwrap();
+    let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
+    let turning = crate::figure::Turning { torso: Some(&torso), yaw: 0.3, neck_bottom: 100.0, chest_y: 140.0 };
+    let mut out = mesh.rest.clone();
+    body.carry(&mesh.ranges, &mesh.rest, &mut out, &turning);
+    let across = |x: f32, rotation: &Rotation| crate::torso::offset_by([x as f64, 0.0], &torso.0, rotation, 1.0, None, 1.0) as f32;
+    let leg = mesh.ranges[1].clone().unwrap();
+    let mut behind = 0f32;
+    for i in leg {
+        let [x, y] = mesh.rest[i];
+        let share = (390.0 - y) / 210.0;
+        assert!((out[i][0] - x - across(x, &Rotation::of(0.3)) * share).abs() < 1e-3, "vertex {i}: {:?} from {:?}", out[i], mesh.rest[i]);
+        behind = behind.max((across(x, &Rotation::of(0.3).lagged(turn.trunk_lag(y as f64))) - across(x, &Rotation::of(0.3))).abs() * share);
+    }
+    // (Where her hips are behind, which a lagged turn would have shown.)
+    assert!(behind > 1.0, "{behind}");
+}
+
 #[test]
 fn standing_she_shifts_her_weight_onto_one_foot_and_the_free_knee_bends_in_over_the_other() {
     use crate::figure::{Body, weight_shift};
@@ -1384,6 +1429,114 @@ fn a_necklace_from_her_neck_down_her_chest_is_held_at_both_and_bends_between() {
     }
 }
 
+/// `playback`'s figure stood (`stand`) and leaning toward you as a held `bodyPitch` has her, her
+/// physics off.
+fn leaning(playback: &Playback, mesh: &Mesh) -> crate::figure::Body {
+    let mut body = crate::figure::Body::new(playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    for _ in 0..3 {
+        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, crate::figure::Lean { pitch: 1.0, ..Default::default() }, false);
+    }
+    body
+}
+
+/// Each of `range` at `rest` grown by `scale` about `anchor`.
+fn grown_about(positions: &[[f32; 2]], rest: &[[f32; 2]], range: std::ops::Range<usize>, anchor: [f64; 2], scale: f64) {
+    for i in range {
+        let expected = [anchor[0] + (rest[i][0] as f64 - anchor[0]) * scale, anchor[1] + (rest[i][1] as f64 - anchor[1]) * scale];
+        assert!((positions[i][0] as f64 - expected[0]).abs() < 1e-3 && (positions[i][1] as f64 - expected[1]).abs() < 1e-3, "vertex {i}: {:?}, not {expected:?}", positions[i]);
+    }
+}
+
+#[test]
+fn a_charm_worn_on_her_sleeve_grows_with_her_arm_as_she_leans_not_as_her_trunk() {
+    // `leanAnime25DAttachment` takes `attachment.binding.figurePitch`, its host's
+    // (`binding = {...host.secondaryDeformation}`): a charm, of her trunk's kind, worn on her sleeve
+    // leans as her arm does there.
+    let cloth = |_: f32, _: f32| CLOTH;
+    let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
+    let (mut playback, rgba) = painted(&[
+        ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth),
+        ("handwear-R", "handwear", [70.0, 80.0, 30.0, 120.0], 100, &cloth),
+        ("charm", "objects", [75.0, 150.0, 10.0, 10.0], 140, &gold),
+    ]);
+    playback.layers[1].side = Some("R".into());
+    playback.layers[2].mount = Some("handwear@r".into());
+    stand(&mut playback, 50.0, 130.0);
+    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    let [(2, crate::attach::Held::Rigid(hold))] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
+    assert_eq!(hold.host, 1);
+    let mesh = Mesh::build(&playback).unwrap();
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    let body = leaning(&playback, &mesh);
+    let (arm, trunk) = (body.lean_scale(1, hold.anchor).unwrap(), body.lean_scale(2, hold.anchor).unwrap());
+    assert!((arm - trunk).abs() > 1e-3, "{arm} {trunk}");
+    let mut positions = mesh.rest.clone();
+    held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, Some(&body));
+    grown_about(&positions, &mesh.rest, mesh.ranges[2].clone().unwrap(), hold.anchor, arm);
+}
+
+#[test]
+fn either_end_of_a_necklace_grows_with_what_it_is_held_on_as_she_leans() {
+    // `deformNeckwearBridge` leans `bridge.upper` and `bridge.lower`, each bound on its own host:
+    // its top as her neck does, its foot as her top does. (Its own kind made her head's, so that
+    // neither is its own.)
+    let skin = |_: f32, _: f32| SKIN;
+    let cloth = |_: f32, _: f32| CLOTH;
+    let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
+    let (mut playback, rgba) = painted(&[
+        ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth),
+        ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 100, &skin),
+        ("necklace", "neckwear", [44.0, 60.0, 12.0, 50.0], 130, &gold),
+    ]);
+    playback.anchors.neck_top = Some(40.0);
+    stand(&mut playback, 50.0, 130.0);
+    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    let [(2, crate::attach::Held::Bridge { upper, lower })] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
+    let mesh = Mesh::build(&playback).unwrap();
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    playback.layers[2].group = Some("head".into());
+    let body = leaning(&playback, &mesh);
+    let (neck, top) = (body.lean_scale(1, upper.anchor).unwrap(), body.lean_scale(0, lower.anchor).unwrap());
+    assert!((neck - body.lean_scale(2, upper.anchor).unwrap()).abs() > 1e-3 && (top - body.lean_scale(2, lower.anchor).unwrap()).abs() > 1e-3, "{neck} {top}");
+    let mut positions = mesh.rest.clone();
+    held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, Some(&body));
+    let range = mesh.ranges[2].clone().unwrap();
+    // Above the bend all its top's; below it all its foot's.
+    let (above, below): (Vec<usize>, Vec<usize>) = (range.clone().filter(|&i| mesh.rest[i][1] <= 70.0).collect(), range.filter(|&i| mesh.rest[i][1] >= 90.0).collect());
+    assert!(!above.is_empty() && !below.is_empty());
+    for i in above {
+        grown_about(&positions, &mesh.rest, i..i + 1, upper.anchor, neck);
+    }
+    for i in below {
+        grown_about(&positions, &mesh.rest, i..i + 1, lower.anchor, top);
+    }
+}
+
+#[test]
+fn a_piece_cut_out_of_her_sleeve_grows_with_her_arm_as_she_leans() {
+    // A cut piece's attachment is bound on `cutHost`, whose `figurePitch` it takes
+    // (`leanAnime25DAttachment`): her arm's, not that of the objects it is now.
+    let cloth = |_: f32, _: f32| CLOTH;
+    let (mut playback, _) = painted(&[("handwear-R", "handwear", [70.0, 80.0, 30.0, 120.0], 0, &cloth), ("part:0:charm", "objects", [75.0, 150.0, 10.0, 30.0], 40, &cloth)]);
+    playback.layers[0].side = Some("R".into());
+    playback.layers[1].cut = Some(Cut { from: "handwear-R".into(), anchor: [80.0, 150.0] });
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "charm", "layer": "handwear-R", "separate": false, "box": [75, 150, 85, 180],
+                                                 "anchor": [80, 150], "motion": "dangle", "bone": "lowerArmR", "stiffness": 0.6, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    stand(&mut playback, 50.0, 130.0);
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut pieces = earwear::Pieces::new(&playback, &mesh);
+    let body = leaning(&playback, &mesh);
+    let anchor = [80.0, 150.0];
+    let (arm, own) = (body.lean_scale(0, anchor).unwrap(), body.lean_scale(1, anchor).unwrap());
+    assert!((arm - own).abs() > 1e-3, "{arm} {own}");
+    let mut positions = mesh.rest.clone();
+    pieces.apply(&mut positions, &mesh, &Driver::default(), 0.0, 1.0 / 60.0, Some(&body), false);
+    grown_about(&positions, &mesh.rest, mesh.ranges[1].clone().unwrap(), anchor, arm);
+}
+
 /// A 2 × 2 key over 300 × 400 whose corners are pulled back by `back` (x, y per corner).
 fn key_lattice(back: [f64; 8]) -> crate::package::Lattice {
     serde_json::from_value(json!({"box": [0, 0, 300, 400], "grid": 2, "back": back})).unwrap()
@@ -2076,6 +2229,37 @@ fn laces_on_a_standing_figures_shoe_turn_with_the_shoe_under_them() {
     let (apart, with) = (turned(false), turned(true));
     // (Against the shoe's nearest vertex, a cell of its grid away, not the shoe at that very point.)
     assert!(with < 3.0 && with * 5.0 < apart, "standing with the shoe: {with}; on its own box: {apart}");
+}
+
+/// Only what stands on her lower leg or shoe stands with the limb it is held on (`standOnLimb`
+/// returns on `!own.standing`): a bow on her thigh or a charm on her sleeve, above her lower leg,
+/// keeps riding its anchor.
+#[test]
+fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
+    use crate::figure::Body;
+    let piece = |name: &str, role: &str, side: Option<&str>, rect: [f32; 4]| {
+        json!({"name": name, "role": role, "group": "body", "side": side, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": 1,
+               "atlas": {"x": 0, "y": 0, "w": 1.0, "h": 1.0}})
+    };
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let layers = vec![
+        layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
+        piece("legwear-L", "legwear", Some("L"), [110.0, 180.0, 35.0, 200.0]),
+        piece("footwear-L", "footwear", Some("L"), [100.0, 350.0, 60.0, 40.0]),
+        piece("handwear-R", "handwear", Some("R"), [190.0, 100.0, 30.0, 120.0]),
+        piece("laces", "objects", None, [105.0, 355.0, 30.0, 20.0]),
+        piece("bow", "objects", None, [115.0, 190.0, 20.0, 20.0]),
+        piece("charm", "objects", None, [195.0, 150.0, 10.0, 10.0]),
+    ];
+    let mut playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
+    playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    let mut ride = |rider: usize, host: usize| body.ride(rider, host, &playback.layers, &playback.limbs, &mesh.rest[mesh.ranges[rider].clone().unwrap()]);
+    assert!(!ride(5, 1), "a bow on her thigh");
+    assert!(!ride(6, 3), "a charm on her sleeve");
+    assert!(ride(4, 2), "laces on her shoe");
 }
 
 /// Twin tails swing looser than hair from the crown: the figure's own cases

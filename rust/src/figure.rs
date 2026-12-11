@@ -1106,12 +1106,14 @@ impl Body {
     }
 
     /// A limb's own column in her turn, by layer.
-    /// `standOnLimb`: a piece drawn on her lower leg, shoe or sleeve (laces, a buckle) and held
-    /// rigid there stands with that limb's own bones instead, point by point, turning as the
-    /// limb's column does under it: carried by its anchor as well, it went twice as far as what it
-    /// is drawn on. `rest`: its vertices at rest. Whether it now does.
+    /// `standOnLimb`: a piece drawn on her lower leg or shoe (laces, a buckle) and held rigid
+    /// there stands with that limb's own bones instead, point by point, turning as the limb's
+    /// column does under it: carried by its anchor as well, it went twice as far as what it is
+    /// drawn on. `rest`: its vertices at rest. Whether it now does.
     pub(crate) fn ride(&mut self, rider: usize, host: usize, layers: &[Layer], limbs: &[(usize, crate::columns::Limb)], rest: &[[f32; 2]]) -> bool {
-        if rider >= self.skins.len() || host >= self.skins.len() || layers[rider].head() {
+        // Only what stands (`!own.standing`: `bindStanding`); a piece higher on her, on her sleeve
+        // or thigh, rides its anchor still. (Every layer of hers has a skin: `own.figureSkin`.)
+        if rider >= self.skins.len() || host >= self.skins.len() || !crate::attach::stands(&layers[rider], self.rest.hips[1], self.rest.ground_y) {
             return false;
         }
         let Some((_, limb)) = limbs.iter().find(|(at, _)| *at == host) else { return false };
@@ -1209,11 +1211,12 @@ impl Body {
                     }
                     (Some(_), None) => {}
                     (None, _) => {
+                        // As her torso turns, behind her chest by nothing (`addTorsoShellShare`
+                        // takes `frame.torsoShellRotation`, not the lagged turn).
                         if let Some(&share) = sole.and_then(|s| s.get(v))
                             && share > 0.0
                         {
-                            let lag = figure_turn.map_or(0.0, |turn| turn.trunk_lag(r[1]));
-                            q[0] += turning.cylinder(q[0], r[1], &rotation.behind(lag)) * share;
+                            q[0] += turning.cylinder(q[0], r[1], &rotation) * share;
                         }
                         if let Some(key) = key
                             && amount != 0.0
