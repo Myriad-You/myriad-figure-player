@@ -2195,6 +2195,72 @@ fn the_stage_is_drawn_premultiplied_and_centred() {
     assert_eq!(at(61, 16), [0, 0, 0, 0]);
 }
 
+/// A layer a cloth is lifted off, seen from behind her face, is drawn there without the cloth as in its own place
+/// (`drawBehindFace` reads its own picture), not from the atlas.
+#[test]
+fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
+    let Some((_one_at_a_time, device, queue)) = gpu() else {
+        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    // Her face on the left, her top clear of it on the right; the atlas green, the top's own picture red.
+    let face = layer("face", "face", None, None, [0.0, 0.0, 150.0, 400.0]);
+    let top = layer("top", "topwear", None, None, [150.0, 0.0, 150.0, 400.0]);
+    let playback = Playback::read(&manifest(vec![face, top])).unwrap();
+    let rig = Rig { playback, atlas: Atlas::decode(&png_bytes(4, 4, [0, 255, 0, 255])).unwrap() };
+    let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(&rig.playback).unwrap()).unwrap();
+    let (w, h) = (30u32, 40u32);
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: ATLAS_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let (mut pose, positions) = staged(&rig.playback, None, &Driver::default(), 0.0);
+    let red = crate::arm3d::picture::Tex { premultiplied: true, ..crate::arm3d::picture::Tex::new([255, 0, 0, 255].repeat(16), 4, 4, true) };
+    pose.worn = vec![(1, red)];
+    pose.behind = vec![(1, 0.5)];
+    renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, &positions);
+    let row = (w * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        target.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let data = buffer.slice(..).get_mapped_range().unwrap();
+    let at = |x: u32, y: u32| data[(y * row + x * 4) as usize..][..4].to_vec();
+    // Half of it behind her face, half in its place, both red: three quarters red, no green.
+    let seen = at(22, 20);
+    assert_eq!(seen[1], 0, "{seen:?}");
+    assert!((seen[0] as i32 - 191).abs() <= 1 && (seen[3] as i32 - 191).abs() <= 1, "{seen:?}");
+    // Her face, from the atlas.
+    assert_eq!(at(7, 20), [0, 255, 0, 255]);
+}
+
+#[test]
+fn a_cloth_is_cut_from_her_top_but_not_its_lining_or_a_piece_cut_out_of_a_layer() {
+    let layers = vec![
+        layer("topwear", "topwear", None, None, [0.0, 70.0, 100.0, 130.0]),
+        layer("topwear-lining", "topwear", None, None, [0.0, 70.0, 100.0, 130.0]),
+        layer("topwear-2", "topwear", None, None, [0.0, 70.0, 100.0, 130.0]),
+        layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
+    ];
+    let mut playback = Playback::read(&manifest(layers)).unwrap();
+    playback.layers[2].cut = Some(crate::package::Cut { from: "topwear".into(), anchor: [50.0, 100.0] });
+    let hosts: Vec<bool> = playback.layers.iter().map(crate::arm3d::side::cloth_host).collect();
+    assert_eq!(hosts, [true, false, false, false]);
+}
+
 #[test]
 fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
     // docs/driver.json is the TypeScript driver written out (driverManifest()); this player keeps some fields under

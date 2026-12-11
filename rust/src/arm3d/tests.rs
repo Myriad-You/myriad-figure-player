@@ -648,3 +648,25 @@ fn snapped_while_it_is_lowered_an_arm_is_lowered_afresh_as_on_the_web() {
         near(motion.progress(), &oracle["snapped"][i], &format!("frame {i}"));
     }
 }
+
+#[test]
+fn a_cloths_node_is_where_the_layer_has_it_to_the_bit_as_on_the_web() {
+    // `Arm3DClothLayer.step`'s sum run on Float32Arrays in JavaScript (doubles, kept in singles once), at four nodes
+    // where summing in singles step by step lands a bit off.
+    let from: [f32; 16] = [
+        338.82242, 219.70592, 316.9168, 494.83676, 368.87418, 311.68118, 447.95743, 466.13065,
+        129.82388, 498.94925, 183.85353, 177.34186, 497.10403, 123.61365, 253.6258, 112.10141,
+    ];
+    let now: Vec<[f32; 2]> = from.chunks(2).map(|p| [p[0], p[1]]).collect();
+    type Node = ([u32; 3], [f32; 3], [f32; 2]);
+    let nodes: [Node; 4] = [
+        ([5, 6, 6], [0.20148596, 0.50151116, 0.29700288], [433.98846, 134.43913]),
+        ([2, 6, 2], [0.25209618, 0.5246693, 0.22323456], [436.15247, 213.00793]),
+        ([1, 3, 4], [0.631594, 0.24907143, 0.119334556], [327.22864, 488.17764]),
+        ([6, 4, 2], [0.33478376, 0.4304686, 0.23474765], [308.8998, 329.33224]),
+    ];
+    for (at, share, web) in nodes {
+        let got = super::cloth_layer::on_layer(&now, &at, &share);
+        assert_eq!(got.map(f32::to_bits), web.map(f32::to_bits), "{at:?}");
+    }
+}

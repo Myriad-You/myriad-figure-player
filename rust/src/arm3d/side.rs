@@ -243,6 +243,12 @@ pub(crate) struct Placed<'a> {
     pub(crate) on_body: &'a dyn Fn(V3) -> V3,
 }
 
+/// Whether a layer in front of a standing figure's arm is cut into a cloth to go with it: her top, not its lining, nor a
+/// piece cut out of a layer, which draws a picture of its own (`Arm3DArm`'s `ownTexture`).
+pub(crate) fn cloth_host(l: &crate::package::Layer) -> bool {
+    l.role == "topwear" && !crate::shoulder::lining(&l.name) && l.cut.is_none()
+}
+
 /// `trialPixel`: the trial drew the figure 540 wide.
 fn trial_pixel(canvas: [f64; 2]) -> f64 {
     canvas[0] / 540.0
@@ -630,7 +636,7 @@ impl Side {
             };
             for layer in self.front.clone() {
                 let l = &layers[layer];
-                if l.role != "topwear" || crate::shoulder::lining(&l.name) || figure.rest[layer].is_empty() || self.owns.iter().any(|(o, _)| *o == layer) {
+                if !cloth_host(l) || figure.rest[layer].is_empty() || self.owns.iter().any(|(o, _)| *o == layer) {
                     continue;
                 }
                 let over: Vec<usize> = (layer + 1..layers.len()).filter(|&i| figure.ordinary[i] && !mine(i)).collect();
