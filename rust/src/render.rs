@@ -42,7 +42,6 @@ pub struct Renderer {
     vertex_count: usize,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    index_count: u32,
     /// Each layer's run of `indices`, and where the face's begins.
     spans: Vec<std::ops::Range<u32>>,
     /// Her neck is drawn through her collar's opening (`Mesh::clip`): the layers one by one.
@@ -95,6 +94,8 @@ pub struct Renderer {
     /// only: the brow layers, the front hair's, and her head's face, whose coverage keeps them to it.
     brows: Vec<usize>,
     front_hair: Vec<bool>,
+    /// Her eye whites, drawn however faint (`retainWhenHidden`): a shut eye's white still masks its iris.
+    retained: Vec<bool>,
     head_face: Vec<usize>,
     /// Her light (`docs/light.md`): asked and eased, drawn over her frame once asked for; her light
     /// atlas, and what draws her from it as her surface.
@@ -400,6 +401,7 @@ impl Renderer {
             atlas_sampler,
             brows,
             front_hair,
+            retained: playback.layers.iter().map(|l| l.name.starts_with("eyewhite")).collect(),
             head_face,
             atlas: texture.clone(),
             atlas_levels,
@@ -437,7 +439,6 @@ impl Renderer {
             vertex_count: mesh.rest.len(),
             vertices,
             indices,
-            index_count: mesh.indices.len() as u32,
             clipped: mesh.clip.is_some(),
             spans,
             face,
@@ -664,6 +665,7 @@ impl Renderer {
                 }
             }
         }
+        let drawn = drawn(&states, &self.retained, self.spans.len());
         // Her face draws its silhouette into the mask, and the back hair is drawn over it, each
         // as opaque as it is in its place now.
         let crown = self.crown.filter(|&(face, back, _)| face < count && back < count);
@@ -836,7 +838,9 @@ impl Renderer {
                             }
                         }
                     }
-                    if on_surface && worn.contains_key(&i) {
+                    if !drawn[i] {
+                        // Too faint to draw at all (`drawLayer`).
+                    } else if on_surface && worn.contains_key(&i) {
                         // Nothing of it on her surface: its own picture has none.
                     } else if let Some(id) = worn.get(&i) {
                         pass.set_pipeline(&self.own);
@@ -851,7 +855,7 @@ impl Renderer {
                     }
                     if let Some(after) = followers.get(&i).filter(|_| !on_surface) {
                         pass.set_pipeline(&self.own);
-                        for (layer, id) in after {
+                        for (layer, id) in after.iter().filter(|(layer, _)| drawn.get(*layer).copied().unwrap_or(true)) {
                             pass.set_bind_group(2, &self.owned[&(*layer, *id)], &[]);
                             pass.draw_indexed(self.spans[*layer].clone(), 0, 0..1);
                         }
@@ -880,7 +884,8 @@ impl Renderer {
                     (None, Some(_)) | (None, None) if self.clipped => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
                     (None, Some(_)) => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
                     (None, None) if !follows.is_empty() || !worn.is_empty() || brows_after.is_some() || !glints.is_empty() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
-                    (None, None) => pass.draw_indexed(0..self.index_count, 0, 0..1),
+                    // All of her at once, but what is too faint to draw: a call a run of layers drawn.
+                    (None, None) => drawn_runs(&self.spans, &drawn).into_iter().for_each(|run| pass.draw_indexed(run, 0, 0..1)),
                 }
                 if pose.sticker.is_some() && pose.arms.is_empty() && !on_surface {
                     pass.set_pipeline(&self.sticker);
@@ -933,7 +938,7 @@ impl Renderer {
                 self.arm.composite(device, &mut pass, &arm);
                 if arm.marks.is_some() && !draw.front.is_empty() {
                     self.arm.mark(device, &mut pass, &arm, true);
-                    self.redraw(&mut pass, &self.shared, &mask.group, &draw.front, &worn);
+                    self.redraw(&mut pass, &self.shared, &mask.group, &draw.front, &worn, &drawn);
                 }
                 drop(pass);
                 // On her surface too, flat and in front of all the rest (what lies behind a raised hand
@@ -946,7 +951,7 @@ impl Renderer {
                     if arm.marks.is_some() && !draw.front.is_empty() {
                         let mut pass = begin_on(&mut encoder, view);
                         self.arm.mark(device, &mut pass, &arm, true);
-                        self.redraw(&mut pass, &la.shared, &mask.group, &draw.front, &worn);
+                        self.redraw(&mut pass, &la.shared, &mask.group, &draw.front, &worn, &drawn);
                     }
                 }
                 // The arm's cloth over it: what of it lies under the forearm, but for the forearm and
@@ -975,7 +980,7 @@ impl Renderer {
                         if let Some(front) = &c.front {
                             self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
                         }
-                        self.redraw(&mut pass, &self.shared, &mask.group, &c.over, &worn);
+                        self.redraw(&mut pass, &self.shared, &mask.group, &c.over, &worn, &drawn);
                         drop(pass);
                         if let Some((view, la)) = on_surface {
                             let mut pass = begin_on(&mut encoder, view);
@@ -986,7 +991,7 @@ impl Renderer {
                             if let Some(front) = &c.front {
                                 self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
                             }
-                            self.redraw(&mut pass, &la.shared, &mask.group, &c.over, &worn);
+                            self.redraw(&mut pass, &la.shared, &mask.group, &c.over, &worn, &drawn);
                         }
                     }
                 }
@@ -1056,10 +1061,10 @@ impl Renderer {
         self.owned.insert((layer, tex.id), group);
     }
 
-    /// `redraw`: `layers` again, only where the stencil is marked; those wearing a picture of
-    /// their own in it.
+    /// `redraw`: `layers` again, only where the stencil is marked, but those too faint to draw
+    /// (`drawn`); those wearing a picture of their own in it.
     /// From the light atlas (`shared` its), on her surface: nothing with a picture of its own.
-    fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], worn: &HashMap<usize, u64>) {
+    fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], worn: &HashMap<usize, u64>, drawn: &[bool]) {
         let on_surface = !std::ptr::eq(shared, &self.shared);
         pass.set_stencil_reference(STENCIL);
         pass.set_bind_group(0, shared, &[]);
@@ -1067,7 +1072,7 @@ impl Renderer {
         pass.set_vertex_buffer(0, self.positions.slice(..));
         pass.set_vertex_buffer(1, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for &i in layers.iter().filter(|&&i| i < self.spans.len() && !(on_surface && worn.contains_key(&i))) {
+        for &i in layers.iter().filter(|&&i| i < self.spans.len() && drawn[i] && !(on_surface && worn.contains_key(&i))) {
             match worn.get(&i) {
                 Some(id) => {
                     pass.set_pipeline(&self.front_own);
@@ -1178,6 +1183,26 @@ fn own_sampling() -> wgpu::SamplerDescriptor<'static> {
 /// reference would make for it (each side the canvas's at one scale, rounded:
 /// `resolveAnime25DRenderSurface`) is filled as it fills it, each side to its edges; any other is
 /// fitted whole at one scale and centred.
+/// Which of `count` layers are drawn at all, by their `states` (`opacity · (1 − behind)` first):
+/// none fainter than 0.004, as `drawLayer` and `redrawAnime25DLayers` leave them out, but those
+/// `retained`. Drawing one that shows nothing is not quite drawing nothing: where it lies a pixel
+/// can come out a level off.
+fn drawn(states: &[[f32; 4]], retained: &[bool], count: usize) -> Vec<bool> {
+    (0..count).map(|i| retained.get(i).copied().unwrap_or(false) || !states.get(i).is_some_and(|s| s[0] < 0.004)).collect()
+}
+
+/// The layers `drawn`, by their `spans` of the index buffer, in as few runs as they make.
+fn drawn_runs(spans: &[std::ops::Range<u32>], drawn: &[bool]) -> Vec<std::ops::Range<u32>> {
+    let mut out: Vec<std::ops::Range<u32>> = Vec::new();
+    for span in spans.iter().zip(drawn).filter(|(span, drawn)| **drawn && !span.is_empty()).map(|(span, _)| span) {
+        match out.last_mut() {
+            Some(run) if run.end == span.start => run.end = span.end,
+            _ => out.push(span.clone()),
+        }
+    }
+    out
+}
+
 pub fn fit(size: (u32, u32), canvas: [f32; 2]) -> (f32, f32, f32, f32) {
     let (width, height) = (size.0 as f64, size.1 as f64);
     let (cw, ch) = (canvas[0] as f64, canvas[1] as f64);
@@ -1244,5 +1269,32 @@ mod fit_tests {
         assert!((h - 800.0).abs() < 1e-3 && (w - 800.0 * 1133.25 / 1511.0).abs() < 1e-3 && (x - (800.0 - w) / 2.0).abs() < 1e-3 && y == 0.0);
         let (x, y, w, h) = fit((686, 1000), canvas);
         assert!(w == 686.0 && x == 0.0 && (y - (1000.0 - h) / 2.0).abs() < 1e-3 && h < 1000.0);
+    }
+}
+
+#[cfg(test)]
+mod drawn_tests {
+    use super::{drawn, drawn_runs};
+
+    #[test]
+    fn a_layer_too_faint_to_show_is_not_drawn_but_an_eyes_white() {
+        // Gone, just under what shows, just at it, and (as the web compares) not a number; an eye's white gone; one
+        // without a state of its own.
+        let states = [[0.0, 0.0, 0.0, 0.0], [0.0039, 0.0, 0.0, 0.0], [0.004, 0.0, 0.0, 0.0], [f32::NAN, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0]];
+        let retained = [false, false, false, false, true];
+        assert_eq!(drawn(&states, &retained, 6), [false, false, true, true, true, true]);
+    }
+
+    #[test]
+    fn what_is_drawn_at_once_runs_over_the_layers_not_drawn() {
+        let spans = [0..6, 6..12, 12..12, 12..18, 18..24, 24..30];
+        assert_eq!(drawn_runs(&spans, &[true, false, true, true, true, false]), [0..6, 12..24]);
+        assert_eq!(drawn_runs(&spans, &[false; 6]), []);
+        // With every layer drawn, the test figure is drawn as it was, in one call over all its triangles.
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
+        let rig = crate::package::Rig::read(&std::fs::read(format!("{dir}manifest.json")).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+        let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+        let all = 0..mesh.indices.len() as u32;
+        assert_eq!(drawn_runs(&mesh.spans, &vec![true; mesh.spans.len()]), [all]);
     }
 }
