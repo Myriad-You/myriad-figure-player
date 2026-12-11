@@ -3,3 +3,6 @@ LICENSE text eol=lf
 NOTICE text eol=lf
 docs/driver.json text eol=lf
 docs/engine-support.json text eol=lf
+# The arm textures baked from it are pinned to the byte (rust/fixtures/bake-figure.json), in both ports.
+rust/fixtures/bake-figure/manifest.json text eol=lf
+rust/fixtures/bake-figure/atlas.png binary

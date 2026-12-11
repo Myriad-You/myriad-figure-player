@@ -828,3 +828,160 @@ fn layers_are_composed_as_chromium_composes_them_to_the_bit() {
     }
     assert!(wrong_jobs.is_empty(), "{wrong_jobs:#?}");
 }
+
+/// `fixtures/bake-figure/`: the test figure with modelled arms on both sides, drawn on rows laid below her atlas (so
+/// the hands' regions end at its bottom edge), and a gem hanging from a choker cut out at load (`split`), which lays
+/// rows below the atlas again; built on `src/fixtures/test-figure` (an edit there changes it). Written, with
+/// `fixtures/bake-figure.json`, by `BAKE_FIGURE_WRITE=1 cargo test bake` (`the_bake_figure_is_as_made`,
+/// `a_modelled_arms_pictures_are_baked_as_they_were`).
+fn bake_figure() -> (Vec<u8>, Vec<u8>) {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
+    let (width, height, old) = crate::package::Atlas::straight(&std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    let (w, h0) = (width as usize, height as usize);
+    let h = h0 + 128;
+    let mut rgba = old.clone();
+    rgba.resize(w * h * 4, 0);
+    let mut put = |x: usize, y: usize, c: [u8; 4]| rgba[(y * w + x) * 4..][..4].copy_from_slice(&c);
+    // A limb's drawing in a region: an upright oval of a skin or a cloth tone, its rim translucent, a pattern of
+    // stripes so a sample a row or a column off reads otherwise.
+    let mut limb = |x0: usize, y0: usize, rw: usize, rh: usize, tone: [u8; 3]| {
+        for y in 0..rh {
+            for x in 0..rw {
+                let (dx, dy) = ((x as f64 + 0.5) / rw as f64 * 2.0 - 1.0, (y as f64 + 0.5) / rh as f64 * 2.0 - 1.0);
+                let r = (dx * dx * 1.6 + dy * dy).sqrt();
+                let a = ((1.0 - r) * 12.0).clamp(0.0, 1.0);
+                let stripe = ((x * 7 + y * 13) % 23) as u8 * 3;
+                let c = [tone[0].saturating_sub(stripe), tone[1].saturating_sub(stripe / 2), tone[2].wrapping_add(stripe % 17), (a * 255.0).round() as u8];
+                put(x0 + x, y0 + y, c);
+            }
+        }
+    };
+    limb(0, h0 + 32, 60, 96, [236, 196, 170]);
+    limb(60, h0 + 32, 60, 96, [230, 190, 165]);
+    limb(200, h0, 90, 128, [120, 150, 220]);
+    limb(290, h0, 90, 128, [110, 160, 210]);
+    limb(380, h0, 90, 128, [130, 140, 230]);
+    limb(470, h0, 40, 40, [240, 200, 175]);
+    // A choker, 80 × 40: its band, a string, a gem hanging below.
+    for y in 0..40 {
+        for x in 0..80 {
+            let c = match (x, y) {
+                (_, 0..6) => [30, 30, 40, 255],
+                (40, 6..12) => [220, 200, 80, 255],
+                (34..47, 12..30) => [200, 30, 60, 255],
+                _ => [0, 0, 0, 0],
+            };
+            put(120 + x, h0 + y, c);
+        }
+    }
+    let mut m: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    let p = &mut m["anime25dPlayback"];
+    let layers = p["layers"].as_array_mut().unwrap();
+    // Her regions as they were, of an atlas now taller.
+    let k = h0 as f64 / h as f64;
+    for l in layers.iter_mut() {
+        let a = &mut l["atlas"];
+        (a["y"], a["h"]) = ((a["y"].as_f64().unwrap() * k).into(), (a["h"].as_f64().unwrap() * k).into());
+    }
+    let region = |x: usize, y: usize, rw: usize, rh: usize| serde_json::json!({"x": x as f64 / w as f64, "y": y as f64 / h as f64, "w": rw as f64 / w as f64, "h": rh as f64 / h as f64});
+    let layer = |of: &Value, name: &str, role: &str, side: Option<&str>, at: [i32; 4], atlas: Value| {
+        let mut l = of.clone();
+        (l["name"], l["role"], l["side"]) = (name.into(), role.into(), side.map_or(Value::Null, Into::into));
+        (l["x"], l["y"], l["w"], l["h"]) = (at[0].into(), at[1].into(), at[2].into(), at[3].into());
+        l["atlas"] = atlas;
+        l
+    };
+    // On a canvas 900 × 1300, as the oracle's models are measured (her head as small as it was), under a top as large.
+    p["pixelCanvas"] = serde_json::json!({"width": 900, "height": 1300});
+    let layers = p["layers"].as_array_mut().unwrap();
+    let at = layers.iter().position(|l| l["name"] == "topwear").unwrap();
+    (layers[at]["x"], layers[at]["y"], layers[at]["w"], layers[at]["h"]) = (200.into(), 500.into(), 500.into(), 800.into());
+    let top = layers[at].clone();
+    // Her arms 10 thicker than the oracle's, so the elbow's own pieces find enough of a drawing to be baked.
+    let mut model = oracle()["models"]["bust"].clone();
+    model["radius"] = model["radius"].as_array().unwrap().iter().map(|r| r.as_f64().unwrap() + 10.0).collect();
+    let gesture = |name: &str, side: &str, gesture: &str, at: [i32; 4], atlas: Value| {
+        let mut l = layer(&top, name, "arm-variant", Some(side), at, atlas);
+        l["fade"] = "armVariant".into();
+        l["armVariant"] = serde_json::json!({"gesture": gesture, "lift": "whole", "model": model});
+        l
+    };
+    let hands = [
+        layer(&top, "handwear-L", "handwear", Some("L"), [330, 560, 160, 640], region(0, h0 + 32, 60, 96)),
+        layer(&top, "handwear-R", "handwear", Some("R"), [410, 560, 160, 640], region(60, h0 + 32, 60, 96)),
+    ];
+    layers.splice(1..1, hands);
+    let neck = layers.iter().position(|l| l["name"] == "neck").unwrap();
+    let mut choker = layer(&top, "neckwear", "neckwear", None, [370, 640, 100, 100], region(120, h0, 80, 40));
+    choker["depth"] = 0.96.into();
+    layers.insert(neck + 1, choker);
+    layers.push(gesture("arm-variant-wave-left", "L", "wave", [0, 0, 600, 1200], region(200, h0, 90, 128)));
+    layers.push(gesture("arm-variant-chest-left", "L", "chest", [80, 560, 560, 640], region(290, h0, 90, 128)));
+    layers.push(gesture("arm-variant-wave-right", "R", "wave", [300, 0, 600, 1200], region(380, h0, 90, 128)));
+    let mut own = layer(&top, "arm-variant-hand-wave-left", "arm-variant-hand", Some("L"), [150, 300, 300, 400], region(470, h0, 40, 40));
+    own["fade"] = "armVariant".into();
+    layers.push(own);
+    p["partProfile"] = serde_json::json!({"version": 1, "source": "ai-vision", "parts": [{
+        "name": "gem", "layer": "neckwear", "separate": false, "box": [412.5, 670, 428.75, 715], "anchor": [420, 655],
+        "motion": "dangle", "bone": "neck", "material": "metal", "stiffness": 0.6, "weight": 0.5
+    }]});
+    let mut png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png, width, h as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&rgba).unwrap();
+    }
+    (serde_json::to_vec_pretty(&m).unwrap(), png)
+}
+
+/// FNV-1a, 64 bits: what `fixtures/bake-figure.json` keeps of each picture.
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+}
+
+#[test]
+fn the_bake_figure_is_as_made() {
+    // `fixtures/bake-figure/` as `bake_figure` makes it (`BAKE_FIGURE_WRITE=1` writes it so).
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let (manifest, atlas) = bake_figure();
+    if std::env::var_os("BAKE_FIGURE_WRITE").is_some() {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(format!("{dir}manifest.json"), &manifest).unwrap();
+        std::fs::write(format!("{dir}atlas.png"), &atlas).unwrap();
+    }
+    assert!(std::fs::read(format!("{dir}manifest.json")).unwrap() == manifest, "manifest.json");
+    // Its pixels (not the PNG's bytes, which another encoder writes otherwise).
+    let decoded = |png: &[u8]| crate::package::Atlas::straight(png).unwrap();
+    assert!(decoded(&std::fs::read(format!("{dir}atlas.png")).unwrap()) == decoded(&atlas), "atlas.png");
+}
+
+#[test]
+fn a_modelled_arms_pictures_are_baked_as_they_were() {
+    // `fixtures/bake-figure.json`: every picture her modelled arms are drawn with, as bound from
+    // `fixtures/bake-figure/` (its size and FNV-1a of its bytes). The Swift port is held to the same, byte for byte.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/");
+    // (Written over just now by `the_bake_figure_is_as_made` when regenerated, perhaps at once: bound as made then.)
+    let (manifest, atlas) = match std::env::var_os("BAKE_FIGURE_WRITE") {
+        Some(_) => bake_figure(),
+        None => (std::fs::read(format!("{dir}bake-figure/manifest.json")).unwrap(), std::fs::read(format!("{dir}bake-figure/atlas.png")).unwrap()),
+    };
+    let rig = crate::package::Rig::read(&manifest, &atlas).unwrap();
+    // Rows were laid below her atlas as it came, twice over: the hands' regions end above them.
+    assert!(rig.playback.atlas_read_height.unwrap() < rig.atlas.height as usize, "{:?} {}", rig.playback.atlas_read_height, rig.atlas.height);
+    assert!(rig.playback.layers.iter().any(|l| crate::split::cut_index(&l.name).is_some()), "the gem is cut out");
+    let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
+    assert_eq!(arms.modelled(), [true, true]);
+    let baked: Vec<Value> = arms
+        .named_pictures(&rig.playback.layers)
+        .into_iter()
+        .map(|(name, t)| serde_json::json!({"name": name, "width": t.width, "height": t.height, "fnv": format!("{:016x}", fnv(&t.pixels))}))
+        .collect();
+    let path = format!("{dir}bake-figure.json");
+    if std::env::var_os("BAKE_FIGURE_WRITE").is_some() {
+        std::fs::write(&path, serde_json::to_string_pretty(&serde_json::json!({"pictures": baked})).unwrap() + "\n").unwrap();
+    }
+    let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(&baked, kept["pictures"].as_array().unwrap());
+}

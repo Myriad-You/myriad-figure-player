@@ -157,3 +157,16 @@ impl Arms {
         self.sides.iter().filter_map(|(_, side, _)| Some(Follow { host: side.host?, layers: side.owns.clone() })).collect()
     }
 }
+
+#[cfg(test)]
+impl Arms {
+    /// Every picture its sides are drawn with, by side (`L`, `R`) and name (`Side::named_pictures`).
+    pub(crate) fn named_pictures(&self, layers: &[crate::package::Layer]) -> Vec<(String, &super::picture::Tex)> {
+        let mut out = Vec::new();
+        for (i, side, _) in &self.sides {
+            let code = if *i == 0 { "L" } else { "R" };
+            out.extend(side.named_pictures(layers).into_iter().map(|(name, t)| (format!("{code}:{name}"), t)));
+        }
+        out
+    }
+}

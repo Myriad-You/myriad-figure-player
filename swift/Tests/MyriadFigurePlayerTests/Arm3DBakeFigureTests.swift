@@ -1,0 +1,37 @@
+import Foundation
+import Testing
+@testable import MyriadFigurePlayer
+
+/// FNV-1a, 64 bits, as `rust/fixtures/bake-figure.json` keeps each picture.
+private func fnv(_ bytes: [UInt8]) -> String {
+    let h = bytes.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
+    return String(format: "%016llx", h)
+}
+
+/// Every picture her modelled arms are drawn with, bound from `rust/fixtures/bake-figure/` as the Rust port binds them
+/// (`rust/fixtures/bake-figure.json`: each picture's size and FNV-1a of its bytes), to the byte. Her modelled arms on
+/// both sides (an elbow baked on each wave), drawn on rows below her atlas so her hands' regions end at its bottom edge
+/// (read held there, `readRows`); a gem cut out of her choker at load is laid below it again (`Arms.laidBelow`, its
+/// region as the Rust port keeps it), and drawn into her waving arm's sleeve and mask.
+@MainActor @Test func aModelledArmsPicturesAreBakedAsTheRustPortBakesThemToTheByte() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    let dir = repository.appending(path: "rust/fixtures/bake-figure")
+    // Her manifest is a playback and its atlas, no more (`src/fixtures/test-figure`'s); her playback is read as it is.
+    let manifest = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: dir.appending(path: "manifest.json")))
+    let asset = try RigPreviewAsset(playbackData: JSONEncoder().encode(manifest["anime25dPlayback"]), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
+    let bindings = try asset.prepareSceneBindings()
+    let geometry = bindings.geometry
+    #expect(!geometry.artwork.plan.cutPixels.isEmpty, "the gem is cut out")
+    let arms = try Arm3D.Arms.bind(geometry: geometry, texture: { try geometry.artwork.atlas.textureData(patches: bindings.texturePatches) })
+    #expect(arms.modelled.left && arms.modelled.right)
+    struct Kept: Decodable {
+        struct Picture: Decodable { let name: String, width: Int, height: Int, fnv: String }
+        let pictures: [Picture]
+    }
+    let kept = try JSONDecoder().decode(Kept.self, from: Data(contentsOf: repository.appending(path: "rust/fixtures/bake-figure.json"))).pictures
+    let baked = arms.namedPictures
+    #expect(baked.map(\.name) == kept.map(\.name))
+    for (b, k) in zip(baked, kept) {
+        #expect(b.picture.width == k.width && b.picture.height == k.height && fnv(b.picture.pixels) == k.fnv, "\(k.name)")
+    }
+}

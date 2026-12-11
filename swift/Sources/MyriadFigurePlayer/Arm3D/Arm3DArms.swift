@@ -63,6 +63,8 @@ extension Arm3D {
 
         private var sides: [(index: Int, side: Side, front: [Int])] = []
         private var ids: [Int] = []
+        /// Her layers' names, by place (for `namedPictures`, which the parity test reads).
+        private var names: [String] = []
         private var rest: [[SIMD2<Float>]] = []
         private var indices: [[UInt32]] = []
         /// Which of her layers (by place) wear a cloth's cut now, by the cloth's piece.
@@ -80,6 +82,7 @@ extension Arm3D {
         static func bind(_ layers: [Layer], canvas: P2, atlas: AtlasPixels?, readRows: Int? = nil) -> Arms {
             var arms = Arms()
             arms.ids = layers.map(\.id)
+            arms.names = layers.map(\.source.name)
             arms.rest = layers.map(\.rest)
             arms.indices = layers.map(\.indices)
             // (Nothing modelled to bind: no work.)
@@ -118,7 +121,7 @@ extension Arm3D {
             let texture = try texture()
             guard texture.count == width * height * 4 else { return bind(layers, canvas: canvas, atlas: nil) }
             let regions = layers.map { SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h) }
-            let cuts = layers.indices.compactMap { i in artwork.plan.cutPixels[layers[i].id].map { (layer: i, pixels: $0) } }
+            let cuts = laid(artwork.plan.laidCuts, at: layers.indices.filter { layers[$0].cut }.map { (name: layers[$0].source.name, layer: $0) })
             let (atlas, moved) = laidBelow(AtlasPixels(pixels: [UInt8](texture), width: width, height: height), regions: regions, cuts: cuts)
             for i in layers.indices { layers[i].region = moved[i] }
             return bind(layers, canvas: canvas, atlas: atlas, readRows: height)
@@ -130,40 +133,64 @@ extension Arm3D {
             SIMD4(a[0] * Double(width), a[1] * Double(height), a[2] * Double(width), a[3] * Double(height))
         }
 
+        /// Every piece cut out (`laidCuts`, as the Rust port's split lays them: her inventory's order, a duplicate's too),
+        /// each at its layer's place (`drawn`, by the piece's name) if she draws it, none if not.
+        static func laid(_ laidCuts: [(name: String, pixels: RigContactRaster)], at drawn: [(name: String, layer: Int)]) -> [(layer: Int?, pixels: RigContactRaster)] {
+            let place = Dictionary(drawn.map { ($0.name, $0.layer) }, uniquingKeysWith: { a, _ in a })
+            return laidCuts.map { (layer: place[$0.name], pixels: $0.pixels) }
+        }
+
+        /// `PAD` (split.rs): transparent pixels about each piece laid below the atlas.
+        static let piecePad = 8
+
         /// `atlas` with each cut piece's own pixels (straight; premultiplied here as the renderer premultiplies them) laid
-        /// below it, one under another from its left edge, and each layer's region (`regions`, by place, 0–1 of `atlas`)
-        /// where its pixels now are, in the pixels of the atlas returned. A layer's own pixels have not moved: its region
-        /// is `inPixels` of `atlas`, as TS reads it, never taken to the taller atlas's 0–1 and back, which can miss by a
-        /// last bit. Should any piece not fit (wider than the atlas, or not whole), none is laid, as the Rust port's split
-        /// then leaves her whole.
+        /// below it, in the order given (her inventory's, as the Rust port's split lays them; a piece of no layer of hers,
+        /// cut from a duplicate she does not draw, takes its place all the same), and each layer's region (`regions`, by
+        /// place, 0–1 of `atlas`) where its pixels now are, in the pixels of the atlas returned. A layer's own pixels have
+        /// not moved: its region is `inPixels` of `atlas`, as TS reads it, never taken to the taller atlas's 0–1 and back,
+        /// which can miss by a last bit. Should any piece not fit (wider
+        /// than the atlas less a pad either side, or not whole), none is laid, as the Rust port's split then leaves her
+        /// whole.
         ///
-        /// Not as the Rust port's split in three ways, each for her scene as this port draws it: her pieces are laid one
-        /// under another, not on shelves padded `PAD` apart (only where they are read from differs); one that fits the
-        /// atlas's width is laid however little room is left beside it, and however tall the atlas grows past
-        /// `ATLAS_MAX_SIDE` (this atlas is only read here, never uploaded; there the atlas is one texture and a piece
-        /// must fit it); and one not laid stays a layer, read where her package has it. Her renderer draws each piece
-        /// from its own texture (`RigArtworkPlan.cutPixels`) whatever the atlas's size, so her pieces are her layers
-        /// here as they are there, where the Rust port, not splitting, has none.
-        static func laidBelow(_ atlas: AtlasPixels, regions: [SIMD4<Double>], cuts: [(layer: Int, pixels: RigContactRaster)]) -> (AtlasPixels, [SIMD4<Double>]) {
-            let w = atlas.width, h = atlas.height
+        /// The pieces are laid as the Rust port's split lays them, and their regions read as it reads them: side by side
+        /// on shelves `piecePad` apart, the atlas grown to a multiple of 4 rows, so what a piece's edge is read against is
+        /// what it is there, rows left clear (an atlas ending at a piece's last row would hold that row past it, where
+        /// sampling goes a texel over the edge: a gem's lower edge read solid, not fading); each region its share of that
+        /// atlas in singles, as a moved region is kept there, times its size (a last bit off the pixel it was laid at, as
+        /// there). Not as the Rust port's split in two ways, each for her scene as this port draws it: her
+        /// pieces are laid however tall the atlas grows past `ATLAS_MAX_SIDE` (this atlas is only read here, never
+        /// uploaded; there the atlas is one texture and a piece must fit it); and one not laid stays a layer, read where her
+        /// package has it. Her renderer draws each piece from its own texture (`RigArtworkPlan.cutPixels`) whatever the
+        /// atlas's size, so her pieces are her layers here as they are there, where the Rust port, not splitting, has none.
+        /// (Nor are the rows the Rust port reserves below them for a drawn mouth laid, which take its regions to a taller
+        /// atlas again.)
+        static func laidBelow(_ atlas: AtlasPixels, regions: [SIMD4<Double>], cuts: [(layer: Int?, pixels: RigContactRaster)]) -> (AtlasPixels, [SIMD4<Double>]) {
+            let w = atlas.width, h = atlas.height, pad = piecePad
             var out = regions.map { inPixels($0, width: w, height: h) }
-            guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width <= atlas.width && $0.layer < regions.count }) else { return (atlas, out) }
-            let fits = cuts
-            let total = h + fits.reduce(0) { $0 + $1.pixels.height }
+            guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width + 2 * pad <= w && ($0.layer.map { $0 < regions.count } ?? true) }) else { return (atlas, out) }
+            var (x, y, shelf) = (pad, h + pad, 0)
+            var places: [(x: Int, y: Int)] = []
+            for cut in cuts {
+                if x + cut.pixels.width + pad > w { (x, y, shelf) = (pad, y + shelf + pad, 0) }
+                places.append((x, y))
+                x += cut.pixels.width + pad
+                shelf = Swift.max(shelf, cut.pixels.height)
+            }
+            let grown = (y + shelf + pad + 3) / 4 * 4
             var pixels = atlas.pixels
-            pixels.append(contentsOf: repeatElement(0, count: (total - h) * w * 4))
-            var top = h
-            for cut in fits {
+            pixels.append(contentsOf: repeatElement(0, count: (grown - h) * w * 4))
+            // A share of the grown atlas in singles, as the Rust port keeps a moved region, times its size.
+            func kept(_ n: Int, of size: Int) -> Double { Double(Float(n) / Float(size)) * Double(size) }
+            for (cut, place) in zip(cuts, places) {
                 let own = [UInt8](RigAtlasPixels.premultiply(cut.pixels.pixels))
                 let row = cut.pixels.width * 4
-                for y in 0..<cut.pixels.height {
-                    let at = (top + y) * w * 4
-                    pixels.replaceSubrange(at..<at + row, with: own[y * row..<(y + 1) * row])
+                for r in 0..<cut.pixels.height {
+                    let at = ((place.y + r) * w + place.x) * 4
+                    pixels.replaceSubrange(at..<at + row, with: own[r * row..<(r + 1) * row])
                 }
-                out[cut.layer] = SIMD4(0, Double(top), Double(cut.pixels.width), Double(cut.pixels.height))
-                top += cut.pixels.height
+                if let layer = cut.layer { out[layer] = SIMD4(kept(place.x, of: w), kept(place.y, of: grown), kept(cut.pixels.width, of: w), kept(cut.pixels.height, of: grown)) }
             }
-            return (AtlasPixels(pixels: pixels, width: w, height: total), out)
+            return (AtlasPixels(pixels: pixels, width: w, height: grown), out)
         }
 
         /// Which sides play their gestures as a model (for `RigGestureArms(modelled:)`).
@@ -237,5 +264,12 @@ extension Arm3D {
                 s.side.host.map { host in Follow(host: ids[host], layers: s.side.owns.map { Own(layer: ids[$0.layer], picture: $0.picture) }) }
             }
         }
+    }
+}
+
+extension Arm3D.Arms {
+    /// Every picture its sides are drawn with, by side (`L`, `R`) and name (`Side.namedPictures`).
+    var namedPictures: [(name: String, picture: Arm3D.Tex)] {
+        sides.flatMap { s in s.side.namedPictures(names).map { (name: "\(s.index == 0 ? "L" : "R"):\($0.name)", picture: $0.picture) } }
     }
 }
