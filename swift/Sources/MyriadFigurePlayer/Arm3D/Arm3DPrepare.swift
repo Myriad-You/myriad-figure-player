@@ -15,7 +15,9 @@ extension Arm3D {
         var x: Double, y: Double, w: Double, h: Double
     }
 
-    /// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas (0–1: x, y, w, h).
+    /// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas, in the atlas's pixels (x, y,
+    /// w, h): its record's `atlas` times the atlas's width and height, as `composeArm3DPicture` takes them (`atlas.y ×
+    /// atlas.height`), or a cut piece's place below the atlas (`Arms.laidBelow`).
     struct SourceLayer: Equatable, Sendable {
         var x: Double, y: Double, w: Double, h: Double
         var atlas: SIMD4<Double>
@@ -137,8 +139,7 @@ extension Arm3D {
         let sx = Double(width) / rect.w, sy = Double(height) / rect.h
         var out = [Double](repeating: 0, count: width * height * 4)
         for layer in layers {
-            let aw0 = Double(atlas.width), ah0 = Double(atlas.height)
-            let ax = layer.atlas[0] * aw0, ay = layer.atlas[1] * ah0, aw = layer.atlas[2] * aw0, ah = layer.atlas[3] * ah0
+            let ax = layer.atlas[0], ay = layer.atlas[1], aw = layer.atlas[2], ah = layer.atlas[3]
             // Where it lands on this picture, in its pixels.
             let dx0 = (layer.x - rect.x) * sx, dy0 = (layer.y - rect.y) * sy
             let dx1 = dx0 + layer.w * sx, dy1 = dy0 + layer.h * sy

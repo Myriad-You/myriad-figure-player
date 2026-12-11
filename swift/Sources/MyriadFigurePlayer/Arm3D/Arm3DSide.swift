@@ -17,7 +17,8 @@ extension Arm3D {
     /// her atlas.
     struct Figure: Sendable {
         var layers: [RigPlaybackDocument.Layer]
-        /// Where each layer's pixels are in `atlas` (0–1: x, y, w, h): its own `atlas` unless they were moved.
+        /// Where each layer's pixels are in `atlas`, in its pixels (x, y, w, h): its own `atlas` times the atlas's size as
+        /// her package's atlas has it, unless they were moved (`Arms.laidBelow`).
         var regions: [SIMD4<Double>]
         /// Each layer's vertices at rest, and its triangles (the layer's own indices).
         var rest: [[SIMD2<Float>]]
@@ -41,10 +42,9 @@ extension Arm3D {
         func pixels(_ i: Int) -> (pixels: [UInt8], width: Int, height: Int)? {
             let r = regions[i]
             let aw = atlas.width, ah = atlas.height
-            let x0 = asIndex((r[0] * Double(aw)).rounded())
-            let y0 = asIndex((r[1] * Double(ah)).rounded())
-            let w = Swift.min(asIndex((r[2] * Double(aw)).rounded()), aw > x0 ? aw - x0 : 0)
-            let h = Swift.min(asIndex((r[3] * Double(ah)).rounded()), ah > y0 ? ah - y0 : 0)
+            let x0 = asIndex(r[0].rounded()), y0 = asIndex(r[1].rounded())
+            let w = Swift.min(asIndex(r[2].rounded()), aw > x0 ? aw - x0 : 0)
+            let h = Swift.min(asIndex(r[3].rounded()), ah > y0 ? ah - y0 : 0)
             if w == 0 || h == 0 { return nil }
             var out = [UInt8](repeating: 0, count: w * h * 4)
             let from = atlas.pixels
