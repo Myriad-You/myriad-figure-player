@@ -2262,32 +2262,38 @@ fn a_cloth_is_cut_from_her_top_but_not_its_lining_or_a_piece_cut_out_of_a_layer(
 }
 
 /// A layer of hair bound to its strands as the reference player binds it (`bindHair`, `fixtures/hair-oracle.json`): a
-/// side lock, a lock of two strands and her back hair of five, to the bit; and the front locks held at her hairline
-/// (`bindHairSurface`).
+/// side lock, a lock of two strands and her back hair of five, and locks whose far hair lies past every strand's reach,
+/// to the bit; and the front locks held at her hairline (`bindHairSurface`): along their roots (under hair far from
+/// every strand, the nearest one's, even weighed a little on two), or at a rectangle, in its corners as along its sides.
 #[test]
 fn hair_is_bound_to_its_strands_to_the_bit_as_the_web_binds_it() {
     let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/hair-oracle.json")).unwrap();
-    let cases = oracle["layers"].as_array().unwrap();
-    // Her shell as the oracle gave it, its hairline pin on.
-    let layers = cases.iter().map(|c| c["layer"].clone()).collect();
-    let playback = Playback::read(&manifest_with(layers, json!({"shellProfile": oracle["shellProfile"].clone()}))).unwrap();
-    let mesh = Mesh::build(&playback).unwrap();
-    let hair = crate::hair::Hair::new(&playback, &mesh);
+    let shells = oracle["shells"].as_array().unwrap();
+    assert_eq!(shells.iter().map(|s| s["layers"].as_array().unwrap().len()).collect::<Vec<_>>(), [8, 1]);
     let bits = |v: &serde_json::Value| -> Vec<u32> { v.as_array().unwrap().iter().map(|x| (x.as_f64().unwrap() as f32).to_bits()).collect() };
-    for (i, case) in cases.iter().enumerate() {
-        let name = case["layer"]["name"].as_str().unwrap();
-        let range = mesh.ranges[i].clone().unwrap();
-        let rest: Vec<u32> = mesh.rest[range.clone()].iter().flatten().map(|v| v.to_bits()).collect();
-        assert_eq!(rest, bits(&case["rest"]), "{name}: its vertices");
-        let (weights, along) = hair.bound(&range).unwrap();
-        let (pins, mobility) = hair.held(&range).unwrap();
-        let own = |v: &[f32]| v.iter().map(|w| w.to_bits()).collect::<Vec<_>>();
-        assert_eq!(own(weights), bits(&case["weights"]), "{name}: weights");
-        assert_eq!(own(along), bits(&case["along"]), "{name}: along");
-        // A front lock held at her hairline, partly a little below it: what is left to move is `along * (1 - pin)`,
-        // rounded once.
-        assert_eq!(pins.map(own), (!case["pins"].is_null()).then(|| bits(&case["pins"])), "{name}: pins");
-        assert_eq!(own(mobility), bits(&case["mobility"]), "{name}: mobility");
+    let own = |v: &[f32]| v.iter().map(|w| w.to_bits()).collect::<Vec<_>>();
+    for shell in shells {
+        let cases = shell["layers"].as_array().unwrap();
+        // Her shell as the oracle gave it, its hairline pin on: along her locks' roots, or at a rectangle.
+        let layers = cases.iter().map(|c| c["layer"].clone()).collect();
+        let playback = Playback::read(&manifest_with(layers, json!({"shellProfile": shell["shellProfile"].clone()}))).unwrap();
+        let mesh = Mesh::build(&playback).unwrap();
+        let hair = crate::hair::Hair::new(&playback, &mesh);
+        for (i, case) in cases.iter().enumerate() {
+            let name = case["layer"]["name"].as_str().unwrap();
+            let range = mesh.ranges[i].clone().unwrap();
+            let rest: Vec<u32> = mesh.rest[range.clone()].iter().flatten().map(|v| v.to_bits()).collect();
+            assert_eq!(rest, bits(&case["rest"]), "{name}: its vertices");
+            let (weights, along) = hair.bound(&range).unwrap();
+            let (pins, mobility) = hair.held(&range).unwrap();
+            assert_eq!(own(weights), bits(&case["weights"]), "{name}: weights");
+            assert_eq!(own(along), bits(&case["along"]), "{name}: along");
+            // A front lock held at her hairline, partly a little below it: what is left to move is `along * (1 - pin)`,
+            // rounded once. (A front lock is held: the oracle's pin is on.)
+            assert_eq!(case["pins"].is_null(), case["layer"]["role"] != "front-hair", "{name}: held only as a front lock");
+            assert_eq!(pins.map(own), (!case["pins"].is_null()).then(|| bits(&case["pins"])), "{name}: pins");
+            assert_eq!(own(mobility), bits(&case["mobility"]), "{name}: mobility");
+        }
     }
 }
 

@@ -101,55 +101,60 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
 /// weight on each strand and how far along them it lies (`bindHair`); a front lock's hold at her hairline
 /// (`sampleAnime25DHairlinePinWeights`, as layerGpuAssembly binds it: on a front lock only); and how far each vertex may be
 /// moved back into shape (`bindHairSurface`'s `mobility`). Its layers: a side lock, a lock of two strands, back hair of
-/// five, and three whose far hair lies past every strand's reach.
+/// five, three whose far hair lies past every strand's reach, and two whose hairline there is its nearest strand's root;
+/// and one held at a rectangle about her hairline (`mode: 'rectangle'`), in its corners as along its sides.
 @Test func hairIsBoundToItsStrandsToTheBitAsTheWebBindsIt() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let oracle = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: repository.appending(path: "rust/fixtures/hair-oracle.json")))
-    let profile = try JSONDecoder().decode(RigShellProfile.self, from: JSONEncoder().encode(oracle["shellProfile"]))
-    guard case .array(let cases) = oracle["layers"] else { Issue.record("no layers"); return }
-    #expect(cases.count == 6)
+    guard case .array(let shells) = oracle["shells"] else { Issue.record("no shells"); return }
+    #expect(shells.map { $0["layers"].array.count } == [8, 1])
     func bits(_ v: JSONValue) -> [UInt32]? {
         guard case .array(let a) = v else { return nil }
         return a.map { $0.finiteNumber.map { Float($0).bitPattern } ?? UInt32.max }
     }
     func own(_ v: [Float]?) -> [UInt32]? { v?.map(\.bitPattern) }
-    for c in cases {
-        let layer = c["layer"], name = layer["name"].string ?? "?"
-        let input: JSONValue = .object(["source": layer, "canvasWidth": .number(300), "face": oracle["face"], "layerZ": .number(0)])
-        let mesh = try RigLayerMesh(try JSONDecoder().decode(RigLayerMesh.Input.self, from: JSONEncoder().encode(input)))
-        #expect(own(mesh.rest.flatMap { [$0.x, $0.y] }) == bits(c["rest"]), "\(name): its vertices")
-        #expect(own(mesh.strandWeights) == bits(c["weights"]), "\(name): weights")
-        #expect(own(mesh.alongStrand) == bits(c["along"]), "\(name): along")
-        let source = try JSONDecoder().decode(RigLayerMesh.Source.self, from: JSONEncoder().encode(layer))
-        let pins = source.role == "front-hair"
-            ? RigShell.pinWeights(rest: mesh.rest, strands: source.strands.map { .init(x: $0.x, rootY: $0.rootY) }, width: source.w, height: source.h, rows: mesh.rows, profile: profile)
-            : nil
-        #expect(own(pins) == bits(c["pins"]), "\(name): pins")
-        // (A front lock is held: the oracle's pin is on.)
-        #expect((pins != nil) == (source.role == "front-hair"), "\(name): held only as a front lock")
-        let surface = try RigHairSurface(rest: mesh.rest, indices: mesh.indices, along: try #require(mesh.alongStrand), pins: pins)
-        #expect(own(surface.mobility) == bits(c["mobility"]), "\(name): mobility")
-    }
-    // And as her scene binds them, from a playback holding the oracle's layers over the oracle's face (the test
-    // playback's, 300 wide), its shell the oracle's: its pin's mode named as the oracle's falls back to it, the torso the
-    // test playback's (a scene's playback must name both).
-    guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: try playback(cases.map { $0["layer"] })),
-          case .object(var shell) = oracle["shellProfile"], case .object(var hair) = shell["hair"], case .object(var pin) = hair["hairlinePin"] else {
-        Issue.record("no playback"); return
-    }
-    let made = JSONValue.object(document)
-    #expect(made["anchors"]["face"] == oracle["face"] && made["pixelCanvas"]["width"] == .number(300))
-    pin["mode"] = .string("strand-roots"); hair["hairlinePin"] = .object(pin); shell["hair"] = .object(hair)
-    shell["torso"] = made["shellProfile"]["torso"]; document["shellProfile"] = .object(shell)
-    let asset = try RigPreviewAsset(playbackData: try JSONEncoder().encode(JSONValue.object(document)), atlasData: png(width: 64, height: 64))
-    let bindings = try asset.prepareSceneBindings()
-    for c in cases {
-        let name = c["layer"]["name"].string ?? "?"
-        let at = try #require(bindings.geometry.layers.firstIndex { $0.entry.source.name == name }, "\(name) is bound")
-        let hair = try #require(bindings.layers[at].hair, "\(name) swings")
-        #expect(own(hair.mesh.rest.flatMap { [$0.x, $0.y] }) == bits(c["rest"]), "\(name): her vertices")
-        #expect(own(hair.mesh.strandWeights) == bits(c["weights"]) && own(hair.mesh.alongStrand) == bits(c["along"]), "\(name): her weights")
-        #expect(own(hair.binding.secondary.input.hairlinePinWeights) == bits(c["pins"]), "\(name): her pins")
-        #expect(own(hair.surface?.mobility) == bits(c["mobility"]), "\(name): her mobility")
+    for oracleShell in shells {
+        let profile = try JSONDecoder().decode(RigShellProfile.self, from: JSONEncoder().encode(oracleShell["shellProfile"]))
+        let cases = oracleShell["layers"].array
+        for c in cases {
+            let layer = c["layer"], name = layer["name"].string ?? "?"
+            let input: JSONValue = .object(["source": layer, "canvasWidth": .number(300), "face": oracle["face"], "layerZ": .number(0)])
+            let mesh = try RigLayerMesh(try JSONDecoder().decode(RigLayerMesh.Input.self, from: JSONEncoder().encode(input)))
+            #expect(own(mesh.rest.flatMap { [$0.x, $0.y] }) == bits(c["rest"]), "\(name): its vertices")
+            #expect(own(mesh.strandWeights) == bits(c["weights"]), "\(name): weights")
+            #expect(own(mesh.alongStrand) == bits(c["along"]), "\(name): along")
+            let source = try JSONDecoder().decode(RigLayerMesh.Source.self, from: JSONEncoder().encode(layer))
+            let pins = source.role == "front-hair"
+                ? RigShell.pinWeights(rest: mesh.rest, strands: source.strands.map { .init(x: $0.x, rootY: $0.rootY) }, width: source.w, height: source.h, rows: mesh.rows, profile: profile)
+                : nil
+            #expect(own(pins) == bits(c["pins"]), "\(name): pins")
+            // (A front lock is held: the oracle's pin is on.)
+            #expect((pins != nil) == (source.role == "front-hair"), "\(name): held only as a front lock")
+            let surface = try RigHairSurface(rest: mesh.rest, indices: mesh.indices, along: try #require(mesh.alongStrand), pins: pins)
+            #expect(own(surface.mobility) == bits(c["mobility"]), "\(name): mobility")
+        }
+        // And as her scene binds them, from a playback holding the oracle's layers over the oracle's face (the test
+        // playback's, 300 wide), its shell the oracle's. A scene's playback must name its pin's mode and its torso:
+        // a mode the oracle leaves unnamed is named as the web falls back to it, and the torso is the test playback's.
+        guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: try playback(cases.map { $0["layer"] })),
+              case .object(var shell) = oracleShell["shellProfile"], case .object(var hair) = shell["hair"], case .object(var pin) = hair["hairlinePin"] else {
+            Issue.record("no playback"); return
+        }
+        let made = JSONValue.object(document)
+        #expect(made["anchors"]["face"] == oracle["face"] && made["pixelCanvas"]["width"] == .number(300))
+        if pin["mode"] == nil { pin["mode"] = .string(profile.source == "anchor-derived" ? "strand-roots" : "rectangle") }
+        hair["hairlinePin"] = .object(pin); shell["hair"] = .object(hair)
+        shell["torso"] = made["shellProfile"]["torso"]; document["shellProfile"] = .object(shell)
+        let asset = try RigPreviewAsset(playbackData: try JSONEncoder().encode(JSONValue.object(document)), atlasData: png(width: 64, height: 64))
+        let bindings = try asset.prepareSceneBindings()
+        for c in cases {
+            let name = c["layer"]["name"].string ?? "?"
+            let at = try #require(bindings.geometry.layers.firstIndex { $0.entry.source.name == name }, "\(name) is bound")
+            let hair = try #require(bindings.layers[at].hair, "\(name) swings")
+            #expect(own(hair.mesh.rest.flatMap { [$0.x, $0.y] }) == bits(c["rest"]), "\(name): her vertices")
+            #expect(own(hair.mesh.strandWeights) == bits(c["weights"]) && own(hair.mesh.alongStrand) == bits(c["along"]), "\(name): her weights")
+            #expect(own(hair.binding.secondary.input.hairlinePinWeights) == bits(c["pins"]), "\(name): her pins")
+            #expect(own(hair.surface?.mobility) == bits(c["mobility"]), "\(name): her mobility")
+        }
     }
 }
