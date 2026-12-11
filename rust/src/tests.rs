@@ -2264,14 +2264,16 @@ fn a_cloth_is_cut_from_her_top_but_not_its_lining_or_a_piece_cut_out_of_a_layer(
 /// A layer of hair bound to its strands as the reference player binds it (`bindHair`, `fixtures/hair-oracle.json`): a
 /// side lock, a lock of two strands and her back hair of five, and locks whose far hair lies past every strand's reach,
 /// to the bit; and the front locks held at her hairline (`bindHairSurface`): along their roots (under hair far from
-/// every strand, the nearest one's, even weighed a little on two), or at a rectangle, in its corners as along its sides.
+/// every strand, the nearest one's, even weighed a little on two), or at a rectangle, in its corners as along its sides;
+/// one held nowhere has no pin at all.
 #[test]
 fn hair_is_bound_to_its_strands_to_the_bit_as_the_web_binds_it() {
     let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/hair-oracle.json")).unwrap();
     let shells = oracle["shells"].as_array().unwrap();
-    assert_eq!(shells.iter().map(|s| s["layers"].as_array().unwrap().len()).collect::<Vec<_>>(), [8, 1]);
+    assert_eq!(shells.iter().map(|s| s["layers"].as_array().unwrap().len()).collect::<Vec<_>>(), [9, 2]);
     let bits = |v: &serde_json::Value| -> Vec<u32> { v.as_array().unwrap().iter().map(|x| (x.as_f64().unwrap() as f32).to_bits()).collect() };
     let own = |v: &[f32]| v.iter().map(|w| w.to_bits()).collect::<Vec<_>>();
+    let mut unheld = Vec::new();
     for shell in shells {
         let cases = shell["layers"].as_array().unwrap();
         // Her shell as the oracle gave it, its hairline pin on: along her locks' roots, or at a rectangle.
@@ -2289,12 +2291,17 @@ fn hair_is_bound_to_its_strands_to_the_bit_as_the_web_binds_it() {
             assert_eq!(own(weights), bits(&case["weights"]), "{name}: weights");
             assert_eq!(own(along), bits(&case["along"]), "{name}: along");
             // A front lock held at her hairline, partly a little below it: what is left to move is `along * (1 - pin)`,
-            // rounded once. (A front lock is held: the oracle's pin is on.)
-            assert_eq!(case["pins"].is_null(), case["layer"]["role"] != "front-hair", "{name}: held only as a front lock");
+            // rounded once. One held nowhere has no pin (not a pin of nothing, nor one holding all of it).
+            assert!(case["layer"]["role"] == "front-hair" || case["pins"].is_null(), "{name}: held only as a front lock");
+            if case["layer"]["role"] == "front-hair" && case["pins"].is_null() {
+                unheld.push(name);
+            }
             assert_eq!(pins.map(own), (!case["pins"].is_null()).then(|| bits(&case["pins"])), "{name}: pins");
             assert_eq!(own(mobility), bits(&case["mobility"]), "{name}: mobility");
         }
     }
+    // Every other front lock is held: the oracle's pin is on.
+    assert_eq!(unheld, ["front-hair-8", "front-hair-9"]);
 }
 
 #[test]

@@ -33,6 +33,9 @@ const layers = [
   // And hair between two strands about eight sigma apart (three close together keep the sigma at six), each a little
   // past four sigma: weighed on both, but too little (under 1e-6 in all) to be their mean; its hairline is the nearer's.
   layer('front-hair-7', 'front-hair', [80, 30, 120, 120], [[103, 40, 140], [113, 42, 140], [123, 44, 140], [173, 80, 140]]),
+  // A lock hung well below its strands' roots (more than two rows under them everywhere) is held nowhere: it has no
+  // pin at all (null, not a pin of nothing), and all of it moves as far along as it lies.
+  layer('front-hair-8', 'front-hair', [60, 160, 180, 100], [[100.5, 40, 250], [200.5, 45, 255]]),
 ]
 // The shell of the test manifests (`rust/src/tests.rs`, `shell`), its hairline pin on: held along the locks' roots.
 const shellProfile = {
@@ -55,6 +58,8 @@ const rectangleShellProfile = {
 }
 const rectangleLayers = [
   layer('front-hair-6', 'front-hair', [0, 0, 300, 170], [[60.5, 10, 150], [150.2, 5, 165], [240.7, 12, 155]]),
+  // And one hung below the rectangle and past its feather: held nowhere either.
+  layer('front-hair-9', 'front-hair', [40, 180, 220, 90], [[90.5, 182, 260], [210.5, 185, 265]]),
 ]
 const bind = (layers: ReturnType<typeof layer>[], shellProfile: unknown) => layers.map((source) => {
   const b = buildAnime25DLayerBinding({ source: source as never, canvasWidth: 300, face, layerZ: 0 })

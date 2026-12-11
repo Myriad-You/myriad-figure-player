@@ -102,12 +102,14 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
 /// (`sampleAnime25DHairlinePinWeights`, as layerGpuAssembly binds it: on a front lock only); and how far each vertex may be
 /// moved back into shape (`bindHairSurface`'s `mobility`). Its layers: a side lock, a lock of two strands, back hair of
 /// five, three whose far hair lies past every strand's reach, and two whose hairline there is its nearest strand's root;
-/// and one held at a rectangle about her hairline (`mode: 'rectangle'`), in its corners as along its sides.
+/// and one held at a rectangle about her hairline (`mode: 'rectangle'`), in its corners as along its sides; and one
+/// under each held nowhere, with no pin at all.
 @Test func hairIsBoundToItsStrandsToTheBitAsTheWebBindsIt() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let oracle = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: repository.appending(path: "rust/fixtures/hair-oracle.json")))
     guard case .array(let shells) = oracle["shells"] else { Issue.record("no shells"); return }
-    #expect(shells.map { $0["layers"].array.count } == [8, 1])
+    #expect(shells.map { $0["layers"].array.count } == [9, 2])
+    var unheld: [String] = []
     func bits(_ v: JSONValue) -> [UInt32]? {
         guard case .array(let a) = v else { return nil }
         return a.map { $0.finiteNumber.map { Float($0).bitPattern } ?? UInt32.max }
@@ -128,8 +130,10 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
                 ? RigShell.pinWeights(rest: mesh.rest, strands: source.strands.map { .init(x: $0.x, rootY: $0.rootY) }, width: source.w, height: source.h, rows: mesh.rows, profile: profile)
                 : nil
             #expect(own(pins) == bits(c["pins"]), "\(name): pins")
-            // (A front lock is held: the oracle's pin is on.)
-            #expect((pins != nil) == (source.role == "front-hair"), "\(name): held only as a front lock")
+            // One held nowhere has no pin (not a pin of nothing, nor one holding all of it); every other front lock is
+            // held, the oracle's pin being on.
+            #expect(source.role == "front-hair" || pins == nil, "\(name): held only as a front lock")
+            if source.role == "front-hair", c["pins"] == .null { unheld.append(name) }
             let surface = try RigHairSurface(rest: mesh.rest, indices: mesh.indices, along: try #require(mesh.alongStrand), pins: pins)
             #expect(own(surface.mobility) == bits(c["mobility"]), "\(name): mobility")
         }
@@ -157,4 +161,5 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
             #expect(own(hair.surface?.mobility) == bits(c["mobility"]), "\(name): her mobility")
         }
     }
+    #expect(unheld == ["front-hair-8", "front-hair-9"])
 }
