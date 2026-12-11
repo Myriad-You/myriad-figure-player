@@ -59,6 +59,15 @@ pub(crate) fn lerp(a: V3, b: V3, t: f64) -> V3 {
     add(a, mul(sub(b, a), t))
 }
 
+/// `Math.min`, `Math.max`: NaN if either is (Rust's `min`/`max` drop it).
+pub(crate) fn js_min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
+}
+
+pub(crate) fn js_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
+}
+
 pub(crate) fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)

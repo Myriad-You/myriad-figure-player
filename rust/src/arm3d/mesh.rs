@@ -2,7 +2,7 @@
 //! standing figure's shoulder cap or what it wears there, the cuff's end, the wrist, and the hand
 //! as fingers on a palm plate.
 
-use super::math::{HAND_CHAINS, V3, add, catmull, cross, dot, len, lerp, mul, norm, smoothstep, sub};
+use super::math::{HAND_CHAINS, V3, add, catmull, cross, dot, js_max, js_min, len, lerp, mul, norm, smoothstep, sub};
 use super::model::Shape;
 use super::motion::{Pose, js_round};
 
@@ -815,15 +815,6 @@ fn finger(d: &Shape, m: &mut Mesh, h: &[V3], ci: usize, chain: &[usize; 5], r: f
         let dir = if i < pts.len() - 1 { norm(sub(pts[(pts.len() - 1).min(i + 1)], pts[i.saturating_sub(1)])) } else { tip_dir };
         m.face.get_or_insert_default().push(dir[2].abs());
     }
-}
-
-/// `Math.min`, `Math.max`: NaN if either is (Rust's `min`/`max` drop it).
-fn js_min(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
-}
-
-fn js_max(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
 }
 
 /// `arm3DSameFace`: whether two hands show the same face (palm or back) to the viewer, their

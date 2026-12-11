@@ -188,6 +188,24 @@ fn a_hand_is_aimed_carried_and_taken_between_stances_as_on_the_web() {
 }
 
 #[test]
+fn a_share_or_a_step_that_is_nan_stays_nan_as_on_the_web() {
+    // `arm3DTurnWear`, `arm3DMixedWear` as the web gives them (`Math.max`/`Math.min` keep NaN, as `f64::max`/`min` do
+    // not): read off the TypeScript functions.
+    use super::look::{Wear, mixed_wear, turn_wear};
+    let same = |ours: &[f64], web: &[f64]| ours.len() == web.len() && ours.iter().zip(web).all(|(a, b)| a == b || (a.is_nan() && b.is_nan()));
+    let nan = f64::NAN;
+    assert!(same(&turn_wear(&[0.2, 0.8], 0, nan), &[nan, nan]));
+    assert!(same(&turn_wear(&[nan, 0.8], 0, 0.1), &[nan, 0.0]));
+    assert!(same(&turn_wear(&[0.2, nan], 0, 0.1), &[0.30000000000000004, nan]));
+    let wears = [Wear { radius: vec![10.0, 9.0, 8.0, 7.0], rest_end: 0.4, ink: 0.2 }, Wear { radius: vec![12.0, 11.0, 9.0, 8.0], rest_end: 0.5, ink: 0.4 }];
+    // A share that is NaN leaves the sum NaN: the shown gesture's own.
+    let w = mixed_wear(&wears, &[nan, 0.5], 0, 1, 0.0);
+    assert!(same(&w.radius, &wears[0].radius) && w.rest_end == 0.4 && w.ink == 0.2, "{w:?}");
+    let w = mixed_wear(&wears, &[0.5, 0.5], 0, 1, nan);
+    assert!(w.radius.iter().all(|r| r.is_nan()) && w.rest_end.is_nan() && w.ink.is_nan(), "{w:?}");
+}
+
+#[test]
 fn one_look_wears_and_swings_are_the_webs() {
     use super::look::{Wear, draped, in_look, mixed_wear, one_look, one_sleeve, swung, turn_wear, wear_drawn};
     let oracle = oracle();

@@ -1,7 +1,7 @@
 //! What an arm looks like whatever it does (`arm3dLook.ts`, `arm3dSleeveFit.ts`), and the arm
 //! turned in the picture's plane as her drawn arms are (`arm3dSwing.ts`).
 
-use super::math::V3;
+use super::math::{V3, js_max, js_min};
 use super::model::{ArmModel, Shape};
 use super::motion::Pose;
 
@@ -145,8 +145,9 @@ pub(crate) fn turn_wear(shares: &[f64], to: usize, step: f64) -> Vec<f64> {
     if to >= shares.len() {
         return shares.to_vec();
     }
+    // (`Math.max`/`Math.min`: a share or a step that is NaN stays NaN.)
     let was = shares[to].clamp(0.0, 1.0);
-    let now = (was + step.max(0.0)).min(1.0);
+    let now = js_min(1.0, was + js_max(0.0, step));
     let rest = if was < 1.0 { (1.0 - now) / (1.0 - was) } else { 0.0 };
     shares.iter().enumerate().map(|(i, s)| if i == to { now } else { s * rest }).collect()
 }
@@ -159,7 +160,8 @@ pub(crate) fn mixed_wear(wears: &[Wear], shares: &[f64], of: usize, lead: usize,
     let mut sum = 0.0;
     let mut mixed = Wear { radius: vec![0.0; main.radius.len()], rest_end: 0.0, ink: 0.0 };
     for (i, w) in wears.iter().enumerate() {
-        let share = if fits(Some(w)) { shares.get(i).copied().unwrap_or(0.0).max(0.0) } else { 0.0 };
+        // (A share that is NaN stays NaN, and leaves the sum NaN: the shown one's own, as on the web.)
+        let share = if fits(Some(w)) { js_max(0.0, shares.get(i).copied().unwrap_or(0.0)) } else { 0.0 };
         if share <= 0.0 {
             continue;
         }
