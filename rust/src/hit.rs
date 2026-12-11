@@ -88,8 +88,8 @@ pub fn region_at(
         let o = opacity(index);
         o.is_finite() && o >= 0.004
     };
-    let white = |l: &crate::package::Layer| l.name.starts_with("eyewhite") || l.role == "eye-silly-white";
-    let iris = |l: &crate::package::Layer| l.name.starts_with("irides") || l.role == "iris-silly" || l.role == "lovestruck-heart";
+    let white = crate::package::Layer::white;
+    let iris = crate::package::Layer::iris;
     let stacked: Vec<usize> = order.map_or_else(|| (0..playback.layers.len()).collect(), <[usize]>::to_vec);
     // An eye's white is there where it shows enough, a hidden one kept for this.
     let eye_seen = |side: Option<crate::package::Side>| {

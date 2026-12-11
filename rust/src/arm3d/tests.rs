@@ -685,11 +685,22 @@ fn what_is_drawn_over_a_modelled_arm_again_is_what_the_web_draws_as_an_ordinary_
     let mut arm = hand.clone();
     (arm["name"], arm["role"], arm["fade"]) = ("arm-variant-wave-left".into(), "arm-variant".into(), "armVariant".into());
     arm["armVariant"] = serde_json::json!({"gesture": "wave", "lift": "whole", "model": oracle()["models"]["bust"]});
+    // Eye whites and irides without a side, by name and by role alone.
+    let named = |name: &str| layers.iter().find(|l| l["name"] == name).unwrap().clone();
+    let (white, iris) = (named("eyewhite-R"), named("irides-R"));
+    let eyes: Vec<Value> = [(&white, "eyewhite-x", None), (&iris, "irides-x", None), (&white, "silly-white", Some("eye-silly-white")), (&iris, "silly", Some("iris-silly")), (&iris, "heart", Some("lovestruck-heart"))]
+        .into_iter()
+        .map(|(of, name, role)| {
+            let mut l = of.clone();
+            (l["name"], l["side"]) = (name.into(), Value::Null);
+            if let Some(role) = role {
+                l["role"] = role.into();
+            }
+            l
+        })
+        .collect();
     let at = layers.iter().position(|l| l["name"] == "front-hair").unwrap();
-    let (mut white, mut iris) = (layers[at - 11].clone(), layers[at - 10].clone());
-    assert_eq!((white["name"].as_str(), iris["name"].as_str()), (Some("eyewhite-R"), Some("irides-R")));
-    (white["name"], white["side"], iris["name"], iris["side"]) = ("eyewhite-x".into(), Value::Null, "irides-x".into(), Value::Null);
-    layers.splice(at..at, [white, iris]);
+    layers.splice(at..at, eyes);
     layers.insert(1, hand);
     layers.push(arm);
     let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();

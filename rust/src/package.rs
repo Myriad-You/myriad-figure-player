@@ -236,7 +236,7 @@ pub struct Strand {
     pub tip_y: f64,
 }
 
-/// What a layer is to the eye mask (`RigLayerSemantics.renderKind`).
+/// What a layer is to the eye mask: an eye white or an iris (`renderKind`) with a side (`eyeMaskChannel`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Eye {
     None,
@@ -274,11 +274,13 @@ impl Layer {
         }
     }
 
-    fn white(&self) -> bool {
+    /// `renderKind` `eyewhite`.
+    pub(crate) fn white(&self) -> bool {
         self.name.starts_with("eyewhite") || self.role == "eye-silly-white"
     }
 
-    fn iris(&self) -> bool {
+    /// `renderKind` `iris`.
+    pub(crate) fn iris(&self) -> bool {
         self.name.starts_with("irides") || self.role == "iris-silly" || self.role == "lovestruck-heart"
     }
 
@@ -288,14 +290,13 @@ impl Layer {
         self.role != "neck" && !self.white() && !self.iris()
     }
 
-    /// An iris without a side has no mask to be clipped by, so it is not drawn.
     pub fn head(&self) -> bool {
         self.group.as_deref() == Some("head")
     }
 
+    /// An iris without a side has no mask to be clipped by, so it is not drawn.
     pub fn drawable(&self) -> bool {
-        let iris = self.name.starts_with("irides") || self.role == "iris-silly" || self.role == "lovestruck-heart";
-        !iris || self.side().is_some()
+        !self.iris() || self.side().is_some()
     }
 }
 
