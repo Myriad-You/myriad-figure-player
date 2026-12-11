@@ -32,25 +32,57 @@ pub(crate) struct Figure<'a> {
     pub(crate) rest: Vec<&'a [[f32; 2]]>,
     pub(crate) indices: Vec<Vec<u32>>,
     pub(crate) atlas: AtlasPixels<'a>,
+    /// How high the atlas was read, before rows were laid below it.
+    pub(crate) atlas_read_height: Option<usize>,
     pub(crate) canvas: [f64; 2],
     /// Layers drawn as ordinary pictures (`renderKind` `ordinary`: not her neck, an eye white or an iris).
     pub(crate) ordinary: Vec<bool>,
 }
 
 impl Figure<'_> {
-    fn source(&self, i: usize) -> Layer {
+    /// `Arm3DSourceLayer`: layer `i` as it lies at rest and where its pixels are in the atlas.
+    pub(crate) fn source(&self, i: usize) -> Layer {
         let l = &self.layers[i];
-        Layer { x: l.x as f64, y: l.y as f64, w: l.w as f64, h: l.h as f64, atlas: [l.atlas.x as f64, l.atlas.y as f64, l.atlas.w as f64, l.atlas.h as f64] }
+        // In doubles, as the package gives them, as the web reads them.
+        let [x, y, w, h] = l.rect();
+        let atlas_rows = l.atlas_rows(self.atlas.height, self.atlas_read_height);
+        Layer { x, y, w, h, atlas: self.region(i), atlas_rows }
+    }
+
+    /// Layer `i` as a cloth is cut from it.
+    pub(crate) fn host(&self, i: usize) -> super::cloth_layer::Host<'_> {
+        let at = self.source(i);
+        super::cloth_layer::Host {
+            rect: [at.x, at.y, at.w, at.h],
+            atlas_rect: self.layers[i].atlas_rect(self.atlas.height, self.atlas_read_height),
+            atlas_pixels: at.atlas,
+            atlas: self.atlas.pixels,
+            aw: self.atlas.width,
+            ah: self.atlas.height,
+            rest: self.rest[i],
+            indices: &self.indices[i],
+        }
+    }
+
+    /// Where layer `gesture` lies on layer `own`, in shares of it (`wholeHand`'s `fullMap`).
+    pub(crate) fn on_own(&self, gesture: usize, own: usize) -> [f64; 4] {
+        let (g, o) = (self.source(gesture), self.source(own));
+        [(g.x - o.x) / o.w, (g.y - o.y) / o.h, g.w / o.w, g.h / o.h]
+    }
+
+    /// Where layer `i`'s pixels are in the atlas, in its pixels.
+    fn region(&self, i: usize) -> [f64; 4] {
+        self.layers[i].atlas_pixels(self.atlas.width, self.atlas.height, self.atlas_read_height)
     }
 
     /// `readLayerPixels`: the layer's own pixels from the atlas, straight.
-    fn pixels(&self, i: usize) -> Option<(Vec<u8>, usize, usize)> {
-        let l = &self.layers[i];
+    pub(crate) fn pixels(&self, i: usize) -> Option<(Vec<u8>, usize, usize)> {
+        let a = self.region(i);
         let (aw, ah) = (self.atlas.width, self.atlas.height);
-        let x0 = (l.atlas.x as f64 * aw as f64).round() as usize;
-        let y0 = (l.atlas.y as f64 * ah as f64).round() as usize;
-        let w = ((l.atlas.w as f64 * aw as f64).round() as usize).min(aw.saturating_sub(x0));
-        let h = ((l.atlas.h as f64 * ah as f64).round() as usize).min(ah.saturating_sub(y0));
+        let x0 = a[0].round() as usize;
+        let y0 = a[1].round() as usize;
+        let w = (a[2].round() as usize).min(aw.saturating_sub(x0));
+        let h = (a[3].round() as usize).min(ah.saturating_sub(y0));
         if w == 0 || h == 0 {
             return None;
         }
@@ -70,7 +102,7 @@ impl Figure<'_> {
         Some((out, w, h))
     }
 
-    fn compose(&self, layers: &[usize], rect: Rect, size: Option<(f64, f64)>, blur: f64) -> prepare::Picture {
+    pub(crate) fn compose(&self, layers: &[usize], rect: Rect, size: Option<(f64, f64)>, blur: f64) -> prepare::Picture {
         let sources: Vec<Layer> = layers.iter().map(|&i| self.source(i)).collect();
         compose(&self.atlas, &sources, rect, size, blur)
     }
@@ -345,7 +377,10 @@ impl Side {
         let standing = one.as_ref().is_some_and(|(_, _, bust)| !bust);
         let lead = one.as_ref().map(|(lead, _, _)| *lead);
         let lead_model = lead.map(|l| &fitted[l]);
-        let lead_shape = lead.map(|l| Shape::of(&fitted[l], layers[models[l].0].x as f64, layers[models[l].0].y as f64));
+        let lead_shape = lead.map(|l| {
+            let at = figure.source(models[l].0);
+            Shape::of(&fitted[l], at.x, at.y)
+        });
         let one_palm = match (&lead_shape, lead_model) {
             (Some(shape), Some(model)) => palm_as_modelled(&Motion::new(shape, false, 0.0, false, None, 0.0).key_pose(1, shape.rest.s).hand, model.palm_outline.as_deref()),
             _ => None,
@@ -369,7 +404,8 @@ impl Side {
             let Some((pixels, pw, ph)) = figure.pixels(layer) else { continue };
             let l = &layers[layer];
             let gesture = l.arm_variant.as_ref().unwrap().gesture.clone();
-            let own_shape = Shape::of(&model, l.x as f64, l.y as f64);
+            let at = figure.source(layer);
+            let own_shape = Shape::of(&model, at.x, at.y);
             let mut shape = match (&one, standing) {
                 (Some((_, look, _)), true) => look::in_look(&own_shape, look),
                 _ => own_shape.clone(),
@@ -465,7 +501,7 @@ impl Side {
             let at_layer = |from: &[usize], blur: f64| figure.compose(from, layer_rect, Some((pw as f64, ph as f64)), blur).pixels;
             let portrait_here = at_layer(&still, 0.0);
             let scale = pw as f64 / src.w;
-            let parts = split(&pixels, pw, ph, &model, scale, &PortraitOn { whole: &portrait_here, arm: &at_layer(&bases, 0.0), near: &at_layer(&bases, 4.0 * px * scale) }, standing);
+            let parts = split(&pixels, pw, ph, &model, scale, &PortraitOn { whole: &portrait_here, arm: &at_layer(&bases, 0.0), near: &at_layer(&bases, 4.0 * px * pw as f64 / src.w) }, standing);
             let to_layer = move |x: f64, y: f64| [(x - src.x) / src.w * pw as f64, (y - src.y) / src.h * ph as f64];
             let share = |r: Rect| [r.x / canvas[0], r.y / canvas[1], r.w / canvas[0], r.h / canvas[1]];
             let layer_share = share(layer_rect);
@@ -640,16 +676,7 @@ impl Side {
                     continue;
                 }
                 let over: Vec<usize> = (layer + 1..layers.len()).filter(|&i| figure.ordinary[i] && !mine(i)).collect();
-                let host = super::cloth_layer::Host {
-                    rect: [l.x as f64, l.y as f64, l.w as f64, l.h as f64],
-                    atlas_rect: [l.atlas.x as f64, l.atlas.y as f64, l.atlas.w as f64, l.atlas.h as f64],
-                    atlas: figure.atlas.pixels,
-                    aw: figure.atlas.width,
-                    ah: figure.atlas.height,
-                    rest: figure.rest[layer],
-                    indices: &figure.indices[layer],
-                };
-                if let Some(cloth) = super::cloth_layer::ClothLayer::bind(layer, &host, over, hanging) {
+                if let Some(cloth) = super::cloth_layer::ClothLayer::bind(layer, &figure.host(layer), over, hanging) {
                     self.cloths.push(cloth);
                 }
             }
@@ -697,9 +724,7 @@ impl Side {
         let name = format!("arm-variant-hand-{}", g.name.strip_prefix("arm-variant-").unwrap_or(&g.name));
         let Some(own) = figure.layers.iter().position(|l| l.role == "arm-variant-hand" && l.name == name) else { return (None, [0.0, 0.0, 1.0, 1.0]) };
         let Some((pixels, w, h)) = figure.pixels(own) else { return (None, [0.0, 0.0, 1.0, 1.0]) };
-        let o = &figure.layers[own];
-        let map = [(g.x - o.x) as f64 / o.w as f64, (g.y - o.y) as f64 / o.h as f64, g.w as f64 / o.w as f64, g.h as f64 / o.h as f64];
-        (Some(Tex::new(pixels, w, h, true)), map)
+        (Some(Tex::new(pixels, w, h, true)), figure.on_own(gesture, own))
     }
 
     /// Its gestures, by name.

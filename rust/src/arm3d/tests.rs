@@ -714,3 +714,117 @@ fn what_is_drawn_over_a_modelled_arm_again_is_what_the_web_draws_as_an_ordinary_
     ];
     assert_eq!(front, web);
 }
+
+#[test]
+fn a_modelled_arms_pictures_are_read_from_where_the_web_reads_them() {
+    // Three layers of the test figure, their regions of an atlas as it came two rows high, seventeen more rows laid
+    // below it since (every region moved up to make room, in singles). Each pixel of the atlas is its column (red) and its
+    // row (green, 10 a row).
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
+    let mut m: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    // A region whose left edge, as read, is half a pixel on (as a single, just short of it), in the atlas's second row.
+    (layers[0]["x"], layers[0]["y"], layers[0]["w"], layers[0]["h"]) = (0.1.into(), 0.3.into(), 10.000000000000002.into(), 1.into());
+    layers[0]["atlas"] = serde_json::json!({"x": 0.1235, "y": 0.5, "w": 0.0105, "h": 0.5});
+    // One drawn a canvas pixel to an atlas pixel (how it is sampled is the browser's pictures' to pin).
+    (layers[1]["x"], layers[1]["y"], layers[1]["w"], layers[1]["h"]) = (0.into(), 0.into(), 10.into(), 1.into());
+    layers[1]["atlas"] = serde_json::json!({"x": 0.2, "y": 0.5, "w": 0.01, "h": 0.5});
+    // A cloth's host, its corner, as read, half a pixel on both ways: as a single its left edge falls short of it, and
+    // so does its top edge moved up and back down (`f32(f32(0.75) · 2 / 19) · 19` is 1.49999994).
+    (layers[2]["x"], layers[2]["y"], layers[2]["w"], layers[2]["h"]) = (2.3.into(), 0.into(), 10.into(), 1.into());
+    layers[2]["atlas"] = serde_json::json!({"x": 0.1255, "y": 0.75, "w": 0.01, "h": 0.25});
+    let mut playback = crate::package::Playback::read(&serde_json::to_vec(&m).unwrap()).unwrap();
+    let (width, height, read) = (1000, 19, 2);
+    for l in &mut playback.layers[..3] {
+        let scale = read as f32 / height as f32;
+        (l.atlas.y, l.atlas.h) = (l.atlas.y * scale, l.atlas.h * scale);
+    }
+    let atlas: Vec<u8> = (0..width * height).flat_map(|i| [(i % width % 256) as u8, (i / width * 10) as u8, 0, 255]).collect();
+    let n = playback.layers.len();
+    let figure = super::side::Figure {
+        layers: &playback.layers,
+        rest: vec![&[][..]; n],
+        indices: vec![Vec::new(); n],
+        atlas: super::prepare::AtlasPixels { pixels: &atlas, width, height },
+        atlas_read_height: Some(read),
+        canvas: [300.0, 360.0],
+        ordinary: Vec::new(),
+    };
+    let s = figure.source(0);
+    assert_eq!([s.x, s.y, s.w, s.h].map(f64::to_bits), [0.1, 0.3, 10.000000000000002, 1.0].map(f64::to_bits));
+    assert_eq!(s.atlas.map(f64::to_bits), [0.1235 * 1000.0, 0.5 * 2.0, 0.0105 * 1000.0, 0.5 * 2.0].map(f64::to_bits));
+    // `readLayerPixels`: from column `Math.round(0.1235 * 1000)`, 124, of the second row.
+    let (pixels, w, h) = figure.pixels(0).unwrap();
+    assert_eq!((w, h, &pixels[..4]), (11, 1, &[124, 10, 0, 255][..]));
+    // `composeArm3DPicture`: each pixel its own of the atlas.
+    let picture = figure.compose(&[1], super::prepare::Rect { x: 0.0, y: 0.0, w: 10.0, h: 1.0 }, None, 0.0);
+    let drawn: Vec<[u8; 2]> = picture.pixels.chunks(4).map(|p| [p[0], p[1]]).collect();
+    assert_eq!(drawn, (200..210).map(|x| [x as u8, 10]).collect::<Vec<_>>());
+    // Drawn twice as high, its lower row reads past the atlas as it came, into the rows laid below it since: the web's
+    // picture ends there, so the sampler holds at its last row.
+    assert_eq!(s.atlas_rows, 2);
+    let picture = figure.compose(&[1], super::prepare::Rect { x: 0.0, y: 0.0, w: 10.0, h: 1.0 }, Some((10.0, 2.0)), 0.0);
+    let drawn: Vec<[u8; 2]> = picture.pixels.chunks(4).map(|p| [p[0], p[1]]).collect();
+    assert_eq!(drawn, [7, 10].into_iter().flat_map(|g| (200..210).map(move |x| [x as u8, g])).collect::<Vec<_>>());
+    // A cloth is cut from its host's pixels from `Math.round(0.1255 * 1000)`, 126, and row `Math.round(0.75 * 2)`, 2.
+    let host = figure.host(2);
+    assert_eq!((host.crop(), host.rect.map(f64::to_bits)), ([126, 2, 10, 1], [2.3, 0.0, 10.0, 1.0].map(f64::to_bits)));
+    // `wholeHand`: where one layer lies on another, in doubles.
+    let (a, b) = ([0.1, 0.3, 10.000000000000002, 1.0], [0.0, 0.0, 10.0, 1.0]);
+    assert_eq!(figure.on_own(0, 1).map(f64::to_bits), [(a[0] - b[0]) / b[2], (a[1] - b[1]) / b[3], a[2] / b[2], a[3] / b[3]].map(f64::to_bits));
+}
+
+#[test]
+fn a_blur_is_as_wide_as_skia_makes_it_of_its_deviation_as_a_float() {
+    // 1.329807600338109 as a double makes boxes 2 pixels wide (2, 2, 3: 5 pixels in all); as the
+    // float Skia holds it, 3 (3, 3, 3: 7).
+    let (w, h) = (15, 15);
+    let mut px = vec![0u8; w * h * 4];
+    px[(7 * w + 7) * 4 + 3] = 255;
+    super::canvas::blur(&mut px, w, h, 1.329807600338109);
+    let reached = |at: &dyn Fn(usize) -> usize| (0..15).filter(|&i| px[at(i) * 4 + 3] > 0).count();
+    assert_eq!((reached(&|x| 7 * w + x), reached(&|y| y * w + 7)), (7, 7));
+}
+
+#[test]
+fn layers_are_composed_as_chromium_composes_them_to_the_bit() {
+    // `composeArm3DPicture` in Chromium itself (rust/scripts/canvas-oracle.ts), on an atlas of noise, opaque and
+    // translucent: rectangles between pixels, scaled draws, layers past the picture's edges, reading past their regions,
+    // and blurred.
+    use super::prepare::{AtlasPixels, Rect, Source, compose};
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/canvas-oracle.json")).unwrap();
+    let bytes = |v: &Value| v.as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u8).collect::<Vec<u8>>();
+    let n = |v: &Value| v.as_f64().unwrap();
+    let (width, height) = (oracle["atlas"]["width"].as_u64().unwrap() as usize, oracle["atlas"]["height"].as_u64().unwrap() as usize);
+    let mut pixels = bytes(&oracle["atlas"]["rgba"]);
+    crate::package::premultiply(&mut pixels);
+    let atlas = AtlasPixels { pixels: &pixels, width, height };
+    let jobs = oracle["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 58);
+    let mut wrong_jobs = Vec::new();
+    for (i, job) in jobs.iter().enumerate() {
+        let r: Vec<f64> = job["rect"].as_array().unwrap().iter().map(n).collect();
+        let size = job.get("size").filter(|s| !s.is_null()).map(|s| (n(&s[0]), n(&s[1])));
+        // Where the web reads each layer: its share of the atlas times the atlas's size, in doubles.
+        let layers: Vec<Source> = job["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                let a = &l["atlas"];
+                let atlas = [n(&a["x"]) * width as f64, n(&a["y"]) * height as f64, n(&a["w"]) * width as f64, n(&a["h"]) * height as f64];
+                Source { x: n(&l["x"]), y: n(&l["y"]), w: n(&l["w"]), h: n(&l["h"]), atlas, atlas_rows: height }
+            })
+            .collect();
+        let blur = job.get("blur").and_then(Value::as_f64).unwrap_or(0.0);
+        let picture = compose(&atlas, &layers, Rect { x: r[0], y: r[1], w: r[2], h: r[3] }, size, blur);
+        let want = bytes(&job["pixels"]);
+        assert_eq!(picture.pixels.len(), want.len(), "job {i}");
+        let wrong = picture.pixels.chunks(4).zip(want.chunks(4)).filter(|(a, b)| a != b).count();
+        let most = picture.pixels.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+        if wrong > 0 {
+            wrong_jobs.push(format!("job {i}: {wrong} pixels differ, by up to {most}"));
+        }
+    }
+    assert!(wrong_jobs.is_empty(), "{wrong_jobs:#?}");
+}

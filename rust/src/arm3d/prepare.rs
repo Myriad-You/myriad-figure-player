@@ -2,11 +2,11 @@
 //! (`arm3dPrepare.ts`).
 //!
 //! The web draws some of these with a Canvas 2D context (layers blitted from the atlas, outlines
-//! filled even-odd, CSS `blur()`); here a small rasterizer does the same: bilinear blits
-//! composited source-over in premultiplied colour, outlines filled at 4 × 4 samples a pixel, and
-//! a Gaussian blur whose deviation is the CSS radius. What it draws differs from Skia's only in
-//! how edges are anti-aliased, by a few levels of 255.
+//! filled even-odd, CSS `blur()`). Layers are blitted and blurred as Chromium does, to the bit
+//! (`canvas`); outlines are filled at 4 × 4 samples a pixel, and blurred with a Gaussian whose
+//! deviation is the CSS radius, which differ from Skia's by a few levels of 255.
 
+use super::canvas;
 use super::math::smoothstep;
 use super::mesh::Mesh;
 use super::model::{ArmModel, Shape};
@@ -24,7 +24,7 @@ pub(crate) struct Picture {
     pub(crate) h: f64,
 }
 
-/// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas (0–1).
+/// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas (in its pixels).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Source {
     pub(crate) x: f64,
@@ -32,6 +32,8 @@ pub(crate) struct Source {
     pub(crate) w: f64,
     pub(crate) h: f64,
     pub(crate) atlas: [f64; 4],
+    /// How many of the atlas's top rows the picture it is drawn from has: its bottom edge, where sampling holds.
+    pub(crate) atlas_rows: usize,
 }
 
 /// A rectangle on the canvas.
@@ -102,19 +104,6 @@ fn blur(px: &mut [f64], w: usize, h: usize, deviation: f64) {
     }
 }
 
-/// Premultiplied floats to straight RGBA bytes, as `getImageData` gives them.
-fn straight(px: &[f64]) -> Vec<u8> {
-    px.chunks(4)
-        .flat_map(|p| {
-            let a = p[3].clamp(0.0, 255.0);
-            if a <= 0.0 {
-                return [0, 0, 0, 0];
-            }
-            [clamp_u8(p[0] * 255.0 / a), clamp_u8(p[1] * 255.0 / a), clamp_u8(p[2] * 255.0 / a), clamp_u8(a)]
-        })
-        .collect()
-}
-
 /// The atlas's level 0 as premultiplied RGBA, `width` × `height` (as `Atlas` keeps it).
 pub(crate) struct AtlasPixels<'a> {
     pub(crate) pixels: &'a [u8],
@@ -122,66 +111,45 @@ pub(crate) struct AtlasPixels<'a> {
     pub(crate) height: usize,
 }
 
-impl AtlasPixels<'_> {
-    /// Bilinear, premultiplied, at `(u, v)` in atlas pixels, held within `[x0, y0, x1, y1]`.
-    fn sample(&self, u: f64, v: f64, bounds: [f64; 4]) -> [f64; 4] {
-        let u = u.clamp(bounds[0] + 0.5, bounds[2] - 0.5) - 0.5;
-        let v = v.clamp(bounds[1] + 0.5, bounds[3] - 0.5) - 0.5;
-        let (x0, y0) = (u.floor(), v.floor());
-        let (tx, ty) = (u - x0, v - y0);
-        let at = |x: f64, y: f64| {
-            let x = (x.max(0.0) as usize).min(self.width - 1);
-            let y = (y.max(0.0) as usize).min(self.height - 1);
-            let i = (y * self.width + x) * 4;
-            [self.pixels[i] as f64, self.pixels[i + 1] as f64, self.pixels[i + 2] as f64, self.pixels[i + 3] as f64]
-        };
-        let (a, b, c, d) = (at(x0, y0), at(x0 + 1.0, y0), at(x0, y0 + 1.0), at(x0 + 1.0, y0 + 1.0));
-        std::array::from_fn(|k| (a[k] * (1.0 - tx) + b[k] * tx) * (1.0 - ty) + (c[k] * (1.0 - tx) + d[k] * tx) * ty)
-    }
-}
+/// The most `compose` blurs by, in canvas pixels.
+const MOST_BLUR: f64 = 500.0;
 
 /// `composeArm3DPicture`: layers drawn in order, at rest, into `rect` of the canvas: one canvas
 /// pixel each, or `size` pixels in all; each softened by `blur` of those pixels as it is drawn.
+/// Drawn as Chromium draws them (`canvas`).
 pub(crate) fn compose(atlas: &AtlasPixels, layers: &[Source], rect: Rect, size: Option<(f64, f64)>, blur_by: f64) -> Picture {
     let width = js_round(size.map_or(rect.w, |s| s.0)).max(1.0) as usize;
     let height = js_round(size.map_or(rect.h, |s| s.1)).max(1.0) as usize;
-    let (sx, sy) = (width as f64 / rect.w, height as f64 / rect.h);
-    let mut out = vec![0.0f64; width * height * 4];
+    // `setTransform(width / rect.w, 0, 0, height / rect.h, 0, 0)`.
+    let scale = [width as f64 / rect.w, height as f64 / rect.h];
+    let mut out = vec![0u8; width * height * 4];
     for layer in layers {
-        let (ax, ay, aw, ah) = (layer.atlas[0] * atlas.width as f64, layer.atlas[1] * atlas.height as f64, layer.atlas[2] * atlas.width as f64, layer.atlas[3] * atlas.height as f64);
-        // Where it lands on this picture, in its pixels.
-        let (dx0, dy0) = ((layer.x - rect.x) * sx, (layer.y - rect.y) * sy);
-        let (dx1, dy1) = (dx0 + layer.w * sx, dy0 + layer.h * sy);
-        let mut drawn = vec![0.0f64; width * height * 4];
-        let (px0, px1) = (dx0.floor().max(0.0) as usize, (dx1.ceil().max(0.0) as usize).min(width));
-        let (py0, py1) = (dy0.floor().max(0.0) as usize, (dy1.ceil().max(0.0) as usize).min(height));
-        for y in py0..py1 {
-            let cover_y = ((y as f64 + 1.0).min(dy1) - (y as f64).max(dy0)).clamp(0.0, 1.0);
-            for x in px0..px1 {
-                let cover_x = ((x as f64 + 1.0).min(dx1) - (x as f64).max(dx0)).clamp(0.0, 1.0);
-                let cover = cover_x * cover_y;
-                if cover <= 0.0 {
-                    continue;
-                }
-                let u = ax + (x as f64 + 0.5 - dx0) / (dx1 - dx0) * aw;
-                let v = ay + (y as f64 + 0.5 - dy0) / (dy1 - dy0) * ah;
-                let s = atlas.sample(u, v, [ax, ay, ax + aw, ay + ah]);
-                let i = (y * width + x) * 4;
-                for c in 0..4 {
-                    drawn[i + c] = s[c] * cover;
-                }
-            }
+        let atlas = &AtlasPixels { height: layer.atlas_rows.min(atlas.height), ..*atlas };
+        let dst = [layer.x - rect.x, layer.y - rect.y, layer.w, layer.h];
+        // (A blur the web cannot set, as `blur(Infinitypx)`, leaves the filter as it was, none; one
+        // far past any an arm asks for, σ ≤ 10, Skia blurs another way, not modelled: left unblurred.)
+        if blur_by <= 0.0 || !blur_by.is_finite() || blur_by > MOST_BLUR {
+            canvas::draw_image(&mut out, width, height, [0, 0], scale, atlas, layer.atlas, dst);
+            continue;
         }
-        blur(&mut drawn, width, height, blur_by);
-        // Source over.
-        for (o, d) in out.chunks_mut(4).zip(drawn.chunks(4)) {
-            let keep = 1.0 - d[3] / 255.0;
-            for c in 0..4 {
-                o[c] = d[c] + o[c] * keep;
+        // Under `filter`, the layer is drawn alone into a layer of its own reaching past the
+        // picture (`canvas`), blurred, and laid on.
+        let reach = (3.0 * blur_by as f32).ceil() as usize + 1;
+        let (mx, my) = (reach, reach);
+        let (bw, bh) = (width + 2 * mx, height + 2 * my);
+        let mut alone = vec![0u8; bw * bh * 4];
+        if !canvas::draw_image(&mut alone, bw, bh, [-(mx as i64), -(my as i64)], scale, atlas, layer.atlas, dst) {
+            continue;
+        }
+        canvas::blur(&mut alone, bw, bh, blur_by);
+        for y in 0..height {
+            for x in 0..width {
+                let a = &alone[((y + my) * bw + x + mx) * 4..][..4];
+                canvas::over(&mut out[(y * width + x) * 4..][..4], std::array::from_fn(|c| a[c] as i64));
             }
         }
     }
-    Picture { pixels: straight(&out), width, height, x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+    Picture { pixels: canvas::image_data(&out), width, height, x: rect.x, y: rect.y, w: rect.w, h: rect.h }
 }
 
 /// `coverage`: rings filled even-odd on a `w` × `h` grid, `scale` grid pixels to a ring unit,

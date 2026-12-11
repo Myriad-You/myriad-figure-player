@@ -159,9 +159,13 @@ pub struct Layer {
     pub y: f32,
     pub w: f32,
     pub h: f32,
-    /// Its width and height as the package gives them, before they were rounded to `w` and `h`.
+    /// Where it lies, and its width and height, as the package gives them (in doubles), before they were kept in `x`,
+    /// `y`, `w` and `h`.
     #[serde(skip)]
-    pub(crate) exact: [f64; 2],
+    pub(crate) exact: [f64; 4],
+    /// Where in the atlas likewise, before it was kept in `atlas`: shares of the atlas as the package gives it.
+    #[serde(skip)]
+    pub(crate) exact_atlas: [f64; 4],
     /// One of a pair split out of a head accessory drawn either side (`splitPairedHeadAccessory`):
     /// the layer it came from, and the share of its width it starts and ends at.
     #[serde(skip)]
@@ -254,7 +258,60 @@ impl Layer {
     /// Its width and height to cut its grid by, as the Mac reads them (in doubles: a width a hair
     /// under 14 is not 14), unless it has been resized since it was read.
     pub(crate) fn size(&self) -> [f64; 2] {
-        if self.exact[0] as f32 == self.w && self.exact[1] as f32 == self.h { self.exact } else { [self.w as f64, self.h as f64] }
+        let [_, _, w, h] = self.exact;
+        if w as f32 == self.w && h as f32 == self.h { [w, h] } else { [self.w as f64, self.h as f64] }
+    }
+
+    /// Where it lies and its size, `[x, y, w, h]`, as the web reads them (in doubles), unless it has been moved or
+    /// resized since it was read.
+    pub(crate) fn rect(&self) -> [f64; 4] {
+        let kept = [self.x, self.y, self.w, self.h];
+        if self.exact.map(|v| v as f32) == kept { self.exact } else { kept.map(f64::from) }
+    }
+
+    /// Its region as read, in shares of the atlas `height` rows high it is in now, if it is still where it was read;
+    /// `read` is how high the atlas was read (rows have been laid below it since, `split`, `mouth::reserve`, and every
+    /// region moved up to make room, in singles: what was read and what is kept may part by an ulp or so of a single,
+    /// a region moved elsewhere much further).
+    fn region_as_read(&self, height: usize, read: Option<usize>) -> Option<[f64; 4]> {
+        let s = read.map_or(1.0, |read| read as f64 / height as f64);
+        let e = self.exact_atlas;
+        let now = [e[0], e[1] * s, e[2], e[3] * s];
+        let a = &self.atlas;
+        let kept = [a.x, a.y, a.w, a.h];
+        (0..4).all(|k| (now[k] - kept[k] as f64).abs() <= 1e-6).then_some(now)
+    }
+
+    /// Where in the atlas it is now (`height` rows high, `read` as read), `[x, y, w, h]` in shares of it: as the web
+    /// reads it (in doubles), unless it has been moved since it was read.
+    pub(crate) fn atlas_rect(&self, height: usize, read: Option<usize>) -> [f64; 4] {
+        let a = &self.atlas;
+        self.region_as_read(height, read).unwrap_or([a.x, a.y, a.w, a.h].map(f64::from))
+    }
+
+    /// How many rows the picture the web draws it from has: the atlas as read (its top rows), if it is still where it
+    /// was read; otherwise the atlas as it is now, `height`.
+    pub(crate) fn atlas_rows(&self, height: usize, read: Option<usize>) -> usize {
+        match self.region_as_read(height, read) {
+            Some(_) => read.unwrap_or(height).min(height),
+            None => height,
+        }
+    }
+
+    /// The same in the atlas's pixels (`width` × `height`): a region as read is its shares of the atlas as read, as the
+    /// web's are of the picture it has.
+    pub(crate) fn atlas_pixels(&self, width: usize, height: usize, read: Option<usize>) -> [f64; 4] {
+        let (w, h) = (width as f64, read.unwrap_or(height) as f64);
+        match self.region_as_read(height, read) {
+            Some(_) => {
+                let e = self.exact_atlas;
+                [e[0] * w, e[1] * h, e[2] * w, e[3] * h]
+            }
+            None => {
+                let (a, h) = (&self.atlas, height as f64);
+                [a.x as f64 * w, a.y as f64 * h, a.w as f64 * w, a.h as f64 * h]
+            }
+        }
     }
 
     pub fn side(&self) -> Option<Side> {
@@ -374,6 +431,9 @@ pub struct Playback {
     /// load.
     #[serde(skip)]
     pub crops: Vec<usize>,
+    /// How high her atlas is as the package gives it, before rows were laid below it; read with it.
+    #[serde(skip)]
+    pub(crate) atlas_read_height: Option<usize>,
     /// Each row of her neck's drawing, where it is opaque across the canvas; read at load.
     #[serde(skip)]
     pub neck_spans: Vec<Option<(f64, f64)>>,
@@ -903,7 +963,7 @@ impl Playback {
                     .collect();
             }
         }
-        // Each layer's size again, unrounded.
+        // Each layer's place, size and region of the atlas again, unrounded.
         #[derive(Deserialize)]
         struct Sizes {
             #[serde(rename = "anime25dPlayback")]
@@ -915,6 +975,16 @@ impl Playback {
         }
         #[derive(Deserialize)]
         struct Size64 {
+            x: f64,
+            y: f64,
+            w: f64,
+            h: f64,
+            atlas: Region64,
+        }
+        #[derive(Deserialize)]
+        struct Region64 {
+            x: f64,
+            y: f64,
             w: f64,
             h: f64,
         }
@@ -933,7 +1003,8 @@ impl Playback {
         crate::pieces::play(&mut playback);
         if let Ok(sizes) = serde_json::from_slice::<Sizes>(manifest) {
             for (layer, size) in playback.layers.iter_mut().zip(sizes.playback.layers) {
-                layer.exact = [size.w, size.h];
+                layer.exact = [size.x, size.y, size.w, size.h];
+                layer.exact_atlas = [size.atlas.x, size.atlas.y, size.atlas.w, size.atlas.h];
             }
         }
         playback.check()?;
@@ -1141,6 +1212,7 @@ impl Rig {
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<Rig, RigError> {
         let mut playback = Playback::read(manifest)?;
         let (width, height, mut rgba) = Atlas::straight(atlas_png)?;
+        playback.atlas_read_height = Some(height as usize);
         // A front collar's contact is read from the atlas as it came (`RigSceneGeometry`).
         let contacts: Vec<(String, crate::collar::Contact)> = playback
             .layers

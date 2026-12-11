@@ -2614,3 +2614,46 @@ fn without_sticker_motion_her_sticker_mouths_are_drawn_as_the_basic_driving_draw
     assert_ne!(none.0, at(Some(&shut)).0);
     assert_ne!(none.1, at(Some(&lifting)).1);
 }
+
+/// A layer's place and its region of the atlas are kept in singles to draw her by, but read in doubles, as the package
+/// gives them, to work her modelled arms' pictures out of the atlas (`Arm3DSourceLayer`, `readLayerPixels`): the web
+/// reads `layer.atlas.y * atlas.height` of the picture as it came, however far below it rows are laid since.
+#[test]
+fn a_layers_place_and_region_are_read_in_doubles_as_the_web_reads_them() {
+    let (rect, region) = ([511.625, 741.0000000000001, 166.00000000000003, 172.0], [0.4313943161634103, 0.34562607204116635, 0.03685612788632327, 0.07375643224699828]);
+    let mut l = layer("neckwear", "neckwear", None, None, [0.0; 4]);
+    (l["x"], l["y"], l["w"], l["h"]) = (json!(rect[0]), json!(rect[1]), json!(rect[2]), json!(rect[3]));
+    l["atlas"] = json!({"x": region[0], "y": region[1], "w": region[2], "h": region[3]});
+    let mut playback = Playback::read(&manifest(vec![l])).unwrap();
+    let bits = |v: [f64; 4]| v.map(f64::to_bits);
+    let (width, height) = (4504, 2332);
+    let as_read = [region[0] * 4504.0, region[1] * 2332.0, region[2] * 4504.0, region[3] * 2332.0];
+    let layer = &playback.layers[0];
+    let a = layer.atlas;
+    assert_eq!(bits(layer.rect()), bits(rect));
+    assert_ne!(bits([layer.x, layer.y, layer.w, layer.h].map(f64::from)), bits(rect), "(kept in singles, it is not)");
+    assert_eq!(bits(layer.atlas_rect(height, Some(height))), bits(region));
+    assert_eq!(bits(layer.atlas_pixels(width, height, Some(height))), bits(as_read));
+    assert_eq!(bits(layer.atlas_pixels(width, height, None)), bits(as_read));
+    assert_ne!(a.y as f64 * 2332.0, as_read[1], "(kept in singles, it is not)");
+    // Rows laid below the atlas move every region up, in singles (`split`, `mouth::reserve`): read still as it came.
+    let grown = 2532;
+    let scale = height as f32 / grown as f32;
+    (playback.layers[0].atlas.y, playback.layers[0].atlas.h) = (a.y * scale, a.h * scale);
+    let layer = &playback.layers[0];
+    let s = height as f64 / grown as f64;
+    assert_eq!(bits(layer.atlas_pixels(width, grown, Some(height))), bits(as_read));
+    assert_eq!(bits(layer.atlas_rect(grown, Some(height))), bits([region[0], region[1] * s, region[2], region[3] * s]));
+    // Moved or resized since it was read: as it is kept.
+    playback.layers[0].atlas.x += 0.25;
+    playback.layers[0].x += 1.0;
+    let layer = &playback.layers[0];
+    let a = layer.atlas;
+    assert_eq!(bits(layer.atlas_pixels(width, grown, Some(height))), bits([a.x as f64 * 4504.0, a.y as f64 * 2532.0, a.w as f64 * 4504.0, a.h as f64 * 2532.0]));
+    assert_eq!(bits(layer.atlas_rect(grown, Some(height))), bits([a.x, a.y, a.w, a.h].map(f64::from)));
+    assert_eq!(bits(layer.rect()), bits([layer.x, layer.y, layer.w, layer.h].map(f64::from)));
+    // Her rig knows how high her atlas came.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
+    let rig = Rig::read(&std::fs::read(format!("{dir}manifest.json")).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    assert_eq!(rig.playback.atlas_read_height, Some(512));
+}
