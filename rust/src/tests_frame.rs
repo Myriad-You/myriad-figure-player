@@ -493,6 +493,33 @@ fn what_is_seen_behind_her_face_is_drawn_again_before_it_and_faded_from_its_plac
 }
 
 #[test]
+fn a_layer_too_faint_to_show_is_left_out_of_the_draws_but_an_eyes_white() {
+    let (rig, mesh, mut pose) = rig_and_pose();
+    let fixed = Fixed::of(&rig, &mesh);
+    let (lash, white, face, back) = (layer_named(&rig, "eyelash-L"), layer_named(&rig, "eyewhite-L"), layer_named(&rig, "face"), layer_named(&rig, "back-hair"));
+    let own = |draws: &[crate::frame::Draw], layer: usize| draws.iter().any(|d| d.layer == layer && d.kind == DrawKind::Own);
+    let crowned = |masks: &[crate::frame::MaskDraw], draws: &[crate::frame::Draw]| {
+        (masks.iter().any(|m| m.channel == Channel::FaceSilhouette), draws.iter().any(|d| d.kind == DrawKind::Crown))
+    };
+    pose.layers[lash][0] = 0.0039;
+    pose.layers[white][0] = 0.0;
+    let (masks, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    assert!(!own(&draws, lash) && own(&draws, white));
+    assert_eq!(crowned(&masks, &draws), (true, true));
+    pose.layers[lash][0] = 0.004;
+    assert!(own(&draw_list(&fixed, &rig.playback, &mesh, &pose).1, lash));
+    // Her scalp is not drawn again over a face not drawn, nor when it is itself too faint.
+    pose.layers[face][0] = 0.0;
+    let (masks, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    assert!(!own(&draws, face));
+    assert_eq!(crowned(&masks, &draws), (false, false));
+    pose.layers[face][0] = 1.0;
+    pose.layers[back][0] = 0.0039;
+    let (masks, draws) = draw_list(&fixed, &rig.playback, &mesh, &pose);
+    assert_eq!(crowned(&masks, &draws), (false, false));
+}
+
+#[test]
 fn her_brows_show_through_her_hair_after_the_last_front_hair_by_her_faces_coverage() {
     let (rig, mesh, mut pose) = rig_and_pose();
     let fixed = Fixed::of(&rig, &mesh);

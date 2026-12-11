@@ -244,6 +244,8 @@ pub(crate) struct Fixed {
     pub front_hair: Vec<bool>,
     pub head_face: Vec<usize>,
     pub crown: Option<(usize, usize, [f32; 4])>,
+    /// Each layer drawn however faint (`retainWhenHidden`: an eye white).
+    pub retained: Vec<bool>,
 }
 
 impl Fixed {
@@ -262,7 +264,8 @@ impl Fixed {
             let r = &playback.layers[c.back].atlas;
             (c.face, c.back, [c.band.start as f32, c.band.end as f32, r.y, r.h])
         });
-        Fixed { spans, face, brows, front_hair, head_face, crown }
+        let retained = playback.layers.iter().map(|l| l.name.starts_with("eyewhite")).collect();
+        Fixed { spans, face, brows, front_hair, head_face, crown, retained }
     }
 }
 
@@ -313,7 +316,9 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
             }
         }
     }
-    let crown = fixed.crown.filter(|&(face, back, _)| face < count && back < count);
+    // None too faint to draw (`drawLayer`), nor her scalp drawn again over a face not drawn or too faint itself.
+    let drawn = crate::render::drawn(&states, &fixed.retained, layer_count);
+    let crown = fixed.crown.filter(|&(face, back, _)| face < count && back < count && drawn[face] && !pose.layers.get(back).is_some_and(|s| s[0] < 0.004));
     let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..layer_count).collect());
     let brows_after = (pose.brows_over_hair > 0.0 && !fixed.brows.is_empty() && !fixed.head_face.is_empty())
         .then(|| sequence.iter().rev().find(|&&i| fixed.front_hair.get(i).copied().unwrap_or(false)).copied())
@@ -370,7 +375,7 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
             }
         }
         let s = state(i);
-        draws.push(Draw {
+        draws.extend(drawn[i].then(|| Draw {
             layer: i,
             kind: DrawKind::Own,
             triangles: fixed.spans[i].clone(),
@@ -378,7 +383,7 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
             tint: tint(i),
             clip: eye_clip(s),
             neck_fade: false,
-        });
+        }));
         if let Some((_, back, band)) = crown.filter(|_| at_face) {
             let clip = Clip::Crown { start: band[0], end: band[1], atlas_y: band[2], atlas_h: band[3] };
             draws.push(Draw {

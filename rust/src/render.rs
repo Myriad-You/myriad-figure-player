@@ -668,7 +668,8 @@ impl Renderer {
         let drawn = drawn(&states, &self.retained, self.spans.len());
         // Her face draws its silhouette into the mask, and the back hair is drawn over it, each
         // as opaque as it is in its place now.
-        let crown = self.crown.filter(|&(face, back, _)| face < count && back < count);
+        // None over a face not drawn, nor a scalp too faint to draw (`drawLayer`'s `crownOccluders`).
+        let crown = self.crown.filter(|&(face, back, _)| face < count && back < count && drawn[face] && !pose.layers.get(back).is_some_and(|s| s[0] < 0.004));
         if let Some((face, back, band)) = crown {
             frame[32..36].copy_from_slice(&band);
             frame[36] = states[face][0];
@@ -1179,15 +1180,12 @@ fn own_sampling() -> wgpu::SamplerDescriptor<'static> {
     atlas_sampling("rig own picture")
 }
 
-/// Where a `canvas` is drawn in a target of `size` pixels: (x, y, width, height). A target the
-/// reference would make for it (each side the canvas's at one scale, rounded:
-/// `resolveAnime25DRenderSurface`) is filled as it fills it, each side to its edges; any other is
-/// fitted whole at one scale and centred.
 /// Which of `count` layers are drawn at all, by their `states` (`opacity · (1 − behind)` first):
 /// none fainter than 0.004, as `drawLayer` and `redrawAnime25DLayers` leave them out, but those
-/// `retained`. Drawing one that shows nothing is not quite drawing nothing: where it lies a pixel
-/// can come out a level off.
-fn drawn(states: &[[f32; 4]], retained: &[bool], count: usize) -> Vec<bool> {
+/// `retained` (an eye white, which `drawLayer` keeps; nothing `redrawAnime25DLayers` draws is one).
+/// Drawing one that shows nothing is not quite drawing nothing: where it lies a pixel can come out a
+/// level off.
+pub(crate) fn drawn(states: &[[f32; 4]], retained: &[bool], count: usize) -> Vec<bool> {
     (0..count).map(|i| retained.get(i).copied().unwrap_or(false) || !states.get(i).is_some_and(|s| s[0] < 0.004)).collect()
 }
 
@@ -1203,6 +1201,10 @@ fn drawn_runs(spans: &[std::ops::Range<u32>], drawn: &[bool]) -> Vec<std::ops::R
     out
 }
 
+/// Where a `canvas` is drawn in a target of `size` pixels: (x, y, width, height). A target the
+/// reference would make for it (each side the canvas's at one scale, rounded:
+/// `resolveAnime25DRenderSurface`) is filled as it fills it, each side to its edges; any other is
+/// fitted whole at one scale and centred.
 pub fn fit(size: (u32, u32), canvas: [f32; 2]) -> (f32, f32, f32, f32) {
     let (width, height) = (size.0 as f64, size.1 as f64);
     let (cw, ch) = (canvas[0] as f64, canvas[1] as f64);
