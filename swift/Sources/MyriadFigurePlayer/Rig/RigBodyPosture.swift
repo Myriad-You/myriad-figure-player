@@ -38,7 +38,9 @@ public struct RigBodyPosture: Sendable {
     ///
     /// `driver`: her pose for the scene to draw her from, without her answer to a raised arm (after the host's pose
     /// inertia, if it has one, `RigPoseInertia`). `followed`: her pose as composed, before that inertia, for her torso and
-    /// posture to follow (bodyFrames.ts stepPosture, stage.rs `followed`); without it, `driver`. `directedAuthority`: how
+    /// posture to follow (bodyFrames.ts stepPosture, stage.rs `followed`); without it, `driver`. The two are to agree on
+    /// her flags (`breathing`, `idle`, `talk`, `singing`): her breath is the scene's, from `driver`, and her lift's from
+    /// `followed`. `directedAuthority`: how
     /// much of each of her body's controls is asked for, as `RigPhysicalMotion.Input` has it. The input it gives is for
     /// `scene.step` and `scene.present`: its driver is `driver` with her answer to the arms the scene has raised; its jaw
     /// emphasis and stylized sample are left for the host to set.
