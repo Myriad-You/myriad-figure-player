@@ -523,7 +523,9 @@ impl Attachment {
     /// `lean`: a standing figure leaning toward you or away, who shows what she carries nearer or
     /// further: held rigid, it takes its host's size there, about the point it is held at
     /// (`leanAnime25DAttachment`).
-    pub(crate) fn apply(&self, mesh: &Mesh, positions: &mut [[f32; 2]], turn: &HeadTurn, keyed: bool, lean: Option<&crate::figure::Body>) {
+    /// `rest`: its own vertices as they rest this frame, what it carries to place (its `deformed`, which its
+    /// `layerTransform` carries): `mesh.rest`, but for a gesture arm on its way up or down (`Gestures::lift_rest`).
+    pub(crate) fn apply(&self, mesh: &Mesh, rest: &[[f32; 2]], positions: &mut [[f32; 2]], turn: &HeadTurn, keyed: bool, lean: Option<&crate::figure::Body>) {
         let (amount, nod) = (turn.amount, turn.nod_amount);
         let Some(range) = mesh.ranges[self.layer].clone() else { return };
         // `transform`: the host's surface at the anchor carries its rotation, never its stretch.
@@ -554,7 +556,7 @@ impl Attachment {
                     [0.0, 0.0]
                 };
                 for (v, i) in range.enumerate() {
-                    let r = mesh.rest[i];
+                    let r = rest[i];
                     let mut p = [r[0] as f64, r[1] as f64];
                     if let (Some(turn), Some(moved)) = (&self.turn, host_move) {
                         let o = keyform::offset(&turn.own, v, amount, nod);
@@ -567,7 +569,7 @@ impl Attachment {
             Carry::Bridge { upper, lower, weights } => {
                 let (a, b) = (carried(upper.0, &upper.1, positions), carried(lower.0, &lower.1, positions));
                 for (v, i) in range.enumerate() {
-                    let r = mesh.rest[i];
+                    let r = rest[i];
                     let (x, y, w) = (r[0] as f64, r[1] as f64, weights[v] as f64);
                     let (mut keyed, mut above) = ([0.0, 0.0], [x, y]);
                     if let (Some(turn), Some(moved)) = (&self.turn, host_move) {

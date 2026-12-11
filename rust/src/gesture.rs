@@ -44,8 +44,11 @@ struct Variant {
     layer: usize,
     gesture: String,
     rise: f64,
-    /// Each vertex's share of the shift (a `shoulder` lift); none moves it whole.
-    weights: Option<Vec<f64>>,
+    /// Each vertex's share of the shift (a `shoulder` lift), kept as `Float32Array` keeps it; none moves it whole.
+    weights: Option<Vec<f32>>,
+    /// Held rigid on what it rides (`attachment`): the shift goes into its vertices as they rest, before that carries
+    /// them (`lift_rest`); otherwise onto where they are drawn (`apply_lift`).
+    carried: bool,
 }
 
 /// One side of the picture (`SideState`).
@@ -88,8 +91,9 @@ pub(crate) fn strongest(d: &Driver, side: usize, gestures: &[&str]) -> Option<St
 
 impl Gestures {
     /// Her gesture arms and her drawn arms, from her package's layers and their meshes' `rest`
-    /// vertices (`ranges`), on a canvas `height` tall. `modelled` sides play as a 3D model.
-    pub fn new(playback: &Playback, ranges: &[Option<std::ops::Range<usize>>], rest: &[[f32; 2]], modelled: [bool; 2]) -> Gestures {
+    /// vertices (`ranges`), on a canvas `height` tall. `modelled` sides play as a 3D model; `carried` layers are held
+    /// rigid on what they ride.
+    pub fn new(playback: &Playback, ranges: &[Option<std::ops::Range<usize>>], rest: &[[f32; 2]], modelled: [bool; 2], carried: impl Fn(usize) -> bool) -> Gestures {
         let height = playback.pixel_canvas.height as f64;
         let points = |layer: usize| ranges.get(layer).cloned().flatten().map_or(&[][..], |r| &rest[r]);
         let mut out = Gestures::default();
@@ -114,6 +118,7 @@ impl Gestures {
                         gesture: variant.gesture.clone(),
                         rise: RISE_SHARE * (height - top).max(0.0),
                         weights: (variant.lift.as_deref() == Some("shoulder")).then(|| lift_weights(own, bases.iter().map(|&b| points(b)))),
+                        carried: carried(layer),
                     })
                 })
                 .collect();
@@ -155,15 +160,23 @@ impl Gestures {
         }
     }
 
-    /// `applyOpacity`: steps each side to `t` and writes this frame's opacity into `layers`
-    /// (`[opacity, …]` by layer): the gesture arm shown, the others hidden, her drawn arm faded
-    /// under it. After every layer's own opacity is written.
-    pub fn apply_opacity(&mut self, t: f64, layers: &mut [[f32; 4]]) {
+    /// Steps each side to `t` (`applyOpacity`'s first step), once it has followed her drivers and before she is
+    /// deformed: what it raises is lifted as her layers are carried.
+    pub fn step(&mut self, t: f64) {
         for side in &mut self.sides {
+            if !side.variants.is_empty() {
+                side.step(t);
+            }
+        }
+    }
+
+    /// `applyOpacity`, once stepped: writes this frame's opacity into `layers` (`[opacity, …]` by layer): the gesture
+    /// arm shown, the others hidden, her drawn arm faded under it. After every layer's own opacity is written.
+    pub fn apply_opacity(&self, t: f64, layers: &mut [[f32; 4]]) {
+        for side in &self.sides {
             if side.variants.is_empty() {
                 continue;
             }
-            side.step(t);
             let x = side.progress(t);
             for (i, variant) in side.variants.iter().enumerate() {
                 if let Some(layer) = layers.get_mut(variant.layer) {
@@ -187,24 +200,42 @@ impl Gestures {
         }
     }
 
-    /// `applyLift`: moves the shown gesture arm's vertices in `positions` down by this frame's
-    /// shift, once her layers are deformed.
+    /// Whether any gesture arm is held rigid on what it rides, its vertices to be lifted as they rest (`lift_rest`).
+    pub fn carries(&self) -> bool {
+        self.sides.iter().any(|s| s.variants.iter().any(|v| v.carried))
+    }
+
+    /// `writeShift` of each gesture arm held rigid on what it rides: its vertices in `lifted` as they rest (`rest`), the
+    /// shown one's moved down by this frame's shift, for what carries it to place (`applyLift` writes its `deformed`,
+    /// which its `layerTransform` then carries).
+    pub fn lift_rest(&self, t: f64, ranges: &[Option<std::ops::Range<usize>>], rest: &[[f32; 2]], lifted: &mut [[f32; 2]]) {
+        for side in &self.sides {
+            let shift = side.shift(t);
+            for (i, variant) in side.variants.iter().enumerate().filter(|(_, v)| v.carried) {
+                let Some(range) = ranges.get(variant.layer).cloned().flatten() else { continue };
+                let shift = shift.filter(|_| side.shown == Some(i));
+                for (v, at) in range.enumerate() {
+                    lifted[at] = rest[at];
+                    if let Some(shift) = shift {
+                        lifted[at][1] = (rest[at][1] as f64 + shift * variant.weights.as_ref().map_or(1.0, |w| w[v] as f64)) as f32;
+                    }
+                }
+            }
+        }
+    }
+
+    /// `applyLift` of a gesture arm not held rigid on anything: the shown one's vertices in `positions` moved down by
+    /// this frame's shift, once her layers are deformed.
     pub fn apply_lift(&self, t: f64, ranges: &[Option<std::ops::Range<usize>>], positions: &mut [[f32; 2]]) {
         for side in &self.sides {
-            let (Some(shown), Some(phase)) = (side.shown, side.phase) else { continue };
+            let (Some(shown), Some(shift)) = (side.shown, side.shift(t)) else { continue };
             let variant = &side.variants[shown];
-            let x = side.progress(t);
-            let shift = match phase {
-                Phase::Rising => (1.0 - ease_out_cubic(x)) * variant.rise,
-                Phase::Lowering => x * x * x * variant.rise,
-                Phase::Held => 0.0,
-            };
-            if shift == 0.0 {
+            if variant.carried {
                 continue;
             }
             let Some(range) = ranges.get(variant.layer).cloned().flatten() else { continue };
             for (v, p) in positions[range].iter_mut().enumerate() {
-                p[1] += (shift * variant.weights.as_ref().map_or(1.0, |w| w[v])) as f32;
+                p[1] = (p[1] as f64 + shift * variant.weights.as_ref().map_or(1.0, |w| w[v] as f64)) as f32;
             }
         }
     }
@@ -213,6 +244,18 @@ impl Gestures {
 impl Side {
     fn progress(&self, t: f64) -> f64 {
         ((t - self.since) / RISE_SECONDS).clamp(0.0, 1.0)
+    }
+
+    /// How far down the shown arm is at `t`; none while held or down.
+    fn shift(&self, t: f64) -> Option<f64> {
+        let variant = &self.variants[self.shown?];
+        let x = self.progress(t);
+        let shift = match self.phase? {
+            Phase::Rising => (1.0 - ease_out_cubic(x)) * variant.rise,
+            Phase::Lowering => x * x * x * variant.rise,
+            Phase::Held => 0.0,
+        };
+        (shift != 0.0).then_some(shift)
     }
 
     /// `step`.
@@ -246,7 +289,7 @@ impl Side {
 
 /// `liftWeights`: none at the shoulder, all of it `SHOULDER_REACH` of the arm's length away. The
 /// shoulder is the top of her drawn arm; without one, the top of this one.
-fn lift_weights<'a>(rest: &[[f32; 2]], mut bases: impl Iterator<Item = &'a [[f32; 2]]>) -> Vec<f64> {
+fn lift_weights<'a>(rest: &[[f32; 2]], mut bases: impl Iterator<Item = &'a [[f32; 2]]>) -> Vec<f32> {
     let extent = |points: &[[f32; 2]]| {
         let (top, bottom) = points.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(t, b), p| (t.min(p[1] as f64), b.max(p[1] as f64)));
         bottom - top
@@ -259,7 +302,7 @@ fn lift_weights<'a>(rest: &[[f32; 2]], mut bases: impl Iterator<Item = &'a [[f32
     rest.iter()
         .map(|p| {
             let x = ((p[0] as f64 - shoulder_x).hypot(p[1] as f64 - top) / reach).min(1.0);
-            x * x * (3.0 - 2.0 * x)
+            (x * x * (3.0 - 2.0 * x)) as f32
         })
         .collect()
 }
