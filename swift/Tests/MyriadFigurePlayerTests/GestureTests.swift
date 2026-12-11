@@ -215,7 +215,9 @@ private struct Figure {
 }
 
 /// A figure with her left arm drawn and a wave drawn for it, the wave's top at y 190 of a canvas 400 tall.
-private func wavingFigure() throws -> RigSceneMotion {
+/// `keyed`: her head and body keyed to turn (`turnKeyforms`, `bodyTurnKeyforms`; none of their parts moved), so her head
+/// rides a turn of her torso asked for (`headRidesBody`). `standing`: a standing figure (her ground below her hips).
+private func wavingFigure(keyed: Bool = false, standing: Bool = false) throws -> RigSceneMotion {
     func layer(_ name: String, _ role: String, _ rect: [Double], _ extra: [String: JSONValue] = [:]) -> JSONValue {
         .object(["name": .string(name), "role": .string(role), "group": .string("body"), "side": .string("L"), "fade": .null, "phys": .null,
                  "x": .number(rect[0]), "y": .number(rect[1]), "w": .number(rect[2]), "h": .number(rect[3]), "z": .number(0), "depth": .number(1),
@@ -226,7 +228,12 @@ private func wavingFigure() throws -> RigSceneMotion {
         layer("handwear-L", "handwear", [30, 240, 50, 160]),
         layer("arm-wave-L", "arm-variant", [40, 190, 40, 80], ["fade": .string("armVariant"), "armVariant": variant("wave", "whole")]),
     ])
-    let asset = try RigPreviewAsset(playbackData: data, atlasData: png(width: 64, height: 64))
+    guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: data), case .object(var anchors) = document["anchors"] else {
+        throw FigureError.invalid("playback")
+    }
+    if keyed { document["turnKeyforms"] = .object([:]); document["bodyTurnKeyforms"] = .object([:]) }
+    if standing { anchors["groundY"] = .number(600); document["anchors"] = .object(anchors) }
+    let asset = try RigPreviewAsset(playbackData: try JSONEncoder().encode(JSONValue.object(document)), atlasData: png(width: 64, height: 64))
     return try RigSceneMotion(bindings: try asset.prepareSceneBindings())
 }
 
@@ -302,8 +309,14 @@ private func wavingFigure() throws -> RigSceneMotion {
 }
 
 // RigBodyPosture: what a host steps beside her scene, as stage.rs `step` and bodyFrames.ts stepPosture do it by hand.
-@Test @MainActor func herPostureStepsHerShellTorsoAndBodyFromHerOwnPoseAndHerAnswerOnlyRidesTheInput() throws {
-    var scene = try wavingFigure()
+/// A bust, a bust whose head rides a turn of her torso asked for, and a standing figure (whose torso turns as a figure's).
+enum PostureFigure: CaseIterable, Sendable { case bust, keyedBust, standing }
+
+@Test(arguments: PostureFigure.allCases) @MainActor func herPostureStepsHerShellTorsoAndBodyFromHerOwnPoseAndHerAnswerOnlyRidesTheInput(_ kind: PostureFigure) throws {
+    var scene = try wavingFigure(keyed: kind != .bust, standing: kind == .standing)
+    // (Each takes a part of the step the others do not: her head's own turn less what rides her torso's, and a figure's torso.)
+    #expect((scene.headRidesBody > 0) == (kind != .bust))
+    #expect((scene.secondary.figure != nil) == (kind == .standing))
     var driver = RigDriver.workbench
     driver.idle = true; driver.breathing = false; driver.handWaveL = 1
     driver.angleX = 0.3; driver.angleY = 0.2; driver.body = 0.1; driver.torsoTurn = 0.2; driver.bodyYaw = 0.8
