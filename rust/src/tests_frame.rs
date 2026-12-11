@@ -294,7 +294,7 @@ fn drawn_gesture_arms_rise_and_go_down_as_the_typescript_player_moves_them() {
     // rests and then carried, its shift turned with her top. (Lifted where it is drawn instead, an arm on its way
     // misses by up to 0.016 px here.)
     // A layer held on another is turned as the host's surface turns over one pixel at its anchor, read from
-    // positions in f32: the two players' differ there by a few ulps, which turn the arm by up to some 3e-3 px at its
+    // positions in f32: the two players' differ there by a few ulps, which turn the arm by up to some 2.6e-3 px at its
     // far end, still or moving.
     const CARRIED: f32 = 4e-3;
     let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/gesture-oracle.json")).unwrap();
