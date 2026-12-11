@@ -95,3 +95,37 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     let front = try #require(try mesh("front-hair").springs).map { [$0.frequencyScale, $0.dampingRatioScale] }
     #expect(front == Array(repeating: [1, 1], count: 3))
 }
+
+/// Each layer of hair bound to its strands as the reference player binds it, to the bit (`rust/fixtures/hair-oracle.json`,
+/// written by `rust/scripts/hair-oracle.ts` from layerBinding.ts `buildAnime25DLayerBinding`): its vertices, each vertex's
+/// weight on each strand and how far along them it lies (`bindHair`); a front lock's hold at her hairline
+/// (`sampleAnime25DHairlinePinWeights`, as layerGpuAssembly binds it: on a front lock only); and how far each vertex may be
+/// moved back into shape (`bindHairSurface`'s `mobility`). Its layers: a side lock, a lock of two strands, back hair of
+/// five, and three whose far hair lies past every strand's reach.
+@Test func hairIsBoundToItsStrandsToTheBitAsTheWebBindsIt() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    let oracle = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: repository.appending(path: "rust/fixtures/hair-oracle.json")))
+    let profile = try JSONDecoder().decode(RigShellProfile.self, from: JSONEncoder().encode(oracle["shellProfile"]))
+    guard case .array(let cases) = oracle["layers"] else { Issue.record("no layers"); return }
+    #expect(cases.count == 6)
+    func bits(_ v: JSONValue) -> [UInt32]? {
+        guard case .array(let a) = v else { return nil }
+        return a.map { $0.finiteNumber.map { Float($0).bitPattern } ?? UInt32.max }
+    }
+    func own(_ v: [Float]?) -> [UInt32]? { v?.map(\.bitPattern) }
+    for c in cases {
+        let layer = c["layer"], name = layer["name"].string ?? "?"
+        let input: JSONValue = .object(["source": layer, "canvasWidth": .number(300), "face": oracle["face"], "layerZ": .number(0)])
+        let mesh = try RigLayerMesh(try JSONDecoder().decode(RigLayerMesh.Input.self, from: JSONEncoder().encode(input)))
+        #expect(own(mesh.rest.flatMap { [$0.x, $0.y] }) == bits(c["rest"]), "\(name): its vertices")
+        #expect(own(mesh.strandWeights) == bits(c["weights"]), "\(name): weights")
+        #expect(own(mesh.alongStrand) == bits(c["along"]), "\(name): along")
+        let source = try JSONDecoder().decode(RigLayerMesh.Source.self, from: JSONEncoder().encode(layer))
+        let pins = source.role == "front-hair"
+            ? RigShell.pinWeights(rest: mesh.rest, strands: source.strands.map { .init(x: $0.x, rootY: $0.rootY) }, width: source.w, height: source.h, rows: mesh.rows, profile: profile)
+            : nil
+        #expect(own(pins) == bits(c["pins"]), "\(name): pins")
+        let surface = try RigHairSurface(rest: mesh.rest, indices: mesh.indices, along: try #require(mesh.alongStrand), pins: pins)
+        #expect(own(surface.mobility) == bits(c["mobility"]), "\(name): mobility")
+    }
+}
