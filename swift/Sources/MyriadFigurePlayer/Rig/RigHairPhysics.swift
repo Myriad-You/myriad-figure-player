@@ -25,7 +25,8 @@ public enum RigHairPhysics {
         /// hairPhysics.ts:47 (9619330da): the lock's length over the face's height; how far it hangs back from a tilt.
         /// Absent in a spring stored before it, which reads its equal `amplitudeScale`.
         public var lengthRatio: Double?
-        /// hairPhysics.ts:48: the lock's own share of frequency and damping ratio; front hair only.
+        /// hairPhysics.ts:48: the lock's own share of frequency and damping ratio: a lock of front hair's, or one of a pair of
+        /// twin tails'.
         public var frequencyScale, dampingRatioScale: Double?
         public init(strand: Strand, dynamics: Dynamics, phase: Double, character: Character? = nil) throws {
             rootX = strand.x; rootY = strand.rootY
@@ -72,6 +73,20 @@ public enum RigHairPhysics {
         let detune = lockNumber(name).map { 1 + 0.12 * (2 * ($0 * 0.6180339887).truncatingRemainder(dividingBy: 1) - 1) } ?? 1
         let tuft = y + h < faceTop + (faceBottom - faceTop) * 0.1
         return .init(frequencyScale: detune * (tuft ? 1.5 : 1),dampingRatioScale: tuft ? 0.8 : 1)
+    }
+    /// rearStrandCharacters (hairPhysics.ts): a pair of twin tails swings from its ties, not from the scalp: looser, and they
+    /// swing past and back once before they settle (TIED_FREQUENCY 0.85, TIED_DAMPING 0.4). A twin tail is rooted beside the
+    /// face, below 0.3 of its height and above its chin (TIED_ROOT_DROP), with one on the other side rooted within 0.25 of
+    /// the face's height of it (TIED_PAIR_SPREAD). Hair spreading out below the chin, or a braid on one side, is not. Each
+    /// strand of rear hair's character apart from its length; nil for hair falling from the crown.
+    public static func rearStrandCharacters(_ strands: [Strand], faceLeft: Double, faceRight: Double, faceTop: Double, faceBottom: Double) -> [Character?] {
+        let height = faceBottom - faceTop
+        func tied(_ s: Strand) -> Bool { (s.x < faceLeft || s.x > faceRight) && s.rootY > faceTop + height * 0.3 && s.rootY < faceBottom }
+        let left = strands.filter { tied($0) && $0.x < faceLeft }, right = strands.filter { tied($0) && $0.x > faceRight }
+        return strands.map { s in
+            let paired = (s.x < faceLeft ? right : left).contains { abs($0.rootY - s.rootY) <= height * 0.25 }
+            return tied(s) && paired ? Character(frequencyScale: 0.85,dampingRatioScale: 0.4) : nil
+        }
     }
     /// `/^front-hair-(\d+)$/` then `Number(...)`.
     private static func lockNumber(_ name: String?) -> Double? {
