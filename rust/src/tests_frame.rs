@@ -303,7 +303,8 @@ fn drawn_gesture_arms_rise_and_go_down_as_the_typescript_player_moves_them() {
     // repainted (`collar::plain`) before each arm finds its anchor in its own pixels; the TypeScript player keeps the
     // repainted pixels with her top's layer alone, so each arm's anchor there is the original's, some 0.04 px off ours.
     // As her top is squashed under the anchor (her turn and lean), that shifts each arm whole by up to some 2.6e-3 px,
-    // still or moving. (Her vertices' own f32 steps account for no more than some 3e-4 px of it.)
+    // still or moving. (Her vertices' own f32 steps account for no more than some 3e-4 px of it.) A deviation to mend,
+    // each layer reading its own pixels as the TypeScript player does; then `CARRIED` tightens.
     const CARRIED: f32 = 4e-3;
     let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/gesture-oracle.json")).unwrap();
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
