@@ -125,7 +125,31 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
             ? RigShell.pinWeights(rest: mesh.rest, strands: source.strands.map { .init(x: $0.x, rootY: $0.rootY) }, width: source.w, height: source.h, rows: mesh.rows, profile: profile)
             : nil
         #expect(own(pins) == bits(c["pins"]), "\(name): pins")
+        // (A front lock is held: the oracle's pin is on.)
+        #expect((pins != nil) == (source.role == "front-hair"), "\(name): held only as a front lock")
         let surface = try RigHairSurface(rest: mesh.rest, indices: mesh.indices, along: try #require(mesh.alongStrand), pins: pins)
         #expect(own(surface.mobility) == bits(c["mobility"]), "\(name): mobility")
+    }
+    // And as her scene binds them, from a playback holding the oracle's layers over the oracle's face (the test
+    // playback's, 300 wide), its shell the oracle's: its pin's mode named as the oracle's falls back to it, the torso the
+    // test playback's (a scene's playback must name both).
+    guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: try playback(cases.map { $0["layer"] })),
+          case .object(var shell) = oracle["shellProfile"], case .object(var hair) = shell["hair"], case .object(var pin) = hair["hairlinePin"] else {
+        Issue.record("no playback"); return
+    }
+    let made = JSONValue.object(document)
+    #expect(made["anchors"]["face"] == oracle["face"] && made["pixelCanvas"]["width"] == .number(300))
+    pin["mode"] = .string("strand-roots"); hair["hairlinePin"] = .object(pin); shell["hair"] = .object(hair)
+    shell["torso"] = made["shellProfile"]["torso"]; document["shellProfile"] = .object(shell)
+    let asset = try RigPreviewAsset(playbackData: try JSONEncoder().encode(JSONValue.object(document)), atlasData: png(width: 64, height: 64))
+    let bindings = try asset.prepareSceneBindings()
+    for c in cases {
+        let name = c["layer"]["name"].string ?? "?"
+        let at = try #require(bindings.geometry.layers.firstIndex { $0.entry.source.name == name }, "\(name) is bound")
+        let hair = try #require(bindings.layers[at].hair, "\(name) swings")
+        #expect(own(hair.mesh.rest.flatMap { [$0.x, $0.y] }) == bits(c["rest"]), "\(name): her vertices")
+        #expect(own(hair.mesh.strandWeights) == bits(c["weights"]) && own(hair.mesh.alongStrand) == bits(c["along"]), "\(name): her weights")
+        #expect(own(hair.binding.secondary.input.hairlinePinWeights) == bits(c["pins"]), "\(name): her pins")
+        #expect(own(hair.surface?.mobility) == bits(c["mobility"]), "\(name): her mobility")
     }
 }
