@@ -1268,16 +1268,7 @@ mod fit_tests {
 
 #[cfg(test)]
 mod drawn_tests {
-    use super::{drawn, drawn_runs};
-
-    #[test]
-    fn a_layer_too_faint_to_show_is_not_drawn_but_an_eyes_white() {
-        // Gone, just under what shows, just at it, and (as the web compares) not a number; an eye's white gone; one
-        // without a state of its own.
-        let states = [[0.0, 0.0, 0.0, 0.0], [0.0039, 0.0, 0.0, 0.0], [0.004, 0.0, 0.0, 0.0], [f32::NAN, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0]];
-        let retained = [false, false, false, false, true];
-        assert_eq!(drawn(&states, &retained, 6), [false, false, true, true, true, true]);
-    }
+    use super::drawn_runs;
 
     #[test]
     fn what_is_drawn_at_once_runs_over_the_layers_not_drawn() {

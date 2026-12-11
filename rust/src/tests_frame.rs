@@ -266,9 +266,9 @@ fn match_the_typescript_player(mut core: FigureCore) {
             assert_eq!(seen["name"].as_str(), Some(layer.name.as_str()));
             let opacity = seen["opacity"].as_f64().unwrap() as f32;
             let ours = drawn.iter().find(|&&(l, _)| l == i).map_or(0.0, |&(_, o)| o);
-            let opacity = shown(opacity, &layer.name);
-            worst_opacity = worst_opacity.max((ours - opacity).abs());
-            assert!((ours - opacity).abs() < 1e-4, "frame {index} {}: opacity {ours} for {opacity}", layer.name);
+            let expected = shown(opacity, &layer.name);
+            worst_opacity = worst_opacity.max((ours - expected).abs());
+            assert!((ours - expected).abs() < 1e-4, "frame {index} {}: opacity {ours} for {opacity}", layer.name);
             // A layer not drawn is not placed anew by the TypeScript stage: where it stands does not show.
             if opacity == 0.0 {
                 continue;
@@ -343,8 +343,7 @@ fn drawn_gesture_arms_rise_and_go_down_as_the_typescript_player_moves_them() {
             let i = core.layout().layers.iter().position(|l| l.name == name).unwrap();
             let opacity = seen["opacity"].as_f64().unwrap() as f32;
             let ours = drawn.iter().find(|&&(l, _)| l == i).map_or(0.0, |&(_, o)| o);
-            let opacity = shown(opacity, name);
-            assert!((ours - opacity).abs() < 1e-4, "frame {index} {name}: opacity {ours} for {opacity}");
+            assert!((ours - shown(opacity, name)).abs() < 1e-4, "frame {index} {name}: opacity {ours} for {opacity}");
             if opacity == 0.0 {
                 continue;
             }
@@ -497,6 +496,15 @@ fn what_is_seen_behind_her_face_is_drawn_again_before_it_and_faded_from_its_plac
     let crown = &draws[at_face + 1];
     assert_eq!((crown.layer, crown.kind), (layer_named(&rig, "back-hair"), DrawKind::Crown));
     assert!(matches!(crown.clip, Clip::Crown { .. }));
+}
+
+#[test]
+fn a_layer_too_faint_to_show_is_not_drawn_but_an_eyes_white() {
+    // Gone, just under what shows, just at it, and (as the web compares) not a number; an eye's white gone; one without
+    // a state of its own.
+    let states = [[0.0, 0.0, 0.0, 0.0], [0.0039, 0.0, 0.0, 0.0], [0.004, 0.0, 0.0, 0.0], [f32::NAN, 0.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0]];
+    let retained = [false, false, false, false, true];
+    assert_eq!(crate::frame::drawn(&states, &retained, 6), [false, false, true, true, true, true]);
 }
 
 #[test]
