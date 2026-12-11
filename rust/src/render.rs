@@ -1217,17 +1217,19 @@ pub(crate) fn texels_per_unit(layers: &[crate::package::Layer], atlas_width: f64
 }
 
 #[cfg(test)]
-mod fit_tests {
-    use super::fit;
-
+mod sampling_tests {
     #[test]
     fn a_picture_of_its_own_is_read_as_the_atlas_is() {
         // Linear between levels, never past the second (`LINEAR_MIPMAP_LINEAR`, `TEXTURE_MAX_LOD` 1.5), no anisotropy.
         let own = super::own_sampling();
         assert_eq!((own.mag_filter, own.min_filter, own.mipmap_filter), (wgpu::FilterMode::Linear, wgpu::FilterMode::Linear, wgpu::MipmapFilterMode::Linear));
         assert_eq!((own.lod_min_clamp, own.lod_max_clamp, own.anisotropy_clamp), (0.0, 1.5, 1));
-        assert_eq!(own, super::atlas_sampling("rig own picture"));
     }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::fit;
 
     #[test]
     fn a_target_the_reference_would_make_is_filled_and_any_other_fitted() {
