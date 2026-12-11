@@ -788,11 +788,10 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     let both = Arm3D.Arms.laidBelow(wideAtlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)], cuts: [(layer: 1, pixels: piece), (layer: 0, pixels: wide)])
     let unmoved: [SIMD4<Double>] = [SIMD4(0, 0, 10, 1), SIMD4(10, 0, 10, 1)]
     #expect(both.0.height == 1 && both.1 == unmoved)
-    // Laid in her inventory's order (`part:<n>:`), as the Rust port's split lays them, not her layers': a piece of a
-    // later layer the inventory names first goes first; one not a piece last, as it came.
-    let names = ["top", "part:1:pendant", "hair", "part:0:earring", "other"]
-    let order = Arm3D.Arms.inInventoryOrder([(layer: 1, pixels: piece), (layer: 4, pixels: next), (layer: 3, pixels: next)], names: names)
-    #expect(order.map(\.layer) == [3, 1, 4])
+    // A piece of no layer of hers (cut from a duplicate she does not draw) takes its place all the same, as the Rust
+    // port's split lays it before dropping it: the next one on the shelf after it (17 + 1 + 8 > 20), at (8, 18), not at (8, 9).
+    let (_, after) = Arm3D.Arms.laidBelow(wideAtlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)], cuts: [(layer: nil, pixels: piece), (layer: 1, pixels: piece)])
+    #expect(after[1] == SIMD4<Double>(kept(8, 20), kept(18, 28), kept(1, 20), kept(1, 28)) && after[0] == SIMD4<Double>(0, 0, 10, 1))
     // A layer's region read as TS reads it from her atlas (`atlas.y × atlas.height`: 1/6 × 3 is 0.5, to the bit, its
     // first row 1), not taken to the taller atlas's 0–1 and back (1/6 × 3/24 × 24 is a last bit short of 0.5, row 0).
     let tall = Arm3D.AtlasPixels(pixels: (0..<60).flatMap { i -> [UInt8] in let v = UInt8(i / 20 * 10 + 10); return [v, v, v, 255] }, width: 20, height: 3)
@@ -1215,4 +1214,33 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
                               canvas: herCanvas, ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
     let side = try #require(Arm3D.Side.bind(figure, "L"))
     #expect(side.cloths.map { layers[$0.host].source.name } == ["cape"])
+}
+
+/// The pieces her artwork lays below her atlas for her modelled arms (`RigArtworkPlan.laidCuts`): every piece cut, in her
+/// inventory's order, one cut from a layer suppressed as a duplicate too (as the Rust port's split lays them before its
+/// accessories' sort drops that one), though only the other is drawn.
+@Test func everyPieceCutIsLaidInHerInventorysOrderADuplicatesToo() throws {
+    // A choker 80 × 40 (as `rust/fixtures/bake-figure`'s): its band, a string, a gem hanging below; twice, the second
+    // the same (a duplicate), the inventory naming its gem first.
+    var art = [UInt8](repeating: 0, count: 80 * 40 * 4)
+    for y in 0..<40 {
+        for x in 0..<80 {
+            let c: [UInt8]? = y < 6 ? [30, 30, 40, 255] : (x == 40 && y < 12) ? [220, 200, 80, 255] : ((34..<47).contains(x) && (12..<30).contains(y)) ? [200, 30, 60, 255] : nil
+            if let c { art.replaceSubrange((y * 80 + x) * 4..<(y * 80 + x) * 4 + 4, with: c) }
+        }
+    }
+    let choker = RigContactRaster(width: 80, height: 40, pixels: art)
+    let layers = try ["neckwear", "neckwear-again"].enumerated().map { i, name in
+        RigAccessoryArtwork.Layer(id: i, source: try armSource(name, role: "neckwear", side: nil, at: (370, 640, 100, 100), region: SIMD4(0, 0, 1, 1)))
+    }
+    let gem = { (layer: String) in
+        RigPlaybackDocument.Part(name: "gem", layer: layer, separate: false, box: [412.5, 670, 428.75, 715], anchor: [420, 655], bone: "neck",
+                                 motion: .dangle, material: "metal", stiffness: 0.6, weight: 0.5)
+    }
+    let plan = try RigArtworkPlan(layers: layers, images: [0: choker, 1: choker], neckTop: 0, faceCenterX: 450,
+                                  parts: RigPlaybackDocument.PartProfile(source: "ai-vision", parts: [gem("neckwear-again"), gem("neckwear")]),
+                                  canvas: RigPlaybackDocument.Size(width: 900, height: 1300))
+    #expect(plan.suppressedIDs == [1])
+    #expect(plan.laidCuts.map(\.name) == ["part:0:gem", "part:1:gem"])
+    #expect(plan.cutPixels.count == 1 && plan.renderSources.contains { $0.source.name == "part:1:gem" } && !plan.renderSources.contains { $0.source.name == "part:0:gem" })
 }

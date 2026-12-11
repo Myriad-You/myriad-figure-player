@@ -121,8 +121,10 @@ extension Arm3D {
             let texture = try texture()
             guard texture.count == width * height * 4 else { return bind(layers, canvas: canvas, atlas: nil) }
             let regions = layers.map { SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h) }
-            let cuts = inInventoryOrder(layers.indices.compactMap { i in artwork.plan.cutPixels[layers[i].id].map { (layer: i, pixels: $0) } },
-                                        names: layers.map(\.source.name))
+            // Every piece cut out, as the Rust port's split lays them (her inventory's order, a duplicate's too), each at
+            // its layer's place if she draws it.
+            let drawn = Dictionary(layers.indices.filter { layers[$0].cut }.map { (layers[$0].source.name, $0) }, uniquingKeysWith: { a, _ in a })
+            let cuts = artwork.plan.laidCuts.map { (layer: drawn[$0.name], pixels: $0.pixels) }
             let (atlas, moved) = laidBelow(AtlasPixels(pixels: [UInt8](texture), width: width, height: height), regions: regions, cuts: cuts)
             for i in layers.indices { layers[i].region = moved[i] }
             return bind(layers, canvas: canvas, atlas: atlas, readRows: height)
@@ -134,21 +136,13 @@ extension Arm3D {
             SIMD4(a[0] * Double(width), a[1] * Double(height), a[2] * Double(width), a[3] * Double(height))
         }
 
-        /// `cuts` (by place in `names`, her layers' names) in the order the Rust port's split lays them: its inventory's,
-        /// as each piece's name says (`part:<n>:`, `RigPartSplit.cutIndex`), not her layers'.
-        static func inInventoryOrder(_ cuts: [(layer: Int, pixels: RigContactRaster)], names: [String]) -> [(layer: Int, pixels: RigContactRaster)] {
-            cuts.enumerated().sorted { a, b in
-                let (i, j) = (RigPartSplit.cutIndex(names[a.element.layer]) ?? Int.max, RigPartSplit.cutIndex(names[b.element.layer]) ?? Int.max)
-                return i != j ? i < j : a.offset < b.offset
-            }.map(\.element)
-        }
-
         /// `PAD` (split.rs): transparent pixels about each piece laid below the atlas.
         static let piecePad = 8
 
         /// `atlas` with each cut piece's own pixels (straight; premultiplied here as the renderer premultiplies them) laid
-        /// below it, and each layer's region (`regions`, by place, 0–1 of `atlas`) where its pixels now are, in the pixels
-        /// of the atlas returned. A layer's own pixels have not moved: its region is `inPixels` of `atlas`, as TS reads it,
+        /// below it, in the order given (her inventory's, as the Rust port's split lays them; a piece of no layer of hers,
+        /// cut from a duplicate she does not draw, takes its place all the same), and each layer's region (`regions`, by
+        /// place, 0–1 of `atlas`) where its pixels now are, in the pixels of the atlas returned. A layer's own pixels have not moved: its region is `inPixels` of `atlas`, as TS reads it,
         /// never taken to the taller atlas's 0–1 and back, which can miss by a last bit. Should any piece not fit (wider
         /// than the atlas less a pad either side, or not whole), none is laid, as the Rust port's split then leaves her
         /// whole.
@@ -165,10 +159,10 @@ extension Arm3D {
         /// atlas's size, so her pieces are her layers here as they are there, where the Rust port, not splitting, has none.
         /// (Nor are the rows the Rust port reserves below them for a drawn mouth laid, which take its regions to a taller
         /// atlas again.)
-        static func laidBelow(_ atlas: AtlasPixels, regions: [SIMD4<Double>], cuts: [(layer: Int, pixels: RigContactRaster)]) -> (AtlasPixels, [SIMD4<Double>]) {
+        static func laidBelow(_ atlas: AtlasPixels, regions: [SIMD4<Double>], cuts: [(layer: Int?, pixels: RigContactRaster)]) -> (AtlasPixels, [SIMD4<Double>]) {
             let w = atlas.width, h = atlas.height, pad = piecePad
             var out = regions.map { inPixels($0, width: w, height: h) }
-            guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width + 2 * pad <= w && $0.layer < regions.count }) else { return (atlas, out) }
+            guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width + 2 * pad <= w && ($0.layer ?? 0) < regions.count }) else { return (atlas, out) }
             var (x, y, shelf) = (pad, h + pad, 0)
             var places: [(x: Int, y: Int)] = []
             for cut in cuts {
@@ -189,7 +183,7 @@ extension Arm3D {
                     let at = ((place.y + r) * w + place.x) * 4
                     pixels.replaceSubrange(at..<at + row, with: own[r * row..<(r + 1) * row])
                 }
-                out[cut.layer] = SIMD4(kept(place.x, of: w), kept(place.y, of: grown), kept(cut.pixels.width, of: w), kept(cut.pixels.height, of: grown))
+                if let layer = cut.layer { out[layer] = SIMD4(kept(place.x, of: w), kept(place.y, of: grown), kept(cut.pixels.width, of: w), kept(cut.pixels.height, of: grown)) }
             }
             return (AtlasPixels(pixels: pixels, width: w, height: grown), out)
         }
