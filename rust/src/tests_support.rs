@@ -58,7 +58,7 @@ pub(crate) fn driver_from_ts(fields: &Value) -> Driver {
         let field = manifest["numbers"].as_array().unwrap().iter().find(|f| f["name"] == *name).unwrap_or_else(|| panic!("{name}"));
         let key = field.get("poseV1Key").and_then(Value::as_str).unwrap_or(name);
         let key = *Key::ALL.iter().find(|k| format!("{k:?}") == key).unwrap_or_else(|| panic!("{key} is not a key here"));
-        d[key] = value.as_f64().unwrap() as f32;
+        d[key] = value.as_f64().unwrap();
     }
     d
 }

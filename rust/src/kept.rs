@@ -51,7 +51,7 @@ pub(crate) struct Moved {
 impl Moved {
     pub(crate) fn of(d: &Driver, iris: IrisFrame, mouth: Option<MouthShape>, jaw: f64, stickers: Option<&Stickers>) -> Moved {
         // (Without sticker motion, as with none of it: `current?.[key] ?? 0`.)
-        Moved { eye: EYE_KEYS.map(|k| d[k]), iris, mouth: (MOUTH_KEYS.map(|k| d[k]), mouth), jaw, stickers: stickers.copied().unwrap_or_default() }
+        Moved { eye: EYE_KEYS.map(|k| d[k] as f32), iris, mouth: (MOUTH_KEYS.map(|k| d[k] as f32), mouth), jaw, stickers: stickers.copied().unwrap_or_default() }
     }
 
     /// `captureAnime25DDeformationChanges`: what of it is not as in `last`; all of it in her first frame.
@@ -134,7 +134,7 @@ mod tests {
     fn a_layer_hidden_while_it_changed_is_worked_out_once_shown() {
         let moved = |look: f32, jaw: f64| {
             let mut d = Driver::default();
-            d[Key::eyeX] = look;
+            d[Key::eyeX] = look as f64;
             Moved::of(&d, IrisFrame::default(), None, jaw, None)
         };
         let mut kept = Kept::new([(3, EYE)].into_iter());

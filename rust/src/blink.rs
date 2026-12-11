@@ -78,8 +78,8 @@ impl Idle {
         if s >= BLINK * pace + lag.abs() {
             self.active = -1.0;
         }
-        target[Key::eyeOpenL] = target[Key::eyeOpenL].min(open_l as f32);
-        target[Key::eyeOpenR] = target[Key::eyeOpenR].min(open_r as f32);
+        target[Key::eyeOpenL] = target[Key::eyeOpenL].min(open_l);
+        target[Key::eyeOpenR] = target[Key::eyeOpenR].min(open_r);
     }
 
     /// Her clock starting at `t`: the first blink no sooner than 1.6 s on (light mode's blinks).
@@ -135,11 +135,11 @@ pub fn blink_interval(draw: f64, target: &Driver) -> f64 {
 /// How drowsy the eyes look: lids held well down, before any blink (a narrowed, sceptical look
 /// is not drowsy).
 fn drowsiness(target: &Driver) -> f64 {
-    smooth_unit((0.7 - target[Key::eyeOpenL].max(target[Key::eyeOpenR]) as f64) / 0.4)
+    smooth_unit((0.7 - target[Key::eyeOpenL].max(target[Key::eyeOpenR])) / 0.4)
 }
 
 fn staring(target: &Driver) -> f64 {
-    smooth_unit(target[Key::eyeWide] as f64)
+    smooth_unit(target[Key::eyeWide])
 }
 
 fn smooth_unit(value: f64) -> f64 {
@@ -175,7 +175,7 @@ impl GazeBlink {
 
     /// `step`, its chance drawn from `random` as a double (as the TypeScript driving draws it).
     pub fn step_drawing(&mut self, d: &Driver, dt: f64, blinking: bool, random: impl FnOnce() -> f64) -> bool {
-        let finite = |v: f32| if v.is_finite() { v as f64 } else { 0.0 };
+        let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
         let at = [finite(d[Key::angleX]) + 0.5 * finite(d[Key::eyeX]), finite(d[Key::angleY]) + 0.5 * finite(d[Key::eyeY])];
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         self.since_blink = if blinking { Some(0.0) } else { self.since_blink.map(|s| s + dt) };

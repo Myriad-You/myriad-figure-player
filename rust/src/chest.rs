@@ -434,10 +434,10 @@ impl Chest {
     /// moves with it (`step`, then `prepareVisibleFrame`); `weight` of her breath comes through.
     /// Without her `physics` it keeps no volume: the spring still steps (`bodyFrames.ts`).
     pub fn step(&mut self, d: &Driver, t: f64, dt: f64, weight: f64, physics: bool) -> ChestFrame {
-        let (ax, ay, az) = (d[Key::angleX] as f64, d[Key::angleY] as f64, d[Key::angleZ] as f64);
+        let (ax, ay, az) = (d[Key::angleX], d[Key::angleY], d[Key::angleZ]);
         // Where the chest would be with the head and the breath, and the body's push.
         let residual = breath_residual(t) * weight;
-        self.drive = Drive { yaw: ax, pitch: ay, roll: az, body: d[Key::body] as f64, breath: residual };
+        self.drive = Drive { yaw: ax, pitch: ay, roll: az, body: d[Key::body], breath: residual };
         let [target, driven] = self.targets(&self.drive);
         let f = self.face_scale;
         let (p, dy) = (&self.profile, &self.dynamics);
@@ -445,7 +445,7 @@ impl Chest {
             self.spring.step(driven, dt, dy.frequency, dy.damping);
         }
         // What the top already carries it (`topwearMotion`).
-        let (s, c) = (head_roll(az as f32) as f64).sin_cos();
+        let (s, c) = head_roll(az).sin_cos();
         let (rx, ry) = (p.center_x - self.neck[0], p.center_y - self.neck[1]);
         let mut x = p.center_x + (rx * c - ry * s - rx) * 0.16;
         let mut y = p.center_y + (rx * s + ry * c - ry) * 0.16;
@@ -455,10 +455,10 @@ impl Chest {
         let parent = [x - p.center_x, y - p.center_y];
         // How much her chest follows and lags, by the driver's `bust` (`followMix`, `responseMix`;
         // its rest, 2.5, gives their full), and where its motion centres, by `bustY`.
-        let bust = ((d[Key::bust] as f64 / 2.5) * 2.0).clamp(0.0, 1.6);
+        let bust = ((d[Key::bust] / 2.5) * 2.0).clamp(0.0, 1.6);
         let follow = (dy.follow * bust).clamp(0.0, 0.58);
         let response = (dy.response * bust).clamp(0.0, 0.94);
-        let center_y = p.center_y + (d[Key::bustY] as f64 - 1.0) * 70.0 * f;
+        let center_y = p.center_y + (d[Key::bustY] - 1.0) * 70.0 * f;
         let lag = [self.spring.offset[0] * response * dy.inertia, self.spring.offset[1] * response * dy.inertia];
         let stretch_limit = 0.06;
         let stretch = if p.radius_y > 0.0 && lag[1].is_finite() { stretch_limit * (0.45 * lag[1] / p.radius_y / stretch_limit).tanh() } else { 0.0 };

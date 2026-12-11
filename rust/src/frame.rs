@@ -604,12 +604,12 @@ impl FigureCore {
     /// A number as last set, by its `docs/driver.json` name: where she is going (its rest until set). `None` for a
     /// name it has none for.
     pub fn get(&self, name: &str) -> Option<f32> {
-        key_named(name).map(|k| self.player.get()[k])
+        key_named(name).map(|k| self.player.get()[k] as f32)
     }
 
     /// A number as she has followed it so far (before her head and body's weight), by its name.
     pub fn current(&self, name: &str) -> Option<f32> {
-        key_named(name).map(|k| self.player.current()[k])
+        key_named(name).map(|k| self.player.current()[k] as f32)
     }
 
     /// Sets a driver number by its `docs/driver.json` name, clamped to its range. False for a name it has none for.

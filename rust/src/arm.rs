@@ -705,7 +705,7 @@ impl Arms {
     pub(crate) fn choreograph(&mut self, d: &Driver, dt: f64, physics: bool) -> [bool; 2] {
         let elbow = |outward: f64| self.sides.iter().any(|s| s.arm.outward == outward && s.arm.elbow.is_some());
         let elbows = [elbow(1.0), elbow(-1.0)];
-        self.choreography.step(d[Key::armY] as f64, d[Key::armPos] as f64, d[Key::angleX] as f64, elbows, dt, physics);
+        self.choreography.step(d[Key::armY], d[Key::armPos], d[Key::angleX], elbows, dt, physics);
         elbows
     }
 
@@ -717,10 +717,10 @@ impl Arms {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn step_bust(&mut self, d: &Driver, authority: &Driver, shoulder: impl Fn(usize) -> [f64; 2], roll: f64, shrug: f64, dt: f64, physics: bool) {
         let elbows = self.choreograph(d, dt, physics);
-        let share = |k: Key| (authority[k] as f64).clamp(0.0, 1.0);
+        let share = |k: Key| authority[k].clamp(0.0, 1.0);
         let intents = [0, 1].map(|side| {
             let (raise, swing) = [(Key::armRaiseL, Key::armSwingL), (Key::armRaiseR, Key::armSwingR)][side];
-            directed(self.choreography.sides[side], d[Key::armPos] as f64, d[raise] as f64, d[swing] as f64, share(raise), share(swing), elbows[side])
+            directed(self.choreography.sides[side], d[Key::armPos], d[raise], d[swing], share(raise), share(swing), elbows[side])
         });
         self.shrug = shrug;
         self.pendulum(intents, |i, _| shoulder(i), roll, dt, physics);

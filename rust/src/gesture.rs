@@ -22,7 +22,7 @@ const DRIVERS: [[Key; 4]; 2] = [
     [Key::handWaveR, Key::handPointR, Key::handChestR, Key::handChinR],
 ];
 /// `RAISED_AT`: a gesture's driver past this raises it; the strongest one on a side wins.
-const RAISED_AT: f32 = 0.5;
+const RAISED_AT: f64 = 0.5;
 /// `ARM_VARIANT_RISE_SECONDS`, `RISE_SHARE`.
 pub(crate) const RISE_SECONDS: f64 = 0.3;
 const RISE_SHARE: f64 = 0.35;

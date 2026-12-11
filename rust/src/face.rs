@@ -434,7 +434,7 @@ pub(crate) fn is_iris_highlight(layer: &Layer) -> bool {
 /// way to a maniac face, which keeps her own eyes, so they take hers only as far as it lets them.
 pub(crate) fn eye_takeover(d: &Driver) -> f32 {
     let share = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
-    share(d[Key::eyeDizzy]).max(share(d[Key::eyeCry])).max(share(d[Key::eyeSqueeze])).max(share(d[Key::silly]) * (1.0 - smooth(share(d[Key::maniac]))))
+    share(d[Key::eyeDizzy] as f32).max(share(d[Key::eyeCry] as f32)).max(share(d[Key::eyeSqueeze] as f32)).max(share(d[Key::silly] as f32) * (1.0 - smooth(share(d[Key::maniac] as f32))))
 }
 
 /// By this share of a drawn eye's coming her own eye is shut; the drawn one comes in over the
@@ -510,8 +510,8 @@ impl Correction {
             .iter()
             .map(|&(key, at)| {
                 let value = match key {
-                    Key::eyeOpenL | Key::eyeOpenR => 1.0 - d[key] as f64,
-                    _ => d[key] as f64,
+                    Key::eyeOpenL | Key::eyeOpenR => 1.0 - d[key],
+                    _ => d[key],
                 };
                 crate::shell::smooth(value / at)
             })
@@ -537,13 +537,14 @@ const FACE_ROLES: [&str; 13] = [
 ];
 
 /// `RigHairPhysics.frontParallax`: a bang reaching well below the face stands off it fully only
-/// from about halfway down.
+/// from about halfway down. Worked out in double and kept in single, as `frontHairUpperParallaxScale`.
 fn front_parallax(y: f32, layer: &Layer, face_top: f32, face_bottom: f32) -> f32 {
-    let progress = ((y - layer.y) / layer.h.max(1.0)).clamp(0.0, 1.0);
-    let release = smooth((progress - 0.45) / (0.75 - 0.45));
-    let scale = 0.2 + 0.8 * release;
-    let tail = (layer.y + layer.h - face_bottom).max(0.0) / (face_bottom - face_top).max(1.0);
-    1.0 - smooth((tail - 0.2) / (0.45 - 0.2)) * (1.0 - scale)
+    let (y, top, h, face_top, face_bottom) = (y as f64, layer.y as f64, layer.h as f64, face_top as f64, face_bottom as f64);
+    let progress = ((y - top) / h.max(1.0)).clamp(0.0, 1.0);
+    let release = shell::smooth((progress - 0.45) / (0.75 - 0.45));
+    let scale = 0.2 + (1.0 - 0.2) * release;
+    let tail = (top + h - face_bottom).max(0.0) / (face_bottom - face_top).max(1.0);
+    (1.0 - shell::smooth((tail - 0.2) / (0.45 - 0.2)) * (1.0 - scale)) as f32
 }
 
 /// The mouth's continuous shape this frame (`RigMouthRuntime` 46–84): a box blended from the
@@ -563,19 +564,19 @@ pub struct MouthShape {
 }
 
 pub fn open_mix(d: &Driver) -> f32 {
-    let ease = d[Key::mouthEase];
-    smooth((d[Key::mouthOpen] - (0.02 + ease * 0.08)) / (0.53 + ease * 0.17)) * (1.0 - smooth(d[Key::mouthSeal]))
+    let ease = d[Key::mouthEase] as f32;
+    smooth((d[Key::mouthOpen] as f32 - (0.02 + ease * 0.08)) / (0.53 + ease * 0.17)) * (1.0 - smooth(d[Key::mouthSeal] as f32))
 }
 
 /// How strongly each drawn mouth is called for (`RigMouthTransition.scores`), in `MOUTHS` order.
 pub(crate) fn mouth_scores(d: &Driver) -> [f32; 6] {
-    scores_under(d, d[Key::maniac])
+    scores_under(d, d[Key::maniac] as f32)
 }
 
 /// The same were her maniac's mouth called for by `maniac`.
 fn scores_under(d: &Driver, maniac: f32) -> [f32; 6] {
-    let presence = smoother((d[Key::mouthOpen].clamp(0.0, 1.0) - 0.035) / (0.14 + d[Key::mouthEase].clamp(0.0, 1.0) * 0.04)) * (1.0 - smoother(d[Key::mouthSeal].clamp(0.0, 1.0)));
-    let unit = |k: Key| d[k].clamp(0.0, 1.0);
+    let presence = smoother(((d[Key::mouthOpen] as f32).clamp(0.0, 1.0) - 0.035) / (0.14 + (d[Key::mouthEase] as f32).clamp(0.0, 1.0) * 0.04)) * (1.0 - smoother((d[Key::mouthSeal] as f32).clamp(0.0, 1.0)));
+    let unit = |k: Key| (d[k] as f32).clamp(0.0, 1.0);
     let total = unit(Key::mouthWide) + unit(Key::mouthRound) + unit(Key::mouthNarrow);
     let k = if total > 1.0 { 1.0 / total } else { 1.0 };
     let (w, r, n) = (unit(Key::mouthWide) * k, unit(Key::mouthRound) * k, unit(Key::mouthNarrow) * k);
@@ -597,10 +598,10 @@ pub(crate) fn regular_mouth(d: &Driver) -> usize {
 
 /// How much each shape the open mouth takes: `(open, wide, round, narrow)`, summing to 1.
 pub(crate) fn shape_shares(d: &Driver) -> [f32; 4] {
-    let (w, r, n) = (d[Key::mouthWide].max(0.0), d[Key::mouthRound].max(0.0), d[Key::mouthNarrow].max(0.0));
+    let (w, r, n) = ((d[Key::mouthWide] as f32).max(0.0), (d[Key::mouthRound] as f32).max(0.0), (d[Key::mouthNarrow] as f32).max(0.0));
     let sum = w + r + n;
     let k = if sum > 1.0 { 1.0 / sum } else { 1.0 };
-    let art = 1.0 - smooth(d[Key::mouthSeal]);
+    let art = 1.0 - smooth(d[Key::mouthSeal] as f32);
     let (w, r, n) = (w * k * art, r * k * art, n * k * art);
     [(1.0 - w - r - n).max(0.0), w, r, n]
 }
@@ -611,7 +612,7 @@ impl Figure {
     pub fn mouth(&self, d: &Driver) -> Option<MouthShape> {
         let open_mix = open_mix(d);
         let [o, w, r, n] = shape_shares(d);
-        let maniac = smooth(d[Key::maniac]);
+        let maniac = smooth(d[Key::maniac] as f32);
         let regular = 1.0 - maniac;
         let weights = [(1.0 - open_mix) * regular, open_mix * o * regular, open_mix * w * regular, open_mix * r * regular, open_mix * n * regular, maniac];
         let open_mix = open_mix.max(maniac);
@@ -684,10 +685,10 @@ impl Figure {
 
 /// Her breath, as the head and body bob with it (`RigPrimaryMotion` 9–13), in pixels before the
 /// face scale: `(body, head)`; `weight` of its swing about mid-breath (`breathWeight`).
-pub fn breath(t: f64, weight: f64) -> (f32, f32) {
+pub fn breath(t: f64, weight: f64) -> (f64, f64) {
     let body = 0.5 + crate::chest::breath_residual(t) * weight;
     let head = 0.5 + 0.5 * ((t * std::f64::consts::PI * 2.0) / 3.4 - 0.6).sin() * weight;
-    ((body * 2.0) as f32, (head * 1.6) as f32)
+    (body * 2.0, head * 1.6)
 }
 
 /// How far a crying eye's tears have drifted and run (`RigCryMotion.tears`), in canvas pixels.
@@ -700,10 +701,10 @@ fn tears(t: f64, side: Side, intensity: f32, face_scale: f32) -> [f32; 2] {
 }
 
 /// The head's roll for `angleZ` (`RigBodyPose.headRoll`): 0.15 rad per unit in everyday motion,
-/// curving up to 0.42 rad (about 24°) only for a directed tilt.
-pub fn head_roll(angle_z: f32) -> f32 {
+/// curving up to 0.42 rad (about 24°) only for a directed tilt; in double, as `headRollRadians`.
+pub fn head_roll(angle_z: f64) -> f64 {
     let amount = angle_z.abs();
-    let past = ((amount.min(1.0) - 0.45) / 0.55).max(0.0);
+    let past = ((amount.min(1.0) - 0.45) / (1.0 - 0.45)).max(0.0);
     angle_z.signum() * (amount * 0.15 + past * past * (0.42 - 0.15))
 }
 
@@ -721,18 +722,30 @@ pub fn angle_z_for_roll(radians: f32) -> f32 {
 
 /// Where a point `depth` in front of the face plane goes as her head moves, before the body's
 /// roll and breath (`RigHeadWorldPose.project`): rolled about the neck, carried flat with the
-/// head and lifted by its breath.
-pub fn head_point(playback: &Playback, d: &Driver, (t, weight): (f64, f64), p: [f32; 2], depth: f32, head_offset: f32) -> [f32; 2] {
+/// head, lifted by its breath and carried across with her neck's foot (`neck_offset`). Through
+/// the head's transform as the GPU keeps it, in single (`writeHeadWorldTransform`), worked in
+/// double (`headWorldPoint`).
+pub fn head_point(playback: &Playback, d: &Driver, (t, weight): (f64, f64), p: [f32; 2], depth: f64, head_offset: f32, neck_offset: f64) -> [f64; 2] {
     let a = &playback.anchors;
-    let f = a.face_scale;
-    let neck = [a.neck_pivot.x, a.neck_pivot.y];
+    let f = a.face_scale as f64;
+    let [nx, ny] = [a.neck_pivot.x as f64, a.neck_pivot.y as f64];
     let (ax, ay) = (d[Key::angleX], d[Key::angleY]);
-    let face_cy = a.face.center().1;
-    let p = rotate(p, neck, head_roll(d[Key::angleZ]));
-    [
-        p[0] + f * (ax * (14.0 + 40.0 * depth) + ax * (neck[1] - p[1]) * 0.028),
-        p[1] + f * (-ay * (9.0 + 30.0 * depth) - ay * depth * (p[1] - face_cy) * 0.05) - breath(t, weight).1 * f + head_offset * f,
-    ]
+    let (sine, cosine) = head_roll(d[Key::angleZ]).sin_cos();
+    let (mut m0, mut m1, mut m3, mut m4) = (1.0 + (cosine - 1.0), sine, -sine, 1.0 + (cosine - 1.0));
+    let (mut tx, mut ty) = (nx - cosine * nx + sine * ny, ny - sine * nx - cosine * ny);
+    let shear = f * ax * 0.028;
+    m0 -= shear * m1;
+    m3 -= shear * m4;
+    tx += f * ax * (14.0 + 40.0 * depth + ny * 0.028) - shear * ty;
+    let scale = 1.0 - f * ay * depth * 0.05;
+    m1 *= scale;
+    m4 *= scale;
+    ty = ty * scale + f * (-ay * (9.0 + 30.0 * depth) + ay * depth * a.face.center().1 as f64 * 0.05);
+    ty += (head_offset * a.face_scale) as f64 - breath(t, weight).1 * f;
+    let [m0, m1, m3, m4, ty] = [m0, m1, m3, m4, ty].map(|v| v as f32 as f64);
+    let tx = (tx as f32 as f64 + neck_offset) as f32 as f64;
+    let [x, y] = [p[0] as f64, p[1] as f64];
+    [m0 * x + m3 * y + tx, m1 * x + m4 * y + ty]
 }
 
 fn rotate(p: [f32; 2], about: [f32; 2], angle: f32) -> [f32; 2] {
@@ -762,7 +775,7 @@ pub struct FaceFrame<'a> {
     /// The head ball, turned for this frame.
     pub turn: &'a HeadTurn,
     /// How far the ball has come in since she appeared, 0 to 1.
-    pub activation: f32,
+    pub activation: f64,
     /// How her sticker faces' drawings move. None, as the basic driving has it
     /// (`stickerFaceMotion` null): each is drawn as it is.
     pub stickers: Option<&'a Stickers>,
@@ -846,10 +859,15 @@ impl Figure {
     }
 
     /// Writes every vertex's position for `frame` into `out`, from `mesh.rest`; with `only`, just
-    /// those layers', the rest left as drawn.
-    pub fn deform(&self, playback: &Playback, mesh: &Mesh, frame: &FaceFrame, only: Option<&[usize]>, out: &mut Vec<[f32; 2]>) {
+    /// those layers', the rest left as drawn. With `exact`, her head's vertices also as worked out
+    /// in double, before `out` rounds them (`deformLayerVertices`' point before `Math.fround`).
+    pub fn deform(&self, playback: &Playback, mesh: &Mesh, frame: &FaceFrame, only: Option<&[usize]>, out: &mut Vec<[f32; 2]>, mut exact: Option<&mut Vec<[f64; 2]>>) {
         out.clear();
         out.extend_from_slice(&mesh.rest);
+        if let Some(exact) = exact.as_deref_mut() {
+            exact.clear();
+            exact.extend(mesh.rest.iter().map(|p| p.map(f64::from)));
+        }
         let c = self.ctx(playback, frame);
         let (a, d, f, turn) = (c.a, c.d, c.f, c.turn);
         let (jaw_drop, face_h) = (c.jaw_drop, c.face_h);
@@ -863,6 +881,7 @@ impl Figure {
                 continue;
             }
             let rest = &mesh.rest[range.clone()];
+            let start = range.start;
             let points = &mut out[range];
             // One carried whole that moves in its own place besides: what it was last worked out with.
             let kept = frame.kept.and_then(|k| k.of(layer));
@@ -878,14 +897,14 @@ impl Figure {
                     let open = eye_open(d, side);
                     // A keyed head's iris looks within its turned white, one carried whole as it was when last worked out.
                     let (amount, nod) = kept.map_or((turn.amount, turn.nod_amount), |k| k.turned);
-                    let look = part.gaze.as_ref().and_then(|g| g.shift(amount, nod, [d[Key::eyeX], d[Key::eyeY]], f));
+                    let look = part.gaze.as_ref().and_then(|g| g.shift(amount, nod, [d[Key::eyeX] as f32, d[Key::eyeY] as f32], f));
                     for p in points.iter_mut() {
                         *p = eye_point(part, eye, d, open, f, &frame.iris, look, *p);
                     }
                 }
                 Kind::Mouth { speaking, close, maniac } => {
                     let Some(shape) = frame.mouth else { continue };
-                    let scale = d[Key::mouthScale];
+                    let scale = d[Key::mouthScale] as f32;
                     let center = a.mouth.map_or(part.rect.center(), |m| m.center());
                     let width = a.mouth.map_or(part.rect.w, |m| m.x1 - m.x0);
                     let pulse = frame.stickers.map_or(0.0, |m| m.maniac_upper_mouth_pulse);
@@ -897,8 +916,8 @@ impl Figure {
                         p[1] += jaw_drop * (0.08 + 0.72 * smooth((jaw_y - 0.18) / 0.82));
                         if maniac {
                             let q = (p[0] - center.0).abs() / (width / 2.0 + 4.0);
-                            p[1] -= d[Key::mouthForm] * 0.28 * 6.0 * f * (q.powf(1.5) - 0.35);
-                            p[1] += d[Key::mouthCY] * 14.0 * f;
+                            p[1] -= d[Key::mouthForm] as f32 * 0.28 * 6.0 * f * (q.powf(1.5) - 0.35);
+                            p[1] += d[Key::mouthCY] as f32 * 14.0 * f;
                             // Its upper lip lifts with each laugh.
                             if pulse != 0.0 {
                                 let ly = ((r[1] - part.rect.y) / part.rect.h.max(1.0)).clamp(0.0, 1.0);
@@ -907,21 +926,21 @@ impl Figure {
                                 let weight = 1.0 - smooth((ly - 0.16) / 0.31);
                                 *p = [p[0] + (to[0] - p[0]) * weight, p[1] + (to[1] - p[1]) * weight];
                             }
-                            *p = rotate(*p, [center.0, center.1], d[Key::mouthCAng] * 0.24);
+                            *p = rotate(*p, [center.0, center.1], d[Key::mouthCAng] as f32 * 0.24);
                         } else if speaking || close {
                             let lx = ((r[0] - part.rect.center().0) / (part.rect.w / 2.0).max(1.0)).clamp(-1.0, 1.0);
                             let art = 1.0 - shape.open_mix * (0.2 + shape.round * 0.45 + shape.narrow * 0.1);
-                            p[1] -= d[Key::mouthForm] * shape.width * scale * 0.28 * art * (lx.abs().powf(1.5) - 0.4);
+                            p[1] -= d[Key::mouthForm] as f32 * shape.width * scale * 0.28 * art * (lx.abs().powf(1.5) - 0.4);
                         }
                         // Only the shut mouth is placed and turned; the open ones follow her voice.
                         if close {
-                            p[1] += d[Key::mouthCY] * 14.0 * f;
-                            *p = rotate(*p, [center.0, center.1], d[Key::mouthCAng] * 0.35);
+                            p[1] += d[Key::mouthCY] as f32 * 14.0 * f;
+                            *p = rotate(*p, [center.0, center.1], d[Key::mouthCAng] as f32 * 0.35);
                         }
                     }
                 }
                 Kind::MouthCry => {
-                    let scale = d[Key::mouthScale];
+                    let scale = d[Key::mouthScale] as f32;
                     let center = a.mouth.map_or(part.rect.center(), |m| m.center());
                     let half = a.mouth.map_or(part.rect.w, |m| m.x1 - m.x0) / 2.0 + 4.0;
                     let sob = (frame.t * 2.55 + 0.35).sin() as f32;
@@ -930,8 +949,8 @@ impl Figure {
                         let jaw_y = (r[1] - part.rect.y) / part.rect.h.max(1.0);
                         p[1] += jaw_drop * (0.08 + 0.72 * smooth((jaw_y - 0.18) / 0.82));
                         let lx = (r[0] - center.0).abs() / half;
-                        p[1] += d[Key::mouthCY] * 14.0 * f;
-                        p[1] += smooth(d[Key::eyeCry]) * sob * 0.42 * f * (0.45 + 0.55 * (1.0 - lx.min(1.0)));
+                        p[1] += d[Key::mouthCY] as f32 * 14.0 * f;
+                        p[1] += smooth(d[Key::eyeCry] as f32) * sob * 0.42 * f * (0.45 + 0.55 * (1.0 - lx.min(1.0)));
                     }
                 }
                 Kind::MouthSilly => {
@@ -965,7 +984,7 @@ impl Figure {
                     };
                     let scale = if layer > 0.0 && span > 0.0 { (span * fit / layer).clamp(1.0, 2.2) } else { 1.0 };
                     let pivot = if special == Special::Dizzy { [eye.icx, eye.icy] } else { [r.center().0, r.center().1] };
-                    let tears = if special == Special::Cry { tears(frame.t, side, d[Key::eyeCry], f) } else { [0.0; 2] };
+                    let tears = if special == Special::Cry { tears(frame.t, side, d[Key::eyeCry] as f32, f) } else { [0.0; 2] };
                     for (p, rest) in points.iter_mut().zip(rest) {
                         if scale != 1.0 {
                             *p = [pivot[0] + (p[0] - pivot[0]) * scale, pivot[1] + (p[1] - pivot[1]) * scale];
@@ -1005,9 +1024,9 @@ impl Figure {
                                 Styled::Heart(side) => {
                                     // Where her iris would be looking, shut as her eye shuts, and beating.
                                     let Some(e) = a.eye(side) else { continue };
-                                    let open = d[if side == Side::Left { Key::eyeOpenL } else { Key::eyeOpenR }];
-                                    let q = around(*p, [e.icx, e.icy], d[Key::irisScale]);
-                                    let q = [q[0] + d[Key::eyeX] * 11.0 * f, q[1] + d[Key::eyeY] * 6.0 * f];
+                                    let open = d[if side == Side::Left { Key::eyeOpenL } else { Key::eyeOpenR }] as f32;
+                                    let q = around(*p, [e.icx, e.icy], d[Key::irisScale] as f32);
+                                    let q = [q[0] + d[Key::eyeX] as f32 * 11.0 * f, q[1] + d[Key::eyeY] as f32 * 6.0 * f];
                                     let q = [q[0], e.close_y + (q[1] - e.close_y) * (1.0 - 0.8 * smooth((0.32 - open) / 0.32))];
                                     around(q, center, m.lovestruck_heart_scale)
                                 }
@@ -1040,33 +1059,42 @@ impl Figure {
                 Kind::Neck | Kind::Plain => {}
             }
             // Her head and sleeves give as they are carried, before the rest of her moves them
-            // (`RigLocalDeformation.facial`'s physical displacements).
+            // (`RigLocalDeformation.facial`'s physical displacements), added in double; her head
+            // goes on from there in double.
+            let mut given: Vec<[f64; 2]> = points.iter().map(|p| p.map(f64::from)).collect();
             if let Some(volumes) = volumes {
                 // A layer carried whole gives as its middle does; one that moves in its own place besides, point by point
                 // too, as it did when last worked out (`deformLayerVertices`, then `writeRigidLayerTransform`).
                 let middle = [part.rect.x + part.rect.w / 2.0, part.rect.y + part.rect.h / 2.0];
                 let kept = kept.map_or(0.0, |k| if part.head { k.stretch } else { 0.0 });
-                for (p, r) in points.iter_mut().zip(rest) {
+                for ((p, g), r) in points.iter_mut().zip(&mut given).zip(rest) {
                     if let Some(o) = volumes.displacement(layer, part.head, if part.whole { middle } else { *r }) {
-                        *p = [p[0] + o[0], p[1] + o[1]];
+                        *g = [g[0] + o[0], g[1] + o[1]];
+                        *p = [g[0] as f32, g[1] as f32];
                     }
                     if kept != 0.0 {
                         let o = volumes.on_head(*r, kept);
-                        *p = [p[0] + o[0], p[1] + o[1]];
+                        *g = [g[0] + o[0] as f64, g[1] + o[1] as f64];
+                        *p = [g[0] as f32, g[1] as f32];
                     }
                 }
             }
             if let (Some(kept), Some(body)) = (kept, frame.body) {
-                for (p, r) in points.iter_mut().zip(rest) {
+                for ((p, g), r) in points.iter_mut().zip(&mut given).zip(rest) {
                     *p = body.trail(layer, &kept.trails, *p, *r);
+                    *g = p.map(f64::from);
                 }
             }
             // Then her head, neck and body carry it, vertex by vertex (`deformAnime25DSecondaryPoint`).
             let held = self.held(&c, layer, frame.body.and_then(|b| b.column(layer)));
-            for (v, (p, r)) in points.iter_mut().zip(rest).enumerate() {
+            for (v, ((p, r), g)) in points.iter_mut().zip(rest).zip(&given).enumerate() {
                 let skin = part.chest_skin.as_ref().map_or(1.0, |w| w[v] as f64);
                 let parallax = part.parallax.as_ref().map_or(1.0, |s| s[v]);
-                *p = self.secondary(&c, &held, v, *p, *r, skin, parallax);
+                let (q, worked) = self.secondary(&c, &held, v, *p, *g, *r, skin, parallax);
+                *p = q;
+                if let Some(exact) = exact.as_deref_mut() {
+                    exact[start + v] = worked.unwrap_or(q.map(f64::from));
+                }
             }
         }
         // The opening of her front collar her neck shows through goes as the collar does there
@@ -1094,6 +1122,9 @@ impl Figure {
                 let body = c.torso.as_ref().map_or(0.0, |(t, tb)| torso::offset_x_at(q[0] as f64, t, frame.torso, tb * (1.0 - blend) as f64, c.depth(t, r[1])) as f32);
                 q[0] += body + c.neck_offset * blend;
                 out[i] = q;
+                if let Some(exact) = exact.as_deref_mut() {
+                    exact[i] = q.map(f64::from);
+                }
             }
         }
     }
@@ -1113,7 +1144,7 @@ impl Figure {
         let c = self.ctx(playback, frame);
         // (Point by point, though its host be carried whole: `binding.shaderGlobalTransform = false`, layerAttachment.ts.)
         let held = Held { whole: false, body_key: key, ..self.held(&c, host, column) };
-        self.secondary(&c, &held, vertex, rest, rest, chest.map_or(1.0, f64::from), 1.0)
+        self.secondary(&c, &held, vertex, rest, rest.map(f64::from), rest, chest.map_or(1.0, f64::from), 1.0).0
     }
 
     /// What every layer's deformation this frame reads, worked out once.
@@ -1123,26 +1154,30 @@ impl Figure {
         let face_h = a.face.height().max(1.0);
         let shell = playback.shell_profile.enabled.then_some(&playback.shell_profile);
         let (ax, ay) = (d[Key::angleX], d[Key::angleY]);
-        let activation = frame.activation as f64;
+        let activation = frame.activation;
         let turn = frame.turn;
-        let (body_breath, head_breath) = breath(frame.t, frame.breath);
+        let breaths = breath(frame.t, frame.breath);
+        let roll = head_roll(d[Key::angleZ]);
+        let neck_shift = torso::neck_offset(playback, activation, frame.torso);
         Ctx {
             a,
             d,
             f: a.face_scale,
             jaw_drop: frame.jaw * self.jaw_travel,
-            body_breath,
-            head_breath,
-            theta: head_roll(d[Key::angleZ]),
-            ax,
-            ay,
+            body_breath: breaths.0 as f32,
+            head_breath: breaths.1 as f32,
+            breaths,
+            roll,
+            theta: roll as f32,
+            ax: ax as f32,
+            ay: ay as f32,
             neck: [a.neck_pivot.x, a.neck_pivot.y],
             face_cy: a.face.center().1,
             face_h,
             bend_height: (a.body_pivot.y - a.neck_bottom).max(1.0),
             turn,
             shell,
-            rotation: Rotation::new(ax as f64, ay as f64),
+            rotation: Rotation::new(ax, ay),
             activation,
             // A head turning on its outline is all ball (`shellTurnBlend`); else half ball, half flat.
             ball: shell.map_or(0.0, |p| shell::turn_blend(turn.silhouette.is_some(), activation, p.blend * activation)),
@@ -1151,7 +1186,8 @@ impl Figure {
             // The torso's turn across its cylinder, as far as the ball has come in, and the neck's foot
             // (with the head on it) carried along (`torsoShellBlend`, `torsoNeckOffsetX`).
             torso: torso::cylinder(playback, activation),
-            neck_offset: torso::neck_offset(playback, activation, frame.torso),
+            neck_offset: neck_shift as f32,
+            neck_shift,
             // Given a neck's depth (a standing figure's always, a bust's as her package gives it), her front stands out
             // less toward her neck (`figureFrontDepth`), down to her chest.
             chest_y: frame.chest.map_or(a.neck_bottom as f64 + face_h as f64 * 0.5, |c| c.region_y),
@@ -1172,6 +1208,7 @@ impl Figure {
                 view: part.keyform.as_ref().map_or(View::Full, |k| if k.up.is_some() { View::Still } else { View::NodOnly }),
                 corrected: part.corrections.iter().map(|k| k.weight(frame.driver)).collect(),
                 trig: c.theta.sin_cos(),
+                trig64: c.roll.sin_cos(),
             });
         } else if part.kind != Kind::Neck && part.body {
             let (cx, cy) = part.rect.center();
@@ -1185,7 +1222,7 @@ impl Figure {
                 }),
                 chest: frame.chest.as_ref().filter(|_| part.topwear),
                 // A sleeve shrugs up with her arms (`swingArm`: 8 px at full `armY`).
-                shrug: (part.torso == Some(TorsoMode::Sleeve)).then(|| c.d[Key::armY] * 8.0 * c.f),
+                shrug: (part.torso == Some(TorsoMode::Sleeve)).then(|| c.d[Key::armY] as f32 * 8.0 * c.f),
                 center: (cx, cy),
                 standing,
                 shift: match part.torso {
@@ -1208,11 +1245,12 @@ impl Figure {
         if self.high_collar { smooth(rise.powi(3)) } else { smooth((c.a.neck_bottom - y) / self.neck_span) }
     }
 
-    /// One vertex `v` of the layer `held` is of, at `p` (its face's own motion done), drawn at `r`: carried by her head,
-    /// neck and body (`deformAnime25DSecondaryPoint`, up to her bones). `skin`: its share of her chest as her rig skins
-    /// her top (1 without one); `parallax`, a front hair's standing off her face there.
+    /// One vertex `v` of the layer `held` is of, at `p` (its face's own motion done; `given`, the same before it was
+    /// rounded), drawn at `r`: carried by her head, neck and body (`deformAnime25DSecondaryPoint`, up to her bones).
+    /// `skin`: its share of her chest as her rig skins her top (1 without one); `parallax`, a front hair's standing off
+    /// her face there. With it, the point in double before it is rounded, where her head carries it point by point.
     #[allow(clippy::too_many_arguments)]
-    fn secondary(&self, c: &Ctx, held: &Held, v: usize, mut p: [f32; 2], r: [f32; 2], skin: f64, parallax: f32) -> [f32; 2] {
+    fn secondary(&self, c: &Ctx, held: &Held, v: usize, mut p: [f32; 2], given: [f64; 2], r: [f32; 2], skin: f64, parallax: f32) -> ([f32; 2], Option<[f64; 2]>) {
         let part = held.part;
         let (a, f, neck, theta, turn) = (c.a, c.f, c.neck, c.theta, c.turn);
         let frame = c.frame;
@@ -1250,25 +1288,35 @@ impl Figure {
             // neck's foot only as far as her neck (`figureFrontDepth`); the head's carry above.
             let body = turned(1.0 - nb).unwrap_or_else(|| [c.torso.as_ref().map_or(0.0, |(t, blend)| torso::offset_x_at(p[0] as f64, t, frame.torso, blend * (1.0 - nb) as f64, c.depth(t, y))), 0.0]);
             p = [p[0] + (body[0] as f32 + c.neck_offset * nb), p[1] + body[1] as f32];
-        } else if let Some(head) = &held.head {
-            // `followHead`: rolled about the neck, carried flat, and on the ball or by its key;
-            // the flat carry gives way to the ball as it comes in.
+        } else if let Some(head) = held.head.as_ref().filter(|_| !held.whole) {
+            // `followHead`, in double as `deformAnime25DSecondaryPoint` works it out: rolled about the neck, carried flat,
+            // and on the ball or by its key; the flat carry gives way to the ball as it comes in. Rounded once, as the
+            // GPU takes it.
             let depth = head.depth;
-            let local = p;
-            // Long hair below the neck rolls less with the head, and less again down her
-            // body as the body's own roll does (`followHead`).
-            // (Carried whole, all of it rolls as her head does: `writeRigidLayerTransform`.)
-            let trig = if r[1] > a.neck_bottom && !held.whole {
-                (theta * c.bend_share(r[1]) * (1.0 - 0.8 * smooth((r[1] - a.neck_bottom) / (1.5 * c.face_h)))).sin_cos()
+            let ([nx, ny], fs) = (neck.map(f64::from), f as f64);
+            let (ax, ay) = (c.d[Key::angleX], c.d[Key::angleY]);
+            let local = given;
+            // Long hair below the neck rolls less with the head, and less again down her body as the body's own roll
+            // does.
+            let (s, cs) = if c.roll != 0.0 && r[1] > a.neck_bottom {
+                let mut share = shell::smooth((a.body_pivot.y as f64 - r[1] as f64) / c.bend_height as f64);
+                let drape = (a.face.y1 - a.face.y0) as f64 * 1.5;
+                if drape != 0.0 {
+                    share *= 1.0 - (1.0 - 0.2) * shell::smooth((r[1] as f64 - a.neck_bottom as f64) / drape);
+                }
+                if share < 1.0 { (c.roll * share).sin_cos() } else { head.trig64 }
             } else {
-                head.trig
+                head.trig64
             };
-            p = turn_by(p, neck, trig);
-            let legacy = c.carry(p, 1.0, (depth as f32 - 1.0) * parallax);
-            p = match (part.mode, c.shell) {
-                // (Carried whole, the flat carry alone takes it.)
-                (Some(mode), Some(profile)) if !held.whole => {
-                    let local = [local[0] as f64, local[1] as f64];
+            let (rx, ry) = (local[0] - nx, local[1] - ny);
+            let [x, y] = [local[0] + (rx * cs - ry * s - rx), local[1] + (rx * s + ry * cs - ry)];
+            let delta = (depth - 1.0) * parallax as f64;
+            let legacy = [
+                x + fs * (ax * (14.0 + 40.0 * delta) + ax * (ny - y) * 0.028),
+                y + fs * (-ay * (9.0 + 30.0 * delta) - ay * delta * (y - c.face_cy as f64) * 0.05),
+            ];
+            let mut q = match (part.mode, c.shell) {
+                (Some(mode), Some(profile)) => {
                     let mut q = shell::project(local, r[1] as f64, mode, profile, &c.rotation, depth, Some((turn, head.view)), part.feature.as_ref(), part.on_side);
                     if let Some(o) = keyed(v) {
                         q = [q[0] + o[0], q[1] + o[1]];
@@ -1276,12 +1324,23 @@ impl Figure {
                     for (k, &w) in part.corrections.iter().zip(&head.corrected).filter(|(_, w)| **w != 0.0) {
                         q = [q[0] + k.offsets[v][0] as f64 * w, q[1] + k.offsets[v][1] as f64 * w];
                     }
-                    let q = turn_by([q[0] as f32, q[1] as f32], neck, trig);
-                    let ball = c.ball as f32;
-                    [legacy[0] + (q[0] - legacy[0]) * ball, legacy[1] + (q[1] - legacy[1]) * ball]
+                    let (sx, sy) = (q[0] - nx, q[1] - ny);
+                    let q = [q[0] + (sx * cs - sy * s - sx), q[1] + (sx * s + sy * cs - sy)];
+                    [legacy[0] + (q[0] - legacy[0]) * c.ball, legacy[1] + (q[1] - legacy[1]) * c.ball]
                 }
-                _ => keyed(v).map_or(legacy, |o| [p[0] + o[0] as f32, p[1] + o[1] as f32]),
+                _ => keyed(v).map_or(legacy, |o| [x + o[0], y + o[1]]),
             };
+            if frame.head_offset != 0.0 {
+                q[1] += (frame.head_offset * f) as f64;
+            }
+            q[1] -= c.breaths.1 * fs;
+            q[0] += c.neck_shift;
+            return ([q[0] as f32, q[1] as f32], Some(q));
+        } else if let Some(head) = &held.head {
+            // Carried whole (`writeRigidLayerTransform`): all of it rolled about the neck as her head is and carried
+            // flat, kept in single as its transform is.
+            p = turn_by(p, neck, head.trig);
+            p = c.carry(p, 1.0, (head.depth as f32 - 1.0) * parallax);
             p[1] -= c.head_breath * f;
             p[1] += frame.head_offset * f;
             p[0] += c.neck_offset;
@@ -1384,7 +1443,7 @@ impl Figure {
         } else {
             p[1] -= c.body_breath * f;
         }
-        p
+        (p, None)
     }
 }
 
@@ -1396,6 +1455,10 @@ struct Ctx<'a> {
     jaw_drop: f32,
     body_breath: f32,
     head_breath: f32,
+    /// Her breath's bob, `(body, head)`, in double (`breath`).
+    breaths: (f64, f64),
+    /// Her head's roll in double (`headRollAngle`), and in single (`theta`).
+    roll: f64,
     theta: f32,
     ax: f32,
     ay: f32,
@@ -1413,6 +1476,8 @@ struct Ctx<'a> {
     body_turn: f64,
     torso: Option<(crate::package::TorsoProfile, f64)>,
     neck_offset: f32,
+    /// The same in double (`torsoNeckOffsetX`).
+    neck_shift: f64,
     chest_y: f64,
     frame: &'a FaceFrame<'a>,
 }
@@ -1462,6 +1527,7 @@ struct OnHead {
     view: View,
     corrected: Vec<f64>,
     trig: (f32, f32),
+    trig64: (f64, f64),
 }
 
 /// A body layer's.
@@ -1482,7 +1548,7 @@ struct OnBody<'a> {
 /// How open her own `side` eye is drawn: its lid, held down by any drawn eye taking hers
 /// (eyeTakeover), which shuts her own first.
 fn eye_open(d: &Driver, side: Side) -> f32 {
-    d[if side == Side::Left { Key::eyeOpenL } else { Key::eyeOpenR }].clamp(0.0, 1.0).min(eye_takeover_open_limit(eye_takeover(d)))
+    (d[if side == Side::Left { Key::eyeOpenL } else { Key::eyeOpenR }] as f32).clamp(0.0, 1.0).min(eye_takeover_open_limit(eye_takeover(d)))
 }
 
 /// At a full smile the lower lid's middle sits this share of the eye's height below the eye's
@@ -1524,8 +1590,8 @@ fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: 
             } else {
                 p[1] += (eye.close_y - edge) * (1.0 - o);
             }
-            smile_lids(&mut p, eye, amount(d[Key::eyeSmile]));
-            wide_lids(&mut p, eye, amount(d[Key::eyeWide]));
+            smile_lids(&mut p, eye, amount(d[Key::eyeSmile] as f32));
+            wide_lids(&mut p, eye, amount(d[Key::eyeWide] as f32));
         }
         Kind::Iris(_) => {
             // Its give from the lids and gaze shows as far as the eye is open.
@@ -1537,16 +1603,16 @@ fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: 
             } else {
                 swell_iris(&mut p, eye, part, iris.swell * visible);
             }
-            let scale = d[Key::irisScale];
+            let scale = d[Key::irisScale] as f32;
             p = [eye.icx + (p[0] - eye.icx) * scale * sx, eye.icy + (p[1] - eye.icy) * scale * sy];
-            let look = look.unwrap_or([d[Key::eyeX] * REACH[0] * f, d[Key::eyeY] * REACH[1] * f]);
+            let look = look.unwrap_or([d[Key::eyeX] as f32 * REACH[0] * f, d[Key::eyeY] as f32 * REACH[1] * f]);
             p[0] += look[0];
             p[1] += look[1];
             p[1] = eye.close_y + (p[1] - eye.close_y) * (1.0 - 0.8 * smooth((0.32 - open) / 0.32));
             // The iris only rides up a little; the rising lid, not a squash, hides its lower part.
-            p[1] -= amount(d[Key::eyeSmile]) * (eye.y1 - eye.y0) * SMILE_IRIS_LIFT;
+            p[1] -= amount(d[Key::eyeSmile] as f32) * (eye.y1 - eye.y0) * SMILE_IRIS_LIFT;
             // Wide eyes show white all round a tightened iris.
-            let wide = amount(d[Key::eyeWide]);
+            let wide = amount(d[Key::eyeWide] as f32);
             if wide > 0.0 {
                 let k = 1.0 - WIDE_IRIS_SHRINK * wide;
                 p = [eye.icx + (p[0] - eye.icx) * k, eye.icy + (p[1] - eye.icy) * k];
@@ -1554,21 +1620,21 @@ fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: 
         }
         Kind::EyeClose(side) => {
             // Sized about her eye's middle, set lower and turned (`eyeScaleL/R`, `eyeCY`, `eyeCAng`).
-            let scale = d[if side == Side::Left { Key::eyeScaleL } else { Key::eyeScaleR }];
+            let scale = d[if side == Side::Left { Key::eyeScaleL } else { Key::eyeScaleR }] as f32;
             if scale != 1.0 {
                 let cy = (eye.y0 + eye.y1) / 2.0;
                 p = [cx + (p[0] - cx) * scale, cy + (p[1] - cy) * scale];
             }
             p[1] -= open * 3.0;
             // A smiling closed eye arches up into ^: the lid line bows from its sag.
-            let smile = amount(d[Key::eyeSmile]);
+            let smile = amount(d[Key::eyeSmile] as f32);
             if smile > 0.0 {
                 let hw = ((eye.x1 - eye.x0) / 2.0).max(1.0);
                 let across = (p[0] - cx) / hw;
                 p[1] -= smile * (eye.y1 - eye.y0) * CLOSED_SMILE_BOW * (1.0 - across * across);
             }
-            p[1] += d[Key::eyeCY] * 14.0 * f;
-            let turn = d[Key::eyeCAng] * 0.3 * if side == Side::Left { 1.0 } else { -1.0 };
+            p[1] += d[Key::eyeCY] as f32 * 14.0 * f;
+            let turn = d[Key::eyeCAng] as f32 * 0.3 * if side == Side::Left { 1.0 } else { -1.0 };
             p = rotate(p, [part.rect.center().0, part.rect.center().1], turn);
         }
         _ => {}
@@ -1578,10 +1644,10 @@ fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: 
 
 /// A brow's vertex (`deformAnime25DEyeFeaturePoint`): up and tilted as she has it, and down a little as her lid is.
 fn brow_point(part: &Part, side: Side, d: &Driver, open: f32, f: f32, mut p: [f32; 2]) -> [f32; 2] {
-    p[1] += (-d[Key::brow] * 9.0 + (1.0 - open) * 3.5) * f;
+    p[1] += (-(d[Key::brow] as f32) * 9.0 + (1.0 - open) * 3.5) * f;
     let angle = match side {
-        Side::Left => d[Key::browAngL] + d[Key::browAngSym],
-        Side::Right => d[Key::browAngR] - d[Key::browAngSym],
+        Side::Left => d[Key::browAngL] as f32 + d[Key::browAngSym] as f32,
+        Side::Right => d[Key::browAngR] as f32 - d[Key::browAngSym] as f32,
     } * 0.3;
     rotate(p, [part.rect.center().0, part.rect.center().1], angle)
 }

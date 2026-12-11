@@ -198,8 +198,8 @@ impl<D: Driving> FigurePlayer<D> {
         self.driving.step(dt, self.time);
         let mut carried = self.driving.current().clone();
         // A blink the host plays is laid over her lids as drawn, as her own is (`set_blink`).
-        carried[Key::eyeOpenL] = carried[Key::eyeOpenL].min(self.lids[0]);
-        carried[Key::eyeOpenR] = carried[Key::eyeOpenR].min(self.lids[1]);
+        carried[Key::eyeOpenL] = carried[Key::eyeOpenL].min(self.lids[0] as f64);
+        carried[Key::eyeOpenR] = carried[Key::eyeOpenR].min(self.lids[1] as f64);
         self.inertia.step(&mut carried, dt, self.stage.leans());
         // Her body's small answer to a raised hand, on top of all the pose's own (`gestureCarry`): to her modelled arms'
         // too, unless the host does not draw them (`answer_modelled_arms`).
@@ -207,7 +207,7 @@ impl<D: Driving> FigurePlayer<D> {
         self.carry.step(&mut carried, dt, raised);
         let mut authority = Driver::default();
         for key in DIRECTED {
-            authority[key] = self.driving.directed_body_weight(key);
+            authority[key] = self.driving.directed_body_weight(key) as f64;
         }
         let switches = *self.driving.switches();
         let mut frame = StageFrame::new(self.time, dt, &carried);

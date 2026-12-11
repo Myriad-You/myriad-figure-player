@@ -125,7 +125,8 @@ pub(crate) fn project(
     let focal = (e.radius_z * 5.0).max(1.0);
     let rotated = focal / (focal - pitch_z * 0.5).max(1.0);
     let rest = focal / (focal - z * 0.5).max(1.0);
-    let mut point = [input[0] + yaw_x * rotated - x * rest, input[1] + pitch_y * rotated - y * rest];
+    // Added to it as one move (`applyProjectionDelta`'s `point.x +=`).
+    let mut point = [input[0] + (yaw_x * rotated - x * rest), input[1] + (pitch_y * rotated - y * rest)];
     if mode != Mode::Head && hair.crown_round > 0.0 {
         let head = &profile.head;
         let start = head.center_y - head.radius_y * 0.18;

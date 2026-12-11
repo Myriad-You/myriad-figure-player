@@ -11,8 +11,8 @@ macro_rules! keys {
 
         impl Key {
             pub const ALL: &'static [Key] = &[$(Key::$key),*];
-            pub fn rest(self) -> f32 { match self { $(Key::$key => $rest),* } }
-            pub fn range(self) -> (f32, f32) { match self { $(Key::$key => ($min, $max)),* } }
+            pub fn rest(self) -> f64 { match self { $(Key::$key => $rest),* } }
+            pub fn range(self) -> (f64, f64) { match self { $(Key::$key => ($min, $max)),* } }
         }
     };
 }
@@ -95,8 +95,9 @@ keys! {
     handChinR = 0.0, 0.0, 1.0;
 }
 
+/// In double, as the TypeScript player's (`Anime25DDriver`).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Driver([f32; Key::ALL.len()]);
+pub struct Driver([f64; Key::ALL.len()]);
 
 impl Default for Driver {
     fn default() -> Self {
@@ -109,14 +110,14 @@ impl Default for Driver {
 }
 
 impl Index<Key> for Driver {
-    type Output = f32;
-    fn index(&self, key: Key) -> &f32 {
+    type Output = f64;
+    fn index(&self, key: Key) -> &f64 {
         &self.0[key as usize]
     }
 }
 
 impl IndexMut<Key> for Driver {
-    fn index_mut(&mut self, key: Key) -> &mut f32 {
+    fn index_mut(&mut self, key: Key) -> &mut f64 {
         &mut self.0[key as usize]
     }
 }
@@ -124,7 +125,7 @@ impl IndexMut<Key> for Driver {
 impl Driver {
     /// Adds `offset` to `key` the way the Mac mixes (`RigDriverMath.mix`): back toward neutral
     /// freely, then linearly to 80% of the way to the bound, then ever more softly.
-    pub fn mix(&mut self, key: Key, offset: f32) {
+    pub fn mix(&mut self, key: Key, offset: f64) {
         let (min, max) = key.range();
         let neutral = match key {
             Key::irisScale | Key::mouthScale => 1.0,
@@ -135,7 +136,7 @@ impl Driver {
     }
 
     /// An eye opening further only does so once it is a little open (`RigDriverMath.eyeOpen`).
-    pub fn open_eyes(&mut self, offset: f32) {
+    pub fn open_eyes(&mut self, offset: f64) {
         for key in [Key::eyeOpenL, Key::eyeOpenR] {
             let base = self[key].clamp(0.0, 1.0);
             let t = (base / 0.12).clamp(0.0, 1.0);
@@ -145,7 +146,7 @@ impl Driver {
     }
 }
 
-pub fn mix(base: f32, offset: f32, min: f32, max: f32, neutral: f32) -> f32 {
+pub fn mix(base: f64, offset: f64, min: f64, max: f64, neutral: f64) -> f64 {
     let base = if base.is_finite() { base.clamp(min, max) } else { neutral };
     if offset == 0.0 || !offset.is_finite() {
         return base;

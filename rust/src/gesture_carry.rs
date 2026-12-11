@@ -27,13 +27,13 @@ pub struct GestureCarry {
     x: [f64; 3],
     v: [f64; 3],
     /// What each key was before the last step added to it, and what that made it.
-    applied: [Option<(f32, f32)>; 3],
+    applied: [Option<(f64, f64)>; 3],
 }
 
 impl GestureCarry {
     /// Takes off what the last step added, for the composition to go on from its own pose.
     pub fn release(&mut self, pose: &mut Driver) {
-        // (Exactly as it was where nothing has moved it since: its numbers are f32, the answer's f64.)
+        // (Exactly as it was where nothing has moved it since.)
         for (applied, &key) in self.applied.iter_mut().zip(&KEYS) {
             if let Some((was, made)) = applied.take() {
                 pose[key] = if pose[key] == made { was } else { pose[key] - (made - was) };
@@ -75,7 +75,7 @@ impl GestureCarry {
                 continue;
             }
             let was = pose[key];
-            pose[key] = (was as f64 + off) as f32;
+            pose[key] = was + off;
             self.applied[k] = Some((was, pose[key]));
         }
     }
