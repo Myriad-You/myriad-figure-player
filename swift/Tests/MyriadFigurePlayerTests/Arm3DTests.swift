@@ -1181,7 +1181,7 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     }
     let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return SIMD4(a.x, a.y, a.w, a.h) },
                               rest: layers.map(\.rest), indices: layers.map(\.indices), atlas: Arm3D.AtlasPixels(pixels: fine, width: 64, height: 64),
-                              canvas: herCanvas, ordinary: layers.map { !$0.source.name.hasPrefix("eyewhite") }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
+                              canvas: herCanvas, ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
     let side = try #require(Arm3D.Side.bind(figure, "L"))
     #expect(side.cloths.map { layers[$0.host].source.name } == ["cape"])
 }
