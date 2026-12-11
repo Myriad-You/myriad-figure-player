@@ -68,10 +68,11 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     // its pair within a quarter of the face's height (96.25).
     #expect(tuned([strand(349, 444), strand(711, 444)]) == [tied, tied])
     #expect(tuned([strand(350, 444), strand(999, 444)]) == [nil, nil])
-    // On either edge is not beside her face, so it is no twin of a tail on the same side.
+    // A strand on either edge of her face is not beside it, so it is no tail, even with a tail on its own side to pair with.
     #expect(tuned([strand(243, 444), strand(350, 444), strand(710, 444)]) == [nil, nil, nil])
     #expect(tuned([strand(243, 331), strand(999, 331)]) == [tied, tied])
     #expect(tuned([strand(243, 330), strand(999, 330)]) == [nil, nil])
+    #expect(tuned([strand(243, 330.5), strand(999, 330.5)]) == [nil, nil])
     #expect(tuned([strand(243, 599), strand(999, 599)]) == [tied, tied])
     #expect(tuned([strand(243, 600), strand(999, 600)]) == [nil, nil])
     #expect(tuned([strand(243, 444), strand(999, 540.25)]) == [tied, tied])

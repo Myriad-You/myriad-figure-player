@@ -25,7 +25,7 @@ public enum RigHairPhysics {
         /// hairPhysics.ts:47 (9619330da): the lock's length over the face's height; how far it hangs back from a tilt.
         /// Absent in a spring stored before it, which reads its equal `amplitudeScale`.
         public var lengthRatio: Double?
-        /// hairPhysics.ts:48: the lock's own share of frequency and damping ratio: a lock of front hair's, or one of a pair of
+        /// hairPhysics.ts:67: the lock's own share of frequency and damping ratio: a lock of front hair's, or one of a pair of
         /// twin tails'.
         public var frequencyScale, dampingRatioScale: Double?
         public init(strand: Strand, dynamics: Dynamics, phase: Double, character: Character? = nil) throws {
@@ -74,11 +74,13 @@ public enum RigHairPhysics {
         let tuft = y + h < faceTop + (faceBottom - faceTop) * 0.1
         return .init(frequencyScale: detune * (tuft ? 1.5 : 1),dampingRatioScale: tuft ? 0.8 : 1)
     }
-    /// rearStrandCharacters (hairPhysics.ts): a pair of twin tails swings from its ties, not from the scalp: looser, and they
-    /// swing past and back once before they settle (TIED_FREQUENCY 0.85, TIED_DAMPING 0.4). A twin tail is rooted beside the
-    /// face, below 0.3 of its height and above its chin (TIED_ROOT_DROP), with one on the other side rooted within 0.25 of
-    /// the face's height of it (TIED_PAIR_SPREAD). Hair spreading out below the chin, or a braid on one side, is not. Each
-    /// strand of rear hair's character apart from its length; nil for hair falling from the crown.
+    /// rearStrandCharacters (hairPhysics.ts:144, 3406d06): each strand of rear hair's character apart from its length; nil
+    /// for hair falling from the crown.
+    ///
+    /// A pair of twin tails swings from its ties, not from the scalp: looser, and they swing past and back once before they
+    /// settle (TIED_FREQUENCY 0.85, TIED_DAMPING 0.4). A twin tail is rooted beside the face, below 0.3 of its height
+    /// (TIED_ROOT_DROP) and above its chin, with one on the other side rooted within 0.25 of the face's height of it
+    /// (TIED_PAIR_SPREAD). Hair spreading out below the chin, or a braid on one side, is not.
     public static func rearStrandCharacters(_ strands: [Strand], faceLeft: Double, faceRight: Double, faceTop: Double, faceBottom: Double) -> [Character?] {
         let height = faceBottom - faceTop
         func tied(_ s: Strand) -> Bool { (s.x < faceLeft || s.x > faceRight) && s.rootY > faceTop + height * 0.3 && s.rootY < faceBottom }
