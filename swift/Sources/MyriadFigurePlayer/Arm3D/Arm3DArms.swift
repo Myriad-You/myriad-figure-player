@@ -76,7 +76,8 @@ extension Arm3D {
 
         /// Each side whose gesture arms carry a model that binds, `L` then `R`: from her `layers` in her package's order
         /// (pieces cut from a layer just after it), on a canvas `canvas` wide and tall, drawn from `atlas` (premultiplied; none binds nothing).
-        static func bind(_ layers: [Layer], canvas: P2, atlas: AtlasPixels?) -> Arms {
+        /// `readRows`: how many of the atlas's top rows her package's atlas has (none, all), pieces laid below them.
+        static func bind(_ layers: [Layer], canvas: P2, atlas: AtlasPixels?, readRows: Int? = nil) -> Arms {
             var arms = Arms()
             arms.ids = layers.map(\.id)
             arms.rest = layers.map(\.rest)
@@ -85,7 +86,7 @@ extension Arm3D {
             guard carriesModel(layers.lazy.map(\.source)), let atlas, atlas.width > 0, atlas.height > 0, atlas.pixels.count >= atlas.width * atlas.height * 4 else { return arms }
             let regions = layers.map { $0.region ?? inPixels(SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h), width: atlas.width, height: atlas.height) }
             let figure = Figure(layers: layers.map(\.source), regions: regions, rest: arms.rest, indices: arms.indices, atlas: atlas, canvas: canvas,
-                                ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
+                                ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }), readRows: readRows)
             for (i, code) in [(0, "L"), (1, "R")] {
                 guard let side = Side.bind(figure, code) else { continue }
                 arms.sides.append((i, side, side.front.map { arms.ids[$0] }))
@@ -120,7 +121,7 @@ extension Arm3D {
             let cuts = layers.indices.compactMap { i in artwork.plan.cutPixels[layers[i].id].map { (layer: i, pixels: $0) } }
             let (atlas, moved) = laidBelow(AtlasPixels(pixels: [UInt8](texture), width: width, height: height), regions: regions, cuts: cuts)
             for i in layers.indices { layers[i].region = moved[i] }
-            return bind(layers, canvas: canvas, atlas: atlas)
+            return bind(layers, canvas: canvas, atlas: atlas, readRows: height)
         }
 
         /// A record's `atlas` (0–1) in the pixels of an atlas `width` × `height`, as TS reads a layer from its image

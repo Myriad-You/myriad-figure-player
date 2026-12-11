@@ -4,9 +4,9 @@ import Foundation
 /// `arm3dFill.ts`, `arm3dGap.ts`; rust/src/arm3d/prepare.rs).
 ///
 /// The reference draws some of these with a Canvas 2D context (layers blitted from the atlas, outlines filled even-odd,
-/// CSS `blur()`); here, as in the Rust port, a small rasterizer does the same: bilinear blits composited source-over in
-/// premultiplied colour, outlines filled at 4 × 4 samples a pixel, and a Gaussian blur whose deviation is the CSS
-/// radius. What it draws differs from the browser's only in how edges are anti-aliased, by a few levels of 255.
+/// CSS `blur()`). Layers are blitted and blurred as Chromium does, to the bit (`Canvas`); outlines are filled at 4 × 4
+/// samples a pixel, and blurred with a Gaussian whose deviation is the CSS radius, which differ from Skia's by a few
+/// levels of 255.
 extension Arm3D {
     /// `Arm3DPicture`: a picture cut out of the playback canvas, straight RGBA, and its rectangle on the canvas.
     struct Picture: Equatable, Sendable {
@@ -17,10 +17,13 @@ extension Arm3D {
 
     /// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas, in the atlas's pixels (x, y,
     /// w, h): its record's `atlas` times the atlas's width and height, as `composeArm3DPicture` takes them (`atlas.y ×
-    /// atlas.height`), or a cut piece's place below the atlas (`Arms.laidBelow`).
+    /// atlas.height`), or a cut piece's place below the atlas (`Arms.laidBelow`); and how many of the atlas's top rows
+    /// the picture it is drawn from has, its bottom edge, where sampling holds (the atlas as her package gives it, rows
+    /// laid below it since not its own; all of them, a cut piece's).
     struct SourceLayer: Equatable, Sendable {
         var x: Double, y: Double, w: Double, h: Double
         var atlas: SIMD4<Double>
+        var rows = Int.max
     }
 
     /// A rectangle on the canvas.
@@ -94,92 +97,57 @@ extension Arm3D {
         }
     }
 
-    /// Premultiplied floats to straight RGBA bytes, as `getImageData` gives them.
-    fileprivate static func straight(_ px: [Double]) -> [UInt8] {
-        var out = [UInt8](repeating: 0, count: px.count)
-        for i in stride(from: 0, to: px.count, by: 4) {
-            let a = clamp(px[i + 3], 0, 255)
-            if a <= 0 { continue }
-            out[i] = clampU8(px[i] * 255 / a)
-            out[i + 1] = clampU8(px[i + 1] * 255 / a)
-            out[i + 2] = clampU8(px[i + 2] * 255 / a)
-            out[i + 3] = clampU8(a)
-        }
-        return out
-    }
-
     /// The atlas's level 0 as premultiplied RGBA, `width` × `height` (as the renderer keeps it).
     struct AtlasPixels: Sendable {
         var pixels: [UInt8]
         var width: Int, height: Int
-
-        /// Bilinear, premultiplied, at (`u`, `v`) in atlas pixels, held within `bounds` (x0, y0, x1, y1).
-        fileprivate func sample(_ u: Double, _ v: Double, _ bounds: SIMD4<Double>) -> SIMD4<Double> {
-            let u = clamp(u, bounds[0] + 0.5, bounds[2] - 0.5) - 0.5
-            let v = clamp(v, bounds[1] + 0.5, bounds[3] - 0.5) - 0.5
-            let x0 = u.rounded(.down), y0 = v.rounded(.down)
-            let tx = u - x0, ty = v - y0
-            func at(_ x: Double, _ y: Double) -> SIMD4<Double> {
-                let x = Swift.min(asIndex(fmax(x, 0)), width - 1)
-                let y = Swift.min(asIndex(fmax(y, 0)), height - 1)
-                let i = (y * width + x) * 4
-                return SIMD4(Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]), Double(pixels[i + 3]))
-            }
-            let a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1)
-            let top = a * (1 - tx) + b * tx, bottom = c * (1 - tx) + d * tx
-            return top * (1 - ty) + bottom * ty
-        }
     }
 
+    /// The most `compose` blurs by, in canvas pixels.
+    fileprivate static let mostBlur = 500.0
+
     /// `composeArm3DPicture`: layers drawn in order, at rest, into `rect` of the canvas: one canvas pixel each, or
-    /// `size` pixels in all; each softened by `blurBy` of those pixels as it is drawn.
+    /// `size` pixels in all; each softened by `blurBy` of those pixels as it is drawn. Drawn as Chromium draws them
+    /// (`Canvas`).
     static func compose(_ atlas: AtlasPixels, _ layers: [SourceLayer], _ rect: Rect, size: (Double, Double)?, blurBy: Double) -> Picture {
         let width = asIndex(fmax(jsRound(size?.0 ?? rect.w), 1))
         let height = asIndex(fmax(jsRound(size?.1 ?? rect.h), 1))
-        let sx = Double(width) / rect.w, sy = Double(height) / rect.h
-        var out = [Double](repeating: 0, count: width * height * 4)
+        // `setTransform(width / rect.w, 0, 0, height / rect.h, 0, 0)`.
+        let scale = (Double(width) / rect.w, Double(height) / rect.h)
+        var out = [UInt8](repeating: 0, count: width * height * 4)
+        // (A blur the web cannot set, as `blur(Infinitypx)`, leaves the filter as it was, none; one far past any an arm
+        // asks for, σ ≤ 10, Skia blurs another way, not modelled: left unblurred.)
+        let plain = blurBy <= 0 || !blurBy.isFinite || blurBy > mostBlur
+        // Under `filter`, each layer is drawn alone into a layer of its own reaching past the picture (`Canvas`),
+        // blurred, and laid on.
+        let reach = plain ? 0 : Int((3 * Float(blurBy)).rounded(.up)) + 1
+        let bw = width + 2 * reach, bh = height + 2 * reach
+        var alone = [UInt8](repeating: 0, count: plain ? 0 : bw * bh * 4)
         for layer in layers {
-            let ax = layer.atlas[0], ay = layer.atlas[1], aw = layer.atlas[2], ah = layer.atlas[3]
-            // Where it lands on this picture, in its pixels.
-            let dx0 = (layer.x - rect.x) * sx, dy0 = (layer.y - rect.y) * sy
-            let dx1 = dx0 + layer.w * sx, dy1 = dy0 + layer.h * sy
-            var drawn = [Double](repeating: 0, count: width * height * 4)
-            let px0 = asIndex(fmax(dx0.rounded(.down), 0)), px1 = Swift.min(asIndex(fmax(dx1.rounded(.up), 0)), width)
-            let py0 = asIndex(fmax(dy0.rounded(.down), 0)), py1 = Swift.min(asIndex(fmax(dy1.rounded(.up), 0)), height)
-            let bounds = SIMD4(ax, ay, ax + aw, ay + ah)
-            for y in stride(from: py0, to: py1, by: 1) {
-                let coverY = clamp(fmin(Double(y) + 1, dy1) - fmax(Double(y), dy0), 0, 1)
-                for x in stride(from: px0, to: px1, by: 1) {
-                    let coverX = clamp(fmin(Double(x) + 1, dx1) - fmax(Double(x), dx0), 0, 1)
-                    let cover = coverX * coverY
-                    if cover <= 0 { continue }
-                    let u = ax + (Double(x) + 0.5 - dx0) / (dx1 - dx0) * aw
-                    let v = ay + (Double(y) + 0.5 - dy0) / (dy1 - dy0) * ah
-                    let s = atlas.sample(u, v, bounds)
-                    let i = (y * width + x) * 4
-                    for c in 0..<4 { drawn[i + c] = s[c] * cover }
-                }
+            let dst = SIMD4(layer.x - rect.x, layer.y - rect.y, layer.w, layer.h)
+            if plain {
+                Canvas.drawImage(&out, width: width, height: height, origin: (0, 0), scale: scale, image: atlas, rows: layer.rows, src: layer.atlas, dst: dst)
+                continue
             }
-            // Clear past where it lands, and so past where it is blurred to: nothing to lay over there.
-            if px0 >= px1 || py0 >= py1 { continue }
-            blur(&drawn, width, height, blurBy, within: (px0, py0, px1, py1))
-            let spread = blurBy > 0 ? asIndex((blurBy * 3).rounded(.up)) : 0
-            let ox0 = Swift.max(px0 - spread, 0), ox1 = Swift.min(px1 + spread, width)
-            let oy0 = Swift.max(py0 - spread, 0), oy1 = Swift.min(py1 + spread, height)
-            // Source over.
-            drawn.withUnsafeBufferPointer { drawn in
+            guard let drawn = Canvas.drawImage(&alone, width: bw, height: bh, origin: (-reach, -reach), scale: scale, image: atlas, rows: layer.rows, src: layer.atlas, dst: dst)
+            else { continue }
+            let (x0, y0, x1, y1) = Canvas.blur(&alone, width: bw, height: bh, deviation: blurBy, within: drawn)
+            alone.withUnsafeMutableBufferPointer { alone in
                 out.withUnsafeMutableBufferPointer { out in
-                    for y in oy0..<oy1 {
-                        for x in ox0..<ox1 {
-                            let i = (y * width + x) * 4
-                            let keep = 1 - drawn[i + 3] / 255
-                            for c in 0..<4 { out[i + c] = drawn[i + c] + out[i + c] * keep }
+                    for y in y0..<y1 {
+                        for x in x0..<x1 {
+                            let a = (y * bw + x) * 4
+                            defer { for c in 0..<4 { alone[a + c] = 0 } }
+                            let (cx, cy) = (x - reach, y - reach)
+                            guard cx >= 0, cx < width, cy >= 0, cy < height else { continue }
+                            let o = (cy * width + cx) * 4, keep = 255 - Int(alone[a + 3])
+                            for c in 0..<4 { out[o + c] = Canvas.over(out[o + c], Int(alone[a + c]), keep) }
                         }
                     }
                 }
             }
         }
-        return Picture(pixels: straight(out), width: width, height: height, x: rect.x, y: rect.y, w: rect.w, h: rect.h)
+        return Picture(pixels: Canvas.imageData(out), width: width, height: height, x: rect.x, y: rect.y, w: rect.w, h: rect.h)
     }
 
     /// `coverage`: rings filled even-odd on a `w` × `h` grid, `scale` grid pixels to a ring unit, softened by `blurBy`

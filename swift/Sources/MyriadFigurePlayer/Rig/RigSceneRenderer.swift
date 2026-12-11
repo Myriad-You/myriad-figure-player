@@ -453,12 +453,13 @@ import Metal
         if frame.arms.isEmpty, let sample = frame.thinkingSticker, sample.amount >= 0.002, !onSurface { drawSticker(e,sample) }
         e.endEncoding()
         }
-        // `redraw`: `ids` again, only where the stencil marks a modelled arm's upper arm.
+        // `redraw`: `ids` again, only where the stencil marks a modelled arm's upper arm; none hidden this frame
+        // (renderer.ts redrawAnime25DLayers: none under 0.004, behind her face counted).
         func redraw(_ e: MTLRenderCommandEncoder, _ ids: [Int]) {
             e.setRenderPipelineState(paint); e.setDepthStencilState(armFront); e.setStencilReferenceValue(Arm3D.View.stencil)
             e.setFragmentTexture(mask,index: 1)
             for id in ids {
-                guard let g = byID[id] else { continue }
+                guard let g = byID[id], let l = states[id], l.opacity * (1 - l.behindFace) >= 0.004 else { continue }
                 draw(e,g,aperture: g.entry.source.renderKind == .neck && collarMesh != nil,picture: worn[id],pictureSampler: clothSampler)
             }
         }

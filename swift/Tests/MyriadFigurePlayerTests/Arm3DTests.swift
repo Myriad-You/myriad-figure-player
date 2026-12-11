@@ -1165,7 +1165,7 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
         let at = ((p / 64 / 4) * 16 + p % 64 / 4) * 4
         return Array(herAtlas.pixels[at..<at + 4])
     }
-    let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return SIMD4(a.x, a.y, a.w, a.h) },
+    let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return Arm3D.Arms.inPixels(SIMD4(a.x, a.y, a.w, a.h), width: 64, height: 64) },
                               rest: layers.map(\.rest), indices: layers.map(\.indices), atlas: Arm3D.AtlasPixels(pixels: fine, width: 64, height: 64),
                               canvas: herCanvas, ordinary: layers.map { Arm3D.ordinary($0.source) })
     let side = try #require(Arm3D.Side.bind(figure, "L"))
