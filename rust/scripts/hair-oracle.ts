@@ -1,8 +1,11 @@
 // Reference values from the TypeScript player's own runtime for the native ports: how a layer of hair is bound to its
-// strands (`bindHair` in layerBinding.ts): each vertex's weight on each strand and how far along it it lies. Run from
-// the repository root:
+// strands (`bindHair` in layerBinding.ts): each vertex's weight on each strand and how far along it it lies; and how far
+// each vertex may be moved back into shape (`bindHairSurface`'s `mobility`), a front lock's held at her hairline by the
+// shell's pin (`sampleAnime25DHairlinePinWeights`). Run from the repository root:
 // `cp rust/scripts/hair-oracle.ts src/ && pnpm exec tsx src/hair-oracle.ts > rust/fixtures/hair-oracle.json; rm src/hair-oracle.ts`.
 import { buildAnime25DLayerBinding } from './anime25drig/layerBinding'
+import { bindHairSurface } from './anime25drig/hairSurface'
+import { sampleAnime25DHairlinePinWeights } from './anime25drig/shellDeformation'
 
 // The face of the test manifests (`rust/src/tests.rs`, `manifest`): a 300 × 400 canvas.
 const face = { x0: 90, x1: 210, y0: 60, y1: 200, cx: 150, cy: 130 }
@@ -17,9 +20,34 @@ const layers = [
   layer('front-hair-2', 'front-hair', [60, 30, 150, 200], [[90.7, 31, 181], [161.2, 31, 152]]),
   // Her back hair: five strands of their own lengths.
   layer('back-hair', 'back-hair', [20, 10, 260, 360], [[41.5, 200, 204], [98.2, 40, 330], [151, 15, 360], [203.7, 22, 340], [260.4, 60, 300]]),
+  // Hair further than about four spacings from every strand is weighed on none: a side lock's goes with her head,
+  // a shorter lock's swings with its one strand as far as it would, and a lock of more strands keeps their own
+  // weights unshared.
+  layer('front-hair-3', 'front-hair', [0, 40, 300, 260], [[295.5, 41, 290]]),
+  layer('front-hair-4', 'front-hair', [0, 40, 300, 100], [[295.5, 41, 120]]),
+  layer('back-hair-2', 'back-hair', [0, 10, 300, 300], [[280.5, 20, 250], [290.2, 15, 280]]),
 ]
+// The shell of the test manifests (`rust/src/tests.rs`, `shell`), its hairline pin on: held along the locks' roots.
+const shellProfile = {
+  version: 1, source: 'anchor-derived', enabled: true, blend: 0.5,
+  head: { centerX: 150, centerY: 130, radiusX: 110, radiusY: 120, radiusZ: 90 },
+  hair: {
+    centerX: 150, centerY: 120, radiusX: 125, radiusY: 135, radiusZ: 95, frontGap: 0.18, frontBulge: 1, backDepth: 0.35, crownRound: 0.22,
+    hairlinePin: { enabled: true, centerX: 0, centerY: -0.45, halfWidth: 1.1, halfHeight: 0.32, feather: 0.06 },
+  },
+  faceProfile: {
+    enabled: true, startY: 60, endY: 200,
+    points: [{ v: 0.06, z: 0.1 }, { v: 0.45, z: 0.02 }, { v: 0.6, z: 0.3 }, { v: 0.7, z: 0.06 }, { v: 0.9, z: 0.14 }],
+  },
+}
 const out = layers.map((source) => {
   const b = buildAnime25DLayerBinding({ source: source as never, canvasWidth: 300, face, layerZ: 0 })
-  return { layer: source, rest: Array.from(b.rest), weights: Array.from(b.strandWeights!), along: Array.from(b.alongStrand!) }
+  // As layerGpuAssembly binds it: pinned on a front lock only.
+  const pins = source.role === 'front-hair' ? sampleAnime25DHairlinePinWeights(b.rest, source as never, b.rows, shellProfile as never) : null
+  const surface = bindHairSurface(b.rest, b.indices, b.alongStrand!, pins)
+  return {
+    layer: source, rest: Array.from(b.rest), weights: Array.from(b.strandWeights!), along: Array.from(b.alongStrand!),
+    pins: pins && Array.from(pins), mobility: Array.from(surface.mobility),
+  }
 })
-console.log(JSON.stringify({ face, layers: out }))
+console.log(JSON.stringify({ face, shellProfile, layers: out }))
