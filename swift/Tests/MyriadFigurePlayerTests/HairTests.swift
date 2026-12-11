@@ -163,3 +163,55 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     }
     #expect(unheld == ["front-hair-8", "front-hair-9"])
 }
+
+
+/// The locks of hair-oracle.json swung as the TypeScript player swings them (`rust/fixtures/hair-motion-oracle.json`,
+/// written by `rust/scripts/hair-motion-oracle.ts`): each shell's on a playback of its own, her head turned, nodded and
+/// rolled and her body leaning, then held while her hair settles. Her scene is given what the TypeScript stage drew from
+/// each frame (`carried`, and `followed` for her posture), so only her scene is held to it: each lock's vertices as
+/// placed, at each sampled frame, to the bit.
+@Test func locksOfHairSwingAndSettleAsTheTypeScriptPlayerSwingsThem() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    let oracle = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "rust/fixtures/hair-motion-oracle.json"))) as? [String: Any])
+    let atlas = try Data(contentsOf: repository.appending(path: "src/fixtures/test-figure/atlas.png"))
+    let dt = oracleNumber(oracle["dt"])
+    let runs = try nonEmpty(oracle["runs"] as? [Any]).compactMap { $0 as? [String: Any] }
+    #expect(runs.count == 2)
+    var moved: Float = 0
+    for run in runs {
+        let asset = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: try #require(run["playback"])), atlasData: atlas)
+        let bindings = try asset.prepareSceneBindings()
+        var scene = try RigSceneMotion(bindings: bindings), posture = RigBodyPosture()
+        let samples = try nonEmpty(run["samples"] as? [Any]).compactMap { $0 as? [String: Any] }
+        var next = 0, time = 0.0
+        for (index, drawn) in try nonEmpty(run["drivers"] as? [Any]).enumerated() {
+            time += dt
+            let numbers = try #require(drawn as? [String: Any])
+            func driver(_ key: String) throws -> RigDriver {
+                var d = try driverFromTS(numbers[key])
+                d.idle = false; d.blink = false; d.breathing = false; d.talk = false; d.phys = true
+                return d
+            }
+            let input = posture.step(try driver("carried"), followed: try driver("followed"), scene: scene, time: time, elapsed: dt)
+            try scene.step(input, elapsed: dt)
+            let frame = try scene.present(physical: input, visible: .init(driver: input.driver, time: time, irisRebound: .init(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
+            guard next < samples.count, oracleNumber(samples[next]["frame"]) == Double(index) else { continue }
+            for lock in try nonEmpty(samples[next]["layers"] as? [Any]).compactMap({ $0 as? [String: Any] }) {
+                let name = try #require(lock["name"] as? String)
+                let id = try #require(bindings.geometry.layers.first { $0.entry.source.name == name }?.id, "\(name)")
+                let layer = try #require(frame.layers.first { $0.id == id }, "\(name) is drawn")
+                #expect(layer.transform.isEmpty || layer.transform == [1, 0, 0, 0, 1, 0, 0, 0, 1], "\(name) has a transform")
+                let placed = try nonEmpty(lock["placed"] as? [Any]).map { Float(oracleNumber($0)) }
+                try #require(placed.count == 2 * layer.positions.count, "\(name): vertex count")
+                let own = layer.positions.flatMap { [$0.x, $0.y] }
+                #expect(own.map(\.bitPattern) == placed.map(\.bitPattern), "frame \(index) \(name)")
+                let rest = try #require(bindings.geometry.layers.first { $0.id == id }).rest.flatMap { [$0.x, $0.y] }
+                for (a, b) in zip(rest, placed) { moved = max(moved, abs(a - b)) }
+            }
+            next += 1
+        }
+        #expect(next == samples.count, "every sample reached")
+    }
+    // Held to something: her hair swings tens of pixels.
+    #expect(moved > 20, "\(moved)")
+}

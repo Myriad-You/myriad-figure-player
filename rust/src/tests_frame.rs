@@ -685,3 +685,74 @@ fn a_glint_is_drawn_right_after_its_pieces_own_draw_as_the_renderer_draws_it() {
     assert_eq!(layout.star, crate::glint::star_pixels(crate::glint::STAR_SIZE));
     assert_eq!(layout.star.len(), (layout.star_size * layout.star_size * 4) as usize);
 }
+
+/// How far a lock's vertex may stand from where the TypeScript player placed it as her hair swings, in canvas pixels.
+/// Not to the bit: her stage keeps her driver and her shell's coming in as f32 (the TypeScript player, as Swift does, in
+/// doubles) and places her head a few f32 ulps off it already (frame 0, before any lock swings, is as far off with her
+/// physics off); these stay within 1.7e-4 px all through the swing, which does not grow them. (The Swift player places
+/// each lock to the bit.)
+const SWUNG: f32 = 5e-4;
+
+#[test]
+fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
+    // rust/fixtures/hair-motion-oracle.json (rust/scripts/hair-motion-oracle.ts): the locks of hair-oracle.json, each
+    // shell's on a playback of its own, her head turned, nodded and rolled and her body leaning, then held while her
+    // hair settles. Her stage is given what the TypeScript stage drew from each frame (`carried`, and `followed` for her
+    // posture), so only her stage is held to it: each lock's vertices as placed, at each sampled frame.
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/hair-motion-oracle.json")).unwrap();
+    let dt = oracle["dt"].as_f64().unwrap();
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let driver = |numbers: &serde_json::Value| {
+        let mut d = crate::Driver::default();
+        for (name, value) in numbers.as_object().unwrap() {
+            d[key_named(name).unwrap_or_else(|| panic!("{name}"))] = value.as_f64().unwrap() as f32;
+        }
+        d
+    };
+    let runs = oracle["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 2);
+    let (mut worst, mut swing) = (0.0f32, 0.0f32);
+    for run in runs {
+        let parts: Vec<serde_json::Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
+            .into_iter()
+            .chain(["closed", "open", "wide", "round", "narrow"].map(|v| ("mouth", v)))
+            .map(|(slot, variant)| serde_json::json!({"id": format!("a25d-{slot}-{variant}"), "slot": slot, "variant": variant}))
+            .collect();
+        let manifest = serde_json::json!({"schemaVersion": 1, "parts": parts, "anime25dPlayback": run["playback"].clone()});
+        let rig = crate::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &atlas).unwrap();
+        let mesh = crate::Mesh::build(&rig.playback).unwrap();
+        let mut stage = crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+        let samples = run["samples"].as_array().unwrap();
+        let mut next = 0;
+        let mut t = 0.0;
+        for (index, drawn) in run["drivers"].as_array().unwrap().iter().enumerate() {
+            t += dt;
+            let (carried, followed) = (driver(&drawn["carried"]), driver(&drawn["followed"]));
+            let mut frame = crate::StageFrame::new(t, dt, &carried);
+            frame.followed = &followed;
+            frame.target = &followed;
+            (frame.idle, frame.breathing, frame.breath, frame.physics) = (false, false, false, true);
+            stage.step(&rig.playback, &mesh, &frame);
+            let Some(sample) = samples.get(next).filter(|s| s["frame"].as_u64() == Some(index as u64)) else { continue };
+            next += 1;
+            for lock in sample["layers"].as_array().unwrap() {
+                let name = lock["name"].as_str().unwrap();
+                let at = rig.playback.layers.iter().position(|l| l.name == name).unwrap();
+                let range = mesh.ranges[at].clone().unwrap();
+                let placed: Vec<f32> = lock["placed"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
+                assert_eq!(placed.len(), 2 * range.len(), "{name}");
+                let rest = &mesh.rest[range.clone()];
+                swing = rest.iter().flatten().zip(&placed).fold(swing, |m, (r, p)| m.max((r - p).abs()));
+                for (k, p) in stage.positions()[range].iter().enumerate() {
+                    let error = (p[0] - placed[2 * k]).abs().max((p[1] - placed[2 * k + 1]).abs());
+                    worst = worst.max(error);
+                    assert!(error <= SWUNG, "frame {index} {name} vertex {k}: {p:?} for ({}, {})", placed[2 * k], placed[2 * k + 1]);
+                }
+            }
+        }
+        assert_eq!(next, samples.len(), "every sample reached");
+    }
+    // Held to something: her hair swings tens of pixels.
+    assert!(swing > 20.0, "{swing}");
+    eprintln!("worst {worst} px");
+}
