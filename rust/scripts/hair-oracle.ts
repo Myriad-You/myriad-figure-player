@@ -20,7 +20,7 @@ const layers = [
   layer('front-hair-2', 'front-hair', [60, 30, 150, 200], [[90.7, 31, 181], [161.2, 31, 152]]),
   // Her back hair: five strands of their own lengths.
   layer('back-hair', 'back-hair', [20, 10, 260, 360], [[41.5, 200, 204], [98.2, 40, 330], [151, 15, 360], [203.7, 22, 340], [260.4, 60, 300]]),
-  // Hair further than about four spacings from every strand is weighed on none: a side lock's goes with her head,
+  // Hair further than about four sigma (two spacings) from every strand is weighed on none: a side lock's goes with her head,
   // a shorter lock's swings with its one strand as far as it would, and a lock of more strands keeps their own
   // weights unshared.
   layer('front-hair-3', 'front-hair', [0, 40, 300, 260], [[295.5, 41, 290]]),
