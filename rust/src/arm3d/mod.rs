@@ -11,6 +11,7 @@
 
 pub mod arms;
 pub mod bake;
+pub(crate) mod canvas;
 pub mod cloth;
 pub mod cloth_layer;
 pub mod look;

@@ -766,3 +766,46 @@ fn a_modelled_arms_pictures_are_read_from_where_the_web_reads_them() {
     let (a, b) = ([0.1, 0.3, 10.000000000000002, 1.0], [0.0, 0.0, 10.0, 1.0]);
     assert_eq!(figure.on_own(0, 1).map(f64::to_bits), [(a[0] - b[0]) / b[2], (a[1] - b[1]) / b[3], a[2] / b[2], a[3] / b[3]].map(f64::to_bits));
 }
+
+#[test]
+fn layers_are_composed_as_chromium_composes_them_to_the_bit() {
+    // `composeArm3DPicture` in Chromium itself (rust/scripts/canvas-oracle.ts), on an atlas of noise, opaque and
+    // translucent: rectangles between pixels, scaled draws, layers past the picture's edges, reading past their regions,
+    // and blurred.
+    use super::prepare::{AtlasPixels, Rect, Source, compose};
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/canvas-oracle.json")).unwrap();
+    let bytes = |v: &Value| v.as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u8).collect::<Vec<u8>>();
+    let n = |v: &Value| v.as_f64().unwrap();
+    let (width, height) = (oracle["atlas"]["width"].as_u64().unwrap() as usize, oracle["atlas"]["height"].as_u64().unwrap() as usize);
+    let mut pixels = bytes(&oracle["atlas"]["rgba"]);
+    crate::package::premultiply(&mut pixels);
+    let atlas = AtlasPixels { pixels: &pixels, width, height };
+    let jobs = oracle["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 58);
+    let mut wrong_jobs = Vec::new();
+    for (i, job) in jobs.iter().enumerate() {
+        let r: Vec<f64> = job["rect"].as_array().unwrap().iter().map(n).collect();
+        let size = job.get("size").filter(|s| !s.is_null()).map(|s| (n(&s[0]), n(&s[1])));
+        // Where the web reads each layer: its share of the atlas times the atlas's size, in doubles.
+        let layers: Vec<Source> = job["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                let a = &l["atlas"];
+                let atlas = [n(&a["x"]) * width as f64, n(&a["y"]) * height as f64, n(&a["w"]) * width as f64, n(&a["h"]) * height as f64];
+                Source { x: n(&l["x"]), y: n(&l["y"]), w: n(&l["w"]), h: n(&l["h"]), atlas }
+            })
+            .collect();
+        let blur = job.get("blur").and_then(Value::as_f64).unwrap_or(0.0);
+        let picture = compose(&atlas, &layers, Rect { x: r[0], y: r[1], w: r[2], h: r[3] }, size, blur);
+        let want = bytes(&job["pixels"]);
+        assert_eq!(picture.pixels.len(), want.len(), "job {i}");
+        let wrong = picture.pixels.chunks(4).zip(want.chunks(4)).filter(|(a, b)| a != b).count();
+        let most = picture.pixels.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+        if wrong > 0 {
+            wrong_jobs.push(format!("job {i}: {wrong} pixels differ, by up to {most}"));
+        }
+    }
+    assert!(wrong_jobs.is_empty(), "{wrong_jobs:#?}");
+}
