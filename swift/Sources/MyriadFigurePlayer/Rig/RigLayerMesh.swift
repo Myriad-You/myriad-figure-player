@@ -104,6 +104,10 @@ public struct RigLayerMesh: Sendable {
         var spacing = 120.0
         if count > 1 { let gaps = (1..<count).map { strands[$0].x - strands[$0 - 1].x }.sorted(); spacing = gaps[gaps.count >> 1] }
         let sigma = spacing * 0.6, dynamics = strands.map { RigHairPhysics.dynamics(rootY: $0.rootY,tipY: $0.tipY,referenceHeight: max(1,f.y1 - f.y0)) }
+        // A lock left with one strand longer than her face is a side lock; bangs cut into it hold no strand of their own.
+        // Hair further than about a strand's spacing from that strand goes with her head instead of swinging and hanging
+        // with the side lock (layerBinding.ts bindHair).
+        let sideLock = frontHair && count == 1 && dynamics[0].lengthRatio > 1
         var weights = [Float](repeating: 0,count: r.count * count), along = [Float](repeating: 0,count: r.count)
         var parallax = frontHair ? [Float](repeating: 0,count: r.count) : nil
         for (vertex,p) in r.enumerated() {
@@ -111,13 +115,14 @@ public struct RigLayerMesh: Sendable {
             if frontHair { parallax![vertex] = Float(RigHairPhysics.frontParallax(vertexY: y,layerY: s.y,layerHeight: s.h,faceTop: f.y0,faceBottom: f.y1)) }
             var total = 0.0, root = 0.0, tip = 0.0
             for j in 0..<count { let w = exp(-pow((x - strands[j].x) / sigma,2)); weights[vertex * count + j] = Float(w); total += w }
+            let reach = sideLock ? min(1,total) : 1
             if total > 1e-6 {
                 for j in 0..<count {
                     let index = vertex * count + j; weights[index] = Float(Double(weights[index]) / total)
                     let w = Double(weights[index]); root += w * strands[j].rootY; tip += w * strands[j].tipY
-                    weights[index] = Float(w * dynamics[j].amplitudeScale)
+                    weights[index] = Float(w * reach * dynamics[j].amplitudeScale)
                 }
-            } else { weights[vertex * count] = Float(dynamics[0].amplitudeScale); root = strands[0].rootY; tip = strands[0].tipY }
+            } else { weights[vertex * count] = sideLock ? 0 : Float(dynamics[0].amplitudeScale); root = strands[0].rootY; tip = strands[0].tipY }
             along[vertex] = Float(RigShell.clamp((y - root) / max(1,tip - root)))
         }
         // Duplicate strand positions can produce NaN upstream. Fail at the native asset boundary.
