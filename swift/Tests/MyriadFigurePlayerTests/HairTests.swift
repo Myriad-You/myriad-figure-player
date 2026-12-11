@@ -132,7 +132,7 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
             #expect(own(pins) == bits(c["pins"]), "\(name): pins")
             // One held nowhere has no pin (not a pin of nothing, nor one holding all of it); every other front lock is
             // held, the oracle's pin being on.
-            #expect(source.role == "front-hair" || pins == nil, "\(name): held only as a front lock")
+            #expect(source.role == "front-hair" || c["pins"] == .null, "\(name): held only as a front lock")
             if source.role == "front-hair", c["pins"] == .null { unheld.append(name) }
             let surface = try RigHairSurface(rest: mesh.rest, indices: mesh.indices, along: try #require(mesh.alongStrand), pins: pins)
             #expect(own(surface.mobility) == bits(c["mobility"]), "\(name): mobility")
