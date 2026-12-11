@@ -2251,6 +2251,7 @@ fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
         piece("laces", "objects", None, [105.0, 355.0, 30.0, 20.0]),
         piece("bow", "objects", None, [115.0, 190.0, 20.0, 20.0]),
         piece("charm", "objects", None, [195.0, 150.0, 10.0, 10.0]),
+        piece("chain", "neckwear", None, [105.0, 360.0, 20.0, 10.0]),
     ];
     let mut playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
     playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
@@ -2259,6 +2260,7 @@ fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
     let mut ride = |rider: usize, host: usize| body.ride(rider, host, &playback.layers, &playback.limbs, &mesh.rest[mesh.ranges[rider].clone().unwrap()]);
     assert!(!ride(5, 1), "a bow on her thigh");
     assert!(!ride(6, 3), "a charm on her sleeve");
+    assert!(!ride(7, 2), "what hangs from her neck, however low");
     assert!(ride(4, 2), "laces on her shoe");
 }
 
