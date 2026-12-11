@@ -50,7 +50,7 @@ extension Arm3D {
     /// Her modelled sides.
     struct Arms: Sendable {
         /// One of her layers as a side is bound from it: its id, its record, its mesh at rest, and where its pixels are
-        /// in the atlas (0–1: x, y, w, h; none, its record's own).
+        /// in the atlas, in its pixels (x, y, w, h; none, its record's own `atlas` times the atlas's size).
         struct Layer: Sendable {
             var id: Int
             var source: RigPlaybackDocument.Layer
@@ -76,16 +76,17 @@ extension Arm3D {
 
         /// Each side whose gesture arms carry a model that binds, `L` then `R`: from her `layers` in her package's order
         /// (pieces cut from a layer just after it), on a canvas `canvas` wide and tall, drawn from `atlas` (premultiplied; none binds nothing).
-        static func bind(_ layers: [Layer], canvas: P2, atlas: AtlasPixels?) -> Arms {
+        /// `readRows`: how many of the atlas's top rows her package's atlas has (none, all), pieces laid below them.
+        static func bind(_ layers: [Layer], canvas: P2, atlas: AtlasPixels?, readRows: Int? = nil) -> Arms {
             var arms = Arms()
             arms.ids = layers.map(\.id)
             arms.rest = layers.map(\.rest)
             arms.indices = layers.map(\.indices)
             // (Nothing modelled to bind: no work.)
             guard carriesModel(layers.lazy.map(\.source)), let atlas, atlas.width > 0, atlas.height > 0, atlas.pixels.count >= atlas.width * atlas.height * 4 else { return arms }
-            let regions = layers.map { $0.region ?? SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h) }
+            let regions = layers.map { $0.region ?? inPixels(SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h), width: atlas.width, height: readRows ?? atlas.height) }
             let figure = Figure(layers: layers.map(\.source), regions: regions, rest: arms.rest, indices: arms.indices, atlas: atlas, canvas: canvas,
-                                ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
+                                ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }), readRows: readRows)
             for (i, code) in [(0, "L"), (1, "R")] {
                 guard let side = Side.bind(figure, code) else { continue }
                 arms.sides.append((i, side, side.front.map { arms.ids[$0] }))
@@ -120,12 +121,20 @@ extension Arm3D {
             let cuts = layers.indices.compactMap { i in artwork.plan.cutPixels[layers[i].id].map { (layer: i, pixels: $0) } }
             let (atlas, moved) = laidBelow(AtlasPixels(pixels: [UInt8](texture), width: width, height: height), regions: regions, cuts: cuts)
             for i in layers.indices { layers[i].region = moved[i] }
-            return bind(layers, canvas: canvas, atlas: atlas)
+            return bind(layers, canvas: canvas, atlas: atlas, readRows: height)
+        }
+
+        /// A record's `atlas` (0–1) in the pixels of an atlas `width` × `height`, as TS reads a layer from its image
+        /// (`atlas.y × atlas.height`, arm3dPrepare.ts:72; `Math.round(src.atlas.y * gpu.atlasHeight)`, arm3dClothLayer.ts:84).
+        static func inPixels(_ a: SIMD4<Double>, width: Int, height: Int) -> SIMD4<Double> {
+            SIMD4(a[0] * Double(width), a[1] * Double(height), a[2] * Double(width), a[3] * Double(height))
         }
 
         /// `atlas` with each cut piece's own pixels (straight; premultiplied here as the renderer premultiplies them) laid
-        /// below it, one under another from its left edge, and each layer's region (`regions`, by place) where its pixels
-        /// now are. Should any piece not fit (wider than the atlas, or not whole), none is laid, as the Rust port's split
+        /// below it, one under another from its left edge, and each layer's region (`regions`, by place, 0–1 of `atlas`)
+        /// where its pixels now are, in the pixels of the atlas returned. A layer's own pixels have not moved: its region
+        /// is `inPixels` of `atlas`, as TS reads it, never taken to the taller atlas's 0–1 and back, which can miss by a
+        /// last bit. Should any piece not fit (wider than the atlas, or not whole), none is laid, as the Rust port's split
         /// then leaves her whole.
         ///
         /// Not as the Rust port's split in three ways, each for her scene as this port draws it: her pieces are laid one
@@ -136,14 +145,13 @@ extension Arm3D {
         /// from its own texture (`RigArtworkPlan.cutPixels`) whatever the atlas's size, so her pieces are her layers
         /// here as they are there, where the Rust port, not splitting, has none.
         static func laidBelow(_ atlas: AtlasPixels, regions: [SIMD4<Double>], cuts: [(layer: Int, pixels: RigContactRaster)]) -> (AtlasPixels, [SIMD4<Double>]) {
-            guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width <= atlas.width && $0.layer < regions.count }) else { return (atlas, regions) }
-            let fits = cuts
             let w = atlas.width, h = atlas.height
+            var out = regions.map { inPixels($0, width: w, height: h) }
+            guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width <= atlas.width && $0.layer < regions.count }) else { return (atlas, out) }
+            let fits = cuts
             let total = h + fits.reduce(0) { $0 + $1.pixels.height }
             var pixels = atlas.pixels
             pixels.append(contentsOf: repeatElement(0, count: (total - h) * w * 4))
-            let k = Double(h) / Double(total)
-            var out = regions.map { SIMD4($0[0], $0[1] * k, $0[2], $0[3] * k) }
             var top = h
             for cut in fits {
                 let own = [UInt8](RigAtlasPixels.premultiply(cut.pixels.pixels))
@@ -152,7 +160,7 @@ extension Arm3D {
                     let at = (top + y) * w * 4
                     pixels.replaceSubrange(at..<at + row, with: own[y * row..<(y + 1) * row])
                 }
-                out[cut.layer] = SIMD4(0, Double(top) / Double(total), Double(cut.pixels.width) / Double(w), Double(cut.pixels.height) / Double(total))
+                out[cut.layer] = SIMD4(0, Double(top), Double(cut.pixels.width), Double(cut.pixels.height))
                 top += cut.pixels.height
             }
             return (AtlasPixels(pixels: pixels, width: w, height: total), out)

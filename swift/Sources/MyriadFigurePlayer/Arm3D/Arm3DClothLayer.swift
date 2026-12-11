@@ -23,8 +23,9 @@ extension Arm3D {
         var side: Double
     }
 
-    /// The layer a cloth is cut from: where it lies on the canvas (x, y, w, h) and its pixels in the atlas (0–1), its
-    /// pixels as the atlas holds them (premultiplied, `aw` × `ah`), and its mesh at rest (positions, triangles).
+    /// The layer a cloth is cut from: where it lies on the canvas (x, y, w, h) and its pixels in the atlas (in the
+    /// atlas's pixels), its pixels as the atlas holds them (premultiplied, `aw` × `ah`), and its mesh at rest (positions,
+    /// triangles).
     ///
     /// `uvRect` is where her renderer reads the layer from (her package's own `atlas`), which the cloth's texture
     /// coordinates are given in; `atlasRect` differs from it wherever she has pieces laid below the atlas for the bind
@@ -81,11 +82,10 @@ extension Arm3D {
         /// none that can be cut here).
         static func bind(_ layer: Int, _ src: ClothHost, over overLayers: [Int], _ arm: ClothArm) -> ClothLayer? {
             let x = src.rect[0], y = src.rect[1], w = src.rect[2], h = src.rect[3]
-            let aw = Double(src.aw), ah = Double(src.ah)
-            let sx = asIndex((src.atlasRect[0] * aw + 0.5).rounded(.down))
-            let sy = asIndex((src.atlasRect[1] * ah + 0.5).rounded(.down))
-            let sw = Swift.max(asIndex((src.atlasRect[2] * aw + 0.5).rounded(.down)), 1)
-            let sh = Swift.max(asIndex((src.atlasRect[3] * ah + 0.5).rounded(.down)), 1)
+            let sx = asIndex((src.atlasRect[0] + 0.5).rounded(.down))
+            let sy = asIndex((src.atlasRect[1] + 0.5).rounded(.down))
+            let sw = Swift.max(asIndex((src.atlasRect[2] + 0.5).rounded(.down)), 1)
+            let sh = Swift.max(asIndex((src.atlasRect[3] + 0.5).rounded(.down)), 1)
             let kx = Double(sw) / w, ky = Double(sh) / h
             func at(_ q: V3) -> P2 { P2((q.x - x) * kx, (q.y - y) * ky) }
             // (Before the layer's picture is read at all: most layers are nowhere near the arm.)

@@ -689,7 +689,7 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(abs(Arm3D.ink(disk, 200, 200) - 0.6772289156626505) < 1e-12)
     // A layer composed where it lies: its colour where it covers, nothing beside it.
     let atlas = Arm3D.AtlasPixels(pixels: (0..<64).map { [100, 50, 25, 255][$0 % 4] }, width: 4, height: 4)
-    let layer = Arm3D.SourceLayer(x: 10, y: 20, w: 4, h: 4, atlas: SIMD4(0, 0, 1, 1))
+    let layer = Arm3D.SourceLayer(x: 10, y: 20, w: 4, h: 4, atlas: SIMD4(0, 0, 4, 4))
     let picture = Arm3D.compose(atlas, [layer], Arm3D.Rect(x: 8, y: 20, w: 8, h: 4), size: nil, blurBy: 0)
     #expect(picture.width == 8 && picture.height == 4)
     for p in 0..<32 { #expect(Array(picture.pixels[p * 4..<p * 4 + 4]) == (p % 8 < 2 || p % 8 >= 6 ? [0, 0, 0, 0] : [100, 50, 25, 255]), "pixel \(p)") }
@@ -749,26 +749,33 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
         Arm3D.Figure(layers: regions.map { _ in layer }, regions: regions, rest: regions.map { _ in [] }, indices: regions.map { _ in [] }, atlas: atlas,
                      canvas: Arm3D.P2(4, 1), ordinary: regions.map { _ in true })
     }
-    let read = figure([SIMD4(0, 0, 0.5, 1), SIMD4(0.24, 0, 0.5, 1), SIMD4(0.75, 0, 0.5, 1), SIMD4(1, 0, 0.5, 1)], atlas)
+    let read = figure([SIMD4(0, 0, 2, 1), SIMD4(0.96, 0, 2, 1), SIMD4(3, 0, 2, 1), SIMD4(4, 0, 2, 1)], atlas)
     let whole = try #require(read.pixels(0))
     // (100 · 255 + 64) / 128 and (50 · 255 + 64) / 128, whole; nothing where nothing covers.
     #expect(whole.width == 2 && whole.height == 1 && whole.pixels == [199, 100, 0, 128, 0, 0, 0, 0])
     #expect(try #require(read.pixels(1)).pixels == [0, 0, 0, 0, 255, 255, 255, 255], "its corner rounded to the next pixel")
     #expect(try #require(read.pixels(2)).pixels == [255, 255, 255, 9], "cut at the atlas's edge")
     #expect(read.pixels(3) == nil, "nothing left of it")
-    // A piece 1 × 1 laid below a 4 × 1 atlas: the atlas two rows tall, the others' regions half as tall.
+    // A piece 1 × 1 laid below a 4 × 1 atlas: the atlas two rows tall, the others' regions where they were.
     let piece = RigContactRaster(width: 1, height: 1, pixels: [200, 100, 0, 128])
     let (below, regions) = Arm3D.Arms.laidBelow(atlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)], cuts: [(layer: 1, pixels: piece)])
     #expect(below.width == 4 && below.height == 2 && Array(below.pixels[..<16]) == atlas.pixels)
     #expect(Array(below.pixels[16..<20]) == [100, 50, 0, 128] && below.pixels[20...].allSatisfy { $0 == 0 })
-    #expect(regions == [SIMD4(0, 0, 0.5, 0.5), SIMD4(0, 0.5, 0.25, 0.5)])
+    #expect(regions == [SIMD4(0, 0, 2, 1), SIMD4(0, 1, 1, 1)])
     #expect(try #require(figure(regions, below).pixels(1)).pixels == [199, 100, 0, 128])
     // One wider than the atlas is left where it was.
     let wide = RigContactRaster(width: 5, height: 1, pixels: [UInt8](repeating: 1, count: 20))
     #expect(Arm3D.Arms.laidBelow(atlas, regions: [SIMD4(0, 0, 1, 1)], cuts: [(layer: 0, pixels: wide)]).0.height == 1)
     // And with it none is, not even one that fits (as the Rust port's split leaves her whole).
     let both = Arm3D.Arms.laidBelow(atlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)], cuts: [(layer: 1, pixels: piece), (layer: 0, pixels: wide)])
-    #expect(both.0.height == 1 && both.1 == [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)])
+    #expect(both.0.height == 1 && both.1 == [SIMD4(0, 0, 2, 1), SIMD4(2, 0, 2, 1)])
+    // A layer's region read as TS reads it from her atlas (`atlas.y × atlas.height`: 1/6 × 3 is 0.5, to the bit, its
+    // first row 1), not taken to the taller atlas's 0–1 and back (1/6 × 3/5 × 5 is a last bit short of 0.5, row 0).
+    let tall = Arm3D.AtlasPixels(pixels: [10, 10, 10, 255, 20, 20, 20, 255, 30, 30, 30, 255], width: 1, height: 3)
+    let two = RigContactRaster(width: 1, height: 2, pixels: [UInt8](repeating: 1, count: 8))
+    let (under, moved) = Arm3D.Arms.laidBelow(tall, regions: [SIMD4(0, 1.0 / 6, 1, 1.0 / 3), SIMD4(0, 0, 1, 1)], cuts: [(layer: 1, pixels: two)])
+    #expect(under.height == 5 && moved == [SIMD4(0, 0.5, 1, 1), SIMD4(0, 3, 1, 2)])
+    #expect(try #require(figure(moved, under).pixels(0)).pixels == [20, 20, 20, 255])
 }
 
 private func armSource(_ name: String, role: String, side: String?, at box: (Double, Double, Double, Double), region: SIMD4<Double>,
@@ -1114,7 +1121,7 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
 /// Two cloths of one layer (each side's arm under its own): the layer wears one's cut at a time, the other staying in
 /// it until the first is back; and one put back takes off only its own cut.
 @Test func oneLayerWearsOneClothsCutAtATime() throws {
-    let host = Arm3D.ClothHost(rect: SIMD4(330, 560, 100, 240), atlasRect: SIMD4(0, 0, 1, 1), uvRect: SIMD4(0, 0, 1, 1),
+    let host = Arm3D.ClothHost(rect: SIMD4(330, 560, 100, 240), atlasRect: SIMD4(0, 0, 16, 16), uvRect: SIMD4(0, 0, 1, 1),
                                atlas: [UInt8](repeating: 255, count: 16 * 16 * 4), aw: 16, ah: 16, rest: corners(330, 560, 100, 240), indices: [0, 1, 2, 1, 3, 2])
     let arm = Arm3D.ClothArm(s: V3(380, 580, 0), e: V3(385, 800, 0), w: V3(388, 1000, 0), upper: 30, fore: 25, side: -1)
     var a = try #require(Arm3D.ClothLayer.bind(2, host, over: [], arm), "a cloth on the arm")
@@ -1158,7 +1165,7 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
         let at = ((p / 64 / 4) * 16 + p % 64 / 4) * 4
         return Array(herAtlas.pixels[at..<at + 4])
     }
-    let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return SIMD4(a.x, a.y, a.w, a.h) },
+    let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return Arm3D.Arms.inPixels(SIMD4(a.x, a.y, a.w, a.h), width: 64, height: 64) },
                               rest: layers.map(\.rest), indices: layers.map(\.indices), atlas: Arm3D.AtlasPixels(pixels: fine, width: 64, height: 64),
                               canvas: herCanvas, ordinary: layers.map { Arm3D.ordinary($0.source) })
     let side = try #require(Arm3D.Side.bind(figure, "L"))
@@ -1179,7 +1186,7 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
         let at = ((p / 64 / 4) * 16 + p % 64 / 4) * 4
         return Array(herAtlas.pixels[at..<at + 4])
     }
-    let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return SIMD4(a.x, a.y, a.w, a.h) },
+    let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return Arm3D.Arms.inPixels(SIMD4(a.x, a.y, a.w, a.h), width: 64, height: 64) },
                               rest: layers.map(\.rest), indices: layers.map(\.indices), atlas: Arm3D.AtlasPixels(pixels: fine, width: 64, height: 64),
                               canvas: herCanvas, ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
     let side = try #require(Arm3D.Side.bind(figure, "L"))
