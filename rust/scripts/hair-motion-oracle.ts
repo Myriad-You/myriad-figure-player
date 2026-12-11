@@ -2,7 +2,8 @@
 // rust/fixtures/hair-oracle.json (a side lock, locks of one or more strands, back hair, locks whose far hair lies past
 // every strand, locks held at her hairline along their roots or at a rectangle, and one of each held nowhere), each
 // shell's on a playback of its own, driven 2.5 s at 60 fps: her head turned, nodding up and down, rolled, her body
-// leaning forward and back, then held still while her hair settles. Her hairline's hold comes in over the first eighth
+// leaning forward and back, then asked to hold still (her driver easing there until about 1.85 s) while her hair
+// settles, not yet wholly at rest by the end. Her hairline's hold comes in over the first eighth
 // of a second as her head's shell does (`shellActivation`), while her head is already turning. Each frame, the driver
 // her stage drew from (`carried`) and the one her posture followed (`followed`); at each sampled frame (every one of the
 // first nine, then every sixth), each lock's vertices as placed (inspect(): before the body stage). Run from the
