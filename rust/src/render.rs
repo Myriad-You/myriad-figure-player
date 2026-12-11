@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 use std::collections::{HashMap, HashSet};
 
 use crate::arm3d::view::{DEPTH, STENCIL, View as ArmView};
+use crate::frame::{crowned, drawn};
 use crate::stage::Pose;
 use crate::mesh::{Mesh, Vertex};
 use crate::mouth::MouthTexture;
@@ -669,7 +670,7 @@ impl Renderer {
         // Her face draws its silhouette into the mask, and the back hair is drawn over it, each
         // as opaque as it is in its place now.
         // None over a face not drawn, nor a scalp too faint to draw (`drawLayer`'s `crownOccluders`).
-        let crown = self.crown.filter(|&(face, back, _)| face < count && back < count && drawn[face] && !pose.layers.get(back).is_some_and(|s| s[0] < 0.004));
+        let crown = crowned(self.crown, count, &drawn, &pose.layers);
         if let Some((face, back, band)) = crown {
             frame[32..36].copy_from_slice(&band);
             frame[36] = states[face][0];
@@ -1178,15 +1179,6 @@ fn atlas_sampling(label: &'static str) -> wgpu::SamplerDescriptor<'static> {
 /// in `arm3dClothLayer.ts`). Only a cloth's cut and the layer it is lifted off have levels; the others have one.
 fn own_sampling() -> wgpu::SamplerDescriptor<'static> {
     atlas_sampling("rig own picture")
-}
-
-/// Which of `count` layers are drawn at all, by their `states` (`opacity · (1 − behind)` first):
-/// none fainter than 0.004, as `drawLayer` and `redrawAnime25DLayers` leave them out, but those
-/// `retained` (an eye white, which `drawLayer` keeps; nothing `redrawAnime25DLayers` draws is one).
-/// Drawing one that shows nothing is not quite drawing nothing: where it lies a pixel can come out a
-/// level off.
-pub(crate) fn drawn(states: &[[f32; 4]], retained: &[bool], count: usize) -> Vec<bool> {
-    (0..count).map(|i| retained.get(i).copied().unwrap_or(false) || !states.get(i).is_some_and(|s| s[0] < 0.004)).collect()
 }
 
 /// The layers `drawn`, by their `spans` of the index buffer, in as few runs as they make.

@@ -43,6 +43,11 @@ fn drawn_layers(frame: &Frame) -> Vec<(usize, f32)> {
     frame.draws.iter().filter(|d| d.kind == DrawKind::Own).map(|d| (d.layer, d.opacity)).collect()
 }
 
+/// A layer's opacity in the TypeScript player as it is drawn: none fainter than 0.004 but an eye white (`drawLayer`).
+fn shown(opacity: f32, name: &str) -> f32 {
+    if opacity < 0.004 && !name.starts_with("eyewhite") { 0.0 } else { opacity }
+}
+
 #[test]
 fn frames_match_the_typescript_player() {
     match_the_typescript_player(test_figure());
@@ -261,6 +266,7 @@ fn match_the_typescript_player(mut core: FigureCore) {
             assert_eq!(seen["name"].as_str(), Some(layer.name.as_str()));
             let opacity = seen["opacity"].as_f64().unwrap() as f32;
             let ours = drawn.iter().find(|&&(l, _)| l == i).map_or(0.0, |&(_, o)| o);
+            let opacity = shown(opacity, &layer.name);
             worst_opacity = worst_opacity.max((ours - opacity).abs());
             assert!((ours - opacity).abs() < 1e-4, "frame {index} {}: opacity {ours} for {opacity}", layer.name);
             // A layer not drawn is not placed anew by the TypeScript stage: where it stands does not show.
@@ -337,6 +343,7 @@ fn drawn_gesture_arms_rise_and_go_down_as_the_typescript_player_moves_them() {
             let i = core.layout().layers.iter().position(|l| l.name == name).unwrap();
             let opacity = seen["opacity"].as_f64().unwrap() as f32;
             let ours = drawn.iter().find(|&&(l, _)| l == i).map_or(0.0, |&(_, o)| o);
+            let opacity = shown(opacity, name);
             assert!((ours - opacity).abs() < 1e-4, "frame {index} {name}: opacity {ours} for {opacity}");
             if opacity == 0.0 {
                 continue;
