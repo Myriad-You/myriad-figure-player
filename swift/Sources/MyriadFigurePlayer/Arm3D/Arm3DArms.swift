@@ -63,7 +63,7 @@ extension Arm3D {
 
         private var sides: [(index: Int, side: Side, front: [Int])] = []
         private var ids: [Int] = []
-        /// Her layers' names, by place.
+        /// Her layers' names, by place (for `namedPictures`, which the parity test reads).
         private var names: [String] = []
         private var rest: [[SIMD2<Float>]] = []
         private var indices: [[UInt32]] = []
@@ -121,7 +121,8 @@ extension Arm3D {
             let texture = try texture()
             guard texture.count == width * height * 4 else { return bind(layers, canvas: canvas, atlas: nil) }
             let regions = layers.map { SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h) }
-            let cuts = layers.indices.compactMap { i in artwork.plan.cutPixels[layers[i].id].map { (layer: i, pixels: $0) } }
+            let cuts = inInventoryOrder(layers.indices.compactMap { i in artwork.plan.cutPixels[layers[i].id].map { (layer: i, pixels: $0) } },
+                                        names: layers.map(\.source.name))
             let (atlas, moved) = laidBelow(AtlasPixels(pixels: [UInt8](texture), width: width, height: height), regions: regions, cuts: cuts)
             for i in layers.indices { layers[i].region = moved[i] }
             return bind(layers, canvas: canvas, atlas: atlas, readRows: height)
@@ -131,6 +132,15 @@ extension Arm3D {
         /// (`atlas.y × atlas.height`, arm3dPrepare.ts:72; `Math.round(src.atlas.y * gpu.atlasHeight)`, arm3dClothLayer.ts:84).
         static func inPixels(_ a: SIMD4<Double>, width: Int, height: Int) -> SIMD4<Double> {
             SIMD4(a[0] * Double(width), a[1] * Double(height), a[2] * Double(width), a[3] * Double(height))
+        }
+
+        /// `cuts` (by place in `names`, her layers' names) in the order the Rust port's split lays them: its inventory's,
+        /// as each piece's name says (`part:<n>:`, `RigPartSplit.cutIndex`), not her layers'.
+        static func inInventoryOrder(_ cuts: [(layer: Int, pixels: RigContactRaster)], names: [String]) -> [(layer: Int, pixels: RigContactRaster)] {
+            cuts.enumerated().sorted { a, b in
+                let (i, j) = (RigPartSplit.cutIndex(names[a.element.layer]) ?? Int.max, RigPartSplit.cutIndex(names[b.element.layer]) ?? Int.max)
+                return i != j ? i < j : a.offset < b.offset
+            }.map(\.element)
         }
 
         /// `PAD` (split.rs): transparent pixels about each piece laid below the atlas.

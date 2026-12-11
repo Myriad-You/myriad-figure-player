@@ -767,9 +767,10 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(below.width == 20 && below.height == 28 && Array(below.pixels[..<80]) == wideAtlas.pixels)
     func at(_ x: Int, _ y: Int) -> [UInt8] { Array(below.pixels[(y * 20 + x) * 4..<(y * 20 + x) * 4 + 4]) }
     #expect(at(8, 9) == [100, 50, 0, 128] && at(8, 18) == [255, 255, 255, 255] && at(11, 19) == [255, 255, 255, 255])
-    // Nothing else below the atlas: the pieces' pixels only (each 4 bytes; the second's two rows of 4 pixels).
-    let starts: [Int] = [9 * 20 + 8, 18 * 20 + 8, 19 * 20 + 8]
-    let laid = Set(starts.flatMap { (k: Int) -> Range<Int> in k * 4..<k * 4 + 16 })
+    // Nothing else below the atlas: the pieces' pixels only.
+    // (The 1 × 1 piece's 4 bytes at (8, 9); the 4 × 2 one's two rows of 16 at (8, 18) and (8, 19).)
+    let one: Range<Int> = 752..<756, upper: Range<Int> = 1472..<1488, lower: Range<Int> = 1552..<1568
+    let laid = Set<Int>(one).union(upper).union(lower)
     let written: [Int] = below.pixels.indices.filter { (i: Int) -> Bool in i >= 80 && below.pixels[i] != 0 }
     #expect(written.allSatisfy(laid.contains))
     // Their regions their shares of the atlas grown, in singles, times its size (as a moved region is kept there):
@@ -787,6 +788,11 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     let both = Arm3D.Arms.laidBelow(wideAtlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)], cuts: [(layer: 1, pixels: piece), (layer: 0, pixels: wide)])
     let unmoved: [SIMD4<Double>] = [SIMD4(0, 0, 10, 1), SIMD4(10, 0, 10, 1)]
     #expect(both.0.height == 1 && both.1 == unmoved)
+    // Laid in her inventory's order (`part:<n>:`), as the Rust port's split lays them, not her layers': a piece of a
+    // later layer the inventory names first goes first; one not a piece last, as it came.
+    let names = ["top", "part:1:pendant", "hair", "part:0:earring", "other"]
+    let order = Arm3D.Arms.inInventoryOrder([(layer: 1, pixels: piece), (layer: 4, pixels: next), (layer: 3, pixels: next)], names: names)
+    #expect(order.map(\.layer) == [3, 1, 4])
     // A layer's region read as TS reads it from her atlas (`atlas.y × atlas.height`: 1/6 × 3 is 0.5, to the bit, its
     // first row 1), not taken to the taller atlas's 0–1 and back (1/6 × 3/24 × 24 is a last bit short of 0.5, row 0).
     let tall = Arm3D.AtlasPixels(pixels: (0..<60).flatMap { i -> [UInt8] in let v = UInt8(i / 20 * 10 + 10); return [v, v, v, 255] }, width: 20, height: 3)

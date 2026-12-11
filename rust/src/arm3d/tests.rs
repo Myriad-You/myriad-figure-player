@@ -831,7 +831,9 @@ fn layers_are_composed_as_chromium_composes_them_to_the_bit() {
 
 /// `fixtures/bake-figure/`: the test figure with modelled arms on both sides, drawn on rows laid below her atlas (so
 /// the hands' regions end at its bottom edge), and a gem hanging from a choker cut out at load (`split`), which lays
-/// rows below the atlas again. Written by `BAKE_FIGURE_WRITE=1 cargo test writes_the_bake_figure -- --ignored`.
+/// rows below the atlas again; built on `src/fixtures/test-figure` (an edit there changes it). Written, with
+/// `fixtures/bake-figure.json`, by `BAKE_FIGURE_WRITE=1 cargo test bake` (`the_bake_figure_is_as_made`,
+/// `a_modelled_arms_pictures_are_baked_as_they_were`).
 fn bake_figure() -> (Vec<u8>, Vec<u8>) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
     let (width, height, old) = crate::package::Atlas::straight(&std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
@@ -949,7 +951,9 @@ fn the_bake_figure_is_as_made() {
         std::fs::write(format!("{dir}atlas.png"), &atlas).unwrap();
     }
     assert!(std::fs::read(format!("{dir}manifest.json")).unwrap() == manifest, "manifest.json");
-    assert!(std::fs::read(format!("{dir}atlas.png")).unwrap() == atlas, "atlas.png");
+    // Its pixels (not the PNG's bytes, which another encoder writes otherwise).
+    let decoded = |png: &[u8]| crate::package::Atlas::straight(png).unwrap();
+    assert!(decoded(&std::fs::read(format!("{dir}atlas.png")).unwrap()) == decoded(&atlas), "atlas.png");
 }
 
 #[test]
@@ -957,7 +961,12 @@ fn a_modelled_arms_pictures_are_baked_as_they_were() {
     // `fixtures/bake-figure.json`: every picture her modelled arms are drawn with, as bound from
     // `fixtures/bake-figure/` (its size and FNV-1a of its bytes). The Swift port is held to the same, byte for byte.
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/");
-    let rig = crate::package::Rig::read(&std::fs::read(format!("{dir}bake-figure/manifest.json")).unwrap(), &std::fs::read(format!("{dir}bake-figure/atlas.png")).unwrap()).unwrap();
+    // (Written over just now by `the_bake_figure_is_as_made` when regenerated, perhaps at once: bound as made then.)
+    let (manifest, atlas) = match std::env::var_os("BAKE_FIGURE_WRITE") {
+        Some(_) => bake_figure(),
+        None => (std::fs::read(format!("{dir}bake-figure/manifest.json")).unwrap(), std::fs::read(format!("{dir}bake-figure/atlas.png")).unwrap()),
+    };
+    let rig = crate::package::Rig::read(&manifest, &atlas).unwrap();
     // Rows were laid below her atlas as it came, twice over: the hands' regions end above them.
     assert!(rig.playback.atlas_read_height.unwrap() < rig.atlas.height as usize, "{:?} {}", rig.playback.atlas_read_height, rig.atlas.height);
     assert!(rig.playback.layers.iter().any(|l| crate::split::cut_index(&l.name).is_some()), "the gem is cut out");
