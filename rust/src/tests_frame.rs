@@ -299,9 +299,11 @@ fn drawn_gesture_arms_rise_and_go_down_as_the_typescript_player_moves_them() {
     // shoulder, raised and put down while her body leans and turns, so the top under them turns: each is lifted as it
     // rests and then carried, its shift turned with her top. (Lifted where it is drawn instead, an arm on its way
     // misses by up to 0.016 px here.)
-    // A layer held on another is turned as the host's surface turns over one pixel at its anchor, read from
-    // positions in f32: the two players' differ there by a few ulps, which turn the arm by up to some 2.6e-3 px at its
-    // far end, still or moving.
+    // Not to the bit: these arms are her top's copies, reading her top's block of the atlas, and her top's collar is
+    // repainted (`collar::plain`) before each arm finds its anchor in its own pixels; the TypeScript player keeps the
+    // repainted pixels with her top's layer alone, so each arm's anchor there is the original's, some 0.04 px off ours.
+    // As her top is squashed under the anchor (her turn and lean), that shifts each arm whole by up to some 2.6e-3 px,
+    // still or moving. (Her vertices' own f32 steps account for no more than some 3e-4 px of it.)
     const CARRIED: f32 = 4e-3;
     let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/gesture-oracle.json")).unwrap();
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
