@@ -16,7 +16,7 @@ public struct RigArtworkPlan: Sendable {
     /// Every piece cut out, by its layer's name, in her inventory's order (`RigPartSplit.split`), those of a layer
     /// suppressed as a duplicate too: as the Rust port's split lays them below her atlas before it drops those
     /// (`Arm3D.Arms.laidBelow`).
-    public let laidCuts: [(name: String, pixels: RigContactRaster)]
+    let laidCuts: [(name: String, pixels: RigContactRaster)]
     /// Cleaned original crops. Split entries must be cropped from their adjusted atlas rects.
     public let bindingImages: [Int:RigContactRaster]
     /// `turnKeyforms`: a keyed head carries the hair its turn uncovers, and a keyed neck what its turns

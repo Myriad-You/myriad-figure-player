@@ -121,10 +121,7 @@ extension Arm3D {
             let texture = try texture()
             guard texture.count == width * height * 4 else { return bind(layers, canvas: canvas, atlas: nil) }
             let regions = layers.map { SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h) }
-            // Every piece cut out, as the Rust port's split lays them (her inventory's order, a duplicate's too), each at
-            // its layer's place if she draws it.
-            let drawn = Dictionary(layers.indices.filter { layers[$0].cut }.map { (layers[$0].source.name, $0) }, uniquingKeysWith: { a, _ in a })
-            let cuts = artwork.plan.laidCuts.map { (layer: drawn[$0.name], pixels: $0.pixels) }
+            let cuts = laid(artwork.plan.laidCuts, at: layers.indices.filter { layers[$0].cut }.map { (name: layers[$0].source.name, layer: $0) })
             let (atlas, moved) = laidBelow(AtlasPixels(pixels: [UInt8](texture), width: width, height: height), regions: regions, cuts: cuts)
             for i in layers.indices { layers[i].region = moved[i] }
             return bind(layers, canvas: canvas, atlas: atlas, readRows: height)
@@ -136,14 +133,22 @@ extension Arm3D {
             SIMD4(a[0] * Double(width), a[1] * Double(height), a[2] * Double(width), a[3] * Double(height))
         }
 
+        /// Every piece cut out (`laidCuts`, as the Rust port's split lays them: her inventory's order, a duplicate's too),
+        /// each at its layer's place (`drawn`, by the piece's name) if she draws it, none if not.
+        static func laid(_ laidCuts: [(name: String, pixels: RigContactRaster)], at drawn: [(name: String, layer: Int)]) -> [(layer: Int?, pixels: RigContactRaster)] {
+            let place = Dictionary(drawn.map { ($0.name, $0.layer) }, uniquingKeysWith: { a, _ in a })
+            return laidCuts.map { (layer: place[$0.name], pixels: $0.pixels) }
+        }
+
         /// `PAD` (split.rs): transparent pixels about each piece laid below the atlas.
         static let piecePad = 8
 
         /// `atlas` with each cut piece's own pixels (straight; premultiplied here as the renderer premultiplies them) laid
         /// below it, in the order given (her inventory's, as the Rust port's split lays them; a piece of no layer of hers,
         /// cut from a duplicate she does not draw, takes its place all the same), and each layer's region (`regions`, by
-        /// place, 0–1 of `atlas`) where its pixels now are, in the pixels of the atlas returned. A layer's own pixels have not moved: its region is `inPixels` of `atlas`, as TS reads it,
-        /// never taken to the taller atlas's 0–1 and back, which can miss by a last bit. Should any piece not fit (wider
+        /// place, 0–1 of `atlas`) where its pixels now are, in the pixels of the atlas returned. A layer's own pixels have
+        /// not moved: its region is `inPixels` of `atlas`, as TS reads it, never taken to the taller atlas's 0–1 and back,
+        /// which can miss by a last bit. Should any piece not fit (wider
         /// than the atlas less a pad either side, or not whole), none is laid, as the Rust port's split then leaves her
         /// whole.
         ///
@@ -162,7 +167,7 @@ extension Arm3D {
         static func laidBelow(_ atlas: AtlasPixels, regions: [SIMD4<Double>], cuts: [(layer: Int?, pixels: RigContactRaster)]) -> (AtlasPixels, [SIMD4<Double>]) {
             let w = atlas.width, h = atlas.height, pad = piecePad
             var out = regions.map { inPixels($0, width: w, height: h) }
-            guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width + 2 * pad <= w && ($0.layer ?? 0) < regions.count }) else { return (atlas, out) }
+            guard !cuts.isEmpty, cuts.allSatisfy({ $0.pixels.valid && $0.pixels.width + 2 * pad <= w && ($0.layer.map { $0 < regions.count } ?? true) }) else { return (atlas, out) }
             var (x, y, shelf) = (pad, h + pad, 0)
             var places: [(x: Int, y: Int)] = []
             for cut in cuts {

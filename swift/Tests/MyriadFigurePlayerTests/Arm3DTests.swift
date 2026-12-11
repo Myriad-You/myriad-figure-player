@@ -1243,4 +1243,7 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     #expect(plan.suppressedIDs == [1])
     #expect(plan.laidCuts.map(\.name) == ["part:0:gem", "part:1:gem"])
     #expect(plan.cutPixels.count == 1 && plan.renderSources.contains { $0.source.name == "part:1:gem" } && !plan.renderSources.contains { $0.source.name == "part:0:gem" })
+    // Each laid at the place of the layer drawing it, the duplicate's at none, and kept, in that order.
+    let laid = Arm3D.Arms.laid(plan.laidCuts, at: [(name: "part:1:gem", layer: 3)])
+    #expect(laid.map(\.layer) == [nil, 3])
 }
