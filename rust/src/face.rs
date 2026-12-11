@@ -733,9 +733,10 @@ pub struct FaceFrame<'a> {
     pub turn: &'a HeadTurn,
     /// How far the ball has come in since she appeared, 0 to 1.
     pub activation: f32,
-    /// How her sticker faces' stickers move, and how far her head bobs with them (canvas pixels
-    /// at face scale 1).
-    pub stickers: &'a Stickers,
+    /// How her sticker faces' drawings move. None, as the basic driving has it
+    /// (`stickerFaceMotion` null): each is drawn as it is.
+    pub stickers: Option<&'a Stickers>,
+    /// How far their pulses bob her head (canvas pixels at face scale 1): 0 without sticker motion.
     pub head_offset: f32,
     /// How her irises give (`IrisRebound`): `[x, y]` scale (1 at rest), how much more their middle
     /// swells, their highlight's move (half the eye's width) and scale.
@@ -849,7 +850,7 @@ impl Figure {
                     let scale = d[Key::mouthScale];
                     let center = a.mouth.map_or(part.rect.center(), |m| m.center());
                     let width = a.mouth.map_or(part.rect.w, |m| m.x1 - m.x0);
-                    let pulse = frame.stickers.maniac_upper_mouth_pulse;
+                    let pulse = frame.stickers.map_or(0.0, |m| m.maniac_upper_mouth_pulse);
                     for (p, r) in points.iter_mut().zip(rest) {
                         *p = mouth_point(part, &shape, self.roll, speaking, *r);
                         // Sized about her mouth (`RigMouthDeformation` 53–56), then the jaw.
@@ -899,11 +900,14 @@ impl Figure {
                     // Shaped as her shut mouth is (`RigMouthDeformation`'s continuous mouths), it
                     // opens and shuts on its own rhythm, gathered toward its middle when shut.
                     let Some(shape) = frame.mouth else { continue };
-                    let opening = frame.stickers.silly_mouth_open.clamp(0.0, 1.0);
                     let r = &part.rect;
                     let size = r.h.max(1.0);
                     for (p, rest) in points.iter_mut().zip(rest) {
                         *p = mouth_point(part, &shape, self.roll, false, *rest);
+                        // Without sticker motion it is drawn open, as it is (`mouthSilly`'s rhythm
+                        // goes by the motion alone).
+                        let Some(m) = frame.stickers else { continue };
+                        let opening = m.silly_mouth_open.clamp(0.0, 1.0);
                         let lx = ((rest[0] - r.center().0) / (r.w / 2.0).max(1.0)).clamp(-1.0, 1.0);
                         let ly = ((rest[1] - r.center().1) / (r.h / 2.0).max(1.0)).clamp(-1.0, 1.0);
                         let lobe = (std::f32::consts::PI * lx.abs()).sin();
@@ -935,51 +939,53 @@ impl Figure {
                     }
                 }
                 Kind::Styled(styled) => {
-                    let m = frame.stickers;
-                    let r = &part.rect;
-                    let center = [r.center().0, r.center().1];
-                    let around = |p: [f32; 2], pivot: [f32; 2], scale: f32| [pivot[0] + (p[0] - pivot[0]) * scale, pivot[1] + (p[1] - pivot[1]) * scale];
-                    for (p, rest) in points.iter_mut().zip(rest) {
-                        *p = match styled {
-                            Styled::AngerMark | Styled::Sweat => {
-                                let anger = styled == Styled::AngerMark;
-                                let (scale, angle) = if anger { (m.anger_mark_scale, m.anger_mark_rotation) } else { (m.sweat_scale, m.sweat_rotation) };
-                                let offset = if anger { [0.0, m.anger_mark_offset_y] } else { m.sweat_offset };
-                                let q = rotate(around(*p, center, scale), center, angle);
-                                [q[0] + offset[0] * f, q[1] + offset[1] * f]
-                            }
-                            Styled::LoveFace => around(*p, center, m.lovestruck_face_scale),
-                            Styled::Drool => {
-                                // From her mouth's corner on her right, hanging along her face's
-                                // tilt, a little lower as she breathes.
-                                let Some(shape) = frame.mouth else { continue };
-                                let (sin, cos) = self.roll.sin_cos();
-                                let (along, down, drip) = (shape.width * 0.48, shape.height * 0.18, m.lovestruck_drool_offset_y * f);
-                                let x = shape.center_x + along * cos - down * sin;
-                                let y = shape.center_y + along * sin + down * cos;
-                                [p[0] + x - center[0] - drip * sin, p[1] + y - center[1] + drip * cos]
-                            }
-                            Styled::Heart(side) => {
-                                // Where her iris would be looking, shut as her eye shuts, and beating.
-                                let Some(e) = a.eye(side) else { continue };
-                                let open = d[if side == Side::Left { Key::eyeOpenL } else { Key::eyeOpenR }];
-                                let q = around(*p, [e.icx, e.icy], d[Key::irisScale]);
-                                let q = [q[0] + d[Key::eyeX] * 11.0 * f, q[1] + d[Key::eyeY] * 6.0 * f];
-                                let q = [q[0], e.close_y + (q[1] - e.close_y) * (1.0 - 0.8 * smooth((0.32 - open) / 0.32))];
-                                around(q, center, m.lovestruck_heart_scale)
-                            }
-                            Styled::SillyEye(side) | Styled::SillyIris(side) => {
-                                let Some(e) = a.eye(side) else { continue };
-                                let q = around(*p, [e.icx, e.icy], 0.84 + m.silly_eye_scale * 0.16);
-                                if let Styled::SillyIris(_) = styled {
-                                    let o = m.silly_iris_offset[if side == Side::Left { 0 } else { 1 }];
-                                    [q[0] + o[0] * (e.x1 - e.x0).max(1.0), q[1] + o[1] * (e.y1 - e.y0).max(1.0)]
-                                } else {
-                                    q
+                    // Without sticker motion each sticker is drawn as it is (`if (!motion) return`).
+                    if let Some(m) = frame.stickers {
+                        let r = &part.rect;
+                        let center = [r.center().0, r.center().1];
+                        let around = |p: [f32; 2], pivot: [f32; 2], scale: f32| [pivot[0] + (p[0] - pivot[0]) * scale, pivot[1] + (p[1] - pivot[1]) * scale];
+                        for (p, rest) in points.iter_mut().zip(rest) {
+                            *p = match styled {
+                                Styled::AngerMark | Styled::Sweat => {
+                                    let anger = styled == Styled::AngerMark;
+                                    let (scale, angle) = if anger { (m.anger_mark_scale, m.anger_mark_rotation) } else { (m.sweat_scale, m.sweat_rotation) };
+                                    let offset = if anger { [0.0, m.anger_mark_offset_y] } else { m.sweat_offset };
+                                    let q = rotate(around(*p, center, scale), center, angle);
+                                    [q[0] + offset[0] * f, q[1] + offset[1] * f]
                                 }
-                            }
-                            Styled::Nose => [p[0], p[1] - m.maniac * 10.0 * f * smooth((rest[1] - r.y) / r.h.max(1.0))],
-                        };
+                                Styled::LoveFace => around(*p, center, m.lovestruck_face_scale),
+                                Styled::Drool => {
+                                    // From her mouth's corner on her right, hanging along her face's
+                                    // tilt, a little lower as she breathes.
+                                    let Some(shape) = frame.mouth else { continue };
+                                    let (sin, cos) = self.roll.sin_cos();
+                                    let (along, down, drip) = (shape.width * 0.48, shape.height * 0.18, m.lovestruck_drool_offset_y * f);
+                                    let x = shape.center_x + along * cos - down * sin;
+                                    let y = shape.center_y + along * sin + down * cos;
+                                    [p[0] + x - center[0] - drip * sin, p[1] + y - center[1] + drip * cos]
+                                }
+                                Styled::Heart(side) => {
+                                    // Where her iris would be looking, shut as her eye shuts, and beating.
+                                    let Some(e) = a.eye(side) else { continue };
+                                    let open = d[if side == Side::Left { Key::eyeOpenL } else { Key::eyeOpenR }];
+                                    let q = around(*p, [e.icx, e.icy], d[Key::irisScale]);
+                                    let q = [q[0] + d[Key::eyeX] * 11.0 * f, q[1] + d[Key::eyeY] * 6.0 * f];
+                                    let q = [q[0], e.close_y + (q[1] - e.close_y) * (1.0 - 0.8 * smooth((0.32 - open) / 0.32))];
+                                    around(q, center, m.lovestruck_heart_scale)
+                                }
+                                Styled::SillyEye(side) | Styled::SillyIris(side) => {
+                                    let Some(e) = a.eye(side) else { continue };
+                                    let q = around(*p, [e.icx, e.icy], 0.84 + m.silly_eye_scale * 0.16);
+                                    if let Styled::SillyIris(_) = styled {
+                                        let o = m.silly_iris_offset[if side == Side::Left { 0 } else { 1 }];
+                                        [q[0] + o[0] * (e.x1 - e.x0).max(1.0), q[1] + o[1] * (e.y1 - e.y0).max(1.0)]
+                                    } else {
+                                        q
+                                    }
+                                }
+                                Styled::Nose => [p[0], p[1] - m.maniac * 10.0 * f * smooth((rest[1] - r.y) / r.h.max(1.0))],
+                            };
+                        }
                     }
                 }
                 Kind::Face => {
