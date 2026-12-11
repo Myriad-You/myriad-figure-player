@@ -775,6 +775,18 @@ fn a_modelled_arms_pictures_are_read_from_where_the_web_reads_them() {
 }
 
 #[test]
+fn a_blur_is_as_wide_as_skia_makes_it_of_its_deviation_as_a_float() {
+    // 1.329807600338109 as a double makes boxes 2 pixels wide (2, 2, 3: 5 pixels in all); as the
+    // float Skia holds it, 3 (3, 3, 3: 7).
+    let (w, h) = (15, 15);
+    let mut px = vec![0u8; w * h * 4];
+    px[(7 * w + 7) * 4 + 3] = 255;
+    super::canvas::blur(&mut px, w, h, 1.329807600338109);
+    let reached = |at: &dyn Fn(usize) -> usize| (0..15).filter(|&i| px[at(i) * 4 + 3] > 0).count();
+    assert_eq!((reached(&|x| 7 * w + x), reached(&|y| y * w + 7)), (7, 7));
+}
+
+#[test]
 fn layers_are_composed_as_chromium_composes_them_to_the_bit() {
     // `composeArm3DPicture` in Chromium itself (rust/scripts/canvas-oracle.ts), on an atlas of noise, opaque and
     // translucent: rectangles between pixels, scaled draws, layers past the picture's edges, reading past their regions,

@@ -111,6 +111,9 @@ pub(crate) struct AtlasPixels<'a> {
     pub(crate) height: usize,
 }
 
+/// The most `compose` blurs by, in canvas pixels.
+const MOST_BLUR: f64 = 500.0;
+
 /// `composeArm3DPicture`: layers drawn in order, at rest, into `rect` of the canvas: one canvas
 /// pixel each, or `size` pixels in all; each softened by `blur` of those pixels as it is drawn.
 /// Drawn as Chromium draws them (`canvas`).
@@ -123,8 +126,9 @@ pub(crate) fn compose(atlas: &AtlasPixels, layers: &[Source], rect: Rect, size: 
     for layer in layers {
         let atlas = &AtlasPixels { height: layer.atlas_rows.min(atlas.height), ..*atlas };
         let dst = [layer.x - rect.x, layer.y - rect.y, layer.w, layer.h];
-        // (A blur the web cannot set, as `blur(Infinitypx)`, leaves the filter as it was, none.)
-        if blur_by <= 0.0 || !blur_by.is_finite() {
+        // (A blur the web cannot set, as `blur(Infinitypx)`, leaves the filter as it was, none; one
+        // far past any an arm asks for, σ ≤ 10, Skia blurs another way, not modelled: left unblurred.)
+        if blur_by <= 0.0 || !blur_by.is_finite() || blur_by > MOST_BLUR {
             canvas::draw_image(&mut out, width, height, [0, 0], scale, atlas, layer.atlas, dst);
             continue;
         }
