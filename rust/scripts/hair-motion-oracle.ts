@@ -1,0 +1,126 @@
+// Reference motion of locks of hair from the TypeScript player (`FigurePlayer`) for the native ports: the layers of
+// rust/fixtures/hair-oracle.json (a side lock, locks of one or more strands, back hair, locks whose far hair lies past
+// every strand, locks held at her hairline along their roots or at a rectangle, and one of each held nowhere), each
+// shell's on a playback of its own, driven 2.5 s at 60 fps: her head turned, nodding up and down, rolled, her body
+// leaning forward and back, then held still while her hair settles. Her hairline's hold comes in over the first eighth
+// of a second as her head's shell does (`shellActivation`), while her head is already turning. Each frame, the driver
+// her stage drew from (`carried`) and the one her posture followed (`followed`); at each sampled frame (every one of the
+// first nine, then every sixth), each lock's vertices as placed (inspect(): before the body stage). Run from the
+// repository root, with Chromium from `pnpm exec playwright install chromium`:
+//
+//   pnpm exec tsx rust/scripts/hair-motion-oracle.ts > rust/fixtures/hair-motion-oracle.json
+
+import { readFileSync } from 'node:fs'
+import process from 'node:process'
+import { build } from 'esbuild'
+import { chromium } from 'playwright'
+
+const FPS = 60
+const FRAMES = 150
+const DT = 1 / FPS
+
+/** Each number eases from where the last move left it at `from` to `to` by `until`, smoothly, and holds. */
+const MOVES: Array<[string, number, number, number]> = [
+  ['headYaw', 0, 0.3, 0.8],
+  ['headPitch', 0.25, 0.5, -0.6],
+  ['bodyPitch', 0.4, 0.7, 0.5],
+  ['headYaw', 0.6, 0.85, -0.5],
+  ['headPitch', 0.7, 0.95, 0.5],
+  ['headRoll', 0.8, 1.05, 0.4],
+  ['bodyLean', 0.8, 1.1, -0.4],
+  ['bodyPitch', 0.95, 1.2, -0.4],
+  ['headYaw', 1.1, 1.3, 0],
+  ['headPitch', 1.1, 1.3, 0],
+  ['headRoll', 1.15, 1.35, 0],
+  ['bodyLean', 1.15, 1.4, 0],
+  ['bodyPitch', 1.2, 1.4, 0],
+]
+
+function driverAt(t: number): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const [name, from, until, to] of MOVES) {
+    const start = out[name] ?? 0
+    const u = Math.min(1, Math.max(0, (t - from) / (until - from)))
+    out[name] = start + (to - start) * u * u * (3 - 2 * u)
+  }
+  for (const name of Object.keys(out)) {
+    out[name] = Math.round(out[name]! * 1e6) / 1e6
+    if (out[name] === 0) delete out[name]
+  }
+  return out
+}
+
+async function main(): Promise<void> {
+  const root = new URL('../../', import.meta.url)
+  const hair = JSON.parse(readFileSync(new URL('rust/fixtures/hair-oracle.json', root), 'utf8'))
+  const figure = JSON.parse(readFileSync(new URL('src/fixtures/test-figure/manifest.json', root), 'utf8')).anime25dPlayback
+  // The test playbacks of the native ports' tests (`manifest` in rust/src/tests.rs, `playback` in PlayerTests.swift):
+  // 300 × 400, her face 90…210 across and 60…200 down; the test figure's mouth and chest.
+  const base = {
+    kind: figure.kind, version: figure.version, engine: figure.engine,
+    pixelCanvas: { width: 300, height: 400 },
+    anchors: {
+      bodyPivot: { x: 150, y: 400 }, neckPivot: { x: 150, y: 220 }, neckBottom: 240, neckTop: 200, faceScale: 1,
+      face: hair.face,
+      mouth: { x0: 140, x1: 160, y0: 170, y1: 180, cx: 150, cy: 175 },
+      eyeL: { x0: 100, x1: 140, y0: 100, y1: 120, icx: 120, icy: 110, closeY: 114 },
+      eyeR: { x0: 160, x1: 200, y0: 100, y1: 120, icx: 180, icy: 110, closeY: 114 },
+    },
+    mouthProfile: figure.mouthProfile,
+    chestProfile: figure.chestProfile,
+  }
+  // Each shell of the oracle, its pin's mode named (the one an unnamed mode falls back to) and a torso (a playback
+  // names both), with its locks.
+  const playbacks = hair.shells.map((shell: { shellProfile: any, layers: Array<{ layer: unknown }> }) => {
+    const pin = shell.shellProfile.hair.hairlinePin
+    const mode = pin.mode ?? (shell.shellProfile.source === 'anchor-derived' ? 'strand-roots' : 'rectangle')
+    return {
+      ...base,
+      shellProfile: {
+        ...shell.shellProfile,
+        hair: { ...shell.shellProfile.hair, hairlinePin: { ...pin, mode } },
+        torso: { enabled: true, blend: 0.5, centerX: 150, radiusX: 80, radiusZ: 50 },
+      },
+      layers: shell.layers.map(c => c.layer),
+    }
+  })
+  const atlas = readFileSync(new URL('src/fixtures/test-figure/atlas.png', root))
+  const script = (await build({ entryPoints: [new URL('hair-motion-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'HairMotionOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
+  const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
+  try {
+    const page = await browser.newPage()
+    page.on('pageerror', error => console.error(`page: ${error.message}`))
+    await page.route('http://figure.test/**', (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><body></body>' })
+      if (path === '/atlas.png') return route.fulfill({ contentType: 'image/png', body: atlas })
+      return route.fulfill({ status: 404 })
+    })
+    await page.goto('http://figure.test/')
+    await page.addScriptTag({ content: script })
+    const frames = Array.from({ length: FRAMES }, (_, i) => driverAt((i + 1) * DT))
+    const sampled = Array.from({ length: FRAMES }, (_, i) => i).filter(i => i < 9 || i % 6 === 5)
+    // Her hair swinging and nothing else moving her by itself: no breath, breeze, blinks, sway or talking.
+    const switches = { breathing: false, torsoBreath: false, hairWind: false, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
+    const runs = []
+    for (const playback of playbacks) {
+      const request = JSON.stringify({ playback, frames, sampled, dt: DT, switches })
+      runs.push({ playback, ...(await page.evaluate(`HairMotionOracle.run(${request})`) as object) })
+    }
+    process.stdout.write(`${JSON.stringify({
+      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.',
+      dt: DT,
+      switches,
+      frames,
+      runs,
+    })}\n`)
+  }
+  finally {
+    await browser.close()
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error)
+  process.exit(1)
+})

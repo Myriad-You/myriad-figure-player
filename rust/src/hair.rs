@@ -7,6 +7,7 @@
 
 use std::f64::consts::PI;
 
+use crate::glint::js_hypot;
 use crate::mesh::Mesh;
 use crate::package::{Playback, ShellProfile, Strand};
 use crate::shell::{self, Mode, clamp};
@@ -56,7 +57,7 @@ fn wrap(a: f64) -> f64 {
 
 impl Chain {
     fn new(root: [f64; 2], tip: [f64; 2]) -> Chain {
-        let length = (tip[0] - root[0]).hypot(tip[1] - root[1]);
+        let length = js_hypot(tip[0] - root[0], tip[1] - root[1]);
         let rest = if length > 1e-6 { [(tip[0] - root[0]) / length, (tip[1] - root[1]) / length] } else { [0.0, 1.0] };
         let zero = [0.0; LINKS + 1];
         Chain {
@@ -88,7 +89,7 @@ impl Chain {
         if !rx.is_finite() || !ry.is_finite() {
             return;
         }
-        if !self.settled || (rx - self.x[0]).hypot(ry - self.y[0]) > self.link_length * LINKS as f64 * 0.5 {
+        if !self.settled || js_hypot(rx - self.x[0], ry - self.y[0]) > self.link_length * LINKS as f64 * 0.5 {
             self.reset(rx, ry);
             // Set where it hangs, it is settled from its first step with time in it (the Mac's
             // first frame always has some).
@@ -133,7 +134,7 @@ impl Chain {
                 self.vy[i] += ay * h;
                 let (mut nx, mut ny) = (before_x + self.vx[i] * h, before_y + self.vy[i] * h);
                 let (dx, dy) = (nx - self.x[i - 1], ny - self.y[i - 1]);
-                let distance = dx.hypot(dy);
+                let distance = js_hypot(dx, dy);
                 if distance > 1e-9 {
                     // The link keeps its length, and swings no further than the limit.
                     let (mut ux, mut uy) = (dx / distance, dy / distance);
@@ -578,7 +579,8 @@ fn constrain(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
         .iter()
         .map(|&[a, b]| {
             let (a, b) = (d(base[a as usize]), d(base[b as usize]));
-            (b[0] - a[0]).hypot(b[1] - a[1]) * 1.25
+            // Kept as the reference keeps it, a `Float32Array`.
+            (js_hypot(b[0] - a[0], b[1] - a[1]) * 1.25) as f32 as f64
         })
         .collect();
     let mobility = &layer.mobility;
