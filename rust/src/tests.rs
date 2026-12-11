@@ -2153,7 +2153,8 @@ fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
 fn a_drawn_gesture_arm_is_lifted_to_the_bit_as_the_web_lifts_it() {
     // rust/fixtures/gesture-lift-oracle.json: what the TypeScript presenter (`Anime25DArmVariants`) wrote into each
     // arm's `deformed` (its vertices as they rest, lifted) at each time: a hand on her chest lifted from her left
-    // shoulder (her drawn arm's top), a wave on her right moved whole; raised at 1 s, put down at 3 s. Its weights are a
+    // shoulder (her drawn arm's top), a wave on her right moved whole; raised at 1 s, put down at 3 s, raised again at 5 s
+    // and put down on the way up (down from where it was). Its weights are a
     // `Float32Array`'s and each vertex is rounded once, `Math.fround(rest + shift * weight)`: weights kept as f64, or the
     // shift rounded before it is added, miss on some vertices by a bit.
     let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/gesture-lift-oracle.json")).unwrap();
@@ -2183,7 +2184,7 @@ fn a_drawn_gesture_arm_is_lifted_to_the_bit_as_the_web_lifts_it() {
         let (mut lifted, mut wrong) = (rest.clone(), 0);
         for frame in oracle["frames"].as_array().unwrap() {
             let t = frame["t"].as_f64().unwrap();
-            gestures.follow(if t < 3.0 { &up } else { &down });
+            gestures.follow(if frame["raised"] == true { &up } else { &down });
             gestures.step(t);
             if carried {
                 gestures.lift_rest(t, &ranges, &rest, &mut lifted);

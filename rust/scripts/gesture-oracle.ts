@@ -18,7 +18,7 @@ const DT = 1 / FPS
 
 /** Each number moves from 0 at `from` to `to` by `until`, smoothly, and holds. */
 const MOVES: Array<[string, number, number, number]> = [
-  ['bodyLean', 0.1, 0.6, 0.5],
+  ['bodyLean', 0.1, 0.6, 1],
   ['torsoTurn', 0.2, 0.7, 0.5],
 ]
 /** Each gesture's driver: 1 from `on` until `off`. */

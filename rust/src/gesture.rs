@@ -170,8 +170,9 @@ impl Gestures {
         }
     }
 
-    /// `applyOpacity`, once stepped: writes this frame's opacity into `layers` (`[opacity, …]` by layer): the gesture
-    /// arm shown, the others hidden, her drawn arm faded under it. After every layer's own opacity is written.
+    /// `applyOpacity`, once stepped (`step`, which it no longer does itself): writes this frame's opacity into `layers`
+    /// (`[opacity, …]` by layer): the gesture arm shown, the others hidden, her drawn arm faded under it. After every
+    /// layer's own opacity is written.
     pub fn apply_opacity(&self, t: f64, layers: &mut [[f32; 4]]) {
         for side in &self.sides {
             if side.variants.is_empty() {
@@ -208,6 +209,8 @@ impl Gestures {
     /// `writeShift` of each gesture arm held rigid on what it rides: its vertices in `lifted` as they rest (`rest`), the
     /// shown one's moved down by this frame's shift, for what carries it to place (`applyLift` writes its `deformed`,
     /// which its `layerTransform` then carries).
+    /// (Its carry then adds what it adds on the CPU, a keyed turn's offsets or a bridge's bend; the web's `writeShift`
+    /// overwrites those in `deformed`. A gesture arm is neither.)
     pub fn lift_rest(&self, t: f64, ranges: &[Option<std::ops::Range<usize>>], rest: &[[f32; 2]], lifted: &mut [[f32; 2]]) {
         for side in &self.sides {
             let shift = side.shift(t);
@@ -226,6 +229,9 @@ impl Gestures {
 
     /// `applyLift` of a gesture arm not held rigid on anything: the shown one's vertices in `positions` moved down by
     /// this frame's shift, once her layers are deformed.
+    /// (Not the web's: its `deformed` is `rest` lifted, which her layer's own transform then moves on the GPU, so the
+    /// shift turns with that transform and her CPU deformation of it is dropped; here the shift is added where she is
+    /// drawn, straight down.)
     pub fn apply_lift(&self, t: f64, ranges: &[Option<std::ops::Range<usize>>], positions: &mut [[f32; 2]]) {
         for side in &self.sides {
             let (Some(shown), Some(shift)) = (side.shown, side.shift(t)) else { continue };

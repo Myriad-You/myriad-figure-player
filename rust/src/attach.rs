@@ -525,6 +525,7 @@ impl Attachment {
     /// (`leanAnime25DAttachment`).
     /// `rest`: its own vertices as they rest this frame, what it carries to place (its `deformed`, which its
     /// `layerTransform` carries): `mesh.rest`, but for a gesture arm on its way up or down (`Gestures::lift_rest`).
+    /// Where its hosts are is read against `mesh.rest` still: they are not lifted.
     pub(crate) fn apply(&self, mesh: &Mesh, rest: &[[f32; 2]], positions: &mut [[f32; 2]], turn: &HeadTurn, keyed: bool, lean: Option<&crate::figure::Body>) {
         let (amount, nod) = (turn.amount, turn.nod_amount);
         let Some(range) = mesh.ranges[self.layer].clone() else { return };

@@ -629,11 +629,12 @@ impl Stage {
         // it rides is carried there lifted (`applyLift` writes its vertices, which its carry then moves).
         self.gestures.follow(d);
         self.gestures.step(t);
-        let rest = if self.lifted.len() == mesh.rest.len() {
+        let rest = if self.lifted.is_empty() {
+            &mesh.rest
+        } else {
+            debug_assert_eq!(self.lifted.len(), mesh.rest.len());
             self.gestures.lift_rest(t, &mesh.ranges, &mesh.rest, &mut self.lifted);
             &self.lifted
-        } else {
-            &mesh.rest
         };
         // Her accessories ride what they are on as it has gone (`RigAttachmentBindings.resolve`),
         // and her earrings swing from there.
@@ -644,9 +645,10 @@ impl Stage {
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.
         self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
-        // Her drawn arm fading under the gesture arm that comes up, which rises in from below once she is drawn.
         self.modelled.follow(d);
         let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
+        // Her drawn arm fading under the gesture arm that comes up; one not held on anything rises in from below once
+        // she is drawn.
         self.gestures.apply_opacity(t, &mut shown);
         self.modelled.apply_opacity(t, &mut shown);
         self.gestures.apply_lift(t, &mesh.ranges, &mut self.positions);
