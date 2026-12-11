@@ -244,6 +244,8 @@ pub(crate) struct Fixed {
     pub front_hair: Vec<bool>,
     pub head_face: Vec<usize>,
     pub crown: Option<(usize, usize, [f32; 4])>,
+    /// Each layer drawn however faint (`retainWhenHidden`: an eye white).
+    pub retained: Vec<bool>,
 }
 
 impl Fixed {
@@ -262,7 +264,8 @@ impl Fixed {
             let r = &playback.layers[c.back].atlas;
             (c.face, c.back, [c.band.start as f32, c.band.end as f32, r.y, r.h])
         });
-        Fixed { spans, face, brows, front_hair, head_face, crown }
+        let retained = playback.layers.iter().map(|l| l.name.starts_with("eyewhite")).collect();
+        Fixed { spans, face, brows, front_hair, head_face, crown, retained }
     }
 }
 
@@ -297,6 +300,21 @@ pub fn body_point(pose: &Pose, p: [f32; 2]) -> [f32; 2] {
     [f[0] + (p[0] - f[0]) / (1.0 + gradient).sqrt(), p[1] - amount * t * t * (3.0 - 2.0 * t)]
 }
 
+/// Which of `count` layers are drawn at all, by their `states` (`opacity · (1 − behind)` first):
+/// none fainter than 0.004, as `drawLayer` and `redrawAnime25DLayers` leave them out, but those
+/// `retained` (an eye white, which `drawLayer` keeps; nothing `redrawAnime25DLayers` draws is one).
+/// Drawing one that shows nothing is not quite drawing nothing: where it lies a pixel can come out a
+/// level off.
+pub(crate) fn drawn(states: &[[f32; 4]], retained: &[bool], count: usize) -> Vec<bool> {
+    (0..count).map(|i| retained.get(i).copied().unwrap_or(false) || !states.get(i).is_some_and(|s| s[0] < 0.004)).collect()
+}
+
+/// Her `crown` (face, back hair, band) where her scalp is drawn again over her face this frame: not over a face not
+/// `drawn`, nor of back hair itself fainter than 0.004 (`drawLayer`'s `crownOccluders`), of the `count` layers posed.
+pub(crate) fn crowned(crown: Option<(usize, usize, [f32; 4])>, count: usize, drawn: &[bool], layers: &[[f32; 4]]) -> Option<(usize, usize, [f32; 4])> {
+    crown.filter(|&(face, back, _)| face < count && back < count && drawn[face] && !layers.get(back).is_some_and(|s| s[0] < 0.004))
+}
+
 /// The list `Renderer::draw` draws a pose by: the masks and the draws, in order. Pure.
 /// `neck_fade` is left false: `FigureCore::frame_of` marks it.
 pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh: &Mesh, pose: &Pose) -> (Vec<MaskDraw>, Vec<Draw>) {
@@ -313,7 +331,9 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
             }
         }
     }
-    let crown = fixed.crown.filter(|&(face, back, _)| face < count && back < count);
+    // None too faint to draw (`drawLayer`), nor her scalp drawn again over a face not drawn or too faint itself.
+    let drawn = drawn(&states, &fixed.retained, layer_count);
+    let crown = crowned(fixed.crown, count, &drawn, &pose.layers);
     let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..layer_count).collect());
     let brows_after = (pose.brows_over_hair > 0.0 && !fixed.brows.is_empty() && !fixed.head_face.is_empty())
         .then(|| sequence.iter().rev().find(|&&i| fixed.front_hair.get(i).copied().unwrap_or(false)).copied())
@@ -370,7 +390,7 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
             }
         }
         let s = state(i);
-        draws.push(Draw {
+        draws.extend(drawn[i].then(|| Draw {
             layer: i,
             kind: DrawKind::Own,
             triangles: fixed.spans[i].clone(),
@@ -378,7 +398,7 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
             tint: tint(i),
             clip: eye_clip(s),
             neck_fade: false,
-        });
+        }));
         if let Some((_, back, band)) = crown.filter(|_| at_face) {
             let clip = Clip::Crown { start: band[0], end: band[1], atlas_y: band[2], atlas_h: band[3] };
             draws.push(Draw {
