@@ -349,4 +349,18 @@ private func wavingFigure() throws -> RigSceneMotion {
     still.answersGestures = false
     let input = still.step(driver, scene: scene, time: 1, elapsed: 1.0 / 60)
     #expect(input.driver.angleZ == driver.angleZ && input.driver.angleY == driver.angleY && input.driver.body == driver.body)
+    // Her pose before a host's inertia (`followed`) is what her torso and posture follow; the scene draws her from hers after.
+    var followed = driver, inertial = RigBodyPosture(), torsoAlone = RigTorso.YawState(), motionAlone = RigBodyLift.Motion()
+    followed.angleX = 0.5; followed.angleY = -0.1; followed.body = -0.2
+    inertial.answersGestures = false
+    for i in 1...10 {
+        let time = Double(i) / 60, dt = 1.0 / 60
+        let rotation = torsoAlone.step(angleX: followed.angleX - followed.torsoTurn * scene.headRidesBody, body: followed.body, deltaSeconds: dt,
+                                       yawFollowScale: RigTorso.yawFollow(scene.secondary.torsoProfile, bodyYaw: followed.bodyYaw),
+                                       directedTurn: followed.torsoTurn, figure: scene.secondary.figure != nil)
+        motionAlone.stepAutomatic(current: followed, time: time, elapsed: dt, breathWeight: scene.physics.breath(after: driver, elapsed: dt))
+        let given = inertial.step(driver, followed: followed, scene: scene, time: time, elapsed: dt)
+        #expect(given.torsoRotation.yawSine == rotation.yawSine && given.bodyPosture.pitch.value == motionAlone.pitch.value && given.bodyPosture.lift.value == motionAlone.lift.value)
+        #expect(given.driver.angleX == driver.angleX && given.driver.angleY == driver.angleY && given.driver.body == driver.body)
+    }
 }
