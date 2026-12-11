@@ -856,6 +856,34 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     return d
 }
 
+@MainActor @Test func whatIsDrawnOverAModelledArmAgainIsWhatTheWebDrawsAsAnOrdinaryPicture() throws {
+    // arm3dArm.ts:616: what lies in front of her drawn arm is drawn over the modelled one again (`front`) only if it is
+    // drawn as an ordinary picture (`anime25DRenderKind`, layerGpuAssembly.ts:632): not her neck, nor an eye white or an
+    // iris, by its name or by its role alone, with a side or without. (Their near misses are ordinary.)
+    var layers = try herLayers([("wave", oracle["models"]["bust"])])
+    let over: [(String, String, String?)] = [
+        ("neck", "neck", nil), ("neck-shadow", "neck-shadow", nil), ("eyewhite-x", "eyewhite", nil), ("irides-x", "irides", nil),
+        ("irides-R", "irides", "R"), ("eyewhite", "eye-accent", nil), ("irides", "eye-accent", nil),
+        ("silly-white", "eye-silly-white", nil), ("silly", "iris-silly", nil), ("heart", "lovestruck-heart", nil),
+        ("silly-white-L", "eye-silly-white", "L"), ("heart-R", "lovestruck-heart", "R"),
+        ("my-eyewhite", "eye-accent", nil), ("my-irides", "eye-accent", "L"), ("eyelash-L", "eyelash", "L"), ("eye-close-R", "eye-close", "R"),
+        ("iris-shine", "iris", nil), ("heart-sticker", "lovestruck-face-effect", nil),
+    ]
+    let at = try #require(layers.firstIndex { $0.source.role == "arm-variant" })
+    for (k, (name, role, side)) in over.enumerated() {
+        let source = try armSource(name, role: role, side: side, at: (250, 200, 50, 20), region: SIMD4(0, 0.25, 0.25, 0.25))
+        layers.insert(Arm3D.Arms.Layer(id: 100 + k, source: source, rest: corners(250, 200, 50, 20), indices: [0, 1, 2, 1, 3, 2]), at: at + k)
+    }
+    let arms = Arm3D.Arms.bind(layers, canvas: herCanvas, atlas: herAtlas)
+    #expect(arms.modelled.left && !arms.modelled.right)
+    var play = Played(arms, layers)
+    let draws = play.frame(0, RigDriver())
+    let named = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.source.name) })
+    #expect(draws.count == 1 && draws.first?.front.compactMap { named[$0] } == [
+        "necklace", "neck-shadow", "my-eyewhite", "my-irides", "eyelash-L", "eye-close-R", "iris-shine", "heart-sticker",
+    ])
+}
+
 @MainActor @Test func aSideIsModelledOnlyWhereItsGestureArmsCarryAModelThatBinds() throws {
     let model = oracle["models"]["bust"]
     func modelled(_ layers: [Arm3D.Arms.Layer], atlas: Arm3D.AtlasPixels? = herAtlas) -> Bool {

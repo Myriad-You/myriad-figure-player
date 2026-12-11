@@ -25,7 +25,7 @@ extension Arm3D {
         /// The atlas she is drawn from, premultiplied.
         var atlas: AtlasPixels
         var canvas: P2
-        /// Layers drawn as ordinary pictures (not eyes).
+        /// Layers drawn as ordinary pictures (`renderKind` `ordinary`: not her neck, an eye white or an iris).
         var ordinary: [Bool]
         /// The pieces cut out of a layer she shared, each drawn from pixels of its own (`createCutTexture`, their
         /// `ownTexture`).
