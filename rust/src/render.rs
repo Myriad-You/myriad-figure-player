@@ -160,16 +160,10 @@ impl Renderer {
         atlas_levels.make(&mut encoder, None);
         queue.submit([encoder.finish()]);
         let atlas_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        // The atlas keeps an 8 px gutter, so sampling stays above the second level.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("rig atlas"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            lod_max_clamp: 1.5,
             // Drawn smaller and slanted, hair strands and outlines keep their line (`ATLAS_MAX_ANISOTROPY`).
             anisotropy_clamp: ATLAS_MAX_ANISOTROPY,
-            ..Default::default()
+            ..atlas_sampling("rig atlas")
         });
 
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
@@ -278,7 +272,7 @@ impl Renderer {
             ],
         });
         let own = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "own_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None);
-        let own_sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("rig own picture"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        let own_sampler = device.create_sampler(&own_sampling());
         let glint_pipeline = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "glint_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None);
         let glint = crate::glint_pass::GlintPass::new(device, queue, glint_pipeline, &own_layout, &own_sampler, ATLAS_FORMAT);
         // Only where a modelled arm's upper arm is marked (`gl.EQUAL, ARM3D_STENCIL`); anywhere;
@@ -831,7 +825,15 @@ impl Renderer {
                     let at_face = face.is_some_and(|f| self.spans[i].start == f);
                     if at_face {
                         for (b, _) in behind.iter().filter(|(b, _)| !(on_surface && worn.contains_key(b))) {
-                            pass.draw_indexed(self.spans[*b].clone(), 0, 1..2);
+                            // One a cloth is lifted off, without it, as in its own place (`drawBehindFace`).
+                            if let Some(id) = worn.get(b) {
+                                pass.set_pipeline(&self.own);
+                                pass.set_bind_group(2, &self.owned[&(*b, *id)], &[]);
+                                pass.draw_indexed(self.spans[*b].clone(), 0, 1..2);
+                                pass.set_pipeline(&self.color);
+                            } else {
+                                pass.draw_indexed(self.spans[*b].clone(), 0, 1..2);
+                            }
                         }
                     }
                     if on_surface && worn.contains_key(&i) {
@@ -1153,6 +1155,25 @@ const MAGNIFY_THRESHOLD: f64 = 1.05;
 /// `ATLAS_MAX_ANISOTROPY`.
 const ATLAS_MAX_ANISOTROPY: u16 = 4;
 
+/// How the atlas is read: linearly, between its levels, never past the second (it keeps an 8 px gutter:
+/// `anime25DAtlasMaxLod`).
+fn atlas_sampling(label: &'static str) -> wgpu::SamplerDescriptor<'static> {
+    wgpu::SamplerDescriptor {
+        label: Some(label),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        lod_max_clamp: 1.5,
+        ..Default::default()
+    }
+}
+
+/// How a picture of its own is read: as the atlas is, without its anisotropy (the web's cloth pictures, `createTexture`
+/// in `arm3dClothLayer.ts`). Only a cloth's cut and the layer it is lifted off have levels; the others have one.
+fn own_sampling() -> wgpu::SamplerDescriptor<'static> {
+    atlas_sampling("rig own picture")
+}
+
 /// Where a `canvas` is drawn in a target of `size` pixels: (x, y, width, height). A target the
 /// reference would make for it (each side the canvas's at one scale, rounded:
 /// `resolveAnime25DRenderSurface`) is filled as it fills it, each side to its edges; any other is
@@ -1198,6 +1219,15 @@ pub(crate) fn texels_per_unit(layers: &[crate::package::Layer], atlas_width: f64
 #[cfg(test)]
 mod fit_tests {
     use super::fit;
+
+    #[test]
+    fn a_picture_of_its_own_is_read_as_the_atlas_is() {
+        // Linear between levels, never past the second (`LINEAR_MIPMAP_LINEAR`, `TEXTURE_MAX_LOD` 1.5), no anisotropy.
+        let own = super::own_sampling();
+        assert_eq!((own.mag_filter, own.min_filter, own.mipmap_filter), (wgpu::FilterMode::Linear, wgpu::FilterMode::Linear, wgpu::MipmapFilterMode::Linear));
+        assert_eq!((own.lod_min_clamp, own.lod_max_clamp, own.anisotropy_clamp), (0.0, 1.5, 1));
+        assert_eq!(own, super::atlas_sampling("rig own picture"));
+    }
 
     #[test]
     fn a_target_the_reference_would_make_is_filled_and_any_other_fitted() {

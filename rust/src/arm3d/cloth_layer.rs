@@ -195,12 +195,7 @@ impl ClothLayer {
             return;
         }
         for i in 0..self.count {
-            let (mut x, mut y) = (0f32, 0f32);
-            for k in 0..3 {
-                let v = now.get(self.on_at[i * 3 + k] as usize).copied().unwrap_or([0.0; 2]);
-                x += v[0] * self.on_share[i * 3 + k];
-                y += v[1] * self.on_share[i * 3 + k];
-            }
+            let [x, y] = on_layer(now, &self.on_at[i * 3..i * 3 + 3], &self.on_share[i * 3..i * 3 + 3]);
             self.to[i * 3] = x;
             self.to[i * 3 + 1] = y;
             self.to[i * 3 + 2] = self.rest[i * 3 + 2];
@@ -277,6 +272,18 @@ fn from_limb(x: f64, y: f64, a: V3, b: V3) -> f64 {
     let l = dx * dx + dy * dy;
     let t = if l < 1e-9 { 0.0 } else { (((x - a[0]) * dx + (y - a[1]) * dy) / l).clamp(0.0, 1.0) };
     (x - a[0] - dx * t).hypot(y - a[1] - dy * t)
+}
+
+/// A node where the layer's vertices now are (`now`): its three (`at`) by their shares, summed as the web sums them, in
+/// doubles, and kept in singles once (`Arm3DClothLayer.step`).
+pub(crate) fn on_layer(now: &[[f32; 2]], at: &[u32], share: &[f32]) -> [f32; 2] {
+    let (mut x, mut y) = (0f64, 0f64);
+    for (&v, &s) in at.iter().zip(share) {
+        let v = now.get(v as usize).copied().unwrap_or([0.0; 2]);
+        x += v[0] as f64 * s as f64;
+        y += v[1] as f64 * s as f64;
+    }
+    [x as f32, y as f32]
 }
 
 /// `onMesh`: each node (`rest`, x y z triples) on a mesh as it rests (`at`): the triangle it lies
