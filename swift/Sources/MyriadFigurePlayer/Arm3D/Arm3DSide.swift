@@ -1102,3 +1102,24 @@ extension Arm3D {
         return [a[0], a[1], a[2], b[0], b[1], b[2]]
     }
 }
+
+extension Arm3D.Side {
+    /// Every picture it is drawn with, by name (its layers' `names`, by place): each gesture's (by its layer's name),
+    /// each gesture layer's own, each cloth's (by its host's name). As the Rust port names them for
+    /// `rust/fixtures/bake-figure.json`, which this port is held to.
+    func namedPictures(_ names: [String]) -> [(name: String, picture: Arm3D.Tex)] {
+        var out: [(name: String, picture: Arm3D.Tex)] = []
+        for g in gestures {
+            let b = g.bound, at = names[g.layer]
+            let all: [(String, Arm3D.Tex?)] = [
+                ("sleeve", b.sleeve), ("hand", b.hand), ("drawn", b.drawn), ("armMask", b.armMask), ("restArm", b.restArm.tex),
+                ("lifted", b.lifted), ("full", b.full), ("cap", b.cap), ("elbow", b.elbow), ("held", b.held),
+                ("heldBeside", b.heldBeside), ("heldFore", b.heldFore), ("heldForeFront", b.heldForeFront), ("groundClip", b.groundClip?.tex),
+            ]
+            for (kind, t) in all { if let t { out.append(("\(at)/\(kind)", t)) } }
+        }
+        out += owns.map { ("\(names[$0.layer])/own", $0.picture) }
+        for c in cloths { out += [("\(names[c.host])/clothPiece", c.piece), ("\(names[c.host])/clothWithout", c.without)] }
+        return out
+    }
+}

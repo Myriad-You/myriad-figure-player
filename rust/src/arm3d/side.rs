@@ -1292,3 +1292,38 @@ pub(crate) fn affine_fit(from: &[f64], to: &[f64]) -> Option<[f64; 6]> {
     let (a, b) = (solve(ux, uy, u1), solve(vx, vy, v1));
     Some([a[0], a[1], a[2], b[0], b[1], b[2]])
 }
+
+#[cfg(test)]
+impl Side {
+    /// Every picture it is drawn with, by name: each gesture's (by its layer's name), each gesture layer's own, each
+    /// cloth's (by its host's name). For `fixtures/bake-figure.json`, which the Swift port is held to.
+    pub(crate) fn named_pictures(&self, layers: &[crate::package::Layer]) -> Vec<(String, &Tex)> {
+        let mut out = Vec::new();
+        for g in &self.gestures {
+            let (b, at) = (&g.bound, &layers[g.layer].name);
+            let all = [
+                ("sleeve", Some(&b.sleeve)),
+                ("hand", Some(&b.hand)),
+                ("drawn", Some(&b.drawn)),
+                ("armMask", Some(&b.arm_mask)),
+                ("restArm", Some(&b.rest_arm.0)),
+                ("lifted", b.lifted.as_ref()),
+                ("full", b.full.as_ref()),
+                ("cap", b.cap.as_ref()),
+                ("elbow", b.elbow.as_ref()),
+                ("held", b.held.as_ref()),
+                ("heldBeside", b.held_beside.as_ref()),
+                ("heldFore", b.held_fore.as_ref()),
+                ("heldForeFront", b.held_fore_front.as_ref()),
+                ("groundClip", b.ground_clip.as_ref().map(|c| &c.0)),
+            ];
+            out.extend(all.into_iter().filter_map(|(kind, t)| t.map(|t| (format!("{at}/{kind}"), t))));
+        }
+        out.extend(self.owns.iter().map(|(layer, t)| (format!("{}/own", layers[*layer].name), t)));
+        for c in &self.cloths {
+            out.push((format!("{}/clothPiece", layers[c.host].name), &c.piece));
+            out.push((format!("{}/clothWithout", layers[c.host].name), &c.without));
+        }
+        out
+    }
+}

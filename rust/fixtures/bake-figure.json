@@ -1,0 +1,148 @@
+{
+  "pictures": [
+    {
+      "fnv": "6f38565ff7e8aa61",
+      "height": 2048,
+      "name": "L:arm-variant-wave-left/sleeve",
+      "width": 1024
+    },
+    {
+      "fnv": "cdcd3faa4ff205f6",
+      "height": 128,
+      "name": "L:arm-variant-wave-left/hand",
+      "width": 90
+    },
+    {
+      "fnv": "729758bc6e1c43f6",
+      "height": 128,
+      "name": "L:arm-variant-wave-left/drawn",
+      "width": 90
+    },
+    {
+      "fnv": "0d60cf9f31846bef",
+      "height": 541,
+      "name": "L:arm-variant-wave-left/armMask",
+      "width": 150
+    },
+    {
+      "fnv": "49e8ab595f07f8c5",
+      "height": 541,
+      "name": "L:arm-variant-wave-left/restArm",
+      "width": 150
+    },
+    {
+      "fnv": "7c6b6ee90b47f18c",
+      "height": 2048,
+      "name": "L:arm-variant-wave-left/lifted",
+      "width": 1024
+    },
+    {
+      "fnv": "f702f19e55889a3a",
+      "height": 40,
+      "name": "L:arm-variant-wave-left/full",
+      "width": 40
+    },
+    {
+      "fnv": "fac0e14b7d23f06d",
+      "height": 512,
+      "name": "L:arm-variant-wave-left/elbow",
+      "width": 512
+    },
+    {
+      "fnv": "5439e42cc607956f",
+      "height": 2048,
+      "name": "L:arm-variant-chest-left/sleeve",
+      "width": 1024
+    },
+    {
+      "fnv": "e741545bf00f7f83",
+      "height": 128,
+      "name": "L:arm-variant-chest-left/hand",
+      "width": 90
+    },
+    {
+      "fnv": "8f836502add1c19d",
+      "height": 128,
+      "name": "L:arm-variant-chest-left/drawn",
+      "width": 90
+    },
+    {
+      "fnv": "daeaa3f42a430bb5",
+      "height": 138,
+      "name": "L:arm-variant-chest-left/armMask",
+      "width": 150
+    },
+    {
+      "fnv": "2961fdd87d30f876",
+      "height": 138,
+      "name": "L:arm-variant-chest-left/restArm",
+      "width": 150
+    },
+    {
+      "fnv": "5439e42cc607956f",
+      "height": 2048,
+      "name": "L:arm-variant-chest-left/lifted",
+      "width": 1024
+    },
+    {
+      "fnv": "1ce8abb7613c39cf",
+      "height": 128,
+      "name": "L:arm-variant-wave-left/own",
+      "width": 90
+    },
+    {
+      "fnv": "34c16af7f4e87805",
+      "height": 128,
+      "name": "L:arm-variant-chest-left/own",
+      "width": 90
+    },
+    {
+      "fnv": "4d566cfde820f2a9",
+      "height": 2048,
+      "name": "R:arm-variant-wave-right/sleeve",
+      "width": 1024
+    },
+    {
+      "fnv": "38f707c608b428b2",
+      "height": 128,
+      "name": "R:arm-variant-wave-right/hand",
+      "width": 90
+    },
+    {
+      "fnv": "e767335a2755bfda",
+      "height": 128,
+      "name": "R:arm-variant-wave-right/drawn",
+      "width": 90
+    },
+    {
+      "fnv": "e2716db2e00c024a",
+      "height": 541,
+      "name": "R:arm-variant-wave-right/armMask",
+      "width": 150
+    },
+    {
+      "fnv": "15731d38504bb085",
+      "height": 541,
+      "name": "R:arm-variant-wave-right/restArm",
+      "width": 150
+    },
+    {
+      "fnv": "4d566cfde820f2a9",
+      "height": 2048,
+      "name": "R:arm-variant-wave-right/lifted",
+      "width": 1024
+    },
+    {
+      "fnv": "3782633cc6164b48",
+      "height": 512,
+      "name": "R:arm-variant-wave-right/elbow",
+      "width": 512
+    },
+    {
+      "fnv": "207c6782d8e5165c",
+      "height": 128,
+      "name": "R:arm-variant-wave-right/own",
+      "width": 90
+    }
+  ]
+}

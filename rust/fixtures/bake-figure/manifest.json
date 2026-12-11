@@ -1,0 +1,1836 @@
+{
+  "anime25dPlayback": {
+    "anchors": {
+      "bodyPivot": {
+        "x": 150,
+        "y": 345
+      },
+      "eyeL": {
+        "closeY": 146,
+        "icx": 118,
+        "icy": 141,
+        "x0": 98,
+        "x1": 138,
+        "y0": 126,
+        "y1": 154
+      },
+      "eyeR": {
+        "closeY": 146,
+        "icx": 182,
+        "icy": 141,
+        "x0": 162,
+        "x1": 202,
+        "y0": 126,
+        "y1": 154
+      },
+      "face": {
+        "cx": 150,
+        "cy": 135,
+        "x0": 78,
+        "x1": 222,
+        "y0": 39,
+        "y1": 231
+      },
+      "faceScale": 0.45,
+      "mouth": {
+        "cx": 150,
+        "cy": 193,
+        "x0": 130,
+        "x1": 170,
+        "y0": 184,
+        "y1": 202
+      },
+      "neckBottom": 272,
+      "neckPivot": {
+        "x": 150,
+        "y": 240
+      },
+      "neckTop": 226
+    },
+    "chestProfile": {
+      "centerX": 150,
+      "centerY": 320,
+      "confidence": 0,
+      "enabled": true,
+      "frequencyScale": 1,
+      "garmentMotionScale": 0.65,
+      "motionScale": 1,
+      "radiusX": 60,
+      "radiusY": 45,
+      "source": "geometry-fallback",
+      "supportScale": 0.45,
+      "version": 2,
+      "visibleScale": 0.5
+    },
+    "copyright": "Copyright (c) 2026 hakoniwa",
+    "engine": "Anime2.5DRig",
+    "engineUrl": "https://github.com/852wa/Anime2.5DRig",
+    "kind": "anime-2.5d-rig",
+    "layers": [
+      {
+        "atlas": {
+          "h": 0.42812500000000003,
+          "w": 0.375,
+          "x": 0.015625,
+          "y": 0.0125
+        },
+        "depth": 0.55,
+        "fade": null,
+        "group": "head",
+        "h": 274,
+        "name": "back-hair",
+        "phys": null,
+        "role": "back-hair",
+        "side": null,
+        "strands": [],
+        "w": 192,
+        "x": 54,
+        "y": 28,
+        "z": 0
+      },
+      {
+        "atlas": {
+          "h": 0.15,
+          "w": 0.1171875,
+          "x": 0.0,
+          "y": 0.85
+        },
+        "depth": 0.9,
+        "fade": null,
+        "group": "body",
+        "h": 640,
+        "name": "handwear-L",
+        "phys": null,
+        "role": "handwear",
+        "side": "L",
+        "strands": [],
+        "w": 160,
+        "x": 330,
+        "y": 560,
+        "z": 1
+      },
+      {
+        "atlas": {
+          "h": 0.15,
+          "w": 0.1171875,
+          "x": 0.1171875,
+          "y": 0.85
+        },
+        "depth": 0.9,
+        "fade": null,
+        "group": "body",
+        "h": 640,
+        "name": "handwear-R",
+        "phys": null,
+        "role": "handwear",
+        "side": "R",
+        "strands": [],
+        "w": 160,
+        "x": 410,
+        "y": 560,
+        "z": 1
+      },
+      {
+        "atlas": {
+          "h": 0.15937500000000002,
+          "w": 0.4765625,
+          "x": 0.015625,
+          "y": 0.453125
+        },
+        "depth": 0.9,
+        "fade": null,
+        "group": "body",
+        "h": 800,
+        "name": "topwear",
+        "phys": null,
+        "role": "topwear",
+        "side": null,
+        "strands": [],
+        "w": 500,
+        "x": 200,
+        "y": 500,
+        "z": 1
+      },
+      {
+        "atlas": {
+          "h": 0.11875000000000001,
+          "w": 0.1015625,
+          "x": 0.875,
+          "y": 0.453125
+        },
+        "depth": 0.95,
+        "fade": null,
+        "group": "body",
+        "h": 76,
+        "name": "neck",
+        "phys": null,
+        "role": "neck",
+        "side": null,
+        "strands": [],
+        "w": 52,
+        "x": 124,
+        "y": 210,
+        "z": 2
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.15625,
+          "x": 0.234375,
+          "y": 0.8
+        },
+        "depth": 0.96,
+        "fade": null,
+        "group": "body",
+        "h": 100,
+        "name": "neckwear",
+        "phys": null,
+        "role": "neckwear",
+        "side": null,
+        "strands": [],
+        "w": 100,
+        "x": 370,
+        "y": 640,
+        "z": 1
+      },
+      {
+        "atlas": {
+          "h": 0.31562500000000004,
+          "w": 0.296875,
+          "x": 0.40625,
+          "y": 0.0125
+        },
+        "depth": 1,
+        "fade": null,
+        "group": "head",
+        "h": 202,
+        "name": "face",
+        "phys": null,
+        "role": "face",
+        "side": null,
+        "strands": [],
+        "w": 152,
+        "x": 74,
+        "y": 35,
+        "z": 3
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.09375,
+          "x": 0.453125,
+          "y": 0.625
+        },
+        "depth": 1.06,
+        "fade": "eyeOpen",
+        "group": "head",
+        "h": 40,
+        "name": "eyewhite-L",
+        "phys": null,
+        "role": "eyewhite",
+        "side": "L",
+        "strands": [],
+        "w": 48,
+        "x": 94,
+        "y": 120,
+        "z": 4
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.09375,
+          "x": 0.671875,
+          "y": 0.625
+        },
+        "depth": 1.08,
+        "fade": "eyeOpen",
+        "group": "head",
+        "h": 40,
+        "name": "irides-L",
+        "phys": null,
+        "role": "irides",
+        "side": "L",
+        "strands": [],
+        "w": 48,
+        "x": 94,
+        "y": 120,
+        "z": 5
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.09375,
+          "x": 0.234375,
+          "y": 0.625
+        },
+        "depth": 1.12,
+        "fade": "eyeOpen",
+        "group": "head",
+        "h": 40,
+        "name": "eyelash-L",
+        "phys": null,
+        "role": "eyelash",
+        "side": "L",
+        "strands": [],
+        "w": 48,
+        "x": 94,
+        "y": 120,
+        "z": 6
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.09375,
+          "x": 0.015625,
+          "y": 0.625
+        },
+        "depth": 1.12,
+        "fade": "eyeClose",
+        "group": "head",
+        "h": 40,
+        "name": "eye-close-L",
+        "phys": null,
+        "role": "eye-close",
+        "side": "L",
+        "strands": [],
+        "w": 48,
+        "x": 94,
+        "y": 120,
+        "z": 7
+      },
+      {
+        "atlas": {
+          "h": 0.025,
+          "w": 0.09375,
+          "x": 0.421875,
+          "y": 0.7000000000000001
+        },
+        "depth": 1.14,
+        "fade": null,
+        "group": "head",
+        "h": 16,
+        "name": "eyebrow-L",
+        "phys": null,
+        "role": "eyebrow",
+        "side": "L",
+        "strands": [],
+        "w": 48,
+        "x": 94,
+        "y": 106,
+        "z": 8
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.09375,
+          "x": 0.5625,
+          "y": 0.625
+        },
+        "depth": 1.06,
+        "fade": "eyeOpen",
+        "group": "head",
+        "h": 40,
+        "name": "eyewhite-R",
+        "phys": null,
+        "role": "eyewhite",
+        "side": "R",
+        "strands": [],
+        "w": 48,
+        "x": 158,
+        "y": 120,
+        "z": 9
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.09375,
+          "x": 0.78125,
+          "y": 0.625
+        },
+        "depth": 1.08,
+        "fade": "eyeOpen",
+        "group": "head",
+        "h": 40,
+        "name": "irides-R",
+        "phys": null,
+        "role": "irides",
+        "side": "R",
+        "strands": [],
+        "w": 48,
+        "x": 158,
+        "y": 120,
+        "z": 10
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.09375,
+          "x": 0.34375,
+          "y": 0.625
+        },
+        "depth": 1.12,
+        "fade": "eyeOpen",
+        "group": "head",
+        "h": 40,
+        "name": "eyelash-R",
+        "phys": null,
+        "role": "eyelash",
+        "side": "R",
+        "strands": [],
+        "w": 48,
+        "x": 158,
+        "y": 120,
+        "z": 11
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.09375,
+          "x": 0.125,
+          "y": 0.625
+        },
+        "depth": 1.12,
+        "fade": "eyeClose",
+        "group": "head",
+        "h": 40,
+        "name": "eye-close-R",
+        "phys": null,
+        "role": "eye-close",
+        "side": "R",
+        "strands": [],
+        "w": 48,
+        "x": 158,
+        "y": 120,
+        "z": 12
+      },
+      {
+        "atlas": {
+          "h": 0.025,
+          "w": 0.09375,
+          "x": 0.53125,
+          "y": 0.7000000000000001
+        },
+        "depth": 1.14,
+        "fade": null,
+        "group": "head",
+        "h": 16,
+        "name": "eyebrow-R",
+        "phys": null,
+        "role": "eyebrow",
+        "side": "R",
+        "strands": [],
+        "w": 48,
+        "x": 158,
+        "y": 106,
+        "z": 13
+      },
+      {
+        "atlas": {
+          "h": 0.015625,
+          "w": 0.0234375,
+          "x": 0.640625,
+          "y": 0.7000000000000001
+        },
+        "depth": 1.15,
+        "fade": null,
+        "group": "head",
+        "h": 10,
+        "name": "nose",
+        "phys": null,
+        "role": "nose",
+        "side": null,
+        "strands": [],
+        "w": 12,
+        "x": 144,
+        "y": 165,
+        "z": 14
+      },
+      {
+        "atlas": {
+          "h": 0.040625,
+          "w": 0.0859375,
+          "x": 0.890625,
+          "y": 0.625
+        },
+        "depth": 1.08,
+        "fade": "mouthClose",
+        "group": "head",
+        "h": 26,
+        "name": "mouth-close",
+        "phys": null,
+        "role": "mouth-close",
+        "side": null,
+        "strands": [],
+        "w": 44,
+        "x": 128,
+        "y": 180,
+        "z": 15
+      },
+      {
+        "atlas": {
+          "h": 0.040625,
+          "w": 0.0859375,
+          "x": 0.1171875,
+          "y": 0.7000000000000001
+        },
+        "depth": 1.08,
+        "fade": "mouthOpen",
+        "group": "head",
+        "h": 26,
+        "name": "mouth-open",
+        "phys": null,
+        "role": "mouth-open",
+        "side": null,
+        "strands": [],
+        "w": 44,
+        "x": 128,
+        "y": 180,
+        "z": 16
+      },
+      {
+        "atlas": {
+          "h": 0.040625,
+          "w": 0.0859375,
+          "x": 0.3203125,
+          "y": 0.7000000000000001
+        },
+        "depth": 1.08,
+        "fade": "mouthWide",
+        "group": "head",
+        "h": 26,
+        "name": "mouth-wide",
+        "phys": null,
+        "role": "mouth-wide",
+        "side": null,
+        "strands": [],
+        "w": 44,
+        "x": 128,
+        "y": 180,
+        "z": 17
+      },
+      {
+        "atlas": {
+          "h": 0.040625,
+          "w": 0.0859375,
+          "x": 0.21875,
+          "y": 0.7000000000000001
+        },
+        "depth": 1.08,
+        "fade": "mouthRound",
+        "group": "head",
+        "h": 26,
+        "name": "mouth-round",
+        "phys": null,
+        "role": "mouth-round",
+        "side": null,
+        "strands": [],
+        "w": 44,
+        "x": 128,
+        "y": 180,
+        "z": 18
+      },
+      {
+        "atlas": {
+          "h": 0.040625,
+          "w": 0.0859375,
+          "x": 0.015625,
+          "y": 0.7000000000000001
+        },
+        "depth": 1.08,
+        "fade": "mouthNarrow",
+        "group": "head",
+        "h": 26,
+        "name": "mouth-narrow",
+        "phys": null,
+        "role": "mouth-narrow",
+        "side": null,
+        "strands": [],
+        "w": 44,
+        "x": 128,
+        "y": 180,
+        "z": 19
+      },
+      {
+        "atlas": {
+          "h": 0.140625,
+          "w": 0.3515625,
+          "x": 0.5078125,
+          "y": 0.453125
+        },
+        "depth": 1.28,
+        "fade": null,
+        "group": "head",
+        "h": 90,
+        "name": "front-hair",
+        "phys": null,
+        "role": "front-hair",
+        "side": null,
+        "strands": [],
+        "w": 180,
+        "x": 60,
+        "y": 26,
+        "z": 20
+      },
+      {
+        "armVariant": {
+          "gesture": "wave",
+          "lift": "whole",
+          "model": {
+            "armOutline": [],
+            "bare": 22,
+            "bareShift": 0,
+            "cuff": 0.6,
+            "fingerProfile": [],
+            "fingers": [
+              9,
+              8,
+              8,
+              8,
+              7
+            ],
+            "fore": 280,
+            "hand": [
+              [
+                200,
+                420
+              ],
+              [
+                151,
+                383
+              ],
+              [
+                142,
+                361
+              ],
+              [
+                133,
+                339
+              ],
+              [
+                124,
+                317
+              ],
+              [
+                182,
+                358
+              ],
+              [
+                179,
+                336
+              ],
+              [
+                176,
+                314
+              ],
+              [
+                173,
+                292
+              ],
+              [
+                200,
+                358
+              ],
+              [
+                200,
+                336
+              ],
+              [
+                200,
+                314
+              ],
+              [
+                200,
+                292
+              ],
+              [
+                218,
+                358
+              ],
+              [
+                221,
+                336
+              ],
+              [
+                224,
+                314
+              ],
+              [
+                227,
+                292
+              ],
+              [
+                236,
+                358
+              ],
+              [
+                242,
+                336
+              ],
+              [
+                248,
+                314
+              ],
+              [
+                254,
+                292
+              ]
+            ],
+            "handOutline": [],
+            "hiddenFingers": [
+              1
+            ],
+            "keyProfile": [],
+            "line": [
+              90,
+              60,
+              60
+            ],
+            "palmOutline": null,
+            "radius": [
+              60.0,
+              59.0,
+              58.0,
+              57.0,
+              56.0,
+              55.0,
+              54.0,
+              53.0,
+              52.0,
+              51.0,
+              50.0,
+              49.0,
+              48.0,
+              47.0,
+              46.0,
+              45.0,
+              44.0,
+              43.0,
+              42.0,
+              41.0,
+              40.0,
+              39.0,
+              38.0,
+              37.0
+            ],
+            "raised": {
+              "elbow": [
+                200,
+                690,
+                40
+              ],
+              "shoulder": [
+                420,
+                620,
+                0
+              ],
+              "wrist": [
+                200,
+                420,
+                60
+              ]
+            },
+            "rest": {
+              "elbow": [
+                400,
+                850,
+                0
+              ],
+              "shoulder": [
+                420,
+                620,
+                0
+              ],
+              "wrist": [
+                390,
+                1130,
+                0
+              ]
+            },
+            "restEnd": 0.4,
+            "restReach": [
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ]
+            ],
+            "shade": [
+              210,
+              170,
+              160
+            ],
+            "skin": [
+              240,
+              210,
+              196
+            ],
+            "upper": 230
+          }
+        },
+        "atlas": {
+          "h": 0.2,
+          "w": 0.17578125,
+          "x": 0.390625,
+          "y": 0.8
+        },
+        "depth": 0.9,
+        "fade": "armVariant",
+        "group": "body",
+        "h": 1200,
+        "name": "arm-variant-wave-left",
+        "phys": null,
+        "role": "arm-variant",
+        "side": "L",
+        "strands": [],
+        "w": 600,
+        "x": 0,
+        "y": 0,
+        "z": 1
+      },
+      {
+        "armVariant": {
+          "gesture": "chest",
+          "lift": "whole",
+          "model": {
+            "armOutline": [],
+            "bare": 22,
+            "bareShift": 0,
+            "cuff": 0.6,
+            "fingerProfile": [],
+            "fingers": [
+              9,
+              8,
+              8,
+              8,
+              7
+            ],
+            "fore": 280,
+            "hand": [
+              [
+                200,
+                420
+              ],
+              [
+                151,
+                383
+              ],
+              [
+                142,
+                361
+              ],
+              [
+                133,
+                339
+              ],
+              [
+                124,
+                317
+              ],
+              [
+                182,
+                358
+              ],
+              [
+                179,
+                336
+              ],
+              [
+                176,
+                314
+              ],
+              [
+                173,
+                292
+              ],
+              [
+                200,
+                358
+              ],
+              [
+                200,
+                336
+              ],
+              [
+                200,
+                314
+              ],
+              [
+                200,
+                292
+              ],
+              [
+                218,
+                358
+              ],
+              [
+                221,
+                336
+              ],
+              [
+                224,
+                314
+              ],
+              [
+                227,
+                292
+              ],
+              [
+                236,
+                358
+              ],
+              [
+                242,
+                336
+              ],
+              [
+                248,
+                314
+              ],
+              [
+                254,
+                292
+              ]
+            ],
+            "handOutline": [],
+            "hiddenFingers": [
+              1
+            ],
+            "keyProfile": [],
+            "line": [
+              90,
+              60,
+              60
+            ],
+            "palmOutline": null,
+            "radius": [
+              60.0,
+              59.0,
+              58.0,
+              57.0,
+              56.0,
+              55.0,
+              54.0,
+              53.0,
+              52.0,
+              51.0,
+              50.0,
+              49.0,
+              48.0,
+              47.0,
+              46.0,
+              45.0,
+              44.0,
+              43.0,
+              42.0,
+              41.0,
+              40.0,
+              39.0,
+              38.0,
+              37.0
+            ],
+            "raised": {
+              "elbow": [
+                200,
+                690,
+                40
+              ],
+              "shoulder": [
+                420,
+                620,
+                0
+              ],
+              "wrist": [
+                200,
+                420,
+                60
+              ]
+            },
+            "rest": {
+              "elbow": [
+                400,
+                850,
+                0
+              ],
+              "shoulder": [
+                420,
+                620,
+                0
+              ],
+              "wrist": [
+                390,
+                1130,
+                0
+              ]
+            },
+            "restEnd": 0.4,
+            "restReach": [
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ]
+            ],
+            "shade": [
+              210,
+              170,
+              160
+            ],
+            "skin": [
+              240,
+              210,
+              196
+            ],
+            "upper": 230
+          }
+        },
+        "atlas": {
+          "h": 0.2,
+          "w": 0.17578125,
+          "x": 0.56640625,
+          "y": 0.8
+        },
+        "depth": 0.9,
+        "fade": "armVariant",
+        "group": "body",
+        "h": 640,
+        "name": "arm-variant-chest-left",
+        "phys": null,
+        "role": "arm-variant",
+        "side": "L",
+        "strands": [],
+        "w": 560,
+        "x": 80,
+        "y": 560,
+        "z": 1
+      },
+      {
+        "armVariant": {
+          "gesture": "wave",
+          "lift": "whole",
+          "model": {
+            "armOutline": [],
+            "bare": 22,
+            "bareShift": 0,
+            "cuff": 0.6,
+            "fingerProfile": [],
+            "fingers": [
+              9,
+              8,
+              8,
+              8,
+              7
+            ],
+            "fore": 280,
+            "hand": [
+              [
+                200,
+                420
+              ],
+              [
+                151,
+                383
+              ],
+              [
+                142,
+                361
+              ],
+              [
+                133,
+                339
+              ],
+              [
+                124,
+                317
+              ],
+              [
+                182,
+                358
+              ],
+              [
+                179,
+                336
+              ],
+              [
+                176,
+                314
+              ],
+              [
+                173,
+                292
+              ],
+              [
+                200,
+                358
+              ],
+              [
+                200,
+                336
+              ],
+              [
+                200,
+                314
+              ],
+              [
+                200,
+                292
+              ],
+              [
+                218,
+                358
+              ],
+              [
+                221,
+                336
+              ],
+              [
+                224,
+                314
+              ],
+              [
+                227,
+                292
+              ],
+              [
+                236,
+                358
+              ],
+              [
+                242,
+                336
+              ],
+              [
+                248,
+                314
+              ],
+              [
+                254,
+                292
+              ]
+            ],
+            "handOutline": [],
+            "hiddenFingers": [
+              1
+            ],
+            "keyProfile": [],
+            "line": [
+              90,
+              60,
+              60
+            ],
+            "palmOutline": null,
+            "radius": [
+              60.0,
+              59.0,
+              58.0,
+              57.0,
+              56.0,
+              55.0,
+              54.0,
+              53.0,
+              52.0,
+              51.0,
+              50.0,
+              49.0,
+              48.0,
+              47.0,
+              46.0,
+              45.0,
+              44.0,
+              43.0,
+              42.0,
+              41.0,
+              40.0,
+              39.0,
+              38.0,
+              37.0
+            ],
+            "raised": {
+              "elbow": [
+                200,
+                690,
+                40
+              ],
+              "shoulder": [
+                420,
+                620,
+                0
+              ],
+              "wrist": [
+                200,
+                420,
+                60
+              ]
+            },
+            "rest": {
+              "elbow": [
+                400,
+                850,
+                0
+              ],
+              "shoulder": [
+                420,
+                620,
+                0
+              ],
+              "wrist": [
+                390,
+                1130,
+                0
+              ]
+            },
+            "restEnd": 0.4,
+            "restReach": [
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ],
+              [
+                48,
+                48
+              ]
+            ],
+            "shade": [
+              210,
+              170,
+              160
+            ],
+            "skin": [
+              240,
+              210,
+              196
+            ],
+            "upper": 230
+          }
+        },
+        "atlas": {
+          "h": 0.2,
+          "w": 0.17578125,
+          "x": 0.7421875,
+          "y": 0.8
+        },
+        "depth": 0.9,
+        "fade": "armVariant",
+        "group": "body",
+        "h": 1200,
+        "name": "arm-variant-wave-right",
+        "phys": null,
+        "role": "arm-variant",
+        "side": "R",
+        "strands": [],
+        "w": 600,
+        "x": 300,
+        "y": 0,
+        "z": 1
+      },
+      {
+        "atlas": {
+          "h": 0.0625,
+          "w": 0.078125,
+          "x": 0.91796875,
+          "y": 0.8
+        },
+        "depth": 0.9,
+        "fade": "armVariant",
+        "group": "body",
+        "h": 400,
+        "name": "arm-variant-hand-wave-left",
+        "phys": null,
+        "role": "arm-variant-hand",
+        "side": "L",
+        "strands": [],
+        "w": 300,
+        "x": 150,
+        "y": 300,
+        "z": 1
+      }
+    ],
+    "license": "MIT",
+    "mouthProfile": {
+      "bridges": [
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthClose",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthOpen",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthClose",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthWide",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthClose",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthRound",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthClose",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthNarrow",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthClose",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthManiac",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthOpen",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthWide",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthOpen",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthRound",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthOpen",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthNarrow",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthOpen",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthManiac",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthWide",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthRound",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthWide",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthNarrow",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthWide",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthManiac",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthRound",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthNarrow",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthRound",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthManiac",
+          "widthScale": 1
+        },
+        {
+          "centerOffsetX": 0,
+          "centerOffsetY": 0,
+          "first": "mouthNarrow",
+          "heightScale": 1,
+          "neutralization": 0,
+          "second": "mouthManiac",
+          "widthScale": 1
+        }
+      ],
+      "silhouettes": [
+        {
+          "aperture": 0,
+          "centerX": 150,
+          "centerY": 193,
+          "fillRatio": 0.7,
+          "height": 10,
+          "leftCornerY": 193,
+          "material": "mouthClose",
+          "rightCornerY": 193,
+          "width": 28
+        },
+        {
+          "aperture": 0.6,
+          "centerX": 150,
+          "centerY": 193,
+          "fillRatio": 0.7,
+          "height": 18,
+          "leftCornerY": 193,
+          "material": "mouthOpen",
+          "rightCornerY": 193,
+          "width": 24
+        },
+        {
+          "aperture": 0.6,
+          "centerX": 150,
+          "centerY": 193,
+          "fillRatio": 0.7,
+          "height": 14,
+          "leftCornerY": 193,
+          "material": "mouthWide",
+          "rightCornerY": 193,
+          "width": 36
+        },
+        {
+          "aperture": 0.6,
+          "centerX": 150,
+          "centerY": 193,
+          "fillRatio": 0.7,
+          "height": 18,
+          "leftCornerY": 193,
+          "material": "mouthRound",
+          "rightCornerY": 193,
+          "width": 16
+        },
+        {
+          "aperture": 0.6,
+          "centerX": 150,
+          "centerY": 193,
+          "fillRatio": 0.7,
+          "height": 8,
+          "leftCornerY": 193,
+          "material": "mouthNarrow",
+          "rightCornerY": 193,
+          "width": 18
+        },
+        {
+          "aperture": 0.6,
+          "centerX": 150,
+          "centerY": 193,
+          "fillRatio": 0.7,
+          "height": 20,
+          "leftCornerY": 193,
+          "material": "mouthManiac",
+          "rightCornerY": 193,
+          "width": 36
+        }
+      ],
+      "source": "alpha-contour",
+      "version": 1
+    },
+    "partProfile": {
+      "parts": [
+        {
+          "anchor": [
+            420,
+            655
+          ],
+          "bone": "neck",
+          "box": [
+            412.5,
+            670,
+            428.75,
+            715
+          ],
+          "layer": "neckwear",
+          "material": "metal",
+          "motion": "dangle",
+          "name": "gem",
+          "separate": false,
+          "stiffness": 0.6,
+          "weight": 0.5
+        }
+      ],
+      "source": "ai-vision",
+      "version": 1
+    },
+    "pixelCanvas": {
+      "height": 1300,
+      "width": 900
+    },
+    "shellProfile": {
+      "blend": 0.5,
+      "enabled": true,
+      "faceProfile": {
+        "enabled": true,
+        "endY": 234,
+        "points": [
+          {
+            "v": 0.06,
+            "z": 0.1
+          },
+          {
+            "v": 0.42,
+            "z": 0.1
+          },
+          {
+            "v": 0.62,
+            "z": 0.1
+          },
+          {
+            "v": 0.78,
+            "z": 0.1
+          },
+          {
+            "v": 0.97,
+            "z": 0.1
+          }
+        ],
+        "startY": 36
+      },
+      "hair": {
+        "backDepth": 0.35,
+        "centerX": 150,
+        "centerY": 118,
+        "crownRound": 0,
+        "frontBulge": 1,
+        "frontGap": 0.18,
+        "hairlinePin": {
+          "centerX": 0,
+          "centerY": -0.45,
+          "enabled": true,
+          "feather": 0.06,
+          "halfHeight": 0.32,
+          "halfWidth": 1.1,
+          "mode": "strand-roots"
+        },
+        "radiusX": 86,
+        "radiusY": 100,
+        "radiusZ": 58
+      },
+      "head": {
+        "centerX": 150,
+        "centerY": 125,
+        "radiusX": 75,
+        "radiusY": 92,
+        "radiusZ": 56
+      },
+      "source": "anchor-derived",
+      "torso": {
+        "blend": 0.5,
+        "centerX": 150,
+        "enabled": true,
+        "radiusX": 120,
+        "radiusZ": 75
+      },
+      "version": 1
+    },
+    "version": 7
+  },
+  "schemaVersion": 1,
+  "sourceMasterAssetId": "test-figure",
+  "textures": [
+    {
+      "height": 512,
+      "id": "atlas",
+      "url": "atlas.png",
+      "width": 512
+    }
+  ]
+}
