@@ -856,6 +856,34 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     return d
 }
 
+@MainActor @Test func whatIsDrawnOverAModelledArmAgainIsWhatTheWebDrawsAsAnOrdinaryPicture() throws {
+    // arm3dArm.ts:616: what lies in front of her drawn arm is drawn over the modelled one again (`front`) only if it is
+    // drawn as an ordinary picture (`anime25DRenderKind`, layerGpuAssembly.ts:632): not her neck, nor an eye white or an
+    // iris, by its name or by its role alone, with a side or without. (Their near misses are ordinary.)
+    var layers = try herLayers([("wave", oracle["models"]["bust"])])
+    let over: [(String, String, String?)] = [
+        ("throat", "neck", nil), ("neck", "neckwear", nil), ("neck-shadow", "neck-shadow", nil), ("eyewhite-x", "eyewhite", nil), ("irides-x", "irides", nil),
+        ("irides-R", "irides", "R"), ("eyewhite", "eye-accent", nil), ("irides", "eye-accent", nil),
+        ("silly-white", "eye-silly-white", nil), ("silly", "iris-silly", nil), ("heart", "lovestruck-heart", nil),
+        ("silly-white-L", "eye-silly-white", "L"), ("heart-R", "lovestruck-heart", "R"),
+        ("my-eyewhite", "eye-accent", nil), ("my-irides", "eye-accent", "L"), ("eyelash-L", "eyelash", "L"), ("eye-close-R", "eye-close", "R"),
+        ("iris-shine", "iris", nil), ("heart-sticker", "lovestruck-face-effect", nil),
+    ]
+    let at = try #require(layers.firstIndex { $0.source.role == "arm-variant" })
+    for (k, (name, role, side)) in over.enumerated() {
+        let source = try armSource(name, role: role, side: side, at: (250, 200, 50, 20), region: SIMD4(0, 0.25, 0.25, 0.25))
+        layers.insert(Arm3D.Arms.Layer(id: 100 + k, source: source, rest: corners(250, 200, 50, 20), indices: [0, 1, 2, 1, 3, 2]), at: at + k)
+    }
+    let arms = Arm3D.Arms.bind(layers, canvas: herCanvas, atlas: herAtlas)
+    #expect(arms.modelled.left && !arms.modelled.right)
+    var play = Played(arms, layers)
+    let draws = play.frame(0, RigDriver())
+    let named = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.source.name) })
+    #expect(draws.count == 1 && draws.first?.front.compactMap { named[$0] } == [
+        "necklace", "neck", "neck-shadow", "my-eyewhite", "my-irides", "eyelash-L", "eye-close-R", "iris-shine", "heart-sticker",
+    ])
+}
+
 @MainActor @Test func aSideIsModelledOnlyWhereItsGestureArmsCarryAModelThatBinds() throws {
     let model = oracle["models"]["bust"]
     func modelled(_ layers: [Arm3D.Arms.Layer], atlas: Arm3D.AtlasPixels? = herAtlas) -> Bool {
@@ -1110,6 +1138,34 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     #expect(b.awake && worn == [2: b.piece.id])
 }
 
+/// What a cloth's layer has drawn over it is drawn over the cloth too (`over`, arm3dArm.ts:616): what lies after it and
+/// is drawn as an ordinary picture (`renderKind`: not her neck, nor an eye white or an iris, with a side or without),
+/// not her arm's own.
+@MainActor @Test func whatIsDrawnOverAClothIsWhatTheWebDrawsAsAnOrdinaryPictureAfterItsLayer() throws {
+    var layers = try herLayers([("wave", oracle["models"]["figure"])])
+    let cape = try armSource("cape", role: "topwear", side: nil, at: (330, 560, 100, 240), region: SIMD4(0.75, 0.25, 0.25, 0.25))
+    layers.insert(Arm3D.Arms.Layer(id: 30, source: cape, rest: corners(330, 560, 100, 240), indices: [0, 1, 2, 1, 3, 2]), at: 5)
+    let over: [(String, String, String?)] = [
+        ("throat", "neck", nil), ("eyewhite-x", "eyewhite", nil), ("silly", "iris-silly", nil), ("heart-R", "lovestruck-heart", "R"),
+        ("glove", "handwear", "R"), ("scarf", "neckwear", nil), ("eyelash-L", "eyelash", "L"),
+    ]
+    for (k, (name, role, side)) in over.enumerated() {
+        let source = try armSource(name, role: role, side: side, at: (330, 560, 100, 240), region: SIMD4(0, 0.25, 0.25, 0.25))
+        layers.insert(Arm3D.Arms.Layer(id: 40 + k, source: source, rest: corners(330, 560, 100, 240), indices: [0, 1, 2, 1, 3, 2]), at: 6 + k)
+    }
+    // (Her atlas four times as fine, opaque throughout.)
+    let fine = (0..<64 * 64).flatMap { p -> [UInt8] in
+        let at = ((p / 64 / 4) * 16 + p % 64 / 4) * 4
+        return Array(herAtlas.pixels[at..<at + 4])
+    }
+    let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return SIMD4(a.x, a.y, a.w, a.h) },
+                              rest: layers.map(\.rest), indices: layers.map(\.indices), atlas: Arm3D.AtlasPixels(pixels: fine, width: 64, height: 64),
+                              canvas: herCanvas, ordinary: layers.map { Arm3D.ordinary($0.source) })
+    let side = try #require(Arm3D.Side.bind(figure, "L"))
+    let cloth = try #require(side.cloths.first { layers[$0.host].source.name == "cape" })
+    #expect(cloth.over.map { layers[$0].source.name } == ["scarf", "eyelash-L"])
+}
+
 /// A piece cut out of a layer she shared, drawn from a picture of its own, is no cloth (arm3dArm.ts); the layer it is
 /// beside, cut the same, is.
 @MainActor @Test func aPieceCutOutOfHerLayerIsNoCloth() throws {
@@ -1125,7 +1181,7 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     }
     let figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return SIMD4(a.x, a.y, a.w, a.h) },
                               rest: layers.map(\.rest), indices: layers.map(\.indices), atlas: Arm3D.AtlasPixels(pixels: fine, width: 64, height: 64),
-                              canvas: herCanvas, ordinary: layers.map { !$0.source.name.hasPrefix("eyewhite") }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
+                              canvas: herCanvas, ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }))
     let side = try #require(Arm3D.Side.bind(figure, "L"))
     #expect(side.cloths.map { layers[$0.host].source.name } == ["cape"])
 }

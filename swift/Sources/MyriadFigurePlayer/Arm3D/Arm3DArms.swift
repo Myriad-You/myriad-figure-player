@@ -43,13 +43,9 @@ extension Arm3D {
         var layers: [Own]
     }
 
-    /// Rust's `Layer::eye() == Eye::None`: an eye's white or iris, on a side, is not drawn as an ordinary picture.
-    fileprivate static func ordinary(_ l: RigPlaybackDocument.Layer) -> Bool {
-        let white = l.name.hasPrefix("eyewhite") || l.role == "eye-silly-white"
-        let iris = l.name.hasPrefix("irides") || l.role == "iris-silly" || l.role == "lovestruck-heart"
-        let sided = l.side == "L" || l.side == "R"
-        return !(sided && (white || iris))
-    }
+    /// Drawn as an ordinary picture (`anime25DRenderKind` is `ordinary`, layerGpuAssembly.ts:632, as her renderer draws
+    /// it; Rust's `Layer::ordinary`): not her neck, nor an eye white or an iris, with a side or without.
+    static func ordinary(_ l: RigPlaybackDocument.Layer) -> Bool { l.renderKind == .ordinary }
 
     /// Her modelled sides.
     struct Arms: Sendable {
