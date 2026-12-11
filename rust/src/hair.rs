@@ -277,6 +277,13 @@ impl Hair {
         layer.weights.iter().step_by(layer.locks.len()).copied().collect()
     }
 
+    /// Each vertex's weight on each lock (by vertex, then lock) and how far along its locks it lies, of the layer of locks
+    /// on `range` of her vertices.
+    #[cfg(test)]
+    pub(crate) fn bound(&self, range: &std::ops::Range<usize>) -> Option<(&[f32], &[f32])> {
+        self.layers.iter().find(|l| l.range == *range).map(|l| (l.weights.as_slice(), l.along.as_slice()))
+    }
+
     /// The fastest any lock swings against its root, in canvas pixels per second
     /// (`RigSceneMotion.hairSwing`): her player draws more often while it is fast.
     pub(crate) fn swing(&self) -> f64 {
@@ -422,7 +429,8 @@ fn hair_layer(
         let reach = if side_lock { total.min(1.0) } else { 1.0 };
         if total > 1e-6 {
             for (j, s) in strands.iter().enumerate() {
-                let w = weights[v * count + j] as f64 / total;
+                // (Kept in singles, as the web keeps it, before it is weighed further.)
+                let w = (weights[v * count + j] as f64 / total) as f32 as f64;
                 root += w * s.root_y;
                 tip += w * s.tip_y;
                 weights[v * count + j] = (w * reach * dynamics[j].0) as f32;

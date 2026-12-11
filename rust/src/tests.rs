@@ -2261,6 +2261,27 @@ fn a_cloth_is_cut_from_her_top_but_not_its_lining_or_a_piece_cut_out_of_a_layer(
     assert_eq!(hosts, [true, false, false, false]);
 }
 
+/// A layer of hair bound to its strands as the reference player binds it (`bindHair`, `fixtures/hair-oracle.json`): a
+/// side lock, a lock of two strands and her back hair of five, to the bit.
+#[test]
+fn hair_is_bound_to_its_strands_to_the_bit_as_the_web_binds_it() {
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/hair-oracle.json")).unwrap();
+    let cases = oracle["layers"].as_array().unwrap();
+    let playback = Playback::read(&manifest(cases.iter().map(|c| c["layer"].clone()).collect())).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let hair = crate::hair::Hair::new(&playback, &mesh);
+    let bits = |v: &serde_json::Value| -> Vec<u32> { v.as_array().unwrap().iter().map(|x| (x.as_f64().unwrap() as f32).to_bits()).collect() };
+    for (i, case) in cases.iter().enumerate() {
+        let name = case["layer"]["name"].as_str().unwrap();
+        let range = mesh.ranges[i].clone().unwrap();
+        let rest: Vec<u32> = mesh.rest[range.clone()].iter().flatten().map(|v| v.to_bits()).collect();
+        assert_eq!(rest, bits(&case["rest"]), "{name}: its vertices");
+        let (weights, along) = hair.bound(&range).unwrap();
+        assert_eq!(weights.iter().map(|w| w.to_bits()).collect::<Vec<_>>(), bits(&case["weights"]), "{name}: weights");
+        assert_eq!(along.iter().map(|w| w.to_bits()).collect::<Vec<_>>(), bits(&case["along"]), "{name}: along");
+    }
+}
+
 #[test]
 fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
     // docs/driver.json is the TypeScript driver written out (driverManifest()); this player keeps some fields under
