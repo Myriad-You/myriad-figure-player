@@ -30,6 +30,9 @@ const layers = [
   // Two strands close together (a sigma under six) over a lock wide of them: the hairline under hair further than
   // about four sigma from both is the nearest strand's root (each of its own height, neither the head's), not their mean.
   layer('front-hair-5', 'front-hair', [0, 30, 300, 120], [[200.5, 45, 140], [210.2, 70, 135]]),
+  // And hair between two strands about eight sigma apart (three close together keep the sigma at six), each a little
+  // past four sigma: weighed on both, but too little (under 1e-6 in all) to be their mean; its hairline is the nearer's.
+  layer('front-hair-7', 'front-hair', [80, 30, 120, 120], [[103, 40, 140], [113, 42, 140], [123, 44, 140], [173, 80, 140]]),
 ]
 // The shell of the test manifests (`rust/src/tests.rs`, `shell`), its hairline pin on: held along the locks' roots.
 const shellProfile = {

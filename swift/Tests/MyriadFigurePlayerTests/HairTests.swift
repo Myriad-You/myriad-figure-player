@@ -101,13 +101,13 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
 /// weight on each strand and how far along them it lies (`bindHair`); a front lock's hold at her hairline
 /// (`sampleAnime25DHairlinePinWeights`, as layerGpuAssembly binds it: on a front lock only); and how far each vertex may be
 /// moved back into shape (`bindHairSurface`'s `mobility`). Its layers: a side lock, a lock of two strands, back hair of
-/// five, three whose far hair lies past every strand's reach, and one whose hairline there is its nearest strand's root;
+/// five, three whose far hair lies past every strand's reach, and two whose hairline there is its nearest strand's root;
 /// and one held at a rectangle about her hairline (`mode: 'rectangle'`), in its corners as along its sides.
 @Test func hairIsBoundToItsStrandsToTheBitAsTheWebBindsIt() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let oracle = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: repository.appending(path: "rust/fixtures/hair-oracle.json")))
     guard case .array(let shells) = oracle["shells"] else { Issue.record("no shells"); return }
-    #expect(shells.map { $0["layers"].array.count } == [7, 1])
+    #expect(shells.map { $0["layers"].array.count } == [8, 1])
     func bits(_ v: JSONValue) -> [UInt32]? {
         guard case .array(let a) = v else { return nil }
         return a.map { $0.finiteNumber.map { Float($0).bitPattern } ?? UInt32.max }
@@ -134,8 +134,8 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
             #expect(own(surface.mobility) == bits(c["mobility"]), "\(name): mobility")
         }
         // And as her scene binds them, from a playback holding the oracle's layers over the oracle's face (the test
-        // playback's, 300 wide), its shell the oracle's: a pin's mode not named, named as the oracle's falls back to it
-        // (a scene's playback must name it), the torso the test playback's (and it must name that too).
+        // playback's, 300 wide), its shell the oracle's. A scene's playback must name its pin's mode and its torso:
+        // a mode the oracle leaves unnamed is named as the web falls back to it, and the torso is the test playback's.
         guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: try playback(cases.map { $0["layer"] })),
               case .object(var shell) = oracleShell["shellProfile"], case .object(var hair) = shell["hair"], case .object(var pin) = hair["hairlinePin"] else {
             Issue.record("no playback"); return
