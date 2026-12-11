@@ -288,6 +288,81 @@ fn match_the_typescript_player(mut core: FigureCore) {
 }
 
 #[test]
+fn drawn_gesture_arms_rise_and_go_down_as_the_typescript_player_moves_them() {
+    // rust/fixtures/gesture-oracle.json: two gesture arms held on her top, one moved whole and one lifted from the
+    // shoulder, raised and put down while her body leans and turns, so the top under them turns: each is lifted as it
+    // rests and then carried, its shift turned with her top. (Lifted where it is drawn instead, an arm on its way
+    // misses by up to 0.016 px here.)
+    // A layer held on another is turned as the host's surface turns over one pixel at its anchor, read from
+    // positions in f32: the two players' differ there by a few ulps, which turn the arm by up to some 2.6e-3 px at its
+    // far end, still or moving.
+    const CARRIED: f32 = 4e-3;
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/gesture-oracle.json")).unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let top = layers.iter().find(|l| l["name"] == "topwear").unwrap().clone();
+    for (i, arm) in oracle["arms"].as_array().unwrap().iter().enumerate() {
+        let mut layer = top.clone();
+        for (k, v) in arm.as_object().unwrap() {
+            layer[k] = v.clone();
+        }
+        for (k, v) in [("role", serde_json::json!("arm-variant")), ("fade", serde_json::json!("armVariant")), ("z", serde_json::json!(30 + i))] {
+            layer[k] = v;
+        }
+        layers.push(layer);
+    }
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let mut core = FigureCore::read(&serde_json::to_vec(&m).unwrap(), &atlas).unwrap();
+    for (name, on) in oracle["switches"].as_object().unwrap() {
+        if !core.set_switch(name, on.as_bool().unwrap()) {
+            assert!(!on.as_bool().unwrap(), "{name}");
+        }
+    }
+    let dt = oracle["dt"].as_f64().unwrap();
+    let samples = oracle["samples"].as_array().unwrap();
+    // Each arm where it is held up, both arms up and her body still: what one on its way is well off.
+    let held = samples.iter().find(|s| s["frame"] == 65).unwrap()["layers"].as_array().unwrap().clone();
+    let (mut next, mut worst, mut moved) = (0, 0.0f32, 0);
+    for (index, numbers) in oracle["frames"].as_array().unwrap().iter().enumerate() {
+        core.rest();
+        for (name, value) in numbers.as_object().unwrap() {
+            assert!(core.set(name, value.as_f64().unwrap() as f32), "{name}");
+        }
+        let frame = core.step(dt);
+        let Some(sample) = samples.get(next).filter(|s| s["frame"].as_u64() == Some(index as u64)) else { continue };
+        next += 1;
+        let drawn = drawn_layers(&frame);
+        for seen in sample["layers"].as_array().unwrap() {
+            let name = seen["name"].as_str().unwrap();
+            let i = core.layout().layers.iter().position(|l| l.name == name).unwrap();
+            let opacity = seen["opacity"].as_f64().unwrap() as f32;
+            let ours = drawn.iter().find(|&&(l, _)| l == i).map_or(0.0, |&(_, o)| o);
+            assert!((ours - opacity).abs() < 1e-4, "frame {index} {name}: opacity {ours} for {opacity}");
+            if opacity == 0.0 {
+                continue;
+            }
+            let points: Vec<f32> = seen["drawn"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
+            let range = core.layout().layers[i].vertices.clone().unwrap();
+            assert_eq!(points.len() / 2, range.len(), "frame {index} {name}: vertex count");
+            let up = held.iter().find(|l| l["name"] == name).unwrap()["drawn"].as_array().unwrap();
+            for (k, at) in range.enumerate() {
+                let [x, y] = frame.positions[at];
+                let error = (x - points[2 * k]).abs().max((y - points[2 * k + 1]).abs());
+                worst = worst.max(error);
+                let place = if name == "topwear" { PLACE } else { CARRIED };
+                assert!(error < place, "frame {index} {name} vertex {k}: ({x}, {y}) for ({}, {})", points[2 * k], points[2 * k + 1]);
+                if name != "topwear" && (points[2 * k + 1] - up[2 * k + 1].as_f64().unwrap() as f32).abs() > 5.0 {
+                    moved += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(next, samples.len(), "every sample reached");
+    assert!(moved > 100, "only {moved} vertices of an arm on its way");
+    eprintln!("worst place {worst} px");
+}
+
+#[test]
 fn a_driver_number_is_set_by_its_name_or_its_older_one_and_clamped() {
     // `headYaw` is version 1's `angleX`.
     assert_eq!(key_named("headYaw"), key_named("angleX"));

@@ -16,9 +16,11 @@ interface Request {
   sampled: number[]
   dt: number
   switches: Partial<Anime25DDriver>
+  /** Only these layers' (by name) when given. */
+  only?: string[]
 }
 
-export async function run({ manifest, frames, sampled, dt, switches }: Request): Promise<unknown[]> {
+export async function run({ manifest, frames, sampled, dt, switches, only }: Request): Promise<unknown[]> {
   const canvas = document.createElement('canvas')
   const playback = manifest.anime25dPlayback
   // With no blinks, sway or pointer, nothing in it is random; seeded all the same.
@@ -38,7 +40,7 @@ export async function run({ manifest, frames, sampled, dt, switches }: Request):
     out.push({
       frame,
       order: pose ? Array.from(pose.order) : null,
-      layers: seen.layers.map((layer) => {
+      layers: seen.layers.filter((layer) => !only || only.includes(layer.name)).map((layer) => {
         const drawn: number[] = []
         for (let i = 0; i < layer.placed.length; i += 2) {
           const p = seen.draw({ x: layer.placed[i]!, y: layer.placed[i + 1]! })

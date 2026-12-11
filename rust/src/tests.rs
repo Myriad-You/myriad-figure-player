@@ -1244,7 +1244,7 @@ fn a_brooch_rides_her_top_where_it_is_pinned_turning_with_it_but_never_stretched
         let (x, y) = ((p[0] - 45.0) * 1.5, p[1] - 125.0);
         *p = [45.0 + x * c - y * s, 129.0 + x * s + y * c];
     }
-    held[0].apply(&mesh, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None);
+    held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None);
     let brooch = mesh.ranges[1].clone().unwrap();
     let (a, b) = (brooch.start, brooch.end - 1);
     let span = |p: &[[f32; 2]]| (p[b][0] - p[a][0]).hypot(p[b][1] - p[a][1]);
@@ -1253,6 +1253,38 @@ fn a_brooch_rides_her_top_where_it_is_pinned_turning_with_it_but_never_stretched
     assert!(turned > 0.05, "it turns with her top: {turned}");
     let middle = |p: &[[f32; 2]]| brooch.clone().fold([0.0, 0.0], |m, i| [m[0] + p[i][0] / brooch.len() as f32, m[1] + p[i][1] / brooch.len() as f32]);
     assert!((middle(&positions)[1] - 129.0).abs() < 0.5, "carried where it is pinned: {:?}", middle(&positions));
+}
+
+#[test]
+fn a_piece_lifted_as_it_rests_is_carried_lifted_turning_with_what_it_rides() {
+    // A gesture arm on its way up is lifted where it rests and then carried (`applyLift` writes its `deformed`, which
+    // its `layerTransform` carries): its lift turns with her top. The brooch as above, lifted 20 down.
+    let cloth = |_: f32, _: f32| CLOTH;
+    let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth), ("brooch", "neckwear", [40.0, 120.0, 10.0, 10.0], 100, &gold)]);
+    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    let mesh = Mesh::build(&playback).unwrap();
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    let (s, c) = 10f32.to_radians().sin_cos();
+    let mut turned = mesh.rest.clone();
+    for p in &mut turned[mesh.ranges[0].clone().unwrap()] {
+        let (x, y) = (p[0] - 45.0, p[1] - 125.0);
+        *p = [45.0 + x * c - y * s, 129.0 + x * s + y * c];
+    }
+    let brooch = mesh.ranges[1].clone().unwrap();
+    let mut lifted = mesh.rest.clone();
+    for p in &mut lifted[brooch.clone()] {
+        p[1] += 20.0;
+    }
+    let (mut still, mut up) = (turned.clone(), turned);
+    let turn = crate::turn::HeadTurn::new(None, false);
+    held[0].apply(&mesh, &mesh.rest, &mut still, &turn, false, None);
+    held[0].apply(&mesh, &lifted, &mut up, &turn, false, None);
+    // The lift, 20 down, turned 10° with her top: (−20 sin, 20 cos), not straight down.
+    for i in brooch {
+        let moved = [up[i][0] - still[i][0], up[i][1] - still[i][1]];
+        assert!((moved[0] + 20.0 * s).abs() < 1e-3 && (moved[1] - 20.0 * c).abs() < 1e-3, "vertex {i}: {moved:?}");
+    }
 }
 
 #[test]
@@ -1303,7 +1335,7 @@ fn a_necklace_from_her_neck_down_her_chest_is_held_at_both_and_bends_between() {
     for p in &mut positions[mesh.ranges[1].clone().unwrap()] {
         p[1] -= 6.0;
     }
-    held[0].apply(&mesh, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None);
+    held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None);
     for i in mesh.ranges[2].clone().unwrap() {
         let moved = positions[i][1] - mesh.rest[i][1];
         match mesh.rest[i][1] {
@@ -2147,6 +2179,62 @@ fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
     }
     // And the other way: every number in it is one key here, so it is the whole list (docs/engine-export.md §3).
     assert_eq!(matched.len(), numbers.len(), "docs/driver.json has numbers this player has no key for");
+}
+
+#[test]
+fn a_drawn_gesture_arm_is_lifted_to_the_bit_as_the_web_lifts_it() {
+    // rust/fixtures/gesture-lift-oracle.json: what the TypeScript presenter (`Anime25DArmVariants`) wrote into each
+    // arm's `deformed` (its vertices as they rest, lifted) at each time: a hand on her chest lifted from her left
+    // shoulder (her drawn arm's top), a wave on her right moved whole; raised at 1 s, put down at 3 s, raised again at 5 s
+    // and put down on the way up (down from where it was). Its weights are a
+    // `Float32Array`'s and each vertex is rounded once, `Math.fround(rest + shift * weight)`: weights kept as f64, or the
+    // shift rounded before it is added, miss on some vertices by a bit.
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/gesture-lift-oracle.json")).unwrap();
+    let f32s = |v: &serde_json::Value| v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect::<Vec<f32>>();
+    let (mut layers, mut rest, mut ranges) = (Vec::new(), Vec::new(), Vec::new());
+    for l in oracle["layers"].as_array().unwrap() {
+        let points = f32s(&l["rest"]);
+        let mut entry = layer(l["name"].as_str().unwrap(), l["role"].as_str().unwrap(), l["side"].as_str(), None, [0.0, 0.0, 10.0, 10.0]);
+        if !l["armVariant"].is_null() {
+            entry["fade"] = json!("armVariant");
+            entry["armVariant"] = l["armVariant"].clone();
+        }
+        layers.push(entry);
+        ranges.push(Some(rest.len()..rest.len() + points.len() / 2));
+        rest.extend(points.chunks(2).map(|p| [p[0], p[1]]));
+    }
+    let mut m: serde_json::Value = serde_json::from_slice(&manifest(layers)).unwrap();
+    m["anime25dPlayback"]["pixelCanvas"]["height"] = oracle["canvasHeight"].clone();
+    let playback = Playback::read(&serde_json::to_vec(&m).unwrap()).unwrap();
+    let names: Vec<&str> = playback.layers.iter().map(|l| l.name.as_str()).collect();
+    let (mut up, down) = (Driver::default(), Driver::default());
+    up[crate::driver::Key::handChestL] = 1.0;
+    up[crate::driver::Key::handWaveR] = 1.0;
+    // Held on what it rides, it is lifted as it rests; not, where it is drawn (here where it rests): alike.
+    for carried in [true, false] {
+        let mut gestures = crate::gesture::Gestures::new(&playback, &ranges, &rest, [false, false], |_| carried);
+        let (mut lifted, mut wrong) = (rest.clone(), 0);
+        for frame in oracle["frames"].as_array().unwrap() {
+            let t = frame["t"].as_f64().unwrap();
+            gestures.follow(if frame["raised"] == true { &up } else { &down });
+            gestures.step(t);
+            if carried {
+                gestures.lift_rest(t, &ranges, &rest, &mut lifted);
+            } else {
+                lifted.clone_from(&rest);
+                gestures.apply_lift(t, &ranges, &mut lifted);
+            }
+            for (name, want) in frame["lifted"].as_object().unwrap() {
+                let at = ranges[names.iter().position(|n| n == name).unwrap()].clone().unwrap();
+                let want = f32s(want);
+                for (k, p) in lifted[at].iter().enumerate() {
+                    assert_eq!(p[0], want[2 * k], "carried {carried}, at {t} s, {name} vertex {k} x");
+                    wrong += usize::from(p[1].to_bits() != want[2 * k + 1].to_bits());
+                }
+            }
+        }
+        assert_eq!(wrong, 0, "carried {carried}: vertices off the web's");
+    }
 }
 
 #[test]

@@ -279,6 +279,9 @@ pub struct Stage {
     base: Vec<[f32; 2]>,
     /// Standing, her hair's roots on her bones as they stood while her physics stepped.
     roots: Vec<[f32; 2]>,
+    /// Her vertices as they rest this frame, a gesture arm held on what it rides lifted in them (`Gestures::lift_rest`);
+    /// empty while she has none.
+    lifted: Vec<[f32; 2]>,
 }
 
 /// The last frame as drawn: each layer's state, her body's roll, her rise and pitch, and the
@@ -316,6 +319,8 @@ impl Stage {
                 !body.ride(layer, host, &playback.layers, &playback.limbs, &mesh.rest[range])
             });
         }
+        let carried: Vec<usize> = attachments.iter().map(|a| a.layer()).collect();
+        let gestures = crate::gesture::Gestures::new(playback, &mesh.ranges, &mesh.rest, modelled.modelled(), |layer| carried.contains(&layer));
         let arms = body.is_none().then(|| Arms::new(&playback.layers, &playback.anchors, &mesh.ranges, &mesh.rest, atlas, crate::arm::BUST));
         let linked = atlas.is_some_and(|atlas| crate::arm::linked(&playback.layers, atlas));
         let mut figure = Figure::new(playback, mesh);
@@ -348,8 +353,9 @@ impl Stage {
             drawn: Drawn { layers: Vec::new(), bend: [0.0; 4], lift: Field { lift: [0.0; 4], pitch: [0.0; 4] }, order: None },
             base: Vec::new(),
             roots: Vec::new(),
+            lifted: if gestures.carries() { mesh.rest.clone() } else { Vec::new() },
             figure,
-            gestures: crate::gesture::Gestures::new(playback, &mesh.ranges, &mesh.rest, modelled.modelled()),
+            gestures,
             modelled,
             envelope,
             closed_eyes: ClosedEyes::new(playback),
@@ -619,20 +625,30 @@ impl Stage {
         for crop in &self.crops {
             crop.apply(mesh, &mut self.positions);
         }
+        // Her gesture arms: raised on each side as her drivers ask (`follow`, `applyOpacity`'s step); one held on what
+        // it rides is carried there lifted (`applyLift` writes its vertices, which its carry then moves).
+        self.gestures.follow(d);
+        self.gestures.step(t);
+        let rest = if self.lifted.is_empty() {
+            &mesh.rest
+        } else {
+            debug_assert_eq!(self.lifted.len(), mesh.rest.len());
+            self.gestures.lift_rest(t, &mesh.ranges, &mesh.rest, &mut self.lifted);
+            &self.lifted
+        };
         // Her accessories ride what they are on as it has gone (`RigAttachmentBindings.resolve`),
         // and her earrings swing from there.
         for attachment in &self.attachments {
-            attachment.apply(mesh, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref());
+            attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref());
         }
         self.earwear.apply(&mut self.positions, mesh, playback, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()), frame.physics);
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.
         self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
-        // Her gesture arms: raised on each side as her drivers ask, her drawn arm fading under
-        // the one that comes up, which rises in from below once she is drawn.
-        self.gestures.follow(d);
         self.modelled.follow(d);
         let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
+        // Her drawn arm fading under the gesture arm that comes up; one not held on anything rises in from below once
+        // she is drawn.
         self.gestures.apply_opacity(t, &mut shown);
         self.modelled.apply_opacity(t, &mut shown);
         self.gestures.apply_lift(t, &mesh.ranges, &mut self.positions);
