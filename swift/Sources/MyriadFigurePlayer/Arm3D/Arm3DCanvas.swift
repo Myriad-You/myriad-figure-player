@@ -49,6 +49,7 @@ extension Arm3D {
                               rows: Int, src: SIMD4<Double>, dst: SIMD4<Double>) -> (Int, Int, Int, Int)? {
             let imageHeight = Swift.min(rows, image.height)
             if image.width == 0 || imageHeight <= 0 { return nil }
+            precondition(canvas.count >= width * height * 4 && image.pixels.count >= image.width * imageHeight * 4, "pixels shorter than their size")
             let sx = Float(scale.0), sy = Float(scale.1)
             let srcX = Float(src[0]), srcY = Float(src[1]), srcW = Float(src[2]), srcH = Float(src[3])
             let dstX = Float(dst[0]), dstY = Float(dst[1]), dstW = Float(dst[2]), dstH = Float(dst[3])
@@ -124,7 +125,9 @@ extension Arm3D {
         static func blur(_ px: inout [UInt8], width: Int, height: Int, deviation: Double, within: (Int, Int, Int, Int)? = nil) -> (Int, Int, Int, Int) {
             var (x0, y0, x1, y1) = within ?? (0, 0, width, height)
             let window = (Double(Float(deviation)) * 3 * (2 * Double.pi).squareRoot() / 4 + 0.5).rounded(.down)
-            if window.isNaN || window <= 1 || x0 >= x1 || y0 >= y1 { return (x0, y0, x1, y1) }
+            // (One past any a canvas holds, as a deviation past `compose`'s most, is not run.)
+            if window.isNaN || window <= 1 || window > 1e6 || x0 >= x1 || y0 >= y1 { return (x0, y0, x1, y1) }
+            precondition(px.count >= width * height * 4, "pixels shorter than their size")
             let d = Int(window)
             let boxes = d % 2 == 1 ? [d, d, d] : [d, d, d + 1]
             let norm = boxes.reduce(UInt64(1)) { $0 * UInt64($1) }

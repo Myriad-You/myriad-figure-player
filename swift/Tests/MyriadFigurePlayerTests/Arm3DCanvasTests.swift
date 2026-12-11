@@ -82,3 +82,33 @@ private func canvasOracle() throws -> CanvasOracle {
     // The whole atlas its own: the row below read.
     #expect(green(3) == [7, 7, 7, 7, 12, 12, 12, 12])
 }
+
+@Test func aLayerOfHerAtlasAsItCameHoldsAtItsBottomRowAndACutPieceBelowItReadsOn() throws {
+    // `Figure.source`: her layers read from her package's atlas (its 2 rows) hold at its bottom; a piece cut out of one,
+    // laid below it, reads the atlas as it is now (as the Rust port's split pieces do).
+    let atlas = Arm3D.AtlasPixels(pixels: [UInt8](repeating: 255, count: 4 * 3 * 4), width: 4, height: 3)
+    let layer = try JSONDecoder().decode(RigPlaybackDocument.Layer.self, from: Data(#"{"name":"a","role":"topwear","group":"body","depth":1,"strands":[],"x":0,"y":0,"w":4,"h":1,"atlas":{"x":0,"y":0,"w":1,"h":0.5}}"#.utf8))
+    func figure(_ readRows: Int?) -> Arm3D.Figure {
+        Arm3D.Figure(layers: [layer, layer], regions: [SIMD4(0, 0, 4, 1), SIMD4(0, 2, 4, 1)], rest: [[], []], indices: [[], []], atlas: atlas,
+                     canvas: Arm3D.P2(4, 1), ordinary: [true, true], cutPieces: [1], readRows: readRows)
+    }
+    #expect(figure(2).source(0).rows == 2 && figure(2).source(1).rows == 3)
+    #expect(figure(nil).source(0).rows == 3 && figure(nil).source(1).rows == 3)
+}
+
+@Test func aBlurOfWhereALayerIsDrawnIsTheBlurOfAllOfIt() {
+    // Only `within` taken into the sums, the rest clear: the same bytes as the whole, at its edges too.
+    var seed: UInt64 = 7
+    func next() -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int(seed >> 33) }
+    let (w, h) = (23, 17)
+    for (x0, y0, x1, y1, deviation) in [(0, 0, 5, 4, 1.7), (18, 12, 23, 17, 2.0), (6, 3, 14, 11, 3.5), (0, 8, 23, 9, 0.9), (2, 2, 3, 3, 5.5)] {
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        for y in y0..<y1 { for x in x0..<x1 { for c in 0..<4 { px[(y * w + x) * 4 + c] = UInt8(next() % 256) } } }
+        var whole = px, part = px
+        Arm3D.Canvas.blur(&whole, width: w, height: h, deviation: deviation)
+        let (a0, b0, a1, b1) = Arm3D.Canvas.blur(&part, width: w, height: h, deviation: deviation, within: (x0, y0, x1, y1))
+        #expect(part == whole, "\((x0, y0, x1, y1)) σ \(deviation)")
+        // Nothing past where it says it may be other than clear.
+        for y in 0..<h { for x in 0..<w where !(x >= a0 && x < a1 && y >= b0 && y < b1) { #expect(whole[(y * w + x) * 4 ..< (y * w + x) * 4 + 4].allSatisfy { $0 == 0 }) } }
+    }
+}
