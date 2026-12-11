@@ -60,6 +60,33 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
     }
 }
 
+@Test func aStickerFaceHasHerEyesAsTheTypeScriptPlayerHasIt() {
+    // basicDriving.ts:186: [aimed at, drawn now, has her eyes]; each a few of her keys, the rest 0.
+    typealias Keys = [WritableKeyPath<RigDriver,Double>: Double]
+    func driver(_ keys: Keys) -> RigDriver { var d = RigDriver(); for (k, v) in keys { d[keyPath: k] = v }; return d }
+    let cases: [(Keys, Keys, Bool, String)] = [
+        ([:], [:], false, "none"),
+        ([\.maniac: 0.04], [:], true, "aimed past STICKER_EYES"),
+        ([\.silly: 0.03], [:], false, "aimed at STICKER_EYES, not past it"),
+        ([\.lovestruck: 0.0305], [:], true, "aimed just past it"),
+        ([\.lovestruck: 0.0305, \.eyeDizzy: 0.02], [:], false, "blocked under it by a special eye aimed at (0.0305 × 0.98)"),
+        ([\.silly: 0.0305, \.eyeSqueeze: -1], [:], true, "a special eye below 0 blocks nothing"),
+        ([\.maniac: 2, \.eyeCry: 0.5], [:], true, "a special eye aimed at has them itself"),
+        ([\.eyeSqueeze: 0.04], [:], true, "squeezed eyes aimed at"),
+        ([\.maniac: -1, \.silly: .infinity, \.lovestruck: .nan], [:], false, "a face below 0 or not finite as aimed is none"),
+        ([:], [\.lovestruck: 0.04], true, "drawn"),
+        ([\.eyeDizzy: 0.02], [\.silly: 0.0305], true, "drawn, not blocked by a special eye aimed at"),
+        ([:], [\.eyeCry: 0.04], true, "crying drawn"),
+        ([:], [\.maniac: 0.03], false, "drawn at STICKER_EYES"),
+        ([\.maniac: 1], [\.silly: .nan], false, "a NaN drawn leaves them NaN"),
+        ([\.eyeDizzy: .nan], [\.maniac: 1], false, "a NaN special eye aimed at leaves them NaN"),
+        ([:], [\.maniac: .infinity], true, "drawn past every bound"),
+    ]
+    for (aimed, drawn, has, note) in cases {
+        #expect(RigIrisRebound.stickerHasEyes(current: driver(drawn), working: driver(aimed)) == has, "\(note)")
+    }
+}
+
 @Test func eyesDeformAsTheTypeScriptPlayerHasThem() throws {
     // layerDeformation.ts's deformAnime25DEyeFeaturePoint under a range of expressions and rebounds.
     let o = try #require(try figureOracle()["eyePoints"] as? [String: Any])

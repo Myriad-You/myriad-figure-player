@@ -60,7 +60,10 @@ import UniformTypeIdentifiers
         let time = Double(i) / 60
         let input = posture.step(driver, scene: scene, time: time, elapsed: 1.0 / 60), carried = input.driver
         try scene.step(input, elapsed: 1.0 / 60)
-        rebound.step(elapsed: 1.0 / 60, eyeOpen: max(carried.eyeOpenL, carried.eyeOpenR), eyeWide: carried.eyeWide, eyeX: carried.eyeX, eyeY: carried.eyeY, suppressed: false)
+        // Her irises give with her lids and gaze unless a sticker face has her eyes, drawn as carried and aimed as given
+        // (as render.rs takes its `target`).
+        rebound.step(elapsed: 1.0 / 60, eyeOpen: max(carried.eyeOpenL, carried.eyeOpenR), eyeWide: carried.eyeWide, eyeX: carried.eyeX, eyeY: carried.eyeY,
+                      suppressed: RigIrisRebound.stickerHasEyes(current: carried, working: driver))
         frame = try scene.present(physical: input, visible: .init(driver: carried, time: time, irisRebound: rebound, closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
     }
     let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)

@@ -42,8 +42,21 @@ public struct RigIrisRebound: Codable, Sendable {
         gazeX = try c.decode(RigJellyVolume.self,forKey: .gazeX); gazeY = try c.decode(RigJellyVolume.self,forKey: .gazeY)
         drift = try c.decode(RigJellyVolume.self,forKey: .drift); wideFelt = try c.decode(Double.self,forKey: .wideFelt)
     }
+    /// basicDriving.ts:186 (f01875a): a sticker face (maniac, silly, lovestruck) past STICKER_EYES (0.03) has her eyes, and
+    /// her irises hold still (`step`'s `suppressed`): her sticker faces as aimed at (`working`), each blocked by how far her
+    /// special eyes (dizzy, squeezed, crying) are aimed at (`resolveAnime25DStickerTargets`), or as drawn now
+    /// (`current`); or her special eyes, aimed at or drawn. (As `Math.max` does, one drawn or special one aimed at that is
+    /// NaN leaves them NaN, which has no sticker face.)
+    public static func stickerHasEyes(current: RigDriver, working: RigDriver) -> Bool {
+        func unit(_ v: Double) -> Double { v.isFinite ? Swift.min(1,Swift.max(0,v)) : 0 }
+        let special: [KeyPath<RigDriver,Double>] = [\.eyeCry, \.eyeDizzy, \.eyeSqueeze], faces: [KeyPath<RigDriver,Double>] = [\.maniac, \.silly, \.lovestruck]
+        let blocker = 1 - special.map { unit(working[keyPath: $0]) }.reduce(0,Swift.max)
+        let all = faces.map { unit(working[keyPath: $0]) * blocker } + (faces + special).map { current[keyPath: $0] } + special.map { working[keyPath: $0] }
+        return all.reduce(0) { $0.isNaN || $1.isNaN ? .nan : Swift.max($0,$1) } > stickerEyes
+    }
+    static let stickerEyes = 0.03
     /// `eyeOpen` is how open the eye is drawn now, `eyeX/Y` where it looks; `suppressed` holds the iris still under
-    /// effects that redraw the eye.
+    /// effects that redraw the eye (`stickerHasEyes`).
     public mutating func step(elapsed: Double, eyeOpen: Double, eyeWide: Double, eyeX: Double, eyeY: Double, suppressed: Bool) {
         let wideNow = eyeWide.isFinite ? eyeWide : 0
         let dt = elapsed.isFinite ? max(0, elapsed) : 0
