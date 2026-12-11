@@ -121,6 +121,8 @@ try {
   const pictures = await page.evaluate(`CanvasOracle.run(${JSON.stringify(jobs)})`) as number[][]
   process.stdout.write(`${JSON.stringify({
     browser: browser.version(),
+    // Skia blends on the CPU in each machine's own vector code, so where it was drawn is part of the picture.
+    platform: `${process.platform}-${process.arch}`,
     atlas: { width: WIDTH, height: HEIGHT, rgba: [...atlas] },
     jobs: jobs.map((job, i) => ({ ...job, pixels: pictures[i] })),
   })}\n`)

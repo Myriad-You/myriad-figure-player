@@ -45,7 +45,8 @@ impl Figure<'_> {
         let l = &self.layers[i];
         // In doubles, as the package gives them, as the web reads them.
         let [x, y, w, h] = l.rect();
-        Layer { x, y, w, h, atlas: self.region(i) }
+        let atlas_rows = l.atlas_rows(self.atlas.height, self.atlas_read_height);
+        Layer { x, y, w, h, atlas: self.region(i), atlas_rows }
     }
 
     /// Layer `i` as a cloth is cut from it.
@@ -500,7 +501,7 @@ impl Side {
             let at_layer = |from: &[usize], blur: f64| figure.compose(from, layer_rect, Some((pw as f64, ph as f64)), blur).pixels;
             let portrait_here = at_layer(&still, 0.0);
             let scale = pw as f64 / src.w;
-            let parts = split(&pixels, pw, ph, &model, scale, &PortraitOn { whole: &portrait_here, arm: &at_layer(&bases, 0.0), near: &at_layer(&bases, 4.0 * px * scale) }, standing);
+            let parts = split(&pixels, pw, ph, &model, scale, &PortraitOn { whole: &portrait_here, arm: &at_layer(&bases, 0.0), near: &at_layer(&bases, 4.0 * px * pw as f64 / src.w) }, standing);
             let to_layer = move |x: f64, y: f64| [(x - src.x) / src.w * pw as f64, (y - src.y) / src.h * ph as f64];
             let share = |r: Rect| [r.x / canvas[0], r.y / canvas[1], r.w / canvas[0], r.h / canvas[1]];
             let layer_share = share(layer_rect);

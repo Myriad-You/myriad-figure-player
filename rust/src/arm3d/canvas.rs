@@ -23,11 +23,14 @@
 //! the canvas's matrix moved by as much, in floats (so not quite where the canvas would draw it),
 //! blurred (`blur`), and laid on source-over.
 //!
-//! Measured on Chromium 156 against `composeArm3DPicture` itself: the arm pictures of a real
-//! package, 128 random pictures (fractional rectangles, scaled draws, translucent atlases) and
-//! about 140 blurred ones (σ from 0.5 to 8.4, scaled and not), every byte the same. Not covered: a
-//! draw shrinking its source below half in both directions (Chromium then draws from a smaller
-//! copy of the image) and a destination under one pixel across (drawn anti-aliased).
+//! Measured on Chromium 156 on arm64 macOS against `composeArm3DPicture` itself: the arm pictures
+//! of a real package, 128 random pictures (fractional rectangles, scaled draws, translucent
+//! atlases) and about 140 blurred ones (σ from 0.5 to 8.4, scaled and not), every byte the same;
+//! 58 of them are kept (`fixtures/canvas-oracle.json`). Not covered: a draw shrinking its source
+//! below half in both directions (Chromium then draws from a smaller copy of the image), a
+//! destination under one pixel across (drawn anti-aliased), a source rectangle past the image's
+//! edges (the web clips it, and the destination with it), and other machines: Skia blends in each
+//! machine's own vector code, and on x86 it may round source-over differently.
 //!
 //! Safari and Firefox draw their own way, so on them the web's pictures differ from these by a
 //! level here and there: the web itself is not one picture across browsers. This follows the
@@ -39,9 +42,12 @@ use super::prepare::AtlasPixels;
 /// scales by `scale`: `src` in the image's pixels, `dst` in the canvas's units. The pixels are
 /// `width` × `height`, their first at `origin` on the canvas: a filter's layer, reaching past the
 /// canvas, whose matrix is the canvas's moved by `-origin` (in floats, so it lands a little
-/// differently than the canvas would).
+/// differently than the canvas would). Whether it drew a pixel.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_image(canvas: &mut [u8], width: usize, height: usize, origin: [i64; 2], scale: [f64; 2], image: &AtlasPixels, src: [f64; 4], dst: [f64; 4]) {
+pub(crate) fn draw_image(canvas: &mut [u8], width: usize, height: usize, origin: [i64; 2], scale: [f64; 2], image: &AtlasPixels, src: [f64; 4], dst: [f64; 4]) -> bool {
+    if image.width == 0 || image.height == 0 {
+        return false;
+    }
     let f = |v: f64| v as f32;
     let [sx, sy] = scale.map(f);
     let [src_x, src_y, src_w, src_h] = src.map(f);
@@ -56,7 +62,7 @@ pub(crate) fn draw_image(canvas: &mut [u8], width: usize, height: usize, origin:
     let (ix, iy) = (1.0 / mx, 1.0 / my);
     let (itx, ity) = (-tx * ix, -ty * iy);
     if !(ix.is_finite() && iy.is_finite() && itx.is_finite() && ity.is_finite()) {
-        return;
+        return false;
     }
     // The pixels it covers, without anti-aliasing.
     let round = |v: f32| (v + 0.5).floor();
@@ -64,7 +70,7 @@ pub(crate) fn draw_image(canvas: &mut [u8], width: usize, height: usize, origin:
     let (x0, x1) = span(dst_x * sx - ox, dst_r * sx - ox, width);
     let (y0, y1) = span(dst_y * sy - oy, dst_b * sy - oy, height);
     if x0 >= x1 || y0 >= y1 {
-        return;
+        return false;
     }
     let (max_x, max_y) = (image.width as i64 - 1, image.height as i64 - 1);
     // The row's start, mapped in floats, in 32.32 less half a pixel; the step, the inverse scale.
@@ -75,12 +81,12 @@ pub(crate) fn draw_image(canvas: &mut [u8], width: usize, height: usize, origin:
         &image.pixels[i..i + 4]
     };
     for y in y0..y1 {
-        let fy = (((y as f32 + 0.5) * iy + ity) * 65536.0) as i64 - (1 << 15);
+        let fy = ((((y as f32 + 0.5) * iy + ity) * 65536.0) as i64).saturating_sub(1 << 15);
         let (ty0, wy) = (fy >> 16, (fy >> 12) & 15);
         let mut fx = start;
         for x in x0..x1 {
             let fixed = fx >> 16;
-            fx += step;
+            fx = fx.wrapping_add(step);
             let (tx0, wx) = (fixed >> 16, (fixed >> 12) & 15);
             let (a, b, c, d) = (texel(tx0, ty0), texel(tx0 + 1, ty0), texel(tx0, ty0 + 1), texel(tx0 + 1, ty0 + 1));
             let w = [(16 - wx) * (16 - wy), wx * (16 - wy), (16 - wx) * wy, wx * wy];
@@ -89,6 +95,7 @@ pub(crate) fn draw_image(canvas: &mut [u8], width: usize, height: usize, origin:
             over(o, s);
         }
     }
+    true
 }
 
 /// The `blur()` filter as Skia blurs on the CPU (its Gauss pass): `deviation` canvas pixels, the
@@ -99,24 +106,19 @@ pub(crate) fn draw_image(canvas: &mut [u8], width: usize, height: usize, origin:
 /// `(sum + ⌈N / 2⌉) · round(2³² / N) >> 32`, which rounds a little differently from `sum / N`
 /// when `N` is odd. Beyond the pixels is clear.
 pub(crate) fn blur(px: &mut [u8], width: usize, height: usize, deviation: f64) {
-    let window = (deviation * 3.0 * (2.0 * std::f64::consts::PI).sqrt() / 4.0 + 0.5).floor();
+    // The deviation as Skia holds it, a float.
+    let window = (deviation as f32 as f64 * 3.0 * (2.0 * std::f64::consts::PI).sqrt() / 4.0 + 0.5).floor();
     if window.is_nan() || window <= 1.0 {
         return;
     }
     let d = window as usize;
     let boxes = if d % 2 == 1 { [d, d, d] } else { [d, d, d + 1] };
-    let kernel = boxes.iter().fold(vec![1u64], |k, &n| {
-        let mut out = vec![0u64; k.len() + n - 1];
-        for (i, a) in k.iter().enumerate() {
-            for o in &mut out[i..i + n] {
-                *o += a;
-            }
-        }
-        out
-    });
     let norm = boxes.iter().map(|&n| n as u64).product::<u64>();
-    let (reach, half, divider) = (kernel.len() / 2, norm.div_ceil(2), ((1u64 << 32) + norm / 2) / norm);
-    let mut line = Vec::new();
+    let (half, divider) = (norm.div_ceil(2), ((1u64 << 32) + norm / 2) / norm);
+    // The boxes run one after another as running sums are the kernel they make, whole numbers
+    // both ways; its middle is `reach` in (it is always an odd number long).
+    let reach = (boxes.iter().sum::<usize>() - 2) / 2;
+    let (mut line, mut next) = (Vec::new(), Vec::new());
     for across in [true, false] {
         let (n, lines) = if across { (width, height) } else { (height, width) };
         let at = |l: usize, i: usize| if across { (l * width + i) * 4 } else { (i * width + l) * 4 };
@@ -124,9 +126,18 @@ pub(crate) fn blur(px: &mut [u8], width: usize, height: usize, deviation: f64) {
             for c in 0..4 {
                 line.clear();
                 line.extend((0..n).map(|i| px[at(l, i) + c] as u64));
+                for &k in &boxes {
+                    next.clear();
+                    let mut sum = 0;
+                    for i in 0..line.len() + k - 1 {
+                        sum += line.get(i).copied().unwrap_or(0);
+                        sum -= i.checked_sub(k).map_or(0, |j| line[j]);
+                        next.push(sum);
+                    }
+                    std::mem::swap(&mut line, &mut next);
+                }
                 for i in 0..n {
-                    let sum: u64 = kernel.iter().enumerate().filter_map(|(j, k)| (i + j).checked_sub(reach).filter(|&x| x < n).map(|x| line[x] * k)).sum();
-                    px[at(l, i) + c] = (((sum + half) * divider) >> 32).min(255) as u8;
+                    px[at(l, i) + c] = (((line[i + reach] + half) * divider) >> 32).min(255) as u8;
                 }
             }
         }

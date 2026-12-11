@@ -289,6 +289,15 @@ impl Layer {
         self.region_as_read(height, read).unwrap_or([a.x, a.y, a.w, a.h].map(f64::from))
     }
 
+    /// How many rows the picture the web draws it from has: the atlas as read (its top rows), if it is still where it
+    /// was read; otherwise the atlas as it is now, `height`.
+    pub(crate) fn atlas_rows(&self, height: usize, read: Option<usize>) -> usize {
+        match self.region_as_read(height, read) {
+            Some(_) => read.unwrap_or(height).min(height),
+            None => height,
+        }
+    }
+
     /// The same in the atlas's pixels (`width` × `height`): a region as read is its shares of the atlas as read, as the
     /// web's are of the picture it has.
     pub(crate) fn atlas_pixels(&self, width: usize, height: usize, read: Option<usize>) -> [f64; 4] {

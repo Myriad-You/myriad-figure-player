@@ -32,6 +32,8 @@ pub(crate) struct Source {
     pub(crate) w: f64,
     pub(crate) h: f64,
     pub(crate) atlas: [f64; 4],
+    /// How many of the atlas's top rows the picture it is drawn from has: its bottom edge, where sampling holds.
+    pub(crate) atlas_rows: usize,
 }
 
 /// A rectangle on the canvas.
@@ -119,8 +121,10 @@ pub(crate) fn compose(atlas: &AtlasPixels, layers: &[Source], rect: Rect, size: 
     let scale = [width as f64 / rect.w, height as f64 / rect.h];
     let mut out = vec![0u8; width * height * 4];
     for layer in layers {
+        let atlas = &AtlasPixels { height: layer.atlas_rows.min(atlas.height), ..*atlas };
         let dst = [layer.x - rect.x, layer.y - rect.y, layer.w, layer.h];
-        if blur_by <= 0.0 {
+        // (A blur the web cannot set, as `blur(Infinitypx)`, leaves the filter as it was, none.)
+        if blur_by <= 0.0 || !blur_by.is_finite() {
             canvas::draw_image(&mut out, width, height, [0, 0], scale, atlas, layer.atlas, dst);
             continue;
         }
@@ -130,7 +134,9 @@ pub(crate) fn compose(atlas: &AtlasPixels, layers: &[Source], rect: Rect, size: 
         let (mx, my) = (reach, reach);
         let (bw, bh) = (width + 2 * mx, height + 2 * my);
         let mut alone = vec![0u8; bw * bh * 4];
-        canvas::draw_image(&mut alone, bw, bh, [-(mx as i64), -(my as i64)], scale, atlas, layer.atlas, dst);
+        if !canvas::draw_image(&mut alone, bw, bh, [-(mx as i64), -(my as i64)], scale, atlas, layer.atlas, dst) {
+            continue;
+        }
         canvas::blur(&mut alone, bw, bh, blur_by);
         for y in 0..height {
             for x in 0..width {
