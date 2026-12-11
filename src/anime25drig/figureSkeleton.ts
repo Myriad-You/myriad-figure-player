@@ -582,7 +582,7 @@ const HEAD_PITCH: FigurePitchBinding = { kind: 'head' }
 const TRUNK_PITCH: FigurePitchBinding = { kind: 'trunk' }
 
 /** Parts that hang from the shoulders and neck, carried whole by the chest. */
-const CHEST_ROLES = new Set(['handwear', 'neckwear', 'neck', 'collar_front', 'collar_back', 'hair', 'front-hair', 'back-hair', 'earwear', 'headwear'])
+const CHEST_ROLES = new Set(['handwear', 'neckwear', 'neck', 'collar_front', 'collar_back', 'hair', 'front hair', 'back hair', 'earwear', 'headwear'])
 /** Below this share of the leg span, a loose part is on a leg. */
 const LOW_ON_LEG = 0.3
 
