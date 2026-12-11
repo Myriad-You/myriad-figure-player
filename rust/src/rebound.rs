@@ -4,6 +4,7 @@
 //! a layer of its own (`irides-highlight`), rides up as the iris swells, glints larger and smaller,
 //! and trails a darting gaze a little.
 
+use crate::driver::{Driver, Key};
 use crate::volume::{Jelly, Tuning};
 
 /// A soft, slow body: about three and a half bounces a second, three of them seen before it
@@ -31,6 +32,24 @@ const HIGHLIGHT_GLINT: f64 = 2.0;
 const WIDE_RELAX: f64 = 0.4;
 /// Below this the wobble is gone to the eye; the iris is reported still.
 const REST: f64 = 1e-3;
+
+/// `STICKER_EYES`: a sticker face past this has her eyes, and her irises hold still.
+const STICKER_EYES: f64 = 0.03;
+
+/// Whether a sticker face has her eyes (`BasicDriving.step`'s `suppressed`): her sticker faces as aimed at, each
+/// blocked by how far her special eyes (dizzy, squeezed, crying) are aimed at (`resolveAnime25DStickerTargets`), or as
+/// drawn now; or her special eyes, aimed at (`working`) or drawn (`current`).
+pub(crate) fn sticker_eyes(current: &Driver, working: &Driver) -> bool {
+    let unit = |v: f32| if v.is_finite() { (v as f64).clamp(0.0, 1.0) } else { 0.0 };
+    let special = [Key::eyeCry, Key::eyeDizzy, Key::eyeSqueeze];
+    let blocker = 1.0 - special.iter().map(|&k| unit(working[k])).fold(0.0, f64::max);
+    let faces = [Key::maniac, Key::silly, Key::lovestruck];
+    let aimed = faces.iter().map(|&k| unit(working[k]) * blocker);
+    let drawn = faces.iter().chain(&special).map(|&k| current[k] as f64);
+    let aimed_special = special.iter().map(|&k| working[k] as f64);
+    // (`Math.max`: one that is NaN leaves them NaN, which has no sticker face.)
+    aimed.chain(drawn).chain(aimed_special).fold(0.0, crate::arm3d::math::js_max) > STICKER_EYES
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct IrisRebound {

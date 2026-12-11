@@ -451,8 +451,8 @@ impl Stage {
         self.turn.update(d[Key::angleX] as f64, d[Key::angleY] as f64);
         self.activation = (self.activation + dt * 8.0).min(1.0);
         // Her irises give with her lids and gaze, unless a sticker face has her eyes.
-        let sticker_eyes = [Key::maniac, Key::silly, Key::lovestruck, Key::eyeCry, Key::eyeDizzy, Key::eyeSqueeze].iter().map(|k| d[*k].max(target[*k])).fold(0.0, f32::max);
-        self.rebound.step(elapsed, d[Key::eyeOpenL].max(d[Key::eyeOpenR]), d[Key::eyeWide], [d[Key::eyeX], d[Key::eyeY]], sticker_eyes > 0.03);
+        let sticker_eyes = crate::rebound::sticker_eyes(d, target);
+        self.rebound.step(elapsed, d[Key::eyeOpenL].max(d[Key::eyeOpenR]), d[Key::eyeWide], [d[Key::eyeX], d[Key::eyeY]], sticker_eyes);
         // Her torso follows a share of her head's turn and her body's sway (`stepAnime25DTorsoShellRotation`).
         let follow = playback.shell_profile.as_ref().and_then(|s| s.torso.as_ref()).and_then(|t| t.yaw_follow_scale).unwrap_or(1.0)
             * (responded[Key::bodyYaw] as f64).clamp(0.0, 1.0);

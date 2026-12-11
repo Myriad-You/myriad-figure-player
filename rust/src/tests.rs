@@ -160,6 +160,44 @@ fn shell() -> serde_json::Value {
 }
 
 #[test]
+fn a_sticker_face_has_her_eyes_as_the_web_decides_it() {
+    // `BasicDriving.step`'s `suppressed`, read off the TypeScript player for each (aimed at, drawn now): a sticker face
+    // aimed at counts as far as her special eyes aimed at leave it (`resolveAnime25DStickerTargets`).
+    use crate::driver::Key;
+    type Set<'a> = &'a [(Key, f32)];
+    let cases: [(Set, Set, bool); 13] = [
+        // Just past the line, but a little crying, dizziness or squeezing holds it under: not hers.
+        (&[(Key::maniac, 0.0301), (Key::eyeCry, 0.01)], &[], false),
+        (&[(Key::silly, 0.0301), (Key::eyeDizzy, 0.01)], &[], false),
+        (&[(Key::lovestruck, 0.0301), (Key::eyeSqueeze, 0.01)], &[], false),
+        (&[(Key::maniac, 0.5)], &[], true),
+        (&[], &[(Key::lovestruck, 0.04)], true),
+        (&[(Key::maniac, 1.0), (Key::eyeDizzy, 1.0)], &[], true),
+        (&[(Key::silly, 0.02)], &[(Key::silly, 0.02), (Key::eyeSqueeze, 0.025)], false),
+        (&[(Key::lovestruck, 0.2), (Key::eyeSqueeze, 0.02)], &[], true),
+        // Her special eyes as drawn count too.
+        (&[], &[(Key::eyeCry, 0.04)], true),
+        // A number that is NaN leaves them all NaN (`Math.max`): no sticker face. A special eye aimed at that is
+        // infinite counts by itself.
+        (&[(Key::maniac, 0.5)], &[(Key::maniac, f32::NAN)], false),
+        (&[(Key::maniac, 0.5), (Key::eyeCry, f32::INFINITY)], &[], true),
+        // A sticker face aimed at that is not finite is none (`finiteOrZero`): the others still count.
+        (&[(Key::maniac, f32::NAN), (Key::silly, 0.5)], &[], true),
+        (&[(Key::maniac, f32::INFINITY)], &[], false),
+    ];
+    for (aimed, drawn, web) in cases {
+        let (mut working, mut current) = (Driver::default(), Driver::default());
+        for &(k, v) in aimed {
+            working[k] = v;
+        }
+        for &(k, v) in drawn {
+            current[k] = v;
+        }
+        assert_eq!(crate::rebound::sticker_eyes(&current, &working), web, "aimed {aimed:?}, drawn {drawn:?}");
+    }
+}
+
+#[test]
 fn her_irises_give_with_a_blink_and_settle_and_hold_still_under_a_sticker_face() {
     use crate::rebound::IrisRebound;
     let dt = 1.0 / 60.0;
