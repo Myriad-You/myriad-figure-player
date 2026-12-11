@@ -75,7 +75,7 @@ func driverFromTS(_ fields: Any?) throws -> RigDriver {
         ([\.eyeSqueeze: 0.04], [:], true, "squeezed eyes aimed at"),
         ([\.maniac: -1, \.silly: .infinity, \.lovestruck: .nan], [:], false, "a face below 0 or not finite as aimed is none"),
         ([:], [\.lovestruck: 0.04], true, "drawn"),
-        ([\.eyeDizzy: 1], [\.silly: 0.04], true, "drawn, whatever blocks it as aimed"),
+        ([\.eyeDizzy: 0.02], [\.silly: 0.0305], true, "drawn, not blocked by a special eye aimed at"),
         ([:], [\.eyeCry: 0.04], true, "crying drawn"),
         ([:], [\.maniac: 0.03], false, "drawn at STICKER_EYES"),
         ([\.maniac: 1], [\.silly: .nan], false, "a NaN drawn leaves them NaN"),

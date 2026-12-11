@@ -308,10 +308,10 @@ private func wavingFigure(keyed: Bool = false, standing: Bool = false) throws ->
     #expect(patched.handWaveL == 1 && patched.handPointR == 0)
 }
 
-// RigBodyPosture: what a host steps beside her scene, as stage.rs `step` and bodyFrames.ts stepPosture do it by hand.
 /// A bust, a bust whose head rides a turn of her torso asked for, and a standing figure (whose torso turns as a figure's).
 enum PostureFigure: CaseIterable, Sendable { case bust, keyedBust, standing }
 
+// RigBodyPosture: what a host steps beside her scene, as stage.rs `step` and bodyFrames.ts stepPosture do it by hand.
 @Test(arguments: PostureFigure.allCases) @MainActor func herPostureStepsHerShellTorsoAndBodyFromHerOwnPoseAndHerAnswerOnlyRidesTheInput(_ kind: PostureFigure) throws {
     var scene = try wavingFigure(keyed: kind != .bust, standing: kind == .standing)
     // (Each takes a part of the step the others do not: her head's own turn less what rides her torso's, and a figure's torso.)
@@ -364,7 +364,7 @@ enum PostureFigure: CaseIterable, Sendable { case bust, keyedBust, standing }
     #expect(input.driver.angleZ == driver.angleZ && input.driver.angleY == driver.angleY && input.driver.body == driver.body)
     // Her pose before a host's inertia (`followed`) is what her torso and posture follow; the scene draws her from hers after.
     var followed = driver, inertial = RigBodyPosture(), torsoAlone = RigTorso.YawState(), motionAlone = RigBodyLift.Motion()
-    followed.angleX = 0.5; followed.angleY = -0.1; followed.body = -0.2
+    followed.angleX = 0.5; followed.angleY = -0.1; followed.body = -0.2; followed.torsoTurn = -0.3; followed.bodyYaw = 0.1
     inertial.answersGestures = false
     for i in 1...10 {
         let time = Double(i) / 60, dt = 1.0 / 60
