@@ -670,3 +670,36 @@ fn a_cloths_node_is_where_the_layer_has_it_to_the_bit_as_on_the_web() {
         assert_eq!(got.map(f32::to_bits), web.map(f32::to_bits), "{at:?}");
     }
 }
+
+#[test]
+fn what_is_drawn_over_a_modelled_arm_again_is_what_the_web_draws_as_an_ordinary_picture() {
+    // The test figure with a modelled left arm under her neck: what lies after its sleeve is drawn over the arm again
+    // (`Arm3DSide.front`), but only an ordinary picture (`renderKind`): not her neck, nor an eye white or an iris,
+    // whether it has a side or not.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
+    let mut m: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let mut hand = layers[1].clone();
+    (hand["name"], hand["role"], hand["side"]) = ("handwear-L".into(), "handwear".into(), "L".into());
+    (hand["x"], hand["y"], hand["w"], hand["h"]) = (20.into(), 250.into(), 60.into(), 110.into());
+    let mut arm = hand.clone();
+    (arm["name"], arm["role"], arm["fade"]) = ("arm-variant-wave-left".into(), "arm-variant".into(), "armVariant".into());
+    arm["armVariant"] = serde_json::json!({"gesture": "wave", "lift": "whole", "model": oracle()["models"]["bust"]});
+    let at = layers.iter().position(|l| l["name"] == "front-hair").unwrap();
+    let (mut white, mut iris) = (layers[at - 11].clone(), layers[at - 10].clone());
+    assert_eq!((white["name"].as_str(), iris["name"].as_str()), (Some("eyewhite-R"), Some("irides-R")));
+    (white["name"], white["side"], iris["name"], iris["side"]) = ("eyewhite-x".into(), Value::Null, "irides-x".into(), Value::Null);
+    layers.splice(at..at, [white, iris]);
+    layers.insert(1, hand);
+    layers.push(arm);
+    let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
+    assert_eq!(arms.modelled(), [true, false]);
+    let front: Vec<&str> = arms.fronts()[0].unwrap().iter().map(|&i| rig.playback.layers[i].name.as_str()).collect();
+    let web = [
+        "topwear", "face", "eyelash-L", "eye-close-L", "eyebrow-L", "eyelash-R", "eye-close-R", "eyebrow-R", "nose",
+        "mouth-close", "mouth-open", "mouth-wide", "mouth-round", "mouth-narrow", "front-hair",
+    ];
+    assert_eq!(front, web);
+}

@@ -33,7 +33,7 @@ pub(crate) struct Figure<'a> {
     pub(crate) indices: Vec<Vec<u32>>,
     pub(crate) atlas: AtlasPixels<'a>,
     pub(crate) canvas: [f64; 2],
-    /// Layers drawn as ordinary pictures (not eyes, mouths, faded variants).
+    /// Layers drawn as ordinary pictures (`renderKind` `ordinary`: not her neck, an eye white or an iris).
     pub(crate) ordinary: Vec<bool>,
 }
 
