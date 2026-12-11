@@ -300,3 +300,67 @@ private func wavingFigure() throws -> RigSceneMotion {
     patched.apply(["handWaveL": .number(3), "handPointR": .number(-1)])
     #expect(patched.handWaveL == 1 && patched.handPointR == 0)
 }
+
+// RigBodyPosture: what a host steps beside her scene, as stage.rs `step` and bodyFrames.ts stepPosture do it by hand.
+@Test @MainActor func herPostureStepsHerShellTorsoAndBodyFromHerOwnPoseAndHerAnswerOnlyRidesTheInput() throws {
+    var scene = try wavingFigure()
+    var driver = RigDriver.workbench
+    driver.idle = true; driver.breathing = false; driver.handWaveL = 1
+    driver.angleX = 0.3; driver.angleY = 0.2; driver.body = 0.1; driver.torsoTurn = 0.2; driver.bodyYaw = 0.8
+    let authority: [RigDriver.Key: Double] = [.torsoTurn: 0.5]
+    var posture = RigBodyPosture()
+    // By hand, as the reference has it: her torso and posture from her own pose, her answer to the arm on the input only.
+    var carry = RigGestureCarry(), torso = RigTorso.YawState(), motion = RigBodyLift.Motion(), activation = 0.0
+    var sawAnswer = false, sawBreathEase = false
+    for i in 1...60 {
+        let time = Double(i) / 60, dt = 1.0 / 60
+        // Her breath comes on partway, for her posture to take it as it eases in this step, not as it was.
+        driver.breathing = i > 20
+        var carried = driver
+        carry.step(&carried, elapsed: dt, raised: scene.raisedGestures)
+        activation = min(1, activation + dt * 8)
+        let rotation = torso.step(angleX: driver.angleX - driver.torsoTurn * scene.headRidesBody, body: driver.body, deltaSeconds: dt,
+                                  yawFollowScale: RigTorso.yawFollow(scene.secondary.torsoProfile, bodyYaw: driver.bodyYaw),
+                                  directedTurn: driver.torsoTurn, directedShare: 0.5, figure: scene.secondary.figure != nil)
+        let breath = scene.physics.breath(after: driver, elapsed: dt)
+        if breath != scene.physics.breath(driver) { sawBreathEase = true }
+        motion.stepAutomatic(current: driver, time: time, elapsed: dt, breathWeight: breath)
+        let input = posture.step(driver, scene: scene, time: time, elapsed: dt, directedAuthority: authority)
+        #expect(input.time == time && input.shellActivation == activation && posture.shellActivation == activation)
+        #expect(input.torsoRotation.yawSine == rotation.yawSine && input.torsoRotation.yawCosine == rotation.yawCosine)
+        #expect(input.bodyPosture.lift.value == motion.lift.value && input.bodyPosture.pitch.value == motion.pitch.value)
+        #expect(input.driver.angleZ == carried.angleZ && input.driver.angleY == carried.angleY && input.driver.body == carried.body)
+        #expect(input.directedAuthority == authority)
+        if carried.body != driver.body && carried.angleY != driver.angleY { sawAnswer = true }
+        try scene.step(input, elapsed: dt)
+        _ = try scene.present(physical: input, visible: .init(driver: input.driver, time: time, irisRebound: RigIrisRebound(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
+    }
+    // (The arm was up and answered, and the breath eased in, so taking either from the wrong pose would have shown.)
+    #expect(sawAnswer)
+    #expect(sawBreathEase)
+    // Its shell all the way in an eighth of a second on, and not before.
+    var fresh = RigBodyPosture()
+    for i in 1...8 {
+        _ = fresh.step(driver, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60)
+        #expect((fresh.shellActivation == 1) == (i == 8))
+    }
+    // Not answering, the input's driver is hers as given.
+    var still = RigBodyPosture()
+    still.answersGestures = false
+    let input = still.step(driver, scene: scene, time: 1, elapsed: 1.0 / 60)
+    #expect(input.driver.angleZ == driver.angleZ && input.driver.angleY == driver.angleY && input.driver.body == driver.body)
+    // Her pose before a host's inertia (`followed`) is what her torso and posture follow; the scene draws her from hers after.
+    var followed = driver, inertial = RigBodyPosture(), torsoAlone = RigTorso.YawState(), motionAlone = RigBodyLift.Motion()
+    followed.angleX = 0.5; followed.angleY = -0.1; followed.body = -0.2
+    inertial.answersGestures = false
+    for i in 1...10 {
+        let time = Double(i) / 60, dt = 1.0 / 60
+        let rotation = torsoAlone.step(angleX: followed.angleX - followed.torsoTurn * scene.headRidesBody, body: followed.body, deltaSeconds: dt,
+                                       yawFollowScale: RigTorso.yawFollow(scene.secondary.torsoProfile, bodyYaw: followed.bodyYaw),
+                                       directedTurn: followed.torsoTurn, figure: scene.secondary.figure != nil)
+        motionAlone.stepAutomatic(current: followed, time: time, elapsed: dt, breathWeight: scene.physics.breath(after: driver, elapsed: dt))
+        let given = inertial.step(driver, followed: followed, scene: scene, time: time, elapsed: dt)
+        #expect(given.torsoRotation.yawSine == rotation.yawSine && given.bodyPosture.pitch.value == motionAlone.pitch.value && given.bodyPosture.lift.value == motionAlone.lift.value)
+        #expect(given.driver.angleX == driver.angleX && given.driver.angleY == driver.angleY && given.driver.body == driver.body)
+    }
+}
