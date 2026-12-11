@@ -50,3 +50,48 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     #expect(mesh.rest.indices.contains { mesh.rest[$0].x > 440 })
     for vertex in mesh.rest.indices { #expect(abs(weights[vertex * 2] + weights[vertex * 2 + 1] - ratio) < 1e-5) }
 }
+
+/// rearStrandCharacters' own cases (hairPhysics.test.ts) over a face 360 wide and 385 tall.
+@Test func aPairOfTwinTailsSwingsLooserAndNothingElseDoes() {
+    let strand = { (x: Double, rootY: Double) in RigHairPhysics.Strand(x: x,rootY: rootY,tipY: rootY + 300) }
+    let tuned = { (strands: [RigHairPhysics.Strand]) in
+        RigHairPhysics.rearStrandCharacters(strands,faceLeft: 350,faceRight: 710,faceTop: 215,faceBottom: 600).map { $0.map { [$0.frequencyScale, $0.dampingRatioScale] } }
+    }
+    let crown = [strand(366, 177), strand(492, 79), strand(876, 248)], tails = [strand(243, 444), strand(999, 420)]
+    let tied: [Double]? = [0.85, 0.4]
+    #expect(tuned([tails[0]] + crown + [tails[1]]) == [tied, nil, nil, nil, tied])
+    // One side alone is a braid; rooted below the chin, hair spreading out; rooted too far apart, not a pair.
+    #expect(tuned([tails[0]] + crown) == [nil, nil, nil, nil])
+    #expect(tuned([strand(59, 841)] + crown + [strand(1086, 900)]) == [nil, nil, nil, nil, nil])
+    #expect(tuned([strand(120, 380), strand(963, 588)]) == [nil, nil])
+    // Its edges: beside the face, not on its edge; rooted below 0.3 of the face's height (330.5) and above the chin;
+    // its pair within a quarter of the face's height (96.25).
+    #expect(tuned([strand(349, 444), strand(711, 444)]) == [tied, tied])
+    #expect(tuned([strand(350, 444), strand(999, 444)]) == [nil, nil])
+    // A strand on either edge of her face is not beside it, so it is no tail, even with a tail on its own side to pair with.
+    #expect(tuned([strand(243, 444), strand(350, 444), strand(710, 444)]) == [nil, nil, nil])
+    #expect(tuned([strand(243, 331), strand(999, 331)]) == [tied, tied])
+    #expect(tuned([strand(243, 330), strand(999, 330)]) == [nil, nil])
+    #expect(tuned([strand(243, 330.5), strand(999, 330.5)]) == [nil, nil])
+    #expect(tuned([strand(243, 599), strand(999, 599)]) == [tied, tied])
+    #expect(tuned([strand(243, 600), strand(999, 600)]) == [nil, nil])
+    #expect(tuned([strand(243, 444), strand(999, 540.25)]) == [tied, tied])
+    #expect(tuned([strand(243, 444), strand(999, 541)]) == [nil, nil])
+}
+
+/// Bound into a layer: rear hair's twin tails carry their character into their springs; front hair beside her face keeps
+/// its lock's own.
+@Test func aRearLayersTwinTailsSwingLooserInItsSprings() throws {
+    let mesh = { (role: String) throws -> RigLayerMesh in
+        try RigLayerMesh(try JSONDecoder().decode(RigLayerMesh.Input.self, from: Data(#"""
+            {"source": {"role": "\#(role)", "group": "head", "phys": "hair", "fade": null, "x": 0, "y": 0, "w": 600, "h": 400,
+                        "atlas": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}, "name": "\#(role)",
+                        "strands": [{"x": 40, "rootY": 150, "tipY": 350}, {"x": 300, "rootY": 20, "tipY": 300}, {"x": 560, "rootY": 160, "tipY": 360}]},
+             "canvasWidth": 600, "face": {"cx": 300, "x0": 200, "x1": 400, "y0": 60, "y1": 200}, "layerZ": 0}
+            """#.utf8)))
+    }
+    let rear = try #require(try mesh("back-hair").springs).map { [$0.frequencyScale, $0.dampingRatioScale] }
+    #expect(rear == [[0.85, 0.4], [nil, nil], [0.85, 0.4]])
+    let front = try #require(try mesh("front-hair").springs).map { [$0.frequencyScale, $0.dampingRatioScale] }
+    #expect(front == Array(repeating: [1, 1], count: 3))
+}

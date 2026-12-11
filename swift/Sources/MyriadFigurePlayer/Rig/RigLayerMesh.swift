@@ -136,6 +136,8 @@ public struct RigLayerMesh: Sendable {
             }
         }
         let character = frontHair ? RigHairPhysics.lockCharacter(name: s.name,y: s.y,h: s.h,faceTop: f.y0,faceBottom: f.y1) : nil
-        springs = try dynamics.enumerated().map { try .init(strand: strands[$0.offset],dynamics: $0.element,phase: Double($0.offset) * 1.37 + input.layerZ,character: character) }
+        // Rear hair: a pair of twin tails swings from its ties, looser than hair from the crown.
+        let tied = frontHair ? nil : RigHairPhysics.rearStrandCharacters(strands,faceLeft: f.x0,faceRight: f.x1,faceTop: f.y0,faceBottom: f.y1)
+        springs = try dynamics.enumerated().map { try .init(strand: strands[$0.offset],dynamics: $0.element,phase: Double($0.offset) * 1.37 + input.layerZ,character: character ?? tied?[$0.offset]) }
     }
 }
