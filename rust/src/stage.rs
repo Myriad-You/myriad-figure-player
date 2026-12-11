@@ -163,8 +163,9 @@ pub struct StageFrame<'a> {
     pub authority: &'a Driver,
     /// Opens her jaw a little wider than her mouth asks, 0 to 1 (a tenth wider at 1).
     pub jaw_boost: f32,
-    /// How her sticker faces' drawings move, and how far their pulses move her head.
-    pub stickers: &'a Stickers,
+    /// How her sticker faces' drawings move, and how far their pulses move her head. None, as
+    /// the basic driving has it (`stickerFaceMotion` null): each is drawn as it is.
+    pub stickers: Option<&'a Stickers>,
     pub head_offset: f32,
     /// How far the thinking sticker by her head shows, 0 to 1.
     pub spinner: f32,
@@ -184,8 +185,6 @@ pub struct StageFrame<'a> {
 
 /// Nothing of her body directed: each control at rest, its weight none.
 static NO_DIRECTION: std::sync::LazyLock<Driver> = std::sync::LazyLock::new(Driver::default);
-/// Her sticker faces as a driving with none of them leaves them.
-static STILL_STICKERS: std::sync::LazyLock<Stickers> = std::sync::LazyLock::new(Stickers::default);
 
 impl<'a> StageFrame<'a> {
     /// A frame that draws `driver` as it is: followed, aimed and drawn the same, nothing directed,
@@ -200,7 +199,7 @@ impl<'a> StageFrame<'a> {
             target: driver,
             authority: &NO_DIRECTION,
             jaw_boost: 0.0,
-            stickers: &STILL_STICKERS,
+            stickers: None,
             head_offset: 0.0,
             spinner: 0.0,
             sticker_mouth_share: 1.0,

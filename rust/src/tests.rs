@@ -2516,3 +2516,86 @@ fn pieces_play_their_hosts_and_own_keys_as_section_5_14_5_says() {
     assert_eq!(crate::pieces::worn_surface(&eight.layers, "topwear"), None);
 
 }
+
+#[test]
+fn without_sticker_motion_her_stickers_are_drawn_as_they_are_as_the_basic_driving_draws_them() {
+    // The basic driving hands the stage no sticker face motion (`stickerFaceMotion` null): each
+    // sticker, its silly eyes, lovestruck hearts, face, drool, anger mark and sweat, is drawn as it is,
+    // so it moves as the same layer without its sticker fade does.
+    use crate::driver::Key;
+    let stickers = [
+        ("iris-silly-L", "iris-silly", Some("L"), "eyeSilly", [110.0, 100.0, 20.0, 20.0]),
+        ("eye-silly-white-R", "eye-silly-white", Some("R"), "eyeSilly", [160.0, 100.0, 40.0, 20.0]),
+        ("lovestruck-heart-L", "lovestruck-heart", Some("L"), "lovestruckHeart", [112.0, 102.0, 16.0, 14.0]),
+        ("lovestruck-heart-R", "lovestruck-heart", Some("R"), "lovestruckHeart", [172.0, 102.0, 16.0, 14.0]),
+        ("lovestruck-face-effect", "lovestruck-face-effect", None, "lovestruckFace", [95.0, 120.0, 110.0, 40.0]),
+        ("lovestruck-drool", "lovestruck-drool", None, "lovestruckDrool", [150.0, 178.0, 8.0, 12.0]),
+        ("anger-mark", "anger-mark", None, "angerMark", [190.0, 60.0, 20.0, 20.0]),
+        ("speechless-sweat", "speechless-sweat", None, "speechlessSweat", [205.0, 80.0, 10.0, 16.0]),
+    ];
+    let figure = |faded: bool| {
+        let mut layers = vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])];
+        layers.extend(stickers.iter().map(|&(name, role, side, fade, rect)| layer(name, role, side, faded.then_some(fade), rect)));
+        Playback::read(&manifest(layers)).unwrap()
+    };
+    let mut d = Driver::default();
+    (d[Key::angleX], d[Key::angleZ], d[Key::eyeX], d[Key::eyeOpenL], d[Key::eyeOpenR]) = (0.4, -0.3, 0.6, 0.2, 0.7);
+    // Both on the faded figure's mesh (a sticker fade meshes its art more finely).
+    let mesh = Mesh::build(&figure(true)).unwrap();
+    let at = |playback: &Playback| {
+        let mut stage = Stage::new(playback, &mesh, None);
+        for i in 0..=30 {
+            stage.step(playback, &mesh, &StageFrame::new(i as f64 / 60.0, if i == 0 { 0.0 } else { 1.0 / 60.0 }, &d));
+        }
+        stage.positions().to_vec()
+    };
+    let (drawn, plain) = (at(&figure(true)), at(&figure(false)));
+    assert!(drawn.iter().zip(&plain).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)));
+    // With motion, they move by it: at none of it (the old stand-in) the hearts and the face shrink to a point.
+    let playback = figure(true);
+    let still = Stickers::default();
+    let mut stage = Stage::new(&playback, &mesh, None);
+    let mut frame = StageFrame::new(0.0, 0.0, &d);
+    frame.stickers = Some(&still);
+    stage.step(&playback, &mesh, &frame);
+    let shrunk = stage.positions().to_vec();
+    let (_, unmoved) = staged(&playback, None, &d, 0.0);
+    for (i, _) in stickers.iter().enumerate().filter(|(_, s)| ["lovestruckHeart", "lovestruckFace"].contains(&s.3)) {
+        let range = mesh.ranges[i + 1].clone().unwrap();
+        let first = shrunk[range.start];
+        assert!(shrunk[range.clone()].iter().all(|p| *p == first), "{}", stickers[i].0);
+        assert_ne!(unmoved[range.start], unmoved[range.end - 1]);
+    }
+}
+
+#[test]
+fn without_sticker_motion_her_sticker_mouths_are_drawn_as_the_basic_driving_draws_them() {
+    // `mouthSilly` gathers shut by the motion's `sillyMouthOpen` alone, and the maniac's upper lip
+    // lifts by its `maniacUpperMouthPulse` alone: without motion the one is drawn open, the other still.
+    use crate::driver::Key;
+    let playback = Playback::read(&manifest(vec![
+        layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
+        layer("mouth-close", "mouth-close", None, Some("mouthClose"), [140.0, 170.0, 20.0, 10.0]),
+        layer("mouth-silly", "mouth-silly", None, Some("mouthSilly"), [138.0, 168.0, 24.0, 14.0]),
+        layer("mouth-maniac", "mouth-maniac", None, Some("mouthManiac"), [136.0, 166.0, 28.0, 18.0]),
+    ]))
+    .unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut d = Driver::default();
+    (d[Key::angleZ], d[Key::silly], d[Key::maniac]) = (0.3, 1.0, 1.0);
+    let at = |stickers: Option<&Stickers>| {
+        let mut stage = Stage::new(&playback, &mesh, None);
+        let mut frame = StageFrame::new(0.0, 0.0, &d);
+        frame.stickers = stickers;
+        stage.step(&playback, &mesh, &frame);
+        let of = |i: usize| stage.positions()[mesh.ranges[i].clone().unwrap()].iter().map(|p| p.map(f32::to_bits)).collect::<Vec<_>>();
+        (of(2), of(3))
+    };
+    let open = Stickers { silly_mouth_open: 1.0, ..Stickers::default() };
+    let shut = Stickers::default();
+    let lifting = Stickers { silly_mouth_open: 1.0, maniac_upper_mouth_pulse: 1.0, ..Stickers::default() };
+    let none = at(None);
+    assert_eq!(none, at(Some(&open)));
+    assert_ne!(none.0, at(Some(&shut)).0);
+    assert_ne!(none.1, at(Some(&lifting)).1);
+}
