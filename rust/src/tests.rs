@@ -2588,14 +2588,16 @@ fn without_sticker_motion_her_sticker_mouths_are_drawn_as_the_basic_driving_draw
         let mut frame = StageFrame::new(0.0, 0.0, &d);
         frame.stickers = stickers;
         stage.step(&playback, &mesh, &frame);
-        let of = |i: usize| stage.positions()[mesh.ranges[i].clone().unwrap()].iter().map(|p| p.map(f32::to_bits)).collect::<Vec<_>>();
+        let of = |i: usize| stage.positions()[mesh.ranges[i].clone().unwrap()].iter().flat_map(|p| p.map(f32::to_bits)).collect::<Vec<_>>();
         (of(2), of(3))
     };
     let open = Stickers { silly_mouth_open: 1.0, ..Stickers::default() };
     let shut = Stickers::default();
     let lifting = Stickers { silly_mouth_open: 1.0, maniac_upper_mouth_pulse: 1.0, ..Stickers::default() };
-    let none = at(None);
-    assert_eq!(none, at(Some(&open)));
+    // Drawn open: as fully open motion draws it, to within its arithmetic.
+    let near = |a: &[u32], b: &[u32]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (f32::from_bits(*a) - f32::from_bits(*b)).abs() < 1e-3);
+    let (none, opened) = (at(None), at(Some(&open)));
+    assert!(near(&none.0, &opened.0) && none.1 == opened.1);
     assert_ne!(none.0, at(Some(&shut)).0);
     assert_ne!(none.1, at(Some(&lifting)).1);
 }

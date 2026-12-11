@@ -163,9 +163,10 @@ pub struct StageFrame<'a> {
     pub authority: &'a Driver,
     /// Opens her jaw a little wider than her mouth asks, 0 to 1 (a tenth wider at 1).
     pub jaw_boost: f32,
-    /// How her sticker faces' drawings move, and how far their pulses move her head. None, as
-    /// the basic driving has it (`stickerFaceMotion` null): each is drawn as it is.
+    /// How her sticker faces' drawings move. None, as the basic driving has it
+    /// (`stickerFaceMotion` null): each is drawn as it is.
     pub stickers: Option<&'a Stickers>,
+    /// How far their pulses bob her head (canvas pixels at face scale 1): 0 without sticker motion.
     pub head_offset: f32,
     /// How far the thinking sticker by her head shows, 0 to 1.
     pub spinner: f32,

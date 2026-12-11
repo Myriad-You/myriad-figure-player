@@ -733,9 +733,10 @@ pub struct FaceFrame<'a> {
     pub turn: &'a HeadTurn,
     /// How far the ball has come in since she appeared, 0 to 1.
     pub activation: f32,
-    /// How her sticker faces' stickers move, and how far her head bobs with them (canvas pixels
-    /// at face scale 1). None (`stickerFaceMotion` null): each sticker is drawn as it is.
+    /// How her sticker faces' drawings move. None, as the basic driving has it
+    /// (`stickerFaceMotion` null): each is drawn as it is.
     pub stickers: Option<&'a Stickers>,
+    /// How far their pulses bob her head (canvas pixels at face scale 1): 0 without sticker motion.
     pub head_offset: f32,
     /// How her irises give (`IrisRebound`): `[x, y]` scale (1 at rest), how much more their middle
     /// swells, their highlight's move (half the eye's width) and scale.
@@ -899,13 +900,14 @@ impl Figure {
                     // Shaped as her shut mouth is (`RigMouthDeformation`'s continuous mouths), it
                     // opens and shuts on its own rhythm, gathered toward its middle when shut.
                     let Some(shape) = frame.mouth else { continue };
-                    // Without sticker motion it is drawn open, as it is (`mouthSilly`'s rhythm
-                    // goes by the motion alone).
-                    let opening = frame.stickers.map_or(1.0, |m| m.silly_mouth_open.clamp(0.0, 1.0));
                     let r = &part.rect;
                     let size = r.h.max(1.0);
                     for (p, rest) in points.iter_mut().zip(rest) {
                         *p = mouth_point(part, &shape, self.roll, false, *rest);
+                        // Without sticker motion it is drawn open, as it is (`mouthSilly`'s rhythm
+                        // goes by the motion alone).
+                        let Some(m) = frame.stickers else { continue };
+                        let opening = m.silly_mouth_open.clamp(0.0, 1.0);
                         let lx = ((rest[0] - r.center().0) / (r.w / 2.0).max(1.0)).clamp(-1.0, 1.0);
                         let ly = ((rest[1] - r.center().1) / (r.h / 2.0).max(1.0)).clamp(-1.0, 1.0);
                         let lobe = (std::f32::consts::PI * lx.abs()).sin();
