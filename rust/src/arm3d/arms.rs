@@ -74,6 +74,7 @@ impl Arms {
             rest: rest.iter().map(Vec::as_slice).collect(),
             indices: indices.clone(),
             atlas: AtlasPixels { pixels: &atlas.levels[0], width: atlas.width as usize, height: atlas.height as usize },
+            atlas_read_height: playback.atlas_read_height,
             canvas: [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64],
             ordinary: layers.iter().map(crate::package::Layer::ordinary).collect(),
         };

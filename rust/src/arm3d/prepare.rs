@@ -24,7 +24,7 @@ pub(crate) struct Picture {
     pub(crate) h: f64,
 }
 
-/// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas (0–1).
+/// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas (in its pixels).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Source {
     pub(crate) x: f64,
@@ -148,7 +148,7 @@ pub(crate) fn compose(atlas: &AtlasPixels, layers: &[Source], rect: Rect, size: 
     let (sx, sy) = (width as f64 / rect.w, height as f64 / rect.h);
     let mut out = vec![0.0f64; width * height * 4];
     for layer in layers {
-        let (ax, ay, aw, ah) = (layer.atlas[0] * atlas.width as f64, layer.atlas[1] * atlas.height as f64, layer.atlas[2] * atlas.width as f64, layer.atlas[3] * atlas.height as f64);
+        let [ax, ay, aw, ah] = layer.atlas;
         // Where it lands on this picture, in its pixels.
         let (dx0, dy0) = ((layer.x - rect.x) * sx, (layer.y - rect.y) * sy);
         let (dx1, dy1) = (dx0 + layer.w * sx, dy0 + layer.h * sy);

@@ -32,7 +32,9 @@ pub(crate) struct ClothArm {
 /// atlas holds them (premultiplied, `aw` × `ah`), and its mesh at rest (positions, triangles).
 pub(crate) struct Host<'a> {
     pub(crate) rect: [f64; 4],
+    /// Where in the atlas, in shares of it (for drawing from it) and in its pixels (for reading it).
     pub(crate) atlas_rect: [f64; 4],
+    pub(crate) atlas_pixels: [f64; 4],
     pub(crate) atlas: &'a [u8],
     pub(crate) aw: usize,
     pub(crate) ah: usize,
@@ -79,15 +81,21 @@ pub(crate) struct ClothLayer {
     clear: f64,
 }
 
+impl Host<'_> {
+    /// Its pixels' rectangle in the atlas, `[x, y, w, h]`: its region rounded (`Math.round`), at least a pixel.
+    pub(crate) fn crop(&self) -> [usize; 4] {
+        let at = |v: f64| (v + 0.5).floor() as usize;
+        let a = self.atlas_pixels;
+        [at(a[0]), at(a[1]), at(a[2]).max(1), at(a[3]).max(1)]
+    }
+}
+
 impl ClothLayer {
     /// `bind`: the cloth `host` draws over the arm, if it draws one; none where it draws none (or
     /// none that can be cut here).
     pub(crate) fn bind(layer: usize, src: &Host, over_layers: Vec<usize>, arm: ClothArm) -> Option<ClothLayer> {
         let [x, y, w, h] = src.rect;
-        let sx = (src.atlas_rect[0] * src.aw as f64 + 0.5).floor() as usize;
-        let sy = (src.atlas_rect[1] * src.ah as f64 + 0.5).floor() as usize;
-        let sw = ((src.atlas_rect[2] * src.aw as f64 + 0.5).floor() as usize).max(1);
-        let sh = ((src.atlas_rect[3] * src.ah as f64 + 0.5).floor() as usize).max(1);
+        let [sx, sy, sw, sh] = src.crop();
         let (kx, ky) = (sw as f64 / w, sh as f64 / h);
         let at = |q: V3| [(q[0] - x) * kx, (q[1] - y) * ky];
         // (Before the layer's picture is read at all: most layers are nowhere near the arm.)
