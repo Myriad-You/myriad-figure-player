@@ -75,7 +75,7 @@ impl Arms {
             indices: indices.clone(),
             atlas: AtlasPixels { pixels: &atlas.levels[0], width: atlas.width as usize, height: atlas.height as usize },
             canvas: [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64],
-            ordinary: layers.iter().map(|l| l.eye() == crate::package::Eye::None).collect(),
+            ordinary: layers.iter().map(crate::package::Layer::ordinary).collect(),
         };
         let sides = [(0, "L"), (1, "R")]
             .into_iter()
@@ -86,6 +86,12 @@ impl Arms {
             })
             .collect();
         Arms { sides, rest, indices, worn: Default::default() }
+    }
+
+    /// What each bound side (`[L, R]`) draws over its arm again (`Arm3DSide.front`).
+    #[cfg(test)]
+    pub(crate) fn fronts(&self) -> [Option<&[usize]>; 2] {
+        [0, 1].map(|i| self.sides.iter().find(|(s, ..)| *s == i).map(|(_, side, _)| side.front.as_slice()))
     }
 
     /// Which sides (`[L, R]`) play their gestures as a model.
