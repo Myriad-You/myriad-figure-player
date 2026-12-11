@@ -46,9 +46,9 @@ pub(crate) fn sticker_eyes(current: &Driver, working: &Driver) -> bool {
     let faces = [Key::maniac, Key::silly, Key::lovestruck];
     let aimed = faces.iter().map(|&k| unit(working[k]) * blocker);
     let drawn = faces.iter().chain(&special).map(|&k| current[k] as f64);
-    let special = special.iter().map(|&k| working[k] as f64);
+    let aimed_special = special.iter().map(|&k| working[k] as f64);
     // (`Math.max`: one that is NaN leaves them NaN, which has no sticker face.)
-    aimed.chain(drawn).chain(special).fold(0.0, crate::arm3d::math::js_max) > STICKER_EYES
+    aimed.chain(drawn).chain(aimed_special).fold(0.0, crate::arm3d::math::js_max) > STICKER_EYES
 }
 
 #[derive(Debug, Clone)]

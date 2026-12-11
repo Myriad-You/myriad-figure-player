@@ -165,7 +165,7 @@ fn a_sticker_face_has_her_eyes_as_the_web_decides_it() {
     // aimed at counts as far as her special eyes aimed at leave it (`resolveAnime25DStickerTargets`).
     use crate::driver::Key;
     type Set<'a> = &'a [(Key, f32)];
-    let cases: [(Set, Set, bool); 8] = [
+    let cases: [(Set, Set, bool); 12] = [
         // Just past the line, but a little crying, dizziness or squeezing holds it under: not hers.
         (&[(Key::maniac, 0.0301), (Key::eyeCry, 0.01)], &[], false),
         (&[(Key::silly, 0.0301), (Key::eyeDizzy, 0.01)], &[], false),
@@ -175,6 +175,14 @@ fn a_sticker_face_has_her_eyes_as_the_web_decides_it() {
         (&[(Key::maniac, 1.0), (Key::eyeDizzy, 1.0)], &[], true),
         (&[(Key::silly, 0.02)], &[(Key::silly, 0.02), (Key::eyeSqueeze, 0.025)], false),
         (&[(Key::lovestruck, 0.2), (Key::eyeSqueeze, 0.02)], &[], true),
+        // Her special eyes as drawn count too.
+        (&[], &[(Key::eyeCry, 0.04)], true),
+        // A number that is NaN leaves them all NaN (`Math.max`): no sticker face. Aimed at, one not finite blocks none
+        // (`finiteOrZero`), but itself counts.
+        (&[(Key::maniac, 0.5)], &[(Key::maniac, f32::NAN)], false),
+        (&[(Key::maniac, 0.5), (Key::eyeCry, f32::INFINITY)], &[], true),
+        // A sticker face aimed at that is not finite is none (`finiteOrZero`): the others still count.
+        (&[(Key::maniac, f32::NAN), (Key::silly, 0.5)], &[], true),
     ];
     for (aimed, drawn, web) in cases {
         let (mut working, mut current) = (Driver::default(), Driver::default());
