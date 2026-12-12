@@ -163,6 +163,7 @@ pub(crate) fn sort(playback: &mut Playback, pixels: &Pixels) {
     let duplicates = duplicates(&own.iter().map(|&i| &layers[i]).collect::<Vec<_>>(), read);
     let face_x = playback.anchors.face.center().0 as f64;
     let mut sorted = Vec::with_capacity(layers.len() + 2);
+    let mut next = crate::package::next_id(layers);
     // The last of her own layers, left out or split in two.
     let (mut dropped, mut split): (Option<&str>, Option<(&str, [Layer; 2])>) = (None, None);
     for (k, layer) in layers.iter().enumerate() {
@@ -187,7 +188,10 @@ pub(crate) fn sort(playback: &mut Playback, pixels: &Pixels) {
             continue;
         }
         match read(layer).and_then(|art| pair(layer, &art, face_x)) {
-            Some(parts) => {
+            Some(mut parts) => {
+                for part in &mut parts {
+                    (part.id, next) = (next, next + 1);
+                }
                 sorted.extend(parts.iter().cloned());
                 split = Some((&layer.name, parts));
             }

@@ -89,25 +89,36 @@ pub(crate) fn find(playback: &Playback, pixels: &Pixels) -> Option<Shoulders> {
     Some(Shoulders { torso, arms })
 }
 
-/// The seams where her bare arms lie on her bare shoulders, painted over her top as each layer's
-/// `pixels` have it (`fuseShoulderPatch`): by layer, a patch to draw over it that no layer reads.
+/// Her top's layers, the first her torso: the pieces of a split figure's, else the one.
+fn surface(playback: &Playback, shoulders: &Shoulders) -> Vec<usize> {
+    crate::pieces::worn_surface(&playback.layers, "topwear").unwrap_or_else(|| vec![shoulders.torso])
+}
+
+/// Her top as each layer's `pixels` have it, the one drawing of a split figure's pieces
+/// (`torsoPixels`), when an arm lies on her shoulders: what [`fill`] paints her seams on.
+pub(crate) fn body(playback: &Playback, shoulders: Option<&Shoulders>, pixels: &Pixels) -> Option<Art> {
+    let shoulders = shoulders.filter(|s| !s.arms.is_empty())?;
+    crate::pieces::surface_pixels(&surface(playback, shoulders), |i| pixels.layer(&playback.layers[i]))
+}
+
+/// The seams where her bare arms lie on her bare shoulders, painted over her top as `body` had it
+/// (`fuseShoulderPatch`): by layer, a patch to draw over it that no layer reads.
 /// Only an arm whose skin touches the top's (`shoulders`) gives, as `layerGpuBinding.ts` binds its
 /// shoulder contact.
-/// A split figure's top is painted as the one surface, each pixel written to the piece drawn on top
-/// there.
-pub(crate) fn fill(playback: &Playback, shoulders: Option<&Shoulders>, pixels: &Pixels) -> Vec<(usize, Art)> {
-    let Some(shoulders) = shoulders.filter(|s| !s.arms.is_empty()) else { return Vec::new() };
+/// A split figure's top is painted as the one surface, each pixel changed written over the piece
+/// drawn on top there as `pixels` have it now; one top's patch is the whole of `body`, seams and all.
+pub(crate) fn fill(playback: &Playback, shoulders: Option<&Shoulders>, body: Option<&Art>, pixels: &Pixels) -> Vec<(usize, Art)> {
+    let (Some(shoulders), Some(body)) = (shoulders.filter(|s| !s.arms.is_empty()), body) else { return Vec::new() };
     let torso = &playback.layers[shoulders.torso];
-    let surface = crate::pieces::worn_surface(&playback.layers, "topwear").unwrap_or_else(|| vec![shoulders.torso]);
+    let surface = surface(playback, shoulders);
     let read = |i: usize| pixels.layer(&playback.layers[i]);
-    let Some(body) = crate::pieces::surface_pixels(&surface, read) else { return Vec::new() };
     let arms: Vec<(Bounds, Art)> = shoulders
         .arms
         .iter()
         .filter_map(|(i, _)| pixels.layer(&playback.layers[*i]).map(|art| (Bounds::of(&playback.layers[*i]), art)))
         .collect();
-    let Some(fused) = fuse(Bounds::of(torso), &body, &arms) else { return Vec::new() };
-    if surface.len() == 1 { vec![(shoulders.torso, fused)] } else { crate::pieces::share_patch(&surface, &body, &fused, read) }
+    let Some(fused) = fuse(Bounds::of(torso), body, &arms) else { return Vec::new() };
+    if surface.len() == 1 { vec![(shoulders.torso, fused)] } else { crate::pieces::share_patch(&surface, body, &fused, read) }
 }
 
 /// `RigLayerSemantics.isLiningPiece`: `…-lining` or `…-lining-2`.

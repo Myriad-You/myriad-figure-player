@@ -1255,9 +1255,12 @@ fn each_layer_reads_its_own_pixels_and_a_repaint_is_the_repainted_layers_alone()
     let as_drawn = pixels.layer(arm).unwrap();
     let red = Art { width: 100, height: 160, pixels: [200, 0, 0, 255].repeat(100 * 160) };
     pixels.repaint(top, red.clone());
-    // Her top reads its repaint, and it is drawn; the arm still reads what the package drew there.
+    // Her top reads its repaint, and it is drawn; the arm still reads what the package drew there, even were it
+    // named as her top is (a name need not be unique).
     assert_eq!(pixels.layer(top), Some(red.clone()));
     assert_eq!(pixels.layer(arm), Some(as_drawn.clone()));
+    let twin = crate::package::Layer { name: top.name.clone(), ..arm.clone() };
+    assert_eq!(pixels.layer(&twin), Some(as_drawn.clone()));
     assert_eq!(&pixels.clone().into_drawn()[..4], &[200, 0, 0, 255]);
     // What is only drawn over her top (her shoulders' seams) no layer reads.
     let blue = Art { width: 100, height: 160, pixels: [0, 0, 200, 255].repeat(100 * 160) };
@@ -1268,10 +1271,11 @@ fn each_layer_reads_its_own_pixels_and_a_repaint_is_the_repainted_layers_alone()
     // A piece laid on a strip below reads its own pixels there; her layers read theirs in the taller atlas.
     let mut piece = playback.layers[1].clone();
     piece.name = "part:0:charm".into();
+    piece.id = crate::package::next_id(&playback.layers);
     piece.atlas = crate::package::Region { x: 8.0 / 256.0, y: 264.0 / 272.0, w: 2.0 / 256.0, h: 2.0 / 272.0 };
     let charm = Art { width: 2, height: 2, pixels: [9, 9, 9, 255].repeat(4) };
     pixels.grow(272);
-    pixels.lay(&piece.name, charm.clone(), [8, 264]);
+    pixels.lay(piece.id, charm.clone(), [8, 264]);
     assert_eq!(pixels.layer(&piece), Some(charm));
     let mut moved = arm.clone();
     moved.atlas.y *= 256.0 / 272.0;
@@ -1335,7 +1339,8 @@ fn her_shoulders_seams_are_drawn_over_her_top_as_it_was_before_her_collar_was_pl
     let mut plained = Pixels::new(256, 256, rgba.clone());
     crate::collar::plain(&playback, &mut plained);
     let shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
-    let seams = crate::shoulder::fill(&playback, shoulders.as_ref(), &Pixels::new(256, 256, rgba.clone()));
+    let body = crate::shoulder::body(&playback, shoulders.as_ref(), &Pixels::new(256, 256, rgba.clone()));
+    let seams = crate::shoulder::fill(&playback, shoulders.as_ref(), body.as_ref(), &plained);
     let top_of = |rgba: &[u8]| crate::split::crop(&playback.layers[0], 256, 256, rgba).unwrap();
     let plain_top = plained.layer(&playback.layers[0]).unwrap();
     assert_ne!(plain_top, top_of(&rgba), "her collar is plained");
@@ -1363,6 +1368,52 @@ fn what_her_neck_hides_of_her_top_is_plained_into_its_cloth_and_nothing_that_sho
     // In the top's own pixels: canvas (50, 80) is under the neck, (10, 150) shows.
     assert_eq!(at(&rgba, 50, 40), CLOTH.to_vec());
     assert_eq!(at(&rgba, 10, 110), at(&before, 10, 110));
+}
+
+#[test]
+fn a_split_tops_seams_go_to_its_pieces_as_each_reads_once_her_collar_is_plained() {
+    // Her shirt, scribbled under her neck and bare from x 70, and over it her cardigan, open but for its left edge: the
+    // one top of a split figure. Her bare arm lies on her shoulder; her neck over it all.
+    let shirt = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { [250, 100, 150, 255] } else if x >= 70.0 { SKIN } else { CLOTH };
+    let cardigan = |x: f32, _: f32| if x < 20.0 { [90, 40, 30, 255] } else { [0, 0, 0, 0] };
+    let arm = |_: f32, _: f32| [228, 190, 170, 255];
+    let skin = |_: f32, _: f32| SKIN;
+    let layers: [Painted; 4] = [
+        ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &shirt),
+        ("handwear-R", "handwear", [70.0, 80.0, 30.0, 100.0], 100, &arm),
+        ("topwear:cardigan", "topwear", [0.0, 70.0, 100.0, 130.0], 150, &cardigan),
+        ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 130, &skin),
+    ];
+    let (manifest, rgba) = painted_package(&layers);
+    let mut nine = as_eight(&manifest);
+    nine["anime25dPlayback"]["version"] = json!(9);
+    nine["anime25dPlayback"]["pieces"] = json!({"version": 1, "pieces": [piece("topwear:shirt", json!({})), piece("topwear:cardigan", json!({}))]});
+    nine["anime25dPlayback"]["layers"][0]["piece"] = json!("topwear:shirt");
+    nine["anime25dPlayback"]["layers"][2]["piece"] = json!("topwear:cardigan");
+    let manifest = serde_json::to_vec(&nine).unwrap();
+    let playback = Playback::read(&manifest).unwrap();
+    assert_eq!(crate::pieces::split_top(&playback.layers), Some(vec![0, 2]));
+    // What each step makes of her top on its own.
+    let shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
+    let body = crate::shoulder::body(&playback, shoulders.as_ref(), &Pixels::new(256, 256, rgba.clone())).expect("her arm lies on her shoulder");
+    let mut plained = Pixels::new(256, 256, rgba.clone());
+    crate::collar::plain(&playback, &mut plained);
+    let plain = plained.layer(&playback.layers[0]).unwrap();
+    let at = |a: &Art, x: usize, y: usize| a.pixels[(y * a.width + x) * 4..][..4].to_vec();
+    assert_ne!(at(&body, 50, 10), at(&plain, 50, 10), "her collar is plained");
+    let seams = crate::shoulder::fill(&playback, shoulders.as_ref(), Some(&body), &plained);
+    // The seams fall where only the shirt is drawn, and its share is the shirt as plained, the seams painted in: the web
+    // shares them out over each piece as it reads it when it draws them (`shareSurfacePatch`), after the plain.
+    assert_eq!(seams.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [0]);
+    let share = &seams[0].1;
+    assert_eq!(at(share, 50, 10), at(&plain, 50, 10), "the plain stays");
+    let changed: Vec<usize> = (0..100 * 130).filter(|&i| share.pixels[i * 4..][..4] != plain.pixels[i * 4..][..4]).collect();
+    assert!(!changed.is_empty() && changed.iter().all(|&i| body.pixels[i * 4..][..4] != share.pixels[i * 4..][..4]), "only seams");
+    // And so her shirt is drawn.
+    let rig = Rig::read(&manifest, &png_of(256, 256, &rgba)).unwrap();
+    let mut seamed = share.pixels.clone();
+    premultiply(&mut seamed);
+    assert_eq!(crate::split::crop(&rig.playback.layers[0], 256, 256, &rig.atlas.levels[0]).unwrap().pixels, seamed);
 }
 
 #[test]
@@ -1450,10 +1501,23 @@ fn her_earrings_drawn_in_one_layer_hang_one_each_side_and_a_repeated_layer_is_le
     // A charm cut out of the right one, drawn after it.
     let mut charm = playback.layers[0].clone();
     (charm.name, charm.x, charm.w, charm.cut) = ("charm".into(), 85.0, 10.0, Some(crate::package::Cut { from: "earwear".into(), anchor: [90.0, 40.0] }));
+    charm.id = crate::package::next_id(&playback.layers);
     playback.layers.insert(1, charm);
-    crate::accessory::sort(&mut playback, &Pixels::new(256, 256, rgba.clone()));
+    // Cut out of its host, the earrings' layer reads with a hole where the charm was (and so does the layer again).
+    let mut pixels = Pixels::new(256, 256, rgba.clone());
+    let mut holed = pixels.layer(&playback.layers[0]).unwrap();
+    for y in 0..20 {
+        holed.pixels[(y * 100 + 85) * 4..][..40].fill(0);
+    }
+    pixels.repaint(&playback.layers[0], holed.clone());
+    pixels.repaint(&playback.layers[2], holed);
+    crate::accessory::sort(&mut playback, &pixels);
     let names: Vec<&str> = playback.layers.iter().map(|l| l.name.as_str()).collect();
     assert_eq!(names, ["earwear-L", "earwear-R", "charm"]);
+    // Each half a layer of its own, which reads the atlas as it came (the web's are new layers, none repainted).
+    for half in &playback.layers[..2] {
+        assert_eq!(pixels.layer(half), crate::split::crop(half, 256, 256, &rgba), "{}", half.name);
+    }
     let [left, right] = [&playback.layers[0], &playback.layers[1]];
     assert_eq!((left.side.as_deref(), left.x, left.w, right.side.as_deref(), right.x, right.w), (Some("L"), 0.0, 50.0, Some("R"), 50.0, 50.0));
     assert!((right.atlas.x - 50.0 / 256.0).abs() < 1e-6 && (right.atlas.w - 50.0 / 256.0).abs() < 1e-6, "{:?}", right.atlas);

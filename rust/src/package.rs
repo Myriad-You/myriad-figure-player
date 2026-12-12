@@ -182,6 +182,11 @@ pub struct Layer {
     /// A hanging piece cut out at load from the layer it was drawn into; never read from a package.
     #[serde(skip)]
     pub cut: Option<Cut>,
+    /// Which layer it is while her layers are cut, sorted and split at load, by which it reads its own pixels
+    /// (`readBindingPixels` keeps them by the layer itself; a name need not be unique, format §5.3): its place as the
+    /// package lists her layers, and the next ones on for each piece cut out and each half split off.
+    #[serde(skip)]
+    pub(crate) id: usize,
     /// Made up at import, not drawn (a speaking mouth made from the shut one).
     #[serde(default)]
     pub synthetic: Option<bool>,
@@ -1017,6 +1022,9 @@ impl Playback {
                 layer.exact_atlas = [size.atlas.x, size.atlas.y, size.atlas.w, size.atlas.h];
             }
         }
+        for (id, layer) in playback.layers.iter_mut().enumerate() {
+            layer.id = id;
+        }
         playback.check()?;
         playback.outfit = outer.outfit;
         playback.parts = outer.parts;
@@ -1181,6 +1189,11 @@ pub fn premultiply(rgba: &mut [u8]) {
 }
 
 
+/// The `id` the next layer made at load takes: one past the highest of `layers`'.
+pub(crate) fn next_id(layers: &[Layer]) -> usize {
+    layers.iter().map(|l| l.id + 1).max().unwrap_or(0)
+}
+
 /// Her hair and arms whose drawings run off the canvas's bottom where her top's does
 /// (`RigSurfaceBindings`, `RigCropBoundary.bind`): only with her one top, and an arm.
 pub(crate) fn crops(playback: &Playback, pixels: &crate::split::Pixels) -> Vec<usize> {
@@ -1270,14 +1283,14 @@ impl Rig {
         crate::split::split(&mut playback, &mut pixels);
         crate::accessory::sort(&mut playback, &pixels);
         playback.shoulders = crate::shoulder::find(&playback, &pixels);
-        // Her shoulders' seams are drawn over her top after her collar is plained, and read by no layer
-        // (`fuseShoulderPatch`): painted from her top as it is before that.
-        let seams = crate::shoulder::fill(&playback, playback.shoulders.as_ref(), &pixels);
+        // Her shoulders' seams are painted on her top as it is before her collar is plained (`torsoPixels`),
+        // and drawn over it after, read by no layer (`fuseShoulderPatch`).
+        let body = crate::shoulder::body(&playback, playback.shoulders.as_ref(), &pixels);
         playback.crops = crops(&playback, &pixels);
         playback.collar_contacts = contacts.into_iter().filter_map(|(name, c)| Some((playback.layers.iter().position(|l| l.name == name)?, c))).collect();
         crate::collar::plain(&playback, &mut pixels);
-        for (layer, art) in &seams {
-            pixels.patch(&playback.layers[*layer], art);
+        for (layer, art) in crate::shoulder::fill(&playback, playback.shoulders.as_ref(), body.as_ref(), &pixels) {
+            pixels.patch(&playback.layers[layer], &art);
         }
         playback.crown = crate::crown::find(&playback, &pixels);
         playback.neck = crate::neck::resolve(&playback, &pixels);

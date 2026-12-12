@@ -108,15 +108,17 @@ pub(crate) fn split(playback: &mut Playback, pixels: &mut Pixels) {
     }
     // Each piece drawn just after its host, the later ones over the earlier.
     let mut inserted = vec![0; playback.layers.len()];
-    for (cut, place) in cuts.into_iter().zip(places) {
+    let first = crate::package::next_id(&playback.layers);
+    for (k, (cut, place)) in cuts.into_iter().zip(places).enumerate() {
         let mut piece = cut.source;
+        piece.id = first + k;
         piece.atlas = Region {
             x: place[0] as f32 / width as f32,
             y: place[1] as f32 / grown as f32,
             w: cut.pixels.width as f32 / width as f32,
             h: cut.pixels.height as f32 / grown as f32,
         };
-        pixels.lay(&piece.name, cut.pixels, place);
+        pixels.lay(piece.id, cut.pixels, place);
         let at = cut.host + 1 + inserted[cut.host] + inserted[..cut.host].iter().sum::<usize>();
         inserted[cut.host] += 1;
         playback.layers.insert(at, piece);
@@ -164,9 +166,8 @@ pub struct Pixels {
     drawn: Vec<u8>,
     /// The atlas as it came, as tall as `drawn`.
     came: Vec<u8>,
-    /// Each repainted layer's pixels, by its name: her layers are cut, sorted and split at load, and a layer keeps
-    /// its name through all of it (format §4: names are unique within `layers`).
-    own: HashMap<String, Art>,
+    /// Each repainted layer's pixels, by its `id`.
+    own: HashMap<usize, Art>,
 }
 
 impl Pixels {
@@ -176,7 +177,7 @@ impl Pixels {
 
     /// `layer`'s pixels: its own repaint, or its block of the atlas as it came.
     pub fn layer(&self, layer: &Layer) -> Option<Art> {
-        match self.own.get(&layer.name) {
+        match self.own.get(&layer.id) {
             Some(art) => Some(art.clone()),
             None => crop(layer, self.width, self.height, &self.came),
         }
@@ -185,7 +186,7 @@ impl Pixels {
     /// Repaints `layer`: drawn in its block, and what it reads from now on.
     pub(crate) fn repaint(&mut self, layer: &Layer, art: Art) {
         self.patch(layer, &art);
-        self.own.insert(layer.name.clone(), art);
+        self.own.insert(layer.id, art);
     }
 
     /// Draws `art` in `layer`'s block, which no layer reads (`atlasPatches` alone).
@@ -193,10 +194,10 @@ impl Pixels {
         paste(art, rect(layer, self.width, self.height), self.width, &mut self.drawn);
     }
 
-    /// Lays `art` at `[x, y]` (on a strip below the atlas), drawn, and what the layer `name` reads.
-    pub(crate) fn lay(&mut self, name: &str, art: Art, [x, y]: [usize; 2]) {
+    /// Lays `art` at `[x, y]` (on a strip below the atlas), drawn, and what the layer `id` reads.
+    pub(crate) fn lay(&mut self, id: usize, art: Art, [x, y]: [usize; 2]) {
         paste(&art, [x, y, art.width, art.height], self.width, &mut self.drawn);
-        self.own.insert(name.to_string(), art);
+        self.own.insert(id, art);
     }
 
     /// Draws `art` at `block` (`[x, y, width, height]`), which no layer reads.
