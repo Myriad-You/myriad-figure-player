@@ -869,10 +869,22 @@ pub struct Body {
     /// How her lean carries her head while her physics steps (`carryHead`'s lean in `stepJelly`):
     /// as asked this step on her bones as her last stance left them, before her parts came after it.
     head_lean: Option<pitch::Carry>,
+    /// Her lean, turn and parts' lags as asked this step, before her parts came after them: what
+    /// carries her hair's roots (`writeHairRootMotion`, between `prepareHeadFrame` and
+    /// `stepParts`). Kept only with her physics, which alone writes them.
+    roots: Option<Asked>,
     /// How far her hem has got down after hips that dropped.
     fall: Spring,
     /// Each limb's own column in her turn (`figureColumns`).
     columns: Vec<Option<Column>>,
+}
+
+/// Her lean, turn and parts' lags as `Body::ask` left them.
+#[derive(Debug, Clone)]
+struct Asked {
+    pitch: Option<Pitch>,
+    turn: Option<Turn>,
+    lags: Vec<Option<Lag>>,
 }
 
 /// What leans and turns her this frame: her directed `bodyPitch` and what her nod recruits
@@ -942,6 +954,7 @@ impl Body {
             turn,
             turn_shown: 0.0,
             head_lean: None,
+            roots: None,
             fall: Spring::default(),
             kinds: playback.layers.iter().map(|l| pitch::bind(&l.role, l.head())).collect(),
             columns: playback
@@ -1032,6 +1045,7 @@ impl Body {
         let body_reach = body * self.reach;
         let pose = self.posed(body_reach);
         let substep = (dt.is_finite() && dt > 0.0).then_some(dt.min(0.05));
+        self.keep_roots(physics);
         let (rest, skins, kinds) = (&self.rest, &self.skins, &self.kinds);
         let leaning = self.pitch.as_ref().filter(|p| p.active());
         // Each joint swung as its arm was the frame before, then carried: on her bones, then
@@ -1104,6 +1118,26 @@ impl Body {
         let pose = self.posed(body * self.reach);
         self.lean_on(lean, &pose.chest);
         self.head_lean = self.pitch.as_ref().filter(|p| p.active()).map(|p| p.carry_at(pitch::Kind::Head, 0.0, 0.0));
+    }
+
+    /// Keeps her lean, turn and parts' lags as they are now to carry her hair's roots by, with her
+    /// `physics`; without it, they are carried as she is drawn.
+    fn keep_roots(&mut self, physics: bool) {
+        match (&mut self.roots, physics) {
+            (Some(roots), true) => {
+                roots.pitch.clone_from(&self.pitch);
+                roots.turn = self.turn;
+                roots.lags.clone_from(&self.lags);
+            }
+            (None, true) => self.roots = Some(Asked { pitch: self.pitch.clone(), turn: self.turn, lags: self.lags.clone() }),
+            (_, false) => self.roots = None,
+        }
+    }
+
+    /// Lets go of what she kept for her hair's roots: they are carried as she is drawn.
+    #[cfg(test)]
+    pub(crate) fn forget_roots(&mut self) {
+        self.roots = None;
     }
 
     /// `ask`, then `step`: a step with nothing of her drawn between.
@@ -1227,12 +1261,17 @@ impl Body {
     }
 
     /// `carry` on her bones at `pose`; `roots`: her hair's roots, which a lean throws only by how
-    /// far her head travels (`headTravel`).
+    /// far her head travels (`headTravel`), carried as she was asked to lean and turn this step
+    /// before her parts came after it (with her physics: `writeHairRootMotion`).
     pub(crate) fn carry_on(&self, pose: &Pose, ranges: &[Option<std::ops::Range<usize>>], rest: &[[f32; 2]], out: &mut [[f32; 2]], turning: &Turning, roots: bool) {
         let amount = Body::key_amount(turning.yaw, turning.torso.map_or(0.0, |(_, blend)| *blend));
         let rotation = Rotation::of(turning.yaw);
-        let figure_turn = self.turn.as_ref().filter(|t| t.active());
-        let pitch = self.pitch.as_ref().filter(|p| p.active());
+        let (pitch, turn, lags) = match self.roots.as_ref().filter(|_| roots) {
+            Some(asked) => (&asked.pitch, &asked.turn, &asked.lags),
+            None => (&self.pitch, &self.turn, &self.lags),
+        };
+        let figure_turn = turn.as_ref().filter(|t| t.active());
+        let pitch = pitch.as_ref().filter(|p| p.active());
         for (layer, range) in ranges.iter().enumerate() {
             let Some(range) = range.clone() else { continue };
             let (skin, skirt, key, sways) = (self.skins[layer], self.skirts[layer], self.keys[layer].as_ref(), &self.sways[layer]);
@@ -1276,7 +1315,7 @@ impl Body {
                 }
                 for sway in sways {
                     let share = sway.share(r[0], r[1]);
-                    if let Some(lag) = self.lags.get(sway.spring).copied().flatten()
+                    if let Some(lag) = lags.get(sway.spring).copied().flatten()
                         && share > 0.0
                     {
                         q = [q[0] + lag.lag[0] * share * sway.gain, q[1] + lag.lag[1] * share * sway.gain];

@@ -1112,6 +1112,65 @@ fn standing_in_a_turn_her_arms_hang_from_where_their_joints_are_drawn_in_their_o
     }
 }
 
+#[test]
+fn standing_her_hairs_roots_are_carried_as_she_was_asked_to_lean_before_her_parts_came_after_it() {
+    // `updateSprings`: with her physics, `writeHairRootMotion` carries her hair's roots right after `prepareHeadFrame`
+    // asked the lean and turn, before `stepParts` lets her trunk come after them (`pitch.follow`, `turn.follow`) and
+    // before her bones are posed again from her stance and asked again as drawn.
+    use crate::figure::{Body, Lean};
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let mut leg = layer("legwear-L", "legwear", Some("L"), None, [110.0, 180.0, 35.0, 210.0]);
+    leg["group"] = json!("body");
+    let mut playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]), leg], json!({"anchors": anchors}))).unwrap();
+    stand(&mut playback, 150.0, 140.0);
+    // (A sway drawn in her leg, for her parts' lags: what is carried as asked is all of her, her lean, her turn and
+    // how her parts trail.)
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "hem", "layer": "legwear-L", "separate": false, "box": [110, 200, 145, 390],
+                                                 "anchor": [127, 200], "motion": "sway", "bone": "hips", "stiffness": 0.3, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    // (Her leg a column of its own, which her turn takes round as far as her hips have come.)
+    playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    for _ in 0..3 {
+        body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+    }
+    // Her weight going over, her parts trailing...
+    body.ask_and_step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+    // ...as she is asked to lean toward you and turn.
+    let lean = Lean { pitch: 1.0, yaw: 0.4, blend: 1.0, turn: 1.0, ..Default::default() };
+    body.ask(0.6, &lean);
+    // (As she is asked, carried as she is now.)
+    let mut asked = body.clone();
+    asked.forget_roots();
+    let pose = body.supporting(0.6);
+    body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, lean, true);
+    let carried_layers: Vec<_> = mesh.ranges.to_vec();
+    let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
+    let turning = crate::figure::Turning { torso: Some(&torso), yaw: 0.4, neck_bottom: 100.0, chest_y: 140.0 };
+    let roots = |body: &Body| {
+        let mut out = mesh.rest.clone();
+        body.carry_on(&pose, &carried_layers, &mesh.rest, &mut out, &turning, true);
+        out
+    };
+    let carried = roots(&body);
+    assert!(carried.iter().zip(&roots(&asked)).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)), "carried as asked");
+    // (Which is not as she has come after it: carried so, they would be elsewhere.)
+    let mut followed = body.clone();
+    followed.forget_roots();
+    let moved = carried.iter().zip(&roots(&followed)).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0f32, f32::max);
+    assert!(moved > 1e-3, "{moved}");
+    // Without her physics, they are carried as she is drawn.
+    let mut still = body.clone();
+    still.ask_and_step(0.6, 1.0 / 60.0, |_, _| None, |p| p, lean, false);
+    let mut drawn = still.clone();
+    drawn.forget_roots();
+    assert!(roots(&still).iter().zip(&roots(&drawn)).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)), "carried as drawn");
+}
+
 /// A layer to paint: `(name, role, [x, y, w, h], atlas x, its colour by canvas point)`.
 type Painted<'a> = (&'a str, &'a str, [f32; 4], usize, &'a dyn Fn(f32, f32) -> [u8; 4]);
 
