@@ -278,7 +278,7 @@ extension Arm3D {
                 blit.generateMipmaps(for: t); blit.endEncoding(); command.commit(); command.waitUntilCompleted()
                 if command.status == .completed { return t }
             }
-            // Its levels not made, its own pixels alone (sharper drawn small), not levels never written nor none at all.
+            // Its levels not made: its own pixels alone (sharper drawn small), rather than unwritten levels or no texture.
             return made(mip: false)
         }
 
