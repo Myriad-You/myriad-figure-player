@@ -8,8 +8,9 @@
 // cases.json is an array of { name, driver, seconds, width, height, dpr?, light?, atlas?, bustFade?, physics? }: the
 // driver by the TypeScript driver's names (docs/driver.json), the canvas by its CSS size and device pixel ratio (the
 // native players draw the buffer the TypeScript player makes of it: runtimePolicy.ts). `--rust` defaults to rust/target/release/examples/render
-// (built beforehand); the Swift frames come from one `swift test --filter rendersAPackageForComparison` run, behind
-// `--slot` (a command the run is wrapped in, such as a machine's build queue) when given. `--render` draws only those
+// (built beforehand); each Rust frame is drawn twice or more, the picture drawn most kept (`RUST_DRAWS`). The Swift
+// frames come from one `swift test --filter rendersAPackageForComparison` run, behind `--slot` (a command the run is
+// wrapped in, such as a machine's build queue) when given. `--render` draws only those
 // ports again (`none`: compares the frames out dir has); a frame a port cannot draw (Swift without a driver field) is
 // reported as not drawn.
 //
@@ -362,19 +363,46 @@ function withoutRenderSettings(): NodeJS.ProcessEnv {
   return env
 }
 
-function renderRust(pkg: string, cases: Case[], out: string, binary: string): void {
+/**
+ * How many times at most a Rust frame is drawn. The same frame drawn again in a new process is not always the same to
+ * the byte: Metal compiles the shaders anew in each, and about one compile in seventy draws a few pixels 1/255 or so
+ * apart (more where coverage changes). Within a process every draw is the same, so each draw is a process of its own.
+ */
+const RUST_DRAWS = 5
+
+/** Draws each case's Rust frame twice, more when they differ, and keeps the one drawn most; how many took more. */
+function renderRust(pkg: string, cases: Case[], out: string, binary: string): number {
   if (!existsSync(binary)) throw new Error(`no ${binary}: build it with cargo build --release --example render (in rust/)`)
+  let redrawn = 0
   for (const c of cases) {
+    const file = join(out, `rs-${c.name}.png`)
     const [w, h] = bufferSize(c)
-    const args = [pkg, JSON.stringify(c.driver), String(c.seconds), String(w), String(h), join(out, `rs-${c.name}.png`)]
+    const args = [pkg, JSON.stringify(c.driver), String(c.seconds), String(w), String(h), file]
     if (c.light !== undefined) args.push(JSON.stringify(c.light), ...(c.atlas ? ['atlas'] : []))
     const env = withoutRenderSettings()
     if (c.physics === false) env.PHYSICS = '0'
     if (c.bustFade) env.BUST_FADE = '1'
-    const run = spawnSync(binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', maxBuffer: MAX_BUFFER })
-    if (run.error) throw run.error
-    if (run.status !== 0) throw new Error(`${c.name}: the Rust render failed\n${run.stderr}`)
+    const drawn: Buffer[] = []
+    const kept = (): Buffer | undefined => mostDrawn(drawn)
+    while (kept() === undefined && drawn.length < RUST_DRAWS) {
+      const run = spawnSync(binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', maxBuffer: MAX_BUFFER })
+      if (run.error) throw run.error
+      if (run.status !== 0) throw new Error(`${c.name}: the Rust render failed\n${run.stderr}`)
+      drawn.push(readFileSync(file))
+    }
+    // The draw that settles it is of the picture kept, and the last written.
+    if (kept() === undefined) throw new Error(`${c.name}: the Rust render drew ${RUST_DRAWS} times without one picture drawn more than any other`)
+    if (drawn.length > 2) redrawn++
   }
+  return redrawn
+}
+
+/** The picture drawn at least twice and more often than any other, if there is one. */
+export function mostDrawn(drawn: readonly Buffer[]): Buffer | undefined {
+  const counts = drawn.map(a => drawn.filter(b => a.equals(b)).length)
+  const most = Math.max(0, ...counts)
+  const at = counts.indexOf(most)
+  return most >= 2 && counts.every((n, i) => n < most || drawn[i]!.equals(drawn[at]!)) ? drawn[at] : undefined
 }
 
 function renderSwift(pkg: string, cases: Case[], out: string, slot: string | undefined): void {
@@ -453,8 +481,8 @@ async function run(argv: string[]): Promise<void> {
   }
   if (drawing.includes('rs')) {
     const started = Date.now()
-    renderRust(pkg, cases, out, rust)
-    console.log(`rs: ${cases.length} frames in ${((Date.now() - started) / 1000).toFixed(1)} s`)
+    const redrawn = renderRust(pkg, cases, out, rust)
+    console.log(`rs: ${cases.length} frames in ${((Date.now() - started) / 1000).toFixed(1)} s${redrawn > 0 ? ` (${redrawn} drawn more than twice: two draws differed)` : ''}`)
   }
   if (drawing.includes('sw')) {
     const started = Date.now()
