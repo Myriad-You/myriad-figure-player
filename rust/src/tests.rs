@@ -607,6 +607,66 @@ fn standing_her_hips_chest_arms_and_knees_come_after_a_lean_and_a_turn_from_the_
 }
 
 #[test]
+fn standing_her_heads_soft_volume_hangs_from_her_chin_as_her_lean_carries_her_head() {
+    // `stepJelly`: the head's anchor goes through `writeHeadWorldTransform`, whose `carryHead` hangs it from her chest
+    // and then leans it as her head (`pitch.carryAffine` with `HEAD_PITCH`), as `prepareHeadFrame` posed the lean this
+    // substep: before `stepParts` let her chest come after it.
+    use crate::figure::{Body, Lean};
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let mut leg = layer("legwear-L", "legwear", Some("L"), None, [110.0, 180.0, 35.0, 210.0]);
+    leg["group"] = json!("body");
+    let mut playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]), leg], json!({"anchors": anchors}))).unwrap();
+    stand(&mut playback, 150.0, 140.0);
+    let mesh = Mesh::build(&playback).unwrap();
+    // Upright, then leaning toward you as long as it takes her to settle, her breath held.
+    let mut stage = Stage::new(&playback, &mesh, None);
+    let mut d = Driver::default();
+    let step = |stage: &mut Stage, d: &Driver, i: usize| {
+        let mut frame = StageFrame::new(i as f64 / 60.0, if i == 0 { 0.0 } else { 1.0 / 60.0 }, d);
+        (frame.idle, frame.breathing, frame.breath) = (false, false, false);
+        stage.step(&playback, &mesh, &frame);
+    };
+    for i in 0..30 {
+        step(&mut stage, &d, i);
+    }
+    let (chin, face) = (stage.chin().unwrap(), stage.positions()[mesh.ranges[0].clone().unwrap()].to_vec());
+    d[Key::bodyPitch] = 1.0;
+    for i in 30..630 {
+        step(&mut stage, &d, i);
+    }
+    let (leant, leant_face) = (stage.chin().unwrap(), stage.positions()[mesh.ranges[0].clone().unwrap()].to_vec());
+    // Her face is drawn leant as her head (grown about a point and moved): her chin goes the same way.
+    let (a, b) = (0, face.len() - 1);
+    let scale = (leant_face[b][1] - leant_face[a][1]) as f64 / (face[b][1] - face[a][1]) as f64;
+    let carried = |p: [f64; 2]| [leant_face[a][0] as f64 + (p[0] - face[a][0] as f64) * scale, leant_face[a][1] as f64 + (p[1] - face[a][1] as f64) * scale];
+    for (p, q) in face.iter().zip(&leant_face) {
+        let r = carried([p[0] as f64, p[1] as f64]);
+        assert!((r[0] - q[0] as f64).abs() < 1e-2 && (r[1] - q[1] as f64).abs() < 1e-2, "her face is leant as her head: {r:?} {q:?}");
+    }
+    let expected = carried(chin);
+    assert!((leant[0] - expected[0]).hypot(leant[1] - expected[1]) < 1e-2, "{leant:?}, not {expected:?} (upright {chin:?})");
+    assert!((leant[0] - chin[0]).hypot(leant[1] - chin[1]) > 1.0, "{leant:?} {chin:?}");
+
+    // The frame a lean is asked, with her physics on, her head hangs as it was then leant, not yet as her chest
+    // has come after it in that frame and she is drawn.
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    for _ in 0..3 {
+        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+    }
+    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
+    let p = [150.0, 80.0];
+    let (hung, drawn) = (body.lean_head(p), body.pitch().unwrap().carry_point(p, crate::pitch::Kind::Head, p));
+    assert!((hung[0] - drawn[0]).hypot(hung[1] - drawn[1]) > 1e-4, "{hung:?} {drawn:?}");
+    // Held, the two agree.
+    for _ in 0..600 {
+        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
+    }
+    let (hung, drawn) = (body.lean_head(p), body.pitch().unwrap().carry_point(p, crate::pitch::Kind::Head, p));
+    assert!((hung[0] - drawn[0]).hypot(hung[1] - drawn[1]) < 1e-6 && (hung[1] - p[1]).abs() > 1.0, "{hung:?} {drawn:?}");
+}
+
+#[test]
 fn standing_she_shifts_her_weight_onto_one_foot_and_the_free_knee_bends_in_over_the_other() {
     use crate::figure::{Body, weight_shift};
     let piece = |name: &str, role: &str, side: Option<&str>, rect: [f32; 4]| {
