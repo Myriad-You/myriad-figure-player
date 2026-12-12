@@ -3019,10 +3019,10 @@ fn a_piece_cut_out_of_a_layer_is_drawn_from_its_own_picture_without_levels() {
     let data = buffer.slice(..).get_mapped_range().unwrap();
     // Inside the piece (canvas 100..200 × 100..300, here 25..50 × 25..75).
     let inside: Vec<[u8; 4]> = (30..70).flat_map(|y| (28..47).map(move |x| (x, y))).map(|(x, y)| data[(y * row + x * 4) as usize..][..4].try_into().unwrap()).collect();
-    // Read from its own picture, many of her pixels land on one stripe: red or blue alone, half clear, premultiplied
-    // once. The atlas's levels would make every one of them purple.
-    let pure = inside.iter().filter(|p| p[0].abs_diff(p[2]) > 100).count();
-    assert!(pure * 5 > inside.len(), "{pure} of {} red or blue alone: {:?}", inside.len(), &inside[..8]);
+    // Read from its own picture, many of her pixels land on one stripe: mostly red or mostly blue, half clear,
+    // premultiplied once. The atlas's levels would make every one of them purple.
+    let stripe = inside.iter().filter(|p| p[0].abs_diff(p[2]) > 100).count();
+    assert!(stripe * 5 > inside.len(), "{stripe} of {} mostly red or mostly blue: {:?}", inside.len(), &inside[..8]);
     assert!(inside.iter().all(|p| p[3].abs_diff(128) <= 1 && p[1] == 0), "{:?}", inside.iter().find(|p| p[3].abs_diff(128) > 1 || p[1] != 0));
     let reddest = inside.iter().map(|p| p[0]).max().unwrap();
     assert!(reddest.abs_diff(128) <= 1, "premultiplied once: {reddest}");
