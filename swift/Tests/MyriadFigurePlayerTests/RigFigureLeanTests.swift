@@ -166,20 +166,29 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     // Leaning in, her hips drop under her (figurePitch hipsDown): her hem is left up over them, then falls after
     // (standing.ts:246); held, it hangs as it did. Held without physics, it is where her hips are at once.
     var leaning = still(); leaning.bodyPitch = 0.8
-    var scene = try leaningFigure(), posture = RigBodyPosture(), most = 0.0
+    var scene = try leaningFigure(), posture = RigBodyPosture(), most = 0.0, highest: RigSecondaryDeformation.Frame?
     for i in 1...240 {
         let input = posture.step(leaning, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60)
         try scene.step(input, elapsed: 1.0 / 60)
-        most = max(most, try #require(scene.secondary.standing).skirtLift)
+        let lift = try #require(scene.secondary.standing).skirtLift
+        if lift > most { most = lift; highest = scene.secondary }
     }
+    // Her hem itself is up then, and out from the middle (standing.ts:358, through her bones' carry, figureSkeleton.ts:626).
+    let i = try #require(scene.bindings.geometry.layers.firstIndex { $0.entry.source.name == "bottomwear" })
+    let binding = scene.bindings.layers[i].local.secondary
+    var up = try #require(highest), down = up
+    down.standing?.skirtLift = 0
+    let hem = SIMD2(210.0, 500.0)
+    let lifted = RigSecondaryDeformation.deform(hem, rest: hem, vertex: 0, binding: binding, frame: up) - RigSecondaryDeformation.deform(hem, rest: hem, vertex: 0, binding: binding, frame: down)
+    #expect(lifted.y < -0.01 && lifted.x > 0)
     let pitch = try #require(scene.secondary.figure?.pitch)
     #expect(pitch.hipsDown > 0.1)
     #expect(most > 0.05)
     #expect(abs(try #require(scene.secondary.standing).skirtLift) < 1e-3)
-    var held = still(); held.bodyPitch = 0.8; held.phys = false
-    var stiff = try leaningFigure(), still = RigBodyPosture()
+    var stilled = still(); stilled.bodyPitch = 0.8; stilled.phys = false
+    var stiff = try leaningFigure(), stiffPosture = RigBodyPosture()
     for i in 1...12 {
-        let input = still.step(held, scene: stiff, time: Double(i) / 60, elapsed: 1.0 / 60)
+        let input = stiffPosture.step(stilled, scene: stiff, time: Double(i) / 60, elapsed: 1.0 / 60)
         try stiff.step(input, elapsed: 1.0 / 60)
         #expect(try #require(stiff.secondary.standing).skirtLift == 0)
     }
@@ -189,13 +198,15 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     // Turned, her lean takes her hips across the picture as well (figurePitch hipsAcross): her hem trails them
     // (standing.ts:226), though she shifts her weight to neither leg.
     var leaning = still(); leaning.bodyPitch = 0.6
-    var scene = try leaningFigure(), posture = RigBodyPosture(), most = 0.0
+    var scene = try leaningFigure(), posture = RigBodyPosture(), most = 0.0, across = 0.0
     for i in 1...60 {
         leaning.torsoTurn = 0.5 * min(1, Double(i) / 12)
         let input = posture.step(leaning, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60, directedAuthority: [.torsoTurn: 1])
         try scene.step(input, elapsed: 1.0 / 60)
-        most = max(most, abs(try #require(scene.secondary.standing).skirtSwing))
+        let swing = try #require(scene.secondary.standing).skirtSwing
+        if abs(swing) > abs(most) { most = swing; across = try #require(scene.secondary.figure?.pitch).hipsAcross }
     }
     #expect(abs(try #require(scene.secondary.figure?.pitch).hipsAcross) > 0.1)
-    #expect(most > 0.05)
+    // Behind them: the other way from where they have gone (standing.ts:244).
+    #expect(abs(most) > 0.05 && most * across < 0)
 }
