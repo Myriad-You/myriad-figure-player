@@ -27,10 +27,8 @@ extension Arm3D {
     /// atlas's pixels), its pixels as the atlas holds them (premultiplied, `aw` × `ah`), and its mesh at rest (positions,
     /// triangles).
     ///
-    /// `uvRect` is where her renderer reads the layer from (her package's own `atlas`), which the cloth's texture
-    /// coordinates are given in; `atlasRect` differs from it wherever she has pieces laid below the atlas for the bind
-    /// to read (`Arms.laidBelow`): the atlas taller, every layer's region moved with it, though a cloth's layer is never
-    /// a piece. The Rust port, drawing from the atlas it lays them in, has one for both.
+    /// `uvRect` is where her renderer reads the layer from (her package's own `atlas`, 0–1), which the cloth's texture
+    /// coordinates are given in; `atlasRect` the same in the atlas's pixels, where the cloth is cut from.
     struct ClothHost {
         var rect: SIMD4<Double>
         var atlasRect: SIMD4<Double>

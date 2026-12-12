@@ -17,13 +17,14 @@ extension Arm3D {
     /// her atlas.
     struct Figure: Sendable {
         var layers: [RigPlaybackDocument.Layer]
-        /// Where each layer's pixels are in `atlas`, in its pixels (x, y, w, h): its own `atlas` times the atlas's size as
-        /// her package's atlas has it, unless they were moved (`Arms.laidBelow`).
+        /// Where each layer's pixels are in `atlas`, in its pixels (x, y, w, h): its own `atlas` times the atlas's size
+        /// (a piece cut out at load, where it was drawn in its host).
         var regions: [SIMD4<Double>]
         /// Each layer's vertices at rest, and its triangles (the layer's own indices).
         var rest: [[SIMD2<Float>]]
         var indices: [[UInt32]]
-        /// The atlas she is drawn from, premultiplied.
+        /// The atlas she is taken from, premultiplied: as the package gives it, nothing patched into it (as the web reads
+        /// its image, `bindSteps`'s `read` and `from`).
         var atlas: AtlasPixels
         var canvas: P2
         /// Layers drawn as ordinary pictures (`renderKind` `ordinary`: not her neck, nor an eye white or an iris).
@@ -31,15 +32,14 @@ extension Arm3D {
         /// The pieces cut out of a layer she shared, each drawn from pixels of its own (`createCutTexture`, their
         /// `ownTexture`).
         var cutPieces: Set<Int> = []
-        /// How many of `atlas`'s top rows her package's atlas has, before pieces were laid below it (none, all of them).
-        var readRows: Int? = nil
+        /// The atlas as her renderer draws it, its patches on, the size of `atlas`: what a cloth is cut from
+        /// (`Arm3DClothGpu`'s texture, arm3dClothLayer.ts:92). None: `atlas`.
+        var drawn: AtlasPixels? = nil
 
-        /// `Arm3DSourceLayer`: layer `i` as it lies at rest and where its pixels are in the atlas: a layer read from
-        /// the atlas as her package gives it holds at that atlas's bottom edge, as the web's picture of it ends there; a
-        /// cut piece laid below it reads the atlas as it now is (as the Rust port's split pieces do).
+        /// `Arm3DSourceLayer`: layer `i` as it lies at rest and where its pixels are in the atlas, read to its bottom edge.
         func source(_ i: Int) -> SourceLayer {
             let l = layers[i]
-            return SourceLayer(x: l.x, y: l.y, w: l.w, h: l.h, atlas: regions[i], rows: cutPieces.contains(i) ? atlas.height : readRows ?? atlas.height)
+            return SourceLayer(x: l.x, y: l.y, w: l.w, h: l.h, atlas: regions[i], rows: atlas.height)
         }
 
         /// `readLayerPixels`: the layer's own pixels from the atlas, straight (as the Rust port reads them, byte for
@@ -585,15 +585,15 @@ extension Arm3D {
                     let r = layers[i].role
                     return r == "arm-variant" || r == "arm-variant-hand" || r == "handwear" || pieces.contains(i)
                 }
+                let cloth = figure.drawn ?? figure.atlas
                 for layer in front {
                     let l = layers[layer]
-                    // (Nor of a piece cut out of a layer, drawn from a picture of its own, as arm3dArm.ts has it. Rust differs here
-                    // (side.rs binds one, its pieces laid in its atlas), to be changed on the Rust side.)
+                    // (Nor of a piece cut out of a layer, drawn from a picture of its own, as arm3dArm.ts has it.)
                     if l.role != "topwear" || RigLayerSemantics.isLiningPiece(l.name) || figure.rest[layer].isEmpty || figure.cutPieces.contains(layer)
                         || owns.contains(where: { $0.layer == layer }) { continue }
                     let over = (layer + 1..<layers.count).filter { figure.ordinary[$0] && !mine($0) }
                     let host = ClothHost(rect: SIMD4(l.x, l.y, l.w, l.h), atlasRect: figure.regions[layer], uvRect: SIMD4(l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h),
-                                         atlas: figure.atlas.pixels, aw: figure.atlas.width, ah: figure.atlas.height, rest: figure.rest[layer], indices: figure.indices[layer])
+                                         atlas: cloth.pixels, aw: cloth.width, ah: cloth.height, rest: figure.rest[layer], indices: figure.indices[layer])
                     if let cloth = ClothLayer.bind(layer, host, over: over, hanging) { cloths.append(cloth) }
                 }
             }

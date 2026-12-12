@@ -17,9 +17,7 @@ extension Arm3D {
 
     /// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas, in the atlas's pixels (x, y,
     /// w, h): its record's `atlas` times the atlas's width and height, as `composeArm3DPicture` takes them (`atlas.y ×
-    /// atlas.height`), or a cut piece's place below the atlas (`Arms.laidBelow`); and how many of the atlas's top rows
-    /// the picture it is drawn from has, its bottom edge, where sampling holds (the atlas as her package gives it, rows
-    /// laid below it since not its own; all of them, a cut piece's).
+    /// atlas.height`); and how many rows the picture it is drawn from has, its bottom edge, where sampling holds.
     struct SourceLayer: Equatable, Sendable {
         var x: Double, y: Double, w: Double, h: Double
         var atlas: SIMD4<Double>

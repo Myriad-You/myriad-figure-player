@@ -83,17 +83,13 @@ private func canvasOracle() throws -> CanvasOracle {
     #expect(green(3) == [7, 7, 7, 7, 12, 12, 12, 12])
 }
 
-@Test func aLayerOfHerAtlasAsItCameHoldsAtItsBottomRowAndACutPieceBelowItReadsOn() throws {
-    // `Figure.source`: her layers read from her package's atlas (its 2 rows) hold at its bottom; a piece cut out of one,
-    // laid below it, reads the atlas as it is now (as the Rust port's split pieces do).
+@Test func aLayerOfHerAtlasHoldsAtItsBottomRow() throws {
+    // `Figure.source`: her layers, a piece cut out of one too, read from her atlas as it came (its 3 rows) hold at its bottom.
     let atlas = Arm3D.AtlasPixels(pixels: [UInt8](repeating: 255, count: 4 * 3 * 4), width: 4, height: 3)
     let layer = try JSONDecoder().decode(RigPlaybackDocument.Layer.self, from: Data(#"{"name":"a","role":"topwear","group":"body","depth":1,"strands":[],"x":0,"y":0,"w":4,"h":1,"atlas":{"x":0,"y":0,"w":1,"h":0.5}}"#.utf8))
-    func figure(_ readRows: Int?) -> Arm3D.Figure {
-        Arm3D.Figure(layers: [layer, layer], regions: [SIMD4(0, 0, 4, 1), SIMD4(0, 2, 4, 1)], rest: [[], []], indices: [[], []], atlas: atlas,
-                     canvas: Arm3D.P2(4, 1), ordinary: [true, true], cutPieces: [1], readRows: readRows)
-    }
-    #expect(figure(2).source(0).rows == 2 && figure(2).source(1).rows == 3)
-    #expect(figure(nil).source(0).rows == 3 && figure(nil).source(1).rows == 3)
+    let figure = Arm3D.Figure(layers: [layer, layer], regions: [SIMD4(0, 0, 4, 1), SIMD4(0, 2, 4, 1)], rest: [[], []], indices: [[], []], atlas: atlas,
+                              canvas: Arm3D.P2(4, 1), ordinary: [true, true], cutPieces: [1])
+    #expect(figure.source(0).rows == 3 && figure.source(1).rows == 3)
 }
 
 @Test func aBlurOfWhereALayerIsDrawnIsTheBlurOfAllOfIt() {

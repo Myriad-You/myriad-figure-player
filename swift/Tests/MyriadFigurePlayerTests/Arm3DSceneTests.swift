@@ -364,7 +364,7 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(geometry.artwork.neckLayout.surface != nil)
     let (neckDrawn, armDrawn) = (try #require(drawn.firstIndex(of: neck)), try #require(drawn.firstIndex(of: armL)))
     #expect(neck < armL && neckDrawn > armDrawn, "\(drawn)")
-    var arms = try Arm3D.Arms.bind(geometry: geometry, texture: { try geometry.artwork.atlas.textureData(patches: bindings.texturePatches) })
+    var arms = try Arm3D.Arms.bind(geometry: geometry, atlas: { (try geometry.artwork.atlas.textureData(patches: []), try geometry.artwork.atlas.textureData(patches: bindings.texturePatches)) })
     #expect(arms.modelled.left)
     let positions = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, $0.rest) })
     var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, 1.0) })
@@ -379,7 +379,7 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
 @Test func withoutAModelledArmHerAtlasIsNotReadForOne() throws {
     let geometry = try RigPreviewAsset(playbackData: playback900([layer("armL", "handwear", side: "L", [330, 560, 160, 640])]), atlasData: atlasPNG()).prepareSceneGeometry()
     var read = false
-    let arms = Arm3D.Arms.bind(geometry: geometry, texture: { read = true; return Data() })
+    let arms = Arm3D.Arms.bind(geometry: geometry, atlas: { read = true; return (Data(), Data()) })
     #expect(!read && !arms.modelled.left && !arms.modelled.right)
 }
 
