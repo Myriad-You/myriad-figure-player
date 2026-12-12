@@ -17,13 +17,10 @@ extension Arm3D {
 
     /// `Arm3DSourceLayer`: a layer as it lies at rest, and where its pixels are in the atlas, in the atlas's pixels (x, y,
     /// w, h): its record's `atlas` times the atlas's width and height, as `composeArm3DPicture` takes them (`atlas.y ×
-    /// atlas.height`), or a cut piece's place below the atlas (`Arms.laidBelow`); and how many of the atlas's top rows
-    /// the picture it is drawn from has, its bottom edge, where sampling holds (the atlas as her package gives it, rows
-    /// laid below it since not its own; all of them, a cut piece's).
+    /// atlas.height`).
     struct SourceLayer: Equatable, Sendable {
         var x: Double, y: Double, w: Double, h: Double
         var atlas: SIMD4<Double>
-        var rows = Int.max
     }
 
     /// A rectangle on the canvas.
@@ -126,10 +123,10 @@ extension Arm3D {
         for layer in layers {
             let dst = SIMD4(layer.x - rect.x, layer.y - rect.y, layer.w, layer.h)
             if plain {
-                Canvas.drawImage(&out, width: width, height: height, origin: (0, 0), scale: scale, image: atlas, rows: layer.rows, src: layer.atlas, dst: dst)
+                Canvas.drawImage(&out, width: width, height: height, origin: (0, 0), scale: scale, image: atlas, src: layer.atlas, dst: dst)
                 continue
             }
-            guard let drawn = Canvas.drawImage(&alone, width: bw, height: bh, origin: (-reach, -reach), scale: scale, image: atlas, rows: layer.rows, src: layer.atlas, dst: dst)
+            guard let drawn = Canvas.drawImage(&alone, width: bw, height: bh, origin: (-reach, -reach), scale: scale, image: atlas, src: layer.atlas, dst: dst)
             else { continue }
             let (x0, y0, x1, y1) = Canvas.blur(&alone, width: bw, height: bh, deviation: blurBy, within: drawn)
             alone.withUnsafeMutableBufferPointer { alone in

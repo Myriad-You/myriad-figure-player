@@ -741,8 +741,8 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
 }
 
 /// A layer's pixels read from the premultiplied atlas as the Rust port reads them: its corner and size rounded, cut
-/// at the atlas's edge, made straight; and a cut piece's own pixels laid below the atlas, read back from there.
-@Test func aLayersPixelsAreReadStraightAndACutPiecesFromBelowTheAtlas() throws {
+/// at the atlas's edge, made straight.
+@Test func aLayersPixelsAreReadStraightFromTheAtlas() throws {
     let atlas = Arm3D.AtlasPixels(pixels: [100, 50, 0, 128, 0, 0, 0, 0, 255, 255, 255, 255, 9, 9, 9, 9], width: 4, height: 1)
     let layer = try armSource("a", role: "objects", side: nil, at: (0, 0, 4, 1), region: SIMD4(0, 0, 1, 1))
     func figure(_ regions: [SIMD4<Double>], _ atlas: Arm3D.AtlasPixels) -> Arm3D.Figure {
@@ -756,49 +756,6 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(try #require(read.pixels(1)).pixels == [0, 0, 0, 0, 255, 255, 255, 255], "its corner rounded to the next pixel")
     #expect(try #require(read.pixels(2)).pixels == [255, 255, 255, 9], "cut at the atlas's edge")
     #expect(read.pixels(3) == nil, "nothing left of it")
-    // Pieces laid below an atlas 20 × 1 as the Rust port's split lays them: on shelves 8 apart (`PAD`), the first at
-    // (8, 9), the next beside it at (17, 9) were there room (1 + 8 more), so on a shelf of its own at (8, 18); the atlas
-    // 28 rows tall (8 below the last shelf, to a multiple of 4). The others' regions where they were.
-    let wideAtlas = Arm3D.AtlasPixels(pixels: (0..<80).map { UInt8($0) }, width: 20, height: 1)
-    let piece = RigContactRaster(width: 1, height: 1, pixels: [200, 100, 0, 128])
-    let next = RigContactRaster(width: 4, height: 2, pixels: [UInt8](repeating: 255, count: 32))
-    let (below, regions) = Arm3D.Arms.laidBelow(wideAtlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1), SIMD4(0, 0, 1, 1)],
-                                                cuts: [(layer: 1, pixels: piece), (layer: 2, pixels: next)])
-    #expect(below.width == 20 && below.height == 28 && Array(below.pixels[..<80]) == wideAtlas.pixels)
-    func at(_ x: Int, _ y: Int) -> [UInt8] { Array(below.pixels[(y * 20 + x) * 4..<(y * 20 + x) * 4 + 4]) }
-    #expect(at(8, 9) == [100, 50, 0, 128] && at(8, 18) == [255, 255, 255, 255] && at(11, 19) == [255, 255, 255, 255])
-    // Nothing else below the atlas: the pieces' pixels only.
-    // (The 1 × 1 piece's 4 bytes at (8, 9); the 4 × 2 one's two rows of 16 at (8, 18) and (8, 19).)
-    let one: Range<Int> = 752..<756, upper: Range<Int> = 1472..<1488, lower: Range<Int> = 1552..<1568
-    let laid = Set<Int>(one).union(upper).union(lower)
-    let written: [Int] = below.pixels.indices.filter { (i: Int) -> Bool in i >= 80 && below.pixels[i] != 0 }
-    #expect(written.allSatisfy(laid.contains))
-    // Their regions their shares of the atlas grown, in singles, times its size (as a moved region is kept there):
-    // 9/28 and 1/28 are no single's, so a last bit off; 8/20 is no single either.
-    func kept(_ n: Int, _ size: Int) -> Double { Double(Float(n) / Float(size)) * Double(size) }
-    let first = SIMD4<Double>(kept(8, 20), kept(9, 28), kept(1, 20), kept(1, 28)), second = SIMD4<Double>(kept(8, 20), kept(18, 28), kept(4, 20), kept(2, 28))
-    #expect(regions[0] == SIMD4<Double>(0, 0, 10, 1))
-    #expect(regions[1] == first && first != SIMD4<Double>(8, 9, 1, 1))
-    #expect(regions[2] == second)
-    #expect(try #require(figure(regions, below).pixels(1)).pixels == [199, 100, 0, 128])
-    // One wider than the atlas less a pad either side (5 + 16 > 20) is left where it was; and with it none is, not even
-    // one that fits (as the Rust port's split leaves her whole).
-    let wide = RigContactRaster(width: 5, height: 1, pixels: [UInt8](repeating: 1, count: 20))
-    #expect(Arm3D.Arms.laidBelow(atlas, regions: [SIMD4(0, 0, 1, 1)], cuts: [(layer: 0, pixels: piece)]).0.height == 1)
-    let both = Arm3D.Arms.laidBelow(wideAtlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)], cuts: [(layer: 1, pixels: piece), (layer: 0, pixels: wide)])
-    let unmoved: [SIMD4<Double>] = [SIMD4(0, 0, 10, 1), SIMD4(10, 0, 10, 1)]
-    #expect(both.0.height == 1 && both.1 == unmoved)
-    // A piece of no layer of hers (cut from a duplicate she does not draw) takes its place all the same, as the Rust
-    // port's split lays it before dropping it: the next one on the shelf after it (17 + 1 + 8 > 20), at (8, 18), not at (8, 9).
-    let (_, after) = Arm3D.Arms.laidBelow(wideAtlas, regions: [SIMD4(0, 0, 0.5, 1), SIMD4(0.5, 0, 0.5, 1)], cuts: [(layer: nil, pixels: piece), (layer: 1, pixels: piece)])
-    #expect(after[1] == SIMD4<Double>(kept(8, 20), kept(18, 28), kept(1, 20), kept(1, 28)) && after[0] == SIMD4<Double>(0, 0, 10, 1))
-    // A layer's region read as TS reads it from her atlas (`atlas.y × atlas.height`: 1/6 × 3 is 0.5, to the bit, its
-    // first row 1), not taken to the taller atlas's 0–1 and back (1/6 × 3/24 × 24 is a last bit short of 0.5, row 0).
-    let tall = Arm3D.AtlasPixels(pixels: (0..<60).flatMap { i -> [UInt8] in let v = UInt8(i / 20 * 10 + 10); return [v, v, v, 255] }, width: 20, height: 3)
-    let two = RigContactRaster(width: 1, height: 2, pixels: [UInt8](repeating: 1, count: 8))
-    let (under, moved) = Arm3D.Arms.laidBelow(tall, regions: [SIMD4(0, 1.0 / 6, 0.05, 1.0 / 3), SIMD4(0, 0, 1, 1)], cuts: [(layer: 1, pixels: two)])
-    #expect(under.height == 24 && moved[0] == SIMD4<Double>(0, 0.5, 1, 1))
-    #expect(try #require(figure(moved, under).pixels(0)).pixels == [20, 20, 20, 255])
 }
 
 private func armSource(_ name: String, role: String, side: String?, at box: (Double, Double, Double, Double), region: SIMD4<Double>,
@@ -1196,6 +1153,30 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     #expect(cloth.over.map { layers[$0].source.name } == ["scarf", "eyelash-L"])
 }
 
+/// A cloth is cut from her atlas as her renderer draws it, its patches on (arm3dClothLayer.ts:92 reads the texture),
+/// not from her atlas as the package gives it, which her arms are taken from: her cape clear in the one, drawn in the other.
+@MainActor @Test func aClothIsCutFromHerAtlasAsDrawn() throws {
+    var layers = try herLayers([("wave", oracle["models"]["figure"])])
+    let cape = try armSource("cape", role: "topwear", side: nil, at: (330, 560, 100, 240), region: SIMD4(0.75, 0.25, 0.25, 0.25))
+    layers.insert(Arm3D.Arms.Layer(id: 30, source: cape, rest: corners(330, 560, 100, 240), indices: [0, 1, 2, 1, 3, 2]), at: 5)
+    let fine = (0..<64 * 64).flatMap { p -> [UInt8] in
+        let at = ((p / 64 / 4) * 16 + p % 64 / 4) * 4
+        return Array(herAtlas.pixels[at..<at + 4])
+    }
+    // (Her cape's region, x 48–63 and y 16–31, clear in her atlas as the package gives it.)
+    var asRead = fine
+    for y in 16..<32 { for x in 48..<64 { asRead.replaceSubrange((y * 64 + x) * 4..<(y * 64 + x) * 4 + 4, with: [0, 0, 0, 0]) } }
+    func capes(drawn: [UInt8]?) throws -> Int {
+        var figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return Arm3D.Arms.inPixels(SIMD4(a.x, a.y, a.w, a.h), width: 64, height: 64) },
+                                  rest: layers.map(\.rest), indices: layers.map(\.indices), atlas: Arm3D.AtlasPixels(pixels: asRead, width: 64, height: 64),
+                                  canvas: herCanvas, ordinary: layers.map { Arm3D.ordinary($0.source) })
+        figure.drawn = drawn.map { Arm3D.AtlasPixels(pixels: $0, width: 64, height: 64) }
+        return try #require(Arm3D.Side.bind(figure, "L")).cloths.filter { layers[$0.host].source.name == "cape" }.count
+    }
+    #expect(try capes(drawn: fine) == 1)
+    #expect(try capes(drawn: nil) == 0)
+}
+
 /// A piece cut out of a layer she shared, drawn from a picture of its own, is no cloth (arm3dArm.ts); the layer it is
 /// beside, cut the same, is.
 @MainActor @Test func aPieceCutOutOfHerLayerIsNoCloth() throws {
@@ -1216,10 +1197,8 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     #expect(side.cloths.map { layers[$0.host].source.name } == ["cape"])
 }
 
-/// The pieces her artwork lays below her atlas for her modelled arms (`RigArtworkPlan.laidCuts`): every piece cut, in her
-/// inventory's order, one cut from a layer suppressed as a duplicate too (as the Rust port's split lays them before its
-/// accessories' sort drops that one), though only the other is drawn.
-@Test func everyPieceCutIsLaidInHerInventorysOrderADuplicatesToo() throws {
+/// A layer given twice: the second suppressed as a duplicate, only the other's piece is cut out and drawn.
+@Test func aDuplicatesPieceIsNotDrawnTheOthersIs() throws {
     // A choker 80 × 40 (as `rust/fixtures/bake-figure`'s): its band, a string, a gem hanging below; twice, the second
     // the same (a duplicate), the inventory naming its gem first.
     var art = [UInt8](repeating: 0, count: 80 * 40 * 4)
@@ -1241,9 +1220,5 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
                                   parts: RigPlaybackDocument.PartProfile(source: "ai-vision", parts: [gem("neckwear-again"), gem("neckwear")]),
                                   canvas: RigPlaybackDocument.Size(width: 900, height: 1300))
     #expect(plan.suppressedIDs == [1])
-    #expect(plan.laidCuts.map(\.name) == ["part:0:gem", "part:1:gem"])
     #expect(plan.cutPixels.count == 1 && plan.renderSources.contains { $0.source.name == "part:1:gem" } && !plan.renderSources.contains { $0.source.name == "part:0:gem" })
-    // Each laid at the place of the layer drawing it, the duplicate's at none, and kept, in that order.
-    let laid = Arm3D.Arms.laid(plan.laidCuts, at: [(name: "part:1:gem", layer: 3)])
-    #expect(laid.map(\.layer) == [nil, 3])
 }

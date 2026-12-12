@@ -364,7 +364,7 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(geometry.artwork.neckLayout.surface != nil)
     let (neckDrawn, armDrawn) = (try #require(drawn.firstIndex(of: neck)), try #require(drawn.firstIndex(of: armL)))
     #expect(neck < armL && neckDrawn > armDrawn, "\(drawn)")
-    var arms = try Arm3D.Arms.bind(geometry: geometry, texture: { try geometry.artwork.atlas.textureData(patches: bindings.texturePatches) })
+    var arms = try Arm3D.Arms.bind(geometry: geometry, atlas: { (try geometry.artwork.atlas.textureData(patches: []), try geometry.artwork.atlas.textureData(patches: bindings.texturePatches)) })
     #expect(arms.modelled.left)
     let positions = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, $0.rest) })
     var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, 1.0) })
@@ -375,11 +375,30 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(draws.count == 1 && draws.first?.front == [top], "\(draws.map(\.front)), neck \(neck)")
 }
 
+/// A standing figure's modelled arm is taken from her atlas as the package gives it, her cloths cut from it as her
+/// renderer draws it: her top clear in the one (its region, x 32–47 and y 0–15, emptied) and drawn in the other, it is her cloth all the same.
+@Test func herClothIsCutFromHerAtlasAsHerRendererDrawsIt() throws {
+    let asset = try RigPreviewAsset(playbackData: playback900([
+        layer("armL", "handwear", side: "L", [330, 560, 160, 640]),
+        layer("top", "topwear", side: nil, [330, 560, 100, 240]),
+        layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("wave"), "model": armOracle["models"]["figure"]])]),
+    ]), atlasData: atlasPNG())
+    let geometry = try asset.prepareSceneBindings().geometry
+    let top = try #require(geometry.layers.first { $0.entry.source.name == "top" }).id
+    let atlas = try geometry.artwork.atlas.textureData(patches: [])
+    var cleared = atlas
+    for y in 0..<16 { for x in 32..<48 { cleared.replaceSubrange((y * 64 + x) * 4..<(y * 64 + x) * 4 + 4, with: [0, 0, 0, 0]) } }
+    func cloths(_ asRead: Data, _ drawn: Data) -> [Int] { Arm3D.Arms.bind(geometry: geometry, atlas: { (asRead, drawn) }).clothHosts }
+    #expect(cloths(atlas, atlas) == [top])
+    #expect(cloths(cleared, atlas) == [top])
+    #expect(cloths(atlas, cleared).isEmpty)
+}
+
 /// Without a gesture arm that carries a model, her atlas is not read for one.
 @Test func withoutAModelledArmHerAtlasIsNotReadForOne() throws {
     let geometry = try RigPreviewAsset(playbackData: playback900([layer("armL", "handwear", side: "L", [330, 560, 160, 640])]), atlasData: atlasPNG()).prepareSceneGeometry()
     var read = false
-    let arms = Arm3D.Arms.bind(geometry: geometry, texture: { read = true; return Data() })
+    let arms = Arm3D.Arms.bind(geometry: geometry, atlas: { read = true; return (Data(), Data()) })
     #expect(!read && !arms.modelled.left && !arms.modelled.right)
 }
 
