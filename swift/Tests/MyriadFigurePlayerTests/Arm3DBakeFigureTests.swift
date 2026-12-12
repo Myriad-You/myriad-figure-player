@@ -34,4 +34,9 @@ private func fnv(_ bytes: [UInt8]) -> String {
     for (b, k) in zip(baked, kept) {
         #expect(b.picture.width == k.width && b.picture.height == k.height && fnv(b.picture.pixels) == k.fnv, "\(k.name)")
     }
+    // Her arms are taken from her atlas as it came, whatever her renderer draws (her cloths aside: she has none): drawn
+    // from an atlas cleared, they are the same to the byte.
+    let raw = try geometry.artwork.atlas.textureData(patches: [])
+    let cleared = try Arm3D.Arms.bind(geometry: geometry, atlas: { (raw, Data(count: raw.count)) }).namedPictures
+    #expect(cleared.map(\.name) == baked.map(\.name) && zip(cleared, baked).allSatisfy { $0.picture.pixels == $1.picture.pixels })
 }
