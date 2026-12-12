@@ -873,13 +873,16 @@ pub struct Body {
     /// carries her hair's roots (`writeHairRootMotion`, between `prepareHeadFrame` and
     /// `stepParts`). Kept only with her physics, which alone writes them.
     roots: Option<Asked>,
+    /// Whether `ask` has asked her lean and turn for the step coming.
+    asked: bool,
     /// How far her hem has got down after hips that dropped.
     fall: Spring,
     /// Each limb's own column in her turn (`figureColumns`).
     columns: Vec<Option<Column>>,
 }
 
-/// Her lean, turn and parts' lags as `Body::ask` left them.
+/// Her lean, turn and parts' lags as `Body::ask` left them. (Not her stance: what trails her
+/// hips, her skirt, is none of her hair.)
 #[derive(Debug, Clone)]
 struct Asked {
     pitch: Option<Pitch>,
@@ -955,6 +958,7 @@ impl Body {
             turn_shown: 0.0,
             head_lean: None,
             roots: None,
+            asked: false,
             fall: Spring::default(),
             kinds: playback.layers.iter().map(|l| pitch::bind(&l.role, l.head())).collect(),
             columns: playback
@@ -1045,6 +1049,8 @@ impl Body {
         let body_reach = body * self.reach;
         let pose = self.posed(body_reach);
         let substep = (dt.is_finite() && dt > 0.0).then_some(dt.min(0.05));
+        let asked = std::mem::take(&mut self.asked);
+        debug_assert!(asked, "her lean and turn are asked (`Body::ask`) before she steps");
         self.keep_roots(physics);
         let (rest, skins, kinds) = (&self.rest, &self.skins, &self.kinds);
         let leaning = self.pitch.as_ref().filter(|p| p.active());
@@ -1118,6 +1124,7 @@ impl Body {
         let pose = self.posed(body * self.reach);
         self.lean_on(lean, &pose.chest);
         self.head_lean = self.pitch.as_ref().filter(|p| p.active()).map(|p| p.carry_at(pitch::Kind::Head, 0.0, 0.0));
+        self.asked = true;
     }
 
     /// Keeps her lean, turn and parts' lags as they are now to carry her hair's roots by, with her
