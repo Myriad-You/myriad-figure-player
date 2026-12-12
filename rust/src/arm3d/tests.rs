@@ -1122,7 +1122,6 @@ fn a_mipmapped_picture_has_the_levels_the_typescript_players_browser_makes() {
         eprintln!("no GPU here; skipped");
         return;
     };
-    const FAR: u8 = if cfg!(target_vendor = "apple") { 0 } else { 1 };
     let seen: Value = serde_json::from_str(include_str!("../../fixtures/arm-picture-levels.json")).unwrap();
     let bytes = |v: &Value| -> Vec<u8> { v.as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u8).collect() };
     let (w, h) = (seen["width"].as_u64().unwrap() as u32, seen["height"].as_u64().unwrap() as u32);
@@ -1150,9 +1149,10 @@ fn a_mipmapped_picture_has_the_levels_the_typescript_players_browser_makes() {
         let got: Vec<u8> = (0..lh as usize).flat_map(|y| data[y * row as usize..][..lw as usize * 4].to_vec()).collect();
         let want = bytes(want);
         assert_eq!(got.len(), want.len(), "level {level}");
-        // Where it was measured, on Metal, to the byte; another GPU's filtering may round a weight between texels its own
-        // way (Mesa's software Vulkan, on CI, a level here and there), never further.
-        let off: Vec<(usize, u8, u8)> = got.iter().zip(&want).enumerate().filter(|(_, (a, b))| a.abs_diff(**b) > FAR).map(|(k, (a, b))| (k, *a, *b)).collect();
+        // Where it was measured, on Metal, to the byte. Another GPU's filtering may round a weight between texels its own
+        // way (Mesa's software Vulkan, on CI): a level off at each step, made from the one above as it came out.
+        let far = if cfg!(target_vendor = "apple") { 0 } else { level as u8 };
+        let off: Vec<(usize, u8, u8)> = got.iter().zip(&want).enumerate().filter(|(_, (a, b))| a.abs_diff(**b) > far).map(|(k, (a, b))| (k, *a, *b)).collect();
         assert!(off.is_empty(), "level {level} ({lw} × {lh}): (byte, ours, the browser's) {off:?}");
     }
 }
