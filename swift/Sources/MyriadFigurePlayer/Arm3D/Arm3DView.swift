@@ -13,7 +13,7 @@ extension Arm3D {
         static let stencil: UInt32 = 16
         /// The arm's target is drawn with this many samples.
         static let samples = 4
-        static let color = MTLPixelFormat.rgba8Unorm
+        nonisolated static let color = MTLPixelFormat.rgba8Unorm
         /// The arm's own depth and stencil (the Rust port's `DEPTH`).
         static let depth = MTLPixelFormat.depth32Float_stencil8
 
@@ -112,6 +112,8 @@ extension Arm3D {
         }
 
         let device: MTLDevice
+        /// Where a picture's mip levels are made (`upload`).
+        private let queue: MTLCommandQueue
         private let library: MTLLibrary
         private let frameColor: MTLPixelFormat, frameStencil: MTLPixelFormat
         private var pipelines: [Key: MTLRenderPipelineState] = [:]
@@ -142,6 +144,8 @@ extension Arm3D {
         /// For a frame of `frameColor` whose stencil is `frameStencil` (a stencil-only format).
         init(device: MTLDevice, frameColor: MTLPixelFormat, frameStencil: MTLPixelFormat) throws {
             self.device = device
+            guard let queue = device.makeCommandQueue() else { throw FigureError.invalid("arm3d queue") }
+            self.queue = queue
             self.frameColor = frameColor
             self.frameStencil = frameStencil
             library = try device.makeLibrary(source: Shaders.source, options: nil)
@@ -245,20 +249,37 @@ extension Arm3D {
             return true
         }
 
-        /// A picture's texture, uploaded the first time it is drawn, its mip levels as `Tex.levels` makes them.
+        /// A picture's texture, uploaded the first time it is drawn (`upload`).
         func texture(_ tex: Tex) -> MTLTexture? {
             if let t = textures[tex.id] { return t }
-            let levels = tex.levels()
-            guard tex.width > 0, tex.height > 0 else { return nil }
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.color, width: tex.width, height: tex.height, mipmapped: levels.count > 1)
-            d.mipmapLevelCount = levels.count; d.usage = [.shaderRead]; d.storageMode = .shared
-            guard let t = device.makeTexture(descriptor: d) else { return nil }
-            for (level, (w, h, pixels)) in levels.enumerated() where pixels.count >= w * h * 4 {
-                pixels.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: level, withBytes: $0.baseAddress!, bytesPerRow: w * 4) }
-            }
+            guard let t = Self.upload(tex, device: device, queue: queue) else { return nil }
             textures[tex.id] = t
             uploads += 1
             return t
+        }
+
+        /// A picture as `fillArm3DTexture` makes it: its pixels as level 0 and, mipmapped, every level under it made on
+        /// the GPU as the reference player's `generateMipmap` makes them (as the atlas's are, `RigSceneRenderer`). Each
+        /// level there is the one above sampled bilinearly at its texels' centres, not a 2 × 2 mean of it: where a level
+        /// above is odd across the two drift apart by up to a texel at its far side, and the hand's edges and outline are
+        /// read from its levels 1.5–3 (rust/src/arm3d/view.rs `upload`). Waits for the levels to be made.
+        nonisolated static func upload(_ tex: Tex, device: MTLDevice, queue: MTLCommandQueue) -> MTLTexture? {
+            guard tex.width > 0, tex.height > 0, tex.pixels.count >= tex.width * tex.height * 4 else { return nil }
+            func made(mip: Bool) -> MTLTexture? {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: color, width: tex.width, height: tex.height, mipmapped: mip)
+                d.usage = [.shaderRead]; d.storageMode = .shared
+                guard let t = device.makeTexture(descriptor: d) else { return nil }
+                tex.pixels.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, tex.width, tex.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: tex.width * 4) }
+                return t
+            }
+            guard let t = made(mip: tex.mip) else { return nil }
+            guard t.mipmapLevelCount > 1 else { return t }
+            if let command = queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() {
+                blit.generateMipmaps(for: t); blit.endEncoding(); command.commit(); command.waitUntilCompleted()
+                if command.status == .completed { return t }
+            }
+            // Its levels not made: its own pixels alone (sharper drawn small), rather than unwritten levels or no texture.
+            return made(mip: false)
         }
 
         /// Forgets the pictures not among `live` (her arms' as bound, `Arm3D.Arms.pictures`): those of what she wore
