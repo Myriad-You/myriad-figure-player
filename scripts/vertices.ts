@@ -184,7 +184,7 @@ function diff(argv: string[]): void {
     const arg = argv[i]!
     const value = (): string => {
       const v = argv[++i]
-      if (v === undefined) throw new Error(`${arg} takes a value\n${USAGE}`)
+      if (v === undefined || v.startsWith('--')) throw new Error(`${arg} takes a value\n${USAGE}`)
       return v
     }
     if (arg === '--case') only = value()
@@ -204,7 +204,16 @@ function diff(argv: string[]): void {
   for (const cb of b) {
     if ((only === undefined || cb.name === only) && !a.some(c => c.name === cb.name)) fail(`${cb.name}: not in ${paths[0]}`)
   }
-  if (only !== undefined && !a.some(c => c.name === only)) fail(`no case ${only} in ${paths[0]}`)
+  if (only !== undefined && !a.some(c => c.name === only) && !b.some(c => c.name === only)) fail(`no case ${only} in either run`)
+  for (const [run, cases] of [[paths[0], a], [paths[1], b]] as const) {
+    for (const c of cases) {
+      for (const sample of c.samples) {
+        for (const l of sample.layers) {
+          if (l.rest.length !== l.drawn.length || l.rest.length % 2 !== 0) fail(`${c.name} frame ${sample.frame}: ${l.name} in ${run} has ${l.rest.length} rest and ${l.drawn.length} drawn coordinates`)
+        }
+      }
+    }
+  }
   for (const ca of a) {
     if (only !== undefined && ca.name !== only) continue
     const cb = b.find(c => c.name === ca.name)
@@ -216,7 +225,7 @@ function diff(argv: string[]): void {
     for (const sb of cb.samples) {
       if ((frame === undefined || sb.frame === frame) && !ca.samples.some(s => s.frame === sb.frame)) fail(`${ca.name} frame ${sb.frame}: not in ${paths[0]}`)
     }
-    if (frame !== undefined && !ca.samples.some(s => s.frame === frame)) fail(`${ca.name}: no frame ${frame} in ${paths[0]}`)
+    if (frame !== undefined && !ca.samples.some(s => s.frame === frame) && !cb.samples.some(s => s.frame === frame)) fail(`${ca.name}: no frame ${frame} in either run`)
     for (const sa of ca.samples) {
       if (frame !== undefined && sa.frame !== frame) continue
       const sb = cb.samples.find(s => s.frame === sa.frame)
@@ -266,7 +275,7 @@ function diff(argv: string[]): void {
 }
 
 const [command, ...rest] = process.argv.slice(2)
-const main = command === 'run' ? run(rest) : command === 'diff' ? Promise.resolve(diff(rest)) : Promise.reject(new Error(USAGE))
+const main = command === 'run' ? run(rest) : command === 'diff' ? Promise.resolve().then(() => diff(rest)) : Promise.reject(new Error(USAGE))
 main.catch((error: unknown) => {
   console.error(error instanceof Error ? error.message : error)
   process.exit(1)
