@@ -148,6 +148,9 @@ struct Raster<'a> {
 }
 
 impl<'a> Raster<'a> {
+    /// Read from the atlas as drawn, where the web reads the arm's own pixels (`readBindingPixels`): the same for an
+    /// arm in a block of its own, as each is in a package, the only repaint of an arm being where a piece is cut from
+    /// it, which both read. An arm drawn from a block another layer's repaints or seams fall on would read those.
     fn of(layer: &Layer, atlas: &'a Atlas) -> Option<Raster<'a>> {
         let (aw, ah) = (atlas.width as usize, atlas.height as usize);
         let x0 = (layer.atlas.x as f64 * aw as f64).round() as usize;

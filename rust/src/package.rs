@@ -182,6 +182,11 @@ pub struct Layer {
     /// A hanging piece cut out at load from the layer it was drawn into; never read from a package.
     #[serde(skip)]
     pub cut: Option<Cut>,
+    /// Which layer it is while her layers are cut, sorted and split at load, by which it reads its own pixels
+    /// (`readBindingPixels` keeps them by the layer itself; a name need not be unique, format §5.3): its place as the
+    /// package lists her layers, and the next ones on for each piece cut out and each half split off.
+    #[serde(skip)]
+    pub(crate) id: usize,
     /// Made up at import, not drawn (a speaking mouth made from the shut one).
     #[serde(default)]
     pub synthetic: Option<bool>,
@@ -1017,6 +1022,9 @@ impl Playback {
                 layer.exact_atlas = [size.atlas.x, size.atlas.y, size.atlas.w, size.atlas.h];
             }
         }
+        for (id, layer) in playback.layers.iter_mut().enumerate() {
+            layer.id = id;
+        }
         playback.check()?;
         playback.outfit = outer.outfit;
         playback.parts = outer.parts;
@@ -1080,10 +1088,10 @@ impl Playback {
 }
 
 /// The highlights on each piece of her jewellery (`findAccessoryGlintSpots` over `readBindingPixels`):
-/// read off the atlas as it is once a necklace drawn into her headwear is taken out of it and the
-/// pieces cut out of a layer have left it; a piece cut out draws pixels of its own and does not glint,
-/// and each half of a pair drawn in one layer is read off the atlas as it came (`drawn`).
-fn glint_spots(playback: &Playback, width: usize, height: usize, rgba: &[u8], drawn: &[(String, Region, crate::split::Art)], drawn_width: usize) -> Vec<(usize, Vec<crate::glint::Spot>)> {
+/// read off each layer's `pixels`, a necklace drawn into her headwear taken out of it and the pieces
+/// cut out of a layer gone from it; a piece cut out draws pixels of its own and does not glint, and
+/// each half of a pair drawn in one layer is read off the atlas as it came (`drawn`).
+fn glint_spots(playback: &Playback, pixels: &crate::split::Pixels, drawn: &[(String, Region, crate::split::Art)], drawn_width: usize) -> Vec<(usize, Vec<crate::glint::Spot>)> {
     playback
         .layers
         .iter()
@@ -1102,7 +1110,7 @@ fn glint_spots(playback: &Playback, width: usize, height: usize, rgba: &[u8], dr
                     let pixels = (0..art.height).flat_map(|y| art.pixels[(y * art.width + left) * 4..(y * art.width + left + columns) * 4].iter().copied()).collect();
                     crate::split::Art { width: columns, height: art.height, pixels }
                 }
-                None => crate::split::crop(l, width, height, rgba)?,
+                None => pixels.layer(l)?,
             };
             let spots = crate::glint::find_spots(&l.role, [l.x as f64, l.y as f64, l.w as f64, l.h as f64], &art.pixels, art.width, art.height);
             (!spots.is_empty()).then_some((i, spots))
@@ -1181,19 +1189,24 @@ pub fn premultiply(rgba: &mut [u8]) {
 }
 
 
+/// The `id` the next layer made at load takes: one past the highest of `layers`'.
+pub(crate) fn next_id(layers: &[Layer]) -> usize {
+    layers.iter().map(|l| l.id + 1).max().unwrap_or(0)
+}
+
 /// Her hair and arms whose drawings run off the canvas's bottom where her top's does
 /// (`RigSurfaceBindings`, `RigCropBoundary.bind`): only with her one top, and an arm.
-pub(crate) fn crops(playback: &Playback, width: usize, height: usize, rgba: &[u8]) -> Vec<usize> {
+pub(crate) fn crops(playback: &Playback, pixels: &crate::split::Pixels) -> Vec<usize> {
     let Some(shoulders) = &playback.shoulders else { return Vec::new() };
     let layers = &playback.layers;
     let torso = &layers[shoulders.torso];
     let bottom = |l: &Layer| (l.y + l.h) as f64;
     let content = layers.iter().filter(|l| l.drawable()).map(bottom).fold(f64::NEG_INFINITY, f64::max);
-    let cut = |l: &Layer| crate::split::crop(l, width, height, rgba).is_some_and(|art| crate::contact::cut_edge(&art));
+    let cut = |l: &Layer| pixels.layer(l).is_some_and(|art| crate::contact::cut_edge(&art));
     // A split figure's top is read as the one surface it draws (format §5.14.5).
     let surface = crate::pieces::split_top(layers);
     let torso_cut = match &surface {
-        Some(surface) => crate::pieces::surface_pixels(surface, |i| crate::split::crop(&layers[i], width, height, rgba)).is_some_and(|art| crate::contact::cut_edge(&art)),
+        Some(surface) => crate::pieces::surface_pixels(surface, |i| pixels.layer(&layers[i])).is_some_and(|art| crate::contact::cut_edge(&art)),
         None => cut(torso),
     };
     if !torso_cut {
@@ -1236,7 +1249,7 @@ impl Rig {
     /// face (`RigCrownOcclusion`), and room kept for her painted mouth (`RigContinuousMouth`).
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<Rig, RigError> {
         let mut playback = Playback::read(manifest)?;
-        let (width, height, mut rgba) = Atlas::straight(atlas_png)?;
+        let (width, height, rgba) = Atlas::straight(atlas_png)?;
         playback.atlas_read_height = Some(height as usize);
         // Her modelled arms are taken from the atlas as it came, as the web reads its image: a copy kept of it.
         playback.atlas_as_read = playback.modelled_arms().then(|| {
@@ -1263,22 +1276,29 @@ impl Rig {
             .filter_map(|l| Some((l.name.clone(), l.atlas, crate::split::crop(l, width as usize, height as usize, &rgba)?)))
             .collect();
         let atlas_width = width as usize;
-        crate::accessory::clear_necklaces(&playback, width as usize, height as usize, &mut rgba);
-        crate::skin::fill(&playback, width as usize, height as usize, &mut rgba);
-        let height = crate::split::split(&mut playback, width as usize, height as usize, &mut rgba);
-        crate::accessory::sort(&mut playback, width as usize, height, &rgba);
-        playback.shoulders = crate::shoulder::find(&playback, width as usize, height, &rgba);
-        crate::shoulder::fill(&playback, playback.shoulders.as_ref(), width as usize, height, &mut rgba);
-        playback.crops = crops(&playback, width as usize, height, &rgba);
+        // Each layer reads its own pixels from here on, a repaint its layer's alone (`readBindingPixels`).
+        let mut pixels = crate::split::Pixels::new(width as usize, height as usize, rgba);
+        crate::accessory::clear_necklaces(&playback, &mut pixels);
+        crate::skin::fill(&playback, &mut pixels);
+        crate::split::split(&mut playback, &mut pixels);
+        crate::accessory::sort(&mut playback, &pixels);
+        playback.shoulders = crate::shoulder::find(&playback, &pixels);
+        // Her shoulders' seams are painted on her top as it is before her collar is plained (`torsoPixels`),
+        // and drawn over it after, read by no layer (`fuseShoulderPatch`).
+        let body = crate::shoulder::body(&playback, playback.shoulders.as_ref(), &pixels);
+        playback.crops = crops(&playback, &pixels);
         playback.collar_contacts = contacts.into_iter().filter_map(|(name, c)| Some((playback.layers.iter().position(|l| l.name == name)?, c))).collect();
-        crate::collar::plain(&playback, width as usize, height, &mut rgba);
-        playback.crown = crate::crown::find(&playback, width as usize, height, &rgba);
-        playback.neck = crate::neck::resolve(&playback, width as usize, height, &rgba);
+        crate::collar::plain(&playback, &mut pixels);
+        for (layer, art) in crate::shoulder::fill(&playback, playback.shoulders.as_ref(), body.as_ref(), &pixels) {
+            pixels.patch(&playback.layers[layer], &art);
+        }
+        playback.crown = crate::crown::find(&playback, &pixels);
+        playback.neck = crate::neck::resolve(&playback, &pixels);
         playback.neck_spans = playback
             .layers
             .iter()
             .find(|l| l.role == "neck")
-            .and_then(|l| crate::split::crop(l, width as usize, height, &rgba).map(|art| crate::collar::neck_spans(l, &art)))
+            .and_then(|l| pixels.layer(l).map(|art| crate::collar::neck_spans(l, &art)))
             .unwrap_or_default();
         let halves: HashMap<usize, crate::split::Art> = playback
             .layers
@@ -1295,11 +1315,13 @@ impl Rig {
                 Some((i, crate::split::Art { width: columns, height: art.height, pixels }))
             })
             .collect();
-        playback.limbs = crate::columns::read(&playback, width as usize, height, &rgba);
-        playback.attachments = crate::attach::bind_all(&playback, width as usize, height, &rgba, &halves);
-        crate::attach::cut_anchors(&mut playback, width as usize, height, &rgba, &halves);
-        playback.glints = glint_spots(&playback, width as usize, height, &rgba, &drawn, atlas_width);
-        let height = crate::mouth::reserve(&mut playback, width as usize, height, &mut rgba) as u32;
+        playback.limbs = crate::columns::read(&playback, &pixels);
+        playback.attachments = crate::attach::bind_all(&playback, &pixels, &halves);
+        crate::attach::cut_anchors(&mut playback, &pixels, &halves);
+        playback.glints = glint_spots(&playback, &pixels, &drawn, atlas_width);
+        crate::mouth::reserve(&mut playback, &mut pixels);
+        let height = pixels.height as u32;
+        let mut rgba = pixels.into_drawn();
         premultiply(&mut rgba);
         Ok(Rig { playback, atlas: Atlas::with_mips(width, height, rgba) })
     }

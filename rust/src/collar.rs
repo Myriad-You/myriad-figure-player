@@ -12,7 +12,7 @@
 
 use crate::package::Playback;
 use crate::skin::{byte, inside_distance, js_round, quantile, solve3, spread};
-use crate::split::{self, Art};
+use crate::split::{Art, Pixels};
 
 /// Covered: the neck hides it.
 const COVERED: u8 = 128;
@@ -131,13 +131,13 @@ fn fill_holes(pixels: &[u8], width: usize, height: usize, hidden: &[u8], reach: 
     filled
 }
 
-/// Plains the inside of her collar behind her neck, in `rgba` (the atlas, straight, `width` ×
-/// `height`): none when the neck hides none of her garments, or too little cloth shows near.
-pub(crate) fn plain(playback: &Playback, width: usize, height: usize, rgba: &mut [u8]) {
+/// Plains the inside of her collar behind her neck, repainting each garment in `atlas`: none when
+/// the neck hides none of her garments, or too little cloth shows near.
+pub(crate) fn plain(playback: &Playback, atlas: &mut Pixels) {
     let layers = &playback.layers;
     let Some(neck_id) = layers.iter().position(|l| l.role == "neck") else { return };
     let neck_layer = &layers[neck_id];
-    let Some(neck_image) = split::crop(neck_layer, width, height, rgba) else { return };
+    let Some(neck_image) = atlas.layer(neck_layer) else { return };
     let neck = [neck_layer.x as f64, neck_layer.y as f64, neck_layer.w as f64, neck_layer.h as f64];
     // Through the first front collar with a contact, the neck shows within its opening.
     let clip = layers
@@ -152,7 +152,7 @@ pub(crate) fn plain(playback: &Playback, width: usize, height: usize, rgba: &mut
         .enumerate()
         .filter(|(i, l)| l.role == "collar-front" || ((l.role == "topwear" || l.role == "collar-back") && *i < neck_id))
         .filter_map(|(i, l)| {
-            let image = split::crop(l, width, height, rgba)?;
+            let image = atlas.layer(l)?;
             Some(Garment { layer: i, bounds: [l.x as f64, l.y as f64, l.w as f64, l.h as f64], image, backing: l.role == "collar-back", in_front: l.role == "collar-front" })
         })
         .collect();
@@ -252,7 +252,7 @@ pub(crate) fn plain(playback: &Playback, width: usize, height: usize, rgba: &mut
             next[p * 4 + 3] = byte(pixels[p * 4 + 3] as f64 + (255.0 - pixels[p * 4 + 3] as f64) * weight);
         }
         let image = Art { width: w, height: h, pixels: next };
-        split::paste(&image, split::rect(&layers[g.layer], width, height), width, rgba);
+        atlas.repaint(&layers[g.layer], image);
     }
 }
 

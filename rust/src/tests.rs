@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use crate::*;
+use crate::split::{Art, Pixels};
 
 fn layer(name: &str, role: &str, side: Option<&str>, fade: Option<&str>, [x, y, w, h]: [f32; 4]) -> serde_json::Value {
     json!({"name": name, "role": role, "group": "head", "side": side, "fade": fade, "phys": null,
@@ -1068,7 +1069,7 @@ fn standing_in_a_turn_her_arms_hang_from_where_their_joints_are_drawn_in_their_o
     ];
     let mut playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
     stand(&mut playback, 150.0, 140.0);
-    playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
+    playback.limbs = crate::columns::read(&playback, &Pixels::new(64, 64, [255u8; 4].repeat(64 * 64)));
     let mesh = Mesh::build(&playback).unwrap();
     let atlas = Atlas { width: 64, height: 64, levels: vec![[230u8, 190, 170, 255].repeat(64 * 64)] };
     let joints: Vec<(usize, usize, [f64; 2])> = crate::figure::Body::new(&playback, &mesh.ranges, &mesh.rest, Some(&atlas)).unwrap().arms().joints().collect();
@@ -1132,7 +1133,7 @@ fn standing_her_hairs_roots_are_carried_as_she_was_asked_to_lean_before_her_part
         .unwrap(),
     );
     // (Her leg a column of its own, which her turn takes round as far as her hips have come.)
-    playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
+    playback.limbs = crate::columns::read(&playback, &Pixels::new(64, 64, [255u8; 4].repeat(64 * 64)));
     let mesh = Mesh::build(&playback).unwrap();
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
     for _ in 0..3 {
@@ -1176,6 +1177,12 @@ type Painted<'a> = (&'a str, &'a str, [f32; 4], usize, &'a dyn Fn(f32, f32) -> [
 
 /// A 256 × 256 atlas (straight), and layers placed in it one canvas pixel to one atlas pixel.
 fn painted(layers: &[Painted]) -> (Playback, Vec<u8>) {
+    let (manifest, rgba) = painted_package(layers);
+    (Playback::read(&manifest).unwrap(), rgba)
+}
+
+/// `painted`'s manifest, and its atlas.
+fn painted_package(layers: &[Painted]) -> (Vec<u8>, Vec<u8>) {
     let mut rgba = vec![0u8; 256 * 256 * 4];
     let mut json_layers = Vec::new();
     for (name, role, [x, y, w, h], ax, paint) in layers {
@@ -1190,7 +1197,19 @@ fn painted(layers: &[Painted]) -> (Playback, Vec<u8>) {
     }
     let anchors = json!({"bodyPivot": {"x": 50, "y": 190}, "neckPivot": {"x": 50, "y": 75}, "neckBottom": 80, "faceScale": 1,
                          "face": {"x0": 30, "x1": 70, "y0": 0, "y1": 40, "cx": 50, "cy": 20}});
-    (Playback::read(&manifest_with(json_layers, json!({"anchors": anchors}))).unwrap(), rgba)
+    (manifest_with(json_layers, json!({"anchors": anchors})), rgba)
+}
+
+/// A PNG of `rgba` (straight, `width` × `height`).
+fn png_of(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(rgba).unwrap();
+    writer.finish().unwrap();
+    out
 }
 
 const SKIN: [u8; 4] = [235, 196, 178, 255];
@@ -1207,7 +1226,7 @@ fn her_neck_is_drawn_over_her_open_top_fading_into_its_skin_with_her_choker_over
         ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin),
         ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 64, &open),
     ]);
-    let neck = crate::neck::resolve(&playback, 256, 256, &rgba).expect("an open neckline");
+    let neck = crate::neck::resolve(&playback, &Pixels::new(256, 256, rgba.clone())).expect("an open neckline");
     assert_eq!((neck.neck, neck.body), (1, 2));
     // It fades out down the rows where it is drawn as the top's skin, to its foot.
     assert!((neck.fade_start - 40.5 / 70.0).abs() < 1e-9 && (neck.fade_end - 69.5 / 70.0).abs() < 1e-9, "{neck:?}");
@@ -1217,13 +1236,122 @@ fn her_neck_is_drawn_over_her_open_top_fading_into_its_skin_with_her_choker_over
     // A top closed up to her chin is no open neckline, nor is one with a collar.
     let closed = |_: f32, _: f32| CLOTH;
     let (playback, rgba) = painted(&[("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin), ("topwear", "topwear", [0.0, 35.0, 100.0, 165.0], 64, &closed)]);
-    assert_eq!(crate::neck::resolve(&playback, 256, 256, &rgba), None);
+    assert_eq!(crate::neck::resolve(&playback, &Pixels::new(256, 256, rgba.clone())), None);
     let (playback, rgba) = painted(&[
         ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin),
         ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 64, &open),
         ("collar-back", "collar-back", [30.0, 60.0, 40.0, 20.0], 170, &closed),
     ]);
-    assert_eq!(crate::neck::resolve(&playback, 256, 256, &rgba), None);
+    assert_eq!(crate::neck::resolve(&playback, &Pixels::new(256, 256, rgba.clone())), None);
+}
+
+#[test]
+fn each_layer_reads_its_own_pixels_and_a_repaint_is_the_repainted_layers_alone() {
+    // Her top, and a gesture arm drawn from the same block of the atlas (as an import may cut one).
+    let cloth = |_: f32, _: f32| CLOTH;
+    let (playback, rgba) = painted(&[("topwear", "topwear", [0.0, 40.0, 100.0, 160.0], 0, &cloth), ("arm", "arm-variant", [0.0, 40.0, 100.0, 160.0], 0, &cloth)]);
+    let [top, arm] = [&playback.layers[0], &playback.layers[1]];
+    let mut pixels = Pixels::new(256, 256, rgba);
+    let as_drawn = pixels.layer(arm).unwrap();
+    let red = Art { width: 100, height: 160, pixels: [200, 0, 0, 255].repeat(100 * 160) };
+    pixels.repaint(top, red.clone());
+    // Her top reads its repaint, and it is drawn; the arm still reads what the package drew there, even were it
+    // named as her top is (a name need not be unique).
+    assert_eq!(pixels.layer(top), Some(red.clone()));
+    assert_eq!(pixels.layer(arm), Some(as_drawn.clone()));
+    let twin = crate::package::Layer { name: top.name.clone(), ..arm.clone() };
+    assert_eq!(pixels.layer(&twin), Some(as_drawn.clone()));
+    assert_eq!(&pixels.clone().into_drawn()[..4], &[200, 0, 0, 255]);
+    // What is only drawn over her top (her shoulders' seams) no layer reads.
+    let blue = Art { width: 100, height: 160, pixels: [0, 0, 200, 255].repeat(100 * 160) };
+    pixels.patch(top, &blue);
+    assert_eq!(pixels.layer(top), Some(red.clone()));
+    assert_eq!(pixels.layer(arm), Some(as_drawn.clone()));
+    assert_eq!(&pixels.clone().into_drawn()[..4], &[0, 0, 200, 255]);
+    // A piece laid on a strip below reads its own pixels there; her layers read theirs in the taller atlas.
+    let mut piece = playback.layers[1].clone();
+    piece.name = "part:0:charm".into();
+    piece.id = crate::package::next_id(&playback.layers);
+    piece.atlas = crate::package::Region { x: 8.0 / 256.0, y: 264.0 / 272.0, w: 2.0 / 256.0, h: 2.0 / 272.0 };
+    let charm = Art { width: 2, height: 2, pixels: [9, 9, 9, 255].repeat(4) };
+    pixels.grow(272);
+    pixels.lay(piece.id, charm.clone(), [8, 264]);
+    assert_eq!(pixels.layer(&piece), Some(charm));
+    let mut moved = arm.clone();
+    moved.atlas.y *= 256.0 / 272.0;
+    moved.atlas.h *= 256.0 / 272.0;
+    assert_eq!(pixels.layer(&moved), Some(as_drawn));
+    let drawn = pixels.into_drawn();
+    assert_eq!((drawn.len(), &drawn[(264 * 256 + 8) * 4..][..4]), (256 * 272 * 4, &[9, 9, 9, 255][..]));
+}
+
+#[test]
+fn what_a_step_at_load_repaints_of_a_layer_that_layer_reads_from_then_on() {
+    let at = |a: &Art, x: usize, y: usize| a.pixels[(y * a.width + x) * 4..][..4].to_vec();
+    // Her face scribbled under her fringe: the face reads skin there once it is filled (`fillSkin`).
+    let face = |x: f32, y: f32| if y < 20.0 && (x as usize + y as usize).is_multiple_of(5) { [40, 20, 60, 255] } else { [240 - x as u8 / 2, 210 - x as u8 / 2, 200, 255] };
+    let fringe = |_: f32, _: f32| [200, 120, 150, 255];
+    let (mut playback, rgba) = painted(&[("face", "face", [0.0, 0.0, 60.0, 60.0], 0, &face), ("front-hair", "front-hair", [0.0, 0.0, 60.0, 20.0], 64, &fringe)]);
+    playback.layers[1].group = Some("head".into());
+    let mut pixels = Pixels::new(256, 256, rgba);
+    assert_eq!(at(&pixels.layer(&playback.layers[0]).unwrap(), 12, 13), vec![40, 20, 60, 255]);
+    crate::skin::fill(&playback, &mut pixels);
+    let filled = at(&pixels.layer(&playback.layers[0]).unwrap(), 12, 13);
+    assert!(filled[0] > 200 && filled[2] > 180, "{filled:?}");
+
+    // A gem hanging from her choker: the choker reads the hole it left once it is cut out (`splitHangingParts`), the
+    // gem its own pixels below the atlas.
+    let choker = |x: f32, y: f32| match (x as usize, y as usize) {
+        (_, 10..18) => [30, 30, 40, 255],
+        (30, 18..24) => [220, 200, 80, 255],
+        (24..37, 24..44) => [200, 30, 60, 255],
+        _ => [0, 0, 0, 0],
+    };
+    let (mut playback, rgba) = painted(&[("neckwear", "neckwear", [0.0, 0.0, 60.0, 60.0], 0, &choker)]);
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "gem", "layer": "neckwear", "separate": false, "box": [24, 18, 37, 44],
+                                                 "anchor": [30, 18], "motion": "dangle", "bone": "neck", "stiffness": 0.6, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    let mut pixels = Pixels::new(256, 256, rgba);
+    crate::split::split(&mut playback, &mut pixels);
+    assert_eq!(playback.layers.len(), 2, "the gem is cut out");
+    let (band, gem) = (pixels.layer(&playback.layers[0]).unwrap(), pixels.layer(&playback.layers[1]).unwrap());
+    assert_eq!(at(&band, 30, 30)[3], 0, "where it hung is clear");
+    assert_eq!(at(&band, 10, 12)[3], 255, "the band is still there");
+    assert_eq!(at(&gem, gem.width / 2, gem.height / 2)[3], 255);
+}
+
+#[test]
+fn her_shoulders_seams_are_drawn_over_her_top_as_it_was_before_her_collar_was_plained_as_the_web_draws_them() {
+    // Her top, scribbled under her neck and her shoulder bare from x 70; her bare arm lying on it; her neck over it.
+    let top = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { [250, 100, 150, 255] } else if x >= 70.0 { SKIN } else { CLOTH };
+    let arm = |_: f32, _: f32| [228, 190, 170, 255];
+    let skin = |_: f32, _: f32| SKIN;
+    let layers: [Painted; 3] = [
+        ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &top),
+        ("handwear-R", "handwear", [70.0, 80.0, 30.0, 100.0], 100, &arm),
+        ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 140, &skin),
+    ];
+    let (manifest, rgba) = painted_package(&layers);
+    let (playback, _) = painted(&layers);
+    // What each step makes of her top on its own.
+    let mut plained = Pixels::new(256, 256, rgba.clone());
+    crate::collar::plain(&playback, &mut plained);
+    let shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
+    let body = crate::shoulder::body(&playback, shoulders.as_ref(), &Pixels::new(256, 256, rgba.clone()));
+    let seams = crate::shoulder::fill(&playback, shoulders.as_ref(), body.as_ref(), &plained);
+    let top_of = |rgba: &[u8]| crate::split::crop(&playback.layers[0], 256, 256, rgba).unwrap();
+    let plain_top = plained.layer(&playback.layers[0]).unwrap();
+    assert_ne!(plain_top, top_of(&rgba), "her collar is plained");
+    assert_eq!(seams.len(), 1, "her seams are painted");
+    assert_ne!(seams[0].1, top_of(&rgba));
+    // The seams, painted over her top as it was drawn, are drawn over the plained top: the web draws its patches in
+    // turn, the seams last, each a whole layer's pixels.
+    let rig = Rig::read(&manifest, &png_of(256, 256, &rgba)).unwrap();
+    let mut seamed = seams[0].1.pixels.clone();
+    premultiply(&mut seamed);
+    assert_eq!(crate::split::crop(&rig.playback.layers[0], 256, 256, &rig.atlas.levels[0]).unwrap().pixels, seamed);
 }
 
 #[test]
@@ -1231,13 +1359,61 @@ fn what_her_neck_hides_of_her_top_is_plained_into_its_cloth_and_nothing_that_sho
     let skin = |_: f32, _: f32| SKIN;
     // Under her neck the decomposition painted stray pink.
     let scribbled = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { [250, 100, 150, 255] } else { CLOTH };
-    let (playback, mut rgba) = painted(&[("topwear", "topwear", [0.0, 40.0, 100.0, 160.0], 64, &scribbled), ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin)]);
+    let (playback, rgba) = painted(&[("topwear", "topwear", [0.0, 40.0, 100.0, 160.0], 64, &scribbled), ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin)]);
     let before = rgba.clone();
-    crate::collar::plain(&playback, 256, 256, &mut rgba);
+    let mut pixels = Pixels::new(256, 256, rgba);
+    crate::collar::plain(&playback, &mut pixels);
+    let rgba = pixels.into_drawn();
     let at = |rgba: &[u8], x: usize, y: usize| rgba[(y * 256 + 64 + x) * 4..][..4].to_vec();
     // In the top's own pixels: canvas (50, 80) is under the neck, (10, 150) shows.
     assert_eq!(at(&rgba, 50, 40), CLOTH.to_vec());
     assert_eq!(at(&rgba, 10, 110), at(&before, 10, 110));
+}
+
+#[test]
+fn a_split_tops_seams_go_to_its_pieces_as_each_reads_once_her_collar_is_plained() {
+    // Her shirt, scribbled under her neck and bare from x 70, and over it her cardigan, open but for its left edge: the
+    // one top of a split figure. Her bare arm lies on her shoulder; her neck over it all.
+    let shirt = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { [250, 100, 150, 255] } else if x >= 70.0 { SKIN } else { CLOTH };
+    let cardigan = |x: f32, _: f32| if x < 20.0 { [90, 40, 30, 255] } else { [0, 0, 0, 0] };
+    let arm = |_: f32, _: f32| [228, 190, 170, 255];
+    let skin = |_: f32, _: f32| SKIN;
+    let layers: [Painted; 4] = [
+        ("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &shirt),
+        ("handwear-R", "handwear", [70.0, 80.0, 30.0, 100.0], 100, &arm),
+        ("topwear:cardigan", "topwear", [0.0, 70.0, 100.0, 130.0], 150, &cardigan),
+        ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 130, &skin),
+    ];
+    let (manifest, rgba) = painted_package(&layers);
+    let mut nine = as_eight(&manifest);
+    nine["anime25dPlayback"]["version"] = json!(9);
+    nine["anime25dPlayback"]["pieces"] = json!({"version": 1, "pieces": [piece("topwear:shirt", json!({})), piece("topwear:cardigan", json!({}))]});
+    nine["anime25dPlayback"]["layers"][0]["piece"] = json!("topwear:shirt");
+    nine["anime25dPlayback"]["layers"][2]["piece"] = json!("topwear:cardigan");
+    let manifest = serde_json::to_vec(&nine).unwrap();
+    let playback = Playback::read(&manifest).unwrap();
+    assert_eq!(crate::pieces::split_top(&playback.layers), Some(vec![0, 2]));
+    // What each step makes of her top on its own.
+    let shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
+    let body = crate::shoulder::body(&playback, shoulders.as_ref(), &Pixels::new(256, 256, rgba.clone())).expect("her arm lies on her shoulder");
+    let mut plained = Pixels::new(256, 256, rgba.clone());
+    crate::collar::plain(&playback, &mut plained);
+    let plain = plained.layer(&playback.layers[0]).unwrap();
+    let at = |a: &Art, x: usize, y: usize| a.pixels[(y * a.width + x) * 4..][..4].to_vec();
+    assert_ne!(at(&body, 50, 10), at(&plain, 50, 10), "her collar is plained");
+    let seams = crate::shoulder::fill(&playback, shoulders.as_ref(), Some(&body), &plained);
+    // The seams fall where only the shirt is drawn, and its share is the shirt as plained, the seams painted in: the web
+    // shares them out over each piece as it reads it when it draws them (`shareSurfacePatch`), after the plain.
+    assert_eq!(seams.iter().map(|(l, _)| *l).collect::<Vec<_>>(), [0]);
+    let share = &seams[0].1;
+    assert_eq!(at(share, 50, 10), at(&plain, 50, 10), "the plain stays");
+    let changed: Vec<usize> = (0..100 * 130).filter(|&i| share.pixels[i * 4..][..4] != plain.pixels[i * 4..][..4]).collect();
+    assert!(!changed.is_empty() && changed.iter().all(|&i| body.pixels[i * 4..][..4] != share.pixels[i * 4..][..4]), "only seams");
+    // And so her shirt is drawn.
+    let rig = Rig::read(&manifest, &png_of(256, 256, &rgba)).unwrap();
+    let mut seamed = share.pixels.clone();
+    premultiply(&mut seamed);
+    assert_eq!(crate::split::crop(&rig.playback.layers[0], 256, 256, &rig.atlas.levels[0]).unwrap().pixels, seamed);
 }
 
 #[test]
@@ -1273,7 +1449,7 @@ fn her_bare_arm_on_her_shoulder_is_cut_into_her_tops_triangles_and_goes_where_it
     let shoulder = |x: f32, _: f32| if x < 80.0 { SKIN } else { CLOTH };
     let arm = |_: f32, _: f32| [228, 190, 170, 255];
     let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &shoulder), ("handwear-R", "handwear", [70.0, 80.0, 30.0, 100.0], 100, &arm)]);
-    playback.shoulders = crate::shoulder::find(&playback, 256, 256, &rgba);
+    playback.shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
     assert_eq!(playback.shoulders.as_ref().map(|s| (s.torso, s.arms.len())), Some((0, 1)), "her arm's skin lies on her shoulder's");
     let mesh = Mesh::build(&playback).unwrap();
     let range = mesh.ranges[1].clone().unwrap();
@@ -1307,7 +1483,7 @@ fn her_bare_arm_on_her_shoulder_is_cut_into_her_tops_triangles_and_goes_where_it
 
     // An arm reaching out past her top keeps its own grid.
     let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &shoulder), ("handwear-R", "handwear", [75.0, 80.0, 30.0, 100.0], 100, &arm)]);
-    playback.shoulders = crate::shoulder::find(&playback, 256, 256, &rgba);
+    playback.shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
     assert_eq!(playback.shoulders.as_ref().map(|s| s.arms.len()), Some(1));
     assert_ne!(Mesh::build(&playback).unwrap().grids[1], [0, 0]);
 }
@@ -1325,10 +1501,23 @@ fn her_earrings_drawn_in_one_layer_hang_one_each_side_and_a_repeated_layer_is_le
     // A charm cut out of the right one, drawn after it.
     let mut charm = playback.layers[0].clone();
     (charm.name, charm.x, charm.w, charm.cut) = ("charm".into(), 85.0, 10.0, Some(crate::package::Cut { from: "earwear".into(), anchor: [90.0, 40.0] }));
+    charm.id = crate::package::next_id(&playback.layers);
     playback.layers.insert(1, charm);
-    crate::accessory::sort(&mut playback, 256, 256, &rgba);
+    // Cut out of its host, the earrings' layer reads with a hole where the charm was (and so does the layer again).
+    let mut pixels = Pixels::new(256, 256, rgba.clone());
+    let mut holed = pixels.layer(&playback.layers[0]).unwrap();
+    for y in 0..20 {
+        holed.pixels[(y * 100 + 85) * 4..][..40].fill(0);
+    }
+    pixels.repaint(&playback.layers[0], holed.clone());
+    pixels.repaint(&playback.layers[2], holed);
+    crate::accessory::sort(&mut playback, &pixels);
     let names: Vec<&str> = playback.layers.iter().map(|l| l.name.as_str()).collect();
     assert_eq!(names, ["earwear-L", "earwear-R", "charm"]);
+    // Each half a layer of its own, which reads the atlas as it came (the web's are new layers, none repainted).
+    for half in &playback.layers[..2] {
+        assert_eq!(pixels.layer(half), crate::split::crop(half, 256, 256, &rgba), "{}", half.name);
+    }
     let [left, right] = [&playback.layers[0], &playback.layers[1]];
     assert_eq!((left.side.as_deref(), left.x, left.w, right.side.as_deref(), right.x, right.w), (Some("L"), 0.0, 50.0, Some("R"), 50.0, 50.0));
     assert!((right.atlas.x - 50.0 / 256.0).abs() < 1e-6 && (right.atlas.w - 50.0 / 256.0).abs() < 1e-6, "{:?}", right.atlas);
@@ -1339,7 +1528,7 @@ fn her_earrings_drawn_in_one_layer_hang_one_each_side_and_a_repeated_layer_is_le
     let band = |_: f32, _: f32| [200, 170, 60, 255];
     let (mut playback, rgba) = painted(&[("headwear", "headwear", [0.0, 0.0, 100.0, 20.0], 0, &band)]);
     playback.layers[0].group = Some("head".into());
-    crate::accessory::sort(&mut playback, 256, 256, &rgba);
+    crate::accessory::sort(&mut playback, &Pixels::new(256, 256, rgba.clone()));
     assert_eq!(playback.layers.len(), 1);
 }
 
@@ -1354,9 +1543,14 @@ fn a_necklace_drawn_into_her_headwear_too_is_taken_out_of_it() {
         (x, y) if (45.0..55.0).contains(&y) && (20.0..40.0).contains(&x) => bead(x),
         _ => [0, 0, 0, 0],
     };
-    let (mut playback, mut rgba) = painted(&[("headwear", "headwear", [0.0, 0.0, 60.0, 60.0], 0, &headwear), ("neckwear", "neckwear", [10.0, 40.0, 40.0, 20.0], 64, &necklace)]);
+    let (mut playback, rgba) = painted(&[("headwear", "headwear", [0.0, 0.0, 60.0, 60.0], 0, &headwear), ("neckwear", "neckwear", [10.0, 40.0, 40.0, 20.0], 64, &necklace)]);
     playback.anchors.neck_top = Some(35.0);
-    crate::accessory::clear_necklaces(&playback, 256, 256, &mut rgba);
+    let mut pixels = Pixels::new(256, 256, rgba);
+    crate::accessory::clear_necklaces(&playback, &mut pixels);
+    // Her headwear reads itself without it from now on, as it is drawn.
+    let hat = pixels.layer(&playback.layers[0]).unwrap();
+    assert_eq!((hat.pixels[(50 * 60 + 25) * 4 + 3], hat.pixels[(5 * 60 + 15) * 4 + 3]), (0, 255));
+    let rgba = pixels.into_drawn();
     let alpha = |x: usize, y: usize| rgba[(y * 256 + x) * 4 + 3];
     assert_eq!(alpha(25, 50), 0, "the necklace in her headwear is gone");
     assert_eq!(alpha(15, 5), 255, "her hat stays");
@@ -1370,8 +1564,8 @@ fn her_sleeve_cut_off_by_the_canvas_with_her_top_is_cut_where_her_top_is() {
     let cloth = |_: f32, _: f32| CLOTH;
     let sleeve = |_: f32, _: f32| [200, 200, 220, 255];
     let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 100.0, 100.0, 100.0], 0, &cloth), ("handwear-R", "handwear", [70.0, 120.0, 30.0, 80.0], 100, &sleeve)]);
-    playback.shoulders = crate::shoulder::find(&playback, 256, 256, &rgba);
-    playback.crops = crate::package::crops(&playback, 256, 256, &rgba);
+    playback.shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
+    playback.crops = crate::package::crops(&playback, &Pixels::new(256, 256, rgba.clone()));
     assert_eq!(playback.crops, vec![1]);
     let mesh = Mesh::build(&playback).unwrap();
     let crops = crate::contact::Crop::bind_all(&playback, &mesh, false);
@@ -1395,8 +1589,8 @@ fn her_sleeve_cut_off_by_the_canvas_with_her_top_is_cut_where_her_top_is() {
 
     // Not where her top ends above the canvas's bottom.
     let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 100.0, 100.0, 90.0], 0, &cloth), ("handwear-R", "handwear", [70.0, 120.0, 30.0, 80.0], 100, &sleeve)]);
-    playback.shoulders = crate::shoulder::find(&playback, 256, 256, &rgba);
-    assert!(crate::package::crops(&playback, 256, 256, &rgba).is_empty());
+    playback.shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
+    assert!(crate::package::crops(&playback, &Pixels::new(256, 256, rgba.clone())).is_empty());
 }
 
 #[test]
@@ -1625,7 +1819,7 @@ fn a_brooch_rides_her_top_where_it_is_pinned_turning_with_it_but_never_stretched
     let cloth = |_: f32, _: f32| CLOTH;
     let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
     let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth), ("brooch", "neckwear", [40.0, 120.0, 10.0, 10.0], 100, &gold)]);
-    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let [(1, crate::attach::Held::Rigid(hold))] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
     assert_eq!(hold.host, 0);
     assert!((hold.anchor[0] - 45.0).abs() < 0.01 && (hold.anchor[1] - 125.0).abs() < 0.01, "{:?}", hold.anchor);
@@ -1656,7 +1850,7 @@ fn a_piece_lifted_as_it_rests_is_carried_lifted_turning_with_what_it_rides() {
     let cloth = |_: f32, _: f32| CLOTH;
     let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
     let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth), ("brooch", "neckwear", [40.0, 120.0, 10.0, 10.0], 100, &gold)]);
-    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let mesh = Mesh::build(&playback).unwrap();
     let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
     let (s, c) = 10f32.to_radians().sin_cos();
@@ -1697,13 +1891,13 @@ fn a_piece_that_says_what_it_is_worn_on_rides_that_alone() {
     // brooch on her top said to be worn on her neck rides her neck, the nearest of it.
     playback.layers[2].mount = Some("torso".into());
     playback.layers[3].mount = Some("neck".into());
-    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let [(2, crate::attach::Held::Rigid(necklace)), (3, crate::attach::Held::Rigid(brooch))] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
     assert_eq!((necklace.host, brooch.host), (0, 1));
     // A value it does not know, or one no layer is, leaves it riding what its role guesses.
     playback.layers[2].mount = Some("sleeve".into());
     playback.layers[3].mount = Some("footwear@l".into());
-    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let [(2, crate::attach::Held::Bridge { .. }), (3, crate::attach::Held::Rigid(brooch))] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
     assert_eq!(brooch.host, 0);
 }
@@ -1719,7 +1913,7 @@ fn a_necklace_from_her_neck_down_her_chest_is_held_at_both_and_bends_between() {
         ("necklace", "neckwear", [44.0, 60.0, 12.0, 50.0], 130, &gold),
     ]);
     playback.anchors.neck_top = Some(40.0);
-    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let [(2, crate::attach::Held::Bridge { upper, lower })] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
     assert_eq!((upper.host, lower.host), (1, 0));
     let mesh = Mesh::build(&playback).unwrap();
@@ -1773,7 +1967,7 @@ fn a_charm_worn_on_her_sleeve_grows_with_her_arm_as_she_leans_not_as_her_trunk()
     playback.layers[1].side = Some("R".into());
     playback.layers[2].mount = Some("handwear@r".into());
     stand(&mut playback, 50.0, 130.0);
-    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let [(2, crate::attach::Held::Rigid(hold))] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
     assert_eq!(hold.host, 1);
     let mesh = Mesh::build(&playback).unwrap();
@@ -1801,7 +1995,7 @@ fn either_end_of_a_necklace_grows_with_what_it_is_held_on_as_she_leans() {
     ]);
     playback.anchors.neck_top = Some(40.0);
     stand(&mut playback, 50.0, 130.0);
-    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let [(2, crate::attach::Held::Bridge { upper, lower })] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
     let mesh = Mesh::build(&playback).unwrap();
     let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
@@ -1964,7 +2158,7 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
     let cloth = |_: f32, _: f32| CLOTH;
     let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
     let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth), ("charm", "objects", [40.0, 110.0, 10.0, 40.0], 100, &gold)]);
-    playback.attachments = crate::attach::bind_all(&playback, 256, 256, &rgba, &Default::default());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     assert!(matches!(playback.attachments[..], [(1, crate::attach::Held::Rigid(_))]), "{:?}", playback.attachments);
     let mesh = Mesh::build(&playback).unwrap();
     let swings = |separate: bool, motion: &str| {
@@ -2009,12 +2203,12 @@ fn a_piece_cut_out_of_a_pairs_half_hangs_from_where_it_lay_on_that_half_as_drawn
     }
     playback.layers[1].cut = Some(Cut { from: "headwear-R".into(), anchor: [50.0, 40.0] });
     // Cleared, nothing of it lies on the half: it hangs from its own middle.
-    crate::attach::cut_anchors(&mut playback, 256, 256, &rgba, &Default::default());
+    crate::attach::cut_anchors(&mut playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let anchor = playback.layers[1].cut.as_ref().unwrap().anchor;
     assert!((anchor[0] - 50.0).abs() < 0.01 && (anchor[1] - 60.0).abs() < 0.01, "{anchor:?}");
     // The half as drawn still has it: it hangs from the middle of its 20 rows on the half.
     let drawn = crate::split::Art { width: 100, height: 60, pixels: [210, 170, 60, 255].repeat(100 * 60) };
-    crate::attach::cut_anchors(&mut playback, 256, 256, &rgba, &[(0, drawn)].into_iter().collect());
+    crate::attach::cut_anchors(&mut playback, &Pixels::new(256, 256, rgba.clone()), &[(0, drawn)].into_iter().collect());
     let anchor = playback.layers[1].cut.as_ref().unwrap().anchor;
     assert!((anchor[0] - 50.0).abs() < 0.01 && (anchor[1] - 50.0).abs() < 0.01, "{anchor:?}");
 }
@@ -2157,7 +2351,7 @@ fn ornament_on_her_back_hair(over: bool) -> Playback {
     art["group"] = json!("head");
     let mut playback = Playback::read(&manifest(vec![back, face, front, art])).unwrap();
     let rgba = [255u8; 4].repeat(64 * 64);
-    playback.attachments = crate::attach::bind_all(&playback, 64, 64, &rgba, &std::collections::HashMap::new());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(64, 64, rgba.clone()), &std::collections::HashMap::new());
     playback
 }
 
@@ -2214,7 +2408,7 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
     let extra = json!({"partProfile": {"version": 1, "source": "ai-vision", "parts": [part]}});
     let mut playback = Playback::read(&manifest_with(vec![front, art, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])], extra)).unwrap();
     let atlas = ornament_atlas(true);
-    playback.attachments = crate::attach::bind_all(&playback, 64, 64, &atlas.levels[0], &std::collections::HashMap::new());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(64, 64, atlas.levels[0].clone()), &std::collections::HashMap::new());
     let mesh = Mesh::build(&playback).unwrap();
     let earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
     let hang = earwear.hang(1).expect("it hangs");
@@ -2250,7 +2444,7 @@ fn a_hat_in_several_layers_rides_its_largest_pieces_anchor_and_a_ribbon_keeps_it
                 rgba[(y * 64 + x) * 4 + 3] = if y < 44 || x == 48 { 255 } else { 0 };
             }
         }
-        crate::attach::bind_all(&playback, 64, 64, &rgba, &std::collections::HashMap::new())
+        crate::attach::bind_all(&playback, &Pixels::new(64, 64, rgba.clone()), &std::collections::HashMap::new())
     };
     let anchor = |held: &[(usize, crate::attach::Held)], index: usize| match held.iter().find(|(i, _)| *i == index).unwrap().1 {
         crate::attach::Held::Rigid(hold) => hold.anchor,
@@ -2476,7 +2670,7 @@ fn a_legs_top_hands_over_by_its_skirts_hem_and_slowly_under_its_seat_as_on_the_w
             piece("bottomwear", "bottomwear", [100.0, 180.0, 100.0, 100.0], 80.0, 100.0, 2.0),
         ];
         let playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
-        let limbs = crate::columns::read(&playback, width, height, &rgba);
+        let limbs = crate::columns::read(&playback, &Pixels::new(width, height, rgba.clone()));
         let (_, limb) = limbs.iter().find(|(i, _)| *i == 0).unwrap();
         let points: Vec<[f32; 2]> = (0..21).map(|i| [130.0, 200.0 + i as f32 * 10.0]).collect();
         let column = Column::bind(&playback.layers[0], limb, &points, Some((200.0, 400.0))).unwrap();
@@ -2507,7 +2701,7 @@ fn laces_on_a_standing_figures_shoe_turn_with_the_shoe_under_them() {
     ];
     let mut playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
     let rgba = [255u8; 4].repeat(64 * 64);
-    playback.limbs = crate::columns::read(&playback, 64, 64, &rgba);
+    playback.limbs = crate::columns::read(&playback, &Pixels::new(64, 64, rgba.clone()));
     assert!(playback.limbs.iter().any(|(i, _)| *i == 2), "the shoe is read as a limb");
     let mesh = Mesh::build(&playback).unwrap();
     let laces = mesh.ranges[3].clone().unwrap();
@@ -2572,10 +2766,10 @@ fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
                                                  "anchor": [145, 357], "motion": "dangle", "stiffness": 0.5, "weight": 0.5}]}))
         .unwrap(),
     );
-    playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
+    playback.limbs = crate::columns::read(&playback, &Pixels::new(64, 64, [255u8; 4].repeat(64 * 64)));
     // Held rigid where it lies as anything else is, standing or not (`bindLayerAttachments`), and so given to the
     // stage to stand with its limb (`standOnLimb`).
-    let held = crate::attach::bind_all(&playback, 64, 64, &[255u8; 4].repeat(64 * 64), &std::collections::HashMap::new());
+    let held = crate::attach::bind_all(&playback, &Pixels::new(64, 64, [255u8; 4].repeat(64 * 64)), &std::collections::HashMap::new());
     let host = |layer: usize| {
         held.iter().find(|(l, _)| *l == layer).and_then(|(_, h)| match h {
             crate::attach::Held::Rigid(hold) => Some(hold.host),
@@ -2935,7 +3129,7 @@ fn gesture_arm_with_arm_variant_fade_is_a_rigid_attachment() {
     assert!(!crate::attach::rigid(&playback.layers[6]), "non-rigid role with fade armVariant is not rigid");
     assert!(crate::mount::of(&playback.layers[6]).is_none());
     assert!(!crate::attach::rigid(&playback.layers[7]));
-    playback.attachments = crate::attach::bind_all(&playback, 300, 400, &[0u8; 300 * 400 * 4], &Default::default());
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(300, 400, vec![0u8; 300 * 400 * 4]), &Default::default());
     assert!(playback.attachments.iter().any(|(i, held)| matches!(held, crate::attach::Held::Rigid(h) if *i == 3 && h.host == 1)), "unmounted arm-variant binds to topwear host");
 }
 
@@ -2971,7 +3165,7 @@ fn a_split_tops_first_piece_holds_what_is_worn_on_any_of_them_and_the_pieces_rid
         body(layer("badge", "objects", None, None, [200.0, 330.0, 20.0, 20.0]), json!({})),
     ];
     let p = Playback::read(&nine_with(layers, json!([piece("topwear:shirt", json!({})), piece("topwear:cardigan", json!({}))]), json!({}))).unwrap();
-    let held = crate::attach::bind_all(&p, 64, 64, &[255u8; 4].repeat(64 * 64), &std::collections::HashMap::new());
+    let held = crate::attach::bind_all(&p, &Pixels::new(64, 64, [255u8; 4].repeat(64 * 64)), &std::collections::HashMap::new());
     let host = |i: usize| match held.iter().find(|(h, _)| *h == i).map(|(_, held)| *held) {
         Some(crate::attach::Held::Rigid(hold)) => Some(hold.host),
         _ => None,

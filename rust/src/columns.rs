@@ -306,11 +306,11 @@ fn drawn_behind(layers: &[Layer], source: &Layer, role: &str) -> bool {
     !over.is_empty() && over.iter().all(|l| l.z > source.z)
 }
 
-/// Reads every limb of a standing figure off her drawing (straight RGBA `width` wide), by layer.
-pub(crate) fn read(playback: &Playback, width: usize, height: usize, rgba: &[u8]) -> Vec<(usize, Limb)> {
+/// Reads every limb of a standing figure off each layer's `pixels`, by layer.
+pub(crate) fn read(playback: &Playback, pixels: &crate::split::Pixels) -> Vec<(usize, Limb)> {
     let Some(ground_y) = playback.anchors.ground_y.map(|g| g as f64) else { return Vec::new() };
     let hip_y = playback.anchors.body_pivot.y as f64;
-    let art = |i: usize| crate::split::crop(&playback.layers[i], width, height, rgba);
+    let art = |i: usize| pixels.layer(&playback.layers[i]);
     let layers = &playback.layers;
     layers
         .iter()

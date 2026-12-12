@@ -5,7 +5,7 @@
 //! layers, one each side, so each hangs from what it is on.
 
 use crate::package::{Layer, Playback};
-use crate::split::{self, Art};
+use crate::split::{Art, Pixels};
 
 /// `RigAccessoryArtwork.overlaps`.
 fn overlaps(a: &Layer, b: &Layer) -> bool {
@@ -16,10 +16,10 @@ fn plain(value: &Option<String>) -> bool {
     value.as_deref().is_none_or(str::is_empty)
 }
 
-/// `RigAccessoryArtwork.removeNeckComponents`: takes out of each headwear layer (in `rgba`, the
-/// atlas, straight, `width` × `height`) the pieces below her neck's top that a necklace layer
-/// draws too, colour for colour, where they overlap one.
-pub(crate) fn clear_necklaces(playback: &Playback, width: usize, height: usize, rgba: &mut [u8]) {
+/// `RigAccessoryArtwork.removeNeckComponents`: takes out of each headwear layer (repainted in
+/// `pixels`) the pieces below her neck's top that a necklace layer draws too, colour for colour,
+/// where they overlap one.
+pub(crate) fn clear_necklaces(playback: &Playback, pixels: &mut Pixels) {
     let layers = &playback.layers;
     let Some(neck_top) = playback.anchors.neck_top.map(|t| t as f64).filter(|t| t.is_finite()) else { return };
     // A piece that follows what it is worn on (`mount`) is one piece, as the editor that added it
@@ -32,10 +32,10 @@ pub(crate) fn clear_necklaces(playback: &Playback, width: usize, height: usize, 
         if !necklaces.iter().any(|n| overlaps(layer, n)) {
             continue;
         }
-        let Some(art) = split::crop(layer, width, height, rgba) else { continue };
-        let targets: Vec<(&Layer, Art)> = necklaces.iter().filter_map(|n| Some((*n, split::crop(n, width, height, rgba)?))).collect();
+        let Some(art) = pixels.layer(layer) else { continue };
+        let targets: Vec<(&Layer, Art)> = necklaces.iter().filter_map(|n| Some((*n, pixels.layer(n)?))).collect();
         if let Some(cleared) = neck_components(layer, &art, &targets, neck_top) {
-            split::paste(&cleared, split::rect(layer, width, height), width, rgba);
+            pixels.repaint(layer, cleared);
         }
     }
 }
@@ -154,16 +154,16 @@ fn neck_components(source: &Layer, art: &Art, targets: &[(&Layer, Art)], neck_to
 }
 
 /// Leaves out her repeated accessory layers and splits her paired ones (`RigArtworkPlan`'s render
-/// sources), after the hanging pieces are cut out (`split::split`), reading `rgba` (the atlas,
-/// straight, `width` × `height`).
-pub(crate) fn sort(playback: &mut Playback, width: usize, height: usize, rgba: &[u8]) {
-    let read = |l: &Layer| split::crop(l, width, height, rgba);
+/// sources), after the hanging pieces are cut out (`split::split`), reading each layer's `pixels`.
+pub(crate) fn sort(playback: &mut Playback, pixels: &Pixels) {
+    let read = |l: &Layer| pixels.layer(l);
     let layers = &playback.layers;
     // The package's own layers; the pieces cut out of them follow their hosts.
     let own: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].cut.is_none()).collect();
     let duplicates = duplicates(&own.iter().map(|&i| &layers[i]).collect::<Vec<_>>(), read);
     let face_x = playback.anchors.face.center().0 as f64;
     let mut sorted = Vec::with_capacity(layers.len() + 2);
+    let mut next = crate::package::next_id(layers);
     // The last of her own layers, left out or split in two.
     let (mut dropped, mut split): (Option<&str>, Option<(&str, [Layer; 2])>) = (None, None);
     for (k, layer) in layers.iter().enumerate() {
@@ -188,7 +188,10 @@ pub(crate) fn sort(playback: &mut Playback, width: usize, height: usize, rgba: &
             continue;
         }
         match read(layer).and_then(|art| pair(layer, &art, face_x)) {
-            Some(parts) => {
+            Some(mut parts) => {
+                for part in &mut parts {
+                    (part.id, next) = (next, next + 1);
+                }
                 sorted.extend(parts.iter().cloned());
                 split = Some((&layer.name, parts));
             }

@@ -66,16 +66,15 @@ pub(crate) fn cuts_out(part: &Part, canvas: [f64; 2]) -> bool {
     !part.separate && part.motion == PartMotion::Dangle && ((b[2] - b[0]) * (b[3] - b[1])) as f64 <= MAX_AREA_SHARE * canvas[0] * canvas[1]
 }
 
-/// Cuts the hanging pieces of `playback`'s inventory out of the layers they share in `rgba` (the
-/// atlas, straight, `width` × `height`): each host's pixels with the hole filled in place, each
-/// piece on a strip added below, every layer's atlas region moved to the taller atlas. Returns
-/// the atlas's height.
-pub(crate) fn split(playback: &mut Playback, width: usize, height: usize, rgba: &mut Vec<u8>) -> usize {
+/// Cuts the hanging pieces of `playback`'s inventory out of the layers they share in `pixels`: each
+/// host repainted with the hole filled in place, each piece on a strip added below, every layer's
+/// atlas region moved to the taller atlas.
+pub(crate) fn split(playback: &mut Playback, pixels: &mut Pixels) {
+    let (width, height) = (pixels.width, pixels.height);
     let canvas = [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64];
-    let read = |layer: &Layer| crop(layer, width, height, rgba);
-    let cuts = cut(&playback.layers, playback.part_profile.as_ref().map_or(&[][..], |p| &p.parts), canvas, height, read);
+    let cuts = cut(&playback.layers, playback.part_profile.as_ref().map_or(&[][..], |p| &p.parts), canvas, height, |layer| pixels.layer(layer));
     if cuts.is_empty() {
-        return height;
+        return;
     }
     // The pieces side by side on shelves below the atlas.
     let (mut x, mut y, mut shelf, mut places) = (PAD, height + PAD, 0, Vec::new());
@@ -84,7 +83,7 @@ pub(crate) fn split(playback: &mut Playback, width: usize, height: usize, rgba: 
             (x, y, shelf) = (PAD, y + shelf + PAD, 0);
         }
         if cut.pixels.width + 2 * PAD > width {
-            return height;
+            return;
         }
         places.push([x, y]);
         x += cut.pixels.width + PAD;
@@ -92,19 +91,16 @@ pub(crate) fn split(playback: &mut Playback, width: usize, height: usize, rgba: 
     }
     let grown = (y + shelf + PAD).next_multiple_of(4);
     if grown > ATLAS_MAX_SIDE as usize {
-        return height;
+        return;
     }
     let mut hosts: HashMap<usize, &Art> = HashMap::new();
     for cut in &cuts {
         hosts.insert(cut.host, &cut.host_pixels);
     }
     for (&host, art) in &hosts {
-        paste(art, rect(&playback.layers[host], width, height), width, rgba);
+        pixels.repaint(&playback.layers[host], (*art).clone());
     }
-    rgba.resize(width * grown * 4, 0);
-    for (cut, place) in cuts.iter().zip(&places) {
-        paste(&cut.pixels, [place[0], place[1], cut.pixels.width, cut.pixels.height], width, rgba);
-    }
+    pixels.grow(grown);
     let scale = height as f32 / grown as f32;
     for layer in &mut playback.layers {
         layer.atlas.y *= scale;
@@ -112,19 +108,21 @@ pub(crate) fn split(playback: &mut Playback, width: usize, height: usize, rgba: 
     }
     // Each piece drawn just after its host, the later ones over the earlier.
     let mut inserted = vec![0; playback.layers.len()];
-    for (cut, place) in cuts.into_iter().zip(places) {
+    let first = crate::package::next_id(&playback.layers);
+    for (k, (cut, place)) in cuts.into_iter().zip(places).enumerate() {
         let mut piece = cut.source;
+        piece.id = first + k;
         piece.atlas = Region {
             x: place[0] as f32 / width as f32,
             y: place[1] as f32 / grown as f32,
             w: cut.pixels.width as f32 / width as f32,
             h: cut.pixels.height as f32 / grown as f32,
         };
+        pixels.lay(piece.id, cut.pixels, place);
         let at = cut.host + 1 + inserted[cut.host] + inserted[..cut.host].iter().sum::<usize>();
         inserted[cut.host] += 1;
         playback.layers.insert(at, piece);
     }
-    grown
 }
 
 /// Where a layer is in the atlas, in pixels: `[x, y, width, height]`.
@@ -152,6 +150,70 @@ pub(crate) fn paste(art: &Art, [x0, y0, w, h]: [usize; 4], width: usize, rgba: &
     for y in 0..h.min(art.height) {
         let row = w.min(art.width) * 4;
         rgba[((y0 + y) * width + x0) * 4..][..row].copy_from_slice(&art.pixels[y * art.width * 4..][..row]);
+    }
+}
+
+/// The atlas (straight, `width` × `height`) as her rig is bound by it, each layer reading its own pixels
+/// (`readBindingPixels`): as the package drew them, or as a step at load repainted them for that layer
+/// (`bindingPixels.set`). A repaint is drawn too, but it is that layer's alone: another layer drawn from the same
+/// block of the atlas still reads what the package drew there. What is only drawn (`fuseShoulderPatch`) no layer
+/// reads.
+#[derive(Debug, Clone)]
+pub struct Pixels {
+    pub width: usize,
+    pub height: usize,
+    /// What is drawn: the atlas as it came with every repaint and patch pasted in, and the strips laid below it.
+    drawn: Vec<u8>,
+    /// The atlas as it came, as tall as `drawn`.
+    came: Vec<u8>,
+    /// Each repainted layer's pixels, by its `id`.
+    own: HashMap<usize, Art>,
+}
+
+impl Pixels {
+    pub fn new(width: usize, height: usize, rgba: Vec<u8>) -> Pixels {
+        Pixels { width, height, came: rgba.clone(), drawn: rgba, own: HashMap::new() }
+    }
+
+    /// `layer`'s pixels: its own repaint, or its block of the atlas as it came.
+    pub fn layer(&self, layer: &Layer) -> Option<Art> {
+        match self.own.get(&layer.id) {
+            Some(art) => Some(art.clone()),
+            None => crop(layer, self.width, self.height, &self.came),
+        }
+    }
+
+    /// Repaints `layer`: drawn in its block, and what it reads from now on.
+    pub(crate) fn repaint(&mut self, layer: &Layer, art: Art) {
+        self.patch(layer, &art);
+        self.own.insert(layer.id, art);
+    }
+
+    /// Draws `art` in `layer`'s block, which no layer reads (`atlasPatches` alone).
+    pub(crate) fn patch(&mut self, layer: &Layer, art: &Art) {
+        paste(art, rect(layer, self.width, self.height), self.width, &mut self.drawn);
+    }
+
+    /// Lays `art` at `[x, y]` (on a strip below the atlas), drawn, and what the layer `id` reads.
+    pub(crate) fn lay(&mut self, id: usize, art: Art, [x, y]: [usize; 2]) {
+        paste(&art, [x, y, art.width, art.height], self.width, &mut self.drawn);
+        self.own.insert(id, art);
+    }
+
+    /// Draws `art` at `block` (`[x, y, width, height]`), which no layer reads.
+    pub(crate) fn draw(&mut self, art: &Art, block: [usize; 4]) {
+        paste(art, block, self.width, &mut self.drawn);
+    }
+
+    /// The atlas `height` tall, the rows added clear.
+    pub(crate) fn grow(&mut self, height: usize) {
+        self.drawn.resize(self.width * height * 4, 0);
+        self.came.resize(self.width * height * 4, 0);
+        self.height = height;
+    }
+
+    pub(crate) fn into_drawn(self) -> Vec<u8> {
+        self.drawn
     }
 }
 

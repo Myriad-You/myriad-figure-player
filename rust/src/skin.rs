@@ -12,7 +12,7 @@
 //!   lighter (the hair's shadow there goes at once).
 
 use crate::package::{Layer, Playback};
-use crate::split::{self, Art};
+use crate::split::{Art, Pixels};
 
 /// A layer's box in canvas pixels: `[x, y, w, h]`.
 type Bounds = [f64; 4];
@@ -21,41 +21,41 @@ fn bounds(layer: &Layer) -> Bounds {
     [layer.x as f64, layer.y as f64, layer.w as f64, layer.h as f64]
 }
 
-/// Repaints what her head uncovers, in `rgba` (the atlas, straight, `width` × `height`), in the
-/// Mac's order (`RigArtworkPlan`): her neck, her back hair, then her face.
-pub(crate) fn fill(playback: &Playback, width: usize, height: usize, rgba: &mut [u8]) {
+/// Repaints what her head uncovers, in `pixels`, in the Mac's order (`RigArtworkPlan`): her neck,
+/// her back hair, then her face.
+pub(crate) fn fill(playback: &Playback, pixels: &mut Pixels) {
     let layers = &playback.layers;
     let face = layers.iter().find(|l| l.role == "face");
     let keys = playback.turn_keyforms.as_ref();
-    let covers = |rgba: &[u8], cover: &dyn Fn(&Layer) -> bool| -> Vec<(Bounds, Art)> {
-        layers.iter().filter(|l| cover(l)).filter_map(|l| split::crop(l, width, height, rgba).map(|art| (bounds(l), art))).collect()
+    let covers = |pixels: &Pixels, cover: &dyn Fn(&Layer) -> bool| -> Vec<(Bounds, Art)> {
+        layers.iter().filter(|l| cover(l)).filter_map(|l| pixels.layer(l).map(|art| (bounds(l), art))).collect()
     };
-    let patch = |layer: &Layer, rgba: &mut [u8], paint: &dyn Fn(&Art) -> Option<Art>| {
-        if let Some(image) = split::crop(layer, width, height, rgba)
+    let patch = |layer: &Layer, pixels: &mut Pixels, paint: &dyn Fn(&Art) -> Option<Art>| {
+        if let Some(image) = pixels.layer(layer)
             && let Some(painted) = paint(&image)
         {
-            split::paste(&painted, split::rect(layer, width, height), width, rgba);
+            pixels.repaint(layer, painted);
         }
     };
     if keys.is_none_or(|k| !k.contains_key("neck"))
         && let (Some(neck), Some(face)) = (layers.iter().find(|l| l.role == "neck"), face)
-        && let Some(face_image) = split::crop(face, width, height, rgba)
+        && let Some(face_image) = pixels.layer(face)
     {
-        patch(neck, rgba, &|image| trim_neck(bounds(neck), image, bounds(face), &face_image));
+        patch(neck, pixels, &|image| trim_neck(bounds(neck), image, bounds(face), &face_image));
     }
     if keys.is_none()
         && let Some(back) = layers.iter().find(|l| l.head() && l.role == "back-hair")
     {
-        let head = covers(rgba, &|l| ["face", "ears", "neck"].contains(&l.role.as_str()));
-        patch(back, rgba, &|image| shade_back_hair(bounds(back), image, &head));
+        let head = covers(pixels, &|l| ["face", "ears", "neck"].contains(&l.role.as_str()));
+        patch(back, pixels, &|image| shade_back_hair(bounds(back), image, &head));
     }
     if let Some(face) = face {
-        let hair = covers(rgba, &|l| l.head() && (l.role == "front-hair" || l.role == "headwear"));
-        patch(face, rgba, &|image| fill_skin(bounds(face), image, &hair));
+        let hair = covers(pixels, &|l| l.head() && (l.role == "front-hair" || l.role == "headwear"));
+        patch(face, pixels, &|image| fill_skin(bounds(face), image, &hair));
         // Above the eyes beside them it is hair: what the side locks cover there goes, and the back
         // hair shows (layerGpuBinding.ts, after the skin is filled).
         if let (Some(l), Some(r)) = (playback.anchors.eye_l, playback.anchors.eye_r) {
-            patch(face, rgba, &|image| clear_temples(bounds(face), image, &hair, [l.x0 as f64, l.y0 as f64], [r.x1 as f64, r.y0 as f64]));
+            patch(face, pixels, &|image| clear_temples(bounds(face), image, &hair, [l.x0 as f64, l.y0 as f64], [r.x1 as f64, r.y0 as f64]));
         }
     }
 }

@@ -11,7 +11,7 @@ use crate::contact::{self, Sample};
 use crate::keyform::{self, Bound};
 use crate::mesh::Mesh;
 use crate::package::{Layer, Playback};
-use crate::split::{self, Art};
+use crate::split::{Art, Pixels};
 use crate::turn::{HeadTurn, Surface, View};
 
 /// `isAnime25DRigidAttachment`: the kinds of accessory held rigid, unless they sway as hair or
@@ -116,21 +116,21 @@ pub(crate) fn stands(layer: &Layer, hip: f64, ground: f64) -> bool {
     }
 }
 
-/// Each accessory's hold, read from `rgba` (the atlas, straight, `width` × `height`) as her
-/// layers finally stand (`RigAttachmentBindings.init`). A piece cut out of its host hangs from
-/// it apart from this (`earwear::Pieces`).
+/// Each accessory's hold, read from each layer's `pixels` as her layers finally stand
+/// (`RigAttachmentBindings.init`). A piece cut out of its host hangs from it apart from this
+/// (`earwear::Pieces`).
 /// `halves`: each half of a split pair as it was drawn, which the Mac binds by (it crops them from
 /// the atlas as it came, a piece cut from one still on it).
 /// A split figure's top pieces deform as one surface (format §5.14.5): to what rides it they are one
 /// host, the first piece, read as the surface's drawing, and a `mount` naming any of them holds it;
 /// the pieces themselves ride nothing, as the one top layer rode nothing.
-pub fn bind_all(playback: &Playback, width: usize, height: usize, rgba: &[u8], halves: &HashMap<usize, Art>) -> Vec<(usize, Held)> {
+pub fn bind_all(playback: &Playback, pixels: &Pixels, halves: &HashMap<usize, Art>) -> Vec<(usize, Held)> {
     let layers = &playback.layers;
     let surface = crate::pieces::split_top(layers);
-    let surface_image = surface.as_ref().and_then(|s| crate::pieces::surface_pixels(s, |i| split::crop(&layers[i], width, height, rgba)));
+    let surface_image = surface.as_ref().and_then(|s| crate::pieces::surface_pixels(s, |i| pixels.layer(&layers[i])));
     let image = |i: usize| match (&surface, &surface_image) {
         (Some(s), _) if s[0] == i => surface_image.clone(),
-        _ => halves.get(&i).cloned().or_else(|| split::crop(&layers[i], width, height, rgba)),
+        _ => halves.get(&i).cloned().or_else(|| pixels.layer(&layers[i])),
     };
     let hosts = Hosts { surface: surface.as_deref().unwrap_or(&[]) };
     let mut held = Vec::new();
@@ -171,9 +171,9 @@ impl Hosts<'_> {
 /// of what of it lies on its host's drawing (`halves` as in `bind_all`), or of all of it where none
 /// does. A pair's half is drawn as it came, the piece still in it, so a piece hangs from the middle
 /// of where it overlaps that half, not from its cut.
-pub(crate) fn cut_anchors(playback: &mut Playback, width: usize, height: usize, rgba: &[u8], halves: &HashMap<usize, Art>) {
+pub(crate) fn cut_anchors(playback: &mut Playback, pixels: &Pixels, halves: &HashMap<usize, Art>) {
     let layers = &playback.layers;
-    let image = |i: usize| halves.get(&i).cloned().or_else(|| split::crop(&layers[i], width, height, rgba));
+    let image = |i: usize| halves.get(&i).cloned().or_else(|| pixels.layer(&layers[i]));
     let anchors: Vec<(usize, [f32; 2])> = layers
         .iter()
         .enumerate()
