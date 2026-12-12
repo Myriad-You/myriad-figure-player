@@ -176,7 +176,7 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     // Her hem itself is up then, and out from the middle (standing.ts:358, through her bones' carry, figureSkeleton.ts:626).
     let i = try #require(scene.bindings.geometry.layers.firstIndex { $0.entry.source.name == "bottomwear" })
     let binding = scene.bindings.layers[i].local.secondary
-    var up = try #require(highest), down = up
+    let up = try #require(highest); var down = up
     down.standing?.skirtLift = 0
     let hem = SIMD2(210.0, 500.0)
     let lifted = RigSecondaryDeformation.deform(hem, rest: hem, vertex: 0, binding: binding, frame: up) - RigSecondaryDeformation.deform(hem, rest: hem, vertex: 0, binding: binding, frame: down)
