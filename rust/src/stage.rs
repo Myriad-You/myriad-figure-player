@@ -423,6 +423,12 @@ impl Stage {
         self.volumes.chin()
     }
 
+    /// Where `layer`'s arm hangs from now.
+    #[cfg(test)]
+    pub(crate) fn shoulder(&self, layer: usize) -> Option<[f64; 2]> {
+        self.arms.as_ref().or(self.body.as_ref().map(|b| b.arms())).and_then(|a| a.shoulder(layer))
+    }
+
     /// Every vertex's position as last drawn.
     pub fn positions(&self) -> &[[f32; 2]] {
         &self.positions
@@ -504,7 +510,22 @@ impl Stage {
         // of her carried her shoulders and chin (`RigSoftBodyMotion.step` in her physics): first
         // her arms' layers alone, for their shoulders.
         let arm_layers: Vec<usize> = self.arms.as_ref().or(self.body.as_ref().map(|b| b.arms())).map_or_else(Vec::new, |a| a.joints().map(|(layer, _, _)| layer).collect());
+        // Standing, she leans toward you as directed and as her nod recruits, the way her torso
+        // faces, and comes round part after part in a turn she is directed to make: asked first
+        // (`prepareHeadFrame`), so that her arms' layers are drawn for their joints in it, each
+        // in its own column and coming after her chest as drawn (`writeArmJoint`).
+        let lean = crate::figure::Lean {
+            pitch: d[Key::bodyPitch] as f64,
+            recruited: -self.posture.recruited((frame.authority[Key::bodyPitch] as f64).clamp(0.0, 1.0)),
+            yaw,
+            blend: torso::cylinder(playback, self.activation as f64).map_or(0.0, |(_, blend)| blend),
+            turn: d[Key::torsoTurn] as f64,
+        };
+        if let Some(body) = &mut self.body {
+            body.ask(sway, &lean);
+        }
         if !arm_layers.is_empty() {
+            let face_frame = FaceFrame { body: self.body.as_ref(), ..face_frame };
             self.figure.deform(playback, mesh, &face_frame, Some(&arm_layers), &mut self.positions);
         }
         // Her chin as her head carries it, standing on her chest as it stands while her physics
@@ -544,15 +565,6 @@ impl Stage {
                 let at = mesh.ranges[layer].as_ref()?.start + vertex;
                 let (p, r) = (positions.get(at)?, rest.get(at)?);
                 Some(([p[0] as f64, p[1] as f64], [r[0] as f64, r[1] as f64]))
-            };
-            // Then she leans toward you as directed and as her nod recruits, the way her torso
-            // faces, and comes round part after part in a turn she is directed to make.
-            let lean = crate::figure::Lean {
-                pitch: d[Key::bodyPitch] as f64,
-                recruited: -self.posture.recruited((frame.authority[Key::bodyPitch] as f64).clamp(0.0, 1.0)),
-                yaw,
-                blend: torso::cylinder(playback, self.activation as f64).map_or(0.0, |(_, blend)| blend),
-                turn: d[Key::torsoTurn] as f64,
             };
             body.step(
                 sway,

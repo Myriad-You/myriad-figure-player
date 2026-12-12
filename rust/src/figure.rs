@@ -1022,8 +1022,9 @@ impl Body {
     ///
     /// She leans toward you or away and turns as `lean` says (`FigureBody.step`) first on her bones
     /// as her last stance left them, before anything of her physics steps (`prepareHeadFrame` in
-    /// `updateSprings`, or `stepArms`'s without her physics), so that her hips, chest and arms come
-    /// after this lean and turn (`stepParts`), not the last; then again on her bones as drawn.
+    /// `updateSprings`, or `stepArms`'s without her physics): `ask`, called with the same `body`
+    /// and `lean` before this step, so that her hips, chest and arms come after this lean and turn
+    /// (`stepParts`), not the last; then here again on her bones as drawn.
     ///
     /// Without her `physics` (the driver's) nothing of it gives: each part is where it is asked
     /// at once, her skirt on her hips, her knees as her weight sets them (`settle`).
@@ -1031,8 +1032,6 @@ impl Body {
         let body_reach = body * self.reach;
         let pose = self.posed(body_reach);
         let substep = (dt.is_finite() && dt > 0.0).then_some(dt.min(0.05));
-        self.lean_on(&lean, &pose.chest);
-        self.head_lean = self.pitch.as_ref().filter(|p| p.active()).map(|p| p.carry_at(pitch::Kind::Head, 0.0, 0.0));
         let (rest, skins, kinds) = (&self.rest, &self.skins, &self.kinds);
         let leaning = self.pitch.as_ref().filter(|p| p.active());
         // Each joint swung as its arm was the frame before, then carried: on her bones, then
@@ -1095,6 +1094,23 @@ impl Body {
         if let Some(legs) = &mut self.legs {
             legs.step(self.stance.bend);
         }
+    }
+
+    /// Leans her toward you or away and turns her as `lean` says for a sway of `body`, on her bones
+    /// as her last stance left them (`FigureBody.step` of `prepareHeadFrame`), ahead of `step`: so
+    /// that what is drawn of her before it, her arms' layers for their joints (`writeArmJoint`),
+    /// already stands in this lean and turn.
+    pub fn ask(&mut self, body: f64, lean: &Lean) {
+        let pose = self.posed(body * self.reach);
+        self.lean_on(lean, &pose.chest);
+        self.head_lean = self.pitch.as_ref().filter(|p| p.active()).map(|p| p.carry_at(pitch::Kind::Head, 0.0, 0.0));
+    }
+
+    /// `ask`, then `step`: a step with nothing of her drawn between.
+    #[cfg(test)]
+    pub(crate) fn ask_and_step(&mut self, body: f64, dt: f64, joint: impl Fn(usize, usize) -> Option<([f64; 2], [f64; 2])>, lift: impl Fn([f64; 2]) -> [f64; 2], lean: Lean, physics: bool) {
+        self.ask(body, &lean);
+        self.step(body, dt, joint, lift, lean, physics);
     }
 
     /// Leans her toward you or away and turns her as `lean` says, her head riding `chest` (the turn
