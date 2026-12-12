@@ -835,7 +835,7 @@ impl Renderer {
                     let at_face = face.is_some_and(|f| self.spans[i].start == f);
                     if at_face {
                         for (b, _) in behind.iter().filter(|(b, _)| !(on_surface && pictured.contains_key(b))) {
-                            // One a cloth is lifted off, without it, as in its own place (`drawBehindFace`).
+                            // One with a picture of its own, as in its own place (`drawBehindFace`).
                             if let Some(id) = pictured.get(b) {
                                 pass.set_pipeline(&self.own);
                                 pass.set_bind_group(2, &self.owned[&(*b, *id)], &[]);
