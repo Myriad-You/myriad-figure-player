@@ -105,6 +105,7 @@ fn blur(px: &mut [f64], w: usize, h: usize, deviation: f64) {
 }
 
 /// The atlas's level 0 as premultiplied RGBA, `width` × `height` (as `Atlas` keeps it).
+#[derive(Clone, Copy)]
 pub(crate) struct AtlasPixels<'a> {
     pub(crate) pixels: &'a [u8],
     pub(crate) width: usize,

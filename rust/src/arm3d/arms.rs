@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use super::math::V3;
 use super::picture::Tex;
-use super::prepare::AtlasPixels;
 use super::side::{Bound, Figure, Frame, Placed, Side, Swing};
 use crate::driver::Driver;
 use crate::mesh::Mesh;
@@ -53,7 +52,6 @@ pub struct Arms {
 impl Arms {
     /// Each side whose gesture arms carry a model that binds, `L` then `R`.
     pub fn bind(playback: &Playback, mesh: &Mesh, atlas: &Atlas) -> Arms {
-        let layers = &playback.layers;
         let rest: Vec<Vec<[f32; 2]>> = mesh.ranges.iter().map(|r| r.clone().map_or_else(Vec::new, |r| mesh.rest[r].to_vec())).collect();
         let indices: Vec<Vec<u32>> = mesh
             .spans
@@ -65,19 +63,10 @@ impl Arms {
             })
             .collect();
         // (Nothing modelled to bind: no work.)
-        let any = layers.iter().any(|l| l.role == "arm-variant" && l.arm_variant.as_ref().is_some_and(|v| v.model.is_some()));
-        if !any || atlas.levels.is_empty() {
+        if !playback.modelled_arms() || atlas.levels.is_empty() {
             return Arms { sides: Vec::new(), rest, indices, worn: Default::default() };
         }
-        let figure = Figure {
-            layers,
-            rest: rest.iter().map(Vec::as_slice).collect(),
-            indices: indices.clone(),
-            atlas: AtlasPixels { pixels: &atlas.levels[0], width: atlas.width as usize, height: atlas.height as usize },
-            atlas_read_height: playback.atlas_read_height,
-            canvas: [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64],
-            ordinary: layers.iter().map(crate::package::Layer::ordinary).collect(),
-        };
+        let figure = Figure::of(playback, atlas, rest.iter().map(Vec::as_slice).collect(), indices.clone());
         let sides = [(0, "L"), (1, "R")]
             .into_iter()
             .filter_map(|(i, code)| {

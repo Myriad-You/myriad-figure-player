@@ -1,7 +1,7 @@
 {
   "pictures": [
     {
-      "fnv": "6f38565ff7e8aa61",
+      "fnv": "7f4e30a3902f7baf",
       "height": 2048,
       "name": "L:arm-variant-wave-left/sleeve",
       "width": 1024
@@ -19,7 +19,7 @@
       "width": 90
     },
     {
-      "fnv": "0d60cf9f31846bef",
+      "fnv": "4bda7a3ab722c2e6",
       "height": 541,
       "name": "L:arm-variant-wave-left/armMask",
       "width": 150
@@ -31,7 +31,7 @@
       "width": 150
     },
     {
-      "fnv": "7c6b6ee90b47f18c",
+      "fnv": "3d45c0b880acce8a",
       "height": 2048,
       "name": "L:arm-variant-wave-left/lifted",
       "width": 1024

@@ -31,7 +31,12 @@ pub(crate) struct Figure<'a> {
     /// Each layer's vertices at rest, and its triangles (layer-local indices).
     pub(crate) rest: Vec<&'a [[f32; 2]]>,
     pub(crate) indices: Vec<Vec<u32>>,
+    /// The atlas her arms are taken from: as it came, as the web reads its image (`bindSteps`'s `read` and `from`),
+    /// none of what was patched into it at load.
     pub(crate) atlas: AtlasPixels<'a>,
+    /// The atlas as drawn, patched and with rows laid below it, where `atlas` is the one as it came: what a cloth is
+    /// cut from (`Arm3DClothGpu`'s texture). None: `atlas` is the one drawn.
+    pub(crate) drawn: Option<AtlasPixels<'a>>,
     /// How high the atlas was read, before rows were laid below it.
     pub(crate) atlas_read_height: Option<usize>,
     pub(crate) canvas: [f64; 2],
@@ -39,26 +44,62 @@ pub(crate) struct Figure<'a> {
     pub(crate) ordinary: Vec<bool>,
 }
 
-impl Figure<'_> {
+impl<'a> Figure<'a> {
+    /// Her figure as her arms are bound from it: `playback`'s layers at rest (`rest`, `indices`), taken from her atlas
+    /// as it came where it was kept (`Playback::atlas_as_read`), as the web reads its image (`bindSteps`'s `read` and
+    /// `from`), her cloths cut from `atlas` as drawn.
+    pub(crate) fn of(playback: &'a crate::package::Playback, atlas: &'a crate::package::Atlas, rest: Vec<&'a [[f32; 2]]>, indices: Vec<Vec<u32>>) -> Figure<'a> {
+        let drawn = AtlasPixels { pixels: &atlas.levels[0], width: atlas.width as usize, height: atlas.height as usize };
+        let as_read = playback.atlas_as_read.as_ref().filter(|a| a.width == drawn.width && a.height <= drawn.height);
+        let layers = &playback.layers;
+        Figure {
+            layers,
+            rest,
+            indices,
+            atlas: as_read.map_or(drawn, |a| AtlasPixels { pixels: &a.pixels, width: a.width, height: a.height }),
+            drawn: as_read.map(|_| drawn),
+            atlas_read_height: playback.atlas_read_height,
+            canvas: [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64],
+            ordinary: layers.iter().map(crate::package::Layer::ordinary).collect(),
+        }
+    }
+
+    /// The atlas as drawn.
+    fn drawn(&self) -> &AtlasPixels<'_> {
+        self.drawn.as_ref().unwrap_or(&self.atlas)
+    }
+
     /// `Arm3DSourceLayer`: layer `i` as it lies at rest and where its pixels are in the atlas.
     pub(crate) fn source(&self, i: usize) -> Layer {
         let l = &self.layers[i];
         // In doubles, as the package gives them, as the web reads them.
         let [x, y, w, h] = l.rect();
-        let atlas_rows = l.atlas_rows(self.atlas.height, self.atlas_read_height);
-        Layer { x, y, w, h, atlas: self.region(i), atlas_rows }
+        let d = self.drawn();
+        let kept = l.atlas_pixels(d.width, d.height, self.atlas_read_height);
+        if self.drawn.is_none() {
+            return Layer { x, y, w, h, atlas: kept, atlas_rows: l.atlas_rows(d.height, self.atlas_read_height) };
+        }
+        // From the atlas as it came, where the package has it (in doubles, as the web reads its image), whether or not
+        // it has been moved since: a piece cut out at load where it was drawn in its host (`splitHangingParts`' `atlas`),
+        // not the rows it was laid on below; an open mouth painted at load in its own drawing, not its block. A half of a
+        // pair where it is kept (in the rows of the atlas as it came).
+        let e = l.exact_atlas;
+        let (aw, ah) = (self.atlas.width as f64, self.atlas.height as f64);
+        let atlas = if l.halved.is_none() && e[2] > 0.0 && e[3] > 0.0 { [e[0] * aw, e[1] * ah, e[2] * aw, e[3] * ah] } else { kept };
+        Layer { x, y, w, h, atlas, atlas_rows: self.atlas.height }
     }
 
-    /// Layer `i` as a cloth is cut from it.
+    /// Layer `i` as a cloth is cut from it: from the atlas as drawn.
     pub(crate) fn host(&self, i: usize) -> super::cloth_layer::Host<'_> {
-        let at = self.source(i);
+        let (l, d) = (&self.layers[i], self.drawn());
+        let [x, y, w, h] = l.rect();
         super::cloth_layer::Host {
-            rect: [at.x, at.y, at.w, at.h],
-            atlas_rect: self.layers[i].atlas_rect(self.atlas.height, self.atlas_read_height),
-            atlas_pixels: at.atlas,
-            atlas: self.atlas.pixels,
-            aw: self.atlas.width,
-            ah: self.atlas.height,
+            rect: [x, y, w, h],
+            atlas_rect: l.atlas_rect(d.height, self.atlas_read_height),
+            atlas_pixels: l.atlas_pixels(d.width, d.height, self.atlas_read_height),
+            atlas: d.pixels,
+            aw: d.width,
+            ah: d.height,
             rest: self.rest[i],
             indices: &self.indices[i],
         }
@@ -70,14 +111,9 @@ impl Figure<'_> {
         [(g.x - o.x) / o.w, (g.y - o.y) / o.h, g.w / o.w, g.h / o.h]
     }
 
-    /// Where layer `i`'s pixels are in the atlas, in its pixels.
-    fn region(&self, i: usize) -> [f64; 4] {
-        self.layers[i].atlas_pixels(self.atlas.width, self.atlas.height, self.atlas_read_height)
-    }
-
     /// `readLayerPixels`: the layer's own pixels from the atlas, straight.
     pub(crate) fn pixels(&self, i: usize) -> Option<(Vec<u8>, usize, usize)> {
-        let a = self.region(i);
+        let a = self.source(i).atlas;
         let (aw, ah) = (self.atlas.width, self.atlas.height);
         let x0 = a[0].round() as usize;
         let y0 = a[1].round() as usize;

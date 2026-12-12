@@ -73,7 +73,7 @@ pub(crate) fn cuts_out(part: &Part, canvas: [f64; 2]) -> bool {
 pub(crate) fn split(playback: &mut Playback, width: usize, height: usize, rgba: &mut Vec<u8>) -> usize {
     let canvas = [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64];
     let read = |layer: &Layer| crop(layer, width, height, rgba);
-    let cuts = cut(&playback.layers, playback.part_profile.as_ref().map_or(&[][..], |p| &p.parts), canvas, read);
+    let cuts = cut(&playback.layers, playback.part_profile.as_ref().map_or(&[][..], |p| &p.parts), canvas, height, read);
     if cuts.is_empty() {
         return height;
     }
@@ -165,7 +165,7 @@ struct Piece {
 
 /// `splitHangingParts`: the hanging pieces of an inventory, cut out of the layers they share. A host
 /// cut twice keeps both cuts: each later piece reads it with the earlier ones out.
-fn cut(layers: &[Layer], parts: &[Part], canvas: [f64; 2], read: impl Fn(&Layer) -> Option<Art>) -> Vec<Piece> {
+fn cut(layers: &[Layer], parts: &[Part], canvas: [f64; 2], height: usize, read: impl Fn(&Layer) -> Option<Art>) -> Vec<Piece> {
     let mut cuts: Vec<Piece> = Vec::new();
     let mut host_pixels: HashMap<usize, Art> = HashMap::new();
     for (index, part) in parts.iter().enumerate().filter(|(_, p)| cuts_out(p, canvas)) {
@@ -193,6 +193,11 @@ fn cut(layers: &[Layer], parts: &[Part], canvas: [f64; 2], read: impl Fn(&Layer)
         source.y = (hy + y0 / sy) as f32;
         source.w = (pw / sx) as f32;
         source.h = (ph / sy) as f32;
+        // Where it was drawn in its host, in shares of the atlas as the package gives it (`atlas`, in doubles): what the
+        // web reads it from as it reads its image (a modelled arm's pictures); drawn, it is laid on rows of its own.
+        let ha = host.atlas_rect(height, Some(height));
+        let (aw, ah) = (art.width as f64, art.height as f64);
+        source.exact_atlas = [ha[0] + x0 / aw * ha[2], ha[1] + y0 / ah * ha[3], pw / aw * ha[2], ph / ah * ha[3]];
         let anchor = attachment(&source, &found.piece, host, &found.host);
         source.cut = Some(Cut { from: host.name.clone(), anchor });
         host_pixels.insert(host_id, found.host.clone());
