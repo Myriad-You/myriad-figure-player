@@ -65,6 +65,8 @@ extension Arm3D {
         private var names: [String] = []
         private var rest: [[SIMD2<Float>]] = []
         private var indices: [[UInt32]] = []
+        /// The layers her modelled sides lift a cloth off, by id, side by side.
+        var clothHosts: [Int] { sides.flatMap { s in s.side.cloths.map { ids[$0.host] } } }
         /// Which of her layers (by place) wear a cloth's cut now, by the cloth's piece.
         private var worn: [Int: UInt64] = [:]
         /// Every picture her modelled sides are drawn with, their gesture layers' own too, as bound: what the renderer
