@@ -817,3 +817,26 @@ fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
     assert!(swung > SWING, "{swung}");
     eprintln!("worst {worst} px, swung {swung} px");
 }
+
+/// `step_pose` is `step`'s pose: a host drawing it with `positions` (rust/examples/render.rs) draws her where a host
+/// drawing `step`'s frame does, frame by frame, the driver set as it goes.
+#[test]
+fn a_pose_stepped_for_the_renderer_is_the_frame_stepped_for_a_host() {
+    let (mut framed, mut posed) = (test_figure(), test_figure());
+    for core in [&mut framed, &mut posed] {
+        assert!(core.set("torsoTurn", 0.8) && core.set("bodyPitch", 0.6) && core.set("headYaw", 0.5));
+    }
+    for i in 0..30 {
+        if i == 15 {
+            for core in [&mut framed, &mut posed] {
+                core.set("torsoTurn", -0.4);
+            }
+        }
+        let frame = framed.step(1.0 / 60.0);
+        let pose = posed.step_pose(1.0 / 60.0);
+        let placed: Vec<[f32; 2]> = posed.positions().iter().map(|&p| body_point(&pose, p)).collect();
+        assert_eq!(placed, frame.positions, "frame {i}");
+    }
+    // Followed there at its rates, not set at once.
+    assert!(posed.current("torsoTurn").unwrap() > -0.4);
+}

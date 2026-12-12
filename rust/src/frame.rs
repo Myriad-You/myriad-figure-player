@@ -483,6 +483,8 @@ pub struct FigureCore {
     inertia: Inertia,
     /// Her body's small answer to a hand she raises, of those it draws (`gestureCarry`).
     carry: crate::gesture_carry::GestureCarry,
+    /// Her modelled arms are drawn too (`answer_modelled_arms`): her body answers them as well.
+    answers_modelled: bool,
 }
 
 /// The driver's switches the stage reads (`docs/driver.json`), each at its rest (on) until set.
@@ -610,6 +612,7 @@ impl FigureCore {
             switches: Switches { breathing: true, torso_breath: true, hair_wind: true, talking: true, singing: false, physics: true },
             inertia: Inertia::default(),
             carry: Default::default(),
+            answers_modelled: false,
         })
     }
 
@@ -680,6 +683,13 @@ impl FigureCore {
     /// set is composed (`compose`), her driver follows it at its rates (`respond`), and her head and body follow that
     /// with their weight (`Inertia`).
     pub fn step(&mut self, dt: f64) -> Frame {
+        let pose = self.step_pose(dt);
+        self.frame_of(&pose)
+    }
+
+    /// `step`'s pose, for a host that draws it with this crate's `Renderer` (with `positions`), not its frame. (A
+    /// painted mouth's block is told anew only by the frames `step` gives: this leaves that as it was.)
+    pub fn step_pose(&mut self, dt: f64) -> Pose {
         let elapsed = if dt.is_finite() { dt.max(0.001) } else { 0.001 };
         let catchup = elapsed.min(0.25);
         let substeps = ((catchup / SUBSTEP).ceil() as usize).max(1);
@@ -697,9 +707,11 @@ impl FigureCore {
             carried[Key::eyeOpenR] = carried[Key::eyeOpenR].min(self.blink[1]);
             self.inertia.step(&mut carried, h, self.stage.leans());
             // Her body's small answer to a raised hand, on top of all the pose's own (`gestureCarry`): to her drawn
-            // gesture arms', which the frame draws; not to her modelled arms', which it does not (`gesture-arms`).
+            // gesture arms', which the frame draws; to her modelled arms', which it does not (`gesture-arms`), only
+            // for a host that draws them (`answer_modelled_arms`).
             // (`carried` is made afresh each substep, so nothing of it need be released.)
-            self.carry.step(&mut carried, h, self.stage.raised_drawn());
+            let raised = if self.answers_modelled { self.stage.raised() } else { self.stage.raised_drawn() };
+            self.carry.step(&mut carried, h, raised);
             let mut frame = StageFrame::new(self.t, h, &carried);
             // Her posture follows her driver before its weight; her closed eyes, what it is going to.
             frame.followed = &self.current;
@@ -710,8 +722,30 @@ impl FigureCore {
             frame.physics = self.switches.physics;
             pose = Some(self.stage.step(&self.rig.playback, &self.mesh, &frame));
         }
-        let pose = pose.expect("a substep at least");
-        self.frame_of(&pose)
+        pose.expect("a substep at least")
+    }
+
+    /// For a host that draws her modelled arms as well as her frame (this crate's `Renderer`, with `step_pose`): her
+    /// body answers a hand raised on them too, as the TypeScript player's does (`gestureCarry` of every side's raised
+    /// gesture, `Anime25DArmVariants.raised`). Off at first (`gesture-arms`).
+    pub fn answer_modelled_arms(&mut self, on: bool) {
+        self.answers_modelled = on;
+    }
+
+    /// Her rig, as read.
+    pub fn rig(&self) -> &Rig {
+        &self.rig
+    }
+
+    /// Her mesh, as built.
+    pub fn mesh(&self) -> &Mesh {
+        &self.mesh
+    }
+
+    /// Her vertices as the last step left them, before her body's give (`Stage::positions`): what `Renderer::draw`
+    /// draws a pose of `step_pose` with.
+    pub fn positions(&self) -> &[[f32; 2]] {
+        self.stage.positions()
     }
 
     /// The frame of a pose this figure's stage made, with its positions as they stand.

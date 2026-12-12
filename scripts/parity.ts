@@ -14,9 +14,10 @@
 // reported as not drawn.
 //
 // This player is asked for the driver through FigurePlayer's own driving (set(), eased toward over `seconds`, kept within
-// her motion envelope, her head following her torso's turn); the native ones through their stages with the driver's
-// values as given, raw, without the envelope or the head following. Part of a difference in a pose can so come from
-// how the driving gets there, not the drawing.
+// her motion envelope, her head following her torso's turn); the Rust one through FigureCore's (the same driving), and
+// the Swift one through its stage with the driver's values as given, raw, without the envelope or the head following.
+// Part of a difference in a pose between Swift and either of the others can so come from how the driving gets there,
+// not the drawing.
 //
 // Each two frames are compared premultiplied, channel by channel, in 1/255 units: the largest and mean difference of
 // each channel, how many pixels differ by more than 1/255, and where: on her outline (within 2 px of where coverage
