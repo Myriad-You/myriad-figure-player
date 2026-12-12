@@ -549,7 +549,9 @@ fn standing_a_leg_on_the_torsos_cylinder_turns_with_her_torso_not_behind_with_he
     stand(&mut playback, 150.0, 140.0);
     let mesh = Mesh::build(&playback).unwrap();
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
-    // Directed round at once with her physics on: her hips are left behind her chest.
+    // Standing a frame, then directed round at once with her physics on: her hips are left behind her chest. (On
+    // her first frame she would have nothing to come after: `FigureBody.step` asks the turn before `stepParts`.)
+    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
     body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { turn: 1.0, ..Default::default() }, true);
     let turn = *body.turn().unwrap();
     let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
@@ -567,6 +569,41 @@ fn standing_a_leg_on_the_torsos_cylinder_turns_with_her_torso_not_behind_with_he
     }
     // (Where her hips are behind, which a lagged turn would have shown.)
     assert!(behind > 1.0, "{behind}");
+}
+
+#[test]
+fn standing_her_hips_chest_arms_and_knees_come_after_a_lean_and_a_turn_from_the_frame_they_are_asked() {
+    // `updateSprings`: `prepareHeadFrame` (or `stepArms`'s, without her physics) runs `FigureBody.step`, which asks
+    // the lean and the turn, before `stepParts` lets her parts come after them (`turn.follow`, `pitch.follow`), the
+    // knees giving under a turn as far as `turnShown`, just set from the torso's blend, has it show. Asked only as she
+    // is drawn, they would come after the ask a frame late, nothing of her moving the frame it is asked.
+    use crate::figure::{Body, Lean};
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let mut leg = layer("legwear-L", "legwear", Some("L"), None, [110.0, 180.0, 35.0, 210.0]);
+    leg["group"] = json!("body");
+    let mut playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]), leg], json!({"anchors": anchors}))).unwrap();
+    stand(&mut playback, 150.0, 140.0);
+    let mesh = Mesh::build(&playback).unwrap();
+    let asked = |lean: Lean| {
+        let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+        // Standing still a moment with her physics on, her torso's turn not shown yet.
+        for _ in 0..3 {
+            body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+        }
+        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, lean, true);
+        body
+    };
+    let turned = asked(Lean { pitch: 1.0, blend: 1.0, turn: 1.0, ..Default::default() });
+    // Her hips have started round after her chest: less than the whole turn behind it.
+    let behind = turned.turn().unwrap().leg_lag();
+    assert!(behind > -crate::torso::HEAD_YAW_SHARE + 1e-6, "{behind}");
+    // Her trunk, chest and arms have started toward the lean, and her knees to give.
+    let [hips, chest, arms, dip] = turned.pitch().unwrap().taken();
+    assert!(hips > 0.0 && chest > 0.0 && arms > 0.0 && dip > 0.0, "{hips} {chest} {arms} {dip}");
+    // Under the turn, shown at once, her knees give more than under the lean alone.
+    let [.., alone] = asked(Lean { pitch: 1.0, blend: 1.0, ..Default::default() }).pitch().unwrap().taken();
+    assert!(dip > alone + 1e-9, "{dip} {alone}");
 }
 
 #[test]

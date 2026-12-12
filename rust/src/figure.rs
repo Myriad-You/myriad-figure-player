@@ -1016,8 +1016,10 @@ impl Body {
     /// swings as it was and her bones then carry, and `lift` lifts it with her chest; without it,
     /// from her chest alone.
     ///
-    /// Then she leans toward you or away and turns as `lean` says (`FigureBody.step`), her hips,
-    /// chest and arms having come after the last lean and turn with her physics (`stepParts`).
+    /// She leans toward you or away and turns as `lean` says (`FigureBody.step`) first on her bones
+    /// as her last stance left them, before anything of her physics steps (`prepareHeadFrame` in
+    /// `updateSprings`, or `stepArms`'s without her physics), so that her hips, chest and arms come
+    /// after this lean and turn (`stepParts`), not the last; then again on her bones as drawn.
     ///
     /// Without her `physics` (the driver's) nothing of it gives: each part is where it is asked
     /// at once, her skirt on her hips, her knees as her weight sets them (`settle`).
@@ -1025,6 +1027,7 @@ impl Body {
         let body_reach = body * self.reach;
         let pose = self.posed(body_reach);
         let substep = (dt.is_finite() && dt > 0.0).then_some(dt.min(0.05));
+        self.lean_on(&lean, &pose.chest);
         let (rest, skins) = (&self.rest, &self.skins);
         // Each joint swung as its arm was the frame before, then carried.
         let swung: Vec<_> = self.arms.joints().filter_map(|(layer, vertex, _)| joint(layer, vertex).map(|(p, r)| (layer, self.arms.swing(layer, vertex, p, r), r))).collect();
@@ -1077,21 +1080,28 @@ impl Body {
         self.stance.skirt_swing = self.skirt.value - hips;
         self.stance.skirt_lift = down - self.fall.value;
         self.stance.bend = self.knees.map(|k| k.value.max(0.0));
+        self.pose = self.posed(body_reach);
+        let chest = self.pose.chest;
+        self.lean_on(&lean, &chest);
+        if let Some(legs) = &mut self.legs {
+            legs.step(self.stance.bend);
+        }
+    }
+
+    /// Leans her toward you or away and turns her as `lean` says, her head riding `chest` (the turn
+    /// and lean of `FigureBody.step`, her bones posed apart).
+    fn lean_on(&mut self, lean: &Lean, chest: &Bone) {
         self.turn_shown = if lean.blend.is_finite() { lean.blend.clamp(0.0, 1.0) } else { 0.0 };
         // (As asked, not as shown yet: coming in on a held turn she has nothing to come after.)
         if let Some(turn) = &mut self.turn {
             turn.step(if lean.turn.is_finite() { lean.turn.clamp(-1.0, 1.0) } else { 0.0 } * crate::torso::HEAD_YAW_SHARE);
         }
-        self.pose = self.posed(body_reach);
         if let Some(pitch) = &mut self.pitch {
             let yaw = if lean.yaw.abs() > 1e-7 { lean.yaw.sin() * lean.blend } else { 0.0 };
             let directed = lean.pitch.clamp(-1.0, 1.0);
             let angle = pitch::angle(directed, lean.recruited);
             // (What her nod recruits has its own spring: her trunk takes that as it is.)
-            pitch.step(angle, yaw, (1.0 - yaw * yaw).max(0.0).sqrt(), &self.pose.chest, angle - pitch::angle(directed, 0.0));
-        }
-        if let Some(legs) = &mut self.legs {
-            legs.step(self.stance.bend);
+            pitch.step(angle, yaw, (1.0 - yaw * yaw).max(0.0).sqrt(), chest, angle - pitch::angle(directed, 0.0));
         }
     }
 
@@ -1252,6 +1262,11 @@ impl Body {
                 *p = [q[0] as f32, q[1] as f32];
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pitch(&self) -> Option<&Pitch> {
+        self.pitch.as_ref()
     }
 
     #[cfg(test)]

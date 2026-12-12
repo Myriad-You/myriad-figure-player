@@ -305,6 +305,13 @@ impl Pitch {
         self.angle != 0.0 || self.hip_at != 0.0 || self.chest_at != 0.0 || self.arms_at != 0.0 || self.dip != 0.0
     }
 
+    /// Where her hips, chest and arms have got to in the lean she is posed for, and how far her
+    /// knees give.
+    #[cfg(test)]
+    pub(crate) fn taken(&self) -> [f64; 4] {
+        [self.hip_at, self.chest_at, self.arms_at, self.dip]
+    }
+
     /// `thrown`: a lean taken in turn is under way or held: what hangs free on her is thrown by it.
     pub(crate) fn thrown(&self) -> bool {
         self.asked != 0.0 || self.hip_lean.value != 0.0 || self.chest_lean.value != 0.0 || self.arm_lean.value != 0.0 || self.give.value != 0.0
