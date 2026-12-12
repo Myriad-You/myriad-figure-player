@@ -163,7 +163,8 @@ pub struct Layer {
     /// `y`, `w` and `h`.
     #[serde(skip)]
     pub(crate) exact: [f64; 4],
-    /// Where in the atlas likewise, before it was kept in `atlas`: shares of the atlas as the package gives it.
+    /// Where in the atlas likewise, before it was kept in `atlas`: shares of the atlas as the package gives it. A piece
+    /// cut out at load (`split`): where it was drawn in its host.
     #[serde(skip)]
     pub(crate) exact_atlas: [f64; 4],
     /// One of a pair split out of a head accessory drawn either side (`splitPairedHeadAccessory`):
@@ -434,6 +435,10 @@ pub struct Playback {
     /// How high her atlas is as the package gives it, before rows were laid below it; read with it.
     #[serde(skip)]
     pub(crate) atlas_read_height: Option<usize>,
+    /// Her atlas as the package gives it, nothing patched into it or laid below it, for her modelled arms to be taken
+    /// from (`Arm3DSide.bindSteps` reads the image); kept only if she has one.
+    #[serde(skip)]
+    pub(crate) atlas_as_read: Option<AtlasAsRead>,
     /// Each row of her neck's drawing, where it is opaque across the canvas; read at load.
     #[serde(skip)]
     pub neck_spans: Vec<Option<(f64, f64)>>,
@@ -620,6 +625,11 @@ impl Playback {
     /// Whether her figure floats, its legs hanging, rather than standing (`figureStance`).
     pub(crate) fn floats(&self) -> bool {
         self.figure_stance.as_ref().and_then(|s| s.as_str()) == Some("float")
+    }
+
+    /// Whether any of her gesture arms carries a model (`crate::arm3d`).
+    pub(crate) fn modelled_arms(&self) -> bool {
+        self.layers.iter().any(|l| l.role == "arm-variant" && l.arm_variant.as_ref().is_some_and(|v| v.model.is_some()))
     }
 
     /// The bridges between each pair of drawn mouths, `[width, height, neutral, x, y]` by their
@@ -1195,6 +1205,21 @@ pub(crate) fn crops(playback: &Playback, width: usize, height: usize, rgba: &[u8
         .collect()
 }
 
+/// An atlas as the package gives it: premultiplied as `Atlas` keeps its level 0, `width` × `height`.
+#[derive(Clone, PartialEq)]
+pub(crate) struct AtlasAsRead {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) pixels: std::sync::Arc<Vec<u8>>,
+}
+
+/// (Its size, not its pixels.)
+impl fmt::Debug for AtlasAsRead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "AtlasAsRead({} × {})", self.width, self.height)
+    }
+}
+
 /// A rig ready to play: what to draw and the atlas to draw it from.
 #[derive(Debug, Clone)]
 pub struct Rig {
@@ -1213,6 +1238,12 @@ impl Rig {
         let mut playback = Playback::read(manifest)?;
         let (width, height, mut rgba) = Atlas::straight(atlas_png)?;
         playback.atlas_read_height = Some(height as usize);
+        // Her modelled arms are taken from the atlas as it came, as the web reads its image: a copy kept of it.
+        playback.atlas_as_read = playback.modelled_arms().then(|| {
+            let mut pixels = rgba.clone();
+            premultiply(&mut pixels);
+            AtlasAsRead { width: width as usize, height: height as usize, pixels: std::sync::Arc::new(pixels) }
+        });
         // A front collar's contact is read from the atlas as it came (`RigSceneGeometry`).
         let contacts: Vec<(String, crate::collar::Contact)> = playback
             .layers

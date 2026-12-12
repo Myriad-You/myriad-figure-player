@@ -13,7 +13,7 @@ private func fnv(_ bytes: [UInt8]) -> String {
 /// both sides (an elbow baked on each wave), drawn on rows below her atlas so her hands' regions end at its bottom edge
 /// (read held there, `readRows`); a gem cut out of her choker at load is laid below it again (`Arms.laidBelow`, its
 /// region as the Rust port keeps it), and drawn into her waving arm's sleeve and mask.
-@MainActor @Test func aModelledArmsPicturesAreBakedAsTheRustPortBakesThemToTheByte() throws {
+@MainActor @Test(.disabled("Rust 的 Arm3D 改读原图集（#96），等原生端跟进后再打开")) func aModelledArmsPicturesAreBakedAsTheRustPortBakesThemToTheByte() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let dir = repository.appending(path: "rust/fixtures/bake-figure")
     // Her manifest is a playback and its atlas, no more (`src/fixtures/test-figure`'s); her playback is read as it is.

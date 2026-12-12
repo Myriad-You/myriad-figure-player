@@ -746,6 +746,7 @@ fn a_modelled_arms_pictures_are_read_from_where_the_web_reads_them() {
         rest: vec![&[][..]; n],
         indices: vec![Vec::new(); n],
         atlas: super::prepare::AtlasPixels { pixels: &atlas, width, height },
+        drawn: None,
         atlas_read_height: Some(read),
         canvas: [300.0, 360.0],
         ordinary: Vec::new(),
@@ -984,4 +985,102 @@ fn a_modelled_arms_pictures_are_baked_as_they_were() {
     }
     let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(&baked, kept["pictures"].as_array().unwrap());
+}
+
+/// `fixtures/bake-figure/` as her arms are bound from it (no meshes), with its atlas as the package gives it,
+/// premultiplied as `Atlas` keeps it, and how wide and high that is.
+fn with_bake_figure(check: impl FnOnce(&super::side::Figure, &crate::package::Rig, &[u8], usize, usize)) {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let png = std::fs::read(format!("{dir}atlas.png")).unwrap();
+    let rig = crate::package::Rig::read(&std::fs::read(format!("{dir}manifest.json")).unwrap(), &png).unwrap();
+    let (width, height, mut came) = crate::package::Atlas::straight(&png).unwrap();
+    crate::package::premultiply(&mut came);
+    let n = rig.playback.layers.len();
+    let figure = super::side::Figure::of(&rig.playback, &rig.atlas, vec![&[][..]; n], vec![Vec::new(); n]);
+    check(&figure, &rig, &came, width as usize, height as usize);
+}
+
+/// `[x, y, w, h]` of premultiplied `atlas` (`width` wide), straight, as `readLayerPixels` reads a canvas.
+fn read_straight(atlas: &[u8], width: usize, [x0, y0, w, h]: [usize; 4]) -> Vec<u8> {
+    (y0..y0 + h)
+        .flat_map(|y| (x0..x0 + w).map(move |x| (y * width + x) * 4))
+        .flat_map(|i| {
+            let (p, a) = (&atlas[i..i + 4], atlas[i + 3] as u32);
+            let c = |v: u8| (v as u32 * 255 + a / 2).checked_div(a).map_or(0, |v| v.min(255) as u8);
+            [c(p[0]), c(p[1]), c(p[2]), p[3]]
+        })
+        .collect()
+}
+
+fn rounded(a: [f64; 4]) -> [usize; 4] {
+    a.map(|v| v.round() as usize)
+}
+
+#[test]
+fn a_modelled_arm_is_taken_from_the_atlas_as_it_came_not_as_patched() {
+    // Her face is filled with plain skin under her hair at load (`skin::fill`): the web's arm reads its image, without it.
+    with_bake_figure(|figure, rig, came, width, _| {
+        let face = rig.playback.layers.iter().position(|l| l.role == "face").unwrap();
+        let at = figure.source(face);
+        let region = rounded(at.atlas);
+        let patched = &rig.atlas.levels[0];
+        let filled = read_straight(patched, width, region);
+        assert_ne!(read_straight(came, width, region), filled, "the face was patched at load");
+        // `readLayerPixels`, and `composeArm3DPicture`, of the atlas as it came.
+        let (pixels, w, h) = figure.pixels(face).unwrap();
+        assert_eq!(([w, h], &pixels), ([region[2], region[3]], &read_straight(came, width, region)));
+        let rect = super::prepare::Rect { x: at.x, y: at.y, w: at.w, h: at.h };
+        let of = |pixels: &[u8], height: usize| super::prepare::compose(&super::prepare::AtlasPixels { pixels, width, height }, &[at], rect, None, 0.0).pixels;
+        let picture = figure.compose(&[face], rect, None, 0.0).pixels;
+        assert!(picture == of(came, figure.atlas.height), "composed from the atlas as it came");
+        assert!(picture != of(patched, rig.atlas.height as usize), "not as patched");
+    });
+}
+
+#[test]
+fn a_cut_piece_is_read_where_it_was_drawn_in_its_host() {
+    // The gem hangs from her choker, drawn into it at choker pixels (34, 1) on, 13 × 29 (its box), and is laid on rows of
+    // its own below the atlas at load (`split`): the web reads it from its image where it was drawn (`source.atlas`).
+    with_bake_figure(|figure, rig, came, width, height| {
+        let layers = &rig.playback.layers;
+        let gem = layers.iter().position(|l| crate::split::cut_index(&l.name).is_some()).unwrap();
+        let host = layers.iter().position(|l| l.name == "neckwear").unwrap();
+        let at = figure.source(gem).atlas;
+        let choker = rounded(figure.source(host).atlas);
+        assert_eq!(choker, [120, 512, 80, 40]);
+        assert_eq!(rounded(at), [154, 513, 13, 29]);
+        assert!(at[1] + at[3] <= height as f64 && figure.source(gem).atlas_rows == height);
+        let (pixels, w, h) = figure.pixels(gem).unwrap();
+        assert_eq!(([w, h], &pixels), ([13, 29], &read_straight(came, width, [154, 513, 13, 29])));
+        // With what else of the choker its box holds (its band, its string), which the piece laid below has not.
+        let laid = rounded(layers[gem].atlas_pixels(width, rig.atlas.height as usize, rig.playback.atlas_read_height));
+        assert!(laid[1] >= height, "{laid:?}");
+        assert_ne!(pixels, read_straight(&rig.atlas.levels[0], width, laid));
+        let band = |p: &[u8]| p[..13 * 4].chunks(4).all(|p| p == [30, 30, 40, 255]);
+        assert!(band(&pixels) && !band(&read_straight(&rig.atlas.levels[0], width, laid)));
+    });
+}
+
+#[test]
+fn a_cloth_is_cut_from_the_atlas_as_drawn() {
+    // `Arm3DClothLayer.bind` reads the atlas texture, patched (the gem's hole in her choker filled).
+    with_bake_figure(|figure, rig, came, width, _| {
+        let host = rig.playback.layers.iter().position(|l| l.name == "neckwear").unwrap();
+        let cloth = figure.host(host);
+        let [x, y, w, h] = cloth.crop();
+        assert_eq!((cloth.aw, cloth.ah), (rig.atlas.width as usize, rig.atlas.height as usize));
+        let read = |atlas: &[u8]| (y..y + h).flat_map(|r| atlas[(r * width + x) * 4..(r * width + x + w) * 4].to_vec()).collect::<Vec<u8>>();
+        assert!(read(cloth.atlas) == read(&rig.atlas.levels[0]), "as drawn");
+        assert!(read(cloth.atlas) != read(came), "not as it came");
+    });
+}
+
+/// Her atlas as it came is kept only until her arms are bound from it.
+#[test]
+fn the_atlas_as_it_came_is_let_go_once_her_arms_are_bound() {
+    let (manifest, atlas) = bake_figure();
+    let rig = crate::package::Rig::read(&manifest, &atlas).unwrap();
+    assert!(rig.playback.atlas_as_read.is_some(), "kept for her modelled arms");
+    let (kept, modelled) = crate::frame::FigureCore::read(&manifest, &atlas).unwrap().atlas_as_read_kept();
+    assert_eq!((kept, modelled), (false, [true, true]));
 }
