@@ -77,9 +77,11 @@ import UniformTypeIdentifiers
         response.step(current: &current, authored: asked, target: working, elapsed: dt)
         rebound.step(elapsed: dt, eyeOpen: max(current.eyeOpenL, current.eyeOpenR), eyeWide: current.eyeWide, eyeX: current.eyeX, eyeY: current.eyeY,
                      suppressed: RigIrisRebound.stickerHasEyes(current: current, working: working))
-        // Then her posture, following `current` before her weight; her head and body carried with it (`poseInertia`; her
-        // lean not yet, which this port does not draw), and her body's answer to the arms raised last frame
-        // (`gestureCarry`, in `posture.step`), on a copy, so `current` goes on as composed (the web's `release`).
+        // Then her posture, following `current` before her weight; her head and body carried with it (`poseInertia`), and
+        // her body's answer to the arms raised last frame (`gestureCarry`, in `posture.step`), on a copy, so `current` goes
+        // on as composed (the web's `release`). Her lean is not carried yet (`leans`): this port does not lean a standing
+        // figure as the web does (`figurePitch`), only nudges her as a bust (`RigBodyLift`), which the web does not do to
+        // a standing figure; both until her lean is wired in.
         var carried = current
         inertia.step(&carried, elapsed: dt, leans: false)
         let input = posture.step(carried, followed: current, scene: scene, time: time, elapsed: dt)

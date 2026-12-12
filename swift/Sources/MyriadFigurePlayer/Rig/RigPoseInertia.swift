@@ -16,9 +16,10 @@ public struct RigPoseInertia: Sendable {
     /// MAX_STEP: the longest integration step; a step is split in equal pieces no longer, so every frame rate moves
     /// alike.
     static let longestStep = 1.0 / 240
-    /// step: replaces the carried channels of `pose` with where the body has got to after `dt` seconds. `leans`: a
-    /// standing figure, whose lean toward the viewer is carried (`figurePitch`); not, her `bodyPitch` stays as composed,
-    /// and a lean carried before is let go (as the web's player, kept across packages, lets a figure's go on a bust).
+    /// step: replaces the carried channels of `pose` with where the body has got to after `dt` seconds. `leans`: whether
+    /// she is a standing figure, whose lean toward the viewer is carried (`figurePitch`). When she is not, her `bodyPitch`
+    /// stays as composed, and a lean carried before is let go (as the web's player, kept across packages, lets a figure's
+    /// go on a bust).
     ///
     /// The pose given is the composed one each step, not one carried before: a host keeps its composition apart from
     /// what this gives (poseInertia.ts `release`), or its spring starts over from a lagging point every step.
