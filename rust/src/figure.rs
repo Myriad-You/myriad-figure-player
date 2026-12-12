@@ -1185,9 +1185,7 @@ impl Body {
     /// `standOnLimb`: a piece drawn on her lower leg or shoe (laces, a buckle) and held rigid
     /// there stands with that limb's own bones instead, point by point, turning as the limb's
     /// column does under it: carried by its anchor as well, it went twice as far as what it is
-    /// drawn on. `rest`: its vertices at rest. Whether it now does. (Not yet reached from a
-    /// package: `attach::bind_all` holds no piece that stands, where TS holds every one and lets
-    /// it stand here.)
+    /// drawn on. `rest`: its vertices at rest. Whether it now does.
     pub(crate) fn ride(&mut self, rider: usize, host: usize, layers: &[Layer], limbs: &[(usize, crate::columns::Limb)], rest: &[[f32; 2]]) -> bool {
         // Only what stands (`!own.standing`: `bindStanding`); a piece higher on her, on her sleeve
         // or thigh, rides its anchor still. (Every layer of hers has a skin: `own.figureSkin`.)

@@ -2566,7 +2566,23 @@ fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
     ];
     let mut playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
     playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
+    // Held rigid where it lies as anything else is, standing or not (`bindLayerAttachments`), and so given to the
+    // stage to stand with its limb (`standOnLimb`).
+    let held = crate::attach::bind_all(&playback, 64, 64, &[255u8; 4].repeat(64 * 64), &std::collections::HashMap::new());
+    let host = |layer: usize| {
+        held.iter().find(|(l, _)| *l == layer).and_then(|(_, h)| match h {
+            crate::attach::Held::Rigid(hold) => Some(hold.host),
+            crate::attach::Held::Bridge { .. } => None,
+        })
+    };
+    assert_eq!(host(4), Some(2), "laces held by her shoe");
+    assert!(host(5).is_some(), "a bow held on her thigh");
+    playback.attachments = held;
     let mesh = Mesh::build(&playback).unwrap();
+    // Her stage stands the laces with her shoe, and the bow still rides its anchor.
+    let stage = crate::stage::Stage::new(&playback, &mesh, None);
+    assert!(!stage.rides_anchor(4), "laces stand with her shoe");
+    assert!(stage.rides_anchor(5), "a bow rides its anchor");
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
     let mut ride = |rider: usize, host: usize| body.ride(rider, host, &playback.layers, &playback.limbs, &mesh.rest[mesh.ranges[rider].clone().unwrap()]);
     assert!(!ride(5, 1), "a bow on her thigh");
