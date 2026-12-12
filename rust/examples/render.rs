@@ -1,15 +1,16 @@
 //! Draws a package off screen to a PNG, for setting a frame beside the TypeScript player's:
 //! `cargo run --release --example render -- <package dir> '<driver JSON>' <seconds> <width> <height> <out.png>`.
 //! The package directory holds `manifest.json` and `atlas.png`; the driver is the TypeScript driver's fields
-//! (`docs/driver.json` names them), the rest at rest. She is held still (not idle, not breathing at all) and stepped at
-//! 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA. Her body answers a hand
-//! she raises (`GestureCarry`), as the TypeScript player's does, on top of the driver.
+//! (`docs/driver.json` names them), the rest at rest, set as a host sets them (`FigureCore::set`): her driver follows
+//! them at its rates, her head rides her body and her head and body move with their weight, as the TypeScript player's
+//! do. She is held still (not idle, not breathing at all; `PHYSICS=0` holds her soft parts too) and stepped at 60
+//! frames a second for `seconds` (`FigureCore::step_pose`), then drawn; the PNG is straight (not premultiplied) RGBA.
 //! A seventh argument lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives
 //! her the light atlas made from her package's atlas (`light::atlas_of`). With `LIGHT_OVER` naming a
 //! PNG another player drew (straight RGBA, `width` × `height`), only her light is drawn, over that frame.
 //! With `GLINTS` set, the highlights found on her jewellery and each frame's glints are written to stderr.
 
-use myriad_figure_player::{ATLAS_FORMAT, Driver, GestureCarry, Key, Mesh, Renderer, Rig, Stage, StageFrame};
+use myriad_figure_player::{ATLAS_FORMAT, FigureCore, Renderer};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -19,52 +20,40 @@ fn main() {
         std::process::exit(2);
     };
     let dir = std::path::Path::new(dir);
-    let rig = Rig::read(&std::fs::read(dir.join("manifest.json")).unwrap(), &std::fs::read(dir.join("atlas.png")).unwrap()).unwrap();
-    let mesh = Mesh::build(&rig.playback).unwrap();
-    let mut stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+    // Stepped as a host steps her (`FigureCore`): the driver followed at its rates, her head and body with their
+    // weight, as the TypeScript player's are.
+    let mut core = FigureCore::read(&std::fs::read(dir.join("manifest.json")).unwrap(), &std::fs::read(dir.join("atlas.png")).unwrap()).unwrap();
+    for switch in ["breathing", "torsoBreath", "hairWind", "talking"] {
+        core.set_switch(switch, false);
+    }
+    core.set_switch("physics", std::env::var("PHYSICS").map_or(true, |v| v != "0"));
     let glints = std::env::var_os("GLINTS").is_some();
     if glints {
-        for (layer, spots) in &rig.playback.glints {
-            eprintln!("spots {} {spots:?}", rig.playback.layers[*layer].name);
+        for (layer, spots) in &core.rig().playback.glints {
+            eprintln!("spots {} {spots:?}", core.rig().playback.layers[*layer].name);
         }
     }
-
-    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
-    let mut d = Driver::default();
     for (name, value) in serde_json::from_str::<serde_json::Value>(driver).unwrap().as_object().unwrap() {
-        let field = manifest["numbers"].as_array().unwrap().iter().find(|f| f["name"] == *name).unwrap_or_else(|| panic!("{name}"));
-        let key = field.get("poseV1Key").and_then(|k| k.as_str()).unwrap_or(name);
-        let key = *Key::ALL.iter().find(|k| format!("{k:?}") == key).unwrap_or_else(|| panic!("{key}"));
-        d[key] = value.as_f64().unwrap() as f32;
+        assert!(core.set(name, value.as_f64().unwrap() as f32), "{name}");
     }
 
     let seconds: f64 = seconds.parse().unwrap();
     let frames = (seconds * 60.0).round().max(1.0) as usize;
     let mut pose = None;
-    let mut carry = GestureCarry::default();
     for i in 1..=frames {
-        let mut carried = d.clone();
-        carry.step(&mut carried, 1.0 / 60.0, stage.raised());
-        let mut frame = StageFrame::new(i as f64 / 60.0, 1.0 / 60.0, &carried);
-        // Followed (her torso, her posture) and aimed (her closed eyes) without it, as the TypeScript player's do.
-        frame.followed = &d;
-        frame.target = &d;
-        frame.idle = false;
-        frame.breathing = false;
-        frame.breath = false;
-        frame.physics = std::env::var("PHYSICS").map_or(true, |v| v != "0");
-        pose = Some(stage.step(&rig.playback, &mesh, &frame));
+        pose = Some(core.step_pose(1.0 / 60.0));
         for g in pose.iter().flat_map(|p| &p.glints).filter(|_| glints) {
-            eprintln!("glint {i} {} {:.4}", rig.playback.layers[g.layer].name, g.strength);
+            eprintln!("glint {i} {} {:.4}", core.rig().playback.layers[g.layer].name, g.strength);
         }
     }
     let pose = pose.unwrap();
+    let (rig, mesh) = (core.rig(), core.mesh());
 
     let (w, h): (u32, u32) = (width.parse().unwrap(), height.parse().unwrap());
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("a GPU");
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: Renderer::limits(&adapter), ..Default::default() })).unwrap();
-    let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &mesh).unwrap();
+    let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, rig, mesh).unwrap();
     // `BUST_FADE=1`: a bust's lower edge fades, as a host asks with `set_bust_fade`.
     renderer.set_bust_fade(std::env::var_os("BUST_FADE").is_some());
     if let Some(light) = light {
@@ -101,7 +90,7 @@ fn main() {
             .collect();
         renderer.light_over(&device, &queue, &target.create_view(&Default::default()), (w, h), &frame, pose.time);
     } else {
-        renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, stage.positions());
+        renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, core.positions());
     }
     let row = (w * 4).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });

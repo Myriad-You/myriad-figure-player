@@ -680,6 +680,12 @@ impl FigureCore {
     /// set is composed (`compose`), her driver follows it at its rates (`respond`), and her head and body follow that
     /// with their weight (`Inertia`).
     pub fn step(&mut self, dt: f64) -> Frame {
+        let pose = self.step_pose(dt);
+        self.frame_of(&pose)
+    }
+
+    /// `step`'s pose, for a host that draws it with this crate's `Renderer` (with `positions`), not its frame.
+    pub fn step_pose(&mut self, dt: f64) -> Pose {
         let elapsed = if dt.is_finite() { dt.max(0.001) } else { 0.001 };
         let catchup = elapsed.min(0.25);
         let substeps = ((catchup / SUBSTEP).ceil() as usize).max(1);
@@ -710,8 +716,23 @@ impl FigureCore {
             frame.physics = self.switches.physics;
             pose = Some(self.stage.step(&self.rig.playback, &self.mesh, &frame));
         }
-        let pose = pose.expect("a substep at least");
-        self.frame_of(&pose)
+        pose.expect("a substep at least")
+    }
+
+    /// Her rig, as read.
+    pub fn rig(&self) -> &Rig {
+        &self.rig
+    }
+
+    /// Her mesh, as built.
+    pub fn mesh(&self) -> &Mesh {
+        &self.mesh
+    }
+
+    /// Her vertices as the last step left them, before her body's give (`Stage::positions`): what `Renderer::draw`
+    /// draws a pose of `step_pose` with.
+    pub fn positions(&self) -> &[[f32; 2]] {
+        self.stage.positions()
     }
 
     /// The frame of a pose this figure's stage made, with its positions as they stand.
