@@ -9,10 +9,10 @@ import UniformTypeIdentifiers
 /// Draws a package off screen to a PNG, for setting a frame beside the TypeScript player's (as `rust/examples/render.rs`
 /// does): `MYRIAD_RENDER='<package dir>|<driver JSON>|<seconds>|<width>|<height>|<out.png>' swift test --filter
 /// rendersAPackageForComparison`. The package directory holds `manifest.json` and `atlas.png`; the driver is the
-/// TypeScript driver's fields, the rest at rest. She is held still (not idle, not breathing at all, not blinking, not talking) and stepped at
-/// 60 frames a second for `seconds`, then drawn; the PNG is straight (not premultiplied) RGBA. Without the variable it
-/// does nothing. She is stepped with `RigBodyPosture`, as a host steps her; `CARRY=0` leaves out her body's answer to a
-/// raised gesture arm. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
+/// TypeScript driver's fields, the rest at rest, set once. She is held still (not idle, not breathing at all, not
+/// blinking, not talking) and her driving follows the driver at 60 frames a second for `seconds`, as the web's player
+/// does, then she is drawn; the PNG is straight (not premultiplied) RGBA. Without the variable it does nothing. She is
+/// stepped with `RigBodyPosture`, as a host steps her; `CARRY=0` leaves out her body's answer to a raised gesture arm. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
 /// light atlas made from her package's atlas (`RigFigureLightAtlas.make`). Several frames go one to a line
 /// (`scripts/parity.ts` asks for all of a run's at once); one that cannot be drawn is recorded and the rest are drawn.
 @Test @MainActor func rendersAPackageForComparison() throws {
@@ -43,28 +43,50 @@ import UniformTypeIdentifiers
             try renderer.setLightAtlas(try RigFigureLightAtlas.make(manifest: Data(contentsOf: dir.appending(path: "manifest.json")), atlasPNG: Data(contentsOf: dir.appending(path: "atlas.png"))))
         }
     }
-    var driver = try driverFromTS(fields)
-    driver.idle = false; driver.blink = false; driver.breathing = false; driver.talk = false
+    // Her driver is set once, as the web's parity page sets its player (scripts/parity.page.ts: `STILL` with the case's
+    // fields over it): not idle, not breathing at all, not blinking, not talking; then her player's own driving follows
+    // it, a step each sixtieth of a second, as `rust/examples/render.rs` steps `FigureCore`.
+    var asked = try driverFromTS(fields)
+    asked.idle = false; asked.blink = false; asked.breathing = false; asked.talk = false
     // PHYSICS=0: her hanging parts held still, as a host asks with the driver's `physics` off.
-    driver.phys = ProcessInfo.processInfo.environment["PHYSICS"] != "0"
-    var rebound = RigIrisRebound()
-    // What a host steps beside her (`RigBodyPosture`, as stage.rs `step` and bodyFrames.ts stepPosture do), on the driver
-    // as given (as `rust/examples/render.rs` does): her head's shell, torso and posture, and her body's answer to a
-    // gesture arm she raised, modelled or drawn (`raisedGestures`); her modelled arms are drawn from her frame.
-    // CARRY=0: no answer to a raised arm, to tell her arm's part of a frame from her body's.
+    asked.phys = ProcessInfo.processInfo.environment["PHYSICS"] != "0"
+    // What she is drawn from, as the web's player has it (`shared.current`): at rest at first, then following `asked`.
+    var current = RigDriver()
+    current.copyAutomation(from: asked)
+    var response = RigDriverResponse(), inertia = RigPoseInertia(), rebound = RigIrisRebound()
+    var closedEyes = RigClosedEyePresentation(layers: scene.document.features)
+    let envelope = scene.profile
+    // Beside her scene, what a host steps (`RigBodyPosture`, as stage.rs `step` and bodyFrames.ts stepPosture do): her
+    // head's shell, torso and posture, and her body's answer to a gesture arm she raised, modelled or drawn
+    // (`raisedGestures`, as the web's `armVariants.raised()`; as render.rs, `answer_modelled_arms`, since her modelled
+    // arms are drawn here). CARRY=0: no answer to a raised arm, to tell her arm's part of a frame from her body's.
     var posture = RigBodyPosture()
     posture.answersGestures = ProcessInfo.processInfo.environment["CARRY"] != "0"
-    let frames = max(1, Int((seconds * 60).rounded()))
+    let frames = max(1, Int((seconds * 60).rounded())), dt = 1.0 / 60
     var frame: RigSceneMotion.Frame?
     for i in 1...frames {
-        let time = Double(i) / 60
-        let input = posture.step(driver, scene: scene, time: time, elapsed: 1.0 / 60), carried = input.driver
-        try scene.step(input, elapsed: 1.0 / 60)
-        // Her irises give with her lids and gaze unless a sticker face has her eyes, drawn as carried and aimed as given
-        // (as render.rs takes its `target`).
-        rebound.step(elapsed: 1.0 / 60, eyeOpen: max(carried.eyeOpenL, carried.eyeOpenR), eyeWide: carried.eyeWide, eyeX: carried.eyeX, eyeY: carried.eyeY,
-                      suppressed: RigIrisRebound.stickerHasEyes(current: carried, working: driver))
-        frame = try scene.present(physical: input, visible: .init(driver: carried, time: time, irisRebound: rebound, closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
+        let time = Double(i) * dt
+        // One substep a frame (stage.ts `tick`: a sixtieth is under the longest, 0.05 s), in `smoothDriver`'s order. Her
+        // driving (basicDriving.ts `step`): her head riding a turn of her torso, the envelope she can be drawn in
+        // (`working`), her closed eyes following it, then her pose following it at its rates (`current`), and her irises.
+        // (The web's cry-mouth and sticker-mouth are not here, nor in `FigureCore`.)
+        var working = asked
+        working.angleX += working.torsoTurn * scene.headRidesBody
+        RigMotionEnvelope.project(&working, profile: envelope)
+        closedEyes.step(eyeOpenL: working.eyeOpenL, eyeOpenR: working.eyeOpenR, elapsed: dt)
+        response.step(current: &current, authored: asked, target: working, elapsed: dt)
+        rebound.step(elapsed: dt, eyeOpen: max(current.eyeOpenL, current.eyeOpenR), eyeWide: current.eyeWide, eyeX: current.eyeX, eyeY: current.eyeY,
+                     suppressed: RigIrisRebound.stickerHasEyes(current: current, working: working))
+        // Then her posture, following `current` before her weight; her head and body carried with it (`poseInertia`), and
+        // her body's answer to the arms raised last frame (`gestureCarry`, in `posture.step`), on a copy, so `current` goes
+        // on as composed (the web's `release`). Her lean is not carried yet (`leans`): this port does not lean a standing
+        // figure as the web does (`figurePitch`), only nudges her as a bust (`RigBodyLift`), which the web does not do to
+        // a standing figure; both until her lean is wired in.
+        var carried = current
+        inertia.step(&carried, elapsed: dt, leans: false)
+        let input = posture.step(carried, followed: current, scene: scene, time: time, elapsed: dt)
+        try scene.step(input, elapsed: dt)
+        frame = try scene.present(physical: input, visible: .init(driver: input.driver, time: time, irisRebound: rebound, closedEyes: closedEyes))
     }
     let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
     description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
