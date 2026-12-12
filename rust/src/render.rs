@@ -75,6 +75,8 @@ pub struct Renderer {
     own_layout: wgpu::BindGroupLayout,
     own_sampler: wgpu::Sampler,
     owned: HashMap<(usize, u64), wgpu::BindGroup>,
+    /// Each piece cut out of a layer it shared, with a picture of its own (`createCutTexture`).
+    cuts: Vec<(usize, crate::arm3d::picture::Tex)>,
     /// Her jewellery's glints, each drawn right after its piece.
     glint: crate::glint_pass::GlintPass,
     /// Each layer's place in the atlas.
@@ -411,6 +413,7 @@ impl Renderer {
             own_layout,
             own_sampler,
             owned: HashMap::new(),
+            cuts: cut_pictures(playback, atlas),
             glint,
             rects: playback.layers.iter().map(|l| [l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h]).collect(),
             front,
@@ -740,7 +743,9 @@ impl Renderer {
         // A layer a cloth is lifted off, drawn in its place without it.
         let mut worn: HashMap<usize, u64> = HashMap::new();
         let count = self.rects.len();
-        for (layer, tex) in pose.worn.iter().filter(|(l, _)| *l < count) {
+        // A piece cut out of a layer it shared, likewise with its own picture (`createCutTexture`).
+        let cuts = self.cuts.clone();
+        for (layer, tex) in cuts.iter().chain(pose.worn.iter()).filter(|(l, _)| *l < count) {
             self.own_group(device, queue, *layer, tex, [0.0, 0.0, 1.0, 1.0]);
             worn.insert(*layer, tex.id);
         }
@@ -1282,4 +1287,21 @@ mod drawn_tests {
         let all = 0..mesh.indices.len() as u32;
         assert_eq!(drawn_runs(&mesh.spans, &vec![true; mesh.spans.len()]), [all]);
     }
+}
+
+/// The pieces cut out of a layer they shared (`split`), each with its pixels as a picture of its own: premultiplied,
+/// without levels, read as they are however small she is drawn (`createCutTexture`). The rows they are laid on below
+/// the atlas hold those pixels, premultiplied as the web rounds them.
+fn cut_pictures(playback: &crate::package::Playback, atlas: &crate::package::Atlas) -> Vec<(usize, crate::arm3d::picture::Tex)> {
+    let (width, height) = (atlas.width as usize, atlas.height as usize);
+    playback
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.cut.is_some())
+        .filter_map(|(i, l)| {
+            let art = crate::split::crop(l, width, height, &atlas.levels[0])?;
+            Some((i, crate::arm3d::picture::Tex { premultiplied: true, ..crate::arm3d::picture::Tex::new(art.pixels, art.width, art.height, false) }))
+        })
+        .collect()
 }
