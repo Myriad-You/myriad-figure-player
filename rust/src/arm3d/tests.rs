@@ -1110,3 +1110,46 @@ fn a_host_drawing_her_modelled_arms_has_her_body_answer_them() {
     assert!(answered > 0.5, "her face {answered} px from where it stands with her hand down");
     assert_eq!(unanswered, 0.0);
 }
+
+#[test]
+fn a_mipmapped_picture_has_the_levels_the_typescript_players_browser_makes() {
+    // fixtures/arm-picture-levels.json: a 21 × 11 picture of random bytes uploaded straight, `generateMipmap`ped and
+    // each level read back, in Chromium on ANGLE on Metal, as the parity runs draw: ours the same to the byte. Odd across,
+    // a level there is not a 2 × 2 mean of the one above (that drifts a texel by its far side); the hand's edges are read
+    // from these levels.
+    let Some((_one_at_a_time, device, queue)) = crate::tests::gpu() else {
+        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    let seen: Value = serde_json::from_str(include_str!("../../fixtures/arm-picture-levels.json")).unwrap();
+    let bytes = |v: &Value| -> Vec<u8> { v.as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u8).collect() };
+    let (w, h) = (seen["width"].as_u64().unwrap() as u32, seen["height"].as_u64().unwrap() as u32);
+    let picture = |mip| super::view::upload(&device, &queue, &super::picture::Tex::new(bytes(&seen["pixels"]), w as usize, h as usize, mip));
+    // (Not mipmapped, `LINEAR`: its pixels alone.)
+    assert_eq!(picture(false).mip_level_count(), 1);
+    let texture = picture(true);
+    let levels = seen["levels"].as_array().unwrap();
+    assert_eq!(texture.mip_level_count() as usize, levels.len() + 1);
+    for (i, want) in levels.iter().enumerate() {
+        let level = i as u32 + 1;
+        let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
+        let row = (lw * 4).div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * lh) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(lh) } },
+            wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
+        );
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = buffer.slice(..).get_mapped_range().unwrap();
+        let got: Vec<u8> = (0..lh as usize).flat_map(|y| data[y * row as usize..][..lw as usize * 4].to_vec()).collect();
+        let want = bytes(want);
+        assert_eq!(got.len(), want.len(), "level {level}");
+        let off: Vec<(usize, u8, u8)> = got.iter().zip(&want).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, b))| (k, *a, *b)).collect();
+        assert!(off.is_empty(), "level {level} ({lw} × {lh}): (byte, ours, the browser's) {off:?}");
+    }
+}
