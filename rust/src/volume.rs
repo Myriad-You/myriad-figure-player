@@ -197,6 +197,12 @@ impl Volumes {
         moved.map(|m| [m[0] as f32, m[1] as f32])
     }
 
+    /// Where her head's volume last hung from.
+    #[cfg(test)]
+    pub(crate) fn chin(&self) -> Option<[f64; 2]> {
+        self.head.as_ref().map(|(_, jelly)| jelly.last)
+    }
+
     /// Whether any of it gives now.
     pub fn moving(&self) -> bool {
         self.head.as_ref().is_some_and(|(_, j)| j.stretch != 0.0 || j.sway != 0.0) || self.sleeves.iter().any(|(_, _, j)| j.stretch != 0.0 || j.sway != 0.0)

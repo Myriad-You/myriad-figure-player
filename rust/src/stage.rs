@@ -417,6 +417,12 @@ impl Stage {
         self.hair.swing()
     }
 
+    /// Where her head's soft volume last hung from (her chin as carried for it).
+    #[cfg(test)]
+    pub(crate) fn chin(&self) -> Option<[f64; 2]> {
+        self.volumes.chin()
+    }
+
     /// Every vertex's position as last drawn.
     pub fn positions(&self) -> &[[f32; 2]] {
         &self.positions
@@ -560,6 +566,8 @@ impl Stage {
                 frame.physics,
             );
         }
+        // Her chin, on her chest, leans with her head as her physics stepped (`carryHead`).
+        let chin = self.body.as_ref().map_or(chin, |body| body.lean_head(chin));
         let arms = self.arms.as_ref().or(self.body.as_ref().map(|b| b.arms()));
         self.volumes.step(turned(chin), tilt, |layer| arms.and_then(|a| a.shoulder(layer)), elapsed, frame.physics);
         let face_frame = FaceFrame { volumes: Some(&self.volumes), body: self.body.as_ref(), ..face_frame };
