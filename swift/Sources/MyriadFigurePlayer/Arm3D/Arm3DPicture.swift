@@ -8,7 +8,8 @@ private let nextTexture = Atomic<UInt64>(1)
 /// (`Arm3DView.picture`, `arm3DTexture`, `createBodyTexture`; rust/src/arm3d/picture.rs).
 extension Arm3D {
     /// RGBA8, straight unless `premultiplied`; with mipmaps (`LINEAR_MIPMAP_LINEAR`, made on the GPU when uploaded:
-    /// `Arm3D.View.upload`) or without (`LINEAR`); repeating round u (a sleeve's ring) or clamped. Two are the same texture only if made as one (the same id).
+    /// `Arm3D.View.upload`) or without (`LINEAR`); repeating round u (a sleeve's ring) or clamped. Two are the same
+    /// texture only if made as one (the same id).
     struct Tex: Equatable, Sendable {
         let id: UInt64
         let pixels: [UInt8]

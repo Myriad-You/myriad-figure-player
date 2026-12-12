@@ -264,19 +264,22 @@ extension Arm3D {
         /// above is odd across the two drift apart by up to a texel at its far side, and the hand's edges and outline are
         /// read from its levels 1.5–3 (rust/src/arm3d/view.rs `upload`). Waits for the levels to be made.
         nonisolated static func upload(_ tex: Tex, device: MTLDevice, queue: MTLCommandQueue) -> MTLTexture? {
-            guard tex.width > 0, tex.height > 0 else { return nil }
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.color, width: tex.width, height: tex.height, mipmapped: tex.mip)
-            d.usage = [.shaderRead]; d.storageMode = .shared
-            guard let t = device.makeTexture(descriptor: d) else { return nil }
-            if tex.pixels.count >= tex.width * tex.height * 4 {
+            guard tex.width > 0, tex.height > 0, tex.pixels.count >= tex.width * tex.height * 4 else { return nil }
+            func made(mip: Bool) -> MTLTexture? {
+                let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: color, width: tex.width, height: tex.height, mipmapped: mip)
+                d.usage = [.shaderRead]; d.storageMode = .shared
+                guard let t = device.makeTexture(descriptor: d) else { return nil }
                 tex.pixels.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, tex.width, tex.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: tex.width * 4) }
+                return t
             }
-            if t.mipmapLevelCount > 1 {
-                guard let command = queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() else { return nil }
+            guard let t = made(mip: tex.mip) else { return nil }
+            guard t.mipmapLevelCount > 1 else { return t }
+            if let command = queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder() {
                 blit.generateMipmaps(for: t); blit.endEncoding(); command.commit(); command.waitUntilCompleted()
-                guard command.status == .completed else { return nil }
+                if command.status == .completed { return t }
             }
-            return t
+            // Its levels not made, its own pixels alone (sharper drawn small), not levels never written nor none at all.
+            return made(mip: false)
         }
 
         /// Forgets the pictures not among `live` (her arms' as bound, `Arm3D.Arms.pictures`): those of what she wore

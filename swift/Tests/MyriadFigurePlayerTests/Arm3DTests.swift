@@ -1238,7 +1238,7 @@ private struct PictureLevels: Decodable {
     }
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/arm-picture-levels.json").standardizedFileURL
     let seen = try JSONDecoder().decode(PictureLevels.self, from: Data(contentsOf: url))
-    #expect(seen.pixels.count == seen.width * seen.height * 4)
+    try #require(seen.pixels.count == seen.width * seen.height * 4)
     func picture(_ mip: Bool) throws -> MTLTexture {
         try #require(Arm3D.View.upload(Arm3D.Tex(pixels: seen.pixels, width: seen.width, height: seen.height, mip: mip), device: device, queue: queue))
     }
