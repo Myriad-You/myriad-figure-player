@@ -5,6 +5,9 @@
 //! them at its rates, her head rides her body and her head and body move with their weight, as the TypeScript player's
 //! do. She is held still (not idle, not breathing at all; `PHYSICS=0` holds her soft parts too) and stepped at 60
 //! frames a second for `seconds` (`FigureCore::step_pose`), then drawn; the PNG is straight (not premultiplied) RGBA.
+//! Her body answers a hand she raises (`gestureCarry`), drawn or modelled, as the TypeScript player's does
+//! (`FigureCore::answer_modelled_arms`: her modelled arms are drawn here). A switch in the driver JSON (`true`/`false`)
+//! is set as one.
 //! A seventh argument lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives
 //! her the light atlas made from her package's atlas (`light::atlas_of`). With `LIGHT_OVER` naming a
 //! PNG another player drew (straight RGBA, `width` × `height`), only her light is drawn, over that frame.
@@ -24,9 +27,9 @@ fn main() {
     // weight, as the TypeScript player's are.
     let mut core = FigureCore::read(&std::fs::read(dir.join("manifest.json")).unwrap(), &std::fs::read(dir.join("atlas.png")).unwrap()).unwrap();
     for switch in ["breathing", "torsoBreath", "hairWind", "talking"] {
-        core.set_switch(switch, false);
+        assert!(core.set_switch(switch, false), "{switch}");
     }
-    core.set_switch("physics", std::env::var("PHYSICS").map_or(true, |v| v != "0"));
+    assert!(core.set_switch("physics", std::env::var("PHYSICS").map_or(true, |v| v != "0")));
     // Her modelled arms are drawn here (`Renderer`), and her body answers them.
     core.answer_modelled_arms(true);
     let glints = std::env::var_os("GLINTS").is_some();
@@ -36,7 +39,12 @@ fn main() {
         }
     }
     for (name, value) in serde_json::from_str::<serde_json::Value>(driver).unwrap().as_object().unwrap() {
-        assert!(core.set(name, value.as_f64().unwrap() as f32), "{name}");
+        // A switch the case sets (`physics: false`), or a number.
+        let set = match value.as_bool() {
+            Some(on) => core.set_switch(name, on),
+            None => core.set(name, value.as_f64().unwrap() as f32),
+        };
+        assert!(set, "{name}");
     }
 
     let seconds: f64 = seconds.parse().unwrap();

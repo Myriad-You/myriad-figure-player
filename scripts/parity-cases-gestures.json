@@ -1,0 +1,126 @@
+[
+  {
+    "name": "waveR",
+    "driver": {
+      "handWaveR": 1
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "chinL",
+    "driver": {
+      "handChinL": 1
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "pointR",
+    "driver": {
+      "handPointR": 1
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "chestL",
+    "driver": {
+      "handChestL": 1
+    },
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "waveR-rising",
+    "driver": {
+      "handWaveR": 1
+    },
+    "seconds": 0.25,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "chinL-rising",
+    "driver": {
+      "handChinL": 1
+    },
+    "seconds": 0.4,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "waveR-r10",
+    "driver": {
+      "handWaveR": 1
+    },
+    "seconds": 0.1,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "waveR-r15",
+    "driver": {
+      "handWaveR": 1
+    },
+    "seconds": 0.15,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "waveR-r20",
+    "driver": {
+      "handWaveR": 1
+    },
+    "seconds": 0.2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "chinL-r15",
+    "driver": {
+      "handChinL": 1
+    },
+    "seconds": 0.15,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "chinL-r25",
+    "driver": {
+      "handChinL": 1
+    },
+    "seconds": 0.25,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "pointR-r20",
+    "driver": {
+      "handPointR": 1
+    },
+    "seconds": 0.2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "chestL-r20",
+    "driver": {
+      "handChestL": 1
+    },
+    "seconds": 0.2,
+    "width": 628,
+    "height": 837
+  },
+  {
+    "name": "rest",
+    "driver": {},
+    "seconds": 2,
+    "width": 628,
+    "height": 837
+  }
+]

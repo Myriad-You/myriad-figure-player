@@ -824,7 +824,7 @@ fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
 fn a_pose_stepped_for_the_renderer_is_the_frame_stepped_for_a_host() {
     let (mut framed, mut posed) = (test_figure(), test_figure());
     for core in [&mut framed, &mut posed] {
-        assert!(core.set("torsoTurn", 0.8) && core.set("bodyPitch", 0.6) && core.set("handWaveR", 1.0));
+        assert!(core.set("torsoTurn", 0.8) && core.set("bodyPitch", 0.6) && core.set("headYaw", 0.5));
     }
     for i in 0..30 {
         if i == 15 {

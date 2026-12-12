@@ -687,7 +687,8 @@ impl FigureCore {
         self.frame_of(&pose)
     }
 
-    /// `step`'s pose, for a host that draws it with this crate's `Renderer` (with `positions`), not its frame.
+    /// `step`'s pose, for a host that draws it with this crate's `Renderer` (with `positions`), not its frame. (A
+    /// painted mouth's block is told anew only by the frames `step` gives: this leaves that as it was.)
     pub fn step_pose(&mut self, dt: f64) -> Pose {
         let elapsed = if dt.is_finite() { dt.max(0.001) } else { 0.001 };
         let catchup = elapsed.min(0.25);
@@ -706,7 +707,8 @@ impl FigureCore {
             carried[Key::eyeOpenR] = carried[Key::eyeOpenR].min(self.blink[1]);
             self.inertia.step(&mut carried, h, self.stage.leans());
             // Her body's small answer to a raised hand, on top of all the pose's own (`gestureCarry`): to her drawn
-            // gesture arms', which the frame draws; not to her modelled arms', which it does not (`gesture-arms`).
+            // gesture arms', which the frame draws; to her modelled arms', which it does not (`gesture-arms`), only
+            // for a host that draws them (`answer_modelled_arms`).
             // (`carried` is made afresh each substep, so nothing of it need be released.)
             let raised = if self.answers_modelled { self.stage.raised() } else { self.stage.raised_drawn() };
             self.carry.step(&mut carried, h, raised);

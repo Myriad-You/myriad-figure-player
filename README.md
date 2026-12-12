@@ -159,7 +159,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 | [`rust/`](rust/README.md) | Rust，wgpu（Vulkan / GLES / Metal） | crate `myriad-figure-player`：读包、舞台 `Stage`（变形、物理、透明度）、触摸命中、渲染器。驱动值由调用方逐帧给出。 |
 | [`swift/`](swift/README.md)（清单在仓库根的 `Package.swift`） | Swift，Metal（macOS 26 / iOS 26） | Swift 包 `MyriadFigurePlayer`：读包与校验、舞台 `RigSceneMotion`（每帧由调用方给 `RigPhysicalMotion.Input` 与 `RigVisibleMotion.Input`：变形、物理、材质）、触摸命中、渲染器 `RigSceneRenderer`。`FigureJSONValue` 是单独的 product，App 可从最底层起共用这一种 JSON 值。移植时的 TS 版本早于三维手臂，那部分还没有跟上。 |
 
-三端对照：`pnpm parity run <包目录> <输出目录> scripts/parity-cases.json` 让本播放器（无头 Chromium）、Rust（`rust/examples/render.rs`，先 `cargo build --release --example render`）和 Swift（`swift test --filter rendersAPackageForComparison`）对同一个包、同一组驱动、同一时刻各画一帧，两两按预乘逐通道比，报 max/mean（1/255 单位）、超过 1/255 的像素数、落在轮廓带、半透明处还是内部、内部差异的成团位置，并写出差异热图；`pnpm parity diff <a.png> <b.png>` 比任意两帧。本播放器经 `FigurePlayer` 自己的驱动缓动到驱动值，原生端在各自的 stage 里直接取驱动值，姿态帧里有一部分差异来自驱动过程而不是绘制。
+三端对照：`pnpm parity run <包目录> <输出目录> scripts/parity-cases.json` 让本播放器（无头 Chromium）、Rust（`rust/examples/render.rs`，先 `cargo build --release --example render`）和 Swift（`swift test --filter rendersAPackageForComparison`）对同一个包、同一组驱动、同一时刻各画一帧，两两按预乘逐通道比，报 max/mean（1/255 单位）、超过 1/255 的像素数、落在轮廓带、半透明处还是内部、内部差异的成团位置，并写出差异热图；`pnpm parity diff <a.png> <b.png>` 比任意两帧。本播放器经 `FigurePlayer` 自己的驱动缓动到驱动值，Rust 经 `FigureCore` 的同一套驱动（平滑、惯性、头随身体、envelope），Swift 在它的 stage 里直接取驱动值，所以 Swift 与另两端之间的姿态帧差异有一部分来自驱动过程而不是绘制。手势和站姿的对照用例在 `scripts/parity-cases-gestures.json`、`scripts/parity-cases-standing.json`。
 
 原生实现同样只是渲染层：表演、说话、触摸反应与行为排程留在各 App 里。Swift 包用 `.package(url: "https://github.com/Myriad-You/myriad-figure-player.git", …)` 依赖，Rust crate 用 git 依赖；两者在 1.0 之前都不作跨版本承诺。
 

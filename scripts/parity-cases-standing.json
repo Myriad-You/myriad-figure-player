@@ -1,0 +1,65 @@
+[
+  {
+    "name": "lean-still",
+    "driver": {
+      "bodyPitch": 0.8
+    },
+    "seconds": 4,
+    "width": 1150,
+    "height": 1533
+  },
+  {
+    "name": "lean-back-still",
+    "driver": {
+      "bodyPitch": -0.8
+    },
+    "seconds": 4,
+    "width": 1150,
+    "height": 1533
+  },
+  {
+    "name": "lean-mid",
+    "driver": {
+      "bodyPitch": 0.8
+    },
+    "seconds": 0.3,
+    "width": 1150,
+    "height": 1533
+  },
+  {
+    "name": "turn-mid",
+    "driver": {
+      "torsoTurn": 0.8
+    },
+    "seconds": 0.4,
+    "width": 1150,
+    "height": 1533
+  },
+  {
+    "name": "turn-lean-mid",
+    "driver": {
+      "torsoTurn": 0.8,
+      "bodyPitch": 0.6
+    },
+    "seconds": 0.4,
+    "width": 1150,
+    "height": 1533
+  },
+  {
+    "name": "lean-turn-still",
+    "driver": {
+      "bodyPitch": 0.6,
+      "torsoTurn": 0.5
+    },
+    "seconds": 6,
+    "width": 1150,
+    "height": 1533
+  },
+  {
+    "name": "rest",
+    "driver": {},
+    "seconds": 2,
+    "width": 1150,
+    "height": 1533
+  }
+]
