@@ -56,20 +56,20 @@ public struct RigFigurePitch: Sendable {
         case arm
     }
 
-    /// bindFigurePitch, from a layer's own `role` (her package's, `front-hair`) and `group`. TS hands it the layer's base
-    /// name (`anime25DLayerBaseName`, `front hair`), which its HEAD_ROLES (`front-hair`) never names, so a body group's
-    /// front and back hair take the trunk's lean there; that is TS's bug, being fixed in TS, and they are the head's here.
-    public static func bind(role: String, group: String?) -> Kind {
+    /// bindFigurePitch, from a layer's base role (`RigPlaybackDocument.Layer.baseRole`, `anime25DLayerBaseName`: `front
+    /// hair`) and its group, as TS binds it. (Her front and back hair are put in the head's group as she loads,
+    /// anime25dLayerSemantics.ts:107-114, so they are the head's by their group before their role is read.)
+    public static func bind(baseRole: String, group: String?) -> Kind {
         if group == "head" { return .head }
-        if role == "handwear" { return .arm }
-        if neckRoles.contains(role) { return .neck }
-        if headRoles.contains(role) { return .head }
+        if baseRole == "handwear" { return .arm }
+        if neckRoles.contains(baseRole) { return .neck }
+        if headRoles.contains(baseRole) { return .head }
         return .trunk
     }
     /// NECK_ROLES: a collar is the chest's; only the neck's skin and what is worn on it go up under the chin with the head.
     static let neckRoles: Set<String> = ["neck", "neckwear"]
     /// HEAD_ROLES: parts of the head a package may list with the body.
-    static let headRoles: Set<String> = ["hair", "front-hair", "back-hair", "earwear", "headwear"]
+    static let headRoles: Set<String> = ["hair", "front hair", "back hair", "earwear", "headwear"]
 
     /// FigureCarry: where the lean puts a point, p' = scale · p + (x, y).
     public struct Carry: Sendable, Equatable {
@@ -148,9 +148,6 @@ public struct RigFigurePitch: Sendable {
     private var shoulders = SIMD2<Double>(0, 0)
     /// How far the legs' counter-lean has moved the hips (up, forward), and the trunk on them.
     private var hips = (up: 0.0, forward: 0.0)
-    private var moved = (up: 0.0, forward: 0.0)
-    /// Of `moved.forward`, what the legs under that point gave it: the rest is its lean out over them.
-    private var stood = 0.0
     /// The arms' scale as the camera alone shows it, before they grow with the trunk.
     private var hungSeen = 1.0, lateSeen = 1.0
 
@@ -177,10 +174,11 @@ public struct RigFigurePitch: Sendable {
     /// `dynamic`, they are held where it is asked. `turning`: how fast her hips come round in a directed turn
     /// (`RigFigureTurn.hipsSpeed`), radians a second, which the knees give under too.
     public mutating func follow(_ dt: Double, dynamic: Bool, turning: Double = 0) {
-        if !dynamic || !(dt > 0) || !loose {
+        // (An endless step, which TS would never finish, is held as no step is.)
+        if !dynamic || !(dt > 0) || !dt.isFinite || !loose {
             hipLean = Spring(value: asked); chestLean = Spring(value: asked); armLean = Spring(value: asked)
             give = Spring()
-            loose = dynamic && dt > 0
+            loose = dynamic && dt > 0 && dt.isFinite
             return
         }
         let steps = ceil(dt / Self.followStep - 1e-9), h = dt / steps
@@ -226,29 +224,29 @@ public struct RigFigurePitch: Sendable {
         lateChest = turnChest(armsAt - armsAt * Self.hipShare)
         // The head, upright on the skull's foot, which the chest carries: it goes where that goes (seen level) and,
         // nearer, grows about its chin, where it sits on the neck.
-        onChest(rest.hipsY - rest.headY, 0, chest)
-        headForward = moved.forward
-        head = carryOf(moved.up, moved.forward, eyeY: rest.headY)
+        let skull = onChest(rest.hipsY - rest.headY, 0, chest)
+        headForward = skull.forward
+        head = carryOf(skull.up, skull.forward, eyeY: rest.headY)
         chin = SIMD2(bone.a * rest.centerX + bone.c * rest.chinY + bone.tx, bone.b * rest.centerX + bone.d * rest.chinY + bone.ty)
-        let grown = self.grown(head.scale, moved.forward, Self.headNearness)
+        let grown = self.grown(head.scale, skull, Self.headNearness)
         let atX = head.scale * chin.x + head.x, atY = head.scale * chin.y + head.y
         head.x = atX + (head.x - atX) * grown
         head.y = atY + (head.y - atY) * grown
         head.scale *= grown
-        onTrunk(rest.shoulderY, front(rest.centerX, rest.shoulderY))
-        let middle = carryOf(moved.up, moved.forward)
+        let line = onTrunk(rest.shoulderY, front(rest.centerX, rest.shoulderY))
+        let middle = carryOf(line.up, line.forward)
         // (Where the sway has it, like the head's own point: grown about where it was drawn, a swayed trunk would slide under its head.)
         shoulders = SIMD2(middle.scale * (bone.a * rest.centerX + bone.c * rest.shoulderY + bone.tx) + middle.x,
                           middle.scale * (bone.b * rest.centerX + bone.d * rest.shoulderY + bone.ty) + middle.y)
         let shoulderDepth = front(rest.centerX, rest.chestY) * Self.shoulderDepth
-        onChest(rest.hipsY - rest.shoulderY, shoulderDepth, chest)
-        hung = carryOf(moved.up, moved.forward)
+        let shoulder = onChest(rest.hipsY - rest.shoulderY, shoulderDepth, chest)
+        hung = carryOf(shoulder.up, shoulder.forward)
         hungSeen = hung.scale
-        hung = grow(hung)
-        onChest(rest.hipsY - rest.shoulderY, shoulderDepth, lateChest)
-        late = carryOf(moved.up, moved.forward)
+        hung = grow(hung, shoulder)
+        let lateShoulder = onChest(rest.hipsY - rest.shoulderY, shoulderDepth, lateChest)
+        late = carryOf(lateShoulder.up, lateShoulder.forward)
         lateSeen = late.scale
-        late = grow(late)
+        late = grow(late, lateShoulder)
     }
 
     /// The chest turned on about the waist by `waist` radians, then going with the abdomen.
@@ -266,43 +264,45 @@ public struct RigFigurePitch: Sendable {
             * RigTorso.figureFrontDepth(torso, restY: y, neckBottom: rest.neckBottom, chestY: rest.chestY)
     }
 
+    /// How far a point is moved (`up`, `forward`), and of `forward` what the legs under it gave it (`stood`; the rest is
+    /// its lean out over them): TS's `moved` and `stood`, which it keeps between its calls, handed on here instead.
+    struct Travel: Sendable { var up, forward, stood: Double }
+
     /// How far the chest (`k`: as it is, or as the arms have it) moves a point on it, at height `h` over the hips and depth `d`.
-    private mutating func onChest(_ h: Double, _ d: Double, _ k: Sagittal) {
-        moved.up = k.hh * h + k.hd * d + k.h - h + hips.up
-        moved.forward = k.dh * h + k.dd * d + k.d - d + hips.forward
-        stood = hips.forward
+    private func onChest(_ h: Double, _ d: Double, _ k: Sagittal) -> Travel {
+        Travel(up: k.hh * h + k.hd * d + k.h - h + hips.up, forward: k.dh * h + k.dd * d + k.d - d + hips.forward, stood: hips.forward)
     }
 
     /// How far a point drawn at height `y`, `d` out from the spine, is moved: by the trunk's bones over the hips, and
     /// by the legs under it (all of that at the hips and above, less down the leg, none below the ankle).
-    private mutating func onTrunk(_ y: Double, _ d: Double) {
+    private func onTrunk(_ y: Double, _ d: Double) -> Travel {
         let h = rest.hipsY - y
         let legs = max(0, min(1, (rest.ankleY - y) / (rest.ankleY - rest.hipsY)))
         let belowWaist = Self.across(y, rest.waistY, max(1, (rest.waistY - rest.neckBottom) * Self.jointBlend))
         let belowHips = Self.across(y, rest.hipsY, max(1, (rest.hipsY - rest.waistY) * Self.jointBlend))
         let onChest = 1 - belowWaist, onAbdomen = belowWaist * (1 - belowHips)
-        let k = chest, a = abdomen
-        stood = hips.forward * legs
-        moved.up = onChest * (k.hh * h + k.hd * d + k.h - h) + onAbdomen * (a.hh * h + a.hd * d - h) + hips.up * legs
-        moved.forward = onChest * (k.dh * h + k.dd * d + k.d - d) + onAbdomen * (a.dh * h + a.dd * d - d) + stood
+        let k = chest, a = abdomen, stood = hips.forward * legs
+        return Travel(up: onChest * (k.hh * h + k.hd * d + k.h - h) + onAbdomen * (a.hh * h + a.hd * d - h) + hips.up * legs,
+                      forward: onChest * (k.dh * h + k.dd * d + k.d - d) + onAbdomen * (a.dh * h + a.dd * d - d) + stood, stood: stood)
     }
 
-    /// How much more than the camera's `scale` a part gone `forward` grows to show its lean `times` over: the lean out
-    /// over the legs (`stood`, from the same point's travel).
-    private func grown(_ scale: Double, _ forward: Double, _ times: Double) -> Double {
-        let out = rest.focal / max(rest.focal * 0.25, rest.focal - (forward - stood) * yawCosine)
+    /// How much more than the camera's `scale` a part gone as far as `travel` grows to show its lean `times` over: the
+    /// lean out over the legs (its `forward` less what they `stood` it).
+    private func grown(_ scale: Double, _ travel: Travel, _ times: Double) -> Double {
+        let out = rest.focal / max(rest.focal * 0.25, rest.focal - (travel.forward - travel.stood) * yawCosine)
         return (scale + (times - 1) * (out - 1)) / scale
     }
 
-    /// Where the trunk's bones and the camera put its front at a rest point, grown as it nears (TRUNK_NEARNESS).
-    private mutating func onFront(_ x: Double, _ y: Double) -> Carry {
-        onTrunk(y, front(x, y))
-        return grow(carryOf(moved.up, moved.forward))
+    /// Where the trunk's bones and the camera put its front at a rest point, grown as it nears (TRUNK_NEARNESS), and
+    /// how far that point went.
+    private func onFront(_ x: Double, _ y: Double) -> (Carry, Travel) {
+        let travel = onTrunk(y, front(x, y))
+        return (grow(carryOf(travel.up, travel.forward), travel), travel)
     }
 
-    /// Grows a carry of the trunk (its travel still in `moved`) about the carried middle of the shoulder line.
-    private func grow(_ c: Carry) -> Carry {
-        let grown = self.grown(c.scale, moved.forward, Self.trunkNearness)
+    /// Grows a carry of the trunk (of a point gone as far as `travel`) about the carried middle of the shoulder line.
+    private func grow(_ c: Carry, _ travel: Travel) -> Carry {
+        let grown = self.grown(c.scale, travel, Self.trunkNearness)
         return Carry(scale: c.scale * grown, x: c.x * grown + shoulders.x * (1 - grown), y: c.y * grown + shoulders.y * (1 - grown))
     }
 
@@ -312,16 +312,16 @@ public struct RigFigurePitch: Sendable {
         return Carry(scale: scale, x: rest.eyeX * (1 - scale) + forward * yawSine * scale, y: (eyeY ?? rest.eyeY) * (1 - scale) - up * scale)
     }
 
-    /// carryAt: where the lean puts what was drawn at (`x`, `y`) of a layer bound as `kind`. (Mutating as TS's is: it
-    /// leaves its working travel in `moved`, read by nothing after it.)
-    public mutating func carry(_ kind: Kind, _ x: Double, _ y: Double) -> Carry {
+    /// carryAt: where the lean puts what was drawn at (`x`, `y`) of a layer bound as `kind`.
+    public func carry(_ kind: Kind, _ x: Double, _ y: Double) -> Carry {
         if kind == .head { return head }
-        var out = onFront(x, y)
+        let (first, travel) = onFront(x, y)
+        var out = first
         switch kind {
         case .neck:
             // Under the chin the neck is the head's; at its foot the chest's. How far the chin comes down on that foot,
             // in this column, against how short the neck may be pressed (NECK_SHORTEST).
-            let foot = onFront(x, rest.neckBottom)
+            let foot = onFront(x, rest.neckBottom).0
             let pressed = (head.scale * rest.chinY + head.y) - rest.chinY - ((foot.scale * rest.neckBottom + foot.y) - rest.neckBottom)
             let most = (1 - Self.neckShortest) * max(1, rest.neckBottom - rest.chinY)
             let share = pressed > most ? most / pressed : 1
@@ -334,7 +334,7 @@ public struct RigFigurePitch: Sendable {
             var hung = Carry(scale: self.hung.scale + (late.scale - self.hung.scale) * after, x: 0, y: self.hung.y + (late.y - self.hung.y) * after)
             // (Across, the trunk's travel at this height as the arm's own camera scale shows it, then grown as the arm is.)
             let grown = hung.scale / seen
-            hung.x = (rest.eyeX * (1 - seen) + moved.forward * yawSine * seen) * grown + shoulders.x * (1 - grown)
+            hung.x = (rest.eyeX * (1 - seen) + travel.forward * yawSine * seen) * grown + shoulders.x * (1 - grown)
             out.mix(hung, RigShell.smooth((y - rest.shoulderY) / max(1, rest.chestY - rest.shoulderY)))
         case .head, .trunk: break
         }
@@ -361,13 +361,13 @@ public struct RigFigurePitch: Sendable {
     }
 
     /// carryPoint: moves a point done with everything else, drawn at (`restX`, `restY`).
-    public mutating func carryPoint(_ point: SIMD2<Double>, _ kind: Kind, restX: Double, restY: Double) -> SIMD2<Double> {
+    public func carryPoint(_ point: SIMD2<Double>, _ kind: Kind, restX: Double, restY: Double) -> SIMD2<Double> {
         let c = carry(kind, restX, restY)
         return SIMD2(c.scale * point.x + c.x, c.scale * point.y + c.y)
     }
 
     /// carryAffine: the same for a layer carried whole (column-major 3×3), as drawn at its middle.
-    public mutating func carryAffine(_ m: inout [Float], _ kind: Kind, restX: Double, restY: Double) {
+    public func carryAffine(_ m: inout [Float], _ kind: Kind, restX: Double, restY: Double) {
         let c = carry(kind, restX, restY)
         m[0] = Float(Double(m[0]) * c.scale); m[1] = Float(Double(m[1]) * c.scale)
         m[3] = Float(Double(m[3]) * c.scale); m[4] = Float(Double(m[4]) * c.scale)
@@ -423,9 +423,10 @@ public struct RigFigureTurn: Sendable {
     /// Lets the hips, the arms and the hem come after the turn last asked: once each step of the physics. Not
     /// `dynamic`, they are held where it is asked.
     public mutating func follow(_ dt: Double, dynamic: Bool) {
-        if !dynamic || !(dt > 0) || !loose {
+        // (An endless step, which TS would never finish, is held as no step is.)
+        if !dynamic || !(dt > 0) || !dt.isFinite || !loose {
             hips = .init(value: asked); arms = .init(value: asked); hem = .init(value: asked)
-            loose = dynamic && dt > 0
+            loose = dynamic && dt > 0 && dt.isFinite
             return
         }
         let steps = ceil(dt / Self.followStep - 1e-9), h = dt / steps
@@ -465,6 +466,7 @@ extension RigTorso.Rotation {
         return .init(active: true, yawSine: yawSine * cosine + yawCosine * sine, yawCosine: yawCosine * cosine - yawSine * sine)
     }
 
-    /// Lagged when there is a lag, else as it is (torsoTurn.ts:44: `lag === 0 ? rotation : laggedTurn(…)`).
+    /// Lagged when there is a lag, else as it is (torsoTurn.ts:44: `lag === 0 ? rotation : laggedTurn(…)`). Not for
+    /// torsoTurn.ts:64, which lags whenever her turn is active, by nothing too, and so has the rotation active.
     public func behind(_ lag: Double) -> RigTorso.Rotation { lag == 0 ? self : lagged(lag) }
 }

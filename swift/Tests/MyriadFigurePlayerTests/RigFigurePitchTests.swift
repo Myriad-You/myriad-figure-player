@@ -9,7 +9,7 @@ import Testing
     let oracle = try figureOracle()
     func near(_ a: Double, _ b: Any?, _ what: String) {
         let b = oracleNumber(b)
-        #expect(abs(a - b) < 1e-6 * (1 + abs(b)), "\(what): \(a) against \(b)")
+        #expect(abs(a - b) < 1e-9 * (1 + abs(b)), "\(what): \(a) against \(b)")
     }
     let torso = RigTorsoProfile(enabled: true, blend: 1, centerX: 150, radiusX: 60, radiusZ: 45, yawFollowScale: nil, neckDepth: 0.25)
     let leg = { (ankleY: Double) in RigFigureSkeleton.LegRest(hip: .zero, knee: .zero, ankle: SIMD2(0, ankleY), toe: .zero, inward: 1) }
@@ -73,7 +73,7 @@ import Testing
     let skeleton = RigFigureSkeleton.Rest(hips: SIMD2(150, 200), waist: SIMD2(150, 155), neckBase: SIMD2(150, 100), groundY: 400, legSpan: 200, legL: leg, legR: leg)
     var lean = RigFigurePitch(.of(skeleton, torso: torso, face: (y0: 20, y1: 80, cy: 50), chestY: 140))
     lean.step(0.3, yawSine: 0, yawCosine: 1, chest: RigFigureSkeleton.Bone())
-    var copy = lean
+    let copy = lean
     let c = copy.carry(.trunk, 160, 170)
     #expect(c.scale != 1 && c.y != 0)
     var m: [Float] = [2, 0.5, 0, -0.5, 2, 0, 10, 20, 1]
@@ -82,20 +82,47 @@ import Testing
     #expect(lean.carryPoint(SIMD2(3, 4), .trunk, restX: 160, restY: 170) == SIMD2(3 * c.scale + c.x, 4 * c.scale + c.y))
 }
 
-/// bindFigurePitch: the head's group and its parts listed with the body are the head's, a hand's wear the arm's, the neck
-/// and what is worn on it the neck's, the rest the trunk's. A body group's front and back hair are the head's: TS hands its
-/// binding a base name (`front hair`) its head roles (`front-hair`) never name, and takes them for the trunk; that is
-/// TS's bug, being fixed there, and this port binds them as fixed.
+/// bindFigurePitch, by her layers' base roles (`front hair`) as TS's tables name them: the head's group and its parts
+/// listed with the body are the head's, a hand's wear the arm's, the neck and what is worn on it the neck's, the rest the
+/// trunk's.
 @Test func eachLayerTakesTheLeanOfWhatItIsOn() {
-    #expect(RigFigurePitch.bind(role: "topwear", group: "head") == .head)
-    #expect(RigFigurePitch.bind(role: "handwear", group: "body") == .arm)
-    #expect(RigFigurePitch.bind(role: "neck", group: "body") == .neck)
-    #expect(RigFigurePitch.bind(role: "neckwear", group: "body") == .neck)
-    for role in ["hair", "front-hair", "back-hair", "earwear", "headwear"] { #expect(RigFigurePitch.bind(role: role, group: "body") == .head, "\(role)") }
-    for role in ["topwear", "bottomwear", "legwear", "arm-variant", "objects"] { #expect(RigFigurePitch.bind(role: role, group: "body") == .trunk, "\(role)") }
+    #expect(RigFigurePitch.bind(baseRole: "topwear", group: "head") == .head)
+    #expect(RigFigurePitch.bind(baseRole: "handwear", group: "body") == .arm)
+    #expect(RigFigurePitch.bind(baseRole: "neck", group: "body") == .neck)
+    #expect(RigFigurePitch.bind(baseRole: "neckwear", group: "body") == .neck)
+    for role in ["hair", "front-hair", "back-hair", "earwear", "headwear"] {
+        #expect(RigFigurePitch.bind(baseRole: RigLayerSemantics.baseName(role: role), group: "body") == .head, "\(role)")
+    }
+    for role in ["topwear", "bottomwear", "legwear", "arm-variant", "objects"] {
+        #expect(RigFigurePitch.bind(baseRole: RigLayerSemantics.baseName(role: role), group: "body") == .trunk, "\(role)")
+    }
     #expect(RigFigurePitch.angle(directed: 1, recruited: 1) == RigFigurePitch.forward)
     #expect(RigFigurePitch.angle(directed: -1, recruited: -1) == -RigFigurePitch.back)
     #expect(abs(RigFigurePitch.angle(directed: 0, recruited: 0.5) - 0.09) < 1e-12)
+}
+
+/// A lean and a turn let go settle: once the springs come to rest with nothing asked they snap to it, and nothing is
+/// active or thrown, the hips not down, the turn not coming round (what lets a sway go, figureSkeleton.ts:719).
+@Test func aLeanAndATurnLetGoComeToRest() {
+    let torso = RigTorsoProfile(enabled: true, blend: 1, centerX: 150, radiusX: 60, radiusZ: 45, yawFollowScale: nil, neckDepth: 0.25)
+    let leg = RigFigureSkeleton.LegRest(hip: .zero, knee: .zero, ankle: SIMD2(0, 370), toe: .zero, inward: 1)
+    let skeleton = RigFigureSkeleton.Rest(hips: SIMD2(150, 200), waist: SIMD2(150, 155), neckBase: SIMD2(150, 100), groundY: 400, legSpan: 200, legL: leg, legR: leg)
+    var lean = RigFigurePitch(.of(skeleton, torso: torso, face: (y0: 20, y1: 80, cy: 50), chestY: 140))
+    var turn = RigFigureTurn(chestY: 140, hipsY: 200, legSpan: 200)
+    var settled = -1
+    for i in 0..<1200 {
+        let asked = i < 30 ? 0.4 : 0.0
+        turn.follow(1.0 / 30, dynamic: true)
+        lean.follow(1.0 / 30, dynamic: true, turning: turn.hipsSpeed)
+        turn.step(asked)
+        lean.step(asked, yawSine: 0.2, yawCosine: (1 - 0.04).squareRoot(), chest: RigFigureSkeleton.Bone())
+        if i == 31 { #expect(lean.thrown && lean.active && turn.active && turn.hipsSpeed != 0) }
+        if i > 30 && !lean.thrown && !lean.active && !turn.active && settled < 0 { settled = i }
+    }
+    #expect(settled > 31, "settled at \(settled)")
+    #expect(!lean.thrown && !lean.active && lean.hipsDown == 0 && lean.hipsAcross == 0 && lean.headAhead == 0)
+    #expect(!turn.active && turn.hipsSpeed == 0 && turn.trunkLag(230) == 0)
+    #expect(lean.carry(.trunk, 170, 160) == RigFigurePitch.Carry())
 }
 
 /// Physics off (`follow` not `dynamic`), the lean and the turn are held where they are asked, each frame's as it is
