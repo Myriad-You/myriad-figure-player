@@ -72,7 +72,7 @@
     "build": "tsdown",
     "prepublishOnly": "pnpm run build",
     "lint": "eslint .",
-    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test": "tsx --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "record-frames": "tsx scripts/record-frames.ts",
     "parity": "tsx scripts/parity.ts",
