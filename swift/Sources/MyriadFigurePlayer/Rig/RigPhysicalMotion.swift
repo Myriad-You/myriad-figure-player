@@ -88,7 +88,10 @@ public struct RigPhysicalMotion: Sendable {
             }
         }
         softBody.step(driver: e,frame: &frame,bodyPivot: SIMD2(c.bodyPivot.x,c.bodyPivot.y),layers: layers,elapsed: elapsed,armIntent: .init(open: e.armY,sway: e.armPos,headTurn: e.angleX,dynamic: e.phys),directedAuthority: input.directedAuthority)
-        // Then a floating figure's legs and the swaying parts, after the bones moved (bodyFrames.ts:419).
+        // Then a floating figure's legs, the swaying parts, and her turn and lean coming after what was asked, after the
+        // bones moved (bodyFrames.ts:331, FigureBody.stepParts). TS steps the head's jelly after this, here it is before (in
+        // softBody): the same, as the jelly reads only the carry `step` posed, and what `stepParts` moves is read by the next
+        // `step`, as the hair roots and the arms read it.
         frame.figure?.stepParts(elapsed: elapsed,body: e.body,dynamic: e.phys)
     }
     /// Run once before visible local vertices, after every physics substep has finished.

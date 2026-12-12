@@ -88,6 +88,9 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     let pitch = try #require(scene.secondary.figure?.pitch), carry = pitch.carry(.trunk, 195, 315)
     #expect(carry.scale > 1.001)
     #expect(abs(Double(m[0]) / Double(m0[0]) - carry.scale) < 1e-3)
+    // (Her bones stand as they did, so all that moved it is the lean: grown, then carried where its middle went.)
+    #expect(abs(Double(m[6]) - (Double(m0[6]) * carry.scale + carry.x)) < 1e-2)
+    #expect(abs(Double(m[7]) - (Double(m0[7]) * carry.scale + carry.y)) < 1e-2)
 }
 
 @Test @MainActor func herHeadHangsFromHerLeanAsItDoesFromHerChest() throws {
@@ -116,6 +119,19 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     #expect(recruited > 0.1)
     #expect(abs(pitch.angle - RigFigurePitch.angle(directed: 0, recruited: -recruited)) < 1e-9)
     #expect(pitch.angle < 0)
+}
+
+@Test @MainActor func aLeanDirectedTakesThePlaceOfTheOneHerNodRecruits() throws {
+    // Her lean directed (all its authority), her nod recruits none of it (bodyFrames.ts:345, `1 - directedBodyWeight`).
+    var nodding = still(); nodding.angleY = 1; nodding.bodyPitch = 0.5
+    var scene = try leaningFigure(), posture = RigBodyPosture()
+    for i in 1...60 {
+        let input = posture.step(nodding, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60, directedAuthority: [.bodyPitch: 1])
+        try scene.step(input, elapsed: 1.0 / 60)
+    }
+    let pitch = try #require(scene.secondary.figure?.pitch)
+    #expect(abs(pitch.angle - RigFigurePitch.angle(directed: 0.5, recruited: 0)) < 1e-6)
+    #expect(pitch.angle > 0)
 }
 
 @Test @MainActor func herTrunkComesRoundAfterHerChestInADirectedTurn() throws {

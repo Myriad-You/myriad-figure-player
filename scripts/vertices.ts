@@ -16,10 +16,24 @@
 // `diff` reports, per case and frame, the layers furthest apart (largest and mean distance between a vertex and its
 // own in the other run, px; where the two cut a layer's mesh differently, between the vertices at the same rest point,
 // with how many there are), a layer drawn by only one of them, and per case the largest of all; layers both runs hide
-// (opacity under 0.004) are left out. It exits non-zero when two runs do not have the same cases, frames or layers.
+// (opacity under 0.004) are left out. It exits non-zero when two runs do not have the same cases, frames or layers, a
+// layer name is not one layer's, or `--case` / `--frame` matches nothing.
 //
-// The JSON is the same for every player (scripts/vertices.page.ts `VertexRun`), so a dump any other player writes in it
-// (the Rust one, from its own render binary) is read by `diff` the same way; a port of its own is one more runner here.
+// `--slot <wrapper>`: a script the Swift command is run through as `zsh <wrapper> swift test …` (a build slot shared with
+// other work, say); without it the command is run as it is.
+//
+// The JSON is the same for every player, so a dump any other player writes in it (the Rust one, from its own render
+// binary) is read by `diff` the same way; a port of its own is one more runner here (PORTS, and one beside runSwift).
+// It is (scripts/vertices.page.ts `VertexRun`):
+//
+//   [{ name: <case>, samples: [{ frame: <n>, layers: [{ name, role, opacity, rest: [x, y, …], drawn: [x, y, …] }] }] }]
+//
+// - name: the package's layer name exactly (layers pair by it); role its role; opacity as drawn this frame.
+// - rest: its mesh's vertices as bound, pixel canvas; drawn: the same vertices this frame, the layer's transform put
+//   through in Float32 as the GPU has it, then the body stage (its roll about bodyPivot by each point's share, then the
+//   lift and pitch field) in doubles. Rounded to 1e-4 px.
+// - frame: 1 for the state after the first 1/60 s step (as parity.ts counts them).
+// `diff` prints text only: per frame `<case> frame <n>: <layer> <max> (mean <m>…); …`, per case `== <case>: largest …`.
 
 import type { VertexCase, VertexLayer, VertexRun } from './vertices.page'
 import { spawnSync } from 'node:child_process'
@@ -107,6 +121,7 @@ async function run(argv: string[]): Promise<void> {
     }
     if (arg === '--ports') {
       ports = value().split(',').filter(Boolean) as Port[]
+      if (ports.length === 0) throw new Error(`--ports names none of ${PORTS.join(', ')}`)
       const unknown = ports.filter(p => !PORTS.includes(p))
       if (unknown.length > 0) throw new Error(`no port ${unknown.join(', ')}: ports are ${PORTS.join(', ')}`)
     }
@@ -127,12 +142,17 @@ async function run(argv: string[]): Promise<void> {
   }
 }
 
+/** Whether two layers' meshes are cut alike: as many vertices, each at the same rest point (to 1e-3 px). */
+function alike(a: VertexLayer, b: VertexLayer): boolean {
+  return a.rest.length === b.rest.length && a.rest.every((v, i) => Math.abs(v - b.rest[i]!) < 1e-3)
+}
+
 /**
- * Which vertex of `b` each of `a`'s is (offsets into `drawn`): the same one, when the two meshes have as many; else the
- * one at the same rest point, to 1e-3 px, so two meshes cut differently are compared where their vertices coincide.
+ * Which vertex of `b` each of `a`'s is (offsets into `drawn`): the same one, when the two meshes are cut alike; else
+ * the one at the same rest point, to 1e-3 px, so two meshes cut differently are compared where their vertices coincide.
  */
 function pairsOf(a: VertexLayer, b: VertexLayer): [number, number][] {
-  if (a.drawn.length === b.drawn.length) return Array.from({ length: a.drawn.length / 2 }, (_, k) => [2 * k, 2 * k])
+  if (alike(a, b)) return Array.from({ length: a.drawn.length / 2 }, (_, k) => [2 * k, 2 * k])
   const key = (rest: number[], i: number): string => `${Math.round(rest[i]! * 1e3)},${Math.round(rest[i + 1]! * 1e3)}`
   const at = new Map<string, number>()
   for (let j = 0; j < b.rest.length; j += 2) at.set(key(b.rest, j), j)
@@ -146,6 +166,13 @@ function pairsOf(a: VertexLayer, b: VertexLayer): [number, number][] {
 
 /** Hidden: under the opacity a layer is drawn with at all (eye whites excepted, which fade to 0 as drawn). */
 const hidden = (name: string, opacity: number): boolean => opacity < 0.004 && !name.startsWith('eyewhite')
+
+/** A whole number of at least `least` given for `option`. */
+function count(option: string, value: string, least: number): number {
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < least) throw new Error(`${option} takes a whole number from ${least}, not ${value}\n${USAGE}`)
+  return n
+}
 
 function diff(argv: string[]): void {
   const paths: string[] = []
@@ -161,8 +188,8 @@ function diff(argv: string[]): void {
       return v
     }
     if (arg === '--case') only = value()
-    else if (arg === '--frame') frame = Number(value())
-    else if (arg === '--top') top = Number(value())
+    else if (arg === '--frame') frame = count(arg, value(), 1)
+    else if (arg === '--top') top = count(arg, value(), 1)
     else if (arg === '--skip') skip = value().split(',')
     else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}\n${USAGE}`)
     else paths.push(arg)
@@ -174,6 +201,10 @@ function diff(argv: string[]): void {
     console.log(`  ! ${message}`)
     mismatched = true
   }
+  for (const cb of b) {
+    if ((only === undefined || cb.name === only) && !a.some(c => c.name === cb.name)) fail(`${cb.name}: not in ${paths[0]}`)
+  }
+  if (only !== undefined && !a.some(c => c.name === only)) fail(`no case ${only} in ${paths[0]}`)
   for (const ca of a) {
     if (only !== undefined && ca.name !== only) continue
     const cb = b.find(c => c.name === ca.name)
@@ -182,6 +213,10 @@ function diff(argv: string[]): void {
       continue
     }
     let caseMax = { px: 0, layer: '', frame: 0 }
+    for (const sb of cb.samples) {
+      if ((frame === undefined || sb.frame === frame) && !ca.samples.some(s => s.frame === sb.frame)) fail(`${ca.name} frame ${sb.frame}: not in ${paths[0]}`)
+    }
+    if (frame !== undefined && !ca.samples.some(s => s.frame === frame)) fail(`${ca.name}: no frame ${frame} in ${paths[0]}`)
     for (const sa of ca.samples) {
       if (frame !== undefined && sa.frame !== frame) continue
       const sb = cb.samples.find(s => s.frame === sa.frame)
@@ -191,6 +226,9 @@ function diff(argv: string[]): void {
       }
       const rows: { name: string, max: number, mean: number, opacity: [number, number], shared?: string }[] = []
       const theirs = new Map(sb.layers.map(l => [l.name, l]))
+      for (const [run, layers] of [[paths[0], sa.layers], [paths[1], sb.layers]] as const) {
+        if (new Set(layers.map(l => l.name)).size !== layers.length) fail(`${ca.name} frame ${sa.frame}: two layers of one name in ${run}`)
+      }
       for (const la of sa.layers) {
         if (skip.includes(la.name)) continue
         const lb = theirs.get(la.name)
@@ -212,7 +250,7 @@ function diff(argv: string[]): void {
           max = Math.max(max, d)
           sum += d
         }
-        const shared = la.drawn.length === lb.drawn.length ? undefined : `${pairs.length} of ${la.drawn.length / 2}/${lb.drawn.length / 2}`
+        const shared = alike(la, lb) ? undefined : `${pairs.length} of ${la.drawn.length / 2}/${lb.drawn.length / 2}`
         rows.push({ name: la.name, max, mean: sum / pairs.length, opacity: [la.opacity, lb.opacity], shared })
         if (max > caseMax.px) caseMax = { px: max, layer: la.name, frame: sa.frame }
       }

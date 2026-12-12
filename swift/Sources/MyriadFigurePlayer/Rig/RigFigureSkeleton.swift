@@ -295,10 +295,10 @@ public enum RigFigureSkeleton {
         if (y + h / 2 - rest.hips.y) / rest.legSpan > lowOnLeg { return .leg(x + w / 2 < rest.hips.x ? .left : .right) }
         return .torso
     }
-    /// carryOnFigure (`:524`): a hem trails the hips and cloth hanging free in it trails its bone, on their own,
+    /// carryOnFigure (`:613`): a hem trails the hips and cloth hanging free in it trails its bone, on their own,
     /// then the bones carry the point, sideways and in depth (as `pitch` binds it); a layer the shader carries whole
     /// rides its bones in its layer transform instead.
-    public static func carry(_ input: SIMD2<Double>, standing: RigStanding.Binding?, skin: Skin?, pitch kind: RigFigurePitch.Kind? = nil, sways: [RigPartSway.Binding]?, shaderGlobalTransform: Bool, rest restPoint: SIMD2<Double>, frame f: RigSecondaryDeformation.Frame, figure: RigFigureBody) -> SIMD2<Double> {
+    public static func carry(_ input: SIMD2<Double>, standing: RigStanding.Binding?, skin: Skin?, pitch kind: RigFigurePitch.Kind?, sways: [RigPartSway.Binding]?, shaderGlobalTransform: Bool, rest restPoint: SIMD2<Double>, frame f: RigSecondaryDeformation.Frame, figure: RigFigureBody) -> SIMD2<Double> {
         var p = input
         if let standing, let stance = f.standing { p = RigStanding.applySkirtTrail(p,binding: standing,restX: restPoint.x,restY: restPoint.y,frame: stance) }
         if let sways { p = RigPartSway.apply(p,rest: restPoint,sways: sways,lags: figure.sways.lags) }
@@ -311,7 +311,7 @@ public enum RigFigureSkeleton {
     }
 }
 
-/// figureSkeleton.ts FigureBody (`:551`): a standing figure's bones in a running player, posed each frame from its
+/// figureSkeleton.ts FigureBody (`:670`): a standing figure's bones in a running player, posed each frame from its
 /// sway and stance; with figureFloat.ts (80ceeb944) a floating figure's springs pose them instead. With its trunk's
 /// shell and chest it leans in depth too (`pitch`, figurePitch.ts) and comes after a directed turn in turn (`turn`,
 /// figureTurn.ts).
