@@ -20,13 +20,14 @@ test('a Rust frame is the picture drawn at least twice and more than any other',
   assert.equal(mostDrawn([]), undefined)
 })
 
-// A stand-in for rust/examples/render.rs that draws, one draw after another, the pictures it is given in turn.
-function stand(pictures: string[]): { dir: string, run: (cases: string[]) => { status: number | null, out: string, kept: (name: string) => number, draws: number } } {
+// A stand-in for rust/examples/render.rs that draws, one draw after another, the pictures it is given in turn (none for
+// a null, exiting as if it had).
+function stand(pictures: Array<string | null>): { dir: string, run: (cases: string[]) => { status: number | null, out: string, kept: (name: string) => number, draws: number } } {
   const dir = mkdtempSync(join(tmpdir(), 'parity-test-'))
-  pictures.forEach((tone, i) => writeFileSync(join(dir, `${i}.png`), writePng({ width: 1, height: 1, rgba: Uint8Array.from([Number(tone), 0, 0, 255]) })))
+  pictures.forEach((tone, i) => tone !== null && writeFileSync(join(dir, `${i}.png`), writePng({ width: 1, height: 1, rgba: Uint8Array.from([Number(tone), 0, 0, 255]) })))
   writeFileSync(join(dir, 'next'), '0')
   const render = join(dir, 'render')
-  writeFileSync(render, `#!/bin/sh\nn=$(cat "${dir}/next")\ncp "${dir}/$n.png" "$6"\necho $((n + 1)) > "${dir}/next"\n`)
+  writeFileSync(render, `#!/bin/sh\nn=$(cat "${dir}/next")\n[ -f "${dir}/$n.png" ] && cp "${dir}/$n.png" "$6"\necho $((n + 1)) > "${dir}/next"\n`)
   chmodSync(render, 0o755)
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ anime25dPlayback: { pixelCanvas: { width: 10, height: 10 } } }))
   return {
@@ -66,6 +67,19 @@ test('a Rust frame that five draws do not settle is an error', () => {
     assert.equal(got.status, 1)
     assert.equal(got.draws, 5)
     assert.match(got.out, /unsettled: the Rust render drew 5 times without one picture drawn more than any other/)
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a draw that leaves no picture is an error, not the one before it again', () => {
+  const { dir, run } = stand(['10', null, '10'])
+  try {
+    const got = run(['missing'])
+    assert.equal(got.status, 1)
+    assert.equal(got.draws, 2)
+    assert.match(got.out, /no such file/)
   }
   finally {
     rmSync(dir, { recursive: true, force: true })

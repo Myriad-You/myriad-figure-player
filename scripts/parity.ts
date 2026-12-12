@@ -8,11 +8,11 @@
 // cases.json is an array of { name, driver, seconds, width, height, dpr?, light?, atlas?, bustFade?, physics? }: the
 // driver by the TypeScript driver's names (docs/driver.json), the canvas by its CSS size and device pixel ratio (the
 // native players draw the buffer the TypeScript player makes of it: runtimePolicy.ts). `--rust` defaults to rust/target/release/examples/render
-// (built beforehand); each Rust frame is drawn twice or more, the picture drawn most kept (`RUST_DRAWS`). The Swift
-// frames come from one `swift test --filter rendersAPackageForComparison` run, behind `--slot` (a command the run is
-// wrapped in, such as a machine's build queue) when given. `--render` draws only those
-// ports again (`none`: compares the frames out dir has); a frame a port cannot draw (Swift without a driver field) is
-// reported as not drawn.
+// (built beforehand); each Rust frame is drawn twice or more (up to the constant `RUST_DRAWS`), the picture drawn most
+// kept. The Swift frames come from one `swift test --filter rendersAPackageForComparison` run, behind `--slot` (a
+// command the run is wrapped in, such as a machine's build queue) when given. `--render` draws only those ports again
+// (`none`: compares the frames out dir has); a frame a port cannot draw (Swift without a driver field) is reported as
+// not drawn.
 //
 // This player is asked for the driver through FigurePlayer's own driving (set(), eased toward over `seconds`, kept within
 // her motion envelope, her head following her torso's turn); the Rust one through FigureCore's (the same driving), and
@@ -385,6 +385,7 @@ function renderRust(pkg: string, cases: Case[], out: string, binary: string): nu
     const drawn: Buffer[] = []
     const kept = (): Buffer | undefined => mostDrawn(drawn)
     while (kept() === undefined && drawn.length < RUST_DRAWS) {
+      rmSync(file, { force: true })
       const run = spawnSync(binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', maxBuffer: MAX_BUFFER })
       if (run.error) throw run.error
       if (run.status !== 0) throw new Error(`${c.name}: the Rust render failed\n${run.stderr}`)
