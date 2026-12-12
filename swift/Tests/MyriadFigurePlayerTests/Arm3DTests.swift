@@ -1254,9 +1254,13 @@ private struct PictureLevels: Decodable {
     let texture = try picture(true)
     #expect(texture.mipmapLevelCount == seen.levels.count + 1)
     #expect(read(texture, 0) == seen.pixels)
+    // Where it was measured, on an Apple GPU, to the byte. A virtual machine's GPU (CI's macOS runners: "Apple
+    // Paravirtual device") rounds a weight between texels its own way: a level off at each step, made from the one above
+    // as it came out (rust/src/arm3d/tests.rs allows the same off Metal).
+    let virtual = device.name.localizedCaseInsensitiveContains("paravirtual")
     for (i, want) in seen.levels.enumerated() where i + 1 < texture.mipmapLevelCount {
-        let level = i + 1, got = read(texture, level)
-        let off = zip(got, want).enumerated().filter { $0.element.0 != $0.element.1 }.map { "\($0.offset): \($0.element.0) not \($0.element.1)" }
-        #expect(got.count == want.count && off.isEmpty, "level \(level) (\(max(seen.width >> level, 1)) × \(max(seen.height >> level, 1))): \(off)")
+        let level = i + 1, got = read(texture, level), far = virtual ? level : 0
+        let off = zip(got, want).enumerated().filter { abs(Int($0.element.0) - Int($0.element.1)) > far }.map { "\($0.offset): \($0.element.0) not \($0.element.1)" }
+        #expect(got.count == want.count && off.isEmpty, "level \(level) (\(max(seen.width >> level, 1)) × \(max(seen.height >> level, 1))) on \(device.name): \(off)")
     }
 }
