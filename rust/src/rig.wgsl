@@ -35,7 +35,9 @@ struct Frame {
     neck_layer: vec4<f32>,
     neck_bands: array<vec4<f32>, 8>,
     // How the atlas is read (`atlasSampling.ts`), by how large an atlas pixel is drawn: (0 as it
-    // always was, 1 Catmull-Rom from level 0, 2 leaning to the finer level by a LOD bias; the bias).
+    // always was, 1 Catmull-Rom from level 0, 2 leaning to the finer level by a LOD bias; the bias);
+    // then how many of the atlas's rows there are (rows added below it at load, not on the GPU) to
+    // each of the package's, which the atlas on the GPU keeps alone (`atlas_at`).
     sampling: vec4<f32>,
 };
 
@@ -78,6 +80,12 @@ fn catmull_rom(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> vec4<f32> {
     r += textureSampleLevel(t, s, vec2<f32>(p3.x, p3.y), 0.0) * w3.x * w3.y;
     let a = clamp(r.a, 0.0, 1.0);
     return vec4<f32>(clamp(r.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
+}
+
+// Where `uv`, in shares of the atlas with the rows added below it at load, is in the atlas on the GPU: the package's
+// rows alone, as the reference player has it (its levels made from that size). Likewise a derivative.
+fn atlas_at(uv: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(uv.x, uv.y * frame.sampling.z);
 }
 
 // A read of the atlas (or a picture of its own) as `frame.sampling` has it (`atlasSample`).
@@ -156,7 +164,7 @@ fn vs(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, @location(2)
 
 @fragment
 fn mask_fs(in: Out) -> @location(0) vec4<f32> {
-    let alpha = atlas_sample(atlas, atlas_sampler, in.uv).a;
+    let alpha = atlas_sample(atlas, atlas_sampler, atlas_at(in.uv)).a;
     if (in.state >= 1536u) {
         // Her face's coverage, for brows shown through her hair.
         return vec4<f32>(0.0, 0.0, 0.0, alpha);
@@ -210,7 +218,7 @@ fn crying(color: vec4<f32>, local: vec2<f32>, rect: vec4<f32>, side: f32, gx: ve
     let widen = 1.0 + tip * (0.07 + grow * 0.13);
     let center = tear_center(source_y, side);
     let source = vec2<f32>(center + (local.x - center) / widen, source_y);
-    let attached = atlas_sample_grad(atlas, atlas_sampler, rect.xy + source * rect.zw, gx, gy);
+    let attached = atlas_sample_grad(atlas, atlas_sampler, atlas_at(rect.xy + source * rect.zw), atlas_at(gx), atlas_at(gy));
     let base = water(color, local.y);
     let attached_water = water(attached, source_y) * step(root_y, local.y) * step(local.y, root_y + span * stretch);
 
@@ -221,7 +229,7 @@ fn crying(color: vec4<f32>, local: vec2<f32>, rect: vec4<f32>, side: f32, gx: ve
     let at = vec2<f32>(drop_x + side * drop * 0.012 + sin(drop * 3.14159265) * side * 0.004, 0.83 + drop * 0.10 + drop * drop * 0.035);
     let radius = vec2<f32>(mix(0.042, 0.031, drop), mix(0.052, 0.039, drop));
     let drop_source = vec2<f32>(drop_x + (local.x - at.x) * (0.068 / radius.x), drop_y + (local.y - at.y) * (0.072 / radius.y));
-    let drop_sample = atlas_sample_grad(atlas, atlas_sampler, rect.xy + drop_source * rect.zw, gx, gy);
+    let drop_sample = atlas_sample_grad(atlas, atlas_sampler, atlas_at(rect.xy + drop_source * rect.zw), atlas_at(gx), atlas_at(gy));
     let drop_water = water(drop_sample, drop_source.y) * step(0.805, drop_source.y) * step(drop_source.y, 0.955) * visible;
 
     let dry = color * (1.0 - base);
@@ -250,7 +258,7 @@ fn neck_opacity(uv: vec2<f32>) -> f32 {
 
 @fragment
 fn color_fs(in: Out) -> @location(0) vec4<f32> {
-    return shade(in, atlas_sample(atlas, atlas_sampler, in.uv));
+    return shade(in, atlas_sample(atlas, atlas_sampler, atlas_at(in.uv)));
 }
 
 // A layer with a picture of its own instead of its place in the atlas (`u_own_uv`): the body a

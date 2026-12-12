@@ -1174,8 +1174,13 @@ impl Atlas {
 
     /// How many mip levels it is drawn with: three, fewer for an atlas under 4 pixels.
     pub fn level_count(&self) -> u32 {
-        MIP_LEVELS.min(self.width.max(self.height).max(1).ilog2() + 1)
+        level_count(self.width, self.height)
     }
+}
+
+/// How many mip levels an atlas `width` × `height` is drawn with (`Atlas::level_count`).
+pub(crate) fn level_count(width: u32, height: u32) -> u32 {
+    MIP_LEVELS.min(width.max(height).max(1).ilog2() + 1)
 }
 
 /// Straight alpha to premultiplied, rounded as the Mac's `RigAtlasPixels` does.
