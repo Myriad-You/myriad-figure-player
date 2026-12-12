@@ -9,6 +9,7 @@ import {
   skinFigurePoint,
   solveFigurePose,
 } from './figureSkeleton'
+import { anime25DLayerBaseName } from './layerGpuAssembly'
 
 const anchors = {
   face: { x0: 450, y0: 100, x1: 550, y1: 220, cx: 500, cy: 160 },
@@ -149,6 +150,10 @@ test('layers ride the bones they hang from', () => {
   // A coat's lining tucked behind a thigh hangs from the shoulders with the coat.
   assert.deepEqual(bindFigureSkin('topwear', { x: 430, y: 900, w: 70, h: 400, group: 'body' }, rest), { kind: 'torso' })
   assert.equal(bindFigureSkin('topwear', top, null), null)
+  // Hair listed with the body hangs from the chest by the name its layer is bound by, however low it reaches.
+  for (const role of ['front-hair', 'back-hair']) {
+    assert.deepEqual(bindFigureSkin(anime25DLayerBaseName(role), { x: 520, y: 1100, w: 30, h: 30, group: 'body' }, rest), { kind: 'chest' })
+  }
 })
 
 test('the collar clip a neck is drawn through goes where the bones carry the neck', async () => {

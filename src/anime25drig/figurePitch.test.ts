@@ -12,6 +12,7 @@ import {
 } from './figurePitch'
 import { FigureBody, figureRest } from './figureSkeleton'
 import { leanAnime25DAttachment } from './layerAttachment'
+import { anime25DLayerBaseName } from './layerGpuAssembly'
 
 // A figure 1400 tall: face 100–220, neck's foot 270, waist 451.5, hips 600, ground 1400.
 const anchors = {
@@ -86,6 +87,10 @@ test('the trunk and the legs are one field: a belt drawn with the shirt stays on
     assert.deepEqual(bindFigurePitch(role, { group: 'body' }), { kind: 'trunk' })
   }
   assert.deepEqual(bindFigurePitch('face', { group: 'head' }), { kind: 'head' })
+  // Hair listed with the body leans with the head, by the name its layer is bound by.
+  for (const role of ['front-hair', 'back-hair']) {
+    assert.deepEqual(bindFigurePitch(anime25DLayerBaseName(role), { group: 'body' }), { kind: 'head' })
+  }
   const forward = leaning(FIGURE_PITCH_FORWARD, 0.45)
   const back = leaning(-FIGURE_PITCH_BACK, 0.45)
   const { ankleY } = forward.rest

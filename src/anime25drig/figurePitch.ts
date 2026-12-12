@@ -602,4 +602,4 @@ export function bindFigurePitch(
 /** A collar is the chest's: only the neck's skin and what is worn on it go up under the chin with the head. */
 const NECK_ROLES = new Set(['neck', 'neckwear'])
 /** Parts of the head a package may list with the body. */
-const HEAD_ROLES = new Set(['hair', 'front-hair', 'back-hair', 'earwear', 'headwear'])
+const HEAD_ROLES = new Set(['hair', 'front hair', 'back hair', 'earwear', 'headwear'])
