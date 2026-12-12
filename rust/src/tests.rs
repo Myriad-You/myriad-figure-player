@@ -2581,8 +2581,8 @@ fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
     let mesh = Mesh::build(&playback).unwrap();
     // Her stage stands the laces with her shoe, and the bow still rides its anchor.
     let stage = crate::stage::Stage::new(&playback, &mesh, None);
-    assert!(!stage.rides_anchor(4), "laces stand with her shoe");
-    assert!(stage.rides_anchor(5), "a bow rides its anchor");
+    assert!(!stage.rides_anchor(4) && stage.stands_with_limb(4), "laces stand with her shoe");
+    assert!(stage.rides_anchor(5) && !stage.stands_with_limb(5), "a bow rides its anchor");
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
     let mut ride = |rider: usize, host: usize| body.ride(rider, host, &playback.layers, &playback.limbs, &mesh.rest[mesh.ranges[rider].clone().unwrap()]);
     assert!(!ride(5, 1), "a bow on her thigh");
