@@ -75,6 +75,8 @@ pub struct Renderer {
     own_layout: wgpu::BindGroupLayout,
     own_sampler: wgpu::Sampler,
     owned: HashMap<(usize, u64), wgpu::BindGroup>,
+    /// Each piece cut out of a layer it shared, with a picture of its own (`createCutTexture`).
+    cuts: Vec<(usize, crate::arm3d::picture::Tex)>,
     /// Her jewellery's glints, each drawn right after its piece.
     glint: crate::glint_pass::GlintPass,
     /// Each layer's place in the atlas.
@@ -411,6 +413,7 @@ impl Renderer {
             own_layout,
             own_sampler,
             owned: HashMap::new(),
+            cuts: cut_pictures(playback, atlas),
             glint,
             rects: playback.layers.iter().map(|l| [l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h]).collect(),
             front,
@@ -737,13 +740,16 @@ impl Renderer {
                 follows.insert(*layer);
             }
         }
-        // A layer a cloth is lifted off, drawn in its place without it.
-        let mut worn: HashMap<usize, u64> = HashMap::new();
+        // The layers drawn with a picture of their own (`ownTexture`): a piece cut out of a layer it shared
+        // (`createCutTexture`), and a layer a cloth is lifted off, drawn in its place without it.
+        let mut pictured: HashMap<usize, u64> = HashMap::new();
         let count = self.rects.len();
-        for (layer, tex) in pose.worn.iter().filter(|(l, _)| *l < count) {
+        let cuts = std::mem::take(&mut self.cuts);
+        for (layer, tex) in cuts.iter().chain(pose.worn.iter()).filter(|(l, _)| *l < count) {
             self.own_group(device, queue, *layer, tex, [0.0, 0.0, 1.0, 1.0]);
-            worn.insert(*layer, tex.id);
+            pictured.insert(*layer, tex.id);
         }
+        self.cuts = cuts;
         // The cloths themselves, with their own pictures and vertices.
         let mut cloths: Vec<Vec<Cloth>> = Vec::new();
         for draw in &pose.arms {
@@ -828,9 +834,9 @@ impl Renderer {
                     }
                     let at_face = face.is_some_and(|f| self.spans[i].start == f);
                     if at_face {
-                        for (b, _) in behind.iter().filter(|(b, _)| !(on_surface && worn.contains_key(b))) {
-                            // One a cloth is lifted off, without it, as in its own place (`drawBehindFace`).
-                            if let Some(id) = worn.get(b) {
+                        for (b, _) in behind.iter().filter(|(b, _)| !(on_surface && pictured.contains_key(b))) {
+                            // One with a picture of its own, as in its own place (`drawBehindFace`).
+                            if let Some(id) = pictured.get(b) {
                                 pass.set_pipeline(&self.own);
                                 pass.set_bind_group(2, &self.owned[&(*b, *id)], &[]);
                                 pass.draw_indexed(self.spans[*b].clone(), 0, 1..2);
@@ -842,9 +848,9 @@ impl Renderer {
                     }
                     if !drawn[i] {
                         // Too faint to draw at all (`drawLayer`).
-                    } else if on_surface && worn.contains_key(&i) {
+                    } else if on_surface && pictured.contains_key(&i) {
                         // Nothing of it on her surface: its own picture has none.
-                    } else if let Some(id) = worn.get(&i) {
+                    } else if let Some(id) = pictured.get(&i) {
                         pass.set_pipeline(&self.own);
                         pass.set_bind_group(2, &self.owned[&(i, *id)], &[]);
                         pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
@@ -885,7 +891,7 @@ impl Renderer {
                     // its triangles sit at the end of the buffer, and not its grid as well.
                     (None, Some(_)) | (None, None) if self.clipped => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
                     (None, Some(_)) => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
-                    (None, None) if !follows.is_empty() || !worn.is_empty() || brows_after.is_some() || !glints.is_empty() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
+                    (None, None) if !follows.is_empty() || !pictured.is_empty() || brows_after.is_some() || !glints.is_empty() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
                     // All of her at once, but what is too faint to draw: a call a run of layers drawn.
                     (None, None) => drawn_runs(&self.spans, &drawn).into_iter().for_each(|run| pass.draw_indexed(run, 0, 0..1)),
                 }
@@ -940,7 +946,7 @@ impl Renderer {
                 self.arm.composite(device, &mut pass, &arm);
                 if arm.marks.is_some() && !draw.front.is_empty() {
                     self.arm.mark(device, &mut pass, &arm, true);
-                    self.redraw(&mut pass, &self.shared, &mask.group, &draw.front, &worn, &drawn);
+                    self.redraw(&mut pass, &self.shared, &mask.group, &draw.front, &pictured, &drawn);
                 }
                 drop(pass);
                 // On her surface too, flat and in front of all the rest (what lies behind a raised hand
@@ -953,7 +959,7 @@ impl Renderer {
                     if arm.marks.is_some() && !draw.front.is_empty() {
                         let mut pass = begin_on(&mut encoder, view);
                         self.arm.mark(device, &mut pass, &arm, true);
-                        self.redraw(&mut pass, &la.shared, &mask.group, &draw.front, &worn, &drawn);
+                        self.redraw(&mut pass, &la.shared, &mask.group, &draw.front, &pictured, &drawn);
                     }
                 }
                 // The arm's cloth over it: what of it lies under the forearm, but for the forearm and
@@ -982,7 +988,7 @@ impl Renderer {
                         if let Some(front) = &c.front {
                             self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
                         }
-                        self.redraw(&mut pass, &self.shared, &mask.group, &c.over, &worn, &drawn);
+                        self.redraw(&mut pass, &self.shared, &mask.group, &c.over, &pictured, &drawn);
                         drop(pass);
                         if let Some((view, la)) = on_surface {
                             let mut pass = begin_on(&mut encoder, view);
@@ -993,7 +999,7 @@ impl Renderer {
                             if let Some(front) = &c.front {
                                 self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
                             }
-                            self.redraw(&mut pass, &la.shared, &mask.group, &c.over, &worn, &drawn);
+                            self.redraw(&mut pass, &la.shared, &mask.group, &c.over, &pictured, &drawn);
                         }
                     }
                 }
@@ -1064,9 +1070,9 @@ impl Renderer {
     }
 
     /// `redraw`: `layers` again, only where the stencil is marked, but those too faint to draw
-    /// (`drawn`); those wearing a picture of their own in it.
+    /// (`drawn`); those with a picture of their own (`pictured`) in it.
     /// From the light atlas (`shared` its), on her surface: nothing with a picture of its own.
-    fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], worn: &HashMap<usize, u64>, drawn: &[bool]) {
+    fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], pictured: &HashMap<usize, u64>, drawn: &[bool]) {
         let on_surface = !std::ptr::eq(shared, &self.shared);
         pass.set_stencil_reference(STENCIL);
         pass.set_bind_group(0, shared, &[]);
@@ -1074,8 +1080,8 @@ impl Renderer {
         pass.set_vertex_buffer(0, self.positions.slice(..));
         pass.set_vertex_buffer(1, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for &i in layers.iter().filter(|&&i| i < self.spans.len() && drawn[i] && !(on_surface && worn.contains_key(&i))) {
-            match worn.get(&i) {
+        for &i in layers.iter().filter(|&&i| i < self.spans.len() && drawn[i] && !(on_surface && pictured.contains_key(&i))) {
+            match pictured.get(&i) {
                 Some(id) => {
                     pass.set_pipeline(&self.front_own);
                     pass.set_bind_group(2, &self.owned[&(i, *id)], &[]);
@@ -1282,4 +1288,22 @@ mod drawn_tests {
         let all = 0..mesh.indices.len() as u32;
         assert_eq!(drawn_runs(&mesh.spans, &vec![true; mesh.spans.len()]), [all]);
     }
+}
+
+/// The pieces cut out of a layer they shared (`split`), each with its pixels as a picture of its own: premultiplied,
+/// without levels, read as they are however small she is drawn (`createCutTexture`). The rows they are laid on below
+/// the atlas hold those pixels, premultiplied as the web rounds them.
+fn cut_pictures(playback: &crate::package::Playback, atlas: &crate::package::Atlas) -> Vec<(usize, crate::arm3d::picture::Tex)> {
+    let (width, height) = (atlas.width as usize, atlas.height as usize);
+    playback
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.cut.is_some())
+        .filter_map(|(i, l)| {
+            let art = crate::split::crop(l, width, height, &atlas.levels[0])?;
+            // Already premultiplied: a picture of its own is uploaded as it is.
+            Some((i, crate::arm3d::picture::Tex { premultiplied: true, ..crate::arm3d::picture::Tex::new(art.pixels, art.width, art.height, false) }))
+        })
+        .collect()
 }

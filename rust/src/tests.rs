@@ -2964,6 +2964,70 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     assert_eq!(at(7, 20), [0, 255, 0, 255]);
 }
 
+/// A piece cut out of a layer it shared is drawn from a picture of its own, read as it is however small she is drawn,
+/// as the web gives it one without levels (`createCutTexture`), not from the atlas's blurred levels.
+#[test]
+fn a_piece_cut_out_of_a_layer_is_drawn_from_its_own_picture_without_levels() {
+    let Some((_one_at_a_time, device, queue)) = gpu() else {
+        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    // Her face in a corner, green; the piece below it, drawn in half-clear stripes two atlas pixels wide, red and blue,
+    // with the atlas two and a half times as fine as her canvas.
+    let mut face = layer("face", "face", None, None, [0.0, 0.0, 10.0, 10.0]);
+    face["atlas"] = json!({"x": 0.75, "y": 0.0, "w": 0.0625, "h": 0.0625});
+    let mut gem = layer("part:0:gem", "objects", None, None, [100.0, 100.0, 100.0, 200.0]);
+    gem["atlas"] = json!({"x": 0.0, "y": 0.0, "w": 0.5, "h": 1.0});
+    let mut playback = Playback::read(&manifest(vec![face, gem])).unwrap();
+    playback.layers[1].cut = Some(Cut { from: "face".into(), anchor: [150.0, 100.0] });
+    let size = 512usize;
+    let mut base = vec![0u8; size * size * 4];
+    for y in 0..size {
+        for x in 0..size {
+            let p = if x >= 384 { [0, 255, 0, 255] } else if (x / 2) % 2 == 0 { [128, 0, 0, 128] } else { [0, 0, 128, 128] };
+            base[(y * size + x) * 4..][..4].copy_from_slice(&p);
+        }
+    }
+    let rig = Rig { playback, atlas: Atlas::with_mips(size as u32, size as u32, base) };
+    let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(&rig.playback).unwrap()).unwrap();
+    // A quarter of her canvas: some ten atlas pixels to each of hers.
+    let (w, h) = (75u32, 100u32);
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: ATLAS_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let (pose, positions) = staged(&rig.playback, None, &Driver::default(), 0.0);
+    renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, &positions);
+    let row = (w * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        target.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let data = buffer.slice(..).get_mapped_range().unwrap();
+    // Inside the piece (canvas 100..200 × 100..300, here 25..50 × 25..75).
+    let inside: Vec<[u8; 4]> = (30..70).flat_map(|y| (28..47).map(move |x| (x, y))).map(|(x, y)| data[(y * row + x * 4) as usize..][..4].try_into().unwrap()).collect();
+    // Read from its own picture, many of her pixels land on one stripe: mostly red or mostly blue, half clear,
+    // premultiplied once. The atlas's levels would make every one of them purple.
+    let stripe = inside.iter().filter(|p| p[0].abs_diff(p[2]) > 100).count();
+    assert!(stripe * 5 > inside.len(), "{stripe} of {} mostly red or mostly blue: {:?}", inside.len(), &inside[..8]);
+    assert!(inside.iter().all(|p| p[3].abs_diff(128) <= 1 && p[1] == 0), "{:?}", inside.iter().find(|p| p[3].abs_diff(128) > 1 || p[1] != 0));
+    let reddest = inside.iter().map(|p| p[0]).max().unwrap();
+    assert!(reddest.abs_diff(128) <= 1, "premultiplied once: {reddest}");
+}
+
 #[test]
 fn a_cloth_is_cut_from_her_top_but_not_its_lining_or_a_piece_cut_out_of_a_layer() {
     let layers = vec![
