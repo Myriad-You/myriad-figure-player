@@ -987,7 +987,6 @@ fn a_modelled_arms_pictures_are_baked_as_they_were() {
     assert_eq!(&baked, kept["pictures"].as_array().unwrap());
 }
 
-
 /// `fixtures/bake-figure/` as her arms are bound from it (no meshes), with its atlas as the package gives it,
 /// premultiplied as `Atlas` keeps it, and how wide and high that is.
 fn with_bake_figure(check: impl FnOnce(&super::side::Figure, &crate::package::Rig, &[u8], usize, usize)) {
@@ -1076,3 +1075,12 @@ fn a_cloth_is_cut_from_the_atlas_as_drawn() {
     });
 }
 
+/// Her atlas as it came is kept only until her arms are bound from it.
+#[test]
+fn the_atlas_as_it_came_is_let_go_once_her_arms_are_bound() {
+    let (manifest, atlas) = bake_figure();
+    let rig = crate::package::Rig::read(&manifest, &atlas).unwrap();
+    assert!(rig.playback.atlas_as_read.is_some(), "kept for her modelled arms");
+    let (kept, modelled) = crate::frame::FigureCore::read(&manifest, &atlas).unwrap().atlas_as_read_kept();
+    assert_eq!((kept, modelled), (false, [true, true]));
+}

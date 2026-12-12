@@ -230,7 +230,7 @@ pub struct Stage {
     /// Her drawn gesture arms, raised flat (`armVariantPresenter`), and those carrying a 3D model,
     /// played as it (`Arm3DSide`).
     gestures: crate::gesture::Gestures,
-    modelled: crate::arm3d::arms::Arms,
+    pub(crate) modelled: crate::arm3d::arms::Arms,
     /// How far she may move as drawn: her collar, her clothes, a hand on her head (`RigMotionEnvelope`).
     envelope: Profile,
     /// Which of her two closed-eye drawings shows (`RigClosedEyePresentation`).

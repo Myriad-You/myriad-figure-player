@@ -534,11 +534,19 @@ pub const BUST_FADE: f32 = 0.12;
 pub const SUBSTEP: f64 = 0.05;
 
 impl FigureCore {
+    /// Whether she still keeps her atlas as it came, and has arms bound from it (`[L, R]` modelled).
+    #[cfg(test)]
+    pub(crate) fn atlas_as_read_kept(&self) -> (bool, [bool; 2]) {
+        (self.rig.playback.atlas_as_read.is_some(), self.stage.modelled.modelled())
+    }
+
     /// Reads a package (`manifest.json`, `atlas.png`) as `Rig::read` does.
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<FigureCore, RigError> {
-        let rig = Rig::read(manifest, atlas_png)?;
+        let mut rig = Rig::read(manifest, atlas_png)?;
         let mesh = Mesh::build(&rig.playback)?;
         let stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+        // Her arms are bound: the atlas as it came, kept for them, is let go.
+        rig.playback.atlas_as_read = None;
         let fixed = Fixed::of(&rig, &mesh);
         let playback = &rig.playback;
         let layout = Layout {
