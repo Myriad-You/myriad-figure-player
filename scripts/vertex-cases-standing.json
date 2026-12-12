@@ -1,0 +1,9 @@
+[
+  { "name": "rest", "driver": {}, "seconds": 2, "sampled": [1, 60, 120] },
+  { "name": "lean", "driver": { "bodyPitch": 0.8 }, "seconds": 4, "sampled": [6, 12, 18, 24, 30, 36, 48, 60, 120, 240] },
+  { "name": "lean-back", "driver": { "bodyPitch": -0.8 }, "seconds": 4, "sampled": [6, 12, 18, 24, 36, 60, 240] },
+  { "name": "turn", "driver": { "torsoTurn": 0.8 }, "seconds": 4, "sampled": [6, 12, 18, 24, 30, 36, 48, 60, 120, 240] },
+  { "name": "lean-turn", "driver": { "bodyPitch": 0.6, "torsoTurn": 0.5 }, "seconds": 6, "sampled": [6, 12, 18, 24, 30, 36, 48, 60, 120, 240, 360] },
+  { "name": "turn-lean", "driver": { "torsoTurn": 0.8, "bodyPitch": 0.6 }, "seconds": 1, "sampled": [6, 12, 18, 24, 36, 60] },
+  { "name": "lean-nophys", "driver": { "bodyPitch": 0.6, "torsoTurn": 0.5 }, "seconds": 1, "sampled": [6, 12, 24, 60], "physics": false }
+]
