@@ -897,6 +897,72 @@ fn a_directed_torso_turn_takes_its_share_of_her_torso_over() {
     assert!((half - (own * 0.5 + 0.7 * 0.45)).abs() < 1e-9, "{half} {own}");
 }
 
+#[test]
+fn standing_her_arms_hang_from_their_shoulders_as_her_lean_carries_them() {
+    // `writeArmJoint`: an arm's joint vertex goes through `deformAnime25DSecondaryPoint`, whose `carryOnFigure` skins it
+    // on her bones and then leans it with them (`pitch.carryPoint` with its layer's `figurePitch`), before it is taken
+    // off to the shoulder; and in `updateSprings` the lean it takes is the one `prepareHeadFrame` has just asked.
+    use crate::figure::{Body, Lean};
+    let piece = |name: &str, role: &str, side: Option<&str>, rect: [f32; 4], atlas: [f32; 4]| {
+        json!({"name": name, "role": role, "group": "body", "side": side, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": 1,
+               "atlas": {"x": atlas[0], "y": atlas[1], "w": atlas[2], "h": atlas[3]}})
+    };
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50},
+                         "skeleton": {"joints": {"shoulderL": {"x": 105, "y": 105}, "shoulderR": {"x": 195, "y": 105}}}});
+    let layers = vec![
+        layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
+        piece("legwear-L", "legwear", Some("L"), [110.0, 180.0, 35.0, 210.0], [0.0, 0.0, 0.1, 0.1]),
+        piece("legwear-R", "legwear", Some("R"), [155.0, 180.0, 35.0, 210.0], [0.0, 0.0, 0.1, 0.1]),
+        piece("handwear-L", "handwear", Some("L"), [95.0, 100.0, 20.0, 100.0], [0.0, 0.0, 0.25, 0.5]),
+        piece("handwear-R", "handwear", Some("R"), [185.0, 100.0, 20.0, 100.0], [0.5, 0.0, 0.25, 0.5]),
+    ];
+    let mut playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
+    stand(&mut playback, 150.0, 140.0);
+    let mesh = Mesh::build(&playback).unwrap();
+    let atlas = Atlas { width: 64, height: 64, levels: vec![[230u8, 190, 170, 255].repeat(64 * 64)] };
+    let new = || Body::new(&playback, &mesh.ranges, &mesh.rest, Some(&atlas)).unwrap();
+    // Each joint vertex as drawn before her bones carry it: where it was drawn.
+    let rest = |layer: usize, vertex: usize| {
+        let [x, y] = mesh.rest[mesh.ranges[layer].as_ref()?.start + vertex];
+        Some(([x as f64, y as f64], [x as f64, y as f64]))
+    };
+    let joints: Vec<(usize, usize, [f64; 2])> = new().arms().joints().collect();
+    assert_eq!(joints.len(), 2, "both arms hang from her shoulders");
+    let shoulders = |body: &Body| joints.iter().map(|&(layer, _, _)| body.arms().shoulder(layer).unwrap()).collect::<Vec<_>>();
+    // Leaning toward you as a held `bodyPitch` has her, her physics off: each arm hangs from where her joint vertex
+    // is drawn, taken off to its shoulder.
+    let mut body = new();
+    for _ in 0..3 {
+        body.step(0.0, 1.0 / 60.0, rest, |p| p, Lean { pitch: 1.0, ..Default::default() }, false);
+    }
+    let mut drawn = mesh.rest.clone();
+    body.carry(&mesh.ranges, &mesh.rest, &mut drawn, &crate::figure::Turning { torso: None, yaw: 0.0, neck_bottom: 100.0, chest_y: 140.0 });
+    let mut upright = new();
+    for _ in 0..3 {
+        upright.step(0.0, 1.0 / 60.0, rest, |p| p, Lean::default(), false);
+    }
+    let upright = shoulders(&upright);
+    for (&(layer, vertex, pivot), shoulder) in joints.iter().zip(shoulders(&body)) {
+        let at = mesh.ranges[layer].as_ref().unwrap().start + vertex;
+        let expected = [pivot[0] + (drawn[at][0] - mesh.rest[at][0]) as f64, pivot[1] + (drawn[at][1] - mesh.rest[at][1]) as f64];
+        assert!((shoulder[0] - expected[0]).abs() < 1e-3 && (shoulder[1] - expected[1]).abs() < 1e-3, "layer {layer}: {shoulder:?}, not {expected:?}");
+        // (Which her lean has moved: upright, it would be elsewhere.)
+        let upright = upright[joints.iter().position(|j| j.0 == layer).unwrap()];
+        assert!((shoulder[0] - upright[0]).hypot(shoulder[1] - upright[1]) > 0.5, "{shoulder:?} {upright:?}");
+    }
+    // With her physics on, the frame a lean is asked her shoulders already go with it.
+    let mut body = new();
+    for _ in 0..3 {
+        body.step(0.0, 1.0 / 60.0, rest, |p| p, Lean::default(), true);
+    }
+    let still = shoulders(&body);
+    body.step(0.0, 1.0 / 60.0, rest, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
+    for (now, was) in shoulders(&body).iter().zip(&still) {
+        assert!((now[0] - was[0]).hypot(now[1] - was[1]) > 1e-3, "{now:?} {was:?}");
+    }
+}
+
 /// A layer to paint: `(name, role, [x, y, w, h], atlas x, its colour by canvas point)`.
 type Painted<'a> = (&'a str, &'a str, [f32; 4], usize, &'a dyn Fn(f32, f32) -> [u8; 4]);
 

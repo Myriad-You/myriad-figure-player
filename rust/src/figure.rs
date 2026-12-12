@@ -1028,12 +1028,16 @@ impl Body {
         let pose = self.posed(body_reach);
         let substep = (dt.is_finite() && dt > 0.0).then_some(dt.min(0.05));
         self.lean_on(&lean, &pose.chest);
-        let (rest, skins) = (&self.rest, &self.skins);
-        // Each joint swung as its arm was the frame before, then carried.
+        let (rest, skins, kinds) = (&self.rest, &self.skins, &self.kinds);
+        let leaning = self.pitch.as_ref().filter(|p| p.active());
+        // Each joint swung as its arm was the frame before, then carried: on her bones, then
+        // leaning toward you or away with them as its layer does (`writeArmJoint` takes the joint
+        // through `carryOnFigure`, this lean just asked), then off to the shoulder and lifted.
         let swung: Vec<_> = self.arms.joints().filter_map(|(layer, vertex, _)| joint(layer, vertex).map(|(p, r)| (layer, self.arms.swing(layer, vertex, p, r), r))).collect();
         let shoulder = |layer: usize, _: usize, pivot: [f64; 2]| match swung.iter().find(|(l, _, _)| *l == layer) {
             Some(&(_, p, r)) => {
                 let q = rest.skin(p, r[1], skins[layer], &pose);
+                let q = leaning.map_or(q, |pitch| pitch.carry_point(q, kinds[layer], r));
                 lift([pivot[0] + q[0] - r[0], pivot[1] + q[1] - r[1]])
             }
             None => pose.chest.apply(pivot),
