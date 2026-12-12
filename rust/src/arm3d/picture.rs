@@ -48,28 +48,4 @@ impl Tex {
             .collect();
         Tex { premultiplied: true, ..Tex::new(pixels, width, height, false) }
     }
-
-    /// Its mip chain as GL's `generateMipmap` makes it: each level a 2 × 2 box of the last.
-    pub fn levels(&self) -> Vec<(u32, u32, Vec<u8>)> {
-        let mut out = vec![(self.width, self.height, self.pixels.as_ref().clone())];
-        if !self.mip {
-            return out;
-        }
-        while let Some((w, h, last)) = out.last().filter(|(w, h, _)| *w > 1 || *h > 1) {
-            let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-            let (w, h) = (*w as usize, *h as usize);
-            let mut next = vec![0u8; nw as usize * nh as usize * 4];
-            for y in 0..nh as usize {
-                for x in 0..nw as usize {
-                    for c in 0..4 {
-                        let at = |xx: usize, yy: usize| last[(yy.min(h - 1) * w + xx.min(w - 1)) * 4 + c] as u32;
-                        let sum = at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1);
-                        next[(y * nw as usize + x) * 4 + c] = ((sum + 2) / 4) as u8;
-                    }
-                }
-            }
-            out.push((nw, nh, next));
-        }
-        out
-    }
 }

@@ -335,25 +335,7 @@ impl View {
         if let Some(view) = self.textures.get(&tex.id) {
             return view.clone();
         }
-        let levels = tex.levels();
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("arm3d picture"),
-            size: wgpu::Extent3d { width: tex.width, height: tex.height, depth_or_array_layers: 1 },
-            mip_level_count: levels.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: COLOR,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        for (level, (w, h, pixels)) in levels.iter().enumerate() {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                pixels,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(*h) },
-                wgpu::Extent3d { width: *w, height: *h, depth_or_array_layers: 1 },
-            );
-        }
+        let texture = upload(device, queue, tex);
         let view = texture.create_view(&Default::default());
         self.textures.insert(tex.id, view.clone());
         view
@@ -1011,4 +993,30 @@ fn mark_rows(sleeve: &Mesh, frame: &Frame, rest_at: &[f64], pose: &Pose, up: boo
 
 fn pipe(v: &View, program: Program, cull: bool, ds: Ds, blend: Blend, target: Into) -> &wgpu::RenderPipeline {
     &v.pipelines[&Key { program, cull, ds, blend, target }]
+}
+
+/// A picture as `arm3DTexture` makes it: its pixels as level 0 and, mipmapped, the levels under it made on the GPU as
+/// the reference player's `generateMipmap` makes them (`levels`: where a level above is odd across, a 2 × 2 mean would
+/// drift up to a texel from them, and the hand's edges are read from those levels).
+pub(crate) fn upload(device: &wgpu::Device, queue: &wgpu::Queue, tex: &Tex) -> wgpu::Texture {
+    let size = wgpu::Extent3d { width: tex.width, height: tex.height, depth_or_array_layers: 1 };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("arm3d picture"),
+        size,
+        mip_level_count: if tex.mip { size.max_mips(wgpu::TextureDimension::D2) } else { 1 },
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: COLOR,
+        // (Drawn into to make its levels; read back by the test of them.)
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC | if tex.mip { wgpu::TextureUsages::RENDER_ATTACHMENT } else { wgpu::TextureUsages::empty() },
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &tex.pixels,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(tex.width * 4), rows_per_image: Some(tex.height) },
+        size,
+    );
+    crate::levels::make(device, queue, &texture, COLOR);
+    texture
 }
