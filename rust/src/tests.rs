@@ -508,7 +508,7 @@ fn standing_her_legs_turn_from_their_soles_on_the_torsos_cylinder_not_by_their_k
     let playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors, "bodyTurnKeyforms": keys}))).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
-    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+    body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     // Turned on her trunk's cylinder (a leg whose drawing was not read is no column of its own).
     let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
     let turning = crate::figure::Turning { torso: Some(&torso), yaw: 0.3, neck_bottom: 100.0, chest_y: 140.0 };
@@ -551,8 +551,8 @@ fn standing_a_leg_on_the_torsos_cylinder_turns_with_her_torso_not_behind_with_he
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
     // Standing a frame, then directed round at once with her physics on: her hips are left behind her chest. (On
     // her first frame she would have nothing to come after: `FigureBody.step` asks the turn before `stepParts`.)
-    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
-    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { turn: 1.0, ..Default::default() }, true);
+    body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+    body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { turn: 1.0, ..Default::default() }, true);
     let turn = *body.turn().unwrap();
     let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
     let turning = crate::figure::Turning { torso: Some(&torso), yaw: 0.3, neck_bottom: 100.0, chest_y: 140.0 };
@@ -589,9 +589,9 @@ fn standing_her_hips_chest_arms_and_knees_come_after_a_lean_and_a_turn_from_the_
         let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
         // Standing still a moment with her physics on, her torso's turn not shown yet.
         for _ in 0..3 {
-            body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+            body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
         }
-        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, lean, true);
+        body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, lean, true);
         body
     };
     let turned = asked(Lean { pitch: 1.0, blend: 1.0, turn: 1.0, ..Default::default() });
@@ -659,15 +659,15 @@ fn standing_her_heads_soft_volume_hangs_from_her_chin_as_her_lean_carries_her_he
     // has come after it in that frame and she is drawn.
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
     for _ in 0..3 {
-        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+        body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
     }
-    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
+    body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
     let p = [150.0, 80.0];
     let (hung, drawn) = (body.lean_head(p), body.pitch().unwrap().carry_point(p, crate::pitch::Kind::Head, p));
     assert!((hung[0] - drawn[0]).hypot(hung[1] - drawn[1]) > 1e-4, "{hung:?} {drawn:?}");
     // Held, the two agree.
     for _ in 0..600 {
-        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
+        body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
     }
     let (hung, drawn) = (body.lean_head(p), body.pitch().unwrap().carry_point(p, crate::pitch::Kind::Head, p));
     assert!((hung[0] - drawn[0]).hypot(hung[1] - drawn[1]) < 1e-6 && (hung[1] - p[1]).abs() > 1.0, "{hung:?} {drawn:?}");
@@ -677,9 +677,9 @@ fn standing_her_heads_soft_volume_hangs_from_her_chin_as_her_lean_carries_her_he
     let swayed = |sway: f64| {
         let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
         for i in 0..13 {
-            body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: if i < 3 { 0.0 } else { 1.0 }, ..Default::default() }, true);
+            body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: if i < 3 { 0.0 } else { 1.0 }, ..Default::default() }, true);
         }
-        body.step(sway, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
+        body.ask_and_step(sway, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
         body.lean_head(p)
     };
     let (swayed, still) = (swayed(0.6), swayed(0.0));
@@ -714,15 +714,15 @@ fn standing_she_shifts_her_weight_onto_one_foot_and_the_free_knee_bends_in_over_
         body.carry(&mesh.ranges, &mesh.rest, &mut out, &crate::figure::Turning { torso: None, yaw: 0.0, neck_bottom: 100.0, chest_y: 140.0 });
         out
     };
-    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+    body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     for _ in 0..6 {
-        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+        body.ask_and_step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     }
     let skirt = mesh.ranges[3].clone().unwrap();
     let hem = |out: &[[f32; 2]]| out[skirt.clone()].iter().zip(&mesh.rest[skirt.clone()]).filter(|(_, r)| r[1] > 225.0).map(|(p, r)| p[0] - r[0]).sum::<f32>();
     let trailing = hem(&carried(&body));
     for _ in 0..600 {
-        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+        body.ask_and_step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     }
     let out = carried(&body);
     assert!(hem(&out) > trailing + 1.0, "the hem catches up: {trailing} {}", hem(&out));
@@ -774,19 +774,19 @@ fn standing_her_arms_hang_plumb_from_her_leaning_chest_and_trail_as_she_moves_ov
     let atlas = Atlas { width: 64, height: 64, levels: vec![[230u8, 190, 170, 255].repeat(64 * 64)] };
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, Some(&atlas)).unwrap();
     let roll = |body: &Body| body.pose.chest.angle();
-    body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+    body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     assert_eq!(body.arm_angles().len(), 2, "both arms hang from her shoulders");
     // As she starts over to her right, her shoulders move off and her arms trail them, swinging
     // back the other way from where they hang.
     let mut most: f64 = 0.0;
     for _ in 0..20 {
-        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+        body.ask_and_step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
         most = most.max(body.arm_angles()[0][0] + roll(&body));
     }
     assert!(most > 0.002, "the hand trails: {most}");
     // Settled, each hangs plumb whichever way her chest leans, within the drawing's soft limit.
     for _ in 0..600 {
-        body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+        body.ask_and_step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
     }
     assert!(roll(&body).abs() > 0.01, "{}", roll(&body));
     for angles in body.arm_angles() {
@@ -1018,13 +1018,13 @@ fn standing_her_arms_hang_from_their_shoulders_as_her_lean_carries_them() {
     // is drawn, taken off to its shoulder.
     let mut body = new();
     for _ in 0..3 {
-        body.step(0.0, 1.0 / 60.0, rest, |p| p, Lean { pitch: 1.0, ..Default::default() }, false);
+        body.ask_and_step(0.0, 1.0 / 60.0, rest, |p| p, Lean { pitch: 1.0, ..Default::default() }, false);
     }
     let mut drawn = mesh.rest.clone();
     body.carry(&mesh.ranges, &mesh.rest, &mut drawn, &crate::figure::Turning { torso: None, yaw: 0.0, neck_bottom: 100.0, chest_y: 140.0 });
     let mut upright = new();
     for _ in 0..3 {
-        upright.step(0.0, 1.0 / 60.0, rest, |p| p, Lean::default(), false);
+        upright.ask_and_step(0.0, 1.0 / 60.0, rest, |p| p, Lean::default(), false);
     }
     let upright = shoulders(&upright);
     for (&(layer, vertex, pivot), shoulder) in joints.iter().zip(shoulders(&body)) {
@@ -1038,13 +1038,137 @@ fn standing_her_arms_hang_from_their_shoulders_as_her_lean_carries_them() {
     // With her physics on, the frame a lean is asked her shoulders already go with it.
     let mut body = new();
     for _ in 0..3 {
-        body.step(0.0, 1.0 / 60.0, rest, |p| p, Lean::default(), true);
+        body.ask_and_step(0.0, 1.0 / 60.0, rest, |p| p, Lean::default(), true);
     }
     let still = shoulders(&body);
-    body.step(0.0, 1.0 / 60.0, rest, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
+    body.ask_and_step(0.0, 1.0 / 60.0, rest, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
     for (now, was) in shoulders(&body).iter().zip(&still) {
         assert!((now[0] - was[0]).hypot(now[1] - was[1]) > 1e-3, "{now:?} {was:?}");
     }
+}
+
+#[test]
+fn standing_in_a_turn_her_arms_hang_from_where_their_joints_are_drawn_in_their_own_columns() {
+    // `writeArmJoint`: an arm's joint vertex goes through the whole of `deformAnime25DSecondaryPoint`, `turnWithTorso`
+    // with it: on a standing figure her sleeve is her arm's own column (`figureSleeveOffsetX`), coming after her chest
+    // (`armLag`), not a bust's sleeve taken across by its share of the torso's turn.
+    let piece = |name: &str, role: &str, side: Option<&str>, rect: [f32; 4], atlas: [f32; 4]| {
+        json!({"name": name, "role": role, "group": "body", "side": side, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": 1,
+               "atlas": {"x": atlas[0], "y": atlas[1], "w": atlas[2], "h": atlas[3]}})
+    };
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50},
+                         "skeleton": {"joints": {"shoulderL": {"x": 105, "y": 105}, "shoulderR": {"x": 195, "y": 125}}}});
+    let layers = vec![
+        layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
+        piece("legwear-L", "legwear", Some("L"), [110.0, 180.0, 35.0, 210.0], [0.0, 0.0, 0.1, 0.1]),
+        piece("legwear-R", "legwear", Some("R"), [155.0, 180.0, 35.0, 210.0], [0.0, 0.0, 0.1, 0.1]),
+        piece("handwear-L", "handwear", Some("L"), [95.0, 100.0, 20.0, 100.0], [0.0, 0.0, 0.25, 0.5]),
+        piece("handwear-R", "handwear", Some("R"), [185.0, 100.0, 20.0, 100.0], [0.5, 0.0, 0.25, 0.5]),
+    ];
+    let mut playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
+    stand(&mut playback, 150.0, 140.0);
+    playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
+    let mesh = Mesh::build(&playback).unwrap();
+    let atlas = Atlas { width: 64, height: 64, levels: vec![[230u8, 190, 170, 255].repeat(64 * 64)] };
+    let joints: Vec<(usize, usize, [f64; 2])> = crate::figure::Body::new(&playback, &mesh.ranges, &mesh.rest, Some(&atlas)).unwrap().arms().joints().collect();
+    assert_eq!(joints.len(), 2, "both arms hang from her shoulders");
+    let mut stage = Stage::new(&playback, &mesh, Some(&atlas));
+    let mut d = Driver::default();
+    let step = |stage: &mut Stage, d: &Driver, i: usize| {
+        let mut frame = StageFrame::new(i as f64 / 60.0, if i == 0 { 0.0 } else { 1.0 / 60.0 }, d);
+        (frame.idle, frame.breathing, frame.breath) = (false, false, false);
+        stage.step(&playback, &mesh, &frame);
+    };
+    let gap = |stage: &Stage, layer: usize, vertex: usize, pivot: [f64; 2]| {
+        let at = mesh.ranges[layer].as_ref().unwrap().start + vertex;
+        let (drawn, rest) = (stage.positions()[at], mesh.rest[at]);
+        let shoulder = stage.shoulder(layer).unwrap();
+        (shoulder[0] - pivot[0] - (drawn[0] - rest[0]) as f64).hypot(shoulder[1] - pivot[1] - (drawn[1] - rest[1]) as f64)
+    };
+    for i in 0..30 {
+        step(&mut stage, &d, i);
+    }
+    // The frame she is directed round, her arms' joints already drawn in it: the one hung lower beside her trunk
+    // comes after her chest by its hand's share (`armLag`), and hangs from there as drawn but for her arms' first
+    // step after her chest (`turn.follow`).
+    d[Key::torsoTurn] = 1.0;
+    step(&mut stage, &d, 30);
+    for &(layer, vertex, pivot) in &joints {
+        let gap = gap(&stage, layer, vertex, pivot);
+        assert!(gap < 0.2, "layer {layer}: {gap}");
+    }
+    // Turned and held there until all of her has come round and her arms hang still.
+    for i in 31..600 {
+        step(&mut stage, &d, i);
+    }
+    for &(layer, vertex, pivot) in &joints {
+        assert!(playback.limbs.iter().any(|(at, _)| *at == layer), "layer {layer}: a column of its own");
+        let gap = gap(&stage, layer, vertex, pivot);
+        assert!(gap < 1e-2, "layer {layer}: {gap}");
+        // (Where her turn has taken it across.)
+        let at = mesh.ranges[layer].as_ref().unwrap().start + vertex;
+        assert!((stage.positions()[at][0] - mesh.rest[at][0]).abs() > 1.0, "layer {layer}");
+    }
+}
+
+#[test]
+fn standing_her_hairs_roots_are_carried_as_she_was_asked_to_lean_before_her_parts_came_after_it() {
+    // `updateSprings`: with her physics, `writeHairRootMotion` carries her hair's roots right after `prepareHeadFrame`
+    // asked the lean and turn, before `stepParts` lets her trunk come after them (`pitch.follow`, `turn.follow`) and
+    // before her bones are posed again from her stance and asked again as drawn.
+    use crate::figure::{Body, Lean};
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let mut leg = layer("legwear-L", "legwear", Some("L"), None, [110.0, 180.0, 35.0, 210.0]);
+    leg["group"] = json!("body");
+    let mut playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]), leg], json!({"anchors": anchors}))).unwrap();
+    stand(&mut playback, 150.0, 140.0);
+    // (A sway drawn in her leg, for her parts' lags: what is carried as asked is all of her, her lean, her turn and
+    // how her parts trail.)
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "hem", "layer": "legwear-L", "separate": false, "box": [110, 200, 145, 390],
+                                                 "anchor": [127, 200], "motion": "sway", "bone": "hips", "stiffness": 0.3, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    // (Her leg a column of its own, which her turn takes round as far as her hips have come.)
+    playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    for _ in 0..3 {
+        body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+    }
+    // Her weight going over, her parts trailing...
+    body.ask_and_step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+    // ...as she is asked to lean toward you and turn.
+    let lean = Lean { pitch: 1.0, yaw: 0.4, blend: 1.0, turn: 1.0, ..Default::default() };
+    body.ask(0.6, &lean);
+    // (As she is asked, carried as she is now.)
+    let mut asked = body.clone();
+    asked.forget_roots();
+    let pose = body.supporting(0.6);
+    body.step(0.6, 1.0 / 60.0, |_, _| None, |p| p, lean, true);
+    let carried_layers: Vec<_> = mesh.ranges.to_vec();
+    let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
+    let turning = crate::figure::Turning { torso: Some(&torso), yaw: 0.4, neck_bottom: 100.0, chest_y: 140.0 };
+    let roots = |body: &Body| {
+        let mut out = mesh.rest.clone();
+        body.carry_on(&pose, &carried_layers, &mesh.rest, &mut out, &turning, true);
+        out
+    };
+    let carried = roots(&body);
+    assert!(carried.iter().zip(&roots(&asked)).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)), "carried as asked");
+    // (Which is not as she has come after it: carried so, they would be elsewhere.)
+    let mut followed = body.clone();
+    followed.forget_roots();
+    let moved = carried.iter().zip(&roots(&followed)).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0f32, f32::max);
+    assert!(moved > 1e-3, "{moved}");
+    // Without her physics, they are carried as she is drawn.
+    let mut still = body.clone();
+    still.ask_and_step(0.6, 1.0 / 60.0, |_, _| None, |p| p, lean, false);
+    let mut drawn = still.clone();
+    drawn.forget_roots();
+    assert!(roots(&still).iter().zip(&roots(&drawn)).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)), "carried as drawn");
 }
 
 /// A layer to paint: `(name, role, [x, y, w, h], atlas x, its colour by canvas point)`.
@@ -1621,7 +1745,7 @@ fn a_necklace_from_her_neck_down_her_chest_is_held_at_both_and_bends_between() {
 fn leaning(playback: &Playback, mesh: &Mesh) -> crate::figure::Body {
     let mut body = crate::figure::Body::new(playback, &mesh.ranges, &mesh.rest, None).unwrap();
     for _ in 0..3 {
-        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, crate::figure::Lean { pitch: 1.0, ..Default::default() }, false);
+        body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, crate::figure::Lean { pitch: 1.0, ..Default::default() }, false);
     }
     body
 }
@@ -2395,7 +2519,7 @@ fn laces_on_a_standing_figures_shoe_turn_with_the_shoe_under_them() {
         if ride {
             assert!(body.ride(3, 2, &playback.layers, &playback.limbs, &mesh.rest[laces.clone()]));
         }
-        body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+        body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
         let mut out = mesh.rest.clone();
         body.carry(&mesh.ranges, &mesh.rest, &mut out, &turning);
         // How far each lace point is from where the shoe's nearest point has gone with it.
