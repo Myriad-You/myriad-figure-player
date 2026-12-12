@@ -33,7 +33,6 @@ import UniformTypeIdentifiers
     let device = try #require(MTLCreateSystemDefaultDevice())
     let asset = try RigPreviewAsset(playbackData: Data(contentsOf: dir.appending(path: "manifest.json")), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
     let bindings = try asset.prepareSceneBindings()
-    var scene = try RigSceneMotion(bindings: bindings)
     let renderer = try RigSceneRenderer(bindings: bindings, device: device)
     // BUST_FADE: a bust's lower edge fades, as a host asks with `bustFade`.
     renderer.bustFade = ProcessInfo.processInfo.environment["BUST_FADE"] != nil
@@ -43,6 +42,21 @@ import UniformTypeIdentifiers
             try renderer.setLightAtlas(try RigFigureLightAtlas.make(manifest: Data(contentsOf: dir.appending(path: "manifest.json")), atlasPNG: Data(contentsOf: dir.appending(path: "atlas.png"))))
         }
     }
+    var frame: RigSceneMotion.Frame?
+    try stepForComparison(bindings: bindings, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { _, _, drawn in frame = drawn }
+    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+    description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
+    let target = try #require(device.makeTexture(descriptor: description))
+    let commands = try renderer.makeCommandBuffer()
+    try renderer.encode(try #require(frame), to: target, commandBuffer: commands)
+    commands.commit(); commands.waitUntilCompleted()
+    try writeStraightPNG(target, to: URL(fileURLWithPath: parts[5]))
+}
+
+/// Steps her as the comparison renders do, `frames` sixtieths of a second from rest, handing each frame drawn to `each`
+/// (its number, 1 for the first, her scene and the frame).
+@MainActor func stepForComparison(bindings: RigSceneBindings, fields: Any, frames: Int, each: (Int, RigSceneMotion, RigSceneMotion.Frame) throws -> Void) throws {
+    var scene = try RigSceneMotion(bindings: bindings)
     // Her driver is set once, as the web's parity page sets its player (scripts/parity.page.ts: `STILL` with the case's
     // fields over it): not idle, not breathing at all, not blinking, not talking; then her player's own driving follows
     // it, a step each sixtieth of a second, as `rust/examples/render.rs` steps `FigureCore`.
@@ -62,8 +76,7 @@ import UniformTypeIdentifiers
     // arms are drawn here). CARRY=0: no answer to a raised arm, to tell her arm's part of a frame from her body's.
     var posture = RigBodyPosture()
     posture.answersGestures = ProcessInfo.processInfo.environment["CARRY"] != "0"
-    let frames = max(1, Int((seconds * 60).rounded())), dt = 1.0 / 60
-    var frame: RigSceneMotion.Frame?
+    let dt = 1.0 / 60
     for i in 1...frames {
         let time = Double(i) * dt
         // One substep a frame (stage.ts `tick`: a sixtieth is under the longest, 0.05 s), in `smoothDriver`'s order. Her
@@ -79,22 +92,65 @@ import UniformTypeIdentifiers
                      suppressed: RigIrisRebound.stickerHasEyes(current: current, working: working))
         // Then her posture, following `current` before her weight; her head and body carried with it (`poseInertia`), and
         // her body's answer to the arms raised last frame (`gestureCarry`, in `posture.step`), on a copy, so `current` goes
-        // on as composed (the web's `release`). Her lean is not carried yet (`leans`): this port does not lean a standing
-        // figure as the web does (`figurePitch`), only nudges her as a bust (`RigBodyLift`), which the web does not do to
-        // a standing figure; both until her lean is wired in.
+        // on as composed (the web's `release`); her lean too when she leans in depth, as a standing figure does
+        // (`leans`, stage.ts:769).
         var carried = current
-        inertia.step(&carried, elapsed: dt, leans: false)
+        inertia.step(&carried, elapsed: dt, leans: scene.leans)
         let input = posture.step(carried, followed: current, scene: scene, time: time, elapsed: dt)
         try scene.step(input, elapsed: dt)
-        frame = try scene.present(physical: input, visible: .init(driver: input.driver, time: time, irisRebound: rebound, closedEyes: closedEyes))
+        try each(i, scene, try scene.present(physical: input, visible: .init(driver: input.driver, time: time, irisRebound: rebound, closedEyes: closedEyes)))
     }
-    let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-    description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
-    let target = try #require(device.makeTexture(descriptor: description))
-    let commands = try renderer.makeCommandBuffer()
-    try renderer.encode(try #require(frame), to: target, commandBuffer: commands)
-    commands.commit(); commands.waitUntilCompleted()
-    try writeStraightPNG(target, to: URL(fileURLWithPath: parts[5]))
+}
+
+/// Every layer's vertices where she draws them, for setting beside the TypeScript player's (scripts/vertices.ts):
+/// `MYRIAD_VERTICES='<package dir>|<driver JSON>|<seconds>|<frames>|<out.json>' swift test --filter
+/// dumpsVerticesForComparison`, stepped as `rendersAPackageForComparison` steps her. At each of `frames` (comma separated,
+/// 1 for the first sixtieth) it writes each layer's name, role, opacity, rest vertices and vertices drawn: placed by the layer's own
+/// transform, then through the body stage her vertex shader gives every layer (the lean about her pivot, her lift and
+/// pitch: `sceneVertex`), as the web's `inspect().draw`; x and y interleaved, to 1e-4 px. Several runs go one to a line.
+/// Without the variable it does nothing.
+@Test @MainActor func dumpsVerticesForComparison() throws {
+    guard let specs = ProcessInfo.processInfo.environment["MYRIAD_VERTICES"] else { return }
+    for spec in specs.split(separator: "\n") where !spec.isEmpty {
+        let parts = spec.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        try #require(parts.count == 5, "MYRIAD_VERTICES takes five fields")
+        let dir = URL(fileURLWithPath: parts[0])
+        let fields = try JSONSerialization.jsonObject(with: Data(parts[1].utf8))
+        let seconds = try #require(Double(parts[2]))
+        let sampled = Set(parts[3].split(separator: ",").compactMap { Int($0) })
+        let asset = try RigPreviewAsset(playbackData: Data(contentsOf: dir.appending(path: "manifest.json")), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
+        let bindings = try asset.prepareSceneBindings()
+        var samples: [[String: Any]] = []
+        try stepForComparison(bindings: bindings, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { i, scene, frame in
+            guard sampled.contains(i) else { return }
+            samples.append(["frame": i, "layers": verticesDrawn(frame, scene: scene)])
+        }
+        try JSONSerialization.data(withJSONObject: samples).write(to: URL(fileURLWithPath: parts[4]))
+    }
+}
+
+/// A frame's layers as `dumpsVerticesForComparison` writes them, in the scene's layer order.
+func verticesDrawn(_ frame: RigSceneMotion.Frame, scene: RigSceneMotion) -> [[String: Any]] {
+    let byID = Dictionary(frame.layers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    let round = { (v: Double) in (v * 1e4).rounded() / 1e4 }
+    return scene.bindings.geometry.layers.compactMap { g -> [String: Any]? in
+        guard let layer = byID[g.id] else { return nil }
+        let m = layer.transform.map(Double.init)
+        var drawn: [Double] = []
+        drawn.reserveCapacity(layer.positions.count * 2)
+        for v in layer.positions {
+            let x = Double(v.x), y = Double(v.y)
+            // Rounded to Float as the GPU's vertex stage takes them, the layer's transform first.
+            let px = Double(Float(m[0] * x + m[3] * y + m[6])), py = Double(Float(m[1] * x + m[4] * y + m[7]))
+            let dx = px - frame.bodyPivot.x, dy = py - frame.bodyPivot.y
+            let angle = frame.bodyRoll * RigBodyPose.share(y: py, pivotY: frame.bodyPivot.y, bendHeight: frame.bodyBendHeight)
+            var p = SIMD2(frame.bodyPivot.x + dx * cos(angle) - dy * sin(angle), frame.bodyPivot.y + dx * sin(angle) + dy * cos(angle))
+            if let lift = frame.bodyLift { p = lift.project(p) }
+            drawn.append(round(p.x)); drawn.append(round(p.y))
+        }
+        let rest = g.rest.flatMap { [round(Double($0.x)), round(Double($0.y))] }
+        return ["name": g.entry.source.name, "role": g.entry.source.role, "opacity": round(layer.opacity), "drawn": drawn, "rest": rest]
+    }
 }
 
 /// The light pass alone over a frame another port drew: `MYRIAD_LIGHT_ONLY='<package dir>|<frame.png>|<light JSON>|<seconds>|<out.png>'

@@ -1,0 +1,146 @@
+import FigureJSONValue
+import Foundation
+import Testing
+import simd
+@testable import MyriadFigurePlayer
+
+// A standing figure's lean toward the viewer or away (figurePitch.ts) and her directed turn taken in turn (figureTurn.ts),
+// wired into her scene as the web's player has them (bodyFrames.ts prepareHeadFrame, updateSprings). The pure math is
+// pinned by RigFigurePitchTests; here, that her scene leans her on her bones, and her shader does not.
+
+/// The test playback (a face, mouths and an eye on a 300 × 400 canvas, PlayerTests.swift) with a topwear, a sleeve, her
+/// neck, a strap on her shoulders and a badge no torso turn moves; `standing`: her ground at 600, below her hips at 400,
+/// so she stands; else a bust.
+private func leaningFigure(standing: Bool = true) throws -> RigSceneMotion {
+    func layer(_ name: String, _ role: String, _ rect: [Double], group: String = "body", side: String? = nil) -> JSONValue {
+        .object(["name": .string(name), "role": .string(role), "group": .string(group), "side": side.map(JSONValue.string) ?? .null, "fade": .null, "phys": .null,
+                 "x": .number(rect[0]), "y": .number(rect[1]), "w": .number(rect[2]), "h": .number(rect[3]), "z": .number(0), "depth": .number(1),
+                 "atlas": .object(["x": .number(0), "y": .number(0), "w": .number(0.5), "h": .number(0.5)]), "strands": .array([])])
+    }
+    let data = try playback(sampleLayers + [
+        layer("neck", "neck", [120, 190, 60, 60]),
+        layer("topwear", "topwear", [40, 230, 220, 170]),
+        layer("handwear-L", "handwear", [40, 240, 50, 160], side: "L"),
+        layer("badge", "badge", [180, 300, 30, 30]),
+    ])
+    guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: data), case .object(var anchors) = document["anchors"] else {
+        throw FigureError.invalid("playback")
+    }
+    if standing { anchors["groundY"] = .number(600); document["anchors"] = .object(anchors) }
+    let asset = try RigPreviewAsset(playbackData: try JSONEncoder().encode(JSONValue.object(document)), atlasData: png(width: 64, height: 64))
+    return try RigSceneMotion(bindings: try asset.prepareSceneBindings())
+}
+
+/// Steps her `frames` sixtieths of a second with `driver`, as a host steps her (`RigBodyPosture`), and draws the last.
+@MainActor private func held(_ scene: inout RigSceneMotion, _ driver: RigDriver, frames: Int) throws -> RigSceneMotion.Frame {
+    var posture = RigBodyPosture(), frame: RigSceneMotion.Frame?
+    for i in 1...frames {
+        let input = posture.step(driver, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60)
+        try scene.step(input, elapsed: 1.0 / 60)
+        frame = try scene.present(physical: input, visible: .init(driver: input.driver, time: Double(i) / 60, irisRebound: RigIrisRebound(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
+    }
+    return try #require(frame)
+}
+
+private func still() -> RigDriver {
+    var driver = RigDriver.workbench
+    driver.idle = false; driver.blink = false; driver.breathing = false; driver.talk = false
+    return driver
+}
+
+private func positions(_ frame: RigSceneMotion.Frame, _ scene: RigSceneMotion, _ name: String) throws -> [SIMD2<Float>] {
+    let id = try #require(scene.bindings.geometry.layers.first { $0.entry.source.name == name }?.id)
+    return try #require(frame.layers.first { $0.id == id }).positions
+}
+
+private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a, b).map { simd_length($0 - $1) }.max() ?? 0 }
+
+// (On the main thread: a scene's frame is deep for a debug test thread's stack.)
+@Test @MainActor func aStandingFigureLeansOnHerBonesNotByHerShader() throws {
+    var leaning = still(); leaning.bodyPitch = 0.8
+    // Standing: her lean is in her bones and her pose inertia carries it; her shader's posture does not pitch her.
+    var upright = try leaningFigure(), scene = try leaningFigure()
+    #expect(scene.leans)
+    let rest = try held(&upright, still(), frames: 60), frame = try held(&scene, leaning, frames: 60)
+    #expect(frame.bodyLift?.pitch == 0)
+    #expect(scene.secondary.figure?.pitch?.active == true)
+    // Her vertices themselves lean: her trunk, her neck, her sleeve, her head.
+    for name in ["topwear", "neck", "handwear-L", "face"] {
+        #expect(try farthest(positions(frame, scene, name), positions(rest, upright, name)) > 1, "\(name)")
+    }
+    // A bust leans by her shader's posture alone, and her inertia lets a lean go.
+    var bust = try leaningFigure(standing: false)
+    #expect(!bust.leans)
+    let pitched = try held(&bust, leaning, frames: 60)
+    #expect(bust.secondary.figure == nil)
+    #expect(try #require(pitched.bodyLift?.pitch) > 0.1)
+}
+
+@Test @MainActor func aLayerHerShaderCarriesWholeLeansAtItsMiddle() throws {
+    var leaning = still(); leaning.bodyPitch = 0.8
+    var upright = try leaningFigure(), scene = try leaningFigure()
+    let i = try #require(scene.bindings.geometry.layers.firstIndex { $0.entry.source.name == "badge" })
+    let id = scene.bindings.geometry.layers[i].id
+    try #require(scene.bindings.layers[i].policy.shaderGlobalTransform && scene.bindings.surfaces.attachments.entries[i].attachment == nil)
+    let rest = try held(&upright, still(), frames: 60), frame = try held(&scene, leaning, frames: 60)
+    let m = try #require(frame.layers.first { $0.id == id }).transform, m0 = try #require(rest.layers.first { $0.id == id }).transform
+    // Nearer the camera as she leans in, it shows larger, about where its middle has gone.
+    let pitch = try #require(scene.secondary.figure?.pitch), carry = pitch.carry(.trunk, 195, 315)
+    #expect(carry.scale > 1.001)
+    #expect(abs(Double(m[0]) / Double(m0[0]) - carry.scale) < 1e-3)
+}
+
+@Test @MainActor func herHeadHangsFromHerLeanAsItDoesFromHerChest() throws {
+    var leaning = still(); leaning.bodyPitch = 0.8
+    var scene = try leaningFigure()
+    _ = try held(&scene, leaning, frames: 60)
+    let figure = try #require(scene.secondary.figure), pitch = try #require(figure.pitch)
+    let identity: [Float] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    // What her head's jelly is anchored by and her thinking sticker drawn at (headPointNow): the chest's carry, then
+    // the head's lean, which grows it about her chin as she leans in.
+    let chest = RigFigureSkeleton.carry(identity, by: figure.pose.chest), head = figure.carryHead(identity)
+    #expect(pitch.head.scale > 1.001)
+    #expect(abs(Double(head[0]) - Double(chest[0]) * pitch.head.scale) < 1e-5)
+    #expect(abs(Double(head[6]) - (Double(chest[6]) * pitch.head.scale + pitch.head.x)) < 1e-3)
+}
+
+@Test @MainActor func herNodRecruitsHerLeanTheWayTheWebHasIt() throws {
+    // Looking down (her head's pitch), her body's own pitch follows it, and her trunk leans by the opposite of that.
+    var nodding = still(); nodding.angleY = 1
+    var scene = try leaningFigure(), posture = RigBodyPosture()
+    for i in 1...60 {
+        let input = posture.step(nodding, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60)
+        try scene.step(input, elapsed: 1.0 / 60)
+    }
+    let recruited = posture.motion.pitch.value, pitch = try #require(scene.secondary.figure?.pitch)
+    #expect(recruited > 0.1)
+    #expect(abs(pitch.angle - RigFigurePitch.angle(directed: 0, recruited: -recruited)) < 1e-9)
+    #expect(pitch.angle < 0)
+}
+
+@Test @MainActor func herTrunkComesRoundAfterHerChestInADirectedTurn() throws {
+    // Turning as asked, her chest leads and her hips come after it: her topwear below her chest is not as far round yet.
+    // Held (no physics), nothing comes after anything: all of her is where her chest's turn has it.
+    func turned(physics: Bool) throws -> (RigSceneMotion, RigFigureTurn) {
+        var turning = still(); turning.phys = physics
+        var scene = try leaningFigure(), posture = RigBodyPosture()
+        for i in 1...12 {
+            // (Coming round, as her driving eases into a turn asked for: one asked all at once has nothing to come after.)
+            turning.torsoTurn = 0.8 * Double(i) / 12
+            let input = posture.step(turning, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60, directedAuthority: [.torsoTurn: 1])
+            try scene.step(input, elapsed: 1.0 / 60)
+        }
+        return (scene, try #require(scene.secondary.figure?.turn))
+    }
+    let (loose, turn) = try turned(physics: true), (stiff, held) = try turned(physics: false)
+    #expect(turn.active && !held.active)
+    #expect(turn.trunkLag(395) != 0 && turn.trunkLag(250) == 0)
+    let i = try #require(loose.bindings.geometry.layers.firstIndex { $0.entry.source.name == "topwear" })
+    let binding = loose.bindings.layers[i].local.secondary
+    func point(_ scene: RigSceneMotion, _ y: Double) -> SIMD2<Double> {
+        let p = SIMD2(200.0, y)
+        return RigSecondaryDeformation.deform(p, rest: p, vertex: 0, binding: binding, frame: scene.secondary)
+    }
+    #expect(abs(point(loose, 395).x - point(stiff, 395).x) > 0.01)
+    #expect(abs(point(loose, 250).x - point(stiff, 250).x) < 1e-9)
+}

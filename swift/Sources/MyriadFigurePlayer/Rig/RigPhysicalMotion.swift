@@ -106,9 +106,13 @@ public struct RigPhysicalMotion: Sendable {
         return .init(jawDrop: jaw.value * jawTravel,jawOpen: max(0,jaw.value))
     }
     private func preparePrimary(_ input: Input, frame: inout RigSecondaryDeformation.Frame) {
+        let pitchShare = input.directedAuthority[.bodyPitch] ?? 0
         frame.bodyLift = input.bodyPosture.field(faceHeight: configuration.face.y1 - configuration.face.y0,centerX: configuration.neckPivot.x,
-            neckBottom: frame.neckBottom,bodyPivotY: configuration.bodyPivot.y,torsoEnabled: frame.torsoProfile.enabled,radiusZ: frame.torsoProfile.radiusZ,directedLift: input.driver.bodyLift,directedPitch: input.driver.bodyPitch,liftShare: input.directedAuthority[.bodyLift] ?? 0,pitchShare: input.directedAuthority[.bodyPitch] ?? 0)
-        RigPrimaryMotion.prepare(&frame,driver: input.driver,time: input.time,shellActivation: input.shellActivation,torsoRotation: input.torsoRotation,stylized: input.stylized,stylizedHeadShare: input.stylizedHeadShare,breathWeight: breath(input.driver))
+            neckBottom: frame.neckBottom,bodyPivotY: configuration.bodyPivot.y,torsoEnabled: frame.torsoProfile.enabled,radiusZ: frame.torsoProfile.radiusZ,directedLift: input.driver.bodyLift,directedPitch: input.driver.bodyPitch,liftShare: input.directedAuthority[.bodyLift] ?? 0,pitchShare: pitchShare,
+            // A bust's posture is its shader's 2D correction; a figure leans in depth on its bones (bodyFrames.ts:354).
+            pitches: frame.figure == nil)
+        RigPrimaryMotion.prepare(&frame,driver: input.driver,time: input.time,shellActivation: input.shellActivation,torsoRotation: input.torsoRotation,stylized: input.stylized,stylizedHeadShare: input.stylizedHeadShare,breathWeight: breath(input.driver),
+                                 recruited: input.bodyPosture.pitch.value * (1 - pitchShare))
     }
     /// The breath's weight now; before the first step, as the driver has it.
     public func breath(_ e: RigDriver) -> Double { breathWeight ?? (e.breathing ? 1 : 0) }

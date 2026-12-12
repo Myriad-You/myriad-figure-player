@@ -76,10 +76,11 @@ public struct RigEarwearPhysics: Codable, Sendable {
     /// `keyRoll`, for a keyed earring: the rotation of the host's key at the anchor, which its vertices
     /// have taken off. The pendulum swings about the keyed pose: it hangs from the host's carry without
     /// that rotation, gives it back, and leaves foreshortening to the key.
-    public mutating func apply(anchor: SIMD2<Double>, matrix m: inout [Float], time now: Double, yaw: Double, nod: Double, enabled: Bool, keyRoll: Double? = nil) {
+    /// `ahead`: how far toward the viewer a standing figure's lean has carried the head besides, pixels (headAhead).
+    public mutating func apply(anchor: SIMD2<Double>, matrix m: inout [Float], time now: Double, yaw: Double, nod: Double, enabled: Bool, keyRoll: Double? = nil, ahead: Double = 0) {
         let x = Double(m[0]) * anchor.x + Double(m[3]) * anchor.y + Double(m[6])
         let y = Double(m[1]) * anchor.x + Double(m[4]) * anchor.y + Double(m[7])
-        let z = faceHeight * (side * yaw * 0.12 + nod * 0.08), dt = time.map { now - $0 } ?? 0
+        let z = faceHeight * (side * yaw * 0.12 + nod * 0.08) + ahead, dt = time.map { now - $0 } ?? 0
         let hostRoll = atan2(Double(m[1]),Double(m[0])) - (keyRoll ?? 0)
         if !enabled || time == nil || dt < 0 || dt > 0.1 || hypot(hypot(x - self.x,y - self.y),z - self.z) > faceHeight * 0.4 {
             roll = hostRoll; pitch = 0; rollVelocity = 0; pitchVelocity = 0; hasVelocity = false

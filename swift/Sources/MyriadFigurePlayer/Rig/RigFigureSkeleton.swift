@@ -296,19 +296,41 @@ public enum RigFigureSkeleton {
         return .torso
     }
     /// carryOnFigure (`:524`): a hem trails the hips and cloth hanging free in it trails its bone, on their own,
-    /// then the bones carry the point; a layer the shader carries whole rides its bones in its layer transform instead.
-    public static func carry(_ input: SIMD2<Double>, standing: RigStanding.Binding?, skin: Skin?, sways: [RigPartSway.Binding]?, shaderGlobalTransform: Bool, rest restPoint: SIMD2<Double>, frame f: RigSecondaryDeformation.Frame, figure: RigFigureBody) -> SIMD2<Double> {
+    /// then the bones carry the point, sideways and in depth (as `pitch` binds it); a layer the shader carries whole
+    /// rides its bones in its layer transform instead.
+    public static func carry(_ input: SIMD2<Double>, standing: RigStanding.Binding?, skin: Skin?, pitch kind: RigFigurePitch.Kind? = nil, sways: [RigPartSway.Binding]?, shaderGlobalTransform: Bool, rest restPoint: SIMD2<Double>, frame f: RigSecondaryDeformation.Frame, figure: RigFigureBody) -> SIMD2<Double> {
         var p = input
         if let standing, let stance = f.standing { p = RigStanding.applySkirtTrail(p,binding: standing,restX: restPoint.x,restY: restPoint.y,frame: stance) }
         if let sways { p = RigPartSway.apply(p,rest: restPoint,sways: sways,lags: figure.sways.lags) }
-        if let skin, !shaderGlobalTransform { p = Self.skin(p,restY: restPoint.y,skin: skin,rest: figure.rest,pose: figure.pose) }
+        if let skin, !shaderGlobalTransform {
+            p = Self.skin(p,restY: restPoint.y,skin: skin,rest: figure.rest,pose: figure.pose)
+            // Then it leans toward the viewer or away with them (figureSkeleton.ts carryOnFigure).
+            if let kind, let pitch = figure.pitch, pitch.active { p = pitch.carryPoint(p,kind,restX: restPoint.x,restY: restPoint.y) }
+        }
         return p
     }
 }
 
 /// figureSkeleton.ts FigureBody (`:551`): a standing figure's bones in a running player, posed each frame from its
-/// sway and stance; with figureFloat.ts (80ceeb944) a floating figure's springs pose them instead.
+/// sway and stance; with figureFloat.ts (80ceeb944) a floating figure's springs pose them instead. With its trunk's
+/// shell and chest it leans in depth too (`pitch`, figurePitch.ts) and comes after a directed turn in turn (`turn`,
+/// figureTurn.ts).
 public struct RigFigureBody: Codable, Sendable {
+    /// What a figure leans in depth by, measured on its package (figurePitchOf): its trunk's cylinder as a figure's
+    /// (figureShellProfile), the middle of its chest, its face, eyes and shoulders.
+    public struct Lean: Sendable {
+        public var torso: RigTorsoProfile, chestY: Double, face: (y0: Double, y1: Double, cy: Double)
+        public var eyes: [Double?], shoulders: [Double?]
+        public init(torso: RigTorsoProfile, chestY: Double, face: (y0: Double, y1: Double, cy: Double), eyes: [Double?] = [], shoulders: [Double?] = []) {
+            self.torso = torso; self.chestY = chestY; self.face = face; self.eyes = eyes; self.shoulders = shoulders
+        }
+        /// As the package measures it (FigureBody.of: `figurePitchOf(rest, anchors, figureShellProfile(shellProfile).torso, chestY)`).
+        public init(anchors: RigPlaybackDocument.Anchors, torso: RigTorsoProfile, chestY: Double) {
+            let joints = anchors.skeleton?.joints
+            self.init(torso: RigTorso.figureProfile(torso), chestY: chestY, face: (anchors.face.y0, anchors.face.y1, anchors.face.cy),
+                      eyes: [anchors.eyeL?.icy, anchors.eyeR?.icy], shoulders: [joints?["shoulderL"]?.y, joints?["shoulderR"]?.y])
+        }
+    }
     public let rest: RigFigureSkeleton.Rest
     public private(set) var pose = RigFigureSkeleton.Pose()
     /// Cloth hanging free in layers it shares, trailing its bones (partSway.ts).
@@ -317,25 +339,56 @@ public struct RigFigureBody: Codable, Sendable {
     public private(set) var float: RigFigureFloat?
     /// The share of the full sway its canvas has room for (figureSwayReach, 8632852fd); 1 without a canvas.
     public let reach: Double
-    public init?(anchors: RigPlaybackDocument.Anchors, parts: RigPlaybackDocument.PartProfile?, stance: RigPlaybackDocument.FigureStance?, canvas: RigFigureSkeleton.Canvas? = nil) {
+    /// Its lean toward the viewer or away (figurePitch); none without its trunk's shell and chest.
+    public private(set) var pitch: RigFigurePitch?
+    /// Its directed turn as its hips, arms and hem come after its chest (figureTurn); none without them either.
+    public private(set) var turn: RigFigureTurn?
+    /// How much of the torso's turn is shown this frame (its shell's blend): the share of the hips' coming round the
+    /// knees give under.
+    public private(set) var turnShown = 0.0
+    public init?(anchors: RigPlaybackDocument.Anchors, parts: RigPlaybackDocument.PartProfile?, stance: RigPlaybackDocument.FigureStance?, canvas: RigFigureSkeleton.Canvas? = nil, lean: Lean? = nil) {
         guard let rest = RigFigureSkeleton.rest(anchors) else { return nil }
         self.rest = rest; sways = .init(parts); float = stance == .float ? .init(rest: rest) : nil
         reach = canvas.map { RigFigureSkeleton.swayReach(rest,canvas: $0) } ?? 1
+        if let lean {
+            pitch = RigFigurePitch(.of(rest,torso: lean.torso,face: lean.face,chestY: lean.chestY,eyes: lean.eyes,shoulders: lean.shoulders,standing: stance != .float))
+            turn = RigFigureTurn(chestY: lean.chestY,hipsY: rest.hips.y,legSpan: rest.legSpan)
+        }
     }
     /// Its hip shift at a full lean, as a share of the leg span.
     public var hipShift: Double { RigFigureSkeleton.hipShift * reach }
-    /// Steps a floating figure's legs and the swaying parts after the bones moved (stepParts).
+    /// Steps a floating figure's legs and the swaying parts after the bones moved, then lets its turn and lean come
+    /// after what was last asked (stepParts): once each step of the physics.
     public mutating func stepParts(elapsed: Double, body: Double, dynamic: Bool) {
         float?.step(elapsed: elapsed,body: body * reach,dynamic: dynamic)
-        sways.step(elapsed: elapsed,pose: pose,dynamic: dynamic)
+        // What hangs free is thrown by a lean as by a sway: its anchor goes where the trunk's lean has it too.
+        let thrown = pitch.flatMap { $0.thrown ? $0 : nil }
+        sways.step(elapsed: elapsed,pose: pose,dynamic: dynamic,lean: thrown.map { p in { point, restX, restY in p.carryPoint(point,.trunk,restX: restX,restY: restY) } })
+        turn?.follow(elapsed,dynamic: dynamic)
+        // (The knees give under a turn as far as it shows: a figure whose trunk does not turn does not dip for one.)
+        pitch?.follow(elapsed,dynamic: dynamic,turning: (turn?.hipsSpeed ?? 0) * turnShown)
     }
     /// Poses the bones for a sway of `body`, within the room its canvas has: floating, or standing on the stance's legs.
-    public mutating func step(body: Double, stance: RigStanding.Frame?) {
-        if let float { pose = float.pose(body: body * reach); return }
-        pose = RigFigureSkeleton.solve(rest,body: body * reach,pelvisTilt: stance?.pelvisTilt ?? 0,bendL: stance?.bendL ?? 0,bendR: stance?.bendR ?? 0)
+    /// Then leans them toward the viewer as directed (`bodyPitch`, −1…1) and as its head's nod recruits (`recruited`),
+    /// the way the torso's turn has it facing (`rotation`, shown by `blend`). `directedTurn`: the turn it is directed to
+    /// make (−1…1, torsoTurn), which is of that rotation what its hips, arms and hem come after (figureTurn).
+    public mutating func step(body: Double, stance: RigStanding.Frame?, bodyPitch: Double = 0, recruited: Double = 0, rotation: RigTorso.Rotation? = nil, blend: Double = 0, directedTurn: Double = 0) {
+        turnShown = blend.isFinite ? max(0,min(1,blend)) : 0
+        // (As asked, not as shown yet: a package coming in on a held turn has nothing to come after.)
+        turn?.step(max(-1,min(1,directedTurn.isFinite ? directedTurn : 0)) * RigTorso.headYawShare)
+        if let float { pose = float.pose(body: body * reach) }
+        else { pose = RigFigureSkeleton.solve(rest,body: body * reach,pelvisTilt: stance?.pelvisTilt ?? 0,bendL: stance?.bendL ?? 0,bendR: stance?.bendR ?? 0) }
+        let yaw = rotation?.active == true ? rotation!.yawSine * blend : 0
+        let directed = max(-1,min(1,bodyPitch)), lean = RigFigurePitch.angle(directed: directed,recruited: recruited)
+        // (What the nod recruits has its own spring: the trunk takes that as it is, and comes after the rest in turn.)
+        pitch?.step(lean,yawSine: yaw,yawCosine: sqrt(max(0,1 - yaw * yaw)),chest: pose.chest,own: lean - RigFigurePitch.angle(directed: directed,recruited: 0))
     }
-    /// Hangs a head-carry transform (column-major 3×3) from the chest.
-    public func carryHead(_ m: [Float]) -> [Float] { RigFigureSkeleton.carry(m,by: pose.chest) }
+    /// Hangs a head-carry transform (column-major 3×3) from the chest, leaning with it.
+    public func carryHead(_ m: [Float]) -> [Float] {
+        var out = RigFigureSkeleton.carry(m,by: pose.chest)
+        if let pitch, pitch.active { pitch.carryAffine(&out,.head,restX: 0,restY: 0) }
+        return out
+    }
 }
 
 /// figureFloat.ts (80ceeb944): the upper body leads, swaying as the chest goes, and what is below hangs from it.

@@ -43,6 +43,9 @@ public struct RigSceneMotion: Sendable {
     public private(set) var multiplies: [Int:SIMD3<Float>] = [:]
     public var document: RigPlaybackDocument { bindings.geometry.artwork.document }
     /// motionComposer.ts setFigure (aa341cc52): how much head turn a directed torso turn adds.
+    /// Whether she leans in depth (a standing figure, figurePitch): a host's pose inertia carries her `bodyPitch` then
+    /// (`RigPoseInertia.step(leans:)`, stage.ts:769 `Boolean(figure?.pitch)`), and lets it go on a bust.
+    public var leans: Bool { secondary.figure?.pitch != nil }
     public var headRidesBody: Double { RigBodyTurnKeyforms.headRidesBody(share: RigBodyTurnKeyforms.bodyKeyShare(document),headKeyed: document.turnKeyforms != nil) }
     public private(set) var outfit: RigMotionEnvelope.Outfit?
     public var profile: RigMotionEnvelope.Profile { Self.profile(bindings,outfit: outfit) }
@@ -78,7 +81,9 @@ public struct RigSceneMotion: Sendable {
         // bodyFrames.ts:180/268 (e235667a5, 318ecb73b, 80ceeb944): a standing figure's bones; with them the figure sways
         // from its feet, hips and shoulders together, and its skirt trails as its material sets it.
         // The sway a figure has room for on its canvas (bodyFrames.ts:174, 8632852fd).
-        let figure = RigFigureBody(anchors: doc.anchors,parts: doc.partProfile,stance: doc.figureStance,canvas: .init(layers: doc.layers.map { ($0.x,$0.y,$0.w,$0.h) },width: doc.pixelCanvas.width))
+        // With its trunk's shell and chest it leans in depth and comes after a directed turn (FigureBody.of: figurePitchOf, FigureTurn).
+        let lean = doc.shellProfile.torso.map { RigFigureBody.Lean(anchors: doc.anchors,torso: $0,chestY: doc.chestProfile.centerY) }
+        let figure = RigFigureBody(anchors: doc.anchors,parts: doc.partProfile,stance: doc.figureStance,canvas: .init(layers: doc.layers.map { ($0.x,$0.y,$0.w,$0.h) },width: doc.pixelCanvas.width),lean: lean)
         standing = .init(anchors: doc.anchors,withLean: figure != nil,skirt: RigPartPhysics.skirtTuning(RigPartPhysics.movingPart(doc.partProfile,layer: "bottomwear")),shiftShare: figure?.hipShift)
         continuousMouth = try RigContinuousMouth.Setup.prepare(bindings.geometry.artwork).map { try RigContinuousMouth($0) }
         var frame = doc.secondaryFrame(highCollar: Self.profile(bindings,outfit: outfit).highCollar)
@@ -236,8 +241,8 @@ public struct RigSceneMotion: Sendable {
             let angles = left ? SIMD4(f.armAngleL, f.armDrapeL, f.forearmL, f.handL) : SIMD4(f.armAngleR, f.armDrapeR, f.forearmR, f.handR)
             return Arm3D.Swing(scale: arm.scale, elbow: arm.elbow != nil, wrist: arm.wrist != nil, drape: arm.drape, angles: angles, drapeWeight: { arm.drapeWeight(y: $0) })
         }
-        // A standing figure's chest's turn; this port has no lean toward the viewer, so her arms hang at their own scale.
-        let chest = f.figure.map { (turn: $0.pose.chestAngle, near: 1.0) }
+        // A standing figure's chest's turn, and how much nearer her lean has her shoulders (arm3dArm.ts:950).
+        let chest = f.figure.map { (turn: $0.pose.chestAngle, near: $0.pitch.flatMap { $0.active ? $0.hung.scale : nil } ?? 1.0) }
         modelled.applyLift(positions: drawn,swing: swing,chest: chest,onBody: onBody)
         frame.arms = modelled.draws(positions: drawn,onBody: onBody)
         frame.follows = modelled.follows()
@@ -250,7 +255,7 @@ public struct RigSceneMotion: Sendable {
         // A standing figure's bones carry the neck the clip draws through (player.ts, 8274f43ec); a bust has none.
         if let figure = f.figure, let neck = geometry.layers.firstIndex(where: { $0.entry.source.role == "neck" }) {
             let i = bindings.layers[neck].local.secondary.input
-            collar!.carry { RigFigureSkeleton.carry($0,standing: i.standing,skin: i.figureSkin,sways: i.partSways,shaderGlobalTransform: i.shaderGlobalTransform,rest: $1,frame: f,figure: figure) }
+            collar!.carry { RigFigureSkeleton.carry($0,standing: i.standing,skin: i.figureSkin,pitch: i.figurePitch,sways: i.partSways,shaderGlobalTransform: i.shaderGlobalTransform,rest: $1,frame: f,figure: figure) }
         }
         for g in geometry.layers where g.entry.source.renderKind == .neck {
             try bindings.hosts[g.id]!.mesh!.update(deformed: collar!.deformed,transform: Self.identity)
@@ -268,7 +273,7 @@ public struct RigSceneMotion: Sendable {
             multiplies[id] = RigTurnKeyforms.multiply(keyform,amount: turn.amount,nod: turn.nodAmount)
         }
         if bindings.surfaces.attachments.entries[i].attachment == nil, layer.policy.shaderGlobalTransform {
-            transforms[id] = layerTransform(s,figureSkin: layer.local.secondary.input.figureSkin,driver: e)
+            transforms[id] = layerTransform(s,figureSkin: layer.local.secondary.input.figureSkin,pitch: layer.local.secondary.input.figurePitch,driver: e)
         }
         // A high-collar aperture replaces the neck draw mesh; the old rectangle has no vertex buffer.
         if collar != nil && s.renderKind == .neck { return }
@@ -287,7 +292,7 @@ public struct RigSceneMotion: Sendable {
         if collar == nil || s.renderKind != .neck { try bindings.hosts[id]!.mesh!.update(deformed: positions[id]!,transform: transforms[id]!) }
     }
     /// A shader-transformed layer's matrix: the head's follow, roll and breath, then a standing figure's bones.
-    private func layerTransform(_ s: RigPlaybackDocument.Layer, figureSkin: RigFigureSkeleton.Skin?, driver e: RigDriver) -> [Float] {
+    private func layerTransform(_ s: RigPlaybackDocument.Layer, figureSkin: RigFigureSkeleton.Skin?, pitch: RigFigurePitch.Kind?, driver e: RigDriver) -> [Float] {
         let a = document.anchors, f = secondary
         let head = s.group == "head", share = head ? 1 : RigBodyPose.share(y: s.y + s.h / 2,pivotY: a.bodyPivot.y,bendHeight: f.bodyBendHeight ?? 0), roll = (f.headRoll ?? 0) * share
         var m = RigLayerTransform(.init(headFollow: head ? 1 : s.group == "body" ? RigCollarMotion.bodyHeadFollow : 0,headRotationCosine: share == 1 ? f.headRotationCosine : cos(roll),headRotationSine: share == 1 ? f.headRotationSine : sin(roll),neckPivotX: f.neckPivotX,neckPivotY: f.neckPivotY,faceScale: f.faceScale,angleX: e.angleX,angleY: e.angleY,depthOffset: s.depth - 1,faceCenterY: f.faceCenterY,specialOffsetY: head ? f.specialHeadOffset : 0,breathOffset: head ? f.headBreathOffset : f.bodyBreathOffset)).matrix
@@ -301,6 +306,8 @@ public struct RigSceneMotion: Sendable {
         // Then the bones carry it, as drawn at its middle (layerFrameDeformation.ts:109, e235667a5).
         if let figure = f.figure, let skin = figureSkin {
             m = RigFigureSkeleton.multiply(RigFigureSkeleton.affine(at: s.y + s.h / 2,skin: skin,rest: figure.rest,pose: figure.pose),m)
+            // And lean it toward the viewer or away, as drawn at its middle too (layerFrameDeformation.ts:116).
+            if let kind = pitch, let lean = figure.pitch, lean.active { lean.carryAffine(&m,kind,restX: s.x + s.w / 2,restY: s.y + s.h / 2) }
         }
         return m
     }

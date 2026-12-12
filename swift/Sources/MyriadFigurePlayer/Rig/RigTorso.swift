@@ -118,11 +118,13 @@ public enum RigTorso {
     }
     /// figureSleeveOffsetX (`:204`): a standing figure's sleeve, horizontally: over the body it lies on the cylinder like
     /// the garment under it, so their seam holds; clear of the body it hangs at the side, near the turn's axis.
-    public static func figureSleeveOffsetX(_ restX: Double, anchorX: Double, profile: RigTorsoProfile, rotation: Rotation, blend: Double, depthScale: Double = 1) -> Double {
+    /// `hanging`: the rotation of the part clear of the body, when its arm is behind or past the body under it in a
+    /// directed turn (figureTurn); `rotation` otherwise.
+    public static func figureSleeveOffsetX(_ restX: Double, anchorX: Double, profile: RigTorsoProfile, rotation: Rotation, hanging hangingRotation: Rotation? = nil, blend: Double, depthScale: Double = 1) -> Double {
         let out = abs(restX - profile.centerX) / max(1, profile.radiusX)
         let clear = RigShell.clamp((out - (figureBodyEdge - figureBodyEdgeFade)) / figureBodyEdgeFade)
         let onBody = offsetX(restX, profile: profile, rotation: rotation, blend: blend, depthScale: depthScale)
-        let hanging = offsetX(sleeveAnchor(anchorX, profile: profile), profile: profile, rotation: rotation, blend: blend * sleeveTransmission * figureSleeveHang)
+        let hanging = offsetX(sleeveAnchor(anchorX, profile: profile), profile: profile, rotation: hangingRotation ?? rotation, blend: blend * sleeveTransmission * figureSleeveHang)
         return onBody + (hanging - onBody) * clear
     }
     public static func project(_ point: SIMD2<Double>, profile: RigTorsoProfile, rotation: Rotation, blend: Double, chest: ChestShape? = nil, skinWeight: Double = 1, volumeScale: Double = 1, depthScale: Double = 1) -> SIMD2<Double> {

@@ -88,11 +88,14 @@ public enum RigPartSway {
                 return .init(bone: RigPartSway.bone(part),anchorX: part.anchor[0],anchorY: part.anchor[1],frequency: (0.9 + 1.1 * part.stiffness) * (flutter ? 0.8 : 1),damping: (flutter ? 0.18 : 0.28) + 0.3 * part.stiffness + 0.12 * part.weight,reach: max(1,lagReach * (part.box[3] - part.anchor[1])))
             }
         }
-        /// Steps each spring towards where the bones carry its anchor now.
-        public mutating func step(elapsed dt: Double, pose: RigFigureSkeleton.Pose, dynamic: Bool) {
+        /// Steps each spring towards where the bones carry its anchor now, and then `lean`, a figure's lean toward the
+        /// viewer or away (figurePitch), which moves a point the bones have carried, drawn at (`restX`, `restY`).
+        public mutating func step(elapsed dt: Double, pose: RigFigureSkeleton.Pose, dynamic: Bool, lean: ((SIMD2<Double>, Double, Double) -> SIMD2<Double>)? = nil) {
             for index in springs.indices {
                 guard var s = springs[index] else { continue }
-                let bone = pose[s.bone], tx = bone.a * s.anchorX + bone.c * s.anchorY + bone.tx, ty = bone.b * s.anchorX + bone.d * s.anchorY + bone.ty
+                let bone = pose[s.bone]
+                var tx = bone.a * s.anchorX + bone.c * s.anchorY + bone.tx, ty = bone.b * s.anchorX + bone.d * s.anchorY + bone.ty
+                if let lean { let p = lean(SIMD2(tx,ty),s.anchorX,s.anchorY); tx = p.x; ty = p.y }
                 if !dynamic || !s.settled || !(dt > 0) { s.x = tx; s.y = ty; s.vx = 0; s.vy = 0; s.settled = true }
                 else {
                     let omega = 2 * Double.pi * s.frequency

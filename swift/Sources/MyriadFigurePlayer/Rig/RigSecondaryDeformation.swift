@@ -103,6 +103,8 @@ public enum RigSecondaryDeformation {
         public var bodyTurnKeyform: RigTurnKeyforms.Bound? = nil
         /// Which of a standing figure's bones carry this layer, and the regions of it that sway on their own (e235667a5, d321f5e28).
         public var figureSkin: RigFigureSkeleton.Skin? = nil
+        /// How it takes a standing figure's lean toward the viewer or away (bindFigurePitch); with its bones only.
+        public var figurePitch: RigFigurePitch.Kind? = nil
         public var partSways: [RigPartSway.Binding]? = nil
         /// A front collar's share of the neck's motion per vertex (frontCollarNeckWeights, 685546a77); all of it when absent.
         public var collarNeckWeights: [Float]? = nil
@@ -165,7 +167,7 @@ public enum RigSecondaryDeformation {
                   poseCorrections?.allSatisfy({ $0.offsets.count >= 2 }) ?? true,
                   armMesh.map({ $0.weights.count >= 2 }) ?? true else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentHostSamples", defaultValue: "附着宿主采样数据不足")) }
             var copy = self; let i = input
-            copy.input = .init(source: i.source,baseRole: i.baseRole,shaderGlobalTransform: false,collarContact: i.collarContact,frontHair: i.frontHair,frontHairParallaxScale: nil,chestWeights: chestWeights,bangWeights: i.bangWeights,strandWeights: i.strandWeights,alongStrand: i.alongStrand,springs: i.springs,shellMode: i.shellMode,hairlinePinWeights: nil,torsoShellMode: i.torsoShellMode,arm: i.arm,armMesh: i.armMesh,handwearAnchorX: i.handwearAnchorX,standing: i.standing,turnFeature: i.turnFeature,neckFollowBottom: i.neckFollowBottom,turnKeyform: i.turnKeyform,bodyTurnKeyform: bodyTurnKeyform,figureSkin: i.figureSkin,partSways: i.partSways)
+            copy.input = .init(source: i.source,baseRole: i.baseRole,shaderGlobalTransform: false,collarContact: i.collarContact,frontHair: i.frontHair,frontHairParallaxScale: nil,chestWeights: chestWeights,bangWeights: i.bangWeights,strandWeights: i.strandWeights,alongStrand: i.alongStrand,springs: i.springs,shellMode: i.shellMode,hairlinePinWeights: nil,torsoShellMode: i.torsoShellMode,arm: i.arm,armMesh: i.armMesh,handwearAnchorX: i.handwearAnchorX,standing: i.standing,turnFeature: i.turnFeature,neckFollowBottom: i.neckFollowBottom,turnKeyform: i.turnKeyform,bodyTurnKeyform: bodyTurnKeyform,figureSkin: i.figureSkin,figurePitch: i.figurePitch,partSways: i.partSways)
             return copy
         }
         /// anime25dLayerSemantics.ts: painted features share the face relief.
@@ -276,6 +278,11 @@ public enum RigSecondaryDeformation {
         // The neck and collar take the body's share of the torso's turn.
         let torsoWeight = i.torsoShellMode == .collar || i.torsoShellMode == .neck ? collarBodyWeight : 1
         let frontDepth = i.torsoShellMode != nil ? RigTorso.figureFrontDepth(f.torsoProfile,restY: rest.y,neckBottom: f.neckBottom,chestY: f.chestRegionCenterY) : 1
+        // A standing figure's directed turn is led by its chest: this point's part of it may be behind that yet, or past
+        // it (torsoTurn.ts:33, figureTurn). (Its limbs' own columns, which come after the hips, are not in this port.)
+        let turn = f.figure?.turn.flatMap { $0.active ? $0 : nil }
+        let lag = turn.map { i.torsoShellMode == .sleeve ? $0.armLag(rest.y,shoulderY: f.neckBottom) : i.torsoShellMode != nil ? $0.trunkLag(rest.y) : 0 } ?? 0
+        let rotation = f.torsoShellRotation.behind(lag)
         if let keyform = i.bodyTurnKeyform {
             // Measured, not projected (aa341cc52); but a leg's top, inside the skirt, turns with it (secondaryDeformation.ts:479,
             // d834dc22a).
@@ -284,11 +291,13 @@ public enum RigSecondaryDeformation {
         } else if i.torsoShellMode == .sleeve {
             // A bust's sleeve is one rigid drawing hanging beside the cylinder, not a patch of its surface; a figure's
             // hangs at the side but lies on the body it covers (secondaryDeformation.ts:481, a50933b8a).
+            // (Where it lies on the body it is as far round as the body under it, not as its arm: torsoTurn.ts:64.)
             p.x += f.figure != nil
-                ? RigTorso.figureSleeveOffsetX(rest.x, anchorX: b.handwearAnchorX, profile: f.torsoProfile, rotation: f.torsoShellRotation, blend: f.torsoShellBlend, depthScale: frontDepth)
-                : RigTorso.offsetX(RigTorso.sleeveAnchor(b.handwearAnchorX, profile: f.torsoProfile), profile: f.torsoProfile, rotation: f.torsoShellRotation, blend: f.torsoShellBlend * RigTorso.sleeveTransmission)
+                ? RigTorso.figureSleeveOffsetX(rest.x, anchorX: b.handwearAnchorX, profile: f.torsoProfile, rotation: turn.map { f.torsoShellRotation.lagged($0.trunkLag(rest.y)) } ?? rotation,
+                                               hanging: rotation, blend: f.torsoShellBlend, depthScale: frontDepth)
+                : RigTorso.offsetX(RigTorso.sleeveAnchor(b.handwearAnchorX, profile: f.torsoProfile), profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend * RigTorso.sleeveTransmission)
         } else if i.torsoShellMode != nil {
-            p = RigTorso.project(p, profile: f.torsoProfile, rotation: f.torsoShellRotation, blend: f.torsoShellBlend * torsoWeight, chest: b.topwear ? f.torsoChestShape : nil, skinWeight: b.topwear ? Double(i.chestWeights?[vertex] ?? 1) : 1, volumeScale: f.chestVolumeScale, depthScale: frontDepth)
+            p = RigTorso.project(p, profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend * torsoWeight, chest: b.topwear ? f.torsoChestShape : nil, skinWeight: b.topwear ? Double(i.chestWeights?[vertex] ?? 1) : 1, volumeScale: f.chestVolumeScale, depthScale: frontDepth)
         }
     }
     /// Handwear shrugging and swinging with its arm.
@@ -326,7 +335,7 @@ public enum RigSecondaryDeformation {
     private static func carry(_ p: SIMD2<Double>, rest: SIMD2<Double>, binding b: Binding, frame f: Frame) -> SIMD2<Double> {
         guard let figure = f.figure else { return p }
         let i = b.input
-        return RigFigureSkeleton.carry(p,standing: i.standing,skin: i.figureSkin,sways: i.partSways,shaderGlobalTransform: i.shaderGlobalTransform,rest: rest,frame: f,figure: figure)
+        return RigFigureSkeleton.carry(p,standing: i.standing,skin: i.figureSkin,pitch: i.figurePitch,sways: i.partSways,shaderGlobalTransform: i.shaderGlobalTransform,rest: rest,frame: f,figure: figure)
     }
     public static func hair(_ input: SIMD2<Double>, vertex: Int, binding b: Binding, frame f: Frame, restX: Double? = nil) -> SIMD2<Double> {
         let i = b.input
