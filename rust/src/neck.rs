@@ -7,7 +7,7 @@
 //! only above the fade.
 
 use crate::package::{Layer, Playback};
-use crate::split::{self, Art};
+use crate::split::{Art, Pixels};
 
 /// Her neck drawn over her top (`RigNeckSurface.Plan`): which layers, and where in the neck's own
 /// height (0 its top, 1 its bottom) it fades out, by column across its drawing.
@@ -122,9 +122,9 @@ fn contour(width: usize, height: usize, bounds: &Bounds, agreement: &[u8], start
     Some(Contour { left: (bounds.left as f64 + 0.5) / width as f64, right: (bounds.right as f64 - 0.5) / width as f64, bands })
 }
 
-/// `RigNeckSurface.resolve`: from the atlas (straight, `width` × `height`), her one neck over the
-/// one top it meets, if that top is open at the throat and the neck's foot is drawn as its skin.
-pub(crate) fn resolve(playback: &Playback, width: usize, height: usize, rgba: &[u8]) -> Option<Neck> {
+/// `RigNeckSurface.resolve`: from each layer's `pixels`, her one neck over the one top it meets, if
+/// that top is open at the throat and the neck's foot is drawn as its skin.
+pub(crate) fn resolve(playback: &Playback, pixels: &Pixels) -> Option<Neck> {
     let layers = &playback.layers;
     let a = &playback.anchors;
     let (face_bottom, neck_bottom) = (a.face.y1 as f64, a.neck_bottom as f64);
@@ -136,7 +136,7 @@ pub(crate) fn resolve(playback: &Playback, width: usize, height: usize, rgba: &[
     if necks.next().is_some() || !Drawing::valid(neck) {
         return None;
     }
-    let art = split::crop(neck, width, height, rgba)?;
+    let art = pixels.layer(neck)?;
     let bounds = opaque_bounds(&art).filter(|_| art.height >= 8)?;
     let (nx, ny, nw, nh) = (neck.x as f64, neck.y as f64, neck.w as f64, neck.h as f64);
     let (visible_height, visible_width) = ((bounds.bottom - bounds.top) as f64, (bounds.right - bounds.left) as f64);
@@ -145,8 +145,8 @@ pub(crate) fn resolve(playback: &Playback, width: usize, height: usize, rgba: &[
     // topmost piece standing for it, read as the surface its pieces draw (format §5.14.5).
     let surface = crate::pieces::split_top(layers);
     let read = |i: usize| match &surface {
-        Some(surface) if surface.contains(&i) => crate::pieces::surface_pixels(surface, |j| split::crop(&layers[j], width, height, rgba)),
-        _ => split::crop(&layers[i], width, height, rgba),
+        Some(surface) if surface.contains(&i) => crate::pieces::surface_pixels(surface, |j| pixels.layer(&layers[j])),
+        _ => pixels.layer(&layers[i]),
     };
     let bodies: Vec<usize> = match &surface {
         Some(surface) => vec![*surface.last()?],
@@ -249,7 +249,7 @@ pub(crate) fn resolve(playback: &Playback, width: usize, height: usize, rgba: &[
         return None;
     }
     let mut plan = candidates.remove(0);
-    plan.order = layout(layers, plan.neck, plan.body, width, height, rgba);
+    plan.order = layout(layers, plan.neck, plan.body, pixels);
     Some(plan)
 }
 
@@ -260,7 +260,7 @@ fn overlaps(a: &Layer, b: &Layer) -> bool {
 
 /// `RigNeckSurfaceLayout`: the neck moved just over the top, and the neckwear before it that
 /// lies on the neck's foot over the top, with nothing between, lifted just over the neck.
-fn layout(layers: &[Layer], neck: usize, body: usize, width: usize, height: usize, rgba: &[u8]) -> Vec<usize> {
+fn layout(layers: &[Layer], neck: usize, body: usize, pixels: &Pixels) -> Vec<usize> {
     let mut ordered: Vec<usize> = (0..layers.len()).collect();
     let (neck_index, body_index) = (neck, body);
     if neck_index < body_index {
@@ -273,7 +273,7 @@ fn layout(layers: &[Layer], neck: usize, body: usize, width: usize, height: usiz
             let accessory = ordered[index];
             layers[accessory].role == "neckwear"
                 && overlaps(&layers[accessory], &layers[neck])
-                && can_lift(layers, accessory, neck, body, &ordered[index + 1..recovered], width, height, rgba)
+                && can_lift(layers, accessory, neck, body, &ordered[index + 1..recovered], pixels)
         })
         .map(|index| ordered[index])
         .collect();
@@ -285,13 +285,12 @@ fn layout(layers: &[Layer], neck: usize, body: usize, width: usize, height: usiz
 
 /// `RigNeckSurfaceLayout.canLift`: neckwear lies on the neck's foot where the top is opaque under
 /// it, with nothing it crosses on the way up drawn over it.
-#[allow(clippy::too_many_arguments)]
-fn can_lift(layers: &[Layer], accessory: usize, neck: usize, body: usize, crossed: &[usize], width: usize, height: usize, rgba: &[u8]) -> bool {
+fn can_lift(layers: &[Layer], accessory: usize, neck: usize, body: usize, crossed: &[usize], pixels: &Pixels) -> bool {
     // A split figure's top: the body is read as the surface its pieces draw (format §5.14.5).
     let surface = crate::pieces::split_top(layers);
     let crop = |i: usize| match &surface {
-        Some(surface) if i == body => crate::pieces::surface_pixels(surface, |j| split::crop(&layers[j], width, height, rgba)),
-        _ => split::crop(&layers[i], width, height, rgba),
+        Some(surface) if i == body => crate::pieces::surface_pixels(surface, |j| pixels.layer(&layers[j])),
+        _ => pixels.layer(&layers[i]),
     };
     if ![accessory, neck, body].iter().all(|&i| Drawing::valid(&layers[i])) {
         return false;

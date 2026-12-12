@@ -7,7 +7,7 @@
 //! hairline, gaps between locks), which is the portrait's.
 
 use crate::package::{Layer, Playback};
-use crate::split::{self, Art};
+use crate::split::{Art, Pixels};
 
 /// Her face, the back hair redrawn over it, and through what band it fades.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -17,15 +17,15 @@ pub struct Crown {
     pub band: Band,
 }
 
-/// Where her scalp is redrawn over her face, if anywhere, from the atlas (straight, `width` ×
-/// `height`): the back hair drawn before the face, all her front hair as one.
-pub(crate) fn find(playback: &Playback, width: usize, height: usize, rgba: &[u8]) -> Option<Crown> {
+/// Where her scalp is redrawn over her face, if anywhere, from each layer's `pixels`: the back
+/// hair drawn before the face, all her front hair as one.
+pub(crate) fn find(playback: &Playback, pixels: &Pixels) -> Option<Crown> {
     let layers = &playback.layers;
     let face = layers.iter().position(|l| l.role == "face")?;
     let back = layers.iter().position(|l| l.role == "back-hair").filter(|&b| b < face)?;
     let eyes = [playback.anchors.eye_l, playback.anchors.eye_r];
     let eye_top = eyes.iter().flatten().map(|e| e.y0 as f64).fold(f64::INFINITY, f64::min);
-    let crop = |l: &Layer| split::crop(l, width, height, rgba);
+    let crop = |l: &Layer| pixels.layer(l);
     let drawing = |l: &Layer, image| Drawing { x: l.x as f64, y: l.y as f64, w: l.w as f64, h: l.h as f64, image };
     let locks: Vec<(&Layer, Art)> = layers.iter().filter(|l| l.role == "front-hair").filter_map(|l| crop(l).map(|art| (l, art))).collect();
     let parts: Vec<Drawing> = locks.iter().map(|(l, art)| drawing(l, art)).collect();

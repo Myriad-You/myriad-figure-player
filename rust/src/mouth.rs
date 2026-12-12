@@ -8,7 +8,7 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use crate::package::{ATLAS_MAX_SIDE, Playback, Region};
-use crate::split::{self, Art, PAD};
+use crate::split::{Art, PAD, Pixels};
 
 type Color = [f64; 3];
 
@@ -37,22 +37,22 @@ pub struct MouthTexture {
 }
 
 /// Reads whether her mouth is to be painted and, if so, keeps a block for it on a strip added
-/// below the atlas (`rgba`, straight, `width` × `height`), moving every layer's region to the
-/// taller atlas and the open mouth's to the block (`RigContinuousMouth.Setup.prepare`). Returns
-/// the atlas's height.
-pub(crate) fn reserve(playback: &mut Playback, width: usize, height: usize, rgba: &mut Vec<u8>) -> usize {
+/// below the atlas (`pixels`), moving every layer's region to the taller atlas and the open
+/// mouth's to the block (`RigContinuousMouth.Setup.prepare`).
+pub(crate) fn reserve(playback: &mut Playback, pixels: &mut Pixels) {
+    let (width, height) = (pixels.width, pixels.height);
     let layers = &playback.layers;
     let first = |fade: &str| layers.iter().position(|l| l.fade.as_deref() == Some(fade));
     let speaking: Vec<Option<usize>> = ["mouthOpen", "mouthWide", "mouthRound", "mouthNarrow"].iter().map(|f| first(f)).collect();
-    let Some(open) = speaking[0] else { return height };
+    let Some(open) = speaking[0] else { return };
     if speaking.iter().flatten().any(|&i| layers[i].synthetic != Some(true)) {
-        return height;
+        return;
     }
-    let Some(closed) = first("mouthClose").and_then(|i| split::crop(&layers[i], width, height, rgba)) else { return height };
+    let Some(closed) = first("mouthClose").and_then(|i| pixels.layer(&layers[i])) else { return };
     let a = layers[open].atlas;
     let (w, h) = ((a.w as f64 * width as f64 + 0.5).floor() as usize, (a.h as f64 * height as f64 + 0.5).floor() as usize);
     if w < 4 || h < 4 {
-        return height;
+        return;
     }
     let lips = detect(&closed);
     let palette = Palette::sample(&closed);
@@ -63,9 +63,9 @@ pub(crate) fn reserve(playback: &mut Playback, width: usize, height: usize, rgba
     let (bx, by) = (PAD.next_multiple_of(4), (height + PAD).next_multiple_of(4));
     let grown = (by + bh + PAD).next_multiple_of(4);
     if bx + bw + PAD > width || grown > ATLAS_MAX_SIDE as usize || w * h > 32 * 1024 * 1024 {
-        return height;
+        return;
     }
-    rgba.resize(width * grown * 4, 0);
+    pixels.grow(grown);
     let scale = height as f32 / grown as f32;
     for layer in &mut playback.layers {
         layer.atlas.y *= scale;
@@ -80,9 +80,8 @@ pub(crate) fn reserve(playback: &mut Playback, width: usize, height: usize, rgba
     let setup = MouthSetup { layer: open, width: w, height: h, block: [bx, by, bw, bh], roll, lips, palette };
     // Shut until she first opens it.
     let mouth = ContinuousMouth::new(setup.clone());
-    split::paste(&straight(&mouth.texture), setup.block, width, rgba);
+    pixels.draw(&straight(&mouth.texture), setup.block);
     playback.continuous_mouth = Some(setup);
-    grown
 }
 
 /// The block's pixels back to straight alpha, for the atlas before it is premultiplied.
