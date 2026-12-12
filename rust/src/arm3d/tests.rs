@@ -1113,15 +1113,16 @@ fn a_host_drawing_her_modelled_arms_has_her_body_answer_them() {
 
 #[test]
 fn a_mipmapped_picture_has_the_levels_the_typescript_players_browser_makes() {
-    // fixtures/arm-picture-levels.json: a 21 × 11 picture of random bytes uploaded straight, `generateMipmap`ped and
-    // each level read back, in Chromium on ANGLE on Metal, as the parity runs draw: ours the same to the byte. Odd across,
-    // a level there is not a 2 × 2 mean of the one above (that drifts a texel by its far side); the hand's edges are read
-    // from these levels.
+    // fixtures/arm-picture-levels.json (rust/scripts/arm-picture-levels.ts): a 21 × 11 picture of random bytes uploaded
+    // straight, `generateMipmap`ped and each level read back, in Chromium on ANGLE on Metal, as the parity runs draw.
+    // Odd across, a level there is not a 2 × 2 mean of the one above (that drifts a texel by its far side); the hand's
+    // edges are read from these levels.
     let Some((_one_at_a_time, device, queue)) = crate::tests::gpu() else {
         assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
         eprintln!("no GPU here; skipped");
         return;
     };
+    const FAR: u8 = if cfg!(target_vendor = "apple") { 0 } else { 1 };
     let seen: Value = serde_json::from_str(include_str!("../../fixtures/arm-picture-levels.json")).unwrap();
     let bytes = |v: &Value| -> Vec<u8> { v.as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u8).collect() };
     let (w, h) = (seen["width"].as_u64().unwrap() as u32, seen["height"].as_u64().unwrap() as u32);
@@ -1149,7 +1150,9 @@ fn a_mipmapped_picture_has_the_levels_the_typescript_players_browser_makes() {
         let got: Vec<u8> = (0..lh as usize).flat_map(|y| data[y * row as usize..][..lw as usize * 4].to_vec()).collect();
         let want = bytes(want);
         assert_eq!(got.len(), want.len(), "level {level}");
-        let off: Vec<(usize, u8, u8)> = got.iter().zip(&want).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, b))| (k, *a, *b)).collect();
+        // Where it was measured, on Metal, to the byte; another GPU's filtering may round a weight between texels its own
+        // way (Mesa's software Vulkan, on CI, a level here and there), never further.
+        let off: Vec<(usize, u8, u8)> = got.iter().zip(&want).enumerate().filter(|(_, (a, b))| a.abs_diff(**b) > FAR).map(|(k, (a, b))| (k, *a, *b)).collect();
         assert!(off.is_empty(), "level {level} ({lw} × {lh}): (byte, ours, the browser's) {off:?}");
     }
 }

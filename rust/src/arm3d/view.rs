@@ -1007,7 +1007,8 @@ pub(crate) fn upload(device: &wgpu::Device, queue: &wgpu::Queue, tex: &Tex) -> w
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: COLOR,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        // (Drawn into to make its levels; read back by the test of them.)
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC | if tex.mip { wgpu::TextureUsages::RENDER_ATTACHMENT } else { wgpu::TextureUsages::empty() },
         view_formats: &[],
     });
     queue.write_texture(
