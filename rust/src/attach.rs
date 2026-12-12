@@ -102,12 +102,6 @@ fn centroid(points: &[Footprint]) -> Option<[f64; 2]> {
     (mass > 0.0).then(|| [points.iter().map(|p| p.0 * p.2).sum::<f64>() / mass, points.iter().map(|p| p.1 * p.2).sum::<f64>() / mass])
 }
 
-/// `RigStanding.bind` for an accessory: a standing figure's lower body carries it by her legs.
-fn standing(layer: &Layer, playback: &Playback) -> bool {
-    let a = &playback.anchors;
-    a.ground_y.is_some_and(|ground| stands(layer, a.body_pivot.y as f64, ground as f64))
-}
-
 /// `NOT_ON_LEGS`: what hangs from her shoulders or hips, never from a leg.
 const NOT_ON_LEGS: [&str; 5] = ["handwear", "topwear", "bottomwear", "neckwear", "hair"];
 
@@ -141,7 +135,7 @@ pub fn bind_all(playback: &Playback, width: usize, height: usize, rgba: &[u8], h
     let hosts = Hosts { surface: surface.as_deref().unwrap_or(&[]) };
     let mut held = Vec::new();
     for (i, layer) in layers.iter().enumerate() {
-        if !layer.drawable() || layer.cut.is_some() || !rigid(layer) || standing(layer, playback) || hosts.surface.contains(&i) {
+        if !layer.drawable() || layer.cut.is_some() || !rigid(layer) || hosts.surface.contains(&i) {
             continue;
         }
         if let Some((upper, lower)) = bridge(playback, i, &image, &hosts) {

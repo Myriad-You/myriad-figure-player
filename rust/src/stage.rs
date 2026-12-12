@@ -429,6 +429,18 @@ impl Stage {
         self.arms.as_ref().or(self.body.as_ref().map(|b| b.arms())).and_then(|a| a.shoulder(layer))
     }
 
+    /// Whether `layer` rides the anchor it is held at (`attachment`), not standing with a limb.
+    #[cfg(test)]
+    pub(crate) fn rides_anchor(&self, layer: usize) -> bool {
+        self.attachments.iter().any(|a| a.layer() == layer)
+    }
+
+    /// Whether `layer` stands with a limb of hers, as a column of its own (`standOnLimb`).
+    #[cfg(test)]
+    pub(crate) fn stands_with_limb(&self, layer: usize) -> bool {
+        self.body.as_ref().is_some_and(|b| b.column(layer).is_some())
+    }
+
     /// Every vertex's position as last drawn.
     pub fn positions(&self) -> &[[f32; 2]] {
         &self.positions
