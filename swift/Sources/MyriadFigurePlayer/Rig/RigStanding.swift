@@ -9,6 +9,12 @@ public struct RigStanding: Codable, Sendable {
     public static let skirtMaxSwing = 0.3
     /// heldSwing (standing.ts:30): the hem's trail, eased into its limit.
     static func heldSwing(_ swing: Double, length: Double) -> Double { let most = skirtMaxSwing * length; return most * tanh(swing / most) }
+    /// SKIRT_MAX_LIFT (standing.ts:28): left up over hips that dropped, the hem rises at most this share of the skirt's length.
+    public static let skirtMaxLift = 0.08
+    /// SKIRT_BELL (standing.ts:29): as it is left up, the hem bells out this much more, about the skirt's middle, than it rises.
+    public static let skirtBell = 1.5
+    /// heldLift (standing.ts:32): the hem's lift, eased into its limit.
+    static func heldLift(_ lift: Double, length: Double) -> Double { let most = skirtMaxLift * length; return most * tanh(lift / most) }
     /// STANDING_HEAD_ROLL (standing.ts:79, 336400b39): a standing figure's head tips with its weight shift, this much
     /// `angleZ` at a full lean, the way the body leans.
     public static let headRoll = 0.7
@@ -22,8 +28,10 @@ public struct RigStanding: Codable, Sendable {
     public static let idleRollShare = 0.35
     public struct Frame: Codable, Sendable, Equatable {
         public var skirtSwing = 0.0, pelvisTilt = 0.0, bendL = 0.0, bendR = 0.0
-        public init(skirtSwing: Double = 0, pelvisTilt: Double = 0, bendL: Double = 0, bendR: Double = 0) {
-            self.skirtSwing = skirtSwing; self.pelvisTilt = pelvisTilt; self.bendL = bendL; self.bendR = bendR
+        /// How far the hem is still up over hips that dropped under it, in pixels (below them, negative) (standing.ts:151).
+        public var skirtLift = 0.0
+        public init(skirtSwing: Double = 0, skirtLift: Double = 0, pelvisTilt: Double = 0, bendL: Double = 0, bendR: Double = 0) {
+            self.skirtSwing = skirtSwing; self.skirtLift = skirtLift; self.pelvisTilt = pelvisTilt; self.bendL = bendL; self.bendR = bendR
         }
     }
     public struct Skirt: Codable, Sendable, Equatable { public let topY, bottomY, centerX: Double }
@@ -79,6 +87,8 @@ public struct RigStanding: Codable, Sendable {
     public let shiftShare: Double
     public private(set) var frame = Frame()
     private var skirt = Spring(), kneeL = Spring(), kneeR = Spring()
+    /// How far down the hem has got to, falling after hips that dropped (standing.ts:180).
+    private var fall = Spring()
     public init(groundY: Double, hipsY: Double, withLean: Bool = false, skirt: (frequency: Double, damping: Double)? = nil, shiftShare: Double? = nil) {
         self.groundY = groundY; self.hipsY = hipsY; self.withLean = withLean
         skirtFrequency = skirt?.frequency ?? 1.3; skirtDamping = skirt?.damping ?? 0.35; self.shiftShare = shiftShare ?? Self.stanceShift
@@ -90,15 +100,18 @@ public struct RigStanding: Codable, Sendable {
     public func shift(body: Double) -> Double { (withLean ? body : -body) * shiftShare * (groundY - hipsY) }
     /// standing.ts:170: which leg the hips are over at a lean of `body`, +1 the one on the right of the picture.
     public func weight(body: Double) -> Double { max(-1,min(1,withLean ? body : -body)) }
-    @discardableResult public mutating func step(elapsed: Double, body: Double, physics: Bool) -> Frame {
-        let hips = shift(body: body), weight = weight(body: body), left = max(0,weight), right = max(0,-weight)
+    /// standing.ts:224. `across`, `down`: how far a standing figure's lean has her hips across the picture and down, in
+    /// pixels (`RigFigurePitch.hipsAcross`, `hipsDown`): her hem trails the one and is left up over the other, then falls after.
+    @discardableResult public mutating func step(elapsed: Double, body: Double, physics: Bool, across: Double = 0, down: Double = 0) -> Frame {
+        let hips = shift(body: body) + across, weight = weight(body: body), left = max(0,weight), right = max(0,-weight)
         frame.pelvisTilt = weight * 0.045
         if physics {
+            fall.step(target: down,elapsed: elapsed,frequency: skirtFrequency,damping: skirtDamping)
             skirt.step(target: hips,elapsed: elapsed,frequency: skirtFrequency,damping: skirtDamping)
             kneeL.step(target: left,elapsed: elapsed,frequency: 1.8,damping: 0.75)
             kneeR.step(target: right,elapsed: elapsed,frequency: 1.8,damping: 0.75)
-        } else { skirt.settle(hips); kneeL.settle(left); kneeR.settle(right) }
-        frame.skirtSwing = skirt.value - hips; frame.bendL = max(0,kneeL.value); frame.bendR = max(0,kneeR.value)
+        } else { fall.settle(down); skirt.settle(hips); kneeL.settle(left); kneeR.settle(right) }
+        frame.skirtSwing = skirt.value - hips; frame.skirtLift = down - fall.value; frame.bendL = max(0,kneeL.value); frame.bendR = max(0,kneeR.value)
         return frame
     }
     /// standingWeightShift (standing.ts:92; 8632852fd, 336400b39, 373980dce): holds a lean for seconds at a time, moving
@@ -149,7 +162,15 @@ public struct RigStanding: Codable, Sendable {
     public static func applySkirtTrail(_ input: SIMD2<Double>, binding: Binding, restX: Double, restY: Double, frame: Frame) -> SIMD2<Double> {
         guard case .skirt(let s) = binding else { return input }
         let length = max(1,s.bottomY - s.topY), along = clamp((restY - s.topY) / length), swing = heldSwing(frame.skirtSwing,length: length)
-        return .init(input.x + swing * along * along,input.y - (restX - s.centerX) * (swing / length) * along)
+        var p = SIMD2(input.x + swing * along * along,input.y - (restX - s.centerX) * (swing / length) * along)
+        // Left up over hips that dropped, the hem is lifted and belled out by the air under it; as they come up it hangs
+        // straighter (standing.ts:355).
+        if frame.skirtLift != 0 && !frame.skirtLift.isNaN {
+            let lift = heldLift(frame.skirtLift,length: length)
+            p.y -= lift * along * along
+            p.x += (restX - s.centerX) * (lift / length) * Self.skirtBell * along * along
+        }
+        return p
     }
     private static func clamp(_ v: Double) -> Double { max(0,min(1,v)) }
 }

@@ -168,7 +168,11 @@ public struct RigSceneMotion: Sendable {
     public mutating func step(_ input: RigPhysicalMotion.Input, elapsed: Double) throws {
         var next = self, hair = bindings.layers.compactMap(\.hair)
         try next.physics.step(input,elapsed: elapsed,frame: &next.secondary,hair: &hair,layers: Self.softLayers(bindings))
-        if next.standing != nil { next.secondary.standing = next.standing!.step(elapsed: elapsed,body: input.driver.body,physics: input.driver.phys) }
+        // After her lean has come after what was asked (bodyFrames.ts:333): her hem trails her hips as far across and down as it has them.
+        if next.standing != nil {
+            let pitch = next.secondary.figure?.pitch
+            next.secondary.standing = next.standing!.step(elapsed: elapsed,body: input.driver.body,physics: input.driver.phys,across: pitch?.hipsAcross ?? 0,down: pitch?.hipsDown ?? 0)
+        }
         var index = 0
         for i in next.bindings.layers.indices where next.bindings.layers[i].hair != nil {
             next.bindings.layers[i].hair = hair[index]; next.bindings.layers[i].local = hair[index].binding; index += 1
