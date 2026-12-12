@@ -9,7 +9,7 @@ import simd
 // pinned by RigFigurePitchTests; here, that her scene leans her on her bones, and her shader does not.
 
 /// The test playback (a face, mouths and an eye on a 300 × 400 canvas, PlayerTests.swift) with a topwear, a sleeve, her
-/// neck, a strap on her shoulders and a badge no torso turn moves; `standing`: her ground at 600, below her hips at 400,
+/// neck, a strap on her shoulders, a badge no torso turn moves and a skirt; `standing`: her ground at 600, below her hips at 400,
 /// so she stands; else a bust.
 private func leaningFigure(standing: Bool = true) throws -> RigSceneMotion {
     func layer(_ name: String, _ role: String, _ rect: [Double], group: String = "body", side: String? = nil) -> JSONValue {
@@ -22,6 +22,7 @@ private func leaningFigure(standing: Bool = true) throws -> RigSceneMotion {
         layer("topwear", "topwear", [40, 230, 220, 170]),
         layer("handwear-L", "handwear", [40, 240, 50, 160], side: "L"),
         layer("badge", "badge", [180, 300, 30, 30]),
+        layer("bottomwear", "bottomwear", [80, 380, 140, 120]),
     ])
     guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: data), case .object(var anchors) = document["anchors"] else {
         throw FigureError.invalid("playback")
@@ -159,4 +160,42 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     }
     #expect(abs(point(loose, 395).x - point(stiff, 395).x) > 0.01)
     #expect(abs(point(loose, 250).x - point(stiff, 250).x) < 1e-9)
+}
+
+@Test @MainActor func herSkirtIsLeftUpOverHerHipsAsSheLeansThenFallsAfter() throws {
+    // Leaning in, her hips drop under her (figurePitch hipsDown): her hem is left up over them, then falls after
+    // (standing.ts:246); held, it hangs as it did. Held without physics, it is where her hips are at once.
+    var leaning = still(); leaning.bodyPitch = 0.8
+    var scene = try leaningFigure(), posture = RigBodyPosture(), most = 0.0
+    for i in 1...240 {
+        let input = posture.step(leaning, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60)
+        try scene.step(input, elapsed: 1.0 / 60)
+        most = max(most, try #require(scene.secondary.standing).skirtLift)
+    }
+    let pitch = try #require(scene.secondary.figure?.pitch)
+    #expect(pitch.hipsDown > 0.1)
+    #expect(most > 0.05)
+    #expect(abs(try #require(scene.secondary.standing).skirtLift) < 1e-3)
+    var held = still(); held.bodyPitch = 0.8; held.phys = false
+    var stiff = try leaningFigure(), still = RigBodyPosture()
+    for i in 1...12 {
+        let input = still.step(held, scene: stiff, time: Double(i) / 60, elapsed: 1.0 / 60)
+        try stiff.step(input, elapsed: 1.0 / 60)
+        #expect(try #require(stiff.secondary.standing).skirtLift == 0)
+    }
+}
+
+@Test @MainActor func herSkirtTrailsHerHipsAcrossAsSheLeansTurned() throws {
+    // Turned, her lean takes her hips across the picture as well (figurePitch hipsAcross): her hem trails them
+    // (standing.ts:226), though she shifts her weight to neither leg.
+    var leaning = still(); leaning.bodyPitch = 0.6
+    var scene = try leaningFigure(), posture = RigBodyPosture(), most = 0.0
+    for i in 1...60 {
+        leaning.torsoTurn = 0.5 * min(1, Double(i) / 12)
+        let input = posture.step(leaning, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60, directedAuthority: [.torsoTurn: 1])
+        try scene.step(input, elapsed: 1.0 / 60)
+        most = max(most, abs(try #require(scene.secondary.standing).skirtSwing))
+    }
+    #expect(abs(try #require(scene.secondary.figure?.pitch).hipsAcross) > 0.1)
+    #expect(most > 0.05)
 }
