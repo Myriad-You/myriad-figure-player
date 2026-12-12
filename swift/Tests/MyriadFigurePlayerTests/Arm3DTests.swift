@@ -1164,7 +1164,8 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
         return Array(herAtlas.pixels[at..<at + 4])
     }
     // (Her cape's region, x 48–63 and y 16–31, clear in her atlas as the package gives it.)
-    let asRead = (0..<64 * 64).flatMap { p -> [UInt8] in p % 64 >= 48 && (16..<32).contains(p / 64) ? [0, 0, 0, 0] : Array(fine[p * 4..<p * 4 + 4]) }
+    var asRead = fine
+    for y in 16..<32 { for x in 48..<64 { asRead.replaceSubrange((y * 64 + x) * 4..<(y * 64 + x) * 4 + 4, with: [0, 0, 0, 0]) } }
     func capes(drawn: [UInt8]?) throws -> Int {
         var figure = Arm3D.Figure(layers: layers.map(\.source), regions: layers.map { let a = $0.source.atlas; return Arm3D.Arms.inPixels(SIMD4(a.x, a.y, a.w, a.h), width: 64, height: 64) },
                                   rest: layers.map(\.rest), indices: layers.map(\.indices), atlas: Arm3D.AtlasPixels(pixels: asRead, width: 64, height: 64),
@@ -1196,9 +1197,8 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
     #expect(side.cloths.map { layers[$0.host].source.name } == ["cape"])
 }
 
-/// A piece cut from a layer suppressed as a duplicate is cut (as the Rust port's split cuts it before its accessories'
-/// sort drops it), but only the other's is drawn.
-@Test func aDuplicatesPieceIsCutButOnlyTheOthersIsDrawn() throws {
+/// A layer given twice: the second suppressed as a duplicate, only the other's piece is cut out and drawn.
+@Test func aDuplicatesPieceIsNotDrawnTheOthersIs() throws {
     // A choker 80 × 40 (as `rust/fixtures/bake-figure`'s): its band, a string, a gem hanging below; twice, the second
     // the same (a duplicate), the inventory naming its gem first.
     var art = [UInt8](repeating: 0, count: 80 * 40 * 4)

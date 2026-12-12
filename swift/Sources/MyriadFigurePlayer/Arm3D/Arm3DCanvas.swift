@@ -42,12 +42,11 @@ extension Arm3D {
         /// `scale`: `src` in the image's pixels (x, y, w, h), `dst` in the canvas's units. The pixels are `width` ×
         /// `height`, their first at `origin` on the canvas: a filter's layer, reaching past the canvas, whose matrix is
         /// the canvas's moved by `-origin` (in floats, so it lands a little differently than the canvas would). Where it
-        /// drew (x0, y0, x1, y1, ends excluded), if anywhere; the image's rows past `rows` are not its own (held at
-        /// its last).
+        /// drew (x0, y0, x1, y1, ends excluded), if anywhere; sampling past the image's last row holds at it.
         @discardableResult
         static func drawImage(_ canvas: inout [UInt8], width: Int, height: Int, origin: (Int, Int), scale: (Double, Double), image: AtlasPixels,
-                              rows: Int, src: SIMD4<Double>, dst: SIMD4<Double>) -> (Int, Int, Int, Int)? {
-            let imageHeight = Swift.min(rows, image.height)
+                              src: SIMD4<Double>, dst: SIMD4<Double>) -> (Int, Int, Int, Int)? {
+            let imageHeight = image.height
             if image.width == 0 || imageHeight <= 0 { return nil }
             precondition(canvas.count >= width * height * 4 && image.pixels.count >= image.width * imageHeight * 4, "pixels shorter than their size")
             let sx = Float(scale.0), sy = Float(scale.1)

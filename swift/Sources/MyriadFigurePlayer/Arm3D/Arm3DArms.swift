@@ -65,7 +65,7 @@ extension Arm3D {
         private var names: [String] = []
         private var rest: [[SIMD2<Float>]] = []
         private var indices: [[UInt32]] = []
-        /// The layers her modelled sides lift a cloth off, by id, side by side.
+        /// The layers her modelled sides lift a cloth off, by id, side by side (for the tests).
         var clothHosts: [Int] { sides.flatMap { s in s.side.cloths.map { ids[$0.host] } } }
         /// Which of her layers (by place) wear a cloth's cut now, by the cloth's piece.
         private var worn: [Int: UInt64] = [:]
@@ -92,6 +92,7 @@ extension Arm3D {
             let regions = layers.map { inPixels(SIMD4($0.source.atlas.x, $0.source.atlas.y, $0.source.atlas.w, $0.source.atlas.h), width: atlas.width, height: atlas.height) }
             let figure = Figure(layers: layers.map(\.source), regions: regions, rest: arms.rest, indices: arms.indices, atlas: atlas, canvas: canvas,
                                 ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }),
+                                // (A `drawn` not the atlas's size is dropped: her cloths then cut from `atlas`.)
                                 drawn: drawn.flatMap { $0.width == atlas.width && $0.height == atlas.height && $0.pixels.count == atlas.pixels.count ? $0 : nil })
             for (i, code) in [(0, "L"), (1, "R")] {
                 guard let side = Side.bind(figure, code) else { continue }
@@ -112,7 +113,7 @@ extension Arm3D {
         /// reads its image for them (`bindSteps`'s `read` and `from`, arm3dArm.ts:256, playerSwap.ts:116); `drawn`, the
         /// atlas as her renderer uploads it, its patches on, what her cloths are cut from (arm3dClothLayer.ts:92). Asked
         /// for only when a gesture arm carries a model. A piece cut out of a layer is read where it was drawn in its host
-        /// (its own `atlas`, partSplit.ts:728), not from the pixels of its own her renderer draws it with.
+        /// (its own `atlas`, partSplit.ts:728), not from the texture of its own that her renderer draws it from.
         static func bind(geometry: RigSceneGeometry, atlas: () throws -> (asRead: Data, drawn: Data)) rethrows -> Arms {
             let artwork = geometry.artwork
             let width = artwork.atlas.straight.width, height = artwork.atlas.straight.height

@@ -22,7 +22,9 @@ private func fnv(_ bytes: [UInt8]) -> String {
     let bindings = try asset.prepareSceneBindings()
     let geometry = bindings.geometry
     #expect(!geometry.artwork.plan.cutPixels.isEmpty, "the gem is cut out")
-    let arms = try Arm3D.Arms.bind(geometry: geometry, atlas: { (try geometry.artwork.atlas.textureData(patches: []), try geometry.artwork.atlas.textureData(patches: bindings.texturePatches)) })
+    // Bound as her scene binds them (her choker patched for her renderer, its gem cut out: her arms read it as it came).
+    #expect(!bindings.texturePatches.isEmpty)
+    let arms = try RigSceneMotion(bindings: bindings).modelled
     #expect(arms.modelled.left && arms.modelled.right)
     struct Kept: Decodable {
         struct Picture: Decodable { let name: String, width: Int, height: Int, fnv: String }

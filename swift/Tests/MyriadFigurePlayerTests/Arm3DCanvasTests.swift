@@ -67,29 +67,13 @@ private func canvasOracle() throws -> CanvasOracle {
     #expect(Arm3D.compose(atlas, [layer], rect, size: nil, blurBy: 500).pixels != plain)
 }
 
-@Test func aLayerReadFromTheAtlasAsItCameHoldsAtItsBottomRow() {
-    // Two rows of an atlas as it came, a third laid below it since; each pixel its row (green, 10 a row). A layer of the
-    // two drawn twice as high reads past its second row; the web's picture ends there, so the sampler holds at it.
-    let atlas = Arm3D.AtlasPixels(pixels: (0..<3).flatMap { y in (0..<4).flatMap { _ in [0, UInt8(10 * y), 0, 255] } }, width: 4, height: 3)
+@Test func aLayerReadPastTheAtlassLastRowHoldsAtIt() {
+    // Two rows of an atlas, each pixel its row (green, 10 a row). A layer of its second row drawn twice as high reads
+    // past it; the picture ends there, so the sampler holds at it.
+    let atlas = Arm3D.AtlasPixels(pixels: (0..<2).flatMap { y in (0..<4).flatMap { _ in [0, UInt8(10 * y), 0, 255] } }, width: 4, height: 2)
     let layer = Arm3D.SourceLayer(x: 0, y: 0, w: 4, h: 1, atlas: SIMD4(0, 1, 4, 1))
-    func green(_ rows: Int) -> [UInt8] {
-        var l = layer
-        l.rows = rows
-        let p = Arm3D.compose(atlas, [l], Arm3D.Rect(x: 0, y: 0, w: 4, h: 1), size: (4, 2), blurBy: 0).pixels
-        return stride(from: 1, to: p.count, by: 4).map { p[$0] }
-    }
-    #expect(green(2) == [7, 7, 7, 7, 10, 10, 10, 10])
-    // The whole atlas its own: the row below read.
-    #expect(green(3) == [7, 7, 7, 7, 12, 12, 12, 12])
-}
-
-@Test func aLayerOfHerAtlasHoldsAtItsBottomRow() throws {
-    // `Figure.source`: her layers, a piece cut out of one too, read from her atlas as it came (its 3 rows) hold at its bottom.
-    let atlas = Arm3D.AtlasPixels(pixels: [UInt8](repeating: 255, count: 4 * 3 * 4), width: 4, height: 3)
-    let layer = try JSONDecoder().decode(RigPlaybackDocument.Layer.self, from: Data(#"{"name":"a","role":"topwear","group":"body","depth":1,"strands":[],"x":0,"y":0,"w":4,"h":1,"atlas":{"x":0,"y":0,"w":1,"h":0.5}}"#.utf8))
-    let figure = Arm3D.Figure(layers: [layer, layer], regions: [SIMD4(0, 0, 4, 1), SIMD4(0, 2, 4, 1)], rest: [[], []], indices: [[], []], atlas: atlas,
-                              canvas: Arm3D.P2(4, 1), ordinary: [true, true], cutPieces: [1])
-    #expect(figure.source(0).rows == 3 && figure.source(1).rows == 3)
+    let p = Arm3D.compose(atlas, [layer], Arm3D.Rect(x: 0, y: 0, w: 4, h: 1), size: (4, 2), blurBy: 0).pixels
+    #expect(stride(from: 1, to: p.count, by: 4).map { p[$0] } == [7, 7, 7, 7, 10, 10, 10, 10])
 }
 
 @Test func aBlurOfWhereALayerIsDrawnIsTheBlurOfAllOfIt() {

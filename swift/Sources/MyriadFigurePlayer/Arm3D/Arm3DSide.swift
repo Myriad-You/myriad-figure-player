@@ -36,10 +36,10 @@ extension Arm3D {
         /// (`Arm3DClothGpu`'s texture, arm3dClothLayer.ts:92). None: `atlas`.
         var drawn: AtlasPixels? = nil
 
-        /// `Arm3DSourceLayer`: layer `i` as it lies at rest and where its pixels are in the atlas, read to its bottom edge.
+        /// `Arm3DSourceLayer`: layer `i` as it lies at rest and where its pixels are in the atlas.
         func source(_ i: Int) -> SourceLayer {
             let l = layers[i]
-            return SourceLayer(x: l.x, y: l.y, w: l.w, h: l.h, atlas: regions[i], rows: atlas.height)
+            return SourceLayer(x: l.x, y: l.y, w: l.w, h: l.h, atlas: regions[i])
         }
 
         /// `readLayerPixels`: the layer's own pixels from the atlas, straight (as the Rust port reads them, byte for
