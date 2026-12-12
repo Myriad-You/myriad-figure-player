@@ -1,5 +1,6 @@
 import FigureJSONValue
 import Foundation
+import Metal
 import Testing
 @testable import MyriadFigurePlayer
 
@@ -548,19 +549,15 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
 @Test func theArmsTexturesAndBakeHoldOnCasesWorkedByHand() throws {
     // Uint8ClampedArray's rounding: half to even, clamped.
     #expect([0.5, 1.5, 2.5, 254.5, -3, 300, .nan].map(Arm3D.clampU8) == [0, 2, 2, 254, 0, 255, 0])
-    // A body texture premultiplied, rounded half up; a sleeve's mip chain each a rounded 2 × 2 box of the last (an odd
-    // last column left out, below).
+    // A body texture premultiplied, rounded half up; a sleeve mipmapped, repeating round its ring (its levels made on the
+    // GPU: `aMipmappedPictureHasTheLevelsTheTypeScriptPlayersBrowserMakes`).
     let body = Arm3D.Tex.body([255, 128, 1, 128], 1, 1)
     #expect(body.pixels == [128, 64, 1, 128] && body.premultiplied && !body.mip)
     var px = [UInt8](repeating: 0, count: 3 * 2 * 4)
     for (i, v) in [11, 21, 99, 40, 50, 7].enumerated() { px[i * 4] = UInt8(v) }
     let sleeve = Arm3D.Tex.sleeve(px, 3, 2)
-    let levels = sleeve.levels()
-    #expect(levels.map(\.width) == [3, 1] && levels.map(\.height) == [2, 1] && levels[1].pixels[0] == 31 && sleeve.repeatU)
+    #expect(sleeve.mip && sleeve.repeatU && !sleeve.premultiplied)
     #expect(sleeve != Arm3D.Tex.sleeve(px, 3, 2), "each made its own")
-    // A side down to one texel has it taken twice: one wide, two tall, the box is the column's two each twice.
-    let column = Arm3D.Tex.sleeve([10, 0, 0, 0, 21, 0, 0, 0], 1, 2).levels()
-    #expect(column.map(\.width) == [1, 1] && column.map(\.height) == [2, 1] && column[1].pixels == [16, 0, 0, 0])
     // Bilinear, clamped at the edge.
     let source = Arm3D.BakeSource(pixels: [0, 0, 0, 255, 255, 51, 0, 0], width: 2, height: 1)
     #expect(source.sample(0.5, 0.5) == SIMD4(127.5, 25.5, 0, 127.5) / 255 && source.sample(-1, 7) == SIMD4(0, 0, 0, 1))
@@ -1221,4 +1218,45 @@ private func driving(_ key: RigDriver.Key, _ value: Double = 1) -> RigDriver {
                                   canvas: RigPlaybackDocument.Size(width: 900, height: 1300))
     #expect(plan.suppressedIDs == [1])
     #expect(plan.cutPixels.count == 1 && plan.renderSources.contains { $0.source.name == "part:1:gem" } && !plan.renderSources.contains { $0.source.name == "part:0:gem" })
+}
+
+/// rust/fixtures/arm-picture-levels.json (rust/scripts/arm-picture-levels.ts): a picture and its levels as Chromium makes
+/// them. (Read by JSONDecoder.)
+private struct PictureLevels: Decodable {
+    let width: Int, height: Int
+    let pixels: [UInt8]
+    let levels: [[UInt8]]
+}
+
+@Test func aMipmappedPictureHasTheLevelsTheTypeScriptPlayersBrowserMakes() throws {
+    // A 21 × 11 picture of random bytes uploaded straight, `generateMipmap`ped and each level read back, in Chromium on
+    // ANGLE on Metal, as the parity runs draw. Odd across, a level there is not a 2 × 2 mean of the one above (that drifts
+    // a texel by its far side); the hand's edges are read from these levels.
+    guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/arm-picture-levels.json").standardizedFileURL
+    let seen = try JSONDecoder().decode(PictureLevels.self, from: Data(contentsOf: url))
+    #expect(seen.pixels.count == seen.width * seen.height * 4)
+    func picture(_ mip: Bool) throws -> MTLTexture {
+        try #require(Arm3D.View.upload(Arm3D.Tex(pixels: seen.pixels, width: seen.width, height: seen.height, mip: mip), device: device, queue: queue))
+    }
+    func read(_ t: MTLTexture, _ level: Int) -> [UInt8] {
+        let w = max(t.width >> level, 1), h = max(t.height >> level, 1)
+        var out = [UInt8](repeating: 0, count: w * h * 4)
+        t.getBytes(&out, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: level)
+        return out
+    }
+    // (Not mipmapped, `LINEAR`: its pixels alone.)
+    let plain = try picture(false)
+    #expect(plain.mipmapLevelCount == 1 && read(plain, 0) == seen.pixels)
+    let texture = try picture(true)
+    #expect(texture.mipmapLevelCount == seen.levels.count + 1)
+    #expect(read(texture, 0) == seen.pixels)
+    for (i, want) in seen.levels.enumerated() where i + 1 < texture.mipmapLevelCount {
+        let level = i + 1, got = read(texture, level)
+        let off = zip(got, want).enumerated().filter { $0.element.0 != $0.element.1 }.map { "\($0.offset): \($0.element.0) not \($0.element.1)" }
+        #expect(got.count == want.count && off.isEmpty, "level \(level) (\(max(seen.width >> level, 1)) × \(max(seen.height >> level, 1))): \(off)")
+    }
 }
