@@ -417,13 +417,13 @@ impl Stage {
         self.hair.swing()
     }
 
-    /// Every vertex's position as last drawn.
     /// Where her head's soft volume last hung from (her chin as carried for it).
     #[cfg(test)]
     pub(crate) fn chin(&self) -> Option<[f64; 2]> {
         self.volumes.chin()
     }
 
+    /// Every vertex's position as last drawn.
     pub fn positions(&self) -> &[[f32; 2]] {
         &self.positions
     }

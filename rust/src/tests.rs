@@ -619,23 +619,30 @@ fn standing_her_heads_soft_volume_hangs_from_her_chin_as_her_lean_carries_her_he
     let mut playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]), leg], json!({"anchors": anchors}))).unwrap();
     stand(&mut playback, 150.0, 140.0);
     let mesh = Mesh::build(&playback).unwrap();
-    // Upright, then leaning toward you as long as it takes her to settle, her breath held.
+    // Upright, then leaning toward you as long as it takes her to settle, her breath held, her upper body lifted all
+    // the while (the lift comes after: her chin is leant as her head before it is lifted, as her face is drawn).
     let mut stage = Stage::new(&playback, &mesh, None);
     let mut d = Driver::default();
+    d[Key::bodyLift] = 1.0;
+    // (Her face as it is drawn: lifted as the shader lifts her, `project`.)
     let step = |stage: &mut Stage, d: &Driver, i: usize| {
         let mut frame = StageFrame::new(i as f64 / 60.0, if i == 0 { 0.0 } else { 1.0 / 60.0 }, d);
         (frame.idle, frame.breathing, frame.breath) = (false, false, false);
-        stage.step(&playback, &mesh, &frame);
+        let pose = stage.step(&playback, &mesh, &frame);
+        let field = crate::posture::Field { lift: pose.lift, pitch: pose.pitch };
+        stage.positions()[mesh.ranges[0].clone().unwrap()].iter().map(|&p| crate::posture::project(&field, p)).collect::<Vec<_>>()
     };
+    let mut face = Vec::new();
     for i in 0..30 {
-        step(&mut stage, &d, i);
+        face = step(&mut stage, &d, i);
     }
-    let (chin, face) = (stage.chin().unwrap(), stage.positions()[mesh.ranges[0].clone().unwrap()].to_vec());
+    let chin = stage.chin().unwrap();
     d[Key::bodyPitch] = 1.0;
+    let mut leant_face = Vec::new();
     for i in 30..630 {
-        step(&mut stage, &d, i);
+        leant_face = step(&mut stage, &d, i);
     }
-    let (leant, leant_face) = (stage.chin().unwrap(), stage.positions()[mesh.ranges[0].clone().unwrap()].to_vec());
+    let leant = stage.chin().unwrap();
     // Her face is drawn leant as her head (grown about a point and moved): her chin goes the same way.
     let (a, b) = (0, face.len() - 1);
     let scale = (leant_face[b][1] - leant_face[a][1]) as f64 / (face[b][1] - face[a][1]) as f64;
@@ -664,6 +671,19 @@ fn standing_her_heads_soft_volume_hangs_from_her_chin_as_her_lean_carries_her_he
     }
     let (hung, drawn) = (body.lean_head(p), body.pitch().unwrap().carry_point(p, crate::pitch::Kind::Head, p));
     assert!((hung[0] - drawn[0]).hypot(hung[1] - drawn[1]) < 1e-6 && (hung[1] - p[1]).abs() > 1.0, "{hung:?} {drawn:?}");
+
+    // Partway into a lean, the frame she sways her head hangs from her chest as this frame poses it on her last
+    // stance (`FigureBody.step` on the bones `prepareHeadFrame` stands on), not from her chest as last drawn.
+    let swayed = |sway: f64| {
+        let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+        for i in 0..13 {
+            body.step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: if i < 3 { 0.0 } else { 1.0 }, ..Default::default() }, true);
+        }
+        body.step(sway, 1.0 / 60.0, |_, _| None, |p| p, Lean { pitch: 1.0, ..Default::default() }, true);
+        body.lean_head(p)
+    };
+    let (swayed, still) = (swayed(0.6), swayed(0.0));
+    assert!((swayed[0] - still[0]).hypot(swayed[1] - still[1]) > 1e-3, "{swayed:?} {still:?}");
 }
 
 #[test]
@@ -969,7 +989,7 @@ fn standing_her_arms_hang_from_their_shoulders_as_her_lean_carries_them() {
     };
     let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
                          "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50},
-                         "skeleton": {"joints": {"shoulderL": {"x": 105, "y": 105}, "shoulderR": {"x": 195, "y": 105}}}});
+                         "skeleton": {"joints": {"shoulderL": {"x": 105, "y": 105}, "shoulderR": {"x": 195, "y": 125}}}});
     let layers = vec![
         layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
         piece("legwear-L", "legwear", Some("L"), [110.0, 180.0, 35.0, 210.0], [0.0, 0.0, 0.1, 0.1]),
@@ -989,6 +1009,10 @@ fn standing_her_arms_hang_from_their_shoulders_as_her_lean_carries_them() {
     };
     let joints: Vec<(usize, usize, [f64; 2])> = new().arms().joints().collect();
     assert_eq!(joints.len(), 2, "both arms hang from her shoulders");
+    // Her shoulders stand unevenly, as found ones do: her lower joint vertex is below their mean (`figurePitchRest`'s
+    // `shoulderY`), down where an arm hangs on beside her trunk, not where it is her trunk's.
+    let shoulder_y = new().pitch().unwrap().rest.shoulder_y;
+    assert!(joints.iter().any(|&(layer, vertex, _)| rest(layer, vertex).unwrap().1[1] > shoulder_y + 5.0), "{shoulder_y}");
     let shoulders = |body: &Body| joints.iter().map(|&(layer, _, _)| body.arms().shoulder(layer).unwrap()).collect::<Vec<_>>();
     // Leaning toward you as a held `bodyPitch` has her, her physics off: each arm hangs from where her joint vertex
     // is drawn, taken off to its shoulder.
