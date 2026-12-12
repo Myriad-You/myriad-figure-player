@@ -2563,8 +2563,15 @@ fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
         piece("bow", "objects", None, [115.0, 190.0, 20.0, 20.0]),
         piece("charm", "objects", None, [195.0, 150.0, 10.0, 10.0]),
         piece("chain", "neckwear", None, [105.0, 360.0, 20.0, 10.0]),
+        piece("tag", "objects", None, [140.0, 355.0, 10.0, 25.0]),
     ];
     let mut playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors}))).unwrap();
+    // (A tag on her shoe that hangs on its own: `bindHangingPhysics`.)
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "tag", "layer": "tag", "separate": true, "box": [140, 355, 150, 380],
+                                                 "anchor": [145, 357], "motion": "dangle", "stiffness": 0.5, "weight": 0.5}]}))
+        .unwrap(),
+    );
     playback.limbs = crate::columns::read(&playback, 64, 64, &[255u8; 4].repeat(64 * 64));
     // Held rigid where it lies as anything else is, standing or not (`bindLayerAttachments`), and so given to the
     // stage to stand with its limb (`standOnLimb`).
@@ -2577,12 +2584,15 @@ fn only_a_piece_on_her_lower_leg_stands_with_the_limb_it_is_held_on() {
     };
     assert_eq!(host(4), Some(2), "laces held by her shoe");
     assert!(host(5).is_some(), "a bow held on her thigh");
+    assert_eq!(host(8), Some(2), "a tag held by her shoe");
     playback.attachments = held;
     let mesh = Mesh::build(&playback).unwrap();
     // Her stage stands the laces with her shoe, and the bow still rides its anchor.
     let stage = crate::stage::Stage::new(&playback, &mesh, None);
     assert!(!stage.rides_anchor(4) && stage.stands_with_limb(4), "laces stand with her shoe");
     assert!(stage.rides_anchor(5) && !stage.stands_with_limb(5), "a bow rides its anchor");
+    // What hangs from her shoe swings from where it is held instead (`standOnLimb` passes over `earwearPhysics`).
+    assert!(stage.rides_anchor(8) && !stage.stands_with_limb(8), "a tag hangs from its anchor");
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
     let mut ride = |rider: usize, host: usize| body.ride(rider, host, &playback.layers, &playback.limbs, &mesh.rest[mesh.ranges[rider].clone().unwrap()]);
     assert!(!ride(5, 1), "a bow on her thigh");
