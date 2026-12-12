@@ -27,6 +27,8 @@ fn main() {
         core.set_switch(switch, false);
     }
     core.set_switch("physics", std::env::var("PHYSICS").map_or(true, |v| v != "0"));
+    // Her modelled arms are drawn here (`Renderer`), and her body answers them.
+    core.answer_modelled_arms(true);
     let glints = std::env::var_os("GLINTS").is_some();
     if glints {
         for (layer, spots) in &core.rig().playback.glints {

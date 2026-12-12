@@ -483,6 +483,8 @@ pub struct FigureCore {
     inertia: Inertia,
     /// Her body's small answer to a hand she raises, of those it draws (`gestureCarry`).
     carry: crate::gesture_carry::GestureCarry,
+    /// Her modelled arms are drawn too (`answer_modelled_arms`): her body answers them as well.
+    answers_modelled: bool,
 }
 
 /// The driver's switches the stage reads (`docs/driver.json`), each at its rest (on) until set.
@@ -610,6 +612,7 @@ impl FigureCore {
             switches: Switches { breathing: true, torso_breath: true, hair_wind: true, talking: true, singing: false, physics: true },
             inertia: Inertia::default(),
             carry: Default::default(),
+            answers_modelled: false,
         })
     }
 
@@ -705,7 +708,8 @@ impl FigureCore {
             // Her body's small answer to a raised hand, on top of all the pose's own (`gestureCarry`): to her drawn
             // gesture arms', which the frame draws; not to her modelled arms', which it does not (`gesture-arms`).
             // (`carried` is made afresh each substep, so nothing of it need be released.)
-            self.carry.step(&mut carried, h, self.stage.raised_drawn());
+            let raised = if self.answers_modelled { self.stage.raised() } else { self.stage.raised_drawn() };
+            self.carry.step(&mut carried, h, raised);
             let mut frame = StageFrame::new(self.t, h, &carried);
             // Her posture follows her driver before its weight; her closed eyes, what it is going to.
             frame.followed = &self.current;
@@ -717,6 +721,13 @@ impl FigureCore {
             pose = Some(self.stage.step(&self.rig.playback, &self.mesh, &frame));
         }
         pose.expect("a substep at least")
+    }
+
+    /// For a host that draws her modelled arms as well as her frame (this crate's `Renderer`, with `step_pose`): her
+    /// body answers a hand raised on them too, as the TypeScript player's does (`gestureCarry` of every side's raised
+    /// gesture, `Anime25DArmVariants.raised`). Off at first (`gesture-arms`).
+    pub fn answer_modelled_arms(&mut self, on: bool) {
+        self.answers_modelled = on;
     }
 
     /// Her rig, as read.

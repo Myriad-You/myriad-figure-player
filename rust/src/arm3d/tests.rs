@@ -1084,3 +1084,29 @@ fn the_atlas_as_it_came_is_let_go_once_her_arms_are_bound() {
     let (kept, modelled) = crate::frame::FigureCore::read(&manifest, &atlas).unwrap().atlas_as_read_kept();
     assert_eq!((kept, modelled), (false, [true, true]));
 }
+
+/// A host that draws her modelled arms (this crate's `Renderer`) has her body answer them, as the TypeScript player's
+/// does; a frame alone, which does not draw them, has it answer only her drawn ones (`gesture-arms`).
+#[test]
+fn a_host_drawing_her_modelled_arms_has_her_body_answer_them() {
+    let (manifest, atlas) = bake_figure();
+    let read = || crate::frame::FigureCore::read(&manifest, &atlas).unwrap();
+    let (mut answering, mut framed, mut still) = (read(), read(), read());
+    answering.answer_modelled_arms(true);
+    for core in [&mut answering, &mut framed] {
+        assert!(core.set("handWaveL", 1.0));
+    }
+    let face = answering.layout().layers.iter().position(|l| l.role == "face").unwrap();
+    let r = answering.layout().layers[face].vertices.clone().unwrap();
+    let apart = |a: &crate::frame::Frame, b: &crate::frame::Frame| {
+        a.positions[r.clone()].iter().zip(&b.positions[r.clone()]).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).fold(0.0f32, f32::max)
+    };
+    let (mut answered, mut unanswered) = (0.0f32, 0.0f32);
+    for _ in 0..60 {
+        let calm = still.step(1.0 / 60.0);
+        answered = answered.max(apart(&answering.step(1.0 / 60.0), &calm));
+        unanswered = unanswered.max(apart(&framed.step(1.0 / 60.0), &calm));
+    }
+    assert!(answered > 0.5, "her face {answered} px from where it stands with her hand down");
+    assert_eq!(unanswered, 0.0);
+}
