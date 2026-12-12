@@ -334,6 +334,8 @@ impl Earwear {
 #[derive(Debug, Clone)]
 struct Piece {
     layer: usize,
+    /// What it was cut out of, whose lean it takes (`cutHost`'s `secondaryDeformation`).
+    host: usize,
     anchor: [f32; 2],
     /// Its anchor and a pixel across on its host's own triangle (`RigLayerAttachment.meshSamples`).
     at: [Sample; 2],
@@ -375,7 +377,7 @@ impl Pieces {
                     (t * t * (3.0 - 2.0 * t)) as f32
                 })
                 .collect();
-            pieces.push(Piece { layer: index, anchor: cut.anchor, at: [origin, across], bend, pendulum: Pendulum::new(length, face_height, side, Some(Tuning::of(part))) });
+            pieces.push(Piece { layer: index, host, anchor: cut.anchor, at: [origin, across], bend, pendulum: Pendulum::new(length, face_height, side, Some(Tuning::of(part))) });
         }
         Pieces(pieces)
     }
@@ -390,7 +392,7 @@ impl Pieces {
         for p in &mut self.0 {
             let Some(range) = mesh.ranges[p.layer].clone() else { continue };
             p.pendulum.ahead = lean.map_or(0.0, |b| b.head_ahead());
-            let grown = lean.and_then(|b| b.lean_scale(p.layer, [p.anchor[0] as f64, p.anchor[1] as f64])).unwrap_or(1.0);
+            let grown = lean.and_then(|b| b.lean_scale(p.host, [p.anchor[0] as f64, p.anchor[1] as f64])).unwrap_or(1.0);
             let (a, b) = (p.at[0].carried(&mesh.rest, positions), p.at[1].carried(&mesh.rest, positions));
             // Its host's surface carries its rotation only, not its stretch.
             let host_roll = (b[1] - a[1]).atan2(b[0] - a[0]);

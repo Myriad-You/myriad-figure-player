@@ -105,9 +105,21 @@ fn centroid(points: &[Footprint]) -> Option<[f64; 2]> {
 /// `RigStanding.bind` for an accessory: a standing figure's lower body carries it by her legs.
 fn standing(layer: &Layer, playback: &Playback) -> bool {
     let a = &playback.anchors;
-    let Some(ground) = a.ground_y else { return false };
-    let hip = a.body_pivot.y as f64;
-    layer.group.as_deref() == Some("body") && layer.role != "neckwear" && ((layer.y + layer.h / 2.0) as f64 - hip) / (ground as f64 - hip).max(1.0) > 0.45
+    a.ground_y.is_some_and(|ground| stands(layer, a.body_pivot.y as f64, ground as f64))
+}
+
+/// `NOT_ON_LEGS`: what hangs from her shoulders or hips, never from a leg.
+const NOT_ON_LEGS: [&str; 5] = ["handwear", "topwear", "bottomwear", "neckwear", "hair"];
+
+/// Whether `bindStanding` binds `layer` to her stance, her hips at `hip` over the ground at
+/// `ground`: a skirt, a leg or a shoe of a side, or what else of her body lies on a lower leg
+/// (`onLowerLeg`).
+pub(crate) fn stands(layer: &Layer, hip: f64, ground: f64) -> bool {
+    match layer.role.as_str() {
+        "bottomwear" => true,
+        "legwear" | "footwear" => matches!(layer.side.as_deref(), Some("L" | "R")),
+        role => layer.group.as_deref() == Some("body") && !NOT_ON_LEGS.contains(&role) && ((layer.y + layer.h / 2.0) as f64 - hip) / (ground - hip).max(1.0) > 0.45,
+    }
 }
 
 /// Each accessory's hold, read from `rgba` (the atlas, straight, `width` × `height`) as her
@@ -452,8 +464,10 @@ impl Turn {
 
 #[derive(Debug, Clone)]
 enum Carry {
-    Rigid { anchor: [f64; 2], at: [Sample; 2], coiffure: bool },
-    Bridge { upper: ([f64; 2], [Sample; 2]), lower: ([f64; 2], [Sample; 2]), weights: Vec<f32> },
+    /// `host`: what it is held on, whose lean it takes (`binding = {...host.secondaryDeformation}`).
+    Rigid { host: usize, anchor: [f64; 2], at: [Sample; 2], coiffure: bool },
+    /// Each end on its own host (`deformNeckwearBridge` leans `bridge.upper` and `bridge.lower`).
+    Bridge { upper: (usize, [f64; 2], [Sample; 2]), lower: (usize, [f64; 2], [Sample; 2]), weights: Vec<f32> },
 }
 
 /// One accessory held this way, bound to its hosts' meshes.
@@ -478,7 +492,7 @@ impl Attachment {
     /// Every accessory read at load (`playback.attachments`), bound to its host's triangles, with
     /// its own turn as drawn unless `swings` (a hanging earring rides its swing, not a key).
     pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, swings: impl Fn(usize) -> bool) -> Vec<Attachment> {
-        let at = |hold: &Hold| -> Option<([f64; 2], [Sample; 2])> {
+        let at = |hold: &Hold| -> Option<(usize, [f64; 2], [Sample; 2])> {
             let span = &mesh.spans[hold.host];
             let triangles = &mesh.indices[span.start as usize..span.end as usize];
             let [x, y] = hold.anchor;
@@ -486,7 +500,7 @@ impl Attachment {
             // its own, it can fall in the next cell over, and the carry takes the turn of a seam.
             let origin = contact::locate(&mesh.rest, triangles, [x, y])?;
             let across = origin.offset(&mesh.rest, [1.0, 0.0])?;
-            Some((hold.anchor, [origin, across]))
+            Some((hold.host, hold.anchor, [origin, across]))
         };
         playback
             .attachments
@@ -496,8 +510,8 @@ impl Attachment {
                 let rest = &mesh.rest[range];
                 let (carry, carrier) = match held {
                     Held::Rigid(hold) => {
-                        let (anchor, at) = at(hold)?;
-                        (Carry::Rigid { anchor, at, coiffure: hold.coiffure }, *hold)
+                        let (host, anchor, at) = at(hold)?;
+                        (Carry::Rigid { host, anchor, at, coiffure: hold.coiffure }, *hold)
                     }
                     Held::Bridge { upper, lower } => {
                         let a = &playback.anchors;
@@ -530,12 +544,13 @@ impl Attachment {
         let (amount, nod) = (turn.amount, turn.nod_amount);
         let Some(range) = mesh.ranges[self.layer].clone() else { return };
         // `transform`: the host's surface at the anchor carries its rotation, never its stretch.
-        let carried = |anchor: [f64; 2], at: &[Sample; 2], positions: &[[f32; 2]]| {
+        let carried = |host: usize, anchor: [f64; 2], at: &[Sample; 2], positions: &[[f32; 2]]| {
             let (o, t) = (at[0].carried(&mesh.rest, positions), at[1].carried(&mesh.rest, positions));
             let (dx, dy) = (t[0] - o[0], t[1] - o[1]);
             let length = dx.hypot(dy);
             let (c, s) = if length > 1e-6 { (dx / length, dy / length) } else { (1.0, 0.0) };
-            let grown = lean.and_then(|b| b.lean_scale(self.layer, anchor)).unwrap_or(1.0);
+            // (By its host's kind: `attachment.binding.figurePitch`, the host's.)
+            let grown = lean.and_then(|b| b.lean_scale(host, anchor)).unwrap_or(1.0);
             let (c, s) = (c * grown, s * grown);
             move |p: [f64; 2]| {
                 let (x, y) = (p[0] - anchor[0], p[1] - anchor[1]);
@@ -544,8 +559,8 @@ impl Attachment {
         };
         let host_move = self.turn.as_ref().map(|t| t.host_move(amount, nod));
         match &self.carry {
-            Carry::Rigid { anchor, at, coiffure } => {
-                let m = carried(*anchor, at, positions);
+            Carry::Rigid { host, anchor, at, coiffure } => {
+                let m = carried(*host, *anchor, at, positions);
                 // `carryWithCoiffure`: below the widest of her skull her back hair stays behind her
                 // outline as her head turns, and would leave an ornament on her head's side where
                 // it was. It goes across as the hair on her head's side does; her back hair still
@@ -568,7 +583,7 @@ impl Attachment {
                 }
             }
             Carry::Bridge { upper, lower, weights } => {
-                let (a, b) = (carried(upper.0, &upper.1, positions), carried(lower.0, &lower.1, positions));
+                let (a, b) = (carried(upper.0, upper.1, &upper.2, positions), carried(lower.0, lower.1, &lower.2, positions));
                 for (v, i) in range.enumerate() {
                     let r = rest[i];
                     let (x, y, w) = (r[0] as f64, r[1] as f64, weights[v] as f64);
