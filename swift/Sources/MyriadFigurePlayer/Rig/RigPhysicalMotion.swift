@@ -88,7 +88,10 @@ public struct RigPhysicalMotion: Sendable {
             }
         }
         softBody.step(driver: e,frame: &frame,bodyPivot: SIMD2(c.bodyPivot.x,c.bodyPivot.y),layers: layers,elapsed: elapsed,armIntent: .init(open: e.armY,sway: e.armPos,headTurn: e.angleX,dynamic: e.phys),directedAuthority: input.directedAuthority)
-        // Then a floating figure's legs and the swaying parts, after the bones moved (bodyFrames.ts:419).
+        // Then a floating figure's legs, the swaying parts, and her turn and lean coming after what was asked, after the
+        // bones moved (bodyFrames.ts:331, FigureBody.stepParts). TS steps the head's jelly after this, here it is before (in
+        // softBody): the same, as the jelly reads only the carry `step` posed, and what `stepParts` moves is read by the next
+        // `step`, as the hair roots and the arms read it.
         frame.figure?.stepParts(elapsed: elapsed,body: e.body,dynamic: e.phys)
     }
     /// Run once before visible local vertices, after every physics substep has finished.
@@ -106,9 +109,13 @@ public struct RigPhysicalMotion: Sendable {
         return .init(jawDrop: jaw.value * jawTravel,jawOpen: max(0,jaw.value))
     }
     private func preparePrimary(_ input: Input, frame: inout RigSecondaryDeformation.Frame) {
+        let pitchShare = input.directedAuthority[.bodyPitch] ?? 0
         frame.bodyLift = input.bodyPosture.field(faceHeight: configuration.face.y1 - configuration.face.y0,centerX: configuration.neckPivot.x,
-            neckBottom: frame.neckBottom,bodyPivotY: configuration.bodyPivot.y,torsoEnabled: frame.torsoProfile.enabled,radiusZ: frame.torsoProfile.radiusZ,directedLift: input.driver.bodyLift,directedPitch: input.driver.bodyPitch,liftShare: input.directedAuthority[.bodyLift] ?? 0,pitchShare: input.directedAuthority[.bodyPitch] ?? 0)
-        RigPrimaryMotion.prepare(&frame,driver: input.driver,time: input.time,shellActivation: input.shellActivation,torsoRotation: input.torsoRotation,stylized: input.stylized,stylizedHeadShare: input.stylizedHeadShare,breathWeight: breath(input.driver))
+            neckBottom: frame.neckBottom,bodyPivotY: configuration.bodyPivot.y,torsoEnabled: frame.torsoProfile.enabled,radiusZ: frame.torsoProfile.radiusZ,directedLift: input.driver.bodyLift,directedPitch: input.driver.bodyPitch,liftShare: input.directedAuthority[.bodyLift] ?? 0,pitchShare: pitchShare,
+            // A bust's posture is its shader's 2D correction; a figure leans in depth on its bones (bodyFrames.ts:354).
+            pitches: frame.figure == nil)
+        RigPrimaryMotion.prepare(&frame,driver: input.driver,time: input.time,shellActivation: input.shellActivation,torsoRotation: input.torsoRotation,stylized: input.stylized,stylizedHeadShare: input.stylizedHeadShare,breathWeight: breath(input.driver),
+                                 recruited: input.bodyPosture.pitch.value * (1 - pitchShare))
     }
     /// The breath's weight now; before the first step, as the driver has it.
     public func breath(_ e: RigDriver) -> Double { breathWeight ?? (e.breathing ? 1 : 0) }

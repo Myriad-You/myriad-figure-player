@@ -130,7 +130,7 @@ public struct RigAttachmentBindings: Sendable {
                 var matrix = try attachment.transform(frame: frame,host: host)
                 if var earwear = next[index].earwear, let swing {
                     let keyRoll = next[index].turn.map { RigTurnKeyforms.hostKeyRoll($0,amount: amount,nod: nod) }, carried = matrix
-                    earwear.apply(anchor: .init(attachment.x,attachment.y),matrix: &matrix,time: swing.time,yaw: swing.yaw,nod: swing.nod,enabled: swing.enabled,keyRoll: keyRoll)
+                    earwear.apply(anchor: .init(attachment.x,attachment.y),matrix: &matrix,time: swing.time,yaw: swing.yaw,nod: swing.nod,enabled: swing.enabled,keyRoll: keyRoll,ahead: frame.figure?.pitch?.headAhead ?? 0)
                     next[index].earwear = earwear
                     if let weights = next[index].hangBend {
                         // A cut piece stays on its host at its cut and bends by its swing below (188649d47).
@@ -139,6 +139,8 @@ public struct RigAttachmentBindings: Sendable {
                         next[index].bent = bent; vertices[id] = bent; matrix = carried
                     }
                 }
+                // Last, the size a standing figure's lean shows its host at the anchor (layerFrameDeformation.ts:346).
+                attachment.lean(&matrix,frame: frame)
                 transforms[id] = matrix
                 // The source writes a hidden bridge's own buffer here too.
                 if var turn = next[index].turn, var output = next[index].keyed ?? next[index].bridge?.output {

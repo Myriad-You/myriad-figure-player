@@ -48,10 +48,12 @@ public struct RigBodyLift: Codable, Sendable {
             lift.step(target: max(-1,min(1,current.angleY * 0.45 + current.armY * 0.2 + (current.idle || current.talk || current.singing ? RigChestPhysics.breathResidual(time) * breathWeight * 0.7 : 0))),elapsed: elapsed)
             pitch.step(target: max(-1,min(1,current.angleY * 0.35)),elapsed: elapsed)
         }
-        public func field(faceHeight: Double, centerX: Double, neckBottom: Double, bodyPivotY: Double, torsoEnabled: Bool, radiusZ: Double, directedLift: Double = 0, directedPitch: Double = 0, liftShare: Double = 0, pitchShare: Double = 0) -> RigBodyLift {
+        /// `pitches`: whether the field pitches her at all; a standing figure leans on her bones instead (bodyFrames.ts:354),
+        /// so hers is 0, her lift and depth as a bust's.
+        public func field(faceHeight: Double, centerX: Double, neckBottom: Double, bodyPivotY: Double, torsoEnabled: Bool, radiusZ: Double, directedLift: Double = 0, directedPitch: Double = 0, liftShare: Double = 0, pitchShare: Double = 0, pitches: Bool = true) -> RigBodyLift {
             let span = max(1,bodyPivotY - neckBottom)
             return .init(centerX: centerX,upperY: neckBottom + min(faceHeight * 0.65,span * 0.5),lowerY: bodyPivotY,
-                amount: max(-1,min(1,directedLift + lift.value * (1 - liftShare))) * min(faceHeight * 0.05,span * 0.035),pitch: max(-1,min(1,directedPitch + pitch.value * (1 - pitchShare))) * 0.18,
+                amount: max(-1,min(1,directedLift + lift.value * (1 - liftShare))) * min(faceHeight * 0.05,span * 0.035),pitch: pitches ? max(-1,min(1,directedPitch + pitch.value * (1 - pitchShare))) * 0.18 : 0,
                 depth: torsoEnabled ? min(radiusZ,span * 0.45) : 0,shoulderY: neckBottom)
         }
     }

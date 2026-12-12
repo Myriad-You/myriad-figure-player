@@ -148,6 +148,18 @@ public struct RigLayerAttachment: Sendable {
         let result: [Float] = [Float(cosine),Float(sine),0,Float(-sine),Float(cosine),0,Float(origin.x - cosine * x + sine * y),Float(origin.y - sine * x - cosine * y),1]
         guard result.allSatisfy(\.isFinite) else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentTransform", defaultValue: "附着变换不是有限数值")) }; return result
     }
+    /// leanAnime25DAttachment (layerAttachment.ts:474): a standing figure leaning toward the viewer or away shows what it
+    /// carries nearer or further. Placed by a point of its host and drawn rigid, it takes its host's size there (as its
+    /// host's kind takes the lean), about that point. For its transform once everything else (its swing, its bend) is done.
+    public func lean(_ m: inout [Float], frame: RigSecondaryDeformation.Frame) {
+        guard let pitch = frame.figure?.pitch, pitch.active, let kind = binding.input.figurePitch else { return }
+        let scale = pitch.carry(kind,x,y).scale
+        let atX = Double(m[0]) * x + Double(m[3]) * y + Double(m[6]), atY = Double(m[1]) * x + Double(m[4]) * y + Double(m[7])
+        m[0] = Float(Double(m[0]) * scale); m[1] = Float(Double(m[1]) * scale)
+        m[3] = Float(Double(m[3]) * scale); m[4] = Float(Double(m[4]) * scale)
+        m[6] = Float(atX - (Double(m[0]) * x + Double(m[3]) * y))
+        m[7] = Float(atY - (Double(m[1]) * x + Double(m[4]) * y))
+    }
 }
 
 public struct RigNeckwearBridge: Sendable {
@@ -182,7 +194,9 @@ public struct RigNeckwearBridge: Sendable {
     /// neck's own key at the anchor taken off, as an attachment does.
     @discardableResult public mutating func deform(frame: RigSecondaryDeformation.Frame, hosts: [Int:RigLayerAttachment.Host], turn: RigTurnKeyforms.AttachmentTurn? = nil) throws -> Bool {
         guard let upperHost = hosts[upper.hostID], let lowerHost = hosts[lower.hostID] else { throw FigureError.invalid(String(localized: "rigAsset.error.neckwearHost", defaultValue: "颈饰宿主已失效")) }
-        let a = try upper.transform(frame: frame,host: upperHost), b = try lower.transform(frame: frame,host: lowerHost)
+        var a = try upper.transform(frame: frame,host: upperHost), b = try lower.transform(frame: frame,host: lowerHost)
+        // Each end at its host's size where it is worn, as a standing figure's lean shows it (layerAttachment.ts:213).
+        upper.lean(&a,frame: frame); lower.lean(&b,frame: frame)
         let amount = frame.headTurn?.amount ?? 0, nod = frame.headTurn?.nodAmount ?? 0
         let neckKey = turn.map { RigTurnKeyforms.hostKeyMove($0,amount: amount,nod: nod) }
         var next = output, changed = false

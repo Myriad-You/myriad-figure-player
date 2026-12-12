@@ -5,7 +5,7 @@ import Foundation
 /// a depth there (the torso's cylinder) and turns with them, then is seen through one camera that stands still. The head
 /// stays upright on the neck and grows about its chin; the arms hang from the shoulders beside the trunk. Below the hips
 /// the legs lean the other way from the ankles, keeping the weight over the feet, which stand. A bust has none of this.
-public struct RigFigurePitch: Sendable {
+public struct RigFigurePitch: Codable, Sendable {
     /// FIGURE_PITCH_FORWARD / FIGURE_PITCH_BACK: the lean at `bodyPitch` = +1 (toward the viewer) and −1, radians.
     public static let forward = 25 * Double.pi / 180, back = 20 * Double.pi / 180
     /// HIP_SHARE: of the lean, the hips take this share; the waist the rest.
@@ -72,14 +72,14 @@ public struct RigFigurePitch: Sendable {
     static let headRoles: Set<String> = ["hair", "front hair", "back hair", "earwear", "headwear"]
 
     /// FigureCarry: where the lean puts a point, p' = scale · p + (x, y).
-    public struct Carry: Sendable, Equatable {
+    public struct Carry: Codable, Sendable, Equatable {
         public var scale = 1.0, x = 0.0, y = 0.0
         public init(scale: Double = 1, x: Double = 0, y: Double = 0) { self.scale = scale; self.x = x; self.y = y }
         mutating func mix(_ to: Carry, _ share: Double) { scale += (to.scale - scale) * share; x += (to.x - x) * share; y += (to.y - y) * share }
     }
 
     /// FigurePitchRest: a figure's measures for leaning, in canvas pixels.
-    public struct Rest: Sendable {
+    public struct Rest: Codable, Sendable {
         public var centerX, hipsY, waistY, neckBottom, chestY: Double
         /// Where the head rides: the skull's foot, level with the eyes.
         public var headY: Double
@@ -113,9 +113,10 @@ public struct RigFigurePitch: Sendable {
     }
 
     /// A rigid motion in the plane the figure leans in: (height above the hips, depth toward its front).
-    struct Sagittal: Sendable { var hh = 1.0, hd = 0.0, dh = 0.0, dd = 1.0, h = 0.0, d = 0.0 }
+    struct Sagittal: Codable, Sendable { var hh = 1.0, hd = 0.0, dh = 0.0, dd = 1.0, h = 0.0, d = 0.0 }
     struct Tuning: Sendable { let frequency, damping: Double }
-    struct Spring: Sendable { var value = 0.0, velocity = 0.0 }
+    struct Spring: Codable, Sendable { var value = 0.0, velocity = 0.0 }
+    struct Hips: Codable, Sendable { var up = 0.0, forward = 0.0 }
 
     public let rest: Rest
     /// The lean in radians, positive toward the viewer.
@@ -147,7 +148,7 @@ public struct RigFigurePitch: Sendable {
     /// Where the middle of the shoulder line is carried to: what the trunk grows about (TRUNK_NEARNESS).
     private var shoulders = SIMD2<Double>(0, 0)
     /// How far the legs' counter-lean has moved the hips (up, forward), and the trunk on them.
-    private var hips = (up: 0.0, forward: 0.0)
+    private var hips = Hips()
     /// The arms' scale as the camera alone shows it, before they grow with the trunk.
     private var hungSeen = 1.0, lateSeen = 1.0
 
@@ -388,7 +389,7 @@ public struct RigFigurePitch: Sendable {
 /// figureTurn.ts: a standing figure's directed turn, taken in turn. Its chest and shoulders lead, the hips come round
 /// on the legs after them, the arms after the shoulders, and a skirt's hem last, past where its hips stopped, and back;
 /// each on a soft spring after what carries it. The turn a figure makes of itself, with its sway, goes round whole.
-public struct RigFigureTurn: Sendable {
+public struct RigFigureTurn: Codable, Sendable {
     static let hipsFollow = RigFigurePitch.Tuning(frequency: 2, damping: 0.5)
     static let armsFollow = RigFigurePitch.Tuning(frequency: 1.35, damping: 0.36)
     static let hemFollow = RigFigurePitch.Tuning(frequency: 1.45, damping: 0.3)

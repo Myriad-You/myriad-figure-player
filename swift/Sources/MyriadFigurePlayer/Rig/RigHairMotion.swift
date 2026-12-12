@@ -45,6 +45,11 @@ public struct RigHairMotion: Sendable {
                 let p = RigSecondaryDeformation.deform(r,rest: r,vertex: vertex,binding: binding.secondary,frame: frame)
                 x += (Double(Float(p.x)) - r.x) * sample.weights[k]; y += (Double(Float(p.y)) - r.y) * sample.weights[k]
             }
+            // A leaning figure's head shows larger or smaller for its distance; only its travel throws the hair
+            // (hairRootMotion.ts:66). As asked this step, before the lean comes after it (`stepParts`).
+            if let pitch = frame.figure?.pitch, pitch.active, binding.secondary.input.figurePitch == .head {
+                let travelled = pitch.headTravel(SIMD2(x,y)); x = travelled.x; y = travelled.y
+            }
             let c = frame.bodyRotationCosine, s = frame.bodyRotationSine
             springs![i].supportX = bodyPivot.x + (x - bodyPivot.x) * c - (y - bodyPivot.y) * s - sample.x
             springs![i].supportY = bodyPivot.y + (x - bodyPivot.x) * s + (y - bodyPivot.y) * c - sample.y

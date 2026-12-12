@@ -1,10 +1,11 @@
 import Foundation
 
-/// player.ts prepareHeadDeformationFrame: the same primary pose feeds physics and visible vertices.
+/// player.ts prepareHeadDeformationFrame: the same primary pose feeds physics and visible vertices. `recruited`: the
+/// body's own pitch with the head's nod (bodyFrames.ts `bodyPitchResponse`), of it the share not directed.
 public enum RigPrimaryMotion {
     public static func prepare(_ frame: inout RigSecondaryDeformation.Frame, driver e: RigDriver, time: Double,
                                shellActivation: Double, torsoRotation: RigTorso.Rotation,
-                               stylized: RigStylizedSample? = nil, stylizedHeadShare: Double = 1, breathWeight: Double = 1) {
+                               stylized: RigStylizedSample? = nil, stylizedHeadShare: Double = 1, breathWeight: Double = 1, recruited: Double = 0) {
         frame.expression = e.secondaryMotionInput
         // As much of the breath as `breathing` lets through (bodyFrames.ts `breathWeight`).
         let breath = 0.5 + RigChestPhysics.breathResidual(time) * breathWeight, breathHead = 0.5 + 0.5 * sin((time * .pi * 2) / 3.4 - 0.6) * breathWeight
@@ -22,8 +23,10 @@ public enum RigPrimaryMotion {
         frame.torsoNeckOffsetX = RigTorso.neckOffsetX(frame.neckPivotX,profile: frame.torsoProfile,rotation: torsoRotation,blend: frame.torsoShellBlend)
         frame.shellRotation = .init(angleX: e.angleX,angleY: e.angleY)
         frame.headTurn?.update(angleX: e.angleX,angleY: e.angleY,profile: frame.shellProfile,shellActivation: shellActivation)
-        // With bones, they sway the figure as each layer's own deformation ends (bodyFrames.ts:471, e235667a5).
-        frame.figure?.step(body: e.body,stance: frame.standing)
+        // With bones, they sway the figure as each layer's own deformation ends (bodyFrames.ts:471, e235667a5), and lean it
+        // in depth: as directed, and a little as its head nods (`recruited`: looking down, in), the way its torso's turn
+        // has it facing; and its directed turn is asked of what comes after it (bodyFrames.ts:385).
+        frame.figure?.step(body: e.body,stance: frame.standing,bodyPitch: e.bodyPitch,recruited: -recruited,rotation: torsoRotation,blend: frame.torsoShellBlend,directedTurn: e.torsoTurn)
         let lean = frame.figure == nil ? e.body * 0.05 : 0
         frame.bodyRotationCosine = cos(lean); frame.bodyRotationSine = sin(lean)
     }
