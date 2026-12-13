@@ -2014,6 +2014,44 @@ fn a_package_of_version_8_is_read_as_the_same_one_of_7() {
 }
 
 #[test]
+fn a_keyed_brooch_gives_back_its_vertices_as_its_keys_have_them_with_its_carry() {
+    let cloth = |_: f32, _: f32| CLOTH;
+    let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth), ("brooch", "neckwear", [40.0, 120.0, 10.0, 10.0], 100, &gold)]);
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
+    let lattice = |v: f64| json!({"box": [30.0, 110.0, 60.0, 140.0], "grid": 2, "back": [v, 0.0, v, 0.0, v, 0.0, v, 0.0]});
+    let key = json!({"plus": lattice(4.0), "minus": lattice(-4.0)});
+    playback.turn_keyforms = Some(serde_json::from_value(json!({ "neckwear": key })).unwrap());
+    let mesh = Mesh::build(&playback).unwrap();
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    // Her top turned 10° about the brooch's pin and carried 4 down; her head turned, which its keys take.
+    let (s, c) = 10f32.to_radians().sin_cos();
+    let mut positions = mesh.rest.clone();
+    for p in &mut positions[mesh.ranges[0].clone().unwrap()] {
+        let (x, y) = (p[0] - 45.0, p[1] - 125.0);
+        *p = [45.0 + x * c - y * s, 129.0 + x * s + y * c];
+    }
+    let mut turn = crate::turn::HeadTurn::new(None, true);
+    turn.amount = 0.6;
+    let carried = held[0].apply(&mesh, &mesh.rest, &mut positions, &turn, true, None).unwrap();
+    let brooch = mesh.ranges[1].clone().unwrap();
+    // What its keys did to it, before its carry (`deformAttachmentTurn`'s `keyed`): its carry puts that where it was put.
+    let keyed = carried.keyed.as_ref().expect("its keys' vertices");
+    assert_eq!(keyed.len(), brooch.len());
+    assert!(keyed.iter().zip(&mesh.rest[brooch.clone()]).any(|(k, r)| (k[0] - r[0]).abs() > 0.5), "its keys moved it");
+    for (v, i) in brooch.clone().enumerate() {
+        let q = placed_at(&carried, keyed[v]);
+        assert!((q[0] - positions[i][0]).abs() < 1e-3 && (q[1] - positions[i][1]).abs() < 1e-3, "vertex {v}: {q:?} {:?}", positions[i]);
+    }
+    // Taking no keys, there are none to give.
+    turn.amount = 0.0;
+    let mut plain = playback.clone();
+    plain.turn_keyforms = None;
+    let held = crate::attach::Attachment::bind_all(&plain, &mesh, |_| false);
+    assert!(held[0].apply(&mesh, &mesh.rest, &mut positions, &turn, false, None).unwrap().keyed.is_none());
+}
+
+#[test]
 fn a_brooch_rides_her_top_where_it_is_pinned_turning_with_it_but_never_stretched() {
     let cloth = |_: f32, _: f32| CLOTH;
     let gold = |x: f32, _: f32| [210, 170, 60 + (x as u8 % 5) * 10, 255];
