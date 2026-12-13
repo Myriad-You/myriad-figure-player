@@ -231,8 +231,9 @@ extension Arm3D {
         private var shoulder: Followed?
         private var foot: [Followed] = []
         private var sides: [[Followed]] = [[], []]
-        /// The layers (by place) whose vertices it follows: its shoulder, the picture's foot and cut sides (arm3DFollow).
-        var followedLayers: Set<Int> { Set(([shoulder].compactMap { $0 } + foot + sides.joined()).map(\.layer)) }
+        /// The layers (by place) whose vertices it follows: its shoulder, the picture's foot and cut sides (arm3DFollow),
+        /// as bound.
+        private(set) var followedLayers: Set<Int> = []
         /// What the portrait draws in front of the upper arm, drawn again there.
         private(set) var front: [Int] = []
         /// Her drawn arm on this side, and pieces cut out of it.
@@ -615,6 +616,9 @@ extension Arm3D {
             if !standingFigure {
                 sides = cutSides(figure.rest, canvas.y).map { side in side.map { Followed(layer: $0.layer, vertex: $0.vertex) } }
             }
+            // What it follows is worked out every frame, shown or not (`Arm3D.Arms.followed`): a bust's drawn arm, hidden
+            // while a gesture's is up, is still the picture's foot there, where it would be drawn now.
+            followedLayers = Set(([shoulder].compactMap { $0 } + foot + sides.joined()).map(\.layer))
             // One of one look hangs in a gesture's hand from the first frame.
             var hangs: Int?
             if oneLook {

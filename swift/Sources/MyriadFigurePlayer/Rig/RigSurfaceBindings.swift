@@ -60,8 +60,7 @@ public struct RigSurfaceBindings: Sendable {
     /// `worked`), what of it and besides is worked out this frame: also a layer a modelled arm follows, shown or not, which
     /// lies on its surface and is cut at the picture's foot as when shown. (A neck bridge goes by `visible`, as the source's.)
     /// Input hosts already contain this frame's primary deformation, hair and body-local effects.
-    public mutating func resolve(frame: RigSecondaryDeformation.Frame, primary: [Int:RigLayerAttachment.Host], visible: Set<Int>, worked: Set<Int>? = nil, dirtyPrimary: Set<Int>, swing: RigAttachmentBindings.Swing? = nil) throws -> Frame {
-        let worked = worked ?? visible
+    public mutating func resolve(frame: RigSecondaryDeformation.Frame, primary: [Int:RigLayerAttachment.Host], visible: Set<Int>, worked: Set<Int>, dirtyPrimary: Set<Int>, swing: RigAttachmentBindings.Swing? = nil) throws -> Frame {
         guard order.allSatisfy({ primary[$0]?.mesh != nil }) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneFrameHost", defaultValue: "场景帧缺少宿主表面")) }
         var next = self, hosts = primary, dirty = dirtyPrimary
         for id in order where worked.contains(id) {

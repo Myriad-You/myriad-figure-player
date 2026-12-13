@@ -234,6 +234,8 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
             layer("armL", "handwear", side: "L", [330, 560, 160, 740]),
             layer("armR", "handwear", side: "R", [700, 560, 120, 600]),
             layer("necklace", "neckwear", side: nil, [370, 640, 100, 100]),
+            // (A mark on her head, hidden, that nothing follows.)
+            layer("mark", "ears", side: nil, [400, 250, 100, 100], region: regions.first { $0.name == "point" }!.rect, ["fade": .string("angerMark"), "group": .string("head")]),
         ] + (modelled ? [layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], wave)] : [])
         // (An atlas large enough that her top's and her drawn arm's pictures show their cut at the picture's foot.)
         return try RigSceneMotion(bindings: try RigPreviewAsset(playbackData: playback900(layers), atlasData: png(width: 256, height: 256)).prepareSceneBindings())
@@ -241,15 +243,15 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     var armed = try scene(modelled: true), twin = try scene(modelled: false)
     let ids = Dictionary(uniqueKeysWithValues: armed.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
     let twinIDs = Dictionary(uniqueKeysWithValues: twin.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
-    let (arm, top) = (try #require(ids["armL"]), try #require(ids["top"]))
+    let (arm, top, mark) = (try #require(ids["armL"]), try #require(ids["top"]), try #require(ids["mark"]))
     #expect(armed.modelled.modelled.left && !twin.modelled.modelled.left)
     // It follows her top and her drawn arm, both at the picture's foot.
-    #expect(armed.modelled.followed.isSuperset(of: [arm, top]))
+    #expect(armed.modelled.followed.isSuperset(of: [arm, top]) && !armed.modelled.followed.contains(mark))
     // (Her drawn arm lies on her top and is cut at the picture's foot as her top is there.)
     #expect(armed.bindings.surfaces.crops[arm]?.hostID == top && armed.bindings.surfaces.contactHosts[arm] == top)
     #expect(twin.modelled.followed.isEmpty)
     var driver = RigDriver.workbench
-    var moved = false, first: [SIMD2<Float>]?
+    var moved = false, first: [SIMD2<Float>]?, marks: [[SIMD2<Float>]] = [], shownMarks: [[SIMD2<Float>]] = []
     for i in 1...90 {
         driver.body = 0.6 * sin(Double(i) / 12)
         driver.armSwingL = 0.8 * sin(Double(i) / 7)
@@ -259,9 +261,14 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         #expect(hidden.opacity == 0 && shown.opacity > 0, "frame \(i)")
         #expect(hidden.positions == shown.positions && hidden.transform == shown.transform, "frame \(i)")
         first = first ?? hidden.positions
+        marks.append(try layer(a, mark).positions)
+        shownMarks.append(try #require(b.layers.first { $0.id == twinIDs["mark"] }).positions)
         moved = moved || hidden.positions != first
     }
     #expect(moved)
+    // What nothing follows, hidden, is left as last drawn (never, here), as it is in her twin: the work is only for
+    // what is followed.
+    #expect(Set(marks.map { $0.map { [$0.x, $0.y] } }).count == 1 && Set(shownMarks.map { $0.map { [$0.x, $0.y] } }).count == 1)
 }
 
 @Test @MainActor func aModelledArmIsDrawnOverHerAndWhatIsInFrontOfItsUpperArmAgainOverIt() throws {

@@ -203,7 +203,7 @@ public struct RigSceneMotion: Sendable {
         modelled.applyOpacity(time: visible.time,&opacities)
         let visibleIDs = Set(geometry.layers.filter { RigMouthRuntime.shouldDeform(name: $0.entry.source.name,opacity: opacities[$0.id]!) }.map(\.id))
         // Worked out this frame (`worked`, deformLayers): shown, or followed by a modelled arm (its shoulder, the
-        // picture's foot and cut sides) whether shown or not; and what such a layer is held on.
+        // picture's foot and cut sides) whether shown or not. Required: those and what they are held on.
         let worked = visibleIDs.union(modelled.followed)
         let required = worked.union(bindings.surfaces.requiredHosts(visible: worked))
         if collar != nil { try presentCollar(driver: input.driver) }
