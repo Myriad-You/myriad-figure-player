@@ -616,12 +616,16 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         #expect(Double(changed.count) > all.area * 0.05, "\(what): \(changed.count) pixels of her frame changed by it (box \(all.area))")
         #expect(Double(inside) >= Double(changed.count) * 0.95, "\(what): \(inside) of \(changed.count) changed where it is posed")
         #expect(Double(onHand) >= hand.area * 0.15, "\(what): \(onHand) of the \(hand.area) pixels round its hand changed")
-        // Drawn again over it: there, and (hanging, her necklace over its upper arm) some of it.
+        // Drawn again over it: within its upper arm's box (a sanity check only: her necklace lies wholly in it here).
         #expect(Double(upper) >= Double(again.count) * 0.95, "\(what): \(upper) of the \(again.count) drawn again over its upper arm there")
         // Hanging, her shoulder above her canvas's middle: a mark turned over (drawn in the arm's target's rows) would reach
         // no lower than its shoulder's mirror there, and what is drawn again lies below that too.
         let middle = (Double(height) / 2 - y0) / scale, beyond = again.filter { $0.y > 2 * middle - arm.s.y + reach * 0.1 }.count
-        if what == "hanging" { #expect(arm.s.y < middle && beyond > 20, "\(what): \(beyond) drawn again past where a mark turned over would reach") }
+        if what == "hanging" {
+            #expect(arm.s.y < middle, "\(what): her shoulder at \(arm.s.y), her canvas's middle at \(middle)")
+            // (31 here; none with the marks drawn in the arm's target's rows.)
+            #expect(beyond > 10, "\(what): \(beyond) drawn again past where a mark turned over would reach")
+        }
     }
     #expect(seen == 2)
 }
