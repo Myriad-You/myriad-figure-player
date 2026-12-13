@@ -858,9 +858,9 @@ pub struct TorsoProfile {
 
 fn lenient_torso<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TorsoProfile>, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
-    // A neck's depth, where given, is a number (types.ts: null, or anything else, refuses the package;
-    // how far it may go, `ShellProfile::check`), whatever else the torso holds.
-    if value.get("neckDepth").is_some_and(|v| !v.is_number()) {
+    // A neck's depth, where given, is a number in 0…1 (types.ts: null, anything else or one out of
+    // range refuses the package), whatever else the torso holds: before a torso is let go below.
+    if value.get("neckDepth").is_some_and(|v| !v.as_f64().is_some_and(|d| (0.0..=1.0).contains(&d))) {
         return Err(serde::de::Error::custom("rig torso neckDepth invalid"));
     }
     // An explicit null follow is not "absent" (the Mac refuses it).

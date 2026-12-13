@@ -52,8 +52,10 @@ function driverAt(t: number): Record<string, number> {
 async function main(): Promise<void> {
   const dir = new URL('../../src/fixtures/test-figure/', import.meta.url)
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8'))
-  const neckDepth = process.env.FRAME_ORACLE_NECK_DEPTH
-  if (neckDepth !== undefined) manifest.anime25dPlayback.shellProfile.torso.neckDepth = Number(neckDepth)
+  const given = process.env.FRAME_ORACLE_NECK_DEPTH
+  const neckDepth = given === undefined ? undefined : Number(given)
+  if (neckDepth !== undefined && !(given!.trim() !== '' && neckDepth >= 0 && neckDepth <= 1)) throw new Error(`FRAME_ORACLE_NECK_DEPTH ${given}: not a number in 0…1`)
+  if (neckDepth !== undefined) manifest.anime25dPlayback.shellProfile.torso.neckDepth = neckDepth
   const atlas = readFileSync(new URL('atlas.png', dir))
   const script = (await build({ entryPoints: [new URL('frame-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'FrameOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
@@ -75,7 +77,8 @@ async function main(): Promise<void> {
     const request = JSON.stringify({ manifest, frames, sampled, dt: DT, switches })
     const samples = await page.evaluate(`FrameOracle.run(${request})`)
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/frame-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure' + (neckDepth === undefined ? '' : ` (its torso's neckDepth ${Number(neckDepth)})`) + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them.',
+      about: 'rust/scripts/frame-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure' + (neckDepth === undefined ? '' : ' (its torso given the `neckDepth` here)') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them.',
+      ...(neckDepth === undefined ? {} : { neckDepth }),
       dt: DT,
       switches,
       frames,

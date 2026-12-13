@@ -61,7 +61,8 @@ fn a_bust_whose_package_gives_her_neck_a_depth_turns_on_it_as_the_typescript_pla
     // (`figureFrontDepth`), and her neck and head are carried across only as far as it (`anime25DTorsoNeckOffsetX`).
     let neck: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-neck-depth.json")).unwrap();
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
-    m["anime25dPlayback"]["shellProfile"]["torso"]["neckDepth"] = serde_json::json!(0.4);
+    m["anime25dPlayback"]["shellProfile"]["torso"]["neckDepth"] = neck["neckDepth"].clone();
+    assert_eq!(neck["neckDepth"], 0.4);
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
     let core = FigureCore::read(&serde_json::to_vec(&m).unwrap(), &atlas).unwrap();
     // (Not as if she had none: some of her turned elsewhere.)

@@ -324,3 +324,5 @@ beyond 0.001 px, an opacity off by 0.0001 or a different order (today: 0.0001 px
 check the redraws behind her face, of her scalp and of her brows, the eye masks, tints and substeps on poses the
 test figure does not reach by itself. `pnpm exec tsx rust/scripts/frame-oracle.ts >
 rust/fixtures/frame-oracle.json` makes the reference again, with Chromium from `pnpm exec playwright install chromium`.
+`rust/fixtures/frame-oracle-neck-depth.json` is the same with the test figure's torso given a `neckDepth` (0.4, as a
+bust's package may give one; kept in the file as `neckDepth`), made again with `FRAME_ORACLE_NECK_DEPTH=0.4` set.

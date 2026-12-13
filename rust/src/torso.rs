@@ -69,7 +69,8 @@ pub(crate) fn offset_by(point: [f64; 2], p: &TorsoProfile, rotation: &Rotation, 
     }
     let x = point[0] - p.center_x;
     let normalized = x / p.radius_x;
-    // A standing figure's cylinder falls away no steeper than near its edge (`figureRound`).
+    // Given a neck's depth (a standing figure's always, a bust's as her package gives it), her cylinder falls away no
+    // steeper than near its edge (`figureRound`).
     let round = if p.neck_depth.is_some() { figure_round(normalized.abs()) } else { (1.0 - (normalized * normalized).min(1.0)).max(0.0).sqrt() };
     let mut z = round * p.radius_z * depth;
     let s = rotation.sine;
@@ -168,9 +169,9 @@ pub(crate) fn neck_offset(playback: &Playback, activation: f64, yaw: f64) -> f32
     cylinder(playback, activation).map_or(0.0, |(t, blend)| offset([playback.anchors.neck_pivot.x as f64, 0.0], &t, yaw, blend, None, t.neck_depth.unwrap_or(1.0)) as f32)
 }
 
-/// `figureFrontDepth`: how far out a standing figure's front stands at `rest_y`, as a share of
-/// her trunk's depth: at the neck's foot only as far as the neck, down to her chest's middle the
-/// whole of it; 1 for a bust.
+/// `figureFrontDepth`: how far out her front stands at `rest_y`, as a share of her trunk's depth,
+/// given a neck's depth (a standing figure's always, a bust's as her package gives it): at the
+/// neck's foot only as far as the neck, down to her chest's middle the whole of it; else 1.
 pub(crate) fn front_depth(p: &TorsoProfile, rest_y: f64, neck_bottom: f64, chest_y: f64) -> f64 {
     p.neck_depth.map_or(1.0, |neck| neck + (1.0 - neck) * smooth((rest_y - neck_bottom) / (chest_y - neck_bottom).max(1.0)))
 }
