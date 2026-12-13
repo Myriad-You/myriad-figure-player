@@ -27,6 +27,19 @@ public struct RigLayerMesh: Sendable {
     /// wide gets the cell a 768-wide canvas gets, a bust's density.
     static let figureTorsoFaceWidth = 310.0
     static let figureTorsoRoles: Set<String> = ["topwear","collar-front","collar-back"]
+    /// layerGrid.ts FIGURE_LIMB_ROLES, FIGURE_LIMB_COLS: a standing figure's limbs turn each as a column of its own
+    /// (figureColumns), what is drawn on one sliding across it, most at its middle. Canvas-sized cells would leave a leg
+    /// three vertices across, a tent, not a column: it has at least this many cells across.
+    static let figureLimbRoles: Set<String> = ["legwear","footwear","handwear"]
+    static let figureLimbCols = 10.0
+    /// FIGURE_LEG_ROWS: a leg has this many rows, enough for its top's handing over (figureColumns) to be done where it
+    /// is meant to be, not a canvas cell further down, on the thigh in view.
+    static let figureLegRows = 40.0
+    /// FIGURE_SHOE_ROWS: a shoe's ankle bones blend and its toe swings out within its height.
+    static let figureShoeRows = 16.0
+    /// FIGURE_RIDER_CELLS: what is drawn on a leg or a shoe in a layer of its own stands and turns as that limb does
+    /// under it, point by point (layerGpuAssembly's standOnLimb): it has this many cells each way.
+    static let figureRiderCells = 12.0
     public let rest, atlasUvs: [SIMD2<Float>]
     public let indices: [UInt16]
     public let cols, rows: Int
@@ -75,8 +88,12 @@ public struct RigLayerMesh: Sendable {
         let maniac = s.fade == "mouthManiac", silly = s.fade == "mouthSilly"
         if mouth { ext.append("mouth-mesh-density") }; if s.role == "eye-cry" { ext.append("cry-eye-mesh-density") }
         let cellsAcross = floor(s.w / cell + 0.5), cellsDown = floor(s.h / cell + 0.5)
-        let nc = max(Double(maniac ? 14 : silly ? 10 : eye ? 8 : mouth ? 6 : 2),iris ? min(Self.irisMaxCells,cellsAcross) : cellsAcross)
-        let nr = max(s.cutPiece == true ? 10 : 0,max(Double(maniac ? 10 : silly ? 8 : curvedLid ? 16 : mouth || eye ? 4 : s.role == "eye-cry" ? 3 : 2),iris ? min(Self.irisMaxCells,cellsDown) : cellsDown))
+        let figureBody = input.figure == true && s.group == "body", rider = figureBody && s.role == "objects"
+        let nc = max(Double(maniac ? 14 : silly ? 10 : eye ? 8 : mouth ? 6 : 2),figureBody && Self.figureLimbRoles.contains(s.role) ? Self.figureLimbCols : 0,
+                     rider ? Self.figureRiderCells : 0,iris ? min(Self.irisMaxCells,cellsAcross) : cellsAcross)
+        let nr = max(s.cutPiece == true ? 10 : 0,figureBody && s.role == "legwear" ? Self.figureLegRows : 0,rider ? Self.figureRiderCells : 0,
+                     figureBody && s.role == "footwear" ? Self.figureShoeRows : 0,
+                     max(Double(maniac ? 10 : silly ? 8 : curvedLid ? 16 : mouth || eye ? 4 : s.role == "eye-cry" ? 3 : 2),iris ? min(Self.irisMaxCells,cellsDown) : cellsDown))
         guard nc.isFinite, nr.isFinite, nc < 65536, nr < 65536 else { throw FigureError.invalid(String(localized: "rigAsset.error.layerMeshTooDense", defaultValue: "图层网格过密")) }
         func axis(_ origin: Double, _ length: Double, _ count: Int, _ extra: [Double]) -> [Double] {
             let all = (0...count).map { origin + length * Double($0) / Double(count) } + extra.filter { $0 >= origin && $0 <= origin + length }

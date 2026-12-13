@@ -342,7 +342,7 @@ public struct RigFigureBody: Codable, Sendable {
     /// Its lean toward the viewer or away (figurePitch); none without its trunk's shell and chest.
     public private(set) var pitch: RigFigurePitch?
     /// Its directed turn as its hips, arms and hem come after its chest (figureTurn); none without them either.
-    public private(set) var turn: RigFigureTurn?
+    public internal(set) var turn: RigFigureTurn?
     /// How much of the torso's turn is shown this frame (its shell's blend): the share of the hips' coming round the
     /// knees give under.
     public private(set) var turnShown = 0.0

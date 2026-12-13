@@ -108,6 +108,8 @@ public enum RigSecondaryDeformation {
         public var partSways: [RigPartSway.Binding]? = nil
         /// A front collar's share of the neck's motion per vertex (frontCollarNeckWeights, 685546a77); all of it when absent.
         public var collarNeckWeights: [Float]? = nil
+        /// A standing figure's limb as a column of its own in its turn, per vertex (bindLimbColumn, figureColumns.ts).
+        public var figureColumn: RigFigureColumns.Binding? = nil
     }
     public struct Binding: Sendable {
         public private(set) var input: Input
@@ -129,6 +131,7 @@ public enum RigSecondaryDeformation {
                   input.turnFeature?.valid ?? true,
                   input.turnKeyform?.fits(vertexCount) ?? true,
                   input.bodyTurnKeyform?.fits(vertexCount) ?? true,
+                  input.figureColumn?.fits(vertexCount) ?? true,
                   poseCorrections?.allSatisfy({ $0.offsets.count == vertexCount }) ?? true
             else { throw FigureError.invalid(String(localized: "rigAsset.error.secondaryMeshWeights", defaultValue: "次级变形网格权重不匹配或无效")) }
             self.input = input; self.poseCorrections = poseCorrections
@@ -273,17 +276,25 @@ public enum RigSecondaryDeformation {
         }
     }
     /// The torso's turn: measured by body keys, a hanging sleeve, or the torso cylinder.
-    private static func turnTorso(_ p: inout SIMD2<Double>, rest: SIMD2<Double>, vertex: Int, binding b: Binding, frame f: Frame, collarBodyWeight: Double) {
+    static func turnTorso(_ p: inout SIMD2<Double>, rest: SIMD2<Double>, vertex: Int, binding b: Binding, frame f: Frame, collarBodyWeight: Double) {
         let i = b.input
         // The neck and collar take the body's share of the torso's turn.
         let torsoWeight = i.torsoShellMode == .collar || i.torsoShellMode == .neck ? collarBodyWeight : 1
         let frontDepth = i.torsoShellMode != nil ? RigTorso.figureFrontDepth(f.torsoProfile,restY: rest.y,neckBottom: f.neckBottom,chestY: f.chestRegionCenterY) : 1
         // A standing figure's directed turn is led by its chest: this point's part of it may be behind that yet, or past
-        // it (torsoTurn.ts:33, figureTurn). (Its limbs' own columns, which come after the hips, are not in this port.)
+        // it (torsoTurn.ts:33, figureTurn). (A leg's top, which goes with the trunk over it, is as far behind as the trunk there.)
         let turn = f.figure?.turn.flatMap { $0.active ? $0 : nil }
-        let lag = turn.map { i.torsoShellMode == .sleeve ? $0.armLag(rest.y,shoulderY: f.neckBottom) : i.torsoShellMode != nil ? $0.trunkLag(rest.y) : 0 } ?? 0
+        let onTrunk = i.figureColumn?.trunkShare(vertex) ?? 0
+        let lag = turn.map { i.torsoShellMode == .sleeve ? $0.armLag(rest.y,shoulderY: f.neckBottom)
+            : i.figureColumn != nil ? $0.legLag + ($0.trunkLag(rest.y) - $0.legLag) * onTrunk
+            : i.torsoShellMode != nil ? $0.trunkLag(rest.y) : 0 } ?? 0
         let rotation = f.torsoShellRotation.behind(lag)
-        if let keyform = i.bodyTurnKeyform {
+        // A standing figure's arm, leg or shoe is a column of its own about the turn's axis (RigFigureColumns).
+        let column = f.figure != nil ? i.figureColumn.map { RigFigureColumns.offsetX(rest.x,vertex: vertex,column: $0,profile: f.torsoProfile,rotation: rotation,blend: f.torsoShellBlend) } : nil
+        if let column, i.torsoShellMode != .sleeve {
+            // (A leg's top goes with the trunk's cylinder, like the skirt or the trousers' seat over it.)
+            p.x += onTrunk > 0 ? column + (RigTorso.offsetX(rest.x,profile: f.torsoProfile,rotation: rotation,blend: f.torsoShellBlend) - column) * onTrunk : column
+        } else if let keyform = i.bodyTurnKeyform {
             // Measured, not projected (aa341cc52); but a leg's top, inside the skirt, turns with it (secondaryDeformation.ts:479,
             // d834dc22a).
             let cylinder = RigTorso.addShellShare(&p,share: keyform.cylinder.map { vertex < $0.count ? Double($0[vertex]) : 0 } ?? 0,frame: f,restY: rest.y)
