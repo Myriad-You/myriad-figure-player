@@ -1016,11 +1016,15 @@ export class Arm3DSide {
   /** The gesture layer's mesh where the figure draws it this frame, for its drawn upper arm under the arm held there. */
   private heldMesh(g: Gesture): Arm3DFrame['held'] {
     if (g.near <= 0.004) return undefined
-    const { rest, deformed } = g.layer
+    const { rest } = g.layer
+    // Where the figure draws it: its own transform too (a rigid layer's: her breath, in the body's group its share of
+    // her head's turn, nod and roll, and a standing figure's bones and lean). (A layer hidden this frame keeps the
+    // transform it was last drawn with, as its `deformed`.)
+    const drawn = arm3DLayerDrawn(g.layer.deformed, g.layer.layerTransform)
     const n = rest.length / 2
     const pos = new Float32Array(n * 2)
     for (let i = 0; i < n; i += 1) {
-      const q = this.body ? arm3DOnBody([deformed[i * 2], deformed[i * 2 + 1], 0], this.body) : [deformed[i * 2], deformed[i * 2 + 1]]
+      const q = this.body ? arm3DOnBody([drawn[i * 2], drawn[i * 2 + 1], 0], this.body) : [drawn[i * 2], drawn[i * 2 + 1]]
       pos[i * 2] = q[0]
       pos[i * 2 + 1] = q[1]
     }
@@ -1063,6 +1067,22 @@ export class Arm3DSide {
 
 /** The figure's whole-body motion this frame, as its shader applies it to every layer. */
 export type Arm3DBodyFrame = Pick<Anime25DRenderFrame, 'bodyPivotX' | 'bodyPivotY' | 'bodyRotationCosine' | 'bodyRotationSine' | 'bodyBendHeight' | 'bodyLift'>
+
+/**
+ * A layer's vertices (`deformed`) where the renderer draws them: through its transform (`m`, column-major, as
+ * `u_layer_transform`), written as the vertex shader writes it, in single precision (a GPU may fuse or order its sums
+ * otherwise, within a float's last place).
+ */
+export function arm3DLayerDrawn(deformed: ArrayLike<number>, m: ArrayLike<number>): Float32Array {
+  const out = new Float32Array(deformed.length)
+  for (let i = 0; i < deformed.length; i += 2) {
+    const x = deformed[i]
+    const y = deformed[i + 1]
+    out[i] = Math.fround(Math.fround(Math.fround(m[0] * x) + Math.fround(m[3] * y)) + m[6])
+    out[i + 1] = Math.fround(Math.fround(Math.fround(m[1] * x) + Math.fround(m[4] * y)) + m[7])
+  }
+  return out
+}
 
 /** `q` as the figure's shader moves a layer's point: leaned about the pivot (the torso bending into it), then lifted. */
 export function arm3DOnBody(q: V3, body: Arm3DBodyFrame): V3 {
