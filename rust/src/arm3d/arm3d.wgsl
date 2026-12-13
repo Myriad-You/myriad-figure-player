@@ -7,7 +7,7 @@
 // the GPU working the level out as the web's does, not from derivatives taken apart), in uniform
 // control flow (first thing, while every fragment of the quad is here); what `textureLod` reads,
 // at the level it names. (A picture without levels reads alike either way: `textureSampleLevel`
-// at 0 where WGSL's control flow wants it.)
+// at 0 where WGSL's control flow wants it, as the ground's cut past the cap's return.)
 //
 // The arm's own target keeps its rows as GL's framebuffer does, counted up from the bottom (`rows`
 // −1 for what is drawn into it): drawn upside down, each edge meets the samples and the
@@ -65,7 +65,7 @@ struct Arm {
     // sides.xy, origin.xy
     sides: vec4<f32>,
     foot: array<vec4<f32>, 8>,
-    // −1 drawn into the arm's own target (its rows up from the bottom), 1 into her frame; unused
+    // −1 drawn into the arm's own target (its rows up from the bottom), 1 into her frame; yzw unused
     rows: vec4<f32>,
 }
 
@@ -85,8 +85,7 @@ struct Arm {
 @group(0) @binding(13) var t10: texture_2d<f32>;
 @group(0) @binding(14) var t11: texture_2d<f32>;
 
-// Clip y for `y` canvas rows down from the top, turned over into the arm's own target (by its
-// sign, as GL's flipped framebuffer is, not by another sum).
+// Clip y for `y` canvas rows down from the top, turned over (by `rows`) into the arm's own target.
 fn clip_y(y: f32) -> f32 {
     return (1.0 - y / u.size.y * 2.0) * u.rows.x;
 }
@@ -194,8 +193,8 @@ fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) v
         let gp = (vec2<f32>(dot(u.to_drawn0.xyz, vec3<f32>(i.on, 1.0)), dot(u.to_drawn1.xyz, vec3<f32>(i.on, 1.0))) - u.ground_rect.xy) / u.ground_rect.zw;
         let mm = 24.0 / u.ground_rect.zw;
         let in_g = step(-mm.x, gp.x) * step(gp.x, 1.0 + mm.x) * step(-mm.y, gp.y) * step(gp.y, 1.0 + mm.y);
-        // (`texture` as GL's: at the level the GPU works out, after the cap's early return as there.)
-        let cut = textureSample(t3, clamp_s, gp).rg * in_g * u.c.z;
+        // (Without levels, as the web's: read at 0, past the cap's return where control flow is no longer uniform.)
+        let cut = textureSampleLevel(t3, clamp_s, gp, 0.0).rg * in_g * u.c.z;
         a *= 1.0 - cut.r;
         edge = cut.g;
     }
