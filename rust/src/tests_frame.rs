@@ -54,6 +54,30 @@ fn frames_match_the_typescript_player() {
 }
 
 #[test]
+fn a_bust_whose_package_gives_her_neck_a_depth_turns_on_it_as_the_typescript_player_turns_her() {
+    // rust/fixtures/frame-oracle-neck-depth.json: the test figure (a bust) with `neckDepth` 0.4 on her torso, driven as
+    // for frame-oracle.json. The TypeScript player takes a bust's own (`figureShellProfile` only replaces a standing
+    // figure's): her cylinder falls away as `figureRound`, her front stands out less toward her neck
+    // (`figureFrontDepth`), and her neck and head are carried across only as far as it (`anime25DTorsoNeckOffsetX`).
+    let neck: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-neck-depth.json")).unwrap();
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
+    m["anime25dPlayback"]["shellProfile"]["torso"]["neckDepth"] = neck["neckDepth"].clone();
+    assert_eq!(neck["neckDepth"], 0.4);
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let core = FigureCore::read(&serde_json::to_vec(&m).unwrap(), &atlas).unwrap();
+    // (Not as if she had none: some of her turned elsewhere.)
+    let plain = oracle();
+    let moved = |a: &serde_json::Value, b: &serde_json::Value| {
+        let points = |v: &serde_json::Value| -> Vec<f64> { v["layers"].as_array().unwrap().iter().flat_map(|l| l["drawn"].as_array().into_iter().flatten().map(|p| p.as_f64().unwrap())).collect() };
+        points(a).iter().zip(points(b)).map(|(p, q)| (p - q).abs()).fold(0.0, f64::max)
+    };
+    let most = plain["samples"].as_array().unwrap().iter().zip(neck["samples"].as_array().unwrap()).map(|(a, b)| moved(a, b)).fold(0.0, f64::max);
+    assert!(most > 1.0, "{most} px");
+    eprintln!("as if she had none: {most} px off");
+    match_the_typescript_player_on(core, &neck);
+}
+
+#[test]
 fn a_package_of_version_9_not_split_further_is_drawn_as_the_typescript_player_draws_it() {
     // Its pieces are its layers' classes, with no host, key or motion of their own: drawn as the same figure of
     // version 7 is (§5.14.5), which the TypeScript player drew for the reference, and nothing is missing.
@@ -237,8 +261,12 @@ fn the_core_tips_her_head_toward_a_drawn_gesture_arm_it_shows_and_let_go_she_com
 
 /// Drives `core` as the TypeScript player was driven for `rust/fixtures/frame-oracle.json` and holds every sampled
 /// frame to what it drew.
-fn match_the_typescript_player(mut core: FigureCore) {
-    let oracle = oracle();
+fn match_the_typescript_player(core: FigureCore) {
+    match_the_typescript_player_on(core, &oracle());
+}
+
+/// `match_the_typescript_player` against `oracle`, the TypeScript player driven the same way on another package.
+fn match_the_typescript_player_on(mut core: FigureCore, oracle: &serde_json::Value) {
     for (name, on) in oracle["switches"].as_object().unwrap() {
         // The switches it does not read are the host's to play, and off here.
         if !core.set_switch(name, on.as_bool().unwrap()) {

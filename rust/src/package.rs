@@ -850,14 +850,19 @@ pub struct TorsoProfile {
     pub radius_z: f64,
     #[serde(default)]
     pub yaw_follow_scale: Option<f64>,
-    /// How far out toward the front her neck stands, as a share of the depth there; set only for a
-    /// standing figure's trunk (`neckDepth`).
-    #[serde(skip)]
+    /// How far out toward the front her neck stands, as a share of the depth there (`neckDepth`): a
+    /// bust's as her package gives it, a standing figure's always `FIGURE_NECK_DEPTH`.
+    #[serde(default)]
     pub neck_depth: Option<f64>,
 }
 
 fn lenient_torso<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TorsoProfile>, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
+    // A neck's depth, where given, is a number in 0…1 (types.ts: null, anything else or one out of
+    // range refuses the package), whatever else the torso holds: before a torso is let go below.
+    if value.get("neckDepth").is_some_and(|v| !v.as_f64().is_some_and(|d| (0.0..=1.0).contains(&d))) {
+        return Err(serde::de::Error::custom("rig torso neckDepth invalid"));
+    }
     // An explicit null follow is not "absent" (the Mac refuses it).
     if value.get("yawFollowScale").is_some_and(|v| v.is_null()) {
         return Ok(None);
@@ -869,7 +874,12 @@ impl TorsoProfile {
     /// `RigTorsoProfile.validate`.
     pub(crate) fn valid(&self, width: f64) -> bool {
         let within = |v: f64, low: f64, high: f64| v.is_finite() && v >= low && v <= high;
-        within(self.blend, 0.0, 1.0) && within(self.center_x, 0.0, width) && within(self.radius_x, 1.0, width) && within(self.radius_z, 1.0, width) && self.yaw_follow_scale.is_none_or(|s| within(s, 0.0, 1.0))
+        within(self.blend, 0.0, 1.0)
+            && within(self.center_x, 0.0, width)
+            && within(self.radius_x, 1.0, width)
+            && within(self.radius_z, 1.0, width)
+            && self.yaw_follow_scale.is_none_or(|s| within(s, 0.0, 1.0))
+            && self.neck_depth.is_none_or(|d| within(d, 0.0, 1.0))
     }
 }
 

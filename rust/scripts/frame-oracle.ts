@@ -4,6 +4,10 @@
 // root, with Chromium from `pnpm exec playwright install chromium`:
 //
 //   pnpm exec tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle.json
+//
+// With FRAME_ORACLE_NECK_DEPTH set, the test figure's torso is given that `neckDepth` (a bust's package may give one):
+//
+//   FRAME_ORACLE_NECK_DEPTH=0.4 pnpm exec tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle-neck-depth.json
 
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -48,6 +52,13 @@ function driverAt(t: number): Record<string, number> {
 async function main(): Promise<void> {
   const dir = new URL('../../src/fixtures/test-figure/', import.meta.url)
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8'))
+  const given = process.env.FRAME_ORACLE_NECK_DEPTH
+  let neckDepth: number | undefined
+  if (given !== undefined) {
+    neckDepth = Number(given)
+    if (given.trim() === '' || !(neckDepth >= 0 && neckDepth <= 1)) throw new Error(`FRAME_ORACLE_NECK_DEPTH ${given}: not a number in 0…1`)
+    manifest.anime25dPlayback.shellProfile.torso.neckDepth = neckDepth
+  }
   const atlas = readFileSync(new URL('atlas.png', dir))
   const script = (await build({ entryPoints: [new URL('frame-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'FrameOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
@@ -69,7 +80,8 @@ async function main(): Promise<void> {
     const request = JSON.stringify({ manifest, frames, sampled, dt: DT, switches })
     const samples = await page.evaluate(`FrameOracle.run(${request})`)
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/frame-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure, asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them.',
+      about: 'rust/scripts/frame-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure' + (neckDepth === undefined ? '' : ' (its torso given the `neckDepth` here)') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them.',
+      ...(neckDepth === undefined ? {} : { neckDepth }),
       dt: DT,
       switches,
       frames,
