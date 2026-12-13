@@ -128,9 +128,9 @@ public struct RigLayerAttachment: Sendable {
         binding.carryBodyTurn(RigBodyTurnKeyforms.bind(keyforms,part: .init(host),rest: anchorPoints,leg: leg))
     }
     /// ...and its host's column in a standing figure's turn, which it copied per vertex of the host (bindAttachmentRide).
-    mutating func carryColumn(_ limbs: RigAttachmentBindings.Limbs?, host: Source?, leg: RigBodyTurnKeyforms.StandingLeg?) {
+    mutating func carryColumn(_ limbs: RigAttachmentBindings.Limbs, host: Source?, leg: RigBodyTurnKeyforms.StandingLeg?) {
         guard let host, binding.input.figureColumn != nil else { return }
-        binding.carryColumn(limbs.flatMap { limbs in limbs.column(rest: anchorPoints,host: host.id,leg: leg) })
+        binding.carryColumn(limbs.column(rest: anchorPoints,host: host.id,leg: leg))
     }
     /// The anchor and a pixel across, as the host's per-vertex bindings are taken again there (vertices 0, 1).
     private var anchorPoints: [SIMD2<Float>] { [.init(Float(x),Float(y)),.init(Float(x + 1),Float(y))] }
@@ -176,7 +176,7 @@ public struct RigNeckwearBridge: Sendable {
     mutating func carryBodyTurn(_ keyforms: RigTurnKeyforms.Keyforms?, hosts: [Int:RigLayerAttachment.Source], leg: RigBodyTurnKeyforms.StandingLeg?) {
         upper.carryBodyTurn(keyforms,host: hosts[upper.hostID],leg: leg); lower.carryBodyTurn(keyforms,host: hosts[lower.hostID],leg: leg)
     }
-    mutating func carryColumn(_ limbs: RigAttachmentBindings.Limbs?, hosts: [Int:RigLayerAttachment.Source], leg: RigBodyTurnKeyforms.StandingLeg?) {
+    mutating func carryColumn(_ limbs: RigAttachmentBindings.Limbs, hosts: [Int:RigLayerAttachment.Source], leg: RigBodyTurnKeyforms.StandingLeg?) {
         upper.carryColumn(limbs,host: hosts[upper.hostID],leg: leg); lower.carryColumn(limbs,host: hosts[lower.hostID],leg: leg)
     }
     public static func bind(source: RigLayerAttachment.Source, hosts: [RigLayerAttachment.Host], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, rest: [SIMD2<Float>], readPixels: @escaping RigLayerAttachment.ReadPixels) throws -> Self? {

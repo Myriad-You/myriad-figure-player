@@ -10,8 +10,8 @@ import simd
 // rides it whole; a bow on her thigh and a charm on her sleeve, which do not stand, ride their anchors as before.
 
 /// The test playback (PlayerTests.swift) standing on a ground at 600 below her hips at 400: her legs and shoes, a sleeve,
-/// laces and a tag on her left shoe (the tag hanging on its own: the inventory has it dangle), a bow on her left thigh and
-/// a charm worn on her sleeve.
+/// a skirt, laces and a tag on her left shoe (the tag hanging on its own: the inventory has it dangle), a bow on her left
+/// thigh, a charm worn on her sleeve, and a ribbon low on her skirt, where she stands but no limb is under it.
 private func shod() throws -> RigSceneMotion {
     func layer(_ name: String, _ role: String, _ rect: [Double], side: String? = nil, mount: String? = nil) -> JSONValue {
         var fields: [String: JSONValue] = ["name": .string(name), "role": .string(role), "group": .string("body"), "side": side.map(JSONValue.string) ?? .null, "fade": .null, "phys": .null,
@@ -26,10 +26,12 @@ private func shod() throws -> RigSceneMotion {
         layer("footwear-L", "footwear", [100, 560, 60, 40], side: "L"),
         layer("footwear-R", "footwear", [150, 560, 60, 40], side: "R"),
         layer("handwear-R", "handwear", [190, 240, 30, 160], side: "R"),
+        layer("bottomwear", "bottomwear", [90, 380, 120, 140]),
         layer("laces", "objects", [105, 565, 30, 20]),
         layer("bow", "objects", [115, 410, 20, 20]),
         layer("charm", "objects", [195, 300, 10, 10], mount: "handwear@r"),
         layer("tag", "objects", [140, 565, 10, 25]),
+        layer("ribbon", "objects", [100, 495, 20, 20]),
     ])
     guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: data), case .object(var anchors) = document["anchors"] else {
         throw FigureError.invalid("playback")
@@ -57,6 +59,7 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
     #expect(!entries[laces].hangsWhole && layers[laces].localDynamic, "its own points carried by the shoe's bones")
     // ...by the shoe's bones, lean and stance, not the ones its own box would give it, and the shoe's column under it.
     let own = layers[laces].local.secondary.input, limb = layers[shoe].local.secondary.input
+    // (Its own box would give it the same bones and lean here; its stance, about its own middle, it would not.)
     #expect(own.figureSkin == limb.figureSkin && own.figurePitch == limb.figurePitch)
     #expect(own.standing == limb.standing && own.standing != nil)
     let column = try #require(own.figureColumn), rest = scene.bindings.geometry.layers[laces].rest
@@ -71,6 +74,12 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
     #expect(entries[tag].attachment?.hostID == shoeID)
     #expect(entries[tag].earwear != nil && entries[tag].rides == nil && entries[tag].limb == nil)
     #expect(entries[tag].hangsWhole && !layers[tag].localDynamic)
+    // A ribbon low on her skirt stands, but no limb's column is under it: it keeps its anchor and rides it whole too.
+    let ribbon = try index(scene, "ribbon"), skirt = try index(scene, "bottomwear")
+    #expect(layers[ribbon].local.secondary.input.standing != nil)
+    #expect(entries[ribbon].attachment?.hostID == scene.bindings.geometry.layers[skirt].id)
+    #expect(entries[ribbon].earwear == nil && entries[ribbon].limb == nil && entries[ribbon].rides == nil)
+    #expect(entries[ribbon].hangsWhole && !layers[ribbon].localDynamic)
     // A bow on her thigh and a charm on her sleeve do not stand: they ride their anchors as any rigid piece does.
     for kept in [bow, charm] {
         #expect(entries[kept].attachment != nil && entries[kept].rides == nil && !entries[kept].hangsWhole, "\(scene.bindings.geometry.layers[kept].entry.source.name)")
@@ -126,6 +135,27 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
     let laces = try drawn("laces"), lacesRest = scene.bindings.geometry.layers[try index(scene, "laces")].rest
     #expect(zip(laces.positions, lacesRest).map { simd_length($0 - $1) }.max()! > 1)
     #expect(laces.transform == [1, 0, 0, 0, 1, 0, 0, 0, 1])
+    // Each point of the laces goes where the shoe's would there: the shoe's bones, stance and column at that point.
+    let shoe = try index(scene, "footwear-L"), shoeID = scene.bindings.geometry.layers[shoe].id
+    let limbs = RigAttachmentBindings.Limbs(layers: scene.document.layers.enumerated().map { RigFigureColumns.Limb(name: $0.element.name, role: $0.element.role, x: $0.element.x, y: $0.element.y, w: $0.element.w, h: $0.element.h, z: $0.element.z, id: $0.offset) },
+                                            sources: [shoeID: .init(name: "footwear-L", role: "footwear", x: 100, y: 560, w: 60, h: 40, z: 0, id: shoeID)], images: scene.bindings.geometry.artwork.images)
+    let lacesBinding = scene.bindings.layers[try index(scene, "laces")].local.secondary
+    var worst = 0.0
+    for v in stride(from: 0, to: lacesRest.count, by: 7) {
+        let p = SIMD2(Double(lacesRest[v].x), Double(lacesRest[v].y))
+        var onShoe = scene.bindings.layers[shoe].local.secondary
+        onShoe.carryColumn(limbs.column(rest: [lacesRest[v]], host: shoeID, leg: RigBodyTurnKeyforms.standingLeg(scene.document.anchors)))
+        let mine = RigSecondaryDeformation.deform(p, rest: p, vertex: v, binding: lacesBinding, frame: scene.secondary)
+        let shoes = RigSecondaryDeformation.deform(p, rest: p, vertex: 0, binding: onShoe, frame: scene.secondary)
+        worst = max(worst, simd_length(mine - shoes))
+    }
+    #expect(worst < 1e-6, "\(worst)")
+    // The tag's anchor goes exactly where the shoe's surface there has gone, and no further: its own bones add nothing.
+    let hold = try #require(scene.bindings.surfaces.attachments.entries[try index(scene, "tag")].attachment)
+    let mesh = try #require(scene.bindings.hosts[shoeID]?.mesh), at = try #require(mesh.bind(x: hold.x, y: hold.y))
+    let surface = try mesh.sample(at), m = tag.transform
+    let anchor = SIMD2(Double(m[0]) * hold.x + Double(m[3]) * hold.y + Double(m[6]), Double(m[1]) * hold.x + Double(m[4]) * hold.y + Double(m[7]))
+    #expect(simd_length(anchor - surface) < 1e-2, "\(anchor) against \(surface)")
 }
 
 // What rides a standing sleeve takes the sleeve's column at its anchor and a pixel across (bindAttachmentRide), not the
@@ -148,7 +178,6 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
     #expect(worn.hostID == sleeveID && worn.meshSamples != nil)
     let atAnchor = try #require(column(worn))
     #expect(worn.binding.input.figureColumn == atAnchor)
-    #expect(scene.bindings.layers[sleeve].local.secondary.input.figureColumn != atAnchor, "not the sleeve's own")
     // Held without it (the sleeve's mesh unknown), placed by its binding: as the sleeve's column turns that point.
     var host = try #require(scene.bindings.hosts[sleeveID]); host.mesh = nil
     let source = RigLayerAttachment.Source(layer: scene.document.layers[charm], id: charmID)

@@ -14,7 +14,7 @@ public struct RigSurfaceBindings: Sendable {
     public let contactHosts: [Int:Int], dependents: [Int:[Int]], uncacheable: Set<Int>
     private let order: [Int]
     private var finalContactGeometry: [Int:[SIMD2<Float>]]
-    public init(layers: [Layer], images: [Int:RigContactRaster], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: RigAttachmentBindings.Hanging? = nil, torsoImages: [Int:RigContactRaster] = [:], wornTop: [Int]? = nil, limbs: RigAttachmentBindings.Limbs? = nil) throws {
+    public init(layers: [Layer], images: [Int:RigContactRaster], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: RigAttachmentBindings.Hanging? = nil, torsoImages: [Int:RigContactRaster] = [:], wornTop: [Int]? = nil, limbs: RigAttachmentBindings.Limbs) throws {
         let hosts = layers.map(\.host)
         guard !hosts.isEmpty, hosts.allSatisfy({ $0.mesh != nil }) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneSurfaceMesh", defaultValue: "场景表面缺少网格")) }
         let rest = Dictionary(hosts.map { ($0.source.id,$0.mesh!.rest) },uniquingKeysWith: { first,_ in first })

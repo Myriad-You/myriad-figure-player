@@ -61,12 +61,12 @@ public struct RigAttachmentBindings: Sendable {
     /// `splitTop`: the ids of a split figure's top pieces (RigPieces.splitTop), which deform as one surface (docs/format.md
     /// §5.14.5): to what rides it they are one host, the first piece (`readPixels` giving it as the surface's pixels), and
     /// a mount naming any of them holds it; the pieces themselves ride nothing, as the one top layer rode nothing.
-    public init(hosts: [RigLayerAttachment.Host], rest: [Int:[SIMD2<Float>]], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: @escaping RigLayerAttachment.ReadPixels, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: Hanging? = nil, splitTop: [Int]? = nil, limbs: Limbs? = nil) throws {
+    public init(hosts: [RigLayerAttachment.Host], rest: [Int:[SIMD2<Float>]], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: @escaping RigLayerAttachment.ReadPixels, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: Hanging? = nil, splitTop: [Int]? = nil, limbs: Limbs) throws {
         guard Set(hosts.map { $0.source.id }).count == hosts.count else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneLayerDuplicate", defaultValue: "场景图层身份重复")) }
         var entries = [Entry](), dependents = [Int:[Int]]()
         let sources = Dictionary(uniqueKeysWithValues: hosts.map { ($0.source.id,$0.source) })
         let split = splitTop ?? [], hidden = Set(split.dropFirst())
-        let candidates = hosts.filter { !hidden.contains($0.source.id) }
+        var candidates = hosts.filter { !hidden.contains($0.source.id) }
         let aliases = split.first.map { [$0: split.compactMap { sources[$0] }] } ?? [:]
         for host in hosts {
             guard let rest = rest[host.source.id], !rest.isEmpty else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneLayerMissingMesh", defaultValue: "场景图层缺少原始网格")) }
@@ -87,6 +87,8 @@ public struct RigAttachmentBindings: Sendable {
                 if bridge == nil, entry.turn != nil { entry.keyed = rest }
             }
             Self.standOnLimb(&entry,own: host.binding.input,sources: sources,limbs: limbs,leg: standingLeg)
+            // What is bound after it on it copies its binding as it now stands (the source writes the layer's own binding in place).
+            if let limb = entry.limb, let at = candidates.firstIndex(where: { $0.source.id == host.source.id }) { candidates[at].binding.stand(on: limb) }
             // Its host's body key is taken at the anchor and a pixel across (aa341cc52), a standing leg's from its sole
             // (layerGpuAssembly.ts:491, 512c58b37), and its host's column there too (bindAttachmentRide).
             let carrier = entry.attachment.flatMap { sources[$0.hostID] }
@@ -109,9 +111,9 @@ public struct RigAttachmentBindings: Sendable {
     /// limb's column does under it, and drawn with that leg still (`rides`). One that keeps its anchor because it swings
     /// from it, or because no limb's column is under it, rides it whole: its own bones no longer carry it. (One turning by
     /// keys of its own is left as it was.) `own`: its own binding.
-    private static func standOnLimb(_ entry: inout Entry, own: RigSecondaryDeformation.Input, sources: [Int:RigLayerAttachment.Source], limbs: Limbs?, leg: RigBodyTurnKeyforms.StandingLeg?) {
+    private static func standOnLimb(_ entry: inout Entry, own: RigSecondaryDeformation.Input, sources: [Int:RigLayerAttachment.Source], limbs: Limbs, leg: RigBodyTurnKeyforms.StandingLeg?) {
         guard let attachment = entry.attachment, let host = sources[attachment.hostID], own.standing != nil, own.figureSkin != nil, entry.turn == nil else { return }
-        guard entry.earwear == nil, let column = limbs?.column(rest: entry.rest,host: host.id,leg: leg) else {
+        guard entry.earwear == nil, let column = limbs.column(rest: entry.rest,host: host.id,leg: leg) else {
             // Its vertices stay as drawn; its anchor's carry and its swing place it.
             entry.hangsWhole = true
             return
