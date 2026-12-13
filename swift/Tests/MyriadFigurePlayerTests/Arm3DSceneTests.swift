@@ -549,8 +549,8 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
 /// way going into its target as coming out of it (not drawn one way and read back the other), and not lost (its rows left
 /// unset, flat). Her canvas is fitted into a frame of another shape, so it lies at a scale and off the frame's corner, and
 /// her left arm is posed both waving over her head and hanging, low on the canvas (far from its middle, where turned over
-/// it would lie high). What she draws again over its upper arm, marked on her frame, is drawn again only there. Judged by
-/// what drawing the arm changes of her frame.
+/// it would lie high). What she draws again over its upper arm (her necklace), marked on her frame, is drawn again there,
+/// below where its mark turned over would reach. Judged by what drawing the arm changes of her frame.
 @Test @MainActor func herModelledArmTurnedOverIntoItsOwnTargetAndBackLiesOnHerFrameWhereItIsPosed() throws {
     guard let device = MTLCreateSystemDefaultDevice() else {
         #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
@@ -618,7 +618,10 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         #expect(Double(onHand) >= hand.area * 0.15, "\(what): \(onHand) of the \(hand.area) pixels round its hand changed")
         // Drawn again over it: there, and (hanging, her necklace over its upper arm) some of it.
         #expect(Double(upper) >= Double(again.count) * 0.95, "\(what): \(upper) of the \(again.count) drawn again over its upper arm there")
-        if what == "hanging" { #expect(again.count > 20, "\(what): \(again.count) drawn again over its upper arm") }
+        // Hanging, her shoulder above her canvas's middle: a mark turned over (drawn in the arm's target's rows) would reach
+        // no lower than its shoulder's mirror there, and what is drawn again lies below that too.
+        let middle = (Double(height) / 2 - y0) / scale, beyond = again.filter { $0.y > 2 * middle - arm.s.y + reach * 0.1 }.count
+        if what == "hanging" { #expect(arm.s.y < middle && beyond > 20, "\(what): \(beyond) drawn again past where a mark turned over would reach") }
     }
     #expect(seen == 2)
 }
