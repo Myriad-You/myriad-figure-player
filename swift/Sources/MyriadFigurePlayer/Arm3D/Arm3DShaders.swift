@@ -4,9 +4,17 @@ import Foundation
 /// are on the playback canvas (`size`), depth toward the viewer; textures are straight (not premultiplied) and every
 /// output is premultiplied.
 ///
-/// As the Rust port's: clip depth runs 0…1 (GL's −1…1 halved and shifted); a fragment's position counts rows from the top
-/// (GL's `gl_FragCoord` from the bottom), so what read `rows - y` reads `y`; a fragment takes its derivatives first and
-/// samples with them, or at the level GL's `textureLod` names. Textures `t0`…`t11` are bound at 0…11, the repeating
+/// As the Rust port's: clip depth runs 0…1 (GL's −1…1 halved and shifted). What GL's `texture` reads, mipmapped, is read
+/// at the level its own derivatives give (`sample` without a level, the GPU working it out as the web's does, not from
+/// derivatives taken apart), first thing, while every fragment of the quad is here; what `textureLod` reads, at the level
+/// it names. (A picture without levels reads alike either way, its sampler's filters alike near and far: `level(0.0)` where
+/// control flow is no longer uniform, as the ground's cut past the cap's return.)
+///
+/// The arm's own target keeps its rows as GL's framebuffer does, counted up from the bottom (`rows` −1 for what is drawn
+/// into it): drawn upside down, each edge meets the samples and the rasterizer's rules as the web's does (a pixel's four
+/// samples lie mirrored against a top-down target's, and an edge's share of them with them), and a fragment's position
+/// there is GL's `gl_FragCoord`. Her frame keeps hers from the top; what reads the arm's target from it (`laid`) turns its
+/// rows back. Textures `t0`…`t11` are bound at 0…11, the repeating
 /// sampler at 0 and the clamped one at 1, the arm's uniforms (`Arm`) at fragment buffer 0 and vertex buffer 1, a mesh's
 /// vertices (floats side by side) at vertex buffer 0.
 extension Arm3D {
@@ -48,11 +56,17 @@ extension Arm3D {
             float4 tone;
             float4 sides;     // sides.xy, origin.xy
             float4 foot[8];
+            float4 rows;      // −1 drawn into the arm's own target (its rows up from the bottom), 1 into her frame; yzw unused
         };
+
+        // Clip y for `y` canvas rows down from the top, turned over (by `rows`) into the arm's own target.
+        float clip_y(float y, constant Arm &u) {
+            return (1.0 - y / u.size.y * 2.0) * u.rows.x;
+        }
 
         float4 project(float3 p, constant Arm &u) {
             float z = (u.a.x - p.z) / u.size.w;
-            return float4(p.x / u.size.x * 2.0 - 1.0, 1.0 - p.y / u.size.y * 2.0, z * 0.5 + 0.5, 1.0);
+            return float4(p.x / u.size.x * 2.0 - 1.0, clip_y(p.y, u), z * 0.5 + 0.5, 1.0);
         }
 
         // ---- The sleeve: t0 the sleeve, t1 its arm mask, t2 lifted, t3 the ground's cut, t4 the shoulder cap, t5/t6
@@ -84,15 +98,13 @@ extension Arm3D {
             return o;
         }
 
-        struct Grads { float2 uv_x, uv_y, own_x, own_y; };
-
         float3 cloth_of(texture2d<float> tex, texture2d<float> lifted, texture2d<float> elbow, sampler rs, float has_elbow, float3 band,
-                        float2 uv, float2 own, Grads g, constant Arm &u) {
+                        float2 uv, float2 own, constant Arm &u) {
             float off = band.z * (1.0 - smoothstep(0.55, 0.995, u.a.z)) * smoothstep(band.x - 0.015, band.x, uv.y) * (1.0 - smoothstep(band.y, band.y + 0.015, uv.y));
             float mine = step(1.5, uv.x) * has_elbow * (1.0 - smoothstep(0.9, 0.995, u.a.z));
-            float3 e = elbow.sample(rs, own, gradient2d(g.own_x, g.own_y)).rgb;
-            float3 s = tex.sample(rs, uv, gradient2d(g.uv_x, g.uv_y)).rgb;
-            float3 l = lifted.sample(rs, uv, gradient2d(g.uv_x, g.uv_y)).rgb;
+            float3 e = elbow.sample(rs, own).rgb;
+            float3 s = tex.sample(rs, uv).rgb;
+            float3 l = lifted.sample(rs, uv).rgb;
             return mix(mix(s, l, off), e, mine);
         }
 
@@ -114,20 +126,13 @@ extension Arm3D {
                                        texture2d<float> t3 [[texture(3)]], texture2d<float> t4 [[texture(4)]], texture2d<float> t5 [[texture(5)]],
                                        texture2d<float> t6 [[texture(6)]], texture2d<float> t7 [[texture(7)]], texture2d<float> t8 [[texture(8)]],
                                        texture2d<float> t9 [[texture(9)]], texture2d<float> t10 [[texture(10)]], texture2d<float> t11 [[texture(11)]]) {
-            // Derivatives first, while every fragment of the quad is here.
-            Grads g;
-            g.uv_x = dfdx(v.uv);
-            g.uv_y = dfdy(v.uv);
-            g.own_x = dfdx(v.own);
-            g.own_y = dfdy(v.own);
+            // Sampled first, while every fragment of the quad is here.
             float2 m = (v.pic - u.mask_rect.xy) / u.mask_rect.zw;
-            float2 mask_x = dfdx(m);
-            float2 mask_y = dfdy(m);
-            float mask_a = t1.sample(cs, m, gradient2d(mask_x, mask_y)).a;
-            float4 cap = t4.sample(cs, m, gradient2d(mask_x, mask_y));
-            float3 c0 = cloth_of(t0, t2, t9, rs, u.elbow_on.x, u.band.xyz, v.uv, v.own, g, u);
-            float3 cb = cloth_of(t5, t6, t10, rs, u.elbow_on.y, u.band_b.xyz, v.uv, v.own, g, u);
-            float3 cc = cloth_of(t7, t8, t11, rs, u.elbow_on.z, u.band_c.xyz, v.uv, v.own, g, u);
+            float mask_a = t1.sample(cs, m).a;
+            float4 cap = t4.sample(cs, m);
+            float3 c0 = cloth_of(t0, t2, t9, rs, u.elbow_on.x, u.band.xyz, v.uv, v.own, u);
+            float3 cb = cloth_of(t5, t6, t10, rs, u.elbow_on.y, u.band_b.xyz, v.uv, v.own, u);
+            float3 cc = cloth_of(t7, t8, t11, rs, u.elbow_on.z, u.band_c.xyz, v.uv, v.own, u);
             c0 = mix(c0, cb, select(0.0, u.c.x, u.c.x > 0.0));
             c0 = mix(c0, cc, select(0.0, u.c.y, u.c.y > 0.0));
             float nz = normalize(v.nrm).z;
@@ -159,6 +164,7 @@ extension Arm3D {
                 float2 gp = (float2(dot(u.to_drawn0.xyz, float3(v.on, 1.0)), dot(u.to_drawn1.xyz, float3(v.on, 1.0))) - u.ground_rect.xy) / u.ground_rect.zw;
                 float2 mm = 24.0 / u.ground_rect.zw;
                 float in_g = step(-mm.x, gp.x) * step(gp.x, 1.0 + mm.x) * step(-mm.y, gp.y) * step(gp.y, 1.0 + mm.y);
+                // (Without levels, as the web's: read at 0, past the cap's return where control flow is no longer uniform.)
                 float2 cut = t3.sample(cs, gp, level(0.0)).rg * in_g * u.c.z;
                 a *= 1.0 - cut.r;
                 edge = cut.g;
@@ -246,16 +252,10 @@ extension Arm3D {
         fragment float4 handFragment(HandOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]],
                                      texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]],
                                      texture2d<float> t2 [[texture(2)]], texture2d<float> t3 [[texture(3)]]) {
-            float2 pic_x = dfdx(v.pic);
-            float2 pic_y = dfdy(v.pic);
-            float2 hang_x = dfdx(v.hang_pic);
-            float2 hang_y = dfdy(v.hang_pic);
             float2 fp = v.pic * u.full_map.zw + u.full_map.xy;
-            float2 fp_x = dfdx(fp);
-            float2 fp_y = dfdy(fp);
-            float4 hung_s = t1.sample(cs, v.hang_pic, gradient2d(hang_x, hang_y));
-            float4 t_s = t0.sample(cs, v.pic, gradient2d(pic_x, pic_y));
-            float4 full = t3.sample(cs, fp, gradient2d(fp_x, fp_y));
+            float4 hung_s = t1.sample(cs, v.hang_pic);
+            float4 t_s = t0.sample(cs, v.pic);
+            float4 full = t3.sample(cs, fp);
             float al = u.line.a;
             float on_mask = step(0.0, v.hang_pic.x) * step(v.hang_pic.x, 1.0) * step(0.0, v.hang_pic.y) * step(v.hang_pic.y, 1.0);
             float4 hung = hung_s * on_mask;
@@ -335,7 +335,7 @@ extension Arm3D {
         vertex HeldOut heldVertex(uint id [[vertex_id]], const device float *m [[buffer(0)]], constant Arm &u [[buffer(1)]]) {
             const device float *q = m + id * 4;
             HeldOut o;
-            o.at = float4(q[0] / u.size.x * 2.0 - 1.0, 1.0 - q[1] / u.size.y * 2.0, 0.5, 1.0);
+            o.at = float4(q[0] / u.size.x * 2.0 - 1.0, clip_y(q[1], u), 0.5, 1.0);
             o.uv = float2(q[2], q[3]);
             return o;
         }
@@ -361,15 +361,16 @@ extension Arm3D {
 
         fragment float4 wholeFragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]],
                                       texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]]) {
-            float3 p = float3(v.at.xy * u.j.xy, 1.0);
+            // (In the arm's target, its rows up from the bottom: `rows` less the row is the row down.)
+            float3 p = float3(float2(v.at.x, u.j.z - v.at.y) * u.j.xy, 1.0);
             float2 q = float2(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
             float2 uv = (q - u.pic_map.xy) * u.pic_map.zw;
             float along = smoothstep(-0.12, 0.0, dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw));
             float2 fp = uv * u.full_map.zw + u.full_map.xy;
             float2 edge = min(fp, 1.0 - fp);
-            float4 c = t1.sample(cs, fp, level(0.0));
+            float4 c = t1.sample(cs, fp);
             float2 in01 = step(float2(0.0), uv) * step(uv, float2(1.0));
-            float a = u.i.y * along * smoothstep(0.0, 0.04, min(edge.x, edge.y)) * smoothstep(0.5, 0.9, t0.sample(cs, uv, level(0.0)).a) * c.a * in01.x * in01.y;
+            float a = u.i.y * along * smoothstep(0.0, 0.04, min(edge.x, edge.y)) * smoothstep(0.5, 0.9, t0.sample(cs, uv).a) * c.a * in01.x * in01.y;
             if (u.j.w > 0.0) {
                 if (a < 0.5) {
                     discard_fragment();
@@ -555,9 +556,10 @@ extension Arm3D {
 
         // The arm's target where it lies on her (before its presence); false where it is cut away (below the picture's
         // foot, past its cut sides).
+        // (Her frame's rows count down from the top, the arm's target's up from the bottom.)
         bool laid(float4 at, constant Arm &u, sampler cs, texture2d<float> t0, thread float4 &out) {
             float2 local = at.xy - u.sides.zw;
-            float2 uv = local * u.pixel.xy;
+            float2 uv = float2(local.x * u.pixel.x, 1.0 - local.y * u.pixel.y);
             float2 p = local * u.j.xy;
             int feet = int(u.k.z);
             if (feet >= 2) {

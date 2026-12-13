@@ -17,9 +17,9 @@ extension Arm3D {
         /// The arm's own depth and stencil (the Rust port's `DEPTH`).
         static let depth = MTLPixelFormat.depth32Float_stencil8
 
-        /// One draw's `Arm` uniforms, field by field as `Arm3D.Shaders` lays them out (39 float4).
+        /// One draw's `Arm` uniforms, field by field as `Arm3D.Shaders` lays them out (40 float4).
         struct U {
-            var v = [SIMD4<Float>](repeating: .zero, count: 39)
+            var v = [SIMD4<Float>](repeating: .zero, count: 40)
             mutating func set(_ slot: Int, _ x: Double, _ y: Double, _ z: Double, _ w: Double) {
                 v[slot] = SIMD4(Float(x), Float(y), Float(z), Float(w))
             }
@@ -31,7 +31,28 @@ extension Arm3D {
         static let size = 0, a = 1, solid = 2, maskRect = 3, b = 4, band = 5, bandB = 6, bandC = 7, c = 8, elbowOn = 9, line = 10
         static let groundRect = 11, toDrawn0 = 12, toDrawn1 = 13, h = 14, i = 15, lit = 16, shade = 17, wrist = 18, fullMap = 19
         static let picMap = 20, j = 21, row0 = 22, row1 = 23, axis = 24, pixel = 25, k = 26, holeTone = 27, skin = 28, tone = 29
-        static let sides = 30, foot = 31
+        static let sides = 30, foot = 31, rows = 39
+
+        /// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as GL's framebuffer
+        /// has them (the web's arm target, as ANGLE lays it in Metal's memory).
+        static let targetRows = -1.0
+        /// `rows` for what is drawn into her frame, its rows down from the top.
+        static let frameRows = 1.0
+
+        /// Which way a front face winds drawn `into` a target: turned over by its rows (`rows`), the way round it winds is too.
+        static func frontFace(_ into: Into) -> MTLWinding { into == .frame ? .counterClockwise : .clockwise }
+
+        /// The hand's box on the arm's target (`drawGap`'s `box`): canvas `x0`…`x1`, `y0`…`y1` out by `pad`, `toBuffer`
+        /// target pixels to a canvas one, on a `width`×`height` target whose rows count up from the bottom; nil where nothing
+        /// of it is on the target.
+        static func handBox(x0: Double, y0: Double, x1: Double, y1: Double, pad: Double, toBuffer: Double, width: Int, height: Int) -> MTLScissorRect? {
+            func at(_ v: Double) -> Int { v.isNaN ? 0 : Int(Swift.min(Swift.max(v, 0), 1e9)) }
+            let bx0 = at(((x0 - pad) * toBuffer).rounded(.down))
+            let bx1 = Swift.min(at(((x1 + pad) * toBuffer).rounded(.up)), width)
+            let by0 = at((Double(height) - (y1 + pad) * toBuffer).rounded(.down))
+            let by1 = Swift.min(at((Double(height) - (y0 - pad) * toBuffer).rounded(.up)), height)
+            return bx1 > bx0 && by1 > by0 ? MTLScissorRect(x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0) : nil
+        }
 
         /// What a draw does with depth and stencil.
         enum Ds: Hashable {
@@ -244,7 +265,7 @@ extension Arm3D {
                 guard let s = state(ds) else { return false }
                 e.setDepthStencilState(s)
             }
-            e.setFrontFacing(.counterClockwise)
+            e.setFrontFacing(Self.frontFace(into))
             e.setCullMode(cull ? .front : .none)
             return true
         }
@@ -341,10 +362,13 @@ extension Arm3D {
             let d = bound.shape
             let pose = liftForearm(d, frame.pose)
             let view = frame.view
+            // (Drawn into the arm's own target, upside down; `onFrame` for what is drawn into her frame.)
             func common(_ u: inout U) {
                 u.set(Self.size, view.x, view.y, 0, 6000 * px)
                 u.at(Self.a, 0, 0)
+                u.at(Self.rows, 0, Self.targetRows)
             }
+            func onFrame(_ u: inout U) { u.at(Self.rows, 0, Self.frameRows) }
             // The sleeve as posed, its elbow turned the way it was last frame (afresh once it hangs).
             let near: Double? = frame.hanging >= 1 ? nil : twist[bound.sleeve.id]
             let sleeve = sleeveMesh(d, pose, rest: frame.hanging, px: px, near: near)
@@ -503,12 +527,7 @@ extension Arm3D {
                 y0 = Swift.min(y0, hand.pos[k + 1]); y1 = Swift.max(y1, hand.pos[k + 1])
             }
             func scissor(_ pad: Double) -> MTLScissorRect? {
-                func at(_ v: Double) -> Int { v.isNaN ? 0 : Int(Swift.min(Swift.max(v, 0), 1e9)) }
-                let bx0 = at(((x0 - pad) * toBuffer).rounded(.down))
-                let bx1 = Swift.min(at(((x1 + pad) * toBuffer).rounded(.up)), width)
-                let by0 = at(((y0 - pad) * toBuffer).rounded(.down))
-                let by1 = Swift.min(at(((y1 + pad) * toBuffer).rounded(.up)), height)
-                return bx1 > bx0 && by1 > by0 ? MTLScissorRect(x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0) : nil
+                Self.handBox(x0: x0, y0: y0, x1: x1, y1: y1, pad: pad, toBuffer: toBuffer, width: width, height: height)
             }
             let inner = scissor(hs * 0.4), outer = scissor(hs * 0.4 + 14 * px)
             let step = (px * toBuffer / Double(width), px * toBuffer / Double(height))
@@ -543,6 +562,7 @@ extension Arm3D {
             if !draw.leaving && (!draw.front.isEmpty || !draw.cloths.isEmpty) {
                 var mu = U()
                 common(&mu)
+                onFrame(&mu)
                 mu.at(Self.a, 2, 0)
                 mu.set(Self.b, 0.0001, d.restEnd, 1, 0)
                 mu.set(Self.solid, 1, 1, 1, 1)
@@ -560,6 +580,7 @@ extension Arm3D {
             if markU != nil || surface {
                 var hu = U()
                 common(&hu)
+                onFrame(&hu)
                 hu.at(Self.size, 2, px)
                 hu.set(Self.solid, 1, 1, 1, 1)
                 hu.set(Self.line, 0, 0, 0, 1)
