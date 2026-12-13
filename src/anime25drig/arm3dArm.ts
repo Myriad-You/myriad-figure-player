@@ -1017,9 +1017,9 @@ export class Arm3DSide {
   private heldMesh(g: Gesture): Arm3DFrame['held'] {
     if (g.near <= 0.004) return undefined
     const { rest } = g.layer
-    // Where the figure draws it: its own transform too (a rigid layer's: her breath, and in the body's group its share
-    // of her head's turn and roll). (A layer hidden this frame keeps the transform it was last drawn with, as its
-    // `deformed`.)
+    // Where the figure draws it: its own transform too (a rigid layer's: her breath, in the body's group its share of
+    // her head's turn, nod and roll, and a standing figure's bones and lean). (A layer hidden this frame keeps the
+    // transform it was last drawn with, as its `deformed`.)
     const drawn = arm3DLayerDrawn(g.layer.deformed, g.layer.layerTransform)
     const n = rest.length / 2
     const pos = new Float32Array(n * 2)

@@ -240,6 +240,12 @@ test('held, the gesture layer laid under the arm is where the figure draws it, i
     assert.equal(leaning.pos[i], Math.fround(q[0]))
     assert.equal(leaning.pos[i + 1], Math.fround(q[1]))
   }
+  // Leaning, it is still mapped back from where it lies (on her body) to its picture.
+  const lt = (leaning as unknown as { toDrawn: number[] }).toDrawn
+  for (let i = 0; i < rest.length; i += 2) {
+    assert.ok(Math.abs(lt[0] * leaning.pos[i] + lt[1] * leaning.pos[i + 1] + lt[2] - rest[i]) < 1e-3)
+    assert.ok(Math.abs(lt[3] * leaning.pos[i] + lt[4] * leaning.pos[i + 1] + lt[5] - rest[i + 1]) < 1e-3)
+  }
 })
 
 test('held, the gesture\'s drawing lies where the figure draws its layer: through the layer\'s own transform, in single precision', () => {
