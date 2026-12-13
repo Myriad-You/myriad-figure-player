@@ -202,11 +202,14 @@ public struct RigSceneMotion: Sendable {
         gestures.applyOpacity(time: visible.time,&opacities)
         modelled.applyOpacity(time: visible.time,&opacities)
         let visibleIDs = Set(geometry.layers.filter { RigMouthRuntime.shouldDeform(name: $0.entry.source.name,opacity: opacities[$0.id]!) }.map(\.id))
-        let required = visibleIDs.union(bindings.surfaces.requiredHosts(visible: visibleIDs))
+        // Worked out this frame (`worked`, deformLayers): shown, or followed by a modelled arm (its shoulder, the
+        // picture's foot and cut sides) whether shown or not. Required: those and what they are held on.
+        let worked = visibleIDs.union(modelled.followed)
+        let required = worked.union(bindings.surfaces.requiredHosts(visible: worked))
         if collar != nil { try presentCollar(driver: input.driver) }
         var dirty = Set<Int>(), evaluated = Set<Int>()
         for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,dirty: &dirty,evaluated: &evaluated) }
-        var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))
+        var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,worked: worked,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))
         frame.browsOverHair = brows.step(RigBrowsOverHair.target(visible.driver),time: visible.time)
         presentArms(&frame)
         // The glints once she is deformed and her layers' opacities are known (stage.ts: deform, then glints.update).
@@ -273,7 +276,7 @@ public struct RigSceneMotion: Sendable {
         defer { bindings.layers[i] = layer }
         // A rigid layer's carry, hidden or not (deformLayers): what follows it (a modelled arm's cut at the picture's
         // edge, the gesture's drawing laid under the arm) reads where it is drawn this frame. (A hidden layer's own
-        // vertices, where it deforms them too, stay as last drawn: only its carry is of this frame.)
+        // vertices stay as last drawn, unless a modelled arm follows them: `worked`.)
         if bindings.surfaces.attachments.entries[i].attachment == nil, layer.policy.shaderGlobalTransform {
             transforms[id] = layerTransform(s,figureSkin: layer.local.secondary.input.figureSkin,pitch: layer.local.secondary.input.figurePitch,driver: e)
             // What rides it reads that carry through its mesh, whose transform is the layer's own (layerAttachment.ts).
@@ -321,11 +324,11 @@ public struct RigSceneMotion: Sendable {
         return m
     }
     /// Attachments settle on the primary layers, then the frame is put together in draw order.
-    private mutating func settle(_ input: RigPhysicalMotion.Input, sample: RigVisibleMotion.Sample, change: Int, opacities: [Int:Double], visible visibleIDs: Set<Int>, dirty: Set<Int>, evaluated: Set<Int>, lifts: [Int:RigGestureArms.Lift]) throws -> Frame {
+    private mutating func settle(_ input: RigPhysicalMotion.Input, sample: RigVisibleMotion.Sample, change: Int, opacities: [Int:Double], visible visibleIDs: Set<Int>, worked: Set<Int>, dirty: Set<Int>, evaluated: Set<Int>, lifts: [Int:RigGestureArms.Lift]) throws -> Frame {
         let geometry = bindings.geometry, a = document.anchors, e = input.driver
         // Attachments settle in draw order with their pendulums (settleDependentLayers): a piece hung from another
         // attachment reads it as already swung this frame.
-        let final = try bindings.surfaces.resolve(frame: secondary,primary: bindings.hosts,visible: visibleIDs,dirtyPrimary: dirty,swing: .init(time: input.time,yaw: e.angleX,nod: e.angleY,enabled: e.phys))
+        let final = try bindings.surfaces.resolve(frame: secondary,primary: bindings.hosts,visible: visibleIDs,worked: worked,dirtyPrimary: dirty,swing: .init(time: input.time,yaw: e.angleX,nod: e.angleY,enabled: e.phys))
         let finalHosts = final.hosts, finalTransforms = final.transforms, finalDirty = final.dirtyGeometry
         for i in bindings.layers.indices { bindings.layers[i].earwear = bindings.surfaces.attachments.entries[i].earwear }
         bindings.hosts = finalHosts
