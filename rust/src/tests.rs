@@ -2811,12 +2811,15 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
         }
     }
     assert!(pitched, "its chains swung toward her too");
-    // Without her physics: neither swung nor bent, its keyed vertices where its carry puts them, grown by her lean.
+    // Without her physics: neither swung nor bent (nor twisted as her head turns), its keyed vertices where its carry
+    // puts them, grown by her lean.
     for lean in [None, Some(1.25)] {
         let mut still = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
         let k = carry(10.0, lean);
         let mut positions = mesh.rest.clone();
-        still.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &Driver::default(), 0.0, 1.0 / 60.0, 0.0, false);
+        let mut d = Driver::default();
+        d[Key::angleX] = 0.6;
+        still.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &d, 0.0, 1.0 / 60.0, 0.0, false);
         for (v, i) in range.clone().enumerate() {
             let e = expected(&k, None, v);
             assert!((positions[i][0] as f64 - e[0]).abs() < 1e-3 && (positions[i][1] as f64 - e[1]).abs() < 1e-3, "lean {lean:?} vertex {v}: {:?}, not {e:?}", positions[i]);
