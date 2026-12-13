@@ -391,7 +391,7 @@ test('what a modelled arm follows is worked out every frame, hidden or not, as a
   const all = [top, arm, unfollowed, head]
   type Layers = Parameters<typeof arm3DFollow>[0]
   const count = () => all.map((l) => (l as { followedByArms?: number }).followedByArms ?? 0)
-  // Both arms follow them; one let go (disposed of), the other still does; both let go, none.
+  // Both arms follow them; one let go, the other still does.
   const left = arm3DFollow(all as unknown as Layers, [{ layer: top, i: 0 }, null, { layer: arm, i: 0 }])
   const right = arm3DFollow(all as unknown as Layers, [{ layer: arm, i: 0 }, { layer: top, i: 0 }])
   assert.deepEqual(count(), [2, 2, 0, 0])
@@ -426,8 +426,15 @@ test('what a modelled arm follows is worked out every frame, hidden or not, as a
   arm.deformed[1] = unfollowed.deformed[1] = 100
   settleDependentLayers([cropped(arm), cropped(unfollowed)] as unknown as Settle[0], {} as Settle[1], 0, {} as Settle[3])
   assert.deepEqual([arm.deformed[1], unfollowed.deformed[1]], [97, 100])
+  // One arm disposed of (twice over) counts itself out of what it followed, and only itself.
+  const again = arm3DFollow(all as unknown as Layers, [{ layer: top, i: 0 }, { layer: arm, i: 0 }])
+  const side = { following: right, given: [], gestures: [], bases: [], cloths: [], view: {} }
+  Arm3DSide.prototype.dispose.call(side as unknown as Arm3DSide)
+  assert.deepEqual([count(), side.following], [[1, 1, 0, 0], []])
+  Arm3DSide.prototype.dispose.call(side as unknown as Arm3DSide)
+  assert.deepEqual(count(), [1, 1, 0, 0])
   // No arm following it any more, a hidden layer is passed by again.
-  arm3DUnfollow(right)
+  arm3DUnfollow(again)
   assert.deepEqual(count(), [0, 0, 0, 0])
   arm.deformed[1] = 105
   deformLayers([arm] as unknown as Args[0], context as unknown as Args[1], 0, () => undefined, work as Args[4])

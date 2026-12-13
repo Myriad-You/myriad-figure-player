@@ -351,7 +351,8 @@ export function settleDependentLayers(
 
 /**
  * Every rigid layer's carry this frame, hidden or not; every visible layer's
- * vertices when they can have moved, and those of a layer a modelled arm follows. Counts the work when the frame is sampled.
+ * vertices when they can have moved, and those of a layer a modelled arm follows
+ * and of what such a layer is held on (its crop, contact or attachment host). Counts the work when the frame is sampled.
  */
 export function deformLayers(
   layers: readonly Anime25DGpuLayer[],
