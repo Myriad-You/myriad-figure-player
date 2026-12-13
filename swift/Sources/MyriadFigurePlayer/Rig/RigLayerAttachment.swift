@@ -69,9 +69,8 @@ public struct RigLayerAttachment: Sendable {
     /// `aliases`: the layers a host stands for (a split figure's top pieces, for the first of them, docs/format.md
     /// §5.14.5): a mount naming any of them holds it.
     public static func bind(source: Source, hosts: [Host], anchors: Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: ReadPixels? = nil, aliases: [Int:[Source]] = [:]) throws -> Self? {
-        // Native gate: a standing layer is not an attachment (its stance moves it). A piece cut out of its host
-        // (partSplit, 340aaf38e) hangs from that host and swings there, as upstream binds every rigid layer.
-        if source.cutFrom == nil, hosts.first(where: { $0.source.id == source.id })?.binding.input.standing != nil { return nil }
+        // A standing figure's rigid layer is held where it lies as any other is; what stands on a limb lets go of it
+        // after (standOnLimb, RigAttachmentBindings).
         guard source.valid, hosts.allSatisfy({ $0.source.valid }), Set(hosts.map { $0.source.id }).count == hosts.count, canvasWidth.isFinite, canvasWidth > 0, anchors.neckBottom.isFinite else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentLayerHost", defaultValue: "附着图层或宿主数据无效")) }
         guard RigLayerSemantics.rigidAttachment(role: source.role,fade: source.fade,phys: source.phys) else { return nil }
         let samples = footprint(source,image(source,readPixels))
@@ -116,7 +115,7 @@ public struct RigLayerAttachment: Sendable {
         if let pixels = image(host.source,readPixels), !samples.isEmpty,
            let supported = centroid(samples.filter { coverage([$0],source: host.source,image: pixels) > 0.5 }) { center = supported }
         let chest: [Float]? = host.binding.topwear ? chestWeights.map { [Float($0.sample(x: center.x / canvasWidth,y: center.y / canvasWidth)),Float($0.sample(x: (center.x + 1) / canvasWidth,y: center.y / canvasWidth))] } : nil
-        let binding = try host.binding.attachmentSampling(chestWeights: chest,bodyTurnKeyform: host.binding.input.bodyTurnKeyform)
+        let binding = try host.binding.attachmentSampling(chestWeights: chest,bodyTurnKeyform: host.binding.input.bodyTurnKeyform,figureColumn: host.binding.input.figureColumn)
         var samplesOnMesh: [RigAttachmentMesh.Sample]?
         if let mesh = host.mesh, !host.binding.input.shaderGlobalTransform || mesh.transform != nil,
            let origin = mesh.bind(x: center.x,y: center.y) { samplesOnMesh = [origin,try mesh.offset(origin,dx: 1,dy: 0)] }
@@ -126,8 +125,15 @@ public struct RigLayerAttachment: Sendable {
     /// host, is taken again at the anchor and a pixel across (the samples' vertices 0, 1), as chest weights are.
     mutating func carryBodyTurn(_ keyforms: RigTurnKeyforms.Keyforms?, host: Source?, leg: RigBodyTurnKeyforms.StandingLeg?) {
         guard let host else { return }
-        binding.carryBodyTurn(RigBodyTurnKeyforms.bind(keyforms,part: .init(host),rest: [.init(Float(x),Float(y)),.init(Float(x + 1),Float(y))],leg: leg))
+        binding.carryBodyTurn(RigBodyTurnKeyforms.bind(keyforms,part: .init(host),rest: anchorPoints,leg: leg))
     }
+    /// ...and its host's column in a standing figure's turn, which it copied per vertex of the host (bindAttachmentRide).
+    mutating func carryColumn(_ limbs: RigAttachmentBindings.Limbs, host: Source?, leg: RigBodyTurnKeyforms.StandingLeg?) {
+        guard let host, binding.input.figureColumn != nil else { return }
+        binding.carryColumn(limbs.column(rest: anchorPoints,host: host.id,leg: leg))
+    }
+    /// The anchor and a pixel across, as the host's per-vertex bindings are taken again there (vertices 0, 1).
+    private var anchorPoints: [SIMD2<Float>] { [.init(Float(x),Float(y)),.init(Float(x + 1),Float(y))] }
     /// The tangent carries rotation only. Scale/shear from a deforming surface do not resize art.
     public func transform(frame: RigSecondaryDeformation.Frame, host: Host) throws -> [Float] {
         guard host.source.id == hostID else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentHostID", defaultValue: "附着宿主身份不匹配")) }
@@ -138,7 +144,7 @@ public struct RigLayerAttachment: Sendable {
         } else {
             // Source JS shares pose-correction objects with its host. Read the live Swift value
             // so analytic fallback observes the same per-frame weights. Chest samples stay fixed.
-            let binding = try host.binding.attachmentSampling(chestWeights: binding.input.chestWeights,bodyTurnKeyform: binding.input.bodyTurnKeyform)
+            let binding = try host.binding.attachmentSampling(chestWeights: binding.input.chestWeights,bodyTurnKeyform: binding.input.bodyTurnKeyform,figureColumn: binding.input.figureColumn)
             let p = SIMD2(x,y), q = SIMD2(x + 1,y)
             origin = RigSecondaryDeformation.deform(p,rest: p,vertex: 0,binding: binding,frame: frame)
             tangent = RigSecondaryDeformation.deform(q,rest: q,vertex: 1,binding: binding,frame: frame)
@@ -169,6 +175,9 @@ public struct RigNeckwearBridge: Sendable {
     public internal(set) var output: [SIMD2<Float>]
     mutating func carryBodyTurn(_ keyforms: RigTurnKeyforms.Keyforms?, hosts: [Int:RigLayerAttachment.Source], leg: RigBodyTurnKeyforms.StandingLeg?) {
         upper.carryBodyTurn(keyforms,host: hosts[upper.hostID],leg: leg); lower.carryBodyTurn(keyforms,host: hosts[lower.hostID],leg: leg)
+    }
+    mutating func carryColumn(_ limbs: RigAttachmentBindings.Limbs, hosts: [Int:RigLayerAttachment.Source], leg: RigBodyTurnKeyforms.StandingLeg?) {
+        upper.carryColumn(limbs,host: hosts[upper.hostID],leg: leg); lower.carryColumn(limbs,host: hosts[lower.hostID],leg: leg)
     }
     public static func bind(source: RigLayerAttachment.Source, hosts: [RigLayerAttachment.Host], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, rest: [SIMD2<Float>], readPixels: @escaping RigLayerAttachment.ReadPixels) throws -> Self? {
         guard source.valid, anchors.neckTop.isFinite, anchors.neckBottom.isFinite, rest.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { throw FigureError.invalid(String(localized: "rigAsset.error.neckwearBridge", defaultValue: "颈饰桥接几何无效")) }

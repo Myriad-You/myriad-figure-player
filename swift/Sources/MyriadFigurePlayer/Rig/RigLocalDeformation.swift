@@ -21,6 +21,7 @@ public enum RigLocalDeformation {
         }
         public mutating func updateSprings(_ samples: [RigSecondaryDeformation.SpringSample]?) throws { try secondary.updateSprings(samples) }
         mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { secondary.replacePoseCorrections(corrections) }
+        mutating func stand(on limb: RigSecondaryDeformation.Binding.Limb) { secondary.stand(on: limb) }
         public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { secondary.updatePoseCorrections(driver: driver) }
     }
     public struct Frame: Sendable {

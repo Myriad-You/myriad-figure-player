@@ -6,10 +6,11 @@ import Foundation
 /// The legs' layers trade places only among the places they hold in the stack; everything drawn between them keeps its
 /// place.
 public struct RigLegOrder: Sendable, Equatable {
-    /// One layer of the stack as the order reads it: its name, role and side, and the host it hangs from.
+    /// One layer of the stack as the order reads it: its name, role and side, the host it hangs from, and the layer it
+    /// is drawn on and stands with without hanging from it (standOnLimb's `rides`).
     public struct Layer: Sendable {
-        public let name, role: String, side: String?, hostName: String?
-        public init(name: String, role: String, side: String?, hostName: String?) { self.name = name; self.role = role; self.side = side; self.hostName = hostName }
+        public let name, role: String, side: String?, hostName: String?, rides: String?
+        public init(name: String, role: String, side: String?, hostName: String?, rides: String? = nil) { self.name = name; self.role = role; self.side = side; self.hostName = hostName; self.rides = rides }
     }
     /// LEAD (`:19`): the freer leg comes over the other once it bends this much more: about as soon as the two pass, while
     /// the knees are still apart, and not back and forth (512c58b37: the knees no longer cross).
@@ -18,7 +19,7 @@ public struct RigLegOrder: Sendable, Equatable {
     public let slots: [Int], sides: [String]
     public private(set) var front: String?
 
-    /// LegOrder.of (`:37`): each leg's legwear and footwear, and what hangs from them; nil without two legs.
+    /// LegOrder.of (`:37`): each leg's legwear and footwear, and what hangs from them or stands with them; nil without two legs.
     public init?(_ layers: [Layer]) {
         var legSide = [String:String]()
         for layer in layers where ["legwear","footwear"].contains(layer.role) {
@@ -26,7 +27,7 @@ public struct RigLegOrder: Sendable, Equatable {
         }
         var slots = [Int](), sides = [String]()
         for (index,layer) in layers.enumerated() {
-            guard let side = legSide[layer.name] ?? legSide[layer.hostName ?? ""] else { continue }
+            guard let side = legSide[layer.name] ?? legSide[layer.hostName ?? layer.rides ?? ""] else { continue }
             slots.append(index); sides.append(side)
         }
         guard sides.contains("L") && sides.contains("R") else { return nil }

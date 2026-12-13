@@ -99,7 +99,7 @@ public struct RigSceneMotion: Sendable {
         physics = try .init(configuration: doc.physicalConfiguration,frame: &frame,layers: Self.softLayers(bindings))
         secondary = frame; presentation = try .init(configuration: doc.visibleConfiguration); collar = bindings.geometry.collar?.mesh
         legOrder = RigLegOrder(zip(bindings.geometry.layers,bindings.surfaces.attachments.entries).map { g,entry in
-            .init(name: g.entry.source.name,role: g.entry.source.role,side: g.entry.source.side,hostName: entry.attachment?.hostName) })
+            .init(name: g.entry.source.name,role: g.entry.source.role,side: g.entry.source.side,hostName: entry.attachment?.hostName,rides: entry.rides) })
         let rests = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
         positions = rests
         // A side whose gesture arms carry a model plays them as it, taken from the atlas as the package gives it, her cloths
@@ -281,7 +281,7 @@ public struct RigSceneMotion: Sendable {
         }
         // A high-collar aperture replaces the neck draw mesh; the old rectangle has no vertex buffer.
         if collar != nil && s.renderKind == .neck { return }
-        if layer.policy.localDynamic && update {
+        if layer.localDynamic && update {
             let vertices: [SIMD2<Float>]
             if var hair = layer.hair {
                 hair.updatePoseCorrections(driver: e.poseCorrectionInput)
