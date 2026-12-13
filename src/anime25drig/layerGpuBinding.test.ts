@@ -68,21 +68,31 @@ test('a piece drawn on a standing figure\'s shoe lets go of its anchor there and
     rest,
     attachment: { hostSource, hostName: (hostSource as { name: string }).name, binding: host },
     secondaryDeformation: { figureSkin: { kind: 'leg', side: 'L' }, figurePitch: { kind: 'trunk' }, standing: { kind: 'leg', side: 'L', hipX: 150 }, figureColumn: null },
+    localDynamic: true,
     ...extra,
   }) as never as Parameters<typeof standOnLimb>[0]
   const laces = piece(shoe)
   standOnLimb(laces, playback, () => null)
   assert.equal(laces.attachment, null)
   assert.equal(laces.rides, 'footwear-L', 'and is drawn with that leg still')
+  assert.equal(laces.localDynamic, true, 'its own points carried by the shoe\'s bones')
   assert.equal(laces.secondaryDeformation.standing, host.standing as never, 'by the shoe\'s stance, not its own box\'s')
   assert.equal(laces.secondaryDeformation.figureSkin, host.figureSkin as never)
   const column = laces.secondaryDeformation.figureColumn!
   assert.equal(column.axis.length, 4)
   assert.ok(column.reach![2]! > column.reach![0]!, 'its points lower on the shoe swing further with the toe')
   // What swings from its anchor keeps it; so does a piece on the trunk, and one with no bones of its own to stand by.
-  for (const kept of [piece(shoe, { earwearPhysics: {} }), piece(top), { ...piece(shoe), secondaryDeformation: { standing: null, figureSkin: null } } as never as Parameters<typeof standOnLimb>[0]]) {
+  const swinging = piece(shoe, { earwearPhysics: {} })
+  const onTrunk = piece(top)
+  const boneless = { ...piece(shoe), secondaryDeformation: { standing: null, figureSkin: null } } as never as Parameters<typeof standOnLimb>[0]
+  for (const kept of [swinging, onTrunk, boneless]) {
     standOnLimb(kept, playback, () => null)
     assert.ok(kept.attachment)
     assert.equal(kept.rides, undefined)
   }
+  // One that keeps its anchor rides it whole: its own bones would carry it a second time, off the shoe by the lift and
+  // behind it in a turn. One with no bones of its own is as it was.
+  assert.equal(swinging.localDynamic, false, 'a charm swinging from the shoe hangs from its anchor alone')
+  assert.equal(onTrunk.localDynamic, false)
+  assert.equal(boneless.localDynamic, true)
 })
