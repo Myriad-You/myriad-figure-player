@@ -14,7 +14,8 @@ public struct RigLayerMount: Codable, Sendable, Equatable {
         ("neck",["neck"],nil),("torso",["topwear"],nil),("waist",["bottomwear","topwear"],nil),("handwear@l",["handwear"],"L"),
         ("handwear@r",["handwear"],"R"),("legwear@l",["legwear"],"L"),("legwear@r",["legwear"],"R"),("footwear@l",["footwear"],"L"),("footwear@r",["footwear"],"R"),
     ]
-    private static let pieceClasses: Set<String> = ["headwear","earwear","neckwear","topwear","bottomwear","legwear","footwear","objects"]
+    /// The classes a piece id may be of (docs/format.md §5.14.1): what is worn or held, and skin taken out of a garment.
+    private static let pieceClasses: Set<String> = ["headwear","eyewear","earwear","neckwear","topwear","bottomwear","handwear","legwear","footwear","objects","skin"]
 
     public let name: String
     /// A part of her body: the roles of the layers it is, in order (a waist: her skirt, else her top). Nil for a piece.
@@ -25,7 +26,7 @@ public struct RigLayerMount: Codable, Sendable, Equatable {
     public static func isPieceID(_ value: String) -> Bool {
         guard let colon = value.firstIndex(of: ":") else { return pieceClasses.contains(value) }
         let kind = String(value[..<colon])
-        guard pieceClasses.contains(kind) || kind == "handwear" else { return false }
+        guard pieceClasses.contains(kind) else { return false }
         var slug = String(value[value.index(after: colon)...])
         if slug.hasSuffix("@l") || slug.hasSuffix("@r") { slug.removeLast(2) }
         let segments = slug.split(separator: "-",omittingEmptySubsequences: false)

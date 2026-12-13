@@ -26,3 +26,24 @@ import Testing
         }
     }
 }
+
+// layerMount.test.ts「a piece of every class of version 9 may be mounted on」, spelt out by hand as well as in the reference's
+// cases above: skin alone and with a slug, glasses and a glove.
+@Test func skinTakenOutOfAGarmentIsAPieceToo() throws {
+    for mount in ["eyewear:glasses","eyewear","skin","skin:neckline","handwear","handwear:glove@l"] {
+        #expect(RigLayerMount.isPieceID(mount),"\(mount)")
+        let got = try #require(RigLayerMount.of(role: "objects",fade: nil,phys: nil,mount: mount),"\(mount)")
+        #expect(got.name == mount && got.roles == nil,"\(mount)")
+    }
+    let skin = try #require(RigLayerMount.of(role: "objects",fade: nil,phys: nil,mount: "skin"))
+    #expect(skin.holds(name: "skin",role: "topwear",side: nil) && skin.holds(name: "neck-patch",role: "skin",side: nil))
+    #expect(!skin.holds(name: "skin:neckline",role: "topwear",side: nil))
+    let neckline = try #require(RigLayerMount.of(role: "objects",fade: nil,phys: nil,mount: "skin:neckline"))
+    #expect(neckline.holds(name: "skin:neckline",role: "skin",side: nil) && neckline.holds(name: "skin:neckline.edge",role: "skin",side: nil))
+    #expect(!neckline.holds(name: "skin",role: "skin",side: nil) && !neckline.holds(name: "skin:necklines",role: "skin",side: nil))
+    #expect(try #require(RigLayerMount.of(role: "objects",fade: nil,phys: nil,mount: "eyewear:glasses")).holds(name: "eyewear:glasses.lens",role: "eyewear",side: nil))
+    for mount in ["hair:lock","skin:neck-2","Eyewear:glasses","Skin","skins","skin:"] {
+        #expect(!RigLayerMount.isPieceID(mount),"\(mount)")
+        #expect(RigLayerMount.of(role: "objects",fade: nil,phys: nil,mount: mount) == nil,"\(mount)")
+    }
+}

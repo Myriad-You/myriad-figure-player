@@ -352,7 +352,8 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     'headwear:ribbon', 'headwear:big-ribbon', 'headwear:ribbon-2', 'headwear:ribbon-l', 'headwear:ribbon@l', 'earwear:pearl@r',
     'handwear:glove@l', 'handwear:glove', 'objects:a', 'objects:copy', 'objects:my-copy', 'objects:a-left', 'objects:top-hat',
     'objects:Ribbon', 'objects:-a', 'objects:a--b', 'objects:a-', 'objects:', 'objects:a@x', 'objects:a@l@r', 'eyewear:glasses',
-    'wings:a', 'objects:' + 'a'.repeat(32), 'objects:' + 'a'.repeat(33), 'objects:' + 'a'.repeat(32) + '@l', 'objects:a:b', '',
+    'wings:a', 'skin', 'skin:neckline', 'skin:neck-2',
+    'objects:' + 'a'.repeat(32), 'objects:' + 'a'.repeat(33), 'objects:' + 'a'.repeat(32) + '@l', 'objects:a:b', '',
     7, null, ['face'], { face: 1 },
   ]
   const kinds = [
@@ -367,6 +368,8 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
     { name: 'headwear:ribbon', role: 'headwear', side: null }, { name: 'headwear:ribbon.knot', role: 'headwear', side: null },
     { name: 'headwear:ribbons', role: 'headwear', side: null }, { name: 'earwear:pearl@r', role: 'earwear', side: 'R' },
     { name: 'pearl', role: 'earwear', side: null }, { name: 'hat', role: 'headwear', side: null }, { name: 'objects:a', role: 'objects', side: null },
+    { name: 'neck-patch', role: 'skin', side: null }, { name: 'skin:neckline.edge', role: 'skin', side: null },
+    { name: 'eyewear:glasses.lens', role: 'eyewear', side: null },
   ]
   out.mount = {
     pieces: values.filter((v): v is string => typeof v === 'string').map(v => [v, isPieceId(v)]),
