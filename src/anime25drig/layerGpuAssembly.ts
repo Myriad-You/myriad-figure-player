@@ -735,18 +735,24 @@ function skirtSpan(layers: readonly Anime25DPlaybackLayer[], source: Anime25DPla
  * point by point (bindStanding). Carried by an anchor on the leg as well, it would go twice as far as what
  * it is drawn on: in a sway the laces would leave the shoe. Unless it swings from that anchor, it lets it go
  * and is a patch of its limb, turning as the limb's column does under it, and drawn with that leg still
- * (`rides`).
+ * (`rides`). One that keeps its anchor (it swings from it, or no limb's column is under it) rides it whole,
+ * as a rigid accessory does: its own bones no longer carry it, or it would go twice as far all the same,
+ * off the shoe by the stance's lift and behind it in a turn.
  */
 export function standOnLimb(
-  layer: Pick<Anime25DGpuLayer, 'attachment' | 'secondaryDeformation' | 'earwearPhysics' | 'attachmentTurn' | 'rest' | 'rides'>,
+  layer: Pick<Anime25DGpuLayer, 'attachment' | 'secondaryDeformation' | 'earwearPhysics' | 'attachmentTurn' | 'rest' | 'rides' | 'localDynamic'>,
   playback: Pick<Anime25DPlayback, 'layers' | 'anchors'>,
   readBindingPixels: ReadPixels,
 ): void {
   const host = layer.attachment?.hostSource
   const own = layer.secondaryDeformation
-  if (!host || !own.standing || !own.figureSkin || layer.earwearPhysics || layer.attachmentTurn) return
-  const column = bindLimbColumn(layer.rest, host, playback.layers, (other) => readBindingPixels((other ?? host) as Anime25DPlaybackLayer), standingLegOf(playback))
-  if (!column) return
+  if (!host || !own.standing || !own.figureSkin || layer.attachmentTurn) return
+  const column = layer.earwearPhysics ? null : bindLimbColumn(layer.rest, host, playback.layers, (other) => readBindingPixels((other ?? host) as Anime25DPlaybackLayer), standingLegOf(playback))
+  if (!column) {
+    // Its vertices stay as drawn (deformLayers leaves them); its anchor's carry and its swing place it.
+    layer.localDynamic = false
+    return
+  }
   // (By the limb's own bones and stance, not the ones its own box would give it: a point of it goes where the limb's there does.)
   const limb = layer.attachment!.binding
   own.figureSkin = limb.figureSkin
