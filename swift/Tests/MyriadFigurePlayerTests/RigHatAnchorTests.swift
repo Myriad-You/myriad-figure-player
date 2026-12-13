@@ -10,6 +10,11 @@ import Testing
 /// on the back hair a hat's crown, the band that touches it and a feather, drawn first, that touches only the band; a
 /// pin worn on the back hair (its mount) touching the crown; a bow off on its own; a clip on the fringe (more on it than
 /// on the back hair), touching the crown too; and a veil drawn in two halves the same size, touching each other only.
+private func hatKeys() throws -> JSONValue {
+    let key = try JSONValue.parse(#"{"box": [0, 0, 300, 200], "grid": 2, "back": [0, 0, -8, 0, 0, 0, -8, 0]}"#)
+    return .object(["headwear": .object(["plus": key, "minus": key]), "back-hair": .object(["plus": key, "minus": key])])
+}
+
 private func hatted() throws -> RigSceneMotion {
     func layer(_ name: String, _ role: String, _ rect: [Double], mount: String? = nil) -> JSONValue {
         var fields: [String: JSONValue] = ["name": .string(name), "role": .string(role), "group": .string("head"), "side": .null, "fade": .null, "phys": .null,
@@ -31,10 +36,9 @@ private func hatted() throws -> RigSceneMotion {
         layer("veil-b", "headwear", [55, 100, 20, 10]),
     ])
     guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: data) else { throw FigureError.invalid("playback") }
-    // Keys over the whole head that move its right more than its left: each ornament has a key of its own, and the back
-    // hair one that reads differently at each anchor.
-    let key = try JSONValue.parse(#"{"box": [0, 0, 300, 200], "grid": 2, "back": [0, 0, -8, 0, 0, 0, -8, 0]}"#)
-    document["turnKeyforms"] = .object(["headwear": .object(["plus": key, "minus": key]), "back-hair": .object(["plus": key, "minus": key])])
+    // Keys over the whole head that move its right more than its left (either way: only where they are read matters
+    // here): head ornaments take theirs, and the back hair's reads differently at each anchor.
+    document["turnKeyforms"] = try hatKeys()
     let asset = try RigPreviewAsset(playbackData: try JSONEncoder().encode(JSONValue.object(document)), atlasData: png(width: 64, height: 64))
     return try RigSceneMotion(bindings: try asset.prepareSceneBindings())
 }
@@ -47,7 +51,7 @@ private func hatted() throws -> RigSceneMotion {
     func turn(_ name: String) throws -> RigTurnKeyforms.AttachmentTurn { try #require(entries[try at(name)].turn) }
     func inside(_ a: RigLayerAttachment, _ rect: [Double]) -> Bool { a.x > rect[0] && a.x < rect[0] + rect[2] && a.y > rect[1] && a.y < rect[1] + rect[3] }
     func same(_ a: RigLayerAttachment, _ b: RigLayerAttachment) -> Bool {
-        a.hostID == b.hostID && a.hostName == b.hostName && a.x == b.x && a.y == b.y
+        a.hostID == b.hostID && a.hostName == b.hostName && a.x == b.x && a.y == b.y && a.meshSamples != nil
             && a.meshSamples?.map(\.indices) == b.meshSamples?.map(\.indices) && a.meshSamples?.map(\.weights) == b.meshSamples?.map(\.weights)
     }
     let crown = try anchor("crown"), band = try anchor("band"), feather = try anchor("feather"), pin = try anchor("pin"), bow = try anchor("bow")
@@ -63,12 +67,16 @@ private func hatted() throws -> RigSceneMotion {
     #expect(crownTurn.anchor == SIMD2(crown.x, crown.y) && crownTurn.host != nil)
     #expect(bandTurn.anchor == crownTurn.anchor && featherTurn.anchor == crownTurn.anchor)
     #expect(bandTurn.host == crownTurn.host && featherTurn.host == crownTurn.host)
+    // (Read at the band's own anchor, the back hair's key is another: the key above tells the anchors apart.)
+    let keys = try RigTurnKeyforms.decode(try hatKeys()), hair = try #require(geometry.first { $0.id == backHair }?.entry.source)
+    let own = RigTurnKeyforms.bindAttachment(keys,part: .init(entries[try at("band")].source),rest: geometry[try at("band")].rest,host: .init(hair),anchor: .init(150,55))
+    #expect(own?.host != nil && own?.host != crownTurn.host)
     // What follows what it is worn on keeps its own, as does a piece off on its own and one on other hair.
     #expect(pin.hostID == backHair && inside(pin, [30, 50, 20, 20]))
     #expect(bow.hostID == backHair && inside(bow, [100, 80, 10, 10]))
     #expect(inside(clip, [138, 15, 70, 20]))
-    // Of two the same size, the first drawn leads.
+    // Of two the same size, the first of their group leads (here the first drawn).
     #expect(veilA.hostID == backHair && inside(veilA, [40, 100, 20, 10]) && same(veilB, veilA))
-    // What rides the back hair includes the crown, the band and the feather, at the one anchor.
+    // What rides the back hair includes the crown, the band and the feather.
     #expect(Set(scene.bindings.surfaces.attachments.dependents[backHair] ?? []).isSuperset(of: riders))
 }
