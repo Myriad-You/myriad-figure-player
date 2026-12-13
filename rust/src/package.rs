@@ -733,8 +733,9 @@ pub struct ShellProfile {
     pub head: Ellipsoid,
     pub hair: HairShell,
     pub face_profile: FaceProfile,
-    /// The cylinder her torso turns on; one that does not read is left out.
-    #[serde(default, deserialize_with = "lenient_torso")]
+    /// The cylinder her torso turns on. types.ts (`isAnime25DShellProfile`) wants it, each field in range: a
+    /// shell without it, or with one that does not read, is no package (`ShellProfile::check`).
+    #[serde(default)]
     pub torso: Option<TorsoProfile>,
     /// What a pose puts right of her head's shell, as the Mac's workbench authors it
     /// (`RigPoseCorrection`).
@@ -848,26 +849,20 @@ pub struct TorsoProfile {
     pub center_x: f64,
     pub radius_x: f64,
     pub radius_z: f64,
-    #[serde(default)]
+    /// How much of her head's turn her torso follows (`yawFollowScale`): where given, a number (null is no package).
+    #[serde(default, deserialize_with = "given_number")]
     pub yaw_follow_scale: Option<f64>,
     /// How far out toward the front her neck stands, as a share of the depth there (`neckDepth`): a
-    /// bust's as her package gives it, a standing figure's always `FIGURE_NECK_DEPTH`.
-    #[serde(default)]
+    /// bust's as her package gives it, a standing figure's always `FIGURE_NECK_DEPTH`. Where given, a number (its
+    /// range, `TorsoProfile::valid`).
+    #[serde(default, deserialize_with = "given_number")]
     pub neck_depth: Option<f64>,
 }
 
-fn lenient_torso<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TorsoProfile>, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    // A neck's depth, where given, is a number in 0…1 (types.ts: null, anything else or one out of
-    // range refuses the package), whatever else the torso holds: before a torso is let go below.
-    if value.get("neckDepth").is_some_and(|v| !v.as_f64().is_some_and(|d| (0.0..=1.0).contains(&d))) {
-        return Err(serde::de::Error::custom("rig torso neckDepth invalid"));
-    }
-    // An explicit null follow is not "absent" (the Mac refuses it).
-    if value.get("yawFollowScale").is_some_and(|v| v.is_null()) {
-        return Ok(None);
-    }
-    Ok(serde_json::from_value(value).ok())
+/// An optional number that, where the key is given, is a number: an explicit null is not "absent" (types.ts's
+/// `!== undefined && !numberInRange(…)` refuses it).
+fn given_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
+    f64::deserialize(deserializer).map(Some)
 }
 
 impl TorsoProfile {
@@ -913,6 +908,9 @@ impl ShellProfile {
             && within(p.half_width, 0.01, 2.0)
             && within(p.half_height, 0.01, 2.0)
             && within(p.feather, 0.0, 0.5)
+            // (types.ts: her torso given, each of its numbers in range, its neck no further out than the front nor
+            // behind the axis.)
+            && self.torso.as_ref().is_some_and(|t| t.valid(width))
     }
 }
 
