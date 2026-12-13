@@ -412,14 +412,13 @@ fn her_torso_follows_a_share_of_her_head_across_its_cylinder() {
     let given = shell(Some(json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 1})));
     assert_eq!(given.unwrap().yaw_follow_scale, Some(1.0));
     // At its bounds (the canvas 300 wide, 400 high), and with keys it does not know: read.
-    for read in [
-        json!({"enabled": false, "blend": 0, "centerX": 0, "radiusX": 1, "radiusZ": 1}),
-        json!({"enabled": true, "blend": 1, "centerX": 300, "radiusX": 300, "radiusZ": 300, "yawFollowScale": 0}),
-        json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 1, "note": "x"}),
+    for (read, follow) in [
+        (json!({"enabled": false, "blend": 0, "centerX": 0, "radiusX": 1, "radiusZ": 1}), None),
+        (json!({"enabled": true, "blend": 1, "centerX": 300, "radiusX": 300, "radiusZ": 300, "yawFollowScale": 0}), Some(0.0)),
+        (json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 1, "note": "x"}), Some(1.0)),
     ] {
-        assert!(shell(Some(read.clone())).is_ok(), "{read}");
+        assert_eq!(shell(Some(read.clone())).map(|t| t.yaw_follow_scale), Ok(follow), "{read}");
     }
-    assert_eq!(shell(Some(json!({"enabled": false, "blend": 0, "centerX": 0, "radiusX": 1, "radiusZ": 1}))).unwrap().yaw_follow_scale, None);
     for refused in [
         json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": null}),
         json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 1.5}),

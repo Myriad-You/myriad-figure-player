@@ -151,12 +151,16 @@ pub(crate) const FIGURE_NECK_DEPTH: f64 = 0.25;
 const FIGURE_BODY_EDGE: f64 = 1.25;
 const FIGURE_BODY_EDGE_FADE: f64 = 0.3;
 
-/// Her torso's cylinder, if she has one that reads, and how far it turns her as her head's ball
-/// has come in (`activation`): `torsoShellBlend`. Standing, she turns on the whole of a deeper
-/// cylinder, her neck near its axis (`figureProfile`).
+/// Her torso's cylinder, where her shell and it are on (a package's torso is always there, in
+/// range), and how far it turns her as her head's ball has come in (`activation`):
+/// `torsoShellBlend`. Standing, she turns on the whole of a deeper cylinder, her neck near its
+/// axis (`figureProfile`).
 pub(crate) fn cylinder(playback: &Playback, activation: f64) -> Option<(TorsoProfile, f64)> {
     let shell = playback.shell_profile.as_ref().filter(|s| s.enabled)?;
-    let torso = Some(&shell.torso).filter(|t| t.enabled)?;
+    let torso = &shell.torso;
+    if !torso.enabled {
+        return None;
+    }
     if playback.anchors.ground_y.is_some() {
         let figure = TorsoProfile { radius_z: torso.radius_x * FIGURE_TORSO_DEPTH, neck_depth: Some(FIGURE_NECK_DEPTH), ..torso.clone() };
         return Some((figure, activation));
