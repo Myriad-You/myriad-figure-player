@@ -549,7 +549,8 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
 /// way going into its target as coming out of it (not drawn one way and read back the other), and not lost (its rows left
 /// unset, flat). Her canvas is fitted into a frame of another shape, so it lies at a scale and off the frame's corner, and
 /// her left arm is posed both waving over her head and hanging, low on the canvas (far from its middle, where turned over
-/// it would lie high). Judged by what drawing the arm changes of her frame.
+/// it would lie high). What she draws again over its upper arm, marked on her frame, is drawn again only there. Judged by
+/// what drawing the arm changes of her frame.
 @Test @MainActor func herModelledArmTurnedOverIntoItsOwnTargetAndBackLiesOnHerFrameWhereItIsPosed() throws {
     guard let device = MTLCreateSystemDefaultDevice() else {
         #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
@@ -592,7 +593,13 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         seen += 1
         var without = frame
         without.arms = []
-        let changed = apart(try drawn(frame), try drawn(without))
+        let with = try drawn(frame)
+        let changed = apart(with, try drawn(without))
+        // What she draws again over its upper arm (her necklace), marked on her frame: left out, it is gone from there alone.
+        var unmarked = frame
+        let d0 = frame.arms[0]
+        unmarked.arms[0] = Arm3D.Draw(bound: d0.bound, frame: d0.frame, front: [], leaving: d0.leaving, cloths: d0.cloths)
+        let again = apart(with, try drawn(unmarked))
         func d(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { hypot(a.x - b.x, a.y - b.y) }
         let reach = (d(arm.s, arm.e) + d(arm.e, arm.w)) / 2
         // The box round points as posed, out by `pad`, and its area in the frame's pixels.
@@ -604,10 +611,14 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         }
         let all = boxed([arm.s, arm.e, arm.w] + arm.hand, reach * 0.4), hand = boxed(arm.hand, 0)
         let inside = changed.filter(all.inside).count, onHand = changed.filter(hand.inside).count
+        let upper = again.filter(boxed([arm.s, arm.e], reach * 0.25).inside).count
         #expect(hand.area > 40, "\(what): her hand on the frame, \(hand.area) px")
         #expect(Double(changed.count) > all.area * 0.05, "\(what): \(changed.count) pixels of her frame changed by it (box \(all.area))")
         #expect(Double(inside) >= Double(changed.count) * 0.95, "\(what): \(inside) of \(changed.count) changed where it is posed")
         #expect(Double(onHand) >= hand.area * 0.15, "\(what): \(onHand) of the \(hand.area) pixels round its hand changed")
+        // Drawn again over it: there, and (hanging, her necklace over its upper arm) some of it.
+        #expect(Double(upper) >= Double(again.count) * 0.95, "\(what): \(upper) of the \(again.count) drawn again over its upper arm there")
+        if what == "hanging" { #expect(again.count > 20, "\(what): \(again.count) drawn again over its upper arm") }
     }
     #expect(seen == 2)
 }
