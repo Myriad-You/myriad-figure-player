@@ -264,10 +264,10 @@ impl Earwear {
         self.earrings.iter().any(|e| e.layer == layer && e.hang.is_none())
     }
 
-    /// How far the earring drawn in `layer` has swung toward her.
+    /// How far the earring drawn in `layer` has swung across and toward her (roll, pitch).
     #[cfg(test)]
-    pub(crate) fn pitch(&self, layer: usize) -> Option<f64> {
-        self.earrings.iter().find(|e| e.layer == layer).map(|e| e.pendulum.pitch)
+    pub(crate) fn swing(&self, layer: usize) -> Option<(f64, f64)> {
+        self.earrings.iter().find(|e| e.layer == layer).map(|e| (e.pendulum.roll, e.pendulum.pitch))
     }
 
     /// A swinging head ornament's vertices' shares of its swing.

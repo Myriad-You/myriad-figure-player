@@ -2428,18 +2428,26 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
             assert!((positions[i][0] as f64 - expected[0]).abs() < 1e-3 && (positions[i][1] as f64 - expected[1]).abs() < 1e-3, "vertex {i}: {:?}, not {expected:?}", positions[i]);
         }
     }
-    // Without her physics it keeps where its carry puts it, unswung and untwisted however her head is turned.
+    // Without her physics it keeps where its carry puts it, untwisted however her head is turned, leant as she
+    // leans; nothing else is touched.
     let still = set(None, false, 0.6);
+    for i in 0..mesh.rest.len() {
+        let expected = if charm.contains(&i) { placed_at(&carry(None), mesh.rest[i]) } else { mesh.rest[i] };
+        assert_eq!(still[i], expected, "vertex {i}");
+    }
+    let leant = set(Some(1.25), false, 0.6);
     for i in charm.clone() {
-        let r = mesh.rest[i];
-        assert_eq!(still[i], [m[0] * r[0] + m[3] * r[1] + m[6], m[1] * r[0] + m[4] * r[1] + m[7]], "vertex {i}");
+        let (x, y) = (mesh.rest[i][0] as f64 - ax, mesh.rest[i][1] as f64 - ay);
+        let expected = [10.0 + ax + (x * c - y * s) * 1.25, 5.0 + ay + (x * s + y * c) * 1.25];
+        assert!((leant[i][0] as f64 - expected[0]).abs() < 1e-3 && (leant[i][1] as f64 - expected[1]).abs() < 1e-3, "vertex {i}: {:?}, not {expected:?}", leant[i]);
     }
     // Swung, twisted as her head turns and foreshortened as it swings toward her, over many frames: as it swings
     // from where its vertices were put, its host's turn read off them, within the precision that was off by.
     let (mut by_carry, mut by_vertices) = (crate::earwear::Earwear::new(&hanging, &mesh, None), crate::earwear::Earwear::new(&hanging, &mesh, None));
     let mut pitched = false;
     for frame in 0..40 {
-        // Her head carried across and turning toward her (its swing toward her, `z`, comes of her turn).
+        // Her head carried across and turning, both stopping short (frames 12 and 15): the stops swing it across
+        // and toward her (`z` comes of her turn).
         let mut d = Driver::default();
         d[Key::angleX] = (frame as f32 / 12.0).min(1.0) * 0.6;
         d[Key::angleY] = 0.4;
@@ -2450,7 +2458,18 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         let t = frame as f64 / 60.0;
         by_carry.apply(&mut a, &mesh.rest, &[k], &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
         by_vertices.apply(&mut b, &mesh.rest, &[], &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
-        pitched |= by_carry.pitch(1).is_some_and(|p| p.abs() > 1e-3);
+        let (roll, pitch) = by_carry.swing(1).unwrap();
+        pitched |= pitch.abs() > 1e-3;
+        // As `EarwearPhysics.apply` writes it: Rz(roll) Rx(pitch) Ry(twist), projected, hung where the carry has its pin.
+        let twist = (d[Key::angleX] as f64 * 0.4).clamp(-0.45, 0.45);
+        let km = k.m.map(f64::from);
+        let at = [km[0] * ax + km[3] * ay + km[6], km[1] * ax + km[4] * ay + km[7]];
+        let w = [roll.cos() * twist.cos() - roll.sin() * pitch.sin() * twist.sin(), roll.sin() * twist.cos() + roll.cos() * pitch.sin() * twist.sin(), -roll.sin() * pitch.cos(), roll.cos() * pitch.cos()];
+        for i in charm.clone() {
+            let (x, y) = (mesh.rest[i][0] as f64 - ax, mesh.rest[i][1] as f64 - ay);
+            let expected = [at[0] + w[0] * x + w[2] * y, at[1] + w[1] * x + w[3] * y];
+            assert!((a[i][0] as f64 - expected[0]).abs() < 1e-3 && (a[i][1] as f64 - expected[1]).abs() < 1e-3, "frame {frame} vertex {i}: {:?}, not {expected:?}", a[i]);
+        }
         for i in charm.clone() {
             assert!((a[i][0] - b[i][0]).abs() < 2e-3 && (a[i][1] - b[i][1]).abs() < 2e-3, "frame {frame} vertex {i}: {:?} {:?}", a[i], b[i]);
         }
