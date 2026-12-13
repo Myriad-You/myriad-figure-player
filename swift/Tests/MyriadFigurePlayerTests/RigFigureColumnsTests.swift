@@ -5,7 +5,7 @@ import Testing
 
 // A standing figure's limbs each a column of its own in its turn (figureColumns.ts), as figureColumns.test.ts has them,
 // and against what the TypeScript player gives on the same drawings (rust/scripts/figure-oracle.ts: `leg`, `shoe`, `arm`,
-// `cylinder`, `skirt`, `seat` in rust/fixtures/figure-oracle.json; the Rust port reads the same).
+// `sleeve`, `cylinder`, `skirt`, `seat` in rust/fixtures/figure-oracle.json; the Rust port reads the same).
 
 private typealias Columns = RigFigureColumns
 
@@ -85,6 +85,14 @@ private func near(_ a: Double, _ b: Any?, _ what: String) {
     // The trunk's cylinder (a figure's, falling away at its edge), which a leg's top goes with.
     let cylinder = try #require(oracle["cylinder"] as? [Any])
     for (k, x) in [100.0, 140, 205, 215].enumerated() { near(RigTorso.offsetX(x, profile: torso, rotation: rotation, blend: 0.9), cylinder[k], "cylinder \(x)") }
+    // A sleeve whose arm's column takes it 7 across: on the body, held to the arm drawn behind the clothing on the side
+    // turned toward the viewer, and the other side's (figureSleeveOffsetX).
+    let sleeve = try #require(oracle["sleeve"] as? [[Any]])
+    for (k, x) in [100.0, 120, 160].enumerated() {
+        for (j, behind) in [nil, 101, 199 as Double?].enumerated() {
+            near(RigTorso.figureSleeveOffsetX(x, column: 7, profile: torso, rotation: rotation, blend: 0.9, depthScale: 0.8, behindAt: behind), sleeve[k][j], "sleeve \(x) \(String(describing: behind))")
+        }
+    }
     // Two legs under a skirt, then under trousers' seat: how each leg's top hands over (legHem, pairHem).
     func rgb(_ w: Int, _ h: Int, _ colour: [UInt8], _ drawn: (Int, Int) -> Bool) -> RigContactRaster {
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
@@ -392,4 +400,56 @@ private func moved(_ x: Double, _ y: Double, _ vertex: Int, _ binding: RigSecond
     let boot = try #require(Columns.bind(rest: rest, box: bootBox, art: art, ground: stance, shoe: true))
     #expect(try #require(boot.reach)[13 * 5 + 6] == 0, "a quarter of the way down the shaft: none")
     #expect(try #require(boot.reach)[13 * 20 + 6] > 40)
+}
+
+// torsoDeformation.test.ts: "a figure's trunk turns deep while its neck stays near the axis; its sleeve lies on it over the
+// body and is the arm's column beyond".
+@Test func aFiguresTrunkTurnsDeepWhileItsNeckStaysNearTheAxisItsSleeveLiesOnItOverTheBodyAndIsTheArmsColumnBeyond() {
+    let bust = RigTorsoProfile(enabled: true, blend: 0.5, centerX: 384, radiusX: 292.6, radiusZ: 169.4, yawFollowScale: nil)
+    let figure = RigTorso.figureProfile(bust)
+    #expect(figure.radiusZ > bust.radiusZ, "deeper than the face-derived guess")
+    let turned = RigTorso.Rotation(active: true, yawSine: sin(0.5), yawCosine: cos(0.5))
+    let front = RigTorso.offsetX(figure.centerX, profile: figure, rotation: turned, blend: 1)
+    let neck = RigTorso.neckOffsetX(figure.centerX, profile: figure, rotation: turned, blend: 1)
+    #expect(neck > 0 && neck < front * 0.5, "neck \(neck) of the chest's \(front)")
+    // A bust profile carries the neck as far as its front.
+    #expect(RigTorso.neckOffsetX(bust.centerX, profile: bust, rotation: turned, blend: 1) == RigTorso.offsetX(bust.centerX, profile: bust, rotation: turned, blend: 1))
+    // What the arm's own column gives this point (RigFigureColumns), here a made-up amount.
+    let column = 7.0
+    func sleeve(_ x: Double, _ column: Double, _ rotation: RigTorso.Rotation = turned, behindAt: Double? = nil) -> Double {
+        RigTorso.figureSleeveOffsetX(x, column: column, profile: figure, rotation: rotation, blend: 1, depthScale: 1, behindAt: behindAt)
+    }
+    // Over the body the sleeve lies on the surface under it: their seam holds.
+    let over = figure.centerX - figure.radiusX * 0.5
+    #expect(sleeve(over, column) == RigTorso.offsetX(over, profile: figure, rotation: turned, blend: 1))
+    // Clear of the body it is the column, nothing of the trunk's.
+    #expect(sleeve(figure.centerX - figure.radiusX * 1.4, column) == column)
+    // And in between it lets go without a step.
+    var previous = sleeve(over, column), k = 0.5
+    while k <= 1.4 {
+        let offset = sleeve(figure.centerX - figure.radiusX * k, column)
+        #expect(abs(offset - previous) < front * 0.05, "step at \(k)")
+        previous = offset; k += 0.0005
+    }
+    // Drawn behind the body's clothing, it is held to the body only on the side turned toward the viewer (here the
+    // picture's left, the body's front drawing away from it); on the far side the front comes over it.
+    let nearArm = figure.centerX - figure.radiusX, farArm = figure.centerX + figure.radiusX
+    #expect(sleeve(over, column, behindAt: nearArm) == RigTorso.offsetX(over, profile: figure, rotation: turned, blend: 1))
+    let far = figure.centerX + figure.radiusX * 0.5
+    #expect(sleeve(far, column, behindAt: farArm) == column)
+    #expect(sleeve(far, column) != column)
+    // The whole arm by the side it is on: where its sleeve reaches across the body's middle, nothing tears.
+    for arm in [nearArm, farArm] {
+        let left = sleeve(figure.centerX - 5, column, behindAt: arm), right = sleeve(figure.centerX + 5, column, behindAt: arm)
+        #expect(abs(right - left) < 5, "\(left) \(right)")
+    }
+    // And it comes in with the turn: turning through the front, a point of the far sleeve does not snap.
+    var last = 0.0, yaw = -0.1
+    while yaw <= 0.1 {
+        let rotation = RigTorso.Rotation(active: true, yawSine: sin(yaw), yawCosine: cos(yaw))
+        let own = (far - figure.centerX) * (cos(yaw) - 1)
+        let now = sleeve(far, own, rotation, behindAt: farArm)
+        if yaw > -0.1 { #expect(abs(now - last) < figure.radiusX * 0.004, "at \(yaw): \(now - last)") }
+        last = now; yaw += 0.002
+    }
 }

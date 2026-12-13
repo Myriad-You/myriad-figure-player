@@ -300,13 +300,15 @@ public enum RigSecondaryDeformation {
             let cylinder = RigTorso.addShellShare(&p,share: keyform.cylinder.map { vertex < $0.count ? Double($0[vertex]) : 0 } ?? 0,frame: f,restY: rest.y)
             RigBodyTurnKeyforms.add(&p,keyform,vertex: vertex,amount: (f.bodyTurn ?? 0) * torsoWeight * (1 - cylinder))
         } else if i.torsoShellMode == .sleeve {
-            // A bust's sleeve is one rigid drawing hanging beside the cylinder, not a patch of its surface; a figure's
-            // hangs at the side but lies on the body it covers (secondaryDeformation.ts:481, a50933b8a).
-            // (Where it lies on the body it is as far round as the body under it, not as its arm: torsoTurn.ts:64.)
-            p.x += f.figure != nil
-                ? RigTorso.figureSleeveOffsetX(rest.x, anchorX: b.handwearAnchorX, profile: f.torsoProfile, rotation: turn.map { f.torsoShellRotation.lagged($0.trunkLag(rest.y)) } ?? rotation,
-                                               hanging: rotation, blend: f.torsoShellBlend, depthScale: frontDepth)
-                : RigTorso.offsetX(RigTorso.sleeveAnchor(b.handwearAnchorX, profile: f.torsoProfile), profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend * RigTorso.sleeveTransmission)
+            // A bust's sleeve is one rigid drawing hanging beside the cylinder, not a patch of its surface; a figure's lies
+            // on the body where it covers it and is the arm's column beyond (torsoTurn.ts:59). (Where it lies on the body it
+            // is as far round as the body under it, not as its arm.)
+            if let column, let figureColumn = i.figureColumn {
+                p.x += RigTorso.figureSleeveOffsetX(rest.x, column: column, profile: f.torsoProfile, rotation: turn.map { f.torsoShellRotation.lagged($0.trunkLag(rest.y)) } ?? rotation,
+                                                    blend: f.torsoShellBlend, depthScale: frontDepth, behindAt: figureColumn.whole ? figureColumn.middleX : nil)
+            } else {
+                p.x += RigTorso.offsetX(RigTorso.sleeveAnchor(b.handwearAnchorX, profile: f.torsoProfile), profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend * RigTorso.sleeveTransmission)
+            }
         } else if i.torsoShellMode != nil {
             p = RigTorso.project(p, profile: f.torsoProfile, rotation: rotation, blend: f.torsoShellBlend * torsoWeight, chest: b.topwear ? f.torsoChestShape : nil, skinWeight: b.topwear ? Double(i.chestWeights?[vertex] ?? 1) : 1, volumeScale: f.chestVolumeScale, depthScale: frontDepth)
         }

@@ -26,13 +26,12 @@ public enum RigTorso {
     /// sliding sideways. A look carries its torso round by a share of a bust's follow: its whole cylinder shows the turn,
     /// where a bust's shows a quarter of it.
     public static let figureBodyYaw = 0.35, figureLookShare = 0.2, figureMaxYaw = 0.45
-    /// FIGURE_TORSO_DEPTH, FIGURE_NECK_DEPTH, FIGURE_SLEEVE_HANG, FIGURE_BODY_EDGE, FIGURE_BODY_EDGE_FADE
-    /// (torsoDeformation.ts:41–46, a50933b8a): a standing figure's trunk, as a drawn turn shows it: the front of the chest
-    /// and skirt travels across while the head, the arms and the legs hold near the turn's axis. Its cylinder is this deep
-    /// for its half-width; the neck stands this share of the way out to the chest's front; a sleeve clear of the body keeps
-    /// this share of its anchor's travel; a sleeve lies over the body out to this many half-widths, letting go over the
-    /// last share of it.
-    static let figureTorsoDepth = 0.75, figureNeckDepth = 0.25, figureSleeveHang = 0.2, figureBodyEdge = 1.25, figureBodyEdgeFade = 0.3
+    /// FIGURE_TORSO_DEPTH, FIGURE_NECK_DEPTH, FIGURE_BODY_EDGE, FIGURE_BODY_EDGE_FADE (torsoDeformation.ts:41–45): a
+    /// standing figure's trunk, as a drawn turn shows it: the front of the chest and skirt travels across while the head,
+    /// the arms and the legs hold near the turn's axis. Its cylinder is this deep for its half-width; the neck stands this
+    /// share of the way out to the chest's front; a sleeve lies over the body out to this many half-widths, letting go over
+    /// the last share of it.
+    static let figureTorsoDepth = 0.75, figureNeckDepth = 0.25, figureBodyEdge = 1.25, figureBodyEdgeFade = 0.3
     public struct Rotation: Codable, Sendable {
         public let active: Bool
         public let yawCosine, yawSine: Double
@@ -119,17 +118,28 @@ public enum RigTorso {
     public static func neckOffsetX(_ x: Double, profile: RigTorsoProfile, rotation: Rotation, blend: Double) -> Double {
         offsetX(x, profile: profile, rotation: rotation, blend: blend, depthScale: profile.neckDepth ?? 1)
     }
-    /// figureSleeveOffsetX (`:204`): a standing figure's sleeve, horizontally: over the body it lies on the cylinder like
-    /// the garment under it, so their seam holds; clear of the body it hangs at the side, near the turn's axis.
-    /// `hanging`: the rotation of the part clear of the body, when its arm is behind or past the body under it in a
-    /// directed turn (figureTurn); `rotation` otherwise.
-    public static func figureSleeveOffsetX(_ restX: Double, anchorX: Double, profile: RigTorsoProfile, rotation: Rotation, hanging hangingRotation: Rotation? = nil, blend: Double, depthScale: Double = 1) -> Double {
+    /// FIGURE_SLEEVE_BEHIND (torsoDeformation.ts:241): a sleeve drawn behind the body's clothing gives up the body's surface for its
+    /// own column over this much of the turn's sine.
+    static let figureSleeveBehind = 0.12
+    /// figureSleeveOffsetX (torsoDeformation.ts:254): a standing figure's sleeve, horizontally: clear of the body it is the
+    /// arm's own column going round with its shoulder (`column`, how far that takes this point: RigFigureColumns). Over the
+    /// body it lies on the cylinder like the garment under it, so their seam holds and nothing never drawn shows at its
+    /// inner edge. But drawn behind the body's clothing (`behindAt`: the middle of such an arm, which says the side it is
+    /// on), it does so only on the side turned toward the viewer, where the body's front draws away from it: on the far side
+    /// the front comes over it, and held to that the sleeve would be squeezed to half its width instead of going behind.
+    public static func figureSleeveOffsetX(_ restX: Double, column: Double, profile: RigTorsoProfile, rotation: Rotation, blend: Double, depthScale: Double = 1, behindAt: Double? = nil) -> Double {
         let out = abs(restX - profile.centerX) / max(1, profile.radiusX)
         let clear = RigShell.clamp((out - (figureBodyEdge - figureBodyEdgeFade)) / figureBodyEdgeFade)
+        // (The whole arm by the side it is on, not each point by its own: a sleeve reaching across the middle would be torn
+        // there. And eased in with the turn, so nothing snaps as the figure turns through the front.)
+        let behind = behindAt.map { RigShell.smooth(jsSign($0 - profile.centerX) * rotation.yawSine / figureSleeveBehind) } ?? 0
+        let own = max(clear, behind)
+        if own >= 1 { return column }
         let onBody = offsetX(restX, profile: profile, rotation: rotation, blend: blend, depthScale: depthScale)
-        let hanging = offsetX(sleeveAnchor(anchorX, profile: profile), profile: profile, rotation: hangingRotation ?? rotation, blend: blend * sleeveTransmission * figureSleeveHang)
-        return onBody + (hanging - onBody) * clear
+        return onBody + (column - onBody) * own
     }
+    /// Math.sign: −1, 0 or 1 (and NaN for NaN).
+    static func jsSign(_ x: Double) -> Double { x > 0 ? 1 : x < 0 ? -1 : x }
     public static func project(_ point: SIMD2<Double>, profile: RigTorsoProfile, rotation: Rotation, blend: Double, chest: ChestShape? = nil, skinWeight: Double = 1, volumeScale: Double = 1, depthScale: Double = 1) -> SIMD2<Double> {
         SIMD2(point.x + offset(point, profile: profile, rotation: rotation, blend: blend, chest: chest, skinWeight: skinWeight, volumeScale: volumeScale, depthScale: depthScale), point.y)
     }
