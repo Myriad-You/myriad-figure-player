@@ -319,6 +319,11 @@ private func moved(_ x: Double, _ y: Double, _ vertex: Int, _ binding: RigSecond
     }
     // A skirt nearly the colour of the tights under it is still a skirt: alike, not the same pixels.
     #expect(try bound(painted(400, 80, 32)) == skirted)
+    // A hem is where the skirt stops covering nearly all of the leg (HEM_COVER): its last 20 over only some 70% of the leg's
+    // width (the leg drawn from about 322 to 384 there, the skirt to 365) is below the hem, as if the skirt stopped 20 higher.
+    let higher = try bound(painted(400, 60, 230), [leg, limb("bottomwear", "bottomwear", 2, .init(x: 260, y: 560, w: 400, h: 60))])
+    #expect(higher != skirted)
+    #expect(try bound(painted(400, 80, 230) { x, y in y < 60 || x < 105 }) == higher)
     // Thighs together under a skirt long enough to hand over under are thighs...
     let other = limb("legwear-R", "legwear", 1, .init(x: 360, y: 600, w: 120, h: 200))
     #expect(try bound(painted(400, 80, 230), [leg, other, garment], ["legwear-R": painted(120, 200, 40)]) == skirted)
