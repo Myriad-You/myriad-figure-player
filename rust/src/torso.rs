@@ -156,7 +156,7 @@ const FIGURE_BODY_EDGE_FADE: f64 = 0.3;
 /// cylinder, her neck near its axis (`figureProfile`).
 pub(crate) fn cylinder(playback: &Playback, activation: f64) -> Option<(TorsoProfile, f64)> {
     let shell = playback.shell_profile.as_ref().filter(|s| s.enabled)?;
-    let torso = shell.torso.as_ref().filter(|t| t.enabled && t.valid(playback.pixel_canvas.width as f64))?;
+    let torso = Some(&shell.torso).filter(|t| t.enabled)?;
     if playback.anchors.ground_y.is_some() {
         let figure = TorsoProfile { radius_z: torso.radius_x * FIGURE_TORSO_DEPTH, neck_depth: Some(FIGURE_NECK_DEPTH), ..torso.clone() };
         return Some((figure, activation));

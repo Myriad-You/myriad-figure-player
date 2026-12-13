@@ -410,16 +410,35 @@ fn her_torso_follows_a_share_of_her_head_across_its_cylinder() {
         Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).map(|p| p.shell_profile.unwrap().torso)
     };
     let given = shell(Some(json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 1})));
-    assert_eq!(given.unwrap().unwrap().yaw_follow_scale, Some(1.0));
-    assert_eq!(shell(Some(json!({"enabled": false, "blend": 0, "centerX": 0, "radiusX": 1, "radiusZ": 1}))).unwrap().unwrap().yaw_follow_scale, None);
+    assert_eq!(given.unwrap().yaw_follow_scale, Some(1.0));
+    // At its bounds (the canvas 300 wide, 400 high), and with keys it does not know: read.
+    for read in [
+        json!({"enabled": false, "blend": 0, "centerX": 0, "radiusX": 1, "radiusZ": 1}),
+        json!({"enabled": true, "blend": 1, "centerX": 300, "radiusX": 300, "radiusZ": 300, "yawFollowScale": 0}),
+        json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 1, "note": "x"}),
+    ] {
+        assert!(shell(Some(read.clone())).is_ok(), "{read}");
+    }
+    assert_eq!(shell(Some(json!({"enabled": false, "blend": 0, "centerX": 0, "radiusX": 1, "radiusZ": 1}))).unwrap().yaw_follow_scale, None);
     for refused in [
         json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": null}),
         json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 1.5}),
         json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": "1"}),
+        json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": -0.1}),
         json!({"enabled": true, "blend": 2, "centerX": 150, "radiusX": 100, "radiusZ": 60}),
-        json!({"enabled": true, "blend": 0.5, "centerX": 400, "radiusX": 100, "radiusZ": 60}),
+        json!({"enabled": true, "blend": -0.1, "centerX": 150, "radiusX": 100, "radiusZ": 60}),
+        // (Its bounds the canvas's width, 300, not its height, 400.)
+        json!({"enabled": true, "blend": 0.5, "centerX": 350, "radiusX": 100, "radiusZ": 60}),
+        json!({"enabled": true, "blend": 0.5, "centerX": -1, "radiusX": 100, "radiusZ": 60}),
         json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 0.5, "radiusZ": 60}),
-        json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 301}),
+        json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 350, "radiusZ": 60}),
+        json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 0.5}),
+        json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 350}),
+        json!({"enabled": true, "blend": 0.5, "radiusX": 100, "radiusZ": 60}),
+        json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusZ": 60}),
+        json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100}),
+        json!(1),
+        json!("torso"),
         json!({"enabled": 1, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60}),
         json!({"blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60}),
         json!({"enabled": true, "centerX": 150, "radiusX": 100, "radiusZ": 60}),
@@ -440,7 +459,7 @@ fn a_neck_depth_her_package_gives_is_read_and_one_out_of_range_or_null_refuses_i
             s["torso"]["neckDepth"] = neck;
         }
         Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s})))
-            .map(|p| p.shell_profile.unwrap().torso.unwrap().neck_depth)
+            .map(|p| p.shell_profile.unwrap().torso.neck_depth)
     };
     assert_eq!(read(None), Ok(None));
     for at in [0.0, 0.35, 1.0] {
@@ -453,7 +472,8 @@ fn a_neck_depth_her_package_gives_is_read_and_one_out_of_range_or_null_refuses_i
     let mut s = shell();
     s["torso"] = json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 0.5, "neckDepth": 0.5});
     let read = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).unwrap();
-    assert_eq!(read.shell_profile.unwrap().torso.map(|t| (t.yaw_follow_scale, t.neck_depth)), Some((Some(0.5), Some(0.5))));
+    let torso = read.shell_profile.unwrap().torso;
+    assert_eq!((torso.yaw_follow_scale, torso.neck_depth), (Some(0.5), Some(0.5)));
     // Nor does her cylinder take one out of range (`RigTorsoProfile.validate`).
     let torso = |neck: f64| crate::package::TorsoProfile { enabled: true, blend: 0.5, center_x: 150.0, radius_x: 100.0, radius_z: 60.0, yaw_follow_scale: None, neck_depth: Some(neck) };
     assert!(torso(1.0).valid(300.0) && torso(0.0).valid(300.0));

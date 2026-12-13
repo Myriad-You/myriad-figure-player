@@ -1484,6 +1484,7 @@ mod tests {
             "hair": {"centerX": 150.0, "centerY": 120.0, "radiusX": 125.0, "radiusY": 135.0, "radiusZ": 95.0, "frontGap": 0.18, "frontBulge": 1.0, "backDepth": 0.35, "crownRound": 0.22,
                      "hairlinePin": {"enabled": false, "mode": "rectangle", "centerX": 0.0, "centerY": -0.45, "halfWidth": 1.1, "halfHeight": 0.32, "feather": 0.06}},
             "faceProfile": {"enabled": true, "startY": 60.0, "endY": 200.0, "points": [{"v": 0.1, "z": 0.1}]},
+            "torso": {"enabled": false, "blend": 0, "centerX": 150, "radiusX": 100, "radiusZ": 60},
             "poseCorrections": [{
                 "surface": "head",
                 "at": {"angleX": 1.0},

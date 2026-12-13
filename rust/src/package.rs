@@ -734,9 +734,8 @@ pub struct ShellProfile {
     pub hair: HairShell,
     pub face_profile: FaceProfile,
     /// The cylinder her torso turns on. types.ts (`isAnime25DShellProfile`) wants it, each field in range: a
-    /// shell without it, or with one that does not read, is no package (`ShellProfile::check`).
-    #[serde(default)]
-    pub torso: Option<TorsoProfile>,
+    /// shell without it, or with one that does not read, is no package (its range, `ShellProfile::check`).
+    pub torso: TorsoProfile,
     /// What a pose puts right of her head's shell, as the Mac's workbench authors it
     /// (`RigPoseCorrection`).
     #[serde(default)]
@@ -908,9 +907,9 @@ impl ShellProfile {
             && within(p.half_width, 0.01, 2.0)
             && within(p.half_height, 0.01, 2.0)
             && within(p.feather, 0.0, 0.5)
-            // (types.ts: her torso given, each of its numbers in range, its neck no further out than the front nor
-            // behind the axis.)
-            && self.torso.as_ref().is_some_and(|t| t.valid(width))
+            // (types.ts: each of her torso's numbers in range, its neck no further out than the front nor behind the
+            // axis.)
+            && self.torso.valid(width)
     }
 }
 

@@ -65,7 +65,7 @@ impl Posture {
         let face = a.face.height() as f64;
         let (neck, pivot) = (a.neck_bottom as f64, a.body_pivot.y as f64);
         let span = (pivot - neck).max(1.0);
-        let torso = playback.shell_profile.as_ref().and_then(|s| s.torso.as_ref());
+        let torso = playback.shell_profile.as_ref().map(|s| &s.torso);
         let amount = (current[Key::bodyLift] as f64 + self.lift.value * (1.0 - lift_share)).clamp(-1.0, 1.0) * (face * 0.05).min(span * 0.035);
         // A bust's posture is its shader's 2D correction; a standing figure leans in depth on its
         // bones (`figurePitch`).
