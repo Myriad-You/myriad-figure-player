@@ -11,6 +11,7 @@ import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
 import { ARM3D_INK, arm3DCutSides, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
+import { deformLayers } from './layerFrameDeformation'
 
 // A left arm hanging from (420, 620), raised with its hand up beside the head; in a layer at (100, 50).
 const hand: Array<[number, number]> = [[200, 420]]
@@ -361,9 +362,38 @@ test('what the arm follows is where the figure draws it: a rigid layer through i
   assert.deepEqual(arm3DFollowedAt({ layer: coupled, i: 1 }), [deformed[2], deformed[3]])
   assert.deepEqual(arm3DFollowedMoved({ layer: coupled, i: 1 }), [0.5, 1])
   assert.equal(arm3DCutSide([{ layer: coupled, i: 0 }, { layer: coupled, i: 1 }], 1), 600.5)
+  // In single precision step by step, as the layer is drawn (here where that comes out otherwise than rounding once).
+  const breath = new Float32Array([Math.cos(0.004), Math.sin(0.004), 0, -Math.sin(0.004), Math.cos(0.004), 0, 1.25, -0.75, 1])
+  const fine = { rest: new Float32Array([250, 550]), deformed: new Float32Array([250.1, 550.43]), layerTransform: breath }
+  const once = arm3DLayerDrawn(fine.deformed, breath)
+  assert.deepEqual(arm3DFollowedAt({ layer: fine, i: 0 }), [once[0], once[1]])
+  assert.notEqual(once[1], Math.fround(breath[1] * fine.deformed[0] + breath[4] * fine.deformed[1] + breath[7]))
   // No side cut: none.
   assert.equal(arm3DCutSide([], 1), Infinity)
   assert.equal(arm3DCutSide([], -1), -Infinity)
+})
+
+test('a rigid layer hidden this frame is carried all the same, so what follows it reads where it would be drawn now', () => {
+  // Two rigid gesture layers alike, one shown and one hidden (as the gesture not in hand), under her head turned and
+  // rolled, breathing: both carried alike, not the hidden one left where it was last drawn.
+  const layer = (frameOpacity: number) => ({
+    source: { name: 'arm-variant-wave-right', group: 'body', x: 500, y: 300, w: 100, h: 600, depth: 1 },
+    frameOpacity, shaderGlobalTransform: true, attachment: null, vertexBuffer: null, deformationPlan: { cacheable: false },
+    secondaryDeformation: {}, rest: new Float32Array(2), deformed: new Float32Array(2),
+    layerTransform: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
+  })
+  const shown = layer(1)
+  const hidden = layer(0)
+  const context = {
+    anchors: { neckPivot: { x: 300, y: 250 }, bodyPivot: { x: 300, y: 900 }, faceScale: 1, face: { cy: 150 } },
+    current: { headYaw: 0.8, headPitch: 0.3 },
+    secondaryDeformationFrame: { headRollAngle: 0.1, headRotationCosine: Math.cos(0.1), headRotationSine: Math.sin(0.1), bodyBendHeight: 0, bodyBreathOffset: 2, headBreathOffset: 1, specialHeadOffset: 0, torsoNeckOffsetX: 0 },
+    headJellyElement: null, headStretch: 0, jellyShift: { x: 0, y: 0 },
+  }
+  type Args = Parameters<typeof deformLayers>
+  deformLayers([shown, hidden] as unknown as Args[0], context as unknown as Args[1], 0, () => undefined, undefined)
+  assert.notDeepEqual(Array.from(shown.layerTransform), [1, 0, 0, 0, 1, 0, 0, 0, 1])
+  assert.deepEqual(Array.from(hidden.layerTransform), Array.from(shown.layerTransform))
 })
 
 test('ring fill gives each unwritten texel the nearest written one round its row, and empty rows the nearest row', () => {

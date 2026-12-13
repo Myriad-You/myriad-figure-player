@@ -111,8 +111,14 @@ function trialPixel(view: { width: number }): number {
  * rigid layer's: her breath, its share of her head's turn), as `heldMesh` takes the gesture's drawing.
  */
 export function arm3DFollowedAt(f: Followed): [number, number] {
-  const d = arm3DLayerDrawn([f.layer.deformed[f.i * 2], f.layer.deformed[f.i * 2 + 1]], f.layer.layerTransform)
-  return [d[0], d[1]]
+  const m = f.layer.layerTransform
+  const x = f.layer.deformed[f.i * 2]
+  const y = f.layer.deformed[f.i * 2 + 1]
+  // (As `arm3DLayerDrawn`, one vertex.)
+  return [
+    Math.fround(Math.fround(Math.fround(m[0] * x) + Math.fround(m[3] * y)) + m[6]),
+    Math.fround(Math.fround(Math.fround(m[1] * x) + Math.fround(m[4] * y)) + m[7]),
+  ]
 }
 
 /** How far a followed vertex has gone from where it rests, to where it is drawn this frame. */
