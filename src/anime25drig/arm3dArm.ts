@@ -127,7 +127,9 @@ export function arm3DFollowedAt(f: Followed): [number, number] {
  */
 export function arm3DFollowAlways(layers: readonly Anime25DGpuLayer[], followed: ReadonlyArray<Followed | null>): void {
   const read = new Set(followed.map((f) => f?.layer))
-  for (const layer of layers) if (read.has(layer)) layer.followedByArm = true
+  for (const layer of layers) {
+    if (read.has(layer)) layer.followedByArm = true
+  }
 }
 
 /** How far a followed vertex has gone from where it rests, to where it is drawn this frame. */
