@@ -121,6 +121,15 @@ export function arm3DFollowedAt(f: Followed): [number, number] {
   ]
 }
 
+/**
+ * Marks the layers whose vertices `followed` reads to be worked out every frame, shown or not (`followedByArm`,
+ * `deformLayers`), so that one hidden (a bust's drawn arm while a gesture's is up) is followed where it would be drawn now.
+ */
+export function arm3DFollowAlways(layers: readonly Anime25DGpuLayer[], followed: ReadonlyArray<Followed | null>): void {
+  const read = new Set(followed.map((f) => f?.layer))
+  for (const layer of layers) if (read.has(layer)) layer.followedByArm = true
+}
+
 /** How far a followed vertex has gone from where it rests, to where it is drawn this frame. */
 export function arm3DFollowedMoved(f: Followed): [number, number] {
   const [x, y] = arm3DFollowedAt(f)
@@ -666,8 +675,7 @@ export class Arm3DSide {
     this.sides = [sides[0].map(([l, i]) => ({ layer: layers[l], i })), sides[1].map(([l, i]) => ({ layer: layers[l], i }))]
     // What it follows is worked out every frame, shown or not (`deformLayers`): a bust's drawn arm, hidden while a
     // gesture's is up, is still the picture's foot there, where it would be drawn now.
-    const followed = new Set([this.shoulder, ...this.foot, ...this.sides[0], ...this.sides[1]].map((f) => f?.layer))
-    for (const layer of layers) if (followed.has(layer)) layer.followedByArm = true
+    arm3DFollowAlways(layers, [this.shoulder, ...this.foot, ...this.sides[0], ...this.sides[1]])
     // One of one look hangs in a gesture's hand from the first frame: the one that hangs most like a hand at rest.
     const hangs = this.oneLook ? ['chest', 'chin', 'wave', 'point'].map((name) => this.gestures.find((g) => g.gesture === name)).find((g) => g) : undefined
     this.hangs = hangs ?? null
