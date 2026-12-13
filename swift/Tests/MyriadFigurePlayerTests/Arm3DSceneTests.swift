@@ -543,3 +543,129 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     }
     #expect(rested && frame.arms.count == 1)
 }
+
+/// Her modelled arm, drawn into its own target (upside down there, its rows up from the bottom as GL's go) and laid on her
+/// frame (rows down from the top), lies on her frame where it is posed, its hand where its hand is: turned over the same
+/// way going into its target as coming out of it (not drawn one way and read back the other), and not lost (its rows left
+/// unset, flat). Her canvas is fitted into a frame of another shape, so it lies at a scale and off the frame's corner, and
+/// her left arm is posed both waving over her head and hanging, low on the canvas (far from its middle, where turned over
+/// it would lie high). Judged by what drawing the arm changes of her frame.
+@Test @MainActor func herModelledArmTurnedOverIntoItsOwnTargetAndBackLiesOnHerFrameWhereItIsPosed() throws {
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    var scene = try armedScene().scene
+    let renderer = try RigSceneRenderer(bindings: scene.bindings, device: device)
+    // A fifth of her canvas across, in a frame 40 rows taller: fitted at a fifth, 20 rows down.
+    let (width, height) = (180, 300)
+    let viewport = RigSceneRenderer.fit(width: width, height: height, canvasWidth: 900, canvasHeight: 1300)
+    let (x0, y0, scale) = (viewport.originX, viewport.originY, viewport.width / 900)
+    #expect(abs(y0 - 20) < 1e-6 && abs(scale - 0.2) < 1e-9, "\(viewport)")
+    func drawn(_ f: RigSceneMotion.Frame) throws -> [UInt8] {
+        let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
+        let target = try #require(device.makeTexture(descriptor: description))
+        let commands = try renderer.makeCommandBuffer()
+        try renderer.encode(f, to: target, commandBuffer: commands)
+        commands.commit(); commands.waitUntilCompleted()
+        #expect(commands.status == .completed)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        target.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return pixels
+    }
+    // Where two frames differ (by more than an edge's faint rounding), by pixel centre on her canvas.
+    func apart(_ a: [UInt8], _ b: [UInt8]) -> [SIMD2<Double>] {
+        (0..<width * height).filter { i in (0..<4).contains { abs(Int(a[i * 4 + $0]) - Int(b[i * 4 + $0])) > 8 } }
+            .map { SIMD2((Double($0 % width) + 0.5 - x0) / scale, (Double($0 / width) + 0.5 - y0) / scale) }
+    }
+    var hanging = RigDriver.workbench
+    hanging.breathing = false
+    var waving = hanging
+    waving.handWaveL = 1
+    var seen = 0
+    for (what, driver) in [("waving", waving), ("hanging", hanging)] {
+        scene = try armedScene().scene
+        var frame = try present(&scene, driver, 1)
+        for i in 2...90 { frame = try present(&scene, driver, i) }
+        guard let arm = frame.arms.first?.frame.pose else { continue }
+        seen += 1
+        var without = frame
+        without.arms = []
+        let changed = apart(try drawn(frame), try drawn(without))
+        func d(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { hypot(a.x - b.x, a.y - b.y) }
+        let reach = (d(arm.s, arm.e) + d(arm.e, arm.w)) / 2
+        // The box round points as posed, out by `pad`, and its area in the frame's pixels.
+        func boxed(_ points: [SIMD3<Double>], _ pad: Double) -> (inside: (SIMD2<Double>) -> Bool, area: Double) {
+            let bx0 = points.map(\.x).min()! - pad, bx1 = points.map(\.x).max()! + pad
+            let by0 = points.map(\.y).min()! - pad, by1 = points.map(\.y).max()! + pad
+            let area = max(0, min(bx1, 900) - max(bx0, 0)) * max(0, min(by1, 1300) - max(by0, 0)) * scale * scale
+            return ({ $0.x >= bx0 && $0.x <= bx1 && $0.y >= by0 && $0.y <= by1 }, area)
+        }
+        let all = boxed([arm.s, arm.e, arm.w] + arm.hand, reach * 0.4), hand = boxed(arm.hand, 0)
+        let inside = changed.filter(all.inside).count, onHand = changed.filter(hand.inside).count
+        #expect(hand.area > 40, "\(what): her hand on the frame, \(hand.area) px")
+        #expect(Double(changed.count) > all.area * 0.05, "\(what): \(changed.count) pixels of her frame changed by it (box \(all.area))")
+        #expect(Double(inside) >= Double(changed.count) * 0.95, "\(what): \(inside) of \(changed.count) changed where it is posed")
+        #expect(Double(onHand) >= hand.area * 0.15, "\(what): \(onHand) of the \(hand.area) pixels round its hand changed")
+    }
+    #expect(seen == 2)
+}
+
+/// The hand's box on the arm's target is `drawGap`'s, its rows counted up from the bottom as GL's framebuffer counts them
+/// (`arm3dGap.ts`), to the pixel: one high on the canvas lies high in the target's rows, clamped to it.
+@Test @MainActor func theHandsBoxOnTheArmsTargetCountsItsRowsUpFromTheBottomAsGLDoes() {
+    // `box` in `drawArm3DGap`, as written there.
+    func web(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, _ pad: Double, _ toBuffer: Double, _ w: Double, _ h: Double) -> MTLScissorRect? {
+        let bx0 = max(0, ((x0 - pad) * toBuffer).rounded(.down)), bx1 = min(w, ((x1 + pad) * toBuffer).rounded(.up))
+        let by0 = max(0, (h - (y1 + pad) * toBuffer).rounded(.down)), by1 = min(h, (h - (y0 - pad) * toBuffer).rounded(.up))
+        return bx1 > bx0 && by1 > by0 ? MTLScissorRect(x: Int(bx0), y: Int(by0), width: Int(bx1 - bx0), height: Int(by1 - by0)) : nil
+    }
+    func same(_ a: MTLScissorRect?, _ b: MTLScissorRect?) -> Bool {
+        a.map { [$0.x, $0.y, $0.width, $0.height] } == b.map { [$0.x, $0.y, $0.width, $0.height] }
+    }
+    var seen = 0
+    for (x0, y0, x1, y1) in [(120.3, 40.7, 260.2, 180.9), (10.0, 700.25, 90.5, 905.0), (-30.0, -12.0, 40.0, 30.0), (600.0, 850.0, 720.0, 990.0), (300.0, 2000.0, 320.0, 2100.0)] {
+        for pad in [0.0, 7.5, 31.25] {
+            for toBuffer in [1.0, 1.093, 0.5] {
+                let got = Arm3D.View.handBox(x0: x0, y0: y0, x1: x1, y1: y1, pad: pad, toBuffer: toBuffer, width: 686, height: 915)
+                #expect(same(got, web(x0, y0, x1, y1, pad, toBuffer, 686, 915)), "\(x0) \(y0) \(x1) \(y1) out by \(pad), × \(toBuffer)")
+                if got != nil { seen += 1 }
+            }
+        }
+    }
+    #expect(seen > 30, "\(seen) boxes on the target")
+    // High on the canvas, high in the rows: its last row the target's top.
+    #expect(same(Arm3D.View.handBox(x0: 100, y0: 0, x1: 200, y1: 50, pad: 0, toBuffer: 1, width: 686, height: 915), MTLScissorRect(x: 100, y: 865, width: 100, height: 50)))
+}
+
+/// Drawn into the arm's own target its rows go up from the bottom (`targetRows`, as GL's do), into her frame down from the
+/// top; a triangle faces the same way into either, so the faces each pass culls (the outline's back faces pushed out) and
+/// the sleeve's `front_facing` are the web's.
+@Test @MainActor func aFaceDrawnUpsideDownIntoTheArmsTargetFacesAsItDoesOnHerFrame() {
+    #expect(Arm3D.View.targetRows == -1 && Arm3D.View.frameRows == 1)
+    // Front facing as the pipeline has it: wound counter-clockwise in clip space (y up) when front faces wind so.
+    func faces(_ tri: [SIMD2<Double>], _ rows: Double, _ into: Arm3D.View.Into) -> Bool {
+        let clip = tri.map { SIMD2($0.x / 400 * 2 - 1, (1 - $0.y / 300 * 2) * rows) }
+        let area = (clip[1].x - clip[0].x) * (clip[2].y - clip[0].y) - (clip[2].x - clip[0].x) * (clip[1].y - clip[0].y)
+        return (area > 0) == (Arm3D.View.frontFace(into) == .counterClockwise)
+    }
+    for tri in [[SIMD2(10.0, 10.0), SIMD2(10, 200), SIMD2(300, 10)], [SIMD2(10.0, 10.0), SIMD2(300, 10), SIMD2(10, 200)]] {
+        let onFrame = faces(tri, Arm3D.View.frameRows, .frame)
+        #expect(faces(tri, Arm3D.View.targetRows, .msaa) == onFrame, "\(tri) into the four-sample target")
+        #expect(faces(tri, Arm3D.View.targetRows, .plain) == onFrame, "\(tri) into a one-sample one")
+    }
+    // (Her frame's own: wound counter-clockwise on the canvas as seen, rows down, it faces front.)
+    #expect(faces([SIMD2(10, 10), SIMD2(10, 200), SIMD2(300, 10)], Arm3D.View.frameRows, .frame))
+}
+
+/// The arm's shaders are taken by the device, and none reads a picture at a level worked out from derivatives taken apart
+/// (`gradient2d`): what GL's `texture` reads, the GPU's own level, as the web's is.
+@Test func theArmsShadersAreTakenAndNoneReadsAPictureAtALevelFromDerivativesTakenApart() throws {
+    #expect(!Arm3D.Shaders.source.contains("gradient2d") && !Arm3D.Shaders.source.contains("dfdx") && !Arm3D.Shaders.source.contains("dfdy"))
+    guard let device = MTLCreateSystemDefaultDevice() else {
+        #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
+        return
+    }
+    _ = try device.makeLibrary(source: Arm3D.Shaders.source, options: nil)
+}
