@@ -399,12 +399,17 @@ test('what a modelled arm follows is worked out every frame, hidden or not, as a
   assert.equal(work.shaderOnlyLayers, 2)
   deformLayers([shaderOnly(unfollowed)] as unknown as Args[0], context, 0, () => undefined, work as Args[4])
   assert.equal(work.shaderOnlyLayers, 2)
+  // Laid on what it rests on (`surfaceContact`), hidden or not: the followed one takes where that has it, the other not.
+  type Settle = Parameters<typeof settleDependentLayers>
+  const laid = (l: typeof arm) => ({ ...l, deformed: new Float32Array([10, 100]), surfaceContact: { samples: [null], weights: new Float32Array(1), point: { x: 0, y: 0 }, unconstrained: new Float32Array([10, 98]) } })
+  const [laidArm, laidOther] = [laid(arm), laid(unfollowed)]
+  settleDependentLayers([laidArm, laidOther] as unknown as Settle[0], {} as Settle[1], 0, {} as Settle[3])
+  assert.deepEqual([laidArm.deformed[1], laidOther.deformed[1]], [98, 100])
   // Its foot cut by the picture's bottom along her top's (`cropBoundary`), hidden or not: her top lifted 3 there, the
   // followed arm's foot goes with it, the other's stays.
   const lifted = { deformed: new Float32Array([0, 97, 100, 97]) }
   const cropped = (l: typeof arm) => Object.assign(l, { cropBoundary: { host: lifted, edge: [0, 2], weights: new Float32Array([1]), ownEdge: [0], columns: new Uint16Array([0]), deltas: new Float32Array(1) } })
   arm.deformed[1] = unfollowed.deformed[1] = 100
-  type Settle = Parameters<typeof settleDependentLayers>
   settleDependentLayers([cropped(arm), cropped(unfollowed)] as unknown as Settle[0], {} as Settle[1], 0, {} as Settle[3])
   assert.deepEqual([arm.deformed[1], unfollowed.deformed[1]], [97, 100])
 })
