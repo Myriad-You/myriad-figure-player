@@ -158,8 +158,26 @@ public enum RigTorso {
                 silhouette = side * p.radiusX * chest.field.silhouetteRatio * chest.scale * paired * fade * max(0, sideDirection) * edge
             }
         }
+        return (turnedX(x, z: z, profile: p, rotation: r) + silhouette) * blend
+    }
+    /// turnedX (torsoDeformation.ts:388): how far across a point `x` from the turn's axis and `z` out toward the viewer
+    /// shows once turned.
+    static func turnedX(_ x: Double, z: Double, profile p: RigTorsoProfile, rotation r: Rotation) -> Double {
         let rotatedX = x * r.yawCosine + z * r.yawSine, rotatedZ = -x * r.yawSine + z * r.yawCosine
         let focal = max(1, p.radiusZ * 6), rotatedScale = focal / max(1, focal - rotatedZ * 0.5), restScale = focal / max(1, focal - z * 0.5)
-        return (rotatedX * rotatedScale - x * restScale + silhouette) * blend
+        return rotatedX * rotatedScale - x * restScale
+    }
+    /// anime25DTurnedScale (`:398`): how much larger (or smaller) what is `x` from the turn's axis shows once turned, for
+    /// being nearer (or further).
+    public static func turnedScale(_ x: Double, profile p: RigTorsoProfile, rotation r: Rotation) -> Double {
+        guard p.enabled, r.active else { return 1 }
+        let focal = max(1, p.radiusZ * 6)
+        return focal / max(1, focal + x * r.yawSine * 0.5)
+    }
+    /// anime25DTurnedOffsetX (`:408`): the same for what is not on the torso's cylinder but turns about its axis with it
+    /// (a limb's column, RigFigureColumns): `x` from the axis, standing `z` out toward the viewer.
+    public static func turnedOffsetX(_ x: Double, z: Double, profile p: RigTorsoProfile, rotation r: Rotation, blend: Double) -> Double {
+        guard p.enabled, blend > 0, r.active else { return 0 }
+        return turnedX(x, z: z, profile: p, rotation: r) * blend
     }
 }
