@@ -22,12 +22,15 @@ const BODY: [(&str, &[&str], Option<&str>); 14] = [
     ("footwear@r", &["footwear"], Some("R")),
 ];
 
-const PIECE_CLASSES: [&str; 8] = ["headwear", "earwear", "neckwear", "topwear", "bottomwear", "legwear", "footwear", "objects"];
+/// The classes a piece id may be of (docs/format.md §5.14.1): what is worn or held, and skin taken
+/// out of a garment.
+const PIECE_CLASSES: [&str; 11] =
+    ["headwear", "eyewear", "earwear", "neckwear", "topwear", "bottomwear", "handwear", "legwear", "footwear", "objects", "skin"];
 
 /// `isPieceId`: a piece id (`class:slug`, docs/edit-record.md §2) or a coarse class.
 pub fn is_piece_id(value: &str) -> bool {
     let Some((kind, slug)) = value.split_once(':') else { return PIECE_CLASSES.contains(&value) };
-    if !PIECE_CLASSES.contains(&kind) && kind != "handwear" {
+    if !PIECE_CLASSES.contains(&kind) {
         return false;
     }
     let slug = slug.strip_suffix("@l").or_else(|| slug.strip_suffix("@r")).unwrap_or(slug);
@@ -118,6 +121,30 @@ mod tests {
             for (h, held) in hosts.iter().zip(want["holds"].as_array().unwrap()) {
                 assert_eq!(got.holds(h["name"].as_str().unwrap(), h["role"].as_str().unwrap(), h["side"].as_str()), held.as_bool().unwrap(), "{case} {h}");
             }
+        }
+    }
+
+    /// `layerMount.test.ts` "a piece of every class of version 9 may be mounted on": glasses and a
+    /// glove are in the reference's cases above; skin is not, so it is spelt out here, alone and
+    /// with a slug.
+    #[test]
+    fn skin_taken_out_of_a_garment_is_a_piece_too() {
+        let of = |mount: &str| super::of(&serde_json::from_value(json!({ "name": "piece", "role": "objects", "x": 0, "y": 0, "w": 1, "h": 1, "atlas": { "x": 0, "y": 0, "w": 0, "h": 0 }, "mount": mount })).unwrap());
+        for mount in ["eyewear:glasses", "eyewear", "skin", "skin:neckline", "handwear", "handwear:glove@l"] {
+            assert!(super::is_piece_id(mount), "{mount}");
+            let got = of(mount).unwrap_or_else(|| panic!("{mount}"));
+            assert_eq!((got.name.as_str(), got.roles), (mount, None), "{mount}");
+        }
+        let skin = of("skin").unwrap();
+        assert!(skin.holds("skin", "topwear", None) && skin.holds("neck-patch", "skin", None));
+        assert!(!skin.holds("skin:neckline", "topwear", None));
+        let neckline = of("skin:neckline").unwrap();
+        assert!(neckline.holds("skin:neckline", "skin", None) && neckline.holds("skin:neckline.edge", "skin", None));
+        assert!(!neckline.holds("skin", "skin", None) && !neckline.holds("skin:necklines", "skin", None));
+        assert!(of("eyewear:glasses").unwrap().holds("eyewear:glasses.lens", "eyewear", None));
+        for mount in ["hair:lock", "skin:neck-2", "Eyewear:glasses", "Skin", "skins", "skin:"] {
+            assert!(!super::is_piece_id(mount), "{mount}");
+            assert!(of(mount).is_none(), "{mount}");
         }
     }
 }
