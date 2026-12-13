@@ -22,6 +22,25 @@ public struct RigAttachmentBindings: Sendable {
         public fileprivate(set) var hangBend: [Float]? = nil
         /// Its vertices bent from rest by its swing (bindHangBend sets layer.deformed to rest).
         fileprivate var bent: [SIMD2<Float>]? = nil
+        /// A piece drawn on a standing figure's lower leg or shoe that lets go of its anchor there and stands with that
+        /// limb point by point (standOnLimb): what it takes of the limb, and the limb it is drawn with (`rides`).
+        public fileprivate(set) var limb: RigSecondaryDeformation.Binding.Limb? = nil
+        public fileprivate(set) var rides: String? = nil
+        /// One standing that keeps its anchor (it swings from it, or no limb's column is under it) rides it whole: its
+        /// vertices stay as drawn, its own bones no longer carrying it (standOnLimb's `localDynamic = false`).
+        public fileprivate(set) var hangsWhole = false
+    }
+    /// A standing figure's limbs as what is drawn on one reads them (bindLimbColumn): the package's layers, each scene
+    /// layer as a limb by its id, and their pixels.
+    public struct Limbs: Sendable {
+        public let layers: [RigFigureColumns.Limb], sources: [Int:RigFigureColumns.Limb], images: [Int:RigContactRaster]
+        public init(layers: [RigFigureColumns.Limb], sources: [Int:RigFigureColumns.Limb], images: [Int:RigContactRaster]) { self.layers = layers; self.sources = sources; self.images = images }
+        /// The column of the limb `host` under the points `rest` (its pixels for the limb's own, as bindLimbColumn reads
+        /// the host's); nil where it is no limb.
+        func column(rest: [SIMD2<Float>], host: Int, leg: RigBodyTurnKeyforms.StandingLeg?) -> RigFigureColumns.Binding? {
+            guard let limb = sources[host] else { return nil }
+            return RigFigureColumns.bindLimb(rest: rest,source: limb,layers: layers,art: { $0.map { $0.id.flatMap { images[$0] } } ?? images[host] },ground: leg)
+        }
     }
     /// The pendulums' clock and pose this frame (settleDependentLayers's `time`, `current`).
     public struct Swing: Sendable {
@@ -42,7 +61,7 @@ public struct RigAttachmentBindings: Sendable {
     /// `splitTop`: the ids of a split figure's top pieces (RigPieces.splitTop), which deform as one surface (docs/format.md
     /// §5.14.5): to what rides it they are one host, the first piece (`readPixels` giving it as the surface's pixels), and
     /// a mount naming any of them holds it; the pieces themselves ride nothing, as the one top layer rode nothing.
-    public init(hosts: [RigLayerAttachment.Host], rest: [Int:[SIMD2<Float>]], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: @escaping RigLayerAttachment.ReadPixels, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: Hanging? = nil, splitTop: [Int]? = nil) throws {
+    public init(hosts: [RigLayerAttachment.Host], rest: [Int:[SIMD2<Float>]], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, readPixels: @escaping RigLayerAttachment.ReadPixels, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: Hanging? = nil, splitTop: [Int]? = nil, limbs: Limbs? = nil) throws {
         guard Set(hosts.map { $0.source.id }).count == hosts.count else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneLayerDuplicate", defaultValue: "场景图层身份重复")) }
         var entries = [Entry](), dependents = [Int:[Int]]()
         let sources = Dictionary(uniqueKeysWithValues: hosts.map { ($0.source.id,$0.source) })
@@ -52,13 +71,8 @@ public struct RigAttachmentBindings: Sendable {
         for host in hosts {
             guard let rest = rest[host.source.id], !rest.isEmpty else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneLayerMissingMesh", defaultValue: "场景图层缺少原始网格")) }
             let worn = split.contains(host.source.id)
-            var bridge = worn ? nil : try RigNeckwearBridge.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,rest: rest,readPixels: readPixels)
-            var attachment = worn ? nil : try RigLayerAttachment.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: readPixels,aliases: aliases)
-            // Its host's body key is taken at the anchor and a pixel across (aa341cc52), a standing leg's from its sole
-            // (layerGpuAssembly.ts:491, 512c58b37).
-            let carrier = attachment.flatMap { sources[$0.hostID] }
-            attachment?.carryBodyTurn(bodyTurnKeyforms,host: carrier,leg: standingLeg)
-            bridge?.carryBodyTurn(bodyTurnKeyforms,hosts: sources,leg: standingLeg)
+            let bridge = worn ? nil : try RigNeckwearBridge.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,rest: rest,readPixels: readPixels)
+            let attachment = worn ? nil : try RigLayerAttachment.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: readPixels,aliases: aliases)
             var entry = Entry(source: host.source,attachment: attachment,bridge: bridge,rest: rest)
             if host.source.role == "earwear", let attachment, let face = hanging?.face { entry.earSide = RigEarwearPhysics.earSide(attachment.x,face: face) }
             if let hanging, bridge == nil, let attachment {
@@ -72,6 +86,14 @@ public struct RigAttachmentBindings: Sendable {
                 entry.turn = RigTurnKeyforms.bindAttachment(turnKeyforms,part: .init(host.source),rest: rest,host: sources[carry.hostID].map { .init($0) },anchor: .init(carry.x,carry.y))
                 if bridge == nil, entry.turn != nil { entry.keyed = rest }
             }
+            Self.standOnLimb(&entry,own: host.binding.input,sources: sources,limbs: limbs,leg: standingLeg)
+            // Its host's body key is taken at the anchor and a pixel across (aa341cc52), a standing leg's from its sole
+            // (layerGpuAssembly.ts:491, 512c58b37), and its host's column there too (bindAttachmentRide).
+            let carrier = entry.attachment.flatMap { sources[$0.hostID] }
+            entry.attachment?.carryBodyTurn(bodyTurnKeyforms,host: carrier,leg: standingLeg)
+            entry.attachment?.carryColumn(limbs,host: carrier,leg: standingLeg)
+            entry.bridge?.carryBodyTurn(bodyTurnKeyforms,hosts: sources,leg: standingLeg)
+            entry.bridge?.carryColumn(limbs,hosts: sources,leg: standingLeg)
             entries.append(entry)
         }
         Self.shareEarringHosts(&entries,sources: sources,hanging: hanging,readPixels: readPixels)
@@ -80,6 +102,25 @@ public struct RigAttachmentBindings: Sendable {
             for parent in hosts where parents.contains(parent.source.id) { dependents[parent.source.id,default: []].append(entry.source.id) }
         }
         self.entries = entries; self.dependents = dependents
+    }
+    /// standOnLimb (layerGpuAssembly.ts:743): a piece drawn on a standing figure's lower leg or shoe (laces, a buckle)
+    /// stands with that leg's own bones, point by point. Carried by an anchor on the leg as well, it would go twice as far
+    /// as what it is drawn on. Unless it swings from that anchor, it lets it go and is a patch of its limb, turning as the
+    /// limb's column does under it, and drawn with that leg still (`rides`). One that keeps its anchor because it swings
+    /// from it, or because no limb's column is under it, rides it whole: its own bones no longer carry it. (One turning by
+    /// keys of its own is left as it was.) `own`: its own binding.
+    private static func standOnLimb(_ entry: inout Entry, own: RigSecondaryDeformation.Input, sources: [Int:RigLayerAttachment.Source], limbs: Limbs?, leg: RigBodyTurnKeyforms.StandingLeg?) {
+        guard let attachment = entry.attachment, let host = sources[attachment.hostID], own.standing != nil, own.figureSkin != nil, entry.turn == nil else { return }
+        guard entry.earwear == nil, let column = limbs?.column(rest: entry.rest,host: host.id,leg: leg) else {
+            // Its vertices stay as drawn; its anchor's carry and its swing place it.
+            entry.hangsWhole = true
+            return
+        }
+        // (By the limb's own bones and stance, not the ones its own box would give it: a point of it goes where the limb's there does.)
+        let limb = attachment.binding.input
+        entry.limb = .init(figureSkin: limb.figureSkin,figurePitch: limb.figurePitch,standing: limb.standing,column: column)
+        entry.rides = host.name
+        entry.attachment = nil
     }
     /// shareEarringHosts: one earring drawn as several touching layers hangs from one ear. Every piece
     /// rides the piece hung on the ear (else the largest), so a turning head never pulls them apart.

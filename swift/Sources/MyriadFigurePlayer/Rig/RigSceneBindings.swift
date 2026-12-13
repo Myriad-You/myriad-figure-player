@@ -7,13 +7,17 @@ public struct RigSceneBindings: Sendable {
         public var local: RigLocalDeformation.Binding, hair: RigHairMotion?, deformationPlan: RigDeformationCache.Plan
         public var earwear: RigEarwearPhysics? = nil
         public let frameOpacity: Double, retainWhenHidden: Bool, cryDirection: Int
+        /// A standing piece that keeps its anchor rides it whole, its vertices as drawn (standOnLimb).
+        public internal(set) var hangsWhole = false
+        /// Whether its vertices move this frame by its own deformation (the layer's `localDynamic`).
+        public var localDynamic: Bool { policy.localDynamic && !hangsWhole }
     }
     public let geometry: RigSceneGeometry, chestWeightField: RigChestPhysics.WeightField?
     public var layers: [Layer], hosts: [Int:RigLayerAttachment.Host], surfaces: RigSurfaceBindings
     public let texturePatches: [RigAtlasPixels.Patch]
     public init(geometry: RigSceneGeometry, chestWeights: RigChestPhysics.WeightField? = nil) throws {
         let document = geometry.artwork.document, profile = document.shellProfile, a = document.anchors, shellEnabled = profile.enabled && profile.blend > 0
-        var layers = [Layer](), hosts = [Int:RigLayerAttachment.Host](), surfaceLayers = [RigSurfaceBindings.Layer]()
+        var layers = [Layer](), hosts = [Int:RigLayerAttachment.Host](), surfaceLayers = [RigSurfaceBindings.Layer](), limbSources = [Int:RigFigureColumns.Limb]()
         // A standing figure's bones carry every layer (bindFigureLayer, layerGpuAssembly.ts:186, e235667a5).
         let figure = RigFigureSkeleton.rest(a)
         // A standing figure turns by its legs' and shoes' keys only (playbackBodyKeys, layerGpuAssembly.ts:183, 1196e1684); its legs
@@ -29,7 +33,9 @@ public struct RigSceneBindings: Sendable {
             let bodyTurnKeyform = RigBodyTurnKeyforms.bind(bodyKeys,part: .init(s),rest: g.rest,leg: RigBodyTurnKeyforms.standingLeg(a))
             let figureSkin = RigFigureSkeleton.bindSkin(baseRole: s.baseRole,x: s.x,y: s.y,w: s.w,h: s.h,side: s.side,group: s.group,rest: figure)
             let partSways = figure != nil ? RigPartSway.bind(document.partProfile,layer: s.name,canvas: document.pixelCanvas) : nil
-            let figureColumn = figureSkin != nil ? RigFigureColumns.bindLimb(rest: g.rest,source: .init(name: s.name,role: s.role,x: s.x,y: s.y,w: s.w,h: s.h,z: s.z,id: g.id),layers: limbs,
+            let limb = RigFigureColumns.Limb(name: s.name,role: s.role,x: s.x,y: s.y,w: s.w,h: s.h,z: s.z,id: g.id)
+            limbSources[g.id] = limb
+            let figureColumn = figureSkin != nil ? RigFigureColumns.bindLimb(rest: g.rest,source: limb,layers: limbs,
                                                                              art: { $0.map { $0.id.flatMap { geometry.artwork.images[$0] } } ?? geometry.artwork.images[g.id] },ground: RigBodyTurnKeyforms.standingLeg(a)) : nil
             let policy = RigLayerDeformationPolicy(.init(baseRole: s.baseRole,fade: s.fade,hairPhysics: s.phys == "hair",hasBangWeights: mesh.bangWeights != nil,hasFrontHairParallax: mesh.frontHairParallaxScale != nil,hasCollarContact: g.collarContact != nil,shellDeformation: shellMode != nil && shellEnabled,torsoShellDeformation: bodyTurnKeyform != nil || torsoMode != nil && shellEnabled && document.torsoProfile.enabled && document.torsoProfile.blend > 0,rigidAttachment: standing == nil && s.rigidAttachment,standing: standing != nil))
             let weights = s.role == "topwear" ? chestWeights.map { field in g.rest.map { Float(field.sample(x: Double($0.x) / max(1,document.pixelCanvas.width),y: Double($0.y) / max(1,document.pixelCanvas.width))) } } : nil
@@ -63,8 +69,14 @@ public struct RigSceneBindings: Sendable {
             hosts[g.id] = host; surfaceLayers.append(.init(host: host,policy: policy))
             layers.append(.init(id: g.id,policy: policy,local: local,hair: hair,deformationPlan: .init(cacheable: policy.shaderGlobalTransform && policy.localDynamic,dependencyMask: dependencies),frameOpacity: (s.fade ?? "").isEmpty ? 1 : 0,retainWhenHidden: s.name.hasPrefix("eyewhite"),cryDirection: s.fade == "eyeCry" ? (s.side == "L" ? -1 : 1) : 0))
         }
-        let surfaces = try RigSurfaceBindings(layers: surfaceLayers,images: geometry.artwork.images,anchors: .init(neckTop: a.neckTop,neckBottom: a.neckBottom),chestWeights: chestWeights,canvasWidth: document.pixelCanvas.width,turnKeyforms: document.turnKeyforms,bodyTurnKeyforms: bodyKeys,standingLeg: RigBodyTurnKeyforms.standingLeg(a),hanging: .init(parts: document.partProfile,face: a.face),torsoImages: geometry.artwork.unplained,wornTop: geometry.artwork.wornTop)
-        for i in layers.indices { layers[i].earwear = surfaces.attachments.entries[i].earwear }
+        let surfaces = try RigSurfaceBindings(layers: surfaceLayers,images: geometry.artwork.images,anchors: .init(neckTop: a.neckTop,neckBottom: a.neckBottom),chestWeights: chestWeights,canvasWidth: document.pixelCanvas.width,turnKeyforms: document.turnKeyforms,bodyTurnKeyforms: bodyKeys,standingLeg: RigBodyTurnKeyforms.standingLeg(a),hanging: .init(parts: document.partProfile,face: a.face),torsoImages: geometry.artwork.unplained,wornTop: geometry.artwork.wornTop,limbs: .init(layers: limbs,sources: limbSources,images: geometry.artwork.images))
+        for i in layers.indices {
+            let entry = surfaces.attachments.entries[i]
+            layers[i].earwear = entry.earwear
+            // What stands on a standing limb stands by its bones and column (standOnLimb); what keeps its anchor rides it whole.
+            if let limb = entry.limb { layers[i].local.stand(on: limb); hosts[layers[i].id]!.binding = layers[i].local.secondary }
+            layers[i].hangsWhole = entry.hangsWhole
+        }
         for i in layers.indices where surfaces.uncacheable.contains(layers[i].id) { layers[i].deformationPlan.cacheable = false }
         texturePatches = try geometry.artwork.texturePatches(shoulderContactIDs: Set(surfaces.contacts.keys))
         self.geometry = geometry; self.chestWeightField = chestWeights; self.layers = layers; self.hosts = hosts; self.surfaces = surfaces

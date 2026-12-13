@@ -156,6 +156,18 @@ public enum RigSecondaryDeformation {
             return .init(feature: feature,depth: input.source.depth,facialSurface: facialSurface)
         }
         mutating func carryBodyTurn(_ bound: RigTurnKeyforms.Bound?) { input.bodyTurnKeyform = bound }
+        /// Its host's column at its anchor (layerGpuAssembly.ts bindAttachmentRide): taken again there and a pixel across.
+        mutating func carryColumn(_ column: RigFigureColumns.Binding?) { input.figureColumn = column }
+        /// What a piece drawn on a standing figure's limb takes of it to stand with it point by point (standOnLimb,
+        /// layerGpuAssembly.ts:757): the limb's bones, lean and stance, not the ones its own box would give it, and the
+        /// limb's column under it.
+        public struct Limb: Sendable {
+            public let figureSkin: RigFigureSkeleton.Skin?, figurePitch: RigFigurePitch.Kind?, standing: RigStanding.Binding?
+            public let column: RigFigureColumns.Binding
+        }
+        mutating func stand(on limb: Limb) {
+            input.figureSkin = limb.figureSkin; input.figurePitch = limb.figurePitch; input.standing = limb.standing; input.figureColumn = limb.column
+        }
         mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { poseCorrections = corrections }
         public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) {
             guard poseCorrections != nil else { return }
@@ -164,13 +176,14 @@ public enum RigSecondaryDeformation {
         /// layerAttachment.ts copies the host binding for two differential samples. Hair pinning
         /// and parallax belong to the host mesh, while chest weights are sampled at the contact. The host's
         /// body key is taken at the anchor and a pixel across (layerGpuAssembly.ts bindLayerAttachments,
-        /// aa341cc52); its weight key stays the host's, as the source copies it.
-        func attachmentSampling(chestWeights: [Float]?, bodyTurnKeyform: RigTurnKeyforms.Bound?) throws -> Self {
+        /// aa341cc52), and so is its column in a standing figure's turn (bindAttachmentRide); its weight key stays the
+        /// host's, as the source copies it.
+        func attachmentSampling(chestWeights: [Float]?, bodyTurnKeyform: RigTurnKeyforms.Bound?, figureColumn: RigFigureColumns.Binding?) throws -> Self {
             guard chestWeights.map({ $0.count == 2 && $0.allSatisfy(\.isFinite) }) ?? true,
                   poseCorrections?.allSatisfy({ $0.offsets.count >= 2 }) ?? true,
                   armMesh.map({ $0.weights.count >= 2 }) ?? true else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentHostSamples", defaultValue: "附着宿主采样数据不足")) }
             var copy = self; let i = input
-            copy.input = .init(source: i.source,baseRole: i.baseRole,shaderGlobalTransform: false,collarContact: i.collarContact,frontHair: i.frontHair,frontHairParallaxScale: nil,chestWeights: chestWeights,bangWeights: i.bangWeights,strandWeights: i.strandWeights,alongStrand: i.alongStrand,springs: i.springs,shellMode: i.shellMode,hairlinePinWeights: nil,torsoShellMode: i.torsoShellMode,arm: i.arm,armMesh: i.armMesh,handwearAnchorX: i.handwearAnchorX,standing: i.standing,turnFeature: i.turnFeature,neckFollowBottom: i.neckFollowBottom,turnKeyform: i.turnKeyform,bodyTurnKeyform: bodyTurnKeyform,figureSkin: i.figureSkin,figurePitch: i.figurePitch,partSways: i.partSways)
+            copy.input = .init(source: i.source,baseRole: i.baseRole,shaderGlobalTransform: false,collarContact: i.collarContact,frontHair: i.frontHair,frontHairParallaxScale: nil,chestWeights: chestWeights,bangWeights: i.bangWeights,strandWeights: i.strandWeights,alongStrand: i.alongStrand,springs: i.springs,shellMode: i.shellMode,hairlinePinWeights: nil,torsoShellMode: i.torsoShellMode,arm: i.arm,armMesh: i.armMesh,handwearAnchorX: i.handwearAnchorX,standing: i.standing,turnFeature: i.turnFeature,neckFollowBottom: i.neckFollowBottom,turnKeyform: i.turnKeyform,bodyTurnKeyform: bodyTurnKeyform,figureSkin: i.figureSkin,figurePitch: i.figurePitch,partSways: i.partSways,figureColumn: figureColumn)
             return copy
         }
         /// anime25dLayerSemantics.ts: painted features share the face relief.
