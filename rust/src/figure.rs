@@ -928,10 +928,10 @@ impl Body {
         let keys = playback.body_turn_keyforms.as_ref();
         let skirt = playback.part_profile.as_ref().and_then(|p| p.parts.iter().find(|p| p.layer.as_deref() == Some("bottomwear") && p.motion != PartMotion::Rigid));
         // Her lean and her turn taken in turn, once her trunk's depth and her chest are known.
-        let torso = playback.shell_profile.as_ref().map(|s| &s.torso);
+        let torso = &playback.shell_profile.torso;
         let chest_y = playback.chest_profile.as_ref().map(|c| c.center_y);
-        let (pitch, turn) = match (torso, chest_y) {
-            (Some(torso), Some(chest_y)) => {
+        let (pitch, turn) = match chest_y {
+            Some(chest_y) => {
                 let figure = TorsoProfile { radius_z: torso.radius_x * crate::torso::FIGURE_TORSO_DEPTH, neck_depth: Some(crate::torso::FIGURE_NECK_DEPTH), ..torso.clone() };
                 let eyes: Vec<f64> = [a.eye_l.as_ref(), a.eye_r.as_ref()].into_iter().flatten().map(|e| e.icy as f64).collect();
                 let shoulders: Vec<f64> = ["shoulderL", "shoulderR"].iter().filter_map(|j| a.joint(j)).map(|j| j[1] as f64).collect();
@@ -949,7 +949,7 @@ impl Body {
                 };
                 (Some(Pitch::new(pitch::Rest::of(measures, figure))), Some(Turn::new(chest_y, rest.hips[1], rest.leg_span)))
             }
-            _ => (None, None),
+            None => (None, None),
         };
         let ground = Some((rest.hips[1], rest.ground_y));
         Some(Body {

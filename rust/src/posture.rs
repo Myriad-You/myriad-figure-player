@@ -65,14 +65,14 @@ impl Posture {
         let face = a.face.height() as f64;
         let (neck, pivot) = (a.neck_bottom as f64, a.body_pivot.y as f64);
         let span = (pivot - neck).max(1.0);
-        let torso = playback.shell_profile.as_ref().map(|s| &s.torso);
+        let torso = &playback.shell_profile.torso;
         let amount = (current[Key::bodyLift] as f64 + self.lift.value * (1.0 - lift_share)).clamp(-1.0, 1.0) * (face * 0.05).min(span * 0.035);
         // A bust's posture is its shader's 2D correction; a standing figure leans in depth on its
         // bones (`figurePitch`).
         let pitch = if a.ground_y.is_some() { 0.0 } else { (current[Key::bodyPitch] as f64 + self.recruited(pitch_share)).clamp(-1.0, 1.0) * 0.18 };
         // A standing figure's trunk as deep as she turns on it (`figureProfile`).
         let radius = |t: &crate::package::TorsoProfile| if a.ground_y.is_some() { t.radius_x * crate::torso::FIGURE_TORSO_DEPTH } else { t.radius_z };
-        let depth = torso.filter(|t| t.enabled).map_or(0.0, |t| radius(t).min(span * 0.45));
+        let depth = if torso.enabled { radius(torso).min(span * 0.45) } else { 0.0 };
         let upper = neck + (face * 0.65).min(span * 0.5);
         Field { lift: [a.neck_pivot.x, upper as f32, pivot as f32, amount as f32], pitch: pitch_coefficients(neck, pivot, pitch, depth) }
     }

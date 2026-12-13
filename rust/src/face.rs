@@ -284,9 +284,7 @@ impl Figure {
                 let rest = range.clone().map_or(&[][..], |r| &mesh.rest[r]);
                 let mut part = part(layer, eyes);
                 part.feature = feature;
-                if let Some(profile) = &playback.shell_profile {
-                    part.corrections = Correction::bind(profile, part.mode, layer, rest);
-                }
+                part.corrections = Correction::bind(&playback.shell_profile, part.mode, layer, rest);
                 part.keyform = playback.turn_keyforms.as_ref().and_then(|k| keyform::bind_part(k, layer, rest));
                 // Its lifted highlight looks with it.
                 if let (Kind::Iris(side), Some(keyforms)) = (part.kind, &playback.turn_keyforms) {
@@ -807,7 +805,7 @@ impl Figure {
             ]
         };
         let turn = frame.turn;
-        let shell = playback.shell_profile.as_ref().filter(|p| p.enabled);
+        let shell = Some(&playback.shell_profile).filter(|p| p.enabled);
         let rotation = Rotation::new(ax as f64, ay as f64);
         let activation = frame.activation as f64;
         // A head turning on its outline is all ball (`shellTurnBlend`); else half ball, half flat.
@@ -1497,6 +1495,24 @@ mod tests {
         non_rigid.role = "face".into();
         non_rigid.fade = None;
         assert_eq!(Correction::bind(&profile, Some(Mode::Head), &non_rigid, &[[150.0, 130.0]]).len(), 1);
+    }
+
+    #[test]
+    fn her_face_takes_up_the_corrections_her_shell_carries() {
+        // `Figure::new` binds each part to the pose corrections of its surface (`RigPoseCorrection.bind`).
+        let mut shell = crate::tests_support::quiet_shell();
+        shell["enabled"] = serde_json::json!(true);
+        shell["blend"] = serde_json::json!(0.5);
+        shell["poseCorrections"] = serde_json::json!([{"surface": "head", "at": {"angleX": 1.0, "angleY": 0.5},
+            "patches": [{"x": 0.0, "y": 0.0, "radiusX": 1.0, "radiusY": 1.0, "dx": 0.1, "dy": 0.1}]}]);
+        let mut manifest: serde_json::Value = serde_json::from_slice(&crate::tests_support::manifest_of(vec![crate::tests_support::layer_json(&serde_json::json!({
+            "name": "face", "role": "face", "group": "head", "side": null, "fade": null, "x": 90.0, "y": 60.0, "w": 120.0, "h": 140.0
+        }))]))
+        .unwrap();
+        manifest["anime25dPlayback"]["shellProfile"] = shell;
+        let playback = Playback::read(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let mesh = Mesh::build(&playback).unwrap();
+        assert_eq!(Figure::new(&playback, &mesh).parts[0].corrections.len(), 1);
     }
 }
 

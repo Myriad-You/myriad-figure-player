@@ -218,7 +218,7 @@ pub(crate) fn pin_weights(rest: &[[f32; 2]], strands: &[(f64, f64)], size: [f64;
     if !profile.enabled || !pin.enabled {
         return None;
     }
-    let mode = pin.mode.as_deref().unwrap_or(if profile.source == "anchor-derived" { "strand-roots" } else { "rectangle" });
+    let mode = pin.mode.as_str();
     let mut ordered: Vec<(f64, f64)> = strands.iter().copied().filter(|(x, y)| x.is_finite() && y.is_finite()).collect();
     ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut gaps: Vec<f64> = ordered.windows(2).map(|w| w[1].0 - w[0].0).filter(|g| *g > 0.0).collect();
