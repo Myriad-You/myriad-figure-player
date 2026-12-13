@@ -670,10 +670,8 @@ impl Stage {
         };
         // Her accessories ride what they are on as it has gone (`RigAttachmentBindings.resolve`),
         // and her earrings swing from there.
-        for attachment in &self.attachments {
-            attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref());
-        }
-        self.earwear.apply(&mut self.positions, mesh, playback, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()), frame.physics);
+        let carried: Vec<_> = self.attachments.iter().filter_map(|attachment| attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref())).collect();
+        self.earwear.apply(&mut self.positions, rest, &carried, mesh, playback, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()), frame.physics);
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.
         self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);

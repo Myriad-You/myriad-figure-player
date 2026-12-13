@@ -292,11 +292,19 @@ impl Earwear {
     /// Swings each earring in `positions` (carried by her head) at `t`; without her `physics` it
     /// hangs as her head carries it, neither swung nor twisted (`earwearPhysics.ts` `!enabled`).
     #[allow(clippy::too_many_arguments)]
-    pub fn apply(&mut self, positions: &mut [[f32; 2]], mesh: &Mesh, playback: &Playback, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
+    /// `held`: the carries of the accessories held rigid this frame (`Attachment::apply`); an earring held so
+    /// swings from its carry, as the reference player's does from its `layerTransform`, and `rest` is what that
+    /// carries (its own vertices as they rest this frame).
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply(&mut self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], held: &[crate::attach::Carried], mesh: &Mesh, playback: &Playback, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
         let (yaw, nod) = (d[Key::angleX] as f64, d[Key::angleY] as f64);
         for e in &mut self.earrings {
             e.pendulum.ahead = ahead;
             let (Some(range), [cols, rows]) = (mesh.ranges[e.layer].clone(), mesh.grids[e.layer]) else { continue };
+            if let Some(k) = held.iter().find(|k| k.layer == e.layer).filter(|_| e.hang.is_none()) {
+                swing_carried(&mut e.pendulum, k, &mut positions[range.clone()], &rest[range], t, yaw, nod, dt, physics);
+                continue;
+            }
             let layer = &playback.layers[e.layer];
             let grid = &mut positions[range];
             let a = carried(grid, cols, rows, layer, e.anchor);
@@ -325,6 +333,44 @@ impl Earwear {
                 *v = [v[0] + w * (swung[0] - v[0]), v[1] + w * (swung[1] - v[1])];
             }
         }
+    }
+}
+
+/// `EarwearPhysics.apply` on an earring held rigid: it hangs from where its carry `k` puts the point it is held at,
+/// its host's turn read off that carry (`atan2(m[1], m[0])`), and its swing is written in place of the carry, in
+/// f32 as the reference player's `layerTransform` is; then its lean (`leanAnime25DAttachment`), and its vertices
+/// where that carries `rest`, as the vertex stage multiplies them (f32). Without physics it keeps its carry.
+#[allow(clippy::too_many_arguments)]
+fn swing_carried(p: &mut Pendulum, k: &crate::attach::Carried, grid: &mut [[f32; 2]], rest: &[[f32; 2]], t: f64, yaw: f64, nod: f64, dt: f32, physics: bool) {
+    let [ax, ay] = k.anchor;
+    let m = k.m.map(f64::from);
+    let (x, y) = (m[0] * ax + m[3] * ay + m[6], m[1] * ax + m[4] * ay + m[7]);
+    p.first_step(x, y, m[1].atan2(m[0]), t, yaw, nod, dt, physics);
+    if !physics {
+        return;
+    }
+    // Hung by its swing in place of its host's turn, foreshortened as it swings toward her, and twisted as
+    // her head turns: the XY projection of Rz(roll) Rx(pitch) Ry(twist) (`keyRoll` nil: a swinging earring
+    // takes no key of its own).
+    let twist = (yaw * 0.4).clamp(-0.45, 0.45);
+    let (s, c) = p.roll.sin_cos();
+    let (sp, cp) = p.pitch.sin_cos();
+    let (st, ct) = twist.sin_cos();
+    let mut w = [(c * ct - s * sp * st) as f32, (s * ct + c * sp * st) as f32, 0.0, (-s * cp) as f32, (c * cp) as f32, 0.0, 0.0, 0.0, 1.0];
+    w[6] = (x - w[0] as f64 * ax - w[3] as f64 * ay) as f32;
+    w[7] = (y - w[1] as f64 * ax - w[4] as f64 * ay) as f32;
+    if let Some(scale) = k.lean {
+        let f = w.map(f64::from);
+        let at = [f[0] * ax + f[3] * ay + f[6], f[1] * ax + f[4] * ay + f[7]];
+        for i in [0, 1, 3, 4] {
+            w[i] = (w[i] as f64 * scale) as f32;
+        }
+        let f = w.map(f64::from);
+        w[6] = (at[0] - (f[0] * ax + f[3] * ay)) as f32;
+        w[7] = (at[1] - (f[1] * ax + f[4] * ay)) as f32;
+    }
+    for (v, r) in grid.iter_mut().zip(rest) {
+        *v = [w[0] * r[0] + w[3] * r[1] + w[6], w[1] * r[0] + w[4] * r[1] + w[7]];
     }
 }
 
