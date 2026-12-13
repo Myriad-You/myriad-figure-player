@@ -571,12 +571,14 @@ impl Attachment {
                 } else {
                     [0.0, 0.0]
                 };
+                let mut keyed = Vec::with_capacity(if host_move.is_some() { range.len() } else { 0 });
                 for (v, i) in range.enumerate() {
                     let r = rest[i];
                     let mut p = [r[0] as f64, r[1] as f64];
                     if let (Some(turn), Some(moved)) = (&self.turn, host_move) {
                         let o = keyform::offset(&turn.own, v, amount, nod);
                         p = turn.undo(moved, p[0] + o[0], p[1] + o[1]);
+                        keyed.push([p[0] as f32, p[1] as f32]);
                     }
                     let q = m(p);
                     positions[i] = [(q[0] + across[0]) as f32, (q[1] + across[1]) as f32];
@@ -588,7 +590,7 @@ impl Attachment {
                 let mut m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (ox - c * x + s * y) as f32, (oy - s * x - c * y) as f32, 1.0];
                 m[6] = (m[6] as f64 + across[0]) as f32;
                 m[7] = (m[7] as f64 + across[1]) as f32;
-                Some(Carried { layer: self.layer, m, anchor: *anchor, lean: grown })
+                Some(Carried { layer: self.layer, m, anchor: *anchor, lean: grown, keyed: host_move.is_some().then_some(keyed) })
             }
             Carry::Bridge { upper, lower, weights } => {
                 let (a, b) = (carried(upper.0, upper.1, &upper.2, positions), carried(lower.0, lower.1, &lower.2, positions));
@@ -612,7 +614,7 @@ impl Attachment {
 /// A rigid accessory's carry this frame as the reference player writes its `layerTransform`
 /// (`writeAnime25DAttachmentTransform`, then `carryWithCoiffure`): column-major 3×3 in f32, its
 /// lean still to come. What an earring held there swings from (`EarwearPhysics.apply`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Carried {
     pub(crate) layer: usize,
     pub(crate) m: [f32; 9],
@@ -620,4 +622,7 @@ pub(crate) struct Carried {
     pub(crate) anchor: [f64; 2],
     /// Its host's size there as a standing figure leans (`leanAnime25DAttachment`), when she does.
     pub(crate) lean: Option<f64>,
+    /// Its own vertices as its keys have them this frame, before the carry (`deformAttachmentTurn`'s `keyed`, f32),
+    /// when it takes keys of its own.
+    pub(crate) keyed: Option<Vec<[f32; 2]>>,
 }

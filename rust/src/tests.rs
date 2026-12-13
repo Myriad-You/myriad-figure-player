@@ -2410,7 +2410,7 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
     let (s, c) = 0.3f64.sin_cos();
     let [ax, ay] = hold.anchor;
     let m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (10.0 + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0];
-    let carry = |lean: Option<f64>| crate::attach::Carried { layer: 1, m, anchor: hold.anchor, lean };
+    let carry = |lean: Option<f64>| crate::attach::Carried { layer: 1, m, anchor: hold.anchor, lean, keyed: None };
     let set = |lean: Option<f64>, physics: bool, yaw: f32| {
         let mut earwear = crate::earwear::Earwear::new(&hanging, &mesh, None);
         let mut positions = mesh.rest.clone();
@@ -2451,11 +2451,11 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         d[Key::angleX] = (frame as f32 / 12.0).min(1.0) * 0.6;
         d[Key::angleY] = 0.4;
         let dx = (frame as f64 * 3.0).min(45.0);
-        let k = crate::attach::Carried { layer: 1, m: [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (dx + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0], anchor: hold.anchor, lean: None };
+        let k = crate::attach::Carried { layer: 1, m: [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (dx + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0], anchor: hold.anchor, lean: None, keyed: None };
         let placed: Vec<[f32; 2]> = mesh.rest.iter().map(|&r| placed_at(&k, r)).collect();
         let (mut a, mut b) = (placed.clone(), placed);
         let t = frame as f64 / 60.0;
-        by_carry.apply(&mut a, &mesh.rest, &[k], &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
+        by_carry.apply(&mut a, &mesh.rest, std::slice::from_ref(&k), &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
         by_vertices.apply(&mut b, &mesh.rest, &[], &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
         let (roll, pitch) = by_carry.swing(1).unwrap();
         pitched |= pitch.abs() > 1e-3;
@@ -2714,13 +2714,83 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
         }
     }
     assert!(!earwear.swings(1), "it still turns by its keys");
-    // Its carry turned (`layerTransform`), its pinned piece stays where its vertices were put, not swung whole by that.
-    let (s, c) = 0.3f32.sin_cos();
-    let carried = crate::attach::Carried { layer: 1, m: [c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0], anchor: [116.0, 60.0], lean: None };
+    let range = mesh.ranges[1].clone().unwrap();
+    let from = crate::earwear::ornament_hang_start(&playback.layers[1], 32, 32, |x, y| atlas.levels[0][(y * 64 + x) * 4 + 3]).unwrap();
+    // Its keys have moved it this frame (turned 0.2 about its pin and 6 across): its pinned piece goes as they have it,
+    // but what hangs still hangs from where its carry puts the point it hangs from at rest, its host's turn read off
+    // that carry, not off its keyed vertices.
+    let (ks, kc) = 0.2f64.sin_cos();
+    let keyed: Vec<[f32; 2]> = rest.iter().map(|r| {
+        let (x, y) = (r[0] as f64 - 116.0, r[1] as f64 - 60.0);
+        [(116.0 + 6.0 + x * kc - y * ks) as f32, (60.0 + x * ks + y * kc) as f32]
+    }).collect();
+    let carry = |dx: f64, lean: Option<f64>| {
+        let (s, c) = 0.3f64.sin_cos();
+        let m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (dx + 116.0 - c * 116.0 + s * 60.0) as f32, (5.0 + 60.0 - s * 116.0 - c * 60.0) as f32, 1.0];
+        crate::attach::Carried { layer: 1, m, anchor: [116.0, 60.0], lean, keyed: Some(keyed.clone()) }
+    };
+    // As the reference player draws it (`EarwearPhysics.apply`, `bendHanging`, the vertex stage), in doubles: its
+    // carry H times its keyed vertex k, and by its share w of the swing S (Rz(roll) Rx(pitch) Ry(twist), projected,
+    // hung where H puts `from`), H·k + w (S·k − H·k); then grown about its pin by the lean.
+    let expected = |k: &crate::attach::Carried, swing: Option<(f64, f64, f64)>, v: usize| {
+        let h = k.m.map(f64::from);
+        let r = [keyed[v][0] as f64, keyed[v][1] as f64];
+        let held = [h[0] * r[0] + h[3] * r[1] + h[6], h[1] * r[0] + h[4] * r[1] + h[7]];
+        let mut q = held;
+        if let Some((roll, pitch, twist)) = swing {
+            let at = [h[0] * from[0] + h[3] * from[1] + h[6], h[1] * from[0] + h[4] * from[1] + h[7]];
+            let w = [roll.cos() * twist.cos() - roll.sin() * pitch.sin() * twist.sin(), roll.sin() * twist.cos() + roll.cos() * pitch.sin() * twist.sin(), -roll.sin() * pitch.cos(), roll.cos() * pitch.cos()];
+            let (x, y) = (r[0] - from[0], r[1] - from[1]);
+            let swung = [at[0] + w[0] * x + w[2] * y, at[1] + w[1] * x + w[3] * y];
+            let share = hang[v] as f64;
+            q = [held[0] + share * (swung[0] - held[0]), held[1] + share * (swung[1] - held[1])];
+        }
+        let pin = [h[0] * 116.0 + h[3] * 60.0 + h[6], h[1] * 116.0 + h[4] * 60.0 + h[7]];
+        let grown = k.lean.unwrap_or(1.0);
+        [pin[0] + (q[0] - pin[0]) * grown, pin[1] + (q[1] - pin[1]) * grown]
+    };
+    let mut pitched = false;
+    for frame in 0..40 {
+        // Her head carried across and turning, both stopping short (frames 12 and 15).
+        let mut d = Driver::default();
+        d[Key::angleX] = (frame as f32 / 12.0).min(1.0) * 0.6;
+        d[Key::angleY] = 0.4;
+        let k = carry((frame as f64 * 3.0).min(45.0), None);
+        let mut positions = mesh.rest.clone();
+        earwear.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &d, frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
+        let (roll, pitch) = earwear.swing(1).unwrap();
+        if frame == 0 {
+            assert!((roll - 0.3).abs() < 1e-6, "it first hangs as its carry turns its host, not as its keys turn it: {roll}");
+        }
+        pitched |= pitch.abs() > 1e-3;
+        let twist = (d[Key::angleX] as f64 * 0.4).clamp(-0.45, 0.45);
+        for (v, i) in range.clone().enumerate() {
+            let e = expected(&k, Some((roll, pitch, twist)), v);
+            assert!((positions[i][0] as f64 - e[0]).abs() < 1e-3 && (positions[i][1] as f64 - e[1]).abs() < 1e-3, "frame {frame} vertex {v}: {:?}, not {e:?}", positions[i]);
+        }
+        if frame == 39 {
+            assert!(range.clone().enumerate().any(|(v, i)| (positions[i][0] as f64 - expected(&k, None, v)[0]).abs() > 0.5), "its chains swung");
+        }
+    }
+    assert!(pitched, "its chains swung toward her too");
+    // Without her physics: neither swung nor bent, its keyed vertices where its carry puts them, grown by her lean.
+    for lean in [None, Some(1.25)] {
+        let mut still = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
+        let k = carry(10.0, lean);
+        let mut positions = mesh.rest.clone();
+        still.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &Driver::default(), 0.0, 1.0 / 60.0, 0.0, false);
+        for (v, i) in range.clone().enumerate() {
+            let e = expected(&k, None, v);
+            assert!((positions[i][0] as f64 - e[0]).abs() < 1e-3 && (positions[i][1] as f64 - e[1]).abs() < 1e-3, "lean {lean:?} vertex {v}: {:?}, not {e:?}", positions[i]);
+        }
+    }
+    // Taking no keys of its own, its vertices at rest are what its carry and swing take.
+    let mut plain = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
+    let k = crate::attach::Carried { keyed: None, ..carry(0.0, None) };
     let mut positions = mesh.rest.clone();
-    earwear.apply(&mut positions, &mesh.rest, &[carried], &mesh, &playback, &Driver::default(), 0.0, 1.0 / 60.0, 0.0, true);
-    for i in mesh.ranges[1].clone().unwrap().filter(|&i| mesh.rest[i][1] <= 72.0) {
-        assert_eq!(positions[i], mesh.rest[i], "the pinned piece");
+    plain.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &Driver::default(), 0.0, 1.0 / 60.0, 0.0, false);
+    for i in range.clone() {
+        assert_eq!(positions[i], placed_at(&k, mesh.rest[i]), "vertex {i}");
     }
 }
 

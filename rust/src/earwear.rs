@@ -139,8 +139,17 @@ struct Earring {
     /// Where it meets the ear, at rest; a head ornament, where it starts to hang.
     anchor: [f32; 2],
     pendulum: Pendulum,
-    /// A head ornament's vertices' shares of its swing: what is pinned in her hair takes none.
-    hang: Option<Vec<f32>>,
+    /// A head ornament's: only what hangs from it swings.
+    hang: Option<Hang>,
+}
+
+/// What hangs from a head ornament pinned in her hair (`EarwearPhysics.from`, `bindHangBend`).
+#[derive(Debug, Clone)]
+struct Hang {
+    /// Where it starts to hang, at rest (`ornamentHangStart`).
+    from: [f64; 2],
+    /// Each vertex's share of the swing: what is pinned in her hair takes none.
+    weights: Vec<f32>,
 }
 
 /// Rows of a head ornament filled less than this share of its fullest row hang from it: chains,
@@ -228,7 +237,7 @@ impl Earwear {
                     let rest = mesh.ranges[index].clone().map_or(&[][..], |r| &mesh.rest[r]);
                     let hang = rest.iter().map(|p| crate::shell::smooth((p[1] as f64 - from[1]) / blend) as f32).collect();
                     let pendulum = Pendulum::new(length, face_height, side, Some(Tuning::of(part)));
-                    earrings.push(Earring { layer: index, anchor: [from[0] as f32, from[1] as f32], pendulum, hang: Some(hang) });
+                    earrings.push(Earring { layer: index, anchor: [from[0] as f32, from[1] as f32], pendulum, hang: Some(Hang { from, weights: hang }) });
                 }
                 continue;
             }
@@ -273,7 +282,7 @@ impl Earwear {
     /// A swinging head ornament's vertices' shares of its swing.
     #[cfg(test)]
     pub(crate) fn hang(&self, layer: usize) -> Option<&[f32]> {
-        self.earrings.iter().find(|e| e.layer == layer).and_then(|e| e.hang.as_deref())
+        self.earrings.iter().find(|e| e.layer == layer).and_then(|e| e.hang.as_ref()).map(|h| &h.weights[..])
     }
 
     /// The earrings her head's turn (`sine`, toward +x) takes behind her face: from about 6° of
@@ -306,8 +315,12 @@ impl Earwear {
         for e in &mut self.earrings {
             e.pendulum.ahead = ahead;
             let (Some(range), [cols, rows]) = (mesh.ranges[e.layer].clone(), mesh.grids[e.layer]) else { continue };
-            if let Some(k) = held.iter().find(|k| k.layer == e.layer).filter(|_| e.hang.is_none()) {
-                swing_carried(&mut e.pendulum, k, &mut positions[range.clone()], &rest[range], t, yaw, nod, dt, physics);
+            if let Some(k) = held.iter().find(|k| k.layer == e.layer) {
+                let (grid, rest) = (&mut positions[range.clone()], &rest[range]);
+                match &e.hang {
+                    None => swing_carried(&mut e.pendulum, k, grid, rest, t, yaw, nod, dt, physics),
+                    Some(hang) => hang_carried(&mut e.pendulum, k, hang, grid, rest, t, yaw, nod, dt, physics),
+                }
                 continue;
             }
             let layer = &playback.layers[e.layer];
@@ -334,7 +347,7 @@ impl Earwear {
                 let (x, y) = (ct * x, sp * st * x + cp * y);
                 let swung = [a[0] + (x * c - y * s) as f32, a[1] + (x * s + y * c) as f32];
                 // What is pinned in her hair stays where her head has it, keys and all.
-                let w = e.hang.as_ref().map_or(1.0, |h| h[i]);
+                let w = e.hang.as_ref().map_or(1.0, |h| h.weights[i]);
                 *v = [v[0] + w * (swung[0] - v[0]), v[1] + w * (swung[1] - v[1])];
             }
         }
@@ -351,20 +364,63 @@ fn swing_carried(p: &mut Pendulum, k: &crate::attach::Carried, grid: &mut [[f32;
     let m = k.m.map(f64::from);
     let (x, y) = (m[0] * ax + m[3] * ay + m[6], m[1] * ax + m[4] * ay + m[7]);
     p.first_step(x, y, m[1].atan2(m[0]), t, yaw, nod, dt, physics);
-    let mut w = k.m;
-    if physics {
-        // Hung by its swing in place of its host's turn, foreshortened as it swings toward her, and twisted as
-        // her head turns: the XY projection of Rz(roll) Rx(pitch) Ry(twist) (`keyRoll` nil: a swinging earring
-        // takes no key of its own).
-        let twist = (yaw * 0.4).clamp(-0.45, 0.45);
-        let (s, c) = p.roll.sin_cos();
-        let (sp, cp) = p.pitch.sin_cos();
-        let (st, ct) = twist.sin_cos();
-        w = [(c * ct - s * sp * st) as f32, (s * ct + c * sp * st) as f32, 0.0, (-s * cp) as f32, (c * cp) as f32, 0.0, 0.0, 0.0, 1.0];
-        w[6] = (x - w[0] as f64 * ax - w[3] as f64 * ay) as f32;
-        w[7] = (y - w[1] as f64 * ax - w[4] as f64 * ay) as f32;
+    let w = leant(if physics { swung(p, yaw, [x, y], k.anchor) } else { k.m }, k.anchor, k.lean);
+    for (v, r) in grid.iter_mut().zip(rest) {
+        *v = placed(&w, *r);
     }
-    if let Some(scale) = k.lean {
+}
+
+/// `EarwearPhysics.apply` and `bendHanging` on a head ornament held rigid: what hangs from it hangs from where its
+/// carry `k` puts the point it starts to hang at, its host's turn read off that carry (`atan2(m[1], m[0])`), as the
+/// reference player's does from its `layerTransform`. Its vertices as its keys have them (or `rest`) bend by its
+/// swing in its own space (the carry's inverse times the swing), each by its share, and are stored in f32; the carry
+/// (leant) then puts them where it is drawn, as the vertex stage multiplies them (f32). Without physics they keep
+/// their keys and the carry alone draws them.
+#[allow(clippy::too_many_arguments)]
+fn hang_carried(p: &mut Pendulum, k: &crate::attach::Carried, hang: &Hang, grid: &mut [[f32; 2]], rest: &[[f32; 2]], t: f64, yaw: f64, nod: f64, dt: f32, physics: bool) {
+    let [fx, fy] = hang.from;
+    let h = k.m.map(f64::from);
+    let (x, y) = (h[0] * fx + h[3] * fy + h[6], h[1] * fx + h[4] * fy + h[7]);
+    p.first_step(x, y, h[1].atan2(h[0]), t, yaw, nod, dt, physics);
+    let keyed = k.keyed.as_deref().unwrap_or(rest);
+    let det = h[0] * h[4] - h[3] * h[1];
+    let w = leant(k.m, k.anchor, k.lean);
+    if !physics || det == 0.0 {
+        for (v, r) in grid.iter_mut().zip(keyed) {
+            *v = placed(&w, *r);
+        }
+        return;
+    }
+    let s = swung(p, yaw, [x, y], hang.from).map(f64::from);
+    // The swing in its own space: host⁻¹ · swung.
+    let (ia, ib, ic, id) = (h[4] / det, -h[1] / det, -h[3] / det, h[0] / det);
+    let (r0, r1, r3, r4) = (ia * s[0] + ic * s[1], ib * s[0] + id * s[1], ia * s[3] + ic * s[4], ib * s[3] + id * s[4]);
+    let (r6, r7) = (ia * (s[6] - h[6]) + ic * (s[7] - h[7]), ib * (s[6] - h[6]) + id * (s[7] - h[7]));
+    for ((v, r), share) in grid.iter_mut().zip(keyed).zip(&hang.weights) {
+        let (x, y, share) = (r[0] as f64, r[1] as f64, *share as f64);
+        let bent = [(x + share * (r0 * x + r3 * y + r6 - x)) as f32, (y + share * (r1 * x + r4 * y + r7 - y)) as f32];
+        *v = placed(&w, bent);
+    }
+}
+
+/// The swing written in place of a carry, in f32 as the reference player's `layerTransform` is: hung from `at` (where
+/// its carry has `pivot`) by its swing in place of its host's turn, foreshortened as it swings toward her, and twisted
+/// as her head turns, the XY projection of Rz(roll) Rx(pitch) Ry(twist) (`keyRoll` nil: what swings takes no key of
+/// its own).
+fn swung(p: &Pendulum, yaw: f64, [x, y]: [f64; 2], [ax, ay]: [f64; 2]) -> [f32; 9] {
+    let twist = (yaw * 0.4).clamp(-0.45, 0.45);
+    let (s, c) = p.roll.sin_cos();
+    let (sp, cp) = p.pitch.sin_cos();
+    let (st, ct) = twist.sin_cos();
+    let mut w = [(c * ct - s * sp * st) as f32, (s * ct + c * sp * st) as f32, 0.0, (-s * cp) as f32, (c * cp) as f32, 0.0, 0.0, 0.0, 1.0];
+    w[6] = (x - w[0] as f64 * ax - w[3] as f64 * ay) as f32;
+    w[7] = (y - w[1] as f64 * ax - w[4] as f64 * ay) as f32;
+    w
+}
+
+/// A carry `w` grown by a standing figure's lean about the point it is held at (`leanAnime25DAttachment`), in f32.
+fn leant(mut w: [f32; 9], [ax, ay]: [f64; 2], lean: Option<f64>) -> [f32; 9] {
+    if let Some(scale) = lean {
         let f = w.map(f64::from);
         let at = [f[0] * ax + f[3] * ay + f[6], f[1] * ax + f[4] * ay + f[7]];
         for i in [0, 1, 3, 4] {
@@ -374,9 +430,12 @@ fn swing_carried(p: &mut Pendulum, k: &crate::attach::Carried, grid: &mut [[f32;
         w[6] = (at[0] - (f[0] * ax + f[3] * ay)) as f32;
         w[7] = (at[1] - (f[1] * ax + f[4] * ay)) as f32;
     }
-    for (v, r) in grid.iter_mut().zip(rest) {
-        *v = [w[0] * r[0] + w[3] * r[1] + w[6], w[1] * r[0] + w[4] * r[1] + w[7]];
-    }
+    w
+}
+
+/// Where the carry `w` puts `r`, as the vertex stage multiplies them (f32).
+fn placed(w: &[f32; 9], r: [f32; 2]) -> [f32; 2] {
+    [w[0] * r[0] + w[3] * r[1] + w[6], w[1] * r[0] + w[4] * r[1] + w[7]]
 }
 
 /// A piece cut out of the layer it was drawn into (`bindHangBend`, `bendHanging`): it rides its
