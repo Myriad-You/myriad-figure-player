@@ -1156,3 +1156,187 @@ fn a_mipmapped_picture_has_the_levels_the_typescript_players_browser_makes() {
         assert!(off.is_empty(), "level {level} ({lw} × {lh}): (byte, ours, the browser's) {off:?}");
     }
 }
+
+/// The hand's box on the arm's target is `drawGap`'s, its rows counted up from the bottom as GL's framebuffer counts
+/// them (`arm3dGap.ts`), to the pixel: one high on the canvas lies high in the target's rows, clamped to it.
+#[test]
+fn the_hands_box_on_the_arms_target_counts_its_rows_up_from_the_bottom_as_gl_does() {
+    // `box` in `drawArm3DGap`, as written there.
+    let web = |x0: f64, y0: f64, x1: f64, y1: f64, pad: f64, to_buffer: f64, (w, h): (u32, u32)| {
+        let (w, h) = (w as f64, h as f64);
+        let bx0 = 0f64.max(((x0 - pad) * to_buffer).floor());
+        let bx1 = w.min(((x1 + pad) * to_buffer).ceil());
+        let by0 = 0f64.max((h - (y1 + pad) * to_buffer).floor());
+        let by1 = h.min((h - (y0 - pad) * to_buffer).ceil());
+        (bx1 > bx0 && by1 > by0).then_some([bx0 as u32, by0 as u32, (bx1 - bx0) as u32, (by1 - by0) as u32])
+    };
+    let size = (686, 915);
+    let mut seen = 0;
+    for (x0, y0, x1, y1) in [(120.3, 40.7, 260.2, 180.9), (10.0, 700.25, 90.5, 905.0), (-30.0, -12.0, 40.0, 30.0), (600.0, 850.0, 720.0, 990.0), (300.0, 2000.0, 320.0, 2100.0)] {
+        for pad in [0.0, 7.5, 31.25] {
+            for to_buffer in [1.0, 1.093, 0.5] {
+                let got = super::view::hand_box(x0, y0, x1, y1, pad, to_buffer, size);
+                assert_eq!(got, web(x0, y0, x1, y1, pad, to_buffer, size), "{x0} {y0} {x1} {y1} out by {pad}, × {to_buffer}");
+                seen += got.is_some() as usize;
+            }
+        }
+    }
+    assert!(seen > 30, "{seen} boxes on the target");
+    // High on the canvas, high in the rows: its last row the target's top.
+    assert_eq!(super::view::hand_box(100.0, 0.0, 200.0, 50.0, 0.0, 1.0, size), Some([100, 865, 100, 50]));
+}
+
+/// Drawn into the arm's own target its rows go up from the bottom (`TARGET_ROWS`, as GL's do), into her frame down
+/// from the top; a triangle faces the same way into either, so the faces each pass culls (the outline's back faces
+/// pushed out) and the sleeve's `front_facing` are the web's.
+#[test]
+fn a_face_drawn_upside_down_into_the_arms_target_faces_as_it_does_on_her_frame() {
+    use super::view::{FRAME_ROWS, Into, TARGET_ROWS, front_face};
+    assert_eq!((TARGET_ROWS, FRAME_ROWS), (-1.0, 1.0));
+    // Front facing as the pipeline has it: wound counter-clockwise in clip space (y up) when front faces wind so.
+    let faces = |tri: [[f64; 2]; 3], rows: f64, into: Into| {
+        let clip: Vec<[f64; 2]> = tri.iter().map(|p| [p[0] / 400.0 * 2.0 - 1.0, (1.0 - p[1] / 300.0 * 2.0) * rows]).collect();
+        let area = (clip[1][0] - clip[0][0]) * (clip[2][1] - clip[0][1]) - (clip[2][0] - clip[0][0]) * (clip[1][1] - clip[0][1]);
+        (area > 0.0) == (front_face(into) == wgpu::FrontFace::Ccw)
+    };
+    for tri in [[[10.0, 10.0], [10.0, 200.0], [300.0, 10.0]], [[10.0, 10.0], [300.0, 10.0], [10.0, 200.0]]] {
+        let on_frame = faces(tri, FRAME_ROWS, Into::Frame);
+        assert_eq!(faces(tri, TARGET_ROWS, Into::Msaa), on_frame, "{tri:?} into the four-sample target");
+        assert_eq!(faces(tri, TARGET_ROWS, Into::Plain), on_frame, "{tri:?} into a one-sample one");
+    }
+    // (Her frame's own: wound counter-clockwise on the canvas as seen, rows down, it faces front.)
+    assert!(faces([[10.0, 10.0], [10.0, 200.0], [300.0, 10.0]], FRAME_ROWS, Into::Frame));
+}
+
+/// The arm's shaders are taken by the device (naga's checks; it does not hold a fragment shader to uniform control
+/// flow, so this does not show each implicit read lies in it), and none reads a picture at a level worked out from
+/// derivatives taken apart (`textureSampleGrad`): what GL's `texture` reads, the GPU's own level, as the web's is.
+#[test]
+fn the_arms_shaders_are_taken_and_none_reads_a_picture_at_a_level_from_derivatives_taken_apart() {
+    let Some((_one_at_a_time, device, _queue)) = crate::tests::gpu() else {
+        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _view = super::view::View::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let error = pollster::block_on(scope.pop());
+    assert!(error.is_none(), "{error:?}");
+    // (Its level worked out from derivatives the shader takes, a picture is read a little otherwise than the web reads it.)
+    assert!(!include_str!("arm3d.wgsl").contains("textureSampleGrad"));
+}
+
+/// Her modelled arm, drawn into its own target (upside down there, its rows up from the bottom as GL's go) and laid on
+/// her frame (rows down from the top), lies on her frame where it is posed, its hand where its hand is: turned over the
+/// same way going into its target as coming out of it (not drawn one way and read back the other), and not lost (its
+/// rows left unset, flat). What she draws again over its upper arm, marked on her frame, is drawn again only there.
+/// Her canvas is fitted into a frame of another shape, so it lies at a scale and off the frame's corner. Judged by what
+/// drawing the arm changes of her frame.
+#[test]
+fn her_modelled_arm_turned_over_into_its_own_target_and_back_lies_on_her_frame_where_it_is_posed() {
+    let (manifest, atlas) = bake_figure();
+    // Her left hand waved over her head, and her right arm hanging beside; then her left hand on its way down to her
+    // chest, its upper arm low on the canvas (far from its middle, where turned over it would lie high).
+    let posed: Vec<(&str, bool, crate::frame::FigureCore, crate::stage::Pose)> = [("handWaveL", true), ("handWaveL", false), ("handChestL", true)]
+        .into_iter()
+        .map(|(gesture, gesturing)| {
+            let mut core = crate::frame::FigureCore::read(&manifest, &atlas).unwrap();
+            for switch in ["breathing", "torsoBreath", "hairWind", "talking"] {
+                assert!(core.set_switch(switch, false), "{switch}");
+            }
+            core.answer_modelled_arms(true);
+            assert!(core.set(gesture, 1.0));
+            let mut pose = core.step_pose(1.0 / 60.0);
+            for _ in 1..90 {
+                pose = core.step_pose(1.0 / 60.0);
+            }
+            // That arm alone: the one gesturing, or the other (hanging, as modelled).
+            assert_eq!(pose.arms.len(), 2, "{gesture}");
+            pose.arms.retain(|d| (d.frame.hanging < 1.0) == gesturing);
+            assert_eq!(pose.arms.len(), 1, "{gesture}, gesturing {gesturing}");
+            (gesture, gesturing, core, pose)
+        })
+        .collect();
+    let Some((_one_at_a_time, device, queue)) = crate::tests::gpu() else {
+        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    for (gesture, gesturing, core, pose) in &posed {
+        let what = format!("{gesture}, her {} arm", if *gesturing { "gesturing" } else { "other" });
+        let canvas = core.rig().playback.pixel_canvas;
+        // Half her canvas across, in a frame taller than that: fitted at half, 25 rows down.
+        let (w, h) = ((canvas.width / 2.0) as u32, (canvas.height / 2.0) as u32 + 50);
+        let (x0, y0, scale) = { let (x, y, fw, _) = crate::render::fit((w, h), [canvas.width, canvas.height]); (x as f64, y as f64, fw as f64 / canvas.width as f64) };
+        assert!(y0 > 10.0 && (scale - 0.5).abs() < 1e-6, "{what}: at {y0}, × {scale}");
+        let drawn = |pose: &crate::stage::Pose| -> Vec<u8> {
+            // (A renderer afresh each time: one keeps how far each elbow turned last, which would turn the next.)
+            let mut renderer = crate::render::Renderer::new(&device, &queue, crate::render::ATLAS_FORMAT, core.rig(), core.mesh()).unwrap();
+            let target = device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: crate::render::ATLAS_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), pose, core.positions());
+            let row = (w * 4).div_ceil(256) * 256;
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+            let mut encoder = device.create_command_encoder(&Default::default());
+            encoder.copy_texture_to_buffer(
+                target.as_image_copy(),
+                wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+            queue.submit([encoder.finish()]);
+            buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let data = buffer.slice(..).get_mapped_range().unwrap();
+            (0..h as usize).flat_map(|y| data[y * row as usize..][..w as usize * 4].to_vec()).collect()
+        };
+        // Where two frames differ (by more than an edge's faint rounding), by pixel centre on her canvas.
+        let apart = |a: &[u8], b: &[u8]| -> Vec<(f64, f64)> {
+            (0..(w * h) as usize)
+                .filter(|&i| (0..4).any(|c| a[i * 4 + c].abs_diff(b[i * 4 + c]) > 8))
+                .map(|i| (((i % w as usize) as f64 + 0.5 - x0) / scale, ((i / w as usize) as f64 + 0.5 - y0) / scale))
+                .collect()
+        };
+        let with_arm = drawn(pose);
+        let mut without = pose.clone();
+        without.arms.clear();
+        let changed = apart(&with_arm, &drawn(&without));
+        let mut unmarked = pose.clone();
+        unmarked.arms[0].front = std::sync::Arc::new(Vec::new());
+        let again = apart(&with_arm, &drawn(&unmarked));
+        let arm = &pose.arms[0].frame.pose;
+        let dist = |a: V3, b: V3| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let reach = (dist(arm.s, arm.e) + dist(arm.e, arm.w)) / 2.0;
+        // The box round points as posed, out by `pad`, and its area in the frame's pixels.
+        let boxed = |points: &[V3], pad: f64| {
+            let (bx0, bx1) = (points.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min) - pad, points.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max) + pad);
+            let (by0, by1) = (points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min) - pad, points.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max) + pad);
+            let area = (bx1.min(canvas.width as f64) - bx0.max(0.0)).max(0.0) * (by1.min(canvas.height as f64) - by0.max(0.0)).max(0.0) * scale * scale;
+            (move |(x, y): (f64, f64)| x >= bx0 && x <= bx1 && y >= by0 && y <= by1, area)
+        };
+        let mut points = vec![arm.s, arm.e, arm.w];
+        points.extend_from_slice(&arm.hand);
+        // Her shoulder, elbow, wrist and hand, out by a sleeve's breadth; her hand alone; her upper arm.
+        let ((in_arm, arm_area), (in_hand, hand_area), (in_upper, _)) = (boxed(&points, reach * 0.4), boxed(&arm.hand, 0.0), boxed(&[arm.s, arm.e], reach * 0.25));
+        let inside = changed.iter().filter(|&&p| in_arm(p)).count();
+        let on_hand = changed.iter().filter(|&&p| in_hand(p)).count();
+        let upper = again.iter().filter(|&&p| in_upper(p)).count();
+        eprintln!("{what}: changed {} (box {arm_area:.0}), inside {inside}, on her hand {on_hand} of {hand_area:.0}; again {}, over the upper arm {upper}", changed.len(), again.len());
+        assert!(hand_area > 1000.0, "{what}: her hand on the frame, {hand_area} px");
+        assert!(changed.len() as f64 > arm_area * 0.05, "{what}: {} pixels of her frame changed by it", changed.len());
+        assert!(inside as f64 >= changed.len() as f64 * 0.95, "{what}: {inside} of {} changed where it is posed", changed.len());
+        assert!(on_hand as f64 >= hand_area * 0.15, "{what}: {on_hand} of the {hand_area} pixels round its hand changed");
+        // Drawn again over it (where any is): there.
+        assert!(upper as f64 >= again.len() as f64 * 0.95, "{what}: {upper} of the {} drawn again over its upper arm there", again.len());
+        if *gesture == "handChestL" {
+            assert!(again.len() > 200, "{what}: {} drawn again over its upper arm", again.len());
+        }
+    }
+}

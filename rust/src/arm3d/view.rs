@@ -24,13 +24,13 @@ const SAMPLES: u32 = 4;
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 
-/// One block of the `Arm` uniform, field by field as arm3d.wgsl lays it out (39 vec4).
+/// One block of the `Arm` uniform, field by field as arm3d.wgsl lays it out (40 vec4).
 #[derive(Clone, Copy)]
-struct U([[f32; 4]; 39]);
+struct U([[f32; 4]; 40]);
 
 impl Default for U {
     fn default() -> U {
-        U([[0.0; 4]; 39])
+        U([[0.0; 4]; 40])
     }
 }
 
@@ -76,6 +76,30 @@ const SKIN: usize = 28;
 const TONE: usize = 29;
 const SIDES: usize = 30;
 const FOOT: usize = 31;
+const ROWS: usize = 39;
+
+/// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as
+/// GL's framebuffer has them (the web's arm target, as ANGLE lays it in Metal's memory).
+pub(crate) const TARGET_ROWS: f64 = -1.0;
+/// `rows` for what is drawn into her frame, its rows down from the top.
+pub(crate) const FRAME_ROWS: f64 = 1.0;
+
+/// Which way a front face winds drawn `into` a target: turned over by its rows (`rows`), the way round
+/// it winds is too.
+pub(crate) fn front_face(into: Into) -> wgpu::FrontFace {
+    if into == Into::Frame { wgpu::FrontFace::Ccw } else { wgpu::FrontFace::Cw }
+}
+
+/// The hand's box on the arm's target (`drawGap`'s `box`): canvas `x0`…`x1`, `y0`…`y1` out by `pad`,
+/// `to_buffer` target pixels to a canvas one, on a `size` target whose rows count up from the bottom;
+/// none where nothing of it is on the target.
+pub(crate) fn hand_box(x0: f64, y0: f64, x1: f64, y1: f64, pad: f64, to_buffer: f64, size: (u32, u32)) -> Option<[u32; 4]> {
+    let bx0 = ((x0 - pad) * to_buffer).floor().max(0.0) as u32;
+    let bx1 = (((x1 + pad) * to_buffer).ceil().max(0.0) as u32).min(size.0);
+    let by0 = (size.1 as f64 - (y1 + pad) * to_buffer).floor().max(0.0) as u32;
+    let by1 = ((size.1 as f64 - (y0 - pad) * to_buffer).ceil().max(0.0) as u32).min(size.1);
+    (bx1 > bx0 && by1 > by0).then_some([bx0, by0, bx1 - bx0, by1 - by0])
+}
 
 /// The arm's own target (`Arm3DTarget`): its four-sample colour with depth and stencil, what it
 /// resolves to, the gap's mask, and the hand's cover.
@@ -140,7 +164,7 @@ struct Key {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Into {
+pub(crate) enum Into {
     Msaa,
     Plain,
     Frame,
@@ -320,7 +344,11 @@ impl View {
                 label: Some("arm3d"),
                 layout: Some(layout),
                 vertex: wgpu::VertexState { module: shader, entry_point: Some(vs), compilation_options: Default::default(), buffers: &buffers },
-                primitive: wgpu::PrimitiveState { cull_mode: key.cull.then_some(wgpu::Face::Front), ..Default::default() },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: key.cull.then_some(wgpu::Face::Front),
+                    front_face: front_face(key.target),
+                    ..Default::default()
+                },
                 depth_stencil: ds,
                 multisample,
                 fragment: Some(wgpu::FragmentState { module: shader, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: write })] }),
@@ -396,10 +424,13 @@ impl View {
         let px = bound.px;
         let pose = lift_forearm(&bound.shape, &frame.pose);
         let mut blocks: Vec<U> = Vec::new();
+        // (Drawn into the arm's own target, upside down; `on_frame` for what is drawn into her frame.)
         let common = |u: &mut U| {
             u.set(SIZE, [frame.view[0], frame.view[1], 0.0, 6000.0 * px]);
             u.at(A, 0, 0.0);
+            u.at(ROWS, 0, TARGET_ROWS);
         };
+        let on_frame = |u: &mut U| u.at(ROWS, 0, FRAME_ROWS);
         // The sleeve as posed, its elbow turned the way it was last frame (afresh once it hangs).
         let near = if frame.hanging >= 1.0 { None } else { self.twist.get(&bound.sleeve.id).copied() };
         let sleeve = sleeve_mesh(&bound.shape, &pose, frame.hanging, px, near);
@@ -588,13 +619,7 @@ impl View {
         for p in hand.pos.chunks(3) {
             (x0, x1, y0, y1) = (x0.min(p[0]), x1.max(p[0]), y0.min(p[1]), y1.max(p[1]));
         }
-        let scissor = |pad: f64| {
-            let bx0 = ((x0 - pad) * to_buffer).floor().max(0.0) as u32;
-            let bx1 = (((x1 + pad) * to_buffer).ceil().max(0.0) as u32).min(size.0);
-            let by0 = ((y0 - pad) * to_buffer).floor().max(0.0) as u32;
-            let by1 = (((y1 + pad) * to_buffer).ceil().max(0.0) as u32).min(size.1);
-            (bx1 > bx0 && by1 > by0).then_some([bx0, by0, bx1 - bx0, by1 - by0])
-        };
+        let scissor = |pad: f64| hand_box(x0, y0, x1, y1, pad, to_buffer, size);
         let (inner, outer) = (scissor(hs * 0.4), scissor(hs * 0.4 + 14.0 * px));
         let step = [px * to_buffer / size.0 as f64, px * to_buffer / size.1 as f64];
         let hole: Vec<f64> = (0..3).map(|i| (d.shade[i] * 0.7 + d.skin[i] * 0.3) / 255.0).collect();
@@ -630,6 +655,7 @@ impl View {
         let mark = (!draw.leaving && (!draw.front.is_empty() || !draw.cloths.is_empty())).then(|| {
             let mut mu = U::default();
             common(&mut mu);
+            on_frame(&mut mu);
             mu.at(A, 2, 0.0);
             mu.set(B, [0.0001, bound.shape.rest_end, 1.0, 0.0]);
             mu.set(SOLID, [1.0, 1.0, 1.0, 1.0]);
@@ -646,6 +672,7 @@ impl View {
         let hand_mark = (mark.is_some() || surface).then(|| {
             let mut hu = U::default();
             common(&mut hu);
+            on_frame(&mut hu);
             hu.at(SIZE, 2, px);
             hu.set(SOLID, [1.0, 1.0, 1.0, 1.0]);
             hu.set(LINE, [0.0, 0.0, 0.0, 1.0]);
