@@ -124,6 +124,8 @@ public struct RigPlaybackDocument: Sendable {
         // Match source's optional-but-not-null yawFollowScale contract at the full runtime boundary.
         let json = try JSONDecoder().decode(JSONValue.self,from: current)
         if case .object(let torso) = json["shellProfile"]["torso"], torso["yawFollowScale"] == .null { throw FigureError.invalid(String(localized: "rigAsset.error.torsoFollowNull", defaultValue: "躯干跟随值不能为 null")) }
+        // So with neckDepth (types.ts:623): the decoder would read null as absent, a neck on the front.
+        if case .object(let torso) = json["shellProfile"]["torso"], torso["neckDepth"] == .null { throw FigureError.invalid(String(localized: "rigAsset.error.torsoNeckNull", defaultValue: "躯干颈部深度不能为 null")) }
         // Present means valid keys: null or a malformed lattice refuses the document, as the source does.
         turnKeyforms = try json.object["turnKeyforms"].map(RigTurnKeyforms.decode)
         bodyTurnKeyforms = try json.object["bodyTurnKeyforms"].map(RigTurnKeyforms.decode)
