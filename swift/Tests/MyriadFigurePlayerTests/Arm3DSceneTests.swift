@@ -577,8 +577,15 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     }
     // Where two frames differ (by more than an edge's faint rounding), by pixel centre on her canvas.
     func apart(_ a: [UInt8], _ b: [UInt8]) -> [SIMD2<Double>] {
-        (0..<width * height).filter { i in (0..<4).contains { abs(Int(a[i * 4 + $0]) - Int(b[i * 4 + $0])) > 8 } }
-            .map { SIMD2((Double($0 % width) + 0.5 - x0) / scale, (Double($0 / width) + 0.5 - y0) / scale) }
+        var out: [SIMD2<Double>] = []
+        for i in 0..<width * height {
+            var differs = false
+            for c in 0..<4 where abs(Int(a[i * 4 + c]) - Int(b[i * 4 + c])) > 8 { differs = true }
+            guard differs else { continue }
+            let x: Double = (Double(i % width) + 0.5 - x0) / scale, y: Double = (Double(i / width) + 0.5 - y0) / scale
+            out.append(SIMD2(x, y))
+        }
+        return out
     }
     var hanging = RigDriver.workbench
     hanging.breathing = false
@@ -606,7 +613,8 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         func boxed(_ points: [SIMD3<Double>], _ pad: Double) -> (inside: (SIMD2<Double>) -> Bool, area: Double) {
             let bx0 = points.map(\.x).min()! - pad, bx1 = points.map(\.x).max()! + pad
             let by0 = points.map(\.y).min()! - pad, by1 = points.map(\.y).max()! + pad
-            let area = max(0, min(bx1, 900) - max(bx0, 0)) * max(0, min(by1, 1300) - max(by0, 0)) * scale * scale
+            let across: Double = max(0, min(bx1, 900) - max(bx0, 0)), down: Double = max(0, min(by1, 1300) - max(by0, 0))
+            let area = across * down * scale * scale
             return ({ $0.x >= bx0 && $0.x <= bx1 && $0.y >= by0 && $0.y <= by1 }, area)
         }
         let all = boxed([arm.s, arm.e, arm.w] + arm.hand, reach * 0.4), hand = boxed(arm.hand, 0)
