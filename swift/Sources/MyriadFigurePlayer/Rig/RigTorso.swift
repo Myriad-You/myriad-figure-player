@@ -10,7 +10,9 @@ public struct RigTorsoProfile: Codable, Sendable {
     public var neckDepth: Double? = nil
     public func validate(canvasWidth: Double) throws {
         let fields = [(blend, 0.0, 1.0), (centerX, 0, canvasWidth), (radiusX, 1, canvasWidth), (radiusZ, 1, canvasWidth)]
-        guard fields.allSatisfy({ $0.0.isFinite && $0.0 >= $0.1 && $0.0 <= $0.2 }), yawFollowScale.map({ $0.isFinite && $0 >= 0 && $0 <= 1 }) ?? true else { throw FigureError.invalid(String(localized: "rigAsset.error.torsoSurface", defaultValue: "躯干曲面参数无效")) }
+        guard fields.allSatisfy({ $0.0.isFinite && $0.0 >= $0.1 && $0.0 <= $0.2 }), yawFollowScale.map({ $0.isFinite && $0 >= 0 && $0 <= 1 }) ?? true,
+              // (types.ts:623: a neck stands no further out than the front, nor behind the axis.)
+              neckDepth.map({ $0.isFinite && $0 >= 0 && $0 <= 1 }) ?? true else { throw FigureError.invalid(String(localized: "rigAsset.error.torsoSurface", defaultValue: "躯干曲面参数无效")) }
     }
 }
 

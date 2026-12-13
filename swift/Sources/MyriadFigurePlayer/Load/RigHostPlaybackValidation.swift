@@ -58,6 +58,7 @@ enum RigHostPlaybackValidation {
               boolean(pin["enabled"]), named(pin["mode"],["rectangle","strand-roots"]), range(pin["centerX"],-1.5,1.5), range(pin["centerY"],-1.5,1.5), range(pin["halfWidth"],0.01,2), range(pin["halfHeight"],0.01,2), range(pin["feather"],0,0.5),
               boolean(torso["enabled"]), range(torso["blend"],0,1), range(torso["centerX"],0,w), range(torso["radiusX"],1,w), range(torso["radiusZ"],1,w) else { return false }
         if let yaw = torso.object["yawFollowScale"], !range(yaw,0,1) { return false }
+        if let neck = torso.object["neckDepth"], !range(neck,0,1) { return false }
         if let corrections = p.object["poseCorrections"], !poseCorrections(corrections,format) { return false }
         var previous = -1.0
         for point in points {
