@@ -2648,10 +2648,10 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
     let atlas = ornament_atlas(true);
     playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(64, 64, atlas.levels[0].clone()), &std::collections::HashMap::new());
     let mesh = Mesh::build(&playback).unwrap();
-    let earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
-    let hang = earwear.hang(1).expect("it hangs");
+    let mut earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
+    let hang = earwear.hang(1).expect("it hangs").to_vec();
     let rest = &mesh.rest[mesh.ranges[1].clone().unwrap()];
-    for (p, w) in rest.iter().zip(hang) {
+    for (p, w) in rest.iter().zip(&hang) {
         if p[1] <= 72.0 {
             assert_eq!(*w, 0.0, "the pinned piece: {p:?}");
         }
@@ -2660,6 +2660,14 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
         }
     }
     assert!(!earwear.swings(1), "it still turns by its keys");
+    // Its carry turned (`layerTransform`), its pinned piece stays where its vertices were put, not swung whole by that.
+    let (s, c) = 0.3f32.sin_cos();
+    let carried = crate::attach::Carried { layer: 1, m: [c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0], anchor: [116.0, 60.0], lean: None };
+    let mut positions = mesh.rest.clone();
+    earwear.apply(&mut positions, &mesh.rest, &[carried], &mesh, &playback, &Driver::default(), 0.0, 1.0 / 60.0, 0.0, true);
+    for i in mesh.ranges[1].clone().unwrap().filter(|&i| mesh.rest[i][1] <= 72.0) {
+        assert_eq!(positions[i], mesh.rest[i], "the pinned piece");
+    }
 }
 
 #[test]
