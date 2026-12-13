@@ -2974,14 +2974,14 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
         eprintln!("no GPU here; skipped");
         return;
     };
-    // Her skirt down to the atlas's bottom rows, red above its middle and blue below; her face; her shut mouth, and
+    // Her skirt down to the atlas's last row, red above its middle and blue below; her face; her shut mouth, and
     // the open one made up at import, so that hers is painted (on rows added below the atlas at load).
     let skirt = |_: f32, y: f32| if y < 140.0 + 125.0 { [220, 30, 30, 255] } else { [30, 30, 220, 255] };
     let skin = |_: f32, _: f32| SKIN;
     let lips = |x: f32, y: f32| if (31.0..41.0).contains(&x) && (32.0..36.0).contains(&y) { [150, 40, 60, 255] } else { [0, 0, 0, 0] };
     let layers: [Painted; 4] = [
         ("face", "face", [0.0, 0.0, 60.0, 60.0], 100, &skin),
-        ("skirt", "bottomwear", [150.0, 140.0, 100.0, 250.0], 0, &skirt),
+        ("skirt", "bottomwear", [150.0, 140.0, 100.0, 254.0], 0, &skirt),
         ("mouth-close", "mouth", [30.0, 30.0, 12.0, 8.0], 170, &lips),
         ("mouth-open", "mouth", [30.0, 30.0, 12.0, 8.0], 190, &lips),
     ];
@@ -3005,7 +3005,10 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
     // Nothing but her painted mouth is read below the package's rows; her skirt reaches down to them.
     assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 254), Vec::<usize>::new());
     let skirt_at = playback.layers.iter().position(|l| l.name == "skirt").unwrap();
-    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 240), vec![skirt_at]);
+    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 238), vec![skirt_at]);
+    // Only the package's rows go on the GPU, unless a layer reaches below them: then all of them.
+    assert_eq!(crate::render::upload_rows(playback, 256, rig.atlas.height, 254), 254);
+    assert_eq!(crate::render::upload_rows(playback, 256, rig.atlas.height, 238), rig.atlas.height);
     // A package 256 rows high keeps its levels on the same texels with rows laid below it (a multiple of 4 high, as
     // they always are): the atlas goes on the GPU whole. Not one of 254 or 255 rows, nor below 258 of them.
     assert_eq!(crate::render::gpu_rows(256, 292, 256), 292);
@@ -3052,6 +3055,12 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
     let (below, above) = (at(200, 140 + 130), at(200, 140 + 118));
     assert!(below[2] > 200 && below[0] < 60, "{below:?}");
     assert!(above[0] > 200 && above[2] < 60, "{above:?}");
+    // Down to its last row, on the atlas's last: blue and whole, as the package has it. (Drawn as large as she is, every
+    // pixel is read at the middle of its texel: what lies below is not blended in either way, so this does not tell the
+    // last row clamped from rows read below it; `upload_rows` above keeps a layer reaching there off the cropped atlas.)
+    let bottom = (300..400).rev().find(|&y| at(200, y)[3] > 0).unwrap();
+    assert!(bottom >= 140 + 248, "drawn down to {bottom}");
+    assert_eq!(at(200, bottom), [30, 30, 220, 255]);
     // Her open mouth drawn from its picture over her skin: pinker than her skin.
     let mouth_px = at(36, 34);
     let skin_px = at(10, 10);

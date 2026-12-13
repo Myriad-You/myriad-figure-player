@@ -22,7 +22,7 @@ fn half_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 ";
 
 /// What makes a texture's levels from its level 0, kept for a texture drawn into again (her
-/// painted mouth's block of the atlas).
+/// painted mouth's picture of its own).
 pub(crate) struct Levels {
     pipeline: wgpu::RenderPipeline,
     /// Level n − 1 read to make level n, and level n to draw into.

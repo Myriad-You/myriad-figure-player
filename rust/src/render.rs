@@ -142,11 +142,7 @@ impl Renderer {
         }
         let atlas = &rig.atlas;
         let read = playback.atlas_read_height.map_or(atlas.height, |h| (h as u32).min(atlas.height)).max(1);
-        if let Some(layer) = past_rows(playback, atlas.height, read).first() {
-            debug_assert!(false, "{} is read from the atlas below its package's rows", playback.layers[*layer].name);
-        }
-        let rows = gpu_rows(atlas.width, atlas.height, read);
-        debug_assert_eq!(crate::package::level_count(atlas.width, rows), crate::package::level_count(atlas.width, read), "the levels gpu_rows halved to");
+        let rows = upload_rows(playback, atlas.width, atlas.height, read);
         if atlas.width.max(rows) > device.limits().max_texture_dimension_2d {
             return Err(RigError("rig atlas larger than this GPU takes"));
         }
@@ -1410,9 +1406,16 @@ impl MouthPicture {
     }
 }
 
+/// How many of the atlas's `height` rows `Renderer::new` puts on the GPU, `read` of them the package's: `gpu_rows`, or
+/// all of them should a layer read from the atlas reach below the package's rows (`past_rows`; none of the packages
+/// does), which the package's alone would not hold: read where it is, as before, rather than at the last row.
+pub(crate) fn upload_rows(playback: &crate::package::Playback, width: u32, height: u32, read: u32) -> u32 {
+    if past_rows(playback, height, read).is_empty() { gpu_rows(width, height, read) } else { height }
+}
+
 /// The layers read from the atlas (neither a piece cut out of its layer nor her painted mouth, drawn from pictures of
-/// their own) whose place in it reaches below the package's `rows` of the atlas's `height`: none, or the atlas on the
-/// GPU would not hold them.
+/// their own) whose place in it reaches below the package's `rows` of the atlas's `height` (by more than a hundredth of
+/// a row, past the roundings of the atlas's place rescaled in `f32` as rows are laid below it).
 pub(crate) fn past_rows(playback: &crate::package::Playback, height: u32, rows: u32) -> Vec<usize> {
     let mouth = playback.continuous_mouth.as_ref().map(|m| m.layer);
     playback
@@ -1420,7 +1423,7 @@ pub(crate) fn past_rows(playback: &crate::package::Playback, height: u32, rows: 
         .iter()
         .enumerate()
         .filter(|&(i, l)| l.cut.is_none() && Some(i) != mouth)
-        .filter(|(_, l)| (l.atlas.y as f64 + l.atlas.h as f64) * height as f64 > rows as f64 + 1e-3)
+        .filter(|(_, l)| (l.atlas.y as f64 + l.atlas.h as f64) * height as f64 > rows as f64 + 1e-2)
         .map(|(i, _)| i)
         .collect()
 }
