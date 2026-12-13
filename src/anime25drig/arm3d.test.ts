@@ -3,7 +3,7 @@ import type { Arm3DStance } from './arm3dReach'
 import type { Anime25DArmModel } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { affineFit, arm3DCutSide, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, sleeveLineHeldOff } from './arm3dArm'
+import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
 import { arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
@@ -11,7 +11,7 @@ import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
 import { ARM3D_INK, arm3DCutSides, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
-import { deformLayers } from './layerFrameDeformation'
+import { deformLayers, settleDependentLayers } from './layerFrameDeformation'
 
 // A left arm hanging from (420, 620), raised with its hand up beside the head; in a layer at (100, 50).
 const hand: Array<[number, number]> = [[200, 420]]
@@ -371,6 +371,74 @@ test('what the arm follows is where the figure draws it: a rigid layer through i
   // No side cut: none.
   assert.equal(arm3DCutSide([], 1), Infinity)
   assert.equal(arm3DCutSide([], -1), -Infinity)
+})
+
+test('what a modelled arm follows is worked out every frame, hidden or not, as a bust\'s drawn arm is while a gesture\'s is up', () => {
+  // Her drawn arm (handwear) and her top both reach the picture's foot; each arm follows both, and nothing of a layer
+  // up on her head.
+  const layer = (role: string, frameOpacity: number) => {
+    const source = { name: role, role, group: 'arm', x: 0, y: 0, w: 100, h: 100, depth: 1 }
+    return {
+      source, frameOpacity, shaderGlobalTransform: false, attachment: null, vertexBuffer: {}, localDynamic: true,
+      deformationPlan: { cacheable: false }, secondaryDeformation: { source },
+      rest: new Float32Array([10, 100]), deformed: new Float32Array([10, 100]), layerTransform: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
+    }
+  }
+  const top = layer('topwear', 1)
+  const arm = layer('handwear', 0)
+  const unfollowed = layer('handwear', 0)
+  const head = layer('headwear', 1)
+  const all = [top, arm, unfollowed, head]
+  type Layers = Parameters<typeof arm3DFollow>[0]
+  const count = () => all.map((l) => (l as { followedByArms?: number }).followedByArms ?? 0)
+  // Both arms follow them; one let go, the other still does.
+  const left = arm3DFollow(all as unknown as Layers, [{ layer: top, i: 0 }, null, { layer: arm, i: 0 }])
+  const right = arm3DFollow(all as unknown as Layers, [{ layer: arm, i: 0 }, { layer: top, i: 0 }])
+  assert.deepEqual(count(), [2, 2, 0, 0])
+  arm3DUnfollow(left)
+  assert.deepEqual(count(), [1, 1, 0, 0])
+  // Both hidden ones were last drawn 5 lower than they rest now: the followed one is worked out afresh each frame,
+  // the other stays as it was.
+  arm.deformed[1] = unfollowed.deformed[1] = 105
+  const context = {
+    anchors: { faceScale: 1 }, current: {}, time: 0, deformationPoint: { x: 0, y: 0 }, headJellyElement: null, headStretch: 0, jellyShift: { x: 0, y: 0 },
+    secondaryDeformationFrame: { neckBottom: 30, neckFollowSpan: 10, shellActivation: 0, expression: {}, faceScale: 1, headRollAngle: 0, headRotationCosine: 1, headRotationSine: 0, bodyBendHeight: 0, bodyBreathOffset: 0, headBreathOffset: 0, specialHeadOffset: 0, torsoNeckOffsetX: 0 },
+  }
+  const work = { shaderOnlyLayers: 0, skippedVertices: 0, savedUploadBytes: 0, deformedLayers: 0, deformedVertices: 0 }
+  type Args = Parameters<typeof deformLayers>
+  deformLayers([top, arm, unfollowed] as unknown as Args[0], context as unknown as Args[1], 0, () => undefined, work as Args[4])
+  assert.deepEqual([Array.from(arm.deformed), unfollowed.deformed[1], work.deformedLayers], [[10, 100], 105, 2])
+  assert.equal((arm as { geometryDirty?: boolean }).geometryDirty, true)
+  // What a followed layer is held on (its crop's host, kept fresh for it) is worked out with it, hidden or not.
+  const host = { ...layer('topwear', 0), deformed: new Float32Array([10, 105]), attachmentDependents: [arm] }
+  deformLayers([host] as unknown as Args[0], context as unknown as Args[1], 0, () => undefined, work as Args[4])
+  assert.equal(host.deformed[1], 100)
+  // Laid on what it rests on (`surfaceContact`), hidden or not: the followed one takes where that has it, the other not.
+  type Settle = Parameters<typeof settleDependentLayers>
+  const laid = (l: typeof arm) => ({ ...l, deformed: new Float32Array([10, 100]), surfaceContact: { samples: [null], weights: new Float32Array(1), point: { x: 0, y: 0 }, unconstrained: new Float32Array([10, 98]) } })
+  const [laidArm, laidOther] = [laid(arm), laid(unfollowed)]
+  settleDependentLayers([laidArm, laidOther] as unknown as Settle[0], {} as Settle[1], 0, {} as Settle[3])
+  assert.deepEqual([laidArm.deformed[1], laidOther.deformed[1]], [98, 100])
+  // Its foot cut by the picture's bottom along her top's (`cropBoundary`), hidden or not: her top lifted 3 there, the
+  // followed arm's foot goes with it, the other's stays.
+  const lifted = { deformed: new Float32Array([0, 97, 100, 97]) }
+  const cropped = (l: typeof arm) => Object.assign(l, { cropBoundary: { host: lifted, edge: [0, 2], weights: new Float32Array([1]), ownEdge: [0], columns: new Uint16Array([0]), deltas: new Float32Array(1) } })
+  arm.deformed[1] = unfollowed.deformed[1] = 100
+  settleDependentLayers([cropped(arm), cropped(unfollowed)] as unknown as Settle[0], {} as Settle[1], 0, {} as Settle[3])
+  assert.deepEqual([arm.deformed[1], unfollowed.deformed[1]], [97, 100])
+  // One arm disposed of (twice over) counts itself out of what it followed, and only itself.
+  const again = arm3DFollow(all as unknown as Layers, [{ layer: top, i: 0 }, { layer: arm, i: 0 }])
+  const side = { following: right, given: [], gestures: [], bases: [], cloths: [], view: {} }
+  Arm3DSide.prototype.dispose.call(side as unknown as Arm3DSide)
+  assert.deepEqual([count(), side.following], [[1, 1, 0, 0], []])
+  Arm3DSide.prototype.dispose.call(side as unknown as Arm3DSide)
+  assert.deepEqual(count(), [1, 1, 0, 0])
+  // No arm following it any more, a hidden layer is passed by again.
+  arm3DUnfollow(again)
+  assert.deepEqual(count(), [0, 0, 0, 0])
+  arm.deformed[1] = 105
+  deformLayers([arm] as unknown as Args[0], context as unknown as Args[1], 0, () => undefined, work as Args[4])
+  assert.equal(arm.deformed[1], 105)
 })
 
 test('a rigid layer hidden this frame is carried all the same, so what follows it reads where it would be drawn now', () => {

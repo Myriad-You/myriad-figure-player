@@ -286,7 +286,7 @@ export function settleDependentLayers(
   for (const layer of layers) {
     if (
       !layer.surfaceContact ||
-      !shouldDeformLayer(layer.source, layer.frameOpacity)
+      !worked(layer)
     ) {
       continue
     }
@@ -298,7 +298,7 @@ export function settleDependentLayers(
     if (!layer.geometryDirty) savedUploadBytes += layer.deformed.byteLength
   }
   for (const layer of layers) {
-    if (layer.cropBoundary && shouldDeformLayer(layer.source, layer.frameOpacity)) {
+    if (layer.cropBoundary && worked(layer)) {
       layer.geometryDirty = applyCropBoundary(layer.cropBoundary, layer.deformed) || layer.geometryDirty
     }
   }
@@ -351,7 +351,8 @@ export function settleDependentLayers(
 
 /**
  * Every rigid layer's carry this frame, hidden or not; every visible layer's
- * vertices when they can have moved. Counts the work when the frame is sampled.
+ * vertices when they can have moved, and those of a layer a modelled arm follows
+ * and of what such a layer is held on (its crop, contact or attachment host). Counts the work when the frame is sampled.
  */
 export function deformLayers(
   layers: readonly Anime25DGpuLayer[],
@@ -363,11 +364,9 @@ export function deformLayers(
 ): void {
   for (const layer of layers) {
     const visible =
-      shouldDeformLayer(layer.source, layer.frameOpacity) ||
+      worked(layer) ||
       Boolean(
-        layer.attachmentDependents?.some((child) =>
-          shouldDeformLayer(child.source, child.frameOpacity),
-        ),
+        layer.attachmentDependents?.some((child) => worked(child)),
       )
     const updateLocalGeometry = layer.deformationPlan.cacheable
       ? shouldUpdateAnime25DLayerGeometry(
@@ -378,7 +377,7 @@ export function deformLayers(
       : true
     // A rigid layer's carry, hidden or not: what follows it (a modelled arm's cut at the picture's edge, the gesture's
     // drawing laid under the arm) reads where it is drawn this frame, as the Rust port places every layer. (A hidden
-    // layer's own vertices, where it deforms them too, stay as last drawn: only its carry is of this frame.)
+    // layer's own vertices stay as last drawn, unless a modelled arm follows them: `worked`.)
     if (!layer.attachment && layer.shaderGlobalTransform) {
       writeRigidLayerTransform(layer, context)
     }
@@ -434,6 +433,15 @@ export function deformLayers(
     }
     layer.geometryDirty = true
   }
+}
+
+/**
+ * Whether a layer's vertices are worked out this frame: shown, or followed by a modelled arm. A bust's drawn arm is
+ * hidden while a gesture's arm is up, and the picture's foot and cut sides the modelled arm is cut at are partly its
+ * vertices: left as last drawn, the cut would stay where the figure was then, not where she is now.
+ */
+function worked(layer: Pick<Anime25DGpuLayer, 'source' | 'frameOpacity' | 'followedByArms'>): boolean {
+  return shouldDeformLayer(layer.source, layer.frameOpacity) || (layer.followedByArms ?? 0) > 0
 }
 
 /**

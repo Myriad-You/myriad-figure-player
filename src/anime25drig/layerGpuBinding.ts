@@ -99,6 +99,12 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   cutTexture?: Anime25DOwnTexture | null
   neckwearBridge?: Anime25DNeckwearBridge | null
   attachmentDependents?: Anime25DGpuLayer[]
+  /**
+   * How many modelled arms follow its vertices (their shoulder, the picture's foot and cut sides): while any does, they
+   * are worked out every frame, shown or not, so what follows them reads where the layer would be drawn now
+   * (deformLayers).
+   */
+  followedByArms?: number
   surfaceContact?: SurfaceContact
   hairSurface?: HairSurface
   cropBoundary?: CropBoundary

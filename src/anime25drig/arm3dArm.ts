@@ -121,6 +121,23 @@ export function arm3DFollowedAt(f: Followed): [number, number] {
   ]
 }
 
+/**
+ * Counts an arm in on the layers whose vertices `followed` reads (`followedByArms`): while any arm follows a layer, its
+ * vertices are worked out every frame, shown or not (`deformLayers`), so that one hidden (a bust's drawn arm while a
+ * gesture's is up) is followed where it would be drawn now. The layers so counted, for `arm3DUnfollow`.
+ */
+export function arm3DFollow(layers: readonly Anime25DGpuLayer[], followed: ReadonlyArray<Followed | null>): Anime25DGpuLayer[] {
+  const read = new Set(followed.map((f) => f?.layer))
+  const counted = layers.filter((layer) => read.has(layer))
+  for (const layer of counted) layer.followedByArms = (layer.followedByArms ?? 0) + 1
+  return counted
+}
+
+/** Counts an arm out of the layers `arm3DFollow` counted it in on: the other arm may follow them still. */
+export function arm3DUnfollow(counted: readonly Anime25DGpuLayer[]): void {
+  for (const layer of counted) layer.followedByArms = Math.max(0, (layer.followedByArms ?? 0) - 1)
+}
+
 /** How far a followed vertex has gone from where it rests, to where it is drawn this frame. */
 export function arm3DFollowedMoved(f: Followed): [number, number] {
   const [x, y] = arm3DFollowedAt(f)
@@ -197,6 +214,8 @@ export class Arm3DSide {
   private foot: Followed[] = []
   /** The picture's sides where it is cut off (a bust's arm at its edge), followed; none where the figure ends inside. */
   private sides: [Followed[], Followed[]] = [[], []]
+  /** The layers it is counted in on as following (`arm3DFollow`), until it is disposed of. */
+  private following: Anime25DGpuLayer[] = []
   /** What the portrait draws in front of the upper arm (hair over the shoulder), drawn again there. */
   front: Anime25DGpuLayer[] = []
   /**
@@ -664,6 +683,9 @@ export class Arm3DSide {
     const figure = this.gestures.some((g) => g.bound.shape.restFore !== undefined)
     const sides = figure ? [[], []] as ReturnType<typeof arm3DCutSides> : arm3DCutSides(layers, canvas.height)
     this.sides = [sides[0].map(([l, i]) => ({ layer: layers[l], i })), sides[1].map(([l, i]) => ({ layer: layers[l], i }))]
+    // What it follows is worked out every frame, shown or not (`deformLayers`): a bust's drawn arm, hidden while a
+    // gesture's is up, is still the picture's foot there, where it would be drawn now.
+    this.following = arm3DFollow(layers, [this.shoulder, ...this.foot, ...this.sides[0], ...this.sides[1]])
     // One of one look hangs in a gesture's hand from the first frame: the one that hangs most like a hand at rest.
     const hangs = this.oneLook ? ['chest', 'chin', 'wave', 'point'].map((name) => this.gestures.find((g) => g.gesture === name)).find((g) => g) : undefined
     this.hangs = hangs ?? null
@@ -1063,6 +1085,8 @@ export class Arm3DSide {
   }
 
   dispose(): void {
+    arm3DUnfollow(this.following)
+    this.following = []
     for (const layer of this.given) {
       if (this.gestures.some((g) => g.layer === layer)) continue
       layer.follows = false
