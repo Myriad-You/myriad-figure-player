@@ -377,7 +377,7 @@ export function deformLayers(
         )
       : true
     // A rigid layer's carry, hidden or not: what follows it (a modelled arm's cut at the picture's edge, the gesture's
-    // drawing laid under the arm) reads where it is drawn this frame, as the other ports place every layer. (A hidden
+    // drawing laid under the arm) reads where it is drawn this frame, as the Rust port places every layer. (A hidden
     // layer's own vertices, where it deforms them too, stay as last drawn: only its carry is of this frame.)
     if (!layer.attachment && layer.shaderGlobalTransform) {
       writeRigidLayerTransform(layer, context)
