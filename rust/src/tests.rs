@@ -2031,8 +2031,17 @@ fn a_brooch_rides_her_top_where_it_is_pinned_turning_with_it_but_never_stretched
         let (x, y) = ((p[0] - 45.0) * 1.5, p[1] - 125.0);
         *p = [45.0 + x * c - y * s, 129.0 + x * s + y * c];
     }
-    held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None);
+    let carried = held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None).unwrap();
     let brooch = mesh.ranges[1].clone().unwrap();
+    // The carry it gives back (its `layerTransform`) puts it where it was put, nothing leaning.
+    assert_eq!((carried.layer, carried.anchor, carried.lean), (1, hold.anchor, None));
+    let m = carried.m.map(f64::from);
+    for i in brooch.clone() {
+        let r = mesh.rest[i].map(f64::from);
+        let q = [m[0] * r[0] + m[3] * r[1] + m[6], m[1] * r[0] + m[4] * r[1] + m[7]];
+        assert!((q[0] - positions[i][0] as f64).abs() < 1e-3 && (q[1] - positions[i][1] as f64).abs() < 1e-3, "vertex {i}: {q:?} {:?}", positions[i]);
+    }
+    assert_eq!((m[2], m[5], m[8]), (0.0, 0.0, 1.0));
     let (a, b) = (brooch.start, brooch.end - 1);
     let span = |p: &[[f32; 2]]| (p[b][0] - p[a][0]).hypot(p[b][1] - p[a][1]);
     assert!((span(&positions) - span(&mesh.rest)).abs() < 1e-3, "never stretched");
@@ -2122,7 +2131,8 @@ fn a_necklace_from_her_neck_down_her_chest_is_held_at_both_and_bends_between() {
     for p in &mut positions[mesh.ranges[1].clone().unwrap()] {
         p[1] -= 6.0;
     }
-    held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None);
+    // Held at both ends, it has no one carry.
+    assert!(held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, None).is_none());
     for i in mesh.ranges[2].clone().unwrap() {
         let moved = positions[i][1] - mesh.rest[i][1];
         match mesh.rest[i][1] {
@@ -2175,8 +2185,11 @@ fn a_charm_worn_on_her_sleeve_grows_with_her_arm_as_she_leans_not_as_her_trunk()
     let (arm, trunk) = (body.lean_scale(1, hold.anchor).unwrap(), body.lean_scale(2, hold.anchor).unwrap());
     assert!((arm - trunk).abs() > 1e-3, "{arm} {trunk}");
     let mut positions = mesh.rest.clone();
-    held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, Some(&body));
+    let carried = held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, false), false, Some(&body)).unwrap();
     grown_about(&positions, &mesh.rest, mesh.ranges[2].clone().unwrap(), hold.anchor, arm);
+    // Its carry comes back unleaned, its lean beside it (`leanAnime25DAttachment` comes after a swing).
+    assert_eq!(carried.lean, Some(arm));
+    assert!((carried.m[0] - 1.0).abs() < 1e-6 && carried.m[1].abs() < 1e-6, "{:?}", carried.m);
 }
 
 #[test]
@@ -2385,10 +2398,90 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         for (p, r) in positions.iter_mut().zip(&mesh.rest) {
             *p = [r[0] + dx, r[1]];
         }
-        earwear.apply(&mut positions, &mesh, &hanging, &Driver::default(), frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
+        earwear.apply(&mut positions, &mesh.rest, &[], &mesh, &hanging, &Driver::default(), frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
         leans.push(lean(&positions));
     }
     assert!(leans.iter().any(|l| (l - lean(&mesh.rest)).abs() > 1.0), "it swings: {leans:?}");
+
+    // Held rigid, it hangs from its carry (`layerTransform`), not from where its vertices were left: its host turned
+    // 0.3 about its pin and carried (10, 5), on its first frame it is set by that carry, turned as it is
+    // (`atan2(m[1], m[0])`), its own vertices carried from where they rest.
+    let [(1, crate::attach::Held::Rigid(hold))] = hanging.attachments[..] else { panic!("{:?}", hanging.attachments) };
+    let (s, c) = 0.3f64.sin_cos();
+    let [ax, ay] = hold.anchor;
+    let m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (10.0 + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0];
+    let carry = |lean: Option<f64>| crate::attach::Carried { layer: 1, m, anchor: hold.anchor, lean };
+    let set = |lean: Option<f64>, physics: bool, yaw: f32| {
+        let mut earwear = crate::earwear::Earwear::new(&hanging, &mesh, None);
+        let mut positions = mesh.rest.clone();
+        let mut d = Driver::default();
+        d[Key::angleX] = yaw;
+        earwear.apply(&mut positions, &mesh.rest, &[carry(lean)], &mesh, &hanging, &d, 0.0, 1.0 / 60.0, 0.0, physics);
+        positions
+    };
+    for (lean, scale) in [(None, 1.0), (Some(1.25), 1.25)] {
+        let positions = set(lean, true, 0.0);
+        for i in charm.clone() {
+            // Grown about where its pin has gone, as a standing figure's lean has it (`leanAnime25DAttachment`).
+            let (x, y) = (mesh.rest[i][0] as f64 - ax, mesh.rest[i][1] as f64 - ay);
+            let expected = [10.0 + ax + (x * c - y * s) * scale, 5.0 + ay + (x * s + y * c) * scale];
+            assert!((positions[i][0] as f64 - expected[0]).abs() < 1e-3 && (positions[i][1] as f64 - expected[1]).abs() < 1e-3, "vertex {i}: {:?}, not {expected:?}", positions[i]);
+        }
+    }
+    // Without her physics it keeps where its carry puts it, untwisted however her head is turned, leant as she
+    // leans; nothing else is touched.
+    let still = set(None, false, 0.6);
+    for (i, (&at, &r)) in still.iter().zip(&mesh.rest).enumerate() {
+        assert_eq!(at, if charm.contains(&i) { placed_at(&carry(None), r) } else { r }, "vertex {i}");
+    }
+    let leant = set(Some(1.25), false, 0.6);
+    for i in charm.clone() {
+        let (x, y) = (mesh.rest[i][0] as f64 - ax, mesh.rest[i][1] as f64 - ay);
+        let expected = [10.0 + ax + (x * c - y * s) * 1.25, 5.0 + ay + (x * s + y * c) * 1.25];
+        assert!((leant[i][0] as f64 - expected[0]).abs() < 1e-3 && (leant[i][1] as f64 - expected[1]).abs() < 1e-3, "vertex {i}: {:?}, not {expected:?}", leant[i]);
+    }
+    // Swung, twisted as her head turns and foreshortened as it swings toward her, over many frames: as it swings
+    // from where its vertices were put, its host's turn read off them, within the precision that was off by.
+    let (mut by_carry, mut by_vertices) = (crate::earwear::Earwear::new(&hanging, &mesh, None), crate::earwear::Earwear::new(&hanging, &mesh, None));
+    let mut pitched = false;
+    for frame in 0..40 {
+        // Her head carried across and turning, both stopping short (frames 12 and 15): the stops swing it across
+        // and toward her (`z` comes of her turn).
+        let mut d = Driver::default();
+        d[Key::angleX] = (frame as f32 / 12.0).min(1.0) * 0.6;
+        d[Key::angleY] = 0.4;
+        let dx = (frame as f64 * 3.0).min(45.0);
+        let k = crate::attach::Carried { layer: 1, m: [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (dx + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0], anchor: hold.anchor, lean: None };
+        let placed: Vec<[f32; 2]> = mesh.rest.iter().map(|&r| placed_at(&k, r)).collect();
+        let (mut a, mut b) = (placed.clone(), placed);
+        let t = frame as f64 / 60.0;
+        by_carry.apply(&mut a, &mesh.rest, &[k], &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
+        by_vertices.apply(&mut b, &mesh.rest, &[], &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
+        let (roll, pitch) = by_carry.swing(1).unwrap();
+        pitched |= pitch.abs() > 1e-3;
+        // As `EarwearPhysics.apply` writes it: Rz(roll) Rx(pitch) Ry(twist), projected, hung where the carry has its pin.
+        let twist = (d[Key::angleX] as f64 * 0.4).clamp(-0.45, 0.45);
+        let km = k.m.map(f64::from);
+        let at = [km[0] * ax + km[3] * ay + km[6], km[1] * ax + km[4] * ay + km[7]];
+        let w = [roll.cos() * twist.cos() - roll.sin() * pitch.sin() * twist.sin(), roll.sin() * twist.cos() + roll.cos() * pitch.sin() * twist.sin(), -roll.sin() * pitch.cos(), roll.cos() * pitch.cos()];
+        for i in charm.clone() {
+            let (x, y) = (mesh.rest[i][0] as f64 - ax, mesh.rest[i][1] as f64 - ay);
+            let expected = [at[0] + w[0] * x + w[2] * y, at[1] + w[1] * x + w[3] * y];
+            assert!((a[i][0] as f64 - expected[0]).abs() < 1e-3 && (a[i][1] as f64 - expected[1]).abs() < 1e-3, "frame {frame} vertex {i}: {:?}, not {expected:?}", a[i]);
+        }
+        for i in charm.clone() {
+            assert!((a[i][0] - b[i][0]).abs() < 2e-3 && (a[i][1] - b[i][1]).abs() < 2e-3, "frame {frame} vertex {i}: {:?} {:?}", a[i], b[i]);
+        }
+        if frame == 39 {
+            assert!(charm.clone().any(|i| (a[i][0] - placed_at(&k, mesh.rest[i])[0]).abs() > 0.5), "it swung");
+        }
+    }
+    assert!(pitched, "it swung toward her too");
+}
+
+/// Where the carry `k` puts `r`, in f32 step by step.
+fn placed_at(k: &crate::attach::Carried, r: [f32; 2]) -> [f32; 2] {
+    [k.m[0] * r[0] + k.m[3] * r[1] + k.m[6], k.m[1] * r[0] + k.m[4] * r[1] + k.m[7]]
 }
 
 #[test]
@@ -2609,10 +2702,10 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
     let atlas = ornament_atlas(true);
     playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(64, 64, atlas.levels[0].clone()), &std::collections::HashMap::new());
     let mesh = Mesh::build(&playback).unwrap();
-    let earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
-    let hang = earwear.hang(1).expect("it hangs");
+    let mut earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
+    let hang = earwear.hang(1).expect("it hangs").to_vec();
     let rest = &mesh.rest[mesh.ranges[1].clone().unwrap()];
-    for (p, w) in rest.iter().zip(hang) {
+    for (p, w) in rest.iter().zip(&hang) {
         if p[1] <= 72.0 {
             assert_eq!(*w, 0.0, "the pinned piece: {p:?}");
         }
@@ -2621,6 +2714,14 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
         }
     }
     assert!(!earwear.swings(1), "it still turns by its keys");
+    // Its carry turned (`layerTransform`), its pinned piece stays where its vertices were put, not swung whole by that.
+    let (s, c) = 0.3f32.sin_cos();
+    let carried = crate::attach::Carried { layer: 1, m: [c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0], anchor: [116.0, 60.0], lean: None };
+    let mut positions = mesh.rest.clone();
+    earwear.apply(&mut positions, &mesh.rest, &[carried], &mesh, &playback, &Driver::default(), 0.0, 1.0 / 60.0, 0.0, true);
+    for i in mesh.ranges[1].clone().unwrap().filter(|&i| mesh.rest[i][1] <= 72.0) {
+        assert_eq!(positions[i], mesh.rest[i], "the pinned piece");
+    }
 }
 
 #[test]

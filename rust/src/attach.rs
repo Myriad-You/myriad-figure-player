@@ -534,27 +534,33 @@ impl Attachment {
     /// `rest`: its own vertices as they rest this frame, what it carries to place (its `deformed`, which its
     /// `layerTransform` carries): `mesh.rest`, but for a gesture arm on its way up or down (`Gestures::lift_rest`).
     /// Where its hosts are is read against `mesh.rest` still: they are not lifted.
-    pub(crate) fn apply(&self, mesh: &Mesh, rest: &[[f32; 2]], positions: &mut [[f32; 2]], turn: &HeadTurn, keyed: bool, lean: Option<&crate::figure::Body>) {
+    /// Held rigid, it gives back its carry as the reference player writes it (`Carried`).
+    pub(crate) fn apply(&self, mesh: &Mesh, rest: &[[f32; 2]], positions: &mut [[f32; 2]], turn: &HeadTurn, keyed: bool, lean: Option<&crate::figure::Body>) -> Option<Carried> {
         let (amount, nod) = (turn.amount, turn.nod_amount);
-        let Some(range) = mesh.ranges[self.layer].clone() else { return };
+        let range = mesh.ranges[self.layer].clone()?;
         // `transform`: the host's surface at the anchor carries its rotation, never its stretch.
-        let carried = |host: usize, anchor: [f64; 2], at: &[Sample; 2], positions: &[[f32; 2]]| {
+        let surface = |at: &[Sample; 2], positions: &[[f32; 2]]| {
             let (o, t) = (at[0].carried(&mesh.rest, positions), at[1].carried(&mesh.rest, positions));
             let (dx, dy) = (t[0] - o[0], t[1] - o[1]);
             let length = dx.hypot(dy);
             let (c, s) = if length > 1e-6 { (dx / length, dy / length) } else { (1.0, 0.0) };
-            // (By its host's kind: `attachment.binding.figurePitch`, the host's.)
-            let grown = lean.and_then(|b| b.lean_scale(host, anchor)).unwrap_or(1.0);
-            let (c, s) = (c * grown, s * grown);
+            (o, c, s)
+        };
+        // (By its host's kind: `attachment.binding.figurePitch`, the host's.)
+        let leaned = |host: usize, anchor: [f64; 2]| lean.and_then(|b| b.lean_scale(host, anchor));
+        let place = |(o, c, s): ([f64; 2], f64, f64), grown: Option<f64>, anchor: [f64; 2]| {
+            let (c, s) = (c * grown.unwrap_or(1.0), s * grown.unwrap_or(1.0));
             move |p: [f64; 2]| {
                 let (x, y) = (p[0] - anchor[0], p[1] - anchor[1]);
                 [o[0] + x * c - y * s, o[1] + x * s + y * c]
             }
         };
+        let carried = |host: usize, anchor: [f64; 2], at: &[Sample; 2], positions: &[[f32; 2]]| place(surface(at, positions), leaned(host, anchor), anchor);
         let host_move = self.turn.as_ref().map(|t| t.host_move(amount, nod));
         match &self.carry {
             Carry::Rigid { host, anchor, at, coiffure } => {
-                let m = carried(*host, *anchor, at, positions);
+                let (frame, grown) = (surface(at, positions), leaned(*host, *anchor));
+                let m = place(frame, grown, *anchor);
                 // `carryWithCoiffure`: below the widest of her skull her back hair stays behind her
                 // outline as her head turns, and would leave an ornament on her head's side where
                 // it was. It goes across as the hair on her head's side does; her back hair still
@@ -575,6 +581,14 @@ impl Attachment {
                     let q = m(p);
                     positions[i] = [(q[0] + across[0]) as f32, (q[1] + across[1]) as f32];
                 }
+                // Its `layerTransform` as `writeAnime25DAttachmentTransform` and `carryWithCoiffure` leave it, in
+                // f32, its lean (`leanAnime25DAttachment`) still to come.
+                let ([ox, oy], c, s) = frame;
+                let [x, y] = *anchor;
+                let mut m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (ox - c * x + s * y) as f32, (oy - s * x - c * y) as f32, 1.0];
+                m[6] = (m[6] as f64 + across[0]) as f32;
+                m[7] = (m[7] as f64 + across[1]) as f32;
+                Some(Carried { layer: self.layer, m, anchor: *anchor, lean: grown })
             }
             Carry::Bridge { upper, lower, weights } => {
                 let (a, b) = (carried(upper.0, upper.1, &upper.2, positions), carried(lower.0, lower.1, &lower.2, positions));
@@ -589,7 +603,21 @@ impl Attachment {
                     let (p, q) = (a(above), b([x, y]));
                     positions[i] = [(p[0] * (1.0 - w) + q[0] * w + keyed[0]) as f32, (p[1] * (1.0 - w) + q[1] * w + keyed[1]) as f32];
                 }
+                None
             }
         }
     }
+}
+
+/// A rigid accessory's carry this frame as the reference player writes its `layerTransform`
+/// (`writeAnime25DAttachmentTransform`, then `carryWithCoiffure`): column-major 3×3 in f32, its
+/// lean still to come. What an earring held there swings from (`EarwearPhysics.apply`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Carried {
+    pub(crate) layer: usize,
+    pub(crate) m: [f32; 9],
+    /// The point it is held at (`attachment.x`, `attachment.y`).
+    pub(crate) anchor: [f64; 2],
+    /// Its host's size there as a standing figure leans (`leanAnime25DAttachment`), when she does.
+    pub(crate) lean: Option<f64>,
 }
