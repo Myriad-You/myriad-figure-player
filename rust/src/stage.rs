@@ -304,7 +304,7 @@ impl Stage {
         let modelled = atlas.map_or_else(Default::default, |atlas| crate::arm3d::arms::Arms::bind(playback, mesh, atlas));
         let crops = crate::contact::Crop::bind_all(playback, mesh, body.is_some());
         let earwear = Earwear::new(playback, mesh, atlas);
-        let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.swings(layer));
+        let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.hanging(layer));
         // A standing figure's piece held rigid on a limb, turning by no keys of its own and not
         // hanging, stands with that limb instead of riding its anchor (`standOnLimb`).
         if let Some(body) = body.as_mut() {

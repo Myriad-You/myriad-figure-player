@@ -2023,7 +2023,7 @@ fn a_keyed_brooch_gives_back_its_vertices_as_its_keys_have_them_with_its_carry()
     let key = json!({"plus": lattice(4.0), "minus": lattice(-4.0)});
     playback.turn_keyforms = Some(serde_json::from_value(json!({ "neckwear": key })).unwrap());
     let mesh = Mesh::build(&playback).unwrap();
-    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| None);
     // Her top turned 10° about the brooch's pin and carried 4 down; her head turned, which its keys take.
     let (s, c) = 10f32.to_radians().sin_cos();
     let mut positions = mesh.rest.clone();
@@ -2033,6 +2033,9 @@ fn a_keyed_brooch_gives_back_its_vertices_as_its_keys_have_them_with_its_carry()
     }
     let mut turn = crate::turn::HeadTurn::new(None, true);
     turn.amount = 0.6;
+    // Nothing hanging from it to bend them, it gives none.
+    assert!(held[0].apply(&mesh, &mesh.rest, &mut positions.clone(), &turn, true, None).unwrap().keyed.is_none());
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| Some(crate::earwear::Hangs::Below));
     let carried = held[0].apply(&mesh, &mesh.rest, &mut positions, &turn, true, None).unwrap();
     let brooch = mesh.ranges[1].clone().unwrap();
     // What its keys did to it, before its carry (`deformAttachmentTurn`'s `keyed`): its carry puts that where it was put.
@@ -2047,7 +2050,7 @@ fn a_keyed_brooch_gives_back_its_vertices_as_its_keys_have_them_with_its_carry()
     turn.amount = 0.0;
     let mut plain = playback.clone();
     plain.turn_keyforms = None;
-    let held = crate::attach::Attachment::bind_all(&plain, &mesh, |_| false);
+    let held = crate::attach::Attachment::bind_all(&plain, &mesh, |_| Some(crate::earwear::Hangs::Below));
     assert!(held[0].apply(&mesh, &mesh.rest, &mut positions, &turn, false, None).unwrap().keyed.is_none());
 }
 
@@ -2061,7 +2064,7 @@ fn a_brooch_rides_her_top_where_it_is_pinned_turning_with_it_but_never_stretched
     assert_eq!(hold.host, 0);
     assert!((hold.anchor[0] - 45.0).abs() < 0.01 && (hold.anchor[1] - 125.0).abs() < 0.01, "{:?}", hold.anchor);
     let mesh = Mesh::build(&playback).unwrap();
-    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| None);
     // Her top turned 10° about the brooch's pin, carried 4 down, and stretched half again across.
     let (s, c) = 10f32.to_radians().sin_cos();
     let mut positions = mesh.rest.clone();
@@ -2098,7 +2101,7 @@ fn a_piece_lifted_as_it_rests_is_carried_lifted_turning_with_what_it_rides() {
     let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &cloth), ("brooch", "neckwear", [40.0, 120.0, 10.0, 10.0], 100, &gold)]);
     playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let mesh = Mesh::build(&playback).unwrap();
-    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| None);
     let (s, c) = 10f32.to_radians().sin_cos();
     let mut turned = mesh.rest.clone();
     for p in &mut turned[mesh.ranges[0].clone().unwrap()] {
@@ -2163,7 +2166,7 @@ fn a_necklace_from_her_neck_down_her_chest_is_held_at_both_and_bends_between() {
     let [(2, crate::attach::Held::Bridge { upper, lower })] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
     assert_eq!((upper.host, lower.host), (1, 0));
     let mesh = Mesh::build(&playback).unwrap();
-    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| None);
     // Her neck lifted 6; her top stays.
     let mut positions = mesh.rest.clone();
     for p in &mut positions[mesh.ranges[1].clone().unwrap()] {
@@ -2218,7 +2221,7 @@ fn a_charm_worn_on_her_sleeve_grows_with_her_arm_as_she_leans_not_as_her_trunk()
     let [(2, crate::attach::Held::Rigid(hold))] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
     assert_eq!(hold.host, 1);
     let mesh = Mesh::build(&playback).unwrap();
-    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| None);
     let body = leaning(&playback, &mesh);
     let (arm, trunk) = (body.lean_scale(1, hold.anchor).unwrap(), body.lean_scale(2, hold.anchor).unwrap());
     assert!((arm - trunk).abs() > 1e-3, "{arm} {trunk}");
@@ -2248,7 +2251,7 @@ fn either_end_of_a_necklace_grows_with_what_it_is_held_on_as_she_leans() {
     playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba.clone()), &Default::default());
     let [(2, crate::attach::Held::Bridge { upper, lower })] = playback.attachments[..] else { panic!("{:?}", playback.attachments) };
     let mesh = Mesh::build(&playback).unwrap();
-    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| false);
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| None);
     playback.layers[2].group = Some("head".into());
     let body = leaning(&playback, &mesh);
     let (neck, top) = (body.lean_scale(1, upper.anchor).unwrap(), body.lean_scale(0, lower.anchor).unwrap());
@@ -2740,7 +2743,7 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
     let atlas = ornament_atlas(true);
     playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(64, 64, atlas.levels[0].clone()), &std::collections::HashMap::new());
     let mesh = Mesh::build(&playback).unwrap();
-    let mut earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
+    let earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
     let hang = earwear.hang(1).expect("it hangs").to_vec();
     let rest = &mesh.rest[mesh.ranges[1].clone().unwrap()];
     for (p, w) in rest.iter().zip(&hang) {
@@ -2787,30 +2790,34 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
         let grown = k.lean.unwrap_or(1.0);
         [pin[0] + (q[0] - pin[0]) * grown, pin[1] + (q[1] - pin[1]) * grown]
     };
-    let mut pitched = false;
-    for frame in 0..40 {
-        // Her head carried across and turning, both stopping short (frames 12 and 15).
-        let mut d = Driver::default();
-        d[Key::angleX] = (frame as f32 / 12.0).min(1.0) * 0.6;
-        d[Key::angleY] = 0.4;
-        let k = carry((frame as f64 * 3.0).min(45.0), None);
-        let mut positions = mesh.rest.clone();
-        earwear.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &d, frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
-        let (roll, pitch) = earwear.swing(1).unwrap();
-        if frame == 0 {
-            assert!((roll - 0.3).abs() < 1e-6, "it first hangs as its carry turns its host, not as its keys turn it: {roll}");
+    // Over many frames, standing straight or leaning (her lean grows what is drawn about its pin, not its swing).
+    for lean in [None, Some(1.25)] {
+        let mut earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
+        let mut pitched = false;
+        for frame in 0..40 {
+            // Her head carried across and turning, both stopping short (frames 12 and 15).
+            let mut d = Driver::default();
+            d[Key::angleX] = (frame as f32 / 12.0).min(1.0) * 0.6;
+            d[Key::angleY] = 0.4;
+            let k = carry((frame as f64 * 3.0).min(45.0), lean);
+            let mut positions = mesh.rest.clone();
+            earwear.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &d, frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
+            let (roll, pitch) = earwear.swing(1).unwrap();
+            if frame == 0 {
+                assert!((roll - 0.3).abs() < 1e-6, "it first hangs as its carry turns its host, not as its keys turn it: {roll}");
+            }
+            pitched |= pitch.abs() > 1e-3;
+            let twist = (d[Key::angleX] as f64 * 0.4).clamp(-0.45, 0.45);
+            for (v, i) in range.clone().enumerate() {
+                let e = expected(&k, Some((roll, pitch, twist)), v);
+                assert!((positions[i][0] as f64 - e[0]).abs() < 1e-3 && (positions[i][1] as f64 - e[1]).abs() < 1e-3, "frame {frame} vertex {v}: {:?}, not {e:?}", positions[i]);
+            }
+            if frame == 39 {
+                assert!(range.clone().enumerate().any(|(v, i)| (positions[i][0] as f64 - expected(&k, None, v)[0]).abs() > 0.5), "its chains swung");
+            }
         }
-        pitched |= pitch.abs() > 1e-3;
-        let twist = (d[Key::angleX] as f64 * 0.4).clamp(-0.45, 0.45);
-        for (v, i) in range.clone().enumerate() {
-            let e = expected(&k, Some((roll, pitch, twist)), v);
-            assert!((positions[i][0] as f64 - e[0]).abs() < 1e-3 && (positions[i][1] as f64 - e[1]).abs() < 1e-3, "frame {frame} vertex {v}: {:?}, not {e:?}", positions[i]);
-        }
-        if frame == 39 {
-            assert!(range.clone().enumerate().any(|(v, i)| (positions[i][0] as f64 - expected(&k, None, v)[0]).abs() > 0.5), "its chains swung");
-        }
+        assert!(pitched, "its chains swung toward her too");
     }
-    assert!(pitched, "its chains swung toward her too");
     // Without her physics: neither swung nor bent (nor twisted as her head turns), its keyed vertices where its carry
     // puts them, grown by her lean.
     for lean in [None, Some(1.25)] {

@@ -143,6 +143,15 @@ struct Earring {
     hang: Option<Hang>,
 }
 
+/// How what is drawn in a layer hangs from where it is held (`earwearPhysics`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hangs {
+    /// Swinging whole: an earring, a charm; it takes no keys of its own.
+    Whole,
+    /// Only what hangs below the piece pinned in her hair (a head ornament), bending its vertices as its keys have them.
+    Below,
+}
+
 /// What hangs from a head ornament pinned in her hair (`EarwearPhysics.from`, `bindHangBend`).
 #[derive(Debug, Clone)]
 struct Hang {
@@ -262,15 +271,21 @@ impl Earwear {
         Earwear { earrings, sides }
     }
 
-    /// Whether the earring drawn in `layer` swings whole: a head ornament pinned in her hair still
-    /// turns by its keys, and only what hangs from it swings.
     /// Whether the layer hangs from where it is held, swinging or bending (`earwearPhysics`).
     pub(crate) fn hangs(&self, layer: usize) -> bool {
         self.earrings.iter().any(|e| e.layer == layer)
     }
 
+    /// Whether the earring drawn in `layer` swings whole: a head ornament pinned in her hair still
+    /// turns by its keys, and only what hangs from it swings.
+    #[cfg(test)]
     pub(crate) fn swings(&self, layer: usize) -> bool {
-        self.earrings.iter().any(|e| e.layer == layer && e.hang.is_none())
+        self.hanging(layer) == Some(Hangs::Whole)
+    }
+
+    /// How what is drawn in `layer` hangs from where it is held, if it does.
+    pub(crate) fn hanging(&self, layer: usize) -> Option<Hangs> {
+        self.earrings.iter().find(|e| e.layer == layer).map(|e| if e.hang.is_none() { Hangs::Whole } else { Hangs::Below })
     }
 
     /// How far the earring drawn in `layer` has swung across and toward her (roll, pitch).
@@ -383,15 +398,17 @@ fn hang_carried(p: &mut Pendulum, k: &crate::attach::Carried, hang: &Hang, grid:
     let (x, y) = (h[0] * fx + h[3] * fy + h[6], h[1] * fx + h[4] * fy + h[7]);
     p.first_step(x, y, h[1].atan2(h[0]), t, yaw, nod, dt, physics);
     let keyed = k.keyed.as_deref().unwrap_or(rest);
-    let det = h[0] * h[4] - h[3] * h[1];
     let w = leant(k.m, k.anchor, k.lean);
-    if !physics || det == 0.0 {
+    let det = h[0] * h[4] - h[3] * h[1];
+    if det == 0.0 {
+        // Never so: its carry is its host's turn there, a unit rotation (`bendHanging` would leave it as it was).
         for (v, r) in grid.iter_mut().zip(keyed) {
             *v = placed(&w, *r);
         }
         return;
     }
-    let s = swung(p, yaw, [x, y], hang.from).map(f64::from);
+    // Without her physics it is not swung (`!enabled`), and bends by its carry over itself, as the reference does.
+    let s = if physics { swung(p, yaw, [x, y], hang.from) } else { k.m }.map(f64::from);
     // The swing in its own space: host⁻¹ · swung.
     let (ia, ib, ic, id) = (h[4] / det, -h[1] / det, -h[3] / det, h[0] / det);
     let (r0, r1, r3, r4) = (ia * s[0] + ic * s[1], ib * s[0] + id * s[1], ia * s[3] + ic * s[4], ib * s[3] + id * s[4]);
