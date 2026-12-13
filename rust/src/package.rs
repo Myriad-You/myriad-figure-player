@@ -894,8 +894,6 @@ impl ShellProfile {
         let ordered = f.points.windows(2).all(|w| w[1].v > w[0].v) && f.points.iter().all(|c| within(c.v, 0.0, 1.0) && within(c.z, -0.4, 0.8));
         self.version == 1
             && self.pose_corrections.as_deref().is_none_or(corrections_valid)
-            // (types.ts: a neck stands no further out than the front, nor behind the axis.)
-            && self.torso.as_ref().and_then(|t| t.neck_depth).is_none_or(|d| within(d, 0.0, 1.0))
             && (self.source == "anchor-derived" || self.source == "authored")
             && within(self.blend, 0.0, 1.0)
             && ball(&self.head)
