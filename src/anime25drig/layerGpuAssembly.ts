@@ -735,9 +735,10 @@ function skirtSpan(layers: readonly Anime25DPlaybackLayer[], source: Anime25DPla
  * point by point (bindStanding). Carried by an anchor on the leg as well, it would go twice as far as what
  * it is drawn on: in a sway the laces would leave the shoe. Unless it swings from that anchor, it lets it go
  * and is a patch of its limb, turning as the limb's column does under it, and drawn with that leg still
- * (`rides`). One that keeps its anchor (it swings from it, or no limb's column is under it) rides it whole,
- * as a rigid accessory does: its own bones no longer carry it, or it would go twice as far all the same,
- * off the shoe by the stance's lift and behind it in a turn.
+ * (`rides`). One that keeps its anchor because it swings from it, or because no limb's column is under it,
+ * rides it whole, as a rigid accessory does: its own bones no longer carry it, or it would go twice as far
+ * all the same, off the shoe by the stance's lift and behind it in a turn. (One turning by keys of its own
+ * is left as it was: its keys rewrite its vertices from rest only as the head turns.)
  */
 export function standOnLimb(
   layer: Pick<Anime25DGpuLayer, 'attachment' | 'secondaryDeformation' | 'earwearPhysics' | 'attachmentTurn' | 'rest' | 'rides' | 'localDynamic'>,
