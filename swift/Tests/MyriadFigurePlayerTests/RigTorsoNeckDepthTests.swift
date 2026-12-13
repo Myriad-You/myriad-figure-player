@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import MyriadFigurePlayer
 
-/// A package's torso may say how far out toward the front its neck stands (types.ts:177, `neckDepth`), a share of the
+/// A package's torso may say how far out toward the front its neck stands (types.ts:368, `neckDepth`), a share of the
 /// depth there: from 0 to 1 and nothing else, as the web's player holds it (types.ts:623). Absent, the neck is on the front.
 @Test func aTorsosNeckDepthOutsideZeroToOneIsRejectedAsTheWebRejectsIt() throws {
     guard case .object(let document) = try JSONDecoder().decode(JSONValue.self, from: try playback(sampleLayers)),
@@ -26,6 +26,14 @@ import Testing
     #expect(try decoded(.number(1)).torso?.neckDepth == 1)
     #expect(throws: (any Error).self) { try decoded(.number(1.5)) }
     #expect(throws: (any Error).self) { try decoded(.number(-0.5)) }
+    // The whole document as the player loads it: null is not absent there either.
+    func loaded(_ depth: JSONValue?) throws -> RigPlaybackDocument {
+        var d = document; d["shellProfile"] = profile(depth)
+        return try RigPlaybackDocument(data: JSONEncoder().encode(JSONValue.object(d)))
+    }
+    #expect(try loaded(nil).torsoProfile.neckDepth == nil)
+    #expect(try loaded(.number(0.25)).torsoProfile.neckDepth == 0.25)
+    for depth: JSONValue in [.null, .number(1.5), .string("0.5")] { #expect(throws: (any Error).self, "\(depth)") { try loaded(depth) } }
     var nan = try #require(try decoded(nil).torso); nan.neckDepth = .nan
     #expect(throws: (any Error).self) { try nan.validate(canvasWidth: 300) }
     nan.neckDepth = .infinity
