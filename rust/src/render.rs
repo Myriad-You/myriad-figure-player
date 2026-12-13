@@ -64,9 +64,10 @@ pub struct Renderer {
     /// (`set_bust_fade`); off until asked.
     bust: bool,
     fade_asked: bool,
-    /// The atlas and its mip levels: the package's rows alone, as the reference player has it. The rows added below it
-    /// at load hold what is drawn with pictures of its own (the pieces cut out of their layers, her painted mouth); the
-    /// atlas is read through `atlas_at`, by `rows_scale`, all the atlas's rows to each of the package's.
+    /// The atlas and its mip levels, its levels on the texels the reference player's are on (`gpu_rows`). The rows
+    /// added below it at load hold what is drawn with pictures of its own (the pieces cut out of their layers, her
+    /// painted mouth); the atlas is read through `atlas_at`, by `rows_scale`, all the atlas's rows to each of those on
+    /// the GPU.
     atlas: wgpu::Texture,
     rows_scale: f32,
     /// Her painted mouth's picture of its own (`ContinuousMouthTexture`), if her mouth is painted.
@@ -140,14 +141,13 @@ impl Renderer {
             return Err(RigError("rig layer count invalid"));
         }
         let atlas = &rig.atlas;
-        // The package's rows alone: its levels are made from that size, as the reference player's are, whose atlas has
-        // nothing below them (rows laid below a taller atlas move every texel of its levels).
-        let rows = playback.atlas_read_height.map_or(atlas.height, |h| (h as u32).min(atlas.height)).max(1);
+        let read = playback.atlas_read_height.map_or(atlas.height, |h| (h as u32).min(atlas.height)).max(1);
+        if let Some(layer) = past_rows(playback, atlas.height, read).first() {
+            debug_assert!(false, "{} is read from the atlas below its package's rows", playback.layers[*layer].name);
+        }
+        let rows = gpu_rows(atlas.width, atlas.height, read);
         if atlas.width.max(rows) > device.limits().max_texture_dimension_2d {
             return Err(RigError("rig atlas larger than this GPU takes"));
-        }
-        if let Some(layer) = past_rows(playback, atlas.height, rows).first() {
-            debug_assert!(false, "{} is read from the atlas below its package's rows", playback.layers[*layer].name);
         }
 
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -1322,6 +1322,16 @@ fn cut_pictures(playback: &crate::package::Playback, atlas: &crate::package::Atl
             Some((i, crate::arm3d::picture::Tex { premultiplied: true, ..crate::arm3d::picture::Tex::new(art.pixels, art.width, art.height, false) }))
         })
         .collect()
+}
+
+/// How many of the atlas's `height` rows go on the GPU, `read` of them the package's: the package's alone, as the
+/// reference player's atlas has nothing below them, whose levels are made from that size (`generateMipmap` reads each
+/// level at the middle of each texel of the one above: rows laid below a package `read` rows high not halving evenly to
+/// its last level move every texel of the levels under it). All of them when both halve evenly to the last level: the
+/// levels fall on the same texels either way, and the atlas is read where it is without the scaling's roundings.
+pub(crate) fn gpu_rows(width: u32, height: u32, read: u32) -> u32 {
+    let even = 1 << (crate::package::level_count(width, read) - 1);
+    if read.is_multiple_of(even) && height.is_multiple_of(even) { height } else { read }
 }
 
 /// What `owned` binds her painted mouth's picture by, with its layer (no `Tex` has it).

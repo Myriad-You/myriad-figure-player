@@ -2964,9 +2964,9 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     assert_eq!(at(7, 20), [0, 255, 0, 255]);
 }
 
-/// The atlas on the GPU is the package's own size, as the reference player's is: what is laid below it at load (her
-/// painted mouth's block here) is drawn from pictures of its own, and the rest is read where it is, its levels made
-/// from that size.
+/// The atlas on the GPU is the package's own size when its rows do not halve evenly to its last level, as the reference
+/// player's is: what is laid below it at load (her painted mouth's block here) is drawn from pictures of its own, and
+/// the rest is read where it is, its levels made from that size.
 #[test]
 fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_picture() {
     let Some((_one_at_a_time, device, queue)) = gpu() else {
@@ -2993,18 +2993,29 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
     }
     ls[2]["fade"] = json!("mouthClose");
     (ls[3]["fade"], ls[3]["synthetic"]) = (json!("mouthOpen"), json!(true));
-    let rig = Rig::read(&serde_json::to_vec(&m).unwrap(), &png_of(256, 256, &rgba)).unwrap();
+    // 254 rows high: halving twice, they do not stay whole.
+    for l in ls.iter_mut() {
+        l["atlas"]["h"] = json!(l["h"].as_f64().unwrap() / 254.0);
+    }
+    let rig = Rig::read(&serde_json::to_vec(&m).unwrap(), &png_of(256, 254, &rgba[..256 * 254 * 4])).unwrap();
     let playback = &rig.playback;
     let mouth = playback.continuous_mouth.as_ref().expect("her mouth is painted");
-    assert_eq!(playback.atlas_read_height, Some(256));
-    assert!(rig.atlas.height > 256, "the block is laid below the atlas: {}", rig.atlas.height);
+    assert_eq!(playback.atlas_read_height, Some(254));
+    assert!(rig.atlas.height > 254, "the block is laid below the atlas: {}", rig.atlas.height);
     // Nothing but her painted mouth is read below the package's rows; her skirt reaches down to them.
-    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 256), Vec::<usize>::new());
+    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 254), Vec::<usize>::new());
     let skirt_at = playback.layers.iter().position(|l| l.name == "skirt").unwrap();
     assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 240), vec![skirt_at]);
+    // A package 256 rows high keeps its levels on the same texels with rows laid below it (a multiple of 4 high, as
+    // they always are): the atlas goes on the GPU whole. Not one of 254 or 255 rows, nor below 258 of them.
+    assert_eq!(crate::render::gpu_rows(256, 292, 256), 292);
+    assert_eq!(crate::render::gpu_rows(256, 292, 254), 254);
+    assert_eq!(crate::render::gpu_rows(256, 292, 255), 255);
+    assert_eq!(crate::render::gpu_rows(256, 258, 256), 256);
+    assert_eq!(crate::render::gpu_rows(256, 256, 256), 256);
 
     let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(playback).unwrap()).unwrap();
-    assert_eq!(renderer.atlas_size(), (256, 256), "the package's own size");
+    assert_eq!(renderer.atlas_size(), (256, 254), "the package's own size");
     let (w, h) = (300u32, 400u32);
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
