@@ -3,7 +3,7 @@ import type { Arm3DStance } from './arm3dReach'
 import type { Anime25DArmModel } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { affineFit, arm3DLayerDrawn, arm3DOnBody, sleeveLineHeldOff } from './arm3dArm'
+import { affineFit, Arm3DSide, arm3DLayerDrawn, arm3DOnBody, sleeveLineHeldOff } from './arm3dArm'
 import { arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
@@ -216,11 +216,32 @@ test('the arm leans with the body as the figure\'s shader leans every layer: abo
   assert.ok(Math.abs(bent[0] - (300 + 400 * Math.sin(lean / 2))) < 1e-9)
 })
 
+test('held, the gesture layer laid under the arm is where the figure draws it, its own transform taken, then on her leaning body', () => {
+  const roll = 0.004
+  const layerTransform = new Float32Array([Math.cos(roll), Math.sin(roll), 0, -Math.sin(roll), Math.cos(roll), 0, 1.25, -0.75, 1])
+  const rest = new Float32Array([300, 400, 340, 400, 300, 460])
+  const deformed = new Float32Array([312.5, 401.25, 352.5, 401.25, 312.5, 461.25])
+  const layer = { rest, deformed, layerTransform, indices: [0, 1, 2], source: { x: 280, y: 380, w: 100, h: 100 } }
+  type HeldOf = (g: unknown) => { pos: Float32Array, near: number } | undefined
+  const heldMesh = (Arm3DSide.prototype as unknown as { heldMesh: HeldOf }).heldMesh
+  const drawn = arm3DLayerDrawn(deformed, layerTransform)
+  const still = heldMesh.call({ body: null, heldPicture: Arm3DSide.prototype.heldPicture }, { near: 1, exact: 1, layer })!
+  assert.deepEqual(Array.from(still.pos), Array.from(drawn))
+  const body = { bodyPivotX: 300, bodyPivotY: 800, bodyRotationCosine: Math.cos(0.05), bodyRotationSine: Math.sin(0.05), bodyBendHeight: 0, bodyLift: 2 }
+  const leaning = heldMesh.call({ body, heldPicture: Arm3DSide.prototype.heldPicture }, { near: 1, exact: 1, layer })!
+  for (let i = 0; i < rest.length; i += 2) {
+    const q = arm3DOnBody([drawn[i], drawn[i + 1], 0], body)
+    assert.equal(leaning.pos[i], Math.fround(q[0]))
+    assert.equal(leaning.pos[i + 1], Math.fround(q[1]))
+  }
+})
+
 test('held, the gesture\'s drawing lies where the figure draws its layer: through the layer\'s own transform, in single precision', () => {
   // A rigid layer's transform as the renderer takes it (column-major): turned a little with her head, carried up by her breath.
   const roll = 0.004
   const m = new Float32Array([Math.cos(roll), Math.sin(roll), 0, -Math.sin(roll), Math.cos(roll), 0, 1.25, -0.75, 1])
-  const deformed = new Float32Array([312.5, 401.25, 280.125, 655.5, 0, 0])
+  // (The third: where rounding each step to a float, as the GPU does, comes out otherwise than rounding once.)
+  const deformed = new Float32Array([312.5, 401.25, 280.125, 655.5, 250.1, 550.43, 0, 0])
   const drawn = arm3DLayerDrawn(deformed, m)
   assert.equal(drawn.length, deformed.length)
   for (let i = 0; i < deformed.length; i += 2) {
