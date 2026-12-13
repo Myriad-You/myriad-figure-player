@@ -5,7 +5,8 @@ public struct RigTorsoProfile: Codable, Sendable {
     public var blend, centerX, radiusX, radiusZ: Double
     public var yawFollowScale: Double?
     /// types.ts:177 (a50933b8a): how far out toward the front the neck stands, as a share of the depth there (1 absent: on
-    /// the front). Set only for a standing figure's trunk (RigTorso.figureProfile).
+    /// the front). Set only for a standing figure's trunk (RigTorso.figureProfile); set, it also makes the trunk a
+    /// figure's, whose cylinder falls away at its edge by `RigTorso.figureRound` rather than as a circle.
     public var neckDepth: Double? = nil
     public func validate(canvasWidth: Double) throws {
         let fields = [(blend, 0.0, 1.0), (centerX, 0, canvasWidth), (radiusX, 1, canvasWidth), (radiusZ, 1, canvasWidth)]
@@ -130,10 +131,20 @@ public enum RigTorso {
     public static func project(_ point: SIMD2<Double>, profile: RigTorsoProfile, rotation: Rotation, blend: Double, chest: ChestShape? = nil, skinWeight: Double = 1, volumeScale: Double = 1, depthScale: Double = 1) -> SIMD2<Double> {
         SIMD2(point.x + offset(point, profile: profile, rotation: rotation, blend: blend, chest: chest, skinWeight: skinWeight, volumeScale: volumeScale, depthScale: depthScale), point.y)
     }
+    /// A standing figure's cylinder falls away to its edge no steeper than it does at `figureEdgeFrom` of its half-width,
+    /// and on at that slope a little past the edge. A circle's side is upright at its edge: turned the full way of a
+    /// figure's turn, the clothing drawn there on the far side would be carried across faster than it is wide, and fold
+    /// over itself (figureRound, torsoDeformation.ts:381).
+    static let figureEdgeFrom = 0.86
+    static func figureRound(_ across: Double) -> Double {
+        let height = (1 - figureEdgeFrom * figureEdgeFrom).squareRoot()
+        if across <= figureEdgeFrom { return (1 - across * across).squareRoot() }
+        return max(0, height - (across - figureEdgeFrom) * (figureEdgeFrom / height))
+    }
     private static func offset(_ point: SIMD2<Double>, profile p: RigTorsoProfile, rotation r: Rotation, blend: Double, chest: ChestShape?, skinWeight: Double, volumeScale: Double, depthScale: Double = 1) -> Double {
         guard p.enabled, blend > 0, r.active else { return 0 }
         let x = point.x - p.centerX, normalized = x / p.radiusX
-        var z = sqrt(max(0, 1 - min(1, normalized * normalized))) * p.radiusZ * depthScale, silhouette = 0.0
+        var z = (p.neckDepth == nil ? sqrt(max(0, 1 - min(1, normalized * normalized))) : figureRound(abs(normalized))) * p.radiusZ * depthScale, silhouette = 0.0
         if let chest {
             let nx = (point.x - chest.centerX) / chest.radiusX, ny = (point.y - chest.centerY) / chest.radiusY
             let distance = max(abs(nx), abs(ny))

@@ -210,3 +210,29 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     // Behind them: the other way from where they have gone (standing.ts:244).
     #expect(abs(most) > 0.05 && most * across < 0)
 }
+
+@Test func aStandingFiguresCylinderFallsAwayNoSteeperThanAtItsEdgeAsTheTypeScriptPlayersDoes() {
+    // A standing figure's trunk (neckDepth set): past 0.86 of its half-width the depth falls on at that slope, not as a
+    // circle's upright side (figureRound, torsoDeformation.ts:381). Values from the TypeScript player's
+    // deformAnime25DTorsoShellPoint on the same profile, turned 0.45 rad.
+    let figure = RigTorsoProfile(enabled: true, blend: 1, centerX: 500, radiusX: 100, radiusZ: 75, yawFollowScale: nil, neckDepth: 0.25)
+    let rotation = RigTorso.Rotation(yaw: 0.45)
+    let seen: [(Double, Double)] = [(0, 535.2688963519498), (-0.5, 485.4771940527819), (0.5, 572.5033809070896), (-0.86, 437.7523458621496), (0.86, 589.9590711889283),
+        (-0.9, 431.3223266213642), (0.9, 591.0690905075503), (-0.95, 423.2831367207676), (0.95, 592.5014560145182), (-1, 415.242667598301), (1, 593.9827011747178),
+        (-1.05, 407.2015061776124), (1.05, 595.5118399079826), (-1.2, 385.2939223396327), (1.2, 602.130549733784)]
+    for (across, x) in seen {
+        let drawn = RigTorso.project(SIMD2(500 + across * 100, 300), profile: figure, rotation: rotation, blend: 1)
+        #expect(abs(drawn.x - x) < 1e-9, "\(across) across: \(drawn.x) not \(x)")
+    }
+    // Its depth there is the trunk's scaled by the front's (figureFrontDepth): figureRound's, times radiusZ × depthScale.
+    for (across, x) in [(-0.9, 424.7646590816198), (0.9, 585.6062307672413), (1, 590.7103075381663), (1.05, 593.2821847846164)] {
+        let drawn = RigTorso.project(SIMD2(500 + across * 100, 300), profile: figure, rotation: rotation, blend: 1, depthScale: 0.6)
+        #expect(abs(drawn.x - x) < 1e-9, "\(across) across, 0.6 deep: \(drawn.x) not \(x)")
+    }
+    // A bust's (no neckDepth) is still the circle, upright at its edge.
+    var bust = figure; bust.neckDepth = nil
+    for (across, x) in [(0.9, 590.8508697897452), (0.95, 591.0858870899392), (1, 585.8935190793729), (1.05, 589.9807828328246)] {
+        let drawn = RigTorso.project(SIMD2(500 + across * 100, 300), profile: bust, rotation: rotation, blend: 1)
+        #expect(abs(drawn.x - x) < 1e-9, "a bust's, \(across) across: \(drawn.x) not \(x)")
+    }
+}
