@@ -351,7 +351,7 @@ export function settleDependentLayers(
 
 /**
  * Every rigid layer's carry this frame, hidden or not; every visible layer's
- * vertices when they can have moved. Counts the work when the frame is sampled.
+ * vertices when they can have moved, and those of a layer a modelled arm follows. Counts the work when the frame is sampled.
  */
 export function deformLayers(
   layers: readonly Anime25DGpuLayer[],
@@ -365,9 +365,7 @@ export function deformLayers(
     const visible =
       worked(layer) ||
       Boolean(
-        layer.attachmentDependents?.some((child) =>
-          shouldDeformLayer(child.source, child.frameOpacity),
-        ),
+        layer.attachmentDependents?.some((child) => worked(child)),
       )
     const updateLocalGeometry = layer.deformationPlan.cacheable
       ? shouldUpdateAnime25DLayerGeometry(
@@ -441,8 +439,8 @@ export function deformLayers(
  * hidden while a gesture's arm is up, and the picture's foot and cut sides the modelled arm is cut at are partly its
  * vertices: left as last drawn, the cut would stay where the figure was then, not where she is now.
  */
-function worked(layer: Pick<Anime25DGpuLayer, 'source' | 'frameOpacity' | 'followedByArm'>): boolean {
-  return shouldDeformLayer(layer.source, layer.frameOpacity) || layer.followedByArm === true
+function worked(layer: Pick<Anime25DGpuLayer, 'source' | 'frameOpacity' | 'followedByArms'>): boolean {
+  return shouldDeformLayer(layer.source, layer.frameOpacity) || (layer.followedByArms ?? 0) > 0
 }
 
 /**
