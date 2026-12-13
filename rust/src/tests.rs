@@ -2431,9 +2431,8 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
     // Without her physics it keeps where its carry puts it, untwisted however her head is turned, leant as she
     // leans; nothing else is touched.
     let still = set(None, false, 0.6);
-    for i in 0..mesh.rest.len() {
-        let expected = if charm.contains(&i) { placed_at(&carry(None), mesh.rest[i]) } else { mesh.rest[i] };
-        assert_eq!(still[i], expected, "vertex {i}");
+    for (i, (&at, &r)) in still.iter().zip(&mesh.rest).enumerate() {
+        assert_eq!(at, if charm.contains(&i) { placed_at(&carry(None), r) } else { r }, "vertex {i}");
     }
     let leant = set(Some(1.25), false, 0.6);
     for i in charm.clone() {
