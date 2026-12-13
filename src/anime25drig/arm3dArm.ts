@@ -1017,7 +1017,9 @@ export class Arm3DSide {
   private heldMesh(g: Gesture): Arm3DFrame['held'] {
     if (g.near <= 0.004) return undefined
     const { rest } = g.layer
-    // Where the figure draws it: its own transform too (a rigid layer's, her breath and its share of her head's roll).
+    // Where the figure draws it: its own transform too (a rigid layer's: her breath, and in the body's group its share
+    // of her head's turn and roll). (A layer hidden this frame keeps the transform it was last drawn with, as its
+    // `deformed`.)
     const drawn = arm3DLayerDrawn(g.layer.deformed, g.layer.layerTransform)
     const n = rest.length / 2
     const pos = new Float32Array(n * 2)
@@ -1068,7 +1070,8 @@ export type Arm3DBodyFrame = Pick<Anime25DRenderFrame, 'bodyPivotX' | 'bodyPivot
 
 /**
  * A layer's vertices (`deformed`) where the renderer draws them: through its transform (`m`, column-major, as
- * `u_layer_transform`) as the vertex shader takes it, in single precision.
+ * `u_layer_transform`), written as the vertex shader writes it, in single precision (a GPU may fuse or order its sums
+ * otherwise, within a float's last place).
  */
 export function arm3DLayerDrawn(deformed: ArrayLike<number>, m: ArrayLike<number>): Float32Array {
   const out = new Float32Array(deformed.length)

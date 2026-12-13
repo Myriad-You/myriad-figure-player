@@ -334,6 +334,8 @@ export function modelledFigure({ L = ['wave', 'point'], R = ['wave', 'chin'] }: 
       baseRole: source.role,
       rest,
       deformed: rest.slice(),
+      // (As every layer is made: `layerGpuAssembly` starts it at the identity.)
+      layerTransform: Float32Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1]),
       indices: Uint16Array.from([0, 1, 2, 0, 2, 3]),
       renderKind: 'ordinary',
       frameOpacity: 1,

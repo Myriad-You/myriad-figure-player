@@ -225,8 +225,14 @@ test('held, the gesture layer laid under the arm is where the figure draws it, i
   type HeldOf = (g: unknown) => { pos: Float32Array, near: number } | undefined
   const heldMesh = (Arm3DSide.prototype as unknown as { heldMesh: HeldOf }).heldMesh
   const drawn = arm3DLayerDrawn(deformed, layerTransform)
-  const still = heldMesh.call({ body: null, heldPicture: Arm3DSide.prototype.heldPicture }, { near: 1, exact: 1, layer })!
+  const still = heldMesh.call({ body: null, heldPicture: Arm3DSide.prototype.heldPicture }, { near: 1, exact: 1, layer }) as { pos: Float32Array, toDrawn: number[] }
   assert.deepEqual(Array.from(still.pos), Array.from(drawn))
+  // What lies there is mapped back to the layer's picture (the ground's cut and the upper arm's mark are taken through it).
+  const t = still.toDrawn
+  for (let i = 0; i < rest.length; i += 2) {
+    assert.ok(Math.abs(t[0] * drawn[i] + t[1] * drawn[i + 1] + t[2] - rest[i]) < 1e-3)
+    assert.ok(Math.abs(t[3] * drawn[i] + t[4] * drawn[i + 1] + t[5] - rest[i + 1]) < 1e-3)
+  }
   const body = { bodyPivotX: 300, bodyPivotY: 800, bodyRotationCosine: Math.cos(0.05), bodyRotationSine: Math.sin(0.05), bodyBendHeight: 0, bodyLift: 2 }
   const leaning = heldMesh.call({ body, heldPicture: Arm3DSide.prototype.heldPicture }, { near: 1, exact: 1, layer })!
   for (let i = 0; i < rest.length; i += 2) {
@@ -240,7 +246,7 @@ test('held, the gesture\'s drawing lies where the figure draws its layer: throug
   // A rigid layer's transform as the renderer takes it (column-major): turned a little with her head, carried up by her breath.
   const roll = 0.004
   const m = new Float32Array([Math.cos(roll), Math.sin(roll), 0, -Math.sin(roll), Math.cos(roll), 0, 1.25, -0.75, 1])
-  // (The third: where rounding each step to a float, as the GPU does, comes out otherwise than rounding once.)
+  // (The third: where rounding each step to a float, as the shader is written, comes out otherwise than rounding once.)
   const deformed = new Float32Array([312.5, 401.25, 280.125, 655.5, 250.1, 550.43, 0, 0])
   const drawn = arm3DLayerDrawn(deformed, m)
   assert.equal(drawn.length, deformed.length)
@@ -255,6 +261,7 @@ test('held, the gesture\'s drawing lies where the figure draws its layer: throug
     assert.ok(Math.abs(drawn[i + 1] - (x * Math.sin(roll) + y * Math.cos(roll) - 0.75)) < 1e-3)
   }
   assert.ok(Math.max(...drawn.map((v, i) => Math.abs(v - deformed[i]))) > 1)
+  assert.notEqual(drawn[5], Math.fround(m[1] * deformed[4] + m[4] * deformed[5] + m[7]))
   // The identity leaves it where it was deformed to.
   assert.deepEqual(arm3DLayerDrawn(deformed, new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1])), deformed)
 })
