@@ -478,7 +478,7 @@ impl Stage {
         let sticker_eyes = crate::rebound::sticker_eyes(d, target);
         self.rebound.step(elapsed, d[Key::eyeOpenL].max(d[Key::eyeOpenR]), d[Key::eyeWide], [d[Key::eyeX], d[Key::eyeY]], sticker_eyes);
         // Her torso follows a share of her head's turn and her body's sway (`stepAnime25DTorsoShellRotation`).
-        let follow = playback.shell_profile.as_ref().and_then(|s| s.torso.as_ref()).and_then(|t| t.yaw_follow_scale).unwrap_or(1.0)
+        let follow = playback.shell_profile.as_ref().and_then(|s| s.torso.yaw_follow_scale).unwrap_or(1.0)
             * (responded[Key::bodyYaw] as f64).clamp(0.0, 1.0);
         // What sways her: her body as she shows it, her breath and weight shift in it.
         let sway = d[Key::body] as f64;
