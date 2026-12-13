@@ -264,6 +264,12 @@ impl Earwear {
         self.earrings.iter().any(|e| e.layer == layer && e.hang.is_none())
     }
 
+    /// How far the earring drawn in `layer` has swung toward her.
+    #[cfg(test)]
+    pub(crate) fn pitch(&self, layer: usize) -> Option<f64> {
+        self.earrings.iter().find(|e| e.layer == layer).map(|e| e.pendulum.pitch)
+    }
+
     /// A swinging head ornament's vertices' shares of its swing.
     #[cfg(test)]
     pub(crate) fn hang(&self, layer: usize) -> Option<&[f32]> {
@@ -291,7 +297,6 @@ impl Earwear {
 
     /// Swings each earring in `positions` (carried by her head) at `t`; without her `physics` it
     /// hangs as her head carries it, neither swung nor twisted (`earwearPhysics.ts` `!enabled`).
-    #[allow(clippy::too_many_arguments)]
     /// `held`: the carries of the accessories held rigid this frame (`Attachment::apply`); an earring held so
     /// swings from its carry, as the reference player's does from its `layerTransform`, and `rest` is what that
     /// carries (its own vertices as they rest this frame).
@@ -339,26 +344,26 @@ impl Earwear {
 /// `EarwearPhysics.apply` on an earring held rigid: it hangs from where its carry `k` puts the point it is held at,
 /// its host's turn read off that carry (`atan2(m[1], m[0])`), and its swing is written in place of the carry, in
 /// f32 as the reference player's `layerTransform` is; then its lean (`leanAnime25DAttachment`), and its vertices
-/// where that carries `rest`, as the vertex stage multiplies them (f32). Without physics it keeps its carry.
+/// where that carries `rest`, as the vertex stage multiplies them (f32). Without physics it keeps its carry (leant).
 #[allow(clippy::too_many_arguments)]
 fn swing_carried(p: &mut Pendulum, k: &crate::attach::Carried, grid: &mut [[f32; 2]], rest: &[[f32; 2]], t: f64, yaw: f64, nod: f64, dt: f32, physics: bool) {
     let [ax, ay] = k.anchor;
     let m = k.m.map(f64::from);
     let (x, y) = (m[0] * ax + m[3] * ay + m[6], m[1] * ax + m[4] * ay + m[7]);
     p.first_step(x, y, m[1].atan2(m[0]), t, yaw, nod, dt, physics);
-    if !physics {
-        return;
+    let mut w = k.m;
+    if physics {
+        // Hung by its swing in place of its host's turn, foreshortened as it swings toward her, and twisted as
+        // her head turns: the XY projection of Rz(roll) Rx(pitch) Ry(twist) (`keyRoll` nil: a swinging earring
+        // takes no key of its own).
+        let twist = (yaw * 0.4).clamp(-0.45, 0.45);
+        let (s, c) = p.roll.sin_cos();
+        let (sp, cp) = p.pitch.sin_cos();
+        let (st, ct) = twist.sin_cos();
+        w = [(c * ct - s * sp * st) as f32, (s * ct + c * sp * st) as f32, 0.0, (-s * cp) as f32, (c * cp) as f32, 0.0, 0.0, 0.0, 1.0];
+        w[6] = (x - w[0] as f64 * ax - w[3] as f64 * ay) as f32;
+        w[7] = (y - w[1] as f64 * ax - w[4] as f64 * ay) as f32;
     }
-    // Hung by its swing in place of its host's turn, foreshortened as it swings toward her, and twisted as
-    // her head turns: the XY projection of Rz(roll) Rx(pitch) Ry(twist) (`keyRoll` nil: a swinging earring
-    // takes no key of its own).
-    let twist = (yaw * 0.4).clamp(-0.45, 0.45);
-    let (s, c) = p.roll.sin_cos();
-    let (sp, cp) = p.pitch.sin_cos();
-    let (st, ct) = twist.sin_cos();
-    let mut w = [(c * ct - s * sp * st) as f32, (s * ct + c * sp * st) as f32, 0.0, (-s * cp) as f32, (c * cp) as f32, 0.0, 0.0, 0.0, 1.0];
-    w[6] = (x - w[0] as f64 * ax - w[3] as f64 * ay) as f32;
-    w[7] = (y - w[1] as f64 * ax - w[4] as f64 * ay) as f32;
     if let Some(scale) = k.lean {
         let f = w.map(f64::from);
         let at = [f[0] * ax + f[3] * ay + f[6], f[1] * ax + f[4] * ay + f[7]];

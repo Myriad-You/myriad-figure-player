@@ -2426,8 +2426,42 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
             assert!((positions[i][0] as f64 - expected[0]).abs() < 1e-3 && (positions[i][1] as f64 - expected[1]).abs() < 1e-3, "vertex {i}: {:?}, not {expected:?}", positions[i]);
         }
     }
-    // Without her physics it keeps where its carry left it.
-    assert_eq!(set(None, false), mesh.rest);
+    // Without her physics it keeps where its carry puts it, unswung.
+    let still = set(None, false);
+    for i in charm.clone() {
+        let r = mesh.rest[i];
+        assert_eq!(still[i], [m[0] * r[0] + m[3] * r[1] + m[6], m[1] * r[0] + m[4] * r[1] + m[7]], "vertex {i}");
+    }
+    // Swung, twisted as her head turns and foreshortened as it swings toward her, over many frames: as it swings
+    // from where its vertices were put, its host's turn read off them, within the precision that was off by.
+    let (mut by_carry, mut by_vertices) = (crate::earwear::Earwear::new(&hanging, &mesh, None), crate::earwear::Earwear::new(&hanging, &mesh, None));
+    let mut pitched = false;
+    for frame in 0..40 {
+        // Her head carried across and turning toward her (its swing toward her, `z`, comes of her turn).
+        let mut d = Driver::default();
+        d[Key::angleX] = (frame as f32 / 12.0).min(1.0) * 0.6;
+        d[Key::angleY] = 0.4;
+        let dx = (frame as f64 * 3.0).min(45.0);
+        let k = crate::attach::Carried { layer: 1, m: [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (dx + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0], anchor: hold.anchor, lean: None };
+        let placed: Vec<[f32; 2]> = mesh.rest.iter().map(|&r| placed_at(&k, r)).collect();
+        let (mut a, mut b) = (placed.clone(), placed);
+        let t = frame as f64 / 60.0;
+        by_carry.apply(&mut a, &mesh.rest, &[k], &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
+        by_vertices.apply(&mut b, &mesh.rest, &[], &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
+        pitched |= by_carry.pitch(1).is_some_and(|p| p.abs() > 1e-3);
+        for i in charm.clone() {
+            assert!((a[i][0] - b[i][0]).abs() < 2e-3 && (a[i][1] - b[i][1]).abs() < 2e-3, "frame {frame} vertex {i}: {:?} {:?}", a[i], b[i]);
+        }
+        if frame == 39 {
+            assert!(charm.clone().any(|i| (a[i][0] - placed_at(&k, mesh.rest[i])[0]).abs() > 0.5), "it swung");
+        }
+    }
+    assert!(pitched, "it swung toward her too");
+}
+
+/// Where the carry `k` puts `r`, in f32 step by step.
+fn placed_at(k: &crate::attach::Carried, r: [f32; 2]) -> [f32; 2] {
+    [k.m[0] * r[0] + k.m[3] * r[1] + k.m[6], k.m[1] * r[0] + k.m[4] * r[1] + k.m[7]]
 }
 
 #[test]
