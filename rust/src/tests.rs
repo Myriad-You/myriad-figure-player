@@ -408,6 +408,43 @@ fn her_torso_follows_a_share_of_her_head_across_its_cylinder() {
 }
 
 #[test]
+fn a_neck_depth_her_package_gives_is_read_and_one_out_of_range_or_null_refuses_it() {
+    // types.ts (`isAnime25DShellProfile`): `neckDepth`, where given, a finite number in [0, 1]; else no playback.
+    let read = |neck: Option<serde_json::Value>| {
+        let mut s = shell();
+        s["torso"] = json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60});
+        if let Some(neck) = neck {
+            s["torso"]["neckDepth"] = neck;
+        }
+        Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s})))
+            .map(|p| p.shell_profile.unwrap().torso.unwrap().neck_depth)
+    };
+    assert_eq!(read(None), Ok(None));
+    for at in [0.0, 0.35, 1.0] {
+        assert_eq!(read(Some(json!(at))), Ok(Some(at)), "{at}");
+    }
+    for refused in [json!(null), json!(-0.01), json!(1.01), json!(40), json!("0.5"), json!(true), json!([0.5])] {
+        assert!(read(Some(refused.clone())).is_err(), "{refused}");
+    }
+    // Refused for it whatever else her torso holds (an explicit null follow too, which only drops the torso): null, or
+    // out of range.
+    for neck in [json!(null), json!(2), json!(-1)] {
+        let mut s = shell();
+        s["torso"] = json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": null, "neckDepth": neck});
+        assert!(Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).is_err(), "{neck}");
+    }
+    // (One in range, with that null follow: read, the torso let go as before.)
+    let mut s = shell();
+    s["torso"] = json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": null, "neckDepth": 0.5});
+    let read = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).unwrap();
+    assert!(read.shell_profile.unwrap().torso.is_none());
+    // Nor does her cylinder take one out of range (`RigTorsoProfile.validate`).
+    let torso = |neck: f64| crate::package::TorsoProfile { enabled: true, blend: 0.5, center_x: 150.0, radius_x: 100.0, radius_z: 60.0, yaw_follow_scale: None, neck_depth: Some(neck) };
+    assert!(torso(1.0).valid(300.0) && torso(0.0).valid(300.0));
+    assert!(!torso(1.5).valid(300.0) && !torso(-0.5).valid(300.0) && !torso(f64::NAN).valid(300.0));
+}
+
+#[test]
 fn not_breathing_she_holds_at_mid_breath() {
     // bodyFrames.ts: `breath = 0.5 + residual · weight`, `breathHead = 0.5 + 0.5 sin(…) · weight`.
     for t in [0.0, 0.7, 1.9, 3.1] {

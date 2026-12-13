@@ -819,7 +819,8 @@ impl Figure {
         let torso = torso::cylinder(playback, activation);
         let across = |x: f32, weight: f32| torso.as_ref().map_or(0.0, |(t, blend)| torso::offset_x(x as f64, t, frame.torso, blend * weight as f64) as f32);
         let neck_offset = torso::neck_offset(playback, activation, frame.torso);
-        // Standing, her front stands out less toward her neck (`figureFrontDepth`), down to her chest.
+        // Given a neck's depth (a standing figure's always, a bust's as her package gives it), her front stands out
+        // less toward her neck (`figureFrontDepth`), down to her chest.
         let chest_y = frame.chest.map_or(a.neck_bottom as f64 + face_h as f64 * 0.5, |c| c.region_y);
         let depth = |t: &crate::package::TorsoProfile, y: f32| torso::front_depth(t, y as f64, a.neck_bottom as f64, chest_y);
         let neck_blend = |y: f32| {
@@ -1170,7 +1171,9 @@ impl Figure {
                     points.iter_mut().for_each(|p| p[1] -= shrug);
                 }
                 let (cx, cy) = part.rect.center();
-                let standing = torso.as_ref().is_some_and(|(t, _)| t.neck_depth.is_some());
+                // Standing (`frame.figure`), a sleeve is her arm's column where it has one (`torsoTurn`): not
+                // as her trunk's neck is deep, which a bust's package may give.
+                let standing = frame.body.is_some();
                 let shift = match part.torso {
                     Some(TorsoMode::Sleeve) if standing => None,
                     Some(TorsoMode::Sleeve) => torso.as_ref().map(|(t, _)| across(torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t) as f32, torso::SLEEVE as f32)),
