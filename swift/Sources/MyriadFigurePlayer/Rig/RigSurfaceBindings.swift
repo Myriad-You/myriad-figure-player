@@ -56,19 +56,22 @@ public struct RigSurfaceBindings: Sendable {
         self.contacts = contacts; self.contactHosts = contactHosts; self.crops = crops; self.dependents = dependents; uncacheable = Set(crops.keys); order = hosts.map { $0.source.id }
     }
     public func requiredHosts(visible: Set<Int>) -> Set<Int> { Set(dependents.compactMap { id,children in children.contains(where: visible.contains) ? id : nil }) }
-    /// `visible` is the player's shouldDeformLayer set, including retained eye-white masks.
+    /// `visible` is the player's shouldDeformLayer set, including retained eye-white masks; `worked` (layerFrameDeformation.ts
+    /// `worked`), what of it and besides is worked out this frame: also a layer a modelled arm follows, shown or not, which
+    /// lies on its surface and is cut at the picture's foot as when shown. (A neck bridge goes by `visible`, as the source's.)
     /// Input hosts already contain this frame's primary deformation, hair and body-local effects.
-    public mutating func resolve(frame: RigSecondaryDeformation.Frame, primary: [Int:RigLayerAttachment.Host], visible: Set<Int>, dirtyPrimary: Set<Int>, swing: RigAttachmentBindings.Swing? = nil) throws -> Frame {
+    public mutating func resolve(frame: RigSecondaryDeformation.Frame, primary: [Int:RigLayerAttachment.Host], visible: Set<Int>, worked: Set<Int>? = nil, dirtyPrimary: Set<Int>, swing: RigAttachmentBindings.Swing? = nil) throws -> Frame {
+        let worked = worked ?? visible
         guard order.allSatisfy({ primary[$0]?.mesh != nil }) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneFrameHost", defaultValue: "场景帧缺少宿主表面")) }
         var next = self, hosts = primary, dirty = dirtyPrimary
-        for id in order where visible.contains(id) {
+        for id in order where worked.contains(id) {
             guard var contact = next.contacts[id], let parent = contactHosts[id] else { continue }
             try contact.apply(unconstrained: hosts[id]!.mesh!.deformed,host: hosts[parent]!.mesh!)
             // Crop passes may have changed last frame's final arm after its contact pass.
             if contact.output != next.finalContactGeometry[id] { dirty.insert(id) } else { dirty.remove(id) }
             try hosts[id]!.mesh!.update(deformed: contact.output,transform: hosts[id]!.mesh!.transform); next.contacts[id] = contact
         }
-        for id in order where visible.contains(id) {
+        for id in order where worked.contains(id) {
             guard var crop = next.crops[id] else { continue }
             var vertices = hosts[id]!.mesh!.deformed
             if try crop.apply(to: &vertices,host: hosts[crop.hostID]!.mesh!) { dirty.insert(id) }

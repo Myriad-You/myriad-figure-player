@@ -231,6 +231,8 @@ extension Arm3D {
         private var shoulder: Followed?
         private var foot: [Followed] = []
         private var sides: [[Followed]] = [[], []]
+        /// The layers (by place) whose vertices it follows: its shoulder, the picture's foot and cut sides (arm3DFollow).
+        var followedLayers: Set<Int> { Set(([shoulder].compactMap { $0 } + foot + sides.joined()).map(\.layer)) }
         /// What the portrait draws in front of the upper arm, drawn again there.
         private(set) var front: [Int] = []
         /// Her drawn arm on this side, and pieces cut out of it.

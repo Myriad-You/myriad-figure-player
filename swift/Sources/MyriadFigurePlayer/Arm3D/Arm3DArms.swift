@@ -136,6 +136,11 @@ extension Arm3D {
         }
 
 
+        /// The layers (by id) a modelled side follows the vertices of (arm3DFollow, `followedByArms`): the scene works
+        /// them out every frame, shown or not, so a drawn arm hidden while a gesture's is up is followed where it would
+        /// be drawn now. A side that did not bind follows nothing.
+        var followed: Set<Int> { Set(sides.flatMap { s in s.side.followedLayers.map { ids[$0] } }) }
+
         /// Which sides play their gestures as a model (for `RigGestureArms(modelled:)`).
         var modelled: (left: Bool, right: Bool) { (sides.contains { $0.index == 0 }, sides.contains { $0.index == 1 }) }
 

@@ -223,6 +223,47 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(back.allSatisfy { $0.down })
 }
 
+// What her modelled arm follows is worked out every frame, shown or not (#127, `worked`, deformLayers): her drawn left
+// arm, reaching the picture's foot beside her top, is hidden under the modelled one from the first frame, yet its
+// vertices are those of the same arm drawn in her twin without a model (shown there), frame by frame as she breathes and
+// leans and turns and her arm swings: lain on her top and cut at the picture's foot as when shown.
+@Test @MainActor func whatHerModelledArmFollowsIsWorkedOutEveryFrameShownOrNot() throws {
+    func scene(modelled: Bool) throws -> RigSceneMotion {
+        let layers = [
+            layer("top", "topwear", side: nil, [200, 500, 500, 800]),
+            layer("armL", "handwear", side: "L", [330, 560, 160, 740]),
+            layer("armR", "handwear", side: "R", [700, 560, 120, 600]),
+            layer("necklace", "neckwear", side: nil, [370, 640, 100, 100]),
+        ] + (modelled ? [layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], wave)] : [])
+        // (An atlas large enough that her top's and her drawn arm's pictures show their cut at the picture's foot.)
+        return try RigSceneMotion(bindings: try RigPreviewAsset(playbackData: playback900(layers), atlasData: png(width: 256, height: 256)).prepareSceneBindings())
+    }
+    var armed = try scene(modelled: true), twin = try scene(modelled: false)
+    let ids = Dictionary(uniqueKeysWithValues: armed.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
+    let twinIDs = Dictionary(uniqueKeysWithValues: twin.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
+    let (arm, top) = (try #require(ids["armL"]), try #require(ids["top"]))
+    #expect(armed.modelled.modelled.left && !twin.modelled.modelled.left)
+    // It follows her top and her drawn arm, both at the picture's foot.
+    #expect(armed.modelled.followed.isSuperset(of: [arm, top]))
+    // (Her drawn arm lies on her top and is cut at the picture's foot as her top is there.)
+    #expect(armed.bindings.surfaces.crops[arm]?.hostID == top && armed.bindings.surfaces.contactHosts[arm] == top)
+    #expect(twin.modelled.followed.isEmpty)
+    var driver = RigDriver.workbench
+    var moved = false, first: [SIMD2<Float>]?
+    for i in 1...90 {
+        driver.body = 0.6 * sin(Double(i) / 12)
+        driver.armSwingL = 0.8 * sin(Double(i) / 7)
+        driver.angleX = 25 * sin(Double(i) / 10)
+        let a = try present(&armed, driver, i), b = try present(&twin, driver, i)
+        let hidden = try layer(a, arm), shown = try #require(b.layers.first { $0.id == twinIDs["armL"] })
+        #expect(hidden.opacity == 0 && shown.opacity > 0, "frame \(i)")
+        #expect(hidden.positions == shown.positions && hidden.transform == shown.transform, "frame \(i)")
+        first = first ?? hidden.positions
+        moved = moved || hidden.positions != first
+    }
+    #expect(moved)
+}
+
 @Test @MainActor func aModelledArmIsDrawnOverHerAndWhatIsInFrontOfItsUpperArmAgainOverIt() throws {
     guard let device = MTLCreateSystemDefaultDevice() else {
         #expect(ProcessInfo.processInfo.environment["MYRIAD_REQUIRE_GPU"] == nil, "MYRIAD_REQUIRE_GPU is set but there is no Metal device")
