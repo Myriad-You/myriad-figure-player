@@ -89,7 +89,7 @@ public struct RigSceneMotion: Sendable {
         var frame = doc.secondaryFrame(highCollar: Self.profile(bindings,outfit: outfit).highCollar)
         frame.standing = standing?.frame
         frame.figure = figure
-        // A figure's trunk turns deep while its neck and hanging sleeves stay near the axis (bodyFrames.ts:175, a50933b8a).
+        // A figure's trunk turns deep while its neck stays near the axis (figureShellProfile, bodyBinding.ts:81).
         if figure != nil { frame.torsoProfile = RigTorso.figureProfile(frame.torsoProfile) }
         frame.headTurn = bindings.makeHeadTurn()
         frame.keyedHead = doc.turnKeyforms != nil
