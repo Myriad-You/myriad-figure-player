@@ -2,11 +2,20 @@
 // are on the playback canvas (`size`), depth toward the viewer; textures are straight (not
 // premultiplied) and every output is premultiplied.
 //
-// Against the WebGL ones: clip depth here runs 0…1 (GL's −1…1 is halved and shifted); a
-// fragment's position counts rows from the top (GL's `gl_FragCoord` from the bottom), so what read
-// `rows - y` reads `y`; and as WGSL samples with implicit derivatives only in uniform control
-// flow, a fragment takes its derivatives first and samples with them (`textureSampleGrad`), or
-// at the level GL's `textureLod` names.
+// Against the WebGL ones: clip depth here runs 0…1 (GL's −1…1 is halved and shifted). What GL's
+// `texture` reads, mipmapped, is read here at the level its own derivatives give (`textureSample`,
+// the GPU working the level out as the web's does, not from derivatives taken apart), in uniform
+// control flow (first thing, while every fragment of the quad is here); what `textureLod` reads,
+// at the level it names. (A picture without levels reads alike either way, its sampler's filters
+// alike near and far: `textureSampleLevel` at 0 where WGSL's control flow wants it, as the ground's
+// cut past the cap's return.)
+//
+// The arm's own target keeps its rows as GL's framebuffer does, counted up from the bottom (`rows`
+// −1 for what is drawn into it): drawn upside down, each edge meets the samples and the
+// rasterizer's rules as the web's does (a pixel's four samples lie mirrored against a top-down
+// target's, and an edge's share of them with them), and a fragment's position there is GL's
+// `gl_FragCoord`. Her frame keeps hers from the top; what reads the arm's target from it (`laid`)
+// turns its rows back.
 
 struct Arm {
     // size.xy, push, depth
@@ -57,6 +66,8 @@ struct Arm {
     // sides.xy, origin.xy
     sides: vec4<f32>,
     foot: array<vec4<f32>, 8>,
+    // −1 drawn into the arm's own target (its rows up from the bottom), 1 into her frame; yzw unused
+    rows: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Arm;
@@ -75,9 +86,14 @@ struct Arm {
 @group(0) @binding(13) var t10: texture_2d<f32>;
 @group(0) @binding(14) var t11: texture_2d<f32>;
 
+// Clip y for `y` canvas rows down from the top, turned over (by `rows`) into the arm's own target.
+fn clip_y(y: f32) -> f32 {
+    return (1.0 - y / u.size.y * 2.0) * u.rows.x;
+}
+
 fn project(p: vec3<f32>) -> vec4<f32> {
     let z = (u.a.x - p.z) / u.size.w;
-    return vec4<f32>(p.x / u.size.x * 2.0 - 1.0, 1.0 - p.y / u.size.y * 2.0, z * 0.5 + 0.5, 1.0);
+    return vec4<f32>(p.x / u.size.x * 2.0 - 1.0, clip_y(p.y), z * 0.5 + 0.5, 1.0);
 }
 
 // ---- The sleeve (`SLEEVE_VS`, `SLEEVE_FS`). Its textures: t0 the sleeve, t1 its arm mask, t2
@@ -116,28 +132,17 @@ fn sleeve_vs(i: SleeveIn) -> SleeveOut {
     return o;
 }
 
-struct Grads {
-    uv_x: vec2<f32>,
-    uv_y: vec2<f32>,
-    own_x: vec2<f32>,
-    own_y: vec2<f32>,
-}
-
-fn sleeve_tex(t: texture_2d<f32>, uv: vec2<f32>, g: Grads) -> vec4<f32> {
-    return textureSampleGrad(t, repeat_s, uv, g.uv_x, g.uv_y);
-}
-
-fn cloth_of(tex: texture_2d<f32>, lifted: texture_2d<f32>, elbow: texture_2d<f32>, has_elbow: f32, band: vec3<f32>, uv: vec2<f32>, own: vec2<f32>, g: Grads) -> vec3<f32> {
+fn cloth_of(tex: texture_2d<f32>, lifted: texture_2d<f32>, elbow: texture_2d<f32>, has_elbow: f32, band: vec3<f32>, uv: vec2<f32>, own: vec2<f32>) -> vec3<f32> {
     let off = band.z * (1.0 - smoothstep(0.55, 0.995, u.a.z)) * smoothstep(band.x - 0.015, band.x, uv.y) * (1.0 - smoothstep(band.y, band.y + 0.015, uv.y));
     let mine = step(1.5, uv.x) * has_elbow * (1.0 - smoothstep(0.9, 0.995, u.a.z));
-    let e = textureSampleGrad(elbow, repeat_s, own, g.own_x, g.own_y).rgb;
-    return mix(mix(sleeve_tex(tex, uv, g).rgb, sleeve_tex(lifted, uv, g).rgb, off), e, mine);
+    let e = textureSample(elbow, repeat_s, own).rgb;
+    return mix(mix(textureSample(tex, repeat_s, uv).rgb, textureSample(lifted, repeat_s, uv).rgb, off), e, mine);
 }
 
-fn cloth(uv: vec2<f32>, own: vec2<f32>, g: Grads) -> vec3<f32> {
-    var c = cloth_of(t0, t2, t9, u.elbow_on.x, u.band.xyz, uv, own, g);
-    let b = cloth_of(t5, t6, t10, u.elbow_on.y, u.band_b.xyz, uv, own, g);
-    let cc = cloth_of(t7, t8, t11, u.elbow_on.z, u.band_c.xyz, uv, own, g);
+fn cloth(uv: vec2<f32>, own: vec2<f32>) -> vec3<f32> {
+    var c = cloth_of(t0, t2, t9, u.elbow_on.x, u.band.xyz, uv, own);
+    let b = cloth_of(t5, t6, t10, u.elbow_on.y, u.band_b.xyz, uv, own);
+    let cc = cloth_of(t7, t8, t11, u.elbow_on.z, u.band_c.xyz, uv, own);
     c = mix(c, b, select(0.0, u.c.x, u.c.x > 0.0));
     c = mix(c, cc, select(0.0, u.c.y, u.c.y > 0.0));
     return c;
@@ -157,18 +162,11 @@ fn pale() -> vec3<f32> {
 
 @fragment
 fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    // Derivatives first, while every fragment of the quad is here.
-    var g: Grads;
-    g.uv_x = dpdx(i.uv);
-    g.uv_y = dpdy(i.uv);
-    g.own_x = dpdx(i.own);
-    g.own_y = dpdy(i.own);
+    // Sampled first, while every fragment of the quad is here.
     let m = (i.pic - u.mask_rect.xy) / u.mask_rect.zw;
-    let mask_x = dpdx(m);
-    let mask_y = dpdy(m);
-    let mask_a = textureSampleGrad(t1, clamp_s, m, mask_x, mask_y).a;
-    let cap = textureSampleGrad(t4, clamp_s, m, mask_x, mask_y);
-    let c0 = cloth(i.uv, i.own, g);
+    let mask_a = textureSample(t1, clamp_s, m).a;
+    let cap = textureSample(t4, clamp_s, m);
+    let c0 = cloth(i.uv, i.own);
     let nz = normalize(i.nrm).z;
     let rest = u.a.z;
     var unlined = smoothstep(0.9, 0.995, rest);
@@ -196,6 +194,7 @@ fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) v
         let gp = (vec2<f32>(dot(u.to_drawn0.xyz, vec3<f32>(i.on, 1.0)), dot(u.to_drawn1.xyz, vec3<f32>(i.on, 1.0))) - u.ground_rect.xy) / u.ground_rect.zw;
         let mm = 24.0 / u.ground_rect.zw;
         let in_g = step(-mm.x, gp.x) * step(gp.x, 1.0 + mm.x) * step(-mm.y, gp.y) * step(gp.y, 1.0 + mm.y);
+        // (Without levels, as the web's: read at 0, past the cap's return where control flow is no longer uniform.)
         let cut = textureSampleLevel(t3, clamp_s, gp, 0.0).rg * in_g * u.c.z;
         a *= 1.0 - cut.r;
         edge = cut.g;
@@ -293,16 +292,10 @@ fn hand_vs(i: HandIn) -> HandOut {
 
 @fragment
 fn hand_fs(i: HandOut) -> @location(0) vec4<f32> {
-    let pic_x = dpdx(i.pic);
-    let pic_y = dpdy(i.pic);
-    let hang_x = dpdx(i.hang_pic);
-    let hang_y = dpdy(i.hang_pic);
     let fp = i.pic * u.full_map.zw + u.full_map.xy;
-    let fp_x = dpdx(fp);
-    let fp_y = dpdy(fp);
-    let hung_s = textureSampleGrad(t1, clamp_s, i.hang_pic, hang_x, hang_y);
-    let t_s = textureSampleGrad(t0, clamp_s, i.pic, pic_x, pic_y);
-    let full = textureSampleGrad(t3, clamp_s, fp, fp_x, fp_y);
+    let hung_s = textureSample(t1, clamp_s, i.hang_pic);
+    let t_s = textureSample(t0, clamp_s, i.pic);
+    let full = textureSample(t3, clamp_s, fp);
     var al = u.line.a;
     let on_mask = step(0.0, i.hang_pic.x) * step(i.hang_pic.x, 1.0) * step(0.0, i.hang_pic.y) * step(i.hang_pic.y, 1.0);
     let hung = hung_s * on_mask;
@@ -382,7 +375,7 @@ struct HeldOut {
 @vertex
 fn held_vs(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> HeldOut {
     var o: HeldOut;
-    o.at = vec4<f32>(pos.x / u.size.x * 2.0 - 1.0, 1.0 - pos.y / u.size.y * 2.0, 0.5, 1.0);
+    o.at = vec4<f32>(pos.x / u.size.x * 2.0 - 1.0, clip_y(pos.y), 0.5, 1.0);
     o.uv = uv;
     return o;
 }
@@ -407,15 +400,16 @@ fn full_vs(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn whole_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    let p = vec3<f32>(at.xy * u.j.xy, 1.0);
+    // (In the arm's target, its rows up from the bottom: `rows` less the row is the row down.)
+    let p = vec3<f32>(vec2<f32>(at.x, u.j.z - at.y) * u.j.xy, 1.0);
     let q = vec2<f32>(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
     let uv = (q - u.pic_map.xy) * u.pic_map.zw;
     let along = smoothstep(-0.12, 0.0, dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw));
     let fp = uv * u.full_map.zw + u.full_map.xy;
     let edge = min(fp, 1.0 - fp);
-    let c = textureSampleLevel(t1, clamp_s, fp, 0.0);
+    let c = textureSample(t1, clamp_s, fp);
     let in01 = step(vec2<f32>(0.0), uv) * step(uv, vec2<f32>(1.0));
-    let a = u.i.y * along * smoothstep(0.0, 0.04, min(edge.x, edge.y)) * smoothstep(0.5, 0.9, textureSampleLevel(t0, clamp_s, uv, 0.0).a) * c.a * in01.x * in01.y;
+    let a = u.i.y * along * smoothstep(0.0, 0.04, min(edge.x, edge.y)) * smoothstep(0.5, 0.9, textureSample(t0, clamp_s, uv).a) * c.a * in01.x * in01.y;
     if (u.j.w > 0.0) {
         if (a < 0.5) {
             discard;
@@ -617,9 +611,10 @@ fn surface_hand_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 
 // The arm's target where it lies on her (before its presence); discarded below the picture's foot and past its cut sides.
+// (Her frame's rows count down from the top, the arm's target's up from the bottom.)
 fn laid(at: vec4<f32>) -> vec4<f32> {
     let local = at.xy - u.sides.zw;
-    let uv = local * u.pixel.xy;
+    let uv = vec2<f32>(local.x * u.pixel.x, 1.0 - local.y * u.pixel.y);
     let p = local * u.j.xy;
     let feet = i32(u.k.z);
     if (feet >= 2) {
