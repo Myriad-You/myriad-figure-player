@@ -124,9 +124,9 @@ mod tests {
         }
     }
 
-    /// `layerMount.test.ts` "a piece of every class of version 9 may be mounted on": glasses and a
-    /// glove are in the reference's cases above; skin is not, so it is spelt out here, alone and
-    /// with a slug.
+    /// `layerMount.test.ts` "a piece of every class of version 9 may be mounted on", spelt out by
+    /// hand as well as in the reference's cases above: skin alone and with a slug, glasses and a
+    /// glove.
     #[test]
     fn skin_taken_out_of_a_garment_is_a_piece_too() {
         let of = |mount: &str| super::of(&serde_json::from_value(json!({ "name": "piece", "role": "objects", "x": 0, "y": 0, "w": 1, "h": 1, "atlas": { "x": 0, "y": 0, "w": 0, "h": 0 }, "mount": mount })).unwrap());

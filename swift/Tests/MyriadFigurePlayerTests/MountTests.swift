@@ -27,13 +27,13 @@ import Testing
     }
 }
 
-// layerMount.test.ts「a piece of every class of version 9 may be mounted on」: glasses and a glove are in the reference's
-// cases above; skin is not, so it is spelt out here, alone and with a slug.
+// layerMount.test.ts「a piece of every class of version 9 may be mounted on」, spelt out by hand as well as in the reference's
+// cases above: skin alone and with a slug, glasses and a glove.
 @Test func skinTakenOutOfAGarmentIsAPieceToo() throws {
     for mount in ["eyewear:glasses","eyewear","skin","skin:neckline","handwear","handwear:glove@l"] {
         #expect(RigLayerMount.isPieceID(mount),"\(mount)")
-        #expect(RigLayerMount.of(role: "objects",fade: nil,phys: nil,mount: mount)?.roles == nil,"\(mount)")
-        #expect(RigLayerMount.of(role: "objects",fade: nil,phys: nil,mount: mount)?.name == mount,"\(mount)")
+        let got = try #require(RigLayerMount.of(role: "objects",fade: nil,phys: nil,mount: mount),"\(mount)")
+        #expect(got.name == mount && got.roles == nil,"\(mount)")
     }
     let skin = try #require(RigLayerMount.of(role: "objects",fade: nil,phys: nil,mount: "skin"))
     #expect(skin.holds(name: "skin",role: "topwear",side: nil) && skin.holds(name: "neck-patch",role: "skin",side: nil))
