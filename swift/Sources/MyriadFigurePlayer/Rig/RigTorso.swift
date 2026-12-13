@@ -5,7 +5,8 @@ public struct RigTorsoProfile: Codable, Sendable {
     public var blend, centerX, radiusX, radiusZ: Double
     public var yawFollowScale: Double?
     /// types.ts:177 (a50933b8a): how far out toward the front the neck stands, as a share of the depth there (1 absent: on
-    /// the front). Set only for a standing figure's trunk (RigTorso.figureProfile).
+    /// the front). Set only for a standing figure's trunk (RigTorso.figureProfile); set, it also makes the trunk a
+    /// figure's, whose cylinder falls away at its edge by `RigTorso.figureRound` rather than as a circle.
     public var neckDepth: Double? = nil
     public func validate(canvasWidth: Double) throws {
         let fields = [(blend, 0.0, 1.0), (centerX, 0, canvasWidth), (radiusX, 1, canvasWidth), (radiusZ, 1, canvasWidth)]

@@ -224,8 +224,15 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
         let drawn = RigTorso.project(SIMD2(500 + across * 100, 300), profile: figure, rotation: rotation, blend: 1)
         #expect(abs(drawn.x - x) < 1e-9, "\(across) across: \(drawn.x) not \(x)")
     }
-    // A bust's (no neckDepth) is still the circle: at its edge it has no depth to turn out with.
+    // Its depth there is the trunk's scaled by the front's (figureFrontDepth): figureRound's, times radiusZ × depthScale.
+    for (across, x) in [(-0.9, 424.7646590816198), (0.9, 585.6062307672413), (1, 590.7103075381663), (1.05, 593.2821847846164)] {
+        let drawn = RigTorso.project(SIMD2(500 + across * 100, 300), profile: figure, rotation: rotation, blend: 1, depthScale: 0.6)
+        #expect(abs(drawn.x - x) < 1e-9, "\(across) across, 0.6 deep: \(drawn.x) not \(x)")
+    }
+    // A bust's (no neckDepth) is still the circle, upright at its edge.
     var bust = figure; bust.neckDepth = nil
-    let edge = RigTorso.project(SIMD2(600, 300), profile: bust, rotation: rotation, blend: 1).x
-    #expect(edge < RigTorso.project(SIMD2(600, 300), profile: figure, rotation: rotation, blend: 1).x)
+    for (across, x) in [(0.9, 590.8508697897452), (0.95, 591.0858870899392), (1, 585.8935190793729), (1.05, 589.9807828328246)] {
+        let drawn = RigTorso.project(SIMD2(500 + across * 100, 300), profile: bust, rotation: rotation, blend: 1)
+        #expect(abs(drawn.x - x) < 1e-9, "a bust's, \(across) across: \(drawn.x) not \(x)")
+    }
 }
