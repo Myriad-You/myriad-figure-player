@@ -1207,3 +1207,20 @@ fn a_face_drawn_upside_down_into_the_arms_target_faces_as_it_does_on_her_frame()
     // (Her frame's own: wound counter-clockwise on the canvas as seen, rows down, it faces front.)
     assert!(faces([[10.0, 10.0], [10.0, 200.0], [300.0, 10.0]], FRAME_ROWS, Into::Frame));
 }
+
+/// The arm's shaders pass WGSL's checks, and what GL's `texture` reads mipmapped is read at the level the GPU works
+/// out from its own derivatives (`textureSample`), as the web's is: none from derivatives taken apart.
+#[test]
+fn the_arms_shaders_let_the_gpu_work_out_the_level_a_picture_is_read_at() {
+    let Some((_one_at_a_time, device, _queue)) = crate::tests::gpu() else {
+        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _view = super::view::View::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let error = pollster::block_on(scope.pop());
+    assert!(error.is_none(), "{error:?}");
+    // (Its level worked out from derivatives the shader takes, a picture is read a little otherwise than the web reads it.)
+    assert!(!include_str!("arm3d.wgsl").contains("textureSampleGrad"));
+}
