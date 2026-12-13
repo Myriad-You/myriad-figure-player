@@ -210,3 +210,22 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     // Behind them: the other way from where they have gone (standing.ts:244).
     #expect(abs(most) > 0.05 && most * across < 0)
 }
+
+@Test func aStandingFiguresCylinderFallsAwayNoSteeperThanAtItsEdgeAsTheTypeScriptPlayersDoes() {
+    // A standing figure's trunk (neckDepth set): past 0.86 of its half-width the depth falls on at that slope, not as a
+    // circle's upright side (figureRound, torsoDeformation.ts:381). Values from the TypeScript player's
+    // deformAnime25DTorsoShellPoint on the same profile, turned 0.45 rad.
+    let figure = RigTorsoProfile(enabled: true, blend: 1, centerX: 500, radiusX: 100, radiusZ: 75, yawFollowScale: nil, neckDepth: 0.25)
+    let rotation = RigTorso.Rotation(yaw: 0.45)
+    let seen: [(Double, Double)] = [(0, 535.2688963519498), (-0.5, 485.4771940527819), (0.5, 572.5033809070896), (-0.86, 437.7523458621496), (0.86, 589.9590711889283),
+        (-0.9, 431.3223266213642), (0.9, 591.0690905075503), (-0.95, 423.2831367207676), (0.95, 592.5014560145182), (-1, 415.242667598301), (1, 593.9827011747178),
+        (-1.05, 407.2015061776124), (1.05, 595.5118399079826), (-1.2, 385.2939223396327), (1.2, 602.130549733784)]
+    for (across, x) in seen {
+        let drawn = RigTorso.project(SIMD2(500 + across * 100, 300), profile: figure, rotation: rotation, blend: 1)
+        #expect(abs(drawn.x - x) < 1e-9, "\(across) across: \(drawn.x) not \(x)")
+    }
+    // A bust's (no neckDepth) is still the circle: at its edge it has no depth to turn out with.
+    var bust = figure; bust.neckDepth = nil
+    let edge = RigTorso.project(SIMD2(600, 300), profile: bust, rotation: rotation, blend: 1).x
+    #expect(edge < RigTorso.project(SIMD2(600, 300), profile: figure, rotation: rotation, blend: 1).x)
+}
