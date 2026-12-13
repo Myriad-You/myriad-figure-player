@@ -1170,7 +1170,9 @@ impl Figure {
                     points.iter_mut().for_each(|p| p[1] -= shrug);
                 }
                 let (cx, cy) = part.rect.center();
-                let standing = torso.as_ref().is_some_and(|(t, _)| t.neck_depth.is_some());
+                // Standing (`frame.figure`), a sleeve is her arm's column where it has one (`torsoTurn`): not
+                // as her trunk's neck is deep, which a bust's package may give.
+                let standing = frame.body.is_some();
                 let shift = match part.torso {
                     Some(TorsoMode::Sleeve) if standing => None,
                     Some(TorsoMode::Sleeve) => torso.as_ref().map(|(t, _)| across(torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t) as f32, torso::SLEEVE as f32)),

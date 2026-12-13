@@ -850,14 +850,19 @@ pub struct TorsoProfile {
     pub radius_z: f64,
     #[serde(default)]
     pub yaw_follow_scale: Option<f64>,
-    /// How far out toward the front her neck stands, as a share of the depth there; set only for a
-    /// standing figure's trunk (`neckDepth`).
-    #[serde(skip)]
+    /// How far out toward the front her neck stands, as a share of the depth there (`neckDepth`): a
+    /// bust's as her package gives it, a standing figure's always `FIGURE_NECK_DEPTH`.
+    #[serde(default)]
     pub neck_depth: Option<f64>,
 }
 
 fn lenient_torso<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TorsoProfile>, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
+    // A neck's depth, where given, is a number (types.ts: null, or anything else, refuses the package;
+    // how far it may go, `ShellProfile::check`), whatever else the torso holds.
+    if value.get("neckDepth").is_some_and(|v| !v.is_number()) {
+        return Err(serde::de::Error::custom("rig torso neckDepth invalid"));
+    }
     // An explicit null follow is not "absent" (the Mac refuses it).
     if value.get("yawFollowScale").is_some_and(|v| v.is_null()) {
         return Ok(None);
@@ -869,7 +874,12 @@ impl TorsoProfile {
     /// `RigTorsoProfile.validate`.
     pub(crate) fn valid(&self, width: f64) -> bool {
         let within = |v: f64, low: f64, high: f64| v.is_finite() && v >= low && v <= high;
-        within(self.blend, 0.0, 1.0) && within(self.center_x, 0.0, width) && within(self.radius_x, 1.0, width) && within(self.radius_z, 1.0, width) && self.yaw_follow_scale.is_none_or(|s| within(s, 0.0, 1.0))
+        within(self.blend, 0.0, 1.0)
+            && within(self.center_x, 0.0, width)
+            && within(self.radius_x, 1.0, width)
+            && within(self.radius_z, 1.0, width)
+            && self.yaw_follow_scale.is_none_or(|s| within(s, 0.0, 1.0))
+            && self.neck_depth.is_none_or(|d| within(d, 0.0, 1.0))
     }
 }
 
@@ -884,6 +894,8 @@ impl ShellProfile {
         let ordered = f.points.windows(2).all(|w| w[1].v > w[0].v) && f.points.iter().all(|c| within(c.v, 0.0, 1.0) && within(c.z, -0.4, 0.8));
         self.version == 1
             && self.pose_corrections.as_deref().is_none_or(corrections_valid)
+            // (types.ts: a neck stands no further out than the front, nor behind the axis.)
+            && self.torso.as_ref().and_then(|t| t.neck_depth).is_none_or(|d| within(d, 0.0, 1.0))
             && (self.source == "anchor-derived" || self.source == "authored")
             && within(self.blend, 0.0, 1.0)
             && ball(&self.head)
