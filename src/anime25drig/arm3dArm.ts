@@ -72,7 +72,7 @@ interface Waiting {
 }
 
 /** A vertex of a layer, followed: where it is now against where it rests. */
-interface Followed { layer: Anime25DGpuLayer; i: number }
+export interface Followed { layer: Pick<Anime25DGpuLayer, 'rest' | 'deformed' | 'layerTransform'>; i: number }
 
 interface Gesture {
   layer: Anime25DGpuLayer
@@ -106,8 +106,30 @@ function trialPixel(view: { width: number }): number {
   return view.width / 540
 }
 
-function moved(f: Followed): [number, number] {
-  return [f.layer.deformed[f.i * 2] - f.layer.rest[f.i * 2], f.layer.deformed[f.i * 2 + 1] - f.layer.rest[f.i * 2 + 1]]
+/**
+ * Where the figure draws a followed vertex this frame: its layer's `deformed`, through the layer's own transform (a
+ * rigid layer's: her breath, its share of her head's turn), as `heldMesh` takes the gesture's drawing.
+ */
+export function arm3DFollowedAt(f: Followed): [number, number] {
+  const m = f.layer.layerTransform
+  const x = f.layer.deformed[f.i * 2]
+  const y = f.layer.deformed[f.i * 2 + 1]
+  // (As `arm3DLayerDrawn`, one vertex.)
+  return [
+    Math.fround(Math.fround(Math.fround(m[0] * x) + Math.fround(m[3] * y)) + m[6]),
+    Math.fround(Math.fround(Math.fround(m[1] * x) + Math.fround(m[4] * y)) + m[7]),
+  ]
+}
+
+/** How far a followed vertex has gone from where it rests, to where it is drawn this frame. */
+export function arm3DFollowedMoved(f: Followed): [number, number] {
+  const [x, y] = arm3DFollowedAt(f)
+  return [x - f.layer.rest[f.i * 2], y - f.layer.rest[f.i * 2 + 1]]
+}
+
+/** Where the picture's edge cuts it this frame on one side (`sign` −1 left, 1 right): its vertices there as drawn. */
+export function arm3DCutSide(on: readonly Followed[], sign: number): number {
+  return on.length ? sign * Math.max(...on.map((f) => sign * arm3DFollowedAt(f)[0])) : sign * Infinity
 }
 
 function nearest(layers: readonly Anime25DGpuLayer[], x: number, y: number, keep: (layer: Anime25DGpuLayer) => boolean): { at: Followed | null; d: number } {
@@ -843,7 +865,7 @@ export class Arm3DSide {
   applyLift(sway?: Anime25DSecondaryDeformationFrame, body?: Arm3DBodyFrame): void {
     const g = this.shown
     if (!g) return
-    const [mx, my] = this.shoulder ? moved(this.shoulder) : [0, 0]
+    const [mx, my] = this.shoulder ? arm3DFollowedMoved(this.shoulder) : [0, 0]
     // A standing figure's chest carries its arm whole, turned with it, as its bones carry the drawn sleeve: the arm
     // is posed about its resting shoulder and carried after. A bust's moves with its shoulder and its shader's lean.
     const chest = sway?.figure?.pose.chest
@@ -936,7 +958,7 @@ export class Arm3DSide {
     if (g.touch) {
       // Only an arm come to its gesture: aimed or on its way from elsewhere, the hand is not on the face.
       const held = this.aiming ? 0 : Math.min(1, Math.max(0, (g.motion.progress - 0.85) / 0.15)) * (1 - this.transit.left)
-      const [fx, fy] = moved(g.touch)
+      const [fx, fy] = arm3DFollowedMoved(g.touch)
       // To the face, from where the shoulder has gone (the chest carries the arm after this).
       const tx = (fx - mx) * held
       const ty = (fy - my) * held
@@ -997,10 +1019,9 @@ export class Arm3DSide {
       also = [{ bound: (drawn.other ? this.gestures[drawn.other[0]] : g).bound, weight: drawn.other ? drawn.other[1] : 0 }, { bound: (this.rests ?? g).bound, weight: drawn.lead }]
       if (also.every((a) => a.weight <= 0)) also = undefined
     }
-    const pts = this.foot.map((f) => [f.layer.deformed[f.i * 2], f.layer.deformed[f.i * 2 + 1]] as [number, number]).sort((a, b) => a[0] - b[0])
+    const pts = this.foot.map(arm3DFollowedAt).sort((a, b) => a[0] - b[0])
     const foot = pts.length <= 16 ? pts : Array.from({ length: 16 }, (_, k) => pts[Math.round(k * (pts.length - 1) / 15)])
-    const side = (on: Followed[], sign: number) => (on.length ? sign * Math.max(...on.map((f) => sign * f.layer.deformed[f.i * 2])) : sign * Infinity)
-    const sides: [number, number] = [side(this.sides[0], -1), side(this.sides[1], 1)]
+    const sides: [number, number] = [arm3DCutSide(this.sides[0], -1), arm3DCutSide(this.sides[1], 1)]
     // Gone soon as it lifts: a still copy of the hanging arm beside the moving one.
     const to = this.restWhole > 0.85 && !this.oneLook ? affineFit(g.bound.restArm.at, armPoints(this.pose)) : null
     const [x, y, w, h] = g.bound.restArm.rect

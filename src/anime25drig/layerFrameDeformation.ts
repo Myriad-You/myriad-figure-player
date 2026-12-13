@@ -350,8 +350,8 @@ export function settleDependentLayers(
 }
 
 /**
- * Every visible layer this frame: its rigid carry, then its vertices when
- * they can have moved. Counts the work when the frame is sampled.
+ * Every rigid layer's carry this frame, hidden or not; every visible layer's
+ * vertices when they can have moved. Counts the work when the frame is sampled.
  */
 export function deformLayers(
   layers: readonly Anime25DGpuLayer[],
@@ -376,6 +376,12 @@ export function deformLayers(
           visible,
         )
       : true
+    // A rigid layer's carry, hidden or not: what follows it (a modelled arm's cut at the picture's edge, the gesture's
+    // drawing laid under the arm) reads where it is drawn this frame, as the Rust port places every layer. (A hidden
+    // layer's own vertices, where it deforms them too, stay as last drawn: only its carry is of this frame.)
+    if (!layer.attachment && layer.shaderGlobalTransform) {
+      writeRigidLayerTransform(layer, context)
+    }
     if (!visible) continue
     // The keyed multiply colour, whether or not the vertices move this frame.
     const keyform = layer.secondaryDeformation.turnKeyform
@@ -386,9 +392,6 @@ export function deformLayers(
     }
     const deformed = layer.surfaceContact?.unconstrained ?? layer.hairSurface?.candidate ?? layer.deformed
     const vertexCount = layer.rest.length / 2
-    if (!layer.attachment && layer.shaderGlobalTransform) {
-      writeRigidLayerTransform(layer, context)
-    }
     // Do not deform/mark it dirty and later upload into a null binding.
     if (!layer.vertexBuffer) {
       layer.geometryDirty = false
