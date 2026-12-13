@@ -2,11 +2,17 @@
 // are on the playback canvas (`size`), depth toward the viewer; textures are straight (not
 // premultiplied) and every output is premultiplied.
 //
-// Against the WebGL ones: clip depth here runs 0…1 (GL's −1…1 is halved and shifted); a
-// fragment's position counts rows from the top (GL's `gl_FragCoord` from the bottom), so what read
-// `rows - y` reads `y`; and as WGSL samples with implicit derivatives only in uniform control
-// flow, a fragment takes its derivatives first and samples with them (`textureSampleGrad`), or
-// at the level GL's `textureLod` names.
+// Against the WebGL ones: clip depth here runs 0…1 (GL's −1…1 is halved and shifted); and as
+// WGSL samples with implicit derivatives only in uniform control flow, a fragment takes its
+// derivatives first and samples with them (`textureSampleGrad`), or at the level GL's `textureLod`
+// names.
+//
+// The arm's own target keeps its rows as GL's framebuffer does, counted up from the bottom (`rows`
+// −1 for what is drawn into it): drawn upside down, each edge meets the samples and the
+// rasterizer's rules as the web's does (a pixel's four samples lie mirrored against a top-down
+// target's, and an edge's share of them with them), and a fragment's position there is GL's
+// `gl_FragCoord`. Her frame keeps hers from the top; what reads the arm's target from it (`laid`)
+// turns its rows back.
 
 struct Arm {
     // size.xy, push, depth
@@ -57,6 +63,8 @@ struct Arm {
     // sides.xy, origin.xy
     sides: vec4<f32>,
     foot: array<vec4<f32>, 8>,
+    // −1 drawn into the arm's own target (its rows up from the bottom), 1 into her frame; unused
+    rows: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Arm;
@@ -75,9 +83,15 @@ struct Arm {
 @group(0) @binding(13) var t10: texture_2d<f32>;
 @group(0) @binding(14) var t11: texture_2d<f32>;
 
+// Clip y for `y` canvas rows down from the top, turned over into the arm's own target (by its
+// sign, as GL's flipped framebuffer is, not by another sum).
+fn clip_y(y: f32) -> f32 {
+    return (1.0 - y / u.size.y * 2.0) * u.rows.x;
+}
+
 fn project(p: vec3<f32>) -> vec4<f32> {
     let z = (u.a.x - p.z) / u.size.w;
-    return vec4<f32>(p.x / u.size.x * 2.0 - 1.0, 1.0 - p.y / u.size.y * 2.0, z * 0.5 + 0.5, 1.0);
+    return vec4<f32>(p.x / u.size.x * 2.0 - 1.0, clip_y(p.y), z * 0.5 + 0.5, 1.0);
 }
 
 // ---- The sleeve (`SLEEVE_VS`, `SLEEVE_FS`). Its textures: t0 the sleeve, t1 its arm mask, t2
@@ -382,7 +396,7 @@ struct HeldOut {
 @vertex
 fn held_vs(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> HeldOut {
     var o: HeldOut;
-    o.at = vec4<f32>(pos.x / u.size.x * 2.0 - 1.0, 1.0 - pos.y / u.size.y * 2.0, 0.5, 1.0);
+    o.at = vec4<f32>(pos.x / u.size.x * 2.0 - 1.0, clip_y(pos.y), 0.5, 1.0);
     o.uv = uv;
     return o;
 }
@@ -407,7 +421,8 @@ fn full_vs(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn whole_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    let p = vec3<f32>(at.xy * u.j.xy, 1.0);
+    // (In the arm's target, its rows up from the bottom: `rows` less the row is the row down.)
+    let p = vec3<f32>(vec2<f32>(at.x, u.j.z - at.y) * u.j.xy, 1.0);
     let q = vec2<f32>(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
     let uv = (q - u.pic_map.xy) * u.pic_map.zw;
     let along = smoothstep(-0.12, 0.0, dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw));
@@ -617,9 +632,10 @@ fn surface_hand_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 
 // The arm's target where it lies on her (before its presence); discarded below the picture's foot and past its cut sides.
+// (Her frame's rows count down from the top, the arm's target's up from the bottom.)
 fn laid(at: vec4<f32>) -> vec4<f32> {
     let local = at.xy - u.sides.zw;
-    let uv = local * u.pixel.xy;
+    let uv = vec2<f32>(local.x * u.pixel.x, 1.0 - local.y * u.pixel.y);
     let p = local * u.j.xy;
     let feet = i32(u.k.z);
     if (feet >= 2) {

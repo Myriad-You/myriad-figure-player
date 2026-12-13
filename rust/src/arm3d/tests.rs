@@ -1156,3 +1156,54 @@ fn a_mipmapped_picture_has_the_levels_the_typescript_players_browser_makes() {
         assert!(off.is_empty(), "level {level} ({lw} × {lh}): (byte, ours, the browser's) {off:?}");
     }
 }
+
+/// The hand's box on the arm's target is `drawGap`'s, its rows counted up from the bottom as GL's framebuffer counts
+/// them (`arm3dGap.ts`), to the pixel: one high on the canvas lies high in the target's rows, clamped to it.
+#[test]
+fn the_hands_box_on_the_arms_target_counts_its_rows_up_from_the_bottom_as_gl_does() {
+    // `box` in `drawArm3DGap`, as written there.
+    let web = |x0: f64, y0: f64, x1: f64, y1: f64, pad: f64, to_buffer: f64, (w, h): (u32, u32)| {
+        let (w, h) = (w as f64, h as f64);
+        let bx0 = 0f64.max(((x0 - pad) * to_buffer).floor());
+        let bx1 = w.min(((x1 + pad) * to_buffer).ceil());
+        let by0 = 0f64.max((h - (y1 + pad) * to_buffer).floor());
+        let by1 = h.min((h - (y0 - pad) * to_buffer).ceil());
+        (bx1 > bx0 && by1 > by0).then_some([bx0 as u32, by0 as u32, (bx1 - bx0) as u32, (by1 - by0) as u32])
+    };
+    let size = (686, 915);
+    let mut seen = 0;
+    for (x0, y0, x1, y1) in [(120.3, 40.7, 260.2, 180.9), (10.0, 700.25, 90.5, 905.0), (-30.0, -12.0, 40.0, 30.0), (600.0, 850.0, 720.0, 990.0), (300.0, 2000.0, 320.0, 2100.0)] {
+        for pad in [0.0, 7.5, 31.25] {
+            for to_buffer in [1.0, 1.093, 0.5] {
+                let got = super::view::hand_box(x0, y0, x1, y1, pad, to_buffer, size);
+                assert_eq!(got, web(x0, y0, x1, y1, pad, to_buffer, size), "{x0} {y0} {x1} {y1} out by {pad}, × {to_buffer}");
+                seen += got.is_some() as usize;
+            }
+        }
+    }
+    assert!(seen > 30, "{seen} boxes on the target");
+    // High on the canvas, high in the rows: its last row the target's top.
+    assert_eq!(super::view::hand_box(100.0, 0.0, 200.0, 50.0, 0.0, 1.0, size), Some([100, 865, 100, 50]));
+}
+
+/// Drawn into the arm's own target its rows go up from the bottom (`TARGET_ROWS`, as GL's do), into her frame down
+/// from the top; a triangle faces the same way into either, so the faces each pass culls (the outline's back faces
+/// pushed out) and the sleeve's `front_facing` are the web's.
+#[test]
+fn a_face_drawn_upside_down_into_the_arms_target_faces_as_it_does_on_her_frame() {
+    use super::view::{FRAME_ROWS, Into, TARGET_ROWS, front_face};
+    assert_eq!((TARGET_ROWS, FRAME_ROWS), (-1.0, 1.0));
+    // Front facing as the pipeline has it: wound counter-clockwise in clip space (y up) when front faces wind so.
+    let faces = |tri: [[f64; 2]; 3], rows: f64, into: Into| {
+        let clip: Vec<[f64; 2]> = tri.iter().map(|p| [p[0] / 400.0 * 2.0 - 1.0, (1.0 - p[1] / 300.0 * 2.0) * rows]).collect();
+        let area = (clip[1][0] - clip[0][0]) * (clip[2][1] - clip[0][1]) - (clip[2][0] - clip[0][0]) * (clip[1][1] - clip[0][1]);
+        (area > 0.0) == (front_face(into) == wgpu::FrontFace::Ccw)
+    };
+    for tri in [[[10.0, 10.0], [10.0, 200.0], [300.0, 10.0]], [[10.0, 10.0], [300.0, 10.0], [10.0, 200.0]]] {
+        let on_frame = faces(tri, FRAME_ROWS, Into::Frame);
+        assert_eq!(faces(tri, TARGET_ROWS, Into::Msaa), on_frame, "{tri:?} into the four-sample target");
+        assert_eq!(faces(tri, TARGET_ROWS, Into::Plain), on_frame, "{tri:?} into a one-sample one");
+    }
+    // (Her frame's own: wound counter-clockwise on the canvas as seen, rows down, it faces front.)
+    assert!(faces([[10.0, 10.0], [10.0, 200.0], [300.0, 10.0]], FRAME_ROWS, Into::Frame));
+}
