@@ -53,9 +53,12 @@ async function main(): Promise<void> {
   const dir = new URL('../../src/fixtures/test-figure/', import.meta.url)
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8'))
   const given = process.env.FRAME_ORACLE_NECK_DEPTH
-  const neckDepth = given === undefined ? undefined : Number(given)
-  if (neckDepth !== undefined && !(given!.trim() !== '' && neckDepth >= 0 && neckDepth <= 1)) throw new Error(`FRAME_ORACLE_NECK_DEPTH ${given}: not a number in 0…1`)
-  if (neckDepth !== undefined) manifest.anime25dPlayback.shellProfile.torso.neckDepth = neckDepth
+  let neckDepth: number | undefined
+  if (given !== undefined) {
+    neckDepth = Number(given)
+    if (given.trim() === '' || !(neckDepth >= 0 && neckDepth <= 1)) throw new Error(`FRAME_ORACLE_NECK_DEPTH ${given}: not a number in 0…1`)
+    manifest.anime25dPlayback.shellProfile.torso.neckDepth = neckDepth
+  }
   const atlas = readFileSync(new URL('atlas.png', dir))
   const script = (await build({ entryPoints: [new URL('frame-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'FrameOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })

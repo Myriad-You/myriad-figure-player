@@ -433,6 +433,11 @@ fn a_neck_depth_her_package_gives_is_read_and_one_out_of_range_or_null_refuses_i
         s["torso"] = json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": null, "neckDepth": neck});
         assert!(Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).is_err(), "{neck}");
     }
+    // (One in range, with that null follow: read, the torso let go as before.)
+    let mut s = shell();
+    s["torso"] = json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": null, "neckDepth": 0.5});
+    let read = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).unwrap();
+    assert!(read.shell_profile.unwrap().torso.is_none());
     // Nor does her cylinder take one out of range (`RigTorsoProfile.validate`).
     let torso = |neck: f64| crate::package::TorsoProfile { enabled: true, blend: 0.5, center_x: 150.0, radius_x: 100.0, radius_z: 60.0, yaw_follow_scale: None, neck_depth: Some(neck) };
     assert!(torso(1.0).valid(300.0) && torso(0.0).valid(300.0));

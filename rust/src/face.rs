@@ -819,7 +819,8 @@ impl Figure {
         let torso = torso::cylinder(playback, activation);
         let across = |x: f32, weight: f32| torso.as_ref().map_or(0.0, |(t, blend)| torso::offset_x(x as f64, t, frame.torso, blend * weight as f64) as f32);
         let neck_offset = torso::neck_offset(playback, activation, frame.torso);
-        // Standing, her front stands out less toward her neck (`figureFrontDepth`), down to her chest.
+        // Given a neck's depth (a standing figure's always, a bust's as her package gives it), her front stands out
+        // less toward her neck (`figureFrontDepth`), down to her chest.
         let chest_y = frame.chest.map_or(a.neck_bottom as f64 + face_h as f64 * 0.5, |c| c.region_y);
         let depth = |t: &crate::package::TorsoProfile, y: f32| torso::front_depth(t, y as f64, a.neck_bottom as f64, chest_y);
         let neck_blend = |y: f32| {
