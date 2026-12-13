@@ -22,7 +22,7 @@ fn half_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 ";
 
 /// What makes a texture's levels from its level 0, kept for a texture drawn into again (her
-/// painted mouth's block of the atlas).
+/// painted mouth's picture of its own).
 pub(crate) struct Levels {
     pipeline: wgpu::RenderPipeline,
     /// Level n − 1 read to make level n, and level n to draw into.
@@ -60,25 +60,19 @@ impl Levels {
         Levels { pipeline, steps }
     }
 
-    /// Makes levels 1… from level 0: all of each, or only what lies over `region` of level 0 (x, y,
-    /// w, h, each a multiple of 2^levels, so that every texel made reads only texels inside it).
-    pub(crate) fn make(&self, encoder: &mut wgpu::CommandEncoder, region: Option<[u32; 4]>) {
-        for (i, (group, here)) in self.steps.iter().enumerate() {
-            let level = i as u32 + 1;
+    /// Makes levels 1… from level 0, all of each.
+    pub(crate) fn make(&self, encoder: &mut wgpu::CommandEncoder) {
+        for (group, here) in &self.steps {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("rig levels"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: here,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: if region.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) }, store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
                 })],
                 ..Default::default()
             });
-            if let Some([x, y, w, h]) = region {
-                let (w, h) = ((w >> level).max(1), (h >> level).max(1));
-                pass.set_scissor_rect(x >> level, y >> level, w, h);
-            }
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
@@ -93,6 +87,6 @@ pub(crate) fn make(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::T
         return;
     }
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rig levels") });
-    Levels::new(device, texture, format).make(&mut encoder, None);
+    Levels::new(device, texture, format).make(&mut encoder);
     queue.submit([encoder.finish()]);
 }

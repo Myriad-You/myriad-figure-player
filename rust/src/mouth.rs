@@ -19,8 +19,8 @@ pub struct MouthSetup {
     pub(crate) layer: usize,
     /// The painted mouth's size, and its block in the atlas with a clear edge of 2 around it,
     /// `[x, y, width, height]` in atlas pixels (all multiples of 4).
-    width: usize,
-    height: usize,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
     pub(crate) block: [usize; 4],
     roll: f64,
     lips: Option<Painted>,

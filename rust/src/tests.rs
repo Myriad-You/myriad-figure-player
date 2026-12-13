@@ -2964,6 +2964,109 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     assert_eq!(at(7, 20), [0, 255, 0, 255]);
 }
 
+/// The atlas on the GPU is the package's own size when its rows do not halve evenly to its last level, as the reference
+/// player's is: what is laid below it at load (her painted mouth's block here) is drawn from pictures of its own, and
+/// the rest is read where it is, its levels made from that size.
+#[test]
+fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_picture() {
+    let Some((_one_at_a_time, device, queue)) = gpu() else {
+        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    // Her skirt down to the atlas's last row, red above its middle and blue below; her face; her shut mouth, and
+    // the open one made up at import, so that hers is painted (on rows added below the atlas at load).
+    let skirt = |_: f32, y: f32| if y < 140.0 + 125.0 { [220, 30, 30, 255] } else { [30, 30, 220, 255] };
+    let skin = |_: f32, _: f32| SKIN;
+    let lips = |x: f32, y: f32| if (31.0..41.0).contains(&x) && (32.0..36.0).contains(&y) { [150, 40, 60, 255] } else { [0, 0, 0, 0] };
+    let layers: [Painted; 4] = [
+        ("face", "face", [0.0, 0.0, 60.0, 60.0], 100, &skin),
+        ("skirt", "bottomwear", [150.0, 140.0, 100.0, 254.0], 0, &skirt),
+        ("mouth-close", "mouth", [30.0, 30.0, 12.0, 8.0], 170, &lips),
+        ("mouth-open", "mouth", [30.0, 30.0, 12.0, 8.0], 190, &lips),
+    ];
+    let (manifest, rgba) = painted_package(&layers);
+    let mut m: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+    let ls = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    for l in ls.iter_mut() {
+        l["group"] = json!(if l["role"] == "bottomwear" { "body" } else { "head" });
+    }
+    ls[2]["fade"] = json!("mouthClose");
+    (ls[3]["fade"], ls[3]["synthetic"]) = (json!("mouthOpen"), json!(true));
+    // 254 rows high: halving twice, they do not stay whole.
+    for l in ls.iter_mut() {
+        l["atlas"]["h"] = json!(l["h"].as_f64().unwrap() / 254.0);
+    }
+    let rig = Rig::read(&serde_json::to_vec(&m).unwrap(), &png_of(256, 254, &rgba[..256 * 254 * 4])).unwrap();
+    let playback = &rig.playback;
+    let mouth = playback.continuous_mouth.as_ref().expect("her mouth is painted");
+    assert_eq!(playback.atlas_read_height, Some(254));
+    assert!(rig.atlas.height > 254, "the block is laid below the atlas: {}", rig.atlas.height);
+    // Nothing but her painted mouth is read below the package's rows; her skirt reaches down to them.
+    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 254), Vec::<usize>::new());
+    let skirt_at = playback.layers.iter().position(|l| l.name == "skirt").unwrap();
+    assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 238), vec![skirt_at]);
+    // Only the package's rows go on the GPU, unless a layer reaches below them: then all of them.
+    assert_eq!(crate::render::upload_rows(playback, 256, rig.atlas.height, 254), 254);
+    assert_eq!(crate::render::upload_rows(playback, 256, rig.atlas.height, 238), rig.atlas.height);
+    // A package 256 rows high keeps its levels on the same texels with rows laid below it (a multiple of 4 high, as
+    // they always are): the atlas goes on the GPU whole. Not one of 254 or 255 rows, nor below 258 of them.
+    assert_eq!(crate::render::gpu_rows(256, 292, 256), 292);
+    assert_eq!(crate::render::gpu_rows(256, 292, 254), 254);
+    assert_eq!(crate::render::gpu_rows(256, 292, 255), 255);
+    assert_eq!(crate::render::gpu_rows(256, 258, 256), 256);
+    assert_eq!(crate::render::gpu_rows(256, 256, 256), 256);
+    // To as many levels as the texture is made with: rows laid below one too few to have all three halve to its own.
+    assert_eq!(crate::render::gpu_rows(1, 4, 2), 2);
+
+    let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(playback).unwrap()).unwrap();
+    assert_eq!(renderer.atlas_size(), (256, 254, crate::package::level_count(256, 254)), "the package's own size, its levels made from it");
+    let (w, h) = (300u32, 400u32);
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: ATLAS_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let mut open = Driver::default();
+    open[Key::mouthOpen] = 1.0;
+    let (pose, positions) = staged(playback, Some(&rig.atlas), &open, 1.0);
+    assert!(pose.mouth.is_some() && pose.layers[mouth.layer][0] > 0.5, "her mouth is open: {:?}", pose.layers[mouth.layer]);
+    renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, &positions);
+    let row = (w * 4).div_ceil(256) * 256;
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_texture_to_buffer(
+        target.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    queue.submit([encoder.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let data = buffer.slice(..).get_mapped_range().unwrap();
+    let at = |x: u32, y: u32| data[(y * row + x * 4) as usize..][..4].to_vec();
+    // Her skirt read where it is: blue just below its middle (read through all the atlas's rows, it would be red),
+    // red above.
+    let (below, above) = (at(200, 140 + 130), at(200, 140 + 118));
+    assert!(below[2] > 200 && below[0] < 60, "{below:?}");
+    assert!(above[0] > 200 && above[2] < 60, "{above:?}");
+    // Down to its last row, on the atlas's last: blue and whole, as the package has it. (Drawn as large as she is, every
+    // pixel is read at the middle of its texel: what lies below is not blended in either way, so this does not tell the
+    // last row clamped from rows read below it; `upload_rows` above keeps a layer reaching there off the cropped atlas.)
+    let bottom = (300..400).rev().find(|&y| at(200, y)[3] > 0).unwrap();
+    assert!(bottom >= 140 + 248, "drawn down to {bottom}");
+    assert_eq!(at(200, bottom), [30, 30, 220, 255]);
+    // Her open mouth drawn from its picture over her skin: pinker than her skin.
+    let mouth_px = at(36, 34);
+    let skin_px = at(10, 10);
+    assert!((mouth_px[1] as i32) < skin_px[1] as i32 - 50, "mouth {mouth_px:?}, skin {skin_px:?}");
+}
+
 /// A piece cut out of a layer it shared is drawn from a picture of its own, read as it is however small she is drawn,
 /// as the web gives it one without levels (`createCutTexture`), not from the atlas's blurred levels.
 #[test]
