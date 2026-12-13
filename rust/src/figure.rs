@@ -928,7 +928,7 @@ impl Body {
         let keys = playback.body_turn_keyforms.as_ref();
         let skirt = playback.part_profile.as_ref().and_then(|p| p.parts.iter().find(|p| p.layer.as_deref() == Some("bottomwear") && p.motion != PartMotion::Rigid));
         // Her lean and her turn taken in turn, once her trunk's depth and her chest are known.
-        let torso = playback.shell_profile.as_ref().and_then(|s| s.torso.as_ref());
+        let torso = playback.shell_profile.as_ref().map(|s| &s.torso);
         let chest_y = playback.chest_profile.as_ref().map(|c| c.center_y);
         let (pitch, turn) = match (torso, chest_y) {
             (Some(torso), Some(chest_y)) => {
