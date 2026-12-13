@@ -2033,11 +2033,14 @@ fn a_keyed_brooch_gives_back_its_vertices_as_its_keys_have_them_with_its_carry()
     }
     let mut turn = crate::turn::HeadTurn::new(None, true);
     turn.amount = 0.6;
-    // Nothing hanging from it to bend them, it gives none.
-    assert!(held[0].apply(&mesh, &mesh.rest, &mut positions.clone(), &turn, true, None).unwrap().keyed.is_none());
+    // Nothing hanging from it to bend them, it gives none, its keys turning it all the same.
+    assert!(held[0].turned());
+    let mut unasked = positions.clone();
+    assert!(held[0].apply(&mesh, &mesh.rest, &mut unasked, &turn, true, None).unwrap().keyed.is_none());
     let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| Some(crate::earwear::Hangs::Below));
     let carried = held[0].apply(&mesh, &mesh.rest, &mut positions, &turn, true, None).unwrap();
     let brooch = mesh.ranges[1].clone().unwrap();
+    assert_eq!(unasked[brooch.clone()], positions[brooch.clone()], "placed the same, asked or not");
     // What its keys did to it, before its carry (`deformAttachmentTurn`'s `keyed`): its carry puts that where it was put.
     let keyed = carried.keyed.as_ref().expect("its keys' vertices");
     assert_eq!(keyed.len(), brooch.len());
@@ -2832,7 +2835,7 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
             assert!((positions[i][0] as f64 - e[0]).abs() < 1e-3 && (positions[i][1] as f64 - e[1]).abs() < 1e-3, "lean {lean:?} vertex {v}: {:?}, not {e:?}", positions[i]);
         }
     }
-    // Taking no keys of its own, its vertices at rest are what its carry and swing take.
+    // Taking no keys of its own, without her physics its vertices at rest are where its carry puts them.
     let mut plain = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
     let k = crate::attach::Carried { keyed: None, ..carry(0.0, None) };
     let mut positions = mesh.rest.clone();

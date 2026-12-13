@@ -401,7 +401,8 @@ fn hang_carried(p: &mut Pendulum, k: &crate::attach::Carried, hang: &Hang, grid:
     let w = leant(k.m, k.anchor, k.lean);
     let det = h[0] * h[4] - h[3] * h[1];
     if det == 0.0 {
-        // Never so: its carry is its host's turn there, a unit rotation (`bendHanging` would leave it as it was).
+        // Never so: its carry is its host's turn there, a unit rotation. (`bendHanging` would draw it as it was the
+        // frame before; here it is drawn as its keys have it.)
         for (v, r) in grid.iter_mut().zip(keyed) {
             *v = placed(&w, *r);
         }
