@@ -234,8 +234,9 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
             layer("armL", "handwear", side: "L", [330, 560, 160, 740]),
             layer("armR", "handwear", side: "R", [700, 560, 120, 600]),
             layer("necklace", "neckwear", side: nil, [370, 640, 100, 100]),
-            // (A mark on her head, hidden, that nothing follows.)
-            layer("mark", "ears", side: nil, [400, 250, 100, 100], region: regions.first { $0.name == "point" }!.rect, ["fade": .string("angerMark"), "group": .string("head")]),
+            // (A mark on her head that nothing follows: hidden where she has a model, shown in her twin.)
+            layer("mark", "ears", side: nil, [400, 250, 100, 100], region: regions.first { $0.name == "point" }!.rect,
+                  ["fade": modelled ? .string("angerMark") : .null, "group": .string("head")]),
         ] + (modelled ? [layer("wave", "arm-variant", side: "L", [0, 0, 600, 1200], wave)] : [])
         // (An atlas large enough that her top's and her drawn arm's pictures show their cut at the picture's foot.)
         return try RigSceneMotion(bindings: try RigPreviewAsset(playbackData: playback900(layers), atlasData: png(width: 256, height: 256)).prepareSceneBindings())
@@ -247,6 +248,8 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(armed.modelled.modelled.left && !twin.modelled.modelled.left)
     // It follows her top and her drawn arm, both at the picture's foot.
     #expect(armed.modelled.followed.isSuperset(of: [arm, top]) && !armed.modelled.followed.contains(mark))
+    // (The mark is deformed point by point, not carried rigid: worked out, its vertices would move as her head turns.)
+    #expect(armed.bindings.layers.first { $0.id == mark }?.policy.shaderGlobalTransform == false)
     // (Her drawn arm lies on her top and is cut at the picture's foot as her top is there.)
     #expect(armed.bindings.surfaces.crops[arm]?.hostID == top && armed.bindings.surfaces.contactHosts[arm] == top)
     #expect(twin.modelled.followed.isEmpty)
@@ -266,9 +269,9 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         moved = moved || hidden.positions != first
     }
     #expect(moved)
-    // What nothing follows, hidden, is left as last drawn (never, here), as it is in her twin: the work is only for
-    // what is followed.
-    #expect(Set(marks.map { $0.map { [$0.x, $0.y] } }).count == 1 && Set(shownMarks.map { $0.map { [$0.x, $0.y] } }).count == 1)
+    // What nothing follows, hidden, is left as last drawn (never, here), while shown in her twin it moves as her head
+    // turns: the work is only for what is followed.
+    #expect(Set(marks.map { $0.map { [$0.x, $0.y] } }).count == 1 && Set(shownMarks.map { $0.map { [$0.x, $0.y] } }).count > 1)
 }
 
 @Test @MainActor func aModelledArmIsDrawnOverHerAndWhatIsInFrontOfItsUpperArmAgainOverIt() throws {
