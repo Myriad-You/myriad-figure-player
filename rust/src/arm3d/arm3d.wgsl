@@ -6,8 +6,9 @@
 // `texture` reads, mipmapped, is read here at the level its own derivatives give (`textureSample`,
 // the GPU working the level out as the web's does, not from derivatives taken apart), in uniform
 // control flow (first thing, while every fragment of the quad is here); what `textureLod` reads,
-// at the level it names. (A picture without levels reads alike either way: `textureSampleLevel`
-// at 0 where WGSL's control flow wants it, as the ground's cut past the cap's return.)
+// at the level it names. (A picture without levels reads alike either way, its sampler's filters
+// alike near and far: `textureSampleLevel` at 0 where WGSL's control flow wants it, as the ground's
+// cut past the cap's return.)
 //
 // The arm's own target keeps its rows as GL's framebuffer does, counted up from the bottom (`rows`
 // −1 for what is drawn into it): drawn upside down, each edge meets the samples and the
