@@ -2411,14 +2411,16 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
     let [ax, ay] = hold.anchor;
     let m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (10.0 + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0];
     let carry = |lean: Option<f64>| crate::attach::Carried { layer: 1, m, anchor: hold.anchor, lean };
-    let set = |lean: Option<f64>, physics: bool| {
+    let set = |lean: Option<f64>, physics: bool, yaw: f32| {
         let mut earwear = crate::earwear::Earwear::new(&hanging, &mesh, None);
         let mut positions = mesh.rest.clone();
-        earwear.apply(&mut positions, &mesh.rest, &[carry(lean)], &mesh, &hanging, &Driver::default(), 0.0, 1.0 / 60.0, 0.0, physics);
+        let mut d = Driver::default();
+        d[Key::angleX] = yaw;
+        earwear.apply(&mut positions, &mesh.rest, &[carry(lean)], &mesh, &hanging, &d, 0.0, 1.0 / 60.0, 0.0, physics);
         positions
     };
     for (lean, scale) in [(None, 1.0), (Some(1.25), 1.25)] {
-        let positions = set(lean, true);
+        let positions = set(lean, true, 0.0);
         for i in charm.clone() {
             // Grown about where its pin has gone, as a standing figure's lean has it (`leanAnime25DAttachment`).
             let (x, y) = (mesh.rest[i][0] as f64 - ax, mesh.rest[i][1] as f64 - ay);
@@ -2426,8 +2428,8 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
             assert!((positions[i][0] as f64 - expected[0]).abs() < 1e-3 && (positions[i][1] as f64 - expected[1]).abs() < 1e-3, "vertex {i}: {:?}, not {expected:?}", positions[i]);
         }
     }
-    // Without her physics it keeps where its carry puts it, unswung.
-    let still = set(None, false);
+    // Without her physics it keeps where its carry puts it, unswung and untwisted however her head is turned.
+    let still = set(None, false, 0.6);
     for i in charm.clone() {
         let r = mesh.rest[i];
         assert_eq!(still[i], [m[0] * r[0] + m[3] * r[1] + m[6], m[1] * r[0] + m[4] * r[1] + m[7]], "vertex {i}");
