@@ -146,6 +146,7 @@ impl Renderer {
             debug_assert!(false, "{} is read from the atlas below its package's rows", playback.layers[*layer].name);
         }
         let rows = gpu_rows(atlas.width, atlas.height, read);
+        debug_assert_eq!(crate::package::level_count(atlas.width, rows), crate::package::level_count(atlas.width, read), "the levels gpu_rows halved to");
         if atlas.width.max(rows) > device.limits().max_texture_dimension_2d {
             return Err(RigError("rig atlas larger than this GPU takes"));
         }
@@ -486,8 +487,8 @@ impl Renderer {
 
     /// The atlas on the GPU's size.
     #[cfg(test)]
-    pub(crate) fn atlas_size(&self) -> (u32, u32) {
-        (self.atlas.width(), self.atlas.height())
+    pub(crate) fn atlas_size(&self) -> (u32, u32, u32) {
+        (self.atlas.width(), self.atlas.height(), self.atlas.mip_level_count())
     }
 
     /// Draws `pose` with every vertex at `positions` (as many as the mesh has) into `target`
@@ -1329,9 +1330,14 @@ fn cut_pictures(playback: &crate::package::Playback, atlas: &crate::package::Atl
 /// level at the middle of each texel of the one above: rows laid below a package `read` rows high not halving evenly to
 /// its last level move every texel of the levels under it). All of them when both halve evenly to the last level: the
 /// levels fall on the same texels either way, and the atlas is read where it is without the scaling's roundings.
+/// Halving evenly is to the levels the texture is made with (`level_count` of the rows put on it, as `Renderer::new`
+/// makes it): all of them only when that is as many levels as the package's rows have, so a change in how many there
+/// are changes what has to halve with it.
 pub(crate) fn gpu_rows(width: u32, height: u32, read: u32) -> u32 {
-    let even = 1 << (crate::package::level_count(width, read) - 1);
-    if read.is_multiple_of(even) && height.is_multiple_of(even) { height } else { read }
+    let levels = crate::package::level_count(width, read);
+    let even = 1 << (levels - 1);
+    let same = levels == crate::package::level_count(width, height) && read.is_multiple_of(even) && height.is_multiple_of(even);
+    if same { height } else { read }
 }
 
 /// What `owned` binds her painted mouth's picture by, with its layer (no `Tex` has it).

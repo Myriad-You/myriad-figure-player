@@ -3013,9 +3013,11 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
     assert_eq!(crate::render::gpu_rows(256, 292, 255), 255);
     assert_eq!(crate::render::gpu_rows(256, 258, 256), 256);
     assert_eq!(crate::render::gpu_rows(256, 256, 256), 256);
+    // To as many levels as the texture is made with: rows laid below one too few to have all three halve to its own.
+    assert_eq!(crate::render::gpu_rows(1, 4, 2), 2);
 
     let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(playback).unwrap()).unwrap();
-    assert_eq!(renderer.atlas_size(), (256, 254), "the package's own size");
+    assert_eq!(renderer.atlas_size(), (256, 254, crate::package::level_count(256, 254)), "the package's own size, its levels made from it");
     let (w, h) = (300u32, 400u32);
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
