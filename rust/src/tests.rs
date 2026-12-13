@@ -28,6 +28,7 @@ fn manifest(layers: Vec<serde_json::Value>) -> Vec<u8> {
                         "eyeL": {"x0": 100, "x1": 140, "y0": 100, "y1": 120, "icx": 120, "icy": 110, "closeY": 114},
                         "eyeR": {"x0": 160, "x1": 200, "y0": 100, "y1": 120, "icx": 180, "icy": 110, "closeY": 114}},
             "layers": layers,
+            "shellProfile": crate::tests_support::quiet_shell(),
         }
     }))
     .unwrap()
@@ -155,7 +156,7 @@ fn shell() -> serde_json::Value {
            "head": {"centerX": 150, "centerY": 130, "radiusX": 110, "radiusY": 120, "radiusZ": 90},
            "hair": {"centerX": 150, "centerY": 120, "radiusX": 125, "radiusY": 135, "radiusZ": 95,
                     "frontGap": 0.18, "frontBulge": 1, "backDepth": 0.35, "crownRound": 0.22,
-                    "hairlinePin": {"enabled": false, "centerX": 0, "centerY": -0.45, "halfWidth": 1.1, "halfHeight": 0.32, "feather": 0.06}},
+                    "hairlinePin": {"enabled": false, "mode": "rectangle", "centerX": 0, "centerY": -0.45, "halfWidth": 1.1, "halfHeight": 0.32, "feather": 0.06}},
            "faceProfile": {"enabled": true, "startY": 60, "endY": 200,
                            "points": [{"v": 0.06, "z": 0.1}, {"v": 0.45, "z": 0.02}, {"v": 0.6, "z": 0.3}, {"v": 0.7, "z": 0.06}, {"v": 0.9, "z": 0.14}]},
            "torso": {"enabled": false, "blend": 0, "centerX": 150, "radiusX": 100, "radiusZ": 60}})
@@ -407,7 +408,7 @@ fn her_torso_follows_a_share_of_her_head_across_its_cylinder() {
                 s.as_object_mut().unwrap().remove("torso");
             }
         }
-        Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).map(|p| p.shell_profile.unwrap().torso)
+        Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).map(|p| p.shell_profile.torso)
     };
     let given = shell(Some(json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 1})));
     assert_eq!(given.unwrap().yaw_follow_scale, Some(1.0));
@@ -449,6 +450,132 @@ fn her_torso_follows_a_share_of_her_head_across_its_cylinder() {
 }
 
 #[test]
+fn a_package_without_her_head_shell_or_its_hairline_pin_mode_is_none() {
+    // types.ts (`isPlaybackContent`, `isAnime25DShellProfile`): versions 7 to 9 each carry a `shellProfile`, its
+    // hairline pin's `mode` one of the two; else no playback, as the TypeScript player refuses it.
+    let face = || vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])];
+    let without = |shell: Option<serde_json::Value>| {
+        let mut m: serde_json::Value = serde_json::from_slice(&manifest_with(face(), json!({}))).unwrap();
+        let playback = m["anime25dPlayback"].as_object_mut().unwrap();
+        match shell {
+            Some(shell) => playback.insert("shellProfile".into(), shell),
+            None => playback.remove("shellProfile"),
+        };
+        Playback::read(&serde_json::to_vec(&m).unwrap())
+    };
+    assert!(without(Some(shell())).is_ok());
+    assert_eq!(without(None).err(), Some(RigError("rig head shell invalid")), "no shell");
+    assert_eq!(without(Some(json!(null))).err(), Some(RigError("rig head shell invalid")), "a null shell");
+    // One of an older version, with no shell, a null one, or one whose pin names no mode or a null one as before
+    // version 7, is refused as that.
+    let mut old = shell();
+    old["hair"]["hairlinePin"].as_object_mut().unwrap().remove("mode");
+    let mut null_mode = shell();
+    null_mode["hair"]["hairlinePin"]["mode"] = json!(null);
+    for given in [None, Some(json!(null)), Some(old), Some(null_mode)] {
+        let mut m: serde_json::Value = serde_json::from_slice(&manifest_with(face(), json!({}))).unwrap();
+        let p = m["anime25dPlayback"].as_object_mut().unwrap();
+        p.insert("version".into(), json!(6));
+        match given {
+            Some(shell) => p.insert("shellProfile".into(), shell),
+            None => p.remove("shellProfile"),
+        };
+        assert_eq!(Playback::read(&serde_json::to_vec(&m).unwrap()).err(), Some(RigError("unsupported rig playback version")));
+    }
+    for version in [8, 9] {
+        let mut m = as_eight(&manifest_with(face(), json!({})));
+        m["anime25dPlayback"]["version"] = json!(version);
+        assert!(Playback::read(&serde_json::to_vec(&m).unwrap()).is_ok(), "version {version}, a shell");
+        m["anime25dPlayback"]["shellProfile"] = json!(null);
+        assert!(Playback::read(&serde_json::to_vec(&m).unwrap()).is_err(), "version {version}, a null shell");
+        m["anime25dPlayback"].as_object_mut().unwrap().remove("shellProfile");
+        assert!(Playback::read(&serde_json::to_vec(&m).unwrap()).is_err(), "version {version}, no shell");
+    }
+    let pin = |mode: Option<serde_json::Value>| {
+        let mut s = shell();
+        let pin = s["hair"]["hairlinePin"].as_object_mut().unwrap();
+        match mode {
+            Some(mode) => pin.insert("mode".into(), mode),
+            None => pin.remove("mode"),
+        };
+        Playback::read(&manifest_with(face(), json!({"shellProfile": s}))).map(|p| p.shell_profile.hair.hairline_pin.mode)
+    };
+    for mode in ["rectangle", "strand-roots"] {
+        assert_eq!(pin(Some(json!(mode))).unwrap(), mode);
+    }
+    for refused in [json!("strand"), json!(""), json!(null), json!(1)] {
+        assert!(pin(Some(refused.clone())).is_err(), "{refused}");
+    }
+    assert_eq!(pin(Some(json!(null))).err(), Some(RigError("rig head shell invalid")), "a null mode");
+    assert_eq!(pin(None).err(), Some(RigError("rig head shell invalid")), "no mode");
+}
+
+#[test]
+fn a_shell_or_torso_that_is_off_turns_and_leans_nothing_with_it() {
+    // Every package has a shell now: one that is off, or its torso off, turns her on no cylinder (`torsoShellBlend`);
+    // her bust leans as deep as her torso where that is on, whatever her shell (`posture`, as `bodyFrames.ts` reads it).
+    let face = || vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])];
+    let read = |enabled: bool, torso: bool| {
+        let mut s = shell();
+        s["enabled"] = json!(enabled);
+        s["torso"] = json!({"enabled": torso, "blend": 1, "centerX": 150, "radiusX": 100, "radiusZ": 60});
+        Playback::read(&manifest_with(face(), json!({"shellProfile": s}))).unwrap()
+    };
+    assert!(crate::torso::cylinder(&read(true, true), 1.0).is_some());
+    assert!(crate::torso::cylinder(&read(false, true), 1.0).is_none(), "its shell off");
+    assert!(crate::torso::cylinder(&read(true, false), 1.0).is_none(), "its torso off");
+    let mut d = crate::Driver::default();
+    d[crate::driver::Key::bodyPitch] = 0.6;
+    let pitch = |p: &Playback| crate::posture::Posture::default().field(p, &d, 0.0, 0.0).pitch;
+    assert_ne!(pitch(&read(true, true)), pitch(&read(true, false)), "a bust leans as deep as her torso, where it is on");
+    assert_eq!(pitch(&read(true, false)), pitch(&read(false, false)));
+}
+
+#[test]
+fn what_her_top_cuts_off_on_her_head_bends_only_where_her_shell_is_on() {
+    // A layer of her head cut off with her top bends with it where her head's shell turns it (`Crop::bind_all`).
+    let cloth = |_: f32, _: f32| CLOTH;
+    let sleeve = |_: f32, _: f32| [200, 200, 220, 255];
+    let crops = |enabled: bool, blend: f64| {
+        let (mut playback, rgba) = painted(&[
+            ("topwear", "topwear", [0.0, 100.0, 100.0, 100.0], 0, &cloth),
+            ("handwear-R", "handwear", [70.0, 120.0, 30.0, 80.0], 100, &sleeve),
+            ("hair", "back-hair", [20.0, 120.0, 30.0, 80.0], 140, &sleeve),
+        ]);
+        playback.layers[2].group = Some("head".into());
+        let mut s = shell();
+        s["enabled"] = json!(enabled);
+        s["blend"] = json!(blend);
+        playback.shell_profile = serde_json::from_value(s).unwrap();
+        playback.shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
+        assert!(playback.shoulders.is_some());
+        playback.crops = vec![2];
+        let mesh = Mesh::build(&playback).unwrap();
+        crate::contact::Crop::bind_all(&playback, &mesh, false).len()
+    };
+    assert_eq!(crops(true, 0.5), 1);
+    assert_eq!(crops(false, 0.5), 0, "its shell off");
+    assert_eq!(crops(true, 0.0), 0, "its shell not blended in");
+}
+
+#[test]
+fn a_standing_figure_without_her_chest_neither_leans_nor_turns_on_it() {
+    // `Body::new`: her pitch and turn are measured from her chest (`chestProfile`); without one, neither.
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let mut leg = layer("legwear-L", "legwear", Some("L"), None, [110.0, 180.0, 35.0, 210.0]);
+    leg["group"] = json!("body");
+    let mut playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]), leg], json!({"anchors": anchors}))).unwrap();
+    stand(&mut playback, 150.0, 140.0);
+    let mesh = Mesh::build(&playback).unwrap();
+    let body = crate::figure::Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    assert!(body.turn().is_some() && body.pitch().is_some());
+    playback.chest_profile = None;
+    let body = crate::figure::Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    assert!(body.turn().is_none() && body.pitch().is_none());
+}
+
+#[test]
 fn a_neck_depth_her_package_gives_is_read_and_one_out_of_range_or_null_refuses_it() {
     // types.ts (`isAnime25DShellProfile`): `neckDepth`, where given, a finite number in [0, 1]; else no playback.
     let read = |neck: Option<serde_json::Value>| {
@@ -458,7 +585,7 @@ fn a_neck_depth_her_package_gives_is_read_and_one_out_of_range_or_null_refuses_i
             s["torso"]["neckDepth"] = neck;
         }
         Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s})))
-            .map(|p| p.shell_profile.unwrap().torso.neck_depth)
+            .map(|p| p.shell_profile.torso.neck_depth)
     };
     assert_eq!(read(None), Ok(None));
     for at in [0.0, 0.35, 1.0] {
@@ -471,7 +598,7 @@ fn a_neck_depth_her_package_gives_is_read_and_one_out_of_range_or_null_refuses_i
     let mut s = shell();
     s["torso"] = json!({"enabled": true, "blend": 0.5, "centerX": 150, "radiusX": 100, "radiusZ": 60, "yawFollowScale": 0.5, "neckDepth": 0.5});
     let read = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"shellProfile": s}))).unwrap();
-    let torso = read.shell_profile.unwrap().torso;
+    let torso = read.shell_profile.torso;
     assert_eq!((torso.yaw_follow_scale, torso.neck_depth), (Some(0.5), Some(0.5)));
     // Nor does her cylinder take one out of range (`RigTorsoProfile.validate`).
     let torso = |neck: f64| crate::package::TorsoProfile { enabled: true, blend: 0.5, center_x: 150.0, radius_x: 100.0, radius_z: 60.0, yaw_follow_scale: None, neck_depth: Some(neck) };
@@ -603,7 +730,7 @@ fn stand(playback: &mut Playback, center_x: f64, chest_y: f64) {
     let mut s = shell();
     s["torso"] = json!({"enabled": true, "blend": 1, "centerX": center_x, "radiusX": 40, "radiusZ": 30});
     playback.anchors.ground_y = Some(390.0);
-    playback.shell_profile = Some(serde_json::from_value(s).unwrap());
+    playback.shell_profile = serde_json::from_value(s).unwrap();
     playback.chest_profile = Some(serde_json::from_value(json!({"centerX": center_x, "centerY": chest_y, "radiusX": 30, "radiusY": 20})).unwrap());
 }
 
@@ -3237,6 +3364,13 @@ fn hair_is_bound_to_its_strands_to_the_bit_as_the_web_binds_it() {
         // (With a torso, which a playback's shell has: binding her hair does not read it.)
         let mut profile = shell["shellProfile"].clone();
         profile["torso"] = json!({"enabled": false, "blend": 0, "centerX": 0, "radiusX": 1, "radiusZ": 1});
+        // (The first names no pin mode, which the web's shell reads as its source's, `strand-roots` for one derived
+        // from her anchors; a package names it, or is none.)
+        let pin = &mut profile["hair"]["hairlinePin"];
+        if pin.get("mode").is_none() {
+            assert_eq!(shell["shellProfile"]["source"], "anchor-derived");
+            pin["mode"] = json!("strand-roots");
+        }
         let playback = Playback::read(&manifest_with(layers, json!({"shellProfile": profile}))).unwrap();
         let mesh = Mesh::build(&playback).unwrap();
         let hair = crate::hair::Hair::new(&playback, &mesh);

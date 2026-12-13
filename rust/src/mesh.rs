@@ -76,7 +76,7 @@ impl Mesh {
         let eye_scale = (face_width / 333.0).max(0.25);
         let figure = playback.anchors.ground_y.is_some();
         // Her face is cut along its profile too, where it stands forward (`face-profile-grid`).
-        let profile = playback.shell_profile.as_ref().filter(|s| s.enabled && s.blend > 0.0 && s.face_profile.enabled).map(|shell| {
+        let profile = Some(&playback.shell_profile).filter(|s| s.enabled && s.blend > 0.0 && s.face_profile.enabled).map(|shell| {
             let width = (shell.head.radius_x * 0.34).max(1.0);
             let xs: Vec<f64> = (0..17).map(|i| shell.head.center_x + (i as f64 - 8.0) * width / 4.0).collect();
             let p = &shell.face_profile;

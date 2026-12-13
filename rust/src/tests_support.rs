@@ -31,6 +31,18 @@ pub(crate) fn layer_json(layer: &Value) -> Value {
            "atlas": {"x": 0.0, "y": 0.0, "w": 0.5, "h": 0.5}, "strands": []})
 }
 
+/// A head shell that is off, as every package of versions 7 to 9 carries one (`isAnime25DShellProfile`).
+pub(crate) fn quiet_shell() -> Value {
+    json!({"version": 1, "source": "authored", "enabled": false, "blend": 0,
+           "head": {"centerX": 150, "centerY": 130, "radiusX": 110, "radiusY": 120, "radiusZ": 90},
+           "hair": {"centerX": 150, "centerY": 120, "radiusX": 125, "radiusY": 135, "radiusZ": 95,
+                    "frontGap": 0.18, "frontBulge": 1, "backDepth": 0.35, "crownRound": 0.22,
+                    "hairlinePin": {"enabled": false, "mode": "rectangle", "centerX": 0, "centerY": -0.45, "halfWidth": 1.1, "halfHeight": 0.32, "feather": 0.06}},
+           "faceProfile": {"enabled": false, "startY": 60, "endY": 200,
+                           "points": [{"v": 0.06, "z": 0.1}, {"v": 0.45, "z": 0.02}, {"v": 0.6, "z": 0.3}, {"v": 0.7, "z": 0.06}, {"v": 0.9, "z": 0.14}]},
+           "torso": {"enabled": false, "blend": 0, "centerX": 150, "radiusX": 100, "radiusZ": 60}})
+}
+
 /// A version 7 package of `layers` on a 300 × 400 canvas, its eyes' anchors those of the oracle's eye.
 pub(crate) fn manifest_of(layers: Vec<Value>) -> Vec<u8> {
     let parts: Vec<Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
@@ -50,6 +62,7 @@ pub(crate) fn manifest_of(layers: Vec<Value>) -> Vec<u8> {
                         "eyeL": {"x0": 100, "x1": 140, "y0": 100, "y1": 120, "icx": 120, "icy": 110, "closeY": 114},
                         "eyeR": {"x0": 160, "x1": 200, "y0": 100, "y1": 120, "icx": 180, "icy": 110, "closeY": 114}},
             "layers": layers,
+            "shellProfile": quiet_shell(),
         }
     }))
     .unwrap()

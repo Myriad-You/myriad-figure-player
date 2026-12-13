@@ -156,9 +156,9 @@ const FIGURE_BODY_EDGE_FADE: f64 = 0.3;
 /// `torsoShellBlend`. Standing, she turns on the whole of a deeper cylinder, her neck near its
 /// axis (`figureProfile`).
 pub(crate) fn cylinder(playback: &Playback, activation: f64) -> Option<(TorsoProfile, f64)> {
-    let shell = playback.shell_profile.as_ref().filter(|s| s.enabled)?;
+    let shell = &playback.shell_profile;
     let torso = &shell.torso;
-    if !torso.enabled {
+    if !shell.enabled || !torso.enabled {
         return None;
     }
     if playback.anchors.ground_y.is_some() {

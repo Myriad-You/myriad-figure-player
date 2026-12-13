@@ -300,7 +300,7 @@ impl Hair {
 
     pub fn new(playback: &Playback, mesh: &Mesh) -> Hair {
         let face = &playback.anchors.face;
-        let shell = playback.shell_profile.as_ref();
+        let shell = &playback.shell_profile;
         let mut layers = Vec::new();
         for (index, layer) in playback.layers.iter().enumerate() {
             let (Some(range), [cols, rows]) = (mesh.ranges[index].clone(), mesh.grids[index]) else { continue };
@@ -394,7 +394,7 @@ fn hair_layer(
     [cols, rows]: [usize; 2],
     front: bool,
     face: &crate::package::Span,
-    shell: Option<&ShellProfile>,
+    shell: &ShellProfile,
 ) -> Layer {
     let (face_top, face_bottom) = (face.y0 as f64, face.y1 as f64);
     let strands: &[Strand] = &layer.strands;
@@ -483,10 +483,12 @@ fn hair_layer(
             anchor: anchor(rest, cols, rows, s.x, s.root_y),
         })
         .collect();
-    let pins = shell.filter(|_| front && Mode::for_layer(layer.group.as_deref(), &layer.role) == Some(Mode::FrontHair)).and_then(|profile| {
+    let pins = if front && Mode::for_layer(layer.group.as_deref(), &layer.role) == Some(Mode::FrontHair) {
         let roots: Vec<(f64, f64)> = strands.iter().map(|s| (s.x, s.root_y)).collect();
-        shell::pin_weights(rest, &roots, [layer.w as f64, layer.h as f64], rows, profile)
-    });
+        shell::pin_weights(rest, &roots, [layer.w as f64, layer.h as f64], rows, shell)
+    } else {
+        None
+    };
     // Its left, middle and right parted 22% of her face's width either side of its middle.
     let bangs = front.then(|| {
         let (cx, half) = (face.center().0 as f64, (face.x1 - face.x0) as f64 * 0.22);

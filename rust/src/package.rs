@@ -389,9 +389,11 @@ pub struct Playback {
     /// its legs hanging.
     #[serde(default)]
     figure_stance: Option<serde_json::Value>,
-    /// The ball her head and hair turn on (`RigShellProfile`).
-    #[serde(default)]
-    pub shell_profile: Option<ShellProfile>,
+    /// The ball her head and hair turn on (`RigShellProfile`). Every package of versions 7 to 9 has one
+    /// (types.ts, `isPlaybackContent`): one that has none, or null, reads as version 0, which `check` refuses once
+    /// it has found the package of a version it plays (one of an older version is refused as that).
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub shell_profile: ShellProfile,
     /// Her head's turn as drawn at the full turn either way, by part family (`RigTurnKeyforms`).
     #[serde(default)]
     pub turn_keyforms: Option<HashMap<String, TurnKey>>,
@@ -670,7 +672,7 @@ impl Playback {
     }
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Ellipsoid {
     pub center_x: f64,
@@ -687,7 +689,7 @@ pub struct CurvePoint {
 }
 
 /// How far forward the face stands, down its middle.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FaceProfile {
     pub enabled: bool,
@@ -697,12 +699,14 @@ pub struct FaceProfile {
 }
 
 /// Where the front hair is held at the hairline.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HairlinePin {
     pub enabled: bool,
-    #[serde(default)]
-    pub mode: Option<String>,
+    /// `rectangle` or `strand-roots` (types.ts, `isAnime25DShellProfile`). None, or null, reads as neither, which
+    /// `check` refuses; anything but a string is no package.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub mode: String,
     pub center_x: f64,
     pub center_y: f64,
     pub half_width: f64,
@@ -710,7 +714,7 @@ pub struct HairlinePin {
     pub feather: f64,
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HairShell {
     #[serde(flatten)]
@@ -722,8 +726,9 @@ pub struct HairShell {
     pub hairline_pin: HairlinePin,
 }
 
-/// `shellProfile` (`RigShellProfile`).
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+/// `shellProfile` (`RigShellProfile`). Its `Default` is only what a package that gives none reads as, a shell
+/// `check` refuses; not an empty shell to play.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellProfile {
     pub version: u32,
@@ -840,7 +845,7 @@ fn corrections_valid(corrections: &[PoseCorrection]) -> bool {
 }
 
 /// Her torso as a cylinder (`RigTorsoProfile`), canvas pixels.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TorsoProfile {
     pub enabled: bool,
@@ -862,6 +867,11 @@ pub struct TorsoProfile {
 /// `!== undefined && !numberInRange(…)` refuses it).
 fn given_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
     f64::deserialize(deserializer).map(Some)
+}
+
+/// A field that is null read as one left out: what `check` makes of it then (`shellProfile`, its pin's `mode`).
+fn null_as_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(deserializer: D) -> Result<T, D::Error> {
+    Option::<T>::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 impl TorsoProfile {
@@ -901,7 +911,7 @@ impl ShellProfile {
             && within(h.front_bulge, 0.0, 1.5)
             && within(h.back_depth, 0.0, 1.0)
             && within(h.crown_round, 0.0, 1.0)
-            && matches!(p.mode.as_deref(), None | Some("rectangle") | Some("strand-roots"))
+            && matches!(p.mode.as_str(), "rectangle" | "strand-roots")
             && within(p.center_x, -1.5, 1.5)
             && within(p.center_y, -1.5, 1.5)
             && within(p.half_width, 0.01, 2.0)
@@ -971,7 +981,7 @@ impl Playback {
         // Versions 8 and 9 name the axes of a pose correction otherwise: read by their names of 7.
         // Any other key, one of 7's names among them, is not an axis of 8, and is refused with it.
         if matches!(playback.version, 8 | 9) {
-            for correction in playback.shell_profile.iter_mut().flat_map(|p| p.pose_corrections.iter_mut().flatten()) {
+            for correction in playback.shell_profile.pose_corrections.iter_mut().flatten() {
                 correction.at = std::mem::take(&mut correction.at)
                     .into_iter()
                     .map(|(key, v)| {
@@ -1082,7 +1092,7 @@ impl Playback {
                 return Err(RigError("rig hair strands invalid"));
             }
         }
-        if self.shell_profile.as_ref().is_some_and(|p| !p.check(width as f64, height as f64)) {
+        if !self.shell_profile.check(width as f64, height as f64) {
             return Err(RigError("rig head shell invalid"));
         }
         let keys = self.turn_keyforms.iter().flat_map(|k| k.values());

@@ -247,7 +247,7 @@ impl Crop {
         let Some(shoulders) = &playback.shoulders else { return Vec::new() };
         let torso = &playback.layers[shoulders.torso];
         let Some(host) = mesh.ranges[shoulders.torso].clone() else { return Vec::new() };
-        let shell = playback.shell_profile.as_ref().is_some_and(|p| p.enabled && p.blend > 0.0);
+        let shell = playback.shell_profile.enabled && playback.shell_profile.blend > 0.0;
         playback
             .crops
             .iter()
