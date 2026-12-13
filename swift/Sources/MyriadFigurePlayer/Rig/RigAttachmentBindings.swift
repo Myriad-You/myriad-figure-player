@@ -99,6 +99,7 @@ public struct RigAttachmentBindings: Sendable {
             entries.append(entry)
         }
         Self.shareEarringHosts(&entries,sources: sources,hanging: hanging,readPixels: readPixels)
+        Self.shareHatAnchor(&entries,sources: sources,turnKeyforms: turnKeyforms)
         for entry in entries {
             let parents = Set([entry.attachment?.hostID,entry.bridge?.upper.hostID,entry.bridge?.lower.hostID].compactMap { $0 })
             for parent in hosts where parents.contains(parent.source.id) { dependents[parent.source.id,default: []].append(entry.source.id) }
@@ -152,6 +153,34 @@ public struct RigAttachmentBindings: Sendable {
                 let s = entries[member].source
                 entries[member].earwear = .bind(role: s.role,phys: s.phys,fade: s.fade,side: s.side,y: s.y,w: s.w,h: s.h,attachmentY: entries[member].attachment?.y,image: RigLayerAttachment.image(s,readPixels),faceHeight: hanging.face.y1 - hanging.face.y0)
                 if entries[member].earwear != nil { entries[member].turn = nil; entries[member].keyed = nil }
+            }
+        }
+    }
+    /// shareHatAnchor (layerGpuAssembly.ts:694): a hat drawn in more than one layer (its crown, its brim's front, its
+    /// band) is one rigid thing. Each piece anchored at its own point on the hair under it would go as the hair bends
+    /// there, and the pieces part along their seam. Pieces that touch ride the largest one's anchor, when it is on the
+    /// same host; one that swings on its own (a ribbon), or follows what it is worn on (RigLayerMount), keeps its own.
+    private static func shareHatAnchor(_ entries: inout [Entry], sources: [Int:RigLayerAttachment.Source], turnKeyforms: RigTurnKeyforms.Keyforms?) {
+        let pieces = entries.indices.filter { entries[$0].source.group == "head" && entries[$0].source.role == "headwear" && entries[$0].attachment != nil && entries[$0].earwear == nil && entries[$0].source.mount == nil }
+        func touches(_ a: RigLayerAttachment.Source, _ b: RigLayerAttachment.Source) -> Bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
+        var placed = Set<Int>()
+        for piece in pieces where !placed.contains(piece) {
+            var group = [piece], i = 0
+            while i < group.count {
+                for other in pieces where !group.contains(other) && touches(entries[group[i]].source,entries[other].source) { group.append(other) }
+                i += 1
+            }
+            placed.formUnion(group)
+            guard group.count >= 2 else { continue }
+            // toSorted by area is stable: the first of the largest.
+            var lead = group[0]
+            for member in group.dropFirst() where entries[member].source.w * entries[member].source.h > entries[lead].source.w * entries[lead].source.h { lead = member }
+            let carry = entries[lead].attachment!
+            for member in group where member != lead && entries[member].attachment!.hostID == carry.hostID {
+                entries[member].attachment = carry
+                // Its own keys again, about the anchor it now rides.
+                entries[member].turn = RigTurnKeyforms.bindAttachment(turnKeyforms,part: .init(entries[member].source),rest: entries[member].rest,host: sources[carry.hostID].map { .init($0) },anchor: .init(carry.x,carry.y))
+                if entries[member].turn != nil { entries[member].keyed = entries[member].rest }
             }
         }
     }
