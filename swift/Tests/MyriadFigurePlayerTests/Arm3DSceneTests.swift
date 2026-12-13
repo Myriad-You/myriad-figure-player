@@ -70,8 +70,8 @@ private let wave: [String: JSONValue] = ["fade": .string("armVariant"), "armVari
 
 /// A bust on a canvas 900 × 1300 (the oracle's models are measured on one): her top, her drawn left arm with the
 /// oracle's bust model waving for it, a necklace over its upper arm, and her right arm with a point drawn flat for it.
-private func armedPlayback() throws -> Data {
-    try playback900([
+private func armedPlayback(_ extra: [JSONValue] = []) throws -> Data {
+    try playback900(extra + [
         layer("top", "topwear", side: nil, [200, 500, 500, 800]),
         layer("armL", "handwear", side: "L", [330, 560, 160, 640]),
         layer("armR", "handwear", side: "R", [700, 560, 120, 600]),
@@ -147,6 +147,67 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     driver.handWaveL = 0; driver.handPointR = 0
     for i in 51...150 { frame = try present(&scene, driver, i) }
     #expect(scene.raisedGestures == [nil, nil] && frame.arms.count == 1 && frame.arms.first?.frame.hanging == 1)
+}
+
+// A rigid layer hidden this frame is carried all the same (deformLayers): a mark on her head, rigid, hidden, riding nothing,
+// which the picture's right edge cuts, is carried by her head's turn every frame as a twin of it always shown is, and her
+// modelled arm's cut there is where it is drawn now: as her head turns, while her right arm's gesture is raised and put
+// down with it turned, and as it turns back. (Her gesture arm rides her top, and is carried as what it rides is.)
+@Test @MainActor func aRigidLayerHiddenThisFrameIsCarriedAllTheSameAndHerModelledArmsCutFollowsIt() throws {
+    let marks = [layer("mark", "ears", side: nil, [700, 300, 200, 500], region: regions.first { $0.name == "point" }!.rect, ["fade": .string("angerMark"), "group": .string("head")]),
+                 layer("twin", "ears", side: nil, [300, 300, 200, 500], region: regions.first { $0.name == "point" }!.rect, ["group": .string("head")])]
+    // (Her head's shell off: a layer on her head is then carried whole, rigid, as an older package's is.)
+    var document = try JSONDecoder().decode(JSONValue.self, from: armedPlayback(marks)).object, shell = try #require(document["shellProfile"]).object
+    shell["enabled"] = .bool(false)
+    document["shellProfile"] = .object(shell)
+    var scene = try RigSceneMotion(bindings: try RigPreviewAsset(playbackData: JSONEncoder().encode(JSONValue.object(document)), atlasData: atlasPNG()).prepareSceneBindings())
+    let ids = Dictionary(uniqueKeysWithValues: scene.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
+    let (mark, shown, point) = (try #require(ids["mark"]), try #require(ids["twin"]), try #require(ids["point"]))
+    // (The mark and its twin ride nothing and nothing rides them; her gesture arm rides her top.)
+    let surfaces = scene.bindings.surfaces, top = try #require(ids["top"])
+    let rigid = { (id: Int) in scene.bindings.layers.first { $0.id == id }?.policy.shaderGlobalTransform == true }
+    #expect(rigid(mark) && rigid(shown))
+    #expect(surfaces.requiredHosts(visible: [mark]).isEmpty && surfaces.requiredHosts(visible: [shown]).isEmpty && surfaces.requiredHosts(visible: [point]) == [top])
+    let g = try #require(scene.bindings.geometry.layers.first { $0.id == mark })
+    let edge = try #require(g.rest.map(\.x).max())
+    let cut = g.rest.indices.filter { g.rest[$0].x >= edge - 0.5 }
+    #expect(cut.count >= 2)
+    var driver = RigDriver.workbench
+    driver.breathing = false
+    var i = 0
+    // Each frame: the mark's transform, and whether her gesture arm is hidden.
+    func step(_ angleX: Double, _ raise: Double) throws -> (mark: [Float], down: Bool) {
+        i += 1
+        driver.angleX = angleX
+        driver.handPointR = raise
+        let frame = try present(&scene, driver, i)
+        let l = try layer(frame, mark), twin = try layer(frame, shown)
+        #expect(l.opacity == 0 && twin.opacity == 1)
+        let m = l.transform
+        #expect(m == twin.transform, "frame \(i)")
+        var at = -Double.infinity
+        for k in cut {
+            let p = l.positions[k]
+            let x: Float = m[0] * p.x + m[3] * p.y + m[6]
+            at = max(at, Double(x))
+        }
+        let sides = try #require(frame.arms.first).frame.sides
+        #expect(sides.y == at, "frame \(i): cut at \(sides.y), drawn at \(at)")
+        return (m, try layer(frame, point).opacity == 0)
+    }
+    // Her head turning.
+    var turning: [[Float]] = []
+    for k in 1...30 { turning.append(try step(Double(k), 0).mark) }
+    #expect(turning.first != turning.last && turning.last != [1, 0, 0, 0, 1, 0, 0, 0, 1])
+    // Her right arm's gesture raised and put down, her head turned; then her head turning back.
+    var raised = false
+    for _ in 1...60 { raised = try !step(30, 1).down || raised }
+    #expect(raised)
+    for _ in 1...90 { _ = try step(30, 0) }
+    var back: [(mark: [Float], down: Bool)] = []
+    for k in 1...30 { back.append(try step(Double(30 - k), 0)) }
+    #expect(back.first?.mark != back.last?.mark)
+    #expect(back.allSatisfy { $0.down })
 }
 
 @Test @MainActor func aModelledArmIsDrawnOverHerAndWhatIsInFrontOfItsUpperArmAgainOverIt() throws {

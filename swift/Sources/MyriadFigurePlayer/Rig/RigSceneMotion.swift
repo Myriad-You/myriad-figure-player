@@ -271,13 +271,16 @@ public struct RigSceneMotion: Sendable {
         var layer = bindings.layers[i]
         let update = layer.deformationPlan.cacheable ? layer.deformationPlan.shouldUpdate(changes: change,visible: required.contains(id)) : true
         defer { bindings.layers[i] = layer }
+        // A rigid layer's carry, hidden or not (deformLayers): what follows it (a modelled arm's cut at the picture's
+        // edge, the gesture's drawing laid under the arm) reads where it is drawn this frame. (A hidden layer's own
+        // vertices, where it deforms them too, stay as last drawn: only its carry is of this frame.)
+        if bindings.surfaces.attachments.entries[i].attachment == nil, layer.policy.shaderGlobalTransform {
+            transforms[id] = layerTransform(s,figureSkin: layer.local.secondary.input.figureSkin,pitch: layer.local.secondary.input.figurePitch,driver: e)
+        }
         guard required.contains(id) else { return }
         // The keyed multiply colour, whether or not the vertices move this frame.
         if let keyform = layer.local.secondary.input.turnKeyform, keyform.multiply != nil, let turn = secondary.headTurn {
             multiplies[id] = RigTurnKeyforms.multiply(keyform,amount: turn.amount,nod: turn.nodAmount)
-        }
-        if bindings.surfaces.attachments.entries[i].attachment == nil, layer.policy.shaderGlobalTransform {
-            transforms[id] = layerTransform(s,figureSkin: layer.local.secondary.input.figureSkin,pitch: layer.local.secondary.input.figurePitch,driver: e)
         }
         // A high-collar aperture replaces the neck draw mesh; the old rectangle has no vertex buffer.
         if collar != nil && s.renderKind == .neck { return }
