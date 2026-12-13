@@ -157,6 +157,8 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
 @Test @MainActor func aRigidLayerHiddenThisFrameIsCarriedAllTheSameAndHerModelledArmsCutFollowsIt() throws {
     let marks = [layer("mark", "ears", side: nil, [700, 300, 200, 500], region: regions.first { $0.name == "point" }!.rect, ["fade": .string("angerMark"), "group": .string("head")]),
                  layer("twin", "ears", side: nil, [300, 300, 200, 500], region: regions.first { $0.name == "point" }!.rect, ["group": .string("head")]),
+                 // (Hidden as a gesture's layer is, so that it still rides rigid; no gesture: only an arm variant's role is one.
+                 // Each charm is held by the ears it lies on.)
                  layer("charm", "objects", side: nil, [760, 500, 40, 40], region: regions.first { $0.name == "point" }!.rect,
                        ["fade": .string("armVariant"), "group": .string("head"), "mount": .string("ears@r")]),
                  layer("twinCharm", "objects", side: nil, [360, 500, 40, 40], region: regions.first { $0.name == "point" }!.rect,

@@ -277,7 +277,7 @@ public struct RigSceneMotion: Sendable {
         if bindings.surfaces.attachments.entries[i].attachment == nil, layer.policy.shaderGlobalTransform {
             transforms[id] = layerTransform(s,figureSkin: layer.local.secondary.input.figureSkin,pitch: layer.local.secondary.input.figurePitch,driver: e)
             // What rides it reads that carry through its mesh, whose transform is the layer's own (layerAttachment.ts).
-            if !required.contains(id) { try bindings.hosts[id]!.mesh!.update(deformed: bindings.hosts[id]!.mesh!.deformed,transform: transforms[id]!) }
+            if !required.contains(id), bindings.surfaces.attachments.dependents[id] != nil { try bindings.hosts[id]!.mesh!.update(deformed: bindings.hosts[id]!.mesh!.deformed,transform: transforms[id]!) }
         }
         guard required.contains(id) else { return }
         // The keyed multiply colour, whether or not the vertices move this frame.
