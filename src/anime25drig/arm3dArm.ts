@@ -664,6 +664,10 @@ export class Arm3DSide {
     const figure = this.gestures.some((g) => g.bound.shape.restFore !== undefined)
     const sides = figure ? [[], []] as ReturnType<typeof arm3DCutSides> : arm3DCutSides(layers, canvas.height)
     this.sides = [sides[0].map(([l, i]) => ({ layer: layers[l], i })), sides[1].map(([l, i]) => ({ layer: layers[l], i }))]
+    // What it follows is worked out every frame, shown or not (`deformLayers`): a bust's drawn arm, hidden while a
+    // gesture's is up, is still the picture's foot there, where it would be drawn now.
+    const followed = new Set([this.shoulder, ...this.foot, ...this.sides[0], ...this.sides[1]].map((f) => f?.layer))
+    for (const layer of layers) if (followed.has(layer)) layer.followedByArm = true
     // One of one look hangs in a gesture's hand from the first frame: the one that hangs most like a hand at rest.
     const hangs = this.oneLook ? ['chest', 'chin', 'wave', 'point'].map((name) => this.gestures.find((g) => g.gesture === name)).find((g) => g) : undefined
     this.hangs = hangs ?? null
