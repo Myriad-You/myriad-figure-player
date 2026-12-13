@@ -465,11 +465,14 @@ fn a_package_without_her_head_shell_or_its_hairline_pin_mode_is_none() {
     };
     assert!(without(Some(shell())).is_ok());
     assert_eq!(without(None).err(), Some(RigError("rig head shell invalid")), "no shell");
-    assert!(without(Some(json!(null))).is_err(), "a null shell");
-    // One of an older version, with no shell or one whose pin names no mode as before version 7, is refused as that.
+    assert_eq!(without(Some(json!(null))).err(), Some(RigError("rig head shell invalid")), "a null shell");
+    // One of an older version, with no shell, a null one, or one whose pin names no mode or a null one as before
+    // version 7, is refused as that.
     let mut old = shell();
     old["hair"]["hairlinePin"].as_object_mut().unwrap().remove("mode");
-    for given in [None, Some(old)] {
+    let mut null_mode = shell();
+    null_mode["hair"]["hairlinePin"]["mode"] = json!(null);
+    for given in [None, Some(json!(null)), Some(old), Some(null_mode)] {
         let mut m: serde_json::Value = serde_json::from_slice(&manifest_with(face(), json!({}))).unwrap();
         let p = m["anime25dPlayback"].as_object_mut().unwrap();
         p.insert("version".into(), json!(6));
@@ -483,6 +486,8 @@ fn a_package_without_her_head_shell_or_its_hairline_pin_mode_is_none() {
         let mut m = as_eight(&manifest_with(face(), json!({})));
         m["anime25dPlayback"]["version"] = json!(version);
         assert!(Playback::read(&serde_json::to_vec(&m).unwrap()).is_ok(), "version {version}, a shell");
+        m["anime25dPlayback"]["shellProfile"] = json!(null);
+        assert!(Playback::read(&serde_json::to_vec(&m).unwrap()).is_err(), "version {version}, a null shell");
         m["anime25dPlayback"].as_object_mut().unwrap().remove("shellProfile");
         assert!(Playback::read(&serde_json::to_vec(&m).unwrap()).is_err(), "version {version}, no shell");
     }
@@ -501,13 +506,14 @@ fn a_package_without_her_head_shell_or_its_hairline_pin_mode_is_none() {
     for refused in [json!("strand"), json!(""), json!(null), json!(1)] {
         assert!(pin(Some(refused.clone())).is_err(), "{refused}");
     }
+    assert_eq!(pin(Some(json!(null))).err(), Some(RigError("rig head shell invalid")), "a null mode");
     assert_eq!(pin(None).err(), Some(RigError("rig head shell invalid")), "no mode");
 }
 
 #[test]
 fn a_shell_or_torso_that_is_off_turns_and_leans_nothing_with_it() {
-    // Every package has a shell now: one that is off, or its torso off, is none of her turn's cylinder
-    // (`torsoShellBlend`), her bust's lean's depth (`posture`), nor the shell's share of what is cut off with her top.
+    // Every package has a shell now: one that is off, or its torso off, turns her on no cylinder (`torsoShellBlend`);
+    // her bust leans as deep as her torso where that is on, whatever her shell (`posture`, as `bodyFrames.ts` reads it).
     let face = || vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])];
     let read = |enabled: bool, torso: bool| {
         let mut s = shell();
@@ -562,9 +568,11 @@ fn a_standing_figure_without_her_chest_neither_leans_nor_turns_on_it() {
     let mut playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]), leg], json!({"anchors": anchors}))).unwrap();
     stand(&mut playback, 150.0, 140.0);
     let mesh = Mesh::build(&playback).unwrap();
-    assert!(crate::figure::Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap().turn().is_some());
+    let body = crate::figure::Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    assert!(body.turn().is_some() && body.pitch().is_some());
     playback.chest_profile = None;
-    assert!(crate::figure::Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap().turn().is_none());
+    let body = crate::figure::Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    assert!(body.turn().is_none() && body.pitch().is_none());
 }
 
 #[test]

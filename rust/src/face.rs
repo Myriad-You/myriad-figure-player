@@ -805,7 +805,7 @@ impl Figure {
             ]
         };
         let turn = frame.turn;
-        let shell = Some(&playback.shell_profile).filter(|p| p.enabled);
+        let shell = playback.shell_profile.enabled.then_some(&playback.shell_profile);
         let rotation = Rotation::new(ax as f64, ay as f64);
         let activation = frame.activation as f64;
         // A head turning on its outline is all ball (`shellTurnBlend`); else half ball, half flat.

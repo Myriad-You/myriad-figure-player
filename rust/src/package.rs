@@ -390,9 +390,9 @@ pub struct Playback {
     #[serde(default)]
     figure_stance: Option<serde_json::Value>,
     /// The ball her head and hair turn on (`RigShellProfile`). Every package of versions 7 to 9 has one
-    /// (types.ts, `isPlaybackContent`): one that has none reads as version 0, which `check` refuses once it has
-    /// found the package of a version it plays (one of an older version is refused as that).
-    #[serde(default)]
+    /// (types.ts, `isPlaybackContent`): one that has none, or null, reads as version 0, which `check` refuses once
+    /// it has found the package of a version it plays (one of an older version is refused as that).
+    #[serde(default, deserialize_with = "null_as_default")]
     pub shell_profile: ShellProfile,
     /// Her head's turn as drawn at the full turn either way, by part family (`RigTurnKeyforms`).
     #[serde(default)]
@@ -703,9 +703,9 @@ pub struct FaceProfile {
 #[serde(rename_all = "camelCase")]
 pub struct HairlinePin {
     pub enabled: bool,
-    /// `rectangle` or `strand-roots` (types.ts, `isAnime25DShellProfile`); none reads as neither, which `check`
-    /// refuses.
-    #[serde(default)]
+    /// `rectangle` or `strand-roots` (types.ts, `isAnime25DShellProfile`). None, or null, reads as neither, which
+    /// `check` refuses; anything but a string is no package.
+    #[serde(default, deserialize_with = "null_as_default")]
     pub mode: String,
     pub center_x: f64,
     pub center_y: f64,
@@ -726,7 +726,8 @@ pub struct HairShell {
     pub hairline_pin: HairlinePin,
 }
 
-/// `shellProfile` (`RigShellProfile`).
+/// `shellProfile` (`RigShellProfile`). Its `Default` is only what a package that gives none reads as, a shell
+/// `check` refuses; not an empty shell to play.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellProfile {
@@ -866,6 +867,11 @@ pub struct TorsoProfile {
 /// `!== undefined && !numberInRange(…)` refuses it).
 fn given_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<f64>, D::Error> {
     f64::deserialize(deserializer).map(Some)
+}
+
+/// A field that is null read as one left out: what `check` makes of it then (`shellProfile`, its pin's `mode`).
+fn null_as_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(deserializer: D) -> Result<T, D::Error> {
+    Option::<T>::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 impl TorsoProfile {
