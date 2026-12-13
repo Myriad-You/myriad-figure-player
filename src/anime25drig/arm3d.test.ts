@@ -3,7 +3,7 @@ import type { Arm3DStance } from './arm3dReach'
 import type { Anime25DArmModel } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { affineFit, arm3DOnBody, sleeveLineHeldOff } from './arm3dArm'
+import { affineFit, arm3DLayerDrawn, arm3DOnBody, sleeveLineHeldOff } from './arm3dArm'
 import { arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
@@ -214,6 +214,28 @@ test('the arm leans with the body as the figure\'s shader leans every layer: abo
   // Bending into it over 800 above the pivot, halfway up takes half the lean.
   const bent = arm3DOnBody([300, 400, 0], { ...body, bodyBendHeight: 800 })
   assert.ok(Math.abs(bent[0] - (300 + 400 * Math.sin(lean / 2))) < 1e-9)
+})
+
+test('held, the gesture\'s drawing lies where the figure draws its layer: through the layer\'s own transform, in single precision', () => {
+  // A rigid layer's transform as the renderer takes it (column-major): turned a little with her head, carried up by her breath.
+  const roll = 0.004
+  const m = new Float32Array([Math.cos(roll), Math.sin(roll), 0, -Math.sin(roll), Math.cos(roll), 0, 1.25, -0.75, 1])
+  const deformed = new Float32Array([312.5, 401.25, 280.125, 655.5, 0, 0])
+  const drawn = arm3DLayerDrawn(deformed, m)
+  assert.equal(drawn.length, deformed.length)
+  for (let i = 0; i < deformed.length; i += 2) {
+    const x = deformed[i]
+    const y = deformed[i + 1]
+    // As the vertex shader (u_layer_transform * vec3(a_pos, 1)), each step rounded to a float.
+    assert.equal(drawn[i], Math.fround(Math.fround(Math.fround(m[0] * x) + Math.fround(m[3] * y)) + m[6]))
+    assert.equal(drawn[i + 1], Math.fround(Math.fround(Math.fround(m[1] * x) + Math.fround(m[4] * y)) + m[7]))
+    // Not where it was deformed to before the transform: the roll and the breath move it.
+    assert.ok(Math.abs(drawn[i] - (x * Math.cos(roll) - y * Math.sin(roll) + 1.25)) < 1e-3)
+    assert.ok(Math.abs(drawn[i + 1] - (x * Math.sin(roll) + y * Math.cos(roll) - 0.75)) < 1e-3)
+  }
+  assert.ok(Math.max(...drawn.map((v, i) => Math.abs(v - deformed[i]))) > 1)
+  // The identity leaves it where it was deformed to.
+  assert.deepEqual(arm3DLayerDrawn(deformed, new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1])), deformed)
 })
 
 test('held, the drawing laid over the arm is its upper arm and elbow: not the forearm, nor what lies in front', () => {
