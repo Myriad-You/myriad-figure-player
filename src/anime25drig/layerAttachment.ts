@@ -23,6 +23,8 @@ interface AttachmentHost {
   rest?: Float32Array
   deformed?: Float32Array
   indices?: Uint16Array
+  /** The triangles to ride, where they differ from those drawn (Anime25DLayerBinding.hostIndices). */
+  hostIndices?: Uint16Array
   layerTransform?: Float32Array
 }
 
@@ -391,7 +393,7 @@ export function bindAnime25DLayerAttachment(
       ? {
           rest: host.rest,
           deformed: host.deformed,
-          indices: host.indices,
+          indices: host.hostIndices ?? host.indices,
           transform: host.layerTransform,
         }
       : null

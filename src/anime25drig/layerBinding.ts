@@ -5,6 +5,7 @@ import type {
   Anime25DPlaybackLayer,
 } from './types'
 import { localToAtlasUv } from './atlasUv'
+import { buildGarmentMesh } from './garmentMesh'
 import { createHairChain } from './hairChain'
 import {
   frontHairUpperParallaxScale,
@@ -13,7 +14,7 @@ import {
   hairStrandDynamics,
   rearStrandCharacters,
 } from './hairPhysics'
-import { resolveLayerGrid } from './layerGrid'
+import { evenLayerCell, GARMENT_MESH_ROLES, resolveLayerGrid } from './layerGrid'
 import { cutFrom } from './partSplit'
 
 export type Anime25DLayerSpringBinding = Anime25DHairSpringBinding
@@ -22,6 +23,12 @@ export interface Anime25DLayerBinding {
   rest: Float32Array
   atlasUvs: Float32Array
   indices: Uint16Array
+  /**
+   * Triangles for what rides this layer to find its place on (sleeves, accessories, a crop edge), where they differ
+   * from those drawn: a garment meshed along what is drawn keeps its even cells for that, their vertices after the
+   * drawn ones, deformed with them but not drawn.
+   */
+  hostIndices?: Uint16Array
   cols: number
   rows: number
   frontHair: boolean
@@ -37,7 +44,14 @@ export function buildAnime25DLayerBinding(
   input: Readonly<Anime25DLayerBindingInput>,
 ): Anime25DLayerBinding {
   const { source } = input
-  const { extensions, baseCols, baseRows, gridX, gridY } = resolveLayerGrid(input, cutFrom(source) !== undefined)
+  const cutPiece = cutFrom(source) !== undefined
+  const grid = gridBinding(input, cutPiece)
+  return garmentBinding(input, cutPiece, grid) ?? grid
+}
+
+function gridBinding(input: Readonly<Anime25DLayerBindingInput>, cutPiece: boolean): Anime25DLayerBinding {
+  const { source } = input
+  const { extensions, baseCols, baseRows, gridX, gridY } = resolveLayerGrid(input, cutPiece)
   const xCoordinates = layerGridAxis(
     source.x,
     source.w,
@@ -96,6 +110,53 @@ export function buildAnime25DLayerBinding(
     rows,
     ...bindHair(source, rest, input.face, input.layerZ, extensions),
     extensions,
+  }
+}
+
+/**
+ * A garment meshed along what is drawn (garmentMesh.ts), when it has its pixels and nothing else asks for lines
+ * through its cells. Null otherwise, or where no such mesh can be made (the even cells are used).
+ */
+function garmentBinding(input: Readonly<Anime25DLayerBindingInput>, cutPiece: boolean, grid: Anime25DLayerBinding): Anime25DLayerBinding | null {
+  const { source } = input
+  if (
+    !GARMENT_MESH_ROLES.has(source.role) ||
+    !input.garmentPixels ||
+    cutPiece ||
+    source.strands.length > 0 ||
+    input.extraGridX?.length ||
+    input.extraGridY?.length
+  ) {
+    return null
+  }
+  const mesh = buildGarmentMesh(input.garmentPixels, source, { cell: evenLayerCell(input, true) })
+  if (!mesh || mesh.uncovered > 0) return null
+  const drawn = mesh.rest.length / 2
+  if (drawn + grid.rest.length / 2 > 65535) return null
+  const rest = new Float32Array(mesh.rest.length + grid.rest.length)
+  rest.set(mesh.rest)
+  rest.set(grid.rest, mesh.rest.length)
+  const atlasUvs = new Float32Array(rest.length)
+  for (let i = 0; i < mesh.local.length; i += 2) {
+    const [u, v] = localToAtlasUv(source.atlas, mesh.local[i]!, mesh.local[i + 1]!)
+    atlasUvs[i] = u
+    atlasUvs[i + 1] = v
+  }
+  atlasUvs.set(grid.atlasUvs, mesh.local.length)
+  return {
+    rest,
+    atlasUvs,
+    indices: mesh.indices,
+    hostIndices: Uint16Array.from(grid.indices, index => index + drawn),
+    cols: 0,
+    rows: 0,
+    frontHair: false,
+    frontHairParallaxScale: null,
+    strandWeights: null,
+    alongStrand: null,
+    bangWeights: null,
+    springs: null,
+    extensions: [],
   }
 }
 

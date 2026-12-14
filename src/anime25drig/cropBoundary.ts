@@ -5,6 +5,7 @@ interface CropMesh {
   source: Anime25DPlaybackLayer
   rest: Float32Array
   deformed: Float32Array
+  hostIndices?: Uint16Array
 }
 
 export interface CropBoundary {
@@ -56,7 +57,10 @@ export function bindCropBoundary(
     return null
   }
   const edge: number[] = []
+  // A host with triangles of its own to ride (Anime25DLayerBinding.hostIndices) is ridden at their vertices.
+  const ridden = host.hostIndices ? new Set(host.hostIndices) : null
   for (let i = 0; i < host.rest.length; i += 2) {
+    if (ridden && !ridden.has(i / 2)) continue
     if (Math.abs(host.rest[i + 1] - bottom) < 0.5) edge.push(i)
   }
   edge.sort((a, b) => host.rest[a] - host.rest[b])
