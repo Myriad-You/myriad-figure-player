@@ -1848,13 +1848,17 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
     // A front collar open over her neck down its upper half, closed below.
     let collar = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 90.0 { [0, 0, 0, 0] } else { CLOTH };
     let skin = |_: f32, _: f32| SKIN;
-    // And a choker on her neck, above the collar.
+    // And a choker on her neck, above the collar, and a pendant cut out of her neck's drawing.
     let band = |_: f32, _: f32| [40, 40, 40, 255];
     let (mut playback, rgba) = painted(&[
         ("neck", "neck", [35.0, 20.0, 30.0, 70.0], 0, &skin),
         ("collar-front", "collar-front", [0.0, 60.0, 100.0, 60.0], 40, &collar),
         ("choker", "neckwear", [45.0, 30.0, 10.0, 10.0], 150, &band),
+        ("part:0:pendant", "objects", [48.0, 40.0, 4.0, 12.0], 170, &band),
     ]);
+    playback.layers[3].cut = Some(crate::package::Cut { from: "neck".into(), anchor: [50.0, 40.0] });
+    playback.part_profile = Some(serde_json::from_value(json!({"parts": [{"name": "pendant", "layer": "neck", "separate": true,
+        "box": [48, 40, 52, 52], "anchor": [50, 40], "motion": "dangle", "stiffness": 0.3, "weight": 0.4}]})).unwrap());
     let art = crate::split::crop(&playback.layers[1], 256, 256, &rgba).unwrap();
     let contact = crate::collar::contact(&playback.layers[1], &art, 50.0).expect("an opening");
     // Six rows down the opening, each where the collar stops and starts again; it closes below.
@@ -1904,6 +1908,12 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
         // Her choker rides the opening, as drawn (`attachmentHosts`), not her neck's grid left as it rests.
         let choker = mesh.ranges[2].clone().unwrap();
         let shift = choker.map(|i| at[i][0] - mesh.rest[i][0]).fold(f32::INFINITY, f32::min);
+        assert!(shift > 2.0, "standing {standing}: {shift}");
+        // And the pendant hangs from the opening, where it was cut moving with it.
+        let pendant = mesh.ranges[3].clone().unwrap();
+        let cut: Vec<_> = pendant.filter(|&i| mesh.rest[i][1] == 40.0).collect();
+        assert!(!cut.is_empty());
+        let shift = cut.iter().map(|&i| at[i][0] - mesh.rest[i][0]).fold(f32::INFINITY, f32::min);
         assert!(shift > 2.0, "standing {standing}: {shift}");
         // Touched, her neck is where it is drawn, in the opening (`touchLayersFor`): there beside where its grid
         // rests, as her head has carried it to her right, and no longer at its left edge, where nothing is drawn.

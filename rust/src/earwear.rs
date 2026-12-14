@@ -452,7 +452,8 @@ impl Pieces {
             let Some(cut) = &layer.cut else { continue };
             let Some(host) = playback.layers.iter().position(|l| l.name == cut.from) else { continue };
             let (Some(range), Some(Some(_))) = (mesh.ranges[index].clone(), mesh.ranges.get(host)) else { continue };
-            let span = &mesh.spans[host];
+            // Cut out of her neck drawn through her collar's opening, it hangs from the opening (`attachmentHosts`).
+            let span = mesh.drawn_span(host);
             let triangles = &mesh.indices[span.start as usize..span.end as usize];
             let Some(origin) = contact::locate(&mesh.rest, triangles, [cut.anchor[0] as f64, cut.anchor[1] as f64]) else { continue };
             let Some(across) = origin.offset(&mesh.rest, [1.0, 0.0]) else { continue };
