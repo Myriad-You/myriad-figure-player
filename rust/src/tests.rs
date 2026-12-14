@@ -363,13 +363,15 @@ fn a_part_profile_that_does_not_read_is_left_out() {
 
 #[test]
 fn an_earring_goes_behind_her_face_as_her_head_turns_its_side_away() {
-    let playback = Playback::read(&manifest(vec![
+    let mut playback = Playback::read(&manifest(vec![
         layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
         layer("earring-left", "earwear", None, None, [60.0, 150.0, 20.0, 60.0]),
         layer("earring-right", "earwear", None, None, [220.0, 150.0, 20.0, 60.0]),
         layer("pendant", "earwear", None, None, [145.0, 200.0, 10.0, 30.0]),
     ]))
     .unwrap();
+    let hold = |x: f64, y: f64| crate::attach::Held::Rigid(crate::attach::Hold { host: 0, anchor: [x, y], coiffure: false });
+    playback.attachments = vec![(1, hold(70.0, 155.0)), (2, hold(230.0, 155.0)), (3, hold(150.0, 202.0))];
     let mesh = Mesh::build(&playback).unwrap();
     let earwear = crate::earwear::Earwear::new(&playback, &mesh, None);
     // Facing you, both show; turned toward +x the right of the picture goes behind, by 20° all of it.
@@ -378,6 +380,11 @@ fn an_earring_goes_behind_her_face_as_her_head_turns_its_side_away() {
     let partly = earwear.behind(10f64.to_radians().sin());
     assert!(partly.len() == 1 && partly[0].1 > 0.1 && partly[0].1 < 0.5, "{partly:?}");
     // The other way, the left; one in front of her face never hides.
+    assert_eq!(earwear.behind(-0.5), [(1, 1.0)]);
+    // One attached to nothing is on no side of her head (`earSide` is set only with its attachment): it never hides.
+    playback.attachments.retain(|(layer, _)| *layer != 2);
+    let earwear = crate::earwear::Earwear::new(&playback, &mesh, None);
+    assert!(earwear.behind(30f64.to_radians().sin()).is_empty());
     assert_eq!(earwear.behind(-0.5), [(1, 1.0)]);
 }
 
@@ -2434,6 +2441,7 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
     let mut earwear = crate::earwear::Earwear::new(&hanging, &mesh, None);
     let charm = mesh.ranges[1].clone().unwrap();
     let lean = |p: &[[f32; 2]]| p[charm.end - 1][0] - p[charm.start][0];
+    let [(1, crate::attach::Held::Rigid(hold))] = hanging.attachments[..] else { panic!("{:?}", hanging.attachments) };
     // Her top carried to the right fast: the charm lags behind and swings.
     let mut positions = mesh.rest.clone();
     let mut leans = Vec::new();
@@ -2442,15 +2450,21 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         for (p, r) in positions.iter_mut().zip(&mesh.rest) {
             *p = [r[0] + dx, r[1]];
         }
-        earwear.apply(&mut positions, &mesh.rest, &[], &mesh, &hanging, &Driver::default(), frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
+        let k = crate::attach::Carried { layer: 1, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, dx, 0.0, 1.0], anchor: hold.anchor, lean: None, keyed: None };
+        earwear.apply(&mut positions, &mesh.rest, &[k], &mesh, &Driver::default(), frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
         leans.push(lean(&positions));
     }
     assert!(leans.iter().any(|l| (l - lean(&mesh.rest)).abs() > 1.0), "it swings: {leans:?}");
+    // With no carry this frame there is nothing for it to swing from: it is left where it was put, unswung. (A hold
+    // on no triangle of its host gives none: this player drops it at `Attachment::bind_all`, where the reference
+    // player would carry it by `deformAnime25DSecondaryPoint`.)
+    let mut unheld = positions.clone();
+    earwear.apply(&mut unheld, &mesh.rest, &[], &mesh, &Driver::default(), 0.5, 1.0 / 60.0, 0.0, true);
+    assert_eq!(unheld, positions);
 
     // Held rigid, it hangs from its carry (`layerTransform`), not from where its vertices were left: its host turned
     // 0.3 about its pin and carried (10, 5), on its first frame it is set by that carry, turned as it is
     // (`atan2(m[1], m[0])`), its own vertices carried from where they rest.
-    let [(1, crate::attach::Held::Rigid(hold))] = hanging.attachments[..] else { panic!("{:?}", hanging.attachments) };
     let (s, c) = 0.3f64.sin_cos();
     let [ax, ay] = hold.anchor;
     let m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (10.0 + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0];
@@ -2460,7 +2474,7 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         let mut positions = mesh.rest.clone();
         let mut d = Driver::default();
         d[Key::angleX] = yaw;
-        earwear.apply(&mut positions, &mesh.rest, &[carry(lean)], &mesh, &hanging, &d, 0.0, 1.0 / 60.0, 0.0, physics);
+        earwear.apply(&mut positions, &mesh.rest, &[carry(lean)], &mesh, &d, 0.0, 1.0 / 60.0, 0.0, physics);
         positions
     };
     for (lean, scale) in [(None, 1.0), (Some(1.25), 1.25)] {
@@ -2484,9 +2498,8 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         let expected = [10.0 + ax + (x * c - y * s) * 1.25, 5.0 + ay + (x * s + y * c) * 1.25];
         assert!((leant[i][0] as f64 - expected[0]).abs() < 1e-3 && (leant[i][1] as f64 - expected[1]).abs() < 1e-3, "vertex {i}: {:?}, not {expected:?}", leant[i]);
     }
-    // Swung, twisted as her head turns and foreshortened as it swings toward her, over many frames: as it swings
-    // from where its vertices were put, its host's turn read off them, within the precision that was off by.
-    let (mut by_carry, mut by_vertices) = (crate::earwear::Earwear::new(&hanging, &mesh, None), crate::earwear::Earwear::new(&hanging, &mesh, None));
+    // Swung, twisted as her head turns and foreshortened as it swings toward her, over many frames.
+    let mut by_carry = crate::earwear::Earwear::new(&hanging, &mesh, None);
     let mut pitched = false;
     for frame in 0..40 {
         // Her head carried across and turning, both stopping short (frames 12 and 15): the stops swing it across
@@ -2496,11 +2509,8 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         d[Key::angleY] = 0.4;
         let dx = (frame as f64 * 3.0).min(45.0);
         let k = crate::attach::Carried { layer: 1, m: [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (dx + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0], anchor: hold.anchor, lean: None, keyed: None };
-        let placed: Vec<[f32; 2]> = mesh.rest.iter().map(|&r| placed_at(&k, r)).collect();
-        let (mut a, mut b) = (placed.clone(), placed);
-        let t = frame as f64 / 60.0;
-        by_carry.apply(&mut a, &mesh.rest, std::slice::from_ref(&k), &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
-        by_vertices.apply(&mut b, &mesh.rest, &[], &mesh, &hanging, &d, t, 1.0 / 60.0, 0.0, true);
+        let mut a: Vec<[f32; 2]> = mesh.rest.iter().map(|&r| placed_at(&k, r)).collect();
+        by_carry.apply(&mut a, &mesh.rest, std::slice::from_ref(&k), &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
         let (roll, pitch) = by_carry.swing(1).unwrap();
         pitched |= pitch.abs() > 1e-3;
         // As `EarwearPhysics.apply` writes it: Rz(roll) Rx(pitch) Ry(twist), projected, hung where the carry has its pin.
@@ -2512,9 +2522,6 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
             let (x, y) = (mesh.rest[i][0] as f64 - ax, mesh.rest[i][1] as f64 - ay);
             let expected = [at[0] + w[0] * x + w[2] * y, at[1] + w[1] * x + w[3] * y];
             assert!((a[i][0] as f64 - expected[0]).abs() < 1e-3 && (a[i][1] as f64 - expected[1]).abs() < 1e-3, "frame {frame} vertex {i}: {:?}, not {expected:?}", a[i]);
-        }
-        for i in charm.clone() {
-            assert!((a[i][0] - b[i][0]).abs() < 2e-3 && (a[i][1] - b[i][1]).abs() < 2e-3, "frame {frame} vertex {i}: {:?} {:?}", a[i], b[i]);
         }
         if frame == 39 {
             assert!(charm.clone().any(|i| (a[i][0] - placed_at(&k, mesh.rest[i])[0]).abs() > 0.5), "it swung");
@@ -2635,6 +2642,10 @@ fn an_unmarked_hanging_earring_swings_as_the_right_one_wherever_it_hangs() {
     playback.layers[1].side = Some("L".into());
     let atlas = Atlas { width: 256, height: 256, levels: vec![rgba] };
     let mesh = Mesh::build(&playback).unwrap();
+    // Attached to nothing, neither swings (`bindEarwearPhysics` takes its attachment): each is drawn as her head has it.
+    assert!(crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas)).swinging_sides().is_empty());
+    let hold = |host: usize| crate::attach::Held::Rigid(crate::attach::Hold { host, anchor: [23.0, 31.0], coiffure: false });
+    playback.attachments = vec![(0, hold(1)), (1, hold(0))];
     let earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
     assert_eq!(earwear.swinging_sides(), [(0, 1.0), (1, -1.0)]);
 }
@@ -2804,7 +2815,7 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
             d[Key::angleY] = 0.4;
             let k = carry((frame as f64 * 3.0).min(45.0), lean);
             let mut positions = mesh.rest.clone();
-            earwear.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &d, frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
+            earwear.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
             let (roll, pitch) = earwear.swing(1).unwrap();
             if frame == 0 {
                 assert!((roll - 0.3).abs() < 1e-6, "it first hangs as its carry turns its host, not as its keys turn it: {roll}");
@@ -2829,7 +2840,7 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
         let mut positions = mesh.rest.clone();
         let mut d = Driver::default();
         d[Key::angleX] = 0.6;
-        still.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &d, 0.0, 1.0 / 60.0, 0.0, false);
+        still.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &d, 0.0, 1.0 / 60.0, 0.0, false);
         for (v, i) in range.clone().enumerate() {
             let e = expected(&k, None, v);
             assert!((positions[i][0] as f64 - e[0]).abs() < 1e-3 && (positions[i][1] as f64 - e[1]).abs() < 1e-3, "lean {lean:?} vertex {v}: {:?}, not {e:?}", positions[i]);
@@ -2839,7 +2850,7 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
     let mut plain = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
     let k = crate::attach::Carried { keyed: None, ..carry(0.0, None) };
     let mut positions = mesh.rest.clone();
-    plain.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &playback, &Driver::default(), 0.0, 1.0 / 60.0, 0.0, false);
+    plain.apply(&mut positions, &mesh.rest, std::slice::from_ref(&k), &mesh, &Driver::default(), 0.0, 1.0 / 60.0, 0.0, false);
     for i in range.clone() {
         assert_eq!(positions[i], placed_at(&k, mesh.rest[i]), "vertex {i}");
     }
