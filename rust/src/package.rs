@@ -446,6 +446,10 @@ pub struct Playback {
     /// from (`Arm3DSide.bindSteps` reads the image); kept only if she has one.
     #[serde(skip)]
     pub(crate) atlas_as_read: Option<AtlasAsRead>,
+    /// Her face's outline, which her head turns about (`headSilhouette`): read at load, from her face as the package
+    /// draws it.
+    #[serde(skip)]
+    pub(crate) face_outline: Option<crate::turn::Silhouette>,
     /// Each row of her neck's drawing, where it is opaque across the canvas; read at load.
     #[serde(skip)]
     pub neck_spans: Vec<Option<(f64, f64)>>,
@@ -1279,6 +1283,9 @@ impl Rig {
             premultiply(&mut pixels);
             AtlasAsRead { width: width as usize, height: height as usize, pixels: std::sync::Arc::new(pixels) }
         });
+        // Her face's outline is read from her face as it came, before the skin under her hair is filled
+        // (`headSilhouetteFromFace` before `fillHiddenSkinSteps`, layerGpuBinding.ts).
+        playback.face_outline = crate::turn::Silhouette::of(&playback, width as usize, height as usize, &rgba);
         // A front collar's contact is read from the atlas as it came (`RigSceneGeometry`).
         let contacts: Vec<(String, crate::collar::Contact)> = playback
             .layers

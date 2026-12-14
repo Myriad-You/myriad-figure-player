@@ -21,7 +21,7 @@ use crate::package::{Atlas, Eye, Playback, Side};
 use crate::posture::{Field, Posture};
 use crate::rebound::IrisRebound;
 use crate::torso::{self, Torso};
-use crate::turn::{HeadTurn, Silhouette};
+use crate::turn::HeadTurn;
 use crate::volume::Volumes;
 
 /// What the shaders take for one frame, besides the vertex positions.
@@ -295,10 +295,16 @@ struct Drawn {
 }
 
 impl Stage {
-    /// Her figure with `mesh` (`Mesh::build` of `playback`); `atlas` shows her face's outline,
-    /// without which she does not turn.
+    /// The outline her head turns about (`HeadTurn`'s).
+    #[cfg(test)]
+    pub(crate) fn face_outline(&self) -> Option<&crate::turn::Silhouette> {
+        self.turn.silhouette.as_ref()
+    }
+
+    /// Her figure with `mesh` (`Mesh::build` of `playback`); `atlas`: her pixels as bound, which her body, arms and
+    /// accessories are read by. Her head turns about her face's outline as read at load (`Playback::face_outline`),
+    /// and without one does not turn.
     pub fn new(playback: &Playback, mesh: &Mesh, atlas: Option<&Atlas>) -> Stage {
-        let silhouette = atlas.and_then(|atlas| Silhouette::of(playback, atlas));
         let mut body = Body::new(playback, &mesh.ranges, &mesh.rest, atlas);
         // A side whose gesture arms carry a model plays them as it.
         let modelled = atlas.map_or_else(Default::default, |atlas| crate::arm3d::arms::Arms::bind(playback, mesh, atlas));
@@ -336,7 +342,7 @@ impl Stage {
         );
         let volumes = Volumes::new(&playback.anchors.face, arms.as_ref().or(body.as_ref().map(|b| b.arms())));
         Stage {
-            turn: HeadTurn::new(silhouette, playback.turn_keyforms.is_some()),
+            turn: HeadTurn::new(playback.face_outline.clone(), playback.turn_keyforms.is_some()),
             activation: 0.0,
             hair: Hair::new(playback, mesh),
             earwear,

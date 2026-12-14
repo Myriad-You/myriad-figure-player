@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::package::{Atlas, Layer, Playback};
+use crate::package::{Layer, Playback};
 use crate::shell::{clamp, smooth};
 
 /// The full turn, radians, of a rig with turn keys: the 30° of a Live2D AngleX.
@@ -37,7 +37,7 @@ const SLICE_ROUND: f64 = 0.8;
 const SLICE_EDGE_SLOPE: f64 = 2.0;
 
 /// Her face's outline, row by row (`RigHeadTurn.Silhouette`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Silhouette {
     top: f64,
     center_x: Vec<f32>,
@@ -58,16 +58,13 @@ struct Row {
 }
 
 impl Silhouette {
-    /// The outline of the first `face` layer, from its pixels in the atlas.
-    pub(crate) fn of(playback: &Playback, atlas: &Atlas) -> Option<Silhouette> {
+    /// The outline of the first `face` layer, from its pixels in the atlas (straight, `width` × `height`) as the
+    /// package gives it: read before anything is repainted at load, the skin under her hair filled above all
+    /// (`headSilhouetteFromFace` reads her face before `fillHiddenSkinSteps` repaints it, layerGpuBinding.ts).
+    pub(crate) fn of(playback: &Playback, width: usize, height: usize, rgba: &[u8]) -> Option<Silhouette> {
         let layer = playback.layers.iter().find(|l| l.role == "face")?;
-        let (aw, ah) = (atlas.width as usize, atlas.height as usize);
-        let x0 = (layer.atlas.x as f64 * aw as f64).round() as usize;
-        let y0 = (layer.atlas.y as f64 * ah as f64).round() as usize;
-        let w = ((layer.atlas.w as f64 * aw as f64).round() as usize).min(aw.saturating_sub(x0));
-        let h = ((layer.atlas.h as f64 * ah as f64).round() as usize).min(ah.saturating_sub(y0));
-        let pixels = atlas.levels.first()?;
-        Silhouette::new(layer, w, h, |x, y| pixels[((y0 + y) * aw + x0 + x) * 4 + 3])
+        let art = crate::split::crop(layer, width, height, rgba)?;
+        Silhouette::new(layer, art.width, art.height, |x, y| art.pixels[(y * art.width + x) * 4 + 3])
     }
 
     fn new(layer: &Layer, width: usize, height: usize, alpha: impl Fn(usize, usize) -> u8) -> Option<Silhouette> {
