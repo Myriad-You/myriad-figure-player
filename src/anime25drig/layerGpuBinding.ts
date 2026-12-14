@@ -17,6 +17,7 @@ import type { Anime25DEyeFeatureInput } from './layerDeformation'
 import type { Anime25DLayerDeformationExtension } from './layerDeformationPolicy'
 import type { GpuLayerBuildContext } from './layerGpuAssembly'
 import type { Anime25DMouthDeformationKind } from './mouthDeformation'
+import type { PiecePhysics } from './piecePhysics'
 import type { Anime25DOwnTexture, Anime25DRenderableLayer } from './renderer'
 import type { Anime25DSecondaryDeformationBinding } from './secondaryDeformation'
 import type { Steps } from './steps'
@@ -65,6 +66,8 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   indices: Uint16Array
   /** See Anime25DLayerBinding.hostIndices. */
   hostIndices?: Uint16Array
+  /** A split garment's piece swinging as what it is (piecePhysics.ts). */
+  piecePhysics?: PiecePhysics
   deformed: Float32Array
   vertexBuffer: WebGLBuffer | null
   uvBuffer: WebGLBuffer | null
