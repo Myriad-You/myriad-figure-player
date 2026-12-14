@@ -854,16 +854,20 @@ fn as_she_turns_her_top_goes_with_her_chest_only_as_far_as_her_rig_skins_it() {
         // Each vertex by its own weight: none of it up to a fifth of the canvas's width across (60 px), all of it from
         // three tenths (90 px).
         let (split, _) = run(Some(&[(0.0, 0.0), (0.2, 0.0), (0.3, 1.0), (1.0, 1.0)]), torso_turned);
-        let (mut left, mut right) = (0, 0);
+        // (Counted just past the step too: x over her canvas's height would put those in between.)
+        let (mut left, mut right, mut past_step) = (0, 0, 0);
         for (v, r) in rest.iter().enumerate() {
             let (like, other) = if r[0] <= 60.0 { (&none, &all) } else if r[0] >= 90.0 { (&all, &none) } else { continue };
             let gap = |a: &[[f32; 2]]| (split[v][0] - a[v][0]).hypot(split[v][1] - a[v][1]);
             assert!(gap(like) < 1e-4, "{torso_turned}: vertex {v} at {r:?}: {} from its own weight's", gap(like));
             if gap(other) > 0.1 {
                 if r[0] <= 60.0 { left += 1 } else { right += 1 }
+                if (90.0..120.0).contains(&r[0]) {
+                    past_step += 1;
+                }
             }
         }
-        assert!(left > 0 && right > 0, "{torso_turned}: {left} {right}");
+        assert!(left > 0 && right > 0 && past_step > 0, "{torso_turned}: {left} {right} {past_step}");
     }
 }
 
