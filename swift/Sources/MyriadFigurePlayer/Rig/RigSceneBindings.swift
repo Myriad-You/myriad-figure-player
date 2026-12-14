@@ -65,7 +65,8 @@ public struct RigSceneBindings: Sendable {
             }
             var hostMesh: RigAttachmentMesh
             if let collar = geometry.collar, s.renderKind == .neck { hostMesh = try .init(rest: collar.mesh.rest,indices: collar.mesh.indices) }
-            else { hostMesh = try .init(rest: g.rest,indices: g.indices) }
+            // On a garment along its drawing, its even cells (layerAttachment.ts `hostIndices ?? indices`).
+            else { hostMesh = try .init(rest: g.rest,indices: g.hostIndices ?? g.indices,ownTriangles: g.hostIndices != nil) }
             try hostMesh.update(deformed: hostMesh.rest,transform: [1,0,0,0,1,0,0,0,1])
             let host = RigLayerAttachment.Host(source: .init(layer: s,id: g.id),binding: secondary,mesh: hostMesh)
             hosts[g.id] = host; surfaceLayers.append(.init(host: host,policy: policy))
