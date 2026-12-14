@@ -130,6 +130,11 @@ export function patchNeckOrnaments(
   return atlasPatches
 }
 
+/** A layer's mesh as what rides it finds its place on it. */
+function hostMesh<T extends { rest: Float32Array, indices: Uint16Array, hostIndices?: Uint16Array }>(binding: T): { rest: Float32Array, indices: Uint16Array } {
+  return { rest: binding.rest, indices: binding.hostIndices ?? binding.indices }
+}
+
 /** One playback layer as the GPU draws and deforms it. */
 export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildContext): Anime25DGpuLayer {
   const {
@@ -155,6 +160,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     rest: gridRest,
     atlasUvs: gridUvs,
     indices: gridIndices,
+    hostIndices,
     cols: _cols,
     rows,
     extensions: _extensions,
@@ -163,7 +169,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   const hasShoulderContact = source.role === 'handwear' && source.phys !== 'hair' && torso && torsoPixels &&
     shoulderContactWeights(source, readBindingPixels(source), torso, torsoPixels, gridRest)
   const surfaceMesh = hasShoulderContact
-    ? buildContactSurfaceMesh(bindingFor(torso!), source)
+    ? buildContactSurfaceMesh(hostMesh(bindingFor(torso!)), source)
     : null
   const { rest, atlasUvs, indices } = surfaceMesh ?? { rest: gridRest, atlasUvs: gridUvs, indices: gridIndices }
   const chestWeights =
@@ -296,6 +302,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
       : undefined,
     atlasUvs,
     indices,
+    ...(hostIndices && !surfaceMesh ? { hostIndices } : {}),
     vao: mesh?.vao ?? null,
     vertexBuffer: mesh?.positionBuffer ?? null,
     uvBuffer: mesh?.uvBuffer ?? null,
@@ -431,7 +438,7 @@ export function bindShoulderContacts(
         {
           rest: torsoLayer.rest,
           deformed: torsoLayer.deformed,
-          indices: torsoLayer.indices,
+          indices: torsoLayer.hostIndices ?? torsoLayer.indices,
           transform: torsoLayer.layerTransform,
         },
         layer.rest,

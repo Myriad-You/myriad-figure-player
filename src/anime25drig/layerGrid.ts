@@ -1,4 +1,5 @@
 import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer, Anime25DShellProfile } from './types'
+import type { CroppedLayerPixels } from './webglRuntime'
 import { MAX_CONTACT_LINES } from './collarContact'
 
 const NECK_MESH_CELL = 28
@@ -70,7 +71,12 @@ export interface Anime25DLayerBindingInput {
   faceShell?: Pick<Anime25DShellProfile, 'head' | 'faceProfile'>
   /** A standing figure rather than a bust. */
   figure?: boolean
+  /** A garment's own pixels, for meshing it along what is drawn (garmentMesh.ts). Without them it takes even cells. */
+  garmentPixels?: CroppedLayerPixels | null
 }
+
+/** The roles whose layers are garments worn on the body, meshed along what is drawn (garmentMesh.ts). */
+export const GARMENT_MESH_ROLES: ReadonlySet<string> = new Set(['topwear', 'bottomwear'])
 
 /** A layer's mesh before it is built: its even cells, and the lines laid through them where it needs more. */
 export interface Anime25DLayerGrid {
@@ -199,4 +205,16 @@ function extension<T>(
 ): T {
   extensions.push(name)
   return value
+}
+
+/**
+ * The even cell a layer with no mesh density of its own (a garment) is given, in canvas px, as resolveLayerGrid works
+ * it out; `asTop`, as a top's is (a standing figure's skirt meshed as finely as her top).
+ */
+export function evenLayerCell(input: Readonly<Anime25DLayerBindingInput>, asTop = false): number {
+  const { source } = input
+  return (source.phys ? 30 : 42) *
+    Math.max(0.6, input.figure && (asTop || FIGURE_TORSO_ROLES.has(source.role))
+      ? (input.face.x1 - input.face.x0) / FIGURE_TORSO_FACE_WIDTH
+      : input.canvasWidth / 768)
 }

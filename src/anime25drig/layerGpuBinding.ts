@@ -35,6 +35,7 @@ import { createCollarClipMesh, disposeCollarClipMesh } from './collarRuntime'
 import { drawnFor } from './editPreview'
 
 import { figureRestOf } from './figureSkeleton'
+import { GARMENT_MESH_MAX_VERTICES, GARMENT_MESH_VERTEX_BUDGET } from './garmentMesh'
 import { headSilhouetteFromFace, headTurnFeatures } from './headTurn'
 import { plainHiddenCollars } from './hiddenCollar'
 import { shadeHiddenBackHair } from './hiddenHair'
@@ -51,6 +52,7 @@ import {
   linkCrownOcclusion,
   patchNeckOrnaments,
 } from './layerGpuAssembly'
+import { GARMENT_MESH_ROLES } from './layerGrid'
 import { createCutTexture, hangCutFrom, splitHangingPartSteps } from './partSplit'
 import { runSteps } from './steps'
 import { disposeIndexedDeformableMesh } from './webglRuntime'
@@ -61,6 +63,8 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   rest: Float32Array
   atlasUvs: Float32Array
   indices: Uint16Array
+  /** See Anime25DLayerBinding.hostIndices. */
+  hostIndices?: Uint16Array
   deformed: Float32Array
   vertexBuffer: WebGLBuffer | null
   uvBuffer: WebGLBuffer | null
@@ -348,6 +352,13 @@ export function* compileAnime25DGpuLayerSteps(
     }
 
     const bindings = new Map<Anime25DPlayback['layers'][number], Anime25DLayerBinding>()
+    // What a garment is meshed along (garmentMesh.ts): its own pixels, a piece of a split garment's too; none once
+    // the figure's garments could pass the vertices such meshes may add (GARMENT_MESH_VERTEX_BUDGET).
+    let garmentVertices = 0
+    const garmentPixelsOf = (source: Anime25DPlayback['layers'][number]): CroppedLayerPixels | null =>
+      GARMENT_MESH_ROLES.has(source.role) && garmentVertices + GARMENT_MESH_MAX_VERTICES <= GARMENT_MESH_VERTEX_BUDGET
+        ? readBindingPixels(source)
+        : null
     const bindingFor = (source: Anime25DPlayback['layers'][number]) => {
       const cached = bindings.get(source)
       if (cached) return cached
@@ -364,7 +375,10 @@ export function* compileAnime25DGpuLayerSteps(
         extraGridY: collarContact?.gridY,
         faceShell: shellProfile.enabled && shellProfile.blend > 0 ? shellProfile : undefined,
         figure: figureRestOf(playback.anchors) !== null,
+        garmentPixels: garmentPixelsOf(source),
       })
+      // Its even cells' vertices come after those drawn: the first of them is how many are drawn.
+      if (binding.hostIndices) garmentVertices += binding.hostIndices.reduce((least, index) => Math.min(least, index), binding.rest.length / 2)
       bindings.set(source, binding)
       return binding
     }
