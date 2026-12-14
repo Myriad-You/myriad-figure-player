@@ -1928,6 +1928,7 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
         // as her neck would be (`carryCollarClipOnFigure`), and turned at her neck's depth (`figureFrontDepth`).
         let collar = mesh.ranges[1].clone().unwrap();
         let moved = |i: usize| [at[i][0] - mesh.rest[i][0], at[i][1] - mesh.rest[i][1]];
+        assert!(opening.vertices.clone().any(|i| mesh.rest[i][1] > 85.0));
         for i in opening.vertices.clone().filter(|&i| mesh.rest[i][1] > 85.0) {
             let near = collar.clone().min_by(|&a, &b| {
                 let d = |j: usize| (mesh.rest[j][0] - mesh.rest[i][0]).hypot(mesh.rest[j][1] - mesh.rest[i][1]);
@@ -1936,6 +1937,27 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
             let (o, c) = (moved(i), moved(near));
             assert!((o[0] - c[0]).hypot(o[1] - c[1]) < 0.25, "standing {standing}: {:?} {o:?}, collar {:?} {c:?}", mesh.rest[i], mesh.rest[near]);
         }
+    }
+    // On her bones the opening goes exactly as her neck's own grid would, with her neck's binding
+    // (`carryCollarClipOnFigure`): where the two rest on the same point, up under her chin, they are carried alike.
+    let mut standing = playback.clone();
+    stand(&mut standing, 50.0, 110.0);
+    let mesh = Mesh::build(&standing).unwrap();
+    let mut body = crate::figure::Body::new(&standing, &mesh.ranges, &mesh.rest, None).unwrap();
+    for _ in 0..30 {
+        body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, crate::figure::Lean { pitch: 0.6, recruited: 1.0, ..Default::default() }, true);
+    }
+    let turning = crate::figure::Turning { torso: None, yaw: 0.0, neck_bottom: 80.0, chest_y: 110.0 };
+    let (mut grid, mut drawn) = (mesh.rest.clone(), mesh.rest.clone());
+    body.carry(&mesh.ranges, &mesh.rest, &mut grid, &turning);
+    let clip = mesh.clip.clone().unwrap();
+    body.carry_clip(&clip, &mesh.rest, &mut drawn);
+    let neck = mesh.ranges[clip.layer].clone().unwrap();
+    for top in [clip.vertices.start, clip.vertices.start + 1] {
+        let twin = neck.clone().find(|&i| mesh.rest[i] == mesh.rest[top]).unwrap();
+        assert_eq!(drawn[top], grid[twin], "{:?}", mesh.rest[top]);
+        let moved = (drawn[top][0] - mesh.rest[top][0]).hypot(drawn[top][1] - mesh.rest[top][1]);
+        assert!(moved > 0.5, "{:?}: {moved}", mesh.rest[top]);
     }
 }
 
