@@ -153,7 +153,7 @@ pub(crate) struct Contact {
 
 /// `RigAttachmentMesh.bind`: the first of `triangles` (global vertices in threes) that holds
 /// `p`, at rest.
-fn bind(rest: &[[f32; 2]], triangles: &[u32], p: Point) -> Option<Sample> {
+pub(crate) fn bind(rest: &[[f32; 2]], triangles: &[u32], p: Point) -> Option<Sample> {
     triangles.chunks(3).find_map(|t| {
         let vertices = [t[0] as usize, t[1] as usize, t[2] as usize];
         let weights = barycentric(rest, vertices, p)?;

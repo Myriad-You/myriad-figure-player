@@ -312,6 +312,14 @@ impl Stage {
         let crops = crate::contact::Crop::bind_all(playback, mesh, body.is_some());
         let earwear = Earwear::new(playback, mesh, atlas);
         let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.hanging(layer));
+        let mut pieces = Pieces::new(playback, mesh);
+        // Standing, an anchor on none of its host's triangles is turned by its host's key and limb column as bound at it
+        // (`bindAttachmentRide`).
+        if let Some(body) = &body {
+            for lone in attachments.iter_mut().flat_map(|a| a.lones()).chain(pieces.lones()) {
+                lone.bones = Some(body.rebind(playback, lone.host, &lone.points()));
+            }
+        }
         // A standing figure's piece held rigid on a limb, turning by no keys of its own and not
         // hanging, stands with that limb instead of riding its anchor (`standOnLimb`).
         if let Some(body) = body.as_mut() {
@@ -348,7 +356,7 @@ impl Stage {
             hair: Hair::new(playback, mesh),
             earwear,
             attachments,
-            pieces: Pieces::new(playback, mesh),
+            pieces,
             painted_mouth: playback.continuous_mouth.clone().map(ContinuousMouth::new),
             torso: Torso::default(),
             chest: Chest::new(playback),
@@ -614,13 +622,13 @@ impl Stage {
         if let Some(arms) = &self.arms {
             arms.apply(&mesh.ranges, &mesh.rest, &mut self.positions);
         }
+        // How far the torso's turn takes a point across, its front standing out by
+        // `figureFrontDepth` (`addShellShare`).
+        let a = &playback.anchors;
+        let chest_y = chest.map_or(a.neck_bottom as f64 + a.face.height().max(1.0) as f64 * 0.5, |c| c.region_y);
+        let shell = torso::cylinder(playback, self.activation as f64);
+        let turning = crate::figure::Turning { torso: shell.as_ref(), yaw, neck_bottom: a.neck_bottom as f64, chest_y };
         if let Some(body) = &self.body {
-            // How far the torso's turn takes a point across, its front standing out by
-            // `figureFrontDepth` (`addShellShare`).
-            let a = &playback.anchors;
-            let chest_y = chest.map_or(a.neck_bottom as f64 + a.face.height().max(1.0) as f64 * 0.5, |c| c.region_y);
-            let shell = torso::cylinder(playback, self.activation as f64);
-            let turning = crate::figure::Turning { torso: shell.as_ref(), yaw, neck_bottom: a.neck_bottom as f64, chest_y };
             // Her hair steps on her bones as they stood while her physics stepped, before her
             // stance did (`RigPrimaryMotion.prepare`), its roots carried there.
             if let Some(pose) = &supporting {
@@ -684,6 +692,30 @@ impl Stage {
             self.gestures.lift_rest(t, &mesh.ranges, &mesh.rest, &mut self.lifted);
             &self.lifted
         };
+        // What is held where its host has no triangle rides its host's deformation there instead
+        // (`deformAnime25DSecondaryPoint`): her head, neck and body carry the point as they carry her host's vertices,
+        // then a bust's sleeve swings it or her bones carry it, a point a pixel across with it.
+        {
+            let (figure, arms, body) = (&self.figure, &self.arms, &self.body);
+            let place = |lone: &mut crate::attach::Lone| {
+                let points = lone.points();
+                lone.placed = [0, 1].map(|v| {
+                    let r = points[v];
+                    let mut q = figure.deform_point(playback, &face_frame, lone.host, v, r, lone.chest.map(|c| c[v]), lone.bones.as_ref().and_then(|b| b.column.as_ref()));
+                    let rest = [r[0] as f64, r[1] as f64];
+                    if let Some(arms) = arms {
+                        let p = arms.swing(lone.host, v, [q[0] as f64, q[1] as f64], rest);
+                        q = [p[0] as f32, p[1] as f32];
+                    }
+                    if let (Some(body), Some(bones)) = (body, &lone.bones) {
+                        q = body.carry_point(lone.host, v, q, r, bones, &turning);
+                    }
+                    // As far as the point at rest has gone (`r`, the anchor in f32).
+                    [lone.anchor[0] + v as f64 + (q[0] - r[0]) as f64, lone.anchor[1] + (q[1] - r[1]) as f64]
+                });
+            };
+            self.attachments.iter_mut().flat_map(|a| a.lones()).chain(self.pieces.lones()).for_each(place);
+        }
         // Her accessories ride what they are on as it has gone (`RigAttachmentBindings.resolve`),
         // and her earrings swing from there.
         let carried: Vec<_> = self.attachments.iter().filter_map(|attachment| attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref())).collect();

@@ -288,9 +288,15 @@ fn match_the_typescript_player_on(mut core: FigureCore, oracle: &serde_json::Val
         assert!(frame.missing.is_empty(), "frame {index} lacks {:?}", frame.missing);
         let layout = core.layout();
         let layers = sample["layers"].as_array().unwrap();
-        assert_eq!(layers.len(), layout.layers.len());
+        // Every layer, unless it reported only some (`only`, by name).
+        let only = oracle["lone"].is_array();
+        if !only {
+            assert_eq!(layers.len(), layout.layers.len());
+        }
         let drawn = drawn_layers(&frame);
-        for (i, (seen, layer)) in layers.iter().zip(&layout.layers).enumerate() {
+        for (k, seen) in layers.iter().enumerate() {
+            let i = if only { layout.layers.iter().position(|l| seen["name"].as_str() == Some(l.name.as_str())).unwrap() } else { k };
+            let layer = &layout.layers[i];
             assert_eq!(seen["name"].as_str(), Some(layer.name.as_str()));
             let opacity = seen["opacity"].as_f64().unwrap() as f32;
             let ours = drawn.iter().find(|&&(l, _)| l == i).map_or(0.0, |&(_, o)| o);
@@ -312,6 +318,9 @@ fn match_the_typescript_player_on(mut core: FigureCore, oracle: &serde_json::Val
             }
         }
         // Drawn in the order it draws them: those it draws at all.
+        if only {
+            continue;
+        }
         let order: Vec<usize> = sample["order"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();
         let ours: Vec<usize> = drawn.iter().map(|&(l, _)| l).collect();
         let theirs: Vec<usize> = order.into_iter().filter(|l| ours.contains(l)).collect();
@@ -319,6 +328,86 @@ fn match_the_typescript_player_on(mut core: FigureCore, oracle: &serde_json::Val
     }
     assert_eq!(next, samples.len(), "every sample reached");
     eprintln!("worst place {worst_place} px, worst opacity {worst_opacity}");
+}
+
+#[test]
+fn accessories_off_their_hosts_triangles_ride_their_hosts_as_the_typescript_player_carries_them() {
+    // rust/fixtures/frame-oracle-lone.json: the test figure given glasses beside her face, a clip above her front hair,
+    // a choker beside her neck and a brooch beside her top, each held by the nearest of what it goes on and anchored
+    // where that has no triangle: the TypeScript player carries each by its host's deformation at the anchor and a
+    // pixel across (`deformAnime25DSecondaryPoint`), as her head, her neck and her top turn, nod, lean and breathe.
+    let lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone.json")).unwrap();
+    assert!(lone["groundY"].is_null());
+    match_the_typescript_player_on(held_alone(&lone), &lone);
+}
+
+#[test]
+fn standing_accessories_off_their_hosts_triangles_ride_her_bones_as_the_typescript_player_carries_them() {
+    // rust/fixtures/frame-oracle-lone-standing.json: the same, she standing on the canvas's bottom, so that her bones
+    // carry each where its host has gone (`carryOnFigure` in `deformAnime25DSecondaryPoint`) as she leans and turns.
+    let lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone-standing.json")).unwrap();
+    assert_eq!(lone["groundY"], 360);
+    match_the_typescript_player_on(held_alone(&lone), &lone);
+}
+
+#[test]
+fn accessories_off_keyed_hosts_and_off_a_swinging_sleeve_ride_them_as_the_typescript_player_carries_them() {
+    // rust/fixtures/frame-oracle-lone-keyed.json: the same bust, her face and front hair given turn keys that pull each
+    // vertex its own way, a sleeve with a charm worn on it beside it, and a pendant the size of her neck beside that: the
+    // anchor goes by its host's key at the host's vertex 0 and the pixel across by its vertex 1
+    // (`writeAnime25DAttachmentTransform`), the charm swings with the sleeve as her arm does
+    // (`deformAnime25DSecondaryPoint`'s `arm`), and the pendant's far edge turns as far as theirs does.
+    let lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone-keyed.json")).unwrap();
+    assert!(lone["groundY"].is_null() && lone["turnKeyforms"].is_object());
+    match_the_typescript_player_on(held_alone(&lone), &lone);
+}
+
+/// The test figure given `oracle`'s accessories (`lone`: name, role, group and top left corner; drawn with her nose's
+/// pixels), standing on its `groundY` where it gives one, with its `turnKeyforms` and `added` (layers, each a copy of
+/// its `from` as given) where it gives them, each held alone by the host the reference player picks.
+fn held_alone(oracle: &serde_json::Value) -> FigureCore {
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
+    if !oracle["groundY"].is_null() {
+        m["anime25dPlayback"]["anchors"]["groundY"] = oracle["groundY"].clone();
+    }
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let nose = layers.iter().find(|l| l["name"] == "nose").unwrap().clone();
+    let given = oracle["lone"].as_array().unwrap();
+    assert_eq!(given.len(), 4);
+    for spec in given {
+        let mut layer = nose.clone();
+        for (k, at) in ["name", "role", "group", "x", "y"].into_iter().zip(0..) {
+            layer[k] = spec[at].clone();
+        }
+        layer["z"] = serde_json::json!(layers.len());
+        layers.push(layer);
+    }
+    for given in oracle["added"].as_array().into_iter().flatten() {
+        let mut layer = layers.iter().find(|l| l["name"] == given["from"]).unwrap().clone();
+        for (k, v) in given.as_object().unwrap().iter().filter(|(k, _)| *k != "from") {
+            layer[k] = v.clone();
+        }
+        layer["z"] = serde_json::json!(layers.len());
+        layers.push(layer);
+    }
+    if oracle["turnKeyforms"].is_object() {
+        m["anime25dPlayback"]["turnKeyforms"] = oracle["turnKeyforms"].clone();
+    }
+    let manifest = serde_json::to_vec(&m).unwrap();
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let rig = crate::Rig::read(&manifest, &atlas).unwrap();
+    let mesh = crate::Mesh::build(&rig.playback).unwrap();
+    let mut held = crate::attach::Attachment::bind_all(&rig.playback, &mesh, |_| None);
+    let name = |i: usize| rig.playback.layers[i].name.as_str();
+    let mut hosts: Vec<(&str, &str)> = held.iter_mut().filter_map(|a| Some((name(a.layer()), name(a.lones().next()?.host)))).collect();
+    hosts.sort();
+    let mut expected = vec![("lone-face", "face"), ("lone-hair", "front-hair"), ("lone-neck", "neck"), ("lone-top", "topwear")];
+    if oracle["added"].is_array() {
+        expected.insert(0, ("lone-big", "neck"));
+        expected.insert(4, ("lone-sleeve", "handwear-R"));
+    }
+    assert_eq!(hosts, expected);
+    FigureCore::read(&manifest, &atlas).unwrap()
 }
 
 #[test]

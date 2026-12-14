@@ -8,6 +8,23 @@
 // With FRAME_ORACLE_NECK_DEPTH set, the test figure's torso is given that `neckDepth` (a bust's package may give one):
 //
 //   FRAME_ORACLE_NECK_DEPTH=0.4 pnpm exec tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle-neck-depth.json
+//
+// With FRAME_ORACLE_LONE set, the test figure is given the accessories of `LONE` (drawn with her nose's pixels), each
+// held where its host has no triangle, carried by its host's deformation there (`deformAnime25DSecondaryPoint`), and
+// only they are reported:
+//
+//   FRAME_ORACLE_LONE=1 pnpm exec tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle-lone.json
+//
+// FRAME_ORACLE_LONE=stand stands her on the canvas's bottom besides (`anchors.groundY`), so that her bones carry them:
+//
+//   FRAME_ORACLE_LONE=stand pnpm exec tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle-lone-standing.json
+//
+// FRAME_ORACLE_LONE=keyed gives her face and front hair turn keys that pull each vertex its own way besides (`KEYED`),
+// a sleeve with one more accessory worn on it off its triangles, and a larger one beside her neck (`ADDED`), so that
+// what a host's vertices 0 and 1 are keyed by, how her sleeve swings and how far a turn reaches across a piece of some
+// size carry them:
+//
+//   FRAME_ORACLE_LONE=keyed pnpm exec tsx rust/scripts/frame-oracle.ts > rust/fixtures/frame-oracle-lone-keyed.json
 
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -39,6 +56,33 @@ const MOVES: Array<[string, number, number, number]> = [
 ]
 const REST: Record<string, number> = { lidL: 1, lidR: 1 }
 
+/**
+ * Accessories off their hosts' triangles, by name: role, group and top left corner. Glasses beside her face, a clip
+ * above her front hair, a choker beside her neck and a brooch beside her top (all held by the nearest of their kind).
+ */
+const LONE: Array<[string, string, string, number, number]> = [
+  ['lone-face', 'eyewear', 'head', 4, 100],
+  ['lone-hair', 'headwear', 'head', 4, 2],
+  ['lone-neck', 'neckwear', 'body', 270, 230],
+  ['lone-top', 'neckwear', 'body', 2, 300],
+]
+
+/** A lattice over her head whose corners are pulled apart (`back` of `KEYED`'s `plus`; `minus` the other way). */
+function pulled(by: number): Record<string, unknown> {
+  return { box: [74, 35, 226, 237], grid: 2, back: [-12, -4, 12, 4, -6, 6, 6, -6].map(v => v * by) }
+}
+/** Turn keys of her face and front hair (`turnKeyforms`), each vertex moved its own way. */
+const KEYED = { 'face': { plus: pulled(1), minus: pulled(-1) }, 'front-hair': { plus: pulled(-0.5), minus: pulled(0.5) } }
+/**
+ * A sleeve on her right (her top's picture) and a charm worn on it (`mount`) beside it, off its triangles, and a pendant
+ * the size of her neck (its picture) well left of it: layers added as given, `from` the layer whose picture each takes.
+ */
+const ADDED: Array<Record<string, unknown>> = [
+  { from: 'topwear', name: 'handwear-R', role: 'handwear', group: 'body', side: 'R', x: 236, y: 272, w: 44, h: 84 },
+  { from: 'nose', name: 'lone-sleeve', role: 'neckwear', group: 'body', mount: 'handwear@r', x: 284, y: 300 },
+  { from: 'neck', name: 'lone-big', role: 'neckwear', group: 'body', x: 2, y: 150 },
+]
+
 function driverAt(t: number): Record<string, number> {
   const out: Record<string, number> = {}
   for (const [name, from, until, by] of MOVES) {
@@ -59,6 +103,20 @@ async function main(): Promise<void> {
     if (given.trim() === '' || !(neckDepth >= 0 && neckDepth <= 1)) throw new Error(`FRAME_ORACLE_NECK_DEPTH ${given}: not a number in 0…1`)
     manifest.anime25dPlayback.shellProfile.torso.neckDepth = neckDepth
   }
+  const lone = process.env.FRAME_ORACLE_LONE !== undefined
+  if (lone) {
+    const layers = manifest.anime25dPlayback.layers as Array<Record<string, unknown>>
+    const nose = layers.find(layer => layer.name === 'nose')!
+    for (const [name, role, group, x, y] of LONE) layers.push({ ...nose, name, role, group, x, y, z: layers.length })
+    if (process.env.FRAME_ORACLE_LONE === 'stand') manifest.anime25dPlayback.anchors.groundY = manifest.anime25dPlayback.pixelCanvas.height
+    if (process.env.FRAME_ORACLE_LONE === 'keyed') {
+      manifest.anime25dPlayback.turnKeyforms = KEYED
+      for (const { from, ...given } of ADDED) layers.push({ ...layers.find(layer => layer.name === from)!, ...given, z: layers.length })
+    }
+  }
+  const keyed = process.env.FRAME_ORACLE_LONE === 'keyed'
+  const only = [...LONE.map(([name]) => name), ...(keyed ? ADDED.map(({ name }) => name as string).filter(name => name.startsWith('lone-')) : [])]
+  const groundY: number | undefined = manifest.anime25dPlayback.anchors.groundY
   const atlas = readFileSync(new URL('atlas.png', dir))
   const script = (await build({ entryPoints: [new URL('frame-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'FrameOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
@@ -77,11 +135,14 @@ async function main(): Promise<void> {
     const sampled = Array.from({ length: FRAMES / 10 }, (_, i) => i * 10 + 9)
     // Breathing, its lift and the breeze on; nothing the player would play by itself (blinks, sway, talking).
     const switches = { breathing: true, torsoBreath: true, hairWind: true, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
-    const request = JSON.stringify({ manifest, frames, sampled, dt: DT, switches })
+    const request = JSON.stringify({ manifest, frames, sampled, dt: DT, switches, ...(lone ? { only } : {}) })
     const samples = await page.evaluate(`FrameOracle.run(${request})`)
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/frame-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure' + (neckDepth === undefined ? '' : ' (its torso given the `neckDepth` here)') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them.',
+      about: 'rust/scripts/frame-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure' + (neckDepth === undefined ? '' : ' (its torso given the `neckDepth` here)') + (lone ? ' (given the accessories of `LONE` off their hosts\' triangles' + (keyed ? ', the turn keys `turnKeyforms` and the layers `added` (each a copy of its layer `from` as given)' : '') + ', and only they reported)' : '') + (groundY === undefined ? '' : ' (standing on `groundY`)') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them.',
       ...(neckDepth === undefined ? {} : { neckDepth }),
+      ...(lone ? { lone: LONE } : {}),
+      ...(keyed ? { turnKeyforms: KEYED, added: ADDED } : {}),
+      ...(groundY === undefined ? {} : { groundY }),
       dt: DT,
       switches,
       frames,

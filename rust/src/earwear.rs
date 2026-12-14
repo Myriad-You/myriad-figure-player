@@ -4,7 +4,6 @@
 //! charm, a bag, a hair ornament) swings the same way when the inventory says it hangs on its own
 //! (`bindHanging`).
 
-use crate::contact::{self, Sample};
 use crate::driver::{Driver, Key};
 use crate::mesh::Mesh;
 use crate::package::{Atlas, Layer, Part, PartMotion, Playback};
@@ -321,10 +320,7 @@ impl Earwear {
         let (yaw, nod) = (d[Key::angleX] as f64, d[Key::angleY] as f64);
         for e in &mut self.earrings {
             e.pendulum.ahead = ahead;
-            // It hangs from its carry this frame (`Attachment::apply`). A hold whose anchor lies on no triangle of its
-            // host gives none: the reference player carries such a hold by her deformation at the anchor
-            // (`writeAnime25DAttachmentTransform`, `deformAnime25DSecondaryPoint`), which this player does not, and
-            // drops it (`Attachment::bind_all`); so there is nothing for it to swing from.
+            // It hangs from its carry this frame (`Attachment::apply`); without one there is nothing for it to swing from.
             let (Some(range), Some(k)) = (mesh.ranges[e.layer].clone(), held.iter().find(|k| k.layer == e.layer)) else { continue };
             let (grid, rest) = (&mut positions[range.clone()], &rest[range]);
             match &e.hang {
@@ -431,8 +427,9 @@ struct Piece {
     /// What it was cut out of, whose lean it takes (`cutHost`'s `secondaryDeformation`).
     host: usize,
     anchor: [f32; 2],
-    /// Its anchor and a pixel across on its host's own triangle (`RigLayerAttachment.meshSamples`).
-    at: [Sample; 2],
+    /// Its anchor and a pixel across on its host's own triangle (`RigLayerAttachment.meshSamples`), or carried as
+    /// points of its host where its anchor lies on none of its triangles.
+    at: crate::attach::At,
     /// Each vertex's share of the swing: none at the cut, all of it below.
     bend: Vec<f32>,
     pendulum: Pendulum,
@@ -453,10 +450,7 @@ impl Pieces {
             let Some(host) = playback.layers.iter().position(|l| l.name == cut.from) else { continue };
             let (Some(range), Some(Some(_))) = (mesh.ranges[index].clone(), mesh.ranges.get(host)) else { continue };
             // Cut out of her neck drawn through her collar's opening, it hangs from the opening (`attachmentHosts`).
-            let span = mesh.drawn_span(host);
-            let triangles = &mesh.indices[span.start as usize..span.end as usize];
-            let Some(origin) = contact::locate(&mesh.rest, triangles, [cut.anchor[0] as f64, cut.anchor[1] as f64]) else { continue };
-            let Some(across) = origin.offset(&mesh.rest, [1.0, 0.0]) else { continue };
+            let at = crate::attach::At::bind(playback, mesh, host, [cut.anchor[0] as f64, cut.anchor[1] as f64]);
             let Some(part) = crate::split::cut_index(&layer.name).and_then(|i| parts.get(i)) else { continue };
             // Its pendulum runs from its cut to the bottom of its drawing (`bindPartPhysics`).
             let length = (layer.y + layer.h).max(part.bounds[3]) as f64 - cut.anchor[1] as f64;
@@ -472,7 +466,7 @@ impl Pieces {
                     (t * t * (3.0 - 2.0 * t)) as f32
                 })
                 .collect();
-            pieces.push(Piece { layer: index, host, anchor: cut.anchor, at: [origin, across], bend, pendulum: Pendulum::new(length, face_height, side, Some(Tuning::of(part))) });
+            pieces.push(Piece { layer: index, host, anchor: cut.anchor, at, bend, pendulum: Pendulum::new(length, face_height, side, Some(Tuning::of(part))) });
         }
         Pieces(pieces)
     }
@@ -488,7 +482,7 @@ impl Pieces {
             let Some(range) = mesh.ranges[p.layer].clone() else { continue };
             p.pendulum.ahead = lean.map_or(0.0, |b| b.head_ahead());
             let grown = lean.and_then(|b| b.lean_scale(p.host, [p.anchor[0] as f64, p.anchor[1] as f64])).unwrap_or(1.0);
-            let (a, b) = (p.at[0].carried(&mesh.rest, positions), p.at[1].carried(&mesh.rest, positions));
+            let [a, b] = p.at.carried(mesh, positions);
             // Its host's surface carries its rotation only, not its stretch.
             let host_roll = (b[1] - a[1]).atan2(b[0] - a[0]);
             p.pendulum.first_step(a[0], a[1], host_roll, t, yaw, nod, dt, physics);
@@ -507,6 +501,11 @@ impl Pieces {
                 *v = [(a[0] + (held[0] + w * (swung[0] - held[0])) * grown) as f32, (a[1] + (held[1] + w * (swung[1] - held[1])) * grown) as f32];
             }
         }
+    }
+
+    /// Their anchors on none of their hosts' triangles, to be placed each frame before they hang from them.
+    pub(crate) fn lones(&mut self) -> impl Iterator<Item = &mut crate::attach::Lone> {
+        self.0.iter_mut().filter_map(|p| p.at.lone())
     }
 
     #[cfg(test)]
