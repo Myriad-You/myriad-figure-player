@@ -73,7 +73,8 @@ pub fn region_at(
     };
     // Where on the atlas the point falls on a layer, its last-drawn triangle there first.
     let hit = |index: usize| -> Option<(f64, f64)> {
-        let span = mesh.ranges.get(index)?.as_ref().and(mesh.spans.get(index))?;
+        // Her neck through her front collar is picked where it is drawn, in its opening (`touchLayersFor`).
+        let span = mesh.ranges.get(index)?.as_ref().map(|_| mesh.drawn_span(index))?;
         mesh.indices[span.start as usize..span.end as usize].chunks(3).rev().find_map(|tri| {
             let tri = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
             let w = barycentric(p, at(tri[0]), at(tri[1]), at(tri[2]))?;

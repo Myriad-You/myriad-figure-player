@@ -630,7 +630,12 @@ impl Stage {
                 let hair: Vec<_> = mesh.ranges.iter().map(|r| r.clone().filter(|r| self.hair.holds(r))).collect();
                 body.carry_on(pose, &hair, &mesh.rest, &mut self.roots, &turning, true);
             }
-            body.carry(&mesh.ranges, &mesh.rest, &mut self.positions, &turning);
+            // (Not a neck drawn through her collar's opening: its own grid stays as it rests.)
+            let moving: std::borrow::Cow<[_]> = match &mesh.clip {
+                Some(_) => mesh.ranges.iter().enumerate().map(|(layer, r)| r.clone().filter(|_| !mesh.clipped(layer))).collect(),
+                None => std::borrow::Cow::Borrowed(&mesh.ranges),
+            };
+            body.carry(&moving, &mesh.rest, &mut self.positions, &turning);
         }
         self.base.clone_from(&self.positions);
         let roots = if given || supporting.is_some() { &self.roots } else { &self.base };
