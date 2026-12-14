@@ -212,9 +212,9 @@ Versions defined by this document:
 > A reader written today must read 7, 8 and 9.
 >
 > Reading version 9 means drawing its pieces as §5.14.5 says. The reference player's TypeScript, Rust and Swift stages
-> do, but for two things only the TypeScript stage does yet: a garment's pieces swinging on their own (§5.10.1), which
-> the other two draw still on their surface, and garments meshed along their drawing (§5.12), which the other two mesh
-> as grids.
+> do, but for two things: a garment's pieces swinging on their own (§5.10.1), which only the TypeScript stage does
+> yet and the other two draw still on their surface, and garments meshed along their drawing (§5.12), which the
+> TypeScript and Rust stages do and the Swift stage meshes as grids.
 
 ### 3.2 Unknown versions
 
@@ -1182,10 +1182,11 @@ outline's drawn line where one can be told, and points inside as far apart as it
 that are kept where they lie on the drawing. A hem, a lapel or a ribbon's edge then bends along its own line, not as
 the straight pieces the cells would cut it into. The layer keeps its grid as well, deformed with it and not drawn, for
 what rides it (a sleeve, an accessory, the edge a bust is cut at) to find its place on. A garment keeps its grid alone
-when its drawing cannot be meshed so (nothing drawn; more than 6 000 points; with its grid, more than 65 535), when
-other lines are laid through its grid (a collar's contact), when it has strands, when it is a piece the player cut
-out of a layer itself (§5.10), and once the figure's garments together could come to more than 65 535 vertices along
-their drawings. These vertices are over what the validator counts below, and bounded by that last rule.
+when its drawing cannot be meshed so (nothing drawn; more than 6 000 points; a drawn pixel left that no triangle
+covers; with its grid, more than 65 535), when other lines are laid through its grid (a collar's contact), when it has
+strands, when it is a piece the player cut out of a layer itself (§5.10), and once the figure's garments together
+could come to more than 65 535 vertices along their drawings. These vertices are over what the validator counts below,
+and bounded by that last rule.
 
 The validator computes the most vertices each layer's mesh can come to (`layerMeshVertexBound` in
 `src/anime25drig/layerGrid.ts`). For each hanging piece that may be cut out (§5.10), it takes the finest mesh among the

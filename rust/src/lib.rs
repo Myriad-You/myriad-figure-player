@@ -45,6 +45,9 @@ pub mod figure;
 /// Her figure computed, not drawn, for a renderer that is not this crate's (a game engine's plugin).
 pub mod frame;
 #[doc(hidden)]
+pub mod garment_mesh;
+mod garment_outline;
+#[doc(hidden)]
 pub mod gesture;
 /// Her body's small answer to a raised hand (`gestureCarry.ts`).
 pub mod gesture_carry;

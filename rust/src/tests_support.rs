@@ -9,6 +9,46 @@ pub(crate) fn figure_oracle() -> Value {
     serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap()
 }
 
+/// rust/fixtures/garment-oracle.json: a garment meshed along what is drawn, as the TypeScript player meshes it
+/// (rust/scripts/garment-oracle.ts).
+pub(crate) fn garment_oracle() -> Value {
+    serde_json::from_str(include_str!("../fixtures/garment-oracle.json")).unwrap()
+}
+
+/// A package of the repository as that oracle gives it (one of its `figures`): its manifest (`from`) as the oracle
+/// changed it (`edit`, laid over its playback: `layers` by each layer's name), and its atlas, or the one the oracle
+/// painted for it (`atlas`).
+pub(crate) fn garment_figure(figure: &Value) -> (Vec<u8>, Vec<u8>) {
+    let dir = match figure["from"].as_str().unwrap() {
+        "bake-figure" => concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/"),
+        "test-figure" => concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/"),
+        other => panic!("{other}"),
+    };
+    fn merge(into: &mut Value, from: &Value) {
+        for (key, value) in from.as_object().unwrap() {
+            if value.is_object() && into[key].is_object() { merge(&mut into[key], value) } else { into[key] = value.clone() }
+        }
+    }
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    let playback = &mut manifest["anime25dPlayback"];
+    for (key, change) in figure.get("edit").and_then(Value::as_object).into_iter().flatten() {
+        if key != "layers" {
+            merge(&mut playback[key], change);
+            continue;
+        }
+        for (name, change) in change.as_object().unwrap() {
+            merge(playback["layers"].as_array_mut().unwrap().iter_mut().find(|l| l["name"] == *name).unwrap_or_else(|| panic!("{name}")), change);
+        }
+    }
+    let atlas = figure.get("atlas").and_then(Value::as_str).map_or_else(|| std::fs::read(format!("{dir}atlas.png")).unwrap(), base64);
+    (serde_json::to_vec(&manifest).unwrap(), atlas)
+}
+
+/// The numbers of a JSON array.
+pub(crate) fn numbers(v: &Value) -> Vec<f64> {
+    v.as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect()
+}
+
 /// A driver from the TypeScript driver's fields (`docs/driver.json` names them; this player keeps
 /// some under their version 1 keys), the rest at rest.
 pub(crate) fn driver_from_ts(fields: &Value) -> Driver {

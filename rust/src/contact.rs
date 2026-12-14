@@ -177,7 +177,7 @@ impl Contact {
     /// Every arm lying on her top, bound to the top's triangles at rest.
     pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh) -> Vec<Contact> {
         let Some(shoulders) = &playback.shoulders else { return Vec::new() };
-        let triangles = &mesh.indices[mesh.spans[shoulders.torso].start as usize..mesh.spans[shoulders.torso].end as usize];
+        let triangles = mesh.ridden(shoulders.torso);
         if triangles.is_empty() {
             return Vec::new();
         }
@@ -246,7 +246,8 @@ impl Crop {
     pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, standing: bool) -> Vec<Crop> {
         let Some(shoulders) = &playback.shoulders else { return Vec::new() };
         let torso = &playback.layers[shoulders.torso];
-        let Some(host) = mesh.ranges[shoulders.torso].clone() else { return Vec::new() };
+        // Her top is ridden at its even cells' vertices where it is meshed along its drawing (`hostIndices`).
+        let Some(host) = mesh.ridden_vertices(shoulders.torso) else { return Vec::new() };
         let shell = playback.shell_profile.enabled && playback.shell_profile.blend > 0.0;
         playback
             .crops
