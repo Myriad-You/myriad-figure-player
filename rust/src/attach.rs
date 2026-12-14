@@ -456,12 +456,89 @@ impl Turn {
     }
 }
 
+/// How an anchor is carried each frame (`RigLayerAttachment`'s `meshSamples`, else `deformAnime25DSecondaryPoint`).
+#[derive(Debug, Clone)]
+pub(crate) enum At {
+    /// On one of its host's triangles, with the point a pixel across on the same triangle (`bindAttachmentMesh`,
+    /// `offsetAttachmentMeshSample`): both carried as its host's mesh is.
+    Mesh([Sample; 2]),
+    /// On none of them: carried as a point of its host (`Lone`). (Seldom: boxed.)
+    Lone(Box<Lone>),
+}
+
+impl At {
+    /// `anchor` on `host`: on the first of its drawn triangles holding it at rest (`bindAttachmentMesh`, the same
+    /// tolerance), else alone.
+    pub(crate) fn bind(playback: &Playback, mesh: &Mesh, host: usize, anchor: [f64; 2]) -> At {
+        // On her neck drawn through her collar's opening, the opening (`attachmentHosts`).
+        let span = mesh.drawn_span(host);
+        let triangles = &mesh.indices[span.start as usize..span.end as usize];
+        // A pixel across on the anchor's own triangle (`RigAttachmentMesh.offset`): located on
+        // its own, it can fall in the next cell over, and the carry takes the turn of a seam.
+        if let Some(origin) = contact::bind(&mesh.rest, triangles, anchor)
+            && let Some(across) = origin.offset(&mesh.rest, [1.0, 0.0])
+        {
+            return At::Mesh([origin, across]);
+        }
+        At::Lone(Box::new(Lone::bind(playback, host, anchor)))
+    }
+
+    /// Where the anchor and the point a pixel across from it have gone this frame, its host carried to `positions`.
+    pub(crate) fn carried(&self, mesh: &Mesh, positions: &[[f32; 2]]) -> [[f64; 2]; 2] {
+        match self {
+            At::Mesh([origin, across]) => [origin.carried(&mesh.rest, positions), across.carried(&mesh.rest, positions)],
+            At::Lone(lone) => lone.placed,
+        }
+    }
+
+    /// Alone, where it is to be carried as a point of its host.
+    pub(crate) fn lone(&mut self) -> Option<&mut Lone> {
+        match self {
+            At::Mesh(_) => None,
+            At::Lone(lone) => Some(lone.as_mut()),
+        }
+    }
+}
+
+/// An anchor on none of its host's triangles, carried each frame as a point of its host is: its host's deformation
+/// at the anchor and at a pixel across (`writeAnime25DAttachmentTransform` without `meshSamples`:
+/// `deformAnime25DSecondaryPoint` with its host's binding, `vertex` 0 and 1). The stage places it (`placed`) before
+/// what is held there is carried.
+#[derive(Debug, Clone)]
+pub(crate) struct Lone {
+    pub(crate) host: usize,
+    pub(crate) anchor: [f64; 2],
+    /// Its host's share of her chest at the anchor and across, where it is her top and her rig skins her top to her
+    /// chest (`binding.chestWeights` sampled there); else none, all of it.
+    pub(crate) chest: Option<[f32; 2]>,
+    /// Standing, what her bones turn its host by at the two points, bound there (`bindAttachmentRide`: its host's
+    /// body key and limb column at the anchor and a pixel across).
+    pub(crate) bones: Option<crate::figure::Rebound>,
+    /// The two where they have gone this frame; as they rest until placed.
+    pub(crate) placed: [[f64; 2]; 2],
+}
+
+impl Lone {
+    fn bind(playback: &Playback, host: usize, anchor: [f64; 2]) -> Lone {
+        let [x, y] = anchor;
+        let width = playback.pixel_canvas.width as f64;
+        let chest = playback.chest_weights.as_ref().filter(|_| playback.layers[host].role == "topwear").map(|w| [w.sample(x / width, y / width) as f32, w.sample((x + 1.0) / width, y / width) as f32]);
+        Lone { host, anchor, chest, bones: None, placed: [[x, y], [x + 1.0, y]] }
+    }
+
+    /// The anchor and the point across, at rest, as the reference player binds them (`Float32Array`).
+    pub(crate) fn points(&self) -> [[f32; 2]; 2] {
+        let [x, y] = self.anchor;
+        [[x as f32, y as f32], [(x + 1.0) as f32, y as f32]]
+    }
+}
+
 #[derive(Debug, Clone)]
 enum Carry {
     /// `host`: what it is held on, whose lean it takes (`binding = {...host.secondaryDeformation}`).
-    Rigid { host: usize, anchor: [f64; 2], at: [Sample; 2], coiffure: bool },
+    Rigid { host: usize, anchor: [f64; 2], at: At, coiffure: bool },
     /// Each end on its own host (`deformNeckwearBridge` leans `bridge.upper` and `bridge.lower`).
-    Bridge { upper: (usize, [f64; 2], [Sample; 2]), lower: (usize, [f64; 2], [Sample; 2]), weights: Vec<f32> },
+    Bridge { upper: (usize, [f64; 2], At), lower: (usize, [f64; 2], At), weights: Vec<f32> },
 }
 
 /// One accessory held this way, bound to its hosts' meshes.
@@ -481,27 +558,28 @@ impl Attachment {
         self.layer
     }
 
+    /// Its anchors on none of their hosts' triangles, to be placed each frame before it is carried.
+    pub(crate) fn lones(&mut self) -> impl Iterator<Item = &mut Lone> {
+        let ats: [Option<&mut At>; 2] = match &mut self.carry {
+            Carry::Rigid { at, .. } => [Some(at), None],
+            Carry::Bridge { upper, lower, .. } => [Some(&mut upper.2), Some(&mut lower.2)],
+        };
+        ats.into_iter().flatten().filter_map(At::lone)
+    }
+
     /// Whether it turns by keys of its own as drawn (`attachmentTurn`).
     pub(crate) fn turned(&self) -> bool {
         self.turn.is_some()
     }
 
-    /// Every accessory read at load (`playback.attachments`), bound to its host's triangles, with
+    /// Every accessory read at load (`playback.attachments`), bound to its host's triangles (or, its anchor on none
+    /// of them, to its host's deformation there: `At::Lone`), with
     /// its own turn as drawn unless it swings whole by `hanging` (a hanging earring rides its swing,
     /// not a key); a head ornament whose chains hang gives back its vertices as its keys have them.
     pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, hanging: impl Fn(usize) -> Option<crate::earwear::Hangs>) -> Vec<Attachment> {
         let swings = |layer: usize| hanging(layer) == Some(crate::earwear::Hangs::Whole);
-        let at = |hold: &Hold| -> Option<(usize, [f64; 2], [Sample; 2])> {
-            // On her neck drawn through her collar's opening, the opening (`attachmentHosts`).
-            let span = mesh.drawn_span(hold.host);
-            let triangles = &mesh.indices[span.start as usize..span.end as usize];
-            let [x, y] = hold.anchor;
-            // A pixel across on the anchor's own triangle (`RigAttachmentMesh.offset`): located on
-            // its own, it can fall in the next cell over, and the carry takes the turn of a seam.
-            let origin = contact::locate(&mesh.rest, triangles, [x, y])?;
-            let across = origin.offset(&mesh.rest, [1.0, 0.0])?;
-            Some((hold.host, hold.anchor, [origin, across]))
-        };
+        // (A host without a mesh of its own holds nothing.)
+        let at = |hold: &Hold| mesh.ranges[hold.host].as_ref().map(|_| (hold.host, hold.anchor, At::bind(playback, mesh, hold.host, hold.anchor)));
         playback
             .attachments
             .iter()
@@ -545,8 +623,8 @@ impl Attachment {
         let (amount, nod) = (turn.amount, turn.nod_amount);
         let range = mesh.ranges[self.layer].clone()?;
         // `transform`: the host's surface at the anchor carries its rotation, never its stretch.
-        let surface = |at: &[Sample; 2], positions: &[[f32; 2]]| {
-            let (o, t) = (at[0].carried(&mesh.rest, positions), at[1].carried(&mesh.rest, positions));
+        let surface = |at: &At, positions: &[[f32; 2]]| {
+            let [o, t] = at.carried(mesh, positions);
             let (dx, dy) = (t[0] - o[0], t[1] - o[1]);
             let length = dx.hypot(dy);
             let (c, s) = if length > 1e-6 { (dx / length, dy / length) } else { (1.0, 0.0) };
@@ -561,7 +639,7 @@ impl Attachment {
                 [o[0] + x * c - y * s, o[1] + x * s + y * c]
             }
         };
-        let carried = |host: usize, anchor: [f64; 2], at: &[Sample; 2], positions: &[[f32; 2]]| place(surface(at, positions), leaned(host, anchor), anchor);
+        let carried = |host: usize, anchor: [f64; 2], at: &At, positions: &[[f32; 2]]| place(surface(at, positions), leaned(host, anchor), anchor);
         let host_move = self.turn.as_ref().map(|t| t.host_move(amount, nod));
         match &self.carry {
             Carry::Rigid { host, anchor, at, coiffure } => {

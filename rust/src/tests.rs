@@ -924,6 +924,88 @@ fn standing_her_legs_turn_from_their_soles_on_the_torsos_cylinder_not_by_their_k
     assert!(shoe.clone().all(|i| (out[i][0] - mesh.rest[i][0]).abs() > 5.0), "{:?}", &out[shoe]);
 }
 
+#[test]
+fn standing_a_point_of_her_leg_or_shoe_is_carried_as_her_vertex_there_is_by_her_key_and_sole_bound_at_it() {
+    // `bindAttachmentRide`: an accessory alone on her (its anchor on none of its host's triangles) is turned by its
+    // host's key and sole bound at the anchor and a pixel across, and carried on her bones there
+    // (`deformAnime25DSecondaryPoint`'s `carryOnFigure`): at a vertex's own place, as the vertex is.
+    use crate::figure::Body;
+    let piece = |name: &str, role: &str, side: Option<&str>, rect: [f32; 4]| {
+        json!({"name": name, "role": role, "group": "body", "side": side, "x": rect[0], "y": rect[1], "w": rect[2], "h": rect[3], "depth": 1, "z": 1,
+               "atlas": {"x": 0, "y": 0, "w": 0.1, "h": 0.1}})
+    };
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let layers = vec![
+        layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]),
+        piece("legwear-L", "legwear", Some("L"), [110.0, 180.0, 35.0, 210.0]),
+        piece("footwear-L", "footwear", Some("L"), [105.0, 370.0, 45.0, 20.0]),
+    ];
+    let keys = json!({"thigh:L": {"plus": lattice(-30.0), "minus": lattice(30.0)}, "shin:L": {"plus": lattice(30.0), "minus": lattice(-30.0)},
+                      "footwear:L": {"plus": lattice(-8.0), "minus": lattice(8.0)}});
+    let playback = Playback::read(&manifest_with(layers, json!({"anchors": anchors, "bodyTurnKeyforms": keys}))).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    body.ask_and_step(0.4, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+    let torso = (crate::package::TorsoProfile { enabled: true, blend: 1.0, center_x: 150.0, radius_x: 60.0, radius_z: 45.0, yaw_follow_scale: None, neck_depth: Some(0.25) }, 1.0);
+    let turning = crate::figure::Turning { torso: Some(&torso), yaw: 0.3, neck_bottom: 100.0, chest_y: 140.0 };
+    let mut out = mesh.rest.clone();
+    body.carry(&mesh.ranges, &mesh.rest, &mut out, &turning);
+    let mut moved = 0f32;
+    for layer in [1, 2] {
+        for i in mesh.ranges[layer].clone().unwrap() {
+            let r = mesh.rest[i];
+            let bones = body.rebind(&playback, layer, &[r, [r[0] + 1.0, r[1]]]);
+            let q = body.carry_point(layer, 0, r, r, &bones, &turning);
+            assert!((q[0] - out[i][0]).abs() < 1e-4 && (q[1] - out[i][1]).abs() < 1e-4, "layer {layer} vertex {i}: {q:?} for {:?}", out[i]);
+            moved = moved.max((out[i][0] - r[0]).abs());
+        }
+    }
+    assert!(moved > 5.0, "{moved}");
+    // Bound at a point of its own, not at the vertex its index names: a pixel across a vertex of her shoe goes as far as
+    // its key there has it.
+    let shoe = mesh.ranges[2].clone().unwrap().start;
+    let r = mesh.rest[shoe];
+    let bones = body.rebind(&playback, 2, &[[r[0] + 7.0, r[1]], r]);
+    let (a, b) = (body.carry_point(2, 0, [r[0] + 7.0, r[1]], [r[0] + 7.0, r[1]], &bones, &turning), body.carry_point(2, 1, r, r, &bones, &turning));
+    assert!((b[0] - out[shoe][0]).abs() < 1e-4 && (b[1] - out[shoe][1]).abs() < 1e-4, "{b:?} for {:?}", out[shoe]);
+    assert!(a[0].is_finite() && a[1].is_finite());
+}
+
+#[test]
+fn an_accessory_held_off_its_hosts_triangles_is_carried_alone_and_one_on_them_by_them() {
+    // `bindAttachmentMesh`: an anchor is on its host's triangles only inside one (barycentric weights no less than
+    // -1e-5); else it rides its host's deformation at the point (`deformAnime25DSecondaryPoint`), not the nearest
+    // triangle's carry stretched out to it. A brooch beside her top samples her chest's share there and a pixel across.
+    let mut top = layer("topwear", "topwear", None, None, [0.0, 200.0, 300.0, 200.0]);
+    top["group"] = json!("body");
+    let mut playback = Playback::read(&manifest(vec![layer("face", "face", None, None, [100.0, 0.0, 100.0, 150.0]), top])).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let top = 1;
+    let range = mesh.ranges[top].clone().unwrap();
+    let (lo, hi) = mesh.rest[range].iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+    let inside = [((lo[0] + hi[0]) / 2.0) as f64 + 0.25, ((lo[1] + hi[1]) / 2.0) as f64 + 0.25];
+    let beside = [lo[0] as f64 + 0.5, hi[1] as f64 + 0.01];
+    assert!(matches!(crate::attach::At::bind(&playback, &mesh, top, inside), crate::attach::At::Mesh(_)));
+    let mut at = crate::attach::At::bind(&playback, &mesh, top, beside);
+    let lone = at.lone().expect("alone just off her top");
+    assert_eq!((lone.host, lone.anchor, lone.chest.is_none(), lone.bones.is_none()), (top, beside, true, true));
+    // As it rests until it is placed, and wherever it is placed, as placed.
+    assert_eq!(lone.placed, [beside, [beside[0] + 1.0, beside[1]]]);
+    lone.placed = [[1.0, 2.0], [3.0, 4.0]];
+    assert_eq!(at.carried(&mesh, &mesh.rest), [[1.0, 2.0], [3.0, 4.0]]);
+    // With her chest's weights, its share at the anchor and a pixel across.
+    let vertex = |x: f64, y: f64| json!({"position": {"x": x, "y": y}, "joints": [1, 0], "weights": [x, 0.0]});
+    let rig = json!({"bones": [{"id": "root"}, {"id": "a25d-chest"}], "parts": [{"id": "a25d-topwear", "vertices": [vertex(0.0, 0.0), vertex(1.0, 0.0), vertex(0.0, 2.0), vertex(1.0, 2.0)]}]});
+    playback.chest_weights = crate::chest::WeightField::read(&rig);
+    let w = playback.chest_weights.clone().expect("a weight field");
+    let width = playback.pixel_canvas.width as f64;
+    let mut at = crate::attach::At::bind(&playback, &mesh, top, beside);
+    let chest = at.lone().unwrap().chest.unwrap();
+    assert_eq!(chest, [w.sample(beside[0] / width, beside[1] / width) as f32, w.sample((beside[0] + 1.0) / width, beside[1] / width) as f32]);
+    assert!(chest[1] > chest[0]);
+}
+
 /// Stands her on the ground at 390 with her trunk's cylinder about `center_x` and her chest at
 /// `chest_y`, as `Body::new` needs them to lean her (`figurePitch`) and turn her (`figureTurn`).
 fn stand(playback: &mut Playback, center_x: f64, chest_y: f64) {

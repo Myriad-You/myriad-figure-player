@@ -797,47 +797,9 @@ impl Figure {
     pub fn deform(&self, playback: &Playback, mesh: &Mesh, frame: &FaceFrame, only: Option<&[usize]>, out: &mut Vec<[f32; 2]>) {
         out.clear();
         out.extend_from_slice(&mesh.rest);
-        let a = &playback.anchors;
-        let d = frame.driver;
-        let f = a.face_scale;
-        let jaw_drop = frame.jaw * self.jaw_travel;
-        let (body_breath, head_breath) = breath(frame.t, frame.breath);
-        let theta = head_roll(d[Key::angleZ]);
-        let (ax, ay) = (d[Key::angleX], d[Key::angleY]);
-        let neck = [a.neck_pivot.x, a.neck_pivot.y];
-        let face_cy = a.face.center().1;
-        let face_h = a.face.height().max(1.0);
-        let bend_height = (a.body_pivot.y - a.neck_bottom).max(1.0);
-        let bend_share = |y: f32| smooth((a.body_pivot.y - y) / bend_height);
-        // The flat carry (`RigLayerTransform` 12–26): shifted as it turns and nods, nearer layers
-        // more, as far as `follow` takes the head.
-        let carry = |p: [f32; 2], follow: f32, delta: f32| {
-            [
-                p[0] + follow * f * (ax * (14.0 + 40.0 * delta) + ax * (neck[1] - p[1]) * 0.028),
-                p[1] + follow * f * (-ay * (9.0 + 30.0 * delta) - ay * delta * (p[1] - face_cy) * 0.05),
-            ]
-        };
-        let turn = frame.turn;
-        let shell = playback.shell_profile.enabled.then_some(&playback.shell_profile);
-        let rotation = Rotation::new(ax as f64, ay as f64);
-        let activation = frame.activation as f64;
-        // A head turning on its outline is all ball (`shellTurnBlend`); else half ball, half flat.
-        let ball = shell.map_or(0.0, |p| shell::turn_blend(turn.silhouette.is_some(), activation, p.blend * activation));
-        let keyed_head = playback.turn_keyforms.is_some();
-        let keyed = |part: &Part, v: usize| part.keyform.as_ref().map(|k| keyform::offset(k, v, turn.amount, turn.nod_amount));
-        // The torso's turn across its cylinder, as far as the ball has come in, and the neck's foot
-        // (with the head on it) carried along (`torsoShellBlend`, `torsoNeckOffsetX`).
-        let torso = torso::cylinder(playback, activation);
-        let across = |x: f32, weight: f32| torso.as_ref().map_or(0.0, |(t, blend)| torso::offset_x(x as f64, t, frame.torso, blend * weight as f64) as f32);
-        let neck_offset = torso::neck_offset(playback, activation, frame.torso);
-        // Given a neck's depth (a standing figure's always, a bust's as her package gives it), her front stands out
-        // less toward her neck (`figureFrontDepth`), down to her chest.
-        let chest_y = frame.chest.map_or(a.neck_bottom as f64 + face_h as f64 * 0.5, |c| c.region_y);
-        let depth = |t: &crate::package::TorsoProfile, y: f32| torso::front_depth(t, y as f64, a.neck_bottom as f64, chest_y);
-        let neck_blend = |y: f32| {
-            let rise = ((self.neck_top + self.neck_span - y) / self.neck_span).clamp(0.0, 1.0);
-            if self.high_collar { smooth(rise.powi(3)) } else { smooth((a.neck_bottom - y) / self.neck_span) }
-        };
+        let c = self.ctx(playback, frame);
+        let (a, d, f, turn, shell) = (c.a, c.d, c.f, c.turn, c.shell);
+        let (jaw_drop, face_h) = (c.jaw_drop, c.face_h);
 
         let volumes = frame.volumes.filter(|v| v.moving());
         for (layer, (part, range)) in self.parts.iter().zip(&mesh.ranges).enumerate() {
@@ -1027,217 +989,19 @@ impl Figure {
                     }
                 }
             }
-
-            if part.kind == Kind::Neck {
-                // Vertex by vertex between the body's carry and the head's (`RigSecondaryDeformation`
-                // 190–262): exactly the head's at the top, the body's at the neck's foot. A keyed
-                // neck takes the shape measured on the turned drawings; else its top goes with
-                // the chin (`RigNeckFollow`).
-                for (v, (p, r)) in points.iter_mut().zip(rest).enumerate() {
-                    let y = r[1];
-                    let nb = match self.neck_follow_bottom {
-                        Some(bottom) if !self.high_collar => smooth((bottom - y) / (bottom - a.neck_bottom + self.neck_span).max(1.0)),
-                        _ => neck_blend(y),
-                    };
-                    let hf = 0.16 + 0.84 * nb;
-                    let local = *p;
-                    let roll = if y > a.neck_bottom { theta * bend_share(y) } else { theta };
-                    let rolled = rotate(*p, neck, roll);
-                    *p = [p[0] + (rolled[0] - p[0]) * hf, p[1] + (rolled[1] - p[1]) * hf];
-                    let carried = carry(*p, hf, (part.depth - 1.0) * (1.0 - nb));
-                    *p = match keyed(part, v) {
-                        Some(o) => [p[0] + o[0] as f32, p[1] + o[1] as f32],
-                        None if nb > 0.0 && turn.silhouette.is_some() => {
-                            let m = turn.neck_move(local[0] as f64, y as f64);
-                            [carried[0] + (m[0] as f32 - (carried[0] - p[0])) * nb, carried[1] + (m[1] as f32 - (carried[1] - p[1])) * nb]
-                        }
-                        None => carried,
-                    };
-                    p[1] -= (body_breath + (head_breath - body_breath) * nb) * f;
-                    p[1] += frame.head_offset * f * nb;
-                    // The body's share of the torso's turn below, its front standing out at her
-                    // neck's foot only as far as her neck (`figureFrontDepth`); the head's carry above.
-                    let body = torso.as_ref().map_or(0.0, |(t, blend)| torso::offset_x_at(p[0] as f64, t, frame.torso, blend * (1.0 - nb) as f64, depth(t, y)) as f32);
-                    p[0] += body + neck_offset * nb;
-                }
-            } else if part.head {
-                // `followHead`: rolled about the neck, carried flat, and on the ball or by its key;
-                // the flat carry gives way to the ball as it comes in.
-                let surface_depth = |depth: f32| {
-                    let shared = part.facial && part.mode == Some(Mode::Head) && shell.is_some_and(|p| p.blend > 0.0 && p.face_profile.enabled);
-                    if shared { depth as f64 + (1.0 - depth as f64) * activation } else { depth as f64 }
-                };
-                let depth = surface_depth(part.depth);
-                let view = part.keyform.as_ref().map_or(View::Full, |k| if k.up.is_some() { View::Still } else { View::NodOnly });
-                let corrected: Vec<f64> = part.corrections.iter().map(|c| c.weight(frame.driver)).collect();
-                let head_trig = theta.sin_cos();
-                for (v, (p, r)) in points.iter_mut().zip(rest).enumerate() {
-                    let local = *p;
-                    // Long hair below the neck rolls less with the head, and less again down her
-                    // body as the body's own roll does (`followHead`).
-                    let trig = if r[1] > a.neck_bottom {
-                        (theta * bend_share(r[1]) * (1.0 - 0.8 * smooth((r[1] - a.neck_bottom) / (1.5 * face_h)))).sin_cos()
-                    } else {
-                        head_trig
-                    };
-                    *p = turn_by(*p, neck, trig);
-                    let parallax = part.parallax.as_ref().map_or(1.0, |s| s[v]);
-                    let legacy = carry(*p, 1.0, (depth as f32 - 1.0) * parallax);
-                    *p = match (part.mode, shell) {
-                        (Some(mode), Some(profile)) => {
-                            let local = [local[0] as f64, local[1] as f64];
-                            let mut q = shell::project(local, r[1] as f64, mode, profile, &rotation, depth, Some((turn, view)), part.feature.as_ref(), part.on_side);
-                            if let Some(o) = keyed(part, v) {
-                                q = [q[0] + o[0], q[1] + o[1]];
-                            }
-                            for (c, &w) in part.corrections.iter().zip(&corrected).filter(|(_, w)| **w != 0.0) {
-                                q = [q[0] + c.offsets[v][0] as f64 * w, q[1] + c.offsets[v][1] as f64 * w];
-                            }
-                            let q = turn_by([q[0] as f32, q[1] as f32], neck, trig);
-                            let ball = ball as f32;
-                            [legacy[0] + (q[0] - legacy[0]) * ball, legacy[1] + (q[1] - legacy[1]) * ball]
-                        }
-                        _ => keyed(part, v).map_or(legacy, |o| [p[0] + o[0] as f32, p[1] + o[1] as f32]),
-                    };
-                    p[1] -= head_breath * f;
-                    p[1] += frame.head_offset * f;
-                    p[0] += neck_offset;
-                }
-            } else if part.body {
-                // A collar follows her neck as much as it is cut to (`neckAndHead`): the back up
-                // its height as the neck does, the front where it meets the neck, or its inner upper
-                // part a little with her head if it is free. Each point's share of the torso's
-                // turn and of the neck's offset with it, for below.
-                let mut collar_shares: Vec<(f32, f32)> = Vec::new();
-                if let Some(collar) = &part.collar {
-                    let (contour, front) = match collar {
-                        Collar::Rear => (true, false),
-                        Collar::Front { contact, .. } => (*contact, true),
-                    };
-                    let free = front && !contour;
-                    let r = part.rect;
-                    for (v, (p, rest)) in points.iter_mut().zip(rest).enumerate() {
-                        let y = rest[1];
-                        let weight = match collar {
-                            Collar::Front { weights: Some(w), .. } => w.get(v).copied().unwrap_or(1.0),
-                            _ => 1.0,
-                        };
-                        let nb = if contour { neck_blend(y) * weight } else { 0.0 };
-                        let (front_weight, front_blend) = if free {
-                            let progress = (1.0 - (y - r.y) / (r.h * 0.78).max(1.0)).clamp(0.0, 1.0);
-                            let across = ((rest[0] - (r.x + r.w / 2.0)) / (r.w / 2.0).max(1.0)).abs();
-                            let w = smooth(progress) * smooth((1.0 - across) / 0.72);
-                            (w, w * 0.42)
-                        } else {
-                            (0.0, 0.0)
-                        };
-                        let share = if contour { nb } else { front_blend };
-                        let body_weight = if contour { 1.0 - nb } else if front { 1.0 - front_weight } else { 1.0 };
-                        collar_shares.push((body_weight, share));
-                        let hf = 0.16 + 0.84 * share;
-                        let local = *p;
-                        let roll = if y > a.neck_bottom { theta * bend_share(y) } else { theta };
-                        let rolled = rotate(*p, neck, roll);
-                        *p = [p[0] + (rolled[0] - p[0]) * hf, p[1] + (rolled[1] - p[1]) * hf];
-                        // Under a keyed head it holds still in turns and nods.
-                        let carried = carry(*p, if keyed_head { 0.0 } else { hf }, (part.depth - 1.0) * (1.0 - share));
-                        *p = match keyed(part, v) {
-                            Some(o) => [p[0] + o[0] as f32, p[1] + o[1] as f32],
-                            None if contour && !keyed_head && nb > 0.0 && turn.silhouette.is_some() => {
-                                let m = turn.neck_move(local[0] as f64, y as f64);
-                                [carried[0] + (m[0] as f32 - (carried[0] - p[0])) * nb, carried[1] + (m[1] as f32 - (carried[1] - p[1])) * nb]
-                            }
-                            None => carried,
-                        };
-                        if free {
-                            p[1] += frame.head_offset * f * front_blend;
-                        }
-                        p[1] -= (body_breath + (head_breath - body_breath) * share) * f;
-                    }
-                }
-                // The rest of the body follows the head a little (`RigCollarMotion`: 0.16), its roll
-                // less down her body (`followHead`); a keyed part (the neckwear) as its key draws it.
-                let follow = 0.16;
-                for (v, (p, r)) in points.iter_mut().zip(rest).enumerate().filter(|_| part.collar.is_none()) {
-                    let roll = if r[1] > a.neck_bottom { theta * bend_share(r[1]) } else { theta };
-                    let rolled = rotate(*p, neck, roll);
-                    *p = [p[0] + (rolled[0] - p[0]) * 0.16, p[1] + (rolled[1] - p[1]) * 0.16];
-                    *p = match keyed(part, v) {
-                        Some(o) => [p[0] + o[0] as f32, p[1] + o[1] as f32],
-                        None => carry(*p, follow, part.depth - 1.0),
-                    };
-                    p[1] -= body_breath * f;
-                }
-                // Her top rises toward her chest as she breathes, and moves with her chest (`breathe`), each vertex as
-                // far as her rig skins it to her chest.
-                let chest = frame.chest.as_ref().filter(|_| part.topwear);
-                let skin = |v: usize| part.chest_skin.as_ref().map_or(1.0, |w| w[v] as f64);
-                if let Some(chest) = chest {
-                    for (v, (p, r)) in points.iter_mut().zip(rest).enumerate() {
-                        *p = chest.breathe(*p, *r, neck[0], f, skin(v));
-                    }
-                }
-                // The torso's turn (`turnTorso`): clothes over the cylinder; a sleeve as one piece
-                // from its anchor, a little less; what hangs on the neck or clothes as they move
-                // at its middle.
-                // A sleeve shrugs up with her arms (`swingArm`: 8 px at full `armY`).
-                if part.torso == Some(TorsoMode::Sleeve) {
-                    let shrug = d[Key::armY] * 8.0 * f;
-                    points.iter_mut().for_each(|p| p[1] -= shrug);
-                }
-                let (cx, cy) = part.rect.center();
-                // Standing (`frame.figure`), a sleeve is her arm's column where it has one (`torsoTurn`): not
-                // as her trunk's neck is deep, which a bust's package may give.
-                let standing = frame.body.is_some();
-                let shift = match part.torso {
-                    Some(TorsoMode::Sleeve) if standing => None,
-                    Some(TorsoMode::Sleeve) => torso.as_ref().map(|(t, _)| across(torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t) as f32, torso::SLEEVE as f32)),
-                    Some(TorsoMode::Carried) if cy < a.neck_bottom => Some(across(cx, 1.0 - neck_blend(cy)) + neck_offset * neck_blend(cy)),
-                    Some(TorsoMode::Carried) => Some(across(cx, 1.0)),
-                    _ => None,
-                };
-                // Her top stands out further over her chest as it turns.
-                let swell = |v: usize| chest.and_then(|c| c.shape.as_ref().map(|s| (s, c.volume, skin(v))));
-                // Standing, a directed turn is led by her chest: a point may be behind that yet, or
-                // past it (`figureTurn`); and her arm is a column of its own (`figureColumns`).
-                let rotation = crate::pitch::Rotation::of(frame.torso);
-                let figure_turn = frame.body.and_then(|b| b.turn()).filter(|t| t.active());
-                let column = frame.body.and_then(|b| b.column(layer));
-                for (v, (p, r)) in points.iter_mut().zip(rest).enumerate() {
-                    // A collar takes the body's share of the turn, and the neck's offset with the rest.
-                    let (body_weight, neck_share) = collar_shares.get(v).copied().unwrap_or((1.0, 0.0));
-                    let trunk = figure_turn.map_or(rotation, |t| rotation.behind(t.trunk_lag(r[1] as f64)));
-                    p[0] += match (part.torso, torso.as_ref()) {
-                        (Some(TorsoMode::Surface), Some((t, blend))) => {
-                            torso::offset_by([p[0] as f64, p[1] as f64], t, &trunk, *blend * body_weight as f64, swell(v), depth(t, r[1])) as f32
-                        }
-                        // Standing, a sleeve lies on her body where it covers it (as far round as
-                        // her body under it) and is her arm's column beyond.
-                        (Some(TorsoMode::Sleeve), Some((t, blend))) if standing => {
-                            let arm = figure_turn.map_or(rotation, |turn| rotation.behind(turn.arm_lag(r[1] as f64, a.neck_bottom as f64)));
-                            match column {
-                                Some(column) => {
-                                    let own = column.offset_x(r[0] as f64, v, t, &arm, *blend);
-                                    let on = if figure_turn.is_some() { trunk } else { arm };
-                                    torso::figure_sleeve_offset_x(r[0] as f64, own, t, &on, *blend, depth(t, r[1]), column.whole.then_some(column.middle_x)) as f32
-                                }
-                                None => torso::offset_by([torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t), 0.0], t, &arm, *blend * torso::SLEEVE, None, 1.0) as f32,
-                            }
-                        }
-                        _ => shift.unwrap_or(0.0),
-                    };
-                    p[0] += neck_offset * neck_share;
-                }
-            } else {
-                for p in points.iter_mut() {
-                    p[1] -= body_breath * f;
-                }
+            // Then her head, neck and body carry it, vertex by vertex (`deformAnime25DSecondaryPoint`).
+            let held = self.held(&c, layer, frame.body.and_then(|b| b.column(layer)));
+            for (v, (p, r)) in points.iter_mut().zip(rest).enumerate() {
+                let skin = part.chest_skin.as_ref().map_or(1.0, |w| w[v] as f64);
+                let parallax = part.parallax.as_ref().map_or(1.0, |s| s[v]);
+                *p = self.secondary(&c, &held, v, *p, *r, skin, parallax);
             }
         }
         // The opening of her front collar her neck shows through goes as the collar does there
         // (`RigCollarMotion.Clip.deform`): into the neck's motion up its height, still in turns
         // and nods under a keyed head.
         if let Some(clip) = &mesh.clip {
+            let (neck, theta, keyed_head, f) = (c.neck, c.theta, c.keyed_head, c.f);
             let drawn_depth = playback.layers.get(clip.layer).map_or(0.95, |l| l.depth);
             for i in clip.vertices.clone() {
                 let r = mesh.rest[i];
@@ -1246,21 +1010,385 @@ impl Figure {
                 let follow = 0.16 + 0.84 * blend;
                 let rolled = rotate(r, neck, theta);
                 let p = [r[0] + (rolled[0] - r[0]) * follow, r[1] + (rolled[1] - r[1]) * follow];
-                let carried = carry(p, if keyed_head { 0.0 } else { follow }, (drawn_depth - 1.0) * (1.0 - blend));
+                let carried = c.carry(p, if keyed_head { 0.0 } else { follow }, (drawn_depth - 1.0) * (1.0 - blend));
                 let mut q = carried;
                 if blend > 0.0 && !keyed_head {
                     let m = turn.neck_move(r[0] as f64, r[1] as f64);
                     q = [carried[0] + (m[0] as f32 - (carried[0] - p[0])) * blend, carried[1] + (m[1] as f32 - (carried[1] - p[1])) * blend];
                 }
-                q[1] -= (body_breath + (head_breath - body_breath) * blend) * f;
+                q[1] -= (c.body_breath + (c.head_breath - c.body_breath) * blend) * f;
                 // It turns as near the axis as her neck's own grid would, at her neck's depth (`figureFrontDepth`),
                 // not the whole trunk's, or it runs off sideways from the collar round it.
-                let body = torso.as_ref().map_or(0.0, |(t, tb)| torso::offset_x_at(q[0] as f64, t, frame.torso, tb * (1.0 - blend) as f64, depth(t, r[1])) as f32);
-                q[0] += body + neck_offset * blend;
+                let body = c.torso.as_ref().map_or(0.0, |(t, tb)| torso::offset_x_at(q[0] as f64, t, frame.torso, tb * (1.0 - blend) as f64, c.depth(t, r[1])) as f32);
+                q[0] += body + c.neck_offset * blend;
                 out[i] = q;
             }
         }
     }
+
+    /// Where a point drawn at `rest` goes this frame as a point of `host` (`deformAnime25DSecondaryPoint`): carried by
+    /// her head, neck and body as `host`'s vertices are, before her bones carry it (`Body::carry_point`) or a bust's
+    /// sleeve swings it. What an accessory whose anchor lies on none of its host's triangles is placed by (with the
+    /// point a pixel across), as `RigLayerAttachment` places one without its host's mesh to sample.
+    /// `vertex`: 0 for the anchor, 1 for the point across, which is what `host`'s own per-vertex readings (its turn key,
+    /// its pose corrections, a front collar's share of the neck) are read at, as the reference player reads them.
+    /// `chest`: its share of her chest there, sampled at the point (`chestWeights` at the anchor and across), none
+    /// for all of it; `column`: `host`'s limb column bound at the two points, standing. Her face's own motions (lids,
+    /// mouths, the jaw) and the give of her head and sleeves are no part of it; nor is a front hair's parallax.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn deform_point(&self, playback: &Playback, frame: &FaceFrame, host: usize, vertex: usize, rest: [f32; 2], chest: Option<f32>, column: Option<&crate::columns::Column>) -> [f32; 2] {
+        let c = self.ctx(playback, frame);
+        let held = self.held(&c, host, column);
+        self.secondary(&c, &held, vertex, rest, rest, chest.map_or(1.0, f64::from), 1.0)
+    }
+
+    /// What every layer's deformation this frame reads, worked out once.
+    fn ctx<'a>(&self, playback: &'a Playback, frame: &'a FaceFrame<'a>) -> Ctx<'a> {
+        let a = &playback.anchors;
+        let d = frame.driver;
+        let face_h = a.face.height().max(1.0);
+        let shell = playback.shell_profile.enabled.then_some(&playback.shell_profile);
+        let (ax, ay) = (d[Key::angleX], d[Key::angleY]);
+        let activation = frame.activation as f64;
+        let turn = frame.turn;
+        let (body_breath, head_breath) = breath(frame.t, frame.breath);
+        Ctx {
+            a,
+            d,
+            f: a.face_scale,
+            jaw_drop: frame.jaw * self.jaw_travel,
+            body_breath,
+            head_breath,
+            theta: head_roll(d[Key::angleZ]),
+            ax,
+            ay,
+            neck: [a.neck_pivot.x, a.neck_pivot.y],
+            face_cy: a.face.center().1,
+            face_h,
+            bend_height: (a.body_pivot.y - a.neck_bottom).max(1.0),
+            turn,
+            shell,
+            rotation: Rotation::new(ax as f64, ay as f64),
+            activation,
+            // A head turning on its outline is all ball (`shellTurnBlend`); else half ball, half flat.
+            ball: shell.map_or(0.0, |p| shell::turn_blend(turn.silhouette.is_some(), activation, p.blend * activation)),
+            keyed_head: playback.turn_keyforms.is_some(),
+            // The torso's turn across its cylinder, as far as the ball has come in, and the neck's foot
+            // (with the head on it) carried along (`torsoShellBlend`, `torsoNeckOffsetX`).
+            torso: torso::cylinder(playback, activation),
+            neck_offset: torso::neck_offset(playback, activation, frame.torso),
+            // Given a neck's depth (a standing figure's always, a bust's as her package gives it), her front stands out
+            // less toward her neck (`figureFrontDepth`), down to her chest.
+            chest_y: frame.chest.map_or(a.neck_bottom as f64 + face_h as f64 * 0.5, |c| c.region_y),
+            frame,
+        }
+    }
+
+    /// What `layer`'s vertices all share in `secondary` this frame; `column`, its limb's column standing.
+    fn held<'a>(&'a self, c: &Ctx<'a>, layer: usize, column: Option<&'a crate::columns::Column>) -> Held<'a> {
+        let part = &self.parts[layer];
+        let frame = c.frame;
+        let (mut head, mut body) = (None, None);
+        if part.kind != Kind::Neck && part.head {
+            let shared = part.facial && part.mode == Some(Mode::Head) && c.shell.is_some_and(|p| p.blend > 0.0 && p.face_profile.enabled);
+            let depth = if shared { part.depth as f64 + (1.0 - part.depth as f64) * c.activation } else { part.depth as f64 };
+            head = Some(OnHead {
+                depth,
+                view: part.keyform.as_ref().map_or(View::Full, |k| if k.up.is_some() { View::Still } else { View::NodOnly }),
+                corrected: part.corrections.iter().map(|k| k.weight(frame.driver)).collect(),
+                trig: c.theta.sin_cos(),
+            });
+        } else if part.kind != Kind::Neck && part.body {
+            let (cx, cy) = part.rect.center();
+            // Standing (`frame.figure`), a sleeve is her arm's column where it has one (`torsoTurn`): not
+            // as her trunk's neck is deep, which a bust's package may give.
+            let standing = frame.body.is_some();
+            body = Some(OnBody {
+                collar: part.collar.as_ref().map(|collar| match collar {
+                    Collar::Rear => (true, false),
+                    Collar::Front { contact, .. } => (*contact, true),
+                }),
+                chest: frame.chest.as_ref().filter(|_| part.topwear),
+                // A sleeve shrugs up with her arms (`swingArm`: 8 px at full `armY`).
+                shrug: (part.torso == Some(TorsoMode::Sleeve)).then(|| c.d[Key::armY] * 8.0 * c.f),
+                center: (cx, cy),
+                standing,
+                shift: match part.torso {
+                    Some(TorsoMode::Sleeve) if standing => None,
+                    Some(TorsoMode::Sleeve) => c.torso.as_ref().map(|(t, _)| c.across(torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t) as f32, torso::SLEEVE as f32)),
+                    Some(TorsoMode::Carried) if cy < c.a.neck_bottom => Some(c.across(cx, 1.0 - self.neck_blend(c, cy)) + c.neck_offset * self.neck_blend(c, cy)),
+                    Some(TorsoMode::Carried) => Some(c.across(cx, 1.0)),
+                    _ => None,
+                },
+                rotation: crate::pitch::Rotation::of(frame.torso),
+                // Standing, a directed turn is led by her chest: a point may be behind that yet, or
+                // past it (`figureTurn`); and her arm is a column of its own (`figureColumns`).
+                figure_turn: frame.body.and_then(|b| b.turn()).filter(|t| t.active()),
+                column,
+            });
+        }
+        Held { part, head, body }
+    }
+
+    fn neck_blend(&self, c: &Ctx, y: f32) -> f32 {
+        let rise = ((self.neck_top + self.neck_span - y) / self.neck_span).clamp(0.0, 1.0);
+        if self.high_collar { smooth(rise.powi(3)) } else { smooth((c.a.neck_bottom - y) / self.neck_span) }
+    }
+
+    /// One vertex `v` of the layer `held` is of, at `p` (its face's own motion done), drawn at `r`: carried by her head,
+    /// neck and body (`deformAnime25DSecondaryPoint`, up to her bones). `skin`: its share of her chest as her rig skins
+    /// her top (1 without one); `parallax`, a front hair's standing off her face there.
+    #[allow(clippy::too_many_arguments)]
+    fn secondary(&self, c: &Ctx, held: &Held, v: usize, mut p: [f32; 2], r: [f32; 2], skin: f64, parallax: f32) -> [f32; 2] {
+        let part = held.part;
+        let (a, f, neck, theta, turn) = (c.a, c.f, c.neck, c.theta, c.turn);
+        let frame = c.frame;
+        let keyed = |v: usize| part.keyform.as_ref().map(|k| keyform::offset(k, v, turn.amount, turn.nod_amount));
+        if part.kind == Kind::Neck {
+            // Vertex by vertex between the body's carry and the head's (`RigSecondaryDeformation`
+            // 190–262): exactly the head's at the top, the body's at the neck's foot. A keyed
+            // neck takes the shape measured on the turned drawings; else its top goes with
+            // the chin (`RigNeckFollow`).
+            let y = r[1];
+            let nb = match self.neck_follow_bottom {
+                Some(bottom) if !self.high_collar => smooth((bottom - y) / (bottom - a.neck_bottom + self.neck_span).max(1.0)),
+                _ => self.neck_blend(c, y),
+            };
+            let hf = 0.16 + 0.84 * nb;
+            let local = p;
+            let roll = if y > a.neck_bottom { theta * c.bend_share(y) } else { theta };
+            let rolled = rotate(p, neck, roll);
+            p = [p[0] + (rolled[0] - p[0]) * hf, p[1] + (rolled[1] - p[1]) * hf];
+            let carried = c.carry(p, hf, (part.depth - 1.0) * (1.0 - nb));
+            p = match keyed(v) {
+                Some(o) => [p[0] + o[0] as f32, p[1] + o[1] as f32],
+                None if nb > 0.0 && turn.silhouette.is_some() => {
+                    let m = turn.neck_move(local[0] as f64, y as f64);
+                    [carried[0] + (m[0] as f32 - (carried[0] - p[0])) * nb, carried[1] + (m[1] as f32 - (carried[1] - p[1])) * nb]
+                }
+                None => carried,
+            };
+            p[1] -= (c.body_breath + (c.head_breath - c.body_breath) * nb) * f;
+            p[1] += frame.head_offset * f * nb;
+            // The body's share of the torso's turn below, its front standing out at her
+            // neck's foot only as far as her neck (`figureFrontDepth`); the head's carry above.
+            let body = c.torso.as_ref().map_or(0.0, |(t, blend)| torso::offset_x_at(p[0] as f64, t, frame.torso, blend * (1.0 - nb) as f64, c.depth(t, y)) as f32);
+            p[0] += body + c.neck_offset * nb;
+        } else if let Some(head) = &held.head {
+            // `followHead`: rolled about the neck, carried flat, and on the ball or by its key;
+            // the flat carry gives way to the ball as it comes in.
+            let depth = head.depth;
+            let local = p;
+            // Long hair below the neck rolls less with the head, and less again down her
+            // body as the body's own roll does (`followHead`).
+            let trig = if r[1] > a.neck_bottom {
+                (theta * c.bend_share(r[1]) * (1.0 - 0.8 * smooth((r[1] - a.neck_bottom) / (1.5 * c.face_h)))).sin_cos()
+            } else {
+                head.trig
+            };
+            p = turn_by(p, neck, trig);
+            let legacy = c.carry(p, 1.0, (depth as f32 - 1.0) * parallax);
+            p = match (part.mode, c.shell) {
+                (Some(mode), Some(profile)) => {
+                    let local = [local[0] as f64, local[1] as f64];
+                    let mut q = shell::project(local, r[1] as f64, mode, profile, &c.rotation, depth, Some((turn, head.view)), part.feature.as_ref(), part.on_side);
+                    if let Some(o) = keyed(v) {
+                        q = [q[0] + o[0], q[1] + o[1]];
+                    }
+                    for (k, &w) in part.corrections.iter().zip(&head.corrected).filter(|(_, w)| **w != 0.0) {
+                        q = [q[0] + k.offsets[v][0] as f64 * w, q[1] + k.offsets[v][1] as f64 * w];
+                    }
+                    let q = turn_by([q[0] as f32, q[1] as f32], neck, trig);
+                    let ball = c.ball as f32;
+                    [legacy[0] + (q[0] - legacy[0]) * ball, legacy[1] + (q[1] - legacy[1]) * ball]
+                }
+                _ => keyed(v).map_or(legacy, |o| [p[0] + o[0] as f32, p[1] + o[1] as f32]),
+            };
+            p[1] -= c.head_breath * f;
+            p[1] += frame.head_offset * f;
+            p[0] += c.neck_offset;
+        } else if let Some(body) = &held.body {
+            // A collar follows her neck as much as it is cut to (`neckAndHead`): the back up
+            // its height as the neck does, the front where it meets the neck, or its inner upper
+            // part a little with her head if it is free. Its share of the torso's turn and of the
+            // neck's offset with it, for below.
+            let (mut body_weight, mut neck_share) = (1.0, 0.0);
+            if let (Some(collar), Some((contour, front))) = (&part.collar, body.collar) {
+                let free = front && !contour;
+                let rect = part.rect;
+                let y = r[1];
+                let weight = match collar {
+                    Collar::Front { weights: Some(w), .. } => w.get(v).copied().unwrap_or(1.0),
+                    _ => 1.0,
+                };
+                let nb = if contour { self.neck_blend(c, y) * weight } else { 0.0 };
+                let (front_weight, front_blend) = if free {
+                    let progress = (1.0 - (y - rect.y) / (rect.h * 0.78).max(1.0)).clamp(0.0, 1.0);
+                    let across = ((r[0] - (rect.x + rect.w / 2.0)) / (rect.w / 2.0).max(1.0)).abs();
+                    let w = smooth(progress) * smooth((1.0 - across) / 0.72);
+                    (w, w * 0.42)
+                } else {
+                    (0.0, 0.0)
+                };
+                let share = if contour { nb } else { front_blend };
+                body_weight = if contour { 1.0 - nb } else if front { 1.0 - front_weight } else { 1.0 };
+                neck_share = share;
+                let hf = 0.16 + 0.84 * share;
+                let local = p;
+                let roll = if y > a.neck_bottom { theta * c.bend_share(y) } else { theta };
+                let rolled = rotate(p, neck, roll);
+                p = [p[0] + (rolled[0] - p[0]) * hf, p[1] + (rolled[1] - p[1]) * hf];
+                // Under a keyed head it holds still in turns and nods.
+                let carried = c.carry(p, if c.keyed_head { 0.0 } else { hf }, (part.depth - 1.0) * (1.0 - share));
+                p = match keyed(v) {
+                    Some(o) => [p[0] + o[0] as f32, p[1] + o[1] as f32],
+                    None if contour && !c.keyed_head && nb > 0.0 && turn.silhouette.is_some() => {
+                        let m = turn.neck_move(local[0] as f64, y as f64);
+                        [carried[0] + (m[0] as f32 - (carried[0] - p[0])) * nb, carried[1] + (m[1] as f32 - (carried[1] - p[1])) * nb]
+                    }
+                    None => carried,
+                };
+                if free {
+                    p[1] += frame.head_offset * f * front_blend;
+                }
+                p[1] -= (c.body_breath + (c.head_breath - c.body_breath) * share) * f;
+            } else {
+                // The rest of the body follows the head a little (`RigCollarMotion`: 0.16), its roll
+                // less down her body (`followHead`); a keyed part (the neckwear) as its key draws it.
+                let follow = 0.16;
+                let roll = if r[1] > a.neck_bottom { theta * c.bend_share(r[1]) } else { theta };
+                let rolled = rotate(p, neck, roll);
+                p = [p[0] + (rolled[0] - p[0]) * 0.16, p[1] + (rolled[1] - p[1]) * 0.16];
+                p = match keyed(v) {
+                    Some(o) => [p[0] + o[0] as f32, p[1] + o[1] as f32],
+                    None => c.carry(p, follow, part.depth - 1.0),
+                };
+                p[1] -= c.body_breath * f;
+            }
+            // Her top rises toward her chest as she breathes, and moves with her chest (`breathe`), as far as her rig
+            // skins it to her chest.
+            if let Some(chest) = body.chest {
+                p = chest.breathe(p, r, neck[0], f, skin);
+            }
+            // The torso's turn (`turnTorso`): clothes over the cylinder; a sleeve as one piece
+            // from its anchor, a little less; what hangs on the neck or clothes as they move
+            // at its middle.
+            if let Some(shrug) = body.shrug {
+                p[1] -= shrug;
+            }
+            let (cx, _) = body.center;
+            // Her top stands out further over her chest as it turns.
+            let swell = body.chest.and_then(|c| c.shape.as_ref().map(|s| (s, c.volume, skin)));
+            let rotation = body.rotation;
+            let trunk = body.figure_turn.map_or(rotation, |t| rotation.behind(t.trunk_lag(r[1] as f64)));
+            p[0] += match (part.torso, c.torso.as_ref()) {
+                (Some(TorsoMode::Surface), Some((t, blend))) => torso::offset_by([p[0] as f64, p[1] as f64], t, &trunk, *blend * body_weight as f64, swell, c.depth(t, r[1])) as f32,
+                // Standing, a sleeve lies on her body where it covers it (as far round as
+                // her body under it) and is her arm's column beyond.
+                (Some(TorsoMode::Sleeve), Some((t, blend))) if body.standing => {
+                    let arm = body.figure_turn.map_or(rotation, |turn| rotation.behind(turn.arm_lag(r[1] as f64, a.neck_bottom as f64)));
+                    match body.column {
+                        Some(column) => {
+                            let own = column.offset_x(r[0] as f64, v, t, &arm, *blend);
+                            let on = if body.figure_turn.is_some() { trunk } else { arm };
+                            torso::figure_sleeve_offset_x(r[0] as f64, own, t, &on, *blend, c.depth(t, r[1]), column.whole.then_some(column.middle_x)) as f32
+                        }
+                        None => torso::offset_by([torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t), 0.0], t, &arm, *blend * torso::SLEEVE, None, 1.0) as f32,
+                    }
+                }
+                _ => body.shift.unwrap_or(0.0),
+            };
+            p[0] += c.neck_offset * neck_share;
+        } else {
+            p[1] -= c.body_breath * f;
+        }
+        p
+    }
+}
+
+/// What a frame's deformation reads, worked out once (`Figure::ctx`).
+struct Ctx<'a> {
+    a: &'a crate::package::Anchors,
+    d: &'a Driver,
+    f: f32,
+    jaw_drop: f32,
+    body_breath: f32,
+    head_breath: f32,
+    theta: f32,
+    ax: f32,
+    ay: f32,
+    neck: [f32; 2],
+    face_cy: f32,
+    face_h: f32,
+    bend_height: f32,
+    turn: &'a HeadTurn,
+    shell: Option<&'a crate::package::ShellProfile>,
+    rotation: Rotation,
+    activation: f64,
+    ball: f64,
+    keyed_head: bool,
+    torso: Option<(crate::package::TorsoProfile, f64)>,
+    neck_offset: f32,
+    chest_y: f64,
+    frame: &'a FaceFrame<'a>,
+}
+
+impl Ctx<'_> {
+    /// How much of her body's roll a point at `y` below her neck takes.
+    fn bend_share(&self, y: f32) -> f32 {
+        smooth((self.a.body_pivot.y - y) / self.bend_height)
+    }
+
+    /// The flat carry (`RigLayerTransform` 12–26): shifted as it turns and nods, nearer layers
+    /// more, as far as `follow` takes the head.
+    fn carry(&self, p: [f32; 2], follow: f32, delta: f32) -> [f32; 2] {
+        let (f, ax, ay, neck, face_cy) = (self.f, self.ax, self.ay, self.neck, self.face_cy);
+        [
+            p[0] + follow * f * (ax * (14.0 + 40.0 * delta) + ax * (neck[1] - p[1]) * 0.028),
+            p[1] + follow * f * (-ay * (9.0 + 30.0 * delta) - ay * delta * (p[1] - face_cy) * 0.05),
+        ]
+    }
+
+    /// How far the torso's turn takes a point at `x` across, by `weight` of it.
+    fn across(&self, x: f32, weight: f32) -> f32 {
+        self.torso.as_ref().map_or(0.0, |(t, blend)| torso::offset_x(x as f64, t, self.frame.torso, blend * weight as f64) as f32)
+    }
+
+    /// How far her front stands out at `y` (`figureFrontDepth`).
+    fn depth(&self, t: &crate::package::TorsoProfile, y: f32) -> f64 {
+        torso::front_depth(t, y as f64, self.a.neck_bottom as f64, self.chest_y)
+    }
+}
+
+/// What all of a layer's vertices share in `Figure::secondary` this frame.
+struct Held<'a> {
+    part: &'a Part,
+    head: Option<OnHead>,
+    body: Option<OnBody<'a>>,
+}
+
+/// A head layer's: its depth on the ball's surface, how its key lets the ball turn it, its pose corrections' weights
+/// and her head's roll.
+struct OnHead {
+    depth: f64,
+    view: View,
+    corrected: Vec<f64>,
+    trig: (f32, f32),
+}
+
+/// A body layer's.
+struct OnBody<'a> {
+    /// A collar's: whether it follows her neck up its contour, and whether it is the front.
+    collar: Option<(bool, bool)>,
+    chest: Option<&'a ChestFrame>,
+    shrug: Option<f32>,
+    center: (f32, f32),
+    standing: bool,
+    /// What the torso's turn moves it by whole, as a sleeve or what hangs is.
+    shift: Option<f32>,
+    rotation: crate::pitch::Rotation,
+    figure_turn: Option<&'a crate::pitch::Turn>,
+    column: Option<&'a crate::columns::Column>,
 }
 
 /// How open her own `side` eye is drawn: its lid, held down by any drawn eye taking hers

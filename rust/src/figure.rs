@@ -902,6 +902,34 @@ pub struct Lean {
     pub turn: f64,
 }
 
+/// What her key, sole and limb column turn a layer by, bound at points of their own (`Body::rebind`).
+#[derive(Debug, Clone)]
+pub(crate) struct Rebound {
+    key: Option<Bound>,
+    sole: Option<Vec<f64>>,
+    pub(crate) column: Option<Column>,
+}
+
+/// How `Body::carry` carries her this frame (`Body::carrying`).
+#[derive(Clone, Copy)]
+struct Carrying<'a> {
+    pose: &'a Pose,
+    turning: &'a Turning<'a>,
+    amount: f64,
+    rotation: Rotation,
+    figure_turn: Option<&'a Turn>,
+    pitch: Option<&'a Pitch>,
+    lags: &'a [Option<Lag>],
+    roots: bool,
+}
+
+/// What turns a layer's points as her torso turns: its key, its sole's share and its limb column.
+struct Turns<'a> {
+    key: Option<&'a Bound>,
+    sole: Option<&'a [f64]>,
+    column: Option<&'a Column>,
+}
+
 /// How her torso turns her this frame, for what of her lies on its cylinder or is a column of its
 /// own: its profile and how much of it shows, the turn, and where her front stands out.
 pub struct Turning<'a> {
@@ -1269,56 +1297,101 @@ impl Body {
     /// far her head travels (`headTravel`), carried as she was asked to lean and turn this step
     /// before her parts came after it (with her physics: `writeHairRootMotion`).
     pub(crate) fn carry_on(&self, pose: &Pose, ranges: &[Option<std::ops::Range<usize>>], rest: &[[f32; 2]], out: &mut [[f32; 2]], turning: &Turning, roots: bool) {
-        let amount = Body::key_amount(turning.yaw, turning.torso.map_or(0.0, |(_, blend)| *blend));
-        let rotation = Rotation::of(turning.yaw);
+        let carrying = self.carrying(pose, turning, roots);
+        for (layer, range) in ranges.iter().enumerate() {
+            let Some(range) = range.clone() else { continue };
+            let turns = Turns { key: self.keys[layer].as_ref(), sole: self.soles[layer].as_deref(), column: self.columns[layer].as_ref() };
+            for (v, (p, r)) in out[range.clone()].iter_mut().zip(&rest[range]).enumerate() {
+                *p = self.carry_vertex(&carrying, layer, v, *p, *r, &turns);
+            }
+        }
+    }
+
+    /// A point of `layer` at `p`, drawn at `r`, carried on her bones as `carry` carries `layer`'s vertex `vertex`, but
+    /// turned by its key, its sole and its limb column as `bones` binds them at the point (`carryOnFigure` and the
+    /// figure's part of `turnWithTorso` in `deformAnime25DSecondaryPoint`, for an accessory carried as a point of its
+    /// host): `vertex`, which of the points it is (0 at the anchor, 1 across), is what `layer`'s own per-vertex readings
+    /// (its sleeve's swing) are read at, as the reference player reads them.
+    pub(crate) fn carry_point(&self, layer: usize, vertex: usize, p: [f32; 2], r: [f32; 2], bones: &Rebound, turning: &Turning) -> [f32; 2] {
+        let carrying = self.carrying(&self.pose, turning, false);
+        let turns = Turns { key: bones.key.as_ref(), sole: bones.sole.as_deref(), column: bones.column.as_ref() };
+        self.carry_vertex(&carrying, layer, vertex, p, r, &turns)
+    }
+
+    /// What her key, sole and limb column turn `layer` by at `points` instead of at its own vertices
+    /// (`bindAttachmentRide`'s `bindBodyTurnKeyform` and `bindLimbColumn` at an accessory's anchor and a pixel across, for
+    /// its host): none where `layer` has none of its own.
+    pub(crate) fn rebind(&self, playback: &Playback, layer: usize, points: &[[f32; 2]]) -> Rebound {
+        let (l, keys) = (&playback.layers[layer], playback.body_turn_keyforms.as_ref());
+        let column = self.columns.get(layer).and_then(Option::as_ref).and_then(|_| {
+            let (_, limb) = playback.limbs.iter().find(|(at, _)| *at == layer)?;
+            Column::bind(l, limb, points, Some((self.rest.hips[1], self.rest.ground_y)))
+        });
+        Rebound {
+            key: keys.and_then(|k| body_key(k, l, points)),
+            sole: keys.and_then(|k| from_sole(k, l, points, self.rest.hips[1], self.rest.ground_y)),
+            column,
+        }
+    }
+
+    /// How `carry` carries her this frame, on her bones at `pose` (her hair's `roots` by her lean and turn as asked).
+    fn carrying<'a>(&'a self, pose: &'a Pose, turning: &'a Turning<'a>, roots: bool) -> Carrying<'a> {
         let (pitch, turn, lags) = match self.roots.as_ref().filter(|_| roots) {
             Some(asked) => (&asked.pitch, &asked.turn, &asked.lags),
             None => (&self.pitch, &self.turn, &self.lags),
         };
-        let figure_turn = turn.as_ref().filter(|t| t.active());
-        let pitch = pitch.as_ref().filter(|p| p.active());
-        for (layer, range) in ranges.iter().enumerate() {
-            let Some(range) = range.clone() else { continue };
-            let (skin, key) = (self.skins[layer], self.keys[layer].as_ref());
-            let sole = self.soles[layer].as_deref();
-            // (Her sleeves are columns too, turned with her top in `face.rs`.)
-            let column = self.columns[layer].as_ref().filter(|_| matches!(skin, Skin::Leg(_)) || self.kinds[layer] == pitch::Kind::Trunk);
-            for (v, (p, r)) in out[range.clone()].iter_mut().zip(&rest[range]).enumerate() {
-                let r = [r[0] as f64, r[1] as f64];
-                let mut q = self.arms.swing(layer, v, [p[0] as f64, p[1] as f64], r);
-                match (column, turning.torso) {
-                    // A leg or a shoe is a column of its own about the turn's axis, its top going
-                    // with the trunk's cylinder like the skirt over it (`turnWithTorso`).
-                    (Some(column), Some((t, blend))) => {
-                        let trunk = column.trunk_share(v);
-                        let lag = figure_turn.map_or(0.0, |turn| turn.leg_lag() + (turn.trunk_lag(r[1]) - turn.leg_lag()) * trunk);
-                        let rotation = rotation.behind(lag);
-                        let own = column.offset_x(r[0], v, t, &rotation, *blend);
-                        q[0] += if trunk > 0.0 { own + (crate::torso::offset_by([r[0], 0.0], t, &rotation, *blend, None, 1.0) - own) * trunk } else { own };
-                    }
-                    (Some(_), None) => {}
-                    (None, _) => {
-                        // As her torso turns, behind her chest by nothing (`addTorsoShellShare`
-                        // takes `frame.torsoShellRotation`, not the lagged turn).
-                        if let Some(&share) = sole.and_then(|s| s.get(v))
-                            && share > 0.0
-                        {
-                            q[0] += turning.cylinder(q[0], r[1], &rotation) * share;
-                        }
-                        if let Some(key) = key
-                            && amount != 0.0
-                        {
-                            let o = keyform::offset(key, v, amount, 0.0);
-                            if o[0].is_finite() && o[1].is_finite() {
-                                q = [q[0] + o[0], q[1] + o[1]];
-                            }
-                        }
+        Carrying {
+            pose,
+            turning,
+            amount: Body::key_amount(turning.yaw, turning.torso.map_or(0.0, |(_, blend)| *blend)),
+            rotation: Rotation::of(turning.yaw),
+            figure_turn: turn.as_ref().filter(|t| t.active()),
+            pitch: pitch.as_ref().filter(|p| p.active()),
+            lags,
+            roots,
+        }
+    }
+
+    /// `layer`'s vertex `v` at `p`, drawn at `r`, as `carrying` carries it, turned by `turns`.
+    fn carry_vertex(&self, carrying: &Carrying, layer: usize, v: usize, p: [f32; 2], r: [f32; 2], turns: &Turns) -> [f32; 2] {
+        let Carrying { pose, turning, amount, rotation, figure_turn, pitch, lags, roots } = *carrying;
+        let skin = self.skins[layer];
+        let (key, sole) = (turns.key, turns.sole);
+        // (Her sleeves are columns too, turned with her top in `face.rs`.)
+        let column = turns.column.filter(|_| matches!(skin, Skin::Leg(_)) || self.kinds[layer] == pitch::Kind::Trunk);
+        let r = [r[0] as f64, r[1] as f64];
+        let mut q = self.arms.swing(layer, v, [p[0] as f64, p[1] as f64], r);
+        match (column, turning.torso) {
+            // A leg or a shoe is a column of its own about the turn's axis, its top going
+            // with the trunk's cylinder like the skirt over it (`turnWithTorso`).
+            (Some(column), Some((t, blend))) => {
+                let trunk = column.trunk_share(v);
+                let lag = figure_turn.map_or(0.0, |turn| turn.leg_lag() + (turn.trunk_lag(r[1]) - turn.leg_lag()) * trunk);
+                let rotation = rotation.behind(lag);
+                let own = column.offset_x(r[0], v, t, &rotation, *blend);
+                q[0] += if trunk > 0.0 { own + (crate::torso::offset_by([r[0], 0.0], t, &rotation, *blend, None, 1.0) - own) * trunk } else { own };
+            }
+            (Some(_), None) => {}
+            (None, _) => {
+                // As her torso turns, behind her chest by nothing (`addTorsoShellShare`
+                // takes `frame.torsoShellRotation`, not the lagged turn).
+                if let Some(&share) = sole.and_then(|s| s.get(v))
+                    && share > 0.0
+                {
+                    q[0] += turning.cylinder(q[0], r[1], &rotation) * share;
+                }
+                if let Some(key) = key
+                    && amount != 0.0
+                {
+                    let o = keyform::offset(key, v, amount, 0.0);
+                    if o[0].is_finite() && o[1].is_finite() {
+                        q = [q[0] + o[0], q[1] + o[1]];
                     }
                 }
-                let q = self.on_bones(pose, layer, q, r, lags, pitch, roots);
-                *p = [q[0] as f32, q[1] as f32];
             }
         }
+        let q = self.on_bones(pose, layer, q, r, lags, pitch, roots);
+        [q[0] as f32, q[1] as f32]
     }
 
     /// A point of `layer` at `q`, resting at `r`, as her bones carry it (`carryOnFigure`): her skirt's trail, her
