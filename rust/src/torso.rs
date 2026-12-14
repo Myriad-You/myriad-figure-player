@@ -55,15 +55,15 @@ pub(crate) fn offset_x_at(x: f64, p: &TorsoProfile, yaw: f64, blend: f64, depth:
 }
 
 /// `RigTorso.offset`: a point of her top at `point` stands out on the cylinder, and further
-/// where `chest` swells it (by its breath's `volume`), most on the side turning toward you,
-/// which also pushes her outline out a little.
+/// where `chest` swells it (by its breath's `volume`, and as far as the point's share of her chest as her rig skins
+/// her top, `WeightField`), most on the side turning toward you, which also pushes her outline out a little.
 /// `depth` is the share of the cylinder's depth her front stands out at there (`figureFrontDepth`).
-pub(crate) fn offset(point: [f64; 2], p: &TorsoProfile, yaw: f64, blend: f64, chest: Option<(&Shape, f64)>, depth: f64) -> f64 {
+pub(crate) fn offset(point: [f64; 2], p: &TorsoProfile, yaw: f64, blend: f64, chest: Option<(&Shape, f64, f64)>, depth: f64) -> f64 {
     offset_by(point, p, &Rotation::of(yaw), blend, chest, depth)
 }
 
 /// `offset` for a turn given as its rotation (a part of her that lags her chest's).
-pub(crate) fn offset_by(point: [f64; 2], p: &TorsoProfile, rotation: &Rotation, blend: f64, chest: Option<(&Shape, f64)>, depth: f64) -> f64 {
+pub(crate) fn offset_by(point: [f64; 2], p: &TorsoProfile, rotation: &Rotation, blend: f64, chest: Option<(&Shape, f64, f64)>, depth: f64) -> f64 {
     if !p.enabled || blend <= 0.0 || !rotation.active {
         return 0.0;
     }
@@ -75,7 +75,7 @@ pub(crate) fn offset_by(point: [f64; 2], p: &TorsoProfile, rotation: &Rotation, 
     let mut z = round * p.radius_z * depth;
     let s = rotation.sine;
     let mut silhouette = 0.0;
-    if let Some((chest, volume)) = chest {
+    if let Some((chest, volume, skin)) = chest {
         let (nx, ny) = ((point[0] - chest.center_x) / chest.radius_x, (point[1] - chest.center_y) / chest.radius_y);
         let distance = nx.abs().max(ny.abs());
         if distance < 1.5 {
@@ -83,7 +83,7 @@ pub(crate) fn offset_by(point: [f64; 2], p: &TorsoProfile, rotation: &Rotation, 
             let side = if nx < 0.0 { -1.0 } else { 1.0 };
             let toward = side * direction;
             let fade = smooth((1.5 - distance) / 0.28);
-            let paired = chest.field.weight(nx, ny) * fade;
+            let paired = chest.field.weight(nx, ny, skin) * fade;
             let field = &chest.field;
             let gain = 1.0 + field.near_depth_gain * toward.max(0.0) + field.far_depth_gain * (-toward).max(0.0);
             z += p.radius_z * field.depth_ratio * chest.scale * volume.clamp(0.9, 1.1) * paired * gain;

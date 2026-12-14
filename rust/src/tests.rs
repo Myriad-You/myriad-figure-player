@@ -651,21 +651,21 @@ fn her_chest_moves_after_her_head_and_her_top_rises_with_her_breath() {
     assert!(first.offset[0] < held.offset[0] && held.offset[0] > 0.5, "{first:?} {held:?}");
     // The two lobes take it most, the middle less; below the chest nothing.
     let field = held.field;
-    assert!((field.weight(0.58, 0.0) - 1.0).abs() < 1e-9);
-    assert!(field.weight(0.0, 0.0) < 0.5 && field.weight(0.58, 1.4) == 0.0);
+    assert!((field.weight(0.58, 0.0, 1.0) - 1.0).abs() < 1e-9);
+    assert!(field.weight(0.0, 0.0, 1.0) < 0.5 && field.weight(0.58, 1.4, 1.0) == 0.0);
     // Above the chest her top rises as she breathes in, and moves with the chest on it.
     let mut breathing = held;
     breathing.offset = [0.0, 0.0];
     breathing.breath = 1.0;
-    let lifted = breathing.breathe([150.0, 320.0], [150.0, 320.0], 150.0, 1.0);
+    let lifted = breathing.breathe([150.0, 320.0], [150.0, 320.0], 150.0, 1.0, 1.0);
     assert!(lifted[1] < 320.0 && lifted[1] > 317.0, "{lifted:?}");
-    let pushed = held.breathe([193.5, 350.0], [193.5, 350.0], 150.0, 1.0);
+    let pushed = held.breathe([193.5, 350.0], [193.5, 350.0], 150.0, 1.0, 1.0);
     assert!(pushed[0] - 193.5 > held.offset[0] as f32 * 0.9, "{pushed:?}");
     // Turning, her top stands out further over the chest on the side toward you.
     let torso = crate::package::TorsoProfile { enabled: true, blend: 0.5, center_x: 150.0, radius_x: 100.0, radius_z: 60.0, yaw_follow_scale: Some(1.0), neck_depth: None };
     let shape = held.shape.unwrap();
     let flat = offset([193.5, 350.0], &torso, 0.3, 1.0, None, 1.0);
-    let swollen = offset([193.5, 350.0], &torso, 0.3, 1.0, Some((&shape, 1.0)), 1.0);
+    let swollen = offset([193.5, 350.0], &torso, 0.3, 1.0, Some((&shape, 1.0, 1.0)), 1.0);
     assert!(swollen > flat, "{flat} {swollen}");
     // A profile that does not read, or is off, leaves her chest still; her rig still reads.
     let mut off = profile.clone();
@@ -677,6 +677,180 @@ fn her_chest_moves_after_her_head_and_her_top_rises_with_her_breath() {
     assert!(chest(json!("flat")).is_none());
 }
 
+
+#[test]
+fn her_top_goes_with_her_chest_as_her_rig_skins_it_to_its_chest_bone() {
+    use crate::chest::{Chest, WeightField};
+    // `buildChestWeightField`: the rig's top part, a 3 × 2 grid over the canvas (x and y over its width), each vertex
+    // weighted by its joints' weights on the chest bone (joint 1) summed, at most 1.
+    let vertex = |x: f64, y: f64, joints: [u32; 2], weights: [f64; 2]| json!({"position": {"x": x, "y": y}, "joints": joints, "weights": weights});
+    let rig = |vertices: Vec<serde_json::Value>| {
+        json!({"bones": [{"id": "root"}, {"id": "a25d-chest"}], "parts": [{"id": "a25d-face", "vertices": []}, {"id": "a25d-topwear", "vertices": vertices}]})
+    };
+    let grid = vec![
+        vertex(0.75, 0.5, [0, 0], [1.0, 0.0]),
+        vertex(0.25, 0.5, [0, 1], [0.5, 0.5]),
+        vertex(0.5, 0.5, [1, 1], [0.6, 0.6]),
+        vertex(0.25, 1.0, [1, 0], [0.2, 0.8]),
+        vertex(0.5, 1.0, [0, 1], [0.0, 0.0]),
+        vertex(0.75, 1.0, [1, 2], [0.4, 0.6]),
+    ];
+    let field = WeightField::read(&rig(grid.clone())).unwrap();
+    // Stored as Float32, as her rig keeps them.
+    let near = |got: f64, want: f64| assert!((got - want).abs() < 1e-5, "{got} {want}");
+    // At its points; between them (`sampleChestWeight`) across, then down; beyond it, its edge.
+    for ((x, y), want) in [((0.25, 0.5), 0.5), ((0.5, 0.5), 1.0), ((0.75, 0.5), 0.0), ((0.25, 1.0), 0.2), ((0.5, 1.0), 0.0), ((0.75, 1.0), 0.4)] {
+        near(field.sample(x, y), want);
+    }
+    near(field.sample(0.375, 0.75), (0.75 + 0.1) / 2.0);
+    near(field.sample(0.625, 0.625), 0.75 * (0.5 * 1.0 + 0.5 * 0.0) + 0.25 * (0.5 * 0.0 + 0.5 * 0.4));
+    near(field.sample(0.0, 0.0), 0.5);
+    near(field.sample(2.0, 2.0), 0.4);
+    // Two coordinates within 1e-5 are one.
+    let mut nudged = grid.clone();
+    nudged[0]["position"]["x"] = json!(0.75 + 4e-6);
+    assert!(WeightField::read(&rig(nudged)).is_some());
+    // Not one vertex at every crossing of a grid, no chest bone, or no top part: none.
+    assert!(WeightField::read(&rig(grid[..5].to_vec())).is_none());
+    // As many as the grid has crossings, but one crossing twice and another not at all.
+    let mut twice = grid.clone();
+    twice[4] = vertex(0.5, 0.5, [1, 0], [1.0, 0.0]);
+    assert!(WeightField::read(&rig(twice)).is_none());
+    let mut boneless = rig(grid.clone());
+    boneless["bones"][1]["id"] = json!("chest");
+    assert!(WeightField::read(&boneless).is_none());
+    let mut topless = rig(grid.clone());
+    topless["parts"][1]["id"] = json!("a25d-top");
+    assert!(WeightField::read(&topless).is_none());
+
+    // Her chest not measured by vision, her top takes its motion (`breathe`) and its swell as she turns
+    // (`torsoShellOffsetX`) as far as her rig skins it there; measured by vision, all of it whatever her rig says.
+    let top = json!({"name": "top", "role": "topwear", "group": "body", "x": 0, "y": 300, "w": 300, "h": 100, "depth": 0.9, "z": 1,
+                     "atlas": {"x": 0, "y": 0, "w": 0.1, "h": 0.1}});
+    let measured = json!({"centerX": 150, "centerY": 350, "radiusX": 75, "radiusY": 40, "enabled": true, "source": "geometry-fallback", "version": 2,
+                          "visibleScale": 0.5, "motionScale": 1.0, "frequencyScale": 1.0, "supportScale": 0.45, "garmentMotionScale": 0.65, "confidence": 0.0});
+    let held = |profile: &serde_json::Value| {
+        let playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]), top.clone()], json!({"chestProfile": profile}))).unwrap();
+        let mut c = Chest::new(&playback).unwrap();
+        let mut d = Driver::default();
+        d[Key::angleX] = 1.0;
+        (1..120).map(|i| c.step(&d, i as f64 / 60.0, 1.0 / 60.0, 1.0, true)).last().unwrap()
+    };
+    let torso = crate::package::TorsoProfile { enabled: true, blend: 0.5, center_x: 150.0, radius_x: 100.0, radius_z: 60.0, yaw_follow_scale: Some(1.0), neck_depth: None };
+    let mut vision = measured.clone();
+    vision["source"] = json!("ai-vision");
+    for (profile, skinned) in [(&measured, true), (&vision, false)] {
+        let mut c = held(profile);
+        c.breath = 0.0;
+        let at = [160.0, 350.0];
+        let push = |skin: f64| c.breathe(at, at, 150.0, 1.0, skin)[0] as f64 - at[0] as f64;
+        assert!(push(1.0) > 0.5, "{}", push(1.0));
+        let shape = c.shape.unwrap();
+        let swell = |skin: f64| crate::torso::offset([160.0, 350.0], &torso, 0.3, 1.0, Some((&shape, 1.0, skin)), 1.0);
+        let flat = crate::torso::offset([160.0, 350.0], &torso, 0.3, 1.0, None, 1.0);
+        if skinned {
+            near(push(0.0), 0.0);
+            near(push(0.25), push(1.0) * 0.25);
+            near(swell(0.0), flat);
+            assert!(swell(1.0) > swell(0.5) && swell(0.5) > flat);
+        } else {
+            near(push(0.0), push(1.0));
+            near(swell(0.0), swell(1.0));
+        }
+    }
+
+    // Read at load from the manifest's rig, each vertex of her top sampled where it rests (over the canvas's width),
+    // for a chest not measured by vision (`chestProfileUsesGeometryWeights`) only.
+    let skin = |_: f32, _: f32| SKIN;
+    let layers: [Painted; 2] = [("face", "face", [0.0, 0.0, 100.0, 60.0], 0, &skin), ("topwear", "topwear", [0.0, 100.0, 150.0, 150.0], 100, &skin)];
+    let (manifest, rgba) = painted_package(&layers);
+    let mut m: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+    let r = rig(vec![
+        vertex(0.0, 0.0, [1, 0], [0.0, 1.0]),
+        vertex(1.0, 0.0, [1, 0], [0.0, 1.0]),
+        vertex(0.0, 1.0, [1, 0], [1.0, 0.0]),
+        vertex(1.0, 1.0, [1, 0], [1.0, 0.0]),
+    ]);
+    m["bones"] = r["bones"].clone();
+    m["parts"].as_array_mut().unwrap().extend(r["parts"].as_array().unwrap().iter().cloned());
+    let canvas = m["anime25dPlayback"]["pixelCanvas"]["width"].as_f64().unwrap();
+    let read = |profile: Option<serde_json::Value>| {
+        let mut m = m.clone();
+        if let Some(p) = profile {
+            m["anime25dPlayback"]["chestProfile"] = p;
+        }
+        let rig = Rig::read(&serde_json::to_vec(&m).unwrap(), &png_of(256, 256, &rgba)).unwrap();
+        let mesh = Mesh::build(&rig.playback).unwrap();
+        let top = rig.playback.layers.iter().position(|l| l.role == "topwear").unwrap();
+        let figure = crate::face::Figure::new(&rig.playback, &mesh);
+        let range = mesh.ranges[top].clone().unwrap();
+        (figure.chest_skin(top).map(|w| w.to_vec()), mesh.rest[range].to_vec(), figure.chest_skin(0).is_some())
+    };
+    let (weights, rest, face) = read(Some(measured.clone()));
+    let weights = weights.expect("her top takes her rig's weights");
+    assert!(!face, "her face is not her top");
+    assert_eq!(weights.len(), rest.len());
+    for (w, p) in weights.iter().zip(&rest) {
+        near(*w as f64, (p[1] as f64 / canvas).clamp(0.0, 1.0));
+    }
+    assert!(weights.iter().any(|w| *w > 0.1) && weights.iter().any(|w| *w < 0.9));
+    assert!(read(Some(vision)).0.is_none(), "measured by vision");
+    let mut off = measured;
+    off["enabled"] = json!(false);
+    assert!(read(Some(off)).0.is_none(), "off");
+    assert!(read(None).0.is_none(), "no chest");
+}
+
+#[test]
+fn as_she_turns_her_top_goes_with_her_chest_only_as_far_as_her_rig_skins_it() {
+    // Through her stage: her top's vertices take her chest's motion (`breathe`) and its swell as her torso turns
+    // (`torsoShellOffsetX`) by their own weights; skinned to all of it, as without weights.
+    let skin = |_: f32, _: f32| SKIN;
+    let layers: [Painted; 2] = [("face", "face", [0.0, 0.0, 100.0, 60.0], 0, &skin), ("topwear", "topwear", [0.0, 100.0, 150.0, 150.0], 100, &skin)];
+    let (manifest, rgba) = painted_package(&layers);
+    let mut m: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+    m["anime25dPlayback"]["chestProfile"] = json!({"centerX": 75, "centerY": 175, "radiusX": 50, "radiusY": 40, "enabled": true, "source": "geometry-fallback",
+        "version": 2, "visibleScale": 0.5, "motionScale": 1.0, "frequencyScale": 1.0, "supportScale": 0.45, "garmentMotionScale": 0.65, "confidence": 0.0});
+    let shell = &mut m["anime25dPlayback"]["shellProfile"];
+    (shell["enabled"], shell["blend"]) = (json!(true), json!(1));
+    shell["torso"] = json!({"enabled": true, "blend": 0.6, "centerX": 75, "radiusX": 80, "radiusZ": 50});
+    // Her head turned (her chest comes after it), her torso's turn off; or her torso turned as directed, her head and
+    // so her chest still.
+    let run = |weight: Option<f64>, torso_turned: bool| {
+        let mut m = m.clone();
+        m["anime25dPlayback"]["shellProfile"]["torso"]["enabled"] = json!(torso_turned);
+        if let Some(w) = weight {
+            let vertex = |x: f64, y: f64| json!({"position": {"x": x, "y": y}, "joints": [1, 0], "weights": [w, 1.0 - w]});
+            m["bones"] = json!([{"id": "root"}, {"id": "a25d-chest"}]);
+            let top = json!({"id": "a25d-topwear", "vertices": [vertex(0.0, 0.0), vertex(1.0, 0.0), vertex(0.0, 1.0), vertex(1.0, 1.0)]});
+            m["parts"].as_array_mut().unwrap().push(top);
+        }
+        let rig = Rig::read(&serde_json::to_vec(&m).unwrap(), &png_of(256, 256, &rgba)).unwrap();
+        let mesh = Mesh::build(&rig.playback).unwrap();
+        let top = mesh.ranges[rig.playback.layers.iter().position(|l| l.role == "topwear").unwrap()].clone().unwrap();
+        let mut stage = Stage::new(&rig.playback, &mesh, None);
+        let (mut d, mut authority) = (Driver::default(), Driver::default());
+        if torso_turned {
+            (d[Key::torsoTurn], authority[Key::torsoTurn]) = (1.0, 1.0);
+        } else {
+            d[Key::angleX] = 1.0;
+        }
+        for i in 0..90 {
+            let mut frame = StageFrame::new(i as f64 / 60.0, if i == 0 { 0.0 } else { 1.0 / 60.0 }, &d);
+            (frame.idle, frame.breathing, frame.breath, frame.authority) = (false, false, false, &authority);
+            stage.step(&rig.playback, &mesh, &frame);
+        }
+        stage.positions()[top].to_vec()
+    };
+    let apart = |a: &[[f32; 2]], b: &[[f32; 2]]| a.iter().zip(b).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).fold(0.0f32, f32::max);
+    for torso_turned in [false, true] {
+        let unweighted = run(None, torso_turned);
+        let (none, half, all) = (run(Some(0.0), torso_turned), run(Some(0.5), torso_turned), run(Some(1.0), torso_turned));
+        assert!(apart(&all, &unweighted) < 1e-4, "skinned to all of it ({torso_turned}): {}", apart(&all, &unweighted));
+        assert!(apart(&none, &all) > 0.5, "skinned to none of it ({torso_turned}): {}", apart(&none, &all));
+        assert!(apart(&half, &none) > 0.2 && apart(&half, &all) > 0.2, "{torso_turned}: {} {}", apart(&half, &none), apart(&half, &all));
+    }
+}
 
 #[test]
 fn her_chest_is_set_where_it_hangs_by_her_first_frame_with_time_in_it() {

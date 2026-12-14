@@ -48,17 +48,109 @@ impl Field {
     /// How much of the chest's motion a point of her top at `(x, y)` takes, in chest radii
     /// from its centre (`deformationWeight`): two lobes bridged in the middle as the import saw
     /// them, one soft mound otherwise.
-    pub(crate) fn weight(&self, x: f64, y: f64) -> f64 {
+    /// `skin`: the point's share of her chest as her rig skins her top to it (`WeightField`; 1 without one), which a
+    /// chest not measured by vision takes it by (`chestDeformationWeight`).
+    pub(crate) fn weight(&self, x: f64, y: f64, skin: f64) -> f64 {
         let vertical = vertical_weight(y);
         if vertical <= 0.0 {
             return 0.0;
         }
         if !self.vision {
-            return (-(x * x)).exp() * vertical;
+            return skin.clamp(0.0, 1.0) * (-(x * x)).exp() * vertical;
         }
         let lobe = (x.abs() - self.lobe_center) / self.lobe_radius;
         let paired = (-(lobe * lobe)).exp() * vertical;
         paired * (self.center_bridge + (1.0 - self.center_bridge) * smooth(x.abs() / self.lobe_center))
+    }
+}
+
+/// `COORDINATE_EPSILON`: two coordinates of the rig's grid this close are one.
+const COORDINATE_EPSILON: f64 = 1e-5;
+
+/// How much each point of her top goes with her chest, as her rig skins its top to its chest bone
+/// (`ChestWeightField`, `buildChestWeightField`): the `a25d-topwear` part's vertices, a grid over the canvas (x and y
+/// over its width), each weighted by its joints' weights on the `a25d-chest` bone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeightField {
+    xs: Vec<f32>,
+    ys: Vec<f32>,
+    weights: Vec<f32>,
+}
+
+impl WeightField {
+    /// From the manifest's `bones` and `parts`; none without the bone or the part, or where the part's vertices are
+    /// not one each at every crossing of a grid.
+    pub(crate) fn read(manifest: &serde_json::Value) -> Option<WeightField> {
+        let joint = manifest["bones"].as_array()?.iter().position(|b| b["id"] == "a25d-chest")?;
+        let top = manifest["parts"].as_array()?.iter().find(|p| p["id"] == "a25d-topwear")?;
+        let vertices = top["vertices"].as_array()?;
+        if vertices.is_empty() {
+            return None;
+        }
+        let at = |v: &serde_json::Value, k: &str| v["position"][k].as_f64();
+        let unique = |k: &str| {
+            let mut values: Vec<f64> = vertices.iter().filter_map(|v| at(v, k)).collect();
+            values.sort_by(f64::total_cmp);
+            let mut out: Vec<f64> = Vec::new();
+            for v in values {
+                if out.last().is_none_or(|last| (v - last).abs() > COORDINATE_EPSILON) {
+                    out.push(v);
+                }
+            }
+            out
+        };
+        let (xs, ys) = (unique("x"), unique("y"));
+        if xs.len() * ys.len() != vertices.len() {
+            return None;
+        }
+        let index = |coordinates: &[f64], value: f64| coordinates.iter().position(|c| (c - value).abs() <= COORDINATE_EPSILON);
+        let mut weights = vec![0.0f32; vertices.len()];
+        let mut populated = vec![false; vertices.len()];
+        for v in vertices {
+            let (column, row) = (index(&xs, at(v, "x")?)?, index(&ys, at(v, "y")?)?);
+            let (joints, shares) = (v["joints"].as_array()?, v["weights"].as_array()?);
+            let chest: f64 = joints.iter().enumerate().filter(|(_, j)| j.as_f64() == Some(joint as f64)).map(|(i, _)| shares.get(i).and_then(|w| w.as_f64()).unwrap_or(0.0)).sum();
+            let at = row * xs.len() + column;
+            weights[at] = chest.clamp(0.0, 1.0) as f32;
+            populated[at] = true;
+        }
+        if populated.contains(&false) {
+            return None;
+        }
+        Some(WeightField { xs: xs.iter().map(|&x| x as f32).collect(), ys: ys.iter().map(|&y| y as f32).collect(), weights })
+    }
+
+    /// `sampleChestWeight`: at (`x`, `y`) over the canvas's width, between the grid's points.
+    pub(crate) fn sample(&self, x: f64, y: f64) -> f64 {
+        let between = |coordinates: &[f32], value: f64| -> (usize, usize, f64) {
+            if coordinates.len() <= 1 || value <= coordinates[0] as f64 {
+                return (0, 0, 0.0);
+            }
+            let last = coordinates.len() - 1;
+            if value >= coordinates[last] as f64 {
+                return (last, last, 0.0);
+            }
+            for upper in 1..coordinates.len() {
+                if value > coordinates[upper] as f64 {
+                    continue;
+                }
+                let lower = upper - 1;
+                let span = COORDINATE_EPSILON.max(coordinates[upper] as f64 - coordinates[lower] as f64);
+                return (lower, upper, ((value - coordinates[lower] as f64) / span).clamp(0.0, 1.0));
+            }
+            (last, last, 0.0)
+        };
+        let ((x0, x1, tx), (y0, y1, ty)) = (between(&self.xs, x), between(&self.ys, y));
+        let columns = self.xs.len();
+        let w = |row: usize, column: usize| self.weights[row * columns + column] as f64;
+        let (top, bottom) = (mix(w(y0, x0), w(y0, x1), tx), mix(w(y1, x0), w(y1, x1), tx));
+        mix(top, bottom, ty).clamp(0.0, 1.0)
+    }
+
+    /// Each of `rest`'s points' (canvas pixels, `width` wide): `samplePlaybackChestWeights`.
+    pub(crate) fn sample_all(&self, rest: &[[f32; 2]], width: f64) -> Vec<f32> {
+        let scale = width.max(1.0);
+        rest.iter().map(|p| self.sample(p[0] as f64 / scale, p[1] as f64 / scale) as f32).collect()
     }
 }
 
@@ -117,7 +209,8 @@ pub struct ChestFrame {
 impl ChestFrame {
     /// Where a vertex of her top at `p`, `rest` before any motion, goes as she breathes and her
     /// chest moves (`breathe`).
-    pub(crate) fn breathe(&self, mut p: [f32; 2], rest: [f32; 2], neck_x: f32, face_scale: f32) -> [f32; 2] {
+    /// `skin`: its share of her chest as her rig skins her top (`WeightField`; 1 without one).
+    pub(crate) fn breathe(&self, mut p: [f32; 2], rest: [f32; 2], neck_x: f32, face_scale: f32, skin: f64) -> [f32; 2] {
         let (x, y) = (p[0] as f64, p[1] as f64);
         let mut q = [x, y];
         if y < self.region_y {
@@ -127,7 +220,7 @@ impl ChestFrame {
         q[0] = nx + (q[0] - nx) * (1.0 + self.breath * 0.003);
         if self.offset != [0.0, 0.0] {
             let (rx, ry) = (rest[0] as f64 - self.center_x, rest[1] as f64 - self.motion_y);
-            let weight = self.field.weight(rx / self.radius_x, ry / self.radius_y);
+            let weight = self.field.weight(rx / self.radius_x, ry / self.radius_y, skin);
             q[0] += self.offset[0] * weight;
             q[1] += self.offset[1] * weight;
             if self.stretch != 0.0 {
