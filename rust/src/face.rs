@@ -1238,7 +1238,7 @@ impl Figure {
         // (`RigCollarMotion.Clip.deform`): into the neck's motion up its height, still in turns
         // and nods under a keyed head.
         if let Some(clip) = &mesh.clip {
-            let depth = playback.layers.get(clip.layer).map_or(0.95, |l| l.depth);
+            let drawn_depth = playback.layers.get(clip.layer).map_or(0.95, |l| l.depth);
             for i in clip.vertices.clone() {
                 let r = mesh.rest[i];
                 let rise = ((self.neck_top + self.neck_span - r[1]) / self.neck_span).clamp(0.0, 1.0);
@@ -1246,14 +1246,17 @@ impl Figure {
                 let follow = 0.16 + 0.84 * blend;
                 let rolled = rotate(r, neck, theta);
                 let p = [r[0] + (rolled[0] - r[0]) * follow, r[1] + (rolled[1] - r[1]) * follow];
-                let carried = carry(p, if keyed_head { 0.0 } else { follow }, (depth - 1.0) * (1.0 - blend));
+                let carried = carry(p, if keyed_head { 0.0 } else { follow }, (drawn_depth - 1.0) * (1.0 - blend));
                 let mut q = carried;
                 if blend > 0.0 && !keyed_head {
                     let m = turn.neck_move(r[0] as f64, r[1] as f64);
                     q = [carried[0] + (m[0] as f32 - (carried[0] - p[0])) * blend, carried[1] + (m[1] as f32 - (carried[1] - p[1])) * blend];
                 }
                 q[1] -= (body_breath + (head_breath - body_breath) * blend) * f;
-                q[0] += across(q[0], 1.0 - blend) + neck_offset * blend;
+                // It turns as near the axis as her neck's own grid would, at her neck's depth (`figureFrontDepth`),
+                // not the whole trunk's, or it runs off sideways from the collar round it.
+                let body = torso.as_ref().map_or(0.0, |(t, tb)| torso::offset_x_at(q[0] as f64, t, frame.torso, tb * (1.0 - blend) as f64, depth(t, r[1])) as f32);
+                q[0] += body + neck_offset * blend;
                 out[i] = q;
             }
         }

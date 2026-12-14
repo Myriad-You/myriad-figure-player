@@ -636,6 +636,10 @@ impl Stage {
                 None => std::borrow::Cow::Borrowed(&mesh.ranges),
             };
             body.carry(&moving, &mesh.rest, &mut self.positions, &turning);
+            // The opening her neck is drawn through goes on her bones as her neck would.
+            if let Some(clip) = &mesh.clip {
+                body.carry_clip(clip, &mesh.rest, &mut self.positions);
+            }
         }
         self.base.clone_from(&self.positions);
         let roots = if given || supporting.is_some() { &self.roots } else { &self.base };
