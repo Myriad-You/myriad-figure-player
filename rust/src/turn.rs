@@ -59,8 +59,9 @@ struct Row {
 
 impl Silhouette {
     /// The outline of the first `face` layer, from its pixels in the atlas (`width` × `height`; only their alpha is
-    /// read, so straight or premultiplied alike) as the package gives it: read before anything is repainted at load, the skin under her hair filled above all
-    /// (`headSilhouetteFromFace` reads her face before `fillHiddenSkinSteps` repaints it, layerGpuBinding.ts).
+    /// read, so straight or premultiplied alike). Her rig reads it from the atlas as the package gives it, before
+    /// anything is repainted at load, the skin under her hair filled above all (`headSilhouetteFromFace` reads her
+    /// face before `fillHiddenSkinSteps` repaints it, layerGpuBinding.ts).
     pub(crate) fn of(playback: &Playback, width: usize, height: usize, rgba: &[u8]) -> Option<Silhouette> {
         let layer = playback.layers.iter().find(|l| l.role == "face")?;
         let art = crate::split::crop(layer, width, height, rgba)?;
