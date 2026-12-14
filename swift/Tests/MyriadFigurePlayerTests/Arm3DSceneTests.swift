@@ -346,7 +346,9 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     let necklace = at(with, 0.3)
     #expect(necklace[0] > necklace[1] + 100, "\(necklace)")
     var off = 0
-    for y in 640 / 5..<740 / 5 { for x in 370 / 5..<470 / 5 { for c in 0..<4 { off = max(off, abs(Int(with[(y * width + x) * 4 + c]) - Int(bare[(y * width + x) * 4 + c]))) } } }
+    // (Within its edges: drawn with four samples a pixel, a pixel its edge crosses is as much of what lies under it,
+    // the arm or not, as the samples it leaves.)
+    for y in 640 / 5 + 1..<740 / 5 - 1 { for x in 370 / 5 + 1..<470 / 5 - 1 { for c in 0..<4 { off = max(off, abs(Int(with[(y * width + x) * 4 + c]) - Int(bare[(y * width + x) * 4 + c]))) } } }
     #expect(off <= 6, "\(off)")
     // Its hand, drawn in her skin as the model has it, where without it nothing of her is.
     var changed = 0
@@ -467,7 +469,9 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(hand[0] >= 252 && abs(hand[1] - 128) <= 3 && abs(hand[2] - 128) <= 3, "\(hand)")
     // Her necklace over its upper arm from her light atlas, as without it.
     var off = 0
-    for y in 640 / 5..<740 / 5 { for x in 370 / 5..<470 / 5 { for c in 0..<4 { off = max(off, abs(Int(with[(y * width + x) * 4 + c]) - Int(bare[(y * width + x) * 4 + c]))) } } }
+    // (Within its edges: drawn with four samples a pixel, a pixel its edge crosses is as much of what lies under it,
+    // the arm or not, as the samples it leaves.)
+    for y in 640 / 5 + 1..<740 / 5 - 1 { for x in 370 / 5 + 1..<470 / 5 - 1 { for c in 0..<4 { off = max(off, abs(Int(with[(y * width + x) * 4 + c]) - Int(bare[(y * width + x) * 4 + c]))) } } }
     #expect(off <= 6, "\(off)")
 }
 
@@ -791,8 +795,9 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
 }
 
 /// Drawn into the arm's own target its rows go up from the bottom (`targetRows`, as GL's do), into her frame down from the
-/// top; a triangle faces the same way into either, so the faces each pass culls (the outline's back faces pushed out) and
-/// the sleeve's `front_facing` are the web's.
+/// top, into her canvas up from the bottom again (`rows(.canvas)`, as ANGLE draws the web's canvas); a triangle faces the
+/// same way into each, so the faces each pass culls (the outline's back faces pushed out) and the sleeve's `front_facing`
+/// are the web's.
 @Test @MainActor func aFaceDrawnUpsideDownIntoTheArmsTargetFacesAsItDoesOnHerFrame() {
     #expect(Arm3D.View.targetRows == -1 && Arm3D.View.frameRows == 1)
     // Front facing as the pipeline has it: wound counter-clockwise in clip space (y up) when front faces wind so.
@@ -805,7 +810,9 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
         let onFrame = faces(tri, Arm3D.View.frameRows, .frame)
         #expect(faces(tri, Arm3D.View.targetRows, .msaa) == onFrame, "\(tri) into the four-sample target")
         #expect(faces(tri, Arm3D.View.targetRows, .plain) == onFrame, "\(tri) into a one-sample one")
+        #expect(faces(tri, Arm3D.View.rows(.canvas), .canvas) == onFrame, "\(tri) into her canvas, upside down")
     }
+    #expect(Arm3D.View.rows(.canvas) == Arm3D.View.targetRows && Arm3D.View.rows(.frame) == Arm3D.View.frameRows)
     // (Her frame's own: wound counter-clockwise on the canvas as seen, rows down, it faces front.)
     #expect(faces([SIMD2(10, 10), SIMD2(10, 200), SIMD2(300, 10)], Arm3D.View.frameRows, .frame))
 }

@@ -56,7 +56,7 @@ extension Arm3D {
             float4 tone;
             float4 sides;     // sides.xy, origin.xy
             float4 foot[8];
-            float4 rows;      // −1 drawn into the arm's own target (its rows up from the bottom), 1 into her frame; yzw unused
+            float4 rows;      // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up; yzw unused
         };
 
         // Clip y for `y` canvas rows down from the top, turned over (by `rows`) into the arm's own target.
@@ -556,11 +556,16 @@ extension Arm3D {
 
         // The arm's target where it lies on her (before its presence); false where it is cut away (below the picture's
         // foot, past its cut sides).
-        // (Her frame's rows count down from the top, the arm's target's up from the bottom.)
+        // (The arm's target's rows count up from the bottom; her canvas's too (`rows` −1), as the web's composite reads
+        // `gl_FragCoord`; her surface's as kept down from the top.)
         bool laid(float4 at, constant Arm &u, sampler cs, texture2d<float> t0, thread float4 &out) {
             float2 local = at.xy - u.sides.zw;
             float2 uv = float2(local.x * u.pixel.x, 1.0 - local.y * u.pixel.y);
             float2 p = local * u.j.xy;
+            if (u.rows.x < 0.0) {
+                uv = local * u.pixel.xy;
+                p = float2(local.x, 1.0 / u.pixel.y - local.y) * u.j.xy;
+            }
             int feet = int(u.k.z);
             if (feet >= 2) {
                 float foot = u.foot[0].y;

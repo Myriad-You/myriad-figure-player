@@ -1,6 +1,10 @@
 import Foundation
 
 /// webglRuntime.ts vertex/fragment effects in Metal Shading Language; premultiplied throughout.
+///
+/// `rows` (the scene's `canvas.z`, the sticker's `view.w`, the fragment's `sampling.z`) is 1 drawn the right way up, −1
+/// drawn into her four-sample canvas upside down, its rows up from the bottom as ANGLE lays the web's GL framebuffers in
+/// Metal's memory (`RigSceneRenderer.samples`); the eye mask, drawn the right way up, is then read with its rows turned.
 enum RigMetalShaders {
     public static let source = """
     #include <metal_stdlib>
@@ -10,7 +14,7 @@ enum RigMetalShaders {
     vertex Vertex stickerVertex(uint id [[vertex_id]], constant StickerUniforms &u [[buffer(0)]]) {
         constexpr float2 corners[] = {float2(-1,-1),float2(1,-1),float2(1,1),float2(-1,-1),float2(1,1),float2(-1,1)};
         float2 p = corners[id], pos = u.box.xy + p * u.box.z;
-        return {float4(pos.x / u.view.x * 2 - 1, 1 - pos.y / u.view.y * 2, 0, 1), p};
+        return {float4(pos.x / u.view.x * 2 - 1, (1 - pos.y / u.view.y * 2) * u.view.w, 0, 1), p};
     }
     fragment float4 stickerFragment(Vertex in [[stage_in]], constant StickerUniforms &u [[buffer(0)]]) {
         float r = length(in.uv), aa = max(fwidth(r), 0.01f);
@@ -26,6 +30,10 @@ enum RigMetalShaders {
     // bustFade.ts: over the finished figure, what is drawn times how much of it shows there; below her lower edge
     // (edge.x, in target pixels; edge.y the fade's height) is not hers.
     vertex float4 bustFadeVertex(uint id [[vertex_id]]) { return float4(id == 1 ? 3.0f : -1.0f, id == 2 ? 3.0f : -1.0f, 0, 1); }
+    // Her canvas as resolved, upside down, written the right way up (over bustFadeVertex's triangle, every pixel).
+    fragment float4 turnBackFragment(float4 at [[position]], texture2d<float, access::read> canvas [[texture(0)]]) {
+        return canvas.read(uint2(uint(at.x), canvas.get_height() - 1 - uint(at.y)));
+    }
     fragment float4 bustFadeFragment(float4 at [[position]], constant float2 &edge [[buffer(0)]]) {
         float shown = smoothstep(0.0f, 1.0f, (edge.x - at.y) / edge.y);
         if (shown >= 1.0f || at.y > edge.x) discard_fragment();
@@ -52,7 +60,7 @@ enum RigMetalShaders {
         float angle = u.body.z * share, c = cos(angle), s = sin(angle);
         float2 transformed = u.body.xy + float2(offset.x * c - offset.y * s, offset.x * s + offset.y * c);
         transformed = finalBodyPosture(transformed, u.lift, u.pitch.xyz);
-        return {float4(transformed.x / u.canvas.x * 2 - 1, 1 - transformed.y / u.canvas.y * 2, 0, 1), p.zw};
+        return {float4(transformed.x / u.canvas.x * 2 - 1, (1 - transformed.y / u.canvas.y * 2) * u.canvas.z, 0, 1), p.zw};
     }
     // Catmull-Rom in 9 bilinear taps of level 0 (atlasSampling.ts CATMULL_ROM_GLSL): the 16 texels of the 4×4 kernel,
     // the middle pairs merged by where their weights put them; clamped back to premultiplied colour, as it overshoots.
@@ -199,7 +207,9 @@ enum RigMetalShaders {
       float crown_opacity = u.crown.xy.y > u.crown.xy.x
         ? 1.0 - smoothstep(u.crown.xy.x, u.crown.xy.y, local_uv.y) : 1.0;
       // 3: a brow drawn over the hair, kept to the face's skin (the mask's blue).
-      float4 masks = mask.read(uint2(v.position.xy));
+      uint2 masked = uint2(v.position.xy);
+      if (u.sampling.z < 0.0) masked.y = mask.get_height() - 1 - masked.y;
+      float4 masks = mask.read(masked);
       float eye_mask = u.crown.z == 0 ? 1.0 : (u.crown.z == 1 ? masks.r : (u.crown.z == 2 ? masks.g : masks.b));
       float4 out_color = color * (u.effects.x * neck_opacity * crown_opacity * eye_mask);
       out_color.rgb *= u.multiply.rgb;
