@@ -1871,7 +1871,6 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
     // As she turns, nods and rolls her head, leans and turns her torso, a bust or standing, her neck's own grid stays
     // as it rests: drawn through the opening, it has no mesh of its own to move (`renderKind === 'neck' &&
     // collarClip`). The opening goes instead.
-    let neck = mesh.ranges[0].clone().unwrap();
     for standing in [false, true] {
         let mut playback = playback.clone();
         if standing {
@@ -1886,10 +1885,16 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
             stage.step(&playback, &mesh, &StageFrame::new(i as f64 / 60.0, if i == 0 { 0.0 } else { 1.0 / 60.0 }, &d));
         }
         let at = stage.positions();
+        let opening = mesh.clip.clone().unwrap();
+        let neck = mesh.ranges[opening.layer].clone().unwrap();
         assert_eq!(&at[neck.clone()], &mesh.rest[neck.clone()], "standing {standing}");
-        let opening = mesh.clip.clone().unwrap().vertices;
-        let moved = opening.map(|i| (at[i][0] - mesh.rest[i][0]).hypot(at[i][1] - mesh.rest[i][1])).fold(0.0f32, f32::max);
+        let moved = opening.vertices.clone().map(|i| (at[i][0] - mesh.rest[i][0]).hypot(at[i][1] - mesh.rest[i][1])).fold(0.0f32, f32::max);
         assert!(moved > 0.5, "standing {standing}: {moved}");
+        // Touched, her neck is where it is drawn, in the opening (`touchLayersFor`): there beside where its grid
+        // rests, as her head has carried it to her right, and no longer at its left edge, where nothing is drawn.
+        let atlas = Atlas { width: 256, height: 256, levels: vec![rgba.clone()] };
+        assert_eq!(stage.region_at(&playback, &mesh, &atlas, [67.0, 35.0]), Some(crate::hit::Region::Body), "standing {standing}");
+        assert_eq!(stage.region_at(&playback, &mesh, &atlas, [36.0, 30.0]), None, "standing {standing}");
     }
 }
 
