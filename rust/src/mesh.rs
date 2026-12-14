@@ -76,6 +76,15 @@ impl Mesh {
         self.clip.as_ref().is_some_and(|c| c.layer == layer)
     }
 
+    /// The triangles `layer` is drawn with: its own, or for her neck drawn through her front collar's opening, the
+    /// opening's, which is what is touched and what her accessories ride there (`touchLayersFor`, `attachmentHosts`).
+    pub(crate) fn drawn_span(&self, layer: usize) -> &Range<u32> {
+        match &self.clip {
+            Some(clip) if clip.layer == layer => &clip.indices,
+            _ => &self.spans[layer],
+        }
+    }
+
     pub fn build(playback: &Playback) -> Result<Mesh, RigError> {
         let scale = (playback.pixel_canvas.width as f64 / 768.0).max(0.6);
         let face = &playback.anchors.face;

@@ -492,7 +492,8 @@ impl Attachment {
     pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, hanging: impl Fn(usize) -> Option<crate::earwear::Hangs>) -> Vec<Attachment> {
         let swings = |layer: usize| hanging(layer) == Some(crate::earwear::Hangs::Whole);
         let at = |hold: &Hold| -> Option<(usize, [f64; 2], [Sample; 2])> {
-            let span = &mesh.spans[hold.host];
+            // On her neck drawn through her collar's opening, the opening (`attachmentHosts`).
+            let span = mesh.drawn_span(hold.host);
             let triangles = &mesh.indices[span.start as usize..span.end as usize];
             let [x, y] = hold.anchor;
             // A pixel across on the anchor's own triangle (`RigAttachmentMesh.offset`): located on

@@ -633,7 +633,7 @@ impl Stage {
             // (Not a neck drawn through her collar's opening: its own grid stays as it rests.)
             let moving: std::borrow::Cow<[_]> = match &mesh.clip {
                 Some(_) => mesh.ranges.iter().enumerate().map(|(layer, r)| r.clone().filter(|_| !mesh.clipped(layer))).collect(),
-                None => (&mesh.ranges[..]).into(),
+                None => std::borrow::Cow::Borrowed(&mesh.ranges),
             };
             body.carry(&moving, &mesh.rest, &mut self.positions, &turning);
         }

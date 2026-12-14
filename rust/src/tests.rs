@@ -1848,7 +1848,13 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
     // A front collar open over her neck down its upper half, closed below.
     let collar = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 90.0 { [0, 0, 0, 0] } else { CLOTH };
     let skin = |_: f32, _: f32| SKIN;
-    let (mut playback, rgba) = painted(&[("neck", "neck", [35.0, 20.0, 30.0, 70.0], 0, &skin), ("collar-front", "collar-front", [0.0, 60.0, 100.0, 60.0], 40, &collar)]);
+    // And a choker on her neck, above the collar.
+    let band = |_: f32, _: f32| [40, 40, 40, 255];
+    let (mut playback, rgba) = painted(&[
+        ("neck", "neck", [35.0, 20.0, 30.0, 70.0], 0, &skin),
+        ("collar-front", "collar-front", [0.0, 60.0, 100.0, 60.0], 40, &collar),
+        ("choker", "neckwear", [45.0, 30.0, 10.0, 10.0], 150, &band),
+    ]);
     let art = crate::split::crop(&playback.layers[1], 256, 256, &rgba).unwrap();
     let contact = crate::collar::contact(&playback.layers[1], &art, 50.0).expect("an opening");
     // Six rows down the opening, each where the collar stops and starts again; it closes below.
@@ -1862,6 +1868,7 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
     assert_eq!(clip[4], [39.0, 60.5]);
     assert_eq!(&clip[clip.len() - 2..], &[[49.5, 90.5], [51.5, 90.5]]);
     playback.collar_contacts = vec![(1, contact)];
+    playback.attachments = vec![(2, crate::attach::Held::Rigid(crate::attach::Hold { host: 0, anchor: [50.0, 35.0], coiffure: false }))];
     let mesh = Mesh::build(&playback).unwrap();
     let drawn = mesh.clip.clone().unwrap();
     assert_eq!((drawn.layer, drawn.vertices.len(), drawn.indices.len()), (0, 18, 48));
@@ -1888,8 +1895,16 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
         let opening = mesh.clip.clone().unwrap();
         let neck = mesh.ranges[opening.layer].clone().unwrap();
         assert_eq!(&at[neck.clone()], &mesh.rest[neck.clone()], "standing {standing}");
+        // The opening goes instead, its top carried well to her right by her head.
         let moved = opening.vertices.clone().map(|i| (at[i][0] - mesh.rest[i][0]).hypot(at[i][1] - mesh.rest[i][1])).fold(0.0f32, f32::max);
         assert!(moved > 0.5, "standing {standing}: {moved}");
+        let top = opening.vertices.start;
+        assert_eq!(mesh.rest[top], [35.0, 20.0]);
+        assert!(at[top][0] > 38.0, "standing {standing}: {:?}", at[top]);
+        // Her choker rides the opening, as drawn (`attachmentHosts`), not her neck's grid left as it rests.
+        let choker = mesh.ranges[2].clone().unwrap();
+        let shift = choker.map(|i| at[i][0] - mesh.rest[i][0]).fold(f32::INFINITY, f32::min);
+        assert!(shift > 2.0, "standing {standing}: {shift}");
         // Touched, her neck is where it is drawn, in the opening (`touchLayersFor`): there beside where its grid
         // rests, as her head has carried it to her right, and no longer at its left edge, where nothing is drawn.
         let atlas = Atlas { width: 256, height: 256, levels: vec![rgba.clone()] };
