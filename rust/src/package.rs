@@ -446,6 +446,10 @@ pub struct Playback {
     /// from (`Arm3DSide.bindSteps` reads the image); kept only if she has one.
     #[serde(skip)]
     pub(crate) atlas_as_read: Option<AtlasAsRead>,
+    /// How much each point of her top goes with her chest, as her rig skins it (`buildChestWeightField`): read at
+    /// load from the manifest's rig, for a chest not measured by vision.
+    #[serde(skip)]
+    pub(crate) chest_weights: Option<crate::chest::WeightField>,
     /// Her face's outline, which her head turns about (`headSilhouette`): read at load, from her face as the package
     /// draws it.
     #[serde(skip)]
@@ -1283,6 +1287,11 @@ impl Rig {
             premultiply(&mut pixels);
             AtlasAsRead { width: width as usize, height: height as usize, pixels: std::sync::Arc::new(pixels) }
         });
+        // Her top goes with her chest as her rig skins it to its chest bone, a chest not measured by vision
+        // (`chestProfileUsesGeometryWeights`, `buildChestWeightField`).
+        if playback.chest_profile.as_ref().is_some_and(|c| c.enabled && c.source != "ai-vision") {
+            playback.chest_weights = serde_json::from_slice(manifest).ok().and_then(|m: serde_json::Value| crate::chest::WeightField::read(&m));
+        }
         // Her face's outline is read from her face as it came, before the skin under her hair is filled
         // (`headSilhouetteFromFace` before `fillHiddenSkinSteps`, layerGpuBinding.ts).
         playback.face_outline = crate::turn::Silhouette::of(&playback, width as usize, height as usize, &rgba);

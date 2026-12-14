@@ -198,6 +198,8 @@ struct Part {
     collar: Option<Collar>,
     /// Her top rises with her breath and moves with her chest.
     topwear: bool,
+    /// Each vertex's share of her chest as her rig skins her top to it (`chestWeights`); without one, all of it.
+    chest_skin: Option<Vec<f32>>,
     /// Front hair stands off the face less toward its root (`RigHairPhysics.frontParallax`).
     parallax: Option<Vec<f32>>,
     gaze: Option<Gaze>,
@@ -293,6 +295,10 @@ impl Figure {
                 if let (Some(Collar::Front { contact, weights }), Some(neck)) = (&mut part.collar, playback.layers.iter().find(|l| l.role == "neck")) {
                     *contact = playback.collar_contacts.iter().any(|(i, _)| playback.layers.get(*i).is_some_and(|l| std::ptr::eq(l, layer)));
                     *weights = (!playback.neck_spans.is_empty()).then(|| crate::collar::neck_weights(rest, neck, &playback.neck_spans));
+                }
+                // Her top's share of her chest at each vertex, as her rig skins it (`samplePlaybackChestWeights`).
+                if part.topwear {
+                    part.chest_skin = playback.chest_weights.as_ref().map(|w| w.sample_all(rest, playback.pixel_canvas.width as f64));
                 }
                 if layer.role == "front-hair" && !layer.strands.is_empty() {
                     let (top, bottom) = (a.face.y0, a.face.y1);
@@ -399,6 +405,7 @@ fn part(layer: &Layer, eyes: bool) -> Part {
             _ => None,
         },
         topwear: role == "topwear",
+        chest_skin: None,
         parallax: None,
         gaze: None,
         highlight: matches!(kind, Kind::Iris(_)) && is_iris_highlight(layer),
@@ -779,6 +786,12 @@ impl Figure {
 }
 
 impl Figure {
+    /// Each vertex's share of her chest as her rig skins `layer` to it, if it is her top and she has the weights.
+    #[cfg(test)]
+    pub(crate) fn chest_skin(&self, layer: usize) -> Option<&[f32]> {
+        self.parts[layer].chest_skin.as_deref()
+    }
+
     /// Writes every vertex's position for `frame` into `out`, from `mesh.rest`; with `only`, just
     /// those layers', the rest left as drawn.
     pub fn deform(&self, playback: &Playback, mesh: &Mesh, frame: &FaceFrame, only: Option<&[usize]>, out: &mut Vec<[f32; 2]>) {
@@ -1153,11 +1166,13 @@ impl Figure {
                     };
                     p[1] -= body_breath * f;
                 }
-                // Her top rises toward her chest as she breathes, and moves with her chest (`breathe`).
+                // Her top rises toward her chest as she breathes, and moves with her chest (`breathe`), each vertex as
+                // far as her rig skins it to her chest.
                 let chest = frame.chest.as_ref().filter(|_| part.topwear);
+                let skin = |v: usize| part.chest_skin.as_ref().map_or(1.0, |w| w[v] as f64);
                 if let Some(chest) = chest {
-                    for (p, r) in points.iter_mut().zip(rest) {
-                        *p = chest.breathe(*p, *r, neck[0], f);
+                    for (v, (p, r)) in points.iter_mut().zip(rest).enumerate() {
+                        *p = chest.breathe(*p, *r, neck[0], f, skin(v));
                     }
                 }
                 // The torso's turn (`turnTorso`): clothes over the cylinder; a sleeve as one piece
@@ -1180,7 +1195,7 @@ impl Figure {
                     _ => None,
                 };
                 // Her top stands out further over her chest as it turns.
-                let swell = chest.and_then(|c| c.shape.as_ref().map(|s| (s, c.volume)));
+                let swell = |v: usize| chest.and_then(|c| c.shape.as_ref().map(|s| (s, c.volume, skin(v))));
                 // Standing, a directed turn is led by her chest: a point may be behind that yet, or
                 // past it (`figureTurn`); and her arm is a column of its own (`figureColumns`).
                 let rotation = crate::pitch::Rotation::of(frame.torso);
@@ -1192,7 +1207,7 @@ impl Figure {
                     let trunk = figure_turn.map_or(rotation, |t| rotation.behind(t.trunk_lag(r[1] as f64)));
                     p[0] += match (part.torso, torso.as_ref()) {
                         (Some(TorsoMode::Surface), Some((t, blend))) => {
-                            torso::offset_by([p[0] as f64, p[1] as f64], t, &trunk, *blend * body_weight as f64, swell, depth(t, r[1])) as f32
+                            torso::offset_by([p[0] as f64, p[1] as f64], t, &trunk, *blend * body_weight as f64, swell(v), depth(t, r[1])) as f32
                         }
                         // Standing, a sleeve lies on her body where it covers it (as far round as
                         // her body under it) and is her arm's column beyond.
