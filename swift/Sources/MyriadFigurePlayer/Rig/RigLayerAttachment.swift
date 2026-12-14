@@ -15,10 +15,12 @@ public struct RigLayerAttachment: Sendable {
         public var packageName: String? = nil
         /// The key of its own its piece follows (docs/format.md §5.14.5).
         public var ownKey: String? = nil
+        /// Where it is drawn among the layers (`z`; without one, its place).
+        public var z: Double? = nil
         public init(layer: RigPlaybackDocument.Layer, id: Int) {
             self.id = id; name = layer.name; role = layer.role; group = layer.group
             side = layer.side; fade = layer.fade; phys = layer.phys; x = layer.x; y = layer.y; w = layer.w; h = layer.h; cutFrom = layer.cutFrom
-            mount = layer.layerMount; packageName = layer.packageName; ownKey = layer.ownKey
+            mount = layer.layerMount; packageName = layer.packageName; ownKey = layer.ownKey; z = layer.z
         }
         public var valid: Bool { [x,y,w,h].allSatisfy(\.isFinite) && w > 0 && h > 0 }
     }
@@ -37,6 +39,9 @@ public struct RigLayerAttachment: Sendable {
     public let hostID: Int, hostName: String, x, y: Double
     public private(set) var binding: RigSecondaryDeformation.Binding
     public let meshSamples: [RigAttachmentMesh.Sample]?
+    /// A head ornament on the back hair drawn over the front hair is pinned on the side of the head, and goes across as the
+    /// coiffure's surface does as the head turns (layerAttachment.ts `coiffure`, carryWithCoiffure).
+    public var coiffure = false
 
     public static func image(_ source: Source, _ read: ReadPixels?) -> RigContactRaster? { guard let image = read?(source), image.valid else { return nil }; return image }
     static func footprint(_ source: Source, _ image: RigContactRaster?) -> [Footprint] {
@@ -119,7 +124,32 @@ public struct RigLayerAttachment: Sendable {
         var samplesOnMesh: [RigAttachmentMesh.Sample]?
         if let mesh = host.mesh, !host.binding.input.shaderGlobalTransform || mesh.transform != nil,
            let origin = mesh.bind(x: center.x,y: center.y) { samplesOnMesh = [origin,try mesh.offset(origin,dx: 1,dy: 0)] }
-        return .init(hostID: host.source.id,hostName: host.source.name,x: center.x,y: center.y,binding: binding,meshSamples: samplesOnMesh)
+        let coiffure = source.role == "headwear" && host.source.role == "back-hair" && overFrontHair(source,samples: samples,hosts: hosts,readPixels: readPixels)
+        return .init(hostID: host.source.id,hostName: host.source.name,x: center.x,y: center.y,binding: binding,meshSamples: samplesOnMesh,coiffure: coiffure)
+    }
+    /// COIFFURE_OVER (layerAttachment.ts:417): the least share of a head ornament lying on the front hair for it to be pinned
+    /// on the head's side.
+    static let coiffureOver = 0.05
+    /// overFrontHair (layerAttachment.ts:424): whether a front hair drawn under it holds at least COIFFURE_OVER of it.
+    private static func overFrontHair(_ source: Source, samples: [Footprint], hosts: [Host], readPixels: ReadPixels?) -> Bool {
+        guard readPixels != nil, !samples.isEmpty, let own = hosts.firstIndex(where: { $0.source.id == source.id }) else { return false }
+        func drawn(_ index: Int) -> Double { hosts[index].source.z ?? Double(index) }
+        return hosts.indices.contains { index in
+            guard hosts[index].source.role == "front-hair", drawn(index) < drawn(own), let pixels = image(hosts[index].source,readPixels) else { return false }
+            return coverage(samples,source: hosts[index].source,image: pixels) >= coiffureOver
+        }
+    }
+    /// carryWithCoiffure (layerAttachment.ts:452): a computed turn for an ornament pinned on the side of the head. Its host is
+    /// the back hair, which below the skull's widest row is the back of the ball and stays behind the outline as the head
+    /// turns, so the ornament would be left where it was while the head turned under it. It goes across as the coiffure's
+    /// surface does instead; the back hair still carries it otherwise. Both on the full crown, so their nods match and only
+    /// the turn across differs. Into its transform `m`, in Float as the source's buffer has it.
+    func carryWithCoiffure(_ turn: RigHeadTurn.State?, _ m: inout [Float]) {
+        guard coiffure, let turn, turn.active, turn.sine != 0 else { return }
+        let front = RigHeadTurn.offset(turn,point: SIMD2(x,y),surface: .frontHair,lift: 0,crown: 1)
+        let rear = RigHeadTurn.offset(turn,point: SIMD2(x,y),surface: .backHair,lift: 0,crown: 1)
+        m[6] = Float(Double(m[6]) + (front.x - rear.x))
+        m[7] = Float(Double(m[7]) + (front.y - rear.y))
     }
     /// layerGpuAssembly.ts bindLayerAttachments (aa341cc52): its host's body key, bound per vertex of the
     /// host, is taken again at the anchor and a pixel across (the samples' vertices 0, 1), as chest weights are.

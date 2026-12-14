@@ -5,11 +5,13 @@ public struct RigEarwearPhysics: Codable, Sendable {
     public let length, faceHeight, side: Double
     /// partPhysics.ts PendulumTuning (318ecb73b): an earring's default, or what a part's inventory says it is made of.
     public let tuning: RigPartPhysics.PendulumTuning
+    /// Where it hangs from when that is not its attachment: the bottom of a head ornament's pinned piece (ornamentHangStart).
+    public let from: SIMD2<Double>?
     public private(set) var time: Double? = nil
     public private(set) var x = 0.0, y = 0.0, z = 0.0, vx = 0.0, vy = 0.0, vz = 0.0
     public private(set) var hasVelocity = false, roll = 0.0, rollVelocity = 0.0, pitch = 0.0, pitchVelocity = 0.0
-    public init(length: Double, faceHeight: Double, side: Double, tuning: RigPartPhysics.PendulumTuning = RigPartPhysics.pendulumDefault) {
-        self.length = length; self.faceHeight = faceHeight; self.side = side; self.tuning = tuning
+    public init(length: Double, faceHeight: Double, side: Double, tuning: RigPartPhysics.PendulumTuning = RigPartPhysics.pendulumDefault, from: SIMD2<Double>? = nil) {
+        self.length = length; self.faceHeight = faceHeight; self.side = side; self.tuning = tuning; self.from = from
     }
     public static func bind(source: RigPlaybackDocument.Layer, attachmentY: Double?, image: RigContactRaster?, faceHeight: Double) -> Self? {
         bind(role: source.role,phys: source.phys,fade: source.fade,side: source.side,y: source.y,w: source.w,h: source.h,attachmentY: attachmentY,image: image,faceHeight: faceHeight)
@@ -20,17 +22,52 @@ public struct RigEarwearPhysics: Codable, Sendable {
     static func bindHanging(_ source: RigLayerAttachment.Source, attachment: SIMD2<Double>, parts: RigPlaybackDocument.PartProfile?, face: RigFacialAnchor, image: RigContactRaster?) -> Self? {
         let faceHeight = face.y1 - face.y0
         if let part = RigPartPhysics.movingPart(parts,layer: source.name), part.separate || source.cutFrom != nil {
+            // A head ornament is pinned in the hair: only what hangs from it swings.
+            if source.role == "headwear" && source.cutFrom == nil {
+                guard let from = ornamentHangStart(x: source.x,y: source.y,w: source.w,h: source.h,image: image) else { return nil }
+                return bindPart(y: source.y,h: source.h,attachment: attachment,part: part,faceHeight: faceHeight,centerX: face.cx,from: from)
+            }
             return bindPart(y: source.y,h: source.h,attachment: attachment,part: part,faceHeight: faceHeight,centerX: face.cx)
         }
         return source.role == "earwear" ? bind(role: source.role,phys: source.phys,fade: source.fade,side: source.side,y: source.y,w: source.w,h: source.h,attachmentY: attachment.y,image: image,faceHeight: faceHeight) : nil
     }
     /// bindPartPhysics (`:157`): a part the inventory says hangs and swings, whatever its layer: its pendulum runs from
     /// its anchor to the bottom of its drawing, tuned by what it is made of.
-    static func bindPart(y: Double, h: Double, attachment: SIMD2<Double>, part: RigPlaybackDocument.Part, faceHeight: Double, centerX: Double) -> Self? {
+    /// `from`: where a head ornament's pinned piece ends, which it hangs from instead (to the bottom of its drawing).
+    static func bindPart(y: Double, h: Double, attachment: SIMD2<Double>, part: RigPlaybackDocument.Part, faceHeight: Double, centerX: Double, from: SIMD2<Double>? = nil) -> Self? {
         guard faceHeight > 0 else { return nil }
-        let length = max(y + h,part.box[3]) - attachment.y
+        let pivot = from ?? attachment
+        let length = max(y + h,from != nil ? 0 : part.box[3]) - pivot.y
         guard length > faceHeight * 0.05 else { return nil }
-        return .init(length: length,faceHeight: faceHeight,side: attachment.x < centerX ? -1 : 1,tuning: RigPartPhysics.pendulumTuning(part))
+        return .init(length: length,faceHeight: faceHeight,side: attachment.x < centerX ? -1 : 1,tuning: RigPartPhysics.pendulumTuning(part),from: from)
+    }
+    /// HANG_COVER, HANG_MIN, HANG_BLEND (earwearPhysics.ts:35): rows of a head ornament filled less than HANG_COVER of its
+    /// fullest row hang from it; less than HANG_MIN of it hanging is nothing that swings; the swing takes over below the
+    /// pinned piece over HANG_BLEND of what hangs.
+    static let hangCover = 0.45, hangMin = 0.15, hangBlend = 0.08
+    /// ornamentHangStart (earwearPhysics.ts:48): where a head ornament drawn whole in its layer starts to hang: below the
+    /// last row it fills at least HANG_COVER as much as its fullest row, under the middle of what hangs there. Above is
+    /// the piece pinned in the hair, which goes with the head and never swings. Nil when too little hangs below it.
+    static func ornamentHangStart(x sourceX: Double, y sourceY: Double, w sourceW: Double, h sourceH: Double, image art: RigContactRaster?) -> SIMD2<Double>? {
+        guard let art, art.width > 0, art.height > 0, art.pixels.count == art.width * art.height * 4 else { return nil }
+        var cover = [Float](repeating: 0,count: art.height), fullest: Float = 0, bottom = -1
+        for y in 0..<art.height {
+            for x in 0..<art.width where art.pixels[(y * art.width + x) * 4 + 3] >= 32 { cover[y] += 1 }
+            fullest = max(fullest,cover[y])
+            if cover[y] > 0 { bottom = y }
+        }
+        guard fullest > 0 else { return nil }
+        var pinned = -1
+        for y in 0...bottom where Double(cover[y]) >= Double(fullest) * hangCover { pinned = y }
+        guard pinned >= 0, Double(bottom - pinned) >= Double(bottom + 1) * hangMin else { return nil }
+        // Across, the middle of the top of what hangs (Math.round: halves up).
+        let band = min(bottom,pinned + max(2,Int(floor(Double(bottom - pinned) * 0.1 + 0.5))))
+        var sum = 0.0, count = 0
+        if pinned + 1 <= band {
+            for y in (pinned + 1)...band { for x in 0..<art.width where art.pixels[(y * art.width + x) * 4 + 3] >= 32 { sum += Double(x) + 0.5; count += 1 } }
+        }
+        guard count > 0 else { return nil }
+        return SIMD2(sourceX + (sum / Double(count) / Double(art.width)) * sourceW,sourceY + (Double(pinned + 1) / Double(art.height)) * sourceH)
     }
     public static func bind(role: String, phys: String?, fade: String?, side: String?, y sourceY: Double, w sourceW: Double, h sourceH: Double, attachmentY: Double?, image: RigContactRaster?, faceHeight: Double) -> Self? {
         guard role == "earwear", let attachmentY, let image, image.valid,
@@ -50,7 +87,13 @@ public struct RigEarwearPhysics: Codable, Sendable {
     /// bindHangBend (earwearPhysics.ts:43, 188649d47): a piece cut out of the layer it shared bends from its cut
     /// instead of swinging stiff; its top stays on its host and its swing takes over below, over 60% of its length
     /// (a stiff gem or metal charm, stiffness ≥ 0.5, only over its link, 25%). Each vertex's share of the swing, Float32.
-    static func hangBend(_ source: RigLayerAttachment.Source, rest: [SIMD2<Float>], attachmentY: Double, parts: RigPlaybackDocument.PartProfile?) -> [Float]? {
+    /// A head ornament (one hanging `from` its pinned piece): the pinned piece stays on its host, and what hangs below
+    /// swings, taking over over HANG_BLEND of what hangs.
+    static func hangBend(_ source: RigLayerAttachment.Source, rest: [SIMD2<Float>], attachmentY: Double, parts: RigPlaybackDocument.PartProfile?, from: SIMD2<Double>? = nil) -> [Float]? {
+        if let from {
+            let blend = hangBlend * max(1,source.y + source.h - from.y)
+            return rest.map { p in let t = max(0,min(1,(Double(p.y) - from.y) / blend)); return Float(t * t * (3 - 2 * t)) }
+        }
         guard source.cutFrom != nil, let part = RigPartPhysics.movingPart(parts,layer: source.name) else { return nil }
         let reach = (part.stiffness >= 0.5 ? 0.25 : 0.6) * max(1,source.y + source.h - attachmentY)
         return rest.map { p in let t = max(0,min(1,(Double(p.y) - attachmentY) / reach)); return Float(t * t * (3 - 2 * t)) }
@@ -77,7 +120,8 @@ public struct RigEarwearPhysics: Codable, Sendable {
     /// have taken off. The pendulum swings about the keyed pose: it hangs from the host's carry without
     /// that rotation, gives it back, and leaves foreshortening to the key.
     /// `ahead`: how far toward the viewer a standing figure's lean has carried the head besides, pixels (headAhead).
-    public mutating func apply(anchor: SIMD2<Double>, matrix m: inout [Float], time now: Double, yaw: Double, nod: Double, enabled: Bool, keyRoll: Double? = nil, ahead: Double = 0) {
+    public mutating func apply(anchor given: SIMD2<Double>, matrix m: inout [Float], time now: Double, yaw: Double, nod: Double, enabled: Bool, keyRoll: Double? = nil, ahead: Double = 0) {
+        let anchor = from ?? given
         let x = Double(m[0]) * anchor.x + Double(m[3]) * anchor.y + Double(m[6])
         let y = Double(m[1]) * anchor.x + Double(m[4]) * anchor.y + Double(m[7])
         let z = faceHeight * (side * yaw * 0.12 + nod * 0.08) + ahead, dt = time.map { now - $0 } ?? 0
