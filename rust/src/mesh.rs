@@ -16,7 +16,7 @@ const MAX_LAYER_VERTICES: usize = 65_536;
 const HEAD_TURN_CELL: f64 = 0.03;
 /// `figureTorsoFaceWidth`, `figureTorsoRoles`: standing, her top and collars are cut by her face's
 /// width against this one, not the canvas's.
-const FIGURE_TORSO_FACE_WIDTH: f64 = 310.0;
+pub(crate) const FIGURE_TORSO_FACE_WIDTH: f64 = 310.0;
 const FIGURE_TORSO_ROLES: [&str; 3] = ["topwear", "collar-front", "collar-back"];
 const MAX_VERTICES: usize = 1_000_000;
 
@@ -44,12 +44,28 @@ pub struct Mesh {
     pub ranges: Vec<Option<Range<usize>>>,
     /// Each layer's grid, `[columns, rows]` of cells (`[0, 0]` when not drawn): its vertices are
     /// `rows + 1` rows of `columns + 1`, top row first.
-    /// A bare arm lying on her top is cut into the top's triangles instead (`[0, 0]`).
+    /// A bare arm lying on her top is cut into the top's triangles instead (`[0, 0]`), and a garment along its
+    /// drawing (`[0, 0]`; its even cells are its `hosts`).
     pub grids: Vec<[usize; 2]>,
     /// Each layer's triangles in `indices`.
     pub spans: Vec<Range<u32>>,
+    /// The triangles what rides a layer finds its place on, where they are not the ones drawn (`hostIndices`): a
+    /// garment meshed along its drawing (`garment_mesh`) keeps its even cells for that.
+    pub host_indices: Vec<u32>,
+    /// Each such layer's even cells: none for a layer ridden on the triangles it is drawn with.
+    pub hosts: Vec<Option<Host>>,
     /// Her neck drawn through her front collar's opening instead of its own grid, if she has one.
     pub clip: Option<Clip>,
+}
+
+/// A garment's even cells, kept beside the mesh along its drawing: their vertices come after the drawn ones in the
+/// layer's range, are moved with them and are not drawn, for what rides the layer (a sleeve, an accessory, the edge a
+/// bust is cut at) to find its place on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Host {
+    pub vertices: Range<usize>,
+    /// In `Mesh::host_indices`.
+    pub triangles: Range<u32>,
 }
 
 /// The opening of her front collar her neck is drawn through (`RigCollarMotion.Clip`): rows of a
@@ -85,6 +101,27 @@ impl Mesh {
         }
     }
 
+    /// The triangles of `layer` that what rides it finds its place on (`hostIndices ?? indices`), global vertices in
+    /// threes: a garment's even cells, any other layer's triangles as drawn (`drawn_span`: her neck's opening).
+    pub fn ridden(&self, layer: usize) -> &[u32] {
+        match self.hosts.get(layer) {
+            Some(Some(host)) => &self.host_indices[host.triangles.start as usize..host.triangles.end as usize],
+            _ if layer < self.spans.len() => {
+                let span = self.drawn_span(layer);
+                &self.indices[span.start as usize..span.end as usize]
+            }
+            _ => &[],
+        }
+    }
+
+    /// The vertices of `layer` those triangles are of: a garment's even cells', any other layer's own.
+    pub fn ridden_vertices(&self, layer: usize) -> Option<Range<usize>> {
+        match self.hosts.get(layer) {
+            Some(Some(host)) => Some(host.vertices.clone()),
+            _ => self.ranges.get(layer)?.clone(),
+        }
+    }
+
     pub fn build(playback: &Playback) -> Result<Mesh, RigError> {
         let scale = (playback.pixel_canvas.width as f64 / 768.0).max(0.6);
         let face = &playback.anchors.face;
@@ -105,7 +142,7 @@ impl Mesh {
             }
             (xs, ys)
         });
-        let mut mesh = Mesh { rest: Vec::new(), vertices: Vec::new(), indices: Vec::new(), mask_indices: Vec::new(), ranges: Vec::new(), grids: Vec::new(), spans: Vec::new(), clip: None };
+        let mut mesh = Mesh { rest: Vec::new(), vertices: Vec::new(), indices: Vec::new(), mask_indices: Vec::new(), ranges: Vec::new(), grids: Vec::new(), spans: Vec::new(), host_indices: Vec::new(), hosts: Vec::new(), clip: None };
         // Each layer's cuts across and down, in canvas pixels.
         let grid = |index: usize| -> Result<(Vec<f32>, Vec<f32>), RigError> {
             let layer = &playback.layers[index];
@@ -212,12 +249,37 @@ impl Mesh {
                 }
             }
         }
+        // Which of her garments are meshed along their drawings (`garmentBinding`, `garmentPixelsOf`): each as the web
+        // comes to bind it (her layers in order, her top brought forward to the first arm lying on it), while her
+        // garments so far leave room for one more, and with its even cells it stays within a layer's vertices.
+        let mut order: Vec<usize> = (0..playback.layers.len()).collect();
+        if let Some(shoulders) = playback.shoulders.as_ref().filter(|s| playback.layers[s.torso].drawable())
+            && let Some(arm) = shoulders.arms.iter().map(|(arm, _)| *arm).filter(|&arm| playback.layers[arm].drawable() && playback.layers[arm].phys.as_deref() != Some("hair")).min()
+            && arm < shoulders.torso
+        {
+            order.remove(shoulders.torso);
+            order.insert(arm + 1, shoulders.torso);
+        }
+        let mut garments: Vec<Option<&crate::garment_mesh::GarmentMesh>> = vec![None; playback.layers.len()];
+        let mut along = 0;
+        for index in order {
+            let Some((_, garment)) = playback.garments.iter().find(|(i, _)| *i == index && playback.layers[index].drawable()) else { continue };
+            if along + crate::garment_mesh::MAX_VERTICES > crate::garment_mesh::VERTEX_BUDGET {
+                continue;
+            }
+            let (xs, ys) = grid(index)?;
+            if garment.rest.len() + xs.len() * ys.len() <= crate::garment_mesh::LAYER_VERTICES {
+                garments[index] = Some(garment);
+                along += garment.rest.len();
+            }
+        }
         for (index, layer) in playback.layers.iter().enumerate() {
             let start = mesh.indices.len() as u32;
             if !layer.drawable() {
                 mesh.ranges.push(None);
                 mesh.grids.push([0, 0]);
                 mesh.spans.push(start..start);
+                mesh.hosts.push(None);
                 continue;
             }
             if let Some((points, triangles)) = surfaces[index].take() {
@@ -234,12 +296,14 @@ impl Mesh {
                 mesh.ranges.push(Some(base..mesh.rest.len()));
                 mesh.grids.push([0, 0]);
                 mesh.spans.push(start..mesh.indices.len() as u32);
+                mesh.hosts.push(None);
                 continue;
             }
             let (xs, ys) = grid(index)?;
             let contact = playback.collar_contacts.iter().find(|(i, _)| *i == index).map(|(_, c)| c);
             let (cols, rows) = (xs.len() - 1, ys.len() - 1);
-            if mesh.rest.len() + xs.len() * ys.len() > MAX_VERTICES {
+            let garment = garments[index];
+            if mesh.rest.len() + garment.map_or(0, |g| g.rest.len()) + xs.len() * ys.len() > MAX_VERTICES {
                 return Err(RigError("rig mesh over its limits"));
             }
             // An axis cut along her collar or her face's profile is uneven, so its drawing is read
@@ -248,6 +312,17 @@ impl Mesh {
             let profiled = profile.as_ref().filter(|_| layer.role == "face");
             let by_x = contact.is_some_and(|c| !c.grid_x.is_empty()) || profiled.is_some_and(|p| !p.0.is_empty());
             let by_y = contact.is_some_and(|c| !c.grid_y.is_empty()) || profiled.is_some_and(|p| !p.1.is_empty());
+            let first = mesh.rest.len();
+            // A garment's vertices along its drawing, and their triangles, are what is drawn of it; its even cells
+            // follow (`garmentBinding`).
+            if let Some(garment) = garment {
+                for (p, local) in garment.rest.iter().zip(&garment.local) {
+                    let [u, v] = [layer.atlas.x as f64 + local[0] as f64 * layer.atlas.w as f64, layer.atlas.y as f64 + local[1] as f64 * layer.atlas.h as f64];
+                    mesh.rest.push(*p);
+                    mesh.vertices.push(Vertex { uv: [u as f32, v as f32], layer: index as u32 });
+                }
+                mesh.indices.extend(garment.indices.iter().map(|&i| first as u32 + i as u32));
+            }
             let base = mesh.rest.len();
             for (row, &y) in ys.iter().enumerate() {
                 for (col, &x) in xs.iter().enumerate() {
@@ -260,14 +335,19 @@ impl Mesh {
                     });
                 }
             }
-            mesh.ranges.push(Some(base..mesh.rest.len()));
-            mesh.grids.push([cols, rows]);
+            mesh.ranges.push(Some(first..mesh.rest.len()));
+            mesh.grids.push(if garment.is_some() { [0, 0] } else { [cols, rows] });
             let white = matches!(layer.eye(), Eye::White(_));
+            let ridden = mesh.host_indices.len() as u32;
             for row in 0..rows {
                 for col in 0..cols {
                     let a = (base + row * (cols + 1) + col) as u32;
                     let (b, c) = (a + 1, a + cols as u32 + 1);
                     let quad = [a, b, c, b, c + 1, c];
+                    if garment.is_some() {
+                        mesh.host_indices.extend_from_slice(&quad);
+                        continue;
+                    }
                     mesh.indices.extend_from_slice(&quad);
                     if white {
                         mesh.mask_indices.extend_from_slice(&quad);
@@ -275,6 +355,7 @@ impl Mesh {
                 }
             }
             mesh.spans.push(start..mesh.indices.len() as u32);
+            mesh.hosts.push(garment.map(|_| Host { vertices: base..mesh.rest.len(), triangles: ridden..mesh.host_indices.len() as u32 }));
         }
         // Through a front collar with a contact, the first, her neck shows only in its opening.
         let neck = playback.layers.iter().position(|l| l.role == "neck").filter(|&n| mesh.ranges[n].is_some());

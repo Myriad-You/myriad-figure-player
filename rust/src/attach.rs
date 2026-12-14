@@ -470,9 +470,9 @@ impl At {
     /// `anchor` on `host`: on the first of its drawn triangles holding it at rest (`bindAttachmentMesh`, the same
     /// tolerance), else alone.
     pub(crate) fn bind(playback: &Playback, mesh: &Mesh, host: usize, anchor: [f64; 2]) -> At {
-        // On her neck drawn through her collar's opening, the opening (`attachmentHosts`).
-        let span = mesh.drawn_span(host);
-        let triangles = &mesh.indices[span.start as usize..span.end as usize];
+        // On her neck drawn through her collar's opening, the opening (`attachmentHosts`); on a garment along its
+        // drawing, its even cells (`hostIndices`).
+        let triangles = mesh.ridden(host);
         // A pixel across on the anchor's own triangle (`RigAttachmentMesh.offset`): located on
         // its own, it can fall in the next cell over, and the carry takes the turn of a seam.
         if let Some(origin) = contact::bind(&mesh.rest, triangles, anchor)

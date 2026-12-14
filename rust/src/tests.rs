@@ -4379,3 +4379,118 @@ fn a_layers_place_and_region_are_read_in_doubles_as_the_web_reads_them() {
     let rig = Rig::read(&std::fs::read(format!("{dir}manifest.json")).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
     assert_eq!(rig.playback.atlas_read_height, Some(512));
 }
+
+/// `layer` of `playback` meshed along its drawing: `vertices` of them (four at least, the first at its corners), in two
+/// triangles over its rectangle.
+fn along_its_drawing(playback: &mut Playback, layer: usize, vertices: usize) {
+    let l = &playback.layers[layer];
+    let mut local = vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+    local.resize(vertices, [0.5, 0.5]);
+    let rest = local.iter().map(|[u, v]| [l.x + u * l.w, l.y + v * l.h]).collect();
+    let mesh = crate::garment_mesh::GarmentMesh { rest, local, indices: vec![0, 1, 2, 1, 3, 2], stroke: 0.0, uncovered: 0, drawn: 1 };
+    playback.garments.push((layer, mesh));
+}
+
+#[test]
+fn her_arm_on_her_shoulder_goes_by_the_even_cells_of_a_top_meshed_along_its_drawing() {
+    // (`hostIndices`.) Her top and her bare arm as above, her top meshed along its drawing.
+    let shoulder = |x: f32, _: f32| if x < 80.0 { SKIN } else { CLOTH };
+    let arm = |_: f32, _: f32| [228, 190, 170, 255];
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &shoulder), ("handwear-R", "handwear", [70.0, 80.0, 30.0, 100.0], 100, &arm)]);
+    playback.shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
+    along_its_drawing(&mut playback, 0, 4);
+    let mesh = Mesh::build(&playback).unwrap();
+    let host = mesh.hosts[0].clone().expect("her top along its drawing");
+    let (top, range) = (mesh.ranges[0].clone().unwrap(), mesh.ranges[1].clone().unwrap());
+    assert_eq!((top.start + 4, top.end), (host.vertices.start, host.vertices.end));
+    let contacts = crate::contact::Contact::bind_all(&playback, &mesh);
+    assert_eq!(contacts.len(), 1);
+    // Her top's even cells carried 6 to the right, its vertices along its drawing left where they are: her arm goes
+    // with the cells.
+    let mut positions = mesh.rest.clone();
+    for p in &mut positions[host.vertices.clone()] {
+        p[0] += 6.0;
+    }
+    contacts[0].apply(&mesh, &mut positions);
+    let touching = range.clone().min_by(|&a, &b| (mesh.rest[a][0] - 71.0).hypot(mesh.rest[a][1] - 82.0).total_cmp(&(mesh.rest[b][0] - 71.0).hypot(mesh.rest[b][1] - 82.0))).unwrap();
+    let moved = positions[touching][0] - mesh.rest[touching][0];
+    assert!((moved - 6.0).abs() < 0.01, "{moved}");
+}
+
+#[test]
+fn her_sleeve_cut_off_with_her_top_is_cut_where_the_even_cells_of_a_top_meshed_along_its_drawing_are() {
+    let cloth = |_: f32, _: f32| CLOTH;
+    let sleeve = |_: f32, _: f32| [200, 200, 220, 255];
+    let (mut playback, rgba) = painted(&[("topwear", "topwear", [0.0, 100.0, 100.0, 100.0], 0, &cloth), ("handwear-R", "handwear", [70.0, 120.0, 30.0, 80.0], 100, &sleeve)]);
+    playback.shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
+    playback.crops = crate::package::crops(&playback, &Pixels::new(256, 256, rgba.clone()));
+    along_its_drawing(&mut playback, 0, 4);
+    let mesh = Mesh::build(&playback).unwrap();
+    let host = mesh.hosts[0].clone().expect("her top along its drawing");
+    let crops = crate::contact::Crop::bind_all(&playback, &mesh, false);
+    assert_eq!(crops.len(), 1);
+    // Her top's even cells' bottom row carried down 5; its two corners along its drawing, on that row too, left.
+    let mut positions = mesh.rest.clone();
+    for i in host.vertices.clone() {
+        if mesh.rest[i][1] > 199.5 {
+            positions[i][1] += 5.0;
+        }
+    }
+    crops[0].apply(&mesh, &mut positions);
+    let cut: Vec<f32> = mesh.ranges[1].clone().unwrap().filter(|&i| mesh.rest[i][1] > 199.5).map(|i| positions[i][1] - mesh.rest[i][1]).collect();
+    assert!(cut.len() >= 2 && cut.iter().all(|moved| (moved - 5.0).abs() < 1e-3), "{cut:?}");
+}
+
+#[test]
+fn a_piece_cut_out_of_a_top_meshed_along_its_drawing_hangs_from_its_even_cells() {
+    let top = layer("topwear", "topwear", None, None, [100.0, 230.0, 100.0, 60.0]);
+    let gem = layer("part:0:gem", "objects", None, None, [140.0, 245.0, 20.0, 40.0]);
+    let mut playback = Playback::read(&manifest(vec![top, gem])).unwrap();
+    playback.layers[1].cut = Some(Cut { from: "topwear".into(), anchor: [150.0, 248.0] });
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "gem", "layer": "topwear", "separate": false, "box": [140, 245, 160, 285],
+                                                 "anchor": [150, 248], "motion": "dangle", "bone": "neck", "stiffness": 0.6, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    along_its_drawing(&mut playback, 0, 4);
+    let mesh = Mesh::build(&playback).unwrap();
+    let host = mesh.hosts[0].clone().expect("her top along its drawing");
+    let mut pieces = earwear::Pieces::new(&playback, &mesh);
+    let [cols, _] = mesh.grids[1];
+    let cut = mesh.ranges[1].clone().unwrap().start + cols / 2;
+    let d = Driver::default();
+    let mut positions = mesh.rest.clone();
+    for frame in 0..30 {
+        // Her top's even cells 30 px across, its vertices along its drawing left where they are.
+        positions.clone_from(&mesh.rest);
+        positions[host.vertices.clone()].iter_mut().for_each(|p| p[0] += 30.0);
+        pieces.apply(&mut positions, &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, None, true);
+        assert!((positions[cut][0] - (mesh.rest[cut][0] + 30.0)).abs() < 1e-3, "its cut stays on her top's cells: {}", positions[cut][0] - mesh.rest[cut][0]);
+    }
+}
+
+#[test]
+fn her_top_takes_its_room_along_its_drawing_before_the_garments_after_the_arm_lying_on_it() {
+    // The web binds her top as it comes to the first arm lying on it, before the layers between them
+    // (`garmentPixelsOf`): of eleven garments each 5 999 vertices along its drawing, ten have room, and her top, last
+    // of her layers, is one of them; the last skirt keeps its even cells.
+    let shoulder = |x: f32, _: f32| if x < 80.0 { SKIN } else { CLOTH };
+    let arm = |_: f32, _: f32| [228, 190, 170, 255];
+    let cloth = |_: f32, _: f32| CLOTH;
+    let names: Vec<String> = (0..10).map(|i| format!("skirt-{i}")).collect();
+    let her_arm: Painted = ("handwear-R", "handwear", [70.0, 80.0, 30.0, 100.0], 100, &arm);
+    let mut layers = vec![her_arm];
+    for name in &names {
+        layers.push((name.as_str(), "bottomwear", [0.0, 150.0, 40.0, 40.0], 140, &cloth));
+    }
+    layers.push(("topwear", "topwear", [0.0, 70.0, 100.0, 130.0], 0, &shoulder));
+    let (mut playback, rgba) = painted(&layers);
+    playback.shoulders = crate::shoulder::find(&playback, &Pixels::new(256, 256, rgba.clone()));
+    assert_eq!(playback.shoulders.as_ref().map(|s| (s.torso, s.arms.iter().map(|(arm, _)| *arm).collect::<Vec<_>>())), Some((11, vec![0])));
+    for layer in 1..=11 {
+        along_its_drawing(&mut playback, layer, 5999);
+    }
+    let mesh = Mesh::build(&playback).unwrap();
+    let along: Vec<bool> = mesh.hosts.iter().map(Option::is_some).collect();
+    assert_eq!(along, [vec![false], vec![true; 9], vec![false, true]].concat());
+}

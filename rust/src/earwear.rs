@@ -449,7 +449,8 @@ impl Pieces {
             let Some(cut) = &layer.cut else { continue };
             let Some(host) = playback.layers.iter().position(|l| l.name == cut.from) else { continue };
             let (Some(range), Some(Some(_))) = (mesh.ranges[index].clone(), mesh.ranges.get(host)) else { continue };
-            // Cut out of her neck drawn through her collar's opening, it hangs from the opening (`attachmentHosts`).
+            // Cut out of her neck drawn through her collar's opening, it hangs from the opening (`attachmentHosts`);
+            // out of a garment along its drawing, from its even cells (`hostIndices`).
             let at = crate::attach::At::bind(playback, mesh, host, [cut.anchor[0] as f64, cut.anchor[1] as f64]);
             let Some(part) = crate::split::cut_index(&layer.name).and_then(|i| parts.get(i)) else { continue };
             // Its pendulum runs from its cut to the bottom of its drawing (`bindPartPhysics`).

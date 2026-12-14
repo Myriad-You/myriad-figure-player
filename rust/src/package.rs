@@ -471,6 +471,13 @@ pub struct Playback {
     /// (`crate::glint`); read at load.
     #[serde(skip)]
     pub glints: Vec<(usize, Vec<crate::glint::Spot>)>,
+    /// Her garments meshed along their drawings, by layer (`crate::garment_mesh`); read at load, from their pixels.
+    #[serde(skip)]
+    pub garments: Vec<(usize, crate::garment_mesh::GarmentMesh)>,
+    /// Her face's left and right edges (`anchors.face.x0`, `x1`) and her canvas's width as the package gives them (in
+    /// doubles), before they were kept in `anchors` and `pixel_canvas`.
+    #[serde(skip)]
+    pub(crate) exact_widths: [f64; 3],
 }
 
 fn lenient_keys<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<HashMap<String, TurnKey>>, D::Error> {
@@ -970,6 +977,20 @@ impl Lattice {
 }
 
 impl Playback {
+    /// Her face's width (`anchors.face.x1 - x0`) as the web reads it (in doubles), unless her face's anchors have been
+    /// moved since they were read.
+    pub(crate) fn face_width(&self) -> f64 {
+        let [x0, x1, _] = self.exact_widths;
+        let face = &self.anchors.face;
+        if x0 as f32 == face.x0 && x1 as f32 == face.x1 { x1 - x0 } else { face.x1 as f64 - face.x0 as f64 }
+    }
+
+    /// Her canvas's width as the web reads it (in doubles), unless it has been resized since it was read.
+    pub(crate) fn canvas_width(&self) -> f64 {
+        let [_, _, width] = self.exact_widths;
+        if width as f32 == self.pixel_canvas.width { width } else { self.pixel_canvas.width as f64 }
+    }
+
     /// The playback in `manifest`, checked the way the Mac's preview checks it.
     pub fn read(manifest: &[u8]) -> Result<Playback, RigError> {
         #[derive(Deserialize)]
@@ -1010,8 +1031,24 @@ impl Playback {
             playback: SizesPlayback,
         }
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct SizesPlayback {
             layers: Vec<Size64>,
+            pixel_canvas: Canvas64,
+            anchors: Anchors64,
+        }
+        #[derive(Deserialize)]
+        struct Canvas64 {
+            width: f64,
+        }
+        #[derive(Deserialize)]
+        struct Anchors64 {
+            face: Face64,
+        }
+        #[derive(Deserialize)]
+        struct Face64 {
+            x0: f64,
+            x1: f64,
         }
         #[derive(Deserialize)]
         struct Size64 {
@@ -1042,6 +1079,7 @@ impl Playback {
         // Then her pieces as the player plays them (§5.14.5).
         crate::pieces::play(&mut playback);
         if let Ok(sizes) = serde_json::from_slice::<Sizes>(manifest) {
+            playback.exact_widths = [sizes.playback.anchors.face.x0, sizes.playback.anchors.face.x1, sizes.playback.pixel_canvas.width];
             for (layer, size) in playback.layers.iter_mut().zip(sizes.playback.layers) {
                 layer.exact = [size.x, size.y, size.w, size.h];
                 layer.exact_atlas = [size.atlas.x, size.atlas.y, size.atlas.w, size.atlas.h];
@@ -1357,6 +1395,7 @@ impl Rig {
         playback.attachments = crate::attach::bind_all(&playback, &pixels, &halves);
         crate::attach::cut_anchors(&mut playback, &pixels, &halves);
         playback.glints = glint_spots(&playback, &pixels, &drawn, atlas_width);
+        playback.garments = crate::garment_mesh::bind_all(&playback, &pixels);
         crate::mouth::reserve(&mut playback, &mut pixels);
         let height = pixels.height as u32;
         let mut rgba = pixels.into_drawn();
