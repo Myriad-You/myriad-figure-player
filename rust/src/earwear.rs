@@ -136,8 +136,6 @@ impl Pendulum {
 #[derive(Debug, Clone)]
 struct Earring {
     layer: usize,
-    /// Where it meets the ear, at rest; a head ornament, where it starts to hang.
-    anchor: [f32; 2],
     pendulum: Pendulum,
     /// A head ornament's: only what hangs from it swings.
     hang: Option<Hang>,
@@ -213,22 +211,16 @@ impl Earwear {
                 continue;
             }
             let earwear = layer.role == "earwear";
-            // Held where it is attached (`bindHanging`), else where it meets the ear. Anything else
-            // held rigid where it is pinned swings too when the inventory says it hangs on its own.
-            let attached = playback.attachments.iter().find(|(l, _)| *l == index).map(|(_, h)| h);
-            if !earwear && !matches!(attached, Some(crate::attach::Held::Rigid(_))) {
-                continue;
-            }
-            let held = attached.map(|h| match h {
-                crate::attach::Held::Rigid(hold) => hold.anchor,
-                crate::attach::Held::Bridge { upper, .. } => upper.anchor,
-            });
+            // Held rigid where it is attached, it hangs from there (`bindHangingPhysics`): an earring, or anything
+            // else the inventory says hangs on its own. One attached to nothing (on no ear, nor anything else) is no
+            // earring that swings, nor one on a side of her head (`earSide`): it is drawn as her head has it.
+            let Some(crate::attach::Held::Rigid(hold)) = playback.attachments.iter().find(|(l, _)| *l == index).map(|(_, h)| h) else { continue };
             let moving = playback.part_profile.as_ref().and_then(|p| p.parts.iter().find(|p| p.layer.as_deref() == Some(layer.name.as_str()) && p.motion != PartMotion::Rigid));
             if !earwear && !moving.is_some_and(|p| p.separate) {
                 continue;
             }
             let image = atlas.and_then(|atlas| Image::of(layer, atlas));
-            let anchor = held.map(|[x, y]| [x as f32, y as f32]).unwrap_or_else(|| image.as_ref().map_or([layer.x + layer.w / 2.0, layer.y + layer.h * 0.12], |image| image.attachment(layer)));
+            let anchor = [hold.anchor[0] as f32, hold.anchor[1] as f32];
             let out = (anchor[0] - face.center().0) / ((face.x1 - face.x0) / 2.0).max(1.0);
             if earwear && out.abs() >= 0.3 {
                 sides.push((index, out.signum()));
@@ -246,7 +238,7 @@ impl Earwear {
                     let rest = mesh.ranges[index].clone().map_or(&[][..], |r| &mesh.rest[r]);
                     let hang = rest.iter().map(|p| crate::shell::smooth((p[1] as f64 - from[1]) / blend) as f32).collect();
                     let pendulum = Pendulum::new(length, face_height, side, Some(Tuning::of(part)));
-                    earrings.push(Earring { layer: index, anchor: [from[0] as f32, from[1] as f32], pendulum, hang: Some(Hang { from, weights: hang }) });
+                    earrings.push(Earring { layer: index, pendulum, hang: Some(Hang { from, weights: hang }) });
                 }
                 continue;
             }
@@ -265,7 +257,7 @@ impl Earwear {
                 }
             };
             if let Some(pendulum) = pendulum {
-                earrings.push(Earring { layer: index, anchor, pendulum, hang: None });
+                earrings.push(Earring { layer: index, pendulum, hang: None });
             }
         }
         Earwear { earrings, sides }
@@ -321,49 +313,21 @@ impl Earwear {
 
     /// Swings each earring in `positions` (carried by her head) at `t`; without her `physics` it
     /// hangs as her head carries it, neither swung nor twisted (`earwearPhysics.ts` `!enabled`).
-    /// `held`: the carries of the accessories held rigid this frame (`Attachment::apply`); an earring held so
-    /// swings from its carry, as the reference player's does from its `layerTransform`, and `rest` is what that
-    /// carries (its own vertices as they rest this frame).
+    /// `held`: the carries of the accessories held rigid this frame (`Attachment::apply`); each earring swings from
+    /// its carry, as the reference player's does from its `layerTransform`, and `rest` is what that carries (its own
+    /// vertices as they rest this frame).
     #[allow(clippy::too_many_arguments)]
-    pub fn apply(&mut self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], held: &[crate::attach::Carried], mesh: &Mesh, playback: &Playback, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
+    pub fn apply(&mut self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], held: &[crate::attach::Carried], mesh: &Mesh, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
         let (yaw, nod) = (d[Key::angleX] as f64, d[Key::angleY] as f64);
         for e in &mut self.earrings {
             e.pendulum.ahead = ahead;
-            let (Some(range), [cols, rows]) = (mesh.ranges[e.layer].clone(), mesh.grids[e.layer]) else { continue };
-            if let Some(k) = held.iter().find(|k| k.layer == e.layer) {
-                let (grid, rest) = (&mut positions[range.clone()], &rest[range]);
-                match &e.hang {
-                    None => swing_carried(&mut e.pendulum, k, grid, rest, t, yaw, nod, dt, physics),
-                    Some(hang) => hang_carried(&mut e.pendulum, k, hang, grid, rest, t, yaw, nod, dt, physics),
-                }
-                continue;
-            }
-            let layer = &playback.layers[e.layer];
-            let grid = &mut positions[range];
-            let a = carried(grid, cols, rows, layer, e.anchor);
-            let b = carried(grid, cols, rows, layer, [e.anchor[0] + 1.0, e.anchor[1]]);
-            let host_roll = ((b[1] - a[1]) as f64).atan2((b[0] - a[0]) as f64);
-            let p = &mut e.pendulum;
-            p.first_step(a[0] as f64, a[1] as f64, host_roll, t, yaw, nod, dt, physics);
-            if !physics {
-                continue;
-            }
-            // Hung by its swing in place of its host's turn, foreshortened as it swings toward her,
-            // and twisted as her head turns: a swinging earring takes no key of its own, keyed head
-            // or not (`keyRoll` nil).
-            let twist = (yaw * 0.4).clamp(-0.45, 0.45);
-            let (s, c) = p.roll.sin_cos();
-            let (sp, cp) = p.pitch.sin_cos();
-            let (st, ct) = twist.sin_cos();
-            let (hs, hc) = host_roll.sin_cos();
-            for (i, v) in grid.iter_mut().enumerate() {
-                let (dx, dy) = ((v[0] - a[0]) as f64, (v[1] - a[1]) as f64);
-                let (x, y) = (dx * hc + dy * hs, -dx * hs + dy * hc);
-                let (x, y) = (ct * x, sp * st * x + cp * y);
-                let swung = [a[0] + (x * c - y * s) as f32, a[1] + (x * s + y * c) as f32];
-                // What is pinned in her hair stays where her head has it, keys and all.
-                let w = e.hang.as_ref().map_or(1.0, |h| h.weights[i]);
-                *v = [v[0] + w * (swung[0] - v[0]), v[1] + w * (swung[1] - v[1])];
+            // It hangs from its carry this frame (`Attachment::apply`); one whose hold found no triangle of its host
+            // to ride is attached to nothing, and hangs as nothing does.
+            let (Some(range), Some(k)) = (mesh.ranges[e.layer].clone(), held.iter().find(|k| k.layer == e.layer)) else { continue };
+            let (grid, rest) = (&mut positions[range.clone()], &rest[range]);
+            match &e.hang {
+                None => swing_carried(&mut e.pendulum, k, grid, rest, t, yaw, nod, dt, physics),
+                Some(hang) => hang_carried(&mut e.pendulum, k, hang, grid, rest, t, yaw, nod, dt, physics),
             }
         }
     }
@@ -548,17 +512,6 @@ impl Pieces {
     }
 }
 
-/// Where her head carries a rest point of a layer, from its grid.
-fn carried(grid: &[[f32; 2]], cols: usize, rows: usize, layer: &Layer, p: [f32; 2]) -> [f32; 2] {
-    let u = ((p[0] - layer.x) / layer.w.max(1e-3) * cols as f32).clamp(0.0, cols as f32);
-    let v = ((p[1] - layer.y) / layer.h.max(1e-3) * rows as f32).clamp(0.0, rows as f32);
-    let (i, j) = ((u.floor() as usize).min(cols - 1), (v.floor() as usize).min(rows - 1));
-    let (fu, fv) = (u - i as f32, v - j as f32);
-    let at = |i: usize, j: usize| grid[j * (cols + 1) + i];
-    let mix = |a: [f32; 2], b: [f32; 2], f: f32| [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-    mix(mix(at(i, j), at(i + 1, j), fu), mix(at(i, j + 1), at(i + 1, j + 1), fu), fv)
-}
-
 /// A layer's drawing as its alpha.
 struct Image<'a> {
     pixels: &'a [u8],
@@ -586,27 +539,6 @@ impl<'a> Image<'a> {
     fn rows(&self, threshold: u8) -> Option<(usize, usize)> {
         let drawn = |y: &usize| (0..self.width).any(|x| self.alpha(x, *y) >= threshold);
         Some(((0..self.height).find(drawn)?, (0..self.height).rev().find(drawn)?))
-    }
-
-    /// Where it meets the ear: the middle of its top eighth or so, by alpha (`footprint`,
-    /// `centroid`), or near its top in the middle when it shows nothing.
-    fn attachment(&self, layer: &Layer) -> [f32; 2] {
-        let fallback = [layer.x + layer.w / 2.0, layer.y + layer.h * 0.12];
-        let Some((top, bottom)) = self.rows(16) else { return fallback };
-        let root = bottom.min((top as f32 + (bottom - top + 1) as f32 * 0.12).floor() as usize);
-        let (mut mass, mut sx, mut sy) = (0.0, 0.0, 0.0);
-        for y in top..=root {
-            for x in 0..self.width {
-                let alpha = self.alpha(x, y);
-                if alpha >= 16 {
-                    let w = alpha as f32 / 255.0;
-                    mass += w;
-                    sx += w * (layer.x + (x as f32 + 0.5) / self.width as f32 * layer.w);
-                    sy += w * (layer.y + (y as f32 + 0.5) / self.height as f32 * layer.h);
-                }
-            }
-        }
-        if mass > 0.0 { [sx / mass, sy / mass] } else { fallback }
     }
 
     /// How long it hangs below `attachment_y` when its drawing is tall and narrow enough to hang.
