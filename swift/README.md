@@ -21,6 +21,7 @@ Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig �
 import MyriadFigurePlayer
 
 let asset = try RigPreviewAsset(playbackData: manifest, atlasData: atlasPNG)
+// 传整份 manifest 时，胸部照网页版按包里上衣对胸骨的蒙皮权重摆（只传 playback 时整件上衣都算胸部）
 let bindings = try asset.prepareSceneBindings()
 var scene = try RigSceneMotion(bindings: bindings)
 let renderer = try RigSceneRenderer(bindings: bindings, device: device)

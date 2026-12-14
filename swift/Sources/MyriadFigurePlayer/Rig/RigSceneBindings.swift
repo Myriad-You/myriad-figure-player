@@ -15,6 +15,8 @@ public struct RigSceneBindings: Sendable {
     public let geometry: RigSceneGeometry, chestWeightField: RigChestPhysics.WeightField?
     public var layers: [Layer], hosts: [Int:RigLayerAttachment.Host], surfaces: RigSurfaceBindings
     public let texturePatches: [RigAtlasPixels.Patch]
+    /// `chestWeights`: the topwear's skin weights to the chest (nil: the whole topwear is the chest's); the package's own,
+    /// as the web player weights it, come with `RigPreviewAsset.prepareSceneBindings()`.
     public init(geometry: RigSceneGeometry, chestWeights: RigChestPhysics.WeightField? = nil) throws {
         let document = geometry.artwork.document, profile = document.shellProfile, a = document.anchors, shellEnabled = profile.enabled && profile.blend > 0
         var layers = [Layer](), hosts = [Int:RigLayerAttachment.Host](), surfaceLayers = [RigSurfaceBindings.Layer](), limbSources = [Int:RigFigureColumns.Limb]()
@@ -94,19 +96,28 @@ public struct RigSceneBindings: Sendable {
     }
 }
 extension RigPreviewAsset {
-    /// The bindings as the package's player binds them (playerPackage.ts:74): a chest whose profile takes its weights from
-    /// the figure's geometry (not `ai-vision`) is weighted by the package's own skin, the topwear's weights to the chest
-    /// bone in the manifest's `bones` and `parts` (buildChestWeightField); without a manifest, or with no such field in it,
-    /// the whole topwear is the chest's.
+    /// The bindings as the package's player binds them (playerPackage.ts:74): a chest that is enabled and whose profile
+    /// takes its weights from the figure's geometry (not `ai-vision`, chestProfileUsesGeometryWeights) is weighted by the
+    /// package's own skin, the topwear's weights to the chest bone in the manifest's `bones` and `parts`
+    /// (buildChestWeightField). Without a manifest, or with no such grid in it, the whole topwear is the chest's.
     public func prepareSceneBindings() throws -> RigSceneBindings {
         let geometry = try prepareSceneGeometry()
-        return try .init(geometry: geometry,chestWeights: geometry.artwork.document.chestProfile.usesGeometryWeights ? chestWeightField() : nil)
+        return try .init(geometry: geometry,chestWeights: geometry.artwork.document.chestProfile.usesGeometryWeights ? manifestChestWeightField() : nil)
     }
     /// With the chest weighted by `chestWeights` instead (nil: the whole topwear is the chest's).
     public func prepareSceneBindings(chestWeights: RigChestPhysics.WeightField?) throws -> RigSceneBindings { try .init(geometry: prepareSceneGeometry(),chestWeights: chestWeights) }
-    /// buildChestWeightField's field from the manifest's skin, nil without a manifest or a whole field in it.
-    public func chestWeightField() -> RigChestPhysics.WeightField? {
+    /// buildChestWeightField over the manifest as it was read and validated (`value`), nil without a manifest.
+    private func manifestChestWeightField() -> RigChestPhysics.WeightField? {
         guard let manifest else { return nil }
-        return RigChestPhysics.WeightField.build(try? JSONDecoder().decode(RigChestPhysics.RigSource.self,from: manifest.originalData))
+        func number(_ v: JSONValue) -> Double { v.finiteNumber ?? .nan }
+        let v = manifest.value
+        return RigChestPhysics.WeightField.build(.init(
+            bones: v["bones"].array.map { .init(id: $0["id"].string ?? "") },
+            parts: v["parts"].array.map { part in
+                .init(id: part["id"].string ?? "",vertices: part["vertices"].array.map {
+                    .init(position: .init(x: number($0["position"]["x"]),y: number($0["position"]["y"])),
+                          joints: $0["joints"].array.map { Int(exactly: number($0)) ?? -1 },weights: $0["weights"].array.map(number))
+                })
+            }))
     }
 }
