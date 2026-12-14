@@ -2455,8 +2455,9 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         leans.push(lean(&positions));
     }
     assert!(leans.iter().any(|l| (l - lean(&mesh.rest)).abs() > 1.0), "it swings: {leans:?}");
-    // With no carry this frame (its hold found no triangle of her top to ride), it is attached to nothing: it is left
-    // where it was put, unswung.
+    // With no carry this frame there is nothing for it to swing from: it is left where it was put, unswung. (A hold
+    // on no triangle of its host gives none: this player drops it at `Attachment::bind_all`, where the reference
+    // player would carry it by `deformAnime25DSecondaryPoint`.)
     let mut unheld = positions.clone();
     earwear.apply(&mut unheld, &mesh.rest, &[], &mesh, &Driver::default(), 0.5, 1.0 / 60.0, 0.0, true);
     assert_eq!(unheld, positions);

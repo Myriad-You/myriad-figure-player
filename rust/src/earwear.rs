@@ -321,8 +321,10 @@ impl Earwear {
         let (yaw, nod) = (d[Key::angleX] as f64, d[Key::angleY] as f64);
         for e in &mut self.earrings {
             e.pendulum.ahead = ahead;
-            // It hangs from its carry this frame (`Attachment::apply`); one whose hold found no triangle of its host
-            // to ride is attached to nothing, and hangs as nothing does.
+            // It hangs from its carry this frame (`Attachment::apply`). A hold whose anchor lies on no triangle of its
+            // host gives none: the reference player carries such a hold by her deformation at the anchor
+            // (`writeAnime25DAttachmentTransform`, `deformAnime25DSecondaryPoint`), which this player does not, and
+            // drops it (`Attachment::bind_all`); so there is nothing for it to swing from.
             let (Some(range), Some(k)) = (mesh.ranges[e.layer].clone(), held.iter().find(|k| k.layer == e.layer)) else { continue };
             let (grid, rest) = (&mut positions[range.clone()], &rest[range]);
             match &e.hang {
