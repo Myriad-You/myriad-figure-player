@@ -252,6 +252,15 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(armed.bindings.layers.first { $0.id == mark }?.policy.shaderGlobalTransform == false)
     // (Her drawn arm lies on her top and is cut at the picture's foot as her top is there.)
     #expect(armed.bindings.surfaces.crops[arm]?.hostID == top && armed.bindings.surfaces.contactHosts[arm] == top)
+    // (Her top is meshed along its drawing: her arm is cut at the vertices of its even cells, not of its drawing.)
+    let topLayer = try #require(armed.bindings.geometry.layers.first { $0.id == top }), drawn = topLayer.rest.count - topLayer.grid.rest.count
+    #expect(topLayer.hostIndices != nil && drawn > 0)
+    #expect(armed.bindings.surfaces.crops[arm].map { $0.edge.count >= 2 && $0.edge.allSatisfy { $0 >= drawn } } == true)
+    // (And her arm lying on it is laid on those cells, as what rides her top is: layerGpuAssembly.ts hostMesh.)
+    let armLayer = try #require(armed.bindings.geometry.layers.first { $0.id == arm }), armSource = armLayer.entry.source
+    let cells = try #require(topLayer.hostIndices)
+    let onCells = try #require(RigContactSurfaceMesh.build(host: topLayer.rest, indices: cells, source: .init(x: armSource.x, y: armSource.y, w: armSource.w, h: armSource.h, side: armSource.side), atlas: armSource.atlas))
+    #expect(armLayer.conformedToTorso && armLayer.rest == onCells.rest && armLayer.indices == onCells.indices)
     #expect(twin.modelled.followed.isEmpty)
     var driver = RigDriver.workbench
     var moved = false, first: [SIMD2<Float>]?, marks: [[SIMD2<Float>]] = [], shownMarks: [[SIMD2<Float>]] = []

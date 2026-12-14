@@ -18,7 +18,9 @@ public struct RigCropBoundary: Sendable {
         guard source.valid, hostSource.valid, contentBottom.isFinite, !rest.isEmpty, rest.count <= 65536, rest.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { throw FigureError.invalid(String(localized: "rigAsset.error.cropBoundaryGeometry", defaultValue: "裁切边界几何无效")) }
         let bottom = source.y + source.h
         guard source.id != hostSource.id, ["back-hair","front-hair","handwear"].contains(source.role), abs(bottom - contentBottom) <= 0.5, abs(hostSource.y + hostSource.h - bottom) <= 0.5, let image, let hostImage, hasCutEdge(image), hasCutEdge(hostImage) else { return nil }
-        let edge = host.rest.indices.filter { abs(Double(host.rest[$0].y) - bottom) < 0.5 }.sorted { host.rest[$0].x < host.rest[$1].x }
+        // A host with triangles of its own to ride (a garment's even cells) is ridden at their vertices.
+        let ridden = host.ownTriangles ? Set(host.indices.map(Int.init)) : nil
+        let edge = host.rest.indices.filter { (ridden?.contains($0) ?? true) && abs(Double(host.rest[$0].y) - bottom) < 0.5 }.sorted { host.rest[$0].x < host.rest[$1].x }
         let ownEdge = rest.indices.filter { abs(Double(rest[$0].y) - bottom) < 0.5 }
         guard edge.count >= 2, ownEdge.count >= 2 else { return nil }
         let band = min(source.h,hostSource.h) * 0.4

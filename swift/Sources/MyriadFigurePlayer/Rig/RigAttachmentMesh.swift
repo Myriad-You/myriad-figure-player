@@ -11,11 +11,14 @@ public struct RigAttachmentMesh: Sendable {
     private let identity = UUID()
     func hasSameIdentity(as other: Self) -> Bool { identity == other.identity }
     public let rest: [SIMD2<Float>], indices: [UInt16]
+    /// Whether `indices` are triangles of their own to ride, not those drawn (a garment's even cells beside its mesh along its
+    /// drawing, layerBinding.ts `hostIndices`): what rides it then rides only their vertices (cropBoundary.ts `ridden`).
+    public let ownTriangles: Bool
     public private(set) var deformed: [SIMD2<Float>], transform: [Float]?
-    public init(rest: [SIMD2<Float>], indices: [UInt16]) throws {
+    public init(rest: [SIMD2<Float>], indices: [UInt16], ownTriangles: Bool = false) throws {
         guard !rest.isEmpty, rest.count <= 65536, indices.count % 3 == 0,
               indices.allSatisfy({ Int($0) < rest.count }), rest.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentMesh", defaultValue: "附着网格无效")) }
-        self.rest = rest; self.indices = indices; deformed = rest
+        self.rest = rest; self.indices = indices; self.ownTriangles = ownTriangles; deformed = rest
     }
     public mutating func update(deformed: [SIMD2<Float>], transform: [Float]? = nil) throws {
         guard deformed.count == rest.count, deformed.allSatisfy({ $0.x.isFinite && $0.y.isFinite }), transform.map({ $0.count == 9 && $0.allSatisfy(\.isFinite) }) ?? true else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentMeshCoordinates", defaultValue: "附着网格坐标无效")) }
