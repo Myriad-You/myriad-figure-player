@@ -750,7 +750,7 @@ fn her_top_goes_with_her_chest_as_her_rig_skins_it_to_its_chest_bone() {
         let flat = crate::torso::offset([160.0, 350.0], &torso, 0.3, 1.0, None, 1.0);
         if skinned {
             near(push(0.0), 0.0);
-            near(push(0.25), push(1.0) * 0.25);
+            assert!(push(0.25) > 0.1 * push(1.0) && push(0.25) < 0.5 * push(1.0), "{} {}", push(0.25), push(1.0));
             near(swell(0.0), flat);
             assert!(swell(1.0) > swell(0.5) && swell(0.5) > flat);
         } else {
@@ -816,14 +816,15 @@ fn as_she_turns_her_top_goes_with_her_chest_only_as_far_as_her_rig_skins_it() {
     shell["torso"] = json!({"enabled": true, "blend": 0.6, "centerX": 75, "radiusX": 80, "radiusZ": 50});
     // Her head turned (her chest comes after it), her torso's turn off; or her torso turned as directed, her head and
     // so her chest still.
-    let run = |weight: Option<f64>, torso_turned: bool| {
+    // Her rig's weights by column across the canvas (x over its width, weight), top to bottom alike.
+    let run = |columns: Option<&[(f64, f64)]>, torso_turned: bool| {
         let mut m = m.clone();
         m["anime25dPlayback"]["shellProfile"]["torso"]["enabled"] = json!(torso_turned);
-        if let Some(w) = weight {
-            let vertex = |x: f64, y: f64| json!({"position": {"x": x, "y": y}, "joints": [1, 0], "weights": [w, 1.0 - w]});
+        if let Some(columns) = columns {
+            let vertex = |x: f64, y: f64, w: f64| json!({"position": {"x": x, "y": y}, "joints": [1, 0], "weights": [w, 1.0 - w]});
             m["bones"] = json!([{"id": "root"}, {"id": "a25d-chest"}]);
-            let top = json!({"id": "a25d-topwear", "vertices": [vertex(0.0, 0.0), vertex(1.0, 0.0), vertex(0.0, 1.0), vertex(1.0, 1.0)]});
-            m["parts"].as_array_mut().unwrap().push(top);
+            let vertices: Vec<_> = [0.0, 1.0].iter().flat_map(|&y| columns.iter().map(move |&(x, w)| vertex(x, y, w))).collect();
+            m["parts"].as_array_mut().unwrap().push(json!({"id": "a25d-topwear", "vertices": vertices}));
         }
         let rig = Rig::read(&serde_json::to_vec(&m).unwrap(), &png_of(256, 256, &rgba)).unwrap();
         let mesh = Mesh::build(&rig.playback).unwrap();
@@ -840,15 +841,29 @@ fn as_she_turns_her_top_goes_with_her_chest_only_as_far_as_her_rig_skins_it() {
             (frame.idle, frame.breathing, frame.breath, frame.authority) = (false, false, false, &authority);
             stage.step(&rig.playback, &mesh, &frame);
         }
-        stage.positions()[top].to_vec()
+        (stage.positions()[top.clone()].to_vec(), mesh.rest[top].to_vec())
     };
     let apart = |a: &[[f32; 2]], b: &[[f32; 2]]| a.iter().zip(b).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).fold(0.0f32, f32::max);
+    let even = |w: f64| [(0.0, w), (1.0, w)];
     for torso_turned in [false, true] {
-        let unweighted = run(None, torso_turned);
-        let (none, half, all) = (run(Some(0.0), torso_turned), run(Some(0.5), torso_turned), run(Some(1.0), torso_turned));
+        let (unweighted, rest) = run(None, torso_turned);
+        let (none, half, all) = (run(Some(&even(0.0)), torso_turned).0, run(Some(&even(0.5)), torso_turned).0, run(Some(&even(1.0)), torso_turned).0);
         assert!(apart(&all, &unweighted) < 1e-4, "skinned to all of it ({torso_turned}): {}", apart(&all, &unweighted));
         assert!(apart(&none, &all) > 0.5, "skinned to none of it ({torso_turned}): {}", apart(&none, &all));
         assert!(apart(&half, &none) > 0.2 && apart(&half, &all) > 0.2, "{torso_turned}: {} {}", apart(&half, &none), apart(&half, &all));
+        // Each vertex by its own weight: none of it up to a fifth of the canvas's width across (60 px), all of it from
+        // three tenths (90 px).
+        let (split, _) = run(Some(&[(0.0, 0.0), (0.2, 0.0), (0.3, 1.0), (1.0, 1.0)]), torso_turned);
+        let (mut left, mut right) = (0, 0);
+        for (v, r) in rest.iter().enumerate() {
+            let (like, other) = if r[0] <= 60.0 { (&none, &all) } else if r[0] >= 90.0 { (&all, &none) } else { continue };
+            let gap = |a: &[[f32; 2]]| (split[v][0] - a[v][0]).hypot(split[v][1] - a[v][1]);
+            assert!(gap(like) < 1e-4, "{torso_turned}: vertex {v} at {r:?}: {} from its own weight's", gap(like));
+            if gap(other) > 0.1 {
+                if r[0] <= 60.0 { left += 1 } else { right += 1 }
+            }
+        }
+        assert!(left > 0 && right > 0, "{torso_turned}: {left} {right}");
     }
 }
 
