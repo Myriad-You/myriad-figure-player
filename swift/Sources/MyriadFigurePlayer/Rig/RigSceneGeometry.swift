@@ -18,7 +18,9 @@ public struct RigSceneGeometry: Sendable {
         let document = artwork.document, sources = document.layers, entries = artwork.plan.renderSources, images = artwork.images, anchors = document.anchors
         func bounds(_ l: RigPlaybackDocument.Layer) -> RigLayerBounds { .init(x: l.x,y: l.y,w: l.w,h: l.h,side: l.side) }
         let faceID = sources.firstIndex { $0.role == "face" }
-        headSilhouette = faceID.flatMap { RigHeadTurn.Silhouette(layer: bounds(sources[$0]),image: images[$0]) }
+        // The face's outline as drawn, read before the plan plains the skin under the hair (layerGpuBinding.ts reads it
+        // before patching the face): the skin it fills in under the fringe is no part of the head's rim.
+        headSilhouette = try faceID.flatMap { RigHeadTurn.Silhouette(layer: bounds(sources[$0]),image: try artwork.atlas.crop(sources[$0].atlas)) }
         turnFeatures = RigHeadTurn.features(layers: sources)
         let left = sources.firstIndex { $0.role == "handwear" && $0.side == "L" }, right = sources.firstIndex { $0.role == "handwear" && $0.side == "R" }
         if let left, let right { armsLinked = RigArm.touching(first: bounds(sources[left]),firstImage: images[left],second: bounds(sources[right]),secondImage: images[right]) } else { armsLinked = false }
