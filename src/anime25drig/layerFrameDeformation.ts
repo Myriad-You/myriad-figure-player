@@ -368,7 +368,8 @@ export function deformLayers(
       Boolean(
         layer.attachmentDependents?.some((child) => worked(child)),
       )
-    const updateLocalGeometry = layer.deformationPlan.cacheable
+    // A swinging piece (piecePhysics.ts) moves every frame, whatever else changed.
+    const updateLocalGeometry = layer.deformationPlan.cacheable && !layer.piecePhysics
       ? shouldUpdateAnime25DLayerGeometry(
           layer.deformationPlan,
           deformationChanges,
@@ -415,11 +416,13 @@ export function deformLayers(
       work.deformedLayers += 1
       work.deformedVertices += vertexCount
     }
-    const geometryChanged = deformLayerVertices(
+    const based = deformLayerVertices(
       layer,
       context,
       jellyFor(layer),
     )
+    const swung = Boolean(layer.piecePhysics?.apply(context.time, context.current.physics, context.current.hairWind, layer.rest, layer.deformed, layer.layerTransform))
+    const geometryChanged = based || swung
     if (layer.deformationPlan.cacheable) {
       markAnime25DLayerGeometryUpdated(layer.deformationPlan)
     }

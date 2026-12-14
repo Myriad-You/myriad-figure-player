@@ -212,8 +212,9 @@ Versions defined by this document:
 > A reader written today must read 7, 8 and 9.
 >
 > Reading version 9 means drawing its pieces as §5.14.5 says. The reference player's TypeScript, Rust and Swift stages
-> do, but that only the TypeScript stage meshes garments along their drawing yet (§5.12); the other two mesh them as
-> grids.
+> do, but for two things only the TypeScript stage does yet: a garment's pieces swinging on their own (§5.10.1), which
+> the other two draw still on their surface, and garments meshed along their drawing (§5.12), which the other two mesh
+> as grids.
 
 ### 3.2 Unknown versions
 
@@ -1124,6 +1125,37 @@ A part that is not `separate`, has `motion: "dangle"`, and is small relative to 
 shares and meshed as a piece of its own (`src/anime25drig/partSplit.ts`). Such pieces count toward the mesh limits
 (§5.12).
 
+#### 5.10.1 A garment's pieces
+
+A piece split out of a garment (§5.14) that has a part of its own (`separate`, its `layer` the piece's layer, a
+`motion` other than `"rigid"`) swings by what it is (`src/anime25drig/piecePhysics.ts`):
+
+| Kind | What it is | How it swings |
+|---|---|---|
+| bow | a bow, a ribbon, a knot | The knot stays where it is tied. Each loop and each tail is a chain of its own; a loop, held at both ends, turns half as far as a tail. |
+| collar | a collar | Four short chains from the neckline, the two fronts and the two lapels on the shoulders. The part by the neck stays; the points lag a little. |
+| skirt | a skirt | Five chains side by side from waist to hem, each point between the two nearest: the hem sways across as one, the waist stays. |
+| panel | an open garment's front, a hanging sleeve, a cape, a coat's tail; anything else | One chain down from its top edge, stiff across, the lower part moving most. |
+| rope | a tassel, a cord, a fringe, a chain | A soft chain from its anchor, bending all along. |
+| pendant | a charm, a gem | A rigid pendulum on its anchor. |
+
+The kind is told from words in, in this order, the slug of the piece's id (§5.14.1), the piece's `label`, the part's
+`name`; the first that has a word of a kind names it (`KIND_WORDS`; a slug `sailor-bow` is a bow, `pleated-skirt` a
+skirt, `cardigan-front` a panel). With no such word: a part that `"dangle"`s is a rope when its drawing is more than
+2.5 times as tall as wide, else a pendant; one that `"flutter"`s is a bow when wider than 0.6 of its height, else a
+rope; any other is a panel. A writer that wants a kind names the piece for it.
+
+The part's `anchor` is where a rope or a pendant hangs from and where a bow is tied; `material`, `stiffness` and
+`weight` set how fast it springs back, how far it may turn and how much it hangs (a word of a known cloth, metal or
+stone in `material`, else the kind's own; stiffer springs back faster and turns less, heavier hangs more and settles
+sooner). `bone` is not read: the piece is carried by its garment's surface, on a bust as on a standing figure.
+
+Each chain's root rides where the garment's own deformation carries it. Its other joints are springs toward where the
+garment would carry them, pushed the other way as the body speeds up and on past as it stops, each softer than the one
+before it, so a tail bends as it swings. A joint may turn only so far from where it is carried, and gives out softly
+toward that. The air that moves the hair (`hairWind`) moves the pieces too, more toward their ends. Cloth is moved
+with its chain without turning, so a hem stays level; a pendant turns as one. With `physics` off nothing swings.
+
 ### 5.11 `figureStance`
 
 Optional. `"ground"` or `"float"`. When absent, `"ground"` applies. It is read only for a standing figure.
@@ -1277,7 +1309,8 @@ the atlas moves and rewrites the masks with the layers' cuts, and does not draw 
   them as one: one surface, turned, bent and pinned as a single `topwear` layer is, each layer drawn on it with its own
   picture, so that none parts from another at rest or moving. The layers of role `bottomwear` are deformed as one in
   the same way, as a single `bottomwear` layer is. The surface takes its role's keys (§5.8); a layer on it takes no key of its
-  piece's own, whatever its `follow`.
+  piece's own, whatever its `follow`. A piece that moves on its own (Motion, below) then swings from where the surface
+  carries it; at rest it lies where the surface does.
 - **Hosts.** A layer of a piece whose `follow` is `"host"` and whose `host` is not null is played as a layer whose
   `mount` (§5.3.7) is the piece's `host`, where §5.3.7 reads a `mount` on a layer of its kind; the layer's own `mount`,
   where it has one, comes first. On a layer §5.3.7 reads no `mount` on (a garment's), and for a piece with no host, it
@@ -1289,7 +1322,8 @@ the atlas moves and rewrites the masks with the layers' cuts, and does not draw 
   version.
 - **Motion.** The player moves parts by `partProfile` (§5.10), as in every version; it does not read a piece's
   `motion`. A writer that gives a piece a `motion` writes the same in a part of `partProfile` too, `layer` the piece's
-  first layer and `separate` true.
+  first layer and `separate` true. A layer of role `topwear` or `bottomwear` whose `piece` is not a class alone, with
+  such a part whose `motion` is not `"rigid"`, swings as the kind of thing it is (§5.10.1).
 - **Not cut again.** A layer whose `piece` is not a class alone is a piece already: the player does not cut parts out
   of it (§5.10).
 - `label`, `over`, `hiddenComplete`, `source`, `humanFields`, `mergedFrom`, `accents`, `pieces` and `pieceRegions` are

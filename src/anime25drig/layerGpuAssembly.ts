@@ -6,6 +6,7 @@ import type { Anime25DDriver } from './driver'
 import type { headTurnFeatures } from './headTurn'
 import type { Anime25DLayerBinding } from './layerBinding'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
+import type { PiecePhysics } from './piecePhysics'
 import type { Anime25DPlayback, Anime25DPlaybackLayer, Anime25DShellProfile } from './types'
 import type { AtlasPixelPatch, CroppedLayerPixels } from './webglRuntime'
 import { isAnime25DRigidAttachment } from '../rig/anime25dLayerSemantics'
@@ -34,6 +35,7 @@ import { writeIdentityLayerTransform } from './layerTransform'
 import { resolveAnime25DMouthDeformation } from './mouthDeformation'
 import { resolveAnime25DNeckSurface } from './neckSurface'
 import { canLiftNeckwearOverSkin } from './neckwearOcclusion'
+import { piecePhysicsFor } from './piecePhysics'
 import { bindPoseCorrections } from './poseCorrections'
 import { createAnime25DSecondaryDeformationBinding } from './secondaryDeformation'
 import {
@@ -133,6 +135,14 @@ export function patchNeckOrnaments(
 /** A layer's mesh as what rides it finds its place on it. */
 function hostMesh<T extends { rest: Float32Array, indices: Uint16Array, hostIndices?: Uint16Array }>(binding: T): { rest: Float32Array, indices: Uint16Array } {
   return { rest: binding.rest, indices: binding.hostIndices ?? binding.indices }
+}
+
+/** A split garment's piece swinging as what it is (piecePhysics.ts), where it is one that moves on its own. */
+function pieceSwing(source: PlaybackLayer, playback: Readonly<Anime25DPlayback>, rest: Float32Array, indices: Uint16Array): { piecePhysics?: PiecePhysics } {
+  const label = playback.pieces?.pieces.find(piece => piece.id === source.piece)?.label
+  const { face } = playback.anchors
+  const physics = piecePhysicsFor(source, playback.partProfile, label, rest, indices, face.y1 - face.y0)
+  return physics ? { piecePhysics: physics } : {}
 }
 
 /** One playback layer as the GPU draws and deforms it. */
@@ -303,6 +313,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     atlasUvs,
     indices,
     ...(hostIndices && !surfaceMesh ? { hostIndices } : {}),
+    ...pieceSwing(source, playback, rest, indices),
     vao: mesh?.vao ?? null,
     vertexBuffer: mesh?.positionBuffer ?? null,
     uvBuffer: mesh?.uvBuffer ?? null,
