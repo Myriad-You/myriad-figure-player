@@ -254,6 +254,8 @@ pub struct Stage {
     earwear: Earwear,
     /// The pieces cut out of the layers they were drawn into.
     pieces: Pieces,
+    /// A split garment's pieces that swing on their own as what they are, by layer (`piecePhysics`).
+    swings: Vec<(usize, crate::piece_swing::PiecePhysics)>,
     /// Her mouth painted as it moves, if her rig's speaking mouths were made up.
     painted_mouth: Option<ContinuousMouth>,
     torso: Torso,
@@ -292,6 +294,27 @@ struct Drawn {
     bend: [f32; 4],
     lift: Field,
     order: Option<Vec<usize>>,
+}
+
+/// The screen's map of a layer drawn where its vertices are.
+const IDENTITY: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+/// A split garment's pieces that swing on their own (`pieceSwing`): each with a moving part drawn alone in its layer.
+fn swings(playback: &Playback, mesh: &Mesh) -> Vec<(usize, crate::piece_swing::PiecePhysics)> {
+    let face = &playback.anchors.face;
+    let label = |piece: Option<&str>| playback.pieces.as_ref()?.pieces.iter().find(|p| Some(p.id.as_str()) == piece)?.label.as_deref();
+    playback
+        .layers
+        .iter()
+        .enumerate()
+        .filter_map(|(index, layer)| {
+            let range = mesh.ranges.get(index)?.clone()?;
+            let span = mesh.spans.get(index)?;
+            let indices: Vec<u32> = mesh.indices[span.start as usize..span.end as usize].iter().map(|&i| i - range.start as u32).collect();
+            let swing = crate::piece_swing::for_layer(layer, playback.part_profile.as_ref(), label(layer.piece.as_deref()), &mesh.rest[range], &indices, face.y1 as f64 - face.y0 as f64)?;
+            Some((index, swing))
+        })
+        .collect()
 }
 
 impl Stage {
@@ -357,6 +380,7 @@ impl Stage {
             earwear,
             attachments,
             pieces,
+            swings: swings(playback, mesh),
             painted_mouth: playback.continuous_mouth.clone().map(ContinuousMouth::new),
             torso: Torso::default(),
             chest: Chest::new(playback),
@@ -648,6 +672,16 @@ impl Stage {
             if let Some(clip) = &mesh.clip {
                 body.carry_clip(clip, &mesh.rest, &mut self.positions);
             }
+        }
+        // A split garment's piece swings from where her garment has carried it, before what rides it reads it
+        // (`deformLayerVertices` then `PiecePhysics.apply`). Its vertices are where they are drawn: the screen's map is
+        // the identity, as the `layerTransform` of a garment the reference player deforms vertex by vertex is (a top
+        // always; a skirt on her torso's shell, standing or keyed). It is stepped every frame: the reference player
+        // steps a piece only while it is shown, and a skirt it carries whole by its transform not at all, which is
+        // not done here (uncertain how often a split skirt is carried so).
+        for (layer, swing) in &mut self.swings {
+            let Some(range) = mesh.ranges[*layer].clone() else { continue };
+            swing.apply(t, frame.physics, frame.idle, &mesh.rest[range.clone()], &mut self.positions[range], &IDENTITY);
         }
         self.base.clone_from(&self.positions);
         let roots = if given || supporting.is_some() { &self.roots } else { &self.base };

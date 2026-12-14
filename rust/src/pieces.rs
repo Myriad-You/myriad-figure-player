@@ -20,6 +20,9 @@ pub struct Table {
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Piece {
     pub id: String,
+    /// What a person calls it (`label`): a garment's piece may be told its kind by it (`piece_swing`).
+    #[serde(default)]
+    pub label: Option<String>,
     #[serde(default)]
     pub host: Option<String>,
     #[serde(default)]

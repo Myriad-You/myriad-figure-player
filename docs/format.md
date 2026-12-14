@@ -212,8 +212,8 @@ Versions defined by this document:
 > A reader written today must read 7, 8 and 9.
 >
 > Reading version 9 means drawing its pieces as §5.14.5 says. The reference player's TypeScript, Rust and Swift stages
-> do, but that a garment's pieces swing on their own (§5.10.1) only on the TypeScript stage yet; the other two draw
-> them still on their surface.
+> do, but that a garment's pieces swing on their own (§5.10.1) only on the TypeScript and Rust stages yet; the Swift
+> stage draws them still on their surface.
 
 ### 3.2 Unknown versions
 
