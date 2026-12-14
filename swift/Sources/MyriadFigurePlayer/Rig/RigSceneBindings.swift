@@ -94,5 +94,19 @@ public struct RigSceneBindings: Sendable {
     }
 }
 extension RigPreviewAsset {
-    public func prepareSceneBindings(chestWeights: RigChestPhysics.WeightField? = nil) throws -> RigSceneBindings { try .init(geometry: prepareSceneGeometry(),chestWeights: chestWeights) }
+    /// The bindings as the package's player binds them (playerPackage.ts:74): a chest whose profile takes its weights from
+    /// the figure's geometry (not `ai-vision`) is weighted by the package's own skin, the topwear's weights to the chest
+    /// bone in the manifest's `bones` and `parts` (buildChestWeightField); without a manifest, or with no such field in it,
+    /// the whole topwear is the chest's.
+    public func prepareSceneBindings() throws -> RigSceneBindings {
+        let geometry = try prepareSceneGeometry()
+        return try .init(geometry: geometry,chestWeights: geometry.artwork.document.chestProfile.usesGeometryWeights ? chestWeightField() : nil)
+    }
+    /// With the chest weighted by `chestWeights` instead (nil: the whole topwear is the chest's).
+    public func prepareSceneBindings(chestWeights: RigChestPhysics.WeightField?) throws -> RigSceneBindings { try .init(geometry: prepareSceneGeometry(),chestWeights: chestWeights) }
+    /// buildChestWeightField's field from the manifest's skin, nil without a manifest or a whole field in it.
+    public func chestWeightField() -> RigChestPhysics.WeightField? {
+        guard let manifest else { return nil }
+        return RigChestPhysics.WeightField.build(try? JSONDecoder().decode(RigChestPhysics.RigSource.self,from: manifest.originalData))
+    }
 }
