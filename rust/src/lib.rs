@@ -75,6 +75,8 @@ pub mod neck;
 #[doc(hidden)]
 pub mod package;
 #[doc(hidden)]
+pub mod piece_swing;
+#[doc(hidden)]
 pub mod pieces;
 #[doc(hidden)]
 pub mod pitch;
@@ -153,6 +155,8 @@ mod tests_canvas;
 mod tests_frame;
 #[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_piece;
 #[cfg(test)]
 mod tests_glint;
 #[cfg(test)]

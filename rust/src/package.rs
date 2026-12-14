@@ -597,6 +597,10 @@ pub struct Part {
     pub bounds: Vec<f32>,
     pub anchor: Vec<f32>,
     pub motion: PartMotion,
+    /// What it is made of, as the inventory named it (`chiffon`, `satin`, `metal`, …): how a garment's piece of it
+    /// swings (`piece_swing`). None given, none named.
+    #[serde(default)]
+    pub material: String,
     /// The bone its anchor rides on a figure (`hips`, `waist`, `thighL`, …; the chest otherwise).
     #[serde(default)]
     pub bone: Option<String>,
