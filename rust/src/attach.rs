@@ -470,6 +470,9 @@ pub(crate) struct Attachment {
     layer: usize,
     carry: Carry,
     turn: Option<Turn>,
+    /// Whether it gives back its vertices as its keys have them (`Carried::keyed`): a head ornament's do, what hangs
+    /// from it bending them (`hang_carried`).
+    gives_keyed: bool,
 }
 
 impl Attachment {
@@ -484,8 +487,10 @@ impl Attachment {
     }
 
     /// Every accessory read at load (`playback.attachments`), bound to its host's triangles, with
-    /// its own turn as drawn unless `swings` (a hanging earring rides its swing, not a key).
-    pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, swings: impl Fn(usize) -> bool) -> Vec<Attachment> {
+    /// its own turn as drawn unless it swings whole by `hanging` (a hanging earring rides its swing,
+    /// not a key); a head ornament whose chains hang gives back its vertices as its keys have them.
+    pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, hanging: impl Fn(usize) -> Option<crate::earwear::Hangs>) -> Vec<Attachment> {
+        let swings = |layer: usize| hanging(layer) == Some(crate::earwear::Hangs::Whole);
         let at = |hold: &Hold| -> Option<(usize, [f64; 2], [Sample; 2])> {
             let span = &mesh.spans[hold.host];
             let triangles = &mesh.indices[span.start as usize..span.end as usize];
@@ -521,7 +526,7 @@ impl Attachment {
                     let host = keyform::bind_part(keys, &playback.layers[carrier.host], &[[x as f32, y as f32], [(x + 1.0) as f32, y as f32]]);
                     Some(Turn { own, host, anchor: carrier.anchor })
                 });
-                Some(Attachment { layer: *layer, carry, turn })
+                Some(Attachment { layer: *layer, carry, turn, gives_keyed: hanging(*layer) == Some(crate::earwear::Hangs::Below) })
             })
             .collect()
     }
@@ -571,12 +576,17 @@ impl Attachment {
                 } else {
                     [0.0, 0.0]
                 };
+                let gives = self.gives_keyed && self.turn.is_some();
+                let mut keyed = Vec::with_capacity(if gives { range.len() } else { 0 });
                 for (v, i) in range.enumerate() {
                     let r = rest[i];
                     let mut p = [r[0] as f64, r[1] as f64];
                     if let (Some(turn), Some(moved)) = (&self.turn, host_move) {
                         let o = keyform::offset(&turn.own, v, amount, nod);
                         p = turn.undo(moved, p[0] + o[0], p[1] + o[1]);
+                        if gives {
+                            keyed.push([p[0] as f32, p[1] as f32]);
+                        }
                     }
                     let q = m(p);
                     positions[i] = [(q[0] + across[0]) as f32, (q[1] + across[1]) as f32];
@@ -588,7 +598,7 @@ impl Attachment {
                 let mut m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (ox - c * x + s * y) as f32, (oy - s * x - c * y) as f32, 1.0];
                 m[6] = (m[6] as f64 + across[0]) as f32;
                 m[7] = (m[7] as f64 + across[1]) as f32;
-                Some(Carried { layer: self.layer, m, anchor: *anchor, lean: grown })
+                Some(Carried { layer: self.layer, m, anchor: *anchor, lean: grown, keyed: gives.then_some(keyed) })
             }
             Carry::Bridge { upper, lower, weights } => {
                 let (a, b) = (carried(upper.0, upper.1, &upper.2, positions), carried(lower.0, lower.1, &lower.2, positions));
@@ -612,7 +622,7 @@ impl Attachment {
 /// A rigid accessory's carry this frame as the reference player writes its `layerTransform`
 /// (`writeAnime25DAttachmentTransform`, then `carryWithCoiffure`): column-major 3×3 in f32, its
 /// lean still to come. What an earring held there swings from (`EarwearPhysics.apply`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Carried {
     pub(crate) layer: usize,
     pub(crate) m: [f32; 9],
@@ -620,4 +630,7 @@ pub(crate) struct Carried {
     pub(crate) anchor: [f64; 2],
     /// Its host's size there as a standing figure leans (`leanAnime25DAttachment`), when she does.
     pub(crate) lean: Option<f64>,
+    /// Its own vertices as its keys have them this frame, before the carry (`deformAttachmentTurn`'s `keyed`, f32),
+    /// when it takes keys of its own and what hangs from it bends them (`Hangs::Below`).
+    pub(crate) keyed: Option<Vec<[f32; 2]>>,
 }
