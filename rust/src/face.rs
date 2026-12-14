@@ -842,7 +842,9 @@ impl Figure {
         let volumes = frame.volumes.filter(|v| v.moving());
         for (layer, (part, range)) in self.parts.iter().zip(&mesh.ranges).enumerate() {
             let Some(range) = range.clone() else { continue };
-            if only.is_some_and(|only| !only.contains(&layer)) {
+            // A neck drawn through her collar's opening: its own grid stays as it rests, the opening moving instead
+            // (below).
+            if only.is_some_and(|only| !only.contains(&layer)) || mesh.clipped(layer) {
                 continue;
             }
             let rest = &mesh.rest[range.clone()];

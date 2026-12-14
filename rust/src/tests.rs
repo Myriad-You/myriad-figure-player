@@ -1868,6 +1868,29 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
     // The collar is cut along the opening's edges.
     let range = mesh.ranges[1].clone().unwrap();
     assert!(mesh.rest[range.clone()].iter().any(|p| p[0] == 40.0) && mesh.rest[range].iter().any(|p| p[1] == 60.5));
+    // As she turns, nods and rolls her head, leans and turns her torso, a bust or standing, her neck's own grid stays
+    // as it rests: drawn through the opening, it has no mesh of its own to move (`renderKind === 'neck' &&
+    // collarClip`). The opening goes instead.
+    let neck = mesh.ranges[0].clone().unwrap();
+    for standing in [false, true] {
+        let mut playback = playback.clone();
+        if standing {
+            stand(&mut playback, 50.0, 110.0);
+        }
+        let mesh = Mesh::build(&playback).unwrap();
+        let mut stage = Stage::new(&playback, &mesh, None);
+        assert_eq!(stage.standing(), standing);
+        let mut d = Driver::default();
+        (d[Key::angleX], d[Key::angleY], d[Key::angleZ], d[Key::bodyPitch], d[Key::torsoTurn], d[Key::bodyYaw]) = (1.0, 0.5, 0.5, 0.5, 0.5, 1.0);
+        for i in 0..60 {
+            stage.step(&playback, &mesh, &StageFrame::new(i as f64 / 60.0, if i == 0 { 0.0 } else { 1.0 / 60.0 }, &d));
+        }
+        let at = stage.positions();
+        assert_eq!(&at[neck.clone()], &mesh.rest[neck.clone()], "standing {standing}");
+        let opening = mesh.clip.clone().unwrap().vertices;
+        let moved = opening.map(|i| (at[i][0] - mesh.rest[i][0]).hypot(at[i][1] - mesh.rest[i][1])).fold(0.0f32, f32::max);
+        assert!(moved > 0.5, "standing {standing}: {moved}");
+    }
 }
 
 #[test]

@@ -69,6 +69,12 @@ const IRIS_MAX_CELLS: usize = 32;
 const MOUTH_FADES: [&str; 7] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthManiac", "mouthSilly"];
 
 impl Mesh {
+    /// Whether `layer` is her neck drawn through her front collar's opening: its own grid is neither drawn nor
+    /// moved (`renderKind === 'neck' && collarClip` gives it no mesh, so nothing deforms it).
+    pub(crate) fn clipped(&self, layer: usize) -> bool {
+        self.clip.as_ref().is_some_and(|c| c.layer == layer)
+    }
+
     pub fn build(playback: &Playback) -> Result<Mesh, RigError> {
         let scale = (playback.pixel_canvas.width as f64 / 768.0).max(0.6);
         let face = &playback.anchors.face;
