@@ -31,6 +31,7 @@ public struct RigSceneGeometry: Sendable {
         linkedArmAnchorX = armsLinked ? (min(sources[left!].x,sources[right!].x) + max(sources[left!].x + sources[left!].w,sources[right!].x + sources[right!].w)) / 2 : nil
         let face = anchors.face, faceBounds = RigFaceBounds(x0: face.x0,y0: face.y0,x1: face.x1,y1: face.y1)
         handTouchesHead = RigArm.handTouchesHead(arms: sources.indices.filter { sources[$0].role == "handwear" }.map { (bounds(sources[$0]),sleeves[$0]) },face: faceBounds)
+        sleeves = [:]
         let contentBottom = sources.map { $0.y + $0.h }.max() ?? 0, contactAnchors = RigContactAnchors(face: faceBounds,neckPivot: anchors.neckPivot,neckBottom: anchors.neckBottom,skeleton: anchors.skeleton)
         var contacts = [Int:RigCollarContact](), collar: Collar?
         for (id,source) in sources.enumerated() where source.role == "collar-front" {
