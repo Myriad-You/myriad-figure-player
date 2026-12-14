@@ -303,7 +303,8 @@ impl Stage {
 
     /// Her figure with `mesh` (`Mesh::build` of `playback`); `atlas`: her pixels as bound, which her body, arms and
     /// accessories are read by. Her head turns about her face's outline as read at load (`Playback::face_outline`),
-    /// and without one does not turn.
+    /// whether or not `atlas` is given, and without one does not turn: a playback `Rig::read` did not read (one from
+    /// `Playback::read` alone) has none of what is read at load, that outline among it, and does not turn its head.
     pub fn new(playback: &Playback, mesh: &Mesh, atlas: Option<&Atlas>) -> Stage {
         let mut body = Body::new(playback, &mesh.ranges, &mesh.rest, atlas);
         // A side whose gesture arms carry a model plays them as it.
