@@ -2,8 +2,9 @@ import Foundation
 import Metal
 
 /// Draws a modelled gesture arm with Metal (`Arm3DView`, `arm3dTarget.ts`; rust/src/arm3d/view.rs): into a target of its
-/// own (four samples, with depth and stencil), the gap shadow between the fingers over it, then onto her; and marks where
-/// her upper arm is, for what is drawn over it to be drawn again there.
+/// own (four samples, with depth and stencil), the gap shadow between the fingers over it, then onto her canvas (as many
+/// samples as hers, upside down as she is drawn there: `RigSceneRenderer.samples`); and marks where her upper arm is, for
+/// what is drawn over it to be drawn again there. On her surface for the light, as kept, one sample the right way up.
 ///
 /// Each draw sets its uniforms itself (`setVertexBytes`, `setFragmentBytes`), where the Rust port writes them into one
 /// buffer of blocks first: no arm is left out for want of room.
@@ -36,8 +37,11 @@ extension Arm3D {
         /// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as GL's framebuffer
         /// has them (the web's arm target, as ANGLE lays it in Metal's memory).
         static let targetRows = -1.0
-        /// `rows` for what is drawn into her frame, its rows down from the top.
+        /// `rows` for what is drawn into her frame the right way up (her surface as kept), its rows down from the top.
         static let frameRows = 1.0
+        /// `rows` for what is drawn `into` a target: all but her surface as kept are drawn upside down, the arm's own
+        /// targets as the web's arm target and her canvas as the web's canvas, as ANGLE lays both in Metal's memory.
+        static func rows(_ into: Into) -> Double { into == .frame ? frameRows : targetRows }
 
         /// Which way a front face winds drawn `into` a target: turned over by its rows (`rows`), the way round it winds is too.
         static func frontFace(_ into: Into) -> MTLWinding { into == .frame ? .counterClockwise : .clockwise }
@@ -86,8 +90,9 @@ extension Arm3D {
             case surfaceHand
         }
 
-        /// Drawn into the four-sample target, a one-sample one, or her frame (with its own formats).
-        enum Into: Hashable { case msaa, plain, frame }
+        /// Drawn into the four-sample target, a one-sample one, her canvas (with her frame's formats and samples, upside
+        /// down), or her surface as kept (her frame's formats, one sample, the right way up).
+        enum Into: Hashable { case msaa, plain, canvas, frame }
 
         struct Key: Hashable {
             var program: Program
@@ -124,7 +129,10 @@ extension Arm3D {
 
         /// An arm rendered into its own target, ready to lay on her.
         struct Pass {
+            /// Laid on her surface as kept (her canvas's origin in it, its rows down from the top).
             var composite: U
+            /// Where her canvas starts in her frame drawn upside down, its rows up from the bottom.
+            var canvasOrigin: P2
             var resolved: MTLTexture
             var sleeveTextures: [MTLTexture]
             var handTextures: [MTLTexture]
@@ -136,7 +144,7 @@ extension Arm3D {
         /// Where a picture's mip levels are made (`upload`).
         private let queue: MTLCommandQueue
         private let library: MTLLibrary
-        private let frameColor: MTLPixelFormat, frameStencil: MTLPixelFormat
+        private let frameColor: MTLPixelFormat, frameStencil: MTLPixelFormat, canvasSamples: Int
         private var pipelines: [Key: MTLRenderPipelineState] = [:]
         private var states: [Ds: MTLDepthStencilState] = [:]
         /// What could not be made, not asked for again each frame.
@@ -147,7 +155,8 @@ extension Arm3D {
             Key(program: .held, blend: .overDrawn, into: .msaa), Key(program: .hand, blend: .over, into: .msaa),
             Key(program: .whole, blend: .over, into: .msaa), Key(program: .hand, blend: .none, into: .plain),
             Key(program: .whole, blend: .none, into: .plain), Key(program: .gap, blend: .none, into: .plain),
-            Key(program: .gap2, blend: .over, into: .plain), Key(program: .composite, blend: .over, into: .frame),
+            Key(program: .gap2, blend: .over, into: .plain), Key(program: .composite, blend: .over, into: .canvas),
+            Key(program: .sleeve, blend: .mark, into: .canvas), Key(program: .hand, blend: .mark, into: .canvas),
             Key(program: .sleeve, blend: .mark, into: .frame), Key(program: .hand, blend: .mark, into: .frame),
             Key(program: .surfaceArm, blend: .over, into: .frame), Key(program: .surfaceHand, blend: .over, into: .frame),
         ]
@@ -162,13 +171,15 @@ extension Arm3D {
         /// How far she is lifted for glasses that add light to the room, as her layers are.
         var glow: Float = 0
 
-        /// For a frame of `frameColor` whose stencil is `frameStencil` (a stencil-only format).
-        init(device: MTLDevice, frameColor: MTLPixelFormat, frameStencil: MTLPixelFormat) throws {
+        /// For a frame of `frameColor` whose stencil is `frameStencil` (a stencil-only format), her canvas drawn with
+        /// `canvasSamples` a pixel.
+        init(device: MTLDevice, frameColor: MTLPixelFormat, frameStencil: MTLPixelFormat, canvasSamples: Int) throws {
             self.device = device
             guard let queue = device.makeCommandQueue() else { throw FigureError.invalid("arm3d queue") }
             self.queue = queue
             self.frameColor = frameColor
             self.frameStencil = frameStencil
+            self.canvasSamples = canvasSamples
             library = try device.makeLibrary(source: Shaders.source, options: nil)
             func sampler(_ u: MTLSamplerAddressMode, _ aniso: Int) throws -> MTLSamplerState {
                 let d = MTLSamplerDescriptor()
@@ -215,6 +226,10 @@ extension Arm3D {
                 p.rasterSampleCount = Self.samples
             case .plain:
                 c.pixelFormat = Self.color
+            case .canvas:
+                c.pixelFormat = frameColor
+                p.stencilAttachmentPixelFormat = frameStencil
+                p.rasterSampleCount = canvasSamples
             case .frame:
                 c.pixelFormat = frameColor
                 p.stencilAttachmentPixelFormat = frameStencil
@@ -352,9 +367,10 @@ extension Arm3D {
         private func full(_ e: MTLRenderCommandEncoder) { e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3) }
 
         /// The arm of `draw` into its own target, ready to be laid on her (`draw`, up to the composite); `size` is her
-        /// canvas's size in the frame, `origin` where it starts there. With `surface`, it is to be laid on her surface for
-        /// the light as well, its hand marked there.
-        func render(_ draw: Draw, width: Int, height: Int, origin: P2, surface: Bool, commands: MTLCommandBuffer) -> Pass? {
+        /// canvas's size in the frame, `origin` where it starts there, rows down from the top, `canvasOrigin` where with
+        /// her frame drawn upside down, rows up from the bottom. With `surface`, it is to be laid on her surface for the
+        /// light as well, its hand marked there.
+        func render(_ draw: Draw, width: Int, height: Int, origin: P2, canvasOrigin: P2, surface: Bool, commands: MTLCommandBuffer) -> Pass? {
             guard width > 0, height > 0, let t = ensureTarget(width, height) else { return nil }
             let bound = draw.bound
             let frame = draw.frame
@@ -556,6 +572,7 @@ extension Arm3D {
             }
             comp.set(Self.sides, Swift.max(frame.sides.x, -1e9), Swift.min(frame.sides.y, 1e9), origin.x, origin.y)
             comp.set(Self.line, 0, 0, 0, frame.presence)
+            comp.at(Self.rows, 0, Self.frameRows)
             // The upper arm's mark on her frame (`markUpperArm`), when what is drawn over it is to be drawn again there, or
             // a cloth lifted off her with it is drawn over it.
             var markU: (up: U, low: U)?
@@ -699,34 +716,43 @@ extension Arm3D {
             if let handMarkU, let w = handBuffers(wrist, pic: nil, hang: nil), let hm = handBuffers(hand, pic: nil, hang: nil) {
                 handMark = HandMark(u: handMarkU, wrist: w, hand: hm)
             }
-            return Pass(composite: comp, resolved: t.resolved, sleeveTextures: sleeveGroup, handTextures: handGroup, marks: marks, handMark: handMark)
+            return Pass(composite: comp, canvasOrigin: canvasOrigin, resolved: t.resolved, sleeveTextures: sleeveGroup, handTextures: handGroup, marks: marks, handMark: handMark)
         }
 
-        /// Lays the arm rendered last onto her frame (`e` open on it, her canvas's viewport set).
+        /// Lays the arm rendered last onto her canvas (`e` open on it, upside down, her canvas's viewport set).
         func composite(_ e: MTLRenderCommandEncoder, _ arm: Pass) {
-            guard use(e, .composite, .off, .over, .frame) else { return }
+            guard use(e, .composite, .off, .over, .canvas) else { return }
             bind(e, [arm.resolved])
-            uniforms(e, arm.composite)
+            var u = arm.composite
+            u.at(Self.rows, 0, Self.rows(.canvas))
+            u.at(Self.sides, 2, arm.canvasOrigin.x)
+            u.at(Self.sides, 3, arm.canvasOrigin.y)
+            uniforms(e, u)
             full(e)
         }
 
         /// `markUpperArm`: the stencil bit set where her upper arm is (with `upper`; else only where it was set before),
-        /// less where the forearm or hand crosses it.
-        func mark(_ e: MTLRenderCommandEncoder, _ arm: Pass, upper: Bool) {
+        /// less where the forearm or hand crosses it; on her canvas or her surface as kept (`into`).
+        func mark(_ e: MTLRenderCommandEncoder, _ arm: Pass, upper: Bool, into: Into) {
             guard let m = arm.marks, let h = arm.handMark else { return }
-            guard use(e, .sleeve, .markArm, .mark, .frame) else { return }
+            func drawn(_ u: U) -> U {
+                var u = u
+                u.at(Self.rows, 0, Self.rows(into))
+                return u
+            }
+            guard use(e, .sleeve, .markArm, .mark, into) else { return }
             bind(e, arm.sleeveTextures)
             if upper {
                 e.setStencilReferenceValue(Self.stencil)
-                uniforms(e, m.up.u)
+                uniforms(e, drawn(m.up.u))
                 draw(e, m.up.gpu)
             }
             e.setStencilReferenceValue(0)
-            uniforms(e, m.low.u)
+            uniforms(e, drawn(m.low.u))
             draw(e, m.low.gpu)
-            guard use(e, .hand, .markArm, .mark, .frame) else { return }
+            guard use(e, .hand, .markArm, .mark, into) else { return }
             bind(e, arm.handTextures)
-            uniforms(e, h.u)
+            uniforms(e, drawn(h.u))
             draw(e, h.wrist)
             draw(e, h.hand)
         }
