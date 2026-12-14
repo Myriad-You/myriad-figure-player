@@ -11,8 +11,8 @@ import UniformTypeIdentifiers
 
 private let pink: [UInt8] = [240, 170, 190, 255], gold: [UInt8] = [210, 160, 40, 255]
 
-/// A sleeve as partSplit.test.ts draws its choker, at twice the size: 120×80, its top 32 rows pink cloth and a gold
-/// charm (20×32 at 30, 28) hanging from it into the open below; `whole`: pink all over, nothing hanging.
+/// A sleeve drawn as partSplit.test.ts draws its choker, larger: 120×80, its top 32 rows pink cloth and a gold charm
+/// (20×32 at 30, 28) hanging from it into the open below; `whole`: pink all over, nothing hanging.
 private func sleeve(whole: Bool = false) -> [UInt8] {
     (0..<80).flatMap { y in (0..<120).flatMap { x -> [UInt8] in
         if whole || (x >= 30 && x < 50 && y >= 28 && y < 60) { return whole ? pink : gold }
@@ -45,7 +45,7 @@ private func dressed(_ sleeves: [(name: String, side: String, at: (Double, Doubl
                                      decode: nil, shouldInterpolate: false, intent: .defaultIntent))
     let png = NSMutableData()
     let destination = try #require(CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil))
-    CGImageDestinationAddImage(destination, image, nil); #expect(CGImageDestinationFinalize(destination))
+    CGImageDestinationAddImage(destination, image, nil); try #require(CGImageDestinationFinalize(destination))
     let asset = try RigPreviewAsset(playbackData: try JSONEncoder().encode(JSONValue.object(document)), atlasData: png as Data)
     return try asset.prepareSceneGeometry()
 }

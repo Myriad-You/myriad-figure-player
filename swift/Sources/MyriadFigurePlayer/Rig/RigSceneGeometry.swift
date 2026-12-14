@@ -18,18 +18,19 @@ public struct RigSceneGeometry: Sendable {
         let document = artwork.document, sources = document.layers, entries = artwork.plan.renderSources, images = artwork.images, anchors = document.anchors
         func bounds(_ l: RigPlaybackDocument.Layer) -> RigLayerBounds { .init(x: l.x,y: l.y,w: l.w,h: l.h,side: l.side) }
         let faceID = sources.firstIndex { $0.role == "face" }
-        // The face's outline as drawn: layerGpuBinding.ts measures it (:183) before it plains the skin under the hair and
-        // clears the temples the side locks cover, outline and all (:248).
+        // The face's outline as drawn: layerGpuBinding.ts measures it (:186) before it plains the skin under the hair and
+        // clears the temples the side locks cover, outline and all (:249).
         headSilhouette = try faceID.flatMap { RigHeadTurn.Silhouette(layer: bounds(sources[$0]),image: try artwork.atlas.crop(sources[$0].atlas)) }
         turnFeatures = RigHeadTurn.features(layers: sources)
         // Whether her hands hold each other and whether one is at her face, from her sleeves as drawn: layerGpuBinding.ts
-        // reads them (:176, :179) before it cuts out what hangs from them to a layer of its own.
-        func drawn(_ id: Int) throws -> RigContactRaster { try artwork.atlas.crop(sources[id].atlas) }
+        // reads them (:176, :179) before it cuts out what hangs from them to a layer of its own. (Each read once.)
+        var sleeves = [Int:RigContactRaster]()
+        for id in sources.indices where sources[id].role == "handwear" { sleeves[id] = try artwork.atlas.crop(sources[id].atlas) }
         let left = sources.firstIndex { $0.role == "handwear" && $0.side == "L" }, right = sources.firstIndex { $0.role == "handwear" && $0.side == "R" }
-        if let left, let right { armsLinked = RigArm.touching(first: bounds(sources[left]),firstImage: try drawn(left),second: bounds(sources[right]),secondImage: try drawn(right)) } else { armsLinked = false }
+        if let left, let right { armsLinked = RigArm.touching(first: bounds(sources[left]),firstImage: sleeves[left],second: bounds(sources[right]),secondImage: sleeves[right]) } else { armsLinked = false }
         linkedArmAnchorX = armsLinked ? (min(sources[left!].x,sources[right!].x) + max(sources[left!].x + sources[left!].w,sources[right!].x + sources[right!].w)) / 2 : nil
         let face = anchors.face, faceBounds = RigFaceBounds(x0: face.x0,y0: face.y0,x1: face.x1,y1: face.y1)
-        handTouchesHead = RigArm.handTouchesHead(arms: try sources.indices.filter { sources[$0].role == "handwear" }.map { (bounds(sources[$0]),try drawn($0)) },face: faceBounds)
+        handTouchesHead = RigArm.handTouchesHead(arms: sources.indices.filter { sources[$0].role == "handwear" }.map { (bounds(sources[$0]),sleeves[$0]) },face: faceBounds)
         let contentBottom = sources.map { $0.y + $0.h }.max() ?? 0, contactAnchors = RigContactAnchors(face: faceBounds,neckPivot: anchors.neckPivot,neckBottom: anchors.neckBottom,skeleton: anchors.skeleton)
         var contacts = [Int:RigCollarContact](), collar: Collar?
         for (id,source) in sources.enumerated() where source.role == "collar-front" {
