@@ -1561,6 +1561,34 @@ fn her_shoulders_seams_are_drawn_over_her_top_as_it_was_before_her_collar_was_pl
 }
 
 #[test]
+fn her_head_turns_about_her_face_as_it_was_drawn_not_as_its_hidden_skin_was_filled() {
+    // Her face, her fringe over it down to just above her eyes and out past its sides: at load the skin under the
+    // fringe is filled, and beside her eyes, above them, what the fringe covers is cleared (`fillHiddenSkinSteps`,
+    // `clearHiddenTemples`), and her face no longer reads as it was drawn.
+    let skin = |_: f32, _: f32| SKIN;
+    let hair = |_: f32, _: f32| [60, 40, 30, 255];
+    let layers: [Painted; 2] = [("face", "face", [100.0, 20.0, 100.0, 100.0], 0, &skin), ("front-hair", "front-hair", [96.0, 16.0, 108.0, 56.0], 110, &hair)];
+    let (manifest, rgba) = painted_package(&layers);
+    let mut m: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
+    let p = &mut m["anime25dPlayback"];
+    for l in p["layers"].as_array_mut().unwrap() {
+        l["group"] = json!("head");
+    }
+    p["anchors"]["eyeL"] = json!({"x0": 120, "x1": 140, "y0": 75, "y1": 85, "icx": 130, "icy": 80, "closeY": 82});
+    p["anchors"]["eyeR"] = json!({"x0": 160, "x1": 180, "y0": 75, "y1": 85, "icx": 170, "icy": 80, "closeY": 82});
+    let rig = Rig::read(&serde_json::to_vec(&m).unwrap(), &png_of(256, 256, &rgba)).unwrap();
+    let atlas = &rig.atlas;
+    let repainted = crate::turn::Silhouette::of(&rig.playback, atlas.width as usize, atlas.height as usize, &atlas.levels[0]);
+    let drawn = crate::turn::Silhouette::of(&rig.playback, 256, 256, &rgba);
+    assert!(drawn.is_some() && repainted.is_some());
+    assert_ne!(repainted, drawn, "her face is repainted at load");
+    // Her head turns about her face as drawn (`headSilhouetteFromFace` reads it before it is repainted).
+    assert_eq!(rig.playback.face_outline, drawn);
+    let mesh = Mesh::build(&rig.playback).unwrap();
+    assert_eq!(Stage::new(&rig.playback, &mesh, Some(&rig.atlas)).face_outline(), drawn.as_ref());
+}
+
+#[test]
 fn what_her_neck_hides_of_her_top_is_plained_into_its_cloth_and_nothing_that_shows_changes() {
     let skin = |_: f32, _: f32| SKIN;
     // Under her neck the decomposition painted stray pink.
