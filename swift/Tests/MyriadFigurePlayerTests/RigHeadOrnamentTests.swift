@@ -35,13 +35,16 @@ private func ornament(width: Int = 20, height: Int = 40, pinned: Range<Int> = 0.
     // ...and its tenth rounded as Math.round does, a half up: 25 rows hang, so three are the top, the third aside.
     let aside = SIMD2<Double>(100 + 12.0 / 20 * 40,70)
     #expect(start(ornament(bend: 12,lower: 15..<17,bottom: 34)) == aside)
-    // A row three quarters full is still the pinned piece; one under half full of its fullest hangs.
-    #expect(start(ornament(pinned: 0..<10,chain: 0..<15,bend: 11,lower: 9..<11))?.y == 50 + 11.0 / 40 * 80)
+    // A row filled 45% as much as its fullest, or more, is still the pinned piece; one filled less hangs.
+    #expect(start(ornament(pinned: 0..<10,chain: 0..<9,bend: 11,lower: 9..<11))?.y == 50 + 11.0 / 40 * 80)
     #expect(start(ornament(pinned: 0..<10,chain: 0..<8,bend: 11,lower: 9..<11))?.y == 70)
     // Too little hanging below it to swing (less than 15% of its rows: one of 11, not two of 12), nothing drawn, or no
     // drawing: nothing hangs.
     #expect(start(ornament(bottom: 10)) == nil)
     #expect(start(ornament(bottom: 11)) != nil)
+    // Just 15% of its rows hanging is enough: three of twenty.
+    #expect(start(ornament(height: 20,pinned: 0..<17,bottom: 19)) != nil)
+    #expect(start(ornament(height: 20,pinned: 0..<17,bottom: 18)) == nil)
     #expect(start(.init(width: 20,height: 40,pixels: .init(repeating: 0,count: 20 * 40 * 4))) == nil)
     #expect(start(nil) == nil)
 }
@@ -93,15 +96,19 @@ private func atlas() throws -> Data {
     return data as Data
 }
 
-/// The test playback (PlayerTests.swift) with back hair and a fringe drawn over it, the head keyed to turn when `keyed`,
-/// (drawn under the ornaments but for `fringeZ`), and head ornaments: a tassel the inventory says hangs, drawn as a pinned bar and a chain under it (the atlas's top
-/// right quarter), and a charm it says hangs too, drawn filled; on the back hair, a pin drawn over the fringe and half on
-/// it, one drawn behind it, and one only a sliver on it; and one on the fringe itself.
-private func ornamented(keyed: Bool, fringeZ: Double = 1) throws -> RigSceneMotion {
+/// The test playback (PlayerTests.swift) with back hair and a fringe over it, the head keyed to turn when `keyed`, and
+/// head ornaments: a tassel the inventory says hangs, drawn as a pinned bar and a chain under it (the atlas's top right
+/// quarter), and a charm it says hangs too, drawn filled; on the back hair, a pin drawn over the fringe and half on it,
+/// one drawn behind it, one listed before it, and one only a sliver on it; and one on the fringe itself. The fringe is
+/// drawn under the ornaments but for `fringeZ`; without `drawnAt`, no layer of these says where it is drawn, and each is
+/// drawn in its place in the list.
+private func ornamented(keyed: Bool, fringeZ: Double = 1, drawnAt: Bool = true) throws -> RigSceneMotion {
     func layer(_ name: String, _ role: String, _ rect: [Double], z: Double, quarter: Double = 0) -> JSONValue {
-        .object(["name": .string(name), "role": .string(role), "group": .string("head"), "side": .null, "fade": .null, "phys": .null,
-                 "x": .number(rect[0]), "y": .number(rect[1]), "w": .number(rect[2]), "h": .number(rect[3]), "z": .number(z), "depth": .number(1.2),
-                 "atlas": .object(["x": .number(quarter), "y": .number(0), "w": .number(0.5), "h": .number(0.5)]), "strands": .array([])])
+        var fields: [String: JSONValue] = ["name": .string(name), "role": .string(role), "group": .string("head"), "side": .null, "fade": .null, "phys": .null,
+                 "x": .number(rect[0]), "y": .number(rect[1]), "w": .number(rect[2]), "h": .number(rect[3]), "depth": .number(1.2),
+                 "atlas": .object(["x": .number(quarter), "y": .number(0), "w": .number(0.5), "h": .number(0.5)]), "strands": .array([])]
+        if drawnAt { fields["z"] = .number(z) }
+        return .object(fields)
     }
     func part(_ name: String, _ layer: String, _ box: [Double]) -> JSONValue {
         .object(["name": .string(name), "layer": .string(layer), "separate": .bool(true), "box": .array(box.map(JSONValue.number)),
@@ -110,6 +117,7 @@ private func ornamented(keyed: Bool, fringeZ: Double = 1) throws -> RigSceneMoti
     }
     let data = try playback(sampleLayers + [
         layer("back-hair", "back-hair", [0, 0, 300, 260], z: 0),
+        layer("early", "headwear", [120, 115, 60, 20], z: 0.5),
         layer("front-hair", "front-hair", [150, 0, 150, 200], z: fringeZ),
         layer("tassel", "headwear", [20, 150, 40, 80], z: 3, quarter: 0.5),
         layer("charm", "headwear", [20, 20, 30, 30], z: 3),
@@ -160,11 +168,12 @@ private func ornamented(keyed: Bool, fringeZ: Double = 1) throws -> RigSceneMoti
         return try #require(entries[index].attachment)
     }
     let over = try attachment("over"), behind = try attachment("behind"), sliver = try attachment("sliver"), fringePin = try attachment("fringe-pin")
+    let early = try attachment("early")
     // On the back hair, drawn over the fringe with half of it on the fringe: pinned on the side of the head.
     #expect(over.hostName == "back-hair" && over.coiffure)
     // Drawn behind the fringe, it sits in the back hair; only a sliver on the fringe, it is not on it; on the fringe
     // itself, it goes as the fringe does already.
-    #expect(behind.hostName == "back-hair" && !behind.coiffure)
+    #expect(behind.hostName == "back-hair" && !behind.coiffure && early.hostName == "back-hair" && !early.coiffure)
     #expect(sliver.hostName == "back-hair" && !sliver.coiffure)
     #expect(fringePin.hostName == "front-hair" && !fringePin.coiffure)
     // As the head turns, it goes across as the fringe's surface does at its anchor, less as the back hair's does; both on
@@ -245,4 +254,20 @@ private func ornamented(keyed: Bool, fringeZ: Double = 1) throws -> RigSceneMoti
         }
         #expect(carried == !keyed)
     }
+}
+
+@Test @MainActor func anOrnamentWithoutItsPlaceInTheDrawingIsDrawnInItsPlaceInTheList() throws {
+    // With no layer saying where it is drawn, each is drawn where it is listed (z ?? its place among the hosts): the pin
+    // listed after the fringe is drawn over it, as is the one listed after it that was drawn behind it by its z; the one
+    // listed before the fringe is drawn under it.
+    let scene = try ornamented(keyed: false,drawnAt: false), entries = scene.bindings.surfaces.attachments.entries, geometry = scene.bindings.geometry.layers
+    func attachment(_ name: String) throws -> RigLayerAttachment {
+        let index = try #require(geometry.firstIndex { $0.entry.source.name == name })
+        return try #require(entries[index].attachment)
+    }
+    #expect(geometry.allSatisfy { $0.entry.source.name != "front-hair" || $0.entry.source.z == nil })
+    let over = try attachment("over"), behind = try attachment("behind"), early = try attachment("early")
+    #expect(over.hostName == "back-hair" && over.coiffure)
+    #expect(behind.hostName == "back-hair" && behind.coiffure)
+    #expect(early.hostName == "back-hair" && !early.coiffure)
 }

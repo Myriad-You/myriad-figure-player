@@ -84,7 +84,7 @@ public struct RigEarwearPhysics: Codable, Sendable {
         guard length > 0 else { return nil }
         return .init(length: length,faceHeight: faceHeight,side: side == "L" ? -1 : 1)
     }
-    /// bindHangBend (earwearPhysics.ts:43, 188649d47): a piece cut out of the layer it shared bends from its cut
+    /// bindHangBend (earwearPhysics.ts:96, 188649d47): a piece cut out of the layer it shared bends from its cut
     /// instead of swinging stiff; its top stays on its host and its swing takes over below, over 60% of its length
     /// (a stiff gem or metal charm, stiffness ≥ 0.5, only over its link, 25%). Each vertex's share of the swing, Float32.
     /// A head ornament (one hanging `from` its pinned piece): the pinned piece stays on its host, and what hangs below

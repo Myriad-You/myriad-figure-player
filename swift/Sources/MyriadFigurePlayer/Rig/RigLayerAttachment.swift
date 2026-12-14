@@ -41,7 +41,7 @@ public struct RigLayerAttachment: Sendable {
     public let meshSamples: [RigAttachmentMesh.Sample]?
     /// A head ornament on the back hair drawn over the front hair is pinned on the side of the head, and goes across as the
     /// coiffure's surface does as the head turns (layerAttachment.ts `coiffure`, carryWithCoiffure).
-    public var coiffure = false
+    public internal(set) var coiffure = false
 
     public static func image(_ source: Source, _ read: ReadPixels?) -> RigContactRaster? { guard let image = read?(source), image.valid else { return nil }; return image }
     static func footprint(_ source: Source, _ image: RigContactRaster?) -> [Footprint] {

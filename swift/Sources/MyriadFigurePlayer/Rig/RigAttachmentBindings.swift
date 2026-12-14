@@ -138,7 +138,12 @@ public struct RigAttachmentBindings: Sendable {
     /// rides the piece hung on the ear (else the largest), so a turning head never pulls them apart.
     private static func shareEarringHosts(_ entries: inout [Entry], sources: [Int:RigLayerAttachment.Source], hanging: Hanging?, readPixels: @escaping RigLayerAttachment.ReadPixels) {
         // One that follows what it is worn on rides that itself (RigLayerMount).
-        let earrings = entries.indices.filter { entries[$0].source.role == "earwear" && entries[$0].attachment != nil && entries[$0].source.mount == nil }
+        // (A loop, as shareHatAnchor's: an entry read in a filter's closure is a copy of it on the stack.)
+        var earrings = [Int]()
+        for index in entries.indices {
+            let source = entries[index].source
+            if source.role == "earwear", source.mount == nil, entries[index].attachment != nil { earrings.append(index) }
+        }
         func touches(_ a: RigLayerAttachment.Source, _ b: RigLayerAttachment.Source) -> Bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
         var placed = Set<Int>()
         for earring in earrings where !placed.contains(earring) {
