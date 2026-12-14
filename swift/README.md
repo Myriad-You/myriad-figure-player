@@ -22,7 +22,7 @@ import MyriadFigurePlayer
 
 let asset = try RigPreviewAsset(playbackData: manifest, atlasData: atlasPNG)
 // 传整份 manifest、胸部启用且来源不是 ai-vision 时，胸部照网页版按包里上衣对胸骨的蒙皮权重摆
-// （只传 playback、蒙皮不成方格时，整件上衣都算胸部）
+// （只传 playback、缺胸骨或上衣部件、蒙皮不成方格时，整件上衣都算胸部）
 let bindings = try asset.prepareSceneBindings()
 var scene = try RigSceneMotion(bindings: bindings)
 let renderer = try RigSceneRenderer(bindings: bindings, device: device)
