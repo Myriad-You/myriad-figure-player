@@ -1279,7 +1279,7 @@ impl Body {
         let pitch = pitch.as_ref().filter(|p| p.active());
         for (layer, range) in ranges.iter().enumerate() {
             let Some(range) = range.clone() else { continue };
-            let (skin, skirt, key, sways) = (self.skins[layer], self.skirts[layer], self.keys[layer].as_ref(), &self.sways[layer]);
+            let (skin, key) = (self.skins[layer], self.keys[layer].as_ref());
             let sole = self.soles[layer].as_deref();
             // (Her sleeves are columns too, turned with her top in `face.rs`.)
             let column = self.columns[layer].as_ref().filter(|_| matches!(skin, Skin::Leg(_)) || self.kinds[layer] == pitch::Kind::Trunk);
@@ -1315,27 +1315,46 @@ impl Body {
                         }
                     }
                 }
-                if let Some(skirt) = skirt {
-                    q = skirt.trail(q, r, self.stance.skirt_swing, self.stance.skirt_lift);
-                }
-                for sway in sways {
-                    let share = sway.share(r[0], r[1]);
-                    if let Some(lag) = lags.get(sway.spring).copied().flatten()
-                        && share > 0.0
-                    {
-                        q = [q[0] + lag.lag[0] * share * sway.gain, q[1] + lag.lag[1] * share * sway.gain];
-                    }
-                }
-                let mut q = self.rest.skin(q, r[1], skin, pose);
-                // Then she leans toward you or away with them.
-                if let Some(pitch) = pitch {
-                    q = pitch.carry_point(q, self.kinds[layer], r);
-                    if roots && self.kinds[layer] == pitch::Kind::Head {
-                        q = pitch.head_travel(q);
-                    }
-                }
+                let q = self.on_bones(pose, layer, q, r, lags, pitch, roots);
                 *p = [q[0] as f32, q[1] as f32];
             }
+        }
+    }
+
+    /// A point of `layer` at `q`, resting at `r`, as her bones carry it (`carryOnFigure`): her skirt's trail, her
+    /// parts' sways (`lags`), her skin at `pose`, and her lean (`pitch`, her hair's `roots` thrown by how far her
+    /// head travels).
+    #[allow(clippy::too_many_arguments)]
+    fn on_bones(&self, pose: &Pose, layer: usize, mut q: [f64; 2], r: [f64; 2], lags: &[Option<Lag>], pitch: Option<&Pitch>, roots: bool) -> [f64; 2] {
+        if let Some(skirt) = &self.skirts[layer] {
+            q = skirt.trail(q, r, self.stance.skirt_swing, self.stance.skirt_lift);
+        }
+        for sway in &self.sways[layer] {
+            let share = sway.share(r[0], r[1]);
+            if let Some(lag) = lags.get(sway.spring).copied().flatten()
+                && share > 0.0
+            {
+                q = [q[0] + lag.lag[0] * share * sway.gain, q[1] + lag.lag[1] * share * sway.gain];
+            }
+        }
+        let mut q = self.rest.skin(q, r[1], self.skins[layer], pose);
+        // Then she leans toward you or away with them.
+        if let Some(pitch) = pitch {
+            q = pitch.carry_point(q, self.kinds[layer], r);
+            if roots && self.kinds[layer] == pitch::Kind::Head {
+                q = pitch.head_travel(q);
+            }
+        }
+        q
+    }
+
+    /// Her neck drawn through her front collar's opening, `clip` in `out` (rest in `rest`), carried on her bones as her
+    /// neck would be (`carryCollarClipOnFigure`): only what they do to any point of it, none of her neck's own grid.
+    pub fn carry_clip(&self, clip: &crate::mesh::Clip, rest: &[[f32; 2]], out: &mut [[f32; 2]]) {
+        let pitch = self.pitch.as_ref().filter(|p| p.active());
+        for (p, r) in out[clip.vertices.clone()].iter_mut().zip(&rest[clip.vertices.clone()]) {
+            let q = self.on_bones(&self.pose, clip.layer, [p[0] as f64, p[1] as f64], [r[0] as f64, r[1] as f64], &self.lags, pitch, false);
+            *p = [q[0] as f32, q[1] as f32];
         }
     }
 

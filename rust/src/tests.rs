@@ -1918,8 +1918,24 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
         // Touched, her neck is where it is drawn, in the opening (`touchLayersFor`): there beside where its grid
         // rests, as her head has carried it to her right, and no longer at its left edge, where nothing is drawn.
         let atlas = Atlas { width: 256, height: 256, levels: vec![rgba.clone()] };
-        assert_eq!(stage.region_at(&playback, &mesh, &atlas, [67.0, 35.0]), Some(crate::hit::Region::Body), "standing {standing}");
+        let edge = at[top + 3];
+        assert_eq!(mesh.rest[top + 3], [65.0, 53.5]);
+        let beside = [edge[0] - 1.0, edge[1] - 1.0];
+        assert!(beside[0] > 65.5, "standing {standing}: {beside:?}");
+        assert_eq!(stage.region_at(&playback, &mesh, &atlas, beside), Some(crate::hit::Region::Body), "standing {standing}");
         assert_eq!(stage.region_at(&playback, &mesh, &atlas, [36.0, 30.0]), None, "standing {standing}");
+        // Down where the collar closes, the opening goes with the collar round it, a bust or standing: on her bones
+        // as her neck would be (`carryCollarClipOnFigure`), and turned at her neck's depth (`figureFrontDepth`).
+        let collar = mesh.ranges[1].clone().unwrap();
+        let moved = |i: usize| [at[i][0] - mesh.rest[i][0], at[i][1] - mesh.rest[i][1]];
+        for i in opening.vertices.clone().filter(|&i| mesh.rest[i][1] > 85.0) {
+            let near = collar.clone().min_by(|&a, &b| {
+                let d = |j: usize| (mesh.rest[j][0] - mesh.rest[i][0]).hypot(mesh.rest[j][1] - mesh.rest[i][1]);
+                d(a).total_cmp(&d(b))
+            }).unwrap();
+            let (o, c) = (moved(i), moved(near));
+            assert!((o[0] - c[0]).hypot(o[1] - c[1]) < 0.25, "standing {standing}: {:?} {o:?}, collar {:?} {c:?}", mesh.rest[i], mesh.rest[near]);
+        }
     }
 }
 
