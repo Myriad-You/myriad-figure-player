@@ -3,13 +3,13 @@ use serde_json::json;
 use crate::*;
 use crate::split::{Art, Pixels};
 
-fn layer(name: &str, role: &str, side: Option<&str>, fade: Option<&str>, [x, y, w, h]: [f32; 4]) -> serde_json::Value {
+pub(crate) fn layer(name: &str, role: &str, side: Option<&str>, fade: Option<&str>, [x, y, w, h]: [f32; 4]) -> serde_json::Value {
     json!({"name": name, "role": role, "group": "head", "side": side, "fade": fade, "phys": null,
            "x": x, "y": y, "w": w, "h": h, "z": 0, "depth": 1,
            "atlas": {"x": 0.0, "y": 0.0, "w": 0.5, "h": 0.5}, "strands": []})
 }
 
-fn manifest(layers: Vec<serde_json::Value>) -> Vec<u8> {
+pub(crate) fn manifest(layers: Vec<serde_json::Value>) -> Vec<u8> {
     // The parts every package names: open and shut eyes, and the five mouths.
     let parts: Vec<serde_json::Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
         .into_iter()
@@ -127,7 +127,7 @@ fn the_atlas_is_premultiplied_and_drawn_with_two_smaller_levels() {
     assert!(Atlas::decode(b"not a png").is_err());
 }
 
-fn png_bytes(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
+pub(crate) fn png_bytes(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, width, height);
     encoder.set_color(png::ColorType::Rgba);
@@ -1682,7 +1682,7 @@ fn painted_package(layers: &[Painted]) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// A PNG of `rgba` (straight, `width` × `height`).
-fn png_of(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+pub(crate) fn png_of(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, width, height);
     encoder.set_color(png::ColorType::Rgba);
@@ -3649,7 +3649,7 @@ fn a_pair_of_twin_tails_swings_looser_and_nothing_else_does() {
 
 /// The stage alone, given `driver` each frame (no driving of its own): every frame's pose and
 /// positions at 60 frames a second up to `seconds`.
-fn staged(playback: &Playback, atlas: Option<&Atlas>, driver: &Driver, seconds: f64) -> (Pose, Vec<[f32; 2]>) {
+pub(crate) fn staged(playback: &Playback, atlas: Option<&Atlas>, driver: &Driver, seconds: f64) -> (Pose, Vec<[f32; 2]>) {
     let mesh = Mesh::build(playback).unwrap();
     let mut stage = Stage::new(playback, &mesh, atlas);
     let (mut t, mut last) = (0.0, None::<f64>);

@@ -148,6 +148,8 @@ pub(crate) fn steady() -> bool {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_canvas;
+#[cfg(test)]
 mod tests_frame;
 #[cfg(test)]
 mod tests_light;

@@ -1,6 +1,8 @@
 //! Draws a modelled gesture arm with wgpu (`Arm3DView`, `arm3dTarget.ts`): into a target of its
 //! own (four samples, with depth and stencil), the gap shadow between the fingers over it, then
-//! onto her; and marks where her upper arm is, for what is drawn over it to be drawn again there.
+//! onto her canvas (as many samples as hers, upside down as she is drawn there: `render::SAMPLES`);
+//! and marks where her upper arm is, for what is drawn over it to be drawn again there. On her
+//! surface for the light, as kept, one sample the right way up.
 
 use std::collections::HashMap;
 
@@ -23,6 +25,9 @@ pub(crate) const STENCIL: u32 = 16;
 const SAMPLES: u32 = 4;
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
+/// Her canvas's stencil (`render::SAMPLES` a pixel): a stencil alone, as the web's canvas has, nothing
+/// drawn into it reading depth.
+pub(crate) const CANVAS_STENCIL: wgpu::TextureFormat = wgpu::TextureFormat::Stencil8;
 
 /// One block of the `Arm` uniform, field by field as arm3d.wgsl lays it out (40 vec4).
 #[derive(Clone, Copy)]
@@ -81,8 +86,16 @@ const ROWS: usize = 39;
 /// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as
 /// GL's framebuffer has them (the web's arm target, as ANGLE lays it in Metal's memory).
 pub(crate) const TARGET_ROWS: f64 = -1.0;
-/// `rows` for what is drawn into her frame, its rows down from the top.
+/// `rows` for what is drawn into her frame the right way up (her surface as kept), its rows down from
+/// the top.
 pub(crate) const FRAME_ROWS: f64 = 1.0;
+
+/// `rows` for what is drawn `into` a target: all but her surface as kept are drawn upside down, the
+/// arm's own targets as the web's arm target and her canvas as the web's canvas, as ANGLE lays both
+/// in Metal's memory.
+pub(crate) fn rows(into: Into) -> f64 {
+    if into == Into::Frame { FRAME_ROWS } else { TARGET_ROWS }
+}
 
 /// Which way a front face winds drawn `into` a target: turned over by its rows (`rows`), the way round
 /// it winds is too.
@@ -159,7 +172,7 @@ struct Key {
     cull: bool,
     ds: Ds,
     blend: Blend,
-    /// Drawn into the four-sample target, a one-sample one, or her frame (with its own format).
+    /// Drawn into the four-sample target, a one-sample one, her canvas or her surface as kept.
     target: Into,
 }
 
@@ -167,6 +180,9 @@ struct Key {
 pub(crate) enum Into {
     Msaa,
     Plain,
+    /// Her canvas: her frame's format, her canvas's samples and stencil, upside down.
+    Canvas,
+    /// Her surface for the light as kept: her frame's format, one sample, the right way up.
     Frame,
 }
 
@@ -315,7 +331,7 @@ impl View {
             };
             let write = if key.blend == Blend::Mark { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
             let format = match key.target {
-                Into::Frame => frame_format,
+                Into::Frame | Into::Canvas => frame_format,
                 _ => COLOR,
             };
             let stencil_face = |compare: wgpu::CompareFunction, pass: wgpu::StencilOperation| wgpu::StencilFaceState { compare, fail_op: wgpu::StencilOperation::Keep, depth_fail_op: wgpu::StencilOperation::Keep, pass_op: pass };
@@ -331,7 +347,8 @@ impl View {
                         _ => (stencil_face(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep), 0xff, 0),
                     };
                     Some(wgpu::DepthStencilState {
-                        format: DEPTH,
+                        // (Nothing drawn into her canvas reads depth.)
+                        format: if key.target == Into::Canvas { CANVAS_STENCIL } else { DEPTH },
                         depth_write_enabled: Some(depth_write),
                         depth_compare: Some(depth_compare),
                         stencil: wgpu::StencilState { front: face, back: face, read_mask: read, write_mask: write },
@@ -339,7 +356,12 @@ impl View {
                     })
                 }
             };
-            let multisample = wgpu::MultisampleState { count: if key.target == Into::Msaa { SAMPLES } else { 1 }, ..Default::default() };
+            let count = match key.target {
+                Into::Msaa => SAMPLES,
+                Into::Canvas => crate::render::SAMPLES,
+                Into::Plain | Into::Frame => 1,
+            };
+            let multisample = wgpu::MultisampleState { count, ..Default::default() };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("arm3d"),
                 layout: Some(layout),
@@ -410,11 +432,12 @@ impl View {
     }
 
     /// The arm of `draw` into its own target, ready to be laid on her (`draw`, up to the composite);
-    /// `size` is her canvas's size in the frame. Uniform blocks are written into `blocks`.
-    #[allow(clippy::too_many_arguments)]
+    /// `size` is her canvas's size in the frame, `origin` where it starts there, rows down from the
+    /// top, `canvas_origin` where with her frame drawn upside down, rows up from the bottom. Uniform
+    /// blocks are written into `blocks`.
     /// With `surface`, it is to be laid on her surface for the light as well, its hand marked there.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, draw: &Draw, size: (u32, u32), origin: [f32; 2], base: &mut usize, surface: bool) -> Option<Pass> {
+    pub(crate) fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, draw: &Draw, size: (u32, u32), origin: [f32; 2], canvas_origin: [f32; 2], base: &mut usize, surface: bool) -> Option<Pass> {
         if size.0 == 0 || size.1 == 0 {
             return None;
         }
@@ -424,13 +447,19 @@ impl View {
         let px = bound.px;
         let pose = lift_forearm(&bound.shape, &frame.pose);
         let mut blocks: Vec<U> = Vec::new();
-        // (Drawn into the arm's own target, upside down; `on_frame` for what is drawn into her frame.)
+        // (Drawn into the arm's own target, upside down; `on_frame` for what is drawn into her surface as
+        // kept, `on_canvas` into her canvas.)
         let common = |u: &mut U| {
             u.set(SIZE, [frame.view[0], frame.view[1], 0.0, 6000.0 * px]);
             u.at(A, 0, 0.0);
             u.at(ROWS, 0, TARGET_ROWS);
         };
         let on_frame = |u: &mut U| u.at(ROWS, 0, FRAME_ROWS);
+        let on_canvas = |u: &U| {
+            let mut u = *u;
+            u.at(ROWS, 0, rows(Into::Canvas));
+            u
+        };
         // The sleeve as posed, its elbow turned the way it was last frame (afresh once it hangs).
         let near = if frame.hanging >= 1.0 { None } else { self.twist.get(&bound.sleeve.id).copied() };
         let sleeve = sleeve_mesh(&bound.shape, &pose, frame.hanging, px, near);
@@ -649,7 +678,13 @@ impl View {
         }
         comp.set(SIDES, [frame.sides[0].max(-1e9), frame.sides[1].min(1e9), origin[0] as f64, origin[1] as f64]);
         comp.set(LINE, [0.0, 0.0, 0.0, frame.presence]);
+        on_frame(&mut comp);
         let composite_slot = push(&mut blocks, comp);
+        // Laid on her canvas: its rows up from the bottom, where her canvas starts there.
+        let mut comp_canvas = on_canvas(&comp);
+        comp_canvas.at(SIDES, 2, canvas_origin[0] as f64);
+        comp_canvas.at(SIDES, 3, canvas_origin[1] as f64);
+        let composite_canvas_slot = push(&mut blocks, comp_canvas);
         // The upper arm's mark on her frame (`markUpperArm`), when what is drawn over it is to be
         // drawn again there.
         let mark = (!draw.leaving && (!draw.front.is_empty() || !draw.cloths.is_empty())).then(|| {
@@ -665,7 +700,9 @@ impl View {
             mu.at(C, 2, ground_on);
             let mut up = mu;
             up.at(SIZE, 2, 2.0 * px);
-            (push(&mut blocks, up), push(&mut blocks, mu))
+            let marks = [push(&mut blocks, up), push(&mut blocks, mu)];
+            let on_her_canvas = [push(&mut blocks, on_canvas(&up)), push(&mut blocks, on_canvas(&mu))];
+            (marks, on_her_canvas)
         });
         // Its hand and wrist, solid, pushed a pixel toward the eye: what marks her stencil there
         // (`markUpperArm`'s last step, `markArm3DHand`).
@@ -676,7 +713,7 @@ impl View {
             hu.at(SIZE, 2, px);
             hu.set(SOLID, [1.0, 1.0, 1.0, 1.0]);
             hu.set(LINE, [0.0, 0.0, 0.0, 1.0]);
-            push(&mut blocks, hu)
+            [push(&mut blocks, hu), push(&mut blocks, on_canvas(&hu))]
         });
         let bytes: Vec<u8> = blocks.iter().flat_map(|b| {
             let mut v = bytemuck::cast_slice::<[f32; 4], u8>(&b.0).to_vec();
@@ -800,47 +837,50 @@ impl View {
             }
         }
         let composite_group = self.group(device, &[&t.resolved]);
-        let marks = mark.map(|(up, rest_slot)| {
+        let marks = mark.map(|([up, rest_slot], [up_canvas, rest_canvas])| {
             let up_idx = mark_rows(&sleeve, frame, &bound.rest_arm.2, &pose, true);
             let low_idx = mark_rows(&sleeve, frame, &bound.rest_arm.2, &pose, false);
             let gpu_up = sleeve_buffers_with(device, &sleeve, &up_idx);
             let gpu_low = sleeve_buffers_with(device, &sleeve, &low_idx);
-            Marks { up: (at(up), gpu_up), low: (at(rest_slot), gpu_low) }
+            Marks { up: ([at(up), at(up_canvas)], gpu_up), low: ([at(rest_slot), at(rest_canvas)], gpu_low) }
         });
-        let hand_mark = hand_mark.map(|slot| HandMark { slot: at(slot), wrist: hand_buffers(device, &wrist, None, None), hand: hand_buffers(device, &hand, None, None) });
-        Some(Pass { composite: (composite_group, at(composite_slot)), sleeve_group, hand_group, marks, hand_mark })
+        let hand_mark = hand_mark.map(|[slot, canvas]| HandMark { slots: [at(slot), at(canvas)], wrist: hand_buffers(device, &wrist, None, None), hand: hand_buffers(device, &hand, None, None) });
+        Some(Pass { composite: (composite_group, at(composite_slot), at(composite_canvas_slot)), sleeve_group, hand_group, marks, hand_mark })
     }
 
-    /// Lays the arm rendered last onto her frame (`pass` open on it, her canvas's viewport set),
-    /// and where what is drawn over her upper arm is to be drawn again, marks her stencil there.
+    /// Lays the arm rendered last onto her canvas (`pass` open on it, upside down, her canvas's
+    /// viewport set).
     pub(crate) fn composite(&mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass, arm: &Pass) {
-        let key = Key { program: Program::Composite, cull: false, ds: Ds::Off, blend: Blend::Over, target: Into::Frame };
+        let key = Key { program: Program::Composite, cull: false, ds: Ds::Off, blend: Blend::Over, target: Into::Canvas };
         self.pipeline(device, key);
         pass.set_pipeline(&self.pipelines[&key]);
-        pass.set_bind_group(0, &arm.composite.0, &[arm.composite.1]);
+        pass.set_bind_group(0, &arm.composite.0, &[arm.composite.2]);
         pass.draw(0..3, 0..1);
     }
 
     /// `markUpperArm`: the stencil bit set where her upper arm is (with `upper`; else only where it
-    /// was set before), less where the forearm or hand crosses it.
-    pub(crate) fn mark(&mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass, arm: &Pass, upper: bool) {
+    /// was set before), less where the forearm or hand crosses it; on her canvas or her surface as
+    /// kept (`into`).
+    pub(crate) fn mark(&mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass, arm: &Pass, upper: bool, into: Into) {
         let (Some(m), Some(h)) = (&arm.marks, &arm.hand_mark) else { return };
         for (program, cull) in [(Program::Sleeve, false), (Program::Hand, false)] {
-            self.pipeline(device, Key { program, cull, ds: Ds::MarkArm, blend: Blend::Mark, target: Into::Frame });
+            self.pipeline(device, Key { program, cull, ds: Ds::MarkArm, blend: Blend::Mark, target: into });
         }
-        let sleeve = &self.pipelines[&Key { program: Program::Sleeve, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: Into::Frame }];
-        let hand = &self.pipelines[&Key { program: Program::Hand, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: Into::Frame }];
+        let sleeve = &self.pipelines[&Key { program: Program::Sleeve, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: into }];
+        let hand = &self.pipelines[&Key { program: Program::Hand, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: into }];
+        // Its blocks drawn the right way up, or upside down.
+        let k = usize::from(into == Into::Canvas);
         pass.set_pipeline(sleeve);
         if upper {
             pass.set_stencil_reference(STENCIL);
-            pass.set_bind_group(0, &arm.sleeve_group, &[m.up.0]);
+            pass.set_bind_group(0, &arm.sleeve_group, &[m.up.0[k]]);
             draw_gpu(pass, &m.up.1);
         }
         pass.set_stencil_reference(0);
-        pass.set_bind_group(0, &arm.sleeve_group, &[m.low.0]);
+        pass.set_bind_group(0, &arm.sleeve_group, &[m.low.0[k]]);
         draw_gpu(pass, &m.low.1);
         pass.set_pipeline(hand);
-        pass.set_bind_group(0, &arm.hand_group, &[h.slot]);
+        pass.set_bind_group(0, &arm.hand_group, &[h.slots[k]]);
         draw_gpu(pass, &h.wrist);
         draw_gpu(pass, &h.hand);
     }
@@ -863,7 +903,7 @@ impl View {
         let Some(h) = &arm.hand_mark else { return };
         pass.set_stencil_reference(STENCIL);
         pass.set_pipeline(&self.pipelines[&keys[1]]);
-        pass.set_bind_group(0, &arm.hand_group, &[h.slot]);
+        pass.set_bind_group(0, &arm.hand_group, &[h.slots[0]]);
         draw_gpu(pass, &h.wrist);
         draw_gpu(pass, &h.hand);
         pass.set_pipeline(&self.pipelines[&keys[2]]);
@@ -877,22 +917,26 @@ impl View {
     }
 }
 
-/// The marks a drawn arm leaves on her frame's stencil.
+/// The marks a drawn arm leaves on her frame's stencil: their uniforms' slots, the right way up (her
+/// surface as kept) and upside down (her canvas), and their meshes.
 pub(crate) struct Marks {
-    up: (u32, Gpu),
-    low: (u32, Gpu),
+    up: ([u32; 2], Gpu),
+    low: ([u32; 2], Gpu),
 }
 
-/// Its hand and wrist as they mark a stencil: their uniforms' slot and their meshes.
+/// Its hand and wrist as they mark a stencil: their uniforms' slots, as `Marks` has them, and their
+/// meshes.
 pub(crate) struct HandMark {
-    slot: u32,
+    slots: [u32; 2],
     wrist: Gpu,
     hand: Gpu,
 }
 
 /// An arm rendered into its own target, ready to lay on her.
 pub(crate) struct Pass {
-    composite: (wgpu::BindGroup, u32),
+    /// What binds the arm's target, and its uniforms' slots laid on her surface as kept (her canvas's
+    /// origin in it, its rows down from the top) and on her canvas (upside down).
+    composite: (wgpu::BindGroup, u32, u32),
     sleeve_group: wgpu::BindGroup,
     hand_group: wgpu::BindGroup,
     pub(crate) marks: Option<Marks>,

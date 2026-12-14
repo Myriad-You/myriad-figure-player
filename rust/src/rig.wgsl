@@ -2,6 +2,12 @@
 // premultiplied colour in gamma space, the body's roll and breath in the vertex stage, and each
 // iris clipped by its own eye white through a mask drawn first; over them all, the thinking
 // sticker by her head.
+//
+// `rows` is 1 drawn the right way up, −1 drawn into her four-sample canvas upside down, its rows up
+// from the bottom as ANGLE lays the web's GL framebuffers in Metal's memory (`render::SAMPLES`): set
+// by each pipeline with its samples. The eye mask, drawn the right way up, is then read with its rows
+// turned.
+override rows: f32 = 1.0;
 
 struct Frame {
     // (width, height, her lower edge in target pixels, a bust's fade height in target pixels)
@@ -155,7 +161,7 @@ fn vs(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, @location(2)
     let p = lifted(bent(position));
     let c = frame.canvas.xy;
     var out: Out;
-    out.position = vec4<f32>(p.x / c.x * 2.0 - 1.0, 1.0 - p.y / c.y * 2.0, 0.0, 1.0);
+    out.position = vec4<f32>(p.x / c.x * 2.0 - 1.0, (1.0 - p.y / c.y * 2.0) * rows, 0.0, 1.0);
     out.uv = uv;
     out.layer = layer;
     out.state = layer + 512u * behind;
@@ -318,7 +324,11 @@ fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
         let rect = select(frame.cry_right, frame.cry_left, left);
         color = crying(color, (in.uv - rect.xy) / rect.zw, rect, select(1.0, -1.0, left), gx, gy);
     }
-    let eye = textureLoad(eye_mask, vec2<i32>(in.position.xy), 0);
+    var masked = vec2<i32>(in.position.xy);
+    if (rows < 0.0) {
+        masked.y = i32(textureDimensions(eye_mask).y) - 1 - masked.y;
+    }
+    let eye = textureLoad(eye_mask, masked, 0);
     var clip = 1.0;
     if (l.y == 1.0) {
         clip = eye.r;
@@ -350,6 +360,15 @@ fn bust_fade_vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f3
     return vec4<f32>(select(-1.0, 3.0, index == 1u), select(-1.0, 3.0, index == 2u), 0.0, 1.0);
 }
 
+// Her canvas as resolved, upside down, written the right way up (over `bust_fade_vs`'s triangle,
+// every pixel).
+@group(0) @binding(0) var resolved: texture_2d<f32>;
+
+@fragment
+fn turn_back_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(resolved, vec2<i32>(i32(at.x), i32(textureDimensions(resolved).y) - 1 - i32(at.y)), 0);
+}
+
 @fragment
 fn bust_fade_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     // Below her lower edge (a target wider than her proportions leaves room there) is not hers.
@@ -369,7 +388,7 @@ fn sticker_vs(@builtin(vertex_index) index: u32) -> Out {
     let p = lifted(bent(frame.sticker.xy)) + corner * frame.sticker.z;
     let c = frame.canvas.xy;
     var out: Out;
-    out.position = vec4<f32>(p.x / c.x * 2.0 - 1.0, 1.0 - p.y / c.y * 2.0, 0.0, 1.0);
+    out.position = vec4<f32>(p.x / c.x * 2.0 - 1.0, (1.0 - p.y / c.y * 2.0) * rows, 0.0, 1.0);
     out.uv = corner;
     out.layer = 0u;
     out.state = 0u;
