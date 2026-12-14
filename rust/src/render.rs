@@ -1,12 +1,15 @@
 //! Drawing her with wgpu: one vertex and index buffer for every layer, the eye mask pass, then
 //! the colour pass, aspect-fit and centred in the target. The target is whatever the caller
 //! gives: the headset's SurfaceEntity, or a texture read back to a file.
+//!
+//! She is drawn into a canvas of her own as the web's figure is drawn into its canvas (`SAMPLES` a
+//! pixel, upside down), resolved, and turned back the right way up onto the target.
 
 use wgpu::util::DeviceExt;
 
 use std::collections::{HashMap, HashSet};
 
-use crate::arm3d::view::{DEPTH, STENCIL, View as ArmView};
+use crate::arm3d::view::{CANVAS_STENCIL, DEPTH, Into as ArmInto, STENCIL, View as ArmView};
 use crate::frame::{crowned, drawn};
 use crate::stage::Pose;
 use crate::mesh::{Mesh, Vertex};
@@ -22,6 +25,17 @@ const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// How much of a bust's height fades out at its lower edge: the Mac's 40 of 341 points.
 const BUST_FADE: f32 = 0.12;
+
+/// Her canvas's samples a pixel: the web's canvas is antialiased (`stage.ts` `antialias: true`), four
+/// samples where Chrome draws it. She is drawn into it as the web's figure is drawn into that canvas,
+/// upside down: ANGLE lays GL's framebuffers in Metal's memory rows up from the bottom, so a pixel's
+/// samples lie mirrored against a top-down target's and an edge's share of them with them, and the
+/// rasterizer's rules are met from the other side. Resolved, it is turned back the right way up
+/// (`docs/light.md` §5 resolves the frame out of the multisampled canvas). Her eye mask, her surface for
+/// the light as kept (what a modelled arm lays on it), the light and a bust's fade are drawn into
+/// targets of one sample, as the web's are drawn into framebuffers of their own, the right way up.
+/// (`rows` in rig.wgsl: each pipeline drawing into her canvas is made with it −1.)
+pub(crate) const SAMPLES: u32 = 4;
 
 pub struct Renderer {
     color: wgpu::RenderPipeline,
@@ -86,14 +100,22 @@ pub struct Renderer {
     rects: Vec<[f32; 4]>,
     /// Her layers drawn again where the stencil marks a modelled arm's upper arm, those with
     /// pictures of their own likewise, those drawn anywhere while the stencil is on, and a cloth
-    /// marking the stencil where it is drawn.
+    /// marking the stencil where it is drawn: into her canvas.
     front: wgpu::RenderPipeline,
     front_own: wgpu::RenderPipeline,
     free_own: wgpu::RenderPipeline,
     mark_own: wgpu::RenderPipeline,
-    /// The modelled gesture arms, and the stencil they mark on her frame.
+    /// The same onto her surface for the light as kept (one sample, the right way up): what she draws
+    /// over a modelled arm's upper arm, and a cloth marking the stencil.
+    kept_front: wgpu::RenderPipeline,
+    kept_mark_own: wgpu::RenderPipeline,
+    /// The modelled gesture arms, and the stencil they mark on her surface as kept.
     arm: ArmView,
     stencil: Option<((u32, u32), wgpu::TextureView)>,
+    /// Her canvas (`SAMPLES`), and what turns it back the right way up.
+    canvas_target: Option<CanvasTarget>,
+    turn_back: wgpu::RenderPipeline,
+    turn_back_layout: wgpu::BindGroupLayout,
     /// How far she is lifted for glasses that add light to the room (`glowed`): 0 not at all.
     glow: f32,
     /// Her brows, drawn again over her front hair as they show through it, over her face's skin
@@ -123,6 +145,16 @@ struct LightAtlas {
 struct MaskTarget {
     size: (u32, u32),
     view: wgpu::TextureView,
+    group: wgpu::BindGroup,
+}
+
+/// Her canvas, the target's size: its colour and stencil (`SAMPLES` a pixel), what it resolves to
+/// (upside down), and what binds that to be turned back.
+struct CanvasTarget {
+    size: (u32, u32),
+    color: wgpu::TextureView,
+    stencil: wgpu::TextureView,
+    resolved: wgpu::TextureView,
     group: wgpu::BindGroup,
 }
 
@@ -240,35 +272,42 @@ impl Renderer {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![1 => Float32x2, 2 => Uint32],
         };
-        let pipeline = |layouts: &[Option<&wgpu::BindGroupLayout>], entry: &str, format: wgpu::TextureFormat, blend: wgpu::BlendState, write: wgpu::ColorWrites, depth_stencil: Option<wgpu::DepthStencilState>| {
+        // Into her canvas (`SAMPLES` a pixel, upside down: `rows` −1), or one sample the right way up.
+        let drawn_with = |samples: u32| {
+            let constants: &'static [(&'static str, f64)] = if samples > 1 { &[("rows", -1.0)] } else { &[] };
+            (wgpu::PipelineCompilationOptions { constants, ..Default::default() }, wgpu::MultisampleState { count: samples, ..Default::default() })
+        };
+        #[allow(clippy::too_many_arguments)]
+        let pipeline = |layouts: &[Option<&wgpu::BindGroupLayout>], entry: &str, format: wgpu::TextureFormat, blend: wgpu::BlendState, write: wgpu::ColorWrites, depth_stencil: Option<wgpu::DepthStencilState>, samples: u32| {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(entry),
                 bind_group_layouts: layouts,
                 ..Default::default()
             });
+            let (compilation_options, multisample) = drawn_with(samples);
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs"),
-                    compilation_options: Default::default(),
+                    compilation_options: compilation_options.clone(),
                     buffers: &[Some(position_layout.clone()), Some(vertex_layout.clone())],
                 },
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil,
-                multisample: wgpu::MultisampleState::default(),
+                multisample,
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some(entry),
-                    compilation_options: Default::default(),
+                    compilation_options,
                     targets: &[Some(wgpu::ColorTargetState { format, blend: Some(blend), write_mask: write })],
                 }),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let color = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "color_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None);
+        let color = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "color_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None, SAMPLES);
         let own_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rig own picture"),
             entries: &[
@@ -277,7 +316,7 @@ impl Renderer {
                 uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
             ],
         });
-        let own = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "own_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None);
+        let own = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "own_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None, SAMPLES);
         let own_sampler = device.create_sampler(&own_sampling());
         let rects: Vec<[f32; 4]> = playback.layers.iter().map(|l| [l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h]).collect();
         let mut owned = HashMap::new();
@@ -286,28 +325,31 @@ impl Renderer {
             owned.insert((m.layer, MOUTH), picture.group(device, &own_layout, &device.create_sampler(&mouth_sampling()), rects[m.layer]));
             picture
         });
-        let glint_pipeline = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "glint_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None);
+        let glint_pipeline = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "glint_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None, SAMPLES);
         let glint = crate::glint_pass::GlintPass::new(device, queue, glint_pipeline, &own_layout, &own_sampler, ATLAS_FORMAT);
         // Only where a modelled arm's upper arm is marked (`gl.EQUAL, ARM3D_STENCIL`); anywhere;
-        // marking it.
-        let stencil = |compare: wgpu::CompareFunction, pass_op: wgpu::StencilOperation, write_mask: u32| {
+        // marking it. Her canvas's stencil is a stencil alone; her surface's as kept has depth too.
+        let stencil = |compare: wgpu::CompareFunction, pass_op: wgpu::StencilOperation, write_mask: u32, samples: u32| {
             let face = wgpu::StencilFaceState { compare, fail_op: wgpu::StencilOperation::Keep, depth_fail_op: wgpu::StencilOperation::Keep, pass_op };
             Some(wgpu::DepthStencilState {
-                format: DEPTH,
+                format: if samples > 1 { CANVAS_STENCIL } else { DEPTH },
                 depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::Always),
                 stencil: wgpu::StencilState { front: face, back: face, read_mask: STENCIL, write_mask },
                 bias: Default::default(),
             })
         };
-        let marked = || stencil(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Keep, 0);
+        let marked = |samples| stencil(wgpu::CompareFunction::Equal, wgpu::StencilOperation::Keep, 0, samples);
+        let marking = |samples| stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Replace, STENCIL, samples);
         let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
         let all = wgpu::ColorWrites::ALL;
         let with_own = [Some(&shared_layout), Some(&mask_layout), Some(&own_layout)];
-        let front = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "color_fs", format, over, all, marked());
-        let front_own = pipeline(&with_own, "own_fs", format, over, all, marked());
-        let free_own = pipeline(&with_own, "own_fs", format, over, all, stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0));
-        let mark_own = pipeline(&with_own, "own_mark_fs", format, over, wgpu::ColorWrites::empty(), stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Replace, STENCIL));
+        let front = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "color_fs", format, over, all, marked(SAMPLES), SAMPLES);
+        let front_own = pipeline(&with_own, "own_fs", format, over, all, marked(SAMPLES), SAMPLES);
+        let free_own = pipeline(&with_own, "own_fs", format, over, all, stencil(wgpu::CompareFunction::Always, wgpu::StencilOperation::Keep, 0, SAMPLES), SAMPLES);
+        let mark_own = pipeline(&with_own, "own_mark_fs", format, over, wgpu::ColorWrites::empty(), marking(SAMPLES), SAMPLES);
+        let kept_front = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "color_fs", format, over, all, marked(1), 1);
+        let kept_mark_own = pipeline(&with_own, "own_mark_fs", format, over, wgpu::ColorWrites::empty(), marking(1), 1);
         // Left eye in red, right in green, each over itself only; her face's silhouette in blue; her
         // face's coverage, for brows shown through her hair, in alpha.
         let per_channel = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrc, operation: wgpu::BlendOperation::Add };
@@ -318,6 +360,7 @@ impl Renderer {
             wgpu::BlendState { color: per_channel, alpha: per_channel },
             wgpu::ColorWrites::ALL,
             None,
+            1,
         );
 
         let sticker = {
@@ -329,14 +372,14 @@ impl Renderer {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("sticker"),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState { module: &shader, entry_point: Some("sticker_vs"), compilation_options: Default::default(), buffers: &[] },
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("sticker_vs"), compilation_options: drawn_with(SAMPLES).0, buffers: &[] },
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
+                multisample: drawn_with(SAMPLES).1,
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("sticker_fs"),
-                    compilation_options: Default::default(),
+                    compilation_options: drawn_with(SAMPLES).0,
                     targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
                 }),
                 multiview_mask: None,
@@ -364,6 +407,32 @@ impl Renderer {
                     entry_point: Some("bust_fade_fs"),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState { color: times, alpha: times }), write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+
+        // Her canvas as resolved onto the target the right way up, blending off: every pixel written.
+        let turn_back_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rig turn back"), entries: &[texture_entry(0, false)] });
+        let turn_back = {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("rig turn back"),
+                bind_group_layouts: &[Some(&turn_back_layout)],
+                ..Default::default()
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rig turn back"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("bust_fade_vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("turn_back_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
                 }),
                 multiview_mask: None,
                 cache: None,
@@ -429,8 +498,13 @@ impl Renderer {
             front_own,
             free_own,
             mark_own,
+            kept_front,
+            kept_mark_own,
             arm: ArmView::new(device, format),
             stencil: None,
+            canvas_target: None,
+            turn_back,
+            turn_back_layout,
             glow: 0.0,
             color,
             mask,
@@ -729,6 +803,35 @@ impl Renderer {
             });
             self.mask_target = Some(MaskTarget { size, view, group });
         }
+        if self.canvas_target.as_ref().is_none_or(|c| c.size != size) {
+            let make = |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
+                device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                        mip_level_count: 1,
+                        sample_count: samples,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage,
+                        view_formats: &[],
+                    })
+                    .create_view(&Default::default())
+            };
+            let resolved = make("rig canvas resolved", self.format, 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("rig turn back"),
+                layout: &self.turn_back_layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&resolved) }],
+            });
+            self.canvas_target = Some(CanvasTarget {
+                size,
+                color: make("rig canvas", self.format, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT),
+                stencil: make("rig canvas stencil", CANVAS_STENCIL, SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT),
+                resolved,
+                group,
+            });
+        }
         // The gesture layers a modelled arm leaves her body bare in, each drawn just after its host
         // with a picture of its own, not in its own place (`followers`, `ownTexture`).
         let mut followers: HashMap<usize, Vec<(usize, u64)>> = HashMap::new();
@@ -787,25 +890,65 @@ impl Renderer {
         }
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rig") });
-        // Her surface first, from her light atlas (nothing with a picture of its own, which it lacks), then her colours.
-        let mut runs: Vec<(&wgpu::BindGroup, &wgpu::TextureView, bool)> = Vec::new();
-        if let (Some(la), Some(view)) = (&self.light_atlas, &surface) {
-            runs.push((&la.shared, view, true));
-        }
-        runs.push((&self.shared, target, false));
-        for (shared, target, on_surface) in runs {
-        for (view, masking) in [(&mask.view, true), (target, false)] {
+        let canvas = self.canvas_target.as_ref().unwrap();
+        // Her canvas upside down: where she lies in it, rows up from the bottom.
+        let upside_down = (viewport.0, size.1 as f32 - viewport.1 - viewport.3, viewport.2, viewport.3);
+        // A pass over her canvas: four samples a pixel, resolved as it ends (what the last one leaves
+        // is her frame), its stencil cleared (`markUpperArm` clears it each time).
+        let begin_canvas = |encoder: &mut wgpu::CommandEncoder, label: &'static str, clear: bool, stencil: bool| {
+            let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(label),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &canvas.color, depth_slice: None, resolve_target: Some(&canvas.resolved), ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })],
+                    depth_stencil_attachment: stencil.then_some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &canvas.stencil,
+                        depth_ops: None,
+                        stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
+                    }),
+                    ..Default::default()
+                })
+                .forget_lifetime();
+            pass.set_viewport(upside_down.0, upside_down.1, upside_down.2, upside_down.3, 0.0, 1.0);
+            pass
+        };
+        // Her canvas as resolved, the right way up onto `view`, every pixel of it.
+        let turn_back = |encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(if masking { "rig eye mask" } else { "rig" }),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
-                })],
+                label: Some("rig turn back"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
                 ..Default::default()
             });
-            pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
+            pass.set_pipeline(&self.turn_back);
+            pass.set_bind_group(0, &canvas.group, &[]);
+            pass.draw(0..3, 0..1);
+        };
+        // Her surface first, from her light atlas (nothing with a picture of its own, which it lacks), drawn
+        // into her canvas and kept (`captureSurface`); then her colours, drawn there anew.
+        let mut runs: Vec<(&wgpu::BindGroup, Option<&wgpu::TextureView>)> = Vec::new();
+        if let (Some(la), Some(view)) = (&self.light_atlas, &surface) {
+            runs.push((&la.shared, Some(view)));
+        }
+        runs.push((&self.shared, None));
+        for (shared, kept) in runs {
+        let on_surface = kept.is_some();
+        for masking in [true, false] {
+            let mut pass = if masking {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("rig eye mask"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &mask.view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    })],
+                    ..Default::default()
+                });
+                pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
+                pass.forget_lifetime()
+            } else {
+                begin_canvas(&mut encoder, "rig", true, false)
+            };
             pass.set_bind_group(0, shared, &[]);
             pass.set_vertex_buffer(0, self.positions.slice(..));
             pass.set_vertex_buffer(1, self.vertices.slice(..));
@@ -908,11 +1051,17 @@ impl Renderer {
                 }
             }
         }
+        if let Some(view) = kept {
+            turn_back(&mut encoder, view);
+        }
         }
         // The modelled gesture arms over her (`drawModelled`), each rendered into its own target and
-        // laid on; then what she draws over its upper arm drawn again there (hair over the shoulder).
+        // laid on her canvas; then what she draws over its upper arm drawn again there (hair over the
+        // shoulder). Onto her surface as kept, one sample the right way up, as the web's onto its
+        // framebuffer.
         if !pose.arms.is_empty() {
-            if self.stencil.as_ref().is_none_or(|(s, _)| *s != size) {
+            let on_surface = surface.as_ref().zip(self.light_atlas.as_ref());
+            if on_surface.is_some() && self.stencil.as_ref().is_none_or(|(s, _)| *s != size) {
                 let texture = device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("rig arm stencil"),
                     size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
@@ -928,14 +1077,15 @@ impl Renderer {
             let arm_size = (w.round() as u32, h.round() as u32);
             let mut base = 0;
             for (draw, cloths) in pose.arms.iter().zip(&cloths) {
-                let on_surface = surface.as_ref().zip(self.light_atlas.as_ref());
-                let Some(arm) = self.arm.render(device, queue, &mut encoder, draw, arm_size, [viewport.0, viewport.1], &mut base, on_surface.is_some()) else { continue };
-                let stencil = &self.stencil.as_ref().unwrap().1;
-                // A pass over her frame (or her surface), its stencil cleared (`markUpperArm` clears it each time).
+                // (Where her canvas starts in her frame, the right way up and upside down: the same while `fit`
+                // centres her, but kept apart as the web's composite reads `gl_FragCoord`.)
+                let Some(arm) = self.arm.render(device, queue, &mut encoder, draw, arm_size, [viewport.0, viewport.1], [upside_down.0, upside_down.1], &mut base, on_surface.is_some()) else { continue };
+                // A pass over her surface as kept, its stencil cleared (`markUpperArm` clears it each time).
                 let begin_on = |encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView| {
+                    let stencil = &self.stencil.as_ref().unwrap().1;
                     let mut pass = encoder
                         .begin_render_pass(&wgpu::RenderPassDescriptor {
-                            label: Some("rig arm"),
+                            label: Some("rig arm on her surface"),
                             color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
                             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                                 view: stencil,
@@ -948,11 +1098,11 @@ impl Renderer {
                     pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
                     pass
                 };
-                let begin = |encoder: &mut wgpu::CommandEncoder| begin_on(encoder, target);
+                let begin = |encoder: &mut wgpu::CommandEncoder| begin_canvas(encoder, "rig arm", false, true);
                 let mut pass = begin(&mut encoder);
                 self.arm.composite(device, &mut pass, &arm);
                 if arm.marks.is_some() && !draw.front.is_empty() {
-                    self.arm.mark(device, &mut pass, &arm, true);
+                    self.arm.mark(device, &mut pass, &arm, true, ArmInto::Canvas);
                     self.redraw(&mut pass, &self.shared, &mask.group, &draw.front, &pictured, &drawn);
                 }
                 drop(pass);
@@ -965,7 +1115,7 @@ impl Renderer {
                     drop(pass);
                     if arm.marks.is_some() && !draw.front.is_empty() {
                         let mut pass = begin_on(&mut encoder, view);
-                        self.arm.mark(device, &mut pass, &arm, true);
+                        self.arm.mark(device, &mut pass, &arm, true, ArmInto::Frame);
                         self.redraw(&mut pass, &la.shared, &mask.group, &draw.front, &pictured, &drawn);
                     }
                 }
@@ -979,7 +1129,7 @@ impl Renderer {
                     if let Some(under) = &c.under {
                         let mut pass = begin(&mut encoder);
                         self.cloth(&mut pass, &mask.group, c, under, &self.mark_own, STENCIL);
-                        self.arm.mark(device, &mut pass, &arm, false);
+                        self.arm.mark(device, &mut pass, &arm, false, ArmInto::Canvas);
                         self.cloth(&mut pass, &mask.group, c, under, &self.front_own, STENCIL);
                     }
                     if let Some(front) = &c.front {
@@ -991,7 +1141,7 @@ impl Renderer {
                         if let Some(under) = &c.under {
                             self.cloth(&mut pass, &mask.group, c, under, &self.mark_own, STENCIL);
                         }
-                        self.arm.mark(device, &mut pass, &arm, false);
+                        self.arm.mark(device, &mut pass, &arm, false, ArmInto::Canvas);
                         if let Some(front) = &c.front {
                             self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
                         }
@@ -1000,11 +1150,11 @@ impl Renderer {
                         if let Some((view, la)) = on_surface {
                             let mut pass = begin_on(&mut encoder, view);
                             if let Some(under) = &c.under {
-                                self.cloth(&mut pass, &mask.group, c, under, &self.mark_own, STENCIL);
+                                self.cloth(&mut pass, &mask.group, c, under, &self.kept_mark_own, STENCIL);
                             }
-                            self.arm.mark(device, &mut pass, &arm, false);
+                            self.arm.mark(device, &mut pass, &arm, false, ArmInto::Frame);
                             if let Some(front) = &c.front {
-                                self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
+                                self.cloth(&mut pass, &mask.group, c, front, &self.kept_mark_own, STENCIL);
                             }
                             self.redraw(&mut pass, &la.shared, &mask.group, &c.over, &pictured, &drawn);
                         }
@@ -1013,17 +1163,14 @@ impl Renderer {
             }
             // The thinking sticker stays over all of her.
             if pose.sticker.is_some() {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("rig sticker"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
-                    ..Default::default()
-                });
-                pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
+                let mut pass = begin_canvas(&mut encoder, "rig sticker", false, false);
                 pass.set_bind_group(0, &self.shared, &[]);
                 pass.set_pipeline(&self.sticker);
                 pass.draw(0..6, 0..1);
             }
         }
+        // All of her drawn: her canvas the right way up onto the target (or the copy her light is drawn from).
+        turn_back(&mut encoder, target);
         if let Some(lp) = &self.light_pass {
             lp.paint(device, queue, &mut encoder, &out, &light, pose.time, surface.is_some());
         }
@@ -1077,8 +1224,8 @@ impl Renderer {
     }
 
     /// `redraw`: `layers` again, only where the stencil is marked, but those too faint to draw
-    /// (`drawn`); those with a picture of their own (`pictured`) in it.
-    /// From the light atlas (`shared` its), on her surface: nothing with a picture of its own.
+    /// (`drawn`); those with a picture of their own (`pictured`) in it, into her canvas.
+    /// From the light atlas (`shared` its), on her surface as kept: nothing with a picture of its own.
     fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], pictured: &HashMap<usize, u64>, drawn: &[bool]) {
         let on_surface = !std::ptr::eq(shared, &self.shared);
         pass.set_stencil_reference(STENCIL);
@@ -1093,7 +1240,8 @@ impl Renderer {
                     pass.set_pipeline(&self.front_own);
                     pass.set_bind_group(2, &self.owned[&(i, *id)], &[]);
                 }
-                None => pass.set_pipeline(&self.front),
+                // Onto her surface as kept, one sample the right way up; else into her canvas.
+                None => pass.set_pipeline(if on_surface { &self.kept_front } else { &self.front }),
             }
             pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
         }

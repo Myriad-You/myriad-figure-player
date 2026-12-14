@@ -1191,8 +1191,10 @@ fn the_hands_box_on_the_arms_target_counts_its_rows_up_from_the_bottom_as_gl_doe
 /// pushed out) and the sleeve's `front_facing` are the web's.
 #[test]
 fn a_face_drawn_upside_down_into_the_arms_target_faces_as_it_does_on_her_frame() {
-    use super::view::{FRAME_ROWS, Into, TARGET_ROWS, front_face};
+    use super::view::{FRAME_ROWS, Into, TARGET_ROWS, front_face, rows};
     assert_eq!((TARGET_ROWS, FRAME_ROWS), (-1.0, 1.0));
+    // Her canvas is drawn upside down as the arm's own target is; her surface as kept the right way up.
+    assert_eq!((rows(Into::Canvas), rows(Into::Msaa), rows(Into::Frame)), (TARGET_ROWS, TARGET_ROWS, FRAME_ROWS));
     // Front facing as the pipeline has it: wound counter-clockwise in clip space (y up) when front faces wind so.
     let faces = |tri: [[f64; 2]; 3], rows: f64, into: Into| {
         let clip: Vec<[f64; 2]> = tri.iter().map(|p| [p[0] / 400.0 * 2.0 - 1.0, (1.0 - p[1] / 300.0 * 2.0) * rows]).collect();
@@ -1203,6 +1205,7 @@ fn a_face_drawn_upside_down_into_the_arms_target_faces_as_it_does_on_her_frame()
         let on_frame = faces(tri, FRAME_ROWS, Into::Frame);
         assert_eq!(faces(tri, TARGET_ROWS, Into::Msaa), on_frame, "{tri:?} into the four-sample target");
         assert_eq!(faces(tri, TARGET_ROWS, Into::Plain), on_frame, "{tri:?} into a one-sample one");
+        assert_eq!(faces(tri, rows(Into::Canvas), Into::Canvas), on_frame, "{tri:?} into her canvas");
     }
     // (Her frame's own: wound counter-clockwise on the canvas as seen, rows down, it faces front.)
     assert!(faces([[10.0, 10.0], [10.0, 200.0], [300.0, 10.0]], FRAME_ROWS, Into::Frame));

@@ -14,8 +14,9 @@
 // −1 for what is drawn into it): drawn upside down, each edge meets the samples and the
 // rasterizer's rules as the web's does (a pixel's four samples lie mirrored against a top-down
 // target's, and an edge's share of them with them), and a fragment's position there is GL's
-// `gl_FragCoord`. Her frame keeps hers from the top; what reads the arm's target from it (`laid`)
-// turns its rows back.
+// `gl_FragCoord`. Her canvas is drawn upside down too (`render::SAMPLES`), and what reads the arm's
+// target there (`laid`) reads it as the web's composite reads `gl_FragCoord`; her surface for the
+// light, as kept, has its rows from the top, and `laid` turns the arm's rows back there.
 
 struct Arm {
     // size.xy, push, depth
@@ -66,7 +67,7 @@ struct Arm {
     // sides.xy, origin.xy
     sides: vec4<f32>,
     foot: array<vec4<f32>, 8>,
-    // −1 drawn into the arm's own target (its rows up from the bottom), 1 into her frame; yzw unused
+    // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up; yzw unused
     rows: vec4<f32>,
 }
 
@@ -611,11 +612,16 @@ fn surface_hand_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 
 // The arm's target where it lies on her (before its presence); discarded below the picture's foot and past its cut sides.
-// (Her frame's rows count down from the top, the arm's target's up from the bottom.)
+// (The arm's target's rows count up from the bottom; her canvas's too (`rows` −1), as the web's composite reads
+// `gl_FragCoord`; her surface's as kept down from the top.)
 fn laid(at: vec4<f32>) -> vec4<f32> {
     let local = at.xy - u.sides.zw;
-    let uv = vec2<f32>(local.x * u.pixel.x, 1.0 - local.y * u.pixel.y);
-    let p = local * u.j.xy;
+    var uv = vec2<f32>(local.x * u.pixel.x, 1.0 - local.y * u.pixel.y);
+    var p = local * u.j.xy;
+    if (u.rows.x < 0.0) {
+        uv = local * u.pixel.xy;
+        p = vec2<f32>(local.x, 1.0 / u.pixel.y - local.y) * u.j.xy;
+    }
     let feet = i32(u.k.z);
     if (feet >= 2) {
         var foot = u.foot[0].y;
