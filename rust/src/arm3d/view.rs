@@ -97,6 +97,12 @@ pub(crate) fn rows(into: Into) -> f64 {
     if into == Into::Frame { FRAME_ROWS } else { TARGET_ROWS }
 }
 
+/// Whether a draw of `ds` writes depth, and how it tests it: the tube's surfaces and the hand (`drawHand` turns the
+/// stencil test on for the hand, the depth test left on) as `LEQUAL`; nothing else reads depth.
+pub(crate) fn depth_test(ds: Ds) -> (bool, wgpu::CompareFunction) {
+    if matches!(ds, Ds::Depth | Ds::MarkHand) { (true, wgpu::CompareFunction::LessEqual) } else { (false, wgpu::CompareFunction::Always) }
+}
+
 /// Which way a front face winds drawn `into` a target: turned over by its rows (`rows`), the way round
 /// it winds is too.
 pub(crate) fn front_face(into: Into) -> wgpu::FrontFace {
@@ -127,12 +133,13 @@ struct Target {
 
 /// What a pipeline does with depth and stencil.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Ds {
-    /// Depth tested and written (the tube's surfaces).
+pub(crate) enum Ds {
+    /// Depth tested and written (the tube's surfaces, the wrist's among them).
     Depth,
     /// Neither (pictures laid on).
     Off,
-    /// The hand marks the stencil where it is (ref 1).
+    /// The hand, depth tested and written as the tube's surfaces are, marks the stencil where it is drawn (ref 1):
+    /// `drawHand` sets the stencil test on, the depth test left on.
     MarkHand,
     /// Only where the hand is not (stencil ≠ 1).
     NotHand,
@@ -338,7 +345,7 @@ impl View {
             let ds = match (key.target, key.ds) {
                 (Into::Plain, _) => None,
                 (_, ds) => {
-                    let (depth_write, depth_compare) = if ds == Ds::Depth { (true, wgpu::CompareFunction::LessEqual) } else { (false, wgpu::CompareFunction::Always) };
+                    let (depth_write, depth_compare) = depth_test(ds);
                     let (face, read, write) = match ds {
                         Ds::MarkHand => (stencil_face(wgpu::CompareFunction::Always, wgpu::StencilOperation::Replace), 0xff, 0xff),
                         Ds::NotHand => (stencil_face(wgpu::CompareFunction::NotEqual, wgpu::StencilOperation::Keep), 0xff, 0),
