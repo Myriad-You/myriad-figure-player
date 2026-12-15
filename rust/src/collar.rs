@@ -132,12 +132,14 @@ fn fill_holes(pixels: &[u8], width: usize, height: usize, hidden: &[u8], reach: 
 }
 
 /// Plains the inside of her collar behind her neck, repainting each garment in `atlas`: none when
-/// the neck hides none of her garments, or too little cloth shows near.
-pub(crate) fn plain(playback: &Playback, atlas: &mut Pixels) {
+/// the neck hides none of her garments, or too little cloth shows near. The garments are read as the web reads a
+/// layer (`readBindingPixels`, `crate::garment_mesh::as_read`), and what is repainted is that drawing with the inside
+/// of its collar plain (`plainHiddenCollars`): the layers repainted so are given back, by their place among hers.
+pub(crate) fn plain(playback: &Playback, atlas: &mut Pixels) -> Vec<usize> {
     let layers = &playback.layers;
-    let Some(neck_id) = layers.iter().position(|l| l.role == "neck") else { return };
+    let Some(neck_id) = layers.iter().position(|l| l.role == "neck") else { return Vec::new() };
     let neck_layer = &layers[neck_id];
-    let Some(neck_image) = atlas.layer(neck_layer) else { return };
+    let Some(neck_image) = atlas.layer(neck_layer) else { return Vec::new() };
     let neck = [neck_layer.x as f64, neck_layer.y as f64, neck_layer.w as f64, neck_layer.h as f64];
     // Through the first front collar with a contact, the neck shows within its opening.
     let clip = layers
@@ -152,7 +154,7 @@ pub(crate) fn plain(playback: &Playback, atlas: &mut Pixels) {
         .enumerate()
         .filter(|(i, l)| l.role == "collar-front" || ((l.role == "topwear" || l.role == "collar-back") && *i < neck_id))
         .filter_map(|(i, l)| {
-            let image = atlas.layer(l)?;
+            let image = crate::garment_mesh::as_read(atlas.layer(l)?);
             Some(Garment { layer: i, bounds: [l.x as f64, l.y as f64, l.w as f64, l.h as f64], image, backing: l.role == "collar-back", in_front: l.role == "collar-front" })
         })
         .collect();
@@ -213,20 +215,20 @@ pub(crate) fn plain(playback: &Playback, atlas: &mut Pixels) {
         }
     }
     if !hidden_of.iter().any(Option::is_some) || samples.len() < MIN_SAMPLES {
-        return;
+        return Vec::new();
     }
     let middle: Vec<f64> = (2..5).map(|k| quantile(&samples.iter().map(|s| s[k]).collect::<Vec<_>>(), 0.5)).collect();
     let cloth: Vec<[f64; 5]> = samples
         .into_iter()
         .filter(|s| {
-            let (a, b, c) = (s[2] - middle[0], s[3] - middle[1], s[4] - middle[2]);
-            (a * a + b * b + c * c).sqrt() <= CLOTH_DISTANCE
+            crate::glint::js_hypot_of([s[2] - middle[0], s[3] - middle[1], s[4] - middle[2]]) <= CLOTH_DISTANCE
         })
         .collect();
     if cloth.len() < MIN_SAMPLES {
-        return;
+        return Vec::new();
     }
     let field: Vec<[f64; 5]> = (2..5).map(|k| cloth_plane(&cloth, k)).collect();
+    let mut plained = Vec::new();
     for (g, hidden) in garments.iter().zip(&hidden_of) {
         let Some(hidden) = hidden else { continue };
         let (w, h, pixels) = (g.image.width, g.image.height, &g.image.pixels);
@@ -253,7 +255,9 @@ pub(crate) fn plain(playback: &Playback, atlas: &mut Pixels) {
         }
         let image = Art { width: w, height: h, pixels: next };
         atlas.repaint(&layers[g.layer], image);
+        plained.push(g.layer);
     }
+    plained
 }
 
 /// A front collar's contact with her neck (`RigCollarContact`), read from its drawing in the

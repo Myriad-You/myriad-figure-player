@@ -17,7 +17,7 @@ use crate::hair::{Hair, HairFrame};
 use crate::hit::Region;
 use crate::mesh::Mesh;
 use crate::mouth::{ContinuousMouth, MouthTexture};
-use crate::package::{Atlas, Eye, Playback, Side};
+use crate::package::{Atlas, Eye, Layer, Playback, Side};
 use crate::posture::{Field, Posture};
 use crate::rebound::IrisRebound;
 use crate::torso::{self, Torso};
@@ -299,7 +299,17 @@ struct Drawn {
 /// The screen's map of a layer drawn where its vertices are.
 const IDENTITY: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
 
-/// A split garment's pieces that swing on their own (`pieceSwing`): each with a moving part drawn alone in its layer.
+/// Below this opacity a layer is hidden, and not worked out (`HIDDEN_OPACITY`).
+const HIDDEN_OPACITY: f32 = 0.004;
+
+/// Whether a layer at `opacity` is shown, and worked out this frame (`shouldDeformLayer`): an eye's white is, to mask
+/// its iris.
+pub(crate) fn shows(layer: &Layer, opacity: f32) -> bool {
+    opacity >= HIDDEN_OPACITY || layer.name.starts_with("eyewhite")
+}
+
+/// A split garment's pieces that swing on their own (`pieceSwing`): each with a moving part drawn alone in its layer,
+/// and deformed vertex by vertex (`crate::piece_swing::deformed_by_vertex`).
 fn swings(playback: &Playback, mesh: &Mesh) -> Vec<(usize, crate::piece_swing::PiecePhysics)> {
     let face = &playback.anchors.face;
     let label = |piece: Option<&str>| playback.pieces.as_ref()?.pieces.iter().find(|p| Some(p.id.as_str()) == piece)?.label.as_deref();
@@ -307,6 +317,7 @@ fn swings(playback: &Playback, mesh: &Mesh) -> Vec<(usize, crate::piece_swing::P
         .layers
         .iter()
         .enumerate()
+        .filter(|(_, layer)| crate::piece_swing::deformed_by_vertex(playback, layer))
         .filter_map(|(index, layer)| {
             let range = mesh.ranges.get(index)?.clone()?;
             let span = mesh.spans.get(index)?;
@@ -684,14 +695,21 @@ impl Stage {
                 body.carry_clip(clip, &mesh.rest, &mut self.positions);
             }
         }
+        // Each layer's opacity this frame, as her face and her drawn eyes have it. (An arm's is settled below, and settles
+        // only her hands, her arms' variants and what is cut from them, never a piece that swings: what the reference
+        // player has worked out by its `deformLayers`.)
+        let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
         // A split garment's piece swings from where her garment has carried it, before what rides it reads it
-        // (`deformLayerVertices` then `PiecePhysics.apply`). Its vertices are where they are drawn: the screen's map is
-        // the identity, as the `layerTransform` of a garment the reference player deforms vertex by vertex is (a top
-        // always; a skirt on her torso's shell, standing or keyed). It is stepped every frame: the reference player
-        // steps a piece only while it is shown, and a skirt it carries whole by its transform not at all, which is
-        // not done here (uncertain how often a split skirt is carried so).
+        // (`deformLayerVertices` then `PiecePhysics.apply`), and only while it is shown (`deformLayers`: `worked`); one
+        // the reference player carries whole by its transform it never swings (`swings`). Its vertices are where they
+        // are drawn: the screen's map is the identity, as the `layerTransform` of a garment deformed vertex by vertex
+        // is unless it is so only for its fade (uncertain: no package has a garment that fades). (Nor is a hidden piece
+        // stepped for what a modelled arm follows on it or what rides it, which only one that fades could be.)
         for (layer, swing) in &mut self.swings {
             let Some(range) = mesh.ranges[*layer].clone() else { continue };
+            if !shows(&playback.layers[*layer], shown[*layer][0]) {
+                continue;
+            }
             swing.apply(t, frame.physics, frame.idle, &mesh.rest[range.clone()], &mut self.positions[range], &IDENTITY);
         }
         self.base.clone_from(&self.positions);
@@ -769,7 +787,6 @@ impl Stage {
         // what they were cut from.
         self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
         self.modelled.follow(d);
-        let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
         // Her drawn arm fading under the gesture arm that comes up; one not held on anything rises in from below once
         // she is drawn.
         self.gestures.apply_opacity(t, &mut shown);

@@ -201,11 +201,25 @@ function asEight(manifest: Json): Json {
   return manifest
 }
 
-interface Figure { name: string, about: string, role: string, piece: string, label: string, part: Partial<Anime25DPart>, standing?: boolean }
+interface Figure {
+  name: string
+  about: string
+  role: string
+  piece: string
+  label: string
+  part: Partial<Anime25DPart>
+  standing?: boolean
+  /** Her torso's shell off (`shellProfile.torso.enabled`). */
+  torsoOff?: boolean
+  /** Her top fading as this does, and from which frame (none before, all after) it is driven. */
+  fade?: { by: string, from: number }
+}
 const FIGURES: Figure[] = [
   { name: 'test-figure-collar', about: 'her top a piece `topwear:trim` its label calls a sailor collar (by its shape alone, a fluttering part this wide would be a bow), of satin, sewn on at its top', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [28, 258, 272, 360], anchor: [150, 262], stiffness: 0.3, weight: 0.3 } },
   { name: 'test-figure-skirt', about: 'her top a skirt (`bottomwear`, meshed along its drawing), a piece `bottomwear:pleated-skirt` with a swaying cotton part hung from its waist', role: 'bottomwear', piece: 'bottomwear:pleated-skirt', label: 'Pleated skirt', part: { name: 'skirt', motion: 'sway', material: 'cotton', box: [28, 258, 272, 360], anchor: [150, 258], stiffness: 0.4, weight: 0.5 } },
   { name: 'test-figure-bow-standing', about: 'her top a piece `topwear:sailor-bow` with a fluttering satin part tied at its top, she standing on the canvas\'s bottom (`anchors.groundY`), so that her bones carry it', role: 'topwear', piece: 'topwear:sailor-bow', label: 'Sailor bow', part: { name: 'bow', motion: 'flutter', material: 'satin', box: [28, 258, 272, 360], anchor: [150, 262], stiffness: 0.3, weight: 0.3 }, standing: true },
+  { name: 'test-figure-skirt-carried', about: 'the skirt, her torso\'s shell off: on her bust and of no fade, sway or turn key, it is not deformed vertex by vertex but carried whole by its transform (`localDynamic` false), and its piece does not swing', role: 'bottomwear', piece: 'bottomwear:pleated-skirt', label: 'Pleated skirt', part: { name: 'skirt', motion: 'sway', material: 'cotton', box: [28, 258, 272, 360], anchor: [150, 258], stiffness: 0.4, weight: 0.5 }, torsoOff: true },
+  { name: 'test-figure-collar-fading', about: 'the collar, her top fading as her blush does, unblushed until frame 40 and blushed from it: hidden its piece is neither swung nor stepped (`deformLayers` works out only what shows), and swings from frame 40 as one that came in then', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [28, 258, 272, 360], anchor: [150, 262], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 } },
 ]
 
 async function figures(): Promise<unknown[]> {
@@ -215,7 +229,7 @@ async function figures(): Promise<unknown[]> {
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
   const out: unknown[] = []
   try {
-    for (const { name, about, role, piece, label, part: given, standing } of FIGURES) {
+    for (const { name, about, role, piece, label, part: given, standing, torsoOff, fade } of FIGURES) {
       const manifest = asEight(JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8')))
       const playback = manifest.anime25dPlayback as Json & { layers: Json[] }
       playback.version = 9
@@ -226,6 +240,8 @@ async function figures(): Promise<unknown[]> {
       playback.partProfile = { version: 1, source: 'ai-vision', parts: [part({ ...given, layer: top.name as string })] }
       const anchors = playback.anchors as Json
       if (standing) anchors.groundY = (playback.pixelCanvas as { height: number }).height
+      if (torsoOff) ((playback.shellProfile as Json).torso as Json).enabled = false
+      if (fade) top.fade = fade.by
       const page = await browser.newPage()
       page.on('pageerror', error => console.error(`page: ${error.message}`))
       page.on('console', message => message.type() === 'error' && console.error(`page: ${message.text()}`))
@@ -237,13 +253,13 @@ async function figures(): Promise<unknown[]> {
       })
       await page.goto('http://figure.test/')
       await page.addScriptTag({ content: script })
-      const frames = Array.from({ length: FRAMES }, (_, i) => driverAt((i + 1) * DT))
+      const frames = Array.from({ length: FRAMES }, (_, i) => ({ ...driverAt((i + 1) * DT), ...(fade && { [fade.by]: i >= fade.from ? 1 : 0 }) }))
       const sampled = Array.from({ length: FRAMES / 10 }, (_, i) => i * 10 + 9)
       // Breathing, its lift and the breeze on; nothing the player would play by itself (blinks, sway, talking).
       const switches = { breathing: true, torsoBreath: true, hairWind: true, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
       const request = JSON.stringify({ manifest, frames, sampled, dt: DT, switches })
       const { samples } = await page.evaluate(`GarmentOracle.run(${request})`) as { samples: unknown[] }
-      out.push({ name, about, playback: { role, piece, pieces: playback.pieces, partProfile: playback.partProfile, ...(standing && { groundY: anchors.groundY }) }, dt: DT, switches, frames, samples })
+      out.push({ name, about, playback: { role, piece, pieces: playback.pieces, partProfile: playback.partProfile, ...(standing && { groundY: anchors.groundY }), ...(torsoOff && { torsoShell: false }), ...(fade && { fade: fade.by }) }, dt: DT, switches, frames, samples })
       await page.close()
     }
   }

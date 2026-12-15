@@ -52,19 +52,25 @@ pub struct Spot {
 /// `Math.hypot` of two numbers as the reference runtime computes it: scaled by the larger, the
 /// squares summed with Kahan's compensation.
 pub(crate) fn js_hypot(a: f64, b: f64) -> f64 {
-    let (a, b) = (a.abs(), b.abs());
-    if a.is_infinite() || b.is_infinite() {
+    js_hypot_of([a, b])
+}
+
+/// `Math.hypot` of any count of numbers as the reference runtime computes it (V8's `MathHypot`): infinity if one is,
+/// else NaN if one is, else scaled by the largest, the squares summed in turn with Kahan's compensation.
+pub(crate) fn js_hypot_of<const N: usize>(values: [f64; N]) -> f64 {
+    let values = values.map(f64::abs);
+    if values.iter().any(|v| v.is_infinite()) {
         return f64::INFINITY;
     }
-    if a.is_nan() || b.is_nan() {
+    if values.iter().any(|v| v.is_nan()) {
         return f64::NAN;
     }
-    let max = a.max(b);
+    let max = values.iter().fold(0.0f64, |max, &v| if v > max { v } else { max });
     if max == 0.0 {
         return 0.0;
     }
     let (mut sum, mut compensation) = (0.0f64, 0.0f64);
-    for v in [a, b] {
+    for v in values {
         let n = v / max;
         let summand = n * n - compensation;
         let preliminary = sum + summand;

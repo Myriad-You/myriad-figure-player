@@ -145,6 +145,11 @@ fn a_piece_swings_step_by_step_as_the_typescript_player_swings_it() {
 /// The test figure as a package of version 9 whose top is the piece the oracle's figure made it (`playback`), as
 /// rust/scripts/piece-oracle.ts makes it; `swinging` false leaves its part out, so that nothing of it swings.
 fn package(figure: &Value, swinging: bool) -> FigureCore {
+    package_changed(figure, swinging, |_| {})
+}
+
+/// `package`'s, its playback then changed by `change`.
+fn package_changed(figure: &Value, swinging: bool, change: impl Fn(&mut Value)) -> FigureCore {
     let mut m = crate::tests::as_eight(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap());
     let p = &mut m["anime25dPlayback"];
     let given = &figure["playback"];
@@ -152,6 +157,9 @@ fn package(figure: &Value, swinging: bool) -> FigureCore {
     let top = p["layers"].as_array_mut().unwrap().iter_mut().find(|l| l["role"] == "topwear").unwrap();
     top["role"] = given["role"].clone();
     top["piece"] = given["piece"].clone();
+    if let Some(fade) = given.get("fade") {
+        top["fade"] = fade.clone();
+    }
     p["pieces"] = given["pieces"].clone();
     if swinging {
         p["partProfile"] = given["partProfile"].clone();
@@ -159,8 +167,151 @@ fn package(figure: &Value, swinging: bool) -> FigureCore {
     if let Some(ground) = given.get("groundY") {
         p["anchors"]["groundY"] = ground.clone();
     }
+    if let Some(torso) = given.get("torsoShell") {
+        p["shellProfile"]["torso"]["enabled"] = torso.clone();
+    }
+    change(p);
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
     FigureCore::read(&serde_json::to_vec(&m).unwrap(), &atlas).unwrap()
+}
+
+/// Where `core` driven as `figure` drew its piece (her test figure's top) at each frame, each frame's keys `also` set
+/// after its own.
+fn piece_drawn(mut core: FigureCore, figure: &Value, also: impl Fn(usize) -> Vec<(&'static str, f32)>) -> Vec<Vec<[f32; 2]>> {
+    for (switch, on) in figure["switches"].as_object().unwrap() {
+        assert!(core.set_switch(switch, on.as_bool().unwrap()) || !on.as_bool().unwrap(), "{switch}");
+    }
+    let dt = figure["dt"].as_f64().unwrap();
+    let range = core.layout().layers.iter().find(|l| l.name == "topwear").unwrap().vertices.clone().unwrap();
+    let mut drawn = Vec::new();
+    for (index, driven) in figure["frames"].as_array().unwrap().iter().enumerate() {
+        core.rest();
+        for (key, value) in driven.as_object().unwrap() {
+            assert!(core.set(key, value.as_f64().unwrap() as f32), "{key}");
+        }
+        for (key, value) in also(index) {
+            assert!(core.set(key, value), "{key}");
+        }
+        drawn.push(core.step(dt).positions[range.clone()].to_vec());
+    }
+    drawn
+}
+
+#[test]
+fn a_skirt_carried_whole_by_its_transform_does_not_swing() {
+    // The oracle's split skirt on her bust, her torso's shell off: the reference player does not deform it vertex by
+    // vertex but carries it whole by its transform (`localDynamic` false), and its piece never swings (`deformLayers`).
+    let oracle = oracle();
+    let figure = oracle["figures"].as_array().unwrap().iter().find(|f| f["name"] == "test-figure-skirt").unwrap();
+    let off = |p: &mut Value| p["shellProfile"]["torso"]["enabled"] = json!(false);
+    let core = package_changed(figure, true, off);
+    assert!(!crate::piece_swing::deformed_by_vertex(&core.rig().playback, &core.rig().playback.layers[1]));
+    assert_eq!(piece_drawn(core, figure, |_| vec![]), piece_drawn(package_changed(figure, false, off), figure, |_| vec![]));
+    // On her torso's shell it is deformed so, and swings.
+    let on = piece_drawn(package(figure, true), figure, |_| vec![]);
+    assert_ne!(on, piece_drawn(package(figure, false), figure, |_| vec![]));
+}
+
+#[test]
+fn a_piece_swings_only_while_it_is_shown() {
+    // The oracle's split collar, fading as her blush does: shown only from frame 40 (`deformLayers` works out what
+    // is shown). Hidden it is not swung, nor stepped: from frame 40 it swings as one that came in then.
+    let oracle = oracle();
+    let figure = oracle["figures"].as_array().unwrap().iter().find(|f| f["name"] == "test-figure-collar").unwrap();
+    assert!(figure["frames"].as_array().unwrap().len() > 80);
+    let fading = |p: &mut Value| {
+        let top = p["layers"].as_array_mut().unwrap().iter_mut().find(|l| l["name"] == "topwear").unwrap();
+        top["fade"] = json!("accentBlush");
+    };
+    let blush = |from: usize| move |index: usize| vec![("accentBlush", if index >= from { 1.0 } else { 0.0 })];
+    let swinging = piece_drawn(package_changed(figure, true, fading), figure, blush(40));
+    let still = piece_drawn(package_changed(figure, false, fading), figure, blush(40));
+    assert_eq!(swinging[..40], still[..40], "hidden, not swung");
+    assert_ne!(swinging[40..], still[40..], "shown, swung");
+    // Shown all along it had swung before frame 40, and goes on from there.
+    let shown = piece_drawn(package_changed(figure, true, fading), figure, blush(0));
+    assert_ne!(shown[..40], still[..40]);
+    assert_ne!(shown[40..], swinging[40..], "stepped while hidden");
+}
+
+#[test]
+fn a_layer_is_worked_out_while_it_shows_or_is_an_eyes_white() {
+    // (`shouldDeformLayer`: `HIDDEN_OPACITY`, and an eye's white, which masks its iris shut or not.)
+    let layer = |name: &str| run_layer(&json!({"layer": {"name": name, "role": "topwear"}}));
+    let (top, white) = (layer("topwear"), layer("eyewhite-L"));
+    assert!(crate::stage::shows(&top, 0.004) && crate::stage::shows(&top, 1.0));
+    assert!(!crate::stage::shows(&top, 0.0039) && !crate::stage::shows(&top, 0.0));
+    assert!(crate::stage::shows(&white, 0.0));
+}
+
+#[test]
+fn a_garment_is_deformed_vertex_by_vertex_as_the_typescript_player_deforms_it() {
+    // (`resolveAnime25DLayerDeformationPolicy`'s `localDynamic` for a top or a skirt.) A skirt on a bust with her
+    // shells off, of no fade or sway, is carried whole.
+    let oracle = oracle();
+    let figure = oracle["figures"].as_array().unwrap().iter().find(|f| f["name"] == "test-figure-skirt").unwrap();
+    let quiet = |p: &mut Value| {
+        p["shellProfile"]["enabled"] = json!(false);
+        p["shellProfile"]["torso"]["enabled"] = json!(false);
+    };
+    let base = package_changed(figure, true, quiet).rig().playback.clone();
+    let skirt = base.layers[1].clone();
+    assert_eq!(skirt.role, "bottomwear");
+    let by_vertex = |change: &dyn Fn(&mut crate::package::Playback, &mut Layer)| {
+        let (mut playback, mut layer) = (base.clone(), skirt.clone());
+        change(&mut playback, &mut layer);
+        crate::piece_swing::deformed_by_vertex(&playback, &layer)
+    };
+    assert!(!by_vertex(&|_, _| {}));
+    assert!(by_vertex(&|_, l| l.role = "topwear".into()));
+    assert!(by_vertex(&|p, _| p.anchors.ground_y = Some(360.0)), "standing");
+    // On her torso's shell: hers on, its torso on, each blended in.
+    let shells = |on: bool, blend: f64, torso: bool, torso_blend: f64| {
+        by_vertex(&|p, _| {
+            p.shell_profile.enabled = on;
+            p.shell_profile.blend = blend;
+            p.shell_profile.torso.enabled = torso;
+            p.shell_profile.torso.blend = torso_blend;
+        })
+    };
+    assert!(shells(true, 0.5, true, 0.5));
+    assert!(!shells(false, 0.5, true, 0.5) && !shells(true, 0.0, true, 0.5) && !shells(true, 0.5, false, 0.5) && !shells(true, 0.5, true, 0.0));
+    // (A top's or a skirt's group is always her body's, and neither has a key of its own: the head, no-group and
+    // own-key cases are `localDynamic`'s branches, not what a package has.) In her head's group, on her head's shell.
+    assert!(by_vertex(&|p, l| {
+        l.group = Some("head".into());
+        p.shell_profile.enabled = true;
+        p.shell_profile.blend = 0.5;
+    }));
+    assert!(!by_vertex(&|p, l| {
+        l.group = Some("head".into());
+        p.shell_profile.blend = 0.5;
+    }));
+    // In neither group, on neither shell.
+    assert!(!by_vertex(&|p, l| {
+        l.group = None;
+        p.shell_profile.enabled = true;
+        p.shell_profile.blend = 0.5;
+        p.shell_profile.torso.enabled = true;
+        p.shell_profile.torso.blend = 0.5;
+    }));
+    // Turning by a body key: the skirt's, or its piece's own; on her body only.
+    let lattice = json!({"box": [0, 0, 1, 1], "grid": 2, "back": vec![0.0; 8]});
+    let key: crate::package::TurnKey = serde_json::from_value(json!({"plus": lattice, "minus": lattice})).unwrap();
+    let keyed = |name: &'static str, own: Option<&'static str>, group: &'static str| {
+        let key = key.clone();
+        by_vertex(&move |p, l| {
+            p.body_turn_keyforms = Some([(name.to_string(), key.clone())].into());
+            l.own_key = own.map(Into::into);
+            l.group = Some(group.into());
+        })
+    };
+    assert!(keyed("bottomwear", None, "body") && keyed("skirt-own", Some("skirt-own"), "body"));
+    assert!(!keyed("topwear", None, "body") && !keyed("skirt-own", None, "body") && !keyed("bottomwear", None, "head"));
+    assert!(by_vertex(&|_, l| l.phys = Some("hair".into())));
+    assert!(!by_vertex(&|_, l| l.phys = Some("cloth".into())));
+    assert!(by_vertex(&|_, l| l.fade = Some("accentBlush".into())));
+    assert!(!by_vertex(&|_, l| l.fade = Some("maniacEyeShadow".into())) && !by_vertex(&|_, l| l.fade = Some("maniacMouthShadow".into())) && !by_vertex(&|_, l| l.fade = Some(String::new())));
 }
 
 /// How far each sampled frame of `core` driven as `figure` was stands from where the TypeScript player put each layer
@@ -203,17 +354,22 @@ fn drive(mut core: FigureCore, figure: &Value) -> f32 {
 fn a_figures_piece_swings_as_the_typescript_player_swings_it() {
     // The test figure turning her torso one way and back, leaning, rising and turning her head: her top a collar (by
     // its label), a skirt meshed along its drawing, and a bow on her as she stands on her bones, each swinging from
-    // where her body carries it, and her neck as it is.
+    // where her body carries it, and her neck as it is; the skirt with her torso's shell off, which the reference player
+    // carries whole and does not swing; the collar fading in at frame 40, not swung nor stepped until it shows.
     let oracle = oracle();
     let figures = oracle["figures"].as_array().unwrap();
-    assert_eq!(figures.len(), 3);
+    assert_eq!(figures.len(), 5);
     for figure in figures {
         let name = figure["name"].as_str().unwrap();
         let worst = drive(package(figure, true), figure);
         assert!(worst < PLACE, "{name}: {worst} px off");
-        // (Not as if it did not swing: that stands well off.)
+        // (Not as if it did not swing: that stands well off. One carried whole is where it is either way.)
         let still = drive(package(figure, false), figure);
-        assert!(still > 1.0, "{name}: {still} px off without its swing");
+        if figure["playback"].get("torsoShell") == Some(&json!(false)) {
+            assert!(still < PLACE, "{name}: {still} px off");
+        } else {
+            assert!(still > 1.0, "{name}: {still} px off without its swing");
+        }
         eprintln!("{name}: worst place {worst} px; {still} px without its swing");
     }
 }

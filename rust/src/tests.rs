@@ -1880,6 +1880,49 @@ fn what_her_neck_hides_of_her_top_is_plained_into_its_cloth_and_nothing_that_sho
 }
 
 #[test]
+fn the_cloth_around_her_collar_is_told_by_its_colours_distance_as_math_hypot_gives_it() {
+    // `Math.hypot` of three numbers in the reference runtime (V8, Node 24), to the bit: scaled by the largest, the
+    // squares summed with Kahan's compensation (`plainHiddenCollars` tells the cloth by it). Each differs in its last
+    // bit from the square root of the sum of the squares; the last two from that sum unless it is compensated too.
+    let given: [([f64; 3], u64); 8] = [
+        ([-30.0, -40.0, -17.0], 0x404a67ce506785e5),
+        ([-30.0, -31.0, -28.0], 0x4049b6fbefaa6fb2),
+        ([-30.0, -31.0, -6.0], 0x4045c6fbefa6b89a),
+        ([-30.0, -22.0, -50.0], 0x404f292ef76be586),
+        ([-30.0, -22.0, -39.0], 0x404af2f35d75e521),
+        ([-30.0, -22.0, 49.0], 0x404ec2dc7c19a8dc),
+        ([-1.0, 6.0, -1.0], 0x4018a85c24f7065a),
+        ([-1.0, 21.0, -4.0], 0x403566a3a5b2e1b2),
+    ];
+    for (v, bits) in given {
+        assert_eq!(crate::glint::js_hypot_of(v).to_bits(), bits, "{v:?}");
+        assert_ne!((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().to_bits(), bits, "{v:?}");
+    }
+    assert_eq!(crate::glint::js_hypot_of([0.0, -0.0, 0.0]), 0.0);
+    assert!(crate::glint::js_hypot_of([1.0, f64::NAN, 2.0]).is_nan());
+    assert_eq!(crate::glint::js_hypot_of([f64::NAN, f64::NEG_INFINITY, 2.0]), f64::INFINITY);
+}
+
+#[test]
+fn her_top_is_plained_as_the_web_reads_it_and_what_is_plained_is_given_back() {
+    // Her top as `what_her_neck_hides_of_her_top_is_plained_…`'s, and at canvas (10, 150) a faint stroke (grey 64 at
+    // alpha 129): the web reads her top from a canvas (`readBindingPixels`), which gives the stroke back grey 63, and
+    // plains that (`plainHiddenCollars`), the stroke as read kept in what it gives back.
+    let skin = |_: f32, _: f32| SKIN;
+    let scribbled = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { [250, 100, 150, 255] } else if (10.0..11.0).contains(&x) && (150.0..151.0).contains(&y) { [64, 64, 64, 129] } else { CLOTH };
+    let (playback, rgba) = painted(&[("topwear", "topwear", [0.0, 40.0, 100.0, 160.0], 64, &scribbled), ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin)]);
+    let mut pixels = Pixels::new(256, 256, rgba);
+    assert_eq!(crate::collar::plain(&playback, &mut pixels), [0]);
+    let top = pixels.layer(&playback.layers[0]).unwrap();
+    let at = |x: usize, y: usize| top.pixels[(y * top.width + x) * 4..][..4].to_vec();
+    assert_eq!(at(10, 110), [63, 63, 63, 129]);
+    assert_eq!(at(50, 40), CLOTH.to_vec());
+    // Where the neck hides none of her garments nothing is plained.
+    let (playback, rgba) = painted(&[("topwear", "topwear", [0.0, 140.0, 100.0, 60.0], 64, &scribbled), ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin)]);
+    assert_eq!(crate::collar::plain(&playback, &mut Pixels::new(256, 256, rgba)), [0usize; 0]);
+}
+
+#[test]
 fn a_split_tops_seams_go_to_its_pieces_as_each_reads_once_her_collar_is_plained() {
     // Her shirt, scribbled under her neck and bare from x 70, and over it her cardigan, open but for its left edge: the
     // one top of a split figure. Her bare arm lies on her shoulder; her neck over it all.
