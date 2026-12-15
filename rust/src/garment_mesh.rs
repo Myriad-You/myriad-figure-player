@@ -881,5 +881,8 @@ mod tests {
         let mut moved = standing.clone();
         moved.anchors.face.x1 = 660.25;
         assert_eq!(even_cell(&moved, &moved.layers[0]).to_bits(), (42.0 * ((660.25 - 40.3f32 as f64) / 310.0)).to_bits());
+        let mut moved = standing.clone();
+        moved.anchors.face.x0 = 20.25;
+        assert_eq!(even_cell(&moved, &moved.layers[0]).to_bits(), (42.0 * ((420.7f32 as f64 - 20.25) / 310.0)).to_bits());
     }
 }
