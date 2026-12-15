@@ -76,9 +76,13 @@ import UniformTypeIdentifiers
     // arms are drawn here). CARRY=0: no answer to a raised arm, to tell her arm's part of a frame from her body's.
     var posture = RigBodyPosture()
     posture.answersGestures = ProcessInfo.processInfo.environment["CARRY"] != "0"
+    // Her clock as the web's stage keeps it (stage.ts `tick`): a sixtieth added each frame, not the frame's number times
+    // a sixtieth (at a sixtieth its `elapsed - catchup` adds nothing). What steps by the time between two frames (a
+    // garment's piece, `RigPieceSwing`, by how many substeps it takes; brows over hair; a glint) differs in its last bit.
     let dt = 1.0 / 60
+    var time = 0.0
     for i in 1...frames {
-        let time = Double(i) * dt
+        time += dt
         // One substep a frame (stage.ts `tick`: a sixtieth is under the longest, 0.05 s), in `smoothDriver`'s order. Her
         // driving (basicDriving.ts `step`): her head riding a turn of her torso, the envelope she can be drawn in
         // (`working`), her closed eyes following it, then her pose following it at its rates (`current`), and her irises.
