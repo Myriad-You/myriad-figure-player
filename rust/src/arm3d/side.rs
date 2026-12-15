@@ -39,6 +39,8 @@ pub(crate) struct Figure<'a> {
     pub(crate) drawn: Option<AtlasPixels<'a>>,
     /// How high the atlas was read, before rows were laid below it.
     pub(crate) atlas_read_height: Option<usize>,
+    /// How many of the drawn atlas's rows are on the GPU (`Playback::atlas_rows`); none: all of them.
+    pub(crate) gpu_rows: Option<usize>,
     pub(crate) canvas: [f64; 2],
     /// Layers drawn as ordinary pictures (`renderKind` `ordinary`: not her neck, an eye white or an iris).
     pub(crate) ordinary: Vec<bool>,
@@ -59,6 +61,7 @@ impl<'a> Figure<'a> {
             atlas: as_read.map_or(drawn, |a| AtlasPixels { pixels: &a.pixels, width: a.width, height: a.height }),
             drawn: as_read.map(|_| drawn),
             atlas_read_height: playback.atlas_read_height,
+            gpu_rows: playback.atlas_rows.map(|(_, rows)| rows),
             canvas: [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64],
             ordinary: layers.iter().map(crate::package::Layer::ordinary).collect(),
         }
@@ -95,7 +98,7 @@ impl<'a> Figure<'a> {
         let [x, y, w, h] = l.rect();
         super::cloth_layer::Host {
             rect: [x, y, w, h],
-            atlas_rect: l.atlas_rect(d.height, self.atlas_read_height),
+            atlas_rect: l.uv_rect(d.height, self.atlas_read_height, self.gpu_rows.unwrap_or(d.height)),
             atlas_pixels: l.atlas_pixels(d.width, d.height, self.atlas_read_height),
             atlas: d.pixels,
             aw: d.width,

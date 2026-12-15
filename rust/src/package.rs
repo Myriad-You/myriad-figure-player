@@ -295,6 +295,20 @@ impl Layer {
         self.region_as_read(height, read).unwrap_or([a.x, a.y, a.w, a.h].map(f64::from))
     }
 
+    /// Where it is in the atlas on the GPU (`height` rows high, `read` as read, `rows` of them on the GPU), `[x, y, w, h]`
+    /// in shares of the rows there, in doubles: as the package gives it (the web's), in shares of the rows read, if it is
+    /// still where it was read; else where it is kept, in shares of all of them; either taken to the GPU's rows, which
+    /// leaves it as it is when they are the same rows.
+    pub(crate) fn uv_rect(&self, height: usize, read: Option<usize>, rows: usize) -> [f64; 4] {
+        let a = &self.atlas;
+        let (rect, of) = match self.region_as_read(height, read) {
+            Some(_) => (self.exact_atlas, read.unwrap_or(height).min(height)),
+            None => ([a.x, a.y, a.w, a.h].map(f64::from), height),
+        };
+        let s = of as f64 / rows.max(1) as f64;
+        [rect[0], rect[1] * s, rect[2], rect[3] * s]
+    }
+
     /// How many rows the picture the web draws it from has: the atlas as read (its top rows), if it is still where it
     /// was read; otherwise the atlas as it is now, `height`.
     pub(crate) fn atlas_rows(&self, height: usize, read: Option<usize>) -> usize {
@@ -442,6 +456,10 @@ pub struct Playback {
     /// How high her atlas is as the package gives it, before rows were laid below it; read with it.
     #[serde(skip)]
     pub(crate) atlas_read_height: Option<usize>,
+    /// How high her atlas is once rows have been laid below it, and how many of its rows are put on the GPU
+    /// (`render::upload_rows`): what her mesh's places in the atlas are shares of (`uv_rect`). Set with her atlas.
+    #[serde(skip)]
+    pub(crate) atlas_rows: Option<(usize, usize)>,
     /// Her atlas as the package gives it, nothing patched into it or laid below it, for her modelled arms to be taken
     /// from (`Arm3DSide.bindSteps` reads the image); kept only if she has one.
     #[serde(skip)]
@@ -648,6 +666,17 @@ pub struct MouthBridge {
 pub const MOUTHS: [&str; 6] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthManiac"];
 
 impl Playback {
+    /// Where `layer` is in her atlas on the GPU, in shares of its rows there, in doubles (`Layer::uv_rect`): what her
+    /// mesh's places in it are (rounded once to singles, as the web's and the Mac's are) and the rectangles the shader
+    /// reads them by. Before her atlas is set (`atlas_rows`): in shares of the atlas as it is (`atlas_rect` of it).
+    pub(crate) fn uv_rect(&self, layer: usize) -> [f64; 4] {
+        let l = &self.layers[layer];
+        match self.atlas_rows {
+            Some((height, rows)) => l.uv_rect(height, self.atlas_read_height, rows),
+            None => l.uv_rect(1, None, 1),
+        }
+    }
+
     /// Whether her figure floats, its legs hanging, rather than standing (`figureStance`).
     pub(crate) fn floats(&self) -> bool {
         self.figure_stance.as_ref().and_then(|s| s.as_str()) == Some("float")
@@ -1402,6 +1431,8 @@ impl Rig {
         playback.garments = crate::garment_mesh::bind_all(&playback, &pixels, &plained);
         crate::mouth::reserve(&mut playback, &mut pixels);
         let height = pixels.height as u32;
+        let read = playback.atlas_read_height.map_or(height, |h| (h as u32).min(height)).max(1);
+        playback.atlas_rows = Some((height as usize, crate::render::upload_rows(&playback, height, read) as usize));
         let mut rgba = pixels.into_drawn();
         premultiply(&mut rgba);
         Ok(Rig { playback, atlas: Atlas::with_mips(width, height, rgba) })

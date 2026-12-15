@@ -84,6 +84,14 @@ const IRIS_MAX_CELLS: usize = 32;
 
 const MOUTH_FADES: [&str; 7] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthManiac", "mouthSilly"];
 
+/// The place in the atlas of a vertex `u`, `v` across its layer at `[x, y, w, h]` in it (`Playback::uv_rect`): worked out
+/// in doubles and kept as singles, as the web's `Float32Array` keeps it. (Read with a LOD bias and anisotropy, a place a
+/// last bit of a single off is read from other texels: measured on an Apple M-series GPU through Metal, a few
+/// hundred pixels of a frame drawn at 0.4 of her size; other GPUs uncertain. Without a bias, none.)
+fn uv([x, y, w, h]: [f64; 4], u: f64, v: f64) -> [f32; 2] {
+    [(x + u * w) as f32, (y + v * h) as f32]
+}
+
 impl Mesh {
     /// Whether `layer` is her neck drawn through her front collar's opening: its own grid is neither drawn, moved
     /// nor touched, the opening in its place (`renderKind === 'neck' && collarClip` gives it no mesh, so nothing
@@ -287,10 +295,11 @@ impl Mesh {
                     return Err(RigError("rig mesh over its limits"));
                 }
                 let base = mesh.rest.len();
+                let ([x, y, w, h], at) = (layer.rect(), playback.uv_rect(index));
                 for p in points {
-                    let (u, v) = ((p[0] - layer.x) / layer.w, (p[1] - layer.y) / layer.h);
+                    let (u, v) = ((p[0] as f64 - x) / w, (p[1] as f64 - y) / h);
                     mesh.rest.push(p);
-                    mesh.vertices.push(Vertex { uv: [layer.atlas.x + u * layer.atlas.w, layer.atlas.y + v * layer.atlas.h], layer: index as u32 });
+                    mesh.vertices.push(Vertex { uv: uv(at, u, v), layer: index as u32 });
                 }
                 mesh.indices.extend(triangles.into_iter().map(|i| base as u32 + i));
                 mesh.ranges.push(Some(base..mesh.rest.len()));
@@ -316,23 +325,22 @@ impl Mesh {
             // A garment's vertices along its drawing, and their triangles, are what is drawn of it; its even cells
             // follow (`garmentBinding`).
             if let Some(garment) = garment {
+                let at = playback.uv_rect(index);
                 for (p, local) in garment.rest.iter().zip(&garment.local) {
-                    let [u, v] = [layer.atlas.x as f64 + local[0] as f64 * layer.atlas.w as f64, layer.atlas.y as f64 + local[1] as f64 * layer.atlas.h as f64];
                     mesh.rest.push(*p);
-                    mesh.vertices.push(Vertex { uv: [u as f32, v as f32], layer: index as u32 });
+                    mesh.vertices.push(Vertex { uv: uv(at, local[0] as f64, local[1] as f64), layer: index as u32 });
                 }
                 mesh.indices.extend(garment.indices.iter().map(|&i| first as u32 + i as u32));
             }
             let base = mesh.rest.len();
+            let ([lx, ly, lw, lh], at) = (layer.rect(), playback.uv_rect(index));
             for (row, &y) in ys.iter().enumerate() {
                 for (col, &x) in xs.iter().enumerate() {
-                    let u = if by_x { (x - layer.x) / layer.w.max(1.0) } else { col as f32 / cols as f32 };
-                    let v = if by_y { (y - layer.y) / layer.h.max(1.0) } else { row as f32 / rows as f32 };
+                    // An even cut's share as a single, as the web keeps it (`layerBinding.ts`).
+                    let u = if by_x { (x as f64 - lx) / lw.max(1.0) } else { (col as f64 / cols as f64) as f32 as f64 };
+                    let v = if by_y { (y as f64 - ly) / lh.max(1.0) } else { (row as f64 / rows as f64) as f32 as f64 };
                     mesh.rest.push([x, y]);
-                    mesh.vertices.push(Vertex {
-                        uv: [layer.atlas.x + u * layer.atlas.w, layer.atlas.y + v * layer.atlas.h],
-                        layer: index as u32,
-                    });
+                    mesh.vertices.push(Vertex { uv: uv(at, u, v), layer: index as u32 });
                 }
             }
             mesh.ranges.push(Some(first..mesh.rest.len()));
@@ -365,12 +373,12 @@ impl Mesh {
             && points.len() >= 4
             && mesh.rest.len() + points.len() <= MAX_VERTICES
         {
-            let layer = &playback.layers[neck];
+            let ([x, y, w, h], at) = (playback.layers[neck].rect(), playback.uv_rect(neck));
             let base = mesh.rest.len();
             for p in &points {
-                let (u, v) = ((p[0] - layer.x) / layer.w.max(1.0), (p[1] - layer.y) / layer.h.max(1.0));
+                let (u, v) = ((p[0] as f64 - x) / w.max(1.0), (p[1] as f64 - y) / h.max(1.0));
                 mesh.rest.push(*p);
-                mesh.vertices.push(Vertex { uv: [layer.atlas.x + u * layer.atlas.w, layer.atlas.y + v * layer.atlas.h], layer: neck as u32 });
+                mesh.vertices.push(Vertex { uv: uv(at, u, v), layer: neck as u32 });
             }
             let start = mesh.indices.len() as u32;
             for row in 0..points.len() / 2 - 1 {

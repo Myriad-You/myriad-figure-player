@@ -748,6 +748,7 @@ fn a_modelled_arms_pictures_are_read_from_where_the_web_reads_them() {
         atlas: super::prepare::AtlasPixels { pixels: &atlas, width, height },
         drawn: None,
         atlas_read_height: Some(read),
+        gpu_rows: None,
         canvas: [300.0, 360.0],
         ordinary: Vec::new(),
     };

@@ -544,7 +544,8 @@ impl FigureCore {
             atlas_width: rig.atlas.width,
             atlas_height: rig.atlas.height,
             atlas: rig.atlas.levels[0].clone(),
-            uvs: mesh.vertices.iter().map(|v| v.uv).collect(),
+            // Shares of all the atlas's rows, as the layout's atlas has them; the mesh's are of those on the GPU.
+            uvs: mesh.vertices.iter().map(|v| [v.uv[0], playback.atlas_rows.map_or(v.uv[1], |(height, rows)| (v.uv[1] as f64 * rows as f64 / height as f64) as f32)]).collect(),
             indices: mesh.indices.clone(),
             layers: playback
                 .layers

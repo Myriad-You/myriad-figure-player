@@ -78,12 +78,12 @@ pub struct Renderer {
     /// (`set_bust_fade`); off until asked.
     bust: bool,
     fade_asked: bool,
-    /// The atlas and its mip levels, its levels on the texels the reference player's are on (`gpu_rows`). The rows
+    /// The atlas and its mip levels, the package's rows alone as the reference player has them, unless a layer reads
+    /// below them (`upload_rows`). The rows
     /// added below it at load hold what is drawn with pictures of its own (the pieces cut out of their layers, her
-    /// painted mouth); the atlas is read through `atlas_at`, by `rows_scale`, all the atlas's rows to each of those on
-    /// the GPU.
+    /// painted mouth); her mesh's places in it, and the rectangles read with them, are in shares of the rows on the
+    /// GPU (`Playback::uv_rect`).
     atlas: wgpu::Texture,
-    rows_scale: f32,
     /// Her painted mouth's picture of its own (`ContinuousMouthTexture`), if her mouth is painted.
     mouth: Option<MouthPicture>,
     /// A layer drawn with a picture of its own (`own_fs`), and what binds that picture by its layer
@@ -174,7 +174,12 @@ impl Renderer {
         }
         let atlas = &rig.atlas;
         let read = playback.atlas_read_height.map_or(atlas.height, |h| (h as u32).min(atlas.height)).max(1);
-        let rows = upload_rows(playback, atlas.width, atlas.height, read);
+        // As her mesh has them (`Playback::atlas_rows`), for a rig read whole: its places in the atlas are shares of them.
+        let rows = match playback.atlas_rows {
+            Some((height, rows)) if height == atlas.height as usize => rows as u32,
+            Some(_) => return Err(RigError("rig atlas not the one its mesh was laid on")),
+            None => upload_rows(playback, atlas.height, read),
+        };
         if atlas.width.max(rows) > device.limits().max_texture_dimension_2d {
             return Err(RigError("rig atlas larger than this GPU takes"));
         }
@@ -318,7 +323,7 @@ impl Renderer {
         });
         let own = pipeline(&[Some(&shared_layout), Some(&mask_layout), Some(&own_layout)], "own_fs", format, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING, wgpu::ColorWrites::ALL, None, SAMPLES);
         let own_sampler = device.create_sampler(&own_sampling());
-        let rects: Vec<[f32; 4]> = playback.layers.iter().map(|l| [l.atlas.x, l.atlas.y, l.atlas.w, l.atlas.h]).collect();
+        let rects: Vec<[f32; 4]> = (0..playback.layers.len()).map(|i| playback.uv_rect(i).map(|v| v as f32)).collect();
         let mut owned = HashMap::new();
         let mouth = playback.continuous_mouth.as_ref().filter(|m| m.layer < rects.len()).map(|m| {
             let picture = MouthPicture::new(device, m.layer, m.width as u32, m.height as u32);
@@ -485,7 +490,6 @@ impl Renderer {
             retained: playback.layers.iter().map(|l| l.name.starts_with("eyewhite")).collect(),
             head_face,
             atlas: texture.clone(),
-            rows_scale: (atlas.height as f64 / rows as f64) as f32,
             mouth,
             own,
             own_layout,
@@ -511,10 +515,7 @@ impl Renderer {
             sticker,
             ink: ink(rig),
             crying: [Side::Left, Side::Right].map(|side| {
-                playback.layers.iter().position(|l| l.fade.as_deref() == Some("eyeCry") && l.side() == Some(side)).map(|i| {
-                    let r = &playback.layers[i].atlas;
-                    (i, [r.x, r.y, r.w, r.h])
-                })
+                playback.layers.iter().position(|l| l.fade.as_deref() == Some("eyeCry") && l.side() == Some(side)).map(|i| (i, playback.uv_rect(i).map(|v| v as f32)))
             }),
             frame,
             layers,
@@ -530,8 +531,8 @@ impl Renderer {
             spans,
             face,
             crown: playback.crown.map(|c| {
-                let r = &playback.layers[c.back].atlas;
-                (c.face, c.back, [c.band.start as f32, c.band.end as f32, r.y, r.h])
+                let r = playback.uv_rect(c.back).map(|v| v as f32);
+                (c.face, c.back, [c.band.start as f32, c.band.end as f32, r[1], r[3]])
             }),
             mask_indices,
             canvas,
@@ -543,10 +544,9 @@ impl Renderer {
                 let mut neck = [0f32; 44];
                 neck[8] = -1.0;
                 if let Some(n) = playback.neck.as_ref().filter(|n| n.neck < LAYER_SLOTS) {
-                    let r = playback.layers[n.neck].atlas;
                     let c = &n.contour;
                     neck[..4].copy_from_slice(&[n.fade_start as f32, n.fade_end as f32, c.left as f32, c.right as f32]);
-                    neck[4..8].copy_from_slice(&[r.x, r.y, r.w, r.h]);
+                    neck[4..8].copy_from_slice(&playback.uv_rect(n.neck).map(|v| v as f32));
                     neck[8] = n.neck as f32;
                     neck[12..].copy_from_slice(&c.bands);
                 }
@@ -760,7 +760,6 @@ impl Renderer {
         let sampling = plan_atlas_sampling(w as f64 / (self.canvas[0] as f64 * self.texels_per_unit));
         frame[88] = sampling.0;
         frame[89] = sampling.1;
-        frame[90] = self.rows_scale;
         // Her brows drawn again after the last front hair drawn, as they show through it
         // (`lastFrontHairShowingBrows`): only with hair to show through and a face to keep to.
         let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..self.spans.len()).collect());
@@ -1469,21 +1468,6 @@ fn cut_pictures(playback: &crate::package::Playback, atlas: &crate::package::Atl
         .collect()
 }
 
-/// How many of the atlas's `height` rows go on the GPU, `read` of them the package's: the package's alone, as the
-/// reference player's atlas has nothing below them, whose levels are made from that size (`generateMipmap` reads each
-/// level at the middle of each texel of the one above: rows laid below a package `read` rows high not halving evenly to
-/// its last level move every texel of the levels under it). All of them when both halve evenly to the last level: the
-/// levels fall on the same texels either way, and the atlas is read where it is without the scaling's roundings.
-/// Halving evenly is to the levels the texture is made with (`level_count` of the rows put on it, as `Renderer::new`
-/// makes it): all of them only when that is as many levels as the package's rows have, so a change in how many there
-/// are changes what has to halve with it.
-pub(crate) fn gpu_rows(width: u32, height: u32, read: u32) -> u32 {
-    let levels = crate::package::level_count(width, read);
-    let even = 1 << (levels - 1);
-    let same = levels == crate::package::level_count(width, height) && read.is_multiple_of(even) && height.is_multiple_of(even);
-    if same { height } else { read }
-}
-
 /// What `owned` binds her painted mouth's picture by, with its layer (no `Tex` has it).
 const MOUTH: u64 = u64::MAX;
 
@@ -1554,11 +1538,13 @@ impl MouthPicture {
     }
 }
 
-/// How many of the atlas's `height` rows `Renderer::new` puts on the GPU, `read` of them the package's: `gpu_rows`, or
-/// all of them should a layer read from the atlas reach below the package's rows (`past_rows`; none of the packages
-/// does), which the package's alone would not hold: read where it is, as before, rather than at the last row.
-pub(crate) fn upload_rows(playback: &crate::package::Playback, width: u32, height: u32, read: u32) -> u32 {
-    if past_rows(playback, height, read).is_empty() { gpu_rows(width, height, read) } else { height }
+/// How many of the atlas's `height` rows `Renderer::new` puts on the GPU, `read` of them the package's: the package's
+/// alone, as the reference player's atlas has nothing below them, its levels made from that size (`generateMipmap` reads
+/// each level at the middle of each texel of the one above) and her mesh's places in it the package's to the bit
+/// (`Playback::uv_rect`); all of them should a layer read from the atlas reach below the package's rows (`past_rows`;
+/// none of the packages does), which the package's alone would not hold: read where it is, rather than at the last row.
+pub(crate) fn upload_rows(playback: &crate::package::Playback, height: u32, read: u32) -> u32 {
+    if past_rows(playback, height, read).is_empty() { read } else { height }
 }
 
 /// The layers read from the atlas (neither a piece cut out of its layer nor her painted mouth, drawn from pictures of
