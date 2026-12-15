@@ -208,7 +208,7 @@ public struct RigSceneMotion: Sendable {
         let required = worked.union(bindings.surfaces.requiredHosts(visible: worked))
         if collar != nil { try presentCollar(driver: input.driver) }
         var dirty = Set<Int>(), evaluated = Set<Int>()
-        for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,dirty: &dirty,evaluated: &evaluated) }
+        for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,time: input.time,dirty: &dirty,evaluated: &evaluated) }
         var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,worked: worked,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))
         frame.browsOverHair = brows.step(RigBrowsOverHair.target(visible.driver),time: visible.time)
         presentArms(&frame)
@@ -269,10 +269,11 @@ public struct RigSceneMotion: Sendable {
         }
     }
     /// One primary layer this frame: its keyed multiply colour, its shader transform, and its vertices when they move.
-    private mutating func presentLayer(_ i: Int, sample: RigVisibleMotion.Sample, change: Int, required: Set<Int>, driver e: RigDriver, dirty: inout Set<Int>, evaluated: inout Set<Int>) throws {
+    private mutating func presentLayer(_ i: Int, sample: RigVisibleMotion.Sample, change: Int, required: Set<Int>, driver e: RigDriver, time: Double, dirty: inout Set<Int>, evaluated: inout Set<Int>) throws {
         let g = bindings.geometry.layers[i], s = g.entry.source, id = g.id
         var layer = bindings.layers[i]
-        let update = layer.deformationPlan.cacheable ? layer.deformationPlan.shouldUpdate(changes: change,visible: required.contains(id)) : true
+        // A swinging piece moves every frame, whatever else changed.
+        let update = layer.deformationPlan.cacheable && layer.pieceSwing == nil ? layer.deformationPlan.shouldUpdate(changes: change,visible: required.contains(id)) : true
         defer { bindings.layers[i] = layer }
         // A rigid layer's carry, hidden or not (deformLayers): what follows it (a modelled arm's cut at the picture's
         // edge, the gesture's drawing laid under the arm) reads where it is drawn this frame. (A hidden layer's own
@@ -290,12 +291,18 @@ public struct RigSceneMotion: Sendable {
         // A high-collar aperture replaces the neck draw mesh; the old rectangle has no vertex buffer.
         if collar != nil && s.renderKind == .neck { return }
         if layer.localDynamic && update {
-            let vertices: [SIMD2<Float>]
+            var vertices: [SIMD2<Float>]
             if var hair = layer.hair {
                 hair.updatePoseCorrections(driver: e.poseCorrectionInput)
                 try hair.deform(frame: sample.frame(for: s.feature),layerIndex: i,softBody: physics.softBody)
                 vertices = hair.positions; layer.local = hair.binding; layer.hair = hair
             } else { vertices = sample.deform(rest: g.rest,layerIndex: i,binding: &layer.local,softBody: physics.softBody).map(\.position) }
+            // A split garment's piece swings from where its garment carried it (layerFrameDeformation.ts), its screen the
+            // layer's own transform.
+            if var swing = layer.pieceSwing {
+                swing.apply(time: time,physics: e.phys,wind: e.idle,rest: g.rest,deformed: &vertices,transform: transforms[id]!)
+                layer.pieceSwing = swing
+            }
             if vertices != positions[id] { dirty.insert(id) }
             positions[id] = vertices; evaluated.insert(id)
             if layer.deformationPlan.cacheable { layer.deformationPlan.didUpdate() }

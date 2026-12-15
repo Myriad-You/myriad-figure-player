@@ -10,7 +10,9 @@ public enum RigPieces {
     public struct Piece: Decodable, Sendable, Equatable {
         public let id: String
         public var host: String? = nil, follow: String? = nil
-        public init(id: String, host: String? = nil, follow: String? = nil) { self.id = id; self.host = host; self.follow = follow }
+        /// What a person calls it: a garment's piece may be told its kind by it (RigPieceSwing).
+        public var label: String? = nil
+        public init(id: String, host: String? = nil, follow: String? = nil, label: String? = nil) { self.id = id; self.host = host; self.follow = follow; self.label = label }
     }
     /// The table as it reads: one that does not is none (the Rust player's `lenient_pieces`).
     static func table(_ json: JSONValue?) -> [Piece]? {

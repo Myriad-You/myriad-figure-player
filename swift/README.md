@@ -5,7 +5,7 @@ Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig �
 ## 边界
 
 - **本包负责**：读包与校验（`RigPreviewAsset`，第 7 版播放包，见 [docs/format.md](../docs/format.md)）、场景绑定、舞台 `RigSceneMotion`（`step` 走物理，`present` 出一帧几何与材质）、触摸命中、渲染器 `RigSceneRenderer`，以及运行时画嘴、画特殊眼用的表情形状像素函数。
-- **暂缺**：TS 版的驱动接口、基础驱动和 `FigurePlayer` 在 Swift 版还没有对应物；眨眼、闭眼呈现、虹膜回弹的步进现在也由调用方做完后经输入值传进来。身体随手势的回应（`RigGestureCarry`）也由调用方叠到驱动上，见下方用法。TS 版拆出来的衣服件按种类各自摆动（`piecePhysics.ts`，[docs/format.md](../docs/format.md) §5.10.1）；Swift 版件不单独摆。
+- **暂缺**：TS 版的驱动接口、基础驱动和 `FigurePlayer` 在 Swift 版还没有对应物；眨眼、闭眼呈现、虹膜回弹的步进现在也由调用方做完后经输入值传进来。身体随手势的回应（`RigGestureCarry`）也由调用方叠到驱动上，见下方用法。
 - **不含**：决定她做什么的部分（表演、说话、唱歌、行为、贴纸动态、轻量模式、帧节奏）与 rig 编译器。这些在 App 里。
 
 ## 用法

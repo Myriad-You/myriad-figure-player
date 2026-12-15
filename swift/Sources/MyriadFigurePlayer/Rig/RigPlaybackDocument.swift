@@ -113,6 +113,9 @@ public struct RigPlaybackDocument: Sendable {
     /// Its weight shift onto either leg as keyed shapes ('plus': onto the right of the picture, f15121dc1); used beside body keys.
     /// The parts that move on their own, as the import's vision inventory named them; absent before it ran (318ecb73b).
     public let partProfile: PartProfile?
+    /// Version 9's table of its pieces as the player reads it (`pieces`, §5.14.3); nil in versions 7 and 8 and for one
+    /// that does not read.
+    public let pieces: [RigPieces.Piece]?
     /// A full figure floats with its legs hanging (figureFloat.ts) when "float"; any other value stands it (FigureBody.of).
     public let figureStance: FigureStance?
     public var torsoProfile: RigTorsoProfile { shellProfile.torso! }
@@ -148,7 +151,8 @@ public struct RigPlaybackDocument: Sendable {
         // Pieces are version 9's (§5.14): 7 and 8 carry such fields under other names, unread. Then her pieces as the
         // player plays them (§5.14.5), each layer's role resolved first.
         let nine = preview.version == .v9
-        layers = RigPieces.play(raw.layers.map { var layer = $0; layer.resolve(); layer.piece = nine ? layer.pieceAsCame?.value : nil; return layer },table: nine ? RigPieces.table(json.object["pieces"]) : nil)
+        pieces = nine ? RigPieces.table(json.object["pieces"]) : nil
+        layers = RigPieces.play(raw.layers.map { var layer = $0; layer.resolve(); layer.piece = nine ? layer.pieceAsCame?.value : nil; return layer },table: pieces)
     }
     public var features: [RigFeatureLayer] { layers.map(\.feature) }
     public var physicalConfiguration: RigPhysicalMotion.Configuration {
