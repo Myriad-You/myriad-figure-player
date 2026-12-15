@@ -234,7 +234,7 @@ pub(crate) fn build(image: &Art, [rect_x, rect_y, rect_w, rect_h]: [f64; 4], opt
 
 /// A layer's pixels as the web reads them (`readLayerPixels`): drawn on a canvas, which keeps them premultiplied in
 /// bytes, and read back straight, so the colour of a pixel not fully opaque comes back rounded twice.
-fn as_read(mut art: Art) -> Art {
+pub(crate) fn as_read(mut art: Art) -> Art {
     crate::package::premultiply(&mut art.pixels);
     art.pixels = crate::arm3d::canvas::image_data(&art.pixels);
     art
@@ -251,8 +251,10 @@ fn even_cell(playback: &Playback, layer: &Layer) -> f64 {
 /// Every garment meshed along its drawing, by its place among her layers, from its own pixels as bound
 /// (`garmentBinding`): not a piece the player cut out of a layer itself, nor one with strands, nor one other lines are
 /// laid through (a collar's contact), nor one whose drawing cannot be meshed so or would be left with pixels no
-/// triangle covers. `Mesh::build` lays them, while her garments together stay within `VERTEX_BUDGET`.
-pub(crate) fn bind_all(playback: &Playback, pixels: &Pixels) -> Vec<(usize, GarmentMesh)> {
+/// triangle covers. `Mesh::build` lays them, while her garments together stay within `VERTEX_BUDGET`. One whose
+/// collar `collar::plain` repainted (`plained`) is read as repainted, as the web keeps it (`bindingPixels`): that drawing
+/// was made from the garment as read, so it is not read back again.
+pub(crate) fn bind_all(playback: &Playback, pixels: &Pixels, plained: &[usize]) -> Vec<(usize, GarmentMesh)> {
     playback
         .layers
         .iter()
@@ -265,7 +267,9 @@ pub(crate) fn bind_all(playback: &Playback, pixels: &Pixels) -> Vec<(usize, Garm
                 && !playback.collar_contacts.iter().any(|(i, contact)| i == index && !(contact.grid_x.is_empty() && contact.grid_y.is_empty()))
         })
         .filter_map(|(index, layer)| {
-            let mesh = build(&as_read(pixels.layer(layer)?), layer.rect(), &Options::of(even_cell(playback, layer)))?;
+            let image = pixels.layer(layer)?;
+            let image = if plained.contains(&index) { image } else { as_read(image) };
+            let mesh = build(&image, layer.rect(), &Options::of(even_cell(playback, layer)))?;
             (mesh.uncovered == 0).then_some((index, mesh))
         })
         .collect()
@@ -811,7 +815,7 @@ mod tests {
         let (width, height, rgba) = Atlas::straight(&atlas).unwrap();
         let pixels = Pixels::new(width as usize, height as usize, rgba);
         let top = playback.layers.iter().position(|l| l.role == "topwear").unwrap();
-        let bound = |playback: &Playback| bind_all(playback, &pixels).iter().map(|(layer, mesh)| (*layer, mesh.rest.len() > 100)).collect::<Vec<_>>();
+        let bound = |playback: &Playback| bind_all(playback, &pixels, &[]).iter().map(|(layer, mesh)| (*layer, mesh.rest.len() > 100)).collect::<Vec<_>>();
         assert_eq!(bound(&playback), [(top, true)]);
         let mut stranded = playback.clone();
         stranded.layers[top].strands = vec![crate::package::Strand { x: 450.0, root_y: 520.0, tip_y: 1200.0 }];
@@ -819,6 +823,33 @@ mod tests {
         let mut cut = playback.clone();
         cut.layers[top].cut = Some(crate::package::Cut { from: "neck".into(), anchor: [450.0, 520.0] });
         assert_eq!(bound(&cut), []);
+    }
+
+    #[test]
+    fn a_garment_whose_collar_was_plained_is_meshed_from_that_drawing_as_made_not_read_back_again() {
+        // A skirt of grey 98 drawn round with a 3 px line of grey 64 at alpha 129. Read back from a canvas the line is
+        // grey 63, below 0.65 of its fill (63.7): a drawn line, the second ring laid inside it. As drawn it is not one.
+        let (w, h) = (80, 60);
+        let mut pixels = vec![0u8; w * h * 4];
+        for y in 5..55 {
+            for x in 5..75 {
+                let line = !(8..72).contains(&x) || !(8..52).contains(&y);
+                pixels[(y * w + x) * 4..][..4].copy_from_slice(if line { &[64, 64, 64, 129] } else { &[98, 98, 98, 255] });
+            }
+        }
+        let art = Art { width: w, height: h, pixels };
+        assert_eq!(as_read(art.clone()).pixels[(5 * w + 5) * 4..][..4], [63, 63, 63, 129]);
+        let layers = vec![layer_json(&json!({"name": "skirt", "role": "bottomwear", "group": "body", "side": null, "fade": null, "x": 20, "y": 250, "w": 80, "h": 60}))];
+        let playback = Playback::read(&manifest_of(layers)).unwrap();
+        let options = Options::of(even_cell(&playback, &playback.layers[0]));
+        let (read, drawn) = (build(&as_read(art.clone()), playback.layers[0].rect(), &options).unwrap(), build(&art, playback.layers[0].rect(), &options).unwrap());
+        assert!(read.stroke > 0.0 && drawn.stroke == 0.0, "{} {}", read.stroke, drawn.stroke);
+        // A garment is meshed from its pixels as the web reads them; one whose collar `collar::plain` repainted, from
+        // that drawing as it was made (`plainHiddenCollars` reads the garment so, and the web keeps what it gives).
+        let mut atlas = Pixels::new(256, 256, vec![0; 256 * 256 * 4]);
+        atlas.repaint(&playback.layers[0], art);
+        assert_eq!(bind_all(&playback, &atlas, &[]), [(0, read)]);
+        assert_eq!(bind_all(&playback, &atlas, &[0]), [(0, drawn)]);
     }
 
     #[test]

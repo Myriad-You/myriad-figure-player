@@ -1880,6 +1880,25 @@ fn what_her_neck_hides_of_her_top_is_plained_into_its_cloth_and_nothing_that_sho
 }
 
 #[test]
+fn her_top_is_plained_as_the_web_reads_it_and_what_is_plained_is_given_back() {
+    // Her top as `what_her_neck_hides_of_her_top_is_plained_…`'s, and at canvas (10, 150) a faint stroke (grey 64 at
+    // alpha 129): the web reads her top from a canvas (`readBindingPixels`), which gives the stroke back grey 63, and
+    // plains that (`plainHiddenCollars`), the stroke as read kept in what it gives back.
+    let skin = |_: f32, _: f32| SKIN;
+    let scribbled = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { [250, 100, 150, 255] } else if (10.0..11.0).contains(&x) && (150.0..151.0).contains(&y) { [64, 64, 64, 129] } else { CLOTH };
+    let (playback, rgba) = painted(&[("topwear", "topwear", [0.0, 40.0, 100.0, 160.0], 64, &scribbled), ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin)]);
+    let mut pixels = Pixels::new(256, 256, rgba);
+    assert_eq!(crate::collar::plain(&playback, &mut pixels), [0]);
+    let top = pixels.layer(&playback.layers[0]).unwrap();
+    let at = |x: usize, y: usize| top.pixels[(y * top.width + x) * 4..][..4].to_vec();
+    assert_eq!(at(10, 110), [63, 63, 63, 129]);
+    assert_eq!(at(50, 40), CLOTH.to_vec());
+    // Where the neck hides none of her garments nothing is plained.
+    let (playback, rgba) = painted(&[("topwear", "topwear", [0.0, 140.0, 100.0, 60.0], 64, &scribbled), ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 32, &skin)]);
+    assert_eq!(crate::collar::plain(&playback, &mut Pixels::new(256, 256, rgba)), [0usize; 0]);
+}
+
+#[test]
 fn a_split_tops_seams_go_to_its_pieces_as_each_reads_once_her_collar_is_plained() {
     // Her shirt, scribbled under her neck and bare from x 70, and over it her cardigan, open but for its left edge: the
     // one top of a split figure. Her bare arm lies on her shoulder; her neck over it all.

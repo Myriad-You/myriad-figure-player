@@ -1368,7 +1368,7 @@ impl Rig {
         let body = crate::shoulder::body(&playback, playback.shoulders.as_ref(), &pixels);
         playback.crops = crops(&playback, &pixels);
         playback.collar_contacts = contacts.into_iter().filter_map(|(name, c)| Some((playback.layers.iter().position(|l| l.name == name)?, c))).collect();
-        crate::collar::plain(&playback, &mut pixels);
+        let plained = crate::collar::plain(&playback, &mut pixels);
         for (layer, art) in crate::shoulder::fill(&playback, playback.shoulders.as_ref(), body.as_ref(), &pixels) {
             pixels.patch(&playback.layers[layer], &art);
         }
@@ -1399,7 +1399,7 @@ impl Rig {
         playback.attachments = crate::attach::bind_all(&playback, &pixels, &halves);
         crate::attach::cut_anchors(&mut playback, &pixels, &halves);
         playback.glints = glint_spots(&playback, &pixels, &drawn, atlas_width);
-        playback.garments = crate::garment_mesh::bind_all(&playback, &pixels);
+        playback.garments = crate::garment_mesh::bind_all(&playback, &pixels, &plained);
         crate::mouth::reserve(&mut playback, &mut pixels);
         let height = pixels.height as u32;
         let mut rgba = pixels.into_drawn();
