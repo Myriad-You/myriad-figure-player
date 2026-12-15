@@ -23,17 +23,38 @@ public struct RigFigurePlayer<Driving: RigDriving> {
     public init(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil, driving: Driving) throws {
         scene = try RigSceneMotion(bindings: bindings, outfit: outfit)
         self.driving = driving
-        self.driving.bind(driving.measure(scene.document), profile: scene.profile, layers: scene.document.features)
-        // What of her it can move (playerSwap.ts): her torso as a volume, and a bust's arms swung as modelled meshes
-        // when her outfit lets them move.
+        bindDriving()
+    }
+
+    /// Takes the package `bindings` (with its `outfit`) in place of hers (player.ts `replaceLivePackage`): how she is
+    /// driven (her driving and its driver, her blinks, her clock, the thinking sticker), her head and body's weight,
+    /// her head's shell, her torso's turn and her answer to a raised arm go on as they were, and so does what her scene
+    /// keeps (`RigSceneMotion.bind`); the rest of her starts at rest on the next package, as the web's does. Made before
+    /// anything of hers is touched: if it throws, she is left as she was.
+    public mutating func replace(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
+        try scene.bind(bindings, outfit: outfit)
+        posture.rebind()
+        bindDriving()
+    }
+
+    /// `replace` with a read package, its outfit its manifest's.
+    public mutating func replace(asset: RigPreviewAsset) throws {
+        try replace(bindings: try asset.prepareSceneBindings(), outfit: asset.manifest?.outfit)
+    }
+
+    /// Her driving measured and bound to her scene, then told what of her it can move (playerSwap.ts `measurePackage`,
+    /// `measureCapabilities`): her torso as a volume, and a bust's arms swung as modelled meshes when her outfit lets them
+    /// move.
+    private mutating func bindDriving() {
+        driving.bind(driving.measure(scene.document), profile: scene.profile, layers: scene.document.features)
         let document = scene.document, shell = document.shellProfile
         let arms = scene.profile.rigidArm.limit > 0 && document.anchors.groundY == nil
-            ? bindings.layers.compactMap { layer -> String? in
+            ? scene.bindings.layers.compactMap { layer -> String? in
                 let b = layer.local.secondary
                 return b.arm != nil && b.armMesh != nil && (b.handwearSide == "L" || b.handwearSide == "R") ? b.handwearSide : nil
             } : []
         let body = RigBoundBody(torsoVolume: shell.enabled && shell.blend > 0 && (shell.torso.map { $0.enabled && $0.blend > 0 } ?? false), arms: arms)
-        self.driving.bindCapabilities(self.driving.measureCapabilities(document, body: body))
+        driving.bindCapabilities(driving.measureCapabilities(document, body: body))
     }
 
     /// A read package moved by `driving`, her outfit (its manifest's `outfitProfile`) holding her in as the web's player

@@ -118,11 +118,14 @@ public struct RigSceneMotion: Sendable {
             return spots.isEmpty ? nil : (g.id,s.name,g.rest,g.indices,spots)
         },faceWidth: face.x1 - face.x0)
     }
-    /// Compile the replacement first. If binding fails, the current outfit remains usable.
+    /// Compile the replacement first. If binding fails, the current outfit remains usable. What the web's stage keeps
+    /// across a package taken in place of its own (stage.ts `commitSwap`) goes on as it was: her jaw, chest spring,
+    /// breath and arms' swing and her head's volume (`RigPhysicalMotion.bind`), and her brows' show through her hair
+    /// (faceFrames.ts `browShown`); the rest is the next package's, from rest.
     public mutating func bind(_ bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
         var next = try Self(bindings: bindings,outfit: outfit), physical = physics
         try physical.bind(configuration: next.document.physicalConfiguration,frame: &next.secondary,layers: Self.softLayers(bindings))
-        next.physics = physical; next.changes = changes; self = next
+        next.physics = physical; next.changes = changes; next.brows = brows; self = next
     }
     /// Workbench override; nil restores saved corrections without rebuilding physical history.
     public mutating func previewPoseCorrections(_ corrections: [RigPoseCorrection]?) throws {
