@@ -1264,3 +1264,12 @@ private struct PictureLevels: Decodable {
         #expect(got.count == want.count && off.isEmpty, "level \(level) (\(max(seen.width >> level, 1)) × \(max(seen.height >> level, 1))) on \(device.name): \(off)")
     }
 }
+
+@Test func theHandIsDepthTestedAsTheWebDrawsItWhileItMarksTheStencil() {
+    // `drawHand` turns the stencil test on for the hand, its depth test left on as `draw` set it (`LEQUAL`): of a
+    // finger's near and far side the near is drawn, whichever comes last (of two as near, the last). No other pass
+    // reads depth.
+    #expect(Arm3D.View.depthTest(.markHand) == (.lessEqual, true))
+    #expect(Arm3D.View.depthTest(.depth) == (.lessEqual, true))
+    for ds in [Arm3D.View.Ds.off, .notHand, .markArm, .onArm] { #expect(Arm3D.View.depthTest(ds) == (.always, false), "\(ds)") }
+}

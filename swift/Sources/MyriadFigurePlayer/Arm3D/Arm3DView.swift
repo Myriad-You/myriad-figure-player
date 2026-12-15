@@ -60,11 +60,12 @@ extension Arm3D {
 
         /// What a draw does with depth and stencil.
         enum Ds: Hashable {
-            /// Depth tested and written (the tube's surfaces).
+            /// Depth tested and written (the tube's surfaces, the wrist's among them).
             case depth
             /// Neither (pictures laid on).
             case off
-            /// The hand marks the stencil where it is (reference 1).
+            /// The hand, depth tested and written as the tube's surfaces are, marks the stencil where it is drawn
+            /// (reference 1): `drawHand` sets the stencil test on, the depth test left on.
             case markHand
             /// Only where the hand is not (stencil ≠ 1).
             case notHand
@@ -251,11 +252,17 @@ extension Arm3D {
             return made
         }
 
+        /// How a draw of `ds` tests depth, and whether it writes it: the tube's surfaces and the hand (`drawHand` turns the
+        /// stencil test on for the hand, the depth test left on) as `LEQUAL`; nothing else reads depth.
+        nonisolated static func depthTest(_ ds: Ds) -> (MTLCompareFunction, Bool) {
+            ds == .depth || ds == .markHand ? (.lessEqual, true) : (.always, false)
+        }
+
         private func state(_ ds: Ds) -> MTLDepthStencilState? {
             if let s = states[ds] { return s }
             if failedStates.contains(ds) { return nil }
             let d = MTLDepthStencilDescriptor()
-            if ds == .depth { d.depthCompareFunction = .lessEqual; d.isDepthWriteEnabled = true }
+            (d.depthCompareFunction, d.isDepthWriteEnabled) = Self.depthTest(ds)
             let s = MTLStencilDescriptor()
             s.stencilFailureOperation = .keep; s.depthFailureOperation = .keep
             switch ds {

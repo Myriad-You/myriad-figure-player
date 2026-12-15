@@ -1186,6 +1186,19 @@ fn the_hands_box_on_the_arms_target_counts_its_rows_up_from_the_bottom_as_gl_doe
     assert_eq!(super::view::hand_box(100.0, 0.0, 200.0, 50.0, 0.0, 1.0, size), Some([100, 865, 100, 50]));
 }
 
+#[test]
+fn the_hand_is_depth_tested_as_the_web_draws_it_while_it_marks_the_stencil() {
+    // `drawHand` turns the stencil test on for the hand, its depth test left on as `draw` set it (`LEQUAL`): of a
+    // finger's near and far side the near is drawn, whichever comes last (of two as near, the last). No other pass
+    // reads depth.
+    use super::view::{Ds, depth_test};
+    assert_eq!(depth_test(Ds::MarkHand), depth_test(Ds::Depth));
+    assert_eq!(depth_test(Ds::Depth), (true, wgpu::CompareFunction::LessEqual));
+    for ds in [Ds::Off, Ds::NotHand, Ds::MarkArm, Ds::OnArm] {
+        assert_eq!(depth_test(ds), (false, wgpu::CompareFunction::Always), "{ds:?}");
+    }
+}
+
 /// Drawn into the arm's own target its rows go up from the bottom (`TARGET_ROWS`, as GL's do), into her frame down
 /// from the top; a triangle faces the same way into either, so the faces each pass culls (the outline's back faces
 /// pushed out) and the sleeve's `front_facing` are the web's.
