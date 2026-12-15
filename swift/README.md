@@ -9,7 +9,6 @@ Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig �
   - 没有网页版的换包过渡（`replaceLivePackage`）：换包就新建播放器。
   - 不给每帧计时：`RigDriving.frame(dropped:cpuMs:)` 只在掉帧时调用，`cpuMs` 为空。
   - 能力表（`measureCapabilities`）拿到的是播放数据，不是整份 manifest（Rust 同样）。
-  - 头发和衣服件的风暂时跟着 `torsoBreath`（`idle`）走，还没有单独的 `hairWind` 开关。
   - 不用 `RigFigurePlayer` 的宿主仍可以自己逐子步给 `RigPhysicalMotion.Input` 与 `RigVisibleMotion.Input`（眨眼、闭眼呈现、虹膜回弹由它自己步进后传入）。
 - **不含**：决定她做什么的部分（表演、说话、唱歌、行为、贴纸动态、轻量模式、帧节奏）与 rig 编译器。这些在 App 里。
 

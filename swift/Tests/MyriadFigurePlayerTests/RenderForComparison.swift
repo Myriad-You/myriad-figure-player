@@ -61,7 +61,7 @@ import UniformTypeIdentifiers
     // driving follows it (`RigFigurePlayer`, its basic driving), a tick each sixtieth of a second, as
     // `rust/examples/render.rs` steps `FigureCore`.
     var asked = try driverFromTS(fields)
-    asked.idle = false; asked.blink = false; asked.rand = false; asked.mouse = false; asked.breathing = false; asked.talk = false
+    asked.idle = false; asked.hairWind = false; asked.blink = false; asked.rand = false; asked.mouse = false; asked.breathing = false; asked.talk = false
     // PHYSICS=0: her hanging parts held still, as a host asks with the driver's `physics` off.
     asked.phys = ProcessInfo.processInfo.environment["PHYSICS"] != "0"
     // Her body answers a gesture arm she raised, modelled or drawn, as the web's player does (her modelled arms are drawn

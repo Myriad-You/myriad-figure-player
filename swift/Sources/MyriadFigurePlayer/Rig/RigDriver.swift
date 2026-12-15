@@ -73,7 +73,11 @@ public struct RigDriver: Codable, Sendable {
     public var eyeScaleL: Double = 1
     public var eyeScaleR: Double = 1
     public var mouthScale: Double = 1
+    /// driver.ts `torsoBreath`: her upper body rises and falls with the breath.
     public var idle: Bool = true
+    /// driver.ts `hairWind`: a breeze stirs her hair and her garment's hanging pieces. A driver written before it was a
+    /// switch of its own reads it as `idle` (pose.ts `completeDriver`).
+    public var hairWind: Bool = true
     /// driver.ts `breathing`: the stage's breath, one every 3.4 s. Off, her head and body ease to mid-breath and stay
     /// there (one made with it off starts there), her chest holds, and `idle`, `talk` and `singing` lift nothing.
     public var breathing: Bool = true
@@ -104,10 +108,11 @@ public struct RigDriver: Codable, Sendable {
         singing = try c.decode(Bool.self,forKey: Name("singing")); talk = try c.decode(Bool.self,forKey: Name("talk"))
         mouse = try c.decode(Bool.self,forKey: Name("mouse")); phys = try c.decode(Bool.self,forKey: Name("phys"))
         breathing = try c.decodeIfPresent(Bool.self,forKey: Name("breathing")) ?? true
+        hairWind = try c.decodeIfPresent(Bool.self,forKey: Name("hairWind")) ?? idle
     }
     /// The gesture arms' numbers, newer than the rest: a driver written without them reads them at rest.
     static let handKeys: Set<Key> = [.handWaveL,.handPointL,.handChestL,.handChinL,.handWaveR,.handPointR,.handChestR,.handChinR]
-    public static var workbench: Self { var d = Self(); d.idle = false; d.rand = false; d.talk = false; return d }
+    public static var workbench: Self { var d = Self(); d.idle = false; d.hairWind = false; d.rand = false; d.talk = false; return d }
     public enum Key: String, CaseIterable, Codable, Sendable {
         case angleX, angleY, angleZ, eyeOpenL, eyeOpenR, eyeDizzy, eyeSqueeze, eyeCry, anger, speechless, accentNotes, accentQuestion, accentSleep, accentSparkle, accentBlush, handWaveL, handPointL, handChestL, handChinL, handWaveR, handPointR, handChestR, handChinR, maniac, silly, lovestruck, eyeX, eyeY, brow, mouthOpen, mouthWide, mouthRound, mouthNarrow, mouthSeal, mouthForm, mouthCY, body, bodyLift, bodyPitch, bodyYaw, torsoTurn, physAmp, soft, browAngL, browAngR, browAngSym, bangL, bangC, bangR, armY, armPos, armRaiseL, armRaiseR, armSwingL, armSwingR, bust, bustY, irisScale, eyeWide, eyeSmile, mouthEase, eyeEase, fhAmp, fhSoft, eyeCY, eyeCAng, mouthCAng, eyeScaleL, eyeScaleR, mouthScale
         public var path: WritableKeyPath<RigDriver, Double> {
@@ -248,7 +253,7 @@ public struct RigDriver: Codable, Sendable {
     }
     public static func sanitize(_ patch: [String: JSONValue]) -> [String: JSONValue] {
         var result: [String: JSONValue] = [:]
-        let flags: Set<String> = ["idle", "breathing", "blink", "rand", "thinking", "singing", "talk", "mouse", "phys"]
+        let flags: Set<String> = ["idle", "hairWind", "breathing", "blink", "rand", "thinking", "singing", "talk", "mouse", "phys"]
         for (name,value) in patch {
             if flags.contains(name) { if case .bool = value { result[name] = value }; continue }
             let number: Double
@@ -270,6 +275,7 @@ public struct RigDriver: Codable, Sendable {
             if case .bool(let flag) = value {
                 switch name {
                 case "idle": idle = flag
+                case "hairWind": hairWind = flag
                 case "breathing": breathing = flag
                 case "blink": blink = flag
                 case "rand": rand = flag
@@ -285,6 +291,7 @@ public struct RigDriver: Codable, Sendable {
     }
     mutating func copyAutomation(from d: Self) {
         idle = d.idle
+        hairWind = d.hairWind
         breathing = d.breathing
         blink = d.blink
         rand = d.rand

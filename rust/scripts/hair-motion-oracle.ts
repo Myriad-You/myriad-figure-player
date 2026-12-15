@@ -10,6 +10,11 @@
 // repository root, with Chromium from `pnpm exec playwright install chromium`:
 //
 //   pnpm exec tsx rust/scripts/hair-motion-oracle.ts > rust/fixtures/hair-motion-oracle.json
+//
+// With `wind`, the same with the breeze in her hair on (`hairWind`) and her breath not (`torsoBreath`, `breathing` off):
+// the two are switches of their own.
+//
+//   pnpm exec tsx rust/scripts/hair-motion-oracle.ts wind > rust/fixtures/hair-wind-oracle.json
 
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -101,15 +106,18 @@ async function main(): Promise<void> {
     await page.addScriptTag({ content: script })
     const frames = Array.from({ length: FRAMES }, (_, i) => driverAt((i + 1) * DT))
     const sampled = Array.from({ length: FRAMES }, (_, i) => i).filter(i => i < 9 || i % 6 === 5)
-    // Her hair swinging and nothing else moving her by itself: no breath, breeze, blinks, sway or talking.
-    const switches = { breathing: false, torsoBreath: false, hairWind: false, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
+    // Her hair swinging and nothing else moving her by itself: no breath, blinks, sway or talking, and no breeze but
+    // with `wind`.
+    if (process.argv[2] !== undefined && process.argv[2] !== 'wind') throw new Error(`unknown mode ${process.argv[2]}: wind or none`)
+    const wind = process.argv[2] === 'wind'
+    const switches = { breathing: false, torsoBreath: false, hairWind: wind, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
     const runs = []
     for (const playback of playbacks) {
       const request = JSON.stringify({ playback, frames, sampled, dt: DT, switches })
       runs.push({ playback, ...(await page.evaluate(`HairMotionOracle.run(${request})`) as object) })
     }
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.',
+      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.' + (wind ? ' The breeze in her hair on (`hairWind`), her breath off.' : ''),
       dt: DT,
       switches,
       frames,

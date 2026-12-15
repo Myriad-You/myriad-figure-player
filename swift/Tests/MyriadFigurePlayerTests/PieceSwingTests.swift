@@ -164,7 +164,7 @@ private func pieceFigure(_ figure: [String: Any], swinging: Bool) throws -> RigS
         for i in 1...90 {
             let time = Double(i) / 60, u = min(1, Double(i) / 30)
             var driver = RigDriver()
-            driver.torsoTurn = 0.6 * u * u * (3 - 2 * u); driver.body = 0.4 * u; driver.idle = i > 45; driver.phys = i < 70 || i > 80
+            driver.torsoTurn = 0.6 * u * u * (3 - 2 * u); driver.body = 0.4 * u; driver.idle = i <= 45; driver.hairWind = i > 45; driver.phys = i < 70 || i > 80
             let input = RigPhysicalMotion.Input(driver: driver, time: time)
             try a.step(input, elapsed: 1.0 / 60); try b.step(input, elapsed: 1.0 / 60)
             // (Her visible clock a little ahead of her physical one: the swing goes by the physical.)
@@ -173,7 +173,7 @@ private func pieceFigure(_ figure: [String: Any], swinging: Bool) throws -> RigS
             let carried = try #require(try b.present(physical: input, visible: visible).layers.first { $0.id == id })
             #expect(swung.transform == carried.transform)
             var expected = carried.positions
-            physics.apply(time: time, physics: driver.phys, wind: driver.idle, rest: g.rest, deformed: &expected, transform: carried.transform)
+            physics.apply(time: time, physics: driver.phys, wind: driver.hairWind, rest: g.rest, deformed: &expected, transform: carried.transform)
             #expect(swung.positions == expected, "\(name) frame \(i)")
             off = max(off, zip(swung.positions, carried.positions).map { max(abs($0.x - $1.x), abs($0.y - $1.y)) }.max() ?? 0)
         }

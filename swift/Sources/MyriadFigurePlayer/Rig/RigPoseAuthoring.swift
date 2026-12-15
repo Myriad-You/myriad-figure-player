@@ -112,7 +112,7 @@ public enum RigPoseAuthoring {
         if let n = at(.headYaw) { d.angleX = n }; if let n = at(.headPitch) { d.angleY = n }
         if let n = at(.jaw) { d.mouthOpen = n }
         if let n = at(.lidCloseL) { d.eyeOpenL = 1 - n }; if let n = at(.lidCloseR) { d.eyeOpenR = 1 - n }
-        d.angleZ = 0; d.idle = false; d.blink = false; d.rand = false; d.talk = false; d.mouse = false; d.phys = false
+        d.angleZ = 0; d.idle = false; d.hairWind = false; d.blink = false; d.rand = false; d.talk = false; d.mouse = false; d.phys = false
         return d
     }
     /// The authoring endpoint changes only shellProfile.poseCorrections; preserve raw extensions and numbers.

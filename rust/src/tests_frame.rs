@@ -869,9 +869,20 @@ fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
     // shell's on a playback of its own, her head turned, nodded and rolled and her body leaning, then held while her
     // hair settles. Her stage is given what the TypeScript stage drew from each frame (`carried`, and `followed` for her
     // posture), so only her stage is held to it: each lock's vertices as placed, at each sampled frame.
-    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/hair-motion-oracle.json")).unwrap();
-    // Recorded as she is stepped here: her physics on, nothing of her own moving her.
-    let switches = serde_json::json!({"breathing": false, "torsoBreath": false, "hairWind": false, "physics": true, "talking": false,
+    locks_of_hair_swing_as(include_str!("../fixtures/hair-motion-oracle.json"), false);
+}
+
+/// The same with a breeze in her hair (`hairWind`) and her breath off (`torsoBreath`, `breathing`): the two are switches
+/// of their own (rust/fixtures/hair-wind-oracle.json, `hair-motion-oracle.ts wind`).
+#[test]
+fn a_breeze_stirs_her_hair_without_her_breath_as_the_typescript_player_does() {
+    locks_of_hair_swing_as(include_str!("../fixtures/hair-wind-oracle.json"), true);
+}
+
+fn locks_of_hair_swing_as(oracle: &str, wind: bool) {
+    let oracle: serde_json::Value = serde_json::from_str(oracle).unwrap();
+    // Recorded as she is stepped here: her physics on, nothing of her own moving her but the breeze, if `wind`.
+    let switches = serde_json::json!({"breathing": false, "torsoBreath": false, "hairWind": wind, "physics": true, "talking": false,
         "singing": false, "thinking": false, "idleSway": false, "autoBlink": false, "followPointer": false});
     assert_eq!(oracle["switches"], switches);
     let dt = oracle["dt"].as_f64().unwrap();
@@ -909,7 +920,7 @@ fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
             let mut frame = crate::StageFrame::new(t, dt, &carried);
             frame.followed = &followed;
             frame.target = &followed;
-            (frame.idle, frame.breathing, frame.breath, frame.physics) = (false, false, false, true);
+            (frame.idle, frame.breathing, frame.breath, frame.physics) = (wind, false, false, true);
             stage.step(&rig.playback, &mesh, &frame);
             frame.physics = false;
             still.step(&rig.playback, &mesh, &frame);

@@ -134,7 +134,8 @@ public struct RigBasicDriving: RigDriving, Sendable {
     }
 
     /// Writes some of `target` as `docs/driver.json` names them (or their version 1 names), each bounded to its range;
-    /// values that are not are dropped (`set`, `sanitizeDriverPatch`).
+    /// values that are not are dropped (`set`, `sanitizeDriverPatch`). `idle`, her own name for `torsoBreath`, sets her
+    /// breath alone: the breeze in her hair is `hairWind`.
     public mutating func set(_ patch: [String: JSONValue]) {
         var named: [String: JSONValue] = [:]
         for (name, value) in patch { named[RigDriver.versionOneName(name)] = value }
@@ -322,11 +323,12 @@ extension RigDriver {
 }
 
 extension RigDriver {
-    /// A switch by its `docs/driver.json` name or its name here (`idle`, `breathing`, `blink`, `rand`, `thinking`,
-    /// `singing`, `talk`, `mouse`, `phys`).
+    /// A switch by its `docs/driver.json` name or its name here (`idle`, `hairWind`, `breathing`, `blink`, `rand`,
+    /// `thinking`, `singing`, `talk`, `mouse`, `phys`).
     public func flag(_ name: String) -> Bool? {
         switch Self.versionOneName(name) {
         case "idle": idle
+        case "hairWind": hairWind
         case "breathing": breathing
         case "blink": blink
         case "rand": rand
