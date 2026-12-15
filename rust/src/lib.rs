@@ -34,6 +34,8 @@ pub mod contact;
 pub mod crown;
 #[doc(hidden)]
 pub mod driver;
+/// What moves her: the driving interface and the basic driving (`driving.ts`, `basicDriving.ts`).
+pub mod driving;
 #[doc(hidden)]
 pub mod earwear;
 #[doc(hidden)]
@@ -80,6 +82,8 @@ pub mod piece_swing;
 pub mod pieces;
 #[doc(hidden)]
 pub mod pitch;
+/// Her figure moved on its own by a driving (`FigurePlayer`, player.ts).
+pub mod player;
 #[doc(hidden)]
 pub mod posture;
 #[doc(hidden)]
@@ -113,6 +117,7 @@ pub use capability::Part;
 pub use collar::Contact;
 pub use crown::{Band, Crown};
 pub use driver::{Driver, Key};
+pub use driving::{BasicDriving, BasicFigure, BoundBody, Driving, FrameSample, Switches};
 pub use envelope::{Outfit, Profile as MotionEnvelope};
 pub use face::{Figure, Stickers, angle_z_for_roll, head_roll};
 pub use frame::FigureCore;
@@ -126,6 +131,7 @@ pub use package::{
     ATLAS_MAX_BYTES, ATLAS_MAX_SIDE, Anchors, Atlas, Cut, Eye, EyeAnchor, Layer, Lattice, MANIFEST_MAX_BYTES, Playback, Rig, RigError, ShellProfile, Side,
     Strand, TurnKey, premultiply,
 };
+pub use player::FigurePlayer;
 pub use posture::Field;
 pub use render::{ATLAS_FORMAT, Renderer};
 pub use response::{Inertia, PoseResponse, respond};
@@ -151,6 +157,8 @@ pub(crate) fn steady() -> bool {
 mod tests;
 #[cfg(test)]
 mod tests_canvas;
+#[cfg(test)]
+mod tests_driving;
 #[cfg(test)]
 mod tests_frame;
 #[cfg(test)]

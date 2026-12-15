@@ -572,6 +572,11 @@ impl Arms {
         Arms { sides, swing, choreography: Choreography::new(), shrug: 0.0, started: false }
     }
 
+    /// The layers of the sleeves an arm is bound on.
+    pub(crate) fn layers(&self) -> Vec<usize> {
+        self.sides.iter().map(|s| s.layer).collect()
+    }
+
     /// The sides she has an arm bound on (`L`, `R`).
     pub(crate) fn bound(&self) -> Vec<&'static str> {
         self.sides.iter().map(|s| if s.arm.outward > 0.0 { "L" } else { "R" }).collect()

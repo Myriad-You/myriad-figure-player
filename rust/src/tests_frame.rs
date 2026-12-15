@@ -268,10 +268,7 @@ fn match_the_typescript_player(core: FigureCore) {
 /// `match_the_typescript_player` against `oracle`, the TypeScript player driven the same way on another package.
 fn match_the_typescript_player_on(mut core: FigureCore, oracle: &serde_json::Value) {
     for (name, on) in oracle["switches"].as_object().unwrap() {
-        // The switches it does not read are the host's to play, and off here.
-        if !core.set_switch(name, on.as_bool().unwrap()) {
-            assert!(!on.as_bool().unwrap(), "{name}");
-        }
+        assert!(core.set_switch(name, on.as_bool().unwrap()), "{name}");
     }
     let dt = oracle["dt"].as_f64().unwrap();
     let samples = oracle["samples"].as_array().unwrap();
@@ -509,7 +506,7 @@ fn a_driver_number_is_set_by_its_name_or_its_older_one_and_clamped() {
         let name = field["name"].as_str().unwrap();
         assert!(key_named(name).is_some(), "{name}");
     }
-    assert!(core.set_switch("hairWind", false) && !core.set_switch("autoBlink", true));
+    assert!(core.set_switch("hairWind", false) && core.set_switch("autoBlink", true) && !core.set_switch("noSuchSwitch", true));
 }
 
 /// The test figure's rig and mesh, and a pose its stage made, to change the fields of.
@@ -581,11 +578,10 @@ fn what_a_frame_does_not_carry_is_what_docs_engine_support_json_lists() {
     assert_eq!(switches, crate::frame::UNSUPPORTED_SWITCHES);
     let mut core = test_figure();
     assert!(switches.iter().all(|s| !core.set_switch(s, false)));
-    // Every switch of `docs/driver.json` but the host's to play is read.
+    // Every switch of `docs/driver.json` is read.
     let driver: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
-    let hosts = ["autoBlink", "idleSway", "followPointer", "thinking"];
     for name in driver["switches"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()) {
-        assert_eq!(core.set_switch(name, true), !hosts.contains(&name) && !switches.contains(&name), "{name}");
+        assert_eq!(core.set_switch(name, true), !switches.contains(&name), "{name}");
     }
     // Each a number it has a key for: set, it moves nothing a frame carries.
     assert!(numbers.iter().all(|n| key_named(n).is_some()));
@@ -727,15 +723,20 @@ fn what_is_set_is_composed_her_head_turning_with_her_torso_within_her_envelope()
     set[Key::torsoTurn] = 0.4;
     set[Key::angleX] = 0.1;
     // Her head takes the share of her torso's turn it rides with.
-    let composed = crate::frame::compose(&set, 0.5, &open);
+    let compose = |set: &Driver, rides: f64, envelope: &Profile| {
+        let mut working = set.clone();
+        crate::driving::compose(&mut working, rides, envelope);
+        working
+    };
+    let composed = compose(&set, 0.5, &open);
     assert!((composed[Key::angleX] - 0.3).abs() < 1e-6, "{}", composed[Key::angleX]);
-    assert_eq!(crate::frame::compose(&set, 0.0, &open)[Key::angleX], 0.1);
+    assert_eq!(compose(&set, 0.0, &open)[Key::angleX], 0.1);
     // A high collar keeps her nod within it, as projecting into her envelope does.
     let collar = Profile::derive(["face", "collar-front"], None, false, false, true);
     set[Key::angleY] = 1.0;
     let mut projected = set.clone();
     collar.project(&mut projected);
-    let composed = crate::frame::compose(&set, 0.0, &collar);
+    let composed = compose(&set, 0.0, &collar);
     assert!(composed[Key::angleY] < 1.0);
     assert_eq!(composed, projected);
 }
@@ -766,12 +767,16 @@ fn a_blink_shuts_her_eyes_at_once_where_a_lid_set_eases() {
 }
 
 #[test]
-fn a_frame_says_when_she_shows_what_the_core_does_not_carry() {
+fn a_crying_or_silly_face_is_carried_in_the_frame() {
+    // Her crying mouth and her silly face's hold on her mouth are the driving's, and so the frame's.
     let mut core = test_figure();
     assert!(core.step(1.0 / 60.0).missing.is_empty());
     assert!(core.set("eyeCry", 0.5) && core.set("silly", 0.5));
-    let missing = core.step(1.0 / 60.0).missing;
-    assert!(missing.contains(&"cry-mouth") && missing.contains(&"sticker-mouth"), "{missing:?}");
+    for _ in 0..30 {
+        assert!(core.step(1.0 / 60.0).missing.is_empty());
+    }
+    // Crying, her mouth opens though nothing set it.
+    assert!(core.current("jaw").unwrap() > 0.05, "{:?}", core.current("jaw"));
 }
 
 #[test]

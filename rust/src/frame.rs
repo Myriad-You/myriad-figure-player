@@ -13,15 +13,16 @@
 
 use std::ops::Range;
 
-use crate::driver::{Driver, Key};
+use crate::driver::Key;
+use crate::driving::BasicDriving;
 use crate::mesh::Mesh;
 use crate::package::{Rig, RigError, Side};
-use crate::response::{Inertia, PoseResponse, respond};
-use crate::stage::{Pose, Stage, StageFrame};
+use crate::player::FigurePlayer;
+use crate::stage::Pose;
 
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
 /// §3): a plugin cannot show them yet.
-pub const UNSUPPORTED: [&str; 8] = [
+pub const UNSUPPORTED: [&str; 6] = [
     // The modelled gesture arms are drawn by their own pipeline, not here, nor her body's answer to them (her drawn
     // gesture arms, and her answer to them, are in the frame).
     "gesture-arms",
@@ -35,10 +36,6 @@ pub const UNSUPPORTED: [&str; 8] = [
     "atlas-sampling",
     // `Renderer::glow`, for glasses that add light to the room: the renderer's setting, not the pose's.
     "glow",
-    // The TypeScript driving's crying mouth (`applyAnime25DCryMouth`): with `eyeCry`, her mouth quivers and opens.
-    "cry-mouth",
-    // Its silly face closing her own mouth (`applyAnime25DStickerMouthShare`): with `silly`, her mouth is set aside.
-    "sticker-mouth",
 ];
 
 /// The driver switches a frame here does not read (`UNSUPPORTED`): none.
@@ -463,39 +460,13 @@ fn eye_white_runs(playback: &crate::package::Playback, mesh: &Mesh) -> Vec<(usiz
         .collect()
 }
 
-/// A package read for computing frames: her rig, mesh and stage, and her driver as last set.
+/// A package read for computing frames: her rig, mesh and stage moved by the basic driving (`FigurePlayer`), and what
+/// a renderer needs of it.
 pub struct FigureCore {
-    rig: Rig,
-    mesh: Mesh,
-    stage: Stage,
+    player: FigurePlayer,
     fixed: Fixed,
     layout: Layout,
-    /// What the host set: where her driver is going.
-    driver: Driver,
-    /// Her driver as it has followed there (the response), before her head and body's weight.
-    current: Driver,
-    response: PoseResponse,
-    t: f64,
     mouth_revision: Option<u64>,
-    switches: Switches,
-    /// How far a blink the host plays lets her eyes open, left and right (1 open): over her eased lids.
-    blink: [f32; 2],
-    inertia: Inertia,
-    /// Her body's small answer to a hand she raises, of those it draws (`gestureCarry`).
-    carry: crate::gesture_carry::GestureCarry,
-    /// Her modelled arms are drawn too (`answer_modelled_arms`): her body answers them as well.
-    answers_modelled: bool,
-}
-
-/// The driver's switches the stage reads (`docs/driver.json`), each at its rest (on) until set.
-#[derive(Debug, Clone, Copy)]
-struct Switches {
-    breathing: bool,
-    torso_breath: bool,
-    hair_wind: bool,
-    talking: bool,
-    singing: bool,
-    physics: bool,
 }
 
 /// A driver number's key here, by its name in `docs/driver.json` (or the older name it gives as `poseV1Key`).
@@ -519,37 +490,30 @@ static KEYS: std::sync::LazyLock<std::collections::HashMap<String, Key>> = std::
     keys
 });
 
-/// What a host set, composed as the TypeScript player's driving composes it before following it: her head turned
-/// with her torso by `head_rides_body` of its turn, then everything kept within her motion envelope (what each key
-/// cannot take passed on to others).
-pub(crate) fn compose(set: &Driver, head_rides_body: f64, envelope: &crate::envelope::Profile) -> Driver {
-    let mut working = set.clone();
-    working[Key::angleX] += working[Key::torsoTurn] * head_rides_body as f32;
-    envelope.project(&mut working);
-    working
-}
-
 /// How much of a bust's height may fade at its lower edge (`Layout::bottom_fade`): this crate's renderer's.
 pub const BUST_FADE: f32 = 0.12;
 
 /// The longest substep (the TypeScript stage's `MAX_ANIMATION_STEP_SECONDS`).
-pub const SUBSTEP: f64 = 0.05;
+pub const SUBSTEP: f64 = crate::player::SUBSTEP;
 
 impl FigureCore {
     /// Whether she still keeps her atlas as it came, and has arms bound from it (`[L, R]` modelled).
     #[cfg(test)]
     pub(crate) fn atlas_as_read_kept(&self) -> (bool, [bool; 2]) {
-        (self.rig.playback.atlas_as_read.is_some(), self.stage.modelled.modelled())
+        (self.player.rig().playback.atlas_as_read.is_some(), self.player.stage().modelled.modelled())
     }
 
-    /// Reads a package (`manifest.json`, `atlas.png`) as `Rig::read` does.
+    /// Reads a package (`manifest.json`, `atlas.png`) as `Rig::read` does. Her own blinks, sway and look at the pointer
+    /// (`autoBlink`, `idleSway`, `followPointer`) start off, for the host to play or to turn on; the other switches
+    /// start at their rest.
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<FigureCore, RigError> {
-        let mut rig = Rig::read(manifest, atlas_png)?;
-        let mesh = Mesh::build(&rig.playback)?;
-        let stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
-        // Her arms are bound: the atlas as it came, kept for them, is let go.
-        rig.playback.atlas_as_read = None;
-        let fixed = Fixed::of(&rig, &mesh);
+        let mut driving = BasicDriving::seeded(1);
+        for (name, on) in [("autoBlink", false), ("idleSway", false), ("talking", true)] {
+            driving.set_switch(name, on);
+        }
+        let player = FigurePlayer::with_driving(Rig::read(manifest, atlas_png)?, driving)?;
+        let (rig, mesh) = (player.rig(), player.mesh());
+        let fixed = Fixed::of(rig, mesh);
         let playback = &rig.playback;
         let layout = Layout {
             canvas: [playback.pixel_canvas.width, playback.pixel_canvas.height],
@@ -597,23 +561,7 @@ impl FigureCore {
             star_size: crate::glint::STAR_SIZE as u32,
             star: crate::glint::star_pixels(crate::glint::STAR_SIZE),
         };
-        Ok(FigureCore {
-            rig,
-            mesh,
-            stage,
-            fixed,
-            layout,
-            driver: Driver::default(),
-            current: Driver::default(),
-            blink: [1.0, 1.0],
-            response: PoseResponse::default(),
-            t: 0.0,
-            mouth_revision: None,
-            switches: Switches { breathing: true, torso_breath: true, hair_wind: true, talking: true, singing: false, physics: true },
-            inertia: Inertia::default(),
-            carry: Default::default(),
-            answers_modelled: false,
-        })
+        Ok(FigureCore { player, fixed, layout, mouth_revision: None })
     }
 
     pub fn layout(&self) -> &Layout {
@@ -623,65 +571,60 @@ impl FigureCore {
     /// A number as last set, by its `docs/driver.json` name: where she is going (its rest until set). `None` for a
     /// name it has none for.
     pub fn get(&self, name: &str) -> Option<f32> {
-        key_named(name).map(|k| self.driver[k])
+        key_named(name).map(|k| self.player.get()[k])
     }
 
     /// A number as she has followed it so far (before her head and body's weight), by its name.
     pub fn current(&self, name: &str) -> Option<f32> {
-        key_named(name).map(|k| self.current[k])
+        key_named(name).map(|k| self.player.current()[k])
     }
 
     /// Sets a driver number by its `docs/driver.json` name, clamped to its range. False for a name it has none for.
     pub fn set(&mut self, name: &str, value: f32) -> bool {
-        match key_named(name) {
-            Some(key) if value.is_finite() => {
-                let (min, max) = key.range();
-                self.driver[key] = value.clamp(min, max);
-                true
-            }
-            _ => false,
-        }
+        self.player.set(name, value)
     }
 
     /// Every number set back to its rest (the switches stay as set): she eases back there over the next frames.
     pub fn rest(&mut self) {
-        self.driver = Driver::default();
+        self.player.driving_mut().rest();
     }
 
-    /// Sets one of the driver's switches the stage reads, by its `docs/driver.json` name: `breathing` (she breathes at
-    /// all: off, her head and body ease to mid-breath and hold), `hairWind` (a breeze stirs her hair), and
-    /// `torsoBreath`, `talking` and `singing` (while any is on, her breath lifts her body), and `physics` (off, her
-    /// hair, her chest's volume, her soft parts, her standing body's give and her earrings hold still as she is posed).
-    /// Each at its rest at first. `talking` and `singing` move nothing else here: her mouth is the numbers the host
-    /// sets. False for any other name: `autoBlink`, `idleSway`, `followPointer` and `thinking` are the host's to play.
+    /// Sets one of the driver's switches by its `docs/driver.json` name: `breathing` (she breathes at all: off, her head
+    /// and body ease to mid-breath and hold), `hairWind` (a breeze stirs her hair), `torsoBreath`, `talking` and
+    /// `singing` (while any is on, her breath lifts her body), `physics` (off, her hair, her chest's volume, her soft
+    /// parts, her standing body's give and her earrings hold still as she is posed), and the basic driving's own:
+    /// `autoBlink` (her own blinks, and one as a long look sets off), `idleSway` (her slow idle sway; standing, her
+    /// weight shifting) and `followPointer` (her look following `set_pointer`), all three off at first, and
+    /// `thinking`, which moves nothing. `talking` and `singing` move nothing else here: her mouth is the numbers the
+    /// host sets. False for any other name.
     pub fn set_switch(&mut self, name: &str, on: bool) -> bool {
-        let switch = match name {
-            "breathing" => &mut self.switches.breathing,
-            "torsoBreath" => &mut self.switches.torso_breath,
-            "hairWind" => &mut self.switches.hair_wind,
-            "talking" => &mut self.switches.talking,
-            "singing" => &mut self.switches.singing,
-            "physics" => &mut self.switches.physics,
-            _ => return false,
-        };
-        *switch = on;
-        true
+        self.player.set_switch(name, on)
+    }
+
+    /// The pointer over her canvas, −1…1 across and down it, and whether it is over it: her head and eyes follow it
+    /// while `followPointer` is on, and ease back once it leaves.
+    pub fn set_pointer(&mut self, x: f64, y: f64, inside: bool) {
+        self.player.set_pointer(x, y, inside);
+    }
+
+    /// She blinks now, as `autoBlink` blinks (and goes on blinking at her own pace if it is on).
+    pub fn blink_now(&mut self) {
+        self.player.blink_now();
     }
 
     /// A blink the host plays: how far each eye is let open now, left and right, 0 shut to 1 (no blink). Her lids, as
     /// they are eased, are opened no further than it, as the TypeScript player lays its own blinks, so a quick blink shuts them
     /// fully and shows her ordinary closed eyes; a lid set with `set("lidL", …)` is a held expression and eases.
     pub fn set_blink(&mut self, left: f32, right: f32) {
-        let open = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
-        self.blink = [open(left), open(right)];
+        self.player.set_blink(left, right);
     }
 
-    /// Moves her on by `dt` seconds and computes the frame, as the TypeScript player does for a driver set on it
-    /// (`FigurePlayer.set`, `BasicDriving`), but for its crying mouth and its silly face's closing of her own mouth
-    /// (`cry-mouth`, `sticker-mouth` in `docs/engine-support.json`). Its clock: at least a millisecond, at most a
-    /// quarter second caught up (the rest let go), in even substeps of at most `SUBSTEP`. Each substep, what the host
-    /// set is composed (`compose`), her driver follows it at its rates (`respond`), and her head and body follow that
-    /// with their weight (`Inertia`).
+    /// Moves her on by `dt` seconds and computes the frame, as the TypeScript player (`FigurePlayer`, its basic driving)
+    /// does for a driver set on it. Its clock: at least a millisecond, at most a quarter second caught up (the rest let
+    /// go), in even substeps of at most `SUBSTEP`. Each substep the basic driving composes what the host set (her
+    /// pointer's pull, her sway, her crying mouth, her silly face's hold on her mouth, her head turned with her torso,
+    /// everything within her motion envelope), follows it at its rates and lays her blinks over it, and her head and
+    /// body follow that with their weight.
     pub fn step(&mut self, dt: f64) -> Frame {
         let pose = self.step_pose(dt);
         self.frame_of(&pose)
@@ -690,68 +633,36 @@ impl FigureCore {
     /// `step`'s pose, for a host that draws it with this crate's `Renderer` (with `positions`), not its frame. (A
     /// painted mouth's block is told anew only by the frames `step` gives: this leaves that as it was.)
     pub fn step_pose(&mut self, dt: f64) -> Pose {
-        let elapsed = if dt.is_finite() { dt.max(0.001) } else { 0.001 };
-        let catchup = elapsed.min(0.25);
-        let substeps = ((catchup / SUBSTEP).ceil() as usize).max(1);
-        let h = catchup / substeps as f64;
-        self.t += elapsed - catchup;
-        let mut pose = None;
-        for _ in 0..substeps {
-            self.t += h;
-            let working = compose(&self.driver, self.stage.head_rides_body(), self.stage.envelope());
-            respond(&mut self.response, &mut self.current, &working, h, 1.0);
-            let mut carried = self.current.clone();
-            // A blink is laid over her lids after they are eased, not eased itself (`stepAnime25DBlink`): it shuts
-            // them as fast as it is played, and her closed eyes stay her ordinary ones (they follow `working`).
-            carried[Key::eyeOpenL] = carried[Key::eyeOpenL].min(self.blink[0]);
-            carried[Key::eyeOpenR] = carried[Key::eyeOpenR].min(self.blink[1]);
-            self.inertia.step(&mut carried, h, self.stage.leans());
-            // Her body's small answer to a raised hand, on top of all the pose's own (`gestureCarry`): to her drawn
-            // gesture arms', which the frame draws; to her modelled arms', which it does not (`gesture-arms`), only
-            // for a host that draws them (`answer_modelled_arms`).
-            // (`carried` is made afresh each substep, so nothing of it need be released.)
-            let raised = if self.answers_modelled { self.stage.raised() } else { self.stage.raised_drawn() };
-            self.carry.step(&mut carried, h, raised);
-            let mut frame = StageFrame::new(self.t, h, &carried);
-            // Her posture follows her driver before its weight; her closed eyes, what it is going to.
-            frame.followed = &self.current;
-            frame.target = &working;
-            frame.breath = self.switches.breathing;
-            frame.breathing = self.switches.torso_breath || self.switches.talking || self.switches.singing;
-            frame.idle = self.switches.hair_wind;
-            frame.physics = self.switches.physics;
-            pose = Some(self.stage.step(&self.rig.playback, &self.mesh, &frame));
-        }
-        pose.expect("a substep at least")
+        self.player.tick(dt)
     }
 
     /// For a host that draws her modelled arms as well as her frame (this crate's `Renderer`, with `step_pose`): her
     /// body answers a hand raised on them too, as the TypeScript player's does (`gestureCarry` of every side's raised
     /// gesture, `Anime25DArmVariants.raised`). Off at first (`gesture-arms`).
     pub fn answer_modelled_arms(&mut self, on: bool) {
-        self.answers_modelled = on;
+        self.player.answer_modelled_arms(on);
     }
 
     /// Her rig, as read.
     pub fn rig(&self) -> &Rig {
-        &self.rig
+        self.player.rig()
     }
 
     /// Her mesh, as built.
     pub fn mesh(&self) -> &Mesh {
-        &self.mesh
+        self.player.mesh()
     }
 
     /// Her vertices as the last step left them, before her body's give (`Stage::positions`): what `Renderer::draw`
     /// draws a pose of `step_pose` with.
     pub fn positions(&self) -> &[[f32; 2]] {
-        self.stage.positions()
+        self.player.positions()
     }
 
     /// The frame of a pose this figure's stage made, with its positions as they stand.
     fn frame_of(&mut self, pose: &Pose) -> Frame {
-        let positions = self.stage.positions().iter().map(|&p| body_point(pose, p)).collect();
-        let (masks, mut draws) = draw_list(&self.fixed, &self.rig.playback, &self.mesh, pose);
+        let positions = self.player.positions().iter().map(|&p| body_point(pose, p)).collect();
+        let (masks, mut draws) = draw_list(&self.fixed, &self.player.rig().playback, self.player.mesh(), pose);
         if let Some(neck) = &self.layout.neck {
             for d in draws.iter_mut().filter(|d| d.layer == neck.layer && neck.fade_end > neck.fade_start) {
                 // Not her scalp's redraw, which is the back hair.
@@ -772,13 +683,6 @@ impl FigureCore {
         }
         if pose.cry[1] > 0.001 && self.layout.crying.iter().any(Option::is_some) {
             missing.push("tears");
-        }
-        // What the web player's driving would do to her mouth (`cry-mouth`, `sticker-mouth`).
-        if self.current[Key::eyeCry].max(self.driver[Key::eyeCry]) > 0.001 {
-            missing.push("cry-mouth");
-        }
-        if self.current[Key::silly].max(self.driver[Key::silly]) > 0.001 {
-            missing.push("sticker-mouth");
         }
         let glints = glints_of(pose, &draws);
         Frame { positions, masks, draws, glints, atlas_patch, cry: pose.cry, time: pose.time, missing }

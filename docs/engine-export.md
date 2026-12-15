@@ -115,8 +115,7 @@ it; a host may remove both.
   ```
 
   Today: `gesture-arms` (her modelled gesture arms; the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
-  `glow` (a renderer setting for glasses), `cry-mouth` and `sticker-mouth` (what the web player's driving does to
-  her mouth under `eyeCry` and `silly`). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
+  `glow` (a renderer setting for glasses). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
   file by its tests; a part comes off the list when the core carries it. The sequence frames (§4) are drawn by the
   TypeScript player and show everything. A version 9 figure split into pieces is played by the core as
   docs/format.md §5.14.5 says, so `pieces` is not on the list.
@@ -276,17 +275,18 @@ use myriad_figure_player::FigureCore;
 let mut core = FigureCore::read(&manifest_bytes, &atlas_bytes)?;
 let layout = core.layout();          // once: atlas, UVs, triangles, layers
 core.set("headYaw", 0.4);            // any number of parameters.json, by name, clamped to its range
-core.set_switch("breathing", true);  // breathing, torsoBreath, hairWind, talking, singing, physics
+core.set_switch("breathing", true);  // any switch of parameters.json; autoBlink, idleSway, followPointer start off
 let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
 ```
 
-- What is set is where she goes, as with the web player's `set`: each frame the core composes it as the player's own
-  driving does (her head turns with her torso, everything is kept within what her outfit lets her do), eases her
-  there at the player's rates, and lets her head and body follow with their weight (but for `cry-mouth` and
-  `sticker-mouth`). A host sets targets; it does not ease them itself. The core plays no blinks, sway or speech of
-  its own: `autoBlink`, `idleSway`, `followPointer` and `thinking` are the host's to play, a sway by setting numbers
-  and a blink with `set_blink(left, right)`, which is laid over her eased lids as the player lays its own (Godot's
-  plugin plays both). `talking` and `singing` only let her breath lift her body, as `torsoBreath` does; her mouth is
+- What is set is where she goes, as with the web player's `set`: each frame the core runs the player's own basic
+  driving on it (`FigurePlayer` in the crate: her crying mouth, her silly face's hold on her mouth, her head turned
+  with her torso, everything kept within what her outfit lets her do), eases her there at the player's rates, and
+  lets her head and body follow with their weight. A host sets targets; it does not ease them itself. The driving's
+  own blinks, sway and look at the pointer start off in the core: a host turns them on with `autoBlink`, `idleSway`
+  and `followPointer` (`set_pointer`, `blink_now`), or plays its own, a sway by setting numbers and a blink with
+  `set_blink(left, right)`, which is laid over her eased lids as the player lays its own (Godot's plugin plays its
+  own). `thinking` moves nothing. `talking` and `singing` only let her breath lift her body, as `torsoBreath` does; her mouth is
   its numbers. `physics` off stops her hair, her chest's volume, her soft parts, her standing body's give and her
   earrings swinging: they follow her pose and hold where they are, as in the player.
 - `Layout` does not change while the package is the same: the canvas size, the atlas (RGBA, premultiplied, gamma
