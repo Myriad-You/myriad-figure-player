@@ -1,11 +1,16 @@
 # MyriadFigurePlayer（Swift）
 
-Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig 包，按每帧给定的驱动值完成变形、物理和材质，用 Metal 绘制（macOS 26 / iOS 26）。它与仓库根目录的 TypeScript 版是同一个播放器的不同实现，行为跟随 TS 版。手势臂目前只有画出来的（扁平）一种：带三维模型的手势臂也先按扁平抬起，与 TS 版模型绑不上时的做法相同；三维手臂还没跟上。手势臂要和身体回应 `RigGestureCarry` 一起接上：TS 版抬手时上身随之倾，只接手臂、不接回应，带模型的包有的帧反而离 TS 更远。
+Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig 包，按每帧给定的驱动值完成变形、物理和材质，用 Metal 绘制（macOS 26 / iOS 26）。它与仓库根目录的 TypeScript 版是同一个播放器的不同实现，行为跟随 TS 版。手势臂两种都有：画出来的（扁平）和带三维模型的（`Arm3D`），抬手时身体的回应（`RigGestureCarry`）也一起接上了。
 
 ## 边界
 
-- **本包负责**：读包与校验（`RigPreviewAsset`，第 7 版播放包，见 [docs/format.md](../docs/format.md)）、场景绑定、舞台 `RigSceneMotion`（`step` 走物理，`present` 出一帧几何与材质）、触摸命中、渲染器 `RigSceneRenderer`，以及运行时画嘴、画特殊眼用的表情形状像素函数。
-- **暂缺**：TS 版的驱动接口、基础驱动和 `FigurePlayer` 在 Swift 版还没有对应物；眨眼、闭眼呈现、虹膜回弹的步进现在也由调用方做完后经输入值传进来。身体随手势的回应（`RigGestureCarry`）也由调用方叠到驱动上，见下方用法。
+- **本包负责**：读包与校验（`RigPreviewAsset`，第 7 版播放包，见 [docs/format.md](../docs/format.md)）、场景绑定、舞台 `RigSceneMotion`（`step` 走物理，`present` 出一帧几何与材质）、驱动接口 `RigDriving` 与基础驱动 `RigBasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动，以及闭眼两张图的交替和虹膜回弹的步进）、把两者装在一起的 `RigFigurePlayer`（按 TS 的时钟追帧、头身惯性、姿态与抬手时身体的回应）、触摸命中、渲染器 `RigSceneRenderer`，以及运行时画嘴、画特殊眼用的表情形状像素函数。
+- **与 TS 版的差别**：
+  - 没有网页版的换包过渡（`replaceLivePackage`）：换包就新建播放器。
+  - 不给每帧计时：`RigDriving.frame(dropped:cpuMs:)` 只在掉帧时调用，`cpuMs` 为空。
+  - 能力表（`measureCapabilities`）拿到的是播放数据，不是整份 manifest（Rust 同样）。
+  - 头发和衣服件的风暂时跟着 `torsoBreath`（`idle`）走，还没有单独的 `hairWind` 开关。
+  - 不用 `RigFigurePlayer` 的宿主仍可以自己逐子步给 `RigPhysicalMotion.Input` 与 `RigVisibleMotion.Input`（眨眼、闭眼呈现、虹膜回弹由它自己步进后传入）。
 - **不含**：决定她做什么的部分（表演、说话、唱歌、行为、贴纸动态、轻量模式、帧节奏）与 rig 编译器。这些在 App 里。
 
 ## 用法
@@ -23,20 +28,17 @@ import MyriadFigurePlayer
 let asset = try RigPreviewAsset(playbackData: manifest, atlasData: atlasPNG)
 // 传整份 manifest、胸部启用且来源不是 ai-vision 时，胸部照网页版按包里上衣对胸骨的蒙皮权重摆
 // （只传 playback、缺胸骨或上衣部件、蒙皮不成方格时，整件上衣都算胸部）
-let bindings = try asset.prepareSceneBindings()
-var scene = try RigSceneMotion(bindings: bindings)
-let renderer = try RigSceneRenderer(bindings: bindings, device: device)
-var carry = RigGestureCarry()
+// 基础驱动的随机数（眨眼）可以由调用方给：同一串数，同一套眨眼；manifest 里的 outfitProfile 照网页版收紧动作范围
+var player = try RigFigurePlayer(asset: asset)
+let renderer = try RigSceneRenderer(bindings: player.scene.bindings, device: device)
 
-// 每帧：只给驱动值和时间时其余取中性值
-// 她抬起的手势臂（scene.raisedGestures，上一帧的）让头和身体略微倾向它：叠在合成与惯性之后，
-// 下一帧合成之前用 carry.release(&driver) 取下（或每帧从未叠加的驱动重新开始）
-carry.step(&driver, elapsed: dt, raised: scene.raisedGestures)
-let physical = RigPhysicalMotion.Input(driver: driver, time: t)
-try scene.step(physical, elapsed: dt)
-let frame = try scene.present(physical: physical, visible: .init(driver: driver, time: t, irisRebound: rebound, closedEyes: closedEyes))
+player.set(["headYaw": .number(0.4), "idleSway": .bool(true)])   // docs/driver.json 的名字，夹到范围内；她缓动过去
+// 每帧：距上一帧的秒数
+let frame = try player.tick(dt)
 try renderer.encode(frame, to: texture, commandBuffer: commands)
 ```
+
+自己写驱动的宿主实现 `RigDriving`（只答自己需要的，其余有不表演时的默认值），用 `RigFigurePlayer(asset:driving:)`。
 
 `FigureJSONValue` 是单独的 product：App 可以让自己的 JSON 值类型就是它，整条链只有一种 `JSONValue`。公开面目前按 App 用到的名字放得偏宽，1.0 之前不作跨版本承诺。
 

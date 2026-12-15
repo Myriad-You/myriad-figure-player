@@ -1,8 +1,8 @@
 // What the TypeScript player's own driving (`Anime25DBasicDriving`, as `FigurePlayer` steps it) writes, substep by
-// substep, for rust/src/tests_driving.rs: the test figure (src/fixtures/test-figure/) bound three ways (a bust; standing
-// on the canvas's bottom; and a bust with turn keys of her head and body, a collar, sleeves and an outfit that holds her
-// in), each driven through the same `SCRIPT` at its own frame rate (`RATES`: steady, slow, quick, and frames long enough
-// to be split and caught up on). Each substep: its `dt` and `time` as the stage's clock gives them (stage.ts `tick`),
+// substep, for rust/src/tests_driving.rs and swift/Tests/MyriadFigurePlayerTests/DrivingTests.swift: the test figure
+// (src/fixtures/test-figure/) bound four ways (a bust; standing on the canvas's bottom; a bust with turn keys of her head
+// and body, a collar, sleeves and an outfit that holds her in; and that one standing), each driven through the same
+// `SCRIPT` at its own frame rate (`RATES`: steady, slow, quick, and frames long enough to be split and caught up on). Each substep: its `dt` and `time` as the stage's clock gives them (stage.ts `tick`),
 // and after the driving's step every driver number of `current` (by docs/driver.json name), its switches, the
 // closed-eye drawings' share (left, right) and the irises' rebound. The driving's chances come from a seeded generator;
 // `draws` lists every one it took, in order, for a port to take the same. Nothing here needs a GPU: the driving never
