@@ -151,8 +151,9 @@ impl Mesh {
             (xs, ys)
         });
         let mut mesh = Mesh { rest: Vec::new(), vertices: Vec::new(), indices: Vec::new(), mask_indices: Vec::new(), ranges: Vec::new(), grids: Vec::new(), spans: Vec::new(), host_indices: Vec::new(), hosts: Vec::new(), clip: None };
-        // Each layer's cuts across and down, in canvas pixels.
-        let grid = |index: usize| -> Result<(Vec<f32>, Vec<f32>), RigError> {
+        // Each layer's cuts across and down, in canvas pixels: in doubles, as the web cuts them (`layerGridAxis`), its
+        // vertices kept in singles and its place in the atlas read from the cut as it is.
+        let grid = |index: usize| -> Result<(Vec<f64>, Vec<f64>), RigError> {
             let layer = &playback.layers[index];
             let role = layer.role.as_str();
             let lid = matches!(role, "eyewhite" | "eyelash");
@@ -216,9 +217,9 @@ impl Mesh {
                 extra_x.extend(xs);
                 extra_y.extend(ys);
             }
-            let axis = |origin: f32, length: f32, count: usize, extra: &[f64]| -> Vec<f32> {
-                let mut all: Vec<f64> = (0..=count).map(|i| origin as f64 + length as f64 * i as f64 / count as f64).collect();
-                all.extend(extra.iter().copied().filter(|&x| x >= origin as f64 && x <= (origin + length) as f64));
+            let axis = |origin: f64, length: f64, count: usize, extra: &[f64]| -> Vec<f64> {
+                let mut all: Vec<f64> = (0..=count).map(|i| origin + length * i as f64 / count as f64).collect();
+                all.extend(extra.iter().copied().filter(|&x| x >= origin && x <= origin + length));
                 all.sort_by(f64::total_cmp);
                 let mut unique: Vec<f64> = Vec::new();
                 for x in all {
@@ -226,9 +227,10 @@ impl Mesh {
                         unique.push(x);
                     }
                 }
-                unique.into_iter().map(|x| x as f32).collect()
+                unique
             };
-            let (xs, ys) = (axis(layer.x, layer.w, cols, &extra_x), axis(layer.y, layer.h, rows, &extra_y));
+            let [x, y, w, h] = layer.rect();
+            let (xs, ys) = (axis(x, w, cols, &extra_x), axis(y, h, rows, &extra_y));
             if xs.len() * ys.len() > MAX_LAYER_VERTICES {
                 return Err(RigError("rig mesh over its limits"));
             }
@@ -241,7 +243,7 @@ impl Mesh {
             && playback.layers[shoulders.torso].drawable()
         {
             let (xs, ys) = grid(shoulders.torso)?;
-            let host: Vec<[f32; 2]> = ys.iter().flat_map(|&y| xs.iter().map(move |&x| [x, y])).collect();
+            let host: Vec<[f32; 2]> = ys.iter().flat_map(|&y| xs.iter().map(move |&x| [x as f32, y as f32])).collect();
             let cols = xs.len() - 1;
             let triangles: Vec<u32> = (0..ys.len() - 1)
                 .flat_map(|row| (0..cols).flat_map(move |col| {
@@ -337,9 +339,9 @@ impl Mesh {
             for (row, &y) in ys.iter().enumerate() {
                 for (col, &x) in xs.iter().enumerate() {
                     // An even cut's share as a single, as the web keeps it (`layerBinding.ts`).
-                    let u = if by_x { (x as f64 - lx) / lw.max(1.0) } else { (col as f64 / cols as f64) as f32 as f64 };
-                    let v = if by_y { (y as f64 - ly) / lh.max(1.0) } else { (row as f64 / rows as f64) as f32 as f64 };
-                    mesh.rest.push([x, y]);
+                    let u = if by_x { (x - lx) / lw.max(1.0) } else { (col as f64 / cols as f64) as f32 as f64 };
+                    let v = if by_y { (y - ly) / lh.max(1.0) } else { (row as f64 / rows as f64) as f32 as f64 };
+                    mesh.rest.push([x as f32, y as f32]);
                     mesh.vertices.push(Vertex { uv: uv(at, u, v), layer: index as u32 });
                 }
             }
