@@ -131,7 +131,7 @@ pub use package::{
     ATLAS_MAX_BYTES, ATLAS_MAX_SIDE, Anchors, Atlas, Cut, Eye, EyeAnchor, Layer, Lattice, MANIFEST_MAX_BYTES, Playback, Rig, RigError, ShellProfile, Side,
     Strand, TurnKey, premultiply,
 };
-pub use player::FigurePlayer;
+pub use player::{FigurePlayer, Prepared};
 pub use posture::Field;
 pub use render::{ATLAS_FORMAT, Renderer};
 pub use response::{Inertia, PoseResponse, respond};
@@ -163,6 +163,8 @@ mod tests_driving;
 mod tests_frame;
 #[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_swap;
 #[cfg(test)]
 mod tests_piece;
 #[cfg(test)]

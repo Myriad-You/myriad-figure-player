@@ -167,6 +167,14 @@ impl Volumes {
         Volumes { head, sleeves }
     }
 
+    /// Takes her head's volume as it was moving from `last`, on the package this one replaces (the TypeScript body's one
+    /// `headJelly`); each sleeve's starts at rest, as its are made anew.
+    pub(crate) fn carry_on(&mut self, last: &Volumes) {
+        if let (Some((_, jelly)), Some((_, was))) = (&mut self.head, &last.head) {
+            *jelly = was.clone();
+        }
+    }
+
     /// Steps her head's volume from where her chin was carried (`chin`), and each sleeve's from
     /// where its shoulder was (`shoulder`, by layer), over `dt` seconds, down being the way her
     /// head is tilted (`tilt`, `headTilt`); not `dynamic` (her physics off), each rests where it is.

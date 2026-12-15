@@ -347,6 +347,12 @@ pub struct Chest {
 }
 
 impl Chest {
+    /// Takes her chest's spring as it was moving from `last`, on the package this one replaces (the TypeScript body's one
+    /// `chest` spring state).
+    pub(crate) fn carry_on(&mut self, last: &Chest) {
+        self.spring = last.spring;
+    }
+
     /// Her chest, if her rig has a profile of it that reads and is on.
     pub fn new(playback: &Playback) -> Option<Chest> {
         let (w, h) = (playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64);

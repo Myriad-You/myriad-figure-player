@@ -511,6 +511,8 @@ struct Side {
     /// This frame's turns: the arm's, its drape's, its forearm's and hand's; and its reach.
     angles: [f64; 4],
     reached: f64,
+    /// Whether it has had its first step with time in it (`initialized`), each side its own, as each side's pendulum is.
+    started: bool,
 }
 
 /// Her arms (`RigSoftBodyMotion`'s): a standing figure's hanging (`HANGING_ARM`, `figureSwing`), a
@@ -522,7 +524,6 @@ pub(crate) struct Arms {
     choreography: Choreography,
     /// How far her sleeves are shrugged up this frame, which a sleeve's cut edge does not show.
     shrug: f64,
-    started: bool,
 }
 
 impl Arms {
@@ -564,12 +565,28 @@ impl Arms {
                             joint,
                             angles: [0.0; 4],
                             reached: 0.0,
+                            started: false,
                         })
                     })
                     .collect()
             })
             .unwrap_or_default();
-        Arms { sides, swing, choreography: Choreography::new(), shrug: 0.0, started: false }
+        Arms { sides, swing, choreography: Choreography::new(), shrug: 0.0 }
+    }
+
+    /// Takes from `last`, her arms on the package this one replaces, how they were moving (stage.ts `commitSwap`: the
+    /// same pendulums, drapes and segments, by side, and the same choreography): each side goes on from its own as it
+    /// was, a side `last` had none of from rest.
+    pub(crate) fn carry_on(&mut self, last: &Arms) {
+        self.choreography = last.choreography.clone();
+        for side in &mut self.sides {
+            let Some(was) = last.sides.iter().find(|s| s.arm.outward == side.arm.outward) else { continue };
+            (side.state, side.velocity, side.last, side.support_velocity) = (was.state, was.velocity, was.last, was.support_velocity);
+            (side.drape, side.drape_velocity, side.started) = (was.drape, was.drape_velocity, was.started);
+            for (segment, from) in [(&mut side.forearm, &was.forearm), (&mut side.hand, &was.hand), (&mut side.reach, &was.reach)] {
+                (segment.state, segment.velocity) = (from.state, from.velocity);
+            }
+        }
     }
 
     /// The layers of the sleeves an arm is bound on.
@@ -639,10 +656,11 @@ impl Arms {
     fn pendulum(&mut self, intents: &[Intent], shoulder: impl Fn(usize, [f64; 2]) -> [f64; 2], roll: f64, dt: f64, physics: bool) {
         // Its first step with time in it sets it where it is asked (`initialized`: the Mac's first
         // frame always has some), as does every step without her physics (`!input.dynamic`).
-        let (dt, started) = ((self.started && dt > 0.0 && physics).then_some(dt.min(0.05)), dt > 0.0);
-        self.started |= started;
         let tuning = self.swing;
         for (side, intent) in self.sides.iter_mut().zip(intents) {
+            let started = side.started;
+            side.started |= dt > 0.0;
+            let dt = (started && dt > 0.0 && physics).then_some(dt.min(0.05));
             let arm = &side.arm;
             // Open off her body and swayed across as asked; plumb whichever way her chest leans,
             // as far as it hangs.

@@ -1441,6 +1441,11 @@ impl Body {
         self.arms.angles()
     }
 
+    /// Her arms, hanging from her bones, to be moved on as they were moving on another package (`Stage::carry_on`).
+    pub(crate) fn arms_mut(&mut self) -> &mut Arms {
+        &mut self.arms
+    }
+
     /// Her arms, hanging from her bones.
     pub(crate) fn arms(&self) -> &Arms {
         &self.arms

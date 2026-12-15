@@ -22,7 +22,7 @@
     },
     {
       "name": "thinking-sticker",
-      "about": "The turning ring by the head while the figure thinks.",
+      "about": "The turning ring by the head while the figure thinks: not in a frame. The Rust FigurePlayer eases and places it for a driving that asks for it (spinner_level), and its Renderer draws it; the core's basic driving never asks, as the TypeScript one does not.",
       "numbers": [],
       "switches": []
     },

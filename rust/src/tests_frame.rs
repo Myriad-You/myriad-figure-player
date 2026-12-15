@@ -7,9 +7,9 @@ use crate::stage::Pose;
 /// How far a vertex may stand from where the TypeScript player put it, in canvas pixels.
 const PLACE: f32 = 1e-3;
 
-const TEST_FIGURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
+pub(crate) const TEST_FIGURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
 
-fn test_figure() -> FigureCore {
+pub(crate) fn test_figure() -> FigureCore {
     let manifest = std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap();
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
     FigureCore::read(&manifest, &atlas).unwrap()
@@ -266,20 +266,30 @@ fn match_the_typescript_player(core: FigureCore) {
 }
 
 /// `match_the_typescript_player` against `oracle`, the TypeScript player driven the same way on another package.
-fn match_the_typescript_player_on(mut core: FigureCore, oracle: &serde_json::Value) {
-    for (name, on) in oracle["switches"].as_object().unwrap() {
-        assert!(core.set_switch(name, on.as_bool().unwrap()), "{name}");
-    }
+fn match_the_typescript_player_on(core: FigureCore, oracle: &serde_json::Value) {
+    match_frames(core, oracle, |_, _| {});
+}
+
+/// `match_the_typescript_player_on`, `before` given her and each frame's index before it is driven. A frame may set a
+/// switch besides (`true` or `false`), for it alone; each frame is `dt` long, or as long as `dts` has it.
+pub(crate) fn match_frames(mut core: FigureCore, oracle: &serde_json::Value, mut before: impl FnMut(&mut FigureCore, usize)) {
     let dt = oracle["dt"].as_f64().unwrap();
     let samples = oracle["samples"].as_array().unwrap();
     let mut next = 0;
     let (mut worst_place, mut worst_opacity) = (0.0f32, 0.0f32);
     for (index, numbers) in oracle["frames"].as_array().unwrap().iter().enumerate() {
+        before(&mut core, index);
         core.rest();
-        for (name, value) in numbers.as_object().unwrap() {
-            assert!(core.set(name, value.as_f64().unwrap() as f32), "{name}");
+        for (name, on) in oracle["switches"].as_object().unwrap() {
+            assert!(core.set_switch(name, on.as_bool().unwrap()), "{name}");
         }
-        let frame = core.step(dt);
+        for (name, value) in numbers.as_object().unwrap() {
+            match value.as_bool() {
+                Some(on) => assert!(core.set_switch(name, on), "{name}"),
+                None => assert!(core.set(name, value.as_f64().unwrap() as f32), "{name}"),
+            }
+        }
+        let frame = core.step(oracle["dts"].get(index).and_then(serde_json::Value::as_f64).unwrap_or(dt));
         let Some(sample) = samples.get(next).filter(|s| s["frame"].as_u64() == Some(index as u64)) else { continue };
         next += 1;
         assert!(frame.missing.is_empty(), "frame {index} lacks {:?}", frame.missing);

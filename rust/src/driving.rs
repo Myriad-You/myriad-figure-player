@@ -74,20 +74,21 @@ impl Switches {
     pub const NAMES: [&'static str; 10] =
         ["breathing", "torsoBreath", "hairWind", "physics", "idleSway", "autoBlink", "followPointer", "thinking", "singing", "talking"];
 
-    /// A switch by its `docs/driver.json` name (or its version 1 name; `idle` names `torsoBreath`, which
-    /// `BasicDriving::set_switch` sets `hairWind` with, as pose.ts reads a version 1 pose).
+    /// A switch by its `docs/driver.json` name. Not by the name a version 1 pose wrote it under (`idle`, `phys`, `rand`,
+    /// `blink`, `mouse`, `talk`): the TypeScript player's `set` takes none of those (`sanitizeDriverPatch` keeps a
+    /// switch only by a name its driver has), and reads them only from a version 1 pose (pose.ts).
     pub fn named(&mut self, name: &str) -> Option<&mut bool> {
         Some(match name {
             "breathing" => &mut self.breathing,
-            "torsoBreath" | "idle" => &mut self.torso_breath,
+            "torsoBreath" => &mut self.torso_breath,
             "hairWind" => &mut self.hair_wind,
-            "physics" | "phys" => &mut self.physics,
-            "idleSway" | "rand" => &mut self.idle_sway,
-            "autoBlink" | "blink" => &mut self.auto_blink,
-            "followPointer" | "mouse" => &mut self.follow_pointer,
+            "physics" => &mut self.physics,
+            "idleSway" => &mut self.idle_sway,
+            "autoBlink" => &mut self.auto_blink,
+            "followPointer" => &mut self.follow_pointer,
             "thinking" => &mut self.thinking,
             "singing" => &mut self.singing,
-            "talking" | "talk" => &mut self.talking,
+            "talking" => &mut self.talking,
             _ => return None,
         })
     }
@@ -329,12 +330,8 @@ impl BasicDriving {
         }
     }
 
-    /// Sets a switch by its `docs/driver.json` name (or its version 1 name). False for a name it has none for.
+    /// Sets a switch by its `docs/driver.json` name (`Switches::named`). False for any other name.
     pub fn set_switch(&mut self, name: &str, on: bool) -> bool {
-        if name == "idle" {
-            // A version 1 driver's `idle` was her breath and the breeze in her hair both (pose.ts `completeDriver`).
-            self.target_switches.hair_wind = on;
-        }
         self.target_switches.named(name).map(|switch| *switch = on).is_some()
     }
 
