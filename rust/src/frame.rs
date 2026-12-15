@@ -17,7 +17,7 @@ use crate::driver::Key;
 use crate::driving::BasicDriving;
 use crate::mesh::Mesh;
 use crate::package::{Rig, RigError, Side};
-use crate::player::FigurePlayer;
+use crate::player::{FigurePlayer, Prepared};
 use crate::stage::Pose;
 
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
@@ -512,6 +512,30 @@ impl FigureCore {
             driving.set_switch(name, on);
         }
         let player = FigurePlayer::with_driving(Rig::read(manifest, atlas_png)?, driving)?;
+        Ok(FigureCore::around(player))
+    }
+
+    /// Reads a package (`manifest.json`, `atlas.png`) and takes it in place of hers (the TypeScript player's
+    /// `replaceLivePackage`; `FigurePlayer::swap`), the next frame drawn as the next package's: how she is driven (the
+    /// driver and switches as set, her blinks and sway, her clock), the weight her head and body carry and what the
+    /// TypeScript stage keeps of her body (`Stage::carry_on`) go on as they were; the rest of her starts at rest on the
+    /// next package, as there. Its `layout` is the next package's from here on. On an error she is left as she was.
+    pub fn replace(&mut self, manifest: &[u8], atlas_png: &[u8]) -> Result<(), RigError> {
+        let next = Prepared::read(manifest, atlas_png)?;
+        self.player.swap(next);
+        (self.fixed, self.layout) = FigureCore::made_for(&self.player);
+        // The next atlas has its own painted mouth, told anew.
+        self.mouth_revision = None;
+        Ok(())
+    }
+
+    fn around(player: FigurePlayer) -> FigureCore {
+        let (fixed, layout) = FigureCore::made_for(&player);
+        FigureCore { player, fixed, layout, mouth_revision: None }
+    }
+
+    /// Her frame's fixed parts and layout, made for a player's package.
+    fn made_for(player: &FigurePlayer) -> (Fixed, Layout) {
         let (rig, mesh) = (player.rig(), player.mesh());
         let fixed = Fixed::of(rig, mesh);
         let playback = &rig.playback;
@@ -561,7 +585,7 @@ impl FigureCore {
             star_size: crate::glint::STAR_SIZE as u32,
             star: crate::glint::star_pixels(crate::glint::STAR_SIZE),
         };
-        Ok(FigureCore { player, fixed, layout, mouth_revision: None })
+        (fixed, layout)
     }
 
     pub fn layout(&self) -> &Layout {

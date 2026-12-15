@@ -29,6 +29,31 @@ pub fn clock(delta: f64) -> (f64, f64, usize) {
 /// The body controls a driving may direct, as `StageFrame::authority` has them.
 const DIRECTED: [Key; 7] = [Key::torsoTurn, Key::bodyLift, Key::bodyPitch, Key::armRaiseL, Key::armRaiseR, Key::armSwingL, Key::armSwingR];
 
+/// A package read and made ready beside the live one (stage.ts `prepareSwap`), to take its place (`FigurePlayer::swap`):
+/// all that can fail is done here, nothing of her live figure touched, so a host can make it while she goes on being
+/// drawn (on another thread, say), and she stays as she was if it fails.
+pub struct Prepared {
+    rig: Rig,
+    mesh: Mesh,
+    stage: Stage,
+}
+
+impl Prepared {
+    /// Reads a package (`manifest.json`, `atlas.png`) as `Rig::read` does and makes her stage for it.
+    pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<Prepared, RigError> {
+        Prepared::of(Rig::read(manifest, atlas_png)?)
+    }
+
+    /// A read package's stage.
+    pub fn of(mut rig: Rig) -> Result<Prepared, RigError> {
+        let mesh = Mesh::build(&rig.playback)?;
+        let stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+        // Her arms are bound: the atlas as it came, kept for them, is let go.
+        rig.playback.atlas_as_read = None;
+        Ok(Prepared { rig, mesh, stage })
+    }
+}
+
 /// A package read and moved by a driving.
 pub struct FigurePlayer<D: Driving = BasicDriving> {
     rig: Rig,
@@ -43,6 +68,24 @@ pub struct FigurePlayer<D: Driving = BasicDriving> {
     answers_modelled: bool,
     /// How far a blink a host plays lets each eye open (1 open), laid over her lids as drawn.
     lids: [f32; 2],
+    /// The thinking sticker, eased after what her driving asks.
+    thinking: Thinking,
+}
+
+/// How far the thinking sticker shows, eased toward what the driving asks each substep (`SpinnerSticker.update`): in
+/// at 10 a second, out at 6, over at most a tenth of a second at a time, none over its first.
+#[derive(Debug, Clone, Copy, Default)]
+struct Thinking {
+    amount: f64,
+    last: Option<f64>,
+}
+
+impl Thinking {
+    fn update(&mut self, time: f64, target: f64) {
+        let dt = self.last.map_or(0.0, |last| (time - last).clamp(0.0, 0.1));
+        self.last = Some(time);
+        self.amount += (target - self.amount) * -(-dt * if target > self.amount { 10.0 } else { 6.0 }).exp_m1();
+    }
 }
 
 impl FigurePlayer<BasicDriving> {
@@ -82,27 +125,41 @@ impl FigurePlayer<BasicDriving> {
 impl<D: Driving> FigurePlayer<D> {
     /// A read package moved by `driving`: measured and bound to it, then told what of her it can move
     /// (`measure_capabilities`, playerSwap.ts).
-    pub fn with_driving(mut rig: Rig, mut driving: D) -> Result<FigurePlayer<D>, RigError> {
-        let mesh = Mesh::build(&rig.playback)?;
-        let stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
-        // Her arms are bound: the atlas as it came, kept for them, is let go.
-        rig.playback.atlas_as_read = None;
-        let measured = driving.measure(&rig.playback);
-        driving.bind(measured, stage.envelope());
-        let playback = &rig.playback;
+    pub fn with_driving(rig: Rig, driving: D) -> Result<FigurePlayer<D>, RigError> {
+        let Prepared { rig, mesh, stage } = Prepared::of(rig)?;
+        let mut player = FigurePlayer { rig, mesh, stage, driving, time: 0.0, inertia: Inertia::default(), carry: GestureCarry::default(), answers_modelled: false, lids: [1.0; 2], thinking: Thinking::default() };
+        player.bind_driving();
+        Ok(player)
+    }
+
+    /// Takes `next` in place of her package (stage.ts `commitSwap`): her driving, her clock and her head and body's
+    /// weight go on as they were, and so does what her body carries from one package to the next (`Stage::carry_on`);
+    /// the rest is the next package's, from rest. Cannot fail: all that could is done in `Prepared`.
+    pub fn swap(&mut self, next: Prepared) {
+        let Prepared { rig, mesh, mut stage } = next;
+        stage.carry_on(&self.stage);
+        (self.rig, self.mesh, self.stage) = (rig, mesh, stage);
+        self.bind_driving();
+    }
+
+    /// Her driving measured and bound to her package, then told what of her it can move (playerSwap.ts
+    /// `measurePackage`, `measureCapabilities`).
+    fn bind_driving(&mut self) {
+        let measured = self.driving.measure(&self.rig.playback);
+        self.driving.bind(measured, self.stage.envelope());
+        let playback = &self.rig.playback;
         let shell = &playback.shell_profile;
         let body = BoundBody {
             torso_volume: shell.enabled && shell.blend > 0.0 && shell.torso.enabled && shell.torso.blend > 0.0,
             // Her drawn arms swung as modelled meshes, on a bust whose outfit lets them move.
-            arms: if stage.envelope().moves_arms() && playback.anchors.ground_y.is_none() {
-                stage.swung_arms().into_iter().filter_map(|layer| playback.layers[layer].side()).collect()
+            arms: if self.stage.envelope().moves_arms() && playback.anchors.ground_y.is_none() {
+                self.stage.swung_arms().into_iter().filter_map(|layer| playback.layers[layer].side()).collect()
             } else {
                 Vec::new()
             },
         };
-        let capabilities = driving.measure_capabilities(playback, &body);
-        driving.bind_capabilities(&capabilities);
-        Ok(FigurePlayer { rig, mesh, stage, driving, time: 0.0, inertia: Inertia::default(), carry: GestureCarry::default(), answers_modelled: false, lids: [1.0; 2] })
+        let capabilities = self.driving.measure_capabilities(playback, &body);
+        self.driving.bind_capabilities(&capabilities);
     }
 
     /// Moves her on by `delta` seconds (at least a millisecond; a quarter second at most is caught up on, the rest let
@@ -134,8 +191,8 @@ impl<D: Driving> FigurePlayer<D> {
     /// head and body are carried after it with their weight (on a copy, so the driving goes on from its own), her body
     /// answers a raised hand, and the stage steps.
     fn substep(&mut self, dt: f64) -> Pose {
-        // The thinking sticker shows as strongly as the driving had it before this step.
-        let spinner = self.driving.spinner_level();
+        // The thinking sticker eases toward what the driving had before this step.
+        self.thinking.update(self.time, self.driving.spinner_level() as f64);
         self.driving.step(dt, self.time);
         let mut carried = self.driving.current().clone();
         // A blink the host plays is laid over her lids as drawn, as her own is (`set_blink`).
@@ -158,7 +215,7 @@ impl<D: Driving> FigurePlayer<D> {
         frame.jaw_boost = self.driving.jaw_boost();
         frame.stickers = self.driving.sticker_faces();
         frame.head_offset = self.driving.sticker_head_offset();
-        frame.spinner = spinner;
+        frame.spinner = self.thinking.amount as f32;
         frame.sticker_mouth_share = self.driving.sticker_mouth_share();
         frame.breath = switches.breathing;
         frame.breathing = switches.lifts();

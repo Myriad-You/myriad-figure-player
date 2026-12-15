@@ -146,3 +146,34 @@ fn a_keyed_figure_held_in_by_her_outfit_is_driven_as_the_typescript_player_drive
 fn a_standing_keyed_figure_whose_head_rides_all_her_body_shows_is_driven_as_the_typescript_player_drives_her() {
     plays("standing-keyed");
 }
+
+/// A switch is set by its `docs/driver.json` name only, as the TypeScript player's `set` takes it: the names a version 1
+/// pose wrote them under (`poseV1Key`; `idle` is `torsoBreath`'s, which such a pose read as `hairWind` too) set nothing.
+#[test]
+fn a_switch_by_its_version_one_name_sets_nothing_as_the_typescript_player_sets_nothing() {
+    let manifest: Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
+    let mut old = Vec::new();
+    for field in manifest["switches"].as_array().unwrap() {
+        let (name, rest) = (field["name"].as_str().unwrap(), field["rest"].as_bool().unwrap());
+        let mut driving = crate::driving::BasicDriving::seeded(1);
+        assert!(driving.set_switch(name, !rest), "{name}");
+        driving.step(1.0 / 60.0, 1.0 / 60.0);
+        assert_eq!(driving.switches().get(name), Some(!rest), "{name}");
+        old.extend(field["poseV1Key"].as_str().filter(|&v1| v1 != name));
+    }
+    assert_eq!(old, ["idle", "phys", "rand", "blink", "mouse", "talk"]);
+    let still = {
+        let mut driving = crate::driving::BasicDriving::seeded(1);
+        driving.step(1.0 / 60.0, 1.0 / 60.0);
+        *driving.switches()
+    };
+    for name in old {
+        let mut driving = crate::driving::BasicDriving::seeded(1);
+        for on in [false, true] {
+            assert!(!driving.set_switch(name, on), "{name}");
+        }
+        driving.step(1.0 / 60.0, 1.0 / 60.0);
+        assert_eq!(*driving.switches(), still, "{name}");
+        assert_eq!(driving.switches().get(name), None, "{name}");
+    }
+}
