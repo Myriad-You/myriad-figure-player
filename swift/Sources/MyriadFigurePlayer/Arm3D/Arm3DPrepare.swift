@@ -5,8 +5,8 @@ import Foundation
 ///
 /// The reference draws some of these with a Canvas 2D context (layers blitted from the atlas, outlines filled even-odd,
 /// CSS `blur()`). Layers are blitted and blurred as Chromium does, to the bit (`Canvas`); outlines are filled at 4 × 4
-/// samples a pixel, and blurred with a Gaussian whose deviation is the CSS radius, which differ from Skia's by a few
-/// levels of 255.
+/// samples a pixel, which differs from Skia's anti-aliasing by some levels of 255 along their edges, and blurred as Skia
+/// blurs.
 extension Arm3D {
     /// `Arm3DPicture`: a picture cut out of the playback canvas, straight RGBA, and its rectangle on the canvas.
     struct Picture: Equatable, Sendable {
@@ -39,59 +39,6 @@ extension Arm3D {
     static func asU8(_ v: Double) -> UInt8 {
         guard v > 0 else { return 0 }
         return v >= 255 ? 255 : UInt8(v)
-    }
-
-    /// A Gaussian blur of `deviation` pixels over premultiplied RGBA `w` × `h` floats, edges transparent (CSS
-    /// `blur()`). Only `within` (x0, y0, x1, y1, ends excluded) may be other than clear: the sums are those of the whole
-    /// picture, term for term, with the clear terms (adding nothing) left out, so the bind is not held up by pictures
-    /// mostly clear (a layer of the portrait laid on a corner of it).
-    fileprivate static func blur(_ px: inout [Double], _ w: Int, _ h: Int, _ deviation: Double, within: (Int, Int, Int, Int)? = nil) {
-        if deviation <= 0 { return }
-        let radius = asIndex((deviation * 3).rounded(.up))
-        let raw = (-radius...radius).map { k in exp(-Double(k * k) / (2 * deviation * deviation)) }
-        let total = raw.reduce(0, +)
-        let kernel = raw.map { $0 / total }
-        let (x0, y0, x1, y1) = within ?? (0, 0, w, h)
-        if x0 >= x1 || y0 >= y1 { return }
-        // Where the blurred picture may be other than clear.
-        let bx0 = Swift.max(x0 - radius, 0), bx1 = Swift.min(x1 + radius, w)
-        let by0 = Swift.max(y0 - radius, 0), by1 = Swift.min(y1 + radius, h)
-        let tw = bx1 - bx0
-        var tmp = [Double](repeating: 0, count: tw * (y1 - y0) * 4)
-        kernel.withUnsafeBufferPointer { kernel in
-            px.withUnsafeMutableBufferPointer { px in
-                tmp.withUnsafeMutableBufferPointer { tmp in
-                    for y in y0..<y1 {
-                        for x in bx0..<bx1 {
-                            let from = Swift.max(x - radius, x0), to = Swift.min(x + radius + 1, x1)
-                            for c in 0..<4 {
-                                var s = 0.0
-                                var xx = from
-                                while xx < to {
-                                    s += px[(y * w + xx) * 4 + c] * kernel[xx - x + radius]
-                                    xx += 1
-                                }
-                                tmp[((y - y0) * tw + x - bx0) * 4 + c] = s
-                            }
-                        }
-                    }
-                    for y in by0..<by1 {
-                        let from = Swift.max(y - radius, y0), to = Swift.min(y + radius + 1, y1)
-                        for x in bx0..<bx1 {
-                            for c in 0..<4 {
-                                var s = 0.0
-                                var yy = from
-                                while yy < to {
-                                    s += tmp[((yy - y0) * tw + x - bx0) * 4 + c] * kernel[yy - y + radius]
-                                    yy += 1
-                                }
-                                px[(y * w + x) * 4 + c] = s
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     /// The atlas's level 0 as premultiplied RGBA, `width` × `height` (as the renderer keeps it).
@@ -148,15 +95,33 @@ extension Arm3D {
     }
 
     /// `coverage`: rings filled even-odd on a `w` × `h` grid, `scale` grid pixels to a ring unit, softened by `blurBy`
-    /// pixels; each pixel's share covered.
+    /// pixels; each pixel's share covered. Under `filter = blur()` the canvas fills the outline alone into a layer
+    /// reaching past the grid, blurs it as Skia blurs (`Canvas.blur`, the boxes `compose`'s layers are blurred with),
+    /// and lays it on the clear grid: what lies just past the grid's edge bleeds in.
     static func coverage(_ rings: [[P2]], _ w: Int, _ h: Int, _ scale: Double, _ blurBy: Double) -> [Double] {
+        // (As in `compose`: no blur the web cannot set, nor one far past any an arm asks for.)
+        let blurred = blurBy > 0 && blurBy.isFinite && blurBy <= mostBlur
+        let reach = blurred ? Int((3 * Float(blurBy)).rounded(.up)) + 1 : 0
+        let bw = w + 2 * reach, bh = h + 2 * reach
+        let filled = fill(rings, bw, bh, scale, Double(reach))
+        if !blurred { return filled.map { Double(clampU8($0 * 255)) / 255 } }
+        // (Through the layer's bytes, and the canvas's as `getImageData` reads them.)
+        var layer = [UInt8](repeating: 0, count: bw * bh * 4)
+        for i in filled.indices { layer[i * 4 + 3] = clampU8(filled[i] * 255) }
+        Canvas.blur(&layer, width: bw, height: bh, deviation: blurBy)
+        return (0..<(w * h)).map { i in Double(layer[((i / w + reach) * bw + i % w + reach) * 4 + 3]) / 255 }
+    }
+
+    /// Rings filled even-odd at 4 × 4 samples a pixel on a `w` × `h` grid, `scale` grid pixels to a ring unit, moved
+    /// `by` grid pixels right and down; each pixel's share covered.
+    fileprivate static func fill(_ rings: [[P2]], _ w: Int, _ h: Int, _ scale: Double, _ by: Double) -> [Double] {
         let samples = 4
         var out = [Double](repeating: 0, count: w * h)
         var edges: [(P2, P2)] = []
         for ring in rings where ring.count >= 2 {
             for i in ring.indices {
                 let a = ring[i], b = ring[(i + 1) % ring.count]
-                edges.append((P2(a.x * scale, a.y * scale), P2(b.x * scale, b.y * scale)))
+                edges.append((P2(a.x * scale + by, a.y * scale + by), P2(b.x * scale + by, b.y * scale + by)))
             }
         }
         if edges.isEmpty { return out }
@@ -181,15 +146,6 @@ extension Arm3D {
                     }
                 }
             }
-        }
-        if blurBy > 0 {
-            var rgba = [Double](repeating: 0, count: w * h * 4)
-            for i in out.indices { rgba[i * 4 + 3] = out[i] * 255 }
-            blur(&rgba, w, h, blurBy)
-            // (Through the canvas's bytes, as `getImageData` rounds them.)
-            for i in out.indices { out[i] = Double(clampU8(rgba[i * 4 + 3])) / 255 }
-        } else {
-            for i in out.indices { out[i] = Double(clampU8(out[i] * 255)) / 255 }
         }
         return out
     }

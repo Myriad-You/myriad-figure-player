@@ -45,6 +45,29 @@ private func canvasOracle() throws -> CanvasOracle {
     #expect(wrong.isEmpty, "\(wrong)")
 }
 
+/// `coverage` under `filter = blur()` as Chromium itself fills and blurs (`rust/scripts/coverage-oracle.ts`,
+/// `rust/fixtures/coverage-oracle.json`): outlines on whole pixels (so filled alike), inside the grid and past its edges,
+/// a hole, scaled, odd and even boxes, a blur too small to run, and none.
+private struct CoverageOracle: Decodable {
+    struct Case: Decodable { let w: Int, h: Int, scale: Double, blur: Double, rings: [[[Double]]], alpha: [UInt8] }
+    let cases: [Case]
+}
+
+@Test func outlinesAreSoftenedAsChromiumBlursAFilledPathToTheBit() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    let oracle = try JSONDecoder().decode(CoverageOracle.self, from: Data(contentsOf: repository.appending(path: "rust/fixtures/coverage-oracle.json")))
+    #expect(oracle.cases.count == 8)
+    var wrong: [String] = []
+    for (i, c) in oracle.cases.enumerated() {
+        let rings = c.rings.map { $0.map { Arm3D.P2($0[0], $0[1]) } }
+        let got = Arm3D.coverage(rings, c.w, c.h, c.scale, c.blur).map { UInt8(($0 * 255).rounded()) }
+        try #require(got.count == c.alpha.count, "case \(i)")
+        let differ = zip(got, c.alpha).filter { $0 != $1 }.count
+        if differ > 0 { wrong.append("case \(i): \(differ) pixels differ, by up to \(zip(got, c.alpha).map { abs(Int($0) - Int($1)) }.max() ?? 0)") }
+    }
+    #expect(wrong.isEmpty, "\(wrong)")
+}
+
 @Test func aBlurIsAsWideAsSkiaMakesItOfItsDeviationAsAFloat() {
     // 1.329807600338109 as a double makes boxes 2 pixels wide (2, 2, 3: 5 pixels in all); as the float Skia holds it, 3
     // (3, 3, 3: 7).
