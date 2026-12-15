@@ -119,7 +119,7 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
 // (On the main thread: a scene's frame is deep for a debug test thread's stack.)
 @Test @MainActor func aTagHangingFromHerShoeIsPlacedByItsAnchorAloneAndLacesTurnWithTheShoe() throws {
     var driver = RigDriver.workbench
-    driver.idle = false; driver.blink = false; driver.breathing = false; driver.talk = false
+    driver.idle = false; driver.hairWind = false; driver.blink = false; driver.breathing = false; driver.talk = false
     driver.torsoTurn = 0.8; driver.bodyPitch = 0.6
     var scene = try shod()
     let frame = try held(&scene, driver, frames: 30)
@@ -162,7 +162,7 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
 // sleeve's own per vertex; where it is placed without the sleeve's mesh, by its binding alone, that column turns it.
 @Test @MainActor func whatRidesAStandingSleeveTurnsByTheSleevesColumnAtItsAnchor() throws {
     var driver = RigDriver.workbench
-    driver.idle = false; driver.blink = false; driver.breathing = false; driver.talk = false
+    driver.idle = false; driver.hairWind = false; driver.blink = false; driver.breathing = false; driver.talk = false
     driver.torsoTurn = 0.8
     var scene = try shod()
     _ = try held(&scene, driver, frames: 30)

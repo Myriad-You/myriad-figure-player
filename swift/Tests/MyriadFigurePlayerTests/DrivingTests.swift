@@ -105,8 +105,6 @@ func playsAsTheTypeScriptPlayer(_ name: String) throws -> (numbers: Worst, eyes:
             }
             let flags = try #require(s["switches"] as? [Bool])
             for (i, name) in switches.enumerated() {
-                // Not a switch of hers yet: the wind in her hair goes with `torsoBreath` (`idle`), and the script leaves it on.
-                if name == "hairWind" { #expect(flags[i], "\(at): hairWind"); continue }
                 #expect(p.driving.current.flag(name) == flags[i], "\(at): \(name)")
             }
             let r = p.driving.irisRebound
@@ -174,4 +172,31 @@ func playsAsTheTypeScriptPlayer(_ name: String) throws -> (numbers: Worst, eyes:
     // Only the keyed bust's outfit lets her sleeves move (`rigidArm.limit` 0.5); standing, no arm of hers is told.
     #expect(arms["bust"] == [] && arms["standing"] == [] && arms["standing-keyed"] == [], "\(arms)")
     #expect(Set(arms["keyed"] ?? []).isSubset(of: ["L", "R"]), "\(arms)")
+}
+
+/// Every switch of `docs/driver.json` is one of hers, at rest as it has it; a driver written before `hairWind` was a
+/// switch of its own reads it as `idle` (`torsoBreath`), as pose.ts does; set, each is its own.
+@Test func everySwitchDocsDriverJsonNamesIsHersAtItsRest() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    let manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "docs/driver.json"))) as? [String: Any])
+    for field in try #require(manifest["switches"] as? [[String: Any]]) {
+        let name = try #require(field["name"] as? String)
+        #expect(RigDriver().flag(name) == (field["rest"] as? Bool), "\(name)")
+    }
+    var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(RigDriver())) as! [String: Any]
+    #expect(old["hairWind"] as? Bool == true, "hairWind is written")
+    old["hairWind"] = nil
+    old["idle"] = false
+    let read = try JSONDecoder().decode(RigDriver.self, from: JSONSerialization.data(withJSONObject: old))
+    #expect(!read.hairWind && !read.idle)
+    old["hairWind"] = true
+    let written = try JSONDecoder().decode(RigDriver.self, from: JSONSerialization.data(withJSONObject: old))
+    #expect(written.hairWind && !written.idle)
+    // Each its own switch, set by its own name, and carried on to what she is drawn from.
+    var basic = RigBasicDriving()
+    basic.set(["torsoBreath": .bool(false)])
+    #expect(basic.target.hairWind && !basic.target.idle)
+    basic.set(["torsoBreath": .bool(true), "hairWind": .bool(false)])
+    basic.step(elapsed: 1.0 / 60, time: 1.0 / 60)
+    #expect(!basic.current.hairWind && basic.current.idle)
 }

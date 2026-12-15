@@ -45,7 +45,7 @@ private func leaningFigure(standing: Bool = true) throws -> RigSceneMotion {
 
 private func still() -> RigDriver {
     var driver = RigDriver.workbench
-    driver.idle = false; driver.blink = false; driver.breathing = false; driver.talk = false
+    driver.idle = false; driver.hairWind = false; driver.blink = false; driver.breathing = false; driver.talk = false
     return driver
 }
 

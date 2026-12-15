@@ -171,8 +171,19 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
 /// each frame (`carried`, and `followed` for her posture), so only her scene is held to it: each lock's vertices as
 /// placed, at each sampled frame, to the bit.
 @Test func locksOfHairSwingAndSettleAsTheTypeScriptPlayerSwingsThem() throws {
+    try locksOfHairSwing(as: "rust/fixtures/hair-motion-oracle.json", wind: false)
+}
+
+/// The same with a breeze in her hair (`hairWind`) and her breath off (`torsoBreath`, `breathing`): the two are switches
+/// of their own (`rust/fixtures/hair-wind-oracle.json`, `hair-motion-oracle.ts wind`).
+@Test func aBreezeStirsHerHairWithoutHerBreathAsTheTypeScriptPlayerDoes() throws {
+    try locksOfHairSwing(as: "rust/fixtures/hair-wind-oracle.json", wind: true)
+}
+
+private func locksOfHairSwing(as fixture: String, wind: Bool) throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
-    let oracle = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "rust/fixtures/hair-motion-oracle.json"))) as? [String: Any])
+    let oracle = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: fixture))) as? [String: Any])
+    #expect((oracle["switches"] as? [String: Any])?["hairWind"] as? Bool == wind && (oracle["switches"] as? [String: Any])?["torsoBreath"] as? Bool == false)
     let atlas = try Data(contentsOf: repository.appending(path: "src/fixtures/test-figure/atlas.png"))
     let dt = oracleNumber(oracle["dt"])
     let runs = try nonEmpty(oracle["runs"] as? [Any]).compactMap { $0 as? [String: Any] }
@@ -189,7 +200,7 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
             let numbers = try #require(drawn as? [String: Any])
             func driver(_ key: String) throws -> RigDriver {
                 var d = try driverFromTS(numbers[key])
-                d.idle = false; d.blink = false; d.breathing = false; d.talk = false; d.phys = true
+                d.idle = false; d.hairWind = wind; d.blink = false; d.breathing = false; d.talk = false; d.phys = true
                 return d
             }
             let input = posture.step(try driver("carried"), followed: try driver("followed"), scene: scene, time: time, elapsed: dt)

@@ -300,7 +300,7 @@ public struct RigSceneMotion: Sendable {
             // A split garment's piece swings from where its garment carried it (layerFrameDeformation.ts), its screen the
             // layer's own transform.
             if var swing = layer.pieceSwing {
-                swing.apply(time: time,physics: e.phys,wind: e.idle,rest: g.rest,deformed: &vertices,transform: transforms[id]!)
+                swing.apply(time: time,physics: e.phys,wind: e.hairWind,rest: g.rest,deformed: &vertices,transform: transforms[id]!)
                 layer.pieceSwing = swing
             }
             if vertices != positions[id] { dirty.insert(id) }
