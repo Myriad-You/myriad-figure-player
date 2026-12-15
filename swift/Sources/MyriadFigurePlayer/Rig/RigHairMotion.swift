@@ -36,7 +36,7 @@ public struct RigHairMotion: Sendable {
     }
     mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { binding.replacePoseCorrections(corrections) }
     public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { binding.updatePoseCorrections(driver: driver) }
-    public mutating func step(frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>, idle: Bool, time: Double, elapsed: Double) throws {
+    public mutating func step(frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>, wind: Bool, time: Double, elapsed: Double) throws {
         guard frame.expression.phys, springs != nil else { return }
         for i in rootSamples.indices {
             let sample = rootSamples[i]; var x = sample.x, y = sample.y
@@ -61,7 +61,7 @@ public struct RigHairMotion: Sendable {
         // Gravity turns back from the head's tilt in the picture (bodyFrames.ts:414, 9619330da).
         let tilt = frame.headTilt
         for i in springs!.indices {
-            springs![i].step(frontHair: mesh.frontHair,idle: idle,faceScale: frame.faceScale,time: time,
+            springs![i].step(frontHair: mesh.frontHair,wind: wind,faceScale: frame.faceScale,time: time,
                              frontSoft: frame.expression.fhSoft,rearSoft: frame.expression.soft,tilt: tilt,elapsed: elapsed)
         }
         try binding.updateSprings(springs!.map(\.sample))

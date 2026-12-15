@@ -175,13 +175,30 @@ func playsAsTheTypeScriptPlayer(_ name: String) throws -> (numbers: Worst, eyes:
 }
 
 /// Every switch of `docs/driver.json` is one of hers, at rest as it has it; a driver written before `hairWind` was a
-/// switch of its own reads it as `idle` (`torsoBreath`), as pose.ts does; set, each is its own.
+/// switch of its own reads it as `idle` (`torsoBreath`), as pose.ts does; set, each is its own, and by the name a version
+/// 1 pose wrote it under (`poseV1Key`) it is not set at all, as the web's `set` takes none of those.
 @Test func everySwitchDocsDriverJsonNamesIsHersAtItsRest() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "docs/driver.json"))) as? [String: Any])
+    var versionOne: [String] = []
     for field in try #require(manifest["switches"] as? [[String: Any]]) {
         let name = try #require(field["name"] as? String)
         #expect(RigDriver().flag(name) == (field["rest"] as? Bool), "\(name)")
+        if let v1 = field["poseV1Key"] as? String, v1 != name { versionOne.append(v1) }
+    }
+    #expect(Set(versionOne) == RigDriver.versionOneSwitches && versionOne.count == 6, "\(versionOne)")
+    let switches = try #require(manifest["switches"] as? [[String: Any]]).compactMap { $0["name"] as? String }
+    var still = RigBasicDriving()
+    still.step(elapsed: 1.0 / 60, time: 1.0 / 60)
+    for name in versionOne {
+        for on in [false, true] {
+            var basic = RigBasicDriving()
+            basic.set([name: .bool(on)])
+            basic.step(elapsed: 1.0 / 60, time: 1.0 / 60)
+            for each in switches {
+                #expect(basic.target.flag(each) == still.target.flag(each) && basic.current.flag(each) == still.current.flag(each), "\(name) \(on): \(each)")
+            }
+        }
     }
     var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(RigDriver())) as! [String: Any]
     #expect(old["hairWind"] as? Bool == true, "hairWind is written")

@@ -84,7 +84,7 @@ public struct RigPhysicalMotion: Sendable {
         if e.phys {
             for i in hair.indices {
                 hair[i].updatePoseCorrections(driver: e.poseCorrectionInput)
-                try hair[i].step(frame: frame,bodyPivot: SIMD2(c.bodyPivot.x,c.bodyPivot.y),idle: e.hairWind,time: input.time,elapsed: elapsed)
+                try hair[i].step(frame: frame,bodyPivot: SIMD2(c.bodyPivot.x,c.bodyPivot.y),wind: e.hairWind,time: input.time,elapsed: elapsed)
             }
         }
         softBody.step(driver: e,frame: &frame,bodyPivot: SIMD2(c.bodyPivot.x,c.bodyPivot.y),layers: layers,elapsed: elapsed,armIntent: .init(open: e.armY,sway: e.armPos,headTurn: e.angleX,dynamic: e.phys),directedAuthority: input.directedAuthority)

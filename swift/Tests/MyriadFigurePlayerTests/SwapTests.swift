@@ -1,0 +1,172 @@
+import Foundation
+import Testing
+@testable import MyriadFigurePlayer
+
+// A package taken in place of hers (`RigFigurePlayer.replace`) against the TypeScript player's `replaceLivePackage`:
+// rust/fixtures/swap-oracle.json (rust/scripts/swap-oracle.ts) is the test figure, given a sleeve, driven two seconds
+// and one second in replaced by the same figure given a torso standing off her neck and turn keys of her face and front
+// hair, every layer as drawn at frames before the swap and after it, and the thinking sticker its driving asked for
+// across it, every frame. The Rust port holds itself to the same file.
+
+private func swapOracle(_ name: String = "swap-oracle") throws -> [String: Any] {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/\(name).json").standardizedFileURL
+    return try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+}
+
+/// The two packages the oracle played (their playbacks): the test figure given its `sleeve`, then that given its
+/// `neckDepth`, `turnKeyforms` and the layer `added`.
+private func swapPackages(_ oracle: [String: Any]) throws -> (first: RigPreviewAsset, next: RigPreviewAsset) {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../src/fixtures/test-figure/manifest.json").standardizedFileURL
+    let manifest = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var playback = try #require(manifest["anime25dPlayback"] as? [String: Any])
+    // A layer added on top as `given` says: a copy of its layer `from`, with the rest of `given`.
+    func add(_ given: Any?) throws {
+        var layers = try #require(playback["layers"] as? [[String: Any]]), given = try #require(given as? [String: Any])
+        let from = try #require(given.removeValue(forKey: "from") as? String)
+        var layer = try #require(layers.first { $0["name"] as? String == from })
+        layer.merge(given) { _, new in new }
+        layer["z"] = layers.count
+        layers.append(layer)
+        playback["layers"] = layers
+    }
+    try add(oracle["sleeve"])
+    // Standing, with both packages on the canvas's bottom.
+    if let ground = oracle["groundY"] {
+        var anchors = try #require(playback["anchors"] as? [String: Any])
+        anchors["groundY"] = ground
+        playback["anchors"] = anchors
+    }
+    let first = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: playback), atlasData: try testFigureAtlas())
+    var shell = try #require(playback["shellProfile"] as? [String: Any]), torso = try #require(shell["torso"] as? [String: Any])
+    torso["neckDepth"] = oracle["neckDepth"]
+    shell["torso"] = torso
+    playback["shellProfile"] = shell
+    playback["turnKeyforms"] = oracle["turnKeyforms"]
+    try add(oracle["added"])
+    let next = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: playback), atlasData: try testFigureAtlas())
+    return (first, next)
+}
+
+/// The basic driving, asking for the thinking sticker as `level` says (the basic driving's own never does).
+private struct Spinning: RigDriving, Sendable {
+    var basic: RigBasicDriving
+    var level = 0.0
+    var current: RigDriver { basic.current }
+    var closedEyes: RigClosedEyePresentation { basic.closedEyes }
+    var irisRebound: RigIrisRebound { basic.irisRebound }
+    var spinnerLevel: Double { level }
+    mutating func step(elapsed: Double, time: Double) { basic.step(elapsed: elapsed, time: time) }
+    func measure(_ document: RigPlaybackDocument) -> RigBasicFigure { basic.measure(document) }
+    mutating func bind(_ measured: RigBasicFigure, profile: RigMotionEnvelope.Profile, layers: [RigFeatureLayer]) { basic.bind(measured, profile: profile, layers: layers) }
+}
+
+/// How far a drawn vertex may be from the TypeScript player's, px: both are doubles, written to 1e-4 here
+/// (`verticesDrawn`) and 1e-5 there (seen: 5e-5).
+private let placeTolerance = 2e-4
+
+// On the main thread: binding a package takes more stack than a test task's thread has, in a debug build.
+@Test @MainActor func aPackageReplacedMidMotionGoesOnAsTheTypeScriptPlayerGoesOn() throws {
+    try replacedMidMotion(try swapOracle())
+}
+
+/// The same with both packages standing (`swap-oracle-standing.json`): her arms hang from her bones.
+@Test @MainActor func aStandingPackageReplacedMidMotionSwingsHerArmsOnAsTheTypeScriptPlayerDoes() throws {
+    try replacedMidMotion(try swapOracle("swap-oracle-standing"))
+}
+
+@MainActor private func replacedMidMotion(_ oracle: [String: Any]) throws {
+    let swapAt = try #require(oracle["swapAt"] as? Int), dt = oracleNumber(oracle["dt"])
+    let (first, next) = try swapPackages(oracle)
+    // Nothing in it is random; seeded as the oracle's all the same.
+    final class Seed: @unchecked Sendable { var value = 1.0 }
+    let seed = Seed()
+    let random: @Sendable () -> Double = { seed.value = (seed.value * 16807).truncatingRemainder(dividingBy: 2147483647); return seed.value / 2147483647 }
+    var player = try RigFigurePlayer(asset: first, driving: Spinning(basic: RigBasicDriving(random: random)))
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    let docs = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "docs/driver.json"))) as? [String: Any])
+    // Each frame the driver whole, as the oracle's page sets it: every number at rest but those the frame moves.
+    var rest: [String: JSONValue] = [:]
+    for field in try #require(docs["numbers"] as? [[String: Any]]) { rest[try #require(field["name"] as? String)] = .number(oracleNumber(field["rest"])) }
+    for (name, on) in try #require(oracle["switches"] as? [String: Bool]) { rest[name] = .bool(on) }
+    let frames = try #require(oracle["frames"] as? [[String: Any]]), spinner = try #require(oracle["spinner"] as? [Double])
+    let samples = try #require(oracle["samples"] as? [[String: Any]]), stickers = try #require(oracle["stickers"] as? [Any])
+    let brows = try #require(oracle["brows"] as? [Double]), dts = try #require(oracle["dts"] as? [Double])
+    var next_ = 0, before = Worst(), after = Worst(), sticker = Worst(), shown = 0, raised = 0.0
+    for (index, numbers) in frames.enumerated() {
+        if index == swapAt { try player.replace(asset: next) }
+        // A frame may set a switch besides, for it alone.
+        var patch = rest
+        for (name, value) in numbers {
+            // JSON's true and false, not a number that is 0 or 1.
+            let flag = CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID()
+            patch[name] = flag ? .bool(try #require(value as? Bool)) : .number(oracleNumber(value))
+        }
+        player.driving.basic.set(patch)
+        player.driving.level = spinner[index]
+        let frame = try player.tick(dts[index])
+        // How far her brows show through her hair.
+        raised = max(raised, brows[index])
+        #expect(abs(frame.browsOverHair - brows[index]) < 1e-4, "frame \(index): her brows show \(frame.browsOverHair) for \(brows[index])")
+        // The thinking sticker, every frame: how far it shows, and where on the canvas.
+        if let theirs = stickers[index] as? [String: Any] {
+            let ours = try #require(frame.thinkingSticker, "frame \(index): no sticker for \(theirs)")
+            shown += 1
+            for (what, here, there, within) in [("amount", ours.amount, oracleNumber(theirs["amount"]), 1e-4), ("x", ours.x, oracleNumber(theirs["x"]), placeTolerance),
+                                                ("y", ours.y, oracleNumber(theirs["y"]), placeTolerance), ("size", ours.size, oracleNumber(theirs["size"]), 1e-4)] {
+                sticker.see(abs(here - there) / within, "frame \(index) \(what)")
+                #expect(abs(here - there) < within, "frame \(index): its \(what) \(here) for \(there)")
+            }
+        } else {
+            #expect(frame.thinkingSticker == nil, "frame \(index): a sticker of \(frame.thinkingSticker?.amount ?? 0) for none")
+        }
+        guard next_ < samples.count, samples[next_]["frame"] as? Int == index else { continue }
+        let sample = samples[next_]
+        next_ += 1
+        let drawn = Dictionary(verticesDrawn(frame, scene: player.scene).map { ($0["name"] as! String, $0) }, uniquingKeysWith: { a, _ in a })
+        let theirs = try #require(sample["layers"] as? [[String: Any]])
+        // Every layer shown here is one shown there.
+        let shownThere = Set(theirs.filter { oracleNumber($0["opacity"]) >= 0.004 }.compactMap { $0["name"] as? String })
+        for (name, ours) in drawn where oracleNumber(ours["opacity"]) >= 0.004 && !name.hasPrefix("eyewhite") {
+            #expect(shownThere.contains(name), "frame \(index): \(name) shown at \(oracleNumber(ours["opacity"])), hidden there")
+        }
+        for layer in theirs {
+            let name = try #require(layer["name"] as? String), opacity = oracleNumber(layer["opacity"])
+            // Not drawn there, so not placed anew: where it stands does not show; hidden here too.
+            guard opacity >= 0.004 || name.hasPrefix("eyewhite") else {
+                #expect(drawn[name].map { oracleNumber($0["opacity"]) < 0.004 } ?? true, "frame \(index): \(name) shown here, hidden there")
+                continue
+            }
+            let ours = try #require(drawn[name], "frame \(index): \(name) is drawn")
+            #expect(abs(oracleNumber(ours["opacity"]) - opacity) < 1e-3, "frame \(index) \(name): opacity \(oracleNumber(ours["opacity"])) for \(opacity)")
+            guard opacity > 0 else { continue }
+            let here = try #require(ours["drawn"] as? [Double]), there = try #require(layer["drawn"] as? [Any]).map(oracleNumber)
+            try #require(here.count == there.count, "frame \(index) \(name): vertex count")
+            for k in stride(from: 0, to: here.count, by: 2) {
+                let off = max(abs(here[k] - there[k]), abs(here[k + 1] - there[k + 1]))
+                if index < swapAt { before.see(off, "frame \(index) \(name) vertex \(k / 2)") } else { after.see(off, "frame \(index) \(name) vertex \(k / 2)") }
+                #expect(off < placeTolerance, "frame \(index) \(name) vertex \(k / 2): (\(here[k]), \(here[k + 1])) for (\(there[k]), \(there[k + 1]))")
+            }
+        }
+    }
+    #expect(next_ == samples.count, "every sample reached")
+    #expect(shown > 60 && raised > 0.3, "\(shown) frames with a sticker, her brows shown \(raised) at most")
+    print("swap: worst before \(before), after \(after); sticker \(sticker) of its bound")
+}
+
+/// Her driving is measured anew on the package she takes (`measurePackage`): a bust replaced by a standing figure is
+/// driven as one.
+@Test @MainActor func herDrivingTakesTheNextPackageAsItIs() throws {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../src/fixtures/test-figure/manifest.json").standardizedFileURL
+    let manifest = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var playback = try #require(manifest["anime25dPlayback"] as? [String: Any])
+    let bust = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: playback), atlasData: try testFigureAtlas())
+    var anchors = try #require(playback["anchors"] as? [String: Any])
+    anchors["groundY"] = (playback["pixelCanvas"] as? [String: Any])?["height"]
+    playback["anchors"] = anchors
+    let standing = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: playback), atlasData: try testFigureAtlas())
+    var player = try RigFigurePlayer(asset: bust, random: { 0.5 })
+    #expect(!player.driving.figure.standing && player.scene.standing == nil)
+    try player.replace(asset: standing)
+    #expect(player.driving.figure.standing)
+    #expect(player.scene.standing != nil)
+}
