@@ -97,8 +97,13 @@ impl Idle {
     /// Blinks now, taking in the next `step`'s frame, and on her own clock again after
     /// (basicDriving.ts `blinkNow`); `target` is the lids as asked, before any blink.
     pub fn blink_now(&mut self, t: f64, target: &Driver) {
-        self.active = 0.0;
         let draw = self.random() as f64;
+        self.blink_now_drawing(t, target, draw);
+    }
+
+    /// `blink_now`, its chance `draw` (0 to 1) given in place of her seed's.
+    pub fn blink_now_drawing(&mut self, t: f64, target: &Driver, draw: f64) {
+        self.active = 0.0;
         self.next_blink = t + blink_interval(draw, target);
     }
 
@@ -157,7 +162,7 @@ pub struct GazeBlink {
 
 /// How far a look goes (head angle units, eyes at half) before it takes a blink, and how often.
 const GAZE_TRAVEL: f64 = 0.32;
-const GAZE_CHANCE: f32 = 0.75;
+const GAZE_CHANCE: f64 = 0.75;
 const GAZE_MOVING: f64 = 0.6;
 const GAZE_ARRIVED: f64 = 0.25;
 const GAZE_REST: f64 = 0.9;
@@ -165,6 +170,11 @@ const GAZE_REST: f64 = 0.9;
 impl GazeBlink {
     /// Whether this look should start a blink now; `random` is drawn only once a long look is decided.
     pub fn step(&mut self, d: &Driver, dt: f64, blinking: bool, random: impl FnOnce() -> f32) -> bool {
+        self.step_drawing(d, dt, blinking, || random() as f64)
+    }
+
+    /// `step`, its chance drawn from `random` as a double (as the TypeScript driving draws it).
+    pub fn step_drawing(&mut self, d: &Driver, dt: f64, blinking: bool, random: impl FnOnce() -> f64) -> bool {
         let finite = |v: f32| if v.is_finite() { v as f64 } else { 0.0 };
         let at = [finite(d[Key::angleX]) + 0.5 * finite(d[Key::eyeX]), finite(d[Key::angleY]) + 0.5 * finite(d[Key::eyeY])];
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };

@@ -51,6 +51,17 @@ const HEAD_CONTACT_TURN_STARTS_AT: f64 = 0.052;
 const HEAD_CONTACT_TURN_LIMIT: f64 = 0.091;
 
 impl Profile {
+    /// Before a package is bound (`OPEN_MOTION_ENVELOPE`): every key free.
+    pub(crate) const OPEN: Profile =
+        Profile { arm_motion: true, pitch: Axis::FREE, torso: Axis::FREE, rigid_arm: Axis::FREE, head_turn: Axis::FREE, head_tilt: Axis::FREE };
+
+    /// Whether her arms move, and each axis's `(starts_at, limit)`: pitch, torso, rigid arm, head turn, head tilt.
+    #[cfg(test)]
+    pub(crate) fn axes(&self) -> (bool, [(f64, f64); 5]) {
+        let a = |x: Axis| (x.starts_at, x.limit);
+        (self.arm_motion, [a(self.pitch), a(self.torso), a(self.rigid_arm), a(self.head_turn), a(self.head_tilt)])
+    }
+
     /// Whether her outfit lets her arms move at all (`rigidArm.limit > 0`).
     pub(crate) fn moves_arms(&self) -> bool {
         self.rigid_arm.limit > 0.0

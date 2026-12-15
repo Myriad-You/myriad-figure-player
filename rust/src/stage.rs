@@ -456,6 +456,17 @@ impl Stage {
         self.hair.swing()
     }
 
+    /// The layers of her drawn arms that swing as modelled meshes (a bust's, unless her hands touch).
+    pub(crate) fn swung_arms(&self) -> Vec<usize> {
+        self.arms.as_ref().map_or_else(Vec::new, Arms::layers)
+    }
+
+    /// Her second closed-eye drawings' share, left and right, and her irises' rebound, as last stepped.
+    #[cfg(test)]
+    pub(crate) fn eyes(&self) -> ([f64; 2], [f32; 6]) {
+        (self.closed_eyes.mix, self.rebound.frame())
+    }
+
     /// Where her head's soft volume last hung from (her chin as carried for it).
     #[cfg(test)]
     pub(crate) fn chin(&self) -> Option<[f64; 2]> {
@@ -941,7 +952,7 @@ fn bend(playback: &Playback, d: &Driver) -> [f32; 4] {
 /// `RigBodyTurnKeyforms.headRidesBody`: with keyed turns of her head and body, a directed torso
 /// turn adds as much head turn as her body shows (all of it standing, half on a bust); a computed
 /// turn would slide her head and the top of her neck with it, shearing a choker against her collar.
-fn head_rides_body(playback: &Playback) -> f64 {
+pub(crate) fn head_rides_body(playback: &Playback) -> f64 {
     let standing = playback.anchors.ground_y.is_some();
     if playback.turn_keyforms.is_none() || playback.body_turn_keyforms.is_none() {
         return 0.0;

@@ -4,27 +4,32 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 
 ## 边界
 
-- **本 crate 负责**：读包（`Rig::read`，第 7、8、9 版播放包（第 9 版的件不读），见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度）、触摸命中（`Stage::region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
-- **暂缺**：TS 版的驱动接口 `Anime25DDriving`、基础驱动 `Anime25DBasicDriving` 和把两者装在一起的 `FigurePlayer` 在 Rust 版还没有对应物；现在由调用方逐帧给出驱动值（`StageFrame`）并自己按 50 ms 子步追帧。
+- **本 crate 负责**：读包（`Rig::read`，第 7、8、9 版播放包（第 9 版的件不读），见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度、闭眼两张图的交替、虹膜回弹）、驱动接口 `Driving` 与基础驱动 `BasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动）、把两者装在一起的 `FigurePlayer`（按 TS 的时钟追帧、头身惯性、抬手时身体的回应）、触摸命中（`Stage::region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
+- **与 TS 版的差别**：
+  - 没有网页版的换包过渡（`replaceLivePackage` 在新包就绪前继续画旧包）：换包就重新 `read`。
+  - 驱动值存成 f32（TS 是 f64），对照门槛见 `src/tests_driving.rs`。
+  - 不给每帧计时：`Driving::frame` 只在掉帧（一帧超过 50 ms）时调用，`cpu_ms` 为空。基础驱动两者都不读。
+  - 多出几样宿主用的：`set_blink`（宿主自己播的眨眼叠在她的眼皮上）、`answer_modelled_arms`（画三维手臂的宿主让身体也回应它们）；`set`/`set_switch` 也认第 1 版姿势的旧名（`idle` 同时开关 `torsoBreath` 与 `hairWind`，照 pose.ts 读旧姿势的做法）。
 - **不含**：决定她做什么的部分（心情、表演指令、说话口型、触摸反应、注视、待机生活、轻量模式、按需帧率），以及主机同步与包的内容 id 校验。这些在各 App 里。
 
 ## 用法
 
 ```rust
-use myriad_figure_player::{Driver, Mesh, Rig, Stage, StageFrame};
+use myriad_figure_player::FigurePlayer;
 
-let rig = Rig::read(&manifest_bytes, &atlas_png)?;
-let mesh = Mesh::build(&rig.playback)?;
-let mut stage = Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
-let driver = Driver::default(); // 由你的驱动逐帧写入
-// 只给驱动值时其余取中性值；表演、贴纸脸等字段按需在其上改写
-let pose = stage.step(&rig.playback, &mesh, &StageFrame::new(t, elapsed, &driver));
-renderer.draw(&device, &queue, &view, size, &pose, stage.positions());
+// 基础驱动的随机数（眨眼）由调用方给：同一串数，同一套眨眼
+let mut player = FigurePlayer::read(&manifest_bytes, &atlas_png, rand_0_to_1)?;
+player.set("headYaw", 0.4);          // docs/driver.json 的名字，夹到范围内；她缓动过去
+player.set_switch("idleSway", true); // 开关同理
+let pose = player.tick(dt);          // 每帧：距上一帧的秒数
+renderer.draw(&device, &queue, &view, size, &pose, player.positions());
 ```
+
+自己写驱动的宿主实现 `Driving`，用 `FigurePlayer::with_driving(rig, driving)`；或者直接用 `Stage`，逐子步给出 `StageFrame`（`StageFrame::new(t, elapsed, &driver)` 只给驱动值时其余取中性值）。
 
 打光（见 [docs/light.md](../docs/light.md)）：`renderer.set_light(&light_json, immediate)` 设定，随舞台每帧 `renderer.advance_light(elapsed)` 渐变；包的光照图集用 `light::atlas_of(&manifest, &atlas_png)` 生成后交给 `renderer.set_light_atlas`（宽度与图集不同或比图集高时不收，原有的光照图集也一并放掉；Swift 的 `setLightAtlas` 此时抛错）。关灯时什么都不分配、不绘制。
 
-`elapsed` 不超过 0.25 秒；帧间隔超过 50 ms 时由调用方按 50 ms 的子步追帧（App 里的 `Motion::frame` 就是这样做的）。各模块为了让 App 在舞台之上搭完整驱动而公开（`#[doc(hidden)]`），1.0 之前不作跨版本承诺；用上面重导出的名字。
+`FigurePlayer::tick` 照 TS 的时钟走：至少 1 ms，最多追 0.25 秒，等分成不超过 50 ms 的子步。直接用 `Stage` 时由调用方照此追帧。各模块为了让 App 在舞台之上搭完整驱动而公开（`#[doc(hidden)]`），1.0 之前不作跨版本承诺；用上面重导出的名字。
 
 ## 开发
 
@@ -35,6 +40,7 @@ cargo test --release
 
 - 代码是手排的，**不要跑 `cargo fmt`**。
 - GPU 测试在没有适配器的机器上打印 `no GPU here; skipped` 后通过；CI 装 Mesa 的软件 Vulkan（lavapipe）让它们真正跑。
+- `fixtures/driving-oracle.json` 由 `scripts/driving-oracle.ts` 在本仓库的 TS 基础驱动上逐子步录出（`pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json`），`src/tests_driving.rs` 拿它逐值对照。
 - `fixtures/figure-oracle.json` 由 `scripts/figure-oracle.ts` 在本仓库的 TS 运行时上算出，与 TS 版逐值一致；`fixtures/arm3d-oracle.json` 由 `scripts/arm3d-oracle.ts` 在本仓库的 TS 运行时上算出（跑法见脚本头部）。
 
 ## 许可

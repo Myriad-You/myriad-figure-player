@@ -142,6 +142,13 @@ pub fn respond(response: &mut PoseResponse, current: &mut Driver, target: &Drive
                 _ => None,
             };
             current[key] = match rate {
+                // Her mouth's own rates come to rest on what they follow within 1e-5 (mouthResponse.ts
+                // `stepExponential`); her faces' do not.
+                Some(_) if matches!(key, Key::mouthOpen | Key::mouthWide | Key::mouthRound | Key::mouthNarrow | Key::mouthForm | Key::mouthSeal)
+                    && (!cur.is_finite() || !tgt.is_finite() || (tgt - cur).abs() <= 1e-5) =>
+                {
+                    tgt
+                }
                 Some(rate) => cur + (tgt - cur) * (1.0 - (-rate * h).exp()),
                 None => cur + (tgt - cur) * (h * 14.0).min(1.0),
             };
