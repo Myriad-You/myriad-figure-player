@@ -3835,8 +3835,7 @@ fn a_layer_a_cloth_is_lifted_off_is_drawn_behind_her_face_without_it() {
     assert_eq!(at(7, 20), [0, 255, 0, 255]);
 }
 
-/// The atlas on the GPU is the package's own size when its rows do not halve evenly to its last level, as the reference
-/// player's is: what is laid below it at load (her painted mouth's block here) is drawn from pictures of its own, and
+/// The atlas on the GPU is the package's own size, as the reference player's is: what is laid below it at load (her painted mouth's block here) is drawn from pictures of its own, and
 /// the rest is read where it is, its levels made from that size.
 #[test]
 fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_picture() {
@@ -3864,7 +3863,6 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
     }
     ls[2]["fade"] = json!("mouthClose");
     (ls[3]["fade"], ls[3]["synthetic"]) = (json!("mouthOpen"), json!(true));
-    // 254 rows high: halving twice, they do not stay whole.
     for l in ls.iter_mut() {
         l["atlas"]["h"] = json!(l["h"].as_f64().unwrap() / 254.0);
     }
@@ -3878,17 +3876,9 @@ fn the_atlas_on_the_gpu_is_the_packages_own_size_and_her_painted_mouth_its_own_p
     let skirt_at = playback.layers.iter().position(|l| l.name == "skirt").unwrap();
     assert_eq!(crate::render::past_rows(playback, rig.atlas.height, 238), vec![skirt_at]);
     // Only the package's rows go on the GPU, unless a layer reaches below them: then all of them.
-    assert_eq!(crate::render::upload_rows(playback, 256, rig.atlas.height, 254), 254);
-    assert_eq!(crate::render::upload_rows(playback, 256, rig.atlas.height, 238), rig.atlas.height);
-    // A package 256 rows high keeps its levels on the same texels with rows laid below it (a multiple of 4 high, as
-    // they always are): the atlas goes on the GPU whole. Not one of 254 or 255 rows, nor below 258 of them.
-    assert_eq!(crate::render::gpu_rows(256, 292, 256), 292);
-    assert_eq!(crate::render::gpu_rows(256, 292, 254), 254);
-    assert_eq!(crate::render::gpu_rows(256, 292, 255), 255);
-    assert_eq!(crate::render::gpu_rows(256, 258, 256), 256);
-    assert_eq!(crate::render::gpu_rows(256, 256, 256), 256);
-    // To as many levels as the texture is made with: rows laid below one too few to have all three halve to its own.
-    assert_eq!(crate::render::gpu_rows(1, 4, 2), 2);
+    assert_eq!(crate::render::upload_rows(playback, rig.atlas.height, 254), 254);
+    assert_eq!(crate::render::upload_rows(playback, rig.atlas.height, 238), rig.atlas.height);
+    assert_eq!(playback.atlas_rows, Some((rig.atlas.height as usize, 254)), "as her mesh has them");
 
     let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, &rig, &Mesh::build(playback).unwrap()).unwrap();
     assert_eq!(renderer.atlas_size(), (256, 254, crate::package::level_count(256, 254)), "the package's own size, its levels made from it");
@@ -4421,6 +4411,46 @@ fn a_layers_place_and_region_are_read_in_doubles_as_the_web_reads_them() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
     let rig = Rig::read(&std::fs::read(format!("{dir}manifest.json")).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
     assert_eq!(rig.playback.atlas_read_height, Some(512));
+}
+
+/// Her mesh's places in the atlas are worked out in doubles from the package's region and kept once as singles, as the
+/// web's `Float32Array` and the Mac's are, in shares of the atlas's rows on the GPU, the package's alone: rows laid
+/// below it (`split`, `mouth::reserve`) move none of them. (Read with a LOD bias, an atlas read a last bit of a single
+/// off is read from other texels, on Apple's GPUs at least.)
+#[test]
+fn her_meshs_places_in_the_atlas_are_the_packages_worked_out_in_doubles_and_kept_once_in_singles() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let rig = Rig::read(&std::fs::read(format!("{dir}manifest.json")).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    let p = &rig.playback;
+    let (height, read) = (rig.atlas.height as usize, p.atlas_read_height.unwrap());
+    assert!(height > read, "rows laid below her atlas: {height} {read}");
+    assert_eq!(p.atlas_rows, Some((height, read)), "the package's rows alone on the GPU");
+    let mesh = crate::mesh::Mesh::build(p).unwrap();
+    let (mut seen, mut apart) = (0, 0);
+    for (i, l) in p.layers.iter().enumerate() {
+        // Each layer still where the package has it: there to the bit; then on its even cells (not her face's profile
+        // or a collar's contact), each place.
+        if l.atlas_rows(height, Some(read)) != read {
+            continue;
+        }
+        let e = l.exact_atlas;
+        assert_eq!(p.uv_rect(i).map(f64::to_bits), e.map(f64::to_bits), "{}", l.name);
+        let (Some(range), [cols, rows]) = (mesh.ranges[i].clone(), mesh.grids[i]) else { continue };
+        if cols == 0 || l.role == "face" || p.collar_contacts.iter().any(|(c, _)| *c == i) {
+            continue;
+        }
+        for (k, vertex) in mesh.vertices[range].iter().enumerate() {
+            let (col, row) = (k % (cols + 1), k / (cols + 1));
+            let [u, v] = [col as f64 / cols as f64, row as f64 / rows as f64].map(|s| s as f32 as f64);
+            let want = [(e[0] + u * e[2]) as f32, (e[1] + v * e[3]) as f32];
+            assert_eq!(vertex.uv.map(f32::to_bits), want.map(f32::to_bits), "{} vertex {k}", l.name);
+            // (Worked out in singles, some would not be.)
+            let [x, y, w, h] = e.map(|v| v as f32);
+            apart += ([x + u as f32 * w, y + v as f32 * h] != want) as usize;
+            seen += 1;
+        }
+    }
+    assert!(seen > 1000 && apart > 0, "{seen} places, {apart} apart in singles");
 }
 
 /// `layer` of `playback` meshed along its drawing: `vertices` of them (four at least, the first at its corners), in two

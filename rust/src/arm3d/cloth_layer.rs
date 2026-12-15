@@ -32,7 +32,8 @@ pub(crate) struct ClothArm {
 /// atlas holds them (premultiplied, `aw` × `ah`), and its mesh at rest (positions, triangles).
 pub(crate) struct Host<'a> {
     pub(crate) rect: [f64; 4],
-    /// Where in the atlas, in shares of it (for drawing from it) and in its pixels (for reading it).
+    /// Where in the atlas, in shares of its rows on the GPU (for drawing from it, `Layer::uv_rect`) and in its pixels
+    /// (for reading it).
     pub(crate) atlas_rect: [f64; 4],
     pub(crate) atlas_pixels: [f64; 4],
     pub(crate) atlas: &'a [u8],

@@ -58,6 +58,8 @@ pub fn region_at(
     let at = |vertex: usize| if lifted { drawn_at(positions[vertex], bend, lift) } else { positions[vertex] };
     let plane = atlas.levels.first()?;
     let (aw, ah) = (atlas.width as usize, atlas.height as usize);
+    // Her mesh's places are shares of the atlas's rows on the GPU (`Playback::uv_rect`); here are all of them.
+    let rows = playback.atlas_rows.map_or(1.0, |(height, rows)| rows as f64 / height as f64);
     if aw == 0 || ah == 0 || plane.len() < aw * ah * 4 {
         return None;
     }
@@ -80,7 +82,7 @@ pub fn region_at(
             let w = barycentric(p, at(tri[0]), at(tri[1]), at(tri[2]))?;
             let uv = |k: usize| mesh.vertices[tri[k]].uv.map(f64::from);
             let u = uv(0)[0] * w[0] + uv(1)[0] * w[1] + uv(2)[0] * w[2];
-            let v = uv(0)[1] * w[0] + uv(1)[1] * w[1] + uv(2)[1] * w[2];
+            let v = (uv(0)[1] * w[0] + uv(1)[1] * w[1] + uv(2)[1] * w[2]) * rows;
             (u.is_finite() && v.is_finite()).then_some((u, v))
         })
     };
