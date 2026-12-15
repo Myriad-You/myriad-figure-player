@@ -831,6 +831,31 @@ fn layers_are_composed_as_chromium_composes_them_to_the_bit() {
     assert!(wrong_jobs.is_empty(), "{wrong_jobs:#?}");
 }
 
+#[test]
+fn outlines_are_softened_as_chromium_blurs_a_filled_path_to_the_bit() {
+    // `coverage` under `filter = blur()` as Chromium itself fills and blurs (rust/scripts/coverage-oracle.ts): outlines
+    // on whole pixels (so filled alike), inside the grid and past its edges, a hole, scaled, odd and even boxes, a blur
+    // too small to run, and none.
+    use super::prepare::coverage;
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/coverage-oracle.json")).unwrap();
+    let cases = oracle["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 8);
+    let n = |v: &Value| v.as_f64().unwrap();
+    let mut wrong = Vec::new();
+    for (i, case) in cases.iter().enumerate() {
+        let (w, h) = (case["w"].as_u64().unwrap() as usize, case["h"].as_u64().unwrap() as usize);
+        let rings: Vec<Vec<[f64; 2]>> = case["rings"].as_array().unwrap().iter().map(|r| r.as_array().unwrap().iter().map(|p| [n(&p[0]), n(&p[1])]).collect()).collect();
+        let got = coverage(&rings, w, h, n(&case["scale"]), n(&case["blur"]));
+        let want: Vec<u8> = case["alpha"].as_array().unwrap().iter().map(|a| a.as_u64().unwrap() as u8).collect();
+        let got: Vec<u8> = got.iter().map(|a| (a * 255.0).round() as u8).collect();
+        let differ = got.iter().zip(&want).filter(|(a, b)| a != b).count();
+        if differ > 0 {
+            wrong.push(format!("case {i}: {differ} pixels differ, by up to {}", got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap()));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// `fixtures/bake-figure/`: the test figure with modelled arms on both sides, drawn on rows laid below her atlas (so
 /// the hands' regions end at its bottom edge), and a gem hanging from a choker cut out at load (`split`), which lays
 /// rows below the atlas again; built on `src/fixtures/test-figure` (an edit there changes it). Written, with

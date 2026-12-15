@@ -3,8 +3,8 @@
 //!
 //! The web draws some of these with a Canvas 2D context (layers blitted from the atlas, outlines
 //! filled even-odd, CSS `blur()`). Layers are blitted and blurred as Chromium does, to the bit
-//! (`canvas`); outlines are filled at 4 × 4 samples a pixel, and blurred with a Gaussian whose
-//! deviation is the CSS radius, which differ from Skia's by a few levels of 255.
+//! (`canvas`); outlines are filled at 4 × 4 samples a pixel, which differs from Skia's
+//! anti-aliasing by some levels of 255 along their edges, and blurred as Skia blurs.
 
 use super::canvas;
 use super::math::smoothstep;
@@ -63,47 +63,6 @@ fn js_round(v: f64) -> f64 {
     (v + 0.5).floor()
 }
 
-/// A Gaussian blur of `deviation` pixels over premultiplied RGBA `w` × `h` floats, edges
-/// transparent (CSS `blur()`).
-fn blur(px: &mut [f64], w: usize, h: usize, deviation: f64) {
-    if deviation <= 0.0 {
-        return;
-    }
-    let radius = (deviation * 3.0).ceil() as i64;
-    let kernel: Vec<f64> = (-radius..=radius).map(|k| (-((k * k) as f64) / (2.0 * deviation * deviation)).exp()).collect();
-    let total: f64 = kernel.iter().sum();
-    let kernel: Vec<f64> = kernel.iter().map(|k| k / total).collect();
-    let mut tmp = vec![0.0; px.len()];
-    for y in 0..h {
-        for x in 0..w {
-            for c in 0..4 {
-                let mut s = 0.0;
-                for (k, wt) in kernel.iter().enumerate() {
-                    let xx = x as i64 + k as i64 - radius;
-                    if xx >= 0 && (xx as usize) < w {
-                        s += px[(y * w + xx as usize) * 4 + c] * wt;
-                    }
-                }
-                tmp[(y * w + x) * 4 + c] = s;
-            }
-        }
-    }
-    for y in 0..h {
-        for x in 0..w {
-            for c in 0..4 {
-                let mut s = 0.0;
-                for (k, wt) in kernel.iter().enumerate() {
-                    let yy = y as i64 + k as i64 - radius;
-                    if yy >= 0 && (yy as usize) < h {
-                        s += tmp[(yy as usize * w + x) * 4 + c] * wt;
-                    }
-                }
-                px[(y * w + x) * 4 + c] = s;
-            }
-        }
-    }
-}
-
 /// The atlas's level 0 as premultiplied RGBA, `width` × `height` (as `Atlas` keeps it).
 #[derive(Clone, Copy)]
 pub(crate) struct AtlasPixels<'a> {
@@ -154,15 +113,35 @@ pub(crate) fn compose(atlas: &AtlasPixels, layers: &[Source], rect: Rect, size: 
 }
 
 /// `coverage`: rings filled even-odd on a `w` × `h` grid, `scale` grid pixels to a ring unit,
-/// softened by `blur_by` pixels; each pixel's share covered.
+/// softened by `blur_by` pixels; each pixel's share covered. Under `filter = blur()` the canvas
+/// fills the outline alone into a layer reaching past the grid, blurs it as Skia blurs
+/// (`canvas::blur`, the boxes `compose`'s layers are blurred with), and lays it on the clear grid:
+/// what lies just past the grid's edge bleeds in.
 pub(crate) fn coverage(rings: &[Vec<[f64; 2]>], w: usize, h: usize, scale: f64, blur_by: f64) -> Vec<f64> {
+    // (As in `compose`: no blur the web cannot set, nor one far past any an arm asks for.)
+    let blurred = blur_by > 0.0 && blur_by.is_finite() && blur_by <= MOST_BLUR;
+    let reach = if blurred { (3.0 * blur_by as f32).ceil() as usize + 1 } else { 0 };
+    let (bw, bh) = (w + 2 * reach, h + 2 * reach);
+    let filled = fill(rings, bw, bh, scale, reach as f64);
+    if !blurred {
+        return filled.iter().map(|&a| clamp_u8(a * 255.0) as f64 / 255.0).collect();
+    }
+    // (Through the layer's bytes, and the canvas's as `getImageData` reads them.)
+    let mut layer: Vec<u8> = filled.iter().flat_map(|&a| [0, 0, 0, clamp_u8(a * 255.0)]).collect();
+    canvas::blur(&mut layer, bw, bh, blur_by);
+    (0..w * h).map(|i| layer[((i / w + reach) * bw + i % w + reach) * 4 + 3] as f64 / 255.0).collect()
+}
+
+/// Rings filled even-odd at 4 × 4 samples a pixel on a `w` × `h` grid, `scale` grid pixels to a
+/// ring unit, moved `by` grid pixels right and down; each pixel's share covered.
+fn fill(rings: &[Vec<[f64; 2]>], w: usize, h: usize, scale: f64, by: f64) -> Vec<f64> {
     const SAMPLES: usize = 4;
     let mut out = vec![0.0f64; w * h];
     let edges: Vec<([f64; 2], [f64; 2])> = rings
         .iter()
         .filter(|r| r.len() >= 2)
         .flat_map(|ring| (0..ring.len()).map(move |i| (ring[i], ring[(i + 1) % ring.len()])))
-        .map(|(a, b)| ([a[0] * scale, a[1] * scale], [b[0] * scale, b[1] * scale]))
+        .map(|(a, b)| ([a[0] * scale + by, a[1] * scale + by], [b[0] * scale + by, b[1] * scale + by]))
         .collect();
     if edges.is_empty() {
         return out;
@@ -189,18 +168,6 @@ pub(crate) fn coverage(rings: &[Vec<[f64; 2]>], w: usize, h: usize, scale: f64, 
                     }
                 }
             }
-        }
-    }
-    if blur_by > 0.0 {
-        let mut rgba: Vec<f64> = out.iter().flat_map(|a| [0.0, 0.0, 0.0, a * 255.0]).collect();
-        blur(&mut rgba, w, h, blur_by);
-        // (Through the canvas's bytes, as `getImageData` rounds them.)
-        for (o, p) in out.iter_mut().zip(rgba.chunks(4)) {
-            *o = clamp_u8(p[3]) as f64 / 255.0;
-        }
-    } else {
-        for o in out.iter_mut() {
-            *o = clamp_u8(*o * 255.0) as f64 / 255.0;
         }
     }
     out
