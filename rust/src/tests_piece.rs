@@ -11,6 +11,7 @@ use crate::piece_swing::{PieceKind, PiecePhysics, for_layer, kind_of, material_o
 const PLACE: f32 = 1e-3;
 
 const TEST_FIGURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/test-figure/");
+const BAKE_FIGURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
 
 fn oracle() -> Value {
     serde_json::from_str(include_str!("../fixtures/piece-oracle.json")).unwrap()
@@ -150,11 +151,13 @@ fn package(figure: &Value, swinging: bool) -> FigureCore {
 
 /// `package`'s, its playback then changed by `change`.
 fn package_changed(figure: &Value, swinging: bool, change: impl Fn(&mut Value)) -> FigureCore {
-    let mut m = crate::tests::as_eight(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap());
-    let p = &mut m["anime25dPlayback"];
     let given = &figure["playback"];
+    let dir = if given.get("from") == Some(&json!("bake-figure")) { BAKE_FIGURE } else { TEST_FIGURE };
+    let mut m = crate::tests::as_eight(&std::fs::read(format!("{dir}manifest.json")).unwrap());
+    let p = &mut m["anime25dPlayback"];
     p["version"] = json!(9);
     let top = p["layers"].as_array_mut().unwrap().iter_mut().find(|l| l["role"] == "topwear").unwrap();
+    let top_name = top["name"].clone();
     top["role"] = given["role"].clone();
     top["piece"] = given["piece"].clone();
     if let Some(fade) = given.get("fade") {
@@ -170,8 +173,20 @@ fn package_changed(figure: &Value, swinging: bool, change: impl Fn(&mut Value)) 
     if let Some(torso) = given.get("torsoShell") {
         p["shellProfile"]["torso"]["enabled"] = torso.clone();
     }
+    // Layers left out of her, by name.
+    if let Some(gone) = given.get("drop").and_then(Value::as_array) {
+        p["layers"].as_array_mut().unwrap().retain(|l| !gone.contains(&l["name"]));
+    }
+    // A brooch on her top, drawn with her nose's pixels.
+    if let Some(brooch) = given.get("brooch") {
+        let layers = p["layers"].as_array_mut().unwrap();
+        let mut brooch = brooch.clone();
+        brooch["atlas"] = layers.iter().find(|l| l["name"] == "nose").unwrap()["atlas"].clone();
+        let at = layers.iter().position(|l| l["name"] == top_name).unwrap() + 1;
+        layers.insert(at, brooch);
+    }
     change(p);
-    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let atlas = std::fs::read(format!("{dir}atlas.png")).unwrap();
     FigureCore::read(&serde_json::to_vec(&m).unwrap(), &atlas).unwrap()
 }
 
@@ -340,9 +355,13 @@ fn drive(mut core: FigureCore, figure: &Value) -> f32 {
             let range = core.layout().layers.iter().find(|l| l.name == layer).unwrap().vertices.clone().unwrap();
             let theirs = points(&seen["drawn"]);
             assert_eq!(theirs.len(), range.len(), "frame {index} {layer}: vertex count");
+            // (A gesture arm pinned on a swinging top turns with the triangle it is pinned on, its far end off by ten
+            // times the swing's roundings there: on the bake figure 1.1e-3 px, 1.2e-4 px pinned on a top that does not
+            // swing. Held to twice the place.)
+            let slack = if core.rig().playback.layers.iter().any(|l| l.name == layer && l.role == "arm-variant") { 2.0 } else { 1.0 };
             for (at, theirs) in range.zip(&theirs) {
                 let [x, y] = frame.positions[at];
-                worst = worst.max((x - theirs[0]).abs().max((y - theirs[1]).abs()));
+                worst = worst.max((x - theirs[0]).abs().max((y - theirs[1]).abs()) / slack);
             }
         }
     }
@@ -355,10 +374,12 @@ fn a_figures_piece_swings_as_the_typescript_player_swings_it() {
     // The test figure turning her torso one way and back, leaning, rising and turning her head: her top a collar (by
     // its label), a skirt meshed along its drawing, and a bow on her as she stands on her bones, each swinging from
     // where her body carries it, and her neck as it is; the skirt with her torso's shell off, which the reference player
-    // carries whole and does not swing; the collar fading in at frame 40, not swung nor stepped until it shows.
+    // carries whole and does not swing; the collar fading in at frame 40, not swung nor stepped until it shows, unless
+    // what rides it shows (a brooch, the bake figure's necklace, a gesture arm raised) or a modelled arm follows it,
+    // when it swings hidden too; not for gesture arms riding it put down.
     let oracle = oracle();
     let figures = oracle["figures"].as_array().unwrap();
-    assert_eq!(figures.len(), 5);
+    assert_eq!(figures.len(), 10);
     for figure in figures {
         let name = figure["name"].as_str().unwrap();
         let worst = drive(package(figure, true), figure);
@@ -371,6 +392,30 @@ fn a_figures_piece_swings_as_the_typescript_player_swings_it() {
             assert!(still > 1.0, "{name}: {still} px off without its swing");
         }
         eprintln!("{name}: worst place {worst} px; {still} px without its swing");
+    }
+}
+
+#[test]
+fn what_rides_a_layer_and_what_a_modelled_arm_follows_are_the_typescript_players() {
+    // What a piece's swing is gated on besides its own showing (`deformLayers`): what rides its layer
+    // (`attachmentDependents`) and whether a modelled arm follows it (`followedByArms`), on every layer of every figure,
+    // as the reference player bound them.
+    let oracle = oracle();
+    for figure in oracle["figures"].as_array().unwrap() {
+        let name = figure["name"].as_str().unwrap();
+        let mut core = package(figure, true);
+        core.step(figure["dt"].as_f64().unwrap());
+        let (playback, stage) = (&core.rig().playback, core.stage());
+        let theirs = figure["riders"].as_array().unwrap();
+        for (index, layer) in playback.layers.iter().enumerate() {
+            let given = theirs.iter().find(|r| r["name"] == layer.name.as_str());
+            let mut want: Vec<&str> = given.map_or(vec![], |r| r["riders"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect());
+            let mut got: Vec<&str> = stage.riders(playback, index).into_iter().map(|i| playback.layers[i].name.as_str()).collect();
+            want.sort_unstable();
+            got.sort_unstable();
+            assert_eq!(got, want, "{name}: what rides {}", layer.name);
+            assert_eq!(stage.modelled.follows_layer(index), given.is_some_and(|r| r["followed"] == true), "{name}: {} followed", layer.name);
+        }
     }
 }
 

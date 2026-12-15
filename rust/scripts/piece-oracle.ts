@@ -213,23 +213,39 @@ interface Figure {
   torsoOff?: boolean
   /** Her top fading as this does, and from which frame (none before, all after) it is driven. */
   fade?: { by: string, from: number }
+  /** The figure (the test figure unless said). */
+  from?: 'test-figure' | 'bake-figure'
+  /** A brooch pinned on her top (`neckwear` mounted on her torso, drawn with her nose's pixels), always shown. */
+  brooch?: boolean
+  /** Layers left out of it, by name. */
+  drop?: string[]
+  /** Her right arm waved from frame 2 on (`handWaveR`). */
+  wave?: boolean
 }
+/** A brooch on her top: her nose's pixels below her collarbone, held rigid on her torso (`mount`). */
+const BROOCH = { name: 'brooch', role: 'neckwear', z: 1, depth: 0.92, group: 'body', phys: null, fade: null, side: null, x: 144, y: 300, w: 12, h: 10, strands: [], mount: 'torso' }
+const DIRS = { 'test-figure': new URL('../../src/fixtures/test-figure/', import.meta.url), 'bake-figure': new URL('../fixtures/bake-figure/', import.meta.url) }
 const FIGURES: Figure[] = [
   { name: 'test-figure-collar', about: 'her top a piece `topwear:trim` its label calls a sailor collar (by its shape alone, a fluttering part this wide would be a bow), of satin, sewn on at its top', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [28, 258, 272, 360], anchor: [150, 262], stiffness: 0.3, weight: 0.3 } },
   { name: 'test-figure-skirt', about: 'her top a skirt (`bottomwear`, meshed along its drawing), a piece `bottomwear:pleated-skirt` with a swaying cotton part hung from its waist', role: 'bottomwear', piece: 'bottomwear:pleated-skirt', label: 'Pleated skirt', part: { name: 'skirt', motion: 'sway', material: 'cotton', box: [28, 258, 272, 360], anchor: [150, 258], stiffness: 0.4, weight: 0.5 } },
   { name: 'test-figure-bow-standing', about: 'her top a piece `topwear:sailor-bow` with a fluttering satin part tied at its top, she standing on the canvas\'s bottom (`anchors.groundY`), so that her bones carry it', role: 'topwear', piece: 'topwear:sailor-bow', label: 'Sailor bow', part: { name: 'bow', motion: 'flutter', material: 'satin', box: [28, 258, 272, 360], anchor: [150, 262], stiffness: 0.3, weight: 0.3 }, standing: true },
   { name: 'test-figure-skirt-carried', about: 'the skirt, her torso\'s shell off: on her bust and of no fade, sway or turn key, it is not deformed vertex by vertex but carried whole by its transform (`localDynamic` false), and its piece does not swing', role: 'bottomwear', piece: 'bottomwear:pleated-skirt', label: 'Pleated skirt', part: { name: 'skirt', motion: 'sway', material: 'cotton', box: [28, 258, 272, 360], anchor: [150, 258], stiffness: 0.4, weight: 0.5 }, torsoOff: true },
   { name: 'test-figure-collar-fading', about: 'the collar, her top fading as her blush does, unblushed until frame 40 and blushed from it: hidden its piece is neither swung nor stepped (`deformLayers` works out only what shows), and swings from frame 40 as one that came in then', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [28, 258, 272, 360], anchor: [150, 262], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 } },
+  { name: 'test-figure-collar-fading-brooch', about: 'the fading collar with a brooch pinned on her top, always shown: what rides a layer is worked out, so is the layer it rides (`deformLayers`: `attachmentDependents`), and the collar swings hidden as well', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [28, 258, 272, 360], anchor: [150, 262], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 }, brooch: true },
+  { name: 'bake-figure-collar-fading', about: 'rust/fixtures/bake-figure, her top a fading collar piece as above: her necklace rides it, always shown, and her modelled arms follow it: it is worked out hidden, and swings', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [200, 500, 700, 760], anchor: [450, 505], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 }, from: 'bake-figure' },
+  { name: 'bake-figure-collar-fading-arms-down', about: 'the bake figure\'s fading collar without her necklace or hands: what rides her top now are her gesture arms, hidden while down, so it is not worked out hidden, nor swings', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [200, 500, 700, 760], anchor: [450, 505], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 }, from: 'bake-figure', drop: ['neckwear', 'handwear-L', 'handwear-R'] },
+  { name: 'bake-figure-collar-fading-bare-neck', about: 'the bake figure\'s fading collar without her necklace: what rides it now are her gesture arms, hidden while down, but her modelled arms follow it, so it is worked out hidden, and swings', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [200, 500, 700, 760], anchor: [450, 505], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 }, from: 'bake-figure', drop: ['neckwear'] },
+  { name: 'bake-figure-collar-fading-waving', about: 'the same, her right arm waving from frame 2: its gesture arm rides her top shown (no modelled arm: her hands are left out), so her top is worked out hidden, and swings', role: 'topwear', piece: 'topwear:trim', label: 'Sailor collar', part: { name: 'x', motion: 'flutter', material: 'satin', box: [200, 500, 700, 760], anchor: [450, 505], stiffness: 0.3, weight: 0.3 }, fade: { by: 'accentBlush', from: 40 }, from: 'bake-figure', drop: ['neckwear', 'handwear-L', 'handwear-R'], wave: true },
 ]
 
 async function figures(): Promise<unknown[]> {
-  const dir = new URL('../../src/fixtures/test-figure/', import.meta.url)
-  const atlas = readFileSync(new URL('atlas.png', dir))
   const script = (await build({ entryPoints: [new URL('garment-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'GarmentOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
   const out: unknown[] = []
   try {
-    for (const { name, about, role, piece, label, part: given, standing, torsoOff, fade } of FIGURES) {
+    for (const { name, about, role, piece, label, part: given, standing, torsoOff, fade, from, brooch, drop, wave } of FIGURES) {
+      const dir = DIRS[from ?? 'test-figure']
+      const atlas = readFileSync(new URL('atlas.png', dir))
       const manifest = asEight(JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8')))
       const playback = manifest.anime25dPlayback as Json & { layers: Json[] }
       playback.version = 9
@@ -237,11 +253,16 @@ async function figures(): Promise<unknown[]> {
       top.role = role
       top.piece = piece
       playback.pieces = { version: 1, pieces: [{ id: piece, label, kind: 'garment', source: 'ai-vision' }] }
+      if (drop) playback.layers = playback.layers.filter(l => !drop.includes(l.name as string))
       playback.partProfile = { version: 1, source: 'ai-vision', parts: [part({ ...given, layer: top.name as string })] }
       const anchors = playback.anchors as Json
       if (standing) anchors.groundY = (playback.pixelCanvas as { height: number }).height
       if (torsoOff) ((playback.shellProfile as Json).torso as Json).enabled = false
       if (fade) top.fade = fade.by
+      if (brooch) {
+        const nose = playback.layers.find(l => l.name === 'nose')!
+        playback.layers.splice(playback.layers.indexOf(top) + 1, 0, { ...BROOCH, atlas: nose.atlas })
+      }
       const page = await browser.newPage()
       page.on('pageerror', error => console.error(`page: ${error.message}`))
       page.on('console', message => message.type() === 'error' && console.error(`page: ${message.text()}`))
@@ -253,13 +274,13 @@ async function figures(): Promise<unknown[]> {
       })
       await page.goto('http://figure.test/')
       await page.addScriptTag({ content: script })
-      const frames = Array.from({ length: FRAMES }, (_, i) => ({ ...driverAt((i + 1) * DT), ...(fade && { [fade.by]: i >= fade.from ? 1 : 0 }) }))
+      const frames = Array.from({ length: FRAMES }, (_, i) => ({ ...driverAt((i + 1) * DT), ...(fade && { [fade.by]: i >= fade.from ? 1 : 0 }), ...(wave && { handWaveR: i >= 2 ? 1 : 0 }) }))
       const sampled = Array.from({ length: FRAMES / 10 }, (_, i) => i * 10 + 9)
       // Breathing, its lift and the breeze on; nothing the player would play by itself (blinks, sway, talking).
       const switches = { breathing: true, torsoBreath: true, hairWind: true, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
       const request = JSON.stringify({ manifest, frames, sampled, dt: DT, switches })
-      const { samples } = await page.evaluate(`GarmentOracle.run(${request})`) as { samples: unknown[] }
-      out.push({ name, about, playback: { role, piece, pieces: playback.pieces, partProfile: playback.partProfile, ...(standing && { groundY: anchors.groundY }), ...(torsoOff && { torsoShell: false }), ...(fade && { fade: fade.by }) }, dt: DT, switches, frames, samples })
+      const { samples, riders } = await page.evaluate(`GarmentOracle.run(${request})`) as { samples: unknown[], riders: unknown[] }
+      out.push({ name, about, playback: { role, piece, pieces: playback.pieces, partProfile: playback.partProfile, ...(standing && { groundY: anchors.groundY }), ...(torsoOff && { torsoShell: false }), ...(fade && { fade: fade.by }), ...(from && { from }), ...(brooch && { brooch: BROOCH }), ...(drop && { drop }) }, riders, dt: DT, switches, frames, samples })
       await page.close()
     }
   }
@@ -271,7 +292,7 @@ async function figures(): Promise<unknown[]> {
 
 async function main(): Promise<void> {
   process.stdout.write(`${JSON.stringify({
-    about: 'rust/scripts/piece-oracle.ts: a garment\'s pieces swinging each as what it is (piecePhysics.ts): how a part is told a kind and a material, pieces stepped frame by frame on small meshes (`runs`), and the TypeScript player (FigurePlayer) on the test figure as a package of version 9 whose top is such a piece (`figures`: `playback` says what of it was changed; the rest as rust/src/tests.rs `as_eight` makes version 8, then `version` 9).',
+    about: 'rust/scripts/piece-oracle.ts: a garment\'s pieces swinging each as what it is (piecePhysics.ts): how a part is told a kind and a material, pieces stepped frame by frame on small meshes (`runs`), and the TypeScript player (FigurePlayer) on the test figure (or rust/fixtures/bake-figure) as a package of version 9 whose top is such a piece (`figures`: `playback` says what of it was changed, the rest as rust/src/tests.rs `as_eight` makes version 8, then `version` 9; `riders`, each layer something rides or a modelled arm follows, as bound).',
     kinds: kinds(),
     materials: materials(),
     softLimit: softLimits(),

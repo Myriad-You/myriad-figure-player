@@ -1,11 +1,13 @@
 // The page's side of rust/scripts/garment-oracle.ts, bundled into the page as `GarmentOracle`: the player itself
 // (`FigurePlayer`) on a package, and what it bound and drew of it: each garment's mesh as bound (its vertices at rest,
 // to the bit, and its triangles), and at each sampled frame the opacity of every layer of her body (not of her head,
-// which no garment moves) and its vertices where the GPU puts them, as rust/scripts/frame-oracle.page.ts gives them.
+// which no garment moves) and its vertices where the GPU puts them, as rust/scripts/frame-oracle.page.ts gives them;
+// and what rides each layer or follows it.
 
 import type { Anime25DDriver } from '../../src/anime25drig/driver'
 import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
 import { IDENTITY_DRIVER } from '../../src/anime25drig/driver'
+import type { Anime25DGpuLayer } from '../../src/anime25drig/layerGpuBinding'
 import { GARMENT_MESH_ROLES } from '../../src/anime25drig/layerGrid'
 import { FigurePlayer } from '../../src/player'
 
@@ -19,7 +21,7 @@ interface Request {
   switches: Partial<Anime25DDriver>
 }
 
-export async function run({ manifest, frames, sampled, dt, switches }: Request): Promise<{ garments: unknown[], samples: unknown[] }> {
+export async function run({ manifest, frames, sampled, dt, switches }: Request): Promise<{ garments: unknown[], samples: unknown[], riders: unknown[] }> {
   const canvas = document.createElement('canvas')
   const playback = manifest.anime25dPlayback
   // With no blinks, sway or pointer, nothing in it is random; seeded all the same.
@@ -51,6 +53,11 @@ export async function run({ manifest, frames, sampled, dt, switches }: Request):
       }),
     })
   }
+  // Each layer something rides (`attachmentDependents`, by name) or a modelled arm follows (`followedByArms`), as bound.
+  const bound = (player as unknown as { stage: { layers: Anime25DGpuLayer[] } }).stage.layers
+  const riders = bound
+    .filter(layer => (layer.attachmentDependents?.length ?? 0) > 0 || (layer.followedByArms ?? 0) > 0)
+    .map(layer => ({ name: layer.source.name, riders: (layer.attachmentDependents ?? []).map(rider => rider.source.name), followed: (layer.followedByArms ?? 0) > 0 }))
   player.dispose()
-  return { garments, samples }
+  return { garments, samples, riders }
 }

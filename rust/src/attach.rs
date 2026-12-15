@@ -558,6 +558,14 @@ impl Attachment {
         self.layer
     }
 
+    /// What it is held on: its host, or a bridge's two.
+    pub(crate) fn hosts(&self) -> [Option<usize>; 2] {
+        match &self.carry {
+            Carry::Rigid { host, .. } => [Some(*host), None],
+            Carry::Bridge { upper, lower, .. } => [Some(upper.0), Some(lower.0)],
+        }
+    }
+
     /// Its anchors on none of their hosts' triangles, to be placed each frame before it is carried.
     pub(crate) fn lones(&mut self) -> impl Iterator<Item = &mut Lone> {
         let ats: [Option<&mut At>; 2] = match &mut self.carry {

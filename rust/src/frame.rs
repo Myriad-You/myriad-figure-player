@@ -667,6 +667,12 @@ impl FigureCore {
         self.player.answer_modelled_arms(on);
     }
 
+    /// Her stage.
+    #[cfg(test)]
+    pub(crate) fn stage(&self) -> &crate::stage::Stage {
+        self.player.stage()
+    }
+
     /// Her rig, as read.
     pub fn rig(&self) -> &Rig {
         self.player.rig()

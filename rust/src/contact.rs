@@ -174,6 +174,11 @@ fn barycentric(rest: &[[f32; 2]], vertices: [usize; 3], [x, y]: Point) -> Option
 }
 
 impl Contact {
+    /// The arm lying on her top.
+    pub(crate) fn layer(&self) -> usize {
+        self.arm
+    }
+
     /// Every arm lying on her top, bound to the top's triangles at rest.
     pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh) -> Vec<Contact> {
         let Some(shoulders) = &playback.shoulders else { return Vec::new() };
@@ -241,6 +246,11 @@ pub(crate) struct Crop {
 }
 
 impl Crop {
+    /// The layer cut off with her top.
+    pub(crate) fn layer(&self) -> usize {
+        self.layer
+    }
+
     /// Every layer read at load as cut off with her top (`playback.crops`) that bends on its own:
     /// an arm, or hair that sways as hair, turns on her head's shell, or stands with her.
     pub(crate) fn bind_all(playback: &Playback, mesh: &Mesh, standing: bool) -> Vec<Crop> {

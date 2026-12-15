@@ -504,6 +504,18 @@ impl Stage {
         self.body.as_ref().is_some_and(|b| b.column(layer).is_some())
     }
 
+    /// What rides `host` (`attachmentDependents`): what is held on it (an accessory, either end of a bridge), what was
+    /// cut out of it, and on her torso her bare arms lying on her top and what is cut off at its edge.
+    pub(crate) fn riders(&self, playback: &Playback, host: usize) -> Vec<usize> {
+        let mut riders: Vec<usize> = self.attachments.iter().filter(|a| a.hosts().contains(&Some(host))).map(|a| a.layer()).collect();
+        let name = &playback.layers[host].name;
+        riders.extend(playback.layers.iter().enumerate().filter(|(_, l)| l.cut.as_ref().is_some_and(|c| &c.from == name)).map(|(i, _)| i));
+        if playback.shoulders.as_ref().is_some_and(|s| s.torso == host) {
+            riders.extend(self.shoulders.iter().map(|c| c.layer()).chain(self.crops.iter().map(|c| c.layer())));
+        }
+        riders
+    }
+
     /// Every vertex's position as last drawn.
     pub fn positions(&self) -> &[[f32; 2]] {
         &self.positions
@@ -697,19 +709,28 @@ impl Stage {
                 body.carry_clip(clip, &mesh.rest, &mut self.positions);
             }
         }
-        // Each layer's opacity this frame, as her face and her drawn eyes have it. (An arm's is settled below, and settles
-        // only her hands, her arms' variants and what is cut from them, never a piece that swings: what the reference
-        // player has worked out by its `deformLayers`.)
+        // Each layer's opacity this frame, as her face and her drawn eyes have it; then her gesture arms follow her
+        // drivers and step to `t` (`applyOpacity`'s first step), and every arm's opacity is settled: her drawn arm fading
+        // under the gesture arm that comes up, one not held on anything rising in from below once she is drawn. All of it
+        // before she is deformed, as the reference player settles it (`armVariants.applyOpacity`, then `deformLayers`,
+        // which works out what is shown).
         let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
+        self.gestures.follow(d);
+        self.gestures.step(t);
+        self.modelled.follow(d);
+        self.gestures.apply_opacity(t, &mut shown);
+        self.modelled.apply_opacity(t, &mut shown);
         // A split garment's piece swings from where her garment has carried it, before what rides it reads it
-        // (`deformLayerVertices` then `PiecePhysics.apply`), and only while it is shown (`deformLayers`: `worked`); one
-        // the reference player carries whole by its transform it never swings (`swings`). Its vertices are where they
-        // are drawn: the screen's map is the identity, as the `layerTransform` of a garment deformed vertex by vertex
-        // is unless it is so only for its fade (uncertain: no package has a garment that fades). (Nor is a hidden piece
-        // stepped for what a modelled arm follows on it or what rides it, which only one that fades could be.)
-        for (layer, swing) in &mut self.swings {
+        // (`deformLayerVertices` then `PiecePhysics.apply`), and only while it is worked out (`deformLayers`: shown, or
+        // followed by a modelled arm, or ridden by what is: `riders`); one the reference player carries whole by its
+        // transform it never swings (`swings`). Its vertices are where they are drawn: the screen's map is the identity,
+        // as the `layerTransform` of a garment deformed vertex by vertex is, one that fades too (the fading collars of
+        // rust/scripts/piece-oracle.ts).
+        let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || self.modelled.follows_layer(layer);
+        let visible: Vec<bool> = self.swings.iter().map(|(layer, _)| worked(*layer) || self.riders(playback, *layer).into_iter().any(worked)).collect();
+        for ((layer, swing), visible) in self.swings.iter_mut().zip(visible) {
             let Some(range) = mesh.ranges[*layer].clone() else { continue };
-            if !shows(&playback.layers[*layer], shown[*layer][0]) {
+            if !visible {
                 continue;
             }
             swing.apply(t, frame.physics, frame.idle, &mesh.rest[range.clone()], &mut self.positions[range], &IDENTITY);
@@ -746,10 +767,8 @@ impl Stage {
         for crop in &self.crops {
             crop.apply(mesh, &mut self.positions);
         }
-        // Her gesture arms: raised on each side as her drivers ask (`follow`, `applyOpacity`'s step); one held on what
-        // it rides is carried there lifted (`applyLift` writes its vertices, which its carry then moves).
-        self.gestures.follow(d);
-        self.gestures.step(t);
+        // Her gesture arms, raised on each side as her drivers ask (above): one held on what it rides is carried there
+        // lifted (`applyLift` writes its vertices, which its carry then moves).
         let rest = if self.lifted.is_empty() {
             &mesh.rest
         } else {
@@ -788,11 +807,6 @@ impl Stage {
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.
         self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
-        self.modelled.follow(d);
-        // Her drawn arm fading under the gesture arm that comes up; one not held on anything rises in from below once
-        // she is drawn.
-        self.gestures.apply_opacity(t, &mut shown);
-        self.modelled.apply_opacity(t, &mut shown);
         self.gestures.apply_lift(t, &mesh.ranges, &mut self.positions);
         // A modelled arm is posed once she is drawn: hung from her shoulder as her body carries it,
         // swung as her drawn arm would be, and put on her body as her shader puts every layer.
