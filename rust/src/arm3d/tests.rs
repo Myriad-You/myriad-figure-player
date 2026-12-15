@@ -848,6 +848,7 @@ fn outlines_are_softened_as_chromium_blurs_a_filled_path_to_the_bit() {
         let got = coverage(&rings, w, h, n(&case["scale"]), n(&case["blur"]));
         let want: Vec<u8> = case["alpha"].as_array().unwrap().iter().map(|a| a.as_u64().unwrap() as u8).collect();
         let got: Vec<u8> = got.iter().map(|a| (a * 255.0).round() as u8).collect();
+        assert_eq!(got.len(), want.len(), "case {i}");
         let differ = got.iter().zip(&want).filter(|(a, b)| a != b).count();
         if differ > 0 {
             wrong.push(format!("case {i}: {differ} pixels differ, by up to {}", got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap()));
