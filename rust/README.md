@@ -40,7 +40,7 @@ cargo test --release
 
 - 代码是手排的，**不要跑 `cargo fmt`**。
 - GPU 测试在没有适配器的机器上打印 `no GPU here; skipped` 后通过；CI 装 Mesa 的软件 Vulkan（lavapipe）让它们真正跑。
-- `fixtures/driving-oracle.json` 由 `scripts/driving-oracle.ts` 在本仓库的 TS 基础驱动上逐子步录出（`pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json`），`src/tests_driving.rs` 拿它逐值对照。
+- `fixtures/driving-oracle.json` 由 `scripts/driving-oracle.ts` 在本仓库的 TS 基础驱动上逐子步录出（`pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json`），`src/tests_driving.rs` 与 Swift 的 `DrivingTests.swift` 拿它逐值对照。
 - `fixtures/figure-oracle.json` 由 `scripts/figure-oracle.ts` 在本仓库的 TS 运行时上算出，与 TS 版逐值一致；`fixtures/arm3d-oracle.json` 由 `scripts/arm3d-oracle.ts` 在本仓库的 TS 运行时上算出（跑法见脚本头部）。
 
 ## 许可

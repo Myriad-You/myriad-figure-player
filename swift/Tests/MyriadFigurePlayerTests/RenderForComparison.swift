@@ -10,9 +10,9 @@ import UniformTypeIdentifiers
 /// does): `MYRIAD_RENDER='<package dir>|<driver JSON>|<seconds>|<width>|<height>|<out.png>' swift test --filter
 /// rendersAPackageForComparison`. The package directory holds `manifest.json` and `atlas.png`; the driver is the
 /// TypeScript driver's fields, the rest at rest, set once. She is held still (not idle, not breathing at all, not
-/// blinking, not talking) and her driving follows the driver at 60 frames a second for `seconds`, as the web's player
-/// does, then she is drawn; the PNG is straight (not premultiplied) RGBA. Without the variable it does nothing. She is
-/// stepped with `RigBodyPosture`, as a host steps her; `CARRY=0` leaves out her body's answer to a raised gesture arm. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
+/// blinking or swaying, not talking) and her player (`RigFigurePlayer`) follows the driver at 60 frames a second for
+/// `seconds`, as the web's player does, then she is drawn; the PNG is straight (not premultiplied) RGBA. Without the
+/// variable it does nothing. `CARRY=0` leaves out her body's answer to a raised gesture arm. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
 /// light atlas made from her package's atlas (`RigFigureLightAtlas.make`). Several frames go one to a line
 /// (`scripts/parity.ts` asks for all of a run's at once); one that cannot be drawn is recorded and the rest are drawn.
 @Test @MainActor func rendersAPackageForComparison() throws {
@@ -43,7 +43,7 @@ import UniformTypeIdentifiers
         }
     }
     var frame: RigSceneMotion.Frame?
-    try stepForComparison(bindings: bindings, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { _, _, drawn in frame = drawn }
+    try stepForComparison(bindings: bindings, outfit: asset.manifest?.outfit, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { _, _, drawn in frame = drawn }
     let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
     description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
     let target = try #require(device.makeTexture(descriptor: description))
@@ -55,54 +55,25 @@ import UniformTypeIdentifiers
 
 /// Steps her as the comparison renders do, `frames` sixtieths of a second from rest, handing each frame drawn to `each`
 /// (its number, 1 for the first, her scene and the frame).
-@MainActor func stepForComparison(bindings: RigSceneBindings, fields: Any, frames: Int, each: (Int, RigSceneMotion, RigSceneMotion.Frame) throws -> Void) throws {
-    var scene = try RigSceneMotion(bindings: bindings)
+@MainActor func stepForComparison(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?, fields: Any, frames: Int, each: (Int, RigSceneMotion, RigSceneMotion.Frame) throws -> Void) throws {
     // Her driver is set once, as the web's parity page sets its player (scripts/parity.page.ts: `STILL` with the case's
-    // fields over it): not idle, not breathing at all, not blinking, not talking; then her player's own driving follows
-    // it, a step each sixtieth of a second, as `rust/examples/render.rs` steps `FigureCore`.
+    // fields over it): not idle, not breathing at all, not blinking, not swaying, not talking; then her player's own
+    // driving follows it (`RigFigurePlayer`, its basic driving), a tick each sixtieth of a second, as
+    // `rust/examples/render.rs` steps `FigureCore`.
     var asked = try driverFromTS(fields)
-    asked.idle = false; asked.blink = false; asked.breathing = false; asked.talk = false
+    asked.idle = false; asked.blink = false; asked.rand = false; asked.mouse = false; asked.breathing = false; asked.talk = false
     // PHYSICS=0: her hanging parts held still, as a host asks with the driver's `physics` off.
     asked.phys = ProcessInfo.processInfo.environment["PHYSICS"] != "0"
-    // What she is drawn from, as the web's player has it (`shared.current`): at rest at first, then following `asked`.
-    var current = RigDriver()
-    current.copyAutomation(from: asked)
-    var response = RigDriverResponse(), inertia = RigPoseInertia(), rebound = RigIrisRebound()
-    var closedEyes = RigClosedEyePresentation(layers: scene.document.features)
-    let envelope = scene.profile
-    // Beside her scene, what a host steps (`RigBodyPosture`, as stage.rs `step` and bodyFrames.ts stepPosture do): her
-    // head's shell, torso and posture, and her body's answer to a gesture arm she raised, modelled or drawn
-    // (`raisedGestures`, as the web's `armVariants.raised()`; as render.rs, `answer_modelled_arms`, since her modelled
-    // arms are drawn here). CARRY=0: no answer to a raised arm, to tell her arm's part of a frame from her body's.
-    var posture = RigBodyPosture()
-    posture.answersGestures = ProcessInfo.processInfo.environment["CARRY"] != "0"
-    // Her clock as the web's stage keeps it (stage.ts `tick`): a sixtieth added each frame, not the frame's number times
-    // a sixtieth (at a sixtieth its `elapsed - catchup` adds nothing). What steps by the time between two frames (a
-    // garment's piece, `RigPieceSwing`, by how many substeps it takes; brows over hair; a glint) differs in its last bit.
-    let dt = 1.0 / 60
-    var time = 0.0
+    // Her body answers a gesture arm she raised, modelled or drawn, as the web's player does (her modelled arms are drawn
+    // here). CARRY=0: no answer to a raised arm, to tell her arm's part of a frame from her body's.
+    var player = try RigFigurePlayer(bindings: bindings, outfit: outfit, random: { 0.5 })
+    player.driving.target = asked
+    player.answersGestures = ProcessInfo.processInfo.environment["CARRY"] != "0"
+    // Her clock as the web's stage keeps it (stage.ts `tick`, `RigFrameClock`): a sixtieth added each frame, not the
+    // frame's number times a sixtieth.
     for i in 1...frames {
-        time += dt
-        // One substep a frame (stage.ts `tick`: a sixtieth is under the longest, 0.05 s), in `smoothDriver`'s order. Her
-        // driving (basicDriving.ts `step`): her head riding a turn of her torso, the envelope she can be drawn in
-        // (`working`), her closed eyes following it, then her pose following it at its rates (`current`), and her irises.
-        // (The web's cry-mouth and sticker-mouth are not here, nor in `FigureCore`.)
-        var working = asked
-        working.angleX += working.torsoTurn * scene.headRidesBody
-        RigMotionEnvelope.project(&working, profile: envelope)
-        closedEyes.step(eyeOpenL: working.eyeOpenL, eyeOpenR: working.eyeOpenR, elapsed: dt)
-        response.step(current: &current, authored: asked, target: working, elapsed: dt)
-        rebound.step(elapsed: dt, eyeOpen: max(current.eyeOpenL, current.eyeOpenR), eyeWide: current.eyeWide, eyeX: current.eyeX, eyeY: current.eyeY,
-                     suppressed: RigIrisRebound.stickerHasEyes(current: current, working: working))
-        // Then her posture, following `current` before her weight; her head and body carried with it (`poseInertia`), and
-        // her body's answer to the arms raised last frame (`gestureCarry`, in `posture.step`), on a copy, so `current` goes
-        // on as composed (the web's `release`); her lean too when she leans in depth, as a standing figure does
-        // (`leans`, stage.ts:769).
-        var carried = current
-        inertia.step(&carried, elapsed: dt, leans: scene.leans)
-        let input = posture.step(carried, followed: current, scene: scene, time: time, elapsed: dt)
-        try scene.step(input, elapsed: dt)
-        try each(i, scene, try scene.present(physical: input, visible: .init(driver: input.driver, time: time, irisRebound: rebound, closedEyes: closedEyes)))
+        let frame = try player.tick(1.0 / 60)
+        try each(i, player.scene, frame)
     }
 }
 
@@ -125,7 +96,7 @@ import UniformTypeIdentifiers
         let asset = try RigPreviewAsset(playbackData: Data(contentsOf: dir.appending(path: "manifest.json")), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
         let bindings = try asset.prepareSceneBindings()
         var samples: [[String: Any]] = []
-        try stepForComparison(bindings: bindings, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { i, scene, frame in
+        try stepForComparison(bindings: bindings, outfit: asset.manifest?.outfit, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { i, scene, frame in
             guard sampled.contains(i) else { return }
             samples.append(["frame": i, "layers": verticesDrawn(frame, scene: scene)])
         }
