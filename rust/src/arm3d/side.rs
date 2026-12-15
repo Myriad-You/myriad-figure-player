@@ -838,6 +838,12 @@ impl Side {
         Stance { du, df, upper: d.upper, fore: d.fore, hand, hand_rest: 0.0, hanging: 0.0 }
     }
 
+    /// The layers it follows (`arm3DFollow`: its shoulder's, its foot's, its cut sides'), worked out every frame shown
+    /// or not.
+    pub(crate) fn followed(&self) -> impl Iterator<Item = usize> + '_ {
+        self.shoulder.iter().chain(&self.foot).chain(self.sides.iter().flatten()).map(|f| f.layer)
+    }
+
     /// `raised`: what it shows or is raising now.
     pub(crate) fn raised(&self) -> Option<&str> {
         let g = &self.gestures[self.shown?];

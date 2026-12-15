@@ -103,6 +103,11 @@ impl Arms {
         }
     }
 
+    /// Whether a side follows `layer` (`followedByArms`): it is worked out every frame, shown or not.
+    pub(crate) fn follows_layer(&self, layer: usize) -> bool {
+        self.sides.iter().any(|(_, side, _)| side.followed().any(|l| l == layer))
+    }
+
     /// `applyOpacity`, both sides.
     pub fn apply_opacity(&mut self, t: f64, opacities: &mut [[f32; 4]]) {
         for (_, side, _) in &mut self.sides {
