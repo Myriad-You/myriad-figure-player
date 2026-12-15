@@ -18,7 +18,7 @@
 //! a part of no whole numbers swings a hundred-thousandth of a pixel or so apart. `sin`, `cos`, `tanh` and `powf` are
 //! the platform's, which may differ from the reference runtime's in their last bit.
 
-use crate::package::{Layer, Part, PartMotion, PartProfile};
+use crate::package::{Layer, Part, PartMotion, PartProfile, Playback};
 
 /// What a piece is (`PieceKind`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -802,6 +802,29 @@ fn build_chains(kind: PieceKind, points: &[Joint], rest: &[[f32; 2]], drawn: &[u
             (chains, skins, None)
         }
     }
+}
+
+/// Whether the reference player deforms a garment's layer vertex by vertex (`localDynamic`,
+/// `resolveAnime25DLayerDeformationPolicy`), which is where its piece swings (`deformLayers`): a top always; a skirt
+/// standing, on her head's or her torso's shell where it is on, turning by a body key, swaying as hair, or fading in
+/// and out as no maniac shadow does. One it does not deform so it carries whole by its transform, and never swings.
+/// For a top or a skirt only, the layers a piece swings on (`for_layer`): `localDynamic`'s other branches are never
+/// theirs. (Nor is either ever of a group but her body's, `semantics::resolved`, or given a key of its own,
+/// `pieces::play`: those branches are kept as the reference player reads them, not as a package has them.)
+pub(crate) fn deformed_by_vertex(playback: &Playback, layer: &Layer) -> bool {
+    let shell = &playback.shell_profile;
+    let on = shell.enabled && shell.blend > 0.0;
+    let group = layer.group.as_deref();
+    // `bindBodyTurnKeyform` on a bust, every key read (`playbackBodyKeys`): its piece's own, else the skirt's.
+    let keyed = group == Some("body")
+        && playback.body_turn_keyforms.as_ref().is_some_and(|keys| layer.own_key.as_ref().is_some_and(|own| keys.contains_key(own)) || keys.contains_key(&layer.role));
+    layer.role == "topwear"
+        || playback.anchors.ground_y.is_some()
+        || (group == Some("head") && on)
+        || (group == Some("body") && on && shell.torso.enabled && shell.torso.blend > 0.0)
+        || keyed
+        || layer.phys.as_deref() == Some("hair")
+        || layer.fade.as_deref().is_some_and(|fade| !fade.is_empty() && fade != "maniacEyeShadow" && fade != "maniacMouthShadow")
 }
 
 /// The physics of a layer that is a piece of a split garment with a moving part drawn alone in it

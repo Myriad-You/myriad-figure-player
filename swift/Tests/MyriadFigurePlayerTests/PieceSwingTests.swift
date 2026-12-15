@@ -148,7 +148,10 @@ private func pieceFigure(_ figure: [String: Any], swinging: Bool) throws -> RigS
     // (swift/README.md); the swing is held to the TypeScript player step by step above, and whole frames by the parity
     // renders.)
     let oracle = try pieceOracle()
-    let figures = try #require(oracle["figures"] as? [[String: Any]])
+    // (Not the oracle's skirt carried whole nor its collar fading in: they hold where a piece swings at all, which the
+    // stage works out as the reference player does, by `localDynamic` and what is shown, and which this test, swinging
+    // every frame, does not.)
+    let figures = try #require(oracle["figures"] as? [[String: Any]]).filter { !["test-figure-skirt-carried", "test-figure-collar-fading"].contains($0["name"] as? String) }
     #expect(figures.count == 3)
     for figure in figures {
         let name = try #require(figure["name"] as? String)
