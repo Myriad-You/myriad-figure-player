@@ -221,8 +221,7 @@ pub(crate) fn plain(playback: &Playback, atlas: &mut Pixels) -> Vec<usize> {
     let cloth: Vec<[f64; 5]> = samples
         .into_iter()
         .filter(|s| {
-            let (a, b, c) = (s[2] - middle[0], s[3] - middle[1], s[4] - middle[2]);
-            (a * a + b * b + c * c).sqrt() <= CLOTH_DISTANCE
+            crate::glint::js_hypot_of([s[2] - middle[0], s[3] - middle[1], s[4] - middle[2]]) <= CLOTH_DISTANCE
         })
         .collect();
     if cloth.len() < MIN_SAMPLES {
