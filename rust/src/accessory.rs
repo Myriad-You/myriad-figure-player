@@ -293,7 +293,9 @@ fn pair(source: &Layer, image: &Art, face_x: f64) -> Option<[Layer; 2]> {
     {
         return None;
     }
-    let center = ((face_x - source.x as f64) / source.w as f64 * image.width as f64).floor();
+    // In doubles, as the web has its place (`Layer::rect`).
+    let [x, y, w, h] = source.rect();
+    let center = ((face_x - x) / w * image.width as f64).floor();
     if !(center > 0.0 && center < (image.width - 1) as f64) {
         return None;
     }
@@ -320,12 +322,17 @@ fn pair(source: &Layer, image: &Art, face_x: f64) -> Option<[Layer; 2]> {
         return None;
     }
     let cut = ((left + right + 1) as f64 / 2.0).floor() / image.width as f64;
+    // Each half's place on her canvas and in the atlas worked out in doubles from the whole's and kept as such
+    // (`exact`, `exact_atlas`), as the web's are: a half's place in singles is read from other texels with a LOD bias.
+    let a = source.exact_atlas;
     let part = |side: &str, start: f64, end: f64| {
         let mut part = source.clone();
         part.name = format!("{}-{side}", source.name);
         part.side = Some(side.to_owned());
-        part.x = (source.x as f64 + source.w as f64 * start) as f32;
-        part.w = (source.w as f64 * (end - start)) as f32;
+        part.exact = [x + w * start, y, w * (end - start), h];
+        part.x = part.exact[0] as f32;
+        part.w = part.exact[2] as f32;
+        part.exact_atlas = [a[0] + a[2] * start, a[1], a[2] * (end - start), a[3]];
         part.atlas.x = (source.atlas.x as f64 + source.atlas.w as f64 * start) as f32;
         part.atlas.w = (source.atlas.w as f64 * (end - start)) as f32;
         part.halved = Some((source.name.clone(), start, end));
@@ -358,5 +365,41 @@ mod tests {
         for half in &halves {
             assert_eq!((half.piece.as_deref(), half.own_key.as_deref()), (Some("earwear:ring"), Some("earwear:ring")), "{}", half.name);
         }
+    }
+
+    /// Each half's place, on her canvas and in the atlas, is the web's to the bit (`splitPairedHeadAccessory`: `x +
+    /// w · start`, `w · (end − start)` of the whole's place in doubles), its grid and its places in the atlas read from
+    /// it as from any layer still where the package has it (`Layer::rect`, `Layer::uv_rect`): worked out from the
+    /// whole's place as kept in singles, they are not.
+    #[test]
+    fn each_half_of_a_pair_lies_where_the_webs_does_to_the_bit() {
+        let (place, atlas) = ([10.3f64, 2.7, 22.7, 4.1], [0.1003f64, 0.2007, 0.3011, 0.0503]);
+        let mut source: Layer = serde_json::from_value(serde_json::json!({
+            "name": "clips", "role": "headwear", "group": "head", "x": place[0], "y": place[1], "w": place[2], "h": place[3],
+            "atlas": {"x": atlas[0], "y": atlas[1], "w": atlas[2], "h": atlas[3]}
+        }))
+        .unwrap();
+        // As the package gives it (`Prepared::read`: `exact`, `exact_atlas`).
+        (source.exact, source.exact_atlas) = (place, atlas);
+        let mut image = Art { width: 20, height: 4, pixels: vec![0; 20 * 4 * 4] };
+        for y in 0..4 {
+            for x in (0..4).chain(14..20) {
+                image.pixels[(y * 20 + x) * 4 + 3] = 255;
+            }
+        }
+        let halves = pair(&source, &image, 19.834).expect("a pair");
+        let cut = 9.0 / 20.0;
+        let bits = |v: [f64; 4]| v.map(f64::to_bits);
+        let mut apart = 0;
+        for (half, (start, end)) in halves.iter().zip([(0.0, cut), (cut, 1.0)]) {
+            let want = [place[0] + place[2] * start, place[1], place[2] * (end - start), place[3]];
+            assert_eq!(bits(half.rect()), bits(want), "{}", half.name);
+            assert_eq!([half.x, half.w], [want[0] as f32, want[2] as f32], "{}", half.name);
+            let want_atlas = [atlas[0] + atlas[2] * start, atlas[1], atlas[2] * (end - start), atlas[3]];
+            assert_eq!(bits(half.uv_rect(1024, None, 1024)), bits(want_atlas), "{}", half.name);
+            let single = [source.atlas.x as f64 + source.atlas.w as f64 * start, source.atlas.w as f64 * (end - start)];
+            apart += (single[0].to_bits() != want_atlas[0].to_bits()) as usize + (single[1].to_bits() != want_atlas[2].to_bits()) as usize;
+        }
+        assert!(apart > 0, "the whole's place in singles gives the same");
     }
 }

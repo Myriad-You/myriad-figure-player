@@ -4453,6 +4453,45 @@ fn her_meshs_places_in_the_atlas_are_the_packages_worked_out_in_doubles_and_kept
     assert!(seen > 1000 && apart > 0, "{seen} places, {apart} apart in singles");
 }
 
+/// Her face cut along its profile (`face-profile-grid`) rests and reads the atlas as the web's does, to the bit
+/// (`fixtures/mesh-oracle.json`, `buildAnime25DLayerBinding` on the TypeScript runtime): its cuts in doubles from its
+/// place as the package has it, each vertex kept in singles and its place in the atlas worked out from the cut as it is
+/// (`gridBinding`). As the package has her face and moved to a place singles cannot hold.
+#[test]
+fn her_faces_profile_cuts_rest_and_read_the_atlas_as_the_webs_to_the_bit() {
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/mesh-oracle.json")).unwrap();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let atlas = std::fs::read(format!("{dir}atlas.png")).unwrap();
+    for case in ["package", "moved"] {
+        let mut manifest = std::fs::read_to_string(format!("{dir}manifest.json")).unwrap();
+        if case == "moved" {
+            // Her face's place, in the package's own lines (the only layer with these).
+            let m = &oracle["place"];
+            for (from, to) in [
+                ("\"h\": 202,\n        \"name\": \"face\",".to_owned(), format!("\"h\": {},\n        \"name\": \"face\",", m["h"])),
+                ("\"w\": 152,\n        \"x\": 74,\n        \"y\": 35,\n        \"z\": 3\n".to_owned(), format!("\"w\": {},\n        \"x\": {},\n        \"y\": {},\n        \"z\": 3\n", m["w"], m["x"], m["y"])),
+            ] {
+                assert_eq!(manifest.matches(&from).count(), 1, "{from}");
+                manifest = manifest.replace(&from, &to);
+            }
+        }
+        let rig = Rig::read(manifest.as_bytes(), &atlas).expect(case);
+        let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+        let face = rig.playback.layers.iter().position(|l| l.role == "face").unwrap();
+        let range = mesh.ranges[face].clone().unwrap();
+        let want = |key: &str| -> Vec<u32> { oracle[case][key].as_array().unwrap().iter().map(|v| (v.as_f64().unwrap() as f32).to_bits()).collect() };
+        let rest: Vec<u32> = mesh.rest[range.clone()].iter().flat_map(|p| p.map(f32::to_bits)).collect();
+        let uv: Vec<u32> = mesh.vertices[range.clone()].iter().flat_map(|v| v.uv.map(f32::to_bits)).collect();
+        assert_eq!(rest, want("rest"), "{case}: rest");
+        assert_eq!(uv, want("uv"), "{case}: places in the atlas");
+        // (Read from the cuts as kept in singles, some places would not be.)
+        let [lx, _, lw, _] = rig.playback.layers[face].rect();
+        let at = rig.playback.uv_rect(face);
+        let apart = mesh.rest[range.clone()].iter().zip(&mesh.vertices[range]).filter(|(p, v)| ((at[0] + (p[0] as f64 - lx) / lw * at[2]) as f32) != v.uv[0]).count();
+        assert!(apart > 0, "{case}: none apart in singles");
+    }
+}
+
 /// `layer` of `playback` meshed along its drawing: `vertices` of them (four at least, the first at its corners), in two
 /// triangles over its rectangle.
 fn along_its_drawing(playback: &mut Playback, layer: usize, vertices: usize) {
