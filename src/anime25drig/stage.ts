@@ -615,7 +615,8 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
   /**
    * The live package's light atlas (docs/light.md §7: its surface's normals and heights, laid out as its atlas), or
    * null for none. With one, a key light shades the figure by its surface and its parts cast shadows on one another;
-   * without, the light goes by the figure's outline alone. A new package starts without one.
+   * without, the light goes by the figure's outline alone. A new package starts without one. An ImageBitmap is made
+   * premultiplied: WebGL uploads its pixels as they are.
    */
   setLightAtlas(source: HTMLImageElement | ImageBitmap | null): void {
     if (this.disposed) return

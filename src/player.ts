@@ -56,7 +56,8 @@ export class FigurePlayer {
 
   /**
    * The live package's light atlas (docs/light.md §7), or null for none: with it a key light shades the figure by
-   * its surface and its parts cast shadows on one another. A new package starts without one.
+   * its surface and its parts cast shadows on one another. A new package starts without one. An ImageBitmap is made
+   * premultiplied (`premultiplyAlpha: 'premultiply'`): WebGL uploads its pixels as they are.
    */
   setLightAtlas(source: HTMLImageElement | ImageBitmap | null): void {
     this.stage.setLightAtlas(source)

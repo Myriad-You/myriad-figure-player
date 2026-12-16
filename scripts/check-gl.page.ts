@@ -140,7 +140,7 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
   stage.resize(width, height, 1)
   const atlas = await imageData('/atlas.png')
   const surface = makeFigureLightAtlas(atlas.data, atlas.width, atlas.height, manifest.anime25dPlayback.layers)
-  stage.setLightAtlas(await createImageBitmap(new ImageData(new Uint8ClampedArray(surface), atlas.width, atlas.height), { premultiplyAlpha: 'none' }))
+  stage.setLightAtlas(await createImageBitmap(new ImageData(new Uint8ClampedArray(surface), atlas.width, atlas.height), { premultiplyAlpha: 'premultiply' }))
   stage.setBustFade(true)
 
   const gl = canvas.getContext('webgl2')!

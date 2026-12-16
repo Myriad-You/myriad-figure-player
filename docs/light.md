@@ -242,7 +242,9 @@ A package may carry a light atlas beside its atlas: an image of the same size an
 Red and green hold the surface normal's x and y at the texel (128 is none; x right, y down, as the layer lies at
 rest), blue its height (0 the back, 255 the front), alpha the layer's own alpha where it is solid and 0 elsewhere. A
 host hands it to the player (`loadLightAtlas`, `setLightAtlas`); a package swapped in starts without one. Without one
-the light is as §4 has it without a `surface`.
+the light is as §4 has it without a `surface`. The player premultiplies an `HTMLImageElement` as it uploads it, but
+WebGL takes an `ImageBitmap`'s pixels as they were made: one handed to `setLightAtlas` is made premultiplied
+(`createImageBitmap(…, { premultiplyAlpha: 'premultiply' })`), or the surface's soft edges read too high.
 
 `makeFigureLightAtlas(pixels, width, height, layers)` makes it from the atlas's own texels and each layer's
 rectangle, role and `depth`, with no other input, so every tool makes the same one:
