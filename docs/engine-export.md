@@ -98,8 +98,8 @@ it; a host may remove both.
   `DRIVER_LIMITS` and `IDENTITY_DRIVER` in `src/anime25drig/driver.ts`; `src/anime25drig/driverManifest.test.ts`
   fails when they differ, and `DRIVER_MANIFEST_UPDATE=1 pnpm test` rewrites it). The Rust and Swift players' tests
   check their key tables against it both ways: every key's rest and range is the file's, and every number in the file
-  is one of their keys (the Swift player has no gesture arms yet and lacks the eight `hand…` numbers; its test names
-  exactly those). The export crate copies it in at build time.
+  is one of their keys, the eight `hand…` numbers of the gesture arms included. The export crate copies it in at build
+  time.
 - `version` is the list's own version: raised when a field is renamed or removed or a rest or range changes meaning.
   Adding a field keeps it.
 - `engineCore` is what the native core an engine plugin draws with (§8) does not carry yet, each part with the

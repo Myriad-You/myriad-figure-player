@@ -6,7 +6,7 @@ import FigureJSONValue
 /// core f79d709e7). Which version a package is of is its `version` field alone, read by value: 8, 8.0 and 80e-1 are
 /// all 8. The runtime holds every package in version 8's form: reading a version 7 package renames its identity to
 /// one credit and its pose-correction axes to version 8's keys and keeps every other field as it is. Version 9 has
-/// version 8's identity and axes, and adds pieces (format.md §5.14) this app does not read: a version 9 package is
+/// version 8's identity and axes, and adds pieces (format.md §5.14; `RigPieces` plays them): a version 9 package is
 /// held as it is. What this app writes into a stored package is written in that package's own version, and the
 /// packages it makes are version 7 (format.md §3.1: writers emit 7 until every reader they reach reads 8).
 public enum RigPackageFormat {
