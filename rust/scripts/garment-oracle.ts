@@ -199,6 +199,18 @@ function bridged(seed: number, w: number, h: number): Art {
 /** A bar with thin teeth hanging from it to the layer's bottom edge. */
 const comb = () => art(160, 160, (x, y) => y < 48 || x % 9 < 1 ? [200, 180, 190, 255] : null)
 
+/** The two tails of a bow hanging apart: a gap 12 px wide at the top that leans as it goes down and opens. */
+const tails = () => art(40, 100, (x, y) => {
+  const middle = 20 + (y - 50) / 14
+  const half = 6 + y / 40
+  const left = x >= 4 && x < middle - half
+  const right = x >= middle + half && x < 36
+  return y >= 4 && y < 96 && (left || right) ? CLOTH : null
+})
+
+/** Slanting tails 7 px wide and 10 px apart, cut by the layer's edges on every side. */
+const slanted = () => art(36, 45, (x, y) => (x + y / 4) % 17 < 7 ? CLOTH : null)
+
 /**
  * A veil for the test figure's skirt, barely there (12 of 255 opaque) with a 3 px line round it a little darker than
  * its cloth. Drawn on a canvas and read back, as the player reads a layer, so faint a colour comes back coarser: the
@@ -236,6 +248,10 @@ const MESHES: MeshCase[] = [
   { name: 'bridged-third-round-wide', image: bridged(1043, 11, 25), rect: [10.5, 20.25, 22, 50], options: { cell: 30 } },
   // 5 993 points, and 20 more for the pixels they leave out: over the most a garment may have, so no mesh.
   { name: 'comb-over-with-its-left-out-pixels', image: comb(), rect: [0, 0, 160, 160], options: { cell: 2.25 } },
+  // Drawn pixels still left out after the three rounds, beside a gap a triangle over them would lie across (and does,
+  // before it is dropped): each is laid as a square of its own.
+  { name: 'tails-left-out', image: tails(), rect: [0, 0, 40, 100], options: { cell: 42 } },
+  { name: 'tails-left-out-slanted', image: slanted(), rect: [10.5, 20.25, 72, 90], options: { cell: 40 } },
 ]
 
 function pure(): Record<string, unknown> {
@@ -364,6 +380,13 @@ const FIGURES: Figure[] = [
     from: 'test-figure',
     edit: { layers: { topwear: { role: 'bottomwear', x: 28.3, y: 258.6, w: 244.7, h: 102.1 } } },
     repaint: { layer: 'topwear', paint: veil },
+    still: true,
+  },
+  {
+    name: 'bake-figure-stranded',
+    about: 'rust/fixtures/bake-figure, its top swaying by a strand: it keeps its even cells alone',
+    from: 'bake-figure',
+    edit: { layers: { topwear: { strands: [{ x: 450, rootY: 520, tipY: 1200 }] } } },
     still: true,
   },
 ]

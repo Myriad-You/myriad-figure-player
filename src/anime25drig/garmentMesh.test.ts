@@ -102,3 +102,76 @@ test('delaunay triangulates a square lattice into twice as many triangles as cel
   }
   assert.ok(Math.abs(area - 1600) < 1e-6)
 })
+
+/** Two tails of a bow 12 px apart at the top, the gap leaning and opening as it goes down; and the gap's middle. */
+const middleAt = (y: number) => 20 + (y - 50) / 14
+function tails(): CroppedLayerPixels {
+  return art(40, 100, (x, y) => {
+    const half = 6 + y / 40
+    const left = x >= 4 && x < middleAt(y) - half
+    const right = x >= middleAt(y) + half && x < 36
+    return y >= 4 && y < 96 && (left || right) ? CLOTH : null
+  })
+}
+
+test('drawn pixels still left out beside a gap are covered, and nothing is laid across the gap', () => {
+  const image = tails()
+  const mesh = buildGarmentMesh(image, { x: 0, y: 0, w: 40, h: 100 }, { cell: 42 })!
+  assert.equal(mesh.uncovered, 0)
+  // Each of them is a square of its own, a drawn pixel exactly.
+  let squares = 0
+  for (let t = 0; t < mesh.indices.length; t += 3) {
+    const at = [0, 1, 2].map(k => mesh.indices[t + k]!).map(i => [mesh.rest[i * 2]!, mesh.rest[i * 2 + 1]!] as const)
+    const sides = new Set(at.map(([x, y]) => x < middleAt(y)))
+    assert.equal(sides.size, 1, `triangle across the gap: ${JSON.stringify(at)}`)
+    const [xs, ys] = [at.map(p => p[0]), at.map(p => p[1])]
+    const [x, y] = [Math.min(...xs), Math.min(...ys)]
+    const whole = [...xs, ...ys].every(Number.isInteger) && Math.max(...xs) === x + 1 && Math.max(...ys) === y + 1
+    if (whole && image.pixels[(y * 40 + x) * 4 + 3]) squares++
+  }
+  assert.equal(squares, 20)
+})
+
+test('parts a pixel thin, parts that touch at a corner and parts at the layer\'s edge are covered whole', () => {
+  // Drawings made by a seed, those on which the three rounds of points leave pixels out.
+  let seed = 0
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+  const int = (lo: number, hi: number) => lo + Math.floor(random() * (hi - lo + 1))
+  const line = (ax: number, ay: number, bx: number, by: number, r: number) => (x: number, y: number) => {
+    const [dx, dy] = [bx - ax, by - ay]
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)))
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy) <= r
+  }
+  const kinds: Array<[string, number[], (w: number, h: number) => (x: number, y: number) => boolean]> = [
+    ['thin', [83, 206, 338, 387, 486], (w, h) => {
+      const lines = Array.from({ length: int(1, 5) }, () => line(int(0, w - 1), int(0, h - 1), int(0, w - 1), int(0, h - 1), 0.5))
+      return (x, y) => lines.some(on => on(x, y))
+    }],
+    ['corner', [24, 28, 40, 43, 63], () => {
+      const [side, pick] = [int(1, 12), int(0, 99)]
+      return (x, y) => {
+        const [i, j] = [Math.floor(x / side), Math.floor(y / side)]
+        return (i + j) % 2 === 0 && (i * 7 + j * 13 + pick) % 5 < 3
+      }
+    }],
+    ['edge', [26, 37, 48, 49, 69], (w, h) => {
+      const lines = Array.from({ length: int(1, 4) }, () => {
+        const [top, r, at] = [random() < 0.5, int(1, 14) / 2, random()]
+        const [x, y] = top ? [Math.floor(at * w), 0] : [w - 1, Math.floor(at * h)]
+        return line(x, y, x + int(-30, 30), y + int(-30, 30), r)
+      })
+      return (x, y) => lines.some(on => on(x, y))
+    }],
+  ]
+  for (const [kind, seeds, make] of kinds) {
+    for (const from of seeds) {
+      seed = from
+      const [w, h] = [int(24, 90), int(24, 90)]
+      const drawn = make(w, h)
+      const scale = 0.5 + random() * 3
+      const image = art(w, h, (x, y) => drawn(x, y) ? CLOTH : null)
+      const mesh = buildGarmentMesh(image, { x: 0, y: 0, w: w * scale, h: h * scale }, { cell: 25 + random() * 40 })
+      assert.equal(mesh?.uncovered, 0, `${kind} ${from}`)
+    }
+  }
+})

@@ -206,6 +206,25 @@ pub(crate) fn build(image: &Art, [rect_x, rect_y, rect_w, rect_h]: [f64; 4], opt
         kept = triangulate(&xs, &ys);
         covered = coverage(w, h, &xs, &ys, &kept);
     }
+    // Pixels those points still leave out: along a narrow gap a point set on one pixel can leave the next to a triangle
+    // that lies across the gap, which is dropped. Each is laid as a square of its own after the rest, two triangles over
+    // its four corners (one corner's vertex for all the squares that meet there). So every drawn pixel is covered,
+    // nothing is laid across a gap, and what was joined before stays as it is.
+    let mut corners: HashMap<(usize, usize), usize> = HashMap::new();
+    for i in (0..w * h).filter(|&i| solid[i] != 0 && !covered[i]) {
+        let (x, y) = (i % w, i / w);
+        let [a, b, c, d] = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)].map(|at| {
+            *corners.entry(at).or_insert_with(|| {
+                xs.push(at.0 as f64);
+                ys.push(at.1 as f64);
+                xs.len() - 1
+            })
+        });
+        kept.extend([a, b, c, a, c, d]);
+    }
+    if !corners.is_empty() {
+        covered = coverage(w, h, &xs, &ys, &kept);
+    }
     if kept.is_empty() || xs.len() > MAX_VERTICES {
         return None;
     }
@@ -622,9 +641,9 @@ mod tests {
     #[test]
     fn a_packages_garments_are_bound_as_the_typescript_player_binds_them() {
         // rust/fixtures/garment-oracle.json `figures`: the TypeScript player on the packages in the repository. The
-        // test figure's top keeps its even cells there too: where it lies behind her neck it is repainted plain
-        // (`collar::plain`), and of that drawing one pixel is left that no triangle covers. As a skirt it is not
-        // repainted and is meshed along its drawing, as is the bake figure's top, which her neck does not reach.
+        // test figure's top, repainted plain where it lies behind her neck (`collar::plain`), is left with one pixel
+        // at the layer's edge for a square of its own; as a skirt it is not repainted, nor is the bake figure's top,
+        // which her neck does not reach. The bake figure's top swaying by a strand keeps its even cells alone.
         //
         // And packages changed, each for something the cell a garment's points are as far apart as, or its pixels,
         // are read by: the bake figure standing, her face's edges of no whole number, her top swaying (her face's
@@ -633,7 +652,7 @@ mod tests {
         // canvas gives them back, which tell no drawn line here; its rectangle in doubles).
         let oracle = oracle();
         let figures = oracle["figures"].as_array().unwrap();
-        assert_eq!(figures.iter().map(|f| f["name"].as_str().unwrap()).collect::<Vec<_>>(), ["test-figure", "test-figure-skirt", "bake-figure", "bake-figure-standing", "bake-figure-wide", "test-figure-veil"]);
+        assert_eq!(figures.iter().map(|f| f["name"].as_str().unwrap()).collect::<Vec<_>>(), ["test-figure", "test-figure-skirt", "bake-figure", "bake-figure-standing", "bake-figure-wide", "test-figure-veil", "bake-figure-stranded"]);
         for figure in figures {
             let name = figure["name"].as_str().unwrap();
             let (manifest, atlas) = package(figure);
@@ -646,7 +665,7 @@ mod tests {
                 let (rest, triangles) = bound(&mesh, layer);
                 let expected = pairs(&garment["rest"]);
                 let along = rig.playback.garments.iter().find(|(i, _)| *i == layer).map(|(_, g)| g);
-                assert_eq!(along.is_some(), name != "test-figure", "{name}");
+                assert_eq!(along.is_some(), name != "bake-figure-stranded", "{name}");
                 assert_eq!(rest.len(), expected.len(), "{name}: vertices");
                 assert_eq!(triangles, numbers(&garment["indices"]).iter().map(|&i| i as u32).collect::<Vec<_>>(), "{name}: triangles");
                 // Its vertices along its drawing to the bit; its even cells too, unless its rectangle is of no whole

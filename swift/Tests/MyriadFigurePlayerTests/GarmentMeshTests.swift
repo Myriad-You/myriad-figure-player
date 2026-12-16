@@ -181,14 +181,14 @@ private func garmentFigure(_ figure: [String: Any]) throws -> RigPreviewAsset {
 }
 
 @Test func aPackagesGarmentsAreBoundAsTheTypeScriptPlayerBindsThem() throws {
-    // The TypeScript player on the packages in the repository. The test figure's top keeps its even cells: where it lies
-    // behind her neck it is repainted plain (hiddenCollar.ts), and of that drawing one pixel is left that no triangle
-    // covers. As a skirt it is not repainted and is meshed along its drawing, as is the bake figure's top, which her neck
-    // does not reach. And packages changed: the bake figure standing, her face's edges of no whole number, her top
-    // swaying; on a canvas of no whole width; the test figure's skirt a faint veil on a rectangle of no whole numbers
-    // (its pixels as a canvas gives them back, which tell no drawn line here).
+    // The TypeScript player on the packages in the repository. The test figure's top, repainted plain where it lies behind
+    // her neck (hiddenCollar.ts), is left with one pixel at the layer's edge for a square of its own; as a skirt it is not
+    // repainted, nor is the bake figure's top, which her neck does not reach. And packages changed: the bake figure
+    // standing, her face's edges of no whole number, her top swaying; on a canvas of no whole width; the test figure's
+    // skirt a faint veil on a rectangle of no whole numbers (its pixels as a canvas gives them back, which tell no drawn
+    // line here); the bake figure's top swaying by a strand, which keeps its even cells alone.
     let figures = try #require(garmentOracle()["figures"] as? [[String: Any]])
-    #expect(figures.map { $0["name"] as? String } == ["test-figure", "test-figure-skirt", "bake-figure", "bake-figure-standing", "bake-figure-wide", "test-figure-veil"])
+    #expect(figures.map { $0["name"] as? String } == ["test-figure", "test-figure-skirt", "bake-figure", "bake-figure-standing", "bake-figure-wide", "test-figure-veil", "bake-figure-stranded"])
     for figure in figures {
         let name = try #require(figure["name"] as? String), bindings = try garmentFigure(figure).prepareSceneBindings(), geometry = bindings.geometry
         let garments = try #require(figure["garments"] as? [[String: Any]])
@@ -198,7 +198,7 @@ private func garmentFigure(_ figure: [String: Any]) throws -> RigPreviewAsset {
             // Its vertices along its drawing and its even cells after them, to the bit; its triangles as drawn.
             #expect(bits(layer.rest) == bits(try pairs(garment["rest"])), "\(name): vertices")
             #expect(layer.indices == (try numbers(garment["indices"]).map { UInt16($0) }), "\(name): triangles")
-            #expect((layer.hostIndices != nil) == (name != "test-figure"), "\(name)")
+            #expect((layer.hostIndices != nil) == (name != "bake-figure-stranded"), "\(name)")
             let host = try #require(bindings.hosts[layer.id]?.mesh)
             if let cells = layer.hostIndices {
                 // Its even cells follow its vertices along its drawing, and are what rides it finds its place on.
