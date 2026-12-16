@@ -1316,11 +1316,17 @@ private struct BakeOracle: Decodable {
         // The texels a picture wrote, each one; their colours to the byte (one texel of the inset's a level off), but for
         // some read between two levels (a GPU's level is its own log2), a level off. Job 0, larger than its pixels, reads
         // the first level alone.
-        let other = (0..<(w * h)).filter { got[$0 * 4 + 3] != job.baked[$0 * 4 + 3] }
+        var other: [Int] = [], off: [Int] = [], written = 0
+        for at in stride(from: 0, to: got.count, by: 4) {
+            if got[at + 3] != job.baked[at + 3] { other.append(at / 4) }
+            if got[at + 3] > 0 { written += 1 }
+            var far = 0
+            for c in at..<(at + 3) { far = max(far, abs(Int(got[c]) - Int(job.baked[c]))) }
+            if far > 0 { off.append(far) }
+        }
         #expect(other.isEmpty, "job \(i): written by one alone \(other)")
-        let off = (0..<(w * h)).map { k in (0..<3).map { abs(Int(got[k * 4 + $0]) - Int(job.baked[k * 4 + $0])) }.max() ?? 0 }.filter { $0 > 0 }
-        let written = (0..<(w * h)).filter { got[$0 * 4 + 3] > 0 }.count
-        let allowed = i != 0 && job.passes.contains(where: \.mip) ? written * 9 / 20 : 1
+        let between = i != 0 && job.passes.contains { $0.mip }
+        let allowed = between ? written * 9 / 20 : 1
         #expect(off.count <= allowed && off.allSatisfy { $0 == 1 }, "job \(i): \(off.count) of \(written) texels off, by up to \(off.max() ?? 0)")
         near += off.count
     }
