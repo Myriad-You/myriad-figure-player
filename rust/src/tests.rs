@@ -1791,7 +1791,7 @@ fn her_temples_clear_to_the_row_her_eyes_stand_at_where_the_package_gives_thirds
 #[test]
 fn her_scalps_band_is_set_by_where_her_eyes_stand_unrounded() {
     // Her back hair, her face and her fringe, her eyes at thirds of a pixel: the band runs from 0.65 to 0.85 of the way
-    // from her face's top to her eyes (`crownOverlap.ts`), as doubles have it, with one eye too.
+    // from her face's top to her eyes (`crownOcclusion.ts`), as doubles have it, with one eye too.
     let (face_y, eye_y, back_y) = (33.666666666666664, 84.66666666666667, 13.333333333333334);
     let mut layers: Vec<serde_json::Value> = ["back-hair", "face", "front-hair"].iter().map(|role| layer(role, role, None, None, [90.0, 0.0, 120.0, 120.0])).collect();
     for (l, y) in layers.iter_mut().zip([back_y, face_y, face_y]) {
@@ -2212,6 +2212,16 @@ fn her_earrings_drawn_in_one_layer_hang_one_each_side_and_a_repeated_layer_is_le
     assert!((right.atlas.x - 50.0 / 256.0).abs() < 1e-6 && (right.atlas.w - 50.0 / 256.0).abs() < 1e-6, "{:?}", right.atlas);
     // The charm hangs from the earring it lies on.
     assert_eq!(playback.layers[2].cut.as_ref().map(|c| c.from.as_str()), Some("earwear-R"));
+
+    // Drawn with her face turned a little: they part at her face's middle as it was measured, not halfway between its sides.
+    let turned = |x: f32, _: f32| if !(60.0..80.0).contains(&x) { [200, 170, 60, 255] } else { [0, 0, 0, 0] };
+    let (mut playback, rgba) = painted(&[("earwear", "earwear", [0.0, 30.0, 100.0, 20.0], 0, &turned)]);
+    playback.layers[0].group = Some("head".into());
+    let face = playback.anchors.face;
+    assert_eq!((face.x0 + face.x1) / 2.0, 50.0);
+    playback.anchors.face.cx = Some(70.0);
+    crate::accessory::sort(&mut playback, &Pixels::new(256, 256, rgba));
+    assert_eq!(playback.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["earwear-L", "earwear-R"]);
 
     // A band across her head stays whole.
     let band = |_: f32, _: f32| [200, 170, 60, 255];

@@ -517,6 +517,9 @@ pub struct Playback {
     /// Her eyes' outer corners, left and right, `[x, y]` (`anchors.eyeL.x0`, `y0`, `eyeR.x1`, `y0`), likewise.
     #[serde(skip)]
     pub(crate) exact_eyes: [[f64; 2]; 2],
+    /// Her face's middle across the canvas (`anchors.face.cx`), likewise.
+    #[serde(skip)]
+    pub(crate) exact_face_cx: f64,
     /// Her neck's pivot across the canvas (`anchors.neckPivot.x`), likewise.
     #[serde(skip)]
     pub(crate) exact_neck_x: f64,
@@ -1048,10 +1051,13 @@ impl Playback {
         x1 - x0
     }
 
-    /// The middle of her face across the canvas, as the web reads it.
+    /// Where her face's middle is across the canvas (`anchors.face.cx`, measured on its own, not halfway between its
+    /// sides) as the web reads it (in doubles), unless it has been moved since it was read.
     pub(crate) fn face_center_x(&self) -> f64 {
-        let [x0, x1] = self.face_sides();
-        (x0 + x1) / 2.0
+        match self.anchors.face.cx {
+            Some(cx) if self.exact_face_cx as f32 == cx => self.exact_face_cx,
+            _ => self.anchors.face.center().0 as f64,
+        }
     }
 
     /// Her neck's pivot across the canvas as the web reads it (in doubles), unless it has been moved since it was read.
@@ -1147,6 +1153,8 @@ impl Playback {
         struct Face64 {
             x0: f64,
             x1: f64,
+            #[serde(default)]
+            cx: Option<f64>,
         }
         #[derive(Deserialize)]
         struct Size64 {
@@ -1178,7 +1186,8 @@ impl Playback {
         crate::pieces::play(&mut playback);
         if let Ok(sizes) = serde_json::from_slice::<Sizes>(manifest) {
             playback.exact_widths = [sizes.playback.anchors.face.x0, sizes.playback.anchors.face.x1, sizes.playback.pixel_canvas.width];
-            let Anchors64 { eye_l, eye_r, neck_pivot, .. } = sizes.playback.anchors;
+            let Anchors64 { face, eye_l, eye_r, neck_pivot } = sizes.playback.anchors;
+            playback.exact_face_cx = face.cx.unwrap_or_default();
             playback.exact_eyes = [eye_l.map_or([0.0; 2], |e| [e.x0, e.y0]), eye_r.map_or([0.0; 2], |e| [e.x1, e.y0])];
             playback.exact_neck_x = neck_pivot.x;
             for (layer, size) in playback.layers.iter_mut().zip(sizes.playback.layers) {
