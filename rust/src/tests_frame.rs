@@ -921,10 +921,11 @@ fn jewellery_is_placed_vertex_by_vertex_where_the_reference_player_couples_it() 
     let (manifest, atlas) = held_alone_package(&lone);
     let mut rig = crate::Rig::read(&manifest, &atlas).unwrap();
     let (hair, neck) = (layer_named(&rig, "lone-hair"), layer_named(&rig, "lone-neck"));
-    for i in [hair, neck] {
-        rig.playback.layers[i].fade = Some("smile".into());
-    }
     let coupled = |rig: &crate::Rig, i: usize| crate::attach::coupled(&rig.playback, &rig.playback.layers[i]);
+    assert!(!coupled(&rig, hair) && !coupled(&rig, neck), "of a kind held rigid");
+    for i in [hair, neck] {
+        rig.playback.layers[i].fade = Some("accentSparkle".into());
+    }
     assert!(coupled(&rig, hair) && !coupled(&rig, neck), "a head's on its shell, a neck's on none");
     rig.playback.shell_profile.enabled = false;
     assert!(!coupled(&rig, hair), "her shell off");
