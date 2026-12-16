@@ -275,6 +275,24 @@ impl Layer {
         if self.exact.map(|v| v as f32) == kept { self.exact } else { kept.map(f64::from) }
     }
 
+    /// Where its drawing ends, down the canvas.
+    pub(crate) fn bottom(&self) -> f64 {
+        let [_, y, _, h] = self.rect();
+        y + h
+    }
+
+    /// The middle of its rectangle.
+    pub(crate) fn middle(&self) -> [f64; 2] {
+        let [x, y, w, h] = self.rect();
+        [x + w / 2.0, y + h / 2.0]
+    }
+
+    /// Whether its rectangle and `other`'s overlap.
+    pub(crate) fn overlaps(&self, other: &Layer) -> bool {
+        let ([ax, ay, aw, ah], [bx, by, bw, bh]) = (self.rect(), other.rect());
+        ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
+    }
+
     /// Its region as read, in shares of the atlas `height` rows high it is in now, if it is still where it was read;
     /// `read` is how high the atlas was read (rows have been laid below it since, `split`, `mouth::reserve`, and every
     /// region moved up to make room, in singles: what was read and what is kept may part by an ulp or so of a single,
@@ -496,6 +514,15 @@ pub struct Playback {
     /// doubles), before they were kept in `anchors` and `pixel_canvas`.
     #[serde(skip)]
     pub(crate) exact_widths: [f64; 3],
+    /// Her eyes' outer corners, left and right, `[x, y]` (`anchors.eyeL.x0`, `y0`, `eyeR.x1`, `y0`), likewise.
+    #[serde(skip)]
+    pub(crate) exact_eyes: [[f64; 2]; 2],
+    /// Her face's middle across the canvas (`anchors.face.cx`), likewise.
+    #[serde(skip)]
+    pub(crate) exact_face_cx: f64,
+    /// Her neck's pivot across the canvas (`anchors.neckPivot.x`), likewise.
+    #[serde(skip)]
+    pub(crate) exact_neck_x: f64,
 }
 
 fn lenient_keys<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<HashMap<String, TurnKey>>, D::Error> {
@@ -1010,18 +1037,46 @@ impl Lattice {
 }
 
 impl Playback {
-    /// Her face's width (`anchors.face.x1 - x0`) as the web reads it (in doubles), unless her face's anchors have been
-    /// moved since they were read.
-    pub(crate) fn face_width(&self) -> f64 {
+    /// Her face's sides (`anchors.face.x0`, `x1`) as the web reads them (in doubles), unless they have been moved since
+    /// they were read.
+    fn face_sides(&self) -> [f64; 2] {
         let [x0, x1, _] = self.exact_widths;
         let face = &self.anchors.face;
-        if x0 as f32 == face.x0 && x1 as f32 == face.x1 { x1 - x0 } else { face.x1 as f64 - face.x0 as f64 }
+        if x0 as f32 == face.x0 && x1 as f32 == face.x1 { [x0, x1] } else { [face.x0 as f64, face.x1 as f64] }
+    }
+
+    /// Her face's width, as the web reads it.
+    pub(crate) fn face_width(&self) -> f64 {
+        let [x0, x1] = self.face_sides();
+        x1 - x0
+    }
+
+    /// Where her face's middle is across the canvas (`anchors.face.cx`, measured on its own, not halfway between its
+    /// sides) as the web reads it (in doubles), unless it has been moved since it was read.
+    pub(crate) fn face_center_x(&self) -> f64 {
+        match self.anchors.face.cx {
+            Some(cx) if self.exact_face_cx as f32 == cx => self.exact_face_cx,
+            _ => self.anchors.face.center().0 as f64,
+        }
+    }
+
+    /// Her neck's pivot across the canvas as the web reads it (in doubles), unless it has been moved since it was read.
+    pub(crate) fn neck_x(&self) -> f64 {
+        let x = self.anchors.neck_pivot.x;
+        if self.exact_neck_x as f32 == x { self.exact_neck_x } else { x as f64 }
     }
 
     /// Her canvas's width as the web reads it (in doubles), unless it has been resized since it was read.
     pub(crate) fn canvas_width(&self) -> f64 {
         let [_, _, width] = self.exact_widths;
         if width as f32 == self.pixel_canvas.width { width } else { self.pixel_canvas.width as f64 }
+    }
+
+    /// Her eyes' outer corners, left and right, `[x, y]`, as the web reads them (in doubles), unless they have been moved
+    /// since they were read; none for an eye she has not.
+    pub(crate) fn eye_corners(&self) -> [Option<[f64; 2]>; 2] {
+        let kept = [self.anchors.eye_l.map(|e| [e.x0, e.y0]), self.anchors.eye_r.map(|e| [e.x1, e.y0])];
+        [0, 1].map(|i| kept[i].map(|p| if self.exact_eyes[i].map(|v| v as f32) == p { self.exact_eyes[i] } else { p.map(f64::from) }))
     }
 
     /// The playback in `manifest`, checked the way the Mac's preview checks it.
@@ -1075,13 +1130,31 @@ impl Playback {
             width: f64,
         }
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Anchors64 {
             face: Face64,
+            #[serde(default)]
+            eye_l: Option<Eye64>,
+            #[serde(default)]
+            eye_r: Option<Eye64>,
+            neck_pivot: X64,
+        }
+        #[derive(Deserialize)]
+        struct X64 {
+            x: f64,
+        }
+        #[derive(Deserialize)]
+        struct Eye64 {
+            x0: f64,
+            x1: f64,
+            y0: f64,
         }
         #[derive(Deserialize)]
         struct Face64 {
             x0: f64,
             x1: f64,
+            #[serde(default)]
+            cx: Option<f64>,
         }
         #[derive(Deserialize)]
         struct Size64 {
@@ -1113,6 +1186,10 @@ impl Playback {
         crate::pieces::play(&mut playback);
         if let Ok(sizes) = serde_json::from_slice::<Sizes>(manifest) {
             playback.exact_widths = [sizes.playback.anchors.face.x0, sizes.playback.anchors.face.x1, sizes.playback.pixel_canvas.width];
+            let Anchors64 { face, eye_l, eye_r, neck_pivot } = sizes.playback.anchors;
+            playback.exact_face_cx = face.cx.unwrap_or_default();
+            playback.exact_eyes = [eye_l.map_or([0.0; 2], |e| [e.x0, e.y0]), eye_r.map_or([0.0; 2], |e| [e.x1, e.y0])];
+            playback.exact_neck_x = neck_pivot.x;
             for (layer, size) in playback.layers.iter_mut().zip(sizes.playback.layers) {
                 layer.exact = [size.x, size.y, size.w, size.h];
                 layer.exact_atlas = [size.atlas.x, size.atlas.y, size.atlas.w, size.atlas.h];
@@ -1208,7 +1285,7 @@ fn glint_spots(playback: &Playback, pixels: &crate::split::Pixels, drawn: &[(Str
                 }
                 None => pixels.layer(l)?,
             };
-            let spots = crate::glint::find_spots(&l.role, [l.x as f64, l.y as f64, l.w as f64, l.h as f64], &art.pixels, art.width, art.height);
+            let spots = crate::glint::find_spots(&l.role, l.rect(), &art.pixels, art.width, art.height);
             (!spots.is_empty()).then_some((i, spots))
         })
         .collect()
@@ -1301,7 +1378,7 @@ pub(crate) fn crops(playback: &Playback, pixels: &crate::split::Pixels) -> Vec<u
     let Some(shoulders) = &playback.shoulders else { return Vec::new() };
     let layers = &playback.layers;
     let torso = &layers[shoulders.torso];
-    let bottom = |l: &Layer| (l.y + l.h) as f64;
+    let bottom = Layer::bottom;
     let content = layers.iter().filter(|l| l.drawable()).map(bottom).fold(f64::NEG_INFINITY, f64::max);
     let cut = |l: &Layer| pixels.layer(l).is_some_and(|art| crate::contact::cut_edge(&art));
     // A split figure's top is read as the one surface it draws (format §5.14.5).
@@ -1373,7 +1450,7 @@ impl Rig {
             .filter(|l| l.role == "collar-front")
             .filter_map(|l| {
                 let art = crate::split::crop(l, width as usize, height as usize, &rgba)?;
-                Some((l.name.clone(), crate::collar::contact(l, &art, playback.anchors.neck_pivot.x as f64)?))
+                Some((l.name.clone(), crate::collar::contact(l, &art, playback.neck_x())?))
             })
             .collect();
         // A head accessory as it was drawn, before anything is cleared or cut from it: the halves of

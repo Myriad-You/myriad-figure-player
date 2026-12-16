@@ -269,7 +269,7 @@ impl Crop {
                     || standing
                     || shell && crate::shell::Mode::for_layer(layer.group.as_deref(), &layer.role).is_some();
                 let range = mesh.ranges[index].clone().filter(|_| bends)?;
-                let bottom = (layer.y + layer.h) as f64;
+                let bottom = layer.bottom();
                 let mut edge: Vec<usize> = host.clone().filter(|&i| (mesh.rest[i][1] as f64 - bottom).abs() < 0.5).collect();
                 edge.sort_by(|&a, &b| mesh.rest[a][0].total_cmp(&mesh.rest[b][0]));
                 let own_edge: Vec<usize> = range.clone().filter(|&i| (mesh.rest[i][1] as f64 - bottom).abs() < 0.5).collect();

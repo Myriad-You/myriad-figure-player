@@ -69,7 +69,7 @@ impl Silhouette {
     }
 
     fn new(layer: &Layer, width: usize, height: usize, alpha: impl Fn(usize, usize) -> u8) -> Option<Silhouette> {
-        let (lx, ly, lw, lh) = (layer.x as f64, layer.y as f64, layer.w as f64, layer.h as f64);
+        let [lx, ly, lw, lh] = layer.rect();
         if width < 4 || height < 8 || lw <= 0.0 || lh <= 0.0 || lh > 32768.0 {
             return None;
         }
@@ -536,10 +536,10 @@ pub(crate) fn features(layers: &[Layer]) -> Vec<Option<Feature>> {
         let ordinary: Vec<usize> = group.iter().copied().filter(|&i| everyday.contains(&layers[i].role.as_str())).collect();
         let bounds = if ordinary.is_empty() { group } else { &ordinary };
         let fold = |f: fn(&Layer) -> f64, pick: fn(f64, f64) -> f64| bounds.iter().map(|&i| f(&layers[i])).reduce(pick).unwrap_or(0.0);
-        let left = fold(|l| l.x as f64, f64::min);
-        let right = fold(|l| (l.x + l.w) as f64, f64::max);
-        let top = fold(|l| l.y as f64, f64::min);
-        let bottom = fold(|l| (l.y + l.h) as f64, f64::max);
+        let left = fold(|l| l.rect()[0], f64::min);
+        let right = fold(|l| l.rect()[0] + l.rect()[2], f64::max);
+        let top = fold(|l| l.rect()[1], f64::min);
+        let bottom = fold(Layer::bottom, f64::max);
         let feature = Feature {
             nose: kind == "nose",
             brow: kind == "brow",

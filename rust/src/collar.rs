@@ -140,7 +140,7 @@ pub(crate) fn plain(playback: &Playback, atlas: &mut Pixels) -> Vec<usize> {
     let Some(neck_id) = layers.iter().position(|l| l.role == "neck") else { return Vec::new() };
     let neck_layer = &layers[neck_id];
     let Some(neck_image) = atlas.layer(neck_layer) else { return Vec::new() };
-    let neck = [neck_layer.x as f64, neck_layer.y as f64, neck_layer.w as f64, neck_layer.h as f64];
+    let neck = neck_layer.rect();
     // Through the first front collar with a contact, the neck shows within its opening.
     let clip = layers
         .iter()
@@ -155,7 +155,7 @@ pub(crate) fn plain(playback: &Playback, atlas: &mut Pixels) -> Vec<usize> {
         .filter(|(i, l)| l.role == "collar-front" || ((l.role == "topwear" || l.role == "collar-back") && *i < neck_id))
         .filter_map(|(i, l)| {
             let image = crate::garment_mesh::as_read(atlas.layer(l)?);
-            Some(Garment { layer: i, bounds: [l.x as f64, l.y as f64, l.w as f64, l.h as f64], image, backing: l.role == "collar-back", in_front: l.role == "collar-front" })
+            Some(Garment { layer: i, bounds: l.rect(), image, backing: l.role == "collar-back", in_front: l.role == "collar-front" })
         })
         .collect();
     let front_alpha = |x: f64, y: f64| garments.iter().filter(|g| g.in_front).map(|g| alpha_of(g.bounds, &g.image, x, y)).max().unwrap_or(0);
@@ -277,7 +277,7 @@ pub struct Contact {
 /// width wide show around her neck (`neck_x`) within its upper 62%.
 pub fn contact(layer: &crate::package::Layer, image: &Art, neck_x: f64) -> Option<Contact> {
     let (w, h) = (image.width, image.height);
-    let (lx, ly, lw, lh) = (layer.x as f64, layer.y as f64, layer.w as f64, layer.h as f64);
+    let [lx, ly, lw, lh] = layer.rect();
     if w < 8 || h < 8 || image.pixels.len() != w * h * 4 || !(lw > 0.0 && lh > 0.0) || !neck_x.is_finite() {
         return None;
     }
@@ -380,11 +380,12 @@ pub fn contact(layer: &crate::package::Layer, image: &Art, neck_x: f64) -> Optio
 /// canvas (`frontCollarNeckWeights`' spans), none where it is not.
 pub(crate) fn neck_spans(layer: &crate::package::Layer, image: &Art) -> Vec<Option<(f64, f64)>> {
     let (w, h) = (image.width, image.height);
+    let [lx, _, lw, _] = layer.rect();
     (0..h)
         .map(|row| {
             let opaque: Vec<usize> = (0..w).filter(|&x| image.pixels[(row * w + x) * 4 + 3] >= 128).collect();
             let (left, right) = (*opaque.first()?, *opaque.last()?);
-            Some((layer.x as f64 + left as f64 / w as f64 * layer.w as f64, layer.x as f64 + (right + 1) as f64 / w as f64 * layer.w as f64))
+            Some((lx + left as f64 / w as f64 * lw, lx + (right + 1) as f64 / w as f64 * lw))
         })
         .collect()
 }
@@ -393,12 +394,13 @@ pub(crate) fn neck_spans(layer: &crate::package::Layer, image: &Art) -> Vec<Opti
 /// points) takes: all of it over the neck, fading out beside it within half its width there.
 pub(crate) fn neck_weights(rest: &[[f32; 2]], neck: &crate::package::Layer, spans: &[Option<(f64, f64)>]) -> Vec<f32> {
     let height = spans.len();
+    let [_, ny, _, nh] = neck.rect();
     rest.iter()
         .map(|r| {
             if height == 0 {
                 return 1.0;
             }
-            let row = ((r[1] as f64 - neck.y as f64) / neck.h as f64 * height as f64).floor().clamp(0.0, (height - 1) as f64) as usize;
+            let row = ((r[1] as f64 - ny) / nh * height as f64).floor().clamp(0.0, (height - 1) as f64) as usize;
             let Some((left, right)) = spans[row] else { return 1.0 };
             let x = r[0] as f64;
             let outside = (left - x).max(x - right).max(0.0);
@@ -417,8 +419,8 @@ pub(crate) fn clip(contact: &Contact, neck: &crate::package::Layer, collar: &cra
     if !contact.handles.iter().flatten().all(|v| v.is_finite()) || contact.pairs.iter().flatten().any(|&i| i >= contact.handles.len()) {
         return None;
     }
-    let (nx, ny, nw, nh) = (neck.x as f64, neck.y as f64, neck.w as f64, neck.h as f64);
-    let (cy, cw, ch) = (collar.y as f64, collar.w as f64, collar.h as f64);
+    let [nx, ny, nw, nh] = neck.rect();
+    let [_, cy, cw, ch] = collar.rect();
     let height = (ch * 0.16).min(nh * 0.1).max(7.0);
     let transition = ny.max(l[1] as f64 - height);
     let (margin, allowance) = (cw * 0.075, (cw * 0.01).clamp(1.0, 2.5));

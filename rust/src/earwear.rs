@@ -187,7 +187,8 @@ pub(crate) fn ornament_hang_start(layer: &Layer, width: usize, height: usize, al
             count += 1.0;
         }
     }
-    (count > 0.0).then(|| [layer.x as f64 + sum / count / width as f64 * layer.w as f64, layer.y as f64 + (pinned + 1) as f64 / height as f64 * layer.h as f64])
+    let [x, y, w, h] = layer.rect();
+    (count > 0.0).then(|| [x + sum / count / width as f64 * w, y + (pinned + 1) as f64 / height as f64 * h])
 }
 
 /// Her swinging earrings.
@@ -231,7 +232,7 @@ impl Earwear {
             // A head ornament is pinned in her hair: only what hangs from it swings (`bindHanging`).
             if let Some(part) = moving.filter(|p| p.separate && layer.role == "headwear") {
                 let Some(from) = image.as_ref().and_then(|i| ornament_hang_start(layer, i.width, i.height, |x, y| i.alpha(x, y))) else { continue };
-                let length = (layer.y + layer.h) as f64 - from[1];
+                let length = layer.bottom() - from[1];
                 if length > face_height * 0.05 {
                     let blend = HANG_BLEND * length.max(1.0);
                     let rest = mesh.ranges[index].clone().map_or(&[][..], |r| &mesh.rest[r]);
@@ -245,7 +246,7 @@ impl Earwear {
                 // A part the inventory says hangs on its own swings from its anchor to the bottom of
                 // its drawing, by what it is made of (`bindPartPhysics`).
                 Some(part) if part.separate => {
-                    let length = (layer.y + layer.h).max(part.bounds[3]) as f64 - anchor[1] as f64;
+                    let length = layer.bottom().max(part.bounds[3] as f64) - anchor[1] as f64;
                     (length > face_height * 0.05).then(|| Pendulum::new(length, face_height, side, Some(Tuning::of(part))))
                 }
                 // An earring it said nothing of still swings when its drawing hangs (`bind`), on the
@@ -455,12 +456,12 @@ impl Pieces {
             let at = crate::attach::At::bind(playback, mesh, host, [cut.anchor[0] as f64, cut.anchor[1] as f64]);
             let Some(part) = crate::split::cut_index(&layer.name).and_then(|i| parts.get(i)) else { continue };
             // Its pendulum runs from its cut to the bottom of its drawing (`bindPartPhysics`).
-            let length = (layer.y + layer.h).max(part.bounds[3]) as f64 - cut.anchor[1] as f64;
+            let length = layer.bottom().max(part.bounds[3] as f64) - cut.anchor[1] as f64;
             if face_height <= 0.0 || length <= face_height * 0.05 {
                 continue;
             }
             let side = if cut.anchor[0] < face.center().0 { -1.0 } else { 1.0 };
-            let reach = if part.stiffness >= 0.5 { 0.25 } else { 0.6 } * ((layer.y + layer.h - cut.anchor[1]) as f64).max(1.0);
+            let reach = if part.stiffness >= 0.5 { 0.25 } else { 0.6 } * (layer.bottom() - cut.anchor[1] as f64).max(1.0);
             let bend = mesh.rest[range]
                 .iter()
                 .map(|p| {
@@ -549,12 +550,13 @@ impl<'a> Image<'a> {
     fn hangs(&self, layer: &Layer, attachment_y: f32, face_height: f64) -> Option<f64> {
         let (top, bottom) = self.rows(32)?;
         let columns: Vec<usize> = (0..self.width).filter(|x| (top..=bottom).any(|y| self.alpha(*x, y) >= 32)).collect();
-        let width = (columns.last()? - columns.first()? + 1) as f64 * layer.w as f64 / self.width as f64;
-        let height = (bottom - top + 1) as f64 * layer.h as f64 / self.height as f64;
+        let [_, y, w, h] = layer.rect();
+        let width = (columns.last()? - columns.first()? + 1) as f64 * w / self.width as f64;
+        let height = (bottom - top + 1) as f64 * h / self.height as f64;
         if height < face_height * 0.09 || height < width * 1.25 {
             return None;
         }
-        let length = layer.y as f64 + (bottom + 1) as f64 * layer.h as f64 / self.height as f64 - attachment_y as f64;
+        let length = y + (bottom + 1) as f64 * h / self.height as f64 - attachment_y as f64;
         (length > 0.0).then_some(length)
     }
 }

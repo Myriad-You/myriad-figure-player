@@ -59,6 +59,7 @@ fn footprint(layer: &Layer, image: Option<&Art>) -> Vec<Footprint> {
     let Some(image) = image else { return Vec::new() };
     let alpha = |x: usize, y: usize| image.pixels[(y * image.width + x) * 4 + 3];
     let (mut top, mut bottom, mut opaque) = (image.height as i64, -1i64, 0usize);
+    let [lx, ly, lw, lh] = layer.rect();
     for y in 0..image.height {
         for x in 0..image.width {
             if alpha(x, y) >= 16 {
@@ -83,8 +84,8 @@ fn footprint(layer: &Layer, image: Option<&Art>) -> Vec<Footprint> {
             let include = index % stride == 0;
             index += 1;
             if include {
-                let px = layer.x as f64 + (x as f64 + 0.5) / image.width as f64 * layer.w as f64;
-                let py = layer.y as f64 + (y as f64 + 0.5) / image.height as f64 * layer.h as f64;
+                let px = lx + (x as f64 + 0.5) / image.width as f64 * lw;
+                let py = ly + (y as f64 + 0.5) / image.height as f64 * lh;
                 samples.push((px, py, a as f64 / 255.0));
             }
         }
@@ -95,10 +96,11 @@ fn footprint(layer: &Layer, image: Option<&Art>) -> Vec<Footprint> {
 /// `coverage`: how much of `samples`' weight lies on `layer`'s drawing.
 fn coverage(samples: &[Footprint], layer: &Layer, image: &Art) -> f64 {
     let (mut weight, mut supported) = (0.0, 0.0);
+    let [lx, ly, lw, lh] = layer.rect();
     for &(x, y, w) in samples {
         weight += w;
-        let ix = ((x - layer.x as f64) / layer.w as f64 * image.width as f64).floor();
-        let iy = ((y - layer.y as f64) / layer.h as f64 * image.height as f64).floor();
+        let ix = ((x - lx) / lw * image.width as f64).floor();
+        let iy = ((y - ly) / lh * image.height as f64).floor();
         if ix >= 0.0 && iy >= 0.0 && ix < image.width as f64 && iy < image.height as f64 {
             supported += w * image.pixels[(iy as usize * image.width + ix as usize) * 4 + 3] as f64 / 255.0;
         }
@@ -121,7 +123,7 @@ pub(crate) fn stands(layer: &Layer, hip: f64, ground: f64) -> bool {
     match layer.role.as_str() {
         "bottomwear" => true,
         "legwear" | "footwear" => matches!(layer.side.as_deref(), Some("L" | "R")),
-        role => layer.group.as_deref() == Some("body") && !NOT_ON_LEGS.contains(&role) && ((layer.y + layer.h / 2.0) as f64 - hip) / (ground - hip).max(1.0) > 0.45,
+        role => layer.group.as_deref() == Some("body") && !NOT_ON_LEGS.contains(&role) && (layer.middle()[1] - hip) / (ground - hip).max(1.0) > 0.45,
     }
 }
 
@@ -190,7 +192,7 @@ pub(crate) fn cut_anchors(playback: &mut Playback, pixels: &Pixels, halves: &Has
             let cut = layer.cut.as_ref()?;
             let host = layers.iter().position(|l| l.name == cut.from)?;
             let samples = footprint(layer, image(i).as_ref());
-            let mut center = centroid(&samples).unwrap_or([(layer.x + layer.w / 2.0) as f64, (layer.y + layer.h / 2.0) as f64]);
+            let mut center = centroid(&samples).unwrap_or(layer.middle());
             if let Some(art) = image(host).filter(|_| !samples.is_empty()) {
                 let on: Vec<Footprint> = samples.iter().copied().filter(|s| coverage(&[*s], &layers[host], &art) > 0.5).collect();
                 if let Some(c) = centroid(&on) {
@@ -215,7 +217,8 @@ fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>
     let layers = &playback.layers;
     let source = &layers[index];
     let samples = footprint(source, image(index).as_ref());
-    let mut center = centroid(&samples).unwrap_or([(source.x + source.w / 2.0) as f64, (source.y + source.h * if source.role == "earwear" { 0.12 } else { 0.5 }) as f64]);
+    let [sx, sy, sw, sh] = source.rect();
+    let mut center = centroid(&samples).unwrap_or([sx + sw / 2.0, sy + sh * if source.role == "earwear" { 0.12 } else { 0.5 }]);
     let holding: Vec<usize> = crate::mount::of(source).map_or_else(Vec::new, |mount| {
         let holding: Vec<usize> = (0..layers.len())
             .filter(|&c| {
@@ -260,7 +263,7 @@ fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>
             {
                 continue;
             }
-            let (x, y, w, h) = (candidate.x as f64, candidate.y as f64, candidate.w as f64, candidate.h as f64);
+            let [x, y, w, h] = candidate.rect();
             let dx = (x - center[0]).max(0.0).max(center[0] - x - w);
             let dy = (y - center[1]).max(0.0).max(center[1] - y - h);
             let next_distance = dx * dx + dy * dy;
@@ -319,7 +322,7 @@ fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Ar
     let neck_bottom = playback.anchors.neck_bottom as f64;
     playback.anchors.neck_top?;
     // One that follows what it is worn on rides that, not her neck and her top both.
-    if source.role != "neckwear" || crate::mount::of(source).is_some() || source.y as f64 >= neck_bottom || (source.y + source.h) as f64 <= neck_bottom {
+    if source.role != "neckwear" || crate::mount::of(source).is_some() || source.rect()[1] >= neck_bottom || source.bottom() <= neck_bottom {
         return None;
     }
     let samples = footprint(source, image(index).as_ref());
@@ -349,7 +352,6 @@ fn share_earring_hosts(playback: &Playback, held: &mut [(usize, Held)]) {
     let earrings: Vec<usize> = (0..held.len())
         .filter(|&k| layers[held[k].0].role == "earwear" && matches!(held[k].1, Held::Rigid(_)) && crate::mount::of(&layers[held[k].0]).is_none())
         .collect();
-    let touches = |a: &Layer, b: &Layer| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     let hold_of = |h: &Held| match h {
         Held::Rigid(hold) => *hold,
         Held::Bridge { upper, .. } => *upper,
@@ -363,7 +365,7 @@ fn share_earring_hosts(playback: &Playback, held: &mut [(usize, Held)]) {
         let mut i = 0;
         while i < group.len() {
             for &other in &earrings {
-                if !group.contains(&other) && touches(&layers[held[group[i]].0], &layers[held[other].0]) {
+                if !group.contains(&other) && layers[held[group[i]].0].overlaps(&layers[held[other].0]) {
                     group.push(other);
                 }
             }
@@ -397,7 +399,7 @@ fn share_hat_anchor(playback: &Playback, held: &mut [(usize, Held)], image: &imp
         let layer = &layers[index];
         let separate = playback.part_profile.as_ref().is_some_and(|p| p.parts.iter().any(|p| p.separate && p.layer.as_deref() == Some(layer.name.as_str())));
         let from = image(index).filter(|_| separate).and_then(|art| crate::earwear::ornament_hang_start(layer, art.width, art.height, |x, y| art.pixels[(y * art.width + x) * 4 + 3]));
-        from.is_some_and(|from| (layer.y + layer.h) as f64 - from[1] > face_height * 0.05)
+        from.is_some_and(|from| layer.bottom() - from[1] > face_height * 0.05)
     };
     let pieces: Vec<usize> = (0..held.len())
         .filter(|&k| {
@@ -405,7 +407,6 @@ fn share_hat_anchor(playback: &Playback, held: &mut [(usize, Held)], image: &imp
             layer.group.as_deref() == Some("head") && layer.role == "headwear" && matches!(held[k].1, Held::Rigid(_)) && !swings(k) && crate::mount::of(layer).is_none()
         })
         .collect();
-    let touches = |a: &Layer, b: &Layer| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     let mut placed = Vec::new();
     for &piece in &pieces {
         if placed.contains(&piece) {
@@ -415,7 +416,7 @@ fn share_hat_anchor(playback: &Playback, held: &mut [(usize, Held)], image: &imp
         let mut i = 0;
         while i < group.len() {
             for &other in &pieces {
-                if !group.contains(&other) && touches(&layers[held[group[i]].0], &layers[held[other].0]) {
+                if !group.contains(&other) && layers[held[group[i]].0].overlaps(&layers[held[other].0]) {
                     group.push(other);
                 }
             }

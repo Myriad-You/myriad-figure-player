@@ -1767,6 +1767,50 @@ fn each_layer_reads_its_own_pixels_and_a_repaint_is_the_repainted_layers_alone()
 }
 
 #[test]
+fn her_temples_clear_to_the_row_her_eyes_stand_at_where_the_package_gives_thirds() {
+    // Her face and her eyes at thirds of a pixel, as a canvas 1042 wide gives them: her eyes stand a whole number of rows
+    // down her face, and kept in singles (her face, her eyes, or both) a hair less, which clears a row fewer.
+    for (face_y, eye_y, rows) in [(33.666666666666664, 64.66666666666667, 31), (33.666666666666664, 54.666666666666664, 21), (33.333333333333336, 54.333333333333336, 21)] {
+        let mut face = layer("face", "face", None, None, [90.0, 0.0, 120.0, 120.0]);
+        let mut hair = layer("front-hair", "front-hair", None, None, [90.0, 0.0, 120.0, 120.0]);
+        for (l, x) in [(&mut face, 0.0), (&mut hair, 0.5)] {
+            l["y"] = serde_json::json!(face_y);
+            l["atlas"] = serde_json::json!({"x": x, "y": 0.0, "w": 120.0 / 256.0, "h": 120.0 / 256.0});
+        }
+        let mut m: serde_json::Value = serde_json::from_slice(&manifest(vec![face, hair])).unwrap();
+        for eye in ["eyeL", "eyeR"] {
+            m["anime25dPlayback"]["anchors"][eye]["y0"] = serde_json::json!(eye_y);
+        }
+        let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &png_of(256, 256, &[230, 200, 190, 255].repeat(256 * 256))).unwrap();
+        // Beside her left eye (it starts 10 px in from her face's edge), all under her hair.
+        let alpha = |row: usize| rig.atlas.levels[0][(row * 256 + 5) * 4 + 3];
+        assert!(alpha(rows - 1) < 255 && alpha(rows) == 255, "{face_y} {eye_y}: {:?}", [alpha(rows - 2), alpha(rows - 1), alpha(rows)]);
+    }
+}
+
+#[test]
+fn her_scalps_band_is_set_by_where_her_eyes_stand_unrounded() {
+    // Her back hair, her face and her fringe, her eyes at thirds of a pixel: the band runs from 0.65 to 0.85 of the way
+    // from her face's top to her eyes (`crownOcclusion.ts`), as doubles have it, with one eye too.
+    let (face_y, eye_y, back_y) = (33.666666666666664, 84.66666666666667, 13.333333333333334);
+    let mut layers: Vec<serde_json::Value> = ["back-hair", "face", "front-hair"].iter().map(|role| layer(role, role, None, None, [90.0, 0.0, 120.0, 120.0])).collect();
+    for (l, y) in layers.iter_mut().zip([back_y, face_y, face_y]) {
+        l["y"] = json!(y);
+    }
+    let mut m: serde_json::Value = serde_json::from_slice(&manifest(layers)).unwrap();
+    for eye in ["eyeL", "eyeR"] {
+        m["anime25dPlayback"]["anchors"][eye]["y0"] = json!(eye_y);
+    }
+    let mut playback = Playback::read(&serde_json::to_vec(&m).unwrap()).unwrap();
+    for _ in 0..2 {
+        let band = crate::crown::find(&playback, &Pixels::new(256, 256, vec![255; 256 * 256 * 4])).expect("covered by her fringe and her back hair").band;
+        let at = |share: f64| (face_y + (eye_y - face_y) * share - back_y) / 120.0;
+        assert!((band.start - at(0.65)).abs() < 1e-12 && (band.end - at(0.85)).abs() < 1e-12, "{band:?}");
+        playback.anchors.eye_r = None;
+    }
+}
+
+#[test]
 fn what_a_step_at_load_repaints_of_a_layer_that_layer_reads_from_then_on() {
     let at = |a: &Art, x: usize, y: usize| a.pixels[(y * a.width + x) * 4..][..4].to_vec();
     // Her face scribbled under her fringe: the face reads skin there once it is filled (`fillSkin`).
@@ -2168,6 +2212,16 @@ fn her_earrings_drawn_in_one_layer_hang_one_each_side_and_a_repeated_layer_is_le
     assert!((right.atlas.x - 50.0 / 256.0).abs() < 1e-6 && (right.atlas.w - 50.0 / 256.0).abs() < 1e-6, "{:?}", right.atlas);
     // The charm hangs from the earring it lies on.
     assert_eq!(playback.layers[2].cut.as_ref().map(|c| c.from.as_str()), Some("earwear-R"));
+
+    // Drawn with her face turned a little: they part at her face's middle as it was measured, not halfway between its sides.
+    let turned = |x: f32, _: f32| if !(60.0..80.0).contains(&x) { [200, 170, 60, 255] } else { [0, 0, 0, 0] };
+    let (mut playback, rgba) = painted(&[("earwear", "earwear", [0.0, 30.0, 100.0, 20.0], 0, &turned)]);
+    playback.layers[0].group = Some("head".into());
+    let face = playback.anchors.face;
+    assert_eq!((face.x0 + face.x1) / 2.0, 50.0);
+    playback.anchors.face.cx = Some(70.0);
+    crate::accessory::sort(&mut playback, &Pixels::new(256, 256, rgba));
+    assert_eq!(playback.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["earwear-L", "earwear-R"]);
 
     // A band across her head stays whole.
     let band = |_: f32, _: f32| [200, 170, 60, 255];

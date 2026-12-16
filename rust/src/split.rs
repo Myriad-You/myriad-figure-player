@@ -239,8 +239,8 @@ fn cut(layers: &[Layer], parts: &[Part], canvas: [f64; 2], height: usize, read: 
             continue;
         }
         let Some(art) = host_pixels.get(&host_id).cloned().or_else(|| read(host)) else { continue };
-        let (sx, sy) = (art.width as f64 / host.w as f64, art.height as f64 / host.h as f64);
-        let (hx, hy) = (host.x as f64, host.y as f64);
+        let [hx, hy, hw, hh] = host.rect();
+        let (sx, sy) = (art.width as f64 / hw, art.height as f64 / hh);
         let Some(found) = find_piece(&art, part, |x| (x - hx) * sx, |y| (y - hy) * sy) else { continue };
         let (x0, y0) = (found.x as f64, found.y as f64);
         let (pw, ph) = (found.piece.width as f64, found.piece.height as f64);
@@ -251,10 +251,8 @@ fn cut(layers: &[Layer], parts: &[Part], canvas: [f64; 2], height: usize, read: 
         source.phys = None;
         source.fade = None;
         source.z = host.z + 0.5;
-        source.x = (hx + x0 / sx) as f32;
-        source.y = (hy + y0 / sy) as f32;
-        source.w = (pw / sx) as f32;
-        source.h = (ph / sy) as f32;
+        source.exact = [hx + x0 / sx, hy + y0 / sy, pw / sx, ph / sy];
+        [source.x, source.y, source.w, source.h] = source.exact.map(|v| v as f32);
         // Where it was drawn in its host, in shares of the atlas as the package gives it (`atlas`, in doubles): what the
         // web reads it from as it reads its image (a modelled arm's pictures); drawn, it is laid on rows of its own.
         let ha = host.atlas_rect(height, Some(height));
@@ -284,7 +282,7 @@ fn host(part: &Part, layers: &[Layer], read: &impl Fn(&Layer) -> Option<Art>) ->
     let (cx, cy) = ((b[0] + b[2]) as f64 / 2.0, (b[1] + b[3]) as f64 / 2.0);
     let host = (0..layers.len()).rev().find(|&i| {
         let l = &layers[i];
-        let (x, y, w, h) = (l.x as f64, l.y as f64, l.w as f64, l.h as f64);
+        let [x, y, w, h] = l.rect();
         if !HOST_ROLES.contains(&l.role.as_str()) || l.fade.as_deref().is_some_and(|f| !f.is_empty()) || cx < x || cx >= x + w || cy < y || cy >= y + h {
             return false;
         }
@@ -300,12 +298,13 @@ fn host(part: &Part, layers: &[Layer], read: &impl Fn(&Layer) -> Option<Art>) ->
 /// drawing, by alpha, over the part of it its host still covers once it is out, its cut.
 fn attachment(piece: &Layer, art: &Art, host: &Layer, host_art: &Art) -> [f32; 2] {
     let mut samples = Vec::new();
+    let ([lx, ly, lw, lh], [ox, oy, ow, oh]) = (piece.rect(), host.rect());
     for y in 0..art.height {
         for x in 0..art.width {
             let alpha = art.pixels[art.at(x, y) + 3];
             if alpha >= 16 {
-                let px = piece.x as f64 + (x as f64 + 0.5) / art.width as f64 * piece.w as f64;
-                let py = piece.y as f64 + (y as f64 + 0.5) / art.height as f64 * piece.h as f64;
+                let px = lx + (x as f64 + 0.5) / art.width as f64 * lw;
+                let py = ly + (y as f64 + 0.5) / art.height as f64 * lh;
                 samples.push((px, py, alpha as f64 / 255.0));
             }
         }
@@ -320,8 +319,8 @@ fn attachment(piece: &Layer, art: &Art, host: &Layer, host_art: &Art) -> [f32; 2
         (mass > 0.0).then(|| [(sx / mass) as f32, (sy / mass) as f32])
     };
     let covered = |&&(x, y, _): &&(f64, f64, f64)| {
-        let hx = ((x - host.x as f64) / host.w as f64 * host_art.width as f64).floor();
-        let hy = ((y - host.y as f64) / host.h as f64 * host_art.height as f64).floor();
+        let hx = ((x - ox) / ow * host_art.width as f64).floor();
+        let hy = ((y - oy) / oh * host_art.height as f64).floor();
         hx >= 0.0
             && hy >= 0.0
             && (hx as usize) < host_art.width
@@ -899,6 +898,25 @@ mod tests {
         assert_eq!(alpha(&found.host, 10, 12), 255, "the band is still there");
         assert_eq!(&found.host.pixels[found.host.at(30, 12)..][..3], &[30, 30, 40], "the band runs on where it was cut");
         assert_eq!(alpha(&found.piece, 30 - found.x, 30 - found.y), 255);
+    }
+
+    #[test]
+    fn a_piece_lies_where_it_was_drawn_in_its_layer_unrounded() {
+        // Its layer at thirds of a pixel: the piece's place and size in doubles, as `partSplit.ts` has them.
+        let art = choker();
+        let at = 1.0 / 3.0;
+        let mut choker: Layer = serde_json::from_value(serde_json::json!({
+            "name": "neckwear", "role": "neckwear", "group": "body", "x": at, "y": at, "w": 60, "h": 60,
+            "atlas": {"x": 0, "y": 0, "w": 1, "h": 1}
+        }))
+        .unwrap();
+        choker.exact = [at, at, 60.0, 60.0];
+        let cuts = cut(&[choker], &[gem()], [300.0, 400.0], 60, |_| Some(art.clone()));
+        let [x, y, w, h] = cuts[0].source.rect();
+        assert_eq!([w, h], [cuts[0].pixels.width as f64, cuts[0].pixels.height as f64]);
+        for v in [x, y] {
+            assert!((v - at - (v - at).round()).abs() < 1e-12, "{v}");
+        }
     }
 
     #[test]

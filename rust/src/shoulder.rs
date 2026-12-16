@@ -18,7 +18,8 @@ struct Bounds {
 
 impl Bounds {
     fn of(layer: &Layer) -> Bounds {
-        Bounds { x: layer.x as f64, y: layer.y as f64, w: layer.w as f64, h: layer.h as f64 }
+        let [x, y, w, h] = layer.rect();
+        Bounds { x, y, w, h }
     }
 
     fn valid(&self) -> bool {

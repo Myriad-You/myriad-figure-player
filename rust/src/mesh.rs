@@ -132,8 +132,7 @@ impl Mesh {
 
     pub fn build(playback: &Playback) -> Result<Mesh, RigError> {
         let scale = (playback.pixel_canvas.width as f64 / 768.0).max(0.6);
-        let face = &playback.anchors.face;
-        let face_width = face.x1 as f64 - face.x0 as f64;
+        let face_width = playback.face_width();
         let eye_scale = (face_width / 333.0).max(0.25);
         let figure = playback.anchors.ground_y.is_some();
         // Her face is cut along its profile too, where it stands forward (`face-profile-grid`).
@@ -255,7 +254,7 @@ impl Mesh {
             for (arm, _) in &shoulders.arms {
                 let layer = &playback.layers[*arm];
                 if layer.drawable() && layer.phys.as_deref() != Some("hair") {
-                    surfaces[*arm] = crate::contact::surface(&host, &triangles, [layer.x, layer.y, layer.w, layer.h].map(|v| v as f64));
+                    surfaces[*arm] = crate::contact::surface(&host, &triangles, layer.rect());
                 }
             }
         }
