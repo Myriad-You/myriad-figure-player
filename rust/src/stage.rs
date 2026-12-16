@@ -802,8 +802,8 @@ impl Stage {
         }
         // Her accessories ride what they are on as it has gone (`RigAttachmentBindings.resolve`),
         // and her earrings swing from there.
-        let carried: Vec<_> = self.attachments.iter().filter_map(|attachment| attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref())).collect();
-        self.earwear.apply(&mut self.positions, rest, &carried, mesh, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()), frame.physics);
+        let mut carried: Vec<_> = self.attachments.iter().filter_map(|attachment| attachment.apply(mesh, rest, &mut self.positions, &self.turn, playback.turn_keyforms.is_some(), self.body.as_ref())).collect();
+        self.earwear.apply(&mut self.positions, rest, &mut carried, mesh, d, t, dt, self.body.as_ref().map_or(0.0, |b| b.head_ahead()), frame.physics);
         // A pendant cut out of her choker, a charm off her shoe: hung from where all of that left
         // what they were cut from.
         self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
@@ -826,8 +826,16 @@ impl Stage {
         let chest = self.body.as_ref().map(|b| b.arm_carry());
         self.modelled.apply_lift(&self.positions, mesh, &swing, chest, &on_body);
         let arms = self.modelled.draws(&self.positions, mesh, &on_body);
-        // Her jewellery's glints, once she is deformed and her layers' opacities are known.
-        let glints = self.glints.update(t, &mesh.rest, &self.positions, &mesh.indices, |layer| shown.get(layer).map_or(0.0, |s| s[0] as f64));
+        // Her jewellery's glints, once she is deformed and her layers' opacities are known. A star lies in its piece's own
+        // frame, carried by its `layerTransform` alone: a piece's held rigid, its carry; one held at both ends or placed
+        // vertex by vertex, none of its own; any other (fading with an expression, or held on nothing) goes by her head's
+        // or her body's move there, which the triangle under the star tells.
+        let carry = |layer: usize| match carried.iter().find(|k| k.layer == layer) {
+            Some(k) => Some([[k.drawn[0] as f64, k.drawn[1] as f64], [k.drawn[3] as f64, k.drawn[4] as f64]]),
+            None if self.attachments.iter().any(|a| a.layer() == layer) || crate::attach::coupled(playback, &playback.layers[layer]) => Some([[1.0, 0.0], [0.0, 1.0]]),
+            None => None,
+        };
+        let glints = self.glints.update(t, &mesh.rest, &self.positions, &mesh.indices, |layer| shown.get(layer).map_or(0.0, |s| s[0] as f64), carry);
         let pose = Pose {
             bend,
             lift: posture.lift,

@@ -75,7 +75,8 @@ fn a_figure_s_glints_come_and_go_as_the_reference_s_do() {
     let o = oracle();
     let run = &o["run"];
     let four = run["four"].as_array().unwrap();
-    // Each piece a square of two triangles, 0..10 on both axes, carried by its own transform.
+    // Each piece a square of two triangles, 0..10 on both axes, bent in its own frame (`bend`) and carried by its own
+    // transform.
     let square = [[0f32, 0.0], [10.0, 0.0], [0.0, 10.0], [10.0, 10.0]];
     let rest: Vec<[f32; 2]> = (0..four.len()).flat_map(|_| square).collect();
     let indices: Vec<u32> = (0..four.len() as u32).flat_map(|k| [0, 1, 2, 2, 1, 3].map(|i| k * 4 + i)).collect();
@@ -100,11 +101,13 @@ fn a_figure_s_glints_come_and_go_as_the_reference_s_do() {
             .iter()
             .enumerate()
             .map(|(v, p)| {
-                let (m, x, y) = (m[v / 4], (p[0] as f64 + shift) as f32 as f64, p[1] as f64);
+                let bend = if four[v / 4]["bend"].is_null() { [1.0, 0.0, 0.0, 1.0] } else { [0, 1, 2, 3].map(|k| f(&four[v / 4]["bend"][k])) };
+                let [px, py] = p.map(f64::from);
+                let (m, x, y) = (m[v / 4], (bend[0] * px + bend[2] * py + shift) as f32 as f64, (bend[1] * px + bend[3] * py) as f32 as f64);
                 [(m[0] as f64 * x + m[2] as f64 * y + m[4] as f64) as f32, (m[1] as f64 * x + m[3] as f64 * y + m[5] as f64) as f32]
             })
             .collect();
-        let draws = glints.update(time, &rest, &positions, &indices, |i| f(&four[i]["opacity"]));
+        let draws = glints.update(time, &rest, &positions, &indices, |i| f(&four[i]["opacity"]), |i| Some([[m[i][0] as f64, m[i][1] as f64], [m[i][2] as f64, m[i][3] as f64]]));
         let mut want = Vec::new();
         while let Some(s) = shown.next_if(|s| s["step"].as_u64() == Some(step as u64)) {
             want.push(s);

@@ -373,6 +373,12 @@ fn accessories_off_keyed_hosts_and_off_a_swinging_sleeve_ride_them_as_the_typesc
 /// pixels), standing on its `groundY` where it gives one, with its `turnKeyforms` and `added` (layers, each a copy of
 /// its `from` as given) where it gives them, each held alone by the host the reference player picks.
 fn held_alone(oracle: &serde_json::Value) -> FigureCore {
+    let (manifest, atlas) = held_alone_package(oracle);
+    FigureCore::read(&manifest, &atlas).unwrap()
+}
+
+/// `held_alone`'s package: its manifest and atlas.
+fn held_alone_package(oracle: &serde_json::Value) -> (Vec<u8>, Vec<u8>) {
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
     if !oracle["groundY"].is_null() {
         m["anime25dPlayback"]["anchors"]["groundY"] = oracle["groundY"].clone();
@@ -414,7 +420,7 @@ fn held_alone(oracle: &serde_json::Value) -> FigureCore {
         expected.insert(4, ("lone-sleeve", "handwear-R"));
     }
     assert_eq!(hosts, expected);
-    FigureCore::read(&manifest, &atlas).unwrap()
+    (manifest, atlas)
 }
 
 #[test]
@@ -867,6 +873,67 @@ fn a_glint_is_drawn_right_after_its_pieces_own_draw_as_the_renderer_draws_it() {
     assert_eq!(layout.star_size as usize, crate::glint::STAR_SIZE);
     assert_eq!(layout.star, crate::glint::star_pixels(crate::glint::STAR_SIZE));
     assert_eq!(layout.star.len(), (layout.star_size * layout.star_size * 4) as usize);
+}
+
+#[test]
+fn a_glint_stays_square_on_a_piece_her_heads_key_squeezes() {
+    // `accessoryGlint.ts` draws the star in its piece's own frame, carried by its `layerTransform` alone: held rigid,
+    // its host's turn there and no stretch. Her head's key bends the piece's vertices in that frame, not the star.
+    let mut lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone-keyed.json")).unwrap();
+    // Narrower and sheared all over: what is drawn at the sides of its box rests 8 px further out, and up or down.
+    let x = [-1, 0, 1].map(|k| k as f64 * 8.0);
+    let back: Vec<f64> = (0..3).flat_map(|_| (0..3).flat_map(|c| [x[c], x[c]])).collect();
+    let key = serde_json::json!({ "box": [4, 2, 36, 34], "grid": 3, "back": back });
+    lone["turnKeyforms"]["headwear"] = serde_json::json!({ "plus": key, "minus": key });
+    let (manifest, atlas) = held_alone_package(&lone);
+    let mut rig = crate::Rig::read(&manifest, &atlas).unwrap();
+    let piece = layer_named(&rig, "lone-hair");
+    let l = &rig.playback.layers[piece];
+    let spot = crate::glint::Spot { x: l.x as f64 + l.w as f64 / 2.0, y: l.y as f64 + l.h as f64 / 2.0, radius: 2.0, color: [1.0; 3], score: 10.0 };
+    rig.playback.glints = vec![(piece, vec![spot])];
+    let mut core = crate::FigurePlayer::with_driving(rig, crate::BasicDriving::seeded(1)).unwrap();
+    assert!(core.set("headYaw", 1.0) && core.set("headRoll", 0.5));
+    let (mut seen, mut squeezed, mut turned) = (0, false, 0f64);
+    for _ in 0..60 {
+        let pose = core.tick(1.0 / 60.0);
+        let Some(star) = pose.glints.iter().find(|g| g.layer == piece) else { continue };
+        let [a, b, c, _] = star.corners.map(|p| p.map(f64::from));
+        let (across, down) = ([b[0] - a[0], b[1] - a[1]], [c[0] - a[0], c[1] - a[1]]);
+        let (w, h) = (across[0].hypot(across[1]), down[0].hypot(down[1]));
+        assert!(w > 1.0 && (w - h).abs() < 1e-3 * w && (across[0] * down[0] + across[1] * down[1]).abs() < 1e-3 * w * w, "{:?}", star.corners);
+        seen += 1;
+        turned = turned.max((across[1] / w).abs());
+        // Its own mesh there is not square.
+        let at = core.mesh().ranges[piece].clone().unwrap();
+        let (rest, now) = (&core.mesh().rest[at.clone()], &core.positions()[at]);
+        let (first, last) = (0, rest.iter().position(|p| p[1] > rest[0][1]).unwrap() - 1);
+        let wide = |p: &[[f32; 2]]| (p[last][0] - p[first][0]).hypot(p[last][1] - p[first][1]);
+        squeezed |= wide(now) < 0.9 * wide(rest);
+    }
+    // And it is turned with her head.
+    assert!(seen > 10 && squeezed && turned > 0.05, "{seen} {squeezed} {turned}");
+}
+
+#[test]
+fn jewellery_is_placed_vertex_by_vertex_where_the_reference_player_couples_it() {
+    // `resolveAnime25DLayerDeformationPolicy`'s `coupled`: her head's shell, or hair's sway. A fade is not among them.
+    let lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone-keyed.json")).unwrap();
+    let (manifest, atlas) = held_alone_package(&lone);
+    let mut rig = crate::Rig::read(&manifest, &atlas).unwrap();
+    let (hair, neck) = (layer_named(&rig, "lone-hair"), layer_named(&rig, "lone-neck"));
+    let coupled = |rig: &crate::Rig, i: usize| crate::attach::coupled(&rig.playback, &rig.playback.layers[i]);
+    assert!(!coupled(&rig, hair) && !coupled(&rig, neck), "of a kind held rigid");
+    for i in [hair, neck] {
+        rig.playback.layers[i].fade = Some("accentSparkle".into());
+    }
+    assert!(coupled(&rig, hair) && !coupled(&rig, neck), "a head's on its shell, a neck's on none");
+    rig.playback.shell_profile.enabled = false;
+    assert!(!coupled(&rig, hair), "her shell off");
+    rig.playback.shell_profile.enabled = true;
+    rig.playback.shell_profile.blend = 0.0;
+    assert!(!coupled(&rig, hair), "her shell blended out");
+    rig.playback.layers[neck].phys = Some("hair".into());
+    assert!(coupled(&rig, neck), "swaying as hair");
 }
 
 /// How far a lock's vertex may stand from where the TypeScript player placed it as her hair swings, in canvas pixels.
