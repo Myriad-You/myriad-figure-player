@@ -2949,7 +2949,13 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         let dx = (frame as f64 * 3.0).min(45.0);
         let k = crate::attach::Carried { layer: 1, m: [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (dx + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0], anchor: hold.anchor, lean: None, keyed: None, drawn: [0.0; 9] };
         let mut a: Vec<[f32; 2]> = mesh.rest.iter().map(|&r| placed_at(&k, r)).collect();
-        by_carry.apply(&mut a, &mesh.rest, std::slice::from_mut(&mut k.clone()), &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
+        let mut swung = k.clone();
+        by_carry.apply(&mut a, &mesh.rest, std::slice::from_mut(&mut swung), &mesh, &d, frame as f64 / 60.0, 1.0 / 60.0, 0.0, true);
+        // Its swing is left as its carry is drawn: what lies on it (a glint's star) goes by it.
+        let drawn = crate::attach::Carried { m: swung.drawn, ..k.clone() };
+        for i in charm.clone() {
+            assert_eq!(placed_at(&drawn, mesh.rest[i]), a[i], "frame {frame} vertex {i}");
+        }
         let (roll, pitch) = by_carry.swing(1).unwrap();
         pitched |= pitch.abs() > 1e-3;
         // As `EarwearPhysics.apply` writes it: Rz(roll) Rx(pitch) Ry(twist), projected, hung where the carry has its pin.

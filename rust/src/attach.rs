@@ -23,6 +23,15 @@ pub(crate) fn rigid(layer: &Layer) -> bool {
         && ["neckwear", "eyewear", "earwear", "headwear", "wings", "tail", "objects", "arm-variant", "unknown"].contains(&layer.role.as_str())
 }
 
+/// Whether the reference player places a piece of jewellery that is not held rigid vertex by vertex, leaving it no
+/// transform of its own (`!shaderGlobalTransform`, `resolveAnime25DLayerDeformationPolicy`'s `coupled`): on her head's
+/// shell where it is on, or swaying as hair. Fading with an expression does not make it so. For earwear, headwear and
+/// neckwear only: the policy's other branches (a top, a skirt, a collar, bangs) are never theirs.
+pub(crate) fn coupled(playback: &Playback, layer: &Layer) -> bool {
+    let shell = &playback.shell_profile;
+    layer.phys.as_deref() == Some("hair") || (layer.group.as_deref() == Some("head") && shell.enabled && shell.blend > 0.0)
+}
+
 /// Where an accessory is held: its host and the point on it, canvas pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hold {

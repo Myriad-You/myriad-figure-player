@@ -893,7 +893,7 @@ fn a_glint_stays_square_on_a_piece_her_heads_key_squeezes() {
     rig.playback.glints = vec![(piece, vec![spot])];
     let mut core = crate::FigurePlayer::with_driving(rig, crate::BasicDriving::seeded(1)).unwrap();
     assert!(core.set("headYaw", 1.0) && core.set("headRoll", 0.5));
-    let (mut seen, mut squeezed) = (0, false);
+    let (mut seen, mut squeezed, mut turned) = (0, false, 0f64);
     for _ in 0..60 {
         let pose = core.tick(1.0 / 60.0);
         let Some(star) = pose.glints.iter().find(|g| g.layer == piece) else { continue };
@@ -902,6 +902,7 @@ fn a_glint_stays_square_on_a_piece_her_heads_key_squeezes() {
         let (w, h) = (across[0].hypot(across[1]), down[0].hypot(down[1]));
         assert!(w > 1.0 && (w - h).abs() < 1e-3 * w && (across[0] * down[0] + across[1] * down[1]).abs() < 1e-3 * w * w, "{:?}", star.corners);
         seen += 1;
+        turned = turned.max((across[1] / w).abs());
         // Its own mesh there is not square.
         let at = core.mesh().ranges[piece].clone().unwrap();
         let (rest, now) = (&core.mesh().rest[at.clone()], &core.positions()[at]);
@@ -909,7 +910,29 @@ fn a_glint_stays_square_on_a_piece_her_heads_key_squeezes() {
         let wide = |p: &[[f32; 2]]| (p[last][0] - p[first][0]).hypot(p[last][1] - p[first][1]);
         squeezed |= wide(now) < 0.9 * wide(rest);
     }
-    assert!(seen > 10 && squeezed, "{seen} {squeezed}");
+    // And it is turned with her head.
+    assert!(seen > 10 && squeezed && turned > 0.05, "{seen} {squeezed} {turned}");
+}
+
+#[test]
+fn jewellery_is_placed_vertex_by_vertex_where_the_reference_player_couples_it() {
+    // `resolveAnime25DLayerDeformationPolicy`'s `coupled`: her head's shell, or hair's sway. A fade is not among them.
+    let lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone-keyed.json")).unwrap();
+    let (manifest, atlas) = held_alone_package(&lone);
+    let mut rig = crate::Rig::read(&manifest, &atlas).unwrap();
+    let (hair, neck) = (layer_named(&rig, "lone-hair"), layer_named(&rig, "lone-neck"));
+    for i in [hair, neck] {
+        rig.playback.layers[i].fade = Some("smile".into());
+    }
+    let coupled = |rig: &crate::Rig, i: usize| crate::attach::coupled(&rig.playback, &rig.playback.layers[i]);
+    assert!(coupled(&rig, hair) && !coupled(&rig, neck), "a head's on its shell, a neck's on none");
+    rig.playback.shell_profile.enabled = false;
+    assert!(!coupled(&rig, hair), "her shell off");
+    rig.playback.shell_profile.enabled = true;
+    rig.playback.shell_profile.blend = 0.0;
+    assert!(!coupled(&rig, hair), "her shell blended out");
+    rig.playback.layers[neck].phys = Some("hair".into());
+    assert!(coupled(&rig, neck), "swaying as hair");
 }
 
 /// How far a lock's vertex may stand from where the TypeScript player placed it as her hair swings, in canvas pixels.

@@ -576,7 +576,7 @@ impl Glints {
     /// Moves the glints on to `time` (her own seconds), once she is deformed for it: `positions`
     /// where her vertices are drawn (`rest` where they started, `indices` her triangles) and
     /// `opacity` each layer's this frame; `carry` the linear part of each layer's own transform (the columns where a step
-    /// across and a step down in its frame go), or none where its triangles went whole by it and tell. The glints
+    /// across and a step down in its frame go), or none where the triangle under the star tells. The glints
     /// showing, to draw over their pieces.
     #[allow(clippy::type_complexity)]
     pub fn update(

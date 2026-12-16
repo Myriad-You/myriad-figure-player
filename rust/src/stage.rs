@@ -827,12 +827,12 @@ impl Stage {
         self.modelled.apply_lift(&self.positions, mesh, &swing, chest, &on_body);
         let arms = self.modelled.draws(&self.positions, mesh, &on_body);
         // Her jewellery's glints, once she is deformed and her layers' opacities are known. A star lies in its piece's own
-        // frame, carried by its `layerTransform` alone: a piece's held rigid, its carry; one held at both ends or deformed
-        // vertex by vertex (as hair, or fading with an expression), none of its own; one rigid but held on nothing goes
-        // whole, and its triangles tell how.
+        // frame, carried by its `layerTransform` alone: a piece's held rigid, its carry; one held at both ends or placed
+        // vertex by vertex, none of its own; any other (fading with an expression, or held on nothing) goes by her head's
+        // or her body's move there, which the triangle under the star tells.
         let carry = |layer: usize| match carried.iter().find(|k| k.layer == layer) {
             Some(k) => Some([[k.drawn[0] as f64, k.drawn[1] as f64], [k.drawn[3] as f64, k.drawn[4] as f64]]),
-            None if self.attachments.iter().any(|a| a.layer() == layer) || !crate::attach::rigid(&playback.layers[layer]) => Some([[1.0, 0.0], [0.0, 1.0]]),
+            None if self.attachments.iter().any(|a| a.layer() == layer) || crate::attach::coupled(playback, &playback.layers[layer]) => Some([[1.0, 0.0], [0.0, 1.0]]),
             None => None,
         };
         let glints = self.glints.update(t, &mesh.rest, &self.positions, &mesh.indices, |layer| shown.get(layer).map_or(0.0, |s| s[0] as f64), carry);
