@@ -275,6 +275,24 @@ impl Layer {
         if self.exact.map(|v| v as f32) == kept { self.exact } else { kept.map(f64::from) }
     }
 
+    /// Where its drawing ends, down the canvas.
+    pub(crate) fn bottom(&self) -> f64 {
+        let [_, y, _, h] = self.rect();
+        y + h
+    }
+
+    /// The middle of its rectangle.
+    pub(crate) fn middle(&self) -> [f64; 2] {
+        let [x, y, w, h] = self.rect();
+        [x + w / 2.0, y + h / 2.0]
+    }
+
+    /// Whether its rectangle and `other`'s overlap.
+    pub(crate) fn overlaps(&self, other: &Layer) -> bool {
+        let ([ax, ay, aw, ah], [bx, by, bw, bh]) = (self.rect(), other.rect());
+        ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
+    }
+
     /// Its region as read, in shares of the atlas `height` rows high it is in now, if it is still where it was read;
     /// `read` is how high the atlas was read (rows have been laid below it since, `split`, `mouth::reserve`, and every
     /// region moved up to make room, in singles: what was read and what is kept may part by an ulp or so of a single,
@@ -496,6 +514,9 @@ pub struct Playback {
     /// doubles), before they were kept in `anchors` and `pixel_canvas`.
     #[serde(skip)]
     pub(crate) exact_widths: [f64; 3],
+    /// Her eyes' outer corners, left and right, `[x, y]` (`anchors.eyeL.x0`, `y0`, `eyeR.x1`, `y0`), likewise.
+    #[serde(skip)]
+    pub(crate) exact_eyes: [[f64; 2]; 2],
 }
 
 fn lenient_keys<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<HashMap<String, TurnKey>>, D::Error> {
@@ -1024,6 +1045,14 @@ impl Playback {
         if width as f32 == self.pixel_canvas.width { width } else { self.pixel_canvas.width as f64 }
     }
 
+    /// Her eyes' outer corners, left and right, `[x, y]`, as the web reads them (in doubles), unless they have been moved
+    /// since they were read; none without both eyes.
+    pub(crate) fn eye_corners(&self) -> Option<[[f64; 2]; 2]> {
+        let (l, r) = (self.anchors.eye_l?, self.anchors.eye_r?);
+        let kept = [[l.x0, l.y0], [r.x1, r.y0]];
+        Some(if self.exact_eyes.map(|p| p.map(|v| v as f32)) == kept { self.exact_eyes } else { kept.map(|p| p.map(f64::from)) })
+    }
+
     /// The playback in `manifest`, checked the way the Mac's preview checks it.
     pub fn read(manifest: &[u8]) -> Result<Playback, RigError> {
         #[derive(Deserialize)]
@@ -1075,8 +1104,19 @@ impl Playback {
             width: f64,
         }
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Anchors64 {
             face: Face64,
+            #[serde(default)]
+            eye_l: Option<Eye64>,
+            #[serde(default)]
+            eye_r: Option<Eye64>,
+        }
+        #[derive(Deserialize)]
+        struct Eye64 {
+            x0: f64,
+            x1: f64,
+            y0: f64,
         }
         #[derive(Deserialize)]
         struct Face64 {
@@ -1113,6 +1153,9 @@ impl Playback {
         crate::pieces::play(&mut playback);
         if let Ok(sizes) = serde_json::from_slice::<Sizes>(manifest) {
             playback.exact_widths = [sizes.playback.anchors.face.x0, sizes.playback.anchors.face.x1, sizes.playback.pixel_canvas.width];
+            if let (Some(l), Some(r)) = (sizes.playback.anchors.eye_l, sizes.playback.anchors.eye_r) {
+                playback.exact_eyes = [[l.x0, l.y0], [r.x1, r.y0]];
+            }
             for (layer, size) in playback.layers.iter_mut().zip(sizes.playback.layers) {
                 layer.exact = [size.x, size.y, size.w, size.h];
                 layer.exact_atlas = [size.atlas.x, size.atlas.y, size.atlas.w, size.atlas.h];
@@ -1208,7 +1251,7 @@ fn glint_spots(playback: &Playback, pixels: &crate::split::Pixels, drawn: &[(Str
                 }
                 None => pixels.layer(l)?,
             };
-            let spots = crate::glint::find_spots(&l.role, [l.x as f64, l.y as f64, l.w as f64, l.h as f64], &art.pixels, art.width, art.height);
+            let spots = crate::glint::find_spots(&l.role, l.rect(), &art.pixels, art.width, art.height);
             (!spots.is_empty()).then_some((i, spots))
         })
         .collect()
@@ -1301,7 +1344,7 @@ pub(crate) fn crops(playback: &Playback, pixels: &crate::split::Pixels) -> Vec<u
     let Some(shoulders) = &playback.shoulders else { return Vec::new() };
     let layers = &playback.layers;
     let torso = &layers[shoulders.torso];
-    let bottom = |l: &Layer| (l.y + l.h) as f64;
+    let bottom = Layer::bottom;
     let content = layers.iter().filter(|l| l.drawable()).map(bottom).fold(f64::NEG_INFINITY, f64::max);
     let cut = |l: &Layer| pixels.layer(l).is_some_and(|art| crate::contact::cut_edge(&art));
     // A split figure's top is read as the one surface it draws (format §5.14.5).

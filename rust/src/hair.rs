@@ -461,7 +461,7 @@ fn hair_layer(
             .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
             .and_then(|d| d.parse::<f64>().ok())
             .map_or(1.0, |n| 1.0 + 0.12 * (2.0 * (n * 0.618_033_988_7).fract() - 1.0));
-        let tuft = ((layer.y + layer.h) as f64) < face_top + (face_bottom - face_top) * 0.1;
+        let tuft = layer.bottom() < face_top + (face_bottom - face_top) * 0.1;
         (detune * if tuft { 1.5 } else { 1.0 }, if tuft { 0.8 } else { 1.0 })
     } else {
         (1.0, 1.0)

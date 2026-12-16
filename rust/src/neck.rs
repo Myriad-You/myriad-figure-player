@@ -52,9 +52,9 @@ impl Drawing<'_> {
 
     /// `RigNeckSurface.pixel`: where `(x, y)` in the canvas is in the drawing.
     fn pixel(&self, x: f64, y: f64) -> Option<usize> {
-        let l = self.layer;
-        let px = ((x - l.x as f64) / l.w as f64 * self.art.width as f64).floor();
-        let py = ((y - l.y as f64) / l.h as f64 * self.art.height as f64).floor();
+        let [lx, ly, lw, lh] = self.layer.rect();
+        let px = ((x - lx) / lw * self.art.width as f64).floor();
+        let py = ((y - ly) / lh * self.art.height as f64).floor();
         (px >= 0.0 && py >= 0.0 && px < self.art.width as f64 && py < self.art.height as f64).then(|| (py as usize * self.art.width + px as usize) * 4)
     }
 
@@ -138,7 +138,7 @@ pub(crate) fn resolve(playback: &Playback, pixels: &Pixels) -> Option<Neck> {
     }
     let art = pixels.layer(neck)?;
     let bounds = opaque_bounds(&art).filter(|_| art.height >= 8)?;
-    let (nx, ny, nw, nh) = (neck.x as f64, neck.y as f64, neck.w as f64, neck.h as f64);
+    let [nx, ny, nw, nh] = neck.rect();
     let (visible_height, visible_width) = ((bounds.bottom - bounds.top) as f64, (bounds.right - bounds.left) as f64);
     let mut candidates = Vec::new();
     // A lining tucked behind the neck is no body the neck meets. A split figure's top is one body, its
@@ -153,7 +153,7 @@ pub(crate) fn resolve(playback: &Playback, pixels: &Pixels) -> Option<Neck> {
         None => (0..layers.len()).filter(|&i| layers[i].role == "topwear" && !crate::shoulder::lining(&layers[i].name)).collect(),
     };
     for (body_id, body) in bodies.into_iter().map(|i| (i, &layers[i])) {
-        let (bx, by, bw) = (body.x as f64, body.y as f64, body.w as f64);
+        let [bx, by, bw, _] = body.rect();
         if !Drawing::valid(body) || !(bx < nx + nw && bx + bw > nx && by < ny + nh) {
             continue;
         }
@@ -253,11 +253,6 @@ pub(crate) fn resolve(playback: &Playback, pixels: &Pixels) -> Option<Neck> {
     Some(plan)
 }
 
-/// `RigAccessoryArtwork.overlaps`: whether two layers' boxes overlap.
-fn overlaps(a: &Layer, b: &Layer) -> bool {
-    a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
-}
-
 /// `RigNeckSurfaceLayout`: the neck moved just over the top, and the neckwear before it that
 /// lies on the neck's foot over the top, with nothing between, lifted just over the neck.
 fn layout(layers: &[Layer], neck: usize, body: usize, pixels: &Pixels) -> Vec<usize> {
@@ -272,7 +267,7 @@ fn layout(layers: &[Layer], neck: usize, body: usize, pixels: &Pixels) -> Vec<us
         .filter(|&index| {
             let accessory = ordered[index];
             layers[accessory].role == "neckwear"
-                && overlaps(&layers[accessory], &layers[neck])
+                && layers[accessory].overlaps(&layers[neck])
                 && can_lift(layers, accessory, neck, body, &ordered[index + 1..recovered], pixels)
         })
         .map(|index| ordered[index])
@@ -297,13 +292,13 @@ fn can_lift(layers: &[Layer], accessory: usize, neck: usize, body: usize, crosse
     }
     let (Some(art), Some(neck_art), Some(body_art)) = (crop(accessory), crop(neck), crop(body)) else { return false };
     let obstacles: Vec<(usize, Option<Art>)> =
-        crossed.iter().copied().filter(|&i| ![accessory, neck, body].contains(&i) && overlaps(&layers[accessory], &layers[i])).map(|i| (i, crop(i))).collect();
+        crossed.iter().copied().filter(|&i| ![accessory, neck, body].contains(&i) && layers[accessory].overlaps(&layers[i])).map(|i| (i, crop(i))).collect();
     if !obstacles.iter().all(|(i, art)| art.is_some() && Drawing::valid(&layers[*i])) {
         return false;
     }
     let obstacles: Vec<Drawing> = obstacles.iter().map(|(i, art)| Drawing { layer: &layers[*i], art: art.as_ref().unwrap() }).collect();
     let (neck_drawing, body_drawing) = (Drawing { layer: &layers[neck], art: &neck_art }, Drawing { layer: &layers[body], art: &body_art });
-    let l = &layers[accessory];
+    let [lx, ly, lw, lh] = layers[accessory].rect();
     let mut contact = 0.0;
     for y in 0..art.height {
         for x in 0..art.width {
@@ -311,8 +306,8 @@ fn can_lift(layers: &[Layer], accessory: usize, neck: usize, body: usize, crosse
             if a < 16 {
                 continue;
             }
-            let wx = l.x as f64 + (x as f64 + 0.5) / art.width as f64 * l.w as f64;
-            let wy = l.y as f64 + (y as f64 + 0.5) / art.height as f64 * l.h as f64;
+            let wx = lx + (x as f64 + 0.5) / art.width as f64 * lw;
+            let wy = ly + (y as f64 + 0.5) / art.height as f64 * lh;
             if obstacles.iter().any(|o| o.alpha(wx, wy) >= 16) {
                 return false;
             }

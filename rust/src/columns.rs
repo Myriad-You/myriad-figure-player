@@ -102,7 +102,7 @@ impl Limb {
     /// Reads a limb's column off its drawing: in each row its middle and half-width (`art`: its
     /// pixels over its box; none, its box).
     pub(crate) fn read(layer: &Layer, art: Option<&Art>) -> Limb {
-        let (bx, bw) = (layer.x as f64, layer.w as f64);
+        let [bx, _, bw, _] = layer.rect();
         let mut left = vec![f64::INFINITY; ROWS];
         let mut right = vec![f64::NEG_INFINITY; ROWS];
         if let Some(art) = art.filter(|a| a.width > 0 && a.height > 0) {
@@ -190,9 +190,10 @@ fn leg_hem(leg: usize, layers: &[Layer], art: &dyn Fn(usize) -> Option<Art>) -> 
         return None;
     }
     let (mut hem_row, mut same, mut covered, mut rows_read) = (None, 0usize, 0usize, 0usize);
+    let [lx, ly, lw, lh] = l.rect();
     for row in 0..ROWS {
         let py = (own.height - 1).min((((row as f64 + 0.5) / ROWS as f64) * own.height as f64).floor() as usize);
-        let y = l.y as f64 + (py as f64 + 0.5) / own.height as f64 * l.h as f64;
+        let y = ly + (py as f64 + 0.5) / own.height as f64 * lh;
         let (mut drawn, mut under, mut alike) = (0usize, 0usize, 0usize);
         for px in 0..own.width {
             let at = (py * own.width + px) * 4;
@@ -200,12 +201,13 @@ fn leg_hem(leg: usize, layers: &[Layer], art: &dyn Fn(usize) -> Option<Art>) -> 
                 continue;
             }
             drawn += 1;
-            let x = l.x as f64 + (px as f64 + 0.5) / own.width as f64 * l.w as f64;
+            let x = lx + (px as f64 + 0.5) / own.width as f64 * lw;
             // (Whichever of them is nearest the leg's own pixel there.)
             let mut differs = i32::MAX;
             for (layer, pixels) in &over {
-                let qx = (((x - layer.x as f64) / layer.w as f64) * pixels.width as f64).floor();
-                let qy = (((y - layer.y as f64) / layer.h as f64) * pixels.height as f64).floor();
+                let [ox, oy, ow, oh] = layer.rect();
+                let qx = (((x - ox) / ow) * pixels.width as f64).floor();
+                let qy = (((y - oy) / oh) * pixels.height as f64).floor();
                 if qx < 0.0 || qy < 0.0 || qx >= pixels.width as f64 || qy >= pixels.height as f64 {
                     continue;
                 }
@@ -244,14 +246,15 @@ fn leg_hem(leg: usize, layers: &[Layer], art: &dyn Fn(usize) -> Option<Art>) -> 
     }
     // Whether what shows below the hem stands clear of the other leg there.
     let extent = |layer: &Layer, pixels: &Art, y: f64| -> Option<(f64, f64)> {
-        let py = ((y - layer.y as f64) / layer.h as f64 * pixels.height as f64).floor();
+        let [ox, oy, ow, oh] = layer.rect();
+        let py = ((y - oy) / oh * pixels.height as f64).floor();
         if py < 0.0 || py >= pixels.height as f64 {
             return None;
         }
         let py = py as usize;
         let drawn: Vec<usize> = (0..pixels.width).filter(|px| pixels.pixels[(py * pixels.width + px) * 4 + 3] >= DRAWN_ALPHA).collect();
         let (first, last) = (*drawn.first()?, *drawn.last()? + 1);
-        Some((layer.x as f64 + first as f64 / pixels.width as f64 * layer.w as f64, layer.x as f64 + last as f64 / pixels.width as f64 * layer.w as f64))
+        Some((ox + first as f64 / pixels.width as f64 * ow, ox + last as f64 / pixels.width as f64 * ow))
     };
     let others: Vec<(&Layer, Option<Art>)> = layers
         .iter()
@@ -261,7 +264,7 @@ fn leg_hem(leg: usize, layers: &[Layer], art: &dyn Fn(usize) -> Option<Art>) -> 
         .collect();
     let mut joined = false;
     for row in hem_row + 1..=(ROWS - 1).min(hem_row + 2) {
-        let y = l.y as f64 + (row as f64 + 0.5) / ROWS as f64 * l.h as f64;
+        let y = ly + (row as f64 + 0.5) / ROWS as f64 * lh;
         let Some(mine) = extent(l, &own, y) else { continue };
         for (layer, pixels) in &others {
             let its = pixels.as_ref().filter(|p| p.width > 0 && p.height > 0).and_then(|p| extent(layer, p, y));
@@ -270,7 +273,7 @@ fn leg_hem(leg: usize, layers: &[Layer], art: &dyn Fn(usize) -> Option<Art>) -> 
             }
         }
     }
-    Some(Hem::At { y: l.y as f64 + (hem_row + 1) as f64 / ROWS as f64 * l.h as f64, joined })
+    Some(Hem::At { y: ly + (hem_row + 1) as f64 / ROWS as f64 * lh, joined })
 }
 
 /// `pairHem`: the hem a leg hands its top over by, settled for the pair of legs as one: trousers
@@ -342,7 +345,7 @@ impl Column {
     /// `bindFigureColumn`: the limb drawn as `layer` at its vertices `rest`; `ground` its hips' and
     /// ground's heights for a leg or a shoe.
     pub(crate) fn bind(layer: &Layer, limb: &Limb, rest: &[[f32; 2]], ground: Option<(f64, f64)>) -> Option<Column> {
-        let (top, height) = (layer.y as f64, layer.h as f64);
+        let [left, top, width, height] = layer.rect();
         if rest.is_empty() || height.is_nan() || height <= 1.0 || layer.w.is_nan() || layer.w <= 1.0 {
             return None;
         }
@@ -360,7 +363,7 @@ impl Column {
             depth: Vec::with_capacity(rest.len()),
             round: Vec::with_capacity(rest.len()),
             whole: arm && limb.whole,
-            middle_x: layer.x as f64 + layer.w as f64 / 2.0,
+            middle_x: left + width / 2.0,
             trunk: (ground.is_some() && !shoe).then(Vec::new),
             reach: shoe.then(Vec::new),
         };

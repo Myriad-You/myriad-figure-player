@@ -338,9 +338,8 @@ impl Rest {
     fn reach(&self, playback: &Playback) -> f64 {
         let (mut left, mut right, mut top) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY);
         for l in playback.layers.iter().filter(|l| l.w > 0.0 && l.h > 0.0) {
-            left = left.min(l.x as f64);
-            right = right.max((l.x + l.w) as f64);
-            top = top.min(l.y as f64);
+            let [x, y, w, _] = l.rect();
+            (left, right, top) = (left.min(x), right.max(x + w), top.min(y));
         }
         if !left.is_finite() {
             return 1.0;
@@ -353,7 +352,7 @@ impl Rest {
     /// `bindFigureSkin`: a skirt rides the pelvis, a leg's clothing its own leg, the body's
     /// clothing the spine, and the head, hair, arms and what hangs at the neck the chest.
     fn bind(&self, layer: &Layer) -> Skin {
-        let (x, y, w, h) = (layer.x as f64, layer.y as f64, layer.w as f64, layer.h as f64);
+        let [x, y, w, h] = layer.rect();
         let role = layer.role.as_str();
         let by_x = || if x + w / 2.0 < self.hips[0] { 0 } else { 1 };
         if layer.head() || CHEST_ROLES.contains(&role) {
@@ -1007,7 +1006,7 @@ impl Body {
                 .iter()
                 .map(|l| {
                     let pieces = playback.layers.iter().filter(|p| p.role == "bottomwear" && p.group == l.group);
-                    let (top, bottom) = pieces.fold((l.y as f64, (l.y + l.h) as f64), |(t, b), p| (t.min(p.y as f64), b.max((p.y + p.h) as f64)));
+                    let (top, bottom) = pieces.fold((l.rect()[1], l.bottom()), |(t, b), p| (t.min(p.rect()[1]), b.max(p.bottom())));
                     (l.role == "bottomwear").then_some(Skirt { top_y: top, bottom_y: bottom, center_x: a.body_pivot.x as f64 })
                 })
                 .collect(),

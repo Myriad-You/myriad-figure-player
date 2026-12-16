@@ -170,8 +170,8 @@ impl<'a> Raster<'a> {
 
     /// Its opaque pixels' middles on the canvas, for `layer` (`eachOpaque`).
     fn each_opaque(&self, layer: &Layer) -> impl Iterator<Item = [f64; 2]> + '_ {
-        let (sx, sy) = (layer.w as f64 / self.width as f64, layer.h as f64 / self.height as f64);
-        let (lx, ly) = (layer.x as f64, layer.y as f64);
+        let [lx, ly, lw, lh] = layer.rect();
+        let (sx, sy) = (lw / self.width as f64, lh / self.height as f64);
         (0..self.height).flat_map(move |y| (0..self.width).filter(move |&x| self.opaque(x, y)).map(move |x| [lx + (x as f64 + 0.5) * sx, ly + (y as f64 + 0.5) * sy]))
     }
 
@@ -227,7 +227,8 @@ pub(crate) fn on_head(layers: &[Layer], anchors: &Anchors, atlas: &Atlas) -> boo
     let mut covered = 0.0;
     for layer in layers.iter().filter(|l| l.role == "handwear") {
         let Some(image) = Raster::of(layer, atlas) else { continue };
-        let area = layer.w as f64 / image.width as f64 * (layer.h as f64 / image.height as f64);
+        let [_, _, lw, lh] = layer.rect();
+        let area = lw / image.width as f64 * (lh / image.height as f64);
         for [x, y] in image.each_opaque(layer) {
             let (dx, dy) = ((x - cx) / rx, (y - cy) / ry);
             if dx * dx + dy * dy <= 1.0 {
@@ -286,7 +287,7 @@ impl Arm {
         if !(fw > 0.0 && fh > 0.0) {
             return None;
         }
-        let (lx, ly, lw, lh) = (layer.x as f64, layer.y as f64, layer.w as f64, layer.h as f64);
+        let [lx, ly, lw, lh] = layer.rect();
         let (w, h) = (image.width, image.height);
         let (sx, sy) = (lw / w as f64, lh / h as f64);
         let joint = |name: &str| anchors.joint(&format!("{name}{side}")).map(|j| [j[0] as f64, j[1] as f64]);
@@ -529,7 +530,7 @@ pub(crate) struct Arms {
 impl Arms {
     /// Each sleeve's arm as drawn, unless the two hands touch (and so move as one, unswung).
     pub(crate) fn new(layers: &[Layer], anchors: &Anchors, ranges: &[Option<std::ops::Range<usize>>], rest: &[[f32; 2]], atlas: Option<&Atlas>, swing: Swing) -> Arms {
-        let content_bottom = layers.iter().map(|l| (l.y + l.h) as f64).fold(0.0, f64::max);
+        let content_bottom = layers.iter().map(Layer::bottom).fold(0.0, f64::max);
         let linked = atlas.is_some_and(|atlas| linked(layers, atlas));
         let sides: Vec<Side> = atlas
             .filter(|_| !linked)

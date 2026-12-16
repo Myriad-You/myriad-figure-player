@@ -7,11 +7,6 @@
 use crate::package::{Layer, Playback};
 use crate::split::{Art, Pixels};
 
-/// `RigAccessoryArtwork.overlaps`.
-fn overlaps(a: &Layer, b: &Layer) -> bool {
-    a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
-}
-
 fn plain(value: &Option<String>) -> bool {
     value.as_deref().is_none_or(str::is_empty)
 }
@@ -29,7 +24,7 @@ pub(crate) fn clear_necklaces(playback: &Playback, pixels: &mut Pixels) {
         return;
     }
     for layer in layers.iter().filter(|l| l.role == "headwear" && crate::mount::of(l).is_none()) {
-        if !necklaces.iter().any(|n| overlaps(layer, n)) {
+        if !necklaces.iter().any(|n| layer.overlaps(n)) {
             continue;
         }
         let Some(art) = pixels.layer(layer) else { continue };
@@ -79,8 +74,8 @@ fn neck_components(source: &Layer, art: &Art, targets: &[(&Layer, Art)], neck_to
     if components.len() < 2 {
         return None;
     }
+    let [x, y, sw, sh] = source.rect();
     let world = |p: usize| {
-        let (x, y, sw, sh) = (source.x as f64, source.y as f64, source.w as f64, source.h as f64);
         [x + ((p % w) as f64 + 0.5) / w as f64 * sw, y + ((p / w) as f64 + 0.5) / h as f64 * sh]
     };
     let mut output: Option<Vec<u8>> = None;
@@ -94,14 +89,15 @@ fn neck_components(source: &Layer, art: &Art, targets: &[(&Layer, Art)], neck_to
                 return false;
             }
             let (iw, ih) = (image.width as i64, image.height as i64);
+            let [tx, ty, tw, th] = b.rect();
             for dy in -1..=1 {
                 for dx in -1..=1 {
                     let (mut covered, mut close, mut error_sum) = (0.0, 0.0, 0.0);
                     let (mut sa, mut sb, mut saa, mut sbb, mut sab) = (0.0, 0.0, 0.0, 0.0, 0.0);
                     for &p in &solid {
                         let point = world(p);
-                        let bx0 = ((point[0] - b.x as f64) / b.w as f64 * iw as f64).floor();
-                        let by0 = ((point[1] - b.y as f64) / b.h as f64 * ih as f64).floor();
+                        let bx0 = ((point[0] - tx) / tw * iw as f64).floor();
+                        let by0 = ((point[1] - ty) / th * ih as f64).floor();
                         if !(bx0 >= -1.0 && by0 >= -1.0 && bx0 <= iw as f64 && by0 <= ih as f64) {
                             continue;
                         }
@@ -212,7 +208,7 @@ fn duplicates(layers: &[&Layer], read: impl Fn(&Layer) -> Option<Art>) -> Vec<us
         }
         for j in 0..i {
             let b = layers[j];
-            if layers[j + 1..i].iter().any(|l| overlaps(l, a)) {
+            if layers[j + 1..i].iter().any(|l| l.overlaps(a)) {
                 continue;
             }
             if plain(&a.fade)
@@ -250,7 +246,8 @@ fn duplicates(layers: &[&Layer], read: impl Fn(&Layer) -> Option<Art>) -> Vec<us
 /// part of `b` it lies within, and is more than a flat patch.
 fn embedded(a: &Layer, b: &Layer, art: Option<&Art>, base: Option<&Art>) -> bool {
     let (Some(art), Some(base)) = (art, base) else { return false };
-    if !(a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h) {
+    let ([ax, ay, aw, ah], [ox, oy, ow, oh]) = (a.rect(), b.rect());
+    if !(ax >= ox && ay >= oy && ax + aw <= ox + ow && ay + ah <= oy + oh) {
         return false;
     }
     let (mut count, mut low, mut high) = (0, 255u8, 0u8);
@@ -260,10 +257,10 @@ fn embedded(a: &Layer, b: &Layer, art: Option<&Art>, base: Option<&Art>) -> bool
             if art.pixels[p + 3] < 16 {
                 continue;
             }
-            let wx = a.x as f64 + (x as f64 + 0.5) / art.width as f64 * a.w as f64;
-            let wy = a.y as f64 + (y as f64 + 0.5) / art.height as f64 * a.h as f64;
-            let bx = ((wx - b.x as f64) / b.w as f64 * base.width as f64).floor();
-            let by = ((wy - b.y as f64) / b.h as f64 * base.height as f64).floor();
+            let wx = ax + (x as f64 + 0.5) / art.width as f64 * aw;
+            let wy = ay + (y as f64 + 0.5) / art.height as f64 * ah;
+            let bx = ((wx - ox) / ow * base.width as f64).floor();
+            let by = ((wy - oy) / oh * base.height as f64).floor();
             if !(bx >= 0.0 && by >= 0.0 && bx < base.width as f64 && by < base.height as f64) {
                 return false;
             }

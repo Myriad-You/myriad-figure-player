@@ -1767,6 +1767,28 @@ fn each_layer_reads_its_own_pixels_and_a_repaint_is_the_repainted_layers_alone()
 }
 
 #[test]
+fn her_temples_clear_to_the_row_her_eyes_stand_at_where_the_package_gives_thirds() {
+    // Her face and her eyes at thirds of a pixel, as a canvas 1042 wide gives them: her eyes stand a whole number of rows
+    // down her face, and kept in singles (her face, her eyes, or both) a hair less, which clears a row fewer.
+    for (face_y, eye_y, rows) in [(33.666666666666664, 64.66666666666667, 31), (33.666666666666664, 54.666666666666664, 21), (33.333333333333336, 54.333333333333336, 21)] {
+        let mut face = layer("face", "face", None, None, [90.0, 0.0, 120.0, 120.0]);
+        let mut hair = layer("front-hair", "front-hair", None, None, [90.0, 0.0, 120.0, 120.0]);
+        for (l, x) in [(&mut face, 0.0), (&mut hair, 0.5)] {
+            l["y"] = serde_json::json!(face_y);
+            l["atlas"] = serde_json::json!({"x": x, "y": 0.0, "w": 120.0 / 256.0, "h": 120.0 / 256.0});
+        }
+        let mut m: serde_json::Value = serde_json::from_slice(&manifest(vec![face, hair])).unwrap();
+        for eye in ["eyeL", "eyeR"] {
+            m["anime25dPlayback"]["anchors"][eye]["y0"] = serde_json::json!(eye_y);
+        }
+        let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &png_of(256, 256, &[230, 200, 190, 255].repeat(256 * 256))).unwrap();
+        // Beside her left eye (it starts 10 px in from her face's edge), all under her hair.
+        let alpha = |row: usize| rig.atlas.levels[0][(row * 256 + 5) * 4 + 3];
+        assert!(alpha(rows - 1) < 255 && alpha(rows) == 255, "{face_y} {eye_y}: {:?}", [alpha(rows - 2), alpha(rows - 1), alpha(rows)]);
+    }
+}
+
+#[test]
 fn what_a_step_at_load_repaints_of_a_layer_that_layer_reads_from_then_on() {
     let at = |a: &Art, x: usize, y: usize| a.pixels[(y * a.width + x) * 4..][..4].to_vec();
     // Her face scribbled under her fringe: the face reads skin there once it is filled (`fillSkin`).
