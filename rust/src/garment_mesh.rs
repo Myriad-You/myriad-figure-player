@@ -209,7 +209,11 @@ pub(crate) fn build(image: &Art, [rect_x, rect_y, rect_w, rect_h]: [f64; 4], opt
     // Pixels those points still leave out: along a narrow gap a point set on one pixel can leave the next to a triangle
     // that lies across the gap, which is dropped. Each is laid as a square of its own after the rest, two triangles over
     // its four corners (one corner's vertex for all the squares that meet there). So every drawn pixel is covered,
-    // nothing is laid across a gap, and what was joined before stays as it is.
+    // nothing is laid across a gap, and what was joined before stays as it is. No more of them than a mesh may have
+    // vertices for, and none when the points before have passed that already: a large drawing may leave millions out.
+    if xs.len() > MAX_VERTICES {
+        return None;
+    }
     let mut corners: HashMap<(usize, usize), usize> = HashMap::new();
     for i in (0..w * h).filter(|&i| solid[i] != 0 && !covered[i]) {
         let (x, y) = (i % w, i / w);
@@ -221,11 +225,14 @@ pub(crate) fn build(image: &Art, [rect_x, rect_y, rect_w, rect_h]: [f64; 4], opt
             })
         });
         kept.extend([a, b, c, a, c, d]);
+        if xs.len() > MAX_VERTICES {
+            return None;
+        }
     }
     if !corners.is_empty() {
         covered = coverage(w, h, &xs, &ys, &kept);
     }
-    if kept.is_empty() || xs.len() > MAX_VERTICES {
+    if kept.is_empty() {
         return None;
     }
     let uncovered = (0..w * h).filter(|&i| solid[i] != 0 && !covered[i]).count();

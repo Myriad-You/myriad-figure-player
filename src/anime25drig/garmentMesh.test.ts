@@ -175,3 +175,15 @@ test('parts a pixel thin, parts that touch at a corner and parts at the layer\'s
     }
   }
 })
+
+test('a drawing with more left out than a mesh has vertices for is given up without laying a square for each pixel', (t) => {
+  // Slanted bars over an even-cell mesh far coarser than they are: 80 000 of their pixels are still left out when the
+  // points for them have passed the limit. On an 8192 px layer they are millions, more corners than one map holds.
+  const image = art(512, 512, (x, y) => (x + y) % 20 < 10 ? CLOTH : null)
+  const set = t.mock.method(Map.prototype, 'set')
+  const mesh = buildGarmentMesh(image, { x: 0, y: 0, w: 160, h: 160 }, { cell: 40 })
+  const kept = set.mock.callCount()
+  set.mock.restore()
+  assert.equal(mesh, null)
+  assert.ok(kept < 20_000, `${kept} entries laid`)
+})

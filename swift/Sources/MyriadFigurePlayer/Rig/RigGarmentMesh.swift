@@ -171,7 +171,9 @@ public struct RigGarmentMesh: Sendable, Equatable {
         // Pixels those points still leave out: along a narrow gap a point set on one pixel can leave the next to a triangle
         // that lies across the gap, which is dropped. Each is laid as a square of its own after the rest, two triangles over
         // its four corners (one corner's vertex for all the squares that meet there). So every drawn pixel is covered,
-        // nothing is laid across a gap, and what was joined before stays as it is.
+        // nothing is laid across a gap, and what was joined before stays as it is. No more of them than a mesh may have
+        // vertices for, and none when the points before have passed that already: a large drawing may leave millions out.
+        if xs.count > maxVertices { return nil }
         var corners = [Int:Int]()
         func corner(_ x: Int, _ y: Int) -> Int {
             let key = y * (w + 1) + x
@@ -184,9 +186,10 @@ public struct RigGarmentMesh: Sendable, Equatable {
             let x = i % w, y = i / w
             let a = corner(x,y), b = corner(x + 1,y), c = corner(x + 1,y + 1), d = corner(x,y + 1)
             kept += [a,b,c,a,c,d]
+            if xs.count > maxVertices { return nil }
         }
         if !corners.isEmpty { covered = coverage(w,h,xs,ys,kept) }
-        if kept.isEmpty || xs.count > maxVertices { return nil }
+        if kept.isEmpty { return nil }
         let uncovered = (0..<(w * h)).reduce(0) { $0 + (solid[$1] != 0 && !covered[$1] ? 1 : 0) }
 
         // Drop points no triangle uses.
