@@ -7,7 +7,6 @@ Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig �
 - **本包负责**：读包与校验（`RigPreviewAsset`，第 7 版播放包，见 [docs/format.md](../docs/format.md)）、场景绑定、舞台 `RigSceneMotion`（`step` 走物理，`present` 出一帧几何与材质）、驱动接口 `RigDriving` 与基础驱动 `RigBasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动，以及闭眼两张图的交替和虹膜回弹的步进）、把两者装在一起的 `RigFigurePlayer`（按 TS 的时钟追帧、头身惯性、姿态与抬手时身体的回应）、触摸命中、渲染器 `RigSceneRenderer`，以及运行时画嘴、画特殊眼用的表情形状像素函数。
 - **与 TS 版的差别**：
   - 换包（`RigFigurePlayer.replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、头壳进场、手臂摆动、头部软体、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余在新包上从静止开始；绑定失败时她原样不动。网页版是边画旧包边分片制作，这里在调用里一次做完。渲染器由宿主按新的 `scene.bindings` 重建，并把旧渲染器的 `lighting` 与 `bustFade` 搬过去（网页版换包时灯光与淡出照旧，只丢掉光照图集，要重新 `setLightAtlas`）。不用 `RigFigurePlayer` 的宿主换包时调 `scene.bind` 和 `posture.rebind()`。
-  - `set` 的数值也认第 1 版姿势的旧名（`angleX` 等），TS 的 `set` 收下但不起作用；开关只认 `docs/driver.json` 的名字，和 TS 一样，`idle`、`phys` 等旧名什么也不开。
   - 不给每帧计时：`RigDriving.frame(dropped:cpuMs:)` 只在掉帧时调用，`cpuMs` 为空。
   - 能力表（`measureCapabilities`）拿到的是播放数据，不是整份 manifest（Rust 同样）。基础驱动两边都不读、恒为空，现有行为没有差别；自己的驱动要按 manifest 判断的，自己读 manifest。
   - 不用 `RigFigurePlayer` 的宿主仍可以自己逐子步给 `RigPhysicalMotion.Input` 与 `RigVisibleMotion.Input`（眨眼、闭眼呈现、虹膜回弹由它自己步进后传入）。
