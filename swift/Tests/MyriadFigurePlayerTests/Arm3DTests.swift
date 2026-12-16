@@ -560,7 +560,7 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(sleeve != Arm3D.Tex.sleeve(px, 3, 2), "each made its own")
     // Bilinear, clamped at the edge.
     let source = Arm3D.BakeSource(pixels: [0, 0, 0, 255, 255, 51, 0, 0], width: 2, height: 1)
-    #expect(source.sample(0.5, 0.5) == SIMD4(127.5, 25.5, 0, 127.5) / 255 && source.sample(-1, 7) == SIMD4(0, 0, 0, 1))
+    #expect(source.sample(0.5, 0.5, lod: 0) == SIMD4(0.5, Double(Float(0.1)), 0, 0.5) && source.sample(-1, 7, lod: 3) == SIMD4(0, 0, 0, 1))
     // A square ring covers its own pixels whole and no others; softened, it spreads past them.
     let square: [[Arm3D.P2]] = [[Arm3D.P2(1, 1), Arm3D.P2(3, 1), Arm3D.P2(3, 3), Arm3D.P2(1, 3)]]
     let hard = Arm3D.coverage(square, 4, 4, 1, 0)
@@ -1263,6 +1263,74 @@ private struct PictureLevels: Decodable {
         let off = zip(got, want).enumerated().filter { abs(Int($0.element.0) - Int($0.element.1)) > far }.map { "\($0.offset): \($0.element.0) not \($0.element.1)" }
         #expect(got.count == want.count && off.isEmpty, "level \(level) (\(max(seen.width >> level, 1)) × \(max(seen.height >> level, 1))) on \(device.name): \(off)")
     }
+}
+
+@Test func aBakedPicturesLevelsAreThoseTheTypeScriptPlayersBrowserMakes() throws {
+    // The same levels made on the CPU, each from the one above, to the byte.
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/arm-picture-levels.json").standardizedFileURL
+    let seen = try JSONDecoder().decode(PictureLevels.self, from: Data(contentsOf: url))
+    let got = Arm3D.BakeSource(pixels: seen.pixels, width: seen.width, height: seen.height, mip: true).levels
+    try #require(got.count == seen.levels.count + 1)
+    #expect(got[0].pixels == seen.pixels)
+    for (level, want) in seen.levels.enumerated() { #expect(got[level + 1].pixels == want, "level \(level + 1)") }
+    // Of the pictures an arm is baked from, the portrait's arm alone has them (`view.picture(…, true)`, arm3dArm.ts).
+    let from = Arm3D.BakePictures(whole: [UInt8](repeating: 0, count: 32), arm: [UInt8](repeating: 0, count: 32), 4, 2, key: [UInt8](repeating: 0, count: 16), 2, 2)
+    #expect([from.whole, from.arm, from.key].map(\.levels.count) == [1, 3, 1])
+}
+
+/// rust/fixtures/arm-bake-oracle.json (rust/scripts/arm-bake-oracle.ts): the web's own bake program drawing small meshes
+/// from a picture of noise, in Chromium on ANGLE on Metal. (Read by JSONDecoder.)
+private struct BakeOracle: Decodable {
+    struct Picture: Decodable { let width: Int, height: Int, pixels: [UInt8] }
+    struct Pass: Decodable { let mip: Bool, rect: [Double], minFace: Double, maskFrom: Double, vmax: Double, over: [Double]?, inset: Double, at: [Double] }
+    struct Job: Decodable { let uv: [Double], idx: [UInt32], view: [Double], overRows: [Double], passes: [Pass], baked: [UInt8] }
+    let width: Int, height: Int
+    let picture: Picture
+    let jobs: [Job]
+}
+
+@Test func aSleevesTextureIsBakedAsTheTypeScriptPlayersGpuDrawsIt() throws {
+    // Larger and smaller than its pixels, with its mipmaps and without, over edges texels' middles lie on, one pass after
+    // another, and only so far inside its outline.
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/arm-bake-oracle.json").standardizedFileURL
+    let oracle = try JSONDecoder().decode(BakeOracle.self, from: Data(contentsOf: url))
+    let (w, h, picture) = (oracle.width, oracle.height, oracle.picture)
+    func source(_ mip: Bool) -> Arm3D.BakeSource { Arm3D.BakeSource(pixels: picture.pixels, width: picture.width, height: picture.height, mip: mip) }
+    let plain = source(false), mipmapped = source(true)
+    // (`lay` reads no pose: its mesh is made already.)
+    let pose = drawnPose(Arm3D.Shape.of(try model("bust"), x: 0, y: 0))
+    #expect(oracle.jobs.count == 12)
+    var near = 0
+    for (i, job) in oracle.jobs.enumerated() {
+        let uv = stride(from: 0, to: job.uv.count, by: 2).map { Arm3D.P2(job.uv[$0], job.uv[$0 + 1]) }
+        var out = [Double](repeating: 0, count: w * h * 4)
+        for pass in job.passes {
+            let vary = uv.indices.map { Arm3D.Vary(src: Arm3D.P2(pass.at[$0 * 3], pass.at[$0 * 3 + 1]), face: pass.at[$0 * 3 + 2], v: uv[$0].y) }
+            let over = pass.over.map { (from: Arm3D.P2($0[0], $0[1]), to: Arm3D.P2($0[2], $0[3]), r: $0[4]) }
+            let made = Arm3D.BakePass(src: pass.mip ? mipmapped : plain, rect: SIMD4(pass.rect[0], pass.rect[1], pass.rect[2], pass.rect[3]), pose: pose, rest: 0,
+                                      minFace: pass.minFace, maskFrom: pass.maskFrom, vmax: pass.vmax, over: over, inset: pass.inset)
+            Arm3D.lay(&out, w, h, uv: uv, vary: vary, idx: job.idx, made, Arm3D.P2(job.view[0], job.view[1]), (job.overRows[0], job.overRows[1]))
+        }
+        let got = out.map { UInt8(($0 * 255).rounded()) }
+        try #require(got.count == job.baked.count)
+        // The texels a picture wrote, each one; their colours to the byte (one texel of the inset's a level off), but for
+        // some read between two levels (a GPU's level is its own log2), a level off. Job 0, larger than its pixels, reads
+        // the first level alone.
+        var other: [Int] = [], off: [Int] = [], written = 0
+        for at in stride(from: 0, to: got.count, by: 4) {
+            if got[at + 3] != job.baked[at + 3] { other.append(at / 4) }
+            if got[at + 3] > 0 { written += 1 }
+            var far = 0
+            for c in at..<(at + 3) { far = max(far, abs(Int(got[c]) - Int(job.baked[c]))) }
+            if far > 0 { off.append(far) }
+        }
+        #expect(other.isEmpty, "job \(i): written by one alone \(other)")
+        let between = i != 0 && job.passes.contains { $0.mip }
+        let allowed = between ? written * 9 / 20 : 1
+        #expect(off.count <= allowed && off.allSatisfy { $0 == 1 }, "job \(i): \(off.count) of \(written) texels off, by up to \(off.max() ?? 0)")
+        near += off.count
+    }
+    #expect(near <= 360, "\(near) texels a level off")
 }
 
 @Test func theHandIsDepthTestedAsTheWebDrawsItWhileItMarksTheStencil() {

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::bake::{self, Pass, Source};
+use super::bake::{self, Pass, Pictures};
 use super::look::{self, BUST_LIFTED, Wear};
 use super::math::{V3, add, hand_exactness, hypot3, mul, norm, smoothstep, sub};
 use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, same_face, shoulder_is_bare, sleeve_mesh, wrist_mesh};
@@ -433,7 +433,7 @@ impl Side {
             shape: Shape,
             px: f64,
             tone: [f64; 3],
-            passes: Vec<Vec<PassOwned>>,
+            passes: Vec<Vec<Pass>>,
             made: Made,
         }
         let mut waiting: Vec<Waiting> = Vec::new();
@@ -550,19 +550,17 @@ impl Side {
             let (over_from, over_to, over_r) = forearm_over(&shape.radius, &raised);
             let over = Some((over_from, over_to, over_r));
             let rect_share = share(rect);
-            let whole_pixels = Arc::new(whole.pixels.clone());
-            let arm_pixels = Arc::new(arm_only.pixels.clone());
-            let key_pixels = Arc::new(parts.arm.clone());
+            let from = Pictures::new((whole.pixels.clone(), arm_only.pixels.clone(), [aw, ah]), (parts.arm.clone(), [pw, ph]));
             let rest_end = shape.rest_end;
-            let passes = |up_to: f64, apart: bool| -> Vec<PassOwned> {
+            let passes = |up_to: f64, apart: bool| -> Vec<Pass> {
                 let mut list = vec![
-                    PassOwned { src: if standing { (arm_pixels.clone(), aw, ah) } else { (whole_pixels.clone(), aw, ah) }, rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: if standing { 0.0 } else { 2.0 }, vmax: rest_end.min(up_to), over: None, inset: 0.0 },
-                    PassOwned { src: (arm_pixels.clone(), aw, ah), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 0.0, vmax: up_to, over: None, inset: 0.0 },
-                    PassOwned { src: (key_pixels.clone(), pw, ph), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: if apart { over } else { None }, inset: 0.0 },
+                    Pass { src: if standing { from.arm.clone() } else { from.whole.clone() }, rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: if standing { 0.0 } else { 2.0 }, vmax: rest_end.min(up_to), over: None, inset: 0.0 },
+                    Pass { src: from.arm.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 0.0, vmax: up_to, over: None, inset: 0.0 },
+                    Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: if apart { over } else { None }, inset: 0.0 },
                 ];
                 if apart {
-                    list.push(PassOwned { src: (whole_pixels.clone(), aw, ah), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 2.0, vmax: rest_end, over: None, inset: 0.0 });
-                    list.push(PassOwned { src: (key_pixels.clone(), pw, ph), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: None, inset: 0.0 });
+                    list.push(Pass { src: from.whole.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 2.0, vmax: rest_end, over: None, inset: 0.0 });
+                    list.push(Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: None, inset: 0.0 });
                 }
                 list
             };
@@ -657,13 +655,13 @@ impl Side {
                     shape.rest_band = Some(BUST_LIFTED);
                 }
                 let view = canvas;
-                let baked = |list: &[PassOwned], elbow: bool| bake::bake(&shape, px, view, &list.iter().map(PassOwned::pass).collect::<Vec<_>>(), elbow);
+                let baked = |list: &[Pass], elbow: bool| bake::bake(&shape, px, view, list, elbow);
                 let sleeve = baked(&passes(2.0, false), false);
                 let lifted = shape.rest_band.map(|b| baked(&passes(b[0], !laid), false));
                 let elbow = if laid {
                     None
                 } else {
-                    let list = [PassOwned { src: (key_pixels.clone(), pw, ph), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: -2.0, mask_from: 0.0, vmax: 2.0, over, inset: 6.0 * px }];
+                    let list = [Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: -2.0, mask_from: 0.0, vmax: 2.0, over, inset: 6.0 * px }];
                     let b = baked(&list, true);
                     (b.written as f64 >= 0.005 * (bake::ELBOW_SIZE * bake::ELBOW_SIZE) as f64).then(|| Tex::new(b.pixels, b.width, b.height, true))
                 };
@@ -678,11 +676,11 @@ impl Side {
         // A standing figure's gestures wear the one sleeve, baked from all their pictures.
         if let Some(led) = waiting.iter().position(|w| w.lead).or((!waiting.is_empty()).then_some(0)) {
             let view = canvas;
-            let others: Vec<PassOwned> = waiting.iter().enumerate().filter(|(i, _)| *i != led).filter_map(|(_, w)| w.passes[0].get(2).cloned()).collect();
-            let others_lifted: Vec<PassOwned> = waiting.iter().enumerate().filter(|(i, _)| *i != led).filter_map(|(_, w)| w.passes[1].get(2).cloned()).collect();
+            let others: Vec<Pass> = waiting.iter().enumerate().filter(|(i, _)| *i != led).filter_map(|(_, w)| w.passes[0].get(2).cloned()).collect();
+            let others_lifted: Vec<Pass> = waiting.iter().enumerate().filter(|(i, _)| *i != led).filter_map(|(_, w)| w.passes[1].get(2).cloned()).collect();
             let w = &waiting[led];
-            let bake_with = |own: &[PassOwned], others: &[PassOwned]| {
-                let list: Vec<Pass> = own.iter().chain(others).map(PassOwned::pass).collect();
+            let bake_with = |own: &[Pass], others: &[Pass]| {
+                let list: Vec<Pass> = own.iter().chain(others).cloned().collect();
                 bake::bake(&w.shape, w.px, view, &list, false)
             };
             let sleeve = bake_with(&w.passes[0], &others);
@@ -1228,36 +1226,6 @@ pub struct Swing<'a> {
 
 /// What makes a standing figure's gesture once the one sleeve all of them wear is baked.
 type Made = Box<dyn FnOnce(Tex, Option<Tex>, [f64; 3]) -> (Bound, Gesture)>;
-
-/// A pass whose picture it owns (shared), to be lent to `bake`.
-#[derive(Clone)]
-struct PassOwned {
-    src: (Arc<Vec<u8>>, usize, usize),
-    rect: [f64; 4],
-    pose: Pose,
-    rest: f64,
-    min_face: f64,
-    mask_from: f64,
-    vmax: f64,
-    over: Option<([f64; 2], [f64; 2], f64)>,
-    inset: f64,
-}
-
-impl PassOwned {
-    fn pass(&self) -> Pass<'_> {
-        Pass {
-            src: Source { pixels: &self.src.0, width: self.src.1, height: self.src.2 },
-            rect: self.rect,
-            pose: self.pose.clone(),
-            rest: self.rest,
-            min_face: self.min_face,
-            mask_from: self.mask_from,
-            vmax: self.vmax,
-            over: self.over,
-            inset: self.inset,
-        }
-    }
-}
 
 /// `nearest`: the vertex of a layer `keep` takes nearest (`x`, `y`) at rest.
 fn nearest(figure: &Figure, x: f64, y: f64, keep: impl Fn(usize) -> bool) -> Option<Followed> {

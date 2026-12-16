@@ -451,23 +451,18 @@ extension Arm3D {
                 // A bust's lifted upper sleeve is the gesture's drawing only where that shows it.
                 let over = forearmOver(shape.radius, raised)
                 let rectShare = share(rect)
-                let armPixels = armOnly.pixels
-                let keyPixels = parted.arm
+                let from = BakePictures(whole: wholePixels, arm: armOnly.pixels, aw, ah, key: parted.arm, pw, ph)
                 let restEnd = shape.restEnd
                 func passes(_ upTo: Double, _ apart: Bool) -> [BakePass] {
-                    let portraitSource = BakeSource(pixels: standing ? armPixels : wholePixels, width: aw, height: ah)
-                    let arm = BakeSource(pixels: armPixels, width: aw, height: ah)
-                    let key = BakeSource(pixels: keyPixels, width: pw, height: ph)
                     var list = [
-                        BakePass(src: portraitSource, rect: rectShare, pose: hanging, rest: 1, minFace: -0.05, maskFrom: standing ? 0 : 2,
+                        BakePass(src: standing ? from.arm : from.whole, rect: rectShare, pose: hanging, rest: 1, minFace: -0.05, maskFrom: standing ? 0 : 2,
                                  vmax: fmin(restEnd, upTo), over: nil, inset: 0),
-                        BakePass(src: arm, rect: rectShare, pose: hanging, rest: 1, minFace: -0.05, maskFrom: 0, vmax: upTo, over: nil, inset: 0),
-                        BakePass(src: key, rect: layerShare, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2, over: apart ? over : nil, inset: 0),
+                        BakePass(src: from.arm, rect: rectShare, pose: hanging, rest: 1, minFace: -0.05, maskFrom: 0, vmax: upTo, over: nil, inset: 0),
+                        BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2, over: apart ? over : nil, inset: 0),
                     ]
                     if apart {
-                        let whole = BakeSource(pixels: wholePixels, width: aw, height: ah)
-                        list.append(BakePass(src: whole, rect: rectShare, pose: hanging, rest: 1, minFace: -0.05, maskFrom: 2, vmax: restEnd, over: nil, inset: 0))
-                        list.append(BakePass(src: key, rect: layerShare, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2, over: nil, inset: 0))
+                        list.append(BakePass(src: from.whole, rect: rectShare, pose: hanging, rest: 1, minFace: -0.05, maskFrom: 2, vmax: restEnd, over: nil, inset: 0))
+                        list.append(BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: 0.15, maskFrom: 0, vmax: 2, over: nil, inset: 0))
                     }
                     return list
                 }
@@ -546,8 +541,7 @@ extension Arm3D {
                     let lifted = bakeShape.restBand.map { baked(passes($0.x, !laid), false) }
                     var elbow: Tex?
                     if !laid {
-                        let key = BakeSource(pixels: keyPixels, width: pw, height: ph)
-                        let list = [BakePass(src: key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: 6 * px)]
+                        let list = [BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: 6 * px)]
                         let b = baked(list, true)
                         if Double(b.written) >= 0.005 * Double(elbowSize * elbowSize) { elbow = Tex(pixels: b.pixels, width: b.width, height: b.height, mip: true) }
                     }
