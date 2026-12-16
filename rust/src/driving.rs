@@ -318,8 +318,8 @@ impl BasicDriving {
         }
     }
 
-    /// Sets a number by its `docs/driver.json` name (or its version 1 name). False for a name it has none for or a
-    /// value that is not finite.
+    /// Sets a number by its `docs/driver.json` name. False, and nothing set, for any other name (a version 1 pose's too,
+    /// as on the web) or a value that is not finite.
     pub fn set(&mut self, name: &str, value: f32) -> bool {
         match crate::frame::key_named(name) {
             Some(key) if value.is_finite() => {

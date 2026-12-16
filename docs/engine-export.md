@@ -91,8 +91,9 @@ it; a host may remove both.
 
 - Each number has its **rest** (what the figure shows with nothing driving it) and its **range**; the player clamps
   to the range. Each switch has its rest.
-- `poseV1Key` is the number's older name, which a version 1 pose and the native players (`rust/`, `swift/`) still use
-  (docs/format.md §9.3). An engine plugin takes the `name`.
+- `poseV1Key` is the number's older name: a version 1 pose was written with it (docs/format.md §9.3), and the native
+  players (`rust/`, `swift/`) still call the field by it inside. An engine plugin takes the `name`, as every player's
+  `set` does.
 - One source, checked everywhere: the TypeScript player writes the file from its driver (`driverManifest()` from
   `DRIVER_LIMITS` and `IDENTITY_DRIVER` in `src/anime25drig/driver.ts`; `src/anime25drig/driverManifest.test.ts`
   fails when they differ, and `DRIVER_MANIFEST_UPDATE=1 pnpm test` rewrites it). The Rust and Swift players' tests
