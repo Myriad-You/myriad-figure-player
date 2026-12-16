@@ -314,14 +314,14 @@ impl Earwear {
     /// hangs as her head carries it, neither swung nor twisted (`earwearPhysics.ts` `!enabled`).
     /// `held`: the carries of the accessories held rigid this frame (`Attachment::apply`); each earring swings from
     /// its carry, as the reference player's does from its `layerTransform`, and `rest` is what that carries (its own
-    /// vertices as they rest this frame).
+    /// vertices as they rest this frame). What swings whole is left its swing as its carry is drawn (`Carried::drawn`).
     #[allow(clippy::too_many_arguments)]
-    pub fn apply(&mut self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], held: &[crate::attach::Carried], mesh: &Mesh, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
+    pub fn apply(&mut self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], held: &mut [crate::attach::Carried], mesh: &Mesh, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
         let (yaw, nod) = (d[Key::angleX] as f64, d[Key::angleY] as f64);
         for e in &mut self.earrings {
             e.pendulum.ahead = ahead;
             // It hangs from its carry this frame (`Attachment::apply`); without one there is nothing for it to swing from.
-            let (Some(range), Some(k)) = (mesh.ranges[e.layer].clone(), held.iter().find(|k| k.layer == e.layer)) else { continue };
+            let (Some(range), Some(k)) = (mesh.ranges[e.layer].clone(), held.iter_mut().find(|k| k.layer == e.layer)) else { continue };
             let (grid, rest) = (&mut positions[range.clone()], &rest[range]);
             match &e.hang {
                 None => swing_carried(&mut e.pendulum, k, grid, rest, t, yaw, nod, dt, physics),
@@ -336,12 +336,13 @@ impl Earwear {
 /// f32 as the reference player's `layerTransform` is; then its lean (`leanAnime25DAttachment`), and its vertices
 /// where that carries `rest`, as the vertex stage multiplies them (f32). Without physics it keeps its carry (leant).
 #[allow(clippy::too_many_arguments)]
-fn swing_carried(p: &mut Pendulum, k: &crate::attach::Carried, grid: &mut [[f32; 2]], rest: &[[f32; 2]], t: f64, yaw: f64, nod: f64, dt: f32, physics: bool) {
+fn swing_carried(p: &mut Pendulum, k: &mut crate::attach::Carried, grid: &mut [[f32; 2]], rest: &[[f32; 2]], t: f64, yaw: f64, nod: f64, dt: f32, physics: bool) {
     let [ax, ay] = k.anchor;
     let m = k.m.map(f64::from);
     let (x, y) = (m[0] * ax + m[3] * ay + m[6], m[1] * ax + m[4] * ay + m[7]);
     p.first_step(x, y, m[1].atan2(m[0]), t, yaw, nod, dt, physics);
     let w = leant(if physics { swung(p, yaw, [x, y], k.anchor) } else { k.m }, k.anchor, k.lean);
+    k.drawn = w;
     for (v, r) in grid.iter_mut().zip(rest) {
         *v = placed(&w, *r);
     }
@@ -360,7 +361,7 @@ fn hang_carried(p: &mut Pendulum, k: &crate::attach::Carried, hang: &Hang, grid:
     let (x, y) = (h[0] * fx + h[3] * fy + h[6], h[1] * fx + h[4] * fy + h[7]);
     p.first_step(x, y, h[1].atan2(h[0]), t, yaw, nod, dt, physics);
     let keyed = k.keyed.as_deref().unwrap_or(rest);
-    let w = leant(k.m, k.anchor, k.lean);
+    let w = k.drawn;
     let det = h[0] * h[4] - h[3] * h[1];
     if det == 0.0 {
         // Never so: its carry is its host's turn there, a unit rotation. (`bendHanging` would draw it as it was the
@@ -399,7 +400,7 @@ fn swung(p: &Pendulum, yaw: f64, [x, y]: [f64; 2], [ax, ay]: [f64; 2]) -> [f32; 
 }
 
 /// A carry `w` grown by a standing figure's lean about the point it is held at (`leanAnime25DAttachment`), in f32.
-fn leant(mut w: [f32; 9], [ax, ay]: [f64; 2], lean: Option<f64>) -> [f32; 9] {
+pub(crate) fn leant(mut w: [f32; 9], [ax, ay]: [f64; 2], lean: Option<f64>) -> [f32; 9] {
     if let Some(scale) = lean {
         let f = w.map(f64::from);
         let at = [f[0] * ax + f[3] * ay + f[6], f[1] * ax + f[4] * ay + f[7]];

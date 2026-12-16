@@ -87,9 +87,16 @@ private func spot(_ v: [String: Any]) -> RigAccessoryGlint.Spot {
     for (step, t) in try #require(run["times"] as? [Any]).enumerated() {
         let time = oracleNumber(t)
         let shift = time > 12 && time <= 40 ? 50 * sin((time - 12) * .pi) : 0
-        let deformed = square.map { SIMD2(Float(Double($0.x) + shift), $0.y) }
+        // Each bent in its own frame (`bend`), as her head's keys bend one.
+        let deformed: [[SIMD2<Float>]] = four.map { p in
+            let b = (p["bend"] as? [Any])?.map(oracleNumber) ?? [1, 0, 0, 1]
+            return square.map { v in
+                let x = Double(v.x), y = Double(v.y)
+                return SIMD2(Float(b[0] * x + b[2] * y + shift), Float(b[1] * x + b[3] * y))
+            }
+        }
         let pieces = Dictionary(uniqueKeysWithValues: four.indices.map { i in
-            (i, RigAccessoryGlint.Piece(id: i, deformed: deformed, transform: transforms[i], opacity: oracleNumber(four[i]["opacity"]), multiply: multiplies[i]))
+            (i, RigAccessoryGlint.Piece(id: i, deformed: deformed[i], transform: transforms[i], opacity: oracleNumber(four[i]["opacity"]), multiply: multiplies[i]))
         })
         let draws = glints.update(time: time, pieces: pieces)
         var want: [[String: Any]] = []

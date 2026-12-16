@@ -507,7 +507,7 @@ pub struct Draw {
     /// The piece it is drawn right after.
     pub layer: usize,
     /// Its square's corners on the canvas (top left, top right, bottom left, bottom right), carried
-    /// as the piece's triangle under it.
+    /// by the piece's own transform.
     pub corners: [[f32; 2]; 4],
     /// How bright, before its piece's own opacity.
     pub strength: f32,
@@ -575,8 +575,19 @@ impl Glints {
 
     /// Moves the glints on to `time` (her own seconds), once she is deformed for it: `positions`
     /// where her vertices are drawn (`rest` where they started, `indices` her triangles) and
-    /// `opacity` each layer's this frame. The glints showing, to draw over their pieces.
-    pub fn update(&mut self, time: f64, rest: &[[f32; 2]], positions: &[[f32; 2]], indices: &[u32], opacity: impl Fn(usize) -> f64) -> Vec<Draw> {
+    /// `opacity` each layer's this frame; `carry` the linear part of each layer's own transform (the columns where a step
+    /// across and a step down in its frame go), or none where its triangles went whole by it and tell. The glints
+    /// showing, to draw over their pieces.
+    #[allow(clippy::type_complexity)]
+    pub fn update(
+        &mut self,
+        time: f64,
+        rest: &[[f32; 2]],
+        positions: &[[f32; 2]],
+        indices: &[u32],
+        opacity: impl Fn(usize) -> f64,
+        carry: impl Fn(usize) -> Option<[[f64; 2]; 2]>,
+    ) -> Vec<Draw> {
         if self.pieces.is_empty() {
             return Vec::new();
         }
@@ -630,7 +641,7 @@ impl Glints {
                 self.next_idle = time + IDLE_MIN + (IDLE_MAX - IDLE_MIN) * self.random();
             }
         }
-        self.shown = self.pieces.iter().filter_map(|piece| self.present(piece, time, rest, positions, indices)).collect();
+        self.shown = self.pieces.iter().filter_map(|piece| self.present(piece, time, rest, positions, indices, &carry)).collect();
         self.shown.clone()
     }
 
@@ -683,7 +694,7 @@ impl Glints {
         if moved < JUMP && moved.is_finite() { moved } else { 0.0 }
     }
 
-    fn present(&self, piece: &Piece, time: f64, rest: &[[f32; 2]], positions: &[[f32; 2]], indices: &[u32]) -> Option<Draw> {
+    fn present(&self, piece: &Piece, time: f64, rest: &[[f32; 2]], positions: &[[f32; 2]], indices: &[u32], carry: impl Fn(usize) -> Option<[[f64; 2]; 2]>) -> Option<Draw> {
         let (spot, start) = piece.glint?;
         let (strength, size) = envelope(time - start);
         if strength <= 0.0 {
@@ -694,9 +705,8 @@ impl Glints {
         let reach = (MAX_REACH * self.face_width).min((MIN_REACH * self.face_width).max(REACH * on.spot.radius)) * size;
         let at = point_at(positions, triangles, &on.place);
         // The reference draws the square in the piece's own frame and carries it by the piece's
-        // transform; here her vertices are drawn where that carries them, and the square goes as
-        // the triangle under the highlight went from rest.
-        let [across, down] = carried(rest, positions, triangles, &on.place);
+        // transform: upright on a piece her head's keys or shell only bend, not squeezed with it.
+        let [across, down] = carry(piece.layer).unwrap_or_else(|| carried(rest, positions, triangles, &on.place));
         let corner = |sx: f64, sy: f64| [(at[0] + reach * (sx * across[0] + sy * down[0])) as f32, (at[1] + reach * (sx * across[1] + sy * down[1])) as f32];
         Some(Draw {
             layer: piece.layer,

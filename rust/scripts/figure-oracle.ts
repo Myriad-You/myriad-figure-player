@@ -263,14 +263,16 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   const fan = { rest: [50, 50, 60, 48, 63, 57, 55, 64, 46, 58, 50, 50], indices: [0, 1, 2, 0, 2, 3, 0, 3, 4, 5, 5, 5] }
   const points = [[7, 6], [10.5, 5], [5, 5], [0, 0], [-3, 12], [56, 55], [70, 70], [48.5, 49.25]]
   const places = [square, fan].map((mesh) => ({ ...mesh, places: points.map(([x, y]) => placeInMesh(Float32Array.from(mesh.rest), Uint16Array.from(mesh.indices), x!, y!)) }))
-  // Four pieces on a square, each turned and moved by its own transform, its multiply and opacity as the frame has
-  // them; still for 12 seconds, then swinging a face's width back and forth each second; the clock then set back.
+  // Four pieces on a square, each turned and moved by its own transform, the first two's vertices bent in their own
+  // frame too (`bend`: where a step across and a step down go, as her head's keys bend one) while the star stays square
+  // there, its multiply and opacity as the frame has them; still for 12 seconds, then swinging a face's width back and
+  // forth each second; the clock then set back.
   const REST = Float32Array.of(0, 0, 10, 0, 0, 10, 10, 10)
   const INDICES = Uint16Array.of(0, 1, 2, 2, 1, 3)
   const fake = () => new Proxy({}, { get: (_, key) => (typeof key === 'string' && /^[A-Z_0-9]+$/.test(key) ? 0 : () => ({})) }) as any
   const four = [
-    { name: 'recovered-earwear', role: 'earwear', angle: 0.2, at: [300, 200], opacity: 1, multiply: [1, 0.9, 0.8], spots: [{ x: 5, y: 5, radius: 1.2, color: [0.98, 0.97, 1], score: 10 }] },
-    { name: 'recovered-earwear-2', role: 'earwear', angle: -0.1, at: [420, 205], opacity: 0.85, multiply: [1, 1, 1], spots: [{ x: 3, y: 4, radius: 0.8, color: [1, 1, 1], score: 6 }, { x: 8, y: 7.5, radius: 2.5, color: [0.9, 0.92, 0.95], score: 4.5 }] },
+    { name: 'recovered-earwear', role: 'earwear', angle: 0.2, at: [300, 200], bend: [0.75, 0.125, -0.25, 1.25], opacity: 1, multiply: [1, 0.9, 0.8], spots: [{ x: 5, y: 5, radius: 1.2, color: [0.98, 0.97, 1], score: 10 }] },
+    { name: 'recovered-earwear-2', role: 'earwear', angle: -0.1, at: [420, 205], bend: [1, 0, 0.5, 0.5], opacity: 0.85, multiply: [1, 1, 1], spots: [{ x: 3, y: 4, radius: 0.8, color: [1, 1, 1], score: 6 }, { x: 8, y: 7.5, radius: 2.5, color: [0.9, 0.92, 0.95], score: 4.5 }] },
     { name: 'headwear', role: 'headwear', angle: 0, at: [250, 80], opacity: 1, multiply: null, spots: [{ x: 6, y: 2, radius: 3, color: [1, 0.95, 0.9], score: 14 }] },
     { name: 'neckwear', role: 'neckwear', angle: 0.05, at: [360, 330], opacity: 0.02, multiply: [0.7, 0.7, 0.75], spots: [{ x: 5, y: 9.5, radius: 0.4, color: [0.95, 0.95, 0.95], score: 8 }] },
   ]
@@ -290,7 +292,13 @@ for (const [name, colour] of [['skirt', [180, 40, 60]], ['seat', skin]] as const
   for (let frame = 1; frame <= 12 * 30; frame += 1) times.push(3 + 1 / 30 + frame / 30)
   for (const [step, time] of times.entries()) {
     const shift = time > 12 && time <= 40 ? 50 * Math.sin((time - 12) * Math.PI) : 0
-    for (const layer of layers) for (let i = 0; i < REST.length; i += 2) layer.deformed[i] = REST[i]! + shift
+    for (const [index, layer] of layers.entries()) {
+      const [a, b, c, d] = four[index]!.bend ?? [1, 0, 0, 1]
+      for (let i = 0; i < REST.length; i += 2) {
+        layer.deformed[i] = a! * REST[i]! + c! * REST[i + 1]! + shift
+        layer.deformed[i + 1] = b! * REST[i]! + d! * REST[i + 1]!
+      }
+    }
     glints.update(time)
     for (const [index, layer] of layers.entries()) {
       const f = layer.followers?.[0]

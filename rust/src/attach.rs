@@ -685,7 +685,8 @@ impl Attachment {
                 let mut m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (ox - c * x + s * y) as f32, (oy - s * x - c * y) as f32, 1.0];
                 m[6] = (m[6] as f64 + across[0]) as f32;
                 m[7] = (m[7] as f64 + across[1]) as f32;
-                Some(Carried { layer: self.layer, m, anchor: *anchor, lean: grown, keyed: gives.then_some(keyed) })
+                let drawn = crate::earwear::leant(m, *anchor, grown);
+                Some(Carried { layer: self.layer, m, anchor: *anchor, lean: grown, keyed: gives.then_some(keyed), drawn })
             }
             Carry::Bridge { upper, lower, weights } => {
                 let (a, b) = (carried(upper.0, upper.1, &upper.2, positions), carried(lower.0, lower.1, &lower.2, positions));
@@ -720,4 +721,7 @@ pub(crate) struct Carried {
     /// Its own vertices as its keys have them this frame, before the carry (`deformAttachmentTurn`'s `keyed`, f32),
     /// when it takes keys of its own and what hangs from it bends them (`Hangs::Below`).
     pub(crate) keyed: Option<Vec<[f32; 2]>>,
+    /// Its `layerTransform` as it is drawn: its lean taken, and where it swings whole, its swing in place of the carry
+    /// (`Earwear::apply`). What lies in its own frame on it (a glint's star) goes by this, not by its keys.
+    pub(crate) drawn: [f32; 9],
 }
