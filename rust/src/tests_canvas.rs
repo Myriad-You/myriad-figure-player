@@ -137,6 +137,28 @@ fn her_iris_is_kept_to_her_eye_white_on_her_canvas_drawn_upside_down() {
     }
 }
 
+/// A crying eye's tear is drawn back along its layer, so its rows lie closer than the layer's own: it is read from the
+/// atlas at the level its own place asks for (GL's `texture` there, `sceneFragment`'s cry), where rows a texel high run
+/// together, not at the layer's, where they stand apart.
+#[test]
+fn her_tears_are_read_at_the_level_their_own_stretch_asks_for() {
+    let mut eye = layer("eye-cry-L", "eye-cry", Some("L"), Some("eyeCry"), [0.0, 0.0, 300.0, 400.0]);
+    eye["atlas"] = serde_json::json!({"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0});
+    // A texel of the atlas to a pixel of the target, its rows two blues in turn, both water.
+    let (w, h) = (300u32, 400u32);
+    let rgba: Vec<u8> = (0..h).flat_map(|y| (0..w).flat_map(move |_| if y % 2 == 0 { [40, 120, 240, 255] } else { [40, 240, 240, 255] })).collect();
+    let rig = Rig::read(&manifest(vec![eye]), &png_of(w, h, &rgba)).unwrap();
+    let (mut pose, rest) = still(&rig);
+    pose.layers[0][0] = 1.0;
+    // At the start of a tear's cycle: neither stretched further nor fallen.
+    pose.cry = [0.0, 1.0];
+    let Some(pixels) = drawn(&rig, &pose, &rest, (w, h)) else { return };
+    let green = |y: u32| pixels[((y * w + w / 2) * 4 + 1) as usize] as i32;
+    let stands_out = (160..240).map(|y| (green(y) - 180).abs()).max().unwrap();
+    // (How far together is the GPU's own: it has some leave in how it reads a footprint longer than wide.)
+    assert!(stands_out < 54, "{stands_out} of 60");
+}
+
 /// The thinking sticker on her canvas's upper part is drawn there, and nothing where it would lie were
 /// it not turned with her canvas (its mirrored place).
 #[test]

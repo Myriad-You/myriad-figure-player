@@ -7,6 +7,11 @@
 // from the bottom as ANGLE lays the web's GL framebuffers in Metal's memory (`render::SAMPLES`): set
 // by each pipeline with its samples. The eye mask, drawn the right way up, is then read with its rows
 // turned.
+
+// A crying eye's tears are read in a branch on the layer, at the level their own stretched place asks for, as the web's
+// `texture` reads them. A triangle is of one layer, so the pixels beside one another take that branch together.
+diagnostic(off, derivative_uniformity);
+
 override rows: f32 = 1.0;
 
 struct Frame {
@@ -95,15 +100,6 @@ fn atlas_sample(t: texture_2d<f32>, s: sampler, uv: vec2<f32>) -> vec4<f32> {
         return textureSampleBias(t, s, uv, frame.sampling.y);
     }
     return textureSample(t, s, uv);
-}
-
-// The same with the derivatives given: a bias scales them, as it moves the level chosen from them.
-fn atlas_sample_grad(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
-    if (frame.sampling.x == 1.0) {
-        return catmull_rom(t, s, uv);
-    }
-    let lean = select(1.0, exp2(frame.sampling.y), frame.sampling.x == 2.0);
-    return textureSampleGrad(t, s, uv, gx * lean, gy * lean);
 }
 
 struct Out {
@@ -203,7 +199,7 @@ fn tear_center(y: f32, side: f32) -> f32 {
 
 // A crying eye's tears (`sceneFragment`'s cry): the drawn tear stretches down and draws back on
 // a cycle, and a drop falls from its foot. `color` is the layer's own pixel at `local`.
-fn crying(color: vec4<f32>, local: vec2<f32>, rect: vec4<f32>, side: f32, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
+fn crying(color: vec4<f32>, local: vec2<f32>, rect: vec4<f32>, side: f32) -> vec4<f32> {
     let root_y = select(0.30, 0.29, side < 0.0);
     let span = 0.70;
     let cycle = fract(frame.cry.x * 0.62 + select(0.055, 0.0, side < 0.0));
@@ -216,7 +212,7 @@ fn crying(color: vec4<f32>, local: vec2<f32>, rect: vec4<f32>, side: f32, gx: ve
     let widen = 1.0 + tip * (0.07 + grow * 0.13);
     let center = tear_center(source_y, side);
     let source = vec2<f32>(center + (local.x - center) / widen, source_y);
-    let attached = atlas_sample_grad(atlas, atlas_sampler, rect.xy + source * rect.zw, gx, gy);
+    let attached = atlas_sample(atlas, atlas_sampler, rect.xy + source * rect.zw);
     let base = water(color, local.y);
     let attached_water = water(attached, source_y) * step(root_y, local.y) * step(local.y, root_y + span * stretch);
 
@@ -227,7 +223,7 @@ fn crying(color: vec4<f32>, local: vec2<f32>, rect: vec4<f32>, side: f32, gx: ve
     let at = vec2<f32>(drop_x + side * drop * 0.012 + sin(drop * 3.14159265) * side * 0.004, 0.83 + drop * 0.10 + drop * drop * 0.035);
     let radius = vec2<f32>(mix(0.042, 0.031, drop), mix(0.052, 0.039, drop));
     let drop_source = vec2<f32>(drop_x + (local.x - at.x) * (0.068 / radius.x), drop_y + (local.y - at.y) * (0.072 / radius.y));
-    let drop_sample = atlas_sample_grad(atlas, atlas_sampler, rect.xy + drop_source * rect.zw, gx, gy);
+    let drop_sample = atlas_sample(atlas, atlas_sampler, rect.xy + drop_source * rect.zw);
     let drop_water = water(drop_sample, drop_source.y) * step(0.805, drop_source.y) * step(drop_source.y, 0.955) * visible;
 
     let dry = color * (1.0 - base);
@@ -308,13 +304,11 @@ fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
         l.x *= frame.crown_opacity.w;
     }
     var color = sampled;
-    let gx = dpdx(in.uv);
-    let gy = dpdy(in.uv);
     let layer = f32(in.layer);
     if (frame.cry.y > 0.001 && (layer == frame.cry.z || layer == frame.cry.w)) {
         let left = layer == frame.cry.z;
         let rect = select(frame.cry_right, frame.cry_left, left);
-        color = crying(color, (in.uv - rect.xy) / rect.zw, rect, select(1.0, -1.0, left), gx, gy);
+        color = crying(color, (in.uv - rect.xy) / rect.zw, rect, select(1.0, -1.0, left));
     }
     var masked = vec2<i32>(in.position.xy);
     if (rows < 0.0) {
