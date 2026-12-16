@@ -857,6 +857,81 @@ fn outlines_are_softened_as_chromium_blurs_a_filled_path_to_the_bit() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+#[test]
+fn a_sleeves_texture_is_baked_as_the_typescript_players_gpu_draws_it() {
+    // fixtures/arm-bake-oracle.json (rust/scripts/arm-bake-oracle.ts): the web's own bake program drawing small meshes
+    // from a picture of noise, in Chromium on ANGLE on Metal: larger and smaller than its pixels, with its mipmaps and
+    // without, over edges texels' middles lie on, one pass after another, and only so far inside its outline.
+    use super::bake::{Pass, Source, Vary, lay};
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/arm-bake-oracle.json")).unwrap();
+    let n = |v: &Value| v.as_f64().unwrap();
+    let list = |v: &Value| -> Vec<f64> { v.as_array().unwrap().iter().map(n).collect() };
+    let size = |v: &Value| (v["width"].as_u64().unwrap() as usize, v["height"].as_u64().unwrap() as usize);
+    let ((w, h), (pw, ph)) = (size(&oracle), size(&oracle["picture"]));
+    let picture: Vec<u8> = list(&oracle["picture"]["pixels"]).iter().map(|&v| v as u8).collect();
+    let (plain, mipmapped) = (Source::new(picture.clone(), pw, ph), Source::mipmapped(picture, pw, ph));
+    let jobs = oracle["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 12);
+    let mut near = 0;
+    for (i, job) in jobs.iter().enumerate() {
+        let uv: Vec<[f64; 2]> = list(&job["uv"]).chunks(2).map(|p| [p[0], p[1]]).collect();
+        let idx: Vec<u32> = list(&job["idx"]).iter().map(|&k| k as u32).collect();
+        let (view, rows) = (list(&job["view"]), list(&job["overRows"]));
+        let mut out = vec![0.0; w * h * 4];
+        for pass in job["passes"].as_array().unwrap() {
+            let vary: Vec<Vary> = list(&pass["at"]).chunks(3).zip(&uv).map(|(at, uv)| Vary { src: [at[0], at[1]], face: at[2], v: uv[1] }).collect();
+            let rect = list(&pass["rect"]);
+            let made = Pass {
+                src: if pass["mip"].as_bool().unwrap() { mipmapped.clone() } else { plain.clone() },
+                rect: [rect[0], rect[1], rect[2], rect[3]],
+                // (`lay` reads no pose: its mesh is made already.)
+                pose: Pose { s: [0.0; 3], e: [0.0; 3], w: [0.0; 3], hand: Vec::new() },
+                rest: 0.0,
+                min_face: n(&pass["minFace"]),
+                mask_from: n(&pass["maskFrom"]),
+                vmax: n(&pass["vmax"]),
+                over: pass["over"].as_array().map(|o| ([n(&o[0]), n(&o[1])], [n(&o[2]), n(&o[3])], n(&o[4]))),
+                inset: n(&pass["inset"]),
+            };
+            lay(&mut out, w, h, &uv, &vary, &idx, &made, [view[0], view[1]], (rows[0], rows[1]));
+        }
+        let got: Vec<u8> = out.iter().map(|v| (v * 255.0).round() as u8).collect();
+        let want: Vec<u8> = list(&job["baked"]).iter().map(|&v| v as u8).collect();
+        assert_eq!(got.len(), want.len());
+        let texels = || got.chunks(4).zip(want.chunks(4));
+        // The texels a picture wrote, each one; their colours to the byte (one texel of the inset's a level off), but for
+        // some read between two levels (a GPU's level is its own log2), a level off. Job 0, larger than its pixels, reads
+        // the first level alone.
+        let other: Vec<usize> = texels().enumerate().filter(|(_, (a, b))| a[3] != b[3]).map(|(k, _)| k).collect();
+        assert!(other.is_empty(), "job {i}: written by one alone {other:?}");
+        let off: Vec<u8> = texels().map(|(a, b)| (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap()).filter(|&d| d > 0).collect();
+        let written = got.chunks(4).filter(|p| p[3] > 0).count();
+        let between = i != 0 && job["passes"].as_array().unwrap().iter().any(|p| p["mip"].as_bool().unwrap());
+        let allowed = if between { written * 9 / 20 } else { 1 };
+        assert!(off.len() <= allowed && off.iter().all(|&d| d == 1), "job {i}: {} of {written} texels off, by up to {:?}", off.len(), off.iter().max());
+        near += off.len();
+    }
+    assert!(near <= 360, "{near} texels a level off");
+}
+
+#[test]
+fn a_baked_pictures_levels_are_those_the_typescript_players_browser_makes() {
+    // fixtures/arm-picture-levels.json, as `a_mipmapped_picture_has_the_levels_…` below: made here on the CPU, each from
+    // the one above, to the byte.
+    let seen: Value = serde_json::from_str(include_str!("../../fixtures/arm-picture-levels.json")).unwrap();
+    let bytes = |v: &Value| -> Vec<u8> { v.as_array().unwrap().iter().map(|b| b.as_u64().unwrap() as u8).collect() };
+    let picture = super::bake::Source::mipmapped(bytes(&seen["pixels"]), seen["width"].as_u64().unwrap() as usize, seen["height"].as_u64().unwrap() as usize);
+    let (got, want) = (picture.levels(), seen["levels"].as_array().unwrap());
+    assert_eq!(got.len(), want.len() + 1);
+    assert_eq!(got[0], bytes(&seen["pixels"]));
+    for (level, (got, want)) in got[1..].iter().zip(want).enumerate() {
+        assert_eq!(*got, bytes(want), "level {}", level + 1);
+    }
+    // Of the pictures an arm is baked from, the portrait's arm alone has them (`view.picture(…, true)`, arm3dArm.ts).
+    let from = super::bake::Pictures::new((vec![0; 4 * 2 * 4], vec![0; 4 * 2 * 4], [4, 2]), (vec![0; 2 * 2 * 4], [2, 2]));
+    assert_eq!([&from.whole, &from.arm, &from.key].map(|p| p.levels().len()), [1, 3, 1]);
+}
+
 /// `fixtures/bake-figure/`: the test figure with modelled arms on both sides, drawn on rows laid below her atlas (so
 /// the hands' regions end at its bottom edge), and a gem hanging from a choker cut out at load (`split`), which lays
 /// rows below the atlas again; built on `src/fixtures/test-figure` (an edit there changes it). Written, with

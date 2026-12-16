@@ -1,7 +1,7 @@
 {
   "pictures": [
     {
-      "fnv": "7f4e30a3902f7baf",
+      "fnv": "72af7e676a30ddf7",
       "height": 2048,
       "name": "L:arm-variant-wave-left/sleeve",
       "width": 1024
@@ -31,7 +31,7 @@
       "width": 150
     },
     {
-      "fnv": "3d45c0b880acce8a",
+      "fnv": "ee8a38463378a4e7",
       "height": 2048,
       "name": "L:arm-variant-wave-left/lifted",
       "width": 1024
@@ -43,13 +43,13 @@
       "width": 40
     },
     {
-      "fnv": "fac0e14b7d23f06d",
+      "fnv": "9cfd8cdc35578388",
       "height": 512,
       "name": "L:arm-variant-wave-left/elbow",
       "width": 512
     },
     {
-      "fnv": "5439e42cc607956f",
+      "fnv": "73f4a9a07b130bc9",
       "height": 2048,
       "name": "L:arm-variant-chest-left/sleeve",
       "width": 1024
@@ -79,7 +79,7 @@
       "width": 150
     },
     {
-      "fnv": "5439e42cc607956f",
+      "fnv": "73f4a9a07b130bc9",
       "height": 2048,
       "name": "L:arm-variant-chest-left/lifted",
       "width": 1024
@@ -97,7 +97,7 @@
       "width": 90
     },
     {
-      "fnv": "4d566cfde820f2a9",
+      "fnv": "449200f61a64f906",
       "height": 2048,
       "name": "R:arm-variant-wave-right/sleeve",
       "width": 1024
@@ -127,13 +127,13 @@
       "width": 150
     },
     {
-      "fnv": "4d566cfde820f2a9",
+      "fnv": "449200f61a64f906",
       "height": 2048,
       "name": "R:arm-variant-wave-right/lifted",
       "width": 1024
     },
     {
-      "fnv": "3782633cc6164b48",
+      "fnv": "8f062515caa285ae",
       "height": 512,
       "name": "R:arm-variant-wave-right/elbow",
       "width": 512
