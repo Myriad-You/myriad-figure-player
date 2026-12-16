@@ -19,7 +19,7 @@
   { "name": "irises-small", "driver": { "irisScale": 0.6 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "irises-large", "driver": { "irisScale": 1.3 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "eyes-placed", "driver": { "eyeCY": 0.8, "eyeCAng": 0.8, "eyeScaleL": 0.7, "eyeScaleR": 1.4 }, "seconds": 2, "width": 628, "height": 837 },
-  { "name": "eyes-placed-back", "driver": { "eyeCY": -0.8, "eyeCAng": -0.8, "eyeScaleL": 1.4, "eyeScaleR": 0.7, "eyeEase": 1 }, "seconds": 2, "width": 628, "height": 837 },
+  { "name": "eyes-placed-back", "driver": { "eyeCY": -0.8, "eyeCAng": -0.8, "eyeScaleL": 1.4, "eyeScaleR": 0.7, "lidL": 0.35, "lidR": 0.35, "eyeEase": 1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "brows-up", "driver": { "browLift": 1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "brows-down", "driver": { "browLift": -1 }, "seconds": 2, "width": 628, "height": 837 },
   { "name": "brows-tilt", "driver": { "browTilt": 1 }, "seconds": 2, "width": 628, "height": 837 },

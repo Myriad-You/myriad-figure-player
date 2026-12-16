@@ -53,7 +53,7 @@ export function renderer(): string {
 export async function render(manifest: { anime25dPlayback: never }, frame: ParityFrame): Promise<{ png: string, width: number, height: number }> {
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
-  // Nothing in a held-still frame is random; a constant all the same.
+  // Only a case that sets `autoBlink` asks for a random number: a constant, so it is drawn the same each time.
   const player = new FigurePlayer(canvas, manifest.anime25dPlayback, isRigManifest(manifest) ? manifest : undefined, () => 0.5)
   try {
     player.resize(frame.width, frame.height, frame.dpr ?? 1)

@@ -440,7 +440,7 @@ function renderSwift(pkg: string, cases: Case[], out: string, slot: string | und
     const run = spawnSync(file!, args, { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: MAX_BUFFER })
     if (run.error) throw run.error
     // A frame it cannot draw (a driver field it does not have) is recorded and the rest drawn: reported, not fatal.
-    const issues = run.stdout.split('\n').filter(line => /recorded an issue|↳ .* is not a key here/.test(line))
+    const issues = run.stdout.split('\n').filter(line => /recorded an issue|↳ .* is not a (?:key|switch) here/.test(line))
     if (issues.length > 0) console.warn(`sw: ${issues.join('\n    ')}`)
     if (run.status !== 0 && issues.length === 0) throw new Error(`the Swift render failed\n${run.stdout.slice(-3000)}\n${run.stderr.slice(-3000)}`)
   }
