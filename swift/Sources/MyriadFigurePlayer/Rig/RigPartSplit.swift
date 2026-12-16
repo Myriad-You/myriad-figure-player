@@ -59,14 +59,31 @@ public enum RigPartSplit {
     }
     /// The mask's median: the sorted value at half its count.
     private static func median(_ values: [Int]) -> Int { values.isEmpty ? 0 : values.sorted()[values.count >> 1] }
+    /// searchWindow: where a piece is looked for: around the inventory's box, and above where it hangs only just, since
+    /// above that is only what it hangs from.
+    static func searchWindow(_ box: [Double], anchorY: Double) -> [Double] {
+        let padX = boxSlack * (box[2] - box[0]), padY = boxSlack * (box[3] - box[1])
+        return [box[0] - padX,max(box[1] - padY,min(box[1],anchorY) - aboveAnchor * (box[3] - box[1])),box[2] + padX,box[3] + padY]
+    }
+    /// aroundWindow: a little around a box; the inventory's are loose.
+    static func aroundWindow(_ box: [Double]) -> [Double] {
+        let margin = max(2,0.1 * max(box[2] - box[0],box[3] - box[1]))
+        return [floor(box[0] - margin),floor(box[1] - margin),ceil(box[2] + margin),ceil(box[3] + margin)]
+    }
+    /// pieceWindow: where on the canvas a piece may lie. It is looked for in its layer's own pixels, a whole one out
+    /// either way; drawn at a pixel to the canvas's or finer, that is no further than this. Found further out, it is none
+    /// of the part's.
+    static func pieceWindow(_ part: RigPlaybackDocument.Part) -> [Double] {
+        let w = aroundWindow(searchWindow(part.box,anchorY: part.anchor[1]))
+        return [w[0] - 1,w[1] - 1,w[2] + 1,w[3] + 1]
+    }
     /// pieceMask (`:146`): which of a box's pixels are a piece hanging from row `anchorY`; nil when none can be told apart.
     static func pieceMask(_ art: RigContactRaster, box: [Double], anchorY: Double, cloth: [Int]?, height: Double, area: Double) -> Mask? {
-        // The inventory's boxes are loose: look a little around it.
-        let margin = max(2,0.1 * max(box[2] - box[0],box[3] - box[1]))
+        let reach = aroundWindow(box)
         // Clamped to the art before integer conversion; past it the window is empty either way.
         func index(_ v: Double, _ limit: Int) -> Int { Int(max(0,min(Double(limit),v.isNaN ? 0 : v))) }
-        let x0 = index(floor(box[0] - margin),art.width), y0 = index(floor(box[1] - margin),art.height)
-        let x1 = index(ceil(box[2] + margin),art.width), y1 = index(ceil(box[3] + margin),art.height)
+        let x0 = index(reach[0],art.width), y0 = index(reach[1],art.height)
+        let x1 = index(reach[2],art.width), y1 = index(reach[3],art.height)
         let w = x1 - x0, h = y1 - y0
         guard w >= 3, h >= 3 else { return nil }
         let px = art.pixels
@@ -341,9 +358,7 @@ public enum RigPartSplit {
     /// off), trying lower hanging lines too (a knot's loops belong to the host); the line that frees the most wins.
     static func findPiece(_ art: RigContactRaster, part: RigPlaybackDocument.Part, toX: (Double) -> Double, toY: (Double) -> Double) -> (piece: RigContactRaster, x: Int, y: Int, size: Int, host: RigContactRaster)? {
         let x0 = toX(part.box[0]), y0 = toY(part.box[1]), x1 = toX(part.box[2]), y1 = toY(part.box[3])
-        let padX = boxSlack * (x1 - x0), padY = boxSlack * (y1 - y0), anchorY = toY(part.anchor[1])
-        // Above where it hangs is only what it hangs from: the window starts just over it.
-        let window = [x0 - padX,max(y0 - padY,min(y0,anchorY) - aboveAnchor * (y1 - y0)),x1 + padX,y1 + padY]
+        let anchorY = toY(part.anchor[1]), window = searchWindow([x0,y0,x1,y1],anchorY: anchorY)
         let cloth = colour(art,away: [x0,y0,x1,y1])
         var best: Mask?
         for drop in anchorDrops {
@@ -361,12 +376,14 @@ public enum RigPartSplit {
                   let art = hostPixels[hostID] ?? read(hostID), art.valid else { continue }
             let sx = Double(art.width) / host.w, sy = Double(art.height) / host.h
             guard let result = findPiece(art,part: part,toX: { ($0 - host.x) * sx },toY: { ($0 - host.y) * sy }) else { continue }
-            hostPixels[hostID] = result.host
             let x0 = Double(result.x), y0 = Double(result.y), pw = Double(result.piece.width), ph = Double(result.piece.height)
             let order = layers.firstIndex { $0.id == hostID }.map(Double.init) ?? -1
             // Drawn just over its host, with its own pixels.
             let source = host.cutPiece(name: layerName(index,part),z: (host.z ?? order) + 0.5,x: host.x + x0 / sx,y: host.y + y0 / sy,w: pw / sx,h: ph / sy,
                 atlas: .init(x: host.atlas.x + x0 / Double(art.width) * host.atlas.w,y: host.atlas.y + y0 / Double(art.height) * host.atlas.h,w: pw / Double(art.width) * host.atlas.w,h: ph / Double(art.height) * host.atlas.h))
+            let window = pieceWindow(part)
+            if source.x < window[0] || source.y < window[1] || source.x + source.w > window[2] || source.y + source.h > window[3] { continue }
+            hostPixels[hostID] = result.host
             cuts.append(.init(source: source,pixels: result.piece,hostID: hostID,hostPixels: result.host))
         }
         for i in cuts.indices { cuts[i].hostPixels = hostPixels[cuts[i].hostID] ?? cuts[i].hostPixels }

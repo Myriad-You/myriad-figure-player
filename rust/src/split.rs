@@ -125,6 +125,27 @@ pub(crate) fn split(playback: &mut Playback, pixels: &mut Pixels) {
     }
 }
 
+/// Where a piece is looked for (`searchWindow`): around the inventory's box, and above where it hangs only just, since
+/// above that is only what it hangs from.
+fn search_window([x0, y0, x1, y1]: [f64; 4], anchor_y: f64) -> [f64; 4] {
+    let (pad_x, pad_y) = (BOX_SLACK * (x1 - x0), BOX_SLACK * (y1 - y0));
+    [x0 - pad_x, (y0 - pad_y).max(y0.min(anchor_y) - ABOVE_ANCHOR * (y1 - y0)), x1 + pad_x, y1 + pad_y]
+}
+
+/// A little around a box: the inventory's are loose (`aroundWindow`).
+fn around_window([x0, y0, x1, y1]: [f64; 4]) -> [f64; 4] {
+    let margin = (0.1 * (x1 - x0).max(y1 - y0)).max(2.0);
+    [(x0 - margin).floor(), (y0 - margin).floor(), (x1 + margin).ceil(), (y1 + margin).ceil()]
+}
+
+/// Where on the canvas a piece may lie (`pieceWindow`). It is looked for in its layer's own pixels, a whole one out
+/// either way; drawn at a pixel to the canvas's or finer, that is no further than this. Found further out, it is none
+/// of the part's.
+fn piece_window(part: &Part) -> [f64; 4] {
+    let [x0, y0, x1, y1] = around_window(search_window([0, 1, 2, 3].map(|i| part.bounds[i] as f64), part.anchor[1] as f64));
+    [x0 - 1.0, y0 - 1.0, x1 + 1.0, y1 + 1.0]
+}
+
 /// Where a layer is in the atlas, in pixels: `[x, y, width, height]`.
 pub(crate) fn rect(layer: &Layer, width: usize, height: usize) -> [usize; 4] {
     let x0 = ((layer.atlas.x as f64 * width as f64).round() as usize).min(width);
@@ -253,6 +274,10 @@ fn cut(layers: &[Layer], parts: &[Part], canvas: [f64; 2], height: usize, read: 
         source.z = host.z + 0.5;
         source.exact = [hx + x0 / sx, hy + y0 / sy, pw / sx, ph / sy];
         [source.x, source.y, source.w, source.h] = source.exact.map(|v| v as f32);
+        let ([x, y, w, h], window) = (source.exact, piece_window(part));
+        if x < window[0] || y < window[1] || x + w > window[2] || y + h > window[3] {
+            continue;
+        }
         // Where it was drawn in its host, in shares of the atlas as the package gives it (`atlas`, in doubles): what the
         // web reads it from as it reads its image (a modelled arm's pictures); drawn, it is laid on rows of its own.
         let ha = host.atlas_rect(height, Some(height));
@@ -364,11 +389,10 @@ fn median(mut values: Vec<i32>) -> i32 {
 /// `pieceMask`: which of a box's pixels are a piece hanging from row `anchor_y`; none when none can
 /// be told apart.
 fn piece_mask(art: &Art, bounds: [f64; 4], anchor_y: f64, cloth: Option<[i32; 3]>, height: f64, area: f64) -> Option<Mask> {
-    // The inventory's boxes are loose: look a little around it.
-    let margin = (0.1 * (bounds[2] - bounds[0]).max(bounds[3] - bounds[1])).max(2.0);
+    let around = around_window(bounds);
     let index = |v: f64, limit: usize| if v.is_nan() { 0 } else { v.min(limit as f64).max(0.0) as usize };
-    let (x0, y0) = (index((bounds[0] - margin).floor(), art.width), index((bounds[1] - margin).floor(), art.height));
-    let (x1, y1) = (index((bounds[2] + margin).ceil(), art.width), index((bounds[3] + margin).ceil(), art.height));
+    let (x0, y0) = (index(around[0], art.width), index(around[1], art.height));
+    let (x1, y1) = (index(around[2], art.width), index(around[3], art.height));
     let (w, h) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
     if w < 3 || h < 3 {
         return None;
@@ -837,9 +861,8 @@ fn keep_enclosed(mask: &mut [u8], w: usize, h: usize, left: bool, right: bool, b
 fn find_piece(art: &Art, part: &Part, to_x: impl Fn(f64) -> f64, to_y: impl Fn(f64) -> f64) -> Option<Found> {
     let b = &part.bounds;
     let (x0, y0, x1, y1) = (to_x(b[0] as f64), to_y(b[1] as f64), to_x(b[2] as f64), to_y(b[3] as f64));
-    let (pad_x, pad_y, anchor_y) = (BOX_SLACK * (x1 - x0), BOX_SLACK * (y1 - y0), to_y(part.anchor[1] as f64));
-    // Above where it hangs is only what it hangs from: the window starts just over it.
-    let window = [x0 - pad_x, (y0 - pad_y).max(y0.min(anchor_y) - ABOVE_ANCHOR * (y1 - y0)), x1 + pad_x, y1 + pad_y];
+    let anchor_y = to_y(part.anchor[1] as f64);
+    let window = search_window([x0, y0, x1, y1], anchor_y);
     let cloth = colour(art, [x0, y0, x1, y1]);
     let mut best: Option<Mask> = None;
     for drop in ANCHOR_DROPS {
@@ -917,6 +940,34 @@ mod tests {
         for v in [x, y] {
             assert!((v - at - (v - at).round()).abs() < 1e-12, "{v}");
         }
+    }
+
+    #[test]
+    fn a_piece_found_outside_where_its_part_may_be_stays_on_a_layer_drawn_coarser_one_way() {
+        // A wide gold block hanging from a band of her hair; the part is a thin strip of it (`partSplit.test.ts`).
+        let mut art = Art { width: 120, height: 120, pixels: Vec::new() };
+        for y in 0..120 {
+            for x in 0..120 {
+                let gold = (30..90).contains(&x) && (30..100).contains(&y);
+                art.pixels.extend(if gold { [210, 160, 40, 255] } else { [240, 170, 190, if y >= 34 { 0 } else { 255 }] });
+            }
+        }
+        let cut_at = |scale: f64, half: f64| {
+            let hair: Layer = serde_json::from_value(serde_json::json!({
+                "name": "hair", "role": "back-hair", "group": "head", "phys": "hair", "x": 0, "y": 0, "w": 120.0 * scale, "h": 120,
+                "atlas": {"x": 0, "y": 0, "w": 1, "h": 1}
+            }))
+            .unwrap();
+            let part: Part = serde_json::from_value(serde_json::json!({
+                "name": "block", "layer": "hair", "separate": false, "box": [(60.0 - half) * scale, 30, (60.0 + half) * scale, 100],
+                "anchor": [60.0 * scale, 30], "bone": "head", "motion": "dangle", "stiffness": 0.2, "weight": 0.5
+            }))
+            .unwrap();
+            cut(&[hair], &[part], [8192.0, 8192.0], 120, |_| Some(art.clone())).len()
+        };
+        assert_eq!(cut_at(1.0, 30.0), 1, "one to one, it is cut");
+        assert_eq!(cut_at(20.0, 30.0), 1, "stretched, it is cut where its box is");
+        assert_eq!(cut_at(20.0, 9.0), 0, "found past its window, it is not the part");
     }
 
     #[test]

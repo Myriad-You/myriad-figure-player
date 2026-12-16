@@ -164,6 +164,24 @@ private let splitTable = [
     #expect(shares[1].image.pixels[28..<32] == [2, 2, 2, 255])
 }
 
+@Test func aPieceFoundOutsideWhereItsPartMayBeStaysOnALayerDrawnCoarserOneWay() throws {
+    // A wide gold block hanging from a band of her hair; the part is a thin strip of it (`partSplit.test.ts`).
+    var pixels = [UInt8]()
+    for y in 0..<120 { for x in 0..<120 {
+        pixels += (30..<90).contains(x) && (30..<100).contains(y) ? [210, 160, 40, 255] : [240, 170, 190, y >= 34 ? 0 : 255]
+    } }
+    let art = RigContactRaster(width: 120, height: 120, pixels: pixels)
+    func cutAt(_ scale: Double, _ half: Double) throws -> Int {
+        let json = #"{"name":"hair","role":"back-hair","group":"head","phys":"hair","x":0,"y":0,"w":\#(120 * scale),"h":120,"z":0,"depth":1,"atlas":{"x":0,"y":0,"w":1,"h":1},"strands":[]}"#
+        let hair = try JSONDecoder().decode(RigPlaybackDocument.Layer.self, from: Data(json.utf8))
+        let part = RigPlaybackDocument.Part(name: "block", layer: "hair", separate: false, box: [(60 - half) * scale, 30, (60 + half) * scale, 100], anchor: [60 * scale, 30], bone: "head", motion: .dangle, material: "metal", stiffness: 0.2, weight: 0.5)
+        return RigPartSplit.split(layers: [(id: 0, layer: hair)], profile: .init(version: 1, source: "ai-vision", parts: [part]), canvas: .init(width: 8192, height: 8192), read: { _ in art }).count
+    }
+    #expect(try cutAt(1, 30) == 1, "one to one, it is cut")
+    #expect(try cutAt(20, 30) == 1, "stretched, it is cut where its box is")
+    #expect(try cutAt(20, 9) == 0, "found past its window, it is not the part")
+}
+
 @Test func aLayerThatIsAPieceAlreadyIsNotCutAgain() throws {
     let base = try written(splitLayers, pieces: splitTable)
     let part = RigPlaybackDocument.Part(name: "gem", layer: "choker", separate: false, box: [140, 235, 150, 245], anchor: [145, 235], bone: "neck", motion: .dangle, material: "metal", stiffness: 0.5, weight: 0.5)
