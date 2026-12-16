@@ -1175,16 +1175,17 @@ Optional. `"ground"` or `"float"`. When absent, `"ground"` applies. It is read o
 strip". The rig contract's own vertex limits are for the manifest's parts, which are not drawn, and do not apply here.
 
 **Garments.** A layer of role `topwear` or `bottomwear` is drawn on a mesh laid along what is drawn in it rather than on
-its grid (`src/anime25drig/garmentMesh.ts`): a ring of points round its outline, a second ring just inside the
-outline's drawn line where one can be told, and points inside as far apart as its grid's cells, joined into triangles
-that are kept where they lie on the drawing. A hem, a lapel or a ribbon's edge then bends along its own line, not as
-the straight pieces the cells would cut it into. The layer keeps its grid as well, deformed with it and not drawn, for
-what rides it (a sleeve, an accessory, the edge a bust is cut at) to find its place on. A garment keeps its grid alone
-when its drawing cannot be meshed so (nothing drawn; more than 6 000 points; a drawn pixel left that no triangle
-covers; with its grid, more than 65 535), when other lines are laid through its grid (a collar's contact), when it has
-strands, when it is a piece the player cut out of a layer itself (§5.10), and once the figure's garments together
-could come to more than 65 535 vertices along their drawings. These vertices are over what the validator counts below,
-and bounded by that last rule.
+its grid (`src/anime25drig/garmentMesh.ts`): a ring of points round its outline, a second ring just inside the outline's
+drawn line where one can be told, and points inside as far apart as its grid's cells, joined into triangles that are
+kept where they lie on the drawing. Drawn pixels left out (a thin part, the edge of a narrow gap) get points of their
+own, three rounds of them, and a pixel still left out after those is laid as a square of its own. A hem, a lapel or a
+ribbon's edge then bends along its own line, not as the straight pieces the cells would cut it into. The layer keeps its
+grid as well, deformed with it and not drawn, for what rides it (a sleeve, an accessory, the edge a bust is cut at) to
+find its place on. A garment keeps its grid alone when its drawing cannot be meshed so (nothing drawn; more than 6 000
+points; with its grid, more than 65 535), when other lines are laid through its grid (a collar's contact), when it has
+strands, when it is a piece the player cut out of a layer itself (§5.10), and once the figure's garments together could
+come to more than 65 535 vertices along their drawings. These vertices are over what the validator counts below, and
+bounded by that last rule.
 
 The validator computes the most vertices each layer's mesh can come to (`layerMeshVertexBound` in
 `src/anime25drig/layerGrid.ts`). For each hanging piece that may be cut out (§5.10), it takes the finest mesh among the

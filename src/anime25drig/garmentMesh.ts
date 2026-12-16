@@ -198,7 +198,32 @@ export function buildGarmentMesh(
     kept = triangulate()
     covered = coverage(W, H, xs, ys, kept)
   }
-  if (kept.length === 0 || xs.length > MAX_VERTICES) return null
+  // Pixels those points still leave out: along a narrow gap a point set on one pixel can leave the next to a triangle
+  // that lies across the gap, which is dropped. Each is laid as a square of its own after the rest, two triangles over
+  // its four corners (one corner's vertex for all the squares that meet there). So every drawn pixel is covered,
+  // nothing is laid across a gap, and what was joined before stays as it is. No more of them than a mesh may have
+  // vertices for, and none when the points before have passed that already: a large drawing may leave millions out.
+  if (xs.length > MAX_VERTICES) return null
+  const corners = new Map<number, number>()
+  const corner = (x: number, y: number) => {
+    const key = y * (W + 1) + x
+    const seen = corners.get(key)
+    if (seen !== undefined) return seen
+    corners.set(key, xs.length)
+    xs.push(x)
+    ys.push(y)
+    return xs.length - 1
+  }
+  for (let i = 0; i < W * H; i++) {
+    if (!solid[i] || covered[i]) continue
+    const x = i % W
+    const y = Math.floor(i / W)
+    const [a, b, c, d] = [corner(x, y), corner(x + 1, y), corner(x + 1, y + 1), corner(x, y + 1)]
+    kept.push(a, b, c, a, c, d)
+    if (xs.length > MAX_VERTICES) return null
+  }
+  if (corners.size > 0) covered = coverage(W, H, xs, ys, kept)
+  if (kept.length === 0) return null
   let uncovered = 0
   for (let i = 0; i < W * H; i++) { if (solid[i] && !covered[i]) uncovered++
 }
