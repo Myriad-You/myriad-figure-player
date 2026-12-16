@@ -27,14 +27,17 @@ export interface ParityFrame {
 
 const STILL: Partial<Anime25DDriver> = { breathing: false, torsoBreath: false, hairWind: false, idleSway: false, autoBlink: false, followPointer: false, talking: false }
 
-/** The light atlas made from the atlas's straight pixels, which the script serves decoded (as the native players read them). */
+/**
+ * The light atlas made from the atlas's straight pixels, which the script serves decoded (as the native players read
+ * them). Premultiplied here, as its image is on upload: WebGL leaves an ImageBitmap's pixels as they were made.
+ */
 async function lightAtlasOf(manifest: { anime25dPlayback: { layers: never } }): Promise<ImageBitmap> {
   const response = await fetch('/atlas.rgba')
   const width = Number(response.headers.get('x-width'))
   const height = Number(response.headers.get('x-height'))
   const pixels = new Uint8ClampedArray(await response.arrayBuffer())
   const out = makeFigureLightAtlas(pixels, width, height, manifest.anime25dPlayback.layers)
-  return createImageBitmap(new ImageData(new Uint8ClampedArray(out), width, height), { premultiplyAlpha: 'none' })
+  return createImageBitmap(new ImageData(new Uint8ClampedArray(out), width, height), { premultiplyAlpha: 'premultiply' })
 }
 
 /** The renderer WebGL reports, for the report. */

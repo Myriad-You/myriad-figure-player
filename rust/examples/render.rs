@@ -4,7 +4,8 @@
 //! (`docs/driver.json` names them), the rest at rest, set as a host sets them (`FigureCore::set`): her driver follows
 //! them at its rates, her head rides her body and her head and body move with their weight, as the TypeScript player's
 //! do. She is held still (not idle, not breathing at all; `PHYSICS=0` holds her soft parts too) and stepped at 60
-//! frames a second for `seconds` (`FigureCore::step_pose`), then drawn; the PNG is straight (not premultiplied) RGBA.
+//! frames a second for `seconds` (`FigureCore::step_pose`), each frame drawn; the PNG, of the last one, is straight (not
+//! premultiplied) RGBA.
 //! Her body answers a hand she raises (`gestureCarry`), drawn or modelled, as the TypeScript player's does
 //! (`FigureCore::answer_modelled_arms`: her modelled arms are drawn here). A switch in the driver JSON (`true`/`false`)
 //! is set as one.
@@ -47,23 +48,11 @@ fn main() {
         assert!(set, "{name}");
     }
 
-    let seconds: f64 = seconds.parse().unwrap();
-    let frames = (seconds * 60.0).round().max(1.0) as usize;
-    let mut pose = None;
-    for i in 1..=frames {
-        pose = Some(core.step_pose(1.0 / 60.0));
-        for g in pose.iter().flat_map(|p| &p.glints).filter(|_| glints) {
-            eprintln!("glint {i} {} {:.4}", core.rig().playback.layers[g.layer].name, g.strength);
-        }
-    }
-    let pose = pose.unwrap();
-    let (rig, mesh) = (core.rig(), core.mesh());
-
     let (w, h): (u32, u32) = (width.parse().unwrap(), height.parse().unwrap());
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("a GPU");
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_limits: Renderer::limits(&adapter), ..Default::default() })).unwrap();
-    let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, rig, mesh).unwrap();
+    let mut renderer = Renderer::new(&device, &queue, ATLAS_FORMAT, core.rig(), core.mesh()).unwrap();
     // `BUST_FADE=1`: a bust's lower edge fades, as a host asks with `set_bust_fade`.
     renderer.set_bust_fade(std::env::var_os("BUST_FADE").is_some());
     if let Some(light) = light {
@@ -86,7 +75,25 @@ fn main() {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    if let Some(path) = std::env::var_os("LIGHT_OVER") {
+    let seconds: f64 = seconds.parse().unwrap();
+    let frames = (seconds * 60.0).round().max(1.0) as usize;
+    let light_over = std::env::var_os("LIGHT_OVER");
+    let view = target.create_view(&Default::default());
+    let mut time = 0.0;
+    for i in 1..=frames {
+        let pose = core.step_pose(1.0 / 60.0);
+        for g in pose.glints.iter().filter(|_| glints) {
+            eprintln!("glint {i} {} {:.4}", core.rig().playback.layers[g.layer].name, g.strength);
+        }
+        time = pose.time;
+        // Every frame is drawn, as a host draws her and the TypeScript player each tick: her renderer keeps some of her
+        // from one frame to the next (how a modelled arm's elbow turned).
+        if light_over.is_none() {
+            renderer.draw(&device, &queue, &view, (w, h), &pose, core.positions());
+            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        }
+    }
+    if let Some(path) = light_over {
         let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap()));
         let mut reader = decoder.read_info().unwrap();
         let mut straight = vec![0; reader.output_buffer_size().unwrap()];
@@ -98,9 +105,7 @@ fn main() {
                 [(p[0] as f32 * a).round() as u8, (p[1] as f32 * a).round() as u8, (p[2] as f32 * a).round() as u8, p[3]]
             })
             .collect();
-        renderer.light_over(&device, &queue, &target.create_view(&Default::default()), (w, h), &frame, pose.time);
-    } else {
-        renderer.draw(&device, &queue, &target.create_view(&Default::default()), (w, h), &pose, core.positions());
+        renderer.light_over(&device, &queue, &view, (w, h), &frame, time);
     }
     let row = (w * 4).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });

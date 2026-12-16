@@ -2,7 +2,7 @@
 // (rust/examples/render.rs) and the Swift player (swift/Tests/…/RenderForComparison.swift), each asked for the same
 // frame, and reports how far apart each two are.
 //
-//   pnpm parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software]
+//   pnpm parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software] [--size <w>x<h>]
 //   pnpm parity diff <a.png> <b.png> [--heat <out.png>]
 //
 // cases.json is an array of { name, driver, seconds, width, height, dpr?, light?, atlas?, bustFade?, physics? }: the
@@ -14,11 +14,19 @@
 // (`none`: compares the frames out dir has); a frame a port cannot draw (Swift without a driver field) is reported as
 // not drawn.
 //
-// This player is asked for the driver through FigurePlayer's own driving (set(), eased toward over `seconds`, kept within
-// her motion envelope, her head following her torso's turn); the Rust one through FigureCore's (the same driving), and
-// the Swift one through its stage with the driver's values as given, raw, without the envelope or the head following.
-// Part of a difference in a pose between Swift and either of the others can so come from how the driving gets there,
-// not the drawing.
+// Each is asked for the driver through its own player's driving (set(), eased toward over `seconds`, kept within her
+// motion envelope, her head following her torso's turn): this player's FigurePlayer, the Rust one's FigureCore and the
+// Swift one's RigFigurePlayer. So a difference in a pose is in how a port drives her or how it draws her.
+//
+// A switch in the driver (`autoBlink`, `idleSway`, …) is set over holding her still, in all three. Blinks are decided by
+// chance, and the Rust player's is its own: a frame with `autoBlink` on is the same in the three only to the end of her
+// first blink (from 1.8 s; its shape has no chance in it), and only where her gaze shifts less than `GAZE_BLINK_TRAVEL`
+// (a far look may bring a blink on by chance).
+//
+// The case files in this folder between them ask for every number of docs/driver.json: parity-cases-gestures.json,
+// -standing.json, -head.json (her head's turn, her body, hair and arms), -face.json (her eyes, brows, mouth and
+// stickers) and -light.json (docs/light.md). The last three are at a bust's size; `--size 1150x1533` draws them for a
+// standing figure. Those with a gesture's number are for a package with gesture arms.
 //
 // Each two frames are compared premultiplied, channel by channel, in 1/255 units: the largest and mean difference of
 // each channel, how many pixels differ by more than 1/255, and where: on her outline (within 2 px of where coverage
@@ -38,7 +46,7 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright'
 import { resolveAnime25DRenderSurface } from '../src/anime25drig/runtimePolicy'
 
-const USAGE = `usage: parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software]
+const USAGE = `usage: parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software] [--size <w>x<h>]
        parity diff <a.png> <b.png> [--heat <out.png>]`
 
 interface Case extends ParityFrame { name: string, physics?: boolean }
@@ -440,6 +448,13 @@ function renderSwift(pkg: string, cases: Case[], out: string, slot: string | und
 
 // ---- Commands -------------------------------------------------------------------------------------------------------
 
+/** `1150x1533` as a width and a height. */
+function sizeOf(named: string): [number, number] {
+  const found = /^(\d+)x(\d+)$/.exec(named)
+  if (!found) throw new Error(`--size takes <w>x<h>, as 1150x1533\n${USAGE}`)
+  return [Number(found[1]), Number(found[2])]
+}
+
 async function run(argv: string[]): Promise<void> {
   const paths: string[] = []
   let ports: Port[] = ['ts', 'rs', 'sw']
@@ -447,6 +462,7 @@ async function run(argv: string[]): Promise<void> {
   let rust = join(REPO, 'rust/target/release/examples/render')
   let slot: string | undefined
   let software = false
+  let size: [number, number] | undefined
   const value = (i: number): string => {
     const v = argv[i]
     if (v === undefined || v.startsWith('--')) throw new Error(`${argv[i - 1]} takes a value\n${USAGE}`)
@@ -465,12 +481,13 @@ async function run(argv: string[]): Promise<void> {
     else if (arg === '--rust') rust = resolve(value(++i))
     else if (arg === '--slot') slot = resolve(value(++i))
     else if (arg === '--software') software = true
+    else if (arg === '--size') size = sizeOf(value(++i))
     else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}\n${USAGE}`)
     else paths.push(arg)
   }
   if (paths.length !== 3) throw new Error(USAGE)
   const [pkg, out, casesFile] = paths.map(p => resolve(p)) as [string, string, string]
-  const cases = JSON.parse(readFileSync(casesFile, 'utf8')) as Case[]
+  const cases = (JSON.parse(readFileSync(casesFile, 'utf8')) as Case[]).map(c => size ? { ...c, width: size[0], height: size[1] } : c)
   pixelCanvas = (JSON.parse(readFileSync(join(pkg, 'manifest.json'), 'utf8')) as { anime25dPlayback: { pixelCanvas: typeof pixelCanvas } }).anime25dPlayback.pixelCanvas
   mkdirSync(out, { recursive: true })
   const drawing = render ?? ports

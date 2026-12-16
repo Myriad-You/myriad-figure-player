@@ -10,10 +10,11 @@ import UniformTypeIdentifiers
 /// does): `MYRIAD_RENDER='<package dir>|<driver JSON>|<seconds>|<width>|<height>|<out.png>' swift test --filter
 /// rendersAPackageForComparison`. The package directory holds `manifest.json` and `atlas.png`; the driver is the
 /// TypeScript driver's fields, the rest at rest, set once. She is held still (not idle, not breathing at all, not
-/// blinking or swaying, not talking) and her player (`RigFigurePlayer`) follows the driver at 60 frames a second for
-/// `seconds`, as the web's player does, then she is drawn; the PNG is straight (not premultiplied) RGBA. Without the
-/// variable it does nothing. `CARRY=0` leaves out her body's answer to a raised gesture arm. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives her the
-/// light atlas made from her package's atlas (`RigFigureLightAtlas.make`). Several frames go one to a line
+/// blinking or swaying, not talking) but for a switch the driver sets, and her player (`RigFigurePlayer`) follows the
+/// driver at 60 frames a second for `seconds`, each frame drawn, as the web's player does; the PNG, of the last one, is
+/// straight (not premultiplied) RGBA. Without the variable it does nothing. `CARRY=0` leaves out her body's answer to a
+/// raised gesture arm. A seventh field lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives
+/// her the light atlas made from her package's atlas (`RigFigureLightAtlas.make`). Several frames go one to a line
 /// (`scripts/parity.ts` asks for all of a run's at once); one that cannot be drawn is recorded and the rest are drawn.
 @Test @MainActor func rendersAPackageForComparison() throws {
     guard let specs = ProcessInfo.processInfo.environment["MYRIAD_RENDER"] else { return }
@@ -42,14 +43,16 @@ import UniformTypeIdentifiers
             try renderer.setLightAtlas(try RigFigureLightAtlas.make(manifest: Data(contentsOf: dir.appending(path: "manifest.json")), atlasPNG: Data(contentsOf: dir.appending(path: "atlas.png"))))
         }
     }
-    var frame: RigSceneMotion.Frame?
-    try stepForComparison(bindings: bindings, outfit: asset.manifest?.outfit, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { _, _, drawn in frame = drawn }
     let description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
     description.usage = [.renderTarget, .shaderRead]; description.storageMode = .shared
     let target = try #require(device.makeTexture(descriptor: description))
-    let commands = try renderer.makeCommandBuffer()
-    try renderer.encode(try #require(frame), to: target, commandBuffer: commands)
-    commands.commit(); commands.waitUntilCompleted()
+    // Every frame is drawn, as a host draws her and the web's player each tick: her renderer keeps some of her from one
+    // frame to the next (how a modelled arm's elbow turned).
+    try stepForComparison(bindings: bindings, outfit: asset.manifest?.outfit, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { _, _, frame in
+        let commands = try renderer.makeCommandBuffer()
+        try renderer.encode(frame, to: target, commandBuffer: commands)
+        commands.commit(); commands.waitUntilCompleted()
+    }
     try writeStraightPNG(target, to: URL(fileURLWithPath: parts[5]))
 }
 
@@ -60,7 +63,10 @@ import UniformTypeIdentifiers
     // fields over it): not idle, not breathing at all, not blinking, not swaying, not talking; then her player's own
     // driving follows it (`RigFigurePlayer`, its basic driving), a tick each sixtieth of a second, as
     // `rust/examples/render.rs` steps `FigureCore`.
-    var asked = try driverFromTS(fields)
+    // A switch the case sets (`true`/`false`: `autoBlink`, `idleSway`, …) is set over that, as `render.rs` sets it.
+    let all = (fields as? [String: Any]) ?? [:]
+    let switches = all.filter { CFGetTypeID($0.value as CFTypeRef) == CFBooleanGetTypeID() }
+    var asked = try driverFromTS(all.filter { switches[$0.key] == nil })
     asked.idle = false; asked.hairWind = false; asked.blink = false; asked.rand = false; asked.mouse = false; asked.breathing = false; asked.talk = false
     // PHYSICS=0: her hanging parts held still, as a host asks with the driver's `physics` off.
     asked.phys = ProcessInfo.processInfo.environment["PHYSICS"] != "0"
@@ -68,6 +74,8 @@ import UniformTypeIdentifiers
     // here). CARRY=0: no answer to a raised arm, to tell her arm's part of a frame from her body's.
     var player = try RigFigurePlayer(bindings: bindings, outfit: outfit, random: { 0.5 })
     player.driving.target = asked
+    player.driving.set(switches.mapValues { .bool($0 as? Bool == true) })
+    for (name, value) in switches { try #require(player.driving.target.flag(name) == (value as? Bool), "\(name) is not a switch here") }
     player.answersGestures = ProcessInfo.processInfo.environment["CARRY"] != "0"
     // Her clock as the web's stage keeps it (stage.ts `tick`, `RigFrameClock`): a sixtieth added each frame, not the
     // frame's number times a sixtieth.
