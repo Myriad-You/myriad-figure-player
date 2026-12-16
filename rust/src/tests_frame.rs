@@ -495,16 +495,13 @@ fn drawn_gesture_arms_rise_and_go_down_as_the_typescript_player_moves_them() {
 }
 
 #[test]
-fn a_driver_number_is_set_by_its_name_or_its_older_one_and_clamped() {
-    // `headYaw` is version 1's `angleX`.
-    assert_eq!(key_named("headYaw"), key_named("angleX"));
+fn a_driver_number_is_set_by_its_name_alone_and_clamped() {
     assert!(key_named("headYaw").is_some());
     assert!(key_named("noSuchNumber").is_none());
     let mut core = test_figure();
     assert!(core.set("headYaw", 5.0));
     let key = key_named("headYaw").unwrap();
     assert_eq!(core.get("headYaw"), Some(key.range().1));
-    assert_eq!(core.get("angleX"), Some(key.range().1));
     assert_eq!(core.get("noSuchNumber"), None);
     assert!(!core.set("headYaw", f32::NAN));
     assert!(!core.set("noSuchNumber", 0.5));
@@ -515,6 +512,16 @@ fn a_driver_number_is_set_by_its_name_or_its_older_one_and_clamped() {
     for field in manifest["numbers"].as_array().unwrap() {
         let name = field["name"].as_str().unwrap();
         assert!(key_named(name).is_some(), "{name}");
+    }
+    // By the name a version 1 pose wrote one under it sets nothing, as the TypeScript player's `set`.
+    let older: Vec<&str> = manifest["numbers"].as_array().unwrap().iter().filter_map(|f| f["poseV1Key"].as_str()).collect();
+    assert_eq!(older.len(), 16);
+    for name in older {
+        assert!(!core.set(name, 0.5) && core.get(name).is_none() && core.current(name).is_none(), "{name}");
+    }
+    for field in manifest["numbers"].as_array().unwrap() {
+        let name = field["name"].as_str().unwrap();
+        assert_eq!(core.get(name), key_named(name).map(|k| k.rest()), "{name}");
     }
     assert!(core.set_switch("hairWind", false) && core.set_switch("autoBlink", true) && !core.set_switch("noSuchSwitch", true));
 }

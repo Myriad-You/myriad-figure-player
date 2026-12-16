@@ -469,12 +469,13 @@ pub struct FigureCore {
     mouth_revision: Option<u64>,
 }
 
-/// A driver number's key here, by its name in `docs/driver.json` (or the older name it gives as `poseV1Key`).
+/// A driver number's key here, by its name in `docs/driver.json`. Not by the name a version 1 pose wrote it under
+/// (`poseV1Key`): the TypeScript player's `set` takes that and moves nothing by it.
 pub fn key_named(name: &str) -> Option<Key> {
     KEYS.get(name).copied()
 }
 
-/// Every number of `docs/driver.json` by its name and by its older name, built once.
+/// Every number of `docs/driver.json` by its name, built once (a `Key` is called as a version 1 pose wrote it).
 static KEYS: std::sync::LazyLock<std::collections::HashMap<String, Key>> = std::sync::LazyLock::new(|| {
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).expect("docs/driver.json is JSON");
     let by_debug: std::collections::HashMap<String, Key> = Key::ALL.iter().map(|k| (format!("{k:?}"), *k)).collect();
@@ -484,7 +485,6 @@ static KEYS: std::sync::LazyLock<std::collections::HashMap<String, Key>> = std::
         let old = field.get("poseV1Key").and_then(|k| k.as_str()).unwrap_or(name);
         if let Some(&key) = by_debug.get(old) {
             keys.insert(name.to_owned(), key);
-            keys.entry(old.to_owned()).or_insert(key);
         }
     }
     keys

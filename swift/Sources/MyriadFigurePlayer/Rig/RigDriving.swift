@@ -133,13 +133,12 @@ public struct RigBasicDriving: RigDriving, Sendable {
         target = Self.basic; current = Self.basic; working = Self.basic
     }
 
-    /// Writes some of `target` as `docs/driver.json` names them (a number also by its version 1 name), each bounded to
-    /// its range; values that are not are dropped (`set`, `sanitizeDriverPatch`). A switch is set by its
-    /// `docs/driver.json` name only, as the web's `set` takes it: by the name a version 1 pose wrote it under (`idle`,
-    /// `phys`, `rand`, `blink`, `mouse`, `talk`; her own names for them here) it sets nothing.
+    /// Writes some of `target` by their `docs/driver.json` names, each bounded to its range; values that are not are
+    /// dropped (`set`, `sanitizeDriverPatch`). By the name a version 1 pose wrote a field under (`angleX`, `idle`, …; her
+    /// own names for them here) it sets nothing, as the web's `set`. (`RigDriver.apply` takes her own.)
     public mutating func set(_ patch: [String: JSONValue]) {
         var named: [String: JSONValue] = [:]
-        for (name, value) in patch where !RigDriver.versionOneSwitches.contains(name) { named[RigDriver.versionOneName(name)] = value }
+        for (name, value) in patch where !RigDriver.versionOneOnly.contains(name) { named[RigDriver.versionOneName(name)] = value }
         target.apply(named)
     }
 
@@ -321,8 +320,8 @@ extension RigDriver {
     ]
     /// A field's name here, by its `docs/driver.json` name or its version 1 one.
     public static func versionOneName(_ name: String) -> String { versionOneNames[name] ?? name }
-    /// The switches' version 1 names that are not also their `docs/driver.json` names.
-    static let versionOneSwitches: Set<String> = ["idle", "phys", "rand", "blink", "mouse", "talk"]
+    /// The version 1 names: none is a `docs/driver.json` name of another field.
+    static let versionOneOnly = Set(versionOneNames.values)
 }
 
 extension RigDriver {

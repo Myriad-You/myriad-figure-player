@@ -136,6 +136,25 @@ func playsAsTheTypeScriptPlayer(_ name: String) throws -> (numbers: Worst, eyes:
     var older: [String: String] = [:]
     for field in fields { if let old = field["poseV1Key"] as? String { older[try #require(field["name"] as? String)] = old } }
     #expect(older == RigDriver.versionOneNames)
+    // None of them is another field's name, so `set` can leave every one alone.
+    #expect(RigDriver.versionOneOnly.count == 22 && RigDriver.versionOneOnly.isDisjoint(with: fields.compactMap { $0["name"] as? String }))
+}
+
+/// By the name a version 1 pose wrote a number under `set` moves nothing, as the web's; by its own name each is set. (An
+/// app's own driving writes her numbers by her names for them here, `RigDriver.apply`.)
+@Test func aDriverNumberIsSetByItsDocsDriverJsonNameAlone() throws {
+    for (name, old) in RigDriver.versionOneNames {
+        guard let key = RigDriver.Key(rawValue: old) else { continue }
+        let rest = RigBasicDriving().target[key], value = rest == key.limits.lowerBound ? key.limits.upperBound : key.limits.lowerBound
+        var basic = RigBasicDriving()
+        basic.set([old: .number(value)])
+        #expect(RigDriver.Key.allCases.allSatisfy { basic.target[$0] == RigBasicDriving().target[$0] }, "\(old)")
+        basic.set([name: .number(value)])
+        #expect(basic.target[key] == value, "\(name)")
+        var driver = RigDriver()
+        driver.apply([old: .number(value)])
+        #expect(driver[key] == value, "\(old) applied")
+    }
 }
 
 /// playerSwap.ts: once her scene is bound, a driving is told what of her body it may move (her torso as a volume; a
@@ -186,7 +205,7 @@ func playsAsTheTypeScriptPlayer(_ name: String) throws -> (numbers: Worst, eyes:
         #expect(RigDriver().flag(name) == (field["rest"] as? Bool), "\(name)")
         if let v1 = field["poseV1Key"] as? String, v1 != name { versionOne.append(v1) }
     }
-    #expect(Set(versionOne) == RigDriver.versionOneSwitches && versionOne.count == 6, "\(versionOne)")
+    #expect(versionOne.count == 6, "\(versionOne)")
     let switches = try #require(manifest["switches"] as? [[String: Any]]).compactMap { $0["name"] as? String }
     var still = RigBasicDriving()
     still.step(elapsed: 1.0 / 60, time: 1.0 / 60)
