@@ -23,8 +23,7 @@ pub(crate) fn find(playback: &Playback, pixels: &Pixels) -> Option<Crown> {
     let layers = &playback.layers;
     let face = layers.iter().position(|l| l.role == "face")?;
     let back = layers.iter().position(|l| l.role == "back-hair").filter(|&b| b < face)?;
-    let eyes = [playback.anchors.eye_l, playback.anchors.eye_r];
-    let eye_top = eyes.iter().flatten().map(|e| e.y0 as f64).fold(f64::INFINITY, f64::min);
+    let eye_top = playback.eye_corners().into_iter().flatten().map(|[_, y]| y).fold(f64::INFINITY, f64::min);
     let crop = |l: &Layer| pixels.layer(l);
     let drawing = |l: &Layer, image| {
         let [x, y, w, h] = l.rect();

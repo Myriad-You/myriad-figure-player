@@ -54,7 +54,7 @@ pub(crate) fn fill(playback: &Playback, pixels: &mut Pixels) {
         patch(face, pixels, &|image| fill_skin(bounds(face), image, &hair));
         // Above the eyes beside them it is hair: what the side locks cover there goes, and the back
         // hair shows (layerGpuBinding.ts, after the skin is filled).
-        if let Some([l, r]) = playback.eye_corners() {
+        if let [Some(l), Some(r)] = playback.eye_corners() {
             patch(face, pixels, &|image| clear_temples(bounds(face), image, &hair, l, r));
         }
     }

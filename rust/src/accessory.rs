@@ -157,7 +157,7 @@ pub(crate) fn sort(playback: &mut Playback, pixels: &Pixels) {
     // The package's own layers; the pieces cut out of them follow their hosts.
     let own: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].cut.is_none()).collect();
     let duplicates = duplicates(&own.iter().map(|&i| &layers[i]).collect::<Vec<_>>(), read);
-    let face_x = playback.anchors.face.center().0 as f64;
+    let face_x = playback.face_center_x();
     let mut sorted = Vec::with_capacity(layers.len() + 2);
     let mut next = crate::package::next_id(layers);
     // The last of her own layers, left out or split in two.
@@ -169,11 +169,12 @@ pub(crate) fn sort(playback: &mut Playback, pixels: &Pixels) {
             }
             let mut piece = layer.clone();
             // A piece cut from a pair hangs from the one of the two it lies on.
+            let [middle, _] = piece.middle();
             if let (Some((name, parts)), Some(cut)) = (&split, piece.cut.as_mut())
                 && cut.from == *name
             {
-                let middle = piece.x + piece.w / 2.0;
-                cut.from = parts.iter().find(|p| middle >= p.x && middle < p.x + p.w).unwrap_or(&parts[0]).name.clone();
+                let covers = |[x, _, w, _]: [f64; 4]| middle >= x && middle < x + w;
+                cut.from = parts.iter().find(|p| covers(p.rect())).unwrap_or(&parts[0]).name.clone();
             }
             sorted.push(piece);
             continue;
@@ -226,7 +227,7 @@ fn duplicates(layers: &[&Layer], read: impl Fn(&Layer) -> Option<Art>) -> Vec<us
                 || a.group != b.group
                 || a.depth != b.depth
                 || a.fade != b.fade
-                || (a.x, a.y, a.w, a.h) != (b.x, b.y, b.w, b.h)
+                || a.rect() != b.rect()
             {
                 continue;
             }

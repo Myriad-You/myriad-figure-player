@@ -70,7 +70,7 @@ pub(crate) fn worn_surface(layers: &[Layer], role: &str) -> Option<Vec<usize>> {
         return Some(worn);
     }
     let first = &layers[*worn.first()?];
-    let same = |l: &Layer| l.x == first.x && l.y == first.y && l.w == first.w && l.h == first.h;
+    let same = |l: &Layer| l.rect() == first.rect();
     (worn.iter().any(|&i| layers[i].piece.is_some()) && worn.iter().all(|&i| same(&layers[i]))).then_some(worn)
 }
 

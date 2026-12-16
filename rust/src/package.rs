@@ -517,6 +517,9 @@ pub struct Playback {
     /// Her eyes' outer corners, left and right, `[x, y]` (`anchors.eyeL.x0`, `y0`, `eyeR.x1`, `y0`), likewise.
     #[serde(skip)]
     pub(crate) exact_eyes: [[f64; 2]; 2],
+    /// Her neck's pivot across the canvas (`anchors.neckPivot.x`), likewise.
+    #[serde(skip)]
+    pub(crate) exact_neck_x: f64,
 }
 
 fn lenient_keys<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<HashMap<String, TurnKey>>, D::Error> {
@@ -1031,12 +1034,30 @@ impl Lattice {
 }
 
 impl Playback {
-    /// Her face's width (`anchors.face.x1 - x0`) as the web reads it (in doubles), unless her face's anchors have been
-    /// moved since they were read.
-    pub(crate) fn face_width(&self) -> f64 {
+    /// Her face's sides (`anchors.face.x0`, `x1`) as the web reads them (in doubles), unless they have been moved since
+    /// they were read.
+    fn face_sides(&self) -> [f64; 2] {
         let [x0, x1, _] = self.exact_widths;
         let face = &self.anchors.face;
-        if x0 as f32 == face.x0 && x1 as f32 == face.x1 { x1 - x0 } else { face.x1 as f64 - face.x0 as f64 }
+        if x0 as f32 == face.x0 && x1 as f32 == face.x1 { [x0, x1] } else { [face.x0 as f64, face.x1 as f64] }
+    }
+
+    /// Her face's width, as the web reads it.
+    pub(crate) fn face_width(&self) -> f64 {
+        let [x0, x1] = self.face_sides();
+        x1 - x0
+    }
+
+    /// The middle of her face across the canvas, as the web reads it.
+    pub(crate) fn face_center_x(&self) -> f64 {
+        let [x0, x1] = self.face_sides();
+        (x0 + x1) / 2.0
+    }
+
+    /// Her neck's pivot across the canvas as the web reads it (in doubles), unless it has been moved since it was read.
+    pub(crate) fn neck_x(&self) -> f64 {
+        let x = self.anchors.neck_pivot.x;
+        if self.exact_neck_x as f32 == x { self.exact_neck_x } else { x as f64 }
     }
 
     /// Her canvas's width as the web reads it (in doubles), unless it has been resized since it was read.
@@ -1046,11 +1067,10 @@ impl Playback {
     }
 
     /// Her eyes' outer corners, left and right, `[x, y]`, as the web reads them (in doubles), unless they have been moved
-    /// since they were read; none without both eyes.
-    pub(crate) fn eye_corners(&self) -> Option<[[f64; 2]; 2]> {
-        let (l, r) = (self.anchors.eye_l?, self.anchors.eye_r?);
-        let kept = [[l.x0, l.y0], [r.x1, r.y0]];
-        Some(if self.exact_eyes.map(|p| p.map(|v| v as f32)) == kept { self.exact_eyes } else { kept.map(|p| p.map(f64::from)) })
+    /// since they were read; none for an eye she has not.
+    pub(crate) fn eye_corners(&self) -> [Option<[f64; 2]>; 2] {
+        let kept = [self.anchors.eye_l.map(|e| [e.x0, e.y0]), self.anchors.eye_r.map(|e| [e.x1, e.y0])];
+        [0, 1].map(|i| kept[i].map(|p| if self.exact_eyes[i].map(|v| v as f32) == p { self.exact_eyes[i] } else { p.map(f64::from) }))
     }
 
     /// The playback in `manifest`, checked the way the Mac's preview checks it.
@@ -1111,6 +1131,11 @@ impl Playback {
             eye_l: Option<Eye64>,
             #[serde(default)]
             eye_r: Option<Eye64>,
+            neck_pivot: X64,
+        }
+        #[derive(Deserialize)]
+        struct X64 {
+            x: f64,
         }
         #[derive(Deserialize)]
         struct Eye64 {
@@ -1153,9 +1178,9 @@ impl Playback {
         crate::pieces::play(&mut playback);
         if let Ok(sizes) = serde_json::from_slice::<Sizes>(manifest) {
             playback.exact_widths = [sizes.playback.anchors.face.x0, sizes.playback.anchors.face.x1, sizes.playback.pixel_canvas.width];
-            if let (Some(l), Some(r)) = (sizes.playback.anchors.eye_l, sizes.playback.anchors.eye_r) {
-                playback.exact_eyes = [[l.x0, l.y0], [r.x1, r.y0]];
-            }
+            let Anchors64 { eye_l, eye_r, neck_pivot, .. } = sizes.playback.anchors;
+            playback.exact_eyes = [eye_l.map_or([0.0; 2], |e| [e.x0, e.y0]), eye_r.map_or([0.0; 2], |e| [e.x1, e.y0])];
+            playback.exact_neck_x = neck_pivot.x;
             for (layer, size) in playback.layers.iter_mut().zip(sizes.playback.layers) {
                 layer.exact = [size.x, size.y, size.w, size.h];
                 layer.exact_atlas = [size.atlas.x, size.atlas.y, size.atlas.w, size.atlas.h];
@@ -1416,7 +1441,7 @@ impl Rig {
             .filter(|l| l.role == "collar-front")
             .filter_map(|l| {
                 let art = crate::split::crop(l, width as usize, height as usize, &rgba)?;
-                Some((l.name.clone(), crate::collar::contact(l, &art, playback.anchors.neck_pivot.x as f64)?))
+                Some((l.name.clone(), crate::collar::contact(l, &art, playback.neck_x())?))
             })
             .collect();
         // A head accessory as it was drawn, before anything is cleared or cut from it: the halves of

@@ -901,6 +901,25 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_lies_where_it_was_drawn_in_its_layer_unrounded() {
+        // Its layer at thirds of a pixel: the piece's place and size in doubles, as `partSplit.ts` has them.
+        let art = choker();
+        let at = 1.0 / 3.0;
+        let mut choker: Layer = serde_json::from_value(serde_json::json!({
+            "name": "neckwear", "role": "neckwear", "group": "body", "x": at, "y": at, "w": 60, "h": 60,
+            "atlas": {"x": 0, "y": 0, "w": 1, "h": 1}
+        }))
+        .unwrap();
+        choker.exact = [at, at, 60.0, 60.0];
+        let cuts = cut(&[choker], &[gem()], [300.0, 400.0], 60, |_| Some(art.clone()));
+        let [x, y, w, h] = cuts[0].source.rect();
+        assert_eq!([w, h], [cuts[0].pixels.width as f64, cuts[0].pixels.height as f64]);
+        for v in [x, y] {
+            assert!((v - at - (v - at).round()).abs() < 1e-12, "{v}");
+        }
+    }
+
+    #[test]
     fn a_layer_that_is_a_piece_already_is_not_cut_again() {
         let art = choker();
         let choker: Layer = serde_json::from_value(serde_json::json!({
