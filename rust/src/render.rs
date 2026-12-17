@@ -589,6 +589,13 @@ impl Renderer {
         self.lighting.set(light, immediate);
     }
 
+    /// Her light taken over from `last`, the renderer of the package this one's takes the place of (`FigurePlayer::swap`):
+    /// what was asked of it and how far it had eased there, so it goes on as it was, as the TypeScript player's does
+    /// across a swap. The light atlas is each package's own and is not taken.
+    pub fn take_light(&mut self, last: &Renderer) {
+        self.lighting = last.lighting.clone();
+    }
+
     /// Moves her light on by `seconds` toward what was asked: with the stage's ticks, not with each drawing.
     pub fn advance_light(&mut self, seconds: f64) {
         self.lighting.advance(seconds);

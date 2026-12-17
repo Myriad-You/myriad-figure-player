@@ -26,9 +26,8 @@
 //
 // The thinking sticker is never shown by a player's own driving (the basic one): a case that shows it gives each player
 // a driving that is the basic one but for `spinnerLevel` (and `jawBoost`, for one that speaks). A swap in the native
-// players is as a host does it: the player takes the package, and a renderer is made for it. The Rust one's light is then
-// taken as it was last asked for, at once (its renderer cannot go on from another's), while in the other two it goes on
-// easing: a swap while a light changes differs there.
+// players is as their READMEs have a host do it: the player takes the package, and a renderer made for it goes on with
+// the light as it was.
 //
 // The case files in this folder between them ask for every number of docs/driver.json: parity-cases-gestures.json,
 // -standing.json, -head.json (her head's turn, her body, hair and arms), -face.json (her eyes, brows, mouth and

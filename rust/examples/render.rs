@@ -197,12 +197,8 @@ fn main() {
         renderer.set_light_atlas(&device, &queue, Some((w, h, &atlas)));
     };
     let mut renderer = renderer_of(&player);
-    // The light last asked for, which a renderer made for another package is asked for too.
-    let mut asked_light = None;
     if let Some(light) = light {
-        let asked: Value = serde_json::from_str(&light[0]).unwrap();
-        renderer.set_light(&asked, true);
-        asked_light = Some(asked);
+        renderer.set_light(&serde_json::from_str(&light[0]).unwrap(), true);
         if light.get(1).is_some_and(|a| a == "atlas") {
             light_atlas(&mut renderer, &files);
         }
@@ -217,14 +213,12 @@ fn main() {
     for i in 1..=frames {
         while let Some(asked) = then.next_if(|asked| asked.frames < i) {
             if let Some(next) = asked.package {
-                // As a host swaps her package (the README): her player takes it, and a renderer is made for it, with the
-                // light and the fade as they were asked.
+                // As a host swaps her package (the README): her player takes it, and a renderer is made for it, which
+                // goes on with her light as it was and is asked for the fade again.
                 files = package(std::path::Path::new(&next.dir));
                 player.swap(Prepared::read(&files[0], &files[1]).unwrap());
-                renderer = renderer_of(&player);
-                if let Some(light) = &asked_light {
-                    renderer.set_light(light, true);
-                }
+                let last = std::mem::replace(&mut renderer, renderer_of(&player));
+                renderer.take_light(&last);
                 size = (next.width, next.height);
                 texture = target(&device, size);
                 view = texture.create_view(&Default::default());
@@ -247,7 +241,6 @@ fn main() {
             }
             if let Some(light) = asked.light {
                 renderer.set_light(&light, asked.immediate);
-                asked_light = Some(light);
             }
             if asked.atlas {
                 light_atlas(&mut renderer, &files);
