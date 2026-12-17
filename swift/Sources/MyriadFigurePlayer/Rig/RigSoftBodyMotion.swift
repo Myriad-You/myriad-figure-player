@@ -1,7 +1,8 @@
 import Foundation
 
 /// player.ts stepArms / stepJelly, after the primary head/body frame has been prepared.
-/// Binding creates per-sleeve volumes; head and arm history survives an outfit rebind, as upstream.
+/// Binding creates per-sleeve volumes; the head and arms go on moving as they were across an outfit rebind, from where
+/// the new outfit's chin and shoulders are.
 public struct RigSoftBodyMotion: Codable, Sendable {
     public struct Layer: Sendable {
         public var rest: [SIMD2<Float>], binding: RigSecondaryDeformation.Binding
@@ -24,8 +25,10 @@ public struct RigSoftBodyMotion: Codable, Sendable {
         leftArm = try .init(outward: .left); rightArm = try .init(outward: .right); leftDrape = try .init(); rightDrape = try .init()
     }
     public mutating func bind(faceCenterX: Double, faceTop: Double, faceBottom: Double, layers: [Layer]) {
-        let height = faceBottom - faceTop
+        leftArm.changeSupport(); rightArm.changeSupport()
+        let height = faceBottom - faceTop, length = headElement?.length
         headElement = height > 0 ? .init(anchorX: faceCenterX,anchorY: faceBottom,axisX: 0,axisY: -1,length: height * 1.5) : nil
+        head.changeElement(from: length,to: headElement?.length)
         parts = [:]; guard headElement != nil else { return }
         for (index,layer) in layers.enumerated() {
             let b = layer.binding

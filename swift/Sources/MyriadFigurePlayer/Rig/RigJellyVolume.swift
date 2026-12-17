@@ -20,21 +20,37 @@ public struct RigJellyVolume: Codable, Sendable {
     private let tuning: Tuning
     private var along = 0.0, across = 0.0, alongVelocity = 0.0, acrossVelocity = 0.0
     private var lastX = 0.0, lastY = 0.0, velocityX = 0.0, velocityY = 0.0, accelerationX = 0.0, accelerationY = 0.0, samples = 0
+    /// The next step finds the anchor of a package just taken, on bones not yet posed. (Optional for
+    /// a volume saved before it.)
+    private var unposed: Bool?
     public init(tuning: Tuning) { self.tuning = tuning }
+    /// Another package's element from here on (`changeElement`), `to` long where the last was `from`. Where the last one's
+    /// anchor was says nothing of how this one's moves, so neither it, its speed nor its acceleration is kept. The volume
+    /// goes on giving as it was, by the same share of its length; without a length to go by, it starts at rest. Nor does
+    /// where the next step finds the anchor say anything: a standing figure's hips tilt with her lean only as that step
+    /// ends (`RigStanding`).
+    public mutating func changeElement(from: Double?, to: Double?) {
+        guard let from, let to, from > 0, to > 0, (to / from).isFinite else { reset(.nan,.nan); return }
+        let scale = to / from
+        along *= scale; across *= scale; alongVelocity *= scale; acrossVelocity *= scale
+        samples = 0; accelerationX = 0; accelerationY = 0; unposed = true
+    }
     public mutating func step(anchorX: Double, anchorY: Double, axisX: Double, axisY: Double, length: Double, elapsed: Double, dynamic: Bool) {
         let dt = elapsed.isFinite ? max(0,elapsed) : 0
         guard dynamic, anchorX.isFinite, anchorY.isFinite, length > 0 else { reset(anchorX,anchorY); return }
         guard dt > 0 else { return }
         var ax = 0.0, ay = 0.0
-        let vx = (anchorX - lastX) / dt, vy = (anchorY - lastY) / dt
-        if samples >= 2 {
-            let blend = 1 - exp(-2 * Double.pi * 8 * dt)
-            accelerationX += (min(30000,max(-30000,(vx - velocityX) / dt)) - accelerationX) * blend
-            accelerationY += (min(30000,max(-30000,(vy - velocityY) / dt)) - accelerationY) * blend
-            ax = accelerationX; ay = accelerationY
+        if unposed == true { unposed = nil } else {
+            let vx = (anchorX - lastX) / dt, vy = (anchorY - lastY) / dt
+            if samples >= 2 {
+                let blend = 1 - exp(-2 * Double.pi * 8 * dt)
+                accelerationX += (min(30000,max(-30000,(vx - velocityX) / dt)) - accelerationX) * blend
+                accelerationY += (min(30000,max(-30000,(vy - velocityY) / dt)) - accelerationY) * blend
+                ax = accelerationX; ay = accelerationY
+            }
+            if samples >= 1 { velocityX = vx; velocityY = vy }
+            samples = min(2,samples + 1); lastX = anchorX; lastY = anchorY
         }
-        if samples >= 1 { velocityX = vx; velocityY = vy }
-        samples = min(2,samples + 1); lastX = anchorX; lastY = anchorY
         let driveAlong = -tuning.gain * (ax * axisX + ay * axisY), driveAcross = -tuning.gain * (-ax * axisY + ay * axisX)
         let omega = 2 * Double.pi * tuning.hz, damping = 2 * tuning.damping * omega
         let steps = max(1,ceil(dt / (1 / 240.0))), h = dt / steps
@@ -49,7 +65,7 @@ public struct RigJellyVolume: Codable, Sendable {
     }
     private mutating func reset(_ x: Double, _ y: Double) {
         along = 0; across = 0; alongVelocity = 0; acrossVelocity = 0; velocityX = 0; velocityY = 0; accelerationX = 0; accelerationY = 0
-        samples = x.isFinite && y.isFinite ? 1 : 0; lastX = x.isFinite ? x : 0; lastY = y.isFinite ? y : 0; stretch = 0; sway = 0
+        samples = x.isFinite && y.isFinite ? 1 : 0; lastX = x.isFinite ? x : 0; lastY = y.isFinite ? y : 0; stretch = 0; sway = 0; unposed = nil
     }
     public static func chestStretch(lagY: Double, radiusY: Double) -> Double {
         guard lagY.isFinite, radiusY > 0 else { return 0 }; return softLimit(0.45 * lagY / radiusY,0.06)

@@ -94,8 +94,22 @@ export class ArmPendulum {
   private supportVelocityX = 0
   private supportVelocityY = 0
   private hasSupportVelocity = false
+  /** Whether `lastX/Y` is where this shoulder was: not before its first step, nor at the first two after a swap. */
+  private hasSupport = false
+  /** The next step finds the shoulder of a package just taken, on bones not yet posed. */
+  private unposed = false
 
   constructor(private readonly outward: 1 | -1) {}
+
+  /**
+   * Another package's shoulder from here on: where the last one was says nothing of how this one moves, so neither it
+   * nor its speed is kept. The arm goes on swinging as it was. Nor does where the next step finds it say anything: a
+   * standing figure's hips tilt with her lean only as that step ends (Anime25DStanding).
+   */
+  changeSupport(): void {
+    this.forgetSupport(null)
+    this.unposed = true
+  }
 
   /** Image-plane rotation of the arm about its shoulder, in radians. */
   step(input: Readonly<ArmPendulumInput>, support: Readonly<ArmSupport> | null, dt: number): number {
@@ -105,6 +119,8 @@ export class ArmPendulum {
     // Positive rotation moves a hanging arm's hand toward image left.
     const target = this.outward * open * ARM_OPEN_RADIANS - sway * ARM_SWAY_RADIANS - (input.hang ?? ARM_HANG) * roll
     const step = Number.isFinite(dt) ? Math.max(0, dt) : 0
+    const unposed = this.unposed
+    this.unposed = false
     if (!this.initialized || !input.dynamic) {
       this.initialized = true
       this.velocity = 0
@@ -114,7 +130,7 @@ export class ArmPendulum {
     }
     let accelerationX = 0
     let accelerationY = 0
-    if (support && step > 0 && Number.isFinite(support.x) && Number.isFinite(support.y)) {
+    if (this.hasSupport && support && step > 0 && Number.isFinite(support.x) && Number.isFinite(support.y)) {
       const vx = (support.x - this.lastX) / step
       const vy = (support.y - this.lastY) / step
       if (this.hasSupportVelocity) {
@@ -127,7 +143,7 @@ export class ArmPendulum {
       this.supportVelocityY = vy
       this.hasSupportVelocity = true
     } else {
-      this.forgetSupport(support)
+      this.forgetSupport(unposed ? null : support)
     }
     const omega = 2 * Math.PI * (input.hz ?? ARM_PENDULUM_HZ) * (1 + this.outward * SIDE_DETUNE)
     const reach = support && support.reach > 0 ? support.reach : Infinity
@@ -158,7 +174,8 @@ export class ArmPendulum {
     this.hasSupportVelocity = false
     this.supportVelocityX = 0
     this.supportVelocityY = 0
-    if (support && Number.isFinite(support.x) && Number.isFinite(support.y)) {
+    this.hasSupport = support !== null && Number.isFinite(support.x) && Number.isFinite(support.y)
+    if (support && this.hasSupport) {
       this.lastX = support.x
       this.lastY = support.y
     }

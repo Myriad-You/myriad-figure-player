@@ -245,3 +245,20 @@ test('each segment down the arm trails the one above it, quicker and within its 
   const still = new ArmSegment(HAND)
   assert.ok(Math.abs(still.step(0.2, 0, false, DT) + 0.2 * HAND.sag) < 1e-9)
 })
+
+test('taken over by another shoulder an arm swings on by itself, not pushed by where it was nor by bones not yet posed', () => {
+  const swinging = () => {
+    const arm = new ArmPendulum(1)
+    settle(arm, STILL, 0.1)
+    for (let t = 0; t < 0.15; t += DT) arm.step({ ...STILL, open: 0.6 }, { x: 900 * t, y: 0, reach: 400 }, DT)
+    return arm
+  }
+  const alone = swinging()
+  const taken = swinging()
+  taken.changeSupport()
+  for (let i = 0; i < 120; i += 1) {
+    // The next shoulder is elsewhere; the first step finds it a little off, where a standing figure's hips are yet to tilt.
+    const angle = taken.step(STILL, { x: 1500, y: i === 0 ? 704 : 700, reach: 400 }, DT)
+    assert.equal(angle, alone.step(STILL, null, DT), `step ${i}`)
+  }
+})

@@ -1,7 +1,7 @@
 //! A package replaced live (`FigureCore::replace`, `FigurePlayer::swap`) held to the TypeScript player's
 //! `replaceLivePackage` (rust/fixtures/swap-oracle*.json, from rust/scripts/swap-oracle.ts: two busts, two standing
-//! figures, and a bust taken after one with no sleeve or one that stood), and the thinking sticker as it eases in and
-//! out across it.
+//! figures, and a bust taken after one with no sleeve, one that stood, or one drawn smaller or larger), and the thinking
+//! sticker as it eases in and out across it.
 
 use crate::driver::{Driver, Key};
 use crate::driving::{BasicDriving, BasicFigure, BoundBody, Driving, FrameSample, Switches};
@@ -27,10 +27,23 @@ fn arm_oracles() -> [serde_json::Value; 2] {
     [include_str!("../fixtures/swap-oracle-from-bare.json"), include_str!("../fixtures/swap-oracle-from-standing.json")].map(|text| serde_json::from_str(text).unwrap())
 }
 
-/// The two packages the oracle played, as manifests: the test figure given its `sleeve`, then that given its
-/// `neckDepth`, `turnKeyforms` and the layer `added`; the first alone without it or standing, as `first` has it.
+/// The same replaced after one drawn smaller or larger: her shoulder, chest and chin are elsewhere, her chest's and her
+/// head's pixels another size. Her sleeve, a brow and her top are in them.
+fn sized_oracles() -> [serde_json::Value; 2] {
+    [include_str!("../fixtures/swap-oracle-from-smaller.json"), include_str!("../fixtures/swap-oracle-from-larger.json")].map(|text| serde_json::from_str(text).unwrap())
+}
+
+/// The two packages the oracle played, as manifests: as `packages` has them whole, or the test figure given its
+/// `sleeve`, then that given its `neckDepth`, `turnKeyforms` and the layer `added`; the first alone without it or
+/// standing, as `first` has it.
 fn packages(oracle: &serde_json::Value) -> [Vec<u8>; 2] {
     let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
+    if let Some(whole) = oracle.get("packages") {
+        return ["first", "next"].map(|which| {
+            manifest["anime25dPlayback"] = whole[which].clone();
+            serde_json::to_vec(&manifest).unwrap()
+        });
+    }
     let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
     add(layers, &oracle["sleeve"]);
     if let Some(ground) = oracle.get("groundY") {
@@ -81,6 +94,14 @@ fn a_standing_package_replaced_mid_motion_swings_her_arms_on_as_the_typescript_p
 #[test]
 fn a_sleeve_goes_on_from_a_package_that_had_none_or_stood_as_the_typescript_player_does() {
     for oracle in arm_oracles() {
+        replaced_mid_motion(&oracle);
+    }
+}
+
+/// From where her shoulders, chest and chin were on a package drawn smaller or larger, nothing of her is flung.
+#[test]
+fn a_package_after_one_drawn_smaller_or_larger_goes_on_as_the_typescript_player_goes_on() {
+    for oracle in sized_oracles() {
         replaced_mid_motion(&oracle);
     }
 }

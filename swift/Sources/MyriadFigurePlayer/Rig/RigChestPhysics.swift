@@ -129,6 +129,16 @@ public enum RigChestPhysics {
         public private(set) var x = 0.0, y = 0.0, vx = 0.0, vy = 0.0, previousTargetX = 0.0, previousTargetY = 0.0, offsetX = 0.0, offsetY = 0.0
         public private(set) var initialized = false
         public init() {}
+        /// Another package's chest from here on (`carryChestSpring`), its face `scale` times as large, whose target would
+        /// have been `target` at the last step: the spring lags as it did and moves on as it was, its pixels this
+        /// package's. Left where the last package had it, it would take one target's jump to the other for her moving.
+        /// Nil: no such chest to go on from, or to; it starts at rest.
+        public mutating func carry(scale: Double?, target: SIMD2<Double>) {
+            guard initialized else { return }
+            guard let scale, scale.isFinite, scale > 0, target.x.isFinite, target.y.isFinite else { self = .init(); return }
+            offsetX *= scale; offsetY *= scale; x = target.x + offsetX; y = target.y + offsetY; vx *= scale; vy *= scale
+            previousTargetX = target.x; previousTargetY = target.y
+        }
         public mutating func step(targetX: Double, targetY: Double, deltaSeconds: Double, frequencyScale: Double = 1, dampingScale: Double = 1) throws {
             guard [targetX, targetY, deltaSeconds, frequencyScale, dampingScale].allSatisfy(\.isFinite) else { throw FigureError.invalid(String(localized: "rigAsset.error.springInput", defaultValue: "弹簧输入必须是有限数值")) }
             if !initialized { x = targetX; y = targetY; previousTargetX = targetX; previousTargetY = targetY; initialized = true }

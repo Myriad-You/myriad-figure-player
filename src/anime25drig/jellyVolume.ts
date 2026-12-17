@@ -90,8 +90,33 @@ export class JellyVolume {
   private accelerationX = 0
   private accelerationY = 0
   private samples = 0
+  /** The next step finds the anchor of a package just taken, on bones not yet posed. */
+  private unposed = false
 
   constructor(private readonly tuning: Readonly<JellyTuning>) {}
+
+  /**
+   * Another package's element from here on, `to` long where the last was `from`. Where the last one's anchor was says
+   * nothing of how this one's moves, so neither it, its speed nor its acceleration is kept. The volume goes on giving
+   * as it was, by the same share of its length; without a length to go by, it starts at rest. Nor does where the next
+   * step finds the anchor say anything: a standing figure's hips tilt with her lean only as that step ends
+   * (Anime25DStanding).
+   */
+  changeElement(from: number | undefined, to: number | undefined): void {
+    const scale = from !== undefined && to !== undefined && from > 0 && to > 0 ? to / from : Number.NaN
+    if (!Number.isFinite(scale)) {
+      this.reset(Number.NaN, Number.NaN)
+      return
+    }
+    this.along *= scale
+    this.across *= scale
+    this.alongVelocity *= scale
+    this.acrossVelocity *= scale
+    this.samples = 0
+    this.accelerationX = 0
+    this.accelerationY = 0
+    this.unposed = true
+  }
 
   /**
    * `anchorX/Y` is where the anchor is drawn now; `axisX/Y` the element's
@@ -115,22 +140,27 @@ export class JellyVolume {
     if (elapsed <= 0) return
     let accelerationX = 0
     let accelerationY = 0
-    const velocityX = (anchorX - this.lastX) / elapsed
-    const velocityY = (anchorY - this.lastY) / elapsed
-    if (this.samples >= 2) {
-      const blend = 1 - Math.exp(-2 * Math.PI * DRIVE_CUTOFF_HZ * elapsed)
-      this.accelerationX += (clamp((velocityX - this.velocityX) / elapsed, MAX_ANCHOR_ACCELERATION) - this.accelerationX) * blend
-      this.accelerationY += (clamp((velocityY - this.velocityY) / elapsed, MAX_ANCHOR_ACCELERATION) - this.accelerationY) * blend
-      accelerationX = this.accelerationX
-      accelerationY = this.accelerationY
+    if (this.unposed) {
+      this.unposed = false
     }
-    if (this.samples >= 1) {
-      this.velocityX = velocityX
-      this.velocityY = velocityY
+    else {
+      const velocityX = (anchorX - this.lastX) / elapsed
+      const velocityY = (anchorY - this.lastY) / elapsed
+      if (this.samples >= 2) {
+        const blend = 1 - Math.exp(-2 * Math.PI * DRIVE_CUTOFF_HZ * elapsed)
+        this.accelerationX += (clamp((velocityX - this.velocityX) / elapsed, MAX_ANCHOR_ACCELERATION) - this.accelerationX) * blend
+        this.accelerationY += (clamp((velocityY - this.velocityY) / elapsed, MAX_ANCHOR_ACCELERATION) - this.accelerationY) * blend
+        accelerationX = this.accelerationX
+        accelerationY = this.accelerationY
+      }
+      if (this.samples >= 1) {
+        this.velocityX = velocityX
+        this.velocityY = velocityY
+      }
+      this.samples = Math.min(2, this.samples + 1)
+      this.lastX = anchorX
+      this.lastY = anchorY
     }
-    this.samples = Math.min(2, this.samples + 1)
-    this.lastX = anchorX
-    this.lastY = anchorY
     // The mass is pushed opposite the anchor's acceleration, in the element's own axes.
     const driveAlong = -this.tuning.gain * (accelerationX * axisX + accelerationY * axisY)
     const driveAcross = -this.tuning.gain * (-accelerationX * axisY + accelerationY * axisX)
@@ -166,6 +196,7 @@ export class JellyVolume {
     this.lastY = Number.isFinite(anchorY) ? anchorY : 0
     this.stretch = 0
     this.sway = 0
+    this.unposed = false
   }
 }
 

@@ -34,11 +34,6 @@ public struct RigBodyPosture: Sendable {
     /// At rest: no shell yet, her torso and body straight, no answer to an arm.
     public init() {}
 
-    /// For a package taken in place of hers (`RigFigurePlayer.replace`, or a host's own `RigSceneMotion.bind`): her body's
-    /// lift and pitch start from rest on it, as the web's are measured anew with it (bodyBinding.ts `measureBodyLayers`);
-    /// her head's shell, her torso's turn and her answer to a raised arm go on as they were.
-    public mutating func rebind() { motion = RigBodyLift.Motion() }
-
     /// One step of `elapsed` seconds, to `time`, for `scene` as it is before this step.
     ///
     /// `driver`: her pose for the scene to draw her from, without her answer to a raised arm (after the host's pose

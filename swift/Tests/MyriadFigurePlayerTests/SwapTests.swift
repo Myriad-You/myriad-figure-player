@@ -7,16 +7,24 @@ import Testing
 // and one second in replaced by the same figure given a torso standing off her neck and turn keys of her face and front
 // hair, every layer as drawn at frames before the swap and after it, and the thinking sticker its driving asked for
 // across it, every frame. `-standing` has both packages standing; `-from-bare` and `-from-standing` have a bust taken
-// after one with no sleeve or one that stood, and only its sleeve. The Rust port holds itself to the same files.
+// after one with no sleeve or one that stood, and only its sleeve; `-from-smaller` and `-from-larger` after one drawn
+// smaller or larger, and her sleeve, a brow and her top. The Rust port holds itself to the same files.
 
 private func swapOracle(_ name: String = "swap-oracle") throws -> [String: Any] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/\(name).json").standardizedFileURL
     return try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
 }
 
-/// The two packages the oracle played (their playbacks): the test figure given its `sleeve`, then that given its
-/// `neckDepth`, `turnKeyforms` and the layer `added`; the first alone without it or standing, as `first` has it.
+/// The two packages the oracle played (their playbacks): as `packages` has them whole, or the test figure given its
+/// `sleeve`, then that given its `neckDepth`, `turnKeyforms` and the layer `added`; the first alone without it or
+/// standing, as `first` has it.
 private func swapPackages(_ oracle: [String: Any]) throws -> (first: RigPreviewAsset, next: RigPreviewAsset) {
+    if let whole = oracle["packages"] as? [String: Any] {
+        func asset(_ which: String) throws -> RigPreviewAsset {
+            try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: try #require(whole[which])), atlasData: try testFigureAtlas())
+        }
+        return (try asset("first"), try asset("next"))
+    }
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../src/fixtures/test-figure/manifest.json").standardizedFileURL
     let manifest = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     var playback = try #require(manifest["anime25dPlayback"] as? [String: Any])
@@ -88,6 +96,11 @@ private let placeTolerance = 2e-4
 /// Each side's pendulum and the lead and follow of her lift go on in a package that shows nothing of them, and the next
 /// package's sleeve from there: from a bust with no sleeve, and from her standing, her arm only hanging.
 @Test(arguments: ["swap-oracle-from-bare", "swap-oracle-from-standing"]) @MainActor func aSleeveGoesOnFromAPackageThatHadNoneOrStood(_ name: String) throws {
+    try replacedMidMotion(try swapOracle(name))
+}
+
+/// From where her shoulders, chest and chin were on a package drawn smaller or larger, nothing of her is flung.
+@Test(arguments: ["swap-oracle-from-smaller", "swap-oracle-from-larger"]) @MainActor func aPackageAfterOneDrawnSmallerOrLargerGoesOnAsTheTypeScriptPlayerGoesOn(_ name: String) throws {
     try replacedMidMotion(try swapOracle(name))
 }
 
@@ -186,4 +199,34 @@ private let placeTolerance = 2e-4
     try player.replace(asset: standing)
     #expect(player.driving.figure.standing)
     #expect(player.scene.standing != nil)
+}
+
+/// An arm or a soft volume (an iris's, `RigIrisRebound`) saved before either knew of a swap still reads, and goes on.
+@Test func anArmOrAVolumeSavedBeforeSwapsWereKnownStillReads() throws {
+    func old<T: Codable>(_ value: T) throws -> T {
+        var saved = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
+        for key in T.self == RigArmPendulum.self ? ["hasSupport", "unposed"] : ["unposed"] { #expect(saved.removeValue(forKey: key) != nil) }
+        return try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: saved))
+    }
+    var arm = try RigArmPendulum(outward: .left), volume = RigJellyVolume(tuning: .sleeve)
+    for i in 0..<20 {
+        let x = Double(i * i)
+        arm.step(.init(open: 0.5, sway: 0, bodyRoll: 0, dynamic: true), support: .init(x: x, y: 0, reach: 400), elapsed: 1 / 60)
+        volume.step(anchorX: 0, anchorY: x, axisX: 0, axisY: 1, length: 200, elapsed: 1 / 60, dynamic: true)
+    }
+    arm.changeSupport()
+    volume.changeElement(from: 200, to: 300)
+    var oldArm = try old(arm), oldVolume = try old(volume)
+    #expect(oldArm.angle == arm.angle && arm.angle != 0)
+    #expect(oldVolume.stretch == volume.stretch && volume.stretch != 0)
+    // Held still from here on, each moves as the one that was never saved does: neither takes its new place for a move.
+    for _ in 0..<60 {
+        for k in 0..<2 {
+            var (a, v) = k == 0 ? (arm, volume) : (oldArm, oldVolume)
+            a.step(.init(open: 0.5, sway: 0, bodyRoll: 0, dynamic: true), support: .init(x: 900, y: 0, reach: 400), elapsed: 1 / 60)
+            v.step(anchorX: 0, anchorY: 900, axisX: 0, axisY: 1, length: 300, elapsed: 1 / 60, dynamic: true)
+            if k == 0 { (arm, volume) = (a, v) } else { (oldArm, oldVolume) = (a, v) }
+        }
+        #expect(oldArm.angle == arm.angle && oldVolume.stretch == volume.stretch)
+    }
 }
