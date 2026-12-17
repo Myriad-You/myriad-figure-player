@@ -3,7 +3,10 @@
 //! layers (its pictures made on the CPU, `Tex`), stepped each frame, and handed to the renderer
 //! as a `Bound` and a `Frame` to draw.
 
-use std::sync::Arc;
+#[path = "side_pose.rs"]
+mod pose;
+
+use std::sync::{Arc, Mutex};
 
 use super::bake::{self, Pass, Pictures};
 use super::look::{self, BUST_LIFTED, Wear};
@@ -188,6 +191,11 @@ pub struct Bound {
     pub(crate) held_fore_front: Option<Tex>,
     pub(crate) ground_clip: Option<(Tex, [f64; 4])>,
     pub(crate) rest_arm: (Tex, [f64; 4], Vec<f64>),
+    /// The gesture it is of.
+    pub(crate) gesture: String,
+    /// Which way round its elbow was last drawn turned (`elbowTwist`), the next frame's drawing to keep to it: the
+    /// renderer's to write.
+    pub(crate) elbow_twist: Arc<Mutex<Option<f64>>>,
 }
 
 /// The drawing laid on as held (`held`): the gesture layer's mesh where it is drawn this frame,
@@ -643,6 +651,8 @@ impl Side {
                     held_fore_front,
                     ground_clip,
                     rest_arm: (rest_arm, [rect.x, rect.y, rect.w, rect.h], rest_points),
+                    gesture: gesture.clone(),
+                    elbow_twist: Arc::default(),
                 };
                 let g = Gesture { layer, src: [src.x, src.y, src.w, src.h], gesture, bound: Arc::new(bound.clone()), motion, touch, order, near: 0.0, exact: 0.0, cuff, own: own_wear };
                 (bound, g)
@@ -1191,19 +1201,16 @@ impl Side {
         let r = at.ranges.get(g.layer).cloned().flatten()?;
         let rest = at.rest[g.layer];
         let n = rest.len();
-        let (mut pos, mut uv) = (vec![0.0f32; n * 2], vec![0.0f32; n * 2]);
-        let src = g.src;
+        let mut pos = vec![0.0f32; n * 2];
         for i in 0..n {
             let p = at.positions[r.start + i];
             let q = (at.on_body)([p[0] as f64, p[1] as f64, 0.0]);
             pos[i * 2] = q[0] as f32;
             pos[i * 2 + 1] = q[1] as f32;
-            uv[i * 2] = ((rest[i][0] as f64 - src[0]) / src[2]) as f32;
-            uv[i * 2 + 1] = ((rest[i][1] as f64 - src[1]) / src[3]) as f32;
         }
         let rest_flat: Vec<f64> = rest.iter().flat_map(|p| [p[0] as f64, p[1] as f64]).collect();
         let pos_flat: Vec<f64> = pos.iter().map(|v| *v as f64).collect();
-        Some(Held { to_drawn: affine_fit(&pos_flat, &rest_flat), pos, uv, idx: at.indices[g.layer].clone(), near: g.near, exact: g.exact })
+        Some(Held { to_drawn: affine_fit(&pos_flat, &rest_flat), pos, uv: pose::held_uv(rest, g.src), idx: at.indices[g.layer].clone(), near: g.near, exact: g.exact })
     }
 
     /// The gesture layers this side draws in its host's place.

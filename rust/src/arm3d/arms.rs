@@ -2,7 +2,7 @@
 //! whose gesture arms carry a model): bound once, raised as her drivers ask, posed once she is
 //! drawn, and handed to the renderer.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use super::math::V3;
 use super::picture::Tex;
@@ -10,6 +10,10 @@ use super::side::{Bound, Figure, Frame, Placed, Side, Swing};
 use crate::driver::Driver;
 use crate::mesh::Mesh;
 use crate::package::{Atlas, Playback};
+use crate::pose::Data;
+
+/// Her sides, as a package names them.
+const CODES: [&str; 2] = ["L", "R"];
 
 /// One arm to draw this frame (`drawModelled`): its gesture's pictures, where it is, and what of
 /// her is drawn again over its upper arm.
@@ -22,6 +26,10 @@ pub struct Draw {
     pub(crate) leaving: bool,
     /// The cloths lifted off her layers with it, drawn over it.
     pub cloths: Vec<super::cloth_layer::ClothDraw>,
+    /// Which side of her it is on, `L` 0, `R` 1.
+    pub(crate) side: usize,
+    /// Which way round its elbow was turned as last drawn, kept to; afresh without.
+    pub(crate) twist: Option<f64>,
 }
 
 /// (Two draws are the same arm, posed alike, in the same pictures.)
@@ -129,16 +137,50 @@ impl Arms {
         let rest: Vec<&[[f32; 2]]> = self.rest.iter().map(Vec::as_slice).collect();
         let placed = Placed { positions, ranges: &mesh.ranges, rest: &rest, indices: &self.indices, on_body };
         let mut out = Vec::new();
-        for (_, side, front) in &mut self.sides {
+        let twist = |bound: &Bound| *bound.elbow_twist.lock().unwrap_or_else(PoisonError::into_inner);
+        for (i, side, front) in &mut self.sides {
             if let Some((bound, frame)) = side.leaving_frame(&placed) {
-                out.push(Draw { bound, frame, front: front.clone(), leaving: true, cloths: Vec::new() });
+                out.push(Draw { twist: twist(&bound), bound, frame, front: front.clone(), leaving: true, cloths: Vec::new(), side: *i });
             }
             if let Some((bound, frame)) = side.frame(&placed) {
                 let cloths = side.cloths.iter().filter(|c| c.awake).map(|c| c.drawn()).collect();
-                out.push(Draw { bound, frame, front: front.clone(), leaving: false, cloths });
+                out.push(Draw { twist: twist(&bound), bound, frame, front: front.clone(), leaving: false, cloths, side: *i });
             }
         }
         out
+    }
+
+    /// Each modelled side (`L`, then `R`) and its gestures (`modelledArms`).
+    pub(crate) fn named(&self) -> impl Iterator<Item = (&str, Vec<&str>)> {
+        self.sides.iter().map(|(i, side, _)| (CODES[*i], side.gestures()))
+    }
+
+    /// Her modelled sides as `draws` have them this frame, for a pose (`captureArms`).
+    pub(crate) fn taken(&self, draws: &[Draw]) -> Data {
+        Data::List(self.sides.iter().map(|(i, side, _)| side.taken(CODES[*i], &draws.iter().filter(|d| d.side == *i).collect::<Vec<_>>())).collect())
+    }
+
+    /// Her modelled arms as a pose says (`arms`), and which of her layers wear their pictures without the cloth it has
+    /// off them; none if it is not of these arms.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn drawn_pose(&self, arms: &Data) -> Option<(Vec<Draw>, Vec<(usize, Tex)>)> {
+        let own = arms.list().filter(|own| own.len() == self.sides.len())?;
+        let (mut draws, mut worn) = (Vec::new(), Vec::new());
+        for ((i, side, front), own) in self.sides.iter().zip(own) {
+            let drawn = side.drawn_pose(CODES[*i], own, &self.rest, &self.indices)?;
+            let mut push = |arm, leaving, cloths| {
+                let (bound, frame, twist) = arm;
+                draws.push(Draw { bound, frame, front: front.clone(), leaving, cloths, side: *i, twist });
+            };
+            worn.extend(drawn.cloths.iter().map(|(at, _)| (side.cloths[*at].host, side.cloths[*at].without.clone())));
+            if let Some(arm) = drawn.leaving {
+                push(arm, true, Vec::new());
+            }
+            if let Some(arm) = drawn.now {
+                push(arm, false, drawn.cloths.into_iter().map(|(_, cloth)| cloth).collect());
+            }
+        }
+        Some((draws, worn))
     }
 
     /// Her layers wearing their pictures without the cloth cut from them, while it is lifted.

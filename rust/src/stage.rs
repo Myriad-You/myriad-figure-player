@@ -4,8 +4,11 @@
 //! her, and each layer's opacity. What moves her (the driver, as followed and weighted) is given
 //! each frame; nothing here decides it. Pure values.
 
+#[path = "stage_pose.rs"]
+mod pose;
 #[path = "stage_swap.rs"]
 mod swap;
+pub use pose::PoseFrame;
 use std::f32::consts::TAU;
 
 use crate::arm::Arms;
@@ -69,7 +72,7 @@ pub struct Pose {
 /// The little turning ring by her head while she thinks (`RigThinkingSticker.Sample`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sticker {
-    /// Its centre in canvas pixels, before the body's roll and breath (the shader adds them).
+    /// Its centre in canvas pixels, as drawn: on her body's roll and breath.
     pub at: [f32; 2],
     /// Half its side, in canvas pixels.
     pub size: f32,
@@ -275,7 +278,10 @@ pub struct Stage {
     /// Her hair and arms cut off with her top, cut where it is.
     crops: Vec<crate::contact::Crop>,
     /// The last frame as drawn, for finding what of her a pointer is on.
-    drawn: Drawn,
+    drawn: Option<Drawn>,
+    /// Each layer carried whole by a transform, and that transform this frame (`layerTransform`): what a pose says of it
+    /// in place of its vertices. Every other layer's vertices are where they are drawn.
+    whole: Vec<pose::Whole>,
     positions: Vec<[f32; 2]>,
     /// Her jewellery catching the light now and then.
     glints: crate::glint::Glints,
@@ -288,14 +294,15 @@ pub struct Stage {
     lifted: Vec<[f32; 2]>,
 }
 
-/// The last frame as drawn: each layer's state, her body's roll, her rise and pitch, and the
-/// order her layers were drawn in.
+/// The last frame as drawn, but for where its vertices are (`Stage::positions`).
 #[derive(Debug, Clone)]
 struct Drawn {
-    layers: Vec<[f32; 4]>,
-    bend: [f32; 4],
+    pose: Pose,
     lift: Field,
-    order: Option<Vec<usize>>,
+    /// How far she leans and how deep her trunk is there, as `lift.pitch` is worked out from (`bodyLift.pitch`, `depth`).
+    pitch: (f64, f64),
+    /// Her driver as it was drawn.
+    driver: Driver,
 }
 
 /// The screen's map of a layer drawn where its vertices are.
@@ -349,6 +356,7 @@ impl Stage {
         let earwear = Earwear::new(playback, mesh, atlas);
         let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.hanging(layer));
         let mut pieces = Pieces::new(playback, mesh);
+        let whole = pose::Whole::of_all(playback, mesh, modelled.modelled(), &attachments, |layer| earwear.hanging(layer), |layer| pieces.holds(layer));
         // Standing, an anchor on none of its host's triangles is turned by its host's key and limb column as bound at it
         // (`bindAttachmentRide`).
         if let Some(body) = &body {
@@ -402,7 +410,8 @@ impl Stage {
             volumes,
             shoulders: crate::contact::Contact::bind_all(playback, mesh),
             crops,
-            drawn: Drawn { layers: Vec::new(), bend: [0.0; 4], lift: Field { lift: [0.0; 4], pitch: [0.0; 4] }, order: None },
+            drawn: None,
+            whole,
             base: Vec::new(),
             roots: Vec::new(),
             lifted: if gestures.carries() { mesh.rest.clone() } else { Vec::new() },
@@ -527,8 +536,8 @@ impl Stage {
         if self.positions.len() != mesh.rest.len() {
             return None;
         }
-        let d = &self.drawn;
-        crate::hit::region_at(playback, mesh, &self.positions, &d.layers, d.bend, &d.lift, d.order.as_deref(), atlas, point)
+        let Drawn { pose, lift, .. } = self.drawn.as_ref()?;
+        crate::hit::region_at(playback, mesh, &self.positions, &pose.layers, pose.bend, lift, pose.order.as_deref(), atlas, point)
     }
 
     /// One frame: steps everything of her that moves as she is carried, and gives the uniforms
@@ -809,6 +818,10 @@ impl Stage {
         // what they were cut from.
         self.pieces.apply(&mut self.positions, mesh, d, t, dt, self.body.as_ref(), frame.physics);
         self.gestures.apply_lift(t, &mesh.ranges, &mut self.positions);
+        // What is carried whole lies where its transform puts it, in the singles the reference player draws it in.
+        for whole in &mut self.whole {
+            whole.carry(mesh, carried.iter().find(|k| k.layer == whole.layer).map(|k| k.drawn), &mut self.positions);
+        }
         // A modelled arm is posed once she is drawn: hung from her shoulder as her body carries it,
         // swung as her drawn arm would be, and put on her body as her shader puts every layer.
         let on_body = |q: [f64; 3]| {
@@ -851,18 +864,20 @@ impl Stage {
                 if let Some(body) = &self.body {
                     s.at = body.on_chest(s.at);
                 }
+                let [x, y, _] = on_body([s.at[0] as f64, s.at[1] as f64, 0.0]);
+                s.at = [x as f32, y as f32];
                 s
             }),
             order: order(playback, self.body.as_ref()),
-            // Her tears' cycle (0.62 a second in the shader) comes round whole every 50 s.
-            cry: [(t % 50.0) as f32, d[Key::eyeCry].clamp(0.0, 1.0)],
+            cry: crying(t, d[Key::eyeCry]),
             behind: self.earwear.behind(self.turn.sine()),
             mouth: self.painted_mouth.as_ref().map(|m| m.texture.clone()),
             brows_over_hair: self.brows_over_hair(brow_over_hair(d), t) as f32,
             time: t,
             glints,
         };
-        self.drawn = Drawn { layers: pose.layers.clone(), bend: pose.bend, lift: posture, order: pose.order.clone() };
+        let pitch = self.posture.pitch_in_depth(playback, d, (frame.authority[Key::bodyPitch] as f64).clamp(0.0, 1.0));
+        self.drawn = Some(Drawn { pose: pose.clone(), lift: posture, pitch, driver: d.clone() });
         pose
     }
 }
@@ -968,7 +983,23 @@ fn sticker(playback: &Playback, d: &Driver, t: (f64, f64), amount: f32, head_off
     let face = &playback.anchors.face;
     let width = face.x1 - face.x0;
     let at = head_point(playback, d, t, [face.x1 - width * 0.04, face.y0 + face.height() * 0.08], 0.3, head_offset);
-    Some(Sticker { at, size: width * 0.155, amount, phase: ((t.0 * std::f64::consts::PI * 1.5) % std::f64::consts::TAU) as f32 })
+    Some(Sticker { at, size: width * 0.155, amount, phase: sweep(t.0) })
+}
+
+/// Where the thinking sticker's sweep has turned to at `t` seconds.
+fn sweep(t: f64) -> f32 {
+    ((t * std::f64::consts::PI * 1.5) % std::f64::consts::TAU) as f32
+}
+
+/// `(seconds, eyeCry)` as the shader takes them: her tears' cycle (0.62 a second in it) comes round whole every 50 s.
+fn crying(t: f64, cry: f32) -> [f32; 2] {
+    [(t % 50.0) as f32, cry.clamp(0.0, 1.0)]
+}
+
+/// How much `layer` masks: an eye's white its iris, shut too (`retainedWhite`).
+fn masks(layer: &Layer, opacity: f32) -> f32 {
+    let white = matches!(layer.eye(), Eye::White(_));
+    if white && (opacity >= 0.004 || layer.fade.as_deref() == Some("eyeOpen")) { 1.0 } else { 0.0 }
 }
 
 /// The layers in the order to draw them: her neck's over her open top, then her freer leg's over
@@ -1113,9 +1144,7 @@ pub fn layers(playback: &Playback, d: &Driver, mouths: &[f32; 5], silly_share: f
                 Eye::White(s) => (0.0, side_code(s)),
                 Eye::None => (0.0, 0.0),
             };
-            // A shut eye's white still masks its iris (`retainedWhite`).
-            let masks = mask > 0.0 && (opacity >= 0.004 || layer.fade.as_deref() == Some("eyeOpen"));
-            [opacity.clamp(0.0, 1.0), iris, mask, if masks { 1.0 } else { 0.0 }]
+            [opacity.clamp(0.0, 1.0), iris, mask, masks(layer, opacity)]
         })
         .collect()
 }

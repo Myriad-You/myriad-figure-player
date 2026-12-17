@@ -175,9 +175,8 @@ pub(crate) fn room(rest_look: f32, key_look: f32, wanted: f32, reach: f32) -> f3
 struct Part {
     kind: Kind,
     head: bool,
-    /// Moved point by point however her shell is (`RigLayerDeformationPolicy`'s coupled roles and
-    /// hair with physics); else, without her shell, carried whole as the Mac's shader does.
-    coupled: bool,
+    /// Carried whole, as its middle is (`carried_whole`), not point by point.
+    whole: bool,
     /// Only the body's layers follow the head a little; others not at all.
     body: bool,
     /// How far in front of the face plane, 1 on it.
@@ -285,6 +284,7 @@ impl Figure {
             .map(|((layer, range), feature)| {
                 let rest = range.clone().map_or(&[][..], |r| &mesh.rest[r]);
                 let mut part = part(layer, eyes);
+                part.whole = crate::piece_swing::carried_whole(playback, layer);
                 part.feature = feature;
                 part.corrections = Correction::bind(&playback.shell_profile, part.mode, layer, rest);
                 part.keyform = playback.turn_keyforms.as_ref().and_then(|k| keyform::bind_part(k, layer, rest));
@@ -389,7 +389,7 @@ fn part(layer: &Layer, eyes: bool) -> Part {
     Part {
         kind,
         head: layer.head(),
-        coupled: layer.phys.as_deref() == Some("hair") || ["neck", "collar_back", "collar_front", "collar-back", "collar-front", "topwear", "handwear"].contains(&role),
+        whole: false,
         body: layer.group.as_deref() == Some("body"),
         depth: layer.depth,
         rect: Box2::of(layer),
@@ -783,6 +783,11 @@ impl Figure {
             })
             .collect()
     }
+
+    /// Whether `layer` is coloured by its keys (`frameMultiply`).
+    pub(crate) fn tinted(&self, layer: usize) -> bool {
+        self.parts[layer].keyform.as_ref().is_some_and(keyform::tints)
+    }
 }
 
 impl Figure {
@@ -798,7 +803,7 @@ impl Figure {
         out.clear();
         out.extend_from_slice(&mesh.rest);
         let c = self.ctx(playback, frame);
-        let (a, d, f, turn, shell) = (c.a, c.d, c.f, c.turn, c.shell);
+        let (a, d, f, turn) = (c.a, c.d, c.f, c.turn);
         let (jaw_drop, face_h) = (c.jaw_drop, c.face_h);
 
         let volumes = frame.volumes.filter(|v| v.moving());
@@ -980,11 +985,10 @@ impl Figure {
             // Her head and sleeves give as they are carried, before the rest of her moves them
             // (`RigLocalDeformation.facial`'s physical displacements).
             if let Some(volumes) = volumes {
-                // A layer the Mac's shader carries whole gives as its middle does.
-                let whole = !part.coupled && !(part.mode.is_some() && shell.is_some_and(|s| s.blend > 0.0));
+                // A layer carried whole gives as its middle does.
                 let middle = [part.rect.x + part.rect.w / 2.0, part.rect.y + part.rect.h / 2.0];
                 for (p, r) in points.iter_mut().zip(rest) {
-                    if let Some(o) = volumes.displacement(layer, part.head, if whole { middle } else { *r }) {
+                    if let Some(o) = volumes.displacement(layer, part.head, if part.whole { middle } else { *r }) {
                         *p = [p[0] + o[0], p[1] + o[1]];
                     }
                 }
@@ -1038,7 +1042,8 @@ impl Figure {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn deform_point(&self, playback: &Playback, frame: &FaceFrame, host: usize, vertex: usize, rest: [f32; 2], chest: Option<f32>, column: Option<&crate::columns::Column>) -> [f32; 2] {
         let c = self.ctx(playback, frame);
-        let held = self.held(&c, host, column);
+        // (Point by point, though its host be carried whole: `binding.shaderGlobalTransform = false`, layerAttachment.ts.)
+        let held = Held { whole: false, ..self.held(&c, host, column) };
         self.secondary(&c, &held, vertex, rest, rest, chest.map_or(1.0, f64::from), 1.0)
     }
 
@@ -1127,7 +1132,7 @@ impl Figure {
                 column,
             });
         }
-        Held { part, head, body }
+        Held { part, whole: part.whole, head, body }
     }
 
     fn neck_blend(&self, c: &Ctx, y: f32) -> f32 {
@@ -1181,7 +1186,8 @@ impl Figure {
             let local = p;
             // Long hair below the neck rolls less with the head, and less again down her
             // body as the body's own roll does (`followHead`).
-            let trig = if r[1] > a.neck_bottom {
+            // (Carried whole, all of it rolls as her head does: `writeRigidLayerTransform`.)
+            let trig = if r[1] > a.neck_bottom && !held.whole {
                 (theta * c.bend_share(r[1]) * (1.0 - 0.8 * smooth((r[1] - a.neck_bottom) / (1.5 * c.face_h)))).sin_cos()
             } else {
                 head.trig
@@ -1255,8 +1261,10 @@ impl Figure {
             } else {
                 // The rest of the body follows the head a little (`RigCollarMotion`: 0.16), its roll
                 // less down her body (`followHead`); a keyed part (the neckwear) as its key draws it.
+                // Carried whole, it rolls as its middle does.
                 let follow = 0.16;
-                let roll = if r[1] > a.neck_bottom { theta * c.bend_share(r[1]) } else { theta };
+                let y = if held.whole { body.center.1 } else { r[1] };
+                let roll = if y > a.neck_bottom { theta * c.bend_share(y) } else { theta };
                 let rolled = rotate(p, neck, roll);
                 p = [p[0] + (rolled[0] - p[0]) * 0.16, p[1] + (rolled[1] - p[1]) * 0.16];
                 p = match keyed(v) {
@@ -1363,6 +1371,8 @@ impl Ctx<'_> {
 /// What all of a layer's vertices share in `Figure::secondary` this frame.
 struct Held<'a> {
     part: &'a Part,
+    /// Carried whole (`Part::whole`), not point by point.
+    whole: bool,
     head: Option<OnHead>,
     body: Option<OnBody<'a>>,
 }

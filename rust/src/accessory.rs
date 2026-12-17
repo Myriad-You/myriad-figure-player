@@ -180,7 +180,8 @@ pub(crate) fn sort(playback: &mut Playback, pixels: &Pixels) {
             continue;
         }
         (dropped, split) = (None, None);
-        if own.iter().position(|&i| i == k).is_some_and(|at| duplicates.contains(&at)) {
+        let place = own.iter().position(|&i| i == k);
+        if place.is_some_and(|at| duplicates.contains(&at)) {
             dropped = Some(&layer.name);
             continue;
         }
@@ -188,6 +189,12 @@ pub(crate) fn sort(playback: &mut Playback, pixels: &Pixels) {
             Some(mut parts) => {
                 for part in &mut parts {
                     (part.id, next) = (next, next + 1);
+                    // (Told with its place among her layers for its `z`, where the package gives none.)
+                    if let (Some(said), Some(place)) = (&mut part.said, place)
+                        && said.get("z").is_none_or(serde_json::Value::is_null)
+                    {
+                        std::sync::Arc::make_mut(said).insert("z".into(), place.into());
+                    }
                 }
                 sorted.extend(parts.iter().cloned());
                 split = Some((&layer.name, parts));

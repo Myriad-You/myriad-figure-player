@@ -66,8 +66,8 @@ pub(crate) struct ClothLayer {
     pub(crate) host: usize,
     /// What the figure draws over the layer: over the cloth too.
     pub(crate) over: std::sync::Arc<Vec<usize>>,
-    count: usize,
-    idx: Vec<u32>,
+    pub(crate) count: usize,
+    pub(crate) idx: Vec<u32>,
     sim: Sim,
     rest: Vec<f32>,
     /// Each node on the layer's own mesh: three of its vertices and their shares.
@@ -263,6 +263,11 @@ impl ClothLayer {
             };
             if over { front.extend_from_slice(t) } else { under.extend_from_slice(t) }
         }
+        self.folded(xy, under, front)
+    }
+
+    /// The cloth lying as given: its nodes, and which of its triangles lie under the forearm and which over it.
+    pub(crate) fn folded(&self, xy: Vec<[f32; 2]>, under: Vec<u32>, front: Vec<u32>) -> ClothDraw {
         ClothDraw { host: self.host, over: self.over.clone(), xy, uv: self.uv.clone(), under, front, piece: self.piece.clone(), piece_uv: self.piece_uv }
     }
 }

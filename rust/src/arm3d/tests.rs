@@ -397,6 +397,20 @@ fn same_pixels(a: &[u8], b: &Value, what: &str) {
     }
 }
 
+/// Her shoulder before her and her wrist behind her as far as a number goes (a pose a host read may say so): the lift of
+/// her forearm overflows and her hand is of no size, and its mesh is made all the same.
+#[test]
+fn a_hand_of_no_size_is_made_without_failing() {
+    use super::mesh::hand_mesh;
+    let shape = Shape::of(&ArmModel::read(&oracle()["meshModels"]["palmed"]).expect("a model with its fingers' widths"), 100.0, 50.0);
+    let mut pose = Motion::new(&shape, false, 0.0, false, None, 0.0).key_pose(1, shape.rest.s);
+    let of = hand_mesh(&shape, &pose, None, None).pos.len();
+    (pose.s[2], pose.w) = (1e308, [pose.s[0], pose.s[1], -1e308]);
+    let lifted = lift_forearm(&shape, &pose);
+    assert!(lifted.hand[0][2].is_infinite());
+    assert_eq!(hand_mesh(&shape, &lifted, None, None).pos.len(), of);
+}
+
 #[test]
 fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     use super::mesh::hand_mesh;

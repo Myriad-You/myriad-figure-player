@@ -18,7 +18,8 @@ use crate::driving::BasicDriving;
 use crate::mesh::Mesh;
 use crate::package::{Rig, RigError, Side};
 use crate::player::{FigurePlayer, Prepared};
-use crate::stage::Pose;
+use crate::pose::FigurePose;
+use crate::stage::{Pose, PoseFrame};
 
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
 /// §3): a plugin cannot show them yet.
@@ -475,6 +476,11 @@ pub fn key_named(name: &str) -> Option<Key> {
     KEYS.get(name).copied()
 }
 
+/// Every number's name and key.
+pub(crate) fn keys() -> impl Iterator<Item = (&'static str, Key)> {
+    KEYS.iter().map(|(name, key)| (name.as_str(), *key))
+}
+
 /// Every number of `docs/driver.json` by its name, built once (a `Key` is called as a version 1 pose wrote it).
 static KEYS: std::sync::LazyLock<std::collections::HashMap<String, Key>> = std::sync::LazyLock::new(|| {
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).expect("docs/driver.json is JSON");
@@ -659,6 +665,16 @@ impl FigureCore {
     /// painted mouth's block is told anew only by the frames `step` gives: this leaves that as it was.)
     pub fn step_pose(&mut self, dt: f64) -> Pose {
         self.player.tick(dt)
+    }
+
+    /// The last frame she was stepped to, as plain data (`FigurePlayer::get_pose`).
+    pub fn get_pose(&self) -> Option<FigurePose> {
+        self.player.get_pose()
+    }
+
+    /// The frame that draws a pose of this package with this crate's renderer (`FigurePlayer::pose_frame`).
+    pub fn pose_frame(&self, pose: &FigurePose) -> Option<PoseFrame> {
+        self.player.pose_frame(pose)
     }
 
     /// For a host that draws her modelled arms as well as her frame (this crate's `Renderer`, with `step_pose`): her

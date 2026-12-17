@@ -4378,7 +4378,8 @@ fn without_sticker_motion_her_stickers_are_drawn_as_they_are_as_the_basic_drivin
         stage.positions().to_vec()
     };
     let (drawn, plain) = (at(&figure(true)), at(&figure(false)));
-    assert!(drawn.iter().zip(&plain).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)));
+    // (Without its fade a layer is carried whole, by a transform in singles: the last bits of a place may differ.)
+    assert!(drawn.iter().zip(&plain).all(|(a, b)| (a[0] - b[0]).abs().max((a[1] - b[1]).abs()) < 1e-3));
     // With motion, they move by it: at none of it (the old stand-in) the hearts and the face shrink to a point.
     let playback = figure(true);
     let still = Stickers::default();

@@ -400,6 +400,11 @@ pub(crate) fn offset(b: &Bound, vertex: usize, amount: f64, nod: f64) -> [f64; 2
     out
 }
 
+/// Whether a key has a colour of its own.
+pub(crate) fn tints(b: &Bound) -> bool {
+    b.multiply.is_some()
+}
+
 /// `turnKeyformMultiply`: rest's white, mixed toward each key by its share.
 pub(crate) fn multiply(b: &Bound, amount: f64, nod: f64) -> [f32; 3] {
     let Some(m) = &b.multiply else { return [1.0; 3] };

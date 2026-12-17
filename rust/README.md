@@ -6,7 +6,7 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 
 - **本 crate 负责**：读包（`Rig::read`，第 7、8、9 版播放包，第 9 版的件照 §5.14.5 画、照 TS 版摆动，见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度、闭眼两张图的交替、虹膜回弹）、驱动接口 `Driving` 与基础驱动 `BasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动）、把两者装在一起的 `FigurePlayer`（按 TS 的时钟追帧、头身惯性、抬手时身体的回应）、触摸命中（`Stage::region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
 - **与 TS 版的差别**：
-  - 换包（`FigurePlayer::swap`、`FigureCore::replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、手臂摆动（按左右）、头部软体、头壳进场、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余（姿态起伏、头发、件与耳饰的摆动、袖子软体、闭眼图的选择、嘴型交接、手势臂）在新包上从静止开始。新包的读取与制作（`Prepared::read`）由宿主做，可以放在别的线程，失败时她原样不动；网页版是边画旧包边分片制作。手臂在半身与站姿之间同样承接。从某一侧没有袖子的包换到那一侧有袖子的包时，TS 的那只摆锤在没有袖子时也一直在走、换过去接着走，这里从静止开始；站姿包上 TS 的两臂编排也照走，这里不走。TS 的胸部弹簧在没有胸的包上停着不动、到下一个有胸的包接着用，头部软体在没有脸高的包上同样，这里只在相邻两个包都有时承接。
+  - 换包（`FigurePlayer::swap`、`FigureCore::replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、手臂摆动（按左右）、头部软体、头壳进场、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余（姿态起伏、头发、件与耳饰的摆动、袖子软体、闭眼图的选择、嘴型交接、手势臂）在新包上从静止开始。新包的读取与制作（`Prepared::read`）由宿主做，可以放在别的线程，失败时她原样不动；网页版是边画旧包边分片制作。手臂在半身与站姿之间同样承接。TS 的胸部弹簧在没有胸的包上停着不动、到下一个有胸的包接着用，头部软体在没有脸高的包上同样，这里只在相邻两个包都有时承接。
   - 驱动值存成 f32（TS 是 f64），对照门槛见 `src/tests_driving.rs`。
   - 不给每帧计时：`Driving::frame` 只在掉帧（一帧超过 50 ms）时调用，`cpu_ms` 为空。基础驱动两者都不读。
   - 多出几样宿主用的：`set_blink`（宿主自己播的眨眼叠在她的眼皮上）、`answer_modelled_arms`（画三维手臂的宿主让身体也回应它们）。
@@ -71,6 +71,15 @@ player.swap(next);
 // 淡出（set_bust_fade）照旧设上，光照图集按新包重做（网页版同样）
 ```
 
+存帧和重放（[docs/format.md](../docs/format.md) §9 的 JSON）：`player.get_pose()` 把最后一帧存成 `FigurePose`，`to_json` / `FigurePose::from_json` 写出读回（第 1 版也读），`FigurePose::blend(&a, &b, share)` 取两帧之间。`player.pose_frame(&pose)` 给出画它的那一帧，交给渲染器，不动她本人，下一次 `tick` 接着往下走；不是这个包的姿势返回 `None`。`FigureCore` 有同名的两个方法。重放时触摸判定仍按她自己的最后一帧算，宿主自己停掉。
+
+```rust
+let saved = player.get_pose().unwrap().to_json();
+if let Some(shown) = player.pose_frame(&FigurePose::from_json(&saved)?) {
+    renderer.draw(&device, &queue, &view, size, &shown.pose, &shown.positions);
+}
+```
+
 自己写驱动的宿主实现 `Driving`，用 `FigurePlayer::with_driving(rig, driving)`；或者直接用 `Stage`，逐子步给出 `StageFrame`（`StageFrame::new(t, elapsed, &driver)` 只给驱动值时其余取中性值）。
 
 打光（见 [docs/light.md](../docs/light.md)）：`renderer.set_light(&light_json, immediate)` 设定，随舞台每帧 `renderer.advance_light(elapsed)` 渐变；现成的八套光 `light::preset("backlight")`（名字在 `light::PRESETS`，数值就是 TS 的 `FIGURE_LIGHT_PRESETS`）；包的光照图集用 `light::atlas_of(&manifest, &atlas_png)` 生成后交给 `renderer.set_light_atlas`（宽度与图集不同或比图集高时不收，原有的光照图集也一并放掉；Swift 的 `setLightAtlas` 此时抛错）。关灯时什么都不分配、不绘制。
@@ -87,6 +96,7 @@ cargo test --release
 - 代码是手排的，**不要跑 `cargo fmt`**。
 - GPU 测试在没有适配器的机器上打印 `no GPU here; skipped` 后通过；CI 装 Mesa 的软件 Vulkan（lavapipe）让它们真正跑。
 - `fixtures/driving-oracle.json` 由 `scripts/driving-oracle.ts` 在本仓库的 TS 基础驱动上逐子步录出（`pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json`），`src/tests_driving.rs` 与 Swift 的 `DrivingTests.swift` 拿它逐值对照。
+- `fixtures/pose-oracle.json` 由 `scripts/pose-oracle.ts` 在本仓库的 TS 舞台上录出（跑法见脚本头部），`src/tests_pose.rs` 拿它对照。
 - `fixtures/figure-oracle.json` 由 `scripts/figure-oracle.ts` 在本仓库的 TS 运行时上算出，与 TS 版逐值一致；`fixtures/arm3d-oracle.json` 由 `scripts/arm3d-oracle.ts` 在本仓库的 TS 运行时上算出（跑法见脚本头部）。
 
 ## 许可

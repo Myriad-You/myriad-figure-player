@@ -14,10 +14,13 @@
 //! PNG another player drew (straight RGBA, `width` × `height`), only her light is drawn, over that frame.
 //! A last argument `script=<JSON>` (`Script`) has what is asked of her on the way, the frames drawn before the last one
 //! and her chances, as `scripts/parity.ts` writes it (`scriptOf`).
+//! With `POSE_OUT` naming a file, the last frame's own pose is written to it (`FigurePlayer::get_pose`); with `POSE_IN`
+//! naming a pose's JSON, any of the three players', that pose is drawn after the last frame (with `POSE_TO` another's,
+//! blended `POSE_SHARE` of the way to it), as `scripts/poses.ts` has the TypeScript player draw one.
 //! With `GLINTS` set, the highlights found on her jewellery and each frame's glints are written to stderr.
 
 use myriad_figure_player::package::Playback;
-use myriad_figure_player::{ATLAS_FORMAT, BasicDriving, BasicFigure, Driver, Driving, FigurePlayer, MotionEnvelope, Prepared, Renderer, Rig, Switches};
+use myriad_figure_player::{ATLAS_FORMAT, BasicDriving, BasicFigure, Driver, Driving, FigurePlayer, FigurePose, MotionEnvelope, Prepared, Renderer, Rig, Switches};
 use serde_json::Value;
 
 /// The basic driving, but for the thinking sticker and the jaw's boost, which it leaves at 0.
@@ -261,6 +264,17 @@ fn main() {
         for shot in script.shots.iter().filter(|shot| shot.frames == i) {
             write(&device, &queue, &texture, &shot.file);
         }
+    }
+    if let Some(path) = std::env::var_os("POSE_OUT") {
+        std::fs::write(path, player.get_pose().unwrap().to_json()).unwrap();
+    }
+    let read = |name: &str| std::env::var_os(name).map(|path| FigurePose::from_json(&std::fs::read_to_string(path).unwrap()).unwrap());
+    if let Some(mut pose) = read("POSE_IN") {
+        if let Some(to) = read("POSE_TO") {
+            pose = FigurePose::blend(&pose, &to, std::env::var("POSE_SHARE").map_or(0.5, |v| v.parse().unwrap()));
+        }
+        let shown = player.pose_frame(&pose).expect("a pose of this package");
+        renderer.draw(&device, &queue, &view, size, &shown.pose, &shown.positions);
     }
     if let Some(path) = light_over {
         let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).unwrap()));
