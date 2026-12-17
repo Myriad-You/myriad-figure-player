@@ -78,6 +78,18 @@ extension Arm3D {
         var vertex: Int
     }
 
+    /// `elbowTwist`: which way round an elbow was last drawn turned, for the next frame's drawing to keep to. Written by the
+    /// renderer, read as the next frame is made; copies of her scene share it.
+    final class ElbowTwist: @unchecked Sendable {
+        private let lock = NSLock()
+        private var turned: Double?
+        init(_ turned: Double? = nil) { self.turned = turned }
+        var value: Double? {
+            get { lock.lock(); defer { lock.unlock() }; return turned }
+            set { lock.lock(); defer { lock.unlock() }; turned = newValue }
+        }
+    }
+
     /// `Arm3DBound`: one gesture's arm, bound: its model, its pictures and where they lie. One object, so that what
     /// draws it can tell the same arm in the same pictures from another (`Arc::ptr_eq`); its pictures read through it.
     @dynamicMemberLookup
@@ -113,6 +125,10 @@ extension Arm3D {
             var groundClip: (tex: Tex, rect: SIMD4<Double>)?
             /// The portrait's arm as it hangs, its rect on the canvas, and the arm's points (`armPoints`) as it lies there.
             var restArm: (tex: Tex, rect: SIMD4<Double>, points: [Double])
+            /// The gesture it is of.
+            var gesture: String
+            /// Which way round its elbow was last drawn turned, one for the gesture whatever sleeve it wears meanwhile.
+            var elbowTwist = ElbowTwist()
         }
 
         let parts: Parts
@@ -173,7 +189,7 @@ extension Arm3D {
     static func switching(_ transit: Transit, aiming: Bool) -> Double { transit.idle || aiming ? 0 : transit.left() }
 
     /// One gesture of the side (`Gesture`).
-    fileprivate struct Gesture: Sendable {
+    struct Gesture: Sendable {
         var layer: Int
         /// Its layer's box on the canvas.
         var src: SIMD4<Double>
@@ -186,6 +202,14 @@ extension Arm3D {
         var exact: Double
         var cuff: Double
         var own: Wear
+
+        /// `heldPicture`: its layer's vertices in its picture, as they rest in its box.
+        func heldUV(_ rest: [SIMD2<Float>]) -> [Float] {
+            rest.flatMap { (at: SIMD2<Float>) -> [Float] in
+                let x = (Double(at.x) - src[0]) / src[2], y = (Double(at.y) - src[1]) / src[3]
+                return [Float(x), Float(y)]
+            }
+        }
     }
 
     /// Her layers where she is drawn this frame: each layer's vertices now (none for one not drawn), at rest, and its
@@ -216,7 +240,7 @@ extension Arm3D {
 
     /// `Arm3DSide`.
     struct Side: Sendable {
-        fileprivate var gestures: [Gesture] = []
+        private(set) var gestures: [Gesture] = []
         private var shown: Int?
         private var oneLook = false
         private var bustLook = false
@@ -256,7 +280,7 @@ extension Arm3D {
         private var turned = false
         private var leaving: (gesture: Int, time: Double)?
         private var stance: Stance?
-        private let canvas: P2
+        let canvas: P2
         /// Each gesture layer's own picture: the body its arm leaves bare.
         private(set) var owns: [(layer: Int, picture: Tex)] = []
         /// The drawn arm's layer the gesture layers are drawn after.
@@ -523,7 +547,7 @@ extension Arm3D {
                         wristPic: wristPic, wristWt: wristWt, wristHangPic: wristHangPic, wristHangWt: wristHangWt, handHang: handHang,
                         hangPic: hangPic, palm: palm, wristTone: wristTone, ink: laid ? nil : inkOf, elbow: elbow, drawnHand: drawnHand,
                         held: held, heldBeside: heldBeside, heldFore: heldFore, heldForeFront: heldForeFront, groundClip: groundCut,
-                        restArm: (restArm, restRect, restPoints))
+                        restArm: (restArm, restRect, restPoints), gesture: gesture)
                     return Gesture(layer: layer, src: SIMD4(src.x, src.y, src.w, src.h), gesture: gesture, bound: Bound(parts), motion: motion,
                                    touch: touch, order: layer, near: 0, exact: 0, cuff: cuff, own: ownWear)
                 }
@@ -1005,19 +1029,16 @@ extension Arm3D {
             let n = rest.count
             // (Fewer vertices drawn than it rests with: not its mesh.)
             guard now.count >= n else { return nil }
-            var pos = [Float](repeating: 0, count: n * 2), uv = [Float](repeating: 0, count: n * 2)
-            let src = g.src
+            var pos = [Float](repeating: 0, count: n * 2)
             for i in 0..<n {
                 let p = now[i]
                 let q = at.onBody(V3(Double(p.x), Double(p.y), 0))
                 pos[i * 2] = Float(q.x)
                 pos[i * 2 + 1] = Float(q.y)
-                uv[i * 2] = Float((Double(rest[i].x) - src[0]) / src[2])
-                uv[i * 2 + 1] = Float((Double(rest[i].y) - src[1]) / src[3])
             }
             let restFlat = rest.flatMap { [Double($0.x), Double($0.y)] }
             let posFlat = pos.map(Double.init)
-            return Held(pos: pos, uv: uv, idx: at.indices[g.layer], near: g.near, exact: g.exact, toDrawn: affineFit(posFlat, restFlat))
+            return Held(pos: pos, uv: g.heldUV(rest), idx: at.indices[g.layer], near: g.near, exact: g.exact, toDrawn: affineFit(posFlat, restFlat))
         }
 
         /// The gesture layers this side draws in its host's place.

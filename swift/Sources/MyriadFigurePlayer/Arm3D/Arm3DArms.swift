@@ -23,6 +23,10 @@ extension Arm3D {
         let leaving: Bool
         /// The cloths lifted off her layers with it, drawn over it (their layers, and what is drawn over those, by id).
         var cloths: [ClothDraw] = []
+        /// Which side of her it is on, `L` 0, `R` 1.
+        var side = 0
+        /// Which way round its elbow was turned as last drawn, kept to; afresh without.
+        var twist: Double?
 
         /// (Two draws are the same arm, posed alike, in the same pictures.)
         static func == (a: Draw, b: Draw) -> Bool {
@@ -59,7 +63,9 @@ extension Arm3D {
             var cut = false
         }
 
-        private var sides: [(index: Int, side: Side, front: [Int])] = []
+        /// Her sides, as a package names them.
+        private static let codes = ["L", "R"]
+        private(set) var sides: [(index: Int, side: Side, front: [Int])] = []
         private var ids: [Int] = []
         /// Her layers' names, by place (for `namedPictures`, which the parity test reads).
         private var names: [String] = []
@@ -94,7 +100,7 @@ extension Arm3D {
                                 ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }),
                                 // (A `drawn` not the atlas's size is dropped: her cloths then cut from `atlas`.)
                                 drawn: drawn.flatMap { $0.width == atlas.width && $0.height == atlas.height && $0.pixels.count == atlas.pixels.count ? $0 : nil })
-            for (i, code) in [(0, "L"), (1, "R")] {
+            for (i, code) in codes.enumerated() {
                 guard let side = Side.bind(figure, code) else { continue }
                 arms.sides.append((i, side, side.front.map { arms.ids[$0] }))
                 arms.pictures.formUnion(side.pictures)
@@ -186,19 +192,45 @@ extension Arm3D {
             var out: [Draw] = []
             for k in sides.indices {
                 let front = sides[k].front
-                if let drawn = sides[k].side.leavingFrame(placed) { out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: true)) }
+                if let drawn = sides[k].side.leavingFrame(placed) { out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: true, side: sides[k].index, twist: drawn.0.elbowTwist.value)) }
                 if let drawn = sides[k].side.frame(placed) {
-                    let ids = self.ids
-                    let cloths = sides[k].side.cloths.filter(\.awake).map { c in
-                        var d = c.drawn()
-                        d.host = ids[d.host]
-                        d.over = d.over.map { ids[$0] }
-                        return d
-                    }
-                    out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false, cloths: cloths))
+                    let cloths = sides[k].side.cloths.filter(\.awake).map { named($0.drawn()) }
+                    out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false, cloths: cloths, side: sides[k].index, twist: drawn.0.elbowTwist.value))
                 }
             }
             return out
+        }
+
+        /// A cloth's layers by id, as the renderer has them.
+        private func named(_ cloth: ClothDraw) -> ClothDraw {
+            var d = cloth
+            d.host = ids[d.host]
+            d.over = d.over.map { ids[$0] }
+            return d
+        }
+
+        /// Each modelled side (`L`, then `R`) and its gestures (`modelledArms`).
+        var named: [(side: String, gestures: [String])] { sides.map { (Self.codes[$0.index], $0.side.gestureNames()) } }
+
+        /// Her modelled sides as `draws` have them this frame, for a pose (`captureArms`).
+        func taken(_ draws: [Draw]) -> PoseValue {
+            .list(sides.map { s in s.side.taken(Self.codes[s.index], draws.filter { $0.side == s.index }) })
+        }
+
+        /// Her modelled arms as a pose says (`own`), and which of her layers wear their pictures without the cloth it has
+        /// off them; none if it is not of these arms.
+        func drawn(pose own: PoseValue) -> (draws: [Draw], worn: [Own])? {
+            guard let own = own.list, own.count == sides.count else { return nil }
+            var draws: [Draw] = [], worn: [Own] = []
+            for (s, own) in zip(sides, own) {
+                guard let drawn = s.side.drawn(pose: own, Self.codes[s.index], rest: rest, indices: indices) else { return nil }
+                worn += drawn.cloths.map { at, _ in Own(layer: ids[s.side.cloths[at].host], picture: s.side.cloths[at].without) }
+                if let arm = drawn.leaving { draws.append(Draw(bound: arm.bound, frame: arm.frame, front: s.front, leaving: true, side: s.index, twist: arm.twist)) }
+                if let arm = drawn.now {
+                    draws.append(Draw(bound: arm.bound, frame: arm.frame, front: s.front, leaving: false, cloths: drawn.cloths.map { named($0.cloth) }, side: s.index, twist: arm.twist))
+                }
+            }
+            return (draws, worn)
         }
 
         /// Her layers wearing their pictures without the cloth cut from them, while it is lifted (by id).

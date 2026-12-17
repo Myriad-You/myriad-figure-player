@@ -6,7 +6,8 @@
 // requests.json is an array of { driver, seconds, width, height, pose?, to?, share?, takes?, png? }: the driver by the
 // TypeScript driver's names, held still otherwise; `pose` a file holding a pose's JSON to draw in place of the frame
 // stepped to (with `to`, another's, blended `share` of the way to it); `takes` the file the frame's own pose is written
-// to, `png` the picture's. The Rust player does the same with `POSE_OUT` and `POSE_IN` (rust/examples/render.rs).
+// to, `png` the picture's. The Rust player does the same with `POSE_OUT` and `POSE_IN` (rust/examples/render.rs), the
+// Swift one with the same names (RenderForComparison.swift).
 
 import type { PoseAnswer, PoseRequest } from './poses.page'
 import { Buffer } from 'node:buffer'

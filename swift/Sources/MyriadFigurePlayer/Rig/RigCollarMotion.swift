@@ -86,6 +86,8 @@ public enum RigCollarMotion {
             }
             self.indices = indices
         }
+        /// Its vertices where a pose has them.
+        mutating func place(_ points: [SIMD2<Float>]) { deformed = points }
         /// carryCollarClipOnFigure (collarRuntime.ts, 8274f43ec): a standing figure's bones carry the neck the clip draws
         /// through, so each point goes where they carry the neck from its rest.
         public mutating func carry(_ move: (SIMD2<Double>, SIMD2<Double>) -> SIMD2<Double>) {

@@ -49,6 +49,9 @@ const CASES: Case[] = [
     changes: [
       [['anchors', 'groundY'], 400],
       added('topwear', { name: 'handwear-R', role: 'handwear', group: 'body', side: 'R', x: 236, y: 272, w: 44, h: 84 }),
+      // (Her lean frees the leg drawn below, which comes over the other.)
+      added('front-hair', { name: 'legwear-L', role: 'legwear', group: 'body', side: 'L', x: 140, y: 300, w: 60, h: 60 }),
+      added('topwear', { name: 'legwear-R', role: 'legwear', group: 'body', side: 'R', x: 110, y: 300, w: 60, h: 60 }),
       added('nose', { name: 'lone-neck', role: 'neckwear', group: 'body', x: 270, y: 230 }),
       added('nose', { name: 'earring', role: 'earwear', group: 'head', side: 'L', x: 222, y: 150 }),
       added('nose', { name: 'Hairpin 2', role: 'unknown', group: 'head', x: 110, y: 60, odd: { b: [1.5, null, 'x'], a: -0.25 } }),
@@ -68,6 +71,13 @@ const CASES: Case[] = [
       added('nose', { name: 'bead', role: 'headwear', group: 'head', x: 243, y: 298 }),
     ],
     stretches: [{ driver: { headYaw: 0.5, headPitch: 0.4, headRoll: 0.6, bodyLean: 0.7 }, frames: 20 }],
+  },
+  {
+    // (Her top's blue for water, over her eyes, which give way to it with her mouth.)
+    name: 'crying',
+    figure: TEST,
+    changes: ['L', 'R'].map(side => added('topwear', { name: `eye-cry-${side}`, role: 'eye-cry', group: 'head', side, fade: 'eyeCry', x: side === 'L' ? 94 : 158, y: 120, w: 48, h: 70 })),
+    stretches: [{ driver: { headYaw: 0.4, headRoll: -0.3, eyeCry: 0.8 }, frames: 45 }],
   },
   {
     name: 'through a front collar',
@@ -94,6 +104,7 @@ const CASES: Case[] = [
     figure: BAKE,
     changes: models('restFore', 40),
     stretches: [{ driver: { handWaveL: 1 }, frames: 40 }, { driver: { handWaveL: 0, handChestL: 1 }, frames: 7 }],
+    refusals: true,
   },
   {
     name: 'a cloth of her top off the arm under it',

@@ -82,6 +82,8 @@ public struct RigGestureArms: Sendable {
 
     /// The gestures each side ([L, R]) raises flat.
     public var raisable: [[String]] { sides.map { $0.variants.map(\.gesture) } }
+    /// Whether the layer `id` is an arm raised flat, so its vertices are its own.
+    func raises(_ id: Int) -> Bool { sides.contains { $0.variants.contains { $0.id == id } } }
     /// What each side ([L, R]) shows or is raising now; none while down or going down.
     public var raised: [String?] {
         sides.map { s in s.phase == .rising || s.phase == .held ? s.shown.map { s.variants[$0].gesture } : nil }

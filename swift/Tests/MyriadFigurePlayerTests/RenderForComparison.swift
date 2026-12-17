@@ -18,6 +18,9 @@ import UniformTypeIdentifiers
 /// is asked of her on the way, the frames drawn before the last one and her chances, as `scripts/parity.ts` writes it
 /// (`scriptOf`; `ComparisonScript`). Several frames go one to a line
 /// (`scripts/parity.ts` asks for all of a run's at once); one that cannot be drawn is recorded and the rest are drawn.
+/// With `POSE_OUT` naming a file, the last frame's own pose is written to it (`RigFigurePlayer.getPose`); with `POSE_IN`
+/// naming a pose's JSON, any of the three players', that pose is drawn after the last frame (with `POSE_TO` another's,
+/// blended `POSE_SHARE` of the way to it), as `scripts/poses.ts` has the TypeScript player draw one.
 @Test @MainActor func rendersAPackageForComparison() throws {
     guard let specs = ProcessInfo.processInfo.environment["MYRIAD_RENDER"] else { return }
     for spec in specs.split(separator: "\n") where !spec.isEmpty {
@@ -109,9 +112,14 @@ struct ComparisonScript {
     var texture = try target(width, height)
     let frames = max(1, Int((seconds * 60).rounded()))
     var then = script.then[...]
-    // Every frame is drawn, as a host draws her and the web's player each tick: her renderer keeps some of her from one
-    // frame to the next (how a modelled arm's elbow turned).
-    try stepForComparison(bindings: package.bindings, outfit: package.outfit, fields: fields, frames: frames, chances: script.random, before: { i, player in
+    // Every frame is drawn, as a host draws her and the web's player each tick: drawing her leaves some of her for
+    // the next frame (how a modelled arm's elbow turned).
+    func draw(_ frame: RigSceneMotion.Frame) throws {
+        let commands = try renderer.makeCommandBuffer()
+        try renderer.encode(frame, to: texture, commandBuffer: commands)
+        commands.commit(); commands.waitUntilCompleted()
+    }
+    let player = try stepForComparison(bindings: package.bindings, outfit: package.outfit, fields: fields, frames: frames, chances: script.random, before: { i, player in
         while let next = then.first, next.frames < i {
             then.removeFirst()
             let asked = next.asked
@@ -138,20 +146,25 @@ struct ComparisonScript {
         }
     }) { i, _, frame in
         renderer.lighting.advance(1.0 / 60)
-        let commands = try renderer.makeCommandBuffer()
-        try renderer.encode(frame, to: texture, commandBuffer: commands)
-        commands.commit(); commands.waitUntilCompleted()
+        try draw(frame)
         if let file = script.shots[i] { try writeStraightPNG(texture, to: URL(fileURLWithPath: file)) }
+    }
+    let named = ProcessInfo.processInfo.environment
+    if let path = named["POSE_OUT"] { try #require(player.getPose()).json().write(toFile: path, atomically: true, encoding: .utf8) }
+    if let path = named["POSE_IN"] {
+        var pose = try FigurePose(json: String(contentsOfFile: path, encoding: .utf8))
+        if let to = named["POSE_TO"] { pose = .blend(pose, try FigurePose(json: String(contentsOfFile: to, encoding: .utf8)), try #require(Double(named["POSE_SHARE"] ?? "0.5"))) }
+        try draw(#require(player.poseFrame(pose), "a pose of this package"))
     }
     try writeStraightPNG(texture, to: URL(fileURLWithPath: parts[5]))
 }
 
 /// Steps her as the comparison renders do, `frames` sixtieths of a second from rest, handing each frame drawn to `each`
-/// (its number, 1 for the first, her scene and the frame), and her player to `before` ahead of each. Her chances are
-/// `chances`, in turn and over again.
-@MainActor func stepForComparison(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?, fields: Any, frames: Int, chances: [Double] = [0.5],
+/// (its number, 1 for the first, her scene and the frame), and her player to `before` ahead of each, and gives her
+/// player then. Her chances are `chances`, in turn and over again.
+@discardableResult @MainActor func stepForComparison(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?, fields: Any, frames: Int, chances: [Double] = [0.5],
                                   before: (Int, inout RigFigurePlayer<ShownDriving>) throws -> Void = { _, _ in },
-                                  each: (Int, RigSceneMotion, RigSceneMotion.Frame) throws -> Void) throws {
+                                  each: (Int, RigSceneMotion, RigSceneMotion.Frame) throws -> Void) throws -> RigFigurePlayer<ShownDriving> {
     // Her driver is set once, as the web's parity page sets its player (scripts/parity.page.ts: `STILL` with the case's
     // fields over it): not idle, not breathing at all, not blinking, not swaying, not talking; then her player's own
     // driving follows it (`RigFigurePlayer`, its basic driving), a tick each sixtieth of a second, as
@@ -178,6 +191,7 @@ struct ComparisonScript {
         let frame = try player.tick(1.0 / 60)
         try each(i, player.scene, frame)
     }
+    return player
 }
 
 /// Every layer's vertices where she draws them, for setting beside the TypeScript player's (scripts/vertices.ts):

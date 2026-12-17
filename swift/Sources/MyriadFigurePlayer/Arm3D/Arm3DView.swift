@@ -167,8 +167,6 @@ extension Arm3D {
         private(set) var uploads = 0
         private let blank: MTLTexture
         private var target: Target?
-        /// How far round each bound's elbow turned last frame, by its pictures' sleeve.
-        private var twist: [UInt64: Double] = [:]
         /// How far she is lifted for glasses that add light to the room, as her layers are.
         var glow: Float = 0
 
@@ -393,9 +391,9 @@ extension Arm3D {
             }
             func onFrame(_ u: inout U) { u.at(Self.rows, 0, Self.frameRows) }
             // The sleeve as posed, its elbow turned the way it was last frame (afresh once it hangs).
-            let near: Double? = frame.hanging >= 1 ? nil : twist[bound.sleeve.id]
+            let near: Double? = frame.hanging >= 1 ? nil : draw.twist
             let sleeve = sleeveMesh(d, pose, rest: frame.hanging, px: px, near: near)
-            if let turned = sleeve.twist { twist[bound.sleeve.id] = turned }
+            bound.elbowTwist.value = sleeve.twist
             // How far between gestures, eased out over the last of the way. (A bust's palm only: a standing figure's is
             // laid on its lead gesture's hand.)
             let between = smoothstep(0, 0.3, frame.switching)
