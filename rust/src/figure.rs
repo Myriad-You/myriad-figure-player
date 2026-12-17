@@ -630,6 +630,81 @@ impl LegOrder {
 
 /// `BODY_KEY_YAW`: the turn her body keys were drawn at.
 const KEY_YAW: f64 = 20.0 * std::f64::consts::PI / 180.0;
+/// `BODY_TURN_SHARE`: a bust's keys show this share of her torso's turn.
+pub(crate) const BUST_TURN_SHARE: f64 = 0.5;
+
+/// `bodyTurnKeyFamily`: which body key a layer turns with; none for the head and what is not of her body's own.
+fn body_family(layer: &Layer) -> Option<String> {
+    if layer.group.as_deref() != Some("body") {
+        return None;
+    }
+    let side = layer.side.as_deref().filter(|s| !s.is_empty());
+    match (layer.role.as_str(), side) {
+        ("handwear", Some(side)) => Some(format!("arm:{side}")),
+        ("handwear" | "collar-front" | "collar-back", _) => Some("topwear".into()),
+        (role @ ("legwear" | "footwear"), Some(side)) => Some(format!("{role}:{side}")),
+        (role @ ("neck" | "topwear" | "bottomwear" | "legwear" | "footwear"), _) => Some(role.into()),
+        _ => None,
+    }
+}
+
+/// The key `bindBodyTurnKeyform` takes for a layer: its piece's own where one was measured (format §5.14.5), its side's,
+/// else both's. Every key is read on a bust; standing, only her legs' and shoes' (`playbackBodyKeys`).
+fn family_key<'a>(keys: &'a HashMap<String, TurnKey>, layer: &Layer, standing: bool) -> Option<&'a TurnKey> {
+    let family = body_family(layer)?;
+    let key = |name: &str| if standing && !of_her_legs(name) { None } else { keys.get(name) };
+    layer.own_key.as_deref().and_then(key).or_else(|| key(&family)).or_else(|| key(family.split(':').next()?))
+}
+
+/// Whether a layer turns by a body key (`Boolean(bodyTurnKeyform)`).
+pub(crate) fn turns_by_key(playback: &Playback, layer: &Layer) -> bool {
+    let Some(keys) = &playback.body_turn_keyforms else { return false };
+    let standing = playback.anchors.ground_y.is_some();
+    let thigh = || layer.side.as_deref().is_some_and(|s| layer.role == "legwear" && keys.contains_key(&format!("thigh:{s}")));
+    family_key(keys, layer, standing).is_some() || (standing && layer.group.as_deref() == Some("body") && thigh())
+}
+
+/// `bindBodyTurnKeyform` on a bust: a layer's key at `points`, a sleeve's sewn to her torso's (`sewnToTorso`).
+pub(crate) fn bust_key(playback: &Playback, layer: &Layer, points: &[[f32; 2]]) -> Option<Bound> {
+    let keys = playback.body_turn_keyforms.as_ref().filter(|_| playback.anchors.ground_y.is_none())?;
+    let mut bound = keyform::bind(family_key(keys, layer, false)?, points);
+    if let Some(family) = body_family(layer)
+        && let Some(side) = family.strip_prefix("arm:")
+        && let Some(torso) = keys.get("topwear")
+    {
+        bound.sew(&keyform::bind(torso, points), &sewn(points, side));
+    }
+    Some(bound)
+}
+
+/// `sewnToTorso`'s weights: how much of its own key a sleeve takes at each point, none at the shoulder it is sewn on
+/// (the top `SHOULDER_SEAM` of its height) and on the side it hangs against her torso by (`INNER_SIDE` of its width).
+fn sewn(points: &[[f32; 2]], side: &str) -> Vec<f64> {
+    let (mut x0, mut x1, mut y0, mut y1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for [x, y] in points.iter().map(|p| p.map(f64::from)) {
+        (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+    }
+    let (seam, inner) = (((y1 - y0) * 0.2).max(1.0), ((x1 - x0) * 0.35).max(1.0));
+    points
+        .iter()
+        .map(|p| {
+            let [x, y] = p.map(f64::from);
+            // Her left arm hangs against her torso by its right (sides are the picture's).
+            let from_inner = if side == "L" { x1 - x } else { x - x0 };
+            smooth((y - y0) / seam) * smooth(from_inner / inner)
+        })
+        .collect()
+}
+
+/// How far through its keyed turn her body is, from her torso's `yaw` (`bodyTurnAmount`): `share` of the torso's turn,
+/// which a standing figure's legs show all of.
+pub(crate) fn key_amount(yaw: f64, activation: f64, share: f64) -> f64 {
+    if yaw.abs() <= 1e-7 {
+        return 0.0;
+    }
+    (yaw.sin().atan2(yaw.cos()) / KEY_YAW * share).clamp(-1.0, 1.0) * activation
+}
+
 /// `bindBodyTurnKeyform` for what a standing figure turns by key (`playbackBodyKeys`): her shoes,
 /// each by its piece's own key or its own where one was measured, else with both; the rest of her turns on the
 /// torso's cylinder. Her legs are left to `from_sole`.
@@ -647,10 +722,14 @@ fn body_key(keys: &HashMap<String, TurnKey>, layer: &Layer, rest: &[[f32; 2]]) -
 /// figure keeps it (`playbackBodyKeys`: `/^(thigh|shin|legwear|footwear)\b/`, her legs' and shoes').
 fn own_key<'a>(keys: &'a HashMap<String, TurnKey>, layer: &Layer) -> Option<&'a TurnKey> {
     let name = layer.own_key.as_deref()?;
-    let kept = ["thigh", "shin", "legwear", "footwear"]
+    if of_her_legs(name) { keys.get(name) } else { None }
+}
+
+/// `/^(thigh|shin|legwear|footwear)\b/`.
+fn of_her_legs(name: &str) -> bool {
+    ["thigh", "shin", "legwear", "footwear"]
         .iter()
-        .any(|prefix| name.strip_prefix(prefix).is_some_and(|rest| !rest.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')));
-    if kept { keys.get(name) } else { None }
+        .any(|prefix| name.strip_prefix(prefix).is_some_and(|rest| !rest.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')))
 }
 
 /// `fromSole`: a standing leg with a key (its thigh's, else its own) turns as one from its sole:
@@ -846,6 +925,8 @@ pub struct Body {
     skirt_tuning: (f64, f64),
     /// Each layer's bones, skirt and body key.
     skins: Vec<Skin>,
+    /// The middle of each layer carried whole (`carried_whole`), where its bones and her lean take it.
+    middles: Vec<Option<[f64; 2]>>,
     skirts: Vec<Option<Skirt>>,
     keys: Vec<Option<Bound>>,
     /// Each standing leg's share of the torso's cylinder, point by point (`fromSole`).
@@ -924,6 +1005,9 @@ struct Turns<'a> {
     key: Option<&'a Bound>,
     sole: Option<&'a [f64]>,
     column: Option<&'a Column>,
+    /// The middle of a layer carried whole, as which its bones and her lean take it; a point of such a layer an
+    /// accessory hangs at is carried at itself.
+    middle: Option<[f64; 2]>,
 }
 
 /// How her torso turns her this frame, for what of her lies on its cylinder or is a column of its
@@ -996,6 +1080,14 @@ impl Body {
                 })
                 .collect(),
             skins: playback.layers.iter().map(|l| rest.bind(l)).collect(),
+            middles: playback
+                .layers
+                .iter()
+                .map(|l| {
+                    let [x, y, w, h] = l.rect();
+                    crate::piece_swing::carried_whole(playback, l).then_some([x + w / 2.0, y + h / 2.0])
+                })
+                .collect(),
             // A skirt cut in pieces (its lining behind her legs) swings as the one skirt
             // (`skirtSpan`): from the top of the highest piece of it to the hem of the lowest.
             skirts: playback
@@ -1278,15 +1370,6 @@ impl Body {
         self.legs.as_ref()?.order(count)
     }
 
-    /// How far through its keyed turn her body is, from her torso's `yaw` (`bodyTurnAmount`): a
-    /// standing figure's legs show all of the torso's turn.
-    fn key_amount(yaw: f64, activation: f64) -> f64 {
-        if yaw.abs() <= 1e-7 {
-            return 0.0;
-        }
-        (yaw.sin().atan2(yaw.cos()) / KEY_YAW).clamp(-1.0, 1.0) * activation
-    }
-
     /// Carries every vertex in `out` on her bones (`carryOnFigure`): her arms swing from their
     /// shoulders, her legs and shoes each turn as a column of its own (or, one not read, from its
     /// sole and by its key), her skirt trails her hips, cloth trails its bone, the bones carry each
@@ -1302,7 +1385,7 @@ impl Body {
         let carrying = self.carrying(pose, turning, roots);
         for (layer, range) in ranges.iter().enumerate() {
             let Some(range) = range.clone() else { continue };
-            let turns = Turns { key: self.keys[layer].as_ref(), sole: self.soles[layer].as_deref(), column: self.columns[layer].as_ref() };
+            let turns = Turns { key: self.keys[layer].as_ref(), sole: self.soles[layer].as_deref(), column: self.columns[layer].as_ref(), middle: self.middles[layer] };
             for (v, (p, r)) in out[range.clone()].iter_mut().zip(&rest[range]).enumerate() {
                 *p = self.carry_vertex(&carrying, layer, v, *p, *r, &turns);
             }
@@ -1316,7 +1399,7 @@ impl Body {
     /// (its sleeve's swing) are read at, as the reference player reads them.
     pub(crate) fn carry_point(&self, layer: usize, vertex: usize, p: [f32; 2], r: [f32; 2], bones: &Rebound, turning: &Turning) -> [f32; 2] {
         let carrying = self.carrying(&self.pose, turning, false);
-        let turns = Turns { key: bones.key.as_ref(), sole: bones.sole.as_deref(), column: bones.column.as_ref() };
+        let turns = Turns { key: bones.key.as_ref(), sole: bones.sole.as_deref(), column: bones.column.as_ref(), middle: None };
         self.carry_vertex(&carrying, layer, vertex, p, r, &turns)
     }
 
@@ -1345,7 +1428,7 @@ impl Body {
         Carrying {
             pose,
             turning,
-            amount: Body::key_amount(turning.yaw, turning.torso.map_or(0.0, |(_, blend)| *blend)),
+            amount: key_amount(turning.yaw, turning.torso.map_or(0.0, |(_, blend)| *blend), 1.0),
             rotation: Rotation::of(turning.yaw),
             figure_turn: turn.as_ref().filter(|t| t.active()),
             pitch: pitch.as_ref().filter(|p| p.active()),
@@ -1392,19 +1475,35 @@ impl Body {
                 }
             }
         }
-        let q = self.on_bones(pose, layer, q, r, lags, pitch, roots);
+        let q = self.on_bones(pose, layer, q, r, turns.middle, lags, pitch, roots);
         [q[0] as f32, q[1] as f32]
     }
 
+    /// How far each part of `layer` that sways trails.
+    pub(crate) fn trails(&self, layer: usize) -> Vec<[f64; 2]> {
+        self.sways[layer].iter().map(|sway| self.lags.get(sway.spring).copied().flatten().map_or([0.0; 2], |lag| lag.lag.map(|v| v * sway.gain))).collect()
+    }
+
+    /// A point of `layer` at `p`, resting at `r`, trailing with its parts as `trails` says.
+    pub(crate) fn trail(&self, layer: usize, trails: &[[f64; 2]], p: [f32; 2], r: [f32; 2]) -> [f32; 2] {
+        let mut q = p.map(f64::from);
+        for (sway, trail) in self.sways[layer].iter().zip(trails) {
+            let share = sway.share(r[0] as f64, r[1] as f64).max(0.0);
+            q = [q[0] + trail[0] * share, q[1] + trail[1] * share];
+        }
+        q.map(|v| v as f32)
+    }
+
     /// A point of `layer` at `q`, resting at `r`, as her bones carry it (`carryOnFigure`): her skirt's trail, her
-    /// parts' sways (`lags`), her skin at `pose`, and her lean (`pitch`, her hair's `roots` thrown by how far her
-    /// head travels).
+    /// parts' sways (`lags`), her skin at `pose`, and her lean (`pitch`, her hair's `roots` thrown by how far her head
+    /// travels). A layer carried whole rides her bones and her lean as its `middle` does, and no part of it trails
+    /// here (`writeRigidLayerTransform`; `kept`).
     #[allow(clippy::too_many_arguments)]
-    fn on_bones(&self, pose: &Pose, layer: usize, mut q: [f64; 2], r: [f64; 2], lags: &[Option<Lag>], pitch: Option<&Pitch>, roots: bool) -> [f64; 2] {
+    fn on_bones(&self, pose: &Pose, layer: usize, mut q: [f64; 2], r: [f64; 2], middle: Option<[f64; 2]>, lags: &[Option<Lag>], pitch: Option<&Pitch>, roots: bool) -> [f64; 2] {
         if let Some(skirt) = &self.skirts[layer] {
             q = skirt.trail(q, r, self.stance.skirt_swing, self.stance.skirt_lift);
         }
-        for sway in &self.sways[layer] {
+        for sway in self.sways[layer].iter().filter(|_| middle.is_none()) {
             let share = sway.share(r[0], r[1]);
             if let Some(lag) = lags.get(sway.spring).copied().flatten()
                 && share > 0.0
@@ -1412,10 +1511,11 @@ impl Body {
                 q = [q[0] + lag.lag[0] * share * sway.gain, q[1] + lag.lag[1] * share * sway.gain];
             }
         }
-        let mut q = self.rest.skin(q, r[1], self.skins[layer], pose);
+        let at = middle.unwrap_or(r);
+        let mut q = self.rest.skin(q, at[1], self.skins[layer], pose);
         // Then she leans toward you or away with them.
         if let Some(pitch) = pitch {
-            q = pitch.carry_point(q, self.kinds[layer], r);
+            q = pitch.carry_point(q, self.kinds[layer], at);
             if roots && self.kinds[layer] == pitch::Kind::Head {
                 q = pitch.head_travel(q);
             }
@@ -1428,7 +1528,7 @@ impl Body {
     pub fn carry_clip(&self, clip: &crate::mesh::Clip, rest: &[[f32; 2]], out: &mut [[f32; 2]]) {
         let pitch = self.pitch.as_ref().filter(|p| p.active());
         for (p, r) in out[clip.vertices.clone()].iter_mut().zip(&rest[clip.vertices.clone()]) {
-            let q = self.on_bones(&self.pose, clip.layer, [p[0] as f64, p[1] as f64], [r[0] as f64, r[1] as f64], &self.lags, pitch, false);
+            let q = self.on_bones(&self.pose, clip.layer, [p[0] as f64, p[1] as f64], [r[0] as f64, r[1] as f64], None, &self.lags, pitch, false);
             *p = [q[0] as f32, q[1] as f32];
         }
     }

@@ -123,12 +123,13 @@ pub fn hit_at(
     let white = crate::package::Layer::white;
     let iris = crate::package::Layer::iris;
     let stacked: Vec<usize> = order.map_or_else(|| (0..playback.layers.len()).collect(), <[usize]>::to_vec);
-    // An eye's white is there where it shows enough, a hidden one kept for this.
+    // An eye's white is there where it shows enough, her own kept for this though hidden (`retainWhenHidden`); a comic
+    // eye's only while it shows.
     let eye_seen = |side: Option<crate::package::Side>| {
         side.is_some()
             && stacked.iter().any(|&i| {
                 let l = &playback.layers[i];
-                white(l) && l.side() == side && hit(i).is_some_and(|uv| alpha(uv) >= 0.25)
+                white(l) && l.side() == side && (shown(i) || l.name.starts_with("eyewhite")) && hit(i).is_some_and(|uv| alpha(uv) >= 0.25)
             })
     };
     for index in stacked.iter().copied().rev() {

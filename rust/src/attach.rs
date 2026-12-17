@@ -521,6 +521,8 @@ pub(crate) struct Lone {
     /// Its host's share of her chest at the anchor and across, where it is her top and her rig skins her top to her
     /// chest (`binding.chestWeights` sampled there); else none, all of it.
     pub(crate) chest: Option<[f32; 2]>,
+    /// On a bust, its host's body key bound at the two points (`bindAttachmentRide`'s `bindBodyTurnKeyform`).
+    pub(crate) key: Option<Bound>,
     /// Standing, what her bones turn its host by at the two points, bound there (`bindAttachmentRide`: its host's
     /// body key and limb column at the anchor and a pixel across).
     pub(crate) bones: Option<crate::figure::Rebound>,
@@ -533,7 +535,8 @@ impl Lone {
         let [x, y] = anchor;
         let width = playback.pixel_canvas.width as f64;
         let chest = playback.chest_weights.as_ref().filter(|_| playback.layers[host].role == "topwear").map(|w| [w.sample(x / width, y / width) as f32, w.sample((x + 1.0) / width, y / width) as f32]);
-        Lone { host, anchor, chest, bones: None, placed: [[x, y], [x + 1.0, y]] }
+        let key = crate::figure::bust_key(playback, &playback.layers[host], &[[x as f32, y as f32], [(x + 1.0) as f32, y as f32]]);
+        Lone { host, anchor, chest, key, bones: None, placed: [[x, y], [x + 1.0, y]] }
     }
 
     /// The anchor and the point across, at rest, as the reference player binds them (`Float32Array`).

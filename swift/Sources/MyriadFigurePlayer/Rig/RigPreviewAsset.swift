@@ -47,7 +47,7 @@ public struct RigPreviewDocument: Sendable {
         shellProfile = content.shellProfile; chestProfile = content.chestProfile; mouthProfile = content.mouthProfile
         guard [pixelCanvas.width, pixelCanvas.height].allSatisfy({ $0.isFinite && $0 > 0 && $0 <= 32768 }),
               !layers.isEmpty, layers.count <= 512 else { throw FigureError.invalid(String(localized: "rigAsset.error.canvasLayerCount", defaultValue: "画布或图层数量无效")) }
-        try anchors?.validate(canvasWidth: Double(pixelCanvas.width), canvasHeight: Double(pixelCanvas.height))
+        try anchors?.validate()
         try shellProfile?.validate(canvasWidth: Double(pixelCanvas.width), canvasHeight: Double(pixelCanvas.height))
         try chestProfile?.validate(canvasWidth: Double(pixelCanvas.width), canvasHeight: Double(pixelCanvas.height))
         try mouthProfile?.validate(canvasWidth: Double(pixelCanvas.width), canvasHeight: Double(pixelCanvas.height))

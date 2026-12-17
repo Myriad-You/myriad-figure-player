@@ -124,6 +124,11 @@ fn one() -> f32 {
     1.0
 }
 
+/// A layer's `z` where none is given, until `Playback::read` has numbered it: no number JSON has.
+fn unplaced() -> f32 {
+    f32::NAN
+}
+
 impl Anchors {
     /// A joint the import found, by its name (`hipL`, `kneeR`, …), in canvas pixels.
     pub fn joint(&self, name: &str) -> Option<[f32; 2]> {
@@ -171,8 +176,9 @@ pub struct Layer {
     /// the layer it came from, and the share of its width it starts and ends at.
     #[serde(skip)]
     pub(crate) halved: Option<(String, f64, f64)>,
-    /// Drawing order; the hair's sway takes its phase from it.
-    #[serde(default)]
+    /// Drawing order; the hair's sway takes its phase from it. One the package gives none is its place among its layers
+    /// (`source.z ?? index`).
+    #[serde(default = "unplaced")]
     pub z: f32,
     /// Where in the atlas, normalized.
     pub atlas: Region,
@@ -443,8 +449,9 @@ pub struct Playback {
     /// (`PartProfile`); one that does not read is left out rather than failing her.
     #[serde(default, deserialize_with = "lenient")]
     pub part_profile: Option<PartProfile>,
-    /// Her chest under her top (`RigChestProfile`); one that does not read is left out.
-    #[serde(default, deserialize_with = "lenient_chest")]
+    /// Her chest under her top (`RigChestProfile`). Every package has one; one that has none is read without, but one
+    /// that does not read is no package (types.ts, `isAnime25DChestProfile`).
+    #[serde(default)]
     pub chest_profile: Option<ChestProfile>,
     /// Version 9: the table of her pieces (§5.14.3), as far as the player reads it; one that does not
     /// read is none. Not read in versions 7 and 8.
@@ -546,16 +553,11 @@ fn lenient_pieces<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<O
     Ok(serde_json::from_value(value).ok())
 }
 
-fn lenient_chest<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<ChestProfile>, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(serde_json::from_value(value).ok())
-}
-
 /// Her chest as the import measured it (`RigChestProfile`), canvas pixels.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChestProfile {
-    #[serde(default = "chest_version")]
+    #[serde(default = "chest_version", deserialize_with = "whole_version")]
     pub version: u32,
     #[serde(default = "yes")]
     pub enabled: bool,
@@ -670,6 +672,7 @@ impl Part {
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct MouthProfile {
+    #[serde(deserialize_with = "whole_version")]
     pub version: u32,
     pub bridges: Vec<MouthBridge>,
     /// Each drawn mouth's outline as its alpha measured it, by its material.
@@ -818,6 +821,7 @@ pub struct HairShell {
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellProfile {
+    #[serde(deserialize_with = "whole_version")]
     pub version: u32,
     pub source: String,
     pub enabled: bool,
@@ -893,7 +897,7 @@ impl Credit {
     }
 }
 
-/// A package version: a JSON number that is a whole, non-negative number (format §3.1).
+/// A version, of a package or a block in it: a JSON number that is a whole, non-negative number (format §3.1).
 fn whole_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     let v = f64::deserialize(d)?;
     if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= u32::MAX as f64 {
@@ -1184,7 +1188,10 @@ impl Playback {
             h: f64,
         }
         // What each layer is, as the Mac reads it (`RigPlaybackDocument`'s `resolve`).
-        for layer in &mut playback.layers {
+        for (index, layer) in playback.layers.iter_mut().enumerate() {
+            if layer.z.is_nan() {
+                layer.z = index as f32;
+            }
             (layer.role, layer.group) = crate::semantics::resolved(&layer.name, &layer.role, layer.group.as_deref());
         }
         // Pieces are version 9's (§5.14): 7 and 8 carry such fields under other names, unread.
@@ -1263,6 +1270,9 @@ impl Playback {
         }
         if !self.shell_profile.check(width as f64, height as f64) {
             return Err(RigError("rig head shell invalid"));
+        }
+        if self.chest_profile.as_ref().is_some_and(|c| !c.valid(width as f64, height as f64)) {
+            return Err(RigError("rig chest invalid"));
         }
         let keys = self.turn_keyforms.iter().flat_map(|k| k.values());
         let lattices = keys.flat_map(|k| [Some(&k.plus), Some(&k.minus), k.up.as_ref(), k.down.as_ref()].into_iter().flatten());
