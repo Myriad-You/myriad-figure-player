@@ -21,8 +21,14 @@ fn standing_oracle() -> serde_json::Value {
     serde_json::from_str(include_str!("../fixtures/swap-oracle-standing.json")).unwrap()
 }
 
+/// The same replaced by a bust with a sleeve from one whose arm moved otherwise: with no sleeve there at all, and
+/// standing, her arm only hanging. Only the sleeve is in them.
+fn arm_oracles() -> [serde_json::Value; 2] {
+    [include_str!("../fixtures/swap-oracle-from-bare.json"), include_str!("../fixtures/swap-oracle-from-standing.json")].map(|text| serde_json::from_str(text).unwrap())
+}
+
 /// The two packages the oracle played, as manifests: the test figure given its `sleeve`, then that given its
-/// `neckDepth`, `turnKeyforms` and the layer `added`.
+/// `neckDepth`, `turnKeyforms` and the layer `added`; the first alone without it or standing, as `first` has it.
 fn packages(oracle: &serde_json::Value) -> [Vec<u8>; 2] {
     let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
     let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
@@ -30,7 +36,15 @@ fn packages(oracle: &serde_json::Value) -> [Vec<u8>; 2] {
     if let Some(ground) = oracle.get("groundY") {
         manifest["anime25dPlayback"]["anchors"]["groundY"] = ground.clone();
     }
-    let first = serde_json::to_vec(&manifest).unwrap();
+    let mut first = manifest.clone();
+    if let Some(alone) = oracle.get("first") {
+        let playback = &mut first["anime25dPlayback"];
+        match alone.get("groundY") {
+            Some(ground) => playback["anchors"]["groundY"] = ground.clone(),
+            None => drop(playback["layers"].as_array_mut().unwrap().pop()),
+        }
+    }
+    let first = serde_json::to_vec(&first).unwrap();
     let p = &mut manifest["anime25dPlayback"];
     p["shellProfile"]["torso"]["neckDepth"] = oracle["neckDepth"].clone();
     p["turnKeyforms"] = oracle["turnKeyforms"].clone();
@@ -60,6 +74,15 @@ fn a_package_replaced_mid_motion_goes_on_as_the_typescript_player_goes_on() {
 #[test]
 fn a_standing_package_replaced_mid_motion_swings_her_arms_on_as_the_typescript_player_does() {
     replaced_mid_motion(&standing_oracle());
+}
+
+/// Each side's pendulum and the lead and follow of her lift go on in a package that shows nothing of them, and the next
+/// package's sleeve from there.
+#[test]
+fn a_sleeve_goes_on_from_a_package_that_had_none_or_stood_as_the_typescript_player_does() {
+    for oracle in arm_oracles() {
+        replaced_mid_motion(&oracle);
+    }
 }
 
 fn replaced_mid_motion(oracle: &serde_json::Value) {

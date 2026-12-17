@@ -14,7 +14,7 @@ private func swapOracle(_ name: String = "swap-oracle") throws -> [String: Any] 
 }
 
 /// The two packages the oracle played (their playbacks): the test figure given its `sleeve`, then that given its
-/// `neckDepth`, `turnKeyforms` and the layer `added`.
+/// `neckDepth`, `turnKeyforms` and the layer `added`; the first alone without it or standing, as `first` has it.
 private func swapPackages(_ oracle: [String: Any]) throws -> (first: RigPreviewAsset, next: RigPreviewAsset) {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../src/fixtures/test-figure/manifest.json").standardizedFileURL
     let manifest = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -36,7 +36,17 @@ private func swapPackages(_ oracle: [String: Any]) throws -> (first: RigPreviewA
         anchors["groundY"] = ground
         playback["anchors"] = anchors
     }
-    let first = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: playback), atlasData: try testFigureAtlas())
+    var alone = playback
+    if let how = oracle["first"] as? [String: Any] {
+        if let ground = how["groundY"] {
+            var anchors = try #require(alone["anchors"] as? [String: Any])
+            anchors["groundY"] = ground
+            alone["anchors"] = anchors
+        } else {
+            alone["layers"] = Array(try #require(alone["layers"] as? [[String: Any]]).dropLast())
+        }
+    }
+    let first = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: alone), atlasData: try testFigureAtlas())
     var shell = try #require(playback["shellProfile"] as? [String: Any]), torso = try #require(shell["torso"] as? [String: Any])
     torso["neckDepth"] = oracle["neckDepth"]
     shell["torso"] = torso
@@ -72,6 +82,12 @@ private let placeTolerance = 2e-4
 /// The same with both packages standing (`swap-oracle-standing.json`): her arms hang from her bones.
 @Test @MainActor func aStandingPackageReplacedMidMotionSwingsHerArmsOnAsTheTypeScriptPlayerDoes() throws {
     try replacedMidMotion(try swapOracle("swap-oracle-standing"))
+}
+
+/// Each side's pendulum and the lead and follow of her lift go on in a package that shows nothing of them, and the next
+/// package's sleeve from there: from a bust with no sleeve, and from her standing, her arm only hanging.
+@Test(arguments: ["swap-oracle-from-bare", "swap-oracle-from-standing"]) @MainActor func aSleeveGoesOnFromAPackageThatHadNoneOrStood(_ name: String) throws {
+    try replacedMidMotion(try swapOracle(name))
 }
 
 @MainActor private func replacedMidMotion(_ oracle: [String: Any]) throws {
@@ -124,9 +140,9 @@ private let placeTolerance = 2e-4
         next_ += 1
         let drawn = Dictionary(verticesDrawn(frame, scene: player.scene).map { ($0["name"] as! String, $0) }, uniquingKeysWith: { a, _ in a })
         let theirs = try #require(sample["layers"] as? [[String: Any]])
-        // Every layer shown here is one shown there.
+        // Every layer shown here is one shown there (of those it reports, when it reports only some: `lone`).
         let shownThere = Set(theirs.filter { oracleNumber($0["opacity"]) >= 0.004 }.compactMap { $0["name"] as? String })
-        for (name, ours) in drawn where oracleNumber(ours["opacity"]) >= 0.004 && !name.hasPrefix("eyewhite") {
+        for (name, ours) in drawn where oracle["lone"] == nil && oracleNumber(ours["opacity"]) >= 0.004 && !name.hasPrefix("eyewhite") {
             #expect(shownThere.contains(name), "frame \(index): \(name) shown at \(oracleNumber(ours["opacity"])), hidden there")
         }
         for layer in theirs {

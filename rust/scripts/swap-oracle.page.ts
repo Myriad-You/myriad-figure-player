@@ -25,6 +25,8 @@ interface Request {
   switches: Partial<Anime25DDriver>
   /** How strongly the driving asks for the thinking sticker through each frame. */
   spinner: number[]
+  /** Only these layers are reported, by name. */
+  lone?: string[]
 }
 
 /** The stage's own, read for the sticker it drew (`frameNow`): not part of the player's interface. */
@@ -36,7 +38,7 @@ interface Seen {
   }
 }
 
-export async function run({ first, next, swapAt, frames, sampled, dts, switches, spinner }: Request): Promise<{ samples: unknown[]; stickers: unknown[]; brows: unknown[] }> {
+export async function run({ first, next, swapAt, frames, sampled, dts, switches, spinner, lone }: Request): Promise<{ samples: unknown[]; stickers: unknown[]; brows: unknown[] }> {
   const canvas = document.createElement('canvas')
   // With no blinks, sway or pointer, nothing in it is random; seeded all the same.
   let seed = 1
@@ -67,7 +69,7 @@ export async function run({ first, next, swapAt, frames, sampled, dts, switches,
     out.push({
       frame,
       order: pose ? Array.from(pose.order) : null,
-      layers: seen.layers.map((layer) => {
+      layers: seen.layers.filter(layer => !lone || lone.includes(layer.name)).map((layer) => {
         const drawn: number[] = []
         for (let i = 0; i < layer.placed.length; i += 2) {
           const p = seen.draw({ x: layer.placed[i]!, y: layer.placed[i + 1]! })
