@@ -134,6 +134,30 @@ impl ContinuousMouth {
         if self.last.is_some_and(|l| (wide - l[0]).abs() < 0.004 && (round - l[1]).abs() < 0.004 && (narrow - l[2]).abs() < 0.004) {
             return false;
         }
+        self.show([wide, round, narrow]);
+        self.texture.revision = self.texture.revision.wrapping_add(1);
+        true
+    }
+
+    /// The shape it is painted in (a pose's `mouth`).
+    pub fn shape(&self) -> [f64; 3] {
+        self.last.unwrap_or_default()
+    }
+
+    /// It painted exactly `shape`, this one left as it is: its own picture where it is in that shape already.
+    pub fn shown_as(&self, shape: [f64; 3]) -> MouthTexture {
+        if self.last == Some(shape) {
+            return self.texture.clone();
+        }
+        // (Marked as no frame of her own is, so whichever is drawn after the other is painted.)
+        static SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 63);
+        let mut shown = self.clone();
+        shown.show(shape);
+        shown.texture.revision = SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        shown.texture
+    }
+
+    fn show(&mut self, [wide, round, narrow]: [f64; 3]) {
         let s = &self.setup;
         let (w, h, bw) = (s.width, s.height, s.block[2]);
         let painted = paint([wide, round, narrow], w, h, s.roll, &s.palette, s.lips.as_ref());
@@ -149,9 +173,7 @@ impl ContinuousMouth {
             }
         }
         self.texture.pixels = Arc::new(block);
-        self.texture.revision = self.texture.revision.wrapping_add(1);
         self.last = Some([wide, round, narrow]);
-        true
     }
 }
 

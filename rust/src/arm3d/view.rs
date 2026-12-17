@@ -206,8 +206,6 @@ pub(crate) struct View {
     blank: wgpu::TextureView,
     target: Option<Target>,
     frame_format: wgpu::TextureFormat,
-    /// How far round each bound's elbow turned last frame, by its pictures' sleeve.
-    twist: HashMap<u64, f64>,
     /// How far she is lifted for glasses that add light to the room, as her layers are.
     pub(crate) glow: f32,
 }
@@ -280,7 +278,6 @@ impl View {
             blank,
             target: None,
             frame_format,
-            twist: HashMap::new(),
             glow: 0.0,
         }
     }
@@ -468,11 +465,9 @@ impl View {
             u
         };
         // The sleeve as posed, its elbow turned the way it was last frame (afresh once it hangs).
-        let near = if frame.hanging >= 1.0 { None } else { self.twist.get(&bound.sleeve.id).copied() };
+        let near = if frame.hanging >= 1.0 { None } else { draw.twist };
         let sleeve = sleeve_mesh(&bound.shape, &pose, frame.hanging, px, near);
-        if let Some(t) = sleeve.twist {
-            self.twist.insert(bound.sleeve.id, t);
-        }
+        *bound.elbow_twist.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = sleeve.twist;
         // How far between gestures, eased out over the last of the way. (A bust's palm only: a
         // standing figure's is laid on its lead gesture's hand.)
         let between = smoothstep(0.0, 0.3, frame.switching);

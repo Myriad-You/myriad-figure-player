@@ -773,7 +773,8 @@ fn finger(d: &Shape, m: &mut Mesh, h: &[V3], ci: usize, chain: &[usize; 5], r: f
         Some(prof) => {
             let k = ((x - 0.06) / 0.88 * (prof.len() - 1) as f64).clamp(0.0, (prof.len() - 1) as f64);
             let i = (prof.len() - 2).min(k.floor() as usize);
-            (prof[i] + (prof[i + 1] - prof[i]) * (k - i as f64)).clamp(r * 0.4, r * 1.7)
+            // (Not `clamp`, which panics where a pose's far-off joints leave `r` no number.)
+            (prof[i] + (prof[i + 1] - prof[i]) * (k - i as f64)).max(r * 0.4).min(r * 1.7)
         }
     };
     let tipped = |x: f64| width(x) * (1.0 - 0.4 * ((x - 0.72) / 0.28).clamp(0.0, 1.0).powf(1.5));

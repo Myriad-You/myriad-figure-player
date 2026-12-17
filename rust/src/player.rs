@@ -10,8 +10,9 @@ use crate::gesture_carry::GestureCarry;
 use crate::hit::Region;
 use crate::mesh::Mesh;
 use crate::package::{Rig, RigError};
+use crate::pose::FigurePose;
 use crate::response::Inertia;
-use crate::stage::{Pose, Stage, StageFrame};
+use crate::stage::{Pose, PoseFrame, Stage, StageFrame};
 
 /// The longest substep (frameClock.ts `MAX_ANIMATION_STEP_SECONDS`).
 pub const SUBSTEP: f64 = 0.05;
@@ -272,6 +273,19 @@ impl<D: Driving> FigurePlayer<D> {
     /// Her vertices as the last tick left them, before her body's give: what `Renderer::draw` draws its pose with.
     pub fn positions(&self) -> &[[f32; 2]] {
         self.stage.positions()
+    }
+
+    /// The last frame she was moved to, as plain data (`getPose`): keep it, write it (`FigurePose::to_json`), draw it
+    /// again with `pose_frame`. None before the first tick, and until the next one for a package taken in (`swap`).
+    pub fn get_pose(&self) -> Option<FigurePose> {
+        self.stage.pose(&self.rig.playback, &self.mesh, self.driving.switches())
+    }
+
+    /// The frame that draws a pose of this package, this player's or either of the others', to be given to the renderer
+    /// in place of a tick's (`renderPose`); none for a pose of another package or not whole. Nothing of her is moved:
+    /// the next tick goes on from where she was. (What `region_at` finds is her own last frame's still.)
+    pub fn pose_frame(&self, pose: &FigurePose) -> Option<PoseFrame> {
+        self.stage.pose_frame(&self.rig.playback, &self.mesh, pose)
     }
 
     /// What of her is at `point` on her canvas as she was last drawn; none before she is first drawn.

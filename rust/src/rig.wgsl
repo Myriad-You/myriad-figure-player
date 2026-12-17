@@ -371,7 +371,7 @@ fn bust_fade_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 fn sticker_vs(@builtin(vertex_index) index: u32) -> Out {
     var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
     let corner = corners[index];
-    let p = lifted(bent(frame.sticker.xy)) + corner * frame.sticker.z;
+    let p = frame.sticker.xy + corner * frame.sticker.z;
     let c = frame.canvas.xy;
     var out: Out;
     out.position = vec4<f32>(p.x / c.x * 2.0 - 1.0, (1.0 - p.y / c.y * 2.0) * rows, 0.0, 1.0);

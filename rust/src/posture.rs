@@ -65,22 +65,29 @@ impl Posture {
         let face = a.face.height() as f64;
         let (neck, pivot) = (a.neck_bottom as f64, a.body_pivot.y as f64);
         let span = (pivot - neck).max(1.0);
-        let torso = &playback.shell_profile.torso;
         let amount = (current[Key::bodyLift] as f64 + self.lift.value * (1.0 - lift_share)).clamp(-1.0, 1.0) * (face * 0.05).min(span * 0.035);
+        let (pitch, depth) = self.pitch_in_depth(playback, current, pitch_share);
+        let upper = neck + (face * 0.65).min(span * 0.5);
+        Field { lift: [a.neck_pivot.x, upper as f32, pivot as f32, amount as f32], pitch: pitch_coefficients(neck, pivot, pitch, depth) }
+    }
+
+    /// How far she leans, and the depth of her trunk it leans in (`pitch`, `depth`).
+    pub(crate) fn pitch_in_depth(&self, playback: &Playback, current: &Driver, pitch_share: f64) -> (f64, f64) {
+        let a = &playback.anchors;
+        let span = (a.body_pivot.y as f64 - a.neck_bottom as f64).max(1.0);
+        let torso = &playback.shell_profile.torso;
         // A bust's posture is its shader's 2D correction; a standing figure leans in depth on its
         // bones (`figurePitch`).
         let pitch = if a.ground_y.is_some() { 0.0 } else { (current[Key::bodyPitch] as f64 + self.recruited(pitch_share)).clamp(-1.0, 1.0) * 0.18 };
         // A standing figure's trunk as deep as she turns on it (`figureProfile`).
         let radius = |t: &crate::package::TorsoProfile| if a.ground_y.is_some() { t.radius_x * crate::torso::FIGURE_TORSO_DEPTH } else { t.radius_z };
-        let depth = if torso.enabled { radius(torso).min(span * 0.45) } else { 0.0 };
-        let upper = neck + (face * 0.65).min(span * 0.5);
-        Field { lift: [a.neck_pivot.x, upper as f32, pivot as f32, amount as f32], pitch: pitch_coefficients(neck, pivot, pitch, depth) }
+        (pitch, if torso.enabled { radius(torso).min(span * 0.45) } else { 0.0 })
     }
 }
 
 /// `pitchCoefficients`: worked out once here, the shader takes them as they are; the last is
 /// the pitch itself, which the shader leaves alone and her touch looks at (`RigBodyLift.pitch`).
-fn pitch_coefficients(top: f64, lower: f64, pitch: f64, depth: f64) -> [f32; 4] {
+pub(crate) fn pitch_coefficients(top: f64, lower: f64, pitch: f64, depth: f64) -> [f32; 4] {
     let angle = pitch.clamp(-0.18, 0.18);
     if angle == 0.0 || depth <= 0.0 {
         return [top as f32, 0.0, 0.0, pitch as f32];

@@ -812,19 +812,39 @@ fn build_chains(kind: PieceKind, points: &[Joint], rest: &[[f32; 2]], drawn: &[u
 /// theirs. (Nor is either ever of a group but her body's, `semantics::resolved`, or given a key of its own,
 /// `pieces::play`: those branches are kept as the reference player reads them, not as a package has them.)
 pub(crate) fn deformed_by_vertex(playback: &Playback, layer: &Layer) -> bool {
+    layer.role == "topwear"
+        || playback.anchors.ground_y.is_some()
+        || shelled(playback, layer)
+        || layer.phys.as_deref() == Some("hair")
+        || layer.fade.as_deref().is_some_and(|fade| !fade.is_empty() && fade != "maniacEyeShadow" && fade != "maniacMouthShadow")
+}
+
+/// Whether a layer goes on her head's or her torso's shell, where that is on, or turns by a body key
+/// (`shellDeformation`, `torsoShellDeformation`).
+pub(crate) fn shelled(playback: &Playback, layer: &Layer) -> bool {
     let shell = &playback.shell_profile;
     let on = shell.enabled && shell.blend > 0.0;
     let group = layer.group.as_deref();
+    let torso = matches!(layer.role.as_str(), "neck" | "collar-front" | "collar-back" | "topwear" | "bottomwear" | "handwear");
     // `bindBodyTurnKeyform` on a bust, every key read (`playbackBodyKeys`): its piece's own, else the skirt's.
     let keyed = group == Some("body")
         && playback.body_turn_keyforms.as_ref().is_some_and(|keys| layer.own_key.as_ref().is_some_and(|own| keys.contains_key(own)) || keys.contains_key(&layer.role));
-    layer.role == "topwear"
-        || playback.anchors.ground_y.is_some()
-        || (group == Some("head") && on)
-        || (group == Some("body") && on && shell.torso.enabled && shell.torso.blend > 0.0)
-        || keyed
+    (group == Some("head") && on) || (group == Some("body") && torso && on && shell.torso.enabled && shell.torso.blend > 0.0) || keyed
+}
+
+/// Whether a layer is carried whole, its middle's motion all of it (`shaderGlobalTransform`,
+/// `resolveAnime25DLayerDeformationPolicy`), not bent point by point.
+pub(crate) fn carried_whole(playback: &Playback, layer: &Layer) -> bool {
+    let a = &playback.anchors;
+    let standing = a.ground_y.is_some_and(|ground| crate::attach::stands(layer, f64::from(a.body_pivot.y), f64::from(ground)));
+    if !standing && crate::attach::rigid(layer) {
+        return true;
+    }
+    !(standing
+        || ["neck", "collar-back", "collar-front", "topwear", "handwear"].contains(&layer.role.replace('_', "-").as_str())
+        || (layer.role == "front-hair" && !layer.strands.is_empty())
         || layer.phys.as_deref() == Some("hair")
-        || layer.fade.as_deref().is_some_and(|fade| !fade.is_empty() && fade != "maniacEyeShadow" && fade != "maniacMouthShadow")
+        || shelled(playback, layer))
 }
 
 /// The physics of a layer that is a piece of a split garment with a moving part drawn alone in it

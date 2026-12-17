@@ -5,7 +5,6 @@
 use crate::driver::{Driver, Key};
 use crate::driving::{BasicDriving, BasicFigure, BoundBody, Driving, FrameSample, Switches};
 use crate::envelope::Profile;
-use crate::frame::body_point;
 use crate::package::{Playback, Rig};
 use crate::player::{FigurePlayer, Prepared};
 use crate::face::Stickers;
@@ -121,9 +120,9 @@ fn a_package_that_cannot_be_read_leaves_her_as_she_was() {
 }
 
 /// The basic driving, asking for the thinking sticker as `level` says (the basic driving's own never does).
-struct Spinning {
-    basic: BasicDriving,
-    level: f32,
+pub(crate) struct Spinning {
+    pub(crate) basic: BasicDriving,
+    pub(crate) level: f32,
 }
 
 impl Driving for Spinning {
@@ -232,7 +231,7 @@ fn her_thinking_sticker_and_her_brows_go_on_across_a_swap_as_the_typescript_play
         };
         assert!(!theirs.is_null(), "frame {index}: a sticker of {} for none", ours.amount);
         shown += 1;
-        let at = body_point(&pose, ours.at);
+        let at = ours.at;
         let number = |name: &str| theirs[name].as_f64().unwrap() as f32;
         for (what, ours, theirs, within) in [("amount", ours.amount, number("amount"), 1e-4), ("x", at[0], number("x"), 1e-3), ("y", at[1], number("y"), 1e-3), ("size", ours.size, number("size"), 1e-3)] {
             worst = worst.max((ours - theirs).abs() / within);

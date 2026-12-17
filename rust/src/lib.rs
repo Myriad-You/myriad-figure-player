@@ -84,6 +84,9 @@ pub mod pieces;
 pub mod pitch;
 /// Her figure moved on its own by a driving (`FigurePlayer`, player.ts).
 pub mod player;
+/// One drawn frame of her as plain data, its JSON, and between two (`pose.ts`).
+pub mod pose;
+mod pose_key;
 #[doc(hidden)]
 pub mod posture;
 #[doc(hidden)]
@@ -132,11 +135,12 @@ pub use package::{
     Strand, TurnKey, premultiply,
 };
 pub use player::{FigurePlayer, Prepared};
+pub use pose::{FigurePose, POSE_VERSION, PoseError};
 pub use posture::Field;
 pub use render::{ATLAS_FORMAT, Renderer};
 pub use response::{Inertia, PoseResponse, respond};
 pub use shoulder::{Shoulders, Touch};
-pub use stage::{Pose, Stage, StageFrame, Sticker};
+pub use stage::{Pose, PoseFrame, Stage, StageFrame, Sticker};
 pub use turn::HeadTurn;
 
 static STEADY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -163,6 +167,8 @@ mod tests_driving;
 mod tests_frame;
 #[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_pose;
 #[cfg(test)]
 mod tests_swap;
 #[cfg(test)]

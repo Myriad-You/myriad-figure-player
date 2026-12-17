@@ -207,6 +207,9 @@ pub struct Layer {
     /// §5.14.5); set at load (`pieces::play`), never read from a package.
     #[serde(skip)]
     pub own_key: Option<String>,
+    /// What the package says of it, every field, while she is read: what a pose's `figure` is told by (`pose_key`).
+    #[serde(skip)]
+    pub(crate) said: Option<std::sync::Arc<serde_json::Map<String, serde_json::Value>>>,
 }
 
 fn lenient_string<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
@@ -482,6 +485,9 @@ pub struct Playback {
     /// from (`Arm3DSide.bindSteps` reads the image); kept only if she has one.
     #[serde(skip)]
     pub(crate) atlas_as_read: Option<AtlasAsRead>,
+    /// Her layers as a pose's `figure` tells them, once she is read (`pose_key::tell`).
+    #[serde(skip)]
+    pub(crate) told: Option<crate::pose_key::Told>,
     /// How much each point of her top goes with her chest, as her rig skins it (`buildChestWeightField`): read at
     /// load from the manifest's rig, for a chest not measured by vision.
     #[serde(skip)]
@@ -1427,6 +1433,7 @@ impl Rig {
     /// face (`RigCrownOcclusion`), and room kept for her painted mouth (`RigContinuousMouth`).
     pub fn read(manifest: &[u8], atlas_png: &[u8]) -> Result<Rig, RigError> {
         let mut playback = Playback::read(manifest)?;
+        crate::pose_key::keep(&mut playback, manifest);
         let (width, height, rgba) = Atlas::straight(atlas_png)?;
         playback.atlas_read_height = Some(height as usize);
         // Her modelled arms are taken from the atlas as it came, as the web reads its image: a copy kept of it.
@@ -1504,6 +1511,7 @@ impl Rig {
         playback.limbs = crate::columns::read(&playback, &pixels);
         playback.attachments = crate::attach::bind_all(&playback, &pixels, &halves);
         crate::attach::cut_anchors(&mut playback, &pixels, &halves);
+        crate::pose_key::tell(&mut playback);
         playback.glints = glint_spots(&playback, &pixels, &drawn, atlas_width);
         playback.garments = crate::garment_mesh::bind_all(&playback, &pixels, &plained);
         crate::mouth::reserve(&mut playback, &mut pixels);

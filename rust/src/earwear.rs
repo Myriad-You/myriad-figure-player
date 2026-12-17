@@ -506,6 +506,11 @@ impl Pieces {
         }
     }
 
+    /// Whether `layer` is one of them, hung where it was cut.
+    pub(crate) fn holds(&self, layer: usize) -> bool {
+        self.0.iter().any(|p| p.layer == layer)
+    }
+
     /// Their anchors on none of their hosts' triangles, to be placed each frame before they hang from them.
     pub(crate) fn lones(&mut self) -> impl Iterator<Item = &mut crate::attach::Lone> {
         self.0.iter_mut().filter_map(|p| p.at.lone())
