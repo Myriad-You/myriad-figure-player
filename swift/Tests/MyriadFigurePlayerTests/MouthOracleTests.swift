@@ -50,3 +50,35 @@ import Testing
     }
     #expect(compared > 500)
 }
+
+/// Her mouth chosen alone, asked step after step where one leads another by about what it must, two are called for alike
+/// and a handoff is half done (`steps`).
+@Test func herMouthTakesOverFromAnotherWhereTheTypeScriptPlayersDoes() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    let oracle = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "rust/fixtures/mouth-oracle.json"))) as? [String: Any])
+    let steps = try #require(oracle["steps"] as? [String: Any]), fades = try #require(oracle["mouths"] as? [String])
+    let asked = try #require(steps["asked"] as? [[Double]]), times = try #require(steps["times"] as? [Double])
+    let docs = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "docs/driver.json"))) as? [String: Any])
+    let fields = try #require(docs["numbers"] as? [[String: Any]])
+    let keys = try #require(steps["numbers"] as? [String]).map { name in
+        try #require(RigDriver.Key(rawValue: fields.first { $0["name"] as? String == name }?["poseV1Key"] as? String ?? name), "\(name)")
+    }
+    let playback = try #require((oracle["packages"] as? [[String: Any]])?.first)
+    let profile = try JSONDecoder().decode(RigMouthProfile.self, from: JSONSerialization.data(withJSONObject: try #require(playback["mouthProfile"])))
+    var wrong: [String] = []
+    for (how, painted) in [("drawn", false), ("painted", true)] {
+        let shown = try #require(steps[how] as? [[Double]])
+        var choice = try RigMouthTransition(profile: profile), frame = RigMouthRuntime.OpacityFrame()
+        for (i, values) in asked.enumerated() {
+            var driver = RigDriver()
+            for (key, value) in zip(keys, values) { driver[keyPath: key.path] = value }
+            let mouth = driver.mouthRuntimeDriver, sample = choice.sample(mouth.transition, time: times[i])
+            frame.update(driver: mouth, active: sample.material, continuousMouth: painted, handoff: sample)
+            for (fade, theirs) in zip(fades, shown[i]) {
+                let ours = frame.opacity(fade: fade, side: nil)
+                if !(abs(ours - theirs) < 1e-4) { wrong.append("\(how) \(i) \(fade): \(ours) for \(theirs)") }
+            }
+        }
+    }
+    #expect(asked.count > 1500 && wrong.isEmpty, "\(wrong.count) shown otherwise: \(wrong.prefix(20))")
+}

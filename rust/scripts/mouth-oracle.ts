@@ -69,9 +69,26 @@ function figure(painted: boolean): Json {
 
 /** What the steps ask for, in order. */
 const ASKED = ['maniac', 'jaw', 'mouthWide', 'mouthRound', 'mouthNarrow', 'mouthSeal', 'mouthEase', 'silly', 'eyeCry'] as const
-const STEPS = 2000
+const STEPS = 1000
 
-/** The choice of her mouth alone (`MouthTransitionController`, `writeAnime25DOpacityFrame`), over drivers drawn by a seeded chance. */
+/** Leads one mouth is asked for over another (`switchMargin`). */
+const LEADS = [0.04, 0.055, 0.07, 0.08, 0.3]
+
+/** What eases to `share` (`smootherstep`). */
+function unsmoothed(share: number): number {
+  let [from, to] = [0, 1]
+  for (let i = 0; i < 50; i++) {
+    const v = (from + to) / 2
+    if (v * v * v * (v * (v * 6 - 15) + 10) < share) from = v
+    else to = v
+  }
+  return from
+}
+
+/**
+ * The choice of her mouth alone (`MouthTransitionController`, `writeAnime25DOpacityFrame`): where one leads another by
+ * about what it must, then over drivers drawn by a seeded chance.
+ */
 function steps(mouths: string[]): Json {
   let seed = 1
   const pick = <T>(of: T[]): T => of[(seed = seed * 48271 % 2147483647) % of.length]!
@@ -82,6 +99,38 @@ function steps(mouths: string[]): Json {
   const asked: number[][] = []
   const times: number[] = []
   let time = 0
+  const ask = (values: number[], by: number) => {
+    asked.push(values.map(v => Math.round(v * 1e6) / 1e6))
+    times.push(time += by)
+  }
+  // Each mouth led by each other by a little less and a little more than any lead asked for, the handoff to the one led
+  // long done; then, where the maniac's is one of them, that gone and another speaking one a little ahead of hers: which
+  // of them was taken shows in which is kept.
+  const open = (share: number) => ({ jaw: 0.035 + 0.14 * unsmoothed(share) })
+  const only = (mouth: number): Record<string, number> => mouth === 0 ? {} : mouth === 5 ? { maniac: 1 } : { jaw: 1, ...shaped(mouth, 1) }
+  const shaped = (mouth: number, by: number): Record<string, number> => mouth < 2 ? {} : { [ASKED[mouth]!]: by }
+  const values = (of: Record<string, number>) => ASKED.map(name => of[name] ?? 0)
+  for (let led = 0; led < 6; led++) {
+    for (let leads = 0; leads < 6; leads++) {
+      if (leads === led) continue
+      for (const lead of LEADS.flatMap(by => [by - 0.003, by + 0.003])) {
+        const [more, less] = [(1 + lead) / 2, (1 - lead) / 2]
+        const speaking = led === 5 ? leads : led
+        ask(values(only(led)), 0.5)
+        if (leads === 5 || led === 5) {
+          ask(values({ ...only(speaking), maniac: unsmoothed(leads === 5 ? more : less) }), 0.5)
+          const other = speaking === 0 || speaking === 2 ? 1 : 2
+          ask(values(speaking === 0 ? open(0.51) : { jaw: 1, ...shaped(speaking, 0.49), ...shaped(other, 0.51) }), 0.5)
+        }
+        else if (leads === 0 || led === 0) {
+          ask(values({ ...only(Math.max(leads, led)), ...open(led === 0 ? more : less) }), 0.5)
+        }
+        else {
+          ask(values({ jaw: 1, ...shaped(leads, more), ...shaped(led, less) }), 0.5)
+        }
+      }
+    }
+  }
   for (let i = 0; i < STEPS; i++) {
     if (pick([0, 1])) now[0] = pick([() => 0, () => 1, () => between(0.3, 0.8), () => between(0.42, 0.58), () => between(0.33, 0.45)])()
     if (pick([0, 0, 1])) now[1] = pick([() => 0, () => 1, () => between(0.05, 0.18), () => between(0.05, 0.18), () => 0.6])()
@@ -91,9 +140,7 @@ function steps(mouths: string[]): Json {
     now[7] = pick([0, 0, 0, 0, 0, 0, 0.9, 1])
     now[8] = pick([0, 0, 0, 0, 0, 0, 0.9, 1])
     // (0.04 is half of a handoff.)
-    time += pick([1 / 60, 1 / 60, 1 / 60, 1 / 30, 0.04, 0.02])
-    asked.push(now.map(v => Math.round(v * 1000) / 1000))
-    times.push(time)
+    ask(now.map(v => Math.round(v * 1000) / 1000), pick([1 / 60, 1 / 60, 1 / 60, 1 / 30, 0.04, 0.02]))
   }
   const shown = [false, true].map((painted) => {
     const choice = new MouthTransitionController({ bridges: [] } as any)

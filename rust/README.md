@@ -7,13 +7,13 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 - **本 crate 负责**：读包（`Rig::read`，第 7、8、9 版播放包，第 9 版的件照 §5.14.5 画、照 TS 版摆动，见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度、闭眼两张图的交替、虹膜回弹）、驱动接口 `Driving` 与基础驱动 `BasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动）、把两者装在一起的 `FigurePlayer`（按 TS 的时钟追帧、头身惯性、抬手时身体的回应）、触摸命中（`Stage::hit_at`、`region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
 - **与 TS 版的差别**：
   - 换包（`FigurePlayer::swap`、`FigureCore::replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、躯干随点头和呼吸的抬落与俯仰、手臂摆动（按左右）、头部软体、头壳进场、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余（头发、件与耳饰的摆动、袖子软体、闭眼图的选择、嘴型交接、手势臂）在新包上从静止开始。手臂接着摆、头和胸部接着颤，但旧包的肩膀、下巴和胸部在哪里不带过来：从新包的位置重新量，头的伸缩按头长、胸部落后的量按脸的大小换算，所以换到位置、大小不同的包时不会被甩一下。新包的读取与制作（`Prepared::read`）由宿主做，可以放在别的线程，失败时她原样不动；网页版是边画旧包边分片制作。手臂在半身与站姿之间同样承接。胸部弹簧只在相邻两个包的胸部都开着时承接，头部软体只在两个包都有时承接，否则从静止开始。
-  - 驱动值存成 f32（TS 是 f64），对照门槛见 `src/tests_driving.rs`。
+  - 驱动值存成 f32（TS 是 f64），对照门槛见 `src/tests_driving.rs`。疯狂嘴底下两张普通嘴的分数正好相同时，舍入可能让它选到另一张（比如 `maniac` 0.65、`mouthRound` 0.35、`mouthNarrow` 0.3）。
   - 图层的 `role`、`fade`、`side`、`group` 乱搭时（比如闭眼图标成 `mouthOpen`）和 TS 版画得不一样，不修：导入写不出这样的包。随手搭的 60 个包里有 5 个不同。
   - 不给每帧计时：`Driving::frame` 只在掉帧（一帧超过 50 ms）时调用，`cpu_ms` 为空。基础驱动两者都不读。
   - 多出几样宿主用的：`set_blink`（宿主自己播的眨眼叠在她的眼皮上）、`answer_modelled_arms`（身体回不回应三维手臂举起的手：默认回应，和 TS 一样，不画三维手臂的宿主关掉；`FigureCore` 的帧里没有三维手臂，默认不回应）。
   - 能力表（`Driving::measure_capabilities`）拿到的是播放数据（`Playback`），TS 拿整份 manifest（`MeropeRigManifest`）。基础驱动两边都不读、恒为空，所以现有行为没有差别；宿主自己的驱动若要按 manifest 判断，自己读 manifest。
   - 制作工具只在 TS 版：编辑预览（`previewEdits`、`pickPackageLayer`、`canvasPointAtClient`、`clientPointOfCanvas`）、录序列帧（`recordFigureFrames`）、查看图层（`inspect`）、姿势修正的制作（`poseStage`、`previewPoseCorrections`）。`./workbench` 入口整个没有对应。
-  - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、工作台看的 `debugSnapshot`、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `RigError` 只有一句说明，姿势的版本不对由 `PoseError::Version` 说）。`isAnime25DPlayback` 没有对应：`Playback::read` 只保证能画，不等于包合法（它收下许多 TS 版拒收的包，比如骨骼、手臂模型、身体的转身键 `bodyTurnKeyforms` 或件的定义写坏了，读不成的那一项当作没有；头的转头键 `turnKeyforms` 读不成时和 TS 版一样整包拒收，但它的框是平的、反的或 `multiply` 写坏了时照收。反过来整份 manifest 不能超过 32 MiB，图层、头发束和锚点（身体、脖子、脸、眼、嘴）的坐标不能超过画布长边的 16 倍，TS 版分别是不限和一律 16384），要校验请用 TS 版。`contracts/figure_package_conformance.json` 里的用例收不收都和 TS 版一样。
+  - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、工作台看的 `debugSnapshot`、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `RigError` 只有一句说明，姿势的版本不对由 `PoseError::Version` 说）。`isAnime25DPlayback` 没有对应：`Playback::read` 只保证能画，不等于包合法（它收下许多 TS 版拒收的包，比如骨骼、手臂模型、身体的转身键 `bodyTurnKeyforms`（结构读不成时整个没有）或件的定义写坏了，读不成的那一项当作没有；头的转头键 `turnKeyforms` 读不成时和 TS 版一样整包拒收，但有些 TS 版拒收的写法照收，比如框是平的或反的、`multiply` 写坏了、写成 `null`、坐标超过 16384。反过来整份 manifest 不能超过 32 MiB，图层、头发束和锚点（身体、脖子、脸、眼、嘴）的坐标不能超过画布长边的 16 倍，TS 版分别是不限和一律 16384），要校验请用 TS 版。`contracts/figure_package_conformance.json` 里的用例收不收都和 TS 版一样。
   - 闭眼两张图的交替和虹膜回弹由舞台自己走，自己写的驱动换不了（TS 的驱动可以自带 `Anime25DClosedEyePresentation`、`Anime25DIrisRebound`）。贴纸脸随头转的份额（TS 的 `stickerFaceHeadShare`）没有单独的一项，由驱动并进 `sticker_head_offset`。
   - 姿势的 JSON 有三种写法 TS 读得了、这里报 `PoseError::Unreadable`：大到存不下的数（`1e400`）、落单的代理字符（`"\ud800"`）、嵌套超过 127 层。第 1 版姿势的 `driver` 写成数组时 TS 按下标当作对象，这里原样留着。三端自己写出来的都没有这些。
   - 网页版管自己的画布：`resize`、按网址取图的 `loadAtlas` 和 `loadLightAtlas`、`dispose` 这里都没有，由宿主管。
@@ -122,7 +122,7 @@ cargo test --release
 - 代码是手排的，**不要跑 `cargo fmt`**。
 - GPU 测试在没有适配器的机器上打印 `no GPU here; skipped` 后通过；CI 装 Mesa 的软件 Vulkan（lavapipe）让它们真正跑。
 - `fixtures/driving-oracle.json` 由 `scripts/driving-oracle.ts` 在本仓库的 TS 基础驱动上逐子步录出（`pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json`），`src/tests_driving.rs` 与 Swift 的 `DrivingTests.swift` 拿它逐值对照。
-- `fixtures/pose-oracle.json`、`fixtures/host-oracle.json` 由 `scripts/pose-oracle.ts`、`scripts/host-oracle.ts` 在本仓库的 TS 播放器上录出（跑法见脚本头部），`src/tests_pose.rs`、`src/tests_host.rs` 与 Swift 的 `PoseTests.swift`、`HostTests.swift` 拿它们对照。
+- `fixtures/pose-oracle.json`、`fixtures/host-oracle.json` 由 `scripts/pose-oracle.ts`、`scripts/host-oracle.ts` 在本仓库的 TS 播放器上录出（跑法见脚本头部），`src/tests_pose.rs`、`src/tests_host.rs` 与 Swift 的 `PoseTests.swift`、`HostTests.swift` 拿它们对照；`fixtures/mouth-oracle.json` 由 `scripts/mouth-oracle.ts` 录出，`src/tests_mouth.rs` 与 `MouthOracleTests.swift` 拿它对照。
 - `fixtures/figure-oracle.json` 由 `scripts/figure-oracle.ts` 在本仓库的 TS 运行时上算出，与 TS 版逐值一致；`fixtures/arm3d-oracle.json` 由 `scripts/arm3d-oracle.ts` 在本仓库的 TS 运行时上算出（跑法见脚本头部）。
 
 ## 许可
