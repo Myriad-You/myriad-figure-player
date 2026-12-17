@@ -1,0 +1,305 @@
+{
+  "backlight": {
+    "rim": {
+      "strength": 0.8,
+      "width": 0.008,
+      "wrap": 0.35,
+      "color": [
+        1,
+        0.96,
+        0.9
+      ]
+    },
+    "glow": {
+      "strength": 0.3,
+      "radius": 0.03,
+      "color": [
+        1,
+        0.96,
+        0.9
+      ]
+    }
+  },
+  "warm": {
+    "rim": {
+      "strength": 0.8,
+      "width": 0.008,
+      "wrap": 0.35,
+      "color": [
+        1,
+        0.9,
+        0.75
+      ]
+    },
+    "glow": {
+      "strength": 0.3,
+      "radius": 0.03,
+      "color": [
+        1,
+        0.85,
+        0.65
+      ]
+    },
+    "grade": {
+      "amount": 0.3,
+      "color": [
+        1,
+        0.9,
+        0.76
+      ]
+    }
+  },
+  "cool": {
+    "rim": {
+      "strength": 0.8,
+      "width": 0.008,
+      "wrap": 0.35,
+      "color": [
+        0.8,
+        0.9,
+        1
+      ]
+    },
+    "glow": {
+      "strength": 0.3,
+      "radius": 0.03,
+      "color": [
+        0.7,
+        0.85,
+        1
+      ]
+    },
+    "grade": {
+      "amount": 0.3,
+      "color": [
+        0.8,
+        0.88,
+        1
+      ]
+    }
+  },
+  "lit": {
+    "key": {
+      "strength": 0.35,
+      "color": [
+        1,
+        0.9,
+        0.75
+      ],
+      "shadow": 0.45,
+      "shadowColor": [
+        0.45,
+        0.45,
+        0.8
+      ],
+      "spread": 1.3,
+      "round": 0.9
+    },
+    "cast": {
+      "strength": 0.35,
+      "reach": 0.02,
+      "rise": 0.1,
+      "hair": 0.8
+    },
+    "rim": {
+      "strength": 0.8,
+      "width": 0.008,
+      "wrap": 0.35,
+      "color": [
+        1,
+        0.96,
+        0.9
+      ]
+    },
+    "glow": {
+      "strength": 0.3,
+      "radius": 0.03,
+      "color": [
+        1,
+        0.96,
+        0.9
+      ]
+    }
+  },
+  "dramatic": {
+    "key": {
+      "strength": 0.5,
+      "color": [
+        1,
+        0.9,
+        0.75
+      ],
+      "shadow": 0.65,
+      "shadowColor": [
+        0.4,
+        0.4,
+        0.8
+      ],
+      "spread": 1.4,
+      "round": 1
+    },
+    "cast": {
+      "strength": 0.35,
+      "reach": 0.02,
+      "rise": 0.1,
+      "hair": 0.8
+    },
+    "rim": {
+      "strength": 0.8,
+      "width": 0.008,
+      "wrap": 0.35,
+      "color": [
+        1,
+        0.96,
+        0.9
+      ]
+    },
+    "glow": {
+      "strength": 0.3,
+      "radius": 0.03,
+      "color": [
+        1,
+        0.96,
+        0.9
+      ]
+    }
+  },
+  "sunset": {
+    "key": {
+      "strength": 0.5,
+      "color": [
+        1,
+        0.75,
+        0.45
+      ],
+      "shadow": 0.6,
+      "shadowColor": [
+        0.35,
+        0.4,
+        0.85
+      ],
+      "spread": 1.4,
+      "round": 0.9
+    },
+    "cast": {
+      "strength": 0.35,
+      "reach": 0.02,
+      "rise": 0.1,
+      "hair": 0.8
+    },
+    "rim": {
+      "strength": 0.8,
+      "width": 0.008,
+      "wrap": 0.35,
+      "color": [
+        1,
+        0.9,
+        0.75
+      ]
+    },
+    "glow": {
+      "strength": 0.3,
+      "radius": 0.03,
+      "color": [
+        1,
+        0.85,
+        0.65
+      ]
+    },
+    "grade": {
+      "amount": 0.3,
+      "color": [
+        1,
+        0.9,
+        0.76
+      ]
+    }
+  },
+  "stage": {
+    "key": {
+      "strength": 0.35,
+      "color": [
+        0.6,
+        0.8,
+        1
+      ],
+      "shadow": 0.6,
+      "shadowColor": [
+        0.35,
+        0.4,
+        0.85
+      ],
+      "spread": 1.4,
+      "round": 0.9
+    },
+    "cast": {
+      "strength": 0.35,
+      "reach": 0.02,
+      "rise": 0.1,
+      "hair": 0.8
+    },
+    "rim": {
+      "strength": 0.8,
+      "width": 0.008,
+      "wrap": 0.35,
+      "color": [
+        0.8,
+        0.9,
+        1
+      ]
+    },
+    "glow": {
+      "strength": 0.3,
+      "radius": 0.03,
+      "color": [
+        0.7,
+        0.85,
+        1
+      ]
+    },
+    "grade": {
+      "amount": 0.3,
+      "color": [
+        0.8,
+        0.88,
+        1
+      ]
+    }
+  },
+  "atmosphere": {
+    "rim": {
+      "strength": 0.8,
+      "width": 0.008,
+      "wrap": 0.35,
+      "color": [
+        1,
+        0.96,
+        0.9
+      ]
+    },
+    "glow": {
+      "strength": 0.3,
+      "radius": 0.03,
+      "color": [
+        1,
+        0.96,
+        0.9
+      ]
+    },
+    "atmosphere": {
+      "bokeh": 0.8,
+      "dust": 0.8,
+      "color": [
+        1,
+        0.75,
+        0.4
+      ],
+      "accent": [
+        0.72,
+        0.58,
+        1
+      ],
+      "seed": 1
+    }
+  }
+}

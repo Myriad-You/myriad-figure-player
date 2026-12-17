@@ -45,6 +45,48 @@ public struct RigFigureLight: Sendable, Equatable {
     /// How many mip levels the frame's copy has at most.
     static let levels = 7
 
+    /// The lights a direction can pick from (`FIGURE_LIGHT_PRESETS`, light.ts): `backlight`, `warm`, `cool` and
+    /// `atmosphere` light her outline (`warm` and `cool` grade her too, `atmosphere` adds lights and motes behind her);
+    /// `lit` and `dramatic` light her herself, gently and strongly; `sunset` and `stage` as a scene would.
+    public enum Preset: String, CaseIterable, Sendable {
+        case backlight, warm, cool, lit, dramatic, sunset, stage, atmosphere
+
+        /// The preset as a `FigureLight` in JSON, for `RigFigureLighting.set`. The TypeScript player's own numbers
+        /// (held to rust/fixtures/light-presets.json by LightTests).
+        public var light: JSONValue {
+            func color(_ c: SIMD3<Double>) -> JSONValue { .array([.number(c.x), .number(c.y), .number(c.z)]) }
+            func of(_ numbers: KeyValuePairs<String, Double>, _ colors: KeyValuePairs<String, SIMD3<Double>>) -> JSONValue {
+                var part = [String: JSONValue]()
+                for (name, value) in numbers { part[name] = .number(value) }
+                for (name, value) in colors { part[name] = color(value) }
+                return .object(part)
+            }
+            func rim(_ c: SIMD3<Double>) -> JSONValue { of(["strength": 0.8, "width": 0.008, "wrap": 0.35], ["color": c]) }
+            func glow(_ c: SIMD3<Double>) -> JSONValue { of(["strength": 0.3, "radius": 0.03], ["color": c]) }
+            func grade(_ c: SIMD3<Double>) -> JSONValue { of(["amount": 0.3], ["color": c]) }
+            func key(_ strength: Double, _ c: SIMD3<Double>, _ shadow: Double, _ shade: SIMD3<Double>, spread: Double, round: Double) -> JSONValue {
+                of(["strength": strength, "shadow": shadow, "spread": spread, "round": round], ["color": c, "shadowColor": shade])
+            }
+            let cast = of(["strength": 0.35, "reach": 0.02, "rise": 0.1, "hair": 0.8], [:])
+            let white = RigFigureLight.warmWhite, warm = RigFigureLight.keyWarm, blue = SIMD3(0.35, 0.4, 0.85)
+            let backlight: [String: JSONValue] = ["rim": rim(white), "glow": glow(white)]
+            let warmed: [String: JSONValue] = ["rim": rim(SIMD3(1, 0.9, 0.75)), "glow": glow(SIMD3(1, 0.85, 0.65)), "grade": grade(SIMD3(1, 0.9, 0.76))]
+            let cooled: [String: JSONValue] = ["rim": rim(SIMD3(0.8, 0.9, 1)), "glow": glow(SIMD3(0.7, 0.85, 1)), "grade": grade(SIMD3(0.8, 0.88, 1))]
+            func with(_ part: [String: JSONValue], _ more: [String: JSONValue]) -> JSONValue { .object(part.merging(more) { $1 }) }
+            switch self {
+            case .backlight: return .object(backlight)
+            case .warm: return .object(warmed)
+            case .cool: return .object(cooled)
+            case .lit: return with(backlight, ["key": key(0.35, warm, 0.45, RigFigureLight.shadeViolet, spread: 1.3, round: 0.9), "cast": cast])
+            case .dramatic: return with(backlight, ["key": key(0.5, warm, 0.65, SIMD3(0.4, 0.4, 0.8), spread: 1.4, round: 1), "cast": cast])
+            case .sunset: return with(warmed, ["key": key(0.5, SIMD3(1, 0.75, 0.45), 0.6, blue, spread: 1.4, round: 0.9), "cast": cast])
+            case .stage: return with(cooled, ["key": key(0.35, SIMD3(0.6, 0.8, 1), 0.6, blue, spread: 1.4, round: 0.9), "cast": cast])
+            case .atmosphere:
+                return with(backlight, ["atmosphere": of(["bokeh": 0.8, "dust": 0.8, "seed": 1], ["color": RigFigureLight.gold, "accent": RigFigureLight.violet])])
+            }
+        }
+    }
+
     private static func clamp(_ value: JSONValue?, _ low: Double, _ high: Double, _ fallback: Double) -> Double {
         // As `typeof v === 'number' && Number.isFinite(v)`: an integer past 2^53 is a number there too.
         guard let v = value?.finiteNumber else { return fallback }
