@@ -70,11 +70,9 @@ player.set(["headYaw": .number(0.4), "idleSway": .bool(true)])   // docs/driver.
 // 每帧：距上一帧的秒数
 let frame = try player.tick(dt)
 try renderer.encode(frame, to: texture, commandBuffer: commands)
-
-// 打光（docs/light.md）：现成的八套光，或自己的 FigureLight JSON；随舞台每帧渐变
-renderer.lighting.set(RigFigureLight.Preset.backlight.light)
-renderer.lighting.advance(dt)
 ```
+
+打光（见 [docs/light.md](../docs/light.md)）：`renderer.lighting.set(_:immediate:)` 设定，收一份 `FigureLight` JSON 或现成的八套之一（`RigFigureLight.Preset.backlight.light`，数值就是 TS 的 `FIGURE_LIGHT_PRESETS`）；每帧在 `encode` 之前 `renderer.lighting.advance(dt)` 渐变。
 
 自己写驱动的宿主实现 `RigDriving`（只答自己需要的，其余有不表演时的默认值），用 `RigFigurePlayer(asset:driving:)`。
 

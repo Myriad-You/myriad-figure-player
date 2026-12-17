@@ -58,7 +58,8 @@ with the rim at 0.8, 0.008 wide, a little way round (wrap 0.35), and the glow at
 - These four also ask for cast shadows (0.35 over 0.02, rise 0.1) and the hair's shadow (0.8), which show only where
   the package has a light atlas.
 
-A direction picks among them; a host may pass its own.
+A direction picks among them; a host may pass its own. The same eight by name in Rust (`light::preset`) and Swift
+(`RigFigureLight.Preset`), held to `rust/fixtures/light-presets.json` (`rust/scripts/light-presets.ts`).
 
 ## 2. Easing
 
