@@ -53,6 +53,19 @@ func lightSample(_ v: JSONValue) -> RigFigureLight.Sample {
     }
 }
 
+// rust/fixtures/light-presets.json is the TypeScript player's `FIGURE_LIGHT_PRESETS` (rust/scripts/light-presets.ts).
+@Test func everyPresetIsTheTypeScriptPlayers() throws {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/light-presets.json").standardizedFileURL
+    let text = try String(contentsOf: url, encoding: .utf8), written = try JSONValue.parse(text).object
+    #expect(Set(written.keys) == Set(RigFigureLight.Preset.allCases.map(\.rawValue)))
+    let places = RigFigureLight.Preset.allCases.compactMap { text.range(of: "\n  \"\($0.rawValue)\": {")?.lowerBound }
+    #expect(places.count == written.count && places == places.sorted(), "in the order they are written in")
+    for preset in RigFigureLight.Preset.allCases {
+        #expect(preset.light == written[preset.rawValue], "\(preset)")
+        #expect(!RigFigureLight.resolve(preset.light).isOff, "\(preset)")
+    }
+}
+
 @Test func herAtmosphereLiesWhereEveryPortHasIt() throws {
     let c = try conformance()
     #expect(!c["atmosphere"].array.isEmpty && !c["behind"].array.isEmpty)

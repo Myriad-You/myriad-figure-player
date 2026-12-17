@@ -107,6 +107,18 @@ fn her_light_resolves_and_eases_as_every_port_does() {
 }
 
 #[test]
+fn every_preset_is_there_by_name_and_lights_her() {
+    // As written, two spaces in: the order is the TypeScript player's.
+    let written: Vec<&str> = include_str!("../fixtures/light-presets.json").lines().filter_map(|l| l.strip_prefix("  \"")?.strip_suffix("\": {")).collect();
+    assert_eq!(written, light::PRESETS, "every preset named, in order, and no other");
+    for name in light::PRESETS {
+        let preset = light::preset(name).unwrap();
+        assert!(!Light::resolve(&preset).is_off(), "{name}");
+    }
+    assert_eq!(light::preset("dusk"), None);
+}
+
+#[test]
 fn her_atmosphere_lies_where_every_port_has_it() {
     let c = conformance();
     for case in c["atmosphere"].as_array().unwrap() {

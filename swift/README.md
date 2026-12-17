@@ -72,6 +72,8 @@ let frame = try player.tick(dt)
 try renderer.encode(frame, to: texture, commandBuffer: commands)
 ```
 
+打光（见 [docs/light.md](../docs/light.md)）：`renderer.lighting.set(_:immediate:)` 设定，收一份 `FigureLight` JSON 或现成的八套之一（`RigFigureLight.Preset.backlight.light`，数值就是 TS 的 `FIGURE_LIGHT_PRESETS`）；每帧在 `encode` 之前 `renderer.lighting.advance(dt)` 渐变。
+
 自己写驱动的宿主实现 `RigDriving`（只答自己需要的，其余有不表演时的默认值），用 `RigFigurePlayer(asset:driving:)`。
 
 `FigureJSONValue` 是单独的 product：App 可以让自己的 JSON 值类型就是它，整条链只有一种 `JSONValue`。公开面目前按 App 用到的名字放得偏宽，1.0 之前不作跨版本承诺。

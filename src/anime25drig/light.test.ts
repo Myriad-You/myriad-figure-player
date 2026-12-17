@@ -66,6 +66,11 @@ test('every preset is on, plain to see, and short of washing the figure out', ()
   }
 })
 
+test('the presets the Rust and Swift ports are held to are these (rust/scripts/light-presets.ts)', () => {
+  const url = new URL('../../rust/fixtures/light-presets.json', import.meta.url)
+  assert.deepEqual(JSON.parse(fs.readFileSync(url, 'utf8')), FIGURE_LIGHT_PRESETS)
+})
+
 test('a light eases in and all the way out, taking the shorter way round', () => {
   const current = resolveFigureLight(null)
   const target = resolveFigureLight(FIGURE_LIGHT_PRESETS.warm)

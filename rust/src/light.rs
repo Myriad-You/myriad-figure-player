@@ -82,6 +82,18 @@ pub const DUST_PEAK: f64 = 1.0;
 /// Rec. 709 weights: what "lightness kept" means for the grade.
 pub const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
+/// The lights a direction can pick from by name (`FIGURE_LIGHT_PRESETS`), in the TypeScript player's order: `backlight`,
+/// `warm`, `cool` and `atmosphere` light her outline (`warm` and `cool` grade her too, `atmosphere` adds lights and
+/// motes behind her); `lit` and `dramatic` light her herself, gently and strongly; `sunset` and `stage` as a scene would.
+pub const PRESETS: [&str; 8] = ["backlight", "warm", "cool", "lit", "dramatic", "sunset", "stage", "atmosphere"];
+
+/// The preset `name` as a `FigureLight` in JSON, for `Renderer::set_light`; none for a name that is not of `PRESETS`.
+/// The TypeScript player's own numbers, written out by `rust/scripts/light-presets.ts`.
+pub fn preset(name: &str) -> Option<Value> {
+    static ALL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| serde_json::from_str(include_str!("../fixtures/light-presets.json")).expect("the presets are JSON")).get(name).cloned()
+}
+
 fn clamp(value: Option<&Value>, low: f64, high: f64, fallback: f64) -> f64 {
     match value.and_then(Value::as_f64) {
         Some(v) if v.is_finite() => v.max(low).min(high),
