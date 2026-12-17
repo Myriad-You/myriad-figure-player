@@ -4,13 +4,18 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 
 ## 边界
 
-- **本 crate 负责**：读包（`Rig::read`，第 7、8、9 版播放包，第 9 版的件照 §5.14.5 画、照 TS 版摆动，见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度、闭眼两张图的交替、虹膜回弹）、驱动接口 `Driving` 与基础驱动 `BasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动）、把两者装在一起的 `FigurePlayer`（按 TS 的时钟追帧、头身惯性、抬手时身体的回应）、触摸命中（`Stage::region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
+- **本 crate 负责**：读包（`Rig::read`，第 7、8、9 版播放包，第 9 版的件照 §5.14.5 画、照 TS 版摆动，见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度、闭眼两张图的交替、虹膜回弹）、驱动接口 `Driving` 与基础驱动 `BasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动）、把两者装在一起的 `FigurePlayer`（按 TS 的时钟追帧、头身惯性、抬手时身体的回应）、触摸命中（`Stage::hit_at`、`region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
 - **与 TS 版的差别**：
   - 换包（`FigurePlayer::swap`、`FigureCore::replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、手臂摆动（按左右）、头部软体、头壳进场、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余（姿态起伏、头发、件与耳饰的摆动、袖子软体、闭眼图的选择、嘴型交接、手势臂）在新包上从静止开始。新包的读取与制作（`Prepared::read`）由宿主做，可以放在别的线程，失败时她原样不动；网页版是边画旧包边分片制作。手臂在半身与站姿之间同样承接。TS 的胸部弹簧在没有胸的包上停着不动、到下一个有胸的包接着用，头部软体在没有脸高的包上同样，这里只在相邻两个包都有时承接。
   - 驱动值存成 f32（TS 是 f64），对照门槛见 `src/tests_driving.rs`。
   - 不给每帧计时：`Driving::frame` 只在掉帧（一帧超过 50 ms）时调用，`cpu_ms` 为空。基础驱动两者都不读。
-  - 多出几样宿主用的：`set_blink`（宿主自己播的眨眼叠在她的眼皮上）、`answer_modelled_arms`（画三维手臂的宿主让身体也回应它们）。
+  - 多出几样宿主用的：`set_blink`（宿主自己播的眨眼叠在她的眼皮上）、`answer_modelled_arms`（画三维手臂的宿主让身体也回应它们；默认不回应；TS 一直回应，Swift 默认回应）。
   - 能力表（`Driving::measure_capabilities`）拿到的是播放数据（`Playback`），TS 拿整份 manifest（`MeropeRigManifest`）。基础驱动两边都不读、恒为空，所以现有行为没有差别；宿主自己的驱动若要按 manifest 判断，自己读 manifest。
+  - 制作工具只在 TS 版：编辑预览（`previewEdits`、`pickPackageLayer`、`canvasPointAtClient`、`clientPointOfCanvas`）、录序列帧（`recordFigureFrames`）、查看图层（`inspect`）、姿势修正的制作（`poseStage`、`previewPoseCorrections`）。`./workbench` 入口整个没有对应。
+  - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、工作台看的 `debugSnapshot`、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `RigError` 只有一句说明，姿势的版本不对由 `PoseError::Version` 说）。`isAnime25DPlayback` 用 `Playback::read` 读不读得成代替。
+  - 闭眼两张图的交替和虹膜回弹由舞台自己走，自己写的驱动换不了（TS 的驱动可以自带 `Anime25DClosedEyePresentation`、`Anime25DIrisRebound`）。贴纸脸随头转的份额（TS 的 `stickerFaceHeadShare`）没有单独的一项，由驱动并进 `sticker_head_offset`。
+  - 一次 `tick` 超过 50 ms 时，三维手臂在每个子步都走一次；TS 和 Swift 每次 `tick` 只走一次、最多 33 ms，所以掉帧时它们的手臂比这里慢。
+  - 网页版管自己的画布：`resize`、按网址取图的 `loadAtlas` 和 `loadLightAtlas`、`dispose` 这里都没有，由宿主管。
 - **不含**：决定她做什么的部分（心情、表演指令、说话口型、触摸反应、注视、待机生活、轻量模式、按需帧率），以及主机同步与包的内容 id 校验。这些在各 App 里。
 
 ## 已知的画面差别
@@ -94,6 +99,8 @@ if let Some(shown) = player.pose_frame(&FigurePose::from_json(&saved)?) {
 }
 ```
 
+她的手臂和触摸：`player.stage().arm_gestures()` 是两侧（`[L, R]`）画了哪些手势，`raised()` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aim_arm(Side::Left, Some(ArmAim { out: 0.4, up: 0.2, forward: 0.3, ..Default::default() }))`，从肩膀量、以臂长为单位，给 `None` 就放回去听驱动的；`stage().arm_gesture_aim(side, "wave")` 给出照某个手势摆好的位置，当作起点。举手时身体要跟着动，先 `player.answer_modelled_arms(true)`。`player.hit_at(point)` 说画布上一点碰到她的哪个部位、`Playback::layers` 里的哪个图层、包的图集上的哪里，`region_at` 只说部位。
+
 自己写驱动的宿主实现 `Driving`，用 `FigurePlayer::with_driving(rig, driving)`；或者直接用 `Stage`，逐子步给出 `StageFrame`（`StageFrame::new(t, elapsed, &driver)` 只给驱动值时其余取中性值）。
 
 打光（见 [docs/light.md](../docs/light.md)）：`renderer.set_light(&light_json, immediate)` 设定，随舞台每帧 `renderer.advance_light(elapsed)` 渐变；现成的八套光 `light::preset("backlight")`（名字在 `light::PRESETS`，数值就是 TS 的 `FIGURE_LIGHT_PRESETS`）；包的光照图集用 `light::atlas_of(&manifest, &atlas_png)` 生成后交给 `renderer.set_light_atlas`（宽度与图集不同或比图集高时不收，原有的光照图集也一并放掉；Swift 的 `setLightAtlas` 此时抛错）。关灯时什么都不分配、不绘制。
@@ -110,7 +117,7 @@ cargo test --release
 - 代码是手排的，**不要跑 `cargo fmt`**。
 - GPU 测试在没有适配器的机器上打印 `no GPU here; skipped` 后通过；CI 装 Mesa 的软件 Vulkan（lavapipe）让它们真正跑。
 - `fixtures/driving-oracle.json` 由 `scripts/driving-oracle.ts` 在本仓库的 TS 基础驱动上逐子步录出（`pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json`），`src/tests_driving.rs` 与 Swift 的 `DrivingTests.swift` 拿它逐值对照。
-- `fixtures/pose-oracle.json` 由 `scripts/pose-oracle.ts` 在本仓库的 TS 舞台上录出（跑法见脚本头部），`src/tests_pose.rs` 与 Swift 的 `PoseTests.swift` 拿它对照。
+- `fixtures/pose-oracle.json`、`fixtures/host-oracle.json` 由 `scripts/pose-oracle.ts`、`scripts/host-oracle.ts` 在本仓库的 TS 播放器上录出（跑法见脚本头部），`src/tests_pose.rs`、`src/tests_host.rs` 与 Swift 的 `PoseTests.swift`、`HostTests.swift` 拿它们对照。
 - `fixtures/figure-oracle.json` 由 `scripts/figure-oracle.ts` 在本仓库的 TS 运行时上算出，与 TS 版逐值一致；`fixtures/arm3d-oracle.json` 由 `scripts/arm3d-oracle.ts` 在本仓库的 TS 运行时上算出（跑法见脚本头部）。
 
 ## 许可

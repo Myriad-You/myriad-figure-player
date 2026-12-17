@@ -152,7 +152,9 @@ public struct RigSceneTouchSurface: Sendable {
         }
     }
     public func hit(_ point: SIMD2<Double>, frame: RigSceneMotion.Frame) -> RigTouchPicking.Hit? {
-        guard let layers = layers(frame) else { return nil }
+        // Only on her canvas (touchPointInView).
+        let canvas = geometry.artwork.document.pixelCanvas
+        guard point.x >= 0, point.y >= 0, point.x < canvas.width, point.y < canvas.height, let layers = layers(frame) else { return nil }
         return RigTouchPicking.visibleHit(x: point.x,y: point.y,layers: layers,atlas: atlas,frame: .init(pivotX: frame.bodyPivot.x,pivotY: frame.bodyPivot.y,cosine: cos(frame.bodyRoll),sine: sin(frame.bodyRoll),bendHeight: frame.bodyBendHeight,bodyLift: frame.bodyLift))
     }
 }

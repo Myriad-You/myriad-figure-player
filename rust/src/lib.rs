@@ -114,6 +114,7 @@ pub mod turn;
 #[doc(hidden)]
 pub mod volume;
 
+pub use arm3d::reach::Aim as ArmAim;
 pub use attach::{Held, Hold};
 pub use blink::{GazeBlink, Idle};
 pub use capability::Part;
@@ -126,12 +127,12 @@ pub use face::{Figure, Stickers, angle_z_for_roll, head_roll};
 pub use frame::FigureCore;
 pub use gesture_carry::GestureCarry;
 pub use hair::Hair;
-pub use hit::Region;
+pub use hit::{Hit, Region};
 pub use mesh::{Mesh, Vertex};
 pub use mouth::{MouthSetup, MouthTexture};
 pub use neck::{Contour, Neck};
 pub use package::{
-    ATLAS_MAX_BYTES, ATLAS_MAX_SIDE, Anchors, Atlas, Cut, Eye, EyeAnchor, Layer, Lattice, MANIFEST_MAX_BYTES, Playback, Rig, RigError, ShellProfile, Side,
+    ATLAS_MAX_BYTES, ATLAS_MAX_SIDE, Anchors, Atlas, Cut, Eye, EyeAnchor, Layer, Lattice, MANIFEST_MAX_BYTES, PLAYBACK_VERSIONS_READ, Playback, Rig, RigError, ShellProfile, Side,
     Strand, TurnKey, premultiply,
 };
 pub use player::{FigurePlayer, Prepared};
@@ -167,6 +168,8 @@ mod tests_driving;
 mod tests_frame;
 #[cfg(test)]
 mod tests_light;
+#[cfg(test)]
+mod tests_host;
 #[cfg(test)]
 mod tests_pose;
 #[cfg(test)]

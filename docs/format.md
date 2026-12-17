@@ -1476,7 +1476,9 @@ playback uses one value from the contract: `limits.maxParts` (128) bounds the nu
 
 A pose is one drawn frame of a figure as plain data: everything its drawing reads that changes from frame to frame.
 Drawn again by a player of the same package, at any size, it gives the same picture. The reference reader and writer
-are `poseToJSON` and `poseFromJSON` in `src/anime25drig/pose.ts`.
+are `poseToJSON` and `poseFromJSON` in `src/anime25drig/pose.ts`; the Rust player's (`rust/src/pose.rs`) and the
+Swift player's (`swift/Sources/MyriadFigurePlayer/Player/FigurePose.swift`) read and write the same, and each draws the
+others' poses.
 
 ### 9.1 Versions
 

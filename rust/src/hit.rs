@@ -34,13 +34,26 @@ impl Region {
     }
 }
 
+/// What of her is under a point (`VisibleTouchHit`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hit {
+    /// The part of her it is; none for a layer of no part she answers to, which is in the way all the same.
+    pub region: Option<Region>,
+    /// Which of `Playback::layers`.
+    pub layer: usize,
+    /// Which of the layer's triangles as drawn (`Mesh::drawn_span`), and where on the atlas as the package gives it, its
+    /// width and height 1.
+    pub triangle: usize,
+    pub uv: [f64; 2],
+}
+
 /// What of her is at `point` on her canvas as drawn (`positions`, layers at `opacities`, in
 /// `order`, rolled by `bend` and lifted by `lift`): the topmost layer opaque enough there to be
 /// touched, as the Mac picks it (`RigTouchPicking.visibleHit`). A layer of no part she answers
 /// to is still in the way; an iris only where its white shows; her scalp drawn over her face
 /// is her hair (`crowns`); a crying eye's water is not where she is touched.
 #[allow(clippy::too_many_arguments)]
-pub fn region_at(
+pub fn hit_at(
     playback: &Playback,
     mesh: &Mesh,
     positions: &[[f32; 2]],
@@ -50,17 +63,24 @@ pub fn region_at(
     order: Option<&[usize]>,
     atlas: &Atlas,
     point: [f32; 2],
-) -> Option<Region> {
+) -> Option<Hit> {
     // Her body risen or pitched, her mesh is bent and lifted where it is drawn and the point
     // picked on it there; else the point is turned back from her roll (`RigTouchPicking.meshHit`).
     let lifted = field_on(lift);
     let p = if lifted { [point[0] as f64, point[1] as f64] } else { unroll(point, bend) };
     let at = |vertex: usize| if lifted { drawn_at(positions[vertex], bend, lift) } else { positions[vertex] };
-    let plane = atlas.levels.first()?;
-    let (aw, ah) = (atlas.width as usize, atlas.height as usize);
+    // Only on her canvas (`touchPointInView`).
+    let canvas = playback.pixel_canvas;
+    if !((0.0..canvas.width).contains(&point[0]) && (0.0..canvas.height).contains(&point[1])) {
+        return None;
+    }
+    // How opaque she is is asked of the atlas as the package gives it, nothing patched into it (`touchAtlas`).
+    let came = playback.atlas_alpha.as_ref();
+    let drawn = atlas.levels.first()?;
+    let (aw, ah) = came.map_or((atlas.width as usize, atlas.height as usize), |a| (a.width, a.height));
     // Her mesh's places are shares of the atlas's rows on the GPU (`Playback::uv_rect`); here are all of them.
     let rows = playback.atlas_rows.map_or(1.0, |(height, rows)| rows as f64 / height as f64);
-    if aw == 0 || ah == 0 || plane.len() < aw * ah * 4 {
+    if aw == 0 || ah == 0 || (came.is_none() && drawn.len() < aw * ah * 4) {
         return None;
     }
     // Between texels, as the GPU reads it (`RigTouchPicking.alpha`).
@@ -70,22 +90,31 @@ pub fn region_at(
         }
         let (x, y) = (u * aw as f64 - 0.5, v * ah as f64 - 0.5);
         let (x0, y0, fx, fy) = (x.floor() as isize, y.floor() as isize, x - x.floor(), y - y.floor());
-        let at = |x: isize, y: isize| plane[(y.clamp(0, ah as isize - 1) as usize * aw + x.clamp(0, aw as isize - 1) as usize) * 4 + 3] as f64 / 255.0;
+        let at = |x: isize, y: isize| {
+            let texel = y.clamp(0, ah as isize - 1) as usize * aw + x.clamp(0, aw as isize - 1) as usize;
+            came.map_or_else(|| drawn[texel * 4 + 3], |a| a.alpha[texel]) as f64 / 255.0
+        };
         (at(x0, y0) * (1.0 - fx) + at(x0 + 1, y0) * fx) * (1.0 - fy) + (at(x0, y0 + 1) * (1.0 - fx) + at(x0 + 1, y0 + 1) * fx) * fy
     };
-    // Where on the atlas the point falls on a layer, its last-drawn triangle there first.
-    let hit = |index: usize| -> Option<(f64, f64)> {
+    // Where on a layer the point falls, its last-drawn triangle there first, and which that is: on the atlas as it is, and
+    // as the package gives it, from which a layer cut out or painted here has been moved (`exact_atlas`).
+    #[allow(clippy::type_complexity)]
+    let triangle = |index: usize| -> Option<(usize, (f64, f64), (f64, f64))> {
         // Her neck through her front collar is picked where it is drawn, in its opening (`touchLayersFor`).
         let span = mesh.ranges.get(index)?.as_ref().map(|_| mesh.drawn_span(index))?;
-        mesh.indices[span.start as usize..span.end as usize].chunks(3).rev().find_map(|tri| {
+        mesh.indices[span.start as usize..span.end as usize].chunks(3).enumerate().rev().find_map(|(at_triangle, tri)| {
             let tri = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
             let w = barycentric(p, at(tri[0]), at(tri[1]), at(tri[2]))?;
             let uv = |k: usize| mesh.vertices[tri[k]].uv.map(f64::from);
             let u = uv(0)[0] * w[0] + uv(1)[0] * w[1] + uv(2)[0] * w[2];
             let v = (uv(0)[1] * w[0] + uv(1)[1] * w[1] + uv(2)[1] * w[2]) * rows;
-            (u.is_finite() && v.is_finite()).then_some((u, v))
+            let (is, was) = (playback.uv_rect(index), playback.layers[index].exact_atlas);
+            let given = if came.is_some() && is[2] > 0.0 && is[3] > 0.0 { (was[0] + (u - is[0]) / is[2] * was[2], was[1] + (v / rows - is[1]) / is[3] * was[3]) } else { (u, v) };
+            (u.is_finite() && v.is_finite()).then_some((at_triangle, (u, v), given))
         })
     };
+    let hit = |index: usize| triangle(index).map(|(_, _, uv)| uv);
+    let found = |index: usize, triangle: usize, uv: (f64, f64)| Some(Hit { region: Region::of(&playback.layers[index].role), layer: index, triangle, uv: [uv.0, uv.1] });
     let opacity = |index: usize| opacities.get(index).map_or(0.0, |s| s[0] as f64);
     let shown = |index: usize| {
         let o = opacity(index);
@@ -107,26 +136,26 @@ pub fn region_at(
         if !shown(index) || layer.fade.as_deref() == Some("eyeCry") {
             continue;
         }
-        let Some(uv) = hit(index) else { continue };
+        let Some((at_triangle, uv, given)) = triangle(index) else { continue };
         if iris(layer) && !eye_seen(layer.side()) {
             continue;
         }
         if let Some(crown) = playback.crown.as_ref().filter(|c| c.face == index)
-            && alpha(uv) >= 0.25
+            && alpha(given) >= 0.25
             && let Some(hair) = playback.layers.get(crown.back)
             && shown(crown.back)
             && hair.atlas.h > 0.0
-            && let Some(at) = hit(crown.back)
+            && let Some((hair_triangle, at, hair_given)) = triangle(crown.back)
         {
             let local = (at.1 - hair.atlas.y as f64) / hair.atlas.h as f64;
             let band = crown.band;
             let t = if band.end > band.start { ((local - band.start) / (band.end - band.start)).clamp(0.0, 1.0) } else { 0.0 };
-            if alpha(at) * opacity(crown.back) * (1.0 - t * t * (3.0 - 2.0 * t)) >= 0.1 {
-                return Region::of(&hair.role);
+            if alpha(hair_given) * opacity(crown.back) * (1.0 - t * t * (3.0 - 2.0 * t)) >= 0.1 {
+                return found(crown.back, hair_triangle, hair_given);
             }
         }
-        if alpha(uv) * opacity(index) * neck_opacity(playback, index, layer, uv.0 as f32, uv.1 as f32) as f64 >= 0.1 {
-            return Region::of(&layer.role);
+        if alpha(given) * opacity(index) * neck_opacity(playback, index, layer, uv.0 as f32, uv.1 as f32) as f64 >= 0.1 {
+            return found(index, at_triangle, given);
         }
     }
     None

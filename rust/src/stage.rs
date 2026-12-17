@@ -19,7 +19,8 @@ use crate::envelope::Profile;
 use crate::face::{CLOSE, FaceFrame, Figure, MATERIALS, OPEN, Stickers, head_point, head_roll, mouth_scores, open_mix, smooth};
 use crate::figure::Body;
 use crate::hair::{Hair, HairFrame};
-use crate::hit::Region;
+use crate::arm3d::reach::Aim;
+use crate::hit::{Hit, Region};
 use crate::mesh::Mesh;
 use crate::mouth::{ContinuousMouth, MouthTexture};
 use crate::package::{Atlas, Eye, Layer, Playback, Side};
@@ -446,6 +447,30 @@ impl Stage {
         [0, 1].map(|i| if on[i] { modelled[i] } else { drawn[i] })
     }
 
+    /// The gestures each side (`[L, R]`) was drawn with (`armVariantGestures`).
+    pub fn arm_gestures(&self) -> [Vec<&str>; 2] {
+        let mut gestures = self.gestures.gestures();
+        for (own, modelled) in gestures.iter_mut().zip(self.modelled.gestures()) {
+            if let Some(modelled) = modelled {
+                *own = modelled;
+            }
+        }
+        gestures
+    }
+
+    /// Puts `side`'s hand where `aim` says (from its shoulder, in arm lengths), from wherever the arm is and whatever
+    /// the driver asks; none lets it follow the driver again (`aimArm`). Led a little each frame the hand is there at
+    /// once; moved far at once the arm goes there. Only a modelled gesture arm can.
+    pub fn aim_arm(&mut self, side: Side, aim: Option<Aim>) {
+        self.modelled.aim(side as usize, aim);
+    }
+
+    /// The aim that holds `side`'s arm as its `gesture` is drawn, a place to start an aim from (`armGestureAim`); none
+    /// for a gesture it was not drawn with, or an arm not modelled.
+    pub fn arm_gesture_aim(&self, side: Side, gesture: &str) -> Option<Aim> {
+        self.modelled.aim_of(side as usize, gesture)
+    }
+
     /// What each side (`[L, R]`) whose gestures are drawn (not modelled) shows or is raising now.
     pub fn raised_drawn(&self) -> [Option<&str>; 2] {
         self.gestures.raised()
@@ -533,11 +558,18 @@ impl Stage {
     /// What of her is at `point` on her canvas as she was last drawn (`RigTouchPicking`); none
     /// before she is first drawn.
     pub fn region_at(&self, playback: &Playback, mesh: &Mesh, atlas: &Atlas, point: [f32; 2]) -> Option<Region> {
+        self.hit_at(playback, mesh, atlas, point)?.region
+    }
+
+    /// `region_at`, with which of her layers it is and where on it (`hitTestTouch`).
+    pub fn hit_at(&self, playback: &Playback, mesh: &Mesh, atlas: &Atlas, point: [f32; 2]) -> Option<Hit> {
         if self.positions.len() != mesh.rest.len() {
             return None;
         }
         let Drawn { pose, lift, .. } = self.drawn.as_ref()?;
-        crate::hit::region_at(playback, mesh, &self.positions, &pose.layers, pose.bend, lift, pose.order.as_deref(), atlas, point)
+        // In her own order, not her legs' as they pass (`touchLayers`).
+        let order = crate::pose_key::order(playback);
+        crate::hit::hit_at(playback, mesh, &self.positions, &pose.layers, pose.bend, lift, Some(&order), atlas, point)
     }
 
     /// One frame: steps everything of her that moves as she is carried, and gives the uniforms

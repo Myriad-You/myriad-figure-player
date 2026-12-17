@@ -6,14 +6,15 @@ use super::motion::blend_hands;
 
 /// Where a hand is wanted, from its shoulder, in arm lengths (`Anime25DArmAim`): `out` away from
 /// her body, `up`, `forward` toward you; `swivel` turns the elbow about the line from shoulder to
-/// hand; `hand` names the gesture whose drawn hand it wears.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Aim {
-    pub(crate) out: f64,
-    pub(crate) up: f64,
-    pub(crate) forward: f64,
-    pub(crate) swivel: f64,
-    pub(crate) hand: Option<String>,
+/// hand (radians; 0 where an arm's elbow falls of itself); `hand` names the gesture whose drawn
+/// hand it wears, unnamed the one drawn nearest where the aim began.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Aim {
+    pub out: f64,
+    pub up: f64,
+    pub forward: f64,
+    pub swivel: f64,
+    pub hand: Option<String>,
 }
 
 /// An arm without its shoulder (`Arm3DStance`): its bones' directions and lengths, its hand from

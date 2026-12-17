@@ -135,6 +135,15 @@ public struct RigSceneMotion: Sendable {
         try physical.bind(configuration: next.document.physicalConfiguration,frame: &next.secondary,layers: Self.softLayers(bindings))
         next.physics = physical; next.changes = changes; next.brows = brows; self = next
     }
+    /// The gestures each side ([L, R]) was drawn with (`armVariantGestures`).
+    public var armGestures: [[String]] { zip(gestures.raisable,modelled.gestures).map { $1 ?? $0 } }
+    /// Puts `side`'s hand where `aim` says (from its shoulder, in arm lengths), from wherever the arm is and whatever the
+    /// driver asks; nil lets it follow the driver again (`aimArm`). Led a little each frame the hand is there at once;
+    /// moved far at once the arm goes there. Only a modelled gesture arm can.
+    public mutating func aimArm(_ side: RigArmChoreography.Side, _ aim: RigArmAim?) { modelled.aim(side == .left ? 0 : 1,aim) }
+    /// The aim that holds `side`'s arm as its `gesture` is drawn, a place to start an aim from (`armGestureAim`); nil for
+    /// a gesture it was not drawn with, or an arm not modelled.
+    public func armGestureAim(_ side: RigArmChoreography.Side, gesture: String) -> RigArmAim? { modelled.aimOf(side == .left ? 0 : 1,gesture) }
     /// Workbench override; nil restores saved corrections without rebuilding physical history.
     public mutating func previewPoseCorrections(_ corrections: [RigPoseCorrection]?) throws {
         if let corrections { try RigPoseCorrection.validate(corrections) }
