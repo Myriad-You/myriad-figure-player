@@ -30,6 +30,12 @@
 //
 //   SWAP_ORACLE_FROM=smaller pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-from-smaller.json
 //   SWAP_ORACLE_FROM=larger pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-from-larger.json
+//
+// `man`, the first package is as large but has a chest turned off, as a man's is, and `to-man`, the next has instead:
+// the same layers are reported and both packages written out in full:
+//
+//   SWAP_ORACLE_FROM=man pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-from-man.json
+//   SWAP_ORACLE_FROM=to-man pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-to-man.json
 
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -72,7 +78,9 @@ const MOVES: Array<[string, number, number, number]> = [
   ['bodyPitch', 1.5, 1.9, 0.4],
 ]
 /** How large the first package is drawn, of the next. */
-const SIZES: Record<string, number> = { smaller: 0.4, larger: 2.5 }
+const SIZES: Record<string, number> = { 'smaller': 0.4, 'larger': 2.5, 'man': 1, 'to-man': 1 }
+/** A chest turned off (a site's for a man), where the test figure's is. */
+const OFF = { enabled: false, source: 'gender-policy', visibleScale: 0, motionScale: 0, supportScale: 1, garmentMotionScale: 0, confidence: 1 }
 /** How each package's chest was seen, when they are drawn at different sizes: enough of it to move with her body. */
 const SEEN = { first: { source: 'ai-vision', visibleScale: 0.65 }, next: { source: 'ai-vision', visibleScale: 0.8, supportScale: 0.3 } }
 /** What of a package is in its canvas's pixels, and where the same names are not. */
@@ -86,6 +94,8 @@ function sized<T>(value: T, by: number): T {
     [key, SHARES.has(key) ? item : PIXELS.has(key) && typeof item === 'number' ? Math.round(item * by * 1e6) / 1e6 : sized(item, by)])) as T
 }
 const REST: Record<string, number> = { lidL: 1, lidR: 1 }
+/** What the file says of the packages with a chest turned off. */
+const OFF_IN: Record<string, string> = { 'man': ' The first package\'s chest is off', 'to-man': ' The next package\'s chest is off' }
 
 /** A lattice over her head whose corners are pulled apart (`back` of `KEYED`'s `plus`; `minus` the other way). */
 function pulled(by: number): Record<string, unknown> {
@@ -127,7 +137,7 @@ async function main(): Promise<void> {
   const standing = process.env.SWAP_ORACLE_STANDING !== undefined
   const before = process.env.SWAP_ORACLE_FROM
   const size = before === undefined ? undefined : SIZES[before]
-  if (before !== undefined && before !== 'bare' && before !== 'standing' && !size) throw new Error(`SWAP_ORACLE_FROM is bare, standing, smaller or larger, not ${before}`)
+  if (before !== undefined && before !== 'bare' && before !== 'standing' && !size) throw new Error(`SWAP_ORACLE_FROM is bare, standing, ${Object.keys(SIZES).join(', ')}, not ${before}`)
   if (standing) first.anchors.groundY = first.pixelCanvas.height
   const { from, ...sleeve } = SLEEVE
   first.layers.push({ ...first.layers.find((layer: { name: string }) => layer.name === from), ...sleeve, z: first.layers.length })
@@ -139,8 +149,8 @@ async function main(): Promise<void> {
   if (before === 'bare') first.layers.pop()
   if (before === 'standing') first.anchors.groundY = first.pixelCanvas.height
   if (size) {
-    Object.assign(next.chestProfile, SEEN.next)
-    Object.assign(first.chestProfile, SEEN.first)
+    Object.assign(next.chestProfile, before === 'to-man' ? OFF : SEEN.next)
+    Object.assign(first.chestProfile, before === 'man' ? OFF : SEEN.first)
     first = sized(first, size)
   }
   const lone = size ? [SLEEVE.name, 'eyebrow-L', 'topwear'] : before ? [SLEEVE.name] : undefined
@@ -168,7 +178,7 @@ async function main(): Promise<void> {
     const request = JSON.stringify({ first, next, swapAt: SWAP_AT, frames, sampled, dts, switches, spinner, lone })
     const { samples, stickers, brows } = await page.evaluate(`SwapOracle.run(${request})`) as { samples: unknown[]; stickers: unknown[]; brows: unknown[] }
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/swap-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure given the layer `sleeve` (a copy of its layer `from` as given)' + (standing ? ', standing on `groundY`' : '') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set, its driving asking for the thinking sticker as `spinner` has it each frame, its package replaced before frame `swapAt` by the same figure given `neckDepth`, `turnKeyforms` and the layer `added`, each frame ticked by its `dts`; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them, and each frame\'s sticker as drawn (`stickers`, null while none) and how far her brows show through her hair (`brows`, her first eyebrow layer\'s `overHair`).' + (size ? ' The first package is drawn smaller or larger and both are as `packages` has them; only the layers `lone` are reported.' : before ? ' The first package alone is as `first` has it (no sleeve, or standing on its `groundY`), and only the layers `lone` are reported.' : ''),
+      about: 'rust/scripts/swap-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure given the layer `sleeve` (a copy of its layer `from` as given)' + (standing ? ', standing on `groundY`' : '') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set, its driving asking for the thinking sticker as `spinner` has it each frame, its package replaced before frame `swapAt` by the same figure given `neckDepth`, `turnKeyforms` and the layer `added`, each frame ticked by its `dts`; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them, and each frame\'s sticker as drawn (`stickers`, null while none) and how far her brows show through her hair (`brows`, her first eyebrow layer\'s `overHair`).' + (size ? (OFF_IN[before!] ?? ' The first package is drawn smaller or larger') + ' and both are as `packages` has them; only the layers `lone` are reported.' : before ? ' The first package alone is as `first` has it (no sleeve, or standing on its `groundY`), and only the layers `lone` are reported.' : ''),
       sleeve: SLEEVE,
       added: ADDED,
       ...(size ? { lone, packages: { first, next } } : before ? { lone, first: before === 'bare' ? { sleeve: false } : { groundY: first.anchors.groundY } } : {}),

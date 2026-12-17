@@ -249,8 +249,11 @@ struct Dynamics {
 }
 
 impl Dynamics {
-    /// `dynamics`.
+    /// `dynamics`. A chest her profile turns off (a man's) keeps its place on her and moves by nothing.
     fn of(p: &ChestProfile, field: &Field) -> Dynamics {
+        if !p.enabled {
+            return Dynamics { follow: 0.0, response: 0.0, frequency: 1.0, damping: 1.0, inertia: 1.0, body_excitation: 0.0, volume: 0.0, breath_motion: 0.0, breath_volume: 0.0 };
+        }
         let (support, garment) = (p.support_scale.clamp(0.0, 1.0), p.garment_motion_scale.clamp(0.0, 1.0));
         let visible = if field.vision { p.visible_scale.clamp(0.0, 1.0) } else { p.visible_scale.clamp(0.0, 1.0).min(0.4) };
         let progress = ((visible - 0.1) / (0.85 - 0.1)).clamp(0.0, 1.0);
@@ -362,8 +365,12 @@ impl Chest {
     /// Takes her chest's spring as it was moving from `last`, on the package this one replaces (the TypeScript body's one
     /// `chest` spring state, `carryChestSpring`): lagging as it did, its pixels hers (her face is larger or smaller), by
     /// where what last moved it would have taken her chest here. Left where it was, it would take one target's jump to
-    /// the other for her moving.
+    /// the other for her moving. A chest that is not to move takes nothing on, and one after it starts at rest, its
+    /// spring never having been (`bind` in bodyFrames.ts).
     pub(crate) fn carry_on(&mut self, last: &Chest) {
+        if !self.profile.enabled {
+            return;
+        }
         let (was, scale) = (last.spring, self.face_scale / last.face_scale);
         self.drive = last.drive;
         let target = self.targets(&last.drive)[1];
@@ -391,16 +398,17 @@ impl Chest {
         [target, [target[0], target[1] + body * 20.0 * f * dy.body_excitation.clamp(0.0, 1.0)]]
     }
 
-    /// Her chest, if her rig has a profile of it that reads and is on.
+    /// Her chest, if her rig has a profile of it that reads: one it turns off too, whose top breathes and turns about
+    /// where it is, though nothing of it moves or swells.
     pub fn new(playback: &Playback) -> Option<Chest> {
         let (w, h) = (playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64);
-        let profile = playback.chest_profile.clone().filter(|p| p.enabled && p.valid(w, h))?;
+        let profile = playback.chest_profile.clone().filter(|p| p.valid(w, h))?;
         let field = Field::of(&profile);
         let a = &playback.anchors;
         let visible = smooth(profile.visible_scale.clamp(0.0, 1.0));
         let garment = 0.4 + (1.0 - 0.4) * profile.garment_motion_scale.clamp(0.0, 1.0).sqrt();
         let scale = visible * garment;
-        let shape = (scale > 1e-6).then_some(Shape {
+        let shape = (profile.enabled && scale > 1e-6).then_some(Shape {
             center_x: profile.center_x,
             center_y: profile.center_y,
             radius_x: profile.radius_x.max(1.0),
@@ -433,7 +441,9 @@ impl Chest {
         let [target, driven] = self.targets(&self.drive);
         let f = self.face_scale;
         let (p, dy) = (&self.profile, &self.dynamics);
-        self.spring.step(driven, dt, dy.frequency, dy.damping);
+        if p.enabled {
+            self.spring.step(driven, dt, dy.frequency, dy.damping);
+        }
         // What the top already carries it (`topwearMotion`).
         let (s, c) = (head_roll(az as f32) as f64).sin_cos();
         let (rx, ry) = (p.center_x - self.neck[0], p.center_y - self.neck[1]);

@@ -584,17 +584,14 @@ impl LegOrder {
     /// Each leg's legwear and footwear, and what is held on them (`hosts`: the layer each is held
     /// on, whether it hangs from it or stands with it).
     fn of(layers: &[Layer], hosts: &[(usize, usize)]) -> Option<LegOrder> {
-        let leg = |i: usize| {
-            let l = &layers[i];
-            if l.role != "legwear" && l.role != "footwear" {
-                return None;
+        // By name, as the reference player has it: of two layers of one name, the later's.
+        let mut by_name = HashMap::new();
+        for layer in layers.iter().filter(|l| l.role == "legwear" || l.role == "footwear") {
+            if let Some(side) = ["L", "R"].iter().position(|s| layer.side.as_deref() == Some(s)) {
+                by_name.insert(layer.name.as_str(), side);
             }
-            match l.side.as_deref() {
-                Some("L") => Some(0),
-                Some("R") => Some(1),
-                _ => None,
-            }
-        };
+        }
+        let leg = |i: usize| by_name.get(layers[i].name.as_str()).copied();
         let (mut slots, mut sides) = (Vec::new(), Vec::new());
         for i in 0..layers.len() {
             let host = hosts.iter().find(|(l, _)| *l == i).map(|(_, h)| *h);
