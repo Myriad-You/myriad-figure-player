@@ -6,7 +6,8 @@ import Testing
 // rust/fixtures/swap-oracle.json (rust/scripts/swap-oracle.ts) is the test figure, given a sleeve, driven two seconds
 // and one second in replaced by the same figure given a torso standing off her neck and turn keys of her face and front
 // hair, every layer as drawn at frames before the swap and after it, and the thinking sticker its driving asked for
-// across it, every frame. The Rust port holds itself to the same file.
+// across it, every frame. `-standing` has both packages standing; `-from-bare` and `-from-standing` have a bust taken
+// after one with no sleeve or one that stood, and only its sleeve. The Rust port holds itself to the same files.
 
 private func swapOracle(_ name: String = "swap-oracle") throws -> [String: Any] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/\(name).json").standardizedFileURL
