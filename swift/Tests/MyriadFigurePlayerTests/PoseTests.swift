@@ -7,9 +7,9 @@ import Testing
 // rust/scripts/pose-oracle.ts. Their JSON, what is between two, whose they are, what is taken of a frame and what is drawn
 // again. The Rust port holds itself to the same file (rust/src/tests_pose.rs).
 
-private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+let poseRepository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
 
-private func poseOracle() throws -> JSONValue { try JSONValue.parse(String(contentsOf: repository.appending(path: "rust/fixtures/pose-oracle.json"), encoding: .utf8)) }
+private func poseOracle() throws -> JSONValue { try JSONValue.parse(String(contentsOf: poseRepository.appending(path: "rust/fixtures/pose-oracle.json"), encoding: .utf8)) }
 
 extension JSONValue {
     fileprivate var flag: Bool? { if case .bool(let on) = self { on } else { nil } }
@@ -36,7 +36,7 @@ extension JSONValue {
 }
 
 /// The basic driving, asking for the thinking sticker as `level` says.
-private struct Thinking: RigDriving, Sendable {
+struct Thinking: RigDriving, Sendable {
     var basic = RigBasicDriving(random: { 0.5 })
     var level = 0.0
     var current: RigDriver { basic.current }
@@ -54,14 +54,14 @@ private struct Thinking: RigDriving, Sendable {
 @MainActor private var made: [String: RigFigurePlayer<Thinking>] = [:]
 
 /// Her player of the case's package (its figure with its `changes` made to it), held still.
-@MainActor private func player(_ of: JSONValue) throws -> RigFigurePlayer<Thinking> {
+@MainActor func posedPlayer(_ of: JSONValue) throws -> RigFigurePlayer<Thinking> {
     let figure = try #require(of["figure"].string), name = "\(figure) \(of["changes"])"
     if let made = made[name] {
         // (Their elbows' turn is the one thing copies of her share: not yet drawn, they have none.)
         for side in made.scene.modelled.sides { for gesture in side.side.gestures { gesture.bound.elbowTwist.value = nil } }
         return made
     }
-    let dir = repository.appending(path: figure)
+    let dir = poseRepository.appending(path: figure)
     var playback = try JSONValue.parse(String(contentsOf: dir.appending(path: "manifest.json"), encoding: .utf8))["anime25dPlayback"]
     for change in of["changes"].array { try playback.put(change.array[0].array[...], change.array.count > 1 ? change.array[1] : nil) }
     let asset = try RigPreviewAsset(playbackData: JSONEncoder().encode(playback), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
@@ -72,7 +72,7 @@ private struct Thinking: RigDriving, Sendable {
 }
 
 /// Moves her through one of the case's `stretches`, each frame `seen`; the last one.
-@discardableResult @MainActor private func move(_ player: inout RigFigurePlayer<Thinking>, _ stretch: JSONValue, _ seen: (RigSceneMotion.Frame) throws -> Void = { _ in }) throws -> RigSceneMotion.Frame {
+@discardableResult @MainActor func movePosed(_ player: inout RigFigurePlayer<Thinking>, _ stretch: JSONValue, _ seen: (RigSceneMotion.Frame) throws -> Void = { _ in }) throws -> RigSceneMotion.Frame {
     player.driving.basic.set(stretch["driver"].object)
     player.driving.level = stretch["spinner"].finiteNumber ?? 0
     var last: RigSceneMotion.Frame?
@@ -97,7 +97,7 @@ private struct Thinking: RigDriving, Sendable {
 }
 
 @Test func aPoseOfVersion1ReadsAsItIsNow() throws {
-    let text = try String(contentsOf: repository.appending(path: "src/anime25drig/fixtures/pose-v1.json"), encoding: .utf8)
+    let text = try String(contentsOf: poseRepository.appending(path: "src/anime25drig/fixtures/pose-v1.json"), encoding: .utf8)
     let was = try JSONValue.parse(text)["driver"], pose = try FigurePose(json: text)
     #expect(pose.driver("headYaw") == was["angleX"].finiteNumber)
     #expect(pose.driverSwitch("torsoBreath") == was["idle"].flag && pose.driverSwitch("hairWind") == was["idle"].flag && pose.driverSwitch("breathing") == true)
@@ -139,7 +139,7 @@ private func digest(_ text: String) -> String {
 // On the main thread, these: binding a package takes more stack than a test task's thread has, in a debug build.
 @Test @MainActor func herPosesAreToldAsTheTypeScriptPlayerTellsThem() throws {
     for of in try poseOracle()["cases"].array {
-        var her = try player(of)
+        var her = try posedPlayer(of)
         #expect(her.getPose() == nil, "none before a frame")
         _ = try her.tick(1.0 / 60)
         #expect(her.getPose()?.figure == of["key"].string, "\(of["name"])")
@@ -150,7 +150,7 @@ private func digest(_ text: String) -> String {
 private let place = 2e-3, share = 1e-4
 
 /// Each number of `ours` near `theirs`, and everything else the same.
-private func near(_ ours: PoseValue?, _ theirs: PoseValue?, _ within: Double, _ what: String) {
+func nearPose(_ ours: PoseValue?, _ theirs: PoseValue?, _ within: Double, _ what: String) {
     switch (ours, theirs) {
     case (.null, .null): break
     case (.bool(let a), .bool(let b)): #expect(a == b, "\(what)")
@@ -163,7 +163,7 @@ private func near(_ ours: PoseValue?, _ theirs: PoseValue?, _ within: Double, _ 
         #expect(off <= within, "\(what): \(off) off")
     case (.list(let a), .list(let b)):
         #expect(a.count == b.count, "\(what)")
-        for (i, (a, b)) in zip(a, b).enumerated() { near(a, b, within, "\(what) \(i)") }
+        for (i, (a, b)) in zip(a, b).enumerated() { nearPose(a, b, within, "\(what) \(i)") }
     case (.record(let a), .record(let b)):
         #expect(Set(a.keys) == Set(b.keys), "\(what)")
         for (key, a) in a {
@@ -174,7 +174,7 @@ private func near(_ ours: PoseValue?, _ theirs: PoseValue?, _ within: Double, _ 
             default: within
             }
             // (Only a drawn arm turns its elbow: `drawnPosesAreTheTypeScriptPlayers`.)
-            if key.string != "twist" { near(a, b[key], within, "\(what) \(key.string)") }
+            if key.string != "twist" { nearPose(a, b[key], within, "\(what) \(key.string)") }
         }
     default: Issue.record("\(what): not of one kind")
     }
@@ -183,21 +183,21 @@ private func near(_ ours: PoseValue?, _ theirs: PoseValue?, _ within: Double, _ 
 /// What is taken of her is what the TypeScript player takes: the same lists of the same lengths, each number near its.
 @Test @MainActor func aPoseTakenOfHerIsTheTypeScriptPlayers() throws {
     for of in try poseOracle()["cases"].array where !of["poses"].array.isEmpty {
-        var her = try player(of)
+        var her = try posedPlayer(of)
         for (k, theirs) in of["poses"].array.enumerated() {
-            try move(&her, of["stretches"].array[k])
+            try movePosed(&her, of["stretches"].array[k])
             let ours = try #require(her.getPose()).value, theirs = try FigurePose(json: try #require(theirs.string)), what = "\(of["name"].string ?? "") \(k)"
-            for key in ["version", "figure", "time", "driver", "frame", "order", "mouth", "sticker", "arms"] { near(ours[key], theirs.value[key], share, "\(what) \(key)") }
-            near(ours["collar"], theirs.value["collar"], place, "\(what) collar")
+            for key in ["version", "figure", "time", "driver", "frame", "order", "mouth", "sticker", "arms"] { nearPose(ours[key], theirs.value[key], share, "\(what) \(key)") }
+            nearPose(ours["collar"], theirs.value["collar"], place, "\(what) collar")
             let count = try #require(ours["layers"]?.list).count
             // (Where a hidden layer was when last seen is no part of her.)
             for i in 0..<count {
                 let a = ours["layers"]!.list![i], b = try #require(theirs.value["layers"]?.list)[i]
                 #expect(a["vertices"]?.isNull == b["vertices"]?.isNull, "\(what) layer \(i)")
-                for key in ["opacity", "behindFace", "multiply"] { near(a[key], b[key], share, "\(what) layer \(i) \(key)") }
+                for key in ["opacity", "behindFace", "multiply"] { nearPose(a[key], b[key], share, "\(what) layer \(i) \(key)") }
                 if let opacity = b["opacity"]?.number, opacity >= 0.004 {
-                    near(a["vertices"], b["vertices"], place, "\(what) layer \(i) vertices")
-                    near(a["transform"], b["transform"], place, "\(what) layer \(i) transform")
+                    nearPose(a["vertices"], b["vertices"], place, "\(what) layer \(i) vertices")
+                    nearPose(a["transform"], b["transform"], place, "\(what) layer \(i) transform")
                 }
             }
             #expect(her.poseFrame(theirs) != nil, "\(what): hers too")
@@ -249,7 +249,7 @@ extension PoseValue {
 @Test @MainActor func aPoseNotOfHerWholeIsNotDrawn() throws {
     var told = 0
     for of in try poseOracle()["cases"].array where !of["refusals"].array.isEmpty {
-        var her = try player(of)
+        var her = try posedPlayer(of)
         _ = try her.tick(1.0 / 60)
         let whole = try FigurePose(json: try #require(of["poses"].array.last?.string))
         #expect(her.poseFrame(whole) != nil, "\(of["name"])")
@@ -287,13 +287,13 @@ extension PoseValue {
 @Test @MainActor func aPoseDrawnAgainIsTheFrameItWasTakenOfAndLeavesHerAsSheWas() throws {
     for of in try poseOracle()["cases"].array where !of["poses"].array.isEmpty {
         let name = of["name"].string ?? ""
-        var her = try player(of), beside = try player(of)
+        var her = try posedPlayer(of), beside = try posedPlayer(of)
         let screen = try Screen(her.scene.bindings)
         var kept: [(pose: FigurePose, frame: RigSceneMotion.Frame, picture: [UInt8])] = []
         for stretch in of["stretches"].array {
             // (A pose does not say how far an arm is between two gestures, `switching`, nor does the TypeScript player's: it
             // is drawn again as if there. Everything else of the frame is as it was.)
-            var frame = try move(&her, stretch) { try screen.draw($0) }
+            var frame = try movePosed(&her, stretch) { try screen.draw($0) }
             frame.arms = frame.arms.map { arm in
                 var still = arm.frame
                 still.switching = 0
@@ -301,11 +301,11 @@ extension PoseValue {
             }
             frame.glints = []
             kept.append((try FigurePose(json: try #require(her.getPose()).json()), frame, try screen.draw(frame)))
-            try move(&beside, stretch)
+            try movePosed(&beside, stretch)
         }
         let on = JSONValue.object(["driver": .object(["headYaw": .number(-0.7), "jaw": .number(0.9), "mouthRound": .number(0), "handPointR": .number(1)]), "frames": .number(5)])
-        try move(&her, on) { try screen.draw($0) }
-        try move(&beside, on)
+        try movePosed(&her, on) { try screen.draw($0) }
+        try movePosed(&beside, on)
         for (k, (pose, frame, picture)) in kept.enumerated() {
             let shown = try #require(her.poseFrame(pose), "\(name) \(k)")
             for (a, b) in zip(frame.layers, shown.layers) where a.opacity >= 0.004 { #expect(a.positions == b.positions && a.transform == b.transform && a.multiply == b.multiply, "\(name) \(k) layer \(a.id)") }
@@ -325,10 +325,10 @@ extension PoseValue {
 /// With every frame drawn, her modelled arms' elbows turn as the TypeScript player's, and a pose says so.
 @Test @MainActor func drawnPosesAreTheTypeScriptPlayers() throws {
     let of = try #require(try poseOracle()["cases"].array.first { $0["name"].string == "her modelled arms" })
-    var her = try player(of)
+    var her = try posedPlayer(of)
     let screen = try Screen(her.scene.bindings)
     for (k, theirs) in of["poses"].array.enumerated() {
-        try move(&her, of["stretches"].array[k]) { try screen.draw($0) }
+        try movePosed(&her, of["stretches"].array[k]) { try screen.draw($0) }
         func twists(_ pose: FigurePose) -> [Double] { (pose.value["arms"]?.list ?? []).compactMap { $0["now"]?["twist"]?.number } }
         let ours = twists(try #require(her.getPose())), theirs = twists(try FigurePose(json: try #require(theirs.string)))
         #expect(ours.count == theirs.count && !ours.isEmpty)
@@ -339,19 +339,19 @@ extension PoseValue {
 /// A package taken in place of hers has no frame yet, and draws no pose of the other's.
 @Test @MainActor func aPackageTakenInPlaceOfHersHasNoPoseYet() throws {
     let cases = try poseOracle()["cases"].array
-    var her = try player(cases[0])
+    var her = try posedPlayer(cases[0])
     _ = try her.tick(1.0 / 60)
     let pose = try #require(her.getPose())
-    try her.replace(bindings: try player(cases[2]).scene.bindings)
+    try her.replace(bindings: try posedPlayer(cases[2]).scene.bindings)
     #expect(her.getPose() == nil && her.poseFrame(pose) == nil)
 }
 
 /// A pose of hers with joints as far off as a number goes is drawn as it can be, and breaks nothing.
 @Test @MainActor func aPoseWithJointsFarOffIsDrawnWithoutFailing() throws {
     let of = try #require(try poseOracle()["cases"].array.first { $0["name"].string == "her modelled arms" })
-    var her = try player(of)
+    var her = try posedPlayer(of)
     let screen = try Screen(her.scene.bindings)
-    try move(&her, of["stretches"].array[0])
+    try movePosed(&her, of["stretches"].array[0])
     let whole = try JSONValue.parse(try #require(her.getPose()).json())
     func with(_ value: JSONValue, _ path: ArraySlice<String>, _ to: JSONValue) -> JSONValue {
         guard let key = path.first else { return to }
@@ -373,7 +373,7 @@ extension PoseValue {
 
 /// Her layers are drawn in the pose's order (her legs' passing), not in her package's.
 @Test @MainActor func aPoseIsDrawnInItsOwnOrder() throws {
-    var her = try player(try #require(try poseOracle()["cases"].array.first))
+    var her = try posedPlayer(try #require(try poseOracle()["cases"].array.first))
     _ = try her.tick(1.0 / 60)
     let pose = try #require(her.getPose()), own = try #require(her.poseFrame(pose)?.order)
     guard case .record(var fields) = pose.value, case .u16(let order)? = fields[RigRawJSON.Key("order")] else { Issue.record("a pose's order"); return }

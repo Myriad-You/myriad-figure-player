@@ -477,6 +477,9 @@ pub struct Playback {
     /// How high her atlas is as the package gives it, before rows were laid below it; read with it.
     #[serde(skip)]
     pub(crate) atlas_read_height: Option<usize>,
+    /// How opaque her atlas is as the package gives it, by which she is touched (`touchAtlas`).
+    #[serde(skip)]
+    pub(crate) atlas_alpha: Option<AtlasAlpha>,
     /// How high her atlas is once rows have been laid below it, and how many of its rows are put on the GPU
     /// (`render::upload_rows`): what her mesh's places in the atlas are shares of (`uv_rect`). Set with her atlas.
     #[serde(skip)]
@@ -697,6 +700,9 @@ pub struct MouthBridge {
 
 /// The six drawn mouths in the order her mouth's weights take them.
 pub const MOUTHS: [&str; 6] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthManiac"];
+
+/// The versions of a playback this player reads (`ANIME25D_PLAYBACK_VERSIONS_READ`).
+pub const PLAYBACK_VERSIONS_READ: [u32; 3] = [7, 8, 9];
 
 impl Playback {
     /// Where `layer` is in her atlas on the GPU, in shares of its rows there, in doubles (`Layer::uv_rect`): what her
@@ -1213,7 +1219,8 @@ impl Playback {
     fn check(&self) -> Result<(), RigError> {
         let seven = self.kind == "anime-2.5d-rig" && self.version == 7 && self.engine == "Anime2.5DRig";
         let eight = self.kind == "myriad-figure"
-            && matches!(self.version, 8 | 9)
+            && self.version != 7
+            && PLAYBACK_VERSIONS_READ.contains(&self.version)
             && self.credits.as_ref().is_some_and(|c| (1..=16).contains(&c.len()) && c.iter().all(Credit::valid));
         if !seven && !eight {
             return Err(RigError("unsupported rig playback version"));
@@ -1417,6 +1424,21 @@ impl fmt::Debug for AtlasAsRead {
     }
 }
 
+/// An atlas's alpha as the package gives it, `width` × `height`.
+#[derive(Clone, PartialEq)]
+pub(crate) struct AtlasAlpha {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) alpha: std::sync::Arc<Vec<u8>>,
+}
+
+/// (Its size, not its pixels.)
+impl fmt::Debug for AtlasAlpha {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "AtlasAlpha({} × {})", self.width, self.height)
+    }
+}
+
 /// A rig ready to play: what to draw and the atlas to draw it from.
 #[derive(Debug, Clone)]
 pub struct Rig {
@@ -1436,6 +1458,7 @@ impl Rig {
         crate::pose_key::keep(&mut playback, manifest);
         let (width, height, rgba) = Atlas::straight(atlas_png)?;
         playback.atlas_read_height = Some(height as usize);
+        playback.atlas_alpha = Some(AtlasAlpha { width: width as usize, height: height as usize, alpha: std::sync::Arc::new(rgba.iter().skip(3).step_by(4).copied().collect()) });
         // Her modelled arms are taken from the atlas as it came, as the web reads its image: a copy kept of it.
         playback.atlas_as_read = playback.modelled_arms().then(|| {
             let mut pixels = rgba.clone();

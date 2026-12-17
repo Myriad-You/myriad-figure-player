@@ -18,7 +18,7 @@ fn oracle() -> &'static Value {
     &ORACLE
 }
 
-fn text(v: &Value) -> &str {
+pub(crate) fn text(v: &Value) -> &str {
     v.as_str().unwrap()
 }
 
@@ -61,7 +61,7 @@ fn package(case: &Value) -> (Vec<u8>, Vec<u8>) {
     (serde_json::to_vec(&manifest).unwrap(), std::fs::read(format!("{dir}/atlas.png")).unwrap())
 }
 
-fn player(case: &Value) -> FigurePlayer<Spinning> {
+pub(crate) fn player(case: &Value) -> FigurePlayer<Spinning> {
     let (manifest, atlas) = package(case);
     let mut player = FigurePlayer::with_driving(Rig::read(&manifest, &atlas).unwrap(), Spinning { basic: BasicDriving::new(|| 0.5), level: 0.0 }).unwrap();
     for switch in ["breathing", "torsoBreath", "hairWind", "idleSway", "autoBlink", "followPointer", "talking"] {
@@ -72,7 +72,7 @@ fn player(case: &Value) -> FigurePlayer<Spinning> {
 }
 
 /// Moves her through one of the case's `stretches`, each frame `seen`.
-fn stretch(player: &mut FigurePlayer<Spinning>, stretch: &Value, mut seen: impl FnMut(&FigurePlayer<Spinning>, Pose)) {
+pub(crate) fn stretch(player: &mut FigurePlayer<Spinning>, stretch: &Value, mut seen: impl FnMut(&FigurePlayer<Spinning>, Pose)) {
     let driving = player.driving_mut();
     for (name, value) in stretch["driver"].as_object().unwrap() {
         let set = match value.as_bool() {
@@ -159,7 +159,7 @@ const PLACE: f64 = 0.02;
 const SHARE: f64 = 2e-3;
 
 /// Each number of `ours` near `theirs`, and everything else the same.
-fn near(ours: &Data, theirs: &Data, within: f64, what: &str) {
+pub(crate) fn near(ours: &Data, theirs: &Data, within: f64, what: &str) {
     match (ours, theirs) {
         (Data::Number(a), Data::Number(b)) => assert!((a - b).abs() <= within || a == b, "{what}: {a} for {b}"),
         (Data::F32(a), Data::F32(b)) => {

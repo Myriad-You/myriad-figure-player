@@ -1,15 +1,21 @@
 import Foundation
 
+/// Where a hand is wanted, from its shoulder, in arm lengths (`Anime25DArmAim`; 1 the arm straight): `out` away from her
+/// body, `up`, `forward` toward you; `swivel` turns the elbow about the line from shoulder to hand (radians; 0 where an
+/// arm's elbow falls of itself); `hand` names the gesture whose drawn hand it wears, unnamed the one drawn nearest where
+/// the aim began.
+public struct RigArmAim: Equatable, Sendable {
+    public var out, up, forward, swivel: Double
+    public var hand: String?
+    public init(out: Double, up: Double, forward: Double, swivel: Double = 0, hand: String? = nil) {
+        self.out = out; self.up = up; self.forward = forward; self.swivel = swivel; self.hand = hand
+    }
+}
+
 /// Putting a hand where it is wanted, and the way between one stance of the arm and the next (`arm3dReach.ts`;
 /// rust/src/arm3d/reach.rs).
 extension Arm3D {
-    /// Where a hand is wanted, from its shoulder, in arm lengths (`Anime25DArmAim`): `out` away from her body, `up`,
-    /// `forward` toward you; `swivel` turns the elbow about the line from shoulder to hand; `hand` names the gesture
-    /// whose drawn hand it wears.
-    struct Aim: Equatable, Sendable {
-        var out, up, forward, swivel: Double
-        var hand: String?
-    }
+    typealias Aim = RigArmAim
 
     /// An arm without its shoulder (`Arm3DStance`): its bones' directions and lengths, its hand from the wrist, how much
     /// a figure's hand still is her drawn one, and how near hanging it is.

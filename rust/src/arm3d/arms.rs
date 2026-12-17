@@ -103,6 +103,23 @@ impl Arms {
         [0, 1].map(|i| self.sides.iter().find(|(s, ..)| *s == i).and_then(|(_, side, _)| side.raised()))
     }
 
+    /// What each modelled side's (`[L, R]`) gestures are; `None` where the side is not modelled.
+    pub(crate) fn gestures(&self) -> [Option<Vec<&str>>; 2] {
+        [0, 1].map(|i| self.sides.iter().find(|(s, ..)| *s == i).map(|(_, side, _)| side.gestures()))
+    }
+
+    /// `aim`: put `side`'s hand where `aim` says; none lets it follow the gestures asked for again.
+    pub(crate) fn aim(&mut self, side: usize, aim: Option<super::reach::Aim>) {
+        if let Some((_, side, _)) = self.sides.iter_mut().find(|(s, ..)| *s == side) {
+            side.aim_at(aim);
+        }
+    }
+
+    /// `aimOf`: the aim that holds `side`'s arm as `gesture` is drawn.
+    pub(crate) fn aim_of(&self, side: usize, gesture: &str) -> Option<super::reach::Aim> {
+        self.sides.iter().find(|(s, ..)| *s == side)?.1.aim_of(gesture)
+    }
+
     /// `follow`: raises on each side the gesture whose driver is strongest past a half.
     pub fn follow(&mut self, d: &Driver) {
         for (i, side, _) in &mut self.sides {

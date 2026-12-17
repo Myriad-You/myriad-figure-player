@@ -9,6 +9,10 @@ Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig �
   - 换包（`RigFigurePlayer.replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、头壳进场、手臂摆动、头部软体、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余在新包上从静止开始；绑定失败时她原样不动。网页版是边画旧包边分片制作，这里在调用里一次做完。渲染器由宿主按新的 `scene.bindings` 重建，并把旧渲染器的 `lighting` 与 `bustFade` 搬过去（网页版换包时灯光与淡出照旧，只丢掉光照图集，要重新 `setLightAtlas`）。不用 `RigFigurePlayer` 的宿主换包时调 `scene.bind` 和 `posture.rebind()`。
   - 不给每帧计时：`RigDriving.frame(dropped:cpuMs:)` 只在掉帧时调用，`cpuMs` 为空。
   - 能力表（`measureCapabilities`）拿到的是播放数据，不是整份 manifest（Rust 同样）。基础驱动两边都不读、恒为空，现有行为没有差别；自己的驱动要按 manifest 判断的，自己读 manifest。
+  - 制作工具只在 TS 版：编辑预览（`previewEdits`、`pickPackageLayer`、`clientPointOfCanvas`）、录序列帧（`recordFigureFrames` 和它的片段表）、查看图层（`inspect`），以及 `./workbench` 里的探测表、`WORKBENCH_DRIVER` 和署名常量（项目名这里有：`RigPackageFormat.projectName`）。姿势修正的制作这里有（`RigPoseAuthoring`、`RigPoseCorrectionStage`、舞台的 `poseStage` 和 `previewPoseCorrections`）。
+  - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `FigureError` 只有一句说明，姿势的版本不对由 `FigurePoseError.version` 说）。`debugSnapshot` 对应的是 `RigSceneInspection`，由宿主自己构造，不带每帧计时。
+  - 多出一个开关 `answersGestures`（身体回不回应举起的手，默认回应）；TS 一直回应。
+  - 网页版管自己的画布：`resize`、按网址取图的 `loadAtlas` 和 `loadLightAtlas`、`dispose` 这里都没有，由宿主管。
   - 不用 `RigFigurePlayer` 的宿主仍可以自己逐子步给 `RigPhysicalMotion.Input` 与 `RigVisibleMotion.Input`（眨眼、闭眼呈现、虹膜回弹由它自己步进后传入）。
 - **不含**：决定她做什么的部分（表演、说话、唱歌、行为、贴纸动态、轻量模式、帧节奏）与 rig 编译器。这些在 App 里。
 
@@ -96,6 +100,8 @@ if let shown = player.poseFrame(try FigurePose(json: saved)) {
     try renderer.encode(shown, to: texture, commandBuffer: commands)
 }
 ```
+
+她的手臂和触摸：`player.scene.armGestures` 是两侧（`[L, R]`）画了哪些手势，`raisedGestures` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aimArm(.left, RigArmAim(out: 0.4, up: 0.2, forward: 0.3))`，从肩膀量、以臂长为单位，给 `nil` 就放回去听驱动的；`scene.armGestureAim(.left, gesture: "wave")` 给出照某个手势摆好的位置，当作起点。`RigSceneTouchSurface(geometry:).hit(point, frame:)` 说画布上一点碰到她的哪个部位、哪个图层、图集上的哪里；视图上的点先用 `RigTouchPicking.aspectFitPoint` 换到画布上。
 
 自己写驱动的宿主实现 `RigDriving`（只答自己需要的，其余有不表演时的默认值），用 `RigFigurePlayer(asset:driving:)`。
 

@@ -110,6 +110,9 @@ public struct RigFigurePlayer<Driving: RigDriving> {
     /// of a pose, and a touch is told by a tick's frame.
     public func poseFrame(_ pose: FigurePose) -> RigSceneMotion.Frame? { scene.frame(of: pose) }
 
+    /// Puts `side`'s hand where `aim` says until told otherwise (`RigSceneMotion.aimArm`); nil lets it follow the driver.
+    public mutating func aimArm(_ side: RigArmChoreography.Side, _ aim: RigArmAim?) { scene.aimArm(side, aim) }
+
     /// One substep (stage.ts `smoothDriver`): her driving, her head and body carried after it with their weight (on a
     /// copy, so the driving goes on from its own), her posture and her answer to a raised hand, and the scene's step.
     private mutating func substep(elapsed dt: Double, time: Double) throws -> RigPhysicalMotion.Input {

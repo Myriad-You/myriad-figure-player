@@ -154,6 +154,17 @@ extension Arm3D {
         /// down, or not modelled.
         var raised: [String?] { [0, 1].map { i in sides.first { $0.index == i }?.side.raised() } }
 
+        /// What each modelled side's (`[L, R]`) gestures are; none where the side is not modelled.
+        var gestures: [[String]?] { [0, 1].map { i in sides.first { $0.index == i }?.side.gestureNames() } }
+
+        /// `aim`: puts side `index`'s hand where `aim` says; none lets it follow the gestures asked for again.
+        mutating func aim(_ index: Int, _ aim: Aim?) {
+            for k in sides.indices where sides[k].index == index { sides[k].side.aimAt(aim) }
+        }
+
+        /// `aimOf`: the aim that holds side `index`'s arm as `gesture` is drawn.
+        func aimOf(_ index: Int, _ gesture: String) -> Aim? { sides.first { $0.index == index }?.side.aimOf(gesture) }
+
         /// `follow`: raises on each side the gesture whose driver is strongest past a half.
         mutating func follow(_ d: RigDriver) {
             for k in sides.indices {

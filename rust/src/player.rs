@@ -7,9 +7,10 @@
 use crate::driver::{Driver, Key};
 use crate::driving::{BasicDriving, BoundBody, Driving, FrameSample};
 use crate::gesture_carry::GestureCarry;
-use crate::hit::Region;
+use crate::arm3d::reach::Aim as ArmAim;
+use crate::hit::{Hit, Region};
 use crate::mesh::Mesh;
-use crate::package::{Rig, RigError};
+use crate::package::{Rig, RigError, Side};
 use crate::pose::FigurePose;
 use crate::response::Inertia;
 use crate::stage::{Pose, PoseFrame, Stage, StageFrame};
@@ -286,6 +287,16 @@ impl<D: Driving> FigurePlayer<D> {
     /// the next tick goes on from where she was. (What `region_at` finds is her own last frame's still.)
     pub fn pose_frame(&self, pose: &FigurePose) -> Option<PoseFrame> {
         self.stage.pose_frame(&self.rig.playback, &self.mesh, pose)
+    }
+
+    /// Puts `side`'s hand where `aim` says until told otherwise (`Stage::aim_arm`); none lets it follow the driver again.
+    pub fn aim_arm(&mut self, side: Side, aim: Option<ArmAim>) {
+        self.stage.aim_arm(side, aim);
+    }
+
+    /// `region_at`, with which of her layers it is and where on it (`hitTestTouch`).
+    pub fn hit_at(&self, point: [f32; 2]) -> Option<Hit> {
+        self.stage.hit_at(&self.rig.playback, &self.mesh, &self.rig.atlas, point)
     }
 
     /// What of her is at `point` on her canvas as she was last drawn; none before she is first drawn.

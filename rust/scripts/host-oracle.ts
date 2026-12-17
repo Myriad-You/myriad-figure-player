@@ -1,0 +1,155 @@
+// What a host asks of the TypeScript player's figure (`Anime25DStage.armVariantGestures`, `raisedArmVariants`,
+// `aimArm`, `armGestureAim`, `hitTestTouch`), for rust/src/tests_host.rs and
+// swift/Tests/MyriadFigurePlayerTests/HostTests.swift: which gestures each arm has and the aim that holds each, where an
+// aimed arm goes, and what of her is under a pointer everywhere on her canvas. Run from the repository root, with
+// Chromium from `pnpm exec playwright install chromium`:
+//
+//   pnpm exec tsx rust/scripts/host-oracle.ts > rust/fixtures/host-oracle.json
+
+import type { Answer, Request, Stretch } from './host-oracle.page'
+import { readFileSync } from 'node:fs'
+import process from 'node:process'
+import { build } from 'esbuild'
+import { chromium } from 'playwright'
+import { ANIME25D_PLAYBACK_VERSIONS_READ } from '../../src/anime25drig/packageFormat'
+
+/** What is put at `path` in a manifest's playback. */
+type Put = [path: Array<string | number>, value: unknown]
+interface Case { name: string, figure: string, changes: Put[], stretches: Stretch[], every: number, near?: [number, number, number, number, number] }
+
+const TEST = 'src/fixtures/test-figure'
+const BAKE = 'rust/fixtures/bake-figure'
+/** An aim that is not numbers, which is none. */
+const UNSOUND = { out: null as unknown as number, up: 0, forward: 0 }
+
+const added = (from: string, as: Record<string, unknown>): Put => [['layers', -1], { copy: from, ...as }]
+
+const CASES: Case[] = [
+  {
+    name: 'a head turned, a body leant and lifted',
+    figure: TEST,
+    changes: [],
+    stretches: [{ driver: {}, frames: 1 }, { driver: { headYaw: 0.6, headPitch: 0.3, headRoll: -0.4, bodyLean: 0.7, bodyLift: 0.5, bodyPitch: 0.6 }, frames: 40 }],
+    every: 11,
+  },
+  {
+    name: 'a head turned, a body only leant',
+    figure: TEST,
+    changes: [],
+    stretches: [{ driver: { headYaw: -0.5, headRoll: 0.5, bodyLean: -0.8, lidL: 0, lidR: 0.3, eyeCry: 1 }, frames: 40 }],
+    every: 11,
+  },
+  {
+    // Her neck within her collar's opening, her open mouth made up as it moves, and the leg her lean frees drawn over the
+    // other it lies under.
+    name: 'standing, a collar, a painted mouth',
+    figure: TEST,
+    changes: [
+      [['anchors', 'groundY'], 400],
+      ...[16, 17, 18, 19].map((i): Put => [['layers', i, 'synthetic'], true]),
+      added('topwear', { name: 'legwear-L', role: 'legwear', group: 'body', side: 'L', x: 140, y: 300, w: 60, h: 60 }),
+      added('topwear', { name: 'legwear-R', role: 'legwear', group: 'body', side: 'R', x: 110, y: 300, w: 60, h: 60 }),
+      added('topwear', { name: 'collar-front', role: 'collar-front', x: 110, y: 236, w: 80, h: 30, atlas: { x: 0.234375, y: 0.796875, w: 0.09375, h: 0.025390625 } }),
+    ],
+    stretches: [{ driver: { headYaw: 0.3, bodyLean: 0.8, jaw: 0.9, mouthRound: 0.4 }, frames: 40 }],
+    every: 11,
+    near: [110, 170, 215, 280, 3],
+  },
+  {
+    // Cut out of the neckwear it is drawn in, which is laid on rows below the atlas here.
+    name: 'a gem cut out of her necklace',
+    figure: BAKE,
+    changes: [24, 25, 26].map((i): Put => [['layers', i, 'armVariant', 'model'], null]),
+    stretches: [{ driver: {}, frames: 1 }, { driver: { bodyLean: -0.4, headYaw: 0.3 }, frames: 30 }],
+    every: 97,
+    near: [395, 660, 450, 740, 3],
+  },
+  {
+    name: 'modelled arms put where they are wanted',
+    figure: BAKE,
+    changes: [],
+    stretches: [
+      // From hanging, led a little, led far at once, the elbow swung, another gesture's hand, and let go.
+      { driver: {}, aims: { L: { out: 0.4, up: 0.1, forward: 0.3 } }, frames: 45 },
+      { driver: {}, aims: { L: { out: 0.42, up: 0.12, forward: 0.31 } }, frames: 1 },
+      { driver: { bodyLean: 0.5 }, aims: { L: { out: -0.1, up: 0.5, forward: 0.4, swivel: 0.3 } }, frames: 9 },
+      { driver: {}, aims: { L: { out: -0.1, up: 0.5, forward: 0.4, swivel: 0.6, hand: 'chest' }, R: { out: 0.6, up: 0.7, forward: 0, hand: 'none' } }, frames: 30 },
+      { driver: { handChestL: 1 }, aims: { L: null }, frames: 12 },
+      // Past its reach, and no aim at all.
+      { driver: { handChestL: 0 }, aims: { L: UNSOUND, R: { out: 3, up: 1, forward: 0.2 } }, frames: 60 },
+    ],
+    every: 47,
+  },
+  {
+    name: 'drawn arms, which cannot be aimed',
+    figure: BAKE,
+    changes: [24, 25, 26].map((i): Put => [['layers', i, 'armVariant', 'model'], null]),
+    stretches: [{ driver: { handWaveL: 1 }, aims: { L: { out: 0.4, up: 0.1, forward: 0.3 } }, frames: 30 }, { driver: { handWaveL: 0, handWaveR: 0.6 }, frames: 5 }],
+    every: 47,
+  },
+]
+
+function put(playback: Record<string, any>, changes: Put[]): Record<string, any> {
+  for (const [path, value] of changes) {
+    let at = playback as any
+    for (const key of path.slice(0, -1)) at = at[key]
+    const key = path.at(-1)!
+    // (A layer added: a copy of the one named, with the rest of it.)
+    if (key === -1) {
+      const { copy, ...given } = value as Record<string, unknown>
+      at.push({ ...structuredClone(at.find((layer: { name: string }) => layer.name === copy)), z: at.length, ...given })
+    }
+    else {
+      at[key] = value
+    }
+  }
+  return playback
+}
+
+async function main(): Promise<void> {
+  const root = new URL('../../', import.meta.url)
+  const script = (await build({ entryPoints: [new URL('host-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'HostOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
+  const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
+  try {
+    const page = await browser.newPage()
+    page.on('pageerror', error => console.error(`page: ${error.message}`))
+    await page.route('http://figure.test/**', (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><body></body>' })
+      const figure = [TEST, BAKE].find(dir => path === `/${dir}/atlas.png`)
+      if (figure) return route.fulfill({ contentType: 'image/png', body: readFileSync(new URL(`${figure}/atlas.png`, root)) })
+      return route.fulfill({ status: 404 })
+    })
+    await page.goto('http://figure.test/')
+    await page.addScriptTag({ content: script })
+    const cases: unknown[] = []
+    for (const { name, figure, changes, stretches, every, near } of CASES) {
+      const playback = put(JSON.parse(readFileSync(new URL(`${figure}/manifest.json`, root), 'utf8')).anime25dPlayback, changes)
+      const asked = { playback, atlas: `/${figure}/atlas.png`, stretches, every, near } as unknown as Request
+      const { gestures, aims, after } = await page.evaluate(`HostOracle.run(${JSON.stringify(asked)})`) as Answer
+      cases.push({
+        name,
+        figure,
+        changes,
+        stretches,
+        gestures,
+        aims,
+        // (Of the pose, only where her arms are: the rest of it is rust/fixtures/pose-oracle.json's.)
+        after: after.map(({ raised, pose, hits }) => ({ raised, arms: (JSON.parse(pose) as { arms: unknown }).arms, hits: hits.map(([x, y, hit]) => hit ? [x, y, hit.region, hit.layerIndex, hit.triangle, hit.u, hit.v] : [x, y]) })),
+      })
+    }
+    process.stdout.write(`${JSON.stringify({
+      about: 'rust/scripts/host-oracle.ts: the TypeScript player asked as a host asks it. `cases`: FigurePlayer on `figure`, its playback with each of `changes` ([path, value]) made to it, held still but as `stretches` ask (its driver, then each side\'s arm aimed, null letting it go), each for its `frames` at 60 a second. `gestures`: what each arm was drawn with; `aims`: the aim that holds each, then of one it was not drawn with. `after` each stretch: the gesture each arm has `raised`, its `arms` as its pose says them, and under pointers over the canvas (`hits`) [x, y, region, layer, triangle, u, v], or [x, y] of nothing. `versionsRead`: the versions of a playback it reads.',
+      versionsRead: ANIME25D_PLAYBACK_VERSIONS_READ,
+      cases,
+    })}\n`)
+  }
+  finally {
+    await browser.close()
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error)
+  process.exit(1)
+})
