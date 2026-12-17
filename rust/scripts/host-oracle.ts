@@ -116,6 +116,15 @@ const CASES: Case[] = [
     near: [86, 106, 214, 176, 3],
   },
   {
+    // Hearts in her half shut eyes, whose own whites are faded out already: the hearts are seen through them all the same.
+    name: 'hearts in eyes half shut',
+    figure: TEST,
+    changes: ['L', 'R'].map(side => added(`irides-${side}`, { name: `lovestruck-heart-${side}`, role: 'lovestruck-heart', fade: 'lovestruckHeart' })),
+    stretches: [{ driver: { lovestruck: 1, eyeEase: 0.6, lidL: 0.3, lidR: 0.25, headYaw: 0.3 }, frames: 40 }],
+    every: 47,
+    near: [90, 116, 210, 166, 3],
+  },
+  {
     name: 'drawn arms, which cannot be aimed',
     figure: BAKE,
     changes: [24, 25, 26].map((i): Put => [['layers', i, 'armVariant', 'model'], null]),
