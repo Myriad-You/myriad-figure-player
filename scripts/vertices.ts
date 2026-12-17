@@ -7,7 +7,8 @@
 //
 // cases.json is scripts/parity.ts's (its width, height and light are not read here), each case with an optional
 // `sampled`: the frames to read, 1 for the first sixtieth of a second (the last frame, `seconds` × 60, when not given),
-// so scripts/parity-cases-standing.json serves as it is. Every player is held and driven as for scripts/parity.ts: this
+// so scripts/parity-cases-standing.json serves as it is. A case with several `seconds`, or with what is asked on the way
+// (`then`, `random`), is not taken. Every player is held and driven as for scripts/parity.ts: this
 // player in headless Chromium (scripts/vertices.page.ts, through FigurePlayer.inspect), the Swift one in one
 // `swift test --filter dumpsVerticesForComparison` run (swift/Tests/…/RenderForComparison.swift), behind `--slot` when
 // given, built for release with `--release` (slower to build, much faster to step). out dir gets <port>.json: per
@@ -133,6 +134,8 @@ async function run(argv: string[]): Promise<void> {
   if (paths.length !== 3) throw new Error(USAGE)
   const [pkg, out, casesFile] = paths.map(p => resolve(p)) as [string, string, string]
   const cases = JSON.parse(readFileSync(casesFile, 'utf8')) as VertexCase[]
+  const moving = cases.find(c => typeof c.seconds !== 'number' || 'then' in c || 'random' in c)
+  if (moving) throw new Error(`${moving.name}: only a driver set once, read at one \`seconds\`, is taken here`)
   mkdirSync(out, { recursive: true })
   for (const port of ports) {
     const started = Date.now()
