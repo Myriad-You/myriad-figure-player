@@ -2,31 +2,40 @@
 // (rust/examples/render.rs) and the Swift player (swift/Tests/…/RenderForComparison.swift), each asked for the same
 // frame, and reports how far apart each two are.
 //
-//   pnpm parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software] [--size <w>x<h>]
+//   pnpm parity run <package dir> <out dir> <cases.json> [--next <package dir>] [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software] [--size <w>x<h>]
 //   pnpm parity diff <a.png> <b.png> [--heat <out.png>]
 //
-// cases.json is an array of { name, driver, seconds, width, height, dpr?, light?, atlas?, bustFade?, physics? }: the
-// driver by the TypeScript driver's names (docs/driver.json), the canvas by its CSS size and device pixel ratio (the
-// native players draw the buffer the TypeScript player makes of it: runtimePolicy.ts). `--rust` defaults to rust/target/release/examples/render
-// (built beforehand); each Rust frame is drawn twice or more (up to the constant `RUST_DRAWS`), the picture drawn most
-// kept. The Swift frames come from one `swift test --filter rendersAPackageForComparison` run, behind `--slot` (a
+// cases.json is an array of { name, driver, seconds, width, height, dpr?, light?, atlas?, bustFade?, physics?, then?,
+// random? }: the driver by the TypeScript driver's names (docs/driver.json), the canvas by its CSS size and device
+// pixel ratio (the native players draw the buffer the TypeScript player makes of it: runtimePolicy.ts). `seconds` may
+// be a list: one run drawn at each, its frames named `<name>-<seconds>`. `then` is what is asked of her on the way
+// (`ParityStep` in parity.page.ts: a pointer, another driver or light, a blink, the thinking sticker, the package
+// `--next` names in place of hers); `random` her chances in turn, the same in all three. `--rust` defaults to
+// rust/target/release/examples/render (built beforehand); each Rust frame is drawn twice or more (up to the constant
+// `RUST_DRAWS`), the picture drawn most kept. The Swift frames come from one `swift test --filter rendersAPackageForComparison` run, behind `--slot` (a
 // command the run is wrapped in, such as a machine's build queue) when given. `--render` draws only those ports again
 // (`none`: compares the frames out dir has); a frame a port cannot draw (Swift without a driver field) is reported as
 // not drawn.
 //
 // Each is asked for the driver through its own player's driving (set(), eased toward over `seconds`, kept within her
-// motion envelope, her head following her torso's turn): this player's FigurePlayer, the Rust one's FigureCore and the
+// motion envelope, her head following her torso's turn): this player's FigurePlayer, the Rust one's FigurePlayer and the
 // Swift one's RigFigurePlayer. So a difference in a pose is in how a port drives her or how it draws her.
 //
 // A switch in the driver (`autoBlink`, `idleSway`, …) is set over holding her still, in all three. Blinks are decided by
-// chance, and the Rust player's is its own: a frame with `autoBlink` on is the same in the three only to the end of her
-// first blink (from 1.8 s; its shape has no chance in it), and only where her gaze shifts less than `GAZE_BLINK_TRAVEL`
-// (a far look may bring a blink on by chance).
+// chance: each is 0.5 in all three, or the case's `random`.
+//
+// The thinking sticker is never shown by a player's own driving (the basic one): a case that shows it gives each player
+// a driving that is the basic one but for `spinnerLevel` (and `jawBoost`, for one that speaks). A swap in the native
+// players is as a host does it: the player takes the package, and a renderer is made for it. The Rust one's light is then
+// taken as it was last asked for, at once (its renderer cannot go on from another's), while in the other two it goes on
+// easing: a swap while a light changes differs there.
 //
 // The case files in this folder between them ask for every number of docs/driver.json: parity-cases-gestures.json,
 // -standing.json, -head.json (her head's turn, her body, hair and arms), -face.json (her eyes, brows, mouth and
-// stickers) and -light.json (docs/light.md). The last three are at a bust's size; `--size 1150x1533` draws them for a
-// standing figure. Those with a gesture's number are for a package with gesture arms.
+// stickers) and -light.json (docs/light.md); -moving.json (following the pointer, singing, the thinking sticker, a light
+// coming on, changing and going, her idle life, a blink after the first), -pixels.json (device pixel ratios) and
+// -swap.json (another package taken, `--next`) have what happens on the way. All but the first two are at a bust's size;
+// `--size 1150x1533` draws them for a standing figure. Those with a gesture's number are for a package with gesture arms.
 //
 // Each two frames are compared premultiplied, channel by channel, in 1/255 units: the largest and mean difference of
 // each channel, how many pixels differ by more than 1/255, and where: on her outline (within 2 px of where coverage
@@ -34,7 +43,7 @@
 // tips, a glow) or inside her, the last in clusters with their boxes. The same either way round. out dir gets the
 // frames, report.json and, per pair and case, a heat map of the differences (×8).
 
-import type { ParityFrame } from './parity.page'
+import type { ParityRun, ParityStep } from './parity.page'
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -45,11 +54,13 @@ import { deflateSync, inflateSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
 import { resolveAnime25DRenderSurface } from '../src/anime25drig/runtimePolicy'
+import { frameAt, framesBefore } from './parityFrames'
 
-const USAGE = `usage: parity run <package dir> <out dir> <cases.json> [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software] [--size <w>x<h>]
+const USAGE = `usage: parity run <package dir> <out dir> <cases.json> [--next <package dir>] [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software] [--size <w>x<h>]
        parity diff <a.png> <b.png> [--heat <out.png>]`
 
-interface Case extends ParityFrame { name: string, physics?: boolean }
+/** `sampled` is scripts/vertices.ts's, whose cases these may be too; nothing here reads it. */
+interface Case extends Omit<ParityRun, 'seconds'> { name: string, seconds: number | number[], physics?: boolean, sampled?: number[] }
 type Port = 'ts' | 'rs' | 'sw'
 const REPO = fileURLToPath(new URL('..', import.meta.url))
 const PORTS: readonly Port[] = ['ts', 'rs', 'sw']
@@ -301,7 +312,63 @@ export function describe(d: Difference): string {
 
 // ---- Rendering ------------------------------------------------------------------------------------------------------
 
-async function renderTs(pkg: string, cases: Case[], out: string, software: boolean): Promise<string> {
+/** A package by its directory, and the size of its canvas. */
+interface Package { dir: string, pixels: { width: number, height: number } }
+
+function packageAt(dir: string): Package {
+  return { dir, pixels: (JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { anime25dPlayback: { pixelCanvas: Package['pixels'] } }).anime25dPlayback.pixelCanvas }
+}
+
+/** Her package, and the one a step takes in its place. */
+interface Packages { live: Package, next?: Package }
+
+const CASE_KEYS = new Set<string>(['name', 'driver', 'seconds', 'width', 'height', 'dpr', 'light', 'atlas', 'bustFade', 'physics', 'then', 'random', 'sampled'] satisfies Array<keyof Case>)
+const STEP_KEYS = new Set<string>(['at', 'package', 'driver', 'pointer', 'spinner', 'jawBoost', 'blink', 'light', 'immediate', 'atlas'] satisfies Array<keyof ParityStep>)
+
+/**
+ * Throws for a case that would be drawn otherwise than it is written, alike in every player and so unseen in the
+ * comparison, or otherwise in one of them: a field of the case, a step or the driver by a name there is none of, a
+ * number past its bounds (which not every player keeps it to), no chances at all, a step no frame comes after.
+ */
+export function checkCase(c: Case): void {
+  const manifest = JSON.parse(readFileSync(join(REPO, 'docs/driver.json'), 'utf8')) as Record<'numbers' | 'switches', Array<{ name: string, min?: number, max?: number }>>
+  const other = Object.keys(c).find(key => !CASE_KEYS.has(key))
+  if (other) throw new Error(`${c.name}: a case has no ${other}`)
+  const bounds = new Map(manifest.numbers.map(({ name, min = -Infinity, max = Infinity }) => [name, [min, max]] as const))
+  const kinds = new Map([...manifest.numbers.map(({ name }) => [name, 'number'] as const), ...manifest.switches.map(({ name }) => [name, 'boolean'] as const)])
+  for (const [name, value] of [c.driver, ...(c.then ?? []).map(step => step.driver ?? {})].flatMap(driver => Object.entries(driver))) {
+    const kind = kinds.get(name)
+    if (!kind) throw new Error(`${c.name}: the driver has no ${name}`)
+    // eslint-disable-next-line valid-typeof
+    if (typeof value !== kind) throw new Error(`${c.name}: the driver's ${name} is a ${kind}`)
+    const [min, max] = bounds.get(name) ?? [-Infinity, Infinity]
+    if (typeof value === 'number' && !(value >= min && value <= max)) throw new Error(`${c.name}: the driver's ${name} is ${min} to ${max}`)
+  }
+  if (c.random?.length === 0) throw new Error(`${c.name}: \`random\` is one chance at least`)
+  const last = frameAt(Math.max(...[c.seconds].flat()))
+  for (const step of c.then ?? []) {
+    const unknown = Object.keys(step).find(key => !STEP_KEYS.has(key))
+    if (unknown) throw new Error(`${c.name}: a step has no ${unknown}`)
+    if (!(step.at >= 0 && framesBefore(step.at) < last)) throw new Error(`${c.name}: no frame is drawn after a step at ${step.at}`)
+  }
+}
+
+/** The frames a case draws: its name, or its name and their seconds when it draws several; and their sizes. */
+export function framesOf(c: Case, { live, next }: Packages): Array<{ name: string, seconds: number, size: [number, number] }> {
+  const all = [c.seconds].flat()
+  if (all.length === 0 || all.some((s, i) => i > 0 && frameAt(s) <= frameAt(all[i - 1]!))) throw new Error(`${c.name}: \`seconds\` are each a later frame than the one before`)
+  const steps = c.then ?? []
+  if (steps.some((s, i) => i > 0 && s.at < steps[i - 1]!.at)) throw new Error(`${c.name}: \`then\` is in the order it happens`)
+  const swap = steps.find(s => s.package)
+  if (swap && !next) throw new Error(`${c.name}: a step swaps her package; name the other one with --next`)
+  return all.map(seconds => ({
+    name: Array.isArray(c.seconds) ? `${c.name}-${seconds}` : c.name,
+    seconds,
+    size: bufferSize(c, swap && framesBefore(swap.at) < frameAt(seconds) ? next! : live),
+  }))
+}
+
+async function renderTs(packages: Packages, cases: Case[], out: string, software: boolean): Promise<string> {
   const bundled = await build({
     entryPoints: [join(REPO, 'scripts/parity.page.ts')],
     bundle: true,
@@ -312,11 +379,18 @@ async function renderTs(pkg: string, cases: Case[], out: string, software: boole
     write: false,
     logLevel: 'warning',
   })
-  const manifest = readFileSync(join(pkg, 'manifest.json'), 'utf8')
-  const atlas = readFileSync(join(pkg, 'atlas.png'))
   // The light atlas is made from the atlas's straight pixels, decoded here as the native players decode them (a 2D
   // canvas would keep them premultiplied).
-  const straight = cases.some(c => c.atlas && c.light !== undefined) ? readPng(atlas) : null
+  const lit = cases.some(c => (c.atlas && c.light !== undefined) || c.then?.some(step => step.atlas))
+  const served = new Map<string, { contentType: string, headers?: Record<string, string>, body: Buffer }>()
+  for (const [name, pkg] of [['atlas', packages.live], ['next', packages.next]] as const) {
+    if (!pkg) continue
+    const atlas = readFileSync(join(pkg.dir, 'atlas.png'))
+    served.set(`/${name}.png`, { contentType: 'image/png', body: atlas })
+    if (!lit) continue
+    const straight = readPng(atlas)
+    served.set(`/${name}.rgba`, { contentType: 'application/octet-stream', headers: { 'x-width': String(straight.width), 'x-height': String(straight.height) }, body: Buffer.from(straight.rgba) })
+  }
   const browser = await chromium.launch({
     headless: true,
     args: software ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--enable-gpu', '--ignore-gpu-blocklist'],
@@ -329,22 +403,21 @@ async function renderTs(pkg: string, cases: Case[], out: string, software: boole
     await page.route('http://figure.test/**', route => {
       const path = new URL(route.request().url()).pathname
       if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><body style="margin:0"></body>' })
-      if (path === '/atlas.png') return route.fulfill({ contentType: 'image/png', body: atlas })
-      if (path === '/atlas.rgba' && straight) {
-        return route.fulfill({ contentType: 'application/octet-stream', headers: { 'x-width': String(straight.width), 'x-height': String(straight.height) }, body: Buffer.from(straight.rgba) })
-      }
-      return route.fulfill({ status: 404 })
+      return route.fulfill(served.get(path) ?? { status: 404 })
     })
     await page.goto('http://figure.test/')
     await page.addScriptTag({ content: bundled.outputFiles[0]!.text })
-    await page.evaluate(`window.parityManifest = ${manifest}`)
+    const manifestOf = (pkg: Package | undefined) => pkg ? readFileSync(join(pkg.dir, 'manifest.json'), 'utf8') : 'null'
+    await page.evaluate(`window.parityManifest = ${manifestOf(packages.live)}; window.parityNext = ${manifestOf(packages.next)}; null`)
     renderer = await page.evaluate('MyriadParity.renderer()') as string
     for (const c of cases) {
-      const frame: ParityFrame = { ...c, driver: c.physics === false ? { ...c.driver, physics: false } : c.driver }
-      const got = await page.evaluate(`MyriadParity.render(window.parityManifest, ${JSON.stringify(frame)})`) as { png: string, width: number, height: number }
-      const [w, h] = bufferSize(c)
-      if (got.width !== w || got.height !== h) throw new Error(`${c.name}: the TypeScript player drew ${got.width} × ${got.height}, not ${w} × ${h}`)
-      writeFileSync(join(out, `ts-${c.name}.png`), Buffer.from(got.png, 'base64'))
+      const run: ParityRun = { ...c, seconds: [c.seconds].flat(), driver: c.physics === false ? { ...c.driver, physics: false } : c.driver }
+      const got = await page.evaluate(`MyriadParity.render(window.parityManifest, ${JSON.stringify(run)}, window.parityNext)`) as Array<{ png: string, width: number, height: number }>
+      framesOf(c, packages).forEach(({ name, size: [w, h] }, i) => {
+        const { png, width, height } = got[i]!
+        if (width !== w || height !== h) throw new Error(`${name}: the TypeScript player drew ${width} × ${height}, not ${w} × ${h}`)
+        writeFileSync(join(out, `ts-${name}.png`), Buffer.from(png, 'base64'))
+      })
     }
   }
   finally {
@@ -353,12 +426,26 @@ async function renderTs(pkg: string, cases: Case[], out: string, software: boole
   return renderer
 }
 
-let pixelCanvas = { width: 1, height: 1 }
-
 /** The buffer the TypeScript player gives a canvas of the case's CSS size: what the native players are asked to draw. */
-function bufferSize(c: Case): [number, number] {
-  const surface = resolveAnime25DRenderSurface({ sourceWidth: pixelCanvas.width, sourceHeight: pixelCanvas.height, cssWidth: c.width, cssHeight: c.height, devicePixelRatio: c.dpr ?? 1 })
+function bufferSize(c: Case, { pixels }: Package): [number, number] {
+  const surface = resolveAnime25DRenderSurface({ sourceWidth: pixels.width, sourceHeight: pixels.height, cssWidth: c.width, cssHeight: c.height, devicePixelRatio: c.dpr ?? 1 })
   return [surface.bufferWidth, surface.bufferHeight]
+}
+
+/**
+ * What a native render is asked for past one frame of a driver set once, as JSON: the frames drawn before the last (the
+ * picture it is asked for), what is asked on the way (by the frames drawn before it), and her chances.
+ */
+function scriptOf(c: Case, packages: Packages, file: (name: string) => string): string | undefined {
+  const before = framesOf(c, packages).slice(0, -1)
+  if (before.length === 0 && !c.then && !c.random) return undefined
+  const { next } = packages
+  const [width, height] = next ? bufferSize(c, next) : []
+  return JSON.stringify({
+    random: c.random ?? [0.5],
+    shots: before.map(({ name, seconds }) => ({ frames: frameAt(seconds), file: file(name) })),
+    then: (c.then ?? []).map(({ at, package: swaps, ...asked }) => ({ ...asked, frames: framesBefore(at), ...(swaps ? { package: { dir: next!.dir, width, height } } : {}) })),
+  })
 }
 
 /** What a child's output may run to (a cold Swift build behind --slot says a lot). */
@@ -378,26 +465,30 @@ function withoutRenderSettings(): NodeJS.ProcessEnv {
  */
 const RUST_DRAWS = 5
 
-/** Draws each case's Rust frame twice, more when they differ, and keeps the one drawn most; how many took more. */
-function renderRust(pkg: string, cases: Case[], out: string, binary: string): number {
+/** Draws each case's Rust frames twice, more when they differ, and keeps those drawn most; how many took more. */
+function renderRust(packages: Packages, cases: Case[], out: string, binary: string): number {
   if (!existsSync(binary)) throw new Error(`no ${binary}: build it with cargo build --release --example render (in rust/)`)
   let redrawn = 0
   for (const c of cases) {
-    const file = join(out, `rs-${c.name}.png`)
-    const [w, h] = bufferSize(c)
-    const args = [pkg, JSON.stringify(c.driver), String(c.seconds), String(w), String(h), file]
+    const frames = framesOf(c, packages)
+    const fileOf = (name: string) => join(out, `rs-${name}.png`)
+    const files = frames.map(({ name }) => fileOf(name))
+    const last = frames.at(-1)!
+    const args = [packages.live.dir, JSON.stringify(c.driver), String(last.seconds), ...bufferSize(c, packages.live).map(String), fileOf(last.name)]
     if (c.light !== undefined) args.push(JSON.stringify(c.light), ...(c.atlas ? ['atlas'] : []))
+    const script = scriptOf(c, packages, fileOf)
+    if (script) args.push(`script=${script}`)
     const env = withoutRenderSettings()
     if (c.physics === false) env.PHYSICS = '0'
     if (c.bustFade) env.BUST_FADE = '1'
     const drawn: Buffer[] = []
     const kept = (): Buffer | undefined => mostDrawn(drawn)
     while (kept() === undefined && drawn.length < RUST_DRAWS) {
-      rmSync(file, { force: true })
+      for (const file of files) rmSync(file, { force: true })
       const run = spawnSync(binary, args, { env, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', maxBuffer: MAX_BUFFER })
       if (run.error) throw run.error
       if (run.status !== 0) throw new Error(`${c.name}: the Rust render failed\n${run.stderr}`)
-      drawn.push(readFileSync(file))
+      drawn.push(Buffer.concat(files.map(file => readFileSync(file))))
     }
     // The draw that settles it is of the picture kept, and the last written.
     if (kept() === undefined) throw new Error(`${c.name}: the Rust render drew ${RUST_DRAWS} times without one picture drawn more than any other`)
@@ -414,7 +505,7 @@ export function mostDrawn(drawn: readonly Buffer[]): Buffer | undefined {
   return most >= 2 && counts.every((n, i) => n < most || drawn[i]!.equals(drawn[at]!)) ? drawn[at] : undefined
 }
 
-function renderSwift(pkg: string, cases: Case[], out: string, slot: string | undefined): void {
+function renderSwift(packages: Packages, cases: Case[], out: string, slot: string | undefined): void {
   // One spec a line, all in one run (RenderForComparison.swift); the bust fade and physics are the run's, so one run
   // for each of them asked for.
   const runs = new Map<string, Case[]>()
@@ -424,9 +515,12 @@ function renderSwift(pkg: string, cases: Case[], out: string, slot: string | und
   }
   for (const some of runs.values()) {
     const specs = some.map((c) => {
-      const [w, h] = bufferSize(c)
-      const fields = [pkg, JSON.stringify(c.driver), String(c.seconds), String(w), String(h), join(out, `sw-${c.name}.png`)]
+      const fileOf = (name: string) => join(out, `sw-${name}.png`)
+      const last = framesOf(c, packages).at(-1)!
+      const fields = [packages.live.dir, JSON.stringify(c.driver), String(last.seconds), ...bufferSize(c, packages.live).map(String), fileOf(last.name)]
       if (c.light !== undefined) fields.push(JSON.stringify(c.light), ...(c.atlas ? ['atlas'] : []))
+      const script = scriptOf(c, packages, fileOf)
+      if (script) fields.push(`script=${script}`)
       return fields.join('|')
     })
     const command = ['swift', 'test', '--filter', 'rendersAPackageForComparison']
@@ -436,7 +530,7 @@ function renderSwift(pkg: string, cases: Case[], out: string, slot: string | und
     env.DEVELOPER_DIR ??= '/Applications/Xcode.app/Contents/Developer'
     if (some[0]!.bustFade) env.BUST_FADE = '1'
     if (some[0]!.physics === false) env.PHYSICS = '0'
-    for (const c of some) rmSync(join(out, `sw-${c.name}.png`), { force: true })
+    for (const { name } of some.flatMap(c => framesOf(c, packages))) rmSync(join(out, `sw-${name}.png`), { force: true })
     const run = spawnSync(file!, args, { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: MAX_BUFFER })
     if (run.error) throw run.error
     // A frame it cannot draw (a driver field it does not have) is recorded and the rest drawn: reported, not fatal.
@@ -463,6 +557,7 @@ async function run(argv: string[]): Promise<void> {
   let slot: string | undefined
   let software = false
   let size: [number, number] | undefined
+  let next: Package | undefined
   const value = (i: number): string => {
     const v = argv[i]
     if (v === undefined || v.startsWith('--')) throw new Error(`${argv[i - 1]} takes a value\n${USAGE}`)
@@ -478,6 +573,7 @@ async function run(argv: string[]): Promise<void> {
     const arg = argv[i]!
     if (arg === '--ports') ports = portsOf(value(++i))
     else if (arg === '--render') render = value(++i) === 'none' ? [] : portsOf(argv[i]!)
+    else if (arg === '--next') next = packageAt(resolve(value(++i)))
     else if (arg === '--rust') rust = resolve(value(++i))
     else if (arg === '--slot') slot = resolve(value(++i))
     else if (arg === '--software') software = true
@@ -488,39 +584,42 @@ async function run(argv: string[]): Promise<void> {
   if (paths.length !== 3) throw new Error(USAGE)
   const [pkg, out, casesFile] = paths.map(p => resolve(p)) as [string, string, string]
   const cases = (JSON.parse(readFileSync(casesFile, 'utf8')) as Case[]).map(c => size ? { ...c, width: size[0], height: size[1] } : c)
-  pixelCanvas = (JSON.parse(readFileSync(join(pkg, 'manifest.json'), 'utf8')) as { anime25dPlayback: { pixelCanvas: typeof pixelCanvas } }).anime25dPlayback.pixelCanvas
+  cases.forEach(checkCase)
+  const packages: Packages = { live: packageAt(pkg), next }
+  const frames = cases.flatMap(c => framesOf(c, packages))
+  if (new Set(frames.map(({ name }) => name)).size < frames.length) throw new Error('two frames of one name')
   mkdirSync(out, { recursive: true })
   const drawing = render ?? ports
-  const report: Record<string, unknown> = { package: pkg, cases: {} }
+  const report: Record<string, unknown> = { package: pkg, ...(next ? { next: next.dir } : {}), cases: {} }
   if (drawing.includes('ts')) {
     const started = Date.now()
-    report.tsRenderer = await renderTs(pkg, cases, out, software)
-    console.log(`ts: ${cases.length} frames in ${((Date.now() - started) / 1000).toFixed(1)} s on ${report.tsRenderer}`)
+    report.tsRenderer = await renderTs(packages, cases, out, software)
+    console.log(`ts: ${frames.length} frames in ${((Date.now() - started) / 1000).toFixed(1)} s on ${report.tsRenderer}`)
   }
   if (drawing.includes('rs')) {
     const started = Date.now()
-    const redrawn = renderRust(pkg, cases, out, rust)
-    console.log(`rs: ${cases.length} frames in ${((Date.now() - started) / 1000).toFixed(1)} s${redrawn > 0 ? ` (${redrawn} drawn more than twice: two draws differed)` : ''}`)
+    const redrawn = renderRust(packages, cases, out, rust)
+    console.log(`rs: ${frames.length} frames in ${((Date.now() - started) / 1000).toFixed(1)} s${redrawn > 0 ? ` (${redrawn} drawn more than twice: two draws differed)` : ''}`)
   }
   if (drawing.includes('sw')) {
     const started = Date.now()
-    renderSwift(pkg, cases, out, slot)
-    console.log(`sw: ${cases.length} frames in ${((Date.now() - started) / 1000).toFixed(1)} s`)
+    renderSwift(packages, cases, out, slot)
+    console.log(`sw: ${frames.length} frames in ${((Date.now() - started) / 1000).toFixed(1)} s`)
   }
-  for (const c of cases) {
+  for (const { name } of frames) {
     const pictures: Partial<Record<Port, Picture>> = {}
     const pairs: Record<string, Difference | 'not drawn' | { error: string }> = {}
-    for (const p of ports.filter(p => existsSync(join(out, `${p}-${c.name}.png`)))) {
+    for (const p of ports.filter(p => existsSync(join(out, `${p}-${name}.png`)))) {
       try {
-        pictures[p] = readPng(readFileSync(join(out, `${p}-${c.name}.png`)))
+        pictures[p] = readPng(readFileSync(join(out, `${p}-${name}.png`)))
       }
       catch (error) {
         // A frame that does not read is reported with the pairs it is in, not the run's end.
-        console.log(`  ${p}-${c.name}.png: ${error instanceof Error ? error.message : error}`)
+        console.log(`  ${p}-${name}.png: ${error instanceof Error ? error.message : error}`)
       }
     }
     const drawn = ports.filter(p => pictures[p])
-    console.log(`== ${c.name}${drawn.length < ports.length ? `  (not drawn: ${ports.filter(p => !drawn.includes(p)).join(', ')})` : ''}`)
+    console.log(`== ${name}${drawn.length < ports.length ? `  (not drawn: ${ports.filter(p => !drawn.includes(p)).join(', ')})` : ''}`)
     for (const [x, y] of [['ts', 'rs'], ['ts', 'sw'], ['rs', 'sw']] as const) {
       if (!ports.includes(x) || !ports.includes(y)) continue
       if (!pictures[x] || !pictures[y]) {
@@ -540,10 +639,10 @@ async function run(argv: string[]): Promise<void> {
       }
       const { difference: d, heat } = compared
       pairs[`${x}-${y}`] = d
-      writeFileSync(join(out, `heat-${x}-${y}-${c.name}.png`), writePng(heat))
+      writeFileSync(join(out, `heat-${x}-${y}-${name}.png`), writePng(heat))
       console.log(`  ${x}-${y}  ${describe(d)}`)
     }
-    ;(report.cases as Record<string, unknown>)[c.name] = pairs
+    ;(report.cases as Record<string, unknown>)[name] = pairs
   }
   writeFileSync(join(out, 'report.json'), `${JSON.stringify(report, null, 1)}\n`)
 }
