@@ -826,9 +826,7 @@ pub(crate) fn shelled(playback: &Playback, layer: &Layer) -> bool {
     let on = shell.enabled && shell.blend > 0.0;
     let group = layer.group.as_deref();
     let torso = matches!(layer.role.as_str(), "neck" | "collar-front" | "collar-back" | "topwear" | "bottomwear" | "handwear");
-    // `bindBodyTurnKeyform` on a bust, every key read (`playbackBodyKeys`): its piece's own, else the skirt's.
-    let keyed = group == Some("body")
-        && playback.body_turn_keyforms.as_ref().is_some_and(|keys| layer.own_key.as_ref().is_some_and(|own| keys.contains_key(own)) || keys.contains_key(&layer.role));
+    let keyed = crate::figure::turns_by_key(playback, layer);
     (group == Some("head") && on) || (group == Some("body") && torso && on && shell.torso.enabled && shell.torso.blend > 0.0) || keyed
 }
 

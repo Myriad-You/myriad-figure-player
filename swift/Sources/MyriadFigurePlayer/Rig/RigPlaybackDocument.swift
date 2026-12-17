@@ -140,7 +140,8 @@ public struct RigPlaybackDocument: Sendable {
         figureStance = json.object["figureStance"]?.string == "float" ? .float : json.object["figureStance"] == nil ? nil : .ground
         let points = [a.face.x0,a.face.x1,a.face.y0,a.face.y1,a.face.cx,a.face.cy,a.mouth.x0,a.mouth.x1,a.mouth.y0,a.mouth.y1,a.mouth.cx,a.mouth.cy,a.neckPivot.x,a.neckPivot.y,a.bodyPivot.x,a.bodyPivot.y,a.neckTop,a.neckBottom,a.faceScale]
         guard a.skeleton?.valid ?? true, a.groundY.map(\.isFinite) ?? true, points.allSatisfy(\.isFinite), a.faceScale > 0, a.face.x1 > a.face.x0, a.face.y1 > a.face.y0,
-              a.mouth.x1 > a.mouth.x0, a.mouth.y1 > a.mouth.y0,
+              // (A mouth drawn as a line has its edges in one place: `isBox`.)
+              a.mouth.x1 >= a.mouth.x0, a.mouth.y1 >= a.mouth.y0,
               [a.eyeL,a.eyeR].compactMap({ $0 }).allSatisfy({ [$0.x0,$0.x1,$0.y0,$0.y1,$0.icx,$0.icy,$0.closeY].allSatisfy(\.isFinite) }) else { throw FigureError.invalid(String(localized: "rigAsset.error.playbackAnchors", defaultValue: "完整播放锚点无效")) }
         for l in raw.layers {
             guard l.depth.isFinite, l.z.map(\.isFinite) ?? true, l.phys == nil || l.phys == "hair", l.strands.count <= 512,

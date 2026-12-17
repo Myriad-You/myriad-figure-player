@@ -18,11 +18,11 @@ interface Request {
   switches: Partial<Anime25DDriver>
   /** Only these layers' (by name) when given. */
   only?: string[]
-  /** Of each layer's vertices every how many are reported, from the first; all of them when not given. */
-  every?: number
+  /** How many of each layer's vertices are reported at most, evenly from the first; all of them when not given. */
+  most?: number
 }
 
-export async function run({ manifest, frames, sampled, dt, switches, only, every = 1 }: Request): Promise<unknown[]> {
+export async function run({ manifest, frames, sampled, dt, switches, only, most }: Request): Promise<unknown[]> {
   const canvas = document.createElement('canvas')
   const playback = manifest.anime25dPlayback
   // With no blinks, sway or pointer, nothing in it is random; seeded all the same.
@@ -44,11 +44,12 @@ export async function run({ manifest, frames, sampled, dt, switches, only, every
       order: pose ? Array.from(pose.order) : null,
       layers: seen.layers.filter((layer) => !only || only.includes(layer.name)).map((layer) => {
         const drawn: number[] = []
-        for (let i = 0; i < layer.placed.length; i += 2 * every) {
+        const step = most === undefined ? 1 : Math.ceil(layer.placed.length / 2 / most) | 1
+        for (let i = 0; i < layer.placed.length; i += 2 * step) {
           const p = seen.draw({ x: layer.placed[i]!, y: layer.placed[i + 1]! })
           drawn.push(round(p.x), round(p.y))
         }
-        return { name: layer.name, opacity: round(layer.opacity), drawn, ...(every > 1 ? { vertices: layer.placed.length / 2 } : {}) }
+        return { name: layer.name, opacity: round(layer.opacity), drawn, ...(most !== undefined ? { vertices: layer.placed.length / 2, every: step } : {}) }
       }),
     })
   }

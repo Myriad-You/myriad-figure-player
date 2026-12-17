@@ -689,11 +689,53 @@ fn her_chest_moves_after_her_head_and_her_top_rises_with_her_breath() {
     after.carry_on(&none);
     d[Key::angleX] = 0.5;
     assert_eq!(after.step(&d, 0.2, 1.0 / 60.0, 1.0, true).offset, first.step(&d, 0.2, 1.0 / 60.0, 1.0, true).offset);
-    // A profile that does not read leaves her without one; her rig still reads.
+    // A package that says nothing of her chest is read without one; one whose word of it does not read is no package.
+    let read = |chest: Option<serde_json::Value>| {
+        let layers = vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])];
+        Playback::read(&chest.map_or_else(|| manifest(layers.clone()), |chest| manifest_with(layers.clone(), json!({"chestProfile": chest}))))
+    };
+    assert!(Chest::new(&read(None).unwrap()).is_none());
     let mut wrong = profile;
-    wrong["version"] = json!(3);
-    assert!(chest(wrong).is_none());
-    assert!(chest(json!("flat")).is_none());
+    for version in [json!(3), json!("2"), json!(2.5)] {
+        wrong["version"] = version;
+        assert!(read(Some(wrong.clone())).is_err(), "{wrong}");
+    }
+    wrong["version"] = json!(2.0);
+    assert!(read(Some(wrong)).is_ok() && read(Some(json!("flat"))).is_err());
+}
+
+#[test]
+fn a_package_is_taken_or_refused_as_every_reader_of_the_format_does() {
+    // contracts/figure_package_conformance.json, which the server's and the TypeScript player's validators are held to.
+    let cases: serde_json::Value = serde_json::from_str(include_str!("../../contracts/figure_package_conformance.json")).unwrap();
+    assert!(cases["cases"].as_array().is_some_and(|cases| cases.len() > 40));
+    let mut wrong = Vec::new();
+    for case in cases["cases"].as_array().unwrap() {
+        let mut package = cases["packages"][case["package"].as_str().unwrap()].clone();
+        for put in case["set"].as_array().into_iter().flatten() {
+            let (within, key) = put[0].as_str().unwrap().rsplit_once('/').unwrap();
+            match package.pointer_mut(within).unwrap() {
+                serde_json::Value::Array(items) => items[key.parse::<usize>().unwrap()] = put[1].clone(),
+                fields => fields[key] = put[1].clone(),
+            }
+        }
+        for path in case["remove"].as_array().into_iter().flatten() {
+            let (within, key) = path.as_str().unwrap().rsplit_once('/').unwrap();
+            assert!(package.pointer_mut(within).unwrap().as_object_mut().unwrap().remove(key).is_some(), "{path}");
+        }
+        // `"FLOAT:8.0"` is that number, written so.
+        let text = json!({"anime25dPlayback": package}).to_string();
+        let mut parts = text.split("\"FLOAT:");
+        let mut written = parts.next().unwrap().to_string();
+        for part in parts {
+            written.push_str(&part.replacen('"', "", 1));
+        }
+        let read = Playback::read(written.as_bytes());
+        if read.is_ok() != case["valid"].as_bool().unwrap() {
+            wrong.push(format!("{}: {:?}", case["name"], read.err()));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 

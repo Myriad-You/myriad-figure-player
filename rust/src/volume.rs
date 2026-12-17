@@ -224,6 +224,16 @@ impl Volumes {
         moved.map(|m| [m[0] as f32, m[1] as f32])
     }
 
+    /// How far her head gives.
+    pub(crate) fn head_stretch(&self) -> f64 {
+        self.head.as_ref().map_or(0.0, |(_, jelly)| jelly.stretch)
+    }
+
+    /// How far a point of her head drawn at `rest` would give at `stretch`.
+    pub(crate) fn on_head(&self, rest: [f32; 2], stretch: f64) -> [f32; 2] {
+        self.head.as_ref().map_or([0.0; 2], |(element, _)| element.displacement(rest.map(f64::from), stretch, 0.0).map(|v| v as f32))
+    }
+
     /// Where her head's volume last hung from.
     #[cfg(test)]
     pub(crate) fn chin(&self) -> Option<[f64; 2]> {

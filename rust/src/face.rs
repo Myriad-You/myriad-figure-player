@@ -177,6 +177,8 @@ struct Part {
     head: bool,
     /// Carried whole, as its middle is (`carried_whole`), not point by point.
     whole: bool,
+    /// Moved point by point in its own place besides (`localDynamic`).
+    local: bool,
     /// Only the body's layers follow the head a little; others not at all.
     body: bool,
     /// How far in front of the face plane, 1 on it.
@@ -186,6 +188,8 @@ struct Part {
     mode: Option<Mode>,
     /// Its turn as drawn, vertex by vertex.
     keyform: Option<Bound>,
+    /// On a bust, her body's turn as drawn there, in place of her torso's cylinder (`bodyTurnKeyform`).
+    body_key: Option<Bound>,
     feature: Option<Feature>,
     /// What her pose corrections move it by at their corners, vertex by vertex.
     corrections: Vec<Correction>,
@@ -226,15 +230,12 @@ enum TorsoMode {
     Surface,
     /// A sleeve, as one drawing hanging from its anchor.
     Sleeve,
-    /// What is hung on the neck or the clothes, carried at its middle as they are there.
-    Carried,
 }
 
 /// The mouth materials in the Mac's order.
 pub(crate) const CLOSE: usize = 0;
 pub(crate) const OPEN: usize = 1;
 const ROUND: usize = 3;
-const MANIAC: usize = 5;
 pub(crate) const MATERIALS: [&str; 6] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthManiac"];
 
 /// What of her rig the face's motion needs, read once.
@@ -274,7 +275,6 @@ impl Figure {
 
     pub fn new(playback: &Playback, mesh: &Mesh) -> Figure {
         let a = &playback.anchors;
-        let eyes = a.eye_l.is_some() && a.eye_r.is_some();
         let features = turn::features(&playback.layers);
         let parts = playback
             .layers
@@ -283,11 +283,12 @@ impl Figure {
             .zip(features)
             .map(|((layer, range), feature)| {
                 let rest = range.clone().map_or(&[][..], |r| &mesh.rest[r]);
-                let mut part = part(layer, eyes);
+                let mut part = part(layer, a);
                 part.whole = crate::piece_swing::carried_whole(playback, layer);
                 part.feature = feature;
                 part.corrections = Correction::bind(&playback.shell_profile, part.mode, layer, rest);
                 part.keyform = playback.turn_keyforms.as_ref().and_then(|k| keyform::bind_part(k, layer, rest));
+                part.body_key = crate::figure::bust_key(playback, layer, rest);
                 // Its lifted highlight looks with it.
                 if let (Kind::Iris(side), Some(keyforms)) = (part.kind, &playback.turn_keyforms) {
                     part.gaze = a.eye(side).and_then(|eye| Gaze::bind(keyforms, layer, eye));
@@ -353,20 +354,22 @@ impl Figure {
     }
 }
 
-fn part(layer: &Layer, eyes: bool) -> Part {
-    let side = layer.side();
+fn part(layer: &Layer, anchors: &crate::package::Anchors) -> Part {
     let fade = layer.fade.as_deref();
-    let kind = match (layer.role.as_str(), fade, side) {
-        ("eye-close" | "eye-close2", _, Some(s)) if eyes => Kind::EyeClose(s),
-        ("irides", Some("eyeOpen"), Some(s)) if eyes => Kind::Iris(s),
-        (_, Some("eyeOpen"), Some(s)) if eyes => Kind::Lid(s),
-        ("eyebrow", _, Some(s)) if eyes => Kind::Brow(s),
-        ("eye-dizzy" | "eye_dizzy", _, Some(s)) | (_, Some("eyeDizzy"), Some(s)) if eyes => Kind::Special(s, Special::Dizzy),
-        ("eye-squeeze" | "eye_squeeze", _, Some(s)) | (_, Some("eyeSqueeze"), Some(s)) if eyes => Kind::Special(s, Special::Squeeze),
-        ("eye-cry" | "eye_cry", _, Some(s)) | (_, Some("eyeCry"), Some(s)) if eyes => Kind::Special(s, Special::Cry),
-        ("iris-silly", Some("eyeSilly"), Some(s)) if eyes => Kind::Styled(Styled::SillyIris(s)),
-        (_, Some("eyeSilly"), Some(s)) if eyes => Kind::Styled(Styled::SillyEye(s)),
-        (_, Some("lovestruckHeart"), Some(s)) if eyes => Kind::Styled(Styled::Heart(s)),
+    // The side of hers it is on, if she has that eye: without it, it moves as no part of an eye.
+    let eye = layer.side().filter(|s| anchors.eye(*s).is_some());
+    let kind = match (layer.role.as_str(), fade, eye) {
+        ("eye-close" | "eye-close2", _, Some(s)) => Kind::EyeClose(s),
+        ("irides", Some("eyeOpen"), Some(s)) => Kind::Iris(s),
+        (_, Some("eyeOpen"), Some(s)) => Kind::Lid(s),
+        // A brow needs no eye under it, and one of neither side goes as the right one.
+        ("eyebrow", _, _) => Kind::Brow(layer.side().unwrap_or(Side::Right)),
+        ("eye-dizzy" | "eye_dizzy", _, Some(s)) | (_, Some("eyeDizzy"), Some(s)) => Kind::Special(s, Special::Dizzy),
+        ("eye-squeeze" | "eye_squeeze", _, Some(s)) | (_, Some("eyeSqueeze"), Some(s)) => Kind::Special(s, Special::Squeeze),
+        ("eye-cry" | "eye_cry", _, Some(s)) | (_, Some("eyeCry"), Some(s)) => Kind::Special(s, Special::Cry),
+        ("iris-silly", Some("eyeSilly"), Some(s)) => Kind::Styled(Styled::SillyIris(s)),
+        (_, Some("eyeSilly"), Some(s)) => Kind::Styled(Styled::SillyEye(s)),
+        (_, Some("lovestruckHeart"), Some(s)) => Kind::Styled(Styled::Heart(s)),
         (_, Some("lovestruckFace"), _) => Kind::Styled(Styled::LoveFace),
         (_, Some("lovestruckDrool"), _) => Kind::Styled(Styled::Drool),
         (_, Some("angerMark"), _) => Kind::Styled(Styled::AngerMark),
@@ -390,11 +393,14 @@ fn part(layer: &Layer, eyes: bool) -> Part {
         kind,
         head: layer.head(),
         whole: false,
+        local: matches!(role, "eye-close" | "eye-close2" | "eye-dizzy" | "eye-squeeze" | "eye-cry" | "eyebrow" | "face" | "nose")
+            || fade.is_some_and(|f| !f.is_empty() && f != "maniacEyeShadow" && f != "maniacMouthShadow") && !crate::attach::rigid(layer),
         body: layer.group.as_deref() == Some("body"),
         depth: layer.depth,
         rect: Box2::of(layer),
         mode: Mode::for_layer(layer.group.as_deref(), role),
         keyform: None,
+        body_key: None,
         feature: None,
         corrections: Vec::new(),
         facial,
@@ -412,7 +418,6 @@ fn part(layer: &Layer, eyes: bool) -> Part {
         torso: match (layer.group.as_deref(), role) {
             (Some("body"), "topwear" | "bottomwear" | "collar-front" | "collar-back") => Some(TorsoMode::Surface),
             (Some("body"), "handwear") => Some(TorsoMode::Sleeve),
-            (Some("body"), "neckwear") => Some(TorsoMode::Carried),
             _ => None,
         },
     }
@@ -585,52 +590,56 @@ pub(crate) fn shape_shares(d: &Driver) -> [f32; 4] {
 }
 
 impl Figure {
+    /// Where her mouth is and how open, wide, round and narrow, from the mouths drawn for her: one she was not drawn
+    /// takes no part, and without any it is where her package says her mouth is (none, should it not).
     pub fn mouth(&self, d: &Driver) -> Option<MouthShape> {
-        let close = self.mouths[CLOSE]?;
         let open_mix = open_mix(d);
         let [o, w, r, n] = shape_shares(d);
         let maniac = smooth(d[Key::maniac]);
         let regular = 1.0 - maniac;
         let weights = [(1.0 - open_mix) * regular, open_mix * o * regular, open_mix * w * regular, open_mix * r * regular, open_mix * n * regular, maniac];
         let open_mix = open_mix.max(maniac);
-        let fallback = self.mouths[OPEN].unwrap_or(close);
-        let (mut total, mut cx, mut cy, mut width, mut height) = (0.0, 0.0, 0.0, 0.0, 0.0);
-        for (i, weight) in weights.iter().enumerate() {
-            if *weight <= 0.0 {
-                continue;
-            }
-            let b = self.mouths[i].unwrap_or(if i == MANIAC { fallback } else if i == CLOSE { close } else { fallback });
+        let (mut total, mut cx, mut cy, mut across, mut down) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for (weight, b) in weights.into_iter().zip(&self.mouths).filter_map(|(weight, b)| Some((weight, (*b)?))).filter(|(weight, _)| *weight > 0.0) {
             let (x, y) = b.center();
             total += weight;
             cx += x * weight;
             cy += y * weight;
-            width += b.w * weight;
-            height += b.h * weight;
+            across += b.w * weight;
+            down += b.h * weight;
         }
+        let (mut center_x, mut center_y, mut width, mut height, mut open_center_y, mut open_height);
         if total <= 0.0 {
-            return None;
-        }
-        let (mut center_x, mut center_y, mut width, mut height) = (cx / total, cy / total, (width / total).max(1.0), (height / total).max(1.0));
-        if open_mix > 0.0 {
-            // The top stays near the shut lip (the maniac's goes up with it); the bottom drops.
-            let (top, bottom) = (center_y - height / 2.0, center_y + height / 2.0);
-            let anchored = close.y + (top - close.y) * (0.32 + maniac * 0.68);
-            let released = (close.y + close.h) + (bottom - (close.y + close.h)) * (0.88 + maniac * 0.12);
-            center_y = (anchored + released) / 2.0;
-            height = (released - anchored).max(1.0);
-        }
-        let slit = (close.h * 0.2).max(1.0);
-        let parted_top = close.y + (close.h - slit) / 2.0;
-        let mut open_height = slit + (height - slit) * open_mix;
-        let mut open_center_y = parted_top + (center_y - height / 2.0 - parted_top) * open_mix + open_height / 2.0;
-        // The maniac's grin stays within her face: no wider than half of it, no lower than her chin.
-        if maniac > 0.0 {
-            let (fw, fh) = ((self.face.x1 - self.face.x0).max(1.0), self.face.height().max(1.0));
-            let mouth_cy = self.mouth_anchor.map_or(close.center().1, |m| m.center().1);
-            let room = (self.face.y1 - mouth_cy - (fh * 0.01).max(2.0)).max(1.0);
-            width += (width.min(fw * 0.54) - width) * maniac;
-            height += (height.min((room / 0.44).max(1.0)) - height) * maniac;
-            center_y += (center_y.min(mouth_cy) - center_y) * maniac;
+            let at = self.mouth_anchor?;
+            (center_x, center_y) = at.center();
+            (width, height) = ((at.x1 - at.x0).max(1.0), at.height().max(1.0));
+            (open_center_y, open_height) = (center_y, height);
+        } else {
+            (center_x, center_y, width, height) = (cx / total, cy / total, (across / total).max(1.0), (down / total).max(1.0));
+            (open_center_y, open_height) = (center_y, height);
+            if let Some(close) = self.mouths[CLOSE] {
+                if open_mix > 0.0 {
+                    // The top stays near the shut lip (the maniac's goes up with it); the bottom drops.
+                    let (top, bottom) = (center_y - height / 2.0, center_y + height / 2.0);
+                    let anchored = close.y + (top - close.y) * (0.32 + maniac * 0.68);
+                    let released = (close.y + close.h) + (bottom - (close.y + close.h)) * (0.88 + maniac * 0.12);
+                    center_y = (anchored + released) / 2.0;
+                    height = (released - anchored).max(1.0);
+                }
+                let slit = (close.h * 0.2).max(1.0);
+                let parted_top = close.y + (close.h - slit) / 2.0;
+                open_height = slit + (height - slit) * open_mix;
+                open_center_y = parted_top + (center_y - height / 2.0 - parted_top) * open_mix + open_height / 2.0;
+            }
+            // The maniac's grin stays within her face: no wider than half of it, no lower than her chin.
+            if maniac > 0.0 {
+                let (fw, fh) = ((self.face.x1 - self.face.x0).max(1.0), self.face.height().max(1.0));
+                let mouth_cy = self.mouth_anchor.map_or(center_y, |m| m.center().1);
+                let room = (self.face.y1 - mouth_cy - (fh * 0.01).max(2.0)).max(1.0);
+                width += (width.min(fw * 0.54) - width) * maniac;
+                height += (height.min((room / 0.44).max(1.0)) - height) * maniac;
+                center_y += (center_y.min(mouth_cy) - center_y) * maniac;
+            }
         }
         let (mut wide, mut round, mut narrow) = (w, r, n);
         // Between two mouths at an even balance, bridged as the profile measured (`applyBridge`).
@@ -752,6 +761,8 @@ pub struct FaceFrame<'a> {
     pub chest: Option<ChestFrame>,
     /// How her head and sleeves give as they are carried (`RigSoftBodyMotion`), once stepped.
     pub(crate) volumes: Option<&'a crate::volume::Volumes>,
+    /// How her head gave as each layer carried whole was last worked out in its own place.
+    pub(crate) kept: Option<&'a crate::kept::Kept>,
     /// A standing figure's body: her limbs' columns and her directed turn as her hips and arms come
     /// after her chest (`figureColumns`, `figureTurn`).
     pub(crate) body: Option<&'a crate::figure::Body>,
@@ -797,6 +808,27 @@ impl Figure {
         self.parts[layer].chest_skin.as_deref()
     }
 
+    /// The layers carried whole that move in their own place besides, and what moves each there
+    /// (`resolveAnime25DDeformationDependencies`).
+    pub(crate) fn kept(&self) -> crate::kept::Kept {
+        use crate::kept::{EYE, JAW, Kept, MOUTH, STICKERS, TIME};
+        Kept::new(self.parts.iter().enumerate().filter(|(_, p)| p.local && p.whole).map(|(layer, part)| {
+            let needs = match part.kind {
+                Kind::Lid(_) | Kind::Iris(_) | Kind::EyeClose(_) | Kind::Brow(_) => EYE,
+                Kind::Special(_, Special::Cry) => EYE | TIME,
+                Kind::Special(_, Special::Dizzy | Special::Squeeze) | Kind::Neck | Kind::Plain => 0,
+                Kind::Styled(Styled::Heart(_)) => EYE | STICKERS,
+                Kind::Styled(Styled::Drool) => MOUTH | STICKERS,
+                Kind::Styled(_) => STICKERS,
+                Kind::Mouth { maniac, .. } => MOUTH | JAW | if maniac { STICKERS } else { 0 },
+                Kind::MouthCry => MOUTH | JAW | TIME,
+                Kind::MouthSilly => MOUTH | STICKERS,
+                Kind::Face => JAW,
+            };
+            (layer, needs)
+        }))
+    }
+
     /// Writes every vertex's position for `frame` into `out`, from `mesh.rest`; with `only`, just
     /// those layers', the rest left as drawn.
     pub fn deform(&self, playback: &Playback, mesh: &Mesh, frame: &FaceFrame, only: Option<&[usize]>, out: &mut Vec<[f32; 2]>) {
@@ -806,7 +838,7 @@ impl Figure {
         let (a, d, f, turn) = (c.a, c.d, c.f, c.turn);
         let (jaw_drop, face_h) = (c.jaw_drop, c.face_h);
 
-        let volumes = frame.volumes.filter(|v| v.moving());
+        let volumes = frame.volumes.filter(|v| v.moving() || frame.kept.is_some());
         for (layer, (part, range)) in self.parts.iter().zip(&mesh.ranges).enumerate() {
             let Some(range) = range.clone() else { continue };
             // A neck drawn through her collar's opening: its own grid stays as it rests, the opening moving instead
@@ -816,12 +848,21 @@ impl Figure {
             }
             let rest = &mesh.rest[range.clone()];
             let points = &mut out[range];
+            // One carried whole that moves in its own place besides: what it was last worked out with.
+            let kept = frame.kept.and_then(|k| k.of(layer));
             match part.kind {
-                Kind::Lid(side) | Kind::Iris(side) | Kind::EyeClose(side) | Kind::Brow(side) => {
+                Kind::Brow(side) => {
+                    let open = eye_open(d, side);
+                    for p in points.iter_mut() {
+                        *p = brow_point(part, side, d, open, f, *p);
+                    }
+                }
+                Kind::Lid(side) | Kind::Iris(side) | Kind::EyeClose(side) => {
                     let Some(eye) = a.eye(side) else { continue };
                     let open = eye_open(d, side);
-                    // A keyed head's iris looks within its turned white.
-                    let look = part.gaze.as_ref().and_then(|g| g.shift(turn.amount, turn.nod_amount, [d[Key::eyeX], d[Key::eyeY]], f));
+                    // A keyed head's iris looks within its turned white, one carried whole as it was when last worked out.
+                    let (amount, nod) = kept.map_or((turn.amount, turn.nod_amount), |k| k.turned);
+                    let look = part.gaze.as_ref().and_then(|g| g.shift(amount, nod, [d[Key::eyeX], d[Key::eyeY]], f));
                     for p in points.iter_mut() {
                         *p = eye_point(part, eye, d, open, f, &frame.iris, look, *p);
                     }
@@ -985,12 +1026,23 @@ impl Figure {
             // Her head and sleeves give as they are carried, before the rest of her moves them
             // (`RigLocalDeformation.facial`'s physical displacements).
             if let Some(volumes) = volumes {
-                // A layer carried whole gives as its middle does.
+                // A layer carried whole gives as its middle does; one that moves in its own place besides, point by point
+                // too, as it did when last worked out (`deformLayerVertices`, then `writeRigidLayerTransform`).
                 let middle = [part.rect.x + part.rect.w / 2.0, part.rect.y + part.rect.h / 2.0];
+                let kept = kept.map_or(0.0, |k| if part.head { k.stretch } else { 0.0 });
                 for (p, r) in points.iter_mut().zip(rest) {
                     if let Some(o) = volumes.displacement(layer, part.head, if part.whole { middle } else { *r }) {
                         *p = [p[0] + o[0], p[1] + o[1]];
                     }
+                    if kept != 0.0 {
+                        let o = volumes.on_head(*r, kept);
+                        *p = [p[0] + o[0], p[1] + o[1]];
+                    }
+                }
+            }
+            if let (Some(kept), Some(body)) = (kept, frame.body) {
+                for (p, r) in points.iter_mut().zip(rest) {
+                    *p = body.trail(layer, &kept.trails, *p, *r);
                 }
             }
             // Then her head, neck and body carry it, vertex by vertex (`deformAnime25DSecondaryPoint`).
@@ -1037,13 +1089,14 @@ impl Figure {
     /// `vertex`: 0 for the anchor, 1 for the point across, which is what `host`'s own per-vertex readings (its turn key,
     /// its pose corrections, a front collar's share of the neck) are read at, as the reference player reads them.
     /// `chest`: its share of her chest there, sampled at the point (`chestWeights` at the anchor and across), none
-    /// for all of it; `column`: `host`'s limb column bound at the two points, standing. Her face's own motions (lids,
+    /// for all of it; `key`: `host`'s body key bound at the two points, on a bust; `column`: its limb column bound
+    /// there, standing. Her face's own motions (lids,
     /// mouths, the jaw) and the give of her head and sleeves are no part of it; nor is a front hair's parallax.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn deform_point(&self, playback: &Playback, frame: &FaceFrame, host: usize, vertex: usize, rest: [f32; 2], chest: Option<f32>, column: Option<&crate::columns::Column>) -> [f32; 2] {
+    pub(crate) fn deform_point(&self, playback: &Playback, frame: &FaceFrame, host: usize, vertex: usize, rest: [f32; 2], chest: Option<f32>, key: Option<&Bound>, column: Option<&crate::columns::Column>) -> [f32; 2] {
         let c = self.ctx(playback, frame);
         // (Point by point, though its host be carried whole: `binding.shaderGlobalTransform = false`, layerAttachment.ts.)
-        let held = Held { whole: false, ..self.held(&c, host, column) };
+        let held = Held { whole: false, body_key: key, ..self.held(&c, host, column) };
         self.secondary(&c, &held, vertex, rest, rest, chest.map_or(1.0, f64::from), 1.0)
     }
 
@@ -1078,6 +1131,7 @@ impl Figure {
             // A head turning on its outline is all ball (`shellTurnBlend`); else half ball, half flat.
             ball: shell.map_or(0.0, |p| shell::turn_blend(turn.silhouette.is_some(), activation, p.blend * activation)),
             keyed_head: playback.turn_keyforms.is_some(),
+            body_turn: crate::figure::key_amount(frame.torso, activation, crate::figure::BUST_TURN_SHARE),
             // The torso's turn across its cylinder, as far as the ball has come in, and the neck's foot
             // (with the head on it) carried along (`torsoShellBlend`, `torsoNeckOffsetX`).
             torso: torso::cylinder(playback, activation),
@@ -1121,8 +1175,6 @@ impl Figure {
                 shift: match part.torso {
                     Some(TorsoMode::Sleeve) if standing => None,
                     Some(TorsoMode::Sleeve) => c.torso.as_ref().map(|(t, _)| c.across(torso::sleeve_anchor(self.sleeve_x.unwrap_or(cx) as f64, t) as f32, torso::SLEEVE as f32)),
-                    Some(TorsoMode::Carried) if cy < c.a.neck_bottom => Some(c.across(cx, 1.0 - self.neck_blend(c, cy)) + c.neck_offset * self.neck_blend(c, cy)),
-                    Some(TorsoMode::Carried) => Some(c.across(cx, 1.0)),
                     _ => None,
                 },
                 rotation: crate::pitch::Rotation::of(frame.torso),
@@ -1132,7 +1184,7 @@ impl Figure {
                 column,
             });
         }
-        Held { part, whole: part.whole, head, body }
+        Held { part, whole: part.whole, body_key: part.body_key.as_ref(), head, body }
     }
 
     fn neck_blend(&self, c: &Ctx, y: f32) -> f32 {
@@ -1148,7 +1200,10 @@ impl Figure {
         let part = held.part;
         let (a, f, neck, theta, turn) = (c.a, c.f, c.neck, c.theta, c.turn);
         let frame = c.frame;
-        let keyed = |v: usize| part.keyform.as_ref().map(|k| keyform::offset(k, v, turn.amount, turn.nod_amount));
+        // (Carried whole, it takes none of its turn as drawn: only what moves with the head point by point does.)
+        let keyed = |v: usize| part.keyform.as_ref().filter(|_| !held.whole).map(|k| keyform::offset(k, v, turn.amount, turn.nod_amount));
+        // Her body's turn as drawn there, `share` of it, in place of what her torso's cylinder would move it across.
+        let turned = |share: f32| held.body_key.map(|k| keyform::offset(k, v, c.body_turn * share as f64, 0.0));
         if part.kind == Kind::Neck {
             // Vertex by vertex between the body's carry and the head's (`RigSecondaryDeformation`
             // 190–262): exactly the head's at the top, the body's at the neck's foot. A keyed
@@ -1177,8 +1232,8 @@ impl Figure {
             p[1] += frame.head_offset * f * nb;
             // The body's share of the torso's turn below, its front standing out at her
             // neck's foot only as far as her neck (`figureFrontDepth`); the head's carry above.
-            let body = c.torso.as_ref().map_or(0.0, |(t, blend)| torso::offset_x_at(p[0] as f64, t, frame.torso, blend * (1.0 - nb) as f64, c.depth(t, y)) as f32);
-            p[0] += body + c.neck_offset * nb;
+            let body = turned(1.0 - nb).unwrap_or_else(|| [c.torso.as_ref().map_or(0.0, |(t, blend)| torso::offset_x_at(p[0] as f64, t, frame.torso, blend * (1.0 - nb) as f64, c.depth(t, y))), 0.0]);
+            p = [p[0] + (body[0] as f32 + c.neck_offset * nb), p[1] + body[1] as f32];
         } else if let Some(head) = &held.head {
             // `followHead`: rolled about the neck, carried flat, and on the ball or by its key;
             // the flat carry gives way to the ball as it comes in.
@@ -1195,7 +1250,8 @@ impl Figure {
             p = turn_by(p, neck, trig);
             let legacy = c.carry(p, 1.0, (depth as f32 - 1.0) * parallax);
             p = match (part.mode, c.shell) {
-                (Some(mode), Some(profile)) => {
+                // (Carried whole, the flat carry alone takes it.)
+                (Some(mode), Some(profile)) if !held.whole => {
                     let local = [local[0] as f64, local[1] as f64];
                     let mut q = shell::project(local, r[1] as f64, mode, profile, &c.rotation, depth, Some((turn, head.view)), part.feature.as_ref(), part.on_side);
                     if let Some(o) = keyed(v) {
@@ -1264,7 +1320,7 @@ impl Figure {
                 // Carried whole, it rolls as its middle does.
                 let follow = 0.16;
                 let y = if held.whole { body.center.1 } else { r[1] };
-                let roll = if y > a.neck_bottom { theta * c.bend_share(y) } else { theta };
+                let roll = if held.whole || y > a.neck_bottom { theta * c.bend_share(y) } else { theta };
                 let rolled = rotate(p, neck, roll);
                 p = [p[0] + (rolled[0] - p[0]) * 0.16, p[1] + (rolled[1] - p[1]) * 0.16];
                 p = match keyed(v) {
@@ -1279,8 +1335,7 @@ impl Figure {
                 p = chest.breathe(p, r, neck[0], f, skin);
             }
             // The torso's turn (`turnTorso`): clothes over the cylinder; a sleeve as one piece
-            // from its anchor, a little less; what hangs on the neck or clothes as they move
-            // at its middle.
+            // from its anchor, a little less.
             if let Some(shrug) = body.shrug {
                 p[1] -= shrug;
             }
@@ -1289,7 +1344,10 @@ impl Figure {
             let swell = body.chest.and_then(|c| c.shape.as_ref().map(|s| (s, c.volume, skin)));
             let rotation = body.rotation;
             let trunk = body.figure_turn.map_or(rotation, |t| rotation.behind(t.trunk_lag(r[1] as f64)));
+            let key = turned(body_weight);
+            p[1] += key.map_or(0.0, |o| o[1] as f32);
             p[0] += match (part.torso, c.torso.as_ref()) {
+                _ if let Some(o) = key => o[0] as f32,
                 (Some(TorsoMode::Surface), Some((t, blend))) => torso::offset_by([p[0] as f64, p[1] as f64], t, &trunk, *blend * body_weight as f64, swell, c.depth(t, r[1])) as f32,
                 // Standing, a sleeve lies on her body where it covers it (as far round as
                 // her body under it) and is her arm's column beyond.
@@ -1335,6 +1393,8 @@ struct Ctx<'a> {
     activation: f64,
     ball: f64,
     keyed_head: bool,
+    /// How far through its keyed turn a bust's body is (`bodyTurnAmount`).
+    body_turn: f64,
     torso: Option<(crate::package::TorsoProfile, f64)>,
     neck_offset: f32,
     chest_y: f64,
@@ -1373,6 +1433,8 @@ struct Held<'a> {
     part: &'a Part,
     /// Carried whole (`Part::whole`), not point by point.
     whole: bool,
+    /// Her body's turn as drawn there, on a bust (`Part::body_key`).
+    body_key: Option<&'a Bound>,
     head: Option<OnHead>,
     body: Option<OnBody<'a>>,
 }
@@ -1394,7 +1456,7 @@ struct OnBody<'a> {
     shrug: Option<f32>,
     center: (f32, f32),
     standing: bool,
-    /// What the torso's turn moves it by whole, as a sleeve or what hangs is.
+    /// What the torso's turn moves it by whole, as a sleeve is.
     shift: Option<f32>,
     rotation: crate::pitch::Rotation,
     figure_turn: Option<&'a crate::pitch::Turn>,
@@ -1493,17 +1555,19 @@ fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: 
             let turn = d[Key::eyeCAng] * 0.3 * if side == Side::Left { 1.0 } else { -1.0 };
             p = rotate(p, [part.rect.center().0, part.rect.center().1], turn);
         }
-        Kind::Brow(side) => {
-            p[1] += (-d[Key::brow] * 9.0 + (1.0 - open) * 3.5) * f;
-            let angle = match side {
-                Side::Left => d[Key::browAngL] + d[Key::browAngSym],
-                Side::Right => d[Key::browAngR] - d[Key::browAngSym],
-            } * 0.3;
-            p = rotate(p, [part.rect.center().0, part.rect.center().1], angle);
-        }
         _ => {}
     }
     p
+}
+
+/// A brow's vertex (`deformAnime25DEyeFeaturePoint`): up and tilted as she has it, and down a little as her lid is.
+fn brow_point(part: &Part, side: Side, d: &Driver, open: f32, f: f32, mut p: [f32; 2]) -> [f32; 2] {
+    p[1] += (-d[Key::brow] * 9.0 + (1.0 - open) * 3.5) * f;
+    let angle = match side {
+        Side::Left => d[Key::browAngL] + d[Key::browAngSym],
+        Side::Right => d[Key::browAngR] - d[Key::browAngSym],
+    } * 0.3;
+    rotate(p, [part.rect.center().0, part.rect.center().1], angle)
 }
 
 /// The highlight scaled about its own centre and moved, as much as the eye is open to show it.
@@ -1692,7 +1756,7 @@ mod oracle {
         let mut worst = 0.0f32;
         for case in o["cases"].as_array().unwrap() {
             let index = playback.layers.iter().position(|l| l.name == case["layer"].as_str().unwrap()).unwrap();
-            let part = part(&playback.layers[index], true);
+            let part = part(&playback.layers[index], &playback.anchors);
             let d = driver_from_ts(&case["expression"]);
             let r = &case["iris"];
             let n = |k: &str, or: f64| r.get(k).and_then(|v| v.as_f64()).unwrap_or(or) as f32;
@@ -1702,7 +1766,8 @@ mod oracle {
                 other => panic!("{other:?}"),
             };
             for (p, want) in points.iter().zip(case["points"].as_array().unwrap()) {
-                let got = eye_point(&part, eye, &d, eye_open(&d, side), f, &iris, None, *p);
+                let open = eye_open(&d, side);
+                let got = if let Kind::Brow(_) = part.kind { brow_point(&part, side, &d, open, f, *p) } else { eye_point(&part, eye, &d, open, f, &iris, None, *p) };
                 for (g, w) in got.iter().zip(want.as_array().unwrap()) {
                     let err = (*g as f64 - w.as_f64().unwrap()).abs() as f32;
                     worst = worst.max(err);

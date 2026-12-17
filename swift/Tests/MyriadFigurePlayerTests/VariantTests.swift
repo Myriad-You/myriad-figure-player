@@ -13,7 +13,7 @@ import Testing
         try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: path))) as? [String: Any])
     }
     let oracle = try read("rust/fixtures/variant-oracle.json"), docs = try read("docs/driver.json")
-    let dt = oracleNumber(oracle["dt"]), every = try #require(oracle["every"] as? Int)
+    let dt = oracleNumber(oracle["dt"])
     let frames = try #require(oracle["frames"] as? [[String: Any]]), atlas = try testFigureAtlas()
     // Each frame the driver whole, as the oracle's page sets it: every number at rest but those the frame moves.
     var rest: [String: JSONValue] = [:]
@@ -30,8 +30,12 @@ import Testing
         }
         // How far anything is from where the TypeScript player has it, in what it may be.
         var worst = (by: 0.0, at: ""), next = 0
-        func see(_ by: Double, _ at: @autoclosure () -> String) { if !(by <= worst.by) { worst = (by, at()) } }
-        for (index, numbers) in frames.enumerated() {
+        // (No number at all is as far as can be.)
+        func see(_ by: Double, _ at: @autoclosure () -> String) {
+            let by = by.isNaN ? .infinity : by
+            if by > worst.by { worst = (by, at()) }
+        }
+        for (index, numbers) in (variant["frames"] as? [[String: Any]] ?? frames).enumerated() {
             var patch = rest
             for (number, value) in numbers { patch[number] = .number(oracleNumber(value)) }
             player.driving.set(patch)
@@ -51,13 +55,14 @@ import Testing
                 let shown = opacity >= 0.004 || (named.hasPrefix("eyewhite") && opacity > 0)
                 let here = drawn.map { oracleNumber($0["opacity"]) } ?? 0
                 guard shown else {
-                    if here >= 0.004, !named.hasPrefix("eyewhite") { see(.infinity, "frame \(index) \(named): shown at \(here), hidden there") }
+                    if !(here < 0.004), !named.hasPrefix("eyewhite") { see(.infinity, "frame \(index) \(named): shown at \(here), hidden there") }
                     continue
                 }
                 guard let drawn else { see(.infinity, "frame \(index) \(named): not drawn"); continue }
                 see(abs(here - opacity) / 1e-3, "frame \(index) \(named): opacity \(here) for \(opacity)")
                 let at = try #require(drawn["drawn"] as? [Double]), to = try #require(layer["drawn"] as? [Any]).map(oracleNumber)
                 guard at.count / 2 == layer["vertices"] as? Int else { see(.infinity, "frame \(index) \(named): \(at.count / 2) vertices for \(layer["vertices"] ?? 0)"); continue }
+                let every = try #require(layer["every"] as? Int)
                 for k in 0..<(to.count / 2) {
                     let v = k * every
                     see((abs(at[2 * v] - to[2 * k]) + abs(at[2 * v + 1] - to[2 * k + 1])) / 1e-3, "frame \(index) \(named) vertex \(v): (\(at[2 * v]), \(at[2 * v + 1])) for (\(to[2 * k]), \(to[2 * k + 1]))")
@@ -66,5 +71,36 @@ import Testing
         }
         #expect(next == samples.count, "\(name): every sample reached")
         #expect(worst.by < 1, "\(name): \(worst.at)")
+    }
+}
+
+/// contracts/figure_package_conformance.json, which the server's and the TypeScript player's validators are held to.
+@Test func aPackageIsTakenOrRefusedAsEveryReaderOfTheFormatDoes() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    let contract = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "contracts/figure_package_conformance.json"))) as? [String: Any])
+    let packages = try #require(contract["packages"] as? [String: Any]), cases = try #require(contract["cases"] as? [[String: Any]])
+    #expect(cases.count > 40)
+    /// `value` with what is at `path` made `put`, or taken away.
+    func changed(_ value: Any, _ path: ArraySlice<String>, _ put: Any?) -> Any {
+        guard let key = path.first else { return put ?? value }
+        if var items = value as? [Any], let index = Int(key) {
+            items[index] = changed(items[index], path.dropFirst(), put)
+            return items
+        }
+        var fields = value as? [String: Any] ?? [:]
+        fields[key] = path.count == 1 ? put : changed(fields[key] ?? [String: Any](), path.dropFirst(), put)
+        return fields
+    }
+    func path(_ pointer: String) -> ArraySlice<String> { pointer.split(separator: "/").map(String.init)[...] }
+    for each in cases {
+        let name = try #require(each["name"] as? String)
+        let of = try #require(each["package"] as? String)
+        var package = try #require(packages[of])
+        for put in each["set"] as? [[Any]] ?? [] { package = changed(package, path(try #require(put[0] as? String)), put[1]) }
+        for pointer in each["remove"] as? [String] ?? [] { package = changed(package, path(pointer), nil) }
+        // `"FLOAT:8.0"` is that number, written so.
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: package), as: UTF8.self).replacing(/"FLOAT:([^"]*)"/) { $0.1 }
+        let read = (try? RigPlaybackDocument(data: Data(text.utf8))) != nil
+        #expect(read == each["valid"] as? Bool, "\(name)")
     }
 }

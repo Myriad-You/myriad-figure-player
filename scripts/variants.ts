@@ -120,10 +120,21 @@ function keyed(boxes: Record<string, number[]>, dx: number, nod: boolean, multip
 }]))
 }
 const HEAD = { 'face': [74, 35, 226, 237], 'front-hair': [60, 26, 240, 116], 'back-hair': [54, 28, 246, 302], 'eye:L': [90, 110, 146, 165], 'eye:R': [154, 110, 210, 165], 'nose': [144, 165, 156, 175], 'mouth': [128, 180, 172, 206] }
+/** Keys of her sleeves, a leg and her shoes, for one that has no others. */
+const LIMBS = { 'arm:L': [20, 290, 60, 470], 'arm:R': [240, 290, 280, 470], 'legwear:L': [90, 360, 136, 610], 'footwear': [86, 600, 210, 660] }
 const BODY = { topwear: [28, 258, 272, 388], neck: [124, 210, 176, 286], bottomwear: [60, 330, 240, 470] }
 /** Turn keys of her head; `nod`, with the nods' too. */
 function headKeys(p: Json, nod = true): void { p.turnKeyforms = keyed(HEAD, 12, nod) }
 function bodyKeys(p: Json, boxes: Record<string, number[]> = BODY): void { p.bodyTurnKeyforms = keyed(boxes, 8, false) }
+
+/** A collar, its back behind her neck and its front over her top. */
+function collar(p: Json): void {
+  const half = (side: string, depth: number) => ({ ...at(p, 'neckwear'), name: `collar-${side}`, role: `collar-${side}`, x: 110, y: side === 'front' ? 255 : 245, w: 80, h: 40, depth })
+  const top = p.layers.indexOf(at(p, 'topwear'))
+  p.layers.splice(top + 2, 0, half('front', 1))
+  p.layers.splice(top, 0, half('back', 0.9))
+  numbered(p)
+}
 
 export const VARIANTS: Record<string, (p: Json) => void> = {
   'as-dressed': () => {},
@@ -142,6 +153,11 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
   'floating': (p) => { p.figureStance = 'float' },
   'no-parts': (p) => { delete p.partProfile },
   // Profiles off, and their options.
+  'shell-off': (p) => { p.shellProfile.enabled = false },
+  'shell-off-bust': (p) => { p.shellProfile.enabled = false; bust(p) },
+  'shell-unblended': (p) => { p.shellProfile.blend = 0 },
+  'shell-unblended-bust': (p) => { p.shellProfile.blend = 0; bust(p) },
+  'shell-nearly-blended': (p) => { p.shellProfile.blend = 0.8 },
   'face-profile-off': (p) => { p.shellProfile.faceProfile.enabled = false },
   'hairline-loose': (p) => { p.shellProfile.hair.hairlinePin.enabled = false },
   'hairline-rectangle': (p) => { p.shellProfile.hair.hairlinePin.mode = 'rectangle' },
@@ -159,7 +175,24 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
   // Turn keys.
   'head-keys': p => headKeys(p),
   'head-keys-no-nod': p => headKeys(p, false),
+  // (What sways on a layer carried whole does not.)
+  'shell-off-face-sways': (p) => {
+    p.shellProfile.enabled = false
+    p.partProfile.parts.push({ ...p.partProfile.parts.find((part: Json) => part.name === 'bow'), name: 'mark', layer: 'face', box: [74, 120, 226, 237], anchor: [150, 130] })
+  },
+  'head-keys-shell-off': (p) => { headKeys(p); p.shellProfile.enabled = false },
+  'head-keys-shell-unblended': (p) => { headKeys(p); p.shellProfile.blend = 0 },
+  'head-keys-no-eyes': (p) => { headKeys(p); delete p.anchors.eyeL; delete p.anchors.eyeR },
+  'both-keys': (p) => { headKeys(p); bodyKeys(p) },
   'body-keys': p => bodyKeys(p, { ...BODY, legwear: [90, 360, 206, 610] }),
+  'body-keys-shell-off': (p) => { bodyKeys(p); p.shellProfile.enabled = false },
+  'body-keys-bust': (p) => { bodyKeys(p, { ...BODY, ...LIMBS }); bust(p) },
+  'body-keys-bust-torso-off': (p) => { bodyKeys(p); bust(p); p.shellProfile.torso.enabled = false },
+  'body-keys-bust-shell-off': (p) => { bodyKeys(p, { ...BODY, legwear: [90, 360, 206, 610] }); bust(p); p.shellProfile.enabled = false },
+  'both-keys-bust': (p) => { headKeys(p); bodyKeys(p, { ...BODY, ...LIMBS }); bust(p) },
+  'body-keys-bust-collar': (p) => { bodyKeys(p); collar(p); bust(p) },
+  // (An ornament of her top's, beside it.)
+  'body-keys-bust-ornament-beside': (p) => { bodyKeys(p, { ...BODY, ...LIMBS }); bust(p); Object.assign(at(p, 'neckwear'), { mount: 'torso', x: 276, y: 320, w: 20, h: 20 }) },
   'body-keys-torso-off': (p) => { bodyKeys(p); p.shellProfile.torso.enabled = false },
   // Layers.
   'no-back-hair': p => without(p, l => l.name !== 'back-hair'),
@@ -168,13 +201,35 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
   'no-mouth': p => without(p, l => !l.role.startsWith('mouth')),
   'no-sleeves': p => without(p, l => l.role !== 'handwear'),
   'one-leg': p => without(p, l => !['legwear-R', 'footwear-R'].includes(l.name)),
-  'collar': (p) => {
-    const collar = (side: string, depth: number) => ({ ...at(p, 'neckwear'), name: `collar-${side}`, role: `collar-${side}`, x: 110, y: side === 'front' ? 255 : 245, w: 80, h: 40, depth })
-    const top = p.layers.indexOf(at(p, 'topwear'))
-    p.layers.splice(top + 2, 0, collar('front', 1))
-    p.layers.splice(top, 0, collar('back', 0.9))
+  'collar': collar,
+  'no-closed-mouth': p => without(p, l => l.name !== 'mouth-close'),
+  'no-wide-mouth': p => without(p, l => !['mouth-wide', 'mouth-open'].includes(l.name)),
+  // (Shaped, as any other, by where her mouth is: her package alone says.)
+  'comic-mouth-alone': (p) => {
+    const comic = { ...at(p, 'mouth-wide'), name: 'mouth-silly', role: 'mouth-silly', fade: 'mouthSilly' }
+    p.layers.splice(p.layers.indexOf(at(p, 'mouth-wide')), 0, comic)
+    without(p, l => l.name === 'mouth-silly' || !l.role.startsWith('mouth'))
     numbered(p)
   },
+  'no-mouth-place': p => Object.assign(p.anchors.mouth, { x0: 150, x1: 150, y0: 193, y1: 193 }),
+  'no-face': p => without(p, l => l.name !== 'face'),
+  'no-face-bust': (p) => { without(p, l => l.name !== 'face'); bust(p) },
+  // Her eyes' places, and what is on neither side of her.
+  'no-left-eye': (p) => { delete p.anchors.eyeL },
+  'no-right-eye': (p) => { delete p.anchors.eyeR },
+  'no-eyes': (p) => { delete p.anchors.eyeL; delete p.anchors.eyeR },
+  'brows-of-no-side': (p) => { at(p, 'eyebrow-L').side = null; at(p, 'eyebrow-R').side = null },
+  // Places no import measures.
+  'neck-above-her': (p) => { p.anchors.neckTop = -60; p.anchors.neckBottom = -20 },
+  'cut-above-her': (p) => { bust(p); p.anchors.bodyPivot.y = -30 },
+  'cut-beside-her': (p) => { bust(p); p.anchors.bodyPivot.x = -40 },
+  // Fields left to their defaults, or of another kind.
+  'no-z': (p) => { for (const layer of p.layers) delete layer.z },
+  'neckwear-fades': (p) => { at(p, 'neckwear').fade = 'eyeSilly' },
+  'neckwear-fades-bust': (p) => { at(p, 'neckwear').fade = 'eyeSilly'; bust(p) },
+  'neckwear-sways': (p) => { Object.assign(at(p, 'neckwear'), { phys: 'hair', strands: [] }) },
+  'neckwear-sways-bust': (p) => { Object.assign(at(p, 'neckwear'), { phys: 'hair', strands: [] }); bust(p) },
+  'capital-roles': (p) => { at(p, 'neck').role = 'Neck'; at(p, 'front-hair').role = 'Front_Hair' },
   'sides-left-out': (p) => { for (const layer of p.layers) { if (['irides', 'eyewhite', 'earwear', 'handwear'].includes(layer.role)) layer.side = null
 } },
   'no-strands': (p) => { at(p, 'front-hair').strands = []; at(p, 'back-hair').strands = [] },
@@ -278,7 +333,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     else names.push(rest[i]!)
   }
   const ports = parity.indexOf('--ports')
-  const compared = ports < 0 || parity[ports + 1]!.split(',').length > 1
+  const compared = ports < 0 || new Set(parity[ports + 1]!.split(',').filter(Boolean)).size > 1
   if (!out || (command !== 'write' && command !== 'run') || !compared || names.some(name => name.startsWith('--'))) {
     console.error('usage: variants write <out dir> [name …]\n       variants run <out dir> [--slot <wrapper>] [--ports <two or all of ts,rs,sw>] [name …]')
     process.exit(1)

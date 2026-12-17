@@ -106,6 +106,16 @@ const CASES: Case[] = [
     near: [100, 30, 200, 110, 5],
   },
   {
+    // Her irises swollen out of their whites, under a comic pair's whites that are not shown: those say nothing of
+    // whether her irises are.
+    name: 'a comic pair of eyes hidden over her own',
+    figure: TEST,
+    changes: ['L', 'R'].map((side, i) => added('face', { name: `eye-silly-white-${side}`, role: 'eye-silly-white', side, fade: 'eyeSilly', x: 86 + 64 * i, y: 106, w: 64, h: 70 })),
+    stretches: [{ driver: { irisScale: 2, gazeX: 0.8 }, frames: 20 }],
+    every: 47,
+    near: [86, 106, 214, 176, 3],
+  },
+  {
     name: 'drawn arms, which cannot be aimed',
     figure: BAKE,
     changes: [24, 25, 26].map((i): Put => [['layers', i, 'armVariant', 'model'], null]),

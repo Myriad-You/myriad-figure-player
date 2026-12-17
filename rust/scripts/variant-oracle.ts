@@ -1,7 +1,7 @@
 // Reference frames from the TypeScript player (`FigurePlayer`) of packages that read otherwise than an import writes
 // them (scripts/variants.ts): each driven 1.5 s at 15 fps through turns, nods, lids, brows, a comic face, the torso's
-// turn and the body's lean, rise and pitch, breathing, and at three of its frames every layer's opacity and every
-// `EVERY`th of its vertices where the GPU puts them. rust/src/tests_variants.rs and
+// turn and the body's lean, rise and pitch, breathing, and at three of its frames every layer's opacity and
+// at most `MOST` of its vertices where the GPU puts them. rust/src/tests_variants.rs and
 // swift/Tests/MyriadFigurePlayerTests/VariantTests.swift hold the native players to them. Run from the repository root,
 // with Chromium from `pnpm exec playwright install chromium`:
 //
@@ -17,7 +17,12 @@ const DT = 1 / 15
 const FRAMES = 23
 /** Breathing and turning one way, nodding the other, and the comic face. */
 const SAMPLED = [6, 14, 22]
-const EVERY = 13
+const MOST = 32
+/** These are asked for one look, and once it is settled only to turn their heads (5 s in all): what moves with the eyes
+ * alone stays as it was when they last moved. */
+const HELD = ['head-keys', 'head-keys-shell-off']
+const HELD_FRAMES = 75
+const HELD_SAMPLED = [40, 62, 74]
 
 /** Each number moves by `by` from `from` to `until`, smoothly, and holds (a number moved twice adds both). */
 const MOVES: Array<[string, number, number, number]> = [
@@ -71,15 +76,17 @@ async function main(): Promise<void> {
     const frames = Array.from({ length: FRAMES }, (_, i) => driverAt((i + 1) * DT))
     const switches = { breathing: true, torsoBreath: true, hairWind: true, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
     const variants: unknown[] = []
-    for (const name of Object.keys(VARIANTS)) {
+    const run = async (name: string, frames: Array<Record<string, number>>, sampled: number[]): Promise<{ playback: unknown, samples: unknown }> => {
       const playback = variant(name)
-      const request = JSON.stringify({ manifest: { anime25dPlayback: playback }, frames, sampled: SAMPLED, dt: DT, switches, every: EVERY })
-      variants.push({ name, playback, samples: await page.evaluate(`FrameOracle.run(${request})`) })
+      const request = JSON.stringify({ manifest: { anime25dPlayback: playback }, frames, sampled, dt: DT, switches, most: MOST })
+      return { playback, samples: await page.evaluate(`FrameOracle.run(${request})`) }
     }
+    for (const name of Object.keys(VARIANTS)) variants.push({ name, ...await run(name, frames, SAMPLED) })
+    const held = Array.from({ length: HELD_FRAMES }, (_, i) => ({ gazeX: 0.7, gazeY: -0.5, ...(i < 60 ? {} : { headYaw: 0.8, headPitch: 0.5 }) }))
+    for (const name of HELD) variants.push({ name: `${name}, held`, frames: held, ...await run(name, held, HELD_SAMPLED) })
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/variant-oracle.ts: the TypeScript player (FigurePlayer) on each `playback` (scripts/variants.ts) with the atlas of src/fixtures/test-figure, asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity, how many vertices it has and every `every`th of them where the GPU puts it.',
+      about: 'rust/scripts/variant-oracle.ts: the TypeScript player (FigurePlayer) on each `playback` (scripts/variants.ts) with the atlas of src/fixtures/test-figure, asked each frame for `frames` (its own, if it has them; each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; at each sampled frame every layer\'s opacity, how many vertices it has and every `every`th of them (the layer\'s own) where the GPU puts it.',
       dt: DT,
-      every: EVERY,
       switches,
       frames,
       variants,

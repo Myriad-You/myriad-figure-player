@@ -5,10 +5,9 @@ public struct RigBodyAnchors: Decodable, Sendable {
     public let bodyPivot: Point
     public let neckBottom: Double
     public var bendHeight: Double { max(1, bodyPivot.y - neckBottom) }
-    public func validate(canvasWidth: Double, canvasHeight: Double) throws {
-        guard bodyPivot.x.isFinite, bodyPivot.y.isFinite, neckBottom.isFinite,
-              bodyPivot.x >= 0, bodyPivot.x <= canvasWidth, bodyPivot.y >= 0, bodyPivot.y <= canvasHeight,
-              neckBottom >= 0, neckBottom <= canvasHeight else { throw FigureError.invalid(String(localized: "rigAsset.error.bodyLeanAnchors", defaultValue: "身体倾斜锚点无效")) }
+    /// A place anywhere the format has coordinates (`isCoordinate`, playbackValidation.ts), on her canvas or off it.
+    public func validate() throws {
+        guard [bodyPivot.x, bodyPivot.y, neckBottom].allSatisfy({ abs($0) <= 16384 }) else { throw FigureError.invalid(String(localized: "rigAsset.error.bodyLeanAnchors", defaultValue: "身体倾斜锚点无效")) }
     }
 }
 

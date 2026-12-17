@@ -283,6 +283,8 @@ pub struct Stage {
     /// Each layer carried whole by a transform, and that transform this frame (`layerTransform`): what a pose says of it
     /// in place of its vertices. Every other layer's vertices are where they are drawn.
     whole: Vec<pose::Whole>,
+    /// How her head gave as each layer carried whole was last worked out in its own place.
+    kept: crate::kept::Kept,
     positions: Vec<[f32; 2]>,
     /// Her jewellery catching the light now and then.
     glints: crate::glint::Glints,
@@ -413,6 +415,7 @@ impl Stage {
             crops,
             drawn: None,
             whole,
+            kept: figure.kept(),
             base: Vec::new(),
             roots: Vec::new(),
             lifted: if gestures.carries() { mesh.rest.clone() } else { Vec::new() },
@@ -637,6 +640,7 @@ impl Stage {
             torso: yaw,
             chest,
             volumes: None,
+            kept: None,
             body: None,
         };
         let bend = bend(playback, d);
@@ -726,14 +730,39 @@ impl Stage {
         let chin = self.body.as_ref().map_or(chin, |body| body.lean_head(chin));
         let arms = self.arms.as_ref().or(self.body.as_ref().map(|b| b.arms()));
         self.volumes.step(turned(chin), tilt, |layer| arms.and_then(|a| a.shoulder(layer)), elapsed, frame.physics);
-        let face_frame = FaceFrame { volumes: Some(&self.volumes), body: self.body.as_ref(), ..face_frame };
+        // Each layer's opacity this frame, as her face and her drawn eyes have it; then her gesture arms follow her
+        // drivers and step to `t` (`applyOpacity`'s first step), and every arm's opacity is settled: her drawn arm fading
+        // under the gesture arm that comes up, one not held on anything rising in from below once she is drawn. All of it
+        // before she is deformed, as the reference player settles it (`armVariants.applyOpacity`, then `deformLayers`,
+        // which works out what is shown).
+        let shown = drawn.then(|| {
+            let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
+            self.gestures.follow(d);
+            self.gestures.step(t);
+            self.modelled.follow(d);
+            self.gestures.apply_opacity(t, &mut shown);
+            self.modelled.apply_opacity(t, &mut shown);
+            shown
+        });
+        if let Some(shown) = shown.as_ref().filter(|_| self.kept.any()) {
+            let moved = crate::kept::Moved::of(d, face_frame.iris, mouth, self.jaw.0, frame.stickers);
+            let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || self.modelled.follows_layer(layer);
+            let visible: Vec<bool> = (0..playback.layers.len()).map(|layer| worked(layer) || self.riders(playback, layer).into_iter().any(worked)).collect();
+            let at = |layer: usize| crate::kept::At {
+                stretch: self.volumes.head_stretch(),
+                turned: (self.turn.amount, self.turn.nod_amount),
+                trails: self.body.as_ref().map_or(Vec::new(), |b| b.trails(layer)),
+            };
+            self.kept.step(moved, at, |layer| visible[layer]);
+        }
+        let face_frame = FaceFrame { volumes: Some(&self.volumes), kept: Some(&self.kept).filter(|k| k.any()), body: self.body.as_ref(), ..face_frame };
         self.figure.deform(playback, mesh, &face_frame, None, &mut self.positions);
         // Her hair's roots are where she is drawn before her head gives (`RigHairMotion.step`
         // samples `RigSecondaryDeformation.deform`, past the facial stage that adds it).
         let hair_layers: Vec<usize> = mesh.ranges.iter().enumerate().filter(|(_, r)| r.as_ref().is_some_and(|r| self.hair.holds(r))).map(|(layer, _)| layer).collect();
         let given = self.volumes.moving() && !hair_layers.is_empty();
         if given {
-            let face_frame = FaceFrame { volumes: None, ..face_frame };
+            let face_frame = FaceFrame { volumes: None, kept: None, ..face_frame };
             self.figure.deform(playback, mesh, &face_frame, Some(&hair_layers), &mut self.roots);
         }
         if let Some(arms) = &self.arms {
@@ -766,18 +795,7 @@ impl Stage {
                 body.carry_clip(clip, &mesh.rest, &mut self.positions);
             }
         }
-        // Each layer's opacity this frame, as her face and her drawn eyes have it; then her gesture arms follow her
-        // drivers and step to `t` (`applyOpacity`'s first step), and every arm's opacity is settled: her drawn arm fading
-        // under the gesture arm that comes up, one not held on anything rising in from below once she is drawn. All of it
-        // before she is deformed, as the reference player settles it (`armVariants.applyOpacity`, then `deformLayers`,
-        // which works out what is shown).
-        let shown = if drawn {
-            let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
-            self.gestures.follow(d);
-            self.gestures.step(t);
-            self.modelled.follow(d);
-            self.gestures.apply_opacity(t, &mut shown);
-            self.modelled.apply_opacity(t, &mut shown);
+        if let Some(shown) = &shown {
             // A split garment's piece swings from where her garment has carried it, before what rides it reads it
             // (`deformLayerVertices` then `PiecePhysics.apply`), and only while it is worked out (`deformLayers`: shown, or
             // followed by a modelled arm, or ridden by what is: `riders`); one the reference player carries whole by its
@@ -793,10 +811,7 @@ impl Stage {
                 }
                 swing.apply(t, frame.physics, frame.idle, &mesh.rest[range.clone()], &mut self.positions[range], &IDENTITY);
             }
-            Some(shown)
-        } else {
-            None
-        };
+        }
         self.base.clone_from(&self.positions);
         let roots = if given || supporting.is_some() { &self.roots } else { &self.base };
         let hair = HairFrame {
@@ -848,7 +863,7 @@ impl Stage {
                 let points = lone.points();
                 lone.placed = [0, 1].map(|v| {
                     let r = points[v];
-                    let mut q = figure.deform_point(playback, &face_frame, lone.host, v, r, lone.chest.map(|c| c[v]), lone.bones.as_ref().and_then(|b| b.column.as_ref()));
+                    let mut q = figure.deform_point(playback, &face_frame, lone.host, v, r, lone.chest.map(|c| c[v]), lone.key.as_ref(), lone.bones.as_ref().and_then(|b| b.column.as_ref()));
                     let rest = [r[0] as f64, r[1] as f64];
                     if let Some(arms) = arms {
                         let p = arms.swing(lone.host, v, [q[0] as f64, q[1] as f64], rest);

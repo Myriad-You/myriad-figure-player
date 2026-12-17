@@ -14,7 +14,7 @@ const PLACE: f32 = 1e-3;
 fn packages_no_import_writes_are_drawn_as_the_typescript_player_draws_them() {
     let oracle: Value = serde_json::from_str(include_str!("../fixtures/variant-oracle.json")).unwrap();
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
-    let (dt, every) = (oracle["dt"].as_f64().unwrap(), oracle["every"].as_u64().unwrap() as usize);
+    let dt = oracle["dt"].as_f64().unwrap();
     let frames = oracle["frames"].as_array().unwrap();
     // Every variant is gone through before any fails, so that one change is seen in all it reaches.
     let mut wrong = Vec::new();
@@ -40,7 +40,7 @@ fn packages_no_import_writes_are_drawn_as_the_typescript_player_draws_them() {
         };
         // Each earring, whether the TypeScript player shows it at all, and whether it is drawn so in a frame.
         let mut earrings = std::collections::BTreeMap::new();
-        for (index, numbers) in frames.iter().enumerate() {
+        for (index, numbers) in case["frames"].as_array().unwrap_or(frames).iter().enumerate() {
             core.rest();
             for (switch, on) in oracle["switches"].as_object().unwrap() {
                 assert!(core.set_switch(switch, on.as_bool().unwrap()), "{switch}");
@@ -87,7 +87,7 @@ fn packages_no_import_writes_are_drawn_as_the_typescript_player_draws_them() {
                     continue;
                 }
                 let points = seen["drawn"].as_array().unwrap();
-                for (at, to) in range.step_by(every).zip(points.chunks(2)) {
+                for (at, to) in range.step_by(seen["every"].as_u64().unwrap() as usize).zip(points.chunks(2)) {
                     let ([x, y], [tx, ty]) = (frame.positions[at], [0, 1].map(|k| to[k].as_f64().unwrap() as f32));
                     let off = if x.is_finite() && y.is_finite() { (x - tx).abs().max((y - ty).abs()) } else { f32::INFINITY };
                     see(off, format!("frame {index} {} at {at}: ({x}, {y}) for ({tx}, {ty})", layer.name));

@@ -155,6 +155,17 @@ pub(crate) struct Bound {
     corners: Option<[Vec<[f32; 2]>; 4]>,
 }
 
+impl Bound {
+    /// Each vertex's offset at the full turn either way taken from `other`'s but `own` of it (`sewnToTorso`).
+    pub(crate) fn sew(&mut self, other: &Bound, own: &[f64]) {
+        for (to, from) in [(&mut self.plus, &other.plus), (&mut self.minus, &other.minus)] {
+            for ((to, from), w) in to.iter_mut().zip(from).zip(own) {
+                *to = [0, 1].map(|k| (from[k] as f64 + (to[k] as f64 - from[k] as f64) * w) as f32);
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Multiply {
     plus: [f32; 3],
