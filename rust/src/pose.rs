@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde_json::Value;
 
 /// The version of a pose and of its JSON (docs/format.md); version 1 is read too.
@@ -193,7 +194,7 @@ impl FigurePose {
             Some(Data::Number(1.0)) => {
                 if let Data::Record(fields) = &mut pose {
                     if let Some(driver) = fields.get_mut("driver") {
-                        from_v1(driver);
+                        from_v1(driver, keys_in_order(text));
                     }
                     fields.insert("version".into(), Data::Number(f64::from(POSE_VERSION)));
                 }
@@ -218,16 +219,19 @@ impl FigurePose {
 }
 
 /// A driver of version 1 under the driver's own names, with what version 1 had no switch for: `hairWind` (its `idle`
-/// switched the wind as well) and `breathing` (she always breathed) (`renameKeys`, `completeDriver`).
-fn from_v1(driver: &mut Data) {
+/// switched the wind as well) and `breathing` (she always breathed) (`renameKeys`, `completeDriver`). `order`: its keys
+/// as the text has them; of a field under both its names the later is kept.
+fn from_v1(driver: &mut Data, order: Vec<String>) {
     let Data::Record(fields) = driver else { return };
     let mut named: BTreeMap<String, Data> = BTreeMap::new();
-    for (key, value) in std::mem::take(fields) {
+    for key in order {
+        let Some(value) = fields.remove(&key) else { continue };
         match DRIVER_V1_KEYS.iter().find(|(_, old)| *old == key) {
             Some((name, _)) => named.insert((*name).to_owned(), value),
             None => named.insert(key, value),
         };
     }
+    debug_assert!(fields.is_empty(), "its order has every key");
     if !named.contains_key("hairWind")
         && let Some(Data::Bool(on)) = named.get("torsoBreath")
     {
@@ -236,6 +240,42 @@ fn from_v1(driver: &mut Data) {
     }
     named.entry("breathing".into()).or_insert(Data::Bool(true));
     *fields = named;
+}
+
+/// The keys of a pose's `driver` in the order its JSON has them, each where it first is: serde_json's own map sorts them.
+fn keys_in_order(text: &str) -> Vec<String> {
+    struct Keys;
+    impl<'de> Visitor<'de> for Keys {
+        type Value = Vec<String>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("an object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Vec<String>, A::Error> {
+            let mut keys: Vec<String> = Vec::new();
+            while let Some((key, _)) = map.next_entry::<String, IgnoredAny>()? {
+                if !keys.contains(&key) {
+                    keys.push(key);
+                }
+            }
+            Ok(keys)
+        }
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Field {
+        Object(#[serde(deserialize_with = "keys")] Vec<String>),
+        Other(IgnoredAny),
+    }
+    fn keys<'de, D: Deserializer<'de>>(of: D) -> Result<Vec<String>, D::Error> {
+        of.deserialize_map(Keys)
+    }
+    // (Said twice, the last `driver` is the pose's: a map keeps that one too.)
+    match serde_json::from_str::<BTreeMap<String, Field>>(text).ok().and_then(|mut fields| fields.remove("driver")) {
+        Some(Field::Object(keys)) => keys,
+        _ => Vec::new(),
+    }
 }
 
 /// JSON's value as a pose's: an object of one key `f32`, `u16` or `number` holding a text is the exact numbers it

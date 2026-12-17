@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::driving::BasicDriving;
 use crate::package::Rig;
-use crate::player::FigurePlayer;
+use crate::player::{FigurePlayer, Prepared};
 use crate::pose::{Data, FigurePose, PoseError};
 use crate::render::{ATLAS_FORMAT, Renderer};
 use crate::stage::{Pose, PoseFrame};
@@ -61,13 +61,18 @@ fn package(case: &Value) -> (Vec<u8>, Vec<u8>) {
     (serde_json::to_vec(&manifest).unwrap(), std::fs::read(format!("{dir}/atlas.png")).unwrap())
 }
 
+/// The case's package made ready, to be taken in place of hers.
+pub(crate) fn prepared(case: &Value) -> Prepared {
+    let (manifest, atlas) = package(case);
+    Prepared::read(&manifest, &atlas).unwrap()
+}
+
 pub(crate) fn player(case: &Value) -> FigurePlayer<Spinning> {
     let (manifest, atlas) = package(case);
     let mut player = FigurePlayer::with_driving(Rig::read(&manifest, &atlas).unwrap(), Spinning { basic: BasicDriving::new(|| 0.5), level: 0.0 }).unwrap();
     for switch in ["breathing", "torsoBreath", "hairWind", "idleSway", "autoBlink", "followPointer", "talking"] {
         assert!(player.driving_mut().basic.set_switch(switch, false), "{switch}");
     }
-    player.answer_modelled_arms(true);
     player
 }
 
@@ -82,8 +87,9 @@ pub(crate) fn stretch(player: &mut FigurePlayer<Spinning>, stretch: &Value, mut 
         assert!(set, "{name}");
     }
     driving.level = stretch.get("spinner").map_or(0.0, |v| v.as_f64().unwrap() as f32);
+    let delta = stretch.get("delta").map_or(1.0 / 60.0, |v| v.as_f64().unwrap());
     for _ in 0..stretch["frames"].as_u64().unwrap() {
-        let pose = player.tick(1.0 / 60.0);
+        let pose = player.tick(delta);
         seen(player, pose);
     }
 }
@@ -108,6 +114,16 @@ fn a_pose_reads_and_writes_as_the_typescript_player_reads_and_writes_it() {
         let at = ours.bytes().zip(theirs.bytes()).position(|(a, b)| a != b);
         assert!(ours == theirs, "written again: {:?} for {:?}", at.map(|at| &ours[at.saturating_sub(40)..at + 40]), at.map(|at| &theirs[at.saturating_sub(40)..at + 40]));
     }
+}
+
+/// What the TypeScript player reads of JSON and this port says it cannot (rust/README.md): no player writes any of it.
+#[test]
+fn json_this_port_does_not_read_is_unreadable() {
+    let nested = |deep: usize| format!("{{\"version\":2,\"a\":{}{}}}", "[".repeat(deep - 1), "]".repeat(deep - 1));
+    for text in ["{\"version\":2,\"a\":1e400}", "{\"version\":2,\"a\":\"\\ud800\"}", &nested(128)] {
+        assert!(matches!(FigurePose::from_json(text), Err(PoseError::Unreadable(_))), "{text}");
+    }
+    assert!(FigurePose::from_json(&nested(127)).is_ok());
 }
 
 #[test]

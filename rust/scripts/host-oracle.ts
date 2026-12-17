@@ -21,6 +21,8 @@ const TEST = 'src/fixtures/test-figure'
 const BAKE = 'rust/fixtures/bake-figure'
 /** An aim that is not numbers, which is none. */
 const UNSOUND = { out: null as unknown as number, up: 0, forward: 0 }
+/** An elbow swung by no number at all, which is no aim either (written as the text JSON can hold). */
+const SPUN = { out: 0.4, up: 0.1, forward: 0.3, swivel: 'NaN' as unknown as number }
 
 const added = (from: string, as: Record<string, unknown>): Put => [['layers', -1], { copy: from, ...as }]
 
@@ -77,8 +79,31 @@ const CASES: Case[] = [
       { driver: { handChestL: 1 }, aims: { L: null }, frames: 12 },
       // Past its reach, and no aim at all.
       { driver: { handChestL: 0 }, aims: { L: UNSOUND, R: { out: 3, up: 1, forward: 0.2 } }, frames: 60 },
+      { driver: {}, aims: { L: SPUN, R: SPUN }, frames: 10 },
     ],
     every: 47,
+  },
+  {
+    // The next package's arms are its own: nothing of where the last one's were put goes with her.
+    name: 'an arm put somewhere, and her package taken again',
+    figure: BAKE,
+    changes: [],
+    stretches: [
+      { driver: { bodyLean: 0.3 }, aims: { L: { out: 0.4, up: 0.5, forward: 0.3 } }, frames: 30 },
+      { driver: {}, swap: true, frames: 1 },
+      { driver: { handWaveR: 1 }, frames: 20 },
+      { driver: {}, aims: { L: { out: 0.4, up: 0.5, forward: 0.3 } }, frames: 20 },
+    ],
+    every: 97,
+  },
+  {
+    // Her fringe gone (it shows as her mouth opens), her scalp drawn over her forehead is what is touched there.
+    name: 'her scalp over her forehead',
+    figure: TEST,
+    changes: [[['layers', 20, 'fade'], 'mouthOpen']],
+    stretches: [{ driver: {}, frames: 1 }, { driver: { headPitch: 0.6, headYaw: 0.3 }, frames: 30 }],
+    every: 11,
+    near: [100, 30, 200, 110, 5],
   },
   {
     name: 'drawn arms, which cannot be aimed',
@@ -139,7 +164,7 @@ async function main(): Promise<void> {
       })
     }
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/host-oracle.ts: the TypeScript player asked as a host asks it. `cases`: FigurePlayer on `figure`, its playback with each of `changes` ([path, value]) made to it, held still but as `stretches` ask (its driver, then each side\'s arm aimed, null letting it go), each for its `frames` at 60 a second. `gestures`: what each arm was drawn with; `aims`: the aim that holds each, then of one it was not drawn with. `after` each stretch: the gesture each arm has `raised`, its `arms` as its pose says them, and under pointers over the canvas (`hits`) [x, y, region, layer, triangle, u, v], or [x, y] of nothing. `versionsRead`: the versions of a playback it reads.',
+      about: 'rust/scripts/host-oracle.ts: the TypeScript player asked as a host asks it. `cases`: FigurePlayer on `figure`, its playback with each of `changes` ([path, value]) made to it, held still but as `stretches` ask (its driver, then each side\'s arm aimed, null letting it go; with `swap` its package taken anew first), each for its `frames` at 60 a second. `gestures`: what each arm was drawn with; `aims`: the aim that holds each, then of one it was not drawn with. `after` each stretch: the gesture each arm has `raised`, its `arms` as its pose says them, and under pointers over the canvas (`hits`) [x, y, region, layer, triangle, u, v], or [x, y] of nothing. `versionsRead`: the versions of a playback it reads.',
       versionsRead: ANIME25D_PLAYBACK_VERSIONS_READ,
       cases,
     })}\n`)

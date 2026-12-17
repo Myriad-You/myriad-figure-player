@@ -156,7 +156,7 @@ fn margin(first: usize, second: usize) -> f32 {
 pub struct StageFrame<'a> {
     /// Seconds since she began.
     pub t: f64,
-    /// Seconds since the last frame, at most a quarter second.
+    /// Seconds since the last step, a twentieth at most (`FigurePlayer::tick` cuts a longer frame into so many).
     pub elapsed: f64,
     /// Her driver as drawn: followed, carried with its weight, her blink in it.
     pub driver: &'a Driver,
@@ -575,14 +575,26 @@ impl Stage {
     /// One frame: steps everything of her that moves as she is carried, and gives the uniforms
     /// to draw her with; `positions()` then has every vertex.
     pub fn step(&mut self, playback: &Playback, mesh: &Mesh, frame: &StageFrame) -> Pose {
+        self.advance(playback, mesh, frame, true).expect("a drawn step gives its pose")
+    }
+
+    /// `step` for a substep that is not drawn (stage.ts `tick`: `updateSprings` every substep, `deform` after the last):
+    /// her springs go on, and what moves by the frames she is drawn in (her gesture arms, modelled or drawn, what
+    /// hangs from her ears and garments, the mouths' handoff, her legs' order, her glints) waits for the next drawn
+    /// step. Until that, `positions` and what is touched (`hit_at`, `region_at`) are of no frame: do not read them.
+    pub fn substep(&mut self, playback: &Playback, mesh: &Mesh, frame: &StageFrame) {
+        self.advance(playback, mesh, frame, false);
+    }
+
+    fn advance(&mut self, playback: &Playback, mesh: &Mesh, frame: &StageFrame, drawn: bool) -> Option<Pose> {
         let (t, elapsed, d, target, responded) = (frame.t, frame.elapsed, frame.driver, frame.target, frame.followed);
         let dt = elapsed as f32;
         let standing = self.body.is_some();
         self.closed_eyes.step(target[Key::eyeOpenL] as f64, target[Key::eyeOpenR] as f64, elapsed);
         self.jaw = jaw_spring(self.jaw, jaw_goal(d, frame.jaw_boost), elapsed);
-        let materials = self.mouths.opacities(d, t, self.painted_mouth.is_some());
+        let materials = if drawn { self.mouths.opacities(d, t, self.painted_mouth.is_some()) } else { [0.0; 5] };
         let mouth = self.figure.mouth(d);
-        if let (Some(painted), Some(shape)) = (&mut self.painted_mouth, &mouth)
+        if let (true, Some(painted), Some(shape)) = (drawn, &mut self.painted_mouth, &mouth)
             && shape.open_mix > 0.0
         {
             painted.paint(shape.wide as f64, shape.round as f64, shape.narrow as f64);
@@ -706,6 +718,9 @@ impl Stage {
                 lean,
                 frame.physics,
             );
+            if drawn {
+                body.pass_legs();
+            }
         }
         // Her chin, on her chest, leans with her head as her physics stepped (`carryHead`).
         let chin = self.body.as_ref().map_or(chin, |body| body.lean_head(chin));
@@ -756,27 +771,32 @@ impl Stage {
         // under the gesture arm that comes up, one not held on anything rising in from below once she is drawn. All of it
         // before she is deformed, as the reference player settles it (`armVariants.applyOpacity`, then `deformLayers`,
         // which works out what is shown).
-        let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
-        self.gestures.follow(d);
-        self.gestures.step(t);
-        self.modelled.follow(d);
-        self.gestures.apply_opacity(t, &mut shown);
-        self.modelled.apply_opacity(t, &mut shown);
-        // A split garment's piece swings from where her garment has carried it, before what rides it reads it
-        // (`deformLayerVertices` then `PiecePhysics.apply`), and only while it is worked out (`deformLayers`: shown, or
-        // followed by a modelled arm, or ridden by what is: `riders`); one the reference player carries whole by its
-        // transform it never swings (`swings`). Its vertices are where they are drawn: the screen's map is the identity,
-        // as the `layerTransform` of a garment deformed vertex by vertex is, one that fades too (the fading collars of
-        // rust/scripts/piece-oracle.ts).
-        let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || self.modelled.follows_layer(layer);
-        let visible: Vec<bool> = self.swings.iter().map(|(layer, _)| worked(*layer) || self.riders(playback, *layer).into_iter().any(worked)).collect();
-        for ((layer, swing), visible) in self.swings.iter_mut().zip(visible) {
-            let Some(range) = mesh.ranges[*layer].clone() else { continue };
-            if !visible {
-                continue;
+        let shown = if drawn {
+            let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
+            self.gestures.follow(d);
+            self.gestures.step(t);
+            self.modelled.follow(d);
+            self.gestures.apply_opacity(t, &mut shown);
+            self.modelled.apply_opacity(t, &mut shown);
+            // A split garment's piece swings from where her garment has carried it, before what rides it reads it
+            // (`deformLayerVertices` then `PiecePhysics.apply`), and only while it is worked out (`deformLayers`: shown, or
+            // followed by a modelled arm, or ridden by what is: `riders`); one the reference player carries whole by its
+            // transform it never swings (`swings`). Its vertices are where they are drawn: the screen's map is the identity,
+            // as the `layerTransform` of a garment deformed vertex by vertex is, one that fades too (the fading collars of
+            // rust/scripts/piece-oracle.ts).
+            let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || self.modelled.follows_layer(layer);
+            let visible: Vec<bool> = self.swings.iter().map(|(layer, _)| worked(*layer) || self.riders(playback, *layer).into_iter().any(worked)).collect();
+            for ((layer, swing), visible) in self.swings.iter_mut().zip(visible) {
+                let Some(range) = mesh.ranges[*layer].clone() else { continue };
+                if !visible {
+                    continue;
+                }
+                swing.apply(t, frame.physics, frame.idle, &mesh.rest[range.clone()], &mut self.positions[range], &IDENTITY);
             }
-            swing.apply(t, frame.physics, frame.idle, &mesh.rest[range.clone()], &mut self.positions[range], &IDENTITY);
-        }
+            Some(shown)
+        } else {
+            None
+        };
         self.base.clone_from(&self.positions);
         let roots = if given || supporting.is_some() { &self.roots } else { &self.base };
         let hair = HairFrame {
@@ -800,6 +820,7 @@ impl Stage {
         if frame.physics {
             self.hair.step(roots, &mesh.rest, &hair, turned);
         }
+        let shown = shown?;
         self.hair.apply(&mut self.positions, &mesh.rest, &self.base, &hair);
         // Where a bare arm lies on her shoulder, it goes where her top has gone (`RigSurfaceBindings`).
         for contact in &self.shoulders {
@@ -910,7 +931,7 @@ impl Stage {
         };
         let pitch = self.posture.pitch_in_depth(playback, d, (frame.authority[Key::bodyPitch] as f64).clamp(0.0, 1.0));
         self.drawn = Some(Drawn { pose: pose.clone(), lift: posture, pitch, driver: d.clone() });
-        pose
+        Some(pose)
     }
 }
 

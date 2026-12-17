@@ -29,6 +29,8 @@ const added = (from: string, as: Record<string, unknown>): Put => [['layers', -1
 /** The bake figure's gesture arms, and every one's model given a field. */
 const ARMS = [24, 25, 26]
 const models = (field: string, value: unknown) => ARMS.map((i): Put => [['layers', i, 'armVariant', 'model', field], value])
+/** A package of version 9. */
+const NINE: Put[] = [[['kind'], 'myriad-figure'], [['version'], 9], [['credits'], [{ name: 'Anime2.5DRig' }]], [['engine'], undefined], [['engineUrl'], undefined], [['license'], undefined], [['copyright'], undefined]]
 /** A drawn hanging hand. */
 const HANGING = Array.from({ length: 21 }, (_, i) => [380 + (i % 5) * 8, 1130 + Math.floor(i / 5) * 20])
 
@@ -120,6 +122,74 @@ const CASES: Case[] = [
     stretches: [{ driver: { handWaveL: 1, handWaveR: 1 }, frames: 8 }],
   },
   {
+    // Frames so far apart that each is several substeps: her springs go every one, her arms and what hangs once a frame,
+    // the arms by a thirtieth at most.
+    name: 'her modelled arms on slow frames',
+    figure: BAKE,
+    changes: [],
+    stretches: [
+      { driver: { handWaveL: 1, bodyLean: 0.4, headYaw: 0.3 }, frames: 3, delta: 0.1 },
+      { driver: { handWaveR: 1, handWaveL: 0, handChestL: 1, bodyLean: -0.4 }, frames: 2, delta: 0.25 },
+      { driver: { handChestL: 0, handWaveR: 0 }, frames: 4, delta: 0.1 },
+    ],
+  },
+  {
+    name: 'a gesture giving way to another on slow frames',
+    figure: BAKE,
+    changes: models('restFore', 40),
+    stretches: [{ driver: { handWaveL: 1 }, frames: 9, delta: 0.1 }, { driver: { handWaveL: 0, handChestL: 1 }, frames: 2, delta: 0.25 }],
+  },
+  {
+    name: 'her arms raised flat on slow frames',
+    figure: BAKE,
+    changes: ARMS.map(i => [['layers', i, 'armVariant', 'model'], null]),
+    stretches: [{ driver: { handWaveL: 1 }, frames: 2, delta: 0.1 }, { driver: { handWaveL: 0, handWaveR: 1 }, frames: 1, delta: 0.25 }],
+  },
+  {
+    // Her mouths give way to one another, her hair (two locks of her fringe, three behind) and breath go on, and an
+    // earring swings or, the gap too long, hangs.
+    name: 'speaking and turning on slow frames',
+    figure: TEST,
+    changes: [
+      [['layers', 0, 'phys'], 'hair'], [['layers', 0, 'strands'], [80, 150, 220].map(x => ({ x, rootY: 60, tipY: 296 }))],
+      [['layers', 20, 'phys'], 'hair'], [['layers', 20, 'strands'], [100, 200].map(x => ({ x, rootY: 40, tipY: 112 }))],
+      added('nose', { name: 'earring', role: 'earwear', group: 'head', side: 'L', x: 222, y: 150 }),
+      added('nose', { name: 'Hairpin 2', role: 'unknown', group: 'head', x: 110, y: 60 }),
+    ],
+    stretches: [
+      { driver: { headYaw: 0.6, jaw: 0.8, mouthWide: 0.8, hairWind: true, breathing: true, torsoBreath: true }, frames: 4, delta: 0.1, spinner: 1 },
+      { driver: { headYaw: -0.4, headRoll: 0.4, mouthWide: 0, mouthRound: 0.9 }, frames: 1, delta: 0.25, spinner: 1 },
+      { driver: { headYaw: 0.5, jaw: 0.1, lidL: 0, lidR: 0 }, frames: 2, delta: 0.25 },
+    ],
+  },
+  {
+    // Standing, her top a bow that swings as a piece: her skirt of bones goes every substep, the bow and which leg is
+    // over the other once a frame (swung across and back within one, the other leg was freer on its way only).
+    name: 'standing on slow frames, in a bow',
+    figure: TEST,
+    changes: [
+      ...NINE,
+      [['anchors', 'groundY'], 360],
+      added('front-hair', { name: 'legwear-L', role: 'legwear', group: 'body', side: 'L', x: 140, y: 300, w: 60, h: 60 }),
+      added('topwear', { name: 'legwear-R', role: 'legwear', group: 'body', side: 'R', x: 110, y: 300, w: 60, h: 60 }),
+      [['layers', 1, 'piece'], 'topwear:sailor-bow'],
+      [['pieces'], { version: 1, pieces: [{ id: 'topwear:sailor-bow', label: 'Sailor bow', kind: 'garment', source: 'ai-vision' }] }],
+      [['partProfile'], { version: 1, source: 'ai-vision', parts: [{ name: 'bow', layer: 'topwear', separate: true, box: [28, 258, 272, 360], anchor: [150, 262], bone: 'chest', motion: 'flutter', material: 'satin', stiffness: 0.3, weight: 0.3 }] }],
+    ],
+    stretches: [
+      { driver: { bodyLean: 0.9, headYaw: 0.3, hairWind: true }, frames: 4, delta: 0.25 },
+      { driver: { bodyLean: -0.8 }, frames: 1, delta: 0.25 },
+      { driver: { bodyLean: 0.2 }, frames: 1, delta: 0.25 },
+    ],
+  },
+  {
+    // (Her irides' place in the atlas, two drawings apart, for a pin either side of her face: a layer each.)
+    name: 'a pair of pins',
+    figure: TEST,
+    changes: [added('nose', { name: 'pins', role: 'headwear', group: 'head', x: 98, y: 70, w: 104, h: 40, atlas: { x: 0.671875, y: 0.78125, w: 0.203125, h: 0.078125 } })],
+    stretches: [{ driver: { headYaw: 0.4 }, frames: 10 }],
+  },
+  {
     // Written in version 8, which carries the fields version 9 gives a meaning to.
     name: 'of version 8',
     figure: TEST,
@@ -135,7 +205,7 @@ const CASES: Case[] = [
     name: 'of version 9, with pieces',
     figure: TEST,
     changes: [
-      [['kind'], 'myriad-figure'], [['version'], 9], [['credits'], [{ name: 'Anime2.5DRig' }]], [['engine'], undefined], [['engineUrl'], undefined], [['license'], undefined], [['copyright'], undefined],
+      ...NINE,
       added('nose', { name: 'choker', role: 'neckwear', group: 'body', x: 140, y: 240, piece: 'neckwear:choker' }),
       [['pieces'], { pieces: [{ id: 'neckwear:choker', class: 'neckwear', label: 'choker', host: 'neck', follow: 'host' }] }],
     ],
@@ -160,7 +230,11 @@ const TEXTS: string[] = [
   '{"version":2,"text":"a\\"b\\\\c\\u0001\\n\\u2028é😀","é":1,"b":2,"a":3}',
   '{"version":2,"frame":{"bodyRotationSine":-0.0}}',
   '{"version":1,"driver":{"angleX":0.5,"idle":true,"rand":false,"blink":true,"mouse":false,"talk":true,"brow":1,"soft":2}}',
-  '{"version":1,"driver":{"idle":false,"breathing":false}}', '{"version":1,"driver":{"angleX":1,"headYaw":2,"idle":3}}', '{"version":1,"driver":{"hairWind":false,"idle":true}}', '{"version":1,"driver":null}',
+  '{"version":1,"driver":{"idle":false,"breathing":false}}', '{"version":1,"driver":{"angleX":1,"headYaw":2,"idle":3}}', '{"version":1,"driver":{"hairWind":false,"idle":true}}',
+  // (One field under both its names: the later in the text; said twice, it stays where it first was.)
+  '{"version":1,"driver":{"headYaw":2,"angleX":1,"talk":true,"talking":false,"mouse":true}}', '{"version":1,"driver":{"headYaw":1,"angleX":2,"headYaw":3}}',
+  '{"driver":{"angleX":1,"headYaw":2},"version":{"number":"1"},"driver":{"headYaw":2,"z":{"b":1,"a":[2]},"\\u0061ngleX":1}}', '{"version":1,"driver":{"torsoBreath":false,"idle":true}}',
+  '{"version":1,"driver":null}',
   '{"version":2,"driver":{"angleX":0.5}}',
 ]
 
@@ -240,7 +314,7 @@ async function main(): Promise<void> {
     const whole = cases.flatMap(({ poses }, of) => poses.slice(1).flatMap((_, i) => [0.3, 0.5, 0.8].map(share => ({ case: of, from: i, share }))))
     const wholeOut = await blended(whole.map(({ case: of, from, share }) => ({ a: cases[of]!.poses[from]!, b: cases[of]!.poses[from + 1]!, share })))
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/pose-oracle.ts: the TypeScript player\'s poses. `cases`: FigurePlayer on `figure`, its playback with each of `changes` ([path, value]; no value takes it out; a path ending in -1 adds a layer, a copy of `copy` with the rest) made to it, held still but as `stretches` ask, each for its `frames` at 60 a second, and the pose at the end of each (`poses`, its JSON with every object\'s keys in order), and whose they are (`key`); `refusals`: whether renderPose takes the last one, `change`d at `path`. `read`: what poseFromJSON makes of each text, written again, or the version it refuses. `blends`: blendPoses of `a` and `b`, `share` of the way. `wholeBlends`: of a case\'s pose `from` and the next, told by its length and FNV-1a. `numbers`: numbers as JSON.stringify writes them.',
+      about: 'rust/scripts/pose-oracle.ts: the TypeScript player\'s poses. `cases`: FigurePlayer on `figure`, its playback with each of `changes` ([path, value]; no value takes it out; a path ending in -1 adds a layer, a copy of `copy` with the rest) made to it, held still but as `stretches` ask, each for its `frames` of `delta` seconds (a sixtieth), and the pose at the end of each (`poses`, its JSON with every object\'s keys in order), and whose they are (`key`); `refusals`: whether renderPose takes the last one, `change`d at `path`. `read`: what poseFromJSON makes of each text, written again, or the version it refuses. `blends`: blendPoses of `a` and `b`, `share` of the way. `wholeBlends`: of a case\'s pose `from` and the next, told by its length and FNV-1a. `numbers`: numbers as JSON.stringify writes them.',
       cases,
       read: TEXTS.map((text, i) => ({ given: text, ...read[i] as object })),
       blends: small.map((asked, i) => ({ ...asked, share: Number.isNaN(asked.share) ? 'NaN' : asked.share, out: smallOut[i] })),

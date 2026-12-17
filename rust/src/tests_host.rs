@@ -7,7 +7,7 @@ use crate::arm3d::reach::Aim;
 use crate::hit::Hit;
 use crate::package::Side;
 use crate::pose::FigurePose;
-use crate::tests_pose::{near, player, stretch, text};
+use crate::tests_pose::{near, player, prepared, stretch, text};
 
 const SIDES: [(Side, &str); 2] = [(Side::Left, "L"), (Side::Right, "R")];
 
@@ -18,7 +18,8 @@ fn aim(of: &Value) -> Option<Aim> {
         out: n("out"),
         up: n("up"),
         forward: n("forward"),
-        swivel: of.get("swivel").map_or(0.0, |v| v.as_f64().unwrap()),
+        // (One JSON cannot hold is written as a text.)
+        swivel: of.get("swivel").map_or(0.0, |v| v.as_f64().unwrap_or(f64::NAN)),
         hand: of.get("hand").map(|v| text(v).into()),
     })
 }
@@ -47,6 +48,9 @@ fn a_host_is_answered_as_the_typescript_player_answers_it() {
         }
         let order = crate::pose_key::order(&her.rig().playback);
         for (k, (each, after)) in case["stretches"].as_array().unwrap().iter().zip(case["after"].as_array().unwrap()).enumerate() {
+            if each.get("swap").is_some() {
+                her.swap(prepared(case));
+            }
             for (side, code) in SIDES {
                 if let Some(to) = each.get("aims").and_then(|aims| aims.get(code)) {
                     her.aim_arm(side, aim(to));
@@ -74,5 +78,5 @@ fn a_host_is_answered_as_the_typescript_player_answers_it() {
             }
         }
     }
-    assert!(aimed == 3 && found > 2000, "{aimed} aims, {found} hits");
+    assert!(aimed == 6 && found > 8000, "{aimed} aims, {found} hits");
 }

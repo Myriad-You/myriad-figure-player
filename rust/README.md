@@ -9,12 +9,12 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
   - 换包（`FigurePlayer::swap`、`FigureCore::replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、躯干随点头和呼吸的抬落与俯仰、手臂摆动（按左右）、头部软体、头壳进场、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余（头发、件与耳饰的摆动、袖子软体、闭眼图的选择、嘴型交接、手势臂）在新包上从静止开始。手臂接着摆、头和胸部接着颤，但旧包的肩膀、下巴和胸部在哪里不带过来：从新包的位置重新量，头的伸缩按头长、胸部落后的量按脸的大小换算，所以换到位置、大小不同的包时不会被甩一下。新包的读取与制作（`Prepared::read`）由宿主做，可以放在别的线程，失败时她原样不动；网页版是边画旧包边分片制作。手臂在半身与站姿之间同样承接。胸部弹簧和头部软体只在相邻两个包都有时承接，否则从静止开始。
   - 驱动值存成 f32（TS 是 f64），对照门槛见 `src/tests_driving.rs`。
   - 不给每帧计时：`Driving::frame` 只在掉帧（一帧超过 50 ms）时调用，`cpu_ms` 为空。基础驱动两者都不读。
-  - 多出几样宿主用的：`set_blink`（宿主自己播的眨眼叠在她的眼皮上）、`answer_modelled_arms`（画三维手臂的宿主让身体也回应它们；默认不回应；TS 一直回应，Swift 默认回应）。
+  - 多出几样宿主用的：`set_blink`（宿主自己播的眨眼叠在她的眼皮上）、`answer_modelled_arms`（身体回不回应三维手臂举起的手：默认回应，和 TS 一样，不画三维手臂的宿主关掉；`FigureCore` 的帧里没有三维手臂，默认不回应）。
   - 能力表（`Driving::measure_capabilities`）拿到的是播放数据（`Playback`），TS 拿整份 manifest（`MeropeRigManifest`）。基础驱动两边都不读、恒为空，所以现有行为没有差别；宿主自己的驱动若要按 manifest 判断，自己读 manifest。
   - 制作工具只在 TS 版：编辑预览（`previewEdits`、`pickPackageLayer`、`canvasPointAtClient`、`clientPointOfCanvas`）、录序列帧（`recordFigureFrames`）、查看图层（`inspect`）、姿势修正的制作（`poseStage`、`previewPoseCorrections`）。`./workbench` 入口整个没有对应。
   - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、工作台看的 `debugSnapshot`、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `RigError` 只有一句说明，姿势的版本不对由 `PoseError::Version` 说）。`isAnime25DPlayback` 用 `Playback::read` 读不读得成代替。
   - 闭眼两张图的交替和虹膜回弹由舞台自己走，自己写的驱动换不了（TS 的驱动可以自带 `Anime25DClosedEyePresentation`、`Anime25DIrisRebound`）。贴纸脸随头转的份额（TS 的 `stickerFaceHeadShare`）没有单独的一项，由驱动并进 `sticker_head_offset`。
-  - 一次 `tick` 超过 50 ms 时，三维手臂在每个子步都走一次；TS 和 Swift 每次 `tick` 只走一次、最多 33 ms，所以掉帧时它们的手臂比这里慢。
+  - 姿势的 JSON 有三种写法 TS 读得了、这里报 `PoseError::Unreadable`：大到存不下的数（`1e400`）、落单的代理字符（`"\ud800"`）、嵌套超过 127 层。第 1 版姿势的 `driver` 写成数组时 TS 按下标当作对象，这里原样留着。三端自己写出来的都没有这些。
   - 网页版管自己的画布：`resize`、按网址取图的 `loadAtlas` 和 `loadLightAtlas`、`dispose` 这里都没有，由宿主管。
 - **不含**：决定她做什么的部分（心情、表演指令、说话口型、触摸反应、注视、待机生活、轻量模式、按需帧率），以及主机同步与包的内容 id 校验。这些在各 App 里。
 
@@ -41,23 +41,23 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 
 | 测的内容 | 差了的像素 | 其中轮廓以内 | 除去下面说的那个描线包，轮廓以内 |
 |---|---|---|---|
-| 站姿动作，77 帧 | 5766 | 929 | 828（70 帧） |
+| 站姿动作，77 帧 | 5756 | 958 | 857（70 帧） |
 | 画出来的手势臂，14 帧 | 924 | 22 | |
-| 三维手势臂，14 帧 | 3402 | 605 | |
-| 转头、身体、头发，224 帧 | 23162 | 1628 | 704（192 帧） |
+| 三维手势臂，14 帧 | 3395 | 605 | |
+| 转头、身体、头发，224 帧 | 23147 | 1625 | 701（192 帧） |
 | 眼睛和眨眼，147 帧 | 12447 | 1266 | 482（126 帧） |
-| 眉、嘴、哭、贴纸，294 帧 | 24859 | 2350 | 890（252 帧） |
-| 打光、淡出，105 帧 | 15786 | 2259 | 1257（90 帧） |
-| 三维手势臂的另 6 帧（一帧打光） | 2092 | 301 | |
-| 跟随指针，60 帧 | 4078 | 143 | |
-| 唱歌和说话的嘴，85 帧 | 4800 | 404 | |
-| 思考贴纸，45 帧 | 2448 | 187 | |
-| 灯光开、换、关的途中，100 帧 | 7131 | 825 | |
-| 待机、呼吸、头发随风，70 帧 | 4415 | 290 | |
-| 连着几次眨眼，90 帧 | 5162 | 266 | |
+| 眉、嘴、哭、贴纸，294 帧 | 24856 | 2350 | 890（252 帧） |
+| 打光、淡出，105 帧 | 15788 | 2257 | 1255（90 帧） |
+| 三维手势臂的另 6 帧（一帧打光） | 2098 | 301 | |
+| 跟随指针，60 帧 | 4100 | 144 | |
+| 唱歌和说话的嘴，85 帧 | 4802 | 403 | |
+| 思考贴纸，45 帧 | 2451 | 187 | |
+| 灯光开、换、关的途中，100 帧 | 7128 | 824 | |
+| 待机、呼吸、头发随风，70 帧 | 4443 | 286 | |
+| 连着几次眨眼，90 帧 | 5209 | 267 | |
 | 换包，356 帧 | 33389 | 1966 | |
 | 换包前后抬着三维手势臂，14 帧 | 8105 | 1617 | |
-| 设备像素比 1.5、2、3，36 帧 | 7098 | 264 | |
+| 设备像素比 1.5、2、3，36 帧 | 7099 | 262 | |
 
 原因：
 
@@ -99,9 +99,9 @@ if let Some(shown) = player.pose_frame(&FigurePose::from_json(&saved)?) {
 }
 ```
 
-她的手臂和触摸：`player.stage().arm_gestures()` 是两侧（`[L, R]`）画了哪些手势，`raised()` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aim_arm(Side::Left, Some(ArmAim { out: 0.4, up: 0.2, forward: 0.3, ..Default::default() }))`，从肩膀量、以臂长为单位，给 `None` 就放回去听驱动的；`stage().arm_gesture_aim(side, "wave")` 给出照某个手势摆好的位置，当作起点。举手时身体要跟着动，先 `player.answer_modelled_arms(true)`。`player.hit_at(point)` 说画布上一点碰到她的哪个部位、`Playback::layers` 里的哪个图层、包的图集上的哪里，`region_at` 只说部位。
+她的手臂和触摸：`player.stage().arm_gestures()` 是两侧（`[L, R]`）画了哪些手势，`raised()` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aim_arm(Side::Left, Some(ArmAim { out: 0.4, up: 0.2, forward: 0.3, ..Default::default() }))`，从肩膀量、以臂长为单位，给 `None` 就放回去听驱动的；`stage().arm_gesture_aim(side, "wave")` 给出照某个手势摆好的位置，当作起点。举手时身体跟着动；不画三维手臂就 `player.answer_modelled_arms(false)`。`player.hit_at(point)` 说画布上一点碰到她的哪个部位、`Playback::layers` 里的哪个图层、包的图集上的哪里，`region_at` 只说部位。
 
-自己写驱动的宿主实现 `Driving`，用 `FigurePlayer::with_driving(rig, driving)`；或者直接用 `Stage`，逐子步给出 `StageFrame`（`StageFrame::new(t, elapsed, &driver)` 只给驱动值时其余取中性值）。
+自己写驱动的宿主实现 `Driving`，用 `FigurePlayer::with_driving(rig, driving)`；或者直接用 `Stage`，逐子步给出 `StageFrame`（`StageFrame::new(t, elapsed, &driver)` 只给驱动值时其余取中性值）：一帧分几个子步时，前几步用 `Stage::substep`，只走弹簧；要画的最后一步用 `Stage::step`，手势臂、耳饰、件的摆动、嘴型交接和两腿的前后照 TS 每帧只在这里走一次。两步之间不要读 `positions()`，也不要查触摸。
 
 打光（见 [docs/light.md](../docs/light.md)）：`renderer.set_light(&light_json, immediate)` 设定，随舞台每帧 `renderer.advance_light(elapsed)` 渐变；现成的八套光 `light::preset("backlight")`（名字在 `light::PRESETS`，数值就是 TS 的 `FIGURE_LIGHT_PRESETS`）；包的光照图集用 `light::atlas_of(&manifest, &atlas_png)` 生成后交给 `renderer.set_light_atlas`（宽度与图集不同或比图集高时不收，原有的光照图集也一并放掉；Swift 的 `setLightAtlas` 此时抛错）。关灯时什么都不分配、不绘制。
 

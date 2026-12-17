@@ -6,11 +6,11 @@ import Testing
 // the TypeScript player's: rust/fixtures/host-oracle.json, from rust/scripts/host-oracle.ts. The Rust port holds itself to
 // the same file (rust/src/tests_host.rs).
 
-/// An aim as the oracle says it, a number it has none of no number.
+/// An aim as the oracle says it, a number it has none of no number (one JSON cannot hold is written as a text).
 private func aim(_ of: JSONValue) -> RigArmAim? {
     guard of != .null else { return nil }
     func n(_ key: String) -> Double { of[key].finiteNumber ?? .nan }
-    return RigArmAim(out: n("out"), up: n("up"), forward: n("forward"), swivel: of["swivel"].finiteNumber ?? 0, hand: of["hand"].string)
+    return RigArmAim(out: n("out"), up: n("up"), forward: n("forward"), swivel: of["swivel"] == .null ? 0 : n("swivel"), hand: of["hand"].string)
 }
 
 @Test @MainActor func aHostIsAnsweredAsTheTypeScriptPlayerAnswersIt() throws {
@@ -36,6 +36,7 @@ private func aim(_ of: JSONValue) -> RigArmAim? {
         }
         let touch = RigSceneTouchSurface(geometry: her.scene.bindings.geometry)
         for (k, (each, after)) in zip(of["stretches"].array, of["after"].array).enumerated() {
+            if each["swap"] != .null { try her.replace(bindings: posedPlayer(of).scene.bindings) }
             for (side, code) in sides { if let to = each["aims"].object[code] { her.aimArm(side, aim(to)) } }
             let frame = try movePosed(&her, each), what = "\(name) \(k)"
             for (i, (_, code)) in sides.enumerated() { #expect(her.scene.raisedGestures[i] == after["raised"][code].string, "\(what) \(code)") }
@@ -51,5 +52,5 @@ private func aim(_ of: JSONValue) -> RigArmAim? {
             }
         }
     }
-    #expect(aimed == 3 && found > 2000)
+    #expect(aimed == 6 && found > 8000)
 }

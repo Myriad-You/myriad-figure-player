@@ -1138,6 +1138,10 @@ impl Body {
         self.pose = self.posed(body_reach);
         let chest = self.pose.chest;
         self.lean_on(&lean, &chest);
+    }
+
+    /// Takes which leg is over the other as she now stands, once for each frame drawn (legOrder.ts `drawOrder`).
+    pub fn pass_legs(&mut self) {
         if let Some(legs) = &mut self.legs {
             legs.step(self.stance.bend);
         }

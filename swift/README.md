@@ -11,6 +11,7 @@ Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig �
   - 能力表（`measureCapabilities`）拿到的是播放数据，不是整份 manifest（Rust 同样）。基础驱动两边都不读、恒为空，现有行为没有差别；自己的驱动要按 manifest 判断的，自己读 manifest。
   - 制作工具只在 TS 版：编辑预览（`previewEdits`、`pickPackageLayer`、`clientPointOfCanvas`）、录序列帧（`recordFigureFrames` 和它的片段表）、查看图层（`inspect`），以及 `./workbench` 里的探测表、`WORKBENCH_DRIVER` 和署名常量（项目名这里有：`RigPackageFormat.projectName`）。姿势修正的制作这里有（`RigPoseAuthoring`、`RigPoseCorrectionStage`、舞台的 `poseStage` 和 `previewPoseCorrections`）。
   - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `FigureError` 只有一句说明，姿势的版本不对由 `FigurePoseError.version` 说）。`debugSnapshot` 对应的是 `RigSceneInspection`，由宿主自己构造，不带每帧计时。
+  - 姿势的 JSON 有两种写法 TS 读得了、这里抛 `FigurePoseError.unreadable`：落单的代理字符（`"\ud800"`）、嵌套超过 127 层。第 1 版姿势的 `driver` 写成数组时 TS 按下标当作对象，这里原样留着。三端自己写出来的都没有这些。
   - 多出一个开关 `answersGestures`（身体回不回应举起的手，默认回应）；TS 一直回应。
   - 网页版管自己的画布：`resize`、按网址取图的 `loadAtlas` 和 `loadLightAtlas`、`dispose` 这里都没有，由宿主管。
   - 不用 `RigFigurePlayer` 的宿主仍可以自己逐子步给 `RigPhysicalMotion.Input` 与 `RigVisibleMotion.Input`（眨眼、闭眼呈现、虹膜回弹由它自己步进后传入）。

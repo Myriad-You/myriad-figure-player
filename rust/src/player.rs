@@ -129,7 +129,7 @@ impl<D: Driving> FigurePlayer<D> {
     /// (`measure_capabilities`, playerSwap.ts).
     pub fn with_driving(rig: Rig, driving: D) -> Result<FigurePlayer<D>, RigError> {
         let Prepared { rig, mesh, stage } = Prepared::of(rig)?;
-        let mut player = FigurePlayer { rig, mesh, stage, driving, time: 0.0, inertia: Inertia::default(), carry: GestureCarry::default(), answers_modelled: false, lids: [1.0; 2], thinking: Thinking::default() };
+        let mut player = FigurePlayer { rig, mesh, stage, driving, time: 0.0, inertia: Inertia::default(), carry: GestureCarry::default(), answers_modelled: true, lids: [1.0; 2], thinking: Thinking::default() };
         player.bind_driving();
         Ok(player)
     }
@@ -176,9 +176,9 @@ impl<D: Driving> FigurePlayer<D> {
         let dt = catchup / substeps as f64;
         self.time += elapsed - catchup;
         let mut pose = None;
-        for _ in 0..substeps {
+        for step in 1..=substeps {
             self.time += dt;
-            pose = Some(self.substep(dt));
+            pose = self.substep(dt, step == substeps);
             each(self, dt);
         }
         // Drawn, then the tick's frame told (stage.ts `draw`, then `frame`): untimed here, so only a late one.
@@ -186,13 +186,13 @@ impl<D: Driving> FigurePlayer<D> {
         if elapsed > SUBSTEP {
             self.driving.frame(FrameSample { dropped: true, cpu_ms: None });
         }
-        pose.expect("a substep at least")
+        pose.expect("a last substep")
     }
 
     /// One substep of `dt` seconds, ending at `self.time` (stage.ts `smoothDriver`): her driving writes her driver, her
     /// head and body are carried after it with their weight (on a copy, so the driving goes on from its own), her body
-    /// answers a raised hand, and the stage steps.
-    fn substep(&mut self, dt: f64) -> Pose {
+    /// answers a raised hand, and the stage steps; drawn after the tick's last.
+    fn substep(&mut self, dt: f64, drawn: bool) -> Option<Pose> {
         // The thinking sticker eases toward what the driving had before this step.
         self.thinking.update(self.time, self.driving.spinner_level() as f64);
         self.driving.step(dt, self.time);
@@ -201,8 +201,8 @@ impl<D: Driving> FigurePlayer<D> {
         carried[Key::eyeOpenL] = carried[Key::eyeOpenL].min(self.lids[0]);
         carried[Key::eyeOpenR] = carried[Key::eyeOpenR].min(self.lids[1]);
         self.inertia.step(&mut carried, dt, self.stage.leans());
-        // Her body's small answer to a raised hand, on top of all the pose's own (`gestureCarry`): to her drawn gesture
-        // arms'; to her modelled arms' only for a host that draws them (`answer_modelled_arms`).
+        // Her body's small answer to a raised hand, on top of all the pose's own (`gestureCarry`): to her modelled arms'
+        // too, unless the host does not draw them (`answer_modelled_arms`).
         let raised = if self.answers_modelled { self.stage.raised() } else { self.stage.raised_drawn() };
         self.carry.step(&mut carried, dt, raised);
         let mut authority = Driver::default();
@@ -223,7 +223,11 @@ impl<D: Driving> FigurePlayer<D> {
         frame.breathing = switches.lifts();
         frame.idle = switches.hair_wind;
         frame.physics = switches.physics;
-        self.stage.step(&self.rig.playback, &self.mesh, &frame)
+        if drawn {
+            return Some(self.stage.step(&self.rig.playback, &self.mesh, &frame));
+        }
+        self.stage.substep(&self.rig.playback, &self.mesh, &frame);
+        None
     }
 
     /// The seconds she has moved through (`animationTime`).
@@ -251,7 +255,8 @@ impl<D: Driving> FigurePlayer<D> {
         self.lids = [open(left), open(right)];
     }
 
-    /// For a host that draws her modelled arms (this crate's `Renderer`): her body answers a hand raised on them too.
+    /// Whether her body answers a hand raised on her modelled arms too, as the TypeScript player's always does: on at
+    /// first. Off for a host that does not draw them (this crate's `Renderer` does).
     pub fn answer_modelled_arms(&mut self, on: bool) {
         self.answers_modelled = on;
     }

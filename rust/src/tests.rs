@@ -1229,6 +1229,7 @@ fn standing_she_shifts_her_weight_onto_one_foot_and_the_free_knee_bends_in_over_
     let (heel, heel_rest) = row(left.clone(), 365.0);
     assert!(heel[1] < heel_rest[1] - 5.0, "{heel:?} {heel_rest:?}");
     // The free leg is drawn over the other.
+    body.pass_legs();
     let order = body.order(playback.layers.len()).unwrap();
     assert!(order.iter().position(|&i| i == 1) > order.iter().position(|&i| i == 2), "{order:?}");
 }

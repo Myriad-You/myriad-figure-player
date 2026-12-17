@@ -535,7 +535,9 @@ impl FigureCore {
         Ok(())
     }
 
-    fn around(player: FigurePlayer) -> FigureCore {
+    fn around(mut player: FigurePlayer) -> FigureCore {
+        // (A frame shows no modelled arm: `gesture-arms`.)
+        player.answer_modelled_arms(false);
         let (fixed, layout) = FigureCore::made_for(&player);
         FigureCore { player, fixed, layout, mouth_revision: None }
     }
