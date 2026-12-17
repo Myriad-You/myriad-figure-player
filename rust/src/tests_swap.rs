@@ -1,6 +1,7 @@
 //! A package replaced live (`FigureCore::replace`, `FigurePlayer::swap`) held to the TypeScript player's
-//! `replaceLivePackage` (rust/fixtures/swap-oracle.json, from rust/scripts/swap-oracle.ts), and the thinking sticker as
-//! it eases in and out across it.
+//! `replaceLivePackage` (rust/fixtures/swap-oracle*.json, from rust/scripts/swap-oracle.ts: two busts, two standing
+//! figures, and a bust taken after one with no sleeve or one that stood), and the thinking sticker as it eases in and
+//! out across it.
 
 use crate::driver::{Driver, Key};
 use crate::driving::{BasicDriving, BasicFigure, BoundBody, Driving, FrameSample, Switches};
