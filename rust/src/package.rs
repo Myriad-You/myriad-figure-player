@@ -899,12 +899,16 @@ impl Credit {
 
 /// A version, of a package or a block in it: a JSON number that is a whole, non-negative number (format §3.1).
 fn whole_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
-    let v = f64::deserialize(d)?;
-    if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= u32::MAX as f64 {
-        Ok(v as u32)
-    } else {
-        Err(serde::de::Error::custom("no version"))
-    }
+    whole(f64::deserialize(d)?).ok_or_else(|| serde::de::Error::custom("no version"))
+}
+
+/// How many points a lattice has across, a whole number however it is written (`isLattice`).
+fn whole_grid<'de, D: serde::Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+    whole(f64::deserialize(d)?).map(|v| v as usize).ok_or_else(|| serde::de::Error::custom("no grid"))
+}
+
+fn whole(v: f64) -> Option<u32> {
+    (v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= u32::MAX as f64).then_some(v as u32)
 }
 
 /// The axes of a pose correction by their names in version 8, and in version 7 (format §6.3).
@@ -1020,6 +1024,7 @@ impl ShellProfile {
 pub struct Lattice {
     #[serde(rename = "box")]
     pub bounds: [f64; 4],
+    #[serde(deserialize_with = "whole_grid")]
     pub grid: usize,
     pub back: Vec<f64>,
     /// Her colour at the full turn as a multiple of rest's, read loosely as the source does.
