@@ -187,6 +187,7 @@ impl Stage {
                     Data::record([("wide", wide), ("round", round), ("narrow", narrow)])
                 })),
             ),
+            ("browOverHair", Data::Number(if playback.layers.iter().any(|l| l.role == "eyebrow") { self.brows.0 } else { 0.0 })),
             (
                 "sticker",
                 Data::or_null(pose.sticker.map(|s| {
@@ -278,6 +279,11 @@ impl Stage {
             }
             _ => return None,
         };
+        let brows = match of.get("browOverHair") {
+            // (Not said in a pose written before it was: as hers show now.)
+            None => self.brows.0,
+            shown => number(shown)?,
+        };
         let sticker = match of.get("sticker")? {
             Data::Null => None,
             sticker => {
@@ -300,8 +306,7 @@ impl Stage {
             arms,
             follow: self.modelled.follows(),
             worn,
-            // (A pose does not say how far her brows show through her hair: hers now, as the TypeScript player has it.)
-            brows_over_hair: self.brows.0 as f32,
+            brows_over_hair: brows as f32,
             time,
             // (A glint passes, and is no part of a pose.)
             glints: Vec::new(),

@@ -5,7 +5,7 @@ import type { Anime25DPose } from './pose'
 import type { PoseFigure } from './poseFrame'
 import { uploadCollarClipMesh } from './collarRuntime'
 import { drawFrame } from './drawnFrame'
-import { capturePose, figureKey, moves, poseFits, poseFrame } from './poseFrame'
+import { capturePose, figureKey, moves, onGpu, poseFits, poseFrame } from './poseFrame'
 
 /** The live figure a pose is taken of and shown in place of. */
 export interface PresentedFigure extends PoseFigure {
@@ -65,7 +65,7 @@ export class PosePresenter {
     const { mouth } = this.shown
     this.shown = null
     for (const layer of figure.layers) {
-      if (moves(layer)) upload(gl, layer.vertexBuffer, layer.deformed)
+      if (moves(layer)) upload(gl, layer.vertexBuffer, onGpu(layer))
     }
     if (figure.collarClip) uploadCollarClipMesh(gl, figure.collarClip)
     if (figure.mouth && mouth) figure.mouth.show(mouth)

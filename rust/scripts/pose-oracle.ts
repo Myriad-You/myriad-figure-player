@@ -147,7 +147,7 @@ const CASES: Case[] = [
   },
   {
     // Her mouths give way to one another, her hair (two locks of her fringe, three behind) and breath go on, and an
-    // earring swings or, the gap too long, hangs.
+    // earring swings or, the gap too long, hangs. A raised brow shows through her hair, and fades back.
     name: 'speaking and turning on slow frames',
     figure: TEST,
     changes: [
@@ -158,12 +158,12 @@ const CASES: Case[] = [
     ],
     stretches: [
       { driver: { headYaw: 0.6, jaw: 0.8, mouthWide: 0.8, hairWind: true, breathing: true, torsoBreath: true }, frames: 4, delta: 0.1, spinner: 1 },
-      { driver: { headYaw: -0.4, headRoll: 0.4, mouthWide: 0, mouthRound: 0.9 }, frames: 1, delta: 0.25, spinner: 1 },
-      { driver: { headYaw: 0.5, jaw: 0.1, lidL: 0, lidR: 0 }, frames: 2, delta: 0.25 },
+      { driver: { headYaw: -0.4, headRoll: 0.4, mouthWide: 0, mouthRound: 0.9, browLift: 0.8 }, frames: 1, delta: 0.25, spinner: 1 },
+      { driver: { headYaw: 0.5, jaw: 0.1, lidL: 0, lidR: 0, browLift: 0 }, frames: 2, delta: 0.25 },
     ],
   },
   {
-    // Standing, her top a bow that swings as a piece: her skirt of bones goes every substep, the bow and which leg is
+    // Standing, her top a bow that swings as a piece: her weight and knees go every substep, the bow and which leg is
     // over the other once a frame (swung across and back within one, the other leg was freer on its way only).
     name: 'standing on slow frames, in a bow',
     figure: TEST,

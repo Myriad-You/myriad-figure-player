@@ -1,9 +1,11 @@
+import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { GlLedger } from './stage.test-support'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FigurePlayer } from '../player'
 import { Anime25DArmVariants } from './armVariantPresenter'
 import { fakePage } from './atlasReads.test-support'
+import { bendHanging } from './earwearPhysics'
 import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-support'
 
 const ATLAS = 'atlas.png'
@@ -47,6 +49,57 @@ async function loaded(onPageOnly: boolean) {
   player.tick(1 / 60)
   return { page, restore, ledger, player, live: { ...ledger.live } }
 }
+
+test('a hanging piece\'s pose is what the GPU has of it, though a move too small to send left it elsewhere, and a shown pose puts that back', async () => {
+  const page = fakePage({ width: 200, height: 240 })
+  const restore = installStagePage(page, true)
+  const held = new Map<unknown, Float32Array>()
+  const ledger: GlLedger = { live: {}, draws: 0, sent: 0, held }
+  const player = new FigurePlayer(fakeCanvas(ledger), conformancePackage(), undefined, () => 0.5)
+  try {
+    await player.loadAtlas(ATLAS)
+    player.resize(300, 400, 1)
+    // Its one layer as a piece cut out of its host is bound (bindHangBend), and only its swing moving it.
+    const stage = (player as unknown as { stage: { layers: Anime25DGpuLayer[], deform: () => void } }).stage
+    const layer = stage.layers[0]!
+    const whole = Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1)
+    const { rest, vertexBuffer } = layer as { rest: Float32Array, vertexBuffer: WebGLBuffer }
+    layer.hangBend = new Float32Array(rest.length / 2).fill(1)
+    layer.deformed = rest.slice()
+    held.set(vertexBuffer, rest.slice())
+    let swing = 0
+    stage.deform = () => {
+      layer.geometryDirty = bendHanging(layer.hangBend!, whole, Float32Array.of(1, 0, 0, 0, 1, 0, swing, 0, 1), rest, layer.deformed!) || layer.geometryDirty
+    }
+    const tick = (to: number) => {
+      swing = to
+      const before = ledger.sent!
+      player.tick(1 / 60)
+      return { sent: ledger.sent! - before, pose: player.getPose()! }
+    }
+    const x = () => held.get(vertexBuffer)![0]! - rest[0]!
+    tick(0)
+    assert.equal(x(), 0)
+    const still = tick(0.0005)
+    assert.equal(still.sent, 0, 'too small a move to send')
+    assert.deepEqual(still.pose.layers[0]!.vertices, rest, 'never sent: as it lies at rest')
+    const swung = tick(8)
+    assert.equal(swung.sent, 1)
+    const drawn = held.get(vertexBuffer)!.slice()
+    assert.equal(Math.round(x()), 8)
+    const after = tick(8.0005)
+    assert.equal(after.sent, 0)
+    assert.notDeepEqual(layer.deformed, drawn)
+    assert.deepEqual(after.pose.layers[0]!.vertices, drawn)
+    assert.ok(player.renderPose(still.pose))
+    assert.equal(x(), 0)
+    tick(8.001)
+    assert.deepEqual(held.get(vertexBuffer), drawn, 'as she was without the pose shown')
+  } finally {
+    player.dispose()
+    restore()
+  }
+})
 
 for (const onPageOnly of [false, true]) {
   const where = onPageOnly ? 'read on the page' : 'read in a worker'

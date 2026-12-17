@@ -31,6 +31,8 @@ export interface GlLedger {
   links?: (sources: string) => boolean
   /** Floats set on uniforms (uniform1f), by the uniform's name, where a test reads them. */
   floats?: Array<[string, number]>
+  /** The floats in each buffer, as last sent (bufferData, bufferSubData of a whole one), where a test reads them. */
+  held?: Map<unknown, Float32Array>
 }
 
 /** A ledger that also keeps what was ever made and what was deleted twice. */
@@ -48,6 +50,7 @@ export function fakeGl(ledger: GlLedger, canvas: unknown): WebGL2RenderingContex
   }
   const nameOf = (value: unknown) => [...constants].find(([, v]) => v === value)?.[0] ?? ''
   const methods = new Map<string, (...args: unknown[]) => unknown>()
+  let bound: unknown = null
   const call = (name: string) => (...args: unknown[]): unknown => {
     if (name.startsWith('create')) {
       const kind = name.slice('create'.length)
@@ -79,6 +82,9 @@ export function fakeGl(ledger: GlLedger, canvas: unknown): WebGL2RenderingContex
     }
     if (name === 'drawElements' || name === 'drawArrays') ledger.draws++
     if ((name === 'bufferData' || name === 'bufferSubData') && ledger.sent !== undefined) ledger.sent++
+    if (name === 'bindBuffer' && args[0] === constant('ARRAY_BUFFER')) bound = args[1]
+    if (name === 'bufferData' && args[1] instanceof Float32Array) ledger.held?.set(bound, args[1].slice())
+    if (name === 'bufferSubData' && args[2] instanceof Float32Array) ledger.held?.get(bound)?.set(args[2])
     if (name === 'shaderSource') {
       const [shader, source] = args as [{ source?: string }, string]
       shader.source = source

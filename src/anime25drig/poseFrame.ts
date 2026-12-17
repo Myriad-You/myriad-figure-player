@@ -50,7 +50,12 @@ function told(value: unknown): string {
   return `{${Object.keys(own).filter(key => own[key] !== undefined).sort().map(key => `${key}:${told(own[key])}`).join()}}`
 }
 
-/** A layer whose vertices move: between ticks, the GPU has them as `deformed` does. */
+/** A moving layer's vertices as the GPU has them between ticks: as the figure is drawn. */
+export function onGpu(layer: Anime25DGpuLayer): Float32Array {
+  return layer.hangBend ? layer.uploaded ?? layer.rest : layer.deformed
+}
+
+/** A layer whose vertices move. */
 export function moves(layer: Anime25DGpuLayer): boolean {
   return layer.vertexBuffer !== null && layer.deformed !== layer.rest
 }
@@ -73,10 +78,12 @@ export function capturePose(
       opacity: layer.frameOpacity,
       multiply: layer.frameMultiply?.slice() ?? null,
       behindFace: layer.behindFace ?? 0,
-      vertices: moves(layer) ? layer.deformed.slice() : null,
+      vertices: moves(layer) ? onGpu(layer).slice() : null,
     })),
     collar: figure.collarClip?.deformed.slice() ?? null,
     mouth: state.mouth ? { ...state.mouth } : null,
+    // (Every brow shows as much as the others.)
+    browOverHair: layers.find(layer => layer.source.role === 'eyebrow')?.overHair ?? 0,
     sticker: drawn.sticker ? { ...drawn.sticker } : null,
     arms: figure.armVariants.modelledArms().map(({ side, arm }) => captureArms(side, arm, drawn.arms.find(it => it.side === side))),
   }
@@ -115,6 +122,7 @@ function captureArm(arm: Arm3DSide, { bound, frame, twist }: DrawnArm): Anime25D
     held: frame.held ? { pos: frame.held.pos.slice(), near: frame.held.near, exact: frame.held.exact, toDrawn: frame.held.toDrawn ? [...frame.held.toDrawn] : null } : null,
     rest: frame.rest ? { corners: [...frame.rest.corners], alpha: frame.rest.alpha } : null,
     also: frame.also?.map(other => ({ gesture: named(other.bound), weight: other.weight })) ?? null,
+    switching: frame.switching ?? 0,
   }
 }
 
@@ -137,6 +145,7 @@ export function poseFits(figure: PoseFigure, key: string, pose: Readonly<Anime25
   if (!each(pose.layers, layers.length, (own, i) => layerFits(layers[i]!, own))) return false
   if (collarClip ? !floats(pose.collar, collarClip.deformed.length) : pose.collar !== null) return false
   if (figure.mouth ? !has(pose.mouth, MOUTH) : pose.mouth !== null) return false
+  if (pose.browOverHair !== undefined && !finite(pose.browOverHair)) return false
   if (pose.sticker !== null && !has(pose.sticker, STICKER)) return false
   const arms = figure.armVariants.modelledArms()
   return each(pose.arms, arms.length, (own, i) => armFits(arms[i]!.side, arms[i]!.arm, own))
@@ -167,6 +176,7 @@ function drawnFits(arm: Arm3DSide, it: Readonly<Anime25DDrawnArmPose>): boolean 
   if (!gesture) return false
   const { joints, held, rest, also } = it
   return (it.twist === null || finite(it.twist)) && (it.ink === null || finite(it.ink))
+    && (it.switching === undefined || finite(it.switching))
     && [it.cuff, it.restEnd, it.presence, it.handRest, it.hanging, it.restNear, it.unlined].every(finite)
     // (A bust's arm between gestures wears the sleeve of another of them.)
     && arm.gestures.some(g => list(it.radius, g.own.radius.length))
@@ -194,6 +204,7 @@ export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): Dra
       frameOpacity: own.opacity,
       frameMultiply: own.multiply?.slice(),
       behindFace: own.behindFace,
+      ...(pose.browOverHair !== undefined && layer.source.role === 'eyebrow' ? { overHair: pose.browOverHair } : {}),
       ...(worn.has(layer) ? { ownTexture: without.get(layer) ?? null } : {}),
     }]
   }))
@@ -252,6 +263,7 @@ function drawnArm(arm: Arm3DSide, canvas: { width: number, height: number }, own
       held: own.held ? { ...arm.heldPicture(layer), pos: own.held.pos.slice(), near: own.held.near, exact: own.held.exact, toDrawn: own.held.toDrawn && [...own.held.toDrawn] as [number, number, number, number, number, number] } : undefined,
       rest: own.rest && { corners: [...own.rest.corners], alpha: own.rest.alpha },
       ...(own.also ? { also: own.also.map(other => ({ bound: of(other.gesture).bound, weight: other.weight })) } : {}),
+      ...(own.switching ? { switching: own.switching } : {}),
     },
   }
 }

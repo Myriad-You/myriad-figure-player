@@ -41,6 +41,8 @@ export interface Anime25DDrawnArmPose {
   held: { pos: Float32Array; near: number; exact: number; toDrawn: number[] | null } | null
   rest: { corners: number[]; alpha: number } | null
   also: { gesture: string; weight: number }[] | null
+  /** How far it still has to go from one gesture to the next, or on from an aim let go, 1 to 0. Absent in a pose written before it was kept: there. */
+  switching?: number
 }
 
 /** A cloth of an arm as drawn: its nodes, and which of its triangles lie under the forearm and over it. */
@@ -72,6 +74,8 @@ export interface Anime25DPose {
   layers: Anime25DLayerPose[]
   collar: Float32Array | null
   mouth: Anime25DContinuousMouthShape | null
+  /** How far her brows show through her front hair. Absent in a pose written before it was kept: as the figure's own then do. */
+  browOverHair?: number
   sticker: Anime25DSpinnerFrame | null
   arms: Anime25DArmPose[]
 }

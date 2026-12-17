@@ -196,7 +196,7 @@ func nearPose(_ ours: PoseValue?, _ theirs: PoseValue?, _ within: Double, _ what
         for (k, theirs) in of["poses"].array.enumerated() {
             try movePosed(&her, of["stretches"].array[k])
             let ours = try #require(her.getPose()).value, theirs = try FigurePose(json: try #require(theirs.string)), what = "\(of["name"].string ?? "") \(k)"
-            for key in ["version", "figure", "time", "driver", "frame", "order", "mouth", "sticker", "arms"] { nearPose(ours[key], theirs.value[key], share, "\(what) \(key)") }
+            for key in ["version", "figure", "time", "driver", "frame", "order", "mouth", "browOverHair", "sticker", "arms"] { nearPose(ours[key], theirs.value[key], share, "\(what) \(key)") }
             nearPose(ours["collar"], theirs.value["collar"], place, "\(what) collar")
             let count = try #require(ours["layers"]?.list).count
             // (Where a hidden layer was when last seen is no part of her.)
@@ -291,6 +291,30 @@ extension PoseValue {
     }
 }
 
+/// A pose written before it said how her brows show through her hair and how far an arm has to go between two gestures is
+/// drawn with her brows as they show now, and an arm as one that is there.
+@Test @MainActor func aPoseWrittenBeforeItSaidSoIsDrawnAsItWasThen() throws {
+    let of = try #require(try poseOracle()["cases"].array.first { $0["name"].string == "a gesture giving way to another on slow frames" })
+    var her = try posedPlayer(of)
+    let theirs = try FigurePose(json: try #require(of["poses"].array[1].string))
+    try movePosed(&her, .object(["driver": .object(["browLift": .number(0.9)]), "frames": .number(30)]))
+    func without(_ key: String, _ value: PoseValue) throws -> PoseValue {
+        guard case .record(var fields) = value else { return value }
+        #expect(fields.removeValue(forKey: RigRawJSON.Key(key)) != nil, "\(key)")
+        return .record(fields)
+    }
+    guard case .record(var fields) = try without("browOverHair", theirs.value) else { return }
+    fields[RigRawJSON.Key("arms")] = .list(try #require(theirs.value["arms"]?.list).map { arm in
+        guard case .record(var arm) = arm else { return arm }
+        for key in ["now", "leaving"] { arm[RigRawJSON.Key(key)] = try without("switching", try #require(arm[RigRawJSON.Key(key)])) }
+        return .record(arm)
+    })
+    let old = try FigurePose(json: FigurePose(.record(fields)).json())
+    let new = try #require(her.poseFrame(theirs)), then = try #require(her.poseFrame(old))
+    #expect(new.browsOverHair == 0 && then.browsOverHair > 0.2, "her brows as they show now")
+    #expect(new.arms.contains { $0.frame.switching > 0.3 } && then.arms.allSatisfy { $0.frame.switching == 0 }, "there")
+}
+
 /// A pose kept, written and read again draws the very frame it was taken of, whatever she has been drawn in since; and
 /// she goes on as if it had not been drawn.
 @Test @MainActor func aPoseDrawnAgainIsTheFrameItWasTakenOfAndLeavesHerAsSheWas() throws {
@@ -300,19 +324,12 @@ extension PoseValue {
         let screen = try Screen(her.scene.bindings)
         var kept: [(pose: FigurePose, frame: RigSceneMotion.Frame, picture: [UInt8])] = []
         for stretch in of["stretches"].array {
-            // (A pose does not say how far an arm is between two gestures, `switching`, nor does the TypeScript player's: it
-            // is drawn again as if there. Everything else of the frame is as it was.)
             var frame = try movePosed(&her, stretch) { try screen.draw($0) }
-            frame.arms = frame.arms.map { arm in
-                var still = arm.frame
-                still.switching = 0
-                return Arm3D.Draw(bound: arm.bound, frame: still, front: arm.front, leaving: arm.leaving, cloths: arm.cloths, side: arm.side, twist: arm.twist)
-            }
             frame.glints = []
             kept.append((try FigurePose(json: try #require(her.getPose()).json()), frame, try screen.draw(frame)))
             try movePosed(&beside, stretch)
         }
-        let on = JSONValue.object(["driver": .object(["headYaw": .number(-0.7), "jaw": .number(0.9), "mouthRound": .number(0), "handPointR": .number(1)]), "frames": .number(5)])
+        let on = JSONValue.object(["driver": .object(["headYaw": .number(-0.7), "jaw": .number(0.9), "mouthRound": .number(0), "handPointR": .number(1), "browLift": .number(-0.9)]), "frames": .number(5)])
         try movePosed(&her, on) { try screen.draw($0) }
         try movePosed(&beside, on)
         for (k, (pose, frame, picture)) in kept.enumerated() {

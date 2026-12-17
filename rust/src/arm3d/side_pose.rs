@@ -125,6 +125,11 @@ impl Side {
                 Some(others.try_into().ok()?)
             }
         };
+        let switching = match it.get("switching") {
+            // (Not said in a pose written before it was: there.)
+            None => 0.0,
+            left => number(left)?,
+        };
         let frame = Frame {
             pose,
             presence: n("presence")?,
@@ -138,8 +143,7 @@ impl Side {
             held,
             rest: laid,
             also,
-            // (A pose does not say: docs/format.md §9.)
-            switching: 0.0,
+            switching,
         };
         Some((Arc::new(bound), frame, twist))
     }
@@ -184,5 +188,6 @@ fn taken(draw: &Draw) -> Data {
             "also",
             Data::or_null(frame.also.as_ref().map(|also| Data::List(also.iter().map(|(bound, weight)| Data::record([("gesture", Data::Text(bound.gesture.clone())), ("weight", n(*weight))])).collect()))),
         ),
+        ("switching", n(frame.switching)),
     ])
 }
