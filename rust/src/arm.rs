@@ -492,11 +492,9 @@ impl Segment {
 
 /// One side's arm in motion: its pendulum, its sleeve's drape, its forearm and hand.
 #[derive(Debug, Clone)]
-struct Side {
-    layer: usize,
-    arm: Arm,
-    weights: Vec<f32>,
-    shares: Vec<(f64, f64)>,
+struct Motion {
+    /// Which way is away from her body: 1 on her left, -1 on her right.
+    outward: f64,
     state: f64,
     velocity: f64,
     last: Option<[f64; 2]>,
@@ -507,8 +505,6 @@ struct Side {
     hand: Segment,
     /// How far its forearm has come forward.
     reach: Segment,
-    /// The drawn point nearest its shoulder, which carries it (`jointVertex`).
-    joint: usize,
     /// This frame's turns: the arm's, its drape's, its forearm's and hand's; and its reach.
     angles: [f64; 4],
     reached: f64,
@@ -516,11 +512,102 @@ struct Side {
     started: bool,
 }
 
+impl Motion {
+    fn new(outward: f64) -> Motion {
+        Motion {
+            outward,
+            state: 0.0,
+            velocity: 0.0,
+            last: None,
+            support_velocity: None,
+            drape: 0.0,
+            drape_velocity: 0.0,
+            forearm: Segment::new(1.6, 0.4, 0.3, 0.35),
+            hand: Segment::new(2.4, 0.45, 0.25, 0.22),
+            reach: Segment::new(1.4, 0.8, 0.0, 1.0),
+            angles: [0.0; 4],
+            reached: 0.0,
+            started: false,
+        }
+    }
+
+    /// `RigArmPendulum`, `RigArmDrape`, `RigArmSegment`: toward what it is asked to do, from its shoulder and over how
+    /// far it reaches (`support`; none where she has no sleeve), her chest rolled by `roll`.
+    fn step(&mut self, intent: Intent, support: Option<([f64; 2], f64)>, tuning: Swing, roll: f64, dt: f64, physics: bool) {
+        // Its first step with time in it sets it where it is asked (`initialized`: the Mac's first
+        // frame always has some), as does every step without her physics (`!input.dynamic`).
+        let started = self.started;
+        self.started |= dt > 0.0;
+        let dt = (started && dt > 0.0 && physics).then_some(dt.min(0.05));
+        // Open off her body and swayed across as asked; plumb whichever way her chest leans,
+        // as far as it hangs.
+        let target = self.outward * finite(intent.open) * OPEN - finite(intent.sway) * SWAY - tuning.hang * roll;
+        match dt {
+            None => {
+                (self.state, self.velocity, self.support_velocity) = (target, 0.0, None);
+                // Without a shoulder the last one stands: at first the canvas's corner (`lastX`, `lastY` of 0), from
+                // which the next package's sleeve takes its shoulder's first speed, as the TypeScript player's does.
+                self.last = support.map(|(at, _)| at).or(self.last).or(Some([0.0, 0.0]));
+            }
+            Some(dt) => {
+                // Her shoulder's acceleration swings the arm the other way.
+                let velocity = support.and_then(|(at, _)| self.last.map(|l| [(at[0] - l[0]) / dt, (at[1] - l[1]) / dt]));
+                let accel = match (velocity, self.support_velocity) {
+                    (Some(v), Some(u)) => [((v[0] - u[0]) / dt).clamp(-20000.0, 20000.0), ((v[1] - u[1]) / dt).clamp(-20000.0, 20000.0)],
+                    _ => [0.0, 0.0],
+                };
+                (self.last, self.support_velocity) = (support.map(|(at, _)| at).or(self.last), velocity);
+                let omega = std::f64::consts::TAU * tuning.hz * (1.0 + self.outward * 0.04);
+                let world = self.state + roll;
+                let inertia = support.map_or(0.0, |(_, reach)| tuning.inertia_gain * (accel[0] * world.cos() + accel[1] * world.sin()) / reach.max(1.0));
+                let acceleration = -omega * omega * (self.state - target) - 2.0 * tuning.damping * omega * self.velocity + inertia;
+                self.velocity += acceleration * dt;
+                self.state += self.velocity * dt;
+                if !self.state.is_finite() || !self.velocity.is_finite() {
+                    (self.state, self.velocity) = (target, 0.0);
+                }
+            }
+        }
+        let angle = MAXIMUM * (self.state / MAXIMUM).tanh();
+        // The sleeve's drape: softer, gravity pulling it toward plumb as it trails.
+        let drape_target = angle * 0.7 - roll * 0.3;
+        match dt {
+            None => (self.drape, self.drape_velocity) = (drape_target, 0.0),
+            Some(dt) => {
+                let omega = std::f64::consts::TAU * 0.85;
+                self.drape_velocity += (-omega * omega * (self.drape - drape_target) - 2.0 * 0.35 * omega * self.drape_velocity) * dt;
+                self.drape += self.drape_velocity * dt;
+            }
+        }
+        let drape = MAXIMUM * (self.drape / MAXIMUM).tanh();
+        // The right forearm bends the other way.
+        let forearm = self.forearm.step(angle, roll, dt, intent.bend * self.outward);
+        let hand = self.hand.step(angle + forearm, roll, dt, 0.0);
+        self.reached = self.reach.step(0.0, 0.0, dt, intent.reach).max(0.0);
+        self.angles = [angle, drape, forearm, hand];
+    }
+}
+
+/// An arm bound to its sleeve's layer, and how it moves.
+#[derive(Debug, Clone)]
+struct Side {
+    layer: usize,
+    arm: Arm,
+    weights: Vec<f32>,
+    shares: Vec<(f64, f64)>,
+    /// The drawn point nearest its shoulder, which carries it (`jointVertex`).
+    joint: usize,
+    motion: Motion,
+}
+
 /// Her arms (`RigSoftBodyMotion`'s): a standing figure's hanging (`HANGING_ARM`, `figureSwing`), a
 /// bust's as she moves them (`bustSwing`).
 #[derive(Debug, Clone)]
 pub(crate) struct Arms {
     sides: Vec<Side>,
+    /// How an arm would move on each side that has no sleeve: nothing is drawn by it, but the next package's sleeve
+    /// there goes on from it (`carry_on`).
+    bare: Vec<Motion>,
     swing: Swing,
     choreography: Choreography,
     /// How far her sleeves are shrugged up this frame, which a sleeve's cut edge does not show.
@@ -549,43 +636,30 @@ impl Arms {
                         let shares = points.iter().map(|p| arm.shares([p[0] as f64, p[1] as f64])).collect();
                         let distance = |p: &[f32; 2]| (p[0] as f64 - arm.pivot[0]).hypot(p[1] as f64 - arm.pivot[1]);
                         let joint = (0..points.len()).fold(0, |best, i| if distance(&points[i]) < distance(&points[best]) { i } else { best });
+                        let motion = Motion::new(arm.outward);
                         Some(Side {
                             layer: i,
                             arm,
                             weights,
                             shares,
-                            state: 0.0,
-                            velocity: 0.0,
-                            last: None,
-                            support_velocity: None,
-                            drape: 0.0,
-                            drape_velocity: 0.0,
-                            forearm: Segment::new(1.6, 0.4, 0.3, 0.35),
-                            hand: Segment::new(2.4, 0.45, 0.25, 0.22),
-                            reach: Segment::new(1.4, 0.8, 0.0, 1.0),
                             joint,
-                            angles: [0.0; 4],
-                            reached: 0.0,
-                            started: false,
+                            motion,
                         })
                     })
                     .collect()
             })
             .unwrap_or_default();
-        Arms { sides, swing, choreography: Choreography::new(), shrug: 0.0 }
+        let bare = [1.0, -1.0].into_iter().filter(|outward| sides.iter().all(|s| s.arm.outward != *outward)).map(Motion::new).collect();
+        Arms { sides, bare, swing, choreography: Choreography::new(), shrug: 0.0 }
     }
 
     /// Takes from `last`, her arms on the package this one replaces, how they were moving (stage.ts `commitSwap`: the
-    /// same pendulums, drapes and segments, by side, and the same choreography): each side goes on from its own as it
-    /// was, a side `last` had none of from rest.
+    /// same pendulums, drapes and segments, by side, with a sleeve or without, and the same choreography).
     pub(crate) fn carry_on(&mut self, last: &Arms) {
         self.choreography = last.choreography.clone();
-        for side in &mut self.sides {
-            let Some(was) = last.sides.iter().find(|s| s.arm.outward == side.arm.outward) else { continue };
-            (side.state, side.velocity, side.last, side.support_velocity) = (was.state, was.velocity, was.last, was.support_velocity);
-            (side.drape, side.drape_velocity, side.started) = (was.drape, was.drape_velocity, was.started);
-            for (segment, from) in [(&mut side.forearm, &was.forearm), (&mut side.hand, &was.hand), (&mut side.reach, &was.reach)] {
-                (segment.state, segment.velocity) = (from.state, from.velocity);
+        for motion in self.sides.iter_mut().map(|s| &mut s.motion).chain(&mut self.bare) {
+            if let Some(was) = last.sides.iter().map(|s| &s.motion).chain(&last.bare).find(|m| m.outward == motion.outward) {
+                *motion = Motion { angles: motion.angles, reached: motion.reached, ..was.clone() };
             }
         }
     }
@@ -608,12 +682,21 @@ impl Arms {
 
     /// Where `layer`'s arm hung from when it last stepped (`RigSoftBodyMotion.Shoulder`).
     pub(crate) fn shoulder(&self, layer: usize) -> Option<[f64; 2]> {
-        self.sides.iter().find(|s| s.layer == layer)?.last
+        self.sides.iter().find(|s| s.layer == layer)?.motion.last
     }
 
     /// Each arm's layer, its drawn point nearest the shoulder and its shoulder as drawn.
     pub(crate) fn joints(&self) -> impl Iterator<Item = (usize, usize, [f64; 2])> + '_ {
         self.sides.iter().map(|s| (s.layer, s.joint, s.arm.pivot))
+    }
+
+    /// Steps the lead and follow of her lift (`armY`), standing too, where her arms only hang: a bust she becomes goes
+    /// on from it (`carry_on`). Gives which sides have an elbow, left first.
+    pub(crate) fn choreograph(&mut self, d: &Driver, dt: f64, physics: bool) -> [bool; 2] {
+        let elbow = |outward: f64| self.sides.iter().any(|s| s.arm.outward == outward && s.arm.elbow.is_some());
+        let elbows = [elbow(1.0), elbow(-1.0)];
+        self.choreography.step(d[Key::armY] as f64, d[Key::armPos] as f64, d[Key::angleX] as f64, elbows, dt, physics);
+        elbows
     }
 
     /// A bust's arms as she moves them (`RigSoftBodyMotion.step` with `bustSwing`): the lead and
@@ -623,22 +706,14 @@ impl Arms {
     /// Without her `physics` each arm is where it is asked at once.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn step_bust(&mut self, d: &Driver, authority: &Driver, shoulder: impl Fn(usize) -> [f64; 2], roll: f64, shrug: f64, dt: f64, physics: bool) {
-        let elbow = |outward: f64| self.sides.iter().any(|s| s.arm.outward == outward && s.arm.elbow.is_some());
-        let elbows = [elbow(1.0), elbow(-1.0)];
-        self.choreography.step(d[Key::armY] as f64, d[Key::armPos] as f64, d[Key::angleX] as f64, elbows, dt, physics);
+        let elbows = self.choreograph(d, dt, physics);
         let share = |k: Key| (authority[k] as f64).clamp(0.0, 1.0);
-        let intents: Vec<Intent> = self
-            .sides
-            .iter()
-            .map(|s| {
-                let left = s.arm.outward > 0.0;
-                let side = usize::from(!left);
-                let (raise, swing) = if left { (Key::armRaiseL, Key::armSwingL) } else { (Key::armRaiseR, Key::armSwingR) };
-                directed(self.choreography.sides[side], d[Key::armPos] as f64, d[raise] as f64, d[swing] as f64, share(raise), share(swing), elbows[side])
-            })
-            .collect();
+        let intents = [0, 1].map(|side| {
+            let (raise, swing) = [(Key::armRaiseL, Key::armSwingL), (Key::armRaiseR, Key::armSwingR)][side];
+            directed(self.choreography.sides[side], d[Key::armPos] as f64, d[raise] as f64, d[swing] as f64, share(raise), share(swing), elbows[side])
+        });
         self.shrug = shrug;
-        self.pendulum(&intents, |i, _| shoulder(i), roll, dt, physics);
+        self.pendulum(intents, |i, _| shoulder(i), roll, dt, physics);
     }
 
     /// Steps each arm hanging from its shoulder, carried by her chest (`shoulder`, by layer, joint
@@ -646,67 +721,20 @@ impl Arms {
     /// (`RigArmPendulum`, `RigArmDrape`, `RigArmSegment`); without her `physics`, hanging as
     /// they are carried.
     pub(crate) fn step(&mut self, shoulder: impl Fn(usize, usize, [f64; 2]) -> [f64; 2], roll: f64, dt: f64, physics: bool) {
-        let intents = vec![HANGING; self.sides.len()];
         let joints: Vec<(usize, usize)> = self.sides.iter().map(|s| (s.layer, s.joint)).collect();
         let joint = |layer: usize| joints.iter().find(|(l, _)| *l == layer).map_or(0, |(_, j)| *j);
-        self.pendulum(&intents, |layer, pivot| shoulder(layer, joint(layer), pivot), roll, dt, physics);
+        self.pendulum([HANGING; 2], |layer, pivot| shoulder(layer, joint(layer), pivot), roll, dt, physics);
     }
 
-    /// `RigArmPendulum`, `RigArmDrape`, `RigArmSegment`: each arm toward what it is asked to do
-    /// (`intents`, by side), from its shoulder (`shoulder`, by layer and drawn shoulder).
-    fn pendulum(&mut self, intents: &[Intent], shoulder: impl Fn(usize, [f64; 2]) -> [f64; 2], roll: f64, dt: f64, physics: bool) {
-        // Its first step with time in it sets it where it is asked (`initialized`: the Mac's first
-        // frame always has some), as does every step without her physics (`!input.dynamic`).
-        let tuning = self.swing;
-        for (side, intent) in self.sides.iter_mut().zip(intents) {
-            let started = side.started;
-            side.started |= dt > 0.0;
-            let dt = (started && dt > 0.0 && physics).then_some(dt.min(0.05));
-            let arm = &side.arm;
-            // Open off her body and swayed across as asked; plumb whichever way her chest leans,
-            // as far as it hangs.
-            let target = arm.outward * finite(intent.open) * OPEN - finite(intent.sway) * SWAY - tuning.hang * roll;
-            let support = shoulder(side.layer, arm.pivot);
-            match dt {
-                None => {
-                    (side.state, side.velocity, side.last, side.support_velocity) = (target, 0.0, Some(support), None);
-                }
-                Some(dt) => {
-                    // Her shoulder's acceleration swings the arm the other way.
-                    let velocity = side.last.map(|l| [(support[0] - l[0]) / dt, (support[1] - l[1]) / dt]);
-                    let accel = match (velocity, side.support_velocity) {
-                        (Some(v), Some(u)) => [((v[0] - u[0]) / dt).clamp(-20000.0, 20000.0), ((v[1] - u[1]) / dt).clamp(-20000.0, 20000.0)],
-                        _ => [0.0, 0.0],
-                    };
-                    (side.last, side.support_velocity) = (Some(support), velocity);
-                    let omega = std::f64::consts::TAU * tuning.hz * (1.0 + arm.outward * 0.04);
-                    let world = side.state + roll;
-                    let inertia = tuning.inertia_gain * (accel[0] * world.cos() + accel[1] * world.sin()) / arm.reach.max(1.0);
-                    let acceleration = -omega * omega * (side.state - target) - 2.0 * tuning.damping * omega * side.velocity + inertia;
-                    side.velocity += acceleration * dt;
-                    side.state += side.velocity * dt;
-                    if !side.state.is_finite() || !side.velocity.is_finite() {
-                        (side.state, side.velocity) = (target, 0.0);
-                    }
-                }
-            }
-            let angle = MAXIMUM * (side.state / MAXIMUM).tanh();
-            // The sleeve's drape: softer, gravity pulling it toward plumb as it trails.
-            let drape_target = angle * 0.7 - roll * 0.3;
-            match dt {
-                None => (side.drape, side.drape_velocity) = (drape_target, 0.0),
-                Some(dt) => {
-                    let omega = std::f64::consts::TAU * 0.85;
-                    side.drape_velocity += (-omega * omega * (side.drape - drape_target) - 2.0 * 0.35 * omega * side.drape_velocity) * dt;
-                    side.drape += side.drape_velocity * dt;
-                }
-            }
-            let drape = MAXIMUM * (side.drape / MAXIMUM).tanh();
-            // The right forearm bends the other way.
-            let forearm = side.forearm.step(angle, roll, dt, intent.bend * arm.outward);
-            let hand = side.hand.step(angle + forearm, roll, dt, 0.0);
-            side.reached = side.reach.step(0.0, 0.0, dt, intent.reach).max(0.0);
-            side.angles = [angle, drape, forearm, hand];
+    /// Each arm toward what it is asked to do (`intents`, left first), from its shoulder (`shoulder`, by layer and drawn
+    /// shoulder); a side with no sleeve from none.
+    fn pendulum(&mut self, intents: [Intent; 2], shoulder: impl Fn(usize, [f64; 2]) -> [f64; 2], roll: f64, dt: f64, physics: bool) {
+        let intent = |motion: &Motion| intents[usize::from(motion.outward < 0.0)];
+        for Side { layer, arm, motion, .. } in &mut self.sides {
+            motion.step(intent(motion), Some((shoulder(*layer, arm.pivot), arm.reach)), self.swing, roll, dt, physics);
+        }
+        for motion in &mut self.bare {
+            motion.step(intent(motion), None, self.swing, roll, dt, physics);
         }
     }
 
@@ -715,13 +743,13 @@ impl Arms {
     pub(crate) fn swing(&self, layer: usize, v: usize, p: [f64; 2], rest: [f64; 2]) -> [f64; 2] {
         let Some(side) = self.sides.iter().find(|s| s.layer == layer) else { return p };
         let arm = &side.arm;
-        let [angle, drape, forearm, hand] = side.angles;
+        let [angle, drape, forearm, hand] = side.motion.angles;
         let swing = angle * arm.scale;
         let drape = if arm.drape { drape * arm.scale } else { swing };
         let turn = swing * side.weights.get(v).copied().unwrap_or(1.0) as f64 + (drape - swing) * arm.drape_weight(rest[1]);
         let forearm = if arm.elbow.is_some() { forearm * arm.scale } else { 0.0 };
         let hand = if arm.wrist.is_some() { hand * arm.scale } else { 0.0 };
-        let reach = if arm.wrist.is_some() { side.reached * arm.scale } else { 0.0 };
+        let reach = if arm.wrist.is_some() { side.motion.reached * arm.scale } else { 0.0 };
         let point = arm.segment_point(rest, forearm, hand, reach, side.shares.get(v).copied().unwrap_or((0.0, 0.0)));
         let mut out = [p[0] + point[0] - rest[0], p[1] + point[1] - rest[1]];
         if turn != 0.0 {
@@ -750,7 +778,7 @@ impl Arms {
     pub(crate) fn sway(&self, layer: usize) -> Option<(f64, bool, bool, bool, [f64; 4], &Arm)> {
         let side = self.sides.iter().find(|s| s.layer == layer)?;
         let arm = &side.arm;
-        Some((arm.scale, arm.elbow.is_some(), arm.wrist.is_some(), arm.drape, side.angles, arm))
+        Some((arm.scale, arm.elbow.is_some(), arm.wrist.is_some(), arm.drape, side.motion.angles, arm))
     }
 
     /// Swings each bust sleeve's points in `out` (`swingArm`), after the rest of her deformation.
@@ -766,7 +794,7 @@ impl Arms {
 
     #[cfg(test)]
     pub(crate) fn angles(&self) -> Vec<[f64; 4]> {
-        self.sides.iter().map(|s| s.angles).collect()
+        self.sides.iter().map(|s| s.motion.angles).collect()
     }
 }
 

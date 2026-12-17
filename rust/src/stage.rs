@@ -653,6 +653,7 @@ impl Stage {
                 let (p, r) = (positions.get(at)?, rest.get(at)?);
                 Some(([p[0] as f64, p[1] as f64], [r[0] as f64, r[1] as f64]))
             };
+            body.arms_mut().choreograph(d, elapsed, frame.physics);
             body.step(
                 sway,
                 elapsed,

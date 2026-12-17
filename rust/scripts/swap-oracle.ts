@@ -16,6 +16,13 @@
 // from her bones and swing on across the swap:
 //
 //   SWAP_ORACLE_STANDING=1 pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-standing.json
+//
+// With SWAP_ORACLE_FROM set, the first package has no arm moving as the next one's does, and only the sleeve is
+// reported, from the swap on: `bare`, it has no sleeve at all; `standing`, it stands and her arm hangs, the next a bust.
+// What the side's pendulum and the lead and follow of her lift came to all the same is what the sleeve goes on from:
+//
+//   SWAP_ORACLE_FROM=bare pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-from-bare.json
+//   SWAP_ORACLE_FROM=standing pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-from-standing.json
 
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -97,6 +104,8 @@ async function main(): Promise<void> {
   const dir = new URL('../../src/fixtures/test-figure/', import.meta.url)
   const first = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8')).anime25dPlayback
   const standing = process.env.SWAP_ORACLE_STANDING !== undefined
+  const before = process.env.SWAP_ORACLE_FROM
+  if (before !== undefined && before !== 'bare' && before !== 'standing') throw new Error(`SWAP_ORACLE_FROM is bare or standing, not ${before}`)
   if (standing) first.anchors.groundY = first.pixelCanvas.height
   const { from, ...sleeve } = SLEEVE
   first.layers.push({ ...first.layers.find((layer: { name: string }) => layer.name === from), ...sleeve, z: first.layers.length })
@@ -105,6 +114,9 @@ async function main(): Promise<void> {
   next.turnKeyforms = KEYED
   const { from: picture, ...added } = ADDED
   next.layers.push({ ...next.layers.find((layer: { name: string }) => layer.name === picture), ...added, z: next.layers.length })
+  if (before === 'bare') first.layers.pop()
+  if (before === 'standing') first.anchors.groundY = first.pixelCanvas.height
+  const lone = before ? [SLEEVE.name] : undefined
   const atlas = readFileSync(new URL('atlas.png', dir))
   const script = (await build({ entryPoints: [new URL('swap-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'SwapOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
@@ -121,17 +133,18 @@ async function main(): Promise<void> {
     await page.addScriptTag({ content: script })
     const frames = Array.from({ length: FRAMES }, (_, i) => driverAt((i + 1) * DT))
     // Before it, the frame it is taken before and the few after, then on to the end.
-    const sampled = [29, SWAP_AT - 1, SWAP_AT, SWAP_AT + 1, SWAP_AT + 2, SWAP_AT + 4, SWAP_AT + 9, SWAP_AT + 19, SWAP_AT + 39, FRAMES - 1]
+    const sampled = [29, SWAP_AT - 1, SWAP_AT, SWAP_AT + 1, SWAP_AT + 2, SWAP_AT + 4, SWAP_AT + 9, SWAP_AT + 19, SWAP_AT + 39, FRAMES - 1].filter(frame => !before || frame >= SWAP_AT)
     // Breathing, its lift and the breeze on; nothing the player would play by itself (blinks, sway, talking).
     const switches = { breathing: true, torsoBreath: true, hairWind: true, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
     const spinner = frames.map((_, i) => SPINNER.findLast(([from]) => from <= (i + 1) * DT)![1])
     const dts = frames.map((_, i) => i === LATE[0] ? LATE[1] : DT)
-    const request = JSON.stringify({ first, next, swapAt: SWAP_AT, frames, sampled, dts, switches, spinner })
+    const request = JSON.stringify({ first, next, swapAt: SWAP_AT, frames, sampled, dts, switches, spinner, lone })
     const { samples, stickers, brows } = await page.evaluate(`SwapOracle.run(${request})`) as { samples: unknown[]; stickers: unknown[]; brows: unknown[] }
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/swap-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure given the layer `sleeve` (a copy of its layer `from` as given)' + (standing ? ', standing on `groundY`' : '') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set, its driving asking for the thinking sticker as `spinner` has it each frame, its package replaced before frame `swapAt` by the same figure given `neckDepth`, `turnKeyforms` and the layer `added`, each frame ticked by its `dts`; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them, and each frame\'s sticker as drawn (`stickers`, null while none) and how far her brows show through her hair (`brows`, her first eyebrow layer\'s `overHair`).',
+      about: 'rust/scripts/swap-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure given the layer `sleeve` (a copy of its layer `from` as given)' + (standing ? ', standing on `groundY`' : '') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set, its driving asking for the thinking sticker as `spinner` has it each frame, its package replaced before frame `swapAt` by the same figure given `neckDepth`, `turnKeyforms` and the layer `added`, each frame ticked by its `dts`; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them, and each frame\'s sticker as drawn (`stickers`, null while none) and how far her brows show through her hair (`brows`, her first eyebrow layer\'s `overHair`).' + (before ? ' The first package alone is as `first` has it (no sleeve, or standing on its `groundY`), and only the layers `lone` are reported.' : ''),
       sleeve: SLEEVE,
       added: ADDED,
+      ...(before ? { lone, first: before === 'bare' ? { sleeve: false } : { groundY: first.anchors.groundY } } : {}),
       ...(standing ? { groundY: first.anchors.groundY } : {}),
       swapAt: SWAP_AT,
       neckDepth: NECK_DEPTH,
