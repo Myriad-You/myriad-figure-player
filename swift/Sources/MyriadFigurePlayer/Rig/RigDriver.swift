@@ -110,6 +110,10 @@ public struct RigDriver: Codable, Sendable {
         breathing = try c.decodeIfPresent(Bool.self,forKey: Name("breathing")) ?? true
         hairWind = try c.decodeIfPresent(Bool.self,forKey: Name("hairWind")) ?? idle
     }
+    /// Its switches, by the names this player has them under.
+    var switches: [(name: String, on: Bool)] {
+        [("idle",idle),("hairWind",hairWind),("breathing",breathing),("blink",blink),("rand",rand),("thinking",thinking),("singing",singing),("talk",talk),("mouse",mouse),("phys",phys)]
+    }
     /// The gesture arms' numbers, newer than the rest: a driver written without them reads them at rest.
     static let handKeys: Set<Key> = [.handWaveL,.handPointL,.handChestL,.handChinL,.handWaveR,.handPointR,.handChestR,.handChinR]
     public static var workbench: Self { var d = Self(); d.idle = false; d.hairWind = false; d.rand = false; d.talk = false; return d }

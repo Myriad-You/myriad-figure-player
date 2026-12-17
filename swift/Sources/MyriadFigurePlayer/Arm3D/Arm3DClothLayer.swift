@@ -61,8 +61,8 @@ extension Arm3D {
         let host: Int
         /// What the figure draws over the layer: over the cloth too.
         let over: [Int]
-        private let count: Int
-        private let idx: [UInt32]
+        let count: Int
+        let idx: [UInt32]
         private var sim: ClothSim
         private let rest: [Float]
         /// Each node on the layer's own mesh: three of its vertices and their shares.
@@ -225,7 +225,12 @@ extension Arm3D {
                 }
                 if onTop { front.append(contentsOf: idx[t..<t + 3]) } else { under.append(contentsOf: idx[t..<t + 3]) }
             }
-            return ClothDraw(host: host, over: over, xy: xy, uv: uv, under: under, front: front, piece: piece, pieceUV: pieceUV)
+            return folded(xy, under: under, front: front)
+        }
+
+        /// The cloth lying as given: its nodes, and which of its triangles lie under the forearm and which over it.
+        func folded(_ xy: [SIMD2<Float>], under: [UInt32], front: [UInt32]) -> ClothDraw {
+            ClothDraw(host: host, over: over, xy: xy, uv: uv, under: under, front: front, piece: piece, pieceUV: pieceUV)
         }
     }
 

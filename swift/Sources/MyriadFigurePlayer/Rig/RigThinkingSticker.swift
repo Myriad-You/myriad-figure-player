@@ -13,11 +13,13 @@ public struct RigThinkingSticker: Codable, Sendable {
     public struct Sample: Codable, Sendable {
         public var x, y, size, amount, phase: Double
     }
+    /// Where its sweep has turned to at `time` seconds.
+    static func phase(_ time: Double) -> Double { time * .pi * 1.5 }
     public func sample(time: Double, face: RigFacialAnchor, angleX: Double, frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>) -> Sample? {
         guard amount >= 0.002 else { return nil }
         let width = face.x1 - face.x0
         let point = RigHeadWorldPose.project(.init(face.x1 - width * 0.04,face.y0 + (face.y1 - face.y0) * 0.08),angleX: angleX,frame: frame,bodyPivot: bodyPivot)
-        return .init(x: point.x,y: point.y,size: width * 0.155,amount: amount,phase: time * .pi * 1.5)
+        return .init(x: point.x,y: point.y,size: width * 0.155,amount: amount,phase: Self.phase(time))
     }
 }
 

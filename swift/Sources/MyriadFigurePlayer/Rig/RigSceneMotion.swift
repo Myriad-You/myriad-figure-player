@@ -35,6 +35,11 @@ public struct RigSceneMotion: Sendable {
         /// Every picture her modelled arms are drawn with while she wears them, drawn this frame or not
         /// (`Arm3D.Arms.pictures`): what her renderer keeps uploaded.
         var armPictures: Set<UInt64> = []
+        /// A pose's clock and tears (`RigSceneMotion.frame(of:)`), in place of its presentation's.
+        var posed: (time: Double, eyeCry: Double)? = nil
+        /// Her clock as it was drawn, and how hard she cries (the render frame's `time`, `eyeCry`).
+        var time: Double { posed?.time ?? presentation.frame.mouth.time }
+        var eyeCry: Double { posed?.eyeCry ?? presentation.frame.mouth.expression.eyeCry }
     }
     public private(set) var bindings: RigSceneBindings, physics: RigPhysicalMotion, secondary: RigSecondaryDeformation.Frame
     public private(set) var presentation: RigVisibleMotion, changes = RigDeformationCache.Changes(), collar: RigCollarMotion.Clip?
@@ -49,17 +54,19 @@ public struct RigSceneMotion: Sendable {
     public var headRidesBody: Double { RigBodyTurnKeyforms.headRidesBody(share: RigBodyTurnKeyforms.bodyKeyShare(document),headKeyed: document.turnKeyforms != nil) }
     public private(set) var outfit: RigMotionEnvelope.Outfit?
     public var profile: RigMotionEnvelope.Profile { Self.profile(bindings,outfit: outfit) }
-    private var continuousMouth: RigContinuousMouth?
+    private(set) var continuousMouth: RigContinuousMouth?
     public private(set) var standing: RigStanding?
     /// Which of a standing figure's legs draws over the other; rebuilt with the layers, as upstream keys it by them.
     public private(set) var legOrder: RigLegOrder?
-    private var brows = RigBrowsOverHair()
+    private(set) var brows = RigBrowsOverHair()
     /// Her jewellery catching the light now and then (accessoryGlint.ts), for the outfit taken.
     public private(set) var glints = RigAccessoryGlint.Glints(found: [],faceWidth: 0)
     /// Her drawn gesture arms, raised as her driver asks (armVariantPresenter.ts), on the sides not modelled.
     public private(set) var gestures: RigGestureArms
     /// The sides whose gesture arms carry a 3D model, played as it (`Anime25DArmVariants`, Arm3D.Arms).
     private(set) var modelled: Arm3D.Arms
+    /// Whose poses she gives and draws (`figureKey`).
+    let poseKey: RigFigureKey
     /// What each side ([L, R]) shows or is raising now, modelled or drawn, as of the last frame presented: what her body
     /// answers (`RigGestureCarry`; stage.rs `raised`).
     public var raisedGestures: [String?] {
@@ -108,6 +115,7 @@ public struct RigSceneMotion: Sendable {
         modelled = try Arm3D.Arms.bind(geometry: bindings.geometry,atlas: { (try atlas.textureData(patches: []),try atlas.textureData(patches: bindings.texturePatches)) })
         gestures = RigGestureArms(layers: doc.layers.enumerated().map { ($0.offset,$0.element,rests[$0.offset] ?? []) },canvasHeight: doc.pixelCanvas.height,modelled: modelled.modelled)
         transforms = Dictionary(uniqueKeysWithValues: bindings.layers.map { ($0.id,Self.identity) })
+        poseKey = .init(geometry: bindings.geometry,arms: modelled.named,collar: (bindings.geometry.collar?.mesh.deformed.count ?? 0) * 2,mouth: continuousMouth != nil)
         // The highlights on each piece of jewellery drawn from the atlas, read off its pixels as bound (layerGpuBinding.ts):
         // a piece cut out of a layer it shared draws pixels of its own and does not glint.
         let artwork = bindings.geometry.artwork, face = doc.anchors.face

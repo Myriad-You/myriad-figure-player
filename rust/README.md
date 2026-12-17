@@ -85,7 +85,7 @@ player.swap(next);
 // 淡出（set_bust_fade）和 glow 照旧设上，光照图集按新包重做（网页版同样）
 ```
 
-存帧和重放（[docs/format.md](../docs/format.md) §9 的 JSON）：`player.get_pose()` 把最后一帧存成 `FigurePose`，`to_json` / `FigurePose::from_json` 写出读回（第 1 版也读），`FigurePose::blend(&a, &b, share)` 取两帧之间。`player.pose_frame(&pose)` 给出画它的那一帧，交给渲染器，不动她本人，下一次 `tick` 接着往下走；不是这个包的姿势返回 `None`。`FigureCore` 有同名的两个方法。重放时触摸判定仍按她自己的最后一帧算，宿主自己停掉。
+存帧和重放（[docs/format.md](../docs/format.md) §9，三端互通）：`player.get_pose()` 把最后一帧存成 `FigurePose`，`to_json` / `FigurePose::from_json` 写出读回（第 1 版也读），`FigurePose::blend(&a, &b, share)` 取两帧之间。`player.pose_frame(&pose)` 给出画它的那一帧，交给渲染器，不动她本人，下一次 `tick` 接着往下走；不是这个包的姿势返回 `None`。`FigureCore` 有同名的两个方法。重放时触摸判定仍按她自己的最后一帧算，宿主自己停掉。
 
 ```rust
 let saved = player.get_pose().unwrap().to_json();
@@ -110,7 +110,7 @@ cargo test --release
 - 代码是手排的，**不要跑 `cargo fmt`**。
 - GPU 测试在没有适配器的机器上打印 `no GPU here; skipped` 后通过；CI 装 Mesa 的软件 Vulkan（lavapipe）让它们真正跑。
 - `fixtures/driving-oracle.json` 由 `scripts/driving-oracle.ts` 在本仓库的 TS 基础驱动上逐子步录出（`pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json`），`src/tests_driving.rs` 与 Swift 的 `DrivingTests.swift` 拿它逐值对照。
-- `fixtures/pose-oracle.json` 由 `scripts/pose-oracle.ts` 在本仓库的 TS 舞台上录出（跑法见脚本头部），`src/tests_pose.rs` 拿它对照。
+- `fixtures/pose-oracle.json` 由 `scripts/pose-oracle.ts` 在本仓库的 TS 舞台上录出（跑法见脚本头部），`src/tests_pose.rs` 与 Swift 的 `PoseTests.swift` 拿它对照。
 - `fixtures/figure-oracle.json` 由 `scripts/figure-oracle.ts` 在本仓库的 TS 运行时上算出，与 TS 版逐值一致；`fixtures/arm3d-oracle.json` 由 `scripts/arm3d-oracle.ts` 在本仓库的 TS 运行时上算出（跑法见脚本头部）。
 
 ## 许可

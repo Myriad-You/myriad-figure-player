@@ -326,7 +326,7 @@ import Metal
             let fade = geometry.artwork.neckLayout.surface.flatMap { $0.neckID == g.id ? $0 : nil }
             let direction = s.fade == "eyeCry" ? (s.side == "L" ? -1.0 : 1.0) : 0
             // Its own place draws what is left of it once its share seen from behind the face is drawn there (52c0b0c7b).
-            var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace)),cut,Float(frame.presentation.frame.mouth.time),aperture ? 0 : Float(direction * frame.presentation.frame.mouth.expression.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : !maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0,maskPass ? 1 : 0]
+            var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace)),cut,Float(frame.time),aperture ? 0 : Float(direction * frame.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : !maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0,maskPass ? 1 : 0]
             // A picture of its own given (a gesture layer drawn in its host's place, Arm3D.Follow) is drawn whole.
             let own = !maskPass && glint == nil && picture == nil && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
             let cutTexture = maskPass || own != nil || glint != nil || s.renderKind == .iris ? nil : picture ?? cutTextures[g.id]
@@ -611,7 +611,7 @@ import Metal
         // last outfit's are let go.
         arms?.keep(frame.armPictures)
         if let copy = lightCopy, let gpu = lightGPU {
-            try paintLight(copy: copy,surface: lightSurface,onto: target,gpu: gpu,light: light,time: frame.presentation.frame.mouth.time,commandBuffer: commandBuffer)
+            try paintLight(copy: copy,surface: lightSurface,onto: target,gpu: gpu,light: light,time: frame.time,commandBuffer: commandBuffer)
             if measure { work.drawCalls += 1 }
         }
         // A bust's soft lower edge, over all of her once she is drawn, light and all.

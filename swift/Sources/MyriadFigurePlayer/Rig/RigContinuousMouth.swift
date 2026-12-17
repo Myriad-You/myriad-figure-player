@@ -29,6 +29,18 @@ struct RigContinuousMouth: Sendable {
     }
     @discardableResult mutating func paint(_ shape: RigContinuousMouthBitmap.Shape, check: () throws -> Void = { try Task.checkCancellation() }) throws -> Bool {
         if let last, abs(shape.wide - last.wide) < 0.004, abs(shape.round - last.round) < 0.004, abs(shape.narrow - last.narrow) < 0.004 { return false }
+        try show(shape,check: check); snapshot.revision &+= 1; return true
+    }
+    /// The shape it is painted in (a pose's `mouth`).
+    var shape: RigContinuousMouthBitmap.Shape { last ?? .init(wide: 0,round: 0,narrow: 0) }
+    /// It painted exactly `shape`, this one left as it is: its own picture where it is in that shape already. (Her renderer
+    /// tells one picture from another by its pixels.)
+    func shown(as shape: RigContinuousMouthBitmap.Shape) throws -> RigMouthTextureSnapshot {
+        if let last, last.wide == shape.wide, last.round == shape.round, last.narrow == shape.narrow { return snapshot }
+        var shown = self
+        try shown.show(shape,check: {}); return shown.snapshot
+    }
+    private mutating func show(_ shape: RigContinuousMouthBitmap.Shape, check: () throws -> Void) throws {
         let w = snapshot.width - 4, h = snapshot.height - 4
         let painted = [UInt8](try RigContinuousMouthBitmap.paint(shape,width: w,height: h,roll: setup.roll,palette: setup.palette,lips: setup.lips,check: check))
         var upload = [UInt8](repeating: 0,count: snapshot.width * snapshot.height * 4)
@@ -40,7 +52,7 @@ struct RigContinuousMouth: Sendable {
                 upload[to + 3] = painted[from + 3]
             }
         }
-        snapshot.pixels = Data(upload); snapshot.revision &+= 1; last = shape; return true
+        snapshot.pixels = Data(upload); last = shape
     }
 }
 

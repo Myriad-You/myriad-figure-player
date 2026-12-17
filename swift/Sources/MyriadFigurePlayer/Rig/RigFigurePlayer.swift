@@ -14,6 +14,9 @@ public struct RigFigurePlayer<Driving: RigDriving> {
     private var clock = RigFrameClock()
     /// The thinking sticker, eased to what the driving shows of it (stage.ts `spinnerSticker`).
     private var thinking = RigThinkingSticker()
+    /// The frame last presented, and her driver as it was drawn; none before one, nor on a package just taken.
+    /// Held apart from her: a frame is large, and she is copied often.
+    private var drawn: RigDrawnFrame?
     /// The seconds she has moved through, which her driver is written for (`animationTime`).
     public var time: Double { clock.time }
     /// The body controls a driving may direct.
@@ -34,6 +37,7 @@ public struct RigFigurePlayer<Driving: RigDriving> {
     public mutating func replace(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
         try scene.bind(bindings, outfit: outfit)
         posture.rebind()
+        drawn = nil
         bindDriving()
     }
 
@@ -93,8 +97,18 @@ public struct RigFigurePlayer<Driving: RigDriving> {
         // Drawn, then the tick's frame told (stage.ts `draw`, then `frame`): untimed here, so only a late one.
         driving.drawn()
         if frame.dropped { driving.frame(dropped: true, cpuMs: nil) }
+        drawn = RigDrawnFrame(presented, last.driver)
         return presented
     }
+
+    /// Her last frame as a pose (player.ts `getPose`): plain data any of the three players draws again on the same package
+    /// (`poseFrame`), kept as JSON with `FigurePose.json`. Nil before a frame of hers.
+    public func getPose() -> FigurePose? { drawn.flatMap { scene.pose($0.frame, driver: $0.driver, time: time) } }
+
+    /// The frame that draws `pose`, for `RigSceneRenderer.encode` in place of a tick's (player.ts `renderPose`); nil if it
+    /// is not of this package. She is not moved by it: the next `tick` goes on from where she was. Her glints are no part
+    /// of a pose, and a touch is told by a tick's frame.
+    public func poseFrame(_ pose: FigurePose) -> RigSceneMotion.Frame? { scene.frame(of: pose) }
 
     /// One substep (stage.ts `smoothDriver`): her driving, her head and body carried after it with their weight (on a
     /// copy, so the driving goes on from its own), her posture and her answer to a raised hand, and the scene's step.
@@ -143,3 +157,10 @@ extension RigFigurePlayer where Driving == RigBasicDriving {
 }
 
 extension RigFigurePlayer: Sendable where Driving: Sendable {}
+
+/// A frame as it was presented, and the driver it was drawn with.
+private final class RigDrawnFrame: Sendable {
+    let frame: RigSceneMotion.Frame
+    let driver: RigDriver
+    init(_ frame: RigSceneMotion.Frame, _ driver: RigDriver) { (self.frame, self.driver) = (frame, driver) }
+}

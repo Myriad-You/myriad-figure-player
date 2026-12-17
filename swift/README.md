@@ -88,6 +88,15 @@ try renderer.encode(frame, to: texture, commandBuffer: commands)
 
 打光（见 [docs/light.md](../docs/light.md)）：`renderer.lighting.set(_:immediate:)` 设定，收一份 `FigureLight` JSON 或现成的八套之一（`RigFigureLight.Preset.backlight.light`，数值就是 TS 的 `FIGURE_LIGHT_PRESETS`）；每帧在 `encode` 之前 `renderer.lighting.advance(dt)` 渐变。
 
+存帧和重放（[docs/format.md](../docs/format.md) §9，三端互通）：`player.getPose()` 把最后一帧存成 `FigurePose`，`json()` / `FigurePose(json:)` 写出读回（第 1 版也读），`FigurePose.blend(a, b, share)` 取两帧之间。`player.poseFrame(pose)` 给出画它的那一帧，和 `tick` 给的一样交给 `renderer.encode`，不动她本人，下一次 `tick` 接着往下走；不是这个包的姿势返回 `nil`。重放时触摸判定由宿主自己停掉。
+
+```swift
+let saved = player.getPose()!.json()
+if let shown = player.poseFrame(try FigurePose(json: saved)) {
+    try renderer.encode(shown, to: texture, commandBuffer: commands)
+}
+```
+
 自己写驱动的宿主实现 `RigDriving`（只答自己需要的，其余有不表演时的默认值），用 `RigFigurePlayer(asset:driving:)`。
 
 `FigureJSONValue` 是单独的 product：App 可以让自己的 JSON 值类型就是它，整条链只有一种 `JSONValue`。公开面目前按 App 用到的名字放得偏宽，1.0 之前不作跨版本承诺。
