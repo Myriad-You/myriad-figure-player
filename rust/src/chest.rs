@@ -331,6 +331,16 @@ impl Spring {
     }
 }
 
+/// What moves her chest: her head's turn, nod and roll, her body's lean, and her breath's swing about its middle.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Drive {
+    yaw: f64,
+    pitch: f64,
+    roll: f64,
+    body: f64,
+    breath: f64,
+}
+
 /// Her chest's motion, kept from frame to frame (`RigPhysicalMotion`'s chest).
 #[derive(Debug, Clone)]
 pub struct Chest {
@@ -339,6 +349,8 @@ pub struct Chest {
     dynamics: Dynamics,
     shape: Option<Shape>,
     spring: Spring,
+    /// What moved it at its last step, from which another package's targets follow (`chestDrive`).
+    drive: Drive,
     face_scale: f64,
     neck: [f64; 2],
     face_cy: f64,
@@ -348,9 +360,35 @@ pub struct Chest {
 
 impl Chest {
     /// Takes her chest's spring as it was moving from `last`, on the package this one replaces (the TypeScript body's one
-    /// `chest` spring state).
+    /// `chest` spring state, `carryChestSpring`): lagging as it did, its pixels hers (her face is larger or smaller), by
+    /// where what last moved it would have taken her chest here. Left where it was, it would take one target's jump to
+    /// the other for her moving.
     pub(crate) fn carry_on(&mut self, last: &Chest) {
-        self.spring = last.spring;
+        let (was, scale) = (last.spring, self.face_scale / last.face_scale);
+        self.drive = last.drive;
+        let target = self.targets(&last.drive)[1];
+        if !was.started || !scale.is_finite() || scale <= 0.0 || !target[0].is_finite() || !target[1].is_finite() {
+            return;
+        }
+        let offset = was.offset.map(|v| v * scale);
+        self.spring = Spring {
+            x: target[0] + offset[0],
+            y: target[1] + offset[1],
+            vx: was.vx * scale,
+            vy: was.vy * scale,
+            previous: target,
+            offset,
+            started: true,
+        };
+    }
+
+    /// Where `drive` carries her chest, and where its spring goes after that and the body's push (`writeChestTargets`).
+    fn targets(&self, drive: &Drive) -> [[f64; 2]; 2] {
+        let (f, dy) = (self.face_scale, &self.dynamics);
+        let Drive { yaw, pitch, roll, body, breath } = *drive;
+        let breath_y = if breath == 0.0 || dy.breath_motion <= 0.0 { 0.0 } else { -breath.clamp(-0.5, 0.5) * 1.2 * f * dy.breath_motion.clamp(0.0, 1.0) };
+        let target = [(yaw * 5.5 - roll * 4.5) * f, -pitch * 4.5 * f + breath_y];
+        [target, [target[0], target[1] + body * 20.0 * f * dy.body_excitation.clamp(0.0, 1.0)]]
     }
 
     /// Her chest, if her rig has a profile of it that reads and is on.
@@ -375,6 +413,7 @@ impl Chest {
             field,
             shape,
             spring: Spring::default(),
+            drive: Drive::default(),
             face_scale: a.face_scale.max(0.01) as f64,
             neck: [a.neck_pivot.x as f64, a.neck_pivot.y as f64],
             face_cy: a.face.center().1 as f64,
@@ -388,14 +427,13 @@ impl Chest {
     /// Without her `physics` it keeps no volume: the spring still steps (`bodyFrames.ts`).
     pub fn step(&mut self, d: &Driver, t: f64, dt: f64, weight: f64, physics: bool) -> ChestFrame {
         let (ax, ay, az) = (d[Key::angleX] as f64, d[Key::angleY] as f64, d[Key::angleZ] as f64);
-        let f = self.face_scale;
-        let (p, dy) = (&self.profile, &self.dynamics);
         // Where the chest would be with the head and the breath, and the body's push.
         let residual = breath_residual(t) * weight;
-        let breath_y = if residual == 0.0 || dy.breath_motion <= 0.0 { 0.0 } else { -residual.clamp(-0.5, 0.5) * 1.2 * f * dy.breath_motion.clamp(0.0, 1.0) };
-        let target = [(ax * 5.5 - az * 4.5) * f, -ay * 4.5 * f + breath_y];
-        let excitation = d[Key::body] as f64 * 20.0 * f * dy.body_excitation.clamp(0.0, 1.0);
-        self.spring.step([target[0], target[1] + excitation], dt, dy.frequency, dy.damping);
+        self.drive = Drive { yaw: ax, pitch: ay, roll: az, body: d[Key::body] as f64, breath: residual };
+        let [target, driven] = self.targets(&self.drive);
+        let f = self.face_scale;
+        let (p, dy) = (&self.profile, &self.dynamics);
+        self.spring.step(driven, dt, dy.frequency, dy.damping);
         // What the top already carries it (`topwearMotion`).
         let (s, c) = (head_roll(az as f32) as f64).sin_cos();
         let (rx, ry) = (p.center_x - self.neck[0], p.center_y - self.neck[1]);

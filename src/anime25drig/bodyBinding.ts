@@ -11,7 +11,6 @@ import type { Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
 import type { Anime25DShellRotation } from './shellDeformation'
 import type { Anime25DTorsoShellRotation } from './torsoDeformation'
 import type { Anime25DPlayback, Anime25DShellProfile } from './types'
-import { BodyLiftResponse } from './bodyLift'
 import { bodyKeyShare } from './bodyTurnKeyforms'
 import { resolveChestDeformationRegion, resolveChestDynamics, resolveChestSpatialField } from './chestPhysics'
 import { FigureBody } from './figureSkeleton'
@@ -37,8 +36,6 @@ export interface JellyPart extends LayerJelly {
 /** What the body takes of its package's compiled layers. */
 interface BodyLayerBinding {
   headTurn: HeadTurn
-  bodyLiftResponse: BodyLiftResponse
-  bodyPitchResponse: BodyLiftResponse
   jellyParts: Map<Anime25DGpuLayer, JellyPart>
   headJellyElement: JellyElement | null
 }
@@ -214,8 +211,6 @@ export function measureBodyLayers(binding: BodyBinding, layers: readonly Anime25
 
 /** The soft volumes of a package's layers: the head's, and each hanging sleeve's from its shoulder. */
 function measureJelly(anchors: Anime25DPlayback['anchors'], layers: readonly Anime25DGpuLayer[]): Omit<BodyLayerBinding, 'headTurn'> {
-  const bodyLiftResponse = new BodyLiftResponse()
-  const bodyPitchResponse = new BodyLiftResponse()
   const jellyParts = new Map<Anime25DGpuLayer, JellyPart>()
   const face = anchors.face
   const faceHeight = face.y1 - face.y0
@@ -240,5 +235,5 @@ function measureJelly(anchors: Anime25DPlayback['anchors'], layers: readonly Ani
       }
     }
   }
-  return { bodyLiftResponse, bodyPitchResponse, jellyParts, headJellyElement }
+  return { jellyParts, headJellyElement }
 }

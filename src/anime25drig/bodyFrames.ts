@@ -29,6 +29,7 @@ import { measureBody, measureBodyLayers } from './bodyBinding'
 import { applyBodyLift, BodyLiftResponse } from './bodyLift'
 import { bodyTurnAmount, headRidesBody } from './bodyTurnKeyforms'
 import {
+  carryChestSpring,
   chestBodyExcitationY,
   chestBreathResidual,
   chestBreathTargetY,
@@ -91,8 +92,9 @@ export class Anime25DBodyFrames {
   }
 
   private readonly torsoYaw: Anime25DTorsoYawState = { value: 0, velocity: 0 }
-  private bodyLiftResponse = new BodyLiftResponse()
-  private bodyPitchResponse = new BodyLiftResponse()
+  /** How far the body rises and leans with a nod, raised arms and the breath: shares, the same on any package. */
+  private readonly bodyLiftResponse = new BodyLiftResponse()
+  private readonly bodyPitchResponse = new BodyLiftResponse()
   private readonly bodyLiftField = { centerX: 0, upperY: 0, lowerY: 1, amount: 0, pitch: 0, depth: 0, shoulderY: 0 }
 
   /** Each sleeve hangs from its shoulder; its swing is simulated, not authored. */
@@ -140,6 +142,8 @@ export class Anime25DBodyFrames {
   private readonly chestTarget = { x: 0, y: 0 }
   private readonly chestSpringTarget = { x: 0, y: 0 }
   private readonly chestParentTarget = { x: 0, y: 0 }
+  /** What moved the chest at its last step (`breath`, breathResidual), from which another package's targets follow. */
+  private readonly chestDrive = { headYaw: 0, headPitch: 0, headRoll: 0, bodyLean: 0, breath: 0 }
   private chestDynamics!: ChestDynamicsTuning
   private chestGeometry!: ChestMotionGeometry
   private chestRegion!: ChestDeformationRegion
@@ -170,8 +174,12 @@ export class Anime25DBodyFrames {
     return measureBody({ current: this.current, shellRotation: this.shellRotation, torsoShellRotation: this.torsoShellRotation }, playback, motionEnvelopeProfile)
   }
 
-  /** Takes a measured package: from here on the body moves it. */
+  /**
+   * Takes a measured package: from here on the body moves it. Its rise and lean, its arms, its chest and its
+   * head's volume go on moving as they were, from where this package's shoulders, chest and chin are and at its size.
+   */
   bind(binding: BodyBinding): void {
+    const chestScale = this.chestProfile?.enabled ? Math.max(0.01, this.anchors.faceScale) : Number.NaN
     this.anchors = binding.anchors
     this.figure = binding.figure
     this.shellProfile = binding.shellProfile
@@ -186,11 +194,16 @@ export class Anime25DBodyFrames {
     this.standing = binding.standing
     this.collarMotion = binding.collarMotion
     this.hairSpringFrame = binding.hairSpringFrame
+    this.armPendulums.L.changeSupport()
+    this.armPendulums.R.changeSupport()
+    this.writeChestTargets()
+    // A chest that did not move, or is not to, says nothing of how the next one moves: it starts at rest.
+    carryChestSpring(this.chest, this.chestProfile.enabled ? Math.max(0.01, this.anchors.faceScale) / chestScale : Number.NaN,
+      this.chestSpringTarget.x, this.chestSpringTarget.y)
     const layers = binding.layers
     if (!layers) return
+    this.headJelly.changeElement(this.headJellyElement?.length, layers.headJellyElement?.length)
     this.headTurn = layers.headTurn
-    this.bodyLiftResponse = layers.bodyLiftResponse
-    this.bodyPitchResponse = layers.bodyPitchResponse
     this.jellyParts = layers.jellyParts
     this.headJellyElement = layers.headJellyElement
   }
@@ -276,29 +289,32 @@ export class Anime25DBodyFrames {
   /** The torso's own turn this frame. */
   torsoTurn(): number { return this.torsoYaw.value }
 
+  /** Where `chestDrive` carries this package's chest and its top there, and where its spring goes with the body's push. */
+  private writeChestTargets(): void {
+    const drive = this.chestDrive
+    const faceScale = this.anchors.faceScale
+    const chestTarget = chestMotionTarget(drive, faceScale, this.chestTarget)
+    chestTarget.y += chestBreathTargetY(drive.breath, faceScale, this.chestDynamics.breathMotionScale)
+    this.chestSpringTarget.x = chestTarget.x
+    this.chestSpringTarget.y =
+      chestTarget.y + chestBodyExcitationY(drive.bodyLean, faceScale, this.chestDynamics.bodyExcitationScale)
+    topwearMotionAtChest(drive, this.chestGeometry, this.chestParentTarget)
+  }
+
   /** One physics substep: jaw, chest, hair roots and springs, arms, soft volumes. */
   updateSprings(dt: number, layers: readonly Anime25DGpuLayer[], time: number): void {
     const anchors = this.anchors
-    const faceScale = anchors.faceScale
     const e = this.current
     stepJawMotion(this.jaw, jawMotionTarget(e, this.driving.jawBoost), dt)
     const chestProfile = this.chestProfile
     if (chestProfile.enabled) {
-      const chestTarget = chestMotionTarget(e, faceScale, this.chestTarget)
-      chestTarget.y += chestBreathTargetY(
-        this.breathResidual(time),
-        faceScale,
-        this.chestDynamics.breathMotionScale,
-      )
-      this.chestSpringTarget.x = chestTarget.x
-      this.chestSpringTarget.y =
-        chestTarget.y +
-        chestBodyExcitationY(
-          e.bodyLean,
-          faceScale,
-          this.chestDynamics.bodyExcitationScale,
-        )
-      topwearMotionAtChest(e, this.chestGeometry, this.chestParentTarget)
+      const drive = this.chestDrive
+      drive.headYaw = e.headYaw
+      drive.headPitch = e.headPitch
+      drive.headRoll = e.headRoll
+      drive.bodyLean = e.bodyLean
+      drive.breath = this.breathResidual(time)
+      this.writeChestTargets()
       stepChestSpring(
         this.chest,
         this.chestSpringTarget.x,

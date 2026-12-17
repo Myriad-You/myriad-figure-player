@@ -77,3 +77,38 @@ test('past its soft reach an element only rides along: a bare hand does not stre
     assert.ok(Math.hypot(shift.x, shift.y) < 1e-9, `${y}`)
   }
 })
+
+test('taken over by another element a volume rings on by itself, giving by the same share of its length', () => {
+  for (const to of [60, 200, 700]) {
+    const jelly = new JellyVolume(SLEEVE_JELLY)
+    // Thrown upward faster and faster until the other one takes over, whose anchor is elsewhere and still.
+    for (let i = 0; i < 20; i += 1) jelly.step(0, -0.4 * i * i, 0, 1, 200, DT, true)
+    const before = jelly.stretch
+    assert.ok(Math.abs(before) > 0.02, `${before}`)
+    jelly.changeElement(200, to)
+    assert.equal(jelly.stretch, before)
+    const along: number[] = []
+    for (let i = 0; i < 30; i += 1) {
+      jelly.step(500, 900, 0, 1, to, DT, true)
+      along.push(Math.atanh(jelly.stretch / SLEEVE_JELLY.stretchLimit))
+    }
+    // A spring nothing pushes: each step follows from the two before it by the same two numbers.
+    const [a, b, c, d] = along.slice(20, 24) as [number, number, number, number]
+    const p = (c * b - d * a) / (b * b - c * a)
+    const q = (p * b - c) / a
+    for (let i = 2; i < along.length; i += 1)
+      assert.ok(Math.abs(along[i]! - (p * along[i - 1]! - q * along[i - 2]!)) < 1e-9, `to ${to}, step ${i}`)
+  }
+})
+
+test('without a length to go by, the next element starts at rest', () => {
+  for (const [from, to] of [[undefined, 200], [0, 200], [Number.NaN, 200], [200, undefined], [200, 0], [200, Number.POSITIVE_INFINITY]] as const) {
+    const jelly = new JellyVolume(SLEEVE_JELLY)
+    for (let i = 0; i < 20; i += 1) jelly.step(0, -0.4 * i * i, 0, 1, 200, DT, true)
+    jelly.changeElement(from, to)
+    for (let i = 0; i < 30; i += 1) {
+      assert.equal(jelly.stretch, 0, `${from} to ${to}`)
+      jelly.step(500, 900, 0, 1, 200, DT, true)
+    }
+  }
+})

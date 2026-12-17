@@ -497,7 +497,13 @@ struct Motion {
     outward: f64,
     state: f64,
     velocity: f64,
+    /// Where its last step found its shoulder, which her sleeve's volume hangs from.
+    shoulder: Option<[f64; 2]>,
+    /// That, as its next step takes the shoulder's speed from it: unknown before its first, and at the first two after a
+    /// swap.
     last: Option<[f64; 2]>,
+    /// The next step finds the shoulder of a package just taken, on bones not yet posed (`unposed`).
+    unposed: bool,
     support_velocity: Option<[f64; 2]>,
     drape: f64,
     drape_velocity: f64,
@@ -518,7 +524,9 @@ impl Motion {
             outward,
             state: 0.0,
             velocity: 0.0,
+            shoulder: None,
             last: None,
+            unposed: false,
             support_velocity: None,
             drape: 0.0,
             drape_velocity: 0.0,
@@ -539,15 +547,15 @@ impl Motion {
         let started = self.started;
         self.started |= dt > 0.0;
         let dt = (started && dt > 0.0 && physics).then_some(dt.min(0.05));
+        let unposed = std::mem::take(&mut self.unposed);
+        self.shoulder = support.map(|(at, _)| at);
         // Open off her body and swayed across as asked; plumb whichever way her chest leans,
         // as far as it hangs.
         let target = self.outward * finite(intent.open) * OPEN - finite(intent.sway) * SWAY - tuning.hang * roll;
         match dt {
             None => {
                 (self.state, self.velocity, self.support_velocity) = (target, 0.0, None);
-                // Without a shoulder the last one stands: at first the canvas's corner (`lastX`, `lastY` of 0), from
-                // which the next package's sleeve takes its shoulder's first speed, as the TypeScript player's does.
-                self.last = support.map(|(at, _)| at).or(self.last).or(Some([0.0, 0.0]));
+                self.last = self.shoulder;
             }
             Some(dt) => {
                 // Her shoulder's acceleration swings the arm the other way.
@@ -556,7 +564,7 @@ impl Motion {
                     (Some(v), Some(u)) => [((v[0] - u[0]) / dt).clamp(-20000.0, 20000.0), ((v[1] - u[1]) / dt).clamp(-20000.0, 20000.0)],
                     _ => [0.0, 0.0],
                 };
-                (self.last, self.support_velocity) = (support.map(|(at, _)| at).or(self.last), velocity);
+                (self.last, self.support_velocity) = (self.shoulder.filter(|_| !unposed), velocity);
                 let omega = std::f64::consts::TAU * tuning.hz * (1.0 + self.outward * 0.04);
                 let world = self.state + roll;
                 let inertia = support.map_or(0.0, |(_, reach)| tuning.inertia_gain * (accel[0] * world.cos() + accel[1] * world.sin()) / reach.max(1.0));
@@ -654,12 +662,14 @@ impl Arms {
     }
 
     /// Takes from `last`, her arms on the package this one replaces, how they were moving (stage.ts `commitSwap`: the
-    /// same pendulums, drapes and segments, by side, with a sleeve or without, and the same choreography).
+    /// same pendulums, drapes and segments, by side, with a sleeve or without, and the same choreography). Where its
+    /// shoulders were says nothing of how hers move now, so neither they nor their speed are taken, nor where the first
+    /// step finds hers: a standing figure's hips tilt with her lean only as that step ends (`changeSupport`).
     pub(crate) fn carry_on(&mut self, last: &Arms) {
         self.choreography = last.choreography.clone();
         for motion in self.sides.iter_mut().map(|s| &mut s.motion).chain(&mut self.bare) {
             if let Some(was) = last.sides.iter().map(|s| &s.motion).chain(&last.bare).find(|m| m.outward == motion.outward) {
-                *motion = Motion { angles: motion.angles, reached: motion.reached, ..was.clone() };
+                *motion = Motion { angles: motion.angles, reached: motion.reached, last: None, unposed: true, support_velocity: None, ..was.clone() };
             }
         }
     }
@@ -682,7 +692,7 @@ impl Arms {
 
     /// Where `layer`'s arm hung from when it last stepped (`RigSoftBodyMotion.Shoulder`).
     pub(crate) fn shoulder(&self, layer: usize) -> Option<[f64; 2]> {
-        self.sides.iter().find(|s| s.layer == layer)?.motion.last
+        self.sides.iter().find(|s| s.layer == layer)?.motion.shoulder
     }
 
     /// Each arm's layer, its drawn point nearest the shoulder and its shoulder as drawn.

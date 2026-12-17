@@ -5,13 +5,14 @@ use super::Stage;
 
 impl Stage {
     /// Takes from `last`, the stage of the package this one replaces, what the TypeScript stage keeps across a swap:
-    /// what its body, face and stage hold themselves (her torso's turn, her arms' pendulums and their choreography, her
-    /// head's volume, her head ball's coming in, her breath's weight, her chest's spring, her jaw, her brows' show
-    /// through her hair, her irises' rebound). What it measures anew with the package starts at rest: her posture's
-    /// rise and pitch, her hair, her pieces' and earrings' swing, her sleeves' volumes, her closed eyes' pick, her
-    /// mouths' handoff, her gesture arms.
+    /// what its body, face and stage hold themselves (her torso's turn, her posture's rise and pitch, her arms'
+    /// pendulums and their choreography, her head's volume, her head ball's coming in, her breath's weight, her chest's
+    /// spring, her jaw, her brows' show through her hair, her irises' rebound), at her size and from where her
+    /// shoulders, chest and chin are. What it measures anew with the package starts at rest: her hair, her pieces' and
+    /// earrings' swing, her sleeves' volumes, her closed eyes' pick, her mouths' handoff, her gesture arms.
     pub(crate) fn carry_on(&mut self, last: &Stage) {
         self.torso = last.torso.clone();
+        self.posture = last.posture.clone();
         // The TypeScript body's one set of pendulums and choreography, a bust's arms or a standing figure's alike.
         let was = last.arms.as_ref().or(last.body.as_ref().map(|body| body.arms()));
         let arms = match (&mut self.arms, &mut self.body) {

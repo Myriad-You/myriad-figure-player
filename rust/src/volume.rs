@@ -81,6 +81,8 @@ pub(crate) struct Jelly {
     velocity: [f64; 2],
     acceleration: [f64; 2],
     samples: u8,
+    /// The next step finds the anchor of a package just taken, on bones not yet posed (`unposed`).
+    unposed: bool,
 }
 
 impl Jelly {
@@ -96,19 +98,21 @@ impl Jelly {
             return;
         }
         let mut a = [0.0; 2];
-        let v = [(anchor[0] - self.last[0]) / dt, (anchor[1] - self.last[1]) / dt];
-        if self.samples >= 2 {
-            let blend = 1.0 - (-std::f64::consts::TAU * 8.0 * dt).exp();
-            for ((a, v), u) in self.acceleration.iter_mut().zip(v).zip(self.velocity) {
-                *a += (((v - u) / dt).clamp(-30000.0, 30000.0) - *a) * blend;
+        if !std::mem::take(&mut self.unposed) {
+            let v = [(anchor[0] - self.last[0]) / dt, (anchor[1] - self.last[1]) / dt];
+            if self.samples >= 2 {
+                let blend = 1.0 - (-std::f64::consts::TAU * 8.0 * dt).exp();
+                for ((a, v), u) in self.acceleration.iter_mut().zip(v).zip(self.velocity) {
+                    *a += (((v - u) / dt).clamp(-30000.0, 30000.0) - *a) * blend;
+                }
+                a = self.acceleration;
             }
-            a = self.acceleration;
+            if self.samples >= 1 {
+                self.velocity = v;
+            }
+            self.samples = (self.samples + 1).min(2);
+            self.last = anchor;
         }
-        if self.samples >= 1 {
-            self.velocity = v;
-        }
-        self.samples = (self.samples + 1).min(2);
-        self.last = anchor;
         let [ax, ay] = axis;
         let drive_along = -tuning.gain * (a[0] * ax + a[1] * ay);
         let drive_across = -tuning.gain * (-a[0] * ay + a[1] * ax);
@@ -168,10 +172,25 @@ impl Volumes {
     }
 
     /// Takes her head's volume as it was moving from `last`, on the package this one replaces (the TypeScript body's one
-    /// `headJelly`); each sleeve's starts at rest, as its are made anew.
+    /// `headJelly`), giving by the same share of her head's length, but not where her chin was nor how that moved, which
+    /// says nothing of how hers moves now, nor where the first step finds hers, a standing figure's hips tilting with her
+    /// lean only as that step ends (`changeElement`); each sleeve's starts at rest, as its are made anew.
     pub(crate) fn carry_on(&mut self, last: &Volumes) {
-        if let (Some((_, jelly)), Some((_, was))) = (&mut self.head, &last.head) {
-            *jelly = was.clone();
+        if let (Some((element, jelly)), Some((before, was))) = (&mut self.head, &last.head) {
+            let scale = element.length / before.length;
+            // A length she has none of, or none to speak of, is nothing to go by: at rest, as made.
+            if scale.is_finite() && scale > 0.0 {
+                *jelly = Jelly {
+                    along: was.along * scale,
+                    across: was.across * scale,
+                    along_velocity: was.along_velocity * scale,
+                    across_velocity: was.across_velocity * scale,
+                    stretch: was.stretch,
+                    sway: was.sway,
+                    unposed: true,
+                    ..Jelly::default()
+                };
+            }
         }
     }
 

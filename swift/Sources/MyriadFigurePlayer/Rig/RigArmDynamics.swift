@@ -43,19 +43,30 @@ public struct RigArmPendulum: Codable, Sendable {
     public enum Side: Int, Codable, Sendable { case left = 1, right = -1 }
     public private(set) var angle = 0.0
     private var state = 0.0, velocity = 0.0, initialized = false, lastX = 0.0, lastY = 0.0, supportVelocityX = 0.0, supportVelocityY = 0.0, hasSupportVelocity = false
+    /// Whether `lastX`/`lastY` is where this shoulder was: not before its first step, nor at the first two after a swap.
+    /// (Optional, as `unposed` is, for an arm saved before either: its shoulder starts over.)
+    private var hasSupport: Bool?
+    /// The next step finds the shoulder of a package just taken, on bones not yet posed.
+    private var unposed: Bool?
     private let outward: Side, maximum: Double
     public init(outward: Side) throws { self.outward = outward; maximum = try RigArmDynamics.maximumRadians() }
+    /// Another package's shoulder from here on (`changeSupport`): where the last one was says nothing of how this one
+    /// moves, so neither it nor its speed is kept. The arm goes on swinging as it was. Nor does where the next step finds
+    /// it say anything: a standing figure's hips tilt with her lean only as that step ends (`RigStanding`).
+    public mutating func changeSupport() { forget(nil); unposed = true }
     @discardableResult public mutating func step(_ input: RigArmDynamics.Input, support: RigArmDynamics.Support?, elapsed: Double) -> Double {
         let roll = RigArmDynamics.finite(input.bodyRoll)
         let target = Double(outward.rawValue) * RigArmDynamics.finite(input.open) * RigArmDynamics.openRadians - RigArmDynamics.finite(input.sway) * RigArmDynamics.swayRadians - (input.hang ?? RigArmDynamics.hang) * roll
         let dt = elapsed.isFinite ? max(0,elapsed) : 0
+        let unposed = self.unposed == true
+        self.unposed = nil
         if !initialized || !input.dynamic { initialized = true; velocity = 0; state = target; forget(support); return output(target: target,slack: input.slack) }
         var ax = 0.0, ay = 0.0
-        if let support, dt > 0, support.x.isFinite, support.y.isFinite {
+        if hasSupport == true, let support, dt > 0, support.x.isFinite, support.y.isFinite {
             let vx = (support.x - lastX) / dt, vy = (support.y - lastY) / dt
             if hasSupportVelocity { ax = min(20000,max(-20000,(vx - supportVelocityX) / dt)); ay = min(20000,max(-20000,(vy - supportVelocityY) / dt)) }
             lastX = support.x; lastY = support.y; supportVelocityX = vx; supportVelocityY = vy; hasSupportVelocity = true
-        } else { forget(support) }
+        } else { forget(unposed ? nil : support) }
         let omega = 2 * Double.pi * (input.hz ?? RigArmDynamics.pendulumHz) * (1 + Double(outward.rawValue) * 0.04)
         let reach = support.flatMap { $0.reach > 0 ? $0.reach : nil } ?? .infinity, world = state + roll
         let inertia = (input.inertiaGain ?? RigArmDynamics.inertiaGain) * (ax * cos(world) + ay * sin(world)) / reach
@@ -72,7 +83,8 @@ public struct RigArmPendulum: Codable, Sendable {
     }
     private mutating func forget(_ support: RigArmDynamics.Support?) {
         hasSupportVelocity = false; supportVelocityX = 0; supportVelocityY = 0
-        if let support, support.x.isFinite, support.y.isFinite { lastX = support.x; lastY = support.y }
+        hasSupport = support.map { $0.x.isFinite && $0.y.isFinite } ?? false
+        if let support, hasSupport == true { lastX = support.x; lastY = support.y }
     }
 }
 /// Softer than the arm; gravity pulls the sleeve toward vertical while it trails a swing.

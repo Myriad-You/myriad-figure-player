@@ -359,6 +359,27 @@ export function topwearMotionAtChest(
   return target
 }
 
+/**
+ * Another package's chest from here on, its face `scale` times as large, whose target would have been `targetX/Y` at the
+ * last step: the spring lags as it did and moves on as it was, its px this package's. Left where the last package had
+ * it, the spring would take one target's jump to the other for her moving.
+ */
+export function carryChestSpring(state: ChestSpringState, scale: number, targetX: number, targetY: number): void {
+  if (!state.initialized) return
+  if (![scale, targetX, targetY].every(Number.isFinite) || scale <= 0) {
+    Object.assign(state, createChestSpringState())
+    return
+  }
+  state.offsetX *= scale
+  state.offsetY *= scale
+  state.x = targetX + state.offsetX
+  state.y = targetY + state.offsetY
+  state.vx *= scale
+  state.vy *= scale
+  state.previousTargetX = targetX
+  state.previousTargetY = targetY
+}
+
 export function stepChestSpring(
   state: ChestSpringState,
   targetX: number,

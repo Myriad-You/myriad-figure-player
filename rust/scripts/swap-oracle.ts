@@ -23,6 +23,13 @@
 //
 //   SWAP_ORACLE_FROM=bare pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-from-bare.json
 //   SWAP_ORACLE_FROM=standing pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-from-standing.json
+//
+// `smaller` and `larger`, the first package is the same figure drawn 0.4 or 2.5 times as large (`SIZES`), its shoulder,
+// chest and chin elsewhere, its chest seen otherwise (`SEEN`): her sleeve, a brow (her head) and her top (her chest) are reported,
+// and both packages are written out in full (`packages`):
+//
+//   SWAP_ORACLE_FROM=smaller pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-from-smaller.json
+//   SWAP_ORACLE_FROM=larger pnpm exec tsx rust/scripts/swap-oracle.ts > rust/fixtures/swap-oracle-from-larger.json
 
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -64,6 +71,20 @@ const MOVES: Array<[string, number, number, number]> = [
   ['bodyLift', 1.4, 1.8, 0.5],
   ['bodyPitch', 1.5, 1.9, 0.4],
 ]
+/** How large the first package is drawn, of the next. */
+const SIZES: Record<string, number> = { smaller: 0.4, larger: 2.5 }
+/** How each package's chest was seen, when they are drawn at different sizes: enough of it to move with her body. */
+const SEEN = { first: { source: 'ai-vision', visibleScale: 0.65 }, next: { source: 'ai-vision', visibleScale: 0.8, supportScale: 0.3 } }
+/** What of a package is in its canvas's pixels, and where the same names are not. */
+const PIXELS = new Set(['width', 'height', 'x', 'y', 'w', 'h', 'x0', 'y0', 'x1', 'y1', 'cx', 'cy', 'icx', 'icy', 'closeY', 'neckTop', 'neckBottom', 'faceScale', 'centerX', 'centerY', 'radiusX', 'radiusY', 'radiusZ', 'leftCornerY', 'rightCornerY', 'startY', 'endY'])
+const SHARES = new Set(['atlas', 'hairlinePin', 'points'])
+/** A package drawn `by` times as large. */
+function sized<T>(value: T, by: number): T {
+  if (Array.isArray(value)) return value.map(item => sized(item, by)) as T
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+    [key, SHARES.has(key) ? item : PIXELS.has(key) && typeof item === 'number' ? Math.round(item * by * 1e6) / 1e6 : sized(item, by)])) as T
+}
 const REST: Record<string, number> = { lidL: 1, lidR: 1 }
 
 /** A lattice over her head whose corners are pulled apart (`back` of `KEYED`'s `plus`; `minus` the other way). */
@@ -102,10 +123,11 @@ function driverAt(t: number): Record<string, number | boolean> {
 
 async function main(): Promise<void> {
   const dir = new URL('../../src/fixtures/test-figure/', import.meta.url)
-  const first = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8')).anime25dPlayback
+  let first = JSON.parse(readFileSync(new URL('manifest.json', dir), 'utf8')).anime25dPlayback
   const standing = process.env.SWAP_ORACLE_STANDING !== undefined
   const before = process.env.SWAP_ORACLE_FROM
-  if (before !== undefined && before !== 'bare' && before !== 'standing') throw new Error(`SWAP_ORACLE_FROM is bare or standing, not ${before}`)
+  const size = before === undefined ? undefined : SIZES[before]
+  if (before !== undefined && before !== 'bare' && before !== 'standing' && !size) throw new Error(`SWAP_ORACLE_FROM is bare, standing, smaller or larger, not ${before}`)
   if (standing) first.anchors.groundY = first.pixelCanvas.height
   const { from, ...sleeve } = SLEEVE
   first.layers.push({ ...first.layers.find((layer: { name: string }) => layer.name === from), ...sleeve, z: first.layers.length })
@@ -116,7 +138,12 @@ async function main(): Promise<void> {
   next.layers.push({ ...next.layers.find((layer: { name: string }) => layer.name === picture), ...added, z: next.layers.length })
   if (before === 'bare') first.layers.pop()
   if (before === 'standing') first.anchors.groundY = first.pixelCanvas.height
-  const lone = before ? [SLEEVE.name] : undefined
+  if (size) {
+    Object.assign(next.chestProfile, SEEN.next)
+    Object.assign(first.chestProfile, SEEN.first)
+    first = sized(first, size)
+  }
+  const lone = size ? [SLEEVE.name, 'eyebrow-L', 'topwear'] : before ? [SLEEVE.name] : undefined
   const atlas = readFileSync(new URL('atlas.png', dir))
   const script = (await build({ entryPoints: [new URL('swap-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'SwapOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
@@ -141,10 +168,10 @@ async function main(): Promise<void> {
     const request = JSON.stringify({ first, next, swapAt: SWAP_AT, frames, sampled, dts, switches, spinner, lone })
     const { samples, stickers, brows } = await page.evaluate(`SwapOracle.run(${request})`) as { samples: unknown[]; stickers: unknown[]; brows: unknown[] }
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/swap-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure given the layer `sleeve` (a copy of its layer `from` as given)' + (standing ? ', standing on `groundY`' : '') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set, its driving asking for the thinking sticker as `spinner` has it each frame, its package replaced before frame `swapAt` by the same figure given `neckDepth`, `turnKeyforms` and the layer `added`, each frame ticked by its `dts`; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them, and each frame\'s sticker as drawn (`stickers`, null while none) and how far her brows show through her hair (`brows`, her first eyebrow layer\'s `overHair`).' + (before ? ' The first package alone is as `first` has it (no sleeve, or standing on its `groundY`), and only the layers `lone` are reported.' : ''),
+      about: 'rust/scripts/swap-oracle.ts: the TypeScript player (FigurePlayer) on src/fixtures/test-figure given the layer `sleeve` (a copy of its layer `from` as given)' + (standing ? ', standing on `groundY`' : '') + ', asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set, its driving asking for the thinking sticker as `spinner` has it each frame, its package replaced before frame `swapAt` by the same figure given `neckDepth`, `turnKeyforms` and the layer `added`, each frame ticked by its `dts`; at each sampled frame every layer\'s opacity and its vertices where the GPU puts them, and each frame\'s sticker as drawn (`stickers`, null while none) and how far her brows show through her hair (`brows`, her first eyebrow layer\'s `overHair`).' + (size ? ' The first package is drawn smaller or larger and both are as `packages` has them; only the layers `lone` are reported.' : before ? ' The first package alone is as `first` has it (no sleeve, or standing on its `groundY`), and only the layers `lone` are reported.' : ''),
       sleeve: SLEEVE,
       added: ADDED,
-      ...(before ? { lone, first: before === 'bare' ? { sleeve: false } : { groundY: first.anchors.groundY } } : {}),
+      ...(size ? { lone, packages: { first, next } } : before ? { lone, first: before === 'bare' ? { sleeve: false } : { groundY: first.anchors.groundY } } : {}),
       ...(standing ? { groundY: first.anchors.groundY } : {}),
       swapAt: SWAP_AT,
       neckDepth: NECK_DEPTH,

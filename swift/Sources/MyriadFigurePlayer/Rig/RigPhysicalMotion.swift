@@ -30,6 +30,9 @@ public struct RigPhysicalMotion: Sendable {
     public private(set) var configuration: Configuration
     public private(set) var jaw = RigJawMotion(), chest = RigChestPhysics.Spring(), softBody: RigSoftBodyMotion
     public private(set) var chestTarget = SIMD2<Double>.zero, chestSpringTarget = SIMD2<Double>.zero, chestParentTarget = SIMD2<Double>.zero
+    /// What moved the chest at its last step (`breath`, breathResidual), from which another package's targets follow.
+    private struct ChestDrive: Sendable { var head = RigChestPhysics.MotionDriver(angleX: 0,angleY: 0,angleZ: 0,body: 0), breath = 0.0 }
+    private var chestDrive = ChestDrive()
     public private(set) var dynamics: RigChestPhysics.Dynamics, field: RigChestPhysics.SpatialField, geometry: RigChestPhysics.MotionGeometry
     public private(set) var jawTravel: Double
     /// bodyFrames.ts `breathWeight`: how much of the breath comes through, 1 while `breathing` is on, easing to 0
@@ -44,13 +47,18 @@ public struct RigPhysicalMotion: Sendable {
         geometry = Self.geometry(configuration); jawTravel = RigJawMotion.travel(faceTop: configuration.face.y0,faceBottom: configuration.face.y1,profile: configuration.mouthProfile)
         bindFrame(&frame,layers: layers)
     }
-    /// Asset changes recompute geometry/tuning and sleeve bindings; jaw, chest, head and arm history survives.
+    /// Asset changes recompute geometry/tuning and sleeve bindings; jaw, chest, head and arms go on moving as they were, at
+    /// the new asset's size and from where its chest, chin and shoulders are.
     /// The caller supplies the newly bound primary frame and layer topology for the new asset.
     public mutating func bind(configuration: Configuration, frame: inout RigSecondaryDeformation.Frame, layers: [RigSoftBodyMotion.Layer]) throws {
         try Self.validate(configuration)
+        let chestScale = self.configuration.chestProfile.enabled && configuration.chestProfile.enabled
+            ? max(0.01,configuration.faceScale) / max(0.01,self.configuration.faceScale) : nil
         self.configuration = configuration; field = RigChestPhysics.spatialField(configuration.chestProfile)
         dynamics = RigChestPhysics.dynamics(configuration.chestProfile,field: field); geometry = Self.geometry(configuration)
         jawTravel = RigJawMotion.travel(faceTop: configuration.face.y0,faceBottom: configuration.face.y1,profile: configuration.mouthProfile)
+        writeChestTargets()
+        chest.carry(scale: chestScale,target: chestSpringTarget)
         bindFrame(&frame,layers: layers)
     }
     private mutating func bindFrame(_ frame: inout RigSecondaryDeformation.Frame, layers: [RigSoftBodyMotion.Layer]) {
@@ -65,6 +73,15 @@ public struct RigPhysicalMotion: Sendable {
         frame.chestStretch = nil
         softBody.bind(faceCenterX: c.face.cx,faceTop: c.face.y0,faceBottom: c.face.y1,layers: layers)
     }
+    /// Where `chestDrive` carries this package's chest and its top there, and where its spring goes with the body's push.
+    private mutating func writeChestTargets() {
+        let drive = chestDrive, scale = configuration.faceScale
+        chestTarget = RigChestPhysics.motionTarget(drive.head,faceScale: scale)
+        chestTarget.y += RigChestPhysics.breathTargetY(residual: drive.breath,faceScale: scale,motionScale: dynamics.breathMotionScale)
+        chestSpringTarget.x = chestTarget.x
+        chestSpringTarget.y = chestTarget.y + RigChestPhysics.bodyExcitationY(body: drive.head.body,faceScale: scale,scale: dynamics.bodyExcitationScale)
+        chestParentTarget = RigChestPhysics.topwearMotion(drive.head,geometry: geometry)
+    }
     public mutating func step(_ input: Input, elapsed: Double, frame: inout RigSecondaryDeformation.Frame,
                               hair: inout [RigHairMotion], layers: [RigSoftBodyMotion.Layer]) throws {
         let e = input.driver, c = configuration
@@ -72,11 +89,8 @@ public struct RigPhysicalMotion: Sendable {
         breathWeight = breath(after: e,elapsed: elapsed)
         jaw.step(target: RigJawMotion.target(e.jawMotionInput,emphasis: input.jawEmphasis),elapsed: elapsed)
         if c.chestProfile.enabled {
-            chestTarget = RigChestPhysics.motionTarget(e.chestMotionInput,faceScale: c.faceScale)
-            chestTarget.y += RigChestPhysics.breathTargetY(residual: RigChestPhysics.breathResidual(input.time) * breath(e),faceScale: c.faceScale,motionScale: dynamics.breathMotionScale)
-            chestSpringTarget.x = chestTarget.x
-            chestSpringTarget.y = chestTarget.y + RigChestPhysics.bodyExcitationY(body: e.body,faceScale: c.faceScale,scale: dynamics.bodyExcitationScale)
-            chestParentTarget = RigChestPhysics.topwearMotion(e.chestMotionInput,geometry: geometry)
+            chestDrive = .init(head: e.chestMotionInput,breath: RigChestPhysics.breathResidual(input.time) * breath(e))
+            writeChestTargets()
             try chest.step(targetX: chestSpringTarget.x,targetY: chestSpringTarget.y,deltaSeconds: elapsed,frequencyScale: dynamics.frequencyScale,dampingScale: dynamics.dampingScale)
         }
         // updateSprings prepares enabled physics; stepArms prepares the disabled path.

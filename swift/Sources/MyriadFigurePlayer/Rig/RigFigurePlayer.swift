@@ -31,12 +31,12 @@ public struct RigFigurePlayer<Driving: RigDriving> {
 
     /// Takes the package `bindings` (with its `outfit`) in place of hers (player.ts `replaceLivePackage`): how she is
     /// driven (her driving and its driver, her blinks, her clock, the thinking sticker), her head and body's weight,
-    /// her head's shell, her torso's turn and her answer to a raised arm go on as they were, and so does what her scene
-    /// keeps (`RigSceneMotion.bind`); the rest of her starts at rest on the next package, as the web's does. Made before
-    /// anything of hers is touched: if it throws, she is left as she was.
+    /// her head's shell, her torso's turn, her body's lift and pitch and her answer to a raised arm go on as they were
+    /// (`RigBodyPosture`, which holds nothing of a package), and so does what her scene keeps (`RigSceneMotion.bind`);
+    /// the rest of her starts at rest on the next package, as the web's does. Made before anything of hers is touched: if
+    /// it throws, she is left as she was.
     public mutating func replace(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
         try scene.bind(bindings, outfit: outfit)
-        posture.rebind()
         drawn = nil
         bindDriving()
     }
