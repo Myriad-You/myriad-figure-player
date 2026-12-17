@@ -8,11 +8,12 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 - **与 TS 版的差别**：
   - 换包（`FigurePlayer::swap`、`FigureCore::replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、躯干随点头和呼吸的抬落与俯仰、手臂摆动（按左右）、头部软体、头壳进场、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余（头发、件与耳饰的摆动、袖子软体、闭眼图的选择、嘴型交接、手势臂）在新包上从静止开始。手臂接着摆、头和胸部接着颤，但旧包的肩膀、下巴和胸部在哪里不带过来：从新包的位置重新量，头的伸缩按头长、胸部落后的量按脸的大小换算，所以换到位置、大小不同的包时不会被甩一下。新包的读取与制作（`Prepared::read`）由宿主做，可以放在别的线程，失败时她原样不动；网页版是边画旧包边分片制作。手臂在半身与站姿之间同样承接。胸部弹簧只在相邻两个包的胸部都开着时承接，头部软体只在两个包都有时承接，否则从静止开始。
   - 驱动值存成 f32（TS 是 f64），对照门槛见 `src/tests_driving.rs`。
+  - 图层的 `role`、`fade`、`side`、`group` 乱搭时（比如闭眼图标成 `mouthOpen`）和 TS 版画得不一样，不修：导入写不出这样的包。随手搭的 60 个包里有 5 个不同。
   - 不给每帧计时：`Driving::frame` 只在掉帧（一帧超过 50 ms）时调用，`cpu_ms` 为空。基础驱动两者都不读。
   - 多出几样宿主用的：`set_blink`（宿主自己播的眨眼叠在她的眼皮上）、`answer_modelled_arms`（身体回不回应三维手臂举起的手：默认回应，和 TS 一样，不画三维手臂的宿主关掉；`FigureCore` 的帧里没有三维手臂，默认不回应）。
   - 能力表（`Driving::measure_capabilities`）拿到的是播放数据（`Playback`），TS 拿整份 manifest（`MeropeRigManifest`）。基础驱动两边都不读、恒为空，所以现有行为没有差别；宿主自己的驱动若要按 manifest 判断，自己读 manifest。
   - 制作工具只在 TS 版：编辑预览（`previewEdits`、`pickPackageLayer`、`canvasPointAtClient`、`clientPointOfCanvas`）、录序列帧（`recordFigureFrames`）、查看图层（`inspect`）、姿势修正的制作（`poseStage`、`previewPoseCorrections`）。`./workbench` 入口整个没有对应。
-  - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、工作台看的 `debugSnapshot`、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `RigError` 只有一句说明，姿势的版本不对由 `PoseError::Version` 说）。`isAnime25DPlayback` 没有对应：`Playback::read` 只保证能画，不等于包合法（它收下许多 TS 版拒收的包，比如骨骼、手臂模型、转头键或件的定义写坏了，读不成的那一项当作没有；反过来整份 manifest 不能超过 32 MiB，图层的坐标不能超过画布长边的 16 倍，TS 版分别是不限和一律 16384），要校验请用 TS 版。`contracts/figure_package_conformance.json` 里的用例收不收都和 TS 版一样。
+  - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、工作台看的 `debugSnapshot`、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `RigError` 只有一句说明，姿势的版本不对由 `PoseError::Version` 说）。`isAnime25DPlayback` 没有对应：`Playback::read` 只保证能画，不等于包合法（它收下许多 TS 版拒收的包，比如骨骼、手臂模型、身体的转身键 `bodyTurnKeyforms` 或件的定义写坏了，读不成的那一项当作没有；头的转头键 `turnKeyforms` 读不成时和 TS 版一样整包拒收，但它的框是平的、反的或 `multiply` 写坏了时照收。反过来整份 manifest 不能超过 32 MiB，图层、头发束和锚点（身体、脖子、脸、眼、嘴）的坐标不能超过画布长边的 16 倍，TS 版分别是不限和一律 16384），要校验请用 TS 版。`contracts/figure_package_conformance.json` 里的用例收不收都和 TS 版一样。
   - 闭眼两张图的交替和虹膜回弹由舞台自己走，自己写的驱动换不了（TS 的驱动可以自带 `Anime25DClosedEyePresentation`、`Anime25DIrisRebound`）。贴纸脸随头转的份额（TS 的 `stickerFaceHeadShare`）没有单独的一项，由驱动并进 `sticker_head_offset`。
   - 姿势的 JSON 有三种写法 TS 读得了、这里报 `PoseError::Unreadable`：大到存不下的数（`1e400`）、落单的代理字符（`"\ud800"`）、嵌套超过 127 层。第 1 版姿势的 `driver` 写成数组时 TS 按下标当作对象，这里原样留着。三端自己写出来的都没有这些。
   - 网页版管自己的画布：`resize`、按网址取图的 `loadAtlas` 和 `loadLightAtlas`、`dispose` 这里都没有，由宿主管。
@@ -33,7 +34,7 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 
 前两组的五个文件合起来用到 `docs/driver.json` 的每个数值。
 
-没有量过的：站姿包上的手势臂，设备像素比大于 1 时抬着的手势臂；驱动另给的贴纸脸动作和占比（`stickerFaceMotion`、`stickerFaceHeadShare`、`stickerMouthShare`）、指定动作的占比（`directedBodyWeight`）；下缘淡出在途中开关或跨过换包；先换到胸部关掉或没有脸高的包、再换回来；真的男性角色包（手上没有，下面表里的是把女性角色的包改成站点给男性的设置：胸部关掉、幅度为 0）。途中的变化只量了第 7 版的包，下面说的那个描线包也没有量。
+没有量过的：站姿包上的手势臂，设备像素比大于 1 时抬着的手势臂；驱动另给的贴纸脸动作和占比（`stickerFaceMotion`、`stickerFaceHeadShare`、`stickerMouthShare`）、指定动作的占比（`directedBodyWeight`）；下缘淡出在途中开关或跨过换包；先换到没有脸高的包、再换回来；真的男性角色包（手上没有，下面表里的是把女性角色的包改成站点给男性的设置：胸部关掉、幅度为 0）。途中的变化只量了第 7 版的包，下面说的那个描线包也没有量。
 
 下面表里都是第 7 版的包。第 9 版的件另用三个小包量了 21 帧：差了的像素 31，轮廓以内 0。
 
@@ -59,6 +60,8 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 | 换包前后抬着三维手势臂，14 帧 | 8105 | 1617 | |
 | 男性设置的包，半身 3 个、站姿 3 个，各 11 帧：静止、左右转头、抬头低头、呼吸、待机 | 7255 | 351 | |
 | 换包，女换男 3 对、男换女 2 对、男换男 1 对，共 222 帧 | 16242 | 971 | |
+| 女性角色包与改成男性设置的女性角色包，换过去又换回来，或换完 0–3 帧里再换一次，共 141 帧，其中 40 帧只在女性包之间（图宽 471、575） | 10594 | 167 | |
+| 改成男性设置的女性角色包，半身 2 个、站姿 2 个，打光、画出来的和三维的手势臂、大幅动作，共 52 帧（图宽 471、575） | 3304 | 564 | |
 | 设备像素比 1.5、2、3，36 帧 | 7099 | 262 | |
 
 原因：
