@@ -1202,7 +1202,8 @@ fn the_atlas_as_it_came_is_let_go_once_her_arms_are_bound() {
 }
 
 /// A host that draws her modelled arms (this crate's `Renderer`) has her body answer them, as the TypeScript player's
-/// does; a frame alone, which does not draw them, has it answer only her drawn ones (`gesture-arms`).
+/// does; a frame alone, which does not draw them, has it answer only her drawn ones (`gesture-arms`), on the next package
+/// too. (That `FigurePlayer` answers them at first is what tests_pose.rs's poses of her modelled arms were taken with.)
 #[test]
 fn a_host_drawing_her_modelled_arms_has_her_body_answer_them() {
     let (manifest, atlas) = bake_figure();
@@ -1218,6 +1219,9 @@ fn a_host_drawing_her_modelled_arms_has_her_body_answer_them() {
         a.positions[r.clone()].iter().zip(&b.positions[r.clone()]).map(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1])).fold(0.0f32, f32::max)
     };
     let (mut answered, mut unanswered) = (0.0f32, 0.0f32);
+    for core in [&mut answering, &mut framed, &mut still] {
+        core.replace(&manifest, &atlas).unwrap();
+    }
     for _ in 0..60 {
         let calm = still.step(1.0 / 60.0);
         answered = answered.max(apart(&answering.step(1.0 / 60.0), &calm));

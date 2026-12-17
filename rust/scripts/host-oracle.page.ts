@@ -10,8 +10,8 @@ import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
 import { FigurePlayer } from '../../src/player'
 import { text } from './pose-oracle.page'
 
-/** What is asked, then so many frames; `aims` by side, null to let an arm go. */
-export interface Stretch { driver: Partial<Record<keyof Anime25DDriver, number | boolean>>, aims?: Partial<Record<Anime25DArmSide, Anime25DArmAim | null>>, frames: number }
+/** What is asked, then so many frames; `aims` by side, null to let an arm go; `swap`: her package taken in place of itself first. */
+export interface Stretch { driver: Partial<Record<keyof Anime25DDriver, number | boolean>>, aims?: Partial<Record<Anime25DArmSide, Anime25DArmAim | null>>, swap?: boolean, frames: number }
 export interface Request { playback: Anime25DPlaybackDocument, atlas: string, stretches: Stretch[], /** Every so many pixels of the canvas, and of `near` (left, top, right, bottom, every), a pointer. */ every: number, near?: [number, number, number, number, number] }
 export interface Answer {
   gestures: Record<Anime25DArmSide, string[]>
@@ -36,10 +36,12 @@ export async function run({ playback, atlas, stretches, every, near }: Request):
   const aims = (side: Anime25DArmSide) => [...gestures[side], 'none'].map(gesture => stage.armGestureAim(side, gesture))
   const answer: Answer = { gestures, aims: { L: aims('L'), R: aims('R') }, after: [] }
   for (const stretch of stretches) {
+    if (stretch.swap) await player.replaceLivePackage(playback, undefined, atlas)
     player.set(stretch.driver as Partial<Anime25DDriver>)
     for (const side of ['L', 'R'] as const) {
       const aim = stretch.aims?.[side]
-      if (aim !== undefined) stage.aimArm(side, aim)
+      // (A number JSON cannot hold is written as a text.)
+      if (aim !== undefined) stage.aimArm(side, aim && { ...aim, ...(aim.swivel === undefined ? {} : { swivel: Number(aim.swivel) }) })
     }
     for (let i = 0; i < stretch.frames; i++) player.tick(1 / 60)
     const hits: Answer['after'][number]['hits'] = []

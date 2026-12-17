@@ -15,8 +15,8 @@ export interface Refusal { path: Array<string | number>, change: Change, fits: b
 export interface Request {
   playback: Anime25DPlaybackDocument
   atlas: string
-  /** Each stretch: asked for, for so many frames, the thinking sticker asked for so strongly; its pose taken at its end. */
-  stretches: Array<{ driver: Partial<Record<keyof Anime25DDriver, number | boolean>>, frames: number, spinner?: number }>
+  /** Each stretch: asked for, for so many frames of `delta` seconds (a sixtieth), the thinking sticker asked for so strongly; its pose taken at its end. */
+  stretches: Array<{ driver: Partial<Record<keyof Anime25DDriver, number | boolean>>, frames: number, delta?: number, spinner?: number }>
   /** Whether to say what becomes of the last pose changed at each place of it. */
   refusals: boolean
 }
@@ -45,7 +45,7 @@ export async function run({ playback, atlas, stretches, refusals }: Request): Pr
   for (const stretch of stretches) {
     player.set(stretch.driver as Partial<Anime25DDriver>)
     spinner = stretch.spinner ?? 0
-    for (let i = 0; i < stretch.frames; i++) player.tick(1 / 60)
+    for (let i = 0; i < stretch.frames; i++) player.tick(stretch.delta ?? 1 / 60)
     poses.push(player.getPose()!)
   }
   const last = poses.at(-1)!

@@ -94,14 +94,20 @@ public struct FigurePose: Sendable {
     /// What any of the players wrote (`json()`, `poseToJSON`, `to_json`), of this version or version 1, back as a pose
     /// (`poseFromJSON`); throws `FigurePoseError`. Whether it is of her, `RigFigurePlayer.poseFrame` says.
     public init(json: String) throws {
-        guard let raw = try? RigRawJSON.parse(Data(json.utf8)) else { throw FigurePoseError.unreadable }
+        // (Where each key of its `driver`, the last one said, first is in the text: `RigRawJSON` keeps no order.)
+        var order: [RigRawJSON.Key: Int] = [:], within = RigRawJSON.Key("")
+        let driver = RigRawJSON.Key("driver")
+        let raw = try? RigRawJSON.parse(Data(json.utf8)) { depth, key in
+            if depth == 0 { within = key; if key == driver { order = [:] } }
+            if depth == 1, within == driver, order[key] == nil { order[key] = order.count }
+        }
+        guard let raw else { throw FigurePoseError.unreadable }
         value = try Self.read(raw)
         switch value["version"] {
         case .number(2): break
         case .number(1):
             guard case .record(var fields) = value else { break }
-            let driver = RigRawJSON.Key("driver")
-            fields[driver] = fields[driver].map(Self.fromV1)
+            fields[driver] = fields[driver].map { Self.fromV1($0, order: order) }
             fields[RigRawJSON.Key("version")] = .number(Double(Self.version))
             value = .record(fields)
         case let other: throw FigurePoseError.version(other.map(Self.said) ?? "undefined")
@@ -133,12 +139,12 @@ public struct FigurePose: Sendable {
     static func driverName(_ key: String) -> String { driverV1Keys.first { $0.old == key }?.name ?? key }
 
     /// A driver of version 1 under the driver's own names, with what version 1 had no switch for: `hairWind` (its `idle`
-    /// switched the wind as well) and `breathing` (she always breathed) (`renameKeys`, `completeDriver`).
-    private static func fromV1(_ driver: PoseValue) -> PoseValue {
+    /// switched the wind as well) and `breathing` (she always breathed) (`renameKeys`, `completeDriver`). `order`: where
+    /// the text has each of its keys; of a field under both its names the later is kept.
+    private static func fromV1(_ driver: PoseValue, order: [RigRawJSON.Key: Int]) -> PoseValue {
         guard case .record(let fields) = driver else { return driver }
-        // (Two of one name, as no player writes: the later by their bytes; the TypeScript player keeps the later in the text.)
         var named = [RigRawJSON.Key: PoseValue]()
-        for key in fields.keys.sorted(by: { $0.bytes.lexicographicallyPrecedes($1.bytes) }) { named[RigRawJSON.Key(driverName(key.string))] = fields[key] }
+        for key in fields.keys.sorted(by: { order[$0, default: 0] < order[$1, default: 0] }) { named[RigRawJSON.Key(driverName(key.string))] = fields[key] }
         let wind = RigRawJSON.Key("hairWind"), breathing = RigRawJSON.Key("breathing")
         if named[wind] == nil, case .bool(let on) = named[RigRawJSON.Key("torsoBreath")] { named[wind] = .bool(on) }
         if named[breathing] == nil { named[breathing] = .bool(true) }

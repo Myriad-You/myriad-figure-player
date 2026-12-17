@@ -19,6 +19,10 @@ public indirect enum RigRawJSON: Sendable {
     public var isNull: Bool { if case .null = self { true } else { false } }
 
     public static func parse(_ data: Data, maximumDepth: Int = 127, check: () throws -> Void = {}) throws -> Self {
+        try parse(data, maximumDepth: maximumDepth, check: check) { _, _ in }
+    }
+    /// `parse`, told each key of an object as the text comes to it, and how many objects and lists that object is within.
+    static func parse(_ data: Data, maximumDepth: Int = 127, check: () throws -> Void = {}, key met: (Int, Key) -> Void) throws -> Self {
         try check()
         guard data.count <= RigManifestDocument.maximumBytes, String(data: data,encoding: .utf8) != nil else { throw RigSourcePackageCompiler.Failure.invalidPackage }
         return try data.withUnsafeBytes { buffer in
@@ -50,6 +54,7 @@ public indirect enum RigRawJSON: Sendable {
                     while true {
                         whitespace(); let key = Key(try quoted())
                         guard take(58) else { throw Failure.invalidJSON }
+                        met(depth, key)
                         fields[key] = try value(depth + 1)
                         if take(125) { return .object(fields) }
                         guard take(44) else { throw Failure.invalidJSON }

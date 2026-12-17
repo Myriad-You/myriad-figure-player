@@ -76,7 +76,8 @@ struct Thinking: RigDriving, Sendable {
     player.driving.basic.set(stretch["driver"].object)
     player.driving.level = stretch["spinner"].finiteNumber ?? 0
     var last: RigSceneMotion.Frame?
-    for _ in 0..<Int(try #require(stretch["frames"].finiteNumber)) { last = try player.tick(1.0 / 60); try seen(last!) }
+    let delta = stretch["delta"].finiteNumber ?? 1.0 / 60
+    for _ in 0..<Int(try #require(stretch["frames"].finiteNumber)) { last = try player.tick(delta); try seen(last!) }
     return try #require(last)
 }
 
@@ -94,6 +95,14 @@ struct Thinking: RigDriving, Sendable {
         let text = try #require(pose.string)
         #expect(try FigurePose(json: text).json() == text, "a pose of the TypeScript player's, written again")
     }
+}
+
+/// What the TypeScript player reads of JSON and this port says it cannot (swift/README.md): no player writes any of it.
+@Test func jsonThisPortDoesNotReadIsUnreadable() throws {
+    func nested(_ deep: Int) -> String { "{\"version\":2,\"a\":" + String(repeating: "[", count: deep - 1) + String(repeating: "]", count: deep - 1) + "}" }
+    for text in ["{\"version\":2,\"a\":\"\\ud800\"}", nested(128)] { #expect(throws: FigurePoseError.unreadable, "\(text)") { try FigurePose(json: text) } }
+    _ = try FigurePose(json: nested(127))
+    #expect(try FigurePose(json: "{\"version\":2,\"a\":1e400}").json() == "{\"a\":{\"number\":\"Infinity\"},\"version\":2}")
 }
 
 @Test func aPoseOfVersion1ReadsAsItIsNow() throws {

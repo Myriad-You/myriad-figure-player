@@ -6,9 +6,8 @@
 //! do. She is held still (not idle, not breathing at all; `PHYSICS=0` holds her soft parts too) and stepped at 60
 //! frames a second for `seconds` (`FigurePlayer::tick`), each frame drawn; the PNG, of the last one, is straight (not
 //! premultiplied) RGBA.
-//! Her body answers a hand she raises (`gestureCarry`), drawn or modelled, as the TypeScript player's does
-//! (`FigurePlayer::answer_modelled_arms`: her modelled arms are drawn here). A switch in the driver JSON
-//! (`true`/`false`) is set as one.
+//! Her body answers a hand she raises (`gestureCarry`), drawn or modelled, as the TypeScript player's does.
+//! A switch in the driver JSON (`true`/`false`) is set as one.
 //! A seventh argument lights her (a `FigureLight` as JSON, taken at once); an eighth, `atlas`, gives
 //! her the light atlas made from her package's atlas (`light::atlas_of`). With `LIGHT_OVER` naming a
 //! PNG another player drew (straight RGBA, `width` × `height`), only her light is drawn, over that frame.
@@ -172,8 +171,6 @@ fn main() {
         assert!(player.driving_mut().basic.set_switch(switch, false), "{switch}");
     }
     assert!(player.driving_mut().basic.set_switch("physics", std::env::var("PHYSICS").map_or(true, |v| v != "0")));
-    // Her modelled arms are drawn here (`Renderer`), and her body answers them.
-    player.answer_modelled_arms(true);
     let glints = std::env::var_os("GLINTS").is_some();
     if glints {
         for (layer, spots) in &player.rig().playback.glints {
