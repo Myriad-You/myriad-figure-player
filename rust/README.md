@@ -67,7 +67,8 @@ renderer.draw(&device, &queue, &view, size, &pose, player.positions());
 // 换包：先在旁边做好（可在别的线程，失败不影响她），再一步换上
 let next = Prepared::read(&next_manifest, &next_atlas)?;
 player.swap(next);
-// 渲染器由宿主按新包重建：灯光（set_light）和淡出（set_bust_fade）照旧设上，光照图集按新包重做（网页版同样）
+// 渲染器由宿主按新包重建：灯光用 next_renderer.take_light(&renderer) 接着旧的往下渐变（网页版同样），
+// 淡出（set_bust_fade）照旧设上，光照图集按新包重做（网页版同样）
 ```
 
 自己写驱动的宿主实现 `Driving`，用 `FigurePlayer::with_driving(rig, driving)`；或者直接用 `Stage`，逐子步给出 `StageFrame`（`StageFrame::new(t, elapsed, &driver)` 只给驱动值时其余取中性值）。

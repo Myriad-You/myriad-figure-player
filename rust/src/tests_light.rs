@@ -341,3 +341,30 @@ fn the_atlas_is_read_as_the_typescript_player_reads_it_for_how_large_it_is_drawn
         assert_eq!(plan(nonsense).1, 0.0, "{nonsense}");
     }
 }
+
+#[test]
+fn her_light_goes_on_easing_on_the_renderer_made_for_the_next_package() {
+    let Some((_one, device, queue)) = crate::tests::gpu() else {
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    let files = ["manifest.json", "atlas.png"].map(|name| std::fs::read(format!("{}{name}", crate::tests_frame::TEST_FIGURE)).unwrap());
+    let rig = crate::Rig::read(&files[0], &files[1]).unwrap();
+    let mesh = crate::Mesh::build(&rig.playback).unwrap();
+    let made = || crate::Renderer::new(&device, &queue, crate::ATLAS_FORMAT, &rig, &mesh).unwrap();
+    let mut first = made();
+    first.set_light(&serde_json::json!({ "key": { "strength": 0.6 }, "rim": { "strength": 0.5 } }), true);
+    first.set_light(&serde_json::json!({ "angle": 60, "key": { "strength": 0.2 } }), false);
+    first.advance_light(0.05);
+    let mut next = made();
+    next.take_light(&first);
+    // Midway between the two, not at either, then on toward what was asked of the first.
+    assert_eq!(next.light(), first.light());
+    assert!(next.light().key_strength < 0.6 && next.light().key_strength > 0.2, "{:?}", next.light());
+    for _ in 0..10 {
+        first.advance_light(0.05);
+        next.advance_light(0.05);
+    }
+    assert_eq!(next.light(), first.light());
+    assert!(next.light().key_strength < 0.5, "{:?}", next.light());
+}
