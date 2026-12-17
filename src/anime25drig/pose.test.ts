@@ -20,6 +20,7 @@ function poseOf(at: number, gesture = 'wave'): Anime25DPose {
     ],
     collar: null,
     mouth: { wide: at, round: 0, narrow: 0 },
+    browOverHair: 0.4 * at,
     sticker: at > 0.5 ? { time: at, amount: 1, x: 0, y: 0, size: 1 } : null,
     arms: [{
       side: 'L',
@@ -27,7 +28,7 @@ function poseOf(at: number, gesture = 'wave'): Anime25DPose {
         gesture, twist: at, cuff: 1, radius: [1, 2 + at], restEnd: 1, ink: null,
         joints: { s: [0, 0, 0], e: [1, at, 0], w: [2, 0, at], hand: [[at, 0, 0]] },
         presence: 1, handRest: 0, hanging: 0, restNear: 0, unlined: 0, foot: [[at, 0]], sides: [-Infinity, 5 + at],
-        held: null, rest: null, also: [{ gesture: 'wave', weight: at }, { gesture: 'point', weight: 0 }],
+        held: null, rest: null, also: [{ gesture: 'wave', weight: at }, { gesture: 'point', weight: 0 }], switching: 1 - at,
       },
       leaving: null,
       cloths: [{ nodes: Float32Array.of(at, 0), under: Uint16Array.of(0, 1, 2), front: Uint16Array.of() }, null],
@@ -92,6 +93,21 @@ test('between two poses, numbers are between and what cannot be is the nearer on
   const far = blendPoses(a, b, 0.75)
   assert.deepEqual(far.order, b.order)
   assert.deepEqual(far.sticker, b.sticker)
+})
+
+test('how far the brows show and how far an arm has to go are between, and the nearer one\'s where only one says', () => {
+  const [a, b] = [poseOf(0), poseOf(1)]
+  const said = (pose: Anime25DPose) => [pose.browOverHair, pose.arms[0]!.now!.switching]
+  assert.deepEqual(said(blendPoses(a, b, 0.25)), [0.1, 0.75])
+  // As a pose written before they were kept reads.
+  const { browOverHair: _, ...rest } = a
+  const { switching: __, ...now } = a.arms[0]!.now!
+  const old: Anime25DPose = { ...rest, arms: [{ ...a.arms[0]!, now }] }
+  assert.deepEqual(poseFromJSON(poseToJSON(old)), old)
+  const near = blendPoses(old, b, 0.25)
+  assert.ok(!('browOverHair' in near) && !('switching' in near.arms[0]!.now!))
+  assert.deepEqual(said(blendPoses(old, b, 0.75)), [0.4, 0])
+  assert.deepEqual(said(blendPoses(b, old, 0.25)), [0.4, 0])
 })
 
 test('an arm between two gestures is in one picture or the other, and never between figures', () => {

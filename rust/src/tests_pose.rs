@@ -217,7 +217,7 @@ fn a_pose_taken_of_her_is_the_typescript_players() {
             stretch(&mut player, &case["stretches"][k], |_, _| {});
             let (ours, theirs) = (player.get_pose().unwrap(), read(text(theirs)));
             let what = format!("{name} {k}");
-            for key in ["version", "figure", "time", "driver", "frame", "collar", "mouth", "sticker", "arms"] {
+            for key in ["version", "figure", "time", "driver", "frame", "collar", "mouth", "browOverHair", "sticker", "arms"] {
                 near(ours.0.get(key).unwrap(), theirs.0.get(key).unwrap(), SHARE, &format!("{what} {key}"));
             }
             assert_eq!(ours.0.get("order"), theirs.0.get("order"), "{what} order");
@@ -393,19 +393,16 @@ fn a_pose_drawn_again_is_the_frame_it_was_taken_of_and_leaves_her_as_she_was() {
                 draw(&pose, her.positions(), false);
                 last = Some((pose, her.positions().to_vec()));
             });
-            // (A pose does not say how far an arm is between two gestures, `switching`, nor does the TypeScript player's:
-            // it is drawn again as if there. Everything else of the frame is as it was.)
-            let (mut pose, positions) = last.unwrap();
-            pose.arms.iter_mut().for_each(|arm| arm.frame.switching = 0.0);
+            let (pose, positions) = last.unwrap();
             let picture = draw(&pose, &positions, true);
             kept.push((read(&her.get_pose().unwrap().to_json()), PoseFrame { pose, positions }, picture));
             stretch(&mut beside, each, |_, _| {});
         }
-        // (Her brows through her hair are hers now, not the pose's: she goes back to none.)
-        stretch(&mut her, &serde_json::json!({ "driver": { "headYaw": -0.7, "jaw": 0.9, "mouthRound": 0.0, "handPointR": 1.0 }, "frames": 5 }), |her, pose| {
+        // (Her brows come through her hair meanwhile, as the poses' do not.)
+        stretch(&mut her, &serde_json::json!({ "driver": { "headYaw": -0.7, "jaw": 0.9, "mouthRound": 0.0, "handPointR": 1.0, "browLift": -0.9 }, "frames": 5 }), |her, pose| {
             draw(&pose, her.positions(), false);
         });
-        stretch(&mut beside, &serde_json::json!({ "driver": { "headYaw": -0.7, "jaw": 0.9, "mouthRound": 0.0, "handPointR": 1.0 }, "frames": 5 }), |_, _| {});
+        stretch(&mut beside, &serde_json::json!({ "driver": { "headYaw": -0.7, "jaw": 0.9, "mouthRound": 0.0, "handPointR": 1.0, "browLift": -0.9 }, "frames": 5 }), |_, _| {});
         for (k, (pose, drawn, picture)) in kept.iter().enumerate() {
             let what = format!("{name} {k}");
             let shown = her.pose_frame(pose).expect(&what);
@@ -417,6 +414,36 @@ fn a_pose_drawn_again_is_the_frame_it_was_taken_of_and_leaves_her_as_she_was() {
             assert!(her.positions() == beside.positions() && a.layers == b.layers && a.mouth.map(|m| m.pixels) == b.mouth.map(|m| m.pixels), "{name}: she goes on");
         }
     }
+}
+
+/// A pose written before it said how her brows show through her hair and how far an arm has to go between two gestures
+/// is drawn with her brows as they show now, and an arm as one that is there.
+#[test]
+fn a_pose_written_before_it_said_so_is_drawn_as_it_was_then() {
+    let case = case("a gesture giving way to another on slow frames");
+    let (mut her, theirs) = (player(case), read(text(&case["poses"][1])));
+    stretch(&mut her, &serde_json::json!({ "driver": { "browLift": 0.9 }, "frames": 30 }), |_, _| {});
+    let mut old = theirs.clone();
+    let Data::Record(fields) = &mut old.0 else { panic!("a pose's fields") };
+    assert_eq!(fields.remove("browOverHair"), Some(Data::Number(0.0)));
+    let Some(Data::List(arms)) = fields.get_mut("arms") else { panic!("its arms") };
+    for arm in arms {
+        let Data::Record(arm) = arm else { panic!("an arm's fields") };
+        for key in ["now", "leaving"] {
+            if let Some(Data::Record(drawn)) = arm.get_mut(key) {
+                assert!(drawn.remove("switching").is_some());
+            }
+        }
+    }
+    let old = read(&old.to_json());
+    let said = |pose: &FigurePose| {
+        let frame = her.pose_frame(pose).expect("hers").pose;
+        (f64::from(frame.brows_over_hair), frame.arms.iter().map(|arm| arm.frame.switching).fold(0.0, f64::max))
+    };
+    assert_eq!(said(&theirs).0, 0.0);
+    assert!(said(&theirs).1 > 0.3, "on its way");
+    assert!(said(&old).0 > 0.2, "her brows as they show now");
+    assert_eq!(said(&old).1, 0.0);
 }
 
 /// With every frame drawn, her modelled arms' elbows turn as the TypeScript player's, and a pose says so.

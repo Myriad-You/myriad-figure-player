@@ -1072,6 +1072,8 @@ impl Body {
     ///
     /// Without her `physics` (the driver's) nothing of it gives: each part is where it is asked
     /// at once, her skirt on her hips, her knees as her weight sets them (`settle`).
+    ///
+    /// Which leg is over the other is not its to say: `pass_legs`, once a frame drawn.
     pub fn step(&mut self, body: f64, dt: f64, joint: impl Fn(usize, usize) -> Option<([f64; 2], [f64; 2])>, lift: impl Fn([f64; 2]) -> [f64; 2], lean: Lean, physics: bool) {
         let body_reach = body * self.reach;
         let pose = self.posed(body_reach);

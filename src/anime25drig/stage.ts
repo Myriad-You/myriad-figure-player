@@ -847,6 +847,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.vertexBuffer)
       const uploadStarted = work ? performance.now() : 0
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, layer.deformed)
+      if (layer.hangBend) (layer.uploaded ??= new Float32Array(layer.deformed.length)).set(layer.deformed)
       layer.geometryDirty = false
       if (work) {
         work.uploadedBytes += layer.deformed.byteLength

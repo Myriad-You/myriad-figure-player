@@ -63,6 +63,7 @@ extension RigSceneMotion {
             "layers": .list(own),
             "collar": .of(frame.collar) { .places($0.deformed) },
             "mouth": mouth,
+            "browOverHair": .number(layers.contains { $0.entry.source.role == "eyebrow" } ? brows.shown : 0),
             "sticker": sticker,
             "arms": modelled.taken(frame.arms),
         ]))
@@ -114,6 +115,8 @@ extension RigSceneMotion {
                   let shown = try? painted.shown(as: .init(wide: wide, round: round, narrow: narrow)) else { return nil }
             mouth = shown
         } else if of["mouth"]?.isNull != true { return nil }
+        // (Not said in a pose written before it was: as hers show now.)
+        guard let browsOverHair = of["browOverHair"].map(\.finite) ?? brows.shown else { return nil }
         var sticker: RigThinkingSticker.Sample?
         guard let thinking = of["sticker"] else { return nil }
         if !thinking.isNull {
@@ -129,9 +132,8 @@ extension RigSceneMotion {
                           bodyLift: lift, mouthTexture: mouth, thinkingSticker: sticker, bodyPivot: SIMD2(pivotX, pivotY), bodyBendHeight: bend, bodyRoll: atan2(sine, cosine))
         frame.posed = (time, cry)
         frame.order = sequence.map { layers[Int($0)].id }
-        // (A pose does not say how far her brows show through her hair: hers now, as the TypeScript player has it. A glint
-        // passes, and is no part of a pose.)
-        frame.browsOverHair = brows.shown
+        // (A glint passes, and is no part of a pose.)
+        frame.browsOverHair = browsOverHair
         frame.arms = arms.draws; frame.follows = modelled.follows(); frame.worn = arms.worn; frame.armPictures = modelled.pictures
         return frame
     }

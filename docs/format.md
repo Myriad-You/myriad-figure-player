@@ -1506,6 +1506,8 @@ The pose is a JSON object. Three kinds of value are encoded as an object with ex
   reference implementation runs on is little-endian, so readers must take the bytes as **little-endian** IEEE 754
   binary32 (`f32`) and little-endian unsigned 16-bit integers (`u16`).
 - Every other number is a plain JSON number.
+- The order of an object's fields says nothing: the Rust and Swift players write them sorted by name, the reference in the
+  order the pose holds them.
 - The −0 and non-finite encoding applies to every number anywhere in the pose, inside plain arrays too: a `number[]`
   is a JSON array whose elements are plain numbers or `{"number": …}` objects (an arm's `sides` is often
   `[{"number": "-Infinity"}, 5.25]`). Typed arrays carry their own bits and need no such encoding.
@@ -1561,6 +1563,7 @@ versions.
 | `layers` | array | One per drawn layer (below) |
 | `collar` | f32 or `null` | The collar clip's vertices, when the figure has one |
 | `mouth` | record or `null` | The live mouth's shape: `wide`, `round`, `narrow` (the rest of the weight is the plain open mouth) |
+| `browOverHair` | number, optional | How much of the brows is drawn again over the front hair, 0 to 0.45 |
 | `sticker` | record or `null` | `time`, `amount`, `x`, `y`, `size` |
 | `arms` | array | One per modelled arm side (below) |
 
@@ -1574,7 +1577,14 @@ versions.
 (number), `ink` (number or `null`), `joints` (`{s, e, w: number[3], hand: number[3][]}`), `presence`, `handRest`,
 `hanging`, `restNear`, `unlined` (numbers), `foot` (at most 16 [x, y] pairs), `sides` (2 numbers), `held`
 (`{pos: f32, near, exact: number, toDrawn: number[6] or null}` or `null`), `rest` (`{corners: number[8], alpha}` or
-`null`), `also` (`null` or exactly 2 `{gesture, weight}`).
+`null`), `also` (`null` or exactly 2 `{gesture, weight}`), and optionally `switching` (number: how far the arm still has
+to go from one gesture to the next, or on from an aim let go, 1 to 0; otherwise 0, also while it is raised from hanging
+or let down from a gesture it had come to, and while `aimArm` holds it).
+
+**Optional fields.** `browOverHair` and `switching` are in every pose written since 0.5.0 and in none before it; both
+are version 2. Without `browOverHair` a pose is drawn with the brows showing as the live figure's do at that moment;
+without `switching` an arm is drawn as one that is there. When present each must be a finite number, or the pose is
+refused. A reader from before 0.5.0 ignores both.
 
 The layers, `order`, collar and arms are those of the player's prepared figure. That is not the package's `layers`
 array one for one, because the player may split, drop or cut out layers. Their counts and lengths must match the
@@ -1622,6 +1632,22 @@ counts and lengths all fit the pose. Otherwise it is refused: `renderPose` retur
 The prepared layers depend on steps that read the atlas's pixels, such as splitting a paired ornament. A third party
 therefore cannot always compute the key without the reference player. It should treat `figure` as an opaque string,
 compare it for equality, and keep it unchanged.
+
+### 9.6 Between two poses
+
+`blendPoses(a, b, share)` gives a pose `share` of the way from `a` to `b`, for a frame between two neighbouring ones.
+Below, "the nearer" is `a` while `share` < 0.5, else `b`.
+
+- At `share` ≤ 0 it is `a`, at `share` ≥ 1 it is `b`; for poses of two figures it is the nearer,
+  whole.
+- Two finite numbers, also inside an f32 or an array of the same length, are `x + (y − x) · share`. Where either is not
+  finite, and for any two values of unlike kind or length, texts, booleans, `null` and u16, it is the nearer's.
+- A record has the nearer's fields. One both have is blended; one only the nearer has is as it is there; one only the
+  other has is left out. So if only one of the two has `browOverHair` or `switching`, the result has it just when that
+  one is the nearer.
+- A layer hidden (`opacity` < 0.004) in one of the two and not in the other is the nearer's, whole.
+- A drawn arm whose `gesture` differs between the two is the nearer's, whole, its `switching` with it: it is in one
+  picture or the other; so is each of its `also`. In the same gesture, `switching` is blended as any number is.
 
 ---
 

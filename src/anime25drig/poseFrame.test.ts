@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { IDENTITY_DRIVER } from './driver'
 import { POSE_VERSION } from './pose'
-import { poseFits, poseFrame } from './poseFrame'
+import { capturePose, onGpu, poseFits, poseFrame } from './poseFrame'
 
 /** A figure with nothing to draw but its frame, and a pose of it. */
 const figure = { layers: [], collarClip: null, mouth: null, armVariants: { modelledArms: () => [] } } as unknown as PoseFigure
@@ -44,4 +44,52 @@ test('a pose drawn while a glint shows on a piece is drawn without it, and its o
   assert.equal(followers.length, 1)
   assert.equal(followers[0]!.source.name, 'earwear-lining')
   assert.notEqual(followers[0], lining)
+})
+
+test('the brows show as the pose says, and as the figure\'s own do for a pose that does not', () => {
+  const layer = (role: string) => ({ source: { name: role, role }, layerTransform: new Float32Array(9), frameOpacity: 1, ...(role === 'eyebrow' ? { overHair: 0.3 } : {}) })
+  const withBrows = { ...figure, layers: [layer('eyebrow'), layer('front-hair')] } as unknown as PoseFigure
+  const own = { transform: new Float32Array(9), opacity: 1, multiply: null, behindFace: 0, vertices: null }
+  const shown = (browOverHair?: number) => {
+    const asked = { ...pose(POSE_VERSION), order: Uint16Array.of(0, 1), layers: [own, own], ...(browOverHair === undefined ? {} : { browOverHair }) }
+    return poseFrame(withBrows, asked).layers.map(it => it.overHair)
+  }
+  assert.deepEqual(shown(0.1), [0.1, undefined])
+  assert.deepEqual(shown(0), [0, undefined])
+  assert.deepEqual(shown(), [0.3, undefined])
+  for (const said of [Number.NaN, null, 'x']) assert.equal(poseFits(figure, '0-key', { ...pose(POSE_VERSION), browOverHair: said } as unknown as Anime25DPose), false)
+  assert.equal(poseFits(figure, '0-key', { ...pose(POSE_VERSION), browOverHair: 0.1 }), true)
+})
+
+test('a hanging piece is taken as it was last uploaded, not as a move too small to upload left it', () => {
+  const layer = (over: object) => ({ source: { name: 'x', role: 'neckwear' }, vertexBuffer: {}, layerTransform: new Float32Array(9), frameOpacity: 1, rest: Float32Array.of(0, 0), deformed: Float32Array.of(1, 1), ...over })
+  const layers = [layer({}), layer({ hangBend: Float32Array.of(1), uploaded: Float32Array.of(0.5, 0.5) }), layer({ hangBend: Float32Array.of(1) })]
+  const hanging = { ...figure, layers } as unknown as PoseFigure
+  const taken = capturePose(hanging, { layers, arms: [], renderFrame: {}, sticker: null } as never, { key: '3-key', time: 0, driver: IDENTITY_DRIVER, mouth: null })
+  assert.deepEqual(taken.layers.map(it => it.vertices![0]), [1, 0.5, 0])
+  taken.layers[1]!.vertices![0] = 9
+  assert.equal(onGpu(hanging.layers[1]!)[0], 0.5)
+  assert.equal(taken.browOverHair, 0)
+})
+
+test('how the brows show and how far an arm has to go are taken as they are drawn, and an arm drawn as it says', () => {
+  const brow = { source: { name: 'brow', role: 'eyebrow' }, vertexBuffer: null, layerTransform: new Float32Array(9), frameOpacity: 1, overHair: 0.25 }
+  const wave = { gesture: 'wave', layer: {}, own: { radius: [1] }, bound: { shape: { cuff: 1, radius: [1], restEnd: 1, hand: [] } } }
+  const arm = { gestures: [wave], cloths: [], front: [] }
+  const canvas = { width: 10, height: 10 }
+  const raised = { ...figure, layers: [brow], armVariants: { modelledArms: () => [{ side: 'L', arm, canvas }] } } as unknown as PoseFigure
+  const frame = { pose: { s: [0, 0, 0], e: [0, 0, 0], w: [0, 0, 0], hand: [] }, presence: 1, handRest: 0, hanging: 0, restNear: 0, unlined: 0, foot: [], sides: [0, 0] }
+  const taken = (over: object) => capturePose(raised, {
+    layers: [brow], renderFrame: pose(POSE_VERSION).frame, sticker: null, arms: [{ side: 'L', now: { bound: wave.bound, frame: { ...frame, ...over } }, leaving: null, cloths: [] }],
+  } as never, { key: '1-key', time: 0, driver: IDENTITY_DRIVER, mouth: null })
+  const [going, there] = [taken({ switching: 0.6 }), taken({})]
+  assert.equal(going.browOverHair, 0.25)
+  assert.deepEqual([going, there].map(it => it.arms[0]!.now!.switching), [0.6, 0])
+  const drawn = (it: Anime25DPose) => poseFrame(raised, it).arms[0]!.now!.frame.switching
+  assert.deepEqual([drawn(going), drawn(there)], [0.6, undefined])
+  assert.equal(poseFits(raised, '1-key', going), true)
+  const said = (switching: unknown) => ({ ...going, arms: [{ ...going.arms[0]!, now: { ...going.arms[0]!.now!, switching } }] }) as unknown as Anime25DPose
+  // (Not said in a pose written before it was.)
+  assert.deepEqual([poseFits(raised, '1-key', said(undefined)), drawn(said(undefined))], [true, undefined])
+  for (const other of [Number.NaN, null, 'x']) assert.equal(poseFits(raised, '1-key', said(other)), false)
 })

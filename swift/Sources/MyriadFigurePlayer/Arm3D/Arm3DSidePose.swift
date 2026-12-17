@@ -45,6 +45,7 @@ extension Arm3D.Side {
             "held": held,
             "rest": rest,
             "also": also,
+            "switching": .number(frame.switching),
         ])
     }
 
@@ -83,11 +84,11 @@ extension Arm3D.Side {
         // (No side of the picture cuts her there: infinitely far.)
         guard under.count == foot.count, let sides = it["sides"]?.list, sides.count == 2, let left = sides[0].number, let right = sides[1].number, !left.isNaN, !right.isNaN,
               let presence = n("presence"), let handRest = n("handRest"), let hanging = n("hanging"), let restNear = n("restNear"), let unlined = n("unlined"),
-              let holding = it["held"], let laid = it["rest"], let others = it["also"] else { return nil }
+              let holding = it["held"], let laid = it["rest"], let others = it["also"],
+              // (Not said in a pose written before it was: there.)
+              let switching = it["switching"].map(\.finite) ?? 0 else { return nil }
         var frame = Arm3D.Frame(pose: Arm3D.Pose(s: s, e: e, w: w, hand: fingers), presence: presence, handRest: handRest, hanging: hanging, restNear: restNear, unlined: unlined,
-                                view: canvas, foot: under, sides: Arm3D.P2(left, right),
-                                // (A pose does not say: docs/format.md §9.)
-                                switching: 0)
+                                view: canvas, foot: under, sides: Arm3D.P2(left, right), switching: switching)
         if !holding.isNull {
             let mesh = rest[g.layer]
             guard let pos = holding["pos"]?.floats(mesh.count * 2), let near = holding["near"]?.finite, let exact = holding["exact"]?.finite, let to = holding["toDrawn"],
