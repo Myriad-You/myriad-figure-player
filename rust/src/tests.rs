@@ -667,10 +667,29 @@ fn her_chest_moves_after_her_head_and_her_top_rises_with_her_breath() {
     let flat = offset([193.5, 350.0], &torso, 0.3, 1.0, None, 1.0);
     let swollen = offset([193.5, 350.0], &torso, 0.3, 1.0, Some((&shape, 1.0, 1.0)), 1.0);
     assert!(swollen > flat, "{flat} {swollen}");
-    // A profile that does not read, or is off, leaves her chest still; her rig still reads.
+    // Off (a man's), hers neither moves nor swells however she is seen to have one, and her top breathes about its place.
     let mut off = profile.clone();
     off["enabled"] = json!(false);
-    assert!(chest(off).is_none());
+    let mut c = chest(off).unwrap();
+    for i in 0..30 {
+        d[Key::angleX] = if i % 10 < 5 { 1.0 } else { -1.0 };
+        let still = c.step(&d, i as f64 / 60.0, 1.0 / 60.0, 1.0, true);
+        assert!(still.offset == [0.0, 0.0] && still.stretch == 0.0 && still.volume == 1.0 && still.shape.is_none(), "{still:?}");
+        assert_eq!(still.region_y, 350.0);
+        assert!(still.breathe([150.0, 320.0], [150.0, 320.0], 150.0, 1.0, 1.0)[1] < 320.0);
+    }
+    // Nor does a chest on after hers take on how one before it moved: as if hers were the first.
+    let (mut moving, mut none, mut after, mut first) = (chest(profile.clone()).unwrap(), c.clone(), chest(profile.clone()).unwrap(), chest(profile.clone()).unwrap());
+    for i in 0..9 {
+        d[Key::angleX] = if i % 4 < 2 { 1.0 } else { -1.0 };
+        moving.step(&d, i as f64 / 60.0, 1.0 / 60.0, 1.0, true);
+    }
+    none.carry_on(&moving);
+    none.step(&d, 0.15, 1.0 / 60.0, 1.0, true);
+    after.carry_on(&none);
+    d[Key::angleX] = 0.5;
+    assert_eq!(after.step(&d, 0.2, 1.0 / 60.0, 1.0, true).offset, first.step(&d, 0.2, 1.0 / 60.0, 1.0, true).offset);
+    // A profile that does not read leaves her without one; her rig still reads.
     let mut wrong = profile;
     wrong["version"] = json!(3);
     assert!(chest(wrong).is_none());

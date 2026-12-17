@@ -175,6 +175,8 @@ mod tests_pose;
 #[cfg(test)]
 mod tests_swap;
 #[cfg(test)]
+mod tests_variants;
+#[cfg(test)]
 mod tests_piece;
 #[cfg(test)]
 mod tests_glint;

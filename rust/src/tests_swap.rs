@@ -1,7 +1,7 @@
 //! A package replaced live (`FigureCore::replace`, `FigurePlayer::swap`) held to the TypeScript player's
 //! `replaceLivePackage` (rust/fixtures/swap-oracle*.json, from rust/scripts/swap-oracle.ts: two busts, two standing
-//! figures, and a bust taken after one with no sleeve, one that stood, or one drawn smaller or larger), and the thinking
-//! sticker as it eases in and out across it.
+//! figures, and a bust taken after one with no sleeve, one that stood, or one drawn smaller or larger, and before or after
+//! one whose chest is off), and the thinking sticker as it eases in and out across it.
 
 use crate::driver::{Driver, Key};
 use crate::driving::{BasicDriving, BasicFigure, BoundBody, Driving, FrameSample, Switches};
@@ -31,6 +31,12 @@ fn arm_oracles() -> [serde_json::Value; 2] {
 /// head's pixels another size. Her sleeve, a brow and her top are in them.
 fn sized_oracles() -> [serde_json::Value; 2] {
     [include_str!("../fixtures/swap-oracle-from-smaller.json"), include_str!("../fixtures/swap-oracle-from-larger.json")].map(|text| serde_json::from_str(text).unwrap())
+}
+
+/// The same replaced by a woman from a man, whose chest is off, and by a man from a woman. Her sleeve, a brow and her top
+/// are in them.
+fn chest_off_oracles() -> [serde_json::Value; 2] {
+    [include_str!("../fixtures/swap-oracle-from-man.json"), include_str!("../fixtures/swap-oracle-to-man.json")].map(|text| serde_json::from_str(text).unwrap())
 }
 
 /// The two packages the oracle played, as manifests: as `packages` has them whole, or the test figure given its
@@ -102,6 +108,14 @@ fn a_sleeve_goes_on_from_a_package_that_had_none_or_stood_as_the_typescript_play
 #[test]
 fn a_package_after_one_drawn_smaller_or_larger_goes_on_as_the_typescript_player_goes_on() {
     for oracle in sized_oracles() {
+        replaced_mid_motion(&oracle);
+    }
+}
+
+/// A chest that did not move says nothing of how the next one moves, and one that is not to takes nothing on.
+#[test]
+fn a_package_whose_chest_is_off_takes_her_place_and_gives_it_up_as_the_typescript_player_has_it() {
+    for oracle in chest_off_oracles() {
         replaced_mid_motion(&oracle);
     }
 }

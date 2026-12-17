@@ -1,0 +1,66 @@
+import FigureJSONValue
+import Foundation
+import Testing
+@testable import MyriadFigurePlayer
+
+/// Packages that read otherwise than an import writes them (a chest turned off, as a man's is; a layer, a profile, a
+/// skeleton missing; scripts/variants.ts), as the TypeScript player draws them: rust/fixtures/variant-oracle.json, from
+/// rust/scripts/variant-oracle.ts; the Rust port holds itself to the same file.
+// On the main thread: binding a package takes more stack than a test task's thread has, in a debug build.
+@Test @MainActor func packagesNoImportWritesAreDrawnAsTheTypeScriptPlayerDrawsThem() throws {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
+    func read(_ path: String) throws -> [String: Any] {
+        try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: path))) as? [String: Any])
+    }
+    let oracle = try read("rust/fixtures/variant-oracle.json"), docs = try read("docs/driver.json")
+    let dt = oracleNumber(oracle["dt"]), every = try #require(oracle["every"] as? Int)
+    let frames = try #require(oracle["frames"] as? [[String: Any]]), atlas = try testFigureAtlas()
+    // Each frame the driver whole, as the oracle's page sets it: every number at rest but those the frame moves.
+    var rest: [String: JSONValue] = [:]
+    for field in try #require(docs["numbers"] as? [[String: Any]]) { rest[try #require(field["name"] as? String)] = .number(oracleNumber(field["rest"])) }
+    for (name, on) in try #require(oracle["switches"] as? [String: Bool]) { rest[name] = .bool(on) }
+    for variant in try #require(oracle["variants"] as? [[String: Any]]) {
+        let name = try #require(variant["name"] as? String), samples = try #require(variant["samples"] as? [[String: Any]])
+        var player: RigFigurePlayer<RigBasicDriving>
+        do {
+            player = try RigFigurePlayer(asset: RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: try #require(variant["playback"])), atlasData: atlas), random: { 0.5 })
+        } catch {
+            Issue.record(error, "\(name)")
+            continue
+        }
+        // How far anything is from where the TypeScript player has it, in what it may be.
+        var worst = (by: 0.0, at: ""), next = 0
+        func see(_ by: Double, _ at: @autoclosure () -> String) { if !(by <= worst.by) { worst = (by, at()) } }
+        for (index, numbers) in frames.enumerated() {
+            var patch = rest
+            for (number, value) in numbers { patch[number] = .number(oracleNumber(value)) }
+            player.driving.set(patch)
+            let frame = try player.tick(dt)
+            guard next < samples.count, samples[next]["frame"] as? Int == index else { continue }
+            let theirs = try #require(samples[next]["layers"] as? [[String: Any]])
+            next += 1
+            var ours = Dictionary(grouping: verticesDrawn(frame, scene: player.scene), by: { $0["name"] as! String })
+            for layer in theirs {
+                let named = try #require(layer["name"] as? String), opacity = oracleNumber(layer["opacity"])
+                // (Two layers may have one name: in their order.)
+                let drawn = ours[named]?.isEmpty == false ? ours[named]!.removeFirst() : nil
+                let shown = opacity >= 0.004 || (named.hasPrefix("eyewhite") && opacity > 0)
+                let here = drawn.map { oracleNumber($0["opacity"]) } ?? 0
+                guard shown else {
+                    if here >= 0.004, !named.hasPrefix("eyewhite") { see(.infinity, "frame \(index) \(named): shown at \(here), hidden there") }
+                    continue
+                }
+                guard let drawn else { see(.infinity, "frame \(index) \(named): not drawn"); continue }
+                see(abs(here - opacity) / 1e-3, "frame \(index) \(named): opacity \(here) for \(opacity)")
+                let at = try #require(drawn["drawn"] as? [Double]), to = try #require(layer["drawn"] as? [Any]).map(oracleNumber)
+                guard at.count / 2 == layer["vertices"] as? Int else { see(.infinity, "frame \(index) \(named): \(at.count / 2) vertices for \(layer["vertices"] ?? 0)"); continue }
+                for k in 0..<(to.count / 2) {
+                    let v = k * every
+                    see(max(abs(at[2 * v] - to[2 * k]), abs(at[2 * v + 1] - to[2 * k + 1])) / 1e-3, "frame \(index) \(named) vertex \(v): (\(at[2 * v]), \(at[2 * v + 1])) for (\(to[2 * k]), \(to[2 * k + 1]))")
+                }
+            }
+        }
+        #expect(next == samples.count, "\(name): every sample reached")
+        #expect(worst.by < 1, "\(name): \(worst.at)")
+    }
+}

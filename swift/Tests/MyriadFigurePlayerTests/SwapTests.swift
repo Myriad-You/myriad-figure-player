@@ -8,7 +8,8 @@ import Testing
 // hair, every layer as drawn at frames before the swap and after it, and the thinking sticker its driving asked for
 // across it, every frame. `-standing` has both packages standing; `-from-bare` and `-from-standing` have a bust taken
 // after one with no sleeve or one that stood, and only its sleeve; `-from-smaller` and `-from-larger` after one drawn
-// smaller or larger, and her sleeve, a brow and her top. The Rust port holds itself to the same files.
+// smaller or larger, and her sleeve, a brow and her top; `-from-man` and `-to-man` the same
+// where a chest is off, as a man's is, in the first or the next. The Rust port holds itself to the same files.
 
 private func swapOracle(_ name: String = "swap-oracle") throws -> [String: Any] {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../rust/fixtures/\(name).json").standardizedFileURL
@@ -101,6 +102,11 @@ private let placeTolerance = 2e-4
 
 /// From where her shoulders, chest and chin were on a package drawn smaller or larger, nothing of her is flung.
 @Test(arguments: ["swap-oracle-from-smaller", "swap-oracle-from-larger"]) @MainActor func aPackageAfterOneDrawnSmallerOrLargerGoesOnAsTheTypeScriptPlayerGoesOn(_ name: String) throws {
+    try replacedMidMotion(try swapOracle(name))
+}
+
+/// A chest that did not move says nothing of how the next one moves, and one that is not to takes nothing on.
+@Test(arguments: ["swap-oracle-from-man", "swap-oracle-to-man"]) @MainActor func aPackageWhoseChestIsOffTakesHerPlaceAndGivesItUpAsTheTypeScriptPlayerHasIt(_ name: String) throws {
     try replacedMidMotion(try swapOracle(name))
 }
 

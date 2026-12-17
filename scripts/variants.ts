@@ -1,0 +1,284 @@
+// Packages that read otherwise than an import writes them: the test figure (src/fixtures/test-figure/) dressed and stood
+// up (`dressed`), then changed one way at a time (`VARIANTS`): a chest turned off, as a man's is, a layer missing, a
+// profile off, a field left to its default, a field of another kind. The players were compared on imported packages
+// alone, which all have the same fields filled in, and each read what those leave out its own way.
+//
+//   pnpm variants write <out dir> [name …]
+//   pnpm variants run <out dir> [--slot <wrapper>] [--ports ts,rs,sw] [name …]
+//
+// `write` writes each as a package directory. `run` writes them, has scripts/parity.ts draw each in the three players
+// (`CASES`; build the Rust render first, as there), and lists every frame two of them draw differently: more than
+// `OVER` pixels apart, or a pixel by more than `FAR`/255; it exits non-zero when there is one. Frames and reports are
+// left in <out dir>/<name>/out/. rust/scripts/variant-oracle.ts has the TypeScript player's vertices of the same packages for
+// the two native players' tests.
+
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+
+type Json = any
+/** A layer by name. */
+function at(p: Json, name: string): Json {
+  const found = p.layers.find((layer: Json) => layer.name === name)
+  if (!found) throw new Error(`no layer ${name}`)
+  return found
+}
+function without(p: Json, keep: (layer: Json) => boolean): void { p.layers = p.layers.filter(keep) }
+const numbered = (p: Json): void => p.layers.forEach((layer: Json, z: number) => { layer.z = z })
+
+const REPO = fileURLToPath(new URL('..', import.meta.url))
+const FIGURE = join(REPO, 'src/fixtures/test-figure')
+
+/**
+ * The test figure on a taller canvas, standing, with what it has not: a skirt, legs, shoes, sleeves, a pair of clips in
+ * one layer, a bow, earrings, a choker, a comic pair of eyes, hair that swings, a skeleton and parts that sway. Each is
+ * drawn with pixels it has.
+ */
+export function dressed(): Json {
+  const p = JSON.parse(readFileSync(join(FIGURE, 'manifest.json'), 'utf8')).anime25dPlayback
+  const of = (name: string): Json => at(p, name).atlas
+  const layer = (name: string, role: string, group: string, [x, y, w, h]: number[], atlas: Json, depth: number, side: string | null = null, fade: string | null = null): Json =>
+    ({ name, role, depth, group, phys: null, fade, side, x, y, w, h, atlas, strands: [], z: 0 })
+  const [left, right] = [of('eyelash-L'), of('eyelash-R')]
+  const clips = { x: left.x, y: left.y, w: right.x + right.w - left.x, h: left.h }
+  const strands = (from: number, by: number, count: number, rootY: number, tipY: number): Json =>
+    Array.from({ length: count }, (_, i) => ({ x: from + by * (i + 1), rootY, tipY }))
+  Object.assign(at(p, 'front-hair'), { phys: 'hair', strands: strands(60, 30, 5, 30, 110) })
+  Object.assign(at(p, 'back-hair'), { phys: 'hair', strands: strands(54, 38, 4, 60, 300) })
+  at(p, 'topwear').h = 130
+  const under = [
+    layer('legwear-L', 'legwear', 'body', [90, 360, 46, 250], of('neck'), 0.9, 'L'),
+    layer('legwear-R', 'legwear', 'body', [160, 360, 46, 250], of('neck'), 0.9, 'R'),
+    layer('footwear-L', 'footwear', 'body', [86, 600, 54, 60], of('neck'), 0.9, 'L'),
+    layer('footwear-R', 'footwear', 'body', [156, 600, 54, 60], of('neck'), 0.9, 'R'),
+    layer('bottomwear', 'bottomwear', 'body', [60, 330, 180, 140], of('topwear'), 0.9),
+  ]
+  const over = [
+    layer('headwear', 'headwear', 'head', [100, 40, 100, 40], clips, 1.3),
+    layer('headwear-bow', 'headwear', 'head', [180, 30, 40, 30], of('mouth-open'), 1.3),
+    layer('earwear-L', 'earwear', 'head', [72, 150, 12, 40], of('mouth-round'), 1, 'L'),
+    layer('earwear-R', 'earwear', 'head', [216, 150, 12, 40], of('mouth-round'), 1, 'R'),
+    layer('neckwear', 'neckwear', 'body', [130, 262, 40, 24], of('mouth-wide'), 1),
+    layer('handwear-L', 'handwear', 'body', [20, 290, 40, 180], of('neck'), 1, 'L'),
+    layer('handwear-R', 'handwear', 'body', [240, 290, 40, 180], of('neck'), 1, 'R'),
+    ...['L', 'R'].flatMap((side, i) => [
+      layer(`eye-silly-white-${side}`, 'eye-silly-white', 'head', [94 + 64 * i, 120, 48, 40], of('neck'), 1.1, side, 'eyeSilly'),
+      layer(`iris-silly-${side}`, 'iris-silly', 'head', [94 + 64 * i, 120, 48, 40], of(`irides-${side}`), 1.1, side, 'eyeSilly'),
+    ]),
+  ]
+  p.layers.splice(p.layers.indexOf(at(p, 'topwear')), 0, ...under)
+  p.layers.splice(p.layers.indexOf(at(p, 'front-hair')) + 1, 0, ...over)
+  numbered(p)
+  p.pixelCanvas = { width: 300, height: 680 }
+  Object.assign(p.anchors, { groundY: 660, bodyPivot: { x: 150, y: 380 } })
+  const joints: Record<string, [number, number]> = {
+    nose: [150, 160], eyeL: [118, 141], eyeR: [182, 141], earL: [78, 150], earR: [222, 150],
+    shoulderL: [80, 290], shoulderR: [220, 290], elbowL: [50, 370], elbowR: [250, 370], wristL: [40, 450], wristR: [260, 450],
+    hipL: [113, 375], hipR: [183, 375], kneeL: [113, 490], kneeR: [183, 490], ankleL: [113, 600], ankleR: [183, 600],
+  }
+  p.anchors.skeleton = { model: 'm', joints: Object.fromEntries(Object.entries(joints).map(([name, [x, y]]) => [name, { x, y, score: 0.9 }])) }
+  p.partProfile = {
+    version: 1,
+    source: 'ai-vision',
+    parts: [
+      { name: 'bow', layer: 'topwear', separate: false, box: [110, 260, 190, 300], anchor: [150, 262], bone: 'chest', motion: 'flutter', material: 'satin', stiffness: 0.3, weight: 0.3 },
+      { name: 'charm', layer: 'neckwear', separate: true, box: [130, 262, 170, 286], anchor: [150, 262], bone: 'neck', motion: 'dangle', material: 'metal', stiffness: 0.3, weight: 0.6 },
+      { name: 'skirt', layer: 'bottomwear', separate: true, box: [60, 330, 240, 470], anchor: [150, 335], bone: 'hips', motion: 'sway', material: 'cotton', stiffness: 0.5, weight: 0.4 },
+    ],
+  }
+  return p
+}
+
+/** She does not stand: a bust cut at the canvas. */
+function bust(p: Json): void {
+  delete p.anchors.groundY
+  delete p.anchors.skeleton
+}
+
+/** A site's chest for a man, whose is not to move: off, at the place a woman's would have been looked for (Myriad's `apply_male_policy`). */
+function man(p: Json): void {
+  Object.assign(p.chestProfile, { enabled: false, source: 'gender-policy', visibleScale: 0, motionScale: 0, frequencyScale: 1, supportScale: 1, garmentMotionScale: 0, confidence: 1 })
+}
+
+/** A lattice over `box` that moves its middle by (`dx`, `dy`), less to its sides and toward its top. */
+function lattice([x0, y0, x1, y1]: number[], dx: number, dy: number, multiply?: number[]): Json {
+  const back: number[] = []
+  for (let row = 0; row < 3; row++) { for (let column = 0; column < 3; column++) back.push(dx * (1 - Math.abs(column - 1) * 0.4), dy * row / 2)
+}
+  return { box: [x0, y0, x1, y1], grid: 3, back, ...(multiply ? { multiply } : {}) }
+}
+function keyed(boxes: Record<string, number[]>, dx: number, nod: boolean, multiply?: number[]): Json {
+  return Object.fromEntries(Object.entries(boxes).map(([family, box]) => [family, {
+  plus: lattice(box, -dx, 2, multiply),
+  minus: lattice(box, dx, 2),
+  ...(nod ? { up: lattice(box, 0, 6), down: lattice(box, 0, -6) } : {}),
+}]))
+}
+const HEAD = { 'face': [74, 35, 226, 237], 'front-hair': [60, 26, 240, 116], 'back-hair': [54, 28, 246, 302], 'eye:L': [90, 110, 146, 165], 'eye:R': [154, 110, 210, 165], 'nose': [144, 165, 156, 175], 'mouth': [128, 180, 172, 206] }
+const BODY = { topwear: [28, 258, 272, 388], neck: [124, 210, 176, 286], bottomwear: [60, 330, 240, 470] }
+/** Turn keys of her head; `nod`, with the nods' too. */
+function headKeys(p: Json, nod = true): void { p.turnKeyforms = keyed(HEAD, 12, nod) }
+function bodyKeys(p: Json, boxes: Record<string, number[]> = BODY): void { p.bodyTurnKeyforms = keyed(boxes, 8, false) }
+
+export const VARIANTS: Record<string, (p: Json) => void> = {
+  'as-dressed': () => {},
+  'bust': bust,
+  // Her chest.
+  'chest-off': p => { p.chestProfile.enabled = false },
+  'chest-off-bust': (p) => { p.chestProfile.enabled = false; bust(p) },
+  'man': man,
+  'man-bust': (p) => { man(p); bust(p) },
+  'man-no-parts': (p) => { man(p); delete p.partProfile },
+  'man-no-torso': (p) => { man(p); p.shellProfile.torso.enabled = false },
+  'chest-seen': p => Object.assign(p.chestProfile, { source: 'ai-vision', confidence: 0.9, visibleScale: 1 }),
+  // Her bones and parts.
+  'no-skeleton': (p) => { delete p.anchors.skeleton },
+  'part-of-a-skeleton': (p) => { for (const joint of ['shoulderL', 'kneeR', 'ankleL', 'hipR']) delete p.anchors.skeleton.joints[joint] },
+  'floating': (p) => { p.figureStance = 'float' },
+  'no-parts': (p) => { delete p.partProfile },
+  // Profiles off, and their options.
+  'face-profile-off': (p) => { p.shellProfile.faceProfile.enabled = false },
+  'hairline-loose': (p) => { p.shellProfile.hair.hairlinePin.enabled = false },
+  'hairline-rectangle': (p) => { p.shellProfile.hair.hairlinePin.mode = 'rectangle' },
+  'crown-round': (p) => { p.shellProfile.hair.crownRound = 0.7 },
+  'torso-off': (p) => { p.shellProfile.torso.enabled = false },
+  'torso-unblended': (p) => { p.shellProfile.torso.blend = 0 },
+  'torso-options': p => Object.assign(p.shellProfile.torso, { yawFollowScale: 0.4, neckDepth: 0.3 }),
+  'mouth-by-bounds': (p) => { p.mouthProfile.source = 'bounds-fallback' },
+  'corrections': (p) => {
+    p.shellProfile.poseCorrections = [
+      { surface: 'head', at: { angleX: 0.8, angleY: -0.6 }, patches: [{ x: 0, y: 0, radiusX: 0.6, radiusY: 0.4, dx: 0.05, dy: -0.04 }] },
+      { surface: 'front-hair', at: { angleX: 0.9, angleY: 0.5 }, patches: [{ x: 0, y: -0.5, radiusX: 0.6, radiusY: 0.4, dx: 0.08, dy: 0 }] },
+    ]
+  },
+  // Turn keys.
+  'head-keys': p => headKeys(p),
+  'head-keys-no-nod': p => headKeys(p, false),
+  'body-keys': p => bodyKeys(p, { ...BODY, legwear: [90, 360, 206, 610] }),
+  'body-keys-torso-off': (p) => { bodyKeys(p); p.shellProfile.torso.enabled = false },
+  // Layers.
+  'no-back-hair': p => without(p, l => l.name !== 'back-hair'),
+  'no-neck': p => without(p, l => l.name !== 'neck'),
+  'no-top': p => without(p, l => l.name !== 'topwear'),
+  'no-mouth': p => without(p, l => !l.role.startsWith('mouth')),
+  'no-sleeves': p => without(p, l => l.role !== 'handwear'),
+  'one-leg': p => without(p, l => !['legwear-R', 'footwear-R'].includes(l.name)),
+  'collar': (p) => {
+    const collar = (side: string, depth: number) => ({ ...at(p, 'neckwear'), name: `collar-${side}`, role: `collar-${side}`, x: 110, y: side === 'front' ? 255 : 245, w: 80, h: 40, depth })
+    const top = p.layers.indexOf(at(p, 'topwear'))
+    p.layers.splice(top + 2, 0, collar('front', 1))
+    p.layers.splice(top, 0, collar('back', 0.9))
+    numbered(p)
+  },
+  'sides-left-out': (p) => { for (const layer of p.layers) { if (['irides', 'eyewhite', 'earwear', 'handwear'].includes(layer.role)) layer.side = null
+} },
+  'no-strands': (p) => { at(p, 'front-hair').strands = []; at(p, 'back-hair').strands = [] },
+  'one-strand': (p) => { at(p, 'front-hair').strands.length = 1; at(p, 'back-hair').strands.length = 1 },
+  'synthetic': (p) => { for (const name of ['neck', 'topwear', 'handwear-L', 'back-hair']) at(p, name).synthetic = true },
+  'other-depths': p => p.layers.forEach((layer: Json, k: number) => { layer.depth = (k * 7 % 13) / 4 }),
+  'other-groups': (p) => { at(p, 'handwear-L').group = 'head'; at(p, 'headwear-bow').group = 'body'; at(p, 'neckwear').group = 'head' },
+  'unknown-roles': (p) => { for (const name of ['nose', 'headwear-bow', 'front-hair']) at(p, name).role = 'whatever' },
+  'names-twice': (p) => { at(p, 'legwear-R').name = 'legwear-L'; at(p, 'handwear-R').name = 'handwear-L' },
+  'off-the-canvas': (p) => { at(p, 'handwear-L').x = -60; at(p, 'back-hair').y = -40 },
+  'between-pixels': p => p.layers.forEach((layer: Json) => Object.assign(layer, { x: layer.x + 0.37, y: layer.y + 0.61, w: layer.w * 1.013, h: layer.h * 0.987 })),
+  'mounts': (p) => { at(p, 'headwear-bow').mount = 'back-hair'; at(p, 'neckwear').mount = 'face'; at(p, 'earwear-L').mount = 'nosuch'; at(p, 'nose').mount = 'torso' },
+  // Version 9 and its pieces.
+  'pieces': (p) => {
+    for (const key of ['engine', 'engineUrl', 'license', 'copyright']) delete p[key]
+    const piece = (id: string, rest: Json = {}) => ({ id, label: id, kind: 'accessory', source: 'ai-vision', ...rest })
+    Object.assign(p, {
+      kind: 'myriad-figure',
+      version: 9,
+      credits: [{ name: 'x' }],
+      pieces: { version: 1, pieces: [
+        piece('headwear:bow', { host: 'front-hair', follow: 'host' }),
+        piece('neckwear:charm', { host: 'torso', follow: 'host' }),
+        piece('earwear:drop@l', { side: 'L', host: 'ears@l', follow: 'own' }),
+        piece('topwear:coat', { kind: 'garment' }),
+        piece('topwear:shirt', { kind: 'garment' }),
+        piece('bottomwear:skirt', { kind: 'garment', follow: 'family' }),
+      ] },
+    })
+    for (const [name, id] of [['headwear-bow', 'headwear:bow'], ['neckwear', 'neckwear:charm'], ['earwear-L', 'earwear:drop@l'], ['bottomwear', 'bottomwear:skirt'], ['topwear', 'topwear:coat']] as const) at(p, name).piece = id
+    const top = at(p, 'topwear')
+    p.layers.splice(p.layers.indexOf(top) + 1, 0, { ...top, name: 'topwear-2', piece: 'topwear:shirt' })
+    numbered(p)
+  },
+}
+
+/** The variant `name`'s playback. */
+export function variant(name: string): Json {
+  const change = VARIANTS[name]
+  if (!change) throw new Error(`no variant ${name}: ${Object.keys(VARIANTS).join(', ')}`)
+  const p = dressed()
+  change(p)
+  return p
+}
+
+const SIZE = { width: 300, height: 680 }
+/** The frames each is drawn at (scripts/parity.ts). */
+const CASES = [
+  { name: 'still', driver: {}, seconds: 0.2, ...SIZE },
+  { name: 'turn', driver: { headYaw: 0.9, headPitch: 0.5, torsoTurn: 0.8, bodyLean: 0.6 }, seconds: 0.5, ...SIZE },
+  { name: 'left', driver: { headYaw: -0.8, headPitch: -0.7, headRoll: 0.6, torsoTurn: -0.7, bodyPitch: 0.7, bodyLift: 0.6, armRaiseL: 0.8, armSwingR: 0.7 }, seconds: 0.5, ...SIZE },
+  { name: 'face', driver: { silly: 1, jaw: 0.6, browLift: 0.8, gazeX: 0.7, headYaw: 0.3, bust: 4, bustY: 2 }, seconds: 0.4, ...SIZE },
+  { name: 'blink', driver: { lidL: 0.2, lidR: 0.5, gazeX: 0.8, gazeY: -0.5, browLift: 0.6, eyeSmile: 0.4 }, seconds: 0.5, ...SIZE },
+  { name: 'idle', driver: { idleSway: true, breathing: true, hairWind: true, torsoBreath: true, eyeSmile: 0.6, armY: 0.7 }, seconds: 1, ...SIZE },
+]
+/** What two players may be apart by on one of these frames and still draw the same: the sampling's last bits. */
+const OVER = 60
+const FAR = 4.5
+
+function write(out: string, names: string[]): void {
+  for (const name of names) {
+    const dir = join(out, name)
+    mkdirSync(dir, { recursive: true })
+    // Under its name, as the TypeScript and the Rust player take it, and as the document itself, as the Swift one takes a
+    // playback with no whole manifest around it.
+    const playback = variant(name)
+    writeFileSync(join(dir, 'manifest.json'), `${JSON.stringify({ ...playback, anime25dPlayback: playback })}\n`)
+    copyFileSync(join(FIGURE, 'atlas.png'), join(dir, 'atlas.png'))
+  }
+}
+
+function run(out: string, names: string[], parity: string[]): boolean {
+  const cases = join(out, 'cases.json')
+  writeFileSync(cases, JSON.stringify(CASES))
+  let alike = true
+  for (const name of names) {
+    const frames = join(out, name, 'out')
+    const drawn = spawnSync(process.execPath, ['--import', 'tsx', join(REPO, 'scripts/parity.ts'), 'run', join(out, name), frames, cases, ...parity], { cwd: REPO, encoding: 'utf8', maxBuffer: 256 << 20 })
+    if (drawn.status !== 0) {
+      alike = false
+      console.log(`${name}: not drawn\n${drawn.stdout.slice(-1000)}${drawn.stderr.slice(-2000)}`)
+      continue
+    }
+    const report = JSON.parse(readFileSync(join(frames, 'report.json'), 'utf8')).cases as Record<string, Record<string, Json>>
+    const apart = Object.entries(report).flatMap(([frame, pairs]) => Object.entries(pairs)
+      .filter(([, d]) => typeof d === 'string' || d.error || d.over > OVER || Math.max(...d.max) > FAR)
+      .map(([pair, d]) => `  ${frame} ${pair}: ${typeof d === 'string' ? d : d.error ?? `${d.over} pixels, ${d.inside} inside her, by ${Math.max(...d.max)} at most`}`))
+    if (apart.length > 0) alike = false
+    console.log(apart.length > 0 ? `${name}\n${apart.join('\n')}` : `${name}: alike`)
+  }
+  return alike
+}
+
+// Run, not imported (rust/scripts/variant-oracle.ts takes the packages).
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [command, out, ...rest] = process.argv.slice(2)
+  const names: string[] = []
+  const parity: string[] = []
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i]!.startsWith('--')) parity.push(rest[i]!, rest[++i] ?? '')
+    else names.push(rest[i]!)
+  }
+  if (!out || (command !== 'write' && command !== 'run')) {
+    console.error('usage: variants write <out dir> [name …]\n       variants run <out dir> [--slot <wrapper>] [--ports ts,rs,sw] [name …]')
+    process.exit(1)
+  }
+  const chosen = names.length > 0 ? names : Object.keys(VARIANTS)
+  write(resolve(out), chosen)
+  if (command === 'run' && !run(resolve(out), chosen, parity)) process.exit(1)
+}
