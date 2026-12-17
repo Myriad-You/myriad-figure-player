@@ -16,7 +16,7 @@ use crate::chest::Chest;
 use crate::driver::{Driver, Key};
 use crate::earwear::{Earwear, Pieces};
 use crate::envelope::Profile;
-use crate::face::{CLOSE, FaceFrame, Figure, MATERIALS, OPEN, Stickers, head_point, head_roll, mouth_scores, open_mix, smooth};
+use crate::face::{CLOSE, FaceFrame, Figure, MANIAC, MATERIALS, OPEN, Stickers, head_point, head_roll, mouth_scores, open_mix, regular_mouth, smooth, strongest};
 use crate::figure::Body;
 use crate::hair::{Hair, HairFrame};
 use crate::arm3d::reach::Aim;
@@ -83,47 +83,53 @@ pub struct Sticker {
     pub phase: f32,
 }
 
-/// Which drawn mouth is under the others, and the one it is taking over from
-/// (`RigMouthTransition`): a shape takes over only when clearly ahead, over 0.08 s.
+/// Which drawn mouth is called for, and the one it is taking over from (`MouthTransitionController`): a mouth takes over
+/// only when clearly ahead, over 0.08 s.
 #[derive(Debug, Clone)]
-struct Mouths {
+pub(crate) struct Mouths {
     active: usize,
-    previous: Option<usize>,
+    previous: usize,
     since: f64,
 }
 
-const HANDOFF: f32 = 0.08;
+const HANDOFF: f64 = 0.08;
 
 impl Mouths {
-    /// Each regular mouth's opacity: shut, open, wide, round, narrow. With her mouth painted as
-    /// it moves (`continuous`), the open one takes every open shape.
-    fn opacities(&mut self, d: &Driver, t: f64, continuous: bool) -> [f32; 5] {
-        // Among the regular mouths (the maniac's is drawn over them).
+    /// Shut, and long so.
+    pub(crate) fn new() -> Mouths {
+        Mouths { active: CLOSE, previous: CLOSE, since: f64::NEG_INFINITY }
+    }
+
+    /// Each regular mouth's opacity: shut, open, wide, round, narrow; the maniac's is drawn over them (`mouthLayerMix`).
+    /// With her mouth painted as it moves (`continuous`), the open one takes every open shape.
+    pub(crate) fn opacities(&mut self, d: &Driver, t: f64, continuous: bool) -> [f32; 5] {
         let scores = mouth_scores(d);
-        let best = (0..5).max_by(|a, b| scores[*a].total_cmp(&scores[*b])).unwrap_or(CLOSE);
-        if best != self.active && scores[best] > scores[self.active] + margin(best, self.active) {
+        let best = strongest(&scores);
+        if best != self.active && f64::from(scores[best]) > f64::from(scores[self.active]) + margin(best, self.active) {
             // Turning back before a handoff is half done keeps the mouth it came from.
-            if (t - self.since) as f32 / HANDOFF >= 0.5 || self.previous.is_none() {
-                self.previous = Some(self.active);
+            if (t - self.since) / HANDOFF >= 0.5 {
+                self.previous = self.active;
             }
             self.active = best;
             self.since = t;
         }
-        let h = ((t - self.since) as f32 / HANDOFF).clamp(0.0, 1.0);
+        let h = ((t - self.since) as f32 / HANDOFF as f32).clamp(0.0, 1.0);
+        // Under the maniac's, the one called for most but for it, with no lead to take (`regularMouthMaterial`).
+        let under = if self.active == MANIAC { regular_mouth(d) } else { self.active };
+        let painted = |m: usize| if continuous && m != CLOSE && m != MANIAC { OPEN } else { m };
+        let (under, previous) = (painted(under), painted(self.previous));
         // Only one open shape hands over to another (`OpacityFrame.opacity`): the shut mouth comes
         // at once, an open one as her lips part, and the shut one lingers as they do.
-        let painted = |m: usize| if continuous && m != CLOSE { OPEN } else { m };
-        let (active, previous) = (painted(self.active), self.previous.map(painted));
-        let handing = h < 1.0 && active != CLOSE && previous.is_some_and(|p| p != CLOSE && p != active);
+        let handing = h < 1.0 && under != CLOSE && previous != under && previous != CLOSE && previous != MANIAC;
         let mix = open_mix(d);
         let parting = smooth(mix / 0.08);
         let mut out = [0.0; 5];
-        if active == CLOSE {
+        if under == CLOSE {
             out[CLOSE] = 1.0;
         } else {
-            out[active] = parting * if handing { smooth(2.0 * h) } else { 1.0 };
-            if let Some(p) = previous.filter(|_| handing) {
-                out[p] = parting * (1.0 - smooth(2.0 * h - 1.0));
+            out[under] = parting * if handing { smooth(2.0 * h) } else { 1.0 };
+            if handing {
+                out[previous] = parting * (1.0 - smooth(2.0 * h - 1.0));
             }
             out[CLOSE] = 1.0 - smooth(mix / 0.3);
         }
@@ -131,15 +137,17 @@ impl Mouths {
     }
 }
 
-/// How far ahead a mouth must be to take over from another (`RigMouthTransition.margin`): a
-/// narrow mouth only clearly, so a passing "u" does not flicker.
-fn margin(first: usize, second: usize) -> f32 {
+/// How far ahead a mouth must be to take over from another (`switchMargin`): a narrow mouth only
+/// clearly, so a passing "u" does not flicker.
+fn margin(first: usize, second: usize) -> f64 {
     const NARROW: usize = 4;
     const ROUND: usize = 3;
     if first == CLOSE || second == CLOSE {
         0.04
-    } else if first == NARROW {
+    } else if first == NARROW && second != MANIAC {
         0.3
+    } else if first == MANIAC || second == MANIAC {
+        0.055
     } else if first == ROUND || second == ROUND {
         0.08
     } else if second == NARROW {
@@ -430,7 +438,7 @@ impl Stage {
             brows: (0.0, None),
             jaw: (0.0, 0.0),
             breath: None,
-            mouths: Mouths { active: CLOSE, previous: None, since: f64::NEG_INFINITY },
+            mouths: Mouths::new(),
             positions: Vec::new(),
             glints: crate::glint::Glints::new(&glint_order(playback), &mesh.rest, &mesh.indices, &mesh.spans, playback.anchors.face.x1 as f64 - playback.anchors.face.x0 as f64, |layer| playback.layers[layer].name.clone()),
         }
@@ -1172,7 +1180,9 @@ pub fn layers(playback: &Playback, d: &Driver, mouths: &[f32; 5], silly_share: f
     let eyes_shown = (1.0 - dizzy) * (1.0 - squeeze) * (1.0 - cry) * (1.0 - silly);
     let blocker = eyes_shown * (1.0 - love);
     let mouth_cry = cry * (1.0 - dizzy);
-    let regular = covered(maniac) * covered(mouth_cry) * covered(silly_mouth);
+    // What her crying and her silly mouth leave of those under them, the maniac's too.
+    let left = covered(mouth_cry) * covered(silly_mouth);
+    let regular = covered(maniac) * left;
     // A layer without a side goes by the right eye, as the web's does.
     let open = |side: Option<Side>| if side == Some(Side::Left) { d[Key::eyeOpenL] } else { d[Key::eyeOpenR] };
     // Her own eye shut before a drawn one is shown (`openEyeShare`).
@@ -1201,7 +1211,7 @@ pub fn layers(playback: &Playback, d: &Driver, mouths: &[f32; 5], silly_share: f
                 Some("accentSleep") => s(d[Key::accentSleep]),
                 Some("accentSparkle") => s(d[Key::accentSparkle]),
                 Some("accentBlush") => s(d[Key::accentBlush]),
-                Some("mouthManiac") => arriving(maniac),
+                Some("mouthManiac") => arriving(maniac) * left,
                 Some("mouthCry") => arriving(mouth_cry),
                 Some("mouthSilly") => arriving(silly_mouth) * (1.0 - mouth_cry),
                 Some(f) => MATERIALS[..5].iter().position(|m| *m == f).map_or(0.0, |i| mouths[i] * regular),
