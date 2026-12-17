@@ -32,10 +32,14 @@ fn packages_no_import_writes_are_drawn_as_the_typescript_player_draws_them() {
         let mut next = samples.next();
         let (mut worst, mut at) = (0.0f32, String::new());
         let mut see = |error: f32, what: String| {
+            // (No number at all is as far as can be.)
+            let error = if error.is_nan() { f32::INFINITY } else { error };
             if error > worst {
                 (worst, at) = (error, what);
             }
         };
+        // Each earring, whether the TypeScript player shows it at all, and whether it is drawn so in a frame.
+        let mut earrings = std::collections::BTreeMap::new();
         for (index, numbers) in frames.iter().enumerate() {
             core.rest();
             for (switch, on) in oracle["switches"].as_object().unwrap() {
@@ -47,6 +51,9 @@ fn packages_no_import_writes_are_drawn_as_the_typescript_player_draws_them() {
             let frame = core.step(dt);
             let Some(sample) = next.filter(|s| s["frame"].as_u64() == Some(index as u64)) else { continue };
             next = samples.next();
+            if !frame.missing.is_empty() {
+                see(f32::INFINITY, format!("frame {index} lacks {:?}", frame.missing));
+            }
             let (layout, layers) = (core.layout(), sample["layers"].as_array().unwrap());
             let names: Vec<&str> = layout.layers.iter().map(|l| l.name.as_str()).collect();
             assert_eq!(names, layers.iter().map(|l| l["name"].as_str().unwrap()).collect::<Vec<_>>(), "{name}");
@@ -57,10 +64,17 @@ fn packages_no_import_writes_are_drawn_as_the_typescript_player_draws_them() {
                 }
                 let opacity = seen["opacity"].as_f64().unwrap() as f32;
                 let ours = frame.draws.iter().find(|d| d.kind == DrawKind::Own && d.layer == i).map_or(0.0, |d| d.opacity);
-                // (An earring's own draw fades as it goes behind her face, which `inspect` says nothing of.)
+                // An earring's own draw fades as it goes behind her face, which `inspect` says nothing of: never above
+                // what is said, and in some frame that.
                 let earring = layer.role == "earwear";
                 let shown = if opacity < 0.004 && !layer.name.starts_with("eyewhite") { 0.0 } else { opacity };
-                if !earring && (ours - shown).abs() >= 1e-4 {
+                let off = (ours - shown).abs();
+                if earring {
+                    let (wanted, drawn) = earrings.entry(i).or_insert((false, false));
+                    *wanted |= shown > 0.0;
+                    *drawn |= shown > 0.0 && off < 1e-4;
+                }
+                if if earring { ours > shown + 1e-4 || ours.is_nan() } else { off.is_nan() || off >= 1e-4 } {
                     see(f32::INFINITY, format!("frame {index} {}: opacity {ours} for {opacity}", layer.name));
                 }
                 // A layer not drawn is not placed anew by the TypeScript stage: where it stands does not show.
@@ -75,9 +89,19 @@ fn packages_no_import_writes_are_drawn_as_the_typescript_player_draws_them() {
                 let points = seen["drawn"].as_array().unwrap();
                 for (at, to) in range.step_by(every).zip(points.chunks(2)) {
                     let ([x, y], [tx, ty]) = (frame.positions[at], [0, 1].map(|k| to[k].as_f64().unwrap() as f32));
-                    see((x - tx).abs().max((y - ty).abs()), format!("frame {index} {} at {at}: ({x}, {y}) for ({tx}, {ty})", layer.name));
+                    let off = if x.is_finite() && y.is_finite() { (x - tx).abs().max((y - ty).abs()) } else { f32::INFINITY };
+                    see(off, format!("frame {index} {} at {at}: ({x}, {y}) for ({tx}, {ty})", layer.name));
                 }
             }
+            // Drawn in the order it draws them: those drawn at all.
+            let ours: Vec<u64> = frame.draws.iter().filter(|d| d.kind == DrawKind::Own).map(|d| d.layer as u64).collect();
+            let theirs: Vec<u64> = sample["order"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).filter(|l| ours.contains(l)).collect();
+            if ours != theirs {
+                see(f32::INFINITY, format!("frame {index}: drawn in the order {ours:?} for {theirs:?}"));
+            }
+        }
+        if let Some((layer, _)) = earrings.iter().find(|(_, (wanted, drawn))| *wanted && !drawn) {
+            see(f32::INFINITY, format!("earring {layer} never shown"));
         }
         assert!(next.is_none(), "{name}: every sample reached");
         if worst >= PLACE {

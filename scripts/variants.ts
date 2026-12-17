@@ -4,13 +4,16 @@
 // alone, which all have the same fields filled in, and each read what those leave out its own way.
 //
 //   pnpm variants write <out dir> [name …]
-//   pnpm variants run <out dir> [--slot <wrapper>] [--ports ts,rs,sw] [name …]
+//   pnpm variants run <out dir> [--slot <wrapper>] [--ports <two or all of ts,rs,sw>] [name …]
 //
 // `write` writes each as a package directory. `run` writes them, has scripts/parity.ts draw each in the three players
 // (`CASES`; build the Rust render first, as there), and lists every frame two of them draw differently: more than
 // `OVER` pixels apart, or a pixel by more than `FAR`/255; it exits non-zero when there is one. Frames and reports are
 // left in <out dir>/<name>/out/. rust/scripts/variant-oracle.ts has the TypeScript player's vertices of the same packages for
 // the two native players' tests.
+//
+// A few change nothing she is drawn by (`body-keys`: a standing figure turns by her bones, not by her body's keys): those
+// hold the native players to leaving her alone.
 
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -271,11 +274,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const names: string[] = []
   const parity: string[] = []
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i]!.startsWith('--')) parity.push(rest[i]!, rest[++i] ?? '')
+    if (rest[i] === '--slot' || rest[i] === '--ports') parity.push(rest[i]!, rest[++i] ?? '')
     else names.push(rest[i]!)
   }
-  if (!out || (command !== 'write' && command !== 'run')) {
-    console.error('usage: variants write <out dir> [name …]\n       variants run <out dir> [--slot <wrapper>] [--ports ts,rs,sw] [name …]')
+  const ports = parity.indexOf('--ports')
+  const compared = ports < 0 || parity[ports + 1]!.split(',').length > 1
+  if (!out || (command !== 'write' && command !== 'run') || !compared || names.some(name => name.startsWith('--'))) {
+    console.error('usage: variants write <out dir> [name …]\n       variants run <out dir> [--slot <wrapper>] [--ports <two or all of ts,rs,sw>] [name …]')
     process.exit(1)
   }
   const chosen = names.length > 0 ? names : Object.keys(VARIANTS)

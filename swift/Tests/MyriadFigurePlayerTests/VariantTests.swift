@@ -38,7 +38,11 @@ import Testing
             let frame = try player.tick(dt)
             guard next < samples.count, samples[next]["frame"] as? Int == index else { continue }
             let theirs = try #require(samples[next]["layers"] as? [[String: Any]])
+            let order = try #require(samples[next]["order"] as? [Int])
             next += 1
+            if case .record(let pose)? = player.getPose()?.value, case .u16(let ours)? = pose[RigRawJSON.Key("order")], ours.map(Int.init) == order {} else {
+                see(.infinity, "frame \(index): drawn in another order")
+            }
             var ours = Dictionary(grouping: verticesDrawn(frame, scene: player.scene), by: { $0["name"] as! String })
             for layer in theirs {
                 let named = try #require(layer["name"] as? String), opacity = oracleNumber(layer["opacity"])
@@ -56,7 +60,7 @@ import Testing
                 guard at.count / 2 == layer["vertices"] as? Int else { see(.infinity, "frame \(index) \(named): \(at.count / 2) vertices for \(layer["vertices"] ?? 0)"); continue }
                 for k in 0..<(to.count / 2) {
                     let v = k * every
-                    see(max(abs(at[2 * v] - to[2 * k]), abs(at[2 * v + 1] - to[2 * k + 1])) / 1e-3, "frame \(index) \(named) vertex \(v): (\(at[2 * v]), \(at[2 * v + 1])) for (\(to[2 * k]), \(to[2 * k + 1]))")
+                    see((abs(at[2 * v] - to[2 * k]) + abs(at[2 * v + 1] - to[2 * k + 1])) / 1e-3, "frame \(index) \(named) vertex \(v): (\(at[2 * v]), \(at[2 * v + 1])) for (\(to[2 * k]), \(to[2 * k + 1]))")
                 }
             }
         }
