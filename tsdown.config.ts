@@ -1,6 +1,6 @@
 import { defineConfig } from 'tsdown'
 
-// The four entries as ESM with their declarations and source maps; code they share lands in common chunks, so a
+// The five entries as ESM with their declarations and source maps; code they share lands in common chunks, so a
 // class reached through two entries is one class.
 
 /** Kept by minifiers (`/*!`), so a bundle that takes any chunk keeps the third-party notice with it. */

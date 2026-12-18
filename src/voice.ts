@@ -13,5 +13,5 @@ export { analyzeVoiceFrame, forgetSpeaker, restingVoiceState } from './voice/ana
 export type { SpeechArticulation, SpeechViseme, VoiceMouthPatch } from './voice/articulation'
 export { articulationDriverPatch, RESTING_MOUTH, VISEME_JAW } from './voice/articulation'
 export type { SpeakerSpread } from './voice/vowels'
-export type { VoiceMouth, VoiceMouthOptions, VoiceSource } from './voice/webAudio'
+export type { VoiceAudioContext, VoiceMouth, VoiceMouthOptions, VoiceSource } from './voice/webAudio'
 export { createVoiceMouth } from './voice/webAudio'

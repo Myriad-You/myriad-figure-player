@@ -278,6 +278,24 @@ test('a state out of range is caught as it comes in: a huge peak or variance, an
   assert.ok(oneBroken[0]!.state.speaker.seen < 0.05)
 })
 
+test('a state kept from before trial spreads keeps what it learned; one missing only some of their fields does not', () => {
+  const sampleRate = 48000
+  const names = ['a', 'i', 'u', 'e', 'o'] as const
+  const speech = concat(...Array.from({ length: 12 }, (_, index) => concat(vowel(VOICES[1], names[index % 5]!, 0.2, sampleRate), silence(0.06, sampleRate))))
+  const learned = listen(speech, sampleRate).at(-1)!.state
+  const a = vowel(VOICES[1], 'a', 0.3, sampleRate)
+  assert.equal(learned.speaker.trialAge, 0)
+  const without = (drop: (field: string) => boolean): VoiceState['speaker'] =>
+    Object.fromEntries(Object.entries(learned.speaker).filter(([field]) => !drop(field))) as VoiceState['speaker']
+  const older = without(field => field.startsWith('trial'))
+  const fromOlder = listen(a, sampleRate, undefined, undefined, undefined, { ...learned, speaker: older as VoiceState['speaker'] })
+  const fromLearned = listen(a, sampleRate, undefined, undefined, undefined, learned)
+  assert.deepEqual(fromOlder.map(reading => reading.articulation), fromLearned.map(reading => reading.articulation))
+  assert.deepEqual(fromOlder.at(-1)!.state.speaker, fromLearned.at(-1)!.state.speaker)
+  const fromPartly = listen(a, sampleRate, undefined, undefined, undefined, { ...learned, speaker: without(field => field === 'trialAge') })
+  assert.ok(fromPartly[0]!.state.speaker.seen < 0.05, `seen ${fromPartly[0]!.state.speaker.seen}`)
+})
+
 test('after a burst, a quiet voice still opens the gate', () => {
   const sampleRate = 48000
   for (const pause of [2, 0.5]) {

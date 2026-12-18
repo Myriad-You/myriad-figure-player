@@ -62,6 +62,7 @@ class FakeContext {
   }
 
   async resume(): Promise<void> {
+    if (this.state === 'closed') throw new Error('InvalidStateError: the context is closed')
     this.resumes += 1
     if (this.allowResume) this.state = 'running'
   }
@@ -209,6 +210,34 @@ test('a held context rests the mouth, which opens afresh once it runs again', ()
   mouth.dispose()
   assert.deepEqual(mouth.read(), RESTING_MOUTH)
   assert.equal(mouth.articulation().viseme, 'rest')
+})
+
+test('a second mouth on an element already played out refuses monitor: false rather than leave it audible', () => {
+  const context = new FakeContext()
+  const audio = element()
+  createVoiceMouth(audio, { context: asContext(context) }).dispose()
+  assert.throws(() => createVoiceMouth(audio, { context: asContext(context), monitor: false }), /already played out/)
+  assert.equal(context.nodes.filter(node => node.kind === 'analyser').length, 1, 'nothing made for the refused one')
+  // The other way round is kept: one heard silent first may be played out by a later mouth.
+  const quiet = element()
+  createVoiceMouth(quiet, { context: asContext(context), monitor: false })
+  const elementSource = context.nodes.filter(node => node.kind === 'element').at(-1)!
+  assert.ok(!reachesDestination(elementSource, context))
+  createVoiceMouth(quiet, { context: asContext(context) })
+  assert.ok(reachesDestination(elementSource, context))
+  createVoiceMouth(quiet, { context: asContext(context), monitor: true })
+})
+
+test('resume() after dispose() resolves, even where the context made here is closed', async () => {
+  await withMadeContexts(async (made) => {
+    const mouth = createVoiceMouth(stream())
+    await mouth.resume()
+    mouth.dispose()
+    await Promise.resolve()
+    assert.equal(made[0]!.state, 'closed')
+    await assert.doesNotReject(mouth.resume())
+    await assert.rejects(asContext(made[0]!).resume(), /closed/, 'the context itself would refuse')
+  })
 })
 
 test('a context made here is resumed, and closed on dispose unless an element is heard through it', async () => {

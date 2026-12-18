@@ -7,8 +7,20 @@ import { articulationDriverPatch, RESTING_MOUTH } from './articulation'
 // analyzeVoiceFrame. It only listens. It never touches a player; the host passes what read() gives to
 // player.set() itself, each frame, and is free to change it first.
 
-/** What a mouth can listen to: a stream (a microphone, a call), a media element, or a node already in a graph. */
-export type VoiceSource = MediaStream | HTMLMediaElement | AudioNode
+/**
+ * A Web Audio or DOM type, named through the global scope rather than directly: these declarations then compile in a
+ * project without the DOM lib (a worker or Node one that only uses analyzeVoiceFrame), where it is `never`.
+ */
+type Platform<Name extends string> = typeof globalThis extends { readonly [K in Name]: { prototype: infer Instance } } ? Instance : never
+
+/** An AudioContext (the DOM lib's; `never` without it). */
+export type VoiceAudioContext = Platform<'AudioContext'>
+
+/**
+ * What a mouth can listen to: a stream (a microphone, a call), a media element, or a node already in a graph. The DOM
+ * lib's MediaStream, HTMLMediaElement and AudioNode; `never` without it.
+ */
+export type VoiceSource = Platform<'MediaStream'> | Platform<'HTMLMediaElement'> | Platform<'AudioNode'>
 
 export interface VoiceMouthOptions extends VoiceAnalysisOptions {
   /**
@@ -17,7 +29,7 @@ export interface VoiceMouthOptions extends VoiceAnalysisOptions {
    * resumed as soon as it may be: retried on read() and when a media element starts playing. One passed in is the
    * host's to resume.
    */
-  context?: AudioContext
+  context?: VoiceAudioContext
   /**
    * Whether the source is also played out through the context's destination. Default true for an HTMLMediaElement
    * (once a context takes an element's sound, the element itself goes silent, so it is routed back out to be
@@ -33,8 +45,11 @@ export interface VoiceMouth {
   /** The articulation read() turns into those values. */
   articulation: () => SpeechArticulation
   /** The context listened in. */
-  readonly context: AudioContext
-  /** Resumes the context, for a host to call from a user gesture (a click) when the browser has held it. */
+  readonly context: VoiceAudioContext
+  /**
+   * Resumes the context, for a host to call from a user gesture (a click) when the browser has held it. After
+   * dispose() it does nothing and resolves.
+   */
   resume: () => Promise<void>
   /**
    * Forgets the speaker's resonances learned so far (the gain is kept): for when the host knows another person is
@@ -71,7 +86,7 @@ const RESUME_RETRY_MS = 500
  *
  * An HTMLMediaElement is heard through the context from then on: its sound is routed back out to the destination
  * unless `monitor` is false (then it plays silent), and stays so after dispose(), because a browser does not hand an
- * element's sound back. A cross-origin element without CORS (`crossOrigin` and the server's headers) reads as
+ * element's sound back; a later mouth on an element played out so throws if given `monitor: false`. A cross-origin element without CORS (`crossOrigin` and the server's headers) reads as
  * silence. A MediaStream is not played out unless `monitor` is true, and its tracks are left running on dispose():
  * they are the host's to stop. An AudioNode must belong to a live AudioContext.
  */
@@ -85,6 +100,10 @@ export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions
   const route = element ? elementRoutes.get(element) : undefined
   if (route && options.context && route.context !== options.context)
     throw new Error('createVoiceMouth: this media element is already heard through another AudioContext.')
+  // An element once played out cannot be made silent again without cutting it off for whoever else listens; asked
+  // for, it is refused rather than quietly left audible.
+  if (route?.monitored && options.monitor === false)
+    throw new Error('createVoiceMouth: this media element is already played out by an earlier mouth (monitor was not false then), and stays so; monitor: false cannot apply to it now.')
   const owned = !node && !options.context && !route
   const context: AudioContext = (node?.context as AudioContext | undefined) ?? options.context ?? route?.context ?? new AudioContext()
   const resumable = owned || route?.made === true
@@ -188,7 +207,8 @@ export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions
     context,
     read: () => disposed ? { ...RESTING_MOUTH } : articulationDriverPatch(update()),
     articulation: () => update(),
-    resume: () => context.resume(),
+    // Nothing to resume once disposed (a context made here is closed then, and would refuse).
+    resume: () => disposed ? Promise.resolve() : context.resume(),
     forgetSpeaker() {
       if (state) state = forgetSpeaker(state)
     },

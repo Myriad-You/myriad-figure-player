@@ -115,13 +115,20 @@ export function unheardSpeaker(): SpeakerSpread {
   return { seen: 0, f1: REFERENCE.f1, f2: REFERENCE.f2, f1Var: 0, f2Var: 0, recentF1: REFERENCE.f1, recentF2: REFERENCE.f2, recentF1Var: 0, recentF2Var: 0, trialAge: 0, trialSeen: 0, trialF1: REFERENCE.f1, trialF2: REFERENCE.f2, trialF1Var: 0, trialF2Var: 0, heldF1: 0, heldF2: 0, heldSeconds: 0 }
 }
 
+const TRIAL_FIELDS = ['trialAge', 'trialSeen', 'trialF1', 'trialF2', 'trialF1Var', 'trialF2Var'] as const satisfies readonly (keyof SpeakerSpread)[]
+
 /**
  * The spread as given if every field is a finite number in range, otherwise a fresh one: one broken field says the
  * rest cannot be relied on either (a seen count or a variance kept from a broken spread would still be trusted).
  */
-export function soundSpeaker(spread: Partial<SpeakerSpread> | undefined): SpeakerSpread {
+export function soundSpeaker(given: Partial<SpeakerSpread> | undefined): SpeakerSpread {
   const fresh = unheardSpeaker()
-  if (!spread || typeof spread !== 'object') return fresh
+  if (!given || typeof given !== 'object') return fresh
+  // A state kept from before there were trial spreads has none of their fields: no trial is running, and what was
+  // learned is kept. Some of them missing is a broken state like any other.
+  const spread = TRIAL_FIELDS.every(field => given[field] === undefined)
+    ? { ...given, ...Object.fromEntries(TRIAL_FIELDS.map(field => [field, fresh[field]])) }
+    : given
   const sound = (value: unknown, low: number, high: number): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high
   const ok = sound(spread.seen, 0, 1e9)

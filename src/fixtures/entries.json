@@ -398,6 +398,7 @@
     "VISEME_JAW",
     "VoiceAnalysis",
     "VoiceAnalysisOptions",
+    "VoiceAudioContext",
     "VoiceFeatures",
     "VoiceFrame",
     "VoiceMouth",
