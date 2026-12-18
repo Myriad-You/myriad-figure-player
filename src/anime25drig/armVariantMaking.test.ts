@@ -204,7 +204,7 @@ test('when the modelled arm\'s code cannot be fetched, its arm is raised flat, r
       assert.equal(binding.ready.L, null)
       assert.equal(stand.worked, 0)
       assert.equal(warned.length, 1)
-      assert.match(warned[0]!, /gesture arm drawn flat/)
+      assert.match(warned[0]!, /gesture arm drawn flat: its 3D code could not be fetched/)
       presenter.adopt(binding)
       assert.deepEqual(presenter.gestures(), { L: ['wave'], R: [] }, 'raised flat, its gesture is still there')
       assert.equal(ledger.live.Texture ?? 0, 0)
@@ -261,6 +261,89 @@ test('while the modelled arm\'s code is on its way, the arms shown stay, and a s
       assert.notEqual(after.ready.L, null)
       assert.equal(stand.worked, 2)
       shown.presenter.dispose()
+    })
+  } finally {
+    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    await loadArm3DRuntime()
+  }
+})
+
+test('two swaps waiting for the modelled arm\'s code ask for it once; the one stopped stops, the other readies', async () => {
+  const stand: Stand = { worked: 0 }
+  let asked = 0
+  let arrive!: () => void
+  const arrived = new Promise<void>((resolve) => { arrive = resolve })
+  replaceArm3DRuntimeImport(async () => {
+    asked += 1
+    await arrived
+    return import('./arm3dRuntime')
+  })
+  try {
+    await withStandIn(stand, async () => {
+      const first = setUp()
+      const second = setUp()
+      const stop = new AbortController()
+      const stopped = runStepsSliced(first.presenter.readySteps(first.binding), { ...slice, signal: stop.signal })
+      const readying = runStepsSliced(second.presenter.readySteps(second.binding), slice)
+      for (let i = 0; i < 5; i += 1) await new Promise(resolve => setTimeout(resolve, 0))
+      stop.abort()
+      arrive()
+      await assert.rejects(stopped, error => isAbort(error))
+      await readying
+      assert.equal(asked, 1)
+      assert.equal(first.binding.ready.L, undefined)
+      assert.notEqual(second.binding.ready.L, null)
+      assert.equal(stand.worked, 1)
+      first.presenter.dispose()
+      second.presenter.dispose()
+    })
+  } finally {
+    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    await loadArm3DRuntime()
+  }
+})
+
+test('a swap stopped while the modelled arm\'s code fails to come stops: no flat arm, no warning, nothing asked again', async () => {
+  const stand: Stand = { worked: 0 }
+  const warn = console.warn
+  const warned: string[] = []
+  console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(' ')) }
+  let asked = 0
+  let refuse!: () => void
+  const refused = new Promise<void>((resolve) => { refuse = resolve })
+  replaceArm3DRuntimeImport(async () => {
+    asked += 1
+    await refused
+    throw new Error('the chunk came back 503')
+  })
+  try {
+    await withStandIn(stand, async () => {
+      const { presenter, binding } = setUp()
+      const stop = new AbortController()
+      const readying = runStepsSliced(presenter.readySteps(binding), { ...slice, signal: stop.signal })
+      for (let i = 0; i < 5; i += 1) await new Promise(resolve => setTimeout(resolve, 0))
+      stop.abort()
+      refuse()
+      await assert.rejects(readying, error => isAbort(error))
+      assert.equal(binding.ready.L, undefined)
+      assert.deepEqual(warned, [])
+      assert.equal(asked, 1)
+      presenter.dispose()
+    })
+  } finally {
+    console.warn = warn
+    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    await loadArm3DRuntime()
+  }
+})
+
+test('readied straight through before the modelled arm\'s code is loaded, readying fails: it is not raised flat unnoticed', async () => {
+  replaceArm3DRuntimeImport(() => new Promise(() => {}))
+  try {
+    withStandIn({ worked: 0 }, () => {
+      const { presenter, binding } = setUp()
+      assert.throws(() => runSteps(presenter.readySteps(binding)), /modelled arm's code is not loaded/)
+      presenter.dispose()
     })
   } finally {
     replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))

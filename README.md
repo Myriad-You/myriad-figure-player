@@ -35,7 +35,7 @@ pnpm add github:Myriad-You/myriad-figure-player#<提交>
 2. **CSP 策略**：页面 Content Security Policy 需在 `worker-src` 中允许 `blob:`，并在 `connect-src` 中允许图集所在源。若被策略拦截，包不会抛错而是静默退回主线程读取（浏览器控制台仍会记一条 CSP 违规，每个页面仅试一次）；若浏览器不支持 Worker / `OffscreenCanvas` / `createImageBitmap`，同样退回主线程。
 3. **跨引擎解码差异**：在 Chromium 上图集会预解码（`<img>` 先调 `decode()`，纹理从再请求字节解码出的位图上传，解码不占主线程）；WebKit 与 Firefox 则照旧直接从 `<img>` 上传并在绘制时解码（实测在这些引擎上从位图上传或预解码 `<img>` 会产生不同的纹理字节）。
 4. **分片让出主线程与竞争中断**：加载其余步骤均切成短段在帧间让出主线程，换装期间旧形象继续绘制；仅半身形象 3D 手臂会在换装最后一步统一上传 GPU（同样分片不卡死页面，但该短暂窗口内画布停在上一帧）。`replaceLivePackage` / `loadAtlas` 在新装就绪后 resolve；若被后续调用或 `dispose()` 顶替，则不论处于哪一步都会以 `name === 'AbortError'` reject。
-5. **3D 手臂按需加载**：建模手势臂的代码不在主入口里，单独打成分块 `dist/chunks/arm3dRuntime.js`。页面第一次载入带建模手势臂的包时，才在准备阶段（旧形象照常绘制）用动态 `import()` 取这一块，之后的包不再等待；不带建模手势臂的包从不请求它。宿主的打包工具（Vite、webpack、esbuild 等）会照常把它拆成单独的文件，不需要额外配置。CSP 的 `script-src` 要允许它所在的源。分块取不到时，这个包的手势臂退回扁平画法并在控制台警告，载入不会失败；下一个包会再试着取。
+5. **3D 手臂按需加载**：建模手势臂的代码不在主入口里，单独打成分块 `dist/chunks/arm3dRuntime.js`。页面第一次载入带建模手势臂的包时，才在准备阶段（旧形象照常绘制）用动态 `import()` 取这一块，之后的包不再等待；不带建模手势臂的包从不请求它。Vite、webpack 会照常把它拆成单独的文件，不需要额外配置。esbuild 要用 ESM 输出并打开 `splitting`（`format: 'esm', splitting: true`）才会拆出来；不开时它被并进主文件，照样能用，只是主文件不变小。CSP 的 `script-src` 要允许它所在的源。分块取不到时，这个包的手势臂退回扁平画法并在控制台警告（`[figure] gesture arm drawn flat: its 3D code could not be fetched`），载入不会失败；下一个包会再试着取。
 
 ## 快速开始
 

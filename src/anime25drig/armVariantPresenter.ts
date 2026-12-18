@@ -178,13 +178,20 @@ export class Anime25DArmVariants {
   /** A side's arm as a 3D model worked out from its pictures, if it can be; null raises its gestures flat. */
   private* readyModelled(side: Anime25DArmSide, { layers, canvasHeight, sides }: ArmVariantBinding, gpu: Anime25DArmGpu, atlas?: { read?: ReadLayer; from?: AtlasSource }): Steps<{ arm: Arm3DSide; make: () => Steps<void> } | null> {
     const { bases } = sides[side]
+    // The modelled arm's code is loaded the first time a package has one (arm3dLoad.ts): sliced, the step waits for it
+    // here, while the outfit shown goes on being drawn. What is waited for never fails, so a stop asked meanwhile is
+    // thrown in here as one, and run straight through nothing is left unhandled.
+    let unfetched: { error: unknown } | undefined
+    if (!arm3DRuntime()) yield loadArm3DRuntime().then(() => {}, (error: unknown) => { unfetched = { error } })
+    const runtime = arm3DRuntime()
+    if (!runtime) {
+      // Run straight through (runSteps), nothing waits for the code: whoever does so loads it first.
+      if (!unfetched) throw new Error('the modelled arm\'s code is not loaded: ready the arm sliced (runStepsSliced), or load it first (loadArm3DRuntime)')
+      console.warn('[figure] gesture arm drawn flat: its 3D code could not be fetched (chunks/arm3dRuntime.js)', unfetched.error)
+      return null
+    }
+    const { Arm3DSide, Arm3DView } = runtime
     try {
-      // The modelled arm's code is loaded the first time a package has one (arm3dLoad.ts): sliced, the step waits for
-      // it here, while the outfit shown goes on being drawn.
-      if (!arm3DRuntime()) yield loadArm3DRuntime().then(() => {})
-      const runtime = arm3DRuntime()
-      if (!runtime) throw new Error('the modelled arm\'s code is not loaded: ready the arm sliced, or load it first (loadArm3DRuntime)')
-      const { Arm3DSide, Arm3DView } = runtime
       const view = (this.view ??= new Arm3DView(gpu.gl))
       const names = new Set(bases.map((base) => base.source.name))
       // A standing figure's arm pieces (a charm cut out of the sleeve) go with its drawn arm; a bust keeps its own.
