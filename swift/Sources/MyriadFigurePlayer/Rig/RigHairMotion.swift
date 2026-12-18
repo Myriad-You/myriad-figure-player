@@ -34,6 +34,11 @@ public struct RigHairMotion: Sendable {
             surface = try .init(rest: mesh.rest,indices: mesh.indices,along: along,pins: binding.secondary.input.hairlinePinWeights)
         }
     }
+    /// For a package taken in place of another: each lock's next two steps hang it still the way it hangs, from where
+    /// they find its root (bodyFrames.ts `chain.hanging = 2`).
+    public mutating func hangStill() {
+        for i in springs?.indices ?? 0..<0 { springs![i].chain.hanging = 2 }
+    }
     mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { binding.replacePoseCorrections(corrections) }
     public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { binding.updatePoseCorrections(driver: driver) }
     public mutating func step(frame: RigSecondaryDeformation.Frame, bodyPivot: SIMD2<Double>, wind: Bool, time: Double, elapsed: Double) throws {

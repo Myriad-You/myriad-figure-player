@@ -205,6 +205,11 @@ public struct RigAttachmentBindings: Sendable {
             }
         }
     }
+    /// For a package taken in place of another: every pendulum it hangs (an earring, a charm, a head ornament's chains, a
+    /// piece cut out of its host) hangs still from where its next two frames find its host (`hangStill`).
+    public mutating func hangStill() {
+        for i in entries.indices where entries[i].earwear != nil { entries[i].earwear!.hangStill() }
+    }
     /// A hidden host remains live when a directly attached child needs this frame's geometry.
     public func requiredHosts(visible: Set<Int>) -> Set<Int> { Set(dependents.compactMap { id,children in children.contains(where: visible.contains) ? id : nil }) }
     /// settleDependentLayers (layerFrameDeformation.ts:296) in draw order: each attachment's carry, then its pendulum,

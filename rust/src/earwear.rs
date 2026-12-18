@@ -51,6 +51,9 @@ pub(crate) struct Pendulum {
     /// How far toward you a standing figure's lean has carried her head besides, pixels
     /// (`headAhead`): it comes nearer on that too.
     pub ahead: f64,
+    /// Frames left that hang it still as it rests from where they find its host (earwearPhysics.ts `hanging`,
+    /// `hang_still`).
+    hanging: u8,
 }
 
 impl Pendulum {
@@ -69,7 +72,15 @@ impl Pendulum {
             pitch: 0.0,
             pitch_velocity: 0.0,
             ahead: 0.0,
+            hanging: 0,
         }
+    }
+
+    /// For a package taken in place of another (`hangStill`): its next two frames hang it still as it hangs from where
+    /// they find its host, the first of them on bones not yet posed, rather than carried as drawn and then swung by the
+    /// jump.
+    pub(crate) fn hang_still(&mut self) {
+        self.hanging = 2;
     }
 
     /// Follows its anchor carried to `x`, `y` on a host turned `host_roll`, at `now`; `yaw` and
@@ -81,7 +92,18 @@ impl Pendulum {
         let dt = self.time.map_or(0.0, |t| now - t);
         let [px, py, pz] = self.at;
         let jump = ((x - px).hypot(y - py)).hypot(z - pz);
-        if !enabled || self.time.is_none() || !(0.0..=0.1).contains(&dt) || jump > self.face_height * 0.4 {
+        if enabled && self.hanging > 0 {
+            // A repeat of a frame does not count.
+            if dt != 0.0 || self.time.is_none() {
+                self.hanging -= 1;
+            }
+            // Where the spring below rests: a share of the host's roll, and no pitch.
+            self.roll = host_roll * 0.15;
+            self.pitch = 0.0;
+            self.roll_velocity = 0.0;
+            self.pitch_velocity = 0.0;
+            self.has_velocity = false;
+        } else if !enabled || self.time.is_none() || !(0.0..=0.1).contains(&dt) || jump > self.face_height * 0.4 {
             self.roll = host_roll;
             self.pitch = 0.0;
             self.roll_velocity = 0.0;
@@ -118,6 +140,12 @@ impl Pendulum {
             self.at = [x, y, z];
             self.time = Some(now);
         }
+    }
+
+    /// Frames left that hang it still (`hang_still`).
+    #[cfg(test)]
+    pub(crate) fn hanging_frames(&self) -> u8 {
+        self.hanging
     }
 
     /// `step` on a frame `elapsed` after the last: one with no time in it hangs it but leaves it
@@ -261,6 +289,19 @@ impl Earwear {
             }
         }
         Earwear { earrings, sides }
+    }
+
+    /// For a package taken in place of another: each earring hangs still from where its next two frames find it.
+    pub(crate) fn hang_still(&mut self) {
+        for e in &mut self.earrings {
+            e.pendulum.hang_still();
+        }
+    }
+
+    /// Each earring's frames left hanging still (`hang_still`), then each cut piece's.
+    #[cfg(test)]
+    pub(crate) fn hanging_frames(&self, pieces: &Pieces) -> Vec<u8> {
+        self.earrings.iter().map(|e| &e.pendulum).chain(pieces.0.iter().map(|p| &p.pendulum)).map(Pendulum::hanging_frames).collect()
     }
 
     /// Whether the layer hangs from where it is held, swinging or bending (`earwearPhysics`).
@@ -503,6 +544,13 @@ impl Pieces {
                 let w = if physics { p.bend[i] as f64 } else { 0.0 };
                 *v = [(a[0] + (held[0] + w * (swung[0] - held[0])) * grown) as f32, (a[1] + (held[1] + w * (swung[1] - held[1])) * grown) as f32];
             }
+        }
+    }
+
+    /// For a package taken in place of another: each piece hangs still from where its next two frames find its host.
+    pub(crate) fn hang_still(&mut self) {
+        for p in &mut self.0 {
+            p.pendulum.hang_still();
         }
     }
 
