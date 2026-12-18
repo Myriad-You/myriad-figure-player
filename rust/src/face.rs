@@ -235,6 +235,7 @@ enum TorsoMode {
 /// The mouth materials in the Mac's order.
 pub(crate) const CLOSE: usize = 0;
 pub(crate) const OPEN: usize = 1;
+pub(crate) const MANIAC: usize = 5;
 const ROUND: usize = 3;
 pub(crate) const MATERIALS: [&str; 6] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthManiac"];
 
@@ -566,20 +567,35 @@ pub fn open_mix(d: &Driver) -> f32 {
     smooth((d[Key::mouthOpen] - (0.02 + ease * 0.08)) / (0.53 + ease * 0.17)) * (1.0 - smooth(d[Key::mouthSeal]))
 }
 
-/// How much each shape the open mouth takes: `(open, wide, round, narrow)`, summing to 1.
 /// How strongly each drawn mouth is called for (`RigMouthTransition.scores`), in `MOUTHS` order.
 pub(crate) fn mouth_scores(d: &Driver) -> [f32; 6] {
+    scores_under(d, d[Key::maniac])
+}
+
+/// The same were her maniac's mouth called for by `maniac`.
+fn scores_under(d: &Driver, maniac: f32) -> [f32; 6] {
     let presence = smoother((d[Key::mouthOpen].clamp(0.0, 1.0) - 0.035) / (0.14 + d[Key::mouthEase].clamp(0.0, 1.0) * 0.04)) * (1.0 - smoother(d[Key::mouthSeal].clamp(0.0, 1.0)));
     let unit = |k: Key| d[k].clamp(0.0, 1.0);
     let total = unit(Key::mouthWide) + unit(Key::mouthRound) + unit(Key::mouthNarrow);
     let k = if total > 1.0 { 1.0 / total } else { 1.0 };
     let (w, r, n) = (unit(Key::mouthWide) * k, unit(Key::mouthRound) * k, unit(Key::mouthNarrow) * k);
     let ordinary = (1.0 - w - r - n).max(0.0);
-    let maniac = smoother(unit(Key::maniac));
+    let maniac = smoother(maniac.clamp(0.0, 1.0));
     let regular = 1.0 - maniac;
     [(1.0 - presence) * regular, presence * ordinary * regular, presence * w * regular, presence * r * regular, presence * n * regular, maniac]
 }
 
+/// The mouth called for most: of two called for alike, the first.
+pub(crate) fn strongest(scores: &[f32; 6]) -> usize {
+    (1..scores.len()).fold(CLOSE, |best, i| if scores[i] > scores[best] { i } else { best })
+}
+
+/// Her mouth under the maniac's: the one called for most were that not called for (`regularMouthMaterial`).
+pub(crate) fn regular_mouth(d: &Driver) -> usize {
+    strongest(&scores_under(d, 0.0))
+}
+
+/// How much each shape the open mouth takes: `(open, wide, round, narrow)`, summing to 1.
 pub(crate) fn shape_shares(d: &Driver) -> [f32; 4] {
     let (w, r, n) = (d[Key::mouthWide].max(0.0), d[Key::mouthRound].max(0.0), d[Key::mouthNarrow].max(0.0));
     let sum = w + r + n;

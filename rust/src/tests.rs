@@ -704,6 +704,25 @@ fn her_chest_moves_after_her_head_and_her_top_rises_with_her_breath() {
     assert!(read(Some(wrong)).is_ok() && read(Some(json!("flat"))).is_err());
 }
 
+/// How many points a key's lattice has across is a whole number however it is written (`Number.isInteger`), from 2 to 64.
+#[test]
+fn a_turn_keys_grid_is_a_whole_number_however_it_is_written() {
+    let key = |across: serde_json::Value| {
+        let mut key = json!({"plus": lattice(-12.0), "minus": lattice(12.0)});
+        key["plus"]["grid"] = across;
+        json!({ "face": key })
+    };
+    let read = |which: &str, across: serde_json::Value| Playback::read(&manifest_with(vec![layer("face", "face", None, None, [80.0, 60.0, 140.0, 140.0])], json!({ which: key(across) })));
+    let whole = read("turnKeyforms", json!(2)).unwrap();
+    assert!(whole.turn_keyforms.is_some());
+    assert_eq!(read("turnKeyforms", json!(2.0)).unwrap().turn_keyforms, whole.turn_keyforms);
+    for across in [json!(2.5), json!("2"), json!(null), json!(-2.0), json!(1.0), json!(65.0), json!(1e300)] {
+        assert!(read("turnKeyforms", across.clone()).is_err(), "{across}");
+        assert!(read("bodyTurnKeyforms", across.clone()).unwrap().body_turn_keyforms.is_none(), "{across}");
+    }
+    assert!(read("bodyTurnKeyforms", json!(2.0)).unwrap().body_turn_keyforms.is_some());
+}
+
 #[test]
 fn a_package_is_taken_or_refused_as_every_reader_of_the_format_does() {
     // contracts/figure_package_conformance.json, which the server's and the TypeScript player's validators are held to.

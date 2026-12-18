@@ -170,6 +170,8 @@ mod tests_frame;
 #[cfg(test)]
 mod tests_light;
 #[cfg(test)]
+mod tests_mouth;
+#[cfg(test)]
 mod tests_host;
 #[cfg(test)]
 mod tests_pose;

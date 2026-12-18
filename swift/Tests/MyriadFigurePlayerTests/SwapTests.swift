@@ -110,6 +110,29 @@ private let placeTolerance = 2e-4
     try replacedMidMotion(try swapOracle(name))
 }
 
+/// A chest off between two that are on takes none of the first's motion to the last (`carryChestSpring` with no scale): her
+/// top goes as after one that never moved. After a chest that was on, it goes on as that was moving.
+@Test @MainActor func aChestOffBetweenTwoThatAreOnLeavesTheNextAtRest() throws {
+    let oracle = try swapOracle("swap-oracle-from-man"), (man, woman) = try swapPackages(oracle)
+    /// Her top in the frames after the second of two swaps, the packages taken in turn while her head and body go.
+    func top(_ first: RigPreviewAsset, _ second: RigPreviewAsset) throws -> [[Double]] {
+        var player = try RigFigurePlayer(asset: first, random: { 0.5 }), seen: [[Double]] = []
+        player.driving.set(["headYaw": .number(0.9), "headPitch": .number(0.8), "bodyLean": .number(0.6)])
+        for frame in 0..<40 {
+            if frame == 20 { player.driving.set(["headYaw": .number(-0.9), "headPitch": .number(-0.8), "bodyLean": .number(-0.6)]) }
+            if frame == 26 { try player.replace(asset: second) }
+            if frame == 32 { try player.replace(asset: woman) }
+            let drawn = try verticesDrawn(player.tick(1.0 / 60), scene: player.scene)
+            if frame >= 32 { seen.append(try #require(drawn.first { $0["name"] as? String == "topwear" }?["drawn"] as? [Double])) }
+        }
+        return seen
+    }
+    func apart(_ a: [[Double]], _ b: [[Double]]) -> Double { zip(a.joined(), b.joined()).map { abs($0 - $1) }.max() ?? .infinity }
+    let between = try top(woman, man), still = try top(man, man), moving = try top(woman, woman)
+    #expect(apart(between, still) == 0, "\(apart(between, still)) px from one that never moved")
+    #expect(apart(moving, still) > 0.1, "\(apart(moving, still)) px: her chest was to be moving")
+}
+
 @MainActor private func replacedMidMotion(_ oracle: [String: Any]) throws {
     let swapAt = try #require(oracle["swapAt"] as? Int), dt = oracleNumber(oracle["dt"])
     let (first, next) = try swapPackages(oracle)
