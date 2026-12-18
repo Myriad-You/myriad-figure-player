@@ -12,7 +12,8 @@ import simd
 /// The test playback (PlayerTests.swift) standing on a ground at 600 below her hips at 400: her legs and shoes, a sleeve,
 /// a skirt, laces and a tag on her left shoe (the tag hanging on its own: the inventory has it dangle), a bow on her left
 /// thigh, a charm worn on her sleeve, and a ribbon low on her skirt, where she stands but no limb is under it.
-private func shod() throws -> RigSceneMotion {
+/// `sided`: false, her legs and shoes are given no side.
+private func shod(sided: Bool = true) throws -> RigSceneMotion {
     func layer(_ name: String, _ role: String, _ rect: [Double], side: String? = nil, mount: String? = nil) -> JSONValue {
         var fields: [String: JSONValue] = ["name": .string(name), "role": .string(role), "group": .string("body"), "side": side.map(JSONValue.string) ?? .null, "fade": .null, "phys": .null,
                  "x": .number(rect[0]), "y": .number(rect[1]), "w": .number(rect[2]), "h": .number(rect[3]), "z": .number(0), "depth": .number(1),
@@ -21,10 +22,10 @@ private func shod() throws -> RigSceneMotion {
         return .object(fields)
     }
     let data = try playback(sampleLayers + [
-        layer("legwear-L", "legwear", [110, 400, 35, 190], side: "L"),
-        layer("legwear-R", "legwear", [155, 400, 35, 190], side: "R"),
-        layer("footwear-L", "footwear", [100, 560, 60, 40], side: "L"),
-        layer("footwear-R", "footwear", [150, 560, 60, 40], side: "R"),
+        layer("legwear-L", "legwear", [110, 400, 35, 190], side: sided ? "L" : nil),
+        layer("legwear-R", "legwear", [155, 400, 35, 190], side: sided ? "R" : nil),
+        layer("footwear-L", "footwear", [100, 560, 60, 40], side: sided ? "L" : nil),
+        layer("footwear-R", "footwear", [150, 560, 60, 40], side: sided ? "R" : nil),
         layer("handwear-R", "handwear", [190, 240, 30, 160], side: "R"),
         layer("bottomwear", "bottomwear", [90, 380, 120, 140]),
         layer("laces", "objects", [105, 565, 30, 20]),
@@ -47,6 +48,20 @@ private func shod() throws -> RigSceneMotion {
 
 private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
     try #require(scene.bindings.geometry.layers.firstIndex { $0.entry.source.name == name })
+}
+
+@Test @MainActor func herLegsAndShoesOfNoSideStandOnTheSidesTheyAreDrawnOnAndTradePlacesAsHers() throws {
+    let sided = try shod(), sideless = try shod(sided: false)
+    for name in ["legwear-L", "legwear-R", "footwear-L", "footwear-R"] {
+        let own = try index(sideless, name)
+        // On the leg it is drawn over (bindStanding), not carried whole...
+        #expect(sideless.bindings.layers[own].policy.shaderGlobalTransform == false, "\(name)")
+        #expect(sideless.bindings.hosts[sideless.bindings.geometry.layers[own].id]?.binding.input.standing ==
+                sided.bindings.hosts[sided.bindings.geometry.layers[own].id]?.binding.input.standing, "\(name)")
+    }
+    // ...and drawn with that leg as the freer one comes over the other (legOrder.ts).
+    #expect(sideless.legOrder?.slots == sided.legOrder?.slots)
+    #expect(sideless.legOrder?.sides == sided.legOrder?.sides)
 }
 
 @Test @MainActor func onlyAPieceOnHerLowerLegStandsWithTheLimbItIsHeldOn() throws {

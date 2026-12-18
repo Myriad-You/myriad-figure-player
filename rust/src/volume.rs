@@ -174,8 +174,15 @@ impl Volumes {
     /// Takes her head's volume as it was moving from `last`, on the package this one replaces (the TypeScript body's one
     /// `headJelly`), giving by the same share of her head's length, but not where her chin was nor how that moved, which
     /// says nothing of how hers moves now, nor where the first step finds hers, a standing figure's hips tilting with her
-    /// lean only as that step ends (`changeElement`); each sleeve's starts at rest, as its are made anew.
-    pub(crate) fn carry_on(&mut self, last: &Volumes) {
+    /// lean only as that step ends (`changeElement`); each sleeve's starts at rest, as its are made anew, and on a
+    /// `standing` figure not from where that first step finds its shoulder either (`takeUnposed`). A bust's bones are
+    /// posed already.
+    pub(crate) fn carry_on(&mut self, last: &Volumes, standing: bool) {
+        if standing {
+            for (_, _, jelly) in &mut self.sleeves {
+                jelly.unposed = true;
+            }
+        }
         if let (Some((element, jelly)), Some((before, was))) = (&mut self.head, &last.head) {
             let scale = element.length / before.length;
             // A length she has none of, or none to speak of, is nothing to go by: at rest, as made.

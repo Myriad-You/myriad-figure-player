@@ -122,7 +122,8 @@ const NOT_ON_LEGS: [&str; 5] = ["handwear", "topwear", "bottomwear", "neckwear",
 pub(crate) fn stands(layer: &Layer, hip: f64, ground: f64) -> bool {
     match layer.role.as_str() {
         "bottomwear" => true,
-        "legwear" | "footwear" => matches!(layer.side.as_deref(), Some("L" | "R")),
+        // One its package gives no side is on the side it is drawn on, as its bones carry it.
+        "legwear" | "footwear" => true,
         role => layer.group.as_deref() == Some("body") && !NOT_ON_LEGS.contains(&role) && (layer.middle()[1] - hip) / (ground - hip).max(1.0) > 0.45,
     }
 }

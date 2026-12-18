@@ -582,14 +582,22 @@ const LEG_LEAD: f64 = 0.02;
 
 impl LegOrder {
     /// Each leg's legwear and footwear, and what is held on them (`hosts`: the layer each is held
-    /// on, whether it hangs from it or stands with it).
-    fn of(layers: &[Layer], hosts: &[(usize, usize)]) -> Option<LegOrder> {
+    /// on, whether it hangs from it or stands with it). A leg or a shoe its package gives no side
+    /// is on the side it is drawn on, of her hips' middle (`hips_x`), as it stands
+    /// (`RigStanding.bind`).
+    fn of(layers: &[Layer], hips_x: f64, hosts: &[(usize, usize)]) -> Option<LegOrder> {
         // By name, as the reference player has it: of two layers of one name, the later's.
         let mut by_name = HashMap::new();
         for layer in layers.iter().filter(|l| l.role == "legwear" || l.role == "footwear") {
-            if let Some(side) = ["L", "R"].iter().position(|s| layer.side.as_deref() == Some(s)) {
-                by_name.insert(layer.name.as_str(), side);
-            }
+            let side = match layer.side.as_deref() {
+                Some("L") => 0,
+                Some("R") => 1,
+                _ => {
+                    let [x, _, w, _] = layer.rect();
+                    usize::from(x + w / 2.0 >= hips_x)
+                }
+            };
+            by_name.insert(layer.name.as_str(), side);
         }
         let leg = |i: usize| by_name.get(layers[i].name.as_str()).copied();
         let (mut slots, mut sides) = (Vec::new(), Vec::new());
@@ -1060,6 +1068,7 @@ impl Body {
             None => (None, None),
         };
         let ground = Some((rest.hips[1], rest.ground_y));
+        let hips_x = rest.hips[0];
         Some(Body {
             pitch,
             turn,
@@ -1113,6 +1122,7 @@ impl Body {
                 .collect(),
             legs: LegOrder::of(
                 &playback.layers,
+                hips_x,
                 &playback
                     .attachments
                     .iter()

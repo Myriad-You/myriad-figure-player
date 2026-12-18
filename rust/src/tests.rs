@@ -1263,7 +1263,7 @@ fn standing_she_shifts_her_weight_onto_one_foot_and_the_free_knee_bends_in_over_
         piece("legwear-R", "legwear", Some("R"), [155.0, 180.0, 35.0, 210.0]),
         piece("bottomwear", "bottomwear", None, [100.0, 160.0, 100.0, 70.0]),
     ];
-    let playback = Playback::read(&manifest_with(layers.clone(), json!({"anchors": anchors}))).unwrap();
+    let playback = Playback::read(&manifest_with(layers.clone(), json!({"anchors": anchors.clone()}))).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     assert!(Body::new(&sample(), &Mesh::build(&sample()).unwrap().ranges, &Mesh::build(&sample()).unwrap().rest, None).is_none());
     let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
@@ -1312,6 +1312,28 @@ fn standing_she_shifts_her_weight_onto_one_foot_and_the_free_knee_bends_in_over_
     body.pass_legs();
     let order = body.order(playback.layers.len()).unwrap();
     assert!(order.iter().position(|&i| i == 1) > order.iter().position(|&i| i == 2), "{order:?}");
+    // Legs her package gives no side stand on the sides they are drawn on (`bindStanding`): they bend, and trade
+    // places, as hers do.
+    let sideless: Vec<_> = layers
+        .iter()
+        .map(|l| {
+            let mut l = l.clone();
+            if l["role"] == "legwear" {
+                l["side"] = serde_json::Value::Null;
+            }
+            l
+        })
+        .collect();
+    let playback = Playback::read(&manifest_with(sideless, json!({"anchors": anchors}))).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut body = Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+    for _ in 0..606 {
+        body.ask_and_step(0.6, 1.0 / 60.0, |_, _| None, |p| p, Default::default(), true);
+    }
+    assert_eq!(carried(&body), out);
+    body.pass_legs();
+    assert_eq!(body.order(playback.layers.len()).unwrap(), order);
 }
 
 #[test]

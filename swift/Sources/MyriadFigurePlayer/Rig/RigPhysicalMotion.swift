@@ -60,6 +60,8 @@ public struct RigPhysicalMotion: Sendable {
         writeChestTargets()
         chest.carry(scale: chestScale,target: chestSpringTarget)
         bindFrame(&frame,layers: layers)
+        // A standing figure's bones are posed only as the first step ends, her lean held; a bust's are posed already.
+        if frame.standing != nil { softBody.takeUnposed() }
     }
     private mutating func bindFrame(_ frame: inout RigSecondaryDeformation.Frame, layers: [RigSoftBodyMotion.Layer]) {
         let c = configuration, p = c.chestProfile

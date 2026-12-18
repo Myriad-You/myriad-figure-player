@@ -35,6 +35,10 @@ public struct RigJellyVolume: Codable, Sendable {
         along *= scale; across *= scale; alongVelocity *= scale; acrossVelocity *= scale
         samples = 0; accelerationX = 0; accelerationY = 0; unposed = true
     }
+    /// A volume made for a package just taken in place of another (`takeUnposed`): where the first step finds its anchor
+    /// says nothing, a standing figure's hips tilting with her lean only as that step ends. It starts at rest, from where
+    /// the step after finds it.
+    public mutating func takeUnposed() { unposed = true }
     public mutating func step(anchorX: Double, anchorY: Double, axisX: Double, axisY: Double, length: Double, elapsed: Double, dynamic: Bool) {
         let dt = elapsed.isFinite ? max(0,elapsed) : 0
         guard dynamic, anchorX.isFinite, anchorY.isFinite, length > 0 else { reset(anchorX,anchorY); return }

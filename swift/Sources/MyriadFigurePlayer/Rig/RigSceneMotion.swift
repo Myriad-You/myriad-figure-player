@@ -105,8 +105,11 @@ public struct RigSceneMotion: Sendable {
         frame.bodyKeyShare = RigBodyTurnKeyforms.bodyKeyShare(doc)
         physics = try .init(configuration: doc.physicalConfiguration,frame: &frame,layers: Self.softLayers(bindings))
         secondary = frame; presentation = try .init(configuration: doc.visibleConfiguration); collar = bindings.geometry.collar?.mesh
+        // A leg or a shoe is on the leg it stands on (bindStanding): one its package gives no side, on the side it is drawn on.
         legOrder = RigLegOrder(zip(bindings.geometry.layers,bindings.surfaces.attachments.entries).map { g,entry in
-            .init(name: g.entry.source.name,role: g.entry.source.role,side: g.entry.source.side,hostName: entry.attachment?.hostName,rides: entry.rides) })
+            var side = g.entry.source.side
+            if case .leg(let leg)? = bindings.hosts[g.id]?.binding.input.standing { side = leg.side }
+            return .init(name: g.entry.source.name,role: g.entry.source.role,side: side,hostName: entry.attachment?.hostName,rides: entry.rides) })
         let rests = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
         positions = rests
         // A side whose gesture arms carry a model plays them as it, taken from the atlas as the package gives it, her cloths
