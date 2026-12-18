@@ -216,18 +216,19 @@ test('a standing figure\'s sleeves, her package the first she has, sense her arm
   assert.ok(frames[2]!.sleeve > 1e-6, `sleeve ${frames[2]!.sleeve}`)
 })
 
+/** A bust with a lock of hair and an earring. */
+function haired() {
+  const outfit = bust(1)
+  const lock = {
+    frontHair: false,
+    springs: [{ supportX: 0, supportY: 0, rootX: 500, rootY: 120, chain: createHairChain(500, 120, 500, 300, 5), phase: 0, lengthRatio: 1, amplitudeScale: 1, stiffnessScale: 1, dampingScale: 1 }],
+    earwearPhysics: new EarwearPhysics(60, 120, 1),
+    secondaryDeformation: { source: { role: 'back-hair', group: 'head', x: 450, y: 100, w: 100, h: 200, depth: 1 } },
+  } as unknown as Anime25DGpuLayer
+  return { outfit: { ...outfit, layers: [...outfit.layers, lock] }, lock: lock as unknown as { springs: { chain: HairChain }[], earwearPhysics: EarwearPhysics } }
+}
+
 test('her hair and what hangs from her, made anew, hang still where the next steps find them after a swap, not on her first package', () => {
-  /** A bust with a lock of hair and an earring. */
-  const haired = () => {
-    const outfit = bust(1)
-    const lock = {
-      frontHair: false,
-      springs: [{ supportX: 0, supportY: 0, rootX: 500, rootY: 120, chain: createHairChain(500, 120, 500, 300, 5), phase: 0, lengthRatio: 1, amplitudeScale: 1, stiffnessScale: 1, dampingScale: 1 }],
-      earwearPhysics: new EarwearPhysics(60, 120, 1),
-      secondaryDeformation: { source: { role: 'back-hair', group: 'head', x: 450, y: 100, w: 100, h: 200, depth: 1 } },
-    } as unknown as Anime25DGpuLayer
-    return { outfit: { ...outfit, layers: [...outfit.layers, lock] }, lock: lock as unknown as { springs: { chain: HairChain }[], earwearPhysics: EarwearPhysics } }
-  }
   const first = haired()
   const next = haired()
   play([[0, first.outfit], [240, next.outfit]], () => ({ headRoll: 0.4 }), 241)
@@ -237,4 +238,11 @@ test('her hair and what hangs from her, made anew, hang still where the next ste
   // The next one's: of two steps hung still, one is taken; of the earring's two frames, none yet drawn.
   assert.equal(next.lock.springs[0]!.chain.hanging, 1)
   assert.equal(Reflect.get(next.lock.earwearPhysics, 'hanging'), 2)
+})
+
+test('swapped in with physics off, her hair and what hangs from her are not left to hang still once it is on', () => {
+  const next = haired()
+  play([[0, haired().outfit], [240, next.outfit]], () => ({ headRoll: 0.4, physics: false }), 243)
+  assert.equal(next.lock.springs[0]!.chain.hanging, 0)
+  assert.equal(Reflect.get(next.lock.earwearPhysics, 'hanging'), 0)
 })

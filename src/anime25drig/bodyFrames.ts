@@ -363,9 +363,12 @@ export class Anime25DBodyFrames {
     }
     if (this.hangsStill) {
       this.hangsStill = false
-      for (const layer of layers) {
-        for (const spring of layer.springs ?? []) spring.chain.hanging = 2
-        layer.earwearPhysics?.hangStill()
+      // Without physics they are drawn where her pose holds them anyway: left to hang still, they would wait for it.
+      if (e.physics) {
+        for (const layer of layers) {
+          for (const spring of layer.springs ?? []) spring.chain.hanging = 2
+          layer.earwearPhysics?.hangStill()
+        }
       }
     }
     hairSpringFrame.time = time
