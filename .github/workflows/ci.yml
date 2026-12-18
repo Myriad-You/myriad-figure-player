@@ -30,6 +30,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm check-entry-split
       - run: pnpm pack --dry-run
 
   # The Rust/wgpu player (rust/). Its GPU tests draw on Mesa's software Vulkan (lavapipe).

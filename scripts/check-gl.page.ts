@@ -6,6 +6,7 @@
 
 import type { FigureLight } from '../src/anime25drig/light'
 import type { Anime25DPlaybackDocument } from '../src/anime25drig/types'
+import { loadArm3DRuntime } from '../src/anime25drig/arm3dLoad'
 import { FIGURE_CANVAS, modelledFigure } from '../src/anime25drig/armFigure.test-support'
 import { Anime25DArmVariants } from '../src/anime25drig/armVariantPresenter'
 import { Anime25DBasicDriving } from '../src/anime25drig/basicDriving'
@@ -237,6 +238,8 @@ async function arms(report: GlReport): Promise<void> {
   console.warn = (...args: unknown[]) => { report.arms.warned.push(args.map(String).join(' ')) }
   naming = fragment => `arm ${programName(fragment) === 'other' ? 'program' : programName(fragment)}`
   const presenter = new Anime25DArmVariants()
+  // Readied straight through (runSteps), a modelled arm needs its code loaded first (arm3dLoad.ts).
+  await loadArm3DRuntime()
   try {
     const binding = presenter.measure(layers, FIGURE_CANVAS.height, { gl, atlas: image, canvasWidth: FIGURE_CANVAS.width })
     runSteps(presenter.readySteps(binding))
