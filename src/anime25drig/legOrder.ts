@@ -12,6 +12,8 @@ interface LegLayer {
   attachment?: { hostName?: string } | null
   /** A piece drawn on a leg or a shoe that stands with it without hanging from it (standOnLimb): that layer's name. */
   rides?: string | null
+  /** The leg it stands on (bindStanding): a leg or a shoe its package gives no side is on the side it is drawn on. */
+  secondaryDeformation?: { standing?: { kind: string; side?: 'L' | 'R' } | null } | null
 }
 
 /**
@@ -38,7 +40,8 @@ export class LegOrder<T> {
   static of<T extends LegLayer>(layers: readonly T[]): LegOrder<T> | null {
     const legSide = new Map<string, 'L' | 'R'>()
     for (const layer of layers) {
-      const side = layer.source.side
+      const leg = layer.secondaryDeformation?.standing
+      const side = leg?.kind === 'leg' ? leg.side : layer.source.side
       if (LEG_ROLES.has(layer.source.role) && (side === 'L' || side === 'R')) legSide.set(layer.source.name, side)
     }
     const slots: number[] = []

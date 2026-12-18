@@ -102,7 +102,8 @@ test('a leg or a shoe of no side stands on the side it is drawn on, the one its 
       const leg = bindStanding(role, layer, anchors)
       assert.equal(leg?.kind === 'leg' && leg.side, side, `${role} at ${x}`)
       assert.deepEqual(bindFigureSkin(role, layer, rest), { kind: 'leg', side }, `${role} at ${x}`)
-      // ...and is not carried whole: its points go with the leg, bending at the knee and turning as its column.
+      // ...and, standing, is not carried whole by the policy the layer is bound with (layerGpuAssembly asks it so): its
+      // points go with the leg, bending at the knee and turning as its column.
       assert.equal(resolveAnime25DLayerDeformationPolicy({ baseRole: role, fade: null, hairPhysics: false, hasBangWeights: false, hasFrontHairParallax: false, hasCollarContact: false, standing: Boolean(leg) }).shaderGlobalTransform, false)
     }
   }

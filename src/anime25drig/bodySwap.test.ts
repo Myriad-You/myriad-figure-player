@@ -168,13 +168,18 @@ test('held nodded and replaced by herself, her chin and shoulders do not move', 
 
 test('leant and replaced by one that stands, its hips tilting only as the first step ends, her head and sleeves are not flung', () => {
   const standing = bust(1, { standing: true })
-  for (const first of [standing, bust(1), bust(0.4, { standing: true })]) {
+  // (One whose face has no height has no head's volume.)
+  const faceless = bust(1)
+  faceless.playback.anchors.face.y1 = faceless.playback.anchors.face.y0
+  for (const first of [standing, bust(1), bust(0.4, { standing: true }), faceless]) {
     for (const bodyLean of [0.12, 0.5, 1]) {
       const frames = play([[0, first], [240, standing]], () => ({ bodyLean }), 360)
       const chin = frames.slice(240).map(f => f.chin)
       assert.ok(spread(chin) < 1e-3, `her chin stays: ${spread(chin)}`)
       // A bust's arms hang otherwise than a standing figure's: hers go there. (Her sleeves' cloth is made anew, at rest.)
-      for (const key of first.playback.anchors.groundY === undefined ? ['head', 'sleeve'] as const : ['head', 'armL', 'armR', 'sleeve'] as const) {
+      // (A faceless one's head had nothing to go on from.)
+      const keys = first === faceless ? ['sleeve'] as const : first.playback.anchors.groundY === undefined ? ['head', 'sleeve'] as const : ['head', 'armL', 'armR', 'sleeve'] as const
+      for (const key of keys) {
         const off = Math.max(...frames.slice(240).map(f => Math.abs(f[key] - frames[239]![key])))
         assert.ok(off < 1e-4, `${key} ${off} at a lean of ${bodyLean}`)
       }
