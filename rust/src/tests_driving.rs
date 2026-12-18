@@ -100,7 +100,7 @@ fn plays(name: &str) -> Worst {
             before = now;
             for (i, &key) in numbers.iter().enumerate() {
                 let there = s["current"][i].as_f64().unwrap();
-                let off = (p.current()[key] as f64 - there).abs();
+                let off = (p.current()[key] - there).abs();
                 assert!(off <= NUMBERS, "{at}: {key:?} {} against {there}", p.current()[key]);
                 if off > worst.number.0 {
                     worst.number = (off, format!("{at} {key:?}"));

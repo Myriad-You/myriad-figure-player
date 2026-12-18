@@ -97,11 +97,11 @@ impl Profile {
 
     /// `RigMotionEnvelope.project`: `target` within her limits, what each key cannot take passed on.
     pub fn project(&self, target: &mut Driver) {
-        let get = |d: &Driver, k: Key| finite(d[k] as f64);
-        let shift = |d: &mut Driver, k: Key, offset: f64| d[k] = add(d[k] as f64, offset) as f32;
+        let get = |d: &Driver, k: Key| finite(d[k]);
+        let shift = |d: &mut Driver, k: Key, offset: f64| d[k] = add(d[k], offset);
         let pitch = get(target, Key::angleY);
         let limited = soft_limit(pitch, self.pitch);
-        target[Key::angleY] = limited as f32;
+        target[Key::angleY] = limited;
         let residual = pitch - limited;
         let amount = residual.abs();
         if amount > 1e-6 {
@@ -120,17 +120,17 @@ impl Profile {
             for (key, vertical) in [(Key::armY, true), (Key::armPos, false)] {
                 let value = get(target, key);
                 let limited = soft_limit(value, self.rigid_arm);
-                target[key] = limited as f32;
+                target[key] = limited;
                 transfer_arm(target, value - limited, vertical);
             }
         }
-        target[Key::torsoTurn] = soft_limit(get(target, Key::torsoTurn), self.torso) as f32;
+        target[Key::torsoTurn] = soft_limit(get(target, Key::torsoTurn), self.torso);
         for key in [Key::armRaiseL, Key::armRaiseR, Key::armSwingL, Key::armSwingR] {
-            target[key] = soft_limit(get(target, key), self.rigid_arm) as f32;
+            target[key] = soft_limit(get(target, key), self.rigid_arm);
         }
         let body = get(target, Key::body);
         let limited = soft_limit(body, self.torso);
-        target[Key::body] = limited as f32;
+        target[Key::body] = limited;
         let (residual, amount) = (body - limited, (body - limited).abs());
         if amount > 1e-6 {
             let (direction, side) = (sign(residual), preferred_side(target));
@@ -142,7 +142,7 @@ impl Profile {
         if self.head_turn.limit < 1.0 || self.head_tilt.limit < 1.0 {
             let yaw = get(target, Key::angleX);
             let limited = soft_limit(yaw, self.head_turn);
-            target[Key::angleX] = limited as f32;
+            target[Key::angleX] = limited;
             let residual = yaw - limited;
             if residual.abs() > 1e-6 {
                 shift(target, Key::body, residual * 0.45);
@@ -150,8 +150,8 @@ impl Profile {
             }
             let roll = get(target, Key::angleZ);
             let limited = soft_limit(roll, self.head_tilt);
-            target[Key::angleZ] = limited as f32;
-            target[Key::body] = soft_limit(add(target[Key::body] as f64, (roll - limited) * 0.3), self.torso) as f32;
+            target[Key::angleZ] = limited;
+            target[Key::body] = soft_limit(add(target[Key::body], (roll - limited) * 0.3), self.torso);
         }
     }
 }
@@ -163,7 +163,7 @@ fn transfer_arm(target: &mut Driver, residual: f64, vertical: bool) {
         return;
     }
     let (side, direction) = (preferred_side(target), sign(residual));
-    let mut shift = |k: Key, offset: f64| target[k] = add(target[k] as f64, offset) as f32;
+    let mut shift = |k: Key, offset: f64| target[k] = add(target[k], offset);
     shift(Key::angleX, direction * amount * if vertical { 0.18 } else { 0.3 });
     shift(Key::angleZ, side * amount * if vertical { 0.28 } else { 0.16 });
     shift(Key::body, direction * amount * 0.24);
@@ -194,7 +194,7 @@ fn sign(value: f64) -> f64 {
 
 /// Which way she leans her head, −1…1, for what a key cannot take to go that way.
 fn preferred_side(d: &Driver) -> f64 {
-    clamp(finite(d[Key::angleZ] as f64 * 0.7 + d[Key::angleX] as f64 * 0.3) / 0.08, -1.0, 1.0)
+    clamp(finite(d[Key::angleZ] * 0.7 + d[Key::angleX] * 0.3) / 0.08, -1.0, 1.0)
 }
 
 fn add(value: f64, offset: f64) -> f64 {
@@ -276,7 +276,7 @@ mod tests {
         d[Key::angleX] = 1.0;
         hand.project(&mut d);
         // About 5° of her keyed 30°.
-        assert!((d[Key::angleX] as f64 - 0.091 / 0.52).abs() < 1e-5, "{}", d[Key::angleX]);
+        assert!((d[Key::angleX] - 0.091 / 0.52).abs() < 1e-5, "{}", d[Key::angleX]);
         assert!(d[Key::eyeX] > 0.3 && d[Key::body] > 0.3);
     }
 

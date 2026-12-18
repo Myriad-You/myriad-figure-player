@@ -321,8 +321,9 @@ impl Hair {
 
     /// Steps every lock from where the layer's mesh now holds its root (`base`, before the hair),
     /// carried into the picture by `support` (her body's roll and lift, which her drawing takes
-    /// after): its root goes where it is seen, so a lock lags her body as it rolls and rises.
-    pub(crate) fn step(&mut self, base: &[[f32; 2]], rest: &[[f32; 2]], f: &HairFrame, support: impl Fn([f64; 2]) -> [f64; 2]) {
+    /// after, about the lock's root): its root goes where it is seen, so a lock lags her body as it
+    /// rolls and rises.
+    pub(crate) fn step(&mut self, base: &[[f32; 2]], rest: &[[f32; 2]], f: &HairFrame, support: impl Fn([f64; 2], [f64; 2]) -> [f64; 2]) {
         for layer in &mut self.layers {
             let tuning = if layer.front { FRONT } else { REAR };
             for lock in &mut layer.locks {
@@ -332,7 +333,7 @@ impl Hair {
                     x += (base[v][0] as f64 - rest[v][0] as f64) * w;
                     y += (base[v][1] as f64 - rest[v][1] as f64) * w;
                 }
-                let [x, y] = support([x, y]);
+                let [x, y] = support([x, y], lock.root);
                 let wind = if f.idle { 1.8 * (f.t * 0.8 + lock.phase).sin() + (f.t * 1.9 + lock.phase * 2.3).sin() } else { 0.0 };
                 let t = Tuning {
                     omega: tuning.omega * lock.stiffness.sqrt() * lock.frequency,
@@ -348,8 +349,9 @@ impl Hair {
     }
 
     /// Moves each hair vertex by its locks (`RigSecondaryDeformation.hair`), then holds the surface
-    /// together (`RigHairSurface.constrain`) around `base`, where the vertices were before.
-    pub fn apply(&self, out: &mut [[f32; 2]], rest: &[[f32; 2]], base: &[[f32; 2]], f: &HairFrame) {
+    /// together (`RigHairSurface.constrain`) around `base`, where the vertices were before. The
+    /// locks move each from `exact`, where it was in double, rounded once (`deformLayerVertices`).
+    pub fn apply(&self, out: &mut [[f32; 2]], rest: &[[f32; 2]], base: &[[f32; 2]], exact: &[[f64; 2]], f: &HairFrame) {
         for layer in &self.layers {
             let n = layer.locks.len();
             for (local, v) in layer.range.clone().enumerate() {
@@ -374,13 +376,15 @@ impl Hair {
                 }
                 let scale = f.amplitude[if layer.front { 0 } else { 1 }] * (1.0 - pin);
                 let (s, c) = f.roll.sin_cos();
+                let mut p = exact[v];
                 // Her fringe pushed across, more toward its tips (`RigSecondaryDeformation.hair`).
                 if let Some(bangs) = &layer.bangs {
                     let b = bangs[local].map(f64::from);
-                    out[v][0] = (out[v][0] as f64 + (f.bangs[0] * b[0] + f.bangs[1] * b[1] + f.bangs[2] * b[2]) * along.powf(1.4) * 22.0 * f.face_scale * (1.0 - pin)) as f32;
+                    p[0] += (f.bangs[0] * b[0] + f.bangs[1] * b[1] + f.bangs[2] * b[2]) * (along.powf(1.4) * 22.0 * f.face_scale) * (1.0 - pin);
                 }
-                out[v][0] = (out[v][0] as f64 + (x * c + y * s) * scale) as f32;
-                out[v][1] = (out[v][1] as f64 + (-x * s + y * c) * scale) as f32;
+                p[0] += (x * c + y * s) * scale;
+                p[1] += (-x * s + y * c) * scale;
+                out[v] = [p[0] as f32, p[1] as f32];
             }
             constrain(layer, &mut out[layer.range.clone()], &base[layer.range.clone()]);
         }

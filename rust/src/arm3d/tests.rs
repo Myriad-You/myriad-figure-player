@@ -592,7 +592,7 @@ fn her_body_answers_raised_hands_as_on_the_web() {
     let mut pose = Driver::default();
     let keys = [Key::angleZ, Key::angleY, Key::body];
     for (k, key) in keys.iter().enumerate() {
-        pose[*key] = e["from"][k].as_f64().unwrap() as f32;
+        pose[*key] = e["from"][k].as_f64().unwrap();
     }
     for i in 0..150 {
         let left = (40..80).contains(&i).then_some("chin");
@@ -600,9 +600,9 @@ fn her_body_answers_raised_hands_as_on_the_web() {
         carry.release(&mut pose);
         carry.step(&mut pose, if i % 3 == 0 { 1.0 / 30.0 } else { 1.0 / 60.0 }, [left, right]);
         for (k, key) in keys.iter().enumerate() {
-            // (Her driver's numbers are f32: as near as that holds them.)
+            // (Within 1e-6 of the numbers the oracle wrote.)
             let want = e["frames"][i][k].as_f64().unwrap();
-            assert!((pose[*key] as f64 - want).abs() <= 1e-6, "frame {i} key {k}: {} against {want}", pose[*key]);
+            assert!((pose[*key] - want).abs() <= 1e-6, "frame {i} key {k}: {} against {want}", pose[*key]);
         }
     }
 }

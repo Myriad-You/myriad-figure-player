@@ -318,7 +318,7 @@ impl Earwear {
     /// vertices as they rest this frame). What swings whole is left its swing as its carry is drawn (`Carried::drawn`).
     #[allow(clippy::too_many_arguments)]
     pub fn apply(&mut self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], held: &mut [crate::attach::Carried], mesh: &Mesh, d: &Driver, t: f64, dt: f32, ahead: f64, physics: bool) {
-        let (yaw, nod) = (d[Key::angleX] as f64, d[Key::angleY] as f64);
+        let (yaw, nod) = (d[Key::angleX], d[Key::angleY]);
         for e in &mut self.earrings {
             e.pendulum.ahead = ahead;
             // It hangs from its carry this frame (`Attachment::apply`); without one there is nothing for it to swing from.
@@ -480,7 +480,7 @@ impl Pieces {
     /// Without her `physics` each rides its host unbent (`bendHanging` from an unswung pendulum).
     #[allow(clippy::too_many_arguments)]
     pub fn apply(&mut self, positions: &mut [[f32; 2]], mesh: &Mesh, d: &Driver, t: f64, dt: f32, lean: Option<&crate::figure::Body>, physics: bool) {
-        let (yaw, nod) = (d[Key::angleX] as f64, d[Key::angleY] as f64);
+        let (yaw, nod) = (d[Key::angleX], d[Key::angleY]);
         for p in &mut self.0 {
             let Some(range) = mesh.ranges[p.layer].clone() else { continue };
             p.pendulum.ahead = lean.map_or(0.0, |b| b.head_ahead());

@@ -65,7 +65,7 @@ fn her_mouth_takes_over_from_another_where_the_typescript_players_does() {
         for (i, asked) in steps["asked"].as_array().unwrap().iter().enumerate() {
             let mut driver = Driver::default();
             for (key, value) in keys.iter().zip(asked.as_array().unwrap()) {
-                driver[*key] = value.as_f64().unwrap() as f32;
+                driver[*key] = value.as_f64().unwrap();
             }
             let shown = mouths.opacities(&driver, steps["times"][i].as_f64().unwrap(), painted);
             let drawn = layers(&playback, &driver, &shown, 1.0);

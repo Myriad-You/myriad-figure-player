@@ -169,8 +169,8 @@ pub(crate) fn cylinder(playback: &Playback, activation: f64) -> Option<(TorsoPro
 }
 
 /// How far the turn carries her neck's foot, and her head on it, across (`neckOffsetX`).
-pub(crate) fn neck_offset(playback: &Playback, activation: f64, yaw: f64) -> f32 {
-    cylinder(playback, activation).map_or(0.0, |(t, blend)| offset([playback.anchors.neck_pivot.x as f64, 0.0], &t, yaw, blend, None, t.neck_depth.unwrap_or(1.0)) as f32)
+pub(crate) fn neck_offset(playback: &Playback, activation: f64, yaw: f64) -> f64 {
+    cylinder(playback, activation).map_or(0.0, |(t, blend)| offset([playback.anchors.neck_pivot.x as f64, 0.0], &t, yaw, blend, None, t.neck_depth.unwrap_or(1.0)))
 }
 
 /// `figureFrontDepth`: how far out her front stands at `rest_y`, as a share of her trunk's depth,

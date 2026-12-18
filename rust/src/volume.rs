@@ -209,8 +209,8 @@ impl Volumes {
     }
 
     /// How far a point of `layer` drawn at `rest` gives (on her head if `head`), before the rest
-    /// of her moves it.
-    pub fn displacement(&self, layer: usize, head: bool, rest: [f32; 2]) -> Option<[f32; 2]> {
+    /// of her moves it, in double.
+    pub fn displacement(&self, layer: usize, head: bool, rest: [f32; 2]) -> Option<[f64; 2]> {
         let rest = [rest[0] as f64, rest[1] as f64];
         let mut moved = None::<[f64; 2]>;
         if let Some((element, jelly)) = self.head.as_ref().filter(|(_, j)| head && j.stretch != 0.0) {
@@ -221,7 +221,7 @@ impl Volumes {
             let m = moved.get_or_insert([0.0; 2]);
             *m = [m[0] + o[0], m[1] + o[1]];
         }
-        moved.map(|m| [m[0] as f32, m[1] as f32])
+        moved
     }
 
     /// How far her head gives.

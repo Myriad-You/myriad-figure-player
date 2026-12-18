@@ -119,7 +119,7 @@ impl Stage {
             return None;
         }
         let n = |v: f32| Data::Number(f64::from(v));
-        let numbers = crate::frame::keys().map(|(name, key)| (name.to_owned(), n(driver[key])));
+        let numbers = crate::frame::keys().map(|(name, key)| (name.to_owned(), Data::Number(driver[key])));
         let switches = Switches::NAMES.iter().filter_map(|name| Some(((*name).to_owned(), Data::Bool(switches.get(name)?))));
         let driver = Data::Record(numbers.chain(switches).collect());
         let order = crate::pose_key::order(playback);
@@ -161,13 +161,13 @@ impl Stage {
             (
                 "bodyLift",
                 Data::record([
-                    ("centerX", n(lift.lift[0])),
-                    ("upperY", n(lift.lift[1])),
-                    ("lowerY", n(lift.lift[2])),
-                    ("amount", n(lift.lift[3])),
+                    ("centerX", Data::Number(lift.lift[0])),
+                    ("upperY", Data::Number(lift.lift[1])),
+                    ("lowerY", Data::Number(lift.lift[2])),
+                    ("amount", Data::Number(lift.lift[3])),
                     ("pitch", Data::Number(pitch.0)),
                     ("depth", Data::Number(pitch.1)),
-                    ("shoulderY", n(lift.pitch[0])),
+                    ("shoulderY", Data::Number(lift.pitch[0])),
                 ]),
             ),
         ]);
@@ -234,7 +234,7 @@ impl Stage {
                 };
                 let [center, upper, lower, amount] = [n("centerX")?, n("upperY")?, n("lowerY")?, n("amount")?];
                 let (pitch, depth, shoulder) = (or("pitch")?, or("depth")?, or("shoulderY")?);
-                ([center, upper, lower, amount].map(|v| v as f32), pitch_coefficients(shoulder.unwrap_or(upper), lower, pitch.unwrap_or(0.0), depth.unwrap_or(0.0)))
+                ([center, upper, lower, amount].map(|v| v as f32), pitch_coefficients(shoulder.unwrap_or(upper), lower, pitch.unwrap_or(0.0), depth.unwrap_or(0.0)).map(|v| v as f32))
             }
         };
         let own = of.get("layers")?.list().filter(|own| own.len() == count)?;

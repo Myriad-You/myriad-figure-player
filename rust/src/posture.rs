@@ -35,11 +35,12 @@ pub struct Posture {
 }
 
 /// Where her upper body is, as the shader takes it: the lift `(center x, upper y, lower y,
-/// amount)` and the pitch `(shoulder y, scale − 1, shift, 0)` (`pitchCoefficients`).
+/// amount)` and the pitch `(shoulder y, scale − 1, shift, 0)` (`pitchCoefficients`), in double
+/// as the CPU works with them (`Anime25DBodyLift`); the shader takes them in single.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Field {
-    pub lift: [f32; 4],
-    pub pitch: [f32; 4],
+    pub lift: [f64; 4],
+    pub pitch: [f64; 4],
 }
 
 impl Posture {
@@ -48,9 +49,9 @@ impl Posture {
     /// it as comes through (`weight`).
     pub(crate) fn step(&mut self, current: &Driver, t: f64, dt: f64, breathing: bool, weight: f64) {
         let breath = if breathing { crate::chest::breath_residual(t) * weight * 0.7 } else { 0.0 };
-        let lift = current[Key::angleY] as f64 * 0.45 + current[Key::armY] as f64 * 0.2 + breath;
+        let lift = current[Key::angleY] * 0.45 + current[Key::armY] * 0.2 + breath;
         self.lift.step(lift.clamp(-1.0, 1.0), dt);
-        self.pitch.step((current[Key::angleY] as f64 * 0.35).clamp(-1.0, 1.0), dt);
+        self.pitch.step((current[Key::angleY] * 0.35).clamp(-1.0, 1.0), dt);
     }
 
     /// What her nod recruits of her lean, less the share a performance directs (`recruited`).
@@ -65,10 +66,10 @@ impl Posture {
         let face = a.face.height() as f64;
         let (neck, pivot) = (a.neck_bottom as f64, a.body_pivot.y as f64);
         let span = (pivot - neck).max(1.0);
-        let amount = (current[Key::bodyLift] as f64 + self.lift.value * (1.0 - lift_share)).clamp(-1.0, 1.0) * (face * 0.05).min(span * 0.035);
+        let amount = (current[Key::bodyLift] + self.lift.value * (1.0 - lift_share)).clamp(-1.0, 1.0) * (face * 0.05).min(span * 0.035);
         let (pitch, depth) = self.pitch_in_depth(playback, current, pitch_share);
         let upper = neck + (face * 0.65).min(span * 0.5);
-        Field { lift: [a.neck_pivot.x, upper as f32, pivot as f32, amount as f32], pitch: pitch_coefficients(neck, pivot, pitch, depth) }
+        Field { lift: [a.neck_pivot.x as f64, upper, pivot, amount], pitch: pitch_coefficients(neck, pivot, pitch, depth) }
     }
 
     /// How far she leans, and the depth of her trunk it leans in (`pitch`, `depth`).
@@ -78,7 +79,7 @@ impl Posture {
         let torso = &playback.shell_profile.torso;
         // A bust's posture is its shader's 2D correction; a standing figure leans in depth on its
         // bones (`figurePitch`).
-        let pitch = if a.ground_y.is_some() { 0.0 } else { (current[Key::bodyPitch] as f64 + self.recruited(pitch_share)).clamp(-1.0, 1.0) * 0.18 };
+        let pitch = if a.ground_y.is_some() { 0.0 } else { (current[Key::bodyPitch] + self.recruited(pitch_share)).clamp(-1.0, 1.0) * 0.18 };
         // A standing figure's trunk as deep as she turns on it (`figureProfile`).
         let radius = |t: &crate::package::TorsoProfile| if a.ground_y.is_some() { t.radius_x * crate::torso::FIGURE_TORSO_DEPTH } else { t.radius_z };
         (pitch, if torso.enabled { radius(torso).min(span * 0.45) } else { 0.0 })
@@ -87,10 +88,10 @@ impl Posture {
 
 /// `pitchCoefficients`: worked out once here, the shader takes them as they are; the last is
 /// the pitch itself, which the shader leaves alone and her touch looks at (`RigBodyLift.pitch`).
-pub(crate) fn pitch_coefficients(top: f64, lower: f64, pitch: f64, depth: f64) -> [f32; 4] {
+pub(crate) fn pitch_coefficients(top: f64, lower: f64, pitch: f64, depth: f64) -> [f64; 4] {
     let angle = pitch.clamp(-0.18, 0.18);
     if angle == 0.0 || depth <= 0.0 {
-        return [top as f32, 0.0, 0.0, pitch as f32];
+        return [top, 0.0, 0.0, pitch];
     }
     let span = (lower - top).max(1.0);
     let z = depth.min(span * 0.45);
@@ -100,7 +101,7 @@ pub(crate) fn pitch_coefficients(top: f64, lower: f64, pitch: f64, depth: f64) -
     let rotated_z = local_y * sin + z * cos;
     let focal = (span * 6.0).max(z * 12.0);
     let scale = (focal - z) / (focal - rotated_z);
-    [top as f32, (scale - 1.0) as f32, (rotated_y * scale - local_y) as f32, pitch as f32]
+    [top, scale - 1.0, rotated_y * scale - local_y, pitch]
 }
 
 /// `RigBodyLift.project`: where `p` goes as her upper body leans and rises (as `lifted` in
@@ -112,8 +113,8 @@ pub fn project(field: &Field, p: [f32; 2]) -> [f32; 2] {
 
 /// `project` in double, as the Mac works it out on the CPU.
 pub(crate) fn project64(field: &Field, p: [f64; 2]) -> [f64; 2] {
-    let [cx, upper, lower, amount] = field.lift.map(f64::from);
-    let [top, scale, shift, _] = field.pitch.map(f64::from);
+    let [cx, upper, lower, amount] = field.lift;
+    let [top, scale, shift, _] = field.pitch;
     let mut p = p;
     if scale != 0.0 || shift != 0.0 {
         let span = (lower - top).max(1.0);

@@ -40,13 +40,13 @@ const STICKER_EYES: f64 = 0.03;
 /// blocked by how far her special eyes (dizzy, squeezed, crying) are aimed at (`resolveAnime25DStickerTargets`), or as
 /// drawn now; or her special eyes, aimed at (`working`) or drawn (`current`).
 pub(crate) fn sticker_eyes(current: &Driver, working: &Driver) -> bool {
-    let unit = |v: f32| if v.is_finite() { (v as f64).clamp(0.0, 1.0) } else { 0.0 };
+    let unit = |v: f64| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
     let special = [Key::eyeCry, Key::eyeDizzy, Key::eyeSqueeze];
     let blocker = 1.0 - special.iter().map(|&k| unit(working[k])).fold(0.0, f64::max);
     let faces = [Key::maniac, Key::silly, Key::lovestruck];
     let aimed = faces.iter().map(|&k| unit(working[k]) * blocker);
-    let drawn = faces.iter().chain(&special).map(|&k| current[k] as f64);
-    let aimed_special = special.iter().map(|&k| working[k] as f64);
+    let drawn = faces.iter().chain(&special).map(|&k| current[k]);
+    let aimed_special = special.iter().map(|&k| working[k]);
     // (`Math.max`: one that is NaN leaves them NaN, which has no sticker face.)
     aimed.chain(drawn).chain(aimed_special).fold(0.0, crate::arm3d::math::js_max) > STICKER_EYES
 }

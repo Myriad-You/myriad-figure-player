@@ -45,8 +45,8 @@ impl PoseResponse {
         let scale = if scale.is_finite() { scale.clamp(0.75, 1.35) } else { 1.0 };
         for (i, &(key, hz)) in POSE.iter().chain(&INDEPENDENT).enumerate() {
             let omega = TAU * hz * scale;
-            let value = current[key] as f64;
-            let goal = if target[key].is_finite() { target[key] as f64 } else { value };
+            let value = current[key];
+            let goal = if target[key].is_finite() { target[key] } else { value };
             let (v, a) = self.state[i];
             let offset = value - goal;
             let c1 = v + omega * offset;
@@ -54,7 +54,7 @@ impl PoseResponse {
             let polynomial = offset + c1 * dt + c2 * dt * dt / 2.0;
             let derivative = c1 + c2 * dt;
             let decay = (-omega * dt).exp();
-            current[key] = (goal + polynomial * decay) as f32;
+            current[key] = goal + polynomial * decay;
             self.state[i] = ((derivative - omega * polynomial) * decay, (c2 - 2.0 * omega * derivative + omega * omega * polynomial) * decay);
         }
     }
@@ -74,7 +74,7 @@ pub struct Inertia {
     /// Where each carried channel has got to and how fast it moves; none before the first frame.
     at: [Option<(f64, f64)>; CAPS.len()],
     /// The pose composed for each channel last, before it was carried.
-    composed: [Option<f32>; CAPS.len()],
+    composed: [Option<f64>; CAPS.len()],
 }
 
 impl Inertia {
@@ -104,7 +104,7 @@ impl Inertia {
                 continue;
             }
             self.composed[i] = Some(pose[key]);
-            let target = pose[key] as f64;
+            let target = pose[key];
             let Some((mut at, mut v)) = self.at[i] else {
                 self.at[i] = Some((target, 0.0));
                 continue;
@@ -115,7 +115,7 @@ impl Inertia {
                 at += v * h;
             }
             self.at[i] = Some((at, v));
-            pose[key] = at as f32;
+            pose[key] = at;
         }
     }
 }
@@ -124,7 +124,7 @@ impl Inertia {
 /// eyes by their third-order response, her mouth and faces by their own rates, the rest at 14/s.
 pub fn respond(response: &mut PoseResponse, current: &mut Driver, target: &Driver, elapsed: f64, scale: f64) {
     response.step(current, target, elapsed, scale);
-    let mut left = elapsed as f32;
+    let mut left = elapsed;
     while left > 0.0 {
         let h = left.min(0.05);
         for &key in Key::ALL.iter().filter(|k| !PoseResponse::moves(**k)) {

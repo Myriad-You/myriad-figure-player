@@ -105,7 +105,7 @@ fn each_layer_is_a_grid_finer_at_the_eyes_and_mouth() {
 #[test]
 fn the_head_rolls_as_the_mac_maps_it_and_offsets_mix_softly() {
     for roll in [0.0, 0.05, -0.2, 0.42] {
-        assert!((head_roll(angle_z_for_roll(roll)) - roll).abs() < 1e-4, "{roll}");
+        assert!((head_roll(angle_z_for_roll(roll) as f64) as f32 - roll).abs() < 1e-4, "{roll}");
     }
     let mut d = Driver::default();
     d[Key::brow] = 0.9;
@@ -167,7 +167,7 @@ fn a_sticker_face_has_her_eyes_as_the_web_decides_it() {
     // `BasicDriving.step`'s `suppressed`, read off the TypeScript player for each (aimed at, drawn now): a sticker face
     // aimed at counts as far as her special eyes aimed at leave it (`resolveAnime25DStickerTargets`).
     use crate::driver::Key;
-    type Set<'a> = &'a [(Key, f32)];
+    type Set<'a> = &'a [(Key, f64)];
     let cases: [(Set, Set, bool); 13] = [
         // Just past the line, but a little crying, dizziness or squeezing holds it under: not hers.
         (&[(Key::maniac, 0.0301), (Key::eyeCry, 0.01)], &[], false),
@@ -182,11 +182,11 @@ fn a_sticker_face_has_her_eyes_as_the_web_decides_it() {
         (&[], &[(Key::eyeCry, 0.04)], true),
         // A number that is NaN leaves them all NaN (`Math.max`): no sticker face. A special eye aimed at that is
         // infinite counts by itself.
-        (&[(Key::maniac, 0.5)], &[(Key::maniac, f32::NAN)], false),
-        (&[(Key::maniac, 0.5), (Key::eyeCry, f32::INFINITY)], &[], true),
+        (&[(Key::maniac, 0.5)], &[(Key::maniac, f64::NAN)], false),
+        (&[(Key::maniac, 0.5), (Key::eyeCry, f64::INFINITY)], &[], true),
         // A sticker face aimed at that is not finite is none (`finiteOrZero`): the others still count.
-        (&[(Key::maniac, f32::NAN), (Key::silly, 0.5)], &[], true),
-        (&[(Key::maniac, f32::INFINITY)], &[], false),
+        (&[(Key::maniac, f64::NAN), (Key::silly, 0.5)], &[], true),
+        (&[(Key::maniac, f64::INFINITY)], &[], false),
     ];
     for (aimed, drawn, web) in cases {
         let (mut working, mut current) = (Driver::default(), Driver::default());
@@ -269,8 +269,8 @@ fn between_two_mouths_at_an_even_balance_her_mouth_is_bridged_as_measured() {
     let plain = Playback::read(&serde_json::to_vec(&manifest).unwrap()).unwrap();
     // Half open, shut and open are evenly called for: the bridge narrows and shifts it.
     let mut d = Driver::default();
-    let presence = |o: f32| crate::face::mouth_scores(&{ let mut d = Driver::default(); d[Key::mouthOpen] = o; d });
-    let half = (0..1000).map(|i| i as f32 / 1000.0).min_by(|a, b| { let s = presence(*a); (s[0] - s[1]).abs().total_cmp(&{ let t = presence(*b); (t[0] - t[1]).abs() }) }).unwrap();
+    let presence = |o: f64| crate::face::mouth_scores(&{ let mut d = Driver::default(); d[Key::mouthOpen] = o; d });
+    let half = (0..1000).map(|i| i as f64 / 1000.0).min_by(|a, b| { let s = presence(*a); (s[0] - s[1]).abs().total_cmp(&{ let t = presence(*b); (t[0] - t[1]).abs() }) }).unwrap();
     d[Key::mouthOpen] = half;
     let shape = |p: &Playback| Figure::new(p, &Mesh::build(p).unwrap()).mouth(&d).unwrap();
     let (bridged, unbridged) = (shape(&whole), shape(&plain));
@@ -620,7 +620,7 @@ fn not_breathing_she_holds_at_mid_breath() {
         assert_eq!(crate::face::breath(t, 0.0), (1.0, 0.8));
         let (body, head) = crate::face::breath(t, 1.0);
         let phase = t * std::f64::consts::PI * 2.0 / 3.4;
-        assert!((body as f64 - 2.0 * (0.5 + 0.5 * phase.sin())).abs() < 1e-6 && (head as f64 - 1.6 * (0.5 + 0.5 * (phase - 0.6).sin())).abs() < 1e-6);
+        assert!((body - 2.0 * (0.5 + 0.5 * phase.sin())).abs() < 1e-6 && (head - 1.6 * (0.5 + 0.5 * (phase - 0.6).sin())).abs() < 1e-6);
     }
 }
 
@@ -1191,7 +1191,7 @@ fn standing_her_heads_soft_volume_hangs_from_her_chin_as_her_lean_carries_her_he
         let mut frame = StageFrame::new(i as f64 / 60.0, if i == 0 { 0.0 } else { 1.0 / 60.0 }, d);
         (frame.idle, frame.breathing, frame.breath) = (false, false, false);
         let pose = stage.step(&playback, &mesh, &frame);
-        let field = crate::posture::Field { lift: pose.lift, pitch: pose.pitch };
+        let field = crate::posture::Field { lift: pose.lift.map(f64::from), pitch: pose.pitch.map(f64::from) };
         stage.positions()[mesh.ranges[0].clone().unwrap()].iter().map(|&p| crate::posture::project(&field, p)).collect::<Vec<_>>()
     };
     let mut face = Vec::new();
@@ -1468,7 +1468,7 @@ fn her_head_follows_with_weight_and_never_faster_than_a_body_moves() {
     let mut pose = Driver::default();
     inertia.step(&mut pose, 1.0 / 60.0, false);
     // Asked all the way round at once, it takes its time and keeps under 8.5 units (255°) a second.
-    let (mut last, mut fastest, mut t) = (0.0f32, 0.0f32, 0.0);
+    let (mut last, mut fastest, mut t) = (0.0, 0.0f64, 0.0);
     while t < 1.0 {
         pose[Key::angleX] = 1.0;
         inertia.step(&mut pose, 1.0 / 60.0, false);
@@ -1514,7 +1514,7 @@ fn a_slower_eye_ease_closes_her_open_eye_sooner() {
         layer("eye-L", "eye", Some("L"), Some("eyeOpen"), [100.0, 100.0, 40.0, 20.0]),
     ]))
     .unwrap();
-    let shown = |open: f32, ease: f32| {
+    let shown = |open: f64, ease: f64| {
         let mut d = Driver::default();
         (d[Key::eyeOpenL], d[Key::eyeOpenR], d[Key::eyeEase]) = (open, open, ease);
         crate::stage::layers(&playback, &d, &[1.0, 0.0, 0.0, 0.0, 0.0], 1.0)[1][0]
@@ -2481,7 +2481,7 @@ fn her_blinks_keep_the_typescript_clock() {
     for case in oracle["blinkInterval"].as_array().unwrap() {
         let c = case.as_array().unwrap();
         let mut d = Driver::default();
-        (d[driver::Key::eyeOpenL], d[driver::Key::eyeOpenR], d[driver::Key::eyeWide]) = (n(&c[1]) as f32, n(&c[2]) as f32, n(&c[3]) as f32);
+        (d[driver::Key::eyeOpenL], d[driver::Key::eyeOpenR], d[driver::Key::eyeWide]) = (n(&c[1]), n(&c[2]), n(&c[3]));
         let got = crate::blink::blink_interval(n(&c[0]), &d);
         assert!((got - n(&c[4])).abs() < 1e-6, "{case}: {got}");
     }
@@ -2495,9 +2495,9 @@ fn her_blinks_keep_the_typescript_clock() {
     for frame in oracle["blink"]["frames"].as_array().unwrap() {
         let f: Vec<f64> = frame.as_array().unwrap().iter().map(n).collect();
         let mut d = Driver::default();
-        (d[driver::Key::eyeOpenL], d[driver::Key::eyeOpenR], d[driver::Key::eyeWide]) = (f[2] as f32, (f[2] * 0.95) as f32, f[3] as f32);
+        (d[driver::Key::eyeOpenL], d[driver::Key::eyeOpenR], d[driver::Key::eyeWide]) = (f[2], f[2] * 0.95, f[3]);
         idle.step_drawing(&mut d, f[0], f[1], f[4] == 1.0, f[5] == 1.0, &mut random);
-        assert!((d[driver::Key::eyeOpenL] as f64 - f[6]).abs() < 1e-6 && (d[driver::Key::eyeOpenR] as f64 - f[7]).abs() < 1e-6, "{frame}: {} {}", d[driver::Key::eyeOpenL], d[driver::Key::eyeOpenR]);
+        assert!((d[driver::Key::eyeOpenL] - f[6]).abs() < 1e-6 && (d[driver::Key::eyeOpenR] - f[7]).abs() < 1e-6, "{frame}: {} {}", d[driver::Key::eyeOpenL], d[driver::Key::eyeOpenR]);
         assert!((idle.next_blink() - f[9]).abs() < 1e-6 && idle.blinking() == (f[8] >= 0.0), "{frame}");
     }
 }
@@ -2961,7 +2961,7 @@ fn every_frame_rate_carries_the_same_movement_the_same_way() {
         for frame in 0..fps * 3 / 2 {
             let time = (frame + 1) as f64 / fps as f64;
             let mut pose = Driver::default();
-            pose[Key::angleX] = if time <= 0.1 { 0.0 } else { (0.9 + 0.3 * (time * 4.0).sin()) as f32 };
+            pose[Key::angleX] = if time <= 0.1 { 0.0 } else { 0.9 + 0.3 * (time * 4.0).sin() };
             inertia.step(&mut pose, 1.0 / fps as f64, false);
             if (frame + 1) % (fps / 10) == 0 {
                 samples.push(pose[Key::angleX]);
@@ -2971,7 +2971,7 @@ fn every_frame_rate_carries_the_same_movement_the_same_way() {
     };
     let finest = at(240);
     for fps in [30, 60, 120] {
-        let worst = at(fps).iter().zip(&finest).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        let worst = at(fps).iter().zip(&finest).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
         assert!(worst < 0.02, "{fps} fps strays {worst} from 240 fps");
     }
 }
@@ -3043,7 +3043,7 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
     let [ax, ay] = hold.anchor;
     let m = [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (10.0 + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0];
     let carry = |lean: Option<f64>| crate::attach::Carried { layer: 1, m, anchor: hold.anchor, lean, keyed: None, drawn: [0.0; 9] };
-    let set = |lean: Option<f64>, physics: bool, yaw: f32| {
+    let set = |lean: Option<f64>, physics: bool, yaw: f64| {
         let mut earwear = crate::earwear::Earwear::new(&hanging, &mesh, None);
         let mut positions = mesh.rest.clone();
         let mut d = Driver::default();
@@ -3079,7 +3079,7 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         // Her head carried across and turning, both stopping short (frames 12 and 15): the stops swing it across
         // and toward her (`z` comes of her turn).
         let mut d = Driver::default();
-        d[Key::angleX] = (frame as f32 / 12.0).min(1.0) * 0.6;
+        d[Key::angleX] = (frame as f64 / 12.0).min(1.0) * 0.6;
         d[Key::angleY] = 0.4;
         let dx = (frame as f64 * 3.0).min(45.0);
         let k = crate::attach::Carried { layer: 1, m: [c as f32, s as f32, 0.0, -s as f32, c as f32, 0.0, (dx + ax - c * ax + s * ay) as f32, (5.0 + ay - s * ax - c * ay) as f32, 1.0], anchor: hold.anchor, lean: None, keyed: None, drawn: [0.0; 9] };
@@ -3094,7 +3094,7 @@ fn a_charm_pinned_to_her_top_swings_when_the_inventory_says_it_hangs_on_its_own(
         let (roll, pitch) = by_carry.swing(1).unwrap();
         pitched |= pitch.abs() > 1e-3;
         // As `EarwearPhysics.apply` writes it: Rz(roll) Rx(pitch) Ry(twist), projected, hung where the carry has its pin.
-        let twist = (d[Key::angleX] as f64 * 0.4).clamp(-0.45, 0.45);
+        let twist = (d[Key::angleX] * 0.4).clamp(-0.45, 0.45);
         let km = k.m.map(f64::from);
         let at = [km[0] * ax + km[3] * ay + km[6], km[1] * ax + km[4] * ay + km[7]];
         let w = [roll.cos() * twist.cos() - roll.sin() * pitch.sin() * twist.sin(), roll.sin() * twist.cos() + roll.cos() * pitch.sin() * twist.sin(), -roll.sin() * pitch.cos(), roll.cos() * pitch.cos()];
@@ -3174,12 +3174,12 @@ fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
     let mut locks = crate::hair::Hair::new(&playback, &mesh);
     let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     for _ in 0..3 {
-        locks.step(&mesh.rest, &mesh.rest, &f, |p| p);
+        locks.step(&mesh.rest, &mesh.rest, &f, |p, _| p);
     }
     assert!(locks.swing() < 1e-6);
     // Her mesh holds still where it is drawn, but her body's roll carries the root 8 px across
     // as she is seen: the lock swings after it.
-    locks.step(&mesh.rest, &mesh.rest, &f, |[x, y]| [x + 8.0, y]);
+    locks.step(&mesh.rest, &mesh.rest, &f, |[x, y], _| [x + 8.0, y]);
     assert!(locks.swing() > 100.0, "{}", locks.swing());
 }
 
@@ -3193,11 +3193,11 @@ fn a_lock_is_set_where_it_hangs_by_its_first_step_with_time_in_it() {
     let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     // Her first frame, with no time in it, hangs it; her first with time, already 8 px on (as the
     // Mac's first frame finds her), hangs it again there rather than swinging it.
-    locks.step(&mesh.rest, &mesh.rest, &frame(0.0), |p| p);
-    locks.step(&mesh.rest, &mesh.rest, &frame(1.0 / 60.0), |[x, y]| [x + 8.0, y]);
+    locks.step(&mesh.rest, &mesh.rest, &frame(0.0), |p, _| p);
+    locks.step(&mesh.rest, &mesh.rest, &frame(1.0 / 60.0), |[x, y], _| [x + 8.0, y]);
     assert!(locks.swing() < 1e-6, "{}", locks.swing());
     // From then on it swings.
-    locks.step(&mesh.rest, &mesh.rest, &frame(1.0 / 60.0), |[x, y]| [x + 16.0, y]);
+    locks.step(&mesh.rest, &mesh.rest, &frame(1.0 / 60.0), |[x, y], _| [x + 16.0, y]);
     assert!(locks.swing() > 100.0, "{}", locks.swing());
 }
 
@@ -3391,7 +3391,7 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
         for frame in 0..40 {
             // Her head carried across and turning, both stopping short (frames 12 and 15).
             let mut d = Driver::default();
-            d[Key::angleX] = (frame as f32 / 12.0).min(1.0) * 0.6;
+            d[Key::angleX] = (frame as f64 / 12.0).min(1.0) * 0.6;
             d[Key::angleY] = 0.4;
             let k = carry((frame as f64 * 3.0).min(45.0), lean);
             let mut positions = mesh.rest.clone();
@@ -3401,7 +3401,7 @@ fn her_inventorys_hanging_hair_ornament_swings_its_chains_only_and_its_pinned_pi
                 assert!((roll - 0.3).abs() < 1e-6, "it first hangs as its carry turns its host, not as its keys turn it: {roll}");
             }
             pitched |= pitch.abs() > 1e-3;
-            let twist = (d[Key::angleX] as f64 * 0.4).clamp(-0.45, 0.45);
+            let twist = (d[Key::angleX] * 0.4).clamp(-0.45, 0.45);
             for (v, i) in range.clone().enumerate() {
                 let e = expected(&k, Some((roll, pitch, twist)), v);
                 assert!((positions[i][0] as f64 - e[0]).abs() < 1e-3 && (positions[i][1] as f64 - e[1]).abs() < 1e-3, "frame {frame} vertex {v}: {:?}, not {e:?}", positions[i]);
@@ -4215,7 +4215,7 @@ fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
             .find(|field| field["poseV1Key"].as_str() == Some(&name))
             .or_else(|| numbers.iter().find(|field| field.get("poseV1Key").is_none() && field["name"].as_str() == Some(&name)))
             .unwrap_or_else(|| panic!("{name} is not in docs/driver.json"));
-        let read = |what: &str| field[what].as_f64().unwrap() as f32;
+        let read = |what: &str| field[what].as_f64().unwrap();
         assert_eq!(key.rest(), read("rest"), "{name} rest");
         assert_eq!(key.range(), (read("min"), read("max")), "{name} range");
         matched.insert(field["name"].as_str().unwrap());

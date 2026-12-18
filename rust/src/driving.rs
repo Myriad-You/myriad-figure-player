@@ -245,7 +245,7 @@ pub struct BasicDriving {
     gaze_blink: GazeBlink,
     blink: Idle,
     /// Her lids as the response left them, before the blink is laid over them.
-    unblinked: [f32; 2],
+    unblinked: [f64; 2],
     figure: BasicFigure,
     envelope: Profile,
 }
@@ -314,7 +314,7 @@ impl BasicDriving {
     pub fn set_key(&mut self, key: Key, value: f32) {
         if value.is_finite() {
             let (min, max) = key.range();
-            self.target[key] = value.clamp(min, max);
+            self.target[key] = (value as f64).clamp(min, max);
         }
     }
 
@@ -384,7 +384,7 @@ impl BasicDriving {
         yaw *= weight;
         let w = &mut self.working;
         for (key, offset) in [(Key::angleX, yaw), (Key::angleY, pitch * weight), (Key::angleZ, roll * weight), (Key::body, lean * weight)] {
-            w[key] = mix(w[key] as f64, mix(0.0, offset, -1.0, 1.0, 0.0), -1.0, 1.0, 0.0) as f32;
+            w[key] = mix(w[key], mix(0.0, offset, -1.0, 1.0, 0.0), -1.0, 1.0, 0.0);
         }
     }
 
@@ -422,14 +422,14 @@ impl Driving for BasicDriving {
             let w = &mut self.working;
             for (key, tracked) in [(Key::angleX, pointer[0] * 0.9), (Key::angleY, -pointer[1] * 0.7), (Key::eyeX, pointer[0] * 1.2), (Key::eyeY, -pointer[1] * 0.8)] {
                 let bounded = tracked.clamp(-1.0, 1.0);
-                let base = w[key] as f64;
-                w[key] = (if amount >= 1.0 { bounded } else { base + (bounded - base) * amount }) as f32;
+                let base = w[key];
+                w[key] = if amount >= 1.0 { bounded } else { base + (bounded - base) * amount };
             }
         }
         let stickers = sticker_targets(&self.working);
         let sway = if self.target_switches.idle_sway { if inside { POINTER_SWAY_SHARE } else { 1.0 } } else { 0.0 };
         self.add_idle_sway(dt, time, sway);
-        cry_mouth(&mut self.working, self.current[Key::eyeCry] as f64, time, dt);
+        cry_mouth(&mut self.working, self.current[Key::eyeCry], time, dt);
         let silly = smooth_unit(stickers[3]) * self.sticker_mouth_share() as f64;
         sticker_mouth(&mut self.working, silly);
         compose(&mut self.working, self.figure.head_rides_body, &self.envelope);
@@ -476,7 +476,7 @@ impl Driving for BasicDriving {
 /// The last of what the driving composes before it is followed: her head turned with her torso by `head_rides_body` of
 /// its turn, then everything kept within her motion envelope (what each key cannot take passed on to others).
 pub(crate) fn compose(working: &mut Driver, head_rides_body: f64, envelope: &Profile) {
-    working[Key::angleX] += working[Key::torsoTurn] * head_rides_body as f32;
+    working[Key::angleX] += working[Key::torsoTurn] * head_rides_body;
     envelope.project(working);
 }
 
@@ -485,7 +485,7 @@ pub(crate) fn compose(working: &mut Driver, head_rides_body: f64, envelope: &Pro
 fn sticker_targets(working: &Driver) -> [f64; 5] {
     let unit = |k: Key| {
         let v = working[k];
-        if v.is_finite() { (v as f64).clamp(0.0, 1.0) } else { 0.0 }
+        if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
     };
     let blocker = 1.0 - unit(Key::eyeDizzy).max(unit(Key::eyeSqueeze)).max(unit(Key::eyeCry));
     [Key::anger, Key::speechless, Key::maniac, Key::silly, Key::lovestruck].map(|k| unit(k) * blocker)
@@ -494,7 +494,7 @@ fn sticker_targets(working: &Driver) -> [f64; 5] {
 /// Her crying mouth over `working` (`applyAnime25DCryMouth`): how far she cries a step on from `current_cry`, her mouth
 /// quivering open by it (`sampleCryMouthMotion`).
 fn cry_mouth(working: &mut Driver, current_cry: f64, time: f64, dt: f64) {
-    let aimed = working[Key::eyeCry] as f64;
+    let aimed = working[Key::eyeCry];
     let rate = if aimed > current_cry { 6.0 } else { 4.5 };
     let amount = (current_cry + (aimed - current_cry) * (1.0 - (-rate * dt).exp())).clamp(0.0, 1.0);
     let [jaw, form, cy, scale] = if amount <= 0.001 {
@@ -510,10 +510,10 @@ fn cry_mouth(working: &mut Driver, current_cry: f64, time: f64, dt: f64) {
             amount * (0.1 + sob * 0.025),
         ]
     };
-    working[Key::mouthOpen] = (working[Key::mouthOpen] as f64).max(jaw) as f32;
-    working[Key::mouthForm] = mix(working[Key::mouthForm] as f64, form, -1.0, 1.0, 0.0) as f32;
-    working[Key::mouthCY] = mix(working[Key::mouthCY] as f64, cy, -1.0, 1.0, 0.0) as f32;
-    working[Key::mouthScale] = mix(working[Key::mouthScale] as f64, scale, 0.5, 1.5, 1.0) as f32;
+    working[Key::mouthOpen] = working[Key::mouthOpen].max(jaw);
+    working[Key::mouthForm] = mix(working[Key::mouthForm], form, -1.0, 1.0, 0.0);
+    working[Key::mouthCY] = mix(working[Key::mouthCY], cy, -1.0, 1.0, 0.0);
+    working[Key::mouthScale] = mix(working[Key::mouthScale], scale, 0.5, 1.5, 1.0);
 }
 
 /// Hands `ownership` (0 to 1) of her mouth to her silly face (`applyAnime25DStickerMouthShare`): her mouth's numbers
@@ -524,7 +524,7 @@ fn sticker_mouth(working: &mut Driver, ownership: f64) {
     }
     let retained = 1.0 - ownership;
     for key in [Key::mouthOpen, Key::mouthWide, Key::mouthRound, Key::mouthNarrow, Key::mouthSeal] {
-        working[key] = (working[key] as f64 * retained) as f32;
+        working[key] *= retained;
     }
 }
 

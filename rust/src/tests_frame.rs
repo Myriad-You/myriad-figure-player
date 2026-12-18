@@ -507,12 +507,12 @@ fn a_driver_number_is_set_by_its_name_alone_and_clamped() {
     let mut core = test_figure();
     assert!(core.set("headYaw", 5.0));
     let key = key_named("headYaw").unwrap();
-    assert_eq!(core.get("headYaw"), Some(key.range().1));
+    assert_eq!(core.get("headYaw"), Some(key.range().1 as f32));
     assert_eq!(core.get("noSuchNumber"), None);
     assert!(!core.set("headYaw", f32::NAN));
     assert!(!core.set("noSuchNumber", 0.5));
     core.rest();
-    assert_eq!(core.get("headYaw"), Some(key.rest()));
+    assert_eq!(core.get("headYaw"), Some(key.rest() as f32));
     // Every number docs/driver.json lists is one it sets, by its name.
     let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
     for field in manifest["numbers"].as_array().unwrap() {
@@ -527,7 +527,7 @@ fn a_driver_number_is_set_by_its_name_alone_and_clamped() {
     }
     for field in manifest["numbers"].as_array().unwrap() {
         let name = field["name"].as_str().unwrap();
-        assert_eq!(core.get(name), key_named(name).map(|k| k.rest()), "{name}");
+        assert_eq!(core.get(name), key_named(name).map(|k| k.rest() as f32), "{name}");
     }
     assert!(core.set_switch("hairWind", false) && core.set_switch("autoBlink", true) && !core.set_switch("noSuchSwitch", true));
 }
@@ -936,13 +936,6 @@ fn jewellery_is_placed_vertex_by_vertex_where_the_reference_player_couples_it() 
     assert!(coupled(&rig, neck), "swaying as hair");
 }
 
-/// How far a lock's vertex may stand from where the TypeScript player placed it as her hair swings, in canvas pixels.
-/// Not to the bit: her stage works her driver, her head and her locks step by step in f32 (the TypeScript player, as
-/// Swift does, in doubles, rounding only where it keeps a `Float32Array`), so her head stands an f32 ulp off from frame 0
-/// (3.05e-5 px) and her locks as they swing up to 1.68e-4 px (run 0, frame 5). (The Swift player places each lock to the
-/// bit.)
-const SWUNG: f32 = 5e-4;
-
 /// How far, at least, the TypeScript player's locks stand off where her head alone would carry them (her physics off) as
 /// they swing, in canvas pixels: 29 as recorded.
 const SWING: f32 = 10.0;
@@ -952,7 +945,7 @@ fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
     // rust/fixtures/hair-motion-oracle.json (rust/scripts/hair-motion-oracle.ts): the locks of hair-oracle.json, each
     // shell's on a playback of its own, her head turned, nodded and rolled and her body leaning, then held while her
     // hair settles. Her stage is given what the TypeScript stage drew from each frame (`carried`, and `followed` for her
-    // posture), so only her stage is held to it: each lock's vertices as placed, at each sampled frame.
+    // posture), so only her stage is held to it: each lock's vertices as placed, at each sampled frame, to the bit.
     locks_of_hair_swing_as(include_str!("../fixtures/hair-motion-oracle.json"), false);
 }
 
@@ -974,13 +967,13 @@ fn locks_of_hair_swing_as(oracle: &str, wind: bool) {
     let driver = |numbers: &serde_json::Value| {
         let mut d = crate::Driver::default();
         for (name, value) in numbers.as_object().unwrap() {
-            d[key_named(name).unwrap_or_else(|| panic!("{name}"))] = value.as_f64().unwrap() as f32;
+            d[key_named(name).unwrap_or_else(|| panic!("{name}"))] = value.as_f64().unwrap();
         }
         d
     };
     let runs = oracle["runs"].as_array().unwrap();
     assert_eq!(runs.len(), 2);
-    let (mut worst, mut swung) = (0.0f32, 0.0f32);
+    let mut swung = 0.0f32;
     for run in runs {
         let parts: Vec<serde_json::Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
             .into_iter()
@@ -1020,18 +1013,14 @@ fn locks_of_hair_swing_as(oracle: &str, wind: bool) {
                 let placed: Vec<f32> = lock["placed"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
                 assert_eq!(placed.len(), 2 * range.len(), "{name}");
                 swung = still.positions()[range.clone()].iter().flatten().zip(&placed).fold(swung, |m, (c, p)| m.max((c - p).abs()));
-                for (k, p) in stage.positions()[range].iter().enumerate() {
-                    let error = [(p[0] - placed[2 * k]).abs(), (p[1] - placed[2 * k + 1]).abs()];
-                    worst = worst.max(error[0]).max(error[1]);
-                    assert!(error[0] <= SWUNG && error[1] <= SWUNG, "frame {index} {name} vertex {k}: {p:?} for ({}, {})", placed[2 * k], placed[2 * k + 1]);
-                }
+                let own: Vec<u32> = stage.positions()[range].iter().flatten().map(|v| v.to_bits()).collect();
+                assert_eq!(own, placed.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), "frame {index} {name}");
             }
         }
         assert_eq!(next, samples.len(), "every sample reached");
     }
     // Held to something: her locks swing well off where her head alone carries them.
     assert!(swung > SWING, "{swung}");
-    eprintln!("worst {worst} px, swung {swung} px");
 }
 
 /// `step_pose` is `step`'s pose: a host drawing it with `positions` (rust/examples/render.rs) draws her where a host
