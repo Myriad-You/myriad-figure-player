@@ -2,7 +2,7 @@ import type { VoiceAnalysis, VoiceState } from './analysis'
 import type { SpeechViseme } from './articulation'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyzeVoiceFrame, restingVoiceState } from './analysis'
+import { analyzeVoiceFrame, forgetSpeaker, restingVoiceState } from './analysis'
 import { concat, listen, NASAL_M, scaleTo, silence, voice, VOWELS, whiteNoise } from './synth.test-support'
 
 // Every reading here is of a synthetic voice (synth.test-support.ts): a pulse train through formant resonators.
@@ -250,6 +250,32 @@ test('a broken state handed back (NaN, Infinity, missing parts) starts those par
   // A NaN peak is the starting peak again, read on as if from silence.
   const fromNaN = listen(sound, sampleRate, undefined, undefined, undefined, { ...restingVoiceState(), peak: Number.NaN })
   assert.deepEqual(fromNaN.at(-1)!.articulation, fresh.at(-1)!.articulation)
+})
+
+test('a state out of range is caught as it comes in: a huge peak or variance, and the mouth is right at once', () => {
+  const sampleRate = 48000
+  // A man's vowels for 3 s: a learned spread, and the gain settled on his level.
+  const names = ['a', 'i', 'u', 'e', 'o'] as const
+  const speech = concat(...Array.from({ length: 12 }, (_, index) => concat(vowel(VOICES[1], names[index % 5]!, 0.2, sampleRate), silence(0.06, sampleRate))))
+  const learned = listen(speech, sampleRate).at(-1)!.state
+  assert.ok(learned.speaker.seen > 1)
+  const a = vowel(VOICES[1], 'a', 0.3, sampleRate)
+  const fresh = listen(a, sampleRate)
+  // A peak of 1e29 would, held at its top (1), keep the mouth nearly shut for seconds: it starts afresh instead.
+  const fromHugePeak = listen(a, sampleRate, undefined, undefined, undefined, { ...learned, peak: 1e29 })
+  assert.ok(fromHugePeak[0]!.state.peak < 0.1, `peak ${fromHugePeak[0]!.state.peak}`)
+  assert.ok(fromHugePeak[6]!.articulation.amount > 0.7, `amount at 0.1 s ${fromHugePeak[6]!.articulation.amount}`)
+  // A variance of 1e300 breaks the speaker's spread, and the whole of it starts afresh, seconds heard and all: as if
+  // from a cold start, not still trusting what was learned.
+  const fromHugeVariance = listen(a, sampleRate, undefined, undefined, undefined, { ...learned, speaker: { ...learned.speaker, f1Var: 1e300 } })
+  assert.ok(fromHugeVariance[0]!.state.speaker.seen < 0.05, `seen ${fromHugeVariance[0]!.state.speaker.seen}`)
+  assert.ok(fromHugeVariance.every(reading => allFinite(reading.state)))
+  const forgotten = listen(a, sampleRate, undefined, undefined, undefined, forgetSpeaker(learned))
+  assert.deepEqual(fromHugeVariance.map(reading => reading.articulation), forgotten.map(reading => reading.articulation))
+  assert.equal(fromHugeVariance.at(-1)!.articulation.viseme, fresh.at(-1)!.articulation.viseme)
+  // One field broken is enough: the rest of the spread is not kept either.
+  const oneBroken = listen(a, sampleRate, undefined, undefined, undefined, { ...learned, speaker: { ...learned.speaker, recentF2: Number.NaN } })
+  assert.ok(oneBroken[0]!.state.speaker.seen < 0.05)
 })
 
 test('after a burst, a quiet voice still opens the gate', () => {

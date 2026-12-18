@@ -325,12 +325,15 @@ function soundState(previous: VoiceState | undefined): VoiceState {
   if (!previous || typeof previous !== 'object') return fresh
   const pick = (value: unknown, fallback: number, low: number, high: number): number =>
     typeof value === 'number' && Number.isFinite(value) ? clamp(value, low, high) : fallback
+  // The peak is never out of range on its own (samples are clipped, so no RMS passes 1): one that is starts afresh,
+  // rather than being held at the top and keeping a voice after it quiet until it falls back.
+  const peak = typeof previous.peak === 'number' && previous.peak >= MIN_PEAK && previous.peak <= SAMPLE_LIMIT ? previous.peak : fresh.peak
   const scores = { ...fresh.scores }
   for (const shape of SHAPES) scores[shape] = pick(previous.scores?.[shape], 0, 0, 1)
   const viseme = previous.viseme === 'rest' || SHAPES.includes(previous.viseme as VoiceShape) ? previous.viseme : 'rest'
   return {
     open: previous.open === true,
-    peak: pick(previous.peak, fresh.peak, MIN_PEAK, SAMPLE_LIMIT),
+    peak,
     scores,
     viseme,
     held: pick(previous.held, 0, 0, 3600),
