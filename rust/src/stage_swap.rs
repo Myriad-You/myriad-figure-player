@@ -23,7 +23,8 @@ impl Stage {
         if let (Some(arms), Some(was)) = (arms, was) {
             arms.carry_on(was);
         }
-        self.volumes.carry_on(&last.volumes);
+        // A standing figure's sleeves (her `body`'s) start from where her bones are posed.
+        self.volumes.carry_on(&last.volumes, self.body.is_some());
         self.activation = last.activation;
         self.breath = last.breath;
         if let (Some(chest), Some(was)) = (&mut self.chest, &last.chest) {

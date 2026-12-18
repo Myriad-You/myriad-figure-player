@@ -143,7 +143,8 @@ public struct RigStanding: Codable, Sendable {
         if baseRole == "bottomwear" { return .skirt(.init(topY: y,bottomY: y + height,centerX: center)) }
         let hip = anchors.bodyPivot.y, middle = x + width / 2, limb = baseRole == "legwear" || baseRole == "footwear"
         let lower = !limb && group == "body" && !["handwear","topwear","bottomwear","neckwear","hair"].contains(baseRole) && (y + height / 2 - hip) / max(1,ground - hip) > 0.45
-        let resolved = limb && (side == "L" || side == "R") ? side : lower ? (middle < center ? "L" : "R") : nil
+        // A leg or a shoe its package gives no side is on the side it is drawn on, as its bones carry it (bindFigureSkin).
+        let resolved = limb && (side == "L" || side == "R") ? side : limb || lower ? (middle < center ? "L" : "R") : nil
         guard let resolved else { return nil }
         var hipAt = 0.0, kneeAt = 0.45, ankleAt = 0.85
         if let knee = anchors.skeleton?.joints["knee" + resolved], let ankle = anchors.skeleton?.joints["ankle" + resolved] {

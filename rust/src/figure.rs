@@ -582,13 +582,14 @@ const LEG_LEAD: f64 = 0.02;
 
 impl LegOrder {
     /// Each leg's legwear and footwear, and what is held on them (`hosts`: the layer each is held
-    /// on, whether it hangs from it or stands with it).
-    fn of(layers: &[Layer], hosts: &[(usize, usize)]) -> Option<LegOrder> {
+    /// on, whether it hangs from it or stands with it). A leg or a shoe is on the leg it rides
+    /// (`skins`): one its package gives no side, on the side it is drawn on.
+    fn of(layers: &[Layer], skins: &[Skin], hosts: &[(usize, usize)]) -> Option<LegOrder> {
         // By name, as the reference player has it: of two layers of one name, the later's.
         let mut by_name = HashMap::new();
-        for layer in layers.iter().filter(|l| l.role == "legwear" || l.role == "footwear") {
-            if let Some(side) = ["L", "R"].iter().position(|s| layer.side.as_deref() == Some(s)) {
-                by_name.insert(layer.name.as_str(), side);
+        for (layer, skin) in layers.iter().zip(skins).filter(|(l, _)| l.role == "legwear" || l.role == "footwear") {
+            if let Skin::Leg(side) = skin {
+                by_name.insert(layer.name.as_str(), *side);
             }
         }
         let leg = |i: usize| by_name.get(layers[i].name.as_str()).copied();
@@ -1060,6 +1061,7 @@ impl Body {
             None => (None, None),
         };
         let ground = Some((rest.hips[1], rest.ground_y));
+        let skins: Vec<Skin> = playback.layers.iter().map(|l| rest.bind(l)).collect();
         Some(Body {
             pitch,
             turn,
@@ -1079,7 +1081,7 @@ impl Body {
                     Column::bind(l, limb, &rest_points[r.clone()?], ground)
                 })
                 .collect(),
-            skins: playback.layers.iter().map(|l| rest.bind(l)).collect(),
+            skins: skins.clone(),
             middles: playback
                 .layers
                 .iter()
@@ -1113,6 +1115,7 @@ impl Body {
                 .collect(),
             legs: LegOrder::of(
                 &playback.layers,
+                &skins,
                 &playback
                     .attachments
                     .iter()

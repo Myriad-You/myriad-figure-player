@@ -37,6 +37,11 @@ public struct RigSoftBodyMotion: Codable, Sendable {
             }
         }
     }
+    /// Each sleeve's volume, made anew for a standing figure taken in place of another package, starts from where her
+    /// bones are posed, not where the first step finds its shoulder (bodyFrames.ts `bind`, `takeUnposed`).
+    public mutating func takeUnposed() {
+        for index in parts.keys { parts[index]?.volume.takeUnposed() }
+    }
     /// `frame` is the primary pose for this exact substep; shoulder sampling uses the previous arm angles.
     /// Passing current intent enables bodyFrames.ts choreography. Nil preserves the previous shared-arm API.
     /// Production RigPhysicalMotion always supplies the intent; the nil path supports historical reference data.
