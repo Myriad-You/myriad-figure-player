@@ -49,6 +49,8 @@ pub(crate) struct ArmModel {
     pub(crate) finger_profile: Vec<Vec<f64>>,
     pub(crate) key_profile: Vec<Vec<f64>>,
     pub(crate) palm_outline: Option<Vec<[f64; 2]>>,
+    /// Whole numbers however written (`Number.isInteger`): `2.0` is finger 2.
+    #[serde(deserialize_with = "fingers")]
     pub(crate) hidden_fingers: Vec<usize>,
     pub(crate) skin: V3,
     pub(crate) shade: V3,
@@ -72,6 +74,14 @@ impl ArmModel {
             && model.fore > 0.0;
         whole.then_some(model)
     }
+}
+
+/// Fingers by their numbers, each a whole number however it is written (`isAnime25DPlayback`).
+fn fingers<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<usize>, D::Error> {
+    Vec::<f64>::deserialize(d)?
+        .into_iter()
+        .map(|v| (v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= u32::MAX as f64).then_some(v as usize).ok_or_else(|| serde::de::Error::custom("no finger")))
+        .collect()
 }
 
 /// The joints at one end of the arm's way, on her canvas (`{ s, e, w }`).

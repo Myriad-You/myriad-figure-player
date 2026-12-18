@@ -530,6 +530,9 @@ pub struct Playback {
     /// doubles), before they were kept in `anchors` and `pixel_canvas`.
     #[serde(skip)]
     pub(crate) exact_widths: [f64; 3],
+    /// Her canvas's height as the package gives it, likewise.
+    #[serde(skip)]
+    pub(crate) exact_height: f64,
     /// Her eyes' outer corners, left and right, `[x, y]` (`anchors.eyeL.x0`, `y0`, `eyeR.x1`, `y0`), likewise.
     #[serde(skip)]
     pub(crate) exact_eyes: [[f64; 2]; 2],
@@ -1093,6 +1096,11 @@ impl Playback {
         if width as f32 == self.pixel_canvas.width { width } else { self.pixel_canvas.width as f64 }
     }
 
+    /// Her canvas's height as the web reads it (in doubles), likewise.
+    pub(crate) fn canvas_height(&self) -> f64 {
+        if self.exact_height as f32 == self.pixel_canvas.height { self.exact_height } else { self.pixel_canvas.height as f64 }
+    }
+
     /// Her eyes' outer corners, left and right, `[x, y]`, as the web reads them (in doubles), unless they have been moved
     /// since they were read; none for an eye she has not.
     pub(crate) fn eye_corners(&self) -> [Option<[f64; 2]>; 2] {
@@ -1149,6 +1157,7 @@ impl Playback {
         #[derive(Deserialize)]
         struct Canvas64 {
             width: f64,
+            height: f64,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -1210,6 +1219,7 @@ impl Playback {
         crate::pieces::play(&mut playback);
         if let Ok(sizes) = serde_json::from_slice::<Sizes>(manifest) {
             playback.exact_widths = [sizes.playback.anchors.face.x0, sizes.playback.anchors.face.x1, sizes.playback.pixel_canvas.width];
+            playback.exact_height = sizes.playback.pixel_canvas.height;
             let Anchors64 { face, eye_l, eye_r, neck_pivot } = sizes.playback.anchors;
             playback.exact_face_cx = face.cx.unwrap_or_default();
             playback.exact_eyes = [eye_l.map_or([0.0; 2], |e| [e.x0, e.y0]), eye_r.map_or([0.0; 2], |e| [e.x1, e.y0])];
@@ -1273,10 +1283,12 @@ impl Playback {
                 return Err(RigError("rig hair strands invalid"));
             }
         }
-        if !self.shell_profile.check(width as f64, height as f64) {
+        // Her profiles are within her canvas as the web reads it, in doubles.
+        let (wide, high) = (self.canvas_width(), self.canvas_height());
+        if !self.shell_profile.check(wide, high) {
             return Err(RigError("rig head shell invalid"));
         }
-        if self.chest_profile.as_ref().is_some_and(|c| !c.valid(width as f64, height as f64)) {
+        if self.chest_profile.as_ref().is_some_and(|c| !c.valid(wide, high)) {
             return Err(RigError("rig chest invalid"));
         }
         let keys = self.turn_keyforms.iter().flat_map(|k| k.values());

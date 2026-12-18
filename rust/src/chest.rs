@@ -401,8 +401,7 @@ impl Chest {
     /// Her chest, if her rig has a profile of it that reads: one it turns off too, whose top breathes and turns about
     /// where it is, though nothing of it moves or swells.
     pub fn new(playback: &Playback) -> Option<Chest> {
-        let (w, h) = (playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64);
-        let profile = playback.chest_profile.clone().filter(|p| p.valid(w, h))?;
+        let profile = playback.chest_profile.clone().filter(|p| p.valid(playback.canvas_width(), playback.canvas_height()))?;
         let field = Field::of(&profile);
         let a = &playback.anchors;
         let visible = smooth(profile.visible_scale.clamp(0.0, 1.0));

@@ -76,10 +76,29 @@ import Testing
 
 /// contracts/figure_package_conformance.json, which the server's and the TypeScript player's validators are held to.
 @Test func aPackageIsTakenOrRefusedAsEveryReaderOfTheFormatDoes() throws {
-    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
-    let contract = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: "contracts/figure_package_conformance.json"))) as? [String: Any])
+    let contract = try sharedPackageCases()
     let packages = try #require(contract["packages"] as? [String: Any]), cases = try #require(contract["cases"] as? [[String: Any]])
     #expect(cases.count > 40)
+    try agrees(packages,cases)
+}
+
+/// src/fixtures/packageIntake.json: what only the players check, on the shared packages.
+@Test func aPackageIsTakenOrRefusedAsTheOtherPlayersDo() throws {
+    let packages = try #require(try sharedPackageCases()["packages"] as? [String: Any])
+    let intake = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repositoryRoot().appending(path: "src/fixtures/packageIntake.json"))) as? [String: Any])
+    let cases = try #require(intake["cases"] as? [[String: Any]])
+    #expect(!cases.isEmpty)
+    try agrees(packages,cases)
+}
+
+private func repositoryRoot() -> URL { URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL }
+
+private func sharedPackageCases() throws -> [String: Any] {
+    try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repositoryRoot().appending(path: "contracts/figure_package_conformance.json"))) as? [String: Any])
+}
+
+/// Each case's package read as it expects: `set`, then `remove`, on one of `packages`.
+private func agrees(_ packages: [String: Any], _ cases: [[String: Any]]) throws {
     /// `value` with what is at `path` made `put`, or taken away.
     func changed(_ value: Any, _ path: ArraySlice<String>, _ put: Any?) -> Any {
         guard let key = path.first else { return put ?? value }

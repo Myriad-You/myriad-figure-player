@@ -229,8 +229,20 @@ test('agrees with every validator of the package on the shared cases', () => {
   // A byte-for-byte copy of the server core's crates/conformance/v1/figure/package.json.
   const vectors = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8')) as Vectors
   assert.ok(vectors.cases.length > 0)
-  for (const { name, package: from, set = [], remove = [], valid } of vectors.cases) {
-    const document = structuredClone(vectors.packages[from]) as Record<string, any>
+  agrees(vectors.packages, vectors.cases)
+})
+
+test('agrees with the other players on what only the players check', () => {
+  // The players' own cases, on the shared packages.
+  const { packages } = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8')) as Vectors
+  const { cases } = JSON.parse(readFileSync(new URL('../fixtures/packageIntake.json', import.meta.url), 'utf8')) as Vectors
+  assert.ok(cases.length > 0)
+  agrees(packages, cases)
+})
+
+function agrees(packages: Vectors['packages'], cases: Vectors['cases']) {
+  for (const { name, package: from, set = [], remove = [], valid } of cases) {
+    const document = structuredClone(packages[from]) as Record<string, any>
     const parent = (pointer: string): [Record<string, any>, string] => {
       const path = pointer.split('/').slice(1)
       const key = path.pop()!
@@ -246,7 +258,7 @@ test('agrees with every validator of the package on the shared cases', () => {
     }
     assert.equal(isAnime25DPlayback(document), valid, name)
   }
-})
+}
 
 test('the version says which identity and which axis keys a package has', () => {
   const v7 = packageV7() as unknown as Record<string, any>
