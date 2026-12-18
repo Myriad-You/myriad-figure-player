@@ -389,5 +389,28 @@
     "poseCorrectionsToV7",
     "projectPoseCorrectionToClient",
     "recordFigureFrames"
+  ],
+  "./voice": [
+    "RESTING_MOUTH",
+    "SpeakerSpread",
+    "SpeechArticulation",
+    "SpeechViseme",
+    "VISEME_JAW",
+    "VoiceAnalysis",
+    "VoiceAnalysisOptions",
+    "VoiceAudioContext",
+    "VoiceFeatures",
+    "VoiceFrame",
+    "VoiceMouth",
+    "VoiceMouthOptions",
+    "VoiceMouthPatch",
+    "VoiceShape",
+    "VoiceSource",
+    "VoiceState",
+    "analyzeVoiceFrame",
+    "articulationDriverPatch",
+    "createVoiceMouth",
+    "forgetSpeaker",
+    "restingVoiceState"
   ]
 }

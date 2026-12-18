@@ -150,6 +150,56 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 
 也可以将 `Anime25DBasicDriving` 直接交给 `Anime25DStage`（`new Anime25DStage(canvas, playback, rigManifest, driving, driving.shared)`），在其 `target` 之上叠加自定义控制。
 
+### 按声音动嘴（`@myriad-you/figure-player/voice`）
+
+可选入口：从音频算出口型的驱动参数（`jaw`、`mouthWide`、`mouthRound`、`mouthNarrow`、`mouthSeal`，外加 `talking: false`），用于手上只有声音、没有文字的场合（麦克风、通话、音频文件）。它**只产出参数**：播放器不会自己听音频，这个入口也不接管播放器，宿主每帧把结果交给 `player.set()`，交之前可以自己改。入口里不含播放核心，只引用核心的类型。
+
+```ts
+import { FigurePlayer } from '@myriad-you/figure-player'
+import { createVoiceMouth } from '@myriad-you/figure-player/voice'
+
+const player = new FigurePlayer(canvas, playback)
+// 也可以传麦克风的 MediaStream，或音频图里已有的 AudioNode
+const mouth = createVoiceMouth(document.querySelector('audio')!)
+
+let last = performance.now()
+requestAnimationFrame(function frame(now) {
+  player.set(mouth.read())
+  player.tick((now - last) / 1000)
+  last = now
+  requestAnimationFrame(frame)
+})
+
+// 不再需要时：mouth.dispose()
+```
+
+- **怎么判断**：
+  - 开合看音量：RMS 低于门限算静音，其余按近期峰值自动增益，录音电平高低都张得差不多；一次喷麦之后，小声说话仍能开门。
+  - 口型看频谱包络的前两个共振峰，和五个参照元音比远近：a 给 `open`，i、e 给 `wide`（i 开得小些），o、u 给 `round`（u 开得小些）。两种口型差不多可能时给 `open`：宁可普通张嘴，也不很肯定地摆错嘴型。
+  - m、n 这类鼻音（能量几乎全在低频）给 `closed`；s、气声、噪声这类嘶声给 `narrow`，采样率低于约 9 kHz 时读不出嘶声。
+  - 口型切换有滞回，换过之后至少保持 65 ms；张嘴快、合嘴慢，静下来时保持原口型合上，合拢后才回到 `rest`。
+- **说话人适应**：
+  - 各人的共振峰高低差得很多（声道短的整体偏高，长的偏低），所以边听边记下这个人的共振峰分布，按他自己的分布去比；嗓音慢慢变了也会在几秒的有声时间里跟上。冷启动时按参照值直接比，听到约一秒、几个不同的元音之后才改用这个人的分布。同一个音拖长（唱歌、长音）超过约半秒就不再计入，免得把分布拉偏。
+  - 换了一个人（比如孩子之后换低沉的男声）会自动察觉：在合成嗓音上，换人之后约 0.5–2 秒的语音就全部判对（冷启动是 0–0.3 秒）。察觉的过程中，会另学一份新分布；它学得越稳，旧分布就越不被信任，到接近冷启动的程度，最长约 1.5 秒，之后要么换成新分布，要么丢掉新分布、回到旧的。已学的分布不会被清掉。
+  - 宿主如果事先知道要换人（换了来电、换了角色），调 `mouth.forgetSpeaker()`：只清掉说话人分布、保留增益，效果和冷启动一样。
+- **与站点一致**：口型换成驱动参数（`articulationDriverPatch`）与 Myriad 站点按文字算口型时用的换算相同：`jaw` = 该口型的开度 × `amount` × `openness`，开度 `open` 0.78、`round` 0.64、`wide` 0.54、`narrow` 0.34，`closed` 与 `rest` 为 0；对应口型的那一项等于 `amount`，其余为 0；`talking` 为 `false`（开着时舞台会让呼吸带动上身，要这样就在 `read()` 的结果上自己改）。
+- **音源的接法**：
+  - `HTMLMediaElement`：元素的声音一旦交给音频上下文，元素本身就不再出声，所以默认把它接回 `destination` 播出（`monitor: false` 则不播）。这条连线在 `dispose()` 之后仍然保留：浏览器不会把声音还给元素，同一个元素也只能交出一次（同一上下文里再建一次会沿用第一次的节点）。所以元素一旦被播出过，之后再给它建 mouth 时传 `monitor: false` 会直接抛错，而不是悄悄照样出声；反过来，先不播、后来再要播出是可以的。跨域音频要设 `crossOrigin` 并由服务器给出 CORS 头，否则读到的是静音。
+  - `MediaStream`：只听不放（播出来麦克风会回声），`monitor: true` 才播出；`dispose()` 不停止轨道，轨道归宿主。
+  - `AudioNode`：须在一个正在用的 `AudioContext` 里（不收 `OfflineAudioContext`），在那里旁听，原有的连线不动；`monitor: true` 经它自己的一个增益节点播出，`dispose()` 只断这一条，不碰宿主接到 `destination` 的线。
+  - 不传 `context` 时自建一个 `AudioContext`，并在 `dispose()` 时关掉（接过媒体元素的除外）。浏览器的自动播放策略会让不在用户手势里建的上下文处于暂停：这时 `read()` 每隔约半秒重试一次 `resume()`，媒体元素开始播放（`play` 事件）时也会立刻重试；仍然暂停时元素不出声、`read()` 给闭嘴。最稳妥的是在点击等手势里调一次 `mouth.resume()`（`dispose()` 之后再调什么也不做，直接成功）。传入的 `context` 归宿主管，这里不会替宿主恢复。
+- **选项**：`gate`（静音门限，RMS，默认 0.004 约 −48 dBFS；环境吵的麦克风要调高。长时间静音后自动增益的峰值会降到下限 0.01，这时比门限略高一点的房间噪声也会让嘴张开一半左右，所以门限最好设在实际底噪 RMS 的 1.5–2 倍以上，或者改用固定 `gain`）、`gain`（默认 `'auto'`；给数字则 `energy = min(1, rms × gain)`，2.4 即站点按音量算的那一档）、`holdSeconds`（默认 0.065）、`attackSeconds` / `releaseSeconds`（张、合的时间常数，默认 0.02 / 0.05）。
+- **不用 Web Audio**：
+  - 底下是纯函数 `analyzeVoiceFrame({ samples, sampleRate, seconds }, state, options)`：一帧 PCM 进，`SpeechArticulation` 和留给下一帧的状态出，可以在 Worker、Node 或别的音频来源上用，再用 `articulationDriverPatch` 换成参数。只用这一部分时不需要 DOM 的类型库（从 npm 安装时，`lib` 里没有 `dom` 也能编译；那时 `createVoiceMouth` 的音源和上下文类型是 `never`）。
+  - `samples` 要是滚动窗口，每帧含最近 32–50 ms 的音频（不到约 16 ms 时只读音量、当普通张嘴）。帧与帧重叠时（比如每个动画帧读一次分析器）一定要传 `seconds`（距上一帧的秒数），不传就按帧长算，各个时间常数会快好几倍。
+  - 状态是普通数据，丢掉就从静音重新开始，说话人的分布也一起忘掉；只想忘掉说话人时用 `forgetSpeaker(state)`。交回的状态有坏值（`NaN`、`Infinity`、超出范围、缺项）时，坏的部分按初始值重来，说话人分布只要坏一项就整份重来；超过 ±1 的采样按 ±1 截断。
+- **局限**：
+  - 阈值是用合成的元音、鼻音、噪声，加上一批系统合成语音念的日语、中文长元音定的，还没有用真人录音验证。它判断的是嘴大致的形状，不是音素；夹着辅音的单词（比如英语）口型准确率明显更低。
+  - 说话人适应起作用之前（开头约一秒、换人后的头一两秒），共振峰特别高或特别低的嗓音可能整体偏向一边。
+  - 情绪或音量大起大落（音高、开口一起变）也可能被当成换了人：最长约 1.5 秒里口型几乎按冷启动读，之后可能换成新学的分布；这期间开口变大的 o 可能读成 `open`。
+  - 抖动较大的长音（尤其 i、a）有时认不出是同一个音拖长，这一段会被计入分布。
+  - 鼻音判断最弱：系统语音的 m 和 u 频谱几乎一样，这时 m 会读成 `round`；噪声稍大时鼻音就读不出来。
+
 ## 原生实现
 
 同一个播放器的原生实现也在本仓库，与 TS 版共用 `contracts/` 与 [docs/format.md](docs/format.md)，行为跟随 TS 版：
@@ -181,6 +231,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 | `@myriad-you/figure-player/contract` | `src/contract.ts` | 无稳定承诺 | 表演契约（`sanitizePerformanceDirective`、`meropePerformanceEventDetail`、`meropeStateEventDetail`、`moodBand`、`FACE_PRESETS`、`tierExtent`）与 rig 契约（`MeropeRigManifest`、版本上限、`CHARACTER_ASSET_PROFILES`、`isRigManifest`、`isLiveMeropeManifest`、`MeropeRigImportSource`、重画表情种类、`isDocumentTurnKeyforms` 等），以及驱动参数清单 `driverManifest()`（与 `docs/driver.json` 相同）。目录与校验逻辑统一在此维护。 |
 | `@myriad-you/figure-player/workbench` | `src/workbench.ts` | 无稳定承诺 | 仅限制作/调试工作台使用：编辑预览（`Anime25DStage.previewEdits()` 藏起、换色、标出选中、先画出要加的件，`canvasPointAtClient()`/`clientPointOfCanvas()` 换算页面点与画布像素，`pickPackageLayer()` 点选回包里的层名，见 [docs/edit-record.md](docs/edit-record.md) §7）、舞台当前帧与 GPU 图层（`PoseCorrectionStageSource`，经 `Anime25DStage.poseStage()` 获取）、姿势修正拾取/投影/几何、`WORKBENCH_DRIVER`、运动包络探针与署名字段，以及给游戏引擎录序列帧的 `recordFigureFrames`、`FIGURE_FRAME_CLIPS`、`checkFrameClips`（docs/engine-export.md §4.1）。`Anime25DStage.previewPoseCorrections()` 亦仅面向工作台。 |
 | `@myriad-you/figure-player/internals` | `src/internals.ts` | 无稳定承诺 | 供在舞台之上自建完整驱动的宿主使用的底层零件：包格式类型与图层名解析词表、驱动参数响应与合成步骤、变形与姿势辅助、以及基于图集像素的眼/嘴表情图形生成辅助。本身不含表演系统与 rig 制作工具，普通播放页无需引入。 |
+| `@myriad-you/figure-player/voice` | `src/voice.ts` | 无稳定承诺 | 可选：从音频算口型驱动参数（`createVoiceMouth`、纯函数 `analyzeVoiceFrame`、与站点相同的换算 `articulationDriverPatch`），只产出参数，宿主自己 `player.set()`；不含播放核心。见上文「按声音动嘴」。 |
 
 ## 错误码
 
@@ -208,7 +259,7 @@ pnpm install
 pnpm lint
 pnpm typecheck
 pnpm test
-pnpm build   # 生成 dist/ 下四个入口的 ESM、.d.ts 与 source map
+pnpm build   # 生成 dist/ 下五个入口的 ESM、.d.ts 与 source map
 pnpm check-gl --software   # 真 WebGL2 上编译网页播放器的着色器、画每种光（需先 pnpm exec playwright install chromium）
 ```
 

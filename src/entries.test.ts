@@ -6,7 +6,7 @@ import ts from 'typescript'
 
 // Every name each entry gives out, values and types alike. A change here is a change to the
 // public surface: make it on purpose, in fixtures/entries.json, and say so in the release.
-const ENTRIES = { '.': 'index.ts', './contract': 'contract.ts', './internals': 'internals.ts', './workbench': 'workbench.ts' } as const
+const ENTRIES = { '.': 'index.ts', './contract': 'contract.ts', './internals': 'internals.ts', './workbench': 'workbench.ts', './voice': 'voice.ts' } as const
 
 test('each entry exports exactly the names on record', () => {
   const files = Object.fromEntries(Object.entries(ENTRIES).map(([entry, file]) => [entry, fileURLToPath(new URL(file, import.meta.url))]))

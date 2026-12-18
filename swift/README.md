@@ -10,7 +10,7 @@ Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig �
   - 不给每帧计时：`RigDriving.frame(dropped:cpuMs:)` 只在掉帧时调用，`cpuMs` 为空。
   - 能力表（`measureCapabilities`）拿到的是播放数据，不是整份 manifest（Rust 同样）。基础驱动两边都不读、恒为空，现有行为没有差别；自己的驱动要按 manifest 判断的，自己读 manifest。
   - 制作工具只在 TS 版：编辑预览（`previewEdits`、`pickPackageLayer`、`clientPointOfCanvas`）、录序列帧（`recordFigureFrames` 和它的片段表）、查看图层（`inspect`），以及 `./workbench` 里的探测表、`WORKBENCH_DRIVER` 和署名常量（项目名这里有：`RigPackageFormat.projectName`）。姿势修正的制作这里有（`RigPoseAuthoring`、`RigPoseCorrectionStage`、舞台的 `poseStage` 和 `previewPoseCorrections`）。
-  - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `FigureError` 只有一句说明，姿势的版本不对由 `FigurePoseError.version` 说）。`debugSnapshot` 对应的是 `RigSceneInspection`，由宿主自己构造，不带每帧计时。
+  - 这几样也只在 TS 版：把包改写成旧版本（`writeAnime25DPlayback`）、比较两份 manifest 是不是同一套的 `sameLiveFaceRuntime`、带代码和参数的错误（`FigureError.code`、`FIGURE_ERROR_TEXT`；这里的 `FigureError` 只有一句说明，姿势的版本不对由 `FigurePoseError.version` 说）。`debugSnapshot` 对应的是 `RigSceneInspection`，由宿主自己构造，不带每帧计时。按声音算口型的 `./voice` 入口也只在 TS 版：原生宿主可以自己从音频算好 `jaw`、`mouthWide`、`mouthRound`、`mouthNarrow`、`mouthSeal`，再交给 `player.set([...])`（换算与 TS 相同，见 `src/voice/articulation.ts`）。
   - 收哪些包和 TS 版不全一样。比 TS 严的：播放数据不能超过 4 MiB、整份 manifest 不能超过 32 MiB（TS 不限大小）；图层的坐标不能超过画布长边的 16 倍（TS 一律 16384）；给的是整份 manifest 时，还校验它的骨骼、网格、槽位和配置，只给播放数据则不看这些。比 TS 宽的：手臂模型、`pieces`、`enhancement`、转头键的 `multiply` 等写坏了，TS 拒收，这里照收。所以读得成不等于包合法，要校验请用 TS 版。`contracts/figure_package_conformance.json` 里的用例收不收都和 TS 版一样。
   - 姿势的 JSON 有两种写法 TS 读得了、这里抛 `FigurePoseError.unreadable`：落单的代理字符（`"\ud800"`）、嵌套超过 127 层。第 1 版姿势的 `driver` 写成数组时 TS 按下标当作对象，这里原样留着。三端自己写出来的都没有这些。
   - 多出一个开关 `answersGestures`（身体回不回应举起的手，默认回应）；TS 一直回应。
