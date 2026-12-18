@@ -179,6 +179,8 @@ export class Anime25DStanding {
   /** How far down it has got to, falling after hips that dropped. */
   private readonly fall: Spring = { value: 0, velocity: 0 }
   private readonly knees = { L: { value: 0, velocity: 0 }, R: { value: 0, velocity: 0 } }
+  /** Its next step finds it as it would be held there, not at rest (a package taken in place of another). */
+  private settling = 0
 
   private constructor(
     readonly groundY: number,
@@ -207,6 +209,14 @@ export class Anime25DStanding {
         skirt ?? { frequency: SKIRT_FREQUENCY, damping: SKIRT_DAMPING }, shiftShare)
   }
 
+  /**
+   * Taken for a package in place of another, her lean held: its first step settles where that lean holds it, as the
+   * stance of a figure that had been standing so, not from straight up.
+   */
+  settleNext(): void {
+    this.settling = 2
+  }
+
   /** How far the hips move at a lean of `body`. */
   shift(body: number): number {
     return (this.withLean ? body : -body) * this.shiftShare * (this.groundY - this.hipsY)
@@ -229,7 +239,9 @@ export class Anime25DStanding {
     const free = { L: Math.max(0, weight), R: Math.max(0, -weight) }
     const frame = this.frame
     frame.pelvisTilt = weight * PELVIS_TILT
-    if (!phys) {
+    const settling = this.settling > 0
+    if (settling) this.settling -= 1
+    if (!phys || settling) {
       settle(this.fall, down)
       settle(this.skirt, hips)
       settle(this.knees.L, free.L)

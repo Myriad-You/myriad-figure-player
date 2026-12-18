@@ -256,6 +256,7 @@ export class EarwearPhysics {
   private rollVelocity = 0
   private pitch = 0
   private pitchVelocity = 0
+  private hanging = 0
 
   constructor(
     private readonly length: number,
@@ -265,6 +266,14 @@ export class EarwearPhysics {
     /** Where it hangs from when that is not its attachment: the bottom of a head ornament's pinned piece. */
     readonly from: Readonly<{ x: number; y: number }> | null = null,
   ) {}
+
+  /**
+   * For a package taken in place of another: its next two frames hang it still as it hangs from where they find its
+   * host, the first of them on bones not yet posed, rather than carried as drawn and then swung by the jump.
+   */
+  hangStill(): void {
+    this.hanging = 2
+  }
 
   /**
    * Called after the host's final mesh; matrix must be freshly written each frame.
@@ -292,7 +301,14 @@ export class EarwearPhysics {
     const z = this.faceHeight * (this.side * yaw * 0.12 + nod * 0.08) + ahead
     const dt = this.time === null ? 0 : time - this.time
     const hostRoll = Math.atan2(m[1], m[0]) - (keyRoll ?? 0)
-    if (
+    if (enabled && this.hanging > 0) {
+      if (dt !== 0 || this.time === null) this.hanging -= 1
+      // Where the spring below rests: a share of the host's roll, and no pitch.
+      this.roll = hostRoll * 0.15
+      this.pitch = 0
+      this.rollVelocity = this.pitchVelocity = 0
+      this.hasVelocity = false
+    } else if (
       !enabled ||
       this.time === null ||
       dt < 0 ||

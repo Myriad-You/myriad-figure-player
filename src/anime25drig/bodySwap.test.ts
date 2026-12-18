@@ -1,4 +1,5 @@
 import type { Anime25DBodyDriving } from './driving'
+import type { HairChain } from './hairChain'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { Anime25DMotionEnvelopeProfile } from './motionEnvelope'
 import type { Anime25DRenderFrame } from './renderer'
@@ -7,6 +8,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Anime25DBodyFrames } from './bodyFrames'
 import { IDENTITY_DRIVER } from './driver'
+import { EarwearPhysics } from './earwearPhysics'
+import { createHairChain } from './hairChain'
 
 // A package taken in place of another (`bind`): what goes on moving does so from where the new one's shoulders, chest
 // and chin are and at its size, whatever the last one's were.
@@ -93,6 +96,12 @@ function play(outfits: [number, Outfit][], pose: (frame: number) => Pose, frames
       shoulder: own.shoulders.L.y,
       // How far her sleeves' cloth gives, the most of either's stretch and sway.
       sleeve: Math.max(0, ...[...own.jellyParts.values()].flatMap(part => [Math.abs(part.volume.stretch), Math.abs(part.volume.sway)])),
+      // How a standing figure's skirt swings and her knees bend.
+      skirt: body.secondaryDeformationFrame.standing?.skirtSwing ?? 0,
+      kneeL: body.secondaryDeformationFrame.standing?.bendL ?? 0,
+      kneeR: body.secondaryDeformationFrame.standing?.bendR ?? 0,
+      // How many steps her parts' sway has yet to hang where her bones hold them.
+      swaysHeld: Number(Reflect.get(Reflect.get(body, 'figure')?.sways ?? {}, 'settling') ?? -1),
     })
   }
   return out
@@ -166,7 +175,7 @@ test('held nodded and replaced by herself, her chin and shoulders do not move', 
   }
 })
 
-test('leant and replaced by one that stands, its hips tilting only as the first step ends, her head and sleeves are not flung', () => {
+test('leant and replaced by one that stands, its hips tilting only as the first step ends, her head, sleeves, skirt and knees are not flung', () => {
   const standing = bust(1, { standing: true })
   // (One whose face has no height has no head's volume.)
   const faceless = bust(1)
@@ -181,6 +190,13 @@ test('leant and replaced by one that stands, its hips tilting only as the first 
       const keys = first === faceless ? ['sleeve'] as const : first.playback.anchors.groundY === undefined ? ['head', 'sleeve'] as const : ['head', 'armL', 'armR', 'sleeve'] as const
       for (const key of keys) {
         const off = Math.max(...frames.slice(240).map(f => Math.abs(f[key] - frames[239]![key])))
+        assert.ok(off < 1e-4, `${key} ${off} at a lean of ${bodyLean}`)
+      }
+      // Her parts' sway hangs where her bones hold them for the first two steps (the first taken here)...
+      assert.equal(frames[240]!.swaysHeld, 1)
+      // ...and her skirt and knees start where that lean holds them, and stay.
+      for (const key of ['skirt', 'kneeL', 'kneeR'] as const) {
+        const off = spread(frames.slice(240).map(f => f[key]))
         assert.ok(off < 1e-4, `${key} ${off} at a lean of ${bodyLean}`)
       }
     }
@@ -198,4 +214,35 @@ test('a bust\'s sleeves, made anew, sense her arms moving from the first step af
 test('a standing figure\'s sleeves, her package the first she has, sense her arms moving from her first step, as ever', () => {
   const frames = play([[0, bust(1, { standing: true })]], swing, 6)
   assert.ok(frames[2]!.sleeve > 1e-6, `sleeve ${frames[2]!.sleeve}`)
+})
+
+/** A bust with a lock of hair and an earring. */
+function haired() {
+  const outfit = bust(1)
+  const lock = {
+    frontHair: false,
+    springs: [{ supportX: 0, supportY: 0, rootX: 500, rootY: 120, chain: createHairChain(500, 120, 500, 300, 5), phase: 0, lengthRatio: 1, amplitudeScale: 1, stiffnessScale: 1, dampingScale: 1 }],
+    earwearPhysics: new EarwearPhysics(60, 120, 1),
+    secondaryDeformation: { source: { role: 'back-hair', group: 'head', x: 450, y: 100, w: 100, h: 200, depth: 1 } },
+  } as unknown as Anime25DGpuLayer
+  return { outfit: { ...outfit, layers: [...outfit.layers, lock] }, lock: lock as unknown as { springs: { chain: HairChain }[], earwearPhysics: EarwearPhysics } }
+}
+
+test('her hair and what hangs from her, made anew, hang still where the next steps find them after a swap, not on her first package', () => {
+  const first = haired()
+  const next = haired()
+  play([[0, first.outfit], [240, next.outfit]], () => ({ headRoll: 0.4 }), 241)
+  // Her first package's lock hangs as drawn and swings as ever.
+  assert.equal(first.lock.springs[0]!.chain.hanging, 0)
+  assert.equal(Reflect.get(first.lock.earwearPhysics, 'hanging'), 0)
+  // The next one's: of two steps hung still, one is taken; of the earring's two frames, none yet drawn.
+  assert.equal(next.lock.springs[0]!.chain.hanging, 1)
+  assert.equal(Reflect.get(next.lock.earwearPhysics, 'hanging'), 2)
+})
+
+test('swapped in with physics off, her hair and what hangs from her are not left to hang still once it is on', () => {
+  const next = haired()
+  play([[0, haired().outfit], [240, next.outfit]], () => ({ headRoll: 0.4, physics: false }), 243)
+  assert.equal(next.lock.springs[0]!.chain.hanging, 0)
+  assert.equal(Reflect.get(next.lock.earwearPhysics, 'hanging'), 0)
 })

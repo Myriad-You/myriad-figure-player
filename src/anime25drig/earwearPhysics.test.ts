@@ -216,3 +216,28 @@ test('the inventory\'s hanging hair ornament swings its chains only; the pinned 
   assert.deepEqual(weights.slice(0, 2), [0, 0], 'the pinned piece')
   assert.deepEqual(weights.slice(2), [1, 1], 'the chains')
 })
+
+test('an earring made to hang still hangs as it rests from where its first two frames find its host, not swung by the jump', () => {
+  const settled = new EarwearPhysics(100, 450, 1)
+  let rest = matrix(20, 0.4)
+  for (let i = 0; i < 600; i++) {
+    rest = matrix(20, 0.4)
+    settled.apply(anchor, rest, i / 60, 0, 0, true)
+  }
+  const p = new EarwearPhysics(100, 450, 1)
+  p.hangStill()
+  // Its first frame finds the host where bones not yet posed have it; a repeat of a frame does not count.
+  p.apply(anchor, matrix(), 0, 0, 0, true)
+  p.apply(anchor, matrix(), 0, 0, 0, true)
+  for (let i = 1; i < 60; i++) {
+    const m = matrix(20, 0.4)
+    p.apply(anchor, m, i / 60, 0, 0, true)
+    for (let k = 0; k < 9; k++) assert.ok(Math.abs(m[k] - rest[k]) < 1e-5, `frame ${i} m${k} ${m[k]} ${rest[k]}`)
+  }
+  // Left to itself, it starts carried as drawn and swings.
+  const q = new EarwearPhysics(100, 450, 1)
+  q.apply(anchor, matrix(), 0, 0, 0, true)
+  const m = matrix(20, 0.4)
+  q.apply(anchor, m, 1 / 60, 0, 0, true)
+  assert.ok(Math.abs(m[3] - rest[3]) > 0.05)
+})

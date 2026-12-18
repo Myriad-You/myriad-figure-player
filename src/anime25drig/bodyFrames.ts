@@ -120,6 +120,8 @@ export class Anime25DBodyFrames {
   private headJellyElement: JellyElement | null = null
   /** A package's layers have been taken before: the next is taken in place of it, not first. */
   private moved = false
+  /** A package was just taken in place of another: its hair and hanging ornaments start hanging still. */
+  private hangsStill = false
   /** Each hanging sleeve wobbles in its own volume as well. */
   private jellyParts = new Map<Anime25DGpuLayer, JellyPart>()
   private readonly jellyAnchor = { x: 0, y: 0 }
@@ -212,6 +214,14 @@ export class Anime25DBodyFrames {
     // unleant.
     if (this.moved && this.standing) {
       for (const part of layers.jellyParts.values()) part.volume.takeUnposed()
+    }
+    // Nor does what else of hers is made anew start at rest, or as drawn, to be flung toward where the pose she is taken
+    // in holds it: her skirt and knees, her parts' sway, her hair and what hangs from her start held there, still. Her
+    // first package's start as ever.
+    if (this.moved) {
+      this.standing?.settleNext()
+      this.figure?.sways.takeUnposed()
+      this.hangsStill = true
     }
     this.moved = true
     this.headTurn = layers.headTurn
@@ -349,6 +359,16 @@ export class Anime25DBodyFrames {
         writeHairRootMotion(roots, this.secondaryDeformationFrame,
           anchors.bodyPivot.x, anchors.bodyPivot.y,
           this.renderFrame.bodyRotationCosine, this.renderFrame.bodyRotationSine, this.bodyLiftField)
+      }
+    }
+    if (this.hangsStill) {
+      this.hangsStill = false
+      // Without physics they are drawn where her pose holds them anyway: left to hang still, they would wait for it.
+      if (e.physics) {
+        for (const layer of layers) {
+          for (const spring of layer.springs ?? []) spring.chain.hanging = 2
+          layer.earwearPhysics?.hangStill()
+        }
       }
     }
     hairSpringFrame.time = time
