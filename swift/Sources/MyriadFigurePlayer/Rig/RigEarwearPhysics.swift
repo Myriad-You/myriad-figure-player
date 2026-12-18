@@ -10,6 +10,9 @@ public struct RigEarwearPhysics: Codable, Sendable {
     public private(set) var time: Double? = nil
     public private(set) var x = 0.0, y = 0.0, z = 0.0, vx = 0.0, vy = 0.0, vz = 0.0
     public private(set) var hasVelocity = false, roll = 0.0, rollVelocity = 0.0, pitch = 0.0, pitchVelocity = 0.0
+    /// Frames left that hang it still as it rests from where they find its host (earwearPhysics.ts `hanging`). Optional,
+    /// so that a pendulum stored before it reads as none.
+    private(set) var hanging: Int?
     public init(length: Double, faceHeight: Double, side: Double, tuning: RigPartPhysics.PendulumTuning = RigPartPhysics.pendulumDefault, from: SIMD2<Double>? = nil) {
         self.length = length; self.faceHeight = faceHeight; self.side = side; self.tuning = tuning; self.from = from
     }
@@ -115,6 +118,10 @@ public struct RigEarwearPhysics: Codable, Sendable {
         }
         return moved
     }
+    /// hangStill (earwearPhysics.ts): for a package taken in place of another, its next two frames hang it still as it
+    /// hangs from where they find its host, the first of them on bones not yet posed, rather than carried as drawn and
+    /// then swung by the jump.
+    public mutating func hangStill() { hanging = 2 }
     /// Matrix is freshly resolved from the host. Float storage boundaries match the renderer.
     /// `keyRoll`, for a keyed earring: the rotation of the host's key at the anchor, which its vertices
     /// have taken off. The pendulum swings about the keyed pose: it hangs from the host's carry without
@@ -126,7 +133,12 @@ public struct RigEarwearPhysics: Codable, Sendable {
         let y = Double(m[1]) * anchor.x + Double(m[4]) * anchor.y + Double(m[7])
         let z = faceHeight * (side * yaw * 0.12 + nod * 0.08) + ahead, dt = time.map { now - $0 } ?? 0
         let hostRoll = atan2(Double(m[1]),Double(m[0])) - (keyRoll ?? 0)
-        if !enabled || time == nil || dt < 0 || dt > 0.1 || hypot(hypot(x - self.x,y - self.y),z - self.z) > faceHeight * 0.4 {
+        if enabled, let held = hanging, held > 0 {
+            // A repeat of a frame does not count.
+            if dt != 0 || time == nil { hanging = held - 1 }
+            // Where the spring below rests: a share of the host's roll, and no pitch.
+            roll = hostRoll * 0.15; pitch = 0; rollVelocity = 0; pitchVelocity = 0; hasVelocity = false
+        } else if !enabled || time == nil || dt < 0 || dt > 0.1 || hypot(hypot(x - self.x,y - self.y),z - self.z) > faceHeight * 0.4 {
             roll = hostRoll; pitch = 0; rollVelocity = 0; pitchVelocity = 0; hasVelocity = false
         } else if dt > 0 {
             let vx = (x - self.x) / dt, vy = (y - self.y) / dt, vz = (z - self.z) / dt, limit = faceHeight * 30

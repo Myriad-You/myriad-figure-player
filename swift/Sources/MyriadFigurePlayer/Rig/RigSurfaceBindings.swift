@@ -13,6 +13,8 @@ public struct RigSurfaceBindings: Sendable {
     public private(set) var contacts: [Int:RigSurfaceContact], crops: [Int:RigCropBoundary], attachments: RigAttachmentBindings
     public let contactHosts: [Int:Int], dependents: [Int:[Int]], uncacheable: Set<Int>
     private let order: [Int]
+    /// For a package taken in place of another: what hangs from her hangs still from her next frames (`RigAttachmentBindings.hangStill`).
+    public mutating func hangStill() { attachments.hangStill() }
     private var finalContactGeometry: [Int:[SIMD2<Float>]]
     public init(layers: [Layer], images: [Int:RigContactRaster], anchors: RigLayerAttachment.Anchors, chestWeights: RigChestPhysics.WeightField?, canvasWidth: Double, turnKeyforms: RigTurnKeyforms.Keyforms? = nil, bodyTurnKeyforms: RigTurnKeyforms.Keyforms? = nil, standingLeg: RigBodyTurnKeyforms.StandingLeg? = nil, hanging: RigAttachmentBindings.Hanging? = nil, torsoImages: [Int:RigContactRaster] = [:], wornTop: [Int]? = nil, limbs: RigAttachmentBindings.Limbs) throws {
         let hosts = layers.map(\.host)

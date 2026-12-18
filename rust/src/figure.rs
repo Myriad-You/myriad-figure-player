@@ -964,6 +964,10 @@ pub struct Body {
     fall: Spring,
     /// Each limb's own column in her turn (`figureColumns`).
     columns: Vec<Option<Column>>,
+    /// Steps left that settle her skirt, knees and hem (standing.ts `settling`) and each part's sway (partSway.ts
+    /// `settling`) where her pose holds them: a package taken in place of another has her bones posed only after its
+    /// first step (`settle_next`).
+    settling: u8,
 }
 
 /// Her lean, turn and parts' lags as `Body::ask` left them. (Not her stance: what trails her
@@ -1077,6 +1081,7 @@ impl Body {
             roots: None,
             asked: false,
             fall: Spring::default(),
+            settling: 0,
             kinds: playback.layers.iter().map(|l| pitch::bind(&l.role, l.head())).collect(),
             columns: playback
                 .layers
@@ -1199,7 +1204,15 @@ impl Body {
             float.step(&self.rest, dt, body_reach, physics);
         }
         let thrown = self.pitch.as_ref().filter(|p| p.thrown());
+        let settling = self.settling > 0;
+        if settling {
+            self.settling -= 1;
+        }
         for lag in self.lags.iter_mut().flatten() {
+            // (Settled on bones not yet posed, it is settled again on them posed.)
+            if settling {
+                lag.at = None;
+            }
             lag.step(&pose, substep, thrown, physics);
         }
         let dynamic = substep.is_some() && physics;
@@ -1219,10 +1232,10 @@ impl Body {
         let free = [weight.max(0.0), (-weight).max(0.0)];
         self.stance.pelvis_tilt = weight * 0.045;
         match substep {
-            Some(dt) if physics => self.fall.step(down, dt, self.skirt_tuning.0, self.skirt_tuning.1),
+            Some(dt) if physics && !settling => self.fall.step(down, dt, self.skirt_tuning.0, self.skirt_tuning.1),
             _ => self.fall = Spring { value: down, velocity: 0.0 },
         }
-        if !physics {
+        if !physics || settling {
             self.skirt = Spring { value: hips, velocity: 0.0 };
             for (knee, f) in self.knees.iter_mut().zip(free) {
                 *knee = Spring { value: f, velocity: 0.0 };
@@ -1239,6 +1252,13 @@ impl Body {
         self.pose = self.posed(body_reach);
         let chest = self.pose.chest;
         self.lean_on(&lean, &chest);
+    }
+
+    /// Taken for a package in place of another, her lean held (standing.ts `settleNext`, partSway.ts `takeUnposed`): her
+    /// next two steps settle her skirt, knees and hem and each part's sway where her pose holds them, as a figure that
+    /// had been standing so, not from straight up nor trailing her bones' first pose, not yet posed.
+    pub(crate) fn settle_next(&mut self) {
+        self.settling = 2;
     }
 
     /// Takes which leg is over the other as she now stands, once for each frame drawn (legOrder.ts `drawOrder`).
@@ -1277,6 +1297,19 @@ impl Body {
     #[cfg(test)]
     pub(crate) fn forget_roots(&mut self) {
         self.roots = None;
+    }
+
+    /// Steps left that settle her stance and parts' sway (`settle_next`), how far her skirt trails her hips, how bent
+    /// each knee is, and each swaying part's lag.
+    #[cfg(test)]
+    pub(crate) fn settling(&self) -> (u8, f64, [f64; 2], Vec<[f64; 2]>) {
+        (self.settling, self.stance.skirt_swing, self.stance.bend, self.lags.iter().flatten().map(|l| l.lag).collect())
+    }
+
+    /// How far her hem is still up over hips a lean took down (`skirtLift`).
+    #[cfg(test)]
+    pub(crate) fn skirt_lift(&self) -> f64 {
+        self.stance.skirt_lift
     }
 
     /// `ask`, then `step`: a step with nothing of her drawn between.

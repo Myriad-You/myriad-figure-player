@@ -21,6 +21,10 @@ public struct RigHairChain: Codable, Sendable {
     public private(set) var x, y, vx, vy: [Double]
     public private(set) var offsetX, offsetY: [Float]
     public private(set) var settled: Bool
+    /// Steps left that hang the lock still the way it hangs now, from where they find its root (hairChain.ts `hanging`):
+    /// a lock made for a package taken in place of another starts as it would hang there, not as drawn, and its root
+    /// found on the first step, on bones not yet posed, is not taken for a swing.
+    public internal(set) var hanging = 0
 
     public init(rootX: Double, rootY: Double, tipX: Double, tipY: Double, links: Double) throws {
         guard [rootX,rootY,tipX,tipY,links].allSatisfy(\.isFinite), links <= 4096 else { throw FigureError.invalid(String(localized: "rigAsset.error.hairChainParameters", defaultValue: "发束链参数无效")) }
@@ -44,7 +48,7 @@ public struct RigHairChain: Codable, Sendable {
         let speed = Self.hypot(vx[links] - vx[0],vy[links] - vy[0])
         return speed.isFinite ? speed : 0
     }
-    private enum CodingKeys: String, CodingKey { case links, linkLength, restX, restY, x, y, vx, vy, offsetX, offsetY, settled }
+    private enum CodingKeys: String, CodingKey { case links, linkLength, restX, restY, x, y, vx, vy, offsetX, offsetY, settled, hanging }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         links = try c.decode(Int.self,forKey: .links); linkLength = try c.decode(Double.self,forKey: .linkLength)
@@ -53,6 +57,8 @@ public struct RigHairChain: Codable, Sendable {
         vx = try c.decode([Double].self,forKey: .vx); vy = try c.decode([Double].self,forKey: .vy)
         offsetX = try c.decode([Float].self,forKey: .offsetX); offsetY = try c.decode([Float].self,forKey: .offsetY)
         settled = try c.decode(Bool.self,forKey: .settled)
+        // (A chain stored before it hangs as ever.)
+        hanging = try c.decodeIfPresent(Int.self,forKey: .hanging) ?? 0
         guard valid else { throw FigureError.invalid(String(localized: "rigAsset.error.hairChainStorage", defaultValue: "发束链存储无效")) }
     }
     public mutating func reset(rootX: Double, rootY: Double) {
@@ -65,13 +71,20 @@ public struct RigHairChain: Codable, Sendable {
     }
     public mutating func step(rootX: Double, rootY: Double, tuning: Tuning, windX: Double, elapsed: Double) {
         guard rootX.isFinite, rootY.isFinite else { return }
-        if !settled || Self.hypot(rootX - x[0],rootY - y[0]) > linkLength * Double(links) * 0.5 { reset(rootX: rootX,rootY: rootY); return }
-        guard elapsed.isFinite, elapsed > 0 else { return }
-        let bounded = min(elapsed,0.05), steps = max(1,Int(ceil(bounded / (1 / 240.0)))), h = bounded / Double(steps)
         // The lock hangs along its drawn direction turned by the hang (`hang ? … : …`: 0 and NaN hang as drawn).
         let hang = tuning.hang ?? 0, hangs = hang != 0 && !hang.isNaN
         let restX = hangs ? self.restX * cos(hang) - self.restY * sin(hang) : self.restX
         let restY = hangs ? self.restX * sin(hang) + self.restY * cos(hang) : self.restY
+        if hanging > 0 {
+            hanging -= 1
+            for i in 0...links {
+                x[i] = rootX + restX * linkLength * Double(i); y[i] = rootY + restY * linkLength * Double(i); vx[i] = 0; vy[i] = 0
+            }
+            settled = true; writeOffsets(); return
+        }
+        if !settled || Self.hypot(rootX - x[0],rootY - y[0]) > linkLength * Double(links) * 0.5 { reset(rootX: rootX,rootY: rootY); return }
+        guard elapsed.isFinite, elapsed > 0 else { return }
+        let bounded = min(elapsed,0.05), steps = max(1,Int(ceil(bounded / (1 / 240.0)))), h = bounded / Double(steps)
         let limit = tuning.limit ?? .pi
         let startX = x[0], startY = y[0]
         // Preserve JavaScript Math.max/min propagation of NaN, so poisoned tuning
@@ -112,14 +125,18 @@ public struct RigHairChain: Codable, Sendable {
                 parentX = (nextX - x[index - 1]) / linkLength; parentY = (nextY - y[index - 1]) / linkLength
             }
         }
+        if !writeOffsets() { reset(rootX: rootX,rootY: rootY) }
+    }
+    /// writeHairChainOffsets: each particle's offset from the lock as drawn, carried rigidly (its hang shows); false if one
+    /// is not finite.
+    @discardableResult private mutating func writeOffsets() -> Bool {
         var finite = true
         for index in 0...links {
-            // Offsets are from the lock as drawn, carried rigidly: its hang shows.
-            let ox = x[index] - (x[0] + self.restX * linkLength * Double(index)), oy = y[index] - (y[0] + self.restY * linkLength * Double(index))
+            let ox = x[index] - (x[0] + restX * linkLength * Double(index)), oy = y[index] - (y[0] + restY * linkLength * Double(index))
             if !ox.isFinite || !oy.isFinite { finite = false }
             offsetX[index] = Float(ox); offsetY[index] = Float(oy)
         }
-        if !finite { reset(rootX: rootX,rootY: rootY) }
+        return finite
     }
     public func offset(along: Double) -> SIMD2<Double> {
         if along.isNaN { return .init(.nan,.nan) }

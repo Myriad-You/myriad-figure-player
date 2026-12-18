@@ -358,6 +358,8 @@ public struct RigFigureBody: Codable, Sendable {
     }
     /// Its hip shift at a full lean, as a share of the leg span.
     public var hipShift: Double { RigFigureSkeleton.hipShift * reach }
+    /// For a package taken in place of another: its parts' sways hang where its posed bones hold them (`sways.takeUnposed`).
+    public mutating func takeUnposed() { sways.takeUnposed() }
     /// Steps a floating figure's legs and the swaying parts after the bones moved, then lets its turn and lean come
     /// after what was last asked (stepParts): once each step of the physics.
     public mutating func stepParts(elapsed: Double, body: Double, dynamic: Bool) {

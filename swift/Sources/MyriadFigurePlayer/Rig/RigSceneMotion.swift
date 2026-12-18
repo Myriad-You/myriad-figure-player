@@ -56,6 +56,9 @@ public struct RigSceneMotion: Sendable {
     public var profile: RigMotionEnvelope.Profile { Self.profile(bindings,outfit: outfit) }
     private(set) var continuousMouth: RigContinuousMouth?
     public private(set) var standing: RigStanding?
+    /// A package just taken in place of another (`bind`): her hair and what hangs from her, made anew, are left to hang
+    /// still from where her next step finds them (bodyFrames.ts `hangsStill`), once.
+    private(set) var hangsStill = false
     /// Which of a standing figure's legs draws over the other; rebuilt with the layers, as upstream keys it by them.
     public private(set) var legOrder: RigLegOrder?
     private(set) var brows = RigBrowsOverHair()
@@ -136,6 +139,10 @@ public struct RigSceneMotion: Sendable {
     public mutating func bind(_ bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
         var next = try Self(bindings: bindings,outfit: outfit), physical = physics
         try physical.bind(configuration: next.document.physicalConfiguration,frame: &next.secondary,layers: Self.softLayers(bindings))
+        // Nor does what else of hers is made anew start at rest, or as drawn, to be flung toward where the pose she is
+        // taken in holds it (bodyFrames.ts `bind`, `moved`): her skirt and knees, her parts' sway, her hair and what hangs
+        // from her start held there, still. Her first package (`init`) starts as ever.
+        next.standing?.settleNext(); next.secondary.figure?.takeUnposed(); next.hangsStill = true
         next.physics = physical; next.changes = changes; next.brows = brows; self = next
     }
     /// The gestures each side ([L, R]) was drawn with (`armVariantGestures`).
@@ -190,6 +197,16 @@ public struct RigSceneMotion: Sendable {
     }
     public mutating func step(_ input: RigPhysicalMotion.Input, elapsed: Double) throws {
         var next = self, hair = bindings.layers.compactMap(\.hair)
+        // Its first step after a swap, before her hair steps (bodyFrames.ts `updateSprings`): with her physics, her locks
+        // and what hangs from her hang still from where it finds them; without it they are drawn where her pose holds them
+        // anyway, and are not left to wait for it.
+        if next.hangsStill {
+            next.hangsStill = false
+            if input.driver.phys {
+                for i in hair.indices { hair[i].hangStill() }
+                next.bindings.surfaces.hangStill()
+            }
+        }
         try next.physics.step(input,elapsed: elapsed,frame: &next.secondary,hair: &hair,layers: Self.softLayers(bindings))
         // After her lean has come after what was asked (bodyFrames.ts:333): her hem trails her hips as far across and down as it has them.
         if next.standing != nil {

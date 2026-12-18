@@ -89,6 +89,9 @@ public struct RigStanding: Codable, Sendable {
     private var skirt = Spring(), kneeL = Spring(), kneeR = Spring()
     /// How far down the hem has got to, falling after hips that dropped (standing.ts:180).
     private var fall = Spring()
+    /// Steps left that find it as it would be held there, not at rest (standing.ts `settling`: a package taken in place
+    /// of another). Optional, so that a stance stored before it reads as none.
+    private(set) var settling: Int?
     public init(groundY: Double, hipsY: Double, withLean: Bool = false, skirt: (frequency: Double, damping: Double)? = nil, shiftShare: Double? = nil) {
         self.groundY = groundY; self.hipsY = hipsY; self.withLean = withLean
         skirtFrequency = skirt?.frequency ?? 1.3; skirtDamping = skirt?.damping ?? 0.35; self.shiftShare = shiftShare ?? Self.stanceShift
@@ -97,6 +100,9 @@ public struct RigStanding: Codable, Sendable {
         guard let ground = anchors.groundY else { return nil }
         self.init(groundY: ground,hipsY: anchors.bodyPivot.y,withLean: withLean,skirt: skirt,shiftShare: shiftShare)
     }
+    /// settleNext (standing.ts): taken for a package in place of another, her lean held, its next two steps settle where
+    /// that lean holds it, as the stance of a figure that had been standing so, not from straight up.
+    public mutating func settleNext() { settling = 2 }
     public func shift(body: Double) -> Double { (withLean ? body : -body) * shiftShare * (groundY - hipsY) }
     /// standing.ts:170: which leg the hips are over at a lean of `body`, +1 the one on the right of the picture.
     public func weight(body: Double) -> Double { max(-1,min(1,withLean ? body : -body)) }
@@ -105,7 +111,9 @@ public struct RigStanding: Codable, Sendable {
     @discardableResult public mutating func step(elapsed: Double, body: Double, physics: Bool, across: Double = 0, down: Double = 0) -> Frame {
         let hips = shift(body: body) + across, weight = weight(body: body), left = max(0,weight), right = max(0,-weight)
         frame.pelvisTilt = weight * 0.045
-        if physics {
+        let settling = (self.settling ?? 0) > 0
+        if settling { self.settling! -= 1 }
+        if physics && !settling {
             fall.step(target: down,elapsed: elapsed,frequency: skirtFrequency,damping: skirtDamping)
             skirt.step(target: hips,elapsed: elapsed,frequency: skirtFrequency,damping: skirtDamping)
             kneeL.step(target: left,elapsed: elapsed,frequency: 1.8,damping: 0.75)

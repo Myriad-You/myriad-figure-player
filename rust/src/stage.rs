@@ -265,6 +265,9 @@ pub struct Stage {
     /// How far her head ball has come in since she appeared (`shellActivation`): it reaches 1 in 0.125 s.
     activation: f64,
     hair: Hair,
+    /// A package just taken in place of another (`Stage::carry_on`): her hair and what hangs from her, made anew, are
+    /// left to hang still from where her next step finds them (bodyFrames.ts `hangsStill`), once.
+    hangs_still: bool,
     earwear: Earwear,
     /// The pieces cut out of the layers they were drawn into.
     pieces: Pieces,
@@ -409,6 +412,7 @@ impl Stage {
             turn: HeadTurn::new(playback.face_outline.clone(), playback.turn_keyforms.is_some()),
             activation: 0.0,
             hair: Hair::new(playback, mesh),
+            hangs_still: false,
             earwear,
             attachments,
             pieces,
@@ -442,6 +446,13 @@ impl Stage {
             positions: Vec::new(),
             glints: crate::glint::Glints::new(&glint_order(playback), &mesh.rest, &mesh.indices, &mesh.spans, playback.anchors.face.x1 as f64 - playback.anchors.face.x0 as f64, |layer| playback.layers[layer].name.clone()),
         }
+    }
+
+    /// What a package taken in place of another settles and hangs still: her standing body's steps left settling, each
+    /// lock's steps left hanging still, and each earring's and cut piece's frames.
+    #[cfg(test)]
+    pub(crate) fn settling(&self) -> (Option<u8>, Vec<u8>, Vec<u8>) {
+        (self.body.as_ref().map(|b| b.settling().0), self.hair.hanging(), self.earwear.hanging_frames(&self.pieces))
     }
 
     /// She stands full length, on her bones.
@@ -831,6 +842,14 @@ impl Stage {
             physics: frame.physics,
             bangs: [d[Key::bangL], d[Key::bangC], d[Key::bangR]],
         };
+        // A package just taken in place of another: on its first step her hair and what hangs from her start hanging
+        // still from where they find their roots and hosts, not as drawn, then swung by the jump (bodyFrames.ts
+        // `updateSprings`, before the hair steps). Without her physics they are drawn where her pose holds them anyway.
+        if std::mem::take(&mut self.hangs_still) && frame.physics {
+            self.hair.hang_still();
+            self.earwear.hang_still();
+            self.pieces.hang_still();
+        }
         // Her body's roll about its pivot and her lift, as her drawing takes them
         // (`RigHairMotion.step`'s support). Without her physics her locks hold as they were
         // (`stepAnime25DHairLayerSprings` returns at once).

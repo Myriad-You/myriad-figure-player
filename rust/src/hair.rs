@@ -43,6 +43,10 @@ struct Chain {
     /// Each link's turn from the way the lock hangs, as of the last step.
     turns: [f64; LINKS],
     settled: bool,
+    /// Steps left that hang the lock still the way it hangs now, from where they find its root (hairChain.ts
+    /// `hanging`): a lock made for a package taken in place of another starts as it would hang there, not as drawn,
+    /// and its root found on the first step, on bones not yet posed, is not taken for a swing.
+    hanging: u8,
 }
 
 fn wrap(a: f64) -> f64 {
@@ -70,6 +74,7 @@ impl Chain {
             offset: [[0.0; 2]; LINKS + 1],
             turns: [0.0; LINKS],
             settled: false,
+            hanging: 0,
         }
     }
 
@@ -89,6 +94,26 @@ impl Chain {
         if !rx.is_finite() || !ry.is_finite() {
             return;
         }
+        // The lock hangs along its drawn direction turned by the hang.
+        let (hs, hc) = t.hang.sin_cos();
+        let (rest_x, rest_y) = if t.hang != 0.0 && !t.hang.is_nan() {
+            (self.rest[0] * hc - self.rest[1] * hs, self.rest[0] * hs + self.rest[1] * hc)
+        } else {
+            (self.rest[0], self.rest[1])
+        };
+        if self.hanging > 0 {
+            self.hanging -= 1;
+            for i in 0..=LINKS {
+                self.x[i] = rx + rest_x * self.link_length * i as f64;
+                self.y[i] = ry + rest_y * self.link_length * i as f64;
+                self.vx[i] = 0.0;
+                self.vy[i] = 0.0;
+            }
+            self.settled = true;
+            self.write_offsets();
+            self.turns = std::array::from_fn(|link| self.link_turn(link));
+            return;
+        }
         if !self.settled || js_hypot(rx - self.x[0], ry - self.y[0]) > self.link_length * LINKS as f64 * 0.5 {
             self.reset(rx, ry);
             // Set where it hangs, it is settled from its first step with time in it (the Mac's
@@ -102,13 +127,6 @@ impl Chain {
         let bounded = elapsed.min(0.05);
         let steps = crate::shell::steps(bounded, 240.0);
         let h = bounded / steps as f64;
-        // The lock hangs along its drawn direction turned by the hang.
-        let (hs, hc) = t.hang.sin_cos();
-        let (rest_x, rest_y) = if t.hang != 0.0 && !t.hang.is_nan() {
-            (self.rest[0] * hc - self.rest[1] * hs, self.rest[0] * hs + self.rest[1] * hc)
-        } else {
-            (self.rest[0], self.rest[1])
-        };
         let (omega, carry) = (t.omega.max(0.0), t.carry.clamp(0.0, 1.0));
         let (start_x, start_y) = (self.x[0], self.y[0]);
         for step in 1..=steps {
@@ -157,19 +175,24 @@ impl Chain {
                 parent_y = (ny - self.y[i - 1]) / self.link_length;
             }
         }
+        if !self.write_offsets() {
+            self.reset(rx, ry);
+            return;
+        }
+        self.turns = std::array::from_fn(|link| self.link_turn(link));
+    }
+
+    /// Writes each particle's offset from the lock as drawn, carried rigidly (its hang shows); false if one is not
+    /// finite (hairChain.ts `writeHairChainOffsets`).
+    fn write_offsets(&mut self) -> bool {
         let mut finite = true;
         for i in 0..=LINKS {
-            // Offsets are from the lock as drawn, carried rigidly: its hang shows.
             let ox = self.x[i] - (self.x[0] + self.rest[0] * self.link_length * i as f64);
             let oy = self.y[i] - (self.y[0] + self.rest[1] * self.link_length * i as f64);
             finite &= ox.is_finite() && oy.is_finite();
             self.offset[i] = [ox as f32, oy as f32];
         }
-        if !finite {
-            self.reset(rx, ry);
-            return;
-        }
-        self.turns = std::array::from_fn(|link| self.link_turn(link));
+        finite
     }
 
     /// How fast the tip moves against the root, in canvas pixels per second (`RigHairChain.swing`).
@@ -346,6 +369,20 @@ impl Hair {
                 lock.chain.step(x, y, &t, wind_x, f.elapsed);
             }
         }
+    }
+
+    /// For a package taken in place of another: each lock's next two steps hang it still the way it hangs, from where
+    /// they find its root (bodyFrames.ts `chain.hanging = 2`).
+    pub(crate) fn hang_still(&mut self) {
+        for lock in self.layers.iter_mut().flat_map(|l| &mut l.locks) {
+            lock.chain.hanging = 2;
+        }
+    }
+
+    /// Each lock's steps left hanging still (`hang_still`).
+    #[cfg(test)]
+    pub(crate) fn hanging(&self) -> Vec<u8> {
+        self.layers.iter().flat_map(|l| &l.locks).map(|lock| lock.chain.hanging).collect()
     }
 
     /// Moves each hair vertex by its locks (`RigSecondaryDeformation.hair`), then holds the surface
@@ -647,4 +684,44 @@ fn constrain(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
 fn smoothstep(t: f64) -> f64 {
     let x = t.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Chain, LINKS, REAR, Tuning};
+
+    #[test]
+    fn a_lock_made_to_hang_still_hangs_the_way_it_hangs_now_from_where_its_first_steps_find_its_root() {
+        // hairChain.test.ts: not swung by the jump from where bones not yet posed had its root.
+        let hung = Tuning { hang: 0.3, ..REAR };
+        let mut settled = Chain::new([10.0, 20.0], [10.0, 320.0]);
+        for _ in 0..600 {
+            settled.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
+        }
+        let mut chain = Chain::new([10.0, 20.0], [10.0, 320.0]);
+        chain.hanging = 2;
+        // Its first step finds the root where bones not yet posed have it; its second, where they put it.
+        chain.step(10.0, 20.0, &hung, 0.0, 1.0 / 60.0);
+        chain.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
+        assert_eq!(chain.hanging, 0);
+        for _ in 0..60 {
+            chain.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
+            for i in 0..=LINKS {
+                assert!((chain.x[i] - settled.x[i]).abs() < 1e-6, "x{i} {} {}", chain.x[i], settled.x[i]);
+                assert!((chain.y[i] - settled.y[i]).abs() < 1e-6, "y{i} {} {}", chain.y[i], settled.y[i]);
+                assert!((chain.offset[i][0] - settled.offset[i][0]).abs() < 1e-5, "offset{i} {:?} {:?}", chain.offset[i], settled.offset[i]);
+            }
+            for link in 0..LINKS {
+                assert!((chain.turns[link] - settled.turns[link]).abs() < 1e-6);
+            }
+        }
+        // Hung still, it hangs the hang's way, its turn showing.
+        assert!((chain.turns[0] - 0.3).abs() < 1e-6, "{}", chain.turns[0]);
+        // Left to itself, a new lock hangs as drawn and swings toward that.
+        let mut drawn = Chain::new([10.0, 20.0], [10.0, 320.0]);
+        drawn.step(10.0, 20.0, &hung, 0.0, 1.0 / 60.0);
+        drawn.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
+        drawn.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
+        assert!((drawn.x[LINKS] - settled.x[LINKS]).abs() > 20.0, "{} {}", drawn.x[LINKS], settled.x[LINKS]);
+    }
 }

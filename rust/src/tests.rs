@@ -352,6 +352,40 @@ fn an_earring_is_set_where_it_hangs_by_her_first_frame_with_time_in_it() {
 }
 
 #[test]
+fn an_earring_made_to_hang_still_hangs_as_it_rests_from_where_its_first_two_frames_find_its_host() {
+    // earwearPhysics.test.ts: not carried as drawn and then swung by the jump.
+    use crate::earwear::Pendulum;
+    let mut settled = Pendulum::new(100.0, 450.0, 1.0, None);
+    for i in 0..600 {
+        settled.step(420.0, 300.0, 0.4, i as f64 / 60.0, 0.0, 0.0, true);
+    }
+    let mut p = Pendulum::new(100.0, 450.0, 1.0, None);
+    p.hang_still();
+    // Its first frame finds the host where bones not yet posed have it; a repeat of a frame does not count.
+    p.step(400.0, 300.0, 0.0, 0.0, 0.0, 0.0, true);
+    p.step(400.0, 300.0, 0.0, 0.0, 0.0, 0.0, true);
+    assert_eq!(p.hanging_frames(), 1);
+    for i in 1..60 {
+        p.step(420.0, 300.0, 0.4, i as f64 / 60.0, 0.0, 0.0, true);
+        if i == 1 {
+            // Where the spring below rests: a share of the host's roll, and no pitch.
+            assert_eq!((p.roll, p.pitch, p.hanging_frames()), (0.4 * 0.15, 0.0, 0));
+        }
+        assert!((p.roll - settled.roll).abs() < 1e-5 && (p.pitch - settled.pitch).abs() < 1e-5, "frame {i}: {} {}", p.roll, settled.roll);
+    }
+    // Left to itself, it starts carried as drawn and swings.
+    let mut q = Pendulum::new(100.0, 450.0, 1.0, None);
+    q.step(400.0, 300.0, 0.0, 0.0, 0.0, 0.0, true);
+    q.step(420.0, 300.0, 0.4, 1.0 / 60.0, 0.0, 0.0, true);
+    assert!((q.roll - settled.roll).abs() > 0.04, "{} {}", q.roll, settled.roll);
+    // Without her physics it is not held: it rests on its host as ever, and is left to swing once she has it.
+    let mut off = Pendulum::new(100.0, 450.0, 1.0, None);
+    off.hang_still();
+    off.step(400.0, 300.0, 0.4, 0.0, 0.0, 0.0, false);
+    assert_eq!((off.roll, off.hanging_frames()), (0.4, 2));
+}
+
+#[test]
 fn a_part_profile_that_does_not_read_is_left_out() {
     let part = json!({"name": "earring", "layer": "face", "separate": true, "box": [0, 0, 10, 40], "anchor": [5, 0], "bone": "head", "motion": "dangle", "material": "metal", "stiffness": 0.6, "weight": 0.5});
     let read = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0])], json!({"partProfile": {"version": 1, "source": "ai-vision", "parts": [part]}}))).unwrap();
@@ -1754,6 +1788,119 @@ fn standing_her_hairs_roots_are_carried_as_she_was_asked_to_lean_before_her_part
     let mut drawn = still.clone();
     drawn.forget_roots();
     assert!(roots(&still).iter().zip(&roots(&drawn)).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)), "carried as drawn");
+}
+
+#[test]
+fn standing_taken_in_place_of_another_her_skirt_knees_and_parts_start_where_her_lean_holds_them() {
+    // bodySwap.test.ts, partSway.test.ts: a package taken in place of another (`settle_next`) has her stance and her
+    // parts' sway settle for two steps, the first on bones not yet posed, the second where her lean puts them.
+    use crate::figure::{Body, Lean};
+    let anchors = json!({"bodyPivot": {"x": 150, "y": 180}, "neckPivot": {"x": 150, "y": 90}, "neckBottom": 100, "groundY": 390, "faceScale": 1,
+                         "face": {"x0": 120, "x1": 180, "y0": 20, "y1": 80, "cx": 150, "cy": 50}});
+    let mut leg = layer("legwear-L", "legwear", Some("L"), None, [110.0, 180.0, 35.0, 210.0]);
+    leg["group"] = json!("body");
+    let mut playback = Playback::read(&manifest_with(vec![layer("face", "face", None, None, [120.0, 20.0, 60.0, 60.0]), leg], json!({"anchors": anchors}))).unwrap();
+    stand(&mut playback, 150.0, 140.0);
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "hem", "layer": "legwear-L", "separate": false, "box": [110, 200, 145, 390],
+                                                 "anchor": [127, 200], "motion": "sway", "bone": "hips", "stiffness": 0.3, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    let mesh = Mesh::build(&playback).unwrap();
+    let new = || Body::new(&playback, &mesh.ranges, &mesh.rest, None).unwrap();
+    let step = |body: &mut Body, sway: f64| body.ask_and_step(sway, 1.0 / 60.0, |_, _| None, |p| p, Lean::default(), true);
+    // Long held so, where her lean holds them.
+    let mut held = new();
+    for _ in 0..600 {
+        step(&mut held, 0.6);
+    }
+    let (_, skirt, bend, lags) = held.settling();
+    assert!(bend[0] > 0.5 && lags.len() == 1, "{bend:?} {lags:?}");
+    let stance = |body: &Body| {
+        let (_, s, b, _) = body.settling();
+        (s - skirt).abs().max((b[0] - bend[0]).abs()).max((b[1] - bend[1]).abs())
+    };
+    let lag = |body: &Body| body.settling().3.iter().zip(&lags).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0, f64::max);
+    let mut next = new();
+    next.settle_next();
+    // Its first step finds her bones not yet posed; its second, where her lean puts them.
+    step(&mut next, 0.0);
+    assert_eq!(next.settling().0, 1);
+    step(&mut next, 0.6);
+    assert_eq!(next.settling().0, 0);
+    assert!(lag(&next) < 1e-9, "{:?}", next.settling());
+    // Her skirt and knees stay there.
+    for _ in 0..10 {
+        assert!(stance(&next) < 1e-4, "{:?} {:?}", next.settling(), held.settling());
+        step(&mut next, 0.6);
+    }
+    // Her first package's: from straight up, trailing her bones' first pose.
+    let mut first = new();
+    step(&mut first, 0.0);
+    step(&mut first, 0.6);
+    let (settling, s, b, l) = first.settling();
+    assert_eq!(settling, 0);
+    assert!((b[0] - bend[0]).abs() > 0.3, "knee {b:?}");
+    assert!((s - skirt).abs() > 0.5, "skirt {s} {skirt}");
+    assert!(l[0][0].hypot(l[0][1]) > 0.5, "lag {l:?}");
+    // Leaning toward you, her hips down: her hem is not left up over them to fall after (standing.ts `settle(this.fall)`).
+    let leaning = Lean { pitch: 0.8, ..Lean::default() };
+    let lean_step = |body: &mut Body| body.ask_and_step(0.0, 1.0 / 60.0, |_, _| None, |p| p, leaning, true);
+    let mut first = new();
+    lean_step(&mut first);
+    assert!(first.skirt_lift() > 0.3, "her first package's hem is left up: {}", first.skirt_lift());
+    let mut next = new();
+    next.settle_next();
+    lean_step(&mut next);
+    lean_step(&mut next);
+    assert!(next.skirt_lift().abs() < 1e-9, "{}", next.skirt_lift());
+}
+
+#[test]
+fn taken_in_place_of_another_her_hair_and_earrings_hang_still_from_her_first_step_not_on_her_first_package() {
+    // bodySwap.test.ts: `Stage::carry_on` (a swap, never a first load) has her stance settle next, and her first step
+    // after it, with her physics, has each lock hang still for two steps and each earring for two frames.
+    let gold = |_: f32, _: f32| [210, 170, 60, 255];
+    let (mut playback, rgba) = painted(&[
+        ("back-hair", "back-hair", [10.0, 0.0, 80.0, 120.0], 0, &gold),
+        ("face", "face", [30.0, 0.0, 40.0, 40.0], 80, &gold),
+        ("earring", "earwear", [20.0, 30.0, 6.0, 20.0], 120, &gold),
+    ]);
+    (playback.layers[0].phys, playback.layers[0].strands) = (Some("hair".into()), vec![crate::package::Strand { x: 50.0, root_y: 5.0, tip_y: 115.0 }]);
+    playback.attachments = vec![(2, crate::attach::Held::Rigid(crate::attach::Hold { host: 1, anchor: [23.0, 31.0], coiffure: false }))];
+    stand(&mut playback, 50.0, 110.0);
+    let atlas = Atlas { width: 256, height: 256, levels: vec![rgba] };
+    let mesh = Mesh::build(&playback).unwrap();
+    let mut d = Driver::default();
+    d[Key::angleZ] = 0.4;
+    let stage = || Stage::new(&playback, &mesh, Some(&atlas));
+    let at = |i: usize, physics: bool| {
+        let mut frame = StageFrame::new(1.0 + i as f64 / 60.0, 1.0 / 60.0, &d);
+        frame.physics = physics;
+        frame
+    };
+    let mut first = stage();
+    assert_eq!(first.settling(), (Some(0), vec![0], vec![0]));
+    for i in 0..3 {
+        first.step(&playback, &mesh, &at(i, true));
+    }
+    assert_eq!(first.settling(), (Some(0), vec![0], vec![0]), "her first package's");
+    let mut next = stage();
+    next.carry_on(&first);
+    assert_eq!(next.settling(), (Some(2), vec![0], vec![0]));
+    // A step not drawn: her lock hangs still for one more, her earring, not yet drawn, for both its frames.
+    next.substep(&playback, &mesh, &at(3, true));
+    assert_eq!(next.settling(), (Some(1), vec![1], vec![2]));
+    next.step(&playback, &mesh, &at(4, true));
+    assert_eq!(next.settling(), (Some(0), vec![0], vec![1]));
+    next.step(&playback, &mesh, &at(5, true));
+    assert_eq!(next.settling(), (Some(0), vec![0], vec![0]));
+    // Taken with her physics off, nothing is left to hang still once it is on.
+    let mut off = stage();
+    off.carry_on(&first);
+    off.step(&playback, &mesh, &at(3, false));
+    off.step(&playback, &mesh, &at(4, true));
+    assert_eq!(off.settling(), (Some(0), vec![0], vec![0]));
 }
 
 /// A layer to paint: `(name, role, [x, y, w, h], atlas x, its colour by canvas point)`.
@@ -3185,6 +3332,30 @@ fn a_hanging_piece_twists_with_her_head_as_an_earring_does() {
     let width = |p: &[[f32; 2]]| p[right][0] - p[left][0];
     let narrowed = width(&positions) / width(&mesh.rest);
     assert!((narrowed - 0.4f32.cos()).abs() < 0.02, "{narrowed}");
+}
+
+#[test]
+fn taken_in_place_of_another_a_piece_cut_out_of_its_host_hangs_still_from_her_first_step() {
+    // bodySwap.test.ts: every hanging layer's `earwearPhysics`, a piece cut out of its host's too.
+    let choker = layer("neckwear", "neckwear", None, None, [100.0, 230.0, 100.0, 20.0]);
+    let gem = layer("part:0:gem", "objects", None, None, [140.0, 245.0, 20.0, 40.0]);
+    let mut playback = Playback::read(&manifest(vec![choker, gem])).unwrap();
+    playback.layers[1].cut = Some(Cut { from: "neckwear".into(), anchor: [150.0, 248.0] });
+    playback.part_profile = Some(
+        serde_json::from_value(json!({"parts": [{"name": "gem", "layer": "neckwear", "separate": false, "box": [140, 245, 160, 285],
+                                                 "anchor": [150, 248], "motion": "dangle", "bone": "neck", "stiffness": 0.6, "weight": 0.5}]}))
+        .unwrap(),
+    );
+    let mesh = Mesh::build(&playback).unwrap();
+    let d = Driver::default();
+    let first = Stage::new(&playback, &mesh, None);
+    let mut next = Stage::new(&playback, &mesh, None);
+    assert_eq!(next.settling().2, [0]);
+    next.carry_on(&first);
+    next.step(&playback, &mesh, &StageFrame::new(1.0, 1.0 / 60.0, &d));
+    assert_eq!(next.settling().2, [1]);
+    next.step(&playback, &mesh, &StageFrame::new(1.0 + 1.0 / 60.0, 1.0 / 60.0, &d));
+    assert_eq!(next.settling().2, [0]);
 }
 
 #[test]
