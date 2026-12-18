@@ -150,6 +150,40 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 
 也可以将 `Anime25DBasicDriving` 直接交给 `Anime25DStage`（`new Anime25DStage(canvas, playback, rigManifest, driving, driving.shared)`），在其 `target` 之上叠加自定义控制。
 
+### 按声音动嘴（`@myriad-you/figure-player/voice`）
+
+可选入口：从音频算出口型的驱动参数（`jaw`、`mouthWide`、`mouthRound`、`mouthNarrow`、`mouthSeal`，外加 `talking: false`），用于手上只有声音、没有文字的场合（麦克风、通话、音频文件）。它**只产出参数**：播放器不会自己听音频，这个入口也不接管播放器，宿主每帧把结果交给 `player.set()`，交之前可以自己改。入口里不含播放核心，只引用核心的类型。
+
+```ts
+import { FigurePlayer } from '@myriad-you/figure-player'
+import { createVoiceMouth } from '@myriad-you/figure-player/voice'
+
+const player = new FigurePlayer(canvas, playback)
+// 也可以传麦克风的 MediaStream，或音频图里已有的 AudioNode
+const mouth = createVoiceMouth(document.querySelector('audio')!)
+
+let last = performance.now()
+requestAnimationFrame(function frame(now) {
+  player.set(mouth.read())
+  player.tick((now - last) / 1000)
+  last = now
+  requestAnimationFrame(frame)
+})
+
+// 不再需要时：mouth.dispose()
+```
+
+- **怎么判断**：每次 `read()` 取最近约 43 ms 的音频。开合看音量：RMS 低于门限算静音，其余按近期峰值自动增益，录音电平高低都张得差不多。口型看频谱包络的前两个共振峰：F2 高（约 1.65 kHz 以上）是 i/e，给 `wide`；F2 低的里面 F1、F2 都高（几何平均约 820 Hz 以上）是 a，给 `open`，其余是 o/u，给 `round`；能量几乎全在 600 Hz 以下、1.5 kHz 以上几乎没有（m、n 这类鼻音）给 `closed`；3.5 kHz 以上占到一成能量的嘶声（s、气声、噪声；元音在那里只有千分之一上下）给 `narrow`。i 在 `wide` 里、u 在 `round` 里开得小些（`openness` 约 0.72、0.65）。口型切换有滞回，每个口型至少保持 65 ms；张嘴快、合嘴慢，静下来时保持原口型合上，合拢后才回到 `rest`。
+- **与站点一致**：口型换成驱动参数（`articulationDriverPatch`）与 Myriad 站点按文字算口型时用的换算相同：`jaw` = 该口型的开度 × `amount` × `openness`，开度 `open` 0.78、`round` 0.64、`wide` 0.54、`narrow` 0.34，`closed` 与 `rest` 为 0；对应口型的那一项等于 `amount`，其余为 0；`talking` 为 `false`（开着时舞台会让呼吸带动上身，要这样就在 `read()` 的结果上自己改）。
+- **音源的接法**：
+  - `HTMLMediaElement`：元素的声音一旦交给音频上下文，元素本身就不再出声，所以默认把它接回 `destination` 播出（`monitor: false` 则不播）。这条连线在 `dispose()` 之后仍然保留：浏览器不会把声音还给元素，同一个元素也只能交出一次（同一上下文里再建一次会沿用第一次的节点）。跨域音频要设 `crossOrigin` 并由服务器给出 CORS 头，否则读到的是静音。
+  - `MediaStream`：只听不放（播出来麦克风会回声），`monitor: true` 才播出；`dispose()` 不停止轨道，轨道归宿主。
+  - `AudioNode`：在它所在的上下文里旁听，原有的连线不动。
+  - 不传 `context` 时自建一个 `AudioContext`，并在 `dispose()` 时关掉（接过媒体元素的除外）。不在用户手势里建的上下文可能是暂停的，会尝试 `resume()`；上下文没在运行时 `read()` 给闭嘴。宿主已有上下文就传 `context`。
+- **选项**：`gate`（静音门限，RMS，默认 0.004 约 −48 dBFS；环境吵的麦克风要调高）、`gain`（默认 `'auto'`；给数字则 `energy = min(1, rms × gain)`，2.4 即站点按音量算的那一档）、`holdSeconds`（默认 0.065）、`attackSeconds` / `releaseSeconds`（张、合的时间常数，默认 0.02 / 0.05）。
+- **不用 Web Audio**：底下是纯函数 `analyzeVoiceFrame({ samples, sampleRate, seconds }, state, options)`：一帧 PCM 进，`SpeechArticulation` 和留给下一帧的状态出，可以在 Worker、Node 或别的音频来源上用，再用 `articulationDriverPatch` 换成参数。状态是普通数据，丢掉就从静音重新开始。
+- **局限**：阈值是用合成的元音、鼻音和噪声定的，还没有用真人声音验证。它判断的是嘴大致的形状，不是音素；鼻音的判断在噪声大时（信噪比 20 dB 左右）就会失效，后元音在 10 dB 左右开始和前元音混淆。
+
 ## 原生实现
 
 同一个播放器的原生实现也在本仓库，与 TS 版共用 `contracts/` 与 [docs/format.md](docs/format.md)，行为跟随 TS 版：
@@ -181,6 +215,7 @@ stage.tick(1 / 60) // 每个子步调用 driving.step()，由驱动写入 shared
 | `@myriad-you/figure-player/contract` | `src/contract.ts` | 无稳定承诺 | 表演契约（`sanitizePerformanceDirective`、`meropePerformanceEventDetail`、`meropeStateEventDetail`、`moodBand`、`FACE_PRESETS`、`tierExtent`）与 rig 契约（`MeropeRigManifest`、版本上限、`CHARACTER_ASSET_PROFILES`、`isRigManifest`、`isLiveMeropeManifest`、`MeropeRigImportSource`、重画表情种类、`isDocumentTurnKeyforms` 等），以及驱动参数清单 `driverManifest()`（与 `docs/driver.json` 相同）。目录与校验逻辑统一在此维护。 |
 | `@myriad-you/figure-player/workbench` | `src/workbench.ts` | 无稳定承诺 | 仅限制作/调试工作台使用：编辑预览（`Anime25DStage.previewEdits()` 藏起、换色、标出选中、先画出要加的件，`canvasPointAtClient()`/`clientPointOfCanvas()` 换算页面点与画布像素，`pickPackageLayer()` 点选回包里的层名，见 [docs/edit-record.md](docs/edit-record.md) §7）、舞台当前帧与 GPU 图层（`PoseCorrectionStageSource`，经 `Anime25DStage.poseStage()` 获取）、姿势修正拾取/投影/几何、`WORKBENCH_DRIVER`、运动包络探针与署名字段，以及给游戏引擎录序列帧的 `recordFigureFrames`、`FIGURE_FRAME_CLIPS`、`checkFrameClips`（docs/engine-export.md §4.1）。`Anime25DStage.previewPoseCorrections()` 亦仅面向工作台。 |
 | `@myriad-you/figure-player/internals` | `src/internals.ts` | 无稳定承诺 | 供在舞台之上自建完整驱动的宿主使用的底层零件：包格式类型与图层名解析词表、驱动参数响应与合成步骤、变形与姿势辅助、以及基于图集像素的眼/嘴表情图形生成辅助。本身不含表演系统与 rig 制作工具，普通播放页无需引入。 |
+| `@myriad-you/figure-player/voice` | `src/voice.ts` | 无稳定承诺 | 可选：从音频算口型驱动参数（`createVoiceMouth`、纯函数 `analyzeVoiceFrame`、与站点相同的换算 `articulationDriverPatch`），只产出参数，宿主自己 `player.set()`；不含播放核心。见上文「按声音动嘴」。 |
 
 ## 错误码
 
@@ -208,7 +243,7 @@ pnpm install
 pnpm lint
 pnpm typecheck
 pnpm test
-pnpm build   # 生成 dist/ 下四个入口的 ESM、.d.ts 与 source map
+pnpm build   # 生成 dist/ 下五个入口的 ESM、.d.ts 与 source map
 pnpm check-gl --software   # 真 WebGL2 上编译网页播放器的着色器、画每种光（需先 pnpm exec playwright install chromium）
 ```
 

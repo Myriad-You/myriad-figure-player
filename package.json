@@ -28,6 +28,7 @@
     "./contract": "./src/contract.ts",
     "./internals": "./src/internals.ts",
     "./workbench": "./src/workbench.ts",
+    "./voice": "./src/voice.ts",
     "./driver.json": "./docs/driver.json",
     "./package.json": "./package.json"
   },
@@ -49,6 +50,10 @@
       "./workbench": {
         "types": "./dist/workbench.d.ts",
         "default": "./dist/workbench.js"
+      },
+      "./voice": {
+        "types": "./dist/voice.d.ts",
+        "default": "./dist/voice.js"
       },
       "./driver.json": "./docs/driver.json",
       "./package.json": "./package.json"

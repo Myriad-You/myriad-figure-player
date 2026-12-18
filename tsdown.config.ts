@@ -17,6 +17,7 @@ export default defineConfig({
     contract: 'src/contract.ts',
     workbench: 'src/workbench.ts',
     internals: 'src/internals.ts',
+    voice: 'src/voice.ts',
   },
   format: 'esm',
   platform: 'browser',
