@@ -2,11 +2,15 @@ import type { Modelled } from './armFigure.test-support'
 import type { Anime25DArmSide } from './armVariantPresenter'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { before } from 'node:test'
+import { loadArm3DRuntime } from './arm3dLoad'
 import { FIGURE_CANVAS, installPaintPage, modelledFigure } from './armFigure.test-support'
 import { Anime25DArmVariants } from './armVariantPresenter'
 import { fakeGl, newGlLedger } from './stage.test-support'
 import { abortError, runSteps } from './steps'
+
+// Readied straight through (runSteps), a modelled arm needs its code loaded first (arm3dLoad.ts).
+before(() => loadArm3DRuntime())
 
 // What a modelled arm leaves on the GPU, with its own working out and making run (Arm3DSide.bindSteps and what it
 // returns, not a stand-in): on a figure of two modelled arms (armFigure.test-support), pictures drawn by a 2D

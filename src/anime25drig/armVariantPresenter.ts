@@ -1,10 +1,10 @@
 import type { ArmVariantGesture } from '../rig/armGestures'
-import type { Arm3DBodyFrame, ReadLayer } from './arm3dArm'
+import type { Arm3DBodyFrame, Arm3DSide, ReadLayer } from './arm3dArm'
 import type { Arm3DClothFold, Arm3DClothLayer } from './arm3dClothLayer'
 import type { Arm3DFrame } from './arm3dMotion'
 import type { Anime25DArmAim } from './arm3dReach'
 import type { Arm3DSurface } from './arm3dSurface'
-import type { Arm3DBound } from './arm3dView'
+import type { Arm3DBound, Arm3DView } from './arm3dView'
 import type { Anime25DDriver } from './driver'
 import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { Anime25DRenderableLayer } from './renderer'
@@ -12,8 +12,7 @@ import type { Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
 import type { Steps } from './steps'
 import type { Anime25DArmLift } from './types'
 import type { AtlasSource } from './webglRuntime'
-import { Arm3DSide } from './arm3dArm'
-import { Arm3DView } from './arm3dView'
+import { arm3DRuntime, loadArm3DRuntime } from './arm3dLoad'
 import { cutFrom } from './partSplit'
 import { isAbort, runSteps } from './steps'
 
@@ -180,6 +179,12 @@ export class Anime25DArmVariants {
   private* readyModelled(side: Anime25DArmSide, { layers, canvasHeight, sides }: ArmVariantBinding, gpu: Anime25DArmGpu, atlas?: { read?: ReadLayer; from?: AtlasSource }): Steps<{ arm: Arm3DSide; make: () => Steps<void> } | null> {
     const { bases } = sides[side]
     try {
+      // The modelled arm's code is loaded the first time a package has one (arm3dLoad.ts): sliced, the step waits for
+      // it here, while the outfit shown goes on being drawn.
+      if (!arm3DRuntime()) yield loadArm3DRuntime().then(() => {})
+      const runtime = arm3DRuntime()
+      if (!runtime) throw new Error('the modelled arm\'s code is not loaded: ready the arm sliced, or load it first (loadArm3DRuntime)')
+      const { Arm3DSide, Arm3DView } = runtime
       const view = (this.view ??= new Arm3DView(gpu.gl))
       const names = new Set(bases.map((base) => base.source.name))
       // A standing figure's arm pieces (a charm cut out of the sleeve) go with its drawn arm; a bust keeps its own.

@@ -3,11 +3,15 @@ import type { GlLedger } from './stage.test-support'
 import type { Steps } from './steps'
 import type { Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { before } from 'node:test'
 import { Arm3DSide } from './arm3dArm'
+import { loadArm3DRuntime, replaceArm3DRuntimeImport } from './arm3dLoad'
 import { Anime25DArmVariants } from './armVariantPresenter'
 import { fakeGl } from './stage.test-support'
-import { abortError, runSteps } from './steps'
+import { abortError, isAbort, runSteps, runStepsSliced } from './steps'
+
+// Readied straight through (runSteps), a modelled arm needs its code loaded first (arm3dLoad.ts).
+before(() => loadArm3DRuntime())
 
 // How a modelled arm is taken in: worked out from its pictures with nothing made on the GPU (the figure shown is
 // drawn meanwhile), then made, once the arms shown are let go. Its own working out is stood in for here.
@@ -177,4 +181,89 @@ test('an outfit taken in with no modelled arm lets go of what readying another m
     assert.equal(ledger.live.Program ?? 0, 0)
     assert.equal(ledger.live.VertexArray ?? 0, 0)
   })
+})
+
+// The modelled arm's code comes on demand (arm3dLoad.ts). Readying, run sliced as a swap runs it, waits for it.
+const slice = { pause: async () => {} }
+
+test('when the modelled arm\'s code cannot be fetched, its arm is raised flat, readying does not fail, and the next package asks again', async () => {
+  const stand: Stand = { worked: 0 }
+  const warn = console.warn
+  const warned: string[] = []
+  console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(' ')) }
+  // The chunk fails once (a 503), and comes the next time it is asked for.
+  let asked = 0
+  const restore = replaceArm3DRuntimeImport(() => {
+    asked += 1
+    return asked === 1 ? Promise.reject(new Error('the chunk came back 503')) : import('./arm3dRuntime')
+  })
+  try {
+    await withStandIn(stand, async () => {
+      const { ledger, presenter, binding } = setUp()
+      await runStepsSliced(presenter.readySteps(binding), slice)
+      assert.equal(binding.ready.L, null)
+      assert.equal(stand.worked, 0)
+      assert.equal(warned.length, 1)
+      assert.match(warned[0]!, /gesture arm drawn flat/)
+      presenter.adopt(binding)
+      assert.deepEqual(presenter.gestures(), { L: ['wave'], R: [] }, 'raised flat, its gesture is still there')
+      assert.equal(ledger.live.Texture ?? 0, 0)
+      presenter.dispose()
+      // The failure is not kept: the next package fetches it again, and its arm is modelled.
+      const next = setUp()
+      await runStepsSliced(next.presenter.readySteps(next.binding), slice)
+      assert.notEqual(next.binding.ready.L, null)
+      assert.equal(stand.worked, 1)
+      assert.equal(asked, 2)
+      next.presenter.dispose()
+    })
+  } finally {
+    console.warn = warn
+    restore()
+    await loadArm3DRuntime()
+  }
+})
+
+test('while the modelled arm\'s code is on its way, the arms shown stay, and a swap stopped then leaves nothing behind', async () => {
+  const stand: Stand = { worked: 0 }
+  try {
+    await withStandIn(stand, async () => {
+      // An outfit shown with its modelled arm, made while the code was at hand.
+      const shown = setUp()
+      shown.presenter.adopt(shown.binding)
+      const textures = shown.ledger.live.Texture
+      assert.deepEqual(shown.presenter.gestures(), { L: ['wave'], R: [] })
+      // The code is fetched again, slowly: readying the next outfit's arm waits for it.
+      let arrive!: () => void
+      const arrived = new Promise<void>((resolve) => { arrive = resolve })
+      replaceArm3DRuntimeImport(async () => {
+        await arrived
+        return import('./arm3dRuntime')
+      })
+      const next = shown.presenter.measure(figure(), CANVAS, { gl: fakeGl(shown.ledger, {}), atlas: {} as HTMLImageElement, canvasWidth: CANVAS })
+      const stop = new AbortController()
+      const readying = runStepsSliced(shown.presenter.readySteps(next), { ...slice, signal: stop.signal })
+      for (let i = 0; i < 5; i += 1) await new Promise(resolve => setTimeout(resolve, 0))
+      assert.equal(stand.worked, 1, 'only the shown arm has been worked out')
+      assert.deepEqual(shown.presenter.gestures(), { L: ['wave'], R: [] })
+      assert.equal(shown.ledger.live.Texture, textures)
+      // Another swap stops this one before the code comes: it stops as the code comes, having worked out nothing.
+      stop.abort()
+      arrive()
+      await assert.rejects(readying, error => isAbort(error))
+      assert.equal(stand.worked, 1)
+      assert.equal(next.ready.L, undefined)
+      assert.deepEqual(shown.presenter.gestures(), { L: ['wave'], R: [] })
+      assert.equal(shown.ledger.live.Texture, textures)
+      // The code is at hand now: the swap after it readies at once.
+      const after = shown.presenter.measure(figure(), CANVAS, { gl: fakeGl(shown.ledger, {}), atlas: {} as HTMLImageElement, canvasWidth: CANVAS })
+      await runStepsSliced(shown.presenter.readySteps(after), slice)
+      assert.notEqual(after.ready.L, null)
+      assert.equal(stand.worked, 2)
+      shown.presenter.dispose()
+    })
+  } finally {
+    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    await loadArm3DRuntime()
+  }
 })
