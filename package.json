@@ -64,6 +64,8 @@
     "!src/**/fixtures",
     "contracts",
     "docs/driver.json",
+    "docs/edit-record.md",
+    "docs/engine-export.md",
     "docs/format.md",
     "docs/light.md",
     "NOTICE"

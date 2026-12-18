@@ -2,6 +2,10 @@ name: release
 
 # Publishes the package to npm when a version tag (v1.2.3, v1.2.3-rc.1) is pushed, and on nothing else.
 #
+# ci-passed: checks that the tagged commit passed CI on main: the ci workflow's run for its push to main has finished
+# and every job of its latest attempt succeeded, test, rust and swift among them (scripts/check-release-ci.sh). It
+# fails if that run is missing, failed, or is still running; once CI is green (re-run with `gh run rerun <id> --failed`
+# if a job was cancelled), re-run this workflow. Its token can read Actions results and the repository, nothing more.
 # build: checks that the tag may be published (the tagged commit is on main, package.json is not private, its
 # version is not 0.0.0 and is the tag's), then lints, tests, builds and packs. It has no token and no OIDC.
 # publish: takes only the packed tarball and publishes it, from the protected `npm` environment.
@@ -18,7 +22,23 @@ permissions:
   contents: read
 
 jobs:
+  ci-passed:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The tagged commit passed CI on main (test, rust, swift and the rest)
+        run: sh scripts/check-release-ci.sh "$(git rev-parse HEAD)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
   build:
+    needs: ci-passed
     runs-on: ubuntu-24.04
     permissions:
       contents: read
