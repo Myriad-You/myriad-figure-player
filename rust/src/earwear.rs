@@ -291,7 +291,6 @@ impl Earwear {
         Earwear { earrings, sides }
     }
 
-    /// Whether the layer hangs from where it is held, swinging or bending (`earwearPhysics`).
     /// For a package taken in place of another: each earring hangs still from where its next two frames find it.
     pub(crate) fn hang_still(&mut self) {
         for e in &mut self.earrings {
@@ -305,6 +304,7 @@ impl Earwear {
         self.earrings.iter().map(|e| &e.pendulum).chain(pieces.0.iter().map(|p| &p.pendulum)).map(Pendulum::hanging_frames).collect()
     }
 
+    /// Whether the layer hangs from where it is held, swinging or bending (`earwearPhysics`).
     pub(crate) fn hangs(&self, layer: usize) -> bool {
         self.earrings.iter().any(|e| e.layer == layer)
     }
