@@ -119,6 +119,15 @@ export class JellyVolume {
   }
 
   /**
+   * A volume made for a package just taken in place of another: where the first step finds its anchor says nothing,
+   * a standing figure's hips tilting with her lean only as that step ends (Anime25DStanding). It starts at rest, from
+   * where the step after finds it.
+   */
+  takeUnposed(): void {
+    this.unposed = true
+  }
+
+  /**
    * `anchorX/Y` is where the anchor is drawn now; `axisX/Y` the element's
    * direction now. The mass is a spring hung on the anchor: it keeps going
    * when the anchor stops and stays behind when the anchor starts.

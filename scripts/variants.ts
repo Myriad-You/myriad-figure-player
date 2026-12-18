@@ -219,6 +219,7 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
   'no-right-eye': (p) => { delete p.anchors.eyeR },
   'no-eyes': (p) => { delete p.anchors.eyeL; delete p.anchors.eyeR },
   'brows-of-no-side': (p) => { at(p, 'eyebrow-L').side = null; at(p, 'eyebrow-R').side = null },
+  'legs-of-no-side': (p) => { for (const name of ['legwear-L', 'legwear-R', 'footwear-L', 'footwear-R']) at(p, name).side = null },
   // Places no import measures.
   'neck-above-her': (p) => { p.anchors.neckTop = -60; p.anchors.neckBottom = -20 },
   'cut-above-her': (p) => { bust(p); p.anchors.bodyPivot.y = -30 },

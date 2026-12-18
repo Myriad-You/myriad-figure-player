@@ -203,6 +203,12 @@ export class Anime25DBodyFrames {
     const layers = binding.layers
     if (!layers) return
     this.headJelly.changeElement(this.headJellyElement?.length, layers.headJellyElement?.length)
+    // Each sleeve's volume is made anew, at rest. On a standing figure taken in place of a package that had a head's (one
+    // the figure was moving), it does not start from where the first step finds its shoulder either: her bones are posed
+    // only as that step ends (Anime25DStanding). A bust's are posed already, and her sleeves sense that step as ever.
+    if (this.headJellyElement && this.standing) {
+      for (const part of layers.jellyParts.values()) part.volume.takeUnposed()
+    }
     this.headTurn = layers.headTurn
     this.jellyParts = layers.jellyParts
     this.headJellyElement = layers.headJellyElement

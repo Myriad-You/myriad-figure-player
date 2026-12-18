@@ -276,10 +276,12 @@ export function bindStanding(
     group === 'body' &&
     !NOT_ON_LEGS.has(baseRole) &&
     (layer.y + layer.h / 2 - hipY) / Math.max(1, groundY - hipY) > ON_LOWER_LEG
+  // A leg or a shoe its package gives no side is on the side it is drawn on, as its bones carry it
+  // (bindFigureSkin): left whole, it would stay as drawn while the legs it is drawn over bend and turn.
   const side =
     limb && (layer.side === 'L' || layer.side === 'R')
       ? layer.side
-      : onLowerLeg
+      : limb || onLowerLeg
         ? middleX < centerX
           ? 'L'
           : 'R'
