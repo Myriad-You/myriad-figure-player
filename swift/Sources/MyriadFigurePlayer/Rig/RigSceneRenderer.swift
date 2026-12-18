@@ -319,7 +319,10 @@ import Metal
             let s = g.entry.source, state = states[g.id]!, m = cloth == nil ? state.transform : [1,0,0,0,1,0,0,0,1]
             // Her surface has nothing of what has a picture of its own, which her light atlas lacks; a cloth marks her
             // stencil there all the same.
-            if onSurface, !maskPass, !(cloth?.marking ?? false), glint != nil || picture != nil || frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
+            // (Whether there is a picture is asked once, out of the `||` and `&&` below: Swift 6.3 optimising takes a
+            // texture caught in their autoclosures for one sent off this actor, and refuses it.)
+            let pictured = picture != nil
+            if onSurface, !maskPass, !(cloth?.marking ?? false), glint != nil || pictured || frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
             var v: [Float] = [m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,Float(canvas.width),Float(canvas.height),rows,0,Float(frame.bodyPivot.x),Float(frame.bodyPivot.y),Float(frame.bodyRoll),Float(frame.bodyBendHeight)]
             let lift = frame.bodyLift, pitch = lift?.pitchCoefficients ?? .zero
             v.append(contentsOf: [Float(lift?.centerX ?? 0),Float(lift?.upperY ?? 0),Float(lift?.lowerY ?? 1),Float(lift?.amount ?? 0),Float(pitch.x),Float(pitch.y),Float(pitch.z),0])
@@ -328,9 +331,10 @@ import Metal
             // Its own place draws what is left of it once its share seen from behind the face is drawn there (52c0b0c7b).
             var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace)),cut,Float(frame.time),aperture ? 0 : Float(direction * frame.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : !maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0,maskPass ? 1 : 0]
             // A picture of its own given (a gesture layer drawn in its host's place, Arm3D.Follow) is drawn whole.
-            let own = !maskPass && glint == nil && picture == nil && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
+            let own = !maskPass && glint == nil && !pictured && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
             let cutTexture = maskPass || own != nil || glint != nil || s.renderKind == .iris ? nil : picture ?? cutTextures[g.id]
-            let uv = glint != nil ? SIMD4(0,0,1,1) : own?.uv ?? (cutTexture == nil ? .zero : picture != nil ? pictureUV ?? SIMD4(0,0,1,1) : SIMD4(0,0,1,1))
+            let uncut = cutTexture == nil
+            let uv = glint != nil ? SIMD4(0,0,1,1) : own?.uv ?? (uncut ? .zero : pictured ? pictureUV ?? SIMD4(0,0,1,1) : SIMD4(0,0,1,1))
             f.append(contentsOf: [Float(uv.x),Float(uv.y),Float(uv.z),Float(uv.w)])
             // bindLayerUniforms: the keyed multiply colour, white without one.
             // No tint on her surface: its texels are not colours.
@@ -339,7 +343,7 @@ import Metal
             f.append(contentsOf: onSurface ? [1,1,1,1] : [multiply.x,multiply.y,multiply.z,1])
             f.append(contentsOf: [sampling.variant,sampling.bias,rows,0])
             e.setFragmentTexture(glint != nil ? star : cutTexture ?? (own == nil ? paintAtlas : mouthTexture),index: 0)
-            e.setFragmentSamplerState(own == nil && cutTexture == nil && glint == nil ? sampler : picture != nil ? pictureSampler ?? mouthSampler : mouthSampler,index: 0)
+            e.setFragmentSamplerState(own == nil && uncut && glint == nil ? sampler : pictured ? pictureSampler ?? mouthSampler : mouthSampler,index: 0)
             f.append(contentsOf: fade?.contour.bands ?? Array(repeating: 0,count: 32))
             e.setVertexBytes(&v,length: v.count * 4,index: 1); e.setFragmentBytes(&f,length: f.count * 4,index: 0)
             if let glint {
@@ -443,7 +447,8 @@ import Metal
                 // One a cloth is lifted off is drawn here without it, as in its own place (renderer.ts drawBehindFace, its
                 // `ownTexture`); on her surface, not. Rust differs here (render.rs draws it from her atlas whole), to be
                 // changed on the Rust side.
-                for b in stack where !(onSurface && worn[b.id] != nil) {
+                for b in stack {
+                    if onSurface, worn[b.id] != nil { continue }  // (not `where … && …`: see `pictured` in draw)
                     let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace)
                     guard state.behindFace >= 0.004, opacity >= 0.004 else { continue }
                     draw(e,b,opacity: Float(opacity),picture: worn[b.id],pictureSampler: clothSampler)
