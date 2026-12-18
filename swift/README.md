@@ -115,12 +115,21 @@ if let shown = player.poseFrame(try FigurePose(json: saved)) {
 
 ## 开发
 
-在仓库根目录：
+测试用 swift-testing，只有 Command Line Tools 时编不了它的宏，要装 Xcode（或设 `DEVELOPER_DIR` 指向它）。在仓库根目录：
 
 ```sh
 swift build
 swift test
 ```
+
+调试版的变体对照很慢（全部跑完约 20 分钟）。CI 用优化版跑同一套测试，并用 `-assert-config Debug` 留下优化版会去掉的标准库 debug 检查（如 unsafe buffer 的越界），本机也可以这样跑（冷编译约 4 分钟，测试约 1 分钟）：
+
+```sh
+swift build --build-tests -c release -Xswiftc -enable-testing -Xswiftc -assert-config -Xswiftc Debug
+swift test --skip-build -c release
+```
+
+`--skip-build` 让测试直接跑刚编好的（两步都要带 `-c release`）；不加的话 `swift test` 会再编一遍。
 
 Metal 绘制测试在没有 Metal 设备的机器上跳过；设了 `MYRIAD_REQUIRE_GPU`（CI 会设）时改为失败。
 
