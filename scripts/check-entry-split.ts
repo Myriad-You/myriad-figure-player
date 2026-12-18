@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url))
-const ENTRIES = ['index.js', 'contract.js', 'workbench.js', 'internals.js']
+const ENTRIES = ['index.js', 'contract.js', 'workbench.js', 'internals.js', 'voice.js']
 const LAZY = 'arm3dRuntime.js'
 /**
  * Where the bundler starts a module of the modelled arm's code: every arm3d*.ts but the loader. This goes by the
