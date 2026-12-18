@@ -756,8 +756,6 @@ fn from_sole(keys: &HashMap<String, TurnKey>, layer: &Layer, rest: &[[f32; 2]], 
     Some(rest.iter().map(|p| ((ground_y - p[1] as f64) / span).clamp(0.0, 1.0)).collect())
 }
 
-/// `RigPartSplit.maxAreaShare`: a dangling piece this small is cut out to a layer of its own.
-const CUT_OUT_SHARE: f64 = 0.03;
 /// `LAG_REACH`: a region's lag gives out softly at this share of its length.
 const LAG_REACH: f64 = 0.02;
 
@@ -776,14 +774,14 @@ struct Sway {
 impl Sway {
     /// `RigPartSway.bind`: the regions of `layer` that sway, from the parts drawn in it with other
     /// drawing; a small dangling piece is cut out and swings on its own instead (`cutsOut`).
-    fn bind(profile: Option<&PartProfile>, layer: &str, canvas: f64) -> Vec<Sway> {
-        let cuts_out = |p: &Part| p.motion == PartMotion::Dangle && ((p.bounds[2] - p.bounds[0]) * (p.bounds[3] - p.bounds[1])) as f64 <= CUT_OUT_SHARE * canvas;
+    /// (Cut out as `crate::split` cuts it: one test of it, as the web has.)
+    fn bind(profile: Option<&PartProfile>, layer: &str, canvas: [f64; 2]) -> Vec<Sway> {
         let Some(profile) = profile else { return Vec::new() };
         profile
             .parts
             .iter()
             .enumerate()
-            .filter(|(_, p)| p.valid() && p.layer.as_deref() == Some(layer) && !p.separate && p.motion != PartMotion::Rigid && !cuts_out(p))
+            .filter(|(_, p)| p.valid() && p.layer.as_deref() == Some(layer) && !p.separate && p.motion != PartMotion::Rigid && !crate::split::cuts_out(p, canvas))
             .filter(|(_, p)| p.bounds[2] > p.bounds[0] && p.bounds[3] > p.bounds[1])
             .map(|(spring, p)| {
                 let b: Vec<f64> = p.bounds.iter().map(|v| *v as f64).collect();
@@ -1137,7 +1135,7 @@ impl Body {
                     })
                     .collect::<Vec<_>>(),
             ),
-            sways: playback.layers.iter().map(|l| Sway::bind(playback.part_profile.as_ref(), &l.name, (playback.pixel_canvas.width * playback.pixel_canvas.height) as f64)).collect(),
+            sways: playback.layers.iter().map(|l| Sway::bind(playback.part_profile.as_ref(), &l.name, [playback.canvas_width(), playback.canvas_height()])).collect(),
             lags: playback.part_profile.as_ref().map_or(Vec::new(), |p| p.parts.iter().map(Lag::of).collect()),
             arms: Arms::new(&playback.layers, a, ranges, rest_points, atlas, crate::arm::FIGURE),
             // `skirtTuning`: as its material sets it, else 1.3 Hz at 0.35.
