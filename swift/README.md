@@ -122,6 +122,15 @@ swift build
 swift test
 ```
 
+调试版的变体对照很慢（全部跑完约 20 分钟）。CI 用优化版跑同一套测试，并用 `-assert-config Debug` 留下优化版本会去掉的检查（`debugPrecondition`、unsafe buffer 的越界），本机也可以这样跑，几分钟就完：
+
+```sh
+swift build --build-tests -c release -Xswiftc -enable-testing -Xswiftc -assert-config -Xswiftc Debug
+swift test --skip-build -c release -Xswiftc -enable-testing -Xswiftc -assert-config -Xswiftc Debug
+```
+
+两步的参数要一样；`--skip-build` 让测试直接用刚编好的，不再重编。只用 Command Line Tools 时编不了 swift-testing 的宏，要装 Xcode（或设 `DEVELOPER_DIR` 指向它）。
+
 Metal 绘制测试在没有 Metal 设备的机器上跳过；设了 `MYRIAD_REQUIRE_GPU`（CI 会设）时改为失败。
 
 ## 许可
