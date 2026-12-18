@@ -1,7 +1,7 @@
 // Synthetic voices for the voice tests: a glottal pulse train through a cascade of formant resonators, the way a
 // formant synthesiser makes a vowel, so each test hears a sound with a known shape instead of a recording.
 
-import type { VoiceAnalysis, VoiceAnalysisOptions } from './analysis'
+import type { VoiceAnalysis, VoiceAnalysisOptions, VoiceState } from './analysis'
 import { analyzeVoiceFrame } from './analysis'
 
 export interface Formant {
@@ -157,7 +157,7 @@ function antiresonate(samples: Float32Array, { hz, bandwidth }: Formant, sampleR
 
 /**
  * Reads `samples` the way a page reading an analyser every animation frame would: a `window`-sample frame ending
- * every `hop` samples (default 2048 and 800, 60 frames a second at 48 kHz).
+ * every `hop` samples (default 2048 and 800, 60 frames a second at 48 kHz), from state `from` (default silence).
  */
 export function listen(
   samples: Float32Array,
@@ -165,13 +165,15 @@ export function listen(
   options?: VoiceAnalysisOptions,
   hop = Math.round(sampleRate / 60),
   window = 2 ** Math.round(Math.log2(sampleRate * 0.043)),
+  from?: VoiceState,
 ): VoiceAnalysis[] {
   const out: VoiceAnalysis[] = []
-  let previous: VoiceAnalysis | undefined
+  let state = from
   for (let end = hop; end <= samples.length; end += hop) {
     const frame = samples.subarray(Math.max(0, end - window), end)
-    previous = analyzeVoiceFrame({ samples: frame, sampleRate, seconds: hop / sampleRate }, previous?.state, options)
-    out.push(previous)
+    const reading = analyzeVoiceFrame({ samples: frame, sampleRate, seconds: hop / sampleRate }, state, options)
+    state = reading.state
+    out.push(reading)
   }
   return out
 }

@@ -13,7 +13,9 @@ export type VoiceSource = MediaStream | HTMLMediaElement | AudioNode
 export interface VoiceMouthOptions extends VoiceAnalysisOptions {
   /**
    * The context to listen in. Default: the source node's own for an AudioNode, otherwise a new one, made here and
-   * closed by dispose(). A context made outside a user gesture may start suspended; then pass one, or resume it.
+   * closed by dispose(). A context made here that a browser starts suspended (made outside a user gesture) is
+   * resumed as soon as it may be: retried on read() and when a media element starts playing. One passed in is the
+   * host's to resume.
    */
   context?: AudioContext
   /**
@@ -31,13 +33,15 @@ export interface VoiceMouth {
   /** The articulation read() turns into those values. */
   articulation: () => SpeechArticulation
   /** The context listened in. */
-  readonly context: BaseAudioContext
+  readonly context: AudioContext
+  /** Resumes the context, for a host to call from a user gesture (a click) when the browser has held it. */
+  resume: () => Promise<void>
   /** Stops listening. Leaves the source as it was given, except an element's sound, which stays routed out. */
   dispose: () => void
 }
 
 interface ElementRoute {
-  context: BaseAudioContext
+  context: AudioContext
   source: MediaElementAudioSourceNode
   monitored: boolean
   /** Whether the context was made here (then a later mouth may resume it too). */
@@ -52,6 +56,9 @@ const elementRoutes = new WeakMap<HTMLMediaElement, ElementRoute>()
 
 /** Below this many seconds of audio between two reads the newest reading stands. */
 const SAME_MOMENT_SECONDS = 0.001
+const FIRST_READ_SECONDS = 1 / 60
+/** How often read() retries resuming a held context made here, milliseconds. */
+const RESUME_RETRY_MS = 500
 
 /**
  * Listens to `source` and reads a mouth from it: each animation frame, `player.set(mouth.read())`.
@@ -60,18 +67,48 @@ const SAME_MOMENT_SECONDS = 0.001
  * unless `monitor` is false (then it plays silent), and stays so after dispose(), because a browser does not hand an
  * element's sound back. A cross-origin element without CORS (`crossOrigin` and the server's headers) reads as
  * silence. A MediaStream is not played out unless `monitor` is true, and its tracks are left running on dispose():
- * they are the host's to stop.
+ * they are the host's to stop. An AudioNode must belong to a live AudioContext.
  */
 export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions = {}): VoiceMouth {
   const node = isAudioNode(source) ? source : null
+  if (node && !isLiveContext(node.context))
+    throw new Error('createVoiceMouth: the AudioNode is not in a live AudioContext.')
   if (node && options.context && node.context !== options.context)
     throw new Error('createVoiceMouth: the AudioNode belongs to another context than options.context.')
   const element = !node && isMediaElement(source) ? source : null
   const route = element ? elementRoutes.get(element) : undefined
-  const owned = !node && !options.context && !route
-  const context: BaseAudioContext = node?.context ?? options.context ?? route?.context ?? new AudioContext()
-  if (route && route.context !== context)
+  if (route && options.context && route.context !== options.context)
     throw new Error('createVoiceMouth: this media element is already heard through another AudioContext.')
+  const owned = !node && !options.context && !route
+  const context: AudioContext = (node?.context as AudioContext | undefined) ?? options.context ?? route?.context ?? new AudioContext()
+  const resumable = owned || route?.made === true
+
+  // The input first: it is what can fail (an element already taken by another context, a stream without audio).
+  let input: AudioNode
+  let ownsInput = false
+  try {
+    if (node) {
+      input = node
+    }
+    else if (element) {
+      if (route) {
+        input = route.source
+      }
+      else {
+        const made = context.createMediaElementSource(element)
+        elementRoutes.set(element, { context, source: made, monitored: false, made: owned })
+        input = made
+      }
+    }
+    else {
+      input = context.createMediaStreamSource(source as MediaStream)
+      ownsInput = true
+    }
+  }
+  catch (error) {
+    if (owned) void context.close().catch(() => {})
+    throw error
+  }
 
   const analyser = context.createAnalyser()
   analyser.fftSize = analyserSize(context.sampleRate)
@@ -82,39 +119,38 @@ export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions
   sink.gain.value = 0
   analyser.connect(sink)
   sink.connect(context.destination)
-
-  let input: AudioNode
-  let ownsInput = false
-  let monitoring = false
-  if (node) {
-    input = node
-    monitoring = options.monitor === true
-  }
-  else if (element) {
-    if (route) {
-      input = route.source
-      if (options.monitor !== false && !route.monitored) {
-        route.source.connect(context.destination)
-        route.monitored = true
-      }
-    }
-    else {
-      // Not a node's context here: options.context or one made here, an AudioContext either way.
-      const made = (context as AudioContext).createMediaElementSource(element)
-      const monitored = options.monitor !== false
-      if (monitored) made.connect(context.destination)
-      elementRoutes.set(element, { context, source: made, monitored, made: owned })
-      input = made
-    }
-  }
-  else {
-    input = (context as AudioContext).createMediaStreamSource(source as MediaStream)
-    ownsInput = true
-    monitoring = options.monitor === true
-  }
   input.connect(analyser)
-  if (monitoring) input.connect(context.destination)
-  if ((owned || route?.made) && context.state === 'suspended') void (context as AudioContext).resume().catch(() => {})
+
+  // Played out: an element through its route, kept for good; anything else through a gain of its own, so that
+  // dispose() cuts only this link and none the host made.
+  let monitor: GainNode | null = null
+  const elementRoute = element ? elementRoutes.get(element)! : null
+  if (elementRoute) {
+    if (options.monitor !== false && !elementRoute.monitored) {
+      elementRoute.source.connect(context.destination)
+      elementRoute.monitored = true
+    }
+  }
+  else if (options.monitor === true) {
+    monitor = context.createGain()
+    input.connect(monitor)
+    monitor.connect(context.destination)
+  }
+
+  let resumeTriedAt = Number.NEGATIVE_INFINITY
+  function tryResume(): void {
+    if (!resumable || context.state !== 'suspended') return
+    const now = Date.now()
+    if (now - resumeTriedAt < RESUME_RETRY_MS) return
+    resumeTriedAt = now
+    void context.resume().catch(() => {})
+  }
+  const onPlay = (): void => {
+    resumeTriedAt = Number.NEGATIVE_INFINITY
+    tryResume()
+  }
+  if (element && resumable) element.addEventListener('play', onPlay)
+  tryResume()
 
   const samples = new Float32Array(analyser.fftSize)
   let state: VoiceState | undefined
@@ -123,16 +159,18 @@ export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions
   let disposed = false
 
   function update(): SpeechArticulation {
+    if (!disposed && context.state === 'suspended') tryResume()
     if (disposed || context.state !== 'running') {
       // Held or gone: the mouth shuts rather than freezing mid-syllable; the gain keeps what it learned.
-      state = state && { ...restingVoiceState(), peak: state.peak }
+      state = state && { ...restingVoiceState(), peak: state.peak, speaker: state.speaker }
       latest = undefined
       readAt = Number.NaN
       return { energy: 0, viseme: 'rest', amount: 0 }
     }
     const now = context.currentTime
     if (latest && Math.abs(now - readAt) < SAME_MOMENT_SECONDS) return latest.articulation
-    const seconds = Number.isFinite(readAt) ? Math.max(0, now - readAt) : samples.length / context.sampleRate
+    // The first read after a start or a hold counts as one animation frame's worth.
+    const seconds = Number.isFinite(readAt) ? Math.max(0, now - readAt) : FIRST_READ_SECONDS
     readAt = now
     analyser.getFloatTimeDomainData(samples)
     latest = analyzeVoiceFrame({ samples, sampleRate: context.sampleRate, seconds }, state, options)
@@ -144,18 +182,25 @@ export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions
     context,
     read: () => disposed ? { ...RESTING_MOUTH } : articulationDriverPatch(update()),
     articulation: () => update(),
+    resume: () => context.resume(),
     dispose() {
       if (disposed) return
       disposed = true
-      try {
-        input.disconnect(analyser)
-        if (monitoring) input.disconnect(context.destination)
+      if (element && resumable) element.removeEventListener('play', onPlay)
+      if (ownsInput) {
+        input.disconnect()
       }
-      catch {}
-      if (ownsInput) input.disconnect()
+      else {
+        try {
+          input.disconnect(analyser)
+          if (monitor) input.disconnect(monitor)
+        }
+        catch {}
+      }
+      monitor?.disconnect()
       analyser.disconnect()
       sink.disconnect()
-      if (owned && !element) void (context as AudioContext).close().catch(() => {})
+      if (owned && !element) void context.close().catch(() => {})
     },
   }
 }
@@ -172,4 +217,9 @@ function isAudioNode(source: VoiceSource): source is AudioNode {
 
 function isMediaElement(source: VoiceSource): source is HTMLMediaElement {
   return typeof (source as HTMLMediaElement).canPlayType === 'function'
+}
+
+/** An AudioContext, not an OfflineAudioContext: only a live one plays what is being listened to. */
+function isLiveContext(context: BaseAudioContext): boolean {
+  return typeof (context as AudioContext).close === 'function' && typeof (context as AudioContext).resume === 'function'
 }

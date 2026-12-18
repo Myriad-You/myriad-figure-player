@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bandCentroid, bandPower, envelopePeaks, fft, powerSpectrum, spectrumSize } from './spectrum'
+import { bandPower, envelopePeaks, fft, powerSpectrum, spectrumSize } from './spectrum'
 import { voice, VOWELS } from './synth.test-support'
 
 test('the transform size is about 50 ms of audio, a power of two, within what is there', () => {
@@ -9,6 +9,10 @@ test('the transform size is about 50 ms of audio, a power of two, within what is
   assert.equal(spectrumSize(1024, 48000), 1024)
   assert.equal(spectrumSize(4096, 16000), 512)
   assert.equal(spectrumSize(30, 48000), 0)
+  // Under ~16 ms no spectrum is read: 512 samples at 48 kHz are 11 ms.
+  assert.equal(spectrumSize(600, 48000), 0)
+  assert.equal(spectrumSize(100, 8000), 0)
+  assert.equal(spectrumSize(256, 16000), 256)
   assert.equal(spectrumSize(2048, Number.NaN), 0)
 })
 
@@ -23,7 +27,7 @@ test('the FFT of a single cosine is one pair of bins', () => {
   }
 })
 
-test('a tone\'s power lands in its band, and the band\'s centroid on it', () => {
+test('a tone\'s power lands in its band', () => {
   const sampleRate = 48000
   const samples = new Float32Array(2048)
   for (let index = 0; index < samples.length; index += 1) samples[index] = 0.5 * Math.sin(2 * Math.PI * 700 * index / sampleRate)
@@ -31,7 +35,6 @@ test('a tone\'s power lands in its band, and the band\'s centroid on it', () => 
   const binHz = sampleRate / 2048
   const whole = bandPower(power, binHz, 0, 24000)
   assert.ok(bandPower(power, binHz, 600, 800) / whole > 0.999)
-  assert.ok(Math.abs(bandCentroid(power, binHz, 200, 1100) - 700) < 5)
 })
 
 test('the envelope finds a vowel\'s first two resonances within 10%, whatever the pitch', () => {

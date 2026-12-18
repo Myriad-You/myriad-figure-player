@@ -43,7 +43,8 @@ test('noise under the gate rests the mouth', () => {
 test('loud white noise is a hiss: narrowed, never a vowel', () => {
   for (const sampleRate of [48000, 16000]) {
     const readings = listen(whiteNoise(0.5, sampleRate, 0.05), sampleRate)
-    assert.deepEqual(shownFrom(readings, sampleRate, 0), new Set(['narrow']))
+    // From the first full window on (shorter ones read the loudness alone, as an open mouth).
+    assert.deepEqual(shownFrom(readings, sampleRate, 0.05), new Set(['narrow']))
     assert.ok(readings.at(-1)!.articulation.amount > 0.3)
   }
 })
@@ -67,6 +68,14 @@ test('the close vowels open less inside their shape: i less than e, u less than 
     assert.ok(openness('i') < 0.8 && openness('e') > 0.9, `${who.name}: i ${openness('i')}, e ${openness('e')}`)
     assert.ok(openness('u') < 0.8 && openness('o') > 0.9, `${who.name}: u ${openness('u')}, o ${openness('o')}`)
   }
+})
+
+test('a man\'s u and i open as much as the text reading\'s u and i, his o and e fully', () => {
+  const openness = (name: keyof typeof EXPECTED): number =>
+    listen(vowel(VOICES[1], name, 0.4, 48000), 48000).at(-1)!.articulation.openness ?? 1
+  assert.ok(Math.abs(openness('u') - 0.65) < 0.03, `u ${openness('u')}`)
+  assert.ok(Math.abs(openness('i') - 0.72) < 0.03, `i ${openness('i')}`)
+  assert.ok(openness('o') > 0.95 && openness('e') > 0.95)
 })
 
 test('a hummed m shuts the lips', () => {
@@ -129,9 +138,11 @@ test('the mouth opens faster than it closes, keeps its shape while closing, then
   const frameOf = (seconds: number): number => Math.round(seconds * 60) - 1
   const opening = on.slice(frameOf(0.1)).findIndex(reading => reading.articulation.amount > 0.9)
   const closing = off.slice(frameOf(0.3)).findIndex(reading => reading.articulation.amount < 0.1)
-  assert.ok(opening > 0 && closing > opening, `opened in ${opening} frames, closed in ${closing}`)
+  assert.ok(opening > 0 && closing >= 2 * opening + 1, `opened in ${opening} frames, closed in ${closing}`)
   const fading = off.slice(frameOf(0.3)).filter(reading => reading.articulation.amount > 0)
   assert.ok(fading.every(reading => reading.articulation.viseme === 'open'))
+  // It closes nearly all the way in its shape before it rests.
+  assert.ok(fading.some(reading => reading.articulation.amount < 0.05), `last ${fading.at(-1)?.articulation.amount}`)
   assert.deepEqual(off.at(-1)!.articulation, { energy: 0, viseme: 'rest', amount: 0 })
 })
 
@@ -186,4 +197,134 @@ test('bad samples and odd frames do not break the reading', () => {
   assert.equal(analyzeVoiceFrame({ samples: tiny, sampleRate: 48000 }, restingVoiceState()).articulation.viseme, 'rest')
   const plain = Array.from(vowel(VOICES[0], 'a', 0.05, 48000))
   assert.equal(analyzeVoiceFrame({ samples: plain, sampleRate: 48000, seconds: Number.NaN }).articulation.viseme, 'open')
+})
+
+test('after a burst, a quiet voice still opens the gate', () => {
+  const sampleRate = 48000
+  for (const pause of [2, 0.5]) {
+    const sound = concat(
+      vowel(VOICES[0], 'a', 0.1, sampleRate, pause === 2 ? 0.4 : 0.5),
+      silence(pause, sampleRate),
+      vowel(VOICES[0], 'a', 3, sampleRate, 0.012),
+    )
+    const quiet = listen(sound, sampleRate).slice(Math.round((pause + 0.2) * 60))
+    const shut = quiet.filter(reading => reading.articulation.viseme === 'rest').length
+    assert.equal(shut, 0, `${pause} s after: ${shut} of ${quiet.length} frames shut`)
+    // And it opens further as the gain comes back down from the burst.
+    assert.ok(quiet.at(-1)!.articulation.amount > 1.5 * quiet[0]!.articulation.amount)
+  }
+})
+
+test('a click moves the gain only part of the way', () => {
+  const sampleRate = 48000
+  const sound = concat(silence(0.2, sampleRate), vowel(VOICES[0], 'a', 0.03, sampleRate, 0.5), vowel(VOICES[0], 'a', 1, sampleRate, 0.05))
+  const after = listen(sound, sampleRate)[Math.round(0.4 * 60)]!.articulation.amount
+  assert.ok(after > 0.28, `${after} just after the click`)
+})
+
+test('a back vowel whose F1 and F2 merge into one peak is not taken for a front one', () => {
+  const sampleRate = 48000
+  const formants = [{ hz: 400, bandwidth: 120 }, { hz: 600, bandwidth: 200 }, { hz: 2600, bandwidth: 250 }, { hz: 3500, bandwidth: 300 }]
+  const readings = listen(voice({ f0: 200, formants, rms: 0.1 }, 0.4, sampleRate), sampleRate)
+  assert.deepEqual(shownFrom(readings, sampleRate, 0.1), new Set(['round']))
+})
+
+test('a very deep voice\'s i, its F1 under 200 Hz, is still an i', () => {
+  const sampleRate = 48000
+  const formants = [{ hz: 180, bandwidth: 60 }, { hz: 1900, bandwidth: 120 }, { hz: 2500, bandwidth: 200 }, { hz: 3300, bandwidth: 250 }]
+  const readings = listen(voice({ f0: 70, formants, rms: 0.1 }, 0.4, sampleRate), sampleRate)
+  assert.deepEqual(shownFrom(readings, sampleRate, 0.1), new Set(['wide']))
+})
+
+test('a voice falling 18 dB stays open, its quieter part opening less until the gain catches up', () => {
+  const sampleRate = 48000
+  const readings = listen(concat(vowel(VOICES[0], 'a', 1, sampleRate, 0.06), vowel(VOICES[0], 'a', 6.5, sampleRate, 0.0075)), sampleRate)
+  const at = (seconds: number): number => readings[Math.round(seconds * 60) - 1]!.articulation.amount
+  assert.ok(readings.slice(60).every(reading => reading.articulation.viseme === 'open'))
+  assert.ok(at(1.5) < 0.5 * at(0.9), `${at(1.5)} after the drop, ${at(0.9)} before`)
+  assert.ok(at(7.4) > 0.75, `${at(7.4)} at the end`)
+})
+
+test('room noise between words stays under the gate', () => {
+  const sampleRate = 48000
+  const word = (): Float32Array => vowel(VOICES[0], 'a', 0.3, sampleRate, 0.2)
+  const sound = concat(word(), silence(0.4, sampleRate), word(), silence(0.4, sampleRate), word(), silence(0.4, sampleRate))
+  // Noise over the absolute gate (0.004), 30 dB under the words.
+  const noise = whiteNoise(sound.length / sampleRate, sampleRate, 0.006)
+  for (let index = 0; index < sound.length; index += 1) sound[index]! += noise[index]!
+  const readings = listen(sound, sampleRate)
+  // The middle of each pause after the first word.
+  for (const pause of [0.3, 1.0, 1.7]) {
+    const middle = readings.slice(Math.round((pause + 0.25) * 60), Math.round((pause + 0.4) * 60))
+    assert.ok(middle.every(reading => reading.articulation.viseme === 'rest'), `pause at ${pause} s`)
+  }
+})
+
+test('the gate closes a little under where it opens', () => {
+  const sampleRate = 48000
+  // Opened at 0.006, the voice falls to 0.0035: under the opening level (0.004), over the closing one (0.0028).
+  const falling = listen(concat(vowel(VOICES[0], 'a', 0.3, sampleRate, 0.006), vowel(VOICES[0], 'a', 0.5, sampleRate, 0.0035)), sampleRate)
+  assert.ok(falling.slice(30).every(reading => reading.articulation.viseme !== 'rest'))
+  // The same level never opens it from silence.
+  const low = listen(vowel(VOICES[0], 'a', 0.5, sampleRate, 0.0035), sampleRate)
+  assert.ok(low.every(reading => reading.articulation.viseme === 'rest'))
+})
+
+test('a sound jittering either side of a boundary does not flip', () => {
+  const sampleRate = 48000
+  // An e drifting towards an o and back by 8% of F2 every 40 ms, about halfway between the two.
+  const parts: Float32Array[] = []
+  for (let index = 0; index < 50; index += 1) {
+    const share = index % 2 ? 0.42 : 0.58
+    const formants = VOWELS.female.e.map((formant, n) => ({
+      hz: Math.exp(Math.log(formant.hz) * (1 - share) + Math.log(VOWELS.female.o[n]!.hz) * share),
+      bandwidth: formant.bandwidth,
+    }))
+    parts.push(voice({ f0: 220, formants, rms: 0.1 }, 0.04, sampleRate))
+  }
+  const shown = listen(concat(...parts), sampleRate).slice(10).map(reading => reading.articulation.viseme)
+  const flips = shown.filter((viseme, index) => index > 0 && viseme !== shown[index - 1]).length
+  assert.equal(flips, 0, shown.join(' '))
+})
+
+test('a vowel with breath noise 14 dB under it is still the vowel, not a hiss', () => {
+  const sampleRate = 48000
+  for (const name of ['a', 'o'] as const) {
+    const sound = vowel(VOICES[0], name, 0.5, sampleRate)
+    const noise = whiteNoise(0.5, sampleRate, 0.02)
+    for (let index = 0; index < sound.length; index += 1) sound[index]! += noise[index]!
+    assert.deepEqual(shownFrom(listen(sound, sampleRate), sampleRate, 0.1), new Set([EXPECTED[name]]), name)
+  }
+})
+
+test('a window too short for a spectrum reads the loudness alone, as an open mouth', () => {
+  const sampleRate = 48000
+  const sound = vowel(VOICES[0], 'i', 0.5, sampleRate)
+  const readings = listen(sound, sampleRate, {}, 128, 128)
+  assert.deepEqual(shownFrom(readings, sampleRate, 0.05), new Set(['open']))
+})
+
+test('after hearing a speaker\'s vowels, a voice far from the reference is read by its own spread', () => {
+  const sampleRate = 48000
+  // A large voice: every resonance a fifth lower than the reference man's, so its a lies where an o would.
+  const small = (name: keyof typeof EXPECTED, seconds: number): Float32Array => voice({
+    f0: 80,
+    formants: VOWELS.male[name].map(formant => ({ hz: formant.hz * 0.8, bandwidth: formant.bandwidth })),
+    rms: 0.1,
+  }, seconds, sampleRate)
+  const cold = listen(small('a', 0.4), sampleRate)
+  assert.notEqual(cold.at(-1)!.articulation.viseme, 'open', 'unheard, its a reads as something else')
+  let state = cold.at(-1)!.state
+  for (const name of ['i', 'u', 'e', 'o', 'a', 'i', 'o', 'e', 'u'] as const) {
+    for (const reading of listen(concat(small(name, 0.3), silence(0.1, sampleRate)), sampleRate, undefined, undefined, undefined, state))
+      state = reading.state
+  }
+  for (const [name, shape] of Object.entries(EXPECTED) as [keyof typeof EXPECTED, SpeechViseme][]) {
+    const readings = listen(small(name, 0.4), sampleRate, undefined, undefined, undefined, state)
+    assert.equal(readings.at(-1)!.articulation.viseme, shape, name)
+  }
+  // One vowel held a long time is not taken for the speaker's whole spread.
+  const held = listen(small('a', 3), sampleRate)
+  assert.ok(held.at(-1)!.state.speaker.seen > 2)
+  assert.deepEqual(new Set(held.slice(30).map(reading => reading.articulation.viseme)), new Set([cold.at(-1)!.articulation.viseme]))
 })

@@ -9,7 +9,10 @@ import { createVoiceMouth } from './webAudio'
 
 class FakeNode {
   readonly edges = new Set<FakeNode>()
-  constructor(readonly context: FakeContext, readonly kind: string) {}
+  constructor(readonly context: FakeContext, readonly kind: string) {
+    context.nodes.push(this)
+  }
+
   connect(target: FakeNode): FakeNode {
     this.edges.add(target)
     return target
@@ -24,163 +27,230 @@ class FakeNode {
 class FakeAnalyser extends FakeNode {
   fftSize = 2048
   smoothingTimeConstant = 0.8
+  reads = 0
   getFloatTimeDomainData(out: Float32Array): void {
+    this.reads += 1
     const end = Math.round(this.context.currentTime * this.context.sampleRate)
     for (let index = 0; index < out.length; index += 1) out[index] = this.context.signal[end - out.length + index] ?? 0
   }
 }
 
 class FakeContext {
+  readonly nodes: FakeNode[] = []
   readonly sampleRate = 48000
   readonly destination = new FakeNode(this, 'destination')
   currentTime = 0.5
   state: 'running' | 'suspended' | 'closed' = 'running'
   signal: Float32Array = voice({ f0: 220, formants: VOWELS.female.a, rms: 0.1 }, 2, 48000)
   elementSources = 0
+  resumes = 0
   closed = false
+  /** Whether resume() succeeds (a browser refuses it outside a user gesture). */
+  allowResume = true
   createAnalyser(): FakeAnalyser { return new FakeAnalyser(this, 'analyser') }
   createGain(): FakeNode & { gain: { value: number } } { return Object.assign(new FakeNode(this, 'gain'), { gain: { value: 1 } }) }
-  createMediaElementSource(_element: unknown): FakeNode {
+  createMediaElementSource(element: FakeElement): FakeNode {
+    if (element.taken) throw new Error('InvalidStateError: element already has a source')
+    element.taken = true
     this.elementSources += 1
-    if (this.elementSources > 1) throw new Error('InvalidStateError: element already has a source')
     return new FakeNode(this, 'element')
   }
 
-  createMediaStreamSource(_stream: unknown): FakeNode { return new FakeNode(this, 'stream') }
-  async resume(): Promise<void> { this.state = 'running' }
+  createMediaStreamSource(stream: { audio: boolean }): FakeNode {
+    if (!stream.audio) throw new Error('InvalidStateError: no audio track')
+    return new FakeNode(this, 'stream')
+  }
+
+  async resume(): Promise<void> {
+    this.resumes += 1
+    if (this.allowResume) this.state = 'running'
+  }
+
   async close(): Promise<void> {
     this.closed = true
     this.state = 'closed'
   }
 }
 
-const fakeElement = (): HTMLMediaElement => ({ canPlayType: () => '' }) as unknown as HTMLMediaElement
-const fakeStream = (): MediaStream => ({ getAudioTracks: () => [] }) as unknown as MediaStream
+class FakeElement {
+  taken = false
+  readonly listeners = new Map<string, Set<() => void>>()
+  canPlayType(): string { return '' }
+  addEventListener(type: string, listener: () => void): void {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set())
+    this.listeners.get(type)!.add(listener)
+  }
+
+  removeEventListener(type: string, listener: () => void): void { this.listeners.get(type)?.delete(listener) }
+  dispatch(type: string): void { for (const listener of this.listeners.get(type) ?? []) listener() }
+}
+
+const asContext = (context: FakeContext): AudioContext => context as unknown as AudioContext
+const element = (): FakeElement & HTMLMediaElement => new FakeElement() as FakeElement & HTMLMediaElement
+const stream = (audio = true): MediaStream => ({ audio, getAudioTracks: () => [] }) as unknown as MediaStream
 
 function sourceNode(context: FakeContext): FakeNode {
-  const node = nodesOf(context).find(node => node.kind === 'element' || node.kind === 'stream')
+  const node = context.nodes.find(node => node.kind === 'element' || node.kind === 'stream')
   if (!node) throw new Error('no source node')
   return node
 }
 
-const made = new WeakMap<FakeContext, FakeNode[]>()
-function nodesOf(context: FakeContext): FakeNode[] {
-  return made.get(context) ?? []
-}
-function tracked(context: FakeContext): FakeContext {
-  const nodes: FakeNode[] = []
-  made.set(context, nodes)
-  for (const name of ['createAnalyser', 'createGain', 'createMediaElementSource', 'createMediaStreamSource'] as const) {
-    const create = context[name].bind(context) as (...args: unknown[]) => FakeNode
-    ;(context as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
-      const node = create(...args)
-      nodes.push(node)
-      return node
-    }
-  }
-  return context
+function reachesDestination(from: FakeNode, context: FakeContext, seen = new Set<FakeNode>()): boolean {
+  if (from === context.destination) return true
+  if (seen.has(from)) return false
+  seen.add(from)
+  const gain = (from as FakeNode & { gain?: { value: number } }).gain
+  if (gain && gain.value === 0) return false
+  return [...from.edges].some(next => reachesDestination(next, context, seen))
 }
 
-test('a media element is heard through the context and stays so; a second mouth reuses its source', () => {
-  const context = tracked(new FakeContext())
-  const element = fakeElement()
-  const mouth = createVoiceMouth(element, { context: context as unknown as AudioContext })
-  const source = sourceNode(context)
-  assert.ok(source.edges.has(context.destination), 'routed back out, or it would play silent')
-  mouth.dispose()
-  assert.ok(source.edges.has(context.destination), 'still heard after dispose')
-  assert.equal(source.edges.size, 1, 'only the analyser was let go')
-  const again = createVoiceMouth(element, { context: context as unknown as AudioContext })
-  assert.equal(context.elementSources, 1)
-  again.dispose()
-})
-
-test('a stream is listened to, not played out, and let go on dispose', () => {
-  const context = tracked(new FakeContext())
-  const mouth = createVoiceMouth(fakeStream(), { context: context as unknown as AudioContext })
-  const source = sourceNode(context)
-  assert.ok(!source.edges.has(context.destination))
-  const gains = nodesOf(context).filter(node => node.kind === 'gain') as (FakeNode & { gain: { value: number } })[]
-  // The only way to the destination is the silent pull.
-  assert.deepEqual(gains.map(gain => gain.gain.value), [0])
-  mouth.dispose()
-  assert.equal(source.edges.size, 0)
-  assert.ok(!context.closed, 'a context passed in is the host\'s')
-})
-
-test('monitor plays a stream out when asked, and an element silent when told not to', () => {
-  const streamContext = tracked(new FakeContext())
-  createVoiceMouth(fakeStream(), { context: streamContext as unknown as AudioContext, monitor: true })
-  assert.ok(sourceNode(streamContext).edges.has(streamContext.destination))
-  const elementContext = tracked(new FakeContext())
-  createVoiceMouth(fakeElement(), { context: elementContext as unknown as AudioContext, monitor: false })
-  assert.ok(!sourceNode(elementContext).edges.has(elementContext.destination))
-})
-
-test('an AudioNode is tapped in its own context, its routing left alone', () => {
-  const context = tracked(new FakeContext())
-  const node = new FakeNode(context, 'host')
-  const out = new FakeNode(context, 'host-out')
-  node.connect(out)
-  const mouth = createVoiceMouth(node as unknown as AudioNode)
-  assert.equal(mouth.context, context as unknown)
-  assert.equal(node.edges.size, 2)
-  mouth.dispose()
-  assert.deepEqual([...node.edges], [out])
-  assert.throws(() => createVoiceMouth(node as unknown as AudioNode, { context: new FakeContext() as unknown as AudioContext }))
-})
-
-test('read() gives the mouth values of the voice, once per moment of audio', () => {
-  const context = new FakeContext()
-  const mouth = createVoiceMouth(fakeStream(), { context: context as unknown as AudioContext })
-  let patch = mouth.read()
-  for (let frame = 0; frame < 20; frame += 1) {
-    context.currentTime += 1 / 60
-    patch = mouth.read()
-  }
-  assert.deepEqual(Object.keys(patch).toSorted(), ['jaw', 'mouthNarrow', 'mouthRound', 'mouthSeal', 'mouthWide', 'talking'])
-  assert.equal(mouth.articulation().viseme, 'open')
-  assert.ok(patch.jaw > 0.5)
-  // Reading again at the same audio time changes nothing.
-  assert.deepEqual(mouth.read(), patch)
-  assert.deepEqual(mouth.read(), patch)
-})
-
-test('a suspended context or a disposed mouth rests the mouth', () => {
-  const context = new FakeContext()
-  const mouth = createVoiceMouth(fakeStream(), { context: context as unknown as AudioContext })
-  context.currentTime += 0.1
-  assert.ok(mouth.read().jaw > 0)
-  context.state = 'suspended'
-  assert.deepEqual(mouth.read(), RESTING_MOUTH)
-  context.state = 'running'
-  mouth.dispose()
-  assert.deepEqual(mouth.read(), RESTING_MOUTH)
-  assert.equal(mouth.articulation().viseme, 'rest')
-})
-
-test('a context made here is resumed, and closed on dispose unless an element is heard through it', async () => {
-  const contexts: FakeContext[] = []
+/** Swaps in a global AudioContext made like FakeContext, starting suspended, for the length of `body`. */
+async function withMadeContexts(body: (made: FakeContext[]) => Promise<void> | void, allowResume = true): Promise<void> {
+  const made: FakeContext[] = []
   const global = globalThis as { AudioContext?: unknown }
   const before = global.AudioContext
   global.AudioContext = class extends FakeContext {
     constructor() {
       super()
       this.state = 'suspended'
-      contexts.push(this)
+      this.allowResume = allowResume
+      made.push(this)
     }
   }
   try {
-    const stream = createVoiceMouth(fakeStream())
-    const element = createVoiceMouth(fakeElement())
-    await Promise.resolve()
-    assert.deepEqual(contexts.map(context => context.state), ['running', 'running'])
-    stream.dispose()
-    element.dispose()
-    await Promise.resolve()
-    assert.deepEqual(contexts.map(context => context.closed), [true, false])
+    await body(made)
   }
   finally {
     global.AudioContext = before
   }
+}
+
+test('a media element is heard through the context and stays so; a second mouth reuses its source', () => {
+  const context = new FakeContext()
+  const audio = element()
+  const mouth = createVoiceMouth(audio, { context: asContext(context) })
+  const source = sourceNode(context)
+  assert.ok(reachesDestination(source, context), 'routed back out, or it would play silent')
+  mouth.dispose()
+  assert.ok(source.edges.has(context.destination), 'still heard after dispose')
+  assert.equal(source.edges.size, 1, 'only the analyser was let go')
+  const again = createVoiceMouth(audio, { context: asContext(context) })
+  assert.equal(context.elementSources, 1)
+  again.dispose()
+})
+
+test('a stream is listened to, not played out, and let go on dispose', () => {
+  const context = new FakeContext()
+  const mouth = createVoiceMouth(stream(), { context: asContext(context) })
+  const source = sourceNode(context)
+  assert.ok(!reachesDestination(source, context), 'only through the silent pull')
+  mouth.dispose()
+  assert.equal(source.edges.size, 0)
+  assert.ok(!context.closed, 'a context passed in is the host\'s')
+})
+
+test('monitor plays a stream out when asked, and an element silent when told not to', () => {
+  const streamContext = new FakeContext()
+  createVoiceMouth(stream(), { context: asContext(streamContext), monitor: true })
+  assert.ok(reachesDestination(sourceNode(streamContext), streamContext))
+  const elementContext = new FakeContext()
+  createVoiceMouth(element(), { context: asContext(elementContext), monitor: false })
+  assert.ok(!reachesDestination(sourceNode(elementContext), elementContext))
+})
+
+test('an AudioNode is tapped in its own context, its routing left alone, even when monitored', () => {
+  const context = new FakeContext()
+  const node = new FakeNode(context, 'host')
+  node.connect(context.destination)
+  const mouth = createVoiceMouth(node as unknown as AudioNode, { monitor: true })
+  assert.equal(mouth.context, context as unknown)
+  mouth.dispose()
+  assert.deepEqual([...node.edges], [context.destination], 'the host\'s own link to the destination stays')
+  assert.throws(() => createVoiceMouth(node as unknown as AudioNode, { context: asContext(new FakeContext()) }))
+  const offline = { connect() {}, context: { state: 'running' } }
+  assert.throws(() => createVoiceMouth(offline as unknown as AudioNode), /live AudioContext/)
+})
+
+test('read() gives the mouth values of the voice, reading the audio once per moment', () => {
+  const context = new FakeContext()
+  const mouth = createVoiceMouth(stream(), { context: asContext(context) })
+  const analyser = context.nodes.find(node => node.kind === 'analyser') as FakeAnalyser
+  let patch = mouth.read()
+  for (let frame = 0; frame < 20; frame += 1) {
+    context.currentTime += 1 / 60
+    patch = mouth.read()
+  }
+  assert.equal(analyser.reads, 21)
+  assert.deepEqual(Object.keys(patch).toSorted(), ['jaw', 'mouthNarrow', 'mouthRound', 'mouthSeal', 'mouthWide', 'talking'])
+  assert.equal(mouth.articulation().viseme, 'open')
+  assert.ok(patch.jaw > 0.5)
+  // Reading again at the same audio time reads nothing new and changes nothing.
+  assert.deepEqual(mouth.read(), patch)
+  mouth.articulation()
+  assert.equal(analyser.reads, 21)
+})
+
+test('a held context rests the mouth, which opens afresh once it runs again', () => {
+  const context = new FakeContext()
+  const mouth = createVoiceMouth(stream(), { context: asContext(context) })
+  for (let frame = 0; frame < 20; frame += 1) {
+    context.currentTime += 1 / 60
+    mouth.read()
+  }
+  const open = mouth.articulation().amount
+  assert.ok(open > 0.9)
+  context.state = 'suspended'
+  assert.deepEqual(mouth.read(), RESTING_MOUTH)
+  assert.equal(context.resumes, 0, 'a context passed in is not resumed behind the host\'s back')
+  context.state = 'running'
+  context.currentTime += 1 / 60
+  // From rest the amount rises again over a few frames instead of carrying on wide open.
+  assert.ok(mouth.articulation().amount < 0.8 * open)
+  mouth.dispose()
+  assert.deepEqual(mouth.read(), RESTING_MOUTH)
+  assert.equal(mouth.articulation().viseme, 'rest')
+})
+
+test('a context made here is resumed, and closed on dispose unless an element is heard through it', async () => {
+  await withMadeContexts(async (made) => {
+    const fromStream = createVoiceMouth(stream())
+    const fromElement = createVoiceMouth(element())
+    await Promise.resolve()
+    assert.deepEqual(made.map(context => context.state), ['running', 'running'])
+    fromStream.dispose()
+    fromElement.dispose()
+    await Promise.resolve()
+    assert.deepEqual(made.map(context => context.closed), [true, false])
+  })
+})
+
+test('a held context made here is retried on read(), now and then, and when the element plays', async () => {
+  await withMadeContexts(async (made) => {
+    const audio = element()
+    const mouth = createVoiceMouth(audio)
+    const context = made[0]
+    assert.equal(context!.resumes, 1)
+    for (let frame = 0; frame < 10; frame += 1) mouth.read()
+    assert.equal(context!.resumes, 1, 'not every frame')
+    audio.dispatch('play')
+    assert.equal(context!.resumes, 2)
+    context!.allowResume = true
+    await mouth.resume()
+    assert.equal(context!.state, 'running')
+    mouth.dispose()
+    audio.dispatch('play')
+    assert.equal(context!.resumes, 3, 'the listener went with dispose')
+  }, false)
+})
+
+test('a source that cannot be listened to leaves nothing behind', async () => {
+  await withMadeContexts(async (made) => {
+    assert.throws(() => createVoiceMouth(stream(false)), /no audio track/)
+    const taken = element()
+    taken.taken = true
+    assert.throws(() => createVoiceMouth(taken), /already has a source/)
+    await Promise.resolve()
+    assert.deepEqual(made.map(context => context.closed), [true, true])
+    assert.deepEqual(made.map(context => context.nodes.filter(node => node.kind !== 'destination').length), [0, 0])
+  })
 })

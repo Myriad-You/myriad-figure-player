@@ -1,20 +1,22 @@
 import type { SpeechArticulation, SpeechViseme } from './articulation'
+import type { SpeakerSpread } from './vowels'
 import { bandPower, envelopePeaks, powerSpectrum, spectrumSize } from './spectrum'
+import { hearSpeaker, readVowel, unheardSpeaker } from './vowels'
 
 // A mouth read from a voice alone, with no text to say what is being said: how loud it is, and from the shape of its
 // spectrum which way the mouth is likely shaped. Pure: one frame of samples in, the frame's articulation and the
 // state for the next frame out, so it runs the same in a page, a worker or a test.
 //
 // What it hears, frame by frame:
-// - Loudness: the RMS of the newest ~50 ms, silent below a gate, scaled against the voice's own recent peak (or a
-//   fixed gain) so a quiet microphone and a loud file both open the mouth about as far.
-// - The vowel, from the first two resonances of the spectral envelope (all-pole fit, see envelopePeaks): a second
-//   resonance high up (above ~1.65 kHz) is a front vowel, i or e, read as `wide`; a low one is a back vowel, and of
-//   those a high first and second resonance (their geometric mean above ~820 Hz) is an a, `open`, the rest o and u,
-//   `round`. The first resonance's height also gives the openness inside the shape: an i opens less than an e, a u
-//   less than an o, by the same 0.72 and 0.65 the text reading uses.
+// - Loudness: the RMS of the newest ~43 ms (at most 50 ms are read), silent below a gate, scaled against the voice's
+//   own recent peak (or a fixed gain) so a quiet microphone and a loud file both open the mouth about as far.
+// - The vowel, from the first two resonances of the spectral envelope (all-pole fit, see envelopePeaks), compared
+//   with five reference vowels after moving them into a reference speaker's space (vowels.ts): a is `open`, i and e
+//   `wide`, o and u `round`, an i and a u opening less inside their shape. When two shapes are about as likely the
+//   frame counts as `open`: a plain open mouth reads better than a confident wrong one.
 // - A hum with the lips shut (m, n): nearly all its power below 600 Hz and almost none above 1.5 kHz: `closed`.
-// - A hiss (s, sh, breath, noise): a tenth of the power or more above 3.5 kHz, where a vowel has a thousandth: `narrow`.
+// - A hiss (s, sh, breath, noise): a tenth of the power or more above 3.5 kHz, where a vowel has a thousandth:
+//   `narrow`. Not read below about 9 kHz sampling (there is no 3.5–4.5 kHz band to read).
 //
 // Each shape gets a score for the frame; the scores are smoothed, and the shape shown changes only when another's
 // score passes it by a margin and the current one has been held a while, so the mouth does not flicker between two
@@ -37,12 +39,19 @@ export interface VoiceAnalysisOptions {
   releaseSeconds?: number
 }
 
-/** One frame of mono PCM. */
+/**
+ * One frame of mono PCM. The frames are a rolling window: each holds the newest ~40 ms or more (2048 samples at
+ * 44.1/48 kHz; under ~16 ms no vowel is read, only the loudness), however often they are taken.
+ */
 export interface VoiceFrame {
-  /** Samples, −1…1, oldest first; the newest ~50 ms are read. */
+  /** Samples, −1…1, oldest first; the newest ≤ 50 ms are read. */
   samples: ArrayLike<number>
   sampleRate: number
-  /** Seconds since the previous frame was read; default the frame's own length (frames back to back). */
+  /**
+   * Seconds since the previous frame was read. Give it whenever frames overlap (an analyser read each animation
+   * frame does): the default, the frame's own length, is right only for frames back to back, and for overlapping
+   * ones would run every time constant several times too fast.
+   */
   seconds?: number
 }
 
@@ -62,6 +71,8 @@ export interface VoiceState {
   amount: number
   /** The smoothed openness inside the shape. */
   openness: number
+  /** The speaker's resonances heard so far. */
+  speaker: SpeakerSpread
 }
 
 /** What one frame was heard as; for tuning and tests. */
@@ -93,10 +104,14 @@ const DEFAULT_GATE = 0.004
 const GATE_CLOSE = 0.7
 /** Under auto gain, also silent this far below the recent peak (−26 dB): room noise between words. */
 const RELATIVE_GATE = 0.05
+/** The relative gate rises at most to this many times the gate: after a shout, a quiet voice still opens it. */
+const RELATIVE_GATE_CAP = 2.5
 /** The peak the auto gain starts from, and the lowest it falls to (so near-silence is not raised to a shout). */
 const START_PEAK = 0.03
 const MIN_PEAK = 0.01
-/** Seconds for the peak to fall by 1/e while the voice goes on more quietly. */
+/** Time constant the peak rises with: a short pop moves it only part of the way. */
+const PEAK_RISE_SECONDS = 0.1
+/** Seconds for the peak to fall by 1/e once the voice is quieter, or silent. */
 const PEAK_RELEASE_SECONDS = 2.5
 /** The level the recent peak reads as: a syllable at the peak opens fully, one 6 dB down to about 0.55. */
 const PEAK_REFERENCE = 0.9
@@ -113,23 +128,30 @@ const SWITCH_MARGIN = 0.15
 const REST_AMOUNT = 0.02
 /** The envelope is read up to here (where the first two resonances of any voice lie). */
 const ENVELOPE_TOP_HZ = 4000
-/** Second resonance above which a vowel is front (i, e). */
-const FRONT_F2_HZ = 1650
-/** Geometric mean of the first two resonances above which a back vowel is an a. */
-const OPEN_MEAN_HZ = 818
-/** First resonance of a close and of a mid vowel: openness runs from the close vowel's to 1 between them. */
-const SPREAD_F1_HZ: readonly [number, number] = [300, 520]
-const ROUND_F1_HZ: readonly [number, number] = [340, 500]
-/** Openness of a close vowel in its shape: an i in `wide`, a u in `round` (as the text reading has them). */
-const CLOSE_SPREAD = 0.72
-const CLOSE_ROUND = 0.65
+/** The lowest a first resonance is looked for (a deep voice's i can read near 140 Hz). */
+const F1_LOWEST_HZ = 120
+/** The highest a second resonance is looked for (a high voice's i reaches 3.4 kHz). */
+const F2_HIGHEST_HZ = 3600
+/** A peak this far under F1 (dB, on the envelope) is not taken for F2. */
+const F2_LOST_DB = 25
+/** Where F2 is put above F1 for a back vowel whose two merged into one peak (an o near 1.8, a u near 2). */
+const MERGED_F2_RATIO = 1.8
+/**
+ * How much likelier the likeliest vowel shape must be than the next for the frame to show it: under the first
+ * difference it counts as open, over the second wholly as itself.
+ */
+const SURE: readonly [number, number] = [0.15, 0.45]
+/** First resonance (in the reference space) over which an unsure open mouth opens from 0.6 to fully. */
+const OPEN_F1_HZ: readonly [number, number] = [330, 700]
+/** Loudness at which a frame starts and fully counts towards learning the speaker's resonances. */
+const LEARN_LEVEL: readonly [number, number] = [0.25, 0.5]
 /** A hum: power between 600 Hz and 1.5 kHz under −20.5 dB and above 1.5 kHz under −34 dB of the whole. */
 const HUM_MID_DB = -20.5
 const HUM_HIGH_DB = -34
 /** A hiss: power above 3.5 kHz over −10 dB of the whole (a vowel's is under −28 dB). */
 const HISS_DB = -10
 
-/** A frame of silence's state: the mouth at rest, the auto gain where it starts. */
+/** A frame of silence's state: the mouth at rest, the auto gain where it starts, the speaker unheard. */
 export function restingVoiceState(): VoiceState {
   return {
     open: false,
@@ -139,6 +161,7 @@ export function restingVoiceState(): VoiceState {
     held: 0,
     amount: 0,
     openness: 1,
+    speaker: unheardSpeaker(),
   }
 }
 
@@ -161,10 +184,13 @@ export function analyzeVoiceFrame(
 
   // Loudness.
   const auto = options.gain === undefined || options.gain === 'auto'
-  const gate = Math.max(0, finiteOr(options.gate, DEFAULT_GATE), auto ? before.peak * RELATIVE_GATE : 0)
+  const absolute = Math.max(0, finiteOr(options.gate, DEFAULT_GATE))
+  const relative = auto ? Math.min(before.peak * RELATIVE_GATE, absolute * RELATIVE_GATE_CAP) : 0
+  const gate = Math.max(absolute, relative)
   const open = rms >= (before.open ? gate * GATE_CLOSE : gate) && rms > 0
-  let peak = before.peak
-  if (open) peak = rms > peak ? rms : Math.max(MIN_PEAK, rms, peak * Math.exp(-dt / PEAK_RELEASE_SECONDS))
+  const peak = rms > before.peak
+    ? before.peak + (rms - before.peak) * (1 - Math.exp(-dt / PEAK_RISE_SECONDS))
+    : Math.max(MIN_PEAK, before.peak * Math.exp(-dt / PEAK_RELEASE_SECONDS), open ? rms : 0)
   const level = !open ? 0 : auto
     ? clamp(rms / (peak * PEAK_REFERENCE), 0, 1)
     : clamp(rms * Math.max(0, finiteOr(options.gain as number, 2.4)), 0, 1)
@@ -172,10 +198,14 @@ export function analyzeVoiceFrame(
   // Shape.
   let f1: number | null = null
   let f2: number | null = null
-  let spreadOpenness = 1
-  let roundOpenness = 1
+  let speaker = before.speaker ?? unheardSpeaker()
+  const opennessOf: Record<VoiceShape, number> = { open: 1, wide: 1, round: 1, narrow: 1, closed: 1 }
   const frameScores: Record<VoiceShape, number> = { open: 0, wide: 0, round: 0, narrow: 0, closed: 0 }
-  if (open && size > 0) {
+  if (open && size === 0) {
+    // Too short a window for a spectrum: the loudness alone, as a plain open mouth.
+    frameScores.open = 1
+  }
+  else if (open) {
     const power = powerSpectrum(samples, size)
     const binHz = sampleRate / size
     const nyquist = sampleRate / 2
@@ -185,24 +215,36 @@ export function analyzeVoiceFrame(
     const midDb = db(bandPower(power, binHz, 600, 1500) / lower)
     const highDb = db(bandPower(power, binHz, 1500, Math.min(5000, nyquist)) / lower)
     const peaks = envelopePeaks(power, binHz, sampleRate, Math.min(ENVELOPE_TOP_HZ, nyquist))
-    const first = peaks.find(peak => peak.hz >= 200 && peak.hz <= 1100)
-    const second = first ? peaks.find(peak => peak.hz > first.hz + 150 && peak.hz <= 3200) : undefined
+    const first = peaks.find(peak => peak.hz >= F1_LOWEST_HZ && peak.hz <= 1100)
+    // F2: the next resonance not lost far under F1. With none, the first was likely F1 and F2 of a back vowel
+    // merged into one (o, u), and F2 is put a back vowel's distance above F1.
+    const second = first
+      ? peaks.find(peak => peak.hz > first.hz + 150 && peak.hz <= F2_HIGHEST_HZ && peak.db >= first.db - F2_LOST_DB)
+      : undefined
     f1 = first?.hz ?? null
     f2 = second?.hz ?? null
 
     const hiss = sigmoid((hissDb - HISS_DB) / 2)
     const hum = sigmoid((HUM_MID_DB - midDb) / 1) * sigmoid((HUM_HIGH_DB - highDb) / 1.5) * (f1 === null || f1 < 450 ? 1 : 0)
     const voiced = (1 - hiss) * (1 - hum)
-    const front = f2 === null ? 0 : sigmoid((f2 - FRONT_F2_HZ) / 80)
-    const wideOpen = f1 !== null && f2 !== null ? sigmoid((Math.sqrt(f1 * f2) - OPEN_MEAN_HZ) / 15) : 0.5
     frameScores.narrow = hiss
     frameScores.closed = (1 - hiss) * hum
-    frameScores.wide = voiced * front
-    frameScores.open = voiced * (1 - front) * wideOpen
-    frameScores.round = voiced * (1 - front) * (1 - wideOpen)
     if (f1 !== null) {
-      spreadOpenness = lerp(CLOSE_SPREAD, 1, ramp(f1, SPREAD_F1_HZ))
-      roundOpenness = lerp(CLOSE_ROUND, 1, ramp(f1, ROUND_F1_HZ))
+      const vowel = readVowel(f1, second?.hz ?? f1 * MERGED_F2_RATIO, speaker)
+      const ranked = (['open', 'wide', 'round'] as const).toSorted((a, b) => vowel.shapes[b] - vowel.shapes[a])
+      const best = ranked[0]!
+      const sure = ramp(vowel.shapes[best] - vowel.shapes[ranked[1]!], SURE)
+      frameScores[best] += voiced * sure
+      frameScores.open += voiced * (1 - sure)
+      opennessOf.wide = vowel.openness.wide
+      opennessOf.round = vowel.openness.round
+      opennessOf.open = best === 'open' ? 1 : lerp(0.6, 1, ramp(vowel.f1, OPEN_F1_HZ))
+      // The speaker is learned only from resonances both found.
+      const learn = second ? voiced * ramp(level, LEARN_LEVEL) : 0
+      if (second && learn > 0) speaker = hearSpeaker(speaker, f1, second.hz, dt * learn)
+    }
+    else {
+      frameScores.open += voiced
     }
   }
 
@@ -212,27 +254,26 @@ export function analyzeVoiceFrame(
   let viseme = before.viseme
   let held = before.held + dt
   let openness = before.openness
-  if (open && size > 0) {
+  if (open) {
     let switched = false
     if (viseme === 'rest') {
       // A voice starting: take the shape heard now, at once, free to change at once while its onset settles.
       Object.assign(scores, frameScores)
       viseme = strongest(frameScores)
-      openness = viseme === 'wide' ? spreadOpenness : viseme === 'round' ? roundOpenness : 1
+      openness = opennessOf[viseme]
       held = hold
     }
     else {
       const follow = 1 - Math.exp(-dt / SCORE_SECONDS)
       for (const shape of SHAPES) scores[shape] += (frameScores[shape] - scores[shape]) * follow
       const best = strongest(scores)
-      if (best !== viseme && held >= hold
-        && scores[best] > scores[viseme as VoiceShape] + SWITCH_MARGIN) {
+      if (best !== viseme && held >= hold && scores[best] > scores[viseme as VoiceShape] + SWITCH_MARGIN) {
         viseme = best
         switched = true
       }
     }
     // The openness of the shape shown: taken at once on a change of shape, followed smoothly within one.
-    const wanted = viseme === 'wide' ? spreadOpenness : viseme === 'round' ? roundOpenness : 1
+    const wanted = opennessOf[viseme as VoiceShape]
     if (switched) {
       held = 0
       openness = wanted
@@ -253,10 +294,10 @@ export function analyzeVoiceFrame(
     viseme = 'rest'
   }
 
-  const state: VoiceState = { open, peak, scores, viseme, held, amount, openness }
+  const state: VoiceState = { open, peak, scores, viseme, held, amount, openness, speaker }
   const articulation: SpeechArticulation = viseme === 'rest'
     ? { energy: level, viseme: 'rest', amount: 0 }
-    : { energy: level, viseme, amount, ...(viseme === 'wide' || viseme === 'round' ? { openness: round3(openness) } : {}) }
+    : { energy: level, viseme, amount, ...(viseme === 'narrow' || viseme === 'closed' ? {} : { openness: round3(openness) }) }
   return { articulation, state, features: { rms, level, f1, f2, scores: frameScores } }
 }
 

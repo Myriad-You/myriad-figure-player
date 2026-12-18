@@ -55,7 +55,7 @@ export function articulationDriverPatch(articulation: SpeechArticulation): Voice
   const vowel = articulation.openness
   const opening = vowel !== undefined && Number.isFinite(vowel) ? Math.max(0, Math.min(1.2, vowel)) : 1
   return {
-    jaw: (VISEME_JAW[viseme] ?? VISEME_JAW.open) * amount * opening,
+    jaw: (Object.hasOwn(VISEME_JAW, viseme) ? VISEME_JAW[viseme] : VISEME_JAW.open) * amount * opening,
     mouthWide: viseme === 'wide' ? amount : 0,
     mouthRound: viseme === 'round' ? amount : 0,
     mouthNarrow: viseme === 'narrow' ? amount : 0,

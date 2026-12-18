@@ -3,14 +3,20 @@
 
 /** About how much of the newest audio a frame's spectrum looks at: long enough to resolve F1, short enough to follow it. */
 const WINDOW_SECONDS = 0.05
+/** Under this much audio a spectrum cannot tell one vowel's first resonance from another's. */
+const MIN_SECONDS = 0.016
 const MIN_SIZE = 64
 const MAX_SIZE = 4096
 
-/** The transform size used for `available` samples at `sampleRate`: the largest power of two in both bounds. */
+/**
+ * The transform size used for `available` samples at `sampleRate`: the largest power of two in both bounds, or 0
+ * when that is under ~16 ms of audio.
+ */
 export function spectrumSize(available: number, sampleRate: number): number {
   const wanted = Math.min(available, sampleRate * WINDOW_SECONDS, MAX_SIZE)
   if (!(wanted >= MIN_SIZE)) return 0
-  return 2 ** Math.floor(Math.log2(wanted))
+  const size = 2 ** Math.floor(Math.log2(wanted))
+  return size >= sampleRate * MIN_SECONDS ? size : 0
 }
 
 /**
@@ -46,19 +52,6 @@ export function bandPower(power: Float64Array, binHz: number, lowHz: number, hig
   let sum = 0
   for (let bin = first; bin < last; bin += 1) sum += power[bin]!
   return sum
-}
-
-/** Power-weighted mean frequency over [lowHz, highHz), or `lowHz` when there is no power there. */
-export function bandCentroid(power: Float64Array, binHz: number, lowHz: number, highHz: number): number {
-  const first = Math.max(0, Math.ceil(lowHz / binHz))
-  const last = Math.min(power.length, Math.ceil(highHz / binHz))
-  let sum = 0
-  let weighted = 0
-  for (let bin = first; bin < last; bin += 1) {
-    sum += power[bin]!
-    weighted += power[bin]! * bin * binHz
-  }
-  return sum > 0 ? weighted / sum : lowHz
 }
 
 export interface EnvelopePeak {
