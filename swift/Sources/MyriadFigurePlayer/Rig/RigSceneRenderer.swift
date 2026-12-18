@@ -320,7 +320,8 @@ import Metal
             // Her surface has nothing of what has a picture of its own, which her light atlas lacks; a cloth marks her
             // stencil there all the same.
             // (Whether there is a picture is asked once, out of the `||` and `&&` below: Swift 6.3 optimising takes a
-            // texture caught in their autoclosures for one sent off this actor, and refuses it.)
+            // texture caught in their autoclosures for one sent off this actor, SendingRisksDataRace. 6.4 does not; once
+            // CI's runner has it, this may go back.)
             let pictured = picture != nil
             if onSurface, !maskPass, !(cloth?.marking ?? false), glint != nil || pictured || frame.mouthTexture?.layerID == g.id || (s.renderKind != .iris && cutTextures[g.id] != nil) { return }
             var v: [Float] = [m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,Float(canvas.width),Float(canvas.height),rows,0,Float(frame.bodyPivot.x),Float(frame.bodyPivot.y),Float(frame.bodyRoll),Float(frame.bodyBendHeight)]
