@@ -51,6 +51,12 @@ export interface HairChain {
   readonly offsetX: Float32Array
   readonly offsetY: Float32Array
   settled: boolean
+  /**
+   * Steps left that hang the lock still the way it hangs now, from where they find its root: a lock made for a
+   * package taken in place of another starts as it would hang there, not as drawn, and its root found on the first
+   * step, on bones not yet posed, is not taken for a swing.
+   */
+  hanging: number
 }
 
 const MAX_STEP_SECONDS = 1 / 240
@@ -80,6 +86,7 @@ export function createHairChain(
     offsetX: new Float32Array(count + 1),
     offsetY: new Float32Array(count + 1),
     settled: false,
+    hanging: 0,
   }
   return chain
 }
@@ -112,6 +119,21 @@ export function stepHairChain(
 ): void {
   if (!Number.isFinite(rootX) || !Number.isFinite(rootY)) return
   const total = chain.linkLength * chain.links
+  const hang = tuning.hang ?? 0
+  const restX = hang ? chain.restX * Math.cos(hang) - chain.restY * Math.sin(hang) : chain.restX
+  const restY = hang ? chain.restX * Math.sin(hang) + chain.restY * Math.cos(hang) : chain.restY
+  if (chain.hanging > 0) {
+    chain.hanging -= 1
+    for (let index = 0; index <= chain.links; index++) {
+      chain.x[index] = rootX + restX * chain.linkLength * index
+      chain.y[index] = rootY + restY * chain.linkLength * index
+      chain.vx[index] = 0
+      chain.vy[index] = 0
+    }
+    chain.settled = true
+    writeHairChainOffsets(chain)
+    return
+  }
   if (!chain.settled || Math.hypot(rootX - chain.x[0], rootY - chain.y[0]) > total * TELEPORT_SHARE) {
     resetHairChain(chain, rootX, rootY)
     return
@@ -121,9 +143,6 @@ export function stepHairChain(
   const steps = Math.max(1, Math.ceil(bounded / MAX_STEP_SECONDS))
   const h = bounded / steps
   const { x, y, vx, vy, links, linkLength } = chain
-  const hang = tuning.hang ?? 0
-  const restX = hang ? chain.restX * Math.cos(hang) - chain.restY * Math.sin(hang) : chain.restX
-  const restY = hang ? chain.restX * Math.sin(hang) + chain.restY * Math.cos(hang) : chain.restY
   const limit = tuning.limit ?? Math.PI
   const startX = x[0]
   const startY = y[0]
@@ -192,16 +211,21 @@ export function stepHairChain(
       parentY = (nextY - y[index - 1]) / linkLength
     }
   }
+  if (!writeHairChainOffsets(chain)) resetHairChain(chain, rootX, rootY)
+}
+
+/** Writes each particle's offset from the lock as drawn, carried rigidly (its hang shows); false if one is not finite. */
+function writeHairChainOffsets(chain: HairChain): boolean {
+  const { x, y, links, linkLength } = chain
   let finite = true
   for (let index = 0; index <= links; index++) {
-    // Offsets are from the lock as drawn, carried rigidly: its hang shows.
     const offsetX = x[index] - (x[0] + chain.restX * linkLength * index)
     const offsetY = y[index] - (y[0] + chain.restY * linkLength * index)
     if (!Number.isFinite(offsetX) || !Number.isFinite(offsetY)) finite = false
     chain.offsetX[index] = offsetX
     chain.offsetY[index] = offsetY
   }
-  if (!finite) resetHairChain(chain, rootX, rootY)
+  return finite
 }
 
 /** The lock's offset from its rigidly carried rest, at `along` (0 root … 1 tip). */

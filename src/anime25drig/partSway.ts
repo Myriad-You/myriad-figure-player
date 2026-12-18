@@ -100,6 +100,8 @@ export class PartSways {
   /** x, y of each part's lag, by its index in the profile (zero for parts that do not sway). */
   readonly lags: Float32Array
   private readonly springs: (SwaySpring | null)[]
+  /** Steps left that settle each spring where the bones are: a package just taken has them posed only after its first. */
+  private settling = 0
 
   constructor(profile: Anime25DPartProfile | undefined) {
     const parts = profile?.parts ?? []
@@ -113,12 +115,24 @@ export class PartSways {
   }
 
   /**
+   * Made for a package taken in place of another, her lean held: each part hangs where her bones hold it, not where
+   * the first step finds them, not yet posed.
+   */
+  takeUnposed(): void {
+    this.settling = 2
+  }
+
+  /**
    * Steps each spring towards where the bones carry its anchor now, and then `lean`, a figure's lean toward
    * the viewer or away (figurePitch), which moves a point the bones have carried, drawn at (`restX`, `restY`).
    */
   step(dt: number, pose: Readonly<FigurePose>, dynamic: boolean, lean?: ((point: { x: number; y: number }, restX: number, restY: number) => void) | null): void {
+    const settling = this.settling > 0
+    if (settling) this.settling -= 1
     this.springs.forEach((spring, index) => {
       if (!spring) return
+      // (Settled on bones not yet posed, it is settled again on them posed.)
+      if (settling) spring.settled = false
       const bone: Readonly<BoneTransform> = pose[spring.bone]
       let tx = bone.a * spring.anchorX + bone.c * spring.anchorY + bone.tx
       let ty = bone.b * spring.anchorX + bone.d * spring.anchorY + bone.ty

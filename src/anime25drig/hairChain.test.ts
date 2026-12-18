@@ -116,3 +116,29 @@ test('a lock flung hard swings no further than its limit, and without one it fli
   assert.ok(swingOf() > 1.2, 'unlimited, the lock flies out past 70°')
   assert.ok(swingOf(0.5) <= 0.5 + 1e-9, `limited: ${swingOf(0.5)}`)
 })
+
+test('a lock made to hang still hangs the way it hangs now from where its first steps find its root, and is not swung by the jump', () => {
+  const hung = { ...tuning, hang: 0.3 }
+  const settled = createHairChain(10, 20, 10, 320, 5)
+  for (let i = 0; i < 600; i++) stepHairChain(settled, 40, 50, hung, 0, 1 / 60)
+  const chain = createHairChain(10, 20, 10, 320, 5)
+  chain.hanging = 2
+  // Its first step finds the root where bones not yet posed have it; its second, where they put it.
+  stepHairChain(chain, 10, 20, hung, 0, 1 / 60)
+  stepHairChain(chain, 40, 50, hung, 0, 1 / 60)
+  assert.equal(chain.hanging, 0)
+  for (let i = 0; i < 60; i++) {
+    stepHairChain(chain, 40, 50, hung, 0, 1 / 60)
+    for (let index = 0; index <= 5; index++) {
+      assert.ok(Math.abs(chain.x[index] - settled.x[index]) < 1e-6, `x${index} ${chain.x[index]} ${settled.x[index]}`)
+      assert.ok(Math.abs(chain.y[index] - settled.y[index]) < 1e-6)
+      assert.ok(Math.abs(chain.offsetX[index] - settled.offsetX[index]) < 1e-5)
+    }
+  }
+  // Left to itself, a new lock hangs as drawn and swings toward that.
+  const drawn = createHairChain(10, 20, 10, 320, 5)
+  stepHairChain(drawn, 10, 20, hung, 0, 1 / 60)
+  stepHairChain(drawn, 40, 50, hung, 0, 1 / 60)
+  stepHairChain(drawn, 40, 50, hung, 0, 1 / 60)
+  assert.ok(Math.abs(drawn.x[5] - settled.x[5]) > 20)
+})

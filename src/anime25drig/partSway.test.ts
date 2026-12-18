@@ -84,3 +84,24 @@ test('a figure\'s lean throws what hangs free as a sway does: its anchor is carr
   for (let i = 0; i < 600; i++) sways.step(1 / 60, pose, true, carry)
   assert.ok(Math.abs(sways.lags[1]) < 0.5, `it settles: ${sways.lags[1]}`)
 })
+
+test('made for a package taken in place of another, a region hangs where the posed bones hold it, not trailing their first pose', () => {
+  const sways = new PartSways(profile)
+  sways.takeUnposed()
+  const pose = createFigurePose()
+  // Its first step finds the bones not yet posed; its second, where the lean puts them.
+  sways.step(1 / 60, pose, true)
+  pose.chest.tx = 30
+  sways.step(1 / 60, pose, true)
+  for (let i = 0; i < 10; i++) {
+    sways.step(1 / 60, pose, true)
+    assert.equal(sways.lags[0], 0)
+  }
+  // Left to itself, it trails the bones from their first pose.
+  const own = new PartSways(profile)
+  pose.chest.tx = 0
+  own.step(1 / 60, pose, true)
+  pose.chest.tx = 30
+  own.step(1 / 60, pose, true)
+  assert.ok(own.lags[0] < -5, `${own.lags[0]}`)
+})
