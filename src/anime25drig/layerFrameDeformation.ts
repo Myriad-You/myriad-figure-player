@@ -216,7 +216,8 @@ export function deformLayerVertices(
       x = deformationPoint.x
       y = deformationPoint.y
     }
-    if (isHead && headJellyElement && headStretch !== 0) {
+    // (A layer the shader carries whole gives with the head in its layer transform, every frame, as its middle does.)
+    if (isHead && !layer.shaderGlobalTransform && headJellyElement && headStretch !== 0) {
       const shift = jellyDisplacement(rest[index], rest[index + 1], headJellyElement, headStretch, 0, context.jellyShift)
       x += shift.x
       y += shift.y

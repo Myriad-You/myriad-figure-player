@@ -7,6 +7,7 @@ import {
   ANIME25D_DEFORMATION_MOUTH,
   ANIME25D_DEFORMATION_STICKER_FACE,
   ANIME25D_DEFORMATION_TIME,
+  ANIME25D_DEFORMATION_TURN,
   captureAnime25DDeformationChanges,
   createAnime25DDeformationChangeState,
   createAnime25DLayerDeformationPlan,
@@ -21,7 +22,8 @@ const ALL =
   ANIME25D_DEFORMATION_MOUTH |
   ANIME25D_DEFORMATION_JAW |
   ANIME25D_DEFORMATION_STICKER_FACE |
-  ANIME25D_DEFORMATION_TIME
+  ANIME25D_DEFORMATION_TIME |
+  ANIME25D_DEFORMATION_TURN
 
 const MORPH = {
   centerX: 10,
@@ -87,6 +89,28 @@ test('change capture reports only geometry inputs that actually moved', () => {
   )
 })
 
+test('a head turned or nodded is a change, of its turn alone', () => {
+  const state = createAnime25DDeformationChangeState()
+  const capture = (headTurn: { amount: number, nodAmount: number } | null) =>
+    captureAnime25DDeformationChanges(state, IDENTITY_DRIVER, MORPH, 0, 0, null, undefined, headTurn)
+  assert.equal(capture(null), ALL)
+  assert.equal(capture({ amount: 0, nodAmount: 0 }), ANIME25D_DEFORMATION_TIME, 'no turn is as none')
+  assert.equal(capture({ amount: 0.4, nodAmount: 0 }), ANIME25D_DEFORMATION_TURN | ANIME25D_DEFORMATION_TIME)
+  assert.equal(capture({ amount: 0.4, nodAmount: 0 }), ANIME25D_DEFORMATION_TIME)
+  assert.equal(capture({ amount: 0.4, nodAmount: -0.2 }), ANIME25D_DEFORMATION_TURN | ANIME25D_DEFORMATION_TIME)
+  assert.equal(capture(null), ANIME25D_DEFORMATION_TURN | ANIME25D_DEFORMATION_TIME)
+})
+
+test('all a drawn eye takes hers by moves her eyes', () => {
+  // eyeTakeover: a maniac face lets the silly eyes take hers only so far.
+  for (const key of ['eyeDizzy', 'eyeCry', 'eyeSqueeze', 'silly', 'maniac'] as const) {
+    const state = createAnime25DDeformationChangeState()
+    captureAnime25DDeformationChanges(state, { ...IDENTITY_DRIVER, silly: 0.6 }, MORPH, 0, 0, null)
+    const changes = captureAnime25DDeformationChanges(state, { ...IDENTITY_DRIVER, silly: 0.6, [key]: 0.8 }, MORPH, 0, 0, null)
+    assert.ok(changes & ANIME25D_DEFORMATION_EYE, key)
+  }
+})
+
 test('dependency plans classify static, eye, mouth, and timed geometry', () => {
   const base = {
     baseRole: 'decoration',
@@ -104,6 +128,15 @@ test('dependency plans classify static, eye, mouth, and timed geometry', () => {
       eyeFeatureKind: 'eye-open-iris',
     }),
     ANIME25D_DEFORMATION_EYE,
+  )
+  assert.equal(
+    resolveAnime25DDeformationDependencies({
+      ...base,
+      eyeFeatureKind: 'eye-open-iris',
+      keyedGaze: true,
+    }),
+    ANIME25D_DEFORMATION_EYE | ANIME25D_DEFORMATION_TURN,
+    'a keyed iris looks within its turned white',
   )
   assert.equal(
     resolveAnime25DDeformationDependencies({

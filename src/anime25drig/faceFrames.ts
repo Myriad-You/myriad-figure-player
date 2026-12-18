@@ -44,6 +44,8 @@ export interface FaceFrameInput {
   jawOpen: number
   stickerFaceMotion: Readonly<Anime25DStickerFaceMotion> | null
   stickerMouthShare: number
+  /** The head's turn this frame (secondaryDeformationFrame.headTurn), once worked out. */
+  headTurn: Readonly<{ amount: number, nodAmount: number }> | null
 }
 
 /**
@@ -188,6 +190,7 @@ export class Anime25DFaceFrames {
       jawOpen,
       input.stickerFaceMotion,
       this.irisRebound,
+      input.headTurn,
     )
     const overHair = this.browOverHairShown(browOverHair(e), t)
     for (const layer of layers) {

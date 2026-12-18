@@ -262,6 +262,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
       shaderGlobalTransform: deformationPolicy.shaderGlobalTransform,
       localDynamic: deformationPolicy.localDynamic,
       eyeFeatureKind: eyeFeatureInput?.kind ?? null,
+      keyedGaze: Boolean(eyeFeatureInput?.keyedGaze),
       expressionDeformationKind,
       mouthDeformationKind: mouthDeformation,
     }),
