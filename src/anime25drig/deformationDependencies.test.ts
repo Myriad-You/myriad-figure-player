@@ -101,6 +101,16 @@ test('a head turned or nodded is a change, of its turn alone', () => {
   assert.equal(capture(null), ANIME25D_DEFORMATION_TURN | ANIME25D_DEFORMATION_TIME)
 })
 
+test('all a drawn eye takes hers by moves her eyes', () => {
+  // eyeTakeover: a maniac face lets the silly eyes take hers only so far.
+  for (const key of ['eyeDizzy', 'eyeCry', 'eyeSqueeze', 'silly', 'maniac'] as const) {
+    const state = createAnime25DDeformationChangeState()
+    captureAnime25DDeformationChanges(state, { ...IDENTITY_DRIVER, silly: 0.6 }, MORPH, 0, 0, null)
+    const changes = captureAnime25DDeformationChanges(state, { ...IDENTITY_DRIVER, silly: 0.6, [key]: 0.8 }, MORPH, 0, 0, null)
+    assert.ok(changes & ANIME25D_DEFORMATION_EYE, key)
+  }
+})
+
 test('dependency plans classify static, eye, mouth, and timed geometry', () => {
   const base = {
     baseRole: 'decoration',

@@ -43,6 +43,7 @@ const EYE_DRIVER_KEYS = [
   'eyeDizzy',
   'eyeSqueeze',
   'silly',
+  'maniac',
 ] as const satisfies readonly (keyof Anime25DDriver)[]
 
 const MOUTH_DRIVER_KEYS = [
