@@ -190,9 +190,9 @@ requestAnimationFrame(function frame(now) {
   - 不传 `context` 时自建一个 `AudioContext`，并在 `dispose()` 时关掉（接过媒体元素的除外）。浏览器的自动播放策略会让不在用户手势里建的上下文处于暂停：这时 `read()` 每隔约半秒重试一次 `resume()`，媒体元素开始播放（`play` 事件）时也会立刻重试；仍然暂停时元素不出声、`read()` 给闭嘴。最稳妥的是在点击等手势里调一次 `mouth.resume()`（`dispose()` 之后再调什么也不做，直接成功）。传入的 `context` 归宿主管，这里不会替宿主恢复。
 - **选项**：`gate`（静音门限，RMS，默认 0.004 约 −48 dBFS；环境吵的麦克风要调高。长时间静音后自动增益的峰值会降到下限 0.01，这时比门限略高一点的房间噪声也会让嘴张开一半左右，所以门限最好设在实际底噪 RMS 的 1.5–2 倍以上，或者改用固定 `gain`）、`gain`（默认 `'auto'`；给数字则 `energy = min(1, rms × gain)`，2.4 即站点按音量算的那一档）、`holdSeconds`（默认 0.065）、`attackSeconds` / `releaseSeconds`（张、合的时间常数，默认 0.02 / 0.05）。
 - **不用 Web Audio**：
-  - 底下是纯函数 `analyzeVoiceFrame({ samples, sampleRate, seconds }, state, options)`：一帧 PCM 进，`SpeechArticulation` 和留给下一帧的状态出，可以在 Worker、Node 或别的音频来源上用，再用 `articulationDriverPatch` 换成参数。只用这一部分时不需要 DOM 的类型库（`lib` 里没有 `dom` 也能编译；那时 `createVoiceMouth` 的音源和上下文类型是 `never`）。
+  - 底下是纯函数 `analyzeVoiceFrame({ samples, sampleRate, seconds }, state, options)`：一帧 PCM 进，`SpeechArticulation` 和留给下一帧的状态出，可以在 Worker、Node 或别的音频来源上用，再用 `articulationDriverPatch` 换成参数。只用这一部分时不需要 DOM 的类型库（从 npm 安装时，`lib` 里没有 `dom` 也能编译；那时 `createVoiceMouth` 的音源和上下文类型是 `never`）。
   - `samples` 要是滚动窗口，每帧含最近 32–50 ms 的音频（不到约 16 ms 时只读音量、当普通张嘴）。帧与帧重叠时（比如每个动画帧读一次分析器）一定要传 `seconds`（距上一帧的秒数），不传就按帧长算，各个时间常数会快好几倍。
-  - 状态是普通数据，丢掉就从静音重新开始，说话人的分布也一起忘掉；只想忘掉说话人时用 `forgetSpeaker(state)`。交回的状态有坏值（`NaN`、`Infinity`、超出范围、缺项）时，坏的部分按初始值重来，说话人分布只要坏一项就整份重来（早先版本交回的、还没有试用分布那几项的状态照常沿用）；超过 ±1 的采样按 ±1 截断。
+  - 状态是普通数据，丢掉就从静音重新开始，说话人的分布也一起忘掉；只想忘掉说话人时用 `forgetSpeaker(state)`。交回的状态有坏值（`NaN`、`Infinity`、超出范围、缺项）时，坏的部分按初始值重来，说话人分布只要坏一项就整份重来；超过 ±1 的采样按 ±1 截断。
 - **局限**：
   - 阈值是用合成的元音、鼻音、噪声，加上一批系统合成语音念的日语、中文长元音定的，还没有用真人录音验证。它判断的是嘴大致的形状，不是音素；夹着辅音的单词（比如英语）口型准确率明显更低。
   - 说话人适应起作用之前（开头约一秒、换人后的头一两秒），共振峰特别高或特别低的嗓音可能整体偏向一边。

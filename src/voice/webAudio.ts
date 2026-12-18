@@ -34,7 +34,8 @@ export interface VoiceMouthOptions extends VoiceAnalysisOptions {
    * Whether the source is also played out through the context's destination. Default true for an HTMLMediaElement
    * (once a context takes an element's sound, the element itself goes silent, so it is routed back out to be
    * heard), false for a MediaStream (a microphone played back would echo) and for an AudioNode (the host has routed
-   * it already).
+   * it already). A media element an earlier mouth played out stays played out: given false then, createVoiceMouth
+   * throws; leave `monitor` out instead.
    */
   monitor?: boolean
 }
@@ -86,9 +87,10 @@ const RESUME_RETRY_MS = 500
  *
  * An HTMLMediaElement is heard through the context from then on: its sound is routed back out to the destination
  * unless `monitor` is false (then it plays silent), and stays so after dispose(), because a browser does not hand an
- * element's sound back; a later mouth on an element played out so throws if given `monitor: false`. A cross-origin element without CORS (`crossOrigin` and the server's headers) reads as
- * silence. A MediaStream is not played out unless `monitor` is true, and its tracks are left running on dispose():
- * they are the host's to stop. An AudioNode must belong to a live AudioContext.
+ * element's sound back; a later mouth on an element played out so throws if given `monitor: false`. A cross-origin
+ * element without CORS (`crossOrigin` and the server's headers) reads as silence. A MediaStream is not played out
+ * unless `monitor` is true, and its tracks are left running on dispose(): they are the host's to stop. An AudioNode
+ * must belong to a live AudioContext.
  */
 export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions = {}): VoiceMouth {
   const node = isAudioNode(source) ? source : null
@@ -103,7 +105,7 @@ export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions
   // An element once played out cannot be made silent again without cutting it off for whoever else listens; asked
   // for, it is refused rather than quietly left audible.
   if (route?.monitored && options.monitor === false)
-    throw new Error('createVoiceMouth: this media element is already played out by an earlier mouth (monitor was not false then), and stays so; monitor: false cannot apply to it now.')
+    throw new Error('createVoiceMouth: this media element is already played out by an earlier mouth (monitor was not false then), and stays so; monitor: false cannot apply to it now: leave monitor out.')
   const owned = !node && !options.context && !route
   const context: AudioContext = (node?.context as AudioContext | undefined) ?? options.context ?? route?.context ?? new AudioContext()
   const resumable = owned || route?.made === true
