@@ -136,6 +136,14 @@ function collar(p: Json): void {
   numbered(p)
 }
 
+/** Two parts of her body of no role the player knows, carried whole: a pin over her neck above its foot, a sash below it. */
+function wholeOnBody(p: Json): void {
+  const part = (name: string, [x, y, w, h]: number[]) => ({ ...at(p, 'neckwear'), name, role: 'skin', mount: undefined, x, y, w, h, depth: 1 })
+  p.layers.splice(p.layers.indexOf(at(p, 'topwear')) + 1, 0, part('skin:sash', [84, 300, 132, 44]))
+  p.layers.splice(p.layers.indexOf(at(p, 'neck')) + 1, 0, part('skin:collar-pin', [128, 226, 44, 26]))
+  numbered(p)
+}
+
 export const VARIANTS: Record<string, (p: Json) => void> = {
   'as-dressed': () => {},
   'bust': bust,
@@ -242,6 +250,24 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
   'names-twice': (p) => { at(p, 'legwear-R').name = 'legwear-L'; at(p, 'handwear-R').name = 'handwear-L' },
   'off-the-canvas': (p) => { at(p, 'handwear-L').x = -60; at(p, 'back-hair').y = -40 },
   'between-pixels': p => p.layers.forEach((layer: Json) => Object.assign(layer, { x: layer.x + 0.37, y: layer.y + 0.61, w: layer.w * 1.013, h: layer.h * 0.987 })),
+  // Carried whole on her body: a part of no role the player knows, one above her neck's foot (all of the head's roll
+  // there) and one below it (a share of it), and what is held on such a layer alone (a charm on a sash, glasses on a
+  // face with no shell).
+  'whole-up-high': p => wholeOnBody(p),
+  'whole-up-high-bust': (p) => { wholeOnBody(p); bust(p) },
+  'held-on-whole': (p) => {
+    wholeOnBody(p)
+    const charm = { ...at(p, 'neckwear'), name: 'charm-on-sash', mount: 'skin:sash', x: 132, y: 318, w: 18, h: 18 }
+    p.layers.splice(p.layers.indexOf(at(p, 'neckwear')) + 1, 0, charm)
+    numbered(p)
+  },
+  'held-on-whole-bust': (p) => { VARIANTS['held-on-whole']!(p); bust(p) },
+  'shell-off-glasses': (p) => {
+    p.shellProfile.enabled = false
+    const glasses = { ...at(p, 'headwear'), name: 'eyewear', role: 'eyewear', x: 92, y: 116, w: 116, h: 48, depth: 1.16 }
+    p.layers.splice(p.layers.indexOf(at(p, 'headwear')), 0, glasses)
+    numbered(p)
+  },
   'mounts': (p) => { at(p, 'headwear-bow').mount = 'back-hair'; at(p, 'neckwear').mount = 'face'; at(p, 'earwear-L').mount = 'nosuch'; at(p, 'nose').mount = 'torso' },
   // Version 9 and its pieces.
   'pieces': (p) => {
