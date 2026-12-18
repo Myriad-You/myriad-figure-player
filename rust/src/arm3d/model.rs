@@ -78,10 +78,7 @@ impl ArmModel {
 
 /// Fingers by their numbers, each a whole number however it is written (`isAnime25DPlayback`).
 fn fingers<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<usize>, D::Error> {
-    Vec::<f64>::deserialize(d)?
-        .into_iter()
-        .map(|v| (v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= u32::MAX as f64).then_some(v as usize).ok_or_else(|| serde::de::Error::custom("no finger")))
-        .collect()
+    Vec::<f64>::deserialize(d)?.into_iter().map(|v| crate::package::whole(v).map(|v| v as usize).ok_or_else(|| serde::de::Error::custom("no finger"))).collect()
 }
 
 /// The joints at one end of the arm's way, on her canvas (`{ s, e, w }`).

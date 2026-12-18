@@ -767,7 +767,7 @@ fn a_package_is_taken_or_refused_as_every_reader_of_the_format_does() {
 
 #[test]
 fn a_package_is_taken_or_refused_as_the_other_players_do() {
-    // src/fixtures/packageIntake.json: what only the players check, on the shared packages.
+    // src/fixtures/packageIntake.json: cases the shared copy does not hold yet, on its packages.
     let shared: serde_json::Value = serde_json::from_str(include_str!("../../contracts/figure_package_conformance.json")).unwrap();
     let cases: serde_json::Value = serde_json::from_str(include_str!("../../src/fixtures/packageIntake.json")).unwrap();
     assert!(cases["cases"].as_array().is_some_and(|cases| !cases.is_empty()));

@@ -1,5 +1,5 @@
 {
-  "about": "Accept and reject cases for the figure package that the players check and the server does not (isAnime25DPlayback, Playback::read, RigPlaybackDocument), read by all three players' tests. Each case takes one of the packages of contracts/figure_package_conformance.json (a copy of myriad-core's, which holds only what every validator checks, and is not changed here), sets each [JSON pointer, value] in `set` in order, removes each pointer in `remove`, and expects `valid`, as that file's cases do.",
+  "about": "Accept and reject cases for the figure package that contracts/figure_package_conformance.json does not hold yet, read by all three players' tests (isAnime25DPlayback, Playback::read, RigPlaybackDocument). That file is a byte copy of myriad-core's crates/conformance/v1/figure/package.json and is not changed here; the server's playback_is_valid checks these rules too, so they belong there and are kept here until they are added. Each case takes one of that file's packages, sets each [JSON pointer, value] in `set` in order, removes each pointer in `remove`, and expects `valid`, as its cases do. These: a canvas of no whole size, with her profiles on its edges as the package gives them in doubles, and just past them.",
   "cases": [
     {
       "name": "a canvas of no whole size",

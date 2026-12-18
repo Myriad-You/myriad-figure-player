@@ -232,8 +232,8 @@ test('agrees with every validator of the package on the shared cases', () => {
   agrees(vectors.packages, vectors.cases)
 })
 
-test('agrees with the other players on what only the players check', () => {
-  // The players' own cases, on the shared packages.
+test('agrees with the other players on the cases the shared copy does not hold yet', () => {
+  // src/fixtures/packageIntake.json, on the shared packages.
   const { packages } = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8')) as Vectors
   const { cases } = JSON.parse(readFileSync(new URL('../fixtures/packageIntake.json', import.meta.url), 'utf8')) as Vectors
   assert.ok(cases.length > 0)

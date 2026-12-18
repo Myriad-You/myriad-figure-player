@@ -82,7 +82,7 @@ import Testing
     try agrees(packages,cases)
 }
 
-/// src/fixtures/packageIntake.json: what only the players check, on the shared packages.
+/// src/fixtures/packageIntake.json: cases the shared copy does not hold yet, on its packages.
 @Test func aPackageIsTakenOrRefusedAsTheOtherPlayersDo() throws {
     let packages = try #require(try sharedPackageCases()["packages"] as? [String: Any])
     let intake = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repositoryRoot().appending(path: "src/fixtures/packageIntake.json"))) as? [String: Any])

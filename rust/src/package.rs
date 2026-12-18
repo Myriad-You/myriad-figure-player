@@ -910,7 +910,7 @@ fn whole_grid<'de, D: serde::Deserializer<'de>>(d: D) -> Result<usize, D::Error>
     whole(f64::deserialize(d)?).map(|v| v as usize).ok_or_else(|| serde::de::Error::custom("no grid"))
 }
 
-fn whole(v: f64) -> Option<u32> {
+pub(crate) fn whole(v: f64) -> Option<u32> {
     (v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= u32::MAX as f64).then_some(v as u32)
 }
 

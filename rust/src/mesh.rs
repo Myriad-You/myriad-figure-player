@@ -131,7 +131,8 @@ impl Mesh {
     }
 
     pub fn build(playback: &Playback) -> Result<Mesh, RigError> {
-        let scale = (playback.pixel_canvas.width as f64 / 768.0).max(0.6);
+        // Her canvas's width as the package gives it, in doubles, as `layerGrid.ts` reads it.
+        let scale = (playback.canvas_width() / 768.0).max(0.6);
         let face_width = playback.face_width();
         let eye_scale = (face_width / 333.0).max(0.25);
         let figure = playback.anchors.ground_y.is_some();
