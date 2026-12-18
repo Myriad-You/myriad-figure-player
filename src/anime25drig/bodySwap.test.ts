@@ -48,6 +48,8 @@ function bust(size: number, { chest = true, sleeves = true, standing = false } =
       arm: { pivotX: x * size, pivotY: 300 * size, reach: 250 * size, length: 250 * size, scale: 1, cutY: null, drape: false },
       armMesh: { jointVertex: 0, weights: [0] },
       handwearSide: side,
+      // On a standing figure, carried by her chest as she leans.
+      figureSkin: { kind: 'chest' },
     },
   }) as unknown as Anime25DGpuLayer
   return { playback, layers: sleeves ? [sleeve('L', 580), sleeve('R', 420)] : [] }
@@ -59,7 +61,7 @@ type Pose = Partial<typeof IDENTITY_DRIVER>
 function play(outfits: [number, Outfit][], pose: (frame: number) => Pose, frames: number) {
   const current = { ...IDENTITY_DRIVER, breathing: false, torsoBreath: false, hairWind: false, idleSway: false, talking: false, singing: false }
   const body = new Anime25DBodyFrames(current, { viewWidth: 1000, viewHeight: 1000 } as Anime25DRenderFrame, DRIVING)
-  const own = body as unknown as { chest: { offsetX: number, offsetY: number }, shoulders: Record<'L' | 'R', { y: number }>, bodyLiftResponse: { value: number }, bodyPitchResponse: { value: number } }
+  const own = body as unknown as { chest: { offsetX: number, offsetY: number }, shoulders: Record<'L' | 'R', { y: number }>, bodyLiftResponse: { value: number }, bodyPitchResponse: { value: number }, jellyParts: Map<unknown, { volume: { stretch: number, sway: number } }> }
   let layers: Anime25DGpuLayer[] = []
   let size = 1
   const out = []
@@ -89,6 +91,8 @@ function play(outfits: [number, Outfit][], pose: (frame: number) => Pose, frames
       pitch: own.bodyPitchResponse.value,
       chin: body.headPointNow(outfits[0]![1].playback.anchors.face.cx, outfits[0]![1].playback.anchors.face.y1).y,
       shoulder: own.shoulders.L.y,
+      // How far her sleeves' cloth gives, the most of either's stretch and sway.
+      sleeve: Math.max(0, ...[...own.jellyParts.values()].flatMap(part => [Math.abs(part.volume.stretch), Math.abs(part.volume.sway)])),
     })
   }
   return out
@@ -162,18 +166,36 @@ test('held nodded and replaced by herself, her chin and shoulders do not move', 
   }
 })
 
-test('leant and replaced by one that stands, its hips tilting only as the first step ends, her head is not flung', () => {
+test('leant and replaced by one that stands, its hips tilting only as the first step ends, her head and sleeves are not flung', () => {
   const standing = bust(1, { standing: true })
-  for (const first of [standing, bust(1), bust(0.4, { standing: true })]) {
+  // (One whose face has no height has no head's volume.)
+  const faceless = bust(1)
+  faceless.playback.anchors.face.y1 = faceless.playback.anchors.face.y0
+  for (const first of [standing, bust(1), bust(0.4, { standing: true }), faceless]) {
     for (const bodyLean of [0.12, 0.5, 1]) {
       const frames = play([[0, first], [240, standing]], () => ({ bodyLean }), 360)
       const chin = frames.slice(240).map(f => f.chin)
       assert.ok(spread(chin) < 1e-3, `her chin stays: ${spread(chin)}`)
-      // A bust's arms hang otherwise than a standing figure's: hers go there.
-      for (const key of first.playback.anchors.groundY === undefined ? ['head'] as const : ['head', 'armL', 'armR'] as const) {
+      // A bust's arms hang otherwise than a standing figure's: hers go there. (Her sleeves' cloth is made anew, at rest.)
+      // (A faceless one's head had nothing to go on from.)
+      const keys = first === faceless ? ['sleeve'] as const : first.playback.anchors.groundY === undefined ? ['head', 'sleeve'] as const : ['head', 'armL', 'armR', 'sleeve'] as const
+      for (const key of keys) {
         const off = Math.max(...frames.slice(240).map(f => Math.abs(f[key] - frames[239]![key])))
         assert.ok(off < 1e-4, `${key} ${off} at a lean of ${bodyLean}`)
       }
     }
   }
+})
+
+const swing = (frame: number) => ({ armY: Math.sin(frame / 9), armPos: 0.5 * Math.cos(frame / 7) })
+
+test('a bust\'s sleeves, made anew, sense her arms moving from the first step after a swap: her bones are posed already', () => {
+  const frames = play([[0, bust(1)], [240, bust(1)]], swing, 246)
+  // The first step finds where her shoulders are, the second how fast they go, the third how that changes.
+  assert.ok(frames[242]!.sleeve > 1e-4, `sleeve ${frames[242]!.sleeve}`)
+})
+
+test('a standing figure\'s sleeves, her package the first she has, sense her arms moving from her first step, as ever', () => {
+  const frames = play([[0, bust(1, { standing: true })]], swing, 6)
+  assert.ok(frames[2]!.sleeve > 1e-6, `sleeve ${frames[2]!.sleeve}`)
 })

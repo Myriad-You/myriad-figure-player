@@ -1,6 +1,8 @@
 import type { Anime25DPlaybackAnchors } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { bindFigureSkin, figureRest } from './figureSkeleton'
+import { resolveAnime25DLayerDeformationPolicy } from './layerDeformationPolicy'
 import { Anime25DStanding, applySkirtTrail, bindStanding, standingWeightShift } from './standing'
 
 const anchors = {
@@ -89,6 +91,25 @@ test('a part on a lower leg goes with that leg; hands and the skirt do not', () 
   assert.equal(buckle?.kind === 'leg' && buckle.side, 'L')
   assert.equal(bindStanding('handwear', { x: 200, y: 600, w: 60, h: 80, group: 'body' }, anchors), null)
   assert.equal(bindStanding('objects', { x: 200, y: 520, w: 60, h: 60, group: 'body' }, anchors), null)
+})
+
+test('a leg or a shoe of no side stands on the side it is drawn on, the one its bones carry it by', () => {
+  const rest = figureRest({ ...anchors, neckPivot: { x: 360, y: 300 }, neckBottom: 300 } as Anime25DPlaybackAnchors)!
+  for (const role of ['legwear', 'footwear']) {
+    for (const [x, side] of [[250, 'L'], [370, 'R'], [309, 'L'], [310, 'R']] as const) {
+      // (A middle on the hips' line is the right leg's, as the bones have it.)
+      const layer = { x, y: role === 'legwear' ? 500 : 1200, w: 100, h: role === 'legwear' ? 700 : 100, side: null, group: 'body' }
+      const leg = bindStanding(role, layer, anchors)
+      assert.equal(leg?.kind === 'leg' && leg.side, side, `${role} at ${x}`)
+      assert.deepEqual(bindFigureSkin(role, layer, rest), { kind: 'leg', side }, `${role} at ${x}`)
+      // ...and, standing, is not carried whole by the policy the layer is bound with (layerGpuAssembly asks it so): its
+      // points go with the leg, bending at the knee and turning as its column.
+      assert.equal(resolveAnime25DLayerDeformationPolicy({ baseRole: role, fade: null, hairPhysics: false, hasBangWeights: false, hasFrontHairParallax: false, hasCollarContact: false, standing: Boolean(leg) }).shaderGlobalTransform, false)
+    }
+  }
+  // A side given is kept, wherever it is drawn.
+  const given = bindStanding('legwear', { x: 370, y: 500, w: 100, h: 700, side: 'L', group: 'body' }, anchors)
+  assert.equal(given?.kind === 'leg' && given.side, 'L')
 })
 
 test('standing idle settles on one leg, holds, then moves to the other', () => {

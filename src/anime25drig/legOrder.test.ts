@@ -52,3 +52,15 @@ test('without two legs there is nothing to order', () => {
   assert.equal(LegOrder.of(stack.filter((l) => l.source.side !== 'R')), null)
   assert.equal(LegOrder.of([layer('face', 'face')]), null)
 })
+
+test('a leg or a shoe its package gives no side trades places as the leg it stands on', () => {
+  const standing = (side: 'L' | 'R') => ({ standing: { kind: 'leg', side } })
+  const sideless = stack.map(l => (l.source.role === 'legwear' || l.source.role === 'footwear'
+    ? { ...l, source: { ...l.source, side: null }, secondaryDeformation: standing(l.source.side!) }
+    : l))
+  const legs = LegOrder.of(sideless)!
+  legs.step(0.8, 0)
+  assert.deepEqual(names(legs.order(sideless)), ['back hair', 'legwear-R', 'footwear-R', 'legwear-L', 'lining', 'footwear-L', 'charm', 'skirt'])
+  // Stood on no leg (no standing figure's), it has no place to trade.
+  assert.equal(LegOrder.of(stack.map(l => ({ ...l, source: { ...l.source, side: null } }))), null)
+})

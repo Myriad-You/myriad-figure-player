@@ -118,6 +118,8 @@ export class Anime25DBodyFrames {
   /** The head is one soft volume: it squashes and stretches about the chin. */
   private readonly headJelly = new JellyVolume(HEAD_JELLY)
   private headJellyElement: JellyElement | null = null
+  /** A package's layers have been taken before: the next is taken in place of it, not first. */
+  private moved = false
   /** Each hanging sleeve wobbles in its own volume as well. */
   private jellyParts = new Map<Anime25DGpuLayer, JellyPart>()
   private readonly jellyAnchor = { x: 0, y: 0 }
@@ -203,6 +205,15 @@ export class Anime25DBodyFrames {
     const layers = binding.layers
     if (!layers) return
     this.headJelly.changeElement(this.headJellyElement?.length, layers.headJellyElement?.length)
+    // Each sleeve's volume is made anew, at rest. On a standing figure taken in place of another package, it does not
+    // start from where the first step finds its shoulder either: her bones are posed only as that step ends, her lean
+    // held (Anime25DStanding). A bust's are posed already, and her sleeves sense that step as ever. So do a standing
+    // figure's on her first package: her lean eases in from none (poseResponse), and the first step finds her all but
+    // unleant.
+    if (this.moved && this.standing) {
+      for (const part of layers.jellyParts.values()) part.volume.takeUnposed()
+    }
+    this.moved = true
     this.headTurn = layers.headTurn
     this.jellyParts = layers.jellyParts
     this.headJellyElement = layers.headJellyElement
