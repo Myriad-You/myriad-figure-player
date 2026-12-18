@@ -158,6 +158,7 @@ export class Anime25DStage<Measured = unknown> {
     jawOpen: 0,
     stickerFaceMotion: null,
     stickerMouthShare: 1,
+    headTurn: null,
   }
 
   constructor(
@@ -786,6 +787,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     faceInput.jawOpen = body.jawOpen()
     faceInput.stickerFaceMotion = this.driving.stickerFaceMotion
     faceInput.stickerMouthShare = this.driving.stickerMouthShare
+    faceInput.headTurn = body.secondaryDeformationFrame.headTurn ?? null
     const deformationChanges = this.face.prepare(faceInput, this.layers)
     this.armVariants.follow(this.current)
     this.armVariants.applyOpacity(this.time)

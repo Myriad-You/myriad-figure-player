@@ -608,7 +608,8 @@ export interface FigureFrame {
  * A layer's point at the end of its own deformation, carried on: a hem
  * trails the hips and cloth hanging free in it trails its bone, on their
  * own, then the bones carry the point, sideways and in depth. A layer the
- * shader carries whole rides its bones in its layer transform instead.
+ * shader carries whole rides its bones in its layer transform instead, as
+ * its middle does, and no part of it sways.
  */
 export function carryOnFigure(
   point: Point,
@@ -624,7 +625,7 @@ export function carryOnFigure(
   frame: Readonly<{ standing?: Readonly<Anime25DStandingFrame> | null; figure?: FigureFrame | null }>,
 ): void {
   if (binding.standing && frame.standing) applySkirtTrail(point, binding.standing, restX, restY, frame.standing)
-  if (binding.partSways && frame.figure?.sways) applyPartSways(point, restX, restY, binding.partSways, frame.figure.sways.lags)
+  if (binding.partSways && frame.figure?.sways && !binding.shaderGlobalTransform) applyPartSways(point, restX, restY, binding.partSways, frame.figure.sways.lags)
   if (frame.figure && binding.figureSkin && !binding.shaderGlobalTransform) {
     skinFigurePoint(point, restY, binding.figureSkin, frame.figure.rest, frame.figure.pose)
     // Then it leans toward the viewer or away with them.
