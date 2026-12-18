@@ -286,6 +286,10 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(try capture(nil) == turn | time)
     let iris = RigDeformationCache.Input(baseRole: "eye",fade: nil,shaderGlobalTransform: true,localDynamic: true,upstreamFeatureKind: .iris,expressionDeformationKind: nil,mouthDeformationKind: nil,keyedGaze: true)
     #expect(RigDeformationCache.dependencies(iris) == RigDeformationCache.eye | turn)
+    let unkeyed = RigDeformationCache.Input(baseRole: "eye",fade: nil,shaderGlobalTransform: true,localDynamic: true,upstreamFeatureKind: .iris,expressionDeformationKind: nil,mouthDeformationKind: nil,keyedGaze: false)
+    #expect(RigDeformationCache.dependencies(unkeyed) == RigDeformationCache.eye)
+    let notCarried = RigDeformationCache.Input(baseRole: "eye",fade: nil,shaderGlobalTransform: false,localDynamic: true,upstreamFeatureKind: .iris,expressionDeformationKind: nil,mouthDeformationKind: nil,keyedGaze: true)
+    #expect(RigDeformationCache.dependencies(notCarried) == 0, "worked out every frame")
 }
 
 /// deformationDependencies.test.ts: all a drawn eye takes hers by (eyeTakeover) moves her eyes.
