@@ -59,7 +59,7 @@ public struct RigSceneBindings: Sendable {
             var local = try RigLocalDeformation.Binding(source: s.feature,eye: eye,secondary: secondary)
             // Its lifted highlight looks with it.
             if local.feature?.kind == .iris || local.feature?.kind == .highlight, let eye { local.keyedGaze = RigKeyedGaze.bind(document.turnKeyforms,source: .init(s),eye: eye) }
-            let dependencies = RigDeformationCache.dependencies(.init(baseRole: s.baseRole,fade: s.fade,shaderGlobalTransform: policy.shaderGlobalTransform,localDynamic: policy.localDynamic,upstreamFeatureKind: local.feature?.kind,expressionDeformationKind: local.expression?.kind,mouthDeformationKind: local.mouth))
+            let dependencies = RigDeformationCache.dependencies(.init(baseRole: s.baseRole,fade: s.fade,shaderGlobalTransform: policy.shaderGlobalTransform,localDynamic: policy.localDynamic,upstreamFeatureKind: local.feature?.kind,expressionDeformationKind: local.expression?.kind,mouthDeformationKind: local.mouth,keyedGaze: local.keyedGaze != nil))
             var hair: RigHairMotion?
             if mesh.springs != nil {
                 guard g.rest == mesh.rest, g.indices == mesh.indices else { throw FigureError.invalid(String(localized: "rigAsset.error.hairMeshRebind", defaultValue: "发束网格不能在绑定后替换")) }

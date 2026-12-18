@@ -57,7 +57,8 @@ public enum RigLocalDeformation {
         if let mouth = b.mouth { p = RigMouthDeformation.deform(p, rest: r, source: b.source, frame: f.mouth, kind: mouth) }
         if b.secondary.input.baseRole == "face" { p = RigMouthDeformation.jaw(p, restY: r.y, frame: f.mouth) }
         // Preserve the two solver additions in source order, including Double rounding.
-        if b.secondary.head, let headPhysicalDisplacement { p += headPhysicalDisplacement }
+        // A layer the shader carries whole gives with the head in its transform, every frame, as its middle does.
+        if b.secondary.head, !b.secondary.input.shaderGlobalTransform, let headPhysicalDisplacement { p += headPhysicalDisplacement }
         if f.secondary.expression.phys, let partPhysicalDisplacement { p += partPhysicalDisplacement }
         return p
     }

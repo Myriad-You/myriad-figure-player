@@ -177,8 +177,6 @@ struct Part {
     head: bool,
     /// Carried whole, as its middle is (`carried_whole`), not point by point.
     whole: bool,
-    /// Moved point by point in its own place besides (`localDynamic`).
-    local: bool,
     /// Only the body's layers follow the head a little; others not at all.
     body: bool,
     /// How far in front of the face plane, 1 on it.
@@ -394,8 +392,6 @@ fn part(layer: &Layer, anchors: &crate::package::Anchors) -> Part {
         kind,
         head: layer.head(),
         whole: false,
-        local: matches!(role, "eye-close" | "eye-close2" | "eye-dizzy" | "eye-squeeze" | "eye-cry" | "eyebrow" | "face" | "nose")
-            || fade.is_some_and(|f| !f.is_empty() && f != "maniacEyeShadow" && f != "maniacMouthShadow") && !crate::attach::rigid(layer),
         body: layer.group.as_deref() == Some("body"),
         depth: layer.depth,
         rect: Box2::of(layer),
@@ -790,8 +786,6 @@ pub struct FaceFrame<'a> {
     pub chest: Option<ChestFrame>,
     /// How her head and sleeves give as they are carried (`RigSoftBodyMotion`), once stepped.
     pub(crate) volumes: Option<&'a crate::volume::Volumes>,
-    /// How her head gave as each layer carried whole was last worked out in its own place.
-    pub(crate) kept: Option<&'a crate::kept::Kept>,
     /// A standing figure's body: her limbs' columns and her directed turn as her hips and arms come
     /// after her chest (`figureColumns`, `figureTurn`).
     pub(crate) body: Option<&'a crate::figure::Body>,
@@ -837,27 +831,6 @@ impl Figure {
         self.parts[layer].chest_skin.as_deref()
     }
 
-    /// The layers carried whole that move in their own place besides, and what moves each there
-    /// (`resolveAnime25DDeformationDependencies`).
-    pub(crate) fn kept(&self) -> crate::kept::Kept {
-        use crate::kept::{EYE, JAW, Kept, MOUTH, STICKERS, TIME};
-        Kept::new(self.parts.iter().enumerate().filter(|(_, p)| p.local && p.whole).map(|(layer, part)| {
-            let needs = match part.kind {
-                Kind::Lid(_) | Kind::Iris(_) | Kind::EyeClose(_) | Kind::Brow(_) => EYE,
-                Kind::Special(_, Special::Cry) => EYE | TIME,
-                Kind::Special(_, Special::Dizzy | Special::Squeeze) | Kind::Neck | Kind::Plain => 0,
-                Kind::Styled(Styled::Heart(_)) => EYE | STICKERS,
-                Kind::Styled(Styled::Drool) => MOUTH | STICKERS,
-                Kind::Styled(_) => STICKERS,
-                Kind::Mouth { maniac, .. } => MOUTH | JAW | if maniac { STICKERS } else { 0 },
-                Kind::MouthCry => MOUTH | JAW | TIME,
-                Kind::MouthSilly => MOUTH | STICKERS,
-                Kind::Face => JAW,
-            };
-            (layer, needs)
-        }))
-    }
-
     /// Writes every vertex's position for `frame` into `out`, from `mesh.rest`; with `only`, just
     /// those layers', the rest left as drawn. With `exact`, her head's vertices also as worked out
     /// in double, before `out` rounds them (`deformLayerVertices`' point before `Math.fround`).
@@ -872,7 +845,7 @@ impl Figure {
         let (a, d, f, turn) = (c.a, c.d, c.f, c.turn);
         let (jaw_drop, face_h) = (c.jaw_drop, c.face_h);
 
-        let volumes = frame.volumes.filter(|v| v.moving() || frame.kept.is_some());
+        let volumes = frame.volumes.filter(|v| v.moving());
         for (layer, (part, range)) in self.parts.iter().zip(&mesh.ranges).enumerate() {
             let Some(range) = range.clone() else { continue };
             // A neck drawn through her collar's opening: its own grid stays as it rests, the opening moving instead
@@ -883,8 +856,6 @@ impl Figure {
             let rest = &mesh.rest[range.clone()];
             let start = range.start;
             let points = &mut out[range];
-            // One carried whole that moves in its own place besides: what it was last worked out with.
-            let kept = frame.kept.and_then(|k| k.of(layer));
             match part.kind {
                 Kind::Brow(side) => {
                     let open = eye_open(d, side);
@@ -895,9 +866,7 @@ impl Figure {
                 Kind::Lid(side) | Kind::Iris(side) | Kind::EyeClose(side) => {
                     let Some(eye) = a.eye(side) else { continue };
                     let open = eye_open(d, side);
-                    // A keyed head's iris looks within its turned white, one carried whole as it was when last worked out.
-                    let (amount, nod) = kept.map_or((turn.amount, turn.nod_amount), |k| k.turned);
-                    let look = part.gaze.as_ref().and_then(|g| g.shift(amount, nod, [d[Key::eyeX] as f32, d[Key::eyeY] as f32], f));
+                    let look = part.gaze.as_ref().and_then(|g| g.shift(turn.amount, turn.nod_amount, [d[Key::eyeX] as f32, d[Key::eyeY] as f32], f));
                     for p in points.iter_mut() {
                         *p = eye_point(part, eye, d, open, f, &frame.iris, look, *p);
                     }
@@ -1063,26 +1032,13 @@ impl Figure {
             // goes on from there in double.
             let mut given: Vec<[f64; 2]> = points.iter().map(|p| p.map(f64::from)).collect();
             if let Some(volumes) = volumes {
-                // A layer carried whole gives as its middle does; one that moves in its own place besides, point by point
-                // too, as it did when last worked out (`deformLayerVertices`, then `writeRigidLayerTransform`).
+                // A layer carried whole gives as its middle does (`writeRigidLayerTransform`), every frame.
                 let middle = [part.rect.x + part.rect.w / 2.0, part.rect.y + part.rect.h / 2.0];
-                let kept = kept.map_or(0.0, |k| if part.head { k.stretch } else { 0.0 });
                 for ((p, g), r) in points.iter_mut().zip(&mut given).zip(rest) {
                     if let Some(o) = volumes.displacement(layer, part.head, if part.whole { middle } else { *r }) {
                         *g = [g[0] + o[0], g[1] + o[1]];
                         *p = [g[0] as f32, g[1] as f32];
                     }
-                    if kept != 0.0 {
-                        let o = volumes.on_head(*r, kept);
-                        *g = [g[0] + o[0] as f64, g[1] + o[1] as f64];
-                        *p = [g[0] as f32, g[1] as f32];
-                    }
-                }
-            }
-            if let (Some(kept), Some(body)) = (kept, frame.body) {
-                for ((p, g), r) in points.iter_mut().zip(&mut given).zip(rest) {
-                    *p = body.trail(layer, &kept.trails, *p, *r);
-                    *g = p.map(f64::from);
                 }
             }
             // Then her head, neck and body carry it, vertex by vertex (`deformAnime25DSecondaryPoint`).

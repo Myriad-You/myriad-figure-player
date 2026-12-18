@@ -291,8 +291,6 @@ pub struct Stage {
     /// Each layer carried whole by a transform, and that transform this frame (`layerTransform`): what a pose says of it
     /// in place of its vertices. Every other layer's vertices are where they are drawn.
     whole: Vec<pose::Whole>,
-    /// How her head gave as each layer carried whole was last worked out in its own place.
-    kept: crate::kept::Kept,
     positions: Vec<[f32; 2]>,
     /// Her jewellery catching the light now and then.
     glints: crate::glint::Glints,
@@ -425,7 +423,6 @@ impl Stage {
             crops,
             drawn: None,
             whole,
-            kept: figure.kept(),
             base: Vec::new(),
             exact: Vec::new(),
             roots: Vec::new(),
@@ -651,7 +648,6 @@ impl Stage {
             torso: yaw,
             chest,
             volumes: None,
-            kept: None,
             body: None,
         };
         let bend = bend(playback, d);
@@ -758,25 +754,14 @@ impl Stage {
             self.modelled.apply_opacity(t, &mut shown);
             shown
         });
-        if let Some(shown) = shown.as_ref().filter(|_| self.kept.any()) {
-            let moved = crate::kept::Moved::of(d, face_frame.iris, mouth, self.jaw.0, frame.stickers);
-            let worked = |layer: usize| shows(&playback.layers[layer], shown[layer][0]) || self.modelled.follows_layer(layer);
-            let visible: Vec<bool> = (0..playback.layers.len()).map(|layer| worked(layer) || self.riders(playback, layer).into_iter().any(worked)).collect();
-            let at = |layer: usize| crate::kept::At {
-                stretch: self.volumes.head_stretch(),
-                turned: (self.turn.amount, self.turn.nod_amount),
-                trails: self.body.as_ref().map_or(Vec::new(), |b| b.trails(layer)),
-            };
-            self.kept.step(moved, at, |layer| visible[layer]);
-        }
-        let face_frame = FaceFrame { volumes: Some(&self.volumes), kept: Some(&self.kept).filter(|k| k.any()), body: self.body.as_ref(), ..face_frame };
+        let face_frame = FaceFrame { volumes: Some(&self.volumes), body: self.body.as_ref(), ..face_frame };
         self.figure.deform(playback, mesh, &face_frame, None, &mut self.positions, Some(&mut self.exact));
         // Her hair's roots are where she is drawn before her head gives (`RigHairMotion.step`
         // samples `RigSecondaryDeformation.deform`, past the facial stage that adds it).
         let hair_layers: Vec<usize> = mesh.ranges.iter().enumerate().filter(|(_, r)| r.as_ref().is_some_and(|r| self.hair.holds(r))).map(|(layer, _)| layer).collect();
         let given = self.volumes.moving() && !hair_layers.is_empty();
         if given {
-            let face_frame = FaceFrame { volumes: None, kept: None, ..face_frame };
+            let face_frame = FaceFrame { volumes: None, ..face_frame };
             self.figure.deform(playback, mesh, &face_frame, Some(&hair_layers), &mut self.roots, None);
         }
         if let Some(arms) = &self.arms {

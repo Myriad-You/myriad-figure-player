@@ -29,7 +29,7 @@ public struct RigVisibleMotion: Sendable {
             self.mouth = mouth; self.faceFrame = faceFrame; self.frame = frame; driver = input.driver; time = input.time; closedEyes = input.closedEyes; stylized = input.stylized
         }
         public func captureChanges(_ state: inout RigDeformationCache.Changes) throws -> Int {
-            try state.capture(driver: driver,morph: mouth.morph,jawDrop: frame.mouth.jawDrop,jawOpen: frame.mouth.jawOpen,stylized: stylized,irisRebound: frame.irisRebound)
+            try state.capture(driver: driver,morph: mouth.morph,jawDrop: frame.mouth.jawDrop,jawOpen: frame.mouth.jawOpen,stylized: stylized,irisRebound: frame.irisRebound,headTurn: frame.secondary.headTurn.map { ($0.amount,$0.nodAmount) })
         }
         public func opacity(for source: RigFeatureLayer) -> Double {
             mouth.opacity.opacity(fade: source.fade,side: source.side) * closedEyes.opacity(for: source)

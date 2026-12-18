@@ -301,7 +301,8 @@ public enum RigFigureSkeleton {
     public static func carry(_ input: SIMD2<Double>, standing: RigStanding.Binding?, skin: Skin?, pitch kind: RigFigurePitch.Kind?, sways: [RigPartSway.Binding]?, shaderGlobalTransform: Bool, rest restPoint: SIMD2<Double>, frame f: RigSecondaryDeformation.Frame, figure: RigFigureBody) -> SIMD2<Double> {
         var p = input
         if let standing, let stance = f.standing { p = RigStanding.applySkirtTrail(p,binding: standing,restX: restPoint.x,restY: restPoint.y,frame: stance) }
-        if let sways { p = RigPartSway.apply(p,rest: restPoint,sways: sways,lags: figure.sways.lags) }
+        // A layer the shader carries whole rides its bones as its middle does, and no part of it sways.
+        if let sways, !shaderGlobalTransform { p = RigPartSway.apply(p,rest: restPoint,sways: sways,lags: figure.sways.lags) }
         if let skin, !shaderGlobalTransform {
             p = Self.skin(p,restY: restPoint.y,skin: skin,rest: figure.rest,pose: figure.pose)
             // Then it leans toward the viewer or away with them (figureSkeleton.ts carryOnFigure).
