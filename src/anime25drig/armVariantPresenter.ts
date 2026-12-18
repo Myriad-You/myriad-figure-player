@@ -137,11 +137,23 @@ export class Anime25DArmVariants {
    * they are, and may go on being drawn between the steps. One that cannot be worked out is raised flat.
    */
   * readySteps(binding: ArmVariantBinding, atlas?: { read?: ReadLayer; from?: AtlasSource }): Steps<void> {
-    for (const side of ['L', 'R'] as const) {
-      const gpu = binding.modelled[side]
-      if (!gpu || side in binding.ready) continue
-      binding.ready[side] = yield* this.readyModelled(side, binding, gpu, atlas)
+    const sides = (['L', 'R'] as const).filter((side) => binding.modelled[side] && !(side in binding.ready))
+    if (sides.length === 0) return
+    // The modelled arm's code is loaded the first time a package has one (arm3dLoad.ts), once for both its arms:
+    // sliced, the step waits for it here, while the outfit shown goes on being drawn. What is waited for never fails,
+    // so a stop asked meanwhile is thrown in here as one, and run straight through nothing is left unhandled.
+    if (!arm3DRuntime()) {
+      let unfetched: { error: unknown } | undefined
+      yield loadArm3DRuntime().then(() => {}, (error: unknown) => { unfetched = { error } })
+      if (!arm3DRuntime()) {
+        // Run straight through (runSteps), nothing waits for the code: whoever does so loads it first.
+        if (!unfetched) throw new Error('the modelled arm\'s code is not loaded: ready the arm sliced (runStepsSliced), or load it first (loadArm3DRuntime)')
+        console.warn('[figure] gesture arm drawn flat: its 3D code could not be fetched (chunks/arm3dRuntime.js)', unfetched.error)
+        for (const side of sides) binding.ready[side] = null
+        return
+      }
     }
+    for (const side of sides) binding.ready[side] = yield* this.readyModelled(side, binding, binding.modelled[side]!, atlas)
   }
 
   /**
@@ -178,19 +190,8 @@ export class Anime25DArmVariants {
   /** A side's arm as a 3D model worked out from its pictures, if it can be; null raises its gestures flat. */
   private* readyModelled(side: Anime25DArmSide, { layers, canvasHeight, sides }: ArmVariantBinding, gpu: Anime25DArmGpu, atlas?: { read?: ReadLayer; from?: AtlasSource }): Steps<{ arm: Arm3DSide; make: () => Steps<void> } | null> {
     const { bases } = sides[side]
-    // The modelled arm's code is loaded the first time a package has one (arm3dLoad.ts): sliced, the step waits for it
-    // here, while the outfit shown goes on being drawn. What is waited for never fails, so a stop asked meanwhile is
-    // thrown in here as one, and run straight through nothing is left unhandled.
-    let unfetched: { error: unknown } | undefined
-    if (!arm3DRuntime()) yield loadArm3DRuntime().then(() => {}, (error: unknown) => { unfetched = { error } })
-    const runtime = arm3DRuntime()
-    if (!runtime) {
-      // Run straight through (runSteps), nothing waits for the code: whoever does so loads it first.
-      if (!unfetched) throw new Error('the modelled arm\'s code is not loaded: ready the arm sliced (runStepsSliced), or load it first (loadArm3DRuntime)')
-      console.warn('[figure] gesture arm drawn flat: its 3D code could not be fetched (chunks/arm3dRuntime.js)', unfetched.error)
-      return null
-    }
-    const { Arm3DSide, Arm3DView } = runtime
+    // readySteps has loaded the code.
+    const { Arm3DSide, Arm3DView } = arm3DRuntime()!
     try {
       const view = (this.view ??= new Arm3DView(gpu.gl))
       const names = new Set(bases.map((base) => base.source.name))

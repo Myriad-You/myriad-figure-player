@@ -29,11 +29,17 @@ function layer(source: Partial<Anime25DPlaybackLayer>, rest: number[]): Anime25D
   } as unknown as Anime25DGpuLayer
 }
 
-function figure() {
+function figure(both = false) {
+  const left = [
+    layer({ role: 'handwear', side: 'L' }, [290, 600, 310, 600, 300, 1000]),
+    layer({ role: 'arm-variant', side: 'L', fade: 'armVariant', armVariant: { gesture: 'wave', lift: 'whole', model: {} } } as Partial<Anime25DPlaybackLayer>, [250, 300, 350, 300, 300, 800]),
+  ]
+  if (!both) return left
   return [
-  layer({ role: 'handwear', side: 'L' }, [290, 600, 310, 600, 300, 1000]),
-  layer({ role: 'arm-variant', side: 'L', fade: 'armVariant', armVariant: { gesture: 'wave', lift: 'whole', model: {} } } as Partial<Anime25DPlaybackLayer>, [250, 300, 350, 300, 300, 800]),
-]
+    ...left,
+    layer({ role: 'handwear', side: 'R' }, [690, 600, 710, 600, 700, 1000]),
+    layer({ role: 'arm-variant', side: 'R', fade: 'armVariant', armVariant: { gesture: 'wave', lift: 'whole', model: {} } } as Partial<Anime25DPlaybackLayer>, [650, 300, 750, 300, 700, 800]),
+  ]
 }
 
 interface Stand { worked: number, fail?: 'working' | 'making' }
@@ -73,11 +79,11 @@ function withStandIn(stand: Stand, run: () => void | Promise<void>) {
   done()
 }
 
-function setUp() {
+function setUp(both = false) {
   const ledger: GlLedger = { live: {}, draws: 0 }
   const gl = fakeGl(ledger, {})
   const presenter = new Anime25DArmVariants()
-  const layers = figure()
+  const layers = figure(both)
   const binding = presenter.measure(layers, CANVAS, { gl, atlas: {} as HTMLImageElement, canvasWidth: CANVAS })
   return { ledger, presenter, layers, binding }
 }
@@ -346,6 +352,34 @@ test('readied straight through before the modelled arm\'s code is loaded, readyi
       presenter.dispose()
     })
   } finally {
+    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    await loadArm3DRuntime()
+  }
+})
+
+test('a package with two modelled arms whose code cannot be fetched asks for it once and warns once', async () => {
+  const stand: Stand = { worked: 0 }
+  const warn = console.warn
+  const warned: string[] = []
+  console.warn = (...args: unknown[]) => { warned.push(args.map(String).join(' ')) }
+  let asked = 0
+  replaceArm3DRuntimeImport(() => {
+    asked += 1
+    return Promise.reject(new Error('the chunk came back 503'))
+  })
+  try {
+    await withStandIn(stand, async () => {
+      const { presenter, binding } = setUp(true)
+      assert.ok(binding.modelled.L && binding.modelled.R, 'both arms are modelled')
+      await runStepsSliced(presenter.readySteps(binding), slice)
+      assert.deepEqual(binding.ready, { L: null, R: null })
+      assert.equal(asked, 1)
+      assert.equal(warned.length, 1)
+      assert.equal(stand.worked, 0)
+      presenter.dispose()
+    })
+  } finally {
+    console.warn = warn
     replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
     await loadArm3DRuntime()
   }
