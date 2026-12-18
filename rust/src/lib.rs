@@ -64,7 +64,6 @@ pub mod keyform;
 #[doc(hidden)]
 pub mod light;
 mod glint_pass;
-mod kept;
 mod levels;
 mod light_pass;
 #[doc(hidden)]

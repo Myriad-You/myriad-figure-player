@@ -18,8 +18,8 @@ const FRAMES = 23
 /** Breathing and turning one way, nodding the other, and the comic face. */
 const SAMPLED = [6, 14, 22]
 const MOST = 32
-/** These are asked for one look, and once it is settled only to turn their heads (5 s in all): what moves with the eyes
- * alone stays as it was when they last moved. */
+/** These are asked for one look, and once it is settled only to turn their heads (5 s in all): her irises look on
+ * within her turned whites though her eyes are not moved again. */
 const HELD = ['head-keys', 'head-keys-shell-off']
 const HELD_FRAMES = 75
 const HELD_SAMPLED = [40, 62, 74]

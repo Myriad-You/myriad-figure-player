@@ -1489,25 +1489,10 @@ impl Body {
         [q[0] as f32, q[1] as f32]
     }
 
-    /// How far each part of `layer` that sways trails.
-    pub(crate) fn trails(&self, layer: usize) -> Vec<[f64; 2]> {
-        self.sways[layer].iter().map(|sway| self.lags.get(sway.spring).copied().flatten().map_or([0.0; 2], |lag| lag.lag.map(|v| v * sway.gain))).collect()
-    }
-
-    /// A point of `layer` at `p`, resting at `r`, trailing with its parts as `trails` says.
-    pub(crate) fn trail(&self, layer: usize, trails: &[[f64; 2]], p: [f32; 2], r: [f32; 2]) -> [f32; 2] {
-        let mut q = p.map(f64::from);
-        for (sway, trail) in self.sways[layer].iter().zip(trails) {
-            let share = sway.share(r[0] as f64, r[1] as f64).max(0.0);
-            q = [q[0] + trail[0] * share, q[1] + trail[1] * share];
-        }
-        q.map(|v| v as f32)
-    }
-
     /// A point of `layer` at `q`, resting at `r`, as her bones carry it (`carryOnFigure`): her skirt's trail, her
     /// parts' sways (`lags`), her skin at `pose`, and her lean (`pitch`, her hair's `roots` thrown by how far her head
     /// travels). A layer carried whole rides her bones and her lean as its `middle` does, and no part of it trails
-    /// here (`writeRigidLayerTransform`; `kept`).
+    /// here (`writeRigidLayerTransform`, `carryOnFigure`).
     #[allow(clippy::too_many_arguments)]
     fn on_bones(&self, pose: &Pose, layer: usize, mut q: [f64; 2], r: [f64; 2], middle: Option<[f64; 2]>, lags: &[Option<Lag>], pitch: Option<&Pitch>, roots: bool) -> [f64; 2] {
         if let Some(skirt) = &self.skirts[layer] {

@@ -271,3 +271,35 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(!bindings.layers[armIndex].policy.localDynamic)
     #expect(bindings.layers[armIndex].local.secondary.poseCorrections == nil)
 }
+
+/// deformationDependencies.test.ts: a head turned or nodded is a change, of its turn alone; a keyed iris depends on it.
+@Test func aHeadTurnedOrNoddedIsAChangeOfItsTurnAlone() throws {
+    let morph = RigMouthMorph(centerX: 10,centerY: 20,width: 30,height: 12,openMix: 0,wide: 0,round: 0,narrow: 0,openCenterY: 20,openHeight: 12)
+    var changes = RigDeformationCache.Changes()
+    func capture(_ turn: (amount: Double, nod: Double)?) throws -> Int { try changes.capture(driver: RigDriver(),morph: morph,jawDrop: 0,jawOpen: 0,stylized: nil,headTurn: turn) }
+    let (turn, time) = (RigDeformationCache.turn, RigDeformationCache.time)
+    #expect(try capture(nil) == RigDeformationCache.all)
+    #expect(try capture((0,0)) == time, "no turn is as none")
+    #expect(try capture((0.4,0)) == turn | time)
+    #expect(try capture((0.4,0)) == time)
+    #expect(try capture((0.4,-0.2)) == turn | time)
+    #expect(try capture(nil) == turn | time)
+    let iris = RigDeformationCache.Input(baseRole: "eye",fade: nil,shaderGlobalTransform: true,localDynamic: true,upstreamFeatureKind: .iris,expressionDeformationKind: nil,mouthDeformationKind: nil,keyedGaze: true)
+    #expect(RigDeformationCache.dependencies(iris) == RigDeformationCache.eye | turn)
+    let unkeyed = RigDeformationCache.Input(baseRole: "eye",fade: nil,shaderGlobalTransform: true,localDynamic: true,upstreamFeatureKind: .iris,expressionDeformationKind: nil,mouthDeformationKind: nil,keyedGaze: false)
+    #expect(RigDeformationCache.dependencies(unkeyed) == RigDeformationCache.eye)
+    let notCarried = RigDeformationCache.Input(baseRole: "eye",fade: nil,shaderGlobalTransform: false,localDynamic: true,upstreamFeatureKind: .iris,expressionDeformationKind: nil,mouthDeformationKind: nil,keyedGaze: true)
+    #expect(RigDeformationCache.dependencies(notCarried) == 0, "worked out every frame")
+}
+
+/// deformationDependencies.test.ts: all a drawn eye takes hers by (eyeTakeover) moves her eyes.
+@Test func allADrawnEyeTakesHersByMovesHerEyes() throws {
+    let morph = RigMouthMorph(centerX: 10,centerY: 20,width: 30,height: 12,openMix: 0,wide: 0,round: 0,narrow: 0,openCenterY: 20,openHeight: 12)
+    for key in [\RigDriver.eyeDizzy, \.eyeCry, \.eyeSqueeze, \.silly, \.maniac] {
+        var changes = RigDeformationCache.Changes(), d = RigDriver()
+        d.silly = 0.6
+        _ = try changes.capture(driver: d,morph: morph,jawDrop: 0,jawOpen: 0,stylized: nil)
+        d[keyPath: key] = 0.8
+        #expect(try changes.capture(driver: d,morph: morph,jawDrop: 0,jawOpen: 0,stylized: nil) & RigDeformationCache.eye != 0, "\(key)")
+    }
+}
