@@ -6,6 +6,8 @@ name: release
 # and every job of its latest attempt succeeded, test, rust and swift among them (scripts/check-release-ci.sh). It
 # fails if that run is missing, failed, or is still running; once CI is green (re-run with `gh run rerun <id> --failed`
 # if a job was cancelled), re-run this workflow. Its token can read Actions results and the repository, nothing more.
+# Like everything here it comes from the tagged commit, so what stops a tag elsewhere is build's check that the commit
+# is on main (and the `npm` environment's rules), as before.
 # build: checks that the tag may be published (the tagged commit is on main, package.json is not private, its
 # version is not 0.0.0 and is the tag's), then lints, tests, builds and packs. It has no token and no OIDC.
 # publish: takes only the packed tarball and publishes it, from the protected `npm` environment.

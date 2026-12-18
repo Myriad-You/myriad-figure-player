@@ -30,7 +30,7 @@ runs="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha&event=pu
 run="$(printf '%s' "$runs" | jq -c --arg sha "$sha" --arg repo "$repo" '
   [.workflow_runs[]
     | select(.head_sha == $sha and .event == "push" and .head_branch == "main"
-      and .path == ".github/workflows/ci.yml" and (.head_repository.full_name | ascii_downcase) == ($repo | ascii_downcase))]
+      and .path == ".github/workflows/ci.yml" and (.head_repository.full_name // "" | ascii_downcase) == ($repo | ascii_downcase))]
   | sort_by(.run_number) | last')"
 [ "$run" != null ] ||
   fail "no ci run for a push of $sha to main: it was never the newest commit of a push to main (only those get a run), or CI skipped it. Tag a commit CI ran on."

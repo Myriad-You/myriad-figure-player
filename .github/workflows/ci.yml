@@ -1,5 +1,8 @@
 name: ci
 
+# release.yml publishes a tag only if this workflow's run for the tagged commit's push to main finished with every job
+# succeeded, among them jobs named exactly test, rust and swift (scripts/check-release-ci.sh): renaming those, or
+# skipping a job on push, blocks releases until the script follows.
 on:
   push:
     branches: [main]
