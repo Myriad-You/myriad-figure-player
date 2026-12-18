@@ -392,6 +392,7 @@
   ],
   "./voice": [
     "RESTING_MOUTH",
+    "SpeakerSpread",
     "SpeechArticulation",
     "SpeechViseme",
     "VISEME_JAW",
@@ -408,6 +409,7 @@
     "analyzeVoiceFrame",
     "articulationDriverPatch",
     "createVoiceMouth",
+    "forgetSpeaker",
     "restingVoiceState"
   ]
 }

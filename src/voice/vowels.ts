@@ -4,6 +4,12 @@
 // log F1 and log F2, as in Lobanov's normalisation) and moves each frame into a reference speaker's space before
 // comparing it with the vowels there. Until the speaker has been heard across vowels (one sustained sound says
 // nothing about where the others lie), it compares the frame as it is.
+//
+// Two things would mislead it. A sound held on (a sung note, a long "aaa") is one vowel, not the speaker's spread:
+// past about half a second of the same resonances, frames stop counting. And another speaker (a child after a deep
+// voice) has its resonances all higher or all lower than the spread learned from the first: when the last second or
+// so, heard across several vowels, sits well off the learned mean in both F1 and F2 the same way, the learned spread
+// is not trusted (the frame is compared as it is, as at a cold start) and is relearned quickly.
 
 /** A reference speaker's five vowels: resonances (Hz) between a man's and a woman's, and the shape each makes. */
 const VOWELS = [
@@ -31,6 +37,31 @@ const TRUST_SECONDS: readonly [number, number] = [0.3, 1]
 const VARIED: readonly [number, number] = [0.35, 0.7]
 /** The most a speaker's spread is stretched or squeezed to the reference's. */
 const SCALE_LIMIT: readonly [number, number] = [0.6, 1.6]
+/** How far (log Hz, about 15%) F1 or F2 may move and still be the same sound held. */
+const HELD_RADIUS = 0.14
+/** Voiced seconds of one sound held after which its frames count less, and not at all. */
+const HELD_SECONDS: readonly [number, number] = [0.5, 1]
+/**
+ * The most held time kept: a quarter second past where frames stop counting, so the odd stray frame in a long note
+ * (a syllable's tail) does not bring it back to counting, and speech after the note counts again within half a second.
+ */
+const HELD_KEPT_SECONDS = 1.25
+/** How much faster a frame off the sound held wears its held time down than one on it builds it up. */
+const HELD_WEAR = 2
+/** Voiced seconds over which the sound held is followed as it drifts. */
+const HELD_FOLLOW_SECONDS = 0.5
+/** Voiced seconds over which the recent resonances are followed (to notice another speaker). */
+const RECENT_SECONDS = 0.7
+/**
+ * How far the recent mean sits off the learned one, in the speaker's spreads and alike in F1 and F2 (another voice
+ * moves both one way; a few vowels said over and over move them apart), at which the learned spread is trusted less,
+ * and not at all.
+ */
+const SHIFTED: readonly [number, number] = [0.25, 0.45]
+/** The recent spread against the reference's under which it is a few vowels, not enough to tell a new voice by. */
+const RECENT_VARIED: readonly [number, number] = [0.5, 0.8]
+/** Voiced seconds over which a spread no longer matching the voice is forgotten (its seconds heard fall by 1/e). */
+const FORGET_SECONDS = 0.05
 
 const REFERENCE = (() => {
   const f1 = VOWELS.map(vowel => Math.log(vowel.f1))
@@ -40,25 +71,76 @@ const REFERENCE = (() => {
 
 /** A speaker's resonances so far: voiced seconds heard, and the running mean and variance of log F1 and log F2. */
 export interface SpeakerSpread {
+  /** Voiced seconds learned from. */
   seen: number
+  /** Running mean and variance of log F1 and log F2. */
   f1: number
   f2: number
   f1Var: number
   f2Var: number
+  /** The same over the last second or so. */
+  recentF1: number
+  recentF2: number
+  recentF1Var: number
+  recentF2Var: number
+  /** The sound being held (log F1 and log F2) and for how many voiced seconds. */
+  heldF1: number
+  heldF2: number
+  heldSeconds: number
 }
 
 export function unheardSpeaker(): SpeakerSpread {
-  return { seen: 0, f1: REFERENCE.f1, f2: REFERENCE.f2, f1Var: 0, f2Var: 0 }
+  return { seen: 0, f1: REFERENCE.f1, f2: REFERENCE.f2, f1Var: 0, f2Var: 0, recentF1: REFERENCE.f1, recentF2: REFERENCE.f2, recentF1Var: 0, recentF2Var: 0, heldF1: 0, heldF2: 0, heldSeconds: 0 }
+}
+
+/** The spread with every field a finite number in range; any that is not starts afresh. */
+export function soundSpeaker(spread: Partial<SpeakerSpread> | undefined): SpeakerSpread {
+  const fresh = unheardSpeaker()
+  if (!spread || typeof spread !== 'object') return fresh
+  const pick = (value: unknown, fallback: number, low = -Infinity, high = Infinity): number =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback
+  return {
+    seen: pick(spread.seen, fresh.seen, 0),
+    f1: pick(spread.f1, fresh.f1, 0, 12),
+    f2: pick(spread.f2, fresh.f2, 0, 12),
+    f1Var: pick(spread.f1Var, fresh.f1Var, 0, 4),
+    f2Var: pick(spread.f2Var, fresh.f2Var, 0, 4),
+    recentF1: pick(spread.recentF1, fresh.recentF1, 0, 12),
+    recentF2: pick(spread.recentF2, fresh.recentF2, 0, 12),
+    recentF1Var: pick(spread.recentF1Var, fresh.recentF1Var, 0, 4),
+    recentF2Var: pick(spread.recentF2Var, fresh.recentF2Var, 0, 4),
+    heldF1: pick(spread.heldF1, fresh.heldF1, 0, 12),
+    heldF2: pick(spread.heldF2, fresh.heldF2, 0, 12),
+    heldSeconds: pick(spread.heldSeconds, fresh.heldSeconds, 0),
+  }
 }
 
 /** The spread with one more voiced frame of `seconds` at F1, F2 (Hz). */
 export function hearSpeaker(spread: SpeakerSpread, f1: number, f2: number, seconds: number): SpeakerSpread {
-  const seen = spread.seen + seconds
-  if (!(seconds > 0)) return spread
-  // A plain mean at first, a fading one once ADAPT_SECONDS have been heard.
-  const share = Math.min(1, Math.max(seconds / ADAPT_SECONDS, seconds / seen))
+  if (!(seconds > 0) || !(f1 > 0) || !(f2 > 0)) return spread
   const x1 = Math.log(f1)
   const x2 = Math.log(f2)
+  // The same sound held on counts less, then not at all. A frame off it (another vowel, or a syllable's onset or
+  // tail read through the silence beside it) wears the held time down, twice as fast as it built up, and only
+  // once worn away is the new sound the one held.
+  const off = Math.abs(x1 - spread.heldF1) > HELD_RADIUS || Math.abs(x2 - spread.heldF2) > HELD_RADIUS
+  const worn = off ? spread.heldSeconds - seconds * HELD_WEAR : spread.heldSeconds + seconds
+  const anew = off && worn <= 0
+  const follow = anew ? 1 : off ? 0 : Math.min(1, seconds / HELD_FOLLOW_SECONDS)
+  const heldSeconds = Math.max(0, Math.min(HELD_KEPT_SECONDS, worn))
+  const heldF1 = spread.heldF1 + (x1 - spread.heldF1) * follow
+  const heldF2 = spread.heldF2 + (x2 - spread.heldF2) * follow
+  // A frame off the sound held counts by how long it had been held before it: a stray frame in a long note does not.
+  const counted = seconds * (1 - ramp(Math.max(heldSeconds, spread.heldSeconds), HELD_SECONDS))
+  if (!(counted > 0)) return { ...spread, heldF1, heldF2, heldSeconds }
+
+  // A plain mean at first, a fading one once ADAPT_SECONDS have been heard. A spread no longer matching the voice
+  // is forgotten: the fewer seconds it counts as heard, the less it is trusted and the faster it is relearned.
+  const seen = spread.seen * Math.exp(-counted * shifted(spread) / FORGET_SECONDS) + counted
+  const share = Math.min(1, Math.max(counted / ADAPT_SECONDS, counted / seen))
+  const recent = Math.min(1, Math.max(counted / RECENT_SECONDS, counted / seen))
+  const r1 = x1 - spread.recentF1
+  const r2 = x2 - spread.recentF2
   const d1 = x1 - spread.f1
   const d2 = x2 - spread.f2
   return {
@@ -67,13 +149,35 @@ export function hearSpeaker(spread: SpeakerSpread, f1: number, f2: number, secon
     f2: spread.f2 + share * d2,
     f1Var: (1 - share) * (spread.f1Var + share * d1 * d1),
     f2Var: (1 - share) * (spread.f2Var + share * d2 * d2),
+    recentF1: spread.recentF1 + recent * r1,
+    recentF2: spread.recentF2 + recent * r2,
+    recentF1Var: (1 - recent) * (spread.recentF1Var + recent * r1 * r1),
+    recentF2Var: (1 - recent) * (spread.recentF2Var + recent * r2 * r2),
+    heldF1,
+    heldF2,
+    heldSeconds,
   }
 }
 
 /** How far the speaker's own spread is used, 0…1: heard long enough, and across more than one vowel. */
 export function speakerTrust(spread: SpeakerSpread): number {
+  return settled(spread) * (1 - shifted(spread))
+}
+
+/** How far the spread has been heard long enough and across more than one vowel, 0…1. */
+function settled(spread: SpeakerSpread): number {
   const varied = Math.min(Math.sqrt(spread.f1Var) / REFERENCE.f1Sd, Math.sqrt(spread.f2Var) / REFERENCE.f2Sd)
   return ramp(spread.seen, TRUST_SECONDS) * ramp(varied, VARIED)
+}
+
+/** How surely the recent resonances are another voice's than the learned spread's, 0…1. */
+function shifted(spread: SpeakerSpread): number {
+  const varied = Math.min(Math.sqrt(spread.recentF1Var) / REFERENCE.f1Sd, Math.sqrt(spread.recentF2Var) / REFERENCE.f2Sd)
+  const z1 = (spread.recentF1 - spread.f1) / Math.max(Math.sqrt(spread.f1Var), REFERENCE.f1Sd / 2)
+  const z2 = (spread.recentF2 - spread.f2) / Math.max(Math.sqrt(spread.f2Var), REFERENCE.f2Sd / 2)
+  // Alike in both: the smaller of the two when they agree in sign, none when they do not.
+  const alike = Math.sign(z1) === Math.sign(z2) ? Math.min(Math.abs(z1), Math.abs(z2)) : 0
+  return ramp(alike, SHIFTED) * ramp(varied, RECENT_VARIED)
 }
 
 export interface VowelReading {

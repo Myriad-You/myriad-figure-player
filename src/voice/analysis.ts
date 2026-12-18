@@ -1,15 +1,16 @@
 import type { SpeechArticulation, SpeechViseme } from './articulation'
 import type { SpeakerSpread } from './vowels'
 import { bandPower, envelopePeaks, powerSpectrum, spectrumSize } from './spectrum'
-import { hearSpeaker, readVowel, unheardSpeaker } from './vowels'
+import { hearSpeaker, readVowel, soundSpeaker, unheardSpeaker } from './vowels'
 
 // A mouth read from a voice alone, with no text to say what is being said: how loud it is, and from the shape of its
 // spectrum which way the mouth is likely shaped. Pure: one frame of samples in, the frame's articulation and the
 // state for the next frame out, so it runs the same in a page, a worker or a test.
 //
 // What it hears, frame by frame:
-// - Loudness: the RMS of the newest ~43 ms (at most 50 ms are read), silent below a gate, scaled against the voice's
-//   own recent peak (or a fixed gain) so a quiet microphone and a loud file both open the mouth about as far.
+// - Loudness: the RMS of the newest 32–46 ms (the most samples, a power of two, within 50 ms), silent below a gate,
+//   scaled against the voice's own recent peak (or a fixed gain) so a quiet microphone and a loud file both open the
+//   mouth about as far.
 // - The vowel, from the first two resonances of the spectral envelope (all-pole fit, see envelopePeaks), compared
 //   with five reference vowels after moving them into a reference speaker's space (vowels.ts): a is `open`, i and e
 //   `wide`, o and u `round`, an i and a u opening less inside their shape. When two shapes are about as likely the
@@ -40,11 +41,12 @@ export interface VoiceAnalysisOptions {
 }
 
 /**
- * One frame of mono PCM. The frames are a rolling window: each holds the newest ~40 ms or more (2048 samples at
- * 44.1/48 kHz; under ~16 ms no vowel is read, only the loudness), however often they are taken.
+ * One frame of mono PCM. The frames are a rolling window: each holds the newest 32–50 ms or more, however often they
+ * are taken. The most samples, a power of two, within 50 ms are read: 2048 at 44.1/48 kHz, 512 (32 ms) at 16 kHz;
+ * under ~16 ms no vowel is read, only the loudness.
  */
 export interface VoiceFrame {
-  /** Samples, −1…1, oldest first; the newest ≤ 50 ms are read. */
+  /** Samples, −1…1 (louder ones are clipped, non-finite ones read as 0), oldest first; the newest ≤ 50 ms are read. */
   samples: ArrayLike<number>
   sampleRate: number
   /**
@@ -151,6 +153,9 @@ const HUM_HIGH_DB = -34
 /** A hiss: power above 3.5 kHz over −10 dB of the whole (a vowel's is under −28 dB). */
 const HISS_DB = -10
 
+/** The loudest a sample is taken as: louder ones (and the overflow they would bring) are clipped here. */
+const SAMPLE_LIMIT = 1
+
 /** A frame of silence's state: the mouth at rest, the auto gain where it starts, the speaker unheard. */
 export function restingVoiceState(): VoiceState {
   return {
@@ -165,21 +170,31 @@ export function restingVoiceState(): VoiceState {
   }
 }
 
+/**
+ * The state with the speaker forgotten and everything else kept (the auto gain's peak, the mouth as it is): for when
+ * the host knows another person is about to speak. A new voice is also noticed without it, in a second or two.
+ */
+export function forgetSpeaker(state: VoiceState): VoiceState {
+  return { ...state, speaker: unheardSpeaker() }
+}
+
 /** Reads one frame: how loud, which shape, how far, given the state the previous frame left (none: from silence). */
 export function analyzeVoiceFrame(
   frame: VoiceFrame,
   previous?: VoiceState,
   options: VoiceAnalysisOptions = {},
 ): VoiceAnalysis {
-  const before = previous ?? restingVoiceState()
+  const before = soundState(previous)
   const sampleRate = frame.sampleRate > 0 && Number.isFinite(frame.sampleRate) ? frame.sampleRate : 48000
-  const samples = frame.samples
+  const given = frame.samples
   const dt = clamp(
-    frame.seconds !== undefined && Number.isFinite(frame.seconds) ? frame.seconds : samples.length / sampleRate,
+    frame.seconds !== undefined && Number.isFinite(frame.seconds) ? frame.seconds : given.length / sampleRate,
     0,
     0.5,
   )
-  const size = spectrumSize(samples.length, sampleRate)
+  const size = spectrumSize(given.length, sampleRate)
+  // At most 50 ms are read (spectrumSize keeps within that too).
+  const samples = readable(given, Math.round(sampleRate * 0.05))
   const rms = frameRms(samples, size || samples.length)
 
   // Loudness.
@@ -198,7 +213,7 @@ export function analyzeVoiceFrame(
   // Shape.
   let f1: number | null = null
   let f2: number | null = null
-  let speaker = before.speaker ?? unheardSpeaker()
+  let speaker = before.speaker
   const opennessOf: Record<VoiceShape, number> = { open: 1, wide: 1, round: 1, narrow: 1, closed: 1 }
   const frameScores: Record<VoiceShape, number> = { open: 0, wide: 0, round: 0, narrow: 0, closed: 0 }
   if (open && size === 0) {
@@ -299,6 +314,41 @@ export function analyzeVoiceFrame(
     ? { energy: level, viseme: 'rest', amount: 0 }
     : { energy: level, viseme, amount, ...(viseme === 'narrow' || viseme === 'closed' ? {} : { openness: round3(openness) }) }
   return { articulation, state, features: { rms, level, f1, f2, scores: frameScores } }
+}
+
+/**
+ * The state to go on from, every field sound: a missing or broken one (NaN, Infinity, out of range, from a host's
+ * copy or an earlier overflow) starts afresh instead of sticking for good.
+ */
+function soundState(previous: VoiceState | undefined): VoiceState {
+  const fresh = restingVoiceState()
+  if (!previous || typeof previous !== 'object') return fresh
+  const pick = (value: unknown, fallback: number, low: number, high: number): number =>
+    typeof value === 'number' && Number.isFinite(value) ? clamp(value, low, high) : fallback
+  const scores = { ...fresh.scores }
+  for (const shape of SHAPES) scores[shape] = pick(previous.scores?.[shape], 0, 0, 1)
+  const viseme = previous.viseme === 'rest' || SHAPES.includes(previous.viseme as VoiceShape) ? previous.viseme : 'rest'
+  return {
+    open: previous.open === true,
+    peak: pick(previous.peak, fresh.peak, MIN_PEAK, SAMPLE_LIMIT),
+    scores,
+    viseme,
+    held: pick(previous.held, 0, 0, 3600),
+    amount: pick(previous.amount, 0, 0, 1),
+    openness: pick(previous.openness, 1, 0, 1.2),
+    speaker: soundSpeaker(previous.speaker),
+  }
+}
+
+/** The newest `count` samples (or all), each finite and within ±SAMPLE_LIMIT. */
+function readable(samples: ArrayLike<number>, count: number): Float32Array {
+  const start = Math.max(0, samples.length - count)
+  const out = new Float32Array(samples.length - start)
+  for (let index = 0; index < out.length; index += 1) {
+    const value = samples[start + index]!
+    out[index] = Number.isFinite(value) ? clamp(value, -SAMPLE_LIMIT, SAMPLE_LIMIT) : 0
+  }
+  return out
 }
 
 function frameRms(samples: ArrayLike<number>, count: number): number {

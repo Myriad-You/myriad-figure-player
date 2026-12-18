@@ -9,8 +9,9 @@
 // release before 1.0.
 
 export type { VoiceAnalysis, VoiceAnalysisOptions, VoiceFeatures, VoiceFrame, VoiceShape, VoiceState } from './voice/analysis'
-export { analyzeVoiceFrame, restingVoiceState } from './voice/analysis'
+export { analyzeVoiceFrame, forgetSpeaker, restingVoiceState } from './voice/analysis'
 export type { SpeechArticulation, SpeechViseme, VoiceMouthPatch } from './voice/articulation'
 export { articulationDriverPatch, RESTING_MOUTH, VISEME_JAW } from './voice/articulation'
+export type { SpeakerSpread } from './voice/vowels'
 export type { VoiceMouth, VoiceMouthOptions, VoiceSource } from './voice/webAudio'
 export { createVoiceMouth } from './voice/webAudio'

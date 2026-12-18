@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import { RESTING_MOUTH } from './articulation'
-import { voice, VOWELS } from './synth.test-support'
+import { concat, voice, VOWELS } from './synth.test-support'
 import { createVoiceMouth } from './webAudio'
 
 // A stand-in for the few Web Audio pieces the mouth touches: nodes record what they are connected to, the
@@ -241,6 +241,70 @@ test('a held context made here is retried on read(), now and then, and when the 
     audio.dispatch('play')
     assert.equal(context!.resumes, 3, 'the listener went with dispose')
   }, false)
+})
+
+test('read() retries a held context about every half second, not every frame and not never', async () => {
+  mock.timers.enable({ apis: ['Date'], now: 0 })
+  try {
+    await withMadeContexts(async (made) => {
+      const mouth = createVoiceMouth(element())
+      const context = made[0]!
+      assert.equal(context.resumes, 1, 'tried at once')
+      mock.timers.tick(400)
+      mouth.read()
+      assert.equal(context.resumes, 1, 'not again within 0.4 s')
+      mock.timers.tick(200)
+      mouth.read()
+      assert.equal(context.resumes, 2, 'again by 0.6 s')
+      for (let step = 0; step < 10; step += 1) {
+        mock.timers.tick(100)
+        mouth.read()
+      }
+      assert.equal(context.resumes, 4, 'twice more over the next second')
+      mouth.dispose()
+    }, false)
+  }
+  finally {
+    mock.timers.reset()
+  }
+})
+
+test('forgetSpeaker() reads the next voice as from a cold start', () => {
+  // 6 s of a child, then a deep voice, in syllables of 0.2 s with 0.06 s between.
+  const names = ['a', 'i', 'u', 'e', 'o'] as const
+  const expected = { a: 'open', i: 'wide', u: 'round', e: 'wide', o: 'round' } as const
+  const syllables = (formants: typeof VOWELS.male, scale: number, f0: number, count: number): Float32Array[] =>
+    Array.from({ length: count }, (_, index) => concat(
+      voice({ f0, formants: formants[names[index % 5]!].map(formant => ({ ...formant, hz: formant.hz * scale })), rms: 0.1 }, 0.2, 48000),
+      new Float32Array(0.06 * 48000),
+    ))
+  const child = concat(...syllables(VOWELS.female, 1.2, 300, 23))
+  const switchAt = child.length / 48000
+  const signal = concat(child, ...syllables(VOWELS.male, 0.82, 85, 8))
+  // The share of the deep voice's first 2 s of syllables whose middle reads as their shape.
+  const right = (forget: boolean): number => {
+    const context = new FakeContext()
+    context.signal = signal
+    context.currentTime = 0.05
+    const mouth = createVoiceMouth(stream(), { context: asContext(context) })
+    let hits = 0
+    let count = 0
+    for (let frame = 0; context.currentTime < switchAt + 8 * 0.26; frame += 1, context.currentTime = 0.05 + frame / 60) {
+      if (forget && context.currentTime >= switchAt && context.currentTime < switchAt + 1 / 60) mouth.forgetSpeaker()
+      const viseme = mouth.articulation().viseme
+      const into = context.currentTime - switchAt
+      const syllable = Math.floor(into / 0.26)
+      if (into < 0 || into - syllable * 0.26 < 0.09 || into - syllable * 0.26 > 0.2) continue
+      count += 1
+      if (viseme === expected[names[syllable % 5]!]) hits += 1
+    }
+    mouth.dispose()
+    return hits / count
+  }
+  const forgotten = right(true)
+  const kept = right(false)
+  assert.ok(forgotten >= 0.8, `with it ${forgotten.toFixed(2)}`)
+  assert.ok(forgotten >= kept + 0.15, `with it ${forgotten.toFixed(2)}, without ${kept.toFixed(2)}`)
 })
 
 test('a source that cannot be listened to leaves nothing behind', async () => {

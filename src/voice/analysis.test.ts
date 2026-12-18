@@ -1,4 +1,4 @@
-import type { VoiceAnalysis } from './analysis'
+import type { VoiceAnalysis, VoiceState } from './analysis'
 import type { SpeechViseme } from './articulation'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -199,6 +199,59 @@ test('bad samples and odd frames do not break the reading', () => {
   assert.equal(analyzeVoiceFrame({ samples: plain, sampleRate: 48000, seconds: Number.NaN }).articulation.viseme, 'open')
 })
 
+/** Whether every number in the state, however deep, is finite. */
+function allFinite(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (value && typeof value === 'object') return Object.values(value).every(allFinite)
+  return true
+}
+
+test('samples far out of range are clipped: nothing overflows, and the voice after them opens the mouth again', () => {
+  const sampleRate = 48000
+  // Plain numbers, as a host's own buffer might hold: 1e200 squared is Infinity in double precision; 1e30 is not,
+  // but would hold the gain's peak at 1e29 and the mouth shut for minutes after.
+  let state: VoiceState | undefined
+  for (const scale of [1e200, 1e30]) {
+    const huge = Array.from(vowel(VOICES[1], 'a', 0.3, sampleRate), sample => sample * scale)
+    state = undefined
+    for (let end = 2048; end <= huge.length; end += sampleRate / 60) {
+      const reading = analyzeVoiceFrame({ samples: huge.slice(end - 2048, end), sampleRate, seconds: 1 / 60 }, state)
+      assert.ok(Number.isFinite(reading.features.rms) && reading.features.rms <= 1, `${scale}: rms ${reading.features.rms}`)
+      state = reading.state
+    }
+    assert.ok(allFinite(state), JSON.stringify(state))
+    assert.ok(state!.peak <= 1)
+  }
+  const voiceAfter = listen(concat(silence(1, sampleRate), vowel(VOICES[1], 'a', 8, sampleRate)), sampleRate, undefined, undefined, undefined, state)
+  assert.ok(voiceAfter.every(reading => allFinite(reading.state)))
+  assert.ok(voiceAfter.at(-1)!.articulation.amount > 0.7, `amount ${voiceAfter.at(-1)!.articulation.amount}`)
+})
+
+test('a broken state handed back (NaN, Infinity, missing parts) starts those parts afresh instead of keeping them', () => {
+  const sampleRate = 48000
+  const sound = vowel(VOICES[1], 'a', 0.3, sampleRate)
+  const fresh = listen(sound, sampleRate)
+  const good = listen(sound, sampleRate)[10]!.state
+  const broken = [
+    { ...good, peak: Number.NaN },
+    { ...good, peak: Infinity },
+    { ...good, amount: Number.NaN, openness: -Infinity, held: Number.NaN },
+    { ...good, scores: { ...good.scores, open: Number.NaN } },
+    { ...good, speaker: { ...good.speaker, f1: Number.NaN, f2Var: Infinity, seen: Number.NaN } },
+    { ...good, speaker: undefined as unknown as VoiceState['speaker'] },
+    { ...good, viseme: 'shout' as SpeechViseme },
+  ]
+  for (const state of broken) {
+    const readings = listen(sound, sampleRate, undefined, undefined, undefined, state)
+    assert.ok(readings.every(reading => allFinite(reading.state)), JSON.stringify(state))
+    assert.equal(readings.at(-1)!.articulation.viseme, 'open')
+    assert.ok(readings.at(-1)!.articulation.amount > 0.7)
+  }
+  // A NaN peak is the starting peak again, read on as if from silence.
+  const fromNaN = listen(sound, sampleRate, undefined, undefined, undefined, { ...restingVoiceState(), peak: Number.NaN })
+  assert.deepEqual(fromNaN.at(-1)!.articulation, fresh.at(-1)!.articulation)
+})
+
 test('after a burst, a quiet voice still opens the gate', () => {
   const sampleRate = 48000
   for (const pause of [2, 0.5]) {
@@ -297,6 +350,16 @@ test('a vowel with breath noise 14 dB under it is still the vowel, not a hiss', 
   }
 })
 
+test('a sound between two shapes reads as open, opening less on a low F1 than an a', () => {
+  // F1 300 Hz, F2 1800 Hz: as near an i as a u, so no shape is sure, and the low F1 opens the mouth only so far.
+  const between = voice({ f0: 140, formants: [{ hz: 300, bandwidth: 70 }, { hz: 1800, bandwidth: 100 }, { hz: 2700, bandwidth: 150 }], rms: 0.1 }, 0.5, 48000)
+  const last = listen(between, 48000).at(-1)!.articulation
+  assert.equal(last.viseme, 'open')
+  assert.ok(last.openness! < 0.7, `openness ${last.openness}`)
+  const a = listen(vowel(VOICES[1], 'a', 0.5, 48000), 48000).at(-1)!.articulation
+  assert.equal(a.openness, 1)
+})
+
 test('a window too short for a spectrum reads the loudness alone, as an open mouth', () => {
   const sampleRate = 48000
   const sound = vowel(VOICES[0], 'i', 0.5, sampleRate)
@@ -323,8 +386,8 @@ test('after hearing a speaker\'s vowels, a voice far from the reference is read 
     const readings = listen(small(name, 0.4), sampleRate, undefined, undefined, undefined, state)
     assert.equal(readings.at(-1)!.articulation.viseme, shape, name)
   }
-  // One vowel held a long time is not taken for the speaker's whole spread.
+  // One vowel held a long time is not taken for the speaker's whole spread, nor learned from past about a second.
   const held = listen(small('a', 3), sampleRate)
-  assert.ok(held.at(-1)!.state.speaker.seen > 2)
+  assert.ok(held.at(-1)!.state.speaker.seen < 1.2)
   assert.deepEqual(new Set(held.slice(30).map(reading => reading.articulation.viseme)), new Set([cold.at(-1)!.articulation.viseme]))
 })

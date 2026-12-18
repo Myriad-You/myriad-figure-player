@@ -1,6 +1,6 @@
 import type { VoiceAnalysis, VoiceAnalysisOptions, VoiceState } from './analysis'
 import type { SpeechArticulation, VoiceMouthPatch } from './articulation'
-import { analyzeVoiceFrame, restingVoiceState } from './analysis'
+import { analyzeVoiceFrame, forgetSpeaker, restingVoiceState } from './analysis'
 import { articulationDriverPatch, RESTING_MOUTH } from './articulation'
 
 // The voice reading on Web Audio: an AnalyserNode taps the source, and each read() takes its newest samples through
@@ -36,6 +36,12 @@ export interface VoiceMouth {
   readonly context: AudioContext
   /** Resumes the context, for a host to call from a user gesture (a click) when the browser has held it. */
   resume: () => Promise<void>
+  /**
+   * Forgets the speaker's resonances learned so far (the gain is kept): for when the host knows another person is
+   * about to speak (a new caller, another character's line). A new voice is also noticed without it, within about
+   * two seconds of speech.
+   */
+  forgetSpeaker: () => void
   /** Stops listening. Leaves the source as it was given, except an element's sound, which stays routed out. */
   dispose: () => void
 }
@@ -183,6 +189,9 @@ export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions
     read: () => disposed ? { ...RESTING_MOUTH } : articulationDriverPatch(update()),
     articulation: () => update(),
     resume: () => context.resume(),
+    forgetSpeaker() {
+      if (state) state = forgetSpeaker(state)
+    },
     dispose() {
       if (disposed) return
       disposed = true
@@ -205,7 +214,10 @@ export function createVoiceMouth(source: VoiceSource, options: VoiceMouthOptions
   }
 }
 
-/** About 43 ms of audio: 2048 samples at 44.1 or 48 kHz. */
+/**
+ * About 43 ms of audio, a power of two: 2048 samples at 44.1 or 48 kHz, 512 (32 ms) at 16 kHz. The reading takes the
+ * most samples, a power of two, within 50 ms, so a longer buffer would add nothing.
+ */
 function analyserSize(sampleRate: number): number {
   return Math.min(32768, Math.max(256, 2 ** Math.round(Math.log2(sampleRate * 0.043))))
 }
