@@ -41,6 +41,12 @@ pub(crate) fn loose_fields(json: &RawValue) -> Option<HashMap<String, &RawValue>
     loose(json)
 }
 
+/// A manifest's fields, each still to be read: one that is of no use to its reader, or cannot be read, keeps none of the
+/// others from being.
+pub(crate) fn manifest_fields(manifest: &[u8]) -> Option<HashMap<String, &RawValue>> {
+    serde_json::from_slice(manifest).ok()
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 pub struct Point {
     pub x: f32,
@@ -1584,7 +1590,7 @@ impl Rig {
         // Her top goes with her chest as her rig skins it to its chest bone, a chest not measured by vision
         // (`chestProfileUsesGeometryWeights`, `buildChestWeightField`).
         if playback.chest_profile.as_ref().is_some_and(|c| c.enabled && c.source != "ai-vision") {
-            playback.chest_weights = serde_json::from_slice(manifest).ok().and_then(|m: serde_json::Value| crate::chest::WeightField::read(&m));
+            playback.chest_weights = crate::chest::WeightField::of(manifest);
         }
         // Her face's outline is read from her face as it came, before the skin under her hair is filled
         // (`headSilhouetteFromFace` before `fillHiddenSkinSteps`, layerGpuBinding.ts).

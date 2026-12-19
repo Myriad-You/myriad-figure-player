@@ -789,6 +789,31 @@ fn what_is_beside_the_playback_never_has_a_package_refused() {
         assert_eq!(json!({"torsoTwistScale": outfit.torso_twist_scale, "secondaryMotionScale": outfit.secondary_motion_scale}), case["outfit"], "{name}");
         assert_eq!(json!(read.parts.iter().map(|p| json!([p.id, p.slot, p.variant])).collect::<Vec<_>>()), case["parts"], "{name}");
     }
+    // What cannot be read beside her takes nothing else from her: her poses, her light's atlas and her chest's own skin.
+    let mut figure = serde_json::from_str::<serde_json::Value>(include_str!("../../../contracts/figure_package_conformance.json")).unwrap()["packages"]["v8"].take();
+    figure["chestProfile"]["source"] = json!("geometry-fallback");
+    figure["chestProfile"]["enabled"] = json!(true);
+    let vertex = |x: f64, y: f64| json!({"position": {"x": x, "y": y}, "joints": [1], "weights": [x]});
+    let top = json!([vertex(0.25, 0.5), vertex(0.75, 0.5), vertex(0.25, 1.0), vertex(0.75, 1.0)]);
+    let atlas = png_bytes(64, 64, [90, 80, 70, 255]);
+    let read = |beside: &str| {
+        let manifest = format!(
+            "{{{beside}\"bones\":[{{\"id\":\"root\"}},{{\"id\":\"a25d-chest\"}}],\"parts\":[{{\"id\":\"a25d-face\",\"note\":1e400}},{{\"id\":\"a25d-topwear\",\"variant\":1e400,\"vertices\":{top}}}],\"anime25dPlayback\":{figure}}}"
+        );
+        let rig = crate::Rig::read(manifest.as_bytes(), &atlas).unwrap_or_else(|e| panic!("{beside}: {e}"));
+        let chest = rig.playback.chest_weights.as_ref().unwrap_or_else(|| panic!("{beside}: her chest's skin")).sample(0.5, 0.75);
+        let light = crate::light::atlas_of(manifest.as_bytes(), &atlas).unwrap_or_else(|e| panic!("{beside}: {e}"));
+        let mut player = crate::FigurePlayer::with_driving(rig, crate::BasicDriving::new(|| 0.5)).unwrap();
+        player.tick(1.0 / 60.0);
+        (chest, light, player.get_pose().unwrap_or_else(|| panic!("{beside}: a pose")).figure().to_string())
+    };
+    let plain = read("");
+    assert_eq!(plain.0, 0.5);
+    for beside in ["\"outfitProfile\":{\"torsoTwistScale\":1e400},", "\"outfitProfile\":\"\\ud800\",", "\"motionProfile\":1e400,"] {
+        assert!(read(beside) == plain, "{beside}");
+    }
+    let deep = format!("\"outfitProfile\":{}{},", "[".repeat(300), "]".repeat(300));
+    assert!(read(&deep) == plain);
     // Nothing that is no JSON is read, and her playback is held to all it was.
     let read = |text: &str| Playback::read(text.as_bytes()).map(|_| ()).map_err(|e| e.0);
     assert_eq!(read(&format!("{{\"parts\":[nul],\"anime25dPlayback\":{playback}}}")), Err("unreadable rig playback"));

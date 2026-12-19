@@ -1,5 +1,5 @@
 {
-  "about": "Manifests whose `outfitProfile` and `parts` are of types they should not be, read by all three players' tests: every one of them is played, since a player checks the playback alone. Each case's `fields` are a manifest's, as JSON text, put beside a playback. `outfit` is what her motion takes from her clothes, a scale that is null as if it were not written; `parts` is each part's id, slot and variant as the Rust port gives them (`Playback::parts`; an id that is no string is empty). Neither the web's player nor the Swift port gives her parts.",
+  "about": "Manifests whose `outfitProfile` and `parts` are of types they should not be, read by all three players' tests: the Rust and Swift ports play every one of them, as the web's player does, which checks the playback alone (its test reads what her motion takes from the manifest). Each case's `fields` are a manifest's, as JSON text, put beside a playback. `outfit` is what her motion takes from her clothes, a scale that is null as if it were not written; `parts` is each part's id, slot and variant as the Rust port gives them (`Playback::parts`; an id that is no string is empty). Neither the web's player nor the Swift port gives her parts.",
   "cases": [
     {
       "name": "neither written",
