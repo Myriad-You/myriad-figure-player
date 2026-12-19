@@ -66,7 +66,7 @@ public struct RigPreviewDocument: Sendable {
     }
 }
 
-/// A package's two files, read as the web's player reads them: of a manifest only the playback has to be sound. Whether
+/// A package's two files. Of a manifest only the playback has to be sound, as it is all the web's player checks. Whether
 /// the rest of it is a whole package is the host's to ask (`RigManifestDocument(data:)`, as `isRigManifest` on the web).
 public struct RigPreviewAsset: Sendable {
     public let document: RigPreviewDocument
@@ -76,8 +76,8 @@ public struct RigPreviewAsset: Sendable {
     /// The manifest's bytes as they came, NOT validated beyond the playback in them: fields of a whole package may be
     /// missing or wrong. Nil when a playback alone was given.
     public let unvalidatedManifestData: Data?
-    /// How far her clothes let her twist and swing her arms: the manifest's `outfitProfile` as the web's player reads it,
-    /// a whole package or not (a scale that is no number is as if not there; the motion's envelope keeps them in range).
+    /// How far her clothes let her twist and swing her arms: the manifest's `outfitProfile`, a whole package's
+    /// or not (a scale that is no number is as if not there; the motion's envelope keeps them in range).
     public let outfit: RigMotionEnvelope.Outfit?
     /// What her chest is weighted by: the manifest's fields, not validated but in a whole package.
     let manifestFields: JSONValue?

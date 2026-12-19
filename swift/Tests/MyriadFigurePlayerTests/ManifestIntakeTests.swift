@@ -85,6 +85,42 @@ private func turned(_ asset: RigPreviewAsset, frames: Int = 40) throws -> [[Doub
     }
 }
 
+/// Her chest's skin in a manifest that is not a whole package, read as the Rust port reads it (`WeightField::read`): a
+/// weight that is no number is none, and a vertex without its joints or weights leaves the whole topwear the chest's. So
+/// does a topwear of more vertices than a whole package may have.
+// On the main thread, as above.
+@Test @MainActor func aChestsSkinThatIsNotAsItShouldBeIsReadAsTheRustPortReadsIt() throws {
+    /// The chest's weights with what `change` makes of the topwear's vertices.
+    func field(_ change: (inout [JSONValue]) -> Void) throws -> RigChestPhysics.WeightField? {
+        let data = try package { fields in
+            fields["quality"] = nil
+            guard case .array(var parts)? = fields["parts"], case .object(var part) = parts[0], case .array(var vertices)? = part["vertices"] else { throw FigureError.invalid("parts") }
+            change(&vertices); part["vertices"] = .array(vertices); parts[0] = .object(part); fields["parts"] = .array(parts)
+        }
+        let asset = try RigPreviewAsset(playbackData: data, atlasData: atlas)
+        #expect(asset.manifest == nil)
+        return try asset.prepareSceneBindings().chestWeightField
+    }
+    func set(_ name: String, _ value: JSONValue?) -> (inout [JSONValue]) -> Void {
+        { vertices in if case .object(var vertex) = vertices[4] { vertex[name] = value; vertices[4] = .object(vertex) } }
+    }
+    let whole: [Float] = [0, 0.5, 1, 0, 0.4, 0.8, 0, 0.25, 0.5]
+    #expect(try field { _ in }?.weights == whole)
+    for weights in [[JSONValue.null, .number(1), .number(0), .number(0)], [.string("0.4")], []] {
+        #expect(try field(set("weights", .array(weights)))?.weights == whole.enumerated().map { $0.offset == 4 ? 0 : $0.element }, "\(weights)")
+    }
+    for name in ["joints", "weights"] {
+        for value in [nil, JSONValue.null, .number(1)] as [JSONValue?] { #expect(try field(set(name, value)) == nil, "\(name) \(String(describing: value))") }
+    }
+    // A grid all in one row, one past a whole package's most, and as many as it may have.
+    let most = Int(try #require(RigContract.read()["limits"]["maxVerticesPerPart"].finiteNumber))
+    func row(_ count: Int) -> (inout [JSONValue]) -> Void {
+        { $0 = (0..<count).map { .object(["position": .object(["x": .number(Double($0)), "y": .number(0)]), "joints": .array([.number(1)]), "weights": .array([.number(1)])]) } }
+    }
+    #expect(try field(row(most))?.weights.count == most)
+    #expect(try field(row(most + 1)) == nil)
+}
+
 /// Kept and read again, a manifest is the one it was to the byte, a whole package or not, with its outfit; a playback
 /// alone is kept as one.
 @Test func aPackageKeptIsReadAgainAsItCame() throws {
