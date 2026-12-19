@@ -96,6 +96,11 @@ test('a hanging piece\'s pose is what the GPU has of it, though a move too small
     assert.equal(x(), 0)
     tick(8.0008)
     assert.deepEqual(held.get(vertexBuffer), drawn, 'as she was without the pose shown')
+    // Sent on and back: each time by where it was last sent, not by where it was first.
+    tick(16)
+    assert.equal(Math.round(x()), 16)
+    tick(8)
+    assert.equal(Math.round(x()), 8)
   } finally {
     player.dispose()
     restore()
