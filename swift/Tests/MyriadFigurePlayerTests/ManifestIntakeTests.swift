@@ -56,6 +56,23 @@ private func turned(_ asset: RigPreviewAsset, frames: Int = 40) throws -> [[Doub
     #expect(bare.manifest == nil && bare.unvalidatedManifestData == nil && bare.outfit == nil)
 }
 
+/// A manifest whose outfit and parts are of types they should not be is played all the same, what is so as if it were not
+/// written, as in the other players (src/fixtures/manifestTypes.json).
+@Test func whatIsBesideThePlaybackNeverHasAPackageRefused() throws {
+    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../src/fixtures/manifestTypes.json").standardizedFileURL
+    let shared = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
+    guard case .array(let cases) = shared["cases"] else { throw FigureError.invalid("cases") }
+    #expect(cases.count > 20)
+    let bare = String(decoding: try package { $0 = ["anime25dPlayback": $0["anime25dPlayback"]!] }, as: UTF8.self).dropFirst()
+    for one in cases {
+        guard case .string(let name) = one["name"], case .string(let fields) = one["fields"] else { throw FigureError.invalid("case") }
+        let asset = try RigPreviewAsset(playbackData: Data("{\(fields)\(fields.isEmpty ? "" : ",")\(bare)".utf8), atlasData: atlas)
+        #expect(asset.manifest == nil, "\(name)")
+        #expect(asset.outfit?.torsoTwistScale == one["outfit"]["torsoTwistScale"].finiteNumber, "\(name)")
+        #expect(asset.outfit?.secondaryMotionScale == one["outfit"]["secondaryMotionScale"].finiteNumber, "\(name)")
+    }
+}
+
 /// What a manifest that is not a whole package says of her clothes and her chest moves her as a whole one's does. A scale
 /// that is no number is as if not there.
 // On the main thread: binding a package takes more stack than a test task's thread has, in a debug build.

@@ -7,6 +7,8 @@
 
 use serde_json::Value;
 
+use crate::package::{loose, loose_fields, manifest_fields};
+
 /// The light with every value in range and every default filled in (`ResolvedFigureLight`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Light {
@@ -696,10 +698,15 @@ pub fn uniforms(light: &Light, width: f64, height: f64, surface: bool, time: f64
 /// fills or cuts them. Its width and height are the PNG's; straight RGBA.
 pub fn atlas_of(manifest: &[u8], atlas_png: &[u8]) -> Result<(u32, u32, Vec<u8>), crate::package::RigError> {
     let invalid = crate::package::RigError("rig manifest invalid");
-    let json: Value = serde_json::from_slice(manifest).map_err(|_| invalid.clone())?;
-    let playback = json.get("anime25dPlayback").unwrap_or(&json);
-    let layers: Vec<AtlasLayer> = playback["layers"]
-        .as_array()
+    let said = || {
+        let fields = manifest_fields(manifest)?;
+        let playback = match fields.get("anime25dPlayback") {
+            Some(playback) => loose_fields(playback)?,
+            None => fields,
+        };
+        loose::<Vec<Value>>(playback.get("layers")?)
+    };
+    let layers: Vec<AtlasLayer> = said()
         .ok_or(invalid)?
         .iter()
         .map(|l| AtlasLayer {

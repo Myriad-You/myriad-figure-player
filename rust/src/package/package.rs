@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use serde::Deserialize;
+use serde_json::value::RawValue;
 
 /// The largest manifest the player reads.
 pub const MANIFEST_MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -29,6 +30,22 @@ impl fmt::Display for RigError {
 }
 
 impl std::error::Error for RigError {}
+
+/// `json` as a `T`, or none of another type (or of a number too large for one): as if it were not written.
+pub(crate) fn loose<'a, T: Deserialize<'a>>(json: &'a RawValue) -> Option<T> {
+    serde_json::from_str(json.get()).ok()
+}
+
+/// An object's fields by name, the last of two with one name, as the web has them; none of anything else.
+pub(crate) fn loose_fields(json: &RawValue) -> Option<HashMap<String, &RawValue>> {
+    loose(json)
+}
+
+/// A manifest's fields, each still to be read: one that is of no use to its reader, or cannot be read, keeps none of the
+/// others from being.
+pub(crate) fn manifest_fields(manifest: &[u8]) -> Option<HashMap<String, &RawValue>> {
+    serde_json::from_slice(manifest).ok()
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 pub struct Point {
@@ -1185,13 +1202,14 @@ impl Playback {
     /// The playback in `manifest`, checked the way the Mac's preview checks it.
     pub fn read(manifest: &[u8]) -> Result<Playback, RigError> {
         #[derive(Deserialize)]
-        struct Outer {
+        struct Outer<'a> {
             #[serde(rename = "anime25dPlayback")]
             playback: Option<Playback>,
-            #[serde(default, rename = "outfitProfile")]
-            outfit: Option<crate::envelope::Outfit>,
-            #[serde(default)]
-            parts: Vec<crate::capability::Part>,
+            // The web's player checks the playback alone: these are read as it reads them (`loose`), never a reason to refuse her.
+            #[serde(borrow, default, rename = "outfitProfile")]
+            outfit: Option<&'a RawValue>,
+            #[serde(borrow, default)]
+            parts: Option<&'a RawValue>,
         }
         if manifest.len() > MANIFEST_MAX_BYTES {
             return Err(RigError("rig manifest too large"));
@@ -1307,8 +1325,8 @@ impl Playback {
             layer.id = id;
         }
         playback.check()?;
-        playback.outfit = outer.outfit;
-        playback.parts = outer.parts;
+        playback.outfit = outer.outfit.and_then(crate::envelope::Outfit::loose);
+        playback.parts = crate::capability::Part::loose(outer.parts);
         Ok(playback)
     }
 
@@ -1572,7 +1590,7 @@ impl Rig {
         // Her top goes with her chest as her rig skins it to its chest bone, a chest not measured by vision
         // (`chestProfileUsesGeometryWeights`, `buildChestWeightField`).
         if playback.chest_profile.as_ref().is_some_and(|c| c.enabled && c.source != "ai-vision") {
-            playback.chest_weights = serde_json::from_slice(manifest).ok().and_then(|m: serde_json::Value| crate::chest::WeightField::read(&m));
+            playback.chest_weights = crate::chest::WeightField::of(manifest);
         }
         // Her face's outline is read from her face as it came, before the skin under her hair is filled
         // (`headSilhouetteFromFace` before `fillHiddenSkinSteps`, layerGpuBinding.ts).
