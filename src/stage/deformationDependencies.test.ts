@@ -1,6 +1,7 @@
-import type { Anime25DStickerFaceMotion } from './stickerFaceMotion'
+import type { Anime25DStickerFaceMotion } from '../face/stickerFaceMotion'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import {
   ANIME25D_DEFORMATION_EYE,
   ANIME25D_DEFORMATION_JAW,
@@ -15,7 +16,6 @@ import {
   resolveAnime25DDeformationDependencies,
   shouldUpdateAnime25DLayerGeometry,
 } from './deformationDependencies'
-import { IDENTITY_DRIVER } from './driver'
 
 const ALL =
   ANIME25D_DEFORMATION_EYE |

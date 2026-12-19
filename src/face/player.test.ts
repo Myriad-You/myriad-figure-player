@@ -1,6 +1,6 @@
-import type { Anime25DDriver } from './driver'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DPlaybackLayer } from '../package/types'
 import type { SpeechMouthMaterial } from './mouthTransition'
-import type { Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
@@ -9,7 +9,7 @@ import {
   IDENTITY_DRIVER,
   sanitizeDriverPatch,
   WORKBENCH_DRIVER,
-} from './driver'
+} from '../motion/driver'
 import {
   compileAnime25DMouthMorphSources,
   createAnime25DOpacityFrame,

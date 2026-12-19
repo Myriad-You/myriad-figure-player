@@ -1,9 +1,9 @@
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import type { Anime25DLayerBindingInput } from './layerGrid'
-import type { Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { anime25DLayerGroup } from '../rig/anime25dLayerSemantics'
+import { anime25DLayerGroup } from '../package/anime25dLayerSemantics'
 import { buildAnime25DLayerBinding } from './layerBinding'
 
 const face = { x0: 300, y0: 200, x1: 700, y1: 640, cx: 500, cy: 420 }

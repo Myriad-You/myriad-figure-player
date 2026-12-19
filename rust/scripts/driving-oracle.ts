@@ -1,5 +1,5 @@
 // What the TypeScript player's own driving (`Anime25DBasicDriving`, as `FigurePlayer` steps it) writes, substep by
-// substep, for rust/src/tests_driving.rs and swift/Tests/MyriadFigurePlayerTests/DrivingTests.swift: the test figure
+// substep, for rust/src/tests/tests_driving.rs and swift/Tests/MyriadFigurePlayerTests/DrivingTests.swift: the test figure
 // (src/fixtures/test-figure/) bound four ways (a bust; standing on the canvas's bottom; a bust with turn keys of her head
 // and body, a collar, sleeves and an outfit that holds her in; and that one standing), each driven through the same
 // `SCRIPT` at its own frame rate (`RATES`: steady, slow, quick, and frames long enough to be split and caught up on). Each substep: its `dt` and `time` as the stage's clock gives them (stage.ts `tick`),
@@ -11,16 +11,16 @@
 //
 //   pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json
 
-import type { Anime25DDriver } from '../../src/anime25drig/driver'
-import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
+import type { Anime25DDriver } from '../../src/motion/driver'
+import type { Anime25DPlaybackDocument } from '../../src/package/types'
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
-import { Anime25DBasicDriving } from '../../src/anime25drig/basicDriving'
-import { animationCatchupSeconds, animationElapsedSeconds, animationSubstepCount } from '../../src/anime25drig/frameClock'
-import { deriveAnime25DMotionEnvelopeProfile } from '../../src/anime25drig/motionEnvelope'
-import { readAnime25DPlayback } from '../../src/anime25drig/packageFormat'
-import { resolveAnime25DLayerSemantics } from '../../src/rig/anime25dLayerSemantics'
-import { driverManifest } from '../../src/anime25drig/driverManifest'
+import { Anime25DBasicDriving } from '../../src/motion/basicDriving'
+import { animationCatchupSeconds, animationElapsedSeconds, animationSubstepCount } from '../../src/player/frameClock'
+import { deriveAnime25DMotionEnvelopeProfile } from '../../src/motion/motionEnvelope'
+import { readAnime25DPlayback } from '../../src/package/packageFormat'
+import { resolveAnime25DLayerSemantics } from '../../src/package/anime25dLayerSemantics'
+import { driverManifest } from '../../src/motion/driverManifest'
 
 /** What a host does at a moment (seconds of the stage's clock, before the frame that passes it is ticked). */
 type Step =

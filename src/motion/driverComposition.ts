@@ -1,14 +1,14 @@
-import type { Anime25DCryMouthMotion } from './cryMotion'
+import type { Anime25DCryMouthMotion } from '../face/cryMotion'
 import type { Anime25DDriver } from './driver'
 import type { PoseResponseController } from './poseResponse'
-import { sampleCryMouthMotion } from './cryMotion'
-import { IDENTITY_DRIVER } from './driver'
+import { sampleCryMouthMotion } from '../face/cryMotion'
 import {
   stepMouthForm,
   stepMouthOpen,
   stepMouthSeal,
   stepMouthShape,
-} from './mouthResponse'
+} from '../face/mouthResponse'
+import { IDENTITY_DRIVER } from './driver'
 import { isContinuousPoseKey } from './poseResponse'
 
 // How a driving turns an authored driver into the one drawn: the pointer's pull on head and eyes, the

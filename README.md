@@ -266,10 +266,34 @@ pnpm check-gl --software   # 真 WebGL2 上编译网页播放器的着色器、�
 
 - **真 GL 检查**：单元测试用的是不编译着色器的替身 WebGL，着色器编不过（比如用了 GLSL 保留字）只在真 GL 上暴露，而播放器遇到光照、胸像淡出、转圈贴纸的着色器链接失败时会照常画下去、只是不画那一步。`pnpm check-gl`（`scripts/check-gl.ts`）在浏览器的真 WebGL2 上画测试形象：不打光、每个光照预设和一个全开的光（带光照图集）、胸像淡出、转圈贴纸、图集三种取样变体并切回默认；再画一个带建模手臂的形象（`armFigure.test-support.ts`）把两侧手臂举起来。以下情况都算失败：任何着色器编译或程序链接失败；`getError` 不为零；预期的程序没有全部链接过（各取样变体、光照、胸像淡出、贴纸，以及手臂的 8 个程序）；某种光或贴纸没让画面有任何变化；某一帧什么都没画，或取样变体那几帧里人物不到完整时的一半；手臂退回平面画法。`--software` 用无头外壳里的 SwiftShader（CI 这样跑），不加时 Chromium 用完整浏览器的新无头模式、走本机 GPU（打印的渲染器名可核对）。`--engine firefox|webkit` 换引擎，`--headed` 开窗口画（Linux CI 上 Firefox 无头没有 WebGL，在 xvfb 里这样跑）。
 
+- **源码目录**：三端用同一套文件夹名，TypeScript 在 `src/`、Rust 在 `rust/src/`、Swift 在 `swift/Sources/MyriadFigurePlayer/`（首字母大写）。新文件放进对应的夹子。Rust 的新模块还要在 `rust/src/lib.rs` 加一条带 `#[path]` 的声明（`arm3d/` 里的在 `arm3d/mod.rs` 声明，`stage` 的两个子模块在 `stage/stage.rs` 声明）。测试：TypeScript 的和被测文件放在一起，Rust 的在 `rust/src/tests/`、`rust/src/arm3d/tests.rs`，或写在模块文件里，Swift 的在 `swift/Tests/`；几端共用的用例在 `src/fixtures/` 和 `rust/fixtures/`。
+
+  | 文件夹 | 内容 |
+  | --- | --- |
+  | `package` | 读包：版本、校验、数据类型、图层语义（TypeScript 的 `package/manifest` 是清单的契约与校验） |
+  | `bind` | 载入时做一次的准备：读图集像素、把包编成能画的图层（TypeScript、Swift） |
+  | `mesh` | 图层与衣服的网格 |
+  | `head` | 转头、头壳、关键形、姿势修正 |
+  | `face` | 眼、眉、嘴、表情图形、贴纸脸 |
+  | `hair` | 头发 |
+  | `clothes` | 衣服与饰物、拆件、部件摆动 |
+  | `body` | 躯干、骨架、站姿、胸 |
+  | `skin` | 动起来才露出来的皮肤与接缝 |
+  | `arms` | 平面的手臂与手势 |
+  | `arm3d` | 建模的手势臂 |
+  | `motion` | 驱动、眨眼、待机晃动、惯性、动作幅度 |
+  | `stage` | 每一帧怎么拼起来、换包 |
+  | `pose` | 存帧：姿势数据、PNG 与序列帧 |
+  | `light` | 灯光 |
+  | `render` | 绘制、着色器、图集取样 |
+  | `player` | 自己走动的播放器、帧时钟、触摸命中、逐帧数值 |
+  | `edit` | 编辑与调姿势用（TypeScript、Swift） |
+  | `performance`、`voice` | 表演词表、按声音动嘴（只有 TypeScript） |
+
 - **打包与发版**：`package.json` 顶层 `exports` 指向 `src/` 以支持从 Git 直接消费源码；`publishConfig.exports` 会在打包发布时切换为 `dist/`，因此必须使用 `pnpm pack` / `pnpm publish`（`npm pack` 不会替换 `exports`）。`.github/workflows/release.yml` 在推送版本 tag（`v*.*.*`）时执行校验与 npm OIDC 可信发布（带 provenance）；若 `package.json` 含 `private: true`、版本仍为 `0.0.0`、tag 与版本不一致或提交不在 `main` 上，会在构建前中止。发布前还要求被标的提交推上 `main` 时那次 CI 已经跑完、最新一轮的每一项（含 rust、swift）都通过（`scripts/check-release-ci.sh`）；找不到那次 CI、还在跑或有一项没过都会中止并写明原因，CI 补绿（取消的任务用 `gh run rerun <id> --failed` 重跑）后重跑发布流水线即可。
 - **第三方许可打包说明**：每个编译产物 JS 头部均保留 `/*! ... */` 第三方署名注释，[LICENSE](LICENSE) 末尾附有第三方 MIT 全文，[NOTICE](NOTICE) 列出源码归属。webpack（terser）压缩会提取至 `*.LICENSE.txt`；Vite 8 默认剥离许可注释，请开启 `build.license: true` 以生成包含本包及第三方完整许可的 `.vite/license.md`。
 - **共享契约副本**：`contracts/merope_rig_contract.json`、`contracts/merope_performance_contract.json` 与 `contracts/figure_package_conformance.json` 是 [Myriad-You/myriad-core](https://github.com/Myriad-You/myriad-core) 对应契约与一致性文件的逐字节副本，**禁止直接手改**。副本来源提交记录在 `contracts/core-revision`，由 `src/performance/vocabulary.contract.test.ts` 与 CI 脚本 `scripts/check-contract-copies.sh` 逐字校验。
-- **驱动参数清单**：`docs/driver.json` 列出每个驱动字段的静止值、范围和版本 1 的旧名，给其他语言的宿主（引擎插件、原生播放器）读。它由 `driverManifest()` 写出，`src/anime25drig/driverManifest.test.ts` 校验两者一致（`DRIVER_MANIFEST_UPDATE=1 pnpm test` 重写），Rust 端 `rust/src/tests.rs`、Swift 端 `swift/Tests/MyriadFigurePlayerTests/PlayerTests.swift` 双向校验各自旧名表：每个键的静止值和范围与它一致，它里的每个数值也都是各自的一个键。它是各端参数范围的唯一清单，游戏引擎导出包里的 `parameters.json` 就是它，末尾加上原生核心还不支持的部分（`engineCore`，来自 `docs/engine-support.json`）。JS 宿主可用 `@myriad-you/figure-player/driver.json` 取到它。
+- **驱动参数清单**：`docs/driver.json` 列出每个驱动字段的静止值、范围和版本 1 的旧名，给其他语言的宿主（引擎插件、原生播放器）读。它由 `driverManifest()` 写出，`src/motion/driverManifest.test.ts` 校验两者一致（`DRIVER_MANIFEST_UPDATE=1 pnpm test` 重写），Rust 端 `rust/src/tests/tests.rs`、Swift 端 `swift/Tests/MyriadFigurePlayerTests/PlayerTests.swift` 双向校验各自旧名表：每个键的静止值和范围与它一致，它里的每个数值也都是各自的一个键。它是各端参数范围的唯一清单，游戏引擎导出包里的 `parameters.json` 就是它，末尾加上原生核心还不支持的部分（`engineCore`，来自 `docs/engine-support.json`）。JS 宿主可用 `@myriad-you/figure-player/driver.json` 取到它。
 
 ## 许可
 

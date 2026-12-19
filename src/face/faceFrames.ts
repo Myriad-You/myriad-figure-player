@@ -1,10 +1,11 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DPlayback } from '../package/types'
+import type { Anime25DDeformationChangeState } from '../stage/deformationDependencies'
 import type { Anime25DClosedEyePresentation } from './closedEyePresentation'
 import type { ContinuousMouthTexture } from './continuousMouthTexture'
-import type { Anime25DDeformationChangeState } from './deformationDependencies'
-import type { Anime25DDriver } from './driver'
 import type { Anime25DExpressionDeformationFrame } from './expressionDeformation'
 import type { Anime25DIrisRebound } from './irisRebound'
-import type { Anime25DGpuLayer } from './layerGpuBinding'
 import type { Anime25DMouthDeformationFrame } from './mouthDeformation'
 import type {
   Anime25DMouthMorphSources,
@@ -13,12 +14,11 @@ import type {
 } from './mouthRuntime'
 import type { SpeechMouthMaterial } from './mouthTransition'
 import type { Anime25DStickerFaceMotion } from './stickerFaceMotion'
-import type { Anime25DPlayback } from './types'
-import { resolveAnime25DFaceFrame } from '../expressionShapes/faceFrame'
 import {
   captureAnime25DDeformationChanges,
   createAnime25DDeformationChangeState,
-} from './deformationDependencies'
+} from '../stage/deformationDependencies'
+import { resolveAnime25DFaceFrame } from './faceFrame'
 import {
   applyMouthTransitionBridge,
   compileAnime25DMouthMorphSources,

@@ -2,7 +2,7 @@
 // speaking one, stays half way and goes down, her lips parting and shutting and the shape she says changing all the
 // while, and as her silly mouth and her crying one come over it: with her speaking mouths drawn each for itself, and
 // painted as they move. And the choice alone (`steps`), asked step after step about where one mouth takes over from
-// another, two are called for alike and a handoff is half done. rust/src/tests_mouth.rs and swift/Tests/MyriadFigurePlayerTests/MouthOracleTests.swift hold the
+// another, two are called for alike and a handoff is half done. rust/src/tests/tests_mouth.rs and swift/Tests/MyriadFigurePlayerTests/MouthOracleTests.swift hold the
 // native players to it. Run from the repository root, with Chromium from `pnpm exec playwright install chromium`:
 //
 //   pnpm exec tsx rust/scripts/mouth-oracle.ts > rust/fixtures/mouth-oracle.json
@@ -11,10 +11,10 @@ import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
-import { IDENTITY_DRIVER } from '../../src/anime25drig/driver'
-import { ANIME25D_MOUTH_MATERIALS } from '../../src/anime25drig/mouthProfile'
-import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityFrame } from '../../src/anime25drig/mouthRuntime'
-import { MouthTransitionController } from '../../src/anime25drig/mouthTransition'
+import { IDENTITY_DRIVER } from '../../src/motion/driver'
+import { ANIME25D_MOUTH_MATERIALS } from '../../src/face/mouthProfile'
+import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityFrame } from '../../src/face/mouthRuntime'
+import { MouthTransitionController } from '../../src/face/mouthTransition'
 
 type Json = any
 const DIR = new URL('../../src/fixtures/test-figure/', import.meta.url)

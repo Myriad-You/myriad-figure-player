@@ -12,16 +12,16 @@ MIT License, Copyright (c) 2026 hakoniwa (full text below)
 Revisions followed:
 - d48825867acd081de22b0e7b5585bb562288796d: the reference runtime. The base
   bind, deform and fade math of the layer runtime follows it (among others
-  src/anime25drig/layerBinding.ts and src/anime25drig/layerDeformation.ts).
+  src/mesh/layerBinding.ts and src/face/layerDeformation.ts).
   The original JavaScript and HTML are not included.
 - 8deb51b7f93984191dfd5805becb349bbe58f90f (2026-09-07): its prepass eye-mask
   approach informs the separate left-eye, right-eye and collar masks of the
   renderer, and the iris reopening squash/rebound
-  (src/anime25drig/irisRebound.ts).
+  (src/face/irisRebound.ts).
 - 7ddbd9943ea3152561b3dc8348fd752c850f3e95 (v2.0): the soft eye-white mask that clips irises
-  (src/anime25drig/renderer.ts).
+  (src/render/renderer.ts).
 
-src/anime25drig/credit.ts names the project, its license and copyright; these
+src/package/credit.ts names the project, its license and copyright; these
 are recorded in every playback package.
 
 --------------------------------------------------------------------------------
@@ -33,9 +33,9 @@ Revision 1644759cd451ab82065e2bf57b21fe806e2be334
 Ellipsoid head/scalp projection, side-profile shaping, feathered hairline pin,
 delayed topwear/bottomwear cylinder projection, and bounded chest-volume yaw
 and silhouette response are adapted from this fork and reimplemented here
-(among others src/anime25drig/shellDeformation.ts,
-src/anime25drig/secondaryDeformation.ts and
-src/anime25drig/torsoDeformation.ts). The fork's demo UI, curve editor,
+(among others src/head/shellDeformation.ts,
+src/stage/secondaryDeformation.ts and
+src/body/torsoDeformation.ts). The fork's demo UI, curve editor,
 tuning storage, camera input and recording are not included.
 
 --------------------------------------------------------------------------------
@@ -52,11 +52,11 @@ the copies in myriad-core stay under that repository's license.
 
 --------------------------------------------------------------------------------
 src/performance/ (vocabulary.ts, types.ts, mood.ts, contract.ts, directive.ts
-and their tests), src/rig/manifestValidation.ts, src/rig/importSource.ts,
-src/rig/authoredExpression.ts, src/rig/documentTurnKeyforms.ts, the version and
-limit constants in src/rig/contract.ts from RIG_SCHEMA_VERSION on, fringeFits in
-src/anime25drig/playbackValidation.ts, and the rig contract tests in
-src/rig/contract.test.ts
+and their tests), src/package/manifest/manifestValidation.ts, src/package/manifest/importSource.ts,
+src/package/manifest/authoredExpression.ts, src/package/manifest/documentTurnKeyforms.ts, the version and
+limit constants in src/package/manifest/contract.ts from RIG_SCHEMA_VERSION on, fringeFits in
+src/package/playbackValidation.ts, and the rig contract tests in
+src/package/manifest/contract.test.ts
 Moved here from @myriad/figure (https://github.com/Myriad-You/myriad-figure),
 revision d029b6cbe, with only their imports changed. Their sole author licenses
 them under the MIT License for this package; the copies in myriad-figure stay
@@ -67,9 +67,9 @@ rust/ (the Rust/wgpu player)
 Ported from the Swift player of Myriad's Mac and iOS app, which follows the
 TypeScript player in src/; moved here from Myriad's Android XR app. Moving it,
 the per-frame part of its motion was split from what directs it
-(rust/src/stage.rs, rust/src/blink.rs, `respond` in rust/src/response.rs),
-touch hit-testing was taken out of the app's touch handling (rust/src/hit.rs),
-the sticker-face motion type moved in (`Stickers` in rust/src/face.rs), the
+(rust/src/stage/stage.rs, rust/src/motion/blink.rs, `respond` in rust/src/motion/response.rs),
+touch hit-testing was taken out of the app's touch handling (rust/src/player/hit.rs),
+the sticker-face motion type moved in (`Stickers` in rust/src/face/face.rs), the
 host's package sync and content-id check, the driver-source composition and the
 capability judgement stayed in the app, and visibility was widened for the app.
 Its author licenses it under the MIT License for this package. Its binding,

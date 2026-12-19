@@ -1,13 +1,13 @@
+import type { Steps } from '../bind/steps'
 // The modelled sleeve's textures (arm3dView.ts), baked once as an arm is bound: each picture laid on the very mesh
 // the sleeve is worn on, in a framebuffer of its own.
 import type { Arm3DGpuMesh, Arm3DLayout, Arm3DProgram } from './arm3dGpu'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
-import type { Steps } from './steps'
+import { runSteps } from '../bind/steps'
+import { uploadPixels } from '../render/pixelTexture'
 import { ARM3D_AROUND, ARM3D_ELBOW_CHART, ARM3D_RINGS, arm3DBareElbowRow, arm3DSleeveMesh } from './arm3dMesh'
 import { bareBelowSleeve, clothCuffMouth, ringFillSteps, spreadFill } from './arm3dPrepare'
 import { arm3DTexture } from './arm3dTarget'
-import { uploadPixels } from './pixelTexture'
-import { runSteps } from './steps'
 
 const BAKE_W = 1024
 const BAKE_H = 2048

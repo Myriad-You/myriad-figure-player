@@ -1,7 +1,9 @@
+import type { Anime25DPlaybackAnchors, Anime25DTorsoShellProfile } from '../package/types'
 import type { FigurePitchBinding } from './figurePitch'
-import type { Anime25DPlaybackAnchors, Anime25DTorsoShellProfile } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { anime25DLayerBaseName } from '../bind/layerGpuAssembly'
+import { leanAnime25DAttachment } from '../clothes/layerAttachment'
 import {
   bindFigurePitch,
   FIGURE_PITCH_BACK,
@@ -11,8 +13,6 @@ import {
   figurePitchRest,
 } from './figurePitch'
 import { FigureBody, figureRest } from './figureSkeleton'
-import { leanAnime25DAttachment } from './layerAttachment'
-import { anime25DLayerBaseName } from './layerGpuAssembly'
 
 // A figure 1400 tall: face 100–220, neck's foot 270, waist 451.5, hips 600, ground 1400.
 const anchors = {

@@ -7,7 +7,7 @@
 // frame is all but empty or a clip never moves. Chromium comes from `pnpm exec playwright install
 // chromium`.
 
-import type { FigureFramesIndex } from '../src/anime25drig/frameRecorder'
+import type { FigureFramesIndex } from '../src/pose/frameRecorder'
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'

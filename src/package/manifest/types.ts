@@ -1,4 +1,4 @@
-import type { Anime25DPlaybackDocument } from '../anime25drig/types'
+import type { Anime25DPlaybackDocument } from '../types'
 import type {
   CharacterAssetProfile,
   RIG_SEMANTIC_BONE_ROLES,

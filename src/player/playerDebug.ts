@@ -1,7 +1,7 @@
-import type { Anime25DDriver } from './driver'
-import type { Anime25DMotionEnvelopeProfile } from './motionEnvelope'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DMotionEnvelopeProfile } from '../motion/motionEnvelope'
+import type { Anime25DFade, Anime25DPlayback } from '../package/types'
 import type { Anime25DFrameCostSnapshot } from './performanceTelemetry'
-import type { Anime25DFade, Anime25DPlayback } from './types'
 
 export interface Anime25DDebugSnapshot {
   layerCount: number

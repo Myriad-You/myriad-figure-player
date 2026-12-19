@@ -1,5 +1,5 @@
-import type { Anime25DFade } from './types'
-import { resolveAnime25DMouthDeformation } from './mouthDeformation'
+import type { Anime25DFade } from '../package/types'
+import { resolveAnime25DMouthDeformation } from '../face/mouthDeformation'
 
 const SHADER_ONLY_FADES = new Set<Anime25DFade>([
   'maniacEyeShadow',

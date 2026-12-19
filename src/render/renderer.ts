@@ -1,10 +1,10 @@
-import type { Anime25DBodyLift } from './bodyLift'
-import type { CollarClipMesh } from './collarRuntime'
-import type { Anime25DEditLook } from './editPreview'
-import type { NeckSurfaceContour } from './neckSurfaceContour'
-import type { Anime25DFrameWork } from './performanceTelemetry'
-import type { Anime25DPlaybackLayer } from './types'
-import { bodyPitchUniform } from './bodyLift'
+import type { Anime25DBodyLift } from '../body/bodyLift'
+import type { CollarClipMesh } from '../clothes/collarRuntime'
+import type { Anime25DEditLook } from '../edit/editPreview'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DFrameWork } from '../player/performanceTelemetry'
+import type { NeckSurfaceContour } from '../skin/neckSurfaceContour'
+import { bodyPitchUniform } from '../body/bodyLift'
 import { requiredUniform } from './webglRuntime'
 
 const COLLAR_STENCIL = 4

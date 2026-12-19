@@ -1,8 +1,8 @@
-import type { Anime25DRenderableLayer } from './renderer'
+import type { Anime25DRenderableLayer } from '../render/renderer'
 import type { TouchPaintLayer } from './touchVisibility'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { writeIdentityLayerTransform } from './layerTransform'
+import { writeIdentityLayerTransform } from '../stage/layerTransform'
 import { hitTestVisibleTouch, touchRegionForRole } from './touchVisibility'
 
 const frame = { viewWidth: 100, viewHeight: 100, bodyPivotX: 50, bodyPivotY: 100,

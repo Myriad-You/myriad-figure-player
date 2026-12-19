@@ -1,15 +1,15 @@
+import type { Anime25DTorsoShellRotation } from '../body/torsoDeformation'
+import type { HeadTurn } from '../head/headTurn'
+import type { Anime25DPlaybackLayer, Anime25DTorsoShellProfile } from '../package/types'
 import type { FrontCollarContactModel } from './collarContact'
-import type { HeadTurn } from './headTurn'
-import type { Anime25DTorsoShellRotation } from './torsoDeformation'
-import type { Anime25DPlaybackLayer, Anime25DTorsoShellProfile } from './types'
-import { localToAtlasUv } from './atlasUv'
-import { carryOnFigure } from './figureSkeleton'
-import { headTurnNeckMove } from './headTurn'
-import { anime25DTorsoShellOffsetX, figureFrontDepth } from './torsoDeformation'
+import { carryOnFigure } from '../body/figureSkeleton'
+import { anime25DTorsoShellOffsetX, figureFrontDepth } from '../body/torsoDeformation'
+import { headTurnNeckMove } from '../head/headTurn'
+import { localToAtlasUv } from '../mesh/atlasUv'
 import {
   createIndexedDeformableMesh,
   disposeIndexedDeformableMesh,
-} from './webglRuntime'
+} from '../render/webglRuntime'
 
 export const BODY_HEAD_FOLLOW = 0.16
 export const HIGH_COLLAR_NECK_FOLLOW_POWER = 3

@@ -1,5 +1,5 @@
-// Reference values from the TypeScript player for rust/src/garment_outline.rs and rust/src/garment_mesh.rs: a
-// garment meshed along what is drawn (src/anime25drig/garmentOutline.ts, garmentMesh.ts; docs/format.md §5.12).
+// Reference values from the TypeScript player for rust/src/mesh/garment_outline.rs and rust/src/mesh/garment_mesh.rs: a
+// garment meshed along what is drawn (src/mesh/garmentOutline.ts, garmentMesh.ts; docs/format.md §5.12).
 //
 // - `atan2`: `Math.atan2` as this runtime computes it (the outline's turns are measured with it).
 // - `chamfer`, `loops`, `resampled`, `delaunay`: each step of the outline on small drawings.
@@ -19,8 +19,8 @@ import process from 'node:process'
 import { deflateSync, inflateSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
-import { buildGarmentMesh, delaunay } from '../../src/anime25drig/garmentMesh'
-import { chamfer, resampleClosed, simplifyClosed, traceLoops } from '../../src/anime25drig/garmentOutline'
+import { buildGarmentMesh, delaunay } from '../../src/mesh/garmentMesh'
+import { chamfer, resampleClosed, simplifyClosed, traceLoops } from '../../src/mesh/garmentOutline'
 
 let seed = 20261214
 const random = () => {

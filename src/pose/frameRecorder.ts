@@ -1,8 +1,8 @@
-import type { MeropeRigManifest } from '../rig/types'
-import type { Anime25DDriver } from './driver'
-import type { Anime25DPlaybackDocument } from './types'
-import { FigurePlayer } from '../player'
-import { IDENTITY_DRIVER } from './driver'
+import type { Anime25DDriver } from '../motion/driver'
+import type { MeropeRigManifest } from '../package/manifest/types'
+import type { Anime25DPlaybackDocument } from '../package/types'
+import { IDENTITY_DRIVER } from '../motion/driver'
+import { FigurePlayer } from '../player/player'
 import { encodeRgbaPng, sha256Hex, straightFromReadPixels } from './framePng'
 
 // The figure drawn by this player as sequence frames (docs/engine-export.md §4): clips of an idle breath, a blink,

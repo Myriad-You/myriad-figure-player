@@ -1,10 +1,10 @@
-import type { GlLedger } from './stage.test-support'
+import type { GlLedger } from '../stage/stage.test-support'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { FigurePlayer } from '../player'
-import { fakePage } from './atlasReads.test-support'
+import { fakePage } from '../bind/atlasReads.test-support'
+import { FigurePlayer } from '../player/player'
+import { conformancePackage, fakeCanvas, installStagePage } from '../stage/stage.test-support'
 import { atlasLodBias, atlasTexelsPerUnit, fragmentShaderVariant, MAGNIFY_THRESHOLD, planAtlasSampling } from './atlasSampling'
-import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-support'
 import { __layerShaderSourcesForTests } from './webglRuntime'
 
 const { fragment } = __layerShaderSourcesForTests

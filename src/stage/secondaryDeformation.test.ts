@@ -1,39 +1,39 @@
-import type { Anime25DLayerSpringBinding } from './layerBinding'
+import type { Anime25DLayerSpringBinding } from '../mesh/layerBinding'
+import type { Anime25DPlaybackLayer, Anime25DShellProfile } from '../package/types'
 import type {
   Anime25DSecondaryDeformationBinding,
   Anime25DSecondaryDeformationFrame,
 } from './secondaryDeformation'
-import type { Anime25DPlaybackLayer, Anime25DShellProfile } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ARM_SHRUG, bindArmRigMesh } from './armRig'
+import { ARM_SHRUG, bindArmRigMesh } from '../arms/armRig'
 import {
   chestDeformationWeight,
   resolveChestSpatialField,
-} from './chestPhysics'
+} from '../body/chestPhysics'
+import {
+  anime25DTorsoShellModeForLayer,
+  deformAnime25DTorsoShellPoint,
+  SLEEVE_TORSO_TRANSMISSION,
+} from '../body/torsoDeformation'
 import {
   BODY_HEAD_FOLLOW,
   FRONT_COLLAR_FLEX_REGION,
   FRONT_COLLAR_HEAD_FOLLOW,
   FRONT_COLLAR_INNER_REGION,
   HIGH_COLLAR_NECK_FOLLOW_POWER,
-} from './collarRuntime'
-import { DEFAULT_FRONT_HAIR_SWAY, DEFAULT_REAR_HAIR_SWAY, IDENTITY_DRIVER } from './driver'
-import { createHairChain } from './hairChain'
-import { HAIR_CHAIN_LINKS } from './hairPhysics'
-import { bindPoseCorrections, writePoseCorrectionWeights } from './poseCorrections'
+} from '../clothes/collarRuntime'
+import { createHairChain } from '../hair/hairChain'
+import { HAIR_CHAIN_LINKS } from '../hair/hairPhysics'
+import { bindPoseCorrections, writePoseCorrectionWeights } from '../head/poseCorrections'
+import { writeAnime25DShellRotation } from '../head/shellDeformation'
+import { DEFAULT_FRONT_HAIR_SWAY, DEFAULT_REAR_HAIR_SWAY, IDENTITY_DRIVER } from '../motion/driver'
+import { applySurfaceContact, bindSurfaceContact } from '../skin/surfaceContact'
 import {
   createAnime25DSecondaryDeformationBinding,
   deformAnime25DHairPoint,
   deformAnime25DSecondaryPoint,
 } from './secondaryDeformation'
-import { writeAnime25DShellRotation } from './shellDeformation'
-import { applySurfaceContact, bindSurfaceContact } from './surfaceContact'
-import {
-  anime25DTorsoShellModeForLayer,
-  deformAnime25DTorsoShellPoint,
-  SLEEVE_TORSO_TRANSMISSION,
-} from './torsoDeformation'
 
 const VERTEX_COUNT = 48
 

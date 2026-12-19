@@ -2,7 +2,7 @@
 
 The light is a runtime setting, not part of a package: a host or a direction asks for one, and every player draws it
 the same way. Nothing here changes how a figure is drawn when no light is asked for. This page is what each port
-implements; `src/anime25drig/light.ts` is the reference, and `src/fixtures/lightConformance.json` holds the cases
+implements; `src/light/light.ts` is the reference, and `src/fixtures/lightConformance.json` holds the cases
 every port checks itself against.
 
 ## 1. What is asked for (`FigureLight`)
@@ -176,7 +176,7 @@ The glow and the atmosphere lie only where the figure does not cover.
 
 ## 5. How the reference player draws it
 
-`FigureLighting` (`src/anime25drig/lightPass.ts`), at the end of every drawn frame (`drawFrame`), the live figure's and
+`FigureLighting` (`src/light/lightPass.ts`), at the end of every drawn frame (`drawFrame`), the live figure's and
 a shown pose's alike:
 
 1. The frame is resolved out of the multisampled canvas into a texture of the canvas's size (`blitFramebuffer`), with

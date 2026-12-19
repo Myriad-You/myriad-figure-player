@@ -5,7 +5,7 @@ use crate::glint::{Glints, Spot, envelope, find_spots, place_in_mesh, star_pixel
 use crate::tests_support::base64;
 
 fn oracle() -> serde_json::Value {
-    let all: serde_json::Value = serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap();
+    let all: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
     all["glint"].clone()
 }
 

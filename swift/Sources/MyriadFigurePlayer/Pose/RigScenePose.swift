@@ -1,7 +1,7 @@
 import Foundation
 
 /// Her last frame as a pose, and a pose as a frame to draw (`capturePose`, `poseFits`, `poseFrame`, poseFrame.ts;
-/// rust/src/stage_pose.rs): the frame drawn for a pose is made beside her, and nothing of her is touched, so she goes on
+/// rust/src/pose/stage_pose.rs): the frame drawn for a pose is made beside her, and nothing of her is touched, so she goes on
 /// from where she was.
 extension RigSceneMotion {
     /// Whether a layer's vertices move (`moves`): worked out by its own deformation, turned by a key or bent by its swing

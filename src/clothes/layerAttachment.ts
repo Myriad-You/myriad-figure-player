@@ -1,21 +1,21 @@
-import type { AttachmentMeshSample } from './attachmentMesh'
-import type { ChestWeightField } from './chestPhysics'
-import type { HeadTurn, HeadTurnOffset } from './headTurn'
+import type { ChestWeightField } from '../body/chestPhysics'
+import type { HeadTurn, HeadTurnOffset } from '../head/headTurn'
+import type { AttachmentTurn, HostKeyMove } from '../head/turnKeyforms'
+import type { AttachmentMeshSample } from '../mesh/attachmentMesh'
+import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from '../package/types'
 import type {
   Anime25DSecondaryDeformationBinding,
   Anime25DSecondaryDeformationFrame,
-} from './secondaryDeformation'
-import type { AttachmentTurn, HostKeyMove } from './turnKeyforms'
-import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from './types'
-import { isAnime25DRigidAttachment } from '../rig/anime25dLayerSemantics'
-import { bindAttachmentMesh, offsetAttachmentMeshSample, sampleAttachmentMesh } from './attachmentMesh'
-import { sampleChestWeight } from './chestPhysics'
-import { packageLayerOf } from './editPreview'
-import { headTurnOffset } from './headTurn'
+} from '../stage/secondaryDeformation'
+import { sampleChestWeight } from '../body/chestPhysics'
+import { packageLayerOf } from '../edit/editPreview'
+import { headTurnOffset } from '../head/headTurn'
+import { hostKeyMove, turnKeyformOffset, undoHostKey } from '../head/turnKeyforms'
+import { bindAttachmentMesh, offsetAttachmentMeshSample, sampleAttachmentMesh } from '../mesh/attachmentMesh'
+import { isAnime25DRigidAttachment } from '../package/anime25dLayerSemantics'
+import { deformAnime25DSecondaryPoint } from '../stage/secondaryDeformation'
 import { layerMount } from './layerMount'
 import { cutFrom } from './partSplit'
-import { deformAnime25DSecondaryPoint } from './secondaryDeformation'
-import { hostKeyMove, turnKeyformOffset, undoHostKey } from './turnKeyforms'
 
 interface AttachmentHost {
   source: Anime25DPlaybackLayer

@@ -1,5 +1,5 @@
 // What a host asks of the TypeScript player's figure (`Anime25DStage.armVariantGestures`, `raisedArmVariants`,
-// `aimArm`, `armGestureAim`, `hitTestTouch`), for rust/src/tests_host.rs and
+// `aimArm`, `armGestureAim`, `hitTestTouch`), for rust/src/tests/tests_host.rs and
 // swift/Tests/MyriadFigurePlayerTests/HostTests.swift: which gestures each arm has and the aim that holds each, where an
 // aimed arm goes, and what of her is under a pointer everywhere on her canvas. Run from the repository root, with
 // Chromium from `pnpm exec playwright install chromium`:
@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
-import { ANIME25D_PLAYBACK_VERSIONS_READ } from '../../src/anime25drig/packageFormat'
+import { ANIME25D_PLAYBACK_VERSIONS_READ } from '../../src/package/packageFormat'
 
 /** What is put at `path` in a manifest's playback. */
 type Put = [path: Array<string | number>, value: unknown]

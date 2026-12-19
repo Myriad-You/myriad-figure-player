@@ -1,5 +1,5 @@
-import type { Anime25DDriver } from './driver'
-import type { Anime25DPlaybackLayer } from './types'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DPlaybackLayer } from '../package/types'
 
 /** Two authored drawings share the one closed-eye channel, never two blinks. */
 export class Anime25DClosedEyePresentation {

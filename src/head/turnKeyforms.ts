@@ -1,10 +1,10 @@
+import type { Anime25DPlaybackLayer } from '../package/types'
 import type { BoxIndex } from './boxIndex'
 import type { HeadTurn } from './headTurn'
-import type { Anime25DPlaybackLayer } from './types'
-import { everyItem } from '../rig/lists'
+import { layerMount } from '../clothes/layerMount'
+import { ownPieceKey } from '../clothes/piecePlay'
+import { everyItem } from '../package/manifest/lists'
 import { indexBoxes } from './boxIndex'
-import { layerMount } from './layerMount'
-import { ownPieceKey } from './piecePlay'
 
 /**
  * A head turn drawn, not computed: as a 2D rigger keys a lattice at the full

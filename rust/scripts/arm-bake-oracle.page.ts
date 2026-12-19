@@ -1,6 +1,6 @@
 // The page side of arm-bake-oracle.ts, bundled for the browser: each job's passes drawn with the sleeve's own bake
-// program as `bakeInto` (src/anime25drig/arm3dBake.ts) draws them, and read back.
-import { BAKE_FS, BAKE_VS } from '../../src/anime25drig/arm3dShaders'
+// program as `bakeInto` (src/arm3d/arm3dBake.ts) draws them, and read back.
+import { BAKE_FS, BAKE_VS } from '../../src/arm3d/arm3dShaders'
 
 export interface Pass {
   mip: boolean

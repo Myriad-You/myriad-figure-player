@@ -4,7 +4,7 @@ import Testing
 
 // What a host asks of her (`armVariantGestures`, `raisedArmVariants`, `armGestureAim`, `aimArm`, `hitTestTouch`) held to
 // the TypeScript player's: rust/fixtures/host-oracle.json, from rust/scripts/host-oracle.ts. The Rust port holds itself to
-// the same file (rust/src/tests_host.rs).
+// the same file (rust/src/tests/tests_host.rs).
 
 /// An aim as the oracle says it, a number it has none of no number (one JSON cannot hold is written as a text).
 private func aim(_ of: JSONValue) -> RigArmAim? {

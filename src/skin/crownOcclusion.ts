@@ -1,5 +1,5 @@
-import type { Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 
 type Drawing = Pick<Anime25DPlaybackLayer, 'role' | 'x' | 'y' | 'w' | 'h'>
 export interface CrownOcclusionBand { start: number; end: number }

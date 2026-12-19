@@ -1,6 +1,6 @@
-import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer, Anime25DShellProfile } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
-import { MAX_CONTACT_LINES } from './collarContact'
+import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer, Anime25DShellProfile } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
+import { MAX_CONTACT_LINES } from '../clothes/collarContact'
 
 const NECK_MESH_CELL = 28
 const FRONT_COLLAR_MESH_CELL = 22

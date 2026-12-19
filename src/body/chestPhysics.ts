@@ -1,7 +1,7 @@
+import type { Anime25DChestProfile } from '../package/types'
 import type { ChestSpatialField } from './chestField'
-import type { Anime25DChestProfile } from './types'
+import { headRollRadians } from '../head/poseScale'
 import { clamp, mix, resolveChestSpatialField, smoothstep } from './chestField'
-import { headRollRadians } from './poseScale'
 
 export { buildChestWeightField, chestDeformationWeight, chestProfileUsesGeometryWeights, type ChestSpatialField, type ChestWeightField, resolveChestSpatialField, sampleChestWeight } from './chestField'
 

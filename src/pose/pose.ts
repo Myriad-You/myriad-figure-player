@@ -1,10 +1,10 @@
-import type { Anime25DArmSide } from './armVariantPresenter'
-import type { Anime25DContinuousMouthShape } from './continuousMouth'
-import type { Anime25DDriver } from './driver'
-import type { Anime25DRenderFrame } from './renderer'
-import type { Anime25DSpinnerFrame } from './spinnerSticker'
-import { FigureError } from '../errors'
-import { HIDDEN_OPACITY } from './mouthRuntime'
+import type { Anime25DArmSide } from '../arms/armVariantPresenter'
+import type { Anime25DContinuousMouthShape } from '../face/continuousMouth'
+import type { Anime25DSpinnerFrame } from '../face/spinnerSticker'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DRenderFrame } from '../render/renderer'
+import { HIDDEN_OPACITY } from '../face/mouthRuntime'
+import { FigureError } from '../package/errors'
 
 // One drawn frame of the figure as plain data: everything its drawing reads that changes from frame to frame, taken
 // after the figure has moved and before it is drawn. Drawn again (Anime25DStage.renderPose), by this player or

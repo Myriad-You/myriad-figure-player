@@ -1,4 +1,4 @@
-import type { Anime25DDriver } from './driver'
+import type { Anime25DDriver } from '../motion/driver'
 
 /**
  * Drawn eyes that take the place of her own (squeezed shut, crying, dizzy

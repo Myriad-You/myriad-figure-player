@@ -1,7 +1,8 @@
+import type { Anime25DPlaybackLayer } from '../package/types'
 import type { CollarClipMesh, CollarMotionPose } from './collarRuntime'
-import type { Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { anime25DTorsoShellOffsetX } from '../body/torsoDeformation'
 import { buildFrontCollarContactModel } from './collarContact'
 import {
   collarNeckHeadBlend,
@@ -10,7 +11,6 @@ import {
   frontCollarNeckWeights,
   uploadCollarClipMesh,
 } from './collarRuntime'
-import { anime25DTorsoShellOffsetX } from './torsoDeformation'
 
 test('keeps collar CPU deformation separate from its GPU upload', () => {
   const rest = new Float32Array([80, 90, 120, 90, 84, 128, 116, 128])

@@ -1,13 +1,13 @@
 // The page's side of rust/scripts/host-oracle.ts, bundled into the page as `HostOracle`: the player on one package,
 // laid out on the page at its own size, what a host asks of its arms and what is under a pointer.
 
-import type { Anime25DArmAim } from '../../src/anime25drig/arm3dReach'
-import type { Anime25DArmSide } from '../../src/anime25drig/armVariantPresenter'
-import type { Anime25DDriver } from '../../src/anime25drig/driver'
-import type { Anime25DStage } from '../../src/anime25drig/stage'
-import type { VisibleTouchHit } from '../../src/anime25drig/touchVisibility'
-import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
-import { FigurePlayer } from '../../src/player'
+import type { Anime25DArmAim } from '../../src/arm3d/arm3dReach'
+import type { Anime25DArmSide } from '../../src/arms/armVariantPresenter'
+import type { Anime25DDriver } from '../../src/motion/driver'
+import type { Anime25DStage } from '../../src/stage/stage'
+import type { VisibleTouchHit } from '../../src/player/touchVisibility'
+import type { Anime25DPlaybackDocument } from '../../src/package/types'
+import { FigurePlayer } from '../../src/player/player'
 import { text } from './pose-oracle.page'
 
 /** What is asked, then so many frames; `aims` by side, null to let an arm go; `swap`: her package taken in place of itself first. */

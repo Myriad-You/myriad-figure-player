@@ -1,6 +1,6 @@
-import type { Anime25DRenderFrame } from './renderer'
-import { applyBodyLift } from './bodyLift'
-import { bodyLeanShare } from './poseScale'
+import type { Anime25DRenderFrame } from '../render/renderer'
+import { applyBodyLift } from '../body/bodyLift'
+import { bodyLeanShare } from '../head/poseScale'
 
 export interface TouchMesh {
   /** The positions actually submitted to the vertex buffer, not the rest mesh. */

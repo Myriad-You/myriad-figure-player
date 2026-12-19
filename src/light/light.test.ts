@@ -444,7 +444,7 @@ function conformance() {
     behind: figureAtmosphereBehind(behindLight, layout, x!, y!, 1000, 1400),
   }))
   return {
-    about: 'Conformance cases for the figure\'s light (docs/light.md), written by src/anime25drig/light.test.ts from the TypeScript player (LIGHT_CONFORMANCE_UPDATE=1). Every port resolves each `light` to `resolved`, eases `from` toward `to` by each of `seconds` in turn to `after`, lays out the atmosphere for each `seed` and `time`, and lights each `sample` to `lit` and each point to `behind`, to within 1e-6 (a shader to within 1/255).',
+    about: 'Conformance cases for the figure\'s light (docs/light.md), written by src/light/light.test.ts from the TypeScript player (LIGHT_CONFORMANCE_UPDATE=1). Every port resolves each `light` to `resolved`, eases `from` toward `to` by each of `seconds` in turn to `after`, lays out the atmosphere for each `seed` and `time`, and lights each `sample` to `lit` and each point to `behind`, to within 1e-6 (a shader to within 1/255).',
     resolved,
     eased,
     atmosphere,

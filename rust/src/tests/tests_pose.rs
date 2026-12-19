@@ -14,7 +14,7 @@ use crate::tests::gpu;
 use crate::tests_swap::Spinning;
 
 fn oracle() -> &'static Value {
-    static ORACLE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../fixtures/pose-oracle.json")).unwrap());
+    static ORACLE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(include_str!("../../fixtures/pose-oracle.json")).unwrap());
     &ORACLE
 }
 
@@ -128,7 +128,7 @@ fn json_this_port_does_not_read_is_unreadable() {
 
 #[test]
 fn a_pose_of_version_1_reads_as_it_is_now() {
-    let v1 = include_str!("../../src/anime25drig/fixtures/pose-v1.json");
+    let v1 = include_str!("../../../src/fixtures/pose-v1.json");
     let pose = read(v1);
     let was: Value = serde_json::from_str(v1).unwrap();
     assert_eq!(was["version"], 1);

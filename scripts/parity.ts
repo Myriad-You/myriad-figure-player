@@ -52,7 +52,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateSync, inflateSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
-import { resolveAnime25DRenderSurface } from '../src/anime25drig/runtimePolicy'
+import { resolveAnime25DRenderSurface } from '../src/player/runtimePolicy'
 import { frameAt, framesBefore } from './parityFrames'
 
 const USAGE = `usage: parity run <package dir> <out dir> <cases.json> [--next <package dir>] [--ports ts,rs,sw] [--render <ports>|none] [--rust <render binary>] [--slot <wrapper>] [--software] [--size <w>x<h>]

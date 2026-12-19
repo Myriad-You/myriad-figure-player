@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fakeGl, newGlLedger } from './stage.test-support'
+import { fakeGl, newGlLedger } from '../stage/stage.test-support'
 import {
   ANIME25D_ATLAS_MIP_GUTTER_PX,
   anime25DAtlasMaxLod,

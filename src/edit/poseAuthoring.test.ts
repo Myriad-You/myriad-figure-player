@@ -1,8 +1,8 @@
-import type { PoseCorrection } from './poseCorrections'
-import type { Anime25DPlayback } from './types'
+import type { PoseCorrection } from '../head/poseCorrections'
+import type { Anime25DPlayback } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { WORKBENCH_DRIVER } from './driver'
+import { WORKBENCH_DRIVER } from '../motion/driver'
 import {
   appendPoseCorrectionPatch,
   clampPoseCorrectionPatch,

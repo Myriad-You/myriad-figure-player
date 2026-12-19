@@ -1,7 +1,7 @@
-import type { MeropeRigManifest } from '../rig/types'
+import type { MeropeRigManifest } from '../package/manifest/types'
+import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DDriver } from './driver'
-import type { Anime25DPlaybackLayer } from './types'
-import { headTurnRadians } from './headTurn'
+import { headTurnRadians } from '../head/headTurn'
 
 export interface Anime25DMotionEnvelopeAxis {
   startsAt: number

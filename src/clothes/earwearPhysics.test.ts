@@ -1,8 +1,8 @@
-import type { Anime25DPlaybackLayer } from './types'
+import type { Anime25DPlaybackLayer } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { earBehindFace } from '../stage/layerFrameDeformation'
 import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf, EarwearPhysics, ornamentHangStart } from './earwearPhysics'
-import { earBehindFace } from './layerFrameDeformation'
 
 const anchor = { x: 30, y: 40 }
 test('silhouette gate uses occupied pixels, rejects studs and unresolved pairs, and preserves explicit physics', () => {

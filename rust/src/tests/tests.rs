@@ -751,7 +751,7 @@ fn a_turn_keys_grid_is_a_whole_number_however_it_is_written() {
 #[test]
 fn a_package_is_taken_or_refused_as_every_reader_of_the_format_does() {
     // contracts/figure_package_conformance.json, which the server's and the TypeScript player's validators are held to.
-    let cases: serde_json::Value = serde_json::from_str(include_str!("../../contracts/figure_package_conformance.json")).unwrap();
+    let cases: serde_json::Value = serde_json::from_str(include_str!("../../../contracts/figure_package_conformance.json")).unwrap();
     assert!(cases["cases"].as_array().is_some_and(|cases| cases.len() > 40));
     agrees(&cases["packages"], &cases["cases"]);
 }
@@ -759,8 +759,8 @@ fn a_package_is_taken_or_refused_as_every_reader_of_the_format_does() {
 #[test]
 fn a_package_is_taken_or_refused_as_the_other_players_do() {
     // src/fixtures/packageIntake.json: cases the shared copy does not hold yet, on its packages.
-    let shared: serde_json::Value = serde_json::from_str(include_str!("../../contracts/figure_package_conformance.json")).unwrap();
-    let cases: serde_json::Value = serde_json::from_str(include_str!("../../src/fixtures/packageIntake.json")).unwrap();
+    let shared: serde_json::Value = serde_json::from_str(include_str!("../../../contracts/figure_package_conformance.json")).unwrap();
+    let cases: serde_json::Value = serde_json::from_str(include_str!("../../../src/fixtures/packageIntake.json")).unwrap();
     assert!(cases["cases"].as_array().is_some_and(|cases| !cases.is_empty()));
     agrees(&shared["packages"], &cases["cases"]);
     // A chest taken on her canvas's edge is hers to breathe with, as the web's is.
@@ -2685,7 +2685,7 @@ fn her_brows_show_through_her_hair_as_the_typescript_player_has_them() {
 #[test]
 fn her_blinks_keep_the_typescript_clock() {
     // driverComposition.ts's stepAnime25DBlink and blinkInterval on the TypeScript runtime (fixtures/figure-oracle.json).
-    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap();
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
     let n = |v: &serde_json::Value| v.as_f64().unwrap_or(f64::NAN);
     for case in oracle["blinkInterval"].as_array().unwrap() {
         let c = case.as_array().unwrap();
@@ -3773,7 +3773,7 @@ fn a_standing_figures_lean_turn_and_columns_are_the_webs() {
     use crate::figure::Bone;
     use crate::package::TorsoProfile;
     use crate::pitch::{self, Kind, Pitch, Rotation, Turn};
-    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap();
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
     let near = |a: f64, b: &serde_json::Value, what: &str| {
         let b = b.as_f64().unwrap();
         assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{what}: {a} against {b}");
@@ -3885,7 +3885,7 @@ fn a_standing_figures_lean_turn_and_columns_are_the_webs() {
 #[test]
 fn a_legs_top_hands_over_by_its_skirts_hem_and_slowly_under_its_seat_as_on_the_web() {
     use crate::columns::Column;
-    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap();
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
     let skin = [230u8, 190, 170];
     for (case, cover) in [("skirt", [180u8, 40, 60]), ("seat", skin)] {
         // The atlas: the two legs (40 × 100 each) and what covers them (100 × 100), side by side.
@@ -4387,7 +4387,7 @@ fn a_cloth_is_cut_from_her_top_but_not_its_lining_or_a_piece_cut_out_of_a_layer(
 /// one held nowhere has no pin at all.
 #[test]
 fn hair_is_bound_to_its_strands_to_the_bit_as_the_web_binds_it() {
-    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/hair-oracle.json")).unwrap();
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/hair-oracle.json")).unwrap();
     let shells = oracle["shells"].as_array().unwrap();
     assert_eq!(shells.iter().map(|s| s["layers"].as_array().unwrap().len()).collect::<Vec<_>>(), [9, 2]);
     let bits = |v: &serde_json::Value| -> Vec<u32> { v.as_array().unwrap().iter().map(|x| (x.as_f64().unwrap() as f32).to_bits()).collect() };
@@ -4438,7 +4438,7 @@ fn every_driver_key_rests_and_ranges_as_the_driver_manifest_says() {
     // docs/driver.json is the TypeScript driver written out (driverManifest()); this player keeps some fields under
     // their version 1 keys, which the manifest gives as `poseV1Key`. A key is matched on those first, and on a name
     // only among the fields that keep their name, so a version 1 key equal to another field's name cannot mismatch.
-    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../docs/driver.json")).unwrap();
     let numbers = manifest["numbers"].as_array().unwrap();
     let mut matched = std::collections::HashSet::new();
     for key in driver::Key::ALL {
@@ -4465,7 +4465,7 @@ fn a_drawn_gesture_arm_is_lifted_to_the_bit_as_the_web_lifts_it() {
     // and put down on the way up (down from where it was). Its weights are a
     // `Float32Array`'s and each vertex is rounded once, `Math.fround(rest + shift * weight)`: weights kept as f64, or the
     // shift rounded before it is added, miss on some vertices by a bit.
-    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/gesture-lift-oracle.json")).unwrap();
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/gesture-lift-oracle.json")).unwrap();
     let f32s = |v: &serde_json::Value| v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect::<Vec<f32>>();
     let (mut layers, mut rest, mut ranges) = (Vec::new(), Vec::new(), Vec::new());
     for l in oracle["layers"].as_array().unwrap() {
@@ -4834,7 +4834,7 @@ fn her_meshs_places_in_the_atlas_are_the_packages_worked_out_in_doubles_and_kept
 /// (`gridBinding`). As the package has her face and moved to a place singles cannot hold.
 #[test]
 fn her_faces_profile_cuts_rest_and_read_the_atlas_as_the_webs_to_the_bit() {
-    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/mesh-oracle.json")).unwrap();
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/mesh-oracle.json")).unwrap();
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
     let atlas = std::fs::read(format!("{dir}atlas.png")).unwrap();
     for case in ["package", "moved"] {

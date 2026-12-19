@@ -2,8 +2,8 @@ import type { Anime25DPlayback, Anime25DPlaybackV7, Anime25DPlaybackV8 } from '.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { FigureError } from '../errors'
 import { ANIME25D_COPYRIGHT, ANIME25D_LICENSE, ANIME25D_PROJECT_NAME, ANIME25D_PROJECT_URL } from './credit'
+import { FigureError } from './errors'
 import { readAnime25DPlayback, V7_CREDITS_CARRIED, writeAnime25DPlayback } from './packageFormat'
 import { isAnime25DPlayback } from './types'
 

@@ -1,15 +1,15 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DPlaybackDocument, Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DStage } from '../stage/stage'
+import type { GlLedger } from '../stage/stage.test-support'
 import type { Anime25DEditAddition } from './editPreview'
-import type { Anime25DGpuLayer } from './layerGpuBinding'
-import type { Anime25DStage } from './stage'
-import type { GlLedger } from './stage.test-support'
-import type { Anime25DPlaybackDocument, Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { FigurePlayer } from '../player'
-import { fakePage } from './atlasReads.test-support'
+import { fakePage } from '../bind/atlasReads.test-support'
+import { FigurePlayer } from '../player/player'
+import { conformancePackage, fakeCanvas, installStagePage } from '../stage/stage.test-support'
 import { addedLayer, checkAdditions } from './editAddition'
-import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-support'
 
 /** A clip `size` a side, opaque. */
 function clip(name: string, extra: Partial<Anime25DEditAddition> = {}, size = 4): Anime25DEditAddition {

@@ -1,6 +1,6 @@
-import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
-import { isSkinTone } from './shoulderContact'
+import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
+import { isSkinTone } from '../skin/shoulderContact'
 
 /**
  * A sleeve drawing hung from the shoulder it belongs to. Bind-time evidence only:

@@ -1,4 +1,4 @@
-import type { Anime25DSourceAnchors } from '../anime25drig/playback'
+import type { Anime25DSourceAnchors } from '../package/playback'
 
 /** Beyond this the eye line is more likely a detection error than a head tilt. */
 const MAX_FACE_ROLL = (20 * Math.PI) / 180

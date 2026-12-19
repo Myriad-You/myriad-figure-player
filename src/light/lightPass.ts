@@ -1,5 +1,5 @@
+import type { Anime25DFrameWork } from '../player/performanceTelemetry'
 import type { FigureLight, ResolvedFigureLight } from './light'
-import type { Anime25DFrameWork } from './performanceTelemetry'
 import { easeFigureLight, FIGURE_BOKEH_COUNT, FIGURE_BOKEH_PEAK, FIGURE_CAST_STEPS, FIGURE_CLEAR_ABOUT, FIGURE_CLEAR_HEIGHT, FIGURE_CLEAR_LEVEL, FIGURE_DUST_COUNT, FIGURE_DUST_PEAK, FIGURE_HAIR_HEIGHT, FIGURE_HAIR_OVER, FIGURE_KEY_REACH, FIGURE_LIGHT_HEIGHT, FIGURE_SKIN_HEIGHT, FIGURE_SURFACE_ACROSS, FIGURE_SURFACE_FORM, figureAtmosphere, figureLightIsOff, resolveFigureLight } from './light'
 
 /** Mip levels of the frame's copy: the blur reaches 2^(LEVELS-1) buffer pixels. */

@@ -1,6 +1,6 @@
-import type { Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
-import { isAnime25DLiningPiece } from '../rig/anime25dLayerSemantics'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
+import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 
 // What the body wears as one surface (docs/format.md §5.14.5): the layers of role `topwear` (or `bottomwear`) of a
 // figure split into pieces, which the player turns, bends and pins as it does the one such layer of a figure not

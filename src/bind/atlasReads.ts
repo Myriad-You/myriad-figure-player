@@ -1,10 +1,10 @@
-import type { TouchAtlas } from './touchVisibility'
-import type { Anime25DPlaybackLayer } from './types'
-import type { AtlasSource, CroppedLayerPixels } from './webglRuntime'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { TouchAtlas } from '../player/touchVisibility'
+import type { AtlasSource, CroppedLayerPixels } from '../render/webglRuntime'
+import { readTouchAtlas } from '../player/touchVisibility'
+import { layerCropRect, readLayerPixels } from '../render/webglRuntime'
 import { ATLAS_READ_WORKER_SOURCE } from './atlasReadWorker'
 import { abortError } from './steps'
-import { readTouchAtlas } from './touchVisibility'
-import { layerCropRect, readLayerPixels } from './webglRuntime'
 
 /** What loading a package reads of its atlas. */
 export interface AtlasReads {

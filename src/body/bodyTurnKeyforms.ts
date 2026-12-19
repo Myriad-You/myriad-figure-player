@@ -1,11 +1,11 @@
+import type { Anime25DTurnKeyforms, BoundTurnKeyform } from '../head/turnKeyforms'
+import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DTorsoShellRotation } from './torsoDeformation'
-import type { Anime25DTurnKeyforms, BoundTurnKeyform } from './turnKeyforms'
-import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from './types'
-import { HEAD_TURN_RADIANS } from './headTurn'
-import { ownPieceKey } from './piecePlay'
+import { ownPieceKey } from '../clothes/piecePlay'
+import { HEAD_TURN_RADIANS } from '../head/headTurn'
+import { bindTurnKey, turnKeyformOffset } from '../head/turnKeyforms'
 import { isStandingFigure } from './standing'
 import { HEAD_YAW_SHARE } from './torsoDeformation'
-import { bindTurnKey, turnKeyformOffset } from './turnKeyforms'
 
 /**
  * A standing figure's body turn drawn, not computed: each body part has the

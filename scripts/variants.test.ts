@@ -1,11 +1,11 @@
-import type { Anime25DGpuLayer } from '../src/anime25drig/layerGpuBinding'
+import type { Anime25DGpuLayer } from '../src/bind/layerGpuBinding'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fakePage } from '../src/anime25drig/atlasReads.test-support'
-import { IDENTITY_DRIVER } from '../src/anime25drig/driver'
-import { fakeCanvas, installStagePage } from '../src/anime25drig/stage.test-support'
-import { isAnime25DPlayback } from '../src/anime25drig/types'
-import { FigurePlayer } from '../src/player'
+import { fakePage } from '../src/bind/atlasReads.test-support'
+import { IDENTITY_DRIVER } from '../src/motion/driver'
+import { isAnime25DPlayback } from '../src/package/types'
+import { FigurePlayer } from '../src/player/player'
+import { fakeCanvas, installStagePage } from '../src/stage/stage.test-support'
 import { variant, VARIANTS } from './variants'
 
 test('every variant is a package by the format, and none is the one before it', () => {

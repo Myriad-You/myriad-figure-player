@@ -3,7 +3,7 @@
 // belong in arm3dRuntime.js, loaded on demand by arm3dLoad.ts), and every dynamic import must name a file that is
 // there. A static import of anything in them from the rest of the player pulls that code back into a chunk the entry
 // loads, while arm3dRuntime.js stays where it was: this looks for the code, not the chunk's name. The bundler marks
-// where each module's code starts (`// src/anime25drig/arm3dMath.ts`); the classes are looked for as well, in case
+// where each module's code starts (`// src/arm3d/arm3dMath.ts`); the classes are looked for as well, in case
 // it stops doing so.
 //
 //   pnpm check-entry-split
@@ -21,7 +21,7 @@ const LAZY = 'arm3dRuntime.js'
  * Where the bundler starts a module of the modelled arm's code: every arm3d*.ts but the loader. This goes by the
  * name: what only the modelled arm uses is named arm3d*, and what the rest of the player uses too is not.
  */
-const ARM_MODULE = /^\/\/ (src\/anime25drig\/arm3d(?!Load\.ts)\w*\.ts)$/m
+const ARM_MODULE = /^\/\/ (src\/arm3d\/arm3d(?!Load\.ts)\w*\.ts)$/m
 /** The modelled arm's classes, as the bundler declares them (`var Arm3DView = class {`, maybe `Arm3DView$1`, or `class Arm3DView {`). */
 const ARM_CLASS = /\b(?:(Arm3D(?:Side|View|Motion|ClothSim))\$?\d*\s*=\s*class\b|class\s+(Arm3D(?:Side|View|Motion|ClothSim))\$?\d*\s*[{e])/
 

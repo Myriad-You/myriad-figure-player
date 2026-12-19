@@ -1,9 +1,9 @@
-import type { Anime25DBodyLift } from './bodyLift'
-import type { CollarClipMesh } from './collarRuntime'
-import type { Anime25DDriver } from './driver'
-import type { Anime25DGpuLayer } from './layerGpuBinding'
-import type { Anime25DRenderFrame } from './renderer'
-import { applyBodyLift } from './bodyLift'
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DBodyLift } from '../body/bodyLift'
+import type { CollarClipMesh } from '../clothes/collarRuntime'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DRenderFrame } from '../render/renderer'
+import { applyBodyLift } from '../body/bodyLift'
 
 export interface Anime25DPoint { x: number, y: number }
 

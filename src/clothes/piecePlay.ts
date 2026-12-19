@@ -1,6 +1,6 @@
-import type { Anime25DPlayback, Anime25DPlaybackLayer } from './types'
-import { isAnime25DRigidAttachment, resolveAnime25DLayerSemantics } from '../rig/anime25dLayerSemantics'
-import { packageLayerOf } from './editPreview'
+import type { Anime25DPlayback, Anime25DPlaybackLayer } from '../package/types'
+import { packageLayerOf } from '../edit/editPreview'
+import { isAnime25DRigidAttachment, resolveAnime25DLayerSemantics } from '../package/anime25dLayerSemantics'
 import { layerMount } from './layerMount'
 
 // How the player plays a figure split into pieces (docs/format.md §5.14.5), apart from what it reads of one

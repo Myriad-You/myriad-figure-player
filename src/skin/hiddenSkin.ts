@@ -1,8 +1,8 @@
-import type { Steps } from './steps'
-import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { Steps } from '../bind/steps'
+import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
+import { runSteps } from '../bind/steps'
 import { dilate, erode, maskInsideDistance } from './pixelMasks'
-import { runSteps } from './steps'
 
 type Box = Pick<Anime25DPlaybackLayer, 'x' | 'y' | 'w' | 'h'>
 

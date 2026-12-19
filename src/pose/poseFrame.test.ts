@@ -2,7 +2,7 @@ import type { Anime25DPose } from './pose'
 import type { PoseFigure } from './poseFrame'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { IDENTITY_DRIVER } from './driver'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import { POSE_VERSION } from './pose'
 import { capturePose, onGpu, poseFits, poseFrame } from './poseFrame'
 

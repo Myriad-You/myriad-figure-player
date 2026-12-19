@@ -1,13 +1,13 @@
-import type { Anime25DBodyDriving } from './driving'
-import type { Anime25DMotionEnvelopeProfile } from './motionEnvelope'
-import type { Anime25DRenderFrame } from './renderer'
-import type { Anime25DPlayback } from './types'
+import type { Anime25DBodyDriving } from '../motion/driving'
+import type { Anime25DMotionEnvelopeProfile } from '../motion/motionEnvelope'
+import type { Anime25DPlayback } from '../package/types'
+import type { Anime25DRenderFrame } from '../render/renderer'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createHairChain } from '../hair/hairChain'
+import { HAIR_CHAIN_LINKS } from '../hair/hairPhysics'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import { Anime25DBodyFrames } from './bodyFrames'
-import { IDENTITY_DRIVER } from './driver'
-import { createHairChain } from './hairChain'
-import { HAIR_CHAIN_LINKS } from './hairPhysics'
 
 // A bust with no layers: face 100–220, neck's foot 270, body pivot 600.
 const BUST = {

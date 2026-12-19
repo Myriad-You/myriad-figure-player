@@ -4,10 +4,10 @@
 // followed (`followed`: before that weight, `poseInertia`); at each sampled frame, each lock's vertices as it placed
 // them (inspect(): its deformation, before the body stage every layer takes).
 
-import type { Anime25DDriver } from '../../src/anime25drig/driver'
-import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
-import { IDENTITY_DRIVER } from '../../src/anime25drig/driver'
-import { FigurePlayer } from '../../src/player'
+import type { Anime25DDriver } from '../../src/motion/driver'
+import type { Anime25DPlaybackDocument } from '../../src/package/types'
+import { IDENTITY_DRIVER } from '../../src/motion/driver'
+import { FigurePlayer } from '../../src/player/player'
 
 interface Request {
   playback: Anime25DPlaybackDocument

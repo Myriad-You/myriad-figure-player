@@ -1,21 +1,21 @@
-import type { Anime25DHairSpringBinding } from './hairPhysics'
-import type { Anime25DLayerBindingExtension, Anime25DLayerBindingInput } from './layerGrid'
+import type { Anime25DHairSpringBinding } from '../hair/hairPhysics'
 import type {
   Anime25DPlaybackAnchors,
   Anime25DPlaybackLayer,
-} from './types'
-import { localToAtlasUv } from './atlasUv'
-import { buildGarmentMesh } from './garmentMesh'
-import { createHairChain } from './hairChain'
+} from '../package/types'
+import type { Anime25DLayerBindingExtension, Anime25DLayerBindingInput } from './layerGrid'
+import { cutFrom } from '../clothes/partSplit'
+import { createHairChain } from '../hair/hairChain'
 import {
   frontHairUpperParallaxScale,
   HAIR_CHAIN_LINKS,
   hairLockCharacter,
   hairStrandDynamics,
   rearStrandCharacters,
-} from './hairPhysics'
+} from '../hair/hairPhysics'
+import { localToAtlasUv } from './atlasUv'
+import { buildGarmentMesh } from './garmentMesh'
 import { evenLayerCell, GARMENT_MESH_ROLES, resolveLayerGrid } from './layerGrid'
-import { cutFrom } from './partSplit'
 
 export type Anime25DLayerSpringBinding = Anime25DHairSpringBinding
 

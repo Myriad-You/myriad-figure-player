@@ -549,7 +549,7 @@ mod tests {
 
     #[test]
     fn her_temples_under_her_side_locks_clear_as_the_reference_clears_them() {
-        let all: serde_json::Value = serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap();
+        let all: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap();
         let art = |v: &serde_json::Value| Art { width: v["width"].as_u64().unwrap() as usize, height: v["height"].as_u64().unwrap() as usize, pixels: crate::tests_support::base64(v["pixels"].as_str().unwrap()) };
         let bounds = |v: &serde_json::Value| ["x", "y", "w", "h"].map(|k| v[k].as_f64().unwrap());
         let cases = all["temples"].as_array().unwrap();

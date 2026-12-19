@@ -3,10 +3,10 @@
 // package replaced (`replaceLivePackage`) between two frames where it is to be, and how far each of her mouths shows in
 // every frame.
 
-import type { Anime25DDriver } from '../../src/anime25drig/driver'
-import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
-import { IDENTITY_DRIVER } from '../../src/anime25drig/driver'
-import { FigurePlayer } from '../../src/player'
+import type { Anime25DDriver } from '../../src/motion/driver'
+import type { Anime25DPlaybackDocument } from '../../src/package/types'
+import { IDENTITY_DRIVER } from '../../src/motion/driver'
+import { FigurePlayer } from '../../src/player/player'
 
 interface Request {
   packages: Anime25DPlaybackDocument[]

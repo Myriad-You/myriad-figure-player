@@ -1,13 +1,13 @@
-import type { Anime25DDriver } from './driver'
-import type { MouthMorphState } from './mouthRuntime'
-import type { Anime25DStickerFaceMotion } from './stickerFaceMotion'
+import type { Anime25DDriver } from '../motion/driver'
 import type {
   Anime25DEyeAnchor,
   Anime25DPlaybackLayer,
-} from './types'
-import { cryEyeDisplayScale } from '../expressionShapes/cryEye'
-import { dizzyEyeDisplayScale } from '../expressionShapes/dizzyEye'
-import { squeezeEyeDisplayScale } from '../expressionShapes/squeezeEye'
+} from '../package/types'
+import type { MouthMorphState } from './mouthRuntime'
+import type { Anime25DStickerFaceMotion } from './stickerFaceMotion'
+import { cryEyeDisplayScale } from './cryEye'
+import { dizzyEyeDisplayScale } from './dizzyEye'
+import { squeezeEyeDisplayScale } from './squeezeEye'
 
 type ExpressionGeometryDriver = Pick<
   Anime25DDriver,

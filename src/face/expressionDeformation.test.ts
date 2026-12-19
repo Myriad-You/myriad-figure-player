@@ -1,23 +1,23 @@
 import type {
+  Anime25DEyeAnchor,
+  Anime25DFade,
+  Anime25DPlaybackLayer,
+} from '../package/types'
+import type {
   Anime25DExpressionDeformationBinding,
   Anime25DExpressionDeformationFrame,
 } from './expressionDeformation'
 import type { MouthMorphState } from './mouthRuntime'
-import type {
-  Anime25DEyeAnchor,
-  Anime25DFade,
-  Anime25DPlaybackLayer,
-} from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cryEyeDisplayScale } from '../expressionShapes/cryEye'
-import { dizzyEyeDisplayScale } from '../expressionShapes/dizzyEye'
-import { squeezeEyeDisplayScale } from '../expressionShapes/squeezeEye'
-import { IDENTITY_DRIVER } from './driver'
+import { IDENTITY_DRIVER } from '../motion/driver'
+import { cryEyeDisplayScale } from './cryEye'
+import { dizzyEyeDisplayScale } from './dizzyEye'
 import {
   deformAnime25DExpressionPoint,
   resolveAnime25DExpressionDeformation,
 } from './expressionDeformation'
+import { squeezeEyeDisplayScale } from './squeezeEye'
 
 const EYE: Anime25DEyeAnchor = {
   x0: 72,

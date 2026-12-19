@@ -14,7 +14,7 @@ const TEST_FIGURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/
 const BAKE_FIGURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
 
 fn oracle() -> Value {
-    serde_json::from_str(include_str!("../fixtures/piece-oracle.json")).unwrap()
+    serde_json::from_str(include_str!("../../fixtures/piece-oracle.json")).unwrap()
 }
 
 fn kind_named(name: &str) -> PieceKind {

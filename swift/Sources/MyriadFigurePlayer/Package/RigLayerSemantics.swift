@@ -1,6 +1,6 @@
 import Foundation
 
-/// rig/anime25dLayerSemantics.ts and anime25drig/layerGpuBinding.ts layer classification.
+/// package/anime25dLayerSemantics.ts and bind/layerGpuBinding.ts layer classification.
 public enum RigLayerSemantics {
     public struct Descriptor: Codable, Sendable { public let depth: Double, fade: String? }
     public static let descriptors: [String:Descriptor] = [

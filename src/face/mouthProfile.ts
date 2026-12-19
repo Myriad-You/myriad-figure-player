@@ -1,6 +1,6 @@
 import type {
   Anime25DMouthMaterial,
-} from './types'
+} from '../package/types'
 
 export const ANIME25D_MOUTH_MATERIALS: readonly Anime25DMouthMaterial[] = [
   'mouthClose',

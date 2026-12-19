@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { resolveLayerGrid } from '../mesh/layerGrid'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import {
   ANIME25D_DEFORMATION_EYE,
   captureAnime25DDeformationChanges,
   createAnime25DDeformationChangeState,
-} from './deformationDependencies'
-import { IDENTITY_DRIVER } from './driver'
+} from '../stage/deformationDependencies'
 import { Anime25DIrisRebound } from './irisRebound'
 import { bindAnime25DEyeFeature, deformAnime25DEyeFeaturePoint, isAnime25DIrisHighlight, resolveAnime25DEyeFeature } from './layerDeformation'
-import { resolveLayerGrid } from './layerGrid'
 
 /** A blink: closed in 0.08 s, held, open again by 0.58 s. */
 function blink(t: number) {

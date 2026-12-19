@@ -3,15 +3,15 @@ import type {
   Anime25DPlaybackAnchors,
   Anime25DPlaybackLayer,
   Anime25DShellProfile,
-} from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
+} from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { IDENTITY_DRIVER } from './driver'
 import {
   compileAnime25DGpuLayers,
   disposeAnime25DGpuLayers,
-} from './layerGpuBinding'
+} from '../bind/layerGpuBinding'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import { resolveAnime25DNeckSurface } from './neckSurface'
 
 const anchors: Anime25DPlaybackAnchors = {

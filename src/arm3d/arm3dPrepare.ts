@@ -1,10 +1,10 @@
+import type { Steps } from '../bind/steps'
+import type { Anime25DArmModel } from '../package/types'
+import type { AtlasSource } from '../render/webglRuntime'
 import type { Arm3DMesh } from './arm3dMesh'
 import type { Arm3DShape } from './arm3dMotion'
-import type { Steps } from './steps'
-import type { Anime25DArmModel } from './types'
-import type { AtlasSource } from './webglRuntime'
+import { runSteps } from '../bind/steps'
 import { smoothstep } from './arm3dMath'
-import { runSteps } from './steps'
 
 /** A picture cut out of the playback canvas: its pixels (straight RGBA) and where it lies. */
 export interface Arm3DPicture {

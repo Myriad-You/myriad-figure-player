@@ -1,7 +1,7 @@
-import type { FakePage } from './atlasReads.test-support'
-import type { Anime25DPlaybackDocument } from './types'
+import type { FakePage } from '../bind/atlasReads.test-support'
+import type { Anime25DPlaybackDocument } from '../package/types'
 import { readFileSync } from 'node:fs'
-import { resetCachedAtlasImagesForTests } from './webglRuntime'
+import { resetCachedAtlasImagesForTests } from '../render/webglRuntime'
 
 // A stage in Node: a WebGL2 context that keeps count of what is made, deleted and drawn; images that load at once;
 // and the conformance cases' package. Pixels are the fake page's (atlasReads.test-support).

@@ -1,6 +1,6 @@
+import type { Anime25DArmModel } from '../package/types'
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
-import type { Anime25DArmModel } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { palmRing } from './arm3dHandMesh'

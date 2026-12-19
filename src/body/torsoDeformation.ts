@@ -1,10 +1,10 @@
-import type { ChestSpatialField } from './chestPhysics'
 import type {
   Anime25DChestProfile,
   Anime25DPlaybackLayer,
   Anime25DShellProfile,
   Anime25DTorsoShellProfile,
-} from './types'
+} from '../package/types'
+import type { ChestSpatialField } from './chestPhysics'
 import {
   chestDeformationWeight,
   resolveChestSpatialField,

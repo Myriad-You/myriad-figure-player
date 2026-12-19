@@ -1,9 +1,9 @@
-import type { Anime25DPlaybackLayer } from './types'
+import type { Anime25DPlaybackLayer } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import { paintContinuousLipMouth, paintContinuousMouth } from './continuousMouth'
 import { prepareContinuousMouth } from './continuousMouthTexture'
-import { IDENTITY_DRIVER } from './driver'
 import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityFrame } from './mouthRuntime'
 
 const PALETTE = {

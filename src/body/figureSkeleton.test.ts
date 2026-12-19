@@ -1,6 +1,7 @@
-import type { Anime25DPlaybackAnchors } from './types'
+import type { Anime25DPlaybackAnchors } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { anime25DLayerBaseName } from '../bind/layerGpuAssembly'
 import {
   bindFigureSkin,
   createFigurePose,
@@ -9,7 +10,6 @@ import {
   skinFigurePoint,
   solveFigurePose,
 } from './figureSkeleton'
-import { anime25DLayerBaseName } from './layerGpuAssembly'
 
 const anchors = {
   face: { x0: 450, y0: 100, x1: 550, y1: 220, cx: 500, cy: 160 },
@@ -157,7 +157,7 @@ test('layers ride the bones they hang from', () => {
 })
 
 test('the collar clip a neck is drawn through goes where the bones carry the neck', async () => {
-  const { carryCollarClipOnFigure } = await import('./collarRuntime')
+  const { carryCollarClipOnFigure } = await import('../clothes/collarRuntime')
   const neck = { ...top, role: 'neck', y: 220, h: 80, x: 470, w: 60 }
   const figureSkin = bindFigureSkin('neck', neck, rest)
   assert.ok(figureSkin, 'the neck rides the bones')

@@ -5,7 +5,7 @@
 //
 //   pnpm exec tsx scripts/test-figure.ts
 //
-// The same script writes the same bytes (src/anime25drig/frameRecorder.test.ts holds the files to it); the package is
+// The same script writes the same bytes (src/pose/frameRecorder.test.ts holds the files to it); the package is
 // checked with the player's own validator before it is written.
 
 import { Buffer } from 'node:buffer'
@@ -13,8 +13,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
-import { isPlaybackAnchors, isPlaybackCanvas, isPlaybackLayers, playbackMeshesFit } from '../src/anime25drig/playbackValidation'
-import { isAnime25DPlayback, isAnime25DShellProfile } from '../src/anime25drig/types'
+import { isPlaybackAnchors, isPlaybackCanvas, isPlaybackLayers, playbackMeshesFit } from '../src/package/playbackValidation'
+import { isAnime25DPlayback, isAnime25DShellProfile } from '../src/package/types'
 
 type Rgb = readonly [number, number, number]
 /** How much of a canvas point a shape covers, 0…1, given the point. */

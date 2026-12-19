@@ -1,6 +1,6 @@
-import type { Anime25DDriver } from './driver'
-import type { Anime25DShellEllipsoid } from './types'
-import { everyItem } from '../rig/lists'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DShellEllipsoid } from '../package/types'
+import { everyItem } from '../package/manifest/lists'
 
 /**
  * A correction's axes, keyed in `at`: the head's turn and nod (the driver's headYaw and headPitch), how far each eye

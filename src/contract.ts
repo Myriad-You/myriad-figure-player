@@ -5,8 +5,36 @@
 // figure, stores her rig or takes one in reads and checks them here, whatever plays the figure. Unstable: names
 // and shapes here may change in any release before 1.0.
 
-export type { Anime25DDriverManifest, Anime25DDriverNumber, Anime25DDriverSwitch } from './anime25drig/driverManifest'
-export { DRIVER_MANIFEST_VERSION, driverManifest } from './anime25drig/driverManifest'
+export type { Anime25DDriverManifest, Anime25DDriverNumber, Anime25DDriverSwitch } from './motion/driverManifest'
+export { DRIVER_MANIFEST_VERSION, driverManifest } from './motion/driverManifest'
+export type { AuthoredExpressionKind } from './package/manifest/authoredExpression'
+export { AUTHORED_EXPRESSION_KINDS } from './package/manifest/authoredExpression'
+export type { CharacterAssetProfile } from './package/manifest/contract'
+export {
+  CHARACTER_ASSET_PROFILES,
+  characterAssetProfileOf,
+  isCharacterAssetProfile,
+  MAX_RIG_BONES,
+  MAX_RIG_COLLISION_VOLUMES,
+  MAX_RIG_PARTS,
+  MAX_RIG_TEXTURES,
+  MAX_RIG_TOTAL_VERTICES,
+  MAX_RIG_VERTICES_PER_PART,
+  MIN_SUPPORTED_RIG_IR_VERSION,
+  RIG_IR_VERSION,
+  RIG_OUTFIT_SAFETY,
+  RIG_PRESENTATION_SLOTS,
+  RIG_SCHEMA_VERSION,
+  RIG_SECONDARY_PART_PATTERNS,
+  RIG_SEMANTIC_BONE_ROLES,
+  RIG_SEMANTIC_CHAIN_ROLES,
+} from './package/manifest/contract'
+export type { DocumentTurnKeyforms } from './package/manifest/documentTurnKeyforms'
+export { isDocumentTurnKeyforms } from './package/manifest/documentTurnKeyforms'
+export type { MeropeRigImportSource, RigBoneHandle, RigLayerMeshSource, RigLayerSource, RigRect } from './package/manifest/importSource'
+export { isLiveMeropeManifest, isRigManifest } from './package/manifest/manifestValidation'
+export type { MeropeRigManifest, RigBone, RigCollisionVolume, RigMotionProfile, RigOutfitProfile, RigOutfitTopology, RigPart, RigPoint, RigQuality, RigSemanticAnchor, RigSemanticBoneRole, RigSemanticChainRole, RigSemantics, RigSize, RigSpatialProfile, RigTexture, RigVertex } from './package/manifest/types'
+export { RIG_OUTFIT_TOPOLOGIES } from './package/manifest/types'
 export type { FaceLife, FaceShift } from './performance/contract'
 export {
   BODY_CONTROLS,
@@ -53,31 +81,3 @@ export type {
   SpeechPhrase,
 } from './performance/types'
 export { BASELINE_EXPRESSIONS, CUE_INTENTS, INTERRUPT_MODES, PHRASE_INTENTS, POSTURES, SCORE_DIRECTIONS, SCORE_SIDES } from './performance/vocabulary'
-export type { AuthoredExpressionKind } from './rig/authoredExpression'
-export { AUTHORED_EXPRESSION_KINDS } from './rig/authoredExpression'
-export type { CharacterAssetProfile } from './rig/contract'
-export {
-  CHARACTER_ASSET_PROFILES,
-  characterAssetProfileOf,
-  isCharacterAssetProfile,
-  MAX_RIG_BONES,
-  MAX_RIG_COLLISION_VOLUMES,
-  MAX_RIG_PARTS,
-  MAX_RIG_TEXTURES,
-  MAX_RIG_TOTAL_VERTICES,
-  MAX_RIG_VERTICES_PER_PART,
-  MIN_SUPPORTED_RIG_IR_VERSION,
-  RIG_IR_VERSION,
-  RIG_OUTFIT_SAFETY,
-  RIG_PRESENTATION_SLOTS,
-  RIG_SCHEMA_VERSION,
-  RIG_SECONDARY_PART_PATTERNS,
-  RIG_SEMANTIC_BONE_ROLES,
-  RIG_SEMANTIC_CHAIN_ROLES,
-} from './rig/contract'
-export type { DocumentTurnKeyforms } from './rig/documentTurnKeyforms'
-export { isDocumentTurnKeyforms } from './rig/documentTurnKeyforms'
-export type { MeropeRigImportSource, RigBoneHandle, RigLayerMeshSource, RigLayerSource, RigRect } from './rig/importSource'
-export { isLiveMeropeManifest, isRigManifest } from './rig/manifestValidation'
-export type { MeropeRigManifest, RigBone, RigCollisionVolume, RigMotionProfile, RigOutfitProfile, RigOutfitTopology, RigPart, RigPoint, RigQuality, RigSemanticAnchor, RigSemanticBoneRole, RigSemanticChainRole, RigSemantics, RigSize, RigSpatialProfile, RigTexture, RigVertex } from './rig/types'
-export { RIG_OUTFIT_TOPOLOGIES } from './rig/types'

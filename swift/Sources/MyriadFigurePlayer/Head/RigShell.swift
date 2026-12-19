@@ -81,7 +81,7 @@ public enum RigShellMode: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// Exact projection kernel from anime25drig/shellDeformation.ts. This is not the full deformation pipeline.
+/// Exact projection kernel from head/shellDeformation.ts. This is not the full deformation pipeline.
 public enum RigShell {
     public struct Rotation: Codable, Sendable {
         public let active: Bool

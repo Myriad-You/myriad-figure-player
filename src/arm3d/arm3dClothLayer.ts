@@ -1,11 +1,11 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DOwnTexture, Anime25DRenderableLayer } from '../render/renderer'
+import type { IndexedDeformableMesh } from '../render/webglRuntime'
 import type { V3 } from './arm3dMath'
-import type { Anime25DGpuLayer } from './layerGpuBinding'
-import type { Anime25DOwnTexture, Anime25DRenderableLayer } from './renderer'
-import type { IndexedDeformableMesh } from './webglRuntime'
+import { createFilledTexture, uploadPixels } from '../render/pixelTexture'
+import { ANIME25D_ATLAS_MIP_GUTTER_PX, anime25DAtlasMaxLod, anime25DAtlasMaxMipLevel, createIndexedDeformableMesh, disposeIndexedDeformableMesh } from '../render/webglRuntime'
 import { arm3DClothMesh, arm3DClothOver, arm3DClothPin, Arm3DClothSim, cutArm3DCloth } from './arm3dCloth'
 import { smoothstep } from './arm3dMath'
-import { createFilledTexture, uploadPixels } from './pixelTexture'
-import { ANIME25D_ATLAS_MIP_GUTTER_PX, anime25DAtlasMaxLod, anime25DAtlasMaxMipLevel, createIndexedDeformableMesh, disposeIndexedDeformableMesh } from './webglRuntime'
 
 /** What a cloth needs of the figure to be cut out of a layer and drawn as one more: its atlas as uploaded, and the layers' program. */
 export interface Arm3DClothGpu {

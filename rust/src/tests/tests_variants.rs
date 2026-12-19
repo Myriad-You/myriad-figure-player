@@ -12,7 +12,7 @@ const PLACE: f32 = 1e-3;
 
 #[test]
 fn packages_no_import_writes_are_drawn_as_the_typescript_player_draws_them() {
-    let oracle: Value = serde_json::from_str(include_str!("../fixtures/variant-oracle.json")).unwrap();
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/variant-oracle.json")).unwrap();
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
     let dt = oracle["dt"].as_f64().unwrap();
     let frames = oracle["frames"].as_array().unwrap();

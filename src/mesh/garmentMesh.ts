@@ -1,4 +1,4 @@
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import { chamfer, resampleClosed, sampleDepth, sampleFromSolid, simplifyClosed, traceLoops } from './garmentOutline'
 
 // A garment's mesh laid along what is drawn, not as even cells over its rectangle: cells cut across a hem, a lapel or

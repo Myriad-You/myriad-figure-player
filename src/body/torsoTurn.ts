@@ -1,4 +1,4 @@
-import type { Anime25DSecondaryDeformationBinding, Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
+import type { Anime25DSecondaryDeformationBinding, Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
 import { addBodyTurn } from './bodyTurnKeyforms'
 import { figureColumnOffsetX } from './figureColumns'
 import { laggedTurn } from './figureTurn'

@@ -1,4 +1,4 @@
-import type { Anime25DPart, Anime25DPartProfile } from './types'
+import type { Anime25DPart, Anime25DPartProfile } from '../package/types'
 import { partOfLayer } from './partSplit'
 
 /**

@@ -1,4 +1,4 @@
-import { formatTemplate } from './rig/formatTemplate'
+import { formatTemplate } from './manifest/formatTemplate'
 
 /**
  * Why the figure could not play, in English. The page shows its own words for

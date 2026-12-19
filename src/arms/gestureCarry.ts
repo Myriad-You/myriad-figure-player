@@ -1,5 +1,5 @@
+import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DArmSide } from './armVariantPresenter'
-import type { Anime25DDriver } from './driver'
 
 /**
  * The body answers a raised hand, a little. A gesture's arm alone moving, the head and trunk standing as they did

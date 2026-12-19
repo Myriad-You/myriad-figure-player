@@ -1,12 +1,12 @@
-import type { Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
-import type { Anime25DPlaybackLayer, Anime25DShellProfile } from './types'
+import type { Anime25DPlaybackLayer, Anime25DShellProfile } from '../package/types'
+import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { IDENTITY_DRIVER } from './driver'
-import { FIGURE_PITCH_FORWARD, FigurePitch, figurePitchRest } from './figurePitch'
-import { createFigurePose, figureRest } from './figureSkeleton'
+import { FIGURE_PITCH_FORWARD, FigurePitch, figurePitchRest } from '../body/figurePitch'
+import { createFigurePose, figureRest } from '../body/figureSkeleton'
+import { IDENTITY_DRIVER } from '../motion/driver'
+import { createAnime25DSecondaryDeformationBinding } from '../stage/secondaryDeformation'
 import { bindHairRootMotion, writeHairRootMotion } from './hairRootMotion'
-import { createAnime25DSecondaryDeformationBinding } from './secondaryDeformation'
 
 function fixture(firstRootY = 20, figure: Pick<Parameters<typeof createAnime25DSecondaryDeformationBinding>[0], 'figureSkin' | 'figurePitch'> = {}) {
   const source = { group: 'head', role: 'back-hair', depth: 1, x: 0, y: 0, w: 200, h: 300,

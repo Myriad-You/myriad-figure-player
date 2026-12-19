@@ -1,13 +1,13 @@
-import type { PaintedLips } from '../expressionShapes/lipMouth'
-import type { MouthExpressionPalette } from '../expressionShapes/mouthExpression'
+import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DOwnTexture } from '../render/renderer'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import type { Anime25DContinuousMouthShape } from './continuousMouth'
-import type { Anime25DOwnTexture } from './renderer'
-import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
-import { resolveAnime25DFaceFrame } from '../expressionShapes/faceFrame'
-import { detectPaintedLips } from '../expressionShapes/lipMouth'
-import { sampleMouthExpressionPalette } from '../expressionShapes/mouthExpression'
+import type { PaintedLips } from './lipMouth'
+import type { MouthExpressionPalette } from './mouthExpression'
 import { paintContinuousLipMouth, paintContinuousMouth } from './continuousMouth'
+import { resolveAnime25DFaceFrame } from './faceFrame'
+import { detectPaintedLips } from './lipMouth'
+import { sampleMouthExpressionPalette } from './mouthExpression'
 
 /**
  * The speaking mouth drawn live: the open mouth's layer is repainted, in its

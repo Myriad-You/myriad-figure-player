@@ -1,5 +1,5 @@
-import type { Anime25DRenderableLayer } from './renderer'
-import type { Anime25DPlaybackLayer } from './types'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DRenderableLayer } from '../render/renderer'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { applyEditPreview, drawnFor, packageLayerOf } from './editPreview'

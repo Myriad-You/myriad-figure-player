@@ -1,12 +1,12 @@
-import type { CollarClipMesh } from './collarRuntime'
+import type { CollarClipMesh } from '../clothes/collarRuntime'
+import type { Anime25DPlaybackLayer } from '../package/types'
 import type {
   Anime25DRenderableLayer,
   Anime25DRendererBindings,
 } from './renderer'
-import type { Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createAnime25DFrameWork } from './performanceTelemetry'
+import { createAnime25DFrameWork } from '../player/performanceTelemetry'
 import { anime25DLayerUsesOwnGeometry, drawAnime25DFrame, redrawAnime25DLayers } from './renderer'
 
 test('renderer preserves collar stencil and eye mask order while skipping hidden art', () => {

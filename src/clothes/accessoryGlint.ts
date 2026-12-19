@@ -1,11 +1,11 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DOwnTexture, Anime25DRenderableLayer } from '../render/renderer'
+import type { IndexedDeformableMesh } from '../render/webglRuntime'
 import type { AccessoryGlintSpot, MeshPlace } from './accessoryGlintSpots'
-import type { Anime25DGpuLayer } from './layerGpuBinding'
-import type { Anime25DOwnTexture, Anime25DRenderableLayer } from './renderer'
-import type { IndexedDeformableMesh } from './webglRuntime'
+import { figureLightRandom } from '../light/light'
+import { createPixelTexture } from '../render/pixelTexture'
+import { createIndexedDeformableMesh, disposeIndexedDeformableMesh } from '../render/webglRuntime'
 import { placeInMesh, pointAt } from './accessoryGlintSpots'
-import { figureLightRandom } from './light'
-import { createPixelTexture } from './pixelTexture'
-import { createIndexedDeformableMesh, disposeIndexedDeformableMesh } from './webglRuntime'
 
 /**
  * Jewellery catching the light: now and then one of the highlights painted on

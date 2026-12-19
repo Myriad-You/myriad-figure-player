@@ -26,7 +26,7 @@ fn aim(of: &Value) -> Option<Aim> {
 
 #[test]
 fn a_host_is_answered_as_the_typescript_player_answers_it() {
-    let oracle: Value = serde_json::from_str(include_str!("../fixtures/host-oracle.json")).unwrap();
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/host-oracle.json")).unwrap();
     assert_eq!(serde_json::json!(crate::PLAYBACK_VERSIONS_READ), oracle["versionsRead"]);
     let (mut aimed, mut found) = (0, 0);
     for case in oracle["cases"].as_array().unwrap() {

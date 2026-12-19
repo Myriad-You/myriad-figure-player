@@ -1,6 +1,6 @@
-import type { Anime25DTurnKeyforms, BoundTurnKeyform } from './turnKeyforms'
-import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from './types'
-import { bindTurnKeyform, turnKeyformOffset } from './turnKeyforms'
+import type { Anime25DTurnKeyforms, BoundTurnKeyform } from '../head/turnKeyforms'
+import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from '../package/types'
+import { bindTurnKeyform, turnKeyformOffset } from '../head/turnKeyforms'
 
 /** How far a full `gazeX` / `gazeY` moves the iris at rest, in face-scale px. */
 export const GAZE_REACH_X = 11

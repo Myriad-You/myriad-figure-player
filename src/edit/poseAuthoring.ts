@@ -1,8 +1,8 @@
-import type { Anime25DDriver } from './driver'
-import type { PoseCorrection } from './poseCorrections'
-import type { Anime25DPlayback } from './types'
-import { WORKBENCH_DRIVER } from './driver'
-import { isPoseCorrections, poseCorrectionCornerKey } from './poseCorrections'
+import type { PoseCorrection } from '../head/poseCorrections'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DPlayback } from '../package/types'
+import { isPoseCorrections, poseCorrectionCornerKey } from '../head/poseCorrections'
+import { WORKBENCH_DRIVER } from '../motion/driver'
 
 export const POSE_CORRECTION_REGIONS = ['leftEye', 'rightEye', 'mouth', 'chin', 'frontCrown', 'rearCrown'] as const
 export type PoseCorrectionRegion = typeof POSE_CORRECTION_REGIONS[number]

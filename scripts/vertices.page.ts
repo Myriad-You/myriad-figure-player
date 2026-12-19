@@ -2,9 +2,9 @@
 // player draws them, at the frames asked for. She is held and driven as scripts/parity.page.ts holds and drives her (no
 // idle sway, breathing, wind, blinks or pointer; the driver set once, then stepped at 60 frames a second).
 
-import type { Anime25DDriver } from '../src/anime25drig/driver'
-import { FigurePlayer } from '../src/player'
-import { isRigManifest } from '../src/rig/manifestValidation'
+import type { Anime25DDriver } from '../src/motion/driver'
+import { isRigManifest } from '../src/package/manifest/manifestValidation'
+import { FigurePlayer } from '../src/player/player'
 
 export interface VertexCase {
   name: string

@@ -1,9 +1,9 @@
-import type { Anime25DDriver } from './driver'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DPlayback, Anime25DPlaybackLayer } from '../package/types'
 import type {
   MouthTransitionSample,
   SpeechMouthMaterial,
 } from './mouthTransition'
-import type { Anime25DPlayback, Anime25DPlaybackLayer } from './types'
 import { eyeTakeover, eyeTakeoverOpenLimit, eyeTakeoverShown } from './eyeTakeover'
 import { regularMouthMaterial } from './mouthTransition'
 

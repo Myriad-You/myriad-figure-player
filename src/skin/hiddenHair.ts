@@ -1,5 +1,5 @@
-import type { Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import { maskInsideDistance } from './pixelMasks'
 
 type Box = Pick<Anime25DPlaybackLayer, 'x' | 'y' | 'w' | 'h'>

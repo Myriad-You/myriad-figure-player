@@ -1,6 +1,6 @@
 import type { Anime25DDriver } from './driver'
+import { DRIVER_V1_KEYS } from '../pose/pose'
 import { DRIVER_LIMITS, IDENTITY_DRIVER } from './driver'
-import { DRIVER_V1_KEYS } from './pose'
 
 /**
  * The driver's fields as data, for a host that is not this package (a game engine's plugin, another language's

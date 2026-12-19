@@ -1,7 +1,7 @@
 import FigureJSONValue
 import Foundation
 
-/// Her drawn gesture arms (armVariantPresenter.ts, armVariants.ts; rust/src/gesture.rs). The site has the image model
+/// Her drawn gesture arms (armVariantPresenter.ts, armVariants.ts; rust/src/arms/gesture.rs). The site has the image model
 /// draw her with one arm changed: waving, a finger up, a hand on her chest or at her chin, on each side of the picture.
 /// The import cuts the raised arm out as a layer of its own (`arm-variant`), hidden until she raises it. Each side shows
 /// one gesture at a time, and another waits for this one to go down. A side whose gesture arms carry a 3D model plays

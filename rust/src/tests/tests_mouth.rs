@@ -15,7 +15,7 @@ const SHOWN: f32 = 1e-4;
 
 #[test]
 fn her_mouth_under_the_maniacs_is_the_one_the_typescript_player_shows() {
-    let oracle: Value = serde_json::from_str(include_str!("../fixtures/mouth-oracle.json")).unwrap();
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/mouth-oracle.json")).unwrap();
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
     let packages: Vec<Vec<u8>> = oracle["packages"].as_array().unwrap().iter().map(|p| serde_json::to_vec(&serde_json::json!({ "anime25dPlayback": p })).unwrap()).collect();
     let mouths: Vec<&str> = oracle["mouths"].as_array().unwrap().iter().map(|m| m.as_str().unwrap()).collect();
@@ -54,7 +54,7 @@ fn her_mouth_under_the_maniacs_is_the_one_the_typescript_player_shows() {
 /// handoff is half done (`steps`).
 #[test]
 fn her_mouth_takes_over_from_another_where_the_typescript_players_does() {
-    let oracle: Value = serde_json::from_str(include_str!("../fixtures/mouth-oracle.json")).unwrap();
+    let oracle: Value = serde_json::from_str(include_str!("../../fixtures/mouth-oracle.json")).unwrap();
     let playback = Playback::read(&serde_json::to_vec(&serde_json::json!({ "anime25dPlayback": oracle["packages"][0] })).unwrap()).unwrap();
     let steps = &oracle["steps"];
     let keys: Vec<Key> = steps["numbers"].as_array().unwrap().iter().map(|n| key_named(n.as_str().unwrap()).unwrap()).collect();

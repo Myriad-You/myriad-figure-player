@@ -1,5 +1,5 @@
-import type { Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 
 /**
  * Where an accessory catches the light: the few highlights painted on an

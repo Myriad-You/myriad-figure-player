@@ -1,8 +1,8 @@
+import type { Anime25DEyeAnchor } from '../package/types'
 import type { Anime25DEyeFeatureExpression, Anime25DEyeFeatureInput } from './layerDeformation'
-import type { Anime25DEyeAnchor } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { IDENTITY_DRIVER } from './driver'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import { eyeTakeover, eyeTakeoverOpenLimit, eyeTakeoverShown } from './eyeTakeover'
 import { deformAnime25DEyeFeaturePoint } from './layerDeformation'
 

@@ -1,4 +1,4 @@
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 
 /**
  * A head turns about the neck, not as a card: every point of it is a point

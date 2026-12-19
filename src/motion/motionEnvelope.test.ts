@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { HEAD_TURN_RADIANS, PLAIN_HEAD_TURN_RADIANS } from '../head/headTurn'
 import { IDENTITY_DRIVER } from './driver'
-import { HEAD_TURN_RADIANS, PLAIN_HEAD_TURN_RADIANS } from './headTurn'
 import {
   ANIME25D_MOTION_ENVELOPE_PROBES,
   deriveAnime25DMotionEnvelopeProfile,

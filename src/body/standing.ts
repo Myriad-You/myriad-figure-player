@@ -1,4 +1,4 @@
-import type { Anime25DPlaybackAnchors } from './types'
+import type { Anime25DPlaybackAnchors } from '../package/types'
 
 /**
  * What only a full figure does: it stands on a ground. Shifting its weight,

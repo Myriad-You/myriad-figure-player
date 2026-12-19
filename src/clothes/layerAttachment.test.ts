@@ -1,18 +1,35 @@
-import type { Anime25DAttachmentPixels } from './layerAttachment'
-import type { Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
 import type {
   Anime25DChestProfile,
   Anime25DPlayback,
   Anime25DPlaybackAnchors,
   Anime25DPlaybackLayer,
   Anime25DShellProfile,
-} from './types'
+} from '../package/types'
+import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
+import type { Anime25DAttachmentPixels } from './layerAttachment'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveChestSpatialField } from './chestPhysics'
-import { IDENTITY_DRIVER } from './driver'
-import { drawnFor } from './editPreview'
-import { createHeadTurn, headSilhouetteFromFace, headTurnOffset, PLAIN_HEAD_TURN_RADIANS, updateHeadTurn } from './headTurn'
+import { resolveAnime25DLayerDeformationPolicy } from '../bind/layerDeformationPolicy'
+import {
+  compileAnime25DGpuLayers,
+  disposeAnime25DGpuLayers,
+} from '../bind/layerGpuBinding'
+import { resolveChestSpatialField } from '../body/chestPhysics'
+import {
+  anime25DTorsoShellModeForLayer,
+  stepAnime25DTorsoShellRotation,
+} from '../body/torsoDeformation'
+import { drawnFor } from '../edit/editPreview'
+import { createHeadTurn, headSilhouetteFromFace, headTurnOffset, PLAIN_HEAD_TURN_RADIANS, updateHeadTurn } from '../head/headTurn'
+import {
+  anime25DShellModeForLayer,
+  writeAnime25DShellRotation,
+} from '../head/shellDeformation'
+import { IDENTITY_DRIVER } from '../motion/driver'
+import {
+  createAnime25DSecondaryDeformationBinding,
+  deformAnime25DSecondaryPoint,
+} from '../stage/secondaryDeformation'
 import {
   bindAnime25DLayerAttachment,
   bindNeckwearBridge,
@@ -20,24 +37,7 @@ import {
   deformNeckwearBridge,
   writeAnime25DAttachmentTransform,
 } from './layerAttachment'
-import { resolveAnime25DLayerDeformationPolicy } from './layerDeformationPolicy'
-import {
-  compileAnime25DGpuLayers,
-  disposeAnime25DGpuLayers,
-} from './layerGpuBinding'
 import { splitHangingParts } from './partSplit'
-import {
-  createAnime25DSecondaryDeformationBinding,
-  deformAnime25DSecondaryPoint,
-} from './secondaryDeformation'
-import {
-  anime25DShellModeForLayer,
-  writeAnime25DShellRotation,
-} from './shellDeformation'
-import {
-  anime25DTorsoShellModeForLayer,
-  stepAnime25DTorsoShellRotation,
-} from './torsoDeformation'
 
 const anchors: Anime25DPlaybackAnchors = {
   face: { x0: 313, y0: 173, x1: 699, y1: 636, cx: 511, cy: 386 },

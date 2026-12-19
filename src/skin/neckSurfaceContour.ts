@@ -1,4 +1,4 @@
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 
 /** Fixed-size uniforms, measured once in rest space rather than per frame. */
 export const NECK_SURFACE_COLUMNS = 16

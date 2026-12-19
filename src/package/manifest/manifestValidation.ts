@@ -1,6 +1,6 @@
 import type { MeropeRigManifest, RigBone, RigMotionProfile, RigOutfitProfile, RigOutfitTopology, RigPoint, RigSemantics, RigSize, RigSpatialProfile, RigVertex } from './types'
-import { fringeFits } from '../anime25drig/playbackValidation'
-import { isAnime25DPlayback } from '../anime25drig/types'
+import { fringeFits } from '../playbackValidation'
+import { isAnime25DPlayback } from '../types'
 import { CHARACTER_ASSET_PROFILES, characterAssetProfileOf, isCharacterAssetProfile, MAX_RIG_BONES, MAX_RIG_COLLISION_VOLUMES, MAX_RIG_PARTS, MAX_RIG_TEXTURES, MAX_RIG_TOTAL_VERTICES, MAX_RIG_VERTICES_PER_PART, MIN_SUPPORTED_RIG_IR_VERSION, RIG_IR_VERSION, RIG_PRESENTATION_SLOTS, RIG_SCHEMA_VERSION, RIG_SEMANTIC_BONE_ROLES, RIG_SEMANTIC_CHAIN_ROLES } from './contract'
 import { everyItem } from './lists'
 import { RIG_OUTFIT_TOPOLOGIES } from './types'

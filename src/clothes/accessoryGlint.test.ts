@@ -1,5 +1,5 @@
-import type { Anime25DGpuLayer } from './layerGpuBinding'
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Anime25DAccessoryGlints, glintEnvelope, glintStarPixels } from './accessoryGlint'

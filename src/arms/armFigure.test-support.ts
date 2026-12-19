@@ -1,5 +1,5 @@
-import type { Anime25DGpuLayer } from './layerGpuBinding'
-import type { Anime25DArmModel, Anime25DPlaybackLayer } from './types'
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DArmModel, Anime25DPlaybackLayer } from '../package/types'
 
 // A figure with modelled arms, in Node: a 2D canvas that really draws (pictures scaled and laid over one another,
 // outlines filled even-odd), an atlas painted with an arm-shaped blob for each layer, and the layers themselves as

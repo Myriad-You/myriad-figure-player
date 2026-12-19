@@ -1,9 +1,9 @@
+import type { Anime25DPart, Anime25DPartProfile, Anime25DPlayback, Anime25DPlaybackLayer } from '../package/types'
 import type {
   Anime25DAttachmentPixels,
   Anime25DLayerAttachment,
 } from './layerAttachment'
 import type { PendulumTuning } from './partPhysics'
-import type { Anime25DPart, Anime25DPartProfile, Anime25DPlayback, Anime25DPlaybackLayer } from './types'
 import { movingPartIn, PENDULUM_DEFAULT, pendulumTuning } from './partPhysics'
 import { cutFrom } from './partSplit'
 

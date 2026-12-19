@@ -483,7 +483,7 @@ pub(crate) fn keys() -> impl Iterator<Item = (&'static str, Key)> {
 
 /// Every number of `docs/driver.json` by its name, built once (a `Key` is called as a version 1 pose wrote it).
 static KEYS: std::sync::LazyLock<std::collections::HashMap<String, Key>> = std::sync::LazyLock::new(|| {
-    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).expect("docs/driver.json is JSON");
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../docs/driver.json")).expect("docs/driver.json is JSON");
     let by_debug: std::collections::HashMap<String, Key> = Key::ALL.iter().map(|k| (format!("{k:?}"), *k)).collect();
     let mut keys = std::collections::HashMap::new();
     for field in manifest["numbers"].as_array().into_iter().flatten() {

@@ -1,10 +1,10 @@
-import type { HeadTurn, HeadTurnFeature, HeadTurnOffset } from './headTurn'
 import type {
   Anime25DPlaybackLayer,
   Anime25DShellCurvePoint,
   Anime25DShellEllipsoid,
   Anime25DShellProfile,
-} from './types'
+} from '../package/types'
+import type { HeadTurn, HeadTurnFeature, HeadTurnOffset } from './headTurn'
 import { headTurnOffset, moveHeadFeature } from './headTurn'
 
 export type Anime25DShellMode = 'head' | 'front-hair' | 'back-hair'

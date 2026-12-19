@@ -1,5 +1,5 @@
+import type { Anime25DPlaybackAnchors, Anime25DTorsoShellProfile } from '../package/types'
 import type { BoneTransform, FigureRest } from './figureSkeleton'
-import type { Anime25DPlaybackAnchors, Anime25DTorsoShellProfile } from './types'
 import { figureFrontDepth } from './torsoDeformation'
 
 /**

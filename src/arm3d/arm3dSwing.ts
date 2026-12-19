@@ -1,6 +1,6 @@
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose } from './arm3dMotion'
-import { createPixelTexture } from './pixelTexture'
+import { createPixelTexture } from '../render/pixelTexture'
 
 /** `q` turned by `angle` about `c` in the picture's plane (as the drawn arms are turned), its depth kept. */
 function turned(q: V3, c: V3, angle: number): V3 {

@@ -1,4 +1,4 @@
-import { sampleDizzyEyeTint } from '../expressionShapes/dizzyEye'
+import { sampleDizzyEyeTint } from './dizzyEye'
 
 /** The sticker as drawn: how far in, its turn, and where on the canvas. */
 export interface Anime25DSpinnerFrame {

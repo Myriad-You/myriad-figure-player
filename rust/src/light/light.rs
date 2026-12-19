@@ -1,4 +1,4 @@
-//! Her light (`docs/light.md`, `src/anime25drig/light.ts`): a key light across her (her side toward
+//! Her light (`docs/light.md`, `src/light/light.ts`): a key light across her (her side toward
 //! the light lit, the far side in shade, rounded by her outline), a rim on her outline toward the
 //! light, a faint glow outside it, a grade of the whole of her and an atmosphere behind her. The
 //! light asked for is resolved ([`Light::resolve`]), eased toward ([`Light::ease`]), its atmosphere
@@ -91,7 +91,7 @@ pub const PRESETS: [&str; 8] = ["backlight", "warm", "cool", "lit", "dramatic", 
 /// The TypeScript player's own numbers, written out by `rust/scripts/light-presets.ts`.
 pub fn preset(name: &str) -> Option<Value> {
     static ALL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    ALL.get_or_init(|| serde_json::from_str(include_str!("../fixtures/light-presets.json")).expect("the presets are JSON")).get(name).cloned()
+    ALL.get_or_init(|| serde_json::from_str(include_str!("../../fixtures/light-presets.json")).expect("the presets are JSON")).get(name).cloned()
 }
 
 fn clamp(value: Option<&Value>, low: f64, high: f64, fallback: f64) -> f64 {

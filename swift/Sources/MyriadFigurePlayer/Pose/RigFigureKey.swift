@@ -1,6 +1,6 @@
 import Foundation
 
-/// What tells one package's poses from another's (`figureKey`, poseFrame.ts; rust/src/pose_key.rs): its layers as it says
+/// What tells one package's poses from another's (`figureKey`, poseFrame.ts; rust/src/pose/pose_key.rs): its layers as it says
 /// them, told as one text and hashed. The same in all three players, or none would draw another's pose. Worked out the
 /// first time it is asked for.
 final class RigFigureKey: @unchecked Sendable {

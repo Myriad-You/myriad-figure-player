@@ -1,30 +1,44 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { CollarMotionPose } from '../clothes/collarRuntime'
+import type { Anime25DHairSpringFrame } from '../hair/hairPhysics'
+import type { HeadSilhouette, HeadTurn } from '../head/headTurn'
+import type { Anime25DShellRotation } from '../head/shellDeformation'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DBodyDriving } from '../motion/driving'
+import type { Anime25DMotionEnvelopeProfile } from '../motion/motionEnvelope'
+import type { Anime25DPlayback, Anime25DShellProfile } from '../package/types'
+import type { Anime25DRenderFrame } from '../render/renderer'
+import type { LayerJelly } from '../stage/layerFrameDeformation'
+import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
 import type { BodyBinding, JellyPart } from './bodyBinding'
 import type {
   ChestDeformationRegion,
   ChestDynamicsTuning,
   ChestMotionGeometry,
 } from './chestPhysics'
-import type { CollarMotionPose } from './collarRuntime'
-import type { Anime25DDriver } from './driver'
-import type { Anime25DBodyDriving } from './driving'
 import type { FigureBody } from './figureSkeleton'
-import type { Anime25DHairSpringFrame } from './hairPhysics'
-import type { HeadSilhouette, HeadTurn } from './headTurn'
 import type { JellyElement } from './jellyVolume'
-import type { LayerJelly } from './layerFrameDeformation'
-import type { Anime25DGpuLayer } from './layerGpuBinding'
-import type { Anime25DMotionEnvelopeProfile } from './motionEnvelope'
-import type { Anime25DRenderFrame } from './renderer'
-import type { Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
-import type { Anime25DShellRotation } from './shellDeformation'
 import type { Anime25DStanding } from './standing'
 import type {
   Anime25DTorsoShellRotation,
   Anime25DTorsoYawState,
 } from './torsoDeformation'
-import type { Anime25DPlayback, Anime25DShellProfile } from './types'
-import { ArmChoreography, HANGING_ARM, resolveDirectedArmIntent } from './armChoreography'
-import { ArmDrape, ArmPendulum, ArmSegment, BUST_ARM_SWING, FIGURE_ARM_SWING, FOREARM, HAND, REACH } from './armPendulum'
+import { ArmChoreography, HANGING_ARM, resolveDirectedArmIntent } from '../arms/armChoreography'
+import { ArmDrape, ArmPendulum, ArmSegment, BUST_ARM_SWING, FIGURE_ARM_SWING, FOREARM, HAND, REACH } from '../arms/armPendulum'
+import { writeCollarMotion } from '../clothes/collarRuntime'
+import {
+  createJawMotionState,
+  jawMotionTarget,
+  stepJawMotion,
+} from '../face/jawMotion'
+import { stepAnime25DHairLayerSprings } from '../hair/hairPhysics'
+import { writeHairRootMotion } from '../hair/hairRootMotion'
+import { createHeadTurn, updateHeadTurn } from '../head/headTurn'
+import { writePoseCorrectionWeights } from '../head/poseCorrections'
+import { BODY_ROLL_RADIANS, headRollRadians } from '../head/poseScale'
+import { writeAnime25DShellRotation } from '../head/shellDeformation'
+import { writeAnime25DLayerGlobalTransform } from '../stage/layerTransform'
+import { deformAnime25DSecondaryPoint, shellTurnBlend } from '../stage/secondaryDeformation'
 import { measureBody, measureBodyLayers } from './bodyBinding'
 import { applyBodyLift, BodyLiftResponse } from './bodyLift'
 import { bodyTurnAmount, headRidesBody } from './bodyTurnKeyforms'
@@ -40,25 +54,11 @@ import {
   stepChestSpring,
   topwearMotionAtChest,
 } from './chestPhysics'
-import { writeCollarMotion } from './collarRuntime'
-import { stepAnime25DHairLayerSprings } from './hairPhysics'
-import { writeHairRootMotion } from './hairRootMotion'
-import { createHeadTurn, updateHeadTurn } from './headTurn'
-import {
-  createJawMotionState,
-  jawMotionTarget,
-  stepJawMotion,
-} from './jawMotion'
 import {
   chestVolumeStretch,
   HEAD_JELLY,
   JellyVolume,
 } from './jellyVolume'
-import { writeAnime25DLayerGlobalTransform } from './layerTransform'
-import { writePoseCorrectionWeights } from './poseCorrections'
-import { BODY_ROLL_RADIANS, headRollRadians } from './poseScale'
-import { deformAnime25DSecondaryPoint, shellTurnBlend } from './secondaryDeformation'
-import { writeAnime25DShellRotation } from './shellDeformation'
 import { anime25DTorsoNeckOffsetX, anime25DTorsoYawFollow, FIGURE_BODY_YAW, stepAnime25DTorsoShellRotation } from './torsoDeformation'
 
 /** How fast the breath eases out and back in when `breathing` is switched (per second), and where it counts as there. */

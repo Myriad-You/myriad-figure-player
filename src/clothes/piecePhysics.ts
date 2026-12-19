@@ -1,5 +1,5 @@
-import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from './types'
-import { GARMENT_MESH_ROLES } from './layerGrid'
+import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '../package/types'
+import { GARMENT_MESH_ROLES } from '../mesh/layerGrid'
 
 /**
  * How a piece split out of a garment (docs/format.md §5.14) moves on its own, as a rigger would rig it by what it is,

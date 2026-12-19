@@ -1,7 +1,7 @@
 import type { PoseCorrection, PoseCorrectionV7 } from './poseCorrections'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { IDENTITY_DRIVER } from './driver'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import {
   applyPoseCorrections,
   bindPoseCorrections,

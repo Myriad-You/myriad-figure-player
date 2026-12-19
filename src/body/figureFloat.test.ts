@@ -1,4 +1,4 @@
-import type { Anime25DPlaybackAnchors } from './types'
+import type { Anime25DPlaybackAnchors } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FigureFloat } from './figureFloat'

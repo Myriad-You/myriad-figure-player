@@ -1,4 +1,4 @@
-import type { Anime25DMouthMaterial, Anime25DMouthProfile } from './types'
+import type { Anime25DMouthMaterial, Anime25DMouthProfile } from '../package/types'
 import { ANIME25D_MOUTH_MATERIALS } from './mouthProfile'
 
 export type SpeechMouthMaterial = Anime25DMouthMaterial

@@ -34,7 +34,7 @@ fn test_figure_nine(edit: impl FnOnce(&mut serde_json::Value)) -> FigureCore {
 }
 
 fn oracle() -> serde_json::Value {
-    serde_json::from_str(include_str!("../fixtures/frame-oracle.json")).unwrap()
+    serde_json::from_str(include_str!("../../fixtures/frame-oracle.json")).unwrap()
 }
 
 /// The layers a frame draws in their own places, in order: not a copy behind her face, her scalp's redraw or a brow
@@ -59,7 +59,7 @@ fn a_bust_whose_package_gives_her_neck_a_depth_turns_on_it_as_the_typescript_pla
     // for frame-oracle.json. The TypeScript player takes a bust's own (`figureShellProfile` only replaces a standing
     // figure's): her cylinder falls away as `figureRound`, her front stands out less toward her neck
     // (`figureFrontDepth`), and her neck and head are carried across only as far as it (`anime25DTorsoNeckOffsetX`).
-    let neck: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-neck-depth.json")).unwrap();
+    let neck: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/frame-oracle-neck-depth.json")).unwrap();
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
     m["anime25dPlayback"]["shellProfile"]["torso"]["neckDepth"] = neck["neckDepth"].clone();
     assert_eq!(neck["neckDepth"], 0.4);
@@ -343,7 +343,7 @@ fn accessories_off_their_hosts_triangles_ride_their_hosts_as_the_typescript_play
     // a choker beside her neck and a brooch beside her top, each held by the nearest of what it goes on and anchored
     // where that has no triangle: the TypeScript player carries each by its host's deformation at the anchor and a
     // pixel across (`deformAnime25DSecondaryPoint`), as her head, her neck and her top turn, nod, lean and breathe.
-    let lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone.json")).unwrap();
+    let lone: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/frame-oracle-lone.json")).unwrap();
     assert!(lone["groundY"].is_null());
     match_the_typescript_player_on(held_alone(&lone), &lone);
 }
@@ -352,7 +352,7 @@ fn accessories_off_their_hosts_triangles_ride_their_hosts_as_the_typescript_play
 fn standing_accessories_off_their_hosts_triangles_ride_her_bones_as_the_typescript_player_carries_them() {
     // rust/fixtures/frame-oracle-lone-standing.json: the same, she standing on the canvas's bottom, so that her bones
     // carry each where its host has gone (`carryOnFigure` in `deformAnime25DSecondaryPoint`) as she leans and turns.
-    let lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone-standing.json")).unwrap();
+    let lone: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/frame-oracle-lone-standing.json")).unwrap();
     assert_eq!(lone["groundY"], 360);
     match_the_typescript_player_on(held_alone(&lone), &lone);
 }
@@ -364,7 +364,7 @@ fn accessories_off_keyed_hosts_and_off_a_swinging_sleeve_ride_them_as_the_typesc
     // anchor goes by its host's key at the host's vertex 0 and the pixel across by its vertex 1
     // (`writeAnime25DAttachmentTransform`), the charm swings with the sleeve as her arm does
     // (`deformAnime25DSecondaryPoint`'s `arm`), and the pendant's far edge turns as far as theirs does.
-    let lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone-keyed.json")).unwrap();
+    let lone: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/frame-oracle-lone-keyed.json")).unwrap();
     assert!(lone["groundY"].is_null() && lone["turnKeyforms"].is_object());
     match_the_typescript_player_on(held_alone(&lone), &lone);
 }
@@ -435,7 +435,7 @@ fn drawn_gesture_arms_rise_and_go_down_as_the_typescript_player_moves_them() {
     // anchor is some 0.04 px off, and each arm misses by up to some 2.6e-3 px as her top is squashed under it.)
     // Not to the bit: her vertices' own f32 steps, some 1.7e-4 px.
     const CARRIED: f32 = 3e-4;
-    let oracle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/gesture-oracle.json")).unwrap();
+    let oracle: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/gesture-oracle.json")).unwrap();
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();
     let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
     let top = layers.iter().find(|l| l["name"] == "topwear").unwrap().clone();
@@ -514,7 +514,7 @@ fn a_driver_number_is_set_by_its_name_alone_and_clamped() {
     core.rest();
     assert_eq!(core.get("headYaw"), Some(key.rest() as f32));
     // Every number docs/driver.json lists is one it sets, by its name.
-    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(include_str!("../../../docs/driver.json")).unwrap();
     for field in manifest["numbers"].as_array().unwrap() {
         let name = field["name"].as_str().unwrap();
         assert!(key_named(name).is_some(), "{name}");
@@ -591,7 +591,7 @@ fn the_layout_and_the_draws_hold_together() {
 
 #[test]
 fn what_a_frame_does_not_carry_is_what_docs_engine_support_json_lists() {
-    let support: serde_json::Value = serde_json::from_str(include_str!("../../docs/engine-support.json")).unwrap();
+    let support: serde_json::Value = serde_json::from_str(include_str!("../../../docs/engine-support.json")).unwrap();
     let parts = support["unsupported"].as_array().unwrap();
     let names: Vec<&str> = parts.iter().map(|p| p["name"].as_str().unwrap()).collect();
     assert_eq!(names, crate::frame::UNSUPPORTED);
@@ -602,7 +602,7 @@ fn what_a_frame_does_not_carry_is_what_docs_engine_support_json_lists() {
     let mut core = test_figure();
     assert!(switches.iter().all(|s| !core.set_switch(s, false)));
     // Every switch of `docs/driver.json` is read.
-    let driver: serde_json::Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
+    let driver: serde_json::Value = serde_json::from_str(include_str!("../../../docs/driver.json")).unwrap();
     for name in driver["switches"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()) {
         assert_eq!(core.set_switch(name, true), !switches.contains(&name), "{name}");
     }
@@ -879,7 +879,7 @@ fn a_glint_is_drawn_right_after_its_pieces_own_draw_as_the_renderer_draws_it() {
 fn a_glint_stays_square_on_a_piece_her_heads_key_squeezes() {
     // `accessoryGlint.ts` draws the star in its piece's own frame, carried by its `layerTransform` alone: held rigid,
     // its host's turn there and no stretch. Her head's key bends the piece's vertices in that frame, not the star.
-    let mut lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone-keyed.json")).unwrap();
+    let mut lone: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/frame-oracle-lone-keyed.json")).unwrap();
     // Narrower and sheared all over: what is drawn at the sides of its box rests 8 px further out, and up or down.
     let x = [-1, 0, 1].map(|k| k as f64 * 8.0);
     let back: Vec<f64> = (0..3).flat_map(|_| (0..3).flat_map(|c| [x[c], x[c]])).collect();
@@ -917,7 +917,7 @@ fn a_glint_stays_square_on_a_piece_her_heads_key_squeezes() {
 #[test]
 fn jewellery_is_placed_vertex_by_vertex_where_the_reference_player_couples_it() {
     // `resolveAnime25DLayerDeformationPolicy`'s `coupled`: her head's shell, or hair's sway. A fade is not among them.
-    let lone: serde_json::Value = serde_json::from_str(include_str!("../fixtures/frame-oracle-lone-keyed.json")).unwrap();
+    let lone: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/frame-oracle-lone-keyed.json")).unwrap();
     let (manifest, atlas) = held_alone_package(&lone);
     let mut rig = crate::Rig::read(&manifest, &atlas).unwrap();
     let (hair, neck) = (layer_named(&rig, "lone-hair"), layer_named(&rig, "lone-neck"));
@@ -946,14 +946,14 @@ fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
     // shell's on a playback of its own, her head turned, nodded and rolled and her body leaning, then held while her
     // hair settles. Her stage is given what the TypeScript stage drew from each frame (`carried`, and `followed` for her
     // posture), so only her stage is held to it: each lock's vertices as placed, at each sampled frame, to the bit.
-    locks_of_hair_swing_as(include_str!("../fixtures/hair-motion-oracle.json"), false);
+    locks_of_hair_swing_as(include_str!("../../fixtures/hair-motion-oracle.json"), false);
 }
 
 /// The same with a breeze in her hair (`hairWind`) and her breath off (`torsoBreath`, `breathing`): the two are switches
 /// of their own (rust/fixtures/hair-wind-oracle.json, `hair-motion-oracle.ts wind`).
 #[test]
 fn a_breeze_stirs_her_hair_without_her_breath_as_the_typescript_player_does() {
-    locks_of_hair_swing_as(include_str!("../fixtures/hair-wind-oracle.json"), true);
+    locks_of_hair_swing_as(include_str!("../../fixtures/hair-wind-oracle.json"), true);
 }
 
 fn locks_of_hair_swing_as(oracle: &str, wind: bool) {

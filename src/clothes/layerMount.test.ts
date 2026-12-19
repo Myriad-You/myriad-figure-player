@@ -1,4 +1,4 @@
-import type { Anime25DPlaybackLayer } from './types'
+import type { Anime25DPlaybackLayer } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { layerMount } from './layerMount'

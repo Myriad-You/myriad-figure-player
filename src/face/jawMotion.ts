@@ -1,4 +1,4 @@
-import type { Anime25DPlayback } from './types'
+import type { Anime25DPlayback } from '../package/types'
 
 export interface JawMotionInput {
   jaw: number

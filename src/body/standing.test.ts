@@ -1,8 +1,8 @@
-import type { Anime25DPlaybackAnchors } from './types'
+import type { Anime25DPlaybackAnchors } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { resolveAnime25DLayerDeformationPolicy } from '../bind/layerDeformationPolicy'
 import { bindFigureSkin, figureRest } from './figureSkeleton'
-import { resolveAnime25DLayerDeformationPolicy } from './layerDeformationPolicy'
 import { Anime25DStanding, applySkirtTrail, bindStanding, standingWeightShift } from './standing'
 
 const anchors = {

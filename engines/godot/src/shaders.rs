@@ -1,4 +1,4 @@
-//! The two canvas shaders the figure is drawn with: `rig.wgsl`'s fragment stage (rust/src/rig.wgsl), for what
+//! The two canvas shaders the figure is drawn with: `rig.wgsl`'s fragment stage (rust/src/render/rig.wgsl), for what
 //! `FigureCore` hands over. The vertex stage's body transform is already in the positions.
 
 /// A layer's triangles: the atlas (premultiplied, gamma space) times the draw's colour multiple (the vertex colour's

@@ -2,8 +2,8 @@ import type { Anime25DPose } from './pose'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { FigureError } from '../errors'
-import { IDENTITY_DRIVER } from './driver'
+import { IDENTITY_DRIVER } from '../motion/driver'
+import { FigureError } from '../package/errors'
 import { blendPoses, POSE_VERSION, poseFromJSON, poseToJSON } from './pose'
 
 function poseOf(at: number, gesture = 'wave'): Anime25DPose {
@@ -49,7 +49,7 @@ test('a pose is itself again from JSON, to the bit', () => {
 
 test('a pose written as version 1 reads as the same pose written now', () => {
   // Written by the writer of version 1, which kept sixteen driver fields under other keys (angleX for headYaw…).
-  const text = readFileSync(new URL('./fixtures/pose-v1.json', import.meta.url), 'utf8')
+  const text = readFileSync(new URL('../fixtures/pose-v1.json', import.meta.url), 'utf8')
   assert.equal((JSON.parse(text) as { version: number }).version, 1)
   const pose = poseFromJSON(text)
   assert.equal(pose.version, POSE_VERSION)

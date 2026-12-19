@@ -4,17 +4,17 @@
 // raised. Reports every shader that did not compile, every program that did not link and which programs did, every
 // light that left the frame as it was and every frame with nothing in it.
 
-import type { FigureLight } from '../src/anime25drig/light'
-import type { Anime25DPlaybackDocument } from '../src/anime25drig/types'
-import { loadArm3DRuntime } from '../src/anime25drig/arm3dLoad'
-import { FIGURE_CANVAS, modelledFigure } from '../src/anime25drig/armFigure.test-support'
-import { Anime25DArmVariants } from '../src/anime25drig/armVariantPresenter'
-import { Anime25DBasicDriving } from '../src/anime25drig/basicDriving'
-import { FIGURE_LIGHT_PRESETS } from '../src/anime25drig/light'
-import { makeFigureLightAtlas } from '../src/anime25drig/lightAtlas'
-import { Anime25DStage } from '../src/anime25drig/stage'
-import { runSteps } from '../src/anime25drig/steps'
-import { isRigManifest } from '../src/rig/manifestValidation'
+import type { FigureLight } from '../src/light/light'
+import type { Anime25DPlaybackDocument } from '../src/package/types'
+import { loadArm3DRuntime } from '../src/arm3d/arm3dLoad'
+import { FIGURE_CANVAS, modelledFigure } from '../src/arms/armFigure.test-support'
+import { Anime25DArmVariants } from '../src/arms/armVariantPresenter'
+import { runSteps } from '../src/bind/steps'
+import { FIGURE_LIGHT_PRESETS } from '../src/light/light'
+import { makeFigureLightAtlas } from '../src/light/lightAtlas'
+import { Anime25DBasicDriving } from '../src/motion/basicDriving'
+import { isRigManifest } from '../src/package/manifest/manifestValidation'
+import { Anime25DStage } from '../src/stage/stage'
 
 interface Request {
   manifest: { anime25dPlayback: Anime25DPlaybackDocument }

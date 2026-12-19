@@ -4,7 +4,7 @@
 //! her, and each layer's opacity. What moves her (the driver, as followed and weighted) is given
 //! each frame; nothing here decides it. Pure values.
 
-#[path = "stage_pose.rs"]
+#[path = "../pose/stage_pose.rs"]
 mod pose;
 #[path = "stage_swap.rs"]
 mod swap;

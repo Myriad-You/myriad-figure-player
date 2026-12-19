@@ -1,4 +1,4 @@
-// Reference frames from the TypeScript player (`FigurePlayer`) for rust/src/frame.rs (`FigureCore`): the test figure
+// Reference frames from the TypeScript player (`FigurePlayer`) for rust/src/player/frame.rs (`FigureCore`): the test figure
 // (src/fixtures/test-figure/) driven 2 s at 60 fps through turns, nods, lids, mouths, the torso's turn and the body's
 // lean, rise and pitch, every 10th frame's layers as drawn (opacity, and each vertex where the GPU puts it). Run from the repository
 // root, with Chromium from `pnpm exec playwright install chromium`:

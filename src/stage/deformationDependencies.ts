@@ -1,10 +1,10 @@
-import type { Anime25DDriver } from './driver'
-import type { Anime25DExpressionDeformationKind } from './expressionDeformation'
-import type { Anime25DEyeFeatureKind } from './layerDeformation'
-import type { Anime25DMouthDeformationKind } from './mouthDeformation'
-import type { MouthMorphState } from './mouthRuntime'
-import type { Anime25DStickerFaceMotion } from './stickerFaceMotion'
-import type { Anime25DFade } from './types'
+import type { Anime25DExpressionDeformationKind } from '../face/expressionDeformation'
+import type { Anime25DEyeFeatureKind } from '../face/layerDeformation'
+import type { Anime25DMouthDeformationKind } from '../face/mouthDeformation'
+import type { MouthMorphState } from '../face/mouthRuntime'
+import type { Anime25DStickerFaceMotion } from '../face/stickerFaceMotion'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DFade } from '../package/types'
 
 export const ANIME25D_DEFORMATION_EYE = 1 << 0
 export const ANIME25D_DEFORMATION_MOUTH = 1 << 1

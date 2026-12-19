@@ -1,9 +1,9 @@
-import type { Anime25DGpuLayer } from './layerGpuBinding'
-import type { Anime25DPlaybackLayer } from './types'
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DPlaybackLayer } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import { Anime25DArmVariants, ARM_VARIANT_RISE_SECONDS as RISE } from './armVariantPresenter'
-import { IDENTITY_DRIVER } from './driver'
 
 const CANVAS = 1000
 

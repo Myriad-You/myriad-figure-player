@@ -1,12 +1,12 @@
 import type { TouchMesh } from './touchHitTest'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyBodyLift } from './bodyLift'
+import { applyBodyLift } from '../body/bodyLift'
+import { bodyLeanShare } from '../head/poseScale'
 import {
   writeAnime25DLayerGlobalTransform,
   writeIdentityLayerTransform,
-} from './layerTransform'
-import { bodyLeanShare } from './poseScale'
+} from '../stage/layerTransform'
 import {
   hitTestTouchMesh,
   sampleTouchAlpha,

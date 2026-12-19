@@ -1,4 +1,4 @@
-import type { Anime25DChestProfile, Anime25DTorsoShellProfile } from './types'
+import type { Anime25DChestProfile, Anime25DTorsoShellProfile } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {

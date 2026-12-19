@@ -1,10 +1,10 @@
+import type { Anime25DPlaybackLayer } from '../package/types'
 import type { AtlasShaderVariant } from './atlasSampling'
-import type { Anime25DPlaybackLayer } from './types'
-import { FigureError } from '../errors'
+import { BODY_LIFT_GLSL } from '../body/bodyLift'
+import { EDIT_SHIFT_GLSL } from '../edit/editPreview'
+import { FigureError } from '../package/errors'
+import { NECK_SURFACE_COLUMNS } from '../skin/neckSurfaceContour'
 import { ATLAS_MAX_ANISOTROPY, fragmentShaderVariant } from './atlasSampling'
-import { BODY_LIFT_GLSL } from './bodyLift'
-import { EDIT_SHIFT_GLSL } from './editPreview'
-import { NECK_SURFACE_COLUMNS } from './neckSurfaceContour'
 
 const VERTEX_SHADER = `#version 300 es
 in vec2 a_pos;

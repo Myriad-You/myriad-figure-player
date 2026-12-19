@@ -1,11 +1,11 @@
-import type { PoseCorrection, PoseCorrectionAxis, PoseCorrectionDriver } from './poseCorrections'
-import type { Anime25DRenderFrame } from './renderer'
-import type { Anime25DSecondaryDeformationBinding } from './secondaryDeformation'
-import type { Anime25DShellEllipsoid } from './types'
-import { applyBodyLift } from './bodyLift'
-import { poseCorrectionInfluence, poseCorrectionWeight } from './poseCorrections'
-import { bodyLeanShare } from './poseScale'
-import { sampleTouchAlpha, touchPointInView } from './touchHitTest'
+import type { PoseCorrection, PoseCorrectionAxis, PoseCorrectionDriver } from '../head/poseCorrections'
+import type { Anime25DShellEllipsoid } from '../package/types'
+import type { Anime25DRenderFrame } from '../render/renderer'
+import type { Anime25DSecondaryDeformationBinding } from '../stage/secondaryDeformation'
+import { applyBodyLift } from '../body/bodyLift'
+import { poseCorrectionInfluence, poseCorrectionWeight } from '../head/poseCorrections'
+import { bodyLeanShare } from '../head/poseScale'
+import { sampleTouchAlpha, touchPointInView } from '../player/touchHitTest'
 
 export type PoseCorrectionSurface = PoseCorrection['surface']
 

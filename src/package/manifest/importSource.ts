@@ -1,5 +1,5 @@
 // What an import produces before it is a package: layer sources, bone handles, the import source.
-import type { Anime25DPlaybackV7 } from '../anime25drig/types'
+import type { Anime25DPlaybackV7 } from '../types'
 import type { CharacterAssetProfile } from './contract'
 import type { RigBone, RigMotionProfile, RigOutfitProfile, RigPoint, RigSemanticAnchor, RigSemantics, RigSize, RigSpatialProfile } from './types'
 

@@ -1,7 +1,7 @@
-import type { Anime25DDriver } from './driver'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DPlayback, Anime25DPlaybackLayer } from '../package/types'
 import type { MouthMorphState } from './mouthRuntime'
 import type { Anime25DStickerFaceMotion } from './stickerFaceMotion'
-import type { Anime25DPlayback, Anime25DPlaybackLayer } from './types'
 
 type MouthDeformationExpression = Pick<
   Anime25DDriver,

@@ -1,5 +1,5 @@
-import type { Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { deriveCrownOcclusionBand, unionDrawing } from './crownOcclusion'

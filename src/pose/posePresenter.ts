@@ -1,10 +1,10 @@
-import type { Anime25DContinuousMouthShape } from './continuousMouth'
-import type { DrawingParts, DrawnFrame } from './drawnFrame'
-import type { Anime25DDriver } from './driver'
+import type { Anime25DContinuousMouthShape } from '../face/continuousMouth'
+import type { Anime25DDriver } from '../motion/driver'
+import type { DrawingParts, DrawnFrame } from '../stage/drawnFrame'
 import type { Anime25DPose } from './pose'
 import type { PoseFigure } from './poseFrame'
-import { uploadCollarClipMesh } from './collarRuntime'
-import { drawFrame } from './drawnFrame'
+import { uploadCollarClipMesh } from '../clothes/collarRuntime'
+import { drawFrame } from '../stage/drawnFrame'
 import { capturePose, figureKey, moves, onGpu, poseFits, poseFrame } from './poseFrame'
 
 /** The live figure a pose is taken of and shown in place of. */

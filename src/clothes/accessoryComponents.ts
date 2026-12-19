@@ -1,5 +1,5 @@
-import type { Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import { layerMount } from './layerMount'
 
 /** Head pieces drawn as a pair either side of the face, which one layer may hold both of. */

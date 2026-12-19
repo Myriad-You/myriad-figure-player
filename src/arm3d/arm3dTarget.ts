@@ -1,5 +1,5 @@
 import type { Arm3DProgram } from './arm3dGpu'
-import { createFilledTexture, uploadPixels } from './pixelTexture'
+import { createFilledTexture, uploadPixels } from '../render/pixelTexture'
 
 /** All of the canvas: where there is no cut. */
 const WHOLE = [0, 0, 1, 1]

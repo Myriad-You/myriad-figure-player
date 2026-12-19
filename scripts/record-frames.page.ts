@@ -1,9 +1,9 @@
 // The page's side of scripts/record-frames.ts, bundled into the page as `MyriadFrames`: records the clips named (all
 // when none are) and hands each frame to the script's `saveFrame` as base64.
 
-import type { FigureFramesIndex } from '../src/anime25drig/frameRecorder'
-import { FIGURE_FRAME_CLIPS, recordFigureFrames } from '../src/anime25drig/frameRecorder'
-import { isRigManifest } from '../src/rig/manifestValidation'
+import type { FigureFramesIndex } from '../src/pose/frameRecorder'
+import { isRigManifest } from '../src/package/manifest/manifestValidation'
+import { FIGURE_FRAME_CLIPS, recordFigureFrames } from '../src/pose/frameRecorder'
 
 interface Request {
   manifest: { anime25dPlayback: never }

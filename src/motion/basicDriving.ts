@@ -1,15 +1,17 @@
-import type { MeropeRigManifest } from '../rig/types'
-import type { Anime25DCryMouthMotion } from './cryMotion'
+import type { Anime25DCryMouthMotion } from '../face/cryMotion'
+import type { Anime25DStickerFaceMotion } from '../face/stickerFaceMotion'
+import type { MeropeRigManifest } from '../package/manifest/types'
+import type { Anime25DPlayback } from '../package/types'
+import type { Anime25DStageShared } from '../stage/stage'
 import type { Anime25DDriver } from './driver'
 import type { Anime25DBlinkState, Anime25DPointerPose, Anime25DStickerTargets } from './driverComposition'
 import type { Anime25DBoundBody, Anime25DDirectedBodyControl, Anime25DDriving, Anime25DFrameSample } from './driving'
 import type { Anime25DIdleSwayOffset } from './idleSway'
 import type { Anime25DMotionEnvelopeProfile, Anime25DMotionEnvelopeResult } from './motionEnvelope'
-import type { Anime25DStageShared } from './stage'
-import type { Anime25DStickerFaceMotion } from './stickerFaceMotion'
-import type { Anime25DPlayback } from './types'
-import { bodyKeyShare, headRidesBody } from './bodyTurnKeyforms'
-import { Anime25DClosedEyePresentation } from './closedEyePresentation'
+import { bodyKeyShare, headRidesBody } from '../body/bodyTurnKeyforms'
+import { isStandingFigure, STANDING_HEAD_ROLL, STANDING_IDLE_SHARE, standingWeightShift } from '../body/standing'
+import { Anime25DClosedEyePresentation } from '../face/closedEyePresentation'
+import { Anime25DIrisRebound } from '../face/irisRebound'
 import { IDENTITY_DRIVER, sanitizeDriverPatch } from './driver'
 import {
   applyAnime25DCryMouth,
@@ -24,10 +26,8 @@ import {
 } from './driverComposition'
 import { GazeShiftBlink } from './gazeBlink'
 import { idleSwayOffset } from './idleSway'
-import { Anime25DIrisRebound } from './irisRebound'
 import { projectAnime25DMotionEnvelope } from './motionEnvelope'
 import { PoseResponseController } from './poseResponse'
-import { isStandingFigure, STANDING_HEAD_ROLL, STANDING_IDLE_SHARE, standingWeightShift } from './standing'
 
 /** What the basic driving measures of a package: whether the figure stands, and how much its head rides a torso turn. */
 export interface Anime25DBasicFigure {

@@ -13,30 +13,30 @@ use crate::tests_frame::{TEST_FIGURE, match_frames};
 use crate::FigureCore;
 
 fn oracle() -> serde_json::Value {
-    serde_json::from_str(include_str!("../fixtures/swap-oracle.json")).unwrap()
+    serde_json::from_str(include_str!("../../fixtures/swap-oracle.json")).unwrap()
 }
 
 /// The same with both packages standing (`groundY`): her arms hang from her bones.
 fn standing_oracle() -> serde_json::Value {
-    serde_json::from_str(include_str!("../fixtures/swap-oracle-standing.json")).unwrap()
+    serde_json::from_str(include_str!("../../fixtures/swap-oracle-standing.json")).unwrap()
 }
 
 /// The same replaced by a bust with a sleeve from one whose arm moved otherwise: with no sleeve there at all, and
 /// standing, her arm only hanging. Only the sleeve is in them.
 fn arm_oracles() -> [serde_json::Value; 2] {
-    [include_str!("../fixtures/swap-oracle-from-bare.json"), include_str!("../fixtures/swap-oracle-from-standing.json")].map(|text| serde_json::from_str(text).unwrap())
+    [include_str!("../../fixtures/swap-oracle-from-bare.json"), include_str!("../../fixtures/swap-oracle-from-standing.json")].map(|text| serde_json::from_str(text).unwrap())
 }
 
 /// The same replaced after one drawn smaller or larger: her shoulder, chest and chin are elsewhere, her chest's and her
 /// head's pixels another size. Her sleeve, a brow and her top are in them.
 fn sized_oracles() -> [serde_json::Value; 2] {
-    [include_str!("../fixtures/swap-oracle-from-smaller.json"), include_str!("../fixtures/swap-oracle-from-larger.json")].map(|text| serde_json::from_str(text).unwrap())
+    [include_str!("../../fixtures/swap-oracle-from-smaller.json"), include_str!("../../fixtures/swap-oracle-from-larger.json")].map(|text| serde_json::from_str(text).unwrap())
 }
 
 /// The same replaced by a woman from a man, whose chest is off, and by a man from a woman. Her sleeve, a brow and her top
 /// are in them.
 fn chest_off_oracles() -> [serde_json::Value; 2] {
-    [include_str!("../fixtures/swap-oracle-from-man.json"), include_str!("../fixtures/swap-oracle-to-man.json")].map(|text| serde_json::from_str(text).unwrap())
+    [include_str!("../../fixtures/swap-oracle-from-man.json"), include_str!("../../fixtures/swap-oracle-to-man.json")].map(|text| serde_json::from_str(text).unwrap())
 }
 
 /// The two packages the oracle played, as manifests: as `packages` has them whole, or the test figure given its

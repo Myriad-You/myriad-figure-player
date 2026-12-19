@@ -4,11 +4,11 @@
 // shell's pin (`sampleAnime25DHairlinePinWeights`): along its strands' roots, or at a rectangle; each shell with its
 // layers. Run from the repository root:
 // `cp rust/scripts/hair-oracle.ts src/ && pnpm exec tsx src/hair-oracle.ts > rust/fixtures/hair-oracle.json; rm src/hair-oracle.ts`.
-import { buildAnime25DLayerBinding } from './anime25drig/layerBinding'
-import { bindHairSurface } from './anime25drig/hairSurface'
-import { sampleAnime25DHairlinePinWeights } from './anime25drig/shellDeformation'
+import { buildAnime25DLayerBinding } from './mesh/layerBinding'
+import { bindHairSurface } from './hair/hairSurface'
+import { sampleAnime25DHairlinePinWeights } from './head/shellDeformation'
 
-// The face of the test manifests (`rust/src/tests.rs`, `manifest`): a 300 × 400 canvas.
+// The face of the test manifests (`rust/src/tests/tests.rs`, `manifest`): a 300 × 400 canvas.
 const face = { x0: 90, x1: 210, y0: 60, y1: 200, cx: 150, cy: 130 }
 const layer = (name: string, role: string, [x, y, w, h]: number[], strands: number[][]) => ({
   name, role, group: 'head', side: null, fade: null, phys: 'hair', x, y, w, h, z: 0, depth: 1,
@@ -37,7 +37,7 @@ const layers = [
   // pin at all (null, not a pin of nothing), and all of it moves as far along as it lies.
   layer('front-hair-8', 'front-hair', [60, 160, 180, 100], [[100.5, 40, 250], [200.5, 45, 255]]),
 ]
-// The shell of the test manifests (`rust/src/tests.rs`, `shell`), its hairline pin on: held along the locks' roots.
+// The shell of the test manifests (`rust/src/tests/tests.rs`, `shell`), its hairline pin on: held along the locks' roots.
 const shellProfile = {
   version: 1, source: 'anchor-derived', enabled: true, blend: 0.5,
   head: { centerX: 150, centerY: 130, radiusX: 110, radiusY: 120, radiusZ: 90 },

@@ -1,4 +1,4 @@
-import type { Anime25DArmModel } from './types'
+import type { Anime25DArmModel } from '../package/types'
 
 /**
  * One side's gestures of a bust wear one sleeve: each one's raised forearm no wider than that sleeve.

@@ -1,4 +1,4 @@
-import type { Anime25DSecondaryDeformationBinding, Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
+import type { Anime25DSecondaryDeformationBinding, Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bindFigureColumn, bindLimbColumn, drawnBehind, figureColumnOffsetX } from './figureColumns'

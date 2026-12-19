@@ -1,7 +1,7 @@
+import type { Anime25DTorsoShellProfile } from '../package/types'
 import type { Anime25DTorsoShellRotation } from './torsoDeformation'
-import type { Anime25DTorsoShellProfile } from './types'
-import { isAnime25DLiningPiece } from '../rig/anime25dLayerSemantics'
-import { FIGURE_LEG_ROWS } from './layerGrid'
+import { FIGURE_LEG_ROWS } from '../mesh/layerGrid'
+import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { anime25DTurnedOffsetX, anime25DTurnedScale } from './torsoDeformation'
 
 /**

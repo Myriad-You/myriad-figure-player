@@ -1,5 +1,5 @@
 // Reference frames from the TypeScript player (`FigurePlayer`) for its package replaced live (`replaceLivePackage`), for
-// rust/src/tests_swap.rs and swift/Tests/MyriadFigurePlayerTests/SwapTests.swift: the test figure
+// rust/src/tests/tests_swap.rs and swift/Tests/MyriadFigurePlayerTests/SwapTests.swift: the test figure
 // (src/fixtures/test-figure/) given a sleeve on her right (`SLEEVE`, so that her arm swings), driven 2 s at 60 fps
 // through turns, lids, mouths and her body's lean, rise and pitch (`MOVES`), and one second into it, mid-motion,
 // replaced by the same figure given a torso standing off her neck (`neckDepth`) and turn keys of her face and front

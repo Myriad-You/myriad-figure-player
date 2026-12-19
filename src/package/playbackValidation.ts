@@ -1,9 +1,9 @@
 import type { Anime25DArmModel, Anime25DArmVariant, Anime25DCredit, Anime25DEnhancement, Anime25DFade, Anime25DJointName, Anime25DPart, Anime25DPartProfile, Anime25DPlayback, Anime25DPlaybackAnchors, Anime25DPlaybackLayer, Anime25DShellProfile, Anime25DSkeleton } from './types'
-import { resolveAnime25DLayerSemantics } from '../rig/anime25dLayerSemantics'
-import { MAX_RIG_PARTS } from '../rig/contract'
-import { everyItem } from '../rig/lists'
-import { layerMeshVertexBound } from './layerGrid'
-import { largestPieces } from './partSplit'
+import { largestPieces } from '../clothes/partSplit'
+import { layerMeshVertexBound } from '../mesh/layerGrid'
+import { resolveAnime25DLayerSemantics } from './anime25dLayerSemantics'
+import { MAX_RIG_PARTS } from './manifest/contract'
+import { everyItem } from './manifest/lists'
 
 /**
  * What a playback package has to be before anything is built from it: the

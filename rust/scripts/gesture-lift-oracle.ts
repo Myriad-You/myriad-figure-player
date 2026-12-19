@@ -1,4 +1,4 @@
-// Reference lifts of drawn gesture arms from the TypeScript presenter (`Anime25DArmVariants`) for rust/src/tests.rs:
+// Reference lifts of drawn gesture arms from the TypeScript presenter (`Anime25DArmVariants`) for rust/src/tests/tests.rs:
 // each arm's `deformed` as `applyLift` writes it (its vertices as they rest, moved down by the shift), to the bit. A
 // hand on her chest lifted from her left shoulder (her drawn arm's top) and a wave on her right moved whole, on a
 // canvas 400 tall, raised at 1 s and put down at 3 s, then raised at 5 s and put down on the way up. Many vertices at
@@ -7,8 +7,8 @@
 //
 //   cp rust/scripts/gesture-lift-oracle.ts src/ && pnpm exec tsx src/gesture-lift-oracle.ts > rust/fixtures/gesture-lift-oracle.json; rm src/gesture-lift-oracle.ts
 
-import type { Anime25DGpuLayer } from './anime25drig/layerGpuBinding'
-import { Anime25DArmVariants, ARM_VARIANT_RISE_SECONDS as RISE } from './anime25drig/armVariantPresenter'
+import type { Anime25DGpuLayer } from './bind/layerGpuBinding'
+import { Anime25DArmVariants, ARM_VARIANT_RISE_SECONDS as RISE } from './arms/armVariantPresenter'
 
 function layer(source: Record<string, unknown>, rest: number[]): Anime25DGpuLayer {
   const points = Float32Array.from(rest)

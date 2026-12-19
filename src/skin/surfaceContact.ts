@@ -1,9 +1,9 @@
-import type { AttachmentMesh, AttachmentMeshSample } from './attachmentMesh'
+import type { AttachmentMesh, AttachmentMeshSample } from '../mesh/attachmentMesh'
 import {
   bindAttachmentMesh,
   offsetAttachmentMeshSample,
   sampleAttachmentMesh,
-} from './attachmentMesh'
+} from '../mesh/attachmentMesh'
 
 export interface SurfaceContact {
   samples: (AttachmentMeshSample | null)[]

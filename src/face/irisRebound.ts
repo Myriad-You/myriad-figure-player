@@ -1,5 +1,5 @@
-import type { JellyTuning } from './jellyVolume'
-import { JellyVolume } from './jellyVolume'
+import type { JellyTuning } from '../body/jellyVolume'
+import { JellyVolume } from '../body/jellyVolume'
 
 /**
  * The iris is a soft, wet thing, not a sticker: when the lid snaps open or

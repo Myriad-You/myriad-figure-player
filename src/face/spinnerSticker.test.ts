@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { sampleDizzyEyeTint } from '../expressionShapes/dizzyEye'
+import { sampleDizzyEyeTint } from './dizzyEye'
 import { SpinnerSticker } from './spinnerSticker'
 
 test('spinner sticker fades, rotates, reuses GPU resources and releases them', () => {

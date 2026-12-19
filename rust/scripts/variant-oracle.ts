@@ -1,7 +1,7 @@
 // Reference frames from the TypeScript player (`FigurePlayer`) of packages that read otherwise than an import writes
 // them (scripts/variants.ts): each driven 1.5 s at 15 fps through turns, nods, lids, brows, a comic face, the torso's
 // turn and the body's lean, rise and pitch, breathing, and at three of its frames every layer's opacity and
-// at most `MOST` of its vertices where the GPU puts them. rust/src/tests_variants.rs and
+// at most `MOST` of its vertices where the GPU puts them. rust/src/tests/tests_variants.rs and
 // swift/Tests/MyriadFigurePlayerTests/VariantTests.swift hold the native players to them. Run from the repository root,
 // with Chromium from `pnpm exec playwright install chromium`:
 //

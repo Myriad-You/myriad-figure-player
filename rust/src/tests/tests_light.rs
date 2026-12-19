@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::light::{self, AtlasLayer, Light, Sample, Surface};
 
 fn conformance() -> Value {
-    serde_json::from_str(include_str!("../../src/fixtures/lightConformance.json")).unwrap()
+    serde_json::from_str(include_str!("../../../src/fixtures/lightConformance.json")).unwrap()
 }
 
 fn n(v: &Value) -> f64 {
@@ -109,7 +109,7 @@ fn her_light_resolves_and_eases_as_every_port_does() {
 #[test]
 fn every_preset_is_there_by_name_and_lights_her() {
     // As written, two spaces in: the order is the TypeScript player's.
-    let written: Vec<&str> = include_str!("../fixtures/light-presets.json").lines().filter_map(|l| l.strip_prefix("  \"")?.strip_suffix("\": {")).collect();
+    let written: Vec<&str> = include_str!("../../fixtures/light-presets.json").lines().filter_map(|l| l.strip_prefix("  \"")?.strip_suffix("\": {")).collect();
     assert_eq!(written, light::PRESETS, "every preset named, in order, and no other");
     for name in light::PRESETS {
         let preset = light::preset(name).unwrap();
@@ -238,7 +238,7 @@ fn her_light_shader_lights_pixels_as_every_port_does() {
     let count = cases.len() as u32;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("light conformance"),
-        source: wgpu::ShaderSource::Wgsl(format!("{}\n{CONFORMANCE_FS}", include_str!("light.wgsl")).into()),
+        source: wgpu::ShaderSource::Wgsl(format!("{}\n{CONFORMANCE_FS}", include_str!("../light/light.wgsl")).into()),
     });
     let format = wgpu::TextureFormat::Rgba32Float;
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

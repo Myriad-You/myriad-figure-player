@@ -1,6 +1,6 @@
+import type { Anime25DShellProfile } from '../package/types'
 import type { HeadTurnFeature } from './headTurn'
 import type { Anime25DShellMode, Anime25DShellRotation } from './shellDeformation'
-import type { Anime25DShellProfile } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHeadTurn, headSilhouetteFromFace, updateHeadTurn } from './headTurn'

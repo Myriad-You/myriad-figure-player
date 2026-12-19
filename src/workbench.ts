@@ -6,15 +6,9 @@
 // unsaved-change counts), the driver and the motion envelope probes a workbench poses a figure with, and the credits
 // (project, licence, copyright) it shows and records in each package.
 
-export { ANIME25D_COPYRIGHT, ANIME25D_LICENSE, ANIME25D_PROJECT_NAME, ANIME25D_PROJECT_URL, CREDITED_AUTHORS } from './anime25drig/credit'
-export { WORKBENCH_DRIVER } from './anime25drig/driver'
-export type { Anime25DEditAddition, Anime25DEditPreview, Anime25DEditRecolor } from './anime25drig/editPreview'
-export { packageLayerOf } from './anime25drig/editPreview'
-export type { FigureFrameClip, FigureFrameOptions, FigureFramesIndex } from './anime25drig/frameRecorder'
-export { checkFrameClips, FIGURE_FRAME_CLIPS, recordFigureFrames } from './anime25drig/frameRecorder'
-export type { Anime25DMotionEnvelopeProbeId } from './anime25drig/motionEnvelope'
-export { ANIME25D_MOTION_ENVELOPE_PROBES } from './anime25drig/motionEnvelope'
-export type { PoseCorrectionProblem, PoseCorrectionRegion } from './anime25drig/poseAuthoring'
+export type { Anime25DEditAddition, Anime25DEditPreview, Anime25DEditRecolor } from './edit/editPreview'
+export { packageLayerOf } from './edit/editPreview'
+export type { PoseCorrectionProblem, PoseCorrectionRegion } from './edit/poseAuthoring'
 export {
   appendPoseCorrectionPatch,
   clampPoseCorrectionPatch,
@@ -26,13 +20,19 @@ export {
   poseCorrectionPreviewDriver,
   poseCorrectionRegionPoint,
   poseCorrectionTransitionDriver,
-} from './anime25drig/poseAuthoring'
-export type { PoseCorrection, PoseCorrectionAxis, PoseCorrectionAxisV7, PoseCorrectionDriver, PoseCorrectionV7 } from './anime25drig/poseCorrections'
-export { isPoseCorrections, isPoseCorrectionsV7, poseCorrectionsFromV7, poseCorrectionsToV7 } from './anime25drig/poseCorrections'
-export type { PoseCorrectionAtlas, PoseCorrectionPlayerLayer, PoseCorrectionStageLayer, PoseCorrectionStagePick, PoseCorrectionStageSource, PoseCorrectionSurface } from './anime25drig/poseCorrectionStage'
+} from './edit/poseAuthoring'
+export type { PoseCorrectionAtlas, PoseCorrectionPlayerLayer, PoseCorrectionStageLayer, PoseCorrectionStagePick, PoseCorrectionStageSource, PoseCorrectionSurface } from './edit/poseCorrectionStage'
 export {
   clientDeltaToPoseCorrection,
   pickPoseCorrectionAtClient,
   poseCorrectionStageRect,
   projectPoseCorrectionToClient,
-} from './anime25drig/poseCorrectionStage'
+} from './edit/poseCorrectionStage'
+export type { PoseCorrection, PoseCorrectionAxis, PoseCorrectionAxisV7, PoseCorrectionDriver, PoseCorrectionV7 } from './head/poseCorrections'
+export { isPoseCorrections, isPoseCorrectionsV7, poseCorrectionsFromV7, poseCorrectionsToV7 } from './head/poseCorrections'
+export { WORKBENCH_DRIVER } from './motion/driver'
+export type { Anime25DMotionEnvelopeProbeId } from './motion/motionEnvelope'
+export { ANIME25D_MOTION_ENVELOPE_PROBES } from './motion/motionEnvelope'
+export { ANIME25D_COPYRIGHT, ANIME25D_LICENSE, ANIME25D_PROJECT_NAME, ANIME25D_PROJECT_URL, CREDITED_AUTHORS } from './package/credit'
+export type { FigureFrameClip, FigureFrameOptions, FigureFramesIndex } from './pose/frameRecorder'
+export { checkFrameClips, FIGURE_FRAME_CLIPS, recordFigureFrames } from './pose/frameRecorder'

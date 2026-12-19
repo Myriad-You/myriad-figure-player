@@ -1,6 +1,12 @@
 import type { Anime25DDriver } from './driver'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {
+  stepMouthForm,
+  stepMouthOpen,
+  stepMouthSeal,
+  stepMouthShape,
+} from '../face/mouthResponse'
 import { IDENTITY_DRIVER } from './driver'
 import {
   applyAnime25DStickerMouthShare,
@@ -10,12 +16,6 @@ import {
   stepAnime25DBlink,
   stepAnime25DDriverResponse,
 } from './driverComposition'
-import {
-  stepMouthForm,
-  stepMouthOpen,
-  stepMouthSeal,
-  stepMouthShape,
-} from './mouthResponse'
 import { isContinuousPoseKey, PoseResponseController } from './poseResponse'
 
 test('working target preparation reuses its output and preserves the pointer math', () => {

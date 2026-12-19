@@ -1,7 +1,7 @@
-import type { Anime25DPart, Anime25DPartProfile } from './types'
+import type { Anime25DPart, Anime25DPartProfile } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createFigurePose } from './figureSkeleton'
+import { createFigurePose } from '../body/figureSkeleton'
 import { applyPartSways, bindPartSways, PartSways, swayShare } from './partSway'
 
 function part(patch: Partial<Anime25DPart>): Anime25DPart {

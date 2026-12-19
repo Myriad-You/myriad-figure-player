@@ -1,4 +1,4 @@
-import type { CollarClipMesh } from './collarRuntime'
+import type { CollarClipMesh } from '../clothes/collarRuntime'
 import type {
   Anime25DCompiledGpuLayers,
   Anime25DGpuLayer,

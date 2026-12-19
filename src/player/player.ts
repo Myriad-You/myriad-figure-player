@@ -1,13 +1,13 @@
-import type { Anime25DBasicFigure } from './anime25drig/basicDriving'
-import type { Anime25DDriver } from './anime25drig/driver'
-import type { FigureLight, ResolvedFigureLight } from './anime25drig/light'
-import type { Anime25DInspection } from './anime25drig/playerInspection'
-import type { Anime25DPose } from './anime25drig/pose'
-import type { VisibleTouchHit } from './anime25drig/touchVisibility'
-import type { Anime25DPlaybackDocument } from './anime25drig/types'
-import type { MeropeRigManifest } from './rig/types'
-import { Anime25DBasicDriving } from './anime25drig/basicDriving'
-import { Anime25DStage } from './anime25drig/stage'
+import type { FigureLight, ResolvedFigureLight } from '../light/light'
+import type { Anime25DBasicFigure } from '../motion/basicDriving'
+import type { Anime25DDriver } from '../motion/driver'
+import type { MeropeRigManifest } from '../package/manifest/types'
+import type { Anime25DPlaybackDocument } from '../package/types'
+import type { Anime25DPose } from '../pose/pose'
+import type { Anime25DInspection } from './playerInspection'
+import type { VisibleTouchHit } from './touchVisibility'
+import { Anime25DBasicDriving } from '../motion/basicDriving'
+import { Anime25DStage } from '../stage/stage'
 
 /**
  * A figure on a canvas that lives on its own: the stage (Anime25DStage) moved by the basic driving

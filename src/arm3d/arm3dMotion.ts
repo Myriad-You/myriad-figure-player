@@ -1,5 +1,5 @@
+import type { Anime25DArmModel } from '../package/types'
 import type { V3 } from './arm3dMath'
-import type { Anime25DArmModel } from './types'
 import { add, bspline, carry, HAND_CHAINS, len, lerp, mul, norm, slerp, smoothstep, spin, sub } from './arm3dMath'
 
 /** A gesture arm's model on the playback canvas: the archive's, moved from its layer's corner. */

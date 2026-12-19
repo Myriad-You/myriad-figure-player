@@ -1,12 +1,12 @@
+import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from '../package/types'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import type { NeckSurfaceContour } from './neckSurfaceContour'
-import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
-import { isAnime25DLiningPiece } from '../rig/anime25dLayerSemantics'
+import { wornSurface } from '../clothes/wornSurface'
+import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import {
   buildNeckSurfaceContour,
   opaquePixelBounds,
 } from './neckSurfaceContour'
-import { wornSurface } from './wornSurface'
 
 export interface Anime25DNeckSurface {
   neck: Anime25DPlaybackLayer

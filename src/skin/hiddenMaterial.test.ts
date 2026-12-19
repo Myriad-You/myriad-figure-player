@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { plainHiddenCollars } from './hiddenCollar'
+import { plainHiddenCollars } from '../clothes/hiddenCollar'
 import { shadeHiddenBackHair } from './hiddenHair'
 import { clearHiddenTemples, fillHiddenSkin } from './hiddenSkin'
 

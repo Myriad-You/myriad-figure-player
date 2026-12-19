@@ -1,10 +1,10 @@
-import type { Anime25DOwnTexture } from './renderer'
-import type { Steps } from './steps'
-import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from './types'
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { Steps } from '../bind/steps'
+import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DOwnTexture } from '../render/renderer'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
+import { runSteps } from '../bind/steps'
+import { createPixelTexture } from '../render/pixelTexture'
 import { isSplitPiece } from './piecePlay'
-import { createPixelTexture } from './pixelTexture'
-import { runSteps } from './steps'
 
 /**
  * A hanging piece drawn into a layer it shares (a pendant on the choker, a

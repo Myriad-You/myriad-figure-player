@@ -1,5 +1,5 @@
-import type { Anime25DRenderableLayer } from './renderer'
-import type { Anime25DPlaybackLayer } from './types'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DRenderableLayer } from '../render/renderer'
 
 /**
  * For authoring tools (see the ./workbench entry; no stability promise): what an editor shows of an edit record before

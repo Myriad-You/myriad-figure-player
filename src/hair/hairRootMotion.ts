@@ -1,10 +1,10 @@
-import type { AttachmentMeshSample } from './attachmentMesh'
-import type { Anime25DBodyLift } from './bodyLift'
-import type { Anime25DSecondaryDeformationBinding, Anime25DSecondaryDeformationFrame } from './secondaryDeformation'
-import type { Anime25DPlaybackLayer } from './types'
-import { bindAttachmentMesh, offsetAttachmentMeshSample } from './attachmentMesh'
-import { applyBodyLift } from './bodyLift'
-import { deformAnime25DSecondaryPoint } from './secondaryDeformation'
+import type { Anime25DBodyLift } from '../body/bodyLift'
+import type { AttachmentMeshSample } from '../mesh/attachmentMesh'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { Anime25DSecondaryDeformationBinding, Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
+import { applyBodyLift } from '../body/bodyLift'
+import { bindAttachmentMesh, offsetAttachmentMeshSample } from '../mesh/attachmentMesh'
+import { deformAnime25DSecondaryPoint } from '../stage/secondaryDeformation'
 
 export interface HairRootMotion {
   samples: AttachmentMeshSample[]

@@ -1,4 +1,4 @@
-import type { Anime25DRenderableLayer, Anime25DRenderFrame } from './renderer'
+import type { Anime25DRenderableLayer, Anime25DRenderFrame } from '../render/renderer'
 import type { Anime25DTouchMeshHit, TouchMesh } from './touchHitTest'
 import { hitTestTouchMesh, sampleTouchAlpha } from './touchHitTest'
 

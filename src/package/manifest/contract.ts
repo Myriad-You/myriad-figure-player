@@ -1,4 +1,4 @@
-import contract from '../../contracts/merope_rig_contract.json' with { type: 'json' }
+import contract from '../../../contracts/merope_rig_contract.json' with { type: 'json' }
 
 /**
  * The two kinds of character asset: the bust, and the optional standing

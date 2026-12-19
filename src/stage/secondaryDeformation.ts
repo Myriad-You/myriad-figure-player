@@ -1,48 +1,48 @@
-import type { ArmRig, ArmRigMesh } from './armRig'
-import type { ChestSpatialField } from './chestPhysics'
-import type { Anime25DDriver } from './driver'
-import type { FigureColumnBinding } from './figureColumns'
-import type { FigureFrame, FigurePitchBinding, FigureSkin } from './figureSkeleton'
-import type { HeadTurn, HeadTurnFeature } from './headTurn'
-import type { Anime25DLayerSpringBinding } from './layerBinding'
-import type { PartSwayBinding } from './partSway'
-import type { BoundPoseCorrection } from './poseCorrections'
-import type {
-  Anime25DShellMode,
-  Anime25DShellRotation,
-} from './shellDeformation'
-import type { Anime25DStandingFrame, StandingBinding } from './standing'
+import type { ArmRig, ArmRigMesh } from '../arms/armRig'
+import type { ChestSpatialField } from '../body/chestPhysics'
+import type { FigureColumnBinding } from '../body/figureColumns'
+import type { FigureFrame, FigurePitchBinding, FigureSkin } from '../body/figureSkeleton'
+import type { Anime25DStandingFrame, StandingBinding } from '../body/standing'
 import type {
   Anime25DTorsoChestShape,
   Anime25DTorsoShellMode,
   Anime25DTorsoShellRotation,
-} from './torsoDeformation'
-import type { BoundTurnKeyform } from './turnKeyforms'
+} from '../body/torsoDeformation'
+import type { PartSwayBinding } from '../clothes/partSway'
+import type { HeadTurn, HeadTurnFeature } from '../head/headTurn'
+import type { BoundPoseCorrection } from '../head/poseCorrections'
+import type {
+  Anime25DShellMode,
+  Anime25DShellRotation,
+} from '../head/shellDeformation'
+import type { BoundTurnKeyform } from '../head/turnKeyforms'
+import type { Anime25DLayerSpringBinding } from '../mesh/layerBinding'
+import type { Anime25DDriver } from '../motion/driver'
 import type {
   Anime25DPlaybackLayer,
   Anime25DShellProfile,
   Anime25DTorsoShellProfile,
-} from './types'
-import { anime25DLayerUsesFaceSurface } from '../rig/anime25dLayerSemantics'
-import { ARM_CUT_BAND, ARM_SHRUG, armDrapeWeight, armSegmentShares } from './armRig'
-import { clamp, smoothstep } from './chestField'
-import { chestDeformationWeight } from './chestPhysics'
+} from '../package/types'
+import { ARM_CUT_BAND, ARM_SHRUG, armDrapeWeight, armSegmentShares } from '../arms/armRig'
+import { clamp, smoothstep } from '../body/chestField'
+import { chestDeformationWeight } from '../body/chestPhysics'
+import { carryOnFigure } from '../body/figureSkeleton'
+import { turnWithTorso } from '../body/torsoTurn'
 import {
   BODY_HEAD_FOLLOW,
   collarNeckHeadBlend,
   FRONT_COLLAR_FLEX_REGION,
   FRONT_COLLAR_HEAD_FOLLOW,
   FRONT_COLLAR_INNER_REGION,
-} from './collarRuntime'
-import { DEFAULT_FRONT_HAIR_SWAY, DEFAULT_REAR_HAIR_SWAY } from './driver'
-import { carryOnFigure } from './figureSkeleton'
-import { hairChainOffset, hairChainTurn } from './hairChain'
-import { followHeadBelow } from './neckFollow'
-import { applyPoseCorrections } from './poseCorrections'
-import { bodyLeanShare } from './poseScale'
-import { deformAnime25DShellPoint, shellTurnBlend } from './shellDeformation'
-import { turnWithTorso } from './torsoTurn'
-import { addKeyedTurn, unkeyedTurn } from './turnKeyforms'
+} from '../clothes/collarRuntime'
+import { hairChainOffset, hairChainTurn } from '../hair/hairChain'
+import { followHeadBelow } from '../head/neckFollow'
+import { applyPoseCorrections } from '../head/poseCorrections'
+import { bodyLeanShare } from '../head/poseScale'
+import { deformAnime25DShellPoint, shellTurnBlend } from '../head/shellDeformation'
+import { addKeyedTurn, unkeyedTurn } from '../head/turnKeyforms'
+import { DEFAULT_FRONT_HAIR_SWAY, DEFAULT_REAR_HAIR_SWAY } from '../motion/driver'
+import { anime25DLayerUsesFaceSurface } from '../package/anime25dLayerSemantics'
 
 type SecondaryDeformationDriver = Pick<
   Anime25DDriver,
@@ -660,4 +660,4 @@ export function deformAnime25DHairPoint(
   point.y += (-offsetX * frame.bodyRotationSine + offsetY * frame.bodyRotationCosine) * scale
 }
 
-export { shellTurnBlend } from './shellDeformation'
+export { shellTurnBlend } from '../head/shellDeformation'

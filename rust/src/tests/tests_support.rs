@@ -6,13 +6,13 @@ use serde_json::{Value, json};
 use crate::driver::{Driver, Key};
 
 pub(crate) fn figure_oracle() -> Value {
-    serde_json::from_str(include_str!("../fixtures/figure-oracle.json")).unwrap()
+    serde_json::from_str(include_str!("../../fixtures/figure-oracle.json")).unwrap()
 }
 
 /// rust/fixtures/garment-oracle.json: a garment meshed along what is drawn, as the TypeScript player meshes it
 /// (rust/scripts/garment-oracle.ts).
 pub(crate) fn garment_oracle() -> Value {
-    serde_json::from_str(include_str!("../fixtures/garment-oracle.json")).unwrap()
+    serde_json::from_str(include_str!("../../fixtures/garment-oracle.json")).unwrap()
 }
 
 /// A package of the repository as that oracle gives it (one of its `figures`): its manifest (`from`) as the oracle
@@ -52,7 +52,7 @@ pub(crate) fn numbers(v: &Value) -> Vec<f64> {
 /// A driver from the TypeScript driver's fields (`docs/driver.json` names them; this player keeps
 /// some under their version 1 keys), the rest at rest.
 pub(crate) fn driver_from_ts(fields: &Value) -> Driver {
-    let manifest: Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
+    let manifest: Value = serde_json::from_str(include_str!("../../../docs/driver.json")).unwrap();
     let mut d = Driver::default();
     for (name, value) in fields.as_object().into_iter().flatten() {
         let field = manifest["numbers"].as_array().unwrap().iter().find(|f| f["name"] == *name).unwrap_or_else(|| panic!("{name}"));

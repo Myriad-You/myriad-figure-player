@@ -1,5 +1,5 @@
-import type { BoneTransform, FigurePose } from './figureSkeleton'
-import type { Anime25DPart, Anime25DPartProfile } from './types'
+import type { BoneTransform, FigurePose } from '../body/figureSkeleton'
+import type { Anime25DPart, Anime25DPartProfile } from '../package/types'
 import { cutsOut } from './partSplit'
 
 /**

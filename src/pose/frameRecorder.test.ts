@@ -5,10 +5,10 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { inflateSync } from 'node:zlib'
 import { makeTestFigure } from '../../scripts/test-figure'
-import { DRIVER_LIMITS } from './driver'
+import { DRIVER_LIMITS } from '../motion/driver'
+import { isAnime25DPlayback } from '../package/types'
 import { encodeRgbaPng, sha256Hex, straightFromReadPixels } from './framePng'
 import { checkFrameClips, FIGURE_FRAME_CLIPS, frameCount } from './frameRecorder'
-import { isAnime25DPlayback } from './types'
 
 /** A PNG's width, height and the rows as stored (each its filter byte, then the filtered bytes). */
 function pngRows(png: Uint8Array): { width: number, height: number, header: number[], rows: Uint8Array } {

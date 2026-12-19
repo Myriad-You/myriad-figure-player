@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { FigureError } from '../errors'
+import { FigureError } from './errors'
 import { readAnime25DPlayback, writeAnime25DPlayback } from './packageFormat'
 import { pieceClass, pieceSide } from './pieces'
 import { isAnime25DPlayback } from './types'

@@ -1,12 +1,12 @@
-import type { Anime25DArmVariants, DrawnArms } from './armVariantPresenter'
-import type { BustFade } from './bustFade'
-import type { CollarClipMesh } from './collarRuntime'
-import type { FigureLighting } from './lightPass'
-import type { Anime25DFrameWork } from './performanceTelemetry'
-import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from './renderer'
-import type { Anime25DSpinnerFrame, SpinnerSticker } from './spinnerSticker'
-import { FIGURE_ARM_HEIGHT, FIGURE_HAND_HEIGHT } from './light'
-import { drawAnime25DFrame, redrawAnime25DLayers } from './renderer'
+import type { Anime25DArmVariants, DrawnArms } from '../arms/armVariantPresenter'
+import type { CollarClipMesh } from '../clothes/collarRuntime'
+import type { Anime25DSpinnerFrame, SpinnerSticker } from '../face/spinnerSticker'
+import type { FigureLighting } from '../light/lightPass'
+import type { Anime25DFrameWork } from '../player/performanceTelemetry'
+import type { BustFade } from '../render/bustFade'
+import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
+import { FIGURE_ARM_HEIGHT, FIGURE_HAND_HEIGHT } from '../light/light'
+import { drawAnime25DFrame, redrawAnime25DLayers } from '../render/renderer'
 
 /** All that drawing one frame takes: the live figure's, or a pose's. */
 export interface DrawnFrame {

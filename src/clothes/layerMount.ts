@@ -1,5 +1,5 @@
-import type { Anime25DPlaybackLayer } from './types'
-import { isAnime25DRigidAttachment } from '../rig/anime25dLayerSemantics'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import { isAnime25DRigidAttachment } from '../package/anime25dLayerSemantics'
 
 /**
  * What a layer is worn on and follows (`mount`, docs/format.md §5.3.7): the layers it may ride. A piece added by an

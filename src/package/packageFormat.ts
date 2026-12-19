@@ -1,5 +1,5 @@
 import type { Anime25DCredit, Anime25DPlayback, Anime25DPlaybackDocument, Anime25DPlaybackV7, Anime25DPlaybackV8 } from './types'
-import { FigureError } from '../errors'
+import { poseCorrectionsFromV7, poseCorrectionsToV7 } from '../head/poseCorrections'
 import {
   ANIME25D_PLAYBACK_CREDITS_VERSION,
   ANIME25D_PLAYBACK_CURRENT_KIND,
@@ -8,8 +8,8 @@ import {
   ANIME25D_PLAYBACK_VERSION,
   ANIME25D_PROJECT_NAME,
 } from './credit'
+import { FigureError } from './errors'
 import { PIECES_CARRIED_SUFFIX, PIECES_LAYER_FIELDS, PIECES_PLAYBACK_FIELDS } from './pieces'
-import { poseCorrectionsFromV7, poseCorrectionsToV7 } from './poseCorrections'
 
 // A package's versions (docs/format.md) and the one form the runtime holds every package in, the current version's.
 // Which version a package is of is its `version` field alone. Converting renames, keeping every field and its value;

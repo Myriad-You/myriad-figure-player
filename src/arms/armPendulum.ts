@@ -1,4 +1,4 @@
-import { CHARACTER_ASSET_PROFILES } from '../rig/contract'
+import { CHARACTER_ASSET_PROFILES } from '../package/manifest/contract'
 
 /** `armY` = 1 opens both arms this far away from the body. */
 export const ARM_OPEN_RADIANS = (14 * Math.PI) / 180

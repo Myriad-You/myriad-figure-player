@@ -1,4 +1,4 @@
-import type { Anime25DChestProfile } from './types'
+import type { Anime25DChestProfile } from '../package/types'
 
 const CHEST_BONE_ID = 'a25d-chest'
 const TOPWEAR_PART_ID = 'a25d-topwear'

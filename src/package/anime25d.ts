@@ -1,4 +1,4 @@
-import type { Anime25DFade } from '../anime25drig/types'
+import type { Anime25DFade } from './types'
 
 export const ANIME25D_LAYER_DESCRIPTORS = {
   'back-hair': { depth: 0.55, fade: null },

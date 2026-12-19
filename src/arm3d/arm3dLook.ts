@@ -1,5 +1,5 @@
+import type { Anime25DArmModel } from '../package/types'
 import type { Arm3DShape } from './arm3dMotion'
-import type { Anime25DArmModel } from './types'
 
 /** What an arm looks like whatever it does: its sleeve's widths, its fingers', its palm, its colours. */
 export type Arm3DLook = Pick<Anime25DArmModel, 'radius' | 'drawnRadius' | 'shortSleeve' | 'cuff' | 'restCuff' | 'cuffFrom' | 'bare' | 'bareShift' | 'restEnd' | 'restBand' | 'restReach' | 'fingers' | 'fingerProfile' | 'keyProfile' | 'palmOutline' | 'hiddenFingers' | 'skin' | 'shade' | 'line'>

@@ -3,12 +3,12 @@
 // is held still (no idle sway, breathing, wind, blinks or pointer), asked for the driver, stepped at 60 frames a second
 // and asked for more on the way (`then`); each frame of `seconds` is read back as a straight RGBA PNG.
 
-import type { Anime25DBasicDriving } from '../src/anime25drig/basicDriving'
-import type { Anime25DDriver } from '../src/anime25drig/driver'
-import type { FigureLight } from '../src/anime25drig/light'
-import { makeFigureLightAtlas } from '../src/anime25drig/lightAtlas'
-import { FigurePlayer } from '../src/player'
-import { isRigManifest } from '../src/rig/manifestValidation'
+import type { FigureLight } from '../src/light/light'
+import type { Anime25DBasicDriving } from '../src/motion/basicDriving'
+import type { Anime25DDriver } from '../src/motion/driver'
+import { makeFigureLightAtlas } from '../src/light/lightAtlas'
+import { isRigManifest } from '../src/package/manifest/manifestValidation'
+import { FigurePlayer } from '../src/player/player'
 import { frameAt, framesBefore } from './parityFrames'
 
 type DriverPatch = Partial<Record<keyof Anime25DDriver, number | boolean>>

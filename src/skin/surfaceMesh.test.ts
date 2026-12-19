@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bindAttachmentMesh, sampleAttachmentMesh } from './attachmentMesh'
+import { bindAttachmentMesh, sampleAttachmentMesh } from '../mesh/attachmentMesh'
 import { applySurfaceContact, bindSurfaceContact } from './surfaceContact'
 import { buildContactSurfaceMesh } from './surfaceMesh'
 

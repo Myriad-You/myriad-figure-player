@@ -1,13 +1,13 @@
+import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DLayerBindingInput } from './layerGrid'
-import type { Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ANIME25D_LAYER_DESCRIPTORS } from '../rig/anime25d'
-import { anime25DLayerGroup } from '../rig/anime25dLayerSemantics'
-import { MAX_CONTACT_LINES } from './collarContact'
+import { MAX_CONTACT_LINES } from '../clothes/collarContact'
+import { largestPieces, splitHangingParts } from '../clothes/partSplit'
+import { ANIME25D_LAYER_DESCRIPTORS } from '../package/anime25d'
+import { anime25DLayerGroup } from '../package/anime25dLayerSemantics'
 import { buildAnime25DLayerBinding } from './layerBinding'
 import { layerMeshVertexBound } from './layerGrid'
-import { largestPieces, splitHangingParts } from './partSplit'
 
 const face = { x0: 300, y0: 200, x1: 700, y1: 640, cx: 500, cy: 420 }
 function layerOf(role: string, w: number, h: number): Anime25DPlaybackLayer {

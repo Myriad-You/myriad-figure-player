@@ -1,10 +1,10 @@
-import type { Anime25DDriver } from './driver'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DFade, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DMouthDeformationFrame } from './mouthDeformation'
 import type { MouthMorphState } from './mouthRuntime'
-import type { Anime25DFade, Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { IDENTITY_DRIVER } from './driver'
+import { IDENTITY_DRIVER } from '../motion/driver'
 import {
   deformAnime25DFaceJawPoint,
   deformAnime25DMouthPoint,

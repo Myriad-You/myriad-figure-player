@@ -1,7 +1,7 @@
-import type { PaintedLips } from '../expressionShapes/lipMouth'
-import type { MouthExpressionPalette } from '../expressionShapes/mouthExpression'
-import { LIP_PARTING_OFFSET, lipParting, paintLipMouth, softenPaintedEdges } from '../expressionShapes/lipMouth'
-import { mouthExpressionOuterPath } from '../expressionShapes/mouthExpression'
+import type { PaintedLips } from './lipMouth'
+import type { MouthExpressionPalette } from './mouthExpression'
+import { LIP_PARTING_OFFSET, lipParting, paintLipMouth, softenPaintedEdges } from './lipMouth'
+import { mouthExpressionOuterPath } from './mouthExpression'
 
 /**
  * One speaking mouth whose shape moves continuously between the open, wide

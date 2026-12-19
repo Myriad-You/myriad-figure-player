@@ -1,4 +1,4 @@
-import type { CroppedLayerPixels } from './webglRuntime'
+import type { CroppedLayerPixels } from '../render/webglRuntime'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildGarmentMesh, delaunay } from './garmentMesh'

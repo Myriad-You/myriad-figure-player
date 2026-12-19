@@ -1,8 +1,8 @@
-import type { Anime25DDriver } from './driver'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DEyeTakeoverDriver } from './eyeTakeover'
 import type { KeyedGaze } from './keyedGaze'
-import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from './types'
-import { anime25DLayerNameParts, canonicalAnime25DLayerName } from '../rig/anime25dLayerSemantics'
+import { anime25DLayerNameParts, canonicalAnime25DLayerName } from '../package/anime25dLayerSemantics'
 import { eyeTakeover, eyeTakeoverOpenLimit } from './eyeTakeover'
 import { GAZE_REACH_X, GAZE_REACH_Y } from './keyedGaze'
 

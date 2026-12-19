@@ -1,11 +1,11 @@
-import type { Anime25DDriver } from './driver'
+import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DPlaybackLayer } from '../package/types'
 import type { SpeechMouthMaterial } from './mouthTransition'
-import type { Anime25DPlaybackLayer } from './types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { IDENTITY_DRIVER } from '../motion/driver'
+import { stepAnime25DBlink } from '../motion/driverComposition'
 import { Anime25DClosedEyePresentation } from './closedEyePresentation'
-import { IDENTITY_DRIVER } from './driver'
-import { stepAnime25DBlink } from './driverComposition'
 import {
   deformAnime25DEyeFeaturePoint,
   resolveAnime25DEyeFeature,

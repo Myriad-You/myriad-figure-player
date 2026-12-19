@@ -1,13 +1,13 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Modelled } from './armFigure.test-support'
 import type { Anime25DArmSide } from './armVariantPresenter'
-import type { Anime25DGpuLayer } from './layerGpuBinding'
 import assert from 'node:assert/strict'
 import test, { before } from 'node:test'
-import { loadArm3DRuntime } from './arm3dLoad'
+import { loadArm3DRuntime } from '../arm3d/arm3dLoad'
+import { abortError, runSteps } from '../bind/steps'
+import { fakeGl, newGlLedger } from '../stage/stage.test-support'
 import { FIGURE_CANVAS, installPaintPage, modelledFigure } from './armFigure.test-support'
 import { Anime25DArmVariants } from './armVariantPresenter'
-import { fakeGl, newGlLedger } from './stage.test-support'
-import { abortError, runSteps } from './steps'
 
 // Readied straight through (runSteps), a modelled arm needs its code loaded first (arm3dLoad.ts).
 before(() => loadArm3DRuntime())

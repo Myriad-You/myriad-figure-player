@@ -1,6 +1,6 @@
-import type { AttachmentMesh } from './attachmentMesh'
-import type { Anime25DPlaybackLayer } from './types'
-import { localToAtlasUv } from './atlasUv'
+import type { AttachmentMesh } from '../mesh/attachmentMesh'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import { localToAtlasUv } from '../mesh/atlasUv'
 
 type Point = [number, number]
 type Triangle = [Point, Point, Point]

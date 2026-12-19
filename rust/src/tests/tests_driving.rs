@@ -151,7 +151,7 @@ fn a_standing_keyed_figure_whose_head_rides_all_her_body_shows_is_driven_as_the_
 /// pose wrote them under (`poseV1Key`; `idle` is `torsoBreath`'s, which such a pose read as `hairWind` too) set nothing.
 #[test]
 fn a_switch_by_its_version_one_name_sets_nothing_as_the_typescript_player_sets_nothing() {
-    let manifest: Value = serde_json::from_str(include_str!("../../docs/driver.json")).unwrap();
+    let manifest: Value = serde_json::from_str(include_str!("../../../docs/driver.json")).unwrap();
     let mut old = Vec::new();
     for field in manifest["switches"].as_array().unwrap() {
         let (name, rest) = (field["name"].as_str().unwrap(), field["rest"].as_bool().unwrap());

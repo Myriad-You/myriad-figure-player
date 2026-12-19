@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { HEAD_TURN_RADIANS } from '../head/headTurn'
 import { addBodyTurn, bindBodyTurnKeyform, BODY_KEY_YAW, BODY_TURN_SHARE, bodyKeyShare, bodyTurnAmount, bodyTurnKeyFamily, headRidesBody } from './bodyTurnKeyforms'
-import { HEAD_TURN_RADIANS } from './headTurn'
 import { HEAD_YAW_SHARE } from './torsoDeformation'
 
 // A lattice over 0..200 moving everything by (dx, dy) in the turned drawing.

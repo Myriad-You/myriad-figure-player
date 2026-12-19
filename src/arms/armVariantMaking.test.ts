@@ -1,14 +1,14 @@
-import type { Anime25DGpuLayer } from './layerGpuBinding'
-import type { GlLedger } from './stage.test-support'
-import type { Steps } from './steps'
-import type { Anime25DPlaybackLayer } from './types'
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Steps } from '../bind/steps'
+import type { Anime25DPlaybackLayer } from '../package/types'
+import type { GlLedger } from '../stage/stage.test-support'
 import assert from 'node:assert/strict'
 import test, { before } from 'node:test'
-import { Arm3DSide } from './arm3dArm'
-import { loadArm3DRuntime, replaceArm3DRuntimeImport } from './arm3dLoad'
+import { Arm3DSide } from '../arm3d/arm3dArm'
+import { loadArm3DRuntime, replaceArm3DRuntimeImport } from '../arm3d/arm3dLoad'
+import { abortError, isAbort, runSteps, runStepsSliced } from '../bind/steps'
+import { fakeGl } from '../stage/stage.test-support'
 import { Anime25DArmVariants } from './armVariantPresenter'
-import { fakeGl } from './stage.test-support'
-import { abortError, isAbort, runSteps, runStepsSliced } from './steps'
 
 // Readied straight through (runSteps), a modelled arm needs its code loaded first (arm3dLoad.ts).
 before(() => loadArm3DRuntime())
@@ -201,7 +201,7 @@ test('when the modelled arm\'s code cannot be fetched, its arm is raised flat, r
   let asked = 0
   const restore = replaceArm3DRuntimeImport(() => {
     asked += 1
-    return asked === 1 ? Promise.reject(new Error('the chunk came back 503')) : import('./arm3dRuntime')
+    return asked === 1 ? Promise.reject(new Error('the chunk came back 503')) : import('../arm3d/arm3dRuntime')
   })
   try {
     await withStandIn(stand, async () => {
@@ -244,7 +244,7 @@ test('while the modelled arm\'s code is on its way, the arms shown stay, and a s
       const arrived = new Promise<void>((resolve) => { arrive = resolve })
       replaceArm3DRuntimeImport(async () => {
         await arrived
-        return import('./arm3dRuntime')
+        return import('../arm3d/arm3dRuntime')
       })
       const next = shown.presenter.measure(figure(), CANVAS, { gl: fakeGl(shown.ledger, {}), atlas: {} as HTMLImageElement, canvasWidth: CANVAS })
       const stop = new AbortController()
@@ -269,7 +269,7 @@ test('while the modelled arm\'s code is on its way, the arms shown stay, and a s
       shown.presenter.dispose()
     })
   } finally {
-    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    replaceArm3DRuntimeImport(() => import('../arm3d/arm3dRuntime'))
     await loadArm3DRuntime()
   }
 })
@@ -282,7 +282,7 @@ test('two swaps waiting for the modelled arm\'s code ask for it once; the one st
   replaceArm3DRuntimeImport(async () => {
     asked += 1
     await arrived
-    return import('./arm3dRuntime')
+    return import('../arm3d/arm3dRuntime')
   })
   try {
     await withStandIn(stand, async () => {
@@ -304,7 +304,7 @@ test('two swaps waiting for the modelled arm\'s code ask for it once; the one st
       second.presenter.dispose()
     })
   } finally {
-    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    replaceArm3DRuntimeImport(() => import('../arm3d/arm3dRuntime'))
     await loadArm3DRuntime()
   }
 })
@@ -338,7 +338,7 @@ test('a swap stopped while the modelled arm\'s code fails to come stops: no flat
     })
   } finally {
     console.warn = warn
-    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    replaceArm3DRuntimeImport(() => import('../arm3d/arm3dRuntime'))
     await loadArm3DRuntime()
   }
 })
@@ -352,7 +352,7 @@ test('readied straight through before the modelled arm\'s code is loaded, readyi
       presenter.dispose()
     })
   } finally {
-    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    replaceArm3DRuntimeImport(() => import('../arm3d/arm3dRuntime'))
     await loadArm3DRuntime()
   }
 })
@@ -380,7 +380,7 @@ test('a package with two modelled arms whose code cannot be fetched asks for it 
     })
   } finally {
     console.warn = warn
-    replaceArm3DRuntimeImport(() => import('./arm3dRuntime'))
+    replaceArm3DRuntimeImport(() => import('../arm3d/arm3dRuntime'))
     await loadArm3DRuntime()
   }
 })

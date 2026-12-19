@@ -1,5 +1,5 @@
 import type { Anime25DPiece, Anime25DPieceTable, Anime25DPlaybackLayer } from './types'
-import { everyItem } from '../rig/lists'
+import { everyItem } from './manifest/lists'
 import {
   isAbsent,
   isAtlasRect,

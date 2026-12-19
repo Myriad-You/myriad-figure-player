@@ -1,5 +1,7 @@
-import type { PoseCorrection, PoseCorrectionV7 } from './poseCorrections'
-import type { Anime25DTurnKeyforms } from './turnKeyforms'
+import type { PoseCorrection, PoseCorrectionV7 } from '../head/poseCorrections'
+import type { Anime25DTurnKeyforms } from '../head/turnKeyforms'
+import { isPoseCorrections, isPoseCorrectionsV7 } from '../head/poseCorrections'
+import { isAnime25DTurnKeyforms } from '../head/turnKeyforms'
 import {
   ANIME25D_PLAYBACK_CREDITS_VERSION,
   ANIME25D_PLAYBACK_CURRENT_KIND,
@@ -10,8 +12,6 @@ import {
 } from './credit'
 import { isPieceContent } from './pieces'
 import { isCredits, isEnhancement, isOptionalPartProfile, isPlaybackAnchors, isPlaybackCanvas, isPlaybackLayers, playbackMeshesFit } from './playbackValidation'
-import { isPoseCorrections, isPoseCorrectionsV7 } from './poseCorrections'
-import { isAnime25DTurnKeyforms } from './turnKeyforms'
 
 export type Anime25DFade =
   | 'eyeOpen'

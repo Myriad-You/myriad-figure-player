@@ -1,6 +1,6 @@
 // Turn keys measured on a decomposition, in its document's pixels, as a page hands them to the importer.
-import type { Anime25DTurnKeyforms } from '../anime25drig/turnKeyforms'
-import { isAnime25DTurnKeyforms } from '../anime25drig/turnKeyforms'
+import type { Anime25DTurnKeyforms } from '../../head/turnKeyforms'
+import { isAnime25DTurnKeyforms } from '../../head/turnKeyforms'
 import { everyItem } from './lists'
 
 /** Keys measured on a decomposition, in its document's pixels. */

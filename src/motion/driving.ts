@@ -1,7 +1,7 @@
-import type { MeropeRigManifest } from '../rig/types'
+import type { Anime25DStickerFaceMotion } from '../face/stickerFaceMotion'
+import type { MeropeRigManifest } from '../package/manifest/types'
+import type { Anime25DPlayback } from '../package/types'
 import type { Anime25DMotionEnvelopeProfile } from './motionEnvelope'
-import type { Anime25DStickerFaceMotion } from './stickerFaceMotion'
-import type { Anime25DPlayback } from './types'
 
 // What the stage reads of whatever moves the figure. The stage draws `current`; a driving writes it, once per
 // substep, and answers the few questions the body, the face and the stickers ask besides.
