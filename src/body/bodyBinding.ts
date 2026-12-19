@@ -43,6 +43,9 @@ interface BodyLayerBinding {
 /** A package measured for the body, not yet the one it moves. */
 export interface BodyBinding {
   anchors: Anime25DPlayback['anchors']
+  /** The anchors' face scale and whether the chest moves, read here: bind() reads nothing of the package. */
+  faceScale: number
+  chestEnabled: boolean
   figure: FigureBody | null
   shellProfile: Anime25DShellProfile
   bodyKeyShare: number | null
@@ -193,7 +196,8 @@ export function measureBody(
     tilt: 0,
   }
   return {
-    anchors, figure, shellProfile, bodyKeyShare: keyShare, chestProfile: playback.chestProfile, neckDepth, jawTravel,
+    anchors, faceScale: anchors.faceScale, chestEnabled: playback.chestProfile.enabled, figure, shellProfile,
+    bodyKeyShare: keyShare, chestProfile: playback.chestProfile, neckDepth, jawTravel,
     chestField, chestDynamics, chestRegion, chestGeometry, secondaryDeformationFrame, standing, collarMotion,
     hairSpringFrame, layers: null,
   }
