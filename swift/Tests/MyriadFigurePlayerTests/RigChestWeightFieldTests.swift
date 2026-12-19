@@ -6,7 +6,7 @@ import Testing
 /// topwear part is skinned on a 3×3 grid, its weights to the chest bone rising across her from 0 on her right to 1 on her
 /// left and falling a little down her (`weights`, row by row, each vertex's remainder on the root bone); `vertices` of
 /// them, in that order.
-private func packaged(source: String = "geometry-fallback", enabled: Bool = true, vertices count: Int = 9, repeating: Bool = false,
+func packaged(source: String = "geometry-fallback", enabled: Bool = true, vertices count: Int = 9, repeating: Bool = false,
                       chestBone: String = "a25d-chest", topwear: String = "a25d-topwear") throws -> Data {
     let xs = [0.1, 0.5, 0.9], ys = [0.6, 0.9, 1.2]
     let weights: [Double] = [0, 0.5, 1, 0, 0.4, 0.8, 0, 0.25, 0.5]

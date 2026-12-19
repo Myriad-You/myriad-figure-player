@@ -77,7 +77,7 @@ struct ComparisonScript {
     init(_ dir: URL) throws {
         manifest = try Data(contentsOf: dir.appending(path: "manifest.json")); atlas = try Data(contentsOf: dir.appending(path: "atlas.png"))
         let asset = try RigPreviewAsset(playbackData: manifest, atlasData: atlas)
-        outfit = asset.manifest?.outfit; bindings = try asset.prepareSceneBindings()
+        outfit = asset.outfit; bindings = try asset.prepareSceneBindings()
     }
 
     /// A renderer for it. BUST_FADE: a bust's lower edge fades, as a host asks with `bustFade`.
@@ -213,7 +213,7 @@ struct ComparisonScript {
         let asset = try RigPreviewAsset(playbackData: Data(contentsOf: dir.appending(path: "manifest.json")), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
         let bindings = try asset.prepareSceneBindings()
         var samples: [[String: Any]] = []
-        try stepForComparison(bindings: bindings, outfit: asset.manifest?.outfit, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { i, scene, frame in
+        try stepForComparison(bindings: bindings, outfit: asset.outfit, fields: fields, frames: max(1, Int((seconds * 60).rounded()))) { i, scene, frame in
             guard sampled.contains(i) else { return }
             samples.append(["frame": i, "layers": verticesDrawn(frame, scene: scene)])
         }

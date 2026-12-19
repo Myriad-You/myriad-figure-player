@@ -16,9 +16,8 @@ private func fnv(_ bytes: [UInt8]) -> String {
 @MainActor @Test func aModelledArmsPicturesAreBakedAsTheRustPortBakesThemToTheByte() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let dir = repository.appending(path: "rust/fixtures/bake-figure")
-    // Her manifest is a playback and its atlas, no more (`src/fixtures/test-figure`'s); her playback is read as it is.
-    let manifest = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: dir.appending(path: "manifest.json")))
-    let asset = try RigPreviewAsset(playbackData: JSONEncoder().encode(manifest["anime25dPlayback"]), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
+    // Her manifest is a playback and its atlas, no more (`src/fixtures/test-figure`'s): no whole package, and taken as it is.
+    let asset = try RigPreviewAsset(playbackData: Data(contentsOf: dir.appending(path: "manifest.json")), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
     let bindings = try asset.prepareSceneBindings()
     let geometry = bindings.geometry
     #expect(!geometry.artwork.plan.cutPixels.isEmpty, "the gem is cut out")

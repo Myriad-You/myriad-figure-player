@@ -43,7 +43,7 @@ public struct RigFigurePlayer<Driving: RigDriving> {
 
     /// `replace` with a read package, its outfit its manifest's.
     public mutating func replace(asset: RigPreviewAsset) throws {
-        try replace(bindings: try asset.prepareSceneBindings(), outfit: asset.manifest?.outfit)
+        try replace(bindings: try asset.prepareSceneBindings(), outfit: asset.outfit)
     }
 
     /// Her driving measured and bound to her scene, then told what of her it can move (playerSwap.ts `measurePackage`,
@@ -64,7 +64,7 @@ public struct RigFigurePlayer<Driving: RigDriving> {
     /// A read package moved by `driving`, her outfit (its manifest's `outfitProfile`) holding her in as the web's player
     /// has it.
     public init(asset: RigPreviewAsset, driving: Driving) throws {
-        try self.init(bindings: try asset.prepareSceneBindings(), outfit: asset.manifest?.outfit, driving: driving)
+        try self.init(bindings: try asset.prepareSceneBindings(), outfit: asset.outfit, driving: driving)
     }
 
     /// Whether her body answers her gesture arms (`RigBodyPosture.answersGestures`): on at first.

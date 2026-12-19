@@ -66,9 +66,21 @@ public struct RigPreviewDocument: Sendable {
     }
 }
 
+/// A package's two files. Of a manifest only the playback has to be sound, as it is all the web's player checks. Whether
+/// the rest of it is a whole package is the host's to ask (`RigManifestDocument(data:)`, as `isRigManifest` on the web).
 public struct RigPreviewAsset: Sendable {
     public let document: RigPreviewDocument
+    /// The manifest as a validated whole package; nil when a playback alone was given, or a manifest that is not a whole
+    /// package (`unvalidatedManifestData`), which is played all the same.
     public let manifest: RigManifestDocument?
+    /// The manifest's bytes as they came, NOT validated beyond the playback in them: fields of a whole package may be
+    /// missing or wrong. Nil when a playback alone was given.
+    public let unvalidatedManifestData: Data?
+    /// How far her clothes let her twist and swing her arms: the manifest's `outfitProfile`, a whole package's
+    /// or not (a scale that is no number is as if not there; the motion's envelope keeps them in range).
+    public let outfit: RigMotionEnvelope.Outfit?
+    /// What her chest is weighted by: the manifest's fields, not validated but in a whole package.
+    let manifestFields: JSONValue?
     public let playbackData: Data
     public let atlasData: Data
     public let width: Int
@@ -80,11 +92,21 @@ public struct RigPreviewAsset: Sendable {
         guard playbackData.count <= RigManifestDocument.maximumBytes else { throw FigureError.invalid(String(localized: "rigAsset.error.assetTooLarge", defaultValue: "2.5D 资源超过大小限制")) }
         let input = try JSONDecoder().decode(JSONValue.self, from: playbackData)
         let actualPlayback: Data
-        if input.object["schemaVersion"] != nil {
-            let package = try RigManifestDocument(data: playbackData)
-            guard let playback = package.playbackData else { throw FigureError.invalid(String(localized: "rigAsset.error.manifestNoPlayback", defaultValue: "角色 manifest 缺少播放数据")) }
-            manifest = package; actualPlayback = playback
-        } else { manifest = nil; actualPlayback = playbackData }
+        if input.object["schemaVersion"] != nil || input.object["anime25dPlayback"] != nil {
+            let playback: Data?
+            if let package = try? RigManifestDocument(data: playbackData) {
+                manifest = package; outfit = package.outfit; manifestFields = package.value; playback = package.playbackData
+            } else {
+                let raw = try RigRawJSON.parse(playbackData, maximumDepth: 512), fields = try RigHostJSON.convert(raw, as: .raw, check: {})
+                manifest = nil; manifestFields = fields
+                outfit = fields.object["outfitProfile"].map { .init(torsoTwistScale: $0["torsoTwistScale"].finiteNumber, secondaryMotionScale: $0["secondaryMotionScale"].finiteNumber) }
+                playback = try RigRetainedFields(raw, shape: RigHostJSON.manifest).playbackData()
+                // The playback is held to all a whole package's is (`RigManifestDocument`), and says what is wrong with it.
+                if let playback { _ = try RigPlaybackDocument(data: playback) }
+            }
+            guard let playback else { throw FigureError.invalid(String(localized: "rigAsset.error.manifestNoPlayback", defaultValue: "角色 manifest 缺少播放数据")) }
+            unvalidatedManifestData = playbackData; actualPlayback = playback
+        } else { manifest = nil; unvalidatedManifestData = nil; outfit = nil; manifestFields = nil; actualPlayback = playbackData }
         document = try RigPreviewDocument(data: actualPlayback)
         guard atlasData.count <= 128 * 1024 * 1024,
               let source = CGImageSourceCreateWithData(atlasData as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
@@ -115,14 +137,15 @@ public struct RigPreviewAsset: Sendable {
                         atlasData: read(directory.appendingPathComponent("atlas.image"), limit: 128 * 1024 * 1024))
     }
 
-    /// A native-owned package, not a claim about the upstream export container format.
+    /// A native-owned package, not a claim about the upstream export container format. A manifest is kept byte for byte,
+    /// a whole package or not.
     public static func importFiles(playback: URL, atlas: URL, root: URL) throws -> URL {
         let asset = try Self(playbackData: read(playback, limit: RigManifestDocument.maximumBytes), atlasData: read(atlas, limit: 128 * 1024 * 1024))
         let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try asset.playbackData.write(to: directory.appendingPathComponent("playback.json"), options: .atomic)
-            if let manifest = asset.manifest { try manifest.originalData.write(to: directory.appendingPathComponent("manifest.json"), options: .atomic) }
+            if let manifest = asset.unvalidatedManifestData { try manifest.write(to: directory.appendingPathComponent("manifest.json"), options: .atomic) }
             try asset.atlasData.write(to: directory.appendingPathComponent("atlas.image"), options: .atomic)
             return directory
         } catch { try? FileManager.default.removeItem(at: directory); throw error }
