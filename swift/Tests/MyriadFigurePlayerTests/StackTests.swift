@@ -54,7 +54,7 @@ func package(_ directory: URL) throws -> RigPreviewAsset {
     try RigPreviewAsset(playbackData: Data(contentsOf: directory.appending(path: "manifest.json")), atlasData: Data(contentsOf: directory.appending(path: "atlas.png")))
 }
 
-/// The test playback (PlayerTests.swift) standing, keyed to turn, with what no package in the repository has: locks that
+/// The test playback (PlayerTests.swift) standing, keyed to turn, with what neither of the two packages has: locks that
 /// swing, a hat and an earring each drawn in two pieces, legs and shoes, and laces on a shoe.
 private func dressed() throws -> RigPreviewAsset {
     func layer(_ name: String, _ role: String, _ group: String, _ rect: [Double], side: String? = nil, lock: Bool = false) throws -> JSONValue {
@@ -91,8 +91,8 @@ private func wears(_ scene: RigSceneMotion) throws {
     #expect(layers.contains { !($0.hair?.springs ?? []).isEmpty }, "locks that swing")
     #expect(entries[crown].attachment != nil && entries[crown].attachment?.x == entries[band].attachment?.x, "the band rides the crown's anchor")
     #expect(entries[crown].turn != nil || entries[band].turn != nil, "a hat with keys")
-    #expect(entries[ring].attachment != nil && entries[ring].attachment?.x == entries[drop].attachment?.x && entries[ring].earwear != nil, "an earring of two pieces that swings")
-    #expect(layers[leg].local.secondary.input.figureColumn != nil, "a leg's column")
+    #expect(entries[ring].attachment != nil && entries[ring].attachment?.y == entries[drop].attachment?.y && entries[ring].earwear != nil && entries[drop].earwear != nil, "an earring of two pieces that swings")
+    #expect(layers[leg].local.secondary.input.figureColumn != nil && layers[leg].local.secondary.input.bodyTurnKeyform != nil, "a leg with a column and keys")
     #expect(entries[laces].rides == "footwear-L", "laces that stand with the shoe")
 }
 

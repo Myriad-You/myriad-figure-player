@@ -409,7 +409,9 @@ private func settling(_ scene: RigSceneMotion) -> [Int] {
 /// bodySwap.test.ts: a package taken in place of another has her stance and sways settle for two steps, and on her first
 /// step after it, with her physics, her locks hang still for two steps and what hangs from her for two frames; not her
 /// first package, nor one taken with her physics off.
-@Test func herHairAndWhatHangsFromHerHangStillAfterASwapNotOnHerFirstPackage() throws {
+// (On the main thread: in a debug build this test's own frames, players and scenes held by value, leave too little of a
+// test thread's stack for hers.)
+@Test @MainActor func herHairAndWhatHangsFromHerHangStillAfterASwapNotOnHerFirstPackage() throws {
     var player = try RigFigurePlayer(asset: try hangingFigure(next: false), random: { 0.5 })
     #expect(player.scene.secondary.figure != nil && player.scene.standing != nil)
     try #require(settling(player.scene).count == 4, "a lock and a pendulum: \(settling(player.scene))")

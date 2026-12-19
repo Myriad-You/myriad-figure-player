@@ -75,7 +75,9 @@ private func turned(_ asset: RigPreviewAsset, frames: Int = 40) throws -> [[Doub
 
 /// What a manifest that is not a whole package says of her clothes and her chest moves her as a whole one's does. A scale
 /// that is no number is as if not there.
-@Test func whatTheManifestSaysOfHerMovesHerWholePackageOrNot() throws {
+// (On the main thread: in a debug build this test's own frames, players and scenes held by value, leave too little of a
+// test thread's stack for hers.)
+@Test @MainActor func whatTheManifestSaysOfHerMovesHerWholePackageOrNot() throws {
     func outfit(_ twist: JSONValue) -> JSONValue { .object(["topologies": .array([.string("long-skirt")]), "secondaryPartIds": .array([]), "torsoTwistScale": twist, "secondaryMotionScale": .number(0.25)]) }
     let whole = try RigPreviewAsset(playbackData: package { $0["outfitProfile"] = outfit(.number(0.25)) }, atlasData: atlas)
     let part = try RigPreviewAsset(playbackData: package { $0["outfitProfile"] = outfit(.number(0.25)); $0["quality"] = nil }, atlasData: atlas)

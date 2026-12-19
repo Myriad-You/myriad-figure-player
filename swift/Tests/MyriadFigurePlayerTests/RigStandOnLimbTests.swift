@@ -64,7 +64,9 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
     #expect(sideless.legOrder?.sides == sided.legOrder?.sides)
 }
 
-@Test func onlyAPieceOnHerLowerLegStandsWithTheLimbItIsHeldOn() throws {
+// (On the main thread: in a debug build this test's own frames, players and scenes held by value, leave too little of a
+// test thread's stack for hers.)
+@Test @MainActor func onlyAPieceOnHerLowerLegStandsWithTheLimbItIsHeldOn() throws {
     let scene = try shod(), entries = scene.bindings.surfaces.attachments.entries, layers = scene.bindings.layers
     let shoe = try index(scene, "footwear-L"), laces = try index(scene, "laces"), tag = try index(scene, "tag"), bow = try index(scene, "bow"), charm = try index(scene, "charm")
     let shoeID = scene.bindings.geometry.layers[shoe].id
@@ -131,7 +133,9 @@ private func held(_ scene: inout RigSceneMotion, _ driver: RigDriver, frames: In
     return try #require(frame)
 }
 
-@Test func aTagHangingFromHerShoeIsPlacedByItsAnchorAloneAndLacesTurnWithTheShoe() throws {
+// (On the main thread: in a debug build this test's own frames, players and scenes held by value, leave too little of a
+// test thread's stack for hers.)
+@Test @MainActor func aTagHangingFromHerShoeIsPlacedByItsAnchorAloneAndLacesTurnWithTheShoe() throws {
     var driver = RigDriver.workbench
     driver.idle = false; driver.hairWind = false; driver.blink = false; driver.breathing = false; driver.talk = false
     driver.torsoTurn = 0.8; driver.bodyPitch = 0.6

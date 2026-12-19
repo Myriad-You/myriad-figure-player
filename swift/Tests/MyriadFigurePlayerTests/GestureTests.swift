@@ -237,7 +237,9 @@ private func wavingFigure(keyed: Bool = false, standing: Bool = false) throws ->
     return try RigSceneMotion(bindings: try asset.prepareSceneBindings())
 }
 
-@Test func theSceneRaisesADrawnGestureArmItsDriverAsksForAndHerBodyAnswersIt() throws {
+// (On the main thread: in a debug build this test's own frames, players and scenes held by value, leave too little of a
+// test thread's stack for hers.)
+@Test @MainActor func theSceneRaisesADrawnGestureArmItsDriverAsksForAndHerBodyAnswersIt() throws {
     var scene = try wavingFigure()
     let ids = Dictionary(uniqueKeysWithValues: scene.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
     let (arm, wave) = (try #require(ids["handwear-L"]), try #require(ids["arm-wave-L"]))
@@ -311,7 +313,9 @@ private func wavingFigure(keyed: Bool = false, standing: Bool = false) throws ->
 enum PostureFigure: CaseIterable, Sendable { case bust, keyedBust, standing }
 
 // RigBodyPosture: what a host steps beside her scene, as stage.rs `step` and bodyFrames.ts stepPosture do it by hand.
-@Test(arguments: PostureFigure.allCases) func herPostureStepsHerShellTorsoAndBodyFromHerOwnPoseAndHerAnswerOnlyRidesTheInput(_ kind: PostureFigure) throws {
+// (On the main thread: in a debug build this test's own frames, players and scenes held by value, leave too little of a
+// test thread's stack for hers.)
+@Test(arguments: PostureFigure.allCases) @MainActor func herPostureStepsHerShellTorsoAndBodyFromHerOwnPoseAndHerAnswerOnlyRidesTheInput(_ kind: PostureFigure) throws {
     var scene = try wavingFigure(keyed: kind != .bust, standing: kind == .standing)
     // (Each takes a part of the step the others do not: her head's own turn less what rides her torso's, and a figure's torso.)
     #expect((scene.headRidesBody > 0) == (kind != .bust))
