@@ -142,7 +142,7 @@ public struct RigAttachmentBindings: Sendable {
     /// rides the piece hung on the ear (else the largest), so a turning head never pulls them apart.
     private static func shareEarringHosts(_ entries: inout [Entry], sources: [Int:RigLayerAttachment.Source], hanging: Hanging?, readPixels: @escaping RigLayerAttachment.ReadPixels) {
         // One that follows what it is worn on rides that itself (RigLayerMount).
-        // (A loop, as shareHatAnchor's: an entry read in a filter's closure is a copy of it on the stack.)
+        // (A loop: an entry read in a filter's closure is a copy of it on the stack.)
         var earrings = [Int]()
         for index in entries.indices {
             let source = entries[index].source
@@ -223,7 +223,7 @@ public struct RigAttachmentBindings: Sendable {
     public mutating func resolve(frame: RigSecondaryDeformation.Frame, hosts input: [Int:RigLayerAttachment.Host], visible: Set<Int>, swing: Swing? = nil) throws -> Frame {
         var next = entries, hosts = input, transforms = [Int:[Float]](), vertices = [Int:[SIMD2<Float>]](), dirty = Set<Int>()
         let amount = frame.headTurn?.amount ?? 0, nod = frame.headTurn?.nodAmount ?? 0
-        for index in next.indices {
+        for index in next.indices where next[index].bridge != nil || next[index].attachment != nil {
             try Self.resolve(&next[index],frame: frame,amount: amount,nod: nod,hosts: &hosts,visible: visible,swing: swing,transforms: &transforms,vertices: &vertices,dirty: &dirty)
         }
         entries = next

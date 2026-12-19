@@ -205,7 +205,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: xcodebuild -version && swift --version
       - run: swift build --build-tests
-      - run: swift test --skip-build --filter sheIsMadeAndSteppedOnABackgroundThreadsStack
+      # (A filter that matches nothing passes: so that the one was run.)
+      - run: |
+          set -o pipefail
+          swift test --skip-build --filter sheIsMadeAndSteppedOnABackgroundThreadsStack 2>&1 | tee "$RUNNER_TEMP/stack.txt"
+          grep -q 'Test run with 1 test ' "$RUNNER_TEMP/stack.txt"
       - run: swift build --build-tests $SWIFT_FLAGS
       - run: swift test --skip-build $SWIFT_FLAGS
         env:
