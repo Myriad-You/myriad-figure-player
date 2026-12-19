@@ -123,8 +123,8 @@ extension RigPreviewAsset {
         func number(_ v: JSONValue) -> Double { v.finiteNumber ?? .nan }
         let topwear = v["parts"].array.first { $0["id"].string == "a25d-topwear" }
         if let vertices = topwear?["vertices"].array {
-            let most = try RigManifestDocument.number(RigContract.read()["limits"]["maxVerticesPerPart"]) ?? 0
-            guard Double(vertices.count) <= most, vertices.allSatisfy({ RigManifestDocument.array($0["joints"]) != nil && RigManifestDocument.array($0["weights"]) != nil }) else { return nil }
+            let most = try RigHostPlaybackValidation.number(RigContract.read()["limits"]["maxVerticesPerPart"]) ?? 0
+            guard Double(vertices.count) <= most, vertices.allSatisfy({ RigHostPlaybackValidation.array($0["joints"]) != nil && RigHostPlaybackValidation.array($0["weights"]) != nil }) else { return nil }
         }
         return RigChestPhysics.WeightField.build(.init(
             bones: v["bones"].array.map { .init(id: $0["id"].string ?? "") },
