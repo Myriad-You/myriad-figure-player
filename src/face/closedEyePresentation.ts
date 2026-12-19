@@ -1,13 +1,16 @@
 import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DPlaybackLayer } from '../package/types'
 
+/** What is read of a layer to tell whether it is a closed eye, and which. */
+export type ClosedEyeLayer = Pick<Anime25DPlaybackLayer, 'fade' | 'role' | 'side'>
+
 /** Two authored drawings share the one closed-eye channel, never two blinks. */
 export class Anime25DClosedEyePresentation {
   private available = [false, false]
   private selected = [false, false]
   private mix = [0, 0]
 
-  bind(layers: readonly Anime25DPlaybackLayer[]): void {
+  bind(layers: readonly ClosedEyeLayer[]): void {
     for (const [index, side] of (['L', 'R'] as const).entries()) {
       this.available[index] = layers.some(
         (layer) =>
@@ -36,7 +39,7 @@ export class Anime25DClosedEyePresentation {
   }
 
   opacity(
-    layer: Pick<Anime25DPlaybackLayer, 'fade' | 'role' | 'side'>,
+    layer: ClosedEyeLayer,
   ): number {
     if (layer.fade !== 'eyeClose') return 1
     const blend =

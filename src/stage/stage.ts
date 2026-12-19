@@ -54,7 +54,6 @@ import { resolveAnime25DRenderSurface, shouldApplyAnime25DResize } from '../play
 import { touchPointInView } from '../player/touchHitTest'
 import { hitTestVisibleTouch } from '../player/touchVisibility'
 import { PosePresenter } from '../pose/posePresenter'
-import { atlasTexelsPerUnit } from '../render/atlasSampling'
 import { AtlasSamplingProgram } from '../render/atlasSamplingProgram'
 import { BustFade } from '../render/bustFade'
 import { createAnime25DRendererBindings, disposeAnime25DRendererBindings } from '../render/renderer'
@@ -280,8 +279,7 @@ export class Anime25DStage<Measured = unknown> {
       releaseSwap(this.parts, next)
       throw abortError(signal)
     }
-    const texelsPerUnit = atlasTexelsPerUnit(held.layers, image.naturalWidth)
-    const taking = runStepsSliced(this.commitSwap(next, texelsPerUnit, image, pieces), { signal: this.takingAbort.signal })
+    const taking = runStepsSliced(this.commitSwap(next, image, pieces), { signal: this.takingAbort.signal })
     this.taking = taking.then(() => {}, () => {})
     try {
       await taking
@@ -291,7 +289,7 @@ export class Anime25DStage<Measured = unknown> {
   }
 
   /** Takes a prepared outfit in place of the live one, whose GPU resources go. Cannot fail, but for dispose(). */
-  private* commitSwap(next: PreparedSwap<Measured>, texelsPerUnit: number, image: HTMLImageElement, pieces: boolean): Steps<void> {
+  private* commitSwap(next: PreparedSwap<Measured>, image: HTMLImageElement, pieces: boolean): Steps<void> {
     const { prepared } = next
     const { compiled } = prepared
     this.adoptPackage(next.state)
@@ -299,7 +297,7 @@ export class Anime25DStage<Measured = unknown> {
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)
     this.lighting.setAtlas(this.gl, null)
     this.atlasTexture = prepared.texture
-    this.atlasTexelsPerUnit = texelsPerUnit
+    this.atlasTexelsPerUnit = next.texelsPerUnit
     this.updateAtlasSampling()
     this.layers = compiled.layers
     this.collarClip = compiled.collarClip
@@ -325,7 +323,7 @@ export class Anime25DStage<Measured = unknown> {
     this.glints?.dispose()
     this.glints = null
     try {
-      this.glints = new Anime25DAccessoryGlints(this.gl, this.program, this.layers, this.playback.anchors.face.x1 - this.playback.anchors.face.x0)
+      this.glints = new Anime25DAccessoryGlints(this.gl, this.program, this.layers, next.faceWidth)
     }
     catch {
       // Only a lost context fails here, and the outfit is taken all the same: it does without glints.
@@ -507,7 +505,7 @@ export class Anime25DStage<Measured = unknown> {
   private adoptPackage(state: PackageState<Measured>): void {
     const { playback, motionEnvelopeProfile } = state
     this.playback = playback
-    this.closedEyes.bind(playback.layers)
+    this.closedEyes.bind(state.closedEyes)
     this.rigManifest = state.rigManifest
     this.motionEnvelopeProfile = motionEnvelopeProfile
     this.driving.bind(state.measured, motionEnvelopeProfile)

@@ -94,7 +94,7 @@ export function applyEditPreview(
   }
   // A layer's followers (a glint, which comes and goes) are not marked: they go where it goes (renderer.ts).
   for (const layer of layers) {
-    const name = packageLayerOf(layer.source).name
+    const name = layer.packageName ?? packageLayerOf(layer.source).name
     const own: Anime25DEditLook = { hidden: hidden.has(name), shift: shifts.get(name) ?? null, selected: selected.has(name), opacity: Math.min(1, added.get(layer)?.opacity ?? 1) }
     layer.editLook = own.hidden || own.shift || own.selected || own.opacity < 1 ? own : undefined
   }

@@ -4,6 +4,7 @@ import type { PreparedLivePackage } from '../bind/playerPackage'
 import type { Steps } from '../bind/steps'
 import type { BodyBinding } from '../body/bodyBinding'
 import type { Anime25DBodyFrames } from '../body/bodyFrames'
+import type { ClosedEyeLayer } from '../face/closedEyePresentation'
 import type { ContinuousMouthTexture } from '../face/continuousMouthTexture'
 import type { Anime25DFaceFrames, FaceBinding } from '../face/faceFrames'
 import type { Anime25DDriver } from '../motion/driver'
@@ -18,10 +19,12 @@ import { isStandingFigure } from '../body/standing'
 import { sampleDizzyEyeTint } from '../face/dizzyEye'
 import { deriveAnime25DMotionEnvelopeProfile } from '../motion/motionEnvelope'
 import { resolveAnime25DLayerSemantics } from '../package/anime25dLayerSemantics'
+import { atlasTexelsPerUnit } from '../render/atlasSampling'
 
 // An outfit swap in two halves: everything the next outfit needs is measured and made here, beside the live one
-// and touching nothing of it; the stage then takes it in a step that cannot fail. A swap that fails here leaves
-// the figure on screen exactly as it was.
+// and touching nothing of it; the stage then takes it in a step that cannot fail. What that step asks of the package
+// is read here too, but for what it does without: glints, modelled arms and an editor's additions, left out where
+// they cannot be made. A swap that fails here leaves the figure on screen exactly as it was.
 
 /** A package measured for the driving, the body and the face, not yet the live one. */
 export interface PackageState<Measured = unknown> {
@@ -32,6 +35,8 @@ export interface PackageState<Measured = unknown> {
   measured: Measured
   body: BodyBinding
   face: FaceBinding
+  /** What the closed eyes read of its layers. */
+  closedEyes: readonly ClosedEyeLayer[]
 }
 
 /** The next outfit, ready to take: compiled, its arms measured and mouth made, what the driving reads of it. */
@@ -42,6 +47,10 @@ export interface PreparedSwap<Measured = unknown> {
   mouth: ContinuousMouthTexture | null
   capabilities: readonly string[]
   tint: ReturnType<typeof sampleDizzyEyeTint>
+  /** The atlas's pixels to one of the package's units. */
+  texelsPerUnit: number
+  /** How wide its face is, which its glints are sized by. */
+  faceWidth: number
 }
 
 /** The stage's parts a swap measures against; it reads them and changes none of what they show. */
@@ -78,6 +87,7 @@ export function measurePackage<Measured>(
     measured: parts.driving.measure(playback),
     body: parts.body.measure(playback, motionEnvelopeProfile),
     face: parts.face.measure(playback),
+    closedEyes: playback.layers.map(({ fade, role, side }) => ({ fade, role, side })),
   }
 }
 
@@ -131,6 +141,8 @@ export function* prepareSwapSteps<Measured>(
     return {
       prepared, state, arms, mouth, capabilities,
       tint: sampleDizzyEyeTint(prepared.linePixels),
+      texelsPerUnit: atlasTexelsPerUnit(playback.layers, image.naturalWidth),
+      faceWidth: resolved.anchors.face.x1 - resolved.anchors.face.x0,
     }
   } catch (error) {
     // Keep the live outfit; the not-yet-owned replacement must be released.

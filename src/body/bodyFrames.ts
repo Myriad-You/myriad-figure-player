@@ -200,9 +200,9 @@ export class Anime25DBodyFrames {
     this.hairSpringFrame = binding.hairSpringFrame
     this.armPendulums.L.changeSupport()
     this.armPendulums.R.changeSupport()
-    this.writeChestTargets()
+    this.writeChestTargets(binding.faceScale)
     // A chest that did not move, or is not to, says nothing of how the next one moves: it starts at rest.
-    carryChestSpring(this.chest, this.chestProfile.enabled ? Math.max(0.01, this.anchors.faceScale) / chestScale : Number.NaN,
+    carryChestSpring(this.chest, binding.chestEnabled ? Math.max(0.01, binding.faceScale) / chestScale : Number.NaN,
       this.chestSpringTarget.x, this.chestSpringTarget.y)
     const layers = binding.layers
     if (!layers) return
@@ -311,9 +311,8 @@ export class Anime25DBodyFrames {
   torsoTurn(): number { return this.torsoYaw.value }
 
   /** Where `chestDrive` carries this package's chest and its top there, and where its spring goes with the body's push. */
-  private writeChestTargets(): void {
+  private writeChestTargets(faceScale = this.anchors.faceScale): void {
     const drive = this.chestDrive
-    const faceScale = this.anchors.faceScale
     const chestTarget = chestMotionTarget(drive, faceScale, this.chestTarget)
     chestTarget.y += chestBreathTargetY(drive.breath, faceScale, this.chestDynamics.breathMotionScale)
     this.chestSpringTarget.x = chestTarget.x

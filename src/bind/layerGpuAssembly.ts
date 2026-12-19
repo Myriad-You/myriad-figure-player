@@ -22,6 +22,7 @@ import { bindAnime25DLayerAttachment, bindNeckwearBridge } from '../clothes/laye
 import { layerMount } from '../clothes/layerMount'
 import { piecePhysicsFor } from '../clothes/piecePhysics'
 import { shareSurfacePatch, surfacePixels, wornSurface } from '../clothes/wornSurface'
+import { packageLayerOf } from '../edit/editPreview'
 import { resolveAnime25DExpressionDeformation } from '../face/expressionDeformation'
 import { bindKeyedGaze } from '../face/keyedGaze'
 import { bindAnime25DEyeFeature } from '../face/layerDeformation'
@@ -299,12 +300,9 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   const layerTransform = new Float32Array(9)
   writeIdentityLayerTransform(layerTransform)
   const hairRoots = bindHairRootMotion(source, secondaryDeformation, rest, indices)
-  const mesh =
-    renderKind === 'neck' && collarClip
-      ? null
-      : createIndexedDeformableMesh(gl, program, rest, atlasUvs, indices)
-  return {
+  const layer: Anime25DGpuLayer = {
     source,
+    packageName: packageLayerOf(source).name,
     baseRole,
     rest,
     deformed: deformationPolicy.localDynamic ? rest.slice() : rest,
@@ -315,11 +313,11 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     indices,
     ...(hostIndices && !surfaceMesh ? { hostIndices } : {}),
     ...pieceSwing(source, playback, rest, indices),
-    vao: mesh?.vao ?? null,
-    vertexBuffer: mesh?.positionBuffer ?? null,
-    uvBuffer: mesh?.uvBuffer ?? null,
-    indexBuffer: mesh?.indexBuffer ?? null,
-    indexCount: mesh ? indices.length : 0,
+    vao: null,
+    vertexBuffer: null,
+    uvBuffer: null,
+    indexBuffer: null,
+    indexCount: 0,
     layerTransform,
     ...deformationPolicy,
     eyeFeatureInput,
@@ -339,6 +337,16 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     geometryDirty: false,
     attachment: null,
   }
+  // Last, when nothing more is read of the package: a read that fails after it would leave it on the GPU, no one's.
+  if (renderKind !== 'neck' || !collarClip) {
+    const mesh = createIndexedDeformableMesh(gl, program, rest, atlasUvs, indices)
+    layer.vao = mesh.vao
+    layer.vertexBuffer = mesh.positionBuffer
+    layer.uvBuffer = mesh.uvBuffer
+    layer.indexBuffer = mesh.indexBuffer
+    layer.indexCount = indices.length
+  }
+  return layer
 }
 
 /** The back hair covering the crown shows through the face's top edge. */
