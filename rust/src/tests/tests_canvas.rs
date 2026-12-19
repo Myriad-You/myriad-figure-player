@@ -177,14 +177,14 @@ fn her_thinking_sticker_is_where_it_is_placed_on_her_canvas_drawn_upside_down() 
     assert_eq!(shown(55..72), 0, "where it would lie turned the wrong way");
 }
 
-/// A vertex lands where the web's does on Metal: its place divided by her canvas and doubled as one multiple, and one
-/// taken off in the same rounding. Some thousand triangles drawn by `vs`, each pixel how far across its triangle it is,
-/// are those drawn at the places that arithmetic gives here; rounded at each step, as wgpu's Metal modules round
-/// `p / c * 2 - 1`, a few dozen of them are not.
+/// A vertex lands where the web's does on Metal: 2 / c first, then her place by it less one in one fused step
+/// (`on_canvas`). Some thousand triangles drawn by `vs`, each pixel how far across its triangle it is, are to the bit
+/// those drawn at the places that arithmetic gives here. Dividing first (`p / c * 2 - 1`) rounds elsewhere; drawn at the
+/// places that gives, some are others, so this would see it.
 #[test]
-fn a_vertex_is_put_on_her_canvas_in_one_rounding() {
+fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
     let source = include_str!("../render/rig.wgsl");
-    // What is drawn at a place of her canvas, the thinking sticker too, is put there by the one function.
+    // Both places of this shader where a point of her canvas is drawn, the thinking sticker's too, go by the one function.
     assert_eq!((source.matches("out.position = ").count(), source.matches("out.position = on_canvas(p);").count()), (2, 2));
     let Some((_one_at_a_time, device, queue)) = gpu() else {
         assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
@@ -208,21 +208,26 @@ fn a_vertex_is_put_on_her_canvas_in_one_rounding() {
             .into(),
         ),
     });
-    // Her canvas, and the target it is drawn into: in cells of 32 pixels, a triangle each.
-    let (canvas, (w, h)) = ([1133.25f32, 1511.0], (1024u32, 1344u32));
+    // The last eighth of her canvas, drawn `SCALE` times as large as the target: a last place of a vertex is then some
+    // 1/2000 of a pixel. A triangle to each cell of 32 pixels.
+    const SCALE: f32 = 8.0;
+    let (canvas, side) = (1449.0f32, 1024u32);
+    let cells = side / 32;
     let mut seed = 1u32;
     let mut random = || {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (seed >> 8) as f32 / (1 << 24) as f32
     };
-    let (mut places, mut clips) = (Vec::<[f32; 5]>::new(), Vec::<[f32; 5]>::new());
-    for cell in 0..(w / 32) * (h / 32) {
-        let corner = [(cell % (w / 32)) as f32, (cell / (w / 32)) as f32];
+    // Where each vertex is on her canvas; in clip space as the web's is; and as dividing first has it.
+    let mut vertices = [Vec::<[f32; 5]>::new(), Vec::new(), Vec::new()];
+    for cell in 0..cells * cells {
+        let corner = [cell % cells, cell / cells].map(|c| c as f32 * 32.0 + (SCALE - 1.0) * side as f32);
         for at in [[0.0, 0.0], [16.0, 0.0], [0.0, 16.0]] {
-            let p: [f32; 2] = std::array::from_fn(|i| (corner[i] * 32.0 + at[i] + random() * 15.0) / [w, h][i] as f32 * canvas[i]);
-            let across = random() + 1.0;
-            places.push([p[0], p[1], across, 0.0, 0.0]);
-            clips.push([p[0].mul_add(2.0 * (1.0 / canvas[0]), -1.0), (-p[1]).mul_add(2.0 * (1.0 / canvas[1]), 1.0), across, 0.0, 0.0]);
+            let p: [f32; 2] = std::array::from_fn(|i| (corner[i] + at[i] + random() * 15.0) / (SCALE * side as f32) * canvas);
+            let (across, per) = (random() + 1.0, 2.0 * (1.0 / canvas));
+            vertices[0].push([p[0], p[1], across, 0.0, 0.0]);
+            vertices[1].push([p[0].mul_add(per, -1.0), (-p[1]).mul_add(per, 1.0), across, 0.0, 0.0]);
+            vertices[2].push([p[0] / canvas * 2.0 - 1.0, 1.0 - p[1] / canvas * 2.0, across, 0.0, 0.0]);
         }
     }
     let buffer = |bytes: &[u8], usage| {
@@ -231,7 +236,7 @@ fn a_vertex_is_put_on_her_canvas_in_one_rounding() {
         buffer
     };
     let mut frame = [0.0f32; 128];
-    frame[..2].copy_from_slice(&canvas);
+    frame[..2].copy_from_slice(&[canvas; 2]);
     let frame = buffer(bytemuck::cast_slice(&frame), wgpu::BufferUsages::UNIFORM);
     let drawn = |entry: &str, vertices: &[[f32; 5]]| {
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -252,7 +257,7 @@ fn a_vertex_is_put_on_her_canvas_in_one_rounding() {
         });
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -261,7 +266,7 @@ fn a_vertex_is_put_on_her_canvas_in_one_rounding() {
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
-        let vertices = buffer(bytemuck::cast_slice(vertices), wgpu::BufferUsages::VERTEX);
+        let (count, vertices) = (vertices.len() as u32, buffer(bytemuck::cast_slice(vertices), wgpu::BufferUsages::VERTEX));
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -269,27 +274,27 @@ fn a_vertex_is_put_on_her_canvas_in_one_rounding() {
                 ..Default::default()
             });
             pass.set_pipeline(&pipeline);
+            let (shown, before) = (SCALE * side as f32, (1.0 - SCALE) * side as f32);
+            pass.set_viewport(before, before, shown, shown, 0.0, 1.0);
             if entry == "vs" {
                 let entries = [wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }];
                 pass.set_bind_group(0, &device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &pipeline.get_bind_group_layout(0), entries: &entries }), &[]);
             }
             pass.set_vertex_buffer(0, vertices.slice(..));
-            pass.draw(0..places.len() as u32, 0..1);
+            pass.draw(0..count, 0..1);
         }
         queue.submit([encoder.finish()]);
-        read_back(&device, &queue, &target, (w, h))
+        read_back(&device, &queue, &target, (side, side)).as_chunks::<4>().0.iter().map(|v| f32::from_le_bytes(*v)).collect::<Vec<f32>>()
     };
-    let (hers, put) = (drawn("vs", &places), drawn("put", &clips));
-    // By triangle: whether it was drawn, and whether all of it is the same.
-    let cells = (w / 32 * (h / 32)) as usize;
-    let (mut seen, mut other) = (vec![false; cells], vec![false; cells]);
-    for (i, (a, b)) in hers.chunks_exact(4).zip(put.chunks_exact(4)).enumerate() {
-        let cell = i / w as usize / 32 * (w as usize / 32) + i % w as usize / 32;
-        seen[cell] |= b != [0; 4];
-        other[cell] |= a != b;
+    let [hers, webs, divided] = [("vs", &vertices[0]), ("put", &vertices[1]), ("put", &vertices[2])].map(|(entry, vertices)| drawn(entry, vertices));
+    assert!(webs.iter().filter(|v| **v > 0.0).count() > 50_000);
+    // Off Metal a driver may round a fused step twice, and a vertex be a last place off: no pixel but a few at the
+    // triangles' edges is then another.
+    let apart = hers.iter().zip(&webs).filter(|(a, b)| (**a - **b).abs() > 1e-3).count();
+    assert!(apart < 50, "{apart} pixels");
+    if cfg!(target_os = "macos") {
+        let others = |a: &[f32]| (0..(cells * cells) as usize).filter(|cell| (0..32 * 32).any(|i| { let at = (cell / cells as usize * 32 + i / 32) * side as usize + cell % cells as usize * 32 + i % 32; a[at] != webs[at] })).count();
+        assert!(others(&divided) > 10, "dividing first is not seen");
+        assert_eq!(others(&hers), 0, "triangles");
     }
-    let (seen, other) = (seen.iter().filter(|v| **v).count(), other.iter().filter(|v| **v).count());
-    assert!(seen > 1000, "{seen}");
-    // Elsewhere the multiply and the add may be two roundings, by the driver's leave.
-    assert!(if cfg!(target_os = "macos") { other == 0 } else { other < seen / 4 }, "{other} of {seen} triangles");
 }

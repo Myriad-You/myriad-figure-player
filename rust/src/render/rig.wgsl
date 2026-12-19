@@ -144,10 +144,9 @@ fn lifted(point: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(f.x + (p.x - f.x) / sqrt(1.0 + gradient), p.y - amount * t * t * (3.0 - 2.0 * t));
 }
 
-// Where a point of her canvas goes in clip space (`gl_Position` in the web's vertex stages), in the arithmetic the web's
-// is compiled to on Metal: the division and the doubling one multiple, and the point put by it in one rounding. Written
-// as a division, a doubling and a difference, wgpu's Metal modules, compiled to keep positions as written, round it three
-// times, and a vertex lands a last place from the web's.
+// Where a point of her canvas goes in clip space (`gl_Position` in the web's vertex stages), by the arithmetic the web's
+// is compiled to on Metal: 2 / c, then one fused multiply and add. `p / c * 2.0 - 1.0` rounds the quotient instead, as
+// wgpu's Metal modules, compiled to keep positions as written, then do, and some vertices land a last place from the web's.
 fn on_canvas(p: vec2<f32>) -> vec4<f32> {
     let per = 2.0 * (1.0 / frame.canvas.xy);
     return vec4<f32>(fma(p.x, per.x, -1.0), fma(-p.y, per.y, 1.0) * rows, 0.0, 1.0);
