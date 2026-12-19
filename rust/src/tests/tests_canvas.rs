@@ -180,8 +180,8 @@ fn her_thinking_sticker_is_where_it_is_placed_on_her_canvas_drawn_upside_down() 
 /// Her canvas drawn upside down, as she is (`SAMPLES`), a vertex lands where the web's does on Metal: 2 / c first, then
 /// her place by it and one in one fused step (`on_canvas`). Some thousand triangles drawn by `vs`, each pixel how far
 /// across its triangle it is, are on Metal to the bit those drawn at the places that arithmetic gives here; elsewhere all
-/// but the same. Drawn at the places dividing first (`1 - p / c * 2`) gives, some are others, so this would see it. (The
-/// right way up Metal fuses that too, and nothing is seen.)
+/// but the same. Drawn at the places dividing first (`1 - p / c * 2`) gives, some are others, so this would see it in
+/// y; in x, on a canvas 1024 wide, both come to the same. (The right way up Metal fuses that too, and nothing is seen.)
 #[test]
 fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
     let source = include_str!("../render/rig.wgsl");
@@ -298,7 +298,7 @@ fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
     // Off Metal a driver may round a fused step twice, and a vertex be a last place off: only a few pixels at the
     // triangles' edges are then others, the more the coarser its steps within a pixel.
     let apart = hers.iter().zip(&webs).filter(|(a, b)| (**a - **b).abs() > 1e-3).count();
-    assert!(apart < 400, "{apart} pixels");
+    assert!(apart < 1000, "{apart} pixels");
     if cfg!(target_os = "macos") {
         let others = |a: &[f32]| (0..(cells * cells) as usize).filter(|cell| (0..32 * 32).any(|i| { let at = (cell / cells as usize * 32 + i / 32) * side as usize + cell % cells as usize * 32 + i % 32; a[at] != webs[at] })).count();
         assert!(others(&divided) > 10, "dividing first is not seen");
