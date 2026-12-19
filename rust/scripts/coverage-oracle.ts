@@ -35,7 +35,7 @@ const browser = await chromium.launch({ headless: true })
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 })
   page.on('pageerror', error => console.error(`page: ${error.message}`))
-  // As `coverage` (src/anime25drig/arm3dPrepare.ts) draws: a canvas read often, so drawn on the CPU.
+  // As `coverage` (src/arm3d/arm3dPrepare.ts) draws: a canvas read often, so drawn on the CPU.
   const alphas = await page.evaluate(`(${String((all: typeof cases) => all.map(({ w, h, scale, blur, rings }) => {
     const canvas = document.createElement('canvas')
     canvas.width = w

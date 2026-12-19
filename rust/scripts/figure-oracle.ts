@@ -1,22 +1,22 @@
 // Reference values from the TypeScript player's own runtime for the native ports (rust/, swift/): the standing figure
-// (`rust/src/pitch.rs`, `columns.rs`, `torso.rs`) and each piece carried over since (blink, …). Run from the repository root:
+// (`rust/src/body/pitch.rs`, `columns.rs`, `torso.rs`) and each piece carried over since (blink, …). Run from the repository root:
 // `cp rust/scripts/figure-oracle.ts src/ && pnpm exec tsx src/figure-oracle.ts > rust/fixtures/figure-oracle.json; rm src/figure-oracle.ts`.
-import { FigurePitch, figurePitchAngle, figurePitchRest } from './anime25drig/figurePitch'
-import { FigureTurn, laggedTurn } from './anime25drig/figureTurn'
-import { bindFigureColumn, bindLimbColumn, figureColumnOffsetX } from './anime25drig/figureColumns'
-import { figureSleeveOffsetX, anime25DTorsoShellOffsetX } from './anime25drig/torsoDeformation'
-import { blinkInterval, stepAnime25DBlink } from './anime25drig/driverComposition'
-import { IDENTITY_DRIVER } from './anime25drig/driver'
-import { Anime25DIrisRebound } from './anime25drig/irisRebound'
-import { bindAnime25DEyeFeature, deformAnime25DEyeFeaturePoint } from './anime25drig/layerDeformation'
-import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityFrame } from './anime25drig/mouthRuntime'
-import { resolveLayerGrid } from './anime25drig/layerGrid'
-import { Anime25DFaceFrames, browOverHair } from './anime25drig/faceFrames'
-import { makeFigureLightAtlas } from './anime25drig/lightAtlas'
-import { Anime25DAccessoryGlints, glintEnvelope, glintStarPixels } from './anime25drig/accessoryGlint'
-import { findAccessoryGlintSpots, placeInMesh } from './anime25drig/accessoryGlintSpots'
-import { clearHiddenTemples } from './anime25drig/hiddenSkin'
-import { isPieceId, layerMount } from './anime25drig/layerMount'
+import { FigurePitch, figurePitchAngle, figurePitchRest } from './body/figurePitch'
+import { FigureTurn, laggedTurn } from './body/figureTurn'
+import { bindFigureColumn, bindLimbColumn, figureColumnOffsetX } from './body/figureColumns'
+import { figureSleeveOffsetX, anime25DTorsoShellOffsetX } from './body/torsoDeformation'
+import { blinkInterval, stepAnime25DBlink } from './motion/driverComposition'
+import { IDENTITY_DRIVER } from './motion/driver'
+import { Anime25DIrisRebound } from './face/irisRebound'
+import { bindAnime25DEyeFeature, deformAnime25DEyeFeaturePoint } from './face/layerDeformation'
+import { createAnime25DOpacityFrame, fadeOpacityFromFrame, writeAnime25DOpacityFrame } from './face/mouthRuntime'
+import { resolveLayerGrid } from './mesh/layerGrid'
+import { Anime25DFaceFrames, browOverHair } from './face/faceFrames'
+import { makeFigureLightAtlas } from './light/lightAtlas'
+import { Anime25DAccessoryGlints, glintEnvelope, glintStarPixels } from './clothes/accessoryGlint'
+import { findAccessoryGlintSpots, placeInMesh } from './clothes/accessoryGlintSpots'
+import { clearHiddenTemples } from './skin/hiddenSkin'
+import { isPieceId, layerMount } from './clothes/layerMount'
 
 const out: Record<string, unknown> = {}
 const torso = { enabled: true, blend: 1, centerX: 150, radiusX: 60, radiusZ: 45, neckDepth: 0.25 } as any

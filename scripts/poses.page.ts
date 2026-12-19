@@ -1,10 +1,10 @@
 // The page's side of scripts/poses.ts, bundled into the page as `MyriadPoses`: this player's poses of a package taken,
 // and any player's drawn.
 
-import type { Anime25DDriver } from '../src/anime25drig/driver'
-import { blendPoses, poseFromJSON, poseToJSON } from '../src/anime25drig/pose'
-import { FigurePlayer } from '../src/player'
-import { isRigManifest } from '../src/rig/manifestValidation'
+import type { Anime25DDriver } from '../src/motion/driver'
+import { isRigManifest } from '../src/package/manifest/manifestValidation'
+import { FigurePlayer } from '../src/player/player'
+import { blendPoses, poseFromJSON, poseToJSON } from '../src/pose/pose'
 
 export interface PoseRequest {
   /** Asked for, held still otherwise, and stepped at 60 frames a second for `seconds`. */

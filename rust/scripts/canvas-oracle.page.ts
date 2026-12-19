@@ -1,7 +1,7 @@
 // The page's side of rust/scripts/canvas-oracle.ts, bundled into the page as `CanvasOracle`: `composeArm3DPicture`
 // itself, on the atlas the script serves, each job's picture as getImageData gives it.
 
-import { composeArm3DPicture } from '../../src/anime25drig/arm3dPrepare'
+import { composeArm3DPicture } from '../../src/arm3d/arm3dPrepare'
 
 interface Job {
   rect: number[]

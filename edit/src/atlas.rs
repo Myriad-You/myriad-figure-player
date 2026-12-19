@@ -123,7 +123,7 @@ fn crc32(mut crc: u32, data: &[u8]) -> u32 {
 }
 
 /// A layer's cut in whole pixels, `[x0, y0, x1, y1)`, rounded as the player rounds it (`layerCropRect`,
-/// src/anime25drig/webglRuntime.ts): the corner and the size each to the nearest pixel, at least one pixel wide; then
+/// src/render/webglRuntime.ts): the corner and the size each to the nearest pixel, at least one pixel wide; then
 /// held to the image.
 pub(crate) fn cut(share: [f64; 4], width: u32, height: u32) -> [u32; 4] {
     let [x, y, w, h] = share;

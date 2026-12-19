@@ -1,4 +1,4 @@
-import type { Anime25DDriver } from '../anime25drig/driver'
+import type { Anime25DDriver } from '../motion/driver'
 
 // The words a mouth is described in while speaking, and how they become driver values. Both are kept the same as
 // the figure mechanism layer's (Myriad's `figure` package: src/speech/articulation.ts for the words,

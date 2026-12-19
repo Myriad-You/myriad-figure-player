@@ -5,7 +5,7 @@ import Testing
 
 // Her poses (pose.ts, poseFrame.ts) held to the TypeScript player's: rust/fixtures/pose-oracle.json, from
 // rust/scripts/pose-oracle.ts. Their JSON, what is between two, whose they are, what is taken of a frame and what is drawn
-// again. The Rust port holds itself to the same file (rust/src/tests_pose.rs).
+// again. The Rust port holds itself to the same file (rust/src/tests/tests_pose.rs).
 
 let poseRepository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
 
@@ -106,7 +106,7 @@ struct Thinking: RigDriving, Sendable {
 }
 
 @Test func aPoseOfVersion1ReadsAsItIsNow() throws {
-    let text = try String(contentsOf: poseRepository.appending(path: "src/anime25drig/fixtures/pose-v1.json"), encoding: .utf8)
+    let text = try String(contentsOf: poseRepository.appending(path: "src/fixtures/pose-v1.json"), encoding: .utf8)
     let was = try JSONValue.parse(text)["driver"], pose = try FigurePose(json: text)
     #expect(pose.driver("headYaw") == was["angleX"].finiteNumber)
     #expect(pose.driverSwitch("torsoBreath") == was["idle"].flag && pose.driverSwitch("hairWind") == was["idle"].flag && pose.driverSwitch("breathing") == true)

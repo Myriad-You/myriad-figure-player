@@ -1,0 +1,296 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { GlLedger } from './stage.test-support'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Anime25DArmVariants } from '../arms/armVariantPresenter'
+import { fakePage } from '../bind/atlasReads.test-support'
+import { bendHanging } from '../clothes/earwearPhysics'
+import { FigurePlayer } from '../player/player'
+import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-support'
+
+const ATLAS = 'atlas.png'
+
+/** A clock that runs on by `stepMs` each time it is read: every slice of loading is past its time at once. */
+function hurriedClock(stepMs: number): () => void {
+  const descriptor = Object.getOwnPropertyDescriptor(performance, 'now')
+  let now = 0
+  Object.defineProperty(performance, 'now', { value: () => (now += stepMs), configurable: true, writable: true })
+  return () => {
+    delete (performance as { now?: unknown }).now
+    if (descriptor && performance.now !== descriptor.value) Object.defineProperty(performance, 'now', descriptor)
+  }
+}
+
+const turn = () => new Promise(resolve => setImmediate(resolve))
+
+const aborted = (error: Error) => error.name === 'AbortError'
+
+/** Ticks the player every turn of the event loop until `done` settles; returns the ticks and draws made meanwhile. */
+async function tickWhile(player: FigurePlayer, ledger: GlLedger, done: Promise<unknown>): Promise<{ ticks: number; draws: number }> {
+  const swap = { settled: false }
+  void done.then(() => { swap.settled = true }, () => { swap.settled = true })
+  const draws = ledger.draws
+  let ticks = 0
+  while (!swap.settled) {
+    player.tick(1 / 60)
+    ticks++
+    await turn()
+  }
+  return { ticks, draws: ledger.draws - draws }
+}
+
+async function loaded(onPageOnly: boolean) {
+  const page = fakePage({ width: 200, height: 240 })
+  const restore = installStagePage(page, onPageOnly)
+  const ledger: GlLedger = { live: {}, draws: 0 }
+  const player = new FigurePlayer(fakeCanvas(ledger), conformancePackage(), undefined, () => 0.5)
+  await player.loadAtlas(ATLAS)
+  player.resize(300, 400, 1)
+  player.tick(1 / 60)
+  return { page, restore, ledger, player, live: { ...ledger.live } }
+}
+
+test('a hanging piece\'s pose is what the GPU has of it, though a move too small to send left it elsewhere, and a shown pose puts that back', async () => {
+  const page = fakePage({ width: 200, height: 240 })
+  const restore = installStagePage(page, true)
+  const held = new Map<unknown, Float32Array>()
+  const ledger: GlLedger = { live: {}, draws: 0, sent: 0, held }
+  const player = new FigurePlayer(fakeCanvas(ledger), conformancePackage(), undefined, () => 0.5)
+  try {
+    await player.loadAtlas(ATLAS)
+    player.resize(300, 400, 1)
+    // Its one layer as a piece cut out of its host is bound (bindHangBend), and only its swing moving it.
+    const stage = (player as unknown as { stage: { layers: Anime25DGpuLayer[], deform: () => void } }).stage
+    const layer = stage.layers[0]!
+    const whole = Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1)
+    const { rest, vertexBuffer } = layer as { rest: Float32Array, vertexBuffer: WebGLBuffer }
+    layer.hangBend = new Float32Array(rest.length / 2).fill(1)
+    layer.deformed = rest.slice()
+    held.set(vertexBuffer, rest.slice())
+    let swing = 0
+    stage.deform = () => {
+      layer.geometryDirty = bendHanging(layer.hangBend!, whole, Float32Array.of(1, 0, 0, 0, 1, 0, swing, 0, 1), rest, layer.deformed!) || layer.geometryDirty
+    }
+    const tick = (to: number) => {
+      swing = to
+      const before = ledger.sent!
+      player.tick(1 / 60)
+      return { sent: ledger.sent! - before, pose: player.getPose()! }
+    }
+    const x = () => held.get(vertexBuffer)![0]! - rest[0]!
+    tick(0)
+    assert.equal(x(), 0)
+    const still = tick(0.0005)
+    assert.equal(still.sent, 0, 'too small a move to send')
+    assert.deepEqual(still.pose.layers[0]!.vertices, rest, 'never sent: as it lies at rest')
+    const swung = tick(8)
+    assert.equal(swung.sent, 1)
+    const drawn = held.get(vertexBuffer)!.slice()
+    assert.equal(Math.round(x()), 8)
+    const after = tick(8.0005)
+    assert.equal(after.sent, 0)
+    assert.notDeepEqual(layer.deformed, drawn)
+    assert.deepEqual(after.pose.layers[0]!.vertices, drawn)
+    assert.ok(player.renderPose(still.pose))
+    assert.equal(x(), 0)
+    tick(8.001)
+    assert.deepEqual(held.get(vertexBuffer), drawn, 'as she was without the pose shown')
+  } finally {
+    player.dispose()
+    restore()
+  }
+})
+
+for (const onPageOnly of [false, true]) {
+  const where = onPageOnly ? 'read on the page' : 'read in a worker'
+  test(`the live outfit goes on being drawn while the next is made (${where})`, async () => {
+    const { page, restore, ledger, player, live } = await loaded(onPageOnly)
+    const restoreClock = hurriedClock(50)
+    try {
+      assert.ok(ledger.draws > 0)
+      const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+      const { ticks, draws } = await tickWhile(player, ledger, swap)
+      await swap
+      // Every slice gave the page back: it drew a frame between each.
+      assert.ok(ticks >= 5, `${ticks} ticks`)
+      assert.ok(draws >= ticks, `${draws} draws in ${ticks} ticks`)
+      // The next outfit took the last one's place: as much is made on the GPU as before.
+      assert.deepEqual(ledger.live, live)
+      // One worker for the stage, for the load and the swap alike.
+      assert.equal(page.ledger.workersStarted, onPageOnly ? 0 : 1)
+    } finally {
+      restoreClock()
+      player.dispose()
+      restore()
+    }
+  })
+
+  test(`a swap overtaken by another lets go of what it made, and the other is taken (${where})`, async () => {
+    const { restore, ledger, player, live } = await loaded(onPageOnly)
+    const restoreClock = hurriedClock(50)
+    try {
+      const first = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+      for (let i = 0; i < 6; i++) await turn()
+      const second = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+      await tickWhile(player, ledger, Promise.allSettled([first, second]))
+      await assert.rejects(first, aborted)
+      await second
+      assert.deepEqual(ledger.live, live)
+    } finally {
+      restoreClock()
+      player.dispose()
+      restore()
+    }
+  })
+
+  test(`dispose in the middle of a swap ends it, its worker with it, and leaves nothing made (${where})`, async () => {
+    const { page, restore, ledger, player } = await loaded(onPageOnly)
+    const restoreClock = hurriedClock(50)
+    try {
+      const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+      for (let i = 0; i < 6; i++) await turn()
+      player.dispose()
+      await assert.rejects(swap, aborted)
+      for (let i = 0; i < 4; i++) await turn()
+      for (const [kind, count] of Object.entries(ledger.live)) assert.equal(count, 0, kind)
+      assert.equal(page.ledger.workersStarted, page.ledger.workersEnded)
+      assert.equal(page.ledger.bitmaps.size, 0)
+      assert.equal(page.ledger.urlsRevoked, page.ledger.urlsMade)
+    } finally {
+      restoreClock()
+      restore()
+    }
+  })
+}
+
+test('an abort in the middle of making an outfit is thrown into it, so what it had made is deleted', async () => {
+  const { restore, ledger, player, live } = await loaded(false)
+  const restoreClock = hurriedClock(50)
+  try {
+    // Overtaken at every point of the making in turn: whenever it stops, the GPU is as it was.
+    for (let at = 0; at < 40; at += 3) {
+      const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+      for (let i = 0; i < at; i++) await turn()
+      const settle = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+      // Taken if it was done before the next came, else stopped.
+      await swap.catch((error: Error) => assert.ok(aborted(error), String(error)))
+      await settle
+      assert.deepEqual(ledger.live, live, `overtaken after ${at} turns`)
+    }
+  } finally {
+    restoreClock()
+    player.dispose()
+    restore()
+  }
+})
+
+test('two stages loading at once each keep the image they make their outfit from', async () => {
+  const page = fakePage({ width: 200, height: 240 })
+  const restore = installStagePage(page)
+  const restoreClock = hurriedClock(50)
+  const lone: GlLedger = { live: {}, draws: 0 }
+  const first: GlLedger = { live: {}, draws: 0 }
+  const second: GlLedger = { live: {}, draws: 0 }
+  const players: FigurePlayer[] = []
+  try {
+    const alone = new FigurePlayer(fakeCanvas(lone), conformancePackage(), undefined, () => 0.5)
+    players.push(alone)
+    await alone.loadAtlas('alone.png')
+    // The second's atlas comes in, and takes the first's place in the image cache, while the first is still making.
+    const one = new FigurePlayer(fakeCanvas(first), conformancePackage(), undefined, () => 0.5)
+    const two = new FigurePlayer(fakeCanvas(second), conformancePackage(), undefined, () => 0.5)
+    players.push(one, two)
+    const loadingOne = one.loadAtlas('one.png')
+    for (let i = 0; i < 3; i++) await turn()
+    const loadingTwo = two.loadAtlas('two.png')
+    await Promise.all([loadingOne, loadingTwo])
+    assert.equal(page.ledger.imagesEmptied, 0)
+    assert.deepEqual(first.live, lone.live)
+    assert.deepEqual(second.live, lone.live)
+  } finally {
+    restoreClock()
+    for (const player of players) player.dispose()
+    restore()
+  }
+})
+
+/** Taking in an outfit's arms held open for `slices` slices first, so a test can act while it is under way. */
+function holdTaking(slices: number) {
+  const own = Anime25DArmVariants.prototype.adoptSteps
+  const state = { taking: false, taken: 0 }
+  Anime25DArmVariants.prototype.adoptSteps = function* (this: Anime25DArmVariants, binding) {
+    state.taking = true
+    try {
+      for (let i = 0; i < slices; i++) yield
+      yield* own.call(this, binding)
+      state.taken++
+    } finally {
+      state.taking = false
+    }
+  }
+  return { state, restore: () => { Anime25DArmVariants.prototype.adoptSteps = own } }
+}
+
+async function untilTaking(state: { taking: boolean }) {
+  for (let i = 0; i < 200 && !state.taking; i++) await turn()
+  assert.ok(state.taking, 'never taken in')
+}
+
+test('while an outfit is taken in nothing is drawn, and a swap asked for meanwhile is taken after it', async () => {
+  const { restore, ledger, player, live } = await loaded(false)
+  const restoreClock = hurriedClock(50)
+  const hold = holdTaking(8)
+  try {
+    const pose = player.getPose()
+    assert.ok(pose)
+    const first = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    await untilTaking(hold.state)
+    const draws = ledger.draws
+    player.tick(1 / 60)
+    // A new buffer size clears the canvas, which is not drawn again until the outfit is in.
+    player.resize(30, 40, 1)
+    assert.equal(player.renderPose(pose), false)
+    assert.equal(player.getPose(), null)
+    assert.equal(ledger.draws, draws)
+    const second = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    await first
+    assert.equal(hold.state.taken, 1)
+    // The canvas the resize cleared is drawn once the outfit is in, with no frame asked for.
+    assert.ok(ledger.draws > draws)
+    await second
+    assert.equal(hold.state.taken, 2)
+    player.tick(1 / 60)
+    assert.ok(ledger.draws > draws)
+    assert.deepEqual(ledger.live, live)
+  } finally {
+    hold.restore()
+    restoreClock()
+    player.dispose()
+    restore()
+  }
+})
+
+test('dispose while an outfit is taken in stops it with an AbortError, and leaves nothing made', async () => {
+  const { restore, ledger, player } = await loaded(false)
+  const restoreClock = hurriedClock(50)
+  const hold = holdTaking(8)
+  try {
+    const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    const waiting = (async () => {
+      await untilTaking(hold.state)
+      return player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    })()
+    await untilTaking(hold.state)
+    await turn()
+    player.dispose()
+    await assert.rejects(swap, aborted)
+    await assert.rejects(waiting, aborted)
+    assert.equal(hold.state.taken, 0)
+    for (let i = 0; i < 4; i++) await turn()
+    for (const [kind, count] of Object.entries(ledger.live)) assert.equal(count, 0, kind)
+  } finally {
+    hold.restore()
+    restoreClock()
+    restore()
+  }
+})

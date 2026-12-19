@@ -126,7 +126,7 @@ private func pieceFigure(_ figure: [String: Any], swinging: Bool) throws -> RigS
     let manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: dir.appending(path: "manifest.json"))) as? [String: Any])
     var p = try #require(manifest["anime25dPlayback"] as? [String: Any])
     let given = try #require(figure["playback"] as? [String: Any])
-    // Version 8's identity (rust/src/tests.rs `as_eight`; the test figure has no pose corrections to rename), then 9.
+    // Version 8's identity (rust/src/tests/tests.rs `as_eight`; the test figure has no pose corrections to rename), then 9.
     for gone in ["engine", "engineUrl", "license", "copyright"] { p[gone] = nil }
     p["kind"] = "myriad-figure"; p["version"] = 9
     p["credits"] = [["name": "Anime2.5DRig", "url": "https://github.com/852wa/Anime2.5DRig", "license": "MIT", "copyright": "Copyright (c) 2026 hakoniwa"]]

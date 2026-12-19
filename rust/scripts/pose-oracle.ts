@@ -1,5 +1,5 @@
 // Reference poses from the TypeScript player (`getPose`, `poseToJSON`, `poseFromJSON`, `blendPoses`, `renderPose`), for
-// rust/src/tests_pose.rs and swift/Tests/MyriadFigurePlayerTests/PoseTests.swift: poses taken of the test figures
+// rust/src/tests/tests_pose.rs and swift/Tests/MyriadFigurePlayerTests/PoseTests.swift: poses taken of the test figures
 // (src/fixtures/test-figure, rust/fixtures/bake-figure, each changed as `changes` says) in motion, each the text of one
 // with its keys in order; what the player makes of one changed at each place of it (`refusals`); what `read` makes of
 // texts written otherwise; and poses between two. Run from the repository root, with Chromium from

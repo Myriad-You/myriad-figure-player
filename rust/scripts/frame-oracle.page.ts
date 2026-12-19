@@ -3,10 +3,10 @@
 // what it drew at each sampled frame: every layer's opacity and its vertices where the GPU puts them (inspect().draw
 // of each placed point), and the order the layers were drawn in.
 
-import type { Anime25DDriver } from '../../src/anime25drig/driver'
-import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
-import { IDENTITY_DRIVER } from '../../src/anime25drig/driver'
-import { FigurePlayer } from '../../src/player'
+import type { Anime25DDriver } from '../../src/motion/driver'
+import type { Anime25DPlaybackDocument } from '../../src/package/types'
+import { IDENTITY_DRIVER } from '../../src/motion/driver'
+import { FigurePlayer } from '../../src/player/player'
 
 interface Request {
   manifest: { anime25dPlayback: Anime25DPlaybackDocument }

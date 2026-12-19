@@ -5,8 +5,8 @@
 // place singles cannot hold. Run from the repository root:
 // `cp rust/scripts/mesh-oracle.ts src/ && pnpm exec tsx src/mesh-oracle.ts > rust/fixtures/mesh-oracle.json; rm src/mesh-oracle.ts`.
 import { readFileSync } from 'node:fs'
-import { buildAnime25DLayerBinding } from './anime25drig/layerBinding'
-import { readAnime25DPlayback } from './anime25drig/packageFormat'
+import { buildAnime25DLayerBinding } from './mesh/layerBinding'
+import { readAnime25DPlayback } from './package/packageFormat'
 
 const manifest = JSON.parse(readFileSync('rust/fixtures/bake-figure/manifest.json', 'utf8'))
 // The face as the package has it, and moved and resized to a place a single cannot hold (`MOVED` in the Rust test).

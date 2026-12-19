@@ -4,12 +4,12 @@
 // which no garment moves) and its vertices where the GPU puts them, as rust/scripts/frame-oracle.page.ts gives them;
 // and what rides each layer or follows it.
 
-import type { Anime25DDriver } from '../../src/anime25drig/driver'
-import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
-import { IDENTITY_DRIVER } from '../../src/anime25drig/driver'
-import type { Anime25DGpuLayer } from '../../src/anime25drig/layerGpuBinding'
-import { GARMENT_MESH_ROLES } from '../../src/anime25drig/layerGrid'
-import { FigurePlayer } from '../../src/player'
+import type { Anime25DDriver } from '../../src/motion/driver'
+import type { Anime25DPlaybackDocument } from '../../src/package/types'
+import { IDENTITY_DRIVER } from '../../src/motion/driver'
+import type { Anime25DGpuLayer } from '../../src/bind/layerGpuBinding'
+import { GARMENT_MESH_ROLES } from '../../src/mesh/layerGrid'
+import { FigurePlayer } from '../../src/player/player'
 
 interface Request {
   manifest: { anime25dPlayback: Anime25DPlaybackDocument }

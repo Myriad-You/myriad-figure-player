@@ -60,7 +60,7 @@ async function main(): Promise<void> {
   const root = new URL('../../', import.meta.url)
   const hair = JSON.parse(readFileSync(new URL('rust/fixtures/hair-oracle.json', root), 'utf8'))
   const figure = JSON.parse(readFileSync(new URL('src/fixtures/test-figure/manifest.json', root), 'utf8')).anime25dPlayback
-  // The test playbacks of the native ports' tests (`manifest` in rust/src/tests.rs, `playback` in PlayerTests.swift):
+  // The test playbacks of the native ports' tests (`manifest` in rust/src/tests/tests.rs, `playback` in PlayerTests.swift):
   // 300 × 400, her face 90…210 across and 60…200 down; the test figure's mouth and chest.
   const base = {
     kind: figure.kind, version: figure.version, engine: figure.engine,

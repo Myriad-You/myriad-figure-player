@@ -1,5 +1,5 @@
-// Reference values from the TypeScript player for rust/src/piece_swing.rs: a garment's pieces swinging each as what it is
-// (src/anime25drig/piecePhysics.ts; docs/format.md §5.10.1).
+// Reference values from the TypeScript player for rust/src/clothes/piece_swing.rs: a garment's pieces swinging each as what it is
+// (src/clothes/piecePhysics.ts; docs/format.md §5.10.1).
 //
 // - `kinds`, `materials`, `softLimit`: how a part is told a kind and given a material, and how a turn is limited.
 // - `runs`: `piecePhysicsFor` on small meshes, and each piece stepped frame by frame (`PiecePhysics.apply`) as its
@@ -14,12 +14,12 @@
 //
 //   pnpm exec tsx rust/scripts/piece-oracle.ts > rust/fixtures/piece-oracle.json
 
-import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '../../src/anime25drig/types'
+import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '../../src/package/types'
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
-import { pieceKindOf, pieceMaterialOf, piecePhysicsFor, softLimit } from '../../src/anime25drig/piecePhysics'
+import { pieceKindOf, pieceMaterialOf, piecePhysicsFor, softLimit } from '../../src/clothes/piecePhysics'
 
 type Json = Record<string, unknown>
 
@@ -188,7 +188,7 @@ function driverAt(t: number): Record<string, number> {
   return out
 }
 
-/** The test figure as a package of version 8 (rust/src/tests.rs `as_eight`), its identity and axes renamed. */
+/** The test figure as a package of version 8 (rust/src/tests/tests.rs `as_eight`), its identity and axes renamed. */
 function asEight(manifest: Json): Json {
   const p = manifest.anime25dPlayback as Json
   for (const gone of ['engine', 'engineUrl', 'license', 'copyright']) delete p[gone]
@@ -292,7 +292,7 @@ async function figures(): Promise<unknown[]> {
 
 async function main(): Promise<void> {
   process.stdout.write(`${JSON.stringify({
-    about: 'rust/scripts/piece-oracle.ts: a garment\'s pieces swinging each as what it is (piecePhysics.ts): how a part is told a kind and a material, pieces stepped frame by frame on small meshes (`runs`), and the TypeScript player (FigurePlayer) on the test figure (or rust/fixtures/bake-figure) as a package of version 9 whose top is such a piece (`figures`: `playback` says what of it was changed, the rest as rust/src/tests.rs `as_eight` makes version 8, then `version` 9; `riders`, each layer something rides or a modelled arm follows, as bound).',
+    about: 'rust/scripts/piece-oracle.ts: a garment\'s pieces swinging each as what it is (piecePhysics.ts): how a part is told a kind and a material, pieces stepped frame by frame on small meshes (`runs`), and the TypeScript player (FigurePlayer) on the test figure (or rust/fixtures/bake-figure) as a package of version 9 whose top is such a piece (`figures`: `playback` says what of it was changed, the rest as rust/src/tests/tests.rs `as_eight` makes version 8, then `version` 9; `riders`, each layer something rides or a modelled arm follows, as bound).',
     kinds: kinds(),
     materials: materials(),
     softLimit: softLimits(),

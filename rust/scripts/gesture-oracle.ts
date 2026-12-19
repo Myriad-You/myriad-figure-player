@@ -1,4 +1,4 @@
-// Reference frames of drawn (flat) gesture arms from the TypeScript player (`FigurePlayer`) for rust/src/tests_frame.rs:
+// Reference frames of drawn (flat) gesture arms from the TypeScript player (`FigurePlayer`) for rust/src/tests/tests_frame.rs:
 // the test figure (src/fixtures/test-figure/) with two gesture arms cut from her top's pixels, a wave on her right
 // moved whole and a hand on her chest on her left lifted from the shoulder, raised and put down while her body leans
 // and turns, so that the top they ride turns under them. Every other frame from just before the first rises until

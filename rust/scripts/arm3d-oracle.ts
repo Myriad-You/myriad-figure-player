@@ -1,18 +1,18 @@
 // Reference values from the TypeScript player's own runtime for the Rust port of the modelled
-// gesture arm (`rust/src/arm3d`) and her body's answer to it (`rust/src/gesture_carry.rs`), recorded with
+// gesture arm (`rust/src/arm3d`) and her body's answer to it (`rust/src/arms/gesture_carry.rs`), recorded with
 // this repository's runtime, from its root:
 // `cp rust/scripts/arm3d-oracle.ts src/ && pnpm exec tsx src/arm3d-oracle.ts > rust/fixtures/arm3d-oracle.json; rm src/arm3d-oracle.ts`.
-import type { Anime25DArmModel } from './anime25drig/types'
-import { Arm3DMotion, arm3DShape, blendHands, forearmOver, liftForearm } from './anime25drig/arm3dMotion'
-import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, Arm3DTransit } from './anime25drig/arm3dReach'
-import { arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './anime25drig/arm3dLook'
-import { arm3DOneSleeve } from './anime25drig/arm3dSleeveFit'
-import { draped, swung } from './anime25drig/arm3dSwing'
-import { Arm3DClothSim, arm3DClothMesh, arm3DClothOver, arm3DClothPin, cutArm3DCloth } from './anime25drig/arm3dCloth'
-import { arm3DCutSides, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './anime25drig/arm3dPrepare'
-import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './anime25drig/arm3dMesh'
-import { IDENTITY_DRIVER } from './anime25drig/driver'
-import { Anime25DGestureCarry } from './anime25drig/gestureCarry'
+import type { Anime25DArmModel } from './package/types'
+import { Arm3DMotion, arm3DShape, blendHands, forearmOver, liftForearm } from './arm3d/arm3dMotion'
+import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, Arm3DTransit } from './arm3d/arm3dReach'
+import { arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3d/arm3dLook'
+import { arm3DOneSleeve } from './arm3d/arm3dSleeveFit'
+import { draped, swung } from './arm3d/arm3dSwing'
+import { Arm3DClothSim, arm3DClothMesh, arm3DClothOver, arm3DClothPin, cutArm3DCloth } from './arm3d/arm3dCloth'
+import { arm3DCutSides, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3d/arm3dPrepare'
+import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3d/arm3dMesh'
+import { IDENTITY_DRIVER } from './motion/driver'
+import { Anime25DGestureCarry } from './arms/gestureCarry'
 
 const out: Record<string, unknown> = {}
 // How far the cloth is from `to` at most (`Arm3DClothSim.off`, since dropped from the runtime).

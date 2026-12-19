@@ -2,11 +2,11 @@
 // (`FigurePlayer`, its basic driving held still) on one package, its poses taken at the times asked for, and what it
 // makes of a pose changed (`renderPose`).
 
-import type { Anime25DDriver } from '../../src/anime25drig/driver'
-import type { Anime25DPose } from '../../src/anime25drig/pose'
-import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
-import { blendPoses, poseFromJSON, poseToJSON } from '../../src/anime25drig/pose'
-import { FigurePlayer } from '../../src/player'
+import type { Anime25DDriver } from '../../src/motion/driver'
+import type { Anime25DPose } from '../../src/pose/pose'
+import type { Anime25DPlaybackDocument } from '../../src/package/types'
+import { blendPoses, poseFromJSON, poseToJSON } from '../../src/pose/pose'
+import { FigurePlayer } from '../../src/player/player'
 
 /** A change to what is at `path` in a pose. */
 export type Change = 'missing' | 'null' | 'text' | 'none' | 'list' | 'nan' | 'endless' | 'shorter' | 'longer'

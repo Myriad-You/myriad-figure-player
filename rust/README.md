@@ -7,7 +7,7 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 - **本 crate 负责**：读包（`Rig::read`，第 7、8、9 版播放包，第 9 版的件照 §5.14.5 画、照 TS 版摆动，见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度、闭眼两张图的交替、虹膜回弹）、驱动接口 `Driving` 与基础驱动 `BasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动）、把两者装在一起的 `FigurePlayer`（按 TS 的时钟追帧、头身惯性、抬手时身体的回应）、触摸命中（`Stage::hit_at`、`region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
 - **与 TS 版的差别**：
   - 换包（`FigurePlayer::swap`、`FigureCore::replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、躯干随点头和呼吸的抬落与俯仰、手臂摆动（按左右）、头部软体、头壳进场、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余（头发、件与耳饰的摆动、袖子软体、闭眼图的选择、嘴型交接、手势臂）在新包上从静止开始。手臂接着摆、头和胸部接着颤，但旧包的肩膀、下巴和胸部在哪里不带过来：从新包的位置重新量，头的伸缩按头长、胸部落后的量按脸的大小换算，所以换到位置、大小不同的包时不会被甩一下。新包的读取与制作（`Prepared::read`）由宿主做，可以放在别的线程，失败时她原样不动；网页版是边画旧包边分片制作。手臂在半身与站姿之间同样承接。胸部弹簧只在相邻两个包的胸部都开着时承接，头部软体只在两个包都有时承接，否则从静止开始。
-  - 驱动值存成 f32（TS 是 f64），对照门槛见 `src/tests_driving.rs`。疯狂嘴底下两张普通嘴的分数正好相同时，舍入可能让它选到另一张（比如 `maniac` 0.65、`mouthRound` 0.35、`mouthNarrow` 0.3）。
+  - 驱动值存成 f32（TS 是 f64），对照门槛见 `src/tests/tests_driving.rs`。疯狂嘴底下两张普通嘴的分数正好相同时，舍入可能让它选到另一张（比如 `maniac` 0.65、`mouthRound` 0.35、`mouthNarrow` 0.3）。
   - 图层的 `role`、`fade`、`side`、`group` 乱搭时（比如闭眼图标成 `mouthOpen`）和 TS 版画得不一样，不修：导入写不出这样的包。随手搭的 60 个包里有 5 个不同。
   - 不给每帧计时：`Driving::frame` 只在掉帧（一帧超过 50 ms）时调用，`cpu_ms` 为空。基础驱动两者都不读。
   - 多出几样宿主用的：`set_blink`（宿主自己播的眨眼叠在她的眼皮上）、`answer_modelled_arms`（身体回不回应三维手臂举起的手：默认回应，和 TS 一样，不画三维手臂的宿主关掉；`FigureCore` 的帧里没有三维手臂，默认不回应）。
@@ -70,7 +70,7 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 - **wgpu 在 Metal 上固定保持顶点不变性。** wgpu-hal 30.0.2 编译着色器时总是 `setPreserveInvariance(true)`（它的 `src/metal/device.rs:277`），除非另写一份 Metal 着色器，否则关不掉；Swift 版没有设。临时改掉它再测，同一个站姿包静止时的轮廓以内从 23 降到 1；眉、嘴那组除去描线包后剩的 890，几乎都是这个包每帧的这 23 个。
 - **形变每一步的位置存成 f32，TS 到最后才转成 f32。** 除了最后一条说的裙子和上衣，各图层顶点静止时最多差 0.0003 px，动起来最多差 0.0017 px。把 TS 算的顶点交给这里画（同时去掉上一条），抬头的一帧从 114 降到 3。
 - **打光会放大上面这些差。** 调色和主光本身算得一样：拿 TS 没打光的一帧给这里打光，试过的四种光轮廓以内一个像素都不差。光照图集的明暗分界把很小的位置差变成一片颜色差，单点能到 57/255；TS 版把转头和歪头的驱动值挪 0.00003 再画，同一帧对自己差 163–360 个像素，最大也是 57–59，这里对它差 49 个。开灯、换灯的途中不比停住后差得更多。
-- **挂在身上的单个物件**（比如袖子外的挂饰）位置也用 f32 算，测试里最多差 0.0009 px（`src/tests_frame.rs` 的 `accessories_off_keyed_hosts_…`）；推算物件越大差得越多，大件没有量过。
+- **挂在身上的单个物件**（比如袖子外的挂饰）位置也用 f32 算，测试里最多差 0.0009 px（`src/tests/tests_frame.rs` 的 `accessories_off_keyed_hosts_…`）；推算物件越大差得越多，大件没有量过。
 - **驱动值存成 f32**（见上面的差别），测试里最多差 2.4e-7。
 - **三维手势臂的轮廓抗锯齿。** 手和手臂的轮廓形状在这里按每像素 4×4 个点取样填充（`src/arm3d/prepare.rs` 的 `fill`），和 Chromium 画布的填充结果不同（Skia 用的是哪种算法没有对着源码核过，uncertain）。查过的一帧里，手臂图边缘的透明度差到 20/255；袖子贴图按半透明为界取色，界线两边的像素会跟着变。让 TS 版也用这里的取样，14 帧的轮廓以内从 605 降到 240，换包后抬着手的 8 帧从 1148 降到 399；剩下的 Swift 版也有，多在抬手途中的几帧，在袖口和袖里布的边上，没有查清（uncertain）。
 - **TS 版读图集时的取整。** 网页把图集画到 2D 画布上再读回来，颜色可能差 1 级，按颜色找出来的衣服描线宽度因此略有不同，裙子和上衣的顶点跟着差最多 0.04 px；差多少还随浏览器用不用显卡而变。这里直接读 PNG。11 个站姿包里只有一个受影响：让 TS 版的裙子和上衣也直接读 PNG，这个包 7 帧的轮廓以内从 101 降到 33。头脸和打光那组也用了它，表里另列了除去它的数。
@@ -121,8 +121,8 @@ cargo test --release
 
 - 代码是手排的，**不要跑 `cargo fmt`**。
 - GPU 测试在没有适配器的机器上打印 `no GPU here; skipped` 后通过；CI 装 Mesa 的软件 Vulkan（lavapipe）让它们真正跑。
-- `fixtures/driving-oracle.json` 由 `scripts/driving-oracle.ts` 在本仓库的 TS 基础驱动上逐子步录出（`pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json`），`src/tests_driving.rs` 与 Swift 的 `DrivingTests.swift` 拿它逐值对照。
-- `fixtures/pose-oracle.json`、`fixtures/host-oracle.json` 由 `scripts/pose-oracle.ts`、`scripts/host-oracle.ts` 在本仓库的 TS 播放器上录出（跑法见脚本头部），`src/tests_pose.rs`、`src/tests_host.rs` 与 Swift 的 `PoseTests.swift`、`HostTests.swift` 拿它们对照；`fixtures/mouth-oracle.json` 由 `scripts/mouth-oracle.ts` 录出，`src/tests_mouth.rs` 与 `MouthOracleTests.swift` 拿它对照。
+- `fixtures/driving-oracle.json` 由 `scripts/driving-oracle.ts` 在本仓库的 TS 基础驱动上逐子步录出（`pnpm exec tsx rust/scripts/driving-oracle.ts > rust/fixtures/driving-oracle.json`），`src/tests/tests_driving.rs` 与 Swift 的 `DrivingTests.swift` 拿它逐值对照。
+- `fixtures/pose-oracle.json`、`fixtures/host-oracle.json` 由 `scripts/pose-oracle.ts`、`scripts/host-oracle.ts` 在本仓库的 TS 播放器上录出（跑法见脚本头部），`src/tests/tests_pose.rs`、`src/tests/tests_host.rs` 与 Swift 的 `PoseTests.swift`、`HostTests.swift` 拿它们对照；`fixtures/mouth-oracle.json` 由 `scripts/mouth-oracle.ts` 录出，`src/tests/tests_mouth.rs` 与 `MouthOracleTests.swift` 拿它对照。
 - `fixtures/figure-oracle.json` 由 `scripts/figure-oracle.ts` 在本仓库的 TS 运行时上算出，与 TS 版逐值一致；`fixtures/arm3d-oracle.json` 由 `scripts/arm3d-oracle.ts` 在本仓库的 TS 运行时上算出（跑法见脚本头部）。
 
 ## 许可

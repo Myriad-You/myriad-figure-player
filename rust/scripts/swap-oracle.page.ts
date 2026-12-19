@@ -6,10 +6,10 @@
 // the basic driving's is 0), and every frame's sticker as drawn is reported, and how far her brows show through her
 // hair.
 
-import type { Anime25DDriver } from '../../src/anime25drig/driver'
-import type { Anime25DPlaybackDocument } from '../../src/anime25drig/types'
-import { IDENTITY_DRIVER } from '../../src/anime25drig/driver'
-import { FigurePlayer } from '../../src/player'
+import type { Anime25DDriver } from '../../src/motion/driver'
+import type { Anime25DPlaybackDocument } from '../../src/package/types'
+import { IDENTITY_DRIVER } from '../../src/motion/driver'
+import { FigurePlayer } from '../../src/player/player'
 
 interface Request {
   first: Anime25DPlaybackDocument

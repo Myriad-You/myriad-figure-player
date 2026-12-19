@@ -4,7 +4,7 @@ This document specifies the Myriad figure package: the data a host hands to the 
 animate a layered 2.5D figure. It is written for a third party implementing a reader or a writer.
 
 The reference implementation is this repository, the package `@myriad-you/figure-player`. Where this document names a source file (for example
-`src/anime25drig/types.ts`), that file is normative for anything this document leaves out. Where the two disagree,
+`src/package/types.ts`), that file is normative for anything this document leaves out. Where the two disagree,
 report it: the disagreement is a defect in one of them.
 
 > **Pre-release.** The player is before 1.0. The rules in §3 say how the format changes from here on.
@@ -44,10 +44,10 @@ Two further documents belong to the format:
 
 What the reference player checks:
 
-- `isAnime25DPlayback(value)` (`src/anime25drig/types.ts`) validates a whole playback document of any version the player
+- `isAnime25DPlayback(value)` (`src/package/types.ts`) validates a whole playback document of any version the player
   reads. It returns a boolean and never throws. It checks every rule marked as a bound or invariant in §4–§6.
 - The stage (`Anime25DStage`, and `FigurePlayer`, which wraps it) does **not** validate. It converts the playback to
-  the form it holds internally by version (`readAnime25DPlayback`, `src/anime25drig/packageFormat.ts`). The conversion
+  the form it holds internally by version (`readAnime25DPlayback`, `src/package/packageFormat.ts`). The conversion
   throws a `FigureError` for a version it does not read (`anime25dPlaybackVersion`, §3.2) and for a version 7 package
   not shaped as the conversion needs (`anime25dPlaybackInvalid`, §3.4), never a bare `TypeError`. A host must call
   `isAnime25DPlayback` before it hands a package to the stage. A package that fails it may crash the stage or draw
@@ -148,7 +148,7 @@ and `lidR`, and to arm sides. It is not the figure's own left.
 
 ### 2.4 Value kinds
 
-The validator (`src/anime25drig/playbackValidation.ts`) uses these kinds throughout:
+The validator (`src/package/playbackValidation.ts`) uses these kinds throughout:
 
 | Kind | Rule |
 |---|---|
@@ -247,7 +247,7 @@ A package with any other value fails validation.
 3. A reader keeps reading every version it read before.
 4. Converting between versions renames only. Every field keeps its place and its value. The reference conversion is
    `readAnime25DPlayback` (any version read → version 9) and `writeAnime25DPlayback(playback, version)` (version 9 →
-   7, 8 or 9) in `src/anime25drig/packageFormat.ts`.
+   7, 8 or 9) in `src/package/packageFormat.ts`.
 
 The conversion between 7 and 8 does this:
 
@@ -307,7 +307,7 @@ Converting version 9 → 9 returns the document itself. Reading version 8 return
 | `copyright` | string | no | `length` ≤ 512. May be empty. |
 
 These fields credit the reference project as its MIT licence requires. That requirement is why they are kept.
-Version 7 is frozen. The reference writer persists them as these literals (`src/anime25drig/credit.ts`):
+Version 7 is frozen. The reference writer persists them as these literals (`src/package/credit.ts`):
 
 | Field | Value |
 |---|---|
@@ -470,7 +470,7 @@ Meaning of each field:
 - **`depth`**: the layer's depth for head-turn parallax. 1 is the plane of the face. Greater than 1 is nearer the
   viewer, less than 1 is further away. The head-turn offsets scale with `depth − 1`. For example, the horizontal offset
   at full `headYaw` is `faceScale · (14 + 40·(depth − 1) + 0.028·neckPivot.y)` pixels for a layer that follows the head
-  fully (`src/anime25drig/layerTransform.ts`). The shell surfaces (§5.7) use the same `depth − 1` for relief. The import
+  fully (`src/stage/layerTransform.ts`). The shell surfaces (§5.7) use the same `depth − 1` for relief. The import
   tool's conventional depths per role are listed in §5.3.1.
 - **`group`**: `"head"` layers move with the head (turn, nod, roll). `"body"` layers move with the body and follow the
   head only slightly. The player replaces `group` from the role (§5.3.1), so for a known role `group` is implied.
@@ -501,7 +501,7 @@ Meaning of each field:
 
 `role` is a free string of at most 64 characters. The validator does not restrict it to a list. The runtime recognises
 the roles below. The table also gives the import tool's conventional `depth` and `fade` for each role
-(`ANIME25D_LAYER_DESCRIPTORS` in `src/rig/anime25d.ts`). The player reads `depth` and `fade` from the layer, not from
+(`ANIME25D_LAYER_DESCRIPTORS` in `src/package/anime25d.ts`). The player reads `depth` and `fade` from the layer, not from
 this table.
 
 | Role | Group | Conventional depth | Conventional fade |
@@ -581,7 +581,7 @@ covers it. It is seeded from the layer names, so a package glints the same way e
 all.
 
 The player resolves each layer before it meshes or draws it, with `resolveAnime25DLayerSemantics`
-(`src/rig/anime25dLayerSemantics.ts`). The validator's mesh check (§5.12) resolves layers the same way. Resolution
+(`src/package/anime25dLayerSemantics.ts`). The validator's mesh check (§5.12) resolves layers the same way. Resolution
 works as follows:
 
 1. **Role.** If `role` is `"unknown"`, the name is normalised:
@@ -647,7 +647,7 @@ works as follows:
 | `armVariant` | never shown as a plain layer. The gesture-arm presenter shows it (§5.3.5). |
 
 The second column names driver fields (§9.4). The exact opacity formulas, including how variants hide one another,
-are `fadeOpacityFromFrame` in `src/anime25drig/mouthRuntime.ts`. They are runtime behaviour, not format.
+are `fadeOpacityFromFrame` in `src/face/mouthRuntime.ts`. They are runtime behaviour, not format.
 
 #### 5.3.3 `atlas`: the layer's cut of the atlas
 
@@ -901,7 +901,7 @@ appear.
 | `garmentMotionScale` | number | [0, 1] | How much the garment moves with it |
 | `confidence` | number | [0, 1] | Not read by the player |
 
-The exact use of the scales is in `src/anime25drig/chestPhysics.ts` and `chestField.ts`. Their meaning beyond the bounds
+The exact use of the scales is in `src/body/chestPhysics.ts` and `chestField.ts`. Their meaning beyond the bounds
 is not specified by this document.
 
 ### 5.7 `shellProfile`
@@ -1048,7 +1048,7 @@ A turn between rest and the full turn mixes the two linearly by the turn's share
 composes the two keys. For the head, the full turn is `headYaw = ±1`, which for keyed heads the player takes as 0.52
 radians (about 30°). For the body, the full turn is 20° of torso yaw.
 
-**Head families** (`turnKeyformFamily` in `src/anime25drig/turnKeyforms.ts`, applied to resolved layers):
+**Head families** (`turnKeyformFamily` in `src/head/turnKeyforms.ts`, applied to resolved layers):
 
 | Family | Layers |
 |---|---|
@@ -1065,7 +1065,7 @@ radians (about 30°). For the body, the full turn is 20° of torso yaw.
 A key for `earwear` or `headwear` is ignored for a layer of which less than half the vertices lie inside its `plus` or
 `minus` box.
 
-**Body families** (`bodyTurnKeyFamily` in `src/anime25drig/bodyTurnKeyforms.ts`, body layers only):
+**Body families** (`bodyTurnKeyFamily` in `src/body/bodyTurnKeyforms.ts`, body layers only):
 
 | Family | Layers |
 |---|---|
@@ -1120,13 +1120,13 @@ bone and a swing.
 | `weight` | number | share | 0 very light … 1 heavy |
 
 A part that is not `separate`, has `motion: "dangle"`, and is small relative to the canvas, is cut out of the layer it
-shares and meshed as a piece of its own (`src/anime25drig/partSplit.ts`). Such pieces count toward the mesh limits
+shares and meshed as a piece of its own (`src/clothes/partSplit.ts`). Such pieces count toward the mesh limits
 (§5.12).
 
 #### 5.10.1 A garment's pieces
 
 A piece split out of a garment (§5.14) that has a part of its own (`separate`, its `layer` the piece's layer, a
-`motion` other than `"rigid"`) swings by what it is (`src/anime25drig/piecePhysics.ts`):
+`motion` other than `"rigid"`) swings by what it is (`src/clothes/piecePhysics.ts`):
 
 | Kind | What it is | How it swings |
 |---|---|---|
@@ -1175,7 +1175,7 @@ Optional. `"ground"` or `"float"`. When absent, `"ground"` applies. It is read o
 strip". The rig contract's own vertex limits are for the manifest's parts, which are not drawn, and do not apply here.
 
 **Garments.** A layer of role `topwear` or `bottomwear` is drawn on a mesh laid along what is drawn in it rather than on
-its grid (`src/anime25drig/garmentMesh.ts`): a ring of points round its outline, a second ring just inside the outline's
+its grid (`src/mesh/garmentMesh.ts`): a ring of points round its outline, a second ring just inside the outline's
 drawn line where one can be told, and points inside as far apart as its grid's cells, joined into triangles that are
 kept where they lie on the drawing. Drawn pixels left out (a thin part, the edge of a narrow gap) get points of their
 own, three rounds of them, and a pixel still left out after those is laid as a square of its own. A hem, a lapel or a
@@ -1188,7 +1188,7 @@ come to more than 65 535 vertices along their drawings. These vertices are over 
 bounded by that last rule.
 
 The validator computes the most vertices each layer's mesh can come to (`layerMeshVertexBound` in
-`src/anime25drig/layerGrid.ts`). For each hanging piece that may be cut out (§5.10), it takes the finest mesh among the
+`src/mesh/layerGrid.ts`). For each hanging piece that may be cut out (§5.10), it takes the finest mesh among the
 layers the piece may be cut from. It requires each mesh to be ≤ 65 535 vertices and the running total to be ≤
 524 280. The comment on `playbackMeshesFit` says:
 
@@ -1219,7 +1219,7 @@ A figure **split into pieces** has its clothes and accessories each in layers of
 under it, a bow, a brooch, each of a pair of earrings. The layers keep their roles (a cardigan's layers are of role
 `topwear`), so a reader that does not know pieces draws the figure as it did before it was split; version 9 says which
 piece each layer is of, and holds a table of the pieces. Validated by `isAnime25DPlayback` for a version 9 package
-(`src/anime25drig/pieces.ts`); version 7 and 8 do not define these fields (§3.4 says how they are carried).
+(`src/package/pieces.ts`); version 7 and 8 do not define these fields (§3.4 says how they are carried).
 
 #### 5.14.1 Piece ids
 
@@ -1383,7 +1383,7 @@ contain a second absolute pose.
 | `jaw` | `mouthOpen` | `jaw` | [0, 1]; 0 shut, 1 fully open |
 
 The keys map one to one, in this order. The driver ranges are those `sanitizeDriverPatch` clamps to
-(`src/anime25drig/driver.ts`).
+(`src/motion/driver.ts`).
 
 ### 6.4 Evaluation
 
@@ -1449,7 +1449,7 @@ manifests by them, and because a stored package is named by a hash of its atlas 
 would change every stored package's name. A change to them is a change to the shared rig contract (its
 `schemaVersion`), not to the playback's version.
 
-`MeropeRigManifest` (`src/rig/types.ts`) is the name of the TypeScript type in the reference code. It is not a
+`MeropeRigManifest` (`src/package/manifest/types.ts`) is the name of the TypeScript type in the reference code. It is not a
 persisted name and appears in no document.
 
 **What the player reads from a manifest.** The manifest is optional. The player reads it in only two places:
@@ -1467,7 +1467,7 @@ The player does not read `anime25dPlayback`. The host passes the playback to the
 stored inside the manifest.
 
 For every other field of the manifest, and for the contract's profiles, capabilities, semantic roles, limits and
-patterns, see `contracts/merope_rig_contract.json` and `src/rig/types.ts`. This document does not restate them. The
+patterns, see `contracts/merope_rig_contract.json` and `src/package/manifest/types.ts`. This document does not restate them. The
 playback uses one value from the contract: `limits.maxParts` (128) bounds the number of layers (§5.12).
 
 ---
@@ -1476,8 +1476,8 @@ playback uses one value from the contract: `limits.maxParts` (128) bounds the nu
 
 A pose is one drawn frame of a figure as plain data: everything its drawing reads that changes from frame to frame.
 Drawn again by a player of the same package, at any size, it gives the same picture. The reference reader and writer
-are `poseToJSON` and `poseFromJSON` in `src/anime25drig/pose.ts`; the Rust player's (`rust/src/pose.rs`) and the
-Swift player's (`swift/Sources/MyriadFigurePlayer/Player/FigurePose.swift`) read and write the same, and each draws the
+are `poseToJSON` and `poseFromJSON` in `src/pose/pose.ts`; the Rust player's (`rust/src/pose/pose.rs`) and the
+Swift player's (`swift/Sources/MyriadFigurePlayer/Pose/FigurePose.swift`) read and write the same, and each draws the
 others' poses.
 
 ### 9.1 Versions
@@ -1590,7 +1590,7 @@ The layers, `order`, collar and arms are those of the player's prepared figure. 
 array one for one, because the player may split, drop or cut out layers. Their counts and lengths must match the
 figure the pose is drawn on.
 
-**Driver fields** (`Anime25DDriver`, `src/anime25drig/driver.ts`). In version 2, `driver` has these keys:
+**Driver fields** (`Anime25DDriver`, `src/motion/driver.ts`). In version 2, `driver` has these keys:
 
 - Numbers: `headYaw`, `headPitch`, `headRoll`, `lidL`, `lidR`, `eyeDizzy`, `eyeSqueeze`, `eyeCry`, `anger`,
   `speechless`, `accentNotes`, `accentQuestion`, `accentSleep`, `accentSparkle`, `accentBlush`, `handWaveL`,
@@ -1603,13 +1603,13 @@ figure the pose is drawn on.
 - Booleans: `breathing`, `torsoBreath`, `hairWind`, `physics`, `idleSway`, `autoBlink`, `followPointer`, `thinking`,
   `singing`, `talking`.
 
-Their ranges are `DRIVER_LIMITS` in `src/anime25drig/driver.ts`. `docs/driver.json` (`@myriad-you/figure-player/driver.json`)
+Their ranges are `DRIVER_LIMITS` in `src/motion/driver.ts`. `docs/driver.json` (`@myriad-you/figure-player/driver.json`)
 lists every field with its rest and range, and as `poseV1Key` its version 1 key where §9.3 renames it, as data for a
 host in another language; `driverManifest()` in `./contract` returns the same.
 
 ### 9.5 Binding a pose to its package
 
-`figure` is the figure key (`figureKey` in `src/anime25drig/poseFrame.ts`). It has the form `<n>-<hash>`:
+`figure` is the figure key (`figureKey` in `src/pose/poseFrame.ts`). It has the form `<n>-<hash>`:
 
 - `n` is the number of layers in the player's prepared figure.
 - `hash` is a 32-bit hash written in lower-case hexadecimal with no leading zeros (`Number.prototype.toString(16)`).

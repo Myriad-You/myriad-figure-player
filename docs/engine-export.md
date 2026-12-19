@@ -95,7 +95,7 @@ it; a host may remove both.
   players (`rust/`, `swift/`) still call the field by it inside. An engine plugin takes the `name`, as every player's
   `set` does.
 - One source, checked everywhere: the TypeScript player writes the file from its driver (`driverManifest()` from
-  `DRIVER_LIMITS` and `IDENTITY_DRIVER` in `src/anime25drig/driver.ts`; `src/anime25drig/driverManifest.test.ts`
+  `DRIVER_LIMITS` and `IDENTITY_DRIVER` in `src/motion/driver.ts`; `src/motion/driverManifest.test.ts`
   fails when they differ, and `DRIVER_MANIFEST_UPDATE=1 pnpm test` rewrites it). The Rust and Swift players' tests
   check their key tables against it both ways: every key's rest and range is the file's, and every number in the file
   is one of their keys, the eight `hand…` numbers of the gesture arms included. The export crate copies it in at build
@@ -154,7 +154,7 @@ play as sprite animation. `frames/index.json`:
 ### 4.1 Recording frames
 
 The frames are drawn by this player and read back from its canvas (`recordFigureFrames` in
-`src/anime25drig/frameRecorder.ts`, exported from `@myriad-you/figure-player/workbench`). It runs in any page with
+`src/pose/frameRecorder.ts`, exported from `@myriad-you/figure-player/workbench`). It runs in any page with
 WebGL2: the studio's webview, or headless Chromium from the script below. The recorder keeps its own clock (each frame
 is one tick of `1 / fps` seconds) and seeds what is left to chance, so the same package and options make the same frames
 on the same browser and GPU. A frame the same as one already made (a held pose) is written once and named again.
@@ -320,7 +320,7 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
 It is held to the TypeScript player by numbers: `rust/fixtures/frame-oracle.json` is what the player itself
 (`FigurePlayer`, its own driving) drew of the test figure (`src/fixtures/test-figure/`) asked through two seconds of
 turns, nods, lids, mouths, a torso turn and the body's lean, rise and pitch, every tenth frame's layers (opacity, and
-each vertex where the GPU puts it, for every layer drawn). `rust/src/tests_frame.rs` asks the core the same and fails
+each vertex where the GPU puts it, for every layer drawn). `rust/src/tests/tests_frame.rs` asks the core the same and fails
 beyond 0.001 px, an opacity off by 0.0001 or a different order (today: 0.0001 px at most); further tests there
 check the redraws behind her face, of her scalp and of her brows, the eye masks, tints and substeps on poses the
 test figure does not reach by itself. `pnpm exec tsx rust/scripts/frame-oracle.ts >
