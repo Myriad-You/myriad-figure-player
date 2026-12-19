@@ -12,7 +12,7 @@ publish = false
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 unicode-normalization = "0.1"
 # Vulkan on the headset; GLES as the fallback; Metal on a Mac.
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles", "metal"] }

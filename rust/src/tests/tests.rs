@@ -772,6 +772,32 @@ fn a_package_is_taken_or_refused_as_the_other_players_do() {
     assert!(crate::chest::Chest::new(&playback).is_some());
 }
 
+/// A manifest whose outfit and parts are of types they should not be is played all the same, what is so as if it were not
+/// written, as in the other players (src/fixtures/manifestTypes.json).
+#[test]
+fn what_is_beside_the_playback_never_has_a_package_refused() {
+    let shared: serde_json::Value = serde_json::from_str(include_str!("../../../src/fixtures/manifestTypes.json")).unwrap();
+    let mut whole: serde_json::Value = serde_json::from_slice(&manifest(vec![layer("face", "face", None, None, [0.0, 0.0, 1.0, 1.0])])).unwrap();
+    let playback = whole["anime25dPlayback"].take();
+    let cases = shared["cases"].as_array().unwrap();
+    assert!(cases.len() > 20);
+    for case in cases {
+        let (name, fields) = (&case["name"], case["fields"].as_str().unwrap());
+        let text = format!("{{{fields}{}\"anime25dPlayback\":{playback}}}", if fields.is_empty() { "" } else { "," });
+        let read = Playback::read(text.as_bytes()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let outfit = read.outfit.unwrap_or_default();
+        assert_eq!(json!({"torsoTwistScale": outfit.torso_twist_scale, "secondaryMotionScale": outfit.secondary_motion_scale}), case["outfit"], "{name}");
+        assert_eq!(json!(read.parts.iter().map(|p| json!([p.id, p.slot, p.variant])).collect::<Vec<_>>()), case["parts"], "{name}");
+    }
+    // Nothing that is no JSON is read, and her playback is held to all it was.
+    let read = |text: &str| Playback::read(text.as_bytes()).map(|_| ()).map_err(|e| e.0);
+    assert_eq!(read(&format!("{{\"parts\":[nul],\"anime25dPlayback\":{playback}}}")), Err("unreadable rig playback"));
+    assert_eq!(read("{\"parts\":null,\"anime25dPlayback\":null}"), Err("rig has no 2.5D playback"));
+    let mut wrong = playback.clone();
+    wrong["pixelCanvas"]["width"] = json!("300");
+    assert_eq!(read(&format!("{{\"parts\":null,\"anime25dPlayback\":{wrong}}}")), Err("unreadable rig playback"));
+}
+
 /// A canvas is 1 to 8192 a side (`isPlaybackCanvas`). No shared case tells 1 from less: a chest is refused on one under 2
 /// first.
 #[test]

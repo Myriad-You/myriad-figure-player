@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use serde::Deserialize;
+use serde_json::value::RawValue;
 
 /// The largest manifest the player reads.
 pub const MANIFEST_MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -29,6 +30,16 @@ impl fmt::Display for RigError {
 }
 
 impl std::error::Error for RigError {}
+
+/// `json` as a `T`, or none of another type (or of a number too large for one): as if it were not written.
+pub(crate) fn loose<'a, T: Deserialize<'a>>(json: &'a RawValue) -> Option<T> {
+    serde_json::from_str(json.get()).ok()
+}
+
+/// An object's fields by name, the last of two with one name, as the web has them; none of anything else.
+pub(crate) fn loose_fields(json: &RawValue) -> Option<HashMap<String, &RawValue>> {
+    loose(json)
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 pub struct Point {
@@ -1185,13 +1196,14 @@ impl Playback {
     /// The playback in `manifest`, checked the way the Mac's preview checks it.
     pub fn read(manifest: &[u8]) -> Result<Playback, RigError> {
         #[derive(Deserialize)]
-        struct Outer {
+        struct Outer<'a> {
             #[serde(rename = "anime25dPlayback")]
             playback: Option<Playback>,
-            #[serde(default, rename = "outfitProfile")]
-            outfit: Option<crate::envelope::Outfit>,
-            #[serde(default)]
-            parts: Vec<crate::capability::Part>,
+            // The web's player checks the playback alone: these are read as it reads them (`loose`), never a reason to refuse her.
+            #[serde(borrow, default, rename = "outfitProfile")]
+            outfit: Option<&'a RawValue>,
+            #[serde(borrow, default)]
+            parts: Option<&'a RawValue>,
         }
         if manifest.len() > MANIFEST_MAX_BYTES {
             return Err(RigError("rig manifest too large"));
@@ -1307,8 +1319,8 @@ impl Playback {
             layer.id = id;
         }
         playback.check()?;
-        playback.outfit = outer.outfit;
-        playback.parts = outer.parts;
+        playback.outfit = outer.outfit.and_then(crate::envelope::Outfit::loose);
+        playback.parts = crate::capability::Part::loose(outer.parts);
         Ok(playback)
     }
 

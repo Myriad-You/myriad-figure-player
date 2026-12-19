@@ -1,4 +1,6 @@
+import type { Anime25DMotionEnvelopeManifest } from './motionEnvelope'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { HEAD_TURN_RADIANS, PLAIN_HEAD_TURN_RADIANS } from '../head/headTurn'
 import { IDENTITY_DRIVER } from './driver'
@@ -54,6 +56,19 @@ test('full input reaches the fitted asset range instead of asymptotically shrink
   assert.equal(driver.headPitch, 1)
   assert.equal(driver.bodyLean, -1)
   assert.equal(result.transferredEnergy, 0)
+})
+
+test('an outfit of a type it should not be is as if it were not written, as in the other players', () => {
+  // src/fixtures/manifestTypes.json: each manifest as the host parsed it, beside a playback.
+  const { cases } = JSON.parse(readFileSync(new URL('../fixtures/manifestTypes.json', import.meta.url), 'utf8')) as {
+    cases: Array<{ name: string, fields: string, outfit: { torsoTwistScale: number | null, secondaryMotionScale: number | null } }>
+  }
+  assert.ok(cases.length > 20)
+  for (const { name, fields, outfit } of cases) {
+    const profile = deriveAnime25DMotionEnvelopeProfile({ layers: [{ role: 'handwear' }] }, JSON.parse(`{${fields}}`) as Anime25DMotionEnvelopeManifest)
+    assert.equal(profile.torso.limit, outfit.torsoTwistScale ?? 1, name)
+    assert.equal(profile.rigidArm.limit, outfit.secondaryMotionScale ?? 1, name)
+  }
 })
 
 test('outfit calibration limits torso and rigid sleeve motion and redistributes it', () => {
