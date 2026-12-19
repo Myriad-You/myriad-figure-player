@@ -35,19 +35,27 @@ func stackTaken(by work: @escaping () throws -> Void) throws -> Int {
     return size - (bytes.firstIndex { $0 != fill } ?? size)
 }
 
-/// A whole package's player, made and stepped until both her arms are raised. Held in an object, as a host holds her:
+/// A whole package's player, made and stepped until both her arms are raised, then given the package again as a change of
+/// clothes is, and her pose taken and drawn. Held in an object, as a host holds her:
 /// each copy of her the test kept on its own stack would be counted as hers.
 final class HeldPlayer: @unchecked Sendable {
     private(set) var player: RigFigurePlayer<RigBasicDriving>?
+    private var asset: RigPreviewAsset?, pose: FigurePose?
     func play(_ asset: () throws -> RigPreviewAsset) throws {
-        try make(asset)
+        self.asset = try asset()
+        try make()
         for _ in 0..<10 { try step() }
+        try change(); try step()
+        try take(); try draw()
     }
-    private func make(_ asset: () throws -> RigPreviewAsset) throws {
-        player = try RigFigurePlayer(asset: try asset(), random: { 0.5 })
+    private func make() throws {
+        player = try RigFigurePlayer(asset: asset!, random: { 0.5 })
         player!.set(["handWaveL": .number(1), "handWaveR": .number(1), "headYaw": .number(0.5)])
     }
     private func step() throws { _ = try player!.tick(1.0 / 60) }
+    private func change() throws { try player!.replace(asset: asset!) }
+    private func take() throws { pose = try #require(player!.getPose()) }
+    private func draw() throws { try #require(player!.poseFrame(pose!) != nil) }
 }
 
 func package(_ directory: URL) throws -> RigPreviewAsset {
@@ -98,7 +106,7 @@ private func wears(_ scene: RigSceneMotion) throws {
 
 private enum Made: String, CaseIterable, Sendable { case bakeFigure = "rust/fixtures/bake-figure", testFigure = "src/fixtures/test-figure", dressed }
 
-/// A host may make her and step her off the main thread, where a thread has 512 KB of stack (a `Thread`, a queue's, a
+/// A host may make her, step her and change her package off the main thread, where a thread has 512 KB of stack (a `Thread`, a queue's, a
 /// task's), in a debug build too, whose frames are the largest: with a fifth of it left for the host's own. With modelled
 /// arms and a piece cut out that hangs (bake-figure), a bust with nothing of either (test-figure), and standing, with hair
 /// that swings, a hat, an earring and laces (`dressed`). The limit is close over what she takes, so that putting back into
