@@ -33,6 +33,15 @@ pub struct Outfit {
     pub secondary_motion_scale: Option<f64>,
 }
 
+impl Outfit {
+    /// The manifest's `outfitProfile`: none if it is no object; a scale that is no number is as if not written.
+    pub(crate) fn loose(json: &serde_json::value::RawValue) -> Option<Outfit> {
+        let fields = crate::package::loose_fields(json)?;
+        let scale = |key: &str| fields.get(key).and_then(|json| crate::package::loose::<f64>(json));
+        Some(Outfit { torso_twist_scale: scale("torsoTwistScale"), secondary_motion_scale: scale("secondaryMotionScale") })
+    }
+}
+
 /// How far each of her keys may go (`RigMotionEnvelope.Profile`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Profile {

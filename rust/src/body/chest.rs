@@ -80,6 +80,21 @@ pub struct WeightField {
 impl WeightField {
     /// From the manifest's `bones` and `parts`; none without the bone or the part, or where the part's vertices are
     /// not one each at every crossing of a grid.
+    ///
+    /// From a manifest as it came: what cannot be read of a bone or a part (a number too large, say) is as if not there.
+    pub(crate) fn of(manifest: &[u8]) -> Option<WeightField> {
+        use crate::package::{loose, loose_fields, manifest_fields};
+        use serde_json::{Value, value::RawValue};
+        let fields = manifest_fields(manifest)?;
+        let list = |key: &str| {
+            let items: Vec<&RawValue> = loose(fields.get(key)?)?;
+            let item = |json: &RawValue| loose_fields(json).map(|of| of.into_iter().filter_map(|(name, v)| Some((name, loose::<Value>(v)?))).collect::<serde_json::Map<_, _>>());
+            Some(items.into_iter().map(|json| item(json).map_or(Value::Null, Value::Object)).collect::<Vec<_>>())
+        };
+        WeightField::read(&serde_json::json!({ "bones": list("bones")?, "parts": list("parts")? }))
+    }
+
+    /// `of`, of a manifest's `bones` and `parts`.
     pub(crate) fn read(manifest: &serde_json::Value) -> Option<WeightField> {
         let joint = manifest["bones"].as_array()?.iter().position(|b| b["id"] == "a25d-chest")?;
         let top = manifest["parts"].as_array()?.iter().find(|p| p["id"] == "a25d-topwear")?;
