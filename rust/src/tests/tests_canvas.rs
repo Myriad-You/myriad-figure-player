@@ -177,10 +177,11 @@ fn her_thinking_sticker_is_where_it_is_placed_on_her_canvas_drawn_upside_down() 
     assert_eq!(shown(55..72), 0, "where it would lie turned the wrong way");
 }
 
-/// A vertex lands where the web's does on Metal: 2 / c first, then her place by it less one in one fused step
-/// (`on_canvas`). Some thousand triangles drawn by `vs`, each pixel how far across its triangle it is, are on Metal to the
-/// bit those drawn at the places that arithmetic gives here; elsewhere all but the same. Dividing first (`p / c * 2 - 1`) rounds elsewhere; drawn at the
-/// places that gives, some are others, so this would see it.
+/// Her canvas drawn upside down, as she is (`SAMPLES`), a vertex lands where the web's does on Metal: 2 / c first, then
+/// her place by it and one in one fused step (`on_canvas`). Some thousand triangles drawn by `vs`, each pixel how far
+/// across its triangle it is, are on Metal to the bit those drawn at the places that arithmetic gives here; elsewhere all
+/// but the same. Drawn at the places dividing first (`1 - p / c * 2`) gives, some are others, so this would see it. (The
+/// right way up Metal fuses that too, and nothing is seen.)
 #[test]
 fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
     let source = include_str!("../render/rig.wgsl");
@@ -213,9 +214,10 @@ fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
         ),
     });
     // The last eighth of her canvas, drawn `SCALE` times as large as the target: a last place of `p / c` is then some
-    // 1/2000 of a pixel. A triangle to each cell of 32 pixels.
+    // 1/2000 of a pixel. A triangle to each cell of 32 pixels. (Of these sides a GPU's 1 / c is the one rounded here; of
+    // some others Apple's is a last place off.)
     const SCALE: f32 = 8.0;
-    let (canvas, side) = (1449.0f32, 1024u32);
+    let (canvas, side) = ([1024.0f32, 1536.0], 1024u32);
     let cells = side / 32;
     let mut seed = 1u32;
     let mut random = || {
@@ -227,11 +229,11 @@ fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
     for cell in 0..cells * cells {
         let corner = [cell % cells, cell / cells].map(|c| c as f32 * 32.0 + (SCALE - 1.0) * side as f32);
         for at in [[0.0, 0.0], [16.0, 0.0], [0.0, 16.0]] {
-            let p: [f32; 2] = std::array::from_fn(|i| (corner[i] + at[i] + random() * 15.0) / (SCALE * side as f32) * canvas);
-            let (across, per) = (random() + 1.0, 2.0 * (1.0 / canvas));
+            let p: [f32; 2] = std::array::from_fn(|i| (corner[i] + at[i] + random() * 15.0) / (SCALE * side as f32) * canvas[i]);
+            let (across, per) = (random() + 1.0, canvas.map(|c| 2.0 * (1.0 / c)));
             vertices[0].push([p[0], p[1], across, 0.0, 0.0]);
-            vertices[1].push([p[0].mul_add(per, -1.0), (-p[1]).mul_add(per, 1.0), across, 0.0, 0.0]);
-            vertices[2].push([p[0] / canvas * 2.0 - 1.0, 1.0 - p[1] / canvas * 2.0, across, 0.0, 0.0]);
+            vertices[1].push([p[0].mul_add(per[0], -1.0), -(-p[1]).mul_add(per[1], 1.0), across, 0.0, 0.0]);
+            vertices[2].push([p[0] / canvas[0] * 2.0 - 1.0, -(1.0 - p[1] / canvas[1] * 2.0), across, 0.0, 0.0]);
         }
     }
     let buffer = |bytes: &[u8], usage| {
@@ -240,8 +242,9 @@ fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
         buffer
     };
     let mut frame = [0.0f32; 128];
-    frame[..2].copy_from_slice(&[canvas; 2]);
+    frame[..2].copy_from_slice(&canvas);
     let frame = buffer(bytemuck::cast_slice(&frame), wgpu::BufferUsages::UNIFORM);
+    let upside_down = || wgpu::PipelineCompilationOptions { constants: &[("rows", -1.0)], ..Default::default() };
     let drawn = |entry: &str, vertices: &[[f32; 5]]| {
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
@@ -249,13 +252,13 @@ fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some(entry),
-                compilation_options: Default::default(),
+                compilation_options: upside_down(),
                 buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 20, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32] })],
             },
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("across"), compilation_options: Default::default(), targets: &[Some(wgpu::TextureFormat::R32Float.into())] }),
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("across"), compilation_options: upside_down(), targets: &[Some(wgpu::TextureFormat::R32Float.into())] }),
             multiview_mask: None,
             cache: None,
         });
@@ -278,8 +281,8 @@ fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
                 ..Default::default()
             });
             pass.set_pipeline(&pipeline);
-            let (shown, before) = (SCALE * side as f32, (1.0 - SCALE) * side as f32);
-            pass.set_viewport(before, before, shown, shown, 0.0, 1.0);
+            let shown = SCALE * side as f32;
+            pass.set_viewport(side as f32 - shown, 0.0, shown, shown, 0.0, 1.0);
             if entry == "vs" {
                 let entries = [wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }];
                 pass.set_bind_group(0, &device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &pipeline.get_bind_group_layout(0), entries: &entries }), &[]);

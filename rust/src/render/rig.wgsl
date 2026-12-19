@@ -145,8 +145,9 @@ fn lifted(point: vec2<f32>) -> vec2<f32> {
 }
 
 // Where a point of her canvas goes in clip space (`gl_Position` in the web's vertex stages), by the arithmetic the web's
-// is compiled to on Metal: 2 / c, then one fused multiply and add. Written `p / c * 2.0 - 1.0`, it is the quotient that is
-// rounded: wgpu compiles its Metal modules to keep positions as written. Some vertices then land a last place from the web's.
+// is compiled to on Metal: 2 / c, then one fused multiply and add. Written `(1.0 - p.y / c.y * 2.0) * rows`, it is not
+// fused where her canvas is drawn upside down (`rows` −1): wgpu compiles its Metal modules to keep positions as written.
+// Some vertices then land a last place up or down from the web's.
 fn on_canvas(p: vec2<f32>) -> vec4<f32> {
     let per = 2.0 * (1.0 / frame.canvas.xy);
     return vec4<f32>(fma(p.x, per.x, -1.0), fma(-p.y, per.y, 1.0) * rows, 0.0, 1.0);
