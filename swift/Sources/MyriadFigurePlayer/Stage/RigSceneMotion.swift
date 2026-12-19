@@ -85,19 +85,32 @@ public struct RigSceneMotion: Sendable {
     private static func softLayers(_ b: RigSceneBindings) -> [RigSoftBodyMotion.Layer] {
         zip(b.geometry.layers,b.layers).map { .init(rest: $0.0.rest,binding: $0.1.local.secondary) }
     }
-    public init(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
-        self.bindings = bindings; self.outfit = outfit
-        let doc = bindings.geometry.artwork.document
-        // bodyFrames.ts:180/268 (e235667a5, 318ecb73b, 80ceeb944): a standing figure's bones; with them the figure sways
-        // from its feet, hips and shoulders together, and its skirt trails as its material sets it.
-        // The sway a figure has room for on its canvas (bodyFrames.ts:174, 8632852fd).
-        // With its trunk's shell and chest it leans in depth and comes after a directed turn (FigureBody.of: figurePitchOf, FigureTurn).
+    // What `init` makes her of, each part a function of its own: its stack copies, large in unoptimized code, are gone
+    // before her arms are bound.
+    private static func figureBody(_ doc: RigPlaybackDocument) -> RigFigureBody? {
         let lean = doc.shellProfile.torso.map { RigFigureBody.Lean(anchors: doc.anchors,torso: $0,chestY: doc.chestProfile.centerY) }
-        let figure = RigFigureBody(anchors: doc.anchors,parts: doc.partProfile,stance: doc.figureStance,canvas: .init(layers: doc.layers.map { ($0.x,$0.y,$0.w,$0.h) },width: doc.pixelCanvas.width),lean: lean)
-        standing = .init(anchors: doc.anchors,withLean: figure != nil,skirt: RigPartPhysics.skirtTuning(RigPartPhysics.movingPart(doc.partProfile,layer: "bottomwear")),shiftShare: figure?.hipShift)
-        continuousMouth = try RigContinuousMouth.Setup.prepare(bindings.geometry.artwork).map { try RigContinuousMouth($0) }
-        var frame = doc.secondaryFrame(highCollar: Self.profile(bindings,outfit: outfit).highCollar)
-        frame.standing = standing?.frame
+        return RigFigureBody(anchors: doc.anchors,parts: doc.partProfile,stance: doc.figureStance,canvas: .init(layers: doc.layers.map { ($0.x,$0.y,$0.w,$0.h) },width: doc.pixelCanvas.width),lean: lean)
+    }
+    private static func legOrder(_ bindings: RigSceneBindings) -> RigLegOrder? {
+        RigLegOrder(zip(bindings.geometry.layers,bindings.surfaces.attachments.entries).map { g,entry in
+            var side = g.entry.source.side
+            if case .leg(let leg)? = bindings.hosts[g.id]?.binding.input.standing { side = leg.side }
+            return .init(name: g.entry.source.name,role: g.entry.source.role,side: side,hostName: entry.attachment?.hostName,rides: entry.rides) })
+    }
+    private static func glints(_ bindings: RigSceneBindings) -> RigAccessoryGlint.Glints {
+        let artwork = bindings.geometry.artwork, face = artwork.document.anchors.face
+        return .init(found: bindings.geometry.layers.compactMap { g in
+            let s = g.entry.source
+            guard RigAccessoryGlint.roles.contains(s.role), !g.entry.cut else { return nil }
+            let spots = RigAccessoryGlint.spots(role: s.role,rect: (s.x,s.y,s.w,s.h),image: artwork.images[g.id])
+            return spots.isEmpty ? nil : (g.id,s.name,g.rest,g.indices,spots)
+        },faceWidth: face.x1 - face.x0)
+    }
+    /// Her body's frame before her physics has it.
+    private static func frameAtRest(_ bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?, standing: RigStanding.Frame?, figure: RigFigureBody?) -> RigSecondaryDeformation.Frame {
+        let doc = bindings.geometry.artwork.document
+        var frame = doc.secondaryFrame(highCollar: profile(bindings,outfit: outfit).highCollar)
+        frame.standing = standing
         frame.figure = figure
         // A figure's trunk turns deep while its neck stays near the axis (figureShellProfile, bodyBinding.ts:81).
         if figure != nil { frame.torsoProfile = RigTorso.figureProfile(frame.torsoProfile) }
@@ -106,13 +119,23 @@ public struct RigSceneMotion: Sendable {
         // The share of the torso's turn its body keys show; a standing figure turns by its legs' and shoes' keys only,
         // at the torso's whole turn (bodyFrames.ts, 1196e1684, 13e30083f, 8a73bdb5d).
         frame.bodyKeyShare = RigBodyTurnKeyforms.bodyKeyShare(doc)
+        return frame
+    }
+    public init(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
+        self.bindings = bindings; self.outfit = outfit
+        let doc = bindings.geometry.artwork.document
+        // bodyFrames.ts:180/268 (e235667a5, 318ecb73b, 80ceeb944): a standing figure's bones; with them the figure sways
+        // from its feet, hips and shoulders together, and its skirt trails as its material sets it.
+        // The sway a figure has room for on its canvas (bodyFrames.ts:174, 8632852fd).
+        // With its trunk's shell and chest it leans in depth and comes after a directed turn (FigureBody.of: figurePitchOf, FigureTurn).
+        let figure = Self.figureBody(doc)
+        standing = .init(anchors: doc.anchors,withLean: figure != nil,skirt: RigPartPhysics.skirtTuning(RigPartPhysics.movingPart(doc.partProfile,layer: "bottomwear")),shiftShare: figure?.hipShift)
+        continuousMouth = try RigContinuousMouth.Setup.prepare(bindings.geometry.artwork).map { try RigContinuousMouth($0) }
+        var frame = Self.frameAtRest(bindings,outfit: outfit,standing: standing?.frame,figure: figure)
         physics = try .init(configuration: doc.physicalConfiguration,frame: &frame,layers: Self.softLayers(bindings))
         secondary = frame; presentation = try .init(configuration: doc.visibleConfiguration); collar = bindings.geometry.collar?.mesh
         // A leg or a shoe is on the leg it stands on (bindStanding): one its package gives no side, on the side it is drawn on.
-        legOrder = RigLegOrder(zip(bindings.geometry.layers,bindings.surfaces.attachments.entries).map { g,entry in
-            var side = g.entry.source.side
-            if case .leg(let leg)? = bindings.hosts[g.id]?.binding.input.standing { side = leg.side }
-            return .init(name: g.entry.source.name,role: g.entry.source.role,side: side,hostName: entry.attachment?.hostName,rides: entry.rides) })
+        legOrder = Self.legOrder(bindings)
         let rests = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
         positions = rests
         // A side whose gesture arms carry a model plays them as it, taken from the atlas as the package gives it, her cloths
@@ -124,13 +147,7 @@ public struct RigSceneMotion: Sendable {
         poseKey = .init(geometry: bindings.geometry,arms: modelled.named,collar: (bindings.geometry.collar?.mesh.deformed.count ?? 0) * 2,mouth: continuousMouth != nil)
         // The highlights on each piece of jewellery drawn from the atlas, read off its pixels as bound (layerGpuBinding.ts):
         // a piece cut out of a layer it shared draws pixels of its own and does not glint.
-        let artwork = bindings.geometry.artwork, face = doc.anchors.face
-        glints = .init(found: bindings.geometry.layers.compactMap { g in
-            let s = g.entry.source
-            guard RigAccessoryGlint.roles.contains(s.role), !g.entry.cut else { return nil }
-            let spots = RigAccessoryGlint.spots(role: s.role,rect: (s.x,s.y,s.w,s.h),image: artwork.images[g.id])
-            return spots.isEmpty ? nil : (g.id,s.name,g.rest,g.indices,spots)
-        },faceWidth: face.x1 - face.x0)
+        glints = Self.glints(bindings)
     }
     /// Compile the replacement first. If binding fails, the current outfit remains usable. What the web's stage keeps
     /// across a package taken in place of its own (stage.ts `commitSwap`) goes on as it was: her jaw, chest spring,

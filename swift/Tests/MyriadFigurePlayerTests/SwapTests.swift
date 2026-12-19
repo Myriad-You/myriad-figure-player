@@ -84,35 +84,34 @@ private struct Spinning: RigDriving, Sendable {
 /// (`verticesDrawn`) and 1e-5 there (seen: 5e-5).
 private let placeTolerance = 2e-4
 
-// On the main thread: binding a package takes more stack than a test task's thread has, in a debug build.
-@Test @MainActor func aPackageReplacedMidMotionGoesOnAsTheTypeScriptPlayerGoesOn() throws {
+@Test func aPackageReplacedMidMotionGoesOnAsTheTypeScriptPlayerGoesOn() throws {
     try replacedMidMotion(try swapOracle())
 }
 
 /// The same with both packages standing (`swap-oracle-standing.json`): her arms hang from her bones.
-@Test @MainActor func aStandingPackageReplacedMidMotionSwingsHerArmsOnAsTheTypeScriptPlayerDoes() throws {
+@Test func aStandingPackageReplacedMidMotionSwingsHerArmsOnAsTheTypeScriptPlayerDoes() throws {
     try replacedMidMotion(try swapOracle("swap-oracle-standing"))
 }
 
 /// Each side's pendulum and the lead and follow of her lift go on in a package that shows nothing of them, and the next
 /// package's sleeve from there: from a bust with no sleeve, and from her standing, her arm only hanging.
-@Test(arguments: ["swap-oracle-from-bare", "swap-oracle-from-standing"]) @MainActor func aSleeveGoesOnFromAPackageThatHadNoneOrStood(_ name: String) throws {
+@Test(arguments: ["swap-oracle-from-bare", "swap-oracle-from-standing"]) func aSleeveGoesOnFromAPackageThatHadNoneOrStood(_ name: String) throws {
     try replacedMidMotion(try swapOracle(name))
 }
 
 /// From where her shoulders, chest and chin were on a package drawn smaller or larger, nothing of her is flung.
-@Test(arguments: ["swap-oracle-from-smaller", "swap-oracle-from-larger"]) @MainActor func aPackageAfterOneDrawnSmallerOrLargerGoesOnAsTheTypeScriptPlayerGoesOn(_ name: String) throws {
+@Test(arguments: ["swap-oracle-from-smaller", "swap-oracle-from-larger"]) func aPackageAfterOneDrawnSmallerOrLargerGoesOnAsTheTypeScriptPlayerGoesOn(_ name: String) throws {
     try replacedMidMotion(try swapOracle(name))
 }
 
 /// A chest that did not move says nothing of how the next one moves, and one that is not to takes nothing on.
-@Test(arguments: ["swap-oracle-from-man", "swap-oracle-to-man"]) @MainActor func aPackageWhoseChestIsOffTakesHerPlaceAndGivesItUpAsTheTypeScriptPlayerHasIt(_ name: String) throws {
+@Test(arguments: ["swap-oracle-from-man", "swap-oracle-to-man"]) func aPackageWhoseChestIsOffTakesHerPlaceAndGivesItUpAsTheTypeScriptPlayerHasIt(_ name: String) throws {
     try replacedMidMotion(try swapOracle(name))
 }
 
 /// A chest off between two that are on takes none of the first's motion to the last (`carryChestSpring` with no scale): her
 /// top goes as after one that never moved. After a chest that was on, it goes on as that was moving.
-@Test @MainActor func aChestOffBetweenTwoThatAreOnLeavesTheNextAtRest() throws {
+@Test func aChestOffBetweenTwoThatAreOnLeavesTheNextAtRest() throws {
     let oracle = try swapOracle("swap-oracle-from-man"), (man, woman) = try swapPackages(oracle)
     /// Her top in the frames after the second of two swaps, the packages taken in turn while her head and body go.
     func top(_ first: RigPreviewAsset, _ second: RigPreviewAsset) throws -> [[Double]] {
@@ -133,7 +132,7 @@ private let placeTolerance = 2e-4
     #expect(apart(moving, still) > 0.1, "\(apart(moving, still)) px: her chest was to be moving")
 }
 
-@MainActor private func replacedMidMotion(_ oracle: [String: Any]) throws {
+private func replacedMidMotion(_ oracle: [String: Any]) throws {
     let swapAt = try #require(oracle["swapAt"] as? Int), dt = oracleNumber(oracle["dt"])
     let (first, next) = try swapPackages(oracle)
     // Nothing in it is random; seeded as the oracle's all the same.
@@ -214,7 +213,7 @@ private let placeTolerance = 2e-4
 
 /// Her driving is measured anew on the package she takes (`measurePackage`): a bust replaced by a standing figure is
 /// driven as one.
-@Test @MainActor func herDrivingTakesTheNextPackageAsItIs() throws {
+@Test func herDrivingTakesTheNextPackageAsItIs() throws {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../src/fixtures/test-figure/manifest.json").standardizedFileURL
     let manifest = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     var playback = try #require(manifest["anime25dPlayback"] as? [String: Any])
@@ -410,6 +409,8 @@ private func settling(_ scene: RigSceneMotion) -> [Int] {
 /// bodySwap.test.ts: a package taken in place of another has her stance and sways settle for two steps, and on her first
 /// step after it, with her physics, her locks hang still for two steps and what hangs from her for two frames; not her
 /// first package, nor one taken with her physics off.
+// (On the main thread: in a debug build this test's own frames, players and scenes held by value, leave too little of a
+// test thread's stack for hers.)
 @Test @MainActor func herHairAndWhatHangsFromHerHangStillAfterASwapNotOnHerFirstPackage() throws {
     var player = try RigFigurePlayer(asset: try hangingFigure(next: false), random: { 0.5 })
     #expect(player.scene.secondary.figure != nil && player.scene.standing != nil)

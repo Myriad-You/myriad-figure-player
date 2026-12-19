@@ -145,7 +145,7 @@ private func digest(_ text: String) -> String {
     }
 }
 
-// On the main thread, these: binding a package takes more stack than a test task's thread has, in a debug build.
+// On the main thread, these: they share the players made, and her renderer is the main thread's.
 @Test @MainActor func herPosesAreToldAsTheTypeScriptPlayerTellsThem() throws {
     for of in try poseOracle()["cases"].array {
         var her = try posedPlayer(of)

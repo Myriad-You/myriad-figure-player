@@ -208,7 +208,7 @@ private func near(_ a: Double, _ b: Any?, _ what: String) {
 
 /// A standing figure's frame (a scene of the test playback, standing on a ground at 600) with the turn of these tests:
 /// `turn` its directed turn, none for one that is not under way.
-@MainActor private func figureFrame(turn: RigFigureTurn? = nil) throws -> RigSecondaryDeformation.Frame {
+private func figureFrame(turn: RigFigureTurn? = nil) throws -> RigSecondaryDeformation.Frame {
     guard case .object(var document) = try JSONDecoder().decode(JSONValue.self, from: try playback(sampleLayers)), case .object(var anchors) = document["anchors"] else {
         throw FigureError.invalid("playback")
     }
@@ -234,7 +234,7 @@ private func moved(_ x: Double, _ y: Double, _ vertex: Int, _ binding: RigSecond
     return p.x - x
 }
 
-@Test @MainActor func aLegsTopGoesWithTheTrunksCylinderAndIsItsOwnColumnBelow() throws {
+@Test func aLegsTopGoesWithTheTrunksCylinderAndIsItsOwnColumnBelow() throws {
     let rest = lattice(legBox, 12, 10)
     let column = try #require(Columns.bind(rest: rest, box: legBox, art: leaningLeg(), ground: stance))
     let trunk = try #require(column.trunk)
@@ -268,7 +268,7 @@ private func moved(_ x: Double, _ y: Double, _ vertex: Int, _ binding: RigSecond
     #expect(at(82, try layerBinding(nil, count: rest.count)) == 0)
 }
 
-@Test @MainActor func inADirectedTurnUnderWayALegIsAsFarRoundAsTheHipsHaveCome() throws {
+@Test func inADirectedTurnUnderWayALegIsAsFarRoundAsTheHipsHaveCome() throws {
     let rest = lattice(legBox, 12, 10)
     let column = try #require(Columns.bind(rest: rest, box: legBox, art: leaningLeg(), ground: stance))
     var turn = RigFigureTurn(chestY: 300, hipsY: 600, legSpan: 200)

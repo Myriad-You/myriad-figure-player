@@ -140,7 +140,7 @@ private func pieceFigure(_ figure: [String: Any], swinging: Bool) throws -> RigS
     return try asset.prepareSceneBindings()
 }
 
-@Test @MainActor func aFiguresPieceSwingsFromWhereHerBodyCarriesItEveryFrame() throws {
+@Test func aFiguresPieceSwingsFromWhereHerBodyCarriesItEveryFrame() throws {
     // The oracle's figures (a collar told by its label, a skirt meshed along its drawing, a bow on her as she stands),
     // turning, leaning and rising in a breeze: each frame her top is where her garment carried it (as drawn without its
     // part) swung by its piece's physics at her physical time, with her physics and breeze, on its own screen. (The

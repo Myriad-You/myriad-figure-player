@@ -33,7 +33,7 @@ private func leaningFigure(standing: Bool = true) throws -> RigSceneMotion {
 }
 
 /// Steps her `frames` sixtieths of a second with `driver`, as a host steps her (`RigBodyPosture`), and draws the last.
-@MainActor private func held(_ scene: inout RigSceneMotion, _ driver: RigDriver, frames: Int) throws -> RigSceneMotion.Frame {
+private func held(_ scene: inout RigSceneMotion, _ driver: RigDriver, frames: Int) throws -> RigSceneMotion.Frame {
     var posture = RigBodyPosture(), frame: RigSceneMotion.Frame?
     for i in 1...frames {
         let input = posture.step(driver, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60)
@@ -56,8 +56,7 @@ private func positions(_ frame: RigSceneMotion.Frame, _ scene: RigSceneMotion, _
 
 private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a, b).map { simd_length($0 - $1) }.max() ?? 0 }
 
-// (On the main thread: a scene's frame is deep for a debug test thread's stack.)
-@Test @MainActor func aStandingFigureLeansOnHerBonesNotByHerShader() throws {
+@Test func aStandingFigureLeansOnHerBonesNotByHerShader() throws {
     var leaning = still(); leaning.bodyPitch = 0.8
     // Standing: her lean is in her bones and her pose inertia carries it; her shader's posture does not pitch her.
     var upright = try leaningFigure(), scene = try leaningFigure()
@@ -77,7 +76,7 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     #expect(try #require(pitched.bodyLift?.pitch) > 0.1)
 }
 
-@Test @MainActor func aLayerHerShaderCarriesWholeLeansAtItsMiddle() throws {
+@Test func aLayerHerShaderCarriesWholeLeansAtItsMiddle() throws {
     var leaning = still(); leaning.bodyPitch = 0.8
     var upright = try leaningFigure(), scene = try leaningFigure()
     let i = try #require(scene.bindings.geometry.layers.firstIndex { $0.entry.source.name == "badge" })
@@ -94,7 +93,7 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     #expect(abs(Double(m[7]) - (Double(m0[7]) * carry.scale + carry.y)) < 1e-2)
 }
 
-@Test @MainActor func herHeadHangsFromHerLeanAsItDoesFromHerChest() throws {
+@Test func herHeadHangsFromHerLeanAsItDoesFromHerChest() throws {
     var leaning = still(); leaning.bodyPitch = 0.8
     var scene = try leaningFigure()
     _ = try held(&scene, leaning, frames: 60)
@@ -108,7 +107,7 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     #expect(abs(Double(head[6]) - (Double(chest[6]) * pitch.head.scale + pitch.head.x)) < 1e-3)
 }
 
-@Test @MainActor func herNodRecruitsHerLeanTheWayTheWebHasIt() throws {
+@Test func herNodRecruitsHerLeanTheWayTheWebHasIt() throws {
     // Looking down (her head's pitch), her body's own pitch follows it, and her trunk leans by the opposite of that.
     var nodding = still(); nodding.angleY = 1
     var scene = try leaningFigure(), posture = RigBodyPosture()
@@ -122,7 +121,7 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     #expect(pitch.angle < 0)
 }
 
-@Test @MainActor func aLeanDirectedTakesThePlaceOfTheOneHerNodRecruits() throws {
+@Test func aLeanDirectedTakesThePlaceOfTheOneHerNodRecruits() throws {
     // Her lean directed (all its authority), her nod recruits none of it (bodyFrames.ts:345, `1 - directedBodyWeight`).
     var nodding = still(); nodding.angleY = 1; nodding.bodyPitch = 0.5
     var scene = try leaningFigure(), posture = RigBodyPosture()
@@ -135,7 +134,7 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     #expect(pitch.angle > 0)
 }
 
-@Test @MainActor func herTrunkComesRoundAfterHerChestInADirectedTurn() throws {
+@Test func herTrunkComesRoundAfterHerChestInADirectedTurn() throws {
     // Turning as asked, her chest leads and her hips come after it: her topwear below her chest is not as far round yet.
     // Held (no physics), nothing comes after anything: all of her is where her chest's turn has it.
     func turned(physics: Bool) throws -> (RigSceneMotion, RigFigureTurn) {
@@ -162,7 +161,7 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     #expect(abs(point(loose, 250).x - point(stiff, 250).x) < 1e-9)
 }
 
-@Test @MainActor func herSkirtIsLeftUpOverHerHipsAsSheLeansThenFallsAfter() throws {
+@Test func herSkirtIsLeftUpOverHerHipsAsSheLeansThenFallsAfter() throws {
     // Leaning in, her hips drop under her (figurePitch hipsDown): her hem is left up over them, then falls after
     // (standing.ts:246); held, it hangs as it did. Held without physics, it is where her hips are at once.
     var leaning = still(); leaning.bodyPitch = 0.8
@@ -194,7 +193,7 @@ private func farthest(_ a: [SIMD2<Float>], _ b: [SIMD2<Float>]) -> Float { zip(a
     }
 }
 
-@Test @MainActor func herSkirtTrailsHerHipsAcrossAsSheLeansTurned() throws {
+@Test func herSkirtTrailsHerHipsAcrossAsSheLeansTurned() throws {
     // Turned, her lean takes her hips across the picture as well (figurePitch hipsAcross): her hem trails them
     // (standing.ts:226), though she shifts her weight to neither leg.
     var leaning = still(); leaning.bodyPitch = 0.6
