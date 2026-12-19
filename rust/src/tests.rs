@@ -785,6 +785,21 @@ fn a_canvas_is_at_least_a_pixel_either_way() {
     assert_ne!(refused(1.0, 1.0), Some("rig canvas invalid"));
 }
 
+/// No document with a key twice is a package (docs/format.md §1.1), and no shared case can write one. What a field the
+/// player does not read holds is passed over.
+#[test]
+fn a_canvas_or_mouth_with_a_key_twice_is_refused() {
+    let text = String::from_utf8(manifest(vec![layer("face", "face", None, None, [0.0, 0.0, 1.0, 1.0])])).unwrap();
+    let read = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        Playback::read(text.replacen(from, to, 1).as_bytes()).is_ok()
+    };
+    assert!(!read("\"width\":300", "\"width\":300,\"width\":8192.0001"));
+    assert!(!read("\"fillRatio\":0.5", "\"fillRatio\":0.5,\"fillRatio\":0.5"));
+    assert!(!read("\"neutralization\":0", "\"neutralization\":0,\"neutralization\":0"));
+    assert!(read("\"fillRatio\":0.5", "\"fillRatio\":0.5,\"note\":1e400"));
+}
+
 /// Each case's package read as it expects: `set`, then `remove`, on one of `packages`.
 fn agrees(packages: &serde_json::Value, cases: &serde_json::Value) {
     let mut wrong = Vec::new();

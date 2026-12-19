@@ -940,24 +940,38 @@ impl Credit {
     }
 }
 
-/// A JSON object, and nothing else: serde reads an array of a struct's values in their order as it too, which the web
-/// refuses.
-fn record<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<T, D::Error> {
-    of_fields(serde_json::Map::deserialize(d)?)
+/// A `T` read from a JSON object, and nothing else: serde reads an array of a struct's values in their order as it too,
+/// which the web refuses.
+struct Record<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Record<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Fields<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Fields<T> {
+            type Value = T;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+            }
+        }
+        d.deserialize_map(Fields(std::marker::PhantomData)).map(Record)
+    }
 }
 
-/// A `record`, none or null.
-fn optional_record<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Option<T>, D::Error> {
-    Option::<serde_json::Map<_, _>>::deserialize(d)?.map(of_fields).transpose()
+fn record<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Record::deserialize(d).map(|r| r.0)
 }
 
-/// An array of `record`s.
-fn records<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
-    Vec::<serde_json::Map<_, _>>::deserialize(d)?.into_iter().map(of_fields).collect()
+/// A `Record`, none or null.
+fn optional_record<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    Ok(Option::<Record<T>>::deserialize(d)?.map(|r| r.0))
 }
 
-fn of_fields<T: serde::de::DeserializeOwned, E: serde::de::Error>(fields: serde_json::Map<String, serde_json::Value>) -> Result<T, E> {
-    serde_json::from_value(serde_json::Value::Object(fields)).map_err(E::custom)
+/// An array of `Record`s.
+fn records<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    Ok(Vec::<Record<T>>::deserialize(d)?.into_iter().map(|r| r.0).collect())
 }
 
 /// A version, of a package or a block in it: a JSON number that is a whole, non-negative number (format §3.1).
