@@ -8,6 +8,7 @@ use crate::package::{Atlas, Playback, Rig};
 use crate::render::{ATLAS_FORMAT, Renderer};
 use crate::stage::{Pose, Sticker};
 use crate::tests::{gpu, layer, manifest, png_bytes, png_of, staged};
+use crate::tests_pose::read_back;
 
 /// Where the GPU puts a pixel's four samples (WebGPU's standard pattern, as Metal's and Direct3D's
 /// default), from its top left corner, rows down. (A GLES driver may place them otherwise; the test of
@@ -174,4 +175,121 @@ fn her_thinking_sticker_is_where_it_is_placed_on_her_canvas_drawn_upside_down() 
     let ring = shown(8..25);
     assert!(ring > 40, "{ring} pixels of it where it is placed");
     assert_eq!(shown(55..72), 0, "where it would lie turned the wrong way");
+}
+
+/// A vertex lands where the web's does on Metal: its place divided by her canvas and doubled as one multiple, and one
+/// taken off in the same rounding. Some thousand triangles drawn by `vs`, each pixel how far across its triangle it is,
+/// are those drawn at the places that arithmetic gives here; rounded at each step, as wgpu's Metal modules round
+/// `p / c * 2 - 1`, a few dozen of them are not.
+#[test]
+fn a_vertex_is_put_on_her_canvas_in_one_rounding() {
+    let source = include_str!("../render/rig.wgsl");
+    // What is drawn at a place of her canvas, the thinking sticker too, is put there by the one function.
+    assert_eq!((source.matches("out.position = ").count(), source.matches("out.position = on_canvas(p);").count()), (2, 2));
+    let Some((_one_at_a_time, device, queue)) = gpu() else {
+        assert!(std::env::var_os("MYRIAD_REQUIRE_GPU").is_none(), "MYRIAD_REQUIRE_GPU is set and no GPU adapter was found");
+        eprintln!("no GPU here; skipped");
+        return;
+    };
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(
+            format!(
+                "{source}
+@vertex fn put(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) layer: u32) -> Out {{
+    var out: Out;
+    out.position = vec4<f32>(position, 0.0, 1.0);
+    out.uv = uv;
+    return out;
+}}
+@fragment fn across(in: Out) -> @location(0) vec4<f32> {{ return vec4<f32>(in.uv, 0.0, 1.0); }}
+"
+            )
+            .into(),
+        ),
+    });
+    // Her canvas, and the target it is drawn into: in cells of 32 pixels, a triangle each.
+    let (canvas, (w, h)) = ([1133.25f32, 1511.0], (1024u32, 1344u32));
+    let mut seed = 1u32;
+    let mut random = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as f32 / (1 << 24) as f32
+    };
+    let (mut places, mut clips) = (Vec::<[f32; 5]>::new(), Vec::<[f32; 5]>::new());
+    for cell in 0..(w / 32) * (h / 32) {
+        let corner = [(cell % (w / 32)) as f32, (cell / (w / 32)) as f32];
+        for at in [[0.0, 0.0], [16.0, 0.0], [0.0, 16.0]] {
+            let p: [f32; 2] = std::array::from_fn(|i| (corner[i] * 32.0 + at[i] + random() * 15.0) / [w, h][i] as f32 * canvas[i]);
+            let across = random() + 1.0;
+            places.push([p[0], p[1], across, 0.0, 0.0]);
+            clips.push([p[0].mul_add(2.0 * (1.0 / canvas[0]), -1.0), (-p[1]).mul_add(2.0 * (1.0 / canvas[1]), 1.0), across, 0.0, 0.0]);
+        }
+    }
+    let buffer = |bytes: &[u8], usage| {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: bytes.len() as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        queue.write_buffer(&buffer, 0, bytes);
+        buffer
+    };
+    let mut frame = [0.0f32; 128];
+    frame[..2].copy_from_slice(&canvas);
+    let frame = buffer(bytemuck::cast_slice(&frame), wgpu::BufferUsages::UNIFORM);
+    let drawn = |entry: &str, vertices: &[[f32; 5]]| {
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: None,
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 20, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32] })],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("across"), compilation_options: Default::default(), targets: &[Some(wgpu::TextureFormat::R32Float.into())] }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&Default::default());
+        let vertices = buffer(bytemuck::cast_slice(vertices), wgpu::BufferUsages::VERTEX);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&pipeline);
+            if entry == "vs" {
+                let entries = [wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }];
+                pass.set_bind_group(0, &device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &pipeline.get_bind_group_layout(0), entries: &entries }), &[]);
+            }
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.draw(0..places.len() as u32, 0..1);
+        }
+        queue.submit([encoder.finish()]);
+        read_back(&device, &queue, &target, (w, h))
+    };
+    let (hers, put) = (drawn("vs", &places), drawn("put", &clips));
+    // By triangle: whether it was drawn, and whether all of it is the same.
+    let cells = (w / 32 * (h / 32)) as usize;
+    let (mut seen, mut other) = (vec![false; cells], vec![false; cells]);
+    for (i, (a, b)) in hers.chunks_exact(4).zip(put.chunks_exact(4)).enumerate() {
+        let cell = i / w as usize / 32 * (w as usize / 32) + i % w as usize / 32;
+        seen[cell] |= b != [0; 4];
+        other[cell] |= a != b;
+    }
+    let (seen, other) = (seen.iter().filter(|v| **v).count(), other.iter().filter(|v| **v).count());
+    assert!(seen > 1000, "{seen}");
+    // Elsewhere the multiply and the add may be two roundings, by the driver's leave.
+    assert!(if cfg!(target_os = "macos") { other == 0 } else { other < seen / 4 }, "{other} of {seen} triangles");
 }
