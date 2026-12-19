@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use crate::package::{Layer, Playback};
+use crate::package::{Layer, Playback, loose, loose_fields, manifest_fields};
 use crate::pose::js_string;
 
 /// What versions 7 and 8 carry version 9's layer fields under (`PIECES_LAYER_FIELDS`, `PIECES_CARRIED_SUFFIX`).
@@ -42,8 +42,8 @@ impl Told {
 
 /// Keeps with each of `playback`'s layers what the package says of it, to be told once they are cut, sorted and split.
 pub(crate) fn keep(playback: &mut Playback, manifest: &[u8]) {
-    let Ok(mut manifest) = serde_json::from_slice::<Value>(manifest) else { return };
-    let Some(Value::Array(layers)) = manifest.pointer_mut("/anime25dPlayback/layers").map(Value::take) else { return };
+    let said = || loose::<Vec<Value>>(loose_fields(manifest_fields(manifest)?.get("anime25dPlayback")?)?.get("layers")?);
+    let Some(layers) = said() else { return };
     let carried = playback.version != 9;
     for (layer, said) in playback.layers.iter_mut().zip(layers) {
         let Value::Object(mut said) = said else { continue };

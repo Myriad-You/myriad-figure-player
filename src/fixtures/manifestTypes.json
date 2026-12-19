@@ -1,0 +1,255 @@
+{
+  "about": "Manifests whose `outfitProfile` and `parts` are of types they should not be, read by all three players' tests: the Rust and Swift ports play every one of them, as the web's player does, which checks the playback alone (its test reads what her motion takes from the manifest). Each case's `fields` are a manifest's, as JSON text, put beside a playback. `outfit` is what her motion takes from her clothes, a scale that is null as if it were not written; `parts` is each part's id, slot and variant as the Rust port gives them (`Playback::parts`; an id that is no string is empty). Neither the web's player nor the Swift port gives her parts.",
+  "cases": [
+    {
+      "name": "neither written",
+      "fields": "",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "both as a package has them",
+      "fields": "\"outfitProfile\":{\"topologies\":[\"long-skirt\"],\"secondaryPartIds\":[],\"torsoTwistScale\":0.5,\"secondaryMotionScale\":0.25},\"parts\":[{\"id\":\"a25d-topwear\",\"slot\":\"body\",\"variant\":\"coat\"},{\"id\":\"a25d-face\"}]",
+      "outfit": {
+        "torsoTwistScale": 0.5,
+        "secondaryMotionScale": 0.25
+      },
+      "parts": [
+        [
+          "a25d-topwear",
+          "body",
+          "coat"
+        ],
+        [
+          "a25d-face",
+          null,
+          null
+        ]
+      ]
+    },
+    {
+      "name": "parts null",
+      "fields": "\"parts\":null",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "parts a string",
+      "fields": "\"parts\":\"a25d-topwear\"",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "parts a number",
+      "fields": "\"parts\":3",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "parts an object",
+      "fields": "\"parts\":{\"id\":\"a25d-topwear\"}",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "parts of what are no objects",
+      "fields": "\"parts\":[null,\"a25d-topwear\",7,[\"a25d-topwear\"],{\"id\":\"a25d-topwear\",\"slot\":\"body\",\"variant\":\"coat\"}]",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": [
+        [
+          "",
+          null,
+          null
+        ],
+        [
+          "",
+          null,
+          null
+        ],
+        [
+          "",
+          null,
+          null
+        ],
+        [
+          "",
+          null,
+          null
+        ],
+        [
+          "a25d-topwear",
+          "body",
+          "coat"
+        ]
+      ]
+    },
+    {
+      "name": "a part's id a number",
+      "fields": "\"parts\":[{\"id\":7,\"slot\":\"body\",\"variant\":\"coat\"}]",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": [
+        [
+          "",
+          "body",
+          "coat"
+        ]
+      ]
+    },
+    {
+      "name": "a part's id null",
+      "fields": "\"parts\":[{\"id\":null,\"slot\":\"body\"}]",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": [
+        [
+          "",
+          "body",
+          null
+        ]
+      ]
+    },
+    {
+      "name": "a part's slot a list",
+      "fields": "\"parts\":[{\"id\":\"a25d-topwear\",\"slot\":[\"body\"],\"variant\":\"coat\"}]",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": [
+        [
+          "a25d-topwear",
+          null,
+          "coat"
+        ]
+      ]
+    },
+    {
+      "name": "a part's variant a boolean",
+      "fields": "\"parts\":[{\"id\":\"a25d-topwear\",\"slot\":\"body\",\"variant\":true}]",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": [
+        [
+          "a25d-topwear",
+          "body",
+          null
+        ]
+      ]
+    },
+    {
+      "name": "an outfit null",
+      "fields": "\"outfitProfile\":null",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "an outfit a string",
+      "fields": "\"outfitProfile\":\"long-skirt\"",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "an outfit a number",
+      "fields": "\"outfitProfile\":0.5",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "an outfit a list",
+      "fields": "\"outfitProfile\":[0.5,0.25]",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "an outfit of no scales",
+      "fields": "\"outfitProfile\":{}",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "a twist that is a string",
+      "fields": "\"outfitProfile\":{\"torsoTwistScale\":\"0.5\",\"secondaryMotionScale\":0.25}",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": 0.25
+      },
+      "parts": []
+    },
+    {
+      "name": "a twist null",
+      "fields": "\"outfitProfile\":{\"torsoTwistScale\":null,\"secondaryMotionScale\":0.25}",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": 0.25
+      },
+      "parts": []
+    },
+    {
+      "name": "arms that are a boolean",
+      "fields": "\"outfitProfile\":{\"torsoTwistScale\":0.5,\"secondaryMotionScale\":true}",
+      "outfit": {
+        "torsoTwistScale": 0.5,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "arms that are an object",
+      "fields": "\"outfitProfile\":{\"torsoTwistScale\":0.5,\"secondaryMotionScale\":{\"value\":0.25}}",
+      "outfit": {
+        "torsoTwistScale": 0.5,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    },
+    {
+      "name": "both scales of other types",
+      "fields": "\"outfitProfile\":{\"torsoTwistScale\":[0.5],\"secondaryMotionScale\":\"0.25\"}",
+      "outfit": {
+        "torsoTwistScale": null,
+        "secondaryMotionScale": null
+      },
+      "parts": []
+    }
+  ]
+}
