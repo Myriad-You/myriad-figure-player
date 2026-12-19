@@ -814,6 +814,9 @@ fn what_is_beside_the_playback_never_has_a_package_refused() {
     }
     let deep = format!("\"outfitProfile\":{}{},", "[".repeat(300), "]".repeat(300));
     assert!(read(&deep) == plain);
+    // A scale too large for a number is none, the other one kept, as on the web; the Swift port reads no such manifest.
+    let large = Playback::read(format!("{{\"outfitProfile\":{{\"torsoTwistScale\":1e400,\"secondaryMotionScale\":0.25}},\"anime25dPlayback\":{playback}}}").as_bytes()).unwrap();
+    assert_eq!(large.outfit, Some(crate::Outfit { torso_twist_scale: None, secondary_motion_scale: Some(0.25) }));
     // Nothing that is no JSON is read, and her playback is held to all it was.
     let read = |text: &str| Playback::read(text.as_bytes()).map(|_| ()).map_err(|e| e.0);
     assert_eq!(read(&format!("{{\"parts\":[nul],\"anime25dPlayback\":{playback}}}")), Err("unreadable rig playback"));

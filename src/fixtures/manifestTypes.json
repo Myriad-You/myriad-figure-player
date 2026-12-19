@@ -225,15 +225,6 @@
       "parts": []
     },
     {
-      "name": "a twist too large for a number",
-      "fields": "\"outfitProfile\":{\"torsoTwistScale\":1e400,\"secondaryMotionScale\":0.25}",
-      "outfit": {
-        "torsoTwistScale": null,
-        "secondaryMotionScale": 0.25
-      },
-      "parts": []
-    },
-    {
       "name": "arms that are a boolean",
       "fields": "\"outfitProfile\":{\"torsoTwistScale\":0.5,\"secondaryMotionScale\":true}",
       "outfit": {

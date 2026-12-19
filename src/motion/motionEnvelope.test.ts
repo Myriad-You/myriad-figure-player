@@ -69,6 +69,9 @@ test('an outfit of a type it should not be is as if it were not written, as in t
     assert.equal(profile.torso.limit, outfit.torsoTwistScale ?? 1, name)
     assert.equal(profile.rigidArm.limit, outfit.secondaryMotionScale ?? 1, name)
   }
+  // Too large for a number: the Rust port takes it so too; the Swift port reads no such manifest.
+  const large = deriveAnime25DMotionEnvelopeProfile({ layers: [{ role: 'handwear' }] }, JSON.parse('{"outfitProfile":{"torsoTwistScale":1e400,"secondaryMotionScale":0.25}}') as Anime25DMotionEnvelopeManifest)
+  assert.deepEqual([large.torso.limit, large.rigidArm.limit], [1, 0.25])
 })
 
 test('outfit calibration limits torso and rigid sleeve motion and redistributes it', () => {
