@@ -1,6 +1,7 @@
 import Foundation
 
-/// rig/types.ts:221. Retains the whole package, including fields unused by the native player.
+/// `isRigManifest` (src/package/manifest/manifestValidation.ts; its type is types.ts beside it): a whole package, every
+/// field held to its rule. Retains the whole package, including fields unused by the native player.
 /// Embedded playback additionally passes the native executable-document boundary.
 public struct RigManifestDocument: Sendable {
     public struct SemanticAnchor: Sendable {

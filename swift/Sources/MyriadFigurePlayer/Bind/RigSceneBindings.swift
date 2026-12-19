@@ -112,13 +112,14 @@ extension RigPreviewAsset {
     }
     /// With the chest weighted by `chestWeights` instead (nil: the whole topwear is the chest's).
     public func prepareSceneBindings(chestWeights: RigChestPhysics.WeightField?) throws -> RigSceneBindings { try .init(geometry: prepareSceneGeometry(),chestWeights: chestWeights) }
-    /// buildChestWeightField over the manifest as it was read and validated (`value`), nil without a manifest. (Only the
-    /// first topwear part is ever read, so only it is projected. A package compiled by the host keeps its numbers as
-    /// float32, so its weights are not the decimal text the web reads, to the last bit.)
+    /// buildChestWeightField over the manifest as it was read, nil without a manifest or without the bone or the part in
+    /// it (it need not be a whole package). (Only the first topwear part is ever read, so only it is projected. A
+    /// package compiled by the host keeps its numbers as float32, so its weights are not the decimal text the web reads,
+    /// to the last bit.)
     private func manifestChestWeightField() -> RigChestPhysics.WeightField? {
-        guard let manifest else { return nil }
+        guard let v = manifestFields else { return nil }
         func number(_ v: JSONValue) -> Double { v.finiteNumber ?? .nan }
-        let v = manifest.value, topwear = v["parts"].array.first { $0["id"].string == "a25d-topwear" }
+        let topwear = v["parts"].array.first { $0["id"].string == "a25d-topwear" }
         return RigChestPhysics.WeightField.build(.init(
             bones: v["bones"].array.map { .init(id: $0["id"].string ?? "") },
             parts: topwear.map { part in

@@ -47,16 +47,14 @@ func playsAsTheTypeScriptPlayer(_ name: String) throws -> (numbers: Worst, eyes:
     let oracle = try drivingOracle()
     let figures = try #require(oracle["figures"] as? [[String: Any]])
     let figure = try #require(figures.first { $0["name"] as? String == name })
-    // Her playback alone (the test figure's manifest is no full package); her outfit is handed in as the manifest has it.
-    let playback = try JSONSerialization.data(withJSONObject: try #require((figure["manifest"] as? [String: Any])?["anime25dPlayback"]))
-    let asset = try RigPreviewAsset(playbackData: playback, atlasData: try testFigureAtlas())
-    let outfitFields = (figure["manifest"] as? [String: Any])?["outfitProfile"] as? [String: Any]
-    let outfit = outfitFields.map { RigMotionEnvelope.Outfit(torsoTwistScale: ($0["torsoTwistScale"] as? NSNumber)?.doubleValue,
-                                                            secondaryMotionScale: ($0["secondaryMotionScale"] as? NSNumber)?.doubleValue) }
+    // Her manifest as it is (the test figure's is no whole package), her outfit read from it.
+    let manifest = try #require(figure["manifest"] as? [String: Any])
+    let asset = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: manifest), atlasData: try testFigureAtlas())
+    #expect(asset.manifest == nil && (asset.outfit == nil) == (manifest["outfitProfile"] == nil), "\(name)")
     let draws = try #require(figure["draws"] as? [Double])
     let drawn = Draws(draws)
     let random: @Sendable () -> Double = { drawn.next() }
-    var player = try RigFigurePlayer(bindings: try asset.prepareSceneBindings(), outfit: outfit, random: random)
+    var player = try RigFigurePlayer(asset: asset, random: random)
 
     // Bound as the TypeScript stage binds her: what the driving measured, and her envelope.
     let measured = try #require(figure["measured"] as? [String: Any])
@@ -165,10 +163,7 @@ func playsAsTheTypeScriptPlayer(_ name: String) throws -> (numbers: Worst, eyes:
     for figure in figures {
         let name = try #require(figure["name"] as? String)
         let manifest = try #require(figure["manifest"] as? [String: Any])
-        let playback = try JSONSerialization.data(withJSONObject: try #require(manifest["anime25dPlayback"]))
-        let fields = manifest["outfitProfile"] as? [String: Any]
-        let outfit = fields.map { RigMotionEnvelope.Outfit(torsoTwistScale: ($0["torsoTwistScale"] as? NSNumber)?.doubleValue, secondaryMotionScale: ($0["secondaryMotionScale"] as? NSNumber)?.doubleValue) }
-        let bindings = try RigPreviewAsset(playbackData: playback, atlasData: try testFigureAtlas()).prepareSceneBindings()
+        let asset = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: manifest), atlasData: try testFigureAtlas())
         // A host's own driving: the basic one inside, keeping what it was told of her body.
         struct Spy: RigDriving, Sendable {
             var inner = RigBasicDriving(random: { 0.5 })
@@ -182,7 +177,7 @@ func playsAsTheTypeScriptPlayer(_ name: String) throws -> (numbers: Worst, eyes:
             func measureCapabilities(_ document: RigPlaybackDocument, body: RigBoundBody) -> [String] { body.arms + (body.torsoVolume ? ["torso"] : []) }
             mutating func bindCapabilities(_ capabilities: [String]) { body = .init(torsoVolume: capabilities.contains("torso"), arms: capabilities.filter { $0 != "torso" }) }
         }
-        let player = try RigFigurePlayer(bindings: bindings, outfit: outfit, driving: Spy())
+        let player = try RigFigurePlayer(asset: asset, driving: Spy())
         let body = try #require(player.driving.body, "\(name): told")
         // The test figure's shell turns her torso as a volume (on, half blended, its torso too).
         #expect(body.torsoVolume, "\(name): torso")
