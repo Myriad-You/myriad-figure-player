@@ -4,15 +4,16 @@
 #   GH_REPO=owner/name sh scripts/check-release-ci.sh <full commit sha>
 #
 # Finds the ci workflow's run for the push of this commit to main (the newest, if it was pushed more than once) and
-# passes only if that run has finished and every job of its latest attempt succeeded, test, rust and swift among
-# them. A run re-run with failed jobs counts by its latest attempt; one being re-run is still running. Fails, saying
-# why, when there is no such run (the commit was never the head of a push to main, or CI skipped it), the run is
-# queued or running, or a job did not succeed. Needs gh and jq, and a token that can read Actions (GH_TOKEN).
+# passes only if that run has finished and every job of its latest attempt succeeded, test, rust, swift and
+# swift-debug among them. A run re-run with failed jobs counts by its latest attempt; one being re-run is still
+# running. Fails, saying why, when there is no such run (the commit was never the head of a push to main, or CI
+# skipped it), the run is queued or running, or a job did not succeed. Needs gh and jq, and a token that can read
+# Actions (GH_TOKEN).
 set -eu
 
 sha="${1:-}"
 repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}"
-required="test rust swift"
+required="test rust swift swift-debug"
 
 fail() {
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
@@ -54,7 +55,7 @@ failed="$(printf '%s' "$jobs" | jq -r '[.jobs[] | select(.status != "completed" 
   fail "ci run $id for $sha on main ($conclusion) has jobs that did not succeed: $failed. Re-run them (gh run rerun $id --failed) or fix main, then re-run this workflow. $url"
 for name in $required; do
   printf '%s' "$jobs" | jq -e --arg name "$name" 'any(.jobs[]; .name == $name)' > /dev/null ||
-    fail "ci run $id for $sha on main has no '$name' job: the release needs test, rust and swift to have run. $url"
+    fail "ci run $id for $sha on main has no '$name' job: the release needs each of these to have run: $required. $url"
 done
 [ "$conclusion" = success ] ||
   fail "ci run $id for $sha on main concluded $conclusion. $url"

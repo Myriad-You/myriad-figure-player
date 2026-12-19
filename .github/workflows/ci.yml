@@ -1,8 +1,8 @@
 name: ci
 
 # release.yml publishes a tag only if this workflow's run for the tagged commit's push to main finished with every job
-# succeeded, among them jobs named exactly test, rust and swift (scripts/check-release-ci.sh): renaming those, or
-# skipping a job on push, blocks releases until the script follows.
+# succeeded, among them jobs named exactly test, rust, swift and swift-debug (scripts/check-release-ci.sh): renaming
+# those, or skipping a job on push, blocks releases until the script follows.
 on:
   push:
     branches: [main]
@@ -193,14 +193,25 @@ jobs:
   # -enable-testing for the tests' @testable imports and -assert-config Debug to keep the standard library's debug
   # checks an optimised build drops (the bounds of unsafe buffers among them) as `swift test` unoptimised has them. The
   # test step runs what the build step built: without --skip-build, `swift test` would build it all again (it turns
-  # testability on its own way). The library is built unoptimised first as well, as an app's debug build compiles it:
-  # the two configurations do not always report the same (Swift 6.3 refused, optimising only, what RigSceneRenderer's
-  # `pictured` now works round). Of that build one test is run: what stack she takes, whose frames are far larger
-  # unoptimised, so the optimised run says nothing of it.
+  # testability on its own way).
   swift:
     runs-on: macos-26
     env:
       SWIFT_FLAGS: -c release -Xswiftc -enable-testing -Xswiftc -assert-config -Xswiftc Debug
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version && swift --version
+      - run: swift build --build-tests $SWIFT_FLAGS
+      - run: swift test --skip-build $SWIFT_FLAGS
+        env:
+          MYRIAD_REQUIRE_GPU: '1'
+
+  # The same player built unoptimised, as an app's debug build compiles it: the two configurations do not always report
+  # the same (Swift 6.3 refused, optimising only, what RigSceneRenderer's `pictured` now works round). Of that build one
+  # test is run: what stack she takes, whose frames are far larger unoptimised, so the optimised run says nothing of it.
+  # A job of its own, beside the optimised one, as the two one after the other were the longest job by far.
+  swift-debug:
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -version && swift --version
@@ -210,7 +221,3 @@ jobs:
           set -o pipefail
           swift test --skip-build --filter sheIsMadeAndSteppedOnABackgroundThreadsStack 2>&1 | tee "$RUNNER_TEMP/stack.txt"
           grep -q 'Test run with 1 test ' "$RUNNER_TEMP/stack.txt"
-      - run: swift build --build-tests $SWIFT_FLAGS
-      - run: swift test --skip-build $SWIFT_FLAGS
-        env:
-          MYRIAD_REQUIRE_GPU: '1'
