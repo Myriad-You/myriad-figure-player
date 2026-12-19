@@ -6,8 +6,7 @@ import Testing
 /// Packages that read otherwise than an import writes them (a chest turned off, as a man's is; a layer, a profile, a
 /// skeleton missing; scripts/variants.ts), as the TypeScript player draws them: rust/fixtures/variant-oracle.json, from
 /// rust/scripts/variant-oracle.ts; the Rust port holds itself to the same file.
-// On the main thread: binding a package takes more stack than a test task's thread has, in a debug build.
-@Test @MainActor func packagesNoImportWritesAreDrawnAsTheTypeScriptPlayerDrawsThem() throws {
+@Test func packagesNoImportWritesAreDrawnAsTheTypeScriptPlayerDrawsThem() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     func read(_ path: String) throws -> [String: Any] {
         try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: path))) as? [String: Any])

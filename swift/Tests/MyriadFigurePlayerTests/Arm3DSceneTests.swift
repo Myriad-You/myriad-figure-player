@@ -109,7 +109,7 @@ private func relayered(_ f: RigSceneMotion.Frame, _ change: (RigSceneMotion.Laye
 
 private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMotion.Layer { try #require(f.layers.first { $0.id == id }) }
 
-// (On the main thread: a scene's frame is deep for a debug test thread's stack.)
+// (On the main thread, as the scene they share is, bound once.)
 @Test @MainActor func aModelledSideIsPlayedAsItsModelAndTheOtherFlatWhatHerBodyAnswersBoth() throws {
     var (scene, ids) = try armedScene()
     let (armL, wave, point, necklace) = (try #require(ids["armL"]), try #require(ids["wave"]), try #require(ids["point"]), try #require(ids["necklace"]))

@@ -6,8 +6,7 @@ import Testing
 /// Which of her mouths shows as the maniac's comes up over her speaking one, stays half way and goes down, as the
 /// TypeScript player has it: rust/fixtures/mouth-oracle.json, from rust/scripts/mouth-oracle.ts; the Rust port holds
 /// itself to the same file.
-// On the main thread: binding a package takes more stack than a test task's thread has, in a debug build.
-@Test @MainActor func herMouthUnderTheManiacsIsTheOneTheTypeScriptPlayerShows() throws {
+@Test func herMouthUnderTheManiacsIsTheOneTheTypeScriptPlayerShows() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     func read(_ path: String) throws -> [String: Any] {
         try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: path))) as? [String: Any])

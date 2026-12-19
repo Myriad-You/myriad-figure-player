@@ -195,7 +195,8 @@ jobs:
   # test step runs what the build step built: without --skip-build, `swift test` would build it all again (it turns
   # testability on its own way). The library is built unoptimised first as well, as an app's debug build compiles it:
   # the two configurations do not always report the same (Swift 6.3 refused, optimising only, what RigSceneRenderer's
-  # `pictured` now works round).
+  # `pictured` now works round). Of that build one test is run: what stack she takes, whose frames are far larger
+  # unoptimised, so the optimised run says nothing of it.
   swift:
     runs-on: macos-26
     env:
@@ -203,7 +204,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -version && swift --version
-      - run: swift build
+      - run: swift build --build-tests
+      - run: swift test --skip-build --filter sheIsMadeAndSteppedOnABackgroundThreadsStack
       - run: swift build --build-tests $SWIFT_FLAGS
       - run: swift test --skip-build $SWIFT_FLAGS
         env:

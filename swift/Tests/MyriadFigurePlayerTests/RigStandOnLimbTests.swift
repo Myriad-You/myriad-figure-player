@@ -50,7 +50,7 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
     try #require(scene.bindings.geometry.layers.firstIndex { $0.entry.source.name == name })
 }
 
-@Test @MainActor func herLegsAndShoesOfNoSideStandOnTheSidesTheyAreDrawnOnAndTradePlacesAsHers() throws {
+@Test func herLegsAndShoesOfNoSideStandOnTheSidesTheyAreDrawnOnAndTradePlacesAsHers() throws {
     let sided = try shod(), sideless = try shod(sided: false)
     for name in ["legwear-L", "legwear-R", "footwear-L", "footwear-R"] {
         let own = try index(sideless, name)
@@ -64,7 +64,7 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
     #expect(sideless.legOrder?.sides == sided.legOrder?.sides)
 }
 
-@Test @MainActor func onlyAPieceOnHerLowerLegStandsWithTheLimbItIsHeldOn() throws {
+@Test func onlyAPieceOnHerLowerLegStandsWithTheLimbItIsHeldOn() throws {
     let scene = try shod(), entries = scene.bindings.surfaces.attachments.entries, layers = scene.bindings.layers
     let shoe = try index(scene, "footwear-L"), laces = try index(scene, "laces"), tag = try index(scene, "tag"), bow = try index(scene, "bow"), charm = try index(scene, "charm")
     let shoeID = scene.bindings.geometry.layers[shoe].id
@@ -121,7 +121,7 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
 }
 
 /// Steps her `frames` sixtieths of a second with `driver`, as a host steps her (`RigBodyPosture`), and draws the last.
-@MainActor private func held(_ scene: inout RigSceneMotion, _ driver: RigDriver, frames: Int) throws -> RigSceneMotion.Frame {
+private func held(_ scene: inout RigSceneMotion, _ driver: RigDriver, frames: Int) throws -> RigSceneMotion.Frame {
     var posture = RigBodyPosture(), frame: RigSceneMotion.Frame?
     for i in 1...frames {
         let input = posture.step(driver, scene: scene, time: Double(i) / 60, elapsed: 1.0 / 60)
@@ -131,8 +131,7 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
     return try #require(frame)
 }
 
-// (On the main thread: a scene's frame is deep for a debug test thread's stack.)
-@Test @MainActor func aTagHangingFromHerShoeIsPlacedByItsAnchorAloneAndLacesTurnWithTheShoe() throws {
+@Test func aTagHangingFromHerShoeIsPlacedByItsAnchorAloneAndLacesTurnWithTheShoe() throws {
     var driver = RigDriver.workbench
     driver.idle = false; driver.hairWind = false; driver.blink = false; driver.breathing = false; driver.talk = false
     driver.torsoTurn = 0.8; driver.bodyPitch = 0.6
@@ -175,7 +174,7 @@ private func index(_ scene: RigSceneMotion, _ name: String) throws -> Int {
 
 // What rides a standing sleeve takes the sleeve's column at its anchor and a pixel across (bindAttachmentRide), not the
 // sleeve's own per vertex; where it is placed without the sleeve's mesh, by its binding alone, that column turns it.
-@Test @MainActor func whatRidesAStandingSleeveTurnsByTheSleevesColumnAtItsAnchor() throws {
+@Test func whatRidesAStandingSleeveTurnsByTheSleevesColumnAtItsAnchor() throws {
     var driver = RigDriver.workbench
     driver.idle = false; driver.hairWind = false; driver.blink = false; driver.breathing = false; driver.talk = false
     driver.torsoTurn = 0.8
