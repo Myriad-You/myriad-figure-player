@@ -22,8 +22,9 @@ import { resolveAnime25DLayerSemantics } from '../package/anime25dLayerSemantics
 import { atlasTexelsPerUnit } from '../render/atlasSampling'
 
 // An outfit swap in two halves: everything the next outfit needs is measured and made here, beside the live one
-// and touching nothing of it; the stage then takes it in a step that cannot fail, and so asks nothing more of the
-// package. A swap that fails here leaves the figure on screen exactly as it was.
+// and touching nothing of it; the stage then takes it in a step that cannot fail. What that step asks of the package
+// is read here too, but for what it does without: glints, modelled arms and an editor's additions, left out where
+// they cannot be made. A swap that fails here leaves the figure on screen exactly as it was.
 
 /** A package measured for the driving, the body and the face, not yet the live one. */
 export interface PackageState<Measured = unknown> {

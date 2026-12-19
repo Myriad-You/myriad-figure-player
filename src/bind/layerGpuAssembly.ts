@@ -22,6 +22,7 @@ import { bindAnime25DLayerAttachment, bindNeckwearBridge } from '../clothes/laye
 import { layerMount } from '../clothes/layerMount'
 import { piecePhysicsFor } from '../clothes/piecePhysics'
 import { shareSurfacePatch, surfacePixels, wornSurface } from '../clothes/wornSurface'
+import { packageLayerOf } from '../edit/editPreview'
 import { resolveAnime25DExpressionDeformation } from '../face/expressionDeformation'
 import { bindKeyedGaze } from '../face/keyedGaze'
 import { bindAnime25DEyeFeature } from '../face/layerDeformation'
@@ -301,6 +302,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   const hairRoots = bindHairRootMotion(source, secondaryDeformation, rest, indices)
   const layer: Anime25DGpuLayer = {
     source,
+    packageName: packageLayerOf(source).name,
     baseRole,
     rest,
     deformed: deformationPolicy.localDynamic ? rest.slice() : rest,

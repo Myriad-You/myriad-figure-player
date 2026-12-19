@@ -92,11 +92,9 @@ export function applyEditPreview(
     const shift = new Float32Array([clampedShare(step.hue, 180) / 2, clampedShare(step.saturation, 100), clampedShare(step.lightness, 100), 1])
     for (const name of step.layers) shifts.set(name, shift)
   }
-  // With nothing marked by name, no layer is asked its name: an outfit is being taken, and asks nothing of its package.
-  const named = hidden.size > 0 || selected.size > 0 || shifts.size > 0
   // A layer's followers (a glint, which comes and goes) are not marked: they go where it goes (renderer.ts).
   for (const layer of layers) {
-    const name = named ? packageLayerOf(layer.source).name : ''
+    const name = layer.packageName ?? packageLayerOf(layer.source).name
     const own: Anime25DEditLook = { hidden: hidden.has(name), shift: shifts.get(name) ?? null, selected: selected.has(name), opacity: Math.min(1, added.get(layer)?.opacity ?? 1) }
     layer.editLook = own.hidden || own.shift || own.selected || own.opacity < 1 ? own : undefined
   }

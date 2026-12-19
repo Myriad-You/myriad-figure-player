@@ -1,13 +1,17 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DEditPreview } from '../edit/editPreview'
 import type { Anime25DPlaybackDocument } from '../package/types'
+import type { Anime25DStage } from './stage'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { variant } from '../../scripts/variants'
 import { fakePage } from '../bind/atlasReads.test-support'
 import { FigurePlayer } from '../player/player'
+import { atlasTexelsPerUnit } from '../render/atlasSampling'
 import { conformancePackage, fakeCanvas, installStagePage, newGlLedger } from './stage.test-support'
 
-// A swap whose package fails as it is read, at any read of it: the outfit on screen stays as it was, and nothing of
-// the one that failed is left on the GPU (stage.ts, replaceLivePackage).
+// A swap whose package fails as it is read, at the first or the last read of any field of it: the outfit on screen
+// stays as it was, and nothing of the one that failed is left on the GPU (stage.ts, replaceLivePackage).
 
 const ATLAS = 'atlas.png'
 
@@ -45,27 +49,33 @@ function heldBy(player: FigurePlayer): string {
 }
 
 /** A player showing the smallest package, its GL objects counted and the vertices and numbers it sends the GPU kept. */
-async function shown() {
+async function shown(preview: Anime25DEditPreview | null = null) {
   const ledger = { ...newGlLedger(), held: new Map<unknown, Float32Array>(), floats: [] as [string, number][] }
   const player = new FigurePlayer(fakeCanvas(ledger), conformancePackage(), undefined, () => 0.5)
   await player.loadAtlas(ATLAS)
   player.resize(300, 400, 1)
+  const stage = (player as unknown as { stage: Anime25DStage }).stage
+  stage.previewEdits(preview)
   for (let i = 0; i < 5; i++) player.tick(1 / 60)
-  return { ledger, player }
+  return { ledger, player, stage }
 }
 
-// Version 7 is read into a copy; a version 9 package is held as it is given, its layers too.
-const packages: [string, () => Anime25DPlaybackDocument][] = [['version 7', conformancePackage], ['version 9, in pieces', () => variant('pieces')]]
+// Version 7 is read into a copy; a version 9 package is held as it is given, its layers too. The second with an
+// editor's preview open, which marks layers by their names.
+const packages: [string, () => Anime25DPlaybackDocument, Anime25DEditPreview | null][] = [
+  ['version 7', conformancePackage, null],
+  ['version 9, in pieces, a preview open', () => variant('pieces'), { hidden: ['headwear-bow'], selected: ['face'], recolor: [{ layers: ['topwear'], hue: 40, saturation: 0, lightness: 0 }] }],
+]
 
-for (const [name, next] of packages) {
-  test(`a swap that fails at any read of its package leaves the figure as it was (${name})`, async () => {
+for (const [name, next, preview] of packages) {
+  test(`a swap that fails as its package is read leaves the figure as it was (${name})`, async () => {
     const restore = installStagePage(fakePage({ width: 200, height: 240 }), true)
-    let her = await shown()
-    const still = await shown()
+    let her = await shown(preview)
+    const still = await shown(preview)
     try {
       // How often each field is read in a swap that is taken.
       const reads = new Map<string, number>()
-      const other = await shown()
+      const other = await shown(preview)
       await other.player.replaceLivePackage(read(next(), path => reads.set(path, (reads.get(path) ?? 0) + 1)), undefined, ATLAS)
       other.player.dispose()
       assert.ok(reads.size > 50, `${reads.size} fields read`)
@@ -85,7 +95,7 @@ for (const [name, next] of packages) {
           if (said === `no ${field}` && left.length === 0 && !changed) continue
           wrong.push(`${field}, read ${at} of ${times}: ${said}${changed ? ', she changed' : ''}${left.length > 0 ? `, left ${left.join(', ')}` : ''}`)
           her.player.dispose()
-          her = await shown()
+          her = await shown(preview)
         }
       }
       assert.equal(wrong.join('\n'), '')
@@ -106,3 +116,24 @@ for (const [name, next] of packages) {
     }
   })
 }
+
+test('an outfit is taken with what was read of its package: its closed eyes, its atlas\'s scale, its face\'s width, its layers\' names', async () => {
+  const restore = installStagePage(fakePage({ width: 200, height: 240 }), true)
+  const { player, stage } = await shown({ hidden: ['headwear-bow'] })
+  try {
+    const next = variant('pieces')
+    const eye = next.layers.find((layer: { name: string }) => layer.name === 'eyelash-R')
+    next.layers.push({ ...eye, name: 'eye-close2-R', role: 'eye-close2', fade: 'eyeClose' })
+    await player.replaceLivePackage(next, undefined, ATLAS)
+    const taken = stage as unknown as { closedEyes: { available: boolean[] }; atlasTexelsPerUnit: number; glints: { faceWidth: number }; layers: Anime25DGpuLayer[] }
+    assert.deepEqual(taken.closedEyes.available, [false, true])
+    const { face } = next.anchors
+    assert.equal(taken.glints.faceWidth, face.x1 - face.x0)
+    assert.equal(taken.atlasTexelsPerUnit, atlasTexelsPerUnit(next.layers, 200))
+    assert.notEqual(taken.atlasTexelsPerUnit, 1)
+    assert.deepEqual(taken.layers.filter(layer => layer.editLook?.hidden).map(layer => layer.source.name), ['headwear-bow'])
+  } finally {
+    player.dispose()
+    restore()
+  }
+})

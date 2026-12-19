@@ -19,6 +19,8 @@ function eyeMaskChannel(layer: Anime25DRenderableLayer): 0 | 1 | null {
 
 export interface Anime25DRenderableLayer {
   source: Anime25DPlaybackLayer
+  /** The name of the package's layer it is drawn for (packageLayerOf), read as it is made: an editor's preview marks it by it. */
+  packageName?: string
   vao: WebGLVertexArrayObject | null
   indexCount: number
   layerTransform: Float32Array

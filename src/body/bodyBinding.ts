@@ -43,7 +43,7 @@ interface BodyLayerBinding {
 /** A package measured for the body, not yet the one it moves. */
 export interface BodyBinding {
   anchors: Anime25DPlayback['anchors']
-  /** The anchors' face scale and whether the chest moves, read here: bind() reads nothing of the package. */
+  /** The anchors' face scale and whether the chest moves, read here: bind() cannot fail. */
   faceScale: number
   chestEnabled: boolean
   figure: FigureBody | null
