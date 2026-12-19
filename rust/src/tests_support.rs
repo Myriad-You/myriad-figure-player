@@ -83,6 +83,17 @@ pub(crate) fn quiet_shell() -> Value {
            "torso": {"enabled": false, "blend": 0, "centerX": 150, "radiusX": 100, "radiusZ": 60}})
 }
 
+/// A mouth profile that bridges nothing, its outlines as high as a mouth `manifest` draws, as every package carries one
+/// (`isAnime25DMouthProfile`).
+pub(crate) fn quiet_mouth() -> Value {
+    let mouths = crate::package::MOUTHS;
+    let silhouette = |material: &&str| json!({"material": material, "centerX": 150, "centerY": 175, "width": 20, "height": 10, "leftCornerY": 175, "rightCornerY": 175, "fillRatio": 0.5, "aperture": 0.5});
+    let bridges = mouths.iter().enumerate().flat_map(|(i, first)| {
+        mouths[i + 1..].iter().map(move |second| json!({"first": first, "second": second, "widthScale": 1, "heightScale": 1, "neutralization": 0, "centerOffsetX": 0, "centerOffsetY": 0}))
+    });
+    json!({"version": 1, "source": "alpha-contour", "silhouettes": mouths.iter().map(silhouette).collect::<Vec<_>>(), "bridges": bridges.collect::<Vec<_>>()})
+}
+
 /// A version 7 package of `layers` on a 300 × 400 canvas, its eyes' anchors those of the oracle's eye.
 pub(crate) fn manifest_of(layers: Vec<Value>) -> Vec<u8> {
     let parts: Vec<Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
@@ -103,6 +114,7 @@ pub(crate) fn manifest_of(layers: Vec<Value>) -> Vec<u8> {
                         "eyeR": {"x0": 160, "x1": 200, "y0": 100, "y1": 120, "icx": 180, "icy": 110, "closeY": 114}},
             "layers": layers,
             "shellProfile": quiet_shell(),
+            "mouthProfile": quiet_mouth(),
         }
     }))
     .unwrap()
