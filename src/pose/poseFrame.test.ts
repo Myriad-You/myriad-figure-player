@@ -61,7 +61,7 @@ test('the brows show as the pose says, and as the figure\'s own do for a pose th
   assert.equal(poseFits(figure, '0-key', { ...pose(POSE_VERSION), browOverHair: 0.1 }), true)
 })
 
-test('a hanging piece is taken as it was last uploaded, not as a move too small to upload left it', () => {
+test('a hanging piece is taken as it was last uploaded, whatever its vertices say since', () => {
   const layer = (over: object) => ({ source: { name: 'x', role: 'neckwear' }, vertexBuffer: {}, layerTransform: new Float32Array(9), frameOpacity: 1, rest: Float32Array.of(0, 0), deformed: Float32Array.of(1, 1), ...over })
   const layers = [layer({}), layer({ hangBend: Float32Array.of(1), uploaded: Float32Array.of(0.5, 0.5) }), layer({ hangBend: Float32Array.of(1) })]
   const hanging = { ...figure, layers } as unknown as PoseFigure

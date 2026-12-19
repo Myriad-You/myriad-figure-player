@@ -85,7 +85,7 @@ test('a cut ribbon bends from its cut by its swing; a cut gem only at its link',
   const c = Math.cos(angle)
   const s = Math.sin(angle)
   const swung = Float32Array.of(c, s, 0, -s, c, 0, 50 - c * 50 + s * 40, 40 - s * 50 - c * 40, 1)
-  assert.ok(bendHanging(layer.hangBend, hostCarry, swung, rest, layer.deformed))
+  assert.ok(bendHanging(layer.hangBend, hostCarry, swung, rest, layer.deformed, rest))
   assert.deepEqual(Array.from(layer.deformed.subarray(0, 2)), [50, 40], 'the cut does not open')
   assert.ok(Math.abs(layer.deformed[2] - (50 - s * 120)) < 1e-3 && Math.abs(layer.deformed[3] - (40 + c * 120)) < 1e-3, 'the end swings with it')
   const gem = { ...layer, rest: Float32Array.of(50, 40, 50, 80, 50, 160), hangBend: null as Float32Array | null, deformed: null }
