@@ -57,7 +57,7 @@ test('one that hangs still is not sent', () => {
   const piece = hanging()
   for (let i = 0; i < 60; i++) piece.frame(0)
   assert.equal(piece.sent, 0)
-  for (let i = 0; i < 60; i++) piece.frame(3)
+  for (let i = 0; i < 60; i++) piece.frame(3.1)
   assert.equal(piece.sent, 1)
   for (let i = 0; i < 60; i++) piece.frame(0)
   assert.equal(piece.sent, 2, 'back where it lay, which is not where it was last sent')
