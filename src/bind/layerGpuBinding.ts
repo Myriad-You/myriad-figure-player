@@ -102,7 +102,7 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   earSide?: number
   /** A piece cut out of its host bends from its cut by its swing: each vertex's share (bindHangBend). */
   hangBend?: Float32Array | null
-  /** For one that bends so (a move too small is not uploaded, `bendHanging`): its vertices as last uploaded, its rest before. */
+  /** For one that bends so: its vertices as last uploaded, its rest before; sent again when they are elsewhere (`bendHanging`). */
   uploaded?: Float32Array
   /** A hanging piece cut out of the layer it shared draws its own pixels (partSplit); released with the layer. */
   cutTexture?: Anime25DOwnTexture | null

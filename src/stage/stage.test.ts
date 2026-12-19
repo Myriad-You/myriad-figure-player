@@ -51,7 +51,7 @@ async function loaded(onPageOnly: boolean) {
   return { page, restore, ledger, player, live: { ...ledger.live } }
 }
 
-test('a hanging piece\'s pose is what the GPU has of it, though a move too small to send left it elsewhere, and a shown pose puts that back', async () => {
+test('a hanging piece\'s pose is what the GPU has of it, sent whenever it has moved, and a shown pose puts that back', async () => {
   const page = fakePage({ width: 200, height: 240 })
   const restore = installStagePage(page, true)
   const held = new Map<unknown, Float32Array>()
@@ -81,21 +81,24 @@ test('a hanging piece\'s pose is what the GPU has of it, though a move too small
     const x = () => held.get(vertexBuffer)![0]! - rest[0]!
     tick(0)
     assert.equal(x(), 0)
-    const still = tick(0.0005)
-    assert.equal(still.sent, 0, 'too small a move to send')
+    const still = tick(0)
+    assert.equal(still.sent, 0, 'still')
     assert.deepEqual(still.pose.layers[0]!.vertices, rest, 'never sent: as it lies at rest')
     const swung = tick(8)
     assert.equal(swung.sent, 1)
     const drawn = held.get(vertexBuffer)!.slice()
     assert.equal(Math.round(x()), 8)
-    const after = tick(8.0005)
+    const after = tick(8)
     assert.equal(after.sent, 0)
-    assert.notDeepEqual(layer.deformed, drawn)
     assert.deepEqual(after.pose.layers[0]!.vertices, drawn)
     assert.ok(player.renderPose(still.pose))
     assert.equal(x(), 0)
-    tick(8.0008)
+    tick(8)
     assert.deepEqual(held.get(vertexBuffer), drawn, 'as she was without the pose shown')
+    const slow = tick(8.0005)
+    assert.equal(slow.sent, 1, 'however little it moves')
+    assert.deepEqual(held.get(vertexBuffer), layer.deformed)
+    assert.deepEqual(slow.pose.layers[0]!.vertices, layer.deformed)
     // Sent on and back: each time by where it was last sent, not by where it was first.
     tick(16)
     assert.equal(Math.round(x()), 16)

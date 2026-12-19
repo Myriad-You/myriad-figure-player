@@ -134,9 +134,9 @@ export function bindHangBend(layer: {
 /**
  * Bends a cut piece's vertices by its swing: `host` carries it as drawn,
  * `swung` where its swing would carry it whole (both column-major 3×3).
- * Returns whether a vertex is far enough from where the GPU has it (`onGpu`)
- * to be sent. Not from where it was last frame: a slow swing moves less than
- * that every frame, and would never be sent however far it went.
+ * Returns whether a vertex is elsewhere than the GPU has it (`onGpu`), however
+ * little: a slow swing moves next to nothing each frame, and left unsent would
+ * be drawn further and further from where it is.
  */
 export function bendHanging(
   weights: Readonly<Float32Array>,
@@ -166,9 +166,9 @@ export function bendHanging(
     const w = weights[i]
     const nx = x + w * (r0 * x + r3 * y + r6 - x)
     const ny = y + w * (r1 * x + r4 * y + r7 - y)
-    moved ||= Math.abs(nx - onGpu[i * 2]) > 1e-3 || Math.abs(ny - onGpu[i * 2 + 1]) > 1e-3
     deformed[i * 2] = nx
     deformed[i * 2 + 1] = ny
+    moved ||= deformed[i * 2] !== onGpu[i * 2] || deformed[i * 2 + 1] !== onGpu[i * 2 + 1]
   }
   return moved
 }
