@@ -71,7 +71,7 @@ pub(crate) fn cuts_out(part: &Part, canvas: [f64; 2]) -> bool {
 /// atlas region moved to the taller atlas.
 pub(crate) fn split(playback: &mut Playback, pixels: &mut Pixels) {
     let (width, height) = (pixels.width, pixels.height);
-    let canvas = [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64];
+    let canvas = [playback.canvas_width(), playback.canvas_height()];
     let cuts = cut(&playback.layers, playback.part_profile.as_ref().map_or(&[][..], |p| &p.parts), canvas, height, |layer| pixels.layer(layer));
     if cuts.is_empty() {
         return;

@@ -762,9 +762,30 @@ fn a_package_is_taken_or_refused_as_every_reader_of_the_format_does() {
     // contracts/figure_package_conformance.json, which the server's and the TypeScript player's validators are held to.
     let cases: serde_json::Value = serde_json::from_str(include_str!("../../contracts/figure_package_conformance.json")).unwrap();
     assert!(cases["cases"].as_array().is_some_and(|cases| cases.len() > 40));
+    agrees(&cases["packages"], &cases["cases"]);
+}
+
+#[test]
+fn a_package_is_taken_or_refused_as_the_other_players_do() {
+    // src/fixtures/packageIntake.json: cases the shared copy does not hold yet, on its packages.
+    let shared: serde_json::Value = serde_json::from_str(include_str!("../../contracts/figure_package_conformance.json")).unwrap();
+    let cases: serde_json::Value = serde_json::from_str(include_str!("../../src/fixtures/packageIntake.json")).unwrap();
+    assert!(cases["cases"].as_array().is_some_and(|cases| !cases.is_empty()));
+    agrees(&shared["packages"], &cases["cases"]);
+    // A chest taken on her canvas's edge is hers to breathe with, as the web's is.
+    let mut edge = shared["packages"]["v8"].clone();
+    edge["pixelCanvas"] = json!({"width": 100.1, "height": 120.1});
+    edge["chestProfile"]["centerX"] = json!(100.1);
+    edge["chestProfile"]["centerY"] = json!(120.1);
+    let playback = Playback::read(json!({"anime25dPlayback": edge}).to_string().as_bytes()).unwrap();
+    assert!(crate::chest::Chest::new(&playback).is_some());
+}
+
+/// Each case's package read as it expects: `set`, then `remove`, on one of `packages`.
+fn agrees(packages: &serde_json::Value, cases: &serde_json::Value) {
     let mut wrong = Vec::new();
-    for case in cases["cases"].as_array().unwrap() {
-        let mut package = cases["packages"][case["package"].as_str().unwrap()].clone();
+    for case in cases.as_array().unwrap() {
+        let mut package = packages[case["package"].as_str().unwrap()].clone();
         for put in case["set"].as_array().into_iter().flatten() {
             let (within, key) = put[0].as_str().unwrap().rsplit_once('/').unwrap();
             match package.pointer_mut(within).unwrap() {

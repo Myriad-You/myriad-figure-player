@@ -1,0 +1,325 @@
+{
+  "about": "Accept and reject cases for the figure package that contracts/figure_package_conformance.json does not hold yet, read by all three players' tests (isAnime25DPlayback, Playback::read, RigPlaybackDocument). That file is a byte copy of myriad-core's crates/conformance/v1/figure/package.json and is not changed here; the server's playback_is_valid checks these rules too, so they belong there and are kept here until they are added. Each case takes one of that file's packages, sets each [JSON pointer, value] in `set` in order, removes each pointer in `remove`, and expects `valid`, as its cases do. These: a canvas of no whole size, with her profiles on its edges as the package gives them in doubles, and just past them.",
+  "cases": [
+    {
+      "name": "a canvas of no whole size",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the head's shell centred on the canvas's right edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/head/centerX",
+          100.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the hair's shell centred on the canvas's right edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/hair/centerX",
+          100.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the torso's shell centred on the canvas's right edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/torso/centerX",
+          100.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the chest centred on the canvas's right edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/chestProfile/centerX",
+          100.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the head's shell centred on the canvas's bottom edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/head/centerY",
+          120.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the hair's shell centred on the canvas's bottom edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/hair/centerY",
+          120.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the chest centred on the canvas's bottom edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/chestProfile/centerY",
+          120.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the head's shell as wide, tall and deep as the canvas",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/head/radiusX",
+          100.1
+        ],
+        [
+          "/shellProfile/head/radiusY",
+          120.1
+        ],
+        [
+          "/shellProfile/head/radiusZ",
+          100.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the torso's shell as wide and deep as the canvas",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/torso/radiusX",
+          100.1
+        ],
+        [
+          "/shellProfile/torso/radiusZ",
+          100.1
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the chest half as wide and tall as the canvas",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/chestProfile/radiusX",
+          50.05
+        ],
+        [
+          "/chestProfile/radiusY",
+          60.05
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the face's profile from the canvas's bottom edge to a fifth below it",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/faceProfile/startY",
+          120.1
+        ],
+        [
+          "/shellProfile/faceProfile/endY",
+          144.11999999999998
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "the head's shell centred past the canvas's right edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/head/centerX",
+          100.10000000001
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "the torso's shell centred past the canvas's right edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/shellProfile/torso/centerX",
+          100.10000000001
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "the chest centred past the canvas's bottom edge",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/chestProfile/centerY",
+          120.10000000001
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "the chest wider than half the canvas",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas/width",
+          100.1
+        ],
+        [
+          "/pixelCanvas/height",
+          120.1
+        ],
+        [
+          "/chestProfile/radiusX",
+          50.05000000001
+        ]
+      ],
+      "valid": false
+    }
+  ]
+}

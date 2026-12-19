@@ -1476,3 +1476,18 @@ fn her_modelled_arm_turned_over_into_its_own_target_and_back_lies_on_her_frame_w
         }
     }
 }
+
+#[test]
+fn hidden_fingers_are_whole_numbers_however_written() {
+    // `isAnime25DPlayback`: `Number.isInteger`, which 2.0 is and 2.5 is not.
+    let oracle = oracle();
+    let with = |hidden: Value| {
+        let mut m = oracle["models"]["bust"].clone();
+        m["hiddenFingers"] = hidden;
+        ArmModel::read(&m)
+    };
+    assert_eq!(with(serde_json::json!([0, 2])).map(|m| m.hidden_fingers), Some(vec![0, 2]));
+    assert_eq!(with(serde_json::from_str("[0.0, 2.0, 4e0]").unwrap()).map(|m| m.hidden_fingers), Some(vec![0, 2, 4]));
+    assert!(with(serde_json::json!([2.5])).is_none());
+    assert!(with(serde_json::json!([-1])).is_none());
+}
