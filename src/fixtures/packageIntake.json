@@ -1,5 +1,5 @@
 {
-  "about": "Accept and reject cases for the figure package that contracts/figure_package_conformance.json does not hold yet, read by all three players' tests (isAnime25DPlayback, Playback::read, RigPlaybackDocument). That file is a byte copy of myriad-core's crates/conformance/v1/figure/package.json and is not changed here; the server's playback_is_valid checks these rules too, but for how large a canvas may be (it asks only that one be over 0 either way), so they belong there and are kept here until they are added. Each case takes one of that file's packages, sets each [JSON pointer, value] in `set` in order, removes each pointer in `remove`, and expects `valid`, as its cases do. These: a canvas of no whole size, with her profiles on its edges as the package gives them in doubles, and just past them; how large a canvas may be; and her mouth profile, which every package has, whole and within its canvas.",
+  "about": "Accept and reject cases for the figure package that contracts/figure_package_conformance.json does not hold yet, read by all three players' tests (isAnime25DPlayback, Playback::read, RigPlaybackDocument). That file is a byte copy of myriad-core's crates/conformance/v1/figure/package.json and is not changed here; the server's playback_is_valid checks these rules too, so they belong there and are kept here until they are added; all but how large a canvas may be, which it does not check (it asks only that one be over 0 either way), so the cases of one past 8192 stay here. Each case takes one of that file's packages, sets each [JSON pointer, value] in `set` in order, removes each pointer in `remove`, and expects `valid`, as its cases do. These: a canvas of no whole size, with her profiles on its edges as the package gives them in doubles, and just past them; how large a canvas may be; and her mouth profile, which every package has, whole and within its canvas.",
   "cases": [
     {
       "name": "a canvas of no whole size",
@@ -1190,6 +1190,484 @@
         [
           "/mouthProfile/bridges/0/second",
           "mouthCry"
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "one drawn mouth short",
+      "package": "v8",
+      "set": [
+        [
+          "/mouthProfile/silhouettes",
+          [
+            {
+              "material": "mouthClose",
+              "centerX": 50,
+              "centerY": 63,
+              "width": 16,
+              "height": 6,
+              "leftCornerY": 63,
+              "rightCornerY": 63,
+              "fillRatio": 0.5,
+              "aperture": 0.5
+            },
+            {
+              "material": "mouthOpen",
+              "centerX": 50,
+              "centerY": 63,
+              "width": 16,
+              "height": 6,
+              "leftCornerY": 63,
+              "rightCornerY": 63,
+              "fillRatio": 0.5,
+              "aperture": 0.5
+            },
+            {
+              "material": "mouthWide",
+              "centerX": 50,
+              "centerY": 63,
+              "width": 16,
+              "height": 6,
+              "leftCornerY": 63,
+              "rightCornerY": 63,
+              "fillRatio": 0.5,
+              "aperture": 0.5
+            },
+            {
+              "material": "mouthRound",
+              "centerX": 50,
+              "centerY": 63,
+              "width": 16,
+              "height": 6,
+              "leftCornerY": 63,
+              "rightCornerY": 63,
+              "fillRatio": 0.5,
+              "aperture": 0.5
+            },
+            {
+              "material": "mouthNarrow",
+              "centerX": 50,
+              "centerY": 63,
+              "width": 16,
+              "height": 6,
+              "leftCornerY": 63,
+              "rightCornerY": 63,
+              "fillRatio": 0.5,
+              "aperture": 0.5
+            }
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "one bridge short",
+      "package": "v8",
+      "set": [
+        [
+          "/mouthProfile/bridges",
+          [
+            {
+              "first": "mouthClose",
+              "second": "mouthOpen",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthClose",
+              "second": "mouthWide",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthClose",
+              "second": "mouthRound",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthClose",
+              "second": "mouthNarrow",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthClose",
+              "second": "mouthManiac",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthOpen",
+              "second": "mouthWide",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthOpen",
+              "second": "mouthRound",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthOpen",
+              "second": "mouthNarrow",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthOpen",
+              "second": "mouthManiac",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthWide",
+              "second": "mouthRound",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthWide",
+              "second": "mouthNarrow",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthWide",
+              "second": "mouthManiac",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthRound",
+              "second": "mouthNarrow",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            },
+            {
+              "first": "mouthRound",
+              "second": "mouthManiac",
+              "widthScale": 1,
+              "heightScale": 1,
+              "neutralization": 0,
+              "centerOffsetX": 0,
+              "centerOffsetY": 0
+            }
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a canvas as an array of its sides",
+      "package": "v8",
+      "set": [
+        [
+          "/pixelCanvas",
+          [
+            100,
+            120
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a mouth profile as an array of its values",
+      "package": "v8",
+      "set": [
+        [
+          "/mouthProfile",
+          [
+            1,
+            "alpha-contour",
+            [
+              {
+                "first": "mouthClose",
+                "second": "mouthOpen",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthClose",
+                "second": "mouthWide",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthClose",
+                "second": "mouthRound",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthClose",
+                "second": "mouthNarrow",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthClose",
+                "second": "mouthManiac",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthOpen",
+                "second": "mouthWide",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthOpen",
+                "second": "mouthRound",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthOpen",
+                "second": "mouthNarrow",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthOpen",
+                "second": "mouthManiac",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthWide",
+                "second": "mouthRound",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthWide",
+                "second": "mouthNarrow",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthWide",
+                "second": "mouthManiac",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthRound",
+                "second": "mouthNarrow",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthRound",
+                "second": "mouthManiac",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              },
+              {
+                "first": "mouthNarrow",
+                "second": "mouthManiac",
+                "widthScale": 1,
+                "heightScale": 1,
+                "neutralization": 0,
+                "centerOffsetX": 0,
+                "centerOffsetY": 0
+              }
+            ],
+            [
+              {
+                "material": "mouthClose",
+                "centerX": 50,
+                "centerY": 63,
+                "width": 16,
+                "height": 6,
+                "leftCornerY": 63,
+                "rightCornerY": 63,
+                "fillRatio": 0.5,
+                "aperture": 0.5
+              },
+              {
+                "material": "mouthOpen",
+                "centerX": 50,
+                "centerY": 63,
+                "width": 16,
+                "height": 6,
+                "leftCornerY": 63,
+                "rightCornerY": 63,
+                "fillRatio": 0.5,
+                "aperture": 0.5
+              },
+              {
+                "material": "mouthWide",
+                "centerX": 50,
+                "centerY": 63,
+                "width": 16,
+                "height": 6,
+                "leftCornerY": 63,
+                "rightCornerY": 63,
+                "fillRatio": 0.5,
+                "aperture": 0.5
+              },
+              {
+                "material": "mouthRound",
+                "centerX": 50,
+                "centerY": 63,
+                "width": 16,
+                "height": 6,
+                "leftCornerY": 63,
+                "rightCornerY": 63,
+                "fillRatio": 0.5,
+                "aperture": 0.5
+              },
+              {
+                "material": "mouthNarrow",
+                "centerX": 50,
+                "centerY": 63,
+                "width": 16,
+                "height": 6,
+                "leftCornerY": 63,
+                "rightCornerY": 63,
+                "fillRatio": 0.5,
+                "aperture": 0.5
+              },
+              {
+                "material": "mouthManiac",
+                "centerX": 50,
+                "centerY": 63,
+                "width": 16,
+                "height": 6,
+                "leftCornerY": 63,
+                "rightCornerY": 63,
+                "fillRatio": 0.5,
+                "aperture": 0.5
+              }
+            ]
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a drawn mouth as an array of its values",
+      "package": "v8",
+      "set": [
+        [
+          "/mouthProfile/silhouettes/0",
+          [
+            "mouthClose",
+            50,
+            63,
+            16,
+            6,
+            63,
+            63,
+            0.5,
+            0.5
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a bridge as an array of its values",
+      "package": "v8",
+      "set": [
+        [
+          "/mouthProfile/bridges/0",
+          [
+            "mouthClose",
+            "mouthOpen",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
         ]
       ],
       "valid": false

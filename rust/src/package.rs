@@ -425,6 +425,7 @@ pub struct Playback {
     /// Version 8's credits: one to sixteen works the package is made with.
     #[serde(default)]
     credits: Option<Vec<Credit>>,
+    #[serde(deserialize_with = "record")]
     pub pixel_canvas: Size,
     pub anchors: Anchors,
     pub layers: Vec<Layer>,
@@ -446,7 +447,7 @@ pub struct Playback {
     pub body_turn_keyforms: Option<HashMap<String, TurnKey>>,
     /// How her drawn mouths are measured, and bridged as one hands over to another (`RigMouthProfile`). Every package
     /// has one: one that has none, or null, is refused by `check`, which says first that a package is of an older version.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "optional_record")]
     pub mouth_profile: Option<MouthProfile>,
     /// The parts that move on their own, as the import's vision inventory named them
     /// (`PartProfile`); one that does not read is left out rather than failing her.
@@ -683,8 +684,10 @@ pub struct MouthProfile {
     /// `alpha-contour` or `bounds-fallback`.
     pub source: String,
     /// Between each two of the six drawn mouths.
+    #[serde(deserialize_with = "records")]
     pub bridges: Vec<MouthBridge>,
     /// Each drawn mouth's outline as its alpha measured it, by its material.
+    #[serde(deserialize_with = "records")]
     pub silhouettes: Vec<MouthSilhouette>,
 }
 
@@ -935,6 +938,26 @@ impl Credit {
             && self.name.chars().any(|c| !c.is_whitespace() && c != '\u{feff}')
             && [&self.url, &self.license, &self.copyright].into_iter().flatten().all(|s| short(s))
     }
+}
+
+/// A JSON object, and nothing else: serde reads an array of a struct's values in their order as it too, which the web
+/// refuses.
+fn record<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<T, D::Error> {
+    of_fields(serde_json::Map::deserialize(d)?)
+}
+
+/// A `record`, none or null.
+fn optional_record<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Option<T>, D::Error> {
+    Option::<serde_json::Map<_, _>>::deserialize(d)?.map(of_fields).transpose()
+}
+
+/// An array of `record`s.
+fn records<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+    Vec::<serde_json::Map<_, _>>::deserialize(d)?.into_iter().map(of_fields).collect()
+}
+
+fn of_fields<T: serde::de::DeserializeOwned, E: serde::de::Error>(fields: serde_json::Map<String, serde_json::Value>) -> Result<T, E> {
+    serde_json::from_value(serde_json::Value::Object(fields)).map_err(E::custom)
 }
 
 /// A version, of a package or a block in it: a JSON number that is a whole, non-negative number (format §3.1).
