@@ -29,6 +29,7 @@ pub(crate) fn manifest(layers: Vec<serde_json::Value>) -> Vec<u8> {
                         "eyeR": {"x0": 160, "x1": 200, "y0": 100, "y1": 120, "icx": 180, "icy": 110, "closeY": 114}},
             "layers": layers,
             "shellProfile": crate::tests_support::quiet_shell(),
+            "mouthProfile": crate::tests_support::quiet_mouth(),
         }
     }))
     .unwrap()
@@ -240,33 +241,23 @@ fn a_keyed_heads_gaze_adds_to_the_drawn_look_within_the_reach_at_rest() {
 
 #[test]
 fn between_two_mouths_at_an_even_balance_her_mouth_is_bridged_as_measured() {
-    use crate::package::MOUTHS;
     let layers = vec![
         layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]),
         layer("mouth-close", "mouth-close", None, Some("mouthClose"), [140.0, 170.0, 20.0, 10.0]),
         layer("mouth-open", "mouth-open", None, Some("mouthOpen"), [140.0, 170.0, 20.0, 10.0]),
     ];
-    let mut manifest: serde_json::Value = serde_json::from_slice(&manifest(layers)).unwrap();
-    let mut bridges = Vec::new();
-    for (i, first) in MOUTHS.iter().enumerate() {
-        for second in &MOUTHS[i + 1..] {
-            bridges.push(json!({"first": first, "second": second, "widthScale": 0.8, "heightScale": 0.9, "neutralization": 0.5, "centerOffsetX": 2.0, "centerOffsetY": 0.0}));
-        }
+    let mut profile = crate::tests_support::quiet_mouth();
+    for bridge in profile["bridges"].as_array_mut().unwrap() {
+        (bridge["widthScale"], bridge["heightScale"], bridge["neutralization"], bridge["centerOffsetX"]) = (json!(0.8), json!(0.9), json!(0.5), json!(2.0));
     }
-    let read = |bridges: Vec<serde_json::Value>| {
-        let mut m = manifest.clone();
-        m["anime25dPlayback"]["mouthProfile"] = json!({"version": 1, "bridges": bridges});
-        Playback::read(&serde_json::to_vec(&m).unwrap()).unwrap()
-    };
-    let whole = read(bridges.clone());
-    assert!(whole.mouth_bridges().is_some());
-    // Partial, or out of its bounds, it is not used.
-    assert!(read(bridges[..14].to_vec()).mouth_bridges().is_none());
-    let mut wild = bridges.clone();
-    wild[0]["widthScale"] = json!(0.5);
-    assert!(read(wild).mouth_bridges().is_none());
-    manifest["anime25dPlayback"]["mouthProfile"] = serde_json::Value::Null;
-    let plain = Playback::read(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let whole = Playback::read(&manifest_with(layers.clone(), json!({"mouthProfile": profile}))).unwrap();
+    let table = whole.mouth_bridges().unwrap();
+    assert!((0..6).all(|a| (0..6).all(|b| table[a][b] == if a == b { [1.0, 1.0, 0.0, 0.0, 0.0] } else { [0.8, 0.9, 0.5, 2.0, 0.0] })));
+    // Made unsound since she was read, it is not used.
+    let mut wild = whole.clone();
+    wild.mouth_profile.as_mut().unwrap().bridges[0].width_scale = 0.5;
+    assert!(wild.mouth_bridges().is_none());
+    let plain = Playback::read(&manifest(layers)).unwrap();
     // Half open, shut and open are evenly called for: the bridge narrows and shifts it.
     let mut d = Driver::default();
     let presence = |o: f64| crate::face::mouth_scores(&{ let mut d = Driver::default(); d[Key::mouthOpen] = o; d });
@@ -779,6 +770,34 @@ fn a_package_is_taken_or_refused_as_the_other_players_do() {
     edge["chestProfile"]["centerY"] = json!(120.1);
     let playback = Playback::read(json!({"anime25dPlayback": edge}).to_string().as_bytes()).unwrap();
     assert!(crate::chest::Chest::new(&playback).is_some());
+}
+
+/// A canvas is 1 to 8192 a side (`isPlaybackCanvas`). No shared case tells 1 from less: a chest is refused on one under 2
+/// first.
+#[test]
+fn a_canvas_is_at_least_a_pixel_either_way() {
+    let refused = |width: f64, height: f64| {
+        let m = manifest_with(vec![layer("face", "face", None, None, [0.0, 0.0, 1.0, 1.0])], json!({"pixelCanvas": {"width": width, "height": height}}));
+        Playback::read(&m).err().map(|e| e.0)
+    };
+    assert_eq!(refused(0.999, 400.0), Some("rig canvas invalid"));
+    assert_eq!(refused(300.0, 0.999), Some("rig canvas invalid"));
+    assert_ne!(refused(1.0, 1.0), Some("rig canvas invalid"));
+}
+
+/// No document with a key twice is a package (docs/format.md §1.1), and no shared case can write one. What a field the
+/// player does not read holds is passed over.
+#[test]
+fn a_canvas_or_mouth_with_a_key_twice_is_refused() {
+    let text = String::from_utf8(manifest(vec![layer("face", "face", None, None, [0.0, 0.0, 1.0, 1.0])])).unwrap();
+    let read = |from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        Playback::read(text.replacen(from, to, 1).as_bytes()).is_ok()
+    };
+    assert!(!read("\"width\":300", "\"width\":300,\"width\":8192.0001"));
+    assert!(!read("\"fillRatio\":0.5", "\"fillRatio\":0.5,\"fillRatio\":0.5"));
+    assert!(!read("\"neutralization\":0", "\"neutralization\":0,\"neutralization\":0"));
+    assert!(read("\"fillRatio\":0.5", "\"fillRatio\":0.5,\"note\":1e400"));
 }
 
 /// Each case's package read as it expects: `set`, then `remove`, on one of `packages`.
@@ -3446,16 +3465,16 @@ fn an_unmarked_hanging_earring_swings_as_the_right_one_wherever_it_hangs() {
 
 #[test]
 fn her_jaw_drops_by_her_open_mouths_outlines_as_measured_else_by_their_layers() {
-    let layers = || vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]), layer("mouth-open", "mouth", None, Some("mouthOpen"), [130.0, 150.0, 40.0, 30.0])];
-    let travel = |extra: serde_json::Value| {
-        let playback = Playback::read(&manifest_with(layers(), extra)).unwrap();
-        crate::face::Figure::new(&playback, &Mesh::build(&playback).unwrap()).jaw_travel
-    };
-    // Its layer 30 high: 8% of it, within 1.1–1.9% of her face's 140.
-    assert!((travel(json!({})) - 2.4).abs() < 1e-4);
+    let layers = vec![layer("face", "face", None, None, [0.0, 0.0, 300.0, 400.0]), layer("mouth-open", "mouth", None, Some("mouthOpen"), [130.0, 150.0, 40.0, 30.0])];
+    let travel = |playback: &Playback| crate::face::Figure::new(playback, &Mesh::build(playback).unwrap()).jaw_travel;
     // Its drawing measured 22 high, inside its layer's margin (`RigJawMotion.travel`).
-    let profile = json!({"version": 1, "bridges": [], "silhouettes": [{"material": "mouthOpen", "height": 22}, {"material": "mouthClose", "height": 9}]});
-    assert!((travel(json!({"mouthProfile": profile})) - 1.76).abs() < 1e-4);
+    let mut profile = crate::tests_support::quiet_mouth();
+    profile["silhouettes"][1]["height"] = json!(22);
+    let mut playback = Playback::read(&manifest_with(layers, json!({"mouthProfile": profile}))).unwrap();
+    assert!((travel(&playback) - 1.76).abs() < 1e-4);
+    // Unmeasured, its layer 30 high: 8% of it, within 1.1–1.9% of her face's 140.
+    playback.mouth_profile = None;
+    assert!((travel(&playback) - 2.4).abs() < 1e-4);
 }
 
 #[test]

@@ -13,6 +13,8 @@ pub const MANIFEST_MAX_BYTES: usize = 32 * 1024 * 1024;
 pub const ATLAS_MAX_BYTES: usize = 128 * 1024 * 1024;
 /// Upstream's atlas compiler never writes a side over this (`anime25dAtlasCompiler.ts`).
 pub const ATLAS_MAX_SIDE: u32 = 8192;
+/// How wide or tall a canvas may be (`MAX_PLAYBACK_EDGE`); it is at least 1 either way.
+const CANVAS_MAX_SIDE: f64 = 8192.0;
 const LAYERS_MAX: usize = 512;
 /// Mipmap levels below the full atlas: the atlas keeps an 8 px gutter, so two levels stay inside it.
 const MIP_LEVELS: u32 = 3;
@@ -423,6 +425,7 @@ pub struct Playback {
     /// Version 8's credits: one to sixteen works the package is made with.
     #[serde(default)]
     credits: Option<Vec<Credit>>,
+    #[serde(deserialize_with = "record")]
     pub pixel_canvas: Size,
     pub anchors: Anchors,
     pub layers: Vec<Layer>,
@@ -442,8 +445,9 @@ pub struct Playback {
     /// not read are left out.
     #[serde(default, deserialize_with = "lenient_keys")]
     pub body_turn_keyforms: Option<HashMap<String, TurnKey>>,
-    /// How her drawn mouths are bridged as one hands over to another (`RigMouthProfile`).
-    #[serde(default)]
+    /// How her drawn mouths are measured, and bridged as one hands over to another (`RigMouthProfile`). Every package
+    /// has one: one that has none, or null, is refused by `check`, which says first that a package is of an older version.
+    #[serde(default, deserialize_with = "optional_record")]
     pub mouth_profile: Option<MouthProfile>,
     /// The parts that move on their own, as the import's vision inventory named them
     /// (`PartProfile`); one that does not read is left out rather than failing her.
@@ -677,17 +681,29 @@ impl Part {
 pub struct MouthProfile {
     #[serde(deserialize_with = "whole_version")]
     pub version: u32,
+    /// `alpha-contour` or `bounds-fallback`.
+    pub source: String,
+    /// Between each two of the six drawn mouths.
+    #[serde(deserialize_with = "records")]
     pub bridges: Vec<MouthBridge>,
     /// Each drawn mouth's outline as its alpha measured it, by its material.
-    #[serde(default)]
+    #[serde(deserialize_with = "records")]
     pub silhouettes: Vec<MouthSilhouette>,
 }
 
-/// A drawn mouth's outline (`RigMouthProfile.Silhouette`), as far as her jaw reads it.
+/// A drawn mouth's outline (`RigMouthProfile.Silhouette`), in canvas pixels; her jaw reads its height.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct MouthSilhouette {
     pub material: String,
-    pub height: f32,
+    pub center_x: f64,
+    pub center_y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub left_corner_y: f64,
+    pub right_corner_y: f64,
+    pub fill_ratio: f64,
+    pub aperture: f64,
 }
 
 /// Between two drawn mouths at an even balance: how much narrower, lower and shifted the mouth is
@@ -697,15 +713,53 @@ pub struct MouthSilhouette {
 pub struct MouthBridge {
     pub first: String,
     pub second: String,
-    pub width_scale: f32,
-    pub height_scale: f32,
-    pub neutralization: f32,
-    pub center_offset_x: f32,
-    pub center_offset_y: f32,
+    pub width_scale: f64,
+    pub height_scale: f64,
+    pub neutralization: f64,
+    pub center_offset_x: f64,
+    pub center_offset_y: f64,
 }
 
 /// The six drawn mouths in the order her mouth's weights take them.
 pub const MOUTHS: [&str; 6] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow", "mouthManiac"];
+
+/// Which of `MOUTHS` `material` is.
+fn mouth_index(material: &str) -> Option<usize> {
+    MOUTHS.iter().position(|m| *m == material)
+}
+
+impl MouthProfile {
+    /// types.ts, `isAnime25DMouthProfile`: each of the six mouths once, and a bridge between each two of them once.
+    pub(crate) fn valid(&self, width: f64, height: f64) -> bool {
+        let within = |v: f64, low: f64, high: f64| v.is_finite() && v >= low && v <= high;
+        let mut mouths = std::collections::HashSet::new();
+        let mut pairs = std::collections::HashSet::new();
+        self.version == 1
+            && matches!(self.source.as_str(), "alpha-contour" | "bounds-fallback")
+            && self.silhouettes.len() == 6
+            && self.bridges.len() == 15
+            && self.silhouettes.iter().all(|s| {
+                mouth_index(&s.material).is_some_and(|m| mouths.insert(m))
+                    && within(s.center_x, -width, width * 2.0)
+                    && within(s.center_y, -height, height * 2.0)
+                    && within(s.width, 0.25, width)
+                    && within(s.height, 0.25, height)
+                    && within(s.left_corner_y, -height, height * 2.0)
+                    && within(s.right_corner_y, -height, height * 2.0)
+                    && within(s.fill_ratio, 0.0, 1.0)
+                    && within(s.aperture, 0.0, 4.0)
+            })
+            && self.bridges.iter().all(|b| {
+                let pair = mouth_index(&b.first).zip(mouth_index(&b.second));
+                pair.is_some_and(|(a, c)| a != c && pairs.insert((a.min(c), a.max(c))))
+                    && within(b.width_scale, 0.75, 1.0)
+                    && within(b.height_scale, 0.65, 1.0)
+                    && within(b.neutralization, 0.0, 1.0)
+                    && within(b.center_offset_x, -width / 4.0, width / 4.0)
+                    && within(b.center_offset_y, -height / 4.0, height / 4.0)
+            })
+    }
+}
 
 /// The versions of a playback this player reads (`ANIME25D_PLAYBACK_VERSIONS_READ`).
 pub const PLAYBACK_VERSIONS_READ: [u32; 3] = [7, 8, 9];
@@ -733,31 +787,17 @@ impl Playback {
     }
 
     /// The bridges between each pair of drawn mouths, `[width, height, neutral, x, y]` by their
-    /// `MOUTHS` indices, when the profile is whole and sound (`RigMouthProfile.validate`); else
-    /// none, and her mouth is drawn without them.
+    /// `MOUTHS` indices. None once her profile has been taken from her or made unsound since she was read: her mouth is
+    /// drawn without them.
     pub fn mouth_bridges(&self) -> Option<[[[f32; 5]; 6]; 6]> {
-        let p = self.mouth_profile.as_ref().filter(|p| p.version == 1 && p.bridges.len() == 15)?;
-        let (w, h) = (self.pixel_canvas.width, self.pixel_canvas.height);
+        let p = self.mouth_profile.as_ref().filter(|p| p.valid(self.canvas_width(), self.canvas_height()))?;
         let mut table = [[[0.0; 5]; 6]; 6];
         for (i, row) in table.iter_mut().enumerate() {
             row[i] = [1.0, 1.0, 0.0, 0.0, 0.0];
         }
-        let mut seen = std::collections::HashSet::new();
         for b in &p.bridges {
-            let index = |m: &str| MOUTHS.iter().position(|k| *k == m);
-            let (a, c) = (index(&b.first)?, index(&b.second)?);
-            let within = |x: f32, lo: f32, hi: f32| x.is_finite() && (lo..=hi).contains(&x);
-            if a == c
-                || !seen.insert((a.min(c), a.max(c)))
-                || !within(b.width_scale, 0.75, 1.0)
-                || !within(b.height_scale, 0.65, 1.0)
-                || !within(b.neutralization, 0.0, 1.0)
-                || !within(b.center_offset_x, -w / 4.0, w / 4.0)
-                || !within(b.center_offset_y, -h / 4.0, h / 4.0)
-            {
-                return None;
-            }
-            let value = [b.width_scale, b.height_scale, b.neutralization, b.center_offset_x, b.center_offset_y];
+            let (a, c) = (mouth_index(&b.first)?, mouth_index(&b.second)?);
+            let value = [b.width_scale, b.height_scale, b.neutralization, b.center_offset_x, b.center_offset_y].map(|v| v as f32);
             table[a][c] = value;
             table[c][a] = value;
         }
@@ -898,6 +938,40 @@ impl Credit {
             && self.name.chars().any(|c| !c.is_whitespace() && c != '\u{feff}')
             && [&self.url, &self.license, &self.copyright].into_iter().flatten().all(|s| short(s))
     }
+}
+
+/// A `T` read from a JSON object, and nothing else: serde reads an array of a struct's values in their order as it too,
+/// which the web refuses.
+struct Record<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Record<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Fields<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Fields<T> {
+            type Value = T;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+            }
+        }
+        d.deserialize_map(Fields(std::marker::PhantomData)).map(Record)
+    }
+}
+
+fn record<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Record::deserialize(d).map(|r| r.0)
+}
+
+/// A `Record`, none or null.
+fn optional_record<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    Ok(Option::<Record<T>>::deserialize(d)?.map(|r| r.0))
+}
+
+/// An array of `Record`s.
+fn records<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    Ok(Vec::<Record<T>>::deserialize(d)?.into_iter().map(|r| r.0).collect())
 }
 
 /// A version, of a package or a block in it: a JSON number that is a whole, non-negative number (format §3.1).
@@ -1247,14 +1321,15 @@ impl Playback {
         if !seven && !eight {
             return Err(RigError("unsupported rig playback version"));
         }
-        let Size { width, height } = self.pixel_canvas;
-        if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 && width <= 32768.0 && height <= 32768.0) {
+        // Her canvas as the web reads it, in doubles.
+        let (wide, high) = (self.canvas_width(), self.canvas_height());
+        if ![wide, high].iter().all(|side| (1.0..=CANVAS_MAX_SIDE).contains(side)) {
             return Err(RigError("rig canvas invalid"));
         }
         if self.layers.is_empty() || self.layers.len() > LAYERS_MAX {
             return Err(RigError("rig layer count invalid"));
         }
-        let reach = 16.0 * width.max(height);
+        let reach = 16.0 * self.pixel_canvas.width.max(self.pixel_canvas.height);
         let a = &self.anchors;
         let mut anchors = vec![a.body_pivot.x, a.body_pivot.y, a.neck_pivot.x, a.neck_pivot.y, a.neck_bottom, a.face.x0, a.face.x1, a.face.y0, a.face.y1];
         anchors.extend(a.neck_top);
@@ -1283,8 +1358,10 @@ impl Playback {
                 return Err(RigError("rig hair strands invalid"));
             }
         }
-        // Her profiles are within her canvas as the web reads it, in doubles.
-        let (wide, high) = (self.canvas_width(), self.canvas_height());
+        // Her profiles are within her canvas.
+        if !self.mouth_profile.as_ref().is_some_and(|m| m.valid(wide, high)) {
+            return Err(RigError("rig mouth invalid"));
+        }
         if !self.shell_profile.check(wide, high) {
             return Err(RigError("rig head shell invalid"));
         }

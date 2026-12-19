@@ -91,6 +91,22 @@ import Testing
     try agrees(packages,cases)
 }
 
+/// A canvas is 1 to 8192 a side (`isPlaybackCanvas`). No shared case tells 1 from less: her shell and chest, at least a
+/// pixel each way, are refused on one under it first. Without them, it is the canvas that is.
+@Test func aCanvasIsAtLeastAPixelEitherWay() throws {
+    let packages = try #require(try sharedPackageCases()["packages"] as? [String: Any])
+    var package = try #require(packages["v8"] as? [String: Any])
+    for profile in ["shellProfile", "chestProfile", "mouthProfile"] { package[profile] = nil }
+    package["layers"] = try #require(package["layers"] as? [[String: Any]]).map { $0.merging(["x": 0, "y": 0, "w": 1, "h": 1]) { $1 } }
+    func read(_ width: Double, _ height: Double) throws -> Bool {
+        package["pixelCanvas"] = ["width": width, "height": height]
+        return (try? RigPreviewDocument(data: JSONSerialization.data(withJSONObject: package))) != nil
+    }
+    #expect(try read(100, 120))
+    #expect(try !read(0.999, 120))
+    #expect(try !read(100, 0.999))
+}
+
 private func repositoryRoot() -> URL { URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL }
 
 private func sharedPackageCases() throws -> [String: Any] {

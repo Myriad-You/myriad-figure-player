@@ -326,7 +326,7 @@ impl Figure {
         let face_h = a.face.height();
         // How far her jaw drops by her open mouths' heights as drawn (`RigJawMotion.travel`): their
         // outlines as measured, else their layers'.
-        let outline = |material: &str| playback.mouth_profile.as_ref().filter(|p| !p.silhouettes.is_empty()).map(|p| p.silhouettes.iter().find(|s| s.material == material).map_or(0.0, |s| s.height));
+        let outline = |material: &str| playback.mouth_profile.as_ref().filter(|p| !p.silhouettes.is_empty()).map(|p| p.silhouettes.iter().find(|s| s.material == material).map_or(0.0, |s| s.height as f32));
         let open_h = outline("mouthOpen").unwrap_or_else(|| mouths[OPEN].map_or(0.0, |b| b.h));
         let round_h = outline("mouthRound").unwrap_or_else(|| mouths[ROUND].map_or(0.0, |b| b.h));
         let jaw_travel = (open_h.max(round_h * 0.88) * 0.08).clamp(0.011 * face_h, 0.019 * face_h);
