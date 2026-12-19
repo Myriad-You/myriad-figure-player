@@ -25,6 +25,7 @@ import { constrainHairSurface } from '../hair/hairSurface'
 import { writePoseCorrectionWeights } from '../head/poseCorrections'
 import { bodyLeanShare } from '../head/poseScale'
 import { deformAttachmentTurn, hostKeyRoll, turnKeyformMultiply } from '../head/turnKeyforms'
+import { onGpu } from '../pose/poseFrame'
 import { applyCropBoundary } from '../skin/cropBoundary'
 import { applySurfaceContact } from '../skin/surfaceContact'
 import { markAnime25DLayerGeometryUpdated, shouldUpdateAnime25DLayerGeometry } from './deformationDependencies'
@@ -338,7 +339,7 @@ export function settleDependentLayers(
         secondaryDeformationFrame.figure?.pitch?.headAhead)
       if (layer.hangBend && layer.deformed) {
         // A cut piece stays on its host at its cut and bends by its swing below.
-        layer.geometryDirty = bendHanging(layer.hangBend, hostCarry, layer.layerTransform, layer.pinnedTurn?.keyed ?? layer.rest, layer.deformed) || layer.geometryDirty
+        layer.geometryDirty = bendHanging(layer.hangBend, hostCarry, layer.layerTransform, layer.pinnedTurn?.keyed ?? layer.rest, layer.deformed, onGpu(layer)) || layer.geometryDirty
         layer.layerTransform.set(hostCarry)
       }
       if (layer.attachmentTurn && deformAttachmentTurn(layer.attachmentTurn, secondaryDeformationFrame.headTurn?.amount ?? 0, secondaryDeformationFrame.headTurn?.nodAmount ?? 0, layer.rest, layer.deformed))

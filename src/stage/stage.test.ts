@@ -6,6 +6,7 @@ import { Anime25DArmVariants } from '../arms/armVariantPresenter'
 import { fakePage } from '../bind/atlasReads.test-support'
 import { bendHanging } from '../clothes/earwearPhysics'
 import { FigurePlayer } from '../player/player'
+import { onGpu } from '../pose/poseFrame'
 import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-support'
 
 const ATLAS = 'atlas.png'
@@ -69,7 +70,7 @@ test('a hanging piece\'s pose is what the GPU has of it, though a move too small
     held.set(vertexBuffer, rest.slice())
     let swing = 0
     stage.deform = () => {
-      layer.geometryDirty = bendHanging(layer.hangBend!, whole, Float32Array.of(1, 0, 0, 0, 1, 0, swing, 0, 1), rest, layer.deformed!) || layer.geometryDirty
+      layer.geometryDirty = bendHanging(layer.hangBend!, whole, Float32Array.of(1, 0, 0, 0, 1, 0, swing, 0, 1), rest, layer.deformed!, onGpu(layer)) || layer.geometryDirty
     }
     const tick = (to: number) => {
       swing = to
@@ -93,7 +94,7 @@ test('a hanging piece\'s pose is what the GPU has of it, though a move too small
     assert.deepEqual(after.pose.layers[0]!.vertices, drawn)
     assert.ok(player.renderPose(still.pose))
     assert.equal(x(), 0)
-    tick(8.001)
+    tick(8.0008)
     assert.deepEqual(held.get(vertexBuffer), drawn, 'as she was without the pose shown')
   } finally {
     player.dispose()
