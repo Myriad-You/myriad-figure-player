@@ -75,7 +75,8 @@ private func turned(_ asset: RigPreviewAsset, frames: Int = 40) throws -> [[Doub
 
 /// What a manifest that is not a whole package says of her clothes and her chest moves her as a whole one's does. A scale
 /// that is no number is as if not there.
-// On the main thread: binding a package takes more stack than a test task's thread has, in a debug build.
+// (On the main thread: in a debug build this test's own frames, players and scenes held by value, leave too little of a
+// test thread's stack for hers.)
 @Test @MainActor func whatTheManifestSaysOfHerMovesHerWholePackageOrNot() throws {
     func outfit(_ twist: JSONValue) -> JSONValue { .object(["topologies": .array([.string("long-skirt")]), "secondaryPartIds": .array([]), "torsoTwistScale": twist, "secondaryMotionScale": .number(0.25)]) }
     let whole = try RigPreviewAsset(playbackData: package { $0["outfitProfile"] = outfit(.number(0.25)) }, atlasData: atlas)
@@ -105,8 +106,7 @@ private func turned(_ asset: RigPreviewAsset, frames: Int = 40) throws -> [[Doub
 /// Her chest's skin in a manifest that is not a whole package, read as the Rust port reads it (`WeightField::read`): a
 /// weight that is no number is none, and a vertex without its joints or weights leaves the whole topwear the chest's. So
 /// does a topwear of more vertices than a whole package may have.
-// On the main thread, as above.
-@Test @MainActor func aChestsSkinThatIsNotAsItShouldBeIsReadAsTheRustPortReadsIt() throws {
+@Test func aChestsSkinThatIsNotAsItShouldBeIsReadAsTheRustPortReadsIt() throws {
     /// The chest's weights with what `change` makes of the topwear's vertices.
     func field(_ change: (inout [JSONValue]) -> Void) throws -> RigChestPhysics.WeightField? {
         let data = try package { fields in

@@ -43,7 +43,7 @@ private func hatted() throws -> RigSceneMotion {
     return try RigSceneMotion(bindings: try asset.prepareSceneBindings())
 }
 
-@Test @MainActor func aHatDrawnInSeveralLayersRidesTheAnchorOfItsLargestPiece() throws {
+@Test func aHatDrawnInSeveralLayersRidesTheAnchorOfItsLargestPiece() throws {
     let scene = try hatted(), entries = scene.bindings.surfaces.attachments.entries, geometry = scene.bindings.geometry.layers
     func at(_ name: String) throws -> Int { try #require(geometry.firstIndex { $0.entry.source.name == name }) }
     func id(_ name: String) throws -> Int { geometry[try at(name)].id }

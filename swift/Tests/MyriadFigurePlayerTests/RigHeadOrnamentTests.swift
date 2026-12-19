@@ -134,7 +134,7 @@ private func ornamented(keyed: Bool, fringeZ: Double = 1, drawnAt: Bool = true) 
     return try RigSceneMotion(bindings: try asset.prepareSceneBindings())
 }
 
-@Test @MainActor func aHeadOrnamentKeepsItsPinnedPieceOnItsHostAndSwingsWhatHangs() throws {
+@Test func aHeadOrnamentKeepsItsPinnedPieceOnItsHostAndSwingsWhatHangs() throws {
     let scene = try ornamented(keyed: true), entries = scene.bindings.surfaces.attachments.entries, geometry = scene.bindings.geometry.layers
     func at(_ name: String) throws -> Int { try #require(geometry.firstIndex { $0.entry.source.name == name }) }
     let tassel = entries[try at("tassel")], charm = entries[try at("charm")]
@@ -161,7 +161,7 @@ private func ornamented(keyed: Bool, fringeZ: Double = 1, drawnAt: Bool = true) 
     #expect(charm.earwear == nil && charm.hangBend == nil && charm.pinnedTurn == nil && charm.turn != nil)
 }
 
-@Test @MainActor func anOrnamentOnTheBackHairDrawnOverTheFringeTurnsAsTheFringeDoes() throws {
+@Test func anOrnamentOnTheBackHairDrawnOverTheFringeTurnsAsTheFringeDoes() throws {
     let scene = try ornamented(keyed: false), entries = scene.bindings.surfaces.attachments.entries, geometry = scene.bindings.geometry.layers
     func attachment(_ name: String) throws -> RigLayerAttachment {
         let index = try #require(geometry.firstIndex { $0.entry.source.name == name })
@@ -201,13 +201,13 @@ private func ornamented(keyed: Bool, fringeZ: Double = 1, drawnAt: Bool = true) 
     #expect(nodded == start)
 }
 
-@MainActor private func present(_ scene: inout RigSceneMotion, _ driver: RigDriver, _ i: Int) throws -> RigSceneMotion.Frame {
+private func present(_ scene: inout RigSceneMotion, _ driver: RigDriver, _ i: Int) throws -> RigSceneMotion.Frame {
     let time = Double(i) / 60, input = RigPhysicalMotion.Input(driver: driver, time: time)
     try scene.step(input, elapsed: 1.0 / 60)
     return try scene.present(physical: input, visible: .init(driver: driver, time: time, irisRebound: RigIrisRebound(), closedEyes: RigClosedEyePresentation(layers: scene.document.features)))
 }
 
-@Test @MainActor func aHeadOrnamentsPinnedPieceTakesItsKeysAsTheHeadTurnsAndItsChainSwingsFromThere() throws {
+@Test func aHeadOrnamentsPinnedPieceTakesItsKeysAsTheHeadTurnsAndItsChainSwingsFromThere() throws {
     var scene = try ornamented(keyed: true)
     let geometry = scene.bindings.geometry.layers, index = try #require(geometry.firstIndex { $0.entry.source.name == "tassel" })
     let id = geometry[index].id, rest = geometry[index].rest, entry = scene.bindings.surfaces.attachments.entries[index]
@@ -228,7 +228,7 @@ private func ornamented(keyed: Bool, fringeZ: Double = 1, drawnAt: Bool = true) 
     #expect(entry.pinnedTurn?.host != nil)
 }
 
-@Test @MainActor func theFringeDrawnUnderAnOrnamentTurnsItAcrossAsTheFringeDoesUnlessTheHeadIsKeyed() throws {
+@Test func theFringeDrawnUnderAnOrnamentTurnsItAcrossAsTheFringeDoesUnlessTheHeadIsKeyed() throws {
     // Twins but for the fringe drawn under the ornaments or over them: only the pin drawn over it and half on it is
     // carried across with it, and only as the head turns, and only a head that is not keyed.
     for keyed in [false, true] {
@@ -256,7 +256,7 @@ private func ornamented(keyed: Bool, fringeZ: Double = 1, drawnAt: Bool = true) 
     }
 }
 
-@Test @MainActor func anOrnamentWithoutItsPlaceInTheDrawingIsDrawnInItsPlaceInTheList() throws {
+@Test func anOrnamentWithoutItsPlaceInTheDrawingIsDrawnInItsPlaceInTheList() throws {
     // With no layer saying where it is drawn, each is drawn where it is listed (z ?? its place among the hosts): the pin
     // listed after the fringe is drawn over it, as is the one listed after it that was drawn behind it by its z; the one
     // listed before the fringe is drawn under it.
