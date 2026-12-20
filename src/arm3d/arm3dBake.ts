@@ -64,8 +64,11 @@ export function* arm3DBakeSteps(b: Arm3DBaking, shape: Arm3DShape, px: number, v
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
   }
   // About 11° round the ring in from where a picture saw the sleeve last: past the outline it draws there.
+  // (Asked of the elbow's only: whether the picture shows enough of it.)
   let written = 0
-  for (let at = 3; at < px8.length; at += 4) written += px8[at] > 0 ? 1 : 0
+  if (elbow) {
+    for (let at = 3; at < px8.length; at += 4) written += px8[at] > 0 ? 1 : 0
+  }
   yield
   if (elbow) spreadFill(px8, W, H)
   else yield* ringFillSteps(px8, W, H, W >> 5)

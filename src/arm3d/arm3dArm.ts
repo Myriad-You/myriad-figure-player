@@ -7,7 +7,7 @@ import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeform
 import type { Arm3DWear } from './arm3dLook'
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
-import type { Arm3DSourceLayer } from './arm3dPrepare'
+import type { Arm3DPicture, Arm3DSourceLayer } from './arm3dPrepare'
 import type { Anime25DArmAim, Arm3DStance } from './arm3dReach'
 import type { Arm3DBound, Arm3DFrame, Arm3DView } from './arm3dView'
 import { armDrapeWeight } from '../arms/armRig'
@@ -327,6 +327,19 @@ export class Arm3DSide {
     // modelled hand would stand in for the drawn one across the picture, short of it at the fingers' roots.)
     this.transit.handInTime = standing
     const waiting: Waiting[] = []
+    // The portrait about the hanging arm: a side's gestures mostly hang it alike, and take the very same two pictures.
+    // The whole is only read; the arm is written over as a gesture's textures are made (none is before all are bound),
+    // so past the first gesture to take it each has a copy. No more is held than with two pictures apiece.
+    const hung = new Map<string, { whole: Arm3DPicture; arm: Arm3DPicture }>()
+    const hangingIn = function* (pieces: readonly Anime25DGpuLayer[], rect: { x: number; y: number; w: number; h: number }): Steps<{ whole: Arm3DPicture; arm: Arm3DPicture }> {
+      const key = `${rect.x} ${rect.y} ${rect.w} ${rect.h}`
+      const had = hung.get(key)
+      if (had) return { whole: had.whole, arm: { ...had.arm, pixels: had.arm.pixels.slice() } }
+      const whole = yield* composeArm3DPictureSteps(from, still.map(asSource), rect)
+      const pictures = { whole, arm: yield* composeArm3DPictureSteps(from, [...bases, ...pieces].map(asSource), rect) }
+      hung.set(key, pictures)
+      return pictures
+    }
     for (const layer of layers) {
       const model = arm(layer)
       if (layer.source.role !== 'arm-variant' || !model || layer.source.side !== bases[0]?.source.side) continue
@@ -378,8 +391,7 @@ export class Arm3DSide {
       }
       rect.w = Math.max(1, Math.min(canvas.width, Math.ceil(x1 + pad)) - rect.x)
       rect.h = Math.max(1, Math.min(canvas.height, Math.ceil(y1 + pad)) - rect.y)
-      const whole = yield* composeArm3DPictureSteps(from, still.map(asSource), rect)
-      const armOnly = yield* composeArm3DPictureSteps(from, [...bases, ...this.pieces].map(asSource), rect)
+      const { whole, arm: armOnly } = yield* hangingIn(this.pieces, rect)
       const mask = { width: armOnly.width, height: armOnly.height }
       kept.whole = whole.pixels
       kept.arm = armOnly.pixels
@@ -616,6 +628,8 @@ export class Arm3DSide {
         this.given.push(layer)
       })
     }
+    // (What is returned would hold on to it: each gesture lets its pictures go as it is made.)
+    hung.clear()
     return () => this.madeSteps(making, () => this.boundSteps(layers, gl, atlas, canvas, waiting, lead, standing, one, drawing))
   }
 

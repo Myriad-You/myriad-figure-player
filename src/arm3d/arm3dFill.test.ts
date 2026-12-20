@@ -47,6 +47,11 @@ test('ringFill gives the bytes it gave before, for any width, inset and band', (
         const got = px.slice()
         ringFill(got, w, h, inset)
         assert.deepEqual(got, want, `${w}×${h} inset ${inset} seed ${seed}`)
+        // Lying off a whole texel in its buffer, it comes to the same.
+        const off = new Uint8Array(px.length + 1).subarray(1)
+        off.set(px)
+        ringFill(off, w, h, inset)
+        assert.deepEqual(off, want, `${w}×${h} inset ${inset} seed ${seed}, unaligned`)
         // A band at a time, as the stage fills it, comes to the same.
         const banded = px.slice()
         let yields = 0

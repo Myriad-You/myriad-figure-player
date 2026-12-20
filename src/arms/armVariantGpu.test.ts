@@ -2,6 +2,7 @@ import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Modelled } from './armFigure.test-support'
 import type { Anime25DArmSide } from './armVariantPresenter'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test, { before } from 'node:test'
 import { loadArm3DRuntime } from '../arm3d/arm3dLoad'
 import { abortError, runSteps } from '../bind/steps'
@@ -37,8 +38,9 @@ function setUp() {
   const warn = console.warn
   console.warn = (...args: unknown[]) => { warned.push(args) }
   /** An outfit measured: its layers, and its arms not yet worked out. */
-  const outfit = (modelled?: Modelled) => {
+  const outfit = (modelled?: Modelled, change?: (layers: readonly Anime25DGpuLayer[]) => void) => {
     const { atlas, layers } = modelledFigure(modelled)
+    change?.(layers)
     return { layers, binding: presenter.measure(layers, FIGURE_CANVAS.height, { gl, atlas, canvasWidth: FIGURE_CANVAS.width }) }
   }
   /** Of a kind of GL object, how many are live. */
@@ -68,7 +70,7 @@ function setUp() {
     console.warn = warn
     page.restore()
   }
-  return { ledger, paint: page.paint, presenter, warned, outfit, live, held, modelledSides, draw, frame, done }
+  return { ledger, gl, paint: page.paint, presenter, warned, outfit, live, held, modelledSides, draw, frame, done }
 }
 
 /** Nothing of a modelled arm is left on the layers: none has a texture of its own or follows the arm. */
@@ -238,6 +240,59 @@ for (const [whose, side, modelled] of [['a bust\'s arm', 'L', { L: ['wave'], R: 
     }
   })
 }
+
+test('two gestures share their portrait\'s pictures only where their arm hangs alike, and each has the textures it has alone', () => {
+  /**
+   * The pictures uploaded as the left arm's `gestures` are made, each as its size and bytes, and the canvases that took.
+   * `apart`: the gestures are of no one look (each measures its hanging forearm, none draws its hanging hand), so
+   * each hangs its own arm, the pointing one's further out.
+   */
+  const uploaded = (gestures: readonly string[], apart = false) => {
+    const { paint, presenter, warned, outfit, gl, done } = setUp()
+    try {
+      const pictures: string[] = []
+      const { texImage2D } = gl
+      gl.texImage2D = ((...args: unknown[]) => {
+        const pixels = args.at(-1)
+        if (ArrayBuffer.isView(pixels)) pictures.push(`${args[3]}x${args[4]} ${createHash('sha256').update(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)).digest('hex')}`)
+        return (texImage2D as (...rest: unknown[]) => void).apply(gl, args)
+      }) as typeof gl.texImage2D
+      const { binding } = outfit({ L: gestures, R: [] }, (layers) => {
+        for (const { source } of apart ? layers : []) {
+          const model = source.side === 'L' ? source.armVariant?.model : undefined
+          if (!model) continue
+          model.restFore = model.fore
+          if (source.armVariant!.gesture !== 'point') continue
+          const { shoulder, elbow, wrist } = model.rest
+          model.rest = { shoulder, elbow: [elbow[0] - 12, elbow[1], elbow[2]], wrist: [wrist[0] - 24, wrist[1], wrist[2]] }
+        }
+      })
+      const before = paint.made
+      runSteps(presenter.readySteps(binding))
+      const canvases = paint.made - before
+      runSteps(presenter.adoptSteps(binding))
+      assert.deepEqual(warned, [])
+      presenter.dispose()
+      return { pictures: pictures.sort(), canvases }
+    }
+    finally {
+      done()
+    }
+  }
+  const wave = uploaded(['wave'])
+  const point = uploaded(['point'])
+  const both = uploaded(['wave', 'point'])
+  assert.ok(wave.pictures.length > 5, `${wave.pictures.length} pictures`)
+  assert.notDeepEqual(wave.pictures, point.pictures)
+  assert.deepEqual(both.pictures, [...wave.pictures, ...point.pictures].sort())
+  // The whole portrait about the arm and the arm by itself: composed for the first gesture only.
+  assert.equal(both.canvases, wave.canvases + point.canvases - 2)
+  // Hung each its own way, each has pictures of its own.
+  const alone = [uploaded(['wave'], true), uploaded(['point'], true)]
+  const unlike = uploaded(['wave', 'point'], true)
+  assert.deepEqual(unlike.pictures, alone.flatMap(({ pictures }) => pictures).sort())
+  assert.equal(unlike.canvases, alone[0].canvases + alone[1].canvases)
+})
 
 test('stopped in a later gesture or in the other side\'s arm, what was being made goes and an arm already taken in stays whole', () => {
   const { ledger, paint, presenter, outfit, live, held, modelledSides, done } = setUp()
