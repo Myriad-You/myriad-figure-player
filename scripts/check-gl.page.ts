@@ -229,22 +229,31 @@ async function reads({ layers }: Anime25DPlaybackDocument): Promise<GlReport['re
     return context.getImageData(0, 0, rect[2], rect[3]).data
   }
   const reader = new AtlasReader()
-  // Every layer with the atlas in one and asked for after in the other. One that fell back to the page has nothing to
-  // wait for.
+  // Every layer with the atlas in one and asked for after in the other.
   const [most, last] = [layers.slice(0, -1), layers.slice(-1)]
   const ahead = await reader.read(image, '/atlas.png', most)
   const after = await reader.read(image, '/atlas.png', last)
-  const asked = [ahead.ahead(last), after.ahead(most)]
-  await Promise.all(asked)
+  await Promise.all([ahead.ahead(last), after.ahead(most)])
+  // What the worker did not read is read on the page when its layer is asked for: none may be.
+  const context = CanvasRenderingContext2D.prototype
+  const { getImageData } = context
+  let onPageReads = 0
+  context.getImageData = function (...args: Parameters<typeof getImageData>) {
+    onPageReads += 1
+    return getImageData.apply(this, args)
+  }
+  const inWorker = layers.map(layer => [ahead.layer(layer)!.pixels, after.layer(layer)!.pixels] as const)
+  context.getImageData = getImageData
   const onPage = readAtlasOnPage(image)
-  const out = { page: 0, worker: 0, plain: 0, translucent: 0, inWorker: asked.every(Boolean) && reader.offPage }
-  for (const layer of layers) {
+  const out = { page: 0, worker: 0, plain: 0, translucent: 0, inWorker: onPageReads === 0 }
+  for (const [index, layer] of layers.entries()) {
     const rect = layerCropRect(image, layer)
+    const [withAtlas, askedAfter] = inWorker[index]!
     const cpu = drawn(rect, { willReadFrequently: true })
     const read = [
       ['page', onPage.layer(layer)!.pixels],
-      ['worker', ahead.layer(layer)!.pixels],
-      ['worker', after.layer(layer)!.pixels],
+      ['worker', withAtlas],
+      ['worker', askedAfter],
       ['plain', drawn(rect)],
     ] as const
     for (const [name, pixels] of read) {
