@@ -181,6 +181,59 @@ test('outside Chromium the texture is uploaded from the image, the layers still 
   }
 })
 
+/** The atlas's own bytes where `source` lies: what a canvas on the CPU gives. */
+function own(source: Anime25DPlaybackLayer, atlasWidth = 64, atlasHeight = 48): number[] {
+  const [x, y, w, h] = [source.atlas.x * atlasWidth, source.atlas.y * atlasHeight, source.atlas.w * atlasWidth, source.atlas.h * atlasHeight].map(Math.round)
+  const inside = (ax: number, ay: number) => ax < atlasWidth && ay < atlasHeight
+  return Array.from({ length: w * h }, (_, i) => [x + i % w, y + Math.floor(i / w)]).flatMap(([ax, ay]) => inside(ax, ay) ? atlasPixel(ax, ay) : [0, 0, 0, 0])
+}
+
+// Chromium's plain canvas is on the GPU, and gives some semi-transparent pixels a level off.
+test('in Chromium every read is of a canvas kept on the CPU: in the worker, on the page, ahead and of the touch alpha', async () => {
+  const page = fakePage()
+  const restore = page.install()
+  try {
+    const reader = new AtlasReader(page.scope)
+    const reads = await reader.read(page.image, 'atlas.png', LAYERS.slice(0, 2))
+    await reads.ahead([LAYERS[2]])
+    const onPage = readAtlasOnPage(page.image)
+    for (const source of LAYERS) {
+      assert.deepEqual([...reads.layer(source)!.pixels], own(source))
+      assert.deepEqual([...onPage.layer(source)!.pixels], own(source))
+    }
+    assert.ok(own(LAYERS[1]).some((v, i) => i % 4 === 3 && v > 0 && v < 255), 'some of it is semi-transparent')
+    assert.ok(onPage.touch())
+    const cpu = { willReadFrequently: true }
+    // Three layers and the alpha, each way.
+    assert.deepEqual(page.ledger.canvasSettings, { page: [cpu, cpu, cpu, cpu], worker: [cpu, cpu, cpu, cpu] })
+    reads.release()
+    reader.dispose()
+  } finally {
+    restore()
+  }
+})
+
+// WebKit and Firefox read the same bytes either way, and WebKit's worker is slower so asked.
+test('outside Chromium the canvases read are plain ones', async () => {
+  for (const userAgent of ['Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15', 'Mozilla/5.0 (Macintosh; rv:140.0) Gecko/20100101 Firefox/140.0']) {
+    const page = fakePage({ userAgent })
+    const restore = page.install()
+    try {
+      const reader = new AtlasReader(page.scope)
+      const reads = await reader.read(page.image, 'atlas.png', LAYERS)
+      const onPage = readAtlasOnPage(page.image)
+      for (const source of LAYERS) assert.deepEqual(reads.layer(source), onPage.layer(source))
+      assert.ok(onPage.touch())
+      const plain = [undefined, undefined, undefined, undefined]
+      assert.deepEqual(page.ledger.canvasSettings, { page: plain, worker: plain })
+      reads.release()
+      reader.dispose()
+    } finally {
+      restore()
+    }
+  }
+})
+
 test('an atlas fetched again as another file than the image is read on the page', async () => {
   const page = fakePage({ fetchedSize: { width: 32, height: 24 } })
   const restore = page.install()

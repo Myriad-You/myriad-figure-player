@@ -5,6 +5,7 @@ import { EDIT_SHIFT_GLSL } from '../edit/editPreview'
 import { FigureError } from '../package/errors'
 import { NECK_SURFACE_COLUMNS } from '../skin/neckSurfaceContour'
 import { ATLAS_MAX_ANISOTROPY, fragmentShaderVariant } from './atlasSampling'
+import { readbackSettings } from './readback'
 
 const VERTEX_SHADER = `#version 300 es
 in vec2 a_pos;
@@ -293,7 +294,7 @@ export function readLayerPixels(
   const crop = document.createElement('canvas')
   crop.width = sw
   crop.height = sh
-  const context = crop.getContext('2d')
+  const context = crop.getContext('2d', readbackSettings())
   if (!context) throw new FigureError('anime25dPlaybackFailed')
   context.drawImage(atlas, sx, sy, sw, sh, 0, 0, sw, sh)
   try {

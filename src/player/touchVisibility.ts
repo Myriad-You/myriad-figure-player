@@ -1,5 +1,6 @@
 import type { Anime25DRenderableLayer, Anime25DRenderFrame } from '../render/renderer'
 import type { Anime25DTouchMeshHit, TouchMesh } from './touchHitTest'
+import { readbackSettings } from '../render/readback'
 import { hitTestTouchMesh, sampleTouchAlpha } from './touchHitTest'
 
 /** The part of the figure a touch lands on. */
@@ -31,7 +32,7 @@ export function readTouchAtlas(image: HTMLImageElement): TouchAtlas | null {
   canvas.width = image.naturalWidth || image.width
   canvas.height = image.naturalHeight || image.height
   try {
-    const context = canvas.getContext('2d')
+    const context = canvas.getContext('2d', readbackSettings())
     if (!context) return null
     context.drawImage(image, 0, 0)
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
