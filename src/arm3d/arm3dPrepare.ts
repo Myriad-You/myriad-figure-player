@@ -50,7 +50,7 @@ export function composeArm3DPicture(
   return runSteps(composeArm3DPictureSteps(atlas, layers, rect, size, blur))
 }
 
-/** `composeArm3DPicture` a layer at a time: it yields after each is drawn. */
+/** `composeArm3DPicture` a layer at a time: it yields after each is drawn (one that does not reach `rect` is not). */
 export function* composeArm3DPictureSteps(
   atlas: AtlasSource,
   layers: readonly Arm3DSourceLayer[],
@@ -63,9 +63,14 @@ export function* composeArm3DPictureSteps(
   const context = canvasOf(width, height)
   context.setTransform(width / rect.w, 0, 0, height / rect.h, 0, 0)
   if (blur > 0) context.filter = `blur(${blur}px)`
+  // What lies wholly off the picture leaves it as it is (a blur reaches three of its radius out). Most of a figure's
+  // layers do: an arm's picture is a corner of it.
+  const offX = (3 * Math.max(0, blur) + 2) * rect.w / width
+  const offY = (3 * Math.max(0, blur) + 2) * rect.h / height
   // Stopped between two layers, the canvas is let go as it is when done: a quick run of swaps would hold one each.
   try {
     for (const layer of layers) {
+      if (layer.x > rect.x + rect.w + offX || layer.x + layer.w < rect.x - offX || layer.y > rect.y + rect.h + offY || layer.y + layer.h < rect.y - offY) continue
       context.drawImage(
         atlas,
         layer.atlas.x * atlas.width,
@@ -97,10 +102,33 @@ function coverage(rings: Anime25DArmModel['armOutline'], w: number, h: number, s
     context.closePath()
   }
   context.fill('evenodd')
-  const data = context.getImageData(0, 0, w, h).data
-  context.canvas.width = 0
+  // Read back where the rings reach, softened: there is nothing past that.
   const out = new Float32Array(w * h)
-  for (let i = 0; i < out.length; i += 1) out[i] = data[i * 4 + 3] / 255
+  const reach = 3 * Math.max(0, blur) + 2
+  let x0 = w
+  let y0 = h
+  let x1 = 0
+  let y1 = 0
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      x0 = Math.min(x0, x * scale - reach)
+      y0 = Math.min(y0, y * scale - reach)
+      x1 = Math.max(x1, x * scale + reach)
+      y1 = Math.max(y1, y * scale + reach)
+    }
+  }
+  x0 = Math.max(0, Math.floor(x0))
+  y0 = Math.max(0, Math.floor(y0))
+  const across = Math.min(w, Math.ceil(x1)) - x0
+  const down = Math.min(h, Math.ceil(y1)) - y0
+  if (across > 0 && down > 0) {
+    const data = context.getImageData(x0, y0, across, down).data
+    for (let y = 0; y < down; y += 1) {
+      const row = (y0 + y) * w + x0
+      for (let x = 0; x < across; x += 1) out[row + x] = data[(y * across + x) * 4 + 3] / 255
+    }
+  }
+  context.canvas.width = 0
   return out
 }
 
@@ -229,67 +257,86 @@ export function* splitArm3DLayerSteps(
   const cuffX = ex + fx * model.cuff
   const cuffY = ey + fy * model.cuff
   const R = model.radius
-  const core = (p: number) => {
-    const x = (p % w) / scale
-    const y = Math.floor(p / w) / scale
-    const vx = cuffX - ex
-    const vy = cuffY - ey
-    const t = Math.max(0, Math.min(1, ((x - ex) * vx + (y - ey) * vy) / Math.max(1e-6, vx * vx + vy * vy)))
+  const vx = cuffX - ex
+  const vy = cuffY - ey
+  const vv = Math.max(1e-6, vx * vx + vy * vy)
+  const core = (x: number, y: number) => {
+    const t = Math.max(0, Math.min(1, ((x - ex) * vx + (y - ey) * vy) / vv))
     const k = (0.5 + 0.5 * t) * (R.length - 1)
     const j = Math.min(R.length - 2, Math.floor(k))
     const r = 0.8 * (R[j] + (R[j + 1] - R[j]) * (k - j))
     const d = Math.hypot(x - ex - vx * t, y - ey - vy * t)
     return Math.max(0, Math.min(1, (r - d) * scale + 0.5)) * 255
   }
+  // Past this far from the core's bone (its widest, and the half pixel its edge is softened by) there is none of it.
+  const coreOut = 0.8 * Math.max(...R.map(Math.abs)) + 1 / scale
+  const coreX0 = Math.min(ex, cuffX) - coreOut
+  const coreX1 = Math.max(ex, cuffX) + coreOut
+  const coreY0 = Math.min(ey, cuffY) - coreOut
+  const coreY1 = Math.max(ey, cuffY) + coreOut
   // How far down the raised forearm (0 elbow, 1 wrist); a forearm modelled bare past its cuff.
   const bare = model.bare !== undefined
-  const alongFore = (p: number) => (((p % w) / scale - ex) * fx + (Math.floor(p / w) / scale - ey) * fy) / (fl * fl)
+  const alongFore = (x: number, y: number) => ((x - ex) * fx + (y - ey) * fy) / (fl * fl)
   // Within the bare forearm as measured (its middle off the bone by its shift), up to its wrist: its skin drawn over
   // the portrait's own skin hardly changes the picture, so is not in the measured outline, and the forearm would take
   // next to none of it. Past the wrist the band would run on up a finger held out along the forearm, hollowing it.
-  const bareAt = (p: number) => {
-    const x = (p % w) / scale - ex
-    const y = Math.floor(p / w) / scale - ey
-    const across = (x * -fy + y * fx) / fl - model.bareShift
+  const bareAt = (x: number, y: number) => {
+    const across = ((x - ex) * -fy + (y - ey) * fx) / fl - model.bareShift
     return Math.max(0, Math.min(1, ((model.bare ?? 0) - Math.abs(across)) * scale + 0.5))
   }
-  const band = 64 * w
-  for (let p = 0; p < w * h; p += 1) {
-    if (p > 0 && p % band === 0) yield
-    const i = p * 4
-    const a = pixels[i + 3]
-    // The body: the gesture's beside its arm, over the portrait's under it.
-    const near = Math.min(1, portrait.near[i + 3] / 255 * 3)
-    const fa = portraitOnly ? 0 : a / 255 * (1 - armHard[p]) * near
-    const pa = armHard[p] * portrait.arm[i + 3] / 255
-    portraitArm[p] = pa
-    // (A standing figure's arm is the modelled one wherever it is: the portrait's arm under a gesture's would stand
-    // on where it hangs, a ring and a sleeve's top under the armpit of an arm raised away from them.)
-    const ba = portraitOnly ? 0 : fa + pa * (1 - fa)
-    if (ba > 0) {
-      for (let c = 0; c < 3; c += 1) body[i + c] = (pixels[i + c] * fa + portrait.whole[i + c] * pa * (1 - fa)) / ba
-      body[i + 3] = ba * 255
+  const { whole, arm: portraitArms, near: nearby } = portrait
+  for (let row = 0; row < h; row += 1) {
+    if (row > 0 && row % 64 === 0) yield
+    const y = row / scale
+    const coreRow = y >= coreY0 && y <= coreY1
+    for (let column = 0; column < w; column += 1) {
+      const p = row * w + column
+      const i = p * 4
+      const a = pixels[i + 3]
+      const hard = armHard[p]
+      const x = column / scale
+      if (hard > 0 || a > 0) {
+        // The body: the gesture's beside its arm, over the portrait's under it.
+        const near = Math.min(1, nearby[i + 3] / 255 * 3)
+        const fa = portraitOnly ? 0 : a / 255 * (1 - hard) * near
+        const pa = hard * portraitArms[i + 3] / 255
+        portraitArm[p] = pa
+        // (A standing figure's arm is the modelled one wherever it is: the portrait's arm under a gesture's would stand
+        // on where it hangs, a ring and a sleeve's top under the armpit of an arm raised away from them.)
+        const ba = portraitOnly ? 0 : fa + pa * (1 - fa)
+        if (ba > 0) {
+          body[i] = (pixels[i] * fa + whole[i] * pa * (1 - fa)) / ba
+          body[i + 1] = (pixels[i + 1] * fa + whole[i + 1] * pa * (1 - fa)) / ba
+          body[i + 2] = (pixels[i + 2] * fa + whole[i + 2] * pa * (1 - fa)) / ba
+          body[i + 3] = ba * 255
+        }
+      }
+      // The gesture's picture itself: the layer keeps only what differs from the portrait, so where it is
+      // see-through the gesture drew what the portrait has (a dark sleeve over a dark coat). Left out, the
+      // sleeve's texture would have holes there that its rings would fill as streaks.
+      const armA = Math.max(
+        coreRow && x >= coreX0 && x <= coreX1 ? core(x, y) : 0,
+        Math.max(0, Math.min(255, (armCover[p] * 255 - 128) * 2.5 + 128)),
+      )
+      // The hand, and the bare forearm the wrist is modelled as: from just past the cuff on, the drawn skin.
+      const covered = handCover[p]
+      let handA = covered > 0 ? covered * Math.min(1, Math.max(0, ((x - hx) * fx + (y - hy) * fy) / fl + 0.12 * size) / (0.08 * size)) : 0
+      if (bare) {
+        const down = alongFore(x, y)
+        handA = Math.max(handA, bareAt(x, y) * Math.min(1, Math.max(0, (down - model.cuff - 0.02) / 0.05), Math.max(0, (1.04 - down) / 0.04)))
+      }
+      if (handA <= 0 && armA <= 0) continue
+      const k = a / 255
+      // The arm only where either picture has anything: within the model's outline but past both (off the figure's
+      // edge, the portrait cut there) it is solid black, which the sleeve's texture would take for cloth.
+      const have = k + (1 - k) * whole[i + 3] / 255
+      for (let c = 0; c < 3; c += 1) {
+        hand[i + c] = pixels[i + c] * k + whole[i + c] * (1 - k)
+        arm[i + c] = have > 0 ? (pixels[i + c] * k + whole[i + c] * (1 - k) * whole[i + 3] / 255) / have : 0
+      }
+      hand[i + 3] = handA * 255
+      arm[i + 3] = armA * have
     }
-    // The gesture's picture itself: the layer keeps only what differs from the portrait, so where it is
-    // see-through the gesture drew what the portrait has (a dark sleeve over a dark coat). Left out, the
-    // sleeve's texture would have holes there that its rings would fill as streaks.
-    const armA = Math.max(core(p), Math.max(0, Math.min(255, (armCover[p] * 255 - 128) * 2.5 + 128)))
-    const k = a / 255
-    // The hand, and the bare forearm the wrist is modelled as: from just past the cuff on, the drawn skin.
-    const handA = Math.max(
-      handCover[p] * Math.min(1, Math.max(0, (((p % w) / scale - hx) * fx + (Math.floor(p / w) / scale - hy) * fy) / fl + 0.12 * size) / (0.08 * size)),
-      bare ? bareAt(p) * Math.min(1, Math.max(0, (alongFore(p) - model.cuff - 0.02) / 0.05), Math.max(0, (1.04 - alongFore(p)) / 0.04)) : 0,
-    )
-    if (handA <= 0 && armA <= 0) continue
-    // The arm only where either picture has anything: within the model's outline but past both (off the figure's
-    // edge, the portrait cut there) it is solid black, which the sleeve's texture would take for cloth.
-    const have = k + (1 - k) * portrait.whole[i + 3] / 255
-    for (let c = 0; c < 3; c += 1) {
-      hand[i + c] = pixels[i + c] * k + portrait.whole[i + c] * (1 - k)
-      arm[i + c] = have > 0 ? (pixels[i + c] * k + portrait.whole[i + c] * (1 - k) * portrait.whole[i + 3] / 255) / have : 0
-    }
-    hand[i + 3] = handA * 255
-    arm[i + 3] = armA * have
   }
   return { hand, arm, body, portraitArm }
 }
@@ -410,44 +457,60 @@ export function ringFill(px: Uint8Array, w: number, h: number, inset = 0): void 
 
 /**
  * `ringFill` a band of rows at a time: it yields after each, so a caller may give the page a frame between them.
- * A row is taken as its written texels: each unwritten one lies in the gap between two of them round the ring and
- * takes the nearer, the one before it where both are as near.
+ * A row is taken as its runs of written texels: each unwritten one lies in the gap between two of them round the ring
+ * and takes the nearer, the one before it where both are as near.
  */
 export function* ringFillSteps(px: Uint8Array, w: number, h: number, inset = 0, band = 128): Generator<void, void, void> {
+  // A texel at a time, not a byte: `px` itself where it lies on a whole texel, else a copy put back at the end.
+  const aligned = px.byteOffset % 4 === 0
+  const bytes = aligned ? px : px.slice()
+  const texels = new Uint32Array(bytes.buffer, bytes.byteOffset, w * h)
+  const alpha = new Uint32Array(new Uint8Array([0, 0, 0, 255]).buffer)[0]
   const rowHas = new Uint8Array(h)
-  const written = new Int32Array(w)
-  // Of each written texel, how many written ones run on from it (itself too) each way round, at most w.
-  const ahead = new Int32Array(w)
-  const behind = new Int32Array(w)
-  const half = w / 2
+  // A row's runs of written texels, in order: where each starts, and the first texel past it.
+  const starts = new Int32Array((w >> 1) + 1)
+  const ends = new Int32Array((w >> 1) + 1)
+  const fill = (row: number, from: number, count: number, value: number) => {
+    const x = from % w
+    const seam = Math.min(count, w - x)
+    texels.fill(value, row + x, row + x + seam)
+    if (count > seam) texels.fill(value, row, row + count - seam)
+  }
   for (let y = 0; y < h; y += 1) {
     if (y > 0 && y % band === 0) yield
-    const row = y * w * 4
+    const row = y * w
     let n = 0
+    let on = false
     for (let x = 0; x < w; x += 1) {
-      if (px[row + x * 4 + 3] > 0) written[n++] = x
+      const has = (texels[row + x] & alpha) !== 0
+      if (has === on) continue
+      if (has) starts[n] = x
+      else ends[n++] = x
+      on = has
     }
+    if (on) ends[n++] = w
     if (n === 0) continue
     rowHas[y] = 1
-    if (n === w) continue
-    if (inset > 0) runsOf(written, n, w, ahead, behind)
+    if (n === 1 && ends[0] - starts[0] === w) continue
+    // A run ending at the seam goes on into one starting there: one run, its start kept a turn back.
+    if (n > 1 && starts[0] === 0 && ends[n - 1] === w) {
+      starts[0] = starts[n - 1] - w
+      n -= 1
+    }
     for (let g = 0; g < n; g += 1) {
-      const before = written[g]
-      const after = written[g + 1 < n ? g + 1 : 0]
-      // The gap after `before`, round to `after` (all the rest of the ring where it is the only one).
-      const gap = (after - before - 1 + w) % w
-      for (let k = 1; k <= gap; k += 1) {
-        const x = before + k < w ? before + k : before + k - w
-        const near = k <= gap + 1 - k ? before : after
-        const toward = (near - x + w) % w <= half ? 1 : -1
-        const run = inset > 0 ? (toward > 0 ? ahead : behind)[near] : 1
-        const s = row + ((near + toward * Math.min(inset, (run - 1) >> 1) + w) % w) * 4
-        const d = row + x * 4
-        px[d] = px[s]
-        px[d + 1] = px[s + 1]
-        px[d + 2] = px[s + 2]
-        px[d + 3] = 255
-      }
+      // The gap past this run, round to the next one (itself, where it is the only one).
+      const next = g + 1 < n ? g + 1 : 0
+      const from = ends[g]
+      const gap = starts[next] + (next === 0 ? w : 0) - from
+      if (gap <= 0) continue
+      // Its first half takes this run's end, the rest the next one's start, each `inset` in (never past its middle).
+      const first = (gap + 1) >> 1
+      const back = from - 1 - Math.min(inset, (from - starts[g] - 1) >> 1)
+      const fore = starts[next] + Math.min(inset, (ends[next] - starts[next] - 1) >> 1)
+      const before = (texels[row + (back + w) % w] | alpha) >>> 0
+      const after = (texels[row + (fore + w) % w] | alpha) >>> 0
+      fill(row, from, first, before)
+      if (gap > first) fill(row, from + first, gap - first, after)
     }
   }
   for (let y = 0; y < h; y += 1) {
@@ -457,33 +520,9 @@ export function* ringFillSteps(px: Uint8Array, w: number, h: number, inset = 0, 
       if (y - k >= 0 && rowHas[y - k]) best = y - k
       else if (y + k < h && rowHas[y + k]) best = y + k
     }
-    if (best >= 0) px.copyWithin(y * w * 4, best * w * 4, (best + 1) * w * 4)
+    if (best >= 0) texels.copyWithin(y * w, best * w, (best + 1) * w)
   }
-}
-
-/**
- * Of a row's `n` written texels (`written`, ascending; not all of the ring), each one's run of written texels on from
- * it each way, itself counted. A run from texel w - 1 goes on round the seam into one from texel 0.
- */
-function runsOf(written: Int32Array, n: number, w: number, ahead: Int32Array, behind: Int32Array): void {
-  let first = 0
-  while (first + 1 < n && written[first + 1] === written[first] + 1) first += 1
-  let last = n - 1
-  while (last > 0 && written[last - 1] === written[last] - 1) last -= 1
-  // Joined across the seam: the run ending at w - 1 and the one starting at 0 (two runs, the row not all written).
-  const joined = written[0] === 0 && written[n - 1] === w - 1
-  const lengthFirst = first + 1
-  const lengthLast = n - last
-  let g = 0
-  while (g < n) {
-    let end = g
-    while (end + 1 < n && written[end + 1] === written[end] + 1) end += 1
-    for (let k = g; k <= end; k += 1) {
-      ahead[written[k]] = end - k + 1 + (joined && g === last ? lengthFirst : 0)
-      behind[written[k]] = k - g + 1 + (joined && g === 0 ? lengthLast : 0)
-    }
-    g = end + 1
-  }
+  if (!aligned) px.set(bytes)
 }
 
 /**
@@ -510,6 +549,8 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
         const o = y * to.w + x
         const top = 2 * y * from.w + 2 * x
         const under = (2 * y + 1) * from.w + 2 * x
+        // (Nothing written under it: nothing to sum.)
+        if (from.a[top] === 0 && from.a[top + 1] === 0 && from.a[under] === 0 && from.a[under + 1] === 0) continue
         sumQuarter(to, o, from, top)
         sumQuarter(to, o, from, top + 1)
         sumQuarter(to, o, from, under)
@@ -525,6 +566,7 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
     for (let k = 0; k < 3; k += 1) top.c[i * 3 + k] /= top.a[i]
     top.a[i] = 1
   }
+  const between = new Float64Array(4)
   // Back down: what a level lacks, from the one above it (between its texels, so no blocks show).
   for (let l = levels.length - 2; l >= 0; l -= 1) {
     const to = levels[l]
@@ -537,11 +579,11 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
       for (let x = 0; x < to.w; x += 1) {
         const o = y * to.w + x
         if (to.a[o] >= 1) continue
-        const fx = (x - 0.5) / 2
-        const x0 = ((Math.floor(fx) % from.w) + from.w) % from.w
-        const x1 = (x0 + 1) % from.w
-        const tx = fx - Math.floor(fx)
-        const between = [0, 0, 0, 0]
+        // (Half a texel off the level above's: a quarter past one of its texels, or three.)
+        const x0 = x === 0 ? from.w - 1 : (x - 1) >> 1
+        const x1 = x0 + 1 === from.w ? 0 : x0 + 1
+        const tx = (x & 1) === 0 ? 0.75 : 0.25
+        between[0] = between[1] = between[2] = between[3] = 0
         weigh(between, from, y0 * from.w + x0, (1 - tx) * (1 - ty))
         weigh(between, from, y0 * from.w + x1, tx * (1 - ty))
         weigh(between, from, y1 * from.w + x0, (1 - tx) * ty)
@@ -567,14 +609,23 @@ interface FillLevel { w: number; h: number; c: Float32Array; a: Float32Array }
 
 /** A quarter of texel `i` of `from` added to texel `o` of `to`. */
 function sumQuarter(to: FillLevel, o: number, from: FillLevel, i: number): void {
+  const { c } = to
+  const at = o * 3
+  const of = i * 3
   to.a[o] += from.a[i] / 4
-  for (let k = 0; k < 3; k += 1) to.c[o * 3 + k] += from.c[i * 3 + k] / 4
+  c[at] += from.c[of] / 4
+  c[at + 1] += from.c[of + 1] / 4
+  c[at + 2] += from.c[of + 2] / 4
 }
 
 /** Texel `i` of `level` at `weight` added to `into` (rgb, then how much of it is written). */
-function weigh(into: number[], level: FillLevel, i: number, weight: number): void {
-  into[3] += level.a[i] * weight
-  for (let k = 0; k < 3; k += 1) into[k] += level.c[i * 3 + k] * weight
+function weigh(into: Float64Array, level: FillLevel, i: number, weight: number): void {
+  const { a, c } = level
+  const at = i * 3
+  into[3] += a[i] * weight
+  into[0] += c[at] * weight
+  into[1] += c[at + 1] * weight
+  into[2] += c[at + 2] * weight
 }
 
 /** Where each vertex of the hand lies in its picture, and how squarely the picture saw it (less over the tips). */
@@ -697,25 +748,19 @@ export const ARM3D_INK = 0.4
  */
 export function arm3DInk(arm: Uint8ClampedArray, width: number, height: number): number {
   const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && arm[(y * width + x) * 4 + 3] > 250
-  // Eight points round each ring, worked out once per radius.
-  const rings = new Map<number, Float64Array>()
+  // Eight points round a pixel, in whole pixels off it.
   const ringOf = (r: number) => {
-    let ring = rings.get(r)
-    if (!ring) {
-      ring = new Float64Array(16)
-      for (let k = 0; k < 8; k += 1) {
-        const a = k * Math.PI / 4
-        ring[k * 2] = Math.cos(a) * r
-        ring[k * 2 + 1] = Math.sin(a) * r
-      }
-      rings.set(r, ring)
+    const ring = new Int32Array(16)
+    for (let k = 0; k < 8; k += 1) {
+      const a = k * Math.PI / 4
+      ring[k * 2] = Math.round(Math.cos(a) * r)
+      ring[k * 2 + 1] = Math.round(Math.sin(a) * r)
     }
     return ring
   }
-  const ringed = (x: number, y: number, r: number) => {
-    const ring = ringOf(r)
-    for (let k = 0; k < 8; k += 1) {
-      if (!solid(Math.round(x + ring[k * 2]), Math.round(y + ring[k * 2 + 1]))) return false
+  const ringed = (x: number, y: number, ring: Int32Array) => {
+    for (let k = 0; k < 16; k += 2) {
+      if (!solid(x + ring[k], y + ring[k + 1])) return false
     }
     return true
   }
@@ -724,13 +769,14 @@ export function arm3DInk(arm: Uint8ClampedArray, width: number, height: number):
     return 0.299 * arm[i] + 0.587 * arm[i + 1] + 0.114 * arm[i + 2]
   }
   const r = Math.max(2, Math.round(Math.max(width, height) / 400))
+  const [close, further, deep] = [ringOf(r * 2), ringOf(r * 5), ringOf(r * 9)]
   const edge: number[] = []
   const inside: number[] = []
   for (let y = 0; y < height; y += 2) {
     for (let x = 0; x < width; x += 2) {
       if (!solid(x, y)) continue
-      if (!ringed(x, y, r * 2)) edge.push(luma(x, y))
-      else if (ringed(x, y, r * 5) && !ringed(x, y, r * 9)) inside.push(luma(x, y))
+      if (!ringed(x, y, close)) edge.push(luma(x, y))
+      else if (ringed(x, y, further) && !ringed(x, y, deep)) inside.push(luma(x, y))
     }
   }
   if (edge.length < 200 || inside.length < 200) return ARM3D_INK

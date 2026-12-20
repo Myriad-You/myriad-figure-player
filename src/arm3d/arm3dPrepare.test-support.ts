@@ -1,5 +1,6 @@
 // The arm's fills and ink measure as they were first written, kept for the tests to hold the faster ones to: each
 // gives the same bytes and numbers as its reference here. Not part of the package.
+import type { Anime25DArmModel } from '../package/types'
 import { ARM3D_INK } from './arm3dPrepare'
 
 export function ringFillReference(px: Uint8Array, w: number, h: number, inset = 0): void {
@@ -169,4 +170,114 @@ export function arm3DInkReference(arm: Uint8ClampedArray, width: number, height:
   const cloth = inside[inside.length >> 1]
   if (cloth < 1) return ARM3D_INK
   return Math.max(ARM3D_INK, Math.min(0.8, edge[Math.floor(edge.length * 0.2)] / cloth))
+}
+
+/** Rings filled even-odd on a w × h grid, `scale` grid pixels to a ring unit, softened by `blur` pixels. */
+function coverage(rings: Anime25DArmModel['armOutline'], w: number, h: number, scale: number, blur = 0): Float32Array {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const context = canvas.getContext('2d', { willReadFrequently: true })!
+  if (blur > 0) context.filter = `blur(${blur}px)`
+  context.fillStyle = '#fff'
+  context.beginPath()
+  for (const ring of rings) {
+    ring.forEach(([x, y], i) => (i === 0 ? context.moveTo(x * scale, y * scale) : context.lineTo(x * scale, y * scale)))
+    context.closePath()
+  }
+  context.fill('evenodd')
+  const data = context.getImageData(0, 0, w, h).data
+  context.canvas.width = 0
+  const out = new Float32Array(w * h)
+  for (let i = 0; i < out.length; i += 1) out[i] = data[i * 4 + 3] / 255
+  return out
+}
+
+export function splitArm3DLayerReference(
+  layer: { pixels: Uint8ClampedArray; width: number; height: number },
+  model: Anime25DArmModel,
+  scale: number,
+  portrait: { whole: Uint8ClampedArray; arm: Uint8ClampedArray; near: Uint8ClampedArray },
+  portraitOnly = false,
+): { hand: Uint8ClampedArray; arm: Uint8ClampedArray; body: Uint8ClampedArray; portraitArm: Float32Array } {
+  const { width: w, height: h, pixels } = layer
+  const handCover = coverage(model.handOutline, w, h, scale)
+  const armCover = coverage(model.armOutline, w, h, scale, 2 * scale)
+  const armHard = coverage(model.armOutline, w, h, scale)
+  const [hx, hy] = model.hand[0]
+  const size = Math.hypot(model.hand[9][0] - hx, model.hand[9][1] - hy)
+  const fx = model.raised.wrist[0] - model.raised.elbow[0]
+  const fy = model.raised.wrist[1] - model.raised.elbow[1]
+  const fl = Math.hypot(fx, fy) || 1
+  const hand = new Uint8ClampedArray(pixels.length)
+  const arm = new Uint8ClampedArray(pixels.length)
+  const body = new Uint8ClampedArray(pixels.length)
+  const portraitArm = new Float32Array(w * h)
+  // The forearm's sleeve within its tube's core (0–255): a dark sleeve drawn over a dark coat differs from
+  // the portrait too little to be in the measured outline, which then keeps only scraps of it.
+  const [ex, ey] = model.raised.elbow
+  const cuffX = ex + fx * model.cuff
+  const cuffY = ey + fy * model.cuff
+  const R = model.radius
+  const core = (p: number) => {
+    const x = (p % w) / scale
+    const y = Math.floor(p / w) / scale
+    const vx = cuffX - ex
+    const vy = cuffY - ey
+    const t = Math.max(0, Math.min(1, ((x - ex) * vx + (y - ey) * vy) / Math.max(1e-6, vx * vx + vy * vy)))
+    const k = (0.5 + 0.5 * t) * (R.length - 1)
+    const j = Math.min(R.length - 2, Math.floor(k))
+    const r = 0.8 * (R[j] + (R[j + 1] - R[j]) * (k - j))
+    const d = Math.hypot(x - ex - vx * t, y - ey - vy * t)
+    return Math.max(0, Math.min(1, (r - d) * scale + 0.5)) * 255
+  }
+  // How far down the raised forearm (0 elbow, 1 wrist); a forearm modelled bare past its cuff.
+  const bare = model.bare !== undefined
+  const alongFore = (p: number) => (((p % w) / scale - ex) * fx + (Math.floor(p / w) / scale - ey) * fy) / (fl * fl)
+  // Within the bare forearm as measured (its middle off the bone by its shift), up to its wrist: its skin drawn over
+  // the portrait's own skin hardly changes the picture, so is not in the measured outline, and the forearm would take
+  // next to none of it. Past the wrist the band would run on up a finger held out along the forearm, hollowing it.
+  const bareAt = (p: number) => {
+    const x = (p % w) / scale - ex
+    const y = Math.floor(p / w) / scale - ey
+    const across = (x * -fy + y * fx) / fl - model.bareShift
+    return Math.max(0, Math.min(1, ((model.bare ?? 0) - Math.abs(across)) * scale + 0.5))
+  }
+  for (let p = 0; p < w * h; p += 1) {
+    const i = p * 4
+    const a = pixels[i + 3]
+    // The body: the gesture's beside its arm, over the portrait's under it.
+    const near = Math.min(1, portrait.near[i + 3] / 255 * 3)
+    const fa = portraitOnly ? 0 : a / 255 * (1 - armHard[p]) * near
+    const pa = armHard[p] * portrait.arm[i + 3] / 255
+    portraitArm[p] = pa
+    // (A standing figure's arm is the modelled one wherever it is: the portrait's arm under a gesture's would stand
+    // on where it hangs, a ring and a sleeve's top under the armpit of an arm raised away from them.)
+    const ba = portraitOnly ? 0 : fa + pa * (1 - fa)
+    if (ba > 0) {
+      for (let c = 0; c < 3; c += 1) body[i + c] = (pixels[i + c] * fa + portrait.whole[i + c] * pa * (1 - fa)) / ba
+      body[i + 3] = ba * 255
+    }
+    // The gesture's picture itself: the layer keeps only what differs from the portrait, so where it is
+    // see-through the gesture drew what the portrait has (a dark sleeve over a dark coat). Left out, the
+    // sleeve's texture would have holes there that its rings would fill as streaks.
+    const armA = Math.max(core(p), Math.max(0, Math.min(255, (armCover[p] * 255 - 128) * 2.5 + 128)))
+    const k = a / 255
+    // The hand, and the bare forearm the wrist is modelled as: from just past the cuff on, the drawn skin.
+    const handA = Math.max(
+      handCover[p] * Math.min(1, Math.max(0, (((p % w) / scale - hx) * fx + (Math.floor(p / w) / scale - hy) * fy) / fl + 0.12 * size) / (0.08 * size)),
+      bare ? bareAt(p) * Math.min(1, Math.max(0, (alongFore(p) - model.cuff - 0.02) / 0.05), Math.max(0, (1.04 - alongFore(p)) / 0.04)) : 0,
+    )
+    if (handA <= 0 && armA <= 0) continue
+    // The arm only where either picture has anything: within the model's outline but past both (off the figure's
+    // edge, the portrait cut there) it is solid black, which the sleeve's texture would take for cloth.
+    const have = k + (1 - k) * portrait.whole[i + 3] / 255
+    for (let c = 0; c < 3; c += 1) {
+      hand[i + c] = pixels[i + c] * k + portrait.whole[i + c] * (1 - k)
+      arm[i + c] = have > 0 ? (pixels[i + c] * k + portrait.whole[i + c] * (1 - k) * portrait.whole[i + 3] / 255) / have : 0
+    }
+    hand[i + 3] = handA * 255
+    arm[i + 3] = armA * have
+  }
+  return { hand, arm, body, portraitArm }
 }
