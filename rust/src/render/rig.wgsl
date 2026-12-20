@@ -144,12 +144,20 @@ fn lifted(point: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(f.x + (p.x - f.x) / sqrt(1.0 + gradient), p.y - amount * t * t * (3.0 - 2.0 * t));
 }
 
+// Where a point of her canvas goes in clip space (`gl_Position` in the web's vertex stages), by the arithmetic the web's
+// is compiled to on Metal: 2 / c, then one fused multiply and add. Written `(1.0 - p.y / c.y * 2.0) * rows`, it is not
+// fused where her canvas is drawn upside down (`rows` −1): wgpu compiles its Metal modules to keep positions as written.
+// Some vertices then land a last place up or down from the web's.
+fn on_canvas(p: vec2<f32>) -> vec4<f32> {
+    let per = 2.0 * (1.0 / frame.canvas.xy);
+    return vec4<f32>(fma(p.x, per.x, -1.0), fma(-p.y, per.y, 1.0) * rows, 0.0, 1.0);
+}
+
 @vertex
 fn vs(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) layer: u32, @builtin(instance_index) behind: u32) -> Out {
     let p = lifted(bent(position));
-    let c = frame.canvas.xy;
     var out: Out;
-    out.position = vec4<f32>(p.x / c.x * 2.0 - 1.0, (1.0 - p.y / c.y * 2.0) * rows, 0.0, 1.0);
+    out.position = on_canvas(p);
     out.uv = uv;
     out.layer = layer;
     out.state = layer + 512u * behind;
@@ -372,9 +380,8 @@ fn sticker_vs(@builtin(vertex_index) index: u32) -> Out {
     var corners = array<vec2<f32>, 6>(vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
     let corner = corners[index];
     let p = frame.sticker.xy + corner * frame.sticker.z;
-    let c = frame.canvas.xy;
     var out: Out;
-    out.position = vec4<f32>(p.x / c.x * 2.0 - 1.0, (1.0 - p.y / c.y * 2.0) * rows, 0.0, 1.0);
+    out.position = on_canvas(p);
     out.uv = corner;
     out.layer = 0u;
     out.state = 0u;
