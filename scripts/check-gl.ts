@@ -1,6 +1,7 @@
 // Draws the test figure with this player on a real WebGL2 (Chromium, Firefox or WebKit), unlit and in every light, and
 // a figure with modelled arms, and fails when a shader does not compile, a program does not link, the context reports
-// an error, a light leaves the frame as it was, or a frame is drawn without the figure whole. The player's unit
+// an error, a light leaves the frame as it was, a frame is drawn without the figure whole, or the atlas is read other
+// than a canvas on the CPU reads it (only Chromium with a GPU can: with --software it cannot show). The player's unit
 // tests run on a stand-in WebGL that compiles nothing: a shader the GPU refuses (a GLSL reserved word for a name, say)
 // only shows on a real one, and the player then draws on without that pass, silently.
 //
@@ -87,8 +88,13 @@ async function main(): Promise<void> {
     for (const [name, changed] of Object.entries(report.lights)) console.log(`  ${name}: ${changed} pixels changed`)
     console.log(`  spinner: ${report.spinner} pixels changed`)
     for (const [name, covered] of Object.entries(report.drawn)) console.log(`  ${name}: ${covered} pixels drawn`)
+    const { page: pageRead, worker: workerRead, plain, translucent, inWorker } = report.reads
+    console.log(`  atlas read: ${pageRead} bytes off a CPU canvas's on the page, ${workerRead} in the worker; a plain canvas is ${plain} off (${translucent} semi-transparent pixels)`)
     console.log(`  modelled arms: ${report.arms.modelled.join(', ') || 'none'}`)
     const problems = [...report.failures, ...pageErrors.map(message => `page: ${message}`)]
+    if (pageRead + workerRead > 0) problems.push(`the atlas is not read as a canvas on the CPU reads it: ${pageRead} bytes off on the page, ${workerRead} in the worker`)
+    if (!inWorker) problems.push('the atlas was not read in a worker')
+    if (translucent === 0) problems.push('the atlas has no semi-transparent pixel: its reads show nothing')
     if (report.glError !== 0) problems.push(`gl.getError() is ${report.glError} after the frames`)
     const linked = [...report.programs]
     for (const name of PROGRAMS) {

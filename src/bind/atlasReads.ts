@@ -2,6 +2,7 @@ import type { Anime25DPlaybackLayer } from '../package/types'
 import type { TouchAtlas } from '../player/touchVisibility'
 import type { AtlasSource, CroppedLayerPixels } from '../render/webglRuntime'
 import { readTouchAtlas } from '../player/touchVisibility'
+import { isChromium, readbackSettings } from '../render/readback'
 import { layerCropRect, readLayerPixels } from '../render/webglRuntime'
 import { ATLAS_READ_WORKER_SOURCE } from './atlasReadWorker'
 import { abortError } from './steps'
@@ -48,10 +49,7 @@ export function canReadAtlasInWorker(scope: typeof globalThis = globalThis): boo
  * does, so there the image is uploaded as it always was, decoded where it is drawn.
  */
 export function decodesAtlasAhead(scope: typeof globalThis = globalThis): boolean {
-  const browser = scope.navigator as (Navigator & { userAgentData?: { brands?: readonly { brand: string }[] } }) | undefined
-  const brands = browser?.userAgentData?.brands
-  if (brands) return brands.some(({ brand }) => brand === 'Chromium')
-  return /\bChrom(?:e|ium)\/\d/.test(browser?.userAgent ?? '')
+  return isChromium(scope)
 }
 
 /** How long a read waits for the image to finish decoding before it goes on (a hidden page may not decode it at all). */
@@ -121,6 +119,7 @@ export class AtlasReader {
     // draws the image: waited for a while at most, and not on a hidden page, which may hold decoding back until it is
     // shown (then it decodes where it is drawn).
     const ahead = decodesAtlasAhead(this.scope)
+    const settings = readbackSettings(this.scope)
     const decoding = !ahead || this.scope.document?.hidden ? undefined : image.decode?.()
     if (decoding) {
       let waited: ReturnType<typeof setTimeout> | undefined
@@ -166,7 +165,7 @@ export class AtlasReader {
     let reply: WorkerReply | null
     let upload: ImageBitmap | null
     try {
-      reply = await this.request({ kind: 'open', atlas, blob, rects: first.rects, touch: true }, [first.rects.buffer], signal)
+      reply = await this.request({ kind: 'open', atlas, blob, rects: first.rects, touch: true, settings }, [first.rects.buffer], signal)
       upload = await uploading
       check()
     } catch (error) {
@@ -200,7 +199,7 @@ export class AtlasReader {
       ahead: (sources) => {
         const more = keyed(sources)
         if (released || more.keys.length === 0 || !this.worker) return undefined
-        return this.request({ kind: 'read', atlas, rects: more.rects }, [more.rects.buffer], signal).then((answer) => {
+        return this.request({ kind: 'read', atlas, rects: more.rects, settings }, [more.rects.buffer], signal).then((answer) => {
           if (answer) take(more.keys, answer)
         })
       },

@@ -193,35 +193,38 @@ test('an abort in the middle of making an outfit is thrown into it, so what it h
   }
 })
 
-test('two stages loading at once each keep the image they make their outfit from', async () => {
-  const page = fakePage({ width: 200, height: 240 })
-  const restore = installStagePage(page)
-  const restoreClock = hurriedClock(50)
-  const lone: GlLedger = { live: {}, draws: 0 }
-  const first: GlLedger = { live: {}, draws: 0 }
-  const second: GlLedger = { live: {}, draws: 0 }
-  const players: FigurePlayer[] = []
-  try {
-    const alone = new FigurePlayer(fakeCanvas(lone), conformancePackage(), undefined, () => 0.5)
-    players.push(alone)
-    await alone.loadAtlas('alone.png')
-    // The second's atlas comes in, and takes the first's place in the image cache, while the first is still making.
-    const one = new FigurePlayer(fakeCanvas(first), conformancePackage(), undefined, () => 0.5)
-    const two = new FigurePlayer(fakeCanvas(second), conformancePackage(), undefined, () => 0.5)
-    players.push(one, two)
-    const loadingOne = one.loadAtlas('one.png')
-    for (let i = 0; i < 3; i++) await turn()
-    const loadingTwo = two.loadAtlas('two.png')
-    await Promise.all([loadingOne, loadingTwo])
-    assert.equal(page.ledger.imagesEmptied, 0)
-    assert.deepEqual(first.live, lone.live)
-    assert.deepEqual(second.live, lone.live)
-  } finally {
-    restoreClock()
-    for (const player of players) player.dispose()
-    restore()
-  }
-})
+// Chromium uploads the texture from the atlas decoded again, the others from the image itself.
+for (const [browser, userAgent] of [['Chromium', undefined], ['Safari', 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15']] as const) {
+  test(`two stages loading at once each keep the image they make their outfit from (${browser})`, async () => {
+    const page = fakePage({ width: 200, height: 240, userAgent })
+    const restore = installStagePage(page)
+    const restoreClock = hurriedClock(50)
+    const lone: GlLedger = { live: {}, draws: 0 }
+    const first: GlLedger = { live: {}, draws: 0 }
+    const second: GlLedger = { live: {}, draws: 0 }
+    const players: FigurePlayer[] = []
+    try {
+      const alone = new FigurePlayer(fakeCanvas(lone), conformancePackage(), undefined, () => 0.5)
+      players.push(alone)
+      await alone.loadAtlas('alone.png')
+      // The second's atlas comes in, and takes the first's place in the image cache, while the first is still making.
+      const one = new FigurePlayer(fakeCanvas(first), conformancePackage(), undefined, () => 0.5)
+      const two = new FigurePlayer(fakeCanvas(second), conformancePackage(), undefined, () => 0.5)
+      players.push(one, two)
+      const loadingOne = one.loadAtlas('one.png')
+      for (let i = 0; i < 3; i++) await turn()
+      const loadingTwo = two.loadAtlas('two.png')
+      await Promise.all([loadingOne, loadingTwo])
+      assert.equal(page.ledger.imagesEmptied, 0)
+      assert.deepEqual(first.live, lone.live)
+      assert.deepEqual(second.live, lone.live)
+    } finally {
+      restoreClock()
+      for (const player of players) player.dispose()
+      restore()
+    }
+  })
+}
 
 /** Taking in an outfit's arms held open for `slices` slices first, so a test can act while it is under way. */
 function holdTaking(slices: number) {

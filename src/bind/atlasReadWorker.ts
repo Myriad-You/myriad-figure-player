@@ -3,20 +3,22 @@
 // (no imports, no helpers from around it), and written as plain ES2017 that runs as a classic worker as it stands.
 //
 // Requests, each but 'close' answered by a reply with the same `seq`:
-//   { seq, kind: 'open', atlas, blob, rects, touch }: decodes `blob` and keeps it as atlas `atlas`; replies with
-//     `rects`' crops and, if `touch`, the whole atlas's alpha.
-//   { seq, kind: 'read', atlas, rects }: replies with crops of an atlas kept open.
+//   { seq, kind: 'open', atlas, blob, rects, touch, settings }: decodes `blob` and keeps it as atlas `atlas`; replies
+//     with `rects`' crops and, if `touch`, the whole atlas's alpha.
+//   { seq, kind: 'read', atlas, rects, settings }: replies with crops of an atlas kept open.
 //   { kind: 'close', atlas }: lets the atlas go.
-// `rects` is an Int32Array of [x, y, w, h] crops. A reply is { seq, crops, touch } with each crop's RGBA bytes (an
-// ArrayBuffer, or null where it could not be read) in the order asked, and the alpha as { alpha, width, height } or
-// null; every buffer is transferred. Or { seq, error, unable } when the atlas cannot be read here (a blob that does not
-// decode), `unable` when no atlas can be (no OffscreenCanvas, no 2D context): the page then reads it itself. A crop that fails alone (a canvas
+// `rects` is an Int32Array of [x, y, w, h] crops, `settings` what the canvases are asked for with (readback.ts). A
+// reply is { seq, crops, touch } with each crop's RGBA bytes (an ArrayBuffer, or null where it could not be read) in
+// the order asked, and the alpha as { alpha, width, height } or null; every buffer is transferred. Or
+// { seq, error, unable } when the atlas cannot be read here (a blob that does not decode), `unable` when no atlas can
+// be (no OffscreenCanvas, no 2D context): the page then reads it itself. A crop that fails alone (a canvas
 // tainted by a cross-origin atlas) is null, as it is on the page.
 //
 // A crop is read exactly as readLayerPixels reads one on the page: drawn 1:1 into a canvas its own size, then
 // read back; the alpha exactly as readTouchAtlas reads it: the atlas drawn whole at its own size, read back. The
-// canvases are plain ones, as the page's are, not willReadFrequently: a browser may keep the two kinds on different
-// backings (GPU and CPU), which round semi-transparent pixels differently, and the bytes are to be the page's.
+// canvases are asked for with the settings the page's are: a browser may keep those with and without willReadFrequently
+// on different backings (CPU and GPU), which round semi-transparent pixels differently, and the bytes are to be the
+// page's.
 
 export const ATLAS_READ_WORKER_SOURCE = `'use strict';
 var atlases = new Map();
@@ -25,18 +27,18 @@ function unable(message) {
   error.unable = true;
   return error;
 }
-function context2d(canvas) {
-  var context = canvas.getContext('2d');
+function context2d(canvas, settings) {
+  var context = canvas.getContext('2d', settings);
   if (!context) throw unable('no 2D context');
   return context;
 }
-function crops(bitmap, rects, transfer) {
+function crops(bitmap, rects, settings, transfer) {
   var out = [];
   for (var i = 0; i < rects.length; i += 4) {
     var w = rects[i + 2];
     var h = rects[i + 3];
     var canvas = new OffscreenCanvas(w, h);
-    var context = context2d(canvas);
+    var context = context2d(canvas, settings);
     var bytes = null;
     try {
       context.drawImage(bitmap, rects[i], rects[i + 1], w, h, 0, 0, w, h);
@@ -51,9 +53,9 @@ function crops(bitmap, rects, transfer) {
   }
   return out;
 }
-function touch(bitmap, transfer) {
+function touch(bitmap, settings, transfer) {
   var canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  var context = context2d(canvas);
+  var context = context2d(canvas, settings);
   var result = null;
   try {
     context.drawImage(bitmap, 0, 0);
@@ -86,8 +88,8 @@ self.onmessage = async function (event) {
     }
     if (!bitmap) throw new Error('no such atlas');
     var transfer = [];
-    var read = crops(bitmap, data.rects, transfer);
-    var alpha = data.touch ? touch(bitmap, transfer) : null;
+    var read = crops(bitmap, data.rects, data.settings, transfer);
+    var alpha = data.touch ? touch(bitmap, data.settings, transfer) : null;
     self.postMessage({ seq: data.seq, crops: read, touch: alpha }, transfer);
   } catch (error) {
     self.postMessage({ seq: data.seq, error: String(error), unable: Boolean(error && error.unable) });

@@ -35,20 +35,30 @@ export interface Ledger {
   fetchCaches: (string | undefined)[]
   /** Loaded images emptied (src set to ''). */
   imagesEmptied: number
+  /** What each 2D canvas was asked for with, on the page and in its workers. */
+  canvasSettings: { page: unknown[]; worker: unknown[] }
 }
 
 export function newLedger(): Ledger {
-  return { bitmaps: new Set(), pageReads: 0, workersStarted: 0, workersEnded: 0, urlsMade: 0, urlsRevoked: 0, fetches: 0, workersRefused: 0, fetchCaches: [], imagesEmptied: 0 }
+  return { bitmaps: new Set(), pageReads: 0, workersStarted: 0, workersEnded: 0, urlsMade: 0, urlsRevoked: 0, fetches: 0, workersRefused: 0, fetchCaches: [], imagesEmptied: 0, canvasSettings: { page: [], worker: [] } }
 }
 
 interface Source { width: number; height: number }
 
-/** A 2D canvas: draws a source 1:1 and reads back the atlas's pixels where it was drawn from. */
-function canvas2d(width: number, height: number, onRead: () => void) {
+/**
+ * A 2D canvas: draws a source 1:1 and reads back the atlas's pixels where it was drawn from; with `gpu`, a plain one
+ * (asked for without willReadFrequently) gives the colours of semi-transparent pixels a level off, as Chromium's does.
+ */
+function canvas2d(width: number, height: number, gpu: boolean, settings: unknown[], onRead: () => void) {
+  let off = 0
   const canvas = {
     width,
     height,
-    getContext: () => context,
+    getContext: (_kind: string, asked?: { willReadFrequently?: boolean }) => {
+      settings.push(asked)
+      off = gpu && !asked?.willReadFrequently ? 1 : 0
+      return context
+    },
   }
   let drawn: { source: Source; sx: number; sy: number } | null = null
   const context = {
@@ -64,7 +74,9 @@ function canvas2d(width: number, height: number, onRead: () => void) {
           const ax = (drawn?.sx ?? 0) + x
           const ay = (drawn?.sy ?? 0) + y
           if (!drawn || ax >= drawn.source.width || ay >= drawn.source.height) continue
-          data.set(atlasPixel(ax, ay), (y * w + x) * 4)
+          const [r, g, b, a] = atlasPixel(ax, ay)
+          const by = a > 0 && a < 255 ? off : 0
+          data.set([r ^ by, g ^ by, b ^ by, a], (y * w + x) * 4)
         }
       }
       return { data, width: w, height: h }
@@ -77,7 +89,7 @@ export interface FakePage {
   scope: typeof globalThis
   image: HTMLImageElement
   ledger: Ledger
-  /** Puts the page's own document in place for reads on the page; returns what puts it back. */
+  /** Puts the page's own document and navigator in place for reads on the page; returns what puts them back. */
   install: () => () => void
 }
 
@@ -111,6 +123,8 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
   const ledger = newLedger()
   const blobs = new Map<string, Blob>()
   const atlasBlob = new Blob(['atlas'], { type: 'image/png' })
+  const userAgent = options.userAgent ?? 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+  const gpu = userAgent.includes('Chrome/')
   const image = { width, height, naturalWidth: width, naturalHeight: height, decode: options.decode ?? (async () => {}) } as unknown as HTMLImageElement
   const decode = async (_source: unknown) => new FakeBitmap(options.fetchedSize?.width ?? width, options.fetchedSize?.height ?? height, ledger)
   const createImageBitmap = async (source: unknown) => {
@@ -126,7 +140,7 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
   }
   class OffscreenCanvas {
     constructor(w: number, h: number) {
-      return canvas2d(w, h, () => {})
+      return canvas2d(w, h, gpu, ledger.canvasSettings.worker, () => {})
     }
   }
   class FakeWorker {
@@ -196,19 +210,24 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
       return { ok: status >= 200 && status < 300, status, blob: async () => atlasBlob }
     },
     location: { href: 'https://figure.test/page' },
-    navigator: { userAgent: options.userAgent ?? 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' },
+    navigator: { userAgent },
     document: { hidden: options.hidden ?? false },
   } as unknown as typeof globalThis
   const install = () => {
-    const previous = Object.getOwnPropertyDescriptor(globalThis, 'document')
-    Object.defineProperty(globalThis, 'document', {
-      value: { createElement: () => canvas2d(0, 0, () => ledger.pageReads++) },
-      configurable: true,
-      writable: true,
+    const page = {
+      document: { createElement: () => canvas2d(0, 0, gpu, ledger.canvasSettings.page, () => ledger.pageReads++) },
+      navigator: { userAgent },
+    }
+    const previous = Object.entries(page).map(([name, value]) => {
+      const was = Object.getOwnPropertyDescriptor(globalThis, name)
+      Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+      return [name, was] as const
     })
     return () => {
-      if (previous) Object.defineProperty(globalThis, 'document', previous)
-      else delete (globalThis as { document?: unknown }).document
+      for (const [name, was] of previous) {
+        if (was) Object.defineProperty(globalThis, name, was)
+        else Reflect.deleteProperty(globalThis, name)
+      }
     }
   }
   return { scope, image, ledger, install }

@@ -9,11 +9,13 @@ import type { Anime25DPlaybackDocument } from '../src/package/types'
 import { loadArm3DRuntime } from '../src/arm3d/arm3dLoad'
 import { FIGURE_CANVAS, modelledFigure } from '../src/arms/armFigure.test-support'
 import { Anime25DArmVariants } from '../src/arms/armVariantPresenter'
+import { AtlasReader, readAtlasOnPage } from '../src/bind/atlasReads'
 import { runSteps } from '../src/bind/steps'
 import { FIGURE_LIGHT_PRESETS } from '../src/light/light'
 import { makeFigureLightAtlas } from '../src/light/lightAtlas'
 import { Anime25DBasicDriving } from '../src/motion/basicDriving'
 import { isRigManifest } from '../src/package/manifest/manifestValidation'
+import { layerCropRect } from '../src/render/webglRuntime'
 import { Anime25DStage } from '../src/stage/stage'
 
 interface Request {
@@ -45,6 +47,13 @@ export interface GlReport {
   spinner: number
   /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
   arms: { modelled: string[], warned: string[] }
+  /**
+   * The atlas's layers as the player reads them, against a canvas kept on the CPU (willReadFrequently): how many bytes
+   * the page's read and the worker's have otherwise, and how many a plain canvas has (0: this browser, on this
+   * machine, cannot show a read of a plain canvas); of how many semi-transparent pixels; whether the worker did read.
+   * It reads every layer twice: with the atlas, and asked for after.
+   */
+  reads: { page: number, worker: number, plain: number, translucent: number, inWorker: boolean }
   /** What gl.getError() said after the frames, if not NO_ERROR. */
   glError: number
 }
@@ -129,7 +138,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, arms: { modelled: [], warned: [] }, glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, arms: { modelled: [], warned: [] }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -204,6 +213,59 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
   stage.dispose()
   await arms(report)
   return report
+}
+
+/** The atlas's layers read by the player, on the page and in its worker, against canvases asked for here. */
+async function reads({ layers }: Anime25DPlaybackDocument): Promise<GlReport['reads']> {
+  const image = new Image()
+  image.src = '/atlas.png'
+  await image.decode()
+  const drawn = (rect: [number, number, number, number], settings?: CanvasRenderingContext2DSettings): Uint8ClampedArray => {
+    const canvas = document.createElement('canvas')
+    canvas.width = rect[2]
+    canvas.height = rect[3]
+    const context = canvas.getContext('2d', settings)!
+    context.drawImage(image, ...rect, 0, 0, rect[2], rect[3])
+    return context.getImageData(0, 0, rect[2], rect[3]).data
+  }
+  const reader = new AtlasReader()
+  // Every layer with the atlas in one and asked for after in the other.
+  const [most, last] = [layers.slice(0, -1), layers.slice(-1)]
+  const ahead = await reader.read(image, '/atlas.png', most)
+  const after = await reader.read(image, '/atlas.png', last)
+  await Promise.all([ahead.ahead(last), after.ahead(most)])
+  // What the worker did not read is read on the page when its layer is asked for: none may be.
+  const context = CanvasRenderingContext2D.prototype
+  const { getImageData } = context
+  let onPageReads = 0
+  context.getImageData = function (...args: Parameters<typeof getImageData>) {
+    onPageReads += 1
+    return getImageData.apply(this, args)
+  }
+  const inWorker = layers.map(layer => [ahead.layer(layer)!.pixels, after.layer(layer)!.pixels] as const)
+  context.getImageData = getImageData
+  const onPage = readAtlasOnPage(image)
+  const out = { page: 0, worker: 0, plain: 0, translucent: 0, inWorker: onPageReads === 0 }
+  for (const [index, layer] of layers.entries()) {
+    const rect = layerCropRect(image, layer)
+    const [withAtlas, askedAfter] = inWorker[index]!
+    const cpu = drawn(rect, { willReadFrequently: true })
+    const read = [
+      ['page', onPage.layer(layer)!.pixels],
+      ['worker', withAtlas],
+      ['worker', askedAfter],
+      ['plain', drawn(rect)],
+    ] as const
+    for (const [name, pixels] of read) {
+      if (pixels.length !== cpu.length) throw new Error(`the ${name} read of ${layer.name} is of another size`)
+      for (let i = 0; i < cpu.length; i += 1) out[name] += pixels[i] === cpu[i] ? 0 : 1
+    }
+    for (let i = 3; i < cpu.length; i += 4) out.translucent += cpu[i]! > 0 && cpu[i]! < 255 ? 1 : 0
+  }
+  ahead.release()
+  after.release()
+  reader.dispose()
+  return out
 }
 
 function covered(pixels: Uint8Array): number {
