@@ -38,8 +38,9 @@ function setUp() {
   const warn = console.warn
   console.warn = (...args: unknown[]) => { warned.push(args) }
   /** An outfit measured: its layers, and its arms not yet worked out. */
-  const outfit = (modelled?: Modelled) => {
+  const outfit = (modelled?: Modelled, change?: (layers: readonly Anime25DGpuLayer[]) => void) => {
     const { atlas, layers } = modelledFigure(modelled)
+    change?.(layers)
     return { layers, binding: presenter.measure(layers, FIGURE_CANVAS.height, { gl, atlas, canvasWidth: FIGURE_CANVAS.width }) }
   }
   /** Of a kind of GL object, how many are live. */
@@ -240,9 +241,13 @@ for (const [whose, side, modelled] of [['a bust\'s arm', 'L', { L: ['wave'], R: 
   })
 }
 
-test('two gestures of an arm that hangs alike share its portrait\'s pictures, and each has the textures it has alone', () => {
-  /** The pictures uploaded as the left arm's `gestures` are made, each as its size and bytes, and the canvases that took. */
-  const uploaded = (gestures: readonly string[]) => {
+test('two gestures share their portrait\'s pictures only where their arm hangs alike, and each has the textures it has alone', () => {
+  /**
+   * The pictures uploaded as the left arm's `gestures` are made, each as its size and bytes, and the canvases that took.
+   * `apart`: the gestures are of no one look (each measures its hanging forearm, none draws its hanging hand), so
+   * each hangs its own arm, the pointing one's further out.
+   */
+  const uploaded = (gestures: readonly string[], apart = false) => {
     const { paint, presenter, warned, outfit, gl, done } = setUp()
     try {
       const pictures: string[] = []
@@ -252,7 +257,16 @@ test('two gestures of an arm that hangs alike share its portrait\'s pictures, an
         if (ArrayBuffer.isView(pixels)) pictures.push(`${args[3]}x${args[4]} ${createHash('sha256').update(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)).digest('hex')}`)
         return (texImage2D as (...rest: unknown[]) => void).apply(gl, args)
       }) as typeof gl.texImage2D
-      const { binding } = outfit({ L: gestures, R: [] })
+      const { binding } = outfit({ L: gestures, R: [] }, (layers) => {
+        for (const { source } of apart ? layers : []) {
+          const model = source.side === 'L' ? source.armVariant?.model : undefined
+          if (!model) continue
+          model.restFore = model.fore
+          if (source.armVariant!.gesture !== 'point') continue
+          const { shoulder, elbow, wrist } = model.rest
+          model.rest = { shoulder, elbow: [elbow[0] - 12, elbow[1], elbow[2]], wrist: [wrist[0] - 24, wrist[1], wrist[2]] }
+        }
+      })
       const before = paint.made
       runSteps(presenter.readySteps(binding))
       const canvases = paint.made - before
@@ -273,6 +287,11 @@ test('two gestures of an arm that hangs alike share its portrait\'s pictures, an
   assert.deepEqual(both.pictures, [...wave.pictures, ...point.pictures].sort())
   // The whole portrait about the arm and the arm by itself: composed for the first gesture only.
   assert.equal(both.canvases, wave.canvases + point.canvases - 2)
+  // Hung each its own way, each has pictures of its own.
+  const alone = [uploaded(['wave'], true), uploaded(['point'], true)]
+  const unlike = uploaded(['wave', 'point'], true)
+  assert.deepEqual(unlike.pictures, alone.flatMap(({ pictures }) => pictures).sort())
+  assert.equal(unlike.canvases, alone[0].canvases + alone[1].canvases)
 })
 
 test('stopped in a later gesture or in the other side\'s arm, what was being made goes and an arm already taken in stays whole', () => {

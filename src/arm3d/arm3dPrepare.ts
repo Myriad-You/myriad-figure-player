@@ -69,6 +69,7 @@ export function* composeArm3DPictureSteps(
   const offY = (3 * Math.max(0, blur) + 2) * rect.h / height
   // Stopped between two layers, the canvas is let go as it is when done: a quick run of swaps would hold one each.
   try {
+    let drawn = false
     for (const layer of layers) {
       if (layer.x > rect.x + rect.w + offX || layer.x + layer.w < rect.x - offX || layer.y > rect.y + rect.h + offY || layer.y + layer.h < rect.y - offY) continue
       context.drawImage(
@@ -82,8 +83,11 @@ export function* composeArm3DPictureSteps(
         layer.w,
         layer.h,
       )
+      drawn = true
       yield
     }
+    // (Nothing reached it: the picture is read back on a step of its own still.)
+    if (!drawn) yield
     const pixels = context.getImageData(0, 0, width, height).data
     return { pixels, width, height, x: rect.x, y: rect.y, w: rect.w, h: rect.h }
   } finally {

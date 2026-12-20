@@ -4,7 +4,7 @@ import type { Arm3DSourceLayer } from './arm3dPrepare'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { armModel, installPaintPage } from '../arms/armFigure.test-support'
-import { composeArm3DPicture, splitArm3DLayer } from './arm3dPrepare'
+import { composeArm3DPicture, composeArm3DPictureSteps, splitArm3DLayer } from './arm3dPrepare'
 import { splitArm3DLayerReference } from './arm3dPrepare.test-support'
 
 /** An atlas of 64 × 64 no two texels of which are alike, see-through in places. */
@@ -94,6 +94,57 @@ test('splitArm3DLayer gives the bytes it gave before, for a bust\'s arm and a st
           }
         }
       }
+    }
+  } finally {
+    restore()
+  }
+})
+
+test('a picture no layer reaches is empty, and read back on a step of its own', () => {
+  const { restore } = installPaintPage()
+  try {
+    const steps = composeArm3DPictureSteps(atlas() as unknown as AtlasSource, [at(0, 0)], { x: 100, y: 100, w: 8, h: 8 })
+    assert.equal(steps.next().done, false)
+    const last = steps.next()
+    assert.ok(last.done)
+    assert.deepEqual(last.value.pixels, new Uint8ClampedArray(8 * 8 * 4))
+  } finally {
+    restore()
+  }
+})
+
+test('a softened outline is read back as far as its blur reaches, and no further than its picture', () => {
+  const { restore } = installPaintPage()
+  try {
+    // (The stand-in canvas does not blur, so what is asked of it is looked at: each canvas's blur, rings and read.)
+    const made = document.createElement.bind(document)
+    const reads: Array<{ blur: number; box: number[]; read: number[] }> = []
+    document.createElement = ((name: string) => {
+      const canvas = made(name) as HTMLCanvasElement
+      const context = canvas.getContext('2d')!
+      const box = [Infinity, Infinity, -Infinity, -Infinity]
+      for (const kind of ['moveTo', 'lineTo'] as const) {
+        const own = context[kind]
+        context[kind] = (x, y) => {
+          box.splice(0, 4, Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y))
+          own.call(context, x, y)
+        }
+      }
+      const read = context.getImageData
+      context.getImageData = ((x: number, y: number, w: number, h: number) => {
+        reads.push({ blur: Number(/blur\((.+)px\)/.exec(context.filter)?.[1] ?? 0), box, read: [x, y, x + w, y + h] })
+        return read.call(context, x, y, w, h)
+      }) as typeof context.getImageData
+      return canvas
+    }) as typeof document.createElement
+    const [width, height] = [100, 230]
+    const empty = () => new Uint8ClampedArray(width * height * 4)
+    splitArm3DLayer({ pixels: empty(), width, height }, armModel('L', 'wave'), 1, { whole: empty(), arm: empty(), near: empty() })
+    assert.deepEqual(reads.map(({ blur }) => blur), [0, 2, 0])
+    for (const { blur, box, read } of reads) {
+      assert.ok(read[0] <= Math.max(0, box[0] - 3 * blur) && read[1] <= Math.max(0, box[1] - 3 * blur), `${read} of ${box}, blur ${blur}`)
+      assert.ok(read[2] >= Math.min(width, box[2] + 3 * blur) && read[3] >= Math.min(height, box[3] + 3 * blur), `${read} of ${box}, blur ${blur}`)
+      assert.ok(read[0] >= 0 && read[1] >= 0 && read[2] <= width && read[3] <= height)
     }
   } finally {
     restore()
