@@ -51,6 +51,7 @@ export interface GlReport {
    * The atlas's layers as the player reads them, against a canvas kept on the CPU (willReadFrequently): how many bytes
    * the page's read and the worker's have otherwise, and how many a plain canvas has (0: this browser, on this
    * machine, cannot show a read of a plain canvas); of how many semi-transparent pixels; whether the worker did read.
+   * It reads every layer twice: with the atlas, and asked for after.
    */
   reads: { page: number, worker: number, plain: number, translucent: number, inWorker: boolean }
   /** What gl.getError() said after the frames, if not NO_ERROR. */
@@ -228,20 +229,32 @@ async function reads({ layers }: Anime25DPlaybackDocument): Promise<GlReport['re
     return context.getImageData(0, 0, rect[2], rect[3]).data
   }
   const reader = new AtlasReader()
-  const ahead = await reader.read(image, '/atlas.png', layers)
+  // Every layer with the atlas in one and asked for after in the other. One that fell back to the page has nothing to
+  // wait for.
+  const [most, last] = [layers.slice(0, -1), layers.slice(-1)]
+  const ahead = await reader.read(image, '/atlas.png', most)
+  const after = await reader.read(image, '/atlas.png', last)
+  const asked = [ahead.ahead(last), after.ahead(most)]
+  await Promise.all(asked)
   const onPage = readAtlasOnPage(image)
-  const out = { page: 0, worker: 0, plain: 0, translucent: 0, inWorker: reader.offPage }
+  const out = { page: 0, worker: 0, plain: 0, translucent: 0, inWorker: asked.every(Boolean) && reader.offPage }
   for (const layer of layers) {
     const rect = layerCropRect(image, layer)
     const cpu = drawn(rect, { willReadFrequently: true })
-    const others = { page: onPage.layer(layer)!.pixels, worker: ahead.layer(layer)!.pixels, plain: drawn(rect) }
-    for (const [name, pixels] of Object.entries(others) as [keyof typeof others, Uint8ClampedArray][]) {
+    const read = [
+      ['page', onPage.layer(layer)!.pixels],
+      ['worker', ahead.layer(layer)!.pixels],
+      ['worker', after.layer(layer)!.pixels],
+      ['plain', drawn(rect)],
+    ] as const
+    for (const [name, pixels] of read) {
       if (pixels.length !== cpu.length) throw new Error(`the ${name} read of ${layer.name} is of another size`)
       for (let i = 0; i < cpu.length; i += 1) out[name] += pixels[i] === cpu[i] ? 0 : 1
     }
     for (let i = 3; i < cpu.length; i += 4) out.translucent += cpu[i]! > 0 && cpu[i]! < 255 ? 1 : 0
   }
   ahead.release()
+  after.release()
   reader.dispose()
   return out
 }

@@ -9,6 +9,7 @@ test('a canvas to be read back is kept on the CPU in Chromium, and plain anywher
   const chromium = [
     { userAgentData: { brands: [{ brand: 'Not;A=Brand' }, { brand: 'Chromium' }] }, userAgent: '' },
     { userAgent: `${mac} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36` },
+    { userAgentData: { brands: [] }, userAgent: `${mac} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36` },
     { userAgent: `${mac} AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0.0.0 Safari/537.36` },
     { userAgent: `${mac} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0` },
   ]

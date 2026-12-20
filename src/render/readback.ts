@@ -13,7 +13,8 @@
 export function isChromium(scope: typeof globalThis = globalThis): boolean {
   const browser = scope.navigator as (Navigator & { userAgentData?: { brands?: readonly { brand: string }[] } }) | undefined
   const brands = browser?.userAgentData?.brands
-  if (brands) return brands.some(({ brand }) => brand === 'Chromium')
+  // None at all where only the user agent was overridden.
+  if (brands?.length) return brands.some(({ brand }) => brand === 'Chromium')
   return /Chrom(?:e|ium)\/\d/.test(browser?.userAgent ?? '')
 }
 
