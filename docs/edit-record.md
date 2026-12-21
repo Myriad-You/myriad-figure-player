@@ -476,12 +476,14 @@ canvas too: moved by an offset, the piece's anchor moves by the same.
 
 A layer that lists a piece among its `pieces` with no region of it in `pieceRegions` is not changed by a step on that
 piece: where the piece is in it is not known. The live preview (§7) recolours a piece's accents with it and not its
-regions in other layers, nor hides those regions: the saved package (§4.1, §4.2) is what counts. Removing a layer
-takes with it the regions of other pieces it holds (an arm's layer, the cardigan's sleeve in it). `extract` (§4.8)
-takes the piece's own layers only, not its regions in others. A piece only other layers hold part of is a target of
-`remove` and `recolor` alone: `order` and `motion` find no layer of it (`target-missing`). A gesture arm or a modelled sleeve does not draw an added piece: one mounted on a
-hand follows the hand as the portrait draws it, not a raised arm's. The piece table's `over` and `hiddenComplete` are not
-written for a piece a step makes.
+regions in other layers, nor hides those regions: the saved package (§4.1, §4.2) is what counts. Removing a layer takes
+with it the regions of other pieces it holds (an arm's layer, the cardigan's sleeve in it). `extract` (§4.8) takes the
+piece's own layers only, not its regions in others. A piece only other layers hold part of is a target of `remove` and
+`recolor` alone: `order` and `motion` find no layer of it (`target-missing`). `recolor` changes the target's own layers
+and its regions, so a garment's pixels the package keeps in a layer of the body's keep their colour: the front of its
+collar in a `collar-front` layer, its sleeves in the arm's (`handwear`) where that layer has no `pieceRegions`. A
+gesture arm or a modelled sleeve does not draw an added piece: one mounted on a hand follows the hand as the portrait
+draws it, not a raised arm's. The piece table's `over` and `hiddenComplete` are not written for a piece a step makes.
 
 ## 7. Previewing before saving
 

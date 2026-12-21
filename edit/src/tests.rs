@@ -220,6 +220,8 @@ fn a_tint_multiplies_what_the_shift_made() {
     assert_eq!(tinted([0, 0, 0], 100, 0), [0, 0, 0], "black stays black");
     assert_eq!(tinted([0, 0, 0], 100, 50), [115, 60, 75], "made lighter in the same step, it takes the colour too");
     assert_eq!(tinted([255, 255, 255], 50, 0), [243, 188, 203], "half of it, halfway");
+    let steel = recolor::Shift { tint: recolor::factors([0x3a, 0x6e, 0xa5], 80), ..shift_of(0, -100, 30) };
+    assert_eq!(recolor::shift([2, 2, 2], steel), [30, 42, 56], "rounded once: rounded before the tint too, its green is 43");
     // At no strength, and by white, every colour stays as the shift left it; the shift by nothing keeps it too.
     for r in (0..=255u8).step_by(5) {
         for g in (0..=255u8).step_by(5) {
