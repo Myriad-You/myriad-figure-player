@@ -74,7 +74,8 @@ is not applied in part.
 }
 ```
 
-(`replace`, §4.9, goes before the steps that change the same layer. The image hashes are cut short here; a record writes all 64 digits.)
+(`replace`, §4.9, goes before a `recolor` of the same layer. The image hashes are cut short here; a record writes all
+64 digits.)
 
 | Field | Rule |
 |---|---|
@@ -95,11 +96,11 @@ refuses it (`EditError::Basis`); the host does not replay it.
 refuses a version it does not know. A new kind of step, or a new field a step may leave out, does not raise it: a
 program that does not know it refuses the whole record already (an unknown `op` or field is not well formed), and every
 record written before it means what it meant. `add`, `assign` and `joint` came after the first four steps, in version
-1, `recolor`'s `tint` (§4.2) after those, and `replace` (§4.9) and `rename` (§4.10) after that. So every host that applies records takes a program that knows a step or
-field before any editor writes it: on a host that does not, one tinted piece keeps the whole record from being
-applied, not that step alone. A host keeps a record its program
-cannot read, as it keeps any other (it may have been made by a newer program): it does not apply it, and it does not
-throw it away.
+1, `recolor`'s `tint` (§4.2) after those, and `replace` (§4.9) and `rename` (§4.10) after that. So every host that
+applies records takes a program that knows a step or field before any editor writes it: on a host that does not, one
+tinted piece keeps the whole record from being applied, not that step alone. A host keeps a record its program cannot
+read, as it keeps any other (it may have been made by a newer program): it does not apply it, and it does not throw it
+away.
 
 **Images.** A record never holds an image. `add`, `assign` and `replace` name theirs by content: `image` and `mask` are the
 SHA-256 of the PNG file's bytes, 64 lowercase hex digits. The host keeps the images (an image store) and supplies them
@@ -275,8 +276,8 @@ them, is such a piece; so is one named by a layer when that layer is all its pie
 layers are the target's (one sub-layer of several, named by its name) keeps its entry: the step did not set it as a
 whole. Where one target is the whole of two pieces and the step gave only the first a part (above), only that one's
 entry takes the motion. The player moves parts by `partProfile` alone, so none of this changes what is drawn. A table that does not list the piece
-gets no entry, a skipped step writes neither, and no step writes `humanFields`: the record the package carries (§5) is
-what says a person changed it.
+gets no entry, a skipped step writes neither, and this step does not write `humanFields` (only `rename` does, §4.10):
+the record the package carries (§5) is what says a person changed it.
 
 ### 4.5 `add`
 
@@ -474,24 +475,38 @@ several layers takes a step for each: one lies over another, and a picture of th
 
 **The picture to draw on.** `myriad_figure_edit::layer_picture(manifest, atlas, name)` reads a package and changes
 nothing. It gives, for the layer so named (`None` without one), `png`, the cut as it is, clear edges and all; `of`; and
-`x`, `y`, `w`, `h`, the canvas rectangle it is stretched over. An editor takes it from the base (above), the package the
-record is applied to. `extract` (§4.8) is not for this: it draws a piece on the canvas's pixels, which may not be the
-cut's.
+`x`, `y`, `w`, `h`, the canvas rectangle it is stretched over. `extract` (§4.8) is not for this: it draws a piece on
+the canvas's pixels, which may not be the cut's.
+
+**Which package to take it from: the one the steps before it leave.** Apply the record up to where the step goes, and
+call `layer_picture` on the result; with no step before it that touches the layer, that is the base (above). Where the
+step goes depends on what the picture is for:
+
+- *after* a step that takes pixels out of the layer (`assign` from it, `remove` of a piece whose region it holds), to
+  paint in what that left. Put before an `assign`, a picture with the hole already painted in would have the paint
+  moved out as the piece, and the piece itself lost, with every step `done`;
+- after the step that makes the layer (`add`, `assign`): the base has none so named;
+- *before* a `recolor` of the layer, so that its colour can still be changed: put after it, the picture is of the
+  recoloured pixels, and another hue makes it skipped.
+
+An editor that changes, adds or takes away a step before this one which touches the layer makes it `picture-changed`,
+and has the person draw again.
 
 **The fingerprint** is the SHA-256 of the picture's width and height (each 32-bit, little-endian), then its pixels by
 rows, R, G, B, A, a pixel whose alpha is 0 taken as four zeros. The step is skipped (`picture-changed`) when what the
-layer holds, as the steps before have left it, has another. So a picture drawn for one figure is never laid over a layer
-the import has since drawn otherwise; where the figure was built again and the layer came out the same, it holds,
-wherever in the atlas or on the canvas the layer now is. And it is put before every step that changes the layer's own
-pixels (`recolor`, `assign` from it, a piece taken off whose region it holds): after one, it would undo that step unseen,
-and is skipped. A layer drawn on again takes one step in place of the last, its `of` still the base's.
+layer holds, as the steps before have left it, has another. So a picture drawn for one figure is never laid over a
+layer the import has since drawn otherwise; where the figure was built again and the layer came out the same, it holds,
+wherever in the atlas or on the canvas the layer now is. A layer drawn on again takes one step in place of the last,
+its `of` still the last one's.
 
 `target` must be a layer `assign` takes pixels from (§4.6): of a worn or held role, in a piece or in none (a garment's
 whole layer, the skin drawn in it with it), or of the hair; not a body piece. Skipped: `target-missing` (no layer is so
 named), `not-editable`, `holds-pieces` (its `pieceRegions` say another piece lies in it: taking that piece off clears
-those pixels, and what was painted there with them), `shared-cut` (another layer's cut, or a mask, lies over the
-layer's), `picture-changed`, `picture-size`. The masks of accents over the layer (docs/format.md §5.14.3) are kept: they
-are stretched over the same rectangle, and so mark the same places of the new picture.
+those pixels, and what was painted there with them, so it goes after the `remove`), `shared-cut` (another layer's cut,
+or a mask, lies over the layer's), `picture-changed`, `picture-size`. The masks of accents over the layer
+(docs/format.md §5.14.3) are kept: they are stretched over the same rectangle, and so mark the same places of the new
+picture. As with `recolor`, the rig manifest's `parts` that share the layer's pixels change with it; the player does
+not draw them.
 
 ### 4.10 `rename`
 
@@ -499,13 +514,15 @@ are stretched over the same rectangle, and so mark the same places of the new pi
 { "op": "rename", "target": "topwear:bow", "label": "领结" }
 ```
 
-Gives the entry `target` (a piece id or a coarse class, §2) of the piece table (`pieces.pieces`, from playback version 9)
-the name `label`, text(64), and lists `label` in its `humanFields`, so that finding the pieces again keeps it. Skipped
-(`target-missing`) when the table does not list it, or there is none. A piece an earlier step makes has its name in that
-step (`add`, `assign`): an editor writes it there.
+Gives the entry `target` (a piece id or a coarse class, §2) of the piece table (`pieces.pieces`, from playback version
+9) the name `label`, text(64), and lists `label` in its `humanFields`: a name set by hand, for whatever reads the table
+and would name the piece itself. Where the figure is built again the record is applied again, and names it so again.
+Skipped (`target-missing`) when the table does not list it, or there is none. A piece an earlier step makes has its
+name in that step (`add`, `assign`): an editor writes it there.
 
-A name can say how a piece of a garment swings, where its id does not (docs/format.md §5.10.1: the id is read first, then
-the name). The import's ids say it, so naming a piece changes how it moves only where its id has none of those words.
+A name can say how a piece of a garment swings, where its id does not (docs/format.md §5.10.1: the id is read first,
+then the name). The import's ids say it, so naming a piece changes how it moves only where its id has none of those
+words.
 
 ## 5. What the result is
 
@@ -606,7 +623,10 @@ A preview is close to, not the same as, what saving makes:
 - `order` and `motion` are not previewed: their result shows once saved;
 - an added piece is drawn from its own picture, not from a grown atlas; it picks its host by the atlas's pixels as
   drawn (an earlier addition's own picture for one riding it), not with what the player paints into some layers as it binds the package (the skin under the hair, the neck
-  cut back), and a piece on the chest has no chest weight; `assign`, `joint` and `replace` are not previewed;
+  cut back), and a piece on the chest has no chest weight; `assign` and `joint` are not previewed;
+- `replace` is not previewed: a garment is meshed along what is drawn in it, so what a new picture fills in where nothing
+  was drawn lies off the live figure's mesh and would be cut away. An editor applies the record and binds the result to
+  show it;
 - a layer named in two `recolor` entries takes the last (an editor gives each target one change); hiding is meant for
   what is worn or held (§2), and the face's or eyes' own masks do not follow it.
 

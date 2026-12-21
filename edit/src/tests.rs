@@ -1764,7 +1764,75 @@ fn a_layer_holding_another_piece_or_under_a_mask_is_not_drawn_over() {
 }
 
 #[test]
-fn a_piece_renamed_keeps_its_name_when_the_pieces_are_found_again() {
+fn a_hole_is_painted_in_after_the_step_that_left_it() {
+    // A brooch taken out of the garment, and the garment's picture then taken from what that left, the hole painted in.
+    let assign = json!({ "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear", "mask": square(), "x": 120, "y": 104, "mount": "torso" });
+    let (manifest, atlas) = package();
+    let first = apply_with_images(&manifest, &atlas, &record(json!([assign])), BASE, &images()).unwrap();
+    let parted = first.atlas.unwrap();
+    let picture = layer_picture(&first.manifest, &parted, "topwear").unwrap().unwrap();
+    let mut painted = atlas::read(&picture.png).unwrap();
+    let holes = painted.pixels.as_chunks_mut::<4>().0.iter_mut().filter(|pixel| pixel[3] == 0);
+    assert!(holes.map(|pixel| *pixel = [1, 2, 3, 255]).count() > 0);
+    let png = atlas::write(&painted).unwrap();
+    let mut given = images();
+    given.insert(image_id(&png), png.clone());
+    let replace = |of: &str| json!({ "op": "replace", "target": "topwear", "of": of, "image": image_id(&png) });
+    let run = |steps: Value| apply_with_images(&manifest, &atlas, &record(steps), BASE, &given).unwrap();
+    let edited = run(json!([assign, replace(&picture.of)]));
+    assert_eq!(edited.outcomes, [DONE, DONE]);
+    let atlas_now = edited.atlas.unwrap();
+    let brooch = |manifest: &[u8], atlas: &[u8]| layer_picture(manifest, atlas, "objects:brooch").unwrap().unwrap().of;
+    assert_eq!(brooch(&edited.manifest, &atlas_now), brooch(&first.manifest, &parted), "the brooch is still the brooch");
+    assert_eq!(layer_picture(&edited.manifest, &atlas_now, "topwear").unwrap().unwrap().png, png);
+    // Taken from the base it is of other pixels, and is not laid over these.
+    assert_eq!(run(json!([assign, replace(&of("topwear"))])).outcomes, [DONE, skipped(Skip::PictureChanged)]);
+}
+
+#[test]
+fn a_picture_holds_in_an_atlas_grown_for_another() {
+    let steps = json!([
+        { "op": "add", "target": "objects:moon", "label": "月亮", "image": moon(), "x": 120, "y": 104, "mount": "torso", "above": "topwear" },
+        { "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() },
+    ]);
+    let (manifest, atlas, outcomes) = run(steps);
+    let atlas = atlas.unwrap();
+    assert_eq!(outcomes, [DONE, DONE]);
+    assert!(atlas.height > 32, "{}", atlas.height);
+    let picture = layer_picture(&serde_json::to_vec(&manifest).unwrap(), &atlas::write(&atlas).unwrap(), "topwear:bow").unwrap().unwrap();
+    assert_eq!(atlas::read(&picture.png).unwrap().pixels, atlas::read(&diamond(8, [30, 160, 90])).unwrap().pixels);
+}
+
+#[test]
+fn a_picture_goes_to_the_first_layer_of_that_very_name() {
+    // A layer of the piece, but not of its name.
+    let sub_layer = |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["name"] = json!("topwear:bow.front");
+    let steps = json!([{ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() }]);
+    assert_eq!(run_on(sub_layer, steps.clone()).2, [skipped(Skip::TargetMissing)]);
+    // Two of one name: the first, as `layer_picture` gives it.
+    let (manifest, atlas) = package();
+    let mut twice: Value = serde_json::from_slice(&manifest).unwrap();
+    let layers = twice["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let choker = layers.iter().position(|layer| layer["name"] == "neckwear").unwrap();
+    let bow = layers.iter().position(|layer| layer["name"] == "topwear:bow").unwrap();
+    layers[choker.max(bow)]["name"] = layers[choker.min(bow)]["name"].clone();
+    let (first, name) = if bow < choker { (of("topwear:bow"), "topwear:bow") } else { (of("neckwear"), "neckwear") };
+    let twice = serde_json::to_vec(&twice).unwrap();
+    assert_eq!(layer_picture(&twice, &atlas, name).unwrap().unwrap().of, first);
+    let steps = json!([{ "op": "replace", "target": name, "of": first, "image": leaf() }]);
+    assert_eq!(apply_with_images(&twice, &atlas, &record(steps), BASE, &images()).unwrap().outcomes, [DONE]);
+}
+
+#[test]
+fn the_reason_given_is_the_first_that_holds() {
+    // Other pixels, and a picture of another size; another piece's region, in a cut another layer draws from.
+    let step = |target: &str, of: String| json!([{ "op": "replace", "target": target, "of": of, "image": star() }]);
+    assert_eq!(run(step("topwear:bow", of("neckwear"))).2, [skipped(Skip::PictureChanged)]);
+    assert_eq!(run_with_bow_masks("headwear", step("headwear", of("headwear"))).2, [skipped(Skip::HoldsPieces)]);
+}
+
+#[test]
+fn a_piece_renamed_has_its_name_marked_as_set_by_hand() {
     let steps = json!([{ "op": "rename", "target": "topwear:bow", "label": "领结" }]);
     let entry = |manifest: &Value| manifest["anime25dPlayback"]["pieces"]["pieces"][0].clone();
     let (manifest, atlas, outcomes) = run_on(|manifest| with_a_table(manifest, json!({})), steps.clone());

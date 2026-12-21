@@ -738,8 +738,7 @@ fn set_motion(playback: &mut Map<String, Value>, target: &str, motion: Option<&P
     Outcome::Done
 }
 
-/// `rename` (docs/edit-record.md §4.10): the table entry's `label`, marked as set by hand (`humanFields`), so that
-/// finding the pieces again keeps it.
+/// `rename` (docs/edit-record.md §4.10): the table entry's `label`, marked as set by hand (`humanFields`).
 fn rename(playback: &mut Map<String, Value>, target: &str, label: &str) -> Outcome {
     let entry = if has_pieces(playback) { piece_entry_mut(playback, target) } else { None };
     let Some(entry) = entry else { return Outcome::Skipped(Skip::TargetMissing) };

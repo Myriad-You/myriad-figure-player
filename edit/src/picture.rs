@@ -24,7 +24,7 @@ pub struct LayerPicture {
 
 /// The picture of the layer named `name` (the first so named) in the package (`manifest`, the manifest's JSON with the
 /// playback inside; `atlas`, its PNG), which is not changed: `None` when there is none. An editor takes it from the
-/// package its record is applied to (the base), so that `of` is what `replace` finds there.
+/// package the steps before its `replace` leave, so that `of` is what `replace` finds there.
 pub fn layer_picture(manifest: &[u8], atlas: &[u8], name: &str) -> Result<Option<LayerPicture>, EditError> {
     let manifest: Value = serde_json::from_slice(manifest).map_err(|error| EditError::Manifest(error.to_string()))?;
     let layers = manifest
