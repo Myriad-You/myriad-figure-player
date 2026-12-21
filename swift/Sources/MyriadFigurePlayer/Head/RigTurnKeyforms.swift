@@ -384,20 +384,32 @@ public enum RigTurnKeyforms {
     /// A keyed accessory's turn: its own key per vertex, and its host's at the anchor (and one pixel across).
     public struct AttachmentTurn: Sendable {
         public let own: Bound, host: Bound?, anchor: SIMD2<Double>
+        /// Where it takes its turn from the hair under it (RigLayerAttachment `patch`): those points, whose host's key follows
+        /// the anchor's two.
+        var patch = [SIMD2<Double>]()
         public fileprivate(set) var amount = Double.nan, nod = Double.nan
     }
     /// The host's key at the anchor as a rigid move: how far the anchor went and how far it turned there.
     public struct HostKeyMove: Codable, Sendable, Equatable { public var x = 0.0, y = 0.0, cosine = 1.0, sine = 0.0 }
-    public static func bindAttachment(_ keyforms: Keyforms?, part: Part, rest: [SIMD2<Float>], host: Part?, anchor: SIMD2<Double>) -> AttachmentTurn? {
+    public static func bindAttachment(_ keyforms: Keyforms?, part: Part, rest: [SIMD2<Float>], host: Part?, anchor: SIMD2<Double>) -> AttachmentTurn? { bindAttachment(keyforms,part: part,rest: rest,host: host,anchor: anchor,patch: []) }
+    static func bindAttachment(_ keyforms: Keyforms?, part: Part, rest: [SIMD2<Float>], host: Part?, anchor: SIMD2<Double>, patch: [SIMD2<Double>]) -> AttachmentTurn? {
         guard let own = bind(keyforms,part: part,rest: rest) else { return nil }
-        let at = [SIMD2(Float(anchor.x),Float(anchor.y)),SIMD2(Float(anchor.x + 1),Float(anchor.y))]
-        return .init(own: own,host: host.flatMap { bind(keyforms,part: $0,rest: at) },anchor: anchor)
+        let at = [SIMD2(Float(anchor.x),Float(anchor.y)),SIMD2(Float(anchor.x + 1),Float(anchor.y))] + patch.map { SIMD2(Float($0.x),Float($0.y)) }
+        return .init(own: own,host: host.flatMap { bind(keyforms,part: $0,rest: at) },anchor: anchor,patch: patch)
     }
     public static func hostKeyMove(_ turn: AttachmentTurn, amount: Double, nod: Double) -> HostKeyMove {
         var out = HostKeyMove()
         guard let host = turn.host else { return out }
         let origin = offset(host,vertex: 0,amount: amount,nod: nod)
         out.x = origin.x; out.y = origin.y
+        if !turn.patch.isEmpty {
+            // Its turn as the ornament reads it, so that taking it off leaves the ornament its own.
+            (out.cosine,out.sine) = RigAttachmentMesh.turn(turn.patch.enumerated().map { i,p in
+                let o = offset(host,vertex: i + 2,amount: amount,nod: nod)
+                return (p,SIMD2(p.x + o.x,p.y + o.y))
+            })
+            return out
+        }
         let across = offset(host,vertex: 1,amount: amount,nod: nod)
         let dx = 1 + across.x - out.x, dy = across.y - out.y, length = hypot(dx,dy)
         if length > 1e-6 { out.cosine = dx / length; out.sine = dy / length }

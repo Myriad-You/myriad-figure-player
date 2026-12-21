@@ -42,6 +42,10 @@ public struct RigLayerAttachment: Sendable {
     /// A head ornament on the back hair drawn over the front hair is pinned on the side of the head, and goes across as the
     /// coiffure's surface does as the head turns (layerAttachment.ts `coiffure`, carryWithCoiffure).
     public internal(set) var coiffure = false
+    /// On the back hair: points of the hair it lies on, whose turn as a whole it takes (layerAttachment.ts `patch`, hairUnder).
+    var patch: [RigAttachmentMesh.Sample]? = nil
+    /// Where they rest.
+    var patchPoints: [SIMD2<Double>] { patch?.map { SIMD2($0.x,$0.y) } ?? [] }
 
     public static func image(_ source: Source, _ read: ReadPixels?) -> RigContactRaster? { guard let image = read?(source), image.valid else { return nil }; return image }
     static func footprint(_ source: Source, _ image: RigContactRaster?) -> [Footprint] {
@@ -117,15 +121,39 @@ public struct RigLayerAttachment: Sendable {
             if host != nil && readPixels == nil { break }
         }
         guard let host = host ?? fallback else { return nil }
-        if let pixels = image(host.source,readPixels), !samples.isEmpty,
-           let supported = centroid(samples.filter { coverage([$0],source: host.source,image: pixels) > 0.5 }) { center = supported }
+        var supported = [Footprint]()
+        if let pixels = image(host.source,readPixels), !samples.isEmpty {
+            supported = samples.filter { coverage([$0],source: host.source,image: pixels) > 0.5 }
+            if let middle = centroid(supported) { center = middle }
+        }
         let chest: [Float]? = host.binding.topwear ? chestWeights.map { [Float($0.sample(x: center.x / canvasWidth,y: center.y / canvasWidth)),Float($0.sample(x: (center.x + 1) / canvasWidth,y: center.y / canvasWidth))] } : nil
         let binding = try host.binding.attachmentSampling(chestWeights: chest,bodyTurnKeyform: host.binding.input.bodyTurnKeyform,figureColumn: host.binding.input.figureColumn)
-        var samplesOnMesh: [RigAttachmentMesh.Sample]?
+        var samplesOnMesh: [RigAttachmentMesh.Sample]?, patch: [RigAttachmentMesh.Sample]?
         if let mesh = host.mesh, !host.binding.input.shaderGlobalTransform || mesh.transform != nil,
-           let origin = mesh.bind(x: center.x,y: center.y) { samplesOnMesh = [origin,try mesh.offset(origin,dx: 1,dy: 0)] }
+           let origin = mesh.bind(x: center.x,y: center.y) {
+            samplesOnMesh = [origin,try mesh.offset(origin,dx: 1,dy: 0)]
+            if cutHost == nil, host.source.role == "back-hair" { patch = hairUnder(mesh,supported) }
+        }
         let coiffure = source.role == "headwear" && host.source.role == "back-hair" && overFrontHair(source,samples: samples,hosts: hosts,readPixels: readPixels)
-        return .init(hostID: host.source.id,hostName: host.source.name,x: center.x,y: center.y,binding: binding,meshSamples: samplesOnMesh,coiffure: coiffure)
+        return .init(hostID: host.source.id,hostName: host.source.name,x: center.x,y: center.y,binding: binding,meshSamples: samplesOnMesh,coiffure: coiffure,patch: patch)
+    }
+    /// PATCH_POINTS (layerAttachment.ts): how many points across, and down, an ornament's hair is read at.
+    static let patchPoints = 5
+    /// hairUnder (layerAttachment.ts): the hair an ornament lies on, as points evenly over what of it lies there. As the head
+    /// tilts, each lock of the back hair falls its own way: between two of them the drawing shears, and a pixel across the
+    /// anchor can stand upright there while the hair about it has turned as the head has. An ornament is wider than that and
+    /// stiff, so it takes the turn of the whole.
+    static func hairUnder(_ mesh: RigAttachmentMesh, _ supported: [Footprint]) -> [RigAttachmentMesh.Sample]? {
+        var left = Double.infinity, right = -Double.infinity, top = Double.infinity, bottom = -Double.infinity
+        for p in supported { left = min(left,p.x); right = max(right,p.x); top = min(top,p.y); bottom = max(bottom,p.y) }
+        guard !supported.isEmpty else { return nil }
+        var samples = [RigAttachmentMesh.Sample](); let last = Double(patchPoints - 1)
+        for row in 0..<patchPoints { for column in 0..<patchPoints {
+            if let sample = mesh.bind(x: left + (right - left) * Double(column) / last,y: top + (bottom - top) * Double(row) / last) { samples.append(sample) }
+        } }
+        // Two rows and two columns at least, or it is no better than the one triangle.
+        guard let first = samples.first, samples.contains(where: { $0.x != first.x }), samples.contains(where: { $0.y != first.y }) else { return nil }
+        return samples
     }
     /// COIFFURE_OVER (layerAttachment.ts:417): the least share of a head ornament lying on the front hair for it to be pinned
     /// on the head's side.
@@ -164,7 +192,7 @@ public struct RigLayerAttachment: Sendable {
     }
     /// The anchor and a pixel across, as the host's per-vertex bindings are taken again there (vertices 0, 1).
     private var anchorPoints: [SIMD2<Float>] { [.init(Float(x),Float(y)),.init(Float(x + 1),Float(y))] }
-    /// The tangent carries rotation only. Scale/shear from a deforming surface do not resize art.
+    /// The tangent (or the hair under it) carries rotation only. Scale/shear from a deforming surface do not resize art.
     public func transform(frame: RigSecondaryDeformation.Frame, host: Host) throws -> [Float] {
         guard host.source.id == hostID else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentHostID", defaultValue: "附着宿主身份不匹配")) }
         let origin: SIMD2<Double>, tangent: SIMD2<Double>
@@ -180,7 +208,8 @@ public struct RigLayerAttachment: Sendable {
             tangent = RigSecondaryDeformation.deform(q,rest: q,vertex: 1,binding: binding,frame: frame)
         }
         let dx = tangent.x - origin.x, dy = tangent.y - origin.y, length = hypot(dx,dy)
-        let cosine = length > 1e-6 ? dx / length : 1, sine = length > 1e-6 ? dy / length : 0
+        var cosine = length > 1e-6 ? dx / length : 1, sine = length > 1e-6 ? dy / length : 0
+        if let patch, let hostMesh = host.mesh { (cosine,sine) = RigAttachmentMesh.turn(try patch.map { (SIMD2($0.x,$0.y),try hostMesh.sample($0)) }) }
         let result: [Float] = [Float(cosine),Float(sine),0,Float(-sine),Float(cosine),0,Float(origin.x - cosine * x + sine * y),Float(origin.y - sine * x - cosine * y),1]
         guard result.allSatisfy(\.isFinite) else { throw FigureError.invalid(String(localized: "rigAsset.error.attachmentTransform", defaultValue: "附着变换不是有限数值")) }; return result
     }
