@@ -51,5 +51,21 @@ public struct RigAttachmentMesh: Sendable {
         if let m = transform { p = SIMD2(Double(m[0]) * p.x + Double(m[3]) * p.y + Double(m[6]),Double(m[1]) * p.x + Double(m[4]) * p.y + Double(m[7])) }
         return p
     }
+    /// turnOf (attachmentMesh.ts): the turn (cosine, sine) that best takes points from where they rest to where they are
+    /// (least squares, about their middles); none when they are one point.
+    static func turn(_ points: [(rest: SIMD2<Double>, now: SIMD2<Double>)]) -> (cosine: Double, sine: Double) {
+        var x = 0.0, y = 0.0, toX = 0.0, toY = 0.0
+        for p in points { x += p.rest.x; y += p.rest.y; toX += p.now.x; toY += p.now.y }
+        let count = Double(points.count)
+        x /= count; y /= count; toX /= count; toY /= count
+        var along = 0.0, across = 0.0
+        for p in points {
+            let dx = p.rest.x - x, dy = p.rest.y - y, tx = p.now.x - toX, ty = p.now.y - toY
+            let a = dx * tx, b = dy * ty, c = dx * ty, d = dy * tx
+            along += a + b; across += c - d
+        }
+        let length = hypot(along,across)
+        return length > 1e-6 ? (along / length,across / length) : (1,0)
+    }
     private func point(_ index: Int) -> SIMD2<Double> { SIMD2(Double(rest[index].x),Double(rest[index].y)) }
 }

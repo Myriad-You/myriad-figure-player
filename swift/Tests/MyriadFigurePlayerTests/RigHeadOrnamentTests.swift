@@ -157,6 +157,9 @@ private func ornamented(keyed: Bool, fringeZ: Double = 1, drawnAt: Bool = true) 
     #expect(tassel.turn == nil)
     let pinned = try #require(tassel.pinnedTurn)
     #expect(pinned.anchor == SIMD2(anchor.x,anchor.y) && pinned.host != nil)
+    // Its host's key is taken off as it takes its hair's turn: at the same points.
+    #expect(!anchor.patchPoints.isEmpty && pinned.patch == anchor.patchPoints)
+    #expect(charm.attachment?.hostName == "back-hair" && charm.turn?.patch == charm.attachment?.patchPoints && charm.turn?.patch.isEmpty == false)
     // One drawn filled has nothing hanging from it: it does not swing, and takes its turn as any other ornament.
     #expect(charm.earwear == nil && charm.hangBend == nil && charm.pinnedTurn == nil && charm.turn != nil)
 }
@@ -270,4 +273,60 @@ private func present(_ scene: inout RigSceneMotion, _ driver: RigDriver, _ i: In
     #expect(over.hostName == "back-hair" && over.coiffure)
     #expect(behind.hostName == "back-hair" && behind.coiffure)
     #expect(early.hostName == "back-hair" && !early.coiffure)
+}
+
+/// An ornament 40 square, its middle at (55, 55), on a host 100 square whose mesh is a grid 10 apart, `move`d.
+private func ornamentCarried(on role: String, move: (Double, Double) -> SIMD2<Double>) throws -> (RigLayerAttachment, RigLayerAttachment.Source, [Float], [SIMD2<Float>]) {
+    let scene = try ornamented(keyed: false), images = RigContactRaster(width: 40,height: 40,pixels: [UInt8](repeating: 255,count: 40 * 40 * 4))
+    func at(_ name: String) throws -> Int { try #require(scene.bindings.geometry.layers.firstIndex { $0.entry.source.name == name }) }
+    var hair = RigLayerAttachment.Source(layer: scene.document.layers[try at("back-hair")],id: 1), art = RigLayerAttachment.Source(layer: scene.document.layers[try at("over")],id: 2)
+    (hair.x,hair.y,hair.w,hair.h) = (0,0,100,100); (art.x,art.y,art.w,art.h) = (35,35,40,40)
+    let rest = (0...10).flatMap { y in (0...10).map { x in SIMD2(Float(x * 10),Float(y * 10)) } }
+    var indices = [UInt16]()
+    for y in 0..<10 { for x in 0..<10 { let a = UInt16(y * 11 + x); indices += [a,a + 1,a + 11,a + 1,a + 12,a + 11] } }
+    var mesh = try RigAttachmentMesh(rest: rest,indices: indices)
+    let hairID = scene.bindings.geometry.layers[try at(role)].id
+    if role != "back-hair" { hair = .init(layer: scene.document.layers[try at(role)],id: 1); (hair.x,hair.y,hair.w,hair.h) = (0,0,100,100) }
+    var host = RigLayerAttachment.Host(source: hair,binding: try #require(scene.bindings.hosts[hairID]).binding,mesh: mesh)
+    let held = try #require(try RigLayerAttachment.bind(source: art,hosts: [host],anchors: .init(neckTop: 200,neckBottom: 240),chestWeights: nil,canvasWidth: 300,readPixels: { _ in images }))
+    try mesh.update(deformed: rest.map { let p = move(Double($0.x),Double($0.y)); return SIMD2(Float(p.x),Float(p.y)) })
+    host.mesh = host.mesh.map { var m = $0; try? m.update(deformed: mesh.deformed); return m }
+    return (held,hair,try held.transform(frame: scene.secondary,host: host),rest)
+}
+
+@Test func anOrnamentTakesTheTurnOfTheBackHairUnderItNotOfTheGapBetweenTwoOfItsLocks() throws {
+    // The hair turned 20° about its middle, the lock at x = 60 fallen 12 below the rest.
+    let angle = 20 * Double.pi / 180
+    func turned(_ role: String) throws -> Double {
+        let m = try ornamentCarried(on: role) { x,y in
+            SIMD2(50 + (x - 50) * cos(angle) - (y - 50) * sin(angle),50 + (x - 50) * sin(angle) + (y - 50) * cos(angle) + (x == 60 ? 12 : 0))
+        }.2
+        return atan2(Double(m[1]),Double(m[0])) * 180 / .pi
+    }
+    let hair = try turned("back-hair"), face = try turned("face")
+    #expect(abs(hair - 20) < 5, "\(hair)")
+    // A pixel across its middle lies in that gap: any other host's turn is still read there.
+    #expect(face > 45, "\(face)")
+}
+
+@Test func theKeyOfTheHairUnderAnOrnamentIsTakenOffAsTheOrnamentTakesIt() throws {
+    // The hair's key is all that moves it, and the ornament's own holds it still: carried, it is where it was.
+    func lattice(_ back: (Double) -> Double) -> RigTurnKeyforms.Lattice {
+        .init(box: [-50,-50,150,150],grid: 21,back: (0..<441).flatMap { [0,back(Double($0 % 21) * 10 - 50)] })
+    }
+    let bend = lattice { -($0 - 20) * ($0 - 20) / 200 }, still = lattice { _ in 0 }
+    let keys: RigTurnKeyforms.Keyforms = ["back-hair": .init(plus: bend,minus: still),"headwear": .init(plus: still,minus: still)]
+    let art = RigTurnKeyforms.Part(group: "head",role: "headwear",side: nil,name: nil), hair = RigTurnKeyforms.Part(group: "head",role: "back-hair",side: nil,name: nil)
+    let (held,_,m,_) = try ornamentCarried(on: "back-hair") { x,y in
+        let p = [SIMD2(Float(x),Float(y))], o = RigTurnKeyforms.offset(RigTurnKeyforms.bind(keys,part: hair,rest: p)!,vertex: 0,amount: 1,nod: 0)
+        return SIMD2(x + o.x,y + o.y)
+    }
+    #expect(abs(atan2(Double(m[1]),Double(m[0])) * 180 / .pi) > 5)
+    let corners: [SIMD2<Float>] = [.init(35,35),.init(75,35),.init(35,75),.init(75,75)]
+    var turn = try #require(RigTurnKeyforms.bindAttachment(keys,part: art,rest: corners,host: hair,anchor: .init(held.x,held.y),patch: held.patchPoints)), own = corners
+    _ = RigTurnKeyforms.deform(&turn,amount: 1,nod: 0,rest: corners,deformed: &own)
+    for (p, r) in zip(own,corners) {
+        let at = SIMD2(Double(m[0]) * Double(p.x) + Double(m[3]) * Double(p.y) + Double(m[6]),Double(m[1]) * Double(p.x) + Double(m[4]) * Double(p.y) + Double(m[7]))
+        #expect(hypot(at.x - Double(r.x),at.y - Double(r.y)) < 0.3, "\(r) → \(at)")
+    }
 }

@@ -109,6 +109,11 @@ pub(crate) struct Sample {
 }
 
 impl Sample {
+    /// Where it rests.
+    pub(crate) fn at(&self) -> Point {
+        self.at
+    }
+
     /// `RigAttachmentMesh.offset`: the point `d` across from this one, on the same triangle
     /// (beyond its edge if it falls there), so the two are carried by the one surface.
     pub(crate) fn offset(&self, rest: &[[f32; 2]], d: Point) -> Option<Sample> {

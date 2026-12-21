@@ -40,6 +40,9 @@ pub struct Hold {
     /// A head ornament on her back hair drawn over her front hair: it sits on the side of her head
     /// and goes across as that does (`coiffure`).
     pub coiffure: bool,
+    /// On her back hair: the bounds of what of it lies there (left, top, right, bottom), whose hair's turn as a whole
+    /// it takes (`hairUnder`).
+    pub patch: Option<[f64; 4]>,
 }
 
 /// How an accessory is held: at one point, or (a necklace down from her neck) at her neck and at
@@ -287,6 +290,7 @@ fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>
         }
     }
     let host = host.or(fallback)?;
+    let mut patch = None;
     if !samples.is_empty()
         && let Some(art) = image(host)
     {
@@ -294,8 +298,12 @@ fn hold(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Art>
         if let Some(c) = centroid(&on) {
             center = c;
         }
+        // (A piece cut out of her back hair is not held here: it hangs from its cut.)
+        if layers[host].role == "back-hair" && !on.is_empty() {
+            patch = Some(on.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |[l, t, r, b], s| [l.min(s.0), t.min(s.1), r.max(s.0), b.max(s.1)]));
+        }
     }
-    Some(Hold { host, anchor: center, coiffure: over_front_hair(playback, index, host, &samples, image) })
+    Some(Hold { host, anchor: center, coiffure: over_front_hair(playback, index, host, &samples, image), patch })
 }
 
 /// Least share of a head ornament lying on her front hair for it to be pinned on her head's side.
@@ -339,7 +347,7 @@ fn bridge(playback: &Playback, index: usize, image: &impl Fn(usize) -> Option<Ar
         if contact.len() < 8 || (contact.len() as f64) < points.len() as f64 * 0.25 {
             return None;
         }
-        Some(Hold { host, anchor: centroid(&contact)?, coiffure: false })
+        Some(Hold { host, anchor: centroid(&contact)?, coiffure: false, patch: None })
     };
     Some((held_by(&upper, "neck")?, held_by(&lower, "topwear")?))
 }
@@ -446,6 +454,56 @@ struct Turn {
     own: Bound,
     host: Option<Bound>,
     anchor: [f64; 2],
+    /// Where it takes its turn from her hair under it (`Patch`): those points, whose host's key follows the anchor's two.
+    patch: Vec<[f64; 2]>,
+}
+
+/// `PATCH_POINTS`: how many points across, and down, an ornament's hair is read at.
+const PATCH_POINTS: usize = 5;
+
+/// `hairUnder`: the hair an ornament lies on, as points evenly over what of it lies there. As her head tilts, each lock
+/// of her back hair falls its own way: between two of them the drawing shears, and a pixel across the anchor can stand
+/// upright there while the hair about it has turned as her head has. An ornament is wider than that and stiff, so it
+/// takes the turn of the whole.
+#[derive(Debug, Clone)]
+struct Patch(Vec<Sample>);
+
+impl Patch {
+    fn bind(mesh: &Mesh, host: usize, [left, top, right, bottom]: [f64; 4]) -> Option<Patch> {
+        let triangles = mesh.ridden(host);
+        let step = |from: f64, to: f64, i: usize| from + (to - from) * i as f64 / (PATCH_POINTS - 1) as f64;
+        let samples: Vec<Sample> = (0..PATCH_POINTS)
+            .flat_map(|row| (0..PATCH_POINTS).map(move |column| [step(left, right, column), step(top, bottom, row)]))
+            .filter_map(|p| contact::bind(&mesh.rest, triangles, p))
+            .collect();
+        // Two rows and two columns at least, or it is no better than the one triangle.
+        let first = samples.first()?.at();
+        (samples.iter().any(|s| s.at()[0] != first[0]) && samples.iter().any(|s| s.at()[1] != first[1])).then_some(Patch(samples))
+    }
+
+    fn points(&self) -> impl Iterator<Item = [f64; 2]> {
+        self.0.iter().map(Sample::at)
+    }
+
+    fn turn(&self, mesh: &Mesh, positions: &[[f32; 2]]) -> [f64; 2] {
+        turn_of(&self.0.iter().map(|s| (s.at(), s.carried(&mesh.rest, positions))).collect::<Vec<_>>())
+    }
+}
+
+/// `turnOf`: the turn (cosine, sine) that best takes points from where they rest to where they are (least squares,
+/// about their middles); none when they are one point.
+fn turn_of(points: &[([f64; 2], [f64; 2])]) -> [f64; 2] {
+    let count = points.len() as f64;
+    let sum = points.iter().fold([0.0; 4], |[x, y, tx, ty], (p, q)| [x + p[0], y + p[1], tx + q[0], ty + q[1]]);
+    let [x, y, tx, ty] = sum.map(|v| v / count);
+    let (mut along, mut across) = (0.0, 0.0);
+    for (p, q) in points {
+        let (dx, dy, mx, my) = (p[0] - x, p[1] - y, q[0] - tx, q[1] - ty);
+        along += dx * mx + dy * my;
+        across += dx * my - dy * mx;
+    }
+    let length = along.hypot(across);
+    if length > 1e-6 { [along / length, across / length] } else { [1.0, 0.0] }
 }
 
 impl Turn {
@@ -453,6 +511,15 @@ impl Turn {
     fn host_move(&self, amount: f64, nod: f64) -> [f64; 4] {
         let Some(host) = &self.host else { return [0.0, 0.0, 1.0, 0.0] };
         let origin = keyform::offset(host, 0, amount, nod);
+        if !self.patch.is_empty() {
+            // Its turn as the ornament reads it, so that taking it off leaves the ornament its own.
+            let moved = |(i, p): (usize, &[f64; 2])| {
+                let o = keyform::offset(host, i + 2, amount, nod);
+                (*p, [p[0] + o[0], p[1] + o[1]])
+            };
+            let [c, s] = turn_of(&self.patch.iter().enumerate().map(moved).collect::<Vec<_>>());
+            return [origin[0], origin[1], c, s];
+        }
         let across = keyform::offset(host, 1, amount, nod);
         let (dx, dy) = (1.0 + across[0] - origin[0], across[1] - origin[1]);
         let length = dx.hypot(dy);
@@ -550,7 +617,7 @@ impl Lone {
 #[derive(Debug, Clone)]
 enum Carry {
     /// `host`: what it is held on, whose lean it takes (`binding = {...host.secondaryDeformation}`).
-    Rigid { host: usize, anchor: [f64; 2], at: At, coiffure: bool },
+    Rigid { host: usize, anchor: [f64; 2], at: At, coiffure: bool, patch: Option<Patch> },
     /// Each end on its own host (`deformNeckwearBridge` leans `bridge.upper` and `bridge.lower`).
     Bridge { upper: (usize, [f64; 2], At), lower: (usize, [f64; 2], At), weights: Vec<f32> },
 }
@@ -611,7 +678,8 @@ impl Attachment {
                 let (carry, carrier) = match held {
                     Held::Rigid(hold) => {
                         let (host, anchor, at) = at(hold)?;
-                        (Carry::Rigid { host, anchor, at, coiffure: hold.coiffure }, *hold)
+                        let patch = hold.patch.filter(|_| matches!(at, At::Mesh(_))).and_then(|bounds| Patch::bind(mesh, host, bounds));
+                        (Carry::Rigid { host, anchor, at, coiffure: hold.coiffure, patch }, *hold)
                     }
                     Held::Bridge { upper, lower } => {
                         let a = &playback.anchors;
@@ -624,8 +692,10 @@ impl Attachment {
                 let turn = playback.turn_keyforms.as_ref().filter(|_| !swings(*layer)).and_then(|keys| {
                     let own = keyform::bind_part(keys, &playback.layers[*layer], rest)?;
                     let [x, y] = carrier.anchor;
-                    let host = keyform::bind_part(keys, &playback.layers[carrier.host], &[[x as f32, y as f32], [(x + 1.0) as f32, y as f32]]);
-                    Some(Turn { own, host, anchor: carrier.anchor })
+                    let patch: Vec<[f64; 2]> = if let Carry::Rigid { patch: Some(patch), .. } = &carry { patch.points().collect() } else { Vec::new() };
+                    let points: Vec<[f32; 2]> = [[x, y], [x + 1.0, y]].iter().chain(&patch).map(|p| [p[0] as f32, p[1] as f32]).collect();
+                    let host = keyform::bind_part(keys, &playback.layers[carrier.host], &points);
+                    Some(Turn { own, host, anchor: carrier.anchor, patch })
                 });
                 Some(Attachment { layer: *layer, carry, turn, gives_keyed: hanging(*layer) == Some(crate::earwear::Hangs::Below) })
             })
@@ -644,7 +714,7 @@ impl Attachment {
     pub(crate) fn apply(&self, mesh: &Mesh, rest: &[[f32; 2]], positions: &mut [[f32; 2]], turn: &HeadTurn, keyed: bool, lean: Option<&crate::figure::Body>) -> Option<Carried> {
         let (amount, nod) = (turn.amount, turn.nod_amount);
         let range = mesh.ranges[self.layer].clone()?;
-        // `transform`: the host's surface at the anchor carries its rotation, never its stretch.
+        // `transform`: the host's surface at the anchor (or her hair under it, `Patch`) carries its rotation, never its stretch.
         let surface = |at: &At, positions: &[[f32; 2]]| {
             let [o, t] = at.carried(mesh, positions);
             let (dx, dy) = (t[0] - o[0], t[1] - o[1]);
@@ -664,8 +734,11 @@ impl Attachment {
         let carried = |host: usize, anchor: [f64; 2], at: &At, positions: &[[f32; 2]]| place(surface(at, positions), leaned(host, anchor), anchor);
         let host_move = self.turn.as_ref().map(|t| t.host_move(amount, nod));
         match &self.carry {
-            Carry::Rigid { host, anchor, at, coiffure } => {
-                let (frame, grown) = (surface(at, positions), leaned(*host, *anchor));
+            Carry::Rigid { host, anchor, at, coiffure, patch } => {
+                let (mut frame, grown) = (surface(at, positions), leaned(*host, *anchor));
+                if let Some(patch) = patch {
+                    [frame.1, frame.2] = patch.turn(mesh, positions);
+                }
                 let m = place(frame, grown, *anchor);
                 // `carryWithCoiffure`: below the widest of her skull her back hair stays behind her
                 // outline as her head turns, and would leave an ornament on her head's side where

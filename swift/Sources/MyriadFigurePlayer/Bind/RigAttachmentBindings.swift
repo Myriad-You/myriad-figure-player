@@ -98,13 +98,13 @@ public struct RigAttachmentBindings: Sendable {
             if let earwear = entry.earwear { entry.hangBend = RigEarwearPhysics.hangBend(host.source,rest: rest,attachmentY: attachment.y,parts: hanging.parts,from: earwear.from) }
             // A head ornament whose chains swing still turns by its keys, as drawn; only its chains swing.
             if entry.earwear?.from != nil {
-                entry.pinnedTurn = RigTurnKeyforms.bindAttachment(turnKeyforms,part: .init(host.source),rest: rest,host: sources[attachment.hostID].map { .init($0) },anchor: .init(attachment.x,attachment.y))
+                entry.pinnedTurn = RigTurnKeyforms.bindAttachment(turnKeyforms,part: .init(host.source),rest: rest,host: sources[attachment.hostID].map { .init($0) },anchor: .init(attachment.x,attachment.y),patch: attachment.patchPoints)
                 if entry.pinnedTurn != nil { entry.pinnedKeyed = rest }
             }
         }
         // A keyed bridge rides the neck at its upper anchor.
         if let carry = bridge?.upper ?? attachment, entry.earwear == nil {
-            entry.turn = RigTurnKeyforms.bindAttachment(turnKeyforms,part: .init(host.source),rest: rest,host: sources[carry.hostID].map { .init($0) },anchor: .init(carry.x,carry.y))
+            entry.turn = RigTurnKeyforms.bindAttachment(turnKeyforms,part: .init(host.source),rest: rest,host: sources[carry.hostID].map { .init($0) },anchor: .init(carry.x,carry.y),patch: carry.patchPoints)
             if bridge == nil, entry.turn != nil { entry.keyed = rest }
         }
         Self.standOnLimb(&entry,own: host.binding.input,sources: sources,limbs: limbs,leg: standingLeg)
@@ -207,7 +207,7 @@ public struct RigAttachmentBindings: Sendable {
         guard entry.attachment!.hostID == carry.hostID else { return }
         entry.attachment = carry
         // Its own keys again, about the anchor it now rides.
-        entry.turn = RigTurnKeyforms.bindAttachment(turnKeyforms,part: .init(entry.source),rest: entry.rest,host: sources[carry.hostID].map { .init($0) },anchor: .init(carry.x,carry.y))
+        entry.turn = RigTurnKeyforms.bindAttachment(turnKeyforms,part: .init(entry.source),rest: entry.rest,host: sources[carry.hostID].map { .init($0) },anchor: .init(carry.x,carry.y),patch: carry.patchPoints)
         if entry.turn != nil { entry.keyed = entry.rest }
     }
     /// For a package taken in place of another: every pendulum it hangs (an earring, a charm, a head ornament's chains, a

@@ -25,6 +25,7 @@ import {
   anime25DShellModeForLayer,
   writeAnime25DShellRotation,
 } from '../head/shellDeformation'
+import { bindAttachmentTurn, bindTurnKeyform, deformAttachmentTurn, turnKeyformOffset } from '../head/turnKeyforms'
 import { IDENTITY_DRIVER } from '../motion/driver'
 import {
   createAnime25DSecondaryDeformationBinding,
@@ -253,6 +254,102 @@ test('an ornament on the head side turns with the coiffure, not left behind with
   const still = carry()
   carryWithCoiffure({ ...attachment, coiffure: true }, turn, still)
   assert.equal(still[6], 0)
+})
+
+/** Back hair 100 square on a grid 10 apart, turned 20° about its middle, the lock at x = 60 fallen 12 below the rest. */
+function tiltedHair() {
+  const rest: number[] = []
+  const indices: number[] = []
+  for (let y = 0; y <= 10; y++) {
+    for (let x = 0; x <= 10; x++) {
+      rest.push(x * 10, y * 10)
+      const at = y * 11 + x
+      if (x < 10 && y < 10) indices.push(at, at + 1, at + 11, at + 1, at + 12, at + 11)
+    }
+  }
+  const angle = (20 * Math.PI) / 180
+  const move = (x: number, y: number): [number, number] => [
+    50 + (x - 50) * Math.cos(angle) - (y - 50) * Math.sin(angle),
+    50 + (x - 50) * Math.sin(angle) + (y - 50) * Math.cos(angle) + (x === 60 ? 12 : 0),
+  ]
+  const deformed = Float32Array.from({ length: rest.length }, (_, i) => move(rest[i & ~1], rest[i | 1])[i & 1])
+  return { rest: Float32Array.from(rest), deformed, indices: Uint16Array.from(indices) }
+}
+
+const degrees = (m: Float32Array) => (Math.atan2(m[1], m[0]) * 180) / Math.PI
+
+test('an ornament takes the turn of the back hair under it, not of the gap between two of its locks', () => {
+  const art = layer('headwear', 'head', 35, 35, 40, 40)
+  const read = () => pixels(40, 40, () => true)
+  const { rest, deformed, indices } = tiltedHair()
+  const turned = (role: string) => {
+    const attachment = bindAnime25DLayerAttachment(art, [{ ...host(layer(role, 'head', 0, 0, 100, 100)), rest, deformed, indices }], anchors, null, 1024, read)!
+    const m = new Float32Array(9)
+    writeAnime25DAttachmentTransform(attachment, frame(0), m)
+    return degrees(m)
+  }
+  assert.ok(Math.abs(turned('back-hair') - 20) < 5, `${turned('back-hair')}`)
+  // A pixel across its middle lies in that gap: any other host's turn is still read there.
+  assert.ok(turned('face') > 45, `${turned('face')}`)
+})
+
+test('a piece cut out of the back hair turns with its cut, as it did', () => {
+  const braid = layer('back-hair', 'head', 0, 0, 100, 100)
+  // A tie across the hair, a gold drop hanging under it.
+  const art = new Uint8ClampedArray(100 * 100 * 4)
+  for (let y = 0; y < 100; y++) {
+    for (let x = 0; x < 100; x++) {
+      const gold = x >= 40 && x < 60 && y >= 40 && y < 80
+      art.set([...(gold ? [210, 160, 40] : [240, 170, 190]), gold || y < 50 ? 255 : 0], (y * 100 + x) * 4)
+    }
+  }
+  const profile = { version: 1 as const, source: 'ai-vision' as const, parts: [{
+    name: 'pendant', layer: 'back-hair', separate: false, box: [38, 38, 62, 82] as [number, number, number, number],
+    anchor: [50, 40] as [number, number], bone: 'head', motion: 'dangle' as const, material: 'metal', stiffness: 0.6, weight: 0.5,
+  }] }
+  const read = () => ({ pixels: art, width: 100, height: 100 })
+  const [cut] = splitHangingParts([braid], profile, { width: 1000, height: 1000 }, read)
+  const { rest, deformed, indices } = tiltedHair()
+  const attachment = bindAnime25DLayerAttachment(cut.source, [{ ...host(braid), rest, deformed, indices }], anchors, null, 1024, read)
+  assert.equal(attachment?.hostName, 'back-hair')
+  assert.ok(attachment.meshSamples)
+  assert.equal(attachment.patch, undefined)
+})
+
+test('the key of the hair under an ornament is taken off as the ornament takes it', () => {
+  // The hair's key is all that moves it, and the ornament's own holds it still: carried, it is where it was.
+  const art = layer('headwear', 'head', 30, 30, 40, 40)
+  const hair = layer('back-hair', 'head', 0, 0, 100, 100)
+  const { rest, indices } = tiltedHair()
+  const lattice = (back: (x: number, y: number) => [number, number]) => ({
+    box: [-50, -50, 150, 150] as [number, number, number, number],
+    grid: 21,
+    back: Array.from({ length: 441 }, (_, i) => back((i % 21) * 10 - 50, Math.floor(i / 21) * 10 - 50)).flat(),
+  })
+  // More the further right: a turn of its own at every point.
+  const bend = lattice((x) => [0, -((x - 20) ** 2) / 200])
+  const still = lattice(() => [0, 0])
+  const keyforms = { 'back-hair': { plus: bend, minus: still }, headwear: { plus: still, minus: still } }
+  const key = bindTurnKeyform(keyforms, hair, rest)!
+  const out = { x: 0, y: 0 }
+  const deformed = rest.slice()
+  for (let i = 0; i < rest.length; i += 2) {
+    turnKeyformOffset(key, i / 2, 1, out)
+    deformed[i] += out.x
+    deformed[i + 1] += out.y
+  }
+  const attachment = bindAnime25DLayerAttachment(art, [{ ...host(hair), rest, deformed, indices }], anchors, null, 1024, () => pixels(40, 40, () => true))!
+  const m = new Float32Array(9)
+  writeAnime25DAttachmentTransform(attachment, frame(0), m)
+  assert.ok(Math.abs(degrees(m)) > 5, `the hair turns under it: ${degrees(m)}`)
+  const corners = Float32Array.of(30, 30, 70, 30, 30, 70, 70, 70)
+  const turn = bindAttachmentTurn(keyforms, art, corners, hair, attachment)!
+  const own = new Float32Array(8)
+  deformAttachmentTurn(turn, 1, 0, corners, own)
+  for (let i = 0; i < 8; i += 2) {
+    const at = transform(m, own[i], own[i + 1])
+    assert.ok(Math.hypot(at.x - corners[i], at.y - corners[i + 1]) < 0.3, `${corners[i]}, ${corners[i + 1]} → ${at.x}, ${at.y}`)
+  }
 })
 
 test('cross-surface neckwear follows both ends without mutating rest geometry', () => {
