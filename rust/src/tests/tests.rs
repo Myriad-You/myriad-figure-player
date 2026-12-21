@@ -2108,6 +2108,10 @@ fn her_neck_is_not_lifted_over_a_top_drawn_over_her_face() {
     assert_eq!(order(&[neck, top, collar, face, bow]), (vec![2], drawn(&["topwear", "topwear:collar", "neck", "face", "topwear:bow"])));
     // What hangs at her neck is lifted over it as before the piece was moved.
     assert_eq!(
+        order(&[neck, top, choker, collar, bow, face]),
+        (vec![4], drawn(&["topwear", "topwear:collar", "topwear:bow", "neck", "neckwear", "face"]))
+    );
+    assert_eq!(
         order(&[neck, top, choker, collar, face, bow]),
         (vec![3], drawn(&["topwear", "topwear:collar", "neck", "neckwear", "face", "topwear:bow"]))
     );

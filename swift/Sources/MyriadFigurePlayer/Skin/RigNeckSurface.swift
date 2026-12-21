@@ -43,7 +43,7 @@ public enum RigNeckSurface {
     /// split one, drawn over her face (an edit can put a piece over her hair) is over her neck too, and the neck is not
     /// lifted over it. A split figure's top is one body, the topmost of its pieces under her face standing for it
     /// (`images` give the surface's pixels, RigNeckSurfaceLayout); of a figure not split, each of its tops.
-    public static func bodies(_ layers: [RigAccessoryArtwork.Layer]) -> [RigAccessoryArtwork.Layer] {
+    static func bodies(_ layers: [RigAccessoryArtwork.Layer]) -> [RigAccessoryArtwork.Layer] {
         let under = layers.prefix(layers.firstIndex { $0.source.role == "face" } ?? layers.count)
         guard let surface = RigPieces.splitTop(layers.map { ($0.id,$0.source) }) else {
             return under.filter { $0.source.role == "topwear" && !RigLayerSemantics.isLiningPiece($0.source.name) }

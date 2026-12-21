@@ -276,6 +276,7 @@ test('a split top\'s piece drawn over her face is not what the neck is lifted ov
   assert.deepEqual(stage(moved), ['topwear', 'topwear:collar', 'neck', 'face', 'front-hair', 'topwear:bow'])
 
   // What hangs at her neck is lifted over it as before the piece was moved.
+  assert.deepEqual(stage([f.neck, f.body, jewelry, collar, bow, face, hair]), ['topwear', 'topwear:collar', 'topwear:bow', 'neck', 'neckwear', 'face', 'front-hair'])
   const worn = [f.neck, f.body, jewelry, collar, face, hair, bow]
   assert.deepEqual(stage(worn), ['topwear', 'topwear:collar', 'neck', 'neckwear', 'face', 'front-hair', 'topwear:bow'])
 

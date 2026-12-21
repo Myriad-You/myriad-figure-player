@@ -242,6 +242,8 @@ private let splitTable = [
     got = try order(["neck", "topwear", "topwear:collar", "face", "topwear:bow"])
     #expect(got.bodies == ["topwear:collar"] && got.drawn == ["topwear", "topwear:collar", "neck", "face", "topwear:bow"])
     // What hangs at her neck is lifted over it as before the piece was moved.
+    got = try order(["neck", "topwear", "neckwear", "topwear:collar", "topwear:bow", "face"])
+    #expect(got.bodies == ["topwear:bow"] && got.drawn == ["topwear", "topwear:collar", "topwear:bow", "neck", "neckwear", "face"])
     got = try order(["neck", "topwear", "neckwear", "topwear:collar", "face", "topwear:bow"])
     #expect(got.bodies == ["topwear:collar"] && got.drawn == ["topwear", "topwear:collar", "neck", "neckwear", "face", "topwear:bow"])
     // A piece drawn over the foot of her neck keeps the neck where it was, under her face or moved over it: the surface
