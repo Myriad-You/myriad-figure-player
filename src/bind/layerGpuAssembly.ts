@@ -41,7 +41,7 @@ import {
 } from '../render/webglRuntime'
 import { bindCropBoundary } from '../skin/cropBoundary'
 import { deriveCrownOcclusionBand, unionDrawing } from '../skin/crownOcclusion'
-import { resolveAnime25DNeckSurface } from '../skin/neckSurface'
+import { neckBodies, resolveAnime25DNeckSurface } from '../skin/neckSurface'
 import { canLiftNeckwearOverSkin } from '../skin/neckwearOcclusion'
 import { shoulderContactWeights } from '../skin/shoulderContact'
 import { fuseShoulderSurface } from '../skin/shoulderSurface'
@@ -372,9 +372,10 @@ export function liftNeckOverBody(
   readBindingPixels: ReadPixels,
 ): Anime25DGpuLayer[] {
   let layers = initial
-  // A split figure's top pieces are read as the one surface they draw.
-  const surface = wornSurface(playback.layers, 'topwear')
-  const surfaceImage = surface && surface.length > 1 ? surfacePixels(surface, readBindingPixels) : null
+  // A split figure's top pieces are read as the one surface they draw: those under her face, which the neck can be
+  // drawn on (neckBodies).
+  const surface = neckBodies(playback.layers).split
+  const surfaceImage = surface ? surfacePixels(surface, readBindingPixels) : null
   const read: ReadPixels = (source) => surfaceImage && surface!.includes(source) ? surfaceImage : readBindingPixels(source)
   const neckSurface = resolveAnime25DNeckSurface(
     playback.layers,

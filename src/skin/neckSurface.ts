@@ -18,6 +18,30 @@ export interface Anime25DNeckSurface {
 
 type ReadPixels = (layer: Anime25DPlaybackLayer) => CroppedLayerPixels | null
 
+/**
+ * Her top where her neck can be drawn on it: the layers of it drawn under her face. A top, or a piece of a split one,
+ * drawn over her face (an edit can put a piece over her hair) is over her neck too: the neck is not lifted over it,
+ * nor read against it. `split` is a split figure's pieces among them, read as the one surface they draw (docs/format.md
+ * §5.14.5; null for a figure not split); `bodies` the layers the neck may meet: the topmost of those pieces, standing
+ * for them all, or each top of a figure not split.
+ */
+export function neckBodies(layers: readonly Anime25DPlaybackLayer[]): {
+  bodies: readonly Anime25DPlaybackLayer[]
+  split: readonly Anime25DPlaybackLayer[] | null
+} {
+  const face = layers.findIndex((l) => l.role === 'face')
+  const tops = face < 0 ? layers : layers.slice(0, face)
+  const surface = wornSurface(layers, 'topwear')
+  if (surface && surface.length > 1) {
+    const split = surface.filter((l) => tops.includes(l))
+    return { bodies: split.slice(-1), split }
+  }
+  return {
+    bodies: tops.filter((l) => l.role === 'topwear' && !isAnime25DLiningPiece(l.name)),
+    split: null,
+  }
+}
+
 export function resolveAnime25DNeckSurface(
   layers: readonly Anime25DPlaybackLayer[],
   anchors: Anime25DPlaybackAnchors,
@@ -35,12 +59,7 @@ export function resolveAnime25DNeckSurface(
   const visibleHeight = bounds.bottom - bounds.top
   const visibleWidth = bounds.right - bounds.left
   const candidates: Anime25DNeckSurface[] = []
-  // A split figure's top is one body, its topmost piece standing for it (readPixels gives the surface's pixels).
-  const surface = wornSurface(layers, 'topwear')
-  const bodies = surface && surface.length > 1
-    ? [surface.at(-1)!]
-    : layers.filter((l) => l.role === 'topwear' && !isAnime25DLiningPiece(l.name))
-  for (const body of bodies) {
+  for (const body of neckBodies(layers).bodies) {
     if (
       body.x >= neck.x + neck.w ||
       body.x + body.w <= neck.x ||
