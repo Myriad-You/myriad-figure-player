@@ -18,6 +18,26 @@ export interface Anime25DNeckSurface {
 
 type ReadPixels = (layer: Anime25DPlaybackLayer) => CroppedLayerPixels | null
 
+/**
+ * The layers of her top `neck` may be drawn over: those with her face not drawn between the neck and them. Over a
+ * top, or a piece of a split one, drawn over her face (an edit can put a piece over her hair) the neck would be drawn
+ * over her face too, so it is not lifted over it. A split figure's top is one body, the topmost of such pieces
+ * standing for it (readPixels gives the surface's pixels, every piece's, wherever each is drawn); of a figure not
+ * split, each such top.
+ */
+export function neckBodies(
+  layers: readonly Anime25DPlaybackLayer[],
+  neck: Anime25DPlaybackLayer,
+): readonly Anime25DPlaybackLayer[] {
+  const from = layers.indexOf(neck)
+  const face = layers.findIndex((l, index) => index > from && l.role === 'face')
+  const under = face < 0 ? layers : layers.slice(0, face)
+  const surface = wornSurface(layers, 'topwear')
+  return surface && surface.length > 1
+    ? surface.filter((l) => under.includes(l)).slice(-1)
+    : under.filter((l) => l.role === 'topwear' && !isAnime25DLiningPiece(l.name))
+}
+
 export function resolveAnime25DNeckSurface(
   layers: readonly Anime25DPlaybackLayer[],
   anchors: Anime25DPlaybackAnchors,
@@ -35,12 +55,7 @@ export function resolveAnime25DNeckSurface(
   const visibleHeight = bounds.bottom - bounds.top
   const visibleWidth = bounds.right - bounds.left
   const candidates: Anime25DNeckSurface[] = []
-  // A split figure's top is one body, its topmost piece standing for it (readPixels gives the surface's pixels).
-  const surface = wornSurface(layers, 'topwear')
-  const bodies = surface && surface.length > 1
-    ? [surface.at(-1)!]
-    : layers.filter((l) => l.role === 'topwear' && !isAnime25DLiningPiece(l.name))
-  for (const body of bodies) {
+  for (const body of neckBodies(layers, neck)) {
     if (
       body.x >= neck.x + neck.w ||
       body.x + body.w <= neck.x ||

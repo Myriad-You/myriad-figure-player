@@ -1,3 +1,4 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type {
   Anime25DPlayback,
   Anime25DPlaybackAnchors,
@@ -7,12 +8,13 @@ import type {
 import type { CroppedLayerPixels } from '../render/webglRuntime'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { liftNeckOverBody } from '../bind/layerGpuAssembly'
 import {
   compileAnime25DGpuLayers,
   disposeAnime25DGpuLayers,
 } from '../bind/layerGpuBinding'
 import { IDENTITY_DRIVER } from '../motion/driver'
-import { resolveAnime25DNeckSurface } from './neckSurface'
+import { neckBodies, resolveAnime25DNeckSurface } from './neckSurface'
 
 const anchors: Anime25DPlaybackAnchors = {
   face: { x0: 300, x1: 550, y0: 250, y1: 520, cx: 425, cy: 385 },
@@ -228,6 +230,71 @@ test('ambiguous neck/body pairs and unavailable pixels are never guessed', () =>
   )
   f.images.delete(f.body)
   assert.equal(resolveAnime25DNeckSurface(f.layers, anchors, f.read), null)
+})
+
+test('a top drawn over her face is no body the neck is lifted over', () => {
+  const f = fixture()
+  const face = layer('face', 300, 250, 250, 270)
+  assert.ok(resolveAnime25DNeckSurface([f.neck, f.body, face], anchors, f.read))
+  assert.equal(
+    resolveAnime25DNeckSurface([f.neck, face, f.body], anchors, f.read),
+    null,
+  )
+  assert.deepEqual(neckBodies([f.neck, face, f.body], f.neck), [])
+  // A neck her package draws over her face is lifted over her top as ever: her face is not between them.
+  assert.ok(resolveAnime25DNeckSurface([face, f.neck, f.body], anchors, f.read))
+})
+
+test('a split top\'s piece drawn over her face is not what the neck is lifted over', () => {
+  const f = fixture()
+  const face = layer('face', 300, 250, 250, 270)
+  const hair = layer('front-hair', 300, 200, 250, 200)
+  const jewelry = layer('neckwear', 410, 595, 20, 30)
+  f.images.set(jewelry, pixels(20, 30, () => [210, 170, 60, 255]))
+  const piece = (name: string, colour: number[] | null): Anime25DPlaybackLayer => {
+    const source = { ...f.body, name, piece: name }
+    // A piece drawn over the neck's foot in its own colour, or nowhere.
+    f.images.set(source, pixels(60, 100, (_x, y) => (colour && y < 40 ? colour : [0, 0, 0, 0])))
+    return source
+  }
+  const collar = piece('topwear:collar', null)
+  const bow = piece('topwear:bow', null)
+  const cardigan = piece('topwear:cardigan', [40, 80, 180, 255])
+  // The surface is read as liftNeckOverBody reads it: every piece's pixels, wherever each is drawn.
+  const stage = (layers: Anime25DPlaybackLayer[]) =>
+    liftNeckOverBody(
+      layers.map((source) => ({ source }) as Anime25DGpuLayer),
+      { layers, anchors } as Anime25DPlayback,
+      f.read,
+    ).map((l) => l.source.name)
+
+  // A piece that covers none of the neck, moved over her hair (an `order` step): the neck is drawn over the pieces
+  // left under her face, and does not follow the moved one over her face.
+  const whole = [f.neck, f.body, collar, bow, face, hair]
+  assert.deepEqual(neckBodies(whole, f.neck), [bow])
+  assert.deepEqual(stage(whole), ['topwear', 'topwear:collar', 'topwear:bow', 'neck', 'face', 'front-hair'])
+  const moved = [f.neck, f.body, collar, face, hair, bow]
+  assert.deepEqual(neckBodies(moved, f.neck), [collar])
+  assert.deepEqual(stage(moved), ['topwear', 'topwear:collar', 'neck', 'face', 'front-hair', 'topwear:bow'])
+
+  // What hangs at her neck is lifted over it as before the piece was moved.
+  assert.deepEqual(stage([f.neck, f.body, jewelry, collar, bow, face, hair]), ['topwear', 'topwear:collar', 'topwear:bow', 'neck', 'neckwear', 'face', 'front-hair'])
+  const worn = [f.neck, f.body, jewelry, collar, face, hair, bow]
+  assert.deepEqual(stage(worn), ['topwear', 'topwear:collar', 'neck', 'neckwear', 'face', 'front-hair', 'topwear:bow'])
+
+  // A piece drawn over the neck's foot keeps the neck where it was, under her face or moved over it: the surface is
+  // read with it either way, so the step changes nothing but where that piece is drawn.
+  const covered = [f.neck, f.body, collar, cardigan, face, hair]
+  assert.deepEqual(neckBodies(covered, f.neck), [cardigan])
+  assert.deepEqual(stage(covered), covered.map((l) => l.name))
+  const lifted = [f.neck, f.body, collar, face, hair, cardigan]
+  assert.deepEqual(neckBodies(lifted, f.neck), [collar])
+  assert.deepEqual(stage(lifted), lifted.map((l) => l.name))
+
+  // Every piece over her face: nothing under it for the neck to be drawn over.
+  const all = [f.neck, face, hair, f.body, collar, bow]
+  assert.deepEqual(neckBodies(all, f.neck), [])
+  assert.deepEqual(stage(all), all.map((l) => l.name))
 })
 
 test('UV join is independent of canvas scale and position', () => {

@@ -122,6 +122,19 @@ fn contour(width: usize, height: usize, bounds: &Bounds, agreement: &[u8], start
     Some(Contour { left: (bounds.left as f64 + 0.5) / width as f64, right: (bounds.right as f64 - 0.5) / width as f64, bands })
 }
 
+/// `neckBodies`: the layers of her top `neck` may be drawn over, those with her face not drawn between
+/// the neck and them. Over a top, or a piece of a split one, drawn over her face (an edit can put a
+/// piece over her hair) the neck would be drawn over her face too, so it is not lifted over it. A
+/// split figure's top is one body, the topmost of such pieces standing for it; of a figure not
+/// split, each such top.
+pub(crate) fn bodies(layers: &[Layer], neck: usize) -> Vec<usize> {
+    let face = (neck + 1..layers.len()).find(|&i| layers[i].role == "face").unwrap_or(layers.len());
+    match crate::pieces::split_top(layers) {
+        Some(surface) => surface.into_iter().rfind(|&i| i < face).into_iter().collect(),
+        None => (0..face).filter(|&i| layers[i].role == "topwear" && !crate::shoulder::lining(&layers[i].name)).collect(),
+    }
+}
+
 /// `RigNeckSurface.resolve`: from each layer's `pixels`, her one neck over the one top it meets, if
 /// that top is open at the throat and the neck's foot is drawn as its skin.
 pub(crate) fn resolve(playback: &Playback, pixels: &Pixels) -> Option<Neck> {
@@ -142,16 +155,14 @@ pub(crate) fn resolve(playback: &Playback, pixels: &Pixels) -> Option<Neck> {
     let (visible_height, visible_width) = ((bounds.bottom - bounds.top) as f64, (bounds.right - bounds.left) as f64);
     let mut candidates = Vec::new();
     // A lining tucked behind the neck is no body the neck meets. A split figure's top is one body, its
-    // topmost piece standing for it, read as the surface its pieces draw (format §5.14.5).
+    // topmost piece not over her face standing for it (`bodies`), read as the surface its pieces draw
+    // (format §5.14.5).
     let surface = crate::pieces::split_top(layers);
     let read = |i: usize| match &surface {
         Some(surface) if surface.contains(&i) => crate::pieces::surface_pixels(surface, |j| pixels.layer(&layers[j])),
         _ => pixels.layer(&layers[i]),
     };
-    let bodies: Vec<usize> = match &surface {
-        Some(surface) => vec![*surface.last()?],
-        None => (0..layers.len()).filter(|&i| layers[i].role == "topwear" && !crate::shoulder::lining(&layers[i].name)).collect(),
-    };
+    let bodies = bodies(layers, neck_id);
     for (body_id, body) in bodies.into_iter().map(|i| (i, &layers[i])) {
         let [bx, by, bw, _] = body.rect();
         if !Drawing::valid(body) || !(bx < nx + nw && bx + bw > nx && by < ny + nh) {

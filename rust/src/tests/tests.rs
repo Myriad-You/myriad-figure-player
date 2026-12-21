@@ -2071,6 +2071,62 @@ fn her_neck_is_drawn_over_her_open_top_fading_into_its_skin_with_her_choker_over
 }
 
 #[test]
+fn her_neck_is_not_lifted_over_a_top_drawn_over_her_face() {
+    let skin = |_: f32, _: f32| SKIN;
+    let gold = |_: f32, _: f32| [210, 170, 60, 255];
+    let clear = |_: f32, _: f32| [0, 0, 0, 0];
+    let open = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { SKIN } else { CLOTH };
+    // A cardigan drawn over the foot of her neck in its own colour.
+    let closed = |_: f32, y: f32| if y < 100.0 { CLOTH } else { [0, 0, 0, 0] };
+    let neck: Painted = ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 0, &skin);
+    let face: Painted = ("face", "face", [30.0, 0.0, 40.0, 40.0], 20, &skin);
+    let top: Painted = ("topwear", "topwear", [20.0, 70.0, 60.0, 130.0], 60, &open);
+    // Two pieces that cover none of her neck (drawn from the same clear block of the atlas).
+    let collar: Painted = ("topwear:collar", "topwear", [20.0, 70.0, 60.0, 130.0], 120, &clear);
+    let bow: Painted = ("topwear:bow", "topwear", [20.0, 70.0, 60.0, 130.0], 120, &clear);
+    let cardigan: Painted = ("topwear:cardigan", "topwear", [20.0, 70.0, 60.0, 130.0], 180, &closed);
+    let choker: Painted = ("neckwear", "neckwear", [42.0, 72.0, 16.0, 12.0], 240, &gold);
+    let order = |layers: &[Painted]| {
+        let (manifest, rgba) = painted_package(layers);
+        let mut nine = as_eight(&manifest);
+        nine["anime25dPlayback"]["version"] = json!(9);
+        for (i, layer) in layers.iter().enumerate().filter(|(_, layer)| layer.0.contains(':')) {
+            nine["anime25dPlayback"]["layers"][i]["piece"] = json!(layer.0);
+        }
+        let playback = Playback::read(&serde_json::to_vec(&nine).unwrap()).unwrap();
+        let names = |order: Vec<usize>| order.into_iter().map(|i| playback.layers[i].name.clone()).collect::<Vec<_>>();
+        let at = playback.layers.iter().position(|l| l.role == "neck").unwrap();
+        (crate::neck::bodies(&playback.layers, at), crate::neck::resolve(&playback, &Pixels::new(256, 256, rgba)).map(|neck| names(neck.order)))
+    };
+    let drawn = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect::<Vec<_>>());
+    // Her one top: under her face the neck is drawn over it; over her face (an `order` step can put it over her hair)
+    // it is over her neck too.
+    assert_eq!(order(&[neck, top, face]), (vec![1], drawn(&["topwear", "neck", "face"])));
+    assert_eq!(order(&[neck, face, top]), (vec![], None));
+    // A neck her package draws over her face is lifted over her top as ever: her face is not between them.
+    assert_eq!(order(&[face, neck, top]), (vec![2], drawn(&["face", "topwear", "neck"])));
+    // A piece that covers none of her neck, moved over her face: the neck is drawn over the pieces left under her
+    // face, and does not follow the moved one there.
+    assert_eq!(order(&[neck, top, collar, bow, face]), (vec![3], drawn(&["topwear", "topwear:collar", "topwear:bow", "neck", "face"])));
+    assert_eq!(order(&[neck, top, collar, face, bow]), (vec![2], drawn(&["topwear", "topwear:collar", "neck", "face", "topwear:bow"])));
+    // What hangs at her neck is lifted over it as before the piece was moved.
+    assert_eq!(
+        order(&[neck, top, choker, collar, bow, face]),
+        (vec![4], drawn(&["topwear", "topwear:collar", "topwear:bow", "neck", "neckwear", "face"]))
+    );
+    assert_eq!(
+        order(&[neck, top, choker, collar, face, bow]),
+        (vec![3], drawn(&["topwear", "topwear:collar", "neck", "neckwear", "face", "topwear:bow"]))
+    );
+    // A piece drawn over the foot of her neck keeps the neck where it was, under her face or moved over it: the
+    // surface is read with it either way, so the step changes nothing but where that piece is drawn.
+    assert_eq!(order(&[neck, top, collar, cardigan, face]), (vec![3], None));
+    assert_eq!(order(&[neck, top, collar, face, cardigan]), (vec![2], None));
+    // Every piece over her face: nothing under it for the neck to be drawn over.
+    assert_eq!(order(&[neck, face, top, collar]), (vec![], None));
+}
+
+#[test]
 fn each_layer_reads_its_own_pixels_and_a_repaint_is_the_repainted_layers_alone() {
     // Her top, and a gesture arm drawn from the same block of the atlas (as an import may cut one).
     let cloth = |_: f32, _: f32| CLOTH;
