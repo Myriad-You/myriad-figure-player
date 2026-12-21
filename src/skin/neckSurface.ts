@@ -19,13 +19,18 @@ export interface Anime25DNeckSurface {
 type ReadPixels = (layer: Anime25DPlaybackLayer) => CroppedLayerPixels | null
 
 /**
- * The layers of her top her neck may be drawn over: those drawn under her face. A top, or a piece of a split one,
- * drawn over her face (an edit can put a piece over her hair) is over her neck too, and the neck is not lifted over
- * it. A split figure's top is one body, the topmost of its pieces under her face standing for it (readPixels gives
- * the surface's pixels, every piece's, wherever each is drawn); of a figure not split, each of its tops.
+ * The layers of her top `neck` may be drawn over: those with her face not drawn between the neck and them. Over a
+ * top, or a piece of a split one, drawn over her face (an edit can put a piece over her hair) the neck would be drawn
+ * over her face too, so it is not lifted over it. A split figure's top is one body, the topmost of such pieces
+ * standing for it (readPixels gives the surface's pixels, every piece's, wherever each is drawn); of a figure not
+ * split, each such top.
  */
-export function neckBodies(layers: readonly Anime25DPlaybackLayer[]): readonly Anime25DPlaybackLayer[] {
-  const face = layers.findIndex((l) => l.role === 'face')
+export function neckBodies(
+  layers: readonly Anime25DPlaybackLayer[],
+  neck: Anime25DPlaybackLayer,
+): readonly Anime25DPlaybackLayer[] {
+  const from = layers.indexOf(neck)
+  const face = layers.findIndex((l, index) => index > from && l.role === 'face')
   const under = face < 0 ? layers : layers.slice(0, face)
   const surface = wornSurface(layers, 'topwear')
   return surface && surface.length > 1
@@ -50,7 +55,7 @@ export function resolveAnime25DNeckSurface(
   const visibleHeight = bounds.bottom - bounds.top
   const visibleWidth = bounds.right - bounds.left
   const candidates: Anime25DNeckSurface[] = []
-  for (const body of neckBodies(layers)) {
+  for (const body of neckBodies(layers, neck)) {
     if (
       body.x >= neck.x + neck.w ||
       body.x + body.w <= neck.x ||

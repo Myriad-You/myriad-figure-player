@@ -240,7 +240,9 @@ test('a top drawn over her face is no body the neck is lifted over', () => {
     resolveAnime25DNeckSurface([f.neck, face, f.body], anchors, f.read),
     null,
   )
-  assert.deepEqual(neckBodies([f.neck, face, f.body]), [])
+  assert.deepEqual(neckBodies([f.neck, face, f.body], f.neck), [])
+  // A neck her package draws over her face is lifted over her top as ever: her face is not between them.
+  assert.ok(resolveAnime25DNeckSurface([face, f.neck, f.body], anchors, f.read))
 })
 
 test('a split top\'s piece drawn over her face is not what the neck is lifted over', () => {
@@ -269,10 +271,10 @@ test('a split top\'s piece drawn over her face is not what the neck is lifted ov
   // A piece that covers none of the neck, moved over her hair (an `order` step): the neck is drawn over the pieces
   // left under her face, and does not follow the moved one over her face.
   const whole = [f.neck, f.body, collar, bow, face, hair]
-  assert.deepEqual(neckBodies(whole), [bow])
+  assert.deepEqual(neckBodies(whole, f.neck), [bow])
   assert.deepEqual(stage(whole), ['topwear', 'topwear:collar', 'topwear:bow', 'neck', 'face', 'front-hair'])
   const moved = [f.neck, f.body, collar, face, hair, bow]
-  assert.deepEqual(neckBodies(moved), [collar])
+  assert.deepEqual(neckBodies(moved, f.neck), [collar])
   assert.deepEqual(stage(moved), ['topwear', 'topwear:collar', 'neck', 'face', 'front-hair', 'topwear:bow'])
 
   // What hangs at her neck is lifted over it as before the piece was moved.
@@ -283,15 +285,15 @@ test('a split top\'s piece drawn over her face is not what the neck is lifted ov
   // A piece drawn over the neck's foot keeps the neck where it was, under her face or moved over it: the surface is
   // read with it either way, so the step changes nothing but where that piece is drawn.
   const covered = [f.neck, f.body, collar, cardigan, face, hair]
-  assert.deepEqual(neckBodies(covered), [cardigan])
+  assert.deepEqual(neckBodies(covered, f.neck), [cardigan])
   assert.deepEqual(stage(covered), covered.map((l) => l.name))
   const lifted = [f.neck, f.body, collar, face, hair, cardigan]
-  assert.deepEqual(neckBodies(lifted), [collar])
+  assert.deepEqual(neckBodies(lifted, f.neck), [collar])
   assert.deepEqual(stage(lifted), lifted.map((l) => l.name))
 
   // Every piece over her face: nothing under it for the neck to be drawn over.
   const all = [f.neck, face, hair, f.body, collar, bow]
-  assert.deepEqual(neckBodies(all), [])
+  assert.deepEqual(neckBodies(all, f.neck), [])
   assert.deepEqual(stage(all), all.map((l) => l.name))
 })
 

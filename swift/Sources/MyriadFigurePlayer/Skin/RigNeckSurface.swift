@@ -39,12 +39,14 @@ public enum RigNeckSurface {
         } } }
         return .init(left: (Double(bounds.left) + 0.5) / Double(width),right: (Double(bounds.right) - 0.5) / Double(width),bands: bands)
     }
-    /// neckBodies: the layers of her top her neck may be drawn over, those drawn under her face. A top, or a piece of a
-    /// split one, drawn over her face (an edit can put a piece over her hair) is over her neck too, and the neck is not
-    /// lifted over it. A split figure's top is one body, the topmost of its pieces under her face standing for it
-    /// (`images` give the surface's pixels, RigNeckSurfaceLayout); of a figure not split, each of its tops.
-    static func bodies(_ layers: [RigAccessoryArtwork.Layer]) -> [RigAccessoryArtwork.Layer] {
-        let under = layers.prefix(layers.firstIndex { $0.source.role == "face" } ?? layers.count)
+    /// neckBodies: the layers of her top the neck (`neckID`) may be drawn over, those with her face not drawn between the
+    /// neck and them. Over a top, or a piece of a split one, drawn over her face (an edit can put a piece over her hair)
+    /// the neck would be drawn over her face too, so it is not lifted over it. A split figure's top is one body, the
+    /// topmost of such pieces standing for it (`images` give the surface's pixels, RigNeckSurfaceLayout); of a figure not
+    /// split, each such top.
+    static func bodies(_ layers: [RigAccessoryArtwork.Layer], neckID: Int) -> [RigAccessoryArtwork.Layer] {
+        let from = layers.firstIndex { $0.id == neckID } ?? -1
+        let under = layers.prefix(layers.indices.first { $0 > from && layers[$0].source.role == "face" } ?? layers.count)
         guard let surface = RigPieces.splitTop(layers.map { ($0.id,$0.source) }) else {
             return under.filter { $0.source.role == "topwear" && !RigLayerSemantics.isLiningPiece($0.source.name) }
         }
@@ -58,9 +60,9 @@ public enum RigNeckSurface {
         let neck = entry.source, visibleHeight = Double(bounds.bottom - bounds.top), visibleWidth = Double(bounds.right - bounds.left)
         var candidates = [Plan]()
         // A lining tucked behind the neck is no body the neck meets (53aaeb640). A split figure's top is one body, its
-        // topmost piece under her face standing for it (`images` give the surface's pixels, RigNeckSurfaceLayout;
+        // topmost piece not over her face standing for it (`images` give the surface's pixels, RigNeckSurfaceLayout;
         // docs/format.md §5.14.5).
-        for target in bodies(layers) {
+        for target in bodies(layers,neckID: entry.id) {
             let body = target.source
             guard valid(body), body.x < neck.x + neck.w, body.x + body.w > neck.x, body.y < neck.y + neck.h, let image = images[target.id], image.valid else { continue }
             let top = max(neck.y,faceBottom), upperEnd = top + max(0,neckBottom - top) * 0.35

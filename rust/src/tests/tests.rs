@@ -2095,13 +2095,16 @@ fn her_neck_is_not_lifted_over_a_top_drawn_over_her_face() {
         }
         let playback = Playback::read(&serde_json::to_vec(&nine).unwrap()).unwrap();
         let names = |order: Vec<usize>| order.into_iter().map(|i| playback.layers[i].name.clone()).collect::<Vec<_>>();
-        (crate::neck::bodies(&playback.layers), crate::neck::resolve(&playback, &Pixels::new(256, 256, rgba)).map(|neck| names(neck.order)))
+        let at = playback.layers.iter().position(|l| l.role == "neck").unwrap();
+        (crate::neck::bodies(&playback.layers, at), crate::neck::resolve(&playback, &Pixels::new(256, 256, rgba)).map(|neck| names(neck.order)))
     };
     let drawn = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect::<Vec<_>>());
     // Her one top: under her face the neck is drawn over it; over her face (an `order` step can put it over her hair)
     // it is over her neck too.
     assert_eq!(order(&[neck, top, face]), (vec![1], drawn(&["topwear", "neck", "face"])));
     assert_eq!(order(&[neck, face, top]), (vec![], None));
+    // A neck her package draws over her face is lifted over her top as ever: her face is not between them.
+    assert_eq!(order(&[face, neck, top]), (vec![2], drawn(&["face", "topwear", "neck"])));
     // A piece that covers none of her neck, moved over her face: the neck is drawn over the pieces left under her
     // face, and does not follow the moved one there.
     assert_eq!(order(&[neck, top, collar, bow, face]), (vec![3], drawn(&["topwear", "topwear:collar", "topwear:bow", "neck", "face"])));

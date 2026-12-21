@@ -228,13 +228,16 @@ private let splitTable = [
         let layers = document.layers.enumerated().map { RigAccessoryArtwork.Layer(id: $0.offset, source: $0.element) }
         let images = Dictionary(uniqueKeysWithValues: names.enumerated().map { ($0.offset, parts[$0.element]!.art) })
         let layout = try RigNeckSurfaceLayout(original: layers, render: layers, images: images, faceBottom: 40, neckBottom: 80)
-        return (RigNeckSurface.bodies(layers).map(\.source.name), layout.surface == nil ? nil : layout.drawOrder.map { names[$0] })
+        return (RigNeckSurface.bodies(layers, neckID: names.firstIndex(of: "neck")!).map(\.source.name), layout.surface == nil ? nil : layout.drawOrder.map { names[$0] })
     }
     // Her one top: under her face the neck is drawn over it; over her face it is over her neck too.
     var got = try order(["neck", "topwear", "face"])
     #expect(got.bodies == ["topwear"] && got.drawn == ["topwear", "neck", "face"])
     got = try order(["neck", "face", "topwear"])
     #expect(got.bodies == [] && got.drawn == nil)
+    // A neck her package draws over her face is lifted over her top as ever: her face is not between them.
+    got = try order(["face", "neck", "topwear"])
+    #expect(got.bodies == ["topwear"] && got.drawn == ["face", "topwear", "neck"])
     // A piece that covers none of her neck, moved over her face: the neck is drawn over the pieces left under her face,
     // and does not follow the moved one there.
     got = try order(["neck", "topwear", "topwear:collar", "topwear:bow", "face"])
