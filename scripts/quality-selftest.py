@@ -115,11 +115,11 @@ def write_clip(folder: Path, layers: list[dict], frames: list[dict], package: Pa
     return Clip(folder)
 
 
-def stop_clip(folder: Path, tips: dict, hold: int, with_head: bool = False, tails: bool = False) -> Clip:
+def stop_clip(folder: Path, tips: dict, hold: int, with_head: bool = False, tails: bool = False, irises: bool = True) -> Clip:
     """A sudden stop: 15 frames at rest (key `front`), the head goes to −1 over 6 frames and holds `hold` frames (key
     `left`). Each of `tips` is a strip whose root goes with the head (100 px a unit) and whose tip is where its
     function of the frame index says. `with_head` draws a head at the front frame for the head's width to be read
-    from (a 200 px disc of hair, a face, two irises), `tails` with a tail of hair 30 px either side of it."""
+    from (a 200 px disc of hair, a face, two irises), `tails` with a tail of hair 30 px either side of it; without `irises` it has none (eyes shut, say)."""
     n = 15 + 6 + hold
     head = np.zeros(n)
     for i in range(15, 21):
@@ -139,6 +139,8 @@ def stop_clip(folder: Path, tips: dict, hold: int, with_head: bool = False, tail
         face = (xx - 240) ** 2 + (yy - 160) ** 2 <= 70 ** 2
         for name, role, side, mask, colour in (("back-hair", "back-hair", None, hair, (200, 120, 140)), ("face", "face", None, face, (250, 220, 200)),
                                                ("iris-L", "irides", "L", (np.abs(xx - 210) <= 8) & (np.abs(yy - 150) <= 8), (60, 60, 160)), ("iris-R", "irides", "R", (np.abs(xx - 270) <= 8) & (np.abs(yy - 150) <= 8), (60, 60, 160))):
+            if role == "irides" and not irises:
+                continue
             layers.append({"name": name, "role": role, "side": side, "rest": quad[0], "tris": quad[1]})
             pictures[name] = (mask, colour)
     frames = []
@@ -212,21 +214,23 @@ def check_settling(tmp: Path) -> None:
     assert abs(before["travel"] + 78.5) < 1 and before["overshoots"] == 1 and before["settle_frames"] == 61, before  # the mistake: 78 px for 100, an overshoot that never was, and the hold's length + 1 for the settling
     event = measure.measure_stop(clip, "headYaw", None, "selftest", 200.0)["events"][0]
     things = {t["name"]: t for t in event["things"]}
-    assert event["hold_frames"] == 60 and event["not_settled"] == ["slow"], event["not_settled"]
+    # The ring still swings 1.2 px at the start of the last 1.3 s, so it too is not at rest by the hold's end.
+    assert event["hold_frames"] == 60 and event["not_settled"] == ["slow", "ring"], event["not_settled"]
     s = things["slow"]
     assert s["settled"] is False and s["settle"] == "≥60" and s["settle_frames"] is None and s["settle_frames_at_least"] == 60, s
     assert s["travel"] is None and s["overshoots"] is None and s["overshoot_px"] is None and s.get("lag_frames") is None and s["travel_percent_of_head"] is None, s
     # What has come to rest within the hold is measured as before.
-    r, d = things["ring"], things["delayed"]
-    assert r["settled"] and abs(r["travel"] + 100) < 0.1 and r["overshoots"] == 1 and abs(r["overshoot_px"] - 11.5) < 0.5 and r["swings"] == 2 and r["settle"] == "18" and r["settle_frames"] == 18, r
+    d = things["delayed"]
     assert d["settled"] and abs(d["travel"] + 100) < 1e-6 and d["lag_frames"] == 4 and d["overshoots"] == 0 and d["settle_frames"] == 4, d
     assert abs(d["travel_percent_of_head"] + 50) < 1e-6, d
 
-    # A hold long enough (what `--settle` gives): the same tip, measured against where it does come to rest.
+    # A hold long enough (what `--settle` gives): the same tips, measured against where they do come to rest.
     clip = stop_clip(tmp / "long/stop", tips, 400)
-    s = {t["name"]: t for t in measure.measure_stop(clip, "headYaw", None, "selftest", 200.0)["events"][0]["things"]}["slow"]
+    things = {t["name"]: t for t in measure.measure_stop(clip, "headYaw", None, "selftest", 200.0)["events"][0]["things"]}
+    s, r = things["slow"], things["ring"]
     assert s["settled"] and abs(s["travel"] + 100) < 0.1 and s["overshoots"] == 0 and s["overshoot_px"] < 0.01, s
     assert s["settle_frames"] == 151, s  # 100·e^(−k/40) is first under 2 px 157 frames after it set off, the head having stopped 6 frames after it did
+    assert r["settled"] and abs(r["travel"] + 100) < 0.1 and r["overshoots"] == 1 and abs(r["overshoot_px"] - 11.5) < 0.5 and r["swings"] == 2 and r["settle"] == "18" and r["settle_frames"] == 18, r
     # Creeping evenly, under the range a glance at the last frames would let pass: still not at rest.
     creep = np.concatenate([np.zeros(15), np.linspace(0, -100, 6), -100 - 0.04 * np.arange(1, 61)])
     assert np.ptp(creep[-10:]) < 0.5 and measure.settle_stats(creep, 14, 20, len(creep) - 1)["settled"] is False
@@ -260,20 +264,41 @@ def check_still_rule(tmp: Path) -> None:
         signal = np.concatenate([np.zeros(15), np.linspace(0, -100, 6), np.full(60, -100.0), -100 + tail])
         assert recorder_still(signal, len(signal) - 1, window, rule["recordPx"])
         assert measure.at_rest(signal, 20, len(signal) - 1, 30)[0]
+    # A swing of ±1.2 px with a period of 1.1 s, still going when the hold ends: the rule before
+    # (the range of the last 10 frames, and how far their mean is from the window's first 10) called it at rest at
+    # some phases, at 30 fps and at 60; over the whole window it ranges 2.4 px, at either rate.
+    def rule_before(signal: np.ndarray, end: int, fps: float) -> bool:
+        last, first = signal[end - 9 : end + 1], signal[end - measure.rest_window(fps) + 1 :][:10]
+        return max(float(np.ptp(last)), abs(float(last.mean() - first.mean()))) <= 0.5
+
+    for fps in (30, 60):
+        fooled = 0
+        for phase in np.linspace(0, 2 * math.pi, 72, endpoint=False):
+            t = np.arange(int(4 * fps)) / fps
+            signal = np.concatenate([np.full(15, -100.0), -100 + 1.2 * np.sin(2 * math.pi * t / 1.1 + phase)])
+            end = len(signal) - 1
+            fooled += rule_before(signal, end, fps)
+            rested, moving = measure.at_rest(signal, 15, end, fps)
+            assert not rested and moving > 2, (fps, phase, moving)
+        assert fooled > 0, fps
+    # The window is the rule's seconds at any frame rate.
+    assert measure.rest_window(60) == round(rule["seconds"] * 60) + 1 == 79
+    # A hold the recorder did not call still (it reached --settle still moving) is not at rest, whatever one tip does.
+    flat = np.concatenate([np.zeros(15), np.linspace(0, -100, 6), np.full(60, -100.0)])
+    assert measure.at_rest(flat, 20, len(flat) - 1, 30)[0] and not measure.at_rest(flat, 20, len(flat) - 1, 30, held_still=False)[0]
+    assert measure.settle_stats(flat, 14, 20, len(flat) - 1, held_still=False)["settle"] == "≥60"
+
     # And the recorder records that rule (quality-rules.ts reads the same file).
     rules = (HERE / "quality-rules.ts").read_text()
     assert "from './quality-still.json'" in rules and "still.recordPx" in rules and "still.seconds" in rules
 
 
-def check_tilt_painted(tmp: Path) -> None:
-    """A lock in a wide, mostly bare mesh hanging straight down when the head tilts: it does not follow the head; its
-    bare cells, which tilt with the head, are not the lock."""
-    package = tmp / "package"
+def tilt_clip(folder: Path, atlas: np.ndarray, lock: np.ndarray, tris: np.ndarray, hangs: np.ndarray) -> Clip:
+    """A head tilted 20° about (240, 150) with a lock of hair: the vertices `hangs` picks go with the lock's root and
+    hang straight down, the rest tilt with the head. The lock's paint is `atlas`'s, its uv its rest place / 512."""
+    package = folder / "package"
     package.mkdir(parents=True)
-    atlas = np.zeros((512, 512, 4), dtype=np.uint8)
-    atlas[200:301, 100:111, 3] = 255  # the lock: the mesh's first column only
     cv2.imwrite(str(package / "atlas.png"), atlas)
-    lock, tris = strip(100, 200, columns=4, rows=10, cell=10)
     quad = (np.array([[0.0, 0], [4, 0], [0, 4], [4, 4]]), np.array([[0, 1, 2], [1, 3, 2]]))
     layers = [{"name": "lock", "role": "front-hair", "rest": lock, "tris": tris, "uv": lock / 512},
               {"name": "iris-L", "role": "irides", "side": "L", "rest": quad[0] + [208, 148], "tris": quad[1]},
@@ -282,25 +307,55 @@ def check_tilt_painted(tmp: Path) -> None:
     pivot = np.array([240.0, 150.0])
     rot = np.array([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]])
     turned = lambda p: (p - pivot) @ rot.T + pivot  # noqa: E731
-    tilted = lock.copy()
-    bare = lock[:, 0] > 113
-    tilted[bare] = turned(lock[bare])  # the bare cells tilt with the head
-    tilted[~bare] += turned(lock[~bare][:1]) - lock[~bare][:1]  # the lock goes with its root and hangs straight down
+    tilted = turned(lock)  # what does not hang tilts with the head
+    if hangs.any():
+        root = lock[hangs][np.argmin(lock[hangs][:, 1])]
+        tilted[hangs] = lock[hangs] + (turned(root[None])[0] - root)  # the lock goes with its root and hangs straight down
     frames = [{"key": "front", "asked": {"headRoll": 0.0}},
               {"key": "roll-pos", "asked": {"headRoll": 1.0}, "verts": [tilted, turned(layers[1]["rest"]), turned(layers[2]["rest"])]}]
-    clip = write_clip(tmp / "roll", layers, frames, package)
+    return write_clip(folder / "roll", layers, frames, package)
+
+
+def check_tilt_paint(tmp: Path) -> None:
+    """A lock hanging straight down when the head tilts does not follow the head: its tip and root are where its
+    paint is drawn, not where the mesh's vertices are; whether the mesh is wide and mostly bare, or as coarse as a real
+    one (9–36 vertices a layer) with hardly a vertex on the lock."""
+    def before(layer, p0: np.ndarray, p1: np.ndarray, picks: np.ndarray) -> float:  # vertex probes, as the rule was
+        (_, roots, _, tips), = measure.probes(layer, picks)
+        lean = lambda p: math.degrees(math.atan2(*(p[tips].mean(axis=0) - p[roots].mean(axis=0))))  # noqa: E731
+        return (lean(p1) - lean(p0)) / -20
+
+    # A wide, mostly bare mesh (5 × 11 vertices, 10 px cells) with the lock in its first column.
+    atlas = np.zeros((512, 512, 4), dtype=np.uint8)
+    atlas[200:301, 100:110, 3] = 255
+    lock, tris = strip(100, 200, columns=4, rows=10, cell=10)
+    clip = tilt_clip(tmp / "wide", atlas, lock, tris, lock[:, 0] <= 110)
     layer = clip.by_name["lock"]
-    assert clip.painted(layer).sum() == 22 and not clip.painted(layer)[bare].any()  # the two columns of vertices on the lock's edges
-
-    # The rule before: the whole mesh's bottom 15 % for its tip, its top 15 % for its root.
-    (_, roots, _, tips), = measure.probes(layer, np.ones(layer.count, dtype=bool))
-    lean = lambda p: math.degrees(math.atan2(*(p[tips].mean(axis=0) - p[roots].mean(axis=0))))  # noqa: E731
-    before = (lean(tilted) - lean(lock)) / -20
-    assert before > 0.3, before  # read as following the head a third of the way or more
-
+    assert before(layer, lock, clip.verts(2)[0]["drawn"], np.ones(layer.count, dtype=bool)) > 0.3  # the whole mesh: a third of the way or more
     thing, = measure.measure_roll(clip)["roll-pos"]["things"]
-    assert abs(clip.frames[1]["drawn"]["headRoll"] - 1) < 1e-9 and thing["probed_on"] == "painted"
-    assert abs(thing["follows_head"]) < 0.02, thing  # hangs straight down: 0
+    assert abs(clip.frames[1]["drawn"]["headRoll"] - 1) < 1e-9 and thing["probed_on"] == "paint", thing
+    assert abs(thing["follows_head"]) < 0.01, thing
+
+    # A coarse mesh, 4 × 4 vertices in 30 × 50 px cells, the lock an 8 px strand down its middle column with a cap
+    # along its top edge: 3 vertices lie within 3 texels of paint (the cap's two corners and one at the foot).
+    atlas = np.zeros((512, 512, 4), dtype=np.uint8)
+    atlas[200:351, 142:150, 3] = 255  # the strand
+    atlas[200:204, 130:160, 3] = 255  # its cap
+    atlas[347:351, 128:133, 3] = 255  # a speck at the foot, on the vertex (130, 350)
+    lock, tris = strip(100, 200, columns=3, rows=3, cell=50, across=30)
+    assert len(lock) == 16
+    clip = tilt_clip(tmp / "coarse", atlas, lock, tris, (lock[:, 0] >= 130) & (lock[:, 0] <= 160))
+    layer = clip.by_name["lock"]
+    on_paint = clip.painted(layer)
+    assert on_paint.sum() == 3, on_paint.sum()
+    # The rule before: under 4 vertices on paint, so the whole mesh, two of whose four columns tilt: about half.
+    assert measure.probes(layer, on_paint) == [] and before(layer, lock, clip.verts(2)[0]["drawn"], np.ones(layer.count, dtype=bool)) > 0.3
+    thing, = measure.measure_roll(clip)["roll-pos"]["things"]
+    assert thing["probed_on"] == "paint" and abs(thing["follows_head"]) < 0.02, thing  # hangs straight down: 0
+    # And a lock that does tilt with the head reads as following it, on the same coarse mesh.
+    clip = tilt_clip(tmp / "follows", atlas, lock, tris, np.zeros(len(lock), dtype=bool))
+    thing, = measure.measure_roll(clip)["roll-pos"]["things"]
+    assert abs(thing["follows_head"] - 1) < 0.02, thing
 
 
 def check_paint_coverage(tmp: Path) -> None:
@@ -425,6 +480,56 @@ def check_head_width(tmp: Path) -> None:
     assert measure.run_through(mask, 0, 39, 200) == (100.0, 299.0)
 
 
+def held_clip(folder: Path, axis: str, keys: list[tuple[str, float]]) -> Clip:
+    """A head turned (`axis` headYaw) or tilted (headRoll) from key pose to key pose, 20 frames each, with no irises:
+    a head of hair and a face drawn alone and a picture at every key frame, and a lock hanging from the head."""
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE]
+    quad = (np.array([[0.0, 0], [4, 0], [0, 4], [4, 4]]), np.array([[0, 1, 2], [1, 3, 2]]))
+    lock, tris = strip(300, 200)
+    layers = [{"name": "back-hair", "role": "back-hair", "rest": quad[0], "tris": quad[1]}, {"name": "face", "role": "face", "rest": quad[0] + [200, 100], "tris": quad[1]},
+              {"name": "lock", "role": "front-hair", "rest": lock, "tris": tris}]
+    frames = []
+    for key, value in keys:
+        shift = int(60 * value) if axis == "headYaw" else 0
+        hair = (xx - 240 - shift) ** 2 + (yy - 150) ** 2 <= 100 ** 2
+        face = (xx - 240 - 2 * shift) ** 2 + (yy - 160) ** 2 <= 70 ** 2
+        picture = np.zeros((SIZE, SIZE, 4), dtype=np.uint8)
+        picture[hair] = (200, 120, 140, 255)
+        picture[face] = (250, 220, 200, 255)
+        for i in range(20):
+            p = lock.copy()
+            p[:, 0] += 60 * value
+            frame = {"asked": {axis: value}, "verts": [layers[0]["rest"], layers[1]["rest"], p]}
+            if i == 19:
+                frame.update({"key": key, "picture": picture, "solos": {"back-hair": (hair, (200, 120, 140)), "face": (face, (250, 220, 200))}, "seen": {}})
+            frames.append(frame)
+    return write_clip(folder, layers, frames)
+
+
+def check_no_irises(tmp: Path) -> None:
+    """A figure with no irises to be read (eyes shut, one eye in profile, no iris layer): told why there is no head
+    width; given one, the turn and the tilt are measured, and what is placed against the irises comes out as none."""
+    def run(root: Path, *more: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(HERE / "quality-measure.py"), str(root), str(root / "out.json"), *more], capture_output=True, text=True)
+
+    stop_clip(tmp / "shut/stop", {"delayed": delayed}, 60, with_head=True, irises=False)
+    held_clip(tmp / "shut/yaw", "headYaw", [("front", 0.0), ("left", -1.0), ("right", 1.0)])
+    held_clip(tmp / "shut/roll", "headRoll", [("front", 0.0), ("roll-neg", -1.0), ("roll-pos", 1.0)])
+    done = run(tmp / "shut")
+    # The reason said is the one there is (before: "none of its clips has a front frame with the layers drawn alone").
+    assert done.returncode != 0 and "no head width" in done.stderr and "no two irises" in done.stderr and "no layers of role irides" in done.stderr, done.stderr
+    assert "--no-solo" not in done.stderr, done.stderr
+    done = run(tmp / "shut", "--head-width", "200")
+    assert done.returncode == 0, done.stderr  # before: KeyError 'iris_distance' in the turn, a vstack of nothing in the tilt
+    result = json.loads((tmp / "shut/out.json").read_text())
+    left = result["yaw"]["left"]
+    assert left["iris_distance"] is None and left["relative"] is None and left["midline"] is None and left["reveal"] is None and "irides" in left["no_eyes"], left
+    assert left["eyes"] == {"far": {}, "near": {}}, left["eyes"]  # no eye layers drawn alone here at all
+    tilt = result["roll"]["roll-pos"]
+    assert tilt["eye_line_degrees"] is None and tilt["things"] and all(t["follows_head"] is None for t in tilt["things"]), tilt
+    assert result["stop"]["events"][0]["things"], result["stop"]
+
+
 def check_missing_modules() -> None:
     """A python without numpy says what is missing, at once."""
     code = "import sys; sys.modules['numpy'] = None; sys.path.insert(0, sys.argv[1]); import quality_lib"
@@ -433,7 +538,7 @@ def check_missing_modules() -> None:
 
 
 def main() -> None:
-    checks = [check_settling, check_still_rule, check_tilt_painted, check_paint_coverage, check_shown, check_head_width]
+    checks = [check_settling, check_still_rule, check_tilt_paint, check_paint_coverage, check_shown, check_head_width, check_no_irises]
     with tempfile.TemporaryDirectory() as tmp:
         for check in checks:
             check(Path(tmp) / check.__name__)

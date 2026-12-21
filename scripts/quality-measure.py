@@ -116,6 +116,11 @@ def features(clip: Clip, frame: int, rest: dict | None = None) -> dict:
         # The irises are cut to the eye whites, and a turn slides them inside the eye; the whites are the eyes themselves.
         f["white_distance"] = math.dist(f["white"]["L"]["center"], f["white"]["R"]["center"])
     if len(iris) < 2:
+        # Everything placed against the eyes (the head's width, the midline, what moves against them) waits on both
+        # irises: a profile showing one eye, a figure drawn with its eyes shut or with no iris layers has none of it.
+        layers = {side: [n for n in clip.names("irides", side) if "highlight" not in n] for side in ("L", "R")}
+        f["no_eyes"] = ("no layers of role irides" if not layers["L"] and not layers["R"] else
+                        f"irises drawn here: {', '.join(sorted(iris)) or 'neither'} of L and R (iris layers: L {layers['L'] or 'none'}, R {layers['R'] or 'none'}): one eye only, eyes shut, or the solos were not recorded")
         return f
     eye_mid = ((iris["L"]["center"][0] + iris["R"]["center"][0]) / 2, (iris["L"]["center"][1] + iris["R"]["center"][1]) / 2)
     f["eye_mid"] = eye_mid
@@ -190,15 +195,26 @@ def turn_measure(front: dict, turned: dict, direction: int) -> dict:
     head = front["head"]["width"]
     near, far = ("R", "L") if direction < 0 else ("L", "R")
     out: dict = {"direction": "left" if direction < 0 else "right", "head_width": head}
-    ratio = turned["iris_distance"] / front["iris_distance"]
-    out["iris_distance"] = {"front": front["iris_distance"], "turned": turned["iris_distance"], "ratio": ratio, "degrees": math.degrees(math.acos(min(1, ratio)))}
     if "white_distance" in front and "white_distance" in turned:
         ratio = turned["white_distance"] / front["white_distance"]
         out["white_distance"] = {"front": front["white_distance"], "turned": turned["white_distance"], "ratio": ratio, "degrees": math.degrees(math.acos(min(1, ratio)))}
-    mid_front = front["eye_mid"][0] - front["hair"]["center"]
-    mid_turned = turned["eye_mid"][0] - turned["hair"]["center"]
-    shift = (mid_turned - mid_front) * direction
-    out["midline"] = {"front_offset": mid_front, "turned_offset": mid_turned, "shift": shift, "share_of_half_head": shift / (head / 2), "degrees": math.degrees(math.asin(max(-1, min(1, shift / (head / 2)))))}
+    out["eyes"] = eye_widths(front, turned, far, near)
+    if "face" in front and "face" in turned:
+        out["face_width_ratio"] = turned["face"]["width"] / front["face"]["width"]
+    if "eye_mid" not in front or "eye_mid" not in turned:
+        # Without both irises at both frames nothing can be placed against the eyes: those come out as none.
+        out["no_eyes"] = front.get("no_eyes") or turned.get("no_eyes")
+        out.update({"iris_distance": None, "midline": None, "eye_mid_screen_shift": None, "relative": None})
+        return out
+    ratio = turned["iris_distance"] / front["iris_distance"]
+    out["iris_distance"] = {"front": front["iris_distance"], "turned": turned["iris_distance"], "ratio": ratio, "degrees": math.degrees(math.acos(min(1, ratio)))}
+    if "hair" not in front or "hair" not in turned:
+        out["midline"] = None
+    else:
+        mid_front = front["eye_mid"][0] - front["hair"]["center"]
+        mid_turned = turned["eye_mid"][0] - turned["hair"]["center"]
+        shift = (mid_turned - mid_front) * direction
+        out["midline"] = {"front_offset": mid_front, "turned_offset": mid_turned, "shift": shift, "share_of_half_head": shift / (head / 2), "degrees": math.degrees(math.asin(max(-1, min(1, shift / (head / 2)))))}
     eye_shift = turned["eye_mid"][0] - front["eye_mid"][0]
     out["eye_mid_screen_shift"] = eye_shift
 
@@ -208,8 +224,9 @@ def turn_measure(front: dict, turned: dict, direction: int) -> dict:
         return {"front": a, "turned": b, "relative": move, "percent_of_head": 100 * move / head}
 
     rows: dict = {}
-    rows["hair_outline"] = relative(front["hair"]["center"], turned["hair"]["center"])
-    rows["hair_outline"]["width_ratio"] = turned["hair"]["width"] / front["hair"]["width"]
+    if "hair" in front and "hair" in turned:
+        rows["hair_outline"] = relative(front["hair"]["center"], turned["hair"]["center"])
+        rows["hair_outline"]["width_ratio"] = turned["hair"]["width"] / front["hair"]["width"]
     if "back_hair" in front and "back_hair" in turned:
         rows["back_hair_outline"] = relative(front["back_hair"]["center"], turned["back_hair"]["center"])
     if "front_hair" in front and "front_hair" in turned:
@@ -225,7 +242,6 @@ def turn_measure(front: dict, turned: dict, direction: int) -> dict:
         far_edge, near_edge = ("left", "right") if direction < 0 else ("right", "left")
         rows["face_far_edge"] = relative(front["face"][far_edge], turned["face"][far_edge])
         rows["face_near_edge"] = relative(front["face"][near_edge], turned["face"][near_edge])
-        out["face_width_ratio"] = turned["face"]["width"] / front["face"]["width"]
         if "neck" in turned:
             offset = (turned["face"]["chin"][0] - turned["neck"]["center"]) * direction
             offset_front = (front["face"]["chin"][0] - front["neck"]["center"]) * direction
@@ -244,7 +260,11 @@ def turn_measure(front: dict, turned: dict, direction: int) -> dict:
         })
         rows[f"part:{name}"] = row
     out["relative"] = rows
+    return out
 
+
+def eye_widths(front: dict, turned: dict, far: str, near: str) -> dict:
+    """Each eye's lash, white and iris, as wide and as high as at the front (those it has at both)."""
     eyes = {}
     for which, side in (("far", far), ("near", near)):
         eye = {}
@@ -253,8 +273,7 @@ def turn_measure(front: dict, turned: dict, direction: int) -> dict:
                 eye[key] = {"front": front[key][side]["width"], "turned": turned[key][side]["width"], "percent": 100 * turned[key][side]["width"] / front[key][side]["width"],
                             "height_percent": 100 * turned[key][side]["height"] / front[key][side]["height"]}
         eyes[which] = eye
-    out["eyes"] = eyes
-    return out
+    return eyes
 
 
 def shown_by_colour(composite: np.ndarray, solo: np.ndarray) -> np.ndarray:
@@ -425,7 +444,7 @@ def draw_points(clip: Clip, frame: int, f: dict, title: str) -> np.ndarray:
         line(f["hair"]["center"], y0 - 110, y1 + 110, (0, 90, 255))
     if "eye_mid" in f:
         line(f["eye_mid"][0], f["eye_mid"][1] - 80, f["eye_mid"][1] + 80, (230, 0, 0))
-        for side in ("L", "R"):
+        for side in f["iris"]:
             dot(f["iris"][side]["center"], (0, 170, 0))
     if "face" in f:
         for x in (f["face"]["left"], f["face"]["right"]):
@@ -457,7 +476,10 @@ def measure_yaw(clip: Clip, evidence: Path | None, name: str, head_width: float)
     for key, direction in (("left", -1), ("right", 1)):
         turned = features(clip, keys[key])
         out[key] = {"features": turned, **turn_measure(front, turned, direction)}
-        out[key]["reveal"], picture = reveal(clip, keys["front"], keys[key], front, turned, direction)
+        if all(k in f for f in (front, turned) for k in ("eye_mid", "hair", "face")):
+            out[key]["reveal"], picture = reveal(clip, keys["front"], keys[key], front, turned, direction)
+        else:  # the near side is told by the eyes' middle
+            out[key]["reveal"], picture = None, None
         if evidence and picture is not None:
             save_rgb(evidence / f"{name}-近侧露出-{'左转' if direction < 0 else '右转'}.jpg", picture, 88)
         tiles.append(draw_points(clip, keys[key], turned, f"{key}: yaw {clip.frames[keys[key] - 1]['drawn']['headYaw']:+.2f}"))
@@ -478,7 +500,8 @@ def hanging_layers(clip: Clip) -> list:
 
 def probes(layer, painted: np.ndarray, columns: int = 1) -> list[tuple[str, np.ndarray, np.ndarray, np.ndarray]]:
     """For a layer: (label, root, middle and tip vertex indices): the top 15 %, the middle 20 % and the bottom 15 %
-    of its painted mesh by rest height.
+    of the vertices `painted` picks, by rest height. Only for a layer with no paint under its mesh (then all of them):
+    otherwise paint_probes, which follows the paint itself.
 
     A wide layer (back hair) is cut into `columns` by rest x, each with its own tip, so the two sides are told apart.
     """
@@ -505,21 +528,67 @@ def probes(layer, painted: np.ndarray, columns: int = 1) -> list[tuple[str, np.n
     return out
 
 
+def paint_probes(clip: Clip, layer, columns: int = 1) -> list[tuple[str, np.ndarray, np.ndarray, np.ndarray]]:
+    """For a layer: (label, root, middle and tip), each a weighting of its vertices (they sum to 1) that is where a
+    slice of its paint is drawn: the top 15 %, the middle 20 % and the bottom 15 % of its paint by rest height, each
+    slice's texels averaged. A texel is drawn at its barycentric weights times its triangle's vertices
+    (Clip.paint_points), so this follows the paint however coarse the mesh and however far its vertices lie from the
+    paint (a real layer has 9–36 vertices, a lock of hair often none on it).
+
+    A wide layer (back hair) is cut into `columns` by rest x, each with its own tip, so the two sides are told apart.
+    """
+    corners, bary = clip.paint_points(layer)
+    out = []
+    if len(corners) < 4:
+        return out
+    at = np.einsum("kj,kjd->kd", bary, layer.rest[corners])  # each texel's place at rest
+    xs, ys = at[:, 0], at[:, 1]
+
+    def weighting(pick: np.ndarray) -> np.ndarray:
+        w = np.zeros(layer.count)
+        np.add.at(w, corners[pick].ravel(), bary[pick].ravel())
+        return w / pick.sum()
+
+    edges = np.linspace(xs.min(), xs.max() + 1e-6, columns + 1)
+    for c in range(columns):
+        inside = (xs >= edges[c]) & (xs < edges[c + 1])
+        if inside.sum() < 4:
+            continue
+        top, bottom = ys[inside].min(), ys[inside].max()
+        span = bottom - top
+        if span < 4:
+            continue
+        tips = inside & (ys >= bottom - 0.15 * span)
+        roots = inside & (ys <= top + 0.15 * span)
+        middle = inside & (np.abs(ys - (top + 0.5 * span)) <= 0.1 * span)
+        if not middle.any():
+            middle = roots
+        out.append((layer.name if columns == 1 else f"{layer.name}#{c + 1}/{columns}", weighting(roots), weighting(middle), weighting(tips)))
+    return out
+
+
+def vertex_weighting(layer, picks: np.ndarray) -> np.ndarray:
+    w = np.zeros(layer.count)
+    w[picks] = 1 / len(picks)
+    return w
+
+
 def track_hanging(clip: Clip) -> tuple[list[dict], dict[str, np.ndarray]]:
     """Per frame, each hanging probe's tip and root (frame pixels), and the tip without the hair's own follow-through."""
     plan = []
     for layer in hanging_layers(clip):
-        # Only the vertices on paint say where the thing is: a layer holding one lock in a wide box has most of its
-        # mesh bare, and the bare cells' bottom row, which the lock's swing hardly reaches, would be its "tip" (a lock
-        # hanging straight down then reads as following the head). A garment's piece shares the garment's whole mesh,
-        # so the same holds for it. Only a layer with too few vertices on paint to probe is probed by its whole mesh.
-        own = clip.painted(layer)
-        found = probes(layer, own, 3 if layer.role == "back-hair" else 1)
+        # Where the paint is, not where the vertices are: a layer holding one lock in a wide box has most of its mesh
+        # bare, and the bare cells' bottom row, which the lock's swing hardly reaches, would be its "tip" (a lock
+        # hanging straight down then reads as following the head); and a coarse mesh may have no vertex on its lock at
+        # all. A garment's piece shares the garment's whole mesh, so the same holds for it. Only a layer with no paint
+        # under its mesh (none to be found) is probed by its whole mesh's vertices.
+        columns = 3 if layer.role == "back-hair" else 1
+        found = paint_probes(clip, layer, columns)
         whole = not found and layer.role not in ("topwear", "bottomwear")
         if whole:
-            found = probes(layer, np.ones(layer.count, dtype=bool), 3 if layer.role == "back-hair" else 1)
+            found = [(name, vertex_weighting(layer, roots), vertex_weighting(layer, middle), vertex_weighting(layer, tips)) for name, roots, middle, tips in probes(layer, np.ones(layer.count, dtype=bool), columns)]
         for name, roots, middle, tips in found:
-            plan.append((name, layer, roots, middle, tips, "whole mesh" if whole else "painted"))
+            plan.append((name, layer, roots, middle, tips, "whole mesh" if whole else "paint"))
     n = clip.n()
     series = {name: np.full((n, 8), np.nan) for name, *_ in plan}
     opacity = {name: np.zeros(n) for name, *_ in plan}
@@ -528,16 +597,16 @@ def track_hanging(clip: Clip) -> tuple[list[dict], dict[str, np.ndarray]]:
         for name, layer, roots, middle, tips, _ in plan:
             v = verts[layer.index]
             opacity[name][i] = v["opacity"]
-            tip = v["drawn"][tips].mean(axis=0)
-            root = v["drawn"][roots].mean(axis=0)
-            mid = v["drawn"][middle].mean(axis=0)
-            base = v["base"][tips].mean(axis=0) if v["base"] is not None else (np.nan, np.nan)
+            tip = tips @ v["drawn"]
+            root = roots @ v["drawn"]
+            mid = middle @ v["drawn"]
+            base = tips @ v["base"] if v["base"] is not None else (np.nan, np.nan)
             series[name][i] = (*tip, *root, *base, *mid)
     h, w = clip.view["height"], clip.view["width"]
     info = []
     for name, layer, roots, middle, tips, probed in plan:
         tip = series[name][0][:2]
-        info.append({"name": name, "layer": layer.name, "role": layer.role, "length": float(np.linalg.norm(layer.rest[tips].mean(axis=0) - layer.rest[roots].mean(axis=0)) * clip.view["scale"]),
+        info.append({"name": name, "layer": layer.name, "role": layer.role, "length": float(np.linalg.norm(tips @ layer.rest - roots @ layer.rest) * clip.view["scale"]),
                      "visible": bool(opacity[name].max() > 0.5), "tip_in_frame": bool(0 <= tip[0] < w and 0 <= tip[1] < h), "probed_on": probed})
     return info, series
 
@@ -557,29 +626,35 @@ def rest_window(fps: float) -> int:
     return int(round(_RULE["seconds"] * fps)) + 1
 
 
-def at_rest(signal: np.ndarray, stop: int, end: int, fps: float = 30, still: float = STILL) -> tuple[bool, float]:
+def at_rest(signal: np.ndarray, stop: int, end: int, fps: float = 30, still: float = STILL, held_still: bool | None = None) -> tuple[bool, float]:
     """Whether `signal` has come to rest by `end`, the last frame of a hold begun at `stop`, and how far it still
-    moves there: over the window of rest_window(fps) frames that ends at `end`, the range of its last 10 frames, or
-    how far their mean is from the mean of the window's first 10, whichever is more. The second catches what creeps
-    toward its place: 0.04 px a frame ranges 0.36 px over 10 frames and is 1.2 px further on 30 frames later. A hold
-    shorter than the window cannot show it, and is not called at rest."""
-    k = _RULE["lastFrames"]
+    moves there: its range over the rest_window(fps) frames (`seconds` of the rule, whatever the frame rate) that end
+    at `end`. All of the window, not its last few frames: a swing of ±1.2 px with a period of about a second looks
+    still over 10 frames at its turning point, and is back where it was a second earlier. A hold
+    shorter than the window cannot show it, and is not called at rest. `held_still`: what the recorder said of the
+    hold's end (the clip's `held.still`); a hold it did not call still (one that reached the --settle cap still
+    moving) is not at rest whatever this tip does."""
     window = rest_window(fps)
-    last = signal[max(stop, end - k + 1) : end + 1]
+    seen = signal[max(stop, end - window + 1) : end + 1]
+    moving = float(seen.max() - seen.min())
     if end - stop < window - 1:
-        return False, float(last.max() - last.min())
-    earlier = end - window + 1
-    moving = max(float(last.max() - last.min()), abs(float(last.mean() - signal[earlier : earlier + k].mean())))
-    return moving <= still, moving
+        return False, moving
+    return moving <= still and held_still is not False, moving
 
 
-def settle_stats(signal: np.ndarray, start: int, stop: int, end: int, threshold: float = 2.0, fps: float = 30) -> dict:
+def rest_place(signal: np.ndarray, end: int, fps: float = 30) -> float:
+    """Where a tip at rest rests: its mean over the hold's last third of a second."""
+    k = max(1, int(round(fps / 3)))
+    return float(signal[end - k + 1 : end + 1].mean())
+
+
+def settle_stats(signal: np.ndarray, start: int, stop: int, end: int, threshold: float = 2.0, fps: float = 30, held_still: bool | None = None) -> dict:
     """How a tip comes to rest after the head stops.
 
     `signal`: the tip's position along the motion, frame pixels. `start`: the frame the head sets off (index), `stop`:
     the frame the head has arrived (within 2 % of its travel), `end`: the last frame of the hold. Its resting place is
-    the mean of the hold's last 10 frames, if it is at rest by then (at_rest). Lag: frames between the head and the
-    tip each covering 90 % of their own travel. Overshoots: times it goes past its resting place by more than
+    its mean over the hold's last third of a second (rest_place), if it is at rest by then (at_rest). Lag: frames
+    between the head and the tip each covering 90 % of their own travel. Overshoots: times it goes past its resting place by more than
     `threshold` px and comes back. Settled: the first frame after which it stays within `threshold` px, counted from
     the head's stop.
 
@@ -588,13 +663,13 @@ def settle_stats(signal: np.ndarray, start: int, stop: int, end: int, threshold:
     rest in them), and travel, lag, overshoots and the settling frame are None. Record a longer hold
     (scripts/quality-record.ts `--settle`).
     """
-    rested, moving = at_rest(signal, stop, end, fps)
+    rested, moving = at_rest(signal, stop, end, fps, held_still=held_still)
     out: dict = {"settled": rested, "moving_at_hold_end_px": moving, "hold_frames": end - stop}
     if not rested:
         out.update({"settle": f"≥{end - stop}", "settle_frames": None, "settle_frames_at_least": end - stop, "travel": None, "final": None, "position_at_hold_end": float(signal[end]),
                     "peak_after_stop": None, "overshoots": None, "overshoot_px": None, "swings": None, "reach90_frame": None})
         return out
-    final = float(signal[end - 9 : end + 1].mean())
+    final = rest_place(signal, end, fps)
     origin = float(signal[start])
     travel = final - origin
     after = signal[stop : end + 1] - final
@@ -673,12 +748,12 @@ def measure_stop(clip: Clip, axis: str, data: Path | None, name: str, head_width
             s = series[item["name"]]
             # Across the picture, for a turn and for a tilt alike.
             tip = s[:, 0]
-            stats = settle_stats(tip, start, stop, b - 1, fps=clip.fps)
+            stats = settle_stats(tip, start, stop, b - 1, fps=clip.fps, held_still=event["still_at_hold_end"])
             if stats.get("reach90_frame") is not None:
                 stats["lag_frames"] = stats["reach90_frame"] - head90
             root = s[:, 2]
             hang = tip - root
-            relative = settle_stats(hang, start, stop, b - 1, fps=clip.fps)
+            relative = settle_stats(hang, start, stop, b - 1, fps=clip.fps, held_still=event["still_at_hold_end"])
             base = s[:, 4]
             if not np.isnan(base).all():
                 bend = tip - base
@@ -701,11 +776,14 @@ def measure_roll(clip: Clip) -> dict:
     info, series = track_hanging(clip)
     out = {}
 
-    def eye_line(frame: int) -> float:
+    def eye_line(frame: int) -> float | None:
+        """The line through the irises' meshes, or None without an iris layer on each side."""
         verts = clip.verts(frame)
         centers = {}
         for side in ("L", "R"):
             names = [n for n in clip.names("irides", side) if "highlight" not in n]
+            if not names:
+                return None
             centers[side] = np.vstack([verts[clip.by_name[n].index]["drawn"] for n in names]).mean(axis=0)
         return math.degrees(math.atan2(centers["R"][1] - centers["L"][1], centers["R"][0] - centers["L"][0]))
 
@@ -721,7 +799,9 @@ def measure_roll(clip: Clip) -> dict:
         if key not in keys:
             continue
         frame = keys[key]
-        head = eye_line(frame) - rest_line
+        line = eye_line(frame)
+        # Without irises the head's tilt is not read off the picture, and nothing is said to follow it.
+        head = None if line is None or rest_line is None else line - rest_line
         things = []
         for item in info:
             if not item["visible"] or item["length"] < 25:
@@ -729,8 +809,9 @@ def measure_roll(clip: Clip) -> dict:
             # A thing rigid on the head leans by −head (picture's y is down: the eye line turning + swings what hangs toward image left).
             change = lean(frame - 1, item["name"]) - lean(keys["front"] - 1, item["name"])
             lower = lean(frame - 1, item["name"], True) - lean(keys["front"] - 1, item["name"], True)
-            things.append({**item, "lean_at_rest_degrees": lean(keys["front"] - 1, item["name"]), "lean_change_degrees": change, "follows_head": change / -head if abs(head) > 1e-6 else None,
-                           "lower_half_lean_change_degrees": lower, "lower_half_follows_head": lower / -head if abs(head) > 1e-6 else None})
+            follows = head is not None and abs(head) > 1e-6
+            things.append({**item, "lean_at_rest_degrees": lean(keys["front"] - 1, item["name"]), "lean_change_degrees": change, "follows_head": change / -head if follows else None,
+                           "lower_half_lean_change_degrees": lower, "lower_half_follows_head": lower / -head if follows else None})
         out[key] = {"frame": frame, "asked": clip.frames[frame - 1]["asked"]["headRoll"], "drawn": clip.frames[frame - 1]["drawn"]["headRoll"], "eye_line_degrees": head, "things": things}
     return out
 
@@ -761,7 +842,7 @@ def measure_pose(clip: Clip, key: str, front: dict, front_verts: list) -> dict:
     out = {"frame": frame, "drawn": clip.frames[frame - 1]["drawn"]}
     if "face" in f and "face" in front:
         out["face"] = {"width_percent": 100 * f["face"]["width"] / front["face"]["width"], "height_percent": 100 * f["face"]["height"] / front["face"]["height"], "box_width_percent": 100 * f["face"]["box_width"] / front["face"]["box_width"]}
-    if "hair" in f:
+    if "hair" in f and "hair" in front:
         out["hair_width_percent"] = 100 * f["hair"]["width"] / front["hair"]["width"]
     out["eyes"] = {}
     for side in ("L", "R"):
@@ -770,13 +851,13 @@ def measure_pose(clip: Clip, key: str, front: dict, front_verts: list) -> dict:
             if side in f.get(part, {}) and side in front.get(part, {}):
                 eye[part] = {"width_percent": 100 * f[part][side]["width"] / front[part][side]["width"], "height_percent": 100 * f[part][side]["height"] / front[part][side]["height"]}
         out["eyes"][side] = eye
-    if "iris_distance" in f:
+    if "iris_distance" in f and "iris_distance" in front:
         out["iris_distance_ratio"] = f["iris_distance"] / front["iris_distance"]
         out["eye_line_degrees"] = f["eye_line_degrees"] - front["eye_line_degrees"]
         out["eye_mid_move"] = [f["eye_mid"][0] - front["eye_mid"][0], f["eye_mid"][1] - front["eye_mid"][1]]
-    if "mouth" in f and "mouth" in front and "eye_mid" in f:
+    if "mouth" in f and "mouth" in front and "eye_mid" in f and "eye_mid" in front:
         out["eye_to_mouth_percent"] = 100 * (f["mouth"][1] - f["eye_mid"][1]) / (front["mouth"][1] - front["eye_mid"][1])
-    if "face" in f and "eye_mid" in f:
+    if "face" in f and "face" in front and "eye_mid" in f and "eye_mid" in front:
         out["eye_to_chin_percent"] = 100 * (f["face"]["chin"][1] - f["eye_mid"][1]) / (front["face"]["chin"][1] - front["eye_mid"][1])
         out["face_top_to_eye_percent"] = 100 * (f["eye_mid"][1] - f["face"]["top"]) / (front["eye_mid"][1] - front["face"]["top"])
     verts = clip.verts(frame)
@@ -855,21 +936,31 @@ def main() -> None:
 
     # What every percentage is of. Never a made-up width: with none to be read and none given, nothing is measured.
     head_width, head_from, hair_outline = None, None, None
+    why: list[str] = []
     for folder in ("yaw", "pitch", "roll", "diag", "stop", "stop-roll"):
         if not has(folder):
             continue
         clip = Clip(root / folder)
         if "front" not in clip.keys():
+            why.append(f"{folder}: no front frame")
+            continue
+        if not clip.frames[clip.key("front") - 1].get("solos"):
+            why.append(f"{folder}: its front frame has no layers drawn alone (recorded with --no-solo)")
             continue
         front = features(clip, clip.key("front"))
+        if "no_eyes" in front:
+            why.append(f"{folder}: the head's width is read at the irises' height, about their middle, and its front frame has no two irises ({front['no_eyes']})")
+        elif "head" not in front:
+            why.append(f"{folder}: no face or hair drawn alone across the eyes' middle at their height")
         if "head" in front:
             head_width, head_from, hair_outline = front["head"]["width"], f"the front frame of {folder}", front.get("hair", {}).get("width")
             break
     if "--head-width" in options:
         head_width, head_from = float(options["--head-width"]), "--head-width"
     if head_width is None:
-        raise SystemExit(f"{root}: no head width. None of its clips has a front frame with the layers drawn alone (yaw, pitch, roll, diag, stop or stop-roll, recorded without --no-solo) to read it from, "
-                         "and percentages of the head's width cannot be worked out without it. Record one of them, or give the width in frame pixels with --head-width.")
+        raise SystemExit(f"{root}: no head width to be read, and percentages of the head's width cannot be worked out without it. "
+                         + ("; ".join(why) if why else "it has none of the clips yaw, pitch, roll, diag, stop, stop-roll")
+                         + ". Give the width in frame pixels with --head-width (what is placed against the irises then comes out as none).")
     result["head_width"] = {"px": head_width, "from": head_from, "hair_outline_px": hair_outline,
                             "rule": "at rest, at eye height: the run of face and hair the eyes' middle is in (gaps under 9 px closed); hair standing off the head there is not counted, hair touching it is"}
     if hair_outline and head_from != "--head-width" and abs(hair_outline / head_width - 1) > 0.03:

@@ -97,5 +97,5 @@ const python = process.env.QUALITY_PYTHON ?? 'python3'
 test('the measuring gives the known answers on made-up recordings', { skip: pythonProblem(python) ?? false }, () => {
   const done = spawnSync(python, [fileURLToPath(new URL('quality-selftest.py', import.meta.url))], { encoding: 'utf8' })
   assert.equal(done.status, 0, done.stderr)
-  assert.equal(done.stdout.trim().split('\n').filter(line => line.startsWith('ok  ')).length, 7, done.stdout)
+  assert.equal(done.stdout.trim().split('\n').filter(line => line.startsWith('ok  ')).length, 8, done.stdout)
 })

@@ -54,6 +54,7 @@ class Clip:
         self._atlas: np.ndarray | None = None
         self._alpha: np.ndarray | None = None
         self._paint: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        self._points: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
     # --- frames ---------------------------------------------------------------------------------------------------
     def n(self) -> int:
@@ -158,6 +159,15 @@ class Clip:
         y = np.clip(np.round(layer.uv[:, 1] * h - 0.5).astype(int), 0, h - 1)
         return self._atlas[y, x] > 0
 
+    def paint_points(self, layer: Layer) -> tuple[np.ndarray, np.ndarray]:
+        """Every atlas texel of `layer`'s paint, as a point of its mesh: the vertices of the triangle it lies in (k, 3)
+        and its barycentric weights there (k, 3). Wherever the mesh is drawn, the texel is drawn at the weights times
+        those vertices (a triangle is drawn affinely), so following these follows the paint itself, however far the
+        mesh's vertices lie from it. A texel under more than one triangle is taken once, in the first."""
+        if layer.index not in self._points:
+            self._points[layer.index] = paint_points(self.alpha(), layer.uv, layer.tris)
+        return self._points[layer.index]
+
     def alpha(self) -> np.ndarray:
         """Where the atlas has paint (alpha ≥ 128), (h, w) bool."""
         if self._alpha is None:
@@ -181,8 +191,9 @@ class Clip:
         return [layer.name for layer in self.layers if layer.role == role and (side is None or layer.side == side)]
 
 
-def _texel_triangles(alpha: np.ndarray, uv: np.ndarray, tris: np.ndarray):
-    """Each triangle's place in the atlas: (x0, y0, mask over its box, the paint in its box). Texel centres decide."""
+def _texel_triangles(alpha: np.ndarray, uv: np.ndarray, tris: np.ndarray, weights: bool = False):
+    """Each triangle's place in the atlas: (x0, y0, mask over its box, the paint in its box), and with `weights` each
+    texel's barycentric weights over its box (h, w, 3). Texel centres decide."""
     h, w = alpha.shape
     points = uv.astype(np.float64) * [w, h]
     for t in tris:
@@ -191,18 +202,21 @@ def _texel_triangles(alpha: np.ndarray, uv: np.ndarray, tris: np.ndarray):
         x1, y1 = np.ceil(p.max(axis=0)).astype(int)
         x0, y0, x1, y1 = max(0, x0), max(0, y0), min(w, x1 + 1), min(h, y1 + 1)
         if x1 <= x0 or y1 <= y0:
-            yield x0, y0, None, None
+            yield (x0, y0, None, None, None) if weights else (x0, y0, None, None)
             continue
         gx, gy = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
         a, b, c = p
         den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
         if abs(den) < 1e-12:
-            yield x0, y0, None, None
+            yield (x0, y0, None, None, None) if weights else (x0, y0, None, None)
             continue
         w0 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / den
         w1 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / den
         inside = (w0 >= 0) & (w1 >= 0) & (w0 + w1 <= 1)
-        yield x0, y0, inside, alpha[y0:y1, x0:x1]
+        if weights:
+            yield x0, y0, inside, alpha[y0:y1, x0:x1], np.stack([w0, w1, 1 - w0 - w1], axis=-1)
+        else:
+            yield x0, y0, inside, alpha[y0:y1, x0:x1]
 
 
 def triangle_paint(alpha: np.ndarray, uv: np.ndarray, tris: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -232,6 +246,25 @@ def paint_under(alpha: np.ndarray, uv: np.ndarray, tris: np.ndarray) -> int:
         if inside is not None:
             covered[y0 - oy : y0 - oy + inside.shape[0], x0 - ox : x0 - ox + inside.shape[1]] |= inside & under
     return int(covered.sum())
+
+
+def paint_points(alpha: np.ndarray, uv: np.ndarray, tris: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The paint under the triangles, one entry per texel (each once): the vertices of the triangle it is in (k, 3)
+    and its barycentric weights there (k, 3)."""
+    corners, weights = [np.zeros((0, 3), dtype=np.int64)], [np.zeros((0, 3))]
+    if len(tris) == 0:
+        return corners[0], weights[0]
+    taken = np.zeros(alpha.shape, dtype=bool)
+    for t, (x0, y0, inside, under, bary) in zip(tris, _texel_triangles(alpha, uv, tris, weights=True)):
+        if inside is None:
+            continue
+        box = taken[y0 : y0 + inside.shape[0], x0 : x0 + inside.shape[1]]
+        new = inside & under & ~box
+        box |= new
+        ys, xs = np.nonzero(new)
+        corners.append(np.repeat(t[None, :], len(xs), axis=0))
+        weights.append(bary[ys, xs])
+    return np.concatenate(corners), np.concatenate(weights)
 
 
 def on_white(rgba: np.ndarray) -> np.ndarray:

@@ -8,13 +8,12 @@ import still from './quality-still.json'
  *
  * - The recorder (scripts/quality-record.page.ts) calls the figure still when no coordinate of any vertex of any layer
  *   ranged over more than `recordPx` frame pixels within the last `seconds`.
- * - scripts/quality-measure.py (at_rest) calls a tip at rest at the end of a hold when, over the same last `seconds`,
- *   neither the range of its last `lastFrames` frames nor how far their mean is from the mean of the window's first
- *   `lastFrames` is over `settledPx`.
+ * - scripts/quality-measure.py (at_rest) calls a tip at rest at the end of a hold when, over the same last `seconds`
+ *   (counted in seconds, whatever the frame rate), its range is within `settledPx`, and the recorder called the hold's
+ *   end still (`held.still`; a hold that reached the --settle cap still moving is not at rest for any tip).
  *
- * A tip is a mean of vertices, so it ranges no further than the furthest of them, and both of the measuring's numbers
- * are within the window's range: whatever the recorder calls still the measuring calls at rest (`recordPx` is half
- * `settledPx` besides). Before, the recorder looked at half a second only: a tip creeping 0.03 px a frame and then,
+ * A tip is a weighted mean of vertices (weights ≥ 0, summing to 1), so it ranges no further than the furthest of
+ * them: whatever the recorder calls still the measuring calls at rest (`recordPx` is half `settledPx` besides). Before, the recorder looked at half a second only: a tip creeping 0.03 px a frame and then,
  * over the last half second, 0.015 px a frame was still to it, and still moving (0.6 px) to the measuring.
  */
 export const STILL_PX: number = still.recordPx
