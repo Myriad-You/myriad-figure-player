@@ -1,14 +1,24 @@
 // The rules of scripts/quality-record.ts that are plain arithmetic, kept apart from the page and the browser so they
 // are tested as they are used (scripts/quality.test.ts).
 
+import still from './quality-still.json'
+
 /**
- * The figure is still when no vertex of any layer strays more than STILL_PX frame pixels within STILL_SECONDS. Far
- * under the 2 px scripts/quality-measure.py calls settled: what is still by this rule has stopped, not paused at the
- * end of a swing (half a second is over half a period of what hangs) nor crept most of the way (what closes in with a
- * time constant of 1.3 s is within 0.8 px of where it ends up).
+ * When what hangs has stopped, one rule for the recorder and the measuring (scripts/quality-still.json):
+ *
+ * - The recorder (scripts/quality-record.page.ts) calls the figure still when no coordinate of any vertex of any layer
+ *   ranged over more than `recordPx` frame pixels within the last `seconds`.
+ * - scripts/quality-measure.py (at_rest) calls a tip at rest at the end of a hold when, over the same last `seconds`,
+ *   neither the range of its last `lastFrames` frames nor how far their mean is from the mean of the window's first
+ *   `lastFrames` is over `settledPx`.
+ *
+ * A tip is a mean of vertices, so it ranges no further than the furthest of them, and both of the measuring's numbers
+ * are within the window's range: whatever the recorder calls still the measuring calls at rest (`recordPx` is half
+ * `settledPx` besides). Before, the recorder looked at half a second only: a tip creeping 0.03 px a frame and then,
+ * over the last half second, 0.015 px a frame was still to it, and still moving (0.6 px) to the measuring.
  */
-export const STILL_PX = 0.25
-export const STILL_SECONDS = 0.5
+export const STILL_PX: number = still.recordPx
+export const STILL_SECONDS: number = still.seconds
 
 /** The furthest any one coordinate ranges over `history` (each the same vertices, x and y interleaved). */
 export function largestMove(history: readonly Float32Array[]): number {

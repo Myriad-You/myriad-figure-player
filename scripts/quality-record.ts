@@ -18,8 +18,9 @@
 //                     asked, what the stage drew (after its inertia), and the solos' places; and what recorded it
 //                     (`recorded`: the player's commit, the package's checksums, how it was framed)
 //
-// A hold that names a key frame goes on until the figure is still (no vertex moving more than 0.25 px in half a
-// second), for `--settle` seconds in all at most (0: every hold as long as written): what hangs is read where it
+// A hold that names a key frame goes on until the figure is still (no coordinate of any vertex ranging over more
+// than 0.25 px in the last 1.3 s: scripts/quality-still.json, the rule scripts/quality-measure.py's "at rest" is held
+// to as well), for `--settle` seconds in all at most (0: every hold as long as written): what hangs is read where it
 // comes to rest, however long it swings. A key frame says whether it was (`held.still`).
 //
 // A clip already in <out dir> is recorded again, over the old one. With `--resume` it is kept if its clip.json says

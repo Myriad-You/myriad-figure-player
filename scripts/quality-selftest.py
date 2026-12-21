@@ -104,7 +104,11 @@ def write_clip(folder: Path, layers: list[dict], frames: list[dict], package: Pa
                     cv2.imwrite(str(folder / solo["seenFile"]), seen_crop)
                 record["solos"].append(solo)
         records.append(record)
-    meta = {"package": str(package or folder / "no-package"), "view": {"scale": 1, "x0": 0, "y0": 0, "width": SIZE, "height": SIZE}, "fps": 30, "envelope": None,
+    if package is None:  # paint everywhere: every vertex is on paint
+        package = folder / "all-paint"
+        package.mkdir(exist_ok=True)
+        cv2.imwrite(str(package / "atlas.png"), np.full((8, 8, 4), 255, dtype=np.uint8))
+    meta = {"package": str(package), "view": {"scale": 1, "x0": 0, "y0": 0, "width": SIZE, "height": SIZE}, "fps": 30, "envelope": None,
             "layers": [{"name": layer["name"], "role": layer["role"], "group": "head", "side": layer.get("side"), "vertices": len(layer["rest"]), "indices": int(layer["tris"].size), "base": False, "hangsFrom": None} for layer in layers],
             "frames": records}
     (folder / "clip.json").write_text(json.dumps(meta))
@@ -228,6 +232,75 @@ def check_settling(tmp: Path) -> None:
     assert np.ptp(creep[-10:]) < 0.5 and measure.settle_stats(creep, 14, 20, len(creep) - 1)["settled"] is False
     # Too short a hold to tell.
     assert measure.settle_stats(creep[:36], 14, 20, 35)["settle"] == "≥15"
+
+
+def check_still_rule(tmp: Path) -> None:
+    """The recorder's "still" and the measuring's "at rest" are one rule: what the recorder holds until still is at
+    rest when measured."""
+    rule = json.loads((HERE / "quality-still.json").read_text())
+    window = measure.rest_window(30)
+    assert window == round(rule["seconds"] * 30) + 1 == 40
+
+    def recorder_still(signal: np.ndarray, end: int, frames: int, px: float) -> bool:  # quality-rules.ts largestMove over the last `frames`
+        return float(np.ptp(signal[end - frames + 1 : end + 1])) <= px
+
+    # Creeping 0.03 px a frame, then 0.015 over the last half second: still to the recorder as it was (half a second,
+    # 0.25 px), still moving to the measuring. With one rule the recorder holds on.
+    creep = np.concatenate([np.zeros(15), np.linspace(0, -100, 6), -100 - np.cumsum(np.r_[np.full(100, 0.03), np.full(15, 0.015)])])
+    end = len(creep) - 1
+    assert recorder_still(creep, end, 16, 0.25), "the rule before let it pass"
+    rested, moving = measure.at_rest(creep, 20, end, 30)
+    assert not rested and moving > 0.5, moving
+    assert not recorder_still(creep, end, window, rule["recordPx"])
+    # Whatever the recorder now calls still is at rest: random walks within its window's range.
+    rng = np.random.default_rng(7)
+    for _ in range(500):
+        tail = np.cumsum(rng.normal(0, 0.05, window))
+        tail = (tail - tail.min()) / max(1e-9, np.ptp(tail)) * rule["recordPx"] * rng.uniform(0.1, 1)
+        signal = np.concatenate([np.zeros(15), np.linspace(0, -100, 6), np.full(60, -100.0), -100 + tail])
+        assert recorder_still(signal, len(signal) - 1, window, rule["recordPx"])
+        assert measure.at_rest(signal, 20, len(signal) - 1, 30)[0]
+    # And the recorder records that rule (quality-rules.ts reads the same file).
+    rules = (HERE / "quality-rules.ts").read_text()
+    assert "from './quality-still.json'" in rules and "still.recordPx" in rules and "still.seconds" in rules
+
+
+def check_tilt_painted(tmp: Path) -> None:
+    """A lock in a wide, mostly bare mesh hanging straight down when the head tilts: it does not follow the head; its
+    bare cells, which tilt with the head, are not the lock."""
+    package = tmp / "package"
+    package.mkdir(parents=True)
+    atlas = np.zeros((512, 512, 4), dtype=np.uint8)
+    atlas[200:301, 100:111, 3] = 255  # the lock: the mesh's first column only
+    cv2.imwrite(str(package / "atlas.png"), atlas)
+    lock, tris = strip(100, 200, columns=4, rows=10, cell=10)
+    quad = (np.array([[0.0, 0], [4, 0], [0, 4], [4, 4]]), np.array([[0, 1, 2], [1, 3, 2]]))
+    layers = [{"name": "lock", "role": "front-hair", "rest": lock, "tris": tris, "uv": lock / 512},
+              {"name": "iris-L", "role": "irides", "side": "L", "rest": quad[0] + [208, 148], "tris": quad[1]},
+              {"name": "iris-R", "role": "irides", "side": "R", "rest": quad[0] + [268, 148], "tris": quad[1]}]
+    angle = math.radians(20)
+    pivot = np.array([240.0, 150.0])
+    rot = np.array([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]])
+    turned = lambda p: (p - pivot) @ rot.T + pivot  # noqa: E731
+    tilted = lock.copy()
+    bare = lock[:, 0] > 113
+    tilted[bare] = turned(lock[bare])  # the bare cells tilt with the head
+    tilted[~bare] += turned(lock[~bare][:1]) - lock[~bare][:1]  # the lock goes with its root and hangs straight down
+    frames = [{"key": "front", "asked": {"headRoll": 0.0}},
+              {"key": "roll-pos", "asked": {"headRoll": 1.0}, "verts": [tilted, turned(layers[1]["rest"]), turned(layers[2]["rest"])]}]
+    clip = write_clip(tmp / "roll", layers, frames, package)
+    layer = clip.by_name["lock"]
+    assert clip.painted(layer).sum() == 22 and not clip.painted(layer)[bare].any()  # the two columns of vertices on the lock's edges
+
+    # The rule before: the whole mesh's bottom 15 % for its tip, its top 15 % for its root.
+    (_, roots, _, tips), = measure.probes(layer, np.ones(layer.count, dtype=bool))
+    lean = lambda p: math.degrees(math.atan2(*(p[tips].mean(axis=0) - p[roots].mean(axis=0))))  # noqa: E731
+    before = (lean(tilted) - lean(lock)) / -20
+    assert before > 0.3, before  # read as following the head a third of the way or more
+
+    thing, = measure.measure_roll(clip)["roll-pos"]["things"]
+    assert abs(clip.frames[1]["drawn"]["headRoll"] - 1) < 1e-9 and thing["probed_on"] == "painted"
+    assert abs(thing["follows_head"]) < 0.02, thing  # hangs straight down: 0
 
 
 def check_paint_coverage(tmp: Path) -> None:
@@ -360,7 +433,7 @@ def check_missing_modules() -> None:
 
 
 def main() -> None:
-    checks = [check_settling, check_paint_coverage, check_shown, check_head_width]
+    checks = [check_settling, check_still_rule, check_tilt_painted, check_paint_coverage, check_shown, check_head_width]
     with tempfile.TemporaryDirectory() as tmp:
         for check in checks:
             check(Path(tmp) / check.__name__)

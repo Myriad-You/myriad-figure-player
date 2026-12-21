@@ -509,17 +509,23 @@ def track_hanging(clip: Clip) -> tuple[list[dict], dict[str, np.ndarray]]:
     """Per frame, each hanging probe's tip and root (frame pixels), and the tip without the hair's own follow-through."""
     plan = []
     for layer in hanging_layers(clip):
-        # A garment's piece shares the garment's whole mesh, so only its painted vertices say where it is; a layer of
-        # its own (hair, an earring) is its whole mesh, however coarse.
-        own = np.ones(layer.count, dtype=bool) if layer.role not in ("topwear", "bottomwear") else clip.painted(layer)
-        for name, roots, middle, tips in probes(layer, own, 3 if layer.role == "back-hair" else 1):
-            plan.append((name, layer, roots, middle, tips))
+        # Only the vertices on paint say where the thing is: a layer holding one lock in a wide box has most of its
+        # mesh bare, and the bare cells' bottom row, which the lock's swing hardly reaches, would be its "tip" (a lock
+        # hanging straight down then reads as following the head). A garment's piece shares the garment's whole mesh,
+        # so the same holds for it. Only a layer with too few vertices on paint to probe is probed by its whole mesh.
+        own = clip.painted(layer)
+        found = probes(layer, own, 3 if layer.role == "back-hair" else 1)
+        whole = not found and layer.role not in ("topwear", "bottomwear")
+        if whole:
+            found = probes(layer, np.ones(layer.count, dtype=bool), 3 if layer.role == "back-hair" else 1)
+        for name, roots, middle, tips in found:
+            plan.append((name, layer, roots, middle, tips, "whole mesh" if whole else "painted"))
     n = clip.n()
     series = {name: np.full((n, 8), np.nan) for name, *_ in plan}
     opacity = {name: np.zeros(n) for name, *_ in plan}
     for i in range(n):
         verts = clip.verts(i + 1)
-        for name, layer, roots, middle, tips in plan:
+        for name, layer, roots, middle, tips, _ in plan:
             v = verts[layer.index]
             opacity[name][i] = v["opacity"]
             tip = v["drawn"][tips].mean(axis=0)
@@ -529,10 +535,10 @@ def track_hanging(clip: Clip) -> tuple[list[dict], dict[str, np.ndarray]]:
             series[name][i] = (*tip, *root, *base, *mid)
     h, w = clip.view["height"], clip.view["width"]
     info = []
-    for name, layer, roots, middle, tips in plan:
+    for name, layer, roots, middle, tips, probed in plan:
         tip = series[name][0][:2]
         info.append({"name": name, "layer": layer.name, "role": layer.role, "length": float(np.linalg.norm(layer.rest[tips].mean(axis=0) - layer.rest[roots].mean(axis=0)) * clip.view["scale"]),
-                     "visible": bool(opacity[name].max() > 0.5), "tip_in_frame": bool(0 <= tip[0] < w and 0 <= tip[1] < h)})
+                     "visible": bool(opacity[name].max() > 0.5), "tip_in_frame": bool(0 <= tip[0] < w and 0 <= tip[1] < h), "probed_on": probed})
     return info, series
 
 
@@ -540,24 +546,34 @@ def head_series(clip: Clip, axis: str) -> np.ndarray:
     return np.array([frame["drawn"][axis] for frame in clip.frames])
 
 
-STILL = 0.5  # px: at rest by the end of a hold is moving less than this over its last frames
+# When a hold's end is at rest: one rule with the recorder's (scripts/quality-still.json, explained in
+# scripts/quality-rules.ts), so that what the recorder held until it was still is at rest here.
+_RULE = json.loads((Path(__file__).parent / "quality-still.json").read_text())
+STILL = _RULE["settledPx"]  # px
 
 
-def at_rest(signal: np.ndarray, stop: int, end: int, still: float = STILL) -> tuple[bool, float]:
+def rest_window(fps: float) -> int:
+    """The frames the rule looks back over at a hold's end: `seconds` of them, the last frame included."""
+    return int(round(_RULE["seconds"] * fps)) + 1
+
+
+def at_rest(signal: np.ndarray, stop: int, end: int, fps: float = 30, still: float = STILL) -> tuple[bool, float]:
     """Whether `signal` has come to rest by `end`, the last frame of a hold begun at `stop`, and how far it still
-    moves there: the range of the hold's last 10 frames, or how far their mean is from the mean of 10 frames a second
-    before (or the hold's first 10, if it is shorter), whichever is more. The second catches what creeps toward its
-    place: 0.04 px a frame ranges 0.36 px over 10 frames and is 1.2 px further on a second later. A hold of under 20
-    frames cannot show either."""
-    last = signal[max(stop, end - 9) : end + 1]
-    if end - stop < 20:
+    moves there: over the window of rest_window(fps) frames that ends at `end`, the range of its last 10 frames, or
+    how far their mean is from the mean of the window's first 10, whichever is more. The second catches what creeps
+    toward its place: 0.04 px a frame ranges 0.36 px over 10 frames and is 1.2 px further on 30 frames later. A hold
+    shorter than the window cannot show it, and is not called at rest."""
+    k = _RULE["lastFrames"]
+    window = rest_window(fps)
+    last = signal[max(stop, end - k + 1) : end + 1]
+    if end - stop < window - 1:
         return False, float(last.max() - last.min())
-    earlier = max(stop, end - 39)
-    moving = max(float(last.max() - last.min()), abs(float(last.mean() - signal[earlier : earlier + 10].mean())))
+    earlier = end - window + 1
+    moving = max(float(last.max() - last.min()), abs(float(last.mean() - signal[earlier : earlier + k].mean())))
     return moving <= still, moving
 
 
-def settle_stats(signal: np.ndarray, start: int, stop: int, end: int, threshold: float = 2.0) -> dict:
+def settle_stats(signal: np.ndarray, start: int, stop: int, end: int, threshold: float = 2.0, fps: float = 30) -> dict:
     """How a tip comes to rest after the head stops.
 
     `signal`: the tip's position along the motion, frame pixels. `start`: the frame the head sets off (index), `stop`:
@@ -572,7 +588,7 @@ def settle_stats(signal: np.ndarray, start: int, stop: int, end: int, threshold:
     rest in them), and travel, lag, overshoots and the settling frame are None. Record a longer hold
     (scripts/quality-record.ts `--settle`).
     """
-    rested, moving = at_rest(signal, stop, end)
+    rested, moving = at_rest(signal, stop, end, fps)
     out: dict = {"settled": rested, "moving_at_hold_end_px": moving, "hold_frames": end - stop}
     if not rested:
         out.update({"settle": f"≥{end - stop}", "settle_frames": None, "settle_frames_at_least": end - stop, "travel": None, "final": None, "position_at_hold_end": float(signal[end]),
@@ -657,12 +673,12 @@ def measure_stop(clip: Clip, axis: str, data: Path | None, name: str, head_width
             s = series[item["name"]]
             # Across the picture, for a turn and for a tilt alike.
             tip = s[:, 0]
-            stats = settle_stats(tip, start, stop, b - 1)
+            stats = settle_stats(tip, start, stop, b - 1, fps=clip.fps)
             if stats.get("reach90_frame") is not None:
                 stats["lag_frames"] = stats["reach90_frame"] - head90
             root = s[:, 2]
             hang = tip - root
-            relative = settle_stats(hang, start, stop, b - 1)
+            relative = settle_stats(hang, start, stop, b - 1, fps=clip.fps)
             base = s[:, 4]
             if not np.isnan(base).all():
                 bend = tip - base

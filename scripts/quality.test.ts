@@ -5,7 +5,8 @@ import process from 'node:process'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { CLIPS, untilStill } from './quality-record'
-import { largestMove, seenMask, staleReason, STILL_PX } from './quality-rules'
+import { largestMove, seenMask, staleReason, STILL_PX, STILL_SECONDS } from './quality-rules'
+import still from './quality-still.json'
 import { pythonProblem } from './quality-sweep'
 
 const px = (...rgba: number[]): Uint8Array => new Uint8Array(rgba)
@@ -35,6 +36,22 @@ test('the figure is still when no vertex has strayed over the last frames, whate
   const swing = Array.from({ length: 16 }, (_, i) => at(100 + 1.5 * Math.cos(2 * Math.PI * i / 20)))
   assert.ok(Math.abs(swing[1]![2]! - swing[0]![2]!) < STILL_PX)
   assert.ok(largestMove(swing) > 2.9)
+})
+
+test('the recorder\'s still is the measuring\'s rule over the same 1.3 s, and stricter', () => {
+  assert.equal(STILL_SECONDS, still.seconds)
+  assert.equal(STILL_PX, still.recordPx)
+  assert.ok(still.recordPx <= still.settledPx)
+  const span = Math.round(STILL_SECONDS * 30) + 1
+  assert.equal(span, 40)
+  // A tip creeping 0.03 px a frame, then 0.015 over the last half second: the half second the recorder looked at
+  // before calls it still; the measuring does not, and nor does the recorder now.
+  const positions: number[] = []
+  let x = 0
+  for (let i = 0; i < 100; i++) positions.push(x -= i < 85 ? 0.03 : 0.015)
+  const history = positions.map(p => new Float32Array([p, 0]))
+  assert.ok(largestMove(history.slice(-16)) <= 0.25)
+  assert.ok(largestMove(history.slice(-span)) > STILL_PX)
 })
 
 test('a hold that names a key frame waits for the figure to be still, and the sudden stops hold 4 s at the least', () => {
@@ -80,5 +97,5 @@ const python = process.env.QUALITY_PYTHON ?? 'python3'
 test('the measuring gives the known answers on made-up recordings', { skip: pythonProblem(python) ?? false }, () => {
   const done = spawnSync(python, [fileURLToPath(new URL('quality-selftest.py', import.meta.url))], { encoding: 'utf8' })
   assert.equal(done.status, 0, done.stderr)
-  assert.equal(done.stdout.trim().split('\n').filter(line => line.startsWith('ok  ')).length, 5, done.stdout)
+  assert.equal(done.stdout.trim().split('\n').filter(line => line.startsWith('ok  ')).length, 7, done.stdout)
 })
