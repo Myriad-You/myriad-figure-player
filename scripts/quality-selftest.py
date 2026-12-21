@@ -1,0 +1,373 @@
+"""The quality scripts checked on made-up recordings whose right answers are known.
+
+    python scripts/quality-selftest.py
+
+Each check builds the smallest recording that shows one way the measuring went wrong before, shows the rule from
+before getting it wrong (those rules are kept here, or in the scripts under a name that says so, only for that), and
+asserts what the scripts say now. Nothing is drawn by the player: the recordings are written straight in the format
+scripts/quality-record.ts writes. Needs what the scripts need (numpy, opencv-python). scripts/quality.test.ts runs it
+with the rest of the tests when $QUALITY_PYTHON (or python3) has them.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import math
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+from quality_lib import Clip  # noqa: E402
+
+
+def load(name: str):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), HERE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+measure = load("quality-measure")
+sweep = load("quality-sweep")
+
+SIZE = 480
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Made-up recordings
+# ---------------------------------------------------------------------------------------------------------------------
+
+def strip(x0: float, y0: float = 300, columns: int = 1, rows: int = 10, cell: float = 10, across: float | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """A mesh hanging down from (x0, y0): (columns + 1) × (rows + 1) vertices, row by row; cells `across` × `cell`."""
+    points = np.array([[x0 + c * (across or cell), y0 + r * cell] for r in range(rows + 1) for c in range(columns + 1)], dtype=np.float64)
+    tris = []
+    for r in range(rows):
+        for c in range(columns):
+            tl = r * (columns + 1) + c
+            tr, bl = tl + 1, tl + columns + 1
+            tris += [[tl, tr, bl], [tr, bl + 1, bl]]
+    return points, np.array(tris)
+
+
+def write_clip(folder: Path, layers: list[dict], frames: list[dict], package: Path | None = None) -> Clip:
+    """A recording as scripts/quality-record.ts writes it. A layer: name, role, rest (n, 2), tris, and optionally side
+    and uv. A frame: asked, drawn, optionally key, verts (one (n, 2) per layer; default: at rest), and for a key frame
+    `solos` {layer name: (mask, colour)}, `seen` {layer name: mask} and `picture` (RGBA)."""
+    (folder / "static").mkdir(parents=True, exist_ok=True)
+    (folder / "verts").mkdir(exist_ok=True)
+    (folder / "frames").mkdir(exist_ok=True)
+    np.concatenate([layer["rest"].ravel() for layer in layers]).astype(np.float32).tofile(folder / "static/rest.f32")
+    np.concatenate([layer.get("uv", np.zeros_like(layer["rest"])).ravel() for layer in layers]).astype(np.float32).tofile(folder / "static/uv.f32")
+    np.concatenate([layer["tris"].ravel() for layer in layers]).astype(np.uint16).tofile(folder / "static/indices.u16")
+    records = []
+    for i, frame in enumerate(frames):
+        number = i + 1
+        record = {"frame": number, "t": number / 30, "asked": frame.get("asked", {}), "drawn": frame.get("drawn", frame.get("asked", {})), "posture": {}}
+        blob = []
+        for at, layer in enumerate(layers):
+            blob.append(np.array([frame.get("opacity", {}).get(layer["name"], 1.0)], dtype=np.float32))
+            blob.append((frame["verts"][at] if "verts" in frame else layer["rest"]).astype(np.float32).ravel())
+        np.concatenate(blob).tofile(folder / f"verts/{number:04d}.f32")
+        if "key" in frame:
+            record["key"] = frame["key"]
+            if "held" in frame:
+                record["held"] = frame["held"]
+        if "picture" in frame:
+            cv2.imwrite(str(folder / f"frames/{number:04d}.png"), cv2.cvtColor(frame["picture"], cv2.COLOR_RGBA2BGRA))
+        if "solos" in frame:
+            record["solos"] = []
+            (folder / f"solo/{number:04d}").mkdir(parents=True, exist_ok=True)
+            for at, layer in enumerate(layers):
+                if layer["name"] not in frame["solos"]:
+                    continue
+                mask, colour = frame["solos"][layer["name"]]
+                ys, xs = np.nonzero(mask)
+                x0, y0, x1, y1 = xs.min(), ys.min(), xs.max(), ys.max()
+                crop = np.zeros((y1 - y0 + 1, x1 - x0 + 1, 4), dtype=np.uint8)
+                crop[mask[y0 : y1 + 1, x0 : x1 + 1]] = (*colour, 255)
+                file = f"solo/{number:04d}/{at:03d}.png"
+                cv2.imwrite(str(folder / file), cv2.cvtColor(crop, cv2.COLOR_RGBA2BGRA))
+                solo = {"layer": at, "name": layer["name"], "x": int(x0), "y": int(y0), "width": int(x1 - x0 + 1), "height": int(y1 - y0 + 1), "pixels": int(mask.sum()), "file": file}
+                if "seen" in frame:
+                    seen = frame["seen"].get(layer["name"], mask)
+                    seen_crop = np.zeros_like(crop)
+                    seen_crop[seen[y0 : y1 + 1, x0 : x1 + 1]] = 255
+                    solo["seenFile"] = file.replace(".png", ".seen.png")
+                    solo["seen"] = int(seen.sum())
+                    cv2.imwrite(str(folder / solo["seenFile"]), seen_crop)
+                record["solos"].append(solo)
+        records.append(record)
+    meta = {"package": str(package or folder / "no-package"), "view": {"scale": 1, "x0": 0, "y0": 0, "width": SIZE, "height": SIZE}, "fps": 30, "envelope": None,
+            "layers": [{"name": layer["name"], "role": layer["role"], "group": "head", "side": layer.get("side"), "vertices": len(layer["rest"]), "indices": int(layer["tris"].size), "base": False, "hangsFrom": None} for layer in layers],
+            "frames": records}
+    (folder / "clip.json").write_text(json.dumps(meta))
+    return Clip(folder)
+
+
+def stop_clip(folder: Path, tips: dict, hold: int, with_head: bool = False, tails: bool = False) -> Clip:
+    """A sudden stop: 15 frames at rest (key `front`), the head goes to −1 over 6 frames and holds `hold` frames (key
+    `left`). Each of `tips` is a strip whose root goes with the head (100 px a unit) and whose tip is where its
+    function of the frame index says. `with_head` draws a head at the front frame for the head's width to be read
+    from (a 200 px disc of hair, a face, two irises), `tails` with a tail of hair 30 px either side of it."""
+    n = 15 + 6 + hold
+    head = np.zeros(n)
+    for i in range(15, 21):
+        head[i] = -(i - 14) / 6
+    head[21:] = -1
+    layers = []
+    for j, name in enumerate(tips):
+        points, tris = strip(100 + 60 * j)
+        layers.append({"name": name, "role": "earwear", "rest": points, "tris": tris})
+    quad = (np.array([[0.0, 0], [4, 0], [0, 4], [4, 4]]), np.array([[0, 1, 2], [1, 3, 2]]))
+    pictures = {}
+    if with_head:
+        yy, xx = np.mgrid[0:SIZE, 0:SIZE]
+        hair = (xx - 240) ** 2 + (yy - 150) ** 2 <= 100 ** 2
+        if tails:
+            hair |= ((np.abs(xx - 95) <= 15) | (np.abs(xx - 385) <= 15)) & (yy >= 80) & (yy <= 260)
+        face = (xx - 240) ** 2 + (yy - 160) ** 2 <= 70 ** 2
+        for name, role, side, mask, colour in (("back-hair", "back-hair", None, hair, (200, 120, 140)), ("face", "face", None, face, (250, 220, 200)),
+                                               ("iris-L", "irides", "L", (np.abs(xx - 210) <= 8) & (np.abs(yy - 150) <= 8), (60, 60, 160)), ("iris-R", "irides", "R", (np.abs(xx - 270) <= 8) & (np.abs(yy - 150) <= 8), (60, 60, 160))):
+            layers.append({"name": name, "role": role, "side": side, "rest": quad[0], "tris": quad[1]})
+            pictures[name] = (mask, colour)
+    frames = []
+    for i in range(n):
+        verts = []
+        for layer in layers:
+            p = layer["rest"].copy()
+            if layer["name"] in tips:
+                share = np.where(p[:, 1] >= 385, 1.0, (p[:, 1] - 300) / 100)  # 0 at the root, 1 over the tip (the lowest 15 %, what is tracked)
+                root = 100 * head[i]
+                p[:, 0] += root + (tips[layer["name"]](i, head) - root) * share
+            verts.append(p)
+        frame = {"asked": {"headYaw": float(head[i])}, "verts": verts}
+        if i + 1 == 15:
+            frame["key"] = "front"
+            if pictures:
+                frame["solos"], frame["seen"] = pictures, {}
+        if i + 1 == n:
+            frame["key"] = "left"
+        frames.append(frame)
+    return write_clip(folder, layers, frames)
+
+
+def settle_before(signal: np.ndarray, start: int, stop: int, end: int, threshold: float = 2.0) -> dict:
+    """quality-measure.py's settle_stats as it was: wherever the tip is at the hold's end is taken for its resting
+    place. Kept to show what that does to a tip still on its way."""
+    final = float(signal[end - 9 : end + 1].mean())
+    travel = final - float(signal[start])
+    after = signal[stop : end + 1] - final
+    beyond = np.nonzero(np.abs(after) > threshold)[0]
+    sign = np.sign(travel)
+    state = overshoots = 0
+    for value in signal[start : end + 1] - final:
+        side = 1 if value > threshold else -1 if value < -threshold else 0
+        if side != 0 and side != state:
+            overshoots += side == sign
+            state = side
+    return {"travel": travel, "settle_frames": int(beyond[-1] + 1) if len(beyond) else 0, "overshoots": int(overshoots)}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Checks
+# ---------------------------------------------------------------------------------------------------------------------
+
+def slow(i: int, head: np.ndarray) -> float:
+    """Closes in on −100 with a time constant of 40 frames, never past it: true travel −100, no overshoot."""
+    return 0.0 if i <= 14 else -100 * (1 - math.exp(-(i - 14) / 40))
+
+
+def ring(i: int, head: np.ndarray) -> float:
+    """Goes with the head to 40 px short of −100, then rings about it, dying with a time constant of 6 frames: past it
+    once by 11.5 px, back by 2.8 px, and within 2 px from 18 frames after the head's stop."""
+    if i <= 14:
+        return 0.0
+    if i < 20:
+        return -10.0 * (i - 14)
+    return -100 + 40 * math.exp(-(i - 20) / 6) * math.cos(2 * math.pi * (i - 20) / 16)
+
+
+def delayed(i: int, head: np.ndarray) -> float:
+    return 100 * head[max(0, i - 4)]
+
+
+def check_settling(tmp: Path) -> None:
+    """Still moving when the hold ends: said so, and nothing counted from where it happened to be."""
+    tips = {"slow": slow, "ring": ring, "delayed": delayed}
+    # A hold of 60 frames, as the sudden stop was recorded before (2 s).
+    clip = stop_clip(tmp / "short/stop", tips, 60)
+    signal = np.array([slow(i, None) for i in range(clip.n())])
+    before = settle_before(signal, 14, 20, clip.n() - 1)
+    assert abs(before["travel"] + 78.5) < 1 and before["overshoots"] == 1 and before["settle_frames"] == 61, before  # the mistake: 78 px for 100, an overshoot that never was, and the hold's length + 1 for the settling
+    event = measure.measure_stop(clip, "headYaw", None, "selftest", 200.0)["events"][0]
+    things = {t["name"]: t for t in event["things"]}
+    assert event["hold_frames"] == 60 and event["not_settled"] == ["slow"], event["not_settled"]
+    s = things["slow"]
+    assert s["settled"] is False and s["settle"] == "≥60" and s["settle_frames"] is None and s["settle_frames_at_least"] == 60, s
+    assert s["travel"] is None and s["overshoots"] is None and s["overshoot_px"] is None and s.get("lag_frames") is None and s["travel_percent_of_head"] is None, s
+    # What has come to rest within the hold is measured as before.
+    r, d = things["ring"], things["delayed"]
+    assert r["settled"] and abs(r["travel"] + 100) < 0.1 and r["overshoots"] == 1 and abs(r["overshoot_px"] - 11.5) < 0.5 and r["swings"] == 2 and r["settle"] == "18" and r["settle_frames"] == 18, r
+    assert d["settled"] and abs(d["travel"] + 100) < 1e-6 and d["lag_frames"] == 4 and d["overshoots"] == 0 and d["settle_frames"] == 4, d
+    assert abs(d["travel_percent_of_head"] + 50) < 1e-6, d
+
+    # A hold long enough (what `--settle` gives): the same tip, measured against where it does come to rest.
+    clip = stop_clip(tmp / "long/stop", tips, 400)
+    s = {t["name"]: t for t in measure.measure_stop(clip, "headYaw", None, "selftest", 200.0)["events"][0]["things"]}["slow"]
+    assert s["settled"] and abs(s["travel"] + 100) < 0.1 and s["overshoots"] == 0 and s["overshoot_px"] < 0.01, s
+    assert s["settle_frames"] == 151, s  # 100·e^(−k/40) is first under 2 px 157 frames after it set off, the head having stopped 6 frames after it did
+    # Creeping evenly, under the range a glance at the last frames would let pass: still not at rest.
+    creep = np.concatenate([np.zeros(15), np.linspace(0, -100, 6), -100 - 0.04 * np.arange(1, 61)])
+    assert np.ptp(creep[-10:]) < 0.5 and measure.settle_stats(creep, 14, 20, len(creep) - 1)["settled"] is False
+    # Too short a hold to tell.
+    assert measure.settle_stats(creep[:36], 14, 20, 35)["settle"] == "≥15"
+
+
+def check_paint_coverage(tmp: Path) -> None:
+    """A narrow lock whose mesh's corners lie off its paint: checked, and its fold found; and what share of each
+    layer's paint was checked is known."""
+    package = tmp / "package"
+    package.mkdir(parents=True)
+    atlas = np.zeros((128, 256, 4), dtype=np.uint8)
+    atlas[14:114, 22:42, 3] = 255  # the lock: 20 texels wide down the middle of a mesh 40 wide and two cells across, so every triangle has a corner 10 texels off the paint
+    atlas[10:110, 138:238, 3] = 255  # the patch: paint to the mesh's corners
+    cv2.imwrite(str(package / "atlas.png"), atlas)
+    layers = []
+    for name, x0, columns, across in (("lock", 12, 2, 20), ("patch", 138, 10, 10), ("flat", 138, 10, 10)):
+        points, tris = strip(x0, 14 if name == "lock" else 10, columns, 10, 10, across)
+        layers.append({"name": name, "role": "front-hair", "rest": points, "tris": tris, "uv": points / [256, 128]})
+    rest = [layer["rest"].copy() for layer in layers]
+    rest[2][:, 1] = 60  # `flat`: drawn on a line at the front, so nothing of it can be compared
+    folded = [p.copy() for p in rest]
+    lock = folded[0]
+    lock[lock[:, 0] > 40, 0] = 16  # the lock's right edge laid over onto its left half: the right half of it is turned over
+    wide = folded[1]
+    wide[:, 0] += 2.5 * np.maximum(0, wide[:, 0] - 198)  # the patch's last four columns drawn 3.5 times as wide
+    picture = np.full((SIZE, SIZE, 4), 255, dtype=np.uint8)  # all drawn: no holes or cracks to look for here
+    pose = {"headYaw": 0.0, "headPitch": 0.0, "headRoll": 0.0}
+    clip = write_clip(tmp / "sweep", layers, [{"key": "front", "asked": pose, "verts": rest, "picture": picture}, {"key": "folded", "asked": pose, "verts": folded, "picture": picture, "held": {"still": False, "moved": 1.5, "extraFrames": 0}}], package)
+    base, verts = clip.verts(1), clip.verts(2)
+
+    # The rule before: a triangle counts when its three corners lie on paint (within 3 texels).
+    painted = [clip.painted(layer) for layer in clip.layers]
+    kept = [layer.tris[painted[layer.index][layer.tris].all(axis=1)] for layer in clip.layers]
+    assert len(kept[0]) == 0 and len(kept[1]) == len(clip.layers[1].tris)  # the lock: not one triangle, so its fold was 0 px²
+    assert clip.paint_under(clip.layers[0], painted[0][clip.layers[0].tris].all(axis=1)) == 0 and clip.paint_under(clip.layers[0]) == 2000
+
+    checks = sweep.checked_triangles(clip, base)
+    total, marks = sweep.triangle_report(clip, checks, base, verts)
+    assert total["checked"]["lock"] == 1.0 and total["checked"]["patch"] == 1.0 and total["checked"]["flat"] == 0.0, total["checked"]
+    lock_row = total["layers"]["lock"]
+    assert abs(lock_row["flipped"] - 1000) < 30, lock_row  # the half of its 20 × 100 px of paint that turned over (not of its 40 × 100 px of mesh)
+    patch_row = total["layers"]["patch"]
+    assert abs(patch_row["stretched"] - 3.5 * 40 * 100) < 300 and abs(patch_row["worst_stretch"] - 3.5) < 1e-6 and patch_row["flipped"] == 0, patch_row
+    assert abs(total["paint_checked"] / total["paint"] - 12000 / 22000) < 1e-9, total  # `flat` is in the picture and unchecked: it shows
+
+    # The report names what was not all checked.
+    out = tmp / "sweep-out"
+    done = subprocess.run([sys.executable, str(HERE / "quality-sweep.py"), str(clip.dir), str(out)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    summary = json.loads((out / "summary.json").read_text())
+    low = {entry["layer"]: entry for entry in summary["coverage"]["low"]}
+    assert set(low) == {"flat"} and low["flat"]["checked_share"] == 0, low
+    assert {e["layer"]: e["checked_share"] for e in summary["coverage"]["layers"]} == {"lock": 1.0, "patch": 1.0, "flat": 0.0}
+    assert "! flat: 0.0 % of its paint checked" in done.stdout, done.stdout
+    assert summary["not_still"] == [{"pose": "folded", "moved_px": 1.5}] and "not still when taken, at 1 of 2 poses" in done.stdout, done.stdout  # the recorder's word that a pose was taken while something moved is passed on
+    rows = (out / "poses.csv").read_text().splitlines()
+    assert "paint_checked_percent" in rows[0] and rows[2].split(",")[rows[0].split(",").index("paint_checked_percent")] == "54.55", rows[2]
+
+
+def check_shown(tmp: Path) -> None:
+    """An ear half under a cheek of its own colour: half shown, not all of it."""
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE]
+    skin = (250, 220, 200)
+    ear = (xx >= 100) & (xx < 140) & (yy >= 100) & (yy < 160)
+    face = (xx >= 120) & (xx < 300) & (yy >= 60) & (yy < 260)  # drawn over the ear's right half
+    picture = np.zeros((SIZE, SIZE, 4), dtype=np.uint8)
+    picture[ear | face] = (*skin, 255)
+    quad = (np.array([[0.0, 0], [4, 0], [0, 4], [4, 4]]), np.array([[0, 1, 2], [1, 3, 2]]))
+    layers = [{"name": "ear", "role": "ears", "rest": quad[0], "tris": quad[1]}, {"name": "face", "role": "face", "rest": quad[0], "tris": quad[1]}]
+    frame = {"key": "front", "picture": picture, "solos": {"ear": (ear, skin), "face": (face, skin)}, "seen": {"ear": ear & ~face, "face": face}}
+    clip = write_clip(tmp / "shown", layers, [frame])
+    by_colour = measure.shown_by_colour(clip.rgba(1), clip.solo(1, "ear"))
+    assert by_colour.sum() == ear.sum()  # the rule before: every pixel of the ear is skin-coloured in the picture, so all of it "shows"
+    solid, shown = clip.shown(1, "ear")
+    assert solid.sum() == ear.sum() and shown.sum() / solid.sum() == 0.5
+    # A recording from before the recorder saved where layers are seen is refused, not read by colour.
+    del frame["seen"]
+    old = write_clip(tmp / "shown-old", layers, [frame])
+    try:
+        old.shown(1, "ear")
+    except SystemExit as refused:
+        assert "record it again" in str(refused)
+    else:
+        raise AssertionError("an old recording's layers were called shown without knowing")
+
+
+def check_head_width(tmp: Path) -> None:
+    """No head width is never taken for 1; and tails of hair beside the head are not the head's width."""
+    def run(root: Path, *more: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(HERE / "quality-measure.py"), str(root), str(root / "out.json"), *more], capture_output=True, text=True)
+
+    # Only a sudden stop, nothing drawn alone in it: no width to read.
+    stop_clip(tmp / "bare/stop", {"delayed": delayed}, 60)
+    done = run(tmp / "bare")
+    assert done.returncode != 0 and "no head width" in done.stderr and "--head-width" in done.stderr and not (tmp / "bare/out.json").exists(), done.stderr
+    done = run(tmp / "bare", "--head-width", "200")
+    assert done.returncode == 0, done.stderr
+    result = json.loads((tmp / "bare/out.json").read_text())
+    assert result["head_width"]["px"] == 200 and result["head_width"]["from"] == "--head-width"
+    thing = result["stop"]["events"][0]["things"][0]
+    assert abs(thing["travel_percent_of_head"] + 50) < 1e-6, thing  # −100 px of a 200 px head; it read −10000 % of a head 1 px wide
+
+    # The same with a head drawn at its front frame: read from there (a disc of hair 200 px across).
+    stop_clip(tmp / "head/stop", {"delayed": delayed}, 60, with_head=True)
+    done = run(tmp / "head")
+    assert done.returncode == 0, done.stderr
+    result = json.loads((tmp / "head/out.json").read_text())
+    assert abs(result["head_width"]["px"] - 200) <= 3 and result["head_width"]["from"] == "the front frame of stop" and "warning" not in result["head_width"], result["head_width"]
+
+    # Twin tails 30 px wide hanging 30 px off the head either side: the hair's outline is 320 px, the head still 200.
+    clip = stop_clip(tmp / "tails/stop", {"delayed": delayed}, 60, with_head=True, tails=True)
+    front = measure.features(clip, clip.key("front"))
+    assert abs(front["hair"]["width"] - 320) <= 3 and abs(front["head"]["width"] - 200) <= 3, (front["hair"], front["head"])
+    done = run(tmp / "tails")
+    result = json.loads((tmp / "tails/out.json").read_text())
+    assert done.returncode == 0 and abs(result["head_width"]["px"] - 200) <= 3 and abs(result["head_width"]["hair_outline_px"] - 320) <= 3 and "hair stands off the head" in result["head_width"]["warning"] and "!" in done.stderr, done.stderr
+    # The limit, as the script's notes say: tails touching the head at eye height are one run with it.
+    mask = np.zeros((40, 400), dtype=bool)
+    mask[:, 100:300] = True
+    mask[:, 60:100] = True
+    assert measure.run_through(mask, 0, 39, 200) == (60.0, 299.0)
+    mask[:, 92:100] = False  # an 8 px gap is closed, a 9 px one is not
+    assert measure.run_through(mask, 0, 39, 200) == (60.0, 299.0)
+    mask[:, 91:100] = False
+    assert measure.run_through(mask, 0, 39, 200) == (100.0, 299.0)
+
+
+def check_missing_modules() -> None:
+    """A python without numpy says what is missing, at once."""
+    code = "import sys; sys.modules['numpy'] = None; sys.path.insert(0, sys.argv[1]); import quality_lib"
+    done = subprocess.run([sys.executable, "-c", code, str(HERE)], capture_output=True, text=True)
+    assert done.returncode != 0 and "lacks numpy" in done.stderr and "Traceback" not in done.stderr, done.stderr
+
+
+def main() -> None:
+    checks = [check_settling, check_paint_coverage, check_shown, check_head_width]
+    with tempfile.TemporaryDirectory() as tmp:
+        for check in checks:
+            check(Path(tmp) / check.__name__)
+            print(f"ok  {check.__name__}: {check.__doc__.strip().splitlines()[0]}")
+    check_missing_modules()
+    print(f"ok  check_missing_modules: {check_missing_modules.__doc__.strip()}")
+
+
+if __name__ == "__main__":
+    main()

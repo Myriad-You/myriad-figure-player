@@ -4,33 +4,46 @@
 // driving. The stage's own pose inertia and its physics run as they do in any player.
 //
 //   pnpm exec tsx scripts/quality-record.ts <package dir> <out dir> [--clips yaw,pitch,…] [--size 1080] [--head 0.62]
-//     [--frame head|full] [--fps 30] [--no-solo] [--software]
+//     [--frame head|full] [--fps 30] [--settle 16] [--resume] [--no-solo] [--software]
 //
 // <out dir>/<clip>/ gets:
 //   frames/NNNN.png   each frame, straight RGBA on transparent (lay it on white to look at it)
 //   verts/NNNN.f32    every layer's vertices as drawn that frame, canvas pixels: per layer its opacity, then x, y
 //                     interleaved, then (hair layers) the same without the hair's own follow-through
 //   static/           rest.f32 (the meshes as bound), uv.f32 (their atlas coordinates), indices.u16
-//   solo/NNNN/III.png each visible layer drawn alone at the frames the clip marks (the end of a hold), cropped
-//   clip.json         the view (frame pixel = canvas pixel × scale − (x0, y0)), the layers, and per frame what was
-//                     asked, what the stage drew (after its inertia), and the solos' places
+//   solo/NNNN/III.png each visible layer drawn alone at the frames the clip marks (the end of a hold), cropped;
+//                     III.seen.png, the same box, opaque where the layer is seen in the picture (where the picture
+//                     changes when the layer is taken out of it: not judged by colour)
+//   clip.json         the view (frame pixel = canvas pixel × scale − (x0, y0)), the layers, per frame what was
+//                     asked, what the stage drew (after its inertia), and the solos' places; and what recorded it
+//                     (`recorded`: the player's commit, the package's checksums, how it was framed)
+//
+// A hold that names a key frame goes on until the figure is still (no vertex moving more than 0.25 px in half a
+// second), for `--settle` seconds in all at most (0: every hold as long as written): what hangs is read where it
+// comes to rest, however long it swings. A key frame says whether it was (`held.still`).
+//
+// A clip already in <out dir> is recorded again, over the old one. With `--resume` it is kept if its clip.json says
+// it is this clip of this package drawn by this player (the same commit, nothing uncommitted) and framed the same.
 //
 // `--frame head` (default) frames the head: its outline at eye height is `--head` of the frame's width; `full` fits
 // the whole canvas. "Full" is ±1 through the package's own motion envelope. Chromium draws with the GPU (Metal on
 // macOS); `--software` uses SwiftShader. Waits while the disk has under 9 GB free.
 
 import type { Clip, HeadMeasure, RecordAnswer } from './quality-record.page'
+import type { RecordingStamp } from './quality-rules'
 import type { Pose, View } from './quality-stage.page'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
+import { staleReason } from './quality-rules'
 
-const USAGE = 'usage: quality-record <package dir> <out dir> [--clips a,b] [--size 1080] [--head 0.62] [--frame head|full] [--fps 30] [--no-solo] [--software]'
+const USAGE = 'usage: quality-record <package dir> <out dir> [--clips a,b] [--size 1080] [--head 0.62] [--frame head|full] [--fps 30] [--settle 16] [--resume] [--no-solo] [--software]'
 
 const L: Pose = { headYaw: -1 }
 const R: Pose = { headYaw: 1 }
@@ -62,9 +75,11 @@ export const CLIPS: readonly Clip[] = [
   sweep('pitch', U, 'up', D, 'down'),
   sweep('roll', { headRoll: -1 }, 'roll-neg', { headRoll: 1 }, 'roll-pos', 1.2),
   { name: 'diag', segments: [{ to: {}, ease: 0, hold: 0.4, key: 'front' }, ...there({ ...L, ...U }, 'left-up'), ...there({ ...R, ...U }, 'right-up'), ...there({ ...L, ...D }, 'left-down'), ...there({ ...R, ...D }, 'right-down')] },
-  // A turn in 0.2 s (as fast as the stage's inertia lets the head go), then nothing for 2 s; and back the same way.
-  { name: 'stop', segments: [{ to: {}, ease: 0, hold: 0.5, key: 'front' }, { to: L, ease: 0.2, hold: 2, linear: true, key: 'left' }, { to: {}, ease: 0.2, hold: 2, linear: true, key: 'front2' }] },
-  { name: 'stop-roll', segments: [{ to: {}, ease: 0, hold: 0.5, key: 'front' }, { to: { headRoll: 1 }, ease: 0.2, hold: 2, linear: true, key: 'roll-pos' }, { to: {}, ease: 0.2, hold: 2, linear: true, key: 'front2' }] },
+  // A turn in 0.2 s (as fast as the stage's inertia lets the head go), then nothing for 4 s, and longer while anything
+  // still swings (`--settle`): what is measured after the stop is measured against where it comes to rest. And back
+  // the same way.
+  { name: 'stop', segments: [{ to: {}, ease: 0, hold: 0.5, key: 'front' }, { to: L, ease: 0.2, hold: 4, linear: true, key: 'left' }, { to: {}, ease: 0.2, hold: 4, linear: true, key: 'front2' }] },
+  { name: 'stop-roll', segments: [{ to: {}, ease: 0, hold: 0.5, key: 'front' }, { to: { headRoll: 1 }, ease: 0.2, hold: 4, linear: true, key: 'roll-pos' }, { to: {}, ease: 0.2, hold: 4, linear: true, key: 'front2' }] },
   {
     name: 'expr',
     segments: [
@@ -79,11 +94,36 @@ export const CLIPS: readonly Clip[] = [
   },
 ]
 
-export interface Args { pkg: string, out: string, clips?: string[], size: number, head: number, frame: 'head' | 'full', fps: number, solo: boolean, software: boolean }
+export interface Args { pkg: string, out: string, clips?: string[], size: number, head: number, frame: 'head' | 'full', fps: number, settle: number, resume: boolean, solo: boolean, software: boolean }
+
+/** `clip` with every hold that names a key frame going on until the figure is still, `seconds` in all at most. */
+export function untilStill(clip: Clip, seconds: number): Clip {
+  return { ...clip, segments: clip.segments.map(segment => segment.key && seconds > segment.hold ? { ...segment, untilStill: seconds } : segment) }
+}
+
+/** What a recording made now is made of and with (see RecordingStamp). */
+export function recordingStamp(args: Args, keysOnly: boolean): RecordingStamp {
+  const repo = fileURLToPath(new URL('..', import.meta.url))
+  const git = (...command: string[]): string | null => {
+    try {
+      return execFileSync('git', command, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    }
+    catch {
+      return null
+    }
+  }
+  const changes = git('status', '--porcelain')
+  const sha = (file: string): string => createHash('sha256').update(readFileSync(join(args.pkg, file))).digest('hex')
+  return {
+    player: { commit: git('rev-parse', 'HEAD'), dirty: changes === null || changes !== '' },
+    package: { manifest: sha('manifest.json'), atlas: sha('atlas.png') },
+    options: { size: args.size, head: args.head, frame: args.frame, fps: args.fps, solo: args.solo, software: args.software, keysOnly },
+  }
+}
 
 export function parseArgs(argv: string[], usage = USAGE): Args {
   const paths: string[] = []
-  const args: Partial<Args> = { size: 1080, head: 0.62, frame: 'head', fps: 30, solo: true, software: false }
+  const args: Partial<Args> = { size: 1080, head: 0.62, frame: 'head', fps: 30, settle: 16, resume: false, solo: true, software: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
     const value = (): string => {
@@ -96,12 +136,14 @@ export function parseArgs(argv: string[], usage = USAGE): Args {
     else if (arg === '--head') args.head = Number(value())
     else if (arg === '--frame') args.frame = value() as Args['frame']
     else if (arg === '--fps') args.fps = Number(value())
+    else if (arg === '--settle') args.settle = Number(value())
+    else if (arg === '--resume') args.resume = true
     else if (arg === '--no-solo') args.solo = false
     else if (arg === '--software') args.software = true
     else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}\n${usage}`)
     else paths.push(arg)
   }
-  if (paths.length !== 2) throw new Error(usage)
+  if (paths.length !== 2 || !Number.isFinite(args.settle) || args.settle! < 0) throw new Error(usage)
   return { ...args, pkg: resolve(paths[0]!), out: resolve(paths[1]!) } as Args
 }
 
@@ -133,17 +175,27 @@ export async function recordClips(args: Args, clips: readonly Clip[], keysOnly =
   const manifestText = readFileSync(join(args.pkg, 'manifest.json'), 'utf8')
   const atlas = readFileSync(join(args.pkg, 'atlas.png'))
   const script = await bundle('quality-record.page.ts', 'MyriadQuality')
+  const stamp = recordingStamp(args, keysOnly)
+  if (stamp.player.dirty) console.log('the player has changes not committed: the recording\'s commit does not say what drew it')
   mkdirSync(args.out, { recursive: true })
 
   const browser = await chromium.launch({ headless: true, args: launchArgs(args.software) })
   try {
     let view: View | null = null
-    for (const clip of clips) {
+    for (const written of clips) {
+      const clip = untilStill(written, args.settle)
       const dir = join(args.out, clip.name)
       if (existsSync(join(dir, 'clip.json'))) {
-        console.log(`${clip.name}: already recorded`)
-        continue
+        // Never left as it is unasked: after a change to the player the folder would give the numbers from before it.
+        const stale = args.resume ? staleReason(JSON.parse(readFileSync(join(dir, 'clip.json'), 'utf8')), stamp, clip) : 'not asked to keep it (--resume)'
+        if (stale === null) {
+          console.log(`${clip.name}: already recorded by this player from this package, kept`)
+          continue
+        }
+        console.log(`${clip.name}: recorded before, recording again (${stale})`)
       }
+      // Only what a recording writes is taken away, whatever else the folder holds.
+      for (const made of ['clip.json', 'frames', 'verts', 'static', 'solo']) rmSync(join(dir, made), { recursive: true, force: true })
       await waitForDisk(args.out)
       // A page per clip: each starts from a figure just made, and the last one's buffers are let go.
       const page = await browser.newPage()
@@ -181,8 +233,11 @@ export async function recordClips(args: Args, clips: readonly Clip[], keysOnly =
       }
       const request = JSON.stringify({ clip, fps: args.fps, view, solo: args.solo, keysOnly })
       const answer = await page.evaluate(`MyriadQuality.record({ manifest: window.qualityManifest, ...${request} })`) as RecordAnswer
-      writeFileSync(join(dir, 'clip.json'), `${JSON.stringify({ package: args.pkg, clip, ...answer })}\n`)
-      console.log(`${clip.name}: ${answer.frames.length} frames, ${answer.frames.filter(f => f.key).length} key frames`)
+      writeFileSync(join(dir, 'clip.json'), `${JSON.stringify({ package: args.pkg, recorded: stamp, clip, ...answer })}\n`)
+      const keyFrames = answer.frames.filter(f => f.key)
+      const moving = keyFrames.filter(f => clip.segments.some(s => s.key === f.key && s.untilStill) && !f.held?.still)
+      console.log(`${clip.name}: ${answer.frames.length} frames, ${keyFrames.length} key frames`)
+      if (moving.length > 0) console.log(`${clip.name}: NOT STILL after ${args.settle} s at ${moving.map(f => `${f.key} (${f.held?.moved} px)`).join(', ')}: what hangs there is read while it moves`)
       await page.close()
     }
   }

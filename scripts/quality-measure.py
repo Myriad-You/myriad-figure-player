@@ -2,14 +2,24 @@
 frames, in frame pixels, feature by feature.
 
     python scripts/quality-measure.py <figure's record dir> <out.json> [--evidence <dir>] [--name <label>] [--data <dir>]
+        [--head-width <px>]
 
 <figure's record dir> holds the clips' folders (yaw, pitch, roll, diag, stop, stop-roll, expr; those missing are
 skipped). Where a feature is, is read from the layer drawn alone at the key frame (the picture the player itself
 draws of that layer, so not occluded): its centre is the centroid of its pixels at least 96/255 opaque, its width its
-bounding box. Outlines (hair at eye height, face at cheek height) are the median over a band of rows. What hangs is
-tracked through its mesh's vertices every frame (to a fraction of a pixel).
+bounding box. Outlines (hair at eye height, face at cheek height) are the median over a band of rows. How much of a
+layer shows is where the picture changes when the layer is taken out of it (the recorder draws it so), not where the
+picture has the layer's colour. What hangs is tracked through its mesh's vertices every frame (to a fraction of a
+pixel), and measured against where it comes to rest: what is still moving when its hold ends says so (`settled`
+false, `settle` "≥N") and has no travel, lag or overshoot, since there is no resting place to count them from.
 
-Everything is in frame pixels; `head_width` (the hair's outline at eye height at rest) is what the percentages are of.
+Everything is in frame pixels; `head_width` is what the percentages are of: at rest, at eye height, the width of the
+run of face and hair the eyes' middle is in (gaps under 9 px closed). So hair that stands off the head there (twin
+tails hanging beside it, with background between) is not the head's width; hair that touches the head at eye height
+is, however far out it goes, and then the head is measured too wide. The hair's whole outline (`hair`, every lock) is
+kept beside it, and a warning printed when the two differ by over 3 %. The width is read from the front frame of the
+yaw clip, or of the first clip recorded that has one; with none (or with `--head-width`, which overrules them) it has
+to be given, and without either there is no measuring: nothing is ever a percentage of a made-up width.
 Sides are the picture's: "left" is image left. A turn's "near" side is the one the face turns away from (the side
 that comes into view), its "far" side the one it turns toward.
 """
@@ -55,6 +65,34 @@ def band_edges(mask: np.ndarray, y0: int, y1: int) -> tuple[float, float] | None
     return float(np.median(lefts)), float(np.median(rights))
 
 
+def run_through(mask: np.ndarray, y0: int, y1: int, x: float, gap: int = 9) -> tuple[float, float] | None:
+    """The median ends, over rows y0…y1, of the run of `mask` that column `x` is in (gaps narrower than `gap` closed).
+
+    Unlike band_edges, what stands apart from that run on the same rows (a tail of hair beside the head) is not in it.
+    """
+    closed = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((1, gap), np.uint8)).astype(bool)
+    column = int(round(x))
+    if not 0 <= column < mask.shape[1]:
+        return None
+    lefts, rights = [], []
+    for y in range(max(0, y0), min(mask.shape[0], y1 + 1)):
+        row = closed[y]
+        if not row[column]:
+            continue
+        clear = np.nonzero(~row)[0]
+        before, after = clear[clear < column], clear[clear > column]
+        left = int(before[-1]) + 1 if len(before) else 0
+        right = int(after[0]) - 1 if len(after) else len(row) - 1
+        # The closing's own reach past the mask's ends is taken back off.
+        inside = np.nonzero(mask[y, left : right + 1])[0]
+        if len(inside):
+            lefts.append(left + int(inside[0]))
+            rights.append(left + int(inside[-1]))
+    if not lefts:
+        return None
+    return float(np.median(lefts)), float(np.median(rights))
+
+
 def features(clip: Clip, frame: int, rest: dict | None = None) -> dict:
     """What the measurements are made of, at one key frame. `rest`: the same at the front frame, for which layer is which."""
     f: dict = {"frame": frame}
@@ -92,6 +130,10 @@ def features(clip: Clip, frame: int, rest: dict | None = None) -> dict:
     edges = band_edges(opened, y0, y1)
     if edges:
         f["hair"] = {"left": edges[0], "right": edges[1], "center": (edges[0] + edges[1]) / 2, "width": edges[1] - edges[0], "rows": [y0, y1]}
+    # The head: the run of face and hair the eyes' middle is in. Hair standing off the head at eye height is not in it.
+    edges = run_through(opened | clip.solo_mask(frame, clip.names("face"), OPAQUE), y0, y1, eye_mid[0])
+    if edges:
+        f["head"] = {"left": edges[0], "right": edges[1], "center": (edges[0] + edges[1]) / 2, "width": edges[1] - edges[0], "rows": [y0, y1]}
     back = clip.solo_mask(frame, clip.names("back-hair"), OPAQUE)
     edges = band_edges(cv2.morphologyEx(back.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))).astype(bool), y0, y1)
     if edges:
@@ -119,7 +161,6 @@ def features(clip: Clip, frame: int, rest: dict | None = None) -> dict:
         if edges:
             f["neck"] = {"left": edges[0], "right": edges[1], "center": (edges[0] + edges[1]) / 2, "rows": [box[3] + 8, box[3] + 40]}
 
-    composite = clip.rgba(frame)
     f["parts"] = {}
     for layer in clip.layers:
         if layer.role not in ("ears", "headwear", "earwear", "objects", "front-hair", "neckwear"):
@@ -131,8 +172,7 @@ def features(clip: Clip, frame: int, rest: dict | None = None) -> dict:
         if not mask.any():
             continue
         box = bbox(mask)
-        solid = solo[..., 3] >= 200
-        shown = solid & (composite[..., 3] >= 200) & (np.abs(composite[..., :3].astype(np.int16) - solo[..., :3].astype(np.int16)).max(axis=2) <= 16)
+        solid, shown = clip.shown(frame, layer.name)
         f["parts"][layer.name] = {
             "role": layer.role,
             "center": centroid(mask),
@@ -147,7 +187,7 @@ def features(clip: Clip, frame: int, rest: dict | None = None) -> dict:
 
 def turn_measure(front: dict, turned: dict, direction: int) -> dict:
     """A turn against the front frame. `direction`: −1 toward image left, +1 toward image right."""
-    head = front["hair"]["width"]
+    head = front["head"]["width"]
     near, far = ("R", "L") if direction < 0 else ("L", "R")
     out: dict = {"direction": "left" if direction < 0 else "right", "head_width": head}
     ratio = turned["iris_distance"] / front["iris_distance"]
@@ -217,8 +257,10 @@ def turn_measure(front: dict, turned: dict, direction: int) -> dict:
     return out
 
 
-def shown_mask(composite: np.ndarray, solo: np.ndarray) -> np.ndarray:
-    """Where a layer drawn alone is what the whole picture shows (so nothing covers it)."""
+def shown_by_colour(composite: np.ndarray, solo: np.ndarray) -> np.ndarray:
+    """Where the whole picture has the colour of a layer drawn alone. NOT where the layer shows: under another layer
+    of its colour (an ear under a cheek, back hair under front hair) this says shown. Kept only for
+    scripts/quality-selftest.py to show what it got wrong; Clip.shown is what is used."""
     return (solo[..., 3] >= 200) & (composite[..., 3] >= 200) & (np.abs(composite[..., :3].astype(np.int16) - solo[..., :3].astype(np.int16)).max(axis=2) <= 16)
 
 
@@ -247,6 +289,12 @@ def carry_mask(mask: np.ndarray, tris: np.ndarray, source: np.ndarray, target: n
         region = out[y0 : y1 + 1, x0 : x1 + 1]
         region[inside & ok] |= mask[sy, sx][inside & ok]
     return out
+
+
+def weighted_median(values: np.ndarray, weights: np.ndarray) -> float:
+    order = np.argsort(values)
+    reach = np.cumsum(weights[order])
+    return float(values[order][np.searchsorted(reach, reach[-1] / 2)])
 
 
 def detail(rgb: np.ndarray, mask: np.ndarray) -> dict | None:
@@ -283,7 +331,7 @@ def reveal(clip: Clip, front_frame: int, frame: int, front: dict, turned: dict, 
         solo_front, solo = clip.solo(front_frame, name), clip.solo(frame, name)
         if solo_front is None or solo is None:
             continue
-        shown_front, shown = shown_mask(front_picture, solo_front), shown_mask(picture, solo)
+        shown_front, shown = clip.shown(front_frame, name)[1], clip.shown(frame, name)[1]
         carried = carry_mask(shown_front, layer.tris, front_verts[layer.index]["drawn"], verts[layer.index]["drawn"])
         carried = cv2.dilate(carried.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)
         revealed_all |= shown & ~carried & near_side
@@ -291,7 +339,7 @@ def reveal(clip: Clip, front_frame: int, frame: int, front: dict, turned: dict, 
         solo_rgb = on_white(solo) if solo_rgb is None else solo_rgb
     revealed_all = cv2.morphologyEx(revealed_all.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)).astype(bool)
     rgb = on_white(picture)
-    head_area = front["hair"]["width"] ** 2
+    head_area = front["head"]["width"] ** 2
     out["back_hair_revealed"] = {"pixels": int(revealed_all.sum()), "percent_of_head_width_squared": 100 * revealed_all.sum() / head_area, "detail": detail(rgb, revealed_all), "detail_of_hair_always_in_view": detail(rgb, always_all)}
     a, b = out["back_hair_revealed"]["detail"], out["back_hair_revealed"]["detail_of_hair_always_in_view"]
     if a and b:
@@ -299,13 +347,19 @@ def reveal(clip: Clip, front_frame: int, frame: int, front: dict, turned: dict, 
         out["back_hair_revealed"]["lines_ratio"] = a["lines_share"] / max(1e-6, b["lines_share"])
 
     # The face's near edge: how its triangles within the near fifth of the face are stretched across (front → turned).
+    # A triangle is the face's if any texel inside it carries paint, and counts for the share of it that does (not
+    # only those with all three corners on paint: the edge is made of the others).
     for name in clip.names("face"):
         layer = clip.by_name[name]
-        painted = clip.painted(layer)
+        texels, paint = clip.triangle_paint(layer)
         p0, p1 = front_verts[layer.index]["drawn"], verts[layer.index]["drawn"]
-        keep = painted[layer.tris].all(axis=1)
+        keep = paint > 0
+        if not keep.any():
+            continue
         tris = layer.tris[keep]
+        paint_share = paint[keep] / texels[keep]
         cx = p0[tris][:, :, 0].mean(axis=1)
+        painted = clip.painted(layer)
         lo, hi = p0[painted][:, 0].min(), p0[painted][:, 0].max()
         near = cx > hi - 0.2 * (hi - lo) if near_is_right else cx < lo + 0.2 * (hi - lo)
         far = cx < lo + 0.2 * (hi - lo) if near_is_right else cx > hi - 0.2 * (hi - lo)
@@ -318,10 +372,10 @@ def reveal(clip: Clip, front_frame: int, frame: int, front: dict, turned: dict, 
             ok = np.abs(np.linalg.det(m0)) > 1e-6
             g = m1[ok] @ np.linalg.inv(m0[ok])
             sv = np.linalg.svd(g, compute_uv=False)
-            area = np.abs(np.linalg.det(m0[ok]))
+            area = np.abs(np.linalg.det(m0[ok])) * paint_share[pick][ok]  # of paint, at the front
             across = np.linalg.norm(g[:, :, 0], axis=1)  # how a horizontal unit is drawn
-            return {"median_across": float(np.median(across)), "across_over_1_3_share": float(area[across > 1.3].sum() / area.sum()), "across_under_0_6_share": float(area[across < 0.6].sum() / area.sum()),
-                    "median_largest_stretch": float(np.median(sv[:, 0])), "largest_stretch_p95": float(np.percentile(sv[:, 0], 95))}
+            return {"median_across": weighted_median(across, area), "across_over_1_3_share": float(area[across > 1.3].sum() / area.sum()), "across_under_0_6_share": float(area[across < 0.6].sum() / area.sum()),
+                    "median_largest_stretch": weighted_median(sv[:, 0], area), "largest_stretch_p95": float(np.percentile(sv[:, 0], 95)), "paint_checked_share": float(clip.paint_under(layer, keep) / max(1, clip.paint_under(layer)))}
 
         out[f"face_edge:{name}"] = {"near": stretch(near), "far": stretch(far)}
     out["ears"] = {name: {"side": part.get("side_at_turn"), "shown_front": front["parts"].get(name, {}).get("shown"), "shown_turned": part["shown"], "pixels": part["pixels"]} for name, part in turned["parts"].items() if part["role"] == "ears"}
@@ -393,9 +447,11 @@ def draw_points(clip: Clip, frame: int, f: dict, title: str) -> np.ndarray:
 # Clips
 # ---------------------------------------------------------------------------------------------------------------------
 
-def measure_yaw(clip: Clip, evidence: Path | None, name: str) -> dict:
+def measure_yaw(clip: Clip, evidence: Path | None, name: str, head_width: float) -> dict:
     keys = clip.keys()
     front = features(clip, keys["front"])
+    # The width percentages are of: the one the whole measuring uses (given with --head-width, it overrules the frame's).
+    front.setdefault("head", {})["width"] = head_width
     out = {"front": front, "view": clip.view, "drawn": {k: clip.frames[v - 1]["drawn"] for k, v in keys.items()}}
     tiles = [draw_points(clip, keys["front"], front, "front")]
     for key, direction in (("left", -1), ("right", 1)):
@@ -484,22 +540,52 @@ def head_series(clip: Clip, axis: str) -> np.ndarray:
     return np.array([frame["drawn"][axis] for frame in clip.frames])
 
 
+STILL = 0.5  # px: at rest by the end of a hold is moving less than this over its last frames
+
+
+def at_rest(signal: np.ndarray, stop: int, end: int, still: float = STILL) -> tuple[bool, float]:
+    """Whether `signal` has come to rest by `end`, the last frame of a hold begun at `stop`, and how far it still
+    moves there: the range of the hold's last 10 frames, or how far their mean is from the mean of 10 frames a second
+    before (or the hold's first 10, if it is shorter), whichever is more. The second catches what creeps toward its
+    place: 0.04 px a frame ranges 0.36 px over 10 frames and is 1.2 px further on a second later. A hold of under 20
+    frames cannot show either."""
+    last = signal[max(stop, end - 9) : end + 1]
+    if end - stop < 20:
+        return False, float(last.max() - last.min())
+    earlier = max(stop, end - 39)
+    moving = max(float(last.max() - last.min()), abs(float(last.mean() - signal[earlier : earlier + 10].mean())))
+    return moving <= still, moving
+
+
 def settle_stats(signal: np.ndarray, start: int, stop: int, end: int, threshold: float = 2.0) -> dict:
     """How a tip comes to rest after the head stops.
 
     `signal`: the tip's position along the motion, frame pixels. `start`: the frame the head sets off (index), `stop`:
     the frame the head has arrived (within 2 % of its travel), `end`: the last frame of the hold. Its resting place is
-    the mean of the hold's last 10 frames. Lag: frames between the head and the tip each covering 90 % of their own
-    travel. Overshoots: times it goes past its resting place by more than `threshold` px and comes back. Settled: the
-    first frame after which it stays within `threshold` px, counted from the head's stop.
+    the mean of the hold's last 10 frames, if it is at rest by then (at_rest). Lag: frames between the head and the
+    tip each covering 90 % of their own travel. Overshoots: times it goes past its resting place by more than
+    `threshold` px and comes back. Settled: the first frame after which it stays within `threshold` px, counted from
+    the head's stop.
+
+    If it is not at rest when the hold ends there is no resting place, and nothing is counted from the place it
+    happened to be at: `settled` is False, `settle` reads "≥N" with N the frames the hold lasted (it had not come to
+    rest in them), and travel, lag, overshoots and the settling frame are None. Record a longer hold
+    (scripts/quality-record.ts `--settle`).
     """
+    rested, moving = at_rest(signal, stop, end)
+    out: dict = {"settled": rested, "moving_at_hold_end_px": moving, "hold_frames": end - stop}
+    if not rested:
+        out.update({"settle": f"≥{end - stop}", "settle_frames": None, "settle_frames_at_least": end - stop, "travel": None, "final": None, "position_at_hold_end": float(signal[end]),
+                    "peak_after_stop": None, "overshoots": None, "overshoot_px": None, "swings": None, "reach90_frame": None})
+        return out
     final = float(signal[end - 9 : end + 1].mean())
     origin = float(signal[start])
     travel = final - origin
     after = signal[stop : end + 1] - final
-    out = {"travel": travel, "final": final}
+    out.update({"travel": travel, "final": final})
     beyond = np.nonzero(np.abs(after) > threshold)[0]
     out["settle_frames"] = int(beyond[-1] + 1) if len(beyond) else 0
+    out["settle"] = str(out["settle_frames"])
     out["peak_after_stop"] = float(np.abs(after).max()) if len(after) else 0.0
     # Excursions past the resting place, on the far side from where it came (or either side when it hardly travelled).
     if len(after):
@@ -535,7 +621,7 @@ def measure_stop(clip: Clip, axis: str, data: Path | None, name: str, head_width
     head = head_series(clip, axis)
     asked = np.array([frame["asked"][axis] for frame in clip.frames])
     keys = clip.keys()
-    out = {"axis": axis, "fps": clip.fps, "events": []}
+    out = {"axis": axis, "fps": clip.fps, "head_width": head_width, "events": []}
     if data:
         data.mkdir(parents=True, exist_ok=True)
         with (data / f"{name}-{clip.dir.name}-悬挂物.csv").open("w", newline="") as f:
@@ -562,12 +648,14 @@ def measure_stop(clip: Clip, axis: str, data: Path | None, name: str, head_width
         head90 = int(np.nonzero(progress >= 0.9)[0][0])
         stop = start + int(np.nonzero(np.abs(progress - 1) <= 0.02)[0][0])
         ask_done = start + int(np.nonzero(np.abs(asked[start:b] - target) < 1e-6)[0][0])
-        event = {"to": key_b, "from_frame": a, "asked_reached_frame": ask_done + 1, "head_reach90_frames": head90, "head_stop_frame": stop + 1, "head_stop_after_asked_frames": stop - ask_done, "hold_frames": b - 1 - stop, "things": []}
+        event = {"to": key_b, "from_frame": a, "asked_reached_frame": ask_done + 1, "head_reach90_frames": head90, "head_stop_frame": stop + 1, "head_stop_after_asked_frames": stop - ask_done, "hold_frames": b - 1 - stop,
+                 # What the recorder said of the hold's end (older recordings say nothing): whether the whole figure was still.
+                 "still_at_hold_end": (clip.frames[b - 1].get("held") or {}).get("still"), "not_settled": [], "things": []}
         for item in info:
             if not item["visible"]:
                 continue
             s = series[item["name"]]
-            # Along the motion: across the picture for a turn; for a tilt the tip moves both ways, so its largest axis.
+            # Across the picture, for a turn and for a tilt alike.
             tip = s[:, 0]
             stats = settle_stats(tip, start, stop, b - 1)
             if stats.get("reach90_frame") is not None:
@@ -581,13 +669,17 @@ def measure_stop(clip: Clip, axis: str, data: Path | None, name: str, head_width
                 stats["physics_offset_peak_px"] = float(np.nanmax(np.abs(bend[start:b])))
                 stats["physics_offset_peak_frame_after_start"] = int(np.nanargmax(np.abs(bend[start:b])))
                 stats["physics_offset_at_hold_end_px"] = float(bend[b - 1])
-            event["things"].append({**item, **stats, "relative_to_root": {k: relative[k] for k in ("settle_frames", "overshoots", "overshoot_px", "swings", "peak_after_stop", "travel")},
-                                    "travel_percent_of_head": 100 * stats["travel"] / head_width})
+            if not stats["settled"] and item["tip_in_frame"]:
+                event["not_settled"].append(item["name"])
+            event["things"].append({**item, **stats, "relative_to_root": {k: relative[k] for k in ("settled", "settle", "settle_frames", "overshoots", "overshoot_px", "swings", "peak_after_stop", "travel")},
+                                    "travel_percent_of_head": None if stats["travel"] is None else 100 * stats["travel"] / head_width})
+        if event["not_settled"]:
+            print(f"  ! {name} {clip.dir.name} → {key_b}: not at rest when the hold ended ({event['hold_frames']} frames): {', '.join(event['not_settled'])}; their settling reads ≥{event['hold_frames']} and they have no travel, lag or overshoot", file=sys.stderr)
         out["events"].append(event)
     return out
 
 
-def measure_roll(clip: Clip, head_width: float) -> dict:
+def measure_roll(clip: Clip) -> dict:
     """At each held tilt: how far the head is tilted (the line through the irises), and how far each hanging thing tilted with it."""
     keys = clip.keys()
     info, series = track_hanging(clip)
@@ -745,13 +837,33 @@ def main() -> None:
     def has(clip: str) -> bool:
         return (root / clip / "clip.json").exists()
 
-    head_width = None
+    # What every percentage is of. Never a made-up width: with none to be read and none given, nothing is measured.
+    head_width, head_from, hair_outline = None, None, None
+    for folder in ("yaw", "pitch", "roll", "diag", "stop", "stop-roll"):
+        if not has(folder):
+            continue
+        clip = Clip(root / folder)
+        if "front" not in clip.keys():
+            continue
+        front = features(clip, clip.key("front"))
+        if "head" in front:
+            head_width, head_from, hair_outline = front["head"]["width"], f"the front frame of {folder}", front.get("hair", {}).get("width")
+            break
+    if "--head-width" in options:
+        head_width, head_from = float(options["--head-width"]), "--head-width"
+    if head_width is None:
+        raise SystemExit(f"{root}: no head width. None of its clips has a front frame with the layers drawn alone (yaw, pitch, roll, diag, stop or stop-roll, recorded without --no-solo) to read it from, "
+                         "and percentages of the head's width cannot be worked out without it. Record one of them, or give the width in frame pixels with --head-width.")
+    result["head_width"] = {"px": head_width, "from": head_from, "hair_outline_px": hair_outline,
+                            "rule": "at rest, at eye height: the run of face and hair the eyes' middle is in (gaps under 9 px closed); hair standing off the head there is not counted, hair touching it is"}
+    if hair_outline and head_from != "--head-width" and abs(hair_outline / head_width - 1) > 0.03:
+        result["head_width"]["warning"] = f"the hair's outline at eye height ({hair_outline:.0f} px) is not the head's width ({head_width:.0f} px): hair stands off the head there; what is measured on the hair's outline (its centre, its width) includes it"
+        print(f"  ! {name}: {result['head_width']['warning']}", file=sys.stderr)
     if has("yaw"):
         clip = Clip(root / "yaw")
         result["package"] = clip.meta["package"]
         result["envelope"] = clip.meta["envelope"]
-        result["yaw"] = measure_yaw(clip, evidence, name)
-        head_width = result["yaw"]["front"]["hair"]["width"]
+        result["yaw"] = measure_yaw(clip, evidence, name, head_width)
         # The same going at an ordinary pace (0.6 s each way, eased), beside the sudden stop below.
         result["yaw_dynamics"] = measure_stop(clip, "headYaw", data, name, head_width)
     if has("pitch"):
@@ -760,15 +872,16 @@ def main() -> None:
         result["diag"] = measure_poses(Clip(root / "diag"), ["left-up", "right-up", "left-down", "right-down"], evidence, name, "斜向")
     if has("roll"):
         clip = Clip(root / "roll")
-        result["roll"] = measure_roll(clip, head_width or 1)
-        result["roll_dynamics"] = measure_stop(clip, "headRoll", data, name, head_width or 1)
+        result["roll"] = measure_roll(clip)
+        result["roll_dynamics"] = measure_stop(clip, "headRoll", data, name, head_width)
         result["roll_poses"] = measure_poses(clip, ["roll-neg", "roll-pos"], evidence, name, "歪头")
     if has("stop"):
-        result["stop"] = measure_stop(Clip(root / "stop"), "headYaw", data, name, head_width or 1)
+        result["stop"] = measure_stop(Clip(root / "stop"), "headYaw", data, name, head_width)
     if has("stop-roll"):
-        result["stop_roll"] = measure_stop(Clip(root / "stop-roll"), "headRoll", data, name, head_width or 1)
+        result["stop_roll"] = measure_stop(Clip(root / "stop-roll"), "headRoll", data, name, head_width)
     if has("expr"):
         result["expr"] = measure_expr(Clip(root / "expr"), evidence, name)
+    result["recorded"] = {folder: Clip(root / folder).meta.get("recorded") for folder in ("yaw", "pitch", "roll", "diag", "stop", "stop-roll", "expr") if has(folder)}
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(result, ensure_ascii=False, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
     print(f"{name}: {out_path}")

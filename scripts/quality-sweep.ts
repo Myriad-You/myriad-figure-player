@@ -3,14 +3,15 @@
 // the package.
 //
 //   pnpm exec tsx scripts/quality-sweep.ts <package dir> <out dir> [--size 1080] [--head 0.62] [--frame head|full]
-//     [--software] [--grid 7x5x3] [--keep]
+//     [--software] [--settle 16] [--grid 7x5x3] [--keep]
 //
 // Every pose of the grid (turn × nod × tilt, each from −1 to 1 through the package's motion envelope) and three
-// expressions at nine poses is eased to and held 1.4 s (so what hangs has settled), then its picture and every
-// layer's vertices are saved (scripts/quality-record's format, in <out dir>/sweep); scripts/quality-sweep.py reads
-// them and writes poses.csv, summary.json and pictures of the worst poses into <out dir>. The python to run it with
-// is $QUALITY_PYTHON (default python3; it needs numpy, opencv-python and Pillow). The saved poses are deleted after
-// unless `--keep`.
+// expressions at nine poses is eased to and held 1.4 s, and on until the figure is still (`--settle` seconds at most,
+// as in scripts/quality-record.ts; the poses it was not still at are counted in summary.json), then its picture and
+// every layer's vertices are saved (scripts/quality-record's format, in <out dir>/sweep); scripts/quality-sweep.py
+// reads them and writes poses.csv, summary.json and pictures of the worst poses into <out dir>. The python to run it
+// with is $QUALITY_PYTHON (default python3; it needs numpy and opencv-python, which is checked before anything is
+// recorded). The saved poses are deleted after unless `--keep`.
 
 import type { Clip, Segment } from './quality-record.page'
 import type { Pose } from './quality-stage.page'
@@ -21,7 +22,15 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, POSES, recordClips } from './quality-record'
 
-const USAGE = 'usage: quality-sweep <package dir> <out dir> [--size 1080] [--head 0.62] [--frame head|full] [--software] [--grid 7x5x3] [--keep]'
+const USAGE = 'usage: quality-sweep <package dir> <out dir> [--size 1080] [--head 0.62] [--frame head|full] [--software] [--settle 16] [--grid 7x5x3] [--keep]'
+
+/** What keeps `python` from running scripts/quality-sweep.py (it is not there, or lacks a module), or null. */
+export function pythonProblem(python: string): string | null {
+  const done = spawnSync(python, ['-c', 'import numpy, cv2'], { encoding: 'utf8' })
+  if (done.error) return `${python} cannot be run (${done.error.message})`
+  if (done.status !== 0) return `${python} lacks what scripts/quality-sweep.py needs (numpy, opencv-python): ${done.stderr.trim().split('\n').at(-1) ?? `exit ${done.status}`}`
+  return null
+}
 
 const steps = (n: number): number[] => n === 1 ? [0] : Array.from({ length: n }, (_, i) => Math.round((-1 + 2 * i / (n - 1)) * 1000) / 1000)
 const signed = (v: number): string => `${v < 0 ? '-' : '+'}${Math.abs(v).toFixed(2)}`
@@ -63,16 +72,21 @@ async function main(): Promise<void> {
   }
   if (grid.length !== 3 || grid.some(n => !Number.isInteger(n) || n < 1)) throw new Error(USAGE)
   const args = { ...parseArgs(rest, USAGE), solo: false, fps: 30 }
+  // Before the minutes of recording, not after them.
+  const python = process.env.QUALITY_PYTHON ?? 'python3'
+  const problem = pythonProblem(python)
+  if (problem) throw new Error(`${problem}\nset QUALITY_PYTHON to a python that has them`)
   const clip = sweepClip(grid[0]!, grid[1]!, grid[2]!)
   console.log(`sweep: ${clip.segments.length} poses`)
   await recordClips(args, [clip], true)
-  const python = process.env.QUALITY_PYTHON ?? 'python3'
   const done = spawnSync(python, [fileURLToPath(new URL('quality-sweep.py', import.meta.url)), join(args.out, 'sweep'), args.out], { stdio: 'inherit' })
   if (done.status !== 0) throw new Error(`quality-sweep.py failed (${done.status ?? done.signal})`)
   if (!keep) rmSync(join(args.out, 'sweep'), { recursive: true, force: true })
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error)
-  process.exit(1)
-})
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error)
+    process.exit(1)
+  })
+}

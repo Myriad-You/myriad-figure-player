@@ -1,16 +1,20 @@
 """Reads what scripts/quality-record.ts writes (one clip's folder) for scripts/quality-measure.py and friends.
 
-Needs numpy, opencv-python(-headless) and Pillow.
+Needs numpy and opencv-python(-headless).
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import cv2
-import numpy as np
+try:
+    import cv2
+    import numpy as np
+except ImportError as error:  # said at once and plainly: the system's python3 has neither
+    raise SystemExit(f"{sys.executable} lacks {error.name}: the quality scripts need numpy and opencv-python (run them with a python that has both; scripts/quality-sweep.ts takes it from $QUALITY_PYTHON)") from None
 
 
 @dataclass
@@ -48,6 +52,8 @@ class Clip:
             iat += layer["indices"]
         self.by_name = {layer.name: layer for layer in self.layers}
         self._atlas: np.ndarray | None = None
+        self._alpha: np.ndarray | None = None
+        self._paint: dict[int, tuple[np.ndarray, np.ndarray]] = {}
 
     # --- frames ---------------------------------------------------------------------------------------------------
     def n(self) -> int:
@@ -105,6 +111,31 @@ class Clip:
                 return full
         return None
 
+    def seen(self, frame: int, name: str) -> np.ndarray | None:
+        """Where layer `name` is seen in the picture at key frame `frame` (a mask the size of the frame), or None if
+        it is not drawn: where the picture changes when the layer is taken out of it, as the recorder found by drawing
+        it so. Not by colour: an ear under a cheek of the same skin colour is seen nowhere.
+        """
+        record = self.frames[frame - 1]
+        for solo in record.get("solos", []):
+            if solo["name"] == name:
+                if "seenFile" not in solo:
+                    raise SystemExit(f"{self.dir}: recorded before the recorder saved where each layer is seen; record it again (scripts/quality-record.ts)")
+                crop = cv2.imread(str(self.dir / solo["seenFile"]), cv2.IMREAD_UNCHANGED)
+                full = np.zeros((self.view["height"], self.view["width"]), dtype=bool)
+                full[solo["y"] : solo["y"] + solo["height"], solo["x"] : solo["x"] + solo["width"]] = crop[..., 3] > 0
+                return full
+        return None
+
+    def shown(self, frame: int, name: str, solid: int = 200) -> tuple[np.ndarray, np.ndarray] | None:
+        """For layer `name` at key frame `frame`: its solid pixels (alpha ≥ `solid` drawn alone), and those of them
+        seen in the picture. None if it is not drawn."""
+        solo = self.solo(frame, name)
+        if solo is None:
+            return None
+        mask = solo[..., 3] >= solid
+        return mask, mask & self.seen(frame, name)
+
     def solo_mask(self, frame: int, names: list[str], threshold: int = 96) -> np.ndarray:
         """Where any of the layers `names`, drawn alone, is at least `threshold` opaque."""
         mask = np.zeros((self.view["height"], self.view["width"]), dtype=bool)
@@ -121,16 +152,86 @@ class Clip:
         where the piece is.
         """
         if self._atlas is None:
-            atlas = cv2.imread(str(Path(self.meta["package"]) / "atlas.png"), cv2.IMREAD_UNCHANGED)
-            alpha = atlas[..., 3] if atlas.ndim == 3 and atlas.shape[2] == 4 else np.full(atlas.shape[:2], 255, np.uint8)
-            self._atlas = cv2.dilate((alpha >= 128).astype(np.uint8), np.ones((2 * reach + 1, 2 * reach + 1), np.uint8))
+            self._atlas = cv2.dilate(self.alpha().astype(np.uint8), np.ones((2 * reach + 1, 2 * reach + 1), np.uint8))
         h, w = self._atlas.shape
         x = np.clip(np.round(layer.uv[:, 0] * w - 0.5).astype(int), 0, w - 1)
         y = np.clip(np.round(layer.uv[:, 1] * h - 0.5).astype(int), 0, h - 1)
         return self._atlas[y, x] > 0
 
+    def alpha(self) -> np.ndarray:
+        """Where the atlas has paint (alpha ≥ 128), (h, w) bool."""
+        if self._alpha is None:
+            atlas = cv2.imread(str(Path(self.meta["package"]) / "atlas.png"), cv2.IMREAD_UNCHANGED)
+            if atlas is None:
+                raise SystemExit(f"no atlas at {Path(self.meta['package']) / 'atlas.png'} (the package the clip was recorded from)")
+            self._alpha = (atlas[..., 3] >= 128) if atlas.ndim == 3 and atlas.shape[2] == 4 else np.ones(atlas.shape[:2], dtype=bool)
+        return self._alpha
+
+    def triangle_paint(self, layer: Layer) -> tuple[np.ndarray, np.ndarray]:
+        """Per triangle of `layer`: how many atlas texels it covers, and how many of those carry paint."""
+        if layer.index not in self._paint:
+            self._paint[layer.index] = triangle_paint(self.alpha(), layer.uv, layer.tris)
+        return self._paint[layer.index]
+
+    def paint_under(self, layer: Layer, pick: np.ndarray | None = None) -> int:
+        """The layer's paint, in atlas texels, under its triangles (those `pick` picks, or all), each texel once."""
+        return paint_under(self.alpha(), layer.uv, layer.tris if pick is None else layer.tris[pick])
+
     def names(self, role: str, side: str | None = None) -> list[str]:
         return [layer.name for layer in self.layers if layer.role == role and (side is None or layer.side == side)]
+
+
+def _texel_triangles(alpha: np.ndarray, uv: np.ndarray, tris: np.ndarray):
+    """Each triangle's place in the atlas: (x0, y0, mask over its box, the paint in its box). Texel centres decide."""
+    h, w = alpha.shape
+    points = uv.astype(np.float64) * [w, h]
+    for t in tris:
+        p = points[t]
+        x0, y0 = np.floor(p.min(axis=0)).astype(int)
+        x1, y1 = np.ceil(p.max(axis=0)).astype(int)
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(w, x1 + 1), min(h, y1 + 1)
+        if x1 <= x0 or y1 <= y0:
+            yield x0, y0, None, None
+            continue
+        gx, gy = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
+        a, b, c = p
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-12:
+            yield x0, y0, None, None
+            continue
+        w0 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / den
+        w1 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / den
+        inside = (w0 >= 0) & (w1 >= 0) & (w0 + w1 <= 1)
+        yield x0, y0, inside, alpha[y0:y1, x0:x1]
+
+
+def triangle_paint(alpha: np.ndarray, uv: np.ndarray, tris: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per triangle (uv into the atlas whose paint is `alpha`): the texels it covers, and those of them with paint.
+
+    Whether a triangle carries paint is asked of its inside, not of its corners: a lock of hair a few triangles wide
+    has most of its paint in triangles with a corner off the paint.
+    """
+    texels = np.zeros(len(tris), dtype=np.int64)
+    paint = np.zeros(len(tris), dtype=np.int64)
+    for i, (_, _, inside, under) in enumerate(_texel_triangles(alpha, uv, tris)):
+        if inside is not None:
+            texels[i] = int(inside.sum())
+            paint[i] = int((inside & under).sum())
+    return texels, paint
+
+
+def paint_under(alpha: np.ndarray, uv: np.ndarray, tris: np.ndarray) -> int:
+    """The paint under the triangles together, in texels, each texel counted once however many triangles cover it."""
+    if len(tris) == 0:
+        return 0
+    h, w = alpha.shape
+    points = uv[np.unique(tris)].astype(np.float64) * [w, h]
+    ox, oy = max(0, int(np.floor(points[:, 0].min()))), max(0, int(np.floor(points[:, 1].min())))
+    covered = np.zeros((max(1, min(h, int(np.ceil(points[:, 1].max())) + 1) - oy), max(1, min(w, int(np.ceil(points[:, 0].max())) + 1) - ox)), dtype=bool)
+    for x0, y0, inside, under in _texel_triangles(alpha, uv, tris):
+        if inside is not None:
+            covered[y0 - oy : y0 - oy + inside.shape[0], x0 - ox : x0 - ox + inside.shape[1]] |= inside & under
+    return int(covered.sum())
 
 
 def on_white(rgba: np.ndarray) -> np.ndarray:
