@@ -67,6 +67,7 @@ private func hatted() throws -> RigSceneMotion {
     #expect(crownTurn.anchor == SIMD2(crown.x, crown.y) && crownTurn.host != nil)
     #expect(bandTurn.anchor == crownTurn.anchor && featherTurn.anchor == crownTurn.anchor)
     #expect(bandTurn.host == crownTurn.host && featherTurn.host == crownTurn.host)
+    #expect(!crown.patchPoints.isEmpty && crownTurn.patch == crown.patchPoints && bandTurn.patch == crown.patchPoints && featherTurn.patch == crown.patchPoints)
     // (Read at the band's own anchor, the back hair's key is another: the key above tells the anchors apart.)
     let keys = try RigTurnKeyforms.decode(try hatKeys()), hair = try #require(geometry.first { $0.id == backHair }?.entry.source)
     let own = RigTurnKeyforms.bindAttachment(keys,part: .init(entries[try at("band")].source),rest: geometry[try at("band")].rest,host: .init(hair),anchor: .init(150,55))

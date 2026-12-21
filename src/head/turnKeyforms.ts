@@ -1,8 +1,10 @@
+import type { MovedPoint } from '../mesh/attachmentMesh'
 import type { Anime25DPlaybackLayer } from '../package/types'
 import type { BoxIndex } from './boxIndex'
 import type { HeadTurn } from './headTurn'
 import { layerMount } from '../clothes/layerMount'
 import { ownPieceKey } from '../clothes/piecePlay'
+import { turnOf } from '../mesh/attachmentMesh'
 import { everyItem } from '../package/manifest/lists'
 import { indexBoxes } from './boxIndex'
 
@@ -519,6 +521,8 @@ export interface AttachmentTurn {
   /** The host's key at the anchor and one pixel across from it. */
   host: BoundTurnKeyform | null
   anchor: { x: number; y: number }
+  /** Where the attachment takes its turn from the hair under it (layerAttachment.ts `patch`): those points, whose host's key follows the two above. */
+  patch: MovedPoint[] | null
   amount: number
   nod: number
 }
@@ -529,14 +533,16 @@ export function bindAttachmentTurn(
   layer: KeyedLayer,
   rest: Float32Array,
   host: KeyedLayer | undefined,
-  anchor: { x: number; y: number },
+  anchor: { x: number; y: number; patch?: { points: readonly Readonly<MovedPoint>[] } },
 ): AttachmentTurn | null {
   const own = bindTurnKeyform(keyforms, layer, rest)
   if (!own) return null
+  const patch = anchor.patch?.points.map(({ x, y }) => ({ x, y, toX: x, toY: y })) ?? null
   return {
     own,
-    host: host ? bindTurnKeyform(keyforms, host, new Float32Array([anchor.x, anchor.y, anchor.x + 1, anchor.y])) : null,
+    host: host ? bindTurnKeyform(keyforms, host, new Float32Array([anchor.x, anchor.y, anchor.x + 1, anchor.y, ...(patch ?? []).flatMap(({ x, y }) => [x, y])])) : null,
     anchor: { x: anchor.x, y: anchor.y },
+    patch,
     amount: Number.NaN,
     nod: Number.NaN,
   }
@@ -559,6 +565,17 @@ export function hostKeyMove(turn: Readonly<AttachmentTurn>, amount: number, nod:
   turnKeyformOffset(turn.host, 0, amount, keyed, nod)
   out.x = keyed.x
   out.y = keyed.y
+  if (turn.patch) {
+    // Its turn as the attachment reads it, so that taking it off leaves the attachment its own.
+    for (let i = 0; i < turn.patch.length; i++) {
+      const point = turn.patch[i]
+      turnKeyformOffset(turn.host, i + 2, amount, keyed, nod)
+      point.toX = point.x + keyed.x
+      point.toY = point.y + keyed.y
+    }
+    turnOf(turn.patch, out)
+    return out
+  }
   turnKeyformOffset(turn.host, 1, amount, keyed, nod)
   const dx = 1 + keyed.x - out.x
   const dy = keyed.y - out.y

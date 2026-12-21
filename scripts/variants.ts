@@ -269,6 +269,19 @@ export const VARIANTS: Record<string, (p: Json) => void> = {
     numbered(p)
   },
   'mounts': (p) => { at(p, 'headwear-bow').mount = 'back-hair'; at(p, 'neckwear').mount = 'face'; at(p, 'earwear-L').mount = 'nosuch'; at(p, 'nose').mount = 'torso' },
+  // (Two ornaments: one that says it is worn on her back hair, and so takes no key; and a pin that is on it by where it
+  // lies, turning by a key of its own once her back hair's, which turns the hair under it, is taken off.)
+  'head-keys-back-hair-ornaments': (p) => {
+    headKeys(p)
+    p.turnKeyforms.headwear = keyed({ headwear: HEAD['back-hair'] }, 9, true).headwear
+    for (const [way, by] of [['plus', 10], ['minus', -10]] as const) {
+      const back = p.turnKeyforms['back-hair'][way].back
+      for (let point = 0; point < 9; point++) back[point * 2 + 1] += by * (point % 3 - 1)
+    }
+    p.layers.splice(p.layers.indexOf(at(p, 'headwear-bow')) + 1, 0, { ...at(p, 'headwear-bow'), name: 'headwear-pin', x: 204, y: 190, w: 36, h: 44 })
+    at(p, 'headwear-bow').mount = 'back-hair'
+    numbered(p)
+  },
   // Version 9 and its pieces.
   'pieces': (p) => {
     for (const key of ['engine', 'engineUrl', 'license', 'copyright']) delete p[key]

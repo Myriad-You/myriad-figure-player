@@ -1,6 +1,6 @@
 //! Applies a record to a package on disk:
 //! `apply <manifest.json> <atlas.png> <record.json> <base id> <out dir> [image.png …]`. The images are those the record
-//! names (`add`'s `image`, `assign`'s `mask`), each found by the SHA-256 of its bytes. Writes the new manifest.json
+//! names (`add`'s and `replace`'s `image`, `assign`'s `mask`), each found by the SHA-256 of its bytes. Writes the new manifest.json
 //! (and atlas.png, when a step touched pixels) into the out dir and prints each step's outcome.
 
 use std::collections::BTreeMap;

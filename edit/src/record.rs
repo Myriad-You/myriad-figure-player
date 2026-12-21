@@ -89,6 +89,12 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mount: Option<String>,
     },
+    /// Put another picture (by content, `image`) in place of what the layer named `target` is cut from the atlas, of the
+    /// same size in pixels, as long as the layer still holds the pixels it was made from (`of`, their fingerprint as
+    /// `layer_picture` gives it): docs/edit-record.md §4.9.
+    Replace { target: String, of: String, image: String },
+    /// Give the piece `target` another name for people to see, `label`: docs/edit-record.md §4.10.
+    Rename { target: String, label: String },
     /// Put the skeleton's joint `target` (`elbowL`, …: docs/format.md §5.4) at (`x`, `y`) on the canvas.
     Joint { target: String, x: f64, y: f64 },
 }
@@ -102,6 +108,8 @@ impl Step {
             | Step::Motion { target, .. }
             | Step::Add { target, .. }
             | Step::Assign { target, .. }
+            | Step::Replace { target, .. }
+            | Step::Rename { target, .. }
             | Step::Joint { target, .. } => target,
         }
     }
@@ -109,7 +117,7 @@ impl Step {
     /// The image the step reads from the image store, by content hash.
     pub fn image(&self) -> Option<&str> {
         match self {
-            Step::Add { image, .. } => Some(image),
+            Step::Add { image, .. } | Step::Replace { image, .. } => Some(image),
             Step::Assign { mask, .. } => Some(mask),
             _ => None,
         }
@@ -117,8 +125,8 @@ impl Step {
 }
 
 impl EditRecord {
-    /// Every image the record reads (`add`'s `image`, `assign`'s `mask`), each once, in the order the steps first name
-    /// them: what a host supplies beside it (`Images`).
+    /// Every image the record reads (`add`'s and `replace`'s `image`, `assign`'s `mask`), each once, in the order the
+    /// steps first name them: what a host supplies beside it (`Images`).
     pub fn images(&self) -> Vec<&str> {
         let mut hashes: Vec<&str> = Vec::new();
         for hash in self.steps.iter().filter_map(Step::image) {
@@ -265,6 +273,16 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
                     (None, Some(_)) => return Err(at("mount is for a new piece (with a label)".into())),
                     (None, None) => {}
                 }
+            }
+            Step::Replace { of, image, .. } => {
+                hash(of, "of").map_err(at)?;
+                hash(image, "image").map_err(at)?;
+            }
+            Step::Rename { target, label } => {
+                if piece_class(target).is_none() {
+                    return Err(at("target must be a piece id, or a coarse class (the pieces contract)".into()));
+                }
+                text(label, "label", 64).map_err(at)?;
             }
             Step::Joint { target, x, y } => {
                 if !is_joint(target) {

@@ -49,7 +49,7 @@ impl<'a> Work<'a> {
     }
 
     /// The image the store holds under `hash`, checked to be that image.
-    fn image(&self, hash: &str) -> Result<atlas::Atlas, EditError> {
+    pub(crate) fn image(&self, hash: &str) -> Result<atlas::Atlas, EditError> {
         let bytes = self.images.png(hash).ok_or_else(|| EditError::Image(format!("{hash} was not supplied")))?;
         if image_id(&bytes) != hash {
             return Err(EditError::Image(format!("the bytes supplied as {hash} are another image")));
@@ -446,7 +446,7 @@ pub(crate) struct Assignment<'a> {
 }
 
 /// The roles `assign` takes pixels from: what is worn or held, and the hair, which an accessory is often left in.
-const ASSIGNED_FROM: [&str; 2] = ["front-hair", "back-hair"];
+pub(crate) const ASSIGNED_FROM: [&str; 2] = ["front-hair", "back-hair"];
 
 /// A mask's pixel is in it from this alpha on.
 pub(crate) const MASKED: u8 = 128;

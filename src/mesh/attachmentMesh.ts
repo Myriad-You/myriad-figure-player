@@ -81,3 +81,45 @@ export function offsetAttachmentMeshSample(
     y: sample.y + dy,
   }
 }
+
+/** Points of a host an attachment covers, where they rest and where they are: what its turn is read from. */
+export interface MovedPoint {
+  x: number
+  y: number
+  toX: number
+  toY: number
+}
+
+/**
+ * The turn that best takes `points` from where they rest to where they are
+ * (least squares, about their middles), into `out`; none when they are one point.
+ */
+export function turnOf(points: readonly Readonly<MovedPoint>[], out: { cosine: number; sine: number }): void {
+  let x = 0
+  let y = 0
+  let toX = 0
+  let toY = 0
+  for (const point of points) {
+    x += point.x
+    y += point.y
+    toX += point.toX
+    toY += point.toY
+  }
+  x /= points.length
+  y /= points.length
+  toX /= points.length
+  toY /= points.length
+  let along = 0
+  let across = 0
+  for (const point of points) {
+    const dx = point.x - x
+    const dy = point.y - y
+    const tx = point.toX - toX
+    const ty = point.toY - toY
+    along += dx * tx + dy * ty
+    across += dx * ty - dy * tx
+  }
+  const length = Math.hypot(along, across)
+  out.cosine = length > 1e-6 ? along / length : 1
+  out.sine = length > 1e-6 ? across / length : 0
+}

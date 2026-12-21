@@ -395,7 +395,7 @@ fn an_earring_goes_behind_her_face_as_her_head_turns_its_side_away() {
         layer("pendant", "earwear", None, None, [145.0, 200.0, 10.0, 30.0]),
     ]))
     .unwrap();
-    let hold = |x: f64, y: f64| crate::attach::Held::Rigid(crate::attach::Hold { host: 0, anchor: [x, y], coiffure: false });
+    let hold = |x: f64, y: f64| crate::attach::Held::Rigid(crate::attach::Hold { host: 0, anchor: [x, y], coiffure: false, patch: None });
     playback.attachments = vec![(1, hold(70.0, 155.0)), (2, hold(230.0, 155.0)), (3, hold(150.0, 202.0))];
     let mesh = Mesh::build(&playback).unwrap();
     let earwear = crate::earwear::Earwear::new(&playback, &mesh, None);
@@ -1961,7 +1961,7 @@ fn taken_in_place_of_another_her_hair_and_earrings_hang_still_from_her_first_ste
         ("earring", "earwear", [20.0, 30.0, 6.0, 20.0], 120, &gold),
     ]);
     (playback.layers[0].phys, playback.layers[0].strands) = (Some("hair".into()), vec![crate::package::Strand { x: 50.0, root_y: 5.0, tip_y: 115.0 }]);
-    playback.attachments = vec![(2, crate::attach::Held::Rigid(crate::attach::Hold { host: 1, anchor: [23.0, 31.0], coiffure: false }))];
+    playback.attachments = vec![(2, crate::attach::Held::Rigid(crate::attach::Hold { host: 1, anchor: [23.0, 31.0], coiffure: false, patch: None }))];
     stand(&mut playback, 50.0, 110.0);
     let atlas = Atlas { width: 256, height: 256, levels: vec![rgba] };
     let mesh = Mesh::build(&playback).unwrap();
@@ -2441,7 +2441,7 @@ fn her_front_collar_meets_her_neck_down_its_opening_and_her_neck_shows_through_i
     assert_eq!(clip[4], [39.0, 60.5]);
     assert_eq!(&clip[clip.len() - 2..], &[[49.5, 90.5], [51.5, 90.5]]);
     playback.collar_contacts = vec![(1, contact)];
-    playback.attachments = vec![(2, crate::attach::Held::Rigid(crate::attach::Hold { host: 0, anchor: [50.0, 35.0], coiffure: false }))];
+    playback.attachments = vec![(2, crate::attach::Held::Rigid(crate::attach::Hold { host: 0, anchor: [50.0, 35.0], coiffure: false, patch: None }))];
     let mesh = Mesh::build(&playback).unwrap();
     let drawn = mesh.clip.clone().unwrap();
     assert_eq!((drawn.layer, drawn.vertices.len(), drawn.indices.len()), (0, 18, 48));
@@ -2955,6 +2955,77 @@ fn a_keyed_brooch_gives_back_its_vertices_as_its_keys_have_them_with_its_carry()
     plain.turn_keyforms = None;
     let held = crate::attach::Attachment::bind_all(&plain, &mesh, |_| Some(crate::earwear::Hangs::Below));
     assert!(held[0].apply(&mesh, &mesh.rest, &mut positions, &turn, false, None).unwrap().keyed.is_none());
+}
+
+/// An ornament 40 square, its middle at (55, 55), on her hair 100 wide (or on `role` instead), held as her rig holds
+/// it, with her mesh.
+fn ornament_on(role: &'static str, keys: Option<serde_json::Value>) -> (Playback, Mesh) {
+    let hair = |_: f32, _: f32| [230, 160, 180, 255];
+    let gold = |_: f32, _: f32| [210, 170, 60, 255];
+    let (mut playback, rgba) = painted(&[(role, role, [0.0, 0.0, 100.0, 100.0], 0, &hair), ("headwear", "headwear", [35.0, 35.0, 40.0, 40.0], 100, &gold)]);
+    for l in &mut playback.layers {
+        l.group = Some("head".into());
+    }
+    playback.attachments = crate::attach::bind_all(&playback, &Pixels::new(256, 256, rgba), &Default::default());
+    playback.turn_keyforms = keys.map(|k| serde_json::from_value(k).unwrap());
+    let mesh = Mesh::build(&playback).unwrap();
+    (playback, mesh)
+}
+
+/// How far the ornament's carry turns it, in degrees.
+fn carried_turn(carried: &crate::attach::Carried) -> f64 {
+    (carried.m[1] as f64).atan2(carried.m[0] as f64).to_degrees()
+}
+
+#[test]
+fn an_ornament_takes_the_turn_of_her_back_hair_under_it_not_of_the_gap_between_two_of_its_locks() {
+    // Her hair turned 20° about its middle, the vertices just right of the ornament's middle (one lock) fallen 12 below.
+    let turned = |role: &'static str| {
+        let (playback, mesh) = ornament_on(role, None);
+        let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| None);
+        let mut positions = mesh.rest.clone();
+        let hair = mesh.ranges[0].clone().unwrap();
+        let lock = mesh.rest[hair.clone()].iter().map(|p| p[0]).filter(|x| *x > 55.0).fold(f32::INFINITY, f32::min);
+        let (s, c) = 20f32.to_radians().sin_cos();
+        for p in &mut positions[hair] {
+            let (x, y, fallen) = (p[0] - 50.0, p[1] - 50.0, if p[0] == lock { 12.0 } else { 0.0 });
+            *p = [50.0 + x * c - y * s, 50.0 + x * s + y * c + fallen];
+        }
+        carried_turn(&held[0].apply(&mesh, &mesh.rest, &mut positions, &crate::turn::HeadTurn::new(None, true), true, None).unwrap())
+    };
+    let hair = turned("back-hair");
+    assert!((hair - 20.0).abs() < 5.0, "{hair}");
+    // A pixel across its middle lies in that gap: any other host's turn is still read there.
+    let face = turned("face");
+    assert!(face > 40.0, "{face}");
+}
+
+#[test]
+fn the_key_of_her_hair_under_an_ornament_is_taken_off_as_the_ornament_takes_it() {
+    // Her hair's key is all that moves it, and the ornament's own holds it still: carried, it is where it was.
+    let lattice = |back: &dyn Fn(f64) -> f64| {
+        let back: Vec<f64> = (0..441).flat_map(|i| [0.0, back((i % 21) as f64 * 10.0 - 50.0)]).collect();
+        json!({"box": [-50.0, -50.0, 150.0, 150.0], "grid": 21, "back": back})
+    };
+    let (bend, still) = (lattice(&|x| -(x - 20.0).powi(2) / 200.0), lattice(&|_| 0.0));
+    let keys = json!({"back-hair": {"plus": bend, "minus": still}, "headwear": {"plus": still, "minus": still}});
+    let (playback, mesh) = ornament_on("back-hair", Some(keys));
+    let held = crate::attach::Attachment::bind_all(&playback, &mesh, |_| None);
+    let mut positions = mesh.rest.clone();
+    let hair = mesh.ranges[0].clone().unwrap();
+    let key = crate::keyform::bind_part(playback.turn_keyforms.as_ref().unwrap(), &playback.layers[0], &mesh.rest[hair.clone()]).unwrap();
+    for (v, i) in hair.enumerate() {
+        let o = crate::keyform::offset(&key, v, 1.0, 0.0);
+        positions[i] = [(positions[i][0] as f64 + o[0]) as f32, (positions[i][1] as f64 + o[1]) as f32];
+    }
+    let mut turn = crate::turn::HeadTurn::new(None, true);
+    turn.amount = 1.0;
+    let carried = held[0].apply(&mesh, &mesh.rest, &mut positions, &turn, true, None).unwrap();
+    assert!(carried_turn(&carried).abs() > 5.0, "her hair turns under it: {}", carried_turn(&carried));
+    for i in mesh.ranges[1].clone().unwrap() {
+        let (p, r) = (positions[i], mesh.rest[i]);
+        assert!((p[0] - r[0]).hypot(p[1] - r[1]) < 0.5, "{r:?} → {p:?}");
+    }
 }
 
 #[test]
@@ -3567,7 +3638,7 @@ fn an_unmarked_hanging_earring_swings_as_the_right_one_wherever_it_hangs() {
     let mesh = Mesh::build(&playback).unwrap();
     // Attached to nothing, neither swings (`bindEarwearPhysics` takes its attachment): each is drawn as her head has it.
     assert!(crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas)).swinging_sides().is_empty());
-    let hold = |host: usize| crate::attach::Held::Rigid(crate::attach::Hold { host, anchor: [23.0, 31.0], coiffure: false });
+    let hold = |host: usize| crate::attach::Held::Rigid(crate::attach::Hold { host, anchor: [23.0, 31.0], coiffure: false, patch: None });
     playback.attachments = vec![(0, hold(1)), (1, hold(0))];
     let earwear = crate::earwear::Earwear::new(&playback, &mesh, Some(&atlas));
     assert_eq!(earwear.swinging_sides(), [(0, 1.0), (1, -1.0)]);

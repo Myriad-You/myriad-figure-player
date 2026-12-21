@@ -103,7 +103,7 @@ fn mask(w: u32, h: u32) -> Vec<u8> {
 
 /// The images the tests' records name, as a host keeps them: by content.
 fn images() -> std::collections::BTreeMap<String, Vec<u8>> {
-    [diamond(6, [240, 200, 40]), diamond(20, [90, 200, 240]), mask(4, 4)].into_iter().map(|png| (image_id(&png), png)).collect()
+    [diamond(6, [240, 200, 40]), diamond(20, [90, 200, 240]), diamond(8, [30, 160, 90]), mask(4, 4)].into_iter().map(|png| (image_id(&png), png)).collect()
 }
 
 fn star() -> String {
@@ -112,6 +112,11 @@ fn star() -> String {
 
 fn moon() -> String {
     image_id(&diamond(20, [90, 200, 240]))
+}
+
+/// A picture the bow's size, to put in its place.
+fn leaf() -> String {
+    image_id(&diamond(8, [30, 160, 90]))
 }
 
 fn square() -> String {
@@ -1639,4 +1644,245 @@ fn a_region_in_a_cut_another_layer_draws_from_is_left_alone() {
         assert!(atlas.is_none());
         assert!(names(&manifest).contains(&"topwear:bow"));
     }
+}
+
+/// The fingerprint of a layer's picture in the test package.
+fn of(name: &str) -> String {
+    let (manifest, atlas) = package();
+    layer_picture(&manifest, &atlas, name).unwrap().unwrap().of
+}
+
+/// A piece table of the bow alone, `more` in its entry.
+fn with_a_table(manifest: &mut Value, more: Value) {
+    let mut entry = json!({ "id": "topwear:bow", "label": "蝴蝶结", "kind": "accessory", "source": "ai-vision" });
+    entry.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    manifest["anime25dPlayback"]["pieces"] = json!({ "version": 1, "pieces": [entry] });
+}
+
+const DONE: Outcome = Outcome::Done;
+fn skipped(skip: Skip) -> Outcome {
+    Outcome::Skipped(skip)
+}
+
+#[test]
+fn a_layer_s_picture_is_its_cut_as_it_is_and_goes_back_unchanged() {
+    let (manifest, atlas) = package();
+    let picture = layer_picture(&manifest, &atlas, "topwear:bow").unwrap().unwrap();
+    assert_eq!([picture.x, picture.y, picture.w, picture.h], [152.0, 100.0, 8.0, 8.0]);
+    let read = atlas::read(&picture.png).unwrap();
+    assert_eq!([read.width, read.height], [8, 8]);
+    assert_eq!([pixel(&read, 0, 0), pixel(&read, 1, 0), pixel(&read, 7, 7)], [[40, 40, 40, 255], [200, 30, 40, 0], [200, 30, 40, 255]]);
+    assert_eq!(layer_picture(&manifest, &atlas, "nothing").unwrap(), None);
+    // Put back as it came: done, and the atlas's bytes stand.
+    let same = BTreeMap::from([(image_id(&picture.png), picture.png.clone())]);
+    let steps = json!([{ "op": "replace", "target": "topwear:bow", "of": picture.of, "image": image_id(&picture.png) }]);
+    let edited = apply_with_images(&manifest, &atlas, &record(steps), BASE, &same).unwrap();
+    assert_eq!((edited.outcomes, edited.atlas), (vec![DONE], None));
+    // Its fingerprint is of what is drawn: a wholly clear pixel's colour is not.
+    let mut pixels = atlas::read(&atlas).unwrap();
+    let at = (53 * 4) as usize;
+    pixels.pixels[at..at + 4].copy_from_slice(&[9, 9, 9, 0]);
+    let cleared = layer_picture(&manifest, &atlas::write(&pixels).unwrap(), "topwear:bow").unwrap().unwrap();
+    assert_eq!(cleared.of, picture.of);
+    pixels.pixels[at + 3] = 1;
+    assert_ne!(layer_picture(&manifest, &atlas::write(&pixels).unwrap(), "topwear:bow").unwrap().unwrap().of, picture.of);
+}
+
+#[test]
+fn a_picture_put_in_a_layer_s_place_takes_its_pixels_and_no_others() {
+    let (_, atlas, outcomes) = run(json!([{ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() }]));
+    let atlas = atlas.unwrap();
+    let (_, before) = package();
+    let (before, drawn) = (atlas::read(&before).unwrap(), atlas::read(&diamond(8, [30, 160, 90])).unwrap());
+    assert_eq!(outcomes, [DONE]);
+    for y in 0..atlas.height {
+        for x in 0..atlas.width {
+            let inside = (52..60).contains(&x) && y < 8;
+            let expected = if inside { pixel(&drawn, x - 52, y) } else { pixel(&before, x, y) };
+            assert_eq!(pixel(&atlas, x, y), expected, "{x}, {y}");
+        }
+    }
+    // A garment's whole layer, of no piece, and the hair are drawn on too.
+    let (_, _, outcomes) = run(json!([
+        { "op": "replace", "target": "back-hair", "of": of("back-hair"), "image": leaf() },
+        { "op": "replace", "target": "neckwear", "of": of("neckwear"), "image": leaf() },
+    ]));
+    assert_eq!(outcomes, [DONE, DONE]);
+}
+
+#[test]
+fn a_picture_made_from_other_pixels_is_not_put_over_these() {
+    let replace = json!({ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() });
+    let recolor = json!({ "op": "recolor", "target": "topwear:bow", "hue": 120, "saturation": 0, "lightness": 0 });
+    // After a step that changed the layer, it would undo that step unseen; before it, that step changes the new picture.
+    let (_, _, outcomes) = run(json!([recolor, replace]));
+    assert_eq!(outcomes, [DONE, skipped(Skip::PictureChanged)]);
+    let (_, atlas, outcomes) = run(json!([replace, recolor]));
+    assert_eq!(outcomes, [DONE, DONE]);
+    assert_eq!(pixel(&atlas.unwrap(), 56, 4)[3], 255);
+    // The figure built again, the layer drawn elsewhere on it: its pixels are the same, and so the step holds.
+    let moved = |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["x"] = json!(300);
+    assert_eq!(run_on(moved, json!([replace])).2, [DONE]);
+    let other = json!({ "op": "replace", "target": "topwear:bow", "of": of("neckwear"), "image": leaf() });
+    assert_eq!(run(json!([other])).2, [skipped(Skip::PictureChanged)]);
+}
+
+#[test]
+fn a_picture_that_does_not_fit_the_layer_is_skipped() {
+    let replace = |target: &str, image: String| json!([{ "op": "replace", "target": target, "of": if target == "gone" { of("topwear") } else { of(target) }, "image": image }]);
+    assert_eq!(run(replace("gone", leaf())).2, [skipped(Skip::TargetMissing)]);
+    let (_, atlas, outcomes) = run(replace("topwear:bow", star()));
+    assert_eq!((outcomes, atlas.is_none()), (vec![skipped(Skip::PictureSize)], true));
+    let role = |role: &'static str| move |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["role"] = json!(role);
+    for part in ["face", "handwear", "neck"] {
+        assert_eq!(run_on(role(part), replace("topwear:bow", leaf())).2, [skipped(Skip::NotEditable)], "{part}");
+    }
+    assert_eq!(run_on(|manifest| with_a_table(manifest, json!({ "kind": "body" })), replace("topwear:bow", leaf())).2, [skipped(Skip::NotEditable)]);
+    // `headwear` is cut from [52, 16, 8, 8], and `front-hair-2` from half of it.
+    assert_eq!(run(replace("headwear", leaf())).2, [skipped(Skip::SharedCut)]);
+    let error = apply(&package().0, &package().1, &record(replace("topwear:bow", leaf())), BASE);
+    assert!(matches!(error, Err(EditError::Image(_))), "{error:?}");
+}
+
+#[test]
+fn a_layer_holding_another_piece_or_under_a_mask_is_not_drawn_over() {
+    let steps = || json!([{ "op": "replace", "target": "neckwear", "of": of("neckwear"), "image": leaf() }]);
+    // Part of the bow in the choker's layer: taking the bow off would clear it out of the new picture.
+    let (_, _, outcomes) = run_with_bow_masks("neckwear", steps());
+    assert_eq!(outcomes, [skipped(Skip::HoldsPieces)]);
+    // Before version 9 the field means nothing.
+    let (_, _, outcomes) = run_with_bow_masks_and("neckwear", |playback| playback["version"] = json!(8), steps());
+    assert_eq!(outcomes, [DONE]);
+    // The bow's own accent stays over it, as it was.
+    let bow = json!([{ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() }]);
+    let (manifest, _, outcomes) = run_with_bow_masks("neckwear", bow);
+    assert_eq!(outcomes, [DONE]);
+    assert!(manifest["anime25dPlayback"]["pieces"]["pieces"][0]["accents"][0]["mask"].is_object());
+    // An accent's mask on the choker's own pixels.
+    let on_it = |manifest: &mut Value| with_a_table(manifest, json!({ "accents": [{ "label": "扣", "layer": "topwear:bow", "mask": { "x": 44.0 / 64.0, "y": 0, "w": 4.0 / 64.0, "h": 4.0 / 32.0 } }] }));
+    assert_eq!(run_on(on_it, steps()).2, [skipped(Skip::SharedCut)]);
+}
+
+#[test]
+fn a_hole_is_painted_in_after_the_step_that_left_it() {
+    // A brooch taken out of the garment, and the garment's picture then taken from what that left, the hole painted in.
+    let assign = json!({ "op": "assign", "target": "objects:brooch", "label": "胸针", "from": "topwear", "mask": square(), "x": 120, "y": 104, "mount": "torso" });
+    let (manifest, atlas) = package();
+    let first = apply_with_images(&manifest, &atlas, &record(json!([assign])), BASE, &images()).unwrap();
+    let parted = first.atlas.unwrap();
+    let picture = layer_picture(&first.manifest, &parted, "topwear").unwrap().unwrap();
+    let mut painted = atlas::read(&picture.png).unwrap();
+    let holes = painted.pixels.as_chunks_mut::<4>().0.iter_mut().filter(|pixel| pixel[3] == 0);
+    assert!(holes.map(|pixel| *pixel = [1, 2, 3, 255]).count() > 0);
+    let png = atlas::write(&painted).unwrap();
+    let mut given = images();
+    given.insert(image_id(&png), png.clone());
+    let replace = |of: &str| json!({ "op": "replace", "target": "topwear", "of": of, "image": image_id(&png) });
+    let run = |steps: Value| apply_with_images(&manifest, &atlas, &record(steps), BASE, &given).unwrap();
+    let edited = run(json!([assign, replace(&picture.of)]));
+    assert_eq!(edited.outcomes, [DONE, DONE]);
+    let atlas_now = edited.atlas.unwrap();
+    let brooch = |manifest: &[u8], atlas: &[u8]| layer_picture(manifest, atlas, "objects:brooch").unwrap().unwrap().of;
+    assert_eq!(brooch(&edited.manifest, &atlas_now), brooch(&first.manifest, &parted), "the brooch is still the brooch");
+    assert_eq!(layer_picture(&edited.manifest, &atlas_now, "topwear").unwrap().unwrap().png, png);
+    // Taken from the base it is of other pixels, and is not laid over these.
+    assert_eq!(run(json!([assign, replace(&of("topwear"))])).outcomes, [DONE, skipped(Skip::PictureChanged)]);
+}
+
+#[test]
+fn a_hole_a_piece_taken_off_left_is_painted_in_after_it() {
+    // The bow's region in the choker's layer, cleared when the bow is taken off.
+    let remove = json!({ "op": "remove", "target": "topwear:bow" });
+    let (manifest, atlas, outcomes) = run_with_bow_masks("neckwear", json!([remove]));
+    assert_eq!(outcomes, [DONE]);
+    let atlas = atlas::write(&atlas.unwrap()).unwrap();
+    let left = layer_picture(&serde_json::to_vec(&manifest).unwrap(), &atlas, "neckwear").unwrap().unwrap().of;
+    let replace = |of: String| json!({ "op": "replace", "target": "neckwear", "of": of, "image": leaf() });
+    assert_eq!(run_with_bow_masks("neckwear", json!([remove, replace(left)])).2, [DONE, DONE]);
+    assert_eq!(run_with_bow_masks("neckwear", json!([remove, replace(of("neckwear"))])).2, [DONE, skipped(Skip::PictureChanged)]);
+}
+
+#[test]
+fn a_picture_holds_in_an_atlas_grown_for_another() {
+    let steps = json!([
+        { "op": "add", "target": "objects:moon", "label": "月亮", "image": moon(), "x": 120, "y": 104, "mount": "torso", "above": "topwear" },
+        { "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() },
+    ]);
+    let (manifest, atlas, outcomes) = run(steps);
+    let atlas = atlas.unwrap();
+    assert_eq!(outcomes, [DONE, DONE]);
+    assert!(atlas.height > 32, "{}", atlas.height);
+    let picture = layer_picture(&serde_json::to_vec(&manifest).unwrap(), &atlas::write(&atlas).unwrap(), "topwear:bow").unwrap().unwrap();
+    assert_eq!(atlas::read(&picture.png).unwrap().pixels, atlas::read(&diamond(8, [30, 160, 90])).unwrap().pixels);
+}
+
+#[test]
+fn a_picture_goes_to_the_first_layer_of_that_very_name() {
+    // A layer of the piece, but not of its name.
+    let sub_layer = |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["name"] = json!("topwear:bow.front");
+    let steps = json!([{ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() }]);
+    assert_eq!(run_on(sub_layer, steps.clone()).2, [skipped(Skip::TargetMissing)]);
+    // Two of one name: the first, as `layer_picture` gives it.
+    let (manifest, atlas) = package();
+    let mut twice: Value = serde_json::from_slice(&manifest).unwrap();
+    let layers = twice["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let choker = layers.iter().position(|layer| layer["name"] == "neckwear").unwrap();
+    let bow = layers.iter().position(|layer| layer["name"] == "topwear:bow").unwrap();
+    layers[choker.max(bow)]["name"] = layers[choker.min(bow)]["name"].clone();
+    let (first, name) = if bow < choker { (of("topwear:bow"), "topwear:bow") } else { (of("neckwear"), "neckwear") };
+    let twice = serde_json::to_vec(&twice).unwrap();
+    assert_eq!(layer_picture(&twice, &atlas, name).unwrap().unwrap().of, first);
+    let steps = json!([{ "op": "replace", "target": name, "of": first, "image": leaf() }]);
+    assert_eq!(apply_with_images(&twice, &atlas, &record(steps), BASE, &images()).unwrap().outcomes, [DONE]);
+}
+
+#[test]
+fn the_reason_given_is_the_first_that_holds() {
+    // Other pixels, and a picture of another size; another piece's region, in a cut another layer draws from.
+    let step = |target: &str, of: String| json!([{ "op": "replace", "target": target, "of": of, "image": star() }]);
+    assert_eq!(run(step("topwear:bow", of("neckwear"))).2, [skipped(Skip::PictureChanged)]);
+    assert_eq!(run_with_bow_masks("headwear", step("headwear", of("headwear"))).2, [skipped(Skip::HoldsPieces)]);
+}
+
+#[test]
+fn a_piece_renamed_has_its_name_marked_as_set_by_hand() {
+    let steps = json!([{ "op": "rename", "target": "topwear:bow", "label": "领结" }]);
+    let entry = |manifest: &Value| manifest["anime25dPlayback"]["pieces"]["pieces"][0].clone();
+    let (manifest, atlas, outcomes) = run_on(|manifest| with_a_table(manifest, json!({})), steps.clone());
+    assert_eq!((outcomes, atlas.is_none()), (vec![DONE], true));
+    assert_eq!(entry(&manifest), json!({ "id": "topwear:bow", "label": "领结", "kind": "accessory", "source": "ai-vision", "humanFields": ["label"] }));
+    // Listed once, beside what was set by hand before.
+    let twice = json!([steps[0], { "op": "rename", "target": "topwear:bow", "label": "大蝴蝶结" }]);
+    let (manifest, _, _) = run_on(|manifest| with_a_table(manifest, json!({ "humanFields": ["motion"] })), twice);
+    assert_eq!((&entry(&manifest)["label"], &entry(&manifest)["humanFields"]), (&json!("大蝴蝶结"), &json!(["motion", "label"])));
+    // No table, a piece it does not list, or a playback from before pieces: nothing to name.
+    assert_eq!(run(steps.clone()).2, [skipped(Skip::TargetMissing)]);
+    let other = json!([{ "op": "rename", "target": "topwear:coat", "label": "外套" }]);
+    assert_eq!(run_on(|manifest| with_a_table(manifest, json!({})), other).2, [skipped(Skip::TargetMissing)]);
+    let old = |manifest: &mut Value| {
+        with_a_table(manifest, json!({}));
+        manifest["anime25dPlayback"]["version"] = json!(8);
+    };
+    assert_eq!(run_on(old, steps).2, [skipped(Skip::TargetMissing)]);
+}
+
+#[test]
+fn a_replacement_or_a_name_is_well_formed_or_the_record_is_refused() {
+    let (manifest, atlas) = package();
+    let hash = leaf();
+    for steps in [
+        json!([{ "op": "replace", "target": "topwear", "of": "abc", "image": hash }]),
+        json!([{ "op": "replace", "target": "topwear", "of": hash.to_uppercase(), "image": hash }]),
+        json!([{ "op": "replace", "target": "topwear", "of": hash, "image": "abc" }]),
+        json!([{ "op": "replace", "target": " ", "of": hash, "image": hash }]),
+        json!([{ "op": "rename", "target": "topwear:bow", "label": " " }]),
+        json!([{ "op": "rename", "target": "topwear:bow", "label": "长".repeat(65) }]),
+        json!([{ "op": "rename", "target": "front-hair", "label": "刘海" }]),
+    ] {
+        let refused = apply_with_images(&manifest, &atlas, &record(steps.clone()), BASE, &images());
+        assert!(matches!(refused, Err(EditError::Record(_))), "{steps}: {refused:?}");
+    }
+    let read = serde_json::from_value::<Step>(json!({ "op": "replace", "target": "topwear", "image": hash }));
+    assert!(read.is_err(), "`of` left out");
+    assert_eq!(record(json!([{ "op": "replace", "target": "topwear", "of": of("topwear"), "image": hash }])).images(), [hash.as_str()]);
 }

@@ -1,7 +1,7 @@
 import type { ChestWeightField } from '../body/chestPhysics'
 import type { HeadTurn, HeadTurnOffset } from '../head/headTurn'
 import type { AttachmentTurn, HostKeyMove } from '../head/turnKeyforms'
-import type { AttachmentMeshSample } from '../mesh/attachmentMesh'
+import type { AttachmentMesh, AttachmentMeshSample, MovedPoint } from '../mesh/attachmentMesh'
 import type { Anime25DPlaybackAnchors, Anime25DPlaybackLayer } from '../package/types'
 import type {
   Anime25DSecondaryDeformationBinding,
@@ -11,7 +11,7 @@ import { sampleChestWeight } from '../body/chestPhysics'
 import { packageLayerOf } from '../edit/editPreview'
 import { headTurnOffset } from '../head/headTurn'
 import { hostKeyMove, turnKeyformOffset, undoHostKey } from '../head/turnKeyforms'
-import { bindAttachmentMesh, offsetAttachmentMeshSample, sampleAttachmentMesh } from '../mesh/attachmentMesh'
+import { bindAttachmentMesh, offsetAttachmentMeshSample, sampleAttachmentMesh, turnOf } from '../mesh/attachmentMesh'
 import { isAnime25DRigidAttachment } from '../package/anime25dLayerSemantics'
 import { deformAnime25DSecondaryPoint } from '../stage/secondaryDeformation'
 import { layerMount } from './layerMount'
@@ -110,6 +110,8 @@ export interface Anime25DLayerAttachment {
   hostName: string
   hostSource?: Anime25DPlaybackLayer
   meshSamples?: [AttachmentMeshSample, AttachmentMeshSample]
+  /** On the back hair: the hair under it, whose turn as a whole it takes (hairUnder). */
+  patch?: HairPatch
   x: number
   y: number
   binding: Anime25DSecondaryDeformationBinding
@@ -117,6 +119,12 @@ export interface Anime25DLayerAttachment {
   tangent: { x: number; y: number }
   /** A head ornament on the back hair drawn over the front hair: it sits on the head's side (carryWithCoiffure). */
   coiffure?: boolean
+}
+
+/** Points of the hair an ornament lies on, each read on the hair's mesh. */
+export interface HairPatch {
+  samples: readonly AttachmentMeshSample[]
+  points: readonly MovedPoint[]
 }
 
 export interface Anime25DNeckwearBridge {
@@ -360,8 +368,9 @@ export function bindAnime25DLayerAttachment(
   // Anchor the supported root, not the centre of a pendant protruding beyond
   // its surface. This also keeps mesh sampling inside the actual contact.
   const hostPixels = readPixels?.(host.source)
+  let supported: readonly AttachmentSample[] = []
   if (hostPixels && samples.length) {
-    const supported = samples.filter(
+    supported = samples.filter(
       (p) => attachmentCoverage([p], host!.source, hostPixels) > 0.5,
     )
     const mass = supported.reduce((sum, p) => sum + p.weight, 0)
@@ -399,11 +408,13 @@ export function bindAnime25DLayerAttachment(
       : null
   const originSample = mesh ? bindAttachmentMesh(mesh, x, y) : null
   const tangentSample = originSample ? offsetAttachmentMeshSample(originSample, 1, 0) : null
+  const patch = mesh && originSample && !cutHost && host.source.role === 'back-hair' ? hairUnder(mesh, supported) : null
   return {
     hostName: host.source.name,
     hostSource: host.source,
     meshSamples:
       originSample && tangentSample ? [originSample, tangentSample] : undefined,
+    ...(patch ? { patch } : {}),
     x,
     y,
     binding,
@@ -413,6 +424,42 @@ export function bindAnime25DLayerAttachment(
       ? { coiffure: true }
       : {}),
   }
+}
+
+/** How many points across, and down, an ornament's hair is read at. */
+const PATCH_POINTS = 5
+
+/**
+ * The hair an ornament lies on, as points evenly over what of it lies there. As
+ * the head tilts, each lock of the back hair falls its own way: between two of
+ * them the drawing shears, and a pixel across the anchor can stand upright
+ * there while the hair about it has turned as the head has. An ornament is
+ * wider than that and stiff, so it takes the turn of the whole.
+ */
+function hairUnder(mesh: AttachmentMesh, supported: readonly AttachmentSample[]): HairPatch | null {
+  if (!supported.length) return null
+  let left = Infinity
+  let right = -Infinity
+  let top = Infinity
+  let bottom = -Infinity
+  for (const { x, y } of supported) {
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    top = Math.min(top, y)
+    bottom = Math.max(bottom, y)
+  }
+  const samples: AttachmentMeshSample[] = []
+  for (let row = 0; row < PATCH_POINTS; row++) {
+    for (let column = 0; column < PATCH_POINTS; column++) {
+      const x = left + ((right - left) * column) / (PATCH_POINTS - 1)
+      const y = top + ((bottom - top) * row) / (PATCH_POINTS - 1)
+      const sample = bindAttachmentMesh(mesh, x, y)
+      if (sample) samples.push(sample)
+    }
+  }
+  // Two rows and two columns at least, or it is no better than the one triangle.
+  if (!samples.some(({ x }) => x !== samples[0].x) || !samples.some(({ y }) => y !== samples[0].y)) return null
+  return { samples, points: samples.map(({ x, y }) => ({ x, y, toX: x, toY: y })) }
 }
 
 /** Least share of a head ornament lying on the front hair for it to be pinned on the head's side. */
@@ -491,7 +538,10 @@ export function leanAnime25DAttachment(
   m[7] = atY - (m[1] * x + m[4] * y)
 }
 
-/** The tangent carries rotation, but never scale/shear. */
+const patchPoint = { x: 0, y: 0 }
+const patchTurn = { cosine: 1, sine: 0 }
+
+/** The tangent (or the hair under it) carries rotation, but never scale/shear. */
 export function writeAnime25DAttachmentTransform(
   attachment: Anime25DLayerAttachment,
   frame: Readonly<Anime25DSecondaryDeformationFrame>,
@@ -512,8 +562,19 @@ export function writeAnime25DAttachmentTransform(
   const dx = tangent.x - origin.x
   const dy = tangent.y - origin.y
   const length = Math.hypot(dx, dy)
-  const cosine = length > 1e-6 ? dx / length : 1
-  const sine = length > 1e-6 ? dy / length : 0
+  let cosine = length > 1e-6 ? dx / length : 1
+  let sine = length > 1e-6 ? dy / length : 0
+  if (attachment.patch) {
+    const { samples, points } = attachment.patch
+    for (let i = 0; i < samples.length; i++) {
+      sampleAttachmentMesh(samples[i], patchPoint)
+      points[i].toX = patchPoint.x
+      points[i].toY = patchPoint.y
+    }
+    turnOf(points, patchTurn)
+    cosine = patchTurn.cosine
+    sine = patchTurn.sine
+  }
   output[0] = cosine
   output[1] = sine
   output[2] = 0
