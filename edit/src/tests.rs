@@ -468,6 +468,25 @@ fn motion_writes_the_piece_table_s_entry_as_it_writes_the_parts() {
     assert_eq!(outcomes, [Outcome::Done]);
     assert_eq!(manifest["anime25dPlayback"]["pieces"]["pieces"][1]["motion"]["motion"], "sway");
 
+    // One target the whole of two pieces, the step giving only the first a part: the other's entry is not said to move.
+    let both = |manifest: &mut Value| {
+        table(manifest);
+        let playback = &mut manifest["anime25dPlayback"];
+        let layers = playback["layers"].as_array_mut().unwrap();
+        let right = layers.iter_mut().find(|layer| layer["name"] == "earwear:birdcage@r").unwrap();
+        right["name"] = json!("neckwear.gem");
+        right["role"] = json!("neckwear");
+        right["piece"] = json!("neckwear:gem");
+        playback["pieces"]["pieces"].as_array_mut().unwrap().push(json!({ "id": "neckwear:gem", "label": "gem", "kind": "accessory", "source": "ai-vision" }));
+    };
+    let (manifest, _, outcomes) = run_on(both, json!([{ "op": "motion", "target": "neckwear", "motion": sway }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let entries = &manifest["anime25dPlayback"]["pieces"]["pieces"];
+    assert_eq!(entries[2]["motion"]["motion"], "sway");
+    assert_eq!(entries[3].get("motion"), None);
+    let (manifest, _, _) = run_on(both, json!([{ "op": "motion", "target": "neckwear", "motion": null }]));
+    assert_eq!((&manifest["anime25dPlayback"]["pieces"]["pieces"][2]["motion"], &manifest["anime25dPlayback"]["pieces"]["pieces"][3]["motion"]), (&Value::Null, &Value::Null));
+
     // A step skipped changes no entry.
     let broken = |manifest: &mut Value| {
         table(manifest);

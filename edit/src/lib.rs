@@ -707,6 +707,15 @@ fn set_motion(playback: &mut Map<String, Value>, target: &str, motion: Option<&P
     // The piece table says how a piece moves too (docs/format.md §5.14.3), and the two are written the same
     // (§5.14.5): the entry of each such piece the table lists takes the motion the parts took, or `null`.
     let motion = fields.map_or(Value::Null, |fields| Value::Object(fields.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()));
+    // An entry says a piece moves only where a part of it does: of two pieces one target names, the step may have
+    // given a part to the first alone.
+    let all = layers(playback);
+    let parts = playback.get("partProfile").and_then(|profile| profile.get("parts")).and_then(Value::as_array);
+    let moving = |id: &str| {
+        let own = |part: &Value| found.iter().any(|index| piece(&all[*index]).as_deref() == Some(id) && field(part, "layer") == field(&all[*index], "name"));
+        parts.is_some_and(|parts| parts.iter().any(own))
+    };
+    whole.retain(|id| motion.is_null() || moving(id));
     for id in &whole {
         if let Some(entry) = piece_entry_mut(playback, id) {
             entry.insert("motion".into(), motion.clone());
