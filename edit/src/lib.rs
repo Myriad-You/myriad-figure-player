@@ -648,6 +648,13 @@ fn set_motion(playback: &mut Map<String, Value>, target: &str, motion: Option<&P
     let names: Vec<String> = found.iter().map(|index| field(&all[*index], "name").unwrap_or("").to_owned()).collect();
     let first = &all[found[0]];
     let rect = ["x", "y", "w", "h"].map(|key| first.get(key).and_then(Value::as_f64).unwrap_or(0.0));
+    // The pieces the step sets as a whole: those every layer of which is the target's. A layer that names no piece is
+    // of its role's class (docs/format.md §5.14.2).
+    let piece = |layer: &Value| piece_of(layer, true).or_else(|| field(layer, "role")).map(str::to_owned);
+    let mut whole: Vec<String> = if has_pieces(playback) { found.iter().filter_map(|index| piece(&all[*index])).collect() } else { Vec::new() };
+    whole.sort_unstable();
+    whole.dedup();
+    whole.retain(|id| all.iter().enumerate().all(|(index, layer)| found.contains(&index) || piece(layer).as_deref() != Some(id)));
     let mine = |part: &Value| field(part, "layer").is_some_and(|layer| names.iter().any(|name| name == layer));
     let existing = playback.get("partProfile").and_then(|profile| profile.get("parts")).and_then(Value::as_array);
     if existing.is_some_and(|parts| parts.len() >= MAX_PARTS && motion.is_some() && !parts.iter().any(mine)) {
@@ -698,12 +705,12 @@ fn set_motion(playback: &mut Map<String, Value>, target: &str, motion: Option<&P
         }
     }
     // The piece table says how a piece moves too (docs/format.md §5.14.3), and the two are written the same
-    // (§5.14.5): the entry of a target the table lists takes the motion the parts took, or `null`.
-    if has_pieces(playback)
-        && let Some(entry) = piece_entry_mut(playback, target)
-    {
-        let motion = fields.map_or(Value::Null, |fields| Value::Object(fields.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()));
-        entry.insert("motion".into(), motion);
+    // (§5.14.5): the entry of each such piece the table lists takes the motion the parts took, or `null`.
+    let motion = fields.map_or(Value::Null, |fields| Value::Object(fields.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()));
+    for id in &whole {
+        if let Some(entry) = piece_entry_mut(playback, id) {
+            entry.insert("motion".into(), motion.clone());
+        }
     }
     Outcome::Done
 }
