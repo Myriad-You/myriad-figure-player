@@ -200,9 +200,72 @@ fn recolouring_turns_the_piece_s_colours_and_nothing_else() {
 
 #[test]
 fn lightness_alone_moves_grey_too() {
-    assert_eq!(recolor::shift([40, 40, 40], recolor::Shift { hue: 0, saturation: 0, lightness: 20 }), [83, 83, 83]);
-    assert_eq!(recolor::shift([200, 30, 40], recolor::Shift { hue: 0, saturation: 0, lightness: 0 }), [200, 30, 40]);
-    assert_eq!(recolor::shift([200, 30, 40], recolor::Shift { hue: 0, saturation: -100, lightness: 0 }), [115, 115, 115]);
+    assert_eq!(recolor::shift([40, 40, 40], shift_of(0, 0, 20)), [83, 83, 83]);
+    assert_eq!(recolor::shift([200, 30, 40], shift_of(0, 0, 0)), [200, 30, 40]);
+    assert_eq!(recolor::shift([200, 30, 40], shift_of(0, -100, 0)), [115, 115, 115]);
+}
+
+fn shift_of(hue: i32, saturation: i32, lightness: i32) -> recolor::Shift {
+    recolor::Shift { hue, saturation, lightness, tint: [1.0; 3] }
+}
+
+#[test]
+fn a_tint_multiplies_what_the_shift_made() {
+    let rose = [230, 120, 150];
+    let tinted = |rgb: [u8; 3], strength: u32, lightness: i32| {
+        recolor::shift(rgb, recolor::Shift { tint: recolor::factors(rose, strength), ..shift_of(0, 0, lightness) })
+    };
+    assert_eq!(tinted([255, 255, 255], 100, 0), rose, "white takes the colour itself");
+    assert_eq!(tinted([128, 128, 128], 100, 0), [115, 60, 75], "a grey takes a darker one: the shading stays");
+    assert_eq!(tinted([0, 0, 0], 100, 0), [0, 0, 0], "black stays black");
+    assert_eq!(tinted([0, 0, 0], 100, 50), [115, 60, 75], "made lighter in the same step, it takes the colour too");
+    assert_eq!(tinted([255, 255, 255], 50, 0), [243, 188, 203], "half of it, halfway");
+    // At no strength, and by white, every colour stays as the shift left it; the shift by nothing keeps it too.
+    for r in (0..=255u8).step_by(5) {
+        for g in (0..=255u8).step_by(5) {
+            for b in (0..=255u8).step_by(5) {
+                assert_eq!(tinted([r, g, b], 0, 0), [r, g, b]);
+                let white = recolor::Shift { tint: recolor::factors([255; 3], 100), ..shift_of(70, -30, 20) };
+                assert_eq!(recolor::shift([r, g, b], white), recolor::shift([r, g, b], shift_of(70, -30, 20)));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tint_colours_what_recolouring_changes_and_nothing_else() {
+    let steps = json!([{ "op": "recolor", "target": "topwear:bow", "hue": 0, "saturation": 0, "lightness": 0, "tint": { "color": "#8040c0", "strength": 100 } }]);
+    let (manifest, atlas, outcomes) = run_with_bow_masks("neckwear", steps.clone());
+    assert_eq!(outcomes, [Outcome::Done]);
+    let atlas = atlas.expect("a tint writes the atlas");
+    assert_eq!(pixel(&atlas, 57, 4), [100, 8, 30, 255], "the bow, its red darkened");
+    assert_eq!(pixel(&atlas, 54, 4), [200, 30, 40, 255], "its clasp keeps its colour");
+    assert_eq!(pixel(&atlas, 44, 1), [100, 50, 30, 255], "its tails over the choker take it");
+    assert_eq!(pixel(&atlas, 44, 6), [200, 200, 40, 255], "the choker does not");
+    assert_eq!(pixel(&atlas, 20, 4), [30, 60, 160, 255], "nor the cardigan");
+    assert_eq!(manifest["anime25dPlayback"]["editRecord"]["steps"], steps, "the record is carried as it was written");
+    let (_, atlas, outcomes) = run(json!([{ "op": "recolor", "target": "headwear", "hue": 0, "saturation": 0, "lightness": 0, "tint": { "color": "#8040c0", "strength": 100 } }]));
+    assert_eq!((atlas.is_none(), outcomes), (true, vec![Outcome::Skipped(Skip::SharedCut)]));
+}
+
+#[test]
+fn a_tint_is_a_lowercase_colour_and_a_percent() {
+    let (manifest, atlas) = package();
+    let with = |tint: Value| {
+        serde_json::from_value::<EditRecord>(json!({
+            "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" },
+            "steps": [{ "op": "recolor", "target": "topwear:bow", "hue": 0, "saturation": 0, "lightness": 0, "tint": tint }]
+        }))
+    };
+    for color in ["8040c0", "#8040C0", "#8040c", "#8040c00", "#+040c0", "#八0c0", ""] {
+        let record = with(json!({ "color": color, "strength": 50 })).unwrap();
+        assert!(matches!(apply(&manifest, &atlas, &record, BASE), Err(EditError::Record(_))), "{color}");
+    }
+    let strong = with(json!({ "color": "#8040c0", "strength": 101 })).unwrap();
+    assert!(matches!(apply(&manifest, &atlas, &strong, BASE), Err(EditError::Record(_))));
+    for tint in [json!({ "color": "#8040c0" }), json!({ "color": "#8040c0", "strength": -1 }), json!({ "color": "#8040c0", "strength": 0.5 }), json!({ "color": "#8040c0", "strength": 50, "mode": "screen" })] {
+        assert!(with(tint.clone()).is_err(), "{tint}");
+    }
 }
 
 #[test]
@@ -553,7 +616,7 @@ fn cuts_of_one_piece_that_overlap_are_recoloured_once() {
     };
     let (_, atlas, outcomes) = run_on(twice, json!([{ "op": "recolor", "target": "topwear:bow", "hue": 0, "saturation": 0, "lightness": -50 }]));
     assert_eq!(outcomes, [Outcome::Done]);
-    let once = recolor::shift([200, 30, 40], recolor::Shift { hue: 0, saturation: 0, lightness: -50 });
+    let once = recolor::shift([200, 30, 40], shift_of(0, 0, -50));
     assert_eq!(pixel(&atlas.unwrap(), 55, 4)[..3], once);
 }
 
@@ -1452,7 +1515,7 @@ fn recolouring_a_piece_turns_its_region_in_another_layer() {
     // The choker's cut is [40, 0, 8, 8]: its upper half is the bow's (the region), the lower half the choker's own.
     assert_ne!(pixel(&atlas, 44, 1), [200, 200, 40, 255], "the bow's tails over the choker turn with the bow");
     assert_eq!(pixel(&atlas, 44, 1), {
-        let [r, g, b] = recolor::shift([200, 200, 40], recolor::Shift { hue: 120, saturation: 0, lightness: 0 });
+        let [r, g, b] = recolor::shift([200, 200, 40], shift_of(120, 0, 0));
         [r, g, b, 255]
     });
     assert_eq!(pixel(&atlas, 44, 6), [200, 200, 40, 255], "the choker itself does not");

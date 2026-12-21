@@ -89,6 +89,7 @@ export interface Anime25DRendererBindings {
   /** Set while a brow is drawn over the hair: it shows only over the face's skin (the mask's blue). */
   faceMask: WebGLUniformLocation
   editShift: WebGLUniformLocation
+  editTint: WebGLUniformLocation
   editSelected: WebGLUniformLocation
   /** Canvas-sized eye-white coverage, rebuilt when the drawing buffer resizes. */
   eyeMask: Anime25DEyeMaskTarget
@@ -183,6 +184,7 @@ function rendererUniforms(
     eyeMaskPass: requiredUniform(gl, program, 'u_eye_mask_pass'),
     faceMask: requiredUniform(gl, program, 'u_face_mask'),
     editShift: requiredUniform(gl, program, 'u_edit_shift'),
+    editTint: requiredUniform(gl, program, 'u_edit_tint'),
     editSelected: requiredUniform(gl, program, 'u_edit_selected'),
   }
 }
@@ -524,6 +526,8 @@ function bindLayerUniforms(
   const look = drawingSurface ? undefined : layer.editLook
   const shift = look?.shift
   gl.uniform4f(bindings.editShift, shift ? shift[0] : 0, shift ? shift[1] : 0, shift ? shift[2] : 0, shift ? 1 : 0)
+  const dye = look?.tint
+  gl.uniform3f(bindings.editTint, dye ? dye[0] : 1, dye ? dye[1] : 1, dye ? dye[2] : 1)
   gl.uniform1f(bindings.editSelected, look?.selected ? 1 : 0)
   gl.uniform2f(bindings.crownBand, 0, 0)
   gl.uniform2f(

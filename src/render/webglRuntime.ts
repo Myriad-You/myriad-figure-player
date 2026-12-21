@@ -62,8 +62,10 @@ uniform vec2 u_eye_mask_channel;
 uniform float u_eye_mask_pass;
 // A brow drawn over the hair shows only where the face's skin is (the mask's blue).
 uniform float u_face_mask;
-// An editor's preview (editPreview.ts): a colour shift (hue, saturation, lightness, on) and a selection mark.
+// An editor's preview (editPreview.ts): a colour shift (hue, saturation, lightness, on), what the shifted colour is
+// multiplied by, and a selection mark.
 uniform vec4 u_edit_shift;
+uniform vec3 u_edit_tint;
 uniform float u_edit_selected;
 out vec4 out_color;
 ${EDIT_SHIFT_GLSL}
@@ -166,7 +168,7 @@ void main() {
     return;
   }
   if (color.a < u_cut) discard;
-  if (u_edit_shift.w > 0.5 && color.a > 0.0) color.rgb = edit_shift(color.rgb / color.a, u_edit_shift.xyz) * color.a;
+  if (u_edit_shift.w > 0.5 && color.a > 0.0) color.rgb = edit_shift(color.rgb / color.a, u_edit_shift.xyz) * u_edit_tint * color.a;
   if (u_edit_selected > 0.0) color.rgb = mix(color.rgb, vec3(0.30, 0.62, 1.0) * color.a, 0.4 * u_edit_selected);
   float neck_opacity = 1.0;
   if (u_neck_surface_fade.y > u_neck_surface_fade.x) {

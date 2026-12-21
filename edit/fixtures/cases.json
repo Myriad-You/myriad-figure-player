@@ -78,6 +78,37 @@
     },
     {
       "expect": {
+        "atlas": "516b4ff38bf2740a669f5e9657f8b62853b6cfa897ed8c9a14ab7a30aa89b69e",
+        "manifest": "ff8fff54733b6649b30edaaf11599192b8adfd011e34045e07b0a79470faa43d",
+        "outcomes": [
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "tint a piece",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "hue": 0,
+            "lightness": 30,
+            "op": "recolor",
+            "saturation": -100,
+            "target": "topwear:bow",
+            "tint": {
+              "color": "#3a6ea5",
+              "strength": 80
+            }
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
         "atlas": "28a79a3381389bbb84433afb7e58d512825a08a7e0be0eb00e6bc369d6bcb08c",
         "manifest": "0014b55b38f871f8bbb8fe568fe7fd4b58462daab4010618f1f03cad1047bc50",
         "outcomes": [

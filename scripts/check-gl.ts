@@ -87,6 +87,7 @@ async function main(): Promise<void> {
     console.log(`  programs: ${report.programs.join(', ')}`)
     for (const [name, changed] of Object.entries(report.lights)) console.log(`  ${name}: ${changed} pixels changed`)
     console.log(`  spinner: ${report.spinner} pixels changed`)
+    console.log(`  tint: ${report.tint.changed} pixels changed, ${report.tint.exact} to the colour times the tint's`)
     for (const [name, covered] of Object.entries(report.drawn)) console.log(`  ${name}: ${covered} pixels drawn`)
     const { page: pageRead, worker: workerRead, plain, translucent, inWorker } = report.reads
     console.log(`  atlas read: ${pageRead} bytes off a CPU canvas's on the page, ${workerRead} in the worker; a plain canvas is ${plain} off (${translucent} semi-transparent pixels)`)
@@ -107,6 +108,8 @@ async function main(): Promise<void> {
     if (report.arms.modelled.join() !== 'L,R') problems.push(`the modelled arms taken in are ${report.arms.modelled.join() || 'none'}, not L and R`)
     for (const warning of report.arms.warned) problems.push(`arms: ${warning}`)
     if (report.spinner === 0) problems.push('the spinner sticker left the frame as it was')
+    // The rest is where something is drawn half over the top (hair ends, soft edges).
+    if (report.tint.changed === 0 || report.tint.exact < report.tint.changed * 0.8) problems.push(`the tint is not drawn as the colour multiplied: ${report.tint.exact} of ${report.tint.changed} pixels`)
     for (const [name, changed] of Object.entries(report.lights)) {
       if (changed === 0) problems.push(`the light ${name} left the frame as it was: its pass did not draw`)
     }

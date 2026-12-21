@@ -3,8 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 /// The record's own version. Raised when a step or a field is renamed or removed, or a step's meaning changes. A new
-/// kind of step does not raise it: a program that does not know a step refuses the whole record already (an unknown
-/// `op` is not well formed), and every record written before means what it meant.
+/// kind of step, or a new field a step may leave out, does not raise it: a program that does not know it refuses the
+/// whole record already (an unknown `op` or field is not well formed), and every record written before means what it
+/// meant.
 pub const RECORD_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -30,8 +31,16 @@ pub struct Basis {
 pub enum Step {
     /// Take the piece off: its layers, and the moving parts and turn keys that are its alone.
     Remove { target: String },
-    /// Shift the piece's colours in hue, saturation and lightness (docs/edit-record.md §4.2).
-    Recolor { target: String, hue: i32, saturation: i32, lightness: i32 },
+    /// Shift the piece's colours in hue, saturation and lightness, then multiply them by a colour (`tint`): how a
+    /// white, grey or black piece takes one (docs/edit-record.md §4.2).
+    Recolor {
+        target: String,
+        hue: i32,
+        saturation: i32,
+        lightness: i32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tint: Option<Tint>,
+    },
     /// Draw the piece directly over `above`, or directly under `below`; exactly one of them.
     Order {
         target: String,
@@ -121,6 +130,29 @@ impl EditRecord {
     }
 }
 
+/// A colour the pixels are multiplied by, and how much of it: 0 leaves them, 100 is the whole of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Tint {
+    /// `#rrggbb`, lowercase.
+    pub color: String,
+    /// Percent, 0..=100.
+    pub strength: u32,
+}
+
+impl Tint {
+    /// The colour's red, green and blue; `None` when it is not written as it must be.
+    pub(crate) fn rgb(&self) -> Option<[u8; 3]> {
+        let hex = self.color.strip_prefix('#')?;
+        if hex.len() != 6 || !hex.bytes().all(is_hex) {
+            return None;
+        }
+        let value = u32::from_str_radix(hex, 16).ok()?;
+        let [_, r, g, b] = value.to_be_bytes();
+        Some([r, g, b])
+    }
+}
+
 /// A moving part as `partProfile` gives it (docs/format.md §5.10), less what the package already knows: the layer and
 /// its bounds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -169,12 +201,20 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
         text(step.target(), "target", 512).map_err(at)?;
         match step {
             Step::Remove { .. } => {}
-            Step::Recolor { hue, saturation, lightness, .. } => {
+            Step::Recolor { hue, saturation, lightness, tint, .. } => {
                 if !(-180..=180).contains(hue) {
                     return Err(at("hue must be within -180..=180".into()));
                 }
                 if !(-100..=100).contains(saturation) || !(-100..=100).contains(lightness) {
                     return Err(at("saturation and lightness must be within -100..=100".into()));
+                }
+                if let Some(tint) = tint {
+                    if tint.rgb().is_none() {
+                        return Err(at("tint.color must be #rrggbb, lowercase hex digits".into()));
+                    }
+                    if tint.strength > 100 {
+                        return Err(at("tint.strength must be within 0..=100".into()));
+                    }
                 }
             }
             Step::Order { above, below, .. } => reference(above, below).map_err(at)?,
@@ -268,9 +308,14 @@ fn point(x: f64, y: f64) -> Result<(), String> {
     if is_coordinate(x) && is_coordinate(y) { Ok(()) } else { Err("x and y must be coordinates".into()) }
 }
 
+/// A lowercase hex digit.
+fn is_hex(byte: u8) -> bool {
+    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+}
+
 /// An image's name in the store: the SHA-256 of its PNG bytes, 64 lowercase hex digits.
 fn hash(value: &str, what: &str) -> Result<(), String> {
-    let hex = value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    let hex = value.len() == 64 && value.bytes().all(is_hex);
     if hex { Ok(()) } else { Err(format!("{what} must be a SHA-256: 64 lowercase hex digits")) }
 }
 
