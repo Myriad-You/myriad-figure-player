@@ -1790,6 +1790,19 @@ fn a_hole_is_painted_in_after_the_step_that_left_it() {
 }
 
 #[test]
+fn a_hole_a_piece_taken_off_left_is_painted_in_after_it() {
+    // The bow's region in the choker's layer, cleared when the bow is taken off.
+    let remove = json!({ "op": "remove", "target": "topwear:bow" });
+    let (manifest, atlas, outcomes) = run_with_bow_masks("neckwear", json!([remove]));
+    assert_eq!(outcomes, [DONE]);
+    let atlas = atlas::write(&atlas.unwrap()).unwrap();
+    let left = layer_picture(&serde_json::to_vec(&manifest).unwrap(), &atlas, "neckwear").unwrap().unwrap().of;
+    let replace = |of: String| json!({ "op": "replace", "target": "neckwear", "of": of, "image": leaf() });
+    assert_eq!(run_with_bow_masks("neckwear", json!([remove, replace(left)])).2, [DONE, DONE]);
+    assert_eq!(run_with_bow_masks("neckwear", json!([remove, replace(of("neckwear"))])).2, [DONE, skipped(Skip::PictureChanged)]);
+}
+
+#[test]
 fn a_picture_holds_in_an_atlas_grown_for_another() {
     let steps = json!([
         { "op": "add", "target": "objects:moon", "label": "月亮", "image": moon(), "x": 120, "y": 104, "mount": "torso", "above": "topwear" },

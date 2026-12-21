@@ -489,15 +489,23 @@ step goes depends on what the picture is for:
 - *before* a `recolor` of the layer, so that its colour can still be changed: put after it, the picture is of the
   recoloured pixels, and another hue makes it skipped.
 
-An editor that changes, adds or takes away a step before this one which touches the layer makes it `picture-changed`,
+The first two hold always; the last gives way to them. Where a `recolor` of the layer comes before the `assign` or
+`remove` the hole is from, the step goes after both, and is drawn again if that colour is changed.
+
+**Drawing on it again.** The person goes on from the last picture (its `image`), and the new step takes the last one's
+place, with the last one's `of`. But where a step between has taken pixels out of the layer (the first case above), the
+last step stays, and the new one goes after that step, its picture and `of` taken from what it left: put back in the
+last one's place, it would lose the piece as above.
+
+An editor that changes, adds or takes away a step before this one which touches the layer has it skipped, mostly as
+`picture-changed` (`target-missing` where the layer was that step's, `holds-pieces` where the piece it took off is back),
 and has the person draw again.
 
 **The fingerprint** is the SHA-256 of the picture's width and height (each 32-bit, little-endian), then its pixels by
 rows, R, G, B, A, a pixel whose alpha is 0 taken as four zeros. The step is skipped (`picture-changed`) when what the
 layer holds, as the steps before have left it, has another. So a picture drawn for one figure is never laid over a
 layer the import has since drawn otherwise; where the figure was built again and the layer came out the same, it holds,
-wherever in the atlas or on the canvas the layer now is. A layer drawn on again takes one step in place of the last,
-its `of` still the last one's.
+wherever in the atlas or on the canvas the layer now is.
 
 `target` must be a layer `assign` takes pixels from (§4.6): of a worn or held role, in a piece or in none (a garment's
 whole layer, the skin drawn in it with it), or of the hair; not a body piece. Skipped: `target-missing` (no layer is so
