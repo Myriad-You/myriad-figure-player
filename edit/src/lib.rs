@@ -295,6 +295,11 @@ fn piece_entry<'a>(playback: &'a Map<String, Value>, id: &str) -> Option<&'a Val
     playback.get("pieces")?.get("pieces")?.as_array()?.iter().find(|piece| field(piece, "id") == Some(id))
 }
 
+/// The piece table's entry for `id`, to write in.
+fn piece_entry_mut<'a>(playback: &'a mut Map<String, Value>, id: &str) -> Option<&'a mut Map<String, Value>> {
+    playback.get_mut("pieces")?.get_mut("pieces")?.as_array_mut()?.iter_mut().find(|piece| field(piece, "id") == Some(id))?.as_object_mut()
+}
+
 /// The target's layers, when there are any and every one is worn or held: of an editable role, and not of a piece the
 /// table calls part of the body (skin left in a garment's coarse layer).
 fn editable(playback: &Map<String, Value>, target: &str) -> Result<Vec<usize>, Skip> {
@@ -643,6 +648,13 @@ fn set_motion(playback: &mut Map<String, Value>, target: &str, motion: Option<&P
     let names: Vec<String> = found.iter().map(|index| field(&all[*index], "name").unwrap_or("").to_owned()).collect();
     let first = &all[found[0]];
     let rect = ["x", "y", "w", "h"].map(|key| first.get(key).and_then(Value::as_f64).unwrap_or(0.0));
+    // The pieces the step sets as a whole: those every layer of which is the target's. A layer that names no piece is
+    // of its role's class (docs/format.md §5.14.2).
+    let piece = |layer: &Value| piece_of(layer, true).or_else(|| field(layer, "role")).map(str::to_owned);
+    let mut whole: Vec<String> = if has_pieces(playback) { found.iter().filter_map(|index| piece(&all[*index])).collect() } else { Vec::new() };
+    whole.sort_unstable();
+    whole.dedup();
+    whole.retain(|id| all.iter().enumerate().all(|(index, layer)| found.contains(&index) || piece(layer).as_deref() != Some(id)));
     let mine = |part: &Value| field(part, "layer").is_some_and(|layer| names.iter().any(|name| name == layer));
     let existing = playback.get("partProfile").and_then(|profile| profile.get("parts")).and_then(Value::as_array);
     if existing.is_some_and(|parts| parts.len() >= MAX_PARTS && motion.is_some() && !parts.iter().any(mine)) {
@@ -654,40 +666,60 @@ fn set_motion(playback: &mut Map<String, Value>, target: &str, motion: Option<&P
     let Some(parts) = profile.get_mut("parts").and_then(Value::as_array_mut) else {
         return Outcome::Skipped(Skip::TargetMissing);
     };
-    let Some(motion) = motion else {
-        parts.retain(|part| !mine(part));
-        return Outcome::Done;
-    };
     let number = |value: f64| Number::from_f64(value).map_or(Value::Null, Value::Number);
-    let fields = [
-        ("anchor", Value::Array(motion.anchor.iter().map(|value| number(*value)).collect())),
-        ("bone", Value::String(motion.bone.clone())),
-        ("motion", Value::String(motion.motion.name().into())),
-        ("material", Value::String(motion.material.clone())),
-        ("stiffness", number(motion.stiffness)),
-        ("weight", number(motion.weight)),
-    ];
-    let mut any = false;
-    for part in parts.iter_mut().filter(|part| mine(part)) {
-        if let Some(part) = part.as_object_mut() {
-            for (key, value) in &fields {
-                part.insert((*key).into(), value.clone());
+    let fields = motion.map(|motion| {
+        [
+            ("anchor", Value::Array(motion.anchor.iter().map(|value| number(*value)).collect())),
+            ("bone", Value::String(motion.bone.clone())),
+            ("motion", Value::String(motion.motion.name().into())),
+            ("material", Value::String(motion.material.clone())),
+            ("stiffness", number(motion.stiffness)),
+            ("weight", number(motion.weight)),
+        ]
+    });
+    match &fields {
+        None => parts.retain(|part| !mine(part)),
+        Some(fields) => {
+            let mut any = false;
+            for part in parts.iter_mut().filter(|part| mine(part)) {
+                if let Some(part) = part.as_object_mut() {
+                    for (key, value) in fields {
+                        part.insert((*key).into(), value.clone());
+                    }
+                    any = true;
+                }
             }
-            any = true;
+            if !any {
+                // A part of its own: the whole layer is the part.
+                let mut part = Map::new();
+                part.insert("name".into(), Value::String(target.into()));
+                part.insert("layer".into(), Value::String(names[0].clone()));
+                part.insert("separate".into(), Value::Bool(true));
+                let [x, y, w, h] = rect;
+                part.insert("box".into(), Value::Array([x, y, x + w, y + h].into_iter().map(number).collect()));
+                for (key, value) in fields {
+                    part.insert((*key).into(), value.clone());
+                }
+                parts.push(Value::Object(part));
+            }
         }
     }
-    if !any {
-        // A part of its own: the whole layer is the part.
-        let mut part = Map::new();
-        part.insert("name".into(), Value::String(target.into()));
-        part.insert("layer".into(), Value::String(names[0].clone()));
-        part.insert("separate".into(), Value::Bool(true));
-        let [x, y, w, h] = rect;
-        part.insert("box".into(), Value::Array([x, y, x + w, y + h].into_iter().map(number).collect()));
-        for (key, value) in fields {
-            part.insert(key.into(), value);
+    // The piece table says how a piece moves too (docs/format.md §5.14.3), and the two are written the same
+    // (§5.14.5): the entry of each such piece the table lists takes the motion the parts took, or `null`.
+    let motion = fields.map_or(Value::Null, |fields| Value::Object(fields.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()));
+    // An entry says a piece moves only where a part of it does: of two pieces one target names, the step may have
+    // given a part to the first alone.
+    let all = layers(playback);
+    let parts = playback.get("partProfile").and_then(|profile| profile.get("parts")).and_then(Value::as_array);
+    let moving = |id: &str| {
+        let own = |part: &Value| found.iter().any(|index| piece(&all[*index]).as_deref() == Some(id) && field(part, "layer") == field(&all[*index], "name"));
+        parts.is_some_and(|parts| parts.iter().any(own))
+    };
+    whole.retain(|id| motion.is_null() || moving(id));
+    for id in &whole {
+        if let Some(entry) = piece_entry_mut(playback, id) {
+            entry.insert("motion".into(), motion.clone());
         }
-        parts.push(Value::Object(part));
     }
     Outcome::Done
 }

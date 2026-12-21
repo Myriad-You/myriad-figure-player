@@ -382,6 +382,132 @@ fn a_new_moving_part_stops_at_the_most_the_profile_holds() {
 }
 
 #[test]
+fn motion_writes_the_piece_table_s_entry_as_it_writes_the_parts() {
+    // The table lists the bow (still), the left earring and the choker's class (each dangling, as the import found
+    // them), and not the right earring.
+    let found = json!({ "motion": "dangle", "anchor": [128, 124], "bone": "head", "material": "metal", "stiffness": 0.7, "weight": 0.6 });
+    let table = |manifest: &mut Value| {
+        manifest["anime25dPlayback"]["pieces"] = json!({ "version": 1, "pieces": [
+            { "id": "topwear:bow", "label": "bow", "kind": "garment", "source": "ai-vision" },
+            { "id": "earwear:birdcage@l", "label": "earring", "kind": "accessory", "side": "L", "source": "ai-vision", "motion": found },
+            { "id": "neckwear", "label": "choker", "kind": "accessory", "source": "ai-vision", "motion": found }
+        ] });
+    };
+    let flutter = json!({ "motion": "flutter", "anchor": [154.5, 100], "bone": "chest", "material": "ribbon", "stiffness": 0.2, "weight": 0.25 });
+    let sway = json!({ "motion": "sway", "anchor": [128, 124], "bone": "head", "material": "metal", "stiffness": 0.5, "weight": 0.5 });
+    let steps = json!([
+        { "op": "motion", "target": "topwear:bow", "motion": flutter },
+        { "op": "motion", "target": "earwear:birdcage@l", "motion": sway },
+        { "op": "motion", "target": "neckwear", "motion": null },
+        { "op": "motion", "target": "earwear:birdcage@r", "motion": sway }
+    ]);
+    let (manifest, _, outcomes) = run_on(table, steps.clone());
+    assert_eq!(outcomes, [Outcome::Done; 4]);
+    let playback = &manifest["anime25dPlayback"];
+    let entries = playback["pieces"]["pieces"].as_array().unwrap();
+    let entry = |id: &str| entries.iter().find(|piece| piece["id"] == id).unwrap();
+    // Each entry says what the part of its piece says, field for field.
+    let part = |layer: &str| playback["partProfile"]["parts"].as_array().unwrap().iter().find(|part| part["layer"] == layer).unwrap();
+    for id in ["topwear:bow", "earwear:birdcage@l"] {
+        let moves = entry(id)["motion"].as_object().unwrap();
+        assert_eq!(moves.len(), 6, "{id}");
+        for (key, value) in moves {
+            assert_eq!(&part(id)[key], value, "{id} {key}");
+        }
+    }
+    assert_eq!(entry("topwear:bow")["motion"]["motion"], "flutter");
+    assert_eq!(entry("earwear:birdcage@l")["motion"]["motion"], "sway");
+    // Held still, it says so; what else the entry says stays.
+    assert_eq!(entry("neckwear"), &json!({ "id": "neckwear", "label": "choker", "kind": "accessory", "source": "ai-vision", "motion": null }));
+    // A piece the table does not list gets its part and no entry.
+    assert_eq!(part("earwear:birdcage@r")["motion"], "sway");
+    assert_eq!(entries.len(), 3);
+
+    // Named by a layer: the piece that layer is all of is set as a whole, its entry with it. The left earring's one
+    // layer under a sub-layer's name, and the choker's under its class's name though it names a piece.
+    let renamed = |manifest: &mut Value| {
+        table(manifest);
+        let playback = &mut manifest["anime25dPlayback"];
+        for layer in playback["layers"].as_array_mut().unwrap() {
+            if layer["name"] == "earwear:birdcage@l" {
+                layer["name"] = json!("earwear:birdcage@l.cage");
+            } else if layer["name"] == "neckwear" {
+                layer["piece"] = json!("neckwear:choker");
+            }
+        }
+        playback["partProfile"]["parts"][0]["layer"] = json!("earwear:birdcage@l.cage");
+        playback["pieces"]["pieces"][2]["id"] = json!("neckwear:choker");
+    };
+    let (manifest, _, outcomes) = run_on(renamed, json!([
+        { "op": "motion", "target": "earwear:birdcage@l.cage", "motion": sway },
+        { "op": "motion", "target": "neckwear", "motion": null }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 2]);
+    let playback = &manifest["anime25dPlayback"];
+    assert_eq!(playback["partProfile"]["parts"], json!([{ "name": "birdcage earring left", "layer": "earwear:birdcage@l.cage", "separate": true,
+        "box": [124, 124, 132, 132], "anchor": [128.0, 124.0], "bone": "head", "motion": "sway", "material": "metal", "stiffness": 0.5, "weight": 0.5 }]));
+    assert_eq!(playback["pieces"]["pieces"][1]["motion"]["motion"], "sway");
+    assert_eq!(playback["pieces"]["pieces"][2], json!({ "id": "neckwear:choker", "label": "choker", "kind": "accessory", "source": "ai-vision", "motion": null }));
+
+    // One sub-layer of a piece of two: its part takes the motion, the piece's entry says what it said.
+    let two = |manifest: &mut Value| {
+        table(manifest);
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        let right = layers.iter_mut().find(|layer| layer["name"] == "earwear:birdcage@r").unwrap();
+        right["name"] = json!("earwear:birdcage@l.chain");
+        right["piece"] = json!("earwear:birdcage@l");
+    };
+    let (manifest, _, outcomes) = run_on(two, json!([{ "op": "motion", "target": "earwear:birdcage@l.chain", "motion": sway }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let playback = &manifest["anime25dPlayback"];
+    let moves = |layer: &str| playback["partProfile"]["parts"].as_array().unwrap().iter().find(|part| part["layer"] == layer).unwrap()["motion"].clone();
+    assert_eq!((moves("earwear:birdcage@l"), moves("earwear:birdcage@l.chain")), (json!("dangle"), json!("sway")));
+    assert_eq!(playback["pieces"]["pieces"][1]["motion"], found);
+    // And the piece named whole: both layers' parts and the entry.
+    let (manifest, _, outcomes) = run_on(two, json!([{ "op": "motion", "target": "earwear:birdcage@l", "motion": sway }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    assert_eq!(manifest["anime25dPlayback"]["pieces"]["pieces"][1]["motion"]["motion"], "sway");
+
+    // One target the whole of two pieces, the step giving only the first a part: the other's entry is not said to move.
+    let both = |manifest: &mut Value| {
+        table(manifest);
+        let playback = &mut manifest["anime25dPlayback"];
+        let layers = playback["layers"].as_array_mut().unwrap();
+        let right = layers.iter_mut().find(|layer| layer["name"] == "earwear:birdcage@r").unwrap();
+        right["name"] = json!("neckwear.gem");
+        right["role"] = json!("neckwear");
+        right["piece"] = json!("neckwear:gem");
+        playback["pieces"]["pieces"].as_array_mut().unwrap().push(json!({ "id": "neckwear:gem", "label": "gem", "kind": "accessory", "source": "ai-vision" }));
+    };
+    let (manifest, _, outcomes) = run_on(both, json!([{ "op": "motion", "target": "neckwear", "motion": sway }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let entries = &manifest["anime25dPlayback"]["pieces"]["pieces"];
+    assert_eq!(entries[2]["motion"]["motion"], "sway");
+    assert_eq!(entries[3].get("motion"), None);
+    let (manifest, _, _) = run_on(both, json!([{ "op": "motion", "target": "neckwear", "motion": null }]));
+    assert_eq!((&manifest["anime25dPlayback"]["pieces"]["pieces"][2]["motion"], &manifest["anime25dPlayback"]["pieces"]["pieces"][3]["motion"]), (&Value::Null, &Value::Null));
+
+    // A step skipped changes no entry.
+    let broken = |manifest: &mut Value| {
+        table(manifest);
+        manifest["anime25dPlayback"]["partProfile"]["parts"] = json!({});
+    };
+    let (manifest, _, outcomes) = run_on(broken, json!([{ "op": "motion", "target": "earwear:birdcage@l", "motion": sway }]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TargetMissing)]);
+    assert_eq!(manifest["anime25dPlayback"]["pieces"]["pieces"][1]["motion"], found);
+
+    // Before version 9 the table means nothing and is left as it was.
+    let older = |manifest: &mut Value| {
+        table(manifest);
+        manifest["anime25dPlayback"]["version"] = json!(8);
+    };
+    let (manifest, _, outcomes) = run_on(older, json!([{ "op": "motion", "target": "earwear:birdcage@l", "motion": sway }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    assert_eq!(manifest["anime25dPlayback"]["partProfile"]["parts"][0]["motion"], "sway");
+    assert_eq!(manifest["anime25dPlayback"]["pieces"]["pieces"][1]["motion"], found);
+}
+
+#[test]
 fn a_package_without_moving_parts_gets_a_profile_for_its_first() {
     let none = |manifest: &mut Value| {
         manifest["anime25dPlayback"].as_object_mut().unwrap().remove("partProfile");

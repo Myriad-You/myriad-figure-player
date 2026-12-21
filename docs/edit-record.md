@@ -233,6 +233,17 @@ fields (its `name`, `box` and `separate` stay). If there is none, a part is adde
 layer, `separate: true`, `box` that layer's rectangle, unless the profile already holds 64 (`too-many-parts`). A
 package without `partProfile` gets one with `source: "none"`.
 
+From version 9 the piece table says how a piece moves too (docs/format.md §5.14.3), and the step writes it as it
+writes the parts: for each piece every layer of which is the target's (a layer that names no piece is of its role's
+class, docs/format.md §5.14.2), the table's entry, where it lists that piece, takes these six fields as its `motion`,
+or `null` when the step's is `null`. A target named as a piece id or a coarse class, its layers naming it as §2 has
+them, is such a piece; so is one named by a layer when that layer is all its piece has. A piece only some of whose
+layers are the target's (one sub-layer of several, named by its name) keeps its entry: the step did not set it as a
+whole. Where one target is the whole of two pieces and the step gave only the first a part (above), only that one's
+entry takes the motion. The player moves parts by `partProfile` alone, so none of this changes what is drawn. A table that does not list the piece
+gets no entry, a skipped step writes neither, and no step writes `humanFields`: the record the package carries (§5) is
+what says a person changed it.
+
 ### 4.5 `add`
 
 A new piece from an image: an accessory the user drew, or one a generator made for them.
