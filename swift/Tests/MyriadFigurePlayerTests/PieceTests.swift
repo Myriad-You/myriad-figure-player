@@ -203,47 +203,54 @@ private let splitTable = [
 /// Her neck is drawn over her top only under her face (RigNeckSurface.bodies; neckSurface.ts `neckBodies`): a top, or a
 /// piece of a split one, that an `order` step put over her hair is over her neck too.
 @Test func herNeckIsNotLiftedOverATopDrawnOverHerFace() throws {
-    let skin: [UInt8] = [235, 196, 178, 255], cloth: [UInt8] = [60, 80, 200, 255], none: [UInt8] = [0, 0, 0, 0]
+    let skin: [UInt8] = [235, 196, 178, 255], cloth: [UInt8] = [60, 80, 200, 255], gold: [UInt8] = [210, 170, 60, 255], none: [UInt8] = [0, 0, 0, 0]
     func art(_ rect: [Double], _ paint: (Double, Double) -> [UInt8]) -> RigContactRaster {
         let w = Int(rect[2]), h = Int(rect[3])
         var pixels = [UInt8]()
         for y in 0..<h { for x in 0..<w { pixels += paint(rect[0] + Double(x) + 0.5, rect[1] + Double(y) + 0.5) } }
         return .init(width: w, height: h, pixels: pixels)
     }
-    let neck: [Double] = [40, 30, 20, 70], top: [Double] = [20, 70, 60, 130]
-    // Her top open at the throat, its neckline drawn as her skin; a collar that covers none of her neck; a cardigan drawn
-    // over the foot of her neck in its own colour.
+    let neck: [Double] = [40, 30, 20, 70], top: [Double] = [20, 70, 60, 130], choker: [Double] = [42, 72, 16, 12]
+    func cut(_ name: String) -> JSONValue { piece(name, "topwear", group: "body", top, ["piece": .string(name)]) }
+    // Her top open at the throat, its neckline drawn as her skin; a collar and a bow that cover none of her neck; a
+    // cardigan drawn over the foot of her neck in its own colour; a choker at the foot of her neck.
     let parts: [String: (layer: JSONValue, art: RigContactRaster)] = [
         "neck": (piece("neck", "neck", group: "body", neck), art(neck) { _, _ in skin }),
         "face": (piece("face", "face", [30, 0, 40, 40]), art([30, 0, 40, 40]) { _, _ in skin }),
         "topwear": (piece("topwear", "topwear", group: "body", top), art(top) { x, y in (40..<60).contains(x) && y < 100 ? skin : cloth }),
-        "topwear:collar": (piece("topwear:collar", "topwear", group: "body", top, ["piece": .string("topwear:collar")]), art(top) { _, _ in none }),
-        "topwear:cardigan": (piece("topwear:cardigan", "topwear", group: "body", top, ["piece": .string("topwear:cardigan")]), art(top) { _, y in y < 100 ? cloth : none }),
+        "topwear:collar": (cut("topwear:collar"), art(top) { _, _ in none }),
+        "topwear:bow": (cut("topwear:bow"), art(top) { _, _ in none }),
+        "topwear:cardigan": (cut("topwear:cardigan"), art(top) { _, y in y < 100 ? cloth : none }),
+        "neckwear": (piece("neckwear", "neckwear", group: "body", choker), art(choker) { _, _ in gold }),
     ]
-    func order(_ names: [String]) throws -> (bodies: [String], split: [Int]?, drawn: [String]?) {
+    func order(_ names: [String]) throws -> (bodies: [String], drawn: [String]?) {
         let document = try written(names.map { parts[$0]!.layer }, pieces: nil)
         let layers = document.layers.enumerated().map { RigAccessoryArtwork.Layer(id: $0.offset, source: $0.element) }
         let images = Dictionary(uniqueKeysWithValues: names.enumerated().map { ($0.offset, parts[$0.element]!.art) })
         let layout = try RigNeckSurfaceLayout(original: layers, render: layers, images: images, faceBottom: 40, neckBottom: 80)
-        let found = RigNeckSurface.bodies(layers)
-        return (found.bodies.map(\.source.name), found.split, layout.surface == nil ? nil : layout.drawOrder.map { names[$0] })
+        return (RigNeckSurface.bodies(layers).map(\.source.name), layout.surface == nil ? nil : layout.drawOrder.map { names[$0] })
     }
     // Her one top: under her face the neck is drawn over it; over her face it is over her neck too.
     var got = try order(["neck", "topwear", "face"])
-    #expect(got.bodies == ["topwear"] && got.split == nil && got.drawn == ["topwear", "neck", "face"])
+    #expect(got.bodies == ["topwear"] && got.drawn == ["topwear", "neck", "face"])
     got = try order(["neck", "face", "topwear"])
-    #expect(got.bodies == [] && got.split == nil && got.drawn == nil)
-    // Split, as her package has it: her cardigan covers the foot of her neck, so the neck stays where it was.
+    #expect(got.bodies == [] && got.drawn == nil)
+    // A piece that covers none of her neck, moved over her face: the neck is drawn over the pieces left under her face,
+    // and does not follow the moved one there.
+    got = try order(["neck", "topwear", "topwear:collar", "topwear:bow", "face"])
+    #expect(got.bodies == ["topwear:bow"] && got.drawn == ["topwear", "topwear:collar", "topwear:bow", "neck", "face"])
+    got = try order(["neck", "topwear", "topwear:collar", "face", "topwear:bow"])
+    #expect(got.bodies == ["topwear:collar"] && got.drawn == ["topwear", "topwear:collar", "neck", "face", "topwear:bow"])
+    // What hangs at her neck is lifted over it as before the piece was moved.
+    got = try order(["neck", "topwear", "neckwear", "topwear:collar", "face", "topwear:bow"])
+    #expect(got.bodies == ["topwear:collar"] && got.drawn == ["topwear", "topwear:collar", "neck", "neckwear", "face", "topwear:bow"])
+    // A piece drawn over the foot of her neck keeps the neck where it was, under her face or moved over it: the surface
+    // is read with it either way, so the step changes nothing but where that piece is drawn.
     got = try order(["neck", "topwear", "topwear:collar", "topwear:cardigan", "face"])
-    #expect(got.bodies == ["topwear:cardigan"] && got.split == [1, 2, 3] && got.drawn == nil)
-    // Her cardigan moved over her face: the neck is drawn on the pieces left under her face, read without the cardigan,
-    // and stays under her face.
+    #expect(got.bodies == ["topwear:cardigan"] && got.drawn == nil)
     got = try order(["neck", "topwear", "topwear:collar", "face", "topwear:cardigan"])
-    #expect(got.bodies == ["topwear:collar"] && got.split == [1, 2] && got.drawn == ["topwear", "topwear:collar", "neck", "face", "topwear:cardigan"])
-    // A piece that covers none of her neck, moved over her face: the neck does not follow it there.
-    got = try order(["neck", "topwear", "face", "topwear:collar"])
-    #expect(got.bodies == ["topwear"] && got.split == [1] && got.drawn == ["topwear", "neck", "face", "topwear:collar"])
-    // Every piece over her face: nothing under it for the neck to be drawn on.
+    #expect(got.bodies == ["topwear:collar"] && got.drawn == nil)
+    // Every piece over her face: nothing under it for the neck to be drawn over.
     got = try order(["neck", "face", "topwear", "topwear:collar"])
-    #expect(got.bodies == [] && got.split == [] && got.drawn == nil)
+    #expect(got.bodies == [] && got.drawn == nil)
 }

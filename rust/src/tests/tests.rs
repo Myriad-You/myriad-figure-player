@@ -2073,6 +2073,7 @@ fn her_neck_is_drawn_over_her_open_top_fading_into_its_skin_with_her_choker_over
 #[test]
 fn her_neck_is_not_lifted_over_a_top_drawn_over_her_face() {
     let skin = |_: f32, _: f32| SKIN;
+    let gold = |_: f32, _: f32| [210, 170, 60, 255];
     let clear = |_: f32, _: f32| [0, 0, 0, 0];
     let open = |x: f32, y: f32| if (40.0..60.0).contains(&x) && y < 100.0 { SKIN } else { CLOTH };
     // A cardigan drawn over the foot of her neck in its own colour.
@@ -2080,8 +2081,11 @@ fn her_neck_is_not_lifted_over_a_top_drawn_over_her_face() {
     let neck: Painted = ("neck", "neck", [40.0, 30.0, 20.0, 70.0], 0, &skin);
     let face: Painted = ("face", "face", [30.0, 0.0, 40.0, 40.0], 20, &skin);
     let top: Painted = ("topwear", "topwear", [20.0, 70.0, 60.0, 130.0], 60, &open);
+    // Two pieces that cover none of her neck (drawn from the same clear block of the atlas).
     let collar: Painted = ("topwear:collar", "topwear", [20.0, 70.0, 60.0, 130.0], 120, &clear);
+    let bow: Painted = ("topwear:bow", "topwear", [20.0, 70.0, 60.0, 130.0], 120, &clear);
     let cardigan: Painted = ("topwear:cardigan", "topwear", [20.0, 70.0, 60.0, 130.0], 180, &closed);
+    let choker: Painted = ("neckwear", "neckwear", [42.0, 72.0, 16.0, 12.0], 240, &gold);
     let order = |layers: &[Painted]| {
         let (manifest, rgba) = painted_package(layers);
         let mut nine = as_eight(&manifest);
@@ -2093,25 +2097,26 @@ fn her_neck_is_not_lifted_over_a_top_drawn_over_her_face() {
         let names = |order: Vec<usize>| order.into_iter().map(|i| playback.layers[i].name.clone()).collect::<Vec<_>>();
         (crate::neck::bodies(&playback.layers), crate::neck::resolve(&playback, &Pixels::new(256, 256, rgba)).map(|neck| names(neck.order)))
     };
+    let drawn = |names: &[&str]| Some(names.iter().map(|name| name.to_string()).collect::<Vec<_>>());
     // Her one top: under her face the neck is drawn over it; over her face (an `order` step can put it over her hair)
     // it is over her neck too.
-    assert_eq!(order(&[neck, top, face]), ((vec![1], None), Some(vec!["topwear".into(), "neck".into(), "face".into()])));
-    assert_eq!(order(&[neck, face, top]), ((vec![], None), None));
-    // Split, as her package has it: her cardigan covers the foot of her neck, so the neck stays where it was.
-    assert_eq!(order(&[neck, top, collar, cardigan, face]), ((vec![3], Some(vec![1, 2, 3])), None));
-    // Her cardigan moved over her face: the neck is drawn on the pieces left under her face, read without the
-    // cardigan, and stays under her face.
+    assert_eq!(order(&[neck, top, face]), (vec![1], drawn(&["topwear", "neck", "face"])));
+    assert_eq!(order(&[neck, face, top]), (vec![], None));
+    // A piece that covers none of her neck, moved over her face: the neck is drawn over the pieces left under her
+    // face, and does not follow the moved one there.
+    assert_eq!(order(&[neck, top, collar, bow, face]), (vec![3], drawn(&["topwear", "topwear:collar", "topwear:bow", "neck", "face"])));
+    assert_eq!(order(&[neck, top, collar, face, bow]), (vec![2], drawn(&["topwear", "topwear:collar", "neck", "face", "topwear:bow"])));
+    // What hangs at her neck is lifted over it as before the piece was moved.
     assert_eq!(
-        order(&[neck, top, collar, face, cardigan]),
-        ((vec![2], Some(vec![1, 2])), Some(["topwear", "topwear:collar", "neck", "face", "topwear:cardigan"].map(String::from).to_vec()))
+        order(&[neck, top, choker, collar, face, bow]),
+        (vec![3], drawn(&["topwear", "topwear:collar", "neck", "neckwear", "face", "topwear:bow"]))
     );
-    // A piece that covers none of her neck, moved over her face: the neck does not follow it there.
-    assert_eq!(
-        order(&[neck, top, face, collar]),
-        ((vec![1], Some(vec![1])), Some(["topwear", "neck", "face", "topwear:collar"].map(String::from).to_vec()))
-    );
-    // Every piece over her face: nothing under it for the neck to be drawn on.
-    assert_eq!(order(&[neck, face, top, collar]), ((vec![], Some(vec![])), None));
+    // A piece drawn over the foot of her neck keeps the neck where it was, under her face or moved over it: the
+    // surface is read with it either way, so the step changes nothing but where that piece is drawn.
+    assert_eq!(order(&[neck, top, collar, cardigan, face]), (vec![3], None));
+    assert_eq!(order(&[neck, top, collar, face, cardigan]), (vec![2], None));
+    // Every piece over her face: nothing under it for the neck to be drawn over.
+    assert_eq!(order(&[neck, face, top, collar]), (vec![], None));
 }
 
 #[test]
