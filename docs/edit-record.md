@@ -233,6 +233,11 @@ fields (its `name`, `box` and `separate` stay). If there is none, a part is adde
 layer, `separate: true`, `box` that layer's rectangle, unless the profile already holds 64 (`too-many-parts`). A
 package without `partProfile` gets one with `source: "none"`.
 
+From version 9 the piece table says how a piece moves too (docs/format.md §5.14.3), and the two are kept the same
+(docs/format.md §5.14.5): where the table lists the target (a piece id, or a coarse class), its entry's `motion` is
+written as these six fields, or `null` when the step's is `null`. The player moves parts by `partProfile` alone, so
+this changes nothing drawn; a table that does not list the target gets no entry. A skipped step writes neither.
+
 ### 4.5 `add`
 
 A new piece from an image: an accessory the user drew, or one a generator made for them.
@@ -442,7 +447,8 @@ takes with it the regions of other pieces it holds (an arm's layer, the cardigan
 takes the piece's own layers only, not its regions in others. A piece only other layers hold part of is a target of
 `remove` and `recolor` alone: `order` and `motion` find no layer of it (`target-missing`). A gesture arm or a modelled sleeve does not draw an added piece: one mounted on a
 hand follows the hand as the portrait draws it, not a raised arm's. The piece table's `over` and `hiddenComplete` are not
-written for a piece a step makes.
+written for a piece a step makes, and no step writes `humanFields`: the record the package carries (§5) is what says a
+person changed it.
 
 ## 7. Previewing before saving
 

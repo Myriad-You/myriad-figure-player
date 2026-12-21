@@ -382,6 +382,68 @@ fn a_new_moving_part_stops_at_the_most_the_profile_holds() {
 }
 
 #[test]
+fn motion_writes_the_piece_table_s_entry_as_it_writes_the_parts() {
+    // The table lists the bow (still), the left earring and the choker's class (each dangling, as the import found
+    // them), and not the right earring.
+    let found = json!({ "motion": "dangle", "anchor": [128, 124], "bone": "head", "material": "metal", "stiffness": 0.7, "weight": 0.6 });
+    let table = |manifest: &mut Value| {
+        manifest["anime25dPlayback"]["pieces"] = json!({ "version": 1, "pieces": [
+            { "id": "topwear:bow", "label": "bow", "kind": "garment", "source": "ai-vision" },
+            { "id": "earwear:birdcage@l", "label": "earring", "kind": "accessory", "side": "L", "source": "ai-vision", "motion": found },
+            { "id": "neckwear", "label": "choker", "kind": "accessory", "source": "ai-vision", "motion": found }
+        ] });
+    };
+    let flutter = json!({ "motion": "flutter", "anchor": [154.5, 100], "bone": "chest", "material": "ribbon", "stiffness": 0.2, "weight": 0.25 });
+    let sway = json!({ "motion": "sway", "anchor": [128, 124], "bone": "head", "material": "metal", "stiffness": 0.5, "weight": 0.5 });
+    let steps = json!([
+        { "op": "motion", "target": "topwear:bow", "motion": flutter },
+        { "op": "motion", "target": "earwear:birdcage@l", "motion": sway },
+        { "op": "motion", "target": "neckwear", "motion": null },
+        { "op": "motion", "target": "earwear:birdcage@r", "motion": sway }
+    ]);
+    let (manifest, _, outcomes) = run_on(table, steps.clone());
+    assert_eq!(outcomes, [Outcome::Done; 4]);
+    let playback = &manifest["anime25dPlayback"];
+    let entries = playback["pieces"]["pieces"].as_array().unwrap();
+    let entry = |id: &str| entries.iter().find(|piece| piece["id"] == id).unwrap();
+    // Each entry says what the part of its piece says, field for field.
+    let part = |layer: &str| playback["partProfile"]["parts"].as_array().unwrap().iter().find(|part| part["layer"] == layer).unwrap();
+    for id in ["topwear:bow", "earwear:birdcage@l"] {
+        let moves = entry(id)["motion"].as_object().unwrap();
+        assert_eq!(moves.len(), 6, "{id}");
+        for (key, value) in moves {
+            assert_eq!(&part(id)[key], value, "{id} {key}");
+        }
+    }
+    assert_eq!(entry("topwear:bow")["motion"]["motion"], "flutter");
+    assert_eq!(entry("earwear:birdcage@l")["motion"]["motion"], "sway");
+    // Held still, it says so; what else the entry says stays.
+    assert_eq!(entry("neckwear"), &json!({ "id": "neckwear", "label": "choker", "kind": "accessory", "source": "ai-vision", "motion": null }));
+    // A piece the table does not list gets its part and no entry.
+    assert_eq!(part("earwear:birdcage@r")["motion"], "sway");
+    assert_eq!(entries.len(), 3);
+
+    // A step skipped changes no entry.
+    let broken = |manifest: &mut Value| {
+        table(manifest);
+        manifest["anime25dPlayback"]["partProfile"]["parts"] = json!({});
+    };
+    let (manifest, _, outcomes) = run_on(broken, json!([{ "op": "motion", "target": "earwear:birdcage@l", "motion": sway }]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::TargetMissing)]);
+    assert_eq!(manifest["anime25dPlayback"]["pieces"]["pieces"][1]["motion"], found);
+
+    // Before version 9 the table means nothing and is left as it was.
+    let older = |manifest: &mut Value| {
+        table(manifest);
+        manifest["anime25dPlayback"]["version"] = json!(8);
+    };
+    let (manifest, _, outcomes) = run_on(older, json!([{ "op": "motion", "target": "earwear:birdcage@l", "motion": sway }]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    assert_eq!(manifest["anime25dPlayback"]["partProfile"]["parts"][0]["motion"], "sway");
+    assert_eq!(manifest["anime25dPlayback"]["pieces"]["pieces"][1]["motion"], found);
+}
+
+#[test]
 fn a_package_without_moving_parts_gets_a_profile_for_its_first() {
     let none = |manifest: &mut Value| {
         manifest["anime25dPlayback"].as_object_mut().unwrap().remove("partProfile");
