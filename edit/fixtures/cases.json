@@ -492,6 +492,88 @@
           }
         ]
       }
+    },
+    {
+      "expect": {
+        "atlas": "77c4b8568e8bb1307e459f014146ad7c248c98c099733b2fdd57cb0bdcd9de31",
+        "manifest": "081d78d7ec500a66afb1c69364f255d96bbd660b16049a831f5e41668864e0bd",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "put a new picture in a layer's place, then recolour it",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "image": "b63d8fc2b408c0e5f254cbdf0e19758c83078824cdf0b730dd6340a79c145887",
+            "of": "3cd2fdf3ce923e961c504ba605943f614fd319abcfe08a51efb56e71340b9b4c",
+            "op": "replace",
+            "target": "topwear:bow"
+          },
+          {
+            "hue": 120,
+            "lightness": -10,
+            "op": "recolor",
+            "saturation": 0,
+            "target": "topwear:bow"
+          }
+        ]
+      }
+    },
+    {
+      "expect": {
+        "atlas": "e07156ffa29fcd6a7f7fe7de4d1d2745ee4efa3baf7516f343d141f47d3feb73",
+        "manifest": "b267648868517c8df3216eabea6366521deb3ec43f77a4f1e1d1b32082e22772",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "reason": "picture-changed",
+            "status": "skipped"
+          },
+          {
+            "reason": "target-missing",
+            "status": "skipped"
+          }
+        ]
+      },
+      "name": "a new picture made from other pixels, and a name for a piece no table lists",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "hue": 120,
+            "lightness": -10,
+            "op": "recolor",
+            "saturation": 0,
+            "target": "topwear:bow"
+          },
+          {
+            "image": "b63d8fc2b408c0e5f254cbdf0e19758c83078824cdf0b730dd6340a79c145887",
+            "of": "3cd2fdf3ce923e961c504ba605943f614fd319abcfe08a51efb56e71340b9b4c",
+            "op": "replace",
+            "target": "topwear:bow"
+          },
+          {
+            "label": "领结",
+            "op": "rename",
+            "target": "topwear:bow"
+          }
+        ]
+      }
     }
   ]
 }
