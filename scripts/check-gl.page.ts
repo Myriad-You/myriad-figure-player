@@ -45,6 +45,8 @@ export interface GlReport {
   whole: Record<string, number>
   /** How many pixels the spinner sticker changed against the same pose without it. */
   spinner: number
+  /** How many pixels an editor's tint changed, and how many of them to the lightness times the tint's. */
+  tint: { changed: number, exact: number }
   /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
   arms: { modelled: string[], warned: string[] }
   /**
@@ -138,7 +140,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, arms: { modelled: [], warned: [] }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [] }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -186,6 +188,21 @@ export async function check({ manifest, width, height }: Request): Promise<GlRep
     return pixels
   }
   stage.setLight(null, { immediate: true })
+  // An editor's tint (editPreview.ts), on the top alone: made grey first, what is only the top's is
+  // the pose's lightness times the tint's colour (tinted first, it would be a grey).
+  const TINT = [0x40, 0x80, 0xC0]
+  stage.previewEdits({ recolor: [{ layers: ['topwear'], hue: 0, saturation: -100, lightness: 0, tint: { color: '#4080c0', strength: 100 } }] })
+  if (!stage.renderPose(pose)) throw new Error('the pose was not drawn again')
+  const tinted = read()
+  stage.previewEdits(null)
+  for (let i = 0; i < tinted.length; i += 4) {
+    const off = [0, 1, 2].map(at => Math.abs(tinted[i + at]! - unlit[i + at]!))
+    if (Math.max(...off) <= 2) continue
+    report.tint.changed += 1
+    const channels = [0, 1, 2].map(at => unlit[i + at]!)
+    const grey = (Math.max(...channels) + Math.min(...channels)) / 2
+    if (TINT.every((value, at) => Math.abs(tinted[i + at]! - grey * value / 255) <= 2)) report.tint.exact += 1
+  }
   driving.spinning = true
   for (let i = 0; i < 30; i += 1) stage.tick(1 / 60)
   driving.spinning = false

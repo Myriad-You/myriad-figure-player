@@ -9,7 +9,7 @@ import type { Anime25DRenderableLayer } from '../render/renderer'
 export interface Anime25DEditPreview {
   /** Not drawn, and not picked: a `remove` step. Meant for what is worn or held (docs/edit-record.md §2). */
   hidden?: readonly string[]
-  /** Drawn with their colours shifted as a `recolor` step shifts the atlas (hue in degrees, the others in percent). */
+  /** Drawn with their colours changed as a `recolor` step changes the atlas (hue in degrees, the others in percent). */
   recolor?: readonly Anime25DEditRecolor[]
   /** Drawn marked: the piece the editor has selected. */
   selected?: readonly string[]
@@ -47,6 +47,14 @@ export interface Anime25DEditRecolor {
   hue: number
   saturation: number
   lightness: number
+  /** The step's `tint`: what the shifted colours are then multiplied by. */
+  tint?: Readonly<Anime25DEditTint>
+}
+
+/** A colour (`#rrggbb`, lowercase) and how much of it, in percent: 0 leaves the pixels, 100 is the whole of it. */
+export interface Anime25DEditTint {
+  color: string
+  strength: number
 }
 
 /** What a renderable layer draws differently for a preview; absent, nothing. */
@@ -54,6 +62,8 @@ export interface Anime25DEditLook {
   hidden: boolean
   /** Hue (turns), saturation and lightness (shares, -1…1), and 1: as the shader takes it. Absent: unshifted. */
   shift: Float32Array | null
+  /** What red, green and blue are multiplied by once shifted, as the shader takes it. Absent: nothing. */
+  tint: Float32Array | null
   selected: boolean
   /** What its opacity is multiplied by: a drawn addition's `opacity`, else 1. */
   opacity: number
@@ -75,6 +85,17 @@ function clampedShare(value: number, most: number): number {
   return Number.isFinite(value) ? Math.max(-most, Math.min(most, value)) / most : 0
 }
 
+/** Throws when a `recolor` entry's tint is not one the step takes: its colour is not `#rrggbb` in lowercase. */
+export function checkTints(recolor: readonly Readonly<Anime25DEditRecolor>[]): void {
+  if (!recolor.every(({ tint }) => tint === undefined || /^#[0-9a-f]{6}$/.test(tint.color))) throw new Error('Invalid edit tint')
+}
+
+/** What a tint multiplies red, green and blue by, as edit/src/recolor.rs `factors` has it. */
+function tintFactors({ color, strength }: Readonly<Anime25DEditTint>): Float32Array {
+  const share = Math.max(0, clampedShare(strength, 100))
+  return Float32Array.from([1, 3, 5], at => 1 - share * (1 - Number.parseInt(color.slice(at, at + 2), 16) / 255))
+}
+
 /**
  * Sets each layer's look for `preview`; null takes every look away. A layer named in two `recolor` entries takes the
  * last: an editor gives each target one colour change (docs/edit-record.md §4.2).
@@ -87,20 +108,24 @@ export function applyEditPreview(
 ): void {
   const hidden = new Set(preview?.hidden ?? [])
   const selected = new Set(preview?.selected ?? [])
-  const shifts = new Map<string, Float32Array>()
+  const colours = new Map<string, Pick<Anime25DEditLook, 'shift' | 'tint'>>()
   for (const step of preview?.recolor ?? []) {
     const shift = new Float32Array([clampedShare(step.hue, 180) / 2, clampedShare(step.saturation, 100), clampedShare(step.lightness, 100), 1])
-    for (const name of step.layers) shifts.set(name, shift)
+    const tint = step.tint ? tintFactors(step.tint) : null
+    for (const name of step.layers) colours.set(name, { shift, tint })
   }
   // A layer's followers (a glint, which comes and goes) are not marked: they go where it goes (renderer.ts).
   for (const layer of layers) {
     const name = layer.packageName ?? packageLayerOf(layer.source).name
-    const own: Anime25DEditLook = { hidden: hidden.has(name), shift: shifts.get(name) ?? null, selected: selected.has(name), opacity: Math.min(1, added.get(layer)?.opacity ?? 1) }
+    const own: Anime25DEditLook = { hidden: hidden.has(name), shift: colours.get(name)?.shift ?? null, tint: colours.get(name)?.tint ?? null, selected: selected.has(name), opacity: Math.min(1, added.get(layer)?.opacity ?? 1) }
     layer.editLook = own.hidden || own.shift || own.selected || own.opacity < 1 ? own : undefined
   }
 }
 
-/** The shader's half: a pixel's straight colour shifted as edit/src/recolor.rs shifts it, a grey only in lightness. */
+/**
+ * The shader's half: a pixel's straight colour shifted as edit/src/recolor.rs shifts it, a grey only in lightness. The
+ * tint multiplies what it gives (webglRuntime.ts).
+ */
 export const EDIT_SHIFT_GLSL = `
 highp float edit_toward(highp float value, highp float amount) {
   return amount >= 0.0 ? value + (1.0 - value) * amount : value * (1.0 + amount);

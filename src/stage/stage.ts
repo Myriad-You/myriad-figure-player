@@ -38,7 +38,7 @@ import { Anime25DAccessoryGlints } from '../clothes/accessoryGlint'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from '../clothes/collarRuntime'
 import { playPieces } from '../clothes/piecePlay'
 import { checkAdditions, holdsPieces, placeAddedLayers } from '../edit/editAddition'
-import { applyEditPreview, packageLayerOf } from '../edit/editPreview'
+import { applyEditPreview, checkTints, packageLayerOf } from '../edit/editPreview'
 import { Anime25DFaceFrames } from '../face/faceFrames'
 import { SpinnerSticker } from '../face/spinnerSticker'
 import { bindPoseCorrections, isPoseCorrections } from '../head/poseCorrections'
@@ -375,6 +375,7 @@ export class Anime25DStage<Measured = unknown> {
    */
   previewEdits(preview: Readonly<Anime25DEditPreview> | null): void {
     checkAdditions(preview?.added ?? [])
+    checkTints(preview?.recolor ?? [])
     const drawn = this.drawn !== null
     // Placed first: one that cannot be made (a lost context) throws with the preview before still shown.
     const changed = !this.disposed && !this.making && this.layers.length > 0 && this.placeAdditions(preview?.added ?? [])

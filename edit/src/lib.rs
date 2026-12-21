@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 
 pub use added::{MAX_LAYERS, MAX_PIECES};
 pub use extract::{Extracted, extract};
-pub use record::{ADDED_ROLES, Basis, EditRecord, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, mount_fits, piece_class};
+pub use record::{ADDED_ROLES, Basis, EditRecord, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, Tint, mount_fits, piece_class};
 
 /// The roles a record may change: what is worn or held, not the body. `handwear` is the arm and hand itself.
 pub const EDITABLE_ROLES: [&str; 8] =
@@ -200,8 +200,10 @@ pub fn apply_with_images(
     for step in &record.steps {
         let outcome = match step {
             Step::Remove { target } => remove(playback, target, &mut work)?,
-            Step::Recolor { target, hue, saturation, lightness } => {
-                let by = recolor::Shift { hue: *hue, saturation: *saturation, lightness: *lightness };
+            Step::Recolor { target, hue, saturation, lightness, tint } => {
+                // Its colour was read in record::check.
+                let tint = tint.as_ref().and_then(|tint| Some(recolor::factors(tint.rgb()?, tint.strength)));
+                let by = recolor::Shift { hue: *hue, saturation: *saturation, lightness: *lightness, tint: tint.unwrap_or([1.0; 3]) };
                 let outcome = recolor(playback, target, by, &mut work)?;
                 work.touched |= outcome == Outcome::Done;
                 outcome

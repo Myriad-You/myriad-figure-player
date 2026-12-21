@@ -38,6 +38,14 @@ is not applied in part.
   "steps": [
     { "op": "remove", "target": "earwear:birdcage@l" },
     { "op": "recolor", "target": "topwear:bow", "hue": 120, "saturation": 0, "lightness": -10 },
+    {
+      "op": "recolor",
+      "target": "topwear",
+      "hue": 0,
+      "saturation": 0,
+      "lightness": 0,
+      "tint": { "color": "#e6a0b4", "strength": 100 }
+    },
     { "op": "order", "target": "headwear:clip-star", "above": "front-hair" },
     { "op": "motion", "target": "neckwear:choker", "motion": null },
     {
@@ -83,9 +91,12 @@ portrait (the portrait redrawn or uploaded again) voids the record: the premise 
 refuses it (`EditError::Basis`); the host does not replay it.
 
 **Versions.** A renamed or removed step or field, or a step whose meaning changes, raises `recordVersion`. A program
-refuses a version it does not know. A new kind of step does not raise it: a program that does not know the step
-refuses the whole record already (an unknown `op` is not well formed), and every record written before it means what it
-meant. `add`, `assign` and `joint` came after the first four steps, in version 1. A host keeps a record its program
+refuses a version it does not know. A new kind of step, or a new field a step may leave out, does not raise it: a
+program that does not know it refuses the whole record already (an unknown `op` or field is not well formed), and every
+record written before it means what it meant. `add`, `assign` and `joint` came after the first four steps, in version
+1, and `recolor`'s `tint` (§4.2) after those. So every host that applies records takes a program that knows a step or
+field before any editor writes it: on a host that does not, one tinted piece keeps the whole record from being
+applied, not that step alone. A host keeps a record its program
 cannot read, as it keeps any other (it may have been made by a newer program): it does not apply it, and it does not
 throw it away.
 
@@ -180,12 +191,29 @@ the table does not call it the body's: removing it clears its regions and takes 
 | `hue` | integer, −180…180: degrees to turn the hue |
 | `saturation` | integer, −100…100: percent of the way toward full saturation (+) or grey (−) |
 | `lightness` | integer, −100…100: percent of the way toward white (+) or black (−) |
+| `tint` | optional: `{ "color", "strength" }`, both given. `color` is `#rrggbb` in lowercase hex digits, `strength` an integer, 0…100: percent |
 
 For each pixel inside the target's atlas cuts (each cut in whole pixels as the player crops it, `layerCropRect`: the
 corner and the size each rounded to the nearest pixel, at least one; once per pixel where cuts overlap) with alpha above 0: convert straight RGB to HSL; turn the hue; move saturation and lightness as
-above; convert back and round each channel to the nearest of 0…255. Alpha is kept. A pixel with no saturation (a grey,
-an outline) keeps none: only its lightness moves. If any other layer's cut overlaps the target's, nothing is changed
+above; convert back; multiply each channel by the tint's, if there is one; and round each channel, once, to the nearest
+of 0…255. Alpha is kept. A pixel with no saturation (a grey, an outline) keeps none from the shift: only its lightness
+moves. If any other layer's cut overlaps the target's, nothing is changed
 (`shared-cut`).
+
+**Tint.** What gives a white, grey or black piece a colour, which the shift cannot. With `c` the tint's colour in a
+channel (0…1) and `s` its strength (0…1), the channel is multiplied by `1 − s·(1 − c)`: at 0 the pixel is as the shift
+left it, at 100 it is the colour times the pixel. White becomes the colour itself, a grey a darker one, so folds and
+shading stay, and black stays black.
+
+The shift comes first, whatever the order the fields are written in, so its three fields say what the tint falls on:
+
+- a black or very dark piece takes a colour once `lightness` raises it (black at `lightness` 50 is drawn as a middle
+  grey, then tinted);
+- a piece of another colour takes the tint's own once `saturation` is −100; without that the two colours multiply, to a
+  darker and duller one.
+
+It is not a colouring (the tint's hue and saturation at the pixel's own lightness): that leaves white white and black
+black, since a lightness of 1 or 0 has no hue, and so does nothing for a white shirt.
 
 From version 9:
 
@@ -198,8 +226,8 @@ From version 9:
   layer's, nothing is changed (`shared-cut`).
 
 The arithmetic is plain IEEE double precision, with no fused operations and no trigonometry
-(`edit/src/recolor.rs`), so every platform rounds the same. Recolouring twice is two lossy steps; an editor merges a
-target's colour changes into one step.
+(`edit/src/recolor.rs`), so every platform rounds the same. Recolouring twice is two lossy steps, and a second shift
+turns the first one's tint; an editor merges a target's colour changes, its tint with them, into one step.
 
 ### 4.3 `order`
 
@@ -448,18 +476,21 @@ canvas too: moved by an offset, the piece's anchor moves by the same.
 
 A layer that lists a piece among its `pieces` with no region of it in `pieceRegions` is not changed by a step on that
 piece: where the piece is in it is not known. The live preview (§7) recolours a piece's accents with it and not its
-regions in other layers, nor hides those regions: the saved package (§4.1, §4.2) is what counts. Removing a layer
-takes with it the regions of other pieces it holds (an arm's layer, the cardigan's sleeve in it). `extract` (§4.8)
-takes the piece's own layers only, not its regions in others. A piece only other layers hold part of is a target of
-`remove` and `recolor` alone: `order` and `motion` find no layer of it (`target-missing`). A gesture arm or a modelled sleeve does not draw an added piece: one mounted on a
-hand follows the hand as the portrait draws it, not a raised arm's. The piece table's `over` and `hiddenComplete` are not
-written for a piece a step makes.
+regions in other layers, nor hides those regions: the saved package (§4.1, §4.2) is what counts. Removing a layer takes
+with it the regions of other pieces it holds (an arm's layer, the cardigan's sleeve in it). `extract` (§4.8) takes the
+piece's own layers only, not its regions in others. A piece only other layers hold part of is a target of `remove` and
+`recolor` alone: `order` and `motion` find no layer of it (`target-missing`). `recolor` changes the target's own layers
+and its regions, so a garment's pixels the package keeps in a layer of the body's keep their colour: the front of its
+collar in a `collar-front` layer, its sleeves in the arm's (`handwear`) where that layer has no `pieceRegions`. A
+gesture arm or a modelled sleeve does not draw an added piece: one mounted on a hand follows the hand as the portrait
+draws it, not a raised arm's. The piece table's `over` and `hiddenComplete` are not written for a piece a step makes.
 
 ## 7. Previewing before saving
 
 An editor shows a record's look before saving it on the live stage, without making a package
-(`Anime25DStage.previewEdits`, in the `./workbench` entry): `hidden` layers are not drawn nor picked, `recolor` shifts
-their colours in the shader by the same arithmetic as §4.2, `selected` marks them. `pickPackageLayer` answers which
+(`Anime25DStage.previewEdits`, in the `./workbench` entry): `hidden` layers are not drawn nor picked, `recolor` changes
+their colours in the shader by the same arithmetic as §4.2, its `tint` with them (one whose `color` is not as the step
+writes it throws, changing nothing), `selected` marks them. `pickPackageLayer` answers which
 package layer is drawn under a point, past hidden ones, optionally among only those an editor accepts (an earring is
 picked through the hair over it). Layers are named as in the package, whichever halves or cut-out pieces the player
 draws them as.
@@ -506,7 +537,7 @@ rotation or skew on the canvas element is not followed.
 
 A preview is close to, not the same as, what saving makes:
 
-- the shader shifts colours after the atlas is sampled and filtered, the program before, so edges and colours a few
+- the shader changes colours after the atlas is sampled and filtered, the program before, so edges and colours a few
   levels apart can differ;
 - where the player fills one layer from another's pixels as it binds the package (a sleeve fitted under a cardigan's
   edge, the skin between collar and neck, a shoulder patch), those fills keep the old colours, and keep showing what a
