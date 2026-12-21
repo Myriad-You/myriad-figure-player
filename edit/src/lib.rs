@@ -10,6 +10,7 @@
 mod added;
 mod atlas;
 mod extract;
+mod picture;
 mod recolor;
 mod record;
 
@@ -22,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 pub use added::{MAX_LAYERS, MAX_PIECES};
 pub use extract::{Extracted, extract};
+pub use picture::{LayerPicture, layer_picture};
 pub use record::{ADDED_ROLES, Basis, EditRecord, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, Tint, mount_fits, piece_class};
 
 /// The roles a record may change: what is worn or held, not the body. `handwear` is the arm and hand itself.
@@ -41,7 +43,7 @@ pub enum EditError {
     /// The package was itself made by a record (it carries `editRecord`): a record is applied to the package it was
     /// made on, `editBase`, as a whole.
     Edited,
-    /// An image the record names (`add`'s `image`, `assign`'s `mask`) was not supplied, is not the image its hash
+    /// An image the record names (`add`'s and `replace`'s `image`, `assign`'s `mask`) was not supplied, is not the image its hash
     /// names, or is not an 8-bit RGBA PNG.
     Image(String),
 }
@@ -100,9 +102,17 @@ pub enum Skip {
     MaskEmpty,
     /// A new piece would pass the most the piece table lists (`MAX_PIECES`; playback version 9 on).
     TooManyPieces,
+    /// The layer no longer holds the pixels its new picture was made from (`replace`): the figure was built again, or
+    /// an earlier step changed them.
+    PictureChanged,
+    /// The new picture is not the size, in pixels, of the layer's cut (`replace`).
+    PictureSize,
+    /// The layer holds part of another piece (`pieceRegions`, playback version 9 on), which taking that piece off
+    /// would clear out of the new picture (`replace`).
+    HoldsPieces,
 }
 
-/// Where a host keeps the images a record names (`add`'s `image`, `assign`'s `mask`): by content, the SHA-256 of the
+/// Where a host keeps the images a record names (`add`'s and `replace`'s `image`, `assign`'s `mask`): by content, the SHA-256 of the
 /// PNG's bytes as 64 lowercase hex digits (`image_id`). A record never holds an image itself; it is applied with the
 /// images beside it (`apply_with_images`), and `EditRecord::images` lists the ones it needs. A store may hold the
 /// bytes (a map) or fetch them when asked (from disk, a database).
@@ -161,7 +171,7 @@ pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord, base: &str) -> 
     apply_with_images(manifest, atlas, record, base, &NoImages)
 }
 
-/// As `apply`, with the images the record names (`add`'s `image`, `assign`'s `mask`) from `images`, by content hash.
+/// As `apply`, with the images the record names (`add`'s and `replace`'s `image`, `assign`'s `mask`) from `images`, by content hash.
 pub fn apply_with_images(
     manifest: &[u8],
     atlas: &[u8],
@@ -217,6 +227,8 @@ pub fn apply_with_images(
             Step::Assign { target, label, from, mask, x, y, mount } => {
                 added::assign(playback, &mut work, added::Assignment { target, label: label.as_deref(), from, mask, at: [*x, *y], mount: mount.as_deref() })?
             }
+            Step::Replace { target, of, image } => picture::replace(playback, &mut work, target, of, image)?,
+            Step::Rename { target, label } => rename(playback, target, label),
             Step::Joint { target, x, y } => added::joint(playback, target, *x, *y),
         };
         outcomes.push(outcome);
@@ -722,6 +734,21 @@ fn set_motion(playback: &mut Map<String, Value>, target: &str, motion: Option<&P
         if let Some(entry) = piece_entry_mut(playback, id) {
             entry.insert("motion".into(), motion.clone());
         }
+    }
+    Outcome::Done
+}
+
+/// `rename` (docs/edit-record.md §4.10): the table entry's `label`, marked as set by hand (`humanFields`), so that
+/// finding the pieces again keeps it.
+fn rename(playback: &mut Map<String, Value>, target: &str, label: &str) -> Outcome {
+    let entry = if has_pieces(playback) { piece_entry_mut(playback, target) } else { None };
+    let Some(entry) = entry else { return Outcome::Skipped(Skip::TargetMissing) };
+    entry.insert("label".into(), Value::String(label.into()));
+    let fields = entry.entry("humanFields").or_insert_with(|| Value::Array(Vec::new()));
+    if let Some(fields) = fields.as_array_mut()
+        && !fields.iter().any(|name| name == "label")
+    {
+        fields.push(Value::String("label".into()));
     }
     Outcome::Done
 }

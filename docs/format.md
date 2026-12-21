@@ -1326,8 +1326,9 @@ the atlas moves and rewrites the masks with the layers' cuts, and does not draw 
   such a part whose `motion` is not `"rigid"`, swings as the kind of thing it is (§5.10.1).
 - **Not cut again.** A layer whose `piece` is not a class alone is a piece already: the player does not cut parts out
   of it (§5.10).
-- `label`, `over`, `hiddenComplete`, `source`, `humanFields`, `mergedFrom`, `accents`, `pieces` and `pieceRegions` are
-  for the tools that edit a figure; the player does not read them.
+- `over`, `hiddenComplete`, `source`, `humanFields`, `mergedFrom`, `accents`, `pieces` and `pieceRegions` are for the
+  tools that edit a figure; the player does not read them. It reads a `label` only for the kind of thing a piece is, where
+  its id does not say (§5.10.1).
 
 ## 6. Pose corrections
 
