@@ -32,6 +32,9 @@ extension Arm3D {
         /// The pieces cut out of a layer she shared, each drawn from pixels of its own (`createCutTexture`, their
         /// `ownTexture`).
         var cutPieces: Set<Int> = []
+        /// The layers that swing on their own (`piecePhysics`, `earwearPhysics`): a split garment's piece, what hangs from
+        /// where it is held. The picture's foot is not followed by them (`arm3DFootOf`).
+        var swinging: Set<Int> = []
         /// The atlas as her renderer draws it, its patches on, the size of `atlas`: what a cloth is cut from
         /// (`Arm3DClothGpu`'s texture, arm3dClothLayer.ts:92). None: `atlas`.
         var drawn: AtlasPixels? = nil
@@ -622,13 +625,12 @@ extension Arm3D {
                 let r = layers[i].role
                 return r != "arm-variant" && r != "arm-variant-hand" && r != "handwear" && !r.contains("hair")
             }
-            // The picture's foot: the layers' lowest points as they rest, followed.
+            // The picture's foot: the layers' lowest points as they rest, followed (of them, those that go with the body
+            // there, `arm3DFootOf`).
             let drawnLayers = layers.indices.filter { layers[$0].role != "arm-variant-hand" }
             var footY = -Double.infinity
             for i in drawnLayers { for p in figure.rest[i] { footY = fmax(footY, Double(p.y)) } }
-            for i in drawnLayers {
-                for (v, p) in figure.rest[i].enumerated() where Double(p.y) >= footY - 0.5 { foot.append(Followed(layer: i, vertex: v)) }
-            }
+            foot = Arm3D.footOf(figure.rest, drawnLayers, footY: footY, swinging: figure.swinging)
             // Its sides likewise where the picture's edge cuts it; a standing figure is never cut so.
             let standingFigure = gestures.contains { $0.bound.shape.restFore != nil }
             if !standingFigure {
@@ -1059,6 +1061,22 @@ extension Arm3D {
             }
         }
         return found
+    }
+
+    /// `arm3DFootOf`: the vertices the picture's foot is followed by: of the `shown` layers resting on it (`footY`), those
+    /// that go with the body there. A piece that swings on its own (`swinging`: a split cardigan's front, a ribbon hanging
+    /// from its knot) lifts its hem off the picture's edge as it swings, and the modelled arm, cut along the foot, would
+    /// lose its cuff where the hem went up. Should only such pieces rest on it, they are the foot still.
+    static func footOf(_ rest: [[SIMD2<Float>]], _ shown: [Int], footY: Double, swinging: Set<Int>) -> [Followed] {
+        func on(_ keep: (Int) -> Bool) -> [Followed] {
+            var at: [Followed] = []
+            for i in shown where keep(i) {
+                for (v, p) in rest[i].enumerated() where Double(p.y) >= footY - 0.5 { at.append(Followed(layer: i, vertex: v)) }
+            }
+            return at
+        }
+        let still = on { !swinging.contains($0) }
+        return still.isEmpty ? on { _ in true } : still
     }
 
     /// `touchOf`: a hand drawn touching her face (at the chin) stays on it while her head turns.

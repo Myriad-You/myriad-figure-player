@@ -138,6 +138,25 @@ export function arm3DUnfollow(counted: readonly Anime25DGpuLayer[]): void {
   for (const layer of counted) layer.followedByArms = Math.max(0, (layer.followedByArms ?? 0) - 1)
 }
 
+/**
+ * The vertices the picture's foot is followed by: of the layers resting on it (`footY`), those that go with the body
+ * there. A piece that swings on its own (a split cardigan's front, a ribbon hanging from its knot) lifts its hem off
+ * the picture's edge as it swings, and the modelled arm, cut along the foot, would lose its cuff where the hem went
+ * up. Should only such pieces rest on it, they are the foot still.
+ */
+export function arm3DFootOf(layers: readonly Anime25DGpuLayer[], footY: number): Followed[] {
+  const on = (keep: (layer: Anime25DGpuLayer) => boolean): Followed[] => layers.flatMap((layer) => {
+    if (!keep(layer)) return []
+    const at: Followed[] = []
+    for (let i = 0; i < layer.rest.length / 2; i += 1) {
+      if (layer.rest[i * 2 + 1] >= footY - 0.5) at.push({ layer, i })
+    }
+    return at
+  })
+  const still = on((layer) => !layer.piecePhysics && !layer.earwearPhysics)
+  return still.length ? still : on(() => true)
+}
+
 /** How far a followed vertex has gone from where it rests, to where it is drawn this frame. */
 export function arm3DFollowedMoved(f: Followed): [number, number] {
   const [x, y] = arm3DFollowedAt(f)
@@ -685,11 +704,7 @@ export class Arm3DSide {
     for (const layer of shown) {
       for (let i = 1; i < layer.rest.length; i += 2) footY = Math.max(footY, layer.rest[i])
     }
-    for (const layer of shown) {
-      for (let i = 0; i < layer.rest.length / 2; i += 1) {
-        if (layer.rest[i * 2 + 1] >= footY - 0.5) this.foot.push({ layer, i })
-      }
-    }
+    this.foot.push(...arm3DFootOf(shown, footY))
     // Its sides likewise, where the picture's edge cuts it: there the drawn arm stops, and the modelled one, a
     // whole tube, would run on past it into the margin.
     // A standing figure stands inside its margin, never cut at a side: its long hair's straight mesh edge would

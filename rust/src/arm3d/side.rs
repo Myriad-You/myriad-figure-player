@@ -47,13 +47,16 @@ pub(crate) struct Figure<'a> {
     pub(crate) canvas: [f64; 2],
     /// Layers drawn as ordinary pictures (`renderKind` `ordinary`: not her neck, an eye white or an iris).
     pub(crate) ordinary: Vec<bool>,
+    /// Layers that swing on their own (`piecePhysics`, `earwearPhysics`): a split garment's piece, what hangs from where
+    /// it is held. The picture's foot is not followed by them (`arm3DFootOf`).
+    pub(crate) swinging: Vec<bool>,
 }
 
 impl<'a> Figure<'a> {
     /// Her figure as her arms are bound from it: `playback`'s layers at rest (`rest`, `indices`), taken from her atlas
     /// as it came where it was kept (`Playback::atlas_as_read`), as the web reads its image (`bindSteps`'s `read` and
-    /// `from`), her cloths cut from `atlas` as drawn.
-    pub(crate) fn of(playback: &'a crate::package::Playback, atlas: &'a crate::package::Atlas, rest: Vec<&'a [[f32; 2]]>, indices: Vec<Vec<u32>>) -> Figure<'a> {
+    /// `from`), her cloths cut from `atlas` as drawn; `swinging`, by layer, those that swing on their own.
+    pub(crate) fn of(playback: &'a crate::package::Playback, atlas: &'a crate::package::Atlas, rest: Vec<&'a [[f32; 2]]>, indices: Vec<Vec<u32>>, swinging: Vec<bool>) -> Figure<'a> {
         let drawn = AtlasPixels { pixels: &atlas.levels[0], width: atlas.width as usize, height: atlas.height as usize };
         let as_read = playback.atlas_as_read.as_ref().filter(|a| a.width == drawn.width && a.height <= drawn.height);
         let layers = &playback.layers;
@@ -67,6 +70,7 @@ impl<'a> Figure<'a> {
             gpu_rows: playback.atlas_rows.map(|(_, rows)| rows),
             canvas: [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64],
             ordinary: layers.iter().map(crate::package::Layer::ordinary).collect(),
+            swinging,
         }
     }
 
@@ -732,16 +736,11 @@ impl Side {
             let r = layers[i].role.as_str();
             r != "arm-variant" && r != "arm-variant-hand" && r != "handwear" && !r.contains("hair")
         });
-        // The picture's foot: the layers' lowest points as they rest, followed.
+        // The picture's foot: the layers' lowest points as they rest, followed (of them, those that go with the body
+        // there, `arm3DFootOf`).
         let shown: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].role != "arm-variant-hand").collect();
         let foot_y = shown.iter().flat_map(|&i| figure.rest[i].iter()).map(|p| p[1] as f64).fold(f64::NEG_INFINITY, f64::max);
-        for &i in &shown {
-            for (v, p) in figure.rest[i].iter().enumerate() {
-                if p[1] as f64 >= foot_y - 0.5 {
-                    self.foot.push(Followed { layer: i, vertex: v });
-                }
-            }
-        }
+        self.foot = foot_of(&figure.rest, &shown, foot_y, |i| figure.swinging.get(i).copied().unwrap_or(false));
         // Its sides likewise where the picture's edge cuts it; a standing figure is never cut so.
         let standing_figure = self.gestures.iter().any(|g| g.bound.shape.rest_fore.is_some());
         if !standing_figure {
@@ -1249,6 +1248,22 @@ fn nearest(figure: &Figure, x: f64, y: f64, keep: impl Fn(usize) -> bool) -> Opt
         }
     }
     best.1
+}
+
+/// `arm3DFootOf`: the vertices the picture's foot is followed by: of the `shown` layers resting on it (`foot_y`), those
+/// that go with the body there. A piece that swings on its own (`swinging`: a split cardigan's front, a ribbon hanging
+/// from its knot) lifts its hem off the picture's edge as it swings, and the modelled arm, cut along the foot, would
+/// lose its cuff where the hem went up. Should only such pieces rest on it, they are the foot still.
+pub(crate) fn foot_of(rest: &[&[[f32; 2]]], shown: &[usize], foot_y: f64, swinging: impl Fn(usize) -> bool) -> Vec<Followed> {
+    let on = |keep: &dyn Fn(usize) -> bool| -> Vec<Followed> {
+        shown
+            .iter()
+            .filter(|&&i| keep(i))
+            .flat_map(|&i| rest[i].iter().enumerate().filter(|(_, p)| p[1] as f64 >= foot_y - 0.5).map(move |(vertex, _)| Followed { layer: i, vertex }))
+            .collect()
+    };
+    let still = on(&|i| !swinging(i));
+    if still.is_empty() { on(&|_| true) } else { still }
 }
 
 /// `touchOf`: a hand drawn touching her face (at the chin) stays on it while her head turns.

@@ -1,10 +1,11 @@
+import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Anime25DArmModel } from '../package/types'
 import type { V3 } from './arm3dMath'
 import type { Arm3DStance } from './arm3dReach'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { deformLayers, settleDependentLayers } from '../stage/layerFrameDeformation'
-import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
+import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DFootOf, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
 import { arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
@@ -1265,4 +1266,22 @@ test('a bust\'s hand comes up before the body, not swung out past where it is ra
   assert.ok(past <= 1, `${past.toFixed(1)} px out past where it hangs`)
   assert.ok(inside && out < 8, `${out.toFixed(1)} px out past where it is raised to`)
   assert.ok(front > 50, `${front.toFixed(1)} toward the viewer`)
+})
+
+test('a bust\'s foot is not followed by a piece swinging on its own: its hem lifting does not cut the modelled arm short', () => {
+  // A bust cut at y = 100: the cardigan's body and the sleeve rest on it, and so does a front panel split off the
+  // cardigan that swings as it will.
+  const layer = (rest: number[], moves: Partial<Anime25DGpuLayer> = {}) => ({ rest: Float32Array.from(rest), deformed: Float32Array.from(rest), layerTransform: Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1), ...moves }) as unknown as Anime25DGpuLayer
+  const sleeve = layer([0, 0, 40, 0, 0, 100, 40, 100])
+  const body = layer([30, 0, 120, 0, 30, 100, 120, 100])
+  const front = layer([35, 0, 70, 0, 35, 100, 70, 100], { piecePhysics: {} as Anime25DGpuLayer['piecePhysics'] })
+  const ribbon = layer([80, 60, 90, 60, 80, 100, 90, 100], { earwearPhysics: {} as Anime25DGpuLayer['earwearPhysics'] })
+  const foot = arm3DFootOf([sleeve, body, front, ribbon], 100)
+  assert.deepEqual(foot.map((f) => [[sleeve, body, front, ribbon].indexOf(f.layer as Anime25DGpuLayer), f.i]), [[0, 2], [0, 3], [1, 2], [1, 3]])
+  // The panel swung up 30 px at its hem: the foot the arm is cut along stays at the picture's edge.
+  front.deformed[5] = 70
+  front.deformed[7] = 70
+  assert.ok(arm3DFootOf([sleeve, body, front, ribbon], 100).map(arm3DFollowedAt).every(([, y]) => y === 100))
+  // Only such pieces on it: they are the foot still (some foot is better than none).
+  assert.equal(arm3DFootOf([front], 100).length, 2)
 })

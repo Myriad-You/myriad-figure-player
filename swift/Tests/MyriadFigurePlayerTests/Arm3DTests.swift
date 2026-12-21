@@ -737,6 +737,27 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     #expect(Arm3D.affineFit([], []) == nil)
 }
 
+/// `arm3DFootOf`: a bust's foot is not followed by a piece swinging on its own, so its hem lifting does not cut the
+/// modelled arm short.
+@Test func aBustsFootIsNotFollowedByAPieceSwingingOnItsOwn() {
+    // A bust cut at y = 100: the cardigan's body and the sleeve rest on it, and so does a front panel split off the
+    // cardigan that swings as it will (`piecePhysics`), and a ribbon hanging from its knot (`earwearPhysics`).
+    let sleeve: [SIMD2<Float>] = [.init(0, 0), .init(40, 0), .init(0, 100), .init(40, 100)]
+    let body: [SIMD2<Float>] = [.init(30, 0), .init(120, 0), .init(30, 100), .init(120, 100)]
+    let front: [SIMD2<Float>] = [.init(35, 0), .init(70, 0), .init(35, 100), .init(70, 100)]
+    let ribbon: [SIMD2<Float>] = [.init(80, 60), .init(90, 60), .init(80, 100), .init(90, 100)]
+    let rest = [sleeve, body, front, ribbon], swinging: Set<Int> = [2, 3]
+    let foot = Arm3D.footOf(rest, [0, 1, 2, 3], footY: 100, swinging: swinging)
+    #expect(foot.map { [$0.layer, $0.vertex] } == [[0, 2], [0, 3], [1, 2], [1, 3]])
+    // The panel swung up 30 px at its hem: the foot the arm is cut along stays at the picture's edge.
+    var drawn = rest
+    drawn[2][2].y = 70
+    drawn[2][3].y = 70
+    #expect(Arm3D.footOf(rest, [0, 1, 2, 3], footY: 100, swinging: swinging).allSatisfy { drawn[$0.layer][$0.vertex].y == 100 })
+    // Only such pieces on it: they are the foot still (some foot is better than none).
+    #expect(Arm3D.footOf(rest, [2], footY: 100, swinging: swinging).count == 2)
+}
+
 /// A layer's pixels read from the premultiplied atlas as the Rust port reads them: its corner and size rounded, cut
 /// at the atlas's edge, made straight.
 @Test func aLayersPixelsAreReadStraightFromTheAtlas() throws {

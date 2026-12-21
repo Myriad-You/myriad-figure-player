@@ -719,7 +719,7 @@ fn what_is_drawn_over_a_modelled_arm_again_is_what_the_web_draws_as_an_ordinary_
     layers.push(arm);
     let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
     let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
-    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
+    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas, |_| false);
     assert_eq!(arms.modelled(), [true, false]);
     let front: Vec<&str> = arms.fronts()[0].unwrap().iter().map(|&i| rig.playback.layers[i].name.as_str()).collect();
     let web = [
@@ -765,6 +765,7 @@ fn a_modelled_arms_pictures_are_read_from_where_the_web_reads_them() {
         gpu_rows: None,
         canvas: [300.0, 360.0],
         ordinary: Vec::new(),
+        swinging: Vec::new(),
     };
     let s = figure.source(0);
     assert_eq!([s.x, s.y, s.w, s.h].map(f64::to_bits), [0.1, 0.3, 10.000000000000002, 1.0].map(f64::to_bits));
@@ -1088,7 +1089,7 @@ fn a_modelled_arms_pictures_are_baked_as_they_were() {
     assert!(rig.playback.atlas_read_height.unwrap() < rig.atlas.height as usize, "{:?} {}", rig.playback.atlas_read_height, rig.atlas.height);
     assert!(rig.playback.layers.iter().any(|l| crate::split::cut_index(&l.name).is_some()), "the gem is cut out");
     let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
-    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
+    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas, |_| false);
     assert_eq!(arms.modelled(), [true, true]);
     let baked: Vec<Value> = arms
         .named_pictures(&rig.playback.layers)
@@ -1112,7 +1113,7 @@ fn with_bake_figure(check: impl FnOnce(&super::side::Figure, &crate::package::Ri
     let (width, height, mut came) = crate::package::Atlas::straight(&png).unwrap();
     crate::package::premultiply(&mut came);
     let n = rig.playback.layers.len();
-    let figure = super::side::Figure::of(&rig.playback, &rig.atlas, vec![&[][..]; n], vec![Vec::new(); n]);
+    let figure = super::side::Figure::of(&rig.playback, &rig.atlas, vec![&[][..]; n], vec![Vec::new(); n], vec![false; n]);
     check(&figure, &rig, &came, width as usize, height as usize);
 }
 
@@ -1490,4 +1491,27 @@ fn hidden_fingers_are_whole_numbers_however_written() {
     assert_eq!(with(serde_json::from_str("[0.0, 2.0, 4e0]").unwrap()).map(|m| m.hidden_fingers), Some(vec![0, 2, 4]));
     assert!(with(serde_json::json!([2.5])).is_none());
     assert!(with(serde_json::json!([-1])).is_none());
+}
+
+#[test]
+fn a_busts_foot_is_not_followed_by_a_piece_swinging_on_its_own_its_hem_lifting_does_not_cut_the_modelled_arm_short() {
+    use super::side::{Followed, foot_of};
+    // A bust cut at y = 100: the cardigan's body and the sleeve rest on it, and so does a front panel split off the
+    // cardigan that swings as it will (`piecePhysics`), and a ribbon hanging from its knot (`earwearPhysics`).
+    let sleeve = [[0.0, 0.0], [40.0, 0.0], [0.0, 100.0], [40.0, 100.0]];
+    let body = [[30.0, 0.0], [120.0, 0.0], [30.0, 100.0], [120.0, 100.0]];
+    let front = [[35.0, 0.0], [70.0, 0.0], [35.0, 100.0], [70.0, 100.0]];
+    let ribbon = [[80.0, 60.0], [90.0, 60.0], [80.0, 100.0], [90.0, 100.0]];
+    let rest: [&[[f32; 2]]; 4] = [&sleeve, &body, &front, &ribbon];
+    let swinging = |i: usize| i == 2 || i == 3;
+    let foot = foot_of(&rest, &[0, 1, 2, 3], 100.0, swinging);
+    let at = |layer: usize, vertex: usize| Followed { layer, vertex };
+    assert_eq!(foot, [at(0, 2), at(0, 3), at(1, 2), at(1, 3)]);
+    // The panel swung up 30 px at its hem: the foot the arm is cut along stays at the picture's edge.
+    let mut drawn: Vec<Vec<[f32; 2]>> = rest.iter().map(|r| r.to_vec()).collect();
+    drawn[2][2][1] = 70.0;
+    drawn[2][3][1] = 70.0;
+    assert!(foot_of(&rest, &[0, 1, 2, 3], 100.0, swinging).iter().all(|f| drawn[f.layer][f.vertex][1] == 100.0));
+    // Only such pieces on it: they are the foot still (some foot is better than none).
+    assert_eq!(foot_of(&rest, &[2], 100.0, swinging).len(), 2);
 }

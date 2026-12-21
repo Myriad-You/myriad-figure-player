@@ -13,6 +13,9 @@ public struct RigSceneBindings: Sendable {
         public internal(set) var hangsWhole = false
         /// Whether its vertices move this frame by its own deformation (the layer's `localDynamic`).
         public var localDynamic: Bool { policy.localDynamic && !hangsWhole }
+        /// Whether it swings on its own, as a split garment's piece (`piecePhysics`) or what hangs from where it is held
+        /// (`earwearPhysics`: an earring, a charm, a piece cut out of its layer, a head ornament's chains).
+        public var swingsOnItsOwn: Bool { pieceSwing != nil || earwear != nil }
     }
     public let geometry: RigSceneGeometry, chestWeightField: RigChestPhysics.WeightField?
     public var layers: [Layer], hosts: [Int:RigLayerAttachment.Host], surfaces: RigSurfaceBindings
@@ -102,6 +105,9 @@ public struct RigSceneBindings: Sendable {
         }
         return top == source.y && bottom == source.y + source.h ? (source.y,source.h) : (top,bottom - top)
     }
+    /// The layers (by id) that swing on their own (`Layer.swingsOnItsOwn`): a modelled arm's picture's foot is not
+    /// followed by them (`arm3DFootOf`).
+    var swingingOnTheirOwn: Set<Int> { Set(layers.filter(\.swingsOnItsOwn).map(\.id)) }
     public func makeHeadTurn() -> RigHeadTurn.State {
         .init(silhouette: geometry.headSilhouette,radians: RigHeadTurn.turnRadians(keyed: geometry.artwork.document.turnKeyforms != nil),requests: layers.compactMap { $0.local.secondary.headTurnRequest })
     }

@@ -139,9 +139,10 @@ public struct RigSceneMotion: Sendable {
         let rests = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
         positions = rests
         // A side whose gesture arms carry a model plays them as it, taken from the atlas as the package gives it, her cloths
-        // from it as her renderer uploads it (read only when one does).
+        // from it as her renderer uploads it (read only when one does); its picture's foot not followed by what swings on
+        // its own (`arm3DFootOf`).
         let atlas = bindings.geometry.artwork.atlas
-        modelled = try Arm3D.Arms.bind(geometry: bindings.geometry,atlas: { (try atlas.textureData(patches: []),try atlas.textureData(patches: bindings.texturePatches)) })
+        modelled = try Arm3D.Arms.bind(geometry: bindings.geometry,swinging: bindings.swingingOnTheirOwn,atlas: { (try atlas.textureData(patches: []),try atlas.textureData(patches: bindings.texturePatches)) })
         gestures = RigGestureArms(layers: doc.layers.enumerated().map { ($0.offset,$0.element,rests[$0.offset] ?? []) },canvasHeight: doc.pixelCanvas.height,modelled: modelled.modelled)
         transforms = Dictionary(uniqueKeysWithValues: bindings.layers.map { ($0.id,Self.identity) })
         poseKey = .init(geometry: bindings.geometry,arms: modelled.named,collar: (bindings.geometry.collar?.mesh.deformed.count ?? 0) * 2,mouth: continuousMouth != nil)
