@@ -1251,6 +1251,11 @@ export class Arm3DSide {
     return (to === 'now' ? arm3DWornNow : arm3DWornHanging)(x, y, { hanging, pose, lean }, bone)
   }
 
+  /** Whether what is at (`x`, `y`) of the canvas on the arm at `pose` (as drawn) is its upper arm. */
+  onUpperArm(x: number, y: number, pose: Arm3DPose): boolean {
+    return arm3DOnUpperArm(arm3DBoneAt(x, y, pose))
+  }
+
   /** Whether it hands back to the drawn arm where it hangs: its gestures do not share one look (`arm3DOneLook`). */
   get handsBack(): boolean {
     return !this.oneLook && !this.bustLook

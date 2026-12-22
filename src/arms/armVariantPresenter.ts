@@ -429,6 +429,34 @@ export class Anime25DArmVariants {
     }
   }
 
+  /**
+   * The modelled arms drawn at a point (`x`, `y`) of the canvas, `scale` buffer pixels to one of its, the uppermost
+   * first: the layer each is there (its gesture's, or hanging the portrait's arm), and the layers that lie on it there.
+   * For a tool's pick: each arm is drawn again to see where it is.
+   */
+  modelledAt(x: number, y: number, scale: { x: number; y: number }, width: number, height: number): { layer: Anime25DGpuLayer; over: readonly Anime25DRenderableLayer[] }[] {
+    const view = this.view
+    if (!view) return []
+    return this.drawnArms().flatMap(({ side, now, carried, front, cloths }) => {
+      // (Coming in or going it is laid over the drawn arm, which is whole.)
+      if (!now || now.frame.presence < 1 || view.alphaAt(now.bound, now.frame, width, height, x * scale.x, y * scale.y) < 0.1) return []
+      const arm = this.modelled[side]!
+      const hangs = now.frame.hanging > 0.5 ? arm.bases[0] : undefined
+      const layer = hangs ?? arm.gestures.find(({ bound }) => bound === now.bound)?.layer
+      if (!layer) return []
+      const { pose } = now.frame
+      // (Folded, the forearm is in front of what the upper arm wears; what the portrait draws in front is so of the upper arm alone.)
+      const upper = arm.onUpperArm(x, y, pose)
+      const on = [...carried.lower, ...(upper || !arm3DRuntime()!.arm3DFolded(pose) ? carried.upper : []), ...(upper ? [...front, ...cloths.map(({ host }) => host)] : [])]
+      return [{ layer, over: on }]
+    }).reverse()
+  }
+
+  /** The gesture layers of the modelled arms: what of them is drawn as a picture is only there to lie under the arm. */
+  modelledLayers(): Set<Anime25DRenderableLayer> {
+    return new Set(this.modelledArms().flatMap(({ arm }) => arm.gestures.map(({ layer }) => layer)))
+  }
+
   /** The sides whose arm is a modelled one. */
   modelledArms(): { side: Anime25DArmSide; arm: Arm3DSide; canvas: { width: number; height: number } }[] {
     return (['L', 'R'] as const).flatMap((side) => {

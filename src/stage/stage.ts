@@ -521,15 +521,37 @@ export class Anime25DStage<Measured = unknown> {
   /**
    * For authoring tools (see the ./workbench entry; no stability promise): the package's layer drawn uppermost under
    * a point in client coordinates, among those `accept` takes (all, without it), past any the preview hides; null
-   * for none. What lies over the ones not taken does not stop the pick: an earring is picked through the hair.
+   * for none. What lies over the ones not taken does not stop the pick: an earring is picked through the hair. A modelled
+   * arm is picked where it is drawn (its gesture's layer; hanging, the portrait's arm), drawn once more to be read: some
+   * milliseconds a call.
    */
   pickPackageLayer(clientX: number, clientY: number, accept?: (layer: Readonly<Anime25DPlaybackLayer>) => boolean): Anime25DPlaybackLayer | null {
-    const among = this.touchLayers.filter(({ paint }) => !paint.editLook?.hidden && (!accept || accept(packageLayerOf(paint.source))))
-    const hit = this.hitAmong(clientX, clientY, among)
-    return hit ? packageLayerOf(among[hit.layerIndex].paint.source) : null
+    const point = this.touchable(clientX, clientY)
+    if (!point) return null
+    const under = this.armVariants.modelledLayers()
+    const taken = ({ source, editLook }: Pick<Anime25DGpuLayer, 'source' | 'editLook'>) => !editLook?.hidden && (!accept || accept(packageLayerOf(source)))
+    const pick = (among: TouchPaintLayer[]) => {
+      const hit = this.hitAmong(clientX, clientY, among)
+      return hit ? packageLayerOf(among[hit.layerIndex].paint.source) : null
+    }
+    // A modelled arm is over all the rest wherever it is, but for what lies on it.
+    const { viewWidth, viewHeight } = this.renderFrame
+    const { drawingBufferWidth: width, drawingBufferHeight: height } = this.gl
+    for (const { layer, over } of this.armVariants.modelledAt(point.x, point.y, { x: width / viewWidth, y: height / viewHeight }, width, height)) {
+      const on = pick(this.touchLayers.filter(({ paint }) => (over as readonly unknown[]).includes(paint) && taken(paint)))
+      if (on) return on
+      if (taken(layer)) return packageLayerOf(layer.source)
+    }
+    return pick(this.touchLayers.filter(({ paint }) => !(under as ReadonlySet<unknown>).has(paint) && taken(paint)))
   }
 
   private hitAmong(clientX: number, clientY: number, layers: TouchPaintLayer[]): VisibleTouchHit | null {
+    const point = this.touchable(clientX, clientY)
+    return point && this.touchAtlas ? hitTestVisibleTouch(point.x, point.y, layers, this.touchAtlas, this.renderFrame) : null
+  }
+
+  /** The canvas point under a point in client coordinates, while what is drawn there can be told; else null. */
+  private touchable(clientX: number, clientY: number): { x: number; y: number } | null {
     const canvas = this.gl.canvas
     if (
       this.disposed ||
@@ -540,7 +562,7 @@ export class Anime25DStage<Measured = unknown> {
     ) {
       return null
 }
-    const point = touchPointInView(
+    return touchPointInView(
       clientX,
       clientY,
       canvas.getBoundingClientRect(),
@@ -549,15 +571,6 @@ export class Anime25DStage<Measured = unknown> {
         height: this.renderFrame.viewHeight,
       },
     )
-    return point
-      ? hitTestVisibleTouch(
-          point.x,
-          point.y,
-          layers,
-          this.touchAtlas,
-          this.renderFrame,
-        )
-      : null
   }
 
   private adoptPackage(state: PackageState<Measured>): void {

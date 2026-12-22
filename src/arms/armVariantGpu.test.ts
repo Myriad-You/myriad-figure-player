@@ -1007,6 +1007,59 @@ test('what a bust wears stays where it is given while her arm hangs, its hand ou
   }
 })
 
+test('a modelled arm is picked where it is drawn: as its gesture raised or aimed, as the portrait\'s arm hanging, under what it wears', () => {
+  const { ledger, presenter, outfit, frame, done } = setUp()
+  try {
+    const { layers, binding } = outfit({ L: ['wave', 'point'], R: [] })
+    presenter.adopt(binding)
+    const { width, height } = FIGURE_CANVAS
+    // Each pixel read back is as opaque as this.
+    let alpha = 255
+    ledger.read = (into) => { (into as Uint8Array).fill(alpha) }
+    let t = 0
+    const run = (frames: number) => { for (let i = 0; i < frames; i++) frame(t += 1 / 60) }
+    const at = (x: number, y: number) => presenter.modelledAt(x, y, { x: 1, y: 1 }, width, height).map(({ layer }) => layer.source.name)
+    run(30)
+    assert.deepEqual(at(60, 200), ['handwear-L'])
+    presenter.request('L', 'wave')
+    run(150)
+    assert.deepEqual(at(60, 200), ['arm-variant-wave-L'])
+    presenter.aim('L', { out: 0.5, up: -0.2, forward: 0.4, hand: 'wave' })
+    run(120)
+    assert.deepEqual(at(60, 200), ['arm-variant-wave-L'])
+    // Past the canvas nothing is asked, and where the arm is not drawn it is not there.
+    assert.deepEqual([at(-1, 200), at(60, height)], [[], []])
+    alpha = 20
+    assert.deepEqual(at(60, 200), [])
+    alpha = 255
+    // Its gestures' own pictures are never what is picked: the flat arm on the other side is.
+    assert.deepEqual([...presenter.modelledLayers()].map(({ source }) => source.name), ['arm-variant-wave-L', 'arm-variant-point-L'])
+    // Something worn about its wrist lies on it, on the forearm and the hand; on the upper arm what the portrait draws in front does too.
+    const { arm } = presenter.modelledArms()[0]
+    const piece = layers.find(({ source }) => source.name === 'face')!
+    arm.carried = { upper: [], lower: [piece] }
+    const { pose } = presenter.drawnArms()[0].now!.frame
+    const over = ([x, y]: readonly number[]) => presenter.modelledAt(x, y, { x: 1, y: 1 }, width, height)[0].over
+    const middle = (a: readonly number[], b: readonly number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+    const front = arm.front as readonly unknown[]
+    assert.deepEqual(over(middle(pose.e, pose.w)), [piece])
+    assert.deepEqual(over(middle(pose.s, pose.e)), [piece, ...front])
+    presenter.dispose()
+    // A standing figure's as well.
+    presenter.adopt(outfit({ L: [], R: ['wave', 'chin'] }).binding)
+    presenter.aim('L', null)
+    presenter.request('L', null)
+    run(30)
+    assert.deepEqual(at(200, 200), ['handwear-R'])
+    presenter.request('R', 'chin')
+    run(150)
+    assert.deepEqual(at(200, 200), ['arm-variant-chin-R'])
+  }
+  finally {
+    done()
+  }
+})
+
 for (const [whose, side, model, flat] of [['a bust', 'L', 'wave', 'point'], ['a standing figure', 'R', 'chin', 'wave']] as const) {
   test(`${whose}'s gesture with no model comes up flat once the modelled arm is down and out, and that is back once it is down`, () => {
     const { presenter, warned, outfit, frame, done } = setUp()

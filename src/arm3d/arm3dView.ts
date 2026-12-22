@@ -299,6 +299,56 @@ export class Arm3DView {
    */
   draw(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number, surface?: Arm3DSurface | null): void {
     const gl = this.gl
+    const px = bound.px
+    const { t, own, pose, hand, wrist } = this.drawAlone(bound, frame, width, height)
+    // Onto the figure.
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    const c = this.layOn(t, frame, width, height)
+    if (surface) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, surface.framebuffer)
+      c.set1f('uFlat', surface.height)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      // Again where its hand and wrist are, at their own height.
+      markArm3DHand(gl, this.handProgram, ARM3D_STENCIL, frame, px, [[own.wrist, wrist], [own.hand, hand]], () => drawArm3DWhole(own.kit, bound, pose, frame, t, px, true))
+      gl.useProgram(c.program)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, t.resolvedTexture)
+      c.set1f('uFlat', surface.hand)
+      gl.bindVertexArray(this.vao)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.disable(gl.STENCIL_TEST)
+      gl.stencilMask(255)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    }
+    gl.bindVertexArray(null)
+  }
+
+  /** What of the arm's target is the figure's, onto the framebuffer bound; returns its program, in use. */
+  private layOn(t: Arm3DTarget, frame: Arm3DFrame, width: number, height: number): Arm3DView['compositeProgram'] {
+    const gl = this.gl
+    const c = this.compositeProgram
+    gl.useProgram(c.program)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, t.resolvedTexture)
+    c.set1i('uArm', 0)
+    c.set2f('uPixel', 1 / width, 1 / height)
+    c.set2f('uToView', frame.view.width / width, frame.view.height / height)
+    const feet = Math.min(16, frame.foot.length)
+    for (let i = 0; i < feet; i += 1) this.feet.set(frame.foot[i], i * 2)
+    if (!feet) this.feet.fill(0, 0, 2)
+    c.setv('uFoot[0]', 2, this.feet, Math.max(2, feet * 2))
+    c.set1i('uFeet', feet)
+    c.set2f('uSides', Math.max(-1e9, frame.sides[0]), Math.min(1e9, frame.sides[1]))
+    c.set1f('uAlpha', frame.presence)
+    c.set1f('uFlat', 0)
+    gl.bindVertexArray(this.vao)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    return c
+  }
+
+  /** The arm into its own target (`resolved`) only. Leaves the figure's buffer bound, the scissor off and blending on. */
+  private drawAlone(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number): { t: Arm3DTarget; own: Arm3DOwn; pose: Arm3DPose; hand: Arm3DMesh; wrist: Arm3DMesh } {
+    const gl = this.gl
     const t = this.ensureTarget(width, height)
     const px = bound.px
     const own = this.own(bound)
@@ -344,44 +394,34 @@ export class Arm3DView {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.resolved)
     gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
     drawArm3DGap(own.kit, bound, pose, hand, frame, t, px)
-    // Onto the figure (the gap pass leaves the scissor off and blending on).
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, width, height)
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    const c = this.compositeProgram
-    gl.useProgram(c.program)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, t.resolvedTexture)
-    c.set1i('uArm', 0)
-    c.set2f('uPixel', 1 / width, 1 / height)
-    c.set2f('uToView', frame.view.width / width, frame.view.height / height)
-    const feet = Math.min(16, frame.foot.length)
-    for (let i = 0; i < feet; i += 1) this.feet.set(frame.foot[i], i * 2)
-    if (!feet) this.feet.fill(0, 0, 2)
-    c.setv('uFoot[0]', 2, this.feet, Math.max(2, feet * 2))
-    c.set1i('uFeet', feet)
-    c.set2f('uSides', Math.max(-1e9, frame.sides[0]), Math.min(1e9, frame.sides[1]))
-    c.set1f('uAlpha', frame.presence)
-    c.set1f('uFlat', 0)
-    gl.bindVertexArray(this.vao)
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
-    if (surface) {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, surface.framebuffer)
-      c.set1f('uFlat', surface.height)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
-      // Again where its hand and wrist are, at their own height.
-      markArm3DHand(gl, this.handProgram, ARM3D_STENCIL, frame, px, [[own.wrist, wrist], [own.hand, hand]], () => drawArm3DWhole(own.kit, bound, pose, frame, t, px, true))
-      gl.useProgram(c.program)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, t.resolvedTexture)
-      c.set1f('uFlat', surface.hand)
-      gl.bindVertexArray(this.vao)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
-      gl.disable(gl.STENCIL_TEST)
-      gl.stencilMask(255)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    }
+    return { t, own, pose, hand, wrist }
+  }
+
+  /**
+   * How opaque the arm is (0…1) at a pixel of the figure's buffer (`width` × `height`, `y` down), drawn again by itself
+   * to be read: the figure's buffer is left as it is. For a tool's pick, never while a frame is drawn.
+   */
+  alphaAt(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number, x: number, y: number): number {
+    if (!(x >= 0 && y >= 0 && x < width && y < height)) return 0
+    const gl = this.gl
+    const { t } = this.drawAlone(bound, frame, width, height)
+    const column = Math.floor(x)
+    const row = height - 1 - Math.floor(y)
+    // As it is laid on the figure (cut where her picture ends), in a target it is done with.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.cover)
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(column, row, 1, 1)
+    gl.disable(gl.BLEND)
+    this.layOn(t, frame, width, height)
+    gl.enable(gl.BLEND)
+    gl.disable(gl.SCISSOR_TEST)
     gl.bindVertexArray(null)
+    const pixel = new Uint8Array(4)
+    gl.readPixels(column, row, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    return pixel[3] / 255
   }
 
   /** What is drawn next goes to `framebuffer` (the figure's surface for the light), or with null to the figure's buffer again. */
