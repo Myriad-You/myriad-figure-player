@@ -171,7 +171,7 @@ export function arm3DWornHanging(x: number, y: number, wearing: Arm3DWearing, bo
   }
   const nearest = starts.map(([hx, hy]) => at(hx, hy)).sort((a, b) => a.off - b.off).slice(0, 6).map((from) => {
     let it = from
-    for (let step = from.off; step > 0.01; step /= 2) {
+    for (let step = from.off; step > 0.01 && step < Infinity; step /= 2) {
       for (let more = true, tries = 0; more && tries < 20; tries++) {
         more = false
         const { x: hx, y: hy } = it.put

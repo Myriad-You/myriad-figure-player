@@ -94,6 +94,7 @@ test('a piece put on the raised arm hangs where it is drawn there again, on the 
     const put = arm3DWornHanging(ox, oy, flat)
     assert.ok(near(put.x, put.y) < least + 0.5, `${ox},${oy}: ${near(put.x, put.y)} of ${least}`)
   }
+  assert.ok(arm3DWornHanging(1.7e308, -1.7e308, flat), 'however far off, it comes to an end')
   // A corner of a piece goes with its piece's bone, not the one it is itself nearest.
   assert.deepEqual([arm3DWornNow(5, 95, flat).bone, arm3DWornNow(5, 95, flat, 1).bone], [0, 1])
 })
