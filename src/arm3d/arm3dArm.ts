@@ -1071,8 +1071,9 @@ export class Arm3DSide {
       }
       pose = { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried) }
     }
-    if (this.pieceBones.length > 0) this.carryTo(this.unleaned = arm3DWornAt(pose, this.hanging!, g.bound.shape, this.restNear >= 1))
-    else this.unleaned = pose
+    // (With nothing worn yet as well: an editor asks where its first piece goes, `wornPoint`.)
+    this.unleaned = arm3DWornAt(pose, this.hanging!, g.bound.shape, this.restNear >= 1)
+    this.carryTo(this.unleaned)
     // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
     for (const cloth of this.cloths) cloth.step(pose.s, pose.e, pose.w, 1 - this.restNear, Math.min(1 / 30, this.dt))
     // The body's lean and lift, which the figure's shader gives every layer after its own deformation: left out,

@@ -1,6 +1,6 @@
-import type { V3 } from './arm3dMath'
 // A piece worn on an arm (`mount` handwear, docs/format.md §5.3.7) while that arm is a modelled one: flat, as it is
 // drawn, it goes with the bone of the arm it lies nearest where the portrait's arm hangs.
+import type { V3 } from './arm3dMath'
 import type { Arm3DMotion, Arm3DPose, Arm3DShape } from './arm3dMotion'
 import { add, spin, sub } from './arm3dMath'
 

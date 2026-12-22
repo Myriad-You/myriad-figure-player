@@ -967,7 +967,6 @@ test('what a bust wears stays where it is given while her arm hangs, its hand ou
       const corners = Float32Array.from([x - 2, y - 2, x + 2, y - 2, x + 2, y + 2, x - 2, y + 2])
       return { ...layers[0], source: { ...layers[0].source, x: x - 2, y: y - 2, w: 4, h: 4, name: `objects:piece-${'ab'[i]}`, role: 'objects', mount: 'handwear@l' }, rest: corners, deformed: corners.slice(), layerTransform: Float32Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1]), frameOpacity: 1, follows: false } as Anime25DGpuLayer
     })
-    presenter.carry(carriedPieces([...layers, ...worn]))
     let t = 0
     const step = (frames: number) => {
       for (let i = 0; i < frames; i++) {
@@ -981,6 +980,13 @@ test('what a bust wears stays where it is given while her arm hangs, its hand ou
     })
     const off = (a: number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
     step(5)
+    // With nothing worn yet: where an editor finds its first piece's place.
+    for (const [x, y] of [cuff, palm]) {
+      const { x: hx, y: hy } = presenter.wornPoint('L', 'hanging', x, y)!
+      assert.ok(off([hx, hy], [x, y]) < 0.01, `${hx} ${hy} for ${x} ${y}`)
+    }
+    presenter.carry(carriedPieces([...layers, ...worn]))
+    step(1)
     const resting = at()
     assert.ok(off(resting[0], cuff) < 0.01 && off(resting[1], palm) < 0.01, `${resting}`)
     assert.deepEqual([cuff, palm].map(([x, y]) => presenter.wornPoint('L', 'now', x, y)!.bone), [1, 2])
