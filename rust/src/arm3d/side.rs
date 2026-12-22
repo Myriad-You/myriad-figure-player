@@ -16,7 +16,7 @@ use super::model::{ArmModel, Shape};
 use super::motion::{Hang, Motion, Pose, forearm_over};
 use super::picture::Tex;
 use super::prepare::{self, AtlasPixels, PortraitOn, Rect, Source as Layer, compose, cut_sides, ground_clip, ink, project, split, upper_arm_alone, wrist_tone};
-use super::reach::{Aim, Held, Stance, Transit, aim_bones, aim_hand, aim_of, carry_hand, held_off, held_stance};
+use super::reach::{Aim, HeldOff, Stance, Transit, aim_bones, aim_hand, aim_of, carry_hand, held_off, held_stance};
 
 /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its
 /// sleeve, in about this long. `HANDOVER`: a standing figure's modelled arm comes in over its
@@ -259,7 +259,7 @@ struct Gesture {
     exact: f64,
     cuff: f64,
     /// Where its hand is held off where it is drawn (`armVariant.held`); none held as drawn.
-    held: Option<Held>,
+    held: Option<HeldOff>,
     own: Wear,
 }
 
@@ -1097,7 +1097,7 @@ impl Side {
             }
             Some(worn) => {
                 let w = &self.gestures[worn];
-                if worn != gi && takes_picture(w.near, || hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0), &self.gestures[gi].bound.drawn_hand, &pose.hand) {
+                if worn != gi && takes_picture(w.near, || hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0, false), &self.gestures[gi].bound.drawn_hand, &pose.hand) {
                     self.worn = Some(gi);
                 }
             }

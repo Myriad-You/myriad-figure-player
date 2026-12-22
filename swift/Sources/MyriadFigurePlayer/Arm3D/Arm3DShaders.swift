@@ -275,6 +275,10 @@ extension Arm3D {
                 al *= mix(1.0, drawn_here, exact * (1.0 - fin));
             }
             al *= mix(1.0, full.a, exact * fin * worn);
+            // Nor what lies beside the drawn hand: a finger found a little off its drawn one would wear the hair or the cloth
+            // there. (A finger only: the cut-out misses a palm's shadow. And a bust's: a standing figure's is found well enough,
+            // and its cut-out misses more.)
+            al *= mix(1.0, smoothstep(0.35, 0.65, t_s.a * in_pic), exact * fin * (1.0 - u.h.z) * step(0.001, v.along));
             if (u.solid.a > 0.0) {
                 float under = exact * smoothstep(0.85, 0.98, hand2) * t_s.a * in_pic * worn;
                 return float4(mix(mix(mix(u.solid.rgb, t_s.rgb, under), full.rgb, held), hung.rgb, hang_hand * hung.a) * al, al);

@@ -391,6 +391,11 @@ private func squeezed(_ hand: [V3]) -> [V3] {
     let hand = [V3(0, 0, 0), V3(10, 0, 0), V3(0, 10, 0)]
     let turned = hand.map { V3(-$0.y, $0.x, 0) }
     #expect(abs(Arm3D.handExactness(hand, turned, px: 1, full: 1, none: 5) - 1) < 1e-12)
+    // Larger: only a flat hand's, as far as one is made so.
+    let larger = turned.map { $0 * 1.4 }
+    #expect(Arm3D.handExactness(hand, larger, px: 1, full: 1, none: 3) == 0)
+    #expect(abs(Arm3D.handExactness(hand, larger, px: 1, full: 1, none: 3, flat: true) - 1) < 1e-12)
+    #expect(Arm3D.handExactness(hand, turned.map { $0 * 2.2 }, px: 1, full: 1, none: 3, flat: true) == 0)
     var off = hand; off[1].y += 3; off[2].y -= 3
     let half = Arm3D.handExactness(hand, off, px: 1, full: 1, none: 5)
     #expect(half > 0 && half < 1, "\(half)")

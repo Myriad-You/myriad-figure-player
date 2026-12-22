@@ -99,14 +99,14 @@ extension Arm3D {
 
     /// `Arm3DHeld`: where a gesture holds the hand off where it is drawn (`armVariant.held`): the arm's bones as drawn and
     /// as held, and the aim that holds it there.
-    struct Held: Sendable {
+    struct HeldOff: Sendable {
         var drawn, held: (du: V3, df: V3)
         var aim: Aim
     }
 
     /// `arm3DHeldOff`: `off`, as the package has it, from the bones as drawn; none where there is none, or it is not
     /// numbers. One further than it may be is taken as far as it may.
-    static func heldOff(_ off: JSONValue?, drawn: (du: V3, df: V3), side: Double, upper: Double, fore: Double) -> Held? {
+    static func heldOff(_ off: JSONValue?, drawn: (du: V3, df: V3), side: Double, upper: Double, fore: Double) -> HeldOff? {
         guard case .object(let fields)? = off else { return nil }
         func of(_ key: String, _ missing: Double? = nil) -> Double? {
             guard let value = fields[key] else { return missing }
@@ -118,13 +118,13 @@ extension Arm3D {
         let aim = Aim(out: at.out + clamp(out, -heldReach, heldReach), up: at.up + clamp(up, -heldReach, heldReach),
                       forward: at.forward + clamp(forward, -heldReach, heldReach), swivel: at.swivel + clamp(swivel, -heldSwivel, heldSwivel), hand: nil)
         let (du, df) = aimBones(aim, side: side, upper: upper, fore: fore)
-        return Held(drawn: drawn, held: (du, df), aim: aim)
+        return HeldOff(drawn: drawn, held: (du, df), aim: aim)
     }
 
     /// `arm3DHeldStance`: a gesture's own motion moved to where it is held, by as much as it is up: each bone turned as
     /// the drawn one is to the held one, and the hand with the forearm as an aim's is (a figure's, `modelled`, turned as
     /// a hand on an arm; a bust's in the picture's plane).
-    static func heldStance(_ stance: Stance, _ at: Held, modelled: Bool) -> Stance {
+    static func heldStance(_ stance: Stance, _ at: HeldOff, modelled: Bool) -> Stance {
         let by = 1 - stance.hanging
         if by <= 0 { return stance }
         func turned(_ v: V3, _ a: V3, _ b: V3) -> V3 { norm(carry(v, a, norm(add(mul(a, 1 - by), mul(b, by))))) }

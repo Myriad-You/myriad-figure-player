@@ -1529,3 +1529,14 @@ fn hidden_fingers_are_whole_numbers_however_written() {
     assert!(with(serde_json::json!([2.5])).is_none());
     assert!(with(serde_json::json!([-1])).is_none());
 }
+
+#[test]
+fn a_busts_drawn_hand_is_as_drawn_larger_or_smaller_too() {
+    use super::math::hand_exactness;
+    let drawn = [[0.0, 0.0, 0.0], [30.0, 0.0, 0.0], [0.0, 40.0, 5.0], [22.0, 31.0, 0.0]];
+    let laid = |size: f64| drawn.map(|[x, y, z]: [f64; 3]| [80.0 - size * y, 7.0 + size * x, z]);
+    assert!(hand_exactness(&drawn, &laid(1.0), 1.0, 1.0, 4.0, false) > 1.0 - 1e-9);
+    assert_eq!(hand_exactness(&drawn, &laid(1.4), 1.0, 1.0, 4.0, false), 0.0, "one modelled whole is not grown");
+    assert!(hand_exactness(&drawn, &laid(1.4), 1.0, 1.0, 4.0, true) > 1.0 - 1e-9);
+    assert_eq!(hand_exactness(&drawn, &laid(2.2), 1.0, 1.0, 4.0, true), 0.0, "past what an aimed hand grows");
+}

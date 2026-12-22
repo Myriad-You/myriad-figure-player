@@ -107,7 +107,7 @@ const HELD_SWIVEL: f64 = 0.5;
 /// `Arm3DHeld`: where a gesture holds the hand off where it is drawn (`armVariant.held`): the arm's bones (`(du, df)`)
 /// as drawn and as held, and the aim that holds it there.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Held {
+pub(crate) struct HeldOff {
     drawn: (V3, V3),
     held: (V3, V3),
     pub(crate) aim: Aim,
@@ -115,7 +115,7 @@ pub(crate) struct Held {
 
 /// `arm3DHeldOff`: `off`, as the package has it, from the bones as drawn; none where there is none, or it is not
 /// numbers. One further than it may be is taken as far as it may.
-pub(crate) fn held_off(off: Option<&serde_json::Value>, drawn: (V3, V3), side: f64, upper: f64, fore: f64) -> Option<Held> {
+pub(crate) fn held_off(off: Option<&serde_json::Value>, drawn: (V3, V3), side: f64, upper: f64, fore: f64) -> Option<HeldOff> {
     let off = off?;
     let of = |key: &str| off.get(key)?.as_f64().filter(|n| n.is_finite());
     let or_none = |key: &str| if off.get(key).is_some() { of(key) } else { Some(0.0) };
@@ -131,13 +131,13 @@ pub(crate) fn held_off(off: Option<&serde_json::Value>, drawn: (V3, V3), side: f
         swivel: at.swivel + swivel.clamp(-HELD_SWIVEL, HELD_SWIVEL),
         hand: None,
     };
-    Some(Held { drawn, held: aim_bones(&aim, side, upper, fore), aim })
+    Some(HeldOff { drawn, held: aim_bones(&aim, side, upper, fore), aim })
 }
 
 /// `arm3DHeldStance`: a gesture's own motion moved to where it is held, by as much as it is up: each bone turned as the
 /// drawn one is to the held one, and the hand with the forearm as an aim's is (a figure's, `modelled`, turned as a hand
 /// on an arm; a bust's in the picture's plane).
-pub(crate) fn held_stance(stance: Stance, at: &Held, modelled: bool) -> Stance {
+pub(crate) fn held_stance(stance: Stance, at: &HeldOff, modelled: bool) -> Stance {
     let by = 1.0 - stance.hanging;
     if by <= 0.0 {
         return stance;

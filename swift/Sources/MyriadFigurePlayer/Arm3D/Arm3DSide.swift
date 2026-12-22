@@ -205,7 +205,7 @@ extension Arm3D {
         var exact: Double
         var cuff: Double
         /// Where its hand is held off where it is drawn (`armVariant.held`); none held as drawn.
-        var held: Held?
+        var held: HeldOff?
         var own: Wear
 
         /// `heldPicture`: its layer's vertices in its picture, as they rest in its box.

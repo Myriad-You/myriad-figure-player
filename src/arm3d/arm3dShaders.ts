@@ -229,6 +229,10 @@ void main() {
   if (vUv.y >= -1.5) al *= mix(1.0, drawnHere, uExact * (1.0 - fin));
   // Except the drawing's empty ground: a finger modelled a little wider than drawn would wear the canvas about its tip.
   al *= mix(1.0, full.a, uExact * fin * worn);
+  // Nor what lies beside the drawn hand: a finger found a little off its drawn one would wear the hair or the cloth
+  // there. (A finger only: the cut-out misses a palm's shadow. And a bust's: a standing figure's is found well enough,
+  // and its cut-out misses more.)
+  al *= mix(1.0, smoothstep(0.35, 0.65, texture(uHand, vPic).a * inPic), uExact * fin * (1.0 - uHandHang) * step(0.001, vAlong));
   if (uSolid.a > 0.0) {
     // Held in the drawn pose, a part's outline inside the drawn hand is not on the drawing (a hidden thumb's
     // would stand as a pale stick by the wrist, a curled finger's would double its drawn lines): the drawing there.

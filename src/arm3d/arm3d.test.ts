@@ -6,7 +6,7 @@ import test from 'node:test'
 import { deformLayers, settleDependentLayers } from '../stage/layerFrameDeformation'
 import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
 import { arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
-import { similarity2D } from './arm3dMath'
+import { handExactness, similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
 import { ARM3D_INK, arm3DCutSides, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
@@ -1301,4 +1301,16 @@ test('a bust\'s hand comes up before the body, not swung out past where it is ra
   assert.ok(past <= 1, `${past.toFixed(1)} px out past where it hangs`)
   assert.ok(inside && out < 8, `${out.toFixed(1)} px out past where it is raised to`)
   assert.ok(front > 50, `${front.toFixed(1)} toward the viewer`)
+})
+
+void test('a bust\'s drawn hand is as drawn turned, moved, and larger or smaller; not in another shape', () => {
+  const drawn: V3[] = [[0, 0, 0], [30, 0, 0], [0, 40, 5], [22, 31, 0]]
+  const laid = (size: number): V3[] => drawn.map(([x, y, z]) => [80 - size * y, 7 + size * x, z])
+  assert.ok(handExactness(drawn, laid(1), 1, 1, 4) > 1 - 1e-9)
+  assert.equal(handExactness(drawn, laid(1.4), 1, 1, 4), 0, 'one modelled whole is not grown')
+  assert.ok(handExactness(drawn, laid(1.4), 1, 1, 4, true) > 1 - 1e-9)
+  assert.equal(handExactness(drawn, laid(2.2), 1, 1, 4, true), 0, 'past what an aimed hand grows')
+  const bent = laid(1.4)
+  bent[2] = [bent[2][0] + 9, bent[2][1] - 9, 0]
+  assert.equal(handExactness(drawn, bent, 1, 1, 4, true), 0)
 })
