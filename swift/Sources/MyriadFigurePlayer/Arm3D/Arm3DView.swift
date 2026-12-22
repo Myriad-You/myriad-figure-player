@@ -139,6 +139,8 @@ extension Arm3D {
             var handTextures: [MTLTexture]
             var marks: Marks?
             var handMark: HandMark?
+            /// The drawn hand laid where the modelled one is not, as it marks her surface: its uniforms and textures.
+            var wholeMark: (u: U, textures: [MTLTexture])?
         }
 
         let device: MTLDevice
@@ -160,6 +162,7 @@ extension Arm3D {
             Key(program: .sleeve, blend: .mark, into: .canvas), Key(program: .hand, blend: .mark, into: .canvas),
             Key(program: .sleeve, blend: .mark, into: .frame), Key(program: .hand, blend: .mark, into: .frame),
             Key(program: .surfaceArm, blend: .over, into: .frame), Key(program: .surfaceHand, blend: .over, into: .frame),
+            Key(program: .whole, blend: .mark, into: .frame),
         ]
         private let repeatSampler: MTLSamplerState, clampSampler: MTLSamplerState
         private var textures: [UInt64: MTLTexture] = [:]
@@ -608,6 +611,14 @@ extension Arm3D {
                 hu.set(Self.line, 0, 0, 0, 1)
                 handMarkU = hu
             }
+            // And the drawn hand laid where the modelled one is not, on her surface.
+            var wholeMark: (u: U, textures: [MTLTexture])?
+            if surface, var u = wholeU(true) {
+                onFrame(&u)
+                u.at(Self.sides, 2, origin.x)
+                u.at(Self.sides, 3, origin.y)
+                wholeMark = (u, wholeGroup)
+            }
             // Into the arm's own target.
             let p = MTLRenderPassDescriptor()
             p.colorAttachments[0].texture = t.msaa
@@ -721,7 +732,7 @@ extension Arm3D {
             if let handMarkU, let w = handBuffers(wrist, pic: nil, hang: nil), let hm = handBuffers(hand, pic: nil, hang: nil) {
                 handMark = HandMark(u: handMarkU, wrist: w, hand: hm)
             }
-            return Pass(composite: comp, canvasOrigin: canvasOrigin, resolved: t.resolved, sleeveTextures: sleeveGroup, handTextures: handGroup, marks: marks, handMark: handMark)
+            return Pass(composite: comp, canvasOrigin: canvasOrigin, resolved: t.resolved, sleeveTextures: sleeveGroup, handTextures: handGroup, marks: marks, handMark: handMark, wholeMark: wholeMark)
         }
 
         /// Lays the arm rendered last onto her canvas (`e` open on it, upside down, her canvas's viewport set).
@@ -763,8 +774,8 @@ extension Arm3D {
         }
 
         /// Lays the arm rendered last on her surface for the light (`e` open on it with its stencil cleared, her canvas's
-        /// viewport set): flat at an arm's height, and again where its hand and wrist are at a hand's, what lies behind it
-        /// no part of its surface.
+        /// viewport set): flat at an arm's height, and again where its hand and wrist are (the drawn hand laid where the
+        /// modelled one is not too) at a hand's, what lies behind it no part of its surface.
         func layOnSurface(_ e: MTLRenderCommandEncoder, _ arm: Pass) {
             guard use(e, .surfaceArm, .off, .over, .frame) else { return }
             bind(e, [arm.resolved])
@@ -777,6 +788,11 @@ extension Arm3D {
             uniforms(e, h.u)
             draw(e, h.wrist)
             draw(e, h.hand)
+            if let whole = arm.wholeMark, use(e, .whole, .markArm, .mark, .frame) {
+                bind(e, whole.textures)
+                uniforms(e, whole.u)
+                full(e)
+            }
             guard use(e, .surfaceHand, .onArm, .over, .frame) else { return }
             bind(e, [arm.resolved])
             uniforms(e, arm.composite)
