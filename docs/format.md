@@ -1375,7 +1375,7 @@ the head goes behind the hair as that side turns away.
 | `back` | number | yes | [−1, 1], at least 0.02 from `past` |
 | `under` | string | one of the two | not one of `layers` |
 | `over` | string | one of the two | not one of `layers` |
-| `seconds` | number | no | [0, 2]; 0.15 when absent |
+| `seconds` | number | no | [0, 2]; 0.3 when absent |
 
 - The axis is read as the stage draws the frame, after the motion envelope and the pose's own inertia: the same value
   that picks the turn keyforms (§5.8), ±1 the full turn.

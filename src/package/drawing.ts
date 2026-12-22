@@ -37,8 +37,8 @@ export interface Anime25DDrawing {
   clips?: Anime25DDrawClip[]
 }
 
-/** How long a move is faded over when its switch does not say. */
-export const DRAW_SWITCH_SECONDS = 0.15
+/** How long a move is faded over when its switch does not say. Half of it is seen: the other place fades in first, under what will cover it. */
+export const DRAW_SWITCH_SECONDS = 0.3
 /** The least a switch's `past` and `back` lie apart: more than a head held still sways. */
 export const DRAW_SWITCH_MARGIN = 0.02
 const MAX_SWITCH_SECONDS = 2
