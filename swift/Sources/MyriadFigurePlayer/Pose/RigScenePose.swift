@@ -53,7 +53,7 @@ extension RigSceneMotion {
         let sticker: PoseValue = .of(frame.thinkingSticker) {
             .record(["time": .number(frame.time), "amount": .number($0.amount), "x": .number($0.x), "y": .number($0.y), "size": .number($0.size)])
         }
-        return FigurePose(.record([
+        let taken: PoseValue = .record([
             "version": .number(Double(FigurePose.version)),
             "figure": .text(key),
             "time": .number(time),
@@ -66,7 +66,11 @@ extension RigSceneMotion {
             "browOverHair": .number(layers.contains { $0.entry.source.role == "eyebrow" } ? brows.shown : 0),
             "sticker": sticker,
             "arms": modelled.taken(frame.arms),
-        ]))
+        ])
+        // (Said only for a figure with switches.)
+        guard !frame.switched.isEmpty, case .record(var fields) = taken else { return FigurePose(taken) }
+        fields[RigRawJSON.Key("switched")] = .numbers(frame.switched)
+        return FigurePose(.record(fields))
     }
 
     /// The frame that draws `pose`; nil if it is not of this figure, whole: every layer, vertex and arm she is drawn with.
@@ -124,6 +128,12 @@ extension RigSceneMotion {
                   let size = thinking["size"]?.finite else { return nil }
             sticker = .init(x: x, y: y, size: size, amount: amount, phase: RigThinkingSticker.phase(time))
         }
+        var switched: [Double] = []
+        // (A pose that does not say moves none.)
+        if let said = of["switched"] {
+            guard let shares = said.numbers(document.drawing?.switches.count ?? 0) else { return nil }
+            switched = shares
+        }
         guard let own = of["arms"], let arms = modelled.drawn(pose: own) else { return nil }
         // (What the renderer reads of a frame is said above; a presentation is a frame's, and says nothing of this one.)
         var still = presentation
@@ -132,6 +142,7 @@ extension RigSceneMotion {
                           bodyLift: lift, mouthTexture: mouth, thinkingSticker: sticker, bodyPivot: SIMD2(pivotX, pivotY), bodyBendHeight: bend, bodyRoll: atan2(sine, cosine))
         frame.posed = (time, cry)
         frame.order = sequence.map { layers[Int($0)].id }
+        frame.switched = switched
         // (A glint passes, and is no part of a pose.)
         frame.browsOverHair = browsOverHair
         frame.arms = arms.draws; frame.follows = modelled.follows(); frame.worn = arms.worn; frame.armPictures = modelled.pictures

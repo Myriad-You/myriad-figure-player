@@ -23,6 +23,9 @@ public struct RigSceneMotion: Sendable {
         /// The layer ids in the order to draw them: a standing figure's freer leg over the other (legOrder.ts drawOrder,
         /// player.ts:652, 49af12386). Nil draws them as bound.
         public var order: [Int]? = nil
+        /// How far each of the package's switches has moved its layers from their place in `order`, 0…1 (docs/format.md
+        /// §5.15.1); empty for a package without any, and then none is moved.
+        public var switched: [Double] = []
         /// How much of her brows shows through her front hair this frame (faceFrames.ts browOverHairShown), 0 at rest.
         public var browsOverHair = 0.0
         /// Her jewellery's glints showing now, each drawn right after its piece (accessoryGlint.ts).
@@ -63,6 +66,9 @@ public struct RigSceneMotion: Sendable {
     /// Which of a standing figure's legs draws over the other; rebuilt with the layers, as upstream keys it by them.
     public private(set) var legOrder: RigLegOrder?
     private(set) var brows = RigBrowsOverHair()
+    /// How far the package's switches have moved its layers, and whether a frame of this package has been presented yet.
+    private(set) var switches = RigDrawSwitches()
+    private var shown = false
     /// Her jewellery catching the light now and then (accessoryGlint.ts), for the outfit taken.
     public private(set) var glints = RigAccessoryGlint.Glints(found: [],faceWidth: 0)
     /// Her drawn gesture arms, raised as her driver asks (armVariantPresenter.ts), on the sides not modelled.
@@ -231,11 +237,19 @@ public struct RigSceneMotion: Sendable {
             let pitch = next.secondary.figure?.pitch
             next.secondary.standing = next.standing!.step(elapsed: elapsed,body: input.driver.body,physics: input.driver.phys,across: pitch?.hipsAcross ?? 0,down: pitch?.hipsDown ?? 0)
         }
+        // (At once until she has been drawn: what is first seen is not seen changing places.)
+        next.moveLayers(input.driver,elapsed: shown ? elapsed : .infinity)
         var index = 0
         for i in next.bindings.layers.indices where next.bindings.layers[i].hair != nil {
             next.bindings.layers[i].hair = hair[index]; next.bindings.layers[i].local = hair[index].binding; index += 1
         }
         self = next
+    }
+    /// Moves on what the package's switches have moved, as her head is turned. (A function of its own: its copy of the document is gone
+    /// before anything deeper.)
+    private mutating func moveLayers(_ driver: RigDriver, elapsed: Double) {
+        guard let drawing = bindings.geometry.artwork.document.drawing else { return }
+        switches.step(drawing.switches,yaw: driver.angleX,pitch: driver.angleY,dt: elapsed)
     }
     public mutating func present(physical input: RigPhysicalMotion.Input, visible: RigVisibleMotion.Input) throws -> Frame {
         var next = self
@@ -269,6 +283,9 @@ public struct RigSceneMotion: Sendable {
         for i in bindings.layers.indices { try presentLayer(i,sample: sample,change: change,required: required,driver: input.driver,time: input.time,dirty: &dirty,evaluated: &evaluated) }
         var frame = try settle(input,sample: sample,change: change,opacities: opacities,visible: visibleIDs,worked: worked,dirty: dirty,evaluated: evaluated,lifts: gestures.lifts(time: visible.time))
         frame.browsOverHair = brows.step(RigBrowsOverHair.target(visible.driver),time: visible.time)
+        // (Shown before she is ever stepped: where her head has them.)
+        if !shown, switches.shares.isEmpty { moveLayers(input.driver,elapsed: .infinity) }
+        frame.switched = switches.shares; shown = true
         presentArms(&frame)
         // The glints once she is deformed and her layers' opacities are known (stage.ts: deform, then glints.update).
         if glints.shining {
