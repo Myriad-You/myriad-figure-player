@@ -123,6 +123,8 @@ pub mod package;
 #[doc(hidden)]
 #[path = "clothes/piece_swing.rs"]
 pub mod piece_swing;
+#[path = "clothes/rest_brake.rs"]
+mod rest_brake;
 #[doc(hidden)]
 #[path = "clothes/pieces.rs"]
 pub mod pieces;

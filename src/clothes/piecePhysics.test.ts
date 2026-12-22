@@ -291,12 +291,12 @@ test('only a garment\'s piece with a moving part of its own swings', () => {
     parts: [{ ...part('flutter'), name: 'tail', layer: 'topwear:sailor-bow', box: [0, 0, 100, 200], ...overrides }],
   })
   const swings = (source: Anime25DPlaybackLayer, parts: Anime25DPartProfile | undefined): PiecePhysics | null =>
-    piecePhysicsFor(source, parts, undefined, Float32Array.from(rest), Uint16Array.from(indices), 400)
+    piecePhysicsFor(source, parts, undefined, Float32Array.from(rest), Uint16Array.from(indices), { y0: -400, y1: 0 })
   const bow = layer('topwear:sailor-bow', 'topwear:sailor-bow')
   assert.equal(swings(bow, profile({}))?.kind, 'bow')
   // The label names its kind where the id does not.
   const named = layer('topwear:trim', 'topwear:trim')
-  assert.equal(piecePhysicsFor(named, profile({ layer: 'topwear:trim' }), 'Sailor collar', Float32Array.from(rest), Uint16Array.from(indices), 400)?.kind, 'collar')
+  assert.equal(piecePhysicsFor(named, profile({ layer: 'topwear:trim' }), 'Sailor collar', Float32Array.from(rest), Uint16Array.from(indices), { y0: -400, y1: 0 })?.kind, 'collar')
   // Not a piece (a whole garment, or a layer of no piece); no part of its own; a part that does not move or shares its layer.
   assert.equal(swings(layer('topwear', 'topwear'), profile({ layer: 'topwear' })), null)
   assert.equal(swings(layer('topwear'), profile({ layer: 'topwear' })), null)

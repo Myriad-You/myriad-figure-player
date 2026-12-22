@@ -1,5 +1,6 @@
 import type { Anime25DPart, Anime25DPartProfile, Anime25DPlaybackLayer } from '../package/types'
 import { GARMENT_MESH_ROLES } from '../mesh/layerGrid'
+import { RestBrake } from './restBrake'
 
 /**
  * How a piece split out of a garment (docs/format.md §5.14) moves on its own, as a rigger would rig it by what it is,
@@ -172,6 +173,13 @@ const LEVER: Readonly<Record<PieceKind, number>> = { bow: 1, rope: 0.5, pendant:
  */
 const THROW = 1
 
+/**
+ * How far round its swing (rad) a joint is stepped at once, at most. A joint is sprung to the one before it too, up to
+ * 5.5 times its own spring, and a step diverges from about 0.45; the quickest unbraked, a pendulum as short as they are
+ * taken to be (3.5 Hz), goes 0.184 in 1/120 s and is not stepped finer.
+ */
+const FINEST = 0.2
+
 /** Where a turn starts to stiffen, as a share of its limit: below it cloth swings freely. */
 const KNEE = 0.6
 
@@ -194,6 +202,19 @@ function pendulumFrequency(length: number, faceHeight: number): number {
   return Math.sqrt(9.81 / metres) / (2 * Math.PI)
 }
 
+/** How far below the chin a bow is tied to hang on the chest, in face heights: at the throat it is 0.2–0.3, a sailor's 0.6–0.9. */
+const CHEST_DROP = 0.45
+/** What a bow on the hips or a limb is carried by. */
+const BELOW_CHEST = /pelvis|hip|waist|thigh|knee|leg|shin|ankle|foot|arm|elbow|wrist|hand/i
+
+/**
+ * Whether a piece is brought to rest once its body is still (restBrake.ts). All but a bow at the throat or on the
+ * waist, which rings out as its spring does. Told by where it is tied: a sailor's bow is often named a neck bow.
+ */
+export function pieceSettles(kind: PieceKind, part: Readonly<Pick<Anime25DPart, 'anchor' | 'bone'>>, face: Readonly<{ y0: number, y1: number }>): boolean {
+  return kind !== 'bow' || (!BELOW_CHEST.test(part.bone) && part.anchor[1] - face.y1 >= CHEST_DROP * (face.y1 - face.y0))
+}
+
 interface Chain {
   /** Joints at rest, in the layer's local px. */
   rest: Float32Array
@@ -213,10 +234,13 @@ interface Chain {
   carriedAcceleration: Float32Array
   /** Each joint's spring frequency (Hz): a pendulum's falls with its length. */
   frequency: Float32Array
+  /** The highest of them. */
+  quickest: number
   /** How far this chain turns, of its material's: a bow's loop, tied at both ends, turns half as far as its tail. */
   reach: number
   /** How far along the chain each joint is, 0 at its root to 1 at its tip. */
   along: Float32Array
+  brake: RestBrake
 }
 
 interface Skin {
@@ -240,8 +264,11 @@ export class PiecePhysics {
   /** The screen's linear map at rest (the first frame): which way is down as drawn. */
   private restMap: [number, number, number, number] | null = null
   private readonly faceHeight: number
+  /** Whether it is brought to rest once its body is still (restBrake.ts), or rings out as its spring does. */
+  private readonly settles: boolean
 
-  constructor(kind: PieceKind, material: PieceMaterial, rest: Float32Array, drawn: readonly number[], anchor: readonly [number, number], faceHeight: number) {
+  constructor(kind: PieceKind, material: PieceMaterial, rest: Float32Array, drawn: readonly number[], anchor: readonly [number, number], faceHeight: number, settles = true) {
+    this.settles = settles
     this.kind = kind
     this.material = material
     this.phase = (anchor[0] * 0.013 + anchor[1] * 0.007) % (2 * Math.PI)
@@ -262,6 +289,7 @@ export class PiecePhysics {
         chain.frequency[i] = material.frequency > 0
           ? material.frequency * arm * (1 + TAPER * (1 - material.bend) * (TAPER_PIVOT - chain.along[i]!))
           : pendulumFrequency(length, faceHeight)
+        chain.quickest = Math.max(chain.quickest, chain.frequency[i]!)
       }
       return chain
     })
@@ -288,6 +316,7 @@ export class PiecePhysics {
         chain.lastCarried.set(chain.carried)
         chain.carriedVelocity.fill(0)
         chain.carriedAcceleration.fill(0)
+        chain.brake.reset()
       }
       return false
     }
@@ -301,6 +330,8 @@ export class PiecePhysics {
         const tip = chain.count * 2 - 2
         const swiftest = THROW * this.material.maxAngle * chain.reach * Math.hypot(carried[tip]! - carried[0]!, carried[tip + 1]! - carried[1]!)
           * 2 * Math.PI * chain.frequency[chain.count - 1]! / STOP[this.kind]
+        // The joint carried fastest says how its body moves: a tilt carries a front's top and leaves its hem.
+        let ledX = 0; let ledY = 0; let pushed = 0
         for (let k = 0; k < chain.count * 2; k += 2) {
           let vx = (carried[k]! - lastCarried[k]!) / dt
           let vy = (carried[k + 1]! - lastCarried[k + 1]!) / dt
@@ -321,12 +352,19 @@ export class PiecePhysics {
           carriedAcceleration[k + 1] = ay * swung
           carriedVelocity[k] = vx
           carriedVelocity[k + 1] = vy
+          if (Math.hypot(vx, vy) > Math.hypot(ledX, ledY)) { ledX = vx; ledY = vy }
+          pushed = Math.max(pushed, size)
         }
+        if (this.settles) chain.brake.carry(dt, ledX, ledY, pushed / (2 * Math.PI * chain.frequency[chain.count - 1]!))
         lastCarried.set(carried)
       }
       const steps = Math.max(1, Math.ceil(dt / (1 / 120)))
       for (let s = 0; s < steps; s++) {
-        for (const chain of this.chains) this.step(chain, dt / steps, wind ? time - dt + (s + 1) * dt / steps : Number.NaN)
+        for (const chain of this.chains) {
+          // A braked spring is a quicker one: a short chain's is stepped finer, or it would run away.
+          const cuts = Math.max(1, Math.ceil(chain.brake.rate(2 * Math.PI * chain.quickest) * (dt / steps) / FINEST))
+          for (let c = 0; c < cuts; c++) this.step(chain, dt / steps / cuts, wind ? time - dt + (s + 1) * dt / steps : Number.NaN)
+        }
       }
     }
     for (const chain of this.chains) this.pose(chain)
@@ -376,7 +414,7 @@ export class PiecePhysics {
    * would lose its start against the limit and keep all of its stop, and flick the piece the other way.
    */
   private step(chain: Chain, h: number, time: number): void {
-    const { offset, velocity, carried, carriedAcceleration, frequency, count } = chain
+    const { offset, velocity, carried, carriedAcceleration, frequency, count, brake } = chain
     const m = this.material
     const rootX = carried[0]!; const rootY = carried[1]!
     const [ra, rb, rc, rd] = this.restMap!
@@ -389,6 +427,7 @@ export class PiecePhysics {
     // How hard a joint is sprung toward the line from the root through the joint before it, of its own spring, and
     // how that is damped: what keeps cloth from wriggling joint by joint.
     const straighten = 0.5 + 4 * m.bend
+    const damping = brake.damping(m.damping)
     // Where the joint before hangs, and so how far it is off that: the line is drawn through what has swung, not
     // through how a held pose has sheared the garment (or that share of a shear would be passed on down the cloth
     // and grow with it, and a skirt held in a turn would hang as if the body had not turned).
@@ -404,14 +443,14 @@ export class PiecePhysics {
       const restReach = Math.hypot(restX, restY) || 1
       const targetX = m.gravity * (rootX + (restX / restReach) * reach - kx)
       const targetY = m.gravity * (rootY + (restY / restReach) * reach - ky)
-      const omega = 2 * Math.PI * frequency[i]!
+      const omega = brake.rate(2 * Math.PI * frequency[i]!)
       const s = chain.along[i]!
       const lever = s ** LEVER[this.kind]
       const blown = sway ? sway * s * windAt(time, across - 0.9 * s) * omega * omega : 0
       const ux = offset[i * 2]!; const uy = offset[i * 2 + 1]!
       const vx = velocity[i * 2]!; const vy = velocity[i * 2 + 1]!
-      let ax = omega * omega * (targetX - ux) - 2 * m.damping * omega * vx - drive * lever * carriedAcceleration[i * 2]! + blown
-      let ay = omega * omega * (targetY - uy) - 2 * m.damping * omega * vy - drive * lever * carriedAcceleration[i * 2 + 1]!
+      let ax = omega * omega * (targetX - ux) - 2 * damping * omega * vx - drive * lever * carriedAcceleration[i * 2]! + blown
+      let ay = omega * omega * (targetY - uy) - 2 * damping * omega * vy - drive * lever * carriedAcceleration[i * 2 + 1]!
       if (i > 1) {
         const out = (s / Math.max(1e-6, chain.along[i - 1]!)) ** LEVER[this.kind]
         const pull = straighten * omega * omega
@@ -425,6 +464,8 @@ export class PiecePhysics {
       offset[i * 2] = ux + velocity[i * 2]! * h
       offset[i * 2 + 1] = uy + velocity[i * 2 + 1]! * h
     }
+    const tip = count * 2 - 2
+    if (this.settles) brake.step(h, offset[tip]! - hungX, offset[tip + 1]! - hungY, velocity[tip]!, velocity[tip + 1]!)
   }
 
   /**
@@ -521,8 +562,10 @@ function makeChain(joints: ReadonlyArray<[number, number]>, rest: Float32Array, 
     carriedVelocity: new Float32Array(count * 2),
     carriedAcceleration: new Float32Array(count * 2),
     frequency: new Float32Array(count),
+    quickest: 0,
     reach: 1,
     along: new Float32Array(count),
+    brake: new RestBrake(),
   }
   joints.forEach(([x, y], i) => {
     const best: Array<[number, number]> = []
@@ -715,7 +758,7 @@ export function piecePhysicsFor(
   label: string | undefined,
   rest: Float32Array,
   indices: Uint16Array,
-  faceHeight: number,
+  face: Readonly<{ y0: number, y1: number }>,
 ): PiecePhysics | null {
   // A garment's piece only: what is worn on the ear, in the hair or in the hand swings its own way (earwearPhysics.ts).
   if (!GARMENT_MESH_ROLES.has(source.role) || typeof source.piece !== 'string' || !source.piece.includes(':')) return null
@@ -738,5 +781,5 @@ export function piecePhysicsFor(
   }
   const slug = source.piece.split(':')[1] ?? ''
   const kind = pieceKindOf(part, [slug, label ?? '', part.name], { w: x1 - x0, h: y1 - y0 })
-  return new PiecePhysics(kind, pieceMaterialOf(part, kind), rest, drawn, part.anchor, faceHeight)
+  return new PiecePhysics(kind, pieceMaterialOf(part, kind), rest, drawn, part.anchor, face.y1 - face.y0, pieceSettles(kind, part, face))
 }
