@@ -1,4 +1,4 @@
-import type { Anime25DDrawing } from './drawing'
+import type { Anime25DDrawClip, Anime25DDrawing } from './drawing'
 import type { Anime25DPlaybackLayer } from './types'
 import { everyItem } from './manifest/lists'
 import { isCoordinate, isRecord, isShare, isText, MAX_NAME } from './playbackValidation'
@@ -74,29 +74,41 @@ const VOWEL_SAMPLES = 3
 /** A stroke thinner than this is none. */
 const LEAST_WIDTH = 0.1
 
-/** The own face a package's drawing holds, every layer it names in the package once and every line one that can be run along. */
-export function isOwnFace(value: unknown, layers: readonly Anime25DPlaybackLayer[]): value is OwnFace {
+/** What draws a mouth speaking or shut: all of it is the own mouth's, once there is one. */
+const MOUTH_FADES = new Set<unknown>(['mouthClose', 'mouthOpen', 'mouthWide', 'mouthRound', 'mouthNarrow'])
+
+/**
+ * The own face a package's drawing holds, every layer it names in the package once and every line one that can be run
+ * along; the tongue and the teeth cut to the mouth's inside by `clips`; and no other drawing left of what it draws: a
+ * second shut eye or open mouth would lie over its own.
+ */
+export function isOwnFace(value: unknown, layers: readonly Anime25DPlaybackLayer[], clips: readonly Anime25DDrawClip[] = []): value is OwnFace {
   if (!isRecord(value) || value.version !== 1) return false
-  const named = new Map(layers.map(layer => [layer.name, layer]))
   const taken = new Set<string>()
+  // (A name stands for every layer that has it.)
   const take = (name: unknown, fade: string, side?: string): boolean => {
-    const layer = isText(name, MAX_NAME) ? named.get(name) : undefined
-    if (!layer || taken.has(layer.name) || layer.fade !== fade || (side !== undefined && layer.side !== side)) return false
-    taken.add(layer.name)
+    if (!isText(name, MAX_NAME) || taken.has(name)) return false
+    const named = layers.filter(layer => layer.name === name)
+    if (named.length === 0 || !named.every(layer => layer.fade === fade && (side === undefined || layer.side === side))) return false
+    taken.add(name)
     return true
   }
+  const alone = (others: (layer: Anime25DPlaybackLayer) => boolean) => layers.every(layer => taken.has(layer.name) || !others(layer))
   const list = (names: unknown, fade: string, side?: string) =>
     Array.isArray(names) && names.length > 0 && names.length <= MAX_LAYERS && everyItem(names, name => take(name, fade, side))
   const eye = (own: unknown, side: string) => own === undefined || (isRecord(own) &&
     list(own.lash, 'eyeOpen', side) && list(own.white, 'eyeOpen', side) &&
     (own.shut === undefined || list(own.shut, 'eyeClose', side)) && list(own.smile, 'eyeClose', side) &&
     isCurve(own.open) && isCurve(own.shutLine) && isCurve(own.smileLine) && isCurve(own.lower) &&
-    isWidth(own.lashWidth) && isWidth(own.lineWidth))
+    isWidth(own.lashWidth) && isWidth(own.lineWidth) && alone(layer => layer.fade === 'eyeClose' && layer.side === side))
   if (value.eyes !== undefined && !(isRecord(value.eyes) && eye(value.eyes.L, 'L') && eye(value.eyes.R, 'R'))) return false
   if (value.mouth === undefined) return true
   const mouth = value.mouth
-  return isRecord(mouth) && list(mouth.closed, 'mouthClose') && isCurve(mouth.rest) &&
+  if (!isRecord(mouth)) return false
+  const cut = (name: unknown) => clips.some(clip => clip.layers.includes(name as string) && clip.inside?.length === 1 && clip.inside[0] === mouth.fill)
+  return list(mouth.closed, 'mouthClose') && isCurve(mouth.rest) &&
     [mouth.fill, mouth.line, mouth.tongue, mouth.teeth].every(name => take(name, 'mouthOpen')) &&
+    alone(layer => MOUTH_FADES.has(layer.fade)) && cut(mouth.tongue) && cut(mouth.teeth) &&
     isWidth(mouth.lineWidth) && isVowel(mouth.ah) && isVowel(mouth.ee) && isTalk(mouth.talk)
 }
 

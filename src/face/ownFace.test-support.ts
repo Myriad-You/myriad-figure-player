@@ -1,3 +1,4 @@
+import type { Anime25DDrawClip } from '../package/drawing'
 import type { OwnEye, OwnFace, OwnMouth } from '../package/ownFace'
 import type { Anime25DPlaybackLayer } from '../package/types'
 
@@ -39,6 +40,9 @@ export function ownMouth(): OwnMouth {
 }
 
 export const ownFace = (two = false): OwnFace => ({ version: 1, eyes: { L: ownEye('L', two), R: ownEye('R', two) }, mouth: ownMouth() })
+
+/** What cuts its tongue and its teeth. */
+export const OWN_CLIPS: Anime25DDrawClip[] = [{ layers: ['mouth-own-tongue', 'mouth-own-teeth'], inside: ['mouth-own-fill'] }]
 
 /** The layers it names, over nothing. */
 export function ownLayers(two = false): Anime25DPlaybackLayer[] {

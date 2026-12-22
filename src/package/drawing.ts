@@ -81,7 +81,7 @@ export function isDrawing(value: unknown, layers: readonly Anime25DPlaybackLayer
       clipped.add(name)
       return true
     })
-  }) && (value.ownFace === undefined || isOwnFace(value.ownFace, layers))
+  }) && (value.ownFace === undefined || isOwnFace(value.ownFace, layers, value.clips as Anime25DDrawClip[] | undefined))
 }
 
 /** A layer drawn inside its eye's white. */

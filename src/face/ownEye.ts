@@ -61,6 +61,8 @@ export interface OwnEyeBinding {
 export interface OwnEyeNow {
   /** How open it is: 1 as drawn, 0 shut. */
   open: number
+  /** The open eye lies as it is drawn, no lid moved. */
+  asDrawn: boolean
   upper: Line
   lower: Line
   /** How little of the lash is gathered into the line: 1 none. */
@@ -84,7 +86,7 @@ export function bindOwnEye(own: Readonly<OwnEye>, side: 'L' | 'R', eye: Anime25D
     lashWidth: own.lashWidth,
     lineWidth: own.lineWidth,
     two: own.shut !== undefined,
-    now: { open: 1, upper: newLine(), lower: newLine(), loose: 1, scale: 1, dropY: 0, turn: 0, opacity: { lash: 1, white: 1, shut: 0, smile: 0 } },
+    now: { open: 1, asDrawn: true, upper: newLine(), lower: newLine(), loose: 1, scale: 1, dropY: 0, turn: 0, opacity: { lash: 1, white: 1, shut: 0, smile: 0 } },
   }
 }
 
@@ -109,6 +111,7 @@ export function poseOwnEye(own: OwnEyeBinding, driver: Readonly<Anime25DDriver>,
   const s = share(driver.eyeSmile)
   const wide = share(driver.eyeWide)
   now.open = g
+  now.asDrawn = g === 1 && s === 0 && wide === 0
   // The corners are drawn in to the line's ends late, when there is little left between the lids for them to pull along.
   const spread = 1 - (1 - g) ** 2
   now.upper.x0 = now.lower.x0 = mix(mix(shut.x0, smile.x0, s), open.x0, spread)

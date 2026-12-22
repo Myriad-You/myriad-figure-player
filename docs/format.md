@@ -1429,7 +1429,12 @@ speaking, so that the player can carry her own lash and her own lips from one to
 | `mouth` | record | no | a mouth |
 
 A **line** is `{ "x0", "x1", "y" }`: canvas pixels, `x1` at least 1 more than `x0`, `y` 2 to 65 values at even steps
-from `x0` to `x1`, straight between them. Every layer below is a layer of the package, named once in all of `ownFace`.
+from `x0` to `x1`, straight between them. Every name below is a layer's of the package, once in all of `ownFace`; where
+several layers have one name, it stands for all of them, and each has to have the `fade` and `side` asked for.
+
+Nothing else may be left of what `ownFace` draws: with an eye here, no other layer has `fade` `eyeClose` and that `side`;
+with a mouth here, none has `mouthClose`, `mouthOpen`, `mouthWide`, `mouthRound` or `mouthNarrow`. A package that breaks a
+rule of this section is refused whole, as one that breaks any other of `drawing`'s.
 
 An **eye**:
 
@@ -1454,10 +1459,10 @@ A **mouth**:
 | `ah`, `ee` | `{ "x0", "x1", "upper", "lower", "teeth", "tongue" }` | the outer edges of the lips on each vowel, as a line's `y` (3 to 65 values, as many in both, `upper` nowhere under `lower`); how far the teeth come down from the upper lip and the tongue up from the lower one, as shares [0, 1] of the greatest height. `ah` is where the four flats are drawn |
 | `talk` | `open`, `wide`, `round`, `narrow`, each `[width, height]`, 1 to 8192 | how large each shape is when she speaks with it fully open, px |
 
-The tongue and the teeth are drawn on past the lips and are cut to `fill` by a clip of the package (§5.15.2). The array
-order is `fill`, `tongue`, `teeth`, `line`.
+The tongue and the teeth are drawn on past the lips, so each must be in a clip of the package (§5.15.2) whose `inside` is
+`fill` alone. The array order is `fill`, `tongue`, `teeth`, `line`.
 
-**The eye.** The lid opens it by `g`: `1 − 0.85 (1 − lid)`, brought to 0 where the shut drawing takes over (`eyeEase`).
+**The eye.** The lid opens it by `g` (below), 1 as drawn and 0 shut.
 The upper lid is the line between the shut one (itself between `shutLine` and `smileLine` by `eyeSmile`) and `open`, by
 `g`. Every layer goes by its place along its own line and its height over it, and keeps its thickness where the line is
 steeper or flatter. The white lies between the upper lid and the lower one, and none of it shows over the lash; the iris
@@ -1467,10 +1472,33 @@ upper one. Under `g` 0.27 the lash is drawn together to the line's own thickness
 `smile` (or `shut`) comes in over it from 0.30 to 0.16, and the lash goes from 0.16 to 0.02. Smiling, the lower lid comes
 up as an arch, `smileLine`'s own. A blink and a smile are the one motion to two lines.
 
-**The mouth.** Its lips are `rest` when shut and otherwise lines of `ah` and `ee` mixed, at the size `talk` has for the
+With `h` the eye anchor's height, `s` `eyeSmile`, `w` `eyeWide`, `u` −1…1 across the eye, `arch = 1 − 0.55 (u / 1.25)²`:
+
+| What | By |
+|---|---|
+| `g` | `1 − 0.85 (1 − lid)`, times a step from 0 at `lid = 0.05 + 0.45 eyeEase` to 1 at 0.35 (or 0.08 further on, whichever is higher) |
+| the open upper lid | `h · arch · (0.08 s − 0.2 w)` down |
+| the lower lid, eyes wide | `0.06 h · arch · w` down |
+| the lower lid, closing | up by `0.7 · arch · (1 − g)(1 − s)` of what lies between `lower` and `shutLine` at the middle |
+| the smile's arch at `g` 1 | its middle 0.64 `h` under the anchor's top at `s` 1, and 0.8 `h` lower at `s` 0; the lids run into each other over 0.06 `h` |
+| the lids' ends | from the shut line's to `open`'s by `1 − (1 − g)²` |
+| the lash drawn together | from `g` 0.27 to 0.14 |
+| the white closed by the lash | under `g` 0.22 |
+| the outer corner, whose ink closes with the lids | where they are nearer than 0.5 `h` |
+
+These steps are smooth (`3t² − 2t³`).
+
+**The mouth.** It is worked out upright, along the drawn face's own axes, and turned with them: by the angle of the line
+through the two irises, as the other mouths are (0 under 0.5°, at most 20°), about the middle of `rest`. `ah` and `ee` are
+first freed of the slope they were drawn at (the straight line nearest the middle between their lips), as a slant. So a
+mouth on a face drawn tilted keeps the face's tilt, shut, speaking, round, crying or smiling. The `talk` sizes are along
+those axes too. The jaw's own drop goes straight down the canvas.
+
+Its lips are `rest` when shut and otherwise lines of `ah` and `ee` mixed, at the size `talk` has for the
 shape: open is `ah`, wide is `ee`, narrow mostly `ee`, round an oval. Both vowels are drawn smiling, and the corners are
 up as drawn only as far as the face smiles (`lipCurve` or `eyeSmile`, in full from 0.5): with a still face they lie
-near the middle of the opening's height, and a crying mouth's at the bottom of it. A mouth at the size it is drawn at
+near the middle of the opening's height (0.33 of it down for open, 0.42 wide, 0.5 round, 0.45 narrow), and a crying
+mouth's at the bottom of it (0.92). A mouth at the size it is drawn at
 (below) has its corners as drawn too. The teeth show only in the open and
 the wide shape (and a maniac's), once the lips are some ten widths of the outline apart. It opens to the size it is drawn at only with
 `jaw` past 0.6 together with `eyeSmile` past 0.55 or `eyeWide` past 0.2: a laugh, a start. However loud she speaks with
@@ -1479,6 +1507,20 @@ own wobbles. The outline keeps its thickness; the teeth hang from the upper lip,
 lower one. Without layers of their own for them, a maniac's and a crying mouth are made of the same lines. Another
 drawing of the mouth, or by it (`mouthManiac`, `mouthSilly`, `lovestruckDrool`), is placed and sized by the shapes'
 `talk` sizes, and in a laugh by the lips, not by the box of the four flats.
+
+| What | By |
+|---|---|
+| the shares of `ee` | open 0, wide 1, round 0, narrow 0.7, maniac's 0.45, crying 0.35 |
+| the shares of an oval | round 0.85, narrow 0.2 |
+| a still lip | falls to the corner as the 2.5th power of the way out |
+| the size of a maniac's | 1.25 `wide`'s width, at most 1.1 of the wider vowel's; 1.8 `open`'s height, at most `ah`'s |
+| the size of a crying one | 0.95 `wide`'s width, 1.05 `open`'s height |
+| a round one in a laugh | 0.62 of `ah`'s width, 0.95 of its height |
+| the corners reach their width | by 0.625 of the opening |
+| the closed drawing goes, the four flats come | from 0.19 to 0.35 of the opening; from 0.02 to 0.18 |
+| the closed line leaves its own wobbles for its plain curve | over 0.12 of the opening |
+| the teeth come in | while the lips are 7 to 14 `lineWidth`s apart, and are then no less than 2.6 of them deep |
+| the teeth with a still face | 0.55 of a smile's, 0.6 less again at the corners |
 
 **The turned head.** The keyforms (§5.8) say where an eye's lash and white go and how wide they are there. What is in it
 is the player's: the iris's key is read for its place alone. Turned fully away, an iris stays upright, no narrower
@@ -1850,6 +1892,7 @@ switches that version 1 keeps under other keys (§9.3).
       (§5.15). Pose JSON gains the optional `switched` (§9.4), its version the same.
 - [ ] `drawing` may hold `ownFace`: the lines the figure's own eyes and mouth are drawn along (§5.15.3). A layer it names is
       moved along them, and a reader that does not read it must refuse the package: its layers alone are half a face.
+      With it, its tongue and teeth are cut by `clips`, and no other layer is left of the eyes and the mouth it draws.
 - [ ] A version 9 package is a version 10 package with no `drawing`, but for its `version`. A field a version 9 document
       held undefined under that name is carried as `drawing@9` (§3.4).
 - [ ] Writers write version 10 only for a package with a `drawing`, and only where every reader they reach reads it

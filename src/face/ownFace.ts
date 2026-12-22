@@ -4,6 +4,7 @@ import type { Anime25DOpacityFrame, MouthMorphState } from './mouthRuntime'
 import type { OwnEyeBinding, OwnEyePart } from './ownEye'
 import type { OwnMouthBinding, OwnMouthPart } from './ownMouth'
 import { drawingOf } from '../package/drawing'
+import { resolveAnime25DFaceFrame } from './faceFrame'
 import { covered } from './mouthRuntime'
 import { smoothstep } from './ownCurve'
 import { bindOwnEye, deformOwnEyePoint, poseOwnEye } from './ownEye'
@@ -57,7 +58,7 @@ export function bindOwnFace(playback: Readonly<Anime25DPlayback>): OwnFaceBindin
   const has = (fade: Anime25DPlaybackLayer['fade']) => playback.layers.some(layer => layer.fade === fade)
   return {
     eyes: { L: eye('L'), R: eye('R') },
-    mouth: face.mouth ? bindOwnMouth(face.mouth) : null,
+    mouth: face.mouth ? bindOwnMouth(face.mouth, resolveAnime25DFaceFrame(anchors)) : null,
     parts: ownFaceParts(playback),
     others: { maniac: has('mouthManiac'), cry: has('mouthCry') },
     mouthAt: { cx: anchors.mouth.cx, cy: anchors.mouth.cy },
@@ -102,6 +103,11 @@ export function ownFaceOpacity(own: Readonly<OwnFaceBinding>, part: Readonly<Own
   const { now } = own.mouth
   return (part.mouth === 'closed' ? now.closedShown : now.openShown) * covered(frame.sillyMouth) *
     (own.others.cry ? covered(frame.mouthCry) : 1) * (own.others.maniac ? covered(frame.maniac) : 1)
+}
+
+/** Whether anything of a layer moves this frame: a speaking face's eyes mostly lie as they are drawn. */
+export function ownFaceMoves(own: Readonly<OwnFaceBinding>, part: Readonly<OwnFacePart>): boolean {
+  return !('eye' in part) || (part.part !== 'lash' && part.part !== 'white') || !own.eyes[part.eye]?.now.asDrawn
 }
 
 /** Moves a point of one of its layers from rest to where the face has it this frame, before the head's own turn. */

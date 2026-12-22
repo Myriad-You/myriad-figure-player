@@ -23,7 +23,7 @@ import {
 } from '../face/mouthDeformation'
 import { shouldDeformLayer } from '../face/mouthRuntime'
 import { ownEyeShutting } from '../face/ownEye'
-import { deformOwnFacePoint } from '../face/ownFace'
+import { deformOwnFacePoint, ownFaceMoves } from '../face/ownFace'
 import { constrainHairSurface } from '../hair/hairSurface'
 import { ownMouthStretch } from '../head/ownTurn'
 import { writePoseCorrectionWeights } from '../head/poseCorrections'
@@ -173,6 +173,7 @@ export function deformLayerVertices(
   const shutting = layer.ownShutting && ownEye && headTurn ? ownEyeShutting(ownEye.now.open) : 0
   const stretching = layer.ownMouthStretch && headTurn ? stretch : null
   if (stretching) ownMouthStretch(layer.ownMouthStretch!, headTurn!.amount, headTurn!.nodAmount, stretching)
+  const ownMoves = ownFace && ownFaceMoves(ownFace, layer.ownFacePart!)
   let geometryChanged = false
   for (let vertex = 0; vertex < vertexCount; vertex += 1) {
     const index = vertex * 2
@@ -180,7 +181,7 @@ export function deformLayerVertices(
     const previousY = deformed[index + 1]
     let x = rest[index]
     let y = rest[index + 1]
-    if (ownFace) {
+    if (ownMoves) {
       deformationPoint.x = x
       deformationPoint.y = y
       deformOwnFacePoint(ownFace, layer.ownFacePart!, deformationPoint)
@@ -195,7 +196,7 @@ export function deformLayerVertices(
         x += (x - rest[index]) * stretching.x
         y += (y - rest[index + 1]) * stretching.y
       }
-    } else if (eyeFeatureInput) {
+    } else if (eyeFeatureInput && !ownFace) {
       deformationPoint.x = x
       deformationPoint.y = y
       deformAnime25DEyeFeaturePoint(

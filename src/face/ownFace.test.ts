@@ -11,7 +11,7 @@ import { resolveMouthMorph } from './mouthRuntime'
 import { CURVE_STEPS, lineAt } from './ownCurve'
 import { bindOwnEye, deformOwnEyePoint, ownEyeOpening, poseOwnEye } from './ownEye'
 import { poseOwnFace } from './ownFace'
-import { EYE_ANCHOR, ownEye, ownFace, ownLayers, ownMouth } from './ownFace.test-support'
+import { EYE_ANCHOR, OWN_CLIPS, ownEye, ownFace, ownLayers, ownMouth } from './ownFace.test-support'
 import { bindOwnMouth, deformOwnMouthPoint, ownMouthBoxes, ownMouthFull, poseOwnMouth, readOwnMouth } from './ownMouth'
 
 const near = (a: number, b: number, by: number, what: string) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} against ${b}`)
@@ -120,9 +120,9 @@ test('a smile lifts the lower lid, and leaves the corners', () => {
   near(lineAt(smiling.lower.y, 0), lineAt(still.lower.y, 0), 2, 'corner')
 })
 
-function mouthAt(change: Partial<Anime25DDriver> & { openMix: number, wide?: number, round?: number, narrow?: number, cry?: number, maniac?: number }, own = ownMouth()) {
+function mouthAt(change: Partial<Anime25DDriver> & { openMix: number, wide?: number, round?: number, narrow?: number, cry?: number, maniac?: number }, own = ownMouth(), roll = 0) {
   const { openMix, wide = 0, round = 0, narrow = 0, cry = 0, maniac = 0, ...drive } = change
-  const mouth = bindOwnMouth(own)
+  const mouth = bindOwnMouth(own, { cos: Math.cos(roll), sin: Math.sin(roll) })
   poseOwnMouth(mouth, {
     driver: driver(drive),
     morph: { openMix, wide, round, narrow } as never,
@@ -157,6 +157,32 @@ test('a mouth speaks at the size it had, however loud, and opens as drawn only f
   }
   assert.equal(ownMouthFull({ jaw: 1, eyeSmile: 0.4, eyeWide: 0.1 }), 0)
   assert.equal(ownMouthFull({ jaw: 0.5, eyeSmile: 1, eyeWide: 1 }), 0)
+})
+
+test('on a face drawn tilted the mouth keeps the face\'s tilt, whatever it says and however its vowels were drawn', () => {
+  const roll = -0.15
+  const slanted = (x0: number, x1: number, y: number[], by: number) => y.map((v, i) => v + by * (x1 - x0) * (i / (y.length - 1) - 0.5))
+  const { rest, ah, ee, ...drawn } = ownMouth()
+  const own = {
+    ...drawn,
+    rest: { ...rest, y: slanted(rest.x0, rest.x1, rest.y, Math.tan(roll)) },
+    // (An image model draws a mouth nearer level than the face it is in.)
+    ah: { ...ah, upper: slanted(ah.x0, ah.x1, ah.upper, 0.02), lower: slanted(ah.x0, ah.x1, ah.lower, 0.02) },
+    ee: { ...ee, upper: slanted(ee.x0, ee.x1, ee.upper, -0.05), lower: slanted(ee.x0, ee.x1, ee.lower, -0.05) },
+  }
+  const shut = mouthAt({ openMix: 0 }, own, roll).move('closed', 12, 97)
+  near(shut.x, 12, 1e-6, 'shut, it lies as drawn')
+  near(shut.y, 97, 0.05, 'shut, it lies as drawn')
+  const corners = (change: Parameters<typeof mouthAt>[0]) => {
+    const { move } = mouthAt(change, own, roll)
+    const [left, right] = [move('line', ah.x0, own.ah.upper[0]!), move('line', ah.x1, own.ah.upper.at(-1)!)]
+    return Math.atan2(right.y - left.y, right.x - left.x)
+  }
+  for (const smile of [{}, { lipCurve: 0.6 }, { jaw: 1, eyeSmile: 1 }]) {
+    for (const shape of [{}, { wide: 1 }, { round: 1 }, { narrow: 1 }, { cry: 1 }, { maniac: 1 }]) {
+      for (const openMix of [0.1, 0.4, 1]) near(corners({ openMix, ...shape, ...smile }), roll, 0.02, JSON.stringify({ openMix, ...shape, ...smile }))
+    }
+  }
 })
 
 test('a closed line whose ends hook under the ink is not hooked the other way as the lips part', () => {
@@ -285,7 +311,7 @@ test('a mouth\'s mesh runs along its lips, inside its cut, its vertices as many'
 
 test('an own face names layers of its own kind, each once, and lines that can be run along', () => {
   for (const two of [false, true]) {
-    assert.equal(isOwnFace(ownFace(two), ownLayers(two)), true)
+    assert.equal(isOwnFace(ownFace(two), ownLayers(two), OWN_CLIPS), true)
     assert.equal(ownFaceCells({ version: 1, ownFace: ownFace(two) }).size, two ? 13 : 11)
   }
   const layers = ownLayers()
@@ -308,5 +334,21 @@ test('an own face names layers of its own kind, each once, and lines that can be
     'a size of nothing': mouthOf({ talk: { ...ownMouth().talk, open: [1e-14, 10] } }),
     'a size short': mouthOf({ talk: { open: [1, 1], wide: [1, 1], round: [1, 1] } }),
   }
-  for (const [what, face] of Object.entries(bad)) assert.equal(isOwnFace(face, layers), false, what)
+  for (const [what, face] of Object.entries(bad)) assert.equal(isOwnFace(face, layers, OWN_CLIPS), false, what)
+})
+
+test('an own face with a part of the old one left beside it, or its teeth uncut, is none', () => {
+  const layers = ownLayers()
+  const [first] = layers
+  const beside = (change: object) => [...layers, { ...first!, name: 'another', side: null, ...change }] as typeof layers
+  const good = (of: typeof layers, clips = OWN_CLIPS) => isOwnFace(ownFace(), of, clips)
+  assert.equal(good(beside({ fade: 'mouthManiac' })), true, 'a mouth it does not draw may stay')
+  for (const fade of ['mouthClose', 'mouthOpen', 'mouthWide', 'mouthRound', 'mouthNarrow']) assert.equal(good(beside({ fade })), false, fade)
+  assert.equal(good(beside({ fade: 'eyeClose', side: 'L' })), false, 'a second shut eye')
+  // A name is every layer that has it, whatever eye it is of.
+  assert.equal(good(beside({ name: 'eyelash-L', fade: 'eyeOpen', side: 'R' })), false, 'one name on both eyes')
+  assert.equal(good(beside({ name: 'eyelash-L', fade: 'eyeOpen', side: 'L' })), true)
+  assert.equal(good(layers, []), false, 'no clips')
+  assert.equal(good(layers, [{ ...OWN_CLIPS[0]!, layers: ['mouth-own-tongue'] }]), false, 'the teeth uncut')
+  assert.equal(good(layers, [{ ...OWN_CLIPS[0]!, inside: ['mouth-own-fill', 'mouth-close'] }]), false, 'cut to more than the mouth')
 })

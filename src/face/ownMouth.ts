@@ -1,5 +1,5 @@
 import type { Anime25DDriver } from '../motion/driver'
-import type { OwnMouth, OwnSize, OwnVowel } from '../package/ownFace'
+import type { OwnCurve, OwnMouth, OwnSize, OwnVowel } from '../package/ownFace'
 import type { Anime25DPlaybackAnchors } from '../package/types'
 import type { MouthBox, MouthMorphState } from './mouthRuntime'
 import type { Line } from './ownCurve'
@@ -8,6 +8,10 @@ import { clamp, CURVE_STEPS, lineAt, lineOf, mix, newLine, slopeAt, smoothstep }
 // A mouth opened as a drawn one is: one drawing (the figure's own "ah": the inside, the tongue, the upper teeth, the
 // outline), its lips run along lines between the closed mouth's own line and the lines of her "ah" and her "ee". Every
 // shape is those lines at some size, so nothing is ever changed for another drawing while she speaks.
+//
+// All of it is worked out upright, along the drawn face's own axes (the eye line, as every other mouth's: faceFrame.ts),
+// and tilted with the face at the end. The two vowels come from drawings that hold the mouth at some other tilt, mostly
+// nearer level than the face; that is taken off them first.
 
 export type OwnMouthPart = 'closed' | 'fill' | 'line' | 'tongue' | 'teeth'
 type Shape = 'open' | 'wide' | 'round' | 'narrow' | 'maniac' | 'cry'
@@ -39,7 +43,8 @@ const STILL_TEETH_CORNER = 0.6
 const TEETH_LEAST = 2.6
 /** Parted this far, the lips have left the closed line's own wobbles for its plain curve. */
 const PLAIN_BY = 0.12
-const SHAPE_NAMES = Object.keys(SHAPES) as Shape[]
+/** The shapes in the order they are summed in. */
+const SHAPE_NAMES = ['open', 'wide', 'round', 'narrow', 'maniac', 'cry'] as const satisfies readonly Shape[]
 /** The two the package gives no size for, of the wide mouth's width and the open one's height. */
 const MANIAC_SIZE = [1.25, 1.8] as const
 const CRY_SIZE = [0.95, 1.05] as const
@@ -57,7 +62,16 @@ const TONGUE_PARTED = 0
 /** The outline is laid out to this many of its widths from the edge, and what is inside stretched between. */
 const RIM = 1.3
 
+/** The drawn face's axes, and the point they are turned about. */
+interface Tilt { cos: number, sin: number, x: number, y: number }
+
+/** Where the drawing of the four flats lies: a point of it on the canvas, the same one upright, and its own slope. */
+interface Drawn { x: number, y: number, uprightX: number, uprightY: number, slope: number }
+
+/** The lines are upright; `tilt` and `drawn` lead from the canvas and back. */
 export interface OwnMouthBinding {
+  tilt: Tilt
+  drawn: Drawn
   rest: Line
   /** The same line without its wobbles: what the parted lips leave from. */
   plain: Line
@@ -99,10 +113,15 @@ export interface OwnMouthNow {
   jawDrop: number
 }
 
-export function bindOwnMouth(own: Readonly<OwnMouth>): OwnMouthBinding {
-  const vowels = [vowelOf(own.ah), vowelOf(own.ee)] as const
-  const rest = lineOf(own.rest)
+/** `axes`: the drawn face's, `roll` 0 without. */
+export function bindOwnMouth(own: Readonly<OwnMouth>, axes: Readonly<{ cos: number, sin: number }> = { cos: 1, sin: 0 }): OwnMouthBinding {
+  const tilt = { cos: axes.cos, sin: axes.sin, x: (own.rest.x0 + own.rest.x1) / 2, y: lineAt(own.rest.y, 0.5) }
+  const drawn = drawnAt(own.ah, tilt)
+  const vowels = [vowelOf(own.ah, drawn), vowelOf(own.ee, drawnAt(own.ee, tilt))] as const
+  const rest = uprightLine(own.rest, tilt)
   return {
+    tilt,
+    drawn,
     rest,
     plain: plainOf(rest),
     upper: vowels[0].upper,
@@ -141,12 +160,67 @@ function plainOf(line: Readonly<Line>): Line {
   return plain
 }
 
-function vowelOf(own: Readonly<OwnVowel>): Vowel {
-  const upper = lineOf({ x0: own.x0, x1: own.x1, y: own.upper })
-  const lower = lineOf({ x0: own.x0, x1: own.x1, y: own.lower })
+/** Turns a point about the tilt's own: back to upright, or down with the face. */
+function turned(point: { x: number, y: number }, tilt: Readonly<Tilt>, way: 1 | -1): void {
+  if (tilt.sin === 0) return
+  const dx = point.x - tilt.x
+  const dy = point.y - tilt.y
+  const sin = tilt.sin * way
+  point.x = tilt.x + dx * tilt.cos - dy * sin
+  point.y = tilt.y + dx * sin + dy * tilt.cos
+}
+
+/** A line stood upright, read again at even steps. */
+function uprightLine(own: Readonly<OwnCurve>, tilt: Readonly<Tilt>): Line {
+  const line = lineOf(own)
+  if (tilt.sin === 0) return line
+  const at = Array.from(line.y, (y, i) => {
+    const point = { x: line.x0 + (line.x1 - line.x0) * i / CURVE_STEPS, y }
+    turned(point, tilt, -1)
+    return point
+  })
+  line.x0 = at[0]!.x
+  line.x1 = Math.max(line.x0 + 1, at[CURVE_STEPS]!.x)
+  let from = 0
+  for (let i = 0; i <= CURVE_STEPS; i++) {
+    const x = line.x0 + (line.x1 - line.x0) * i / CURVE_STEPS
+    while (from < CURVE_STEPS - 1 && at[from + 1]!.x < x) from++
+    const [a, b] = [at[from]!, at[from + 1]!]
+    line.y[i] = a.y + (b.y - a.y) * clamp((x - a.x) / Math.max(1e-6, b.x - a.x), 0, 1)
+  }
+  return line
+}
+
+/** Where a vowel's drawing stands upright, and how it slopes: the line nearest the middle between its lips. */
+function drawnAt({ x0, x1, upper, lower }: Readonly<OwnVowel>, tilt: Readonly<Tilt>): Drawn {
+  const last = upper.length - 1
+  let along = 0
+  let spread = 0
+  for (let i = 0; i <= last; i++) {
+    const u = i / last - 0.5
+    along += u * (upper[i]! + lower[i]!) / 2
+    spread += u * u
+  }
+  const at = { x: (x0 + x1) / 2, y: lineAt(upper, 0.5) }
+  const { x, y } = at
+  turned(at, tilt, -1)
+  return { x, y, uprightX: at.x, uprightY: at.y, slope: along / spread / (x1 - x0) }
+}
+
+/** (Its slope is taken off as a slant: its own strokes stay as they are, and its columns columns.) */
+function vowelOf(own: Readonly<OwnVowel>, drawn: Readonly<Drawn>): Vowel {
+  const x0 = drawn.uprightX + own.x0 - drawn.x
+  const x1 = drawn.uprightX + own.x1 - drawn.x
+  const lip = (y: number[]) => {
+    const line = lineOf({ x0, x1, y })
+    for (let i = 0; i <= CURVE_STEPS; i++) line.y[i]! += drawn.uprightY - drawn.y - drawn.slope * (own.x1 - own.x0) * (i / CURVE_STEPS - 0.5)
+    return line
+  }
+  const upper = lip(own.upper)
+  const lower = lip(own.lower)
   let height = 1
   for (let i = 0; i <= CURVE_STEPS; i++) height = Math.max(height, lower.y[i]! - upper.y[i]!)
-  return { upper, lower, width: own.x1 - own.x0, height, centre: (own.x0 + own.x1) / 2, teeth: own.teeth, tongue: own.tongue }
+  return { upper, lower, width: x1 - x0, height, centre: (x0 + x1) / 2, teeth: own.teeth, tongue: own.tongue }
 }
 
 /**
@@ -279,7 +353,7 @@ export function ownMouthBoxes(own: Readonly<OwnMouthBinding>): Record<'ordinary'
   const { talk } = own
   const middle = own.rest.y[CURVE_STEPS / 2]!
   const box = (vowel: Vowel, [w, h]: Readonly<OwnSize>): MouthBox =>
-    ({ x: vowel.centre - w / 2, y: middle + (vowel.upper.y[CURVE_STEPS / 2]! - middle) * h / vowel.height, w, h })
+    boxOf(own.tilt, vowel.centre, middle + (vowel.upper.y[CURVE_STEPS / 2]! - middle) * h / vowel.height + h / 2, w, h)
   return {
     ordinary: box(ah, talk.open),
     wide: box(ee, talk.wide),
@@ -289,8 +363,17 @@ export function ownMouthBoxes(own: Readonly<OwnMouthBinding>): Record<'ordinary'
   }
 }
 
+/** The box on the canvas of a mouth so wide and high upright, about (x, y) there: that of an oval, as a trimmed drawing of one has. */
+function boxOf(tilt: Readonly<Tilt>, x: number, y: number, width: number, height: number): MouthBox {
+  const at = { x, y }
+  turned(at, tilt, 1)
+  const w = Math.hypot(width * tilt.cos, height * tilt.sin)
+  const h = Math.hypot(width * tilt.sin, height * tilt.cos)
+  return { x: at.x - w / 2, y: at.y - h / 2, w, h }
+}
+
 /** Takes `share` of the way from what `morph` holds of the mouth's place and size to the lips as they are: a laugh is past any speaking mouth. */
-export function readOwnMouth({ now }: Readonly<OwnMouthBinding>, morph: MouthMorphState, share: number): void {
+export function readOwnMouth({ now, tilt }: Readonly<OwnMouthBinding>, morph: MouthMorphState, share: number): void {
   if (share <= 0) return
   const { upper, lower } = now
   let top = Infinity
@@ -299,20 +382,26 @@ export function readOwnMouth({ now }: Readonly<OwnMouthBinding>, morph: MouthMor
     top = Math.min(top, upper.y[i]!)
     bottom = Math.max(bottom, lower.y[i]!)
   }
-  const height = Math.max(1, bottom - top)
-  morph.centerX = mix(morph.centerX, (upper.x0 + upper.x1) / 2, share)
-  morph.width = mix(morph.width, Math.max(1, upper.x1 - upper.x0), share)
-  morph.centerY = mix(morph.centerY, (top + bottom) / 2, share)
-  morph.height = mix(morph.height, height, share)
-  morph.openCenterY = mix(morph.openCenterY, (top + bottom) / 2, share)
-  morph.openHeight = mix(morph.openHeight, height, share)
+  const { x, y, w, h } = boxOf(tilt, (upper.x0 + upper.x1) / 2, (top + bottom) / 2, Math.max(1, upper.x1 - upper.x0), Math.max(1, bottom - top))
+  morph.centerX = mix(morph.centerX, x + w / 2, share)
+  morph.width = mix(morph.width, w, share)
+  morph.centerY = mix(morph.centerY, y + h / 2, share)
+  morph.height = mix(morph.height, h, share)
+  morph.openCenterY = mix(morph.openCenterY, y + h / 2, share)
+  morph.openHeight = mix(morph.openHeight, h, share)
 }
 
 /** Moves a point of one of the mouth's layers, at rest at `point`, to where the mouth has it this frame. */
 export function deformOwnMouthPoint(own: Readonly<OwnMouthBinding>, part: OwnMouthPart, point: { x: number, y: number }, mouth: Readonly<{ cx: number, cy: number }>): void {
-  const { now } = own
+  const { now, drawn: at } = own
   const { upper, lower } = now
   const width = upper.x1 - upper.x0
+  if (part === 'closed') { turned(point, own.tilt, -1) }
+  else {
+    const dx = point.x - at.x
+    point.x = at.uprightX + dx
+    point.y += at.uprightY - at.y - at.slope * dx
+  }
   let t: number
   let x: number
   let y: number
@@ -361,12 +450,19 @@ export function deformOwnMouthPoint(own: Readonly<OwnMouthBinding>, part: OwnMou
   const u = 2 * t - 1
   y -= now.lipCurve * (mix(Math.min(1, Math.abs(u)) ** 1.5, Math.min(1, u * u), now.open) - 0.4)
   if (now.sob !== 0) y += now.sob * (0.45 + 0.55 * (1 - Math.min(1, Math.abs(u))))
+  let dropped = 0
   if (now.jawDrop !== 0) {
     const across = clamp(t, 0, 1)
     const top = lineAt(upper.y, across)
     const down = clamp((y - top) / Math.max(1, lineAt(lower.y, across) - top), 0, 1)
-    y += now.jawDrop * (0.08 + 0.72 * (part === 'closed' ? 0.5 : smoothstep((down - 0.18) / 0.82)))
+    dropped = now.jawDrop * (0.08 + 0.72 * (part === 'closed' ? 0.5 : smoothstep((down - 0.18) / 0.82)))
   }
+  point.x = x
+  point.y = y
+  turned(point, own.tilt, 1)
+  x = point.x
+  // (The jaw goes straight down, as the face under the mouth does.)
+  y = point.y + dropped
   if (now.scale !== 1 || now.turn !== 0 || now.dropY !== 0) {
     const dx = (x - mouth.cx) * now.scale
     const dy = (y - mouth.cy) * now.scale
