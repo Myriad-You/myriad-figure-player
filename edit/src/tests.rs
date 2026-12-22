@@ -670,10 +670,10 @@ fn each_case_makes_the_bytes_it_made_before() {
     let update = std::env::var("EDIT_CASES_UPDATE").as_deref() == Ok("1");
     for case in cases["cases"].as_array_mut().unwrap() {
         let record: EditRecord = serde_json::from_value(case["record"].clone()).unwrap();
-        // (`arms`: on the package with an arm's pictures in it, `with_arms`.)
-        let manifest = if case.get("arms").is_some() {
+        // (`arms`: on the package with an arm's pictures in it, `with_arms`; `"wave"`, with a gesture's model too.)
+        let manifest = if let Some(arms) = case.get("arms") {
             let mut value = serde_json::from_slice(&manifest).unwrap();
-            with_arms(&mut value);
+            if arms == "wave" { with_wave(&mut value) } else { with_arms(&mut value) }
             serde_json::to_vec(&value).unwrap()
         } else {
             manifest.clone()
@@ -1710,6 +1710,26 @@ fn a_picture_put_in_a_layer_s_place_takes_its_pixels_and_no_others() {
             assert_eq!(pixel(&atlas, x, y), expected, "{x}, {y}");
         }
     }
+    // An arm's pictures: hanging, a gesture's, and a gesture's hand.
+    for role in ARM_ROLES {
+        let arm = |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["role"] = json!(role);
+        let steps = json!([{ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() }]);
+        assert_eq!(run_on(arm, steps).2, [DONE], "{role}");
+    }
+    // What was measured on the old picture stays as it was, and a `hold` goes with it.
+    let model = json!({ "rest": { "wrist": [1.5, 2.5] }, "skin": [240, 210, 190] });
+    let gesture = |manifest: &mut Value| {
+        let layer = &mut manifest["anime25dPlayback"]["layers"][6];
+        layer["role"] = json!("arm-variant");
+        layer["side"] = json!("L");
+        layer["armVariant"] = json!({ "gesture": "wave", "model": model });
+    };
+    let replace = json!({ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() });
+    let hold = json!({ "op": "hold", "target": "wave", "side": "L", "out": 0.05, "up": 0, "forward": 0, "swivel": 0 });
+    let (manifest, _, outcomes) = run_on(gesture, json!([replace, hold]));
+    assert_eq!(outcomes, [DONE, DONE]);
+    let variant = &manifest["anime25dPlayback"]["layers"][6]["armVariant"];
+    assert_eq!((&variant["model"], &variant["held"]["out"]), (&model, &json!(0.05)));
     // A garment's whole layer, of no piece, and the hair are drawn on too.
     let (_, _, outcomes) = run(json!([
         { "op": "replace", "target": "back-hair", "of": of("back-hair"), "image": leaf() },
@@ -1742,7 +1762,7 @@ fn a_picture_that_does_not_fit_the_layer_is_skipped() {
     let (_, atlas, outcomes) = run(replace("topwear:bow", star()));
     assert_eq!((outcomes, atlas.is_none()), (vec![skipped(Skip::PictureSize)], true));
     let role = |role: &'static str| move |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["role"] = json!(role);
-    for part in ["face", "handwear", "neck"] {
+    for part in ["face", "neck", "arm"] {
         assert_eq!(run_on(role(part), replace("topwear:bow", leaf())).2, [skipped(Skip::NotEditable)], "{part}");
     }
     assert_eq!(run_on(|manifest| with_a_table(manifest, json!({ "kind": "body" })), replace("topwear:bow", leaf())).2, [skipped(Skip::NotEditable)]);
@@ -2183,4 +2203,66 @@ fn an_atlas_a_region_grows_keeps_the_accents_masks_where_they_were() {
     assert!(atlas.height > 32);
     let accent = &manifest["anime25dPlayback"]["pieces"]["pieces"][0]["accents"][0]["mask"];
     assert_eq!(rect_in(accent, &atlas), [32, 8, 40, 16]);
+}
+
+/// `with_arms`, the wave with a model, and drawn flat on the other arm; the player reads nothing of the model here.
+fn with_wave(manifest: &mut Value) {
+    with_arms(manifest);
+    let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let wave = layers.last_mut().unwrap();
+    wave["armVariant"] = json!({ "gesture": "wave", "lift": "whole", "model": { "upper": 30, "fore": 28 } });
+    let mut flat = wave.clone();
+    flat["name"] = json!("arm-variant-wave-R");
+    flat["side"] = json!("R");
+    flat["armVariant"].as_object_mut().unwrap().remove("model");
+    layers.push(flat);
+}
+
+fn hold_step(side: &str, [out, up, forward, swivel]: [f64; 4]) -> Value {
+    json!({ "op": "hold", "target": "wave", "side": side, "out": out, "up": up, "forward": forward, "swivel": swivel })
+}
+
+#[test]
+fn a_gesture_is_held_where_the_last_step_says_and_drawn_again_when_all_is_0() {
+    let held = |steps: Value| {
+        let (manifest, atlas, outcomes) = run_on(with_wave, steps);
+        assert!(atlas.is_none() && outcomes.iter().all(|outcome| *outcome == Outcome::Done), "{outcomes:?}");
+        assert!(layer(&manifest, "arm-variant-wave-R")["armVariant"].get("held").is_none(), "the other arm");
+        layer(&manifest, "arm-variant-wave-L")["armVariant"].clone()
+    };
+    let arm = held(json!([hold_step("L", [0.05, -0.03, 0.0, 0.1])]));
+    assert_eq!(arm["held"], json!({ "out": 0.05, "up": -0.03, "swivel": 0.1 }));
+    assert_eq!(arm["model"], json!({ "upper": 30, "fore": 28 }));
+    let again = held(json!([hold_step("L", [0.05, -0.03, 0.2, 0.1]), hold_step("L", [0.0, 0.25, 0.0, 0.0])]));
+    assert_eq!(again["held"], json!({ "out": 0.0, "up": 0.25 }));
+    let back = held(json!([hold_step("L", [0.05, 0.0, 0.0, 0.0]), { "op": "hold", "target": "wave", "side": "L", "out": 0, "up": 0 }]));
+    assert!(back.get("held").is_none());
+}
+
+#[test]
+fn a_gesture_not_there_or_drawn_flat_is_not_held_elsewhere() {
+    let one = |step: Value| run_on(with_wave, json!([step])).2[0];
+    let mut chin = hold_step("L", [0.1; 4]);
+    chin["target"] = json!("chin");
+    assert_eq!(one(chin), skipped(Skip::TargetMissing));
+    assert_eq!(one(hold_step("R", [0.1; 4])), skipped(Skip::NoModel));
+}
+
+#[test]
+fn a_hold_is_well_formed_or_the_record_is_refused() {
+    let (manifest, atlas) = package();
+    let refused = |change: fn(&mut Value)| {
+        let mut step = hold_step("L", [0.25, -0.25, 0.25, -0.5]);
+        change(&mut step);
+        let Ok(record) = serde_json::from_value::<EditRecord>(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] })) else { return true };
+        matches!(apply_with_images(&manifest, &atlas, &record, BASE, &images()), Err(EditError::Record(_)))
+    };
+    assert!(!refused(|_| {}));
+    assert!(refused(|step| step["out"] = json!(0.26)));
+    assert!(refused(|step| step["up"] = json!(-0.26)));
+    assert!(refused(|step| step["forward"] = json!(0.26)));
+    assert!(refused(|step| step["swivel"] = json!(0.51)));
+    assert!(refused(|step| step["side"] = json!("l")));
+    assert!(refused(|step| step["target"] = json!(" ")));
+    assert!(refused(|step| drop(step.as_object_mut().unwrap().remove("up"))));
 }

@@ -97,7 +97,9 @@ refuses it (`EditError::Basis`); the host does not replay it.
 refuses a version it does not know. A new kind of step, or a new field a step may leave out, does not raise it: a
 program that does not know it refuses the whole record already (an unknown `op` or field is not well formed), and every
 record written before it means what it meant. `add`, `assign` and `joint` came after the first four steps, in version
-1, `recolor`'s `tint` (§4.2) after those, `replace` (§4.9) and `rename` (§4.10) after that, and `region` (§4.11) after those. So every host that
+1, `recolor`'s `tint` (§4.2) after those, `replace` (§4.9) and `rename` (§4.10) after that, `region` (§4.11) after those,
+and `hold` (§4.12) last. `replace` was at first skipped on an arm's picture (`not-editable`) where it is now applied: a
+program from before that makes another package of such a record, and refuses nothing. So every host that
 applies records takes a program that knows a step or field before any editor writes it: on a host that does not, one
 tinted piece keeps the whole record from being applied, not that step alone. A host keeps a record its program cannot
 read, as it keeps any other (it may have been made by a newer program): it does not apply it, and it does not throw it
@@ -141,7 +143,7 @@ section says (`add` §4.5, `assign` §4.6). The slug is `[a-z0-9]+(-[a-z0-9]+)*`
 `-b`, `-c`, not `-2`. An id spelt otherwise is an error for the record.
 
 `replace` names one layer instead (§4.9), and `rename` a piece of the table (§4.10). `region` names a layer beside its
-target (§4.11).
+target (§4.11). `hold`'s target is a gesture, of the arm its `side` says (§4.12).
 
 `remove`, `recolor`, `order` and `motion` change only what is worn or held. Every layer of the target must have one of
 the roles `headwear`, `earwear`, `neckwear`, `topwear`, `bottomwear`, `legwear`, `footwear`, `objects`; otherwise the
@@ -154,8 +156,8 @@ Each step ends `done` or `skipped` with a reason:
 
 | Reason | When |
 |---|---|
-| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove`, `recolor` and `region`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none. |
-| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair is taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
+| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove`, `recolor` and `region`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none; for `hold`, no layer is the gesture of that arm. |
+| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair and the arms' pictures are taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
 | `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`, `region`'s `layer`, `replace`; for `remove` and `recolor`, also as a layer holding a region of the target, version 9), or a mask lies over a layer `remove` clears a region in, or a mask lies over `assign`'s `from` or `replace`'s layer (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`, or `region`'s `layer`. |
 | `would-empty` | Removing it would leave no layers. |
@@ -171,6 +173,7 @@ Each step ends `done` or `skipped` with a reason:
 | `picture-size` | The new picture is not the size of the layer's cut (`replace`). |
 | `holds-pieces` | The layer holds regions of other pieces (`replace`; version 9, `pieceRegions`). |
 | `old-version` | The playback is of version 7 or 8, which has no `pieceRegions` (`region`, §4.11). |
+| `no-model` | The gesture is drawn flat, without a model of the arm to hold elsewhere (`hold`, §4.12). |
 
 A skipped step stays in the record; the host shows the reason beside it and lets the user clear it. A record that is
 not well formed (bad version, unknown op or field, a value out of bounds) is an error for the whole record.
@@ -511,13 +514,31 @@ layer the import has since drawn otherwise; where the figure was built again and
 wherever in the atlas or on the canvas the layer now is.
 
 `target` must be a layer `assign` takes pixels from (§4.6): of a worn or held role, in a piece or in none (a garment's
-whole layer, the skin drawn in it with it), or of the hair; not a body piece. Skipped: `target-missing` (no layer is so
+whole layer, the skin drawn in it with it), or of the hair; not a body piece; or an arm's picture (below). Skipped: `target-missing` (no layer is so
 named), `not-editable`, `holds-pieces` (its `pieceRegions` say another piece lies in it: taking that piece off clears
 those pixels, and what was painted there with them, so it goes after the `remove`), `shared-cut` (another layer's cut,
 or a mask, lies over the layer's), `picture-changed`, `picture-size`. The masks of accents over the layer
 (docs/format.md §5.14.3) are kept: they are stretched over the same rectangle, and so mark the same places of the new
 picture. As with `recolor`, the rig manifest's `parts` that share the layer's pixels change with it; the player does
 not draw them.
+
+**An arm's picture** (`handwear`, `arm-variant`, `arm-variant-hand`) is drawn on the same way. What is painted shows
+where the layer is drawn, and how much of it that is depends on the layer:
+
+- a gesture without a `model` (docs/format.md §5.3.6), and a hanging arm (`handwear`) on a side whose gestures have none,
+  are drawn as they are: what is painted past the old edge shows as well;
+- a hanging arm on a side with a modelled gesture is drawn on the model too: painted inside its old edge it shows, past
+  that edge it is cut off above the elbow. Raised, the arm wears this picture by the shoulder, whatever the gesture's
+  own picture has there: a change to the whole sleeve goes into both;
+- a gesture with a `model` is not drawn as a flat picture. Its sleeve and hand are taken from the picture inside the
+  outlines the `model` measured on the old one (`armOutline`, `handOutline`), so a new pattern, a colour or a crease on the
+  arm shows (by the shoulder, the hanging arm's does), and an arm or a finger painted past its outline is cut off there, for the most part. Another silhouette
+  needs the gesture made again, not this step. A hand's picture (`arm-variant-hand`) may show the face or the chest
+  about the hand: they are not drawn, and painting on them changes nothing. The `model`'s own colours (`skin`, `shade`, `line`)
+  stay as they were measured: a hand painted another skin shows the old one, in part, on its way up and between gestures;
+- one arm is in several layers (hanging, each gesture, each gesture's hand): each takes a step of its own.
+
+A `region` of the layer (§4.11) goes after.
 
 ### 4.10 `rename`
 
@@ -577,6 +598,30 @@ Skipped: `old-version` (the playback is of version 7 or 8; a host that wants the
 version 9 first, docs/format.md §3.4, and makes that the base), `target-missing` (no layer is `target` nor holds a region of it),
 `not-editable`, `reference-missing` (no layer is `layer`), `too-many-pieces`, `shared-cut` (another layer's cut
 overlaps `layer`'s), `mask-empty`, `atlas-full`.
+
+### 4.12 `hold`
+
+```json
+{ "op": "hold", "target": "wave", "side": "L", "out": 0.05, "up": -0.03, "forward": 0, "swivel": 0.1 }
+```
+
+Where a gesture holds the hand, off where it is drawn (docs/format.md §5.3.5 `held`): the hand put a little higher or
+further out than the picture has it, the elbow turned out.
+
+| Field | Rule |
+|---|---|
+| `target` | text(64): the gesture, as a layer's `armVariant.gesture` names it (`wave`, `point`, `chest`, `chin`, …) |
+| `side` | `"L"` or `"R"`: the arm, by the layer's `side` |
+| `out`, `up` | numbers within ±0.25, in arm lengths: away from the body, and up |
+| `forward` | optional, 0 when left out; the same, toward the viewer |
+| `swivel` | optional, 0 when left out; within ±0.5, radians: the elbow's turn about the line from shoulder to hand |
+
+Every layer that is this gesture of this arm and has a `model` gets `armVariant.held`, in place of the one it had: the
+place is measured from the drawn one, not from the last step's. `forward` and `swivel` are written when they are not 0;
+with all four 0 the field is taken off, and the gesture is held as drawn. No pixel changes, nor the `model`. A player
+that does not know the field holds the gesture as drawn.
+
+Skipped: `target-missing` (no layer is this gesture of this arm), `no-model` (one is, drawn flat).
 
 ## 5. What the result is
 
@@ -700,6 +745,7 @@ A preview is close to, not the same as, what saving makes:
 - an added piece is drawn from its own picture, not from a grown atlas; it picks its host by the atlas's pixels as
   drawn (an earlier addition's own picture for one riding it), not with what the player paints into some layers as it binds the package (the skin under the hair, the neck
   cut back), and a piece on the chest has no chest weight; `assign` and `joint` are not previewed;
+- `hold` is not previewed as a step: an editor moves the live arm itself (`aimArm`), which shows the same place;
 - `replace` is not previewed: a garment is meshed along what is drawn in it, so what a new picture fills in where nothing
   was drawn lies off the live figure's mesh and would be cut away. An editor applies the record and binds the result to
   show it;

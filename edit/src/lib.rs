@@ -10,6 +10,7 @@
 mod added;
 mod atlas;
 mod extract;
+mod hold;
 mod picture;
 mod recolor;
 mod record;
@@ -25,14 +26,14 @@ use sha2::{Digest, Sha256};
 pub use added::{MAX_LAYERS, MAX_PIECES};
 pub use extract::{Extracted, extract};
 pub use picture::{LayerPicture, layer_picture};
-pub use record::{ADDED_ROLES, Basis, EditRecord, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, Tint, mount_fits, piece_class};
+pub use record::{ADDED_ROLES, Basis, EditRecord, Hand, MotionKind, PIECE_CLASSES, PartMotion, RECORD_VERSION, Step, Tint, mount_fits, piece_class};
 
 /// The roles a record may change: what is worn or held, not the body. `handwear` is the arm and hand itself.
 pub const EDITABLE_ROLES: [&str; 8] =
     ["headwear", "earwear", "neckwear", "topwear", "bottomwear", "legwear", "footwear", "objects"];
 
 /// The roles of the pictures of an arm and hand, sleeve and all: hanging, in a gesture, and a gesture's hand alone.
-/// `region` says which of their pixels are a piece's.
+/// `region` says which of their pixels are a piece's, and `replace` puts another picture in their place.
 pub const ARM_ROLES: [&str; 3] = ["handwear", "arm-variant", "arm-variant-hand"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,9 +82,10 @@ pub enum Outcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Skip {
-    /// No layer is that piece (it was taken off, or the outfit was split again without it).
+    /// No layer is that piece (it was taken off, or the outfit was split again without it); or that gesture (`hold`).
     TargetMissing,
-    /// The target's layers include one that is not worn or held (`EDITABLE_ROLES`, or a body piece).
+    /// The target's layers include one that is not worn or held (`EDITABLE_ROLES`, or a body piece); `replace` takes the
+    /// hair and the arms' pictures (`ARM_ROLES`) too, and `region` only those.
     NotEditable,
     /// Another layer is cut from the same atlas pixels, so changing them would change it too.
     SharedCut,
@@ -120,6 +122,8 @@ pub enum Skip {
     HoldsPieces,
     /// The playback is of a version before the one that has what the step writes (`region`: `PIECES_VERSION`).
     OldVersion,
+    /// The gesture is drawn flat, without a model of the arm to hold elsewhere (`hold`).
+    NoModel,
 }
 
 /// Where a host keeps the images a record names (`add`'s and `replace`'s `image`, `assign`'s and `region`'s `mask`): by content, the
@@ -241,6 +245,7 @@ pub fn apply_with_images(
             Step::Region { target, layer, mask, x, y } => region::region(playback, &mut work, region::Region { target, layer, mask, at: [*x, *y] })?,
             Step::Replace { target, of, image } => picture::replace(playback, &mut work, target, of, image)?,
             Step::Rename { target, label } => rename(playback, target, label),
+            Step::Hold { target, side, out, up, forward, swivel } => hold::hold(playback, target, *side, [*out, *up, *forward, *swivel]),
             Step::Joint { target, x, y } => added::joint(playback, target, *x, *y),
         };
         outcomes.push(outcome);
