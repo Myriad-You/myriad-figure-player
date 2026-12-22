@@ -130,6 +130,12 @@ pub(crate) struct Shape {
 }
 
 impl Shape {
+    /// `arm3DFlatHand`: its hand is its flat drawing wherever it is held (a bust's), not one modelled whole (a standing
+    /// figure's).
+    pub(crate) fn flat_hand(&self) -> bool {
+        self.rest_fore.is_none()
+    }
+
     /// `arm3DShape`: `model` moved from its layer's corner at (`x`, `y`).
     pub(crate) fn of(model: &ArmModel, x: f64, y: f64) -> Shape {
         let at = |p: V3| [p[0] + x, p[1] + y, p[2]];

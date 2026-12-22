@@ -6,6 +6,7 @@ import type { Arm3DFrame, Arm3DPose } from './arm3dMotion'
 import type { Arm3DTarget } from './arm3dTarget'
 import type { Arm3DBound } from './arm3dView'
 import { handExactness, len, similarity2D, sub } from './arm3dMath'
+import { arm3DFlatHand } from './arm3dMotion'
 
 /** The hand and wrist only where they are: the program's other attributes read as nothing. */
 export const ARM3D_SOLID_LAYOUT: Arm3DLayout = [['aPos', 'pos', 3], ['aNrm', 'nrm', 3]]
@@ -132,9 +133,11 @@ export function drawArm3DGap(kit: Arm3DPassKit, bound: Arm3DBound, pose: Arm3DPo
  * the figure's surface for the light.
  */
 export function drawArm3DWhole(kit: Arm3DPassKit, bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, t: Arm3DTarget, px: number, solid: boolean): void {
-  // In the drawn shape and where it was drawn (the elbow there, the hand near): the shape alone would hold the
-  // hanging hand too, and the picture would show by it at rest where the figure's edge cuts the modelled hand off.
-  const exact = bound.full ? handExactness(bound.drawnHand, pose.hand, px, 1, 4) * (frame.held?.near ?? 0) : 0
+  // In the drawn shape and raised: the shape alone would hold the hanging hand too, and the picture would show by it
+  // at rest where the figure's edge cuts the modelled hand off. Not only where it was drawn: a bust's hand held
+  // elsewhere is its drawing still, turned and sized. (A standing figure's hand is modelled whole.)
+  const flat = arm3DFlatHand(bound.shape)
+  const exact = bound.full ? handExactness(bound.drawnHand, pose.hand, px, 1, 4, flat) * Math.max(frame.held?.near ?? 0, flat ? 1 - frame.hanging : 0) : 0
   if (exact <= 0) return
   const gl = kit.gl
   // This frame's hand to the drawn one, as one turn, scale and shift.

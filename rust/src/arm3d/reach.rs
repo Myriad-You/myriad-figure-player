@@ -99,6 +99,58 @@ pub(crate) fn carry_hand(hand: &[V3], drawn: V3, df: V3, depth: f64) -> Vec<V3> 
     hand.iter().map(|q| mul(carry(carry(*q, drawn, mid), mid, df), size)).collect()
 }
 
+/// `HELD_REACH`, `HELD_SWIVEL`: the furthest a gesture is held off where it is drawn: arm lengths each way, and the
+/// elbow's turn (radians).
+const HELD_REACH: f64 = 0.25;
+const HELD_SWIVEL: f64 = 0.5;
+
+/// `Arm3DHeld`: where a gesture holds the hand off where it is drawn (`armVariant.held`): the arm's bones (`(du, df)`)
+/// as drawn and as held, and the aim that holds it there.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HeldOff {
+    drawn: (V3, V3),
+    held: (V3, V3),
+    pub(crate) aim: Aim,
+}
+
+/// `arm3DHeldOff`: `off`, as the package has it, from the bones as drawn; none where there is none, or it is not
+/// numbers. One further than it may be is taken as far as it may.
+pub(crate) fn held_off(off: Option<&serde_json::Value>, drawn: (V3, V3), side: f64, upper: f64, fore: f64) -> Option<HeldOff> {
+    let off = off?;
+    let of = |key: &str| off.get(key)?.as_f64().filter(|n| n.is_finite());
+    let or_none = |key: &str| if off.get(key).is_some() { of(key) } else { Some(0.0) };
+    let (out, up, forward, swivel) = (of("out")?, of("up")?, or_none("forward")?, or_none("swivel")?);
+    if [out, up, forward, swivel].iter().all(|n| *n == 0.0) {
+        return None;
+    }
+    let at = aim_of(drawn.0, drawn.1, side, upper, fore);
+    let aim = Aim {
+        out: at.out + out.clamp(-HELD_REACH, HELD_REACH),
+        up: at.up + up.clamp(-HELD_REACH, HELD_REACH),
+        forward: at.forward + forward.clamp(-HELD_REACH, HELD_REACH),
+        swivel: at.swivel + swivel.clamp(-HELD_SWIVEL, HELD_SWIVEL),
+        hand: None,
+    };
+    Some(HeldOff { drawn, held: aim_bones(&aim, side, upper, fore), aim })
+}
+
+/// `arm3DHeldStance`: a gesture's own motion moved to where it is held, by as much as it is up: each bone turned as the
+/// drawn one is to the held one, and the hand with the forearm as an aim's is (a figure's, `modelled`, turned as a hand
+/// on an arm; a bust's in the picture's plane).
+pub(crate) fn held_stance(stance: Stance, at: &HeldOff, modelled: bool) -> Stance {
+    let by = 1.0 - stance.hanging;
+    if by <= 0.0 {
+        return stance;
+    }
+    let turned = |v: V3, a: V3, b: V3| norm(carry(v, a, norm(add(mul(a, 1.0 - by), mul(b, by)))));
+    let du = turned(stance.du, at.drawn.0, at.held.0);
+    let df = turned(stance.df, at.drawn.1, at.held.1);
+    let (upper, fore) = (stance.upper, stance.fore);
+    let depth = ((du[2] - stance.du[2]) * upper + (df[2] - stance.df[2]) * fore) / (upper + fore);
+    let hand = if modelled { carry_hand(&stance.hand, stance.df, df, depth) } else { aim_hand(&stance.hand, stance.df, df, depth, 0.0).0 };
+    Stance { du, df, hand, ..stance }
+}
+
 fn rotate(v: V3, r: V3) -> V3 {
     let a = len(r);
     if a < 1e-12 {

@@ -701,11 +701,19 @@ Present on a gesture-arm layer: a drawn arm that rises in when the figure gestur
 | `gesture` | string | yes | text(64). The gesture the arm draws. The reference driver's gestures are `wave`, `point`, `chest` and `chin` (driver fields `handWaveL`, `handPointL`, …). |
 | `lift` | string | yes | `"whole"` or `"shoulder"` |
 | `model` | record | no | §5.3.6. Without it, the arm is raised in flat. |
+| `held` | record | no | Below. Not checked by the validator. |
 
 - `lift: "whole"` moves the layer as one piece, for a hand raised clear of the body.
 - `lift: "shoulder"` holds the layer at the shoulder and lifts the hand most, for an arm folded across the body.
 
 Such layers conventionally have role `arm-variant`, fade `armVariant`, and a `side`.
+
+- `held` is where the gesture holds the hand, off where it is drawn: `out` (away from the body), `up`, and optionally
+  `forward` (toward the viewer), in arm lengths (`upper` + `fore` of the `model`), and optionally `swivel`, the elbow's
+  turn about the line from shoulder to hand, in radians. The arm comes to it as it rises, and the gesture's own motion
+  (a wave) goes on about it. It has no effect without a `model`. Each length is taken within ±0.25 and `swivel` within
+  ±0.5. With `out` or `up` missing, or any of the four not a number, or all of them 0, the gesture is held as drawn. A
+  reader that does not know it holds the gesture as drawn.
 
 #### 5.3.6 Arm model (`Anime25DArmModel`)
 

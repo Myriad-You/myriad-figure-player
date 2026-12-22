@@ -450,14 +450,15 @@ extension Arm3D {
             let fits = bound.handPic.count == n * 2
             let hangs = fits && (bound.handHang.map { $0.uv.count == n * 2 } ?? false)
             h.set(Self.h, frame.hanging, frame.restNear, hangs ? 1 : 0, frame.handRest)
-            let exact1 = handExactness(bound.drawnHand, pose.hand, px: px, full: 1, none: 4)
-            let exact2 = handExactness(bound.drawnHand, pose.hand, px: px, full: 2, none: 12)
+            let flat = d.flatHand
+            let exact1 = handExactness(bound.drawnHand, pose.hand, px: px, full: 1, none: 4, flat: flat)
+            let exact2 = handExactness(bound.drawnHand, pose.hand, px: px, full: 2, none: 12, flat: flat)
             h.set(Self.i, frame.rest?.much ?? 0, exact1, exact2, bound.full != nil ? 1 : 0)
             h.set(Self.lit, d.skin.x / 255, d.skin.y / 255, d.skin.z / 255, d.restCuff == nil ? 0 : 1)
             // Between gestures, how far the hand has gone from its picture's (`uUnworn`).
             let unworn = between > 0 ? (1 - handExactness(bound.drawnHand, pose.hand, px: px, full: 2, none: 40)) * between : 0
             h.set(Self.shade, d.shade.x / 255 * 0.97, d.shade.y / 255 * 0.97, d.shade.z / 255 * 0.97, unworn)
-            h.set(Self.wrist, bound.wristTone.x, bound.wristTone.y, bound.wristTone.z, 0)
+            h.set(Self.wrist, bound.wristTone.x, bound.wristTone.y, bound.wristTone.z, flat ? 1 - frame.hanging : 0)
             h.set(Self.fullMap, bound.fullMap)
             h.set(Self.line, line.x, line.y, line.z, 1)
             let skinLine = line * 0.35 + d.shade / 255 * 0.55
@@ -524,8 +525,8 @@ extension Arm3D {
                 laid.append(([tex(picture)], gpu, u, blend, ds))
             }
             let heldCount = laid.count - foreParts.count
-            // The whole drawn hand, held as drawn, where the modelled one is not.
-            let exact = bound.full != nil ? exact1 * (held?.near ?? 0) : 0
+            // The whole drawn hand, in the drawn shape and raised, where the modelled one is not.
+            let exact = bound.full != nil ? exact1 * Swift.max(held?.near ?? 0, flat ? 1 - frame.hanging : 0) : 0
             let fit = exact > 0 ? similarity2D(pose.hand, bound.drawnHand) : nil
             func wholeU(_ solid: Bool) -> U? {
                 guard let fit else { return nil }

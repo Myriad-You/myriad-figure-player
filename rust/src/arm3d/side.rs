@@ -16,7 +16,7 @@ use super::model::{ArmModel, Shape};
 use super::motion::{Hang, Motion, Pose, forearm_over};
 use super::picture::Tex;
 use super::prepare::{self, AtlasPixels, PortraitOn, Rect, Source as Layer, compose, cut_sides, ground_clip, ink, project, split, upper_arm_alone, wrist_tone};
-use super::reach::{Aim, Stance, Transit, aim_bones, aim_hand, aim_of, carry_hand};
+use super::reach::{Aim, HeldOff, Stance, Transit, aim_bones, aim_hand, aim_of, carry_hand, held_off, held_stance};
 
 /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its
 /// sleeve, in about this long. `HANDOVER`: a standing figure's modelled arm comes in over its
@@ -258,7 +258,14 @@ struct Gesture {
     near: f64,
     exact: f64,
     cuff: f64,
+    /// Where its hand is held off where it is drawn (`armVariant.held`); none held as drawn.
+    held: Option<HeldOff>,
     own: Wear,
+}
+
+/// `out`: which way is out from her body for this arm: 1 the picture's right, −1 its left.
+fn out_of(d: &Shape, width: f64) -> f64 {
+    if d.rest.s[0] < width / 2.0 { -1.0 } else { 1.0 }
 }
 
 /// `Arm3DSide`.
@@ -612,6 +619,8 @@ impl Side {
             let rest_points = super::look::arm_points(&hanging);
             let order = layer;
             let touch = touch_of(figure, &shape);
+            let drawn = motion.key_pose(1, [0.0; 3]);
+            let held_at = held_off(l.arm_variant.as_ref().unwrap().held.as_ref(), (norm(drawn.e), norm(sub(drawn.w, drawn.e))), out_of(&shape, canvas[0]), shape.upper, shape.fore);
             let hand_tex = Tex::new(parts.hand.clone(), pw, ph, true);
             let drawn_tex = Tex::new(pixels.clone(), pw, ph, true);
             let drawn_hand = raised.hand.clone();
@@ -654,7 +663,7 @@ impl Side {
                     gesture: gesture.clone(),
                     elbow_twist: Arc::default(),
                 };
-                let g = Gesture { layer, src: [src.x, src.y, src.w, src.h], gesture, bound: Arc::new(bound.clone()), motion, touch, order, near: 0.0, exact: 0.0, cuff, own: own_wear };
+                let g = Gesture { layer, src: [src.x, src.y, src.w, src.h], gesture, bound: Arc::new(bound.clone()), motion, touch, order, near: 0.0, exact: 0.0, cuff, held: held_at, own: own_wear };
                 (bound, g)
             };
             if standing {
@@ -798,20 +807,23 @@ impl Side {
         hypot3(aim.out - last.out, aim.up - last.up, aim.forward - last.forward) > 0.06 || (aim.swivel - last.swivel).abs() > 0.15
     }
 
-    /// `aimOf`: the aim that holds the arm as `gesture` is drawn.
+    /// `aimOf`: the aim that holds the arm as `gesture` holds it (as drawn, or off it: `held`).
     pub(crate) fn aim_of(&self, gesture: &str) -> Option<Aim> {
         let g = self.gestures.iter().find(|g| g.gesture == gesture)?;
         Some(Aim { hand: Some(gesture.to_string()), ..self.drawn_aim(g) })
     }
 
     fn drawn_aim(&self, g: &Gesture) -> Aim {
+        if let Some(held) = &g.held {
+            return held.aim.clone();
+        }
         let d = &g.bound.shape;
         let drawn = g.motion.key_pose(1, [0.0; 3]);
         aim_of(norm(drawn.e), norm(sub(drawn.w, drawn.e)), self.out(d), d.upper, d.fore)
     }
 
     fn out(&self, d: &Shape) -> f64 {
-        if d.rest.s[0] < self.canvas[0] / 2.0 { -1.0 } else { 1.0 }
+        out_of(d, self.canvas[0])
     }
 
     fn aim_look(&self, aim: &Aim, shown: usize) -> usize {
@@ -1005,7 +1017,7 @@ impl Side {
         let a = self.gestures[gi].bound.shape.rest.s;
         let anchor = [a[0] + dx, a[1] + dy, a[2]];
         let asked = self.gestures[gi].motion.pose(anchor);
-        let wanted = match (self.aiming, self.aim.clone()) {
+        let own = match (self.aiming, self.aim.clone()) {
             (true, Some(aim)) => self.aimed(&aim, gi),
             _ => {
                 let m = &self.gestures[gi].motion;
@@ -1020,6 +1032,10 @@ impl Side {
                 }
             }
         };
+        let wanted = match &self.gestures[gi].held {
+            Some(held) if !self.aiming => held_stance(own.clone(), held, self.one_look),
+            _ => own.clone(),
+        };
         if self.turned {
             self.transit.retarget(&wanted);
         }
@@ -1032,7 +1048,7 @@ impl Side {
             self.cuff = Some(self.cuff.map_or(to, |c| c + (to - c) * (self.dt / CUFF).min(1.0)));
         }
         let mut pose = asked.clone();
-        if stance != wanted || self.aiming {
+        if stance != own || self.aiming {
             let e = add(anchor, mul(stance.du, stance.upper));
             let w = add(e, mul(stance.df, stance.fore));
             pose = Pose { s: anchor, e, w, hand: stance.hand.iter().map(|q| add(w, *q)).collect() };
@@ -1081,7 +1097,7 @@ impl Side {
             }
             Some(worn) => {
                 let w = &self.gestures[worn];
-                if worn != gi && takes_picture(w.near, || hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0), &self.gestures[gi].bound.drawn_hand, &pose.hand) {
+                if worn != gi && takes_picture(w.near, || hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0, w.bound.shape.flat_hand()), &self.gestures[gi].bound.drawn_hand, &pose.hand) {
                     self.worn = Some(gi);
                 }
             }

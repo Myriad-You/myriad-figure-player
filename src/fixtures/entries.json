@@ -179,6 +179,7 @@
     "ANIME25D_PLAYBACK_VERSION",
     "ARM_VARIANT_DRIVERS",
     "ARM_VARIANT_GESTURES",
+    "Anime25DArmHeld",
     "Anime25DArmJoints",
     "Anime25DArmLift",
     "Anime25DArmModel",

@@ -528,12 +528,13 @@ impl View {
         let fits = bound.hand_pic.len() == n * 2;
         let hangs = fits && bound.hand_hang.as_ref().is_some_and(|(p, _)| p.len() == n * 2);
         h.set(H, [frame.hanging, frame.rest_near, if hangs { 1.0 } else { 0.0 }, frame.hand_rest]);
-        h.set(I, [frame.rest.as_ref().map_or(0.0, |r| r.1), hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0), hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 12.0), bound.full.is_some() as u8 as f64]);
+        let flat = bound.shape.flat_hand();
+        h.set(I, [frame.rest.as_ref().map_or(0.0, |r| r.1), hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0, flat), hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 12.0, flat), bound.full.is_some() as u8 as f64]);
         h.set(LIT, [d.skin[0] / 255.0, d.skin[1] / 255.0, d.skin[2] / 255.0, if d.rest_cuff.is_none() { 0.0 } else { 1.0 }]);
         // Between gestures, how far the hand has gone from its picture's (`uUnworn`).
-        let unworn = if between > 0.0 { (1.0 - hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 40.0)) * between } else { 0.0 };
+        let unworn = if between > 0.0 { (1.0 - hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 40.0, false)) * between } else { 0.0 };
         h.set(SHADE, [d.shade[0] / 255.0 * 0.97, d.shade[1] / 255.0 * 0.97, d.shade[2] / 255.0 * 0.97, unworn]);
-        h.set(WRIST, [bound.wrist_tone[0], bound.wrist_tone[1], bound.wrist_tone[2], 0.0]);
+        h.set(WRIST, [bound.wrist_tone[0], bound.wrist_tone[1], bound.wrist_tone[2], if flat { 1.0 - frame.hanging } else { 0.0 }]);
         h.set(FULL_MAP, bound.full_map);
         h.set(LINE, [line[0], line[1], line[2], 1.0]);
         let skin_line: Vec<f64> = (0..3).map(|i| line[i] * 0.35 + d.shade[i] / 255.0 * 0.55).collect();
@@ -614,8 +615,8 @@ impl View {
             u.set(LINE, [0.0, 0.0, 0.0, *alpha]);
             layers_laid.push((self.group(device, &[&view]), gpu, u, *blend, *ds));
         }
-        // The whole drawn hand, held as drawn, where the modelled one is not.
-        let exact = if bound.full.is_some() { hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0) * held.map_or(0.0, |h| h.near) } else { 0.0 };
+        // The whole drawn hand, in the drawn shape and raised, where the modelled one is not.
+        let exact = if bound.full.is_some() { hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0, flat) * held.map_or(0.0, |h| h.near).max(if flat { 1.0 - frame.hanging } else { 0.0 }) } else { 0.0 };
         let fit = similarity2d(&pose.hand, &bound.drawn_hand).filter(|_| exact > 0.0);
         let whole_u = |solid: bool| {
             let fit = fit?;

@@ -94,6 +94,39 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
     for (j, p) in Arm3D.blendHands(rest.hand, raised.hand, 0.37).enumerated() { near3(p, oracle["blend"][j], "blend \(j)") }
 }
 
+@Test func aGestureIsHeldOffWhereItIsDrawnAsTheReferences() throws {
+    let a = Arm3D.Shape.of(try model("bust"), x: 0, y: 0)
+    let hand = drawnHand(a).map { V3($0.x - 300, $0.y - 470, $0.z) }
+    let drawn = (du: Arm3D.norm(V3(-0.6, -0.2, 0.5)), df: Arm3D.norm(V3(0.1, -0.9, 0.3)))
+    func off(_ text: String) throws -> JSONValue { try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) }
+    let offs = [#"{"out":0.1,"up":-0.08,"forward":0.05,"swivel":0.2}"#, #"{"out":-0.2,"up":0.4}"#]
+    for (k, text) in offs.enumerated() {
+        for (j, side) in [1.0, -1.0].enumerated() {
+            let e = oracle["held"][k][j]
+            let held = try #require(Arm3D.heldOff(try off(text), drawn: drawn, side: side, upper: 230, fore: 280))
+            for (name, value) in [("out", held.aim.out), ("up", held.aim.up), ("forward", held.aim.forward), ("swivel", held.aim.swivel)] {
+                near(value, e["aim"][name], "held \(k) \(side) \(name)")
+            }
+            for (m, modelled) in [false, true].enumerated() {
+                for (h, hanging) in [1.0, 0.6, 0.0].enumerated() {
+                    let own = Arm3D.Stance(du: drawn.du, df: drawn.df, upper: 230, fore: 280, hand: hand, handRest: 0, hanging: hanging)
+                    let now = Arm3D.heldStance(own, held, modelled: modelled)
+                    let want = e["stances"][m][h]
+                    near3(now.du, want["du"], "held du")
+                    near3(now.df, want["df"], "held df")
+                    for (i, p) in now.hand.enumerated() { near3(p, want["hand"][i], "held hand") }
+                    #expect((now == own) == (hanging == 1), "hanging it is not moved, to the last bit")
+                }
+            }
+        }
+    }
+    // Nowhere else, or written wrong: as drawn.
+    for text in ["{}", #""x""#, #"{"out":0,"up":0.0}"#, #"{"out":0.1}"#, #"{"out":0.1,"up":"0"}"#, #"{"out":0.1,"up":0,"forward":null}"#] {
+        #expect(Arm3D.heldOff(try off(text), drawn: drawn, side: 1, upper: 230, fore: 280) == nil, "\(text)")
+    }
+    #expect(Arm3D.heldOff(nil, drawn: drawn, side: 1, upper: 230, fore: 280) == nil)
+}
+
 @Test func aHandIsAimedCarriedAndTakenBetweenStancesAsTheReferences() throws {
     let aims: [(Double, Double, Double, Double)] = [(0.3, 0.4, 0.2, 0), (-0.2, -0.9, 0.1, 0.6), (0, 0, 0, 0), (0.9, 0.5, 0.6, -1.2)]
     for (k, (out, up, forward, swivel)) in aims.enumerated() {
@@ -358,6 +391,11 @@ private func squeezed(_ hand: [V3]) -> [V3] {
     let hand = [V3(0, 0, 0), V3(10, 0, 0), V3(0, 10, 0)]
     let turned = hand.map { V3(-$0.y, $0.x, 0) }
     #expect(abs(Arm3D.handExactness(hand, turned, px: 1, full: 1, none: 5) - 1) < 1e-12)
+    // Larger: only a flat hand's, as far as one is made so.
+    let larger = turned.map { $0 * 1.4 }
+    #expect(Arm3D.handExactness(hand, larger, px: 1, full: 1, none: 3) == 0)
+    #expect(abs(Arm3D.handExactness(hand, larger, px: 1, full: 1, none: 3, flat: true) - 1) < 1e-12)
+    #expect(Arm3D.handExactness(hand, turned.map { $0 * 2.2 }, px: 1, full: 1, none: 3, flat: true) == 0)
     var off = hand; off[1].y += 3; off[2].y -= 3
     let half = Arm3D.handExactness(hand, off, px: 1, full: 1, none: 5)
     #expect(half > 0 && half < 1, "\(half)")
