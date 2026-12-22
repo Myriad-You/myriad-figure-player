@@ -1,8 +1,9 @@
 //! A piece worn on an arm (`mount` handwear, docs/format.md §5.3.7) while that arm is a modelled one (`arm3dCarry.ts`):
 //! flat, as it is drawn, it goes with the bone of the arm it lies nearest where the portrait's arm hangs.
 
-use super::math::V3;
-use super::motion::Pose;
+use super::math::{V3, add, spin, sub};
+use super::model::Shape;
+use super::motion::{Motion, Pose};
 
 /// A bone by its two ends, as places among the arm's points (`point`).
 pub(crate) type Bone = [usize; 2];
@@ -16,6 +17,34 @@ fn bones() -> impl Iterator<Item = Bone> {
 /// Seen end on, a bone is all but a point: what is worn on it is drawn no shorter along it than this, of its length
 /// hanging.
 const SHORTEST: f64 = 0.35;
+
+/// `handAlong`: the hand at `pose` from its wrist, turned in the picture as its forearm is to lie along `along`'s, and put
+/// there.
+fn hand_along(pose: &Pose, along: &Pose) -> Vec<V3> {
+    let turn = (along.w[1] - along.e[1]).atan2(along.w[0] - along.e[0]) - (pose.w[1] - pose.e[1]).atan2(pose.w[0] - pose.e[0]);
+    pose.hand.iter().map(|&q| add(along.w, spin(sub(q, pose.w), turn))).collect()
+}
+
+/// Whether a model is a bust's: its arm hangs out of the picture, its hand undrawn.
+fn is_bust(shape: &Shape) -> bool {
+    shape.rest_hand.is_none() && shape.rest_fore.is_none()
+}
+
+/// `arm3DWornOn`: the arm as the portrait hangs it, which what it wears is drawn on. A bust's motion keeps its hand as the
+/// gesture is drawn, up over the forearm, out of the picture: for what is worn it is turned down with that.
+pub(crate) fn worn_on(motion: &Motion, shape: &Shape) -> Pose {
+    let hung = motion.key_pose(0, shape.rest.s);
+    if !is_bust(shape) {
+        return hung;
+    }
+    Pose { hand: hand_along(&motion.rest_pose(shape.rest.s), &hung), ..hung }
+}
+
+/// `arm3DWornAt`: the arm at `pose` for what it wears, `hanging` as `worn_on` has it: a bust's come to where it hangs
+/// (`at_rest`) has its hand down as there, so what is worn stays where it is given.
+pub(crate) fn worn_at(pose: &Pose, hanging: &Pose, shape: &Shape, at_rest: bool) -> Pose {
+    if at_rest && is_bust(shape) { Pose { hand: hand_along(hanging, pose), ..pose.clone() } } else { pose.clone() }
+}
 
 /// Whether a bone is the upper arm: what is worn there goes under a forearm folded up in front of it.
 pub(crate) fn on_upper_arm(bone: Bone) -> bool {
@@ -97,5 +126,32 @@ mod tests {
         let end = Pose { w: [0.0, 100.0, 100.0], ..raised.clone() };
         assert_eq!(at(carried([1, 2], &hanging, &end), 0.0, 200.0), [0.0, 135.0]);
         assert_eq!([folded(&hanging), folded(&raised)], [false, true]);
+    }
+
+    /// As `arm3d.test.ts` has it.
+    #[test]
+    fn what_a_bust_wears_about_its_forearm_goes_with_the_forearm() {
+        let oracle = serde_json::from_str(include_str!("../../fixtures/arm3d-oracle.json")).unwrap();
+        let shape = Shape::of(&crate::arm3d::tests::model(&oracle, "bust"), 100.0, 50.0);
+        let hanging = worn_on(&Motion::new(&shape, false, 0.0, false, None, 0.0), &shape);
+        let (e, w) = (hanging.e, hanging.w);
+        let long = (w[0] - e[0]).hypot(w[1] - e[1]);
+        for part in [0.15, 0.4, 0.6, 0.8] {
+            for off in [-60.0, -30.0, 0.0, 30.0, 60.0] {
+                let at = [e[0] + (w[0] - e[0]) * part - (w[1] - e[1]) / long * off, e[1] + (w[1] - e[1]) * part + (w[0] - e[0]) / long * off];
+                assert_eq!(bone_at(at, &hanging), [1, 2], "{part} {off}");
+            }
+        }
+        // Come to rest, its hand is down as well; raised, where it is.
+        let up = Motion::new(&shape, false, 0.0, false, None, 0.0).key_pose(0, shape.rest.s);
+        for (a, b) in worn_at(&up, &hanging, &shape, true).hand.iter().zip(&hanging.hand) {
+            assert!((0..3).all(|k| (a[k] - b[k]).abs() < 1e-9), "{a:?} {b:?}");
+        }
+        assert_eq!(worn_at(&up, &hanging, &shape, false).hand, up.hand);
+        // A standing figure's as its motion hangs it, its hand drawn hanging or not.
+        let mut standing = shape.clone();
+        standing.rest_fore = Some(260.0);
+        let motion = Motion::new(&standing, false, 0.0, false, None, 0.0);
+        assert_eq!(worn_on(&motion, &standing).hand, motion.key_pose(0, standing.rest.s).hand);
     }
 }

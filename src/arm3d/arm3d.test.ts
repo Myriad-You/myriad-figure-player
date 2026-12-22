@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { deformLayers, settleDependentLayers } from '../stage/layerFrameDeformation'
 import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
+import { arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { arm3DBoneCarry, arm3DHungSleeve, arm3DUpperSide } from './arm3dHung'
 import { arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { handExactness, similarity2D } from './arm3dMath'
@@ -43,6 +44,12 @@ const model: Anime25DArmModel = {
   armOutline: [],
 }
 const shape = arm3DShape(model, 100, 50)
+
+/** Part of the way from `a` to `b` in the picture, and `off` beside it. */
+function along(a: V3, b: V3, part: number, off = 0): [number, number] {
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1])
+  return [a[0] + (b[0] - a[0]) * part - (b[1] - a[1]) / long * off, a[1] + (b[1] - a[1]) * part + (b[0] - a[0]) / long * off]
+}
 
 function run(motion: Arm3DMotion, from: number, seconds: number): number {
   let t = from
@@ -1390,4 +1397,58 @@ void test('a bust\'s drawn hand is as drawn turned, moved, and larger or smaller
   const bent = laid(1.4)
   bent[2] = [bent[2][0] + 9, bent[2][1] - 9, 0]
   assert.equal(handExactness(drawn, bent, 1, 1, 4, true), 0)
+})
+
+test('what a bust wears about its forearm goes with the forearm, not with a hand held up over it out of the picture', () => {
+  for (const wave of [false, true]) {
+    const motion = new Arm3DMotion(shape, wave)
+    const hanging = arm3DWornOn(motion, shape)
+    run(motion, 0, 0.1)
+    motion.wanted = true
+    run(motion, 0.1, 3)
+    const pose = motion.pose(shape.rest.s)
+    const wearing = { hanging, pose, lean: (x: number, y: number) => [x, y] as const }
+    // About the sleeve, as far as it is wide and past it.
+    for (const part of [0.15, 0.4, 0.6, 0.8]) {
+      for (const off of [-60, -30, 0, 30, 60]) assert.equal(arm3DWornNow(...along(hanging.e, hanging.w, part, off), wearing).bone, 1, `${part} ${off}`)
+    }
+    // Up the raised forearm, over the wrist and the palm to the middle finger's tip: nothing turns over on the way, and
+    // each goes back to where it is.
+    const [e, w, root, tip] = [pose.e, pose.w, pose.hand[9], pose.hand[12]]
+    const path = [along(e, w, 0.6), along(e, w, 0.95), along(w, root, 0.15), along(w, root, 0.8), along(root, tip, 0.5)]
+    let last: number | undefined
+    for (const [x, y] of path) {
+      const at = arm3DWornHanging(x, y, wearing)
+      if (last !== undefined) assert.ok(Math.abs(Math.atan2(Math.sin(at.turn - last), Math.cos(at.turn - last))) < 0.5, `${at.turn} after ${last}`)
+      last = at.turn
+      const back = arm3DWornNow(at.x, at.y, wearing)
+      assert.ok(Math.hypot(back.x - x, back.y - y) < 0.01 && back.bone === at.bone, `${back.x} ${back.y} for ${x} ${y}`)
+    }
+  }
+})
+
+test('a bust\'s arm come to rest leaves what it wears where it is given, however far it has swung with her', () => {
+  const motion = new Arm3DMotion(shape, true)
+  const hanging = arm3DWornOn(motion, shape)
+  const lean = (x: number, y: number) => [x, y] as const
+  const up = motion.keyPose(0, shape.rest.s)
+  const wearing = { hanging, pose: arm3DWornAt(up, hanging, shape, true), lean }
+  for (const [x, y] of [along(hanging.e, hanging.w, 0.5, 20), along(hanging.w, hanging.hand[9], 0.6), along(hanging.hand[10], hanging.hand[12], 0.5)]) {
+    const at = arm3DWornNow(x, y, wearing)
+    assert.ok(Math.hypot(at.x - x, at.y - y) < 1e-6 && Math.abs(at.turn) < 1e-9, `${at.x} ${at.y} for ${x} ${y}`)
+  }
+  // On the sleeve an editor finds the sleeve: nothing of the hand comes up to it.
+  assert.equal(arm3DWornHanging(...along(hanging.e, hanging.w, 0.6, -40), wearing).bone, 1)
+  // Raised, the hand is where it is.
+  assert.equal(arm3DWornAt(up, hanging, shape, false), up)
+})
+
+test('what a standing figure wears goes by the hand its motion hangs, drawn hanging or not', () => {
+  for (const more of [{ restHand: hand.map(([x, y]) => [x + 190, y + 720] as [number, number]) }, { restFore: 260 }]) {
+    const standing = arm3DShape({ ...model, ...more }, 100, 50)
+    const motion = new Arm3DMotion(standing, false)
+    const hung = motion.keyPose(0, standing.rest.s)
+    assert.deepEqual(arm3DWornOn(motion, standing), hung)
+    assert.equal(arm3DWornAt(hung, hung, standing, true), hung)
+  }
 })

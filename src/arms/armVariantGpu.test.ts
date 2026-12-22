@@ -949,3 +949,60 @@ test('a band on the forearm goes up with the modelled arm and comes back to wher
     }
   }
 })
+
+test('what a bust wears stays where it is given while her arm hangs, its hand out of the picture, and goes with the hand raised', () => {
+  const { presenter, outfit, done } = setUp()
+  try {
+    const { layers, binding } = outfit({ L: ['wave'], R: [] })
+    presenter.adopt(binding)
+    const { arm } = presenter.modelledArms()[0]
+    const { rest, fore } = arm.gestures[0].bound.shape
+    const [ex, ey] = rest.e
+    const [wx, wy] = rest.w
+    const down = [(wx - ex) / fore, (wy - ey) / fore]
+    // About the sleeve's end; and past the wrist, on the palm.
+    const cuff = [wx - down[0] * fore * 0.4, wy - down[1] * fore * 0.4]
+    const palm = [wx + down[0] * fore * 0.12, wy + down[1] * fore * 0.12]
+    const worn = [cuff, palm].map(([x, y], i) => {
+      const corners = Float32Array.from([x - 2, y - 2, x + 2, y - 2, x + 2, y + 2, x - 2, y + 2])
+      return { ...layers[0], source: { ...layers[0].source, x: x - 2, y: y - 2, w: 4, h: 4, name: `objects:piece-${'ab'[i]}`, role: 'objects', mount: 'handwear@l' }, rest: corners, deformed: corners.slice(), layerTransform: Float32Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1]), frameOpacity: 1, follows: false } as Anime25DGpuLayer
+    })
+    let t = 0
+    const step = (frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        presenter.applyOpacity(t += 1 / 30)
+        presenter.applyLift(t)
+      }
+    }
+    const at = () => worn.map(({ layerTransform: m }, i) => {
+      const [x, y] = [cuff, palm][i]
+      return [m[0] * x + m[3] * y + m[6], m[1] * x + m[4] * y + m[7]]
+    })
+    const off = (a: number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
+    step(5)
+    // With nothing worn yet: where an editor finds its first piece's place.
+    for (const [x, y] of [cuff, palm]) {
+      const { x: hx, y: hy } = presenter.wornPoint('L', 'hanging', x, y)!
+      assert.ok(off([hx, hy], [x, y]) < 0.01, `${hx} ${hy} for ${x} ${y}`)
+    }
+    presenter.carry(carriedPieces([...layers, ...worn]))
+    step(1)
+    const resting = at()
+    assert.ok(off(resting[0], cuff) < 0.01 && off(resting[1], palm) < 0.01, `${resting}`)
+    assert.deepEqual([cuff, palm].map(([x, y]) => presenter.wornPoint('L', 'now', x, y)!.bone), [1, 2])
+    presenter.request('L', 'wave')
+    step(90)
+    const { w, hand } = presenter.drawnArms()[0].now!.frame.pose
+    const root = hand[9]
+    const raised = at()[1]
+    // On the palm, between the wrist and the middle finger's root.
+    const long = off([...w], root)
+    assert.ok(off(raised, w) < long && off(raised, root) < long, `${raised} between ${w} and ${root}`)
+    presenter.request('L', null)
+    step(150)
+    assert.ok(off(at()[1], palm) < 0.01, `${at()[1]}`)
+  }
+  finally {
+    done()
+  }
+})
