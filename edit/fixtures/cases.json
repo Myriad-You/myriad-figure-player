@@ -624,6 +624,35 @@
           }
         ]
       }
+    },
+    {
+      "arms": "wave",
+      "expect": {
+        "atlas": null,
+        "manifest": "d7aeea63e0a44f865a3a383a10dbf8d1f744e0e2f03aba91bb5b0c7738f6a647",
+        "outcomes": [
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "hold a gesture's hand off where it is drawn",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "op": "hold",
+            "out": 0.05,
+            "side": "L",
+            "swivel": 0.1,
+            "target": "wave",
+            "up": -0.03
+          }
+        ]
+      }
     }
   ]
 }

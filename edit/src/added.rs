@@ -246,7 +246,7 @@ fn conventional_depth(role: &str) -> f64 {
     }
 }
 
-fn number(value: f64) -> Value {
+pub(crate) fn number(value: f64) -> Value {
     Number::from_f64(value).map_or(Value::Null, Value::Number)
 }
 
