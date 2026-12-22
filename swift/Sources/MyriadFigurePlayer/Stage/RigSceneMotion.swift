@@ -387,6 +387,11 @@ public struct RigSceneMotion: Sendable {
         }
         return m
     }
+    /// Each layer's pendulum as its attachment has just swung it. (On its own: a layer and an entry copied on the stack, off
+    /// that of `settle`, below which a frame goes deepest.)
+    private mutating func keepEarwear() {
+        for i in bindings.layers.indices { bindings.layers[i].earwear = bindings.surfaces.attachments.entries[i].earwear }
+    }
     /// Attachments settle on the primary layers, then the frame is put together in draw order.
     private mutating func settle(_ input: RigPhysicalMotion.Input, sample: RigVisibleMotion.Sample, change: Int, opacities: [Int:Double], visible visibleIDs: Set<Int>, worked: Set<Int>, dirty: Set<Int>, evaluated: Set<Int>, lifts: [Int:RigGestureArms.Lift]) throws -> Frame {
         let geometry = bindings.geometry, a = document.anchors, e = input.driver
@@ -394,7 +399,7 @@ public struct RigSceneMotion: Sendable {
         // attachment reads it as already swung this frame.
         let final = try bindings.surfaces.resolve(frame: secondary,primary: bindings.hosts,visible: visibleIDs,worked: worked,dirtyPrimary: dirty,swing: .init(time: input.time,yaw: e.angleX,nod: e.angleY,enabled: e.phys))
         let finalHosts = final.hosts, finalTransforms = final.transforms, finalDirty = final.dirtyGeometry
-        for i in bindings.layers.indices { bindings.layers[i].earwear = bindings.surfaces.attachments.entries[i].earwear }
+        keepEarwear()
         bindings.hosts = finalHosts
         for g in geometry.layers {
             if collar == nil || g.entry.source.renderKind != .neck { positions[g.id] = finalHosts[g.id]!.mesh!.deformed }
