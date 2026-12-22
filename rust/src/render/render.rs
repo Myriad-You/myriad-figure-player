@@ -1263,6 +1263,7 @@ impl Renderer {
     /// `redraw`: `layers` again, only where the stencil is marked (`reference`: `STENCIL`; 0, cleared, anywhere), but those too faint to draw
     /// (`drawn`); those with a picture of their own (`pictured`) in it, into her canvas.
     /// From the light atlas (`shared` its), on her surface as kept: nothing with a picture of its own.
+    #[allow(clippy::too_many_arguments)]
     fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], reference: u32, pictured: &HashMap<usize, u64>, drawn: &[bool]) {
         let on_surface = !std::ptr::eq(shared, &self.shared);
         pass.set_stencil_reference(reference);
