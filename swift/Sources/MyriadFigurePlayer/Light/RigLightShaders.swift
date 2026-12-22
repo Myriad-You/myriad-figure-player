@@ -16,7 +16,7 @@ enum RigLightShaders {
 
     struct Read {
         float4 figure; float2 place, slope; bool hasSurface;
-        float2 normal; float height; float ahead[12], aheadMost[12]; float2 hairAhead; float about;
+        float2 normal; float height; float ahead[12], aheadMost[12]; float2 hairAhead, hairAheadMost; float about;
         float toward, near, far, wide; float4 behind;
     };
 
@@ -26,9 +26,9 @@ enum RigLightShaders {
         return {float4(id == 1 ? 3.0f : -1.0f, id == 2 ? -3.0f : 1.0f, 0, 1)};
     }
 
-    static float hairAt(float h) {
-        // Up to hair's height and no further: what stands above it (a modelled arm) is no hair.
-        return smoothstep(0.72f, 0.86f, h) * (1.0f - smoothstep(0.885f, 0.9f, h));
+    static float hairAt(float h, float most) {
+        // Up to hair's height and no further: what stands above it (a modelled arm) is no hair, nor is its blurred edge.
+        return smoothstep(0.72f, 0.86f, h) * (1.0f - smoothstep(0.885f, 0.9f, most));
     }
 
     // figureLightPixel.
@@ -59,7 +59,7 @@ enum RigLightShaders {
                     float f = float(i) / 12.0f, hq = r.ahead[i - 1];
                     shade = max(shade, smoothstep(0.03f, 0.09f, hq - r.height - u.shadow.z * f) * (1.0f - 0.6f * f) * (1.0f - skin * smoothstep(0.58f, 0.64f, r.aheadMost[i - 1])));
                 }
-                if (u.hair.x > 0) hairShade = 0.5f * (hairAt(r.hairAhead.x) + hairAt(r.hairAhead.y)) * skin * u.hair.x;
+                if (u.hair.x > 0) hairShade = 0.5f * (hairAt(r.hairAhead.x, r.hairAheadMost.x) + hairAt(r.hairAhead.y, r.hairAheadMost.y)) * skin * u.hair.x;
                 float clear = smoothstep(0.905f, 0.915f, r.height) * smoothstep(0.93f, 0.96f, r.about);
                 t = clamp(across * u.style.z * (1.0f - clear) + form * u.key.w * u.style.x, -1.0f, 1.0f);
                 castShade = shade * u.shadow.x;
@@ -156,7 +156,19 @@ enum RigLightShaders {
                     }
                     if (u.hair.x > 0) {
                         float2 moved = toward * u.hair.y / u.size.xy;
-                        r.hairAhead = float2(heightAt(surface.sample(s, uv + moved * 0.5f, level(2.5f))), heightAt(surface.sample(s, uv + moved, level(2.5f))));
+                        for (int j = 0; j < 2; j++) {
+                            float2 there = uv + moved * (j == 0 ? 0.5f : 1.0f);
+                            float height = heightAt(surface.sample(s, there, level(2.5f))), most = height;
+                            if (height > 0.72f) {
+                                // A modelled arm's blurred edge goes down through hair's height: what is about it tells it from hair.
+                                most = max(most, heightAt(surface.sample(s, there, level(0.0f))));
+                                for (int k = 0; k < 4; k++) {
+                                    float2 way = 2.0f * float2(k < 2 ? 1.0f : -1.0f, k % 2 == 0 ? 1.0f : -1.0f);
+                                    most = max(most, heightAt(surface.sample(s, there + way / u.size.xy, level(0.0f))));
+                                }
+                            }
+                            r.hairAhead[j] = height; r.hairAheadMost[j] = most;
+                        }
                     }
                     r.about = h0;
                     // The edge of one layer over another can read as high, a pixel or two wide.
@@ -186,10 +198,10 @@ enum RigLightShaders {
     }
 
     // The conformance cases: each one's Read packed as floats (figure, place and slope, ground, more, normal and hair,
-    // ahead in three, its most in three, behind: twelve float4s), each with its own uniforms.
+    // ahead in three, its most in three, behind, hair's most: thirteen float4s), each with its own uniforms.
     kernel void lightConformance(device const float4 *reads [[buffer(0)]], constant LightUniforms *us [[buffer(1)]],
                                  device float4 *out [[buffer(2)]], uint id [[thread_position_in_grid]]) {
-        device const float4 *p = reads + id * 12;
+        device const float4 *p = reads + id * 13;
         Read r = {};
         r.figure = p[0]; r.place = p[1].xy; r.slope = p[1].zw;
         r.hasSurface = p[2].x > 0.5f; r.height = p[2].y; r.about = p[2].z; r.toward = p[2].w;
@@ -198,7 +210,7 @@ enum RigLightShaders {
         for (int i = 0; i < 12; i++) {
             r.ahead[i] = p[5 + i / 4][i % 4]; r.aheadMost[i] = p[8 + i / 4][i % 4];
         }
-        r.behind = p[11];
+        r.behind = p[11]; r.hairAheadMost = p[12].xy;
         out[id] = lit(r, us[id]);
     }
     """

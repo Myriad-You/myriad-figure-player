@@ -361,6 +361,8 @@ pub struct Surface {
     pub ahead_most: Option<Vec<f64>>,
     /// The heights half of and all of `cast.hairReach` toward the light.
     pub hair_ahead: Option<[f64; 2]>,
+    /// At each of `hair_ahead`, the most of it and of the five heights about it (docs/light.md §4); `hair_ahead` without them.
+    pub hair_ahead_most: Option<[f64; 2]>,
     /// The height about the pixel; `height` without one.
     pub about: Option<f64>,
 }
@@ -432,8 +434,10 @@ pub fn pixel(light: &Light, sample: &Sample) -> [f64; 4] {
             }
             cast = shade * light.cast_strength;
             let [half, all] = surface.hair_ahead.unwrap_or([0.0, 0.0]);
-            let hair_at = |h: f64| ramp(HAIR_HEIGHT, h) * (1.0 - ramp(HAIR_OVER, h));
-            hair_shade = 0.5 * (hair_at(half) + hair_at(all)) * skin * light.cast_hair;
+            let [half_most, all_most] = surface.hair_ahead_most.unwrap_or([half, all]);
+            // A modelled arm's blurred edge goes down through hair's height: what is about it tells it from hair.
+            let hair_at = |h: f64, most: f64| ramp(HAIR_HEIGHT, h) * (1.0 - ramp(HAIR_OVER, most));
+            hair_shade = 0.5 * (hair_at(half, half_most) + hair_at(all, all_most)) * skin * light.cast_hair;
         }
         if light.key_cel > 0.0 {
             let step = |v: f64| ramp([0.18, 0.3], v);

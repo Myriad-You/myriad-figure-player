@@ -46,8 +46,11 @@ export interface GlReport {
   whole: Record<string, number>
   /** How many pixels the spinner sticker changed against the same pose without it. */
   spinner: number
-  /** How many pixels of a garment the shadows cast change: by locks of hair with soft edges over it, by a collar, by a thin cord. */
-  cast: { hair: number, collar: number, cord: number }
+  /**
+   * How many pixels of a garment the shadows cast change: by locks of hair with soft edges over it, by a collar, by a
+   * thin cord; and how many of skin the hair's own shadow does: by a lock, by a modelled hand and its sleeve.
+   */
+  cast: { hair: number, collar: number, cord: number, lock: number, arm: number }
   /** How many pixels an editor's tint changed, and how many of them to the lightness times the tint's. */
   tint: { changed: number, exact: number }
   /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
@@ -136,7 +139,8 @@ class SpinningDriving extends Anime25DBasicDriving {
 
 /**
  * A surface laid out by hand, a garment with two locks of hair, a collar and a cord over it, lit from the left with
- * cast shadows and without: on how many pixels of the garment the two differ, right of each. One lock's edge is a
+ * cast shadows and without: on how many pixels of the garment the two differ, right of each. Then skin with a lock,
+ * modelled hands and a sleeve over it, with the hair's own shadow and without. One lock's edge is a
  * pixel wide, as an outline is, the other's softer: they go through the heights between, which are a collar's. The
  * cord is three pixels wide.
  */
@@ -154,7 +158,17 @@ function castOnGarment(): GlReport['cast'] {
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.disable(gl.SCISSOR_TEST)
   }
-  const lit = (strength: number): Uint8Array => {
+  const row = (light: FigureLight, lay: () => void): Uint8Array => {
+    lay()
+    lighting.captureSurface(gl)
+    column(0, WIDTH, 0.6)
+    lighting.set(light, true)
+    lighting.paint(gl, 0)
+    const pixels = new Uint8Array(WIDTH * 4)
+    gl.readPixels(0, 750, WIDTH, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    return pixels
+  }
+  const garment = (): void => {
     column(0, WIDTH, 0.45)
     column(40, 60, 0.88)
     column(60, 61, 0.62)
@@ -162,24 +176,25 @@ function castOnGarment(): GlReport['cast'] {
     for (const [i, height] of [0.8, 0.71, 0.62, 0.53].entries()) column(160 + i, 161 + i, height)
     column(260, 280, 0.55)
     column(380, 383, 0.55)
-    lighting.captureSurface(gl)
-    column(0, WIDTH, 0.6)
-    lighting.set({ angle: 180, key: { strength: 0.4, shadow: 0.6 }, cast: { strength, hair: 0 } }, true)
-    lighting.paint(gl, 0)
-    const row = new Uint8Array(WIDTH * 4)
-    gl.readPixels(0, 750, WIDTH, 1, gl.RGBA, gl.UNSIGNED_BYTE, row)
-    return row
   }
-  const without = lit(0)
-  const cast = lit(1)
-  const changed = (from: number, to: number): number => {
+  // Skin with a lock over it, a modelled hand and an arm's sleeve, each hand's edge on another part of a mip texel.
+  const skin = (): void => {
+    column(0, WIDTH, 0.53)
+    column(40, 60, 0.88)
+    for (const [i, from] of [140, 201, 262, 323].entries()) column(from, from + 20 + i, 1)
+    column(400, 420, 0.9)
+  }
+  const light = (strength: number, hair: number): FigureLight => ({ angle: 180, key: { strength: 0.4, shadow: 0.6 }, cast: { strength, hair } })
+  const differ = (without: Uint8Array, cast: Uint8Array) => (from: number, to: number): number => {
     let count = 0
     for (let x = from; x < to; x += 1) {
       if ([0, 1, 2].some(i => Math.abs(cast[x * 4 + i]! - without[x * 4 + i]!) > 2)) count += 1
     }
     return count
   }
-  const report = { hair: changed(61, 140) + changed(164, 260), collar: changed(280, 380), cord: changed(383, WIDTH) }
+  const changed = differ(row(light(0, 0), garment), row(light(1, 0), garment))
+  const shaded = differ(row(light(0, 0), skin), row(light(0, 1), skin))
+  const report = { hair: changed(61, 140) + changed(164, 260), collar: changed(280, 380), cord: changed(383, WIDTH), lock: shaded(60, 120), arm: shaded(120, WIDTH) }
   lighting.dispose(gl)
   return report
 }

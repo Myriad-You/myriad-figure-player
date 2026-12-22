@@ -136,6 +136,8 @@ const HAIR_SHADE: FigureLightColor = [0.9, 0.68, 0.7]
 export const FIGURE_HAIR_HEIGHT: readonly [number, number] = [0.72, 0.86]
 /** From the first of these heights to the second, a surface is above hair (a modelled arm) and casts no hair's shadow. */
 export const FIGURE_HAIR_OVER: readonly [number, number] = [0.885, 0.9]
+/** How far about a height read blurred for hair's shadow (at mip level 2.5) one above hair is looked for, in pixels each way. */
+export const FIGURE_HAIR_ABOUT = 2
 export const FIGURE_SKIN_HEIGHT: readonly [number, number] = [0.66, 0.72]
 /**
  * What casts on skin and garments (a face, a collar, a piece of jewellery) stands below the first, what is hair (or
@@ -474,6 +476,11 @@ export interface FigureLightSample {
     aheadMost?: readonly number[]
     /** The heights half of and all of `cast.hairReach` × the canvas height toward the light. Default none. */
     hairAhead?: readonly [number, number]
+    /**
+     * At each of `hairAhead`, the most of it and of five unblurred heights: there, and FIGURE_HAIR_ABOUT pixels both
+     * across and down each way. Default `hairAhead`.
+     */
+    hairAheadMost?: readonly [number, number]
     /** The height about the pixel: the surface blurred over some 8 pixels (its mip level FIGURE_CLEAR_LEVEL). Default `height`. */
     about?: number
   }
@@ -542,8 +549,10 @@ export function figureLightPixel(light: Readonly<ResolvedFigureLight>, sample: R
       }
       cast = shade * light.castStrength
       const [half, all] = sample.surface.hairAhead ?? [0, 0]
-      const hairAt = (height: number) => ramp(FIGURE_HAIR_HEIGHT, height) * (1 - ramp(FIGURE_HAIR_OVER, height))
-      hairShade = 0.5 * (hairAt(half) + hairAt(all)) * skin * light.castHair
+      const [halfMost, allMost] = sample.surface.hairAheadMost ?? [half, all]
+      // A modelled arm's blurred edge goes down through hair's height: what is about it tells it from hair.
+      const hairAt = (height: number, most: number) => ramp(FIGURE_HAIR_HEIGHT, height) * (1 - ramp(FIGURE_HAIR_OVER, most))
+      hairShade = 0.5 * (hairAt(half, halfMost) + hairAt(all, allMost)) * skin * light.castHair
     }
     if (light.keyCel > 0) {
       const step = (v: number) => {
