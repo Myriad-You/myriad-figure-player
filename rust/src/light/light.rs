@@ -55,6 +55,7 @@ pub const HAIR_HEIGHT: [f64; 2] = [0.72, 0.86];
 /// From the first of these heights to the second a surface is above hair (a modelled arm) and casts no hair's shadow.
 pub const HAIR_OVER: [f64; 2] = [0.885, 0.9];
 pub const SKIN_HEIGHT: [f64; 2] = [0.66, 0.72];
+pub const CASTER_HEIGHT: [f64; 2] = [0.58, 0.64];
 /// With a surface to read: how much of the key's `round` its normals count for, and how much of `spread` stays.
 pub const SURFACE_FORM: f64 = 0.45;
 pub const SURFACE_ACROSS: f64 = 0.9;
@@ -356,6 +357,8 @@ pub struct Surface {
     pub height: f64,
     /// The heights met on the way toward the light, [`CAST_STEPS`] of them.
     pub ahead: Vec<f64>,
+    /// At each of `ahead`, the most of it and of the eight heights about it (docs/light.md §4); `ahead` without them.
+    pub ahead_most: Option<Vec<f64>>,
     /// The heights half of and all of `cast.hairReach` toward the light.
     pub hair_ahead: Option<[f64; 2]>,
     /// The height about the pixel; `height` without one.
@@ -421,9 +424,11 @@ pub fn pixel(light: &Light, sample: &Sample) -> [f64; 4] {
             for i in 1..=CAST_STEPS {
                 let f = i as f64 / CAST_STEPS as f64;
                 let h = surface.ahead.get(i - 1).copied().unwrap_or(0.0);
+                let most = surface.ahead_most.as_ref().and_then(|v| v.get(i - 1)).copied().unwrap_or(h);
+                // Hair's soft edge over a garment reads as some height between the two, a collar's: what is about it tells.
                 let over = h - surface.height - light.cast_rise * f;
                 let s = ((over - 0.03) / 0.06).clamp(0.0, 1.0);
-                shade = shade.max(s * s * (3.0 - 2.0 * s) * (1.0 - 0.6 * f) * (1.0 - skin * ramp(SKIN_HEIGHT, h)));
+                shade = shade.max(s * s * (3.0 - 2.0 * s) * (1.0 - 0.6 * f) * (1.0 - skin * ramp(CASTER_HEIGHT, most)));
             }
             cast = shade * light.cast_strength;
             let [half, all] = surface.hair_ahead.unwrap_or([0.0, 0.0]);

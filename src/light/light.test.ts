@@ -204,10 +204,18 @@ test('with a surface, the key light goes by its normals and what stands toward t
   for (const [i, value] of skin.slice(0, 3).entries()) close(at([0, 0])[i]!, value, 1e-12)
   assert.ok(at([-0.5, -0.5])[0] > skin[0] && at([0.5, 0.5])[0] < skin[0])
   // Something well above it on the way to the light shades it; something level with it, or too far up the ray, not.
-  const hair = Array.from({ length: 12 }, (_, i) => i >= 3 ? 0.64 : 0.5)
+  const hair = Array.from({ length: 12 }, (_, i) => i >= 1 ? 0.57 : 0.45)
   assert.ok(at([0, 0], hair)[0] < skin[0])
   close(at([0, 0], Array.from({ length: 12 }, () => 0.5))[0], skin[0], 1e-12)
   close(at([0, 0], hair, 0.64)[0], skin[0], 1e-12)
+  // Hair's soft edge over a garment reads as some height between the two, though nothing stands there: it casts none for
+  // the hair beside it. The same height with nothing higher about it (a pendant, however thin) casts in full.
+  const beside = (most: number, height = 0.45, ahead = 0.55) => figureLightPixel(light, { figure: skin, place: [0.5, 0.5], surface: { normal: [0, 0], height, ahead: hair.map(() => ahead), aheadMost: hair.map(() => most) }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] })[0]
+  close(beside(0.88), skin[0], 1e-12)
+  assert.ok(beside(0.55) < skin[0] - 0.02)
+  close(beside(0.55), at([0, 0], hair.map(() => 0.55), 0.45)[0], 1e-12)
+  // Off skin (hair on hair) what is about it does not matter.
+  close(beside(1, 0.8, 0.95), at([0, 0], hair.map(() => 0.95), 0.8)[0], 1e-12)
   // Hair over skin is the hair's own shadow: its shape moved from the light, one flat warm tone; not on the hair.
   const hairLight = resolveFigureLight({ key: { strength: 0.5, shadow: 0.6, round: 1 }, cast: { strength: 0.5, hair: 1, hairColor: [0.9, 0.7, 0.7] } })
   const locks = Array.from({ length: 12 }, () => 0.9)
@@ -421,6 +429,8 @@ function conformance() {
     { figure: [0.9, 0.78, 0.74, 1], place: [0.85, 0.45], surface: { normal: [0, 0], height: 1, ahead: [1, 1, 0.9, 0.9, 0.88, 0.88, 0.8, 0.8, 0.5, 0.5, 0, 0], hairAhead: [0.9, 0.88], about: 0.97 }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.45, 0.39, 0.37, 0.5], place: [0.85, 0.45], surface: { normal: [0, 0], height: 0.96, ahead: [], about: 0.91 }, toward: 0.6, near: 0.7, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.7, 0.6, 0.8, 1], place: [0.85, 0.7], surface: { normal: [0, 0], height: 0.9, ahead: [0.9, 0.9, 0.9, 0.88, 0.88, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0], hairAhead: [0.88, 0.5] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.6, 0.5, 0.45, 1], place: [0.4, 0.3], surface: { normal: [0.1, 0], height: 0.45, ahead: [0.45, 0.6, 0.6, 0.62, 0.55, 0.6, 0.6, 0.45, 0.45, 0.7, 0.88, 0.88], aheadMost: [0.45, 0.88, 0.6, 0.62, 0.55, 0.88, 0.68, 0.45, 0.45, 0.88, 0.88, 0.88] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
+    { figure: [0.6, 0.5, 0.45, 1], place: [0.4, 0.3], surface: { normal: [0, 0.1], height: 0.69, ahead: [0.69, 0.75, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8], aheadMost: [0.69, 0.75, 0.88, 0.88, 0.88, 0.88, 0.88, 0.88, 0.88, 0.88, 0.88, 0.88] }, toward: 1, near: 1, far: 1, wide: 0, behind: [0, 0, 0, 0] },
     { figure: [0.05, 0.04, 0.03, 0.2], place: [0.9, 0.5], slope: [-0.6, 0], toward: 0.1, near: 0.15, far: 0.5, wide: 0.3, behind: [0.2, 0.19, 0.18, 0.2] },
     { figure: [0, 0, 0, 0], place: [0.1, 0.6], slope: [0.1, 0], toward: 0, near: 0.1, far: 0.35, wide: 0.2, behind: [0.3, 0.29, 0.27, 0.3] },
     { figure: [0, 0, 0, 0], place: [0.05, 0.05], slope: [0, 0], toward: 0, near: 0, far: 0.05, wide: 0.02, behind: [0.15, 0.12, 0.1, 0.16] },

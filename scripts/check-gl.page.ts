@@ -13,6 +13,7 @@ import { AtlasReader, readAtlasOnPage } from '../src/bind/atlasReads'
 import { runSteps } from '../src/bind/steps'
 import { FIGURE_LIGHT_PRESETS } from '../src/light/light'
 import { makeFigureLightAtlas } from '../src/light/lightAtlas'
+import { FigureLighting } from '../src/light/lightPass'
 import { Anime25DBasicDriving } from '../src/motion/basicDriving'
 import { isRigManifest } from '../src/package/manifest/manifestValidation'
 import { layerCropRect } from '../src/render/webglRuntime'
@@ -45,6 +46,8 @@ export interface GlReport {
   whole: Record<string, number>
   /** How many pixels the spinner sticker changed against the same pose without it. */
   spinner: number
+  /** How many pixels of a garment the shadows cast change: by locks of hair with soft edges over it, by a collar, by a thin cord. */
+  cast: { hair: number, collar: number, cord: number }
   /** How many pixels an editor's tint changed, and how many of them to the lightness times the tint's. */
   tint: { changed: number, exact: number }
   /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
@@ -131,6 +134,56 @@ class SpinningDriving extends Anime25DBasicDriving {
   }
 }
 
+/**
+ * A surface laid out by hand, a garment with two locks of hair, a collar and a cord over it, lit from the left with
+ * cast shadows and without: on how many pixels of the garment the two differ, right of each. One lock's edge is a
+ * pixel wide, as an outline is, the other's softer: they go through the heights between, which are a collar's. The
+ * cord is three pixels wide.
+ */
+function castOnGarment(): GlReport['cast'] {
+  const WIDTH = 480
+  const canvas = document.createElement('canvas')
+  canvas.width = WIDTH
+  canvas.height = 1500
+  const gl = canvas.getContext('webgl2', { antialias: false })!
+  const lighting = new FigureLighting()
+  const column = (from: number, to: number, height: number): void => {
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(from, 0, to - from, canvas.height)
+    gl.clearColor(0.5, 0.5, height, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.disable(gl.SCISSOR_TEST)
+  }
+  const lit = (strength: number): Uint8Array => {
+    column(0, WIDTH, 0.45)
+    column(40, 60, 0.88)
+    column(60, 61, 0.62)
+    column(140, 160, 0.88)
+    for (const [i, height] of [0.8, 0.71, 0.62, 0.53].entries()) column(160 + i, 161 + i, height)
+    column(260, 280, 0.55)
+    column(380, 383, 0.55)
+    lighting.captureSurface(gl)
+    column(0, WIDTH, 0.6)
+    lighting.set({ angle: 180, key: { strength: 0.4, shadow: 0.6 }, cast: { strength, hair: 0 } }, true)
+    lighting.paint(gl, 0)
+    const row = new Uint8Array(WIDTH * 4)
+    gl.readPixels(0, 750, WIDTH, 1, gl.RGBA, gl.UNSIGNED_BYTE, row)
+    return row
+  }
+  const without = lit(0)
+  const cast = lit(1)
+  const changed = (from: number, to: number): number => {
+    let count = 0
+    for (let x = from; x < to; x += 1) {
+      if ([0, 1, 2].some(i => Math.abs(cast[x * 4 + i]! - without[x * 4 + i]!) > 2)) count += 1
+    }
+    return count
+  }
+  const report = { hair: changed(61, 140) + changed(164, 260), collar: changed(280, 380), cord: changed(383, WIDTH) }
+  lighting.dispose(gl)
+  return report
+}
+
 /** Whether this browser gives a WebGL2 context, and if not what it said (webglcontextcreationerror's statusMessage). */
 export function webgl2(): string | null {
   const canvas = document.createElement('canvas')
@@ -140,7 +193,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [] }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [] }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)

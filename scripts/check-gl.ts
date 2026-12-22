@@ -87,6 +87,7 @@ async function main(): Promise<void> {
     console.log(`  programs: ${report.programs.join(', ')}`)
     for (const [name, changed] of Object.entries(report.lights)) console.log(`  ${name}: ${changed} pixels changed`)
     console.log(`  spinner: ${report.spinner} pixels changed`)
+    console.log(`  cast on a garment: ${report.cast.collar} pixels by a collar, ${report.cast.cord} by a cord, ${report.cast.hair} by locks' soft edges`)
     console.log(`  tint: ${report.tint.changed} pixels changed, ${report.tint.exact} to the lightness times the tint's`)
     for (const [name, covered] of Object.entries(report.drawn)) console.log(`  ${name}: ${covered} pixels drawn`)
     const { page: pageRead, worker: workerRead, plain, translucent, inWorker } = report.reads
@@ -107,6 +108,9 @@ async function main(): Promise<void> {
     if (armPrograms !== ARM_PROGRAMS) problems.push(`${armPrograms} programs of the modelled arms linked, not ${ARM_PROGRAMS}`)
     if (report.arms.modelled.join() !== 'L,R') problems.push(`the modelled arms taken in are ${report.arms.modelled.join() || 'none'}, not L and R`)
     for (const warning of report.arms.warned) problems.push(`arms: ${warning}`)
+    if (report.cast.collar < 10) problems.push(`a collar casts next to no shadow on the garment by it: on ${report.cast.collar} pixels of a row`)
+    if (report.cast.cord < 10) problems.push(`a thin cord casts next to no shadow on the garment by it: on ${report.cast.cord} pixels of a row`)
+    if (report.cast.hair > 0) problems.push(`the soft edges of locks cast a collar's shadow on the garment by it, on ${report.cast.hair} pixels of a row`)
     if (report.spinner === 0) problems.push('the spinner sticker left the frame as it was')
     // The rest is where something is drawn half over the top (hair ends, soft edges).
     if (report.tint.changed === 0 || report.tint.exact < report.tint.changed * 0.8) problems.push(`the tint is not drawn as the shifted colour multiplied: ${report.tint.exact} of ${report.tint.changed} pixels`)
