@@ -928,6 +928,13 @@ impl Stage {
         };
         let chest = self.body.as_ref().map(|b| b.arm_carry());
         self.modelled.apply_lift(&self.positions, mesh, &swing, chest, &on_body);
+        // What an arm shown wears goes with it, its vertices as they rest.
+        for (layer, transform) in self.modelled.carrying() {
+            match self.whole.iter_mut().find(|whole| whole.layer == layer) {
+                Some(whole) => whole.carry(mesh, Some(transform), &mut self.positions),
+                None => pose::carry_whole(layer, &transform, mesh, &mut self.positions),
+            }
+        }
         let arms = self.modelled.draws(&self.positions, mesh, &on_body);
         // Her jewellery's glints, once she is deformed and her layers' opacities are known. A star lies in its piece's own
         // frame, carried by its `layerTransform` alone: a piece's held rigid, its carry; one held at both ends or placed

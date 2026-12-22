@@ -21,6 +21,8 @@ pub mod accessory;
 #[doc(hidden)]
 #[path = "arms/arm.rs"]
 pub mod arm;
+#[path = "arms/carried.rs"]
+mod carried;
 #[doc(hidden)]
 pub mod arm3d;
 #[doc(hidden)]

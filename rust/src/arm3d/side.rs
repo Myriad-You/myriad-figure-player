@@ -47,6 +47,8 @@ pub(crate) struct Figure<'a> {
     pub(crate) canvas: [f64; 2],
     /// Layers drawn as ordinary pictures (`renderKind` `ordinary`: not her neck, an eye white or an iris).
     pub(crate) ordinary: Vec<bool>,
+    /// What each of her arms wears that is a layer of its own (`[L, R]`).
+    pub(crate) carried: [Vec<crate::carried::CarriedPiece>; 2],
 }
 
 impl<'a> Figure<'a> {
@@ -67,7 +69,24 @@ impl<'a> Figure<'a> {
             gpu_rows: playback.atlas_rows.map(|(_, rows)| rows),
             canvas: [playback.pixel_canvas.width as f64, playback.pixel_canvas.height as f64],
             ordinary: layers.iter().map(crate::package::Layer::ordinary).collect(),
+            carried: crate::carried::carried_pieces(layers),
         }
+        .without_carried()
+    }
+
+    /// `withoutCarried`: drawn over the arm wherever it is, what her arms wear is not baked into its pictures too, nor
+    /// followed: it lies nowhere, as no picture.
+    fn without_carried(mut self) -> Figure<'a> {
+        for piece in self.carried.iter().flatten() {
+            self.ordinary[piece.layer] = false;
+            self.rest[piece.layer] = &[];
+        }
+        self
+    }
+
+    /// Whether her arms wear layer `i`.
+    fn wears(&self, i: usize) -> bool {
+        self.carried.iter().flatten().any(|piece| piece.layer == i)
     }
 
     /// The atlas as drawn.
@@ -291,6 +310,10 @@ pub struct Side {
     /// Her drawn arm on this side, and pieces cut out of it.
     pub(crate) bases: Vec<usize>,
     pub(crate) pieces: Vec<usize>,
+    /// The pieces it wears, layers of their own, each with the bone it goes with (`carry::carried`).
+    piece_bones: Vec<(usize, super::carry::Bone)>,
+    /// This frame's transform (`layerTransform`) of each while the arm is shown; none while it is not.
+    pub(crate) carrying: Vec<(usize, [f32; 9])>,
     pose: Option<Pose>,
     rest_near: f64,
     rest_whole: f64,
@@ -364,6 +387,7 @@ impl Side {
         let pieces: Vec<usize> = if figure_arm { (0..layers.len()).filter(|&i| layers[i].cut.as_ref().is_some_and(|c| names.contains(c.from.as_str()))).collect() } else { Vec::new() };
         let mut side = Side::empty(figure.canvas, bases, pieces);
         side.bind_gestures(figure, &models);
+        side.carry(&figure.carried[usize::from(code == "R")]);
         (!side.gestures.is_empty()).then_some(side)
     }
 
@@ -387,6 +411,8 @@ impl Side {
             front: Vec::new(),
             bases,
             pieces,
+            piece_bones: Vec::new(),
+            carrying: Vec::new(),
             pose: None,
             rest_near: 1.0,
             rest_whole: 1.0,
@@ -415,7 +441,7 @@ impl Side {
         let layers = figure.layers;
         let canvas = self.canvas;
         let bust_pixel = trial_pixel(canvas);
-        let still: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].role != "arm-variant" && layers[i].fade.as_deref().is_none_or(str::is_empty)).collect();
+        let still: Vec<usize> = (0..layers.len()).filter(|&i| layers[i].role != "arm-variant" && layers[i].fade.as_deref().is_none_or(str::is_empty) && !figure.wears(i)).collect();
         // (A bust's gestures as wide in the forearm as the one sleeve they all wear.)
         let fitted: Vec<ArmModel> = if models.iter().all(|(_, m)| m.rest_fore.is_none()) { look::one_sleeve(&models.iter().map(|(_, m)| m.clone()).collect::<Vec<_>>()) } else { models.iter().map(|(_, m)| m.clone()).collect() };
         let base_at = self.bases.iter().copied().max().unwrap_or(0);
@@ -569,13 +595,13 @@ impl Side {
             let rest_end = shape.rest_end;
             let passes = |up_to: f64, apart: bool| -> Vec<Pass> {
                 let mut list = vec![
-                    Pass { src: if standing { from.arm.clone() } else { from.whole.clone() }, rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: if standing { 0.0 } else { 2.0 }, vmax: rest_end.min(up_to), over: None, inset: 0.0 },
-                    Pass { src: from.arm.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 0.0, vmax: up_to, over: None, inset: 0.0 },
-                    Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: if apart { over } else { None }, inset: 0.0 },
+                    Pass { src: if standing { from.arm.clone() } else { from.whole.clone() }, rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: if standing { 0.0 } else { 2.0 }, vmax: rest_end.min(up_to), over: None, inset: 0.0, shift: None },
+                    Pass { src: from.arm.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 0.0, vmax: up_to, over: None, inset: 0.0, shift: None },
+                    Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: if apart { over } else { None }, inset: 0.0, shift: None },
                 ];
                 if apart {
-                    list.push(Pass { src: from.whole.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 2.0, vmax: rest_end, over: None, inset: 0.0 });
-                    list.push(Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: None, inset: 0.0 });
+                    list.push(Pass { src: from.whole.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 2.0, vmax: rest_end, over: None, inset: 0.0, shift: None });
+                    list.push(Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: None, inset: 0.0, shift: None });
                 }
                 list
             };
@@ -680,7 +706,10 @@ impl Side {
                 let elbow = if laid {
                     None
                 } else {
-                    let list = [Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: -2.0, mask_from: 0.0, vmax: 2.0, over, inset: 6.0 * px }];
+                    let laid_on = |over, shift| Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: -2.0, mask_from: 0.0, vmax: 2.0, over, inset: 6.0 * px, shift };
+                    let mut list = vec![laid_on(over, None)];
+                    // Turned past what it drew of the elbow, the forearm's cloth (from up it).
+                    list.extend(bake::ELBOW_FROM.map(|along| laid_on(None, Some([(raised.w[0] - raised.e[0]) * along, (raised.w[1] - raised.e[1]) * along]))));
                     let b = baked(&list, true);
                     (b.written as f64 >= 0.005 * (bake::ELBOW_SIZE * bake::ELBOW_SIZE) as f64).then(|| Tex::new(b.pixels, b.width, b.height, true))
                 };
@@ -990,6 +1019,37 @@ impl Side {
         self.leaving.map_or(1.0, |(_, t)| smooth01(t / SWITCH))
     }
 
+    /// The arm as the portrait hangs it, which what it wears is drawn on.
+    fn hanging(&self) -> Option<Pose> {
+        let g = self.gestures.get(self.rests.or(self.hangs).unwrap_or(0))?;
+        Some(g.motion.key_pose(0, g.bound.shape.rest.s))
+    }
+
+    /// `carry`: wears `pieces`, which go with it, drawn over it.
+    fn carry(&mut self, pieces: &[crate::carried::CarriedPiece]) {
+        let Some(hanging) = self.hanging().filter(|_| !pieces.is_empty()) else { return };
+        self.piece_bones = pieces.iter().map(|p| (p.layer, super::carry::bone_at(p.at, &hanging))).collect();
+    }
+
+    /// What it wears, on its upper arm and past it, each in the order she is drawn (`carried`).
+    pub(crate) fn carried(&self) -> [Vec<usize>; 2] {
+        [true, false].map(|upper| self.piece_bones.iter().filter(|(_, bone)| super::carry::on_upper_arm(*bone) == upper).map(|(layer, _)| *layer).collect())
+    }
+
+    /// `carryTo`: where the arm at `pose` (before the body's lean) has what it wears, each layer's transform; not shown, it
+    /// leaves them to the drawn arm.
+    fn carry_to(&mut self, pose: &Pose) {
+        self.carrying.clear();
+        if self.piece_bones.is_empty() || self.presence <= 0.0 {
+            return;
+        }
+        let Some(hanging) = self.hanging() else { return };
+        self.carrying.extend(self.piece_bones.iter().map(|&(layer, bone)| {
+            let [a, b, x, c, d, y] = super::carry::carried(bone, &hanging, pose).map(|v| v as f32);
+            (layer, [a, c, 0.0, b, d, 0.0, x, y, 1.0])
+        }));
+    }
+
     /// `applyLift`: this frame's pose once her layers are carried (`positions` and `rest`, by
     /// `ranges`): hung from the shoulder as her body carries it, swung as the drawn arm it stands
     /// for would be (`swing`: the drawn arm's turns `[arm, drape, forearm, hand]`, its scale, and
@@ -1130,6 +1190,7 @@ impl Side {
             };
             pose = Pose { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.iter().map(|q| carried(*q)).collect() };
         }
+        self.carry_to(&pose);
         // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
         let (active, dt) = (1.0 - self.rest_near, self.dt.min(1.0 / 30.0));
         for cloth in &mut self.cloths {

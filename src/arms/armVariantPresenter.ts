@@ -11,10 +11,12 @@ import type { Anime25DArmLift } from '../package/types'
 import type { Anime25DRenderableLayer } from '../render/renderer'
 import type { AtlasSource } from '../render/webglRuntime'
 import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
+import type { CarriedPiece, CarriedPieces } from './armCarried'
 import type { ArmVariantGesture } from './armGestures'
 import { arm3DRuntime, loadArm3DRuntime } from '../arm3d/arm3dLoad'
 import { isAbort, runSteps } from '../bind/steps'
 import { cutFrom } from '../clothes/partSplit'
+import { carriedPieces } from './armCarried'
 
 export type Anime25DArmSide = 'L' | 'R'
 
@@ -63,6 +65,8 @@ interface BoundVariant {
 
 interface SideState {
   bases: Anime25DGpuLayer[]
+  /** What the drawn arm wears that is a layer of its own: it goes as that arm does. */
+  carried: readonly CarriedPiece[]
   variants: BoundVariant[]
   shown: BoundVariant | null
   phase: 'rising' | 'held' | 'lowering' | null
@@ -94,6 +98,8 @@ export interface DrawnArms {
   side: Anime25DArmSide
   leaving: DrawnArm | null
   now: DrawnArm | null
+  /** What it wears that is a layer of its own, laid on it. */
+  carried: { upper: readonly Anime25DRenderableLayer[]; lower: readonly Anime25DRenderableLayer[] }
   front: readonly Anime25DRenderableLayer[]
   cloths: readonly { cloth: Arm3DClothLayer; fold: Arm3DClothFold; host: Anime25DRenderableLayer; over: readonly Anime25DRenderableLayer[] }[]
 }
@@ -199,7 +205,7 @@ export class Anime25DArmVariants {
       const figure = layers.some((layer) => layer.source.role === 'arm-variant' && layer.source.side === side && layer.source.armVariant?.model?.restFore !== undefined)
       const pieces = figure ? layers.filter((layer) => names.has(cutFrom(layer.source) ?? '')) : []
       const arm = new Arm3DSide(view, bases, { width: gpu.canvasWidth, height: canvasHeight }, pieces)
-      const make = yield* arm.bindSteps(layers, gpu.gl, gpu.atlas, gpu.texture && gpu.program ? { texture: gpu.texture, program: gpu.program } : undefined, atlas)
+      const make = yield* arm.bindSteps(withoutCarried(layers), gpu.gl, gpu.atlas, gpu.texture && gpu.program ? { texture: gpu.texture, program: gpu.program } : undefined, atlas)
       return { arm, make }
     } catch (error) {
       if (isAbort(error)) throw error
@@ -224,6 +230,45 @@ export class Anime25DArmVariants {
     return null
   }
 
+  /**
+   * The side's modelled arm made again from other pixels of the same layers (`atlas`), then drawn in place of the one
+   * shown, which is drawn until then and keeps its pose: an editor's preview (editMarks.ts). It fails, or is stopped,
+   * leaving the arm shown as it was.
+   */
+  * repaintSteps(side: Anime25DArmSide, layers: readonly Anime25DGpuLayer[], canvasHeight: number, gpu: Anime25DArmGpu, atlas: { read: ReadLayer; from: AtlasSource }): Steps<void> {
+    const shown = this.modelled[side]
+    const view = this.view
+    const runtime = arm3DRuntime()
+    if (!shown || !view || !runtime) return
+    const next = new runtime.Arm3DSide(view, shown.bases, { width: gpu.canvasWidth, height: canvasHeight }, shown.pieces)
+    // (No cloth is cut again: a cape is drawn from the atlas, not from the arm's pictures.)
+    const make = yield* next.bindSteps(withoutCarried(layers), gpu.gl, gpu.atlas, undefined, atlas)
+    const worn = shown.worn3D()
+    const making = view.makingSteps(make())
+    try {
+      let step = making.next()
+      while (!step.done) {
+        // (Whatever is drawn between its steps is the arm shown: its layers keep their pictures until all is made.)
+        const made = next.worn3D()
+        for (const [layer, picture] of worn) layer.ownTexture = picture
+        try {
+          yield step.value
+        } finally {
+          for (const [layer, picture] of made) layer.ownTexture = picture
+        }
+        step = making.next()
+      }
+    } catch (error) {
+      // (Stopped between steps, what they made goes with their own clearing up.)
+      try {
+        making.throw(error)
+      } catch { /* the same error */ }
+      next.undo(worn)
+      throw error
+    }
+    shown.takeTextures(next, worn)
+  }
+
   private dropModelled(): void {
     for (const side of ['L', 'R'] as const) this.modelled[side]?.dispose()
     this.modelled = {}
@@ -244,6 +289,14 @@ export class Anime25DArmVariants {
     this.dropModelled()
     this.view?.dispose()
     this.view = null
+  }
+
+  /** The pieces the arms wear, of the live layers' (carriedPieces), go with them: told again whenever those change. */
+  carry(worn: CarriedPieces): void {
+    for (const side of ['L', 'R'] as const) {
+      this.sides[side].carried = worn[side]
+      this.modelled[side]?.carry(worn[side])
+    }
   }
 
   /** The gestures each side has. */
@@ -325,8 +378,10 @@ export class Anime25DArmVariants {
           : state.phase === 'lowering'
             ? Math.min(1, x / 0.5)
             : 1
-      if (base < 1) { for (const layer of state.bases) layer.frameOpacity *= base
-}
+      if (base < 1) {
+        for (const layer of state.bases) layer.frameOpacity *= base
+        for (const { layer } of state.carried) layer.frameOpacity *= base
+      }
     }
   }
 
@@ -367,7 +422,7 @@ export class Anime25DArmVariants {
       const leaving = drawn(arm.leavingFrame())
       const now = drawn(arm.frame())
       const cloths = now ? arm.cloths.filter((cloth) => cloth.awake).map((cloth) => ({ cloth, fold: cloth.fold(), host: cloth.host, over: cloth.over })) : []
-      return { side, leaving, now, front: arm.front, cloths }
+      return { side, leaving, now, carried: arm.carried, front: arm.front, cloths }
     })
   }
 
@@ -392,10 +447,21 @@ export class Anime25DArmVariants {
       view.endUpperArm()
       view.drawOnto(null)
     }
-    for (const { leaving, now, front: over, cloths } of arms) {
+    const onto = (layers: readonly Anime25DRenderableLayer[]) => {
+      redraw(layers)
+      if (!surface) return
+      view.drawOnto(surface.framebuffer)
+      surface.redraw(layers)
+      view.drawOnto(null)
+    }
+    for (const { leaving, now, carried, front: over, cloths } of arms) {
       if (leaving) view.draw(leaving.bound, leaving.frame, width, height, surface)
       if (!now) continue
       view.draw(now.bound, now.frame, width, height, surface)
+      // What it wears, laid on it: on the upper arm, but for where the forearm is folded up in front of that.
+      if (carried.upper.length && arm3DRuntime()!.arm3DFolded(now.frame.pose)) within(() => view.markUpperArm(now.bound, now.frame, () => redraw(carried.upper, CLOTH_DRAWN)), carried.upper)
+      else if (carried.upper.length) onto(carried.upper)
+      if (carried.lower.length) onto(carried.lower)
       if (over.length) within(() => view.markUpperArm(now.bound, now.frame), over)
       // The arm's cloth over it: what of it lies under the forearm, but for the forearm and hand come in front, then
       // what lies over them; and over the cloth, where it is, what the portrait draws over its layer. (The cloth has
@@ -414,8 +480,16 @@ export class Anime25DArmVariants {
   }
 }
 
+/** The layers but for what the arms wear: drawn over the arm wherever it is, those are not baked into its pictures too. */
+function withoutCarried(layers: readonly Anime25DGpuLayer[]): readonly Anime25DGpuLayer[] {
+  const { L, R } = carriedPieces(layers)
+  if (L.length + R.length === 0) return layers
+  const worn = new Set([...L, ...R].map(({ layer }) => layer))
+  return layers.filter(layer => !worn.has(layer))
+}
+
 function emptySide(): SideState {
-  return { bases: [], variants: [], shown: null, phase: null, since: 0, wanted: null, written: 0 }
+  return { bases: [], carried: [], variants: [], shown: null, phase: null, since: 0, wanted: null, written: 0 }
 }
 
 function step(state: SideState, time: number): void {

@@ -519,6 +519,9 @@ private func samePixels(_ a: [UInt8], _ b: JSONValue, _ what: String, sourceLoca
     var spread = ring
     Arm3D.spreadFill(&spread, 32, 64)
     samePixels(spread, oracle["spreadFill"], "spread fill")
+    var patch = unhex(oracle["patchIn"]), cloth = unhex(oracle["patchCloth"])
+    Arm3D.clothFill(&patch, &cloth, 32, 64, 5)
+    samePixels(patch, oracle["clothFill"], "cloth fill")
     var bare = unhex(oracle["bareIn"])
     Arm3D.bareBelowSleeve(&bare, 24, 50, 0.3, 0.5, V3(240, 210, 196), V3(210, 170, 160))
     samePixels(bare, oracle["bareBelow"], "bare below the sleeve")

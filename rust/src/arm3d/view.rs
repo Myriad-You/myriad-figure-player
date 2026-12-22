@@ -201,6 +201,9 @@ pub(crate) struct View {
     pipelines: HashMap<Key, wgpu::RenderPipeline>,
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
+    /// The gap's mask's: a texel at a time, as the web's is read (`NEAREST`). A hole's colour lies where a gap's marks do
+    /// beside it, and read between the two would be neither.
+    nearest: wgpu::Sampler,
     uniforms: wgpu::Buffer,
     textures: HashMap<u64, wgpu::TextureView>,
     blank: wgpu::TextureView,
@@ -240,13 +243,13 @@ impl View {
         }
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("arm3d"), entries: &entries });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("arm3d"), bind_group_layouts: &[Some(&layout)], ..Default::default() });
-        let sampler = |u: wgpu::AddressMode, aniso: u16| {
+        let sampler = |u: wgpu::AddressMode, filter: wgpu::FilterMode, aniso: u16| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("arm3d"),
                 address_mode_u: u,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
+                mag_filter: filter,
+                min_filter: filter,
                 mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 anisotropy_clamp: aniso,
                 ..Default::default()
@@ -271,8 +274,9 @@ impl View {
             pipeline_layout,
             pipelines: HashMap::new(),
             // (Seen slanting round the sleeve's sides its texture is squeezed one way only.)
-            repeat: sampler(wgpu::AddressMode::Repeat, 8),
-            clamp: sampler(wgpu::AddressMode::ClampToEdge, 1),
+            repeat: sampler(wgpu::AddressMode::Repeat, wgpu::FilterMode::Linear, 8),
+            clamp: sampler(wgpu::AddressMode::ClampToEdge, wgpu::FilterMode::Linear, 1),
+            nearest: sampler(wgpu::AddressMode::ClampToEdge, wgpu::FilterMode::Nearest, 1),
             uniforms,
             textures: HashMap::new(),
             blank,
@@ -424,10 +428,15 @@ impl View {
     }
 
     fn group(&self, device: &wgpu::Device, textures: &[&wgpu::TextureView]) -> wgpu::BindGroup {
+        self.group_read(device, textures, &self.clamp)
+    }
+
+    /// `group`, its clamped pictures read with `clamp`.
+    fn group_read(&self, device: &wgpu::Device, textures: &[&wgpu::TextureView], clamp: &wgpu::Sampler) -> wgpu::BindGroup {
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.uniforms, offset: 0, size: wgpu::BufferSize::new(BLOCK as u64) }) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.repeat) },
-            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.clamp) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(clamp) },
         ];
         for b in 0..12 {
             entries.push(wgpu::BindGroupEntry { binding: 3 + b as u32, resource: wgpu::BindingResource::TextureView(textures.get(b).copied().unwrap_or(&self.blank)) });
@@ -689,8 +698,8 @@ impl View {
         comp_canvas.at(SIDES, 3, canvas_origin[1] as f64);
         let composite_canvas_slot = push(&mut blocks, comp_canvas);
         // The upper arm's mark on her frame (`markUpperArm`), when what is drawn over it is to be
-        // drawn again there.
-        let mark = (!draw.leaving && (!draw.front.is_empty() || !draw.cloths.is_empty())).then(|| {
+        // drawn again there, or it wears a piece the forearm may be folded in front of.
+        let mark = (!draw.leaving && (!draw.front.is_empty() || !draw.cloths.is_empty() || !draw.carried[0].is_empty())).then(|| {
             let mut mu = U::default();
             common(&mut mu);
             on_frame(&mut mu);
@@ -833,7 +842,7 @@ impl View {
                 pass.set_bind_group(0, &resolved_cover, &[at(gap_slot)]);
                 pass.draw(0..3, 0..1);
             }
-            let mask_group = self.group(device, &[&t.mask]);
+            let mask_group = self.group_read(device, &[&t.mask], &self.nearest);
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("arm3d gap over"),

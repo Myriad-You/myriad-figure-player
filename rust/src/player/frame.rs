@@ -340,7 +340,8 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
     let brows_share = if brows_after.is_some() { pose.brows_over_hair } else { 0.0 };
     let state = |i: usize| states.get(i).copied().unwrap_or([0.0; 4]);
     let tint = |i: usize| pose.tints.get(i).map_or([1.0; 3], |t| [t[0], t[1], t[2]]);
-    let follows: Vec<usize> = pose.follow.iter().flat_map(|f| f.layers.iter().map(|(l, _)| *l)).collect();
+    // (What a modelled arm wears goes with that arm, which is not drawn here.)
+    let follows: Vec<usize> = pose.follow.iter().flat_map(|f| f.layers.iter().map(|(l, _)| *l)).chain(pose.arms.iter().flat_map(|arm| arm.carried.iter().flatten().copied())).collect();
 
     // The mask: her face's coverage, the eye whites, her face's silhouette.
     let mut masks = Vec::new();

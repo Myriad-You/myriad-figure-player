@@ -56,7 +56,7 @@ extension Arm3D {
             float4 tone;
             float4 sides;     // sides.xy, origin.xy
             float4 foot[8];
-            float4 rows;      // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up; yzw unused
+            float4 rows;      // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up, 0 where only a full-canvas pass laying the drawn hand into the arm's own target reads it (as −1 there); yzw unused
         };
 
         // Clip y for `y` canvas rows down from the top, turned over (by `rows`) into the arm's own target.
@@ -484,7 +484,10 @@ extension Arm3D {
             return n;
         }
 
-        fragment float4 gap2Fragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]], texture2d<float> t0 [[texture(0)]]) {
+        fragment float4 gap2Fragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], texture2d<float> t0 [[texture(0)]]) {
+            // The mask's own texel (the web's is read NEAREST): a hole's colour lies where a gap's marks do beside it, and
+            // read between the two would be neither.
+            constexpr sampler cs(filter::nearest, address::clamp_to_edge);
             const int min_core = 18;
             float2 uv = v.at.xy * u.pixel.xy;
             float2 step_ = u.pixel.zw;

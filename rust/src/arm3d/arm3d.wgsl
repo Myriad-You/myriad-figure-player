@@ -67,7 +67,8 @@ struct Arm {
     // sides.xy, origin.xy
     sides: vec4<f32>,
     foot: array<vec4<f32>, 8>,
-    // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up; yzw unused
+    // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up, 0 where only a
+    // full-canvas pass laying the drawn hand into the arm's own target reads it (as −1 there); yzw unused
     rows: vec4<f32>,
 }
 

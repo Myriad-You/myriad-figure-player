@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::hold::{MOST_OFF, MOST_SWIVEL};
+
 /// The record's own version. Raised when a step or a field is renamed or removed, or a step's meaning changes. A new
 /// kind of step, or a new field a step may leave out, does not raise it: a program that does not know it refuses the
 /// whole record already (an unknown `op` or field is not well formed), and every record written before means what it
@@ -98,6 +100,18 @@ pub enum Step {
     Replace { target: String, of: String, image: String },
     /// Give the piece `target` another name for people to see, `label`: docs/edit-record.md §4.10.
     Rename { target: String, label: String },
+    /// Hold the hand of the gesture `target` (`wave`, …) of the arm `side` off where it is drawn: `out` from the body, `up`
+    /// and `forward` in arm lengths, `swivel` the elbow's turn in radians; all 0, as drawn (docs/edit-record.md §4.12).
+    Hold {
+        target: String,
+        side: Hand,
+        out: f64,
+        up: f64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        forward: f64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        swivel: f64,
+    },
     /// Put the skeleton's joint `target` (`elbowL`, …: docs/format.md §5.4) at (`x`, `y`) on the canvas.
     Joint { target: String, x: f64, y: f64 },
 }
@@ -114,6 +128,7 @@ impl Step {
             | Step::Region { target, .. }
             | Step::Replace { target, .. }
             | Step::Rename { target, .. }
+            | Step::Hold { target, .. }
             | Step::Joint { target, .. } => target,
         }
     }
@@ -139,6 +154,27 @@ impl EditRecord {
             }
         }
         hashes
+    }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // (serde passes a reference.)
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// Which arm, by the side of the picture it is on, as a layer's `side`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Hand {
+    L,
+    R,
+}
+
+impl Hand {
+    pub fn name(self) -> &'static str {
+        match self {
+            Hand::L => "L",
+            Hand::R => "R",
+        }
     }
 }
 
@@ -295,6 +331,13 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
                     return Err(at("target must be a piece id, or a coarse class (the pieces contract)".into()));
                 }
                 text(label, "label", 64).map_err(at)?;
+            }
+            Step::Hold { target, out, up, forward, swivel, .. } => {
+                text(target, "target", 64).map_err(at)?;
+                let within = |value: f64, most: f64| (-most..=most).contains(&value);
+                if ![*out, *up, *forward].iter().all(|value| within(*value, MOST_OFF)) || !within(*swivel, MOST_SWIVEL) {
+                    return Err(at(format!("out, up and forward must be within ±{MOST_OFF}, swivel within ±{MOST_SWIVEL}")));
+                }
             }
             Step::Joint { target, x, y } => {
                 if !is_joint(target) {

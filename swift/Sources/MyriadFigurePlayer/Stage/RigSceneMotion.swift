@@ -12,7 +12,8 @@ public struct RigSceneMotion: Sendable {
         public var behindFace = 0.0
     }
     public struct Frame: Sendable {
-        public let layers: [Layer], collar: RigCollarMotion.Clip?, visible: Set<Int>, evaluated: Set<Int>
+        public internal(set) var layers: [Layer]
+        public let collar: RigCollarMotion.Clip?, visible: Set<Int>, evaluated: Set<Int>
         public let deformationChanges: Int, presentation: RigVisibleMotion.Sample
         public var work: RigPerformanceSample? = nil
         public var bodyLift: RigBodyLift? = nil
@@ -308,6 +309,15 @@ public struct RigSceneMotion: Sendable {
         // A standing figure's chest's turn, and how much nearer her lean has her shoulders (arm3dArm.ts:950).
         let chest = f.figure.map { (turn: $0.pose.chestAngle, near: $0.pitch.flatMap { $0.active ? $0.hung.scale : nil } ?? 1.0) }
         modelled.applyLift(positions: drawn,swing: swing,chest: chest,onBody: onBody)
+        // What an arm shown wears goes with it, its vertices as they rest (arm3dArm.ts carryTo).
+        let carrying = modelled.carrying
+        if !carrying.isEmpty {
+            for (i, g) in bindings.geometry.layers.enumerated() {
+                guard let transform = carrying[g.id], frame.layers[i].id == g.id else { continue }
+                let l = frame.layers[i]
+                frame.layers[i] = .init(id: l.id,positions: g.rest,transform: transform,opacity: l.opacity,geometryChanged: l.geometryChanged || l.positions != g.rest,multiply: l.multiply,behindFace: l.behindFace)
+            }
+        }
         frame.arms = modelled.draws(positions: drawn,onBody: onBody)
         frame.follows = modelled.follows()
         frame.worn = modelled.wornPictures()

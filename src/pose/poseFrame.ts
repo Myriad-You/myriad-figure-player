@@ -193,8 +193,14 @@ function drawnFits(arm: Arm3DSide, it: Readonly<Anime25DDrawnArmPose>): boolean 
     && (also === null || each(also, 2, other => record(other) && finite(other.weight) && arm.gestures.some(g => g.gesture === other.gesture)))
 }
 
+/** A pose as it is drawn, for as long as it is shown. */
+export interface PoseFrame extends DrawnFrame {
+  /** Takes the arms' pictures from the figure again: an arm was made in other colours, and those it had are gone. */
+  retake: () => void
+}
+
 /** The frame that draws a pose that fits: it holds nothing of the pose's own. */
-export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): DrawnFrame {
+export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): PoseFrame {
   const { layers } = figure
   const arms = figure.armVariants.modelledArms()
   // A cloth away from its layer: the layer wears its picture without it.
@@ -218,7 +224,24 @@ export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): Dra
     if (own.followers) own.followers = own.followers.flatMap(follower => shadows.has(follower) ? [shadow(follower)] : [])
     if (own.crownOccluders) own.crownOccluders = own.crownOccluders.map(crown => ({ ...crown, layer: shadow(crown.layer) }))
   }
+  // What a modelled arm wears goes with it as the pose has that arm, up or not, not as she now stands.
+  for (const [i, { arm }] of arms.entries()) {
+    for (const layer of [...arm.carried.upper, ...arm.carried.lower]) shadow(layer).follows = pose.arms[i]!.now !== null
+  }
+  const bound: Array<() => void> = []
+  const drawn = (arm: Arm3DSide, canvas: { width: number, height: number }, own: Readonly<Anime25DDrawnArmPose>): DrawnArm => {
+    const as = boundAs(arm, own)
+    const made = drawnArm(arm, canvas, own, as())
+    bound.push(() => { made.bound = as() })
+    return made
+  }
   return {
+    retake: () => {
+      for (const layer of layers) {
+        if (!worn.has(layer)) shadow(layer).ownTexture = layer.ownTexture
+      }
+      for (const take of bound) take()
+    },
     layers: Array.from(pose.order, at => shadow(layers[at]!)),
     drawing: figure.drawing,
     switched: pose.switched && [...pose.switched],
@@ -228,8 +251,9 @@ export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): Dra
       const own = pose.arms[i]!
       return {
         side,
-        leaving: own.leaving && drawnArm(arm, canvas, own.leaving),
-        now: own.now && drawnArm(arm, canvas, own.now),
+        leaving: own.leaving && drawn(arm, canvas, own.leaving),
+        now: own.now && drawn(arm, canvas, own.now),
+        carried: { upper: arm.carried.upper.map(shadow), lower: arm.carried.lower.map(shadow) },
         front: arm.front.map(shadow),
         cloths: arm.cloths.flatMap((cloth, at) => {
           const fold = own.cloths[at]
@@ -241,21 +265,23 @@ export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): Dra
   }
 }
 
-/** The arm as its gesture binds it, with the sleeve and elbow the pose wears: a copy, which drawing may turn. */
-function drawnArm(arm: Arm3DSide, canvas: { width: number, height: number }, own: Readonly<Anime25DDrawnArmPose>): DrawnArm {
+/** The arm as its gesture binds it when asked, with the sleeve and elbow the pose wears: a copy, which drawing may turn. */
+function boundAs(arm: Arm3DSide, own: Readonly<Anime25DDrawnArmPose>): () => Arm3DBound {
+  const { bound } = arm.gestures.find(g => g.gesture === own.gesture)!
+  const { cuff, restEnd } = own
+  const radius = [...own.radius]
+  const ink = own.ink ?? undefined
+  const elbowTwist = own.twist ?? undefined
+  return () => ({ ...bound, shape: { ...bound.shape, cuff, radius: [...radius], restEnd }, ink, elbowTwist })
+}
+
+function drawnArm(arm: Arm3DSide, canvas: { width: number, height: number }, own: Readonly<Anime25DDrawnArmPose>, bound: Arm3DBound): DrawnArm {
   const of = (name: string) => arm.gestures.find(g => g.gesture === name)!
-  const { layer, bound: base } = of(own.gesture)
-  const twist = own.twist ?? undefined
-  const bound: Arm3DBound = {
-    ...base,
-    shape: { ...base.shape, cuff: own.cuff, radius: [...own.radius], restEnd: own.restEnd },
-    ink: own.ink ?? undefined,
-    elbowTwist: twist,
-  }
+  const { layer } = of(own.gesture)
   const point = (at: readonly number[]) => [at[0], at[1], at[2]] as V3
   return {
     bound,
-    twist,
+    twist: own.twist ?? undefined,
     frame: {
       pose: { s: point(own.joints.s), e: point(own.joints.e), w: point(own.joints.w), hand: own.joints.hand.map(point) },
       presence: own.presence,

@@ -382,6 +382,8 @@ import Metal
                 }
             }
         }
+        // What a modelled arm wears is drawn over it, not in its own place (`carried`).
+        for d in frame.arms { following.formUnion(d.carried.upper); following.formUnion(d.carried.lower) }
         // A layer a cloth is lifted off, drawn in its place without it (render.rs `worn`); the cloths themselves, with their
         // own pictures and vertices, each arm's.
         var worn = [Int: MTLTexture]()
@@ -509,26 +511,30 @@ import Metal
         if frame.arms.isEmpty, let sample = frame.thinkingSticker, sample.amount >= 0.002, !onSurface { drawSticker(e,sample) }
         e.endEncoding()
         }
-        // `redraw`: `ids` again, only where the stencil marks a modelled arm's upper arm; none hidden this frame
-        // (renderer.ts redrawAnime25DLayers: none under 0.004, behind her face counted).
-        func redraw(_ e: MTLRenderCommandEncoder, _ ids: [Int]) {
-            e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(armFront); e.setStencilReferenceValue(Arm3D.View.stencil)
-            e.setFragmentTexture(mask,index: 1)
-            for id in ids {
-                guard let g = byID[id], let l = states[id], l.opacity * (1 - l.behindFace) >= 0.004 else { continue }
-                draw(e,g,aperture: g.entry.source.renderKind == .neck && collarMesh != nil,picture: worn[id],pictureSampler: clothSampler)
-            }
-        }
-        /// How a cloth's triangles are drawn (render.rs `mark_own`, `front_own`, `free_own`): marking the arm's stencil bit
+        /// How a cloth's triangles, or a piece worn on an arm, are drawn (render.rs `mark_own`, `front_own`, `free_own`): marking the arm's stencil bit
         /// where it is drawn, colour untouched; only where that bit is set; anywhere.
         enum ClothPass { case mark, front, free }
-        /// `cloth`: a cloth's triangles `indices` as `pass` has them.
-        func drawCloth(_ e: MTLRenderCommandEncoder, _ c: Cloth, _ indices: (Int, Int), _ pass: ClothPass) {
+        func paint(_ e: MTLRenderCommandEncoder, as pass: ClothPass) {
             switch pass {
             case .mark: e.setRenderPipelineState(drawn.invisible); e.setDepthStencilState(clothMark); e.setStencilReferenceValue(Arm3D.View.stencil)
             case .front: e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(armFront); e.setStencilReferenceValue(Arm3D.View.stencil)
             case .free: e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil); e.setStencilReferenceValue(0)
             }
+        }
+        // `redraw`: `ids` again, only where the stencil marks a modelled arm's upper arm; none hidden this frame
+        // (renderer.ts redrawAnime25DLayers: none under 0.004, behind her face counted).
+        // `pass`: marking that bit where they are drawn instead, or anywhere (ClothPass).
+        func redraw(_ e: MTLRenderCommandEncoder, _ ids: [Int], _ pass: ClothPass = .front) {
+            paint(e,as: pass)
+            e.setFragmentTexture(mask,index: 1)
+            for id in ids {
+                guard let g = byID[id], let l = states[id], l.opacity * (1 - l.behindFace) >= 0.004 else { continue }
+                draw(e,g,aperture: g.entry.source.renderKind == .neck && collarMesh != nil,cut: pass == .mark ? 4.0 / 255 : 0,picture: worn[id],pictureSampler: clothSampler)
+            }
+        }
+        /// `cloth`: a cloth's triangles `indices` as `pass` has them.
+        func drawCloth(_ e: MTLRenderCommandEncoder, _ c: Cloth, _ indices: (Int, Int), _ pass: ClothPass) {
+            paint(e,as: pass)
             e.setFragmentTexture(mask,index: 1)
             // Only where it is drawn (`CLOTH_DRAWN`: rig.wgsl `own_mark_fs`).
             draw(e,c.host,cut: pass == .mark ? 4.0 / 255 : 0,picture: c.picture,pictureUV: c.uv,pictureSampler: clothSampler,
@@ -550,15 +556,32 @@ import Metal
                 // Each pass over her frame (or her surface) with its stencil cleared (markUpperArm clears it each time).
                 var e = try begin(.canvas,clear: false)
                 view.composite(e,arm)
-                if arm.marks != nil && !d.front.isEmpty { view.mark(e,arm,upper: true,into: .canvas); redraw(e,d.front) }
                 e.endEncoding()
                 if measure { work.drawCalls += 1 }
+                // What it wears, laid on it (`onto`): on the upper arm, but for where the forearm is folded up in front of
+                // that (`within`); then what she draws in front of that.
+                let folded = arm.marks != nil && Arm3D.folded(d.frame.pose)
+                func lay(_ into: Into) throws {
+                    for (ids, under) in [(d.carried.upper,folded),(d.carried.lower,false)] where !ids.isEmpty {
+                        let e = try begin(into,clear: false)
+                        if under { redraw(e,ids,.mark); view.mark(e,arm,upper: false,into: into == .canvas ? .canvas : .frame) }
+                        redraw(e,ids,under ? .front : .free)
+                        e.endEncoding()
+                    }
+                }
+                try lay(.canvas)
+                if arm.marks != nil && !d.front.isEmpty {
+                    e = try begin(.canvas,clear: false)
+                    view.mark(e,arm,upper: true,into: .canvas); redraw(e,d.front)
+                    e.endEncoding()
+                }
                 if let (_, light) = surface {
                     paintAtlas = light; onSurface = true
                     defer { paintAtlas = atlas; onSurface = false }
                     e = try begin(.kept,clear: false)
                     view.layOnSurface(e,arm)
                     e.endEncoding()
+                    try lay(.kept)
                     if arm.marks != nil && !d.front.isEmpty {
                         e = try begin(.kept,clear: false)
                         view.mark(e,arm,upper: true,into: .frame); redraw(e,d.front)
