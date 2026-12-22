@@ -13,10 +13,11 @@ export interface Arm3DSurface {
 
 /**
  * Marks `stencil` in the buffer bound where the arm's bare parts just drawn are (`parts`: its wrist and hand, each
- * with the mesh it was drawn from, sent already), and leaves the test on for there: the figure's surface for the
- * light (docs/light.md §5) has them at a height of their own. `hand` is the hand's program.
+ * with the mesh it was drawn from, sent already; `whole` draws, solid, the drawn hand laid where the modelled one is
+ * not), and leaves the test on for there: the figure's surface for the light (docs/light.md §5) has them at a height
+ * of their own. `hand` is the hand's program.
  */
-export function markArm3DHand(gl: WebGL2RenderingContext, hand: Arm3DProgram, stencil: number, frame: Arm3DFrame, px: number, parts: ReadonlyArray<readonly [Arm3DGpuMesh, Arm3DMesh]>): void {
+export function markArm3DHand(gl: WebGL2RenderingContext, hand: Arm3DProgram, stencil: number, frame: Arm3DFrame, px: number, parts: ReadonlyArray<readonly [Arm3DGpuMesh, Arm3DMesh]>, whole: () => void): void {
   gl.enable(gl.STENCIL_TEST)
   gl.stencilMask(stencil)
   gl.clearStencil(0)
@@ -36,6 +37,7 @@ export function markArm3DHand(gl: WebGL2RenderingContext, hand: Arm3DProgram, st
     mesh.bind(hand, ARM3D_SOLID_LAYOUT)
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0)
   }
+  whole()
   gl.colorMask(true, true, true, true)
   gl.stencilMask(0)
   gl.stencilFunc(gl.EQUAL, stencil, stencil)

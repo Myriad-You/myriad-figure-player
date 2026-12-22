@@ -92,7 +92,7 @@ async function main(): Promise<void> {
     for (const [name, covered] of Object.entries(report.drawn)) console.log(`  ${name}: ${covered} pixels drawn`)
     const { page: pageRead, worker: workerRead, plain, translucent, inWorker } = report.reads
     console.log(`  atlas read: ${pageRead} bytes off a CPU canvas's on the page, ${workerRead} in the worker; a plain canvas is ${plain} off (${translucent} semi-transparent pixels)`)
-    console.log(`  modelled arms: ${report.arms.modelled.join(', ') || 'none'}`)
+    console.log(`  modelled arms: ${report.arms.modelled.join(', ') || 'none'}; the left's skin ${report.arms.skin} pixels, ${report.arms.low} of them at a sleeve's height on the surface`)
     const problems = [...report.failures, ...pageErrors.map(message => `page: ${message}`)]
     if (pageRead + workerRead > 0) problems.push(`the atlas is not read as a canvas on the CPU reads it: ${pageRead} bytes off on the page, ${workerRead} in the worker`)
     if (!inWorker) problems.push('the atlas was not read in a worker')
@@ -108,6 +108,8 @@ async function main(): Promise<void> {
     if (armPrograms !== ARM_PROGRAMS) problems.push(`${armPrograms} programs of the modelled arms linked, not ${ARM_PROGRAMS}`)
     if (report.arms.modelled.join() !== 'L,R') problems.push(`the modelled arms taken in are ${report.arms.modelled.join() || 'none'}, not L and R`)
     for (const warning of report.arms.warned) problems.push(`arms: ${warning}`)
+    if (report.arms.skin < 100) problems.push(`the left modelled arm draws next to no skin: ${report.arms.skin} pixels`)
+    if (report.arms.low > 0) problems.push(`the figure's surface for the light has ${report.arms.low} pixels of a modelled arm's hand at its sleeve's height`)
     if (report.cast.collar < 10) problems.push(`a collar casts next to no shadow on the garment by it: on ${report.cast.collar} pixels of a row`)
     if (report.cast.cord < 10) problems.push(`a thin cord casts next to no shadow on the garment by it: on ${report.cast.cord} pixels of a row`)
     if (report.cast.hair > 0) problems.push(`the soft edges of locks cast a collar's shadow on the garment by it, on ${report.cast.hair} pixels of a row`)

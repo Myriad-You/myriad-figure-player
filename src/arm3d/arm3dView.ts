@@ -370,7 +370,7 @@ export class Arm3DView {
       c.set1f('uFlat', surface.height)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       // Again where its hand and wrist are, at their own height.
-      markArm3DHand(gl, this.handProgram, ARM3D_STENCIL, frame, px, [[own.wrist, wrist], [own.hand, hand]])
+      markArm3DHand(gl, this.handProgram, ARM3D_STENCIL, frame, px, [[own.wrist, wrist], [own.hand, hand]], () => drawArm3DWhole(own.kit, bound, pose, frame, t, px, true))
       gl.useProgram(c.program)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, t.resolvedTexture)
