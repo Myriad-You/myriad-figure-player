@@ -108,6 +108,19 @@ public struct RigPieceSwing: Sendable {
     }
     /// GENTLE, START, TAPER, TAPER_PIVOT, THROW, KNEE.
     static let gentle = 3.0, start = 0.85, taper = 1.0, taperPivot = 0.85, throwShare = 1.0, knee = 0.6
+    /// FINEST: how far round its swing (rad) a joint is stepped at once, at most. A joint is sprung to the one before it too,
+    /// up to 5.5 times its own spring, and a step diverges from about 0.45; none unbraked is stepped finer for it.
+    static let finest = 0.2
+    /// CHEST_DROP, BELOW_CHEST: how far below the chin a bow is tied to hang on the chest, in face heights, and what a bow
+    /// on the hips or a limb is carried by.
+    static let chestDrop = 0.45
+    static let belowChest = ["pelvis","hip","waist","thigh","knee","leg","shin","ankle","foot","arm","elbow","wrist","hand"]
+
+    /// pieceSettles: whether a piece is brought to rest once its body is still (RigRestBrake): all but a bow at the throat
+    /// or on the waist, told by where it is tied, which rings out as its spring does.
+    static func settles(_ kind: Kind, anchorY: Double, bone: String, face: (y0: Double, y1: Double)) -> Bool {
+        kind != .bow || (!says(bone,belowChest) && anchorY - face.y1 >= chestDrop * (face.y1 - face.y0))
+    }
 
     /// `Math.min`, `Math.max`: not a number if either is not.
     static func jsMin(_ a: Double, _ b: Double) -> Double { a.isNaN || b.isNaN ? .nan : Swift.min(a,b) }
@@ -160,6 +173,9 @@ public struct RigPieceSwing: Sendable {
         var near: [Int], nearWeight: [Float]
         var at, offset, velocity, carried, lastCarried, carriedVelocity, carriedAcceleration: [Float]
         var frequency: [Float], reach = 1.0, along: [Float]
+        /// The highest of its frequencies.
+        var quickest = 0.0
+        var brake = RigRestBrake()
     }
     /// Skin: the chain a vertex follows, where along it, and how much (0, held where the garment holds it); a skirt's
     /// vertex rides the next chain too (`blend`).
@@ -176,11 +192,13 @@ public struct RigPieceSwing: Sendable {
     /// The screen's linear map at rest (the first frame): which way is down as drawn.
     var restMap: [Double]? = nil
     let faceHeight: Double
+    /// Whether it is brought to rest once its body is still (RigRestBrake), or rings out as its spring does.
+    let settles: Bool
 
     /// A piece of `kind` and `material` whose vertices at rest are `rest` (the layer's px), `drawn` of them its own,
     /// tied at `anchor`, on a figure whose face is `faceHeight` px high.
-    public init(kind: Kind, material: Material, rest: [SIMD2<Float>], drawn: [Int], anchor: SIMD2<Double>, faceHeight: Double) {
-        self.kind = kind; self.material = material; self.faceHeight = faceHeight
+    public init(kind: Kind, material: Material, rest: [SIMD2<Float>], drawn: [Int], anchor: SIMD2<Double>, faceHeight: Double, settles: Bool = true) {
+        self.kind = kind; self.material = material; self.faceHeight = faceHeight; self.settles = settles
         phase = (anchor.x * 0.013 + anchor.y * 0.007).truncatingRemainder(dividingBy: 2 * Double.pi)
         let points = drawn.map { SIMD2(Double(rest[$0].x),Double(rest[$0].y)) }
         let built = Self.buildChains(kind,points: points,rest: rest,drawn: drawn,ax: anchor.x,ay: anchor.y)
@@ -196,6 +214,7 @@ public struct RigPieceSwing: Sendable {
                 let tapered: Double = 1 + Self.taper * (1 - material.bend) * (Self.taperPivot - Double(chain.along[i]))
                 let frequency: Double = material.frequency > 0 ? material.frequency * arm * tapered : Self.pendulumFrequency(length,faceHeight: faceHeight)
                 chain.frequency[i] = Float(frequency)
+                chain.quickest = Self.jsMax(chain.quickest,Double(chain.frequency[i]))
             }
             return chain
         }
@@ -221,6 +240,7 @@ public struct RigPieceSwing: Sendable {
                 chains[k].lastCarried = chains[k].carried
                 chains[k].carriedVelocity = .init(repeating: 0,count: chains[k].carriedVelocity.count)
                 chains[k].carriedAcceleration = .init(repeating: 0,count: chains[k].carriedAcceleration.count)
+                chains[k].brake = .init()
             }
             return false
         }
@@ -232,6 +252,8 @@ public struct RigPieceSwing: Sendable {
                 let tip = chain.count * 2 - 2
                 let swiftest = Self.throwShare * material.maxAngle * chain.reach * Self.hypot(Double(chain.carried[tip]) - Double(chain.carried[0]),Double(chain.carried[tip + 1]) - Double(chain.carried[1]))
                     * 2 * Double.pi * Double(chain.frequency[chain.count - 1]) / Self.stop(kind)
+                // The joint carried fastest says how its body moves: a tilt carries a front's top and leaves its hem.
+                var ledX = 0.0, ledY = 0.0, pushed = 0.0
                 for k in stride(from: 0,to: chain.count * 2,by: 2) {
                     var vx = (Double(chain.carried[k]) - Double(chain.lastCarried[k])) / dt
                     var vy = (Double(chain.carried[k + 1]) - Double(chain.lastCarried[k + 1])) / dt
@@ -252,7 +274,10 @@ public struct RigPieceSwing: Sendable {
                     chain.carriedAcceleration[k + 1] = Float(ay * swung)
                     chain.carriedVelocity[k] = Float(vx)
                     chain.carriedVelocity[k + 1] = Float(vy)
+                    if Self.hypot(vx,vy) > Self.hypot(ledX,ledY) { ledX = vx; ledY = vy }
+                    pushed = Self.jsMax(pushed,size)
                 }
+                if settles { chain.brake.carry(dt,ledX,ledY,change: pushed / (2 * Double.pi * Double(chain.frequency[chain.count - 1]))) }
                 chain.lastCarried = chain.carried
                 chains[n] = chain
             }
@@ -260,7 +285,11 @@ public struct RigPieceSwing: Sendable {
             let map = restMap!
             for s in 0..<steps {
                 let at = wind ? time - dt + Double(s + 1) * dt / Double(steps) : .nan
-                for n in chains.indices { Self.step(&chains[n],h: dt / Double(steps),time: at,map: map,kind: kind,material: material,phase: phase,faceHeight: faceHeight) }
+                for n in chains.indices {
+                    // A braked spring is a quicker one: a short chain's is stepped finer, or it would run away.
+                    let cuts = Self.jsMax(1,(chains[n].brake.rate(2 * Double.pi * chains[n].quickest) * (dt / Double(steps)) / Self.finest).rounded(.up))
+                    for _ in 0..<Int(cuts) { Self.step(&chains[n],h: dt / Double(steps) / cuts,time: at,map: map,kind: kind,material: material,phase: phase,faceHeight: faceHeight,settles: settles) }
+                }
             }
         }
         for n in chains.indices { let limit = material.maxAngle * chains[n].reach; Self.pose(&chains[n],limit: limit) }
@@ -289,13 +318,13 @@ public struct RigPieceSwing: Sendable {
     /// step: one step of a chain, a damped spring back toward hanging as drawn, pushed the other way by the body's
     /// acceleration and aside by the air (at `time`; none when it is not a number), each joint sprung again toward the
     /// line of the joint before it.
-    static func step(_ chain: inout Chain, h: Double, time: Double, map: [Double], kind: Kind, material m: Material, phase: Double, faceHeight: Double) {
+    static func step(_ chain: inout Chain, h: Double, time: Double, map: [Double], kind: Kind, material m: Material, phase: Double, faceHeight: Double, settles: Bool) {
         let ra = map[0], rb = map[1], rc = map[2], rd = map[3]
         let rootX = Double(chain.carried[0]), rootY = Double(chain.carried[1])
         let face = faceHeight * abs(ra * rd - rb * rc).squareRoot()
         let sway = !time.isNaN && m.air > 0 ? windSway(kind) * m.air * chain.reach * face : 0
         let across = phase + rootX / Self.jsMax(1,face)
-        let straighten = 0.5 + 4 * m.bend, lever = Self.lever(kind)
+        let straighten = 0.5 + 4 * m.bend, lever = Self.lever(kind), damping = chain.brake.damping(m.damping)
         var hungX = 0.0, hungY = 0.0
         for i in 1..<chain.count {
             let kx = Double(chain.carried[i * 2]), ky = Double(chain.carried[i * 2 + 1])
@@ -306,14 +335,14 @@ public struct RigPieceSwing: Sendable {
             let restReach = Self.orOne(Self.hypot(restX,restY))
             let targetX = m.gravity * (rootX + (restX / restReach) * reach - kx)
             let targetY = m.gravity * (rootY + (restY / restReach) * reach - ky)
-            let omega = 2 * Double.pi * Double(chain.frequency[i])
+            let omega = chain.brake.rate(2 * Double.pi * Double(chain.frequency[i]))
             let s = Double(chain.along[i])
             let pushed = pow(s,lever)
             let blown = sway != 0 && !sway.isNaN ? sway * s * Self.windAt(time,across - 0.9 * s) * omega * omega : 0
             let ux = Double(chain.offset[i * 2]), uy = Double(chain.offset[i * 2 + 1])
             let vx = Double(chain.velocity[i * 2]), vy = Double(chain.velocity[i * 2 + 1])
-            var ax = omega * omega * (targetX - ux) - 2 * m.damping * omega * vx - m.inertia * pushed * Double(chain.carriedAcceleration[i * 2]) + blown
-            var ay = omega * omega * (targetY - uy) - 2 * m.damping * omega * vy - m.inertia * pushed * Double(chain.carriedAcceleration[i * 2 + 1])
+            var ax = omega * omega * (targetX - ux) - 2 * damping * omega * vx - m.inertia * pushed * Double(chain.carriedAcceleration[i * 2]) + blown
+            var ay = omega * omega * (targetY - uy) - 2 * damping * omega * vy - m.inertia * pushed * Double(chain.carriedAcceleration[i * 2 + 1])
             if i > 1 {
                 let out = pow(s / Self.jsMax(1e-6,Double(chain.along[i - 1])),lever)
                 let pull = straighten * omega * omega, drag = 2 * 0.35 * straighten.squareRoot() * omega
@@ -325,6 +354,10 @@ public struct RigPieceSwing: Sendable {
             chain.velocity[i * 2 + 1] = Float(vy + ay * h)
             chain.offset[i * 2] = Float(ux + Double(chain.velocity[i * 2]) * h)
             chain.offset[i * 2 + 1] = Float(uy + Double(chain.velocity[i * 2 + 1]) * h)
+        }
+        if settles {
+            let tip = chain.count * 2 - 2
+            chain.brake.step(h,x: Double(chain.offset[tip]) - hungX,y: Double(chain.offset[tip + 1]) - hungY,vx: Double(chain.velocity[tip]),vy: Double(chain.velocity[tip + 1]))
         }
     }
 
@@ -541,8 +574,8 @@ public struct RigPieceSwing: Sendable {
 
     /// piecePhysicsFor: the physics of a layer that is a piece of a split garment, with a moving part drawn alone in
     /// it; nil for any other layer. `rest`: its vertices at rest in canvas px; `indices`: its triangles as drawn;
-    /// `label`: its piece's in the table.
-    public static func forLayer(_ source: RigPlaybackDocument.Layer, profile: RigPlaybackDocument.PartProfile?, label: String?, rest: [SIMD2<Float>], indices: [UInt16], faceHeight: Double) -> RigPieceSwing? {
+    /// `label`: its piece's in the table; `face`: the face's top and bottom.
+    public static func forLayer(_ source: RigPlaybackDocument.Layer, profile: RigPlaybackDocument.PartProfile?, label: String?, rest: [SIMD2<Float>], indices: [UInt16], face: (y0: Double, y1: Double)) -> RigPieceSwing? {
         // A garment's piece only: what is worn on the ear, in the hair or in the hand swings its own way.
         // (Its id by code points, as the reference runtime reads a string, not by characters.)
         guard RigGarmentMesh.roles.contains(source.role), let piece = source.piece, piece.unicodeScalars.contains(":"),
@@ -563,6 +596,7 @@ public struct RigPieceSwing: Sendable {
         }
         let parts = piece.unicodeScalars.split(separator: ":",omittingEmptySubsequences: false)
         let kind = kind(of: part,names: [parts.count > 1 ? String(String.UnicodeScalarView(parts[1])) : "",label ?? "",part.name],w: x1 - x0,h: y1 - y0)
-        return .init(kind: kind,material: material(of: part,kind: kind),rest: rest,drawn: drawn,anchor: SIMD2(part.anchor[0],part.anchor[1]),faceHeight: faceHeight)
+        return .init(kind: kind,material: material(of: part,kind: kind),rest: rest,drawn: drawn,anchor: SIMD2(part.anchor[0],part.anchor[1]),faceHeight: face.y1 - face.y0,
+                     settles: settles(kind,anchorY: part.anchor[1],bone: part.bone,face: face))
     }
 }

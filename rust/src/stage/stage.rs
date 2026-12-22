@@ -345,7 +345,7 @@ fn swings(playback: &Playback, mesh: &Mesh) -> Vec<(usize, crate::piece_swing::P
             let range = mesh.ranges.get(index)?.clone()?;
             let span = mesh.spans.get(index)?;
             let indices: Vec<u32> = mesh.indices[span.start as usize..span.end as usize].iter().map(|&i| i - range.start as u32).collect();
-            let swing = crate::piece_swing::for_layer(layer, playback.part_profile.as_ref(), label(layer.piece.as_deref()), &mesh.rest[range], &indices, face.y1 as f64 - face.y0 as f64)?;
+            let swing = crate::piece_swing::for_layer(layer, playback.part_profile.as_ref(), label(layer.piece.as_deref()), &mesh.rest[range], &indices, [face.y0 as f64, face.y1 as f64])?;
             Some((index, swing))
         })
         .collect()

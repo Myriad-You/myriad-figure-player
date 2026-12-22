@@ -1146,13 +1146,22 @@ rope; any other is a panel. A writer that wants a kind names the piece for it.
 The part's `anchor` is where a rope or a pendant hangs from and where a bow is tied; `material`, `stiffness` and
 `weight` set how fast it springs back, how far it may turn and how much it hangs (a word of a known cloth, metal or
 stone in `material`, else the kind's own; stiffer springs back faster and turns less, heavier hangs more and settles
-sooner). `bone` is not read: the piece is carried by its garment's surface, on a bust as on a standing figure.
+sooner). Whatever its `bone`, the piece is carried by its garment's surface, on a bust as on a standing figure; `bone`
+only tells a bow on the chest from one lower down (below).
 
 Each chain's root rides where the garment's own deformation carries it. Its other joints are springs toward where the
 garment would carry them, pushed the other way as the body speeds up and on past as it stops, each softer than the one
 before it, so a tail bends as it swings. A joint may turn only so far from where it is carried, and gives out softly
 toward that. The air that moves the hair (`hairWind`) moves the pieces too, more toward their ends. Cloth is moved
 with its chain without turning, so a hem stays level; a pendant turns as one. With `physics` off nothing swings.
+
+Once the garment is still, a piece swings out past where it rests once, and is braked on its way back
+(`src/clothes/restBrake.ts`): sprung harder and nearly critically damped until it is at rest or the garment moves again.
+While the garment moves it is not braked, unless it moves less than a quarter as fast as it did in the last second or so:
+a slow move that starts right after a quick one stops finds the brake still on, for 1.2 seconds at most. An earring, and a charm that does not hang from the
+hair or from a head ornament, is braked the same way. A bow is braked when it is tied at least 0.45 face heights below
+the chin (`anchors.face`) and its `bone` is not one of the hips, the waist, an arm or a leg; one at the throat or on
+the waist rings out.
 
 ### 5.11 `figureStance`
 

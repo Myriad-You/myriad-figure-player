@@ -93,7 +93,7 @@ public struct RigSceneBindings: Sendable {
         layers.append(.init(id: g.id,policy: policy,local: local,hair: hair,deformationPlan: .init(cacheable: policy.shaderGlobalTransform && policy.localDynamic,dependencyMask: dependencies),frameOpacity: (s.fade ?? "").isEmpty ? 1 : 0,retainWhenHidden: s.name.hasPrefix("eyewhite"),cryDirection: s.fade == "eyeCry" ? (s.side == "L" ? -1 : 1) : 0))
         // Its piece's label in the table: the first of its id (`pieceSwing`).
         let label = document.pieces?.first { $0.id == s.piece }?.label
-        layers[layers.count - 1].pieceSwing = RigPieceSwing.forLayer(s,profile: document.partProfile,label: label,rest: g.rest,indices: g.indices,faceHeight: a.face.y1 - a.face.y0)
+        layers[layers.count - 1].pieceSwing = RigPieceSwing.forLayer(s,profile: document.partProfile,label: label,rest: g.rest,indices: g.indices,face: (a.face.y0,a.face.y1))
     }
     /// layerGpuAssembly.ts skirtSpan (aa341cc52): the bounds every layer of a skirt spans together.
     static func skirtSpan(_ layers: [RigPlaybackDocument.Layer], _ source: RigPlaybackDocument.Layer) -> (y: Double, h: Double) {

@@ -13,8 +13,12 @@ public struct RigEarwearPhysics: Codable, Sendable {
     /// Frames left that hang it still as it rests from where they find its host (earwearPhysics.ts `hanging`). Optional,
     /// so that a pendulum stored before it reads as none.
     private(set) var hanging: Int?
-    public init(length: Double, faceHeight: Double, side: Double, tuning: RigPartPhysics.PendulumTuning = RigPartPhysics.pendulumDefault, from: SIMD2<Double>? = nil) {
-        self.length = length; self.faceHeight = faceHeight; self.side = side; self.tuning = tuning; self.from = from
+    /// Whether it rings out as its spring does, rather than being brought to rest once what it hangs from is still
+    /// (RigRestBrake): what hangs from the hair or from a head ornament. (Optional as `hanging` is, and so its brake.)
+    let rings: Bool?
+    private var brake: RigRestBrake?
+    public init(length: Double, faceHeight: Double, side: Double, tuning: RigPartPhysics.PendulumTuning = RigPartPhysics.pendulumDefault, from: SIMD2<Double>? = nil, settles: Bool = true) {
+        self.length = length; self.faceHeight = faceHeight; self.side = side; self.tuning = tuning; self.from = from; rings = settles ? nil : true
     }
     public static func bind(source: RigPlaybackDocument.Layer, attachmentY: Double?, image: RigContactRaster?, faceHeight: Double) -> Self? {
         bind(role: source.role,phys: source.phys,fade: source.fade,side: source.side,y: source.y,w: source.w,h: source.h,attachmentY: attachmentY,image: image,faceHeight: faceHeight)
@@ -22,27 +26,28 @@ public struct RigEarwearPhysics: Codable, Sendable {
     /// bindHangingPhysics (earwearPhysics.ts:15, 318ecb73b/d620481b8): a part the inventory says hangs swings by what
     /// it is made of when drawn alone in its layer or cut out to one; an earring it said nothing of still swings when
     /// its drawing hangs. One drawn with other things only marks where its host sways or is cut.
-    static func bindHanging(_ source: RigLayerAttachment.Source, attachment: SIMD2<Double>, parts: RigPlaybackDocument.PartProfile?, face: RigFacialAnchor, image: RigContactRaster?) -> Self? {
+    /// `cutHost`: the role of the layer it was cut out of, if it was.
+    static func bindHanging(_ source: RigLayerAttachment.Source, cutHost: String? = nil, attachment: SIMD2<Double>, parts: RigPlaybackDocument.PartProfile?, face: RigFacialAnchor, image: RigContactRaster?) -> Self? {
         let faceHeight = face.y1 - face.y0
         if let part = RigPartPhysics.movingPart(parts,layer: source.name), part.separate || source.cutFrom != nil {
             // A head ornament is pinned in the hair: only what hangs from it swings.
             if source.role == "headwear" && source.cutFrom == nil {
                 guard let from = ornamentHangStart(x: source.x,y: source.y,w: source.w,h: source.h,image: image) else { return nil }
-                return bindPart(y: source.y,h: source.h,attachment: attachment,part: part,faceHeight: faceHeight,centerX: face.cx,from: from)
+                return bindPart(y: source.y,h: source.h,attachment: attachment,part: part,faceHeight: faceHeight,centerX: face.cx,from: from,settles: false)
             }
-            return bindPart(y: source.y,h: source.h,attachment: attachment,part: part,faceHeight: faceHeight,centerX: face.cx)
+            return bindPart(y: source.y,h: source.h,attachment: attachment,part: part,faceHeight: faceHeight,centerX: face.cx,settles: !(cutHost == "headwear" || cutHost?.hasSuffix("hair") == true))
         }
         return source.role == "earwear" ? bind(role: source.role,phys: source.phys,fade: source.fade,side: source.side,y: source.y,w: source.w,h: source.h,attachmentY: attachment.y,image: image,faceHeight: faceHeight) : nil
     }
     /// bindPartPhysics (`:157`): a part the inventory says hangs and swings, whatever its layer: its pendulum runs from
     /// its anchor to the bottom of its drawing, tuned by what it is made of.
     /// `from`: where a head ornament's pinned piece ends, which it hangs from instead (to the bottom of its drawing).
-    static func bindPart(y: Double, h: Double, attachment: SIMD2<Double>, part: RigPlaybackDocument.Part, faceHeight: Double, centerX: Double, from: SIMD2<Double>? = nil) -> Self? {
+    static func bindPart(y: Double, h: Double, attachment: SIMD2<Double>, part: RigPlaybackDocument.Part, faceHeight: Double, centerX: Double, from: SIMD2<Double>? = nil, settles: Bool = true) -> Self? {
         guard faceHeight > 0 else { return nil }
         let pivot = from ?? attachment
         let length = max(y + h,from != nil ? 0 : part.box[3]) - pivot.y
         guard length > faceHeight * 0.05 else { return nil }
-        return .init(length: length,faceHeight: faceHeight,side: attachment.x < centerX ? -1 : 1,tuning: RigPartPhysics.pendulumTuning(part),from: from)
+        return .init(length: length,faceHeight: faceHeight,side: attachment.x < centerX ? -1 : 1,tuning: RigPartPhysics.pendulumTuning(part),from: from,settles: settles)
     }
     /// HANG_COVER, HANG_MIN, HANG_BLEND (earwearPhysics.ts:35): rows of a head ornament filled less than HANG_COVER of its
     /// fullest row hang from it; less than HANG_MIN of it hanging is nothing that swings; the swing takes over below the
@@ -139,6 +144,7 @@ public struct RigEarwearPhysics: Codable, Sendable {
             // Where the spring below rests: a share of the host's roll, and no pitch.
             roll = hostRoll * 0.15; pitch = 0; rollVelocity = 0; pitchVelocity = 0; hasVelocity = false
         } else if !enabled || time == nil || dt < 0 || dt > 0.1 || hypot(hypot(x - self.x,y - self.y),z - self.z) > faceHeight * 0.4 {
+            brake = nil
             roll = hostRoll; pitch = 0; rollVelocity = 0; pitchVelocity = 0; hasVelocity = false
         } else if dt > 0 {
             let vx = (x - self.x) / dt, vy = (y - self.y) / dt, vz = (z - self.z) / dt, limit = faceHeight * 30
@@ -146,16 +152,22 @@ public struct RigEarwearPhysics: Codable, Sendable {
             let ay = hasVelocity ? Self.clamp((vy - self.vy) / dt,-limit,limit) : 0
             let az = hasVelocity ? Self.clamp((vz - self.vz) / dt,-limit,limit) : 0
             // 318ecb73b: the spring, damping and limits by the part's tuning (1, 0.65, 1 for an earring).
-            let omega2 = Self.clamp(faceHeight / length * 24,36,180) * tuning.stiffness, damping = tuning.damping * sqrt(omega2)
+            let omega2 = Self.clamp(faceHeight / length * 24,36,180) * tuning.stiffness, omega = sqrt(omega2), settles = rings != true
+            var brake = self.brake ?? .init()
+            if settles && hasVelocity { brake.carry(dt,vx,vz,change: Self.jsHypot(ax,ay,az) / omega) }
             let rollLimit = 0.65 * tuning.reach, pitchLimit = 0.55 * tuning.reach
             let count = Int(ceil(dt * 240)), h = dt / Double(count)
             for _ in 0..<count {
-                rollVelocity += (-omega2 * sin(roll - hostRoll * 0.15) - damping * rollVelocity + (ax * cos(roll) + ay * sin(roll)) / length) * h
-                pitchVelocity += (-omega2 * sin(pitch) - damping * pitchVelocity + (-az * cos(pitch) + ay * sin(pitch)) / length) * h
+                let rate = brake.rate(omega), spring = rate * rate, damping = 2 * brake.damping(tuning.damping / 2) * rate
+                rollVelocity += (-spring * sin(roll - hostRoll * 0.15) - damping * rollVelocity + (ax * cos(roll) + ay * sin(roll)) / length) * h
+                pitchVelocity += (-spring * sin(pitch) - damping * pitchVelocity + (-az * cos(pitch) + ay * sin(pitch)) / length) * h
                 roll += rollVelocity * h; pitch += pitchVelocity * h
+                // Its foot goes against the roll, and with the pitch.
+                if settles { brake.step(h,x: hostRoll * 0.15 - roll,y: pitch,vx: -rollVelocity,vy: pitchVelocity) }
                 if abs(roll) > rollLimit { roll = Self.clamp(roll,-rollLimit,rollLimit); rollVelocity = 0 }
                 if abs(pitch) > pitchLimit { pitch = Self.clamp(pitch,-pitchLimit,pitchLimit); pitchVelocity = 0 }
             }
+            self.brake = brake
             self.vx = vx; self.vy = vy; self.vz = vz; hasVelocity = true
         }
         if dt != 0 || time == nil { self.x = x; self.y = y; self.z = z; time = now }
@@ -169,6 +181,17 @@ public struct RigEarwearPhysics: Codable, Sendable {
         m[3] = Float(m3 * kc - m0 * ks); m[4] = Float(m4 * kc - m1 * ks)
         m[6] = Float(x - Double(m[0]) * anchor.x - Double(m[3]) * anchor.y)
         m[7] = Float(y - Double(m[1]) * anchor.x - Double(m[4]) * anchor.y)
+    }
+    /// `Math.hypot` of three as the reference runtime computes it (RigGarmentOutline.jsHypot of two).
+    private static func jsHypot(_ a: Double, _ b: Double, _ c: Double) -> Double {
+        let largest = max(abs(a),abs(b),abs(c))
+        if largest == 0 { return 0 }
+        var sum = 0.0, compensation = 0.0
+        for v in [a,b,c] {
+            let n = abs(v) / largest, summand = n * n - compensation, preliminary = sum + summand
+            compensation = (preliminary - sum) - summand; sum = preliminary
+        }
+        return sum.squareRoot() * largest
     }
     private static func clamp(_ v: Double, _ lower: Double, _ upper: Double) -> Double { max(lower,min(upper,v)) }
 }

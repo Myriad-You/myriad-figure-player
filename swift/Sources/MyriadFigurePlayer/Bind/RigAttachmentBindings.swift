@@ -94,7 +94,9 @@ public struct RigAttachmentBindings: Sendable {
         if let hanging, bridge == nil, let attachment {
             // A piece that hangs and swings is rigid: it rides its anchor and turns with its swing, not by a key
             // warping it like a patch of its host (d620481b8).
-            entry.earwear = .bindHanging(host.source,attachment: .init(attachment.x,attachment.y),parts: hanging.parts,face: hanging.face,image: RigLayerAttachment.image(host.source,readPixels))
+            // (What it was cut out of: a charm of her hair or of a head ornament rings out as they do.)
+            let cutHost = host.source.cutFrom.flatMap { from in sources.values.filter { $0.name == from }.min { $0.id < $1.id }?.role }
+            entry.earwear = .bindHanging(host.source,cutHost: cutHost,attachment: .init(attachment.x,attachment.y),parts: hanging.parts,face: hanging.face,image: RigLayerAttachment.image(host.source,readPixels))
             if let earwear = entry.earwear { entry.hangBend = RigEarwearPhysics.hangBend(host.source,rest: rest,attachmentY: attachment.y,parts: hanging.parts,from: earwear.from) }
             // A head ornament whose chains swing still turns by its keys, as drawn; only its chains swing.
             if entry.earwear?.from != nil {
