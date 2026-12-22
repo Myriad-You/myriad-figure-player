@@ -455,7 +455,7 @@ export class Anime25DArmVariants {
       const layer = drawn ? hangs ?? arm.gestures.find(({ bound }) => bound === now.bound)?.layer ?? null : null
       // As `drawModelled` lays them on it, each over the ones after it here.
       const over = [
-        ...(drawn && !crossed ? cloths.map(({ host }) => [host]) : []),
+        ...(drawn && !crossed ? cloths.map(({ host, over: above }) => [host, ...above]) : []),
         ...(drawn && upper ? [front] : []),
         carried.lower,
         ...(drawn && crossed && arm3DRuntime()!.arm3DFolded(now.frame.pose) ? [] : [carried.upper]),
