@@ -31,7 +31,7 @@ import { resolveAnime25DMouthDeformation } from '../face/mouthDeformation'
 import { bindHairHang } from '../hair/hairHang'
 import { bindHairRootMotion } from '../hair/hairRootMotion'
 import { bindHairSurface } from '../hair/hairSurface'
-import { bindOwnIris, bindOwnPart } from '../head/ownTurn'
+import { bindOwnIris, bindOwnMouthStretch, bindOwnPart, bindOwnShutting } from '../head/ownTurn'
 import { bindPoseCorrections } from '../head/poseCorrections'
 import {
   anime25DShellModeForLayer,
@@ -342,7 +342,11 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     layerTransform,
     ...deformationPolicy,
     eyeFeatureInput,
-    ...(ownPart ? { ownFacePart: ownPart } : {}),
+    ...(ownPart ? {
+      ownFacePart: ownPart,
+      ownShutting: bindOwnShutting(playback.turnKeyforms, source, rest, ownPart, ownFace!),
+      ownMouthStretch: bindOwnMouthStretch(playback.turnKeyforms, source, rest, ownPart, ownFace!),
+    } : {}),
     mouthDeformation,
     expressionDeformation,
     secondaryDeformation,

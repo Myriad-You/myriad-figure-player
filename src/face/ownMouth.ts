@@ -81,6 +81,8 @@ interface Vowel { upper: Line, lower: Line, width: number, height: number, centr
 export interface OwnMouthNow {
   /** 0 shut … 1 the shape fully open. */
   open: number
+  /** How far the lips have left the closed line's own wobbles for its plain curve. */
+  parted: number
   upper: Line
   lower: Line
   teeth: number
@@ -111,7 +113,7 @@ export function bindOwnMouth(own: Readonly<OwnMouth>): OwnMouthBinding {
     maniacSize: maniacSize(own.talk, vowels),
     teeth: Math.max(1, vowels[0].teeth * vowels[0].height),
     tongue: Math.max(1, vowels[0].tongue * vowels[0].height),
-    now: { open: 0, upper: newLine(), lower: newLine(), teeth: 0, teethTaper: 0, tongue: 0, closedShown: 1, openShown: 0, lipCurve: 0, scale: 1, dropY: 0, turn: 0, sob: 0, jawDrop: 0 },
+    now: { open: 0, parted: 0, upper: newLine(), lower: newLine(), teeth: 0, teethTaper: 0, tongue: 0, closedShown: 1, openShown: 0, lipCurve: 0, scale: 1, dropY: 0, turn: 0, sob: 0, jawDrop: 0 },
   }
 }
 
@@ -251,6 +253,7 @@ export function poseOwnMouth(own: OwnMouthBinding, input: Readonly<OwnMouthInput
     room = Math.max(room, lower.y[i]! - upper.y[i]!)
   }
   now.open = open
+  now.parted = parted
   const up = Math.max(smile, maniac)
   now.teethTaper = STILL_TEETH_CORNER * (1 - up)
   now.teeth = Math.max(teeth * mix(STILL_TEETH, 1, up) * mix(TEETH_PARTED, 1, open), toothed * TEETH_LEAST * own.lineWidth) * smoothstep((room / own.lineWidth - TEETH_FROM) / (TEETH_BY - TEETH_FROM))
@@ -318,7 +321,9 @@ export function deformOwnMouthPoint(own: Readonly<OwnMouthBinding>, part: OwnMou
     const span = rest.x1 - rest.x0
     t = (point.x - rest.x0) / span
     x = upper.x0 + width * t
-    y = (lineAt(upper.y, t) + lineAt(lower.y, t)) / 2 + point.y - lineAt(rest.y, t)
+    // Its wobbles are the drawing's: it keeps them as it goes. Laid straight along the lips, what the line under it has
+    // that the ink has not (a hook at its end) would be bent into the ink the other way.
+    y = (lineAt(upper.y, t) + lineAt(lower.y, t)) / 2 + point.y - mix(lineAt(rest.y, t), lineAt(own.plain.y, t), now.parted)
   } else {
     // Across, the outline keeps its width at the corners and what is between them is stretched.
     const span = own.upper.x1 - own.upper.x0

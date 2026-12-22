@@ -159,6 +159,15 @@ test('a mouth speaks at the size it had, however loud, and opens as drawn only f
   assert.equal(ownMouthFull({ jaw: 0.5, eyeSmile: 1, eyeWide: 1 }), 0)
 })
 
+test('a closed line whose ends hook under the ink is not hooked the other way as the lips part', () => {
+  const drawn = ownMouth()
+  const hooked = { ...drawn, rest: { ...drawn.rest, y: drawn.rest.y.map((y, i, all) => i === 0 || i === all.length - 1 ? y + 6 : y) } }
+  const { move } = mouthAt({ openMix: 0.2 }, hooked)
+  // Ink straight across at 100, where the line under it falls away at its ends.
+  const place = (x: number) => move('closed', x, 100).y
+  near(place(-30) - place(-24), place(-24) - place(-18), 1.5, 'the ink runs on straight to its end')
+})
+
 test('shut, the mouth is its closed line; opening, one of the two is whole from first to last', () => {
   const shut = mouthAt({ openMix: 0 })
   assert.deepEqual([shut.mouth.now.closedShown, shut.mouth.now.openShown], [1, 0])

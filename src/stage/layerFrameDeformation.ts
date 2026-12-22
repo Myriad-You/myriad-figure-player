@@ -22,11 +22,13 @@ import {
   deformAnime25DMouthPoint,
 } from '../face/mouthDeformation'
 import { shouldDeformLayer } from '../face/mouthRuntime'
+import { ownEyeShutting } from '../face/ownEye'
 import { deformOwnFacePoint } from '../face/ownFace'
 import { constrainHairSurface } from '../hair/hairSurface'
+import { ownMouthStretch } from '../head/ownTurn'
 import { writePoseCorrectionWeights } from '../head/poseCorrections'
 import { bodyLeanShare } from '../head/poseScale'
-import { deformAttachmentTurn, hostKeyRoll, turnKeyformMultiply } from '../head/turnKeyforms'
+import { deformAttachmentTurn, hostKeyRoll, turnKeyformMultiply, turnKeyformOffset } from '../head/turnKeyforms'
 import { onGpu } from '../pose/poseFrame'
 import { applyCropBoundary } from '../skin/cropBoundary'
 import { applySurfaceContact } from '../skin/surfaceContact'
@@ -125,6 +127,7 @@ export function writeRigidLayerTransform(
 
 const figureCarry = new Float32Array(9)
 const hostCarry = new Float32Array(9)
+const stretch = { x: 0, y: 0 }
 
 /**
  * Run every vertex of one layer through the deformation chain: face features,
@@ -165,6 +168,11 @@ export function deformLayerVertices(
     keyedGazeShift(keyedGaze, turn?.amount ?? 0, turn?.nodAmount ?? 0, e.gazeX, e.gazeY, fs)
   }
   const ownFace = layer.ownFacePart && context.ownFace
+  const ownEye = ownFace && 'eye' in layer.ownFacePart! ? ownFace.eyes[layer.ownFacePart!.eye] : null
+  const headTurn = secondaryDeformationFrame.headTurn
+  const shutting = layer.ownShutting && ownEye && headTurn ? ownEyeShutting(ownEye.now.open) : 0
+  const stretching = layer.ownMouthStretch && headTurn ? stretch : null
+  if (stretching) ownMouthStretch(layer.ownMouthStretch!, headTurn!.amount, headTurn!.nodAmount, stretching)
   let geometryChanged = false
   for (let vertex = 0; vertex < vertexCount; vertex += 1) {
     const index = vertex * 2
@@ -178,6 +186,15 @@ export function deformLayerVertices(
       deformOwnFacePoint(ownFace, layer.ownFacePart!, deformationPoint)
       x = deformationPoint.x
       y = deformationPoint.y
+      if (shutting > 0) {
+        turnKeyformOffset(layer.ownShutting!, vertex, headTurn!.amount, deformationPoint, headTurn!.nodAmount)
+        x += deformationPoint.x * shutting
+        y += deformationPoint.y * shutting
+      }
+      if (stretching) {
+        x += (x - rest[index]) * stretching.x
+        y += (y - rest[index + 1]) * stretching.y
+      }
     } else if (eyeFeatureInput) {
       deformationPoint.x = x
       deformationPoint.y = y

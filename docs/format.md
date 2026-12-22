@@ -1474,7 +1474,8 @@ near the middle of the opening's height, and a crying mouth's at the bottom of i
 (below) has its corners as drawn too. The teeth show only in the open and
 the wide shape (and a maniac's), once the lips are some ten widths of the outline apart. It opens to the size it is drawn at only with
 `jaw` past 0.6 together with `eyeSmile` past 0.55 or `eyeWide` past 0.2: a laugh, a start. However loud she speaks with
-a still face it does not. The outline keeps its thickness; the teeth hang from the upper lip, the tongue lies on the
+a still face it does not. The closed drawing goes with the lips and keeps its
+own wobbles. The outline keeps its thickness; the teeth hang from the upper lip, the tongue lies on the
 lower one. Without layers of their own for them, a maniac's and a crying mouth are made of the same lines. Another
 drawing of the mouth, or by it (`mouthManiac`, `mouthSilly`, `lovestruckDrool`), is placed and sized by the shapes'
 `talk` sizes, and in a laugh by the lips, not by the box of the four flats.
@@ -1482,8 +1483,11 @@ drawing of the mouth, or by it (`mouthManiac`, `mouthSilly`, `lovestruckDrool`),
 **The turned head.** The keyforms (§5.8) say where an eye's lash and white go and how wide they are there. What is in it
 is the player's: the iris's key is read for its place alone. Turned fully away, an iris stays upright, no narrower
 than 0.8 and as high as drawn, a third of its drawn distance from the inner corner; its highlight goes along and
-keeps its size; the lash's outer end is up to 0.45 thicker. A shut line takes the key of the lash it is changed for. The
-four flats of a mouth take one key between them.
+keeps its size; the lash's outer end is up to 0.45 thicker. The near eye's shut line takes the key of the lash it is
+changed for. The far one's is carried whole: the eye's key where the line lies, as a move, a width and a lean alone, so
+that it is one arc however the open eye is folded there, its outer end up to 0.2 thicker; its lash and white come to that
+as `g` falls from 1 to 0.30. The four flats of a mouth take one key between them, a move and a stretch, and the stretch is
+of the lips as they are this frame, not of the drawing.
 
 A layer `ownFace` names is moved by this and by none of the eye and mouth rules of §5.3.2; the expressions that change
 an eye or a mouth for another drawing (dizzy, squeezed, silly, crying) change these for it too.

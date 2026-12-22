@@ -4,7 +4,7 @@ import type { Anime25DEyeAnchor, Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DTurnKeyforms, BoundTurnKeyform } from './turnKeyforms'
 import { isAnime25DIrisHighlight } from '../face/layerDeformation'
 import { clamp, lineAt, slopeAt, smoothstep } from '../face/ownCurve'
-import { bindTurnKeyform } from './turnKeyforms'
+import { bindTurnKeyform, turnKeyformOffset } from './turnKeyforms'
 
 // How the own eyes and mouth (docs/format.md §5.15.3) take the head's turn. The package's keys say where an eye goes
 // and how wide it is there: its lash and its white. What is inside is this file's alone. A drawn far eye keeps its
@@ -18,8 +18,11 @@ const NEAR = [0.92, 1.06] as const
 /** The far iris stands this share of its drawn distance off the inner corner. */
 const FAR_INNER_GAP = 0.35
 /** The far lash's outer end is this much thicker, coming on over the outer half, and hooks down this many lash widths. */
-const FAR_LASH_THICKER = 0.45
-const FAR_LASH_HOOK = 0.35
+const FAR_LASH = { thicker: 0.45, hook: 0.35 } as const
+/** Shut, it is a line already: a little heavier, and no hook. */
+const FAR_SHUT = { thicker: 0.2, hook: 0 } as const
+/** Places along a shut line its turn is fitted on. */
+const SHUT_PROBES = 9
 
 type EyeSide = 'L' | 'R'
 /** One key's offsets among a bound part's, and which way it turns the head (0: a nod alone). */
@@ -86,8 +89,10 @@ export function bindOwnIris(
 }
 
 /**
- * The key of one of the own face's layers. The closed lines take the turn of the open lash they are drawn over while
- * they change places, so the two lie together in every pose; the four flats of the mouth take one move and one size.
+ * The key of one of the own face's layers. The near eye's closed lines take the turn of the open lash they are drawn
+ * over while they change places; the far eye's are carried whole (`carryShut`), and the lash and the white come to
+ * them as the eye shuts (`bindOwnShutting`). So the two lie together in every pose. The four flats of the mouth take
+ * one move and one size.
  */
 export function bindOwnPart(
   keyforms: Readonly<Anime25DTurnKeyforms> | undefined,
@@ -114,12 +119,86 @@ export function bindOwnPart(
     }
   }
   const bound = bindTurnKeyform(keyforms, source, at)
-  if (bound) thickenFarLash(bound, part.eye, rest, line, eye.lashWidth)
+  if (!bound) return bound
+  if (part.part !== 'lash') carryShut(keyforms, source, bound, part.eye, rest, line, eye)
+  thickenFarLash(bound, part.eye, rest, line, eye.lashWidth, part.part === 'lash' ? FAR_LASH : FAR_SHUT)
   return bound
 }
 
-/** The far lash's outer end, as a drawn one is: thicker over the lid line, and hooking down past it. */
-function thickenFarLash(bound: BoundTurnKeyform, side: EyeSide, rest: Float32Array, line: Readonly<OwnCurve>, lashWidth: number): void {
+/**
+ * What the far eye's lash and white take on top of their own key as the eye shuts, in full with it shut: from there to
+ * where its shut line is carried. Null where the head has no keys.
+ */
+export function bindOwnShutting(
+  keyforms: Readonly<Anime25DTurnKeyforms> | undefined,
+  source: Pick<Anime25DPlaybackLayer, 'group' | 'role' | 'side' | 'x' | 'y' | 'w' | 'h'> & { name?: string },
+  rest: Float32Array,
+  part: Readonly<OwnFacePart>,
+  own: { eyes?: { L?: OwnEye, R?: OwnEye }, mouth?: OwnMouth },
+): BoundTurnKeyform | null {
+  if ('mouth' in part || part.part === 'shut' || part.part === 'smile') return null
+  const eye = own.eyes?.[part.eye]
+  const open = bindOwnPart(keyforms, source, rest, part, own)
+  const shut = open && bindTurnKeyform(keyforms, source, rest)
+  if (!eye || !shut) return null
+  carryShut(keyforms, source, shut, part.eye, rest, eye.open, eye)
+  if (part.part === 'lash') thickenFarLash(shut, part.eye, rest, eye.open, eye.lashWidth, FAR_SHUT)
+  for (const [get, turn] of KEYS) {
+    const out = get(shut)
+    const from = get(open)
+    if (!out || !from) continue
+    const far = isFar(part.eye, turn)
+    for (let i = 0; i < out.length; i++) out[i] = far ? out[i]! - from[i]! : 0
+  }
+  return shut
+}
+
+/**
+ * The far eye's shut line, turned: its key where the line lies, as a move, a width and a lean. An open eye's key folds
+ * its outer end down round the ball; a shut one is a single arc, drawn whole however narrow, and that fold in it would
+ * leave a hook at one end and a stub at the other. `line` is the one `rest` lies along.
+ */
+function carryShut(
+  keyforms: Readonly<Anime25DTurnKeyforms> | undefined,
+  source: Pick<Anime25DPlaybackLayer, 'group' | 'side'>,
+  bound: BoundTurnKeyform,
+  side: EyeSide,
+  rest: Float32Array,
+  line: Readonly<OwnCurve>,
+  eye: Readonly<OwnEye>,
+): void {
+  const probes = new Float32Array(SHUT_PROBES * 4)
+  for (let i = 0; i < SHUT_PROBES * 2; i++) {
+    const curve = i < SHUT_PROBES ? eye.shutLine : eye.smileLine
+    const t = i % SHUT_PROBES / (SHUT_PROBES - 1)
+    probes[i * 2] = curve.x0 + (curve.x1 - curve.x0) * t
+    probes[i * 2 + 1] = lineAt(curve.y, t)
+  }
+  const skin = bindTurnKeyform(keyforms, { group: source.group, role: 'eyewhite', side }, probes)
+  if (!skin) return
+  for (const [get, turn] of KEYS) {
+    const out = get(bound)
+    const key = get(skin)
+    if (!isFar(side, turn) || !out || !key) continue
+    for (const axis of [0, 1]) {
+      let mean = 0
+      let along = 0
+      let spread = 0
+      for (let i = 0; i < SHUT_PROBES * 2; i++) {
+        const from = i % SHUT_PROBES / (SHUT_PROBES - 1) - 0.5
+        mean += key[i * 2 + axis]! / (SHUT_PROBES * 2)
+        along += from * key[i * 2 + axis]!
+        spread += from * from
+      }
+      for (let i = 0; i < rest.length; i += 2) {
+        out[i + axis] = mean + along / spread * ((rest[i]! - line.x0) / (line.x1 - line.x0) - 0.5)
+      }
+    }
+  }
+}
+
+/** The far lash's outer end, as a drawn one is: thicker over the lid line, and with the eye open hooking down past it. */
+function thickenFarLash(bound: BoundTurnKeyform, side: EyeSide, rest: Float32Array, line: Readonly<OwnCurve>, lashWidth: number, { thicker, hook }: Readonly<{ thicker: number, hook: number }>): void {
   const width = line.x1 - line.x0
   for (const [get, turn] of KEYS) {
     if (!isFar(side, turn)) continue
@@ -132,9 +211,38 @@ function thickenFarLash(bound: BoundTurnKeyform, side: EyeSide, rest: Float32Arr
       const above = lineAt(line.y, t) - rest[i + 1]!
       const steep = Math.sqrt(1 + slopeAt(line.y, width, t) ** 2)
       const over = clamp(above, 0, lashWidth * 1.5 * steep)
-      out[i + 1]! += FAR_LASH_HOOK * lashWidth * clamp((outer - 0.7) / 0.3, 0, 1.3) ** 2 - FAR_LASH_THICKER * over * smoothstep((outer - 0.45) / 0.5)
+      out[i + 1]! += hook * lashWidth * clamp((outer - 0.7) / 0.3, 0, 1.3) ** 2 - thicker * over * smoothstep((outer - 0.45) / 0.5)
     }
   }
+}
+
+/** The two places a mouth's stretch is read between, px apart. */
+const STRETCH_SPAN = 100
+
+/**
+ * What a mouth's layer takes beside its key: the key's stretch alone, read by `ownMouthStretch`. The key holds what each
+ * point goes at rest, where the mouth lies as large as it is drawn; lips drawn in to a speaking size would be narrowed
+ * by all the pixels the whole drawing is.
+ */
+export function bindOwnMouthStretch(
+  keyforms: Readonly<Anime25DTurnKeyforms> | undefined,
+  source: Pick<Anime25DPlaybackLayer, 'group' | 'role' | 'side' | 'x' | 'y' | 'w' | 'h'> & { name?: string },
+  rest: Float32Array,
+  part: Readonly<OwnFacePart>,
+  own: { mouth?: OwnMouth },
+): BoundTurnKeyform | null {
+  if (!('mouth' in part) || !own.mouth) return null
+  const at = Float32Array.of(source.x, source.y, source.x + STRETCH_SPAN, source.y + STRETCH_SPAN)
+  return bindTurnKeyform(keyforms, source, at, part.mouth === 'closed' ? rest : mouthGrid(own.mouth))
+}
+
+const near = { x: 0, y: 0 }
+/** How much of a point's way from its rest the turned mouth adds to it, along each axis. */
+export function ownMouthStretch(bound: Readonly<BoundTurnKeyform>, amount: number, nod: number, out: { x: number, y: number }): void {
+  turnKeyformOffset(bound, 0, amount, near, nod)
+  turnKeyformOffset(bound, 1, amount, out, nod)
+  out.x = (out.x - near.x) / STRETCH_SPAN
+  out.y = (out.y - near.y) / STRETCH_SPAN
 }
 
 /** Points over the whole mouth as drawn, which all its flats' keys are fitted on alike. */

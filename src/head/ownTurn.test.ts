@@ -2,7 +2,7 @@ import type { OwnFacePart } from '../face/ownFace'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EYE_ANCHOR, ownFace, ownLayers } from '../face/ownFace.test-support'
-import { bindOwnIris, bindOwnPart } from './ownTurn'
+import { bindOwnIris, bindOwnMouthStretch, bindOwnPart, bindOwnShutting, ownMouthStretch } from './ownTurn'
 import { bindTurnKeyform } from './turnKeyforms'
 
 /** A key that moves a part by `move`, squeezes it to `width` about `cx` and leans it by `lean`, both ways alike. */
@@ -52,17 +52,65 @@ test('a highlight goes with its iris and is never squeezed', () => {
   }
 })
 
-test('the closed line takes the turn of the lash it is changed for', () => {
+test('the closed line lies with the lash it is changed for, on either side', () => {
   const own = ownFace()
   const eye = own.eyes!.R!
   const lash = ownLayers().find(layer => layer.name === 'eyelash-R')!
   const smile = ownLayers().find(layer => layer.name === 'eye-smile-R')!
-  // The same place on both lines: a quarter along, on the line.
-  const at = (curve: { x0: number, x1: number, y: number[] }) => Float32Array.of(curve.x0 + (curve.x1 - curve.x0) / 4, curve.y[8]!)
+  // The same places on both lines, on the line.
+  const at = (curve: { x0: number, x1: number, y: number[] }) => new Float32Array([8, 16, 28].flatMap(i => [curve.x0 + (curve.x1 - curve.x0) * i / 32, curve.y[i]!]))
   const part = (name: 'lash' | 'smile'): OwnFacePart => ({ eye: 'R', part: name })
-  const a = bindOwnPart(KEYS, lash, at(eye.open), part('lash'), own)!
-  const b = bindOwnPart(KEYS, smile, at(eye.smileLine), part('smile'), own)!
-  for (const i of [0, 1]) assert.ok(Math.abs(a.plus[i]! - b.plus[i]!) < 1e-3 && Math.abs(a.minus[i]! - b.minus[i]!) < 1e-3)
+  const open = bindOwnPart(KEYS, lash, at(eye.open), part('lash'), own)!
+  const shutting = bindOwnShutting(KEYS, lash, at(eye.open), part('lash'), own)!
+  const line = bindOwnPart(KEYS, smile, at(eye.smileLine), part('smile'), own)!
+  for (let i = 0; i < 6; i++) {
+    assert.ok(Math.abs(open.plus[i]! + shutting.plus[i]! - line.plus[i]!) < 1e-3, 'the far one, shut')
+    assert.equal(shutting.minus[i], 0)
+    assert.ok(Math.abs(open.minus[i]! - line.minus[i]!) < 1e-3, 'the near one')
+  }
+})
+
+test('a far shut line is one arc, however its open eye folds round the ball', () => {
+  // The outer half of the eye is squeezed to a fifth and dragged down.
+  const box: [number, number, number, number] = [-250, -150, 250, 250]
+  const lattice = () => {
+    const back: number[] = []
+    for (let j = 0; j < 41; j++) {
+      for (let i = 0; i < 41; i++) {
+        const x = box[0] + 500 * i / 40
+        const past = Math.max(0, x - 80)
+        back.push(past * 4, -past * 1.5)
+      }
+    }
+    return { box, grid: 41, back }
+  }
+  const keys = { 'eye:R': { plus: lattice(), minus: lattice() } }
+  const own = ownFace()
+  const { smileLine } = own.eyes!.R!
+  const smile = ownLayers().find(layer => layer.name === 'eye-smile-R')!
+  const rest = new Float32Array([0, 8, 16, 24, 32].flatMap(i => [smileLine.x0 + (smileLine.x1 - smileLine.x0) * i / 32, smileLine.y[i]!]))
+  const { plus } = bindOwnPart(keys, smile, rest, { eye: 'R', part: 'smile' }, own)!
+  const x = [0, 1, 2, 3, 4].map(i => rest[i * 2]! + plus[i * 2]!)
+  const y = [0, 1, 2, 3, 4].map(i => plus[i * 2 + 1]!)
+  for (let i = 1; i < 4; i++) {
+    assert.ok(Math.abs(x[i + 1]! - 2 * x[i]! + x[i - 1]!) < 0.01, 'evenly narrowed')
+    assert.ok(Math.abs(y[i + 1]! - 2 * y[i]! + y[i - 1]!) < 0.01, 'its own bend kept')
+  }
+})
+
+test('a turned mouth narrows by one share at every size it speaks at', () => {
+  const own = ownFace()
+  const layer = ownLayers().find(l => l.name === 'mouth-own-line')!
+  const { x0, x1 } = own.mouth!.ah
+  const key = bindOwnPart(KEYS, layer, Float32Array.of(x0, 100, x1, 100), { mouth: 'line' }, own)!.plus
+  const drawn = (x1 + key[2]! - x0 - key[0]!) / (x1 - x0)
+  const stretch = { x: 0, y: 0 }
+  ownMouthStretch(bindOwnMouthStretch(KEYS, layer, Float32Array.of(x0, 100, x1, 100), { mouth: 'line' }, own)!, 1, 0, stretch)
+  // Lips drawn in to 40 px: each end by its key at rest, and the stretch over what it has moved since.
+  const [left, right] = [x0 + 10, x0 + 50]
+  const at = (from: number, offset: number, x: number) => x + offset + (x - from) * stretch.x
+  const spoken = (at(x1, key[2]!, right) - at(x0, key[0]!, left)) / (right - left)
+  assert.ok(drawn < 0.95 && Math.abs(spoken - drawn) < 1e-3, `${spoken} and ${drawn}`)
 })
 
 test('the far lash is heavier at its outer end alone', () => {

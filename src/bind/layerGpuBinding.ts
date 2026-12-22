@@ -12,7 +12,7 @@ import type { OwnFacePart } from '../face/ownFace'
 import type { HairRootMotion } from '../hair/hairRootMotion'
 import type { HairSurface } from '../hair/hairSurface'
 import type { HeadSilhouette } from '../head/headTurn'
-import type { AttachmentTurn } from '../head/turnKeyforms'
+import type { AttachmentTurn, BoundTurnKeyform } from '../head/turnKeyforms'
 import type { Anime25DLayerBinding, Anime25DLayerSpringBinding } from '../mesh/layerBinding'
 import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DPlayback, Anime25DShellProfile } from '../package/types'
@@ -83,6 +83,10 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   eyeFeatureInput: Anime25DEyeFeatureInput | null
   /** The part of the figure's own face it draws (package/ownFace.ts), which then moves it in place of the eye and mouth features. */
   ownFacePart?: OwnFacePart
+  /** What its key takes on as its eye shuts, turned away (ownTurn.ts). */
+  ownShutting?: BoundTurnKeyform | null
+  /** Its key's stretch, for a mouth not at the size it is drawn at (ownTurn.ts). */
+  ownMouthStretch?: BoundTurnKeyform | null
   mouthDeformation: Anime25DMouthDeformationKind | null
   expressionDeformation: Anime25DExpressionDeformationBinding | null
   secondaryDeformation: Anime25DSecondaryDeformationBinding

@@ -95,6 +95,11 @@ export function ownEyeOpening(lid: number, ease: number): number {
   return squint * smoothstep((lid - shutAt) / Math.max(0.08, SQUINT_LID - shutAt))
 }
 
+/** How far the turned-away eye's lids have come to where its shut line is carried: all the way once the line comes in. */
+export function ownEyeShutting(open: number): number {
+  return 1 - smoothstep((open - LINE_FROM) / (1 - LINE_FROM))
+}
+
 /** Takes the driver's eye for this frame. */
 export function poseOwnEye(own: OwnEyeBinding, driver: Readonly<Anime25DDriver>, faceScale: number): void {
   const { now, open, lower, shut, smile, height, eye } = own
