@@ -670,7 +670,9 @@ their colours in the shader by the same arithmetic as §4.2, its `tint` with the
 writes it throws, changing nothing), `selected` marks them. `pickPackageLayer` answers which
 package layer is drawn under a point, past hidden ones, optionally among only those an editor accepts (an earring is
 picked through the hair over it). Layers are named as in the package, whichever halves or cut-out pieces the player
-draws them as.
+draws them as. A modelled arm is picked where it is drawn, wherever its hand is held: raised or aimed it is its gesture's
+layer, hanging the portrait's arm (`handwear`); what it wears, and what the portrait draws in front of its upper arm, is
+picked over it where that is drawn over it. (A cape a raised arm lifts is still picked where its layer lies.)
 
 `added` draws pieces as `add` steps (§4.5) would add them, before their images are stored anywhere. Each is the step's
 fields with the picture itself in place of its hash:

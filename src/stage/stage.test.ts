@@ -79,6 +79,56 @@ test('turned away, an earring goes behind the face with its ear, every layer of 
   }
 })
 
+test('the layer picked at a point is what lies uppermost there of those asked for: what is on a modelled arm, then the arm, then the rest without it', async () => {
+  const page = fakePage({ width: 200, height: 240 })
+  const restore = installStagePage(page, true)
+  const document = structuredClone(conformancePackage())
+  const [first] = document.layers
+  // Three on one another, `top` the uppermost, the atlas opaque all over.
+  document.layers.push(...['low', 'arm', 'top'].map((name) => ({ ...first!, name, role: 'objects' })))
+  document.layers.forEach((layer, z) => { layer.z = z })
+  const player = new FigurePlayer(fakeCanvas({ live: {}, draws: 0 }), document, undefined, () => 0.5)
+  try {
+    await player.loadAtlas(ATLAS)
+    player.resize(300, 400, 1)
+    player.tick(1 / 60)
+    const { stage } = player as unknown as { stage: {
+      layers: Anime25DGpuLayer[]
+      touchAtlas: { alpha: Uint8Array }
+      armVariants: Pick<Anime25DArmVariants, 'modelledAt' | 'modelledLayers'>
+      gl: { canvas: { getBoundingClientRect?: () => object } }
+      renderFrame: { viewWidth: number, viewHeight: number }
+      pickPackageLayer: (x: number, y: number, accept?: (layer: { name: string }) => boolean) => { name: string } | null
+    } }
+    stage.touchAtlas.alpha.fill(255)
+    const { viewWidth: width, viewHeight: height } = stage.renderFrame
+    stage.gl.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width, height })
+    const named = (name: string) => stage.layers.find(({ source }) => source.name === name)!
+    const { deformed } = named('top')
+    const mean = (from: number) => deformed.reduce((sum, v, i) => (i % 2 === from ? sum + v : sum), 0) / (deformed.length / 2)
+    const pick = (...not: string[]) => stage.pickPackageLayer(mean(0), mean(1), ({ name }) => !not.includes(name))?.name
+    assert.deepEqual([pick(), pick('top'), pick('top', 'arm')], ['top', 'arm', 'low'])
+    const arm = named('arm')
+    let at: ReturnType<Anime25DArmVariants['modelledAt']> = []
+    Object.assign(stage.armVariants, { modelledLayers: () => new Set([arm]), modelledAt: () => at })
+    // Where the arm is not drawn, its gesture's layer is not picked either, though it is there.
+    assert.deepEqual([pick(), pick('top')], ['top', 'low'])
+    // Drawn, it is over all but what lies on it, and that is picked beside it as well.
+    at = [{ layer: arm, over: [] }]
+    assert.deepEqual([pick(), pick('arm')], ['arm', 'top'])
+    at = [{ layer: arm, over: [[named('low')], [named('top')]] }]
+    assert.deepEqual([pick(), pick('low'), pick('low', 'top')], ['low', 'top', 'arm'])
+    at = [{ layer: null, over: [[named('low')]] }]
+    assert.deepEqual([pick(), pick('low')], ['low', 'top'])
+    named('low').editLook = { hidden: true } as Anime25DGpuLayer['editLook']
+    assert.equal(pick(), 'top')
+  }
+  finally {
+    player.dispose()
+    restore()
+  }
+})
+
 test('a hanging piece\'s pose is what the GPU has of it, sent whenever it has moved, and a shown pose puts that back', async () => {
   const page = fakePage({ width: 200, height: 240 })
   const restore = installStagePage(page, true)

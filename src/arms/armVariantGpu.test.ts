@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test, { before } from 'node:test'
 import { arm3DOnBody } from '../arm3d/arm3dArm'
+import { arm3DFolded } from '../arm3d/arm3dCarry'
 import { loadArm3DRuntime } from '../arm3d/arm3dLoad'
 import { abortError, runSteps } from '../bind/steps'
 import { armPatches, EditMarks, paintSources } from '../edit/editMarks'
@@ -1001,6 +1002,71 @@ test('what a bust wears stays where it is given while her arm hangs, its hand ou
     presenter.request('L', null)
     step(150)
     assert.ok(off(at()[1], palm) < 0.01, `${at()[1]}`)
+  }
+  finally {
+    done()
+  }
+})
+
+test('a modelled arm is picked where it is drawn: as its gesture raised or aimed, as the portrait\'s arm hanging, under what it wears', () => {
+  const { ledger, presenter, outfit, frame, done } = setUp()
+  try {
+    const { layers, binding } = outfit({ L: ['wave', 'point'], R: [] })
+    presenter.adopt(binding)
+    const { width, height } = FIGURE_CANVAS
+    // What is read back of a pixel: the arm itself, then within its upper arm's mark, then where neither its forearm
+    // nor its hand is.
+    let pixel = [255, 0, 0]
+    let reads = 0
+    ledger.read = (into) => { (into as Uint8Array).fill((into as Uint8Array).length === 4 ? pixel[reads++] : 255) }
+    let t = 0
+    const run = (frames: number) => { for (let i = 0; i < frames; i++) frame(t += 1 / 60) }
+    const pick = (x: number, y: number) => {
+      reads = 0
+      return presenter.modelledAt(x, y, { x: 1, y: 1 }, width, height)
+    }
+    const at = (x: number, y: number) => pick(x, y).flatMap(({ layer }) => layer?.source.name ?? [])
+    run(30)
+    assert.deepEqual(at(60, 200), ['handwear-L'])
+    presenter.request('L', 'wave')
+    run(150)
+    assert.deepEqual(at(60, 200), ['arm-variant-wave-L'])
+    presenter.aim('L', { out: 0.5, up: -0.2, forward: 0.4, hand: 'wave' })
+    run(120)
+    assert.deepEqual(at(60, 200), ['arm-variant-wave-L'])
+    // Past the canvas nothing is asked, and where the arm is not drawn it is not there.
+    assert.deepEqual([at(-1, 200), at(60, height)], [[], []])
+    pixel = [20, 0, 0]
+    assert.deepEqual(at(60, 200), [])
+    // Its gestures' own pictures are never what is picked: the flat arm on the other side is.
+    assert.deepEqual([...presenter.modelledLayers()].map(({ source }) => source.name), ['arm-variant-wave-L', 'arm-variant-point-L'])
+    // What it wears lies on it, beside it too, but for what its upper arm wears where the forearm is folded up over it;
+    // what the portrait draws in front of it only where that is drawn over it again.
+    const { arm } = presenter.modelledArms()[0]
+    const [band, ring] = layers.filter(({ source }) => source.name === 'face' || source.name === 'front-hair')
+    arm.carried = { upper: [band], lower: [ring] }
+    assert.ok(arm3DFolded(presenter.drawnArms()[0].now!.frame.pose))
+    const { front } = arm
+    for (const [read, over] of [
+      [[255, 0, 0], [[ring]]],
+      [[255, 0, 255], [[ring], [band]]],
+      [[255, 255, 255], [front, [ring], [band]]],
+      [[0], [[ring], [band]]],
+    ] as const) {
+      pixel = [...read]
+      assert.deepEqual(pick(60, 200)[0].over, over, `${read}`)
+    }
+    pixel = [255, 0, 0]
+    presenter.dispose()
+    // A standing figure's as well.
+    presenter.adopt(outfit({ L: [], R: ['wave', 'chin'] }).binding)
+    presenter.aim('L', null)
+    presenter.request('L', null)
+    run(30)
+    assert.deepEqual(at(200, 200), ['handwear-R'])
+    presenter.request('R', 'chin')
+    run(150)
+    assert.deepEqual(at(200, 200), ['arm-variant-chin-R'])
   }
   finally {
     done()

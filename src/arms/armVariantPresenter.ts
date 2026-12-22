@@ -108,6 +108,14 @@ export interface DrawnArms {
   cloths: readonly { cloth: Arm3DClothLayer; fold: Arm3DClothFold; host: Anime25DRenderableLayer; over: readonly Anime25DRenderableLayer[] }[]
 }
 
+/** What a modelled arm is at a point of the canvas (`modelledAt`). */
+export interface Anime25DArmPick {
+  /** The layer it is there; null where it is not. */
+  layer: Anime25DGpuLayer | null
+  /** What lies over it there, if it is drawn there itself: layers drawn together, each over those after. */
+  over: readonly (readonly Anime25DRenderableLayer[])[]
+}
+
 /** Gesture arms readied for a package, not yet the ones shown. Holds nothing on the GPU: it can just be let go. */
 export interface ArmVariantBinding {
   layers: readonly Anime25DGpuLayer[]
@@ -427,6 +435,38 @@ export class Anime25DArmVariants {
       writeShift(variant, shift)
       state.written = shift
     }
+  }
+
+  /**
+   * What the modelled arms are at a point (`x`, `y`) of the canvas, `scale` buffer pixels to one of its, the uppermost
+   * arm first: the layer each is there (its gesture's, or hanging the portrait's arm; null where it is not), and the
+   * layers that lie over it, the uppermost first. For a tool's pick: each arm is drawn again to see where it is.
+   */
+  modelledAt(x: number, y: number, scale: { x: number; y: number }, width: number, height: number): Anime25DArmPick[] {
+    const view = this.view
+    if (!view) return []
+    return this.drawnArms().flatMap(({ side, now, carried, front, cloths }) => {
+      // (Not while it hands over to the drawn arm, which is whole under it, nor in the moment it takes another look.)
+      if (!now || now.frame.presence < 1) return []
+      const arm = this.modelled[side]!
+      const { alpha, upper, crossed } = view.pickAt(now.bound, now.frame, width, height, x * scale.x, y * scale.y)
+      const drawn = alpha >= 0.1
+      const hangs = now.frame.hanging > 0.5 ? arm.bases[0] : undefined
+      const layer = drawn ? hangs ?? arm.gestures.find(({ bound }) => bound === now.bound)?.layer ?? null : null
+      // As `drawModelled` lays them on it, each over the ones after it here.
+      const over = [
+        ...(drawn && !crossed ? cloths.map(({ host, over: above }) => [host, ...above]) : []),
+        ...(drawn && upper ? [front] : []),
+        carried.lower,
+        ...(drawn && crossed && arm3DRuntime()!.arm3DFolded(now.frame.pose) ? [] : [carried.upper]),
+      ].filter(layers => layers.length > 0)
+      return [{ layer, over }]
+    }).reverse()
+  }
+
+  /** The gesture layers of the modelled arms: what of them is drawn as a picture is only there to lie under the arm. */
+  modelledLayers(): Set<Anime25DRenderableLayer> {
+    return new Set(this.modelledArms().flatMap(({ arm }) => arm.gestures.map(({ layer }) => layer)))
   }
 
   /** The sides whose arm is a modelled one. */
