@@ -148,7 +148,7 @@ test('an outfit is taken with what its arms wear and a preview\'s colours on the
     next.layers.push({ ...cloth, name: 'handwear-L', role: 'handwear', side: 'L' }, { ...cloth, name: 'objects:band', role: 'objects', mount: 'handwear@l' })
     await player.replaceLivePackage(next, undefined, ATLAS)
     interface Sides { L: { carried: { layer: Anime25DGpuLayer }[] } }
-    const taken = stage as unknown as { armVariants: { sides: Sides }; marks: { laid: Map<{ name: string }, unknown>; remade: () => void }; poses: { retake: () => void; redraw: () => void } }
+    const taken = stage as unknown as { layers: Anime25DGpuLayer[]; armVariants: { sides: Sides; modelledArms: () => unknown }; marks: { laid: Map<{ name: string }, unknown>; remade: () => void; show: () => void }; poses: { retake: () => void; redraw: () => void } }
     assert.deepEqual(taken.armVariants.sides.L.carried.map(({ layer }) => layer.source.name), ['objects:band'])
     assert.deepEqual([...taken.marks.laid.keys()].map(({ name }) => name), ['handwear-L'])
 
@@ -159,6 +159,19 @@ test('an outfit is taken with what its arms wear and a preview\'s colours on the
     for (const name of ['retake', 'redraw'] as const) taken.poses[name] = () => { told.push(name) }
     taken.marks.remade()
     assert.deepEqual(told, ['retake', 'redraw'])
+
+    // A gesture's own picture is made in the preview's colours already: its layer is not turned again.
+    const [layer] = taken.layers
+    const colours = { recolor: [{ layers: [layer.source.name], hue: 40, saturation: 0, lightness: 0 }] }
+    stage.previewEdits(colours)
+    assert.ok(layer.editLook?.shift)
+    const own = layer.ownTexture
+    layer.ownTexture = {} as WebGLTexture
+    taken.marks.show = () => {}
+    taken.armVariants.modelledArms = () => [{ arm: { gestures: [{ layer }] } }]
+    stage.previewEdits({ ...colours })
+    layer.ownTexture = own
+    assert.equal(layer.editLook, undefined)
   } finally {
     player.dispose()
     restore()
