@@ -130,6 +130,10 @@ extension Arm3D {
             var ink: Double?
             var elbow: Tex?
             var drawnHand: [V3]
+            /// Its elbow and wrist at the drawn pose.
+            var drawnFore: (e: V3, w: V3)
+            /// Its own cuff: `shape`'s is where the sleeve ends now, on its way from another gesture's.
+            var drawnCuff: Double
             var held: Tex?
             var heldBeside: Tex?
             var heldFore: Tex?
@@ -618,7 +622,7 @@ extension Arm3D {
                                      side: outOf(shape, canvas.x), upper: shape.upper, fore: shape.fore)
                 let handTex = Tex(pixels: parted.hand, width: pw, height: ph, mip: true)
                 let drawnTex = Tex(pixels: pixels, width: pw, height: ph, mip: true)
-                let drawnHand = raised.hand
+                let drawnHand = raised.hand, drawnFore = (e: raised.e, w: raised.w)
                 let ownWear = Wear(radius: shape.radius, restEnd: shape.restEnd, ink: inkOf)
                 let cuff = shape.cuff
                 let shapeForBound = shape
@@ -629,7 +633,7 @@ extension Arm3D {
                         shape: shapeForBound, px: px, sleeve: sleeve, lifted: lifted, hand: handTex, drawn: drawnTex, full: full, fullMap: fullMap,
                         drawnPic: drawnPic, armMask: armMask, cap: capTex, maskRect: rectShare, handPic: handPic, handWt: handWt,
                         wristPic: wristPic, wristWt: wristWt, wristHangPic: wristHangPic, wristHangWt: wristHangWt, handHang: handHang,
-                        hangPic: hangPic, palm: palm, wristTone: wristTone, ink: laid ? nil : inkOf, elbow: elbow, drawnHand: drawnHand,
+                        hangPic: hangPic, palm: palm, wristTone: wristTone, ink: laid ? nil : inkOf, elbow: elbow, drawnHand: drawnHand, drawnFore: drawnFore, drawnCuff: cuff,
                         held: held, heldBeside: heldBeside, heldFore: heldFore, heldForeFront: heldForeFront, groundClip: groundCut,
                         restArm: (restArm, restRect, restPoints), gesture: gesture)
                     return Gesture(layer: layer, src: SIMD4(src.x, src.y, src.w, src.h), gesture: gesture, bound: Bound(parts), motion: motion,

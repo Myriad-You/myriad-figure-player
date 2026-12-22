@@ -526,6 +526,11 @@ export function arm3DBareFromElbow(d: Arm3DShape): boolean {
   return d.bare !== undefined && d.cuff < 0.2
 }
 
+/** Whether the arm at `p` has some of its forearm bare past the cuff: its wrist has a ring more then (`arm3DWristMesh`). */
+export function arm3DWristBare(d: Arm3DShape, p: Arm3DPose, rest = 0): boolean {
+  return wristFit(d, p, rest).bare
+}
+
 /** The forearm's bare skin past the cuff, or the wrist in it: where it leaves the cuff, and how wide. */
 function wristFit(d: Arm3DShape, p: Arm3DPose, rest: number) {
   const h = p.hand
@@ -597,11 +602,12 @@ function cuffFace(d: Arm3DShape, m: Arm3DMeshBuilder, p: Arm3DPose, rest: number
 /**
  * The wrist, from inside the cuff to the hand, as wide as a wrist is beside its hand and flat across the
  * palm, run on into the heel of the palm and closed there. Its v (-2 at the cuff to -3 at the closed end)
- * tells the shading it, its u how deep in the cuff's shadow it is.
+ * tells the shading it, its u how deep in the cuff's shadow it is. Bare or not as it is at `p`, unless told.
  */
-export function arm3DWristMesh(d: Arm3DShape, p: Arm3DPose, rest = 0): Arm3DMesh {
+export function arm3DWristMesh(d: Arm3DShape, p: Arm3DPose, rest = 0, told?: boolean): Arm3DMesh {
   const m = ARM3D_BUILDER.begin()
-  const { h, size, cuffAt, cuff, bare, arm, full, fore, off } = wristFit(d, p, rest)
+  const { h, size, cuffAt, cuff, bare: is, arm, full, fore, off } = wristFit(d, p, rest)
+  const bare = told ?? is
   const rw = Math.min(size * WRIST, cuff)
   const rin = Math.min(size * WRIST * 1.15, cuff)
   const dh = norm(sub(h[9], h[0]))

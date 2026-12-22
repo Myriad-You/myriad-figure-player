@@ -459,6 +459,24 @@ fn every_kind_of_arm_is_meshed_as_on_the_web() {
         }
         poses.push(motion.pose(shape.rest.s));
         near(cap_reach(&shape), &oracle["meshes"][format!("{name}Cap")], "cap reach");
+        // On its way to another gesture's cuff, a bare forearm's place in the picture is where it lies at the drawn pose.
+        for cuff in [1.0, 0.59, 0.15] {
+            let (part_way, raised) = (Shape { cuff, ..shape.clone() }, &poses[1]);
+            let wrist = wrist_mesh(&part_way, raised, 0.0);
+            let anew = |bare| super::view::wrist_pic_anew(&part_way, &raised.hand, [raised.e, raised.w], [100.0, 200.0, 1.0 / 400.0, 1.0 / 500.0], bare);
+            let (pic, wt) = anew(super::mesh::wrist_bare(&part_way, raised, 0.0));
+            assert!(pic.len() == wrist.pos.len() / 3 * 2 && wt.len() * 2 == pic.len() && wt.iter().any(|w| *w > 0.9), "{name} cuff {cuff}");
+            for (p, q) in wrist.pos.chunks(3).zip(pic.chunks(2)) {
+                assert!((f64::from(q[0]) - (p[0] - 100.0) / 400.0).abs() < 1e-6 && (f64::from(q[1]) - (p[1] - 200.0) / 500.0).abs() < 1e-6, "{name} cuff {cuff}: {q:?} for {p:?}");
+            }
+            // Of as many rings as it is told, though it is drawn with others.
+            for pose in &poses {
+                for rest in [0.4, 0.0] {
+                    let bare = super::mesh::wrist_bare(&part_way, pose, rest);
+                    assert_eq!(anew(bare).1.len(), wrist_mesh(&part_way, pose, rest).pos.len() / 3, "{name} cuff {cuff} at {rest}");
+                }
+            }
+        }
         for (k, pose) in poses.iter().enumerate() {
             let e = &oracle["meshes"][name][k];
             for (j, rest) in [1.0, 0.4, 0.0].into_iter().enumerate() {

@@ -205,6 +205,10 @@ pub struct Bound {
     pub(crate) ink: Option<f64>,
     pub(crate) elbow: Option<Tex>,
     pub(crate) drawn_hand: Vec<V3>,
+    /// Its elbow and wrist at the drawn pose.
+    pub(crate) drawn_fore: [V3; 2],
+    /// Its own cuff: `shape`'s is where the sleeve ends now, on its way from another gesture's.
+    pub(crate) drawn_cuff: f64,
     pub(crate) held: Option<Tex>,
     pub(crate) held_beside: Option<Tex>,
     pub(crate) held_fore: Option<Tex>,
@@ -676,6 +680,7 @@ impl Side {
             let hand_tex = Tex::new(parts.hand.clone(), pw, ph, true);
             let drawn_tex = Tex::new(pixels.clone(), pw, ph, true);
             let drawn_hand = raised.hand.clone();
+            let drawn_fore = [raised.e, raised.w];
             let own_wear = Wear { radius: shape.radius.clone(), rest_end: shape.rest_end, ink: ink_of };
             let cuff = shape.cuff;
             let shape_for_bound = shape.clone();
@@ -706,6 +711,8 @@ impl Side {
                     ink: (!laid).then_some(ink_of),
                     elbow,
                     drawn_hand,
+                    drawn_fore,
+                    drawn_cuff: cuff,
                     held,
                     held_beside,
                     held_fore,
