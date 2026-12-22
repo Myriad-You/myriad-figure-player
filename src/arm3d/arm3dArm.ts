@@ -1,9 +1,11 @@
+import type { CarriedPiece } from '../arms/armCarried'
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Steps } from '../bind/steps'
 import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DRenderFrame } from '../render/renderer'
 import type { AtlasSource, CroppedLayerPixels } from '../render/webglRuntime'
 import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
+import type { Arm3DBone } from './arm3dCarry'
 import type { Arm3DWear } from './arm3dLook'
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
@@ -15,6 +17,7 @@ import { runSteps } from '../bind/steps'
 import { applyBodyLift } from '../body/bodyLift'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { readLayerPixels } from '../render/webglRuntime'
+import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
@@ -255,6 +258,8 @@ export class Arm3DSide {
   private turned = false
   /** The gesture whose picture the arm wore until it turned to another's, and how long ago: it fades under the new one. */
   private leaving: { g: Gesture; t: number } | null = null
+  /** The pieces it wears, layers of their own, each with the bone it goes with (`arm3DCarried`). */
+  private pieceBones: { layer: Anime25DGpuLayer; bone: Arm3DBone }[] = []
   /** This frame's arm before the body moves it. */
   private stance: Arm3DStance | null = null
 
@@ -1025,6 +1030,7 @@ export class Arm3DSide {
       }
       pose = { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried) }
     }
+    this.carryTo(pose)
     // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
     for (const cloth of this.cloths) cloth.step(pose.s, pose.e, pose.w, 1 - this.restNear, Math.min(1 / 30, this.dt))
     // The body's lean and lift, which the figure's shader gives every layer after its own deformation: left out,
@@ -1108,6 +1114,42 @@ export class Arm3DSide {
     return { uv, idx: indices }
   }
 
+  /** The arm as the portrait hangs it, which what it wears is drawn on. */
+  private get hanging(): Arm3DPose | null {
+    const g = this.rests ?? this.hangs ?? this.gestures[0]
+    return g ? g.motion.keyPose(0, g.bound.shape.rest.s) : null
+  }
+
+  /** Wears `pieces` in place of what it wore: they go with it, drawn over it. */
+  carry(pieces: readonly CarriedPiece[]): void {
+    for (const { layer } of this.pieceBones) layer.follows = false
+    const hanging = pieces.length ? this.hanging : null
+    this.pieceBones = hanging
+      ? pieces.map(({ layer, x, y }) => ({ layer, bone: arm3DBoneAt(x, y, hanging) }))
+      : []
+  }
+
+  /** What it wears, on its upper arm and past it, each in the order she is drawn. */
+  get carried(): { upper: Anime25DGpuLayer[]; lower: Anime25DGpuLayer[] } {
+    const on = (upper: boolean) => this.pieceBones.filter(({ bone }) => arm3DOnUpperArm(bone) === upper).map(({ layer }) => layer)
+    return { upper: on(true), lower: on(false) }
+  }
+
+  /** What it wears where the arm at `pose` (before the body's lean) has it; not shown, it leaves them to the drawn arm. */
+  private carryTo(pose: Arm3DPose): void {
+    if (this.pieceBones.length === 0) return
+    const hanging = this.hanging!
+    const shown = this.presence > 0
+    for (const { layer, bone } of this.pieceBones) {
+      layer.follows = shown
+      if (!shown) continue
+      layer.layerTransform.set(columns(arm3DCarried(bone, hanging, pose)))
+      if (layer.deformed.every((value, i) => value === layer.rest[i])) continue
+      layer.deformed.set(layer.rest)
+      layer.geometryDirty = true
+    }
+  }
+
   /** Of each of its gestures' layers, the picture it is drawn from now: to be put back (`undo`), or let go (`takeTextures`). */
   worn3D(): Map<Anime25DGpuLayer, Anime25DGpuLayer['ownTexture']> {
     return new Map(this.given.map((layer) => [layer, layer.ownTexture]))
@@ -1151,6 +1193,7 @@ export class Arm3DSide {
   }
 
   dispose(): void {
+    for (const { layer } of this.pieceBones) layer.follows = false
     arm3DUnfollow(this.following)
     this.following = []
     for (const layer of this.given) {
@@ -1174,6 +1217,11 @@ export class Arm3DSide {
     for (const cloth of this.cloths) cloth.dispose()
     this.cloths = []
   }
+}
+
+/** An affine map (`affineFit`'s six) as a layer's transform, column by column. */
+function columns([a, b, x, c, d, y]: readonly number[]): number[] {
+  return [a, c, 0, b, d, 0, x, y, 1]
 }
 
 /** The figure's whole-body motion this frame, as its shader applies it to every layer. */

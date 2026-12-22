@@ -224,6 +224,7 @@ export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): Dra
         side,
         leaving: own.leaving && drawnArm(arm, canvas, own.leaving),
         now: own.now && drawnArm(arm, canvas, own.now),
+        carried: { upper: arm.carried.upper.map(shadow), lower: arm.carried.lower.map(shadow) },
         front: arm.front.map(shadow),
         cloths: arm.cloths.flatMap((cloth, at) => {
           const fold = own.cloths[at]

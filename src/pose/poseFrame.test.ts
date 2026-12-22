@@ -75,7 +75,7 @@ test('a hanging piece is taken as it was last uploaded, whatever its vertices sa
 test('how the brows show and how far an arm has to go are taken as they are drawn, and an arm drawn as it says', () => {
   const brow = { source: { name: 'brow', role: 'eyebrow' }, vertexBuffer: null, layerTransform: new Float32Array(9), frameOpacity: 1, overHair: 0.25 }
   const wave = { gesture: 'wave', layer: {}, own: { radius: [1] }, bound: { shape: { cuff: 1, radius: [1], restEnd: 1, hand: [] } } }
-  const arm = { gestures: [wave], cloths: [], front: [] }
+  const arm = { gestures: [wave], cloths: [], carried: { upper: [], lower: [] }, front: [] }
   const canvas = { width: 10, height: 10 }
   const raised = { ...figure, layers: [brow], armVariants: { modelledArms: () => [{ side: 'L', arm, canvas }] } } as unknown as PoseFigure
   const frame = { pose: { s: [0, 0, 0], e: [0, 0, 0], w: [0, 0, 0], hand: [] }, presence: 1, handRest: 0, hanging: 0, restNear: 0, unlined: 0, foot: [], sides: [0, 0] }

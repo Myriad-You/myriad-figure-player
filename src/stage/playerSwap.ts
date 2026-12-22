@@ -1,3 +1,4 @@
+import type { CarriedPieces } from '../arms/armCarried'
 import type { Anime25DArmVariants, ArmVariantBinding } from '../arms/armVariantPresenter'
 import type { AtlasReads } from '../bind/atlasReads'
 import type { PreparedLivePackage } from '../bind/playerPackage'
@@ -13,6 +14,7 @@ import type { Anime25DDriving } from '../motion/driving'
 import type { Anime25DHandPose, Anime25DMotionEnvelopeProfile } from '../motion/motionEnvelope'
 import type { MeropeRigManifest } from '../package/manifest/types'
 import type { Anime25DPlayback } from '../package/types'
+import { carriedPieces } from '../arms/armCarried'
 import { readAtlasOnPage } from '../bind/atlasReads'
 import { createContinuousMouth, prepareLivePackageSteps, releaseCompiledGpu } from '../bind/playerPackage'
 import { runSteps } from '../bind/steps'
@@ -53,6 +55,8 @@ export interface PreparedSwap<Measured = unknown> {
   texelsPerUnit: number
   /** How wide its face is, which its glints are sized by. */
   faceWidth: number
+  /** What its drawn arms wear, for its modelled ones to carry. */
+  carried: CarriedPieces
   /** What an editor's preview puts its colours on (editMarks.ts): its layers, and its canvas. */
   previewed: { sources: PaintSource[]; canvas: { width: number; height: number } }
 }
@@ -147,6 +151,7 @@ export function* prepareSwapSteps<Measured>(
       tint: sampleDizzyEyeTint(prepared.linePixels),
       texelsPerUnit: atlasTexelsPerUnit(playback.layers, image.naturalWidth),
       faceWidth: resolved.anchors.face.x1 - resolved.anchors.face.x0,
+      carried: carriedPieces(compiled.layers),
       previewed: { sources: paintSources(compiled.layers), canvas: { ...resolved.pixelCanvas } },
     }
   } catch (error) {

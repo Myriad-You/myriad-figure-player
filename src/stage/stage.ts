@@ -27,6 +27,7 @@ import type { Anime25DRendererBindings, Anime25DRenderFrame } from '../render/re
 import type { DrawnFrame } from './drawnFrame'
 import type { LayerDeformationContext } from './layerFrameDeformation'
 import type { PackageState, PreparedSwap, SwapParts } from './playerSwap'
+import { carriedPieces } from '../arms/armCarried'
 import { Anime25DArmVariants } from '../arms/armVariantPresenter'
 import { Anime25DGestureCarry } from '../arms/gestureCarry'
 import { AtlasReader } from '../bind/atlasReads'
@@ -331,6 +332,8 @@ export class Anime25DStage<Measured = unknown> {
       this.making = false
     }
     this.armsIn = true
+    // (As read of the package while the swap could still fail, unless a preview added to it.)
+    this.armVariants.carry(this.added.entries.length > 0 ? carriedPieces(this.layers) : next.carried)
     // A preview changed while the arms were made is placed now.
     this.takeAdditions()
     this.driving.bindCapabilities(next.capabilities)
@@ -455,6 +458,7 @@ export class Anime25DStage<Measured = unknown> {
     this.layers = placeAddedLayers(this.added, this.layers, additions, {
       gl: this.gl, program: this.program, playback: this.playback, current: this.current, collarClip: this.collarClip, atlas: this.atlasImage, pieces: this.holdsPieces,
     })
+    if (this.armsIn) this.armVariants.carry(carriedPieces(this.layers))
     this.poses.leave(this.presented())
     this.touchLayers = touchLayersFor(this.layers, this.collarClip)
     return true
