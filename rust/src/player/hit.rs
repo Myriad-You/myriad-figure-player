@@ -132,6 +132,12 @@ pub fn hit_at(
                 white(l) && l.side() == side && (shown(i) || l.name.starts_with("eyewhite")) && hit(i).is_some_and(|uv| alpha(uv) >= 0.25)
             })
     };
+    // What it is cut to does not lie there, or what it is cut out of does (docs/format.md §5.15.2, `cutAway`).
+    let cut_away = |index: usize| {
+        let Some((_, clip)) = playback.drawing.as_ref().and_then(|d| d.clip_of(index)) else { return false };
+        let touches = |among: &[usize]| among.iter().any(|&i| hit(i).is_some_and(|uv| alpha(uv) >= 0.5));
+        clip.inside.as_ref().is_some_and(|inside| !touches(inside)) || touches(&clip.outside)
+    };
     for index in stacked.iter().copied().rev() {
         let Some(layer) = playback.layers.get(index) else { continue };
         if !shown(index) || layer.fade.as_deref() == Some("eyeCry") {
@@ -145,6 +151,7 @@ pub fn hit_at(
             && alpha(given) >= 0.25
             && let Some(hair) = playback.layers.get(crown.back)
             && shown(crown.back)
+            && !cut_away(crown.back)
             && hair.atlas.h > 0.0
             && let Some((hair_triangle, at, hair_given)) = triangle(crown.back)
         {
@@ -154,6 +161,9 @@ pub fn hit_at(
             if alpha(hair_given) * opacity(crown.back) * (1.0 - t * t * (3.0 - 2.0 * t)) >= 0.1 {
                 return found(crown.back, hair_triangle, hair_given);
             }
+        }
+        if cut_away(index) {
+            continue;
         }
         if alpha(given) * opacity(index) * neck_opacity(playback, index, layer, uv.0 as f32, uv.1 as f32) as f64 >= 0.1 {
             return found(index, at_triangle, given);

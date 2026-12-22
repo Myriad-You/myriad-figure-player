@@ -131,6 +131,20 @@ const CASES: Case[] = [
     stretches: [{ driver: { handWaveL: 1 }, aims: { L: { out: 0.4, up: 0.1, forward: 0.3 } }, frames: 30 }, { driver: { handWaveL: 0, handWaveR: 0.6 }, frames: 5 }],
     every: 47,
   },
+  {
+    // A ribbon that goes under her fringe as her head turns, and a patch kept to her face and off her hair.
+    name: 'layers that change places and are cut to others',
+    figure: TEST,
+    changes: [
+      [['kind'], 'myriad-figure'], [['version'], 10], [['credits'], [{ name: 'Anime2.5DRig' }]],
+      added('nose', { name: 'ribbon', role: 'headwear', group: 'head', x: 150, y: 60, w: 70, h: 40 }),
+      added('nose', { name: 'patch', role: 'unknown', group: 'head', x: 160, y: 90, w: 90, h: 90 }),
+      [['drawing'], { version: 1, switches: [{ layers: ['ribbon'], axis: 'headYaw', past: 0.4, back: 0.3, under: 'front-hair' }], clips: [{ layers: ['patch'], inside: ['face'], outside: ['front-hair'] }] }],
+    ],
+    stretches: [{ driver: {}, frames: 1 }, { driver: { headYaw: 0.9 }, frames: 60 }],
+    every: 11,
+    near: [140, 50, 260, 190, 3],
+  },
 ]
 
 function put(playback: Record<string, any>, changes: Put[]): Record<string, any> {

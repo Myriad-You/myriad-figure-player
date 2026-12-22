@@ -179,7 +179,7 @@ impl Stage {
                 ]),
             ),
         ]);
-        Some(FigurePose(Data::record([
+        let mut taken = Data::record([
             ("version", Data::Number(f64::from(POSE_VERSION))),
             ("figure", Data::Text(self.figure_key(playback, mesh)?)),
             ("time", Data::Number(pose.time)),
@@ -203,7 +203,12 @@ impl Stage {
                 })),
             ),
             ("arms", self.modelled.taken(&pose.arms)),
-        ])))
+        ]);
+        // (Said only for a figure with switches.)
+        if let (Data::Record(fields), false) = (&mut taken, pose.switched.is_empty()) {
+            fields.insert("switched".into(), Data::numbers(pose.switched.iter().copied()));
+        }
+        Some(FigurePose(taken))
     }
 
     /// Her layers in the order `pose` draws them.
@@ -287,6 +292,11 @@ impl Stage {
             }
             _ => return None,
         };
+        let switched = match of.get("switched") {
+            // (A pose that does not say moves none.)
+            None => Vec::new(),
+            shares => crate::pose::numbers(shares?, playback.drawing.as_ref().map_or(0, |d| d.switches.len()))?,
+        };
         let brows = match of.get("browOverHair") {
             // (Not said in a pose written before it was: as hers show now.)
             None => self.brows.0,
@@ -314,6 +324,7 @@ impl Stage {
             arms,
             follow: self.modelled.follows(),
             worn,
+            switched,
             brows_over_hair: brows as f32,
             time,
             // (A glint passes, and is no part of a pose.)

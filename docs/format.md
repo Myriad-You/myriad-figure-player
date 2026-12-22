@@ -203,7 +203,7 @@ Versions defined by this document:
 | 7 | `"anime-2.5d-rig"` | Frozen. **The version writers emit today.** |
 | 8 | `"myriad-figure"` | Defined and read now. |
 | 9 | `"myriad-figure"` | Defined and read now: version 8 with a figure split into pieces (§5.14). The current form the reference runtime holds every package in. |
-| 10 | `"myriad-figure"` | Read by the TypeScript player only, so far: version 9 with layers that change places and are cut to others (§5.15). The Rust and Swift players, the export tool and the server refuse it until they read it. The edit tool does not know `drawing` yet: do not give it one, or a layer it takes off stays named there. |
+| 10 | `"myriad-figure"` | Defined, and read by this repository's three players and its export and edit tools: version 9 with layers that change places and are cut to others (§5.15). Players and tools released before it refuse it, and so does the server until its contract takes it. |
 
 > **Writers emit version 7.**
 >
@@ -211,7 +211,7 @@ Versions defined by this document:
 > to emitting a version only once every reader it reaches reads that version. That includes servers that validate
 > uploaded or stored packages, other players, and tools. Until then, write version 7.
 >
-> A reader written today must read 7, 8 and 9. Write version 10 only for a package that has a `drawing` (§5.15), and only
+> A reader written today must read 7, 8, 9 and 10. Write version 10 only for a package that has a `drawing` (§5.15), and only
 > where every reader it reaches reads it.
 >
 > Reading version 9 means drawing its pieces as §5.14.5 says. The reference player's TypeScript, Rust and Swift stages
@@ -225,20 +225,20 @@ A reader refuses a package whose `version` it does not read. It does not fall ba
 - `readAnime25DPlayback` and `writeAnime25DPlayback` throw a `FigureError` with code `anime25dPlaybackVersion` and
   params `version` (the value found, as a string) and `read` (the versions read, as `"7, 8, 9, 10"`). The English fallback
   message is `This figure package is of version {version}; this player reads versions {read}.`
-- The list of versions read is exported as `ANIME25D_PLAYBACK_VERSIONS_READ` (`[7, 8, 9, 10]`, oldest first; the Rust and Swift players' own lists end at 9).
+- The list of versions read is exported as `ANIME25D_PLAYBACK_VERSIONS_READ` (`[7, 8, 9, 10]`, oldest first; the Rust and Swift players' own lists are the same).
 
 ### 3.3 Fixed sub-block versions
 
 Some sub-blocks carry a `version` of their own. Within each package version these values are fixed. They are not
 independent version numbers:
 
-| Block | `version` in package 7, 8 and 9 |
+| Block | `version` in package 7, 8, 9 and 10 |
 |---|---|
 | `mouthProfile` | 1 |
 | `chestProfile` | 2 |
 | `shellProfile` | 1 |
 | `partProfile` | 1 |
-| `pieces` | 1 (version 9 only, §5.14.3) |
+| `pieces` | 1 (from version 9, §5.14.3) |
 
 A package with any other value fails validation.
 
@@ -249,8 +249,8 @@ A package with any other value fails validation.
 2. A version, once defined, is frozen. Its rules do not change.
 3. A reader keeps reading every version it read before.
 4. Converting between versions renames only. Every field keeps its place and its value. The reference conversion is
-   `readAnime25DPlayback` (any version read → version 9) and `writeAnime25DPlayback(playback, version)` (version 9 →
-   7, 8 or 9) in `src/package/packageFormat.ts`.
+   `readAnime25DPlayback` (any version read → version 9; version 10 is held as it is) and
+   `writeAnime25DPlayback(playback, version)` (either → any version read) in `src/package/packageFormat.ts`.
 
 The conversion between 7 and 8 does this:
 
@@ -413,7 +413,7 @@ Every version holds the same content besides its identity, with two exceptions: 
 | `figureStance` | string | no | §5.11 |
 | `editRecord` | record | no | §5.13 |
 | `editBase` | string | no | §5.13 |
-| `pieces` | record | no; version 9 only | §5.14.3 |
+| `pieces` | record | no; from version 9 | §5.14.3 |
 
 Package-wide limits that span several blocks are collected in §5.12.
 
@@ -465,9 +465,9 @@ An array of 1 to 128 layers. The maximum is the rig contract's `limits.maxParts`
 | `synthetic` | boolean | no | the type declares only `true`. The validator accepts `false`. |
 | `armVariant` | record | no | §5.3.5 |
 | `mount` | string | no | §5.3.7. Not checked by the validator. |
-| `piece` | string | no; version 9 only | a piece id (§5.14.2) |
-| `pieces` | array of string | no; version 9 only | at most 128 piece ids (§5.14.2) |
-| `pieceRegions` | array | no; version 9 only | at most 128 regions (§5.14.2) |
+| `piece` | string | no; from version 9 | a piece id (§5.14.2) |
+| `pieces` | array of string | no; from version 9 | at most 128 piece ids (§5.14.2) |
+| `pieceRegions` | array | no; from version 9 | at most 128 regions (§5.14.2) |
 
 Meaning of each field:
 
@@ -1385,6 +1385,9 @@ those layers itself (§5.10); each must be a layer of the package. A list of nam
 A player that does not read version 10 refuses the package (§3.2); it does not draw it in its array order. A writer
 keeps the array order right for the head at rest all the same: that is what every other version of the package shows.
 
+A `drawing` with a field that is not listed here is refused with its package: what a reader left out would be drawn
+wrong, not merely less well. A field added here later is added to every reader's list.
+
 #### 5.15.1 Switches
 
 A switch draws its layers in another place in the stack while the head is turned past an angle: a bow on the side of
@@ -1418,6 +1421,8 @@ the head goes behind the hair as that side turns away.
   keeps to it: a moved layer is drawn again, in its new place, when the layer it is moved to is one of those. Moved to
   any other (the top behind the arm, but also the arm's own layer, or an eye), it is not drawn over the arm; so to bring
   a layer in front of a raised arm, name one that is drawn again.
+- Do not move a layer that is worn on a modelled arm: it is drawn with the arm while that is raised, and what it is
+  moved to is not, so it would not be seen until the arm is down.
 - A brow showing through the front hair is drawn right after the uppermost front hair, wherever a switch has
   taken that: do not move front hair past something that is to cover the brow.
 - A layer in several switches (one for each side of the turn) is drawn in the place of each that is on, and in its own
@@ -1556,7 +1561,7 @@ no `phys`, no fade other than `armVariant`, and role `neckwear`, `eyewear`, `ear
 `profile`, `sourceMasterAssetId`, `sourceGenerationFingerprint`, `quality`, `canvas`, `textures`, `bones`, `parts`,
 `motionProfile`, `outfitProfile`, `semanticAnchors`, `semantics`, `spatialProfile`, `anime25dPlayback`) and the rig
 contract `contracts/merope_rig_contract.json` are part of the persisted format. They are frozen as they are and owned
-by the shared rig contract. Playback versions 7, 8 and 9 do not change them. The contract file in this repository is a
+by the shared rig contract. Playback versions 7 to 10 do not change them. The contract file in this repository is a
 byte-for-byte copy and is never edited here. They are persisted names because servers and other ports read stored
 manifests by them, and because a stored package is named by a hash of its atlas and manifest bytes: renaming a field
 would change every stored package's name. A change to them is a change to the shared rig contract (its

@@ -31,6 +31,14 @@ const ARMS = [24, 25, 26]
 const models = (field: string, value: unknown) => ARMS.map((i): Put => [['layers', i, 'armVariant', 'model', field], value])
 /** A package of version 9. */
 const NINE: Put[] = [[['kind'], 'myriad-figure'], [['version'], 9], [['credits'], [{ name: 'Anime2.5DRig' }]], [['engine'], undefined], [['engineUrl'], undefined], [['license'], undefined], [['copyright'], undefined]]
+/** A package of version 10 with a ribbon that goes under her fringe as her head turns, and a patch kept to her face and off her hair. */
+const TEN: Put[] = [
+  ...NINE,
+  [['version'], 10],
+  added('nose', { name: 'ribbon', role: 'headwear', group: 'head', x: 150, y: 60, w: 70, h: 40 }),
+  added('nose', { name: 'patch', role: 'unknown', group: 'head', x: 160, y: 90, w: 90, h: 90 }),
+  [['drawing'], { version: 1, switches: [{ layers: ['ribbon'], axis: 'headYaw', past: 0.4, back: 0.3, under: 'front-hair', seconds: 1 }], clips: [{ layers: ['patch'], inside: ['face'], outside: ['front-hair'] }] }],
+]
 /** A drawn hanging hand. */
 const HANGING = Array.from({ length: 21 }, (_, i) => [380 + (i % 5) * 8, 1130 + Math.floor(i / 5) * 20])
 
@@ -211,6 +219,14 @@ const CASES: Case[] = [
     ],
     stretches: [{ driver: { headYaw: 0.4 }, frames: 10 }],
     keyed: true,
+  },
+  {
+    // The ribbon on its way under the fringe, there, and on its way back.
+    name: 'of version 10, its layers changing places and cut to others',
+    figure: TEST,
+    changes: TEN,
+    stretches: [{ driver: {}, frames: 1 }, { driver: { headYaw: 0.9 }, frames: 40 }, { driver: {}, frames: 60 }, { driver: { headYaw: 0 }, frames: 40 }],
+    refusals: true,
   },
 ]
 
