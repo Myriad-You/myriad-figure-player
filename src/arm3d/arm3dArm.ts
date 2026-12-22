@@ -257,9 +257,11 @@ export class Arm3DSide {
   /**
    * How far the modelled arm is shown over the drawn one: a bust's always (its portrait's hand is off the picture,
    * and the two would never quite match where they hand over); a standing figure's (its hand drawn hanging) only
-   * while it gestures, faded in and out where it hangs.
+   * while it gestures, faded in and out where it hangs. Either is out while it stands aside.
    */
   private presence = 1
+  /** The side raises a gesture this arm has no model of: it hangs, then leaves the figure to its drawn arm. */
+  private aside = false
   private lastTime: number | null = null
   /** Where the hand is asked to be, in place of a gesture; null, the gestures asked for are followed. */
   private aim: Anime25DArmAim | null = null
@@ -778,6 +780,21 @@ export class Arm3DSide {
     this.aim = sound && this.gestures.length > 0 ? aim : null
   }
 
+  /** Go down and leave the figure to its drawn arm, whatever is asked of it, for as long as `aside`. */
+  standAside(aside: boolean): void {
+    this.aside = aside
+  }
+
+  /** Stood aside, and wholly out: the drawn arm is the one shown. */
+  get gone(): boolean {
+    return this.aside && this.presence <= 0
+  }
+
+  /** Whether it is asked to put its hand somewhere (`aimAt`). */
+  get aimAsked(): boolean {
+    return this.aim !== null
+  }
+
   /** An aim moved further in one frame than a hand is led (arm lengths, radians): the arm goes there, it is not put there. */
   private aimLeapt(aim: Anime25DArmAim): boolean {
     const last = this.aimLast
@@ -873,41 +890,44 @@ export class Arm3DSide {
     // (One of one look is the modelled arm from the first frame on and stays it: handed back to the drawn one where
     // it hangs, the two would never quite match, and the hand would be another picture each time.)
     const handover = shown.bound.shape.restFore !== undefined && !this.oneLook
-    const up = !handover || this.presence >= 1
-    const want = this.gestures.find((g) => g.gesture === this.wanted) ?? null
-    if (this.aim) {
-      const look = this.aimLook(this.aim, shown)
+    const up = this.presence >= 1
+    const aim = this.aside ? null : this.aim
+    const wanted = this.aside ? null : this.wanted
+    const want = this.gestures.find((g) => g.gesture === wanted) ?? null
+    if (aim) {
+      const look = this.aimLook(aim, shown)
       if (up && (!this.aiming || look !== shown)) this.turnTo(look)
-      else if (this.aiming && this.aimLeapt(this.aim)) this.turned = true
-      if (this.aiming) this.aimLast = this.aim
+      else if (this.aiming && this.aimLeapt(aim)) this.turned = true
+      if (this.aiming) this.aimLast = aim
     }
     else if (this.aiming || (want && want !== shown && !(shown.motion.resting && this.transit.idle))) {
       this.turnTo(want)
     }
     const now = this.shown!
-    if (!this.aiming) now.motion.wanted = now.gesture === this.wanted
-    if (!now.motion.wanted && this.wanted && now.motion.resting && this.transit.idle) {
-      this.shown = this.gestures.find((g) => g.gesture === this.wanted) ?? now
+    if (!this.aiming) now.motion.wanted = now.gesture === wanted
+    if (!now.motion.wanted && wanted && now.motion.resting && this.transit.idle) {
+      this.shown = want ?? now
     }
-    else if (this.rests && !this.aim && !this.wanted && now !== this.rests && now.motion.resting && this.transit.idle) {
+    else if (this.rests && !aim && !wanted && now !== this.rests && now.motion.resting && this.transit.idle) {
       this.shown = this.rests
     }
-    return this.show(time, handover)
+    return this.show(time, !handover || wanted !== null || aim !== null)
   }
 
-  private show(time: number, handover: boolean): void {
+  /** `called`: it is to be shown, moving or not. */
+  private show(time: number, called: boolean): void {
     const now = this.shown!
     const dt = this.lastTime === null ? 0 : Math.min(1 / 30, Math.max(0, time - this.lastTime))
-    if (handover) {
-      // Turned to hanging this frame, it is still on its way (the transit takes it up once posed): for that one
-      // frame nothing would hold the arm, and the drawn one would show hanging beside it.
-      const active = this.wanted !== null || this.aim !== null || this.turned || !now.motion.resting || !this.transit.idle
-      this.presence = this.lastTime === null
-        ? active ? 1 : 0
-        : Math.min(1, Math.max(0, this.presence + (active ? 1 : -1) * dt / HANDOVER))
-      // It sets off once wholly in, faded in over the drawn arm where that hangs.
-      if (this.presence < 1 && !this.aiming) now.motion.wanted = false
-    }
+    // Turned to hanging this frame, it is still on its way (the transit takes it up once posed): for that one
+    // frame nothing would hold the arm, and the drawn one would show hanging beside it.
+    // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late.)
+    const still = this.aside ? now.motion.down : now.motion.resting
+    const active = (called && !this.aside) || this.turned || !still || !this.transit.idle
+    this.presence = this.lastTime === null
+      ? active ? 1 : 0
+      : Math.min(1, Math.max(0, this.presence + (active ? 1 : -1) * dt / HANDOVER))
+    // It sets off once wholly in, faded in over the drawn arm where that hangs.
+    if (this.presence < 1 && !this.aiming) now.motion.wanted = false
     this.lastTime = time
     now.motion.step(time)
     const leaving = this.leaving
@@ -915,7 +935,7 @@ export class Arm3DSide {
       leaving.t += dt
       if (leaving.t >= SWITCH || leaving.g === now) this.leaving = null
     }
-    const own = !handover || this.presence >= 1
+    const own = this.presence >= 1
     for (const g of this.gestures) g.layer.frameOpacity = g === now && own ? 1 : 0
     // Coming in or going, the drawn arm stays whole under it: two half-shown arms darken.
     if (!own) return

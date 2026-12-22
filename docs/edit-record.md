@@ -528,7 +528,8 @@ where the layer is drawn, and how much of it that is depends on the layer:
 - a gesture without a `model` (docs/format.md §5.3.6), and a hanging arm (`handwear`) on a side whose gestures have none,
   are drawn as they are: what is painted past the old edge shows as well;
 - a hanging arm on a side with a modelled gesture is drawn on the model too: painted inside its old edge it shows, past
-  that edge it is cut off above the elbow. Raised, the arm wears this picture by the shoulder, whatever the gesture's
+  that edge it is cut off above the elbow. (While a gesture of that side without a `model` comes up and goes, the hanging
+  arm is drawn as it is.) Raised, the arm wears this picture by the shoulder, whatever the gesture's
   own picture has there: a change to the whole sleeve goes into both;
 - a gesture with a `model` is not drawn as a flat picture. Its sleeve and hand are taken from the picture inside the
   outlines the `model` measured on the old one (`armOutline`, `handOutline`), so a new pattern, a colour or a crease on the

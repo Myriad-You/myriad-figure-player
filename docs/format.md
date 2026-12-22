@@ -700,7 +700,7 @@ Present on a gesture-arm layer: a drawn arm that rises in when the figure gestur
 |---|---|---|---|
 | `gesture` | string | yes | text(64). The gesture the arm draws. The reference driver's gestures are `wave`, `point`, `chest` and `chin` (driver fields `handWaveL`, `handPointL`, …). |
 | `lift` | string | yes | `"whole"` or `"shoulder"` |
-| `model` | record | no | §5.3.6. Without it, the arm is raised in flat. |
+| `model` | record | no | §5.3.6. Without it, the arm is raised in flat; where another gesture of that side has one, once the modelled arm hangs again and has given its place back to the portrait's own (a player of 0.5.1 or before does not raise it). |
 | `held` | record | no | Below. Not checked by the validator. |
 
 - `lift: "whole"` moves the layer as one piece, for a hand raised clear of the body.

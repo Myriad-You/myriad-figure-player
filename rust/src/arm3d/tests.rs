@@ -1631,3 +1631,48 @@ fn a_busts_drawn_hand_is_as_drawn_larger_or_smaller_too() {
     assert!(hand_exactness(&drawn, &laid(1.4), 1.0, 1.0, 4.0, true) > 1.0 - 1e-9);
     assert_eq!(hand_exactness(&drawn, &laid(2.2), 1.0, 1.0, 4.0, true), 0.0, "past what an aimed hand grows");
 }
+
+#[test]
+fn a_gesture_with_no_model_comes_up_flat_once_the_modelled_arm_is_down_and_out() {
+    // The bake figure with no model of the hand on her chest: that is raised flat, her wave (left) as modelled.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let mut m: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let chest = layers.iter_mut().find(|l| l["name"] == "arm-variant-chest-left").unwrap();
+    chest["armVariant"].as_object_mut().unwrap().remove("model").unwrap();
+    let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+    let mut stage = crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+    let at = |name: &str| rig.playback.layers.iter().position(|l| l.name == name).unwrap();
+    let (chest, portrait) = (at("arm-variant-chest-left"), at("handwear-L"));
+    assert_eq!(stage.arm_gestures()[0], ["wave", "chest"]);
+    let mut t = 0.0;
+    // Each frame: how far her modelled arm shows, how far it hangs, her chest gesture's and her portrait arm's opacity.
+    let mut run = |wave: f64, on_chest: f64, frames: usize| {
+        let mut d = crate::Driver::default();
+        d[crate::driver::Key::handWaveL] = wave;
+        d[crate::driver::Key::handChestL] = on_chest;
+        let mut seen = Vec::new();
+        for _ in 0..frames {
+            t += 1.0 / 60.0;
+            let pose = stage.step(&rig.playback, &mesh, &crate::StageFrame::new(t, 1.0 / 60.0, &d));
+            let arm = pose.arms.iter().find(|a| !a.leaving && a.side == 0).map(|a| (a.frame.presence, a.frame.hanging));
+            let (shown, hanging) = arm.unwrap_or((0.0, 1.0));
+            let (flat, drawn) = (pose.layers[chest][0], pose.layers[portrait][0]);
+            assert!(flat == 0.0 || shown == 0.0, "never both: {shown} {flat}");
+            assert!(shown == 1.0 || hanging > 0.999, "it goes where it hangs: {shown} {hanging}");
+            assert!(shown == 1.0 || flat == 1.0 || drawn == 1.0, "one of them is whole: {shown} {flat} {drawn}");
+            seen.push((shown, flat));
+        }
+        (seen, stage.raised()[0].map(str::to_owned), stage.raised_drawn()[0].map(str::to_owned))
+    };
+    let (seen, raised, flat) = run(1.0, 0.0, 150);
+    assert_eq!((seen[149], raised.as_deref(), flat), ((1.0, 0.0), Some("wave"), None));
+    let (seen, raised, flat) = run(0.0, 1.0, 180);
+    assert_eq!((seen[179], raised.as_deref(), flat.as_deref()), ((0.0, 1.0), Some("chest"), Some("chest")));
+    assert!(seen.iter().position(|s| s.1 == 1.0).unwrap() < 90);
+    let (seen, raised, flat) = run(1.0, 0.0, 180);
+    assert_eq!((seen[179], raised.as_deref(), flat), ((1.0, 0.0), Some("wave"), None));
+    let (seen, raised, _) = run(0.0, 0.0, 180);
+    assert_eq!((seen[179], raised), ((1.0, 0.0), None));
+}

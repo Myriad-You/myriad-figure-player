@@ -1006,3 +1006,64 @@ test('what a bust wears stays where it is given while her arm hangs, its hand ou
     done()
   }
 })
+
+for (const [whose, side, model, flat] of [['a bust', 'L', 'wave', 'point'], ['a standing figure', 'R', 'chin', 'wave']] as const) {
+  test(`${whose}'s gesture with no model comes up flat once the modelled arm is down and out, and that is back once it is down`, () => {
+    const { presenter, warned, outfit, frame, done } = setUp()
+    try {
+      const { layers, binding } = outfit({ L: [], R: [], [side]: [model] })
+      presenter.adopt(binding)
+      assert.deepEqual(warned, [])
+      assert.deepEqual([...presenter.gestures()[side]].sort(), [model, flat].sort())
+      assert.deepEqual(presenter.flatLayers(side).map(({ source }) => source.armVariant!.gesture), [flat])
+      const drawing = presenter.flatLayers(side)[0]
+      const portrait = layers.find(({ source }) => source.role === 'handwear' && source.side === side)!
+      let t = 0
+      const seen = (frames: number) => Array.from({ length: frames }, () => {
+        for (const layer of layers) { if (layer.source.role === 'handwear') layer.frameOpacity = 1
+}
+        frame(t += 1 / 60)
+        const now = presenter.drawnArms().find((it) => it.side === side)?.now
+        return { modelled: now?.frame.presence ?? 0, hanging: now?.frame.hanging ?? 1, flat: drawing.frameOpacity, portrait: portrait.frameOpacity, raised: presenter.raised()[side] }
+      })
+      presenter.request(side, model)
+      assert.deepEqual([seen(150).at(-1)!].map((it) => [it.modelled, it.flat, it.portrait, it.raised]), [[1, 0, 0, model]])
+      // From the modelled one to the drawn one, and back: never both, and always one of the three arms whole.
+      const never = (run: ReturnType<typeof seen>) => {
+        for (const it of run) {
+          assert.ok(it.flat === 0 || it.modelled === 0, JSON.stringify(it))
+          assert.ok(it.modelled === 1 || it.hanging > 0.999, `it goes where it hangs: ${JSON.stringify(it)}`)
+          assert.ok(Math.max(it.modelled, it.flat, it.portrait) === 1, JSON.stringify(it))
+        }
+      }
+      presenter.request(side, flat)
+      const over = seen(180)
+      never(over)
+      assert.deepEqual([over.at(-1)!.flat, over.at(-1)!.portrait, over.at(-1)!.raised], [1, 0, flat])
+      assert.ok(over.findIndex((it) => it.flat === 1) < 90, `up after ${over.findIndex((it) => it.flat === 1)} frames`)
+      presenter.request(side, model)
+      const back = seen(180)
+      never(back)
+      assert.deepEqual([back.at(-1)!.modelled, back.at(-1)!.flat, back.at(-1)!.portrait, back.at(-1)!.raised], [1, 0, 0, model])
+      // A hand asked to be somewhere is the modelled arm's: the drawn gesture goes down for it, and comes up again after.
+      presenter.request(side, flat)
+      seen(180)
+      presenter.aim(side, presenter.aimOf(side, model))
+      const aimed = seen(120)
+      never(aimed)
+      assert.deepEqual([aimed.at(-1)!.modelled, aimed.at(-1)!.flat], [1, 0])
+      presenter.aim(side, null)
+      const after = seen(180)
+      never(after)
+      assert.equal(after.at(-1)!.flat, 1)
+      // Nothing asked: down, and as it hangs without.
+      presenter.request(side, null)
+      const rest = seen(180)
+      never(rest)
+      assert.deepEqual([rest.at(-1)!.flat, rest.at(-1)!.raised, rest.at(-1)!.modelled + rest.at(-1)!.portrait], [0, null, 1])
+    }
+    finally {
+      done()
+    }
+  })
+}

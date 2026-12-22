@@ -295,9 +295,14 @@ impl Motion {
         self.p.x
     }
 
+    /// `down`: back at hanging, if its wrist still settles.
+    pub(crate) fn down(&self) -> bool {
+        !self.wanted && self.p.x.abs() < 0.002 && self.p.v.abs() < 0.01 && self.sway < 0.01
+    }
+
     /// `resting`: back at hanging and still.
     pub(crate) fn resting(&self) -> bool {
-        !self.wanted && self.p.x.abs() < 0.002 && self.p.v.abs() < 0.01 && self.sway < 0.01 && self.flick.x.abs() < 1e-3
+        self.down() && self.flick.x.abs() < 1e-3
     }
 
     /// `snap`: put at the gesture, held, or at hanging, at once and still.

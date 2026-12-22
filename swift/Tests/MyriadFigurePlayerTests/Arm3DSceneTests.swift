@@ -114,6 +114,38 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
     zip(l.positions, kept ?? []).map { (a: SIMD2<Float>, b: SIMD2<Float>) -> Float in abs(a.y - b.y) }.max() ?? .infinity
 }
 
+@Test @MainActor func aGestureWithNoModelComesUpFlatOnceTheModelledArmIsDownAndOut() throws {
+    // Her left arm with a second gesture drawn for it, a point with no model.
+    let flat = layer("flat", "arm-variant", side: "L", [250, 300, 200, 500],
+                     ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("point"), "lift": .string("whole")])])
+    let asset = try RigPreviewAsset(playbackData: armedPlayback([flat]), atlasData: atlasPNG())
+    var scene = try RigSceneMotion(bindings: try asset.prepareSceneBindings())
+    let ids = Dictionary(uniqueKeysWithValues: scene.bindings.geometry.layers.map { ($0.entry.source.name, $0.id) })
+    let (portrait, point) = (try #require(ids["armL"]), try #require(ids["flat"]))
+    #expect(scene.armGestures == [["wave", "point"], ["point"]] && scene.gestures.raisable == [["point"], ["point"]])
+    var i = 0
+    // Each frame: how far her modelled arm shows and her flat gesture's opacity.
+    func run(wave: Double, point asked: Double, _ frames: Int) throws -> [SIMD2<Double>] {
+        var driver = RigDriver.workbench
+        driver.breathing = false; driver.handWaveL = wave; driver.handPointL = asked
+        return try (0..<frames).map { _ in
+            i += 1
+            let frame = try present(&scene, driver, i), arm = frame.arms.first { !$0.leaving }?.frame
+            let shown = arm?.presence ?? 0, flat = Double(try layer(frame, point).opacity), drawn = try layer(frame, portrait).opacity
+            #expect(flat == 0 || shown == 0, "never both: \(shown) \(flat)")
+            #expect(shown == 1 || (arm?.hanging ?? 1) > 0.999, "it goes where it hangs: \(shown)")
+            #expect(shown == 1 || flat == 1 || drawn == 1, "one of them is whole: \(shown) \(flat) \(drawn)")
+            return SIMD2(shown, flat)
+        }
+    }
+    #expect(try run(wave: 1, point: 0, 120).last == SIMD2(1, 0) && scene.raisedGestures == ["wave", nil])
+    let over = try run(wave: 0, point: 1, 150)
+    #expect(over.last == SIMD2(0, 1) && scene.raisedGestures == ["point", nil] && scene.raisedDrawnGestures == ["point", nil])
+    #expect(try #require(over.firstIndex { $0.y == 1 }) < 90)
+    #expect(try run(wave: 1, point: 0, 150).last == SIMD2(1, 0) && scene.raisedGestures == ["wave", nil])
+    #expect(try run(wave: 0, point: 0, 150).last == SIMD2(1, 0) && scene.raisedGestures == [nil, nil])
+}
+
 // (On the main thread, as the scene they share is, bound once.)
 @Test @MainActor func aModelledSideIsPlayedAsItsModelAndTheOtherFlatWhatHerBodyAnswersBoth() throws {
     var (scene, ids) = try armedScene()
@@ -511,7 +543,6 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
     #expect(arms.modelled.left)
     let positions = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, $0.rest) })
     var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id, 1.0) })
-    arms.follow(RigDriver())
     arms.applyOpacity(time: 0, &opacities)
     arms.applyLift(positions: positions, swing: { _ in nil }, chest: nil, onBody: { $0 })
     let draws = arms.draws(positions: positions, onBody: { $0 })

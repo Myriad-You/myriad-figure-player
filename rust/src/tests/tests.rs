@@ -4762,12 +4762,12 @@ fn a_drawn_gesture_arm_is_lifted_to_the_bit_as_the_web_lifts_it() {
     up[crate::driver::Key::handWaveR] = 1.0;
     // Held on what it rides, it is lifted as it rests; not, where it is drawn (here where it rests): alike.
     for carried in [true, false] {
-        let mut gestures = crate::gesture::Gestures::new(&playback, &ranges, &rest, [false, false], |_| carried);
+        let mut gestures = crate::gesture::Gestures::new(&playback, &ranges, &rest, &[None, None], |_| carried);
         let (mut lifted, mut wrong) = (rest.clone(), 0);
         for frame in oracle["frames"].as_array().unwrap() {
             let t = frame["t"].as_f64().unwrap();
-            gestures.follow(if frame["raised"] == true { &up } else { &down });
-            gestures.step(t);
+            gestures.follow(if frame["raised"] == true { &up } else { &down }, &[None, None]);
+            gestures.step(t, [true, true]);
             if carried {
                 gestures.lift_rest(t, &ranges, &rest, &mut lifted);
             } else {

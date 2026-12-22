@@ -212,8 +212,10 @@ extension Arm3D {
 
         var progress: Double { p.x }
 
+        /// `down`: back at hanging, if its wrist still settles.
+        var down: Bool { !wanted && abs(p.x) < 0.002 && abs(p.v) < 0.01 && sway < 0.01 }
         /// `resting`: back at hanging and still.
-        var resting: Bool { !wanted && abs(p.x) < 0.002 && abs(p.v) < 0.01 && sway < 0.01 && abs(flick.x) < 1e-3 }
+        var resting: Bool { down && abs(flick.x) < 1e-3 }
 
         /// `snap`: put at the gesture, held, or at hanging, at once and still.
         mutating func snap(_ raised: Bool) {

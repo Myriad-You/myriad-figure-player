@@ -298,6 +298,12 @@ extension Arm3D {
         private var time: Double?
         private var dt = 0.0
         private var presence = 1.0
+        /// The side raises a gesture this arm has no model of: it hangs, then leaves her to her drawn arm (`standAside`).
+        var aside = false
+        /// `gone`: stood aside, and wholly out.
+        var gone: Bool { aside && presence <= 0 }
+        /// `aimAsked`: whether it is asked to put its hand somewhere (`aimAt`).
+        var aimAsked: Bool { aim != nil }
         private var lastTime: Double?
         private var aim: Aim?
         private var aiming = false
@@ -873,7 +879,8 @@ extension Arm3D {
             dt = self.time.map { clamp(time - $0, 0, 0.1) } ?? 0
             self.time = time
             let handover = gestures[shown].bound.shape.restFore != nil && !oneLook
-            let up = !handover || presence >= 1
+            let up = presence >= 1
+            let aim = aside ? nil : self.aim, wanted = aside ? nil : self.wanted
             let want = wanted.flatMap { w in gestures.firstIndex { $0.gesture == w } }
             if let aim {
                 let look = aimLook(aim, shown)
@@ -893,30 +900,30 @@ extension Arm3D {
             } else if let rests, aim == nil, wanted == nil, now != rests, gestures[now].motion.resting, transit.idle {
                 self.shown = rests
             }
-            show(time, handover, set)
+            show(time, called: !handover || wanted != nil || aim != nil, set)
         }
 
-        private mutating func show(_ time: Double, _ handover: Bool, _ set: (Int, Double) -> Void) {
+        /// `called`: it is to be shown, moving or not.
+        private mutating func show(_ time: Double, called: Bool, _ set: (Int, Double) -> Void) {
             guard let now = shown else { return }
             let dt = lastTime.map { clamp(time - $0, 0, 1.0 / 30) } ?? 0
-            if handover {
-                let g = gestures[now]
-                let active = wanted != nil || aim != nil || turned || !g.motion.resting || !transit.idle
-                if lastTime == nil {
-                    presence = active ? 1 : 0
-                } else {
-                    presence = clamp(presence + (active ? 1 : -1) * dt / handoverTime, 0, 1)
-                }
-                // It sets off once wholly in.
-                if presence < 1 && !aiming { gestures[now].motion.wanted = false }
+            // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late.)
+            let still = aside ? gestures[now].motion.down : gestures[now].motion.resting
+            let active = (called && !aside) || turned || !still || !transit.idle
+            if lastTime == nil {
+                presence = active ? 1 : 0
+            } else {
+                presence = clamp(presence + (active ? 1 : -1) * dt / handoverTime, 0, 1)
             }
+            // It sets off once wholly in.
+            if presence < 1 && !aiming { gestures[now].motion.wanted = false }
             lastTime = time
             gestures[now].motion.step(time)
             if let was = leaving {
                 let on = was.time + dt
                 leaving = on >= switchTime || was.gesture == now ? nil : (was.gesture, on)
             }
-            let own = !handover || presence >= 1
+            let own = presence >= 1
             let kept = 1 - bared
             for (i, g) in gestures.enumerated() { set(g.layer, i == now && own ? kept : 0) }
             // Coming in or going, her drawn arm stays whole under it.
