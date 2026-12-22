@@ -406,6 +406,20 @@ fn an_earring_goes_behind_her_face_as_her_head_turns_its_side_away() {
     assert!(partly.len() == 1 && partly[0].1 > 0.1 && partly[0].1 < 0.5, "{partly:?}");
     // The other way, the left; one in front of her face never hides.
     assert_eq!(earwear.behind(-0.5), [(1, 1.0)]);
+    // On a long ear, standing out past her cheek however far she turns, neither does the one there.
+    let mut elf = Playback::read(&manifest(vec![
+        layer("face", "face", None, None, [100.0, 0.0, 200.0, 400.0]),
+        layer("ears", "ears", None, None, [40.0, 100.0, 80.0, 60.0]),
+        layer("earring-left", "earwear", None, None, [100.0, 150.0, 20.0, 60.0]),
+        layer("earring-right", "earwear", None, None, [280.0, 150.0, 20.0, 60.0]),
+    ]))
+    .unwrap();
+    (elf.anchors.face.x0, elf.anchors.face.x1) = (100.0, 300.0);
+    elf.attachments = vec![(2, hold(110.0, 155.0)), (3, hold(290.0, 155.0))];
+    let mesh = Mesh::build(&elf).unwrap();
+    let on_elf = crate::earwear::Earwear::new(&elf, &mesh, None);
+    assert!(on_elf.behind(-0.5).is_empty());
+    assert_eq!(on_elf.behind(0.5), [(3, 1.0)], "her other ear is a plain one");
     // One attached to nothing is on no side of her head (`earSide` is set only with its attachment): it never hides.
     playback.attachments.retain(|(layer, _)| *layer != 2);
     let earwear = crate::earwear::Earwear::new(&playback, &mesh, None);
