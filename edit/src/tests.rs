@@ -1716,6 +1716,20 @@ fn a_picture_put_in_a_layer_s_place_takes_its_pixels_and_no_others() {
         let steps = json!([{ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() }]);
         assert_eq!(run_on(arm, steps).2, [DONE], "{role}");
     }
+    // What was measured on the old picture stays as it was, and a `hold` goes with it.
+    let model = json!({ "rest": { "wrist": [1.5, 2.5] }, "skin": [240, 210, 190] });
+    let gesture = |manifest: &mut Value| {
+        let layer = &mut manifest["anime25dPlayback"]["layers"][6];
+        layer["role"] = json!("arm-variant");
+        layer["side"] = json!("L");
+        layer["armVariant"] = json!({ "gesture": "wave", "model": model });
+    };
+    let replace = json!({ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() });
+    let hold = json!({ "op": "hold", "target": "wave", "side": "L", "out": 0.05, "up": 0, "forward": 0, "swivel": 0 });
+    let (manifest, _, outcomes) = run_on(gesture, json!([replace, hold]));
+    assert_eq!(outcomes, [DONE, DONE]);
+    let variant = &manifest["anime25dPlayback"]["layers"][6]["armVariant"];
+    assert_eq!((&variant["model"], &variant["held"]["out"]), (&model, &json!(0.05)));
     // A garment's whole layer, of no piece, and the hair are drawn on too.
     let (_, _, outcomes) = run(json!([
         { "op": "replace", "target": "back-hair", "of": of("back-hair"), "image": leaf() },

@@ -98,7 +98,8 @@ refuses a version it does not know. A new kind of step, or a new field a step ma
 program that does not know it refuses the whole record already (an unknown `op` or field is not well formed), and every
 record written before it means what it meant. `add`, `assign` and `joint` came after the first four steps, in version
 1, `recolor`'s `tint` (§4.2) after those, `replace` (§4.9) and `rename` (§4.10) after that, `region` (§4.11) after those,
-and `hold` (§4.12) last. So every host that
+and `hold` (§4.12) last. `replace` was at first skipped on an arm's picture (`not-editable`) where it is now applied: a
+program from before that makes another package of such a record, and refuses nothing. So every host that
 applies records takes a program that knows a step or field before any editor writes it: on a host that does not, one
 tinted piece keeps the whole record from being applied, not that step alone. A host keeps a record its program cannot
 read, as it keeps any other (it may have been made by a newer program): it does not apply it, and it does not throw it
@@ -524,13 +525,17 @@ not draw them.
 **An arm's picture** (`handwear`, `arm-variant`, `arm-variant-hand`) is drawn on the same way. What is painted shows
 where the layer is drawn, and how much of it that is depends on the layer:
 
-- a hanging arm (`handwear`), and a gesture without a `model` (docs/format.md §5.3.6), are drawn as they are: what is painted
-  past the old edge shows as well;
+- a gesture without a `model` (docs/format.md §5.3.6), and a hanging arm (`handwear`) on a side whose gestures have none,
+  are drawn as they are: what is painted past the old edge shows as well;
+- a hanging arm on a side with a modelled gesture is drawn on the model too: painted inside its old edge it shows, past
+  that edge it is cut off above the elbow. Raised, the arm wears this picture by the shoulder, whatever the gesture's
+  own picture has there: a change to the whole sleeve goes into both;
 - a gesture with a `model` is not drawn as a flat picture. Its sleeve and hand are taken from the picture inside the
   outlines the `model` measured on the old one (`armOutline`, `handOutline`), so a new pattern, a colour or a crease on the
-  arm shows, and an arm or a finger painted past its outline is cut off there, for the most part. Another silhouette
+  arm shows (by the shoulder, the hanging arm's does), and an arm or a finger painted past its outline is cut off there, for the most part. Another silhouette
   needs the gesture made again, not this step. A hand's picture (`arm-variant-hand`) may show the face or the chest
-  about the hand: they are not drawn, and painting on them changes nothing;
+  about the hand: they are not drawn, and painting on them changes nothing. The `model`'s own colours (`skin`, `shade`, `line`)
+  stay as they were measured: a hand painted another skin shows the old one, in part, on its way up and between gestures;
 - one arm is in several layers (hanging, each gesture, each gesture's hand): each takes a step of its own.
 
 A `region` of the layer (§4.11) goes after.
@@ -718,6 +723,7 @@ A preview is close to, not the same as, what saving makes:
 - an added piece is drawn from its own picture, not from a grown atlas; it picks its host by the atlas's pixels as
   drawn (an earlier addition's own picture for one riding it), not with what the player paints into some layers as it binds the package (the skin under the hair, the neck
   cut back), and a piece on the chest has no chest weight; `assign` and `joint` are not previewed;
+- `hold` is not previewed as a step: an editor moves the live arm itself (`aimArm`), which shows the same place;
 - `replace` is not previewed: a garment is meshed along what is drawn in it, so what a new picture fills in where nothing
   was drawn lies off the live figure's mesh and would be cut away. An editor applies the record and binds the result to
   show it;
