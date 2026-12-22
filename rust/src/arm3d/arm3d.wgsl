@@ -319,7 +319,12 @@ fn hand_fs(i: HandOut) -> @location(0) vec4<f32> {
     // Nor what lies beside the drawn hand: a finger found a little off its drawn one would wear the hair or the cloth
     // there. (A finger only: the cut-out misses a palm's shadow. And a bust's: a standing figure's is found well enough,
     // and its cut-out misses more: `wrist.w`, a bust's hand as far as its whole drawing is laid under it.)
-    al *= mix(1.0, smoothstep(0.35, 0.65, t_s.a * in_pic), exact * fin * u.wrist.w * step(0.001, i.along));
+    // Skin there, or skin in shadow (off the hand's lit tone the way its shade lies), stays: a palm seen past a curled finger.
+    let to_shade = u.lit.rgb - u.shade.rgb;
+    let from_lit = u.lit.rgb - full.rgb;
+    let off_skin = length(from_lit - to_shade * max(0.0, dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade))));
+    let of_hand = max(smoothstep(0.35, 0.65, t_s.a * in_pic), 1.0 - smoothstep(0.06, 0.12, off_skin));
+    al *= mix(1.0, of_hand, exact * fin * u.wrist.w * step(0.001, i.along));
     if (u.solid.a > 0.0) {
         let under = exact * smoothstep(0.85, 0.98, hand2) * t_s.a * in_pic * worn;
         return vec4<f32>(mix(mix(mix(u.solid.rgb, t_s.rgb, under), full.rgb, held), hung.rgb, hang_hand * hung.a) * al, al);

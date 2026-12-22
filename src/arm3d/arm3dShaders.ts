@@ -232,7 +232,12 @@ void main() {
   // Nor what lies beside the drawn hand: a finger found a little off its drawn one would wear the hair or the cloth
   // there. (A finger only: the cut-out misses a palm's shadow. And a bust's: a standing figure's is found well enough,
   // and its cut-out misses more: uFlatHand, a bust's hand as far as its whole drawing is laid under it.)
-  al *= mix(1.0, smoothstep(0.35, 0.65, texture(uHand, vPic).a * inPic), uExact * fin * uFlatHand * step(0.001, vAlong));
+  // Skin there, or skin in shadow (off the hand's lit tone the way its shade lies), stays: a palm seen past a curled finger.
+  vec3 toShade = uLit - uShade;
+  vec3 fromLit = uLit - full.rgb;
+  float offSkin = length(fromLit - toShade * max(0.0, dot(fromLit, toShade) / max(1e-4, dot(toShade, toShade))));
+  float ofHand = max(smoothstep(0.35, 0.65, texture(uHand, vPic).a * inPic), 1.0 - smoothstep(0.06, 0.12, offSkin));
+  al *= mix(1.0, ofHand, uExact * fin * uFlatHand * step(0.001, vAlong));
   if (uSolid.a > 0.0) {
     // Held in the drawn pose, a part's outline inside the drawn hand is not on the drawing (a hidden thumb's
     // would stand as a pale stick by the wrist, a curled finger's would double its drawn lines): the drawing there.
