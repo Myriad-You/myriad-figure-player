@@ -1064,16 +1064,17 @@ impl Side {
         [true, false].map(|upper| self.piece_bones.iter().filter(|(_, bone)| super::carry::on_upper_arm(*bone) == upper).map(|(layer, _)| *layer).collect())
     }
 
-    /// `carryTo`: where the arm at `pose` (before the body's lean) has what it wears, each layer's transform; not shown, it
-    /// leaves them to the drawn arm.
-    fn carry_to(&mut self, pose: &Pose) {
+    /// `carryTo`: where the arm at `pose` (before the body's lean), of gesture `gi`, has what it wears, each layer's
+    /// transform; not shown, it leaves them to the drawn arm.
+    fn carry_to(&mut self, pose: &Pose, gi: usize) {
         self.carrying.clear();
         if self.piece_bones.is_empty() || self.presence <= 0.0 {
             return;
         }
         let Some(hanging) = self.hanging() else { return };
+        let pose = super::carry::worn_at(pose, &hanging, &self.gestures[gi].bound.shape, self.rest_near >= 1.0);
         self.carrying.extend(self.piece_bones.iter().map(|&(layer, bone)| {
-            let [a, b, x, c, d, y] = super::carry::carried(bone, &hanging, pose).map(|v| v as f32);
+            let [a, b, x, c, d, y] = super::carry::carried(bone, &hanging, &pose).map(|v| v as f32);
             (layer, [a, c, 0.0, b, d, 0.0, x, y, 1.0])
         }));
     }
@@ -1227,7 +1228,7 @@ impl Side {
             };
             pose = Pose { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.iter().map(|q| carried(*q)).collect() };
         }
-        self.carry_to(&pose);
+        self.carry_to(&pose, gi);
         // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
         let (active, dt) = (1.0 - self.rest_near, self.dt.min(1.0 / 30.0));
         for cloth in &mut self.cloths {

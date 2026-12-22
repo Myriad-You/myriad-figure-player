@@ -752,11 +752,12 @@ extension Arm3D {
             (pieceBones.filter(\.bone.onUpperArm).map(\.layer), pieceBones.filter { !$0.bone.onUpperArm }.map(\.layer))
         }
 
-        /// `carryTo`: where the arm at `pose` (before the body's lean) has what it wears, each layer's transform; not shown,
-        /// it leaves them to the drawn arm.
-        private mutating func carryTo(_ pose: Pose) {
+        /// `carryTo`: where the arm at `pose` (before the body's lean), of gesture `gi`, has what it wears, each layer's
+        /// transform; not shown, it leaves them to the drawn arm.
+        private mutating func carryTo(_ pose: Pose, _ gi: Int) {
             carrying = []
             guard !pieceBones.isEmpty, presence > 0, let hanging else { return }
+            let pose = Arm3D.wornAt(pose, hanging: hanging, gestures[gi].bound.shape, atRest: restNear >= 1)
             carrying = pieceBones.map { piece in
                 let m = Arm3D.carried(piece.bone, hanging: hanging, pose: pose).map(Float.init)
                 return (piece.layer, [m[0], m[3], 0, m[1], m[4], 0, m[2], m[5], 1])
@@ -1055,7 +1056,7 @@ extension Arm3D {
                 }
                 pose = Pose(s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried))
             }
-            carryTo(pose)
+            carryTo(pose, gi)
             // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
             let active = 1 - restNear, clothDt = fmin(dt, 1.0 / 30)
             for k in cloths.indices {

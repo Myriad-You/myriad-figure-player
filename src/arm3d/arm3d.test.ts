@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { deformLayers, settleDependentLayers } from '../stage/layerFrameDeformation'
 import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
-import { arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
+import { arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { arm3DBoneCarry, arm3DHungSleeve, arm3DUpperSide } from './arm3dHung'
 import { arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { handExactness, similarity2D } from './arm3dMath'
@@ -1427,8 +1427,28 @@ test('what a bust wears about its forearm goes with the forearm, not with a hand
   }
 })
 
-test('what a standing figure wears goes by its hand as drawn hanging', () => {
-  const standing = arm3DShape({ ...model, restHand: hand.map(([x, y]) => [x + 190, y + 720] as [number, number]) }, 100, 50)
-  const motion = new Arm3DMotion(standing, false)
-  assert.deepEqual(arm3DWornOn(motion, standing), motion.keyPose(0, standing.rest.s))
+test('a bust\'s arm come to rest leaves what it wears where it is given, however far it has swung with her', () => {
+  const motion = new Arm3DMotion(shape, true)
+  const hanging = arm3DWornOn(motion, shape)
+  const lean = (x: number, y: number) => [x, y] as const
+  const up = motion.keyPose(0, shape.rest.s)
+  const wearing = { hanging, pose: arm3DWornAt(up, hanging, shape, true), lean }
+  for (const [x, y] of [along(hanging.e, hanging.w, 0.5, 20), along(hanging.w, hanging.hand[9], 0.6), along(hanging.hand[10], hanging.hand[12], 0.5)]) {
+    const at = arm3DWornNow(x, y, wearing)
+    assert.ok(Math.hypot(at.x - x, at.y - y) < 1e-6 && Math.abs(at.turn) < 1e-9, `${at.x} ${at.y} for ${x} ${y}`)
+  }
+  // On the sleeve an editor finds the sleeve: nothing of the hand comes up to it.
+  assert.equal(arm3DWornHanging(...along(hanging.e, hanging.w, 0.6, -40), wearing).bone, 1)
+  // Raised, the hand is where it is.
+  assert.equal(arm3DWornAt(up, hanging, shape, false), up)
+})
+
+test('what a standing figure wears goes by the hand its motion hangs, drawn hanging or not', () => {
+  for (const more of [{ restHand: hand.map(([x, y]) => [x + 190, y + 720] as [number, number]) }, { restFore: 260 }]) {
+    const standing = arm3DShape({ ...model, ...more }, 100, 50)
+    const motion = new Arm3DMotion(standing, false)
+    const hung = motion.keyPose(0, standing.rest.s)
+    assert.deepEqual(arm3DWornOn(motion, standing), hung)
+    assert.equal(arm3DWornAt(hung, hung, standing, true), hung)
+  }
 })

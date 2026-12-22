@@ -1474,4 +1474,15 @@ private struct BakeOracle: Decodable {
             #expect(bone == Arm3D.Bone(a: 1, b: 2), "\(part) \(off)")
         }
     }
+    // Come to rest, its hand is down as well; raised, where it is.
+    let up = Arm3D.Motion(shape, wave: false, out: 0, keepHand: false, hang: nil, away: 0).keyPose(0, shape.rest.s)
+    for (a, b) in zip(Arm3D.wornAt(up, hanging: hanging, shape, atRest: true).hand, hanging.hand) {
+        #expect(hypot(a.x - b.x, a.y - b.y) < 1e-9 && abs(a.z - b.z) < 1e-9)
+    }
+    #expect(Arm3D.wornAt(up, hanging: hanging, shape, atRest: false).hand == up.hand)
+    // A standing figure's as its motion hangs it, its hand drawn hanging or not.
+    var standing = shape
+    standing.restFore = 260
+    let motion = Arm3D.Motion(standing, wave: false, out: 0, keepHand: false, hang: nil, away: 0)
+    #expect(Arm3D.wornOn(motion, standing).hand == motion.keyPose(0, standing.rest.s).hand)
 }

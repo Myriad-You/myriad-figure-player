@@ -19,7 +19,7 @@ import { applyBodyLift } from '../body/bodyLift'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { readLayerPixels } from '../render/webglRuntime'
 import { ARM3D_ELBOW_FROM } from './arm3dBake'
-import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
+import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm, arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { arm3DHungSleeve } from './arm3dHung'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
@@ -1071,8 +1071,8 @@ export class Arm3DSide {
       }
       pose = { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried) }
     }
-    this.unleaned = pose
-    this.carryTo(pose)
+    if (this.pieceBones.length > 0) this.carryTo(this.unleaned = arm3DWornAt(pose, this.hanging!, g.bound.shape, this.restNear >= 1))
+    else this.unleaned = pose
     // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
     for (const cloth of this.cloths) cloth.step(pose.s, pose.e, pose.w, 1 - this.restNear, Math.min(1 / 30, this.dt))
     // The body's lean and lift, which the figure's shader gives every layer after its own deformation: left out,
