@@ -154,6 +154,18 @@ impl Arms {
         }
     }
 
+    /// Whether `hang_sleeves` moves `layer`'s vertices.
+    pub(crate) fn hangs(&self, layer: usize) -> bool {
+        self.sides.iter().any(|(_, side, _)| side.hangs(layer))
+    }
+
+    /// `hangSleeves`, both sides: once each is posed.
+    pub(crate) fn hang_sleeves(&self, positions: &mut [[f32; 2]], mesh: &Mesh, on_body: &dyn Fn(V3) -> V3) {
+        for (_, side, _) in &self.sides {
+            side.hang_sleeves(positions, &mesh.rest, &mesh.ranges, on_body);
+        }
+    }
+
     /// What her shown arms wear, each layer's transform this frame (`carryTo`).
     pub(crate) fn carrying(&self) -> impl Iterator<Item = (usize, [f32; 9])> + '_ {
         self.sides.iter().flat_map(|(_, side, _)| side.carrying.iter().copied())

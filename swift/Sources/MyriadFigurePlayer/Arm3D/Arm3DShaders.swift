@@ -32,7 +32,7 @@ extension Arm3D {
             float4 band;      // band (from, to, on), ink
             float4 band_b;
             float4 band_c;
-            float4 c;         // also.xy, ground_on, unused
+            float4 c;         // also.xy, ground_on (near, exact)
             float4 elbow_on;  // elbow on (own, b, c), unused
             float4 line;      // line.rgb, alpha
             float4 ground_rect;
@@ -57,6 +57,8 @@ extension Arm3D {
             float4 sides;     // sides.xy, origin.xy
             float4 foot[8];
             float4 rows;      // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up, 0 where only a full-canvas pass laying the drawn hand into the arm's own target reads it (as −1 there); yzw unused
+            float4 to_fore;   // the forearm back to the drawing: cos, sin, x, y
+            float4 upper;     // which side of the drawn elbow is the upper arm's: n·p + c over 0; w unused
         };
 
         // Clip y for `y` canvas rows down from the top, turned over (by `rows`) into the arm's own target.
@@ -165,8 +167,18 @@ extension Arm3D {
                 float2 mm = 24.0 / u.ground_rect.zw;
                 float in_g = step(-mm.x, gp.x) * step(gp.x, 1.0 + mm.x) * step(-mm.y, gp.y) * step(gp.y, 1.0 + mm.y);
                 // (Without levels, as the web's: read at 0, past the cap's return where control flow is no longer uniform.)
-                float2 cut = t3.sample(cs, gp, level(0.0)).rg * in_g * u.c.z;
-                a *= 1.0 - cut.r;
+                float3 cut = t3.sample(cs, gp, level(0.0)).rgb * in_g * u.c.zzw;
+                float fore = cut.b;
+                // The forearm's goes with the forearm, which sways where it is held: standing still, it would cut into the cuff.
+                // Where that wears what is drawn of the upper arm, only over the drawing: past it, it would show a shard of that.
+                if (v.v >= 0.5) {
+                    float2 there = float2(dot(u.to_fore.xyz, float3(v.on.x, -v.on.y, 1.0)), dot(u.to_fore.yxw, float3(v.on, 1.0)));
+                    float2 fp = (there - u.ground_rect.xy) / u.ground_rect.zw;
+                    float own = t3.sample(cs, fp, level(0.0)).b * step(0.0, fp.x) * step(fp.x, 1.0) * step(0.0, fp.y) * step(fp.y, 1.0) * u.c.w;
+                    fore = max(own, cut.b * smoothstep(0.0, 8.0, dot(u.upper.xyz, float3(there, 1.0))));
+                }
+                // (The tube's far side is gone before its near one: dark, it would show through along the cut as a line.)
+                a *= (1.0 - cut.r) * max(0.0, 1.0 - fore * (front ? 1.0 : 4.0));
                 edge = cut.g;
             }
             // The outline takes the fabric's own colour, darkened.
@@ -351,6 +363,11 @@ extension Arm3D {
 
         fragment float4 heldFragment(HeldOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]], texture2d<float> t0 [[texture(0)]]) {
             float4 c = t0.sample(cs, v.uv);
+            // A mark: only where the picture is that solid.
+            if (c.a < u.solid.a) {
+                discard_fragment();
+                return float4(0.0);
+            }
             float a = c.a * u.line.a;
             return float4(c.rgb * a, a);
         }

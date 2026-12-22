@@ -21,11 +21,12 @@ import { readLayerPixels } from '../render/webglRuntime'
 import { ARM3D_ELBOW_FROM } from './arm3dBake'
 import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm, arm3DWornHanging, arm3DWornNow } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
+import { arm3DHungSleeve } from './arm3dHung'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DCutSides, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
+import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
@@ -539,16 +540,27 @@ export class Arm3DSide {
       yield
       const R = model.radius
       const half = R.length >> 1
-      const ground = model.ground && (yield* arm3DGroundClipSteps(
-        model.ground.map((ring) => ring.map(([x, y]) => [x + layer.source.x, y + layer.source.y] as [number, number])),
-        shape.raised.s, shape.raised.e, shape.raised.w,
-        1.25 * Math.max(...R.slice(0, half + 1)),
-        1.1 * R.slice(half).reduce((a, b) => a + b, 0) / (R.length - half),
-        function* (r) {
-          return (yield* composeArm3DPictureSteps(from, still.map(asSource), r, undefined, 3)).pixels
-        },
-      ))
-      kept.ground = ground
+      // What is under a bust's held arm: the figure without its drawn arm, and over that the picture of the body.
+      // (A standing figure's drawn arm is itself there, under its gesture's pieces.)
+      const beneath = laid ? still : still.filter((l) => !bases.includes(l) && !this.pieces.includes(l))
+      const ground = model.ground
+        ? yield* arm3DGroundClipSteps(
+          model.ground.map((ring) => ring.map(([x, y]) => [x + layer.source.x, y + layer.source.y] as [number, number])),
+          shape.raised.s, shape.raised.e, shape.raised.w,
+          1.25 * Math.max(...R.slice(0, half + 1)),
+          1.1 * R.slice(half).reduce((a, b) => a + b, 0) / (R.length - half),
+          function* (r) {
+            const on = (yield* composeArm3DPictureSteps(from, beneath.map(asSource), r, undefined, 3)).pixels
+            if (!laid) arm3DBodyOver(on, r, split.body, size, layer.source)
+            return on
+          },
+          !laid,
+        )
+        : null
+      kept.ground = laid
+        ? ground
+        : yield* arm3DHeldClipSteps(ground, { pixels: pixels.pixels, ...size }, layer.source, split.body, yield* atLayer(beneath), portraitHere,
+          layer.source.armVariant!.gesture === 'wave' ? null : shape.raised)
       making.push(() => {
         const clip = kept.ground
         tex.groundClip = clip
@@ -651,6 +663,8 @@ export class Arm3DSide {
         layer.ownTexture = createBodyTexture(gl, kept.body!, size.width, size.height)
         kept.body = undefined
         layer.follows = true
+        // A bust's vertices go with the arm (`hangSleeves`): its own from the start, so every pose of her says them.
+        if (this.bustLook && layer.deformed === layer.rest) layer.deformed = layer.rest.slice()
         this.given.push(layer)
       })
     }
@@ -960,6 +974,8 @@ export class Arm3DSide {
       this.cuff = this.cuff === null ? to : this.cuff + (to - this.cuff) * Math.min(1, this.dt / CUFF)
     }
     let pose = asked
+    // The arm as it hangs, whatever it does: what is left of the portrait's sleeve goes with it.
+    let hung = g.motion.keyPose(0, anchor)
     if (stance !== own || this.aiming) {
       const e = add(anchor, mul(stance.du, stance.upper))
       const w = add(e, mul(stance.df, stance.fore))
@@ -1019,12 +1035,16 @@ export class Arm3DSide {
         swing,
         rig.elbow ? (left ? sway.forearmL : sway.forearmR) * k : 0,
         rig.wrist ? (left ? sway.handL : sway.handR) * k : 0)
+      hung = swung(hung, swing, rig.elbow ? (left ? sway.forearmL : sway.forearmR) * k : 0, 0)
       // Lower down it hangs off the swing as the drawn arm's cloth does, lagging and swinging on (its drape):
       // without, the arm would swing about two thirds as far as the drawn one does.
       const drape = rig.drape ? (left ? sway.armDrapeL : sway.armDrapeR) * k - swing : 0
       if (drape !== 0) {
         const rest = g.bound.shape.rest
-        pose = draped(pose, drape * armDrapeWeight(rig, rest.e[1]), drape * armDrapeWeight(rig, rest.w[1]))
+        const atElbow = drape * armDrapeWeight(rig, rest.e[1])
+        const atWrist = drape * armDrapeWeight(rig, rest.w[1])
+        pose = draped(pose, atElbow, atWrist)
+        hung = draped(hung, atElbow, atWrist)
       }
     }
     if (g.touch) {
@@ -1062,6 +1082,27 @@ export class Arm3DSide {
       pose = { s: on(pose.s), e: on(pose.e), w: on(pose.w), hand: pose.hand.map(on) }
     }
     this.pose = pose
+    if (this.bustLook) this.hangSleeves(g, hung, stance.hanging)
+  }
+
+  /**
+   * What each picture of the body keeps of the portrait's sleeve, hung where the arm hangs (`hung`, before the body's
+   * lean). A bust's are carried whole: nothing else moves their vertices. Shown or not: the picture's cut sides are
+   * followed on them (`following`), and would stay where the arm was when one was last seen.
+   */
+  private hangSleeves(g: Gesture, hung: Arm3DPose, hanging: number): void {
+    const { body } = this
+    const on = (q: V3): V3 => body ? arm3DOnBody(q, body) : q
+    const was = g.motion.keyPose(0, g.bound.shape.rest.s)
+    const now = { s: on(hung.s), e: on(hung.e), w: on(hung.w) }
+    for (const { layer } of this.gestures) {
+      const m = layer.layerTransform
+      const moved = arm3DHungSleeve(layer.rest, layer.deformed, was, now, hanging, (x, y) => {
+        const q = on([m[0] * x + m[3] * y + m[6], m[1] * x + m[4] * y + m[7], 0])
+        return [q[0], q[1]]
+      })
+      if (moved) layer.geometryDirty = true
+    }
   }
 
   /** This frame's arm, for the view; null before the first lift. */

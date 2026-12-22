@@ -114,6 +114,64 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
     }
 }
 
+@Test func whatAGestureKeepsOfTheHangingSleeveHangsWithTheArm() {
+    // (arm3d.test.ts's own cases.) The body leans: a turn and a shift.
+    typealias P = Arm3D.P2
+    let placed = { (p: V3) in V3(p.x * cos(0.1) - p.y * sin(0.1) + 30, p.x * sin(0.1) + p.y * cos(0.1) - 5, p.z) }
+    let rest = [P(100, 90), P(100, 120), P(110, 160), P(90, 200), P(105, 215), P(100, 280)]
+    let was = Arm3D.Bones(s: V3(100, 100, 0), e: V3(100, 200, 5), w: V3(90, 300, 9))
+    let now = Arm3D.Bones(s: V3(118, 104, 0), e: V3(95, 203, 5), w: V3(70, 300, 9))
+    let cases: [(Double, [P])] = [
+        (1, [P(120.515, 94.534), P(113.829, 123.861), P(114.1, 165.7), P(85.124, 201.092), P(97.654, 218.535), P(82.881, 281.812)]),
+        (0.4, [P(120.515, 94.534), P(116.044, 124.175), P(119.726, 165.389), P(93.8, 202.228), P(106.868, 219.059), P(94.081, 282.875)]),
+        (0, [P(120.515, 94.534), P(117.52, 124.384), P(123.477, 165.182), P(99.584, 202.986), P(113.011, 219.408), P(101.547, 283.585)]),
+    ]
+    for (share, at) in cases {
+        for (i, r) in rest.enumerated() {
+            let p = Arm3D.hungPoint(r, at: r, was: was, now: now, share: share, placed: placed) ?? r
+            let q = placed(V3(p.x, p.y, 0))
+            #expect(abs(q.x - at[i].x) < 2e-3 && abs(q.y - at[i].y) < 2e-3, "\(share) \(i): \(q)")
+        }
+    }
+}
+
+@Test func aHeldForearmsCutGoesWithItsOwnBone() {
+    // (arm3d.test.ts's own cases.)
+    let c = Arm3D.boneCarry(V3(95, 203, 5), V3(70, 300, 9), V3(100, 200, 5), V3(180, 110, 9))
+    let carried: [Double] = [-1.069364161849711, -0.5491329479768786, 90.11560693641617, 469.2485549132948]
+    for i in 0..<4 { #expect(abs(c[i] - carried[i]) < 1e-9, "\(c)") }
+    let s = Arm3D.upperSide(V3(60, 90, 0), V3(100, 200, 5), V3(180, 110, 9))
+    #expect(abs(s.x + 0.9822046873332094) < 1e-9 && abs(s.y + 0.18781361021148693) < 1e-9 && abs(s.z - 135.78319077561835) < 1e-9, "\(s)")
+    let folded = Arm3D.upperSide(V3(100, 100, 0), V3(100, 200, 5), V3(100, 150, 9))
+    #expect(folded.x == 0 && folded.y == 0 && folded.z == 0)
+}
+
+@Test func aBustsHeldArmIsCutWhereItsGestureDrawsNone() throws {
+    // (arm3d.test.ts's own cases.)
+    func picture(_ f: (Int, Int) -> [UInt8]) -> [UInt8] { (0..<100).flatMap { f($0 % 10, $0 / 10) } }
+    let on = Arm3D.HeldOn(gesture: picture { x, _ in [90, 90, 90, x < 5 ? 255 : x == 5 ? 60 : 0] },
+                          body: picture { x, y in [200, 180, 160, y < 3 && x > 7 ? 0 : 255] },
+                          under: [UInt8](repeating: 0, count: 400),
+                          portrait: picture { _, y in [y > 7 ? 170 : 200, 180, 160, 255] })
+    // Two pixels wide, twenty high: down its left side its line runs down, on the right it comes in halfway.
+    let ground = (pixels: (0..<20).flatMap { [10, 20, 0, 255, 30, $0 < 10 ? 5 : 40, 0, 255] as [UInt8] }, rect: Arm3D.Rect(x: 104, y: 203, w: 2, h: 20))
+    let places = [[104, 203], [105, 203], [90, 260], [20, 203], [116, 210], [111, 210], [102, 210], [118, 202], [116, 217], [116, 200], [130, 210], [105, 214], [105, 215], [104, 215]]
+    let cuts: [[UInt8]] = [[10, 20, 0], [30, 5, 0], [10, 20, 0], [0, 0, 0], [30, 5, 255], [30, 5, 168], [10, 20, 0], [30, 5, 0], [65, 5, 244], [30, 5, 0], [30, 5, 255], [30, 40, 0], [65, 5, 0], [10, 20, 0]]
+    // (A forearm that swings off its drawing is not cut by it.)
+    for forearm in [(Arm3D.P2(110, 200), Arm3D.P2(110, 220)), nil] {
+        let cut = try #require(Arm3D.heldClip(ground, on, (10, 10), Arm3D.Rect(x: 100, y: 200, w: 20, h: 20), forearm: forearm))
+        #expect(cut.rect == Arm3D.Rect(x: 20, y: 120, w: 180, h: 180))
+        for (at, want) in zip(places, cuts) {
+            let o = ((at[1] - 120) * 180 + at[0] - 20) * 4
+            #expect(Array(cut.pixels[o..<o + 3]) == [want[0], want[1], forearm == nil ? 0 : want[2]], "\(at)")
+        }
+    }
+    var under = [UInt8](repeating: 0, count: 64)
+    under[3] = 200
+    Arm3D.bodyOver(&under, Arm3D.Rect(x: 0, y: 0, w: 4, h: 4), [0, 0, 0, 90, 0, 0, 0, 180, 0, 0, 0, 0, 0, 0, 0, 0], (2, 2), Arm3D.Rect(x: 1, y: 0, w: 2, h: 4))
+    #expect(stride(from: 3, to: 64, by: 4).map { under[$0] } == [200, 90, 180, 0, 0, 90, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+}
+
 @Test func aGestureIsHeldOffWhereItIsDrawnAsTheReferences() throws {
     let a = Arm3D.Shape.of(try model("bust"), x: 0, y: 0)
     let hand = drawnHand(a).map { V3($0.x - 300, $0.y - 470, $0.z) }
@@ -754,13 +812,13 @@ private func drawnPose(_ shape: Arm3D.Shape) -> Arm3D.Pose {
     // A held arm is cut away where its drawing's ground is, about the upper arm, not where the portrait is.
     let ground = [[Arm3D.P2(0, 0), Arm3D.P2(100, 0), Arm3D.P2(100, 100), Arm3D.P2(0, 100)]]
     let clear = { (r: Arm3D.Rect) in [UInt8](repeating: 0, count: Int(r.w * r.h) * 4) }
-    let cut = try #require(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: clear))
+    let cut = try #require(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: clear, past: false))
     #expect(cut.rect == Arm3D.Rect(x: 0, y: 0, w: 100, h: 100))
     #expect(Array(cut.pixels[(30 * 100 + 50) * 4..<(30 * 100 + 50) * 4 + 4]) == [255, 0, 0, 255])
     #expect(Array(cut.pixels[(30 * 100 + 90) * 4..<(30 * 100 + 90) * 4 + 4]) == [0, 0, 0, 255])
     #expect(Array(cut.pixels[(90 * 100 + 50) * 4..<(90 * 100 + 50) * 4 + 2]) == [0, 0], "along the forearm")
     let behind = { (r: Arm3D.Rect) in [UInt8](repeating: 255, count: Int(r.w * r.h) * 4) }
-    #expect(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: behind) == nil)
+    #expect(Arm3D.groundClip(ground, s: Arm3D.P2(50, 10), e: Arm3D.P2(50, 60), w: Arm3D.P2(50, 110), reach: 30, foreReach: 10, portraitOn: behind, past: false) == nil)
 }
 
 // MARK: One side's arm, and her two (4d): bound from her layers, stepped frame by frame.

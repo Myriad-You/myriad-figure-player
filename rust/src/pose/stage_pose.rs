@@ -135,7 +135,8 @@ impl Stage {
         for (at, &i) in order.iter().enumerate() {
             place[i] = at;
         }
-        let whole: Vec<Option<&Whole>> = (0..order.len()).map(|i| self.whole.iter().find(|w| w.layer == i)).collect();
+        // (What a bust's gesture keeps of her sleeve goes with the arm: said where it lies.)
+        let whole: Vec<Option<&Whole>> = (0..order.len()).map(|i| self.whole.iter().find(|w| w.layer == i && !self.modelled.hangs(i))).collect();
         let layers = order
             .iter()
             .map(|&i| {
@@ -263,9 +264,11 @@ impl Stage {
                 behind.push((i, b));
             }
             let range = mesh.ranges[i].clone();
-            let rests = mesh.clipped(i) || range.is_none() || self.whole.iter().any(|w| w.layer == i);
+            let rests = mesh.clipped(i) || range.is_none() || self.whole.iter().any(|w| w.layer == i && !self.modelled.hangs(i));
             let vertices = match (own.get("vertices")?, rests) {
                 (Data::Null, true) => None,
+                // (It did not move up to 0.5.1: a pose of then has none, and lay as it rests.)
+                (Data::Null, false) if playback.layers[i].role == "arm-variant" => None,
                 (vertices, false) => Some(floats(vertices, range.clone().map_or(0, |r| r.len()) * 2)?),
                 _ => return None,
             };

@@ -9,13 +9,14 @@ mod pose;
 use std::sync::{Arc, Mutex};
 
 use super::bake::{self, Pass, Pictures};
+use super::hung::hung_point;
 use super::look::{self, BUST_LIFTED, Wear};
 use super::math::{V3, add, hand_exactness, hypot3, mul, norm, smoothstep, sub};
 use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, same_face, shoulder_is_bare, sleeve_mesh, wrist_mesh};
 use super::model::{ArmModel, Shape};
 use super::motion::{Hang, Motion, Pose, forearm_over};
 use super::picture::Tex;
-use super::prepare::{self, AtlasPixels, PortraitOn, Rect, Source as Layer, compose, cut_sides, ground_clip, ink, project, split, upper_arm_alone, wrist_tone};
+use super::prepare::{self, AtlasPixels, HeldOn, PortraitOn, Rect, Source as Layer, body_over, compose, cut_sides, ground_clip, held_clip, ink, project, split, upper_arm_alone, wrist_tone};
 use super::reach::{Aim, HeldOff, Stance, Transit, aim_bones, aim_hand, aim_of, bared, carry_hand, held_off, held_stance};
 
 /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its
@@ -321,6 +322,9 @@ pub struct Side {
     unlined: f64,
     /// How far a bust's gesture layers are faded out from under an arm put off its drawing (`bared`), as of the last frame.
     bared: f64,
+    /// The arm's bones as the portrait hung it, as it would hang now on the canvas, and how far it hangs (`hang_sleeves`): a
+    /// bust's, as of the last frame it was posed.
+    hung: Option<(super::hung::Bones, super::hung::Bones, f64)>,
     time: Option<f64>,
     dt: f64,
     presence: f64,
@@ -421,6 +425,7 @@ impl Side {
             rest_stayed: 1.0,
             unlined: 1.0,
             bared: 0.0,
+            hung: None,
             time: None,
             dt: 0.0,
             presence: 1.0,
@@ -617,6 +622,8 @@ impl Side {
             let held_fore_front = piece(alone.as_ref().and_then(|a| a.fore_front.as_ref()));
             let r = &model.radius;
             let half = r.len() >> 1;
+            // What is under a bust's held arm: the figure without its drawn arm, and over that the picture of the body.
+            let beneath: Vec<usize> = if laid { still.clone() } else { still.iter().copied().filter(|i| !bases.contains(i) && !pieces.contains(i)).collect() };
             let ground = model.ground.as_ref().and_then(|g| {
                 let moved: Vec<Vec<[f64; 2]>> = g.iter().map(|ring| ring.iter().map(|[x, y]| [x + src.x, y + src.y]).collect()).collect();
                 ground_clip(
@@ -626,9 +633,22 @@ impl Side {
                     [shape.raised.w[0], shape.raised.w[1]],
                     1.25 * r[..=half].iter().copied().fold(f64::NEG_INFINITY, f64::max),
                     1.1 * r[half..].iter().sum::<f64>() / (r.len() - half) as f64,
-                    &|rr| figure.compose(&still, rr, None, 3.0).pixels,
+                    &|rr| {
+                        let mut on = figure.compose(&beneath, rr, None, 3.0).pixels;
+                        if !laid {
+                            body_over(&mut on, rr, &parts.body, [pw, ph], layer_rect);
+                        }
+                        on
+                    },
+                    !laid,
                 )
             });
+            let ground = if laid {
+                ground
+            } else {
+                let forearm = (gesture != "wave").then_some([[shape.raised.e[0], shape.raised.e[1]], [shape.raised.w[0], shape.raised.w[1]]]);
+                held_clip(ground.as_ref(), &HeldOn { gesture: &pixels, body: &parts.body, under: &at_layer(&beneath, 0.0), portrait: &portrait_here }, [pw, ph], layer_rect, forearm)
+            };
             let ground_clip = ground.map(|(pixels, rr)| (Tex::new(pixels, rr.w as usize, rr.h as usize, false), [rr.x, rr.y, rr.w, rr.h]));
             let hang_mesh = sleeve_mesh(&shape, &hanging, 1.0, px, None);
             let hang_pic: Vec<f32> = hang_mesh.pos.chunks(3).flat_map(|p| [(p[0] / canvas[0]) as f32, (p[1] / canvas[1]) as f32]).collect();
@@ -1116,6 +1136,8 @@ impl Side {
             self.cuff = Some(self.cuff.map_or(to, |c| c + (to - c) * (self.dt / CUFF).min(1.0)));
         }
         let mut pose = asked.clone();
+        // The arm as it hangs, whatever it does: what is left of the portrait's sleeve goes with it.
+        let mut hung = self.gestures[gi].motion.key_pose(0, anchor);
         if stance != own || self.aiming {
             let e = add(anchor, mul(stance.du, stance.upper));
             let w = add(e, mul(stance.df, stance.fore));
@@ -1180,10 +1202,13 @@ impl Side {
             let k = s.scale * stance.hanging;
             let arm = s.angles[0] * k;
             pose = look::swung(&pose, arm, if s.elbow { s.angles[2] * k } else { 0.0 }, if s.wrist { s.angles[3] * k } else { 0.0 });
+            hung = look::swung(&hung, arm, if s.elbow { s.angles[2] * k } else { 0.0 }, 0.0);
             let drape = if s.drape { s.angles[1] * k - arm } else { 0.0 };
             if drape != 0.0 {
                 let r = self.gestures[gi].bound.shape.rest;
-                pose = look::draped(&pose, drape * s.drape_weight.drape_weight(r.e[1]), drape * s.drape_weight.drape_weight(r.w[1]));
+                let (at_elbow, at_wrist) = (drape * s.drape_weight.drape_weight(r.e[1]), drape * s.drape_weight.drape_weight(r.w[1]));
+                pose = look::draped(&pose, at_elbow, at_wrist);
+                hung = look::draped(&hung, at_elbow, at_wrist);
             }
         }
         if let Some(touch) = self.gestures[gi].touch {
@@ -1211,6 +1236,33 @@ impl Side {
         }
         pose = Pose { s: on_body(pose.s), e: on_body(pose.e), w: on_body(pose.w), hand: pose.hand.iter().map(|q| on_body(*q)).collect() };
         self.pose = Some(pose);
+        self.hung = self.bust_look.then(|| {
+            let g = &self.gestures[gi];
+            let was = g.motion.key_pose(0, g.bound.shape.rest.s);
+            ([was.s, was.e, was.w], [on_body(hung.s), on_body(hung.e), on_body(hung.w)], stance.hanging)
+        });
+    }
+
+    /// The layers `hang_sleeves` moves: a bust's gestures'.
+    pub(crate) fn hangs(&self, layer: usize) -> bool {
+        self.bust_look && self.gestures.iter().any(|g| g.layer == layer)
+    }
+
+    /// `hangSleeves`: what each picture of the body keeps of the portrait's sleeve, hung where the arm hangs.
+    pub(crate) fn hang_sleeves(&self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], ranges: &[Option<std::ops::Range<usize>>], on_body: &dyn Fn(V3) -> V3) {
+        let Some((was, now, hanging)) = &self.hung else { return };
+        let placed = |p: [f64; 2]| {
+            let q = on_body([p[0], p[1], 0.0]);
+            [q[0], q[1]]
+        };
+        for g in &self.gestures {
+            let Some(range) = ranges.get(g.layer).cloned().flatten() else { continue };
+            for i in range {
+                let r = [rest[i][0] as f64, rest[i][1] as f64];
+                let q = hung_point(r, [positions[i][0] as f64, positions[i][1] as f64], was, now, *hanging, &placed);
+                positions[i] = [q[0] as f32, q[1] as f32];
+            }
+        }
     }
 
     /// `frame`: this frame's arm, for the renderer; none before the first lift.

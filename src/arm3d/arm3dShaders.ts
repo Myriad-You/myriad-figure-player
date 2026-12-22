@@ -27,8 +27,9 @@ uniform float uUnlined; uniform float uOpen; uniform float uLined; uniform vec3 
 // that gives) another gesture's drawing of it, on the one arm.
 uniform float uInk; uniform vec3 uElbowOn; uniform sampler2D uElbow; uniform sampler2D uElbowB; uniform sampler2D uElbowC; uniform sampler2D uTexB; uniform sampler2D uLiftedB; uniform vec3 uBandB; uniform sampler2D uTexC; uniform sampler2D uLiftedC; uniform vec3 uBandC; uniform vec2 uAlso;
 // Held, cut away over the drawing's own ground (uGround, on uGroundRect of the canvas as drawn; uToDrawn0/1 carry
-// this frame's canvas back to it), by how near it is held (uGroundOn).
-uniform sampler2D uGround; uniform vec4 uGroundRect; uniform vec3 uToDrawn0; uniform vec3 uToDrawn1; uniform float uGroundOn;
+// this frame's canvas back to it; uToFore its forearm, turned, grown and moved; uUpper which side of the elbow is the
+// upper arm's), by how near it is held (uGroundOn: and for its blue, how exactly).
+uniform sampler2D uGround; uniform vec4 uGroundRect; uniform vec3 uToDrawn0; uniform vec3 uToDrawn1; uniform vec4 uToFore; uniform vec3 uUpper; uniform vec2 uGroundOn;
 out vec4 o;
 // A band the portrait wears by the elbow that every gesture draws at the wrist (uBand: its place, and whether
 // there is one) is worn while the arm hangs; lifted, that stretch is the sleeve as the gestures draw it there
@@ -93,13 +94,23 @@ void main() {
     return;
   }
   float edge = 0.0;
-  if (uGroundOn > 0.0) {
+  if (uGroundOn.x > 0.0) {
     vec2 g = (vec2(dot(uToDrawn0, vec3(vAt, 1.0)), dot(uToDrawn1, vec3(vAt, 1.0))) - uGroundRect.xy) / uGroundRect.zw;
     // A little past its box too, its edge carried on: the picture's foot can lie a little below the ground found.
     vec2 m = 24.0 / uGroundRect.zw;
     float inG = step(-m.x, g.x) * step(g.x, 1.0 + m.x) * step(-m.y, g.y) * step(g.y, 1.0 + m.y);
-    vec2 cut = texture(uGround, g).rg * inG * uGroundOn;
-    a *= 1.0 - cut.r;
+    vec3 cut = texture(uGround, g).rgb * inG * uGroundOn.xxy;
+    float fore = cut.b;
+    // The forearm's goes with the forearm, which sways where it is held: standing still, it would cut into the cuff.
+    // Where that wears what is drawn of the upper arm, only over the drawing: past it, it would show a shard of that.
+    if (vV >= 0.5) {
+      vec2 at = vec2(dot(uToFore.xyz, vec3(vAt.x, -vAt.y, 1.0)), dot(uToFore.yxw, vec3(vAt, 1.0)));
+      vec2 f = (at - uGroundRect.xy) / uGroundRect.zw;
+      float own = textureLod(uGround, f, 0.0).b * step(0.0, f.x) * step(f.x, 1.0) * step(0.0, f.y) * step(f.y, 1.0) * uGroundOn.y;
+      fore = max(own, cut.b * smoothstep(0.0, 8.0, dot(uUpper, vec3(at, 1.0))));
+    }
+    // (The tube's far side is gone before its near one: dark, it would show through along the cut as a line.)
+    a *= (1.0 - cut.r) * max(0.0, 1.0 - fore * (gl_FrontFacing ? 1.0 : 4.0));
     edge = cut.g;
   }
   // The outline takes the fabric's own colour, darkened (uInk: as dark as the picture lines its arm), as the
@@ -331,10 +342,11 @@ void main() {
 export const HELD_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform sampler2D uHeld; uniform float uAlpha;
+uniform sampler2D uHeld; uniform float uAlpha; uniform float uCut;
 out vec4 o;
 void main() {
   vec4 c = texture(uHeld, vUv);
+  if (c.a < uCut) discard;
   float a = c.a * uAlpha;
   o = vec4(c.rgb * a, a);
 }`

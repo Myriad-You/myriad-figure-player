@@ -928,6 +928,7 @@ impl Stage {
         };
         let chest = self.body.as_ref().map(|b| b.arm_carry());
         self.modelled.apply_lift(&self.positions, mesh, &swing, chest, &on_body);
+        self.modelled.hang_sleeves(&mut self.positions, mesh, &on_body);
         // What an arm shown wears goes with it, its vertices as they rest.
         for (layer, transform) in self.modelled.carrying() {
             match self.whole.iter_mut().find(|whole| whole.layer == layer) {

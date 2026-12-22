@@ -1,5 +1,6 @@
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Anime25DArmVariant } from '../package/types'
+import type { PoseFigure } from '../pose/poseFrame'
 import type { Modelled } from './armFigure.test-support'
 import type { Anime25DArmSide } from './armVariantPresenter'
 import assert from 'node:assert/strict'
@@ -10,7 +11,7 @@ import { loadArm3DRuntime } from '../arm3d/arm3dLoad'
 import { abortError, runSteps } from '../bind/steps'
 import { armPatches, EditMarks, paintSources } from '../edit/editMarks'
 import { IDENTITY_DRIVER } from '../motion/driver'
-import { capturePose, poseFrame } from '../pose/poseFrame'
+import { capturePose, poseFits, poseFrame } from '../pose/poseFrame'
 import { layerCropRect, readLayerPixels } from '../render/webglRuntime'
 import { fakeGl, newGlLedger } from '../stage/stage.test-support'
 import { carriedPieces } from './armCarried'
@@ -486,6 +487,54 @@ test('a bust\'s gesture layer is gone from under an arm put off its drawing, and
     assert.equal(back.at(-1), 1)
     // Never at once, either way.
     for (const run of [out, [0, ...back]]) assert.ok(run.every((it, i) => i === 0 || Math.abs(it - run[i - 1]) < 0.2), `${run}`)
+  }
+  finally {
+    done()
+  }
+})
+
+test('what a bust\'s gestures keep of the hanging sleeve goes with the arm, shown or not, and a pose of her says so from the first', () => {
+  const { presenter, outfit, frame, done } = setUp()
+  try {
+    const { layers, binding } = outfit({ L: ['wave', 'point'], R: [] })
+    presenter.adopt(binding)
+    const pictures = () => presenter.modelledArms()[0].arm.gestures.map(({ layer }) => layer)
+    const figure = { layers, collarClip: null, mouth: null, armVariants: presenter } as unknown as PoseFigure
+    // Before any was drawn: their vertices are said, and an older pose, which has none of them, is hers too.
+    const drawn = { renderFrame: { viewWidth: 1, viewHeight: 1, bodyPivotX: 0, bodyPivotY: 0, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0 }, layers, arms: [], sticker: null }
+    const taken = capturePose(figure, drawn as unknown as Parameters<typeof capturePose>[1], { key: 'hers', time: 0, driver: IDENTITY_DRIVER, mouth: null })
+    const at = pictures().map(layer => layers.indexOf(layer))
+    for (const i of at) assert.deepEqual(taken.layers[i]!.vertices, layers[i]!.rest)
+    let t = 0
+    const run = (frames: number) => {
+      for (let i = 0; i < frames; i++) frame(t += 1 / 60)
+    }
+    run(60)
+    for (const layer of pictures()) assert.ok(layer.deformed.every((it, i) => Math.abs(it - layer.rest[i]) < 1e-3), 'the arm hanging as it was drawn')
+    // The pictures carried aside, the arm not: down the sleeve they stay with the arm, at the shoulder they go.
+    for (const layer of pictures()) Object.assign(layer, { geometryDirty: false }).layerTransform[6] = 6
+    run(1)
+    assert.ok(pictures().every(layer => layer.geometryDirty), 'sent again where they moved')
+    assert.ok(pictures().some(layer => layer.frameOpacity === 0) && pictures().some(layer => layer.frameOpacity > 0))
+    for (const layer of pictures()) {
+      const by = Array.from({ length: layer.rest.length / 2 }, (_, i) => layer.deformed[i * 2] - layer.rest[i * 2])
+      assert.ok(Math.abs(Math.min(...by) + 6) < 0.05 && Math.max(...by) < 1e-3, `${layer.source.name} ${Math.min(...by)} ${Math.max(...by)}`)
+    }
+    for (const layer of pictures()) layer.layerTransform[6] = 0
+    run(1)
+    for (const layer of pictures()) assert.ok(layer.deformed.every((it, i) => Math.abs(it - layer.rest[i]) < 1e-3), `${layer.source.name} back with the arm`)
+    // Raised, they lie as drawn, wherever they are carried.
+    presenter.request('L', 'wave')
+    for (const layer of pictures()) layer.layerTransform[6] = 6
+    run(120)
+    for (const layer of pictures()) assert.ok(layer.deformed.every((it, i) => Math.abs(it - layer.rest[i]) < 1e-3))
+    // A pose from before, with none of their vertices, and one of now both fit; another layer's without its own does not.
+    const own = { ...taken, arms: capturePose(figure, drawn as unknown as Parameters<typeof capturePose>[1], { key: 'hers', time: 0, driver: IDENTITY_DRIVER, mouth: null }).arms }
+    const without = (these: readonly number[]) => ({ ...own, layers: own.layers.map((it, i) => these.includes(i) ? { ...it, vertices: null } : it) })
+    assert.equal(poseFits(figure, 'hers', own), true)
+    assert.equal(poseFits(figure, 'hers', without(at)), true)
+    const moving = layers.findIndex((layer, i) => !at.includes(i) && own.layers[i]!.vertices !== null)
+    if (moving >= 0) assert.equal(poseFits(figure, 'hers', without([moving])), false)
   }
   finally {
     done()

@@ -15,6 +15,7 @@ pub(crate) mod canvas;
 pub(crate) mod carry;
 pub mod cloth;
 pub mod cloth_layer;
+pub(crate) mod hung;
 pub mod look;
 pub mod math;
 pub mod mesh;

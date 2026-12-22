@@ -292,6 +292,9 @@ extension Arm3D {
         private var unlined = 1.0
         /// How far a bust's gesture layers are faded out from under an arm put off its drawing (`bared`), as of the last frame.
         private var bared = 0.0
+        /// The arm's bones as the portrait hung it, as it would hang now on the canvas, and how far it hangs (`hangSleeves`):
+        /// a bust's, as of the last frame it was posed.
+        private var hung: (was: Bones, now: Bones, hanging: Double)?
         private var time: Double?
         private var dt = 0.0
         private var presence = 1.0
@@ -355,6 +358,115 @@ extension Arm3D {
             var made: (Tex, Tex?, V3) -> Gesture
         }
 
+        /// Each point's place as a share of the canvas.
+        private static func shares(_ pos: [Double], _ canvas: P2) -> [Float] {
+            var out: [Float] = []
+            out.reserveCapacity(pos.count / 3 * 2)
+            for i in stride(from: 0, to: pos.count, by: 3) {
+                out.append(Float(pos[i] / canvas.x))
+                out.append(Float(pos[i + 1] / canvas.y))
+            }
+            return out
+        }
+
+        /// The box about points, `pad` out, to whole pixels on the canvas.
+        private static func box(_ all: [[Double]], pad: Double, _ canvas: P2) -> Rect {
+            var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
+            for pos in all {
+                for i in stride(from: 0, to: pos.count, by: 3) {
+                    x0 = fmin(x0, pos[i]); x1 = fmax(x1, pos[i])
+                    y0 = fmin(y0, pos[i + 1]); y1 = fmax(y1, pos[i + 1])
+                }
+            }
+            let rx = fmax((x0 - pad).rounded(.down), 0)
+            let ry = fmax((y0 - pad).rounded(.down), 0)
+            return Rect(x: rx, y: ry, w: fmax(fmin((x1 + pad).rounded(.up), canvas.x) - rx, 1), h: fmax(fmin((y1 + pad).rounded(.up), canvas.y) - ry, 1))
+        }
+
+        /// The portrait's arm, whole where it is drawn and nowhere else; and its cap, where that is what shows of the portrait.
+        private static func sift(_ arm: inout [UInt8], _ cap: inout [UInt8], _ wholePixels: [UInt8], capped: Bool, standing: Bool) {
+            for i in stride(from: 0, to: wholePixels.count, by: 4) {
+                let drawn = arm[i + 3] >= 128
+                if capped {
+                    var off = 0
+                    for c in 0..<3 { off += abs(Int(wholePixels[i + c]) - Int(cap[i + c])) }
+                    cap[i + 3] = cap[i + 3] >= 128 && off < 48 ? 255 : 0
+                    if cap[i + 3] == 0 { for c in 0..<3 { cap[i + c] = wholePixels[i + c] } }
+                }
+                if !standing || !drawn { for c in 0..<3 { arm[i + c] = wholePixels[i + c] } }
+                arm[i + 3] = drawn ? 255 : 0
+            }
+        }
+
+        /// What a bust's elbow is baked from: its gesture's drawing, as it lies and from up the forearm.
+        private static func elbowPasses(_ key: BakeSource, _ rect: SIMD4<Double>, _ raised: Pose, _ over: (from: P2, to: P2, r: Double), _ inset: Double) -> [BakePass] {
+            var list = [BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: inset)]
+            // Turned past what it drew of the elbow, the forearm's cloth (from up it).
+            for along in elbowFrom {
+                list.append(BakePass(src: key, rect: rect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: nil, inset: inset,
+                                     shift: P2((raised.w.x - raised.e.x) * along, (raised.w.y - raised.e.y) * along)))
+            }
+            return list
+        }
+
+        /// The portrait's arm as it hangs, left below the elbow only, come in `across` it.
+        private static func belowElbow(_ pixels: inout [UInt8], _ size: (Int, Int), _ rect: Rect, _ elbowY: Double, _ across: Double) {
+            for y in 0..<size.1 {
+                let k = smoothstep(elbowY - across, elbowY, (Double(y) + 0.5) * rect.h / Double(size.1))
+                for x in 0..<size.0 {
+                    let i = (y * size.0 + x) * 4 + 3
+                    pixels[i] = clampU8(Double(pixels[i]) * k)
+                }
+            }
+        }
+
+        /// A cap worn over a short sleeve: the arm layer's own drawing of it all.
+        private static func capAsDrawn(_ cap: inout [UInt8], _ capDrawn: [UInt8], _ wholePixels: [UInt8], _ size: (Int, Int), _ rect: Rect, _ hanging: Pose, _ k: Double, _ upper: Double) {
+            let length = hypot(hanging.e.x - hanging.s.x, hanging.e.y - hanging.s.y)
+            let hungL = length == 0 ? 1 : length
+            let hx = (hanging.e.x - hanging.s.x) / hungL, hy = (hanging.e.y - hanging.s.y) / hungL
+            for i in stride(from: 0, to: capDrawn.count, by: 4) {
+                let at = i / 4
+                let alongX = ((Double(at % size.0) + 0.5) / k + rect.x - hanging.s.x) * hx
+                let alongY = ((Double(at / size.0) + 0.5) / k + rect.y - hanging.s.y) * hy
+                let down = alongX + alongY
+                var off = 0
+                for c in 0..<3 { off += abs(Int(wholePixels[i + c]) - Int(capDrawn[i + c])) }
+                if capDrawn[i + 3] >= 128 && (off < 48 || down > 0.2 * upper) {
+                    for c in 0..<3 { cap[i + c] = capDrawn[i + c] }
+                    cap[i + 3] = 255
+                } else {
+                    for c in 0..<3 { cap[i + c] = wholePixels[i + c] }
+                    cap[i + 3] = 0
+                }
+            }
+            keepWhole(&cap, size.0, size.1, 0.02)
+        }
+
+        /// Where a gesture's held arm is cut away: over its drawing's own ground, and a bust's where the gesture draws none. (Apart
+        /// from `bindGestures`, as `hangNow` is from `applyLift`: a debug build keeps room for all a function names on the stack,
+        /// and for a copy of the side at each call of a method of its own that does not change it, so static.)
+        private static func groundOf(_ drawn: [[P2]]?, _ r: [Double], _ up: Bones, waves: Bool, _ figure: Figure, beneath: [Int], laid: Bool, _ area: Rect,
+                              _ gesture: [UInt8], _ body: [UInt8], _ portrait: [UInt8], _ size: (Int, Int), under: ([Int]) -> [UInt8]) -> (tex: Tex, rect: SIMD4<Double>)? {
+            var ground: (pixels: [UInt8], rect: Rect)? = nil
+            let s = P2(up.s.x, up.s.y), e = P2(up.e.x, up.e.y), w = P2(up.w.x, up.w.y)
+            if let drawn {
+                let moved = drawn.map { ring in ring.map { P2($0.x + area.x, $0.y + area.y) } }
+                let half = r.count >> 1
+                let reach = 1.25 * r[...half].reduce(-Double.infinity, fmax)
+                let foreReach = 1.1 * r[half...].reduce(0, +) / Double(r.count - half)
+                ground = groundClip(moved, s: s, e: e, w: w, reach: reach, foreReach: foreReach, portraitOn: {
+                    var pixels = figure.compose(beneath, $0, size: nil, blur: 3).pixels
+                    if !laid { bodyOver(&pixels, $0, body, size, area) }
+                    return pixels
+                }, past: !laid)
+            }
+            if !laid {
+                ground = heldClip(ground, HeldOn(gesture: gesture, body: body, under: under(beneath), portrait: portrait), size, area, forearm: waves ? nil : (e, w))
+            }
+            return ground.map { (Tex(pixels: $0.pixels, width: asIndex($0.rect.w), height: asIndex($0.rect.h), mip: false), SIMD4($0.rect.x, $0.rect.y, $0.rect.w, $0.rect.h)) }
+        }
+
         private mutating func bindGestures(_ figure: Figure, _ models: [(layer: Int, model: ArmModel)]) {
             let layers = figure.layers
             let canvas = self.canvas
@@ -407,53 +519,23 @@ extension Arm3D {
                 let hangWrist = wristMesh(shape, hanging, rest: 1)
                 let palm = standing ? onePalm : palmAsModelled(raised.hand, model.palmOutline)
                 let hangHand = shape.restHand != nil ? handMesh(shape, hanging, palm: palm, drawn: nil) : nil
-                var x0 = Double.infinity, y0 = Double.infinity, x1 = -Double.infinity, y1 = -Double.infinity
                 // (With room for a short sleeve's shoulder piece, should it prove to wear one.)
                 var roomy = shape
                 if shape.restFore != nil && shape.shortSleeve != nil { roomy.worn = true }
                 let hangSleeve = sleeveMesh(roomy, hanging, rest: 1, px: px, near: nil)
-                for pos in [hangSleeve.pos, hangWrist.pos] + (hangHand.map { [$0.pos] } ?? []) {
-                    for i in stride(from: 0, to: pos.count, by: 3) {
-                        x0 = fmin(x0, pos[i]); x1 = fmax(x1, pos[i])
-                        y0 = fmin(y0, pos[i + 1]); y1 = fmax(y1, pos[i + 1])
-                    }
-                }
-                let pad = 8 * px
-                let rx = fmax((x0 - pad).rounded(.down), 0)
-                let ry = fmax((y0 - pad).rounded(.down), 0)
-                let rw = fmax(fmin((x1 + pad).rounded(.up), canvas.x) - rx, 1)
-                let rh = fmax(fmin((y1 + pad).rounded(.up), canvas.y) - ry, 1)
-                let rect = Rect(x: rx, y: ry, w: rw, h: rh)
+                let rect = Self.box([hangSleeve.pos, hangWrist.pos] + (hangHand.map { [$0.pos] } ?? []), pad: 8 * px, canvas)
                 let whole = figure.compose(still, rect, size: nil, blur: 0)
                 var armOnly = figure.compose(bases + pieces, rect, size: nil, blur: 0)
                 let aw = armOnly.width, ah = armOnly.height
                 // The portrait's arm as it hangs, below the elbow only, come in across it.
                 var restPixels = armOnly.pixels
-                let elbowY = hanging.e.y - rect.y
-                let across = 0.2 * shape.upper
-                for y in 0..<ah {
-                    let k = smoothstep(elbowY - across, elbowY, (Double(y) + 0.5) * rect.h / Double(ah))
-                    for x in 0..<aw {
-                        let i = (y * aw + x) * 4 + 3
-                        restPixels[i] = clampU8(Double(restPixels[i]) * k)
-                    }
-                }
+                Self.belowElbow(&restPixels, (aw, ah), rect, hanging.e.y - rect.y, 0.2 * shape.upper)
                 let restArm = Tex(pixels: restPixels, width: aw, height: ah, mip: true)
                 let hasCap = shape.restFore != nil
                 var cap = hasCap ? figure.compose(bases, rect, size: nil, blur: 0).pixels : []
                 let capDrawn = cap
                 let wholePixels = whole.pixels
-                for i in stride(from: 0, to: wholePixels.count, by: 4) {
-                    let drawn = armOnly.pixels[i + 3] >= 128
-                    if hasCap {
-                        var off = 0
-                        for c in 0..<3 { off += abs(Int(wholePixels[i + c]) - Int(cap[i + c])) }
-                        cap[i + 3] = cap[i + 3] >= 128 && off < 48 ? 255 : 0
-                        if cap[i + 3] == 0 { for c in 0..<3 { cap[i + c] = wholePixels[i + c] } }
-                    }
-                    if !standing || !drawn { for c in 0..<3 { armOnly.pixels[i + c] = wholePixels[i + c] } }
-                    armOnly.pixels[i + 3] = drawn ? 255 : 0
-                }
+                Self.sift(&armOnly.pixels, &cap, wholePixels, capped: hasCap, standing: standing)
                 if hasCap {
                     let k = Double(aw) / rect.w
                     let bare = standing && shoulderIsBare(cap, aw, ah, (hanging.s.x - rect.x) * k, (hanging.s.y - rect.y) * k, capReach(shape) * k)
@@ -461,25 +543,7 @@ extension Arm3D {
                     // Something worn there over a short sleeve: the arm layer's own drawing of it all.
                     if !bare, standing, shape.shortSleeve != nil {
                         shape.worn = true
-                        let length = hypot(hanging.e.x - hanging.s.x, hanging.e.y - hanging.s.y)
-                        let hungL = length == 0 ? 1 : length
-                        let hx = (hanging.e.x - hanging.s.x) / hungL, hy = (hanging.e.y - hanging.s.y) / hungL
-                        for i in stride(from: 0, to: capDrawn.count, by: 4) {
-                            let at = i / 4
-                            let alongX = ((Double(at % aw) + 0.5) / k + rect.x - hanging.s.x) * hx
-                            let alongY = ((Double(at / aw) + 0.5) / k + rect.y - hanging.s.y) * hy
-                            let down = alongX + alongY
-                            var off = 0
-                            for c in 0..<3 { off += abs(Int(wholePixels[i + c]) - Int(capDrawn[i + c])) }
-                            if capDrawn[i + 3] >= 128 && (off < 48 || down > 0.2 * shape.upper) {
-                                for c in 0..<3 { cap[i + c] = capDrawn[i + c] }
-                                cap[i + 3] = 255
-                            } else {
-                                for c in 0..<3 { cap[i + c] = wholePixels[i + c] }
-                                cap[i + 3] = 0
-                            }
-                        }
-                        keepWhole(&cap, aw, ah, 0.02)
+                        Self.capAsDrawn(&cap, capDrawn, wholePixels, (aw, ah), rect, hanging, k, shape.upper)
                     }
                 }
                 let src = figure.source(layer)
@@ -523,25 +587,11 @@ extension Arm3D {
                 let heldFore = piece(alone.flatMap { $0.fore })
                 let heldForeFront = piece(alone.flatMap { $0.foreFront })
                 let r = model.radius
-                let half = r.count >> 1
-                var ground: (pixels: [UInt8], rect: Rect)? = nil
-                if let g = model.ground {
-                    let moved = g.map { ring in ring.map { P2($0.x + src.x, $0.y + src.y) } }
-                    let reach = 1.25 * r[...half].reduce(-Double.infinity, fmax)
-                    let foreReach = 1.1 * r[half...].reduce(0, +) / Double(r.count - half)
-                    let raisedAt = shape.raised
-                    ground = groundClip(moved, s: P2(raisedAt.s.x, raisedAt.s.y), e: P2(raisedAt.e.x, raisedAt.e.y), w: P2(raisedAt.w.x, raisedAt.w.y),
-                                        reach: reach, foreReach: foreReach, portraitOn: { figure.compose(still, $0, size: nil, blur: 3).pixels })
-                }
-                let groundCut = ground.map { (tex: Tex(pixels: $0.pixels, width: asIndex($0.rect.w), height: asIndex($0.rect.h), mip: false),
-                                               rect: SIMD4($0.rect.x, $0.rect.y, $0.rect.w, $0.rect.h)) }
+                // What is under a bust's held arm: the figure without its drawn arm, and over that the picture of the body.
+                let beneath = laid ? still : still.filter { !bases.contains($0) && !pieces.contains($0) }
+                let groundCut = Self.groundOf(model.ground, r, shape.raised, waves: gesture == "wave", figure, beneath: beneath, laid: laid, layerRect, pixels, parted.body, portraitHere, (pw, ph)) { atLayer($0, 0) }
                 let hangMesh = sleeveMesh(shape, hanging, rest: 1, px: px, near: nil)
-                var hangPic: [Float] = []
-                hangPic.reserveCapacity(hangMesh.pos.count / 3 * 2)
-                for i in stride(from: 0, to: hangMesh.pos.count, by: 3) {
-                    hangPic.append(Float(hangMesh.pos[i] / canvas.x))
-                    hangPic.append(Float(hangMesh.pos[i + 1] / canvas.y))
-                }
+                let hangPic = Self.shares(hangMesh.pos, canvas)
                 let dx = raised.hand[0].x - shape.hand[0].x, dy = raised.hand[0].y - shape.hand[0].y
                 let onLayer = { (x: Double, y: Double) -> P2 in
                     let at = toLayer(x - dx, y - dy)
@@ -593,12 +643,7 @@ extension Arm3D {
                     let lifted = bakeShape.restBand.map { baked(passes($0.x, !laid), false) }
                     var elbow: Tex?
                     if !laid {
-                        var list = [BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: 6 * px)]
-                        // Turned past what it drew of the elbow, the forearm's cloth (from up it).
-                        for along in elbowFrom {
-                            list.append(BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: nil, inset: 6 * px,
-                                                 shift: P2((raised.w.x - raised.e.x) * along, (raised.w.y - raised.e.y) * along)))
-                        }
+                        let list = Self.elbowPasses(from.key, layerShare, raised, over, 6 * px)
                         let b = baked(list, true)
                         if Double(b.written) >= 0.005 * Double(elbowSize * elbowSize) { elbow = Tex(pixels: b.pixels, width: b.width, height: b.height, mip: true) }
                     }
@@ -1020,6 +1065,40 @@ extension Arm3D {
             }
             pose = Pose(s: onBody(pose.s), e: onBody(pose.e), w: onBody(pose.w), hand: pose.hand.map(onBody))
             self.pose = pose
+            if bustLook { hangNow(gestures[gi], from: a, to: anchor, swing, stance.hanging, onBody) }
+        }
+
+        /// The arm as it hangs, whatever it does (`hung`): what is left of the portrait's sleeve goes with it.
+        private mutating func hangNow(_ g: Gesture, from: V3, to: V3, _ swing: Swing?, _ hanging: Double, _ onBody: (V3) -> V3) {
+            let was = g.motion.keyPose(0, from)
+            var now = g.motion.keyPose(0, to)
+            if let s = swing, s.scale * hanging > 0 {
+                let k = s.scale * hanging, arm = s.angles[0] * k
+                now = swung(now, arm: arm, forearm: s.elbow ? s.angles[2] * k : 0, hand: 0)
+                let drape = s.drape ? s.angles[1] * k - arm : 0, r = g.bound.shape.rest
+                if drape != 0 { now = draped(now, atElbow: drape * s.drapeWeight(r.e.y), atWrist: drape * s.drapeWeight(r.w.y)) }
+            }
+            hung = (Bones(s: was.s, e: was.e, w: was.w), Bones(s: onBody(now.s), e: onBody(now.e), w: onBody(now.w)), hanging)
+        }
+
+        /// Whether `hangSleeves` moves `layer`'s vertices: a bust's gestures'.
+        func hangs(_ layer: Int) -> Bool { bustLook && gestures.contains { $0.layer == layer } }
+
+        /// `hangSleeves`: what each picture of the body keeps of the portrait's sleeve, hung where the arm hangs, by layer
+        /// (`positions` by layer, against `rest`); none for a layer that stays.
+        func hangSleeves(positions: [[SIMD2<Float>]?], rest: [[SIMD2<Float>]], onBody: (V3) -> V3) -> [Int: [SIMD2<Float>]] {
+            guard let hung, hung.hanging > 0 else { return [:] }
+            var out: [Int: [SIMD2<Float>]] = [:]
+            for g in gestures {
+                guard g.layer < positions.count, g.layer < rest.count, var at = positions[g.layer], at.count == rest[g.layer].count else { continue }
+                for (i, r) in rest[g.layer].enumerated() {
+                    if let q = hungPoint(P2(Double(r.x), Double(r.y)), at: P2(Double(at[i].x), Double(at[i].y)), was: hung.was, now: hung.now, share: hung.hanging, placed: onBody) {
+                        at[i] = SIMD2(Float(q.x), Float(q.y))
+                    }
+                }
+                out[g.layer] = at
+            }
+            return out
         }
 
         /// `frame`: this frame's arm, for the renderer; none before the first lift.

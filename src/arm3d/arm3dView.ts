@@ -470,7 +470,7 @@ export class Arm3DView {
     p.set1f('uLined', bound.shape.restCuff === undefined ? 0 : 1)
     const band = bound.lifted && bound.shape.restBand
     p.set3f('uBand', band ? band[0] : 0, band ? band[1] : 0, band ? 1 : 0)
-    setArm3DGround(gl, p, bound.groundClip, frame.held, bound.armMask)
+    setArm3DGround(gl, p, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised)
     p.set1f('uFadeTop', 0.26)
     p.setv('uLine', 3, line)
     p.set1f('uInk', bound.ink ?? ARM3D_INK)
@@ -491,7 +491,7 @@ export class Arm3DView {
    * The drawing laid on as held: over the sleeve and beside it, or (`only`) that one picture plainly over all; with
    * `rest`, laid on the rectangle the portrait's arm is carried to near its rest.
    */
-  private drawHeld(own: Arm3DOwn, bound: Arm3DBound, frame: Arm3DFrame, only?: WebGLTexture, alpha = frame.held!.near, rest = false): void {
+  private drawHeld(own: Arm3DOwn, bound: Arm3DBound, frame: Arm3DFrame, only?: WebGLTexture, alpha = frame.held!.near, rest = false, cut = 0): void {
     const { gl, heldProgram: p } = this
     const mesh = rest ? own.rest : own.held
     if (rest) {
@@ -510,6 +510,7 @@ export class Arm3DView {
     gl.activeTexture(gl.TEXTURE0)
     p.set1i('uHeld', 0)
     p.set1f('uAlpha', alpha)
+    p.set1f('uCut', cut)
     gl.disable(gl.DEPTH_TEST)
     if (only) {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -639,6 +640,15 @@ export class Arm3DView {
       gl.stencilFunc(gl.ALWAYS, ARM3D_STENCIL, ARM3D_STENCIL)
       drawn()
     }
+    // A bust's arm hanging is behind what the portrait draws over its arm all the way down, as drawn: come out in
+    // front below the elbow, its sleeve would step over the coat's side as she leans.
+    const hung = bound.shape.restFore === undefined ? smoothstep(0.93, 1, frame.hanging) : 0
+    // (The portrait's own arm laid under it there, too: wider than the tube where the sleeve flares.)
+    if (!drawn && hung >= 1 && frame.rest && frame.rest.alpha > 0.5) {
+      gl.stencilFunc(gl.ALWAYS, ARM3D_STENCIL, ARM3D_STENCIL)
+      this.drawHeld(own, bound, frame, bound.restArm.texture, 1, true, 0.5)
+      gl.disable(gl.DEPTH_TEST)
+    }
     const s = this.sleeveProgram
     gl.useProgram(s.program)
     setArm3DPlacing(s, frame, px)
@@ -646,10 +656,11 @@ export class Arm3DView {
     s.set1f('uFadeTop', 0.0001)
     s.set4f('uSolid', 1, 1, 1, 1)
     // Cut as the sleeve is (the program's last cut and textures would stand otherwise, the hand's picture bound there).
-    setArm3DGround(gl, s, bound.groundClip, frame.held, bound.armMask)
+    setArm3DGround(gl, s, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised)
     const last = this.drawn?.bound === bound && this.drawn.frame === frame ? this.drawn : null
     const sleeve = last?.sleeve ?? this.sleeveMesh(bound, pose, frame, px)
-    if (this.marked.length < sleeve.idx.length) this.marked = new Uint32Array(sleeve.idx.length)
+    // (Twice over: near hanging the two stretches overlap.)
+    if (this.marked.length < sleeve.idx.length * 2) this.marked = new Uint32Array(sleeve.idx.length * 2)
     const marked = this.marked
     // What the sleeve gains past a bent elbow is the elbow's once raised, whichever rows it wears (the upper sleeve's,
     // by their v the upper arm's: the portrait's front layers would come back over the elbow's point). Its
@@ -675,9 +686,10 @@ export class Arm3DView {
     const was = [at[2] - at[0], at[3] - at[1]]
     const moved = Math.hypot(pose.e[0] - pose.s[0] - was[0], pose.e[1] - pose.s[1] - was[1]) / Math.max(1e-6, Math.hypot(was[0], was[1]))
     const stays = (1 - smoothstep(0.08, 0.3, moved)) * smoothstep(0, 0.05, 1 - frame.hanging) * smoothstep(0.3, 0.6, frame.hanging)
+    const down = 0.36 + 0.14 * stays
     // The upper arm's stretch (none with `drawn`), then the forearm's after it, in one set of indices.
-    const upper = drawn ? 0 : along(-Infinity, 0.36 + 0.14 * stays, 0)
-    const end = along(0.5, Infinity, upper)
+    const upper = drawn ? 0 : along(-Infinity, down + (1.2 - down) * hung, 0)
+    const end = along(Math.max(0.5, 1.2 * hung), Infinity, upper)
     // The sleeve's own buffers, as the draw before sent them (the same numbers: nothing is sent again), read through
     // a vertex array without the sleeve's places in its pictures: those read as zeros, as a mark has them.
     own.sleeve.sendKept('pos', sleeve.pos)

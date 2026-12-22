@@ -178,9 +178,10 @@ const BORDER: usize = 8;
 
 /// `arm3DGroundClip`: where a held arm is cut away (red, its edge green) on a rect of the canvas:
 /// the drawing's own ground well inside it, about the upper arm and elbow as raised, not along the
-/// forearm. `portrait_on`: the portrait's own picture on a rect, softened. None when nothing is cut.
+/// forearm. `portrait_on`: the portrait's own picture on a rect, softened. `past`: however far past the elbow's end, too
+/// (a bust's sleeve hangs on there, off the drawing). None when nothing is cut.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w: [f64; 2], reach: f64, fore_reach: f64, portrait_on: &dyn Fn(Rect) -> Vec<u8>) -> Option<(Vec<u8>, Rect)> {
+pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w: [f64; 2], reach: f64, fore_reach: f64, portrait_on: &dyn Fn(Rect) -> Vec<u8>, past: bool) -> Option<(Vec<u8>, Rect)> {
     let points: Vec<[f64; 2]> = ground.iter().flatten().copied().collect();
     if points.is_empty() {
         return None;
@@ -202,6 +203,8 @@ pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w:
         let t = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
         (t, (x - a[0] - dx * t).hypot(y - a[1] - dy * t))
     };
+    let (ax, ay) = (e[0] - s[0], e[1] - s[1]);
+    let aa = (ax * ax + ay * ay).max(1e-6);
     let mut any = false;
     for p in 0..rw * rh {
         let x = rect.x + (p % rw) as f64 + 0.5;
@@ -217,11 +220,96 @@ pub(crate) fn ground_clip(ground: &[Vec<[f64; 2]>], s: [f64; 2], e: [f64; 2], w:
         let (_, up_d) = along(x, y, s, e);
         let (fore_t, fore_d) = along(x, y, e, w);
         let not_fore = 1.0 - smoothstep(0.12, 0.25, fore_t) * (1.0 - smoothstep(fore_reach * 0.9, fore_reach * 1.1, fore_d));
-        let zone = (1.0 - smoothstep(reach * 0.9, reach * 1.1, up_d)) * not_fore * (1.0 - smoothstep(0.02, 0.2, portrait[p * 4 + 3] as f64 / 255.0));
+        let about = (1.0 - smoothstep(reach * 0.9, reach * 1.1, up_d)).max(if past { smoothstep(1.0, 1.05, ((x - s[0]) * ax + (y - s[1]) * ay) / aa) } else { 0.0 });
+        let zone = about * not_fore * (1.0 - smoothstep(0.02, 0.2, portrait[p * 4 + 3] as f64 / 255.0));
         pixels[p * 4] = js_round(cut * zone * 255.0) as u8;
         pixels[p * 4 + 1] = js_round(edge * zone * 255.0) as u8;
         if cut * zone > 0.004 {
             any = true;
+        }
+    }
+    any.then_some((pixels, rect))
+}
+
+/// `arm3DBodyOver`: the body's picture (`size` over `area` of the canvas) in the coverage of `on`, a picture of `rect` a
+/// pixel each.
+pub(crate) fn body_over(on: &mut [u8], rect: Rect, body: &[u8], size: [usize; 2], area: Rect) {
+    let (rw, rh) = (rect.w as usize, rect.h as usize);
+    for row in 0..rh {
+        let y = ((rect.y + row as f64 + 0.5 - area.y) / area.h * size[1] as f64).floor();
+        if y < 0.0 || y >= size[1] as f64 {
+            continue;
+        }
+        for column in 0..rw {
+            let x = ((rect.x + column as f64 + 0.5 - area.x) / area.w * size[0] as f64).floor();
+            if x < 0.0 || x >= size[0] as f64 {
+                continue;
+            }
+            let o = (row * rw + column) * 4 + 3;
+            on[o] = on[o].max(body[(y as usize * size[0] + x as usize) * 4 + 3]);
+        }
+    }
+}
+
+/// `PAST`: how far past the gesture's box a held arm is still cut: the modelled sleeve is a little wider than any drawn.
+const PAST: f64 = 80.0;
+
+/// On the gesture's pixels: the gesture itself, the body its arm leaves, the figure without her drawn arm, and the
+/// portrait whole.
+pub(crate) struct HeldOn<'a> {
+    pub(crate) gesture: &'a [u8],
+    pub(crate) body: &'a [u8],
+    pub(crate) under: &'a [u8],
+    pub(crate) portrait: &'a [u8],
+}
+
+/// `arm3DHeldClip`: where a bust's held arm is cut away, on its gesture's box (`area`, `size` pixels of `on` over it)
+/// and `PAST` about it: the ground's red and green, its edge carried on past its box (the line of it below only where it
+/// runs down: one running along the picture's foot would go on as a thick stump), and in blue the forearm where the
+/// gesture draws none and what is under it already shows what the gesture does there. `forearm` (elbow, wrist): none for
+/// one that swings off its drawing.
+pub(crate) fn held_clip(ground: Option<&(Vec<u8>, Rect)>, on: &HeldOn, size: [usize; 2], area: Rect, forearm: Option<[[f64; 2]; 2]>) -> Option<(Vec<u8>, Rect)> {
+    let (x0, y0) = (area.x.floor() - PAST, area.y.floor() - PAST);
+    let rect = Rect { x: x0, y: y0, w: (area.x + area.w).ceil() + PAST - x0, h: (area.y + area.h).ceil() + PAST - y0 };
+    let (rw, rh) = (rect.w as usize, rect.h as usize);
+    let mut pixels = vec![0u8; rw * rh * 4];
+    let mut any = false;
+    for row in 0..rh {
+        let y = rect.y + row as f64 + 0.5;
+        for column in 0..rw {
+            let x = rect.x + column as f64 + 0.5;
+            let o = (row * rw + column) * 4;
+            pixels[o + 3] = 255;
+            if let Some((ground, g)) = ground {
+                let (gx, gy) = ((x - g.x).floor(), (y - g.y).floor());
+                if gx >= -PAST && gx < g.w + PAST && gy >= -PAST && gy < g.h + PAST {
+                    let i = (gy.clamp(0.0, g.h - 1.0) as usize * g.w as usize + gx.clamp(0.0, g.w - 1.0) as usize) * 4;
+                    let above = ((g.h as usize).saturating_sub(1 + BORDER * 2) * g.w as usize + gx.clamp(0.0, g.w - 1.0) as usize) * 4;
+                    let line = if gy < g.h - BORDER as f64 { ground[i + 1] } else { ground[i + 1].min(ground[above + 1]) };
+                    pixels[o] = ground[i].saturating_add(ground[i + 1] - line);
+                    pixels[o + 1] = line;
+                }
+            }
+            if let Some([e, w]) = forearm {
+                // (Past the box as at its edge: the sleeve cut within it alone would leave a strip standing beside.)
+                let lx = ((x - area.x) / area.w * size[0] as f64).floor().clamp(0.0, size[0] as f64 - 1.0);
+                let ly = ((y - area.y) / area.h * size[1] as f64).floor().clamp(0.0, size[1] as f64 - 1.0);
+                let i = (ly as usize * size[0] + lx as usize) * 4;
+                let undrawn = 1.0 - smoothstep(0.0, 0.6, on.gesture[i + 3] as f64 / 255.0);
+                if undrawn > 0.0 {
+                    let b = on.body[i + 3] as f64 / 255.0;
+                    let u = on.under[i + 3] as f64 / 255.0 * (1.0 - b);
+                    let p = on.portrait[i + 3] as f64 / 255.0;
+                    let mut off = 255.0 * (b + u - p).abs();
+                    for c in 0..3 {
+                        off += (on.body[i + c] as f64 * b + on.under[i + c] as f64 * u - on.portrait[i + c] as f64 * p).abs();
+                    }
+                    let (vx, vy) = (w[0] - e[0], w[1] - e[1]);
+                    let along = ((x - e[0]) * vx + (y - e[1]) * vy) / (vx * vx + vy * vy).max(1e-6);
+                    pixels[o + 2] = js_round(255.0 * undrawn * (1.0 - smoothstep(24.0, 72.0, off)) * smoothstep(-0.05, 0.1, along)) as u8;
+                }
+            }
+            any |= pixels[o] > 1 || pixels[o + 2] > 1;
         }
     }
     any.then_some((pixels, rect))
