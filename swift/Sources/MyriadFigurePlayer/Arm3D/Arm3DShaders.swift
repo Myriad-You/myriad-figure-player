@@ -361,8 +361,10 @@ extension Arm3D {
 
         fragment float4 wholeFragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]],
                                       texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]]) {
-            // (In the arm's target, its rows up from the bottom: `rows` less the row is the row down.)
-            float3 p = float3(float2(v.at.x, u.j.z - v.at.y) * u.j.xy, 1.0);
+            // (In the arm's target, its rows up from the bottom: the rows there are less the row is the row down. On her
+            // surface as kept (`rows` 1) they count down from the top, from where her canvas starts in it.)
+            float2 local = v.at.xy - u.sides.zw;
+            float3 p = float3(float2(local.x, u.rows.x > 0.0 ? local.y : u.j.z - local.y) * u.j.xy, 1.0);
             float2 q = float2(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
             float2 uv = (q - u.pic_map.xy) * u.pic_map.zw;
             float along = smoothstep(-0.12, 0.0, dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw));

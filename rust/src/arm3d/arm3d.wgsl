@@ -401,8 +401,10 @@ fn full_vs(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn whole_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    // (In the arm's target, its rows up from the bottom: `rows` less the row is the row down.)
-    let p = vec3<f32>(vec2<f32>(at.x, u.j.z - at.y) * u.j.xy, 1.0);
+    // (In the arm's target, its rows up from the bottom: the rows there are less the row is the row down. On her
+    // surface as kept (`rows` 1) they count down from the top, from where her canvas starts in it.)
+    let local = at.xy - u.sides.zw;
+    let p = vec3<f32>(vec2<f32>(local.x, select(u.j.z - local.y, local.y, u.rows.x > 0.0)) * u.j.xy, 1.0);
     let q = vec2<f32>(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
     let uv = (q - u.pic_map.xy) * u.pic_map.zw;
     let along = smoothstep(-0.12, 0.0, dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw));

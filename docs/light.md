@@ -218,7 +218,8 @@ pixel unfiltered, `ahead` at mip level `(0.5 + 2.5·f) × (1 − skin)`, `hairAh
 layers lie at rest: a layer's turning does not turn them.
 
 A modelled arm is not in the light atlas. As it is laid over the figure it is laid on the kept surface too, by its
-own coverage: flat (normal 128, 128) at height 0.9, and where its bare hand and wrist are at 1. Both are in front
+own coverage: flat (normal 128, 128) at height 0.9, and where its bare hand and wrist are at 1 (held as drawn, the
+drawn hand laid where the modelled one is not is hand too). Both are in front
 of all the rest (a light atlas's heights end at 0.88), so nothing casts a shadow on the arm but its own hand, and
 what lies behind a raised hand (hair, the body's edge) does not show through in its shading; the hand, by its
 height, is lit as the face is wherever it is held (§4), the sleeve as the body beside it. What

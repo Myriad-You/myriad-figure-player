@@ -128,7 +128,8 @@ export function drawArm3DGap(kit: Arm3DPassKit, bound: Arm3DBound, pose: Arm3DPo
 
 /**
  * The whole drawn hand, held as drawn, where it lies now: into the bound target over what is drawn (the caller
- * keeps it off the modelled hand), or (`solid`) only where it lies, for the gap pass's cover.
+ * keeps it off the modelled hand), or (`solid`) only where it lies, for the gap pass's cover and the hand's mark on
+ * the figure's surface for the light.
  */
 export function drawArm3DWhole(kit: Arm3DPassKit, bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, t: Arm3DTarget, px: number, solid: boolean): void {
   // In the drawn shape and where it was drawn (the elbow there, the hand near): the shape alone would hold the

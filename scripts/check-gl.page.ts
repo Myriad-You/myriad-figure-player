@@ -11,7 +11,7 @@ import { FIGURE_CANVAS, modelledFigure } from '../src/arms/armFigure.test-suppor
 import { Anime25DArmVariants } from '../src/arms/armVariantPresenter'
 import { AtlasReader, readAtlasOnPage } from '../src/bind/atlasReads'
 import { runSteps } from '../src/bind/steps'
-import { FIGURE_LIGHT_PRESETS } from '../src/light/light'
+import { FIGURE_ARM_HEIGHT, FIGURE_HAND_HEIGHT, FIGURE_LIGHT_PRESETS } from '../src/light/light'
 import { makeFigureLightAtlas } from '../src/light/lightAtlas'
 import { FigureLighting } from '../src/light/lightPass'
 import { Anime25DBasicDriving } from '../src/motion/basicDriving'
@@ -54,8 +54,12 @@ export interface GlReport {
   cast: { hair: number, collar: number, cord: number, lock: number, arm: number, sharpened: number }
   /** How many pixels an editor's tint changed, and how many of them to the lightness times the tint's. */
   tint: { changed: number, exact: number }
-  /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
-  arms: { modelled: string[], warned: string[] }
+  /**
+   * The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was
+   * warned; and how many pixels of bare skin the left one draws, whose gesture keeps its whole drawn hand, and of those
+   * how many the figure's surface for the light has at a sleeve's height.
+   */
+  arms: { modelled: string[], warned: string[], skin: number, low: number }
   /**
    * The atlas's layers as the player reads them, against a canvas kept on the CPU (willReadFrequently): how many bytes
    * the page's read and the worker's have otherwise, and how many a plain canvas has (0: this browser, on this
@@ -221,7 +225,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [] }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [], skin: 0, low: 0 }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -413,9 +417,35 @@ async function arms(report: GlReport): Promise<void> {
       gl.clear(gl.COLOR_BUFFER_BIT)
       presenter.drawModelled(presenter.drawnArms(), FIGURE_CANVAS.width, FIGURE_CANVAS.height, () => {})
     }
-    const pixels = new Uint8Array(canvas.width * canvas.height * 4)
-    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    const { width, height } = canvas
+    const pixels = new Uint8Array(width * height * 4)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
     report.drawn.arms = covered(pixels)
+    // Again onto a surface for the light too: a hand's skin, modelled or the drawn hand laid by it, is at a hand's height.
+    const framebuffer = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+    const texture = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+    const stencil = gl.createRenderbuffer()
+    gl.bindRenderbuffer(gl.RENDERBUFFER, stencil)
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, width, height)
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    presenter.drawModelled(presenter.drawnArms(), width, height, () => {}, { framebuffer, height: FIGURE_ARM_HEIGHT, hand: FIGURE_HAND_HEIGHT, redraw: () => {} })
+    const surface = new Uint8Array(pixels.length)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, surface)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    // (The figure's skin is far lighter than its sleeves: SKIN and SLEEVE, armFigure.test-support.)
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (i / 4 % width >= width / 2 || pixels[i + 3]! < 255 || surface[i + 3]! < 255 || pixels[i + 1]! < 180) continue
+      report.arms.skin += 1
+      if (surface[i + 2]! < (FIGURE_ARM_HEIGHT + FIGURE_HAND_HEIGHT) / 2 * 255) report.arms.low += 1
+    }
     report.glError ||= gl.getError()
   }
   finally {
