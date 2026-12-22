@@ -6,7 +6,7 @@ import type { Anime25DRenderFrame } from '../render/renderer'
 import type { AtlasSource, CroppedLayerPixels } from '../render/webglRuntime'
 import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
 import type { Arm3DBakePass } from './arm3dBake'
-import type { Arm3DBone } from './arm3dCarry'
+import type { Anime25DWornPoint, Arm3DBone } from './arm3dCarry'
 import type { Arm3DWear } from './arm3dLook'
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
@@ -19,7 +19,7 @@ import { applyBodyLift } from '../body/bodyLift'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { readLayerPixels } from '../render/webglRuntime'
 import { ARM3D_ELBOW_FROM } from './arm3dBake'
-import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm } from './arm3dCarry'
+import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm, arm3DWornHanging, arm3DWornNow } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
@@ -249,6 +249,8 @@ export class Arm3DSide {
   private time: number | null = null
   private dt = 0
   private body: Arm3DBodyFrame | undefined
+  /** This frame's pose before the body's lean, which what it wears goes with. */
+  private unleaned: Arm3DPose | null = null
   /**
    * How far the modelled arm is shown over the drawn one: a bust's always (its portrait's hand is off the picture,
    * and the two would never quite match where they hand over); a standing figure's (its hand drawn hanging) only
@@ -1045,6 +1047,7 @@ export class Arm3DSide {
       }
       pose = { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried) }
     }
+    this.unleaned = pose
     this.carryTo(pose)
     // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
     for (const cloth of this.cloths) cloth.step(pose.s, pose.e, pose.w, 1 - this.restNear, Math.min(1 / 30, this.dt))
@@ -1162,6 +1165,22 @@ export class Arm3DSide {
       layer.deformed.set(layer.rest)
       layer.geometryDirty = true
     }
+  }
+
+  /**
+   * For a point of what it wears: as the arm hangs → where that is drawn now (`now`), or the other way, for the middle
+   * of a piece (`hanging`); on `bone`, or the one it goes with. Null while it leaves them to the drawn arm, and before
+   * its first frame.
+   */
+  wornPoint(to: 'now' | 'hanging', x: number, y: number, bone?: number): Anime25DWornPoint | null {
+    const { hanging, unleaned: pose, body } = this
+    if (!hanging || !pose || this.presence <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) return null
+    const lean = (px: number, py: number): readonly [number, number] => {
+      if (!body) return [px, py]
+      const [qx, qy] = arm3DOnBody([px, py, 0], body)
+      return [qx, qy]
+    }
+    return (to === 'now' ? arm3DWornNow : arm3DWornHanging)(x, y, { hanging, pose, lean }, bone)
   }
 
   /** Whether it hands back to the drawn arm where it hangs: its gestures do not share one look (`arm3DOneLook`). */

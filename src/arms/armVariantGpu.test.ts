@@ -765,9 +765,19 @@ test('a band on the forearm goes up with the modelled arm and comes back to wher
         const at = [box.x + box.w / 2 + up[0], box.y + box.h / 2 + up[1]]
         const along = ((at[0] - e[0]) * (w[0] - e[0]) + (at[1] - e[1]) * (w[1] - e[1])) / ((w[0] - e[0]) ** 2 + (w[1] - e[1]) ** 2)
         assert.ok(along > 0 && along < 1, `on the forearm: ${along}`)
+        // An editor finds it there, and where it hangs from there.
+        const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2]
+        const now = presenter.wornPoint('R', 'now', cx, cy)!
+        assert.ok(near([now.x, now.y], at, 0.01), `${now.x} ${now.y} ${at}`)
+        const back = presenter.wornPoint('R', 'hanging', now.x, now.y, now.bone)!
+        assert.ok(near([back.x, back.y], [cx, cy], 0.01) && back.bone === now.bone, `${back.x} ${back.y}`)
+        const m = band.layerTransform
+        assert.ok(Math.abs(Math.hypot(m[0] * m[4] - m[3] * m[1]) - now.stretch) < 1e-4)
+        assert.equal(presenter.wornPoint('R', 'now', Number.NaN, 0), null)
       }
       else {
         assert.deepEqual([up, band.follows, band.frameOpacity], [[0, 0], false, 0])
+        assert.equal(presenter.wornPoint('R', 'now', box.x, box.y), null)
       }
       presenter.request('R', null)
       assert.ok(near(step(3.1, 150), [0, 0], 0.5))
