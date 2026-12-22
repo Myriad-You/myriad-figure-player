@@ -163,12 +163,12 @@ test('an outfit is taken with what its arms wear and a preview\'s colours on the
     // A gesture's own picture is made in the preview's colours already: its layer is not turned again.
     const [layer] = taken.layers
     const colours = { recolor: [{ layers: [layer.source.name], hue: 40, saturation: 0, lightness: 0 }] }
-    stage.previewEdits(colours)
-    assert.ok(layer.editLook?.shift)
-    const own = layer.ownTexture
-    layer.ownTexture = {} as WebGLTexture
     taken.marks.show = () => {}
     taken.armVariants.modelledArms = () => [{ arm: { gestures: [{ layer }] } }]
+    stage.previewEdits(colours)
+    assert.ok(layer.editLook?.shift, 'one drawn off the atlas is')
+    const own = layer.ownTexture
+    layer.ownTexture = {} as WebGLTexture
     stage.previewEdits({ ...colours })
     layer.ownTexture = own
     assert.equal(layer.editLook, undefined)

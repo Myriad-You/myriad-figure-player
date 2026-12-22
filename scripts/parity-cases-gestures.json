@@ -122,5 +122,15 @@
     "seconds": 2,
     "width": 628,
     "height": 837
+  },
+  {
+    "name": "chin-between-texels",
+    "driver": {
+      "handChinL": 1,
+      "handChinR": 1
+    },
+    "seconds": 2,
+    "width": 675,
+    "height": 900
   }
 ]

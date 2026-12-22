@@ -484,7 +484,10 @@ extension Arm3D {
             return n;
         }
 
-        fragment float4 gap2Fragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]], texture2d<float> t0 [[texture(0)]]) {
+        fragment float4 gap2Fragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], texture2d<float> t0 [[texture(0)]]) {
+            // The mask's own texel (the web's is read NEAREST): a hole's colour lies where a gap's marks do beside it, and
+            // read between the two would be neither.
+            constexpr sampler cs(filter::nearest, address::clamp_to_edge);
             const int min_core = 18;
             float2 uv = v.at.xy * u.pixel.xy;
             float2 step_ = u.pixel.zw;
