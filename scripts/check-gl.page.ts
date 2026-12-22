@@ -182,9 +182,12 @@ function castOnGarment(): GlReport['cast'] {
   const skin = (sharpened = false): void => {
     column(0, WIDTH, 0.58)
     column(40, 60, 0.86)
-    // The edges of a lock, and of one over another, as Catmull-Rom has them: too high, and turned to the side.
+    // The edges of locks over one another as Catmull-Rom has them: too high beside too low, and turned to the side.
     if (sharpened) {
-      for (const x of [40, 46, 52, 59]) column(x, x + 1, 0.91, 0.7)
+      for (let x = 40; x < 60; x += 4) {
+        column(x, x + 2, 0.91, 0.7)
+        column(x + 2, x + 4, 0.81, 0.7)
+      }
     }
     for (let i = 0; i < 8; i += 1) {
       column(120 + i * 40, 140 + i * 41, 1)
