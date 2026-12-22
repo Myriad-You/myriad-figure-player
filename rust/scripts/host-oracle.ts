@@ -97,6 +97,14 @@ const CASES: Case[] = [
     every: 97,
   },
   {
+    // Held where her package says, off its drawing: what is drawn under it is not there to be touched, and is again as it hangs.
+    name: 'a modelled arm held off where it was drawn',
+    figure: BAKE,
+    changes: [24, 25, 26].map((i): Put => [['layers', i, 'armVariant', 'held'], { out: 0.1, up: 0.25 }]),
+    stretches: [{ driver: { handWaveL: 1 }, frames: 90 }, { driver: { handWaveL: 0, handChestL: 1 }, frames: 6 }, { driver: { handChestL: 0 }, frames: 90 }],
+    every: 97,
+  },
+  {
     // Her fringe gone (it shows as her mouth opens), her scalp drawn over her forehead is what is touched there.
     name: 'her scalp over her forehead',
     figure: TEST,

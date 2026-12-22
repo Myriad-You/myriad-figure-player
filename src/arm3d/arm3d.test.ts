@@ -614,8 +614,10 @@ test('what a gesture draws under its arm fades as the arm is put off it, a littl
   // [before, the elbow, put, dt] → after; hanging at (0, 100), drawn at (50, 100), of an upper arm of 100.
   const cases = [
     [0, [25, 100, 40], true, 0.01, 0],
-    [0.45, [25, 107.5, 40], true, 0.01, 0.5],
-    [0, [25, 107.5, 0], true, 0.01, 0.1],
+    [0, [25, 105, 40], true, 0.01, 0],
+    [0, [25, 107, 40], true, 0.01, 0.1],
+    [0.45, [25, 105, 0], true, 0.01, 0.55],
+    [0.45, [25, 103, 0], true, 0.01, 0.35],
     [0.95, [-30, 100, 0], true, 0.02, 1],
     [0.45, [60, 140, 0], false, 0.01, 0.45],
     [0.45, [40, 100, 0], false, 0.01, 0.35],

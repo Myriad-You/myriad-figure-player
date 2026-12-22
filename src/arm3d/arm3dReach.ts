@@ -162,7 +162,8 @@ export function arm3DBared(before: number, e: V3, hangs: V3, drawn: V3, upper: n
   const vx = e[0] - hangs[0]
   const vy = e[1] - hangs[1]
   const along = Math.max(0, Math.min(1, (vx * ux + vy * uy) / Math.max(1e-9, ux * ux + uy * uy)))
-  const to = smoothstep(0.03, 0.12, len([vx - ux * along, vy - uy * along, 0]) / upper)
+  // Wholly, or not at all: half through, the body would show in it for as long as the arm stays there.
+  const to = len([vx - ux * along, vy - uy * along, 0]) > upper * (before > 0 ? 0.04 : 0.06) ? 1 : 0
   const step = dt / 0.1
   return Math.max(before - step, Math.min(put ? before + step : before, to))
 }

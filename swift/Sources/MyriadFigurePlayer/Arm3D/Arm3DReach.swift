@@ -130,7 +130,7 @@ extension Arm3D {
         let ux = drawn.x - hangs.x, uy = drawn.y - hangs.y
         let vx = e.x - hangs.x, vy = e.y - hangs.y
         let along = clamp((vx * ux + vy * uy) / fmax(ux * ux + uy * uy, 1e-9), 0, 1)
-        let to = smoothstep(0.03, 0.12, len(V3(vx - ux * along, vy - uy * along, 0)) / upper)
+        let to: Double = len(V3(vx - ux * along, vy - uy * along, 0)) > upper * (before > 0 ? 0.04 : 0.06) ? 1 : 0
         let step = dt / 0.1
         return fmax(before - step, fmin(put ? before + step : before, to))
     }
