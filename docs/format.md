@@ -22,6 +22,7 @@ report it: the disagreement is a defect in one of them.
 9. [Pose JSON](#9-pose-json)
 10. [Changes from version 7 to version 8](#10-changes-from-version-7-to-version-8)
 11. [Changes from version 8 to version 9](#11-changes-from-version-8-to-version-9)
+12. [Changes from version 9 to version 10](#12-changes-from-version-9-to-version-10)
 
 ---
 
@@ -202,6 +203,7 @@ Versions defined by this document:
 | 7 | `"anime-2.5d-rig"` | Frozen. **The version writers emit today.** |
 | 8 | `"myriad-figure"` | Defined and read now. |
 | 9 | `"myriad-figure"` | Defined and read now: version 8 with a figure split into pieces (§5.14). The current form the reference runtime holds every package in. |
+| 10 | `"myriad-figure"` | Read by the TypeScript player only, so far: version 9 with layers that change places and are cut to others (§5.15). The Rust and Swift players, the export tool and the server refuse it until they read it. The edit tool does not know `drawing` yet: do not give it one, or a layer it takes off stays named there. |
 
 > **Writers emit version 7.**
 >
@@ -209,7 +211,8 @@ Versions defined by this document:
 > to emitting a version only once every reader it reaches reads that version. That includes servers that validate
 > uploaded or stored packages, other players, and tools. Until then, write version 7.
 >
-> A reader written today must read 7, 8 and 9.
+> A reader written today must read 7, 8 and 9. Write version 10 only for a package that has a `drawing` (§5.15), and only
+> where every reader it reaches reads it.
 >
 > Reading version 9 means drawing its pieces as §5.14.5 says. The reference player's TypeScript, Rust and Swift stages
 > do.
@@ -220,9 +223,9 @@ A reader refuses a package whose `version` it does not read. It does not fall ba
 
 - `isAnime25DPlayback` returns `false`.
 - `readAnime25DPlayback` and `writeAnime25DPlayback` throw a `FigureError` with code `anime25dPlaybackVersion` and
-  params `version` (the value found, as a string) and `read` (the versions read, as `"7, 8, 9"`). The English fallback
+  params `version` (the value found, as a string) and `read` (the versions read, as `"7, 8, 9, 10"`). The English fallback
   message is `This figure package is of version {version}; this player reads versions {read}.`
-- The list of versions read is exported as `ANIME25D_PLAYBACK_VERSIONS_READ` (`[7, 8, 9]`, oldest first).
+- The list of versions read is exported as `ANIME25D_PLAYBACK_VERSIONS_READ` (`[7, 8, 9, 10]`, oldest first; the Rust and Swift players' own lists end at 9).
 
 ### 3.3 Fixed sub-block versions
 
@@ -288,6 +291,17 @@ of it the same text when the version 7 document had its identity first (`kind`, 
 `engineUrl`, `license`, `copyright` are present), as the reference writer lays it out. A document with its keys in
 another order (the server's store keeps keys sorted, §1.3) comes back with its identity where `kind` was, so the same
 value in a different key order. The package id (§1.3) does not depend on key order.
+
+The conversion between 9 and 10 renames only the `version`, and carries what version 10 defines:
+
+- Writing a version 9 package as version 10, a `drawing` field it holds undefined (§2.5) is carried in place as
+  `drawing@9`. A package that already holds a `drawing@9` cannot be written so (`anime25dPlaybackUnconvertible`, params
+  `version` 10 and `field` `drawing@9`).
+- Writing version 9, 8 or 7, `drawing@9` is written back as `drawing`. A package with a `drawing` cannot be written in
+  any of them (`anime25dPlaybackUnconvertible`, params the version and `field` `drawing`): a tool that means it to be
+  drawn in its array order takes the `drawing` out first.
+- Reading version 10 gives the document itself: what the runtime holds is version 9's form, with the `drawing` a version
+  10 package may add.
 
 Converting version 9 → 9 returns the document itself. Reading version 8 returns a copy.
 
@@ -423,8 +437,9 @@ one without it. Several fields behave differently on a standing figure, and each
 ### 5.2 Drawing order
 
 Layers are drawn in array order: the first layer is drawn first, at the back. Each later layer is drawn over the ones
-before it. On a standing figure the player may swap the order of the two legs from frame to frame. A layer's `z`
-(§5.3) does not reorder drawing.
+before it. On a standing figure the player may swap the order of the two legs from frame to frame. A version 10
+package may move layers to another place as the head turns (§5.15.1); the array is their order with the head at rest. A
+layer's `z` (§5.3) does not reorder drawing.
 
 ### 5.3 `layers`
 
@@ -1330,6 +1345,76 @@ the atlas moves and rewrites the masks with the layers' cuts, and does not draw 
   tools that edit a figure; the player does not read them. It reads a `label` only for the kind of thing a piece is, where
   its id does not say (§5.10.1).
 
+### 5.15 `drawing` (version 10)
+
+Optional. How layers are drawn beyond their array order: which change places as the head turns, and which are cut to
+others. Without it, and in every earlier version, layers are drawn as §5.2 says, whole.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `version` | number | yes | 1 |
+| `switches` | array | no | at most 128 (§5.15.1) |
+| `clips` | array | no | at most 128 (§5.15.2) |
+
+Layers are named by their `name`. A name stands for every layer that has it, and for the pieces the player cuts out of
+those layers itself (§5.10); each must be a layer of the package. A list of names holds 1 to 128.
+
+A player that does not read version 10 refuses the package (§3.2); it does not draw it in its array order. A writer
+keeps the array order right for the head at rest all the same: that is what every other version of the package shows.
+
+#### 5.15.1 Switches
+
+A switch draws its layers in another place in the stack while the head is turned past an angle: a bow on the side of
+the head goes behind the hair as that side turns away.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `layers` | array of string | yes | what moves |
+| `axis` | string | yes | `"headYaw"` or `"headPitch"` |
+| `past` | number | yes | [−1, 1] |
+| `back` | number | yes | [−1, 1], at least 0.02 from `past` |
+| `under` | string | one of the two | not one of `layers` |
+| `over` | string | one of the two | not one of `layers` |
+| `seconds` | number | no | [0, 2]; 0.15 when absent |
+
+- The axis is read as the stage draws the frame, after the motion envelope and the pose's own inertia: the same value
+  that picks the turn keyforms (§5.8), ±1 the full turn.
+- **When.** With `past` > `back`, the switch turns on when the value is ≥ `past` and off when it is ≤ `back`. With
+  `past` < `back`, on when it is ≤ `past` and off when it is ≥ `back`. Between the two it stays as it is, so a head that
+  sways there does not flicker. A figure drawn for the first time between the two is off.
+- **Where.** On, its layers are drawn directly before the first layer named `under`, or directly after the last one
+  named `over`, by those layers' places in the array (whether or not another switch has moved them). They keep their
+  order among themselves.
+- **How.** The switch has a share, 0 off to 1 on, which runs from one to the other at a constant rate over `seconds` of
+  the figure's own time, and turns round where it is when the head turns back. The first frame drawn of a package has
+  it at 0 or 1 at once. While the share `s` is between, each of its layers is drawn in both places: in the new one at
+  `min(1, 2s)` of its opacity, in its own at `min(1, 2 − 2s)`. So one of the two is always whole: where nothing lies
+  between them the layer is never seen through, and where something does, it fades from over it to under it. With
+  `seconds` 0 it changes at once; use that where the layers do not lie over what they pass, or are hidden there.
+- What the player draws again over a modelled arm (§5.3.6) keeps to it: a layer moved to one that lies behind the arm is
+  not drawn over the arm, one moved to a layer drawn over it is.
+- A layer in several switches (one for each side of the turn) is drawn in the place of each that is on, and in its own
+  at the least any of them leaves it.
+
+#### 5.15.2 Clips
+
+A clip draws its layers only where others are, only where others are not, or both: a blush inside the face and outside
+the hair over it, teeth inside the mouth.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `layers` | array of string | yes | what is cut. A layer is in one clip at most, and is not an eye's iris (`irides…`, `iris-silly`, `lovestruck-heart`), which is cut to its eye white already. |
+| `inside` | array of string | one or both | not one of the clip's `layers` |
+| `outside` | array of string | one or both | not one of the clip's `layers` |
+
+- Each pixel of its layers is multiplied by `I · (1 − O)`. `I` is how much of the pixel the layers of `inside` cover
+  together (1 without `inside`), `O` how much those of `outside` do (0 without). Several cover `1 − Π(1 − aᵢ)`, `aᵢ` the
+  alpha of each one's drawing there, as it lies this frame. So the cut edge is as soft as the drawing's own.
+- A mask is its layers' drawing alone: whatever their opacity (a mouth fading in cuts its teeth to its whole shape, and
+  they fade by their own `fade`), whether they are covered, and whether they are cut themselves.
+  A layer part way through a switch counts once.
+- The mask has one texel for each pixel of the drawing buffer, whatever part of it the layers take up.
+
 ## 6. Pose corrections
 
 Pose corrections are authored residuals added to the head and hair at combinations of pose axes, for example a turn
@@ -1560,7 +1645,8 @@ versions.
 | `time` | number | The stage's clock when the pose was taken |
 | `driver` | record | Every driver field as it stood (below). This is the pose's meaning. It is not read to draw it. |
 | `frame` | record | `viewWidth`, `viewHeight`, `bodyPivotX`, `bodyPivotY`, `bodyRotationCosine`, `bodyRotationSine`, `bodyBendHeight`, `time`, `eyeCry` (numbers), and optionally `bodyLift`: `centerX`, `upperY`, `lowerY`, `amount` and the optional `pitch`, `depth`, `shoulderY` |
-| `order` | u16 | The drawn layers' indices in drawing order: a permutation of 0 … n−1 |
+| `order` | u16 | The drawn layers' indices in drawing order, before any switch (§5.15.1) moves them: a permutation of 0 … n−1 |
+| `switched` | array of number, optional | Each of the package's switches' share, in their order. Absent for a package without any |
 | `layers` | array | One per drawn layer (below) |
 | `collar` | f32 or `null` | The collar clip's vertices, when the figure has one |
 | `mouth` | record or `null` | The live mouth's shape: `wide`, `round`, `narrow` (the rest of the weight is the plain open mouth) |
@@ -1585,7 +1671,8 @@ or let down from a gesture it had come to, and while `aimArm` holds it).
 **Optional fields.** `browOverHair` and `switching` are in every pose written since 0.5.0 and in none before it; both
 are version 2. Without `browOverHair` a pose is drawn with the brows showing as the live figure's do at that moment;
 without `switching` an arm is drawn as one that is there. When present each must be a finite number, or the pose is
-refused. A reader from before 0.5.0 ignores both.
+refused. A reader from before 0.5.0 ignores both. `switched` is in a pose of a package with switches alone, which no
+earlier reader draws; without it no layer is moved. When present it must have one finite number for each switch.
 
 The layers, `order`, collar and arms are those of the player's prepared figure. That is not the package's `layers`
 array one for one, because the player may split, drop or cut out layers. Their counts and lengths must match the
@@ -1677,4 +1764,14 @@ switches that version 1 keeps under other keys (§9.3).
 - [ ] A version 8 package is a version 9 package with no pieces, but for its `version`. Fields a version 7 or 8
       document held under the names version 9 defines are carried as `<name>@8` (§3.4).
 - [ ] Writers keep emitting version 7 until every reader they reach reads version 9, pieces drawn as §5.14.5 says
+      (§3.1).
+
+## 12. Changes from version 9 to version 10
+
+- [ ] `version`: `9` → `10`. Everything version 9 defines is unchanged.
+- [ ] New: the playback's optional `drawing`, with layers that change places as the head turns and layers cut to others
+      (§5.15). Pose JSON gains the optional `switched` (§9.4), its version the same.
+- [ ] A version 9 package is a version 10 package with no `drawing`, but for its `version`. A field a version 9 document
+      held undefined under that name is carried as `drawing@9` (§3.4).
+- [ ] Writers write version 10 only for a package with a `drawing`, and only where every reader they reach reads it
       (§3.1).

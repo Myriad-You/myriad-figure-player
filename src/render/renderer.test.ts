@@ -1,4 +1,5 @@
 import type { CollarClipMesh } from '../clothes/collarRuntime'
+import type { Anime25DDrawClip } from '../package/drawing'
 import type { Anime25DPlaybackLayer } from '../package/types'
 import type {
   Anime25DRenderableLayer,
@@ -486,6 +487,68 @@ test('layers drawn again onto the figure\'s surface leave out what carries a tex
   assert.deepEqual(drawn(false), ['draw:frontHair:6', 'draw:cape:9'])
 })
 
+test('a clip paints its mask by the layers it is cut to and draws only its own layers through it', () => {
+  function draw(clips?: Anime25DDrawClip[], blush = 1): { calls: string[], drawCalls: number } {
+    const calls: string[] = []
+    let boundVao = 'none'
+    const gl = fakeGl(calls, vao => { boundVao = vao }, () => boundVao)
+    const work = createAnime25DFrameWork()
+    const layers = [renderLayer('face', 'face', 1, 18), renderLayer('lock', 'front-hair', 0, 12), renderLayer('blush', 'accent-blush', blush, 6)]
+    drawAnime25DFrame(gl, 'program' as unknown as WebGLProgram, fakeBindings(), layers, 'atlas' as unknown as WebGLTexture, null, {
+      viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
+    }, work, false, clips)
+    return { calls, drawCalls: work.drawCalls }
+  }
+  const told = (calls: string[]) => calls.filter(call => /^(?:draw|blendFunc|bindFramebuffer|clear$|uniform2f:eyeMaskChannel)/.test(call))
+  const plain = draw()
+  assert.deepEqual(draw([]), plain, 'a package without clips draws as ever')
+  assert.deepEqual(draw([{ layers: ['blush'], inside: ['face'] }], 0).calls.filter(call => call.startsWith('draw:')), ['draw:face:18'], 'nor a mask for what is not showing')
+  const cut = draw([{ layers: ['blush'], inside: ['face'], outside: ['lock'] }])
+  assert.deepEqual(told(cut.calls), [
+    'clear',
+    'bindFramebuffer:mask',
+    'bindFramebuffer:mask',
+    'clear',
+    'draw:face:18',
+    'blendFunc:0:771',
+    // However faint the lock is: a mask is its drawing alone.
+    'draw:lock:12',
+    'blendFunc:1:771',
+    'bindFramebuffer:none',
+    'draw:face:18',
+    'uniform2f:eyeMaskChannel:1:0',
+    'draw:blush:6',
+    'uniform2f:eyeMaskChannel:0:0',
+  ])
+  assert.equal(cut.drawCalls, plain.drawCalls + 2)
+})
+
+test('every layer, in a mask and on the figure, is drawn from the atlas on the frame its mask is made too', () => {
+  const calls: string[] = []
+  let boundVao = 'none'
+  const gl = fakeGl(calls, vao => { boundVao = vao }, () => boundVao)
+  const bound = new Map<number, unknown>()
+  let unit = 0
+  const drawnFrom: unknown[] = []
+  Object.assign(gl, {
+    activeTexture: (at: number) => { unit = at - gl.TEXTURE0 },
+    bindTexture: (_target: number, texture: unknown) => { bound.set(unit, texture) },
+    drawElements: () => { drawnFrom.push(bound.get(0)) },
+  })
+  const clips: Anime25DDrawClip[] = [{ layers: ['blush'], inside: ['face'] }]
+  const bindings = fakeBindings()
+  // Part way through a switch, the face is in two places; its mask takes it once.
+  const face = renderLayer('face', 'face', 1, 18)
+  const blush = renderLayer('blush', 'accent-blush', 1, 6)
+  for (let frame = 0; frame < 2; frame += 1) {
+    drawnFrom.length = 0
+    drawAnime25DFrame(gl, 'program' as unknown as WebGLProgram, bindings, [face, blush, face], 'atlas' as unknown as WebGLTexture, null, {
+      viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
+    }, undefined, false, clips, [face, blush])
+    assert.deepEqual(drawnFrom, ['atlas', 'atlas', 'atlas', 'atlas'], `frame ${frame}`)
+  }
+})
+
 function renderLayer(
   name: string,
   role: string,
@@ -570,6 +633,10 @@ function fakeGl(
     REPLACE: 11,
     ALWAYS: 20,
     EQUAL: 21,
+    ZERO: 0,
+    ONE: 1,
+    ONE_MINUS_SRC_ALPHA: 771,
+    blendFunc: (source: number, target: number) => calls.push(`blendFunc:${source}:${target}`),
     clearColor: () => calls.push('clearColor'),
     createTexture: () => 'maskTexture' as unknown as WebGLTexture,
     createFramebuffer: () => 'mask' as unknown as WebGLFramebuffer,

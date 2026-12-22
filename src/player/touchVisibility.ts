@@ -1,6 +1,8 @@
+import type { Anime25DDrawing } from '../package/drawing'
 import type { Anime25DRenderableLayer, Anime25DRenderFrame } from '../render/renderer'
 import type { Anime25DTouchMeshHit, TouchMesh } from './touchHitTest'
 import { readbackSettings } from '../render/readback'
+import { switchedStack } from '../stage/drawSwitches'
 import { hitTestTouchMesh, sampleTouchAlpha } from './touchHitTest'
 
 /** The part of the figure a touch lands on. */
@@ -8,11 +10,25 @@ export type Anime25DTouchRegion = 'hair' | 'face' | 'body' | 'accessory'
 
 export interface TouchPaintLayer {
   paint: Pick<Anime25DRenderableLayer,
-    'source' | 'renderKind' | 'frameOpacity' | 'retainWhenHidden' | 'neckSurfaceFade' | 'cryDirection' | 'crownOccluders' | 'editLook'>
+    'source' | 'packageName' | 'renderKind' | 'frameOpacity' | 'retainWhenHidden' | 'neckSurfaceFade' | 'cryDirection' | 'crownOccluders' | 'editLook'>
   /** Must be the replacement mesh for a clipped neck, never mesh. */
   mesh: TouchMesh | null
   /** Its own coverage, for a layer drawn from a texture of its own and not from the atlas (an editor's addition). */
   alpha?: TouchAtlas
+  /** What it is cut to (docs/format.md §5.15.2). */
+  clip?: { inside?: readonly TouchPaintLayer[], outside?: readonly TouchPaintLayer[] }
+}
+
+/** `layers` as a package's drawing has them now: in the order its switches (`switched`, each one's share) leave them, cut as its clips say. */
+export function drawnTouchLayers(layers: readonly TouchPaintLayer[], drawing: Readonly<Anime25DDrawing>, switched: readonly number[] | undefined): readonly TouchPaintLayer[] {
+  const nameOf = ({ paint }: TouchPaintLayer) => paint.packageName ?? paint.source.name
+  const named = (names: readonly string[] | undefined) => names && layers.filter(layer => names.includes(nameOf(layer)))
+  // Part way, each is where most of it is.
+  const stack = switchedStack(layers.map(layer => ({ source: layer.paint.source, packageName: layer.paint.packageName, frameOpacity: 1, layer })), drawing.switches, switched?.map(Math.round))
+  return stack.map(({ layer }) => {
+    const clip = drawing.clips?.find(own => own.layers.includes(nameOf(layer)))
+    return clip ? { ...layer, clip: { inside: named(clip.inside), outside: named(clip.outside) } } : layer
+  })
 }
 
 export interface TouchAtlas {
@@ -66,6 +82,11 @@ export function hitTestVisibleTouch(
       return hit !== null && alphaAt(hit) >= 0.25
     })
   }
+  const touches = (among: readonly TouchPaintLayer[]) => among.some((layer) => {
+    const hit = layer.mesh && hitTestTouchMesh(x, y, layer.mesh, frame)
+    return Boolean(hit) && (layer.alpha ? sampleTouchAlpha(layer.alpha.alpha, layer.alpha.width, layer.alpha.height, hit!.u, hit!.v) : alphaAt(hit!)) >= 0.5
+  })
+  const cutAway = ({ clip }: TouchPaintLayer) => clip !== undefined && ((clip.inside !== undefined && !touches(clip.inside)) || (clip.outside !== undefined && touches(clip.outside)))
   for (let index = layers.length - 1; index >= 0; index--) {
     const { paint, mesh, alpha } = layers[index]
     if (!mesh || !Number.isFinite(paint.frameOpacity) || paint.frameOpacity < 0.004) continue
@@ -81,7 +102,7 @@ export function hitTestVisibleTouch(
         const crown = paint.crownOccluders[i]
         const hairIndex = layers.findIndex(entry => entry.paint === crown.layer)
         const hair = layers[hairIndex]
-        if (!hair?.mesh || !Number.isFinite(hair.paint.frameOpacity) || hair.paint.frameOpacity < 0.004) continue
+        if (!hair?.mesh || !Number.isFinite(hair.paint.frameOpacity) || hair.paint.frameOpacity < 0.004 || cutAway(hair)) continue
         const hairHit = hitTestTouchMesh(x, y, hair.mesh, frame)
         const rect = hair.paint.source.atlas
         if (!hairHit || rect.h <= 0) continue
@@ -91,6 +112,7 @@ export function hitTestVisibleTouch(
         if (opacity >= 0.1) return { ...hairHit, layerIndex: hairIndex, region: touchRegionForRole(hair.paint.source.role) }
       }
     }
+    if (cutAway(layers[index])) continue
     const covered = alpha ? sampleTouchAlpha(alpha.alpha, alpha.width, alpha.height, hit.u, hit.v) : alphaAt(hit)
     const opacity = covered * paint.frameOpacity * touchNeckOpacity(paint, hit)
     if (opacity < 0.1) continue

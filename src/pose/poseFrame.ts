@@ -9,6 +9,7 @@ import type { Anime25DContinuousMouthShape } from '../face/continuousMouth'
 import type { ContinuousMouthTexture } from '../face/continuousMouthTexture'
 import type { Anime25DSpinnerFrame } from '../face/spinnerSticker'
 import type { Anime25DDriver } from '../motion/driver'
+import type { Anime25DDrawing } from '../package/drawing'
 import type { Anime25DRenderableLayer, Anime25DRenderFrame } from '../render/renderer'
 import type { DrawnFrame } from '../stage/drawnFrame'
 import type { Anime25DArmPose, Anime25DClothPose, Anime25DDrawnArmPose, Anime25DLayerPose, Anime25DPose } from './pose'
@@ -24,6 +25,7 @@ export interface PoseFigure {
   collarClip: CollarClipMesh | null
   armVariants: Anime25DArmVariants
   mouth: ContinuousMouthTexture | null
+  drawing?: Readonly<Anime25DDrawing>
 }
 
 /**
@@ -84,6 +86,7 @@ export function capturePose(
     mouth: state.mouth ? { ...state.mouth } : null,
     // (Every brow shows as much as the others.)
     browOverHair: layers.find(layer => layer.source.role === 'eyebrow')?.overHair ?? 0,
+    ...(drawn.switched ? { switched: [...drawn.switched] } : {}),
     sticker: drawn.sticker ? { ...drawn.sticker } : null,
     arms: figure.armVariants.modelledArms().map(({ side, arm }) => captureArms(side, arm, drawn.arms.find(it => it.side === side))),
   }
@@ -146,6 +149,7 @@ export function poseFits(figure: PoseFigure, key: string, pose: Readonly<Anime25
   if (collarClip ? !floats(pose.collar, collarClip.deformed.length) : pose.collar !== null) return false
   if (figure.mouth ? !has(pose.mouth, MOUTH) : pose.mouth !== null) return false
   if (pose.browOverHair !== undefined && !finite(pose.browOverHair)) return false
+  if (pose.switched !== undefined && !list(pose.switched, figure.drawing?.switches?.length ?? 0)) return false
   if (pose.sticker !== null && !has(pose.sticker, STICKER)) return false
   const arms = figure.armVariants.modelledArms()
   return each(pose.arms, arms.length, (own, i) => armFits(arms[i]!.side, arms[i]!.arm, own))
@@ -216,6 +220,8 @@ export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): Dra
   }
   return {
     layers: Array.from(pose.order, at => shadow(layers[at]!)),
+    drawing: figure.drawing,
+    switched: pose.switched && [...pose.switched],
     collarClip: figure.collarClip,
     renderFrame: { ...pose.frame, ...(pose.frame.bodyLift ? { bodyLift: { ...pose.frame.bodyLift } } : {}) },
     arms: arms.map(({ side, arm, canvas }, i) => {

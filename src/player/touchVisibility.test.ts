@@ -3,7 +3,7 @@ import type { TouchPaintLayer } from './touchVisibility'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { writeIdentityLayerTransform } from '../stage/layerTransform'
-import { hitTestVisibleTouch, touchRegionForRole } from './touchVisibility'
+import { drawnTouchLayers, hitTestVisibleTouch, touchRegionForRole } from './touchVisibility'
 
 const frame = { viewWidth: 100, viewHeight: 100, bodyPivotX: 50, bodyPivotY: 100,
   bodyRotationCosine: 1, bodyRotationSine: 0, time: 0, eyeCry: 0 }
@@ -110,4 +110,22 @@ test('a layer drawn from a picture of its own is touched where that picture cove
   assert.equal(hitTestVisibleTouch(75, 50, [face, clip], atlas, frame)?.layerIndex, 0)
   // The atlas clear under it does not hide it.
   assert.equal(hitTestVisibleTouch(25, 50, [clip], { ...atlas, alpha: new Uint8Array([0]) }, frame)?.layerIndex, 0)
+})
+
+test('a touch lands on what is drawn uppermost once the switches have moved, and not where a layer is cut away', () => {
+  const layers = [layer('front-hair'), layer('headwear')]
+  const drawing = { version: 1 as const, switches: [{ layers: ['headwear'], axis: 'headYaw' as const, past: 0.4, back: 0.3, under: 'front-hair' }] }
+  const hit = (stack: readonly TouchPaintLayer[]) => hitTestVisibleTouch(25, 25, stack, atlas, frame)?.region
+  assert.equal(hit(drawnTouchLayers(layers, drawing, [0])), 'accessory')
+  assert.equal(hit(drawnTouchLayers(layers, drawing, [1])), 'hair')
+  // The mask covers the left half alone.
+  const mask = { ...layer('face'), alpha: { alpha: new Uint8Array([255, 0]), width: 2, height: 1 } }
+  const cut = (clip: object) => drawnTouchLayers([mask, layers[1]!], { version: 1, clips: [{ layers: ['headwear'], ...clip }] }, undefined)
+  const at = (x: number, stack: readonly TouchPaintLayer[]) => hitTestVisibleTouch(x, 50, stack, atlas, frame)?.region
+  const inside = cut({ inside: ['face'] })
+  const outside = cut({ outside: ['face'] })
+  assert.deepEqual([at(25, inside), at(75, inside), at(25, outside), at(75, outside)], ['accessory', undefined, 'face', 'accessory'])
+  // Asked for alone, a layer is still cut to one that was not asked for.
+  assert.equal(at(25, inside.slice(1)), 'accessory')
+  assert.equal(at(75, inside.slice(1)), undefined)
 })
