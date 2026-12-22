@@ -94,9 +94,7 @@ public struct RigAttachmentBindings: Sendable {
         if let hanging, bridge == nil, let attachment {
             // A piece that hangs and swings is rigid: it rides its anchor and turns with its swing, not by a key
             // warping it like a patch of its host (d620481b8).
-            // (What it was cut out of: a charm of her hair or of a head ornament rings out as they do.)
-            let cutHost = host.source.cutFrom.flatMap { from in sources.values.filter { $0.name == from }.min { $0.id < $1.id }?.role }
-            entry.earwear = .bindHanging(host.source,cutHost: cutHost,attachment: .init(attachment.x,attachment.y),parts: hanging.parts,face: hanging.face,image: RigLayerAttachment.image(host.source,readPixels))
+            entry.earwear = .bindHanging(host.source,cutHost: cutHost(host.source,sources),attachment: .init(attachment.x,attachment.y),parts: hanging.parts,face: hanging.face,image: RigLayerAttachment.image(host.source,readPixels))
             if let earwear = entry.earwear { entry.hangBend = RigEarwearPhysics.hangBend(host.source,rest: rest,attachmentY: attachment.y,parts: hanging.parts,from: earwear.from) }
             // A head ornament whose chains swing still turns by its keys, as drawn; only its chains swing.
             if entry.earwear?.from != nil {
@@ -120,6 +118,14 @@ public struct RigAttachmentBindings: Sendable {
         entry.bridge?.carryBodyTurn(bodyTurnKeyforms,hosts: sources,leg: standingLeg)
         entry.bridge?.carryColumn(limbs,hosts: sources,leg: standingLeg)
         return entry
+    }
+    /// The role of what a piece was cut out of, the first layer of that name: a charm of her hair or of a head ornament rings
+    /// out as they do. (A loop in a function of its own: off the stack of `bind`.)
+    private static func cutHost(_ source: RigLayerAttachment.Source, _ sources: [Int:RigLayerAttachment.Source]) -> String? {
+        guard let from = source.cutFrom else { return nil }
+        var first: Int?
+        for id in sources.keys where sources[id]?.name == from && id < first ?? .max { first = id }
+        return first.flatMap { sources[$0]?.role }
     }
     /// standOnLimb (layerGpuAssembly.ts:743): a piece drawn on a standing figure's lower leg or shoe (laces, a buckle)
     /// stands with that leg's own bones, point by point. Carried by an anchor on the leg as well, it would go twice as far

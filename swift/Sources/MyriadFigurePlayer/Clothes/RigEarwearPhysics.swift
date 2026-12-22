@@ -16,7 +16,9 @@ public struct RigEarwearPhysics: Codable, Sendable {
     /// Whether it rings out as its spring does, rather than being brought to rest once what it hangs from is still
     /// (RigRestBrake): what hangs from the hair or from a head ornament. (Optional as `hanging` is, and so its brake.)
     let rings: Bool?
-    private var brake: RigRestBrake?
+    /// None, or the one: in an array, so that a copy of a pendulum (a debug build's large functions keep many on the stack)
+    /// does not carry it along.
+    private var brake: [RigRestBrake]?
     public init(length: Double, faceHeight: Double, side: Double, tuning: RigPartPhysics.PendulumTuning = RigPartPhysics.pendulumDefault, from: SIMD2<Double>? = nil, settles: Bool = true) {
         self.length = length; self.faceHeight = faceHeight; self.side = side; self.tuning = tuning; self.from = from; rings = settles ? nil : true
     }
@@ -153,7 +155,7 @@ public struct RigEarwearPhysics: Codable, Sendable {
             let az = hasVelocity ? Self.clamp((vz - self.vz) / dt,-limit,limit) : 0
             // 318ecb73b: the spring, damping and limits by the part's tuning (1, 0.65, 1 for an earring).
             let omega2 = Self.clamp(faceHeight / length * 24,36,180) * tuning.stiffness, omega = sqrt(omega2), settles = rings != true
-            var brake = self.brake ?? .init()
+            var brake = self.brake?.first ?? .init()
             if settles && hasVelocity { brake.carry(dt,vx,vz,change: Self.jsHypot(ax,ay,az) / omega) }
             let rollLimit = 0.65 * tuning.reach, pitchLimit = 0.55 * tuning.reach
             let count = Int(ceil(dt * 240)), h = dt / Double(count)
@@ -167,7 +169,7 @@ public struct RigEarwearPhysics: Codable, Sendable {
                 if abs(roll) > rollLimit { roll = Self.clamp(roll,-rollLimit,rollLimit); rollVelocity = 0 }
                 if abs(pitch) > pitchLimit { pitch = Self.clamp(pitch,-pitchLimit,pitchLimit); pitchVelocity = 0 }
             }
-            self.brake = brake
+            if self.brake == nil { self.brake = [brake] } else { self.brake![0] = brake }
             self.vx = vx; self.vy = vy; self.vz = vz; hasVelocity = true
         }
         if dt != 0 || time == nil { self.x = x; self.y = y; self.z = z; time = now }
