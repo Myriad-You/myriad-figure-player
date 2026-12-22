@@ -1,4 +1,5 @@
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DArmVariant } from '../package/types'
 import type { Modelled } from './armFigure.test-support'
 import type { Anime25DArmSide } from './armVariantPresenter'
 import assert from 'node:assert/strict'
@@ -414,6 +415,64 @@ test('two modelled arms standing still send no buffer data, and one moving sends
   assert.ok(alone.every(f => f.drawn === 1))
   assert.deepEqual(both.slice(50).map(f => f.sent), alone.slice(50).map(f => f.sent))
   assert.ok(both.slice(50).filter(f => f.sent > 0).length > 20)
+})
+
+test('a gesture that holds its hand off its drawing brings it there, a bust\'s whole drawn hand with it, and says so', () => {
+  const run = (kept?: Anime25DArmVariant['held']) => {
+    const { ledger, gl, presenter, outfit, frame, done } = setUp()
+    ledger.floats = []
+    const rows: string[] = []
+    Object.assign(gl, { uniform3fv: (at: { name: string }) => rows.push(at.name) })
+    try {
+      presenter.adopt(outfit({ L: ['wave'], R: [] }, (layers) => {
+        const variant = layers.find(layer => layer.source.name === 'arm-variant-wave-L')!.source.armVariant!
+        if (kept) variant.held = kept
+      }).binding)
+      presenter.request('L', 'wave')
+      for (let i = 0; i < 120; i++) frame(i / 30)
+      rows.length = 0
+      frame(4)
+      const { bound, frame: { pose, hanging } } = presenter.drawnArms()[0].now!
+      // (Set only as they change: the last each was set to is what the last frame drew with: the hand's
+      // `uExact`, then the wrist's, 0. The whole hand's pass places it by `uRow0`, a new place each frame of the wave.)
+      const flat = ledger.floats!.findLast(([name]) => name === 'uFlatHand')?.[1]
+      return { wrist: pose.w, hanging, flat, whole: rows.includes('uRow0'), exact: ledger.floats!.filter(([name]) => name === 'uExact').slice(-2), aim: presenter.aimOf('L', 'wave')!, shape: bound.shape }
+    }
+    finally {
+      done()
+    }
+  }
+  const drawn = run()
+  const off = run({ out: 0.2, up: 0.1, forward: 0.1 })
+  const length = drawn.shape.upper + drawn.shape.fore
+  // (Out is to the left for her left arm, up is up the canvas; the wave goes on about it, the same in both.)
+  assert.ok(Math.abs((drawn.wrist[0] - off.wrist[0]) / length - 0.2) < 0.03, `${drawn.wrist} ${off.wrist}`)
+  assert.ok(Math.abs((drawn.wrist[1] - off.wrist[1]) / length - 0.1) < 0.03, `${drawn.wrist} ${off.wrist}`)
+  for (const [key, by] of [['out', 0.2], ['up', 0.1], ['forward', 0.1]] as const) assert.ok(Math.abs(off.aim[key]! - drawn.aim[key]! - by) < 1e-6, key)
+  for (const one of [drawn, off]) {
+    assert.ok(one.whole && one.exact.some(([, exact]) => exact > 0.99), JSON.stringify(one.exact))
+    assert.deepEqual([one.hanging, one.flat], [0, 1])
+  }
+})
+
+test('a standing figure\'s fingers are not cut to its drawn hand, its hanging hand found or not', () => {
+  for (const found of [true, false]) {
+    const { ledger, presenter, outfit, frame, done } = setUp()
+    ledger.floats = []
+    try {
+      presenter.adopt(outfit({ L: [], R: ['wave'] }, (layers) => {
+        const variant = layers.find(layer => layer.source.name === 'arm-variant-wave-R')!.source.armVariant!
+        if (!found) variant.model = { ...variant.model!, restHand: undefined }
+      }).binding)
+      presenter.request('R', 'wave')
+      for (let i = 0; i < 120; i++) frame(i / 30)
+      const flat = ledger.floats.filter(([name]) => name === 'uFlatHand')
+      assert.ok(flat.length > 0 && flat.every(([, value]) => value === 0), `${found}: ${JSON.stringify(flat)}`)
+    }
+    finally {
+      done()
+    }
+  }
 })
 
 // With the arms shown drawn (their own meshes live), as an outfit is swapped in a running figure.

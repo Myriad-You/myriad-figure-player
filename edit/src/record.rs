@@ -89,6 +89,9 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mount: Option<String>,
     },
+    /// Say which pixels of the arm layer named `layer` are the piece `target`'s (a sleeve): those under a mask (by
+    /// content, `mask`, placed 1:1 at (`x`, `y`) on the canvas). None of them moves (docs/edit-record.md §4.11).
+    Region { target: String, layer: String, mask: String, x: f64, y: f64 },
     /// Put another picture (by content, `image`) in place of what the layer named `target` is cut from the atlas, of the
     /// same size in pixels, as long as the layer still holds the pixels it was made from (`of`, their fingerprint as
     /// `layer_picture` gives it): docs/edit-record.md §4.9.
@@ -108,6 +111,7 @@ impl Step {
             | Step::Motion { target, .. }
             | Step::Add { target, .. }
             | Step::Assign { target, .. }
+            | Step::Region { target, .. }
             | Step::Replace { target, .. }
             | Step::Rename { target, .. }
             | Step::Joint { target, .. } => target,
@@ -118,15 +122,15 @@ impl Step {
     pub fn image(&self) -> Option<&str> {
         match self {
             Step::Add { image, .. } | Step::Replace { image, .. } => Some(image),
-            Step::Assign { mask, .. } => Some(mask),
+            Step::Assign { mask, .. } | Step::Region { mask, .. } => Some(mask),
             _ => None,
         }
     }
 }
 
 impl EditRecord {
-    /// Every image the record reads (`add`'s and `replace`'s `image`, `assign`'s `mask`), each once, in the order the
-    /// steps first name them: what a host supplies beside it (`Images`).
+    /// Every image the record reads (`add`'s and `replace`'s `image`, `assign`'s and `region`'s `mask`), each once, in
+    /// the order the steps first name them: what a host supplies beside it (`Images`).
     pub fn images(&self) -> Vec<&str> {
         let mut hashes: Vec<&str> = Vec::new();
         for hash in self.steps.iter().filter_map(Step::image) {
@@ -273,6 +277,14 @@ pub(crate) fn check(record: &EditRecord) -> Result<(), String> {
                     (None, Some(_)) => return Err(at("mount is for a new piece (with a label)".into())),
                     (None, None) => {}
                 }
+            }
+            Step::Region { target, layer, mask, x, y } => {
+                if piece_class(target).is_none_or(|class| !crate::EDITABLE_ROLES.contains(&class)) {
+                    return Err(at("target must be a piece id, or a coarse class, of a worn or held role".into()));
+                }
+                text(layer, "layer", 512).map_err(at)?;
+                hash(mask, "mask").map_err(at)?;
+                point(*x, *y).map_err(at)?;
             }
             Step::Replace { of, image, .. } => {
                 hash(of, "of").map_err(at)?;

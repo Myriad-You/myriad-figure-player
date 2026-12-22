@@ -14,7 +14,7 @@ import { ARM3D_SOLID_LAYOUT, drawArm3DGap, drawArm3DWhole, setArm3DPlacing } fro
 import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
 import { handExactness, len, smoothstep, sub } from './arm3dMath'
 import { arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
-import { liftForearm, wristOverUpper } from './arm3dMotion'
+import { arm3DFlatHand, liftForearm, wristOverUpper } from './arm3dMotion'
 import { ARM3D_INK } from './arm3dPrepare'
 import { BAKE_FS, BAKE_VS, COMPOSITE_FS, FULL_VS, GAP2_FS, GAP_FS, HAND_FS, HAND_VS, HELD_FS, HELD_VS, SLEEVE_FS, SLEEVE_VS, WHOLE_FS } from './arm3dShaders'
 import { markArm3DHand } from './arm3dSurface'
@@ -570,8 +570,10 @@ export class Arm3DView {
     p.set1f('uHandRest', frame.handRest)
     p.set1f('uRestShown', frame.rest?.alpha ?? 0)
     gl.activeTexture(gl.TEXTURE0)
-    p.set1f('uExact', handExactness(bound.drawnHand, pose.hand, px, 1, 4))
-    p.set1f('uNear', handExactness(bound.drawnHand, pose.hand, px, 2, 12))
+    const flat = arm3DFlatHand(d)
+    p.set1f('uFlatHand', flat ? 1 - frame.hanging : 0)
+    p.set1f('uExact', handExactness(bound.drawnHand, pose.hand, px, 1, 4, flat))
+    p.set1f('uNear', handExactness(bound.drawnHand, pose.hand, px, 2, 12, flat))
     // Between gestures, how far the hand has gone from its picture's: over a wider span than uNear, so the picture
     // goes over a few frames, not all at once as the hand starts to move.
     setUnworn(p, between > 0 ? (1 - handExactness(bound.drawnHand, pose.hand, px, 2, 40)) * between : 0)

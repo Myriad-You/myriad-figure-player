@@ -116,6 +116,44 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
 }
 
 #[test]
+fn a_gesture_is_held_off_where_it_is_drawn_as_on_the_web() {
+    use super::math::norm;
+    use super::reach::{Stance, held_off, held_stance};
+    let oracle = oracle();
+    let a = Shape::of(&model(&oracle, "bust"), 0.0, 0.0);
+    let hand: Vec<V3> = Motion::new(&a, false, 0.0, false, None, 0.0).key_pose(1, a.rest.s).hand.iter().map(|q| [q[0] - 300.0, q[1] - 470.0, q[2]]).collect();
+    let drawn = (norm([-0.6, -0.2, 0.5]), norm([0.1, -0.9, 0.3]));
+    let offs = [serde_json::json!({ "out": 0.1, "up": -0.08, "forward": 0.05, "swivel": 0.2 }), serde_json::json!({ "out": -0.2, "up": 0.4 })];
+    for (k, off) in offs.iter().enumerate() {
+        for (j, side) in [1.0, -1.0].into_iter().enumerate() {
+            let e = &oracle["held"][k][j];
+            let held = held_off(Some(off), drawn, side, 230.0, 280.0).unwrap();
+            for (name, value) in [("out", held.aim.out), ("up", held.aim.up), ("forward", held.aim.forward), ("swivel", held.aim.swivel)] {
+                near(value, &e["aim"][name], &format!("held {k} {side} {name}"));
+            }
+            for (m, modelled) in [false, true].into_iter().enumerate() {
+                for (h, hanging) in [1.0, 0.6, 0.0].into_iter().enumerate() {
+                    let own = Stance { du: drawn.0, df: drawn.1, upper: 230.0, fore: 280.0, hand: hand.clone(), hand_rest: 0.0, hanging };
+                    let now = held_stance(own.clone(), &held, modelled);
+                    let e = &e["stances"][m][h];
+                    near3(now.du, &e["du"], "held du");
+                    near3(now.df, &e["df"], "held df");
+                    for (i, p) in now.hand.iter().enumerate() {
+                        near3(*p, &e["hand"][i], "held hand");
+                    }
+                    assert_eq!(now == own, hanging == 1.0, "hanging it is not moved, to the last bit");
+                }
+            }
+        }
+    }
+    // Nowhere else, or written wrong: as drawn.
+    for off in [serde_json::json!({}), serde_json::json!("x"), serde_json::json!({ "out": 0, "up": 0.0 }), serde_json::json!({ "out": 0.1 }), serde_json::json!({ "out": 0.1, "up": "0" }), serde_json::json!({ "out": 0.1, "up": 0, "forward": null })] {
+        assert_eq!(held_off(Some(&off), drawn, 1.0, 230.0, 280.0), None, "{off}");
+    }
+    assert_eq!(held_off(None, drawn, 1.0, 230.0, 280.0), None);
+}
+
+#[test]
 fn a_hand_is_aimed_carried_and_taken_between_stances_as_on_the_web() {
     use super::reach::{Aim, Stance, Transit, aim_bones, aim_hand, aim_of, carry_hand};
     let oracle = oracle();
@@ -1490,4 +1528,15 @@ fn hidden_fingers_are_whole_numbers_however_written() {
     assert_eq!(with(serde_json::from_str("[0.0, 2.0, 4e0]").unwrap()).map(|m| m.hidden_fingers), Some(vec![0, 2, 4]));
     assert!(with(serde_json::json!([2.5])).is_none());
     assert!(with(serde_json::json!([-1])).is_none());
+}
+
+#[test]
+fn a_busts_drawn_hand_is_as_drawn_larger_or_smaller_too() {
+    use super::math::hand_exactness;
+    let drawn = [[0.0, 0.0, 0.0], [30.0, 0.0, 0.0], [0.0, 40.0, 5.0], [22.0, 31.0, 0.0]];
+    let laid = |size: f64| drawn.map(|[x, y, z]: [f64; 3]| [80.0 - size * y, 7.0 + size * x, z]);
+    assert!(hand_exactness(&drawn, &laid(1.0), 1.0, 1.0, 4.0, false) > 1.0 - 1e-9);
+    assert_eq!(hand_exactness(&drawn, &laid(1.4), 1.0, 1.0, 4.0, false), 0.0, "one modelled whole is not grown");
+    assert!(hand_exactness(&drawn, &laid(1.4), 1.0, 1.0, 4.0, true) > 1.0 - 1e-9);
+    assert_eq!(hand_exactness(&drawn, &laid(2.2), 1.0, 1.0, 4.0, true), 0.0, "past what an aimed hand grows");
 }

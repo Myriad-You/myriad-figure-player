@@ -32,16 +32,18 @@ public struct RigGestureArms: Sendable {
         public let lift: String?
         /// Its 3D model (§5.3.6), kept as it came.
         public let model: JSONValue?
+        /// Where the gesture holds the hand off where it is drawn (`held`), kept as it came.
+        public let held: JSONValue?
         /// One read as it came: anything not a record with a string `gesture` (and, if any, a string `lift`) is none.
         public struct Raw: Decodable, Sendable, Equatable {
             public let value: Variant?
             public init(_ value: Variant?) { self.value = value }
-            private enum Keys: String, CodingKey { case gesture, lift, model }
+            private enum Keys: String, CodingKey { case gesture, lift, model, held }
             public init(from decoder: Decoder) throws {
                 value = try? {
                     let c = try decoder.container(keyedBy: Keys.self)
                     return Variant(gesture: try c.decode(String.self, forKey: .gesture), lift: try c.decodeIfPresent(String.self, forKey: .lift),
-                                   model: try c.decodeIfPresent(JSONValue.self, forKey: .model))
+                                   model: try c.decodeIfPresent(JSONValue.self, forKey: .model), held: try c.decodeIfPresent(JSONValue.self, forKey: .held))
                 }()
             }
         }

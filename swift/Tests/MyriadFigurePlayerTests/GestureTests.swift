@@ -170,7 +170,7 @@ private struct Figure {
 }
 
 @Test func aGestureArmThatCannotBeReadIsNone() throws {
-    #expect(try source("arm-variant", side: "L", variant: variant("wave", "whole")).armVariant?.value == .init(gesture: "wave", lift: "whole", model: nil))
+    #expect(try source("arm-variant", side: "L", variant: variant("wave", "whole")).armVariant?.value == .init(gesture: "wave", lift: "whole", model: nil, held: nil))
     for unread: JSONValue in [.object(["lift": .string("whole")]), .object(["gesture": .number(1)]), .object(["gesture": .string("wave"), "lift": .number(1)]), .string("wave"), .array([])] {
         #expect(try source("arm-variant", side: "L", variant: unread).armVariant?.value == nil, "\(unread)")
     }

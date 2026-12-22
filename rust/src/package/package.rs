@@ -251,6 +251,9 @@ pub struct ArmVariant {
     pub lift: Option<String>,
     #[serde(default)]
     pub model: Option<serde_json::Value>,
+    /// Where the gesture holds the hand off where it is drawn (`Anime25DArmHeld`), kept as it came.
+    #[serde(default)]
+    pub held: Option<serde_json::Value>,
 }
 
 fn lenient_variant<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<ArmVariant>, D::Error> {

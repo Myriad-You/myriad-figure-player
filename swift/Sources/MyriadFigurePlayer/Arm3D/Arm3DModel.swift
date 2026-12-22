@@ -168,6 +168,10 @@ extension Arm3D {
         /// A standing figure's short sleeve with something worn on its shoulder, set once its picture is read.
         var worn = false
 
+        /// `arm3DFlatHand`: its hand is its flat drawing wherever it is held (a bust's), not one modelled whole (a
+        /// standing figure's).
+        var flatHand: Bool { restFore == nil }
+
         /// `arm3DShape`: `model` moved from its layer's corner at (`x`, `y`).
         static func of(_ m: ArmModel, x: Double, y: Double) -> Shape {
             func at(_ p: V3) -> V3 { V3(p.x + x, p.y + y, p.z) }

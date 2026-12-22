@@ -168,7 +168,7 @@ public struct RigSceneMotion: Sendable {
     /// driver asks; nil lets it follow the driver again (`aimArm`). Led a little each frame the hand is there at once;
     /// moved far at once the arm goes there. Only a modelled gesture arm can.
     public mutating func aimArm(_ side: RigArmChoreography.Side, _ aim: RigArmAim?) { modelled.aim(side == .left ? 0 : 1,aim) }
-    /// The aim that holds `side`'s arm as its `gesture` is drawn, a place to start an aim from (`armGestureAim`); nil for
+    /// The aim that holds `side`'s arm where its `gesture` holds it (as drawn, or its `held` off that), a place to start an aim from (`armGestureAim`); nil for
     /// a gesture it was not drawn with, or an arm not modelled.
     public func armGestureAim(_ side: RigArmChoreography.Side, gesture: String) -> RigArmAim? { modelled.aimOf(side == .left ? 0 : 1,gesture) }
     /// Workbench override; nil restores saved corrections without rebuilding physical history.
