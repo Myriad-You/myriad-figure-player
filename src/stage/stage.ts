@@ -1,3 +1,4 @@
+import type { Anime25DWornPoint } from '../arm3d/arm3dCarry'
 import type { Anime25DArmAim } from '../arm3d/arm3dReach'
 import type { Anime25DArmSide } from '../arms/armVariantPresenter'
 import type { AtlasReads } from '../bind/atlasReads'
@@ -493,6 +494,23 @@ export class Anime25DStage<Measured = unknown> {
     const shown = this.canvasOnPage()
     if (!shown || !Number.isFinite(x) || !Number.isFinite(y)) return null
     return { x: shown.rect.left + x * shown.rect.width / shown.width, y: shown.rect.top + y * shown.rect.height / shown.height }
+  }
+
+  /**
+   * For authoring tools: where the middle of a piece worn on `side`'s arm (`mount` handwear) is as that arm hangs, which
+   * an `add` step is given in, for it to be drawn at (`x`, `y`) of the canvas as the live arm is now. Null where that
+   * arm is not drawn as a modelled one now. `bone`, the one it went with as it was dragged so far, is kept where it still can be.
+   */
+  hangingPointOfWorn(side: Anime25DArmSide, x: number, y: number, bone?: number): Anime25DWornPoint | null {
+    return this.armVariants.wornPoint(side, 'hanging', x, y, bone)
+  }
+
+  /**
+   * For authoring tools: where a point worn on `side`'s arm at (`x`, `y`) as it hangs is drawn now (hangingPointOfWorn's
+   * inverse), on `bone`, its piece's; without, on the one a piece whose middle it is goes with.
+   */
+  drawnPointOfWorn(side: Anime25DArmSide, x: number, y: number, bone?: number): Anime25DWornPoint | null {
+    return this.armVariants.wornPoint(side, 'now', x, y, bone)
   }
 
   /** The canvas element's box on the page and the package canvas it shows; null with none laid out. */
