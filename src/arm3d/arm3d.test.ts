@@ -5,11 +5,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { deformLayers, settleDependentLayers } from '../stage/layerFrameDeformation'
 import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
+import { arm3DBoneCarry, arm3DHungSleeve, arm3DUpperSide } from './arm3dHung'
 import { arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { handExactness, similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DCutSides, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
+import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DHeldClipSteps, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 
@@ -625,6 +626,65 @@ test('what a gesture draws under its arm fades as the arm is put off it, a littl
     [0, [60, 140, 0], false, 0.01, 0],
   ] as const
   for (const [before, e, put, dt, after] of cases) assert.ok(Math.abs(arm3DBared(before, [...e], [0, 100, 9], [50, 100, -9], 100, put, dt) - after) < 1e-9, `${before} ${e} ${put}`)
+})
+
+test('what a gesture keeps of the hanging sleeve hangs with the arm, sewn to the shoulder, and lies as drawn once that is raised', () => {
+  // The body leans: a turn and a shift. [share] → where each point is drawn.
+  const placed = (x: number, y: number) => [x * Math.cos(0.1) - y * Math.sin(0.1) + 30, x * Math.sin(0.1) + y * Math.cos(0.1) - 5] as const
+  const rest = [100, 90, 100, 120, 110, 160, 90, 200, 105, 215, 100, 280]
+  const cases: Array<[number, number[][]]> = [
+    [1, [[120.515, 94.534], [113.829, 123.861], [114.1, 165.7], [85.124, 201.092], [97.654, 218.535], [82.881, 281.812]]],
+    [0.4, [[120.515, 94.534], [116.044, 124.175], [119.726, 165.389], [93.8, 202.228], [106.868, 219.059], [94.081, 282.875]]],
+    [0, [[120.515, 94.534], [117.52, 124.384], [123.477, 165.182], [99.584, 202.986], [113.011, 219.408], [101.547, 283.585]]],
+  ]
+  for (const [share, at] of cases) {
+    const to = new Float32Array(rest.length)
+    arm3DHungSleeve(rest, to, { s: [100, 100, 0], e: [100, 200, 5], w: [90, 300, 9] }, { s: [118, 104, 0], e: [95, 203, 5], w: [70, 300, 9] }, share, placed)
+    at.forEach(([x, y], i) => {
+      const q = placed(to[i * 2], to[i * 2 + 1])
+      assert.ok(Math.abs(q[0] - x) < 2e-3 && Math.abs(q[1] - y) < 2e-3, `${share} ${i}: ${q}`)
+    })
+  }
+})
+
+test('a held forearm\'s cut goes with its own bone, and knows which side of the elbow is the upper arm\'s', () => {
+  const near = (got: readonly number[], want: readonly number[]) => want.forEach((x, i) => assert.ok(Math.abs(got[i] - x) < 1e-9, `${got}`))
+  near(arm3DBoneCarry([95, 203, 5], [70, 300, 9], [100, 200, 5], [180, 110, 9]), [-1.069364161849711, -0.5491329479768786, 90.11560693641617, 469.2485549132948])
+  const [x, y, c] = arm3DUpperSide({ s: [60, 90, 0], e: [100, 200, 5], w: [180, 110, 9] })
+  near([x, y, c], [-0.9822046873332094, -0.18781361021148693, 135.78319077561835])
+  // Over 0 along the upper arm, under along the forearm; folded onto itself, neither.
+  assert.ok(x * 80 + y * 145 + c > 8 && x * 140 + y * 155 + c < -8)
+  near(arm3DUpperSide({ s: [100, 100, 0], e: [100, 200, 5], w: [100, 150, 9] }), [0, 0, 0])
+})
+
+test('a bust\'s held arm is cut where its gesture draws none and what is under it shows the same, and past the drawing as at its edge', () => {
+  const picture = (f: (x: number, y: number) => number[]) => new Uint8ClampedArray(Array.from({ length: 100 }, (_, i) => f(i % 10, Math.floor(i / 10))).flat())
+  // Ten pixels a side over a box of twenty at (100, 200): the gesture's left half drawn, no body top right, the portrait another colour low down.
+  const gesture = picture((x) => [90, 90, 90, x < 5 ? 255 : x === 5 ? 60 : 0])
+  const body = picture((x, y) => [200, 180, 160, y < 3 && x > 7 ? 0 : 255])
+  const portrait = picture((_, y) => [y > 7 ? 170 : 200, 180, 160, 255])
+  // Two pixels wide, twenty high: down its left side its line runs down, on the right it comes in halfway.
+  const ground = { pixels: new Uint8ClampedArray(Array.from({ length: 20 }, (_, y) => [10, 20, 0, 255, 30, y < 10 ? 5 : 40, 0, 255]).flat()), rect: { x: 104, y: 203, w: 2, h: 20 } }
+  const cut = (forearm: { e: number[]; w: number[] } | null) => {
+    const steps = arm3DHeldClipSteps(ground, { pixels: gesture, width: 10, height: 10 }, { x: 100, y: 200, w: 20, h: 20 }, body, new Uint8ClampedArray(400), portrait, forearm)
+    let at = steps.next()
+    while (!at.done) at = steps.next()
+    return at.value!
+  }
+  const held = cut({ e: [110, 200], w: [110, 220] })
+  assert.deepEqual(held.rect, { x: 20, y: 120, w: 180, h: 180 })
+  const at = ({ pixels, rect }: typeof held, x: number, y: number) => [...pixels.slice(((y - rect.y) * rect.w + x - rect.x) * 4, ((y - rect.y) * rect.w + x - rect.x) * 4 + 3)]
+  const places = [[104, 203], [105, 203], [90, 260], [20, 203], [116, 210], [111, 210], [102, 210], [118, 202], [116, 217], [116, 200], [130, 210], [105, 214], [105, 215], [104, 215]]
+  const cuts = [[10, 20, 0], [30, 5, 0], [10, 20, 0], [0, 0, 0], [30, 5, 255], [30, 5, 168], [10, 20, 0], [30, 5, 0], [65, 5, 244], [30, 5, 0], [30, 5, 255], [30, 40, 0], [65, 5, 0], [10, 20, 0]]
+  places.forEach(([x, y], i) => assert.deepEqual(at(held, x, y), cuts[i], `${x} ${y}`))
+  // A forearm that swings off its drawing is not.
+  const swung = cut(null)
+  places.forEach(([x, y], i) => assert.deepEqual(at(swung, x, y), [cuts[i][0], cuts[i][1], 0], `${x} ${y}`))
+  // The body's picture, in the coverage of what is under the arm.
+  const on = new Uint8ClampedArray(64)
+  on[3] = 200
+  arm3DBodyOver(on, { x: 0, y: 0, w: 4, h: 4 }, new Uint8ClampedArray([0, 0, 0, 90, 0, 0, 0, 180, 0, 0, 0, 0, 0, 0, 0, 0]), { width: 2, height: 2 }, { x: 1, y: 0, w: 2, h: 4 })
+  assert.deepEqual([...on].filter((_, i) => i % 4 === 3), [200, 90, 180, 0, 0, 90, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 })
 
 test('a gesture held nowhere else is as drawn, and one written wrong or too far is none or as far as it may be', () => {

@@ -16,7 +16,7 @@ export interface Anime25DLayerPose {
   opacity: number
   multiply: Float32Array | null
   behindFace: number
-  /** Its vertices as they lie on the GPU; null for a layer whose vertices never move. */
+  /** Its vertices as they lie on the GPU; null for a layer whose vertices never move, or lie as they rest. */
   vertices: Float32Array | null
 }
 

@@ -1592,7 +1592,9 @@ versions.
 | `arms` | array | One per modelled arm side (below) |
 
 **Layer pose**: `transform` (f32, 9 values, a 3×3 matrix in column order), `opacity` (number), `multiply` (f32 of 3, or
-`null`), `behindFace` (number), `vertices` (f32 of x, y per vertex, or `null` for a layer whose vertices never move).
+`null`), `behindFace` (number), `vertices` (f32 of x, y per vertex, or `null` for a layer whose vertices never move;
+a modelled gesture arm's layer may have `null`, as every pose written up to 0.5.1 does, and is then drawn as it rests. A
+player of 0.5.1 or before refuses a bust's pose that has them).
 
 **Arm pose**: `side` (`"L"` or `"R"`), `now` and `leaving` (drawn arm or `null`), `cloths` (array, each `null` or
 `{nodes: f32, under: u16, front: u16}`).

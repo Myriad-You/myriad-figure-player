@@ -187,7 +187,13 @@ export class Anime25DArmVariants {
       }
       this.sides[side] = binding.sides[side]
       for (const { layer } of this.sides[side].variants) {
-        if (layer.deformed === layer.rest) layer.deformed = layer.rest.slice()
+        if (layer.deformed === layer.rest) {
+          layer.deformed = layer.rest.slice()
+          continue
+        }
+        // (As a modelled arm left it.)
+        layer.deformed.set(layer.rest)
+        layer.geometryDirty = true
       }
     }
     // An outfit with no modelled arm leaves nothing to draw with what readying another's made.

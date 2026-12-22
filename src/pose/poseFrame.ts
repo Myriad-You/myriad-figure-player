@@ -155,7 +155,8 @@ function layerFits(layer: Anime25DGpuLayer, value: unknown): boolean {
   const own = value as Readonly<Anime25DLayerPose>
   return record(value) && floats(own.transform, 9) && finite(own.opacity) && finite(own.behindFace)
     && (own.multiply === null || floats(own.multiply, 3))
-    && (moves(layer) ? floats(own.vertices, layer.rest.length) : own.vertices === null)
+    // (A bust's gesture layer did not move up to 0.5.1: a pose of then has none, and lay as it rests.)
+    && ((moves(layer) && floats(own.vertices, layer.rest.length)) || (own.vertices === null && (!moves(layer) || layer.source.role === 'arm-variant')))
 }
 
 const liftFits = (lift: Readonly<Anime25DBodyLift>) => has(lift, LIFT) && [lift.pitch, lift.depth, lift.shoulderY].every(value => value === undefined || finite(value))

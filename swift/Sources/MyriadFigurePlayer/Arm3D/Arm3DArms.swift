@@ -199,6 +199,19 @@ extension Arm3D {
             }
         }
 
+        /// Whether `hangSleeves` moves the vertices of the layer of this id.
+        func hangs(_ id: Int) -> Bool { ids.firstIndex(of: id).map { i in sides.contains { $0.side.hangs(i) } } ?? false }
+
+        /// `hangSleeves`, both sides, once each is posed: the layers it moves, by id.
+        func hangSleeves(positions: [Int: [SIMD2<Float>]], onBody: (V3) -> V3) -> [Int: [SIMD2<Float>]] {
+            let now = ids.map { positions[$0] }
+            var out: [Int: [SIMD2<Float>]] = [:]
+            for side in sides.map(\.side) {
+                for (layer, at) in side.hangSleeves(positions: now, rest: rest, onBody: onBody) { out[ids[layer]] = at }
+            }
+            return out
+        }
+
         /// What side `side`'s arm wears, by id (`Draw.carried`).
         private func carried(_ side: Side) -> (upper: [Int], lower: [Int]) {
             let own = side.carried

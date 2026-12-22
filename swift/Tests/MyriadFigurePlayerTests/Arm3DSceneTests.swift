@@ -109,6 +109,11 @@ private func relayered(_ f: RigSceneMotion.Frame, _ change: (RigSceneMotion.Laye
 
 private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMotion.Layer { try #require(f.layers.first { $0.id == id }) }
 
+/// How far up or down any vertex of `l` is from where the scene keeps it.
+private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float {
+    zip(l.positions, kept ?? []).map { (a: SIMD2<Float>, b: SIMD2<Float>) -> Float in abs(a.y - b.y) }.max() ?? .infinity
+}
+
 // (On the main thread, as the scene they share is, bound once.)
 @Test @MainActor func aModelledSideIsPlayedAsItsModelAndTheOtherFlatWhatHerBodyAnswersBoth() throws {
     var (scene, ids) = try armedScene()
@@ -126,12 +131,12 @@ private func layer(_ f: RigSceneMotion.Frame, _ id: Int?) throws -> RigSceneMoti
     #expect(frame.follows.count == 1 && frame.follows.first?.host == armL && frame.follows.first?.layers.map(\.layer) == [wave])
     #expect(try layer(frame, armL).opacity == 0 && layer(frame, wave).opacity == 1 && layer(frame, point).opacity == 0)
     #expect(scene.raisedGestures == [nil, nil])
-    // Both raised: the modelled one is not lifted flat (its layer where the scene keeps it), the drawn one is; each side
+    // Both raised: the modelled one is not lifted flat (its layer only hangs with the arm, `hangSleeves`), the drawn one is; each side
     // says what it raised, the modelled one as its model has it.
     driver.handWaveL = 1; driver.handPointR = 1
     frame = try present(&scene, driver, 2)
-    #expect(try layer(frame, wave).positions == scene.positions[wave])
-    #expect(try layer(frame, point).positions != scene.positions[point])
+    let waved = lifted(try layer(frame, wave), scene.positions[wave]), pointed = lifted(try layer(frame, point), scene.positions[point])
+    #expect(waved < 3 && pointed > 30, "\(waved) \(pointed)")
     #expect(scene.raisedGestures == ["wave", "point"] && scene.raisedDrawnGestures == [nil, "point"])
     for i in 3...50 { frame = try present(&scene, driver, i) }
     let raised = try #require(frame.arms.first).frame

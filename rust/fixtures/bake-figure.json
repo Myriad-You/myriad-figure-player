@@ -85,6 +85,12 @@
       "width": 1024
     },
     {
+      "fnv": "a14cd258620adf9c",
+      "height": 800,
+      "name": "L:arm-variant-chest-left/groundClip",
+      "width": 720
+    },
+    {
       "fnv": "1ce8abb7613c39cf",
       "height": 128,
       "name": "L:arm-variant-wave-left/own",

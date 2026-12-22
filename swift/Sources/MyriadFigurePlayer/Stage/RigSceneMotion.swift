@@ -309,6 +309,7 @@ public struct RigSceneMotion: Sendable {
         // A standing figure's chest's turn, and how much nearer her lean has her shoulders (arm3dArm.ts:950).
         let chest = f.figure.map { (turn: $0.pose.chestAngle, near: $0.pitch.flatMap { $0.active ? $0.hung.scale : nil } ?? 1.0) }
         modelled.applyLift(positions: drawn,swing: swing,chest: chest,onBody: onBody)
+        Self.hang(modelled.hangSleeves(positions: drawn,onBody: onBody), on: &frame, &drawn)
         // What an arm shown wears goes with it, its vertices as they rest (arm3dArm.ts carryTo).
         let carrying = modelled.carrying
         if !carrying.isEmpty {
@@ -321,6 +322,25 @@ public struct RigSceneMotion: Sendable {
         frame.arms = modelled.draws(positions: drawn,onBody: onBody)
         frame.follows = modelled.follows()
         frame.worn = modelled.wornPictures()
+    }
+    /// What a bust gesture's picture of the body keeps of her sleeve hangs with the arm (arm3dArm.ts hangSleeves): put back
+    /// before the layer's own transform.
+    private static func hang(_ sleeves: [Int: [SIMD2<Float>]], on frame: inout Frame, _ drawn: inout [Int: [SIMD2<Float>]]) {
+        for (id, at) in sleeves {
+            guard let i = frame.layers.firstIndex(where: { $0.id == id }) else { continue }
+            drawn[id] = at
+            let l = frame.layers[i], m = l.transform
+            var own = at
+            if m.count >= 9 && m != Self.identity {
+                let det = m[0] * m[4] - m[3] * m[1]
+                if det == 0 { continue }
+                own = at.map { p in
+                    let x = p.x - m[6], y = p.y - m[7]
+                    return SIMD2((m[4] * x - m[3] * y) / det, (m[0] * y - m[1] * x) / det)
+                }
+            }
+            frame.layers[i] = .init(id: id,positions: own,transform: m,opacity: l.opacity,geometryChanged: true,multiply: l.multiply,behindFace: l.behindFace)
+        }
     }
     /// The high collar's aperture, deformed with the neck and carried by a standing figure's bones.
     private mutating func presentCollar(driver e: RigDriver) throws {

@@ -1,0 +1,51 @@
+import Foundation
+import simd
+
+/// What a bust gesture's picture of the body keeps of the portrait's hanging sleeve, hung with the modelled arm
+/// (`arm3dHung.ts`).
+extension Arm3D {
+    /// `arm3DBoneCarry`: how the bone from `a` to `b` is carried to where that runs from `c` to `d`, as (cos, sin, x, y).
+    static func boneCarry(_ a: V3, _ b: V3, _ c: V3, _ d: V3) -> SIMD4<Double> {
+        let ux = b.x - a.x, uy = b.y - a.y
+        let vx = d.x - c.x, vy = d.y - c.y
+        let n0 = ux * ux + uy * uy, n = n0 == 0 ? 1 : n0
+        let cos = (ux * vx + uy * vy) / n
+        let sin = (ux * vy - uy * vx) / n
+        return SIMD4(cos, sin, c.x - a.x * cos + a.y * sin, c.y - a.x * sin - a.y * cos)
+    }
+
+    /// `arm3DUpperSide`: which side of the elbow's middle a point of the canvas lies, `n·p + c` over 0 on the upper arm's,
+    /// under on the forearm's, as (nx, ny, c). Of an arm folded onto itself, neither.
+    static func upperSide(_ s: V3, _ e: V3, _ w: V3) -> V3 {
+        func long(_ to: V3) -> Double { let l = hypot(to.x - e.x, to.y - e.y); return l == 0 ? 1 : l }
+        let u = long(s), f = long(w)
+        let x = (s.x - e.x) / u - (w.x - e.x) / f
+        let y = (s.y - e.y) / u - (w.y - e.y) / f
+        let n = hypot(x, y)
+        if n < 0.01 { return .zero }
+        return V3(x / n, y / n, -(x * e.x + y * e.y) / n)
+    }
+
+    /// `arm3DHungSleeve`: a point of the layer (`rest`, drawn at `at` before her body's lean) with the arm as it hangs now
+    /// (`now`, on the canvas), from where the portrait hung it (`was`); the shoulder stays the body's. `share`: how much of
+    /// the way (the arm hanging, 1; raised, 0). `placed`: where her body's lean puts a point. None where it stays.
+    static func hungPoint(_ rest: P2, at: P2, was: Bones, now: Bones, share: Double, placed: (V3) -> V3) -> P2? {
+        let ux = was.e.x - was.s.x, uy = was.e.y - was.s.y
+        let n0 = ux * ux + uy * uy, n = n0 == 0 ? 1 : n0
+        let dx: Double = rest.x - was.s.x, dy: Double = rest.y - was.s.y
+        let along: Double = (dx * ux + dy * uy) / n
+        let k = share * smoothstep(0, 0.25, along)
+        if k <= 0 { return nil }
+        let low = smoothstep(0.85, 1.15, along)
+        func borne(_ by: SIMD4<Double>) -> P2 { P2(by.x * rest.x - by.y * rest.y + by.z, by.y * rest.x + by.x * rest.y + by.w) }
+        let upper = borne(boneCarry(was.s, was.e, now.s, now.e))
+        let fore = borne(boneCarry(was.e, was.w, now.e, now.w))
+        let to = P2(upper.x + (fore.x - upper.x) * low, upper.y + (fore.y - upper.y) * low)
+        var p = to
+        for _ in 0..<5 {
+            let q = placed(V3(p.x, p.y, 0))
+            p = P2(p.x + to.x - q.x, p.y + to.y - q.y)
+        }
+        return P2(at.x + (p.x - at.x) * k, at.y + (p.y - at.y) * k)
+    }
+}
