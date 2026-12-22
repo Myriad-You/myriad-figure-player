@@ -201,6 +201,9 @@ pub(crate) struct View {
     pipelines: HashMap<Key, wgpu::RenderPipeline>,
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
+    /// The gap's mask's: a texel at a time, as the web's is read (`NEAREST`). A hole's colour lies where a gap's marks do
+    /// beside it, and read between the two would be neither.
+    nearest: wgpu::Sampler,
     uniforms: wgpu::Buffer,
     textures: HashMap<u64, wgpu::TextureView>,
     blank: wgpu::TextureView,
@@ -240,13 +243,13 @@ impl View {
         }
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("arm3d"), entries: &entries });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("arm3d"), bind_group_layouts: &[Some(&layout)], ..Default::default() });
-        let sampler = |u: wgpu::AddressMode, aniso: u16| {
+        let sampler = |u: wgpu::AddressMode, filter: wgpu::FilterMode, aniso: u16| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("arm3d"),
                 address_mode_u: u,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
+                mag_filter: filter,
+                min_filter: filter,
                 mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 anisotropy_clamp: aniso,
                 ..Default::default()
@@ -271,8 +274,9 @@ impl View {
             pipeline_layout,
             pipelines: HashMap::new(),
             // (Seen slanting round the sleeve's sides its texture is squeezed one way only.)
-            repeat: sampler(wgpu::AddressMode::Repeat, 8),
-            clamp: sampler(wgpu::AddressMode::ClampToEdge, 1),
+            repeat: sampler(wgpu::AddressMode::Repeat, wgpu::FilterMode::Linear, 8),
+            clamp: sampler(wgpu::AddressMode::ClampToEdge, wgpu::FilterMode::Linear, 1),
+            nearest: sampler(wgpu::AddressMode::ClampToEdge, wgpu::FilterMode::Nearest, 1),
             uniforms,
             textures: HashMap::new(),
             blank,
@@ -424,10 +428,15 @@ impl View {
     }
 
     fn group(&self, device: &wgpu::Device, textures: &[&wgpu::TextureView]) -> wgpu::BindGroup {
+        self.group_read(device, textures, &self.clamp)
+    }
+
+    /// `group`, its clamped pictures read with `clamp`.
+    fn group_read(&self, device: &wgpu::Device, textures: &[&wgpu::TextureView], clamp: &wgpu::Sampler) -> wgpu::BindGroup {
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.uniforms, offset: 0, size: wgpu::BufferSize::new(BLOCK as u64) }) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.repeat) },
-            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.clamp) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(clamp) },
         ];
         for b in 0..12 {
             entries.push(wgpu::BindGroupEntry { binding: 3 + b as u32, resource: wgpu::BindingResource::TextureView(textures.get(b).copied().unwrap_or(&self.blank)) });
@@ -528,12 +537,13 @@ impl View {
         let fits = bound.hand_pic.len() == n * 2;
         let hangs = fits && bound.hand_hang.as_ref().is_some_and(|(p, _)| p.len() == n * 2);
         h.set(H, [frame.hanging, frame.rest_near, if hangs { 1.0 } else { 0.0 }, frame.hand_rest]);
-        h.set(I, [frame.rest.as_ref().map_or(0.0, |r| r.1), hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0), hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 12.0), bound.full.is_some() as u8 as f64]);
+        let flat = bound.shape.flat_hand();
+        h.set(I, [frame.rest.as_ref().map_or(0.0, |r| r.1), hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0, flat), hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 12.0, flat), bound.full.is_some() as u8 as f64]);
         h.set(LIT, [d.skin[0] / 255.0, d.skin[1] / 255.0, d.skin[2] / 255.0, if d.rest_cuff.is_none() { 0.0 } else { 1.0 }]);
         // Between gestures, how far the hand has gone from its picture's (`uUnworn`).
-        let unworn = if between > 0.0 { (1.0 - hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 40.0)) * between } else { 0.0 };
+        let unworn = if between > 0.0 { (1.0 - hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 40.0, false)) * between } else { 0.0 };
         h.set(SHADE, [d.shade[0] / 255.0 * 0.97, d.shade[1] / 255.0 * 0.97, d.shade[2] / 255.0 * 0.97, unworn]);
-        h.set(WRIST, [bound.wrist_tone[0], bound.wrist_tone[1], bound.wrist_tone[2], 0.0]);
+        h.set(WRIST, [bound.wrist_tone[0], bound.wrist_tone[1], bound.wrist_tone[2], if flat { 1.0 - frame.hanging } else { 0.0 }]);
         h.set(FULL_MAP, bound.full_map);
         h.set(LINE, [line[0], line[1], line[2], 1.0]);
         let skin_line: Vec<f64> = (0..3).map(|i| line[i] * 0.35 + d.shade[i] / 255.0 * 0.55).collect();
@@ -614,8 +624,8 @@ impl View {
             u.set(LINE, [0.0, 0.0, 0.0, *alpha]);
             layers_laid.push((self.group(device, &[&view]), gpu, u, *blend, *ds));
         }
-        // The whole drawn hand, held as drawn, where the modelled one is not.
-        let exact = if bound.full.is_some() { hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0) * held.map_or(0.0, |h| h.near) } else { 0.0 };
+        // The whole drawn hand, in the drawn shape and raised, where the modelled one is not.
+        let exact = if bound.full.is_some() { hand_exactness(&bound.drawn_hand, &pose.hand, px, 1.0, 4.0, flat) * held.map_or(0.0, |h| h.near).max(if flat { 1.0 - frame.hanging } else { 0.0 }) } else { 0.0 };
         let fit = similarity2d(&pose.hand, &bound.drawn_hand).filter(|_| exact > 0.0);
         let whole_u = |solid: bool| {
             let fit = fit?;
@@ -688,8 +698,8 @@ impl View {
         comp_canvas.at(SIDES, 3, canvas_origin[1] as f64);
         let composite_canvas_slot = push(&mut blocks, comp_canvas);
         // The upper arm's mark on her frame (`markUpperArm`), when what is drawn over it is to be
-        // drawn again there.
-        let mark = (!draw.leaving && (!draw.front.is_empty() || !draw.cloths.is_empty())).then(|| {
+        // drawn again there, or it wears a piece the forearm may be folded in front of.
+        let mark = (!draw.leaving && (!draw.front.is_empty() || !draw.cloths.is_empty() || !draw.carried[0].is_empty())).then(|| {
             let mut mu = U::default();
             common(&mut mu);
             on_frame(&mut mu);
@@ -716,6 +726,13 @@ impl View {
             hu.set(SOLID, [1.0, 1.0, 1.0, 1.0]);
             hu.set(LINE, [0.0, 0.0, 0.0, 1.0]);
             [push(&mut blocks, hu), push(&mut blocks, on_canvas(&hu))]
+        });
+        // And the drawn hand laid where the modelled one is not, on her surface.
+        let whole_mark = whole_u(true).filter(|_| surface).map(|mut u| {
+            on_frame(&mut u);
+            u.at(SIDES, 2, origin[0] as f64);
+            u.at(SIDES, 3, origin[1] as f64);
+            push(&mut blocks, u)
         });
         let bytes: Vec<u8> = blocks.iter().flat_map(|b| {
             let mut v = bytemuck::cast_slice::<[f32; 4], u8>(&b.0).to_vec();
@@ -825,7 +842,7 @@ impl View {
                 pass.set_bind_group(0, &resolved_cover, &[at(gap_slot)]);
                 pass.draw(0..3, 0..1);
             }
-            let mask_group = self.group(device, &[&t.mask]);
+            let mask_group = self.group_read(device, &[&t.mask], &self.nearest);
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("arm3d gap over"),
@@ -847,7 +864,8 @@ impl View {
             Marks { up: ([at(up), at(up_canvas)], gpu_up), low: ([at(rest_slot), at(rest_canvas)], gpu_low) }
         });
         let hand_mark = hand_mark.map(|[slot, canvas]| HandMark { slots: [at(slot), at(canvas)], wrist: hand_buffers(device, &wrist, None, None), hand: hand_buffers(device, &hand, None, None) });
-        Some(Pass { composite: (composite_group, at(composite_slot), at(composite_canvas_slot)), sleeve_group, hand_group, marks, hand_mark })
+        let whole_mark = whole_mark.map(|slot| (whole_group, at(slot)));
+        Some(Pass { composite: (composite_group, at(composite_slot), at(composite_canvas_slot)), sleeve_group, hand_group, marks, hand_mark, whole_mark })
     }
 
     /// Lays the arm rendered last onto her canvas (`pass` open on it, upside down, her canvas's
@@ -889,12 +907,14 @@ impl View {
 
     /// Lays the arm rendered last on her surface for the light (`pass` open on it with its stencil
     /// cleared, her canvas's viewport set): flat at an arm's height, and again where its hand and
-    /// wrist are at a hand's, what lies behind it no part of its surface (`draw` with a surface).
+    /// wrist are (the drawn hand laid where the modelled one is not too) at a hand's, what lies behind
+    /// it no part of its surface (`draw` with a surface).
     pub(crate) fn lay_on_surface(&mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass, arm: &Pass) {
         let keys = [
             Key { program: Program::SurfaceArm, cull: false, ds: Ds::Off, blend: Blend::Over, target: Into::Frame },
             Key { program: Program::Hand, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: Into::Frame },
             Key { program: Program::SurfaceHand, cull: false, ds: Ds::OnArm, blend: Blend::Over, target: Into::Frame },
+            Key { program: Program::Whole, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: Into::Frame },
         ];
         for key in keys {
             self.pipeline(device, key);
@@ -908,6 +928,11 @@ impl View {
         pass.set_bind_group(0, &arm.hand_group, &[h.slots[0]]);
         draw_gpu(pass, &h.wrist);
         draw_gpu(pass, &h.hand);
+        if let Some((group, slot)) = &arm.whole_mark {
+            pass.set_pipeline(&self.pipelines[&keys[3]]);
+            pass.set_bind_group(0, group, &[*slot]);
+            pass.draw(0..3, 0..1);
+        }
         pass.set_pipeline(&self.pipelines[&keys[2]]);
         pass.set_bind_group(0, &arm.composite.0, &[arm.composite.1]);
         pass.draw(0..3, 0..1);
@@ -943,6 +968,9 @@ pub(crate) struct Pass {
     hand_group: wgpu::BindGroup,
     pub(crate) marks: Option<Marks>,
     hand_mark: Option<HandMark>,
+    /// The drawn hand laid where the modelled one is not, as it marks her surface: what it is drawn
+    /// from, and its uniforms' slot.
+    whole_mark: Option<(wgpu::BindGroup, u32)>,
 }
 
 fn plain_pass<'e>(encoder: &'e mut wgpu::CommandEncoder, view: &wgpu::TextureView, label: &str) -> wgpu::RenderPass<'e> {

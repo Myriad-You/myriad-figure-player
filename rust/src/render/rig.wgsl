@@ -301,6 +301,16 @@ fn own_mark_fs(in: Out) -> @location(0) vec4<f32> {
     return color;
 }
 
+// The same, of a layer as the atlas has it.
+@fragment
+fn mark_fs(in: Out) -> @location(0) vec4<f32> {
+    let color = shade(in, atlas_sample(atlas, atlas_sampler, in.uv));
+    if (color.a < 4.0 / 255.0) {
+        discard;
+    }
+    return color;
+}
+
 fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
     let over_hair = in.state >= 1536u;
     let crowned = in.state >= 1024u && !over_hair;

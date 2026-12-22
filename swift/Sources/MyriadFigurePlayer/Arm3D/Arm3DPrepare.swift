@@ -453,6 +453,43 @@ extension Arm3D {
         }
     }
 
+    /// `clothFill`: what a texture's drawn texels leave undrawn, worn from `cloth` (as large): the drawing's own colours
+    /// spread out from its edge, turning into the cloth's within `reach` texels of it.
+    static func clothFill(_ px: inout [UInt8], _ cloth: inout [UInt8], _ w: Int, _ h: Int, _ reach: Int) {
+        let drawn = (0..<(w * h)).map { px[$0 * 4 + 3] > 0 ? 1 : 0 }
+        // How many drawn texels are within `reach` of each: summed along the rows, then down them.
+        var along = [Int](repeating: 0, count: w * h)
+        for y in 0..<h {
+            let row = y * w
+            var sum = 0
+            for x in 0...(2 * reach) { sum += drawn[row + (x + w - reach) % w] }
+            for x in 0..<w {
+                along[row + x] = sum
+                sum += drawn[row + (x + reach + 1) % w] - drawn[row + (x + w - reach) % w]
+            }
+        }
+        spreadFill(&px, w, h)
+        spreadFill(&cloth, w, h)
+        var down = [Int](repeating: 0, count: w)
+        for y in 0..<Swift.min(h, reach) { for x in 0..<w { down[x] += along[y * w + x] } }
+        for y in 0..<h {
+            if y + reach < h { for x in 0..<w { down[x] += along[(y + reach) * w + x] } }
+            if y > reach { for x in 0..<w { down[x] -= along[(y - reach - 1) * w + x] } }
+            let all = Double((2 * reach + 1) * (Swift.min(h - 1, y + reach) - Swift.max(0, y - reach) + 1))
+            for x in 0..<w {
+                let o = y * w + x
+                // (Beside a straight edge half of what is about it is drawn.)
+                let t = 1 - 2 * Double(down[x]) / all
+                // (No cloth was seen at all: the drawing's own colours are kept.)
+                if drawn[o] > 0 || t <= 0 || cloth[o * 4 + 3] == 0 { continue }
+                for k in (o * 4)..<(o * 4 + 3) {
+                    let from = Double(px[k]), to = Double(cloth[k])
+                    px[k] = UInt8((from + (to - from) * t + 0.5).rounded(.down))
+                }
+            }
+        }
+    }
+
     /// `spreadFill`: a texture's unwritten texels made the written ones' colours spread smoothly into them (round the
     /// ring; `w` and `h` powers of two). Single precision, as the reference's `Float32Array`s.
     static func spreadFill(_ px: inout [UInt8], _ w: Int, _ h: Int) {

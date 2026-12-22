@@ -137,3 +137,43 @@ test('an outfit is taken with what was read of its package: its closed eyes, its
     restore()
   }
 })
+
+test('an outfit is taken with what its arms wear and a preview\'s colours on their sleeves; an arm made again is drawn, in a pose shown too', async () => {
+  const restore = installStagePage(fakePage({ width: 200, height: 240 }), true)
+  const mask = { width: 1, height: 1, pixels: new Uint8ClampedArray(4).fill(255) }
+  const { player, stage } = await shown({ recolor: [{ layers: [], hue: 40, saturation: 0, lightness: 0, piece: 'topwear', marks: [{ layer: 'handwear-L', mask, x: 0, y: 0 }] }] })
+  try {
+    const next = variant('pieces')
+    const cloth = next.layers.find((layer: { role: string }) => layer.role === 'topwear')
+    next.layers.push({ ...cloth, name: 'handwear-L', role: 'handwear', side: 'L' }, { ...cloth, name: 'objects:band', role: 'objects', mount: 'handwear@l' })
+    await player.replaceLivePackage(next, undefined, ATLAS)
+    interface Sides { L: { carried: { layer: Anime25DGpuLayer }[] } }
+    const taken = stage as unknown as { layers: Anime25DGpuLayer[]; armVariants: { sides: Sides; modelledArms: () => unknown }; marks: { laid: Map<{ name: string }, unknown>; remade: () => void; show: () => void }; poses: { retake: () => void; redraw: () => void } }
+    assert.deepEqual(taken.armVariants.sides.L.carried.map(({ layer }) => layer.source.name), ['objects:band'])
+    assert.deepEqual([...taken.marks.laid.keys()].map(({ name }) => name), ['handwear-L'])
+
+    player.tick(1 / 60)
+    const pose = player.getPose()!
+    assert.equal(player.renderPose(pose), true)
+    const told: string[] = []
+    for (const name of ['retake', 'redraw'] as const) taken.poses[name] = () => { told.push(name) }
+    taken.marks.remade()
+    assert.deepEqual(told, ['retake', 'redraw'])
+
+    // A gesture's own picture is made in the preview's colours already: its layer is not turned again.
+    const [layer] = taken.layers
+    const colours = { recolor: [{ layers: [layer.source.name], hue: 40, saturation: 0, lightness: 0 }] }
+    taken.marks.show = () => {}
+    taken.armVariants.modelledArms = () => [{ arm: { gestures: [{ layer }] } }]
+    stage.previewEdits(colours)
+    assert.ok(layer.editLook?.shift, 'one drawn off the atlas is')
+    const own = layer.ownTexture
+    layer.ownTexture = {} as WebGLTexture
+    stage.previewEdits({ ...colours })
+    layer.ownTexture = own
+    assert.equal(layer.editLook, undefined)
+  } finally {
+    player.dispose()
+    restore()
+  }
+})

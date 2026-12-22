@@ -32,16 +32,18 @@ public struct RigGestureArms: Sendable {
         public let lift: String?
         /// Its 3D model (§5.3.6), kept as it came.
         public let model: JSONValue?
+        /// Where the gesture holds the hand off where it is drawn (`held`), kept as it came.
+        public let held: JSONValue?
         /// One read as it came: anything not a record with a string `gesture` (and, if any, a string `lift`) is none.
         public struct Raw: Decodable, Sendable, Equatable {
             public let value: Variant?
             public init(_ value: Variant?) { self.value = value }
-            private enum Keys: String, CodingKey { case gesture, lift, model }
+            private enum Keys: String, CodingKey { case gesture, lift, model, held }
             public init(from decoder: Decoder) throws {
                 value = try? {
                     let c = try decoder.container(keyedBy: Keys.self)
                     return Variant(gesture: try c.decode(String.self, forKey: .gesture), lift: try c.decodeIfPresent(String.self, forKey: .lift),
-                                   model: try c.decodeIfPresent(JSONValue.self, forKey: .model))
+                                   model: try c.decodeIfPresent(JSONValue.self, forKey: .model), held: try c.decodeIfPresent(JSONValue.self, forKey: .held))
                 }()
             }
         }
@@ -54,6 +56,8 @@ public struct RigGestureArms: Sendable {
     struct Side: Sendable {
         /// Her drawn arm on this side.
         var bases: [Int] = [], variants: [Bound] = []
+        /// What it wears that is a layer of its own: it goes as that arm does (carriedPieces).
+        var carried: [Int] = []
         var shown: Int?, phase: Phase?, since = 0.0, wanted: String?
         /// The shift last written, so an arm is marked moved once more as it comes to rest, held or hidden.
         var written = 0.0
@@ -67,6 +71,7 @@ public struct RigGestureArms: Sendable {
     /// Her gesture arms and her drawn arms from her package's layers, in its order, each with its mesh's rest vertices,
     /// on a canvas `canvasHeight` tall. A side in `modelled` plays as a 3D model and raises nothing here.
     public init(layers: [(id: Int, source: RigPlaybackDocument.Layer, rest: [SIMD2<Float>])], canvasHeight: Double, modelled: (left: Bool, right: Bool) = (false, false)) {
+        let carried = RigCarriedPiece.of(layers.map(\.source))
         for (i, code) in ["L", "R"].enumerated() where !(i == 0 ? modelled.left : modelled.right) {
             let on = layers.filter { $0.source.side == code }
             let bases = on.filter { $0.source.role == "handwear" }
@@ -76,7 +81,7 @@ public struct RigGestureArms: Sendable {
                 return Bound(id: layer.id, gesture: variant.gesture, rise: Self.riseShare * max(0, canvasHeight - (top.isFinite ? top : 0)),
                              weights: variant.lift == "shoulder" ? Self.liftWeights(layer.rest, bases: bases.map(\.rest)) : nil)
             }
-            sides[i] = Side(bases: bases.map(\.id), variants: variants)
+            sides[i] = Side(bases: bases.map(\.id), variants: variants, carried: carried[i].map { layers[$0.layer].id })
         }
     }
 
@@ -121,7 +126,7 @@ public struct RigGestureArms: Sendable {
             case .lowering: min(1, x / 0.5)
             case nil: 1
             }
-            if base < 1 { for b in side.bases where opacities[b] != nil { opacities[b]! *= base } }
+            if base < 1 { for b in side.bases + side.carried where opacities[b] != nil { opacities[b]! *= base } }
         }
     }
 

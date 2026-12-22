@@ -1,6 +1,7 @@
 // Draws the test figure with this player on a real WebGL2 (Chromium, Firefox or WebKit), unlit and in every light, and
 // a figure with modelled arms, and fails when a shader does not compile, a program does not link, the context reports
-// an error, a light leaves the frame as it was, a frame is drawn without the figure whole, or the atlas is read other
+// an error, a light leaves the frame as it was, a modelled hand's skin is on the light's surface at its sleeve's height, a frame
+// is drawn without the figure whole, or the atlas is read other
 // than a canvas on the CPU reads it (only Chromium with a GPU can: with --software it cannot show). The player's unit
 // tests run on a stand-in WebGL that compiles nothing: a shader the GPU refuses (a GLSL reserved word for a name, say)
 // only shows on a real one, and the player then draws on without that pass, silently.
@@ -87,11 +88,12 @@ async function main(): Promise<void> {
     console.log(`  programs: ${report.programs.join(', ')}`)
     for (const [name, changed] of Object.entries(report.lights)) console.log(`  ${name}: ${changed} pixels changed`)
     console.log(`  spinner: ${report.spinner} pixels changed`)
+    console.log(`  cast on a garment: ${report.cast.collar} pixels by a collar, ${report.cast.cord} by a cord, ${report.cast.hair} by locks' soft edges; hair's shadow on skin: ${report.cast.lock} by a lock, ${report.cast.arm} by modelled arms, ${report.cast.sharpened} otherwise by a sharpened lock`)
     console.log(`  tint: ${report.tint.changed} pixels changed, ${report.tint.exact} to the lightness times the tint's`)
     for (const [name, covered] of Object.entries(report.drawn)) console.log(`  ${name}: ${covered} pixels drawn`)
     const { page: pageRead, worker: workerRead, plain, translucent, inWorker } = report.reads
     console.log(`  atlas read: ${pageRead} bytes off a CPU canvas's on the page, ${workerRead} in the worker; a plain canvas is ${plain} off (${translucent} semi-transparent pixels)`)
-    console.log(`  modelled arms: ${report.arms.modelled.join(', ') || 'none'}`)
+    console.log(`  modelled arms: ${report.arms.modelled.join(', ') || 'none'}; the left's skin ${report.arms.skin} pixels, ${report.arms.low} of them at a sleeve's height on the surface`)
     const problems = [...report.failures, ...pageErrors.map(message => `page: ${message}`)]
     if (pageRead + workerRead > 0) problems.push(`the atlas is not read as a canvas on the CPU reads it: ${pageRead} bytes off on the page, ${workerRead} in the worker`)
     if (!inWorker) problems.push('the atlas was not read in a worker')
@@ -107,6 +109,14 @@ async function main(): Promise<void> {
     if (armPrograms !== ARM_PROGRAMS) problems.push(`${armPrograms} programs of the modelled arms linked, not ${ARM_PROGRAMS}`)
     if (report.arms.modelled.join() !== 'L,R') problems.push(`the modelled arms taken in are ${report.arms.modelled.join() || 'none'}, not L and R`)
     for (const warning of report.arms.warned) problems.push(`arms: ${warning}`)
+    if (report.arms.skin < 100) problems.push(`the left modelled arm draws next to no skin: ${report.arms.skin} pixels`)
+    if (report.arms.low > 0) problems.push(`the figure's surface for the light has ${report.arms.low} pixels of a modelled arm's hand at its sleeve's height`)
+    if (report.cast.collar < 10) problems.push(`a collar casts next to no shadow on the garment by it: on ${report.cast.collar} pixels of a row`)
+    if (report.cast.cord < 10) problems.push(`a thin cord casts next to no shadow on the garment by it: on ${report.cast.cord} pixels of a row`)
+    if (report.cast.hair > 0) problems.push(`the soft edges of locks cast a collar's shadow on the garment by it, on ${report.cast.hair} pixels of a row`)
+    if (report.cast.lock < 10) problems.push(`a lock of hair casts next to none of hair's shadow on the skin by it: on ${report.cast.lock} pixels of a row`)
+    if (report.cast.sharpened > 2) problems.push(`a lock of hair with sharpened edges casts another hair's shadow than one without, on ${report.cast.sharpened} pixels of a row`)
+    if (report.cast.arm > 0) problems.push(`modelled arms' edges cast hair's shadow on the skin by them, on ${report.cast.arm} pixels of a row`)
     if (report.spinner === 0) problems.push('the spinner sticker left the frame as it was')
     // The rest is where something is drawn half over the top (hair ends, soft edges).
     if (report.tint.changed === 0 || report.tint.exact < report.tint.changed * 0.8) problems.push(`the tint is not drawn as the shifted colour multiplied: ${report.tint.exact} of ${report.tint.changed} pixels`)

@@ -18,6 +18,7 @@
 //! a part of no whole numbers swings a hundred-thousandth of a pixel or so apart. `sin`, `cos`, `tanh` and `powf` are
 //! the platform's, which may differ from the reference runtime's in their last bit.
 
+use crate::rest_brake::RestBrake;
 use crate::package::{Layer, Part, PartMotion, PartProfile, Playback};
 
 /// What a piece is (`PieceKind`).
@@ -186,6 +187,9 @@ const TAPER: f64 = 1.0;
 const TAPER_PIVOT: f64 = 0.85;
 /// `THROW`: how fast a body's move counts for, as the share of its limit it throws a chain's tip to.
 const THROW: f64 = 1.0;
+/// `FINEST`: how far round its swing (rad) a joint is stepped at once, at most. A joint is sprung to the one before it too,
+/// up to 5.5 times its own spring, and a step diverges from about 0.45; none unbraked is stepped finer for it.
+const FINEST: f64 = 0.2;
 /// `KNEE`: where a turn starts to stiffen, as a share of its limit.
 const KNEE: f64 = 0.6;
 
@@ -259,6 +263,17 @@ fn wind_at(time: f64, phase: f64) -> f64 {
     1.8 * (time * 0.8 + phase).sin() + (time * 1.9 + phase * 2.3).sin()
 }
 
+/// `CHEST_DROP`, `BELOW_CHEST`: how far below the chin a bow is tied to hang on the chest, in face heights, and what a bow
+/// on the hips or a limb is carried by.
+const CHEST_DROP: f64 = 0.45;
+const BELOW_CHEST: [&str; 13] = ["pelvis", "hip", "waist", "thigh", "knee", "leg", "shin", "ankle", "foot", "arm", "elbow", "wrist", "hand"];
+
+/// Whether a piece is brought to rest once its body is still (`pieceSettles`, `rest_brake`): all but a bow at the throat or
+/// on the waist, told by where it is tied (`y`), which rings out as its spring does. `face`: her face's top and bottom.
+pub fn settles(kind: PieceKind, y: f64, bone: &str, face: [f64; 2]) -> bool {
+    kind != PieceKind::Bow || (!says(bone, &BELOW_CHEST) && y - face[1] >= CHEST_DROP * (face[1] - face[0]))
+}
+
 fn clamp01(value: f64) -> f64 {
     js_max(0.0, js_min(1.0, if value.is_finite() { value } else { 0.5 }))
 }
@@ -284,8 +299,11 @@ struct Chain {
     carried_velocity: Vec<f32>,
     carried_acceleration: Vec<f32>,
     frequency: Vec<f32>,
+    /// The highest of them.
+    quickest: f64,
     reach: f64,
     along: Vec<f32>,
+    brake: RestBrake,
 }
 
 /// A second chain a vertex rides too, and how much (a skirt's vertex between two of its chains).
@@ -319,6 +337,8 @@ pub struct PiecePhysics {
     /// The screen's linear map at rest (the first frame): which way is down as drawn.
     rest_map: Option<[f64; 4]>,
     face_height: f64,
+    /// Whether it is brought to rest once its body is still (`rest_brake`), or rings out as its spring does.
+    settles: bool,
 }
 
 /// A joint, in the layer's px.
@@ -326,8 +346,8 @@ type Joint = [f64; 2];
 
 impl PiecePhysics {
     /// A piece of `kind` and `material` whose vertices at rest are `rest` (the layer's px), `drawn` of them its own,
-    /// tied at `anchor`, on a figure whose face is `face_height` px high.
-    pub fn new(kind: PieceKind, material: PieceMaterial, rest: &[[f32; 2]], drawn: &[usize], anchor: [f64; 2], face_height: f64) -> PiecePhysics {
+    /// tied at `anchor`, on a figure whose face is `face_height` px high; `settles`, brought to rest once its body is still.
+    pub fn new(kind: PieceKind, material: PieceMaterial, rest: &[[f32; 2]], drawn: &[usize], anchor: [f64; 2], face_height: f64, settles: bool) -> PiecePhysics {
         let phase = (anchor[0] * 0.013 + anchor[1] * 0.007) % (2.0 * std::f64::consts::PI);
         let points: Vec<Joint> = drawn.iter().map(|&v| [rest[v][0] as f64, rest[v][1] as f64]).collect();
         let (chains, skins, reaches) = build_chains(kind, &points, rest, drawn, anchor[0], anchor[1]);
@@ -348,11 +368,12 @@ impl PiecePhysics {
                     } else {
                         pendulum_frequency(length, face_height)
                     }) as f32;
+                    chain.quickest = js_max(chain.quickest, chain.frequency[i] as f64);
                 }
                 chain
             })
             .collect();
-        PiecePhysics { kind, material, chains, skins, time: f64::NAN, phase, rest_map: None, face_height }
+        PiecePhysics { kind, material, chains, skins, time: f64::NAN, phase, rest_map: None, face_height, settles }
     }
 
     /// Moves the garment's vertices (`deformed`, the layer's px, as `transform` puts them on screen: a 3 × 3 matrix by
@@ -375,6 +396,7 @@ impl PiecePhysics {
                 chain.last_carried.clone_from(&chain.carried);
                 chain.carried_velocity.fill(0.0);
                 chain.carried_acceleration.fill(0.0);
+                chain.brake.reset();
             }
             return false;
         }
@@ -391,6 +413,8 @@ impl PiecePhysics {
                     * std::f64::consts::PI
                     * chain.frequency[chain.count - 1] as f64
                     / kind.stop();
+                // The joint carried fastest says how its body moves: a tilt carries a front's top and leaves its hem.
+                let (mut led, mut pushed) = ([0.0, 0.0], 0.0);
                 for k in (0..chain.count * 2).step_by(2) {
                     let mut vx = (carried[k] as f64 - last[k] as f64) / dt;
                     let mut vy = (carried[k + 1] as f64 - last[k + 1] as f64) / dt;
@@ -419,6 +443,13 @@ impl PiecePhysics {
                     chain.carried_acceleration[k + 1] = (ay * swung) as f32;
                     chain.carried_velocity[k] = vx as f32;
                     chain.carried_velocity[k + 1] = vy as f32;
+                    if hypot(vx, vy) > hypot(led[0], led[1]) {
+                        led = [vx, vy];
+                    }
+                    pushed = js_max(pushed, size);
+                }
+                if self.settles {
+                    chain.brake.carry(dt, led[0], led[1], pushed / (2.0 * std::f64::consts::PI * chain.frequency[chain.count - 1] as f64));
                 }
                 chain.last_carried.clone_from(&chain.carried);
             }
@@ -426,7 +457,12 @@ impl PiecePhysics {
             for s in 0..steps {
                 let at = if wind { time - dt + (s + 1) as f64 * dt / steps as f64 } else { f64::NAN };
                 for c in 0..self.chains.len() {
-                    self.step(c, dt / steps as f64, at, [ra, rb, rc, rd]);
+                    // A braked spring is a quicker one: a short chain's is stepped finer, or it would run away.
+                    let chain = &self.chains[c];
+                    let cuts = js_max(1.0, (chain.brake.rate(2.0 * std::f64::consts::PI * chain.quickest) * (dt / steps as f64) / FINEST).ceil());
+                    for _ in 0..cuts as usize {
+                        self.step(c, dt / steps as f64 / cuts, at, [ra, rb, rc, rd]);
+                    }
                 }
             }
         }
@@ -472,7 +508,7 @@ impl PiecePhysics {
     /// acceleration and aside by the air (at `time`; none when it is not a number), each joint sprung again toward the
     /// line of the joint before it.
     fn step(&mut self, index: usize, h: f64, time: f64, [ra, rb, rc, rd]: [f64; 4]) {
-        let (kind, m, phase, face_height) = (self.kind, self.material, self.phase, self.face_height);
+        let (kind, m, phase, face_height, settles) = (self.kind, self.material, self.phase, self.face_height, self.settles);
         let chain = &mut self.chains[index];
         let (root_x, root_y) = (chain.carried[0] as f64, chain.carried[1] as f64);
         let face = face_height * (ra * rd - rb * rc).abs().sqrt();
@@ -480,6 +516,7 @@ impl PiecePhysics {
         let across = phase + root_x / js_max(1.0, face);
         let drive = m.inertia;
         let straighten = 0.5 + 4.0 * m.bend;
+        let damping = chain.brake.damping(m.damping);
         let lever = kind.lever();
         let (mut hung_x, mut hung_y) = (0.0, 0.0);
         for i in 1..chain.count {
@@ -493,14 +530,14 @@ impl PiecePhysics {
             let rest_reach = or_one(hypot(rest_x, rest_y));
             let target_x = m.gravity * (root_x + (rest_x / rest_reach) * reach - kx);
             let target_y = m.gravity * (root_y + (rest_y / rest_reach) * reach - ky);
-            let omega = 2.0 * std::f64::consts::PI * chain.frequency[i] as f64;
+            let omega = chain.brake.rate(2.0 * std::f64::consts::PI * chain.frequency[i] as f64);
             let s = chain.along[i] as f64;
             let pushed = s.powf(lever);
             let blown = if sway != 0.0 && !sway.is_nan() { sway * s * wind_at(time, across - 0.9 * s) * omega * omega } else { 0.0 };
             let (ux, uy) = (chain.offset[i * 2] as f64, chain.offset[i * 2 + 1] as f64);
             let (vx, vy) = (chain.velocity[i * 2] as f64, chain.velocity[i * 2 + 1] as f64);
-            let mut ax = omega * omega * (target_x - ux) - 2.0 * m.damping * omega * vx - drive * pushed * chain.carried_acceleration[i * 2] as f64 + blown;
-            let mut ay = omega * omega * (target_y - uy) - 2.0 * m.damping * omega * vy - drive * pushed * chain.carried_acceleration[i * 2 + 1] as f64;
+            let mut ax = omega * omega * (target_x - ux) - 2.0 * damping * omega * vx - drive * pushed * chain.carried_acceleration[i * 2] as f64 + blown;
+            let mut ay = omega * omega * (target_y - uy) - 2.0 * damping * omega * vy - drive * pushed * chain.carried_acceleration[i * 2 + 1] as f64;
             if i > 1 {
                 let out = (s / js_max(1e-6, chain.along[i - 1] as f64)).powf(lever);
                 let pull = straighten * omega * omega;
@@ -514,6 +551,11 @@ impl PiecePhysics {
             chain.velocity[i * 2 + 1] = (vy + ay * h) as f32;
             chain.offset[i * 2] = (ux + chain.velocity[i * 2] as f64 * h) as f32;
             chain.offset[i * 2 + 1] = (uy + chain.velocity[i * 2 + 1] as f64 * h) as f32;
+        }
+        if settles {
+            let tip = chain.count * 2 - 2;
+            let off = [chain.offset[tip] as f64 - hung_x, chain.offset[tip + 1] as f64 - hung_y];
+            chain.brake.step(h, off, [chain.velocity[tip] as f64, chain.velocity[tip + 1] as f64]);
         }
     }
 }
@@ -596,8 +638,10 @@ fn make_chain(joints: &[Joint], rest: &[[f32; 2]], drawn: &[usize]) -> Chain {
         carried_velocity: zeros(count * 2),
         carried_acceleration: zeros(count * 2),
         frequency: zeros(count),
+        quickest: 0.0,
         reach: 1.0,
         along: zeros(count),
+        brake: RestBrake::default(),
     };
     for (i, &[x, y]) in joints.iter().enumerate() {
         let mut best: Vec<(usize, f64)> = Vec::with_capacity(4);
@@ -847,8 +891,8 @@ pub(crate) fn carried_whole(playback: &Playback, layer: &Layer) -> bool {
 
 /// The physics of a layer that is a piece of a split garment with a moving part drawn alone in it
 /// (`piecePhysicsFor`); none for any other layer. `rest`: its vertices at rest in canvas px; `indices`: its triangles
-/// as drawn (by its own vertices); `label`: its piece's in the table.
-pub fn for_layer(layer: &Layer, profile: Option<&PartProfile>, label: Option<&str>, rest: &[[f32; 2]], indices: &[u32], face_height: f64) -> Option<PiecePhysics> {
+/// as drawn (by its own vertices); `label`: its piece's in the table; `face`: her face's top and bottom.
+pub fn for_layer(layer: &Layer, profile: Option<&PartProfile>, label: Option<&str>, rest: &[[f32; 2]], indices: &[u32], face: [f64; 2]) -> Option<PiecePhysics> {
     // A garment's piece only: what is worn on the ear, in the hair or in the hand swings its own way.
     let piece = layer.piece.as_deref().filter(|p| crate::garment_mesh::ROLES.contains(&layer.role.as_str()) && p.contains(':'))?;
     let part = profile?.parts.iter().find(|p| p.layer.as_deref() == Some(layer.name.as_str()) && p.separate && p.motion != PartMotion::Rigid)?;
@@ -877,5 +921,6 @@ pub fn for_layer(layer: &Layer, profile: Option<&PartProfile>, label: Option<&st
     }
     let slug = piece.split(':').nth(1).unwrap_or("");
     let kind = kind_of(part, &[slug, label.unwrap_or(""), &part.name], x1 - x0, y1 - y0);
-    Some(PiecePhysics::new(kind, material_of(part, kind), rest, &drawn, [part.anchor[0] as f64, part.anchor[1] as f64], face_height))
+    let settles = settles(kind, part.anchor[1] as f64, part.bone.as_deref().unwrap_or(""), face);
+    Some(PiecePhysics::new(kind, material_of(part, kind), rest, &drawn, [part.anchor[0] as f64, part.anchor[1] as f64], face[1] - face[0], settles))
 }

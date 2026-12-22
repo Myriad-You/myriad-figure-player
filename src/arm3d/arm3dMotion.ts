@@ -83,6 +83,11 @@ export interface Arm3DFrame {
   switching?: number
 }
 
+/** Whether an arm's hand is its flat drawing wherever it is held (a bust's), not one modelled whole (a standing figure's). */
+export function arm3DFlatHand(shape: Pick<Arm3DShape, 'restFore'>): boolean {
+  return shape.restFore === undefined
+}
+
 export function arm3DShape(model: Anime25DArmModel, x: number, y: number): Arm3DShape {
   const at = (p: V3): V3 => [p[0] + x, p[1] + y, p[2]]
   const joints = (j: Anime25DArmModel['rest']) => ({ s: at(j.shoulder), e: at(j.elbow), w: at(j.wrist) })

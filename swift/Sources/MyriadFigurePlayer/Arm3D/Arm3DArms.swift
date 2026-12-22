@@ -25,6 +25,8 @@ extension Arm3D {
         var cloths: [ClothDraw] = []
         /// Which side of her it is on, `L` 0, `R` 1.
         var side = 0
+        /// What it wears that is a layer of its own, laid on it, by id: on its upper arm, and past it.
+        var carried: (upper: [Int], lower: [Int]) = ([], [])
         /// Which way round its elbow was turned as last drawn, kept to; afresh without.
         var twist: Double?
 
@@ -99,7 +101,7 @@ extension Arm3D {
             let figure = Figure(layers: layers.map(\.source), regions: regions, rest: arms.rest, indices: arms.indices, atlas: atlas, canvas: canvas,
                                 ordinary: layers.map { Arm3D.ordinary($0.source) }, cutPieces: Set(layers.indices.filter { layers[$0].cut }),
                                 // (A `drawn` not the atlas's size is dropped: her cloths then cut from `atlas`.)
-                                drawn: drawn.flatMap { $0.width == atlas.width && $0.height == atlas.height && $0.pixels.count == atlas.pixels.count ? $0 : nil })
+                                drawn: drawn.flatMap { $0.width == atlas.width && $0.height == atlas.height && $0.pixels.count == atlas.pixels.count ? $0 : nil }).withoutCarried()
             for (i, code) in codes.enumerated() {
                 guard let side = Side.bind(figure, code) else { continue }
                 arms.sides.append((i, side, side.front.map { arms.ids[$0] }))
@@ -162,7 +164,7 @@ extension Arm3D {
             for k in sides.indices where sides[k].index == index { sides[k].side.aimAt(aim) }
         }
 
-        /// `aimOf`: the aim that holds side `index`'s arm as `gesture` is drawn.
+        /// `aimOf`: the aim that holds side `index`'s arm where `gesture` holds it (as drawn, or its `held` off that).
         func aimOf(_ index: Int, _ gesture: String) -> Aim? { sides.first { $0.index == index }?.side.aimOf(gesture) }
 
         /// `follow`: raises on each side the gesture whose driver is strongest past a half.
@@ -197,6 +199,17 @@ extension Arm3D {
             }
         }
 
+        /// What side `side`'s arm wears, by id (`Draw.carried`).
+        private func carried(_ side: Side) -> (upper: [Int], lower: [Int]) {
+            let own = side.carried
+            return (own.upper.map { ids[$0] }, own.lower.map { ids[$0] })
+        }
+
+        /// What her shown arms wear, each layer's transform this frame, by id (`carryTo`).
+        var carrying: [Int: [Float]] {
+            Dictionary(sides.flatMap { s in s.side.carrying.map { (ids[$0.layer], $0.transform) } }, uniquingKeysWith: { a, _ in a })
+        }
+
         /// `drawModelled`'s arms this frame, each side's leaving one under its own.
         mutating func draws(positions: [Int: [SIMD2<Float>]], onBody: @escaping (V3) -> V3) -> [Draw] {
             let placed = Placed(positions: ids.map { positions[$0] }, rest: rest, indices: indices, onBody: onBody)
@@ -206,7 +219,7 @@ extension Arm3D {
                 if let drawn = sides[k].side.leavingFrame(placed) { out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: true, side: sides[k].index, twist: drawn.0.elbowTwist.value)) }
                 if let drawn = sides[k].side.frame(placed) {
                     let cloths = sides[k].side.cloths.filter(\.awake).map { named($0.drawn()) }
-                    out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false, cloths: cloths, side: sides[k].index, twist: drawn.0.elbowTwist.value))
+                    out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false, cloths: cloths, side: sides[k].index, carried: carried(sides[k].side), twist: drawn.0.elbowTwist.value))
                 }
             }
             return out
@@ -238,7 +251,7 @@ extension Arm3D {
                 worn += drawn.cloths.map { at, _ in Own(layer: ids[s.side.cloths[at].host], picture: s.side.cloths[at].without) }
                 if let arm = drawn.leaving { draws.append(Draw(bound: arm.bound, frame: arm.frame, front: s.front, leaving: true, side: s.index, twist: arm.twist)) }
                 if let arm = drawn.now {
-                    draws.append(Draw(bound: arm.bound, frame: arm.frame, front: s.front, leaving: false, cloths: drawn.cloths.map { named($0.cloth) }, side: s.index, twist: arm.twist))
+                    draws.append(Draw(bound: arm.bound, frame: arm.frame, front: s.front, leaving: false, cloths: drawn.cloths.map { named($0.cloth) }, side: s.index, carried: carried(s.side), twist: arm.twist))
                 }
             }
             return (draws, worn)

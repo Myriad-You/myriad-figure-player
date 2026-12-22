@@ -716,11 +716,19 @@ Present on a gesture-arm layer: a drawn arm that rises in when the figure gestur
 | `gesture` | string | yes | text(64). The gesture the arm draws. The reference driver's gestures are `wave`, `point`, `chest` and `chin` (driver fields `handWaveL`, `handPointL`, …). |
 | `lift` | string | yes | `"whole"` or `"shoulder"` |
 | `model` | record | no | §5.3.6. Without it, the arm is raised in flat. |
+| `held` | record | no | Below. Not checked by the validator. |
 
 - `lift: "whole"` moves the layer as one piece, for a hand raised clear of the body.
 - `lift: "shoulder"` holds the layer at the shoulder and lifts the hand most, for an arm folded across the body.
 
 Such layers conventionally have role `arm-variant`, fade `armVariant`, and a `side`.
+
+- `held` is where the gesture holds the hand, off where it is drawn: `out` (away from the body), `up`, and optionally
+  `forward` (toward the viewer), in arm lengths (`upper` + `fore` of the `model`), and optionally `swivel`, the elbow's
+  turn about the line from shoulder to hand, in radians. The arm comes to it as it rises, and the gesture's own motion
+  (a wave) goes on about it. It has no effect without a `model`. Each length is taken within ±0.25 and `swivel` within
+  ±0.5. With `out` or `up` missing, or any of the four not a number, or all of them 0, the gesture is held as drawn. A
+  reader that does not know it holds the gesture as drawn.
 
 #### 5.3.6 Arm model (`Anime25DArmModel`)
 
@@ -803,7 +811,13 @@ layer:
 - the player does not split it, as it may split a layer holding a pair of ornaments, nor take a neck ornament out of it
   or take it out of a hat as one, nor bridge it between the neck and the body, nor carry it with another hat piece or
   earring it touches;
-- a piece the player cuts out of it to swing (§5.10) hangs from it, whatever it is worn on.
+- a piece the player cuts out of it to swing (§5.10) hangs from it, whatever it is worn on;
+- one worn on an arm (`handwear`, a `handwear` piece, or a piece such a one wears) goes with that arm as a gesture raises
+  it. Where the gesture arms carry a model (§5.3.6) it is drawn over the modelled arm, flat: it turns with the bone it
+  lies nearest to where the portrait's arm hangs (the upper arm, the forearm, the palm or a finger's), as long along it
+  as the bone is seen, never under 0.35 of its length, and as wide across it as it is drawn. One on the upper arm goes
+  under a forearm folded up in front of it. Where they carry none, it fades with the drawn arm. One worn on either arm
+  (`handwear`, no side) is the nearer one's.
 
 A value not in the table is ignored: the layer plays as its role says, as does a layer of another role. A value in the
 table that no layer is leaves the layer riding the host its role guesses, still with no key of its own and not split,
@@ -1161,13 +1175,22 @@ rope; any other is a panel. A writer that wants a kind names the piece for it.
 The part's `anchor` is where a rope or a pendant hangs from and where a bow is tied; `material`, `stiffness` and
 `weight` set how fast it springs back, how far it may turn and how much it hangs (a word of a known cloth, metal or
 stone in `material`, else the kind's own; stiffer springs back faster and turns less, heavier hangs more and settles
-sooner). `bone` is not read: the piece is carried by its garment's surface, on a bust as on a standing figure.
+sooner). Whatever its `bone`, the piece is carried by its garment's surface, on a bust as on a standing figure; `bone`
+only tells a bow on the chest from one lower down (below).
 
 Each chain's root rides where the garment's own deformation carries it. Its other joints are springs toward where the
 garment would carry them, pushed the other way as the body speeds up and on past as it stops, each softer than the one
 before it, so a tail bends as it swings. A joint may turn only so far from where it is carried, and gives out softly
 toward that. The air that moves the hair (`hairWind`) moves the pieces too, more toward their ends. Cloth is moved
 with its chain without turning, so a hem stays level; a pendant turns as one. With `physics` off nothing swings.
+
+Once the garment is still, a piece swings out past where it rests once, and is braked on its way back
+(`src/clothes/restBrake.ts`): sprung harder and nearly critically damped until it is at rest or the garment moves again.
+While the garment moves it is not braked, unless it moves less than a quarter as fast as it did in the last second or so:
+a slow move that starts right after a quick one stops finds the brake still on, for 1.2 seconds at most. An earring, and a charm that does not hang from the
+hair or from a head ornament, is braked the same way. A bow is braked when it is tied at least 0.45 face heights below
+the chin (`anchors.face`) and its `bone` is not one of the hips, the waist, an arm or a leg; one at the throat or on
+the waist rings out.
 
 ### 5.11 `figureStance`
 
@@ -1376,7 +1399,7 @@ the head goes behind the hair as that side turns away.
 | `back` | number | yes | [−1, 1], at least 0.02 from `past` |
 | `under` | string | one of the two | not one of `layers` |
 | `over` | string | one of the two | not one of `layers` |
-| `seconds` | number | no | [0, 2]; 0.15 when absent |
+| `seconds` | number | no | [0, 2]; 0.3 when absent |
 
 - The axis is read as the stage draws the frame, after the motion envelope and the pose's own inertia: the same value
   that picks the turn keyforms (§5.8), ±1 the full turn.
@@ -1392,8 +1415,12 @@ the head goes behind the hair as that side turns away.
   `min(1, 2s)` of its opacity, in its own at `min(1, 2 − 2s)`. So one of the two is always whole: where nothing lies
   between them the layer is never seen through, and where something does, it fades from over it to under it. With
   `seconds` 0 it changes at once; use that where the layers do not lie over what they pass, or are hidden there.
-- What the player draws again over a modelled arm (§5.3.6) keeps to it: a layer moved to one that lies behind the arm is
-  not drawn over the arm, one moved to a layer drawn over it is.
+- What the player draws again over a modelled arm (§5.3.6), the hair and what else the array has in front of the arm,
+  keeps to it: a moved layer is drawn again, in its new place, when the layer it is moved to is one of those. Moved to
+  any other (the top behind the arm, but also the arm's own layer, or an eye), it is not drawn over the arm; so to bring
+  a layer in front of a raised arm, name one that is drawn again.
+- A brow showing through the front hair is drawn right after the uppermost front hair, wherever a switch has
+  taken that: do not move front hair past something that is to cover the brow.
 - A layer in several switches (one for each side of the turn) is drawn in the place of each that is on, and in its own
   at the least any of them leaves it.
 

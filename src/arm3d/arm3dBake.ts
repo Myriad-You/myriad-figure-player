@@ -6,15 +6,19 @@ import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
 import { runSteps } from '../bind/steps'
 import { uploadPixels } from '../render/pixelTexture'
 import { ARM3D_AROUND, ARM3D_ELBOW_CHART, ARM3D_RINGS, arm3DBareElbowRow, arm3DSleeveMesh } from './arm3dMesh'
-import { bareBelowSleeve, clothCuffMouth, ringFillSteps, spreadFill } from './arm3dPrepare'
+import { bareBelowSleeve, clothCuffMouth, clothFillSteps, ringFillSteps, spreadFill } from './arm3dPrepare'
 import { arm3DTexture } from './arm3dTarget'
 
 const BAKE_W = 1024
 const BAKE_H = 2048
 // The elbow's own pieces' texture: they are a small part of the sleeve.
 export const ARM3D_ELBOW_SIZE = 512
-/** One picture laid on the sleeve's texture: where the picture is, the pose it shows, and how much of the sleeve it may give. */
-export interface Arm3DBakePass { src: WebGLTexture; rect: [number, number, number, number]; pose: Arm3DPose; rest: number; minFace: number; maskFrom: number; vmax: number; over?: { from: [number, number]; to: [number, number]; r: number }; inset?: number }
+/** How far up the forearm (elbow 0, wrist 1) the elbow's undrawn cloth is taken from, first to last. */
+export const ARM3D_ELBOW_FROM = [0.45, 0.3, 0.6] as const
+// How far past what is drawn of the elbow (its texels) that cloth comes in.
+const ELBOW_REACH = 24
+/** One picture laid on the sleeve's texture: where the picture is, the pose it shows, and how much of the sleeve it may give. With a `shift` (the elbow's own pieces'), what the others leave undrawn is worn from it, read this far off where the sleeve lies in the picture (its pixels). */
+export interface Arm3DBakePass { src: WebGLTexture; rect: [number, number, number, number]; pose: Arm3DPose; rest: number; minFace: number; maskFrom: number; vmax: number; over?: { from: [number, number]; to: [number, number]; r: number }; inset?: number; shift?: [number, number] }
 
 /** What the sleeve's programs read of it: where it is, which way it faces, its rows, and where it was drawn. */
 export const ARM3D_BAKE_LAYOUT: Arm3DLayout = [['aPos', 'pos', 3], ['aNrm', 'nrm', 3], ['aUv', 'uv', 2], ['aPic', 'pic', 2]]
@@ -51,11 +55,14 @@ export function* arm3DBakeSteps(b: Arm3DBaking, shape: Arm3DShape, px: number, v
   // The figure's frames keep the viewport their last resize set, and go on being drawn while the next outfit is made.
   const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array | null
   let px8: Uint8Array
+  let cloth: Uint8Array | undefined
   try {
     // Without one of its own it would bake onto the canvas.
     if (!fb) throw new Error('arm framebuffer')
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
-    px8 = bakeInto(b, out, W, H, shape, px, view, passes, elbow)
+    px8 = bakeInto(b, out, W, H, shape, px, view, passes.filter((pass) => !pass.shift), elbow)
+    const worn = passes.filter((pass) => pass.shift)
+    if (worn.length > 0) cloth = bakeInto(b, out, W, H, shape, px, view, worn, elbow)
   } finally {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.deleteFramebuffer(fb)
@@ -70,7 +77,8 @@ export function* arm3DBakeSteps(b: Arm3DBaking, shape: Arm3DShape, px: number, v
     for (let at = 3; at < px8.length; at += 4) written += px8[at] > 0 ? 1 : 0
   }
   yield
-  if (elbow) spreadFill(px8, W, H)
+  if (cloth) yield* clothFillSteps(px8, cloth, W, H, ELBOW_REACH)
+  else if (elbow) spreadFill(px8, W, H)
   else yield* ringFillSteps(px8, W, H, W >> 5)
   if (!elbow && shape.restCuff !== undefined) clothCuffMouth(px8, W, H)
   if (!elbow && shape.shortSleeve !== undefined) bareBelowSleeve(px8, W, H, shape.shortSleeve, arm3DBareElbowRow(shape.shortSleeve), shape.skin, shape.shade)
@@ -105,7 +113,7 @@ function bakeInto(b: Arm3DBaking, out: WebGLTexture, W: number, H: number, shape
   for (const pass of passes) {
     const m = arm3DSleeveMesh(drawn, pass.pose, pass.rest, px)
     const pic: number[] = []
-    for (let i = 0; i < m.pos.length / 3; i += 1) pic.push(m.pos[i * 3] / view.width, m.pos[i * 3 + 1] / view.height)
+    for (let i = 0; i < m.pos.length / 3; i += 1) pic.push((m.pos[i * 3] + (pass.shift?.[0] ?? 0)) / view.width, (m.pos[i * 3 + 1] + (pass.shift?.[1] ?? 0)) / view.height)
     // The two tubes only (the elbow's balls and the cuff's end have their own v); or the elbow's pieces by their own.
     const mesh = b.mesh
     mesh.send('pos', m.pos)

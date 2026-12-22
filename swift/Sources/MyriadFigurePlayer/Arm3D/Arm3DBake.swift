@@ -10,6 +10,10 @@ import Foundation
 extension Arm3D {
     /// `BAKE_W`, `BAKE_H`, `ELBOW_SIZE`.
     static let bakeWidth = 1024, bakeHeight = 2048, elbowSize = 512
+    /// How far up the forearm (elbow 0, wrist 1) the elbow's undrawn cloth is taken from, first to last.
+    static let elbowFrom = [0.45, 0.3, 0.6]
+    /// How far past what is drawn of the elbow (its texels) that cloth comes in.
+    private static let elbowReach = 24
 
     /// What a shader reads of a sampled value, `v` in bytes: 0–1 as a float, to a 16th of a byte. (So a value half way
     /// between two bytes is written as the one its float lies nearer.)
@@ -142,6 +146,9 @@ extension Arm3D {
         var over: (from: P2, to: P2, r: Double)?
         /// Only this far inside what the picture draws of the arm (its pixels).
         var inset: Double
+        /// The elbow's own pieces': what the others leave undrawn is worn from this one, read this far off where the
+        /// sleeve lies in the picture (its pixels).
+        var shift: P2?
     }
 
     /// One baked texture: straight RGBA, and how many texels a picture wrote.
@@ -161,31 +168,44 @@ extension Arm3D {
     static func bake(_ shape: Shape, px: Double, view: P2, passes: [BakePass], elbow: Bool) -> Baked {
         let w = elbow ? elbowSize : bakeWidth, h = elbow ? elbowSize : bakeHeight
         var out = [Double](repeating: 0, count: w * h * 4)
+        var cloth = passes.contains { $0.shift != nil } ? out : []
         // As wide as the sleeve is drawn where that is wider than it is modelled.
         var drawn = shape
         if let r = shape.drawnRadius { drawn.radius = r }
         for pass in passes {
             let m = sleeveMesh(drawn, pass.pose, rest: pass.rest, px: px, near: nil)
             let n = m.count
+            let shift = pass.shift ?? P2(0, 0)
             let uv: [P2]
             if elbow {
                 uv = m.own.map { own in (0..<n).map { P2(own[$0 * 2], own[$0 * 2 + 1]) } } ?? [P2](repeating: .zero, count: n)
             } else {
                 uv = (0..<n).map { P2(m.uv[$0 * 2], m.uv[$0 * 2 + 1]) }
             }
-            let vary = (0..<n).map { Vary(src: P2(m.pos[$0 * 3] / view.x, m.pos[$0 * 3 + 1] / view.y), face: m.nrm[$0 * 3 + 2], v: uv[$0].y) }
+            let vary = (0..<n).map { Vary(src: P2((m.pos[$0 * 3] + shift.x) / view.x, (m.pos[$0 * 3 + 1] + shift.y) / view.y), face: m.nrm[$0 * 3 + 2], v: uv[$0].y) }
             // The two tubes only (the elbow's balls and the cuff's end have their own v); or the elbow's pieces by their
             // own.
             let idx = elbow ? Array(m.idx[(m.elbow ?? m.idx.count)...]) : tubeIndices(m)
             // Under the forearm: the upper sleeve; of the elbow's pieces, what goes on past the elbow.
             let overRows = elbow ? (elbowChartPast.0 - 0.01, 10.0) : (-10.0, 0.5)
-            lay(&out, w, h, uv: uv, vary: vary, idx: idx, pass, view, overRows)
+            if pass.shift == nil {
+                lay(&out, w, h, uv: uv, vary: vary, idx: idx, pass, view, overRows)
+            } else {
+                lay(&cloth, w, h, uv: uv, vary: vary, idx: idx, pass, view, overRows)
+            }
         }
         var pixels = out.map(byte)
         var written = 0
         for i in stride(from: 3, to: pixels.count, by: 4) where pixels[i] > 0 { written += 1 }
         // About 11° round the ring in from where a picture saw the sleeve last.
-        if elbow { spreadFill(&pixels, w, h) } else { ringFill(&pixels, w, h, w >> 5) }
+        if !cloth.isEmpty {
+            var worn = cloth.map(byte)
+            clothFill(&pixels, &worn, w, h, elbowReach)
+        } else if elbow {
+            spreadFill(&pixels, w, h)
+        } else {
+            ringFill(&pixels, w, h, w >> 5)
+        }
         if !elbow && shape.restCuff != nil { clothCuffMouth(&pixels, w, h) }
         if !elbow, let short = shape.shortSleeve {
             bareBelowSleeve(&pixels, w, h, short, bareElbowRow(short), shape.skin, shape.shade)

@@ -670,6 +670,14 @@ fn each_case_makes_the_bytes_it_made_before() {
     let update = std::env::var("EDIT_CASES_UPDATE").as_deref() == Ok("1");
     for case in cases["cases"].as_array_mut().unwrap() {
         let record: EditRecord = serde_json::from_value(case["record"].clone()).unwrap();
+        // (`arms`: on the package with an arm's pictures in it, `with_arms`; `"wave"`, with a gesture's model too.)
+        let manifest = if let Some(arms) = case.get("arms") {
+            let mut value = serde_json::from_slice(&manifest).unwrap();
+            if arms == "wave" { with_wave(&mut value) } else { with_arms(&mut value) }
+            serde_json::to_vec(&value).unwrap()
+        } else {
+            manifest.clone()
+        };
         let edited = apply_with_images(&manifest, &atlas, &record, BASE, &images()).unwrap();
         let made = json!({
             "outcomes": edited.outcomes,
@@ -1702,6 +1710,26 @@ fn a_picture_put_in_a_layer_s_place_takes_its_pixels_and_no_others() {
             assert_eq!(pixel(&atlas, x, y), expected, "{x}, {y}");
         }
     }
+    // An arm's pictures: hanging, a gesture's, and a gesture's hand.
+    for role in ARM_ROLES {
+        let arm = |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["role"] = json!(role);
+        let steps = json!([{ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() }]);
+        assert_eq!(run_on(arm, steps).2, [DONE], "{role}");
+    }
+    // What was measured on the old picture stays as it was, and a `hold` goes with it.
+    let model = json!({ "rest": { "wrist": [1.5, 2.5] }, "skin": [240, 210, 190] });
+    let gesture = |manifest: &mut Value| {
+        let layer = &mut manifest["anime25dPlayback"]["layers"][6];
+        layer["role"] = json!("arm-variant");
+        layer["side"] = json!("L");
+        layer["armVariant"] = json!({ "gesture": "wave", "model": model });
+    };
+    let replace = json!({ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() });
+    let hold = json!({ "op": "hold", "target": "wave", "side": "L", "out": 0.05, "up": 0, "forward": 0, "swivel": 0 });
+    let (manifest, _, outcomes) = run_on(gesture, json!([replace, hold]));
+    assert_eq!(outcomes, [DONE, DONE]);
+    let variant = &manifest["anime25dPlayback"]["layers"][6]["armVariant"];
+    assert_eq!((&variant["model"], &variant["held"]["out"]), (&model, &json!(0.05)));
     // A garment's whole layer, of no piece, and the hair are drawn on too.
     let (_, _, outcomes) = run(json!([
         { "op": "replace", "target": "back-hair", "of": of("back-hair"), "image": leaf() },
@@ -1734,7 +1762,7 @@ fn a_picture_that_does_not_fit_the_layer_is_skipped() {
     let (_, atlas, outcomes) = run(replace("topwear:bow", star()));
     assert_eq!((outcomes, atlas.is_none()), (vec![skipped(Skip::PictureSize)], true));
     let role = |role: &'static str| move |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["role"] = json!(role);
-    for part in ["face", "handwear", "neck"] {
+    for part in ["face", "neck", "arm"] {
         assert_eq!(run_on(role(part), replace("topwear:bow", leaf())).2, [skipped(Skip::NotEditable)], "{part}");
     }
     assert_eq!(run_on(|manifest| with_a_table(manifest, json!({ "kind": "body" })), replace("topwear:bow", leaf())).2, [skipped(Skip::NotEditable)]);
@@ -1885,4 +1913,356 @@ fn a_replacement_or_a_name_is_well_formed_or_the_record_is_refused() {
     let read = serde_json::from_value::<Step>(json!({ "op": "replace", "target": "topwear", "image": hash }));
     assert!(read.is_err(), "`of` left out");
     assert_eq!(record(json!([{ "op": "replace", "target": "topwear", "of": of("topwear"), "image": hash }])).images(), [hash.as_str()]);
+}
+
+/// The package with an arm's pictures: a `handwear` layer drawn 8 × 8 at (240, 100) from an 8 × 8 cut of its own, and a
+/// gesture's `arm-variant` from another, drawn twice that size at (300, 100).
+fn with_arms(manifest: &mut Value) {
+    let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let arm = |name: &str, role: &str, x: f64, y: f64, w: f64, cut: [f64; 2]| {
+        json!({
+            "name": name, "role": role, "z": 20, "depth": 1.0, "group": "body", "phys": null, "fade": null, "side": "L",
+            "x": x, "y": y, "w": w, "h": w, "strands": [],
+            "atlas": { "x": cut[0] / 64.0, "y": cut[1] / 32.0, "w": 8.0 / 64.0, "h": 8.0 / 32.0 }
+        })
+    };
+    // (Over the choker's cut and the headwear's, whose layers go: solid pixels to mark.)
+    layers.retain(|layer| layer["name"] != "neckwear" && layer["name"] != "headwear" && layer["name"] != "front-hair-2");
+    layers.push(arm("handwear-L", "handwear", 240.0, 100.0, 8.0, [40.0, 0.0]));
+    layers.push(arm("arm-variant-wave-L", "arm-variant", 300.0, 100.0, 16.0, [52.0, 16.0]));
+}
+
+fn region_step(target: &str, layer: &str, x: f64, y: f64) -> Value {
+    json!({ "op": "region", "target": target, "layer": layer, "mask": square(), "x": x, "y": y })
+}
+
+#[test]
+fn a_region_says_which_of_an_arm_s_pixels_are_the_garment_s_and_moves_none() {
+    let (before, _, _) = run_on(with_arms, json!([]));
+    let (manifest, atlas, outcomes) = run_on(with_arms, json!([region_step("topwear", "handwear-L", 242.0, 102.0)]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let atlas = atlas.unwrap();
+    let arm = layer(&manifest, "handwear-L");
+    assert_eq!(arm["pieces"], json!(["topwear"]));
+    assert_eq!(arm["pieceRegions"].as_array().unwrap().len(), 1);
+    assert_eq!(arm["pieceRegions"][0]["piece"], "topwear");
+    // The mask is as large as the layer's cut, in where the step's was: the middle 4 × 4.
+    let [x0, y0, x1, y1] = rect_in(&arm["pieceRegions"][0]["mask"], &atlas);
+    assert_eq!([x1 - x0, y1 - y0], [8, 8]);
+    for v in 0..8 {
+        for u in 0..8 {
+            let inside = (2..6).contains(&u) && (2..6).contains(&v);
+            assert_eq!(pixel(&atlas, x0 + u, y0 + v)[3], if inside { 255 } else { 0 }, "{u}, {v}");
+        }
+    }
+    // The arm draws what it drew, and nothing else of the package changes.
+    let (_, package_atlas) = package();
+    let was = atlas::read(&package_atlas).unwrap();
+    let old = rect_in(&layer(&before, "handwear-L")["atlas"], &was);
+    let new = cut_in(arm, &atlas);
+    for v in 0..8 {
+        for u in 0..8 {
+            assert_eq!(pixel(&atlas, new[0] + u, new[1] + v), pixel(&was, old[0] + u, old[1] + v));
+        }
+    }
+    assert!(manifest["anime25dPlayback"].get("pieces").is_none(), "a class alone needs no table");
+    assert_eq!(names(&manifest), names(&before));
+}
+
+#[test]
+fn a_garment_recoloured_after_its_region_turns_the_sleeve_and_not_the_hand() {
+    let (manifest, atlas, outcomes) = run_on(with_arms, json!([
+        region_step("topwear", "handwear-L", 242.0, 102.0),
+        region_step("topwear", "arm-variant-wave-L", 300.0, 100.0),
+        { "op": "recolor", "target": "topwear", "hue": 120, "saturation": 0, "lightness": 0 }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    let atlas = atlas.unwrap();
+    let hanging = cut_in(layer(&manifest, "handwear-L"), &atlas);
+    let turned = recolor::shift([200, 200, 40], shift_of(120, 0, 0));
+    assert_eq!(pixel(&atlas, hanging[0] + 3, hanging[1] + 3)[..3], turned);
+    assert_eq!(pixel(&atlas, hanging[0], hanging[1]), [200, 200, 40, 255], "the hand keeps its colour");
+    // Drawn at twice its cut's size, a mask 4 canvas pixels wide marks 2 of the cut's.
+    let raised = cut_in(layer(&manifest, "arm-variant-wave-L"), &atlas);
+    let was = [250, 220, 60];
+    assert_eq!(pixel(&atlas, raised[0] + 1, raised[1] + 1)[..3], recolor::shift(was, shift_of(120, 0, 0)));
+    assert_eq!(pixel(&atlas, raised[0] + 2, raised[1] + 1)[..3], was);
+}
+
+#[test]
+fn a_region_drawn_again_takes_the_last_one_s_place() {
+    let (manifest, atlas, outcomes) = run_on(with_arms, json!([
+        region_step("topwear", "handwear-L", 240.0, 100.0),
+        region_step("topwear:bow", "handwear-L", 243.0, 103.0),
+        region_step("topwear", "handwear-L", 244.0, 104.0)
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    let atlas = atlas.unwrap();
+    let arm = layer(&manifest, "handwear-L");
+    assert_eq!(arm["pieces"], json!(["topwear", "topwear:bow"]));
+    let regions = arm["pieceRegions"].as_array().unwrap();
+    assert_eq!(regions.iter().map(|region| field(region, "piece").unwrap()).collect::<Vec<_>>(), ["topwear:bow", "topwear"]);
+    let marked = |region: &Value, u: u32, v: u32| {
+        let [x, y, ..] = rect_in(&region["mask"], &atlas);
+        pixel(&atlas, x + u, y + v)[3] == 255
+    };
+    // The bow had (3, 3) from the shirt's first region, whose pixels were the shirt's already: it took none of those.
+    assert!(!marked(&regions[0], 3, 3) && marked(&regions[0], 4, 4) && marked(&regions[0], 6, 6));
+    // Drawn again, the shirt's leaves the bow's alone and has nothing of where it was first.
+    assert!(!marked(&regions[1], 0, 0) && !marked(&regions[1], 4, 4) && marked(&regions[1], 7, 7));
+}
+
+#[test]
+fn a_region_that_does_not_fit_the_package_is_skipped() {
+    let one = |change: fn(&mut Value), step: Value| run_on(change, json!([step])).2[0];
+    let fits = || region_step("topwear", "handwear-L", 242.0, 102.0);
+    assert_eq!(one(with_arms, region_step("legwear", "handwear-L", 242.0, 102.0)), skipped(Skip::TargetMissing));
+    assert_eq!(one(with_arms, region_step("topwear", "handwear-R", 242.0, 102.0)), skipped(Skip::ReferenceMissing));
+    assert_eq!(one(with_arms, region_step("topwear", "topwear:bow", 152.0, 100.0)), skipped(Skip::NotEditable));
+    assert_eq!(one(with_arms, region_step("topwear", "handwear-L", 0.0, 0.0)), skipped(Skip::MaskEmpty));
+    let old = |manifest: &mut Value| {
+        with_arms(manifest);
+        manifest["anime25dPlayback"]["version"] = json!(8);
+    };
+    assert_eq!(one(old, fits()), skipped(Skip::OldVersion));
+    let shared = |manifest: &mut Value| {
+        with_arms(manifest);
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        let mut again = layers.last().unwrap().clone();
+        again["name"] = json!("again");
+        again["atlas"] = layers[layers.len() - 2]["atlas"].clone();
+        layers.push(again);
+    };
+    assert_eq!(one(shared, fits()), skipped(Skip::SharedCut));
+    // All of it another piece's already.
+    let (_, _, outcomes) = run_on(with_arms, json!([
+        region_step("topwear:bow", "handwear-L", 242.0, 102.0),
+        region_step("topwear", "handwear-L", 242.0, 102.0)
+    ]));
+    assert_eq!(outcomes, [Outcome::Done, skipped(Skip::MaskEmpty)]);
+    let full = |manifest: &mut Value| {
+        with_arms(manifest);
+        let arm = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap().iter_mut().find(|layer| layer["name"] == "handwear-L").unwrap();
+        arm["pieces"] = (0..128).map(|index| json!(format!("objects:thing-x{index}"))).collect();
+    };
+    assert_eq!(one(full, fits()), skipped(Skip::TooManyPieces));
+}
+
+#[test]
+fn a_region_with_no_room_for_its_mask_leaves_the_one_it_was_to_replace() {
+    let crowded = |manifest: &mut Value| {
+        with_arms(manifest);
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        // A cut between pixels: the atlas does not grow; and one over all that is free.
+        layers[0]["atlas"]["w"] = json!(8.3 / 64.0);
+        for (name, [x, y, w, h]) in [("over", [0.0, 24.0, 24.0, 8.0]), ("beside", [32.0, 8.0, 32.0, 8.0]), ("under", [48.0, 24.0, 16.0, 8.0])] {
+            let mut cover = layers[0].clone();
+            cover["name"] = json!(name);
+            cover["atlas"] = json!({ "x": x / 64.0, "y": y / 32.0, "w": w / 64.0, "h": h / 32.0 });
+            layers.push(cover);
+        }
+        let arm = layers.iter_mut().find(|layer| layer["name"] == "handwear-L").unwrap();
+        arm["pieces"] = json!(["topwear"]);
+        arm["pieceRegions"] = json!([{ "piece": "topwear", "mask": { "x": 32.0 / 64.0, "y": 0, "w": 4.0 / 64.0, "h": 4.0 / 32.0 } }]);
+    };
+    let (manifest, atlas, outcomes) = run_on(crowded, json!([region_step("topwear", "handwear-L", 242.0, 102.0)]));
+    assert_eq!(outcomes, [skipped(Skip::AtlasFull)]);
+    assert!(atlas.is_none());
+    assert_eq!(layer(&manifest, "handwear-L")["pieceRegions"][0]["mask"]["w"], json!(4.0 / 64.0), "as it was");
+}
+
+#[test]
+fn a_grown_atlas_moves_the_masks_a_region_made_with_the_cuts() {
+    // The second mask, and the star's cut after it, find no room but below: the first's place is written anew.
+    let (manifest, atlas, outcomes) = run_on(with_arms, json!([
+        region_step("topwear", "handwear-L", 242.0, 102.0),
+        region_step("topwear", "arm-variant-wave-L", 300.0, 100.0),
+        { "op": "add", "target": "headwear:star", "label": "星", "image": moon(), "x": 10, "y": 10, "mount": "front-hair", "above": "front-hair" }
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    let atlas = atlas.unwrap();
+    assert!(atlas.height > 32);
+    let [x, y, ..] = rect_in(&layer(&manifest, "handwear-L")["pieceRegions"][0]["mask"], &atlas);
+    assert_eq!([pixel(&atlas, x + 1, y + 1)[3], pixel(&atlas, x + 2, y + 2)[3], pixel(&atlas, x + 5, y + 5)[3], pixel(&atlas, x + 6, y + 6)[3]], [0, 255, 255, 0]);
+}
+
+#[test]
+fn a_region_is_well_formed_or_the_record_is_refused() {
+    let (manifest, atlas) = package();
+    let refused = |change: fn(&mut Value)| {
+        let mut step = region_step("topwear", "handwear-L", 0.0, 0.0);
+        change(&mut step);
+        let Ok(record) = serde_json::from_value::<EditRecord>(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] })) else { return true };
+        matches!(apply_with_images(&manifest, &atlas, &record, BASE, &images()), Err(EditError::Record(_)))
+    };
+    assert!(!refused(|_| {}));
+    assert!(refused(|step| step["target"] = json!("handwear")));
+    assert!(refused(|step| step["target"] = json!("recovered-topwear-2")));
+    assert!(refused(|step| step["layer"] = json!(" ")));
+    assert!(refused(|step| step["mask"] = json!("0C9A")));
+    assert!(refused(|step| step["x"] = json!(20000)));
+    assert!(refused(|step| step["label"] = json!("袖")));
+    let mut step = region_step("topwear", "handwear-L", 0.0, 0.0);
+    step["mask"] = json!("0".repeat(64));
+    assert!(matches!(apply_with_images(&manifest, &atlas, &record(json!([step])), BASE, &images()), Err(EditError::Image(_))));
+}
+
+#[test]
+fn a_region_marks_drawn_pixels_alone_at_any_place_and_in_a_hand_s_picture_too() {
+    // The hand's cut from the choker's right half on to 4 clear columns; the mask half a pixel off, over rows 2 to 5.
+    let hand = |manifest: &mut Value| {
+        with_arms(manifest);
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        let arm = layers.iter_mut().find(|layer| layer["name"] == "handwear-L").unwrap();
+        arm["name"] = json!("arm-variant-wave-L-hand");
+        arm["role"] = json!("arm-variant-hand");
+        arm["atlas"]["x"] = json!(44.0 / 64.0);
+    };
+    let (manifest, atlas, outcomes) = run_on(hand, json!([region_step("topwear", "arm-variant-wave-L-hand", 242.4, 101.6)]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let atlas = atlas.unwrap();
+    let [x, y, ..] = rect_in(&layer(&manifest, "arm-variant-wave-L-hand")["pieceRegions"][0]["mask"], &atlas);
+    let marked: Vec<[u32; 2]> = (0..8).flat_map(|v| (0..8).map(move |u| [u, v])).filter(|[u, v]| pixel(&atlas, x + u, y + v)[3] != 0).collect();
+    assert_eq!(marked, (2..6).flat_map(|v| [[2, v], [3, v]]).collect::<Vec<_>>());
+    // Drawn at twice its cut's size, a pixel's middle at 301 is left of a mask from 301.4 and one at 305 is under it:
+    // it is read where it lies, not from a whole pixel.
+    let (manifest, atlas, _) = run_on(with_arms, json!([region_step("topwear", "arm-variant-wave-L", 301.4, 101.4)]));
+    let atlas = atlas.unwrap();
+    let [x, y, ..] = rect_in(&layer(&manifest, "arm-variant-wave-L")["pieceRegions"][0]["mask"], &atlas);
+    let marked: Vec<[u32; 2]> = (0..8).flat_map(|v| (0..8).map(move |u| [u, v])).filter(|[u, v]| pixel(&atlas, x + u, y + v)[3] != 0).collect();
+    assert_eq!(marked, [[1, 1], [2, 1], [1, 2], [2, 2]]);
+}
+
+#[test]
+fn a_garment_removed_after_its_region_takes_the_sleeve_and_leaves_the_hand() {
+    let (manifest, atlas, outcomes) = run_on(with_arms, json!([
+        region_step("topwear", "handwear-L", 242.0, 102.0),
+        { "op": "remove", "target": "topwear" },
+        region_step("topwear", "handwear-L", 242.0, 102.0)
+    ]));
+    assert_eq!(outcomes, [Outcome::Done, Outcome::Done, skipped(Skip::TargetMissing)]);
+    let atlas = atlas.unwrap();
+    let arm = layer(&manifest, "handwear-L");
+    assert!(arm.get("pieceRegions").is_none() && arm.get("pieces").is_none(), "{arm}");
+    let [x, y, ..] = cut_in(arm, &atlas);
+    assert_eq!(pixel(&atlas, x + 3, y + 3), [0, 0, 0, 0]);
+    assert_eq!(pixel(&atlas, x, y), [200, 200, 40, 255]);
+}
+
+#[test]
+fn a_region_can_be_drawn_again_of_a_piece_only_the_arm_holds() {
+    // A watch the import saw in the raised arm alone: the hanging arm gets its region too.
+    let watch = |manifest: &mut Value| {
+        with_arms(manifest);
+        let playback = &mut manifest["anime25dPlayback"];
+        let arm = playback["layers"].as_array_mut().unwrap().iter_mut().find(|layer| layer["name"] == "arm-variant-wave-L").unwrap();
+        arm["pieces"] = json!(["objects:watch"]);
+        arm["pieceRegions"] = json!([{ "piece": "objects:watch", "mask": { "x": 32.0 / 64.0, "y": 0, "w": 4.0 / 64.0, "h": 4.0 / 32.0 } }]);
+    };
+    let (manifest, _, outcomes) = run_on(watch, json!([region_step("objects:watch", "handwear-L", 242.0, 102.0)]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    assert_eq!(layer(&manifest, "handwear-L")["pieces"], json!(["objects:watch"]));
+}
+
+#[test]
+fn a_layer_full_of_regions_takes_one_only_in_place_of_its_own() {
+    let full = |mine: bool| move |manifest: &mut Value| {
+        with_arms(manifest);
+        let arm = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap().iter_mut().find(|layer| layer["name"] == "handwear-L").unwrap();
+        let mask = json!({ "x": 32.0 / 64.0, "y": 0, "w": 4.0 / 64.0, "h": 4.0 / 32.0 });
+        arm["pieceRegions"] = (0..128).map(|index| if mine && index == 0 { "topwear".into() } else { format!("objects:thing-x{index}") })
+            .map(|piece: String| json!({ "piece": piece, "mask": mask })).collect();
+        if mine {
+            arm["pieces"] = arm["pieceRegions"].as_array().unwrap().iter().map(|region| region["piece"].clone()).collect();
+        }
+    };
+    let step = || json!([region_step("topwear", "handwear-L", 242.0, 102.0)]);
+    assert_eq!(run_on(full(false), step()).2, [skipped(Skip::TooManyPieces)]);
+    let (manifest, _, outcomes) = run_on(full(true), step());
+    assert_eq!(outcomes, [Outcome::Done]);
+    let arm = layer(&manifest, "handwear-L");
+    assert_eq!([arm["pieces"].as_array().unwrap().len(), arm["pieceRegions"].as_array().unwrap().len()], [128, 128]);
+}
+
+#[test]
+fn an_atlas_a_region_grows_keeps_the_accents_masks_where_they_were() {
+    let accent = |manifest: &mut Value| {
+        with_arms(manifest);
+        manifest["anime25dPlayback"]["pieces"] = json!({ "version": 1, "pieces": [{
+            "id": "topwear:bow", "label": "蝴蝶结", "kind": "accessory", "source": "ai-vision",
+            "accents": [{ "label": "扣", "layer": "topwear:bow", "mask": { "x": 32.0 / 64.0, "y": 8.0 / 32.0, "w": 8.0 / 64.0, "h": 8.0 / 32.0 } }]
+        }] });
+    };
+    let (manifest, atlas, outcomes) = run_on(accent, json!([
+        region_step("topwear", "handwear-L", 242.0, 102.0),
+        region_step("topwear", "arm-variant-wave-L", 300.0, 100.0),
+        region_step("topwear:bow", "handwear-L", 240.0, 100.0)
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    let atlas = atlas.unwrap();
+    assert!(atlas.height > 32);
+    let accent = &manifest["anime25dPlayback"]["pieces"]["pieces"][0]["accents"][0]["mask"];
+    assert_eq!(rect_in(accent, &atlas), [32, 8, 40, 16]);
+}
+
+/// `with_arms`, the wave with a model, and drawn flat on the other arm; the player reads nothing of the model here.
+fn with_wave(manifest: &mut Value) {
+    with_arms(manifest);
+    let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let wave = layers.last_mut().unwrap();
+    wave["armVariant"] = json!({ "gesture": "wave", "lift": "whole", "model": { "upper": 30, "fore": 28 } });
+    let mut flat = wave.clone();
+    flat["name"] = json!("arm-variant-wave-R");
+    flat["side"] = json!("R");
+    flat["armVariant"].as_object_mut().unwrap().remove("model");
+    layers.push(flat);
+}
+
+fn hold_step(side: &str, [out, up, forward, swivel]: [f64; 4]) -> Value {
+    json!({ "op": "hold", "target": "wave", "side": side, "out": out, "up": up, "forward": forward, "swivel": swivel })
+}
+
+#[test]
+fn a_gesture_is_held_where_the_last_step_says_and_drawn_again_when_all_is_0() {
+    let held = |steps: Value| {
+        let (manifest, atlas, outcomes) = run_on(with_wave, steps);
+        assert!(atlas.is_none() && outcomes.iter().all(|outcome| *outcome == Outcome::Done), "{outcomes:?}");
+        assert!(layer(&manifest, "arm-variant-wave-R")["armVariant"].get("held").is_none(), "the other arm");
+        layer(&manifest, "arm-variant-wave-L")["armVariant"].clone()
+    };
+    let arm = held(json!([hold_step("L", [0.05, -0.03, 0.0, 0.1])]));
+    assert_eq!(arm["held"], json!({ "out": 0.05, "up": -0.03, "swivel": 0.1 }));
+    assert_eq!(arm["model"], json!({ "upper": 30, "fore": 28 }));
+    let again = held(json!([hold_step("L", [0.05, -0.03, 0.2, 0.1]), hold_step("L", [0.0, 0.25, 0.0, 0.0])]));
+    assert_eq!(again["held"], json!({ "out": 0.0, "up": 0.25 }));
+    let back = held(json!([hold_step("L", [0.05, 0.0, 0.0, 0.0]), { "op": "hold", "target": "wave", "side": "L", "out": 0, "up": 0 }]));
+    assert!(back.get("held").is_none());
+}
+
+#[test]
+fn a_gesture_not_there_or_drawn_flat_is_not_held_elsewhere() {
+    let one = |step: Value| run_on(with_wave, json!([step])).2[0];
+    let mut chin = hold_step("L", [0.1; 4]);
+    chin["target"] = json!("chin");
+    assert_eq!(one(chin), skipped(Skip::TargetMissing));
+    assert_eq!(one(hold_step("R", [0.1; 4])), skipped(Skip::NoModel));
+}
+
+#[test]
+fn a_hold_is_well_formed_or_the_record_is_refused() {
+    let (manifest, atlas) = package();
+    let refused = |change: fn(&mut Value)| {
+        let mut step = hold_step("L", [0.25, -0.25, 0.25, -0.5]);
+        change(&mut step);
+        let Ok(record) = serde_json::from_value::<EditRecord>(json!({ "recordVersion": 1, "basis": { "sourceMasterAssetId": "master-1" }, "steps": [step] })) else { return true };
+        matches!(apply_with_images(&manifest, &atlas, &record, BASE, &images()), Err(EditError::Record(_)))
+    };
+    assert!(!refused(|_| {}));
+    assert!(refused(|step| step["out"] = json!(0.26)));
+    assert!(refused(|step| step["up"] = json!(-0.26)));
+    assert!(refused(|step| step["forward"] = json!(0.26)));
+    assert!(refused(|step| step["swivel"] = json!(0.51)));
+    assert!(refused(|step| step["side"] = json!("l")));
+    assert!(refused(|step| step["target"] = json!(" ")));
+    assert!(refused(|step| drop(step.as_object_mut().unwrap().remove("up"))));
 }

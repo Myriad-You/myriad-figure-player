@@ -71,6 +71,14 @@ impl Whole {
     }
 }
 
+/// `layer`'s vertices where `transform` puts them as they rest.
+pub(super) fn carry_whole(layer: usize, transform: &[f32; 9], mesh: &Mesh, positions: &mut [[f32; 2]]) {
+    let Some(range) = mesh.ranges[layer].clone() else { return };
+    for (p, r) in positions[range.clone()].iter_mut().zip(&mesh.rest[range]) {
+        *p = placed(transform, *r);
+    }
+}
+
 /// The map taking each of `from` to its `to`.
 fn told(from: [[f32; 2]; 3], to: [[f32; 2]; 3]) -> Option<[f32; 9]> {
     let [a, b, c] = from.map(|p| p.map(f64::from));

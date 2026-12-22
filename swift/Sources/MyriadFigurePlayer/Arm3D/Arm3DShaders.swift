@@ -42,7 +42,7 @@ extension Arm3D {
             float4 i;         // rest_shown, exact, near, has_full
             float4 lit;       // lit.rgb, plain_wrist
             float4 shade;     // shade.rgb, unworn
-            float4 wrist;     // wrist tone.rgb, unused
+            float4 wrist;     // wrist tone.rgb, flat_hand
             float4 full_map;
             float4 pic_map;
             float4 j;         // to_view.xy, rows, whole solid
@@ -56,7 +56,7 @@ extension Arm3D {
             float4 tone;
             float4 sides;     // sides.xy, origin.xy
             float4 foot[8];
-            float4 rows;      // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up; yzw unused
+            float4 rows;      // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up, 0 where only a full-canvas pass laying the drawn hand into the arm's own target reads it (as −1 there); yzw unused
         };
 
         // Clip y for `y` canvas rows down from the top, turned over (by `rows`) into the arm's own target.
@@ -275,6 +275,15 @@ extension Arm3D {
                 al *= mix(1.0, drawn_here, exact * (1.0 - fin));
             }
             al *= mix(1.0, full.a, exact * fin * worn);
+            // Nor what lies beside the drawn hand: a finger found a little off its drawn one would wear the hair or the cloth
+            // there. (A finger only: the cut-out misses a palm's shadow. And a bust's: a standing figure's is found well enough,
+            // and its cut-out misses more: `wrist.w`, a bust's hand as far as its whole drawing is laid under it.)
+            // Skin there, or skin in shadow (off the hand's lit tone the way its shade lies), stays: a palm seen past a curled finger.
+            float3 to_shade = u.lit.rgb - u.shade.rgb;
+            float3 from_lit = u.lit.rgb - full.rgb;
+            float off_skin = length(from_lit - to_shade * max(0.0, dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade))));
+            float of_hand = max(smoothstep(0.35, 0.65, t_s.a * in_pic), 1.0 - smoothstep(0.06, 0.12, off_skin));
+            al *= mix(1.0, of_hand, exact * fin * u.wrist.w * step(0.001, v.along));
             if (u.solid.a > 0.0) {
                 float under = exact * smoothstep(0.85, 0.98, hand2) * t_s.a * in_pic * worn;
                 return float4(mix(mix(mix(u.solid.rgb, t_s.rgb, under), full.rgb, held), hung.rgb, hang_hand * hung.a) * al, al);
@@ -361,8 +370,10 @@ extension Arm3D {
 
         fragment float4 wholeFragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]],
                                       texture2d<float> t0 [[texture(0)]], texture2d<float> t1 [[texture(1)]]) {
-            // (In the arm's target, its rows up from the bottom: `rows` less the row is the row down.)
-            float3 p = float3(float2(v.at.x, u.j.z - v.at.y) * u.j.xy, 1.0);
+            // (In the arm's target, its rows up from the bottom: the rows there are less the row is the row down. On her
+            // surface as kept (`rows` 1) they count down from the top, from where her canvas starts in it.)
+            float2 local = v.at.xy - u.sides.zw;
+            float3 p = float3(float2(local.x, u.rows.x > 0.0 ? local.y : u.j.z - local.y) * u.j.xy, 1.0);
             float2 q = float2(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
             float2 uv = (q - u.pic_map.xy) * u.pic_map.zw;
             float along = smoothstep(-0.12, 0.0, dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw));
@@ -473,7 +484,10 @@ extension Arm3D {
             return n;
         }
 
-        fragment float4 gap2Fragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], sampler cs [[sampler(1)]], texture2d<float> t0 [[texture(0)]]) {
+        fragment float4 gap2Fragment(FullOut v [[stage_in]], constant Arm &u [[buffer(0)]], texture2d<float> t0 [[texture(0)]]) {
+            // The mask's own texel (the web's is read NEAREST): a hole's colour lies where a gap's marks do beside it, and
+            // read between the two would be neither.
+            constexpr sampler cs(filter::nearest, address::clamp_to_edge);
             const int min_core = 18;
             float2 uv = v.at.xy * u.pixel.xy;
             float2 step_ = u.pixel.zw;
