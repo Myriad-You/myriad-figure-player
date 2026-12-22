@@ -105,7 +105,7 @@ fn a_piece_swings_step_by_step_as_the_typescript_player_swings_it() {
         let rest = points(&run["rest"]);
         let indices: Vec<u32> = run["indices"].as_array().unwrap().iter().map(|i| i.as_u64().unwrap() as u32).collect();
         let profile: Option<PartProfile> = run.get("parts").map(|parts| serde_json::from_value(json!({"parts": parts})).unwrap());
-        let physics = for_layer(&run_layer(run), profile.as_ref(), run["label"].as_str(), &rest, &indices, run["faceHeight"].as_f64().unwrap());
+        let physics = for_layer(&run_layer(run), profile.as_ref(), run["label"].as_str(), &rest, &indices, [run["faceY1"].as_f64().unwrap() - run["faceHeight"].as_f64().unwrap(), run["faceY1"].as_f64().unwrap()]);
         let Some(mut physics) = physics else {
             assert!(run["kind"].is_null(), "{name}: swings in the TypeScript player");
             continue;
@@ -141,6 +141,44 @@ fn a_piece_swings_step_by_step_as_the_typescript_player_swings_it() {
     // (It swings: many a vertex stood a pixel or more off where its garment carried it.)
     assert!(compared > 200 && swung > 1000, "{compared} samples, {swung} swung");
     eprintln!("worst place {worst} px over {compared} samples");
+}
+
+#[test]
+fn an_earring_and_a_charm_swing_step_by_step_as_the_typescript_player_swings_them() {
+    let oracle = oracle();
+    let (mut worst, mut compared, mut swung) = (0.0f64, 0, 0);
+    for run in oracle["hangs"].as_array().unwrap() {
+        let name = run["name"].as_str().unwrap();
+        let tuning = (!run["part"].is_null()).then(|| crate::earwear::Tuning::of(&part(&run["part"])));
+        let mut physics = crate::earwear::Pendulum::new(run["length"].as_f64().unwrap(), run["faceHeight"].as_f64().unwrap(), run["side"].as_f64().unwrap(), tuning);
+        if !run["settles"].as_bool().unwrap() {
+            physics = physics.ringing();
+        }
+        let anchor: [f64; 2] = numbers(&run["anchor"]).try_into().unwrap();
+        for (index, step) in run["steps"].as_array().unwrap().iter().enumerate() {
+            let [a, b, c, d, tx, ty]: [f64; 6] = numbers(&step["host"]).try_into().unwrap();
+            let (yaw, at) = (step["yaw"].as_f64().unwrap(), [a * anchor[0] + c * anchor[1] + tx, b * anchor[0] + d * anchor[1] + ty]);
+            physics.step(at[0], at[1], b.atan2(a), step["time"].as_f64().unwrap(), yaw, step["nod"].as_f64().unwrap(), true);
+            let ours = crate::earwear::swung(&physics, yaw, at, anchor);
+            let theirs = numbers(&step["m"]);
+            // How far apart the two put its foot, `length` below where it hangs.
+            let foot = |m: [f64; 6]| [m[0] * anchor[0] + m[2] * (anchor[1] + physics_length(run)) + m[4], m[1] * anchor[0] + m[3] * (anchor[1] + physics_length(run)) + m[5]];
+            let (o, t) = (foot([0, 1, 3, 4, 6, 7].map(|k| ours[k] as f64)), foot(theirs.try_into().unwrap()));
+            let error = (o[0] - t[0]).abs().max((o[1] - t[1]).abs());
+            worst = worst.max(error);
+            assert!(error < PLACE as f64, "{name} step {index}: {o:?} for {t:?}");
+            compared += 1;
+            if (t[0] - at[0]).abs() > 3.0 {
+                swung += 1;
+            }
+        }
+    }
+    assert!(compared > 2000 && swung > 200, "{compared} steps, {swung} swung");
+    eprintln!("worst foot {worst} px over {compared} steps");
+}
+
+fn physics_length(run: &Value) -> f64 {
+    run["length"].as_f64().unwrap()
 }
 
 /// The test figure as a package of version 9 whose top is the piece the oracle's figure made it (`playback`), as
@@ -425,7 +463,7 @@ fn a_piece_with_its_physics_off_goes_as_its_garment_carries_it_and_settles_from_
     let drawn: Vec<usize> = (0..rest.len()).collect();
     let given = json!({"name": "x", "layer": "t", "separate": true, "box": [40, 0, 60, 200], "anchor": [50, 0], "motion": "dangle", "material": "silk", "stiffness": 0.3, "weight": 0.3});
     let part = part(&given);
-    let mut physics = PiecePhysics::new(PieceKind::Rope, material_of(&part, PieceKind::Rope), &rest, &drawn, [50.0, 0.0], 300.0);
+    let mut physics = PiecePhysics::new(PieceKind::Rope, material_of(&part, PieceKind::Rope), &rest, &drawn, [50.0, 0.0], 300.0, true);
     let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
     for f in 0..10 {
         let mut deformed: Vec<[f32; 2]> = rest.iter().map(|r| [r[0] + f as f32 * 10.0, r[1]]).collect();
