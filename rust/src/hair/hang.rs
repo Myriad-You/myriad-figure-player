@@ -15,6 +15,8 @@ pub struct Carry<'a> {
     /// Her head's own roll, radians, and what her body's lean adds to it in the picture.
     pub roll: f64,
     pub body_tilt: f64,
+    /// She stands: her chest has turned all of her hair by that already.
+    pub standing: bool,
     pub anchors: &'a Anchors,
 }
 
@@ -86,18 +88,22 @@ impl Hang {
             let from_neck = y - a.neck_pivot.y as f64;
             [-from_neck * s, from_neck * c]
         };
+        // Down a bust less and less of the lean, which turns the layer afterwards; all of it down a standing figure's hair.
+        let lean = |y: f64| if carry.standing { 1.0 } else { lean_share(a, y) };
+        let (tilt_s, tilt_c) = carry.body_tilt.sin_cos();
         let mut above = carried(self.held_y);
-        let mut down = 0.0;
+        let (mut across, mut down) = (0.0, 0.0);
         for step in 1..=STEPS {
             let y = self.held_y + self.step_y * step as f64;
             let middle = y - self.step_y / 2.0;
             let below = carried(y);
             let (dx, dy) = (below[0] - above[0], below[1] - above[1]);
-            let tilt = (-dx).atan2(dy) + carry.body_tilt * lean_share(a, middle);
+            let tilt = (-dx).atan2(dy) + carry.body_tilt * lean(middle);
             let (s, c) = (-tilt * self.share * smooth((middle - self.held_y) / (self.free_y - self.held_y))).sin_cos();
+            across += dx * c - dy * s - dx;
             down += dx * s + dy * c - dy;
             // Upright it reaches lower than it did aslant: hair the canvas cuts still ends on the cut.
-            self.offsets[step] = [self.offsets[step - 1][0] + dx * c - dy * s - dx, down * lean_share(a, y)];
+            self.offsets[step] = if carry.standing { [across * tilt_c - down * tilt_s, across * tilt_s + down * tilt_c] } else { [across, down * lean(y)] };
             above = below;
         }
     }

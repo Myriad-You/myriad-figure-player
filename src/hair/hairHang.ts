@@ -32,6 +32,8 @@ export interface HairCarryFrame {
   bodyBendHeight?: number
   neckPivotY: number
   neckBottom: number
+  /** A standing figure's bones, which carry its head's layers whole; a bust has none. */
+  figure?: object | null
 }
 
 /** The share of the head's roll the head's layers (`head`), or what follows the head, take at a height. */
@@ -69,7 +71,8 @@ export function bindHairHang(
 /**
  * Works out this frame's hang: down the hair from where it starts, each piece as the head's roll carries it (it takes
  * less of the roll lower down, headRollShare) turned back by its share of the tilt it is left with, so it keeps its
- * length. `bodyTilt` is what the body's lean adds to the roll.
+ * length. `bodyTilt` is what the body's lean adds to the roll: down a bust less and less of it (the shader turns the
+ * layer afterwards), and all of it down a standing figure's hair, which its chest has turned already.
  */
 export function writeHairHang(hang: HairHang, frame: Readonly<HairCarryFrame>, bodyTilt: number): void {
   const roll = frame.headRollAngle ?? 0
@@ -82,8 +85,10 @@ export function writeHairHang(hang: HairHang, frame: Readonly<HairCarryFrame>, b
     const angle = roll * headRollShare(y, frame, true)
     return { x: -(y - frame.neckPivotY) * Math.sin(angle), y: (y - frame.neckPivotY) * Math.cos(angle) }
   }
-  const lean = (y: number) => (frame.bodyBendHeight ? bodyLeanShare(y, frame.bodyPivotY ?? y, frame.bodyBendHeight) : 1)
+  const standing = Boolean(frame.figure)
+  const lean = (y: number) => (!standing && frame.bodyBendHeight ? bodyLeanShare(y, frame.bodyPivotY ?? y, frame.bodyBendHeight) : 1)
   let above = carried(hang.heldY)
+  let across = 0
   let down = 0
   for (let step = 1; step < hang.x.length; step++) {
     const y = hang.heldY + hang.stepY * step
@@ -96,10 +101,11 @@ export function writeHairHang(hang: HairHang, frame: Readonly<HairCarryFrame>, b
     const turn = -tilt * hang.share * (t * t * (3 - 2 * t))
     const sine = Math.sin(turn)
     const cosine = Math.cos(turn)
-    hang.x[step] = hang.x[step - 1] + dx * cosine - dy * sine - dx
+    across += dx * cosine - dy * sine - dx
     down += dx * sine + dy * cosine - dy
     // Upright it reaches lower than it did aslant: hair the canvas cuts still ends on the cut.
-    hang.y[step] = down * lean(y)
+    hang.x[step] = standing ? across * Math.cos(bodyTilt) - down * Math.sin(bodyTilt) : across
+    hang.y[step] = standing ? across * Math.sin(bodyTilt) + down * Math.cos(bodyTilt) : down * lean(y)
     above = below
   }
 }

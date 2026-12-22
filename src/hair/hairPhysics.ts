@@ -102,8 +102,8 @@ const FRONT_WIND_SWAY = 0.2
 const REAR_WIND_SWAY = 0.4
 
 /**
- * How much of a tilt hair hangs back from, toward the vertical (hairHang.ts). Bangs are
- * short and held at the hairline, so they go round with the head; hair
+ * How much of a tilt hair hangs back from, toward the vertical (hairHang.ts). A layer
+ * of bangs only is short and held at the hairline, so it goes round with the head; hair
  * longer than the face hangs free like a droop that follows the head's tilt.
  */
 const FRONT_HAIR_HANG = 0.5

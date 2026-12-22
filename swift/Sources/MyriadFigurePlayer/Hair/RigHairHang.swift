@@ -43,9 +43,11 @@ public struct RigHairHang: Codable, Sendable {
     }
     /// writeHairHang: works out this frame's hang: down the hair from where it starts, each piece as the head's roll carries
     /// it (it takes less of the roll lower down, `rollShare`) turned back by its share of the tilt it is left with, so it
-    /// keeps its length.
-    public mutating func write(frame f: RigSecondaryDeformation.Frame) {
-        let roll = f.headRoll ?? 0, bodyTilt = f.bodyTilt
+    /// keeps its length. The body's lean adds `bodyTilt` to the roll: down a bust less and less of it (the shader turns
+    /// the layer afterwards), and all of it down a `standing` figure's hair, which its chest has turned already.
+    public mutating func write(frame f: RigSecondaryDeformation.Frame) { write(frame: f,bodyTilt: f.bodyTilt,standing: f.figure != nil) }
+    mutating func write(frame f: RigSecondaryDeformation.Frame, bodyTilt: Double, standing: Bool) {
+        let roll = f.headRoll ?? 0
         if roll == 0 && bodyTilt == 0 {
             for step in x.indices { x[step] = 0; y[step] = 0 }
             return
@@ -54,16 +56,18 @@ public struct RigHairHang: Codable, Sendable {
             let angle = roll * Self.rollShare(y: y,frame: f,head: true)
             return .init(-(y - f.neckPivotY) * sin(angle),(y - f.neckPivotY) * cos(angle))
         }
-        var above = carried(heldY), down = 0.0
+        func lean(_ y: Double) -> Double { standing ? 1 : Self.leanShare(y: y,frame: f) }
+        var above = carried(heldY), across = 0.0, down = 0.0
         for step in 1...Self.steps {
             let at = heldY + stepY * Double(step), middle = at - stepY / 2, below = carried(at)
             let dx = below.x - above.x, dy = below.y - above.y
-            let tilt = atan2(-dx,dy) + bodyTilt * Self.leanShare(y: middle,frame: f)
+            let tilt = atan2(-dx,dy) + bodyTilt * lean(middle)
             let turn = -tilt * share * RigShell.smooth((middle - heldY) / (freeY - heldY)), sine = sin(turn), cosine = cos(turn)
-            x[step] = x[step - 1] + dx * cosine - dy * sine - dx
+            across += dx * cosine - dy * sine - dx
             down += dx * sine + dy * cosine - dy
             // Upright it reaches lower than it did aslant: hair the canvas cuts still ends on the cut.
-            y[step] = down * Self.leanShare(y: at,frame: f)
+            x[step] = standing ? across * cos(bodyTilt) - down * sin(bodyTilt) : across
+            y[step] = standing ? across * sin(bodyTilt) + down * cos(bodyTilt) : down * lean(at)
             above = below
         }
     }

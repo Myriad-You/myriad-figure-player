@@ -651,7 +651,7 @@ export function deformAnime25DHairPoint(
   point.x += (offsetX * frame.bodyRotationCosine + offsetY * frame.bodyRotationSine) * scale
   point.y += (-offsetX * frame.bodyRotationSine + offsetY * frame.bodyRotationCosine) * scale
   if (binding.hairHang && restY !== undefined) {
-    // In this mesh's coordinates already.
+    // As this point is by now: before the shader's lean on a bust, turned with the chest on a standing figure.
     hairHangOffset(binding.hairHang, restY, chainPoint)
     point.x += chainPoint.x * scale
     point.y += chainPoint.y * scale

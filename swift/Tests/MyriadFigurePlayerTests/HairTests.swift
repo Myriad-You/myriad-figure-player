@@ -243,6 +243,14 @@ private func locksOfHairSwing(as fixture: String, wind: Bool) throws {
         let by = hang.offset(y: at.y)
         #expect(abs(by.x - at.dx) < 1e-9 && abs(by.y - at.dy) < 1e-9,"\(at.y): \(by)")
     }
+    // Standing, all of it on her chest.
+    hang.write(frame: frame,bodyTilt: 0.05,standing: true)
+    let standing: [(y: Double, dx: Double, dy: Double)] = [
+        (290,7.0381005169954225,2.85570062950111),(455,33.481068331395306,11.776476087419756),(700,29.253500187733916,12.880598650370676),(950,28.914438062635405,12.93703817045056)]
+    for at in standing {
+        let by = hang.offset(y: at.y)
+        #expect(abs(by.x - at.dx) < 1e-9 && abs(by.y - at.dy) < 1e-9,"standing \(at.y): \(by)")
+    }
     // An upright head leaves it as drawn; bangs, and hair wholly above her eyes, go round with her head.
     frame.headRoll = 0; frame.bodyRotationCosine = 1; frame.bodyRotationSine = 0
     hang.write(frame: frame)

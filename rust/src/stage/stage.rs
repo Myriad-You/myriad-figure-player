@@ -833,7 +833,7 @@ impl Stage {
             elapsed,
             face_scale: playback.anchors.face_scale as f64,
             // Her head's own roll and, in the picture, her body's, and standing her chest's as her hair steps.
-            carry: crate::hang::Carry { roll: head_roll(d[Key::angleZ]), body_tilt, anchors: &playback.anchors },
+            carry: crate::hang::Carry { roll: head_roll(d[Key::angleZ]), body_tilt, standing: supporting.is_some(), anchors: &playback.anchors },
             roll,
             activation: self.activation,
             amplitude: [d[Key::fhAmp], d[Key::physAmp] / 0.5],

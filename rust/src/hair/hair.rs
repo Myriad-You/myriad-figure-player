@@ -459,7 +459,8 @@ fn hair_layer(
         .collect();
     // A lock left with one strand longer than her face is a side lock; bangs cut into it hold no
     // strand of their own. Hair further than about a strand's spacing from that strand goes with
-    // her head instead of swinging and hanging with the side lock (`bindHair`).
+    // her head instead of swinging with the side lock (`bindHair`); all of the layer hangs back from
+    // a tilt alike, by its height (`Hang`).
     let side_lock = front && count == 1 && dynamics[0].0 > 1.0;
     let (mut weights, mut along) = (vec![0.0f32; rest.len() * count], vec![0.0f32; rest.len()]);
     for (v, p) in rest.iter().enumerate() {
