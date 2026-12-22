@@ -4,6 +4,7 @@
 // raised. Reports every shader that did not compile, every program that did not link and which programs did, every
 // light that left the frame as it was and every frame with nothing in it.
 
+import type { Arm3DView } from '../src/arm3d/arm3dView'
 import type { FigureLight } from '../src/light/light'
 import type { Anime25DPlaybackDocument } from '../src/package/types'
 import { loadArm3DRuntime } from '../src/arm3d/arm3dLoad'
@@ -59,7 +60,7 @@ export interface GlReport {
    * warned; and how many pixels of bare skin the left one draws, whose gesture keeps its whole drawn hand, and of those
    * how many the figure's surface for the light has at a sleeve's height.
    */
-  arms: { modelled: string[], warned: string[], skin: number, low: number }
+  arms: { modelled: string[], warned: string[], skin: number, low: number, picks: { drawn: number, front: number, clear: number, wrong: string[] } }
   /**
    * The atlas's layers as the player reads them, against a canvas kept on the CPU (willReadFrequently): how many bytes
    * the page's read and the worker's have otherwise, and how many a plain canvas has (0: this browser, on this
@@ -225,7 +226,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [], skin: 0, low: 0 }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [], skin: 0, low: 0, picks: { drawn: 0, front: 0, clear: 0, wrong: [] } }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -388,6 +389,31 @@ async function imageOf({ width, height, pixels }: { width: number, height: numbe
   return image
 }
 
+/** Draws the whole of what is bound green, within its stencil. */
+function greenSheet(gl: WebGL2RenderingContext): () => void {
+  const named = naming
+  naming = () => 'sheet'
+  const program = gl.createProgram()
+  for (const [type, source] of [
+    [gl.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }'],
+    [gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; out vec4 o; void main() { o = vec4(0.0, 1.0, 0.0, 1.0); }'],
+  ] as const) {
+    const shader = gl.createShader(type)!
+    gl.shaderSource(shader, source)
+    gl.compileShader(shader)
+    gl.attachShader(program, shader)
+  }
+  gl.linkProgram(program)
+  naming = named
+  const none = gl.createVertexArray()
+  return () => {
+    gl.useProgram(program)
+    gl.bindVertexArray(none)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.bindVertexArray(null)
+  }
+}
+
 /** The modelled arms' programs, worked out, taken in and drawn raised on a context of their own. */
 async function arms(report: GlReport): Promise<void> {
   const canvas = document.createElement('canvas')
@@ -445,6 +471,51 @@ async function arms(report: GlReport): Promise<void> {
       if (i / 4 % width >= width / 2 || pixels[i + 3]! < 255 || surface[i + 3]! < 255 || pixels[i + 1]! < 180) continue
       report.arms.skin += 1
       if (surface[i + 2]! < (FIGURE_ARM_HEIGHT + FIGURE_HAND_HEIGHT) / 2 * 255) report.arms.low += 1
+    }
+    // A pick finds the arms where they are drawn and nowhere else (below her picture's end the target still holds a
+    // hand), and what the portrait draws in front of them where it is drawn over them again: raised, then hanging.
+    const sheet = greenSheet(gl)
+    const frame = (redraw: () => void) => {
+      gl.clearColor(0, 0, 0, 0)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      presenter.drawModelled(presenter.drawnArms(), width, height, redraw)
+      const drawn = new Uint8Array(pixels.length)
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, drawn)
+      return drawn
+    }
+    for (const pose of ['raised', 'hanging']) {
+      if (pose === 'hanging') {
+        for (const { side } of presenter.modelledArms()) presenter.request(side, null)
+        for (let i = 31; i <= 150; i += 1) {
+          presenter.applyOpacity(i / 30)
+          presenter.applyLift(i / 30)
+        }
+      }
+      const drawn = frame(() => {})
+      const over = frame(sheet)
+      const at = (x: number, y: number) => ((height - 1 - y) * width + x) * 4
+      const green = (i: number) => over[i + 1]! === 255 && over[i]! === 0
+      for (let y = 3; y < height - 3; y += 11) {
+        for (let x = 3; x < width - 3; x += 7) {
+          const i = at(x, y)
+          // (Not at an edge, of the arm or of what is in front of it.)
+          const about = [at(x - 2, y), at(x + 2, y), at(x, y - 2), at(x, y + 2)]
+          const solid = drawn[i + 3]! === 255
+          // (Most of the canvas is clear: a quarter of that will do.)
+          if (!solid && (x + y) % 4 !== 0) continue
+          if (!solid && drawn[i + 3]! > 0 || about.some(k => drawn[k + 3] !== drawn[i + 3] || green(k) !== green(i))) continue
+          const found = presenter.modelledAt(x + 0.5, y + 0.5, { x: 1, y: 1 }, width, height).find(({ layer }) => layer)
+          const front = found?.over.some(layers => presenter.modelledArms().some(({ arm }) => arm.front === layers)) ?? false
+          const { picks } = report.arms
+          if (solid) picks.drawn += 1
+          else picks.clear += 1
+          if (solid && green(i)) picks.front += 1
+          // Her picture ended just above it, it would not be there: the target it is laid in may hold it still.
+          const view = Reflect.get(presenter, 'view') as Arm3DView
+          const cut = solid && presenter.drawnArms().some(({ now }) => now && view.pickAt(now.bound, { ...now.frame, foot: [[0, y - 2], [width, y - 2]] }, width, height, x + 0.5, y + 0.5).alpha > 0)
+          if (cut || Boolean(found) !== solid || solid && front !== green(i)) picks.wrong.push(`${pose} ${x},${y}`)
+        }
+      }
     }
     report.glError ||= gl.getError()
   }

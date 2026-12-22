@@ -1,6 +1,7 @@
 // Draws the test figure with this player on a real WebGL2 (Chromium, Firefox or WebKit), unlit and in every light, and
 // a figure with modelled arms, and fails when a shader does not compile, a program does not link, the context reports
-// an error, a light leaves the frame as it was, a modelled hand's skin is on the light's surface at its sleeve's height, a frame
+// an error, a light leaves the frame as it was, a modelled hand's skin is on the light's surface at its sleeve's height, a pick
+// finds a modelled arm where it is not drawn, or not where it is, a frame
 // is drawn without the figure whole, or the atlas is read other
 // than a canvas on the CPU reads it (only Chromium with a GPU can: with --software it cannot show). The player's unit
 // tests run on a stand-in WebGL that compiles nothing: a shader the GPU refuses (a GLSL reserved word for a name, say)
@@ -94,6 +95,8 @@ async function main(): Promise<void> {
     const { page: pageRead, worker: workerRead, plain, translucent, inWorker } = report.reads
     console.log(`  atlas read: ${pageRead} bytes off a CPU canvas's on the page, ${workerRead} in the worker; a plain canvas is ${plain} off (${translucent} semi-transparent pixels)`)
     console.log(`  modelled arms: ${report.arms.modelled.join(', ') || 'none'}; the left's skin ${report.arms.skin} pixels, ${report.arms.low} of them at a sleeve's height on the surface`)
+    const { picks } = report.arms
+    console.log(`  picking them: ${picks.drawn} points on them (${picks.front} under what is drawn in front), ${picks.clear} off them, ${picks.wrong.length} wrong`)
     const problems = [...report.failures, ...pageErrors.map(message => `page: ${message}`)]
     if (pageRead + workerRead > 0) problems.push(`the atlas is not read as a canvas on the CPU reads it: ${pageRead} bytes off on the page, ${workerRead} in the worker`)
     if (!inWorker) problems.push('the atlas was not read in a worker')
@@ -110,6 +113,8 @@ async function main(): Promise<void> {
     if (report.arms.modelled.join() !== 'L,R') problems.push(`the modelled arms taken in are ${report.arms.modelled.join() || 'none'}, not L and R`)
     for (const warning of report.arms.warned) problems.push(`arms: ${warning}`)
     if (report.arms.skin < 100) problems.push(`the left modelled arm draws next to no skin: ${report.arms.skin} pixels`)
+    if (picks.drawn < 40 || picks.front < 10 || picks.clear < 100) problems.push(`too few points of the modelled arms were picked at: ${picks.drawn} on them, ${picks.front} under what is in front, ${picks.clear} off them`)
+    if (picks.wrong.length > 0) problems.push(`a pick of the modelled arms is not what is drawn at ${picks.wrong.length} points: ${picks.wrong.slice(0, 6).join('; ')}`)
     if (report.arms.low > 0) problems.push(`the figure's surface for the light has ${report.arms.low} pixels of a modelled arm's hand at its sleeve's height`)
     if (report.cast.collar < 10) problems.push(`a collar casts next to no shadow on the garment by it: on ${report.cast.collar} pixels of a row`)
     if (report.cast.cord < 10) problems.push(`a thin cord casts next to no shadow on the garment by it: on ${report.cast.cord} pixels of a row`)

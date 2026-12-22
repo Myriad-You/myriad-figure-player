@@ -115,6 +115,16 @@ export interface Arm3DBound {
   restArm: { texture: WebGLTexture; rect: [number, number, number, number]; at: number[] }
 }
 
+/** What a modelled arm is at a pixel (`Arm3DView.pickAt`). */
+export interface Arm3DPick {
+  /** How opaque it is there (0…1). */
+  alpha: number
+  /** Whether what the portrait draws in front of its upper arm is drawn over it there (`markUpperArm`). */
+  upper: boolean
+  /** Whether its forearm or hand is there, over what lies on its upper arm. */
+  crossed: boolean
+}
+
 /**
  * Draws the modelled gesture arm into the figure's own WebGL context: into a
  * target of its own (antialiased, with depth), the gap shadow between the
@@ -400,28 +410,47 @@ export class Arm3DView {
   }
 
   /**
-   * How opaque the arm is (0…1) at a pixel of the figure's buffer (`width` × `height`, `y` down), drawn again by itself
-   * to be read: the figure's buffer is left as it is. For a tool's pick, never while a frame is drawn.
+   * What the arm is at a pixel of the figure's buffer (`width` × `height`, `y` down), drawn again by itself to be read:
+   * the figure's buffer is left as it is. For a tool's pick, never while a frame is drawn.
    */
-  alphaAt(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number, x: number, y: number): number {
-    if (!(x >= 0 && y >= 0 && x < width && y < height)) return 0
+  pickAt(bound: Arm3DBound, frame: Arm3DFrame, width: number, height: number, x: number, y: number): Arm3DPick {
+    if (!(x >= 0 && y >= 0 && x < width && y < height)) return { alpha: 0, upper: false, crossed: false }
     const gl = this.gl
     const { t } = this.drawAlone(bound, frame, width, height)
     const column = Math.floor(x)
     const row = height - 1 - Math.floor(y)
-    // As it is laid on the figure (cut where her picture ends), in a target it is done with.
-    gl.bindFramebuffer(gl.FRAMEBUFFER, t.cover)
-    gl.enable(gl.SCISSOR_TEST)
-    gl.scissor(column, row, 1, 1)
-    gl.disable(gl.BLEND)
-    this.layOn(t, frame, width, height)
-    gl.enable(gl.BLEND)
-    gl.disable(gl.SCISSOR_TEST)
-    gl.bindVertexArray(null)
     const pixel = new Uint8Array(4)
-    gl.readPixels(column, row, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    return pixel[3] / 255
+    // As it is laid on the figure (cut where her picture ends), in a target it is done with: `mark` first, and then
+    // only within it.
+    const read = (mark?: () => void): number => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.msaa)
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(column, row, 1, 1)
+      gl.clearColor(0, 0, 0, 0)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      mark?.()
+      gl.disable(gl.DEPTH_TEST)
+      gl.disable(gl.BLEND)
+      this.layOn(t, frame, width, height)
+      gl.enable(gl.BLEND)
+      if (mark) this.endUpperArm()
+      gl.bindVertexArray(null)
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.cover)
+      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST)
+      gl.disable(gl.SCISSOR_TEST)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.cover)
+      gl.readPixels(column, row, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      return pixel[3] / 255
+    }
+    const alpha = read()
+    if (alpha === 0) return { alpha, upper: false, crossed: false }
+    return {
+      alpha,
+      upper: read(() => this.markUpperArm(bound, frame)) > alpha / 2,
+      // (Marked all over, less where the forearm or hand is.)
+      crossed: read(() => this.markUpperArm(bound, frame, () => this.layOn(t, frame, width, height))) <= alpha / 2,
+    }
   }
 
   /** What is drawn next goes to `framebuffer` (the figure's surface for the light), or with null to the figure's buffer again. */

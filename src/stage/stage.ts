@@ -538,9 +538,11 @@ export class Anime25DStage<Measured = unknown> {
     const { viewWidth, viewHeight } = this.renderFrame
     const { drawingBufferWidth: width, drawingBufferHeight: height } = this.gl
     for (const { layer, over } of this.armVariants.modelledAt(point.x, point.y, { x: width / viewWidth, y: height / viewHeight }, width, height)) {
-      const on = pick(this.touchLayers.filter(({ paint }) => (over as readonly unknown[]).includes(paint) && taken(paint)))
-      if (on) return on
-      if (taken(layer)) return packageLayerOf(layer.source)
+      for (const layers of over) {
+        const on = pick(this.touchLayers.filter(({ paint }) => (layers as readonly unknown[]).includes(paint) && taken(paint)))
+        if (on) return on
+      }
+      if (layer && taken(layer)) return packageLayerOf(layer.source)
     }
     return pick(this.touchLayers.filter(({ paint }) => !(under as ReadonlySet<unknown>).has(paint) && taken(paint)))
   }
