@@ -574,6 +574,56 @@
           }
         ]
       }
+    },
+    {
+      "arms": true,
+      "expect": {
+        "atlas": "9889bd04ba7160383d638d001d202c28aeb6665126e05174d9aa6ef4d1e2b2f5",
+        "manifest": "642d7b888c4e02c93747a76abb4c5026c558c415a9907c96368144b6640d353a",
+        "outcomes": [
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          },
+          {
+            "status": "done"
+          }
+        ]
+      },
+      "name": "mark a garment's sleeve in an arm's pictures and recolour it",
+      "record": {
+        "basis": {
+          "sourceMasterAssetId": "master-1"
+        },
+        "recordVersion": 1,
+        "steps": [
+          {
+            "layer": "handwear-L",
+            "mask": "0c9a7966f390d8c109755e02ee81ac260221f4525773e2fe952dd91f7b52f9f6",
+            "op": "region",
+            "target": "topwear",
+            "x": 242,
+            "y": 102
+          },
+          {
+            "layer": "arm-variant-wave-L",
+            "mask": "0c9a7966f390d8c109755e02ee81ac260221f4525773e2fe952dd91f7b52f9f6",
+            "op": "region",
+            "target": "topwear",
+            "x": 300,
+            "y": 100
+          },
+          {
+            "hue": 120,
+            "lightness": 0,
+            "op": "recolor",
+            "saturation": 0,
+            "target": "topwear"
+          }
+        ]
+      }
     }
   ]
 }
