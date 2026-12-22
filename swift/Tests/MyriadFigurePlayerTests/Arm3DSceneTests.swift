@@ -116,7 +116,7 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
 
 @Test @MainActor func aGestureWithNoModelComesUpFlatOnceTheModelledArmIsDownAndOut() throws {
     // Her left arm with a second gesture drawn for it, a point with no model.
-    let flat = layer("flat", "arm-variant", side: "L", [250, 300, 200, 500],
+    let flat = layer("flat", "arm-variant", side: "L", [250, 300, 200, 500], region: [0.75, 0.5, 0.25, 0.25],
                      ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("point"), "lift": .string("whole")])])
     let asset = try RigPreviewAsset(playbackData: armedPlayback([flat]), atlasData: atlasPNG())
     var scene = try RigSceneMotion(bindings: try asset.prepareSceneBindings())
@@ -149,9 +149,9 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
 @Test @MainActor func askedForAnotherModelledGestureAsItMakesWayTheArmStaysWhereItHangsTillItIsWhollyIn() throws {
     // Her left arm waves and lays its hand on her chest, as modelled, and points, drawn alone.
     let chest: [String: JSONValue] = ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("chest"), "model": armOracle["models"]["bust"]])]
-    let flat = layer("flat", "arm-variant", side: "L", [250, 300, 200, 500],
+    let flat = layer("flat", "arm-variant", side: "L", [250, 300, 200, 500], region: [0.75, 0.5, 0.25, 0.25],
                      ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("point"), "lift": .string("whole")])])
-    let asset = try RigPreviewAsset(playbackData: armedPlayback([layer("chest", "arm-variant", side: "L", [0, 0, 600, 1200], chest), flat]), atlasData: atlasPNG())
+    let asset = try RigPreviewAsset(playbackData: armedPlayback([layer("chest", "arm-variant", side: "L", [0, 0, 600, 1200], region: [0, 0.5, 0.5, 0.5], chest), flat]), atlasData: atlasPNG())
     var scene = try RigSceneMotion(bindings: try asset.prepareSceneBindings())
     var i = 0
     func run(wave: Double = 0, chest: Double = 0, point: Double = 0, _ frames: Int) throws {
