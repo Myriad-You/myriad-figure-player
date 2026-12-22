@@ -800,8 +800,10 @@ layer:
 - one worn on an arm (`handwear`, a `handwear` piece, or a piece such a one wears) goes with that arm as a gesture raises
   it. Where the gesture arms carry a model (§5.3.6) it is drawn over the modelled arm, flat: it turns with the bone it
   lies nearest to where the portrait's arm hangs (the upper arm, the forearm, the palm or a finger's), as long along it
-  as the bone is seen, never under 0.35 of its length, and as wide across it as it is drawn. One on the upper arm goes
-  under a forearm folded up in front of it. Where they carry none, it fades with the drawn arm. One worn on either arm
+  as the bone is seen, never under 0.35 of its length, and as wide across it as it is drawn. A model without a hanging
+  hand (`restHand`) counts as hanging its gesture's hand, turned in the picture's plane as its forearm is from the
+  gesture to hanging: below the picture's edge on a bust. One on the upper arm goes under a forearm folded up in front of
+  it. Where they carry none, it fades with the drawn arm. One worn on either arm
   (`handwear`, no side) is the nearer one's.
 
 A value not in the table is ignored: the layer plays as its role says, as does a layer of another role. A value in the

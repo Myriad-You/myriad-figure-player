@@ -19,7 +19,7 @@ import { applyBodyLift } from '../body/bodyLift'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { readLayerPixels } from '../render/webglRuntime'
 import { ARM3D_ELBOW_FROM } from './arm3dBake'
-import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm, arm3DWornHanging, arm3DWornNow } from './arm3dCarry'
+import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { arm3DHungSleeve } from './arm3dHung'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
@@ -1180,7 +1180,7 @@ export class Arm3DSide {
   /** The arm as the portrait hangs it, which what it wears is drawn on. */
   private get hanging(): Arm3DPose | null {
     const g = this.rests ?? this.hangs ?? this.gestures[0]
-    return g ? g.motion.keyPose(0, g.bound.shape.rest.s) : null
+    return g ? arm3DWornOn(g.motion, g.bound.shape) : null
   }
 
   /** Wears `pieces` in place of what it wore: they go with it, drawn over it. */

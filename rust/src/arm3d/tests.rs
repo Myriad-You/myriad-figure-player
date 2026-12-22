@@ -73,6 +73,7 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
         let mut motion = Motion::new(&shape, wave, side, keep, hung, away);
         let anchor = shape.rest.s;
         let expected = &oracle[name];
+        near_pose(&super::carry::worn_on(&motion, &shape), &expected["worn"], &format!("{name} worn"));
         near_pose(&motion.key_pose(0, anchor), &expected["key0"], &format!("{name} key 0"));
         near_pose(&motion.key_pose(1, anchor), &expected["key1"], &format!("{name} key 1"));
         let mut t = 0.0;

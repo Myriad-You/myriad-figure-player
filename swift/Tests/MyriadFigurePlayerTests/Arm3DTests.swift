@@ -59,6 +59,7 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
         #expect(expected != .null, "\(name)")
         nearPose(motion.keyPose(0, anchor), expected["key0"], "\(name) key 0")
         nearPose(motion.keyPose(1, anchor), expected["key1"], "\(name) key 1")
+        nearPose(Arm3D.wornOn(motion, shape), expected["worn"], "\(name) worn")
         var t = 0.0, k = 0
         for i in 0..<150 {
             // (Caught: let go early on its way up, raised again on its way down, let go again from near the top.)
@@ -1459,4 +1460,18 @@ private struct BakeOracle: Decodable {
     #expect(Arm3D.View.depthTest(.markHand) == (.lessEqual, true))
     #expect(Arm3D.View.depthTest(.depth) == (.lessEqual, true))
     for ds in [Arm3D.View.Ds.off, .notHand, .markArm, .onArm] { #expect(Arm3D.View.depthTest(ds) == (.always, false), "\(ds)") }
+}
+
+// arm3d.test.ts「what a bust wears about its forearm goes with the forearm, not with a hand held up over it out of the
+// picture」.
+@Test func whatABustWearsAboutItsForearmGoesWithTheForearm() throws {
+    let shape = Arm3D.Shape.of(try model("bust"), x: 100, y: 50)
+    let hanging = Arm3D.wornOn(Arm3D.Motion(shape, wave: false, out: 0, keepHand: false, hang: nil, away: 0), shape)
+    let e = hanging.e, along = hanging.w - e, long = hypot(along.x, along.y)
+    for part in [0.15, 0.4, 0.6, 0.8] {
+        for off in [-60.0, -30, 0, 30, 60] {
+            let bone = Arm3D.bone(x: e.x + along.x * part - along.y / long * off, y: e.y + along.y * part + along.x / long * off, hanging: hanging)
+            #expect(bone == Arm3D.Bone(a: 1, b: 2), "\(part) \(off)")
+        }
+    }
 }

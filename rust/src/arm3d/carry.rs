@@ -1,8 +1,10 @@
 //! A piece worn on an arm (`mount` handwear, docs/format.md §5.3.7) while that arm is a modelled one (`arm3dCarry.ts`):
 //! flat, as it is drawn, it goes with the bone of the arm it lies nearest where the portrait's arm hangs.
 
-use super::math::V3;
-use super::motion::Pose;
+use super::math::{V3, add, norm, sub};
+use super::model::Shape;
+use super::motion::{Motion, Pose};
+use super::reach::aim_hand;
 
 /// A bone by its two ends, as places among the arm's points (`point`).
 pub(crate) type Bone = [usize; 2];
@@ -16,6 +18,20 @@ fn bones() -> impl Iterator<Item = Bone> {
 /// Seen end on, a bone is all but a point: what is worn on it is drawn no shorter along it than this, of its length
 /// hanging.
 const SHORTEST: f64 = 0.35;
+
+/// `arm3DWornOn`: the arm as the portrait hangs it, which what it wears is drawn on. A bust's hand hangs out of the
+/// picture, and its motion keeps it there as the gesture is drawn, up over the forearm: for what is worn it is turned down
+/// with that.
+pub(crate) fn worn_on(motion: &Motion, shape: &Shape) -> Pose {
+    let hung = motion.key_pose(0, shape.rest.s);
+    if shape.rest_hand.is_some() {
+        return hung;
+    }
+    let Pose { e, w, hand, .. } = motion.rest_pose(shape.rest.s);
+    let hand: Vec<V3> = hand.iter().map(|&q| sub(q, w)).collect();
+    let (down, _) = aim_hand(&hand, norm(sub(w, e)), norm(sub(hung.w, hung.e)), 0.0, 0.0);
+    Pose { hand: down.iter().map(|&q| add(hung.w, q)).collect(), ..hung }
+}
 
 /// Whether a bone is the upper arm: what is worn there goes under a forearm folded up in front of it.
 pub(crate) fn on_upper_arm(bone: Bone) -> bool {
@@ -97,5 +113,21 @@ mod tests {
         let end = Pose { w: [0.0, 100.0, 100.0], ..raised.clone() };
         assert_eq!(at(carried([1, 2], &hanging, &end), 0.0, 200.0), [0.0, 135.0]);
         assert_eq!([folded(&hanging), folded(&raised)], [false, true]);
+    }
+
+    /// As `arm3d.test.ts` has it.
+    #[test]
+    fn what_a_bust_wears_about_its_forearm_goes_with_the_forearm() {
+        let oracle = serde_json::from_str(include_str!("../../fixtures/arm3d-oracle.json")).unwrap();
+        let shape = Shape::of(&crate::arm3d::tests::model(&oracle, "bust"), 100.0, 50.0);
+        let hanging = worn_on(&Motion::new(&shape, false, 0.0, false, None, 0.0), &shape);
+        let (e, w) = (hanging.e, hanging.w);
+        let long = (w[0] - e[0]).hypot(w[1] - e[1]);
+        for part in [0.15, 0.4, 0.6, 0.8] {
+            for off in [-60.0, -30.0, 0.0, 30.0, 60.0] {
+                let at = [e[0] + (w[0] - e[0]) * part - (w[1] - e[1]) / long * off, e[1] + (w[1] - e[1]) * part + (w[0] - e[0]) / long * off];
+                assert_eq!(bone_at(at, &hanging), [1, 2], "{part} {off}");
+            }
+        }
     }
 }

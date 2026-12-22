@@ -18,6 +18,19 @@ extension Arm3D {
     /// hanging.
     private static let shortest = 0.35
 
+    /// `arm3DWornOn`: the arm as the portrait hangs it, which what it wears is drawn on. A bust's hand hangs out of the
+    /// picture, and its motion keeps it there as the gesture is drawn, up over the forearm: for what is worn it is turned
+    /// down with that.
+    static func wornOn(_ motion: Motion, _ shape: Shape) -> Pose {
+        var hung = motion.keyPose(0, shape.rest.s)
+        if shape.restHand != nil { return hung }
+        let held = motion.restPose(shape.rest.s)
+        let (down, _) = aimHand(held.hand.map { $0 - held.w }, drawn: norm(held.w - held.e), df: norm(hung.w - hung.e), depth: 0, turned: 0)
+        let w = hung.w
+        hung.hand = down.map { w + $0 }
+        return hung
+    }
+
     /// Whether the arm is bent enough (past 60°) for its forearm to come in front of its upper arm; less, a band by the
     /// elbow would be cut at it.
     static func folded(_ pose: Pose) -> Bool {

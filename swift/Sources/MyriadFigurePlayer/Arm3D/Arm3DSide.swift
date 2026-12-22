@@ -738,7 +738,7 @@ extension Arm3D {
         /// The arm as the portrait hangs it, which what it wears is drawn on.
         private var hanging: Pose? {
             let at = rests ?? hangs ?? 0
-            return gestures.indices.contains(at) ? gestures[at].motion.keyPose(0, gestures[at].bound.shape.rest.s) : nil
+            return gestures.indices.contains(at) ? Arm3D.wornOn(gestures[at].motion, gestures[at].bound.shape) : nil
         }
 
         /// `carry`: wears `pieces`, which go with it, drawn over it.

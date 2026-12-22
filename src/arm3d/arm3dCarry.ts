@@ -1,6 +1,8 @@
 // A piece worn on an arm (`mount` handwear, docs/format.md §5.3.7) while that arm is a modelled one: flat, as it is
 // drawn, it goes with the bone of the arm it lies nearest where the portrait's arm hangs.
-import type { Arm3DPose } from './arm3dMotion'
+import type { Arm3DMotion, Arm3DPose, Arm3DShape } from './arm3dMotion'
+import { add, norm, sub } from './arm3dMath'
+import { arm3DAimHand } from './arm3dReach'
 
 /** A bone by its two ends, as places among the arm's points (`points`). */
 export type Arm3DBone = readonly [number, number]
@@ -15,6 +17,18 @@ const BONES: readonly Arm3DBone[] = [
 
 /** Seen end on, a bone is all but a point: what is worn on it is drawn no shorter along it than this, of its length hanging. */
 const SHORTEST = 0.35
+
+/**
+ * The arm as the portrait hangs it, which what it wears is drawn on. A bust's hand hangs out of the picture, and its
+ * motion keeps it there as the gesture is drawn, up over the forearm: for what is worn it is turned down with that.
+ */
+export function arm3DWornOn(motion: Arm3DMotion, shape: Arm3DShape): Arm3DPose {
+  const hung = motion.keyPose(0, shape.rest.s)
+  if (shape.restHand) return hung
+  const { e, w, hand } = motion.restPose(shape.rest.s)
+  const down = arm3DAimHand(hand.map(q => sub(q, w)), norm(sub(w, e)), norm(sub(hung.w, hung.e)), 0, 0).hand
+  return { ...hung, hand: down.map(q => add(hung.w, q)) }
+}
 
 /** Whether a bone is the upper arm: what is worn there goes under a forearm folded up in front of it. */
 export function arm3DOnUpperArm(bone: Arm3DBone): boolean {

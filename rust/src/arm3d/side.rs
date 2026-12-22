@@ -1050,7 +1050,7 @@ impl Side {
     /// The arm as the portrait hangs it, which what it wears is drawn on.
     fn hanging(&self) -> Option<Pose> {
         let g = self.gestures.get(self.rests.or(self.hangs).unwrap_or(0))?;
-        Some(g.motion.key_pose(0, g.bound.shape.rest.s))
+        Some(super::carry::worn_on(&g.motion, &g.bound.shape))
     }
 
     /// `carry`: wears `pieces`, which go with it, drawn over it.
