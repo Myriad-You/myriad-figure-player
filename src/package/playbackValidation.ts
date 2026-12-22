@@ -151,6 +151,8 @@ function isStrands(value: unknown): boolean {
 export function playbackMeshesFit(
   playback: Pick<Anime25DPlayback, 'layers' | 'anchors' | 'pixelCanvas' | 'partProfile'>,
   shell: Anime25DShellProfile<unknown>,
+  /** Layers that need more cells than their kind (ownFaceCells). */
+  least?: ReadonlyMap<string, readonly [number, number]>,
 ): boolean {
   const vertices = (source: Anime25DPlaybackLayer, cutPiece = false) => layerMeshVertexBound({
     source,
@@ -159,6 +161,7 @@ export function playbackMeshesFit(
     layerZ: 0,
     faceShell: shell,
     figure: playback.anchors.groundY !== undefined,
+    leastCells: least?.get(source.name),
   }, cutPiece)
   // As the player meshes them: an unnamed role goes by the layer's name, and the role says which group it is in.
   const layers = playback.layers.map(resolveAnime25DLayerSemantics)

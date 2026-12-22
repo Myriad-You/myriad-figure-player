@@ -121,13 +121,14 @@ export function bindTurnKeyform(
   keyforms: Readonly<Anime25DTurnKeyforms> | undefined,
   layer: KeyedLayer,
   rest: Float32Array,
+  /** The points a mouth's move and stretch are fitted on: its own, or a larger drawing's it is one part of. */
+  fitted: Float32Array = rest,
 ): BoundTurnKeyform | null {
   const key = turnKeyFor(keyforms, layer)
   if (!key) return null
   const family = turnKeyformFamily(layer)
   if (family && ACCESSORY_KEYS.has(family) && !holds(key, rest)) return null
-  const bound = bindTurnKey(key, rest)
-  return family === 'mouth' ? unsheared(bound, rest) : bound
+  return family === 'mouth' ? unsheared(bindTurnKey(key, fitted), fitted, rest) : bindTurnKey(key, rest)
 }
 
 /**
@@ -163,9 +164,9 @@ const MOUTH_SCALE = 0.25
  * the fit's smoothing set, and would come out sheared into a hard parallelogram.
  * Per key, the offsets are fitted over the layer's own points as
  * t + s·(p − centre) per axis, which keeps the mouth's place and its
- * narrowing and drops the shear.
+ * narrowing and drops the shear. `at` are the points given that fit.
  */
-function unsheared(bound: BoundTurnKeyform, rest: Float32Array): BoundTurnKeyform {
+function unsheared(bound: BoundTurnKeyform, rest: Float32Array, at: Float32Array): BoundTurnKeyform {
   const n = rest.length / 2
   let cx = 0
   let cy = 0
@@ -174,7 +175,7 @@ function unsheared(bound: BoundTurnKeyform, rest: Float32Array): BoundTurnKeyfor
     cy += rest[v * 2 + 1] / n
   }
   const fit = (offsets: Float32Array) => {
-    const out = new Float32Array(offsets.length)
+    const out = new Float32Array(at.length)
     for (const axis of [0, 1]) {
       const centre = axis === 0 ? cx : cy
       let mean = 0
@@ -188,7 +189,7 @@ function unsheared(bound: BoundTurnKeyform, rest: Float32Array): BoundTurnKeyfor
       }
       // A mouth drawn as a line has no height to stretch.
       const scale = variance / n < 1 ? 0 : Math.max(-MOUTH_SCALE, Math.min(MOUTH_SCALE, covariance / variance))
-      for (let v = 0; v < n; v++) out[v * 2 + axis] = mean + scale * (rest[v * 2 + axis] - centre)
+      for (let i = axis; i < at.length; i += 2) out[i] = mean + scale * (at[i] - centre)
     }
     return out
   }

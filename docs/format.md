@@ -1355,6 +1355,7 @@ others. Without it, and in every earlier version, layers are drawn as §5.2 says
 | `version` | number | yes | 1 |
 | `switches` | array | no | at most 128 (§5.15.1) |
 | `clips` | array | no | at most 128 (§5.15.2) |
+| `ownFace` | record | no | the figure's own eyes and mouth (§5.15.3) |
 
 Layers are named by their `name`. A name stands for every layer that has it, and for the pieces the player cuts out of
 those layers itself (§5.10); each must be a layer of the package. A list of names holds 1 to 128.
@@ -1414,6 +1415,72 @@ the hair over it, teeth inside the mouth.
   they fade by their own `fade`), whether they are covered, and whether they are cut themselves.
   A layer part way through a switch counts once.
 - The mask has one texel for each pixel of the drawing buffer, whatever part of it the layers take up.
+
+#### 5.15.3 The figure's own eyes and mouth
+
+Without this a blink is the open eye pressed flat and changed for another drawing, and a mouth opens by changing one
+drawing for the next. `ownFace` says along which lines this figure's lids and lips were drawn, open, shut, smiling and
+speaking, so that the player can carry her own lash and her own lips from one to the other.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `version` | number | yes | `1` |
+| `eyes` | record | no | `L` and `R`, each optional, each an eye |
+| `mouth` | record | no | a mouth |
+
+A **line** is `{ "x0", "x1", "y" }`: canvas pixels, `x1` at least 1 more than `x0`, `y` 2 to 65 values at even steps
+from `x0` to `x1`, straight between them. Every layer below is a layer of the package, named once in all of `ownFace`.
+
+An **eye**:
+
+| Field | Rule | What it is |
+|---|---|---|
+| `lash`, `white` | 1 to 8 names each; `fade` `eyeOpen`, `side` the eye's | the lashes, upper and lower; the eye white |
+| `smile` | 1 to 8 names; `fade` `eyeClose`, `side` the eye's | the eye shut in a smile |
+| `shut` | the same; optional | the eye shut at rest. Without it `smile` is laid along both lines |
+| `open` | line | the under edge of the upper lash, open as drawn |
+| `shutLine`, `smileLine` | line | the under edge of the shut eye's line, at rest and smiling. `smileLine` is where `smile` is drawn |
+| `lower` | line | the under edge of the white |
+| `lashWidth`, `lineWidth` | 0.1 to 8192 | how thick the lash and the line of `smile` are drawn, px |
+
+A **mouth**:
+
+| Field | Rule | What it is |
+|---|---|---|
+| `closed` | 1 to 8 names, `fade` `mouthClose` | the closed mouth |
+| `rest` | line | the line it is drawn along |
+| `fill`, `line`, `tongue`, `teeth` | a name each, `fade` `mouthOpen` | one mouth, drawn open on "ah", in four flats: its inside, its outline, the tongue, the upper teeth |
+| `lineWidth` | 0.1 to 8192 | how thick the outline is, px |
+| `ah`, `ee` | `{ "x0", "x1", "upper", "lower", "teeth", "tongue" }` | the outer edges of the lips on each vowel, as a line's `y` (3 to 65 values, as many in both, `upper` nowhere under `lower`); how far the teeth come down from the upper lip and the tongue up from the lower one, as shares [0, 1] of the greatest height. `ah` is where the four flats are drawn |
+| `talk` | `open`, `wide`, `round`, `narrow`, each `[width, height]`, 1 to 8192 | how large each shape is when she speaks with it fully open, px |
+
+The tongue and the teeth are drawn on past the lips and are cut to `fill` by a clip of the package (§5.15.2). The array
+order is `fill`, `tongue`, `teeth`, `line`.
+
+**The eye.** The lid opens it by `g`: `1 − 0.85 (1 − lid)`, brought to 0 where the shut drawing takes over (`eyeEase`).
+The upper lid is the line between the shut one (itself between `shutLine` and `smileLine` by `eyeSmile`) and `open`, by
+`g`. Every layer goes by its place along its own line and its height over it, and keeps its thickness where the line is
+steeper or flatter. The white lies between the upper lid and the lower one, and none of it shows over the lash; the iris
+is not pressed flat, it is cut by the white. Under `g` 0.27 the lash is drawn together to the line's own thickness;
+`smile` (or `shut`) comes in over it from 0.30 to 0.16, and the lash goes from 0.16 to 0.02. Smiling, the lower lid comes
+up as an arch, `smileLine`'s own. A blink and a smile are the one motion to two lines.
+
+**The mouth.** Its lips are `rest` when shut and otherwise lines of `ah` and `ee` mixed, at the size `talk` has for the
+shape: open is `ah`, wide is `ee`, narrow mostly `ee`, round an oval. It opens to the size it is drawn at only with
+`jaw` past 0.6 together with `eyeSmile` past 0.55 or `eyeWide` past 0.2: a laugh, a start. However loud she speaks with
+a still face it does not. The outline keeps its thickness; the teeth hang from the upper lip, the tongue lies on the
+lower one. Without layers of their own for them, a maniac's and a crying mouth are made of the same lines. Another
+drawing of the mouth, or by it (`mouthManiac`, `mouthSilly`, `lovestruckDrool`), is placed and sized by the shapes'
+`talk` sizes, and in a laugh by the lips, not by the box of the four flats.
+
+**The turned head.** The keyforms (§5.8) say where an eye's lash and white go and how wide they are there. What is in it
+is the player's: the iris's key is read for its place alone. Turned fully away, an iris stays upright, no narrower
+than 0.8 and as high as drawn, a third of its drawn distance from the inner corner; its highlight goes along and
+keeps its size; the lash's outer end is up to 0.45 thicker. A shut line takes the key of the lash it is changed for. The
+four flats of a mouth take one key between them.
+
+A layer `ownFace` names is moved by this and by none of the eye and mouth rules of §5.3.2; the expressions that change
+an eye or a mouth for another drawing (dizzy, squeezed, silly, crying) change these for it too.
 
 ## 6. Pose corrections
 
@@ -1771,6 +1838,8 @@ switches that version 1 keeps under other keys (§9.3).
 - [ ] `version`: `9` → `10`. Everything version 9 defines is unchanged.
 - [ ] New: the playback's optional `drawing`, with layers that change places as the head turns and layers cut to others
       (§5.15). Pose JSON gains the optional `switched` (§9.4), its version the same.
+- [ ] `drawing` may hold `ownFace`: the lines the figure's own eyes and mouth are drawn along (§5.15.3). A layer it names is
+      moved along them, and a reader that does not read it must refuse the package: its layers alone are half a face.
 - [ ] A version 9 package is a version 10 package with no `drawing`, but for its `version`. A field a version 9 document
       held undefined under that name is carried as `drawing@9` (§3.4).
 - [ ] Writers write version 10 only for a package with a `drawing`, and only where every reader they reach reads it

@@ -3,6 +3,7 @@ import type { JellyElement } from '../body/jellyVolume'
 import type { Anime25DExpressionDeformationFrame } from '../face/expressionDeformation'
 import type { Anime25DIrisRebound } from '../face/irisRebound'
 import type { Anime25DMouthDeformationFrame } from '../face/mouthDeformation'
+import type { OwnFaceBinding } from '../face/ownFace'
 import type { Anime25DDriver } from '../motion/driver'
 import type { Anime25DPlaybackAnchors } from '../package/types'
 import type { Anime25DFrameWork } from '../player/performanceTelemetry'
@@ -21,6 +22,7 @@ import {
   deformAnime25DMouthPoint,
 } from '../face/mouthDeformation'
 import { shouldDeformLayer } from '../face/mouthRuntime'
+import { deformOwnFacePoint } from '../face/ownFace'
 import { constrainHairSurface } from '../hair/hairSurface'
 import { writePoseCorrectionWeights } from '../head/poseCorrections'
 import { bodyLeanShare } from '../head/poseScale'
@@ -49,6 +51,8 @@ export interface LayerDeformationContext {
   deformationFrame: Anime25DMouthDeformationFrame & Anime25DExpressionDeformationFrame
   secondaryDeformationFrame: Anime25DSecondaryDeformationFrame
   irisRebound: Anime25DIrisRebound
+  /** The figure's own eyes and mouth as they are this frame; null for a package without. */
+  ownFace?: OwnFaceBinding | null
   /** The head's soft volume, while physics runs. */
   headJellyElement: JellyElement | null
   headStretch: number
@@ -160,6 +164,7 @@ export function deformLayerVertices(
     const turn = secondaryDeformationFrame.headTurn
     keyedGazeShift(keyedGaze, turn?.amount ?? 0, turn?.nodAmount ?? 0, e.gazeX, e.gazeY, fs)
   }
+  const ownFace = layer.ownFacePart && context.ownFace
   let geometryChanged = false
   for (let vertex = 0; vertex < vertexCount; vertex += 1) {
     const index = vertex * 2
@@ -167,7 +172,13 @@ export function deformLayerVertices(
     const previousY = deformed[index + 1]
     let x = rest[index]
     let y = rest[index + 1]
-    if (eyeFeatureInput) {
+    if (ownFace) {
+      deformationPoint.x = x
+      deformationPoint.y = y
+      deformOwnFacePoint(ownFace, layer.ownFacePart!, deformationPoint)
+      x = deformationPoint.x
+      y = deformationPoint.y
+    } else if (eyeFeatureInput) {
       deformationPoint.x = x
       deformationPoint.y = y
       deformAnime25DEyeFeaturePoint(
@@ -192,7 +203,7 @@ export function deformLayerVertices(
       x = deformationPoint.x
       y = deformationPoint.y
     }
-    if (mouthDeformation) {
+    if (mouthDeformation && !ownFace) {
       deformationPoint.x = x
       deformationPoint.y = y
       deformAnime25DMouthPoint(

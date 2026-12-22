@@ -817,6 +817,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     context.current = e
     context.time = t
     context.deformationFrame = this.face.deformationFrame
+    context.ownFace = this.face.own
     context.secondaryDeformationFrame = secondaryDeformationFrame
     context.headJellyElement = this.body.headJellyFor(e.physics)
     context.headStretch = this.body.headStretch()

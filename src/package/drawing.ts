@@ -1,5 +1,7 @@
+import type { OwnFace } from './ownFace'
 import type { Anime25DPlayback, Anime25DPlaybackLayer } from './types'
 import { everyItem } from './manifest/lists'
+import { isOwnFace } from './ownFace'
 import { isRecord, isText, MAX_NAME } from './playbackValidation'
 
 // How a figure's layers are drawn beyond their array order (docs/format.md §5.15), from version 10 on: layers that
@@ -35,6 +37,8 @@ export interface Anime25DDrawing {
   version: 1
   switches?: Anime25DDrawSwitch[]
   clips?: Anime25DDrawClip[]
+  /** The figure's own eyes and mouth (§5.15.3). */
+  ownFace?: OwnFace
 }
 
 /** How long a move is faded over when its switch does not say. */
@@ -77,7 +81,7 @@ export function isDrawing(value: unknown, layers: readonly Anime25DPlaybackLayer
       clipped.add(name)
       return true
     })
-  })
+  }) && (value.ownFace === undefined || isOwnFace(value.ownFace, layers))
 }
 
 /** A layer drawn inside its eye's white. */
