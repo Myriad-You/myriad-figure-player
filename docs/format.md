@@ -1391,8 +1391,12 @@ the head goes behind the hair as that side turns away.
   `min(1, 2s)` of its opacity, in its own at `min(1, 2 − 2s)`. So one of the two is always whole: where nothing lies
   between them the layer is never seen through, and where something does, it fades from over it to under it. With
   `seconds` 0 it changes at once; use that where the layers do not lie over what they pass, or are hidden there.
-- What the player draws again over a modelled arm (§5.3.6) keeps to it: a layer moved to one that lies behind the arm is
-  not drawn over the arm, one moved to a layer drawn over it is.
+- What the player draws again over a modelled arm (§5.3.6), the hair and what else the array has in front of the arm,
+  keeps to it: a moved layer is drawn again, in its new place, when the layer it is moved to is one of those. Moved to
+  any other (the top behind the arm, but also the arm's own layer, or an eye), it is not drawn over the arm; so to bring
+  a layer in front of a raised arm, name one that is drawn again.
+- A brow showing through the front hair is drawn right after the uppermost front hair, wherever a switch has
+  taken that: do not move front hair past something that is to cover the brow.
 - A layer in several switches (one for each side of the turn) is drawn in the place of each that is on, and in its own
   at the least any of them leaves it.
 

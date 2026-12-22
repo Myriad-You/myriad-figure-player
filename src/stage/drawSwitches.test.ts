@@ -53,6 +53,9 @@ test('a move takes its seconds and turns round where it is; the first pose and a
   assert.ok(Math.abs(s.now()![0]! - 0.75) < 1e-9)
   s.step([{ ...BOW }], head(0), 1 / 60)
   assert.deepEqual(s.now(), [0])
+  s.step(switches, head(0), 0)
+  s.step(switches, head(1), Infinity)
+  assert.deepEqual(s.now(), [1], 'before anything is drawn, at once')
   s.step(undefined, head(0), 1 / 60)
   assert.equal(s.now(), undefined)
   const abrupt = [{ ...BOW, seconds: 0 }]

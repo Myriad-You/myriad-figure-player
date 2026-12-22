@@ -773,7 +773,8 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.poseInertia.step(this.current, dt, Boolean(this.body.secondaryDeformationFrame.figure?.pitch))
     // The body's small answer to a raised hand (gestureCarry), on top of all the pose's own.
     this.gestureCarry.step(this.current, dt, this.armVariants.raised())
-    this.switches.step(drawingOf(this.playback)?.switches, this.current, dt)
+    // (At once until a frame has been drawn: what is first seen is not seen changing places.)
+    this.switches.step(drawingOf(this.playback)?.switches, this.current, this.drawn ? dt : Infinity)
   }
 
   /**

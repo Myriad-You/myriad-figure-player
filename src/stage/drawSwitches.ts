@@ -22,7 +22,7 @@ export class DrawSwitches {
   private moved: boolean[] = []
   private shares: number[] = []
 
-  /** Moves on by `dt` seconds; a package's switches seen for the first time are where the head has them, at once. */
+  /** Moves on by `dt` seconds (Infinity: to where the head has them); a package's switches seen for the first time are where the head has them, at once. */
   step(switches: readonly Anime25DDrawSwitch[] | undefined, head: HeadPose, dt: number): void {
     const first = switches !== this.switches
     if (first) {
@@ -55,7 +55,7 @@ export class DrawSwitches {
  * lies between the two it is never seen through, and wherever something does it fades from over it to under it.
  *
  * With `among` (what of the stack is drawn again over a raised arm), only what is in it: a layer in its own place when
- * it is one of them, a moved one when the layer it is moved to is. Drawings that are not of the stack are as they are.
+ * it is one of them, a moved one when the layer it is moved to is (one moved over the arm's own layer is not drawn again). Drawings that are not of the stack are as they are.
  */
 export function switchedStack<T extends SwitchedLayer>(layers: readonly T[], switches: readonly Anime25DDrawSwitch[] | undefined, shares: readonly number[] | undefined, among?: readonly T[]): readonly T[] {
   if (!switches || !shares || !shares.some(share => share > 0) || among?.some(layer => !layers.includes(layer))) return among ?? layers
