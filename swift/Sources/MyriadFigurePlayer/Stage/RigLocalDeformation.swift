@@ -20,6 +20,7 @@ public enum RigLocalDeformation {
             mouth = RigMouthDeformation.resolve(fade: source.fade)
         }
         public mutating func updateSprings(_ samples: [RigSecondaryDeformation.SpringSample]?) throws { try secondary.updateSprings(samples) }
+        mutating func updateHairHang(frame: RigSecondaryDeformation.Frame) { secondary.updateHairHang(frame: frame) }
         mutating func replacePoseCorrections(_ corrections: [RigPoseCorrection.Binding]?) { secondary.replacePoseCorrections(corrections) }
         mutating func stand(on limb: RigSecondaryDeformation.Binding.Limb) { secondary.stand(on: limb) }
         public mutating func updatePoseCorrections(driver: RigPoseCorrection.Driver) { secondary.updatePoseCorrections(driver: driver) }
@@ -47,7 +48,7 @@ public enum RigLocalDeformation {
         let binding = b.secondary, frame = f.secondary
         p = RigSecondaryDeformation.deform(p, rest: r, vertex: vertex, binding: binding, frame: frame)
         let base = SIMD2(Float(p.x),Float(p.y))
-        p = RigSecondaryDeformation.hair(p, vertex: vertex, binding: binding, frame: frame, restX: r.x)
+        p = RigSecondaryDeformation.hair(p, vertex: vertex, binding: binding, frame: frame, restX: r.x, restY: r.y)
         return Vertex(position: SIMD2(Float(p.x),Float(p.y)), hairSurfaceBase: base)
     }
     private static func facial(_ r: SIMD2<Double>, binding b: Binding, frame f: Frame, headPhysicalDisplacement: SIMD2<Double>?, partPhysicalDisplacement: SIMD2<Double>?) -> SIMD2<Double> {

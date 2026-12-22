@@ -5,15 +5,11 @@ import Foundation
 public struct RigHairChain: Codable, Sendable {
     public struct Tuning: Codable, Sendable {
         public var omega, damping, carry, tipStiffness, drag: Double
-        /// hairChain.ts:33 `hang` (9619330da): radians the way the lock hangs turns from as drawn. Gravity stays down while
-        /// the head tilts, so a lock carried round with the head hangs back toward the vertical, as a 2D rig's physics turns
-        /// its gravity by the input angle. Nil hangs as drawn.
-        public var hang: Double?
         /// hairChain.ts:39 `limit` (71eb59534): the furthest a link swings from the way the lock hangs, radians, as
         /// A 2D rig's physics output stops at its parameter's range. Nil is π: no limit.
         public var limit: Double?
-        public init(omega: Double, damping: Double, carry: Double, tipStiffness: Double, drag: Double, hang: Double? = nil, limit: Double? = nil) {
-            self.omega = omega; self.damping = damping; self.carry = carry; self.tipStiffness = tipStiffness; self.drag = drag; self.hang = hang; self.limit = limit
+        public init(omega: Double, damping: Double, carry: Double, tipStiffness: Double, drag: Double, limit: Double? = nil) {
+            self.omega = omega; self.damping = damping; self.carry = carry; self.tipStiffness = tipStiffness; self.drag = drag; self.limit = limit
         }
     }
     public let links: Int
@@ -21,9 +17,8 @@ public struct RigHairChain: Codable, Sendable {
     public private(set) var x, y, vx, vy: [Double]
     public private(set) var offsetX, offsetY: [Float]
     public private(set) var settled: Bool
-    /// Steps left that hang the lock still the way it hangs now, from where they find its root (hairChain.ts `hanging`):
-    /// a lock made for a package taken in place of another starts as it would hang there, not as drawn, and its root
-    /// found on the first step, on bones not yet posed, is not taken for a swing.
+    /// Steps left that hang the lock still from where they find its root (hairChain.ts `hanging`): in a package taken in
+    /// place of another, its root found on the first step, on bones not yet posed, is not taken for a swing.
     public internal(set) var hanging = 0
 
     public init(rootX: Double, rootY: Double, tipX: Double, tipY: Double, links: Double) throws {
@@ -71,10 +66,6 @@ public struct RigHairChain: Codable, Sendable {
     }
     public mutating func step(rootX: Double, rootY: Double, tuning: Tuning, windX: Double, elapsed: Double) {
         guard rootX.isFinite, rootY.isFinite else { return }
-        // The lock hangs along its drawn direction turned by the hang (`hang ? … : …`: 0 and NaN hang as drawn).
-        let hang = tuning.hang ?? 0, hangs = hang != 0 && !hang.isNaN
-        let restX = hangs ? self.restX * cos(hang) - self.restY * sin(hang) : self.restX
-        let restY = hangs ? self.restX * sin(hang) + self.restY * cos(hang) : self.restY
         if hanging > 0 {
             hanging -= 1
             for i in 0...links {
@@ -127,8 +118,8 @@ public struct RigHairChain: Codable, Sendable {
         }
         if !writeOffsets() { reset(rootX: rootX,rootY: rootY) }
     }
-    /// writeHairChainOffsets: each particle's offset from the lock as drawn, carried rigidly (its hang shows); false if one
-    /// is not finite.
+    /// writeHairChainOffsets: each particle's offset from the lock as drawn, carried rigidly; false if one is not
+    /// finite.
     @discardableResult private mutating func writeOffsets() -> Bool {
         var finite = true
         for index in 0...links {

@@ -37,15 +37,13 @@ public enum RigHairPhysics {
         public var sample: RigSecondaryDeformation.SpringSample {
             .init(stiff: .init(dx: 0),soft: .init(dx: 0),vertical: .init(dx: 0),rootX: rootX,amplitudeScale: amplitudeScale,chain: chain)
         }
-        /// `tilt`: the head's tilt in the picture, radians (bodyFrames.ts headTilt, 9619330da).
-        public mutating func step(frontHair: Bool, wind: Bool, faceScale: Double, time: Double, frontSoft: Double, rearSoft: Double, tilt: Double = 0, elapsed: Double) {
+        public mutating func step(frontHair: Bool, wind: Bool, faceScale: Double, time: Double, frontSoft: Double, rearSoft: Double, elapsed: Double) {
             let breeze = (wind ? 1.0 : 0) * (1.8 * sin(time * 0.8 + phase) + sin(time * 1.9 + phase * 2.3))
             let base = frontHair ? RigHairPhysics.frontChain : RigHairPhysics.rearChain
             let softness = frontHair ? frontSoft : rearSoft
             let soft = softness.isNaN ? Double.nan : max(0,softness)
-            // hairPhysics.ts:184–185 (9619330da, 71eb59534): its limit, and gravity turned back by its share of the tilt.
-            let tuning = RigHairChain.Tuning(omega: base.omega * sqrt(stiffnessScale) * (frequencyScale ?? 1),damping: base.damping * (dampingRatioScale ?? 1),carry: base.carry,tipStiffness: base.tipStiffness / (1 + 0.3 * soft),drag: base.drag,
-                                             hang: -tilt * RigHairPhysics.hangShare(lengthRatio: lengthRatio ?? amplitudeScale,frontHair: frontHair),limit: base.limit)
+            // hairPhysics.ts:184–185 (9619330da, 71eb59534): its limit.
+            let tuning = RigHairChain.Tuning(omega: base.omega * sqrt(stiffnessScale) * (frequencyScale ?? 1),damping: base.damping * (dampingRatioScale ?? 1),carry: base.carry,tipStiffness: base.tipStiffness / (1 + 0.3 * soft),drag: base.drag,limit: base.limit)
             chain.step(rootX: rootX + supportX,rootY: rootY + supportY,tuning: tuning,
                        windX: breeze * (frontHair ? 0.2 : 0.4) * faceScale * tuning.omega * tuning.omega,elapsed: elapsed)
         }

@@ -241,7 +241,8 @@ function bindHair(
   // A lock left with one strand longer than the face is a side lock; bangs
   // cut into it with it hold no strand of their own (the import tool drops the
   // short ones). Hair further than about a strand's spacing from that strand
-  // goes with the head instead of swinging and hanging with the side lock.
+  // goes with the head instead of swinging with the side lock (all of the
+  // layer hangs back from a tilt alike, by its height: hairHang.ts).
   const sideLock = frontHair && strandCount === 1 && dynamics[0].lengthRatio > 1
   const strandWeights = new Float32Array(vertexCount * strandCount)
   const alongStrand = new Float32Array(vertexCount)

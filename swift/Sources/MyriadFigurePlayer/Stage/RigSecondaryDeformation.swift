@@ -110,6 +110,8 @@ public enum RigSecondaryDeformation {
         public var collarNeckWeights: [Float]? = nil
         /// A standing figure's limb as a column of its own in its turn, per vertex (bindLimbColumn, figureColumns.ts).
         public var figureColumn: RigFigureColumns.Binding? = nil
+        /// How the hair hangs back from a tilt of the head, this frame (hairHang.ts); nil for hair that goes round with it.
+        public var hairHang: RigHairHang? = nil
     }
     public struct Binding: Sendable {
         public private(set) var input: Input
@@ -151,6 +153,8 @@ public enum RigSecondaryDeformation {
             else { throw FigureError.invalid(String(localized: "rigAsset.error.hairSpringSamples", defaultValue: "发束弹簧采样数量或数值无效")) }
             input.springs = samples
         }
+        /// This frame's hang, by the frame its locks step in (bodyFrames.ts `updateSprings`).
+        mutating func updateHairHang(frame: Frame) { input.hairHang?.write(frame: frame) }
         public var headTurnRequest: RigHeadTurn.Request? {
             guard input.shellMode == .head, let feature = input.turnFeature else { return nil }
             return .init(feature: feature,depth: input.source.depth,facialSurface: facialSurface)
@@ -246,8 +250,7 @@ public enum RigSecondaryDeformation {
         let local = p
         var c = f.headRotationCosine, s = f.headRotationSine
         if let roll = f.headRoll, roll != 0, rest.y > f.neckBottom {
-            var share = (f.bodyBendHeight ?? 0) != 0 ? RigBodyPose.share(y: rest.y, pivotY: f.bodyPivotY ?? rest.y, bendHeight: f.bodyBendHeight!) : 1
-            if b.head, let length = f.hairDrapeLength, length != 0 { share *= 1 - 0.8 * RigShell.smooth((rest.y - f.neckBottom) / length) }
+            let share = RigHairHang.rollShare(y: rest.y,frame: f,head: b.head)
             if share < 1 { c = cos(roll * share); s = sin(roll * share) }
         }
         let rx = p.x - f.neckPivotX, ry = p.y - f.neckPivotY
@@ -363,7 +366,7 @@ public enum RigSecondaryDeformation {
         let i = b.input
         return RigFigureSkeleton.carry(p,standing: i.standing,skin: i.figureSkin,pitch: i.figurePitch,sways: i.partSways,shaderGlobalTransform: i.shaderGlobalTransform,rest: rest,frame: f,figure: figure)
     }
-    public static func hair(_ input: SIMD2<Double>, vertex: Int, binding b: Binding, frame f: Frame, restX: Double? = nil) -> SIMD2<Double> {
+    public static func hair(_ input: SIMD2<Double>, vertex: Int, binding b: Binding, frame f: Frame, restX: Double? = nil, restY: Double? = nil) -> SIMD2<Double> {
         let i = b.input
         var p = input
         let pin = Double(i.hairlinePinWeights?[vertex] ?? 0) * f.shellActivation, motion = 1 - pin
@@ -389,6 +392,8 @@ public enum RigSecondaryDeformation {
             let scale = amplitude * motion
             p.x += (x * f.bodyRotationCosine + y * f.bodyRotationSine) * scale
             p.y += (-x * f.bodyRotationSine + y * f.bodyRotationCosine) * scale
+            // (In this mesh's coordinates already.)
+            if let hang = i.hairHang, let restY { p += hang.offset(y: restY) * scale }
             return p
         }
         // Historical spring samples remain readable by the pure component API.
@@ -411,6 +416,8 @@ public enum RigSecondaryDeformation {
 }
 extension RigSecondaryDeformation.Frame {
     /// bodyFrames.ts headTilt (9619330da): the head's tilt in the picture, its roll on the body's lean and a figure's
-    /// chest. The head's jelly and the hair's gravity share it.
-    public var headTilt: Double { (headRoll ?? 0) + atan2(bodyRotationSine,bodyRotationCosine) + (figure?.pose.chestAngle ?? 0) }
+    /// chest.
+    public var headTilt: Double { (headRoll ?? 0) + bodyTilt }
+    /// bodyFrames.ts bodyTilt: what the head tilts by in the picture beyond its own roll.
+    public var bodyTilt: Double { atan2(bodyRotationSine,bodyRotationCosine) + (figure?.pose.chestAngle ?? 0) }
 }

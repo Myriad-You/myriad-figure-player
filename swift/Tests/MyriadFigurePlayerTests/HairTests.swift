@@ -226,3 +226,35 @@ private func locksOfHairSwing(as fixture: String, wind: Bool) throws {
     // Held to something: her hair swings tens of pixels.
     #expect(moved > 20, "\(moved)")
 }
+
+/// writeHairHang (hairHang.ts), its numbers as the web works them out: a bust's side hair from her eyes at 200 down to
+/// 900, where the canvas cuts it, her head rolled 0.4 on a body leaning 0.05.
+@Test func hairHangsBackFromATiltAsTheWebHasIt() throws {
+    let asset = try RigPreviewAsset(playbackData: try playback(sampleLayers),atlasData: png(width: 64,height: 64))
+    var frame = try RigSceneMotion(bindings: try asset.prepareSceneBindings()).secondary
+    frame.figure = nil; frame.headRoll = 0.4; frame.bodyRotationCosine = cos(0.05); frame.bodyRotationSine = sin(0.05)
+    frame.neckPivotY = 350; frame.neckBottom = 360; frame.hairDrapeLength = 400; frame.bodyPivotY = 900; frame.bodyBendHeight = 540
+    var hang = try #require(RigHairHang(lengthRatios: [0.6,1.1],frontHair: true,faceCenterY: 200,faceBottom: 300,bottomY: 900))
+    hang.write(frame: frame)
+    let web: [(y: Double, dx: Double, dy: Double)] = [
+        (120,0,0),(200,0,0),(290,7.1720302691833435,2.5003733302413393),(455,33.97034579758201,9.245025598729288),
+        (700,27.862733947381724,3.588529009045652),(900,23.774889260691666,0),(950,23.774889260691666,0)]
+    for at in web {
+        let by = hang.offset(y: at.y)
+        #expect(abs(by.x - at.dx) < 1e-9 && abs(by.y - at.dy) < 1e-9,"\(at.y): \(by)")
+    }
+    // Standing, all of it on her chest.
+    hang.write(frame: frame,bodyTilt: 0.05,standing: true)
+    let standing: [(y: Double, dx: Double, dy: Double)] = [
+        (290,7.0381005169954225,2.85570062950111),(455,33.481068331395306,11.776476087419756),(700,29.253500187733916,12.880598650370676),(950,28.914438062635405,12.93703817045056)]
+    for at in standing {
+        let by = hang.offset(y: at.y)
+        #expect(abs(by.x - at.dx) < 1e-9 && abs(by.y - at.dy) < 1e-9,"standing \(at.y): \(by)")
+    }
+    // An upright head leaves it as drawn; bangs, and hair wholly above her eyes, go round with her head.
+    frame.headRoll = 0; frame.bodyRotationCosine = 1; frame.bodyRotationSine = 0
+    hang.write(frame: frame)
+    #expect(hang.offset(y: 700) == .zero)
+    #expect(RigHairHang(lengthRatios: [0.5],frontHair: true,faceCenterY: 200,faceBottom: 300,bottomY: 260) == nil)
+    #expect(RigHairHang(lengthRatios: [2],frontHair: false,faceCenterY: 200,faceBottom: 300,bottomY: 180) == nil)
+}

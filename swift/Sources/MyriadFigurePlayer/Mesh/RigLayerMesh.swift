@@ -122,8 +122,8 @@ public struct RigLayerMesh: Sendable {
         if count > 1 { let gaps = (1..<count).map { strands[$0].x - strands[$0 - 1].x }.sorted(); spacing = gaps[gaps.count >> 1] }
         let sigma = spacing * 0.6, dynamics = strands.map { RigHairPhysics.dynamics(rootY: $0.rootY,tipY: $0.tipY,referenceHeight: max(1,f.y1 - f.y0)) }
         // A lock left with one strand longer than her face is a side lock; bangs cut into it hold no strand of their own.
-        // Hair further than about a strand's spacing from that strand goes with her head instead of swinging and hanging
-        // with the side lock (layerBinding.ts bindHair).
+        // Hair further than about a strand's spacing from that strand goes with her head instead of swinging with the
+        // side lock (layerBinding.ts bindHair); all of the layer hangs back from a tilt alike, by its height (RigHairHang).
         let sideLock = frontHair && count == 1 && dynamics[0].lengthRatio > 1
         var weights = [Float](repeating: 0,count: r.count * count), along = [Float](repeating: 0,count: r.count)
         var parallax = frontHair ? [Float](repeating: 0,count: r.count) : nil

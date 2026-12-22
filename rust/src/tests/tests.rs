@@ -3586,7 +3586,7 @@ fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
     let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut locks = crate::hair::Hair::new(&playback, &mesh);
-    let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
+    let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     for _ in 0..3 {
         locks.step(&mesh.rest, &mesh.rest, &f, |p, _| p);
     }
@@ -3597,6 +3597,85 @@ fn her_hair_hangs_from_its_roots_where_her_body_rolls_and_lifts_them() {
     assert!(locks.swing() > 100.0, "{}", locks.swing());
 }
 
+/// `writeHairHang` (`hairHang.ts`), its numbers as the web works them out: a bust's side hair from her eyes at 200 down to
+/// 900, where the canvas cuts it, her head rolled 0.4 on a body leaning 0.05.
+#[test]
+fn her_hair_hangs_back_from_a_tilt_as_the_web_has_it() {
+    let mut anchors = Playback::read(&manifest(vec![layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap().anchors;
+    (anchors.neck_pivot.y, anchors.neck_bottom, anchors.body_pivot.y) = (350.0, 360.0, 900.0);
+    // Her hair rests on her body over 1.5 of her face's height: 400.
+    (anchors.face.y0, anchors.face.y1) = (100.0, 100.0 + 800.0 / 3.0);
+    let face = crate::package::Span { y0: 100.0, y1: 300.0, cy: Some(200.0), ..anchors.face };
+    let mut hang = crate::hang::Hang::bind([0.6, 1.1].into_iter(), true, &face, 900.0).unwrap();
+    hang.write(&crate::hang::Carry { roll: 0.4, body_tilt: 0.05, standing: false, anchors: &anchors });
+    let web = [
+        (120.0, [0.0, 0.0]),
+        (200.0, [0.0, 0.0]),
+        (290.0, [7.1720302691833435, 2.5003733302413393]),
+        (455.0, [33.97034579758201, 9.245025598729288]),
+        (700.0, [27.862733947381724, 3.588529009045652]),
+        (900.0, [23.774889260691666, 0.0]),
+        (950.0, [23.774889260691666, 0.0]),
+    ];
+    for (y, [x, down]) in web {
+        let by = hang.offset(y);
+        // (Her anchors are kept in singles.)
+        assert!((by[0] - x).abs() < 1e-4 && (by[1] - down).abs() < 1e-4, "{y}: {by:?}");
+    }
+    // Standing, all of it on her chest.
+    hang.write(&crate::hang::Carry { roll: 0.4, body_tilt: 0.05, standing: true, anchors: &anchors });
+    let web = [
+        (290.0, [7.0381005169954225, 2.85570062950111]),
+        (455.0, [33.481068331395306, 11.776476087419756]),
+        (700.0, [29.253500187733916, 12.880598650370676]),
+        (950.0, [28.914438062635405, 12.93703817045056]),
+    ];
+    for (y, [x, down]) in web {
+        let by = hang.offset(y);
+        assert!((by[0] - x).abs() < 1e-4 && (by[1] - down).abs() < 1e-4, "standing {y}: {by:?}");
+    }
+}
+
+/// `hairHang.ts`: hair longer than her face hangs back below her chin, the same all across its layer at a height, however
+/// far from its one lock, goes round with her head at her eyes, and ends on the canvas cut.
+#[test]
+fn her_long_hair_hangs_back_from_a_tilt_all_across_and_her_bangs_go_round_with_her_head() {
+    let strand = |tip: u32| json!([{"x": 100, "rootY": 30, "tipY": tip}]);
+    let mut side = layer("front-hair-1", "front-hair", None, None, [60.0, 20.0, 180.0, 330.0]);
+    (side["phys"], side["strands"]) = (json!("hair"), strand(340));
+    let mut bang = layer("front-hair-2", "front-hair", None, None, [60.0, 20.0, 180.0, 80.0]);
+    (bang["phys"], bang["strands"]) = (json!("hair"), strand(90));
+    let playback = Playback::read(&manifest(vec![side, bang, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
+    let mesh = Mesh::build(&playback).unwrap();
+    let a = &playback.anchors;
+    let moved = |roll: f64| {
+        let mut hair = crate::hair::Hair::new(&playback, &mesh);
+        let f = crate::hair::HairFrame { t: 0.0, elapsed: 1.0 / 60.0, face_scale: 1.0, carry: crate::hang::Carry { roll, body_tilt: 0.0, standing: false, anchors: a }, roll: 0.0, activation: 0.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
+        hair.step(&mesh.rest, &mesh.rest, &f, |p, _| p);
+        let mut out = mesh.rest.clone();
+        let exact: Vec<[f64; 2]> = mesh.rest.iter().map(|p| p.map(f64::from)).collect();
+        hair.apply(&mut out, &mesh.rest, &mesh.rest, &exact, &f);
+        out
+    };
+    assert_eq!(moved(0.0), mesh.rest);
+    let (tilted, back) = (moved(0.3), moved(-0.3));
+    let eyes = a.face.center().1;
+    let mut rows = std::collections::BTreeMap::<u32, Vec<f32>>::new();
+    for v in mesh.ranges[0].clone().unwrap() {
+        let (r, p) = (mesh.rest[v], tilted[v]);
+        if r[1] <= eyes {
+            assert_eq!(p, r, "at her eyes it goes round with her head");
+        }
+        assert!((p[0] - r[0] + (back[v][0] - r[0])).abs() < 1e-3, "the other way, the same");
+        rows.entry(r[1].to_bits()).or_default().push(p[0] - r[0]);
+    }
+    let across = rows.values().map(|row| (row[0], row.iter().fold(0.0f32, |w, x| w.max((x - row[0]).abs())))).collect::<Vec<_>>();
+    assert!(across.iter().any(|(by, _)| *by > 10.0), "{across:?}");
+    assert!(across.iter().all(|(_, apart)| *apart < 1e-3), "{across:?}");
+    let bangs = mesh.ranges[1].clone().unwrap();
+    assert_eq!(tilted[bangs.clone()], mesh.rest[bangs]);
+}
+
 #[test]
 fn a_lock_is_set_where_it_hangs_by_its_first_step_with_time_in_it() {
     let mut hair = layer("back-hair", "back-hair", None, None, [60.0, 20.0, 180.0, 360.0]);
@@ -3604,7 +3683,7 @@ fn a_lock_is_set_where_it_hangs_by_its_first_step_with_time_in_it() {
     let playback = Playback::read(&manifest(vec![hair, layer("face", "face", None, None, [90.0, 60.0, 120.0, 140.0])])).unwrap();
     let mesh = Mesh::build(&playback).unwrap();
     let mut locks = crate::hair::Hair::new(&playback, &mesh);
-    let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, face_scale: 1.0, tilt: 0.0, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
+    let frame = |elapsed: f64| crate::hair::HairFrame { t: 0.0, elapsed, face_scale: 1.0, carry: crate::hang::Carry { roll: 0.0, body_tilt: 0.0, standing: false, anchors: &playback.anchors }, roll: 0.0, activation: 1.0, amplitude: [1.0, 1.0], softness: [0.0, 0.0], idle: false, physics: true, bangs: [0.0; 3] };
     // Her first frame, with no time in it, hangs it; her first with time, already 8 px on (as the
     // Mac's first frame finds her), hangs it again there rather than swinging it.
     locks.step(&mesh.rest, &mesh.rest, &frame(0.0), |p, _| p);

@@ -249,6 +249,7 @@ export function deformLayerVertices(
       layer.secondaryDeformation,
       secondaryDeformationFrame,
       rest[index],
+      rest[index + 1],
     )
     // Compare in the GPU buffer's precision. Comparing a double to last
     // frame's float marks an identical pose dirty forever.

@@ -262,31 +262,28 @@ private func replacedMidMotion(_ oracle: [String: Any]) throws {
 // A package taken in place of another (bodyFrames.ts `bind`, `moved`): what of her is made anew starts where the pose
 // she is taken in holds it, not at rest or as drawn to be flung toward it. Her first package starts as ever.
 
-/// hairChain.test.ts: a lock made to hang still hangs the way it hangs now from where its first steps find its root, and
-/// is not swung by the jump.
-@Test func aLockMadeToHangStillHangsTheWayItHangsNowFromWhereItsFirstStepsFindItsRoot() throws {
-    let hung = RigHairChain.Tuning(omega: 12, damping: 0.9, carry: 0.55, tipStiffness: 0.6, drag: 3, hang: 0.3, limit: 0.79)
-    var settled = try RigHairChain(rootX: 10, rootY: 20, tipX: 10, tipY: 320, links: 5)
-    for _ in 0..<600 { settled.step(rootX: 40, rootY: 50, tuning: hung, windX: 0, elapsed: 1.0 / 60) }
+/// hairChain.test.ts: a lock made to hang still hangs from where its first steps find its root, and is not swung by the
+/// jump.
+@Test func aLockMadeToHangStillHangsFromWhereItsFirstStepsFindItsRoot() throws {
+    let rear = RigHairChain.Tuning(omega: 12, damping: 0.9, carry: 0.55, tipStiffness: 0.6, drag: 3, limit: 0.79)
     var chain = try RigHairChain(rootX: 10, rootY: 20, tipX: 10, tipY: 320, links: 5)
     chain.hanging = 2
     // Its first step finds the root where bones not yet posed have it; its second, where they put it.
-    chain.step(rootX: 10, rootY: 20, tuning: hung, windX: 0, elapsed: 1.0 / 60)
-    chain.step(rootX: 40, rootY: 50, tuning: hung, windX: 0, elapsed: 1.0 / 60)
+    chain.step(rootX: 10, rootY: 20, tuning: rear, windX: 0, elapsed: 1.0 / 60)
+    chain.step(rootX: 40, rootY: 50, tuning: rear, windX: 0, elapsed: 1.0 / 60)
     #expect(chain.hanging == 0)
     for _ in 0..<60 {
-        chain.step(rootX: 40, rootY: 50, tuning: hung, windX: 0, elapsed: 1.0 / 60)
+        chain.step(rootX: 40, rootY: 50, tuning: rear, windX: 0, elapsed: 1.0 / 60)
         for i in 0...5 {
-            #expect(abs(chain.x[i] - settled.x[i]) < 1e-6 && abs(chain.y[i] - settled.y[i]) < 1e-6, "x\(i) \(chain.x[i]) \(settled.x[i])")
-            #expect(abs(chain.offsetX[i] - settled.offsetX[i]) < 1e-5)
+            #expect(abs(chain.x[i] - 40) < 1e-6 && abs(chain.y[i] - (50 + 60 * Double(i))) < 1e-6, "x\(i) \(chain.x[i]) \(chain.y[i])")
+            #expect(abs(chain.offsetX[i]) < 1e-5)
         }
     }
-    // Left to itself, a new lock hangs as drawn and swings toward that.
+    // Left to itself, a new lock is swung by it.
     var drawn = try RigHairChain(rootX: 10, rootY: 20, tipX: 10, tipY: 320, links: 5)
-    drawn.step(rootX: 10, rootY: 20, tuning: hung, windX: 0, elapsed: 1.0 / 60)
-    drawn.step(rootX: 40, rootY: 50, tuning: hung, windX: 0, elapsed: 1.0 / 60)
-    drawn.step(rootX: 40, rootY: 50, tuning: hung, windX: 0, elapsed: 1.0 / 60)
-    #expect(abs(drawn.x[5] - settled.x[5]) > 20)
+    drawn.step(rootX: 10, rootY: 20, tuning: rear, windX: 0, elapsed: 1.0 / 60)
+    drawn.step(rootX: 40, rootY: 50, tuning: rear, windX: 0, elapsed: 1.0 / 60)
+    #expect(abs(drawn.x[5] - 40) > 5)
     // (A chain stored before it hangs as ever.)
     var saved = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(chain)) as? [String: Any])
     #expect(saved.removeValue(forKey: "hanging") != nil)
