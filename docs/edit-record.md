@@ -154,7 +154,7 @@ Each step ends `done` or `skipped` with a reason:
 
 | Reason | When |
 |---|---|
-| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove` and `recolor`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none. |
+| `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove`, `recolor` and `region`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none. |
 | `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair is taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
 | `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`, `region`'s `layer`, `replace`; for `remove` and `recolor`, also as a layer holding a region of the target, version 9), or a mask lies over a layer `remove` clears a region in, or a mask lies over `assign`'s `from` or `replace`'s layer (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`, or `region`'s `layer`. |
@@ -571,13 +571,10 @@ place; it is not added to it.
 
 `recolor` and `remove` then reach those pixels (§4.1, §4.2): the sleeve turns with the garment, and is cleared with it,
 which leaves the arm's picture without a sleeve. An editor that marks a sleeve only so that it turns writes the step
-only for a garment it recolours. The order of the steps matters:
-
-- `replace` of the same layer (§4.9) goes before: after a `region` it is skipped (`holds-pieces`);
-- `recolor` of the target goes after: before, it does not reach the sleeve.
+only for a garment it recolours. `recolor` of the target goes after its `region`: before, it does not reach the sleeve.
 
 Skipped: `old-version` (the playback is of version 7 or 8; a host that wants the step to hold reads the package into
-version 9 first, docs/format.md §3.4, and makes that the base), `target-missing` (the package has no piece `target`),
+version 9 first, docs/format.md §3.4, and makes that the base), `target-missing` (no layer is `target` nor holds a region of it),
 `not-editable`, `reference-missing` (no layer is `layer`), `too-many-pieces`, `shared-cut` (another layer's cut
 overlaps `layer`'s), `mask-empty`, `atlas-full`.
 
@@ -611,8 +608,8 @@ A layer that lists a piece among its `pieces` with no region of it in `pieceRegi
 piece: where the piece is in it is not known. The live preview (§7) recolours a piece's accents with it and not its
 regions in other layers, nor hides those regions: the saved package (§4.1, §4.2) is what counts. Removing a layer takes
 with it the regions of other pieces it holds (an arm's layer, the cardigan's sleeve in it). `extract` (§4.8) takes the
-piece's own layers only, not its regions in others. A piece only other layers hold part of is a target of `remove` and
-`recolor` alone: `order` and `motion` find no layer of it (`target-missing`). `recolor` changes the target's own layers
+piece's own layers only, not its regions in others. A piece only other layers hold part of is a target of `remove`,
+`recolor` and `region` alone: `order` and `motion` find no layer of it (`target-missing`). `recolor` changes the target's own layers
 and its regions, so a garment's pixels the package keeps in a layer of the body's keep their colour: the front of its
 collar in a `collar-front` layer, its sleeves in the arm's (`handwear`, a gesture's) where that layer has no `pieceRegions` (`region`, §4.11, gives it one). A
 gesture arm or a modelled sleeve does not draw an added piece: one mounted on a hand follows the hand as the portrait

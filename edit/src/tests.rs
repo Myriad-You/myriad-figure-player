@@ -2086,3 +2086,101 @@ fn a_region_is_well_formed_or_the_record_is_refused() {
     step["mask"] = json!("0".repeat(64));
     assert!(matches!(apply_with_images(&manifest, &atlas, &record(json!([step])), BASE, &images()), Err(EditError::Image(_))));
 }
+
+#[test]
+fn a_region_marks_drawn_pixels_alone_at_any_place_and_in_a_hand_s_picture_too() {
+    // The hand's cut from the choker's right half on to 4 clear columns; the mask half a pixel off, over rows 2 to 5.
+    let hand = |manifest: &mut Value| {
+        with_arms(manifest);
+        let layers = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+        let arm = layers.iter_mut().find(|layer| layer["name"] == "handwear-L").unwrap();
+        arm["name"] = json!("arm-variant-wave-L-hand");
+        arm["role"] = json!("arm-variant-hand");
+        arm["atlas"]["x"] = json!(44.0 / 64.0);
+    };
+    let (manifest, atlas, outcomes) = run_on(hand, json!([region_step("topwear", "arm-variant-wave-L-hand", 242.4, 101.6)]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    let atlas = atlas.unwrap();
+    let [x, y, ..] = rect_in(&layer(&manifest, "arm-variant-wave-L-hand")["pieceRegions"][0]["mask"], &atlas);
+    let marked: Vec<[u32; 2]> = (0..8).flat_map(|v| (0..8).map(move |u| [u, v])).filter(|[u, v]| pixel(&atlas, x + u, y + v)[3] != 0).collect();
+    assert_eq!(marked, (2..6).flat_map(|v| [[2, v], [3, v]]).collect::<Vec<_>>());
+    // Drawn at twice its cut's size, a pixel's middle at 301 is left of a mask from 301.4 and one at 305 is under it:
+    // it is read where it lies, not from a whole pixel.
+    let (manifest, atlas, _) = run_on(with_arms, json!([region_step("topwear", "arm-variant-wave-L", 301.4, 101.4)]));
+    let atlas = atlas.unwrap();
+    let [x, y, ..] = rect_in(&layer(&manifest, "arm-variant-wave-L")["pieceRegions"][0]["mask"], &atlas);
+    let marked: Vec<[u32; 2]> = (0..8).flat_map(|v| (0..8).map(move |u| [u, v])).filter(|[u, v]| pixel(&atlas, x + u, y + v)[3] != 0).collect();
+    assert_eq!(marked, [[1, 1], [2, 1], [1, 2], [2, 2]]);
+}
+
+#[test]
+fn a_garment_removed_after_its_region_takes_the_sleeve_and_leaves_the_hand() {
+    let (manifest, atlas, outcomes) = run_on(with_arms, json!([
+        region_step("topwear", "handwear-L", 242.0, 102.0),
+        { "op": "remove", "target": "topwear" },
+        region_step("topwear", "handwear-L", 242.0, 102.0)
+    ]));
+    assert_eq!(outcomes, [Outcome::Done, Outcome::Done, skipped(Skip::TargetMissing)]);
+    let atlas = atlas.unwrap();
+    let arm = layer(&manifest, "handwear-L");
+    assert!(arm.get("pieceRegions").is_none() && arm.get("pieces").is_none(), "{arm}");
+    let [x, y, ..] = cut_in(arm, &atlas);
+    assert_eq!(pixel(&atlas, x + 3, y + 3), [0, 0, 0, 0]);
+    assert_eq!(pixel(&atlas, x, y), [200, 200, 40, 255]);
+}
+
+#[test]
+fn a_region_can_be_drawn_again_of_a_piece_only_the_arm_holds() {
+    // A watch the import saw in the raised arm alone: the hanging arm gets its region too.
+    let watch = |manifest: &mut Value| {
+        with_arms(manifest);
+        let playback = &mut manifest["anime25dPlayback"];
+        let arm = playback["layers"].as_array_mut().unwrap().iter_mut().find(|layer| layer["name"] == "arm-variant-wave-L").unwrap();
+        arm["pieces"] = json!(["objects:watch"]);
+        arm["pieceRegions"] = json!([{ "piece": "objects:watch", "mask": { "x": 32.0 / 64.0, "y": 0, "w": 4.0 / 64.0, "h": 4.0 / 32.0 } }]);
+    };
+    let (manifest, _, outcomes) = run_on(watch, json!([region_step("objects:watch", "handwear-L", 242.0, 102.0)]));
+    assert_eq!(outcomes, [Outcome::Done]);
+    assert_eq!(layer(&manifest, "handwear-L")["pieces"], json!(["objects:watch"]));
+}
+
+#[test]
+fn a_layer_full_of_regions_takes_one_only_in_place_of_its_own() {
+    let full = |mine: bool| move |manifest: &mut Value| {
+        with_arms(manifest);
+        let arm = manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap().iter_mut().find(|layer| layer["name"] == "handwear-L").unwrap();
+        let mask = json!({ "x": 32.0 / 64.0, "y": 0, "w": 4.0 / 64.0, "h": 4.0 / 32.0 });
+        arm["pieceRegions"] = (0..128).map(|index| if mine && index == 0 { "topwear".into() } else { format!("objects:thing-x{index}") })
+            .map(|piece: String| json!({ "piece": piece, "mask": mask })).collect();
+        if mine {
+            arm["pieces"] = arm["pieceRegions"].as_array().unwrap().iter().map(|region| region["piece"].clone()).collect();
+        }
+    };
+    let step = || json!([region_step("topwear", "handwear-L", 242.0, 102.0)]);
+    assert_eq!(run_on(full(false), step()).2, [skipped(Skip::TooManyPieces)]);
+    let (manifest, _, outcomes) = run_on(full(true), step());
+    assert_eq!(outcomes, [Outcome::Done]);
+    let arm = layer(&manifest, "handwear-L");
+    assert_eq!([arm["pieces"].as_array().unwrap().len(), arm["pieceRegions"].as_array().unwrap().len()], [128, 128]);
+}
+
+#[test]
+fn an_atlas_a_region_grows_keeps_the_accents_masks_where_they_were() {
+    let accent = |manifest: &mut Value| {
+        with_arms(manifest);
+        manifest["anime25dPlayback"]["pieces"] = json!({ "version": 1, "pieces": [{
+            "id": "topwear:bow", "label": "蝴蝶结", "kind": "accessory", "source": "ai-vision",
+            "accents": [{ "label": "扣", "layer": "topwear:bow", "mask": { "x": 32.0 / 64.0, "y": 8.0 / 32.0, "w": 8.0 / 64.0, "h": 8.0 / 32.0 } }]
+        }] });
+    };
+    let (manifest, atlas, outcomes) = run_on(accent, json!([
+        region_step("topwear", "handwear-L", 242.0, 102.0),
+        region_step("topwear", "arm-variant-wave-L", 300.0, 100.0),
+        region_step("topwear:bow", "handwear-L", 240.0, 100.0)
+    ]));
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    let atlas = atlas.unwrap();
+    assert!(atlas.height > 32);
+    let accent = &manifest["anime25dPlayback"]["pieces"]["pieces"][0]["accents"][0]["mask"];
+    assert_eq!(rect_in(accent, &atlas), [32, 8, 40, 16]);
+}
