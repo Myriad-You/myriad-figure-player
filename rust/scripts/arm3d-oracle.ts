@@ -9,7 +9,7 @@ import { arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDraw
 import { arm3DOneSleeve } from './arm3d/arm3dSleeveFit'
 import { draped, swung } from './arm3d/arm3dSwing'
 import { Arm3DClothSim, arm3DClothMesh, arm3DClothOver, arm3DClothPin, cutArm3DCloth } from './arm3d/arm3dCloth'
-import { arm3DCutSides, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3d/arm3dPrepare'
+import { arm3DCutSides, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, clothFill, ringFill, spreadFill } from './arm3d/arm3dPrepare'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3d/arm3dMesh'
 import { IDENTITY_DRIVER } from './motion/driver'
 import { Anime25DGestureCarry } from './arms/gestureCarry'
@@ -297,4 +297,9 @@ for (let i = 0; i < 60; i += 1) {
 }
 sim.settle(restCloth, 0.5)
 out.cloth = { frames: clothFrames, settled: Array.from(sim.x) }
+// (Drawn in one patch across the seam, its cloth with gaps of its own.)
+const patch = picture(32, 64, (x, y) => (x < 9 || x > 27) && y > 11 && y < 30 ? 255 : 0)
+const cloth = picture(32, 64, (x, y) => (x * 5 + y) % 7 < 5 ? 255 : 0).map((v, i) => i % 4 === 3 ? v : 255 - v)
+out.patchIn = hex(patch); out.patchCloth = hex(cloth)
+clothFill(patch, cloth.slice(), 32, 64, 5); out.clothFill = hex(patch)
 console.log(JSON.stringify(out))

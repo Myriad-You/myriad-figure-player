@@ -38,6 +38,9 @@ test('a preview marks the layers it names and their halves, and nothing else', (
   const look = layers[0].editLook
   assert.equal(look?.selected, true)
   assert.deepEqual([...look!.shift!], [0.25, -0.5, 1, 1], 'hue in turns, the rest as shares, held to their bounds')
+  // One drawn from a picture made in the preview's colours is not turned twice.
+  applyEditPreview(layers, { recolor: [{ layers: [layers[0]!.source.name], hue: 90, saturation: 0, lightness: 0 }] }, new Map(), new Set([layers[0]!]))
+  assert.equal(layers[0]!.editLook, undefined)
   applyEditPreview(layers, null)
   assert.ok(layers.every(layer => layer.editLook === undefined))
 })

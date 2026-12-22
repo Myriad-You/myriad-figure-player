@@ -75,7 +75,7 @@ test('a hanging piece is taken as it was last uploaded, whatever its vertices sa
 test('how the brows show and how far an arm has to go are taken as they are drawn, and an arm drawn as it says', () => {
   const brow = { source: { name: 'brow', role: 'eyebrow' }, vertexBuffer: null, layerTransform: new Float32Array(9), frameOpacity: 1, overHair: 0.25 }
   const wave = { gesture: 'wave', layer: {}, own: { radius: [1] }, bound: { shape: { cuff: 1, radius: [1], restEnd: 1, hand: [] } } }
-  const arm = { gestures: [wave], cloths: [], front: [] }
+  const arm = { gestures: [wave], cloths: [], carried: { upper: [], lower: [] }, front: [] }
   const canvas = { width: 10, height: 10 }
   const raised = { ...figure, layers: [brow], armVariants: { modelledArms: () => [{ side: 'L', arm, canvas }] } } as unknown as PoseFigure
   const frame = { pose: { s: [0, 0, 0], e: [0, 0, 0], w: [0, 0, 0], hand: [] }, presence: 1, handRest: 0, hanging: 0, restNear: 0, unlined: 0, foot: [], sides: [0, 0] }
@@ -88,6 +88,13 @@ test('how the brows show and how far an arm has to go are taken as they are draw
   const drawn = (it: Anime25DPose) => poseFrame(raised, it).arms[0]!.now!.frame.switching
   assert.deepEqual([drawn(going), drawn(there)], [0.6, undefined])
   assert.equal(poseFits(raised, '1-key', going), true)
+  // What the arm wears goes with it as the pose has it, however she stands now.
+  const band = { ...brow, source: { name: 'band', role: 'objects' }, follows: false }
+  const banded = { ...raised, layers: [band], armVariants: { modelledArms: () => [{ side: 'L', arm: { ...arm, carried: { upper: [], lower: [band] } }, canvas }] } } as unknown as PoseFigure
+  const [up, down] = [there, { ...there, arms: [{ ...there.arms[0]!, now: null }] }].map(it => poseFrame(banded, it))
+  assert.deepEqual([up, down].map(it => it.layers[0]!.follows), [true, false])
+  assert.equal(up.arms[0]!.carried.lower[0], up.layers[0])
+  assert.equal(band.follows, false)
   const said = (switching: unknown) => ({ ...going, arms: [{ ...going.arms[0]!, now: { ...going.arms[0]!.now!, switching } }] }) as unknown as Anime25DPose
   // (Not said in a pose written before it was.)
   assert.deepEqual([poseFits(raised, '1-key', said(undefined)), drawn(said(undefined))], [true, undefined])

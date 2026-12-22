@@ -1,9 +1,12 @@
+import type { CarriedPiece } from '../arms/armCarried'
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Steps } from '../bind/steps'
 import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DRenderFrame } from '../render/renderer'
 import type { AtlasSource, CroppedLayerPixels } from '../render/webglRuntime'
 import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
+import type { Arm3DBakePass } from './arm3dBake'
+import type { Arm3DBone } from './arm3dCarry'
 import type { Arm3DWear } from './arm3dLook'
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
@@ -15,6 +18,8 @@ import { runSteps } from '../bind/steps'
 import { applyBodyLift } from '../body/bodyLift'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { readLayerPixels } from '../render/webglRuntime'
+import { ARM3D_ELBOW_FROM } from './arm3dBake'
+import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
@@ -24,6 +29,14 @@ import { ARM3D_INK, arm3DCutSides, arm3DGroundClipSteps, arm3DInk, arm3DProject,
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
+
+/** `bound` made all that `next` is, keeping nothing `next` has not. */
+function become(bound: Arm3DBound, next: Arm3DBound): void {
+  for (const key of Object.keys(bound) as (keyof Arm3DBound)[]) {
+    if (!(key in next)) delete bound[key]
+  }
+  Object.assign(bound, next)
+}
 
 /** A layer's pixels as the atlas holds them, as readLayerPixels reads them; null where they cannot be read. */
 export type ReadLayer = (source: Anime25DPlaybackLayer) => CroppedLayerPixels | null
@@ -255,6 +268,8 @@ export class Arm3DSide {
   private turned = false
   /** The gesture whose picture the arm wore until it turned to another's, and how long ago: it fades under the new one. */
   private leaving: { g: Gesture; t: number } | null = null
+  /** The pieces it wears, layers of their own, each with the bone it goes with (`arm3DCarried`). */
+  private pieceBones: { layer: Anime25DGpuLayer; bone: Arm3DBone }[] = []
   /** This frame's arm before the body moves it. */
   private stance: Arm3DStance | null = null
 
@@ -618,7 +633,12 @@ export class Arm3DSide {
             yield* view.bakeSleeveSteps(shape, px, canvas, passes(2)),
             shape.restBand ? yield* view.bakeSleeveSteps(shape, px, canvas, passes(shape.restBand[0], !laid)) : undefined,
             tone,
-            laid ? undefined : yield* view.bakeElbowSteps(shape, px, canvas, [{ src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over, inset: 6 * px }]),
+            laid ? undefined : yield* view.bakeElbowSteps(shape, px, canvas, [
+              { src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over, inset: 6 * px },
+              // Turned past what it drew of the elbow, the forearm's cloth (from up it): that sleeve's folds and pattern
+              // go on round the elbow, where one plain tone stood as a bare ball.
+              ...ARM3D_ELBOW_FROM.map((along): Arm3DBakePass => ({ src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, inset: 6 * px, shift: [(raised.w[0] - raised.e[0]) * along, (raised.w[1] - raised.e[1]) * along] })),
+            ]),
           )
           drop()
         })())
@@ -1025,6 +1045,7 @@ export class Arm3DSide {
       }
       pose = { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried) }
     }
+    this.carryTo(pose)
     // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
     for (const cloth of this.cloths) cloth.step(pose.s, pose.e, pose.w, 1 - this.restNear, Math.min(1 / 30, this.dt))
     // The body's lean and lift, which the figure's shader gives every layer after its own deformation: left out,
@@ -1108,7 +1129,90 @@ export class Arm3DSide {
     return { uv, idx: indices }
   }
 
+  /** The arm as the portrait hangs it, which what it wears is drawn on. */
+  private get hanging(): Arm3DPose | null {
+    const g = this.rests ?? this.hangs ?? this.gestures[0]
+    return g ? g.motion.keyPose(0, g.bound.shape.rest.s) : null
+  }
+
+  /** Wears `pieces` in place of what it wore: they go with it, drawn over it. */
+  carry(pieces: readonly CarriedPiece[]): void {
+    for (const { layer } of this.pieceBones) layer.follows = false
+    const hanging = pieces.length ? this.hanging : null
+    this.pieceBones = hanging
+      ? pieces.map(({ layer, x, y }) => ({ layer, bone: arm3DBoneAt(x, y, hanging) }))
+      : []
+    const on = (upper: boolean) => this.pieceBones.filter(({ bone }) => arm3DOnUpperArm(bone) === upper).map(({ layer }) => layer)
+    this.carried = { upper: on(true), lower: on(false) }
+  }
+
+  /** What it wears, on its upper arm and past it, each in the order she is drawn. */
+  carried: { readonly upper: readonly Anime25DGpuLayer[]; readonly lower: readonly Anime25DGpuLayer[] } = { upper: [], lower: [] }
+
+  /** What it wears where the arm at `pose` (before the body's lean) has it; not shown, it leaves them to the drawn arm. */
+  private carryTo(pose: Arm3DPose): void {
+    if (this.pieceBones.length === 0) return
+    const hanging = this.hanging!
+    const shown = this.presence > 0
+    for (const { layer, bone } of this.pieceBones) {
+      layer.follows = shown
+      if (!shown) continue
+      layer.layerTransform.set(columns(arm3DCarried(bone, hanging, pose)))
+      if (layer.deformed.every((value, i) => value === layer.rest[i])) continue
+      layer.deformed.set(layer.rest)
+      layer.geometryDirty = true
+    }
+  }
+
+  /** Whether it hands back to the drawn arm where it hangs: its gestures do not share one look (`arm3DOneLook`). */
+  get handsBack(): boolean {
+    return !this.oneLook && !this.bustLook
+  }
+
+  /** Of each of its gestures' layers, the picture it is drawn from now: to be put back (`undo`), or let go (`takeTextures`). */
+  worn3D(): Map<Anime25DGpuLayer, Anime25DGpuLayer['ownTexture']> {
+    return new Map(this.given.map((layer) => [layer, layer.ownTexture]))
+  }
+
+  /**
+   * Takes the textures of `next`, the same side made again from other pixels, in place of its own, which go; its pose,
+   * its motion and what it follows stay. `next` is not to be used after. `worn`: its layers' pictures before.
+   */
+  takeTextures(next: Arm3DSide, worn: ReturnType<Arm3DSide['worn3D']>): void {
+    for (const g of this.gestures) {
+      const made = next.gestures.find((it) => it.layer === g.layer)
+      if (!made) continue
+      const before = { ...g.bound }
+      const { shape, elbowTwist } = g.bound
+      // (The same objects still: a frame's drawing and a pose name the gesture by its bound arm, its motion holds the shape.)
+      Object.assign(shape, { worn: made.bound.shape.worn, restBand: made.bound.shape.restBand })
+      become(g.bound, { ...made.bound, shape, elbowTwist })
+      g.own.ink = made.own.ink
+      this.view.release(before)
+    }
+    for (const [layer, texture] of worn) {
+      if (texture && texture !== layer.ownTexture) this.view.releaseTexture(texture.texture)
+    }
+    arm3DUnfollow(next.following)
+    next.following = []
+  }
+
+  /** Lets go what a side made again had made when it failed or was stopped, the layers' pictures (`worn`) as they were. */
+  undo(worn: ReturnType<Arm3DSide['worn3D']>): void {
+    const followers = this.bases.map((base) => base.followers)
+    for (const [layer, texture] of worn) {
+      if (layer.ownTexture === texture) layer.ownTexture = null
+    }
+    this.dispose()
+    for (const [layer, texture] of worn) {
+      layer.ownTexture = texture
+      layer.follows = true
+    }
+    this.bases.forEach((base, i) => { base.followers = followers[i] })
+  }
+
   dispose(): void {
+    for (const { layer } of this.pieceBones) layer.follows = false
     arm3DUnfollow(this.following)
     this.following = []
     for (const layer of this.given) {
@@ -1132,6 +1236,11 @@ export class Arm3DSide {
     for (const cloth of this.cloths) cloth.dispose()
     this.cloths = []
   }
+}
+
+/** An affine map (`affineFit`'s six) as a layer's transform, column by column. */
+function columns([a, b, x, c, d, y]: readonly number[]): number[] {
+  return [a, c, 0, b, d, 0, x, y, 1]
 }
 
 /** The figure's whole-body motion this frame, as its shader applies it to every layer. */

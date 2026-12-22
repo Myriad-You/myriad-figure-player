@@ -201,7 +201,7 @@ export interface CroppedLayerPixels {
 }
 
 /** An atlas as it is uploaded: the image, or a bitmap of the same pixels decoded from the same bytes. */
-export type AtlasSource = HTMLImageElement | ImageBitmap
+export type AtlasSource = HTMLImageElement | ImageBitmap | HTMLCanvasElement
 
 export interface AtlasPixelPatch extends CroppedLayerPixels {
   x: number
@@ -290,7 +290,7 @@ export function layerCropRect(
 
 export function readLayerPixels(
   atlas: HTMLImageElement,
-  source: Anime25DPlaybackLayer,
+  source: Readonly<Pick<Anime25DPlaybackLayer, 'atlas'>>,
 ): CroppedLayerPixels | null {
   const [sx, sy, sw, sh] = layerCropRect(atlas, source)
   const crop = document.createElement('canvas')
@@ -335,6 +335,41 @@ export function anime25DAtlasMaxLod(gutterPx: number): number {
   return maxLevel > 0 ? maxLevel - 0.5 : 0
 }
 
+/** Lays the patches (straight colour) over the bound texture's first level. */
+function uploadPatches(gl: WebGL2RenderingContext, patches: readonly AtlasPixelPatch[]): void {
+  // Typed-array uploads are premultiplied explicitly, unlike DOM sources.
+  if (patches.length) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0)
+  for (const patch of patches) {
+    const pixels = new Uint8Array(patch.pixels.length)
+    for (let i = 0; i < pixels.length; i += 4) {
+      const alpha = patch.pixels[i + 3]
+      for (let c = 0; c < 3; c++)
+        pixels[i + c] = Math.round((patch.pixels[i + c] * alpha) / 255)
+      pixels[i + 3] = alpha
+    }
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      patch.x,
+      patch.y,
+      patch.width,
+      patch.height,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      pixels,
+    )
+  }
+  if (patches.length) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
+}
+
+/** Lays the patches over an atlas's texture (createAtlasTexture), and its smaller levels with them. */
+export function patchAtlasTexture(gl: WebGL2RenderingContext, texture: WebGLTexture, patches: readonly AtlasPixelPatch[]): void {
+  gl.activeTexture(gl.TEXTURE0)
+  gl.bindTexture(gl.TEXTURE_2D, texture)
+  uploadPatches(gl, patches)
+  if (anime25DAtlasMaxMipLevel(ANIME25D_ATLAS_MIP_GUTTER_PX) > 0) gl.generateMipmap(gl.TEXTURE_2D)
+}
+
 export function createAtlasTexture(
   gl: WebGL2RenderingContext,
   atlas: AtlasSource,
@@ -370,29 +405,7 @@ export function createAtlasTexture(
     }
     // A bitmap brings its alpha premultiplied already (AtlasReader decodes it so), as the flag does an image's.
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas)
-    // Typed-array uploads are premultiplied explicitly, unlike DOM sources.
-    if (patches.length) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0)
-    for (const patch of patches) {
-      const pixels = new Uint8Array(patch.pixels.length)
-      for (let i = 0; i < pixels.length; i += 4) {
-        const alpha = patch.pixels[i + 3]
-        for (let c = 0; c < 3; c++)
-          pixels[i + c] = Math.round((patch.pixels[i + c] * alpha) / 255)
-        pixels[i + 3] = alpha
-      }
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        patch.x,
-        patch.y,
-        patch.width,
-        patch.height,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        pixels,
-      )
-    }
-    if (patches.length) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
+    uploadPatches(gl, patches)
     // After patches so accessory/neckwear edits are in the chain. MAX_LEVEL
     // limits generateMipmap to the gutter-safe levels; not a per-frame cost.
     if (maxLevel > 0) gl.generateMipmap(gl.TEXTURE_2D)

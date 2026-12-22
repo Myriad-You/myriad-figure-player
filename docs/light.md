@@ -204,7 +204,8 @@ figure without a light is drawn to the byte as before. Its copy of the frame is 
 shader that fails to link leaves the figure unlit; a copy that cannot be made leaves it unlit until the canvas's size
 changes. Since nothing says so, `pnpm check-gl` (`scripts/check-gl.ts`, run by CI on Chromium's SwiftShader and Firefox's
 Mesa) draws the test figure on a real WebGL2 in every preset and one light with every part, with a light atlas: it fails
-on any shader that does not compile or program that does not link, and on any light that leaves the frame as it was. The unit tests' stand-in
+on any shader that does not compile or program that does not link, on any light that leaves the frame as it was, and on
+any of a modelled hand's skin kept on the surface (below) at its sleeve's height. The unit tests' stand-in
 WebGL compiles nothing.
 
 Measured on an Apple M4 (Chrome, canvas 1073×1430): about 0.03 ms of CPU a frame for a rim and glow, 0.09 ms with the

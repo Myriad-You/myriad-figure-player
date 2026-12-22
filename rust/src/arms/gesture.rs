@@ -56,6 +56,8 @@ struct Variant {
 struct Side {
     /// Her drawn arm on this side.
     bases: Vec<usize>,
+    /// What it wears that is a layer of its own: it goes as that arm does (`carriedPieces`).
+    worn: Vec<usize>,
     variants: Vec<Variant>,
     shown: Option<usize>,
     phase: Option<Phase>,
@@ -97,6 +99,7 @@ impl Gestures {
         let height = playback.pixel_canvas.height as f64;
         let points = |layer: usize| ranges.get(layer).cloned().flatten().map_or(&[][..], |r| &rest[r]);
         let mut out = Gestures::default();
+        let worn = crate::carried::carried_pieces(&playback.layers);
         for (i, code) in ["L", "R"].into_iter().enumerate() {
             if modelled[i] {
                 continue;
@@ -122,7 +125,7 @@ impl Gestures {
                     })
                 })
                 .collect();
-            out.sides[i] = Side { bases, variants, ..Side::default() };
+            out.sides[i] = Side { bases, worn: worn[i].iter().map(|piece| piece.layer).collect(), variants, ..Side::default() };
         }
         out
     }
@@ -192,7 +195,7 @@ impl Gestures {
                 None => 1.0,
             };
             if base < 1.0 {
-                for &b in &side.bases {
+                for &b in side.bases.iter().chain(&side.worn) {
                     if let Some(layer) = layers.get_mut(b) {
                         layer[0] *= base as f32;
                     }

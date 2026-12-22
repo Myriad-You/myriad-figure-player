@@ -35,6 +35,19 @@ extension Arm3D {
         /// The atlas as her renderer draws it, its patches on, the size of `atlas`: what a cloth is cut from
         /// (`Arm3DClothGpu`'s texture, arm3dClothLayer.ts:92). None: `atlas`.
         var drawn: AtlasPixels? = nil
+        /// What each of her arms wears that is a layer of its own ([L, R]).
+        var carried: [[RigCarriedPiece]] = [[], []]
+
+        /// `withoutCarried`: drawn over the arm wherever it is, what her arms wear is not baked into its pictures too, nor
+        /// followed: it lies nowhere, as no picture.
+        func withoutCarried() -> Figure {
+            var figure = self
+            figure.carried = RigCarriedPiece.of(layers)
+            for piece in figure.carried.joined() { figure.ordinary[piece.layer] = false; figure.rest[piece.layer] = [] }
+            return figure
+        }
+        /// Whether her arms wear layer `i`.
+        func wears(_ i: Int) -> Bool { carried.joined().contains { $0.layer == i } }
 
         /// `Arm3DSourceLayer`: layer `i` as it lies at rest and where its pixels are in the atlas.
         func source(_ i: Int) -> SourceLayer {
@@ -268,6 +281,10 @@ extension Arm3D {
         /// Her drawn arm on this side, and pieces cut out of it.
         private(set) var bases: [Int]
         private(set) var pieces: [Int]
+        /// The pieces it wears, layers of their own, each with the bone it goes with (`Arm3D.carried`).
+        private var pieceBones: [(layer: Int, bone: Bone)] = []
+        /// This frame's transform (`layerTransform`) of each while the arm is shown; none while it is not.
+        private(set) var carrying: [(layer: Int, transform: [Float])] = []
         private var pose: Pose?
         private var restNear = 1.0
         private var restWhole = 1.0
@@ -322,6 +339,7 @@ extension Arm3D {
             let pieces = figureArm ? layers.indices.filter { i in layers[i].cutFrom.map { names.contains($0) } ?? false } : []
             var side = Side(canvas: figure.canvas, bases: bases, pieces: pieces)
             side.bindGestures(figure, models)
+            side.carry(figure.carried[code == "R" ? 1 : 0])
             return side.gestures.isEmpty ? nil : side
         }
 
@@ -339,7 +357,7 @@ extension Arm3D {
             let layers = figure.layers
             let canvas = self.canvas
             let bustPixel = Arm3D.trialPixel(canvas)
-            let still = layers.indices.filter { layers[$0].role != "arm-variant" && (layers[$0].fade ?? "").isEmpty }
+            let still = layers.indices.filter { layers[$0].role != "arm-variant" && (layers[$0].fade ?? "").isEmpty && !figure.wears($0) }
             // (A bust's gestures as wide in the forearm as the one sleeve they all wear.)
             let fitted: [ArmModel] = models.allSatisfy { $0.model.restFore == nil } ? oneSleeve(models.map(\.model)) : models.map(\.model)
             let bases = self.bases, pieces = self.pieces
@@ -573,7 +591,12 @@ extension Arm3D {
                     let lifted = bakeShape.restBand.map { baked(passes($0.x, !laid), false) }
                     var elbow: Tex?
                     if !laid {
-                        let list = [BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: 6 * px)]
+                        var list = [BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: 6 * px)]
+                        // Turned past what it drew of the elbow, the forearm's cloth (from up it).
+                        for along in elbowFrom {
+                            list.append(BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: nil, inset: 6 * px,
+                                                 shift: P2((raised.w.x - raised.e.x) * along, (raised.w.y - raised.e.y) * along)))
+                        }
                         let b = baked(list, true)
                         if Double(b.written) >= 0.005 * Double(elbowSize * elbowSize) { elbow = Tex(pixels: b.pixels, width: b.width, height: b.height, mip: true) }
                     }
@@ -663,6 +686,34 @@ extension Arm3D {
             let leadAt = leadLayer.flatMap { l in gestures.firstIndex { $0.layer == l } }
             led = standing ? leadAt : nil
             rests = bustLook ? leadAt : nil
+        }
+
+        /// The arm as the portrait hangs it, which what it wears is drawn on.
+        private var hanging: Pose? {
+            let at = rests ?? hangs ?? 0
+            return gestures.indices.contains(at) ? gestures[at].motion.keyPose(0, gestures[at].bound.shape.rest.s) : nil
+        }
+
+        /// `carry`: wears `pieces`, which go with it, drawn over it.
+        private mutating func carry(_ pieces: [RigCarriedPiece]) {
+            guard !pieces.isEmpty, let hanging else { return }
+            pieceBones = pieces.map { ($0.layer, Arm3D.bone(x: $0.x, y: $0.y, hanging: hanging)) }
+        }
+
+        /// What it wears, on its upper arm and past it, each in the order she is drawn (`carried`).
+        var carried: (upper: [Int], lower: [Int]) {
+            (pieceBones.filter(\.bone.onUpperArm).map(\.layer), pieceBones.filter { !$0.bone.onUpperArm }.map(\.layer))
+        }
+
+        /// `carryTo`: where the arm at `pose` (before the body's lean) has what it wears, each layer's transform; not shown,
+        /// it leaves them to the drawn arm.
+        private mutating func carryTo(_ pose: Pose) {
+            carrying = []
+            guard !pieceBones.isEmpty, presence > 0, let hanging else { return }
+            carrying = pieceBones.map { piece in
+                let m = Arm3D.carried(piece.bone, hanging: hanging, pose: pose).map(Float.init)
+                return (piece.layer, [m[0], m[3], 0, m[1], m[4], 0, m[2], m[5], 1])
+            }
         }
 
         /// `wholeHand`: the gesture's whole drawn hand (its own layer, never shown) and where it lies on the gesture's
@@ -952,6 +1003,7 @@ extension Arm3D {
                 }
                 pose = Pose(s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried))
             }
+            carryTo(pose)
             // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
             let active = 1 - restNear, clothDt = fmin(dt, 1.0 / 30)
             for k in cloths.indices {

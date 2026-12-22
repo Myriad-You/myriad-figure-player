@@ -2,7 +2,7 @@ import type { Anime25DContinuousMouthShape } from '../face/continuousMouth'
 import type { Anime25DDriver } from '../motion/driver'
 import type { DrawingParts, DrawnFrame } from '../stage/drawnFrame'
 import type { Anime25DPose } from './pose'
-import type { PoseFigure } from './poseFrame'
+import type { PoseFigure, PoseFrame } from './poseFrame'
 import { uploadCollarClipMesh } from '../clothes/collarRuntime'
 import { drawFrame } from '../stage/drawnFrame'
 import { capturePose, figureKey, moves, onGpu, poseFits, poseFrame } from './poseFrame'
@@ -18,7 +18,7 @@ export interface PresentedFigure extends PoseFigure {
  */
 export class PosePresenter {
   private key: string | null = null
-  private shown: { pose: DrawnFrame, mouth: Anime25DContinuousMouthShape | null } | null = null
+  private shown: { pose: PoseFrame, mouth: Anime25DContinuousMouthShape | null } | null = null
 
   constructor(private readonly parts: DrawingParts) {}
 
@@ -56,6 +56,11 @@ export class PosePresenter {
   /** Draws the shown pose again. */
   redraw(figure: PresentedFigure): void {
     if (this.shown) drawFrame(this.parts, figure.atlas, this.shown.pose)
+  }
+
+  /** The arms' pictures were made again: a shown pose draws from the new ones, those it was made with being gone. */
+  retake(): void {
+    this.shown?.pose.retake()
   }
 
   /** The GPU back as the figure itself left it. */

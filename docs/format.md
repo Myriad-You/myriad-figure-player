@@ -796,7 +796,13 @@ layer:
 - the player does not split it, as it may split a layer holding a pair of ornaments, nor take a neck ornament out of it
   or take it out of a hat as one, nor bridge it between the neck and the body, nor carry it with another hat piece or
   earring it touches;
-- a piece the player cuts out of it to swing (§5.10) hangs from it, whatever it is worn on.
+- a piece the player cuts out of it to swing (§5.10) hangs from it, whatever it is worn on;
+- one worn on an arm (`handwear`, a `handwear` piece, or a piece such a one wears) goes with that arm as a gesture raises
+  it. Where the gesture arms carry a model (§5.3.6) it is drawn over the modelled arm, flat: it turns with the bone it
+  lies nearest to where the portrait's arm hangs (the upper arm, the forearm, the palm or a finger's), as long along it
+  as the bone is seen, never under 0.35 of its length, and as wide across it as it is drawn. One on the upper arm goes
+  under a forearm folded up in front of it. Where they carry none, it fades with the drawn arm. One worn on either arm
+  (`handwear`, no side) is the nearer one's.
 
 A value not in the table is ignored: the layer plays as its role says, as does a layer of another role. A value in the
 table that no layer is leaves the layer riding the host its role guesses, still with no key of its own and not split,

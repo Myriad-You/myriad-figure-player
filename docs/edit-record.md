@@ -605,15 +605,16 @@ overlaps `layer`'s), `mask-empty`, `atlas-full`.
 ## 6. Not yet
 
 A layer that lists a piece among its `pieces` with no region of it in `pieceRegions` is not changed by a step on that
-piece: where the piece is in it is not known. The live preview (§7) recolours a piece's accents with it and not its
-regions in other layers, nor hides those regions: the saved package (§4.1, §4.2) is what counts. Removing a layer takes
+piece: where the piece is in it is not known. The live preview (§7) recolours a piece's accents with it, and does
+not hide its regions in other layers: the saved package (§4.1, §4.2) is what counts. Removing a layer takes
 with it the regions of other pieces it holds (an arm's layer, the cardigan's sleeve in it). `extract` (§4.8) takes the
 piece's own layers only, not its regions in others. A piece only other layers hold part of is a target of `remove`,
 `recolor` and `region` alone: `order` and `motion` find no layer of it (`target-missing`). `recolor` changes the target's own layers
 and its regions, so a garment's pixels the package keeps in a layer of the body's keep their colour: the front of its
 collar in a `collar-front` layer, its sleeves in the arm's (`handwear`, a gesture's) where that layer has no `pieceRegions` (`region`, §4.11, gives it one). A
-gesture arm or a modelled sleeve does not draw an added piece: one mounted on a hand follows the hand as the portrait
-draws it, not a raised arm's. The piece table's `over` and `hiddenComplete` are not written for a piece a step makes.
+piece mounted on an arm goes with it as it is raised (§5.3.7 of docs/format.md): flat on a modelled arm, and gone with
+the drawn arm where the raised one is a picture of its own. The piece table's `over` and `hiddenComplete` are not
+written for a piece a step makes.
 
 ## 7. Previewing before saving
 
@@ -659,6 +660,27 @@ a position not a number within ±16384, an image not 1 to 8192 pixels a side wit
 not in [0, 1]. An addition named in `selected` is drawn marked; its opacity is its own layer's, nothing when it is not
 drawn.
 
+A garment's sleeve is part of the arms' pictures. A `recolor` entry with the step's target as its `piece` turns that
+piece's regions in the arms' layers with it (`pieceRegions`, from version 9), and its `marks` turn what `region` steps
+not saved yet would mark for it, each with the mask itself in place of its hash:
+
+```ts
+export interface Anime25DEditMark {
+  layer: string // the arm's layer, as the step's
+  mask: { width: number; height: number; pixels: Uint8ClampedArray } // in where its alpha is at least 128
+  x: number
+  y: number
+}
+```
+
+As the step does, a mark takes the place of the region its layer has of the piece (the last, of two for one layer), and
+leaves the pixels another piece's region marks. The same `pixels` array again is taken as the same mask. A mark on a
+layer that is not an arm's turns nothing; one the step would refuse (an empty mask, a `pixels` of another length, a
+position not within ±16384) makes `previewEdits` throw. These pixels are changed by §4.2's own arithmetic, to the byte.
+An arm drawn from the atlas has them at once. A modelled one is made again in the background, as saving would make it:
+it is drawn in the colours it had, moving on, until the new one is ready, about a second after the last change. While a
+slider is dragged, so, the garment turns at once and a modelled arm's sleeve when it is let go.
+
 `canvasPointAtClient(clientX, clientY)` gives the point of the package canvas (docs/format.md §2.1) shown at a point on
 the page, and `clientPointOfCanvas(x, y)` the other way: where an editor puts a piece it drags (`x`, `y`) or a mask it
 paints. The stage draws the whole canvas over its element, so they hold at any pose: the figure moves on the canvas, the
@@ -672,8 +694,8 @@ A preview is close to, not the same as, what saving makes:
 - where the player fills one layer from another's pixels as it binds the package (a sleeve fitted under a cardigan's
   edge, the skin between collar and neck, a shoulder patch), those fills keep the old colours, and keep showing what a
   hidden layer gave them, until the package is saved and bound again;
-- a modelled arm's sleeve, hand and what it holds are baked from the atlas when the package is bound: a raised arm
-  shows them unchanged;
+- a modelled arm's sleeve and hand are baked from the atlas: they take a colour about a second after it was last
+  changed (below), and keep what a `hidden` layer gave them until the package is saved and bound again;
 - `order` and `motion` are not previewed: their result shows once saved;
 - an added piece is drawn from its own picture, not from a grown atlas; it picks its host by the atlas's pixels as
   drawn (an earlier addition's own picture for one riding it), not with what the player paints into some layers as it binds the package (the skin under the hair, the neck

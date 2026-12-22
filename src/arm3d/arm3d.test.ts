@@ -428,7 +428,7 @@ test('what a modelled arm follows is worked out every frame, hidden or not, as a
   assert.deepEqual([arm.deformed[1], unfollowed.deformed[1]], [97, 100])
   // One arm disposed of (twice over) counts itself out of what it followed, and only itself.
   const again = arm3DFollow(all as unknown as Layers, [{ layer: top, i: 0 }, { layer: arm, i: 0 }])
-  const side = { following: right, given: [], gestures: [], bases: [], cloths: [], view: {} }
+  const side = { following: right, given: [], gestures: [], bases: [], cloths: [], pieceBones: [], view: {} }
   Arm3DSide.prototype.dispose.call(side as unknown as Arm3DSide)
   assert.deepEqual([count(), side.following], [[1, 1, 0, 0], []])
   Arm3DSide.prototype.dispose.call(side as unknown as Arm3DSide)
