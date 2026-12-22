@@ -1,3 +1,4 @@
+import type { Anime25DArmHeld } from '../package/types'
 import type { V3 } from './arm3dMath'
 import { add, carry, cross, dot, len, mul, norm, smoothstep, spin, sub } from './arm3dMath'
 import { blendHands } from './arm3dMotion'
@@ -98,6 +99,53 @@ export function arm3DCarryHand(hand: readonly V3[], drawn: V3, df: V3, depth: nu
   const mid = norm(add(add(drawn, df), [0, 0, 0.6]))
   const size = Math.min(1.6, Math.max(0.75, VIEWER / (VIEWER - depth)))
   return hand.map((q) => mul(carry(carry(q, drawn, mid), mid, df), size))
+}
+
+/** Where a gesture holds the hand off where it is drawn (`armVariant.held`): the arm's bones as drawn, and as held. */
+export interface Arm3DHeld {
+  drawn: { du: V3; df: V3 }
+  held: { du: V3; df: V3 }
+  /** The aim that holds it there. */
+  aim: Required<Omit<Anime25DArmAim, 'hand'>>
+}
+
+/** The furthest a gesture is held off where it is drawn: arm lengths each way, and the elbow's turn (radians). */
+const HELD_REACH = 0.25
+const HELD_SWIVEL = 0.5
+
+/**
+ * `off` (as `Anime25DArmAim`, but from the drawn aim) from the bones as drawn; null where there is none. The validator
+ * does not check it: one that is not numbers is none, one further than it may be is taken as far as it may.
+ */
+export function arm3DHeldOff(off: Anime25DArmHeld | undefined, drawn: { du: V3; df: V3 }, side: number, upper: number, fore: number): Arm3DHeld | null {
+  const { out, up, forward = 0, swivel = 0 } = off ?? { out: 0, up: 0 }
+  if (![out, up, forward, swivel].every((n) => Number.isFinite(n)) || [out, up, forward, swivel].every((n) => n === 0)) return null
+  const within = (n: number, most: number) => Math.min(most, Math.max(-most, n))
+  const at = arm3DAimOf(drawn.du, drawn.df, side, upper, fore)
+  const aim = {
+    out: at.out + within(out, HELD_REACH),
+    up: at.up + within(up, HELD_REACH),
+    forward: at.forward + within(forward, HELD_REACH),
+    swivel: at.swivel + within(swivel, HELD_SWIVEL),
+  }
+  return { drawn, held: arm3DAimBones(aim, side, upper, fore), aim }
+}
+
+/**
+ * A gesture's own motion moved to where it is held: each bone turned as the drawn one is to the held one, and the hand
+ * with the forearm as an aim's is (a figure's, `modelled`, turned as a hand on an arm; a bust's in the picture's
+ * plane). By as much as it is up: hanging, it is where the figure's arm hangs.
+ */
+export function arm3DHeldStance(stance: Arm3DStance, at: Arm3DHeld, modelled: boolean): Arm3DStance {
+  const by = 1 - stance.hanging
+  if (by <= 0) return stance
+  const turned = (v: V3, a: V3, b: V3) => norm(carry(v, a, norm(add(mul(a, 1 - by), mul(b, by)))))
+  const du = turned(stance.du, at.drawn.du, at.held.du)
+  const df = turned(stance.df, at.drawn.df, at.held.df)
+  const { upper, fore } = stance
+  const depth = ((du[2] - stance.du[2]) * upper + (df[2] - stance.df[2]) * fore) / (upper + fore)
+  const hand = modelled ? arm3DCarryHand(stance.hand, stance.df, df, depth) : arm3DAimHand(stance.hand, stance.df, df, depth, 0).hand
+  return { ...stance, du, df, hand }
 }
 
 function rotate(v: V3, r: V3): V3 {

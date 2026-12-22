@@ -188,6 +188,9 @@ extension Arm3D {
     /// aiming (an aimed hand is its drawing grown or shrunk with the reach, its own picture all the way).
     static func switching(_ transit: Transit, aiming: Bool) -> Double { transit.idle || aiming ? 0 : transit.left() }
 
+    /// `out`: which way is out from her body for this arm: 1 the picture's right, −1 its left.
+    static func outOf(_ d: Shape, _ width: Double) -> Double { d.rest.s.x < width / 2 ? -1 : 1 }
+
     /// One gesture of the side (`Gesture`).
     struct Gesture: Sendable {
         var layer: Int
@@ -201,6 +204,8 @@ extension Arm3D {
         var near: Double
         var exact: Double
         var cuff: Double
+        /// Where its hand is held off where it is drawn (`armVariant.held`); none held as drawn.
+        var held: Held?
         var own: Wear
 
         /// `heldPicture`: its layer's vertices in its picture, as they rest in its box.
@@ -532,6 +537,9 @@ extension Arm3D {
                 let (full, fullMap) = wholeHand(figure, layer)
                 let restPoints = armPoints(hanging)
                 let touch = Arm3D.touchOf(figure, shape)
+                let drawnPose = motion.keyPose(1, .zero)
+                let heldAt = heldOff(layers[layer].armVariant?.value?.held, drawn: (norm(drawnPose.e), norm(sub(drawnPose.w, drawnPose.e))),
+                                     side: outOf(shape, canvas.x), upper: shape.upper, fore: shape.fore)
                 let handTex = Tex(pixels: parted.hand, width: pw, height: ph, mip: true)
                 let drawnTex = Tex(pixels: pixels, width: pw, height: ph, mip: true)
                 let drawnHand = raised.hand
@@ -549,7 +557,7 @@ extension Arm3D {
                         held: held, heldBeside: heldBeside, heldFore: heldFore, heldForeFront: heldForeFront, groundClip: groundCut,
                         restArm: (restArm, restRect, restPoints), gesture: gesture)
                     return Gesture(layer: layer, src: SIMD4(src.x, src.y, src.w, src.h), gesture: gesture, bound: Bound(parts), motion: motion,
-                                   touch: touch, order: layer, near: 0, exact: 0, cuff: cuff, own: ownWear)
+                                   touch: touch, order: layer, near: 0, exact: 0, cuff: cuff, held: heldAt, own: ownWear)
                 }
                 if standing {
                     let lifted = shape.restBand.map { passes($0.x, false) } ?? []
@@ -690,7 +698,7 @@ extension Arm3D {
             return hypot3(aim.out - last.out, aim.up - last.up, aim.forward - last.forward) > 0.06 || abs(aim.swivel - last.swivel) > 0.15
         }
 
-        /// `aimOf`: the aim that holds the arm as `gesture` is drawn.
+        /// `aimOf`: the aim that holds the arm as `gesture` holds it (as drawn, or off it: `held`).
         func aimOf(_ gesture: String) -> Aim? {
             guard let g = gestures.first(where: { $0.gesture == gesture }) else { return nil }
             var aim = drawnAim(g)
@@ -699,12 +707,13 @@ extension Arm3D {
         }
 
         private func drawnAim(_ g: Gesture) -> Aim {
+            if let held = g.held { return held.aim }
             let d = g.bound.shape
             let drawn = g.motion.keyPose(1, .zero)
             return Arm3D.aimOf(norm(drawn.e), norm(sub(drawn.w, drawn.e)), side: out(d), upper: d.upper, fore: d.fore)
         }
 
-        private func out(_ d: Shape) -> Double { d.rest.s.x < canvas.x / 2 ? -1 : 1 }
+        private func out(_ d: Shape) -> Double { outOf(d, canvas.x) }
 
         private func aimLook(_ aim: Aim, _ shown: Int) -> Int {
             if let named = aim.hand.flatMap({ h in gestures.firstIndex { $0.gesture == h } }) { return named }
@@ -843,15 +852,16 @@ extension Arm3D {
             let a = gestures[gi].bound.shape.rest.s
             let anchor = V3(a.x + shift.x, a.y + shift.y, a.z)
             let asked = gestures[gi].motion.pose(anchor)
-            let wanted: Stance
+            let own: Stance
             if aiming, let aim {
-                wanted = aimed(aim, gi)
+                own = aimed(aim, gi)
             } else {
                 let motion = gestures[gi].motion
-                wanted = Stance(du: norm(sub(asked.e, asked.s)), df: norm(sub(asked.w, asked.e)), upper: motion.upper,
+                own = Stance(du: norm(sub(asked.e, asked.s)), df: norm(sub(asked.w, asked.e)), upper: motion.upper,
                                 fore: hypot3(asked.w.x - asked.e.x, asked.w.y - asked.e.y, asked.w.z - asked.e.z), hand: asked.hand.map { sub($0, asked.w) },
                                 handRest: motion.handRest(), hanging: motion.hanging())
             }
+            let wanted = !aiming ? gestures[gi].held.map { heldStance(own, $0, modelled: oneLook) } ?? own : own
             if turned { transit.retarget(wanted) }
             turned = false
             let stance = transit.pose(wanted, fmin(dt, 1.0 / 30))
@@ -862,7 +872,7 @@ extension Arm3D {
                 cuff = cuff.map { $0 + (to - $0) * fmin(dt / cuffTime, 1) } ?? to
             }
             var pose = asked
-            if stance != wanted || aiming {
+            if stance != own || aiming {
                 let e = add(anchor, mul(stance.du, stance.upper))
                 let w = add(e, mul(stance.df, stance.fore))
                 pose = Pose(s: anchor, e: e, w: w, hand: stance.hand.map { add(w, $0) })

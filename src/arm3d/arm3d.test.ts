@@ -10,7 +10,7 @@ import { similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
 import { ARM3D_INK, arm3DCutSides, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
-import { arm3DAimBones, arm3DAimHand, arm3DAimOf, Arm3DTransit } from './arm3dReach'
+import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 
 // A left arm hanging from (420, 620), raised with its hand up beside the head; in a layer at (100, 50).
@@ -581,6 +581,42 @@ test('a hand reached toward the viewer grows, and turns in the picture as its fo
   // Pointed at the viewer the forearm shows no turn to follow: the hand stays as drawn.
   const at = arm3DAimHand(drawn, [0, -1, 0], unit([0.05, 0, 1]), 0, 0)
   assert.ok(Math.hypot(at.hand[1]![0] - drawn[1]![0], at.hand[1]![1] - drawn[1]![1]) < 1e-9)
+})
+
+test('a gesture held off where it is drawn is where the aim that far off puts it, and hangs where it hung', () => {
+  const [upper, fore] = [300, 280]
+  const bones = arm3DAimBones({ out: 0.25, up: 0.3, forward: 0.35 }, -1, upper, fore)
+  const drawn = stanceOf(bones.du, bones.df)
+  const at = arm3DAimOf(bones.du, bones.df, -1, upper, fore)
+  const off = { out: 0.1, up: -0.08, forward: 0.05, swivel: 0.2 }
+  const held = arm3DHeldOff(off, bones, -1, upper, fore)!
+  for (const k of ['out', 'up', 'forward', 'swivel'] as const) assert.ok(Math.abs(held.aim[k] - at[k] - off[k]) < 1e-12, k)
+  const wanted = arm3DAimBones(held.aim, -1, upper, fore)
+  for (const modelled of [false, true]) {
+    const now = arm3DHeldStance(drawn, held, modelled)
+    assert.ok(angle(now.du, wanted.du) < 1e-6 && angle(now.df, wanted.df) < 1e-6)
+    const depth = ((wanted.du[2] - bones.du[2]) * upper + (wanted.df[2] - bones.df[2]) * fore) / (upper + fore)
+    const aimed = modelled ? arm3DCarryHand(drawn.hand, bones.df, wanted.df, depth) : arm3DAimHand(drawn.hand, bones.df, wanted.df, depth, 0).hand
+    for (const [i, q] of now.hand.entries()) assert.ok(Math.hypot(q[0] - aimed[i]![0], q[1] - aimed[i]![1], q[2] - aimed[i]![2]) < 1e-6)
+    // Hanging it is not moved at all; on its way up, by so much and no jump.
+    const hung = stanceOf(unit([-0.1, 1, 0]), unit([-0.05, 1, 0]), 1)
+    assert.equal(arm3DHeldStance(hung, held, modelled), hung)
+    let last = arm3DHeldStance({ ...drawn, hanging: 1 }, held, modelled)
+    for (let i = 1; i <= 60; i += 1) {
+      const next = arm3DHeldStance({ ...drawn, hanging: 1 - i / 60 }, held, modelled)
+      assert.ok(angle(last.du, next.du) < 0.02 && angle(last.df, next.df) < 0.02)
+      last = next
+    }
+  }
+})
+
+test('a gesture held nowhere else is as drawn, and one written wrong or too far is none or as far as it may be', () => {
+  const bones = arm3DAimBones({ out: 0.25, up: 0.3, forward: 0.35 }, 1, 300, 280)
+  const of = (off: unknown) => arm3DHeldOff(off as Parameters<typeof arm3DHeldOff>[0], bones, 1, 300, 280)
+  for (const off of [undefined, null, 'x', {}, { out: 0, up: 0 }, { out: 0, up: 0, forward: 0, swivel: 0 }, { out: 0.1 }, { out: 0.1, up: '0' }, { out: 0.1, up: 0, forward: null }]) assert.equal(of(off), null, JSON.stringify(off))
+  const at = arm3DAimOf(bones.du, bones.df, 1, 300, 280)
+  const far = of({ out: 3, up: -3, swivel: 9 })!.aim
+  assert.ok(Math.abs(far.out - at.out - 0.25) < 1e-12 && Math.abs(far.up - at.up + 0.25) < 1e-12 && far.forward === at.forward && Math.abs(far.swivel - at.swivel - 0.5) < 1e-12)
 })
 
 test('wanted elsewhere, the arm goes from where it is without a jump, and arrived is exactly what is wanted', () => {

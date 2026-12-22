@@ -8,7 +8,7 @@ import type { Arm3DWear } from './arm3dLook'
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Arm3DPicture, Arm3DSourceLayer } from './arm3dPrepare'
-import type { Anime25DArmAim, Arm3DStance } from './arm3dReach'
+import type { Anime25DArmAim, Arm3DHeld, Arm3DStance } from './arm3dReach'
 import type { Arm3DBound, Arm3DFrame, Arm3DView } from './arm3dView'
 import { armDrapeWeight } from '../arms/armRig'
 import { runSteps } from '../bind/steps'
@@ -21,7 +21,7 @@ import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
 import { ARM3D_INK, arm3DCutSides, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
-import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, Arm3DTransit } from './arm3dReach'
+import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
 
@@ -87,6 +87,8 @@ interface Gesture {
   exact: number
   /** Where its own picture draws the sleeve's end along the forearm (elbow 0, wrist 1). */
   cuff: number
+  /** Where its hand is held off where it is drawn (`armVariant.held`); null held as drawn. */
+  held: Arm3DHeld | null
   /** Its sleeve as its own picture has it (a bust's on the way between gestures is turned from one into another). */
   own: Arm3DWear
 }
@@ -599,7 +601,7 @@ export class Arm3DSide {
       }
       kept.hand = kept.drawn = kept.full = undefined
       // The body the portrait's arm leaves bare: drawn in the arm's place.
-      this.gestures.push({ layer, gesture: layer.source.armVariant!.gesture, bound, motion, touch: this.touchOf(layers, shape), order, near: 0, exact: 0, cuff: shape.cuff, own: { radius: [...shape.radius], restEnd: shape.restEnd, ink } })
+      this.gestures.push({ layer, gesture: layer.source.armVariant!.gesture, bound, motion, touch: this.touchOf(layers, shape), order, near: 0, exact: 0, cuff: shape.cuff, held: this.heldOff(layer, shape, motion), own: { radius: [...shape.radius], restEnd: shape.restEnd, ink } })
       }
       if (standing) {
         waiting.push({ lead: layer === lead, shape, px, tone, passes, made, drop })
@@ -711,6 +713,12 @@ export class Arm3DSide {
     this.rests = lead && one?.bust ? this.gestures.find((g) => g.layer === lead) ?? null : null
   }
 
+  /** Where the gesture of `layer` is held off where it is drawn. */
+  private heldOff(layer: Anime25DGpuLayer, shape: Arm3DShape, motion: Arm3DMotion): Arm3DHeld | null {
+    const drawn = motion.keyPose(1, [0, 0, 0])
+    return arm3DHeldOff(layer.source.armVariant?.held, { du: norm(drawn.e), df: norm(sub(drawn.w, drawn.e)) }, this.out(shape), shape.upper, shape.fore)
+  }
+
   /** A hand drawn touching the face (at the chin) stays on it while the head turns. */
   private touchOf(layers: readonly Anime25DGpuLayer[], shape: Arm3DShape): Followed | null {
     const tip = shape.hand[8]
@@ -740,7 +748,7 @@ export class Arm3DSide {
       || Math.abs((aim.swivel ?? 0) - (last.swivel ?? 0)) > 0.15
   }
 
-  /** The aim that holds the arm as `gesture` is drawn; null without that gesture. */
+  /** The aim that holds the arm as `gesture` holds it (as drawn, or off it: `held`); null without that gesture. */
   aimOf(gesture: string): Anime25DArmAim | null {
     const g = this.gestures.find((it) => it.gesture === gesture)
     if (!g) return null
@@ -748,6 +756,7 @@ export class Arm3DSide {
   }
 
   private drawnAim(g: Gesture): Required<Omit<Anime25DArmAim, 'hand'>> {
+    if (g.held) return g.held.aim
     const d = g.bound.shape
     const drawn = g.motion.keyPose(1, [0, 0, 0])
     return arm3DAimOf(norm(drawn.e), norm(sub(drawn.w, drawn.e)), this.out(d), d.upper, d.fore)
@@ -911,9 +920,10 @@ export class Arm3DSide {
     // What the arm is asked to be this frame (its gesture's own motion, or an aim), and the transit's way there
     // from whatever it was asked before; nothing of that left, it is the gesture's motion to the last bit.
     const asked = g.motion.pose(anchor)
-    const wanted: Arm3DStance = this.aiming && this.aim
+    const own: Arm3DStance = this.aiming && this.aim
       ? this.aimed(this.aim, g)
       : { du: norm(sub(asked.e, asked.s)), df: norm(sub(asked.w, asked.e)), upper: g.motion.upper, fore: Math.hypot(asked.w[0] - asked.e[0], asked.w[1] - asked.e[1], asked.w[2] - asked.e[2]), hand: asked.hand.map((q) => sub(q, asked.w)), handRest: g.motion.handRest, hanging: g.motion.hanging }
+    const wanted = g.held && !this.aiming ? arm3DHeldStance(own, g.held, this.oneLook) : own
     if (this.turned) this.transit.retarget(wanted)
     this.turned = false
     const stance = this.transit.pose(wanted, Math.min(1 / 30, this.dt))
@@ -925,7 +935,7 @@ export class Arm3DSide {
       this.cuff = this.cuff === null ? to : this.cuff + (to - this.cuff) * Math.min(1, this.dt / CUFF)
     }
     let pose = asked
-    if (stance !== wanted || this.aiming) {
+    if (stance !== own || this.aiming) {
       const e = add(anchor, mul(stance.du, stance.upper))
       const w = add(e, mul(stance.df, stance.fore))
       pose = { s: anchor, e, w, hand: stance.hand.map((q) => add(w, q)) }
