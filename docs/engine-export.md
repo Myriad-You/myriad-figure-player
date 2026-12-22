@@ -68,7 +68,7 @@ it; a host may remove both.
   none. The bundle writer does not compute or check it.
 - `figure.playbackVersion` and the atlas size are read from the package. The writer checks only what a plugin would
   otherwise trip over later: the manifest is JSON with an `anime25dPlayback` that has layers and a version the player
-  reads (7, 8 or 9, docs/format.md §3), and the atlas is an 8-bit RGBA PNG without interlace whose size is the one the
+  reads (7, 8, 9 or 10, docs/format.md §3), and the atlas is an 8-bit RGBA PNG without interlace whose size is the one the
   manifest's first texture gives, where it gives one.
 - `frames` is `null` when the bundle has no frames; otherwise it names the clips in the index's order.
 - `files` lists every other file with its size and SHA-256, in byte order of the paths (so `LICENSE.txt` comes before
@@ -116,7 +116,7 @@ it; a host may remove both.
   ```
 
   Today: `gesture-arms` (her modelled gesture arms; the eight `hand…` numbers), `light`, `tears`, `thinking-sticker`, `atlas-sampling`,
-  `glow` (a renderer setting for glasses). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
+  `layer-clips` (the layers a version 10 package cuts to others: a frame draws them whole), `glow` (a renderer setting for glasses). Most of these come off as the native ports catch up with the TypeScript player. The Rust crate's `frame::UNSUPPORTED`, `UNSUPPORTED_NUMBERS` and `UNSUPPORTED_SWITCHES` are held to this
   file by its tests; a part comes off the list when the core carries it. The sequence frames (§4) are drawn by the
   TypeScript player and show everything. A version 9 figure split into pieces is played by the core as
   docs/format.md §5.14.5 says, so `pieces` is not on the list.
@@ -299,7 +299,7 @@ let frame = core.step(1.0 / 60.0);   // each frame: seconds since the last
 - `Frame` is one frame: every vertex where it is drawn (canvas pixels, y down, the body's roll, rise and pitch
   already applied), the mask draws, the draws in order (each a layer's triangles with its opacity, colour multiple,
   clip, neck fade and why it is there: `Own`, `Behind` her face, her scalp's `Crown` redraw, a `BrowOverHair`), her
-  jewellery's glints (`glints`: at most two, each the four corners of a square, the draw it comes right after, a
+  jewellery's glints (`glints`: at most two showing, each once for every place its piece is drawn in, part way through a switch; the four corners of a square, the draw it comes right after, a
   colour multiple and an opacity), a block of the atlas when the painted mouth was painted anew, and `missing`: the
   parts of `engineCore` this frame shows and does not carry.
 - Drawing a frame: clear four mask channels and draw `masks` into them, each `src + dst·(1 − src)` per channel; then
