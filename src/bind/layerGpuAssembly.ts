@@ -17,7 +17,7 @@ import { bindStanding } from '../body/standing'
 import { anime25DTorsoShellModeForLayer } from '../body/torsoDeformation'
 import { removeDuplicatedNeckComponents } from '../clothes/accessoryComponents'
 import { frontCollarNeckWeights } from '../clothes/collarRuntime'
-import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf, onLongEar } from '../clothes/earwearPhysics'
+import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf, longEar } from '../clothes/earwearPhysics'
 import { bindAnime25DLayerAttachment, bindNeckwearBridge } from '../clothes/layerAttachment'
 import { layerMount } from '../clothes/layerMount'
 import { piecePhysicsFor } from '../clothes/piecePhysics'
@@ -558,7 +558,7 @@ export function bindAttachmentRide(
     bindHangBend(layer, playback.partProfile)
     if (layer.source.role === 'earwear') {
       const side = earSideOf(layer.attachment.x, playback.anchors.face)
-      layer.earSide = onLongEar(side, layer.attachment.y, playback.anchors.face, playback.layers) ? 0 : side
+      layer.earSide = longEar(side, playback.anchors.face, playback.layers) ? 0 : side
     }
     const { hostSource } = layer.attachment
     layer.attachmentTurn = layer.earwearPhysics ? null : bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
@@ -708,6 +708,7 @@ function shareEarringHosts(
     for (const member of group) {
       if (member === lead) continue
       member.attachment = { ...lead.attachment! }
+      member.earSide = lead.earSide
       member.earwearPhysics = bindEarwearPhysics(member.source, member.attachment,
         readBindingPixels(member.source), playback.anchors.face.y1 - playback.anchors.face.y0)
       if (member.earwearPhysics) member.attachmentTurn = null

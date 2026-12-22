@@ -92,7 +92,7 @@ public struct RigAttachmentBindings: Sendable {
         var entry = Entry(source: host.source,attachment: attachment,bridge: bridge,rest: rest)
         if host.source.role == "earwear", let attachment, let face = hanging?.face {
             let side = RigEarwearPhysics.earSide(attachment.x,face: face)
-            entry.earSide = RigEarwearPhysics.onLongEar(side,y: attachment.y,face: face,ears: sources.values) ? 0 : side
+            entry.earSide = RigEarwearPhysics.longEar(side,face: face,layers: sources.values) ? 0 : side
         }
         if let hanging, bridge == nil, let attachment {
             // A piece that hangs and swings is rigid: it rides its anchor and turns with its swing, not by a key
@@ -169,6 +169,7 @@ public struct RigAttachmentBindings: Sendable {
             }
             for member in group where member != lead! {
                 entries[member].attachment = entries[lead!].attachment
+                entries[member].earSide = entries[lead!].earSide
                 // Re-hung from the lead's ear: its own swing again, and no key once it swings (d620481b8).
                 guard let hanging else { continue }
                 let s = entries[member].source

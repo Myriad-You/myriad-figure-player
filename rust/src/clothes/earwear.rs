@@ -219,14 +219,15 @@ pub(crate) fn ornament_hang_start(layer: &Layer, width: usize, height: usize, al
     (count > 0.0).then(|| [x + sum / count / width as f64 * w, y + (pinned + 1) as f64 / height as f64 * h])
 }
 
-/// `onLongEar`: whether what hangs at height `y` on a side of her head hangs from a long ear (an elf's), drawn past her
-/// face's edge by more than half its half-width: one that still stands out past her cheek at a full turn away.
-fn on_long_ear(side: f32, y: f64, playback: &Playback) -> bool {
+/// `longEar`: whether the ear on a side of her head is a long one (an elf's), drawn past her face's edge by more than half
+/// its half-width: it still stands out past her cheek at a full turn away. A layer reaching up over her face says nothing
+/// of it: a cat's ears may be drawn there, in one with her own.
+fn long_ear(side: f32, playback: &Playback) -> bool {
     let face = &playback.anchors.face;
     let (x0, x1) = (face.x0 as f64, face.x1 as f64);
     playback.layers.iter().filter(|l| matches!(l.role.as_str(), "ears" | "ears-l" | "ears-r")).any(|ear| {
-        let [x, top, w, h] = ear.rect();
-        (if side > 0.0 { x + w - x1 } else { x0 - x }) > 0.5 * (x1 - x0) / 2.0 && y >= top && y <= top + h * 1.5
+        let [x, y, w, _] = ear.rect();
+        y >= face.y0 as f64 && (if side > 0.0 { x + w - x1 } else { x0 - x }) > 0.5 * (x1 - x0) / 2.0
     })
 }
 
@@ -235,7 +236,7 @@ fn on_long_ear(side: f32, y: f64, playback: &Playback) -> bool {
 pub(crate) struct Earwear {
     earrings: Vec<Earring>,
     /// The earrings on a side of her head, +1 the right of the picture (`earSideOf`): not one in front of her face, nor
-    /// on a long ear (`on_long_ear`), which never go behind it.
+    /// on a long ear (`long_ear`), which never go behind it.
     sides: Vec<(usize, f32)>,
 }
 
@@ -261,7 +262,7 @@ impl Earwear {
             let image = atlas.and_then(|atlas| Image::of(layer, atlas));
             let anchor = [hold.anchor[0] as f32, hold.anchor[1] as f32];
             let out = (anchor[0] - face.center().0) / ((face.x1 - face.x0) / 2.0).max(1.0);
-            if earwear && out.abs() >= 0.3 && !on_long_ear(out.signum(), hold.anchor[1], playback) {
+            if earwear && out.abs() >= 0.3 && !long_ear(out.signum(), playback) {
                 sides.push((index, out.signum()));
             }
             if layer.phys.is_some() || layer.fade.is_some() || face_height <= 0.0 {

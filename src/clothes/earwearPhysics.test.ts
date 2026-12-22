@@ -2,7 +2,7 @@ import type { Anime25DPlaybackLayer } from '../package/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { earBehindFace } from '../stage/layerFrameDeformation'
-import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf, EarwearPhysics, onLongEar, ornamentHangStart } from './earwearPhysics'
+import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf, EarwearPhysics, longEar, ornamentHangStart } from './earwearPhysics'
 
 const anchor = { x: 30, y: 40 }
 test('silhouette gate uses occupied pixels, rejects studs and unresolved pairs, and preserves explicit physics', () => {
@@ -176,17 +176,18 @@ test('an earring goes behind the face as the head turns its side away, not towar
   }
 })
 
-test('an earring on a long ear stays before the face, one on a plain ear or below a cat\'s does not', () => {
-  const face = { x0: 300, x1: 700 }
-  const ear = (x: number, y = 400, role = 'ears') => ({ role, x, y, w: 180, h: 110 })
-  assert.ok(onLongEar(1, 505, face, [ear(160), ear(660)]))
-  assert.ok(onLongEar(-1, 505, face, [ear(160), ear(660)]))
-  assert.ok(!onLongEar(-1, 505, face, [ear(660)]), 'only the ear of its own side')
-  assert.ok(!onLongEar(1, 505, face, [ear(580)]), 'a plain ear')
-  assert.ok(!onLongEar(1, 505, face, [ear(660, 100)]), 'one up on the head')
-  assert.ok(!onLongEar(1, 505, face, [ear(660, 400, 'front-hair')]))
+test('an ear drawn well past the face\'s edge, and not up over the face, is a long one', () => {
+  const face = { x0: 300, x1: 700, y0: 200 }
+  const ear = (x: number, y = 400, role = 'ears') => ({ role, x, y, w: 180 })
+  for (const role of ['ears', 'ears-l', 'ears-r']) assert.ok(longEar(1, face, [ear(660, 400, role)]) && longEar(-1, face, [ear(160, 400, role)]))
+  assert.ok(!longEar(1, face, [ear(660, 400, 'front-hair')]))
+  assert.ok(!longEar(-1, face, [ear(660)]), 'only the ear of its own side')
+  // Past the edge by half the face's half-width and no more; a plain one goes to about a third.
+  assert.ok(longEar(1, face, [ear(621)]) && !longEar(1, face, [ear(620)]))
+  assert.ok(longEar(-1, face, [ear(199)]) && !longEar(-1, face, [ear(200)]))
+  assert.ok(longEar(1, face, [ear(660, 200)]) && !longEar(1, face, [ear(660, 199)]), 'a cat\'s, over the face')
   // Both ears in one layer.
-  assert.ok(onLongEar(1, 505, face, [{ role: 'ears', x: 170, y: 400, w: 660, h: 110 }]))
+  assert.ok(longEar(1, face, [{ role: 'ears', x: 170, y: 400, w: 660 }]))
 })
 
 /** A hair ornament: a full piece pinned in the hair (rows 0-59) with three chains hanging below it (rows 60-119). */
