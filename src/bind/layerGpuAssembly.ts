@@ -142,8 +142,7 @@ function hostMesh<T extends { rest: Float32Array, indices: Uint16Array, hostIndi
 /** A split garment's piece swinging as what it is (piecePhysics.ts), where it is one that moves on its own. */
 function pieceSwing(source: PlaybackLayer, playback: Readonly<Anime25DPlayback>, rest: Float32Array, indices: Uint16Array): { piecePhysics?: PiecePhysics } {
   const label = playback.pieces?.pieces.find(piece => piece.id === source.piece)?.label
-  const { face } = playback.anchors
-  const physics = piecePhysicsFor(source, playback.partProfile, label, rest, indices, face.y1 - face.y0)
+  const physics = piecePhysicsFor(source, playback.partProfile, label, rest, indices, playback.anchors.face)
   return physics ? { piecePhysics: physics } : {}
 }
 

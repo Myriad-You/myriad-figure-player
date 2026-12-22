@@ -6,6 +6,7 @@ import type {
 import type { PendulumTuning } from './partPhysics'
 import { movingPartIn, PENDULUM_DEFAULT, pendulumTuning } from './partPhysics'
 import { cutFrom } from './partSplit'
+import { RestBrake } from './restBrake'
 
 /**
  * What swings from a layer's attachment: a part the inventory says hangs
@@ -15,7 +16,7 @@ import { cutFrom } from './partSplit'
 export function bindHangingPhysics(
   source: Anime25DPlaybackLayer,
   attachment: Pick<Anime25DLayerAttachment, 'x' | 'y'> | null,
-  playback: Pick<Anime25DPlayback, 'partProfile' | 'anchors'>,
+  playback: Pick<Anime25DPlayback, 'partProfile' | 'anchors'> & Partial<Pick<Anime25DPlayback, 'layers'>>,
   readPixels: (source: Anime25DPlaybackLayer) => Anime25DAttachmentPixels | null,
 ): EarwearPhysics | null {
   const faceHeight = playback.anchors.face.y1 - playback.anchors.face.y0
@@ -26,9 +27,13 @@ export function bindHangingPhysics(
   if (part && own && attachment && source.role === 'headwear' && cutFrom(source) === undefined) {
     // A head ornament is pinned in the hair: only what hangs from it swings.
     const from = ornamentHangStart(source, readPixels(source))
-    return from ? bindPartPhysics(source, attachment, part, faceHeight, playback.anchors.face.cx, from) : null
+    return from ? bindPartPhysics(source, attachment, part, faceHeight, playback.anchors.face.cx, from, false) : null
   }
-  if (part && own && attachment) return bindPartPhysics(source, attachment, part, faceHeight, playback.anchors.face.cx)
+  if (part && own && attachment) {
+    // A charm cut out of her hair or of a head ornament rings out as they do; any other is brought to rest (restBrake.ts).
+    const host = cutFrom(source) !== undefined ? playback.layers?.find(layer => layer.name === part.layer)?.role : undefined
+    return bindPartPhysics(source, attachment, part, faceHeight, playback.anchors.face.cx, null, !(host === 'headwear' || host?.endsWith('hair')))
+  }
   return source.role === 'earwear' ? bindEarwearPhysics(source, attachment, readPixels(source), faceHeight) : null
 }
 
@@ -232,12 +237,13 @@ export function bindPartPhysics(
   faceHeight: number,
   centerX: number,
   from: Readonly<{ x: number; y: number }> | null = null,
+  settles = true,
 ): EarwearPhysics | null {
   if (!attachment || faceHeight <= 0) return null
   const pivot = from ?? attachment
   const length = Math.max(source.y + source.h, from ? 0 : part.box[3]) - pivot.y
   if (!(length > faceHeight * 0.05)) return null
-  return new EarwearPhysics(length, faceHeight, attachment.x < centerX ? -1 : 1, pendulumTuning(part), from)
+  return new EarwearPhysics(length, faceHeight, attachment.x < centerX ? -1 : 1, pendulumTuning(part), from, settles)
 }
 
 /**
@@ -260,6 +266,7 @@ export class EarwearPhysics {
   private pitch = 0
   private pitchVelocity = 0
   private hanging = 0
+  private readonly brake = new RestBrake()
 
   constructor(
     private readonly length: number,
@@ -268,6 +275,8 @@ export class EarwearPhysics {
     private readonly tuning: Readonly<PendulumTuning> = PENDULUM_DEFAULT,
     /** Where it hangs from when that is not its attachment: the bottom of a head ornament's pinned piece. */
     readonly from: Readonly<{ x: number; y: number }> | null = null,
+    /** Whether it is brought to rest once what it hangs from is still (restBrake.ts), or rings out as its spring does. */
+    private readonly settles = true,
   ) {}
 
   /**
@@ -318,6 +327,7 @@ export class EarwearPhysics {
       dt > 0.1 ||
       Math.hypot(x - this.x, y - this.y, z - this.z) > this.faceHeight * 0.4
     ) {
+      this.brake.reset()
       this.roll = hostRoll
       this.pitch = 0
       this.rollVelocity = this.pitchVelocity = 0
@@ -337,26 +347,32 @@ export class EarwearPhysics {
         ? clamp((vz - this.vz) / dt, -limit, limit)
         : 0
       const omega2 = clamp((this.faceHeight / this.length) * 24, 36, 180) * this.tuning.stiffness
-      const damping = this.tuning.damping * Math.sqrt(omega2)
+      const omega = Math.sqrt(omega2)
+      if (this.settles && this.hasVelocity) this.brake.carry(dt, vx, vz, Math.hypot(ax, ay, az) / omega)
       const rollLimit = 0.65 * this.tuning.reach
       const pitchLimit = 0.55 * this.tuning.reach
       const count = Math.ceil(dt * 240)
       const h = dt / count
       for (let i = 0; i < count; i++) {
+        const rate = this.brake.rate(omega)
+        const spring = rate * rate
+        const damping = 2 * this.brake.damping(this.tuning.damping / 2) * rate
         this.rollVelocity +=
-          (-omega2 * Math.sin(this.roll - hostRoll * 0.15) -
+          (-spring * Math.sin(this.roll - hostRoll * 0.15) -
             damping * this.rollVelocity +
             (ax * Math.cos(this.roll) + ay * Math.sin(this.roll)) /
               this.length) *
           h
         this.pitchVelocity +=
-          (-omega2 * Math.sin(this.pitch) -
+          (-spring * Math.sin(this.pitch) -
             damping * this.pitchVelocity +
             (-az * Math.cos(this.pitch) + ay * Math.sin(this.pitch)) /
               this.length) *
           h
         this.roll += this.rollVelocity * h
         this.pitch += this.pitchVelocity * h
+        // Its foot goes against the roll, and with the pitch.
+        if (this.settles) this.brake.step(h, hostRoll * 0.15 - this.roll, this.pitch, -this.rollVelocity, this.pitchVelocity)
         if (Math.abs(this.roll) > rollLimit) {
           this.roll = clamp(this.roll, -rollLimit, rollLimit)
           this.rollVelocity = 0

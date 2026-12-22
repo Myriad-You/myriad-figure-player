@@ -6,6 +6,7 @@
 
 use crate::driver::{Driver, Key};
 use crate::mesh::Mesh;
+use crate::rest_brake::RestBrake;
 use crate::package::{Atlas, Layer, Part, PartMotion, Playback};
 
 /// How a part swings: its spring's scale, damping as a share of the spring's root, and how far it
@@ -22,7 +23,7 @@ const DEFAULT: Tuning = Tuning { stiffness: 1.0, damping: 0.65, reach: 1.0 };
 
 impl Tuning {
     /// Limp, light things swing slow and wide; stiff ones quick and short (`pendulumTuning`).
-    fn of(part: &Part) -> Tuning {
+    pub(crate) fn of(part: &Part) -> Tuning {
         let flutter = part.motion == PartMotion::Flutter;
         let (stiffness, weight) = (part.stiffness as f64, part.weight as f64);
         Tuning {
@@ -54,6 +55,9 @@ pub(crate) struct Pendulum {
     /// Frames left that hang it still as it rests from where they find its host (earwearPhysics.ts `hanging`,
     /// `hang_still`).
     hanging: u8,
+    /// Whether it is brought to rest once what it hangs from is still (`rest_brake`), or rings out as its spring does.
+    settles: bool,
+    brake: RestBrake,
 }
 
 impl Pendulum {
@@ -73,7 +77,15 @@ impl Pendulum {
             pitch_velocity: 0.0,
             ahead: 0.0,
             hanging: 0,
+            settles: true,
+            brake: RestBrake::default(),
         }
+    }
+
+    /// One that rings out as its spring does: what hangs from her hair or from a head ornament.
+    pub fn ringing(mut self) -> Pendulum {
+        self.settles = false;
+        self
     }
 
     /// For a package taken in place of another (`hangStill`): its next two frames hang it still as it hangs from where
@@ -104,6 +116,7 @@ impl Pendulum {
             self.pitch_velocity = 0.0;
             self.has_velocity = false;
         } else if !enabled || self.time.is_none() || !(0.0..=0.1).contains(&dt) || jump > self.face_height * 0.4 {
+            self.brake.reset();
             self.roll = host_roll;
             self.pitch = 0.0;
             self.roll_velocity = 0.0;
@@ -114,16 +127,26 @@ impl Pendulum {
             let limit = self.face_height * 30.0;
             let a: Vec<f64> = (0..3).map(|i| if self.has_velocity { ((v[i] - self.velocity[i]) / dt).clamp(-limit, limit) } else { 0.0 }).collect();
             let omega2 = (self.face_height / self.length * 24.0).clamp(36.0, 180.0) * self.tuning.stiffness;
-            let damping = self.tuning.damping * omega2.sqrt();
+            let omega = omega2.sqrt();
+            if self.settles && self.has_velocity {
+                self.brake.carry(dt, v[0], v[2], crate::glint::js_hypot_of([a[0], a[1], a[2]]) / omega);
+            }
             let (roll_limit, pitch_limit) = (0.65 * self.tuning.reach, 0.55 * self.tuning.reach);
             // `RigEarwearPhysics`: `ceil(dt * 240)`, as it works it.
             let count = (dt * 240.0).ceil().max(1.0);
             let h = dt / count;
             for _ in 0..count as u32 {
-                self.roll_velocity += (-omega2 * (self.roll - host_roll * 0.15).sin() - damping * self.roll_velocity + (a[0] * self.roll.cos() + a[1] * self.roll.sin()) / self.length) * h;
-                self.pitch_velocity += (-omega2 * self.pitch.sin() - damping * self.pitch_velocity + (-a[2] * self.pitch.cos() + a[1] * self.pitch.sin()) / self.length) * h;
+                let rate = self.brake.rate(omega);
+                let spring = rate * rate;
+                let damping = 2.0 * self.brake.damping(self.tuning.damping / 2.0) * rate;
+                self.roll_velocity += (-spring * (self.roll - host_roll * 0.15).sin() - damping * self.roll_velocity + (a[0] * self.roll.cos() + a[1] * self.roll.sin()) / self.length) * h;
+                self.pitch_velocity += (-spring * self.pitch.sin() - damping * self.pitch_velocity + (-a[2] * self.pitch.cos() + a[1] * self.pitch.sin()) / self.length) * h;
                 self.roll += self.roll_velocity * h;
                 self.pitch += self.pitch_velocity * h;
+                // Its foot goes against the roll, and with the pitch.
+                if self.settles {
+                    self.brake.step(h, [host_roll * 0.15 - self.roll, self.pitch], [-self.roll_velocity, self.pitch_velocity]);
+                }
                 if self.roll.abs() > roll_limit {
                     self.roll = self.roll.clamp(-roll_limit, roll_limit);
                     self.roll_velocity = 0.0;
@@ -277,7 +300,7 @@ impl Earwear {
                     let blend = HANG_BLEND * length.max(1.0);
                     let rest = mesh.ranges[index].clone().map_or(&[][..], |r| &mesh.rest[r]);
                     let hang = rest.iter().map(|p| crate::shell::smooth((p[1] as f64 - from[1]) / blend) as f32).collect();
-                    let pendulum = Pendulum::new(length, face_height, side, Some(Tuning::of(part)));
+                    let pendulum = Pendulum::new(length, face_height, side, Some(Tuning::of(part))).ringing();
                     earrings.push(Earring { layer: index, pendulum, hang: Some(Hang { from, weights: hang }) });
                 }
                 continue;
@@ -442,7 +465,7 @@ fn hang_carried(p: &mut Pendulum, k: &crate::attach::Carried, hang: &Hang, grid:
 /// its carry has `pivot`) by its swing in place of its host's turn, foreshortened as it swings toward her, and twisted
 /// as her head turns, the XY projection of Rz(roll) Rx(pitch) Ry(twist) (`keyRoll` nil: what swings takes no key of
 /// its own).
-fn swung(p: &Pendulum, yaw: f64, [x, y]: [f64; 2], [ax, ay]: [f64; 2]) -> [f32; 9] {
+pub(crate) fn swung(p: &Pendulum, yaw: f64, [x, y]: [f64; 2], [ax, ay]: [f64; 2]) -> [f32; 9] {
     let twist = (yaw * 0.4).clamp(-0.45, 0.45);
     let (s, c) = p.roll.sin_cos();
     let (sp, cp) = p.pitch.sin_cos();
@@ -522,7 +545,13 @@ impl Pieces {
                     (t * t * (3.0 - 2.0 * t)) as f32
                 })
                 .collect();
-            pieces.push(Piece { layer: index, host, anchor: cut.anchor, at, bend, pendulum: Pendulum::new(length, face_height, side, Some(Tuning::of(part))) });
+            let mut pendulum = Pendulum::new(length, face_height, side, Some(Tuning::of(part)));
+            // Cut out of her hair or of a head ornament it rings out as they do; any other is brought to rest.
+            let role = &playback.layers[host].role;
+            if role == "headwear" || role.ends_with("hair") {
+                pendulum = pendulum.ringing();
+            }
+            pieces.push(Piece { layer: index, host, anchor: cut.anchor, at, bend, pendulum });
         }
         Pieces(pieces)
     }

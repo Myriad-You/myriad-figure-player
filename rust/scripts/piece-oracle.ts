@@ -6,6 +6,7 @@
 //   garment is carried (`steps`: each frame's time, switches, the garment's move and the screen's map); its vertices
 //   after each sampled step. A garment's vertices at a step are, from its rest, x + dx + shear·y and y + dy, each kept
 //   as a single.
+// - `hangs`: earrings and charms (`EarwearPhysics`) carried to and fro, stopped and tilted; their matrices after each step.
 // - `figures`: the player itself (`FigurePlayer`, in Chromium) on src/fixtures/test-figure as a package of version 9
 //   whose top is a piece with a moving part of its own, driven as rust/scripts/frame-oracle.ts drives it; at each
 //   sampled frame the opacity and vertices of every layer of her body (rust/scripts/garment-oracle.page.ts).
@@ -19,6 +20,8 @@ import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
+import { EarwearPhysics } from '../../src/clothes/earwearPhysics'
+import { pendulumTuning } from '../../src/clothes/partPhysics'
 import { pieceKindOf, pieceMaterialOf, piecePhysicsFor, softLimit } from '../../src/clothes/piecePhysics'
 
 type Json = Record<string, unknown>
@@ -109,7 +112,12 @@ function turned(angle: number, scale: number, tx: number, ty: number): number[] 
   return Array.from(new Float32Array([scale * Math.cos(angle), scale * Math.sin(angle), 0, -scale * Math.sin(angle), scale * Math.cos(angle), 0, tx, ty, 1]))
 }
 
-interface Run { name: string, layer: { name: string, role: string, piece?: string }, parts?: Array<Partial<Anime25DPart>>, label?: string, mesh: { rest: number[], indices: number[] }, faceHeight: number, steps: Step[], every: number }
+/** Turned by `angle` about (100, 240), the hem of a front. */
+function aboutHem(angle: number): number[] {
+  return turned(angle, 1, 100 - 100 * Math.cos(angle) + 240 * Math.sin(angle), 240 - 100 * Math.sin(angle) - 240 * Math.cos(angle))
+}
+
+interface Run { name: string, layer: { name: string, role: string, piece?: string }, parts?: Array<Partial<Anime25DPart>>, label?: string, mesh: { rest: number[], indices: number[] }, faceHeight: number, faceY1?: number, steps: Step[], every: number }
 const RUNS: Run[] = [
   { name: 'bow-sway', layer: { name: 'topwear', role: 'topwear', piece: 'topwear:sailor-bow' }, parts: [{ motion: 'flutter', material: 'satin', box: [140, 70, 260, 330], anchor: [200, 100] }], mesh: bowMesh(), faceHeight: 300, every: 5, steps: steps(150, 30, (_, t) => ({ dx: 27 * eased((t - 0.2) / 0.8) })) },
   { name: 'bow-jump', layer: { name: 'topwear', role: 'topwear', piece: 'topwear:sailor-bow' }, parts: [{ motion: 'flutter', material: 'satin', box: [140, 70, 260, 330], anchor: [200, 100], stiffness: 0.8, weight: 0.1 }], mesh: bowMesh(), faceHeight: 300, every: 3, steps: steps(90, 30, (_, t) => ({ dx: 27 * eased((t - 0.2) / 0.2), dy: -8 * eased((t - 0.3) / 0.2) })) },
@@ -125,6 +133,13 @@ const RUNS: Run[] = [
   { name: 'rope-silk', layer: { name: 'tassel', role: 'topwear', piece: 'topwear:obi-tassel' }, parts: [{ layer: 'tassel', motion: 'dangle', material: 'silk', box: [40, 0, 60, 200], anchor: [50, 0] }], mesh: sheet(40, 0, 2, 20, 10), faceHeight: 300, every: 6, steps: steps(150, 60, (_, t) => ({ dx: 30 * Math.sin(4 * t), dy: 5 * Math.sin(7 * t), wind: t > 1.2 })) },
   // A charm: physics off a while (held where carried, and settled again), a frame repeated, a long gap.
   { name: 'pendant-gaps', layer: { name: 'charm', role: 'topwear', piece: 'topwear:charm' }, parts: [{ layer: 'charm', motion: 'dangle', material: 'metal', box: [40, 0, 60, 200], anchor: [50, 0] }], mesh: sheet(40, 0, 2, 20, 10), faceHeight: 300, every: 4, steps: steps(160, 30, (f, t) => ({ dx: 40 * Math.min(1, f / 10) - 20 * eased((t - 3) / 0.3), physics: f < 40 || f > 50, time: f === 90 ? (89 / 30) : f >= 120 ? t + 0.5 : t })) },
+  // Brought to rest once their bodies are still (restBrake.ts): a bow tied on the chest (the chin 200 px above it), stopped
+  // and carried on slowly, then stopped again; the same bow on the waist, which rings out; a front tilted about its hem.
+  { name: 'chest-bow-stops', layer: { name: 'topwear', role: 'topwear', piece: 'topwear:sailor-bow' }, parts: [{ motion: 'flutter', material: 'satin', box: [140, 70, 260, 330], anchor: [200, 100] }], mesh: bowMesh(), faceHeight: 300, faceY1: -100, every: 5, steps: steps(300, 60, (_, t) => ({ dx: 27 * eased((t - 0.2) / 0.2) + 3 * eased((t - 1.1) / 1.5) - 27 * eased((t - 3) / 0.2) })) },
+  { name: 'waist-bow-stops', layer: { name: 'topwear', role: 'topwear', piece: 'topwear:obi-bow' }, parts: [{ motion: 'flutter', material: 'satin', box: [140, 70, 260, 330], anchor: [200, 100], bone: 'hips' }], mesh: bowMesh(), faceHeight: 300, faceY1: -100, every: 6, steps: steps(120, 60, (_, t) => ({ dx: 27 * eased((t - 0.2) / 0.2) })) },
+  { name: 'front-tilted', layer: { name: 'front', role: 'topwear', piece: 'topwear:cardigan-front' }, parts: [{ layer: 'front', motion: 'sway', material: 'satin', box: [40, 0, 160, 300], anchor: [100, 0] }], mesh: sheet(40, 0, 6, 12, 20), faceHeight: 300, every: 5, steps: steps(150, 60, (_, t) => ({ transform: aboutHem(0.25 * eased((t - 0.2) / 0.2)) })) },
+  // Short and stiff, braked: its spring is stepped finer than a frame's 1/120 s, at each frame rate.
+  ...[30, 60, 120].map((fps): Run => ({ name: `short-chain-${fps}`, layer: { name: 'cord', role: 'topwear', piece: 'topwear:obi-cord' }, parts: [{ layer: 'cord', motion: 'dangle', material: 'metal', box: [40, 0, 50, 20], anchor: [45, 0], stiffness: 1, weight: 1 }], mesh: sheet(40, 0, 2, 5, 4), faceHeight: 300, every: fps / 15, steps: steps(2 * fps, fps - 0.001, (_, t) => ({ dx: 27 * eased((t - 0.2) / 0.2) })) })),
   // Told by its shape: a wide flutter is a bow, its vertices partly outside its part's box.
   { name: 'shaped-bow', layer: { name: 'trim', role: 'topwear', piece: 'topwear:trim' }, parts: [{ layer: 'trim', motion: 'flutter', material: '', box: [20, 20, 200, 160], anchor: [110, 40] }], mesh: sheet(0, 0, 11, 9, 20), faceHeight: 220, every: 6, steps: steps(90, 30, (_, t) => ({ dx: 20 * eased((t - 0.1) / 0.5), shear: -0.05 * eased(t - 1) })) },
   { name: 'shaped-rope', layer: { name: 'trim', role: 'bottomwear', piece: 'bottomwear:trim' }, parts: [{ layer: 'trim', motion: 'dangle', material: 'linen', box: [40, 0, 60, 200], anchor: [50, 0], stiffness: 0.9, weight: 0.9 }], mesh: sheet(40, 0, 2, 20, 10), faceHeight: 300, every: 6, steps: steps(90, 30, (_, t) => ({ dx: -25 * eased((t - 0.1) / 0.5) })) },
@@ -141,11 +156,11 @@ const RUNS: Run[] = [
 ]
 
 function runs(): unknown[] {
-  return RUNS.map(({ name, layer, parts, label, mesh, faceHeight, steps, every }) => {
+  return RUNS.map(({ name, layer, parts, label, mesh, faceHeight, faceY1 = 0, steps, every }) => {
     const profile: Anime25DPartProfile | undefined = parts && { version: 1, source: 'ai-vision', parts: parts.map(p => part(p)) }
     const rest = Float32Array.from(mesh.rest)
     const indices = Uint16Array.from(mesh.indices)
-    const physics = piecePhysicsFor(layer as unknown as Anime25DPlaybackLayer, profile, label, rest, indices, faceHeight)
+    const physics = piecePhysicsFor(layer as unknown as Anime25DPlaybackLayer, profile, label, rest, indices, { y0: faceY1 - faceHeight, y1: faceY1 })
     const samples: unknown[] = []
     if (physics) {
       steps.forEach((step, index) => {
@@ -158,8 +173,38 @@ function runs(): unknown[] {
         if (index % every === every - 1 || index === steps.length - 1) samples.push({ step: index, moved, deformed: Array.from(deformed) })
       })
     }
-    return { name, layer, ...(profile && { parts: profile.parts }), ...(label !== undefined && { label }), rest: Array.from(rest), indices: mesh.indices, faceHeight, kind: physics?.kind ?? null, material: physics?.material ?? null, steps, samples }
+    return { name, layer, ...(profile && { parts: profile.parts }), ...(label !== undefined && { label }), rest: Array.from(rest), indices: mesh.indices, faceHeight, faceY1, kind: physics?.kind ?? null, material: physics?.material ?? null, steps, samples }
   })
+}
+
+/** Earrings and charms, each on a host moved, turned and nodded as `at` says; `m` after each step, its last column left out. */
+function hangs(): unknown[] {
+  const stopped = (t: number) => ({ x: 60 * eased((t - 0.2) / 0.2) - 60 * eased((t - 1.8) / 0.25), y: 0, roll: 0, yaw: 0, nod: 0 })
+  const moves = {
+    stopped,
+    swayed: (t: number) => ({ ...stopped(0), x: 20 * Math.sin(6 * t), y: 5 * Math.sin(4 * t) }),
+    tilted: (t: number) => ({ x: 80 * eased((t - 0.2) / 0.2), y: 20 * eased((t - 0.2) / 0.2), roll: 0.4 * eased((t - 0.2) / 0.2), yaw: 0.6 * eased((t - 1.2) / 0.2), nod: 0.5 * eased((t - 2) / 0.2) }),
+  }
+  const parts: Array<[string, Partial<Anime25DPart> | null]> = [['earring', null], ['metal', { motion: 'dangle', material: 'metal', stiffness: 1, weight: 1 }], ['ribbon', { motion: 'flutter', material: 'satin', stiffness: 0, weight: 0 }]]
+  const out: unknown[] = []
+  for (const [name, given] of parts) {
+    for (const [move, at] of Object.entries(moves)) {
+      for (const [length, settles, fps] of [[60, true, 60], [200, true, 30], [60, false, 60]] as const) {
+        const tuned = given && part(given)
+        const physics = new EarwearPhysics(length, 300, 1, tuned ? pendulumTuning(tuned) : undefined, null, settles)
+        const steps = Array.from({ length: 3 * fps }, (_, f) => {
+          const time = f / fps
+          const { x, y, roll, yaw, nod } = at(time)
+          const host = turned(roll, 1, x, y)
+          const m = Float32Array.from(host)
+          physics.apply({ x: 40, y: 10 }, m, time, yaw, nod, true)
+          return { time, host: [0, 1, 3, 4, 6, 7].map(k => host[k]), yaw, nod, m: [0, 1, 3, 4, 6, 7].map(k => m[k]) }
+        })
+        out.push({ name: `${name} ${move} ${length} px${settles ? '' : ', ringing'} at ${fps}`, part: tuned, length, faceHeight: 300, side: 1, settles, anchor: [40, 10], steps })
+      }
+    }
+  }
+  return out
 }
 
 // ---- The player on a package --------------------------------------------------------------------------------------
@@ -292,11 +337,12 @@ async function figures(): Promise<unknown[]> {
 
 async function main(): Promise<void> {
   process.stdout.write(`${JSON.stringify({
-    about: 'rust/scripts/piece-oracle.ts: a garment\'s pieces swinging each as what it is (piecePhysics.ts): how a part is told a kind and a material, pieces stepped frame by frame on small meshes (`runs`), and the TypeScript player (FigurePlayer) on the test figure (or rust/fixtures/bake-figure) as a package of version 9 whose top is such a piece (`figures`: `playback` says what of it was changed, the rest as rust/src/tests/tests.rs `as_eight` makes version 8, then `version` 9; `riders`, each layer something rides or a modelled arm follows, as bound).',
+    about: 'rust/scripts/piece-oracle.ts: a garment\'s pieces swinging each as what it is (piecePhysics.ts): how a part is told a kind and a material, pieces stepped frame by frame on small meshes (`runs`), earrings and charms the same (`hangs`), and the TypeScript player (FigurePlayer) on the test figure (or rust/fixtures/bake-figure) as a package of version 9 whose top is such a piece (`figures`: `playback` says what of it was changed, the rest as rust/src/tests/tests.rs `as_eight` makes version 8, then `version` 9; `riders`, each layer something rides or a modelled arm follows, as bound).',
     kinds: kinds(),
     materials: materials(),
     softLimit: softLimits(),
     runs: runs(),
+    hangs: hangs(),
     figures: await figures(),
   })}\n`)
 }
