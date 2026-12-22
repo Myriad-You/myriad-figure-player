@@ -464,6 +464,25 @@ export class Anime25DArmVariants {
     }).reverse()
   }
 
+  /**
+   * How the modelled arms are touched at (`x`, `y`) of the canvas. Their gestures' layers never are, still drawn as in the
+   * package with only what lies under the arm shown of them; the portrait's are while the arm hangs as those draw it
+   * (`opacity`, in place of these layers' own). Else, over all of these, the `arms` that are up, the uppermost first: the
+   * layer each is touched as there (`on`; null where it is not), and those over it, as `modelledAt` has them.
+   */
+  touchedAt(x: number, y: number): { opacity: ReadonlyMap<unknown, number>; arms: { on: Anime25DRenderableLayer | null; over: (readonly Anime25DRenderableLayer[])[] }[] } {
+    const opacity = new Map<unknown, number>()
+    const arms = this.modelledArms().flatMap(({ arm }) => {
+      const touched = arm.touchedAt(x, y)
+      if (!touched) return []
+      for (const { layer } of arm.gestures) opacity.set(layer, 0)
+      for (const layer of touched.hanging ? [...arm.bases, ...arm.pieces] : []) opacity.set(layer, 1)
+      const { upper, lower } = arm.carried
+      return touched.hanging ? [] : [{ on: touched.on, over: [touched.upper ? arm.front : [], lower, touched.crossed ? [] : upper].filter((layers) => layers.length > 0) }]
+    }).reverse()
+    return { opacity, arms }
+  }
+
   /** The gesture layers of the modelled arms: what of them is drawn as a picture is only there to lie under the arm. */
   modelledLayers(): Set<Anime25DRenderableLayer> {
     return new Set(this.modelledArms().flatMap(({ arm }) => arm.gestures.map(({ layer }) => layer)))

@@ -129,6 +129,74 @@ test('the layer picked at a point is what lies uppermost there of those asked fo
   }
 })
 
+test('a touch goes by a modelled arm where it is: never by its gesture\'s layer, by the portrait\'s as it hangs, over all but what lies on it when up', async () => {
+  const page = fakePage({ width: 200, height: 240 })
+  const restore = installStagePage(page, true)
+  const document = structuredClone(conformancePackage())
+  const [first] = document.layers
+  // On one another, the gesture's the uppermost, the atlas opaque all over.
+  document.layers.push(...(['handwear', 'topwear', 'handwear'] as const).map((role, i) => ({ ...first!, name: ['own', 'coat', 'gesture'][i], role })))
+  document.layers.forEach((layer, z) => { layer.z = z })
+  const player = new FigurePlayer(fakeCanvas({ live: {}, draws: 0 }), document, undefined, () => 0.5)
+  try {
+    await player.loadAtlas(ATLAS)
+    player.resize(300, 400, 1)
+    player.tick(1 / 60)
+    const { stage } = player as unknown as { stage: {
+      layers: Anime25DGpuLayer[]
+      touchLayers: { paint: Anime25DGpuLayer }[]
+      touchAtlas: { alpha: Uint8Array }
+      armVariants: Pick<Anime25DArmVariants, 'touchedAt'>
+      gl: { canvas: { getBoundingClientRect?: () => object } }
+      renderFrame: { viewWidth: number, viewHeight: number }
+      hitTestTouch: (x: number, y: number) => { layerIndex: number, triangle: number, u: number, v: number } | null
+    } }
+    stage.touchAtlas.alpha.fill(255)
+    const { viewWidth: width, viewHeight: height } = stage.renderFrame
+    stage.gl.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width, height })
+    const named = (name: string) => stage.layers.find(({ source }) => source.name === name)!
+    const [own, coat, gesture] = [named('own'), named('coat'), named('gesture')]
+    const { deformed } = coat
+    const mean = (from: number) => deformed.reduce((sum, v, i) => (i % 2 === from ? sum + v : sum), 0) / (deformed.length / 2)
+    const touched = (x = mean(0), y = mean(1)) => {
+      const hit = stage.hitTestTouch(x, y)
+      return hit && stage.touchLayers[hit.layerIndex].paint.source.name
+    }
+    assert.equal(touched(), 'gesture')
+    let at: ReturnType<Anime25DArmVariants['touchedAt']> = { opacity: new Map([[gesture, 0]]), arms: [] }
+    Object.assign(stage.armVariants, { touchedAt: () => at })
+    assert.equal(touched(), 'coat')
+    // Hanging, the portrait's own is there though it is not drawn as a layer.
+    own.frameOpacity = 0
+    coat.frameOpacity = 0
+    assert.notEqual(touched(), 'own')
+    at = { ...at, opacity: new Map([[gesture, 0], [own, 1]]) }
+    assert.equal(touched(), 'own')
+    own.frameOpacity = 1
+    coat.frameOpacity = 1
+    // Up, the arm is over the coat, and is touched beside every layer of her.
+    const opacity = new Map([[gesture, 0]])
+    at = { opacity, arms: [{ on: gesture, over: [] }] }
+    assert.equal(touched(), 'gesture')
+    const { triangle, u, v } = stage.hitTestTouch(mean(0), mean(1))!
+    assert.deepEqual([triangle, u, v], [0, 0, 0])
+    assert.equal(touched(1, 1), 'gesture')
+    // What lies on it is over it as it is drawn there, whatever it is stacked under as a layer; also beside the arm.
+    at = { opacity, arms: [{ on: gesture, over: [[own], [coat]] }] }
+    assert.equal(touched(), 'own')
+    at = { opacity, arms: [{ on: null, over: [[own]] }] }
+    assert.equal(touched(), 'own')
+    assert.equal(touched(1, 1), null)
+    // The uppermost arm first, with only what lies on that.
+    at = { opacity, arms: [{ on: gesture, over: [] }, { on: gesture, over: [[own]] }] }
+    assert.equal(touched(), 'gesture')
+  }
+  finally {
+    player.dispose()
+    restore()
+  }
+})
+
 test('a hanging piece\'s pose is what the GPU has of it, sent whenever it has moved, and a shown pose puts that back', async () => {
   const page = fakePage({ width: 200, height: 240 })
   const restore = installStagePage(page, true)

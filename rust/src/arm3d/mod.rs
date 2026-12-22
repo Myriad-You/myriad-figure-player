@@ -25,6 +25,7 @@ pub mod picture;
 pub mod prepare;
 pub mod reach;
 pub mod side;
+pub(crate) mod touch;
 pub mod view;
 
 #[cfg(test)]

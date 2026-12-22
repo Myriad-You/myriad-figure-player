@@ -29,6 +29,8 @@ extension Arm3D {
         var carried: (upper: [Int], lower: [Int]) = ([], [])
         /// Which way round its elbow was turned as last drawn, kept to; afresh without.
         var twist: Double?
+        /// What a touch on her takes it by; none while it is not whole (what is drawn is the portrait's), nor of a pose shown.
+        var touch: Touch?
 
         /// (Two draws are the same arm, posed alike, in the same pictures.)
         static func == (a: Draw, b: Draw) -> Bool {
@@ -227,6 +229,11 @@ extension Arm3D {
             return (own.upper.map { ids[$0] }, own.lower.map { ids[$0] })
         }
 
+        /// What a touch takes side `side`'s arm by, by id (`Draw.touch`).
+        private func touch(_ side: Side) -> Touch? {
+            side.touchedAs.map { Touch(gestures: side.followers().map { ids[$0] }, portrait: (side.bases + side.pieces).map { ids[$0] }, on: ids[$0]) }
+        }
+
         /// What her shown arms wear, each layer's transform this frame, by id (`carryTo`).
         var carrying: [Int: [Float]] {
             Dictionary(sides.flatMap { s in s.side.carrying.map { (ids[$0.layer], $0.transform) } }, uniquingKeysWith: { a, _ in a })
@@ -241,7 +248,8 @@ extension Arm3D {
                 if let drawn = sides[k].side.leavingFrame(placed) { out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: true, side: sides[k].index, twist: drawn.0.elbowTwist.value)) }
                 if let drawn = sides[k].side.frame(placed) {
                     let cloths = sides[k].side.cloths.filter(\.awake).map { named($0.drawn()) }
-                    out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false, cloths: cloths, side: sides[k].index, carried: carried(sides[k].side), twist: drawn.0.elbowTwist.value))
+                    out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false, cloths: cloths, side: sides[k].index, carried: carried(sides[k].side), twist: drawn.0.elbowTwist.value,
+                                    touch: touch(sides[k].side)))
                 }
             }
             return out
