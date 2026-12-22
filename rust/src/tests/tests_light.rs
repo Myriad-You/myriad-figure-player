@@ -70,7 +70,6 @@ pub(crate) fn sample(v: &Value) -> Sample {
         normal: numbers(&s["normal"]),
         height: n(&s["height"]),
         ahead: s["ahead"].as_array().unwrap().iter().map(n).collect(),
-        ahead_least: s.get("aheadLeast").map(|v| v.as_array().unwrap().iter().map(n).collect()),
         ahead_most: s.get("aheadMost").map(|v| v.as_array().unwrap().iter().map(n).collect()),
         hair_ahead: s.get("hairAhead").map(numbers),
         about: s.get("about").map(n),
@@ -193,14 +192,13 @@ fn read_floats(s: &Sample) -> Vec<f32> {
     v.extend_from_slice(&[s.near, s.far, s.wide, 0.0]);
     v.extend_from_slice(&[g.normal[0], g.normal[1], hair[0], hair[1]]);
     v.extend_from_slice(&twelve(&g.ahead));
-    v.extend_from_slice(&twelve(g.ahead_least.as_ref().unwrap_or(&g.ahead)));
     v.extend_from_slice(&twelve(g.ahead_most.as_ref().unwrap_or(&g.ahead)));
     v.extend_from_slice(&s.behind);
     v.into_iter().map(|x| x as f32).collect()
 }
 
 const CONFORMANCE_FS: &str = "
-struct ReadIn { figure: vec4<f32>, place_slope: vec4<f32>, ground: vec4<f32>, more: vec4<f32>, normal_hair: vec4<f32>, ahead: array<vec4<f32>, 9>, behind: vec4<f32> }
+struct ReadIn { figure: vec4<f32>, place_slope: vec4<f32>, ground: vec4<f32>, more: vec4<f32>, normal_hair: vec4<f32>, ahead: array<vec4<f32>, 6>, behind: vec4<f32> }
 @group(1) @binding(0) var<uniform> read_in: ReadIn;
 
 @fragment
@@ -220,8 +218,7 @@ fn conformance_fs() -> @location(0) vec4<f32> {
     r.ground.hair_ahead = read_in.normal_hair.zw;
     for (var i = 0; i < 12; i++) {
         r.ground.ahead[i] = read_in.ahead[i / 4][i % 4];
-        r.ground.ahead_least[i] = read_in.ahead[3 + i / 4][i % 4];
-        r.ground.ahead_most[i] = read_in.ahead[6 + i / 4][i % 4];
+        r.ground.ahead_most[i] = read_in.ahead[3 + i / 4][i % 4];
     }
     r.behind = read_in.behind;
     return lit(r);

@@ -46,8 +46,8 @@ export interface GlReport {
   whole: Record<string, number>
   /** How many pixels the spinner sticker changed against the same pose without it. */
   spinner: number
-  /** How many pixels of a garment the shadows cast change: by a lock of hair with soft edges over it, and by a collar. */
-  cast: { hair: number, collar: number }
+  /** How many pixels of a garment the shadows cast change: by locks of hair with soft edges over it, by a collar, by a thin cord. */
+  cast: { hair: number, collar: number, cord: number }
   /** How many pixels an editor's tint changed, and how many of them to the lightness times the tint's. */
   tint: { changed: number, exact: number }
   /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
@@ -135,13 +135,15 @@ class SpinningDriving extends Anime25DBasicDriving {
 }
 
 /**
- * A surface laid out by hand, a garment with a lock of hair and a collar over it, lit from the left with cast shadows
- * and without: on how many pixels of the garment the two differ, right of the lock and right of the collar. The lock's
- * edges are drawn as an outline is, a pixel wide and between the two heights (which is a collar's).
+ * A surface laid out by hand, a garment with two locks of hair, a collar and a cord over it, lit from the left with
+ * cast shadows and without: on how many pixels of the garment the two differ, right of each. One lock's edge is a
+ * pixel wide, as an outline is, the other's softer: they go through the heights between, which are a collar's. The
+ * cord is three pixels wide.
  */
 function castOnGarment(): GlReport['cast'] {
+  const WIDTH = 480
   const canvas = document.createElement('canvas')
-  canvas.width = 240
+  canvas.width = WIDTH
   canvas.height = 1500
   const gl = canvas.getContext('webgl2', { antialias: false })!
   const lighting = new FigureLighting()
@@ -153,16 +155,19 @@ function castOnGarment(): GlReport['cast'] {
     gl.disable(gl.SCISSOR_TEST)
   }
   const lit = (strength: number): Uint8Array => {
-    column(0, 240, 0.45)
-    column(39, 60, 0.62)
-    column(40, 59, 0.88)
-    column(140, 160, 0.6)
+    column(0, WIDTH, 0.45)
+    column(40, 60, 0.88)
+    column(60, 61, 0.62)
+    column(140, 160, 0.88)
+    for (const [i, height] of [0.8, 0.71, 0.62, 0.53].entries()) column(160 + i, 161 + i, height)
+    column(260, 280, 0.55)
+    column(380, 383, 0.55)
     lighting.captureSurface(gl)
-    column(0, 240, 0.6)
+    column(0, WIDTH, 0.6)
     lighting.set({ angle: 180, key: { strength: 0.4, shadow: 0.6 }, cast: { strength, hair: 0 } }, true)
     lighting.paint(gl, 0)
-    const row = new Uint8Array(240 * 4)
-    gl.readPixels(0, 750, 240, 1, gl.RGBA, gl.UNSIGNED_BYTE, row)
+    const row = new Uint8Array(WIDTH * 4)
+    gl.readPixels(0, 750, WIDTH, 1, gl.RGBA, gl.UNSIGNED_BYTE, row)
     return row
   }
   const without = lit(0)
@@ -174,7 +179,7 @@ function castOnGarment(): GlReport['cast'] {
     }
     return count
   }
-  const report = { hair: changed(60, 139), collar: changed(160, 240) }
+  const report = { hair: changed(61, 140) + changed(164, 260), collar: changed(280, 380), cord: changed(383, WIDTH) }
   lighting.dispose(gl)
   return report
 }

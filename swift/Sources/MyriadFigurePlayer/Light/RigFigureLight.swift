@@ -27,7 +27,7 @@ public struct RigFigureLight: Sendable, Equatable {
     static let warmWhite = SIMD3(1, 0.96, 0.9), gold = SIMD3(1, 0.75, 0.4), violet = SIMD3(0.72, 0.58, 1.0)
     static let hairShade = SIMD3(0.9, 0.68, 0.7), keyWarm = SIMD3(1, 0.9, 0.75), shadeViolet = SIMD3(0.45, 0.45, 0.8)
     /// Heights of a light atlas: at and above the second, hair; at and below the first of the skin's, skin under it.
-    static let hairHeight = (0.72, 0.86), hairOver = (0.885, 0.9), skinHeight = (0.66, 0.72)
+    static let hairHeight = (0.72, 0.86), hairOver = (0.885, 0.9), skinHeight = (0.66, 0.72), casterHeight = (0.58, 0.64)
     /// With a surface to read: how much of the key's `round` its normals count for, and how much of `spread` stays.
     static let surfaceForm = 0.45, surfaceAcross = 0.9
     /// How high the light stands off the canvas, against its unit way across it.
@@ -222,13 +222,12 @@ public struct RigFigureLight: Sendable, Equatable {
     public struct Surface: Sendable, Equatable {
         public var normal: SIMD2<Double>, height: Double, ahead: [Double]
         public var hairAhead: SIMD2<Double>?, about: Double?
-        /// At each of `ahead`, the least and the most of it and of the four heights max(1, the canvas height / 1000)
-        /// pixels both across and down from there; `ahead` without them.
-        public var aheadLeast: [Double]?, aheadMost: [Double]?
+        /// At each of `ahead`, the most of it and of the eight heights about it (docs/light.md §4); `ahead` without them.
+        public var aheadMost: [Double]?
         public init(normal: SIMD2<Double>, height: Double, ahead: [Double], hairAhead: SIMD2<Double>? = nil, about: Double? = nil,
-                    aheadLeast: [Double]? = nil, aheadMost: [Double]? = nil) {
+                    aheadMost: [Double]? = nil) {
             self.normal = normal; self.height = height; self.ahead = ahead; self.hairAhead = hairAhead; self.about = about
-            self.aheadLeast = aheadLeast; self.aheadMost = aheadMost
+            self.aheadMost = aheadMost
         }
     }
     /// What one pixel's lighting reads (FigureLightSample). Colours premultiplied.
@@ -271,12 +270,10 @@ public struct RigFigureLight: Sendable, Equatable {
                 var shade = 0.0
                 for i in 1...Self.castSteps {
                     let f = Double(i) / Double(Self.castSteps), h = i - 1 < s.ahead.count ? s.ahead[i - 1] : 0
-                    let least = s.aheadLeast.flatMap { i - 1 < $0.count ? $0[i - 1] : nil } ?? h
                     let most = s.aheadMost.flatMap { i - 1 < $0.count ? $0[i - 1] : nil } ?? h
-                    // On skin, by the least there: hair's soft edge over a garment reads as some height between the two.
-                    let over = h + (least - h) * skin - s.height - castRise * f
-                    let q = Swift.min(1, Swift.max(0, (over - 0.03) / 0.06))
-                    shade = Swift.max(shade, q * q * (3 - 2 * q) * (1 - 0.6 * f) * (1 - skin * Self.ramp(Self.skinHeight, most)))
+                    // Hair's soft edge over a garment reads as some height between the two, a collar's: what is about it tells.
+                    let q = Swift.min(1, Swift.max(0, (h - s.height - castRise * f - 0.03) / 0.06))
+                    shade = Swift.max(shade, q * q * (3 - 2 * q) * (1 - 0.6 * f) * (1 - skin * Self.ramp(Self.casterHeight, most)))
                 }
                 cast = shade * castStrength
                 let hair = s.hairAhead ?? .zero
