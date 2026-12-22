@@ -518,6 +518,55 @@ pub(crate) fn ring_fill(px: &mut [u8], w: usize, h: usize, inset: usize) {
     }
 }
 
+/// `clothFill`: what a texture's drawn texels leave undrawn, worn from `cloth` (as large): the
+/// drawing's own colours spread out from its edge, turning into the cloth's within `reach` texels.
+pub(crate) fn cloth_fill(px: &mut [u8], cloth: &mut [u8], w: usize, h: usize, reach: usize) {
+    let drawn: Vec<bool> = px.chunks(4).map(|p| p[3] > 0).collect();
+    // How many drawn texels are within `reach` of each: summed along the rows, then down them.
+    let mut along = vec![0i32; w * h];
+    for y in 0..h {
+        let at = |x: usize| i32::from(drawn[y * w + x % w]);
+        let mut sum: i32 = (0..=2 * reach).map(|x| at(x + w - reach)).sum();
+        for x in 0..w {
+            along[y * w + x] = sum;
+            sum += at(x + reach + 1) - at(x + w - reach);
+        }
+    }
+    spread_fill(px, w, h);
+    spread_fill(cloth, w, h);
+    let mut down = vec![0i32; w];
+    for y in 0..h.min(reach) {
+        for x in 0..w {
+            down[x] += along[y * w + x];
+        }
+    }
+    for y in 0..h {
+        if y + reach < h {
+            for x in 0..w {
+                down[x] += along[(y + reach) * w + x];
+            }
+        }
+        if y > reach {
+            for x in 0..w {
+                down[x] -= along[(y - reach - 1) * w + x];
+            }
+        }
+        let all = ((2 * reach + 1) * ((h - 1).min(y + reach) - y.saturating_sub(reach) + 1)) as f64;
+        for x in 0..w {
+            let o = y * w + x;
+            // (Beside a straight edge half of what is about it is drawn.)
+            let t = 1.0 - 2.0 * down[x] as f64 / all;
+            if drawn[o] || t <= 0.0 {
+                continue;
+            }
+            for k in o * 4..o * 4 + 3 {
+                let (from, to) = (px[k] as f64, cloth[k] as f64);
+                px[k] = (from + (to - from) * t + 0.5).floor() as u8;
+            }
+        }
+    }
+}
+
 /// `spreadFill`: a texture's unwritten texels made the written ones' colours spread smoothly into
 /// them (round the ring; `w` and `h` powers of two).
 pub(crate) fn spread_fill(px: &mut [u8], w: usize, h: usize) {

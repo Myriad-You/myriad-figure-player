@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ARM3D_INK, arm3DInk, ringFill, ringFillSteps, spreadFill } from './arm3dPrepare'
+import { ARM3D_INK, arm3DInk, clothFill, ringFill, ringFillSteps, spreadFill } from './arm3dPrepare'
 import { arm3DInkReference, ringFillReference, spreadFillReference } from './arm3dPrepare.test-support'
 
 /** A small seeded generator, so a failing case can be run again. */
@@ -76,6 +76,30 @@ test('spreadFill gives the bytes it gave before', () => {
       assert.deepEqual(got, want, `${w}×${h} seed ${seed}`)
     }
   }
+})
+
+test('what a drawing leaves of the elbow turns into the cloth, no line between them', () => {
+  const [w, h, reach] = [64, 64, 8]
+  const px = new Uint8Array(w * h * 4)
+  const cloth = new Uint8Array(w * h * 4)
+  // Drawn across the seam, its rows 20 to 43; its cloth striped.
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (y >= 20 && y < 44 && (x < 16 || x >= 48)) px.set([200, 100, 50, 255], (y * w + x) * 4)
+      cloth.set(x % 8 < 4 ? [40, 180, 220, 255] : [60, 200, 240, 255], (y * w + x) * 4)
+    }
+  }
+  const drawn = px.slice()
+  clothFill(px, cloth.slice(), w, h, reach)
+  const at = (x: number, y: number) => [...px.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)]
+  for (let i = 0; i < w * h; i += 1) {
+    if (drawn[i * 4 + 3] > 0) assert.deepEqual([...px.subarray(i * 4, i * 4 + 4)], [200, 100, 50, 255])
+  }
+  // Out of its reach the cloth itself; beside it still the drawing's own, and never a step of more than a few levels.
+  for (const x of [24, 30, 34, 39]) assert.deepEqual(at(x, 32), [...cloth.subarray(x * 4, x * 4 + 4)])
+  assert.deepEqual(at(5, 5), [...cloth.subarray(20, 24)])
+  assert.ok(Math.abs(at(16, 32)[0] - 200) <= 20 && Math.abs(at(47, 32)[0] - 200) <= 20, `${at(16, 32)} ${at(47, 32)}`)
+  for (let x = 16; x < 24; x += 1) assert.ok(Math.abs(at(x, 32)[0] - at(x - 1, 32)[0]) <= 40, `${x}: ${at(x - 1, 32)} ${at(x, 32)}`)
 })
 
 test('arm3DInk measures what it measured before', () => {

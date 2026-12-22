@@ -5,6 +5,7 @@ import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DRenderFrame } from '../render/renderer'
 import type { AtlasSource, CroppedLayerPixels } from '../render/webglRuntime'
 import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
+import type { Arm3DBakePass } from './arm3dBake'
 import type { Arm3DBone } from './arm3dCarry'
 import type { Arm3DWear } from './arm3dLook'
 import type { V3 } from './arm3dMath'
@@ -17,6 +18,7 @@ import { runSteps } from '../bind/steps'
 import { applyBodyLift } from '../body/bodyLift'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { readLayerPixels } from '../render/webglRuntime'
+import { ARM3D_ELBOW_FROM } from './arm3dBake'
 import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
@@ -623,7 +625,12 @@ export class Arm3DSide {
             yield* view.bakeSleeveSteps(shape, px, canvas, passes(2)),
             shape.restBand ? yield* view.bakeSleeveSteps(shape, px, canvas, passes(shape.restBand[0], !laid)) : undefined,
             tone,
-            laid ? undefined : yield* view.bakeElbowSteps(shape, px, canvas, [{ src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over, inset: 6 * px }]),
+            laid ? undefined : yield* view.bakeElbowSteps(shape, px, canvas, [
+              { src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over, inset: 6 * px },
+              // Turned past what it drew of the elbow, the forearm's cloth (from up it): that sleeve's folds and pattern
+              // go on round the elbow, where one plain tone stood as a bare ball.
+              ...ARM3D_ELBOW_FROM.map((along): Arm3DBakePass => ({ src: tex.key, rect: layerRect, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, inset: 6 * px, shift: [(raised.w[0] - raised.e[0]) * along, (raised.w[1] - raised.e[1]) * along] })),
+            ]),
           )
           drop()
         })())

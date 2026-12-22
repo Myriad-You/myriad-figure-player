@@ -609,6 +609,55 @@ export function spreadFill(px: Uint8Array, w: number, h: number): void {
   }
 }
 
+/**
+ * What a texture's drawn texels (alpha over 0) leave undrawn, worn from `cloth` (as large): the drawing's own colours
+ * spread out from its edge (`spreadFill`), turning into the cloth's within `reach` texels of it, so neither ends in a
+ * line across the other.
+ */
+export function clothFill(px: Uint8Array, cloth: Uint8Array, w: number, h: number, reach: number): void {
+  for (const _ of clothFillSteps(px, cloth, w, h, reach)) { /* all at once */ }
+}
+
+/** `clothFill` in steps: it yields between its fills, so a caller may give the page a frame there. */
+export function* clothFillSteps(px: Uint8Array, cloth: Uint8Array, w: number, h: number, reach: number): Generator<void, void, void> {
+  // How many drawn texels are within `reach` of each, both ways (round the ring across the seam): summed along the
+  // rows, then down them.
+  const along = new Int32Array(w * h)
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w
+    let sum = 0
+    for (let x = -reach; x <= reach; x += 1) sum += px[(row + (x + w) % w) * 4 + 3] > 0 ? 1 : 0
+    for (let x = 0; x < w; x += 1) {
+      along[row + x] = sum
+      sum += px[(row + (x + reach + 1) % w) * 4 + 3] > 0 ? 1 : 0
+      sum -= px[(row + (x - reach + w) % w) * 4 + 3] > 0 ? 1 : 0
+    }
+  }
+  const drawn = new Uint8Array(w * h)
+  for (let i = 0; i < w * h; i += 1) drawn[i] = px[i * 4 + 3] > 0 ? 1 : 0
+  spreadFill(px, w, h)
+  yield
+  spreadFill(cloth, w, h)
+  yield
+  const down = new Int32Array(w)
+  const add = (y: number, by: number) => {
+    for (let x = 0; x < w; x += 1) down[x] += along[y * w + x] * by
+  }
+  for (let y = 0; y < Math.min(h, reach); y += 1) add(y, 1)
+  for (let y = 0; y < h; y += 1) {
+    if (y + reach < h) add(y + reach, 1)
+    if (y > reach) add(y - reach - 1, -1)
+    const all = (2 * reach + 1) * (Math.min(h - 1, y + reach) - Math.max(0, y - reach) + 1)
+    for (let x = 0; x < w; x += 1) {
+      const o = y * w + x
+      // (Beside a straight edge half of what is about it is drawn.)
+      const t = 1 - 2 * down[x] / all
+      if (drawn[o] > 0 || t <= 0) continue
+      for (let k = 0; k < 3; k += 1) px[o * 4 + k] = Math.round(px[o * 4 + k] + (cloth[o * 4 + k] - px[o * 4 + k]) * t)
+    }
+  }
+}
+
 interface FillLevel { w: number; h: number; c: Float32Array; a: Float32Array }
 
 /** A quarter of texel `i` of `from` added to texel `o` of `to`. */

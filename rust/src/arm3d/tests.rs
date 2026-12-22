@@ -452,7 +452,7 @@ fn a_hand_of_no_size_is_made_without_failing() {
 #[test]
 fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     use super::mesh::hand_mesh;
-    use super::prepare::{bare_below_sleeve, cloth_cuff_mouth, cut_sides, ink, project, ring_fill, spread_fill, upper_arm_alone, wrist_tone};
+    use super::prepare::{bare_below_sleeve, cloth_cuff_mouth, cloth_fill, cut_sides, ink, project, ring_fill, spread_fill, upper_arm_alone, wrist_tone};
     let oracle = oracle();
     let ring = unhex(&oracle["ringIn"]);
     let mut filled = ring.clone();
@@ -464,6 +464,9 @@ fn the_pictures_the_arm_wears_are_worked_as_on_the_web() {
     let mut spread = ring.clone();
     spread_fill(&mut spread, 32, 64);
     same_pixels(&spread, &oracle["spreadFill"], "spread fill");
+    let mut patch = unhex(&oracle["patchIn"]);
+    cloth_fill(&mut patch, &mut unhex(&oracle["patchCloth"]), 32, 64, 5);
+    same_pixels(&patch, &oracle["clothFill"], "cloth fill");
     let mut bare = unhex(&oracle["bareIn"]);
     bare_below_sleeve(&mut bare, 24, 50, 0.3, 0.5, &[240.0, 210.0, 196.0], &[210.0, 170.0, 160.0]);
     same_pixels(&bare, &oracle["bareBelow"], "bare below the sleeve");
@@ -945,6 +948,7 @@ fn a_sleeves_texture_is_baked_as_the_typescript_players_gpu_draws_it() {
                 vmax: n(&pass["vmax"]),
                 over: pass["over"].as_array().map(|o| ([n(&o[0]), n(&o[1])], [n(&o[2]), n(&o[3])], n(&o[4]))),
                 inset: n(&pass["inset"]),
+                shift: None,
             };
             lay(&mut out, w, h, &uv, &vary, &idx, &made, [view[0], view[1]], (rows[0], rows[1]));
         }

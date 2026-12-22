@@ -591,7 +591,12 @@ extension Arm3D {
                     let lifted = bakeShape.restBand.map { baked(passes($0.x, !laid), false) }
                     var elbow: Tex?
                     if !laid {
-                        let list = [BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: 6 * px)]
+                        var list = [BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: over, inset: 6 * px)]
+                        // Turned past what it drew of the elbow, the forearm's cloth (from up it).
+                        for along in elbowFrom {
+                            list.append(BakePass(src: from.key, rect: layerShare, pose: raised, rest: 0, minFace: -2, maskFrom: 0, vmax: 2, over: nil, inset: 6 * px,
+                                                 shift: P2((raised.w.x - raised.e.x) * along, (raised.w.y - raised.e.y) * along)))
+                        }
                         let b = baked(list, true)
                         if Double(b.written) >= 0.005 * Double(elbowSize * elbowSize) { elbow = Tex(pixels: b.pixels, width: b.width, height: b.height, mip: true) }
                     }

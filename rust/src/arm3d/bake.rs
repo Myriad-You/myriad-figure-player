@@ -12,12 +12,16 @@ use std::sync::Arc;
 use super::mesh::{AROUND, ELBOW_CHART_PAST, Mesh, RINGS, sleeve_mesh};
 use super::model::Shape;
 use super::motion::Pose;
-use super::prepare::{bare_below_sleeve, cloth_cuff_mouth, ring_fill, spread_fill};
+use super::prepare::{bare_below_sleeve, cloth_cuff_mouth, cloth_fill, ring_fill, spread_fill};
 
 /// `BAKE_W`, `BAKE_H`, `ELBOW_SIZE`.
 pub(crate) const BAKE_W: usize = 1024;
 pub(crate) const BAKE_H: usize = 2048;
 pub(crate) const ELBOW_SIZE: usize = 512;
+/// How far up the forearm (elbow 0, wrist 1) the elbow's undrawn cloth is taken from, first to last.
+pub(crate) const ELBOW_FROM: [f64; 3] = [0.45, 0.3, 0.6];
+/// How far past what is drawn of the elbow (its texels) that cloth comes in.
+const ELBOW_REACH: usize = 24;
 
 /// A picture to sample: straight RGBA, clamped at its edges, with its mipmaps where the web's
 /// texture has them.
@@ -140,6 +144,9 @@ pub(crate) struct Pass {
     pub(crate) over: Option<([f64; 2], [f64; 2], f64)>,
     /// Only this far inside what the picture draws of the arm (its pixels).
     pub(crate) inset: f64,
+    /// The elbow's own pieces': what the others leave undrawn is worn from this one, read this far
+    /// off where the sleeve lies in the picture (its pixels).
+    pub(crate) shift: Option<[f64; 2]>,
 }
 
 /// One baked texture: straight RGBA, and how many texels a picture wrote.
@@ -162,21 +169,23 @@ pub(crate) struct Vary {
 /// `view` wide and tall); with `elbow`, the elbow's own pieces' texture instead.
 pub(crate) fn bake(shape: &Shape, px: f64, view: [f64; 2], passes: &[Pass], elbow: bool) -> Baked {
     let (w, h) = if elbow { (ELBOW_SIZE, ELBOW_SIZE) } else { (BAKE_W, BAKE_H) };
-    let mut out = vec![0f64; w * h * 4];
     // As wide as the sleeve is drawn where that is wider than it is modelled.
     let drawn = match &shape.drawn_radius {
         Some(r) => Shape { radius: r.clone(), ..shape.clone() },
         None => shape.clone(),
     };
+    let mut out = vec![0f64; w * h * 4];
+    let mut cloth = passes.iter().any(|p| p.shift.is_some()).then(|| out.clone());
     for pass in passes {
         let m = sleeve_mesh(&drawn, &pass.pose, pass.rest, px, None);
+        let shift = pass.shift.unwrap_or_default();
         let n = m.pos.len() / 3;
         let uv: Vec<[f64; 2]> = match (elbow, &m.own) {
             (true, Some(own)) => (0..n).map(|i| [own[i * 2], own[i * 2 + 1]]).collect(),
             (true, None) => vec![[0.0, 0.0]; n],
             _ => (0..n).map(|i| [m.uv[i * 2], m.uv[i * 2 + 1]]).collect(),
         };
-        let vary: Vec<Vary> = (0..n).map(|i| Vary { src: [m.pos[i * 3] / view[0], m.pos[i * 3 + 1] / view[1]], face: m.nrm[i * 3 + 2], v: uv[i][1] }).collect();
+        let vary: Vec<Vary> = (0..n).map(|i| Vary { src: [(m.pos[i * 3] + shift[0]) / view[0], (m.pos[i * 3 + 1] + shift[1]) / view[1]], face: m.nrm[i * 3 + 2], v: uv[i][1] }).collect();
         // The two tubes only (the elbow's balls and the cuff's end have their own v); or the
         // elbow's pieces by their own.
         let idx: &[u32] = if elbow {
@@ -187,12 +196,19 @@ pub(crate) fn bake(shape: &Shape, px: f64, view: [f64; 2], passes: &[Pass], elbo
         };
         // Under the forearm: the upper sleeve; of the elbow's pieces, what goes on past the elbow.
         let over_rows = if elbow { (ELBOW_CHART_PAST[0] - 0.01, 10.0) } else { (-10.0, 0.5) };
-        lay(&mut out, w, h, &uv, &vary, idx, pass, view, over_rows);
+        let on = match (&mut cloth, pass.shift) {
+            (Some(cloth), Some(_)) => cloth,
+            _ => &mut out,
+        };
+        lay(on, w, h, &uv, &vary, idx, pass, view, over_rows);
     }
-    let mut pixels: Vec<u8> = out.iter().map(|&v| byte(v)).collect();
+    let bytes = |out: &[f64]| -> Vec<u8> { out.iter().map(|&v| byte(v)).collect() };
+    let mut pixels = bytes(&out);
     let written = pixels.chunks(4).filter(|p| p[3] > 0).count();
     // About 11° round the ring in from where a picture saw the sleeve last.
-    if elbow {
+    if let Some(cloth) = &cloth {
+        cloth_fill(&mut pixels, &mut bytes(cloth), w, h, ELBOW_REACH);
+    } else if elbow {
         spread_fill(&mut pixels, w, h);
     } else {
         ring_fill(&mut pixels, w, h, w >> 5);

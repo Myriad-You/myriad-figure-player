@@ -595,13 +595,13 @@ impl Side {
             let rest_end = shape.rest_end;
             let passes = |up_to: f64, apart: bool| -> Vec<Pass> {
                 let mut list = vec![
-                    Pass { src: if standing { from.arm.clone() } else { from.whole.clone() }, rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: if standing { 0.0 } else { 2.0 }, vmax: rest_end.min(up_to), over: None, inset: 0.0 },
-                    Pass { src: from.arm.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 0.0, vmax: up_to, over: None, inset: 0.0 },
-                    Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: if apart { over } else { None }, inset: 0.0 },
+                    Pass { src: if standing { from.arm.clone() } else { from.whole.clone() }, rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: if standing { 0.0 } else { 2.0 }, vmax: rest_end.min(up_to), over: None, inset: 0.0, shift: None },
+                    Pass { src: from.arm.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 0.0, vmax: up_to, over: None, inset: 0.0, shift: None },
+                    Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: if apart { over } else { None }, inset: 0.0, shift: None },
                 ];
                 if apart {
-                    list.push(Pass { src: from.whole.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 2.0, vmax: rest_end, over: None, inset: 0.0 });
-                    list.push(Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: None, inset: 0.0 });
+                    list.push(Pass { src: from.whole.clone(), rect: rect_share, pose: hanging.clone(), rest: 1.0, min_face: -0.05, mask_from: 2.0, vmax: rest_end, over: None, inset: 0.0, shift: None });
+                    list.push(Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: 0.15, mask_from: 0.0, vmax: 2.0, over: None, inset: 0.0, shift: None });
                 }
                 list
             };
@@ -706,7 +706,10 @@ impl Side {
                 let elbow = if laid {
                     None
                 } else {
-                    let list = [Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: -2.0, mask_from: 0.0, vmax: 2.0, over, inset: 6.0 * px }];
+                    let laid_on = |over, shift| Pass { src: from.key.clone(), rect: layer_share, pose: raised.clone(), rest: 0.0, min_face: -2.0, mask_from: 0.0, vmax: 2.0, over, inset: 6.0 * px, shift };
+                    let mut list = vec![laid_on(over, None)];
+                    // Turned past what it drew of the elbow, the forearm's cloth (from up it).
+                    list.extend(bake::ELBOW_FROM.map(|along| laid_on(None, Some([(raised.w[0] - raised.e[0]) * along, (raised.w[1] - raised.e[1]) * along]))));
                     let b = baked(&list, true);
                     (b.written as f64 >= 0.005 * (bake::ELBOW_SIZE * bake::ELBOW_SIZE) as f64).then(|| Tex::new(b.pixels, b.width, b.height, true))
                 };
