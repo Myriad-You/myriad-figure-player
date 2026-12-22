@@ -1067,3 +1067,72 @@ for (const [whose, side, model, flat] of [['a bust', 'L', 'wave', 'point'], ['a 
     }
   })
 }
+
+test('asked for another modelled gesture as it makes way for a flat one, the arm stays where it hangs till it is wholly in; and its cloths are back in their layers before it goes', () => {
+  for (const [side, one, other] of [['L', 'wave', 'point'], ['R', 'chin', 'wave']] as const) {
+    const { presenter, outfit, frame, done } = setUp()
+    try {
+      const { layers, binding } = outfit({ L: [], R: [], [side]: [one, other] }, (layers) => {
+        // A third gesture, drawn alone.
+        const like = layers.find(({ source }) => source.role === 'arm-variant' && source.side === side)!
+        layers.push({ ...like, rest: like.rest.slice(), deformed: like.deformed.slice(), layerTransform: like.layerTransform.slice(), source: { ...like.source, name: 'arm-variant-chest', armVariant: { gesture: 'chest', lift: 'whole' } } })
+      })
+      presenter.adopt(binding)
+      const { arm } = presenter.modelledArms().find((it) => it.side === side)!
+      // A cloth over it, still out of its layer.
+      const cloth = { awake: false, step() {}, fold: () => null, drawn: () => ({ under: { indexCount: 0 }, front: null }), over: [], dispose() {} }
+      let t = 0
+      const run = (frames: number, asked: string | null) => {
+        presenter.request(side, asked)
+        for (let i = 0; i < frames; i++) {
+          for (const layer of layers) { if (layer.source.role === 'handwear') layer.frameOpacity = 1
+}
+          frame(t += 1 / 60)
+          const now = presenter.drawnArms().find((it) => it.side === side)?.now
+          if (now && now.frame.presence < 1) assert.ok(now.frame.hanging > 0.999, `${side} ${asked}, frame ${i}: half in at ${now.frame.hanging}`)
+        }
+      }
+      for (let gap = 60; gap <= 80; gap += 2) {
+        run(120, one)
+        run(gap, 'chest')
+        run(150, other)
+        assert.equal(presenter.raised()[side], other)
+        run(150, null)
+      }
+      arm.cloths = [cloth as never]
+      cloth.awake = true
+      run(150, 'chest')
+      assert.deepEqual([presenter.drawnArms().find((it) => it.side === side)?.cloths.length, presenter.raised()[side]], [1, null])
+      cloth.awake = false
+      run(60, 'chest')
+      assert.deepEqual([presenter.drawnArms().find((it) => it.side === side)?.now, presenter.raised()[side]], [null, 'chest'])
+    }
+    finally {
+      done()
+    }
+  }
+})
+
+test('a colour previewed on a part of a gesture with no model is laid on its drawing, beside one that has a model', async () => {
+  const { gl, presenter, outfit, done } = setUp()
+  const { atlas } = modelledFigure()
+  const laid: string[] = []
+  const marks = new EditMarks(presenter, () => {})
+  try {
+    const { layers, binding } = outfit({ L: ['wave'], R: [] })
+    presenter.adopt(binding)
+    const sources = paintSources(layers)
+    Object.assign(gl, { texSubImage2D: (...[, , x, y]: unknown[]) => laid.push(sources.find((source) => {
+      const rect = layerCropRect(atlas, source)
+      return rect[0] === x && rect[1] === y
+    })?.name ?? '') })
+    const mask = { width: FIGURE_CANVAS.width, height: FIGURE_CANVAS.height, pixels: new Uint8ClampedArray(FIGURE_CANVAS.width * FIGURE_CANVAS.height * 4).fill(255) }
+    const on = { gl, layers, sources, patches: [], atlas, texture: {} as WebGLTexture, canvasHeight: FIGURE_CANVAS.height, arm: { gl, atlas, canvasWidth: FIGURE_CANVAS.width } }
+    marks.show(on, [{ layers: [], hue: 120, saturation: 0, lightness: 0, piece: 'topwear', marks: ['handwear-L', 'arm-variant-wave-L', 'arm-variant-point-L'].map(layer => ({ layer, mask, x: 0, y: 0 })) }])
+    assert.deepEqual(laid.sort(), ['arm-variant-point-L', 'handwear-L'])
+  }
+  finally {
+    await marks.stop()
+    done()
+  }
+})

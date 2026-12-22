@@ -900,7 +900,8 @@ export class Arm3DSide {
       else if (this.aiming && this.aimLeapt(aim)) this.turned = true
       if (this.aiming) this.aimLast = aim
     }
-    else if (this.aiming || (want && want !== shown && !(shown.motion.resting && this.transit.idle))) {
+    // (On its way out or in it stays where it hangs till it is wholly in.)
+    else if (this.aiming || (up && want && want !== shown && !(shown.motion.resting && this.transit.idle))) {
       this.turnTo(want)
     }
     const now = this.shown!
@@ -920,8 +921,9 @@ export class Arm3DSide {
     const dt = this.lastTime === null ? 0 : Math.min(1 / 30, Math.max(0, time - this.lastTime))
     // Turned to hanging this frame, it is still on its way (the transit takes it up once posed): for that one
     // frame nothing would hold the arm, and the drawn one would show hanging beside it.
-    // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late.)
-    const still = this.aside ? now.motion.down : now.motion.resting
+    // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late. But for
+    // its cloths, which are drawn with it till their layers have them back.)
+    const still = this.aside ? now.motion.down && !this.cloths.some((cloth) => cloth.awake) : now.motion.resting
     const active = (called && !this.aside) || this.turned || !still || !this.transit.idle
     this.presence = this.lastTime === null
       ? active ? 1 : 0

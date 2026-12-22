@@ -1676,3 +1676,36 @@ fn a_gesture_with_no_model_comes_up_flat_once_the_modelled_arm_is_down_and_out()
     let (seen, raised, _) = run(0.0, 0.0, 180);
     assert_eq!((seen[179], raised), ((1.0, 0.0), None));
 }
+
+#[test]
+fn asked_for_another_modelled_gesture_as_it_makes_way_the_arm_stays_where_it_hangs_till_it_is_wholly_in() {
+    // The bake figure with a third gesture on her left, a point drawn alone.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let mut m: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    let layers = m["anime25dPlayback"]["layers"].as_array_mut().unwrap();
+    let mut point = layers.iter().find(|l| l["name"] == "arm-variant-chest-left").unwrap().clone();
+    point["name"] = serde_json::json!("arm-variant-point-left");
+    point["armVariant"] = serde_json::json!({"gesture": "point"});
+    layers.push(point);
+    let rig = crate::package::Rig::read(&serde_json::to_vec(&m).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+    let mut stage = crate::Stage::new(&rig.playback, &mesh, Some(&rig.atlas));
+    let mut t = 0.0;
+    let mut run = |key: crate::driver::Key, frames: usize| {
+        let mut d = crate::Driver::default();
+        d[key] = 1.0;
+        for i in 0..frames {
+            t += 1.0 / 60.0;
+            let pose = stage.step(&rig.playback, &mesh, &crate::StageFrame::new(t, 1.0 / 60.0, &d));
+            let half = pose.arms.iter().find(|a| !a.leaving && a.side == 0 && a.frame.presence < 1.0);
+            assert!(half.is_none_or(|a| a.frame.hanging > 0.999), "frame {i}: half in at {:?}", half.map(|a| a.frame.hanging));
+        }
+        stage.raised()[0].map(str::to_owned)
+    };
+    use crate::driver::Key::{handChestL, handPointL, handWaveL};
+    for gap in (55..=85).step_by(3) {
+        assert_eq!(run(handWaveL, 120).as_deref(), Some("wave"));
+        run(handPointL, gap);
+        assert_eq!(run(handChestL, 150).as_deref(), Some("chest"), "after {gap} frames");
+    }
+}

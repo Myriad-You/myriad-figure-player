@@ -981,7 +981,7 @@ impl Side {
             if self.aiming {
                 self.aim_last = Some(aim);
             }
-        } else if self.aiming || want.is_some_and(|w| w != shown && !(self.gestures[shown].motion.resting() && self.transit.idle())) {
+        } else if self.aiming || want.is_some_and(|w| up && w != shown && !(self.gestures[shown].motion.resting() && self.transit.idle())) {
             self.turn_to(want);
         }
         let now = self.shown.unwrap_or(shown);
@@ -1009,9 +1009,10 @@ impl Side {
     fn show(&mut self, time: f64, called: bool, opacities: &mut [[f32; 4]]) {
         let now = self.shown.unwrap();
         let dt = self.last_time.map_or(0.0, |t| (time - t).clamp(0.0, 1.0 / 30.0));
-        // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late.)
+        // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late. But for
+        // its cloths, which are drawn with it till their layers have them back.)
         let motion = &self.gestures[now].motion;
-        let still = if self.aside { motion.down() } else { motion.resting() };
+        let still = if self.aside { motion.down() && !self.cloths.iter().any(|c| c.awake) } else { motion.resting() };
         let active = (called && !self.aside) || self.turned || !still || !self.transit.idle();
         self.presence = match self.last_time {
             None => {

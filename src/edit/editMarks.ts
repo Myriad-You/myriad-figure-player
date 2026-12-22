@@ -245,7 +245,7 @@ export class EditMarks {
       const arm = side && modelled.get(side)
       if (!arm) return role === 'handwear' || role === 'arm-variant'
       const flat = this.arms.flatLayers(side)
-      return role === 'handwear' ? arm.handsBack || flat.length > 0 : flat.some(layer => layer.source === source)
+      return role === 'handwear' ? arm.handsBack || flat.length > 0 : flat.some(layer => packageLayerOf(layer.source).name === source.name)
     }), paints)
     let changed = false
     for (const side of modelled.keys()) {

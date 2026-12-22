@@ -890,7 +890,7 @@ extension Arm3D {
                     turned = true
                 }
                 if aiming { aimLast = aim }
-            } else if aiming || want.map({ $0 != shown && !(gestures[shown].motion.resting && transit.idle) }) ?? false {
+            } else if aiming || want.map({ up && $0 != shown && !(gestures[shown].motion.resting && transit.idle) }) ?? false {
                 turnTo(want)
             }
             let now = self.shown ?? shown
@@ -907,8 +907,9 @@ extension Arm3D {
         private mutating func show(_ time: Double, called: Bool, _ set: (Int, Double) -> Void) {
             guard let now = shown else { return }
             let dt = lastTime.map { clamp(time - $0, 0, 1.0 / 30) } ?? 0
-            // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late.)
-            let still = aside ? gestures[now].motion.down : gestures[now].motion.resting
+            // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late. But
+            // for its cloths, which are drawn with it till their layers have them back.)
+            let still = aside ? gestures[now].motion.down && !cloths.contains(where: \.awake) : gestures[now].motion.resting
             let active = (called && !aside) || turned || !still || !transit.idle
             if lastTime == nil {
                 presence = active ? 1 : 0

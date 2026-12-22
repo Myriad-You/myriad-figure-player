@@ -146,6 +146,32 @@ private func lifted(_ l: RigSceneMotion.Layer, _ kept: [SIMD2<Float>]?) -> Float
     #expect(try run(wave: 0, point: 0, 150).last == SIMD2(1, 0) && scene.raisedGestures == [nil, nil])
 }
 
+@Test @MainActor func askedForAnotherModelledGestureAsItMakesWayTheArmStaysWhereItHangsTillItIsWhollyIn() throws {
+    // Her left arm waves and lays its hand on her chest, as modelled, and points, drawn alone.
+    let chest: [String: JSONValue] = ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("chest"), "model": armOracle["models"]["bust"]])]
+    let flat = layer("flat", "arm-variant", side: "L", [250, 300, 200, 500],
+                     ["fade": .string("armVariant"), "armVariant": .object(["gesture": .string("point"), "lift": .string("whole")])])
+    let asset = try RigPreviewAsset(playbackData: armedPlayback([layer("chest", "arm-variant", side: "L", [0, 0, 600, 1200], chest), flat]), atlasData: atlasPNG())
+    var scene = try RigSceneMotion(bindings: try asset.prepareSceneBindings())
+    var i = 0
+    func run(wave: Double = 0, chest: Double = 0, point: Double = 0, _ frames: Int) throws {
+        var driver = RigDriver.workbench
+        driver.breathing = false; driver.handWaveL = wave; driver.handChestL = chest; driver.handPointL = point
+        for frame in 0..<frames {
+            i += 1
+            guard let arm = try present(&scene, driver, i).arms.first(where: { !$0.leaving })?.frame, arm.presence < 1 else { continue }
+            #expect(arm.hanging > 0.999, "frame \(frame): half in at \(arm.hanging)")
+        }
+    }
+    for gap in stride(from: 60, through: 80, by: 4) {
+        try run(wave: 1, 120)
+        #expect(scene.raisedGestures == ["wave", nil])
+        try run(point: 1, gap)
+        try run(chest: 1, 150)
+        #expect(scene.raisedGestures == ["chest", nil], "after \(gap) frames")
+    }
+}
+
 // (On the main thread, as the scene they share is, bound once.)
 @Test @MainActor func aModelledSideIsPlayedAsItsModelAndTheOtherFlatWhatHerBodyAnswersBoth() throws {
     var (scene, ids) = try armedScene()
