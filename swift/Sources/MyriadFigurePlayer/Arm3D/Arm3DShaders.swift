@@ -56,7 +56,7 @@ extension Arm3D {
             float4 tone;
             float4 sides;     // sides.xy, origin.xy
             float4 foot[8];
-            float4 rows;      // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up; yzw unused
+            float4 rows;      // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up, 0 where only a full-canvas pass laying the drawn hand into the arm's own target reads it (as −1 there); yzw unused
         };
 
         // Clip y for `y` canvas rows down from the top, turned over (by `rows`) into the arm's own target.
