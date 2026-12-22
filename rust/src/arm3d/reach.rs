@@ -144,7 +144,7 @@ pub(crate) fn bared(before: f64, e: V3, [hangs, drawn]: [V3; 2], upper: f64, put
     let (ux, uy) = (drawn[0] - hangs[0], drawn[1] - hangs[1]);
     let (vx, vy) = (e[0] - hangs[0], e[1] - hangs[1]);
     let along = ((vx * ux + vy * uy) / (ux * ux + uy * uy).max(1e-9)).clamp(0.0, 1.0);
-    let to = if len([vx - ux * along, vy - uy * along, 0.0]) > upper * if before > 0.0 { 0.04 } else { 0.06 } { 1.0 } else { 0.0 };
+    let to: f64 = if len([vx - ux * along, vy - uy * along, 0.0]) > upper * if before > 0.0 { 0.04 } else { 0.06 } { 1.0 } else { 0.0 };
     let step = dt / 0.1;
     to.min(if put { before + step } else { before }).max(before - step)
 }
