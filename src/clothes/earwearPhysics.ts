@@ -415,3 +415,16 @@ export function earSideOf(x: number, face: Readonly<{ cx: number; x0: number; x1
   const out = (x - face.cx) / Math.max(1, (face.x1 - face.x0) / 2)
   return Math.abs(out) < EAR_SIDE_OUT ? 0 : Math.sign(out)
 }
+
+/** An ear drawn past the face's edge by more than this share of the face's half-width is a long one. */
+const LONG_EAR_OUT = 0.5
+
+/**
+ * Whether what hangs at height `y` on a side of the head hangs from a long ear (an elf's), among the figure's `layers`:
+ * one that still stands out past the cheek at a full turn away, its earring with it, where a plain one has gone behind.
+ */
+export function onLongEar(side: number, y: number, face: Readonly<{ x0: number; x1: number }>, layers: readonly Readonly<{ role: string; x: number; y: number; w: number; h: number }>[]): boolean {
+  return layers.some((ear) => ['ears', 'ears-l', 'ears-r'].includes(ear.role) &&
+    (side > 0 ? ear.x + ear.w - face.x1 : face.x0 - ear.x) > LONG_EAR_OUT * (face.x1 - face.x0) / 2 &&
+    y >= ear.y && y <= ear.y + ear.h * 1.5)
+}

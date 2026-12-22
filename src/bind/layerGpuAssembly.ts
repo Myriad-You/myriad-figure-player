@@ -17,7 +17,7 @@ import { bindStanding } from '../body/standing'
 import { anime25DTorsoShellModeForLayer } from '../body/torsoDeformation'
 import { removeDuplicatedNeckComponents } from '../clothes/accessoryComponents'
 import { frontCollarNeckWeights } from '../clothes/collarRuntime'
-import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf } from '../clothes/earwearPhysics'
+import { bindEarwearPhysics, bindHangBend, bindHangingPhysics, earSideOf, onLongEar } from '../clothes/earwearPhysics'
 import { bindAnime25DLayerAttachment, bindNeckwearBridge } from '../clothes/layerAttachment'
 import { layerMount } from '../clothes/layerMount'
 import { piecePhysicsFor } from '../clothes/piecePhysics'
@@ -556,7 +556,10 @@ export function bindAttachmentRide(
     // with its swing, not by a key warping it like a patch of its host.
     layer.earwearPhysics = bindHangingPhysics(layer.source, layer.attachment, playback, readBindingPixels)
     bindHangBend(layer, playback.partProfile)
-    if (layer.source.role === 'earwear') layer.earSide = earSideOf(layer.attachment.x, playback.anchors.face)
+    if (layer.source.role === 'earwear') {
+      const side = earSideOf(layer.attachment.x, playback.anchors.face)
+      layer.earSide = onLongEar(side, layer.attachment.y, playback.anchors.face, playback.layers) ? 0 : side
+    }
     const { hostSource } = layer.attachment
     layer.attachmentTurn = layer.earwearPhysics ? null : bindAttachmentTurn(playback.turnKeyforms, layer.source, layer.rest, hostSource, layer.attachment)
     if (layer.attachmentTurn) layer.deformed = layer.rest.slice()

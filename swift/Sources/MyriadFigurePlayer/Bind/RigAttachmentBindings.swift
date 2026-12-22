@@ -90,7 +90,10 @@ public struct RigAttachmentBindings: Sendable {
         let bridge = worn ? nil : try RigNeckwearBridge.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,rest: rest,readPixels: readPixels)
         let attachment = worn ? nil : try RigLayerAttachment.bind(source: host.source,hosts: candidates,anchors: anchors,chestWeights: chestWeights,canvasWidth: canvasWidth,readPixels: readPixels,aliases: aliases)
         var entry = Entry(source: host.source,attachment: attachment,bridge: bridge,rest: rest)
-        if host.source.role == "earwear", let attachment, let face = hanging?.face { entry.earSide = RigEarwearPhysics.earSide(attachment.x,face: face) }
+        if host.source.role == "earwear", let attachment, let face = hanging?.face {
+            let side = RigEarwearPhysics.earSide(attachment.x,face: face)
+            entry.earSide = RigEarwearPhysics.onLongEar(side,y: attachment.y,face: face,ears: sources.values) ? 0 : side
+        }
         if let hanging, bridge == nil, let attachment {
             // A piece that hangs and swings is rigid: it rides its anchor and turns with its swing, not by a key
             // warping it like a patch of its host (d620481b8).
