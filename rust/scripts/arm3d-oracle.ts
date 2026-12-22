@@ -4,7 +4,7 @@
 // `cp rust/scripts/arm3d-oracle.ts src/ && pnpm exec tsx src/arm3d-oracle.ts > rust/fixtures/arm3d-oracle.json; rm src/arm3d-oracle.ts`.
 import type { Anime25DArmModel } from './package/types'
 import { Arm3DMotion, arm3DShape, blendHands, forearmOver, liftForearm } from './arm3d/arm3dMotion'
-import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, Arm3DTransit } from './arm3d/arm3dReach'
+import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3d/arm3dReach'
 import { arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3d/arm3dLook'
 import { arm3DOneSleeve } from './arm3d/arm3dSleeveFit'
 import { draped, swung } from './arm3d/arm3dSwing'
@@ -118,6 +118,18 @@ out.transit = [false, true].map((handInTime) => {
   }
   return frames
 })
+// A gesture held off where it is drawn: the aim that holds it, and its motion there hanging, on its way up and up.
+const heldOffs = [{ out: 0.1, up: -0.08, forward: 0.05, swivel: 0.2 }, { out: -0.2, up: 0.4 }]
+out.held = heldOffs.map((off) => [1, -1].map((side) => {
+  const held = arm3DHeldOff(off, { du: stances[1].du, df: stances[1].df }, side, 230, 280)!
+  return {
+    aim: held.aim,
+    stances: [false, true].map((modelled) => [1, 0.6, 0].map((hanging) => {
+      const now = arm3DHeldStance({ ...stances[1], hanging }, held, modelled)
+      return { du: now.du, df: now.df, hand: now.hand }
+    })),
+  }
+}))
 // One look for several gestures, wears turned and mixed.
 const third = { ...bust, radius: bust.radius.map((r) => r + 3), fingers: [0, 9, 7, 8, 6], hiddenFingers: [0, 2], fingerProfile: [[1], [2], [3], [4], [5]], keyProfile: [[6], [7]], restEnd: 0.5, cuff: 0.7 }
 const looks = [arm3DOneLook([{ gesture: 'chin', model: third }, { gesture: 'chest', model: bust }, { gesture: 'point', model: { ...bust, hiddenFingers: [0] } }]), arm3DOneLook([{ gesture: 'chin', model: figure }, { gesture: 'wave', model: { ...figure, cuff: 0.3, keyProfile: [[1, 2]] } }]), arm3DOneLook([{ gesture: 'chin', model: figure }, { gesture: 'wave', model: bust }])]

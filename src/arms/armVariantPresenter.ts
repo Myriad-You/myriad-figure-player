@@ -298,7 +298,7 @@ export class Anime25DArmVariants {
     this.modelled[side]?.aimAt(aim)
   }
 
-  /** The aim that holds a side's arm as `gesture` is drawn; null without a model of it. */
+  /** The aim that holds a side's arm where `gesture` holds it (as drawn, or its `held` off that); null without a model of it. */
   aimOf(side: Anime25DArmSide, gesture: string): Anime25DArmAim | null {
     return this.modelled[side]?.aimOf(gesture) ?? null
   }

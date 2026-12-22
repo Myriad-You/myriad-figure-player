@@ -48,7 +48,7 @@ struct Arm {
     lit: vec4<f32>,
     // shade.rgb, unworn
     shade: vec4<f32>,
-    // wrist tone.rgb, unused
+    // wrist tone.rgb, flat_hand
     wrist: vec4<f32>,
     full_map: vec4<f32>,
     pic_map: vec4<f32>,
@@ -316,6 +316,15 @@ fn hand_fs(i: HandOut) -> @location(0) vec4<f32> {
         al *= mix(1.0, drawn_here, exact * (1.0 - fin));
     }
     al *= mix(1.0, full.a, exact * fin * worn);
+    // Nor what lies beside the drawn hand: a finger found a little off its drawn one would wear the hair or the cloth
+    // there. (A finger only: the cut-out misses a palm's shadow. And a bust's: a standing figure's is found well enough,
+    // and its cut-out misses more: `wrist.w`, a bust's hand as far as its whole drawing is laid under it.)
+    // Skin there, or skin in shadow (off the hand's lit tone the way its shade lies), stays: a palm seen past a curled finger.
+    let to_shade = u.lit.rgb - u.shade.rgb;
+    let from_lit = u.lit.rgb - full.rgb;
+    let off_skin = length(from_lit - to_shade * max(0.0, dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade))));
+    let of_hand = max(smoothstep(0.35, 0.65, t_s.a * in_pic), 1.0 - smoothstep(0.06, 0.12, off_skin));
+    al *= mix(1.0, of_hand, exact * fin * u.wrist.w * step(0.001, i.along));
     if (u.solid.a > 0.0) {
         let under = exact * smoothstep(0.85, 0.98, hand2) * t_s.a * in_pic * worn;
         return vec4<f32>(mix(mix(mix(u.solid.rgb, t_s.rgb, under), full.rgb, held), hung.rgb, hang_hand * hung.a) * al, al);
@@ -401,8 +410,10 @@ fn full_vs(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn whole_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    // (In the arm's target, its rows up from the bottom: `rows` less the row is the row down.)
-    let p = vec3<f32>(vec2<f32>(at.x, u.j.z - at.y) * u.j.xy, 1.0);
+    // (In the arm's target, its rows up from the bottom: the rows there are less the row is the row down. On her
+    // surface as kept (`rows` 1) they count down from the top, from where her canvas starts in it.)
+    let local = at.xy - u.sides.zw;
+    let p = vec3<f32>(vec2<f32>(local.x, select(u.j.z - local.y, local.y, u.rows.x > 0.0)) * u.j.xy, 1.0);
     let q = vec2<f32>(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
     let uv = (q - u.pic_map.xy) * u.pic_map.zw;
     let along = smoothstep(-0.12, 0.0, dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw));

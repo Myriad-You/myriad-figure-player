@@ -147,17 +147,20 @@ pub(crate) fn similarity2d(from: &[V3], to: &[V3]) -> Option<[V3; 2]> {
 }
 
 /// `handExactness`: how nearly the hand is in the drawn shape on screen, turned whole in the
-/// picture's plane (1 within `full` trial pixels, 0 from `none`).
-pub(crate) fn hand_exactness(drawn: &[V3], hand: &[V3], px: f64, full: f64, none: f64) -> f64 {
+/// picture's plane (1 within `full` trial pixels, 0 from `none`); `flat`, larger or smaller too, as far as a drawn hand
+/// is made so (`aim_hand`).
+pub(crate) fn hand_exactness(drawn: &[V3], hand: &[V3], px: f64, full: f64, none: f64, flat: bool) -> f64 {
     let rel = |h: &[V3], i: usize| [h[i][0] - h[0][0], h[i][1] - h[0][1]];
-    let (mut sx, mut sc) = (0.0, 0.0);
+    let (mut sx, mut sc, mut own) = (0.0f64, 0.0f64, 0.0f64);
     for i in 1..drawn.len() {
         let ([ax, ay], [bx, by]) = (rel(drawn, i), rel(hand, i));
         sc += ax * bx + ay * by;
         sx += ax * by - ay * bx;
+        own += ax * ax + ay * ay;
     }
     let th = sx.atan2(sc);
-    let (co, si) = (th.cos(), th.sin());
+    let size = if flat { (sx.hypot(sc) / own.max(1e-6)).clamp(0.75, 1.6) } else { 1.0 };
+    let (co, si) = (th.cos() * size, th.sin() * size);
     let mut worst: f64 = 0.0;
     for i in 1..drawn.len() {
         let ([ax, ay], [bx, by]) = (rel(drawn, i), rel(hand, i));

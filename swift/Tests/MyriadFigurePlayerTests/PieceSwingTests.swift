@@ -74,7 +74,7 @@ private func runLayer(_ run: [String: Any]) throws -> RigPlaybackDocument.Layer 
         let name = try #require(run["name"] as? String)
         let rest = try pairs(run["rest"]), indices = try #require(run["indices"] as? [Int]).map(UInt16.init)
         let profile = try run["parts"].map { try RigPlaybackDocument.PartProfile(source: "ai-vision", parts: try #require($0 as? [Any]).map(part)) }
-        guard var physics = RigPieceSwing.forLayer(try runLayer(run), profile: profile, label: run["label"] as? String, rest: rest, indices: indices, faceHeight: number(run["faceHeight"])) else {
+        guard var physics = RigPieceSwing.forLayer(try runLayer(run), profile: profile, label: run["label"] as? String, rest: rest, indices: indices, face: (number(run["faceY1"]) - number(run["faceHeight"]), number(run["faceY1"]))) else {
             #expect(run["kind"] is NSNull, "\(name): swings in the TypeScript player")
             continue
         }
@@ -104,6 +104,32 @@ private func runLayer(_ run: [String: Any]) throws -> RigPlaybackDocument.Layer 
     // (It swings: many a vertex stood a pixel or more off where its garment carried it.)
     #expect(compared > 200 && swung > 1000, "\(compared) samples, \(swung) swung")
     print("worst place \(worst) px over \(compared) samples")
+}
+
+@Test func anEarringAndACharmSwingStepByStepAsTheTypeScriptPlayerSwingsThem() throws {
+    let oracle = try pieceOracle()
+    var worst = 0.0, compared = 0, swung = 0
+    for run in try #require(oracle["hangs"] as? [[String: Any]]) {
+        let name = try #require(run["name"] as? String), length = number(run["length"])
+        let tuning = run["part"] is NSNull ? RigPartPhysics.pendulumDefault : RigPartPhysics.pendulumTuning(try part(try #require(run["part"])))
+        var physics = RigEarwearPhysics(length: length, faceHeight: number(run["faceHeight"]), side: number(run["side"]), tuning: tuning, settles: try #require(run["settles"] as? Bool))
+        let at = try #require(run["anchor"] as? [Any]).map(number), anchor = SIMD2(at[0], at[1])
+        // Its foot, `length` below where it hangs.
+        func foot(_ m: [Double]) -> SIMD2<Double> { SIMD2(m[0] * anchor.x + m[2] * (anchor.y + length) + m[4], m[1] * anchor.x + m[3] * (anchor.y + length) + m[5]) }
+        for (index, step) in try #require(run["steps"] as? [[String: Any]]).enumerated() {
+            let h = try #require(step["host"] as? [Any]).map { Float(number($0)) }
+            var m: [Float] = [h[0], h[1], 0, h[2], h[3], 0, h[4], h[5], 1]
+            physics.apply(anchor: anchor, matrix: &m, time: number(step["time"]), yaw: number(step["yaw"]), nod: number(step["nod"]), enabled: true)
+            let ours = foot([0, 1, 3, 4, 6, 7].map { Double(m[$0]) }), theirs = foot(try #require(step["m"] as? [Any]).map(number))
+            let error = max(abs(ours.x - theirs.x), abs(ours.y - theirs.y))
+            worst = max(worst, error)
+            #expect(error < Double(place), "\(name) step \(index): \(ours) for \(theirs)")
+            compared += 1
+            if abs(theirs.x - Double(h[0]) * anchor.x - Double(h[2]) * anchor.y - Double(h[4])) > 3 { swung += 1 }
+        }
+    }
+    #expect(compared > 2000 && swung > 200, "\(compared) steps, \(swung) swung")
+    print("worst foot \(worst) px over \(compared) steps")
 }
 
 @Test func aPieceWithItsPhysicsOffGoesAsItsGarmentCarriesIt() throws {

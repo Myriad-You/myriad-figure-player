@@ -11,8 +11,9 @@ import { FIGURE_CANVAS, modelledFigure } from '../src/arms/armFigure.test-suppor
 import { Anime25DArmVariants } from '../src/arms/armVariantPresenter'
 import { AtlasReader, readAtlasOnPage } from '../src/bind/atlasReads'
 import { runSteps } from '../src/bind/steps'
-import { FIGURE_LIGHT_PRESETS } from '../src/light/light'
+import { FIGURE_ARM_HEIGHT, FIGURE_HAND_HEIGHT, FIGURE_LIGHT_PRESETS } from '../src/light/light'
 import { makeFigureLightAtlas } from '../src/light/lightAtlas'
+import { FigureLighting } from '../src/light/lightPass'
 import { Anime25DBasicDriving } from '../src/motion/basicDriving'
 import { isRigManifest } from '../src/package/manifest/manifestValidation'
 import { layerCropRect } from '../src/render/webglRuntime'
@@ -45,10 +46,20 @@ export interface GlReport {
   whole: Record<string, number>
   /** How many pixels the spinner sticker changed against the same pose without it. */
   spinner: number
+  /**
+   * How many pixels of a garment the shadows cast change: by locks of hair with soft edges over it, by a collar, by a
+   * thin cord; and how many of skin the hair's own shadow does: by a lock, by modelled hands and a sleeve; and how many
+   * of the lock's differ once its edges read as high as an arm, as they do sharpened.
+   */
+  cast: { hair: number, collar: number, cord: number, lock: number, arm: number, sharpened: number }
   /** How many pixels an editor's tint changed, and how many of them to the lightness times the tint's. */
   tint: { changed: number, exact: number }
-  /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
-  arms: { modelled: string[], warned: string[] }
+  /**
+   * The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was
+   * warned; and how many pixels of bare skin the left one draws, whose gesture keeps its whole drawn hand, and of those
+   * how many the figure's surface for the light has at a sleeve's height.
+   */
+  arms: { modelled: string[], warned: string[], skin: number, low: number }
   /**
    * The atlas's layers as the player reads them, against a canvas kept on the CPU (willReadFrequently): how many bytes
    * the page's read and the worker's have otherwise, and how many a plain canvas has (0: this browser, on this
@@ -131,6 +142,80 @@ class SpinningDriving extends Anime25DBasicDriving {
   }
 }
 
+/**
+ * A surface laid out by hand, a garment with two locks of hair, a collar and a cord over it, lit from the left with
+ * cast shadows and without: on how many pixels of the garment the two differ, right of each. Then skin with a lock,
+ * modelled hands and a sleeve over it, with the hair's own shadow and without. One lock's edge is a
+ * pixel wide, as an outline is, the other's softer: they go through the heights between, which are a collar's. The
+ * cord is three pixels wide.
+ */
+function castOnGarment(): GlReport['cast'] {
+  const WIDTH = 480
+  const canvas = document.createElement('canvas')
+  canvas.width = WIDTH
+  canvas.height = 1500
+  const gl = canvas.getContext('webgl2', { antialias: false })!
+  const lighting = new FigureLighting()
+  const column = (from: number, to: number, height: number, across = 0.5): void => {
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(from, 0, to - from, canvas.height)
+    gl.clearColor(across, 0.5, height, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.disable(gl.SCISSOR_TEST)
+  }
+  const row = (light: FigureLight, lay: () => void): Uint8Array => {
+    lay()
+    lighting.captureSurface(gl)
+    column(0, WIDTH, 0.6)
+    lighting.set(light, true)
+    lighting.paint(gl, 0)
+    const pixels = new Uint8Array(WIDTH * 4)
+    gl.readPixels(0, 750, WIDTH, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    return pixels
+  }
+  const garment = (): void => {
+    column(0, WIDTH, 0.45)
+    column(40, 60, 0.88)
+    column(60, 61, 0.62)
+    column(140, 160, 0.88)
+    for (const [i, height] of [0.8, 0.71, 0.62, 0.53].entries()) column(160 + i, 161 + i, height)
+    column(260, 280, 0.55)
+    column(380, 383, 0.55)
+  }
+  // Skin with a lock over it, then modelled hands and a sleeve, each hand's edge on another part of a mip texel.
+  const skin = (sharpened = false): void => {
+    column(0, WIDTH, 0.58)
+    column(40, 60, 0.86)
+    // The edges of locks over one another as Catmull-Rom has them: too high beside too low, and turned to the side.
+    if (sharpened) {
+      for (let x = 40; x < 60; x += 4) {
+        column(x, x + 2, 0.91, 0.7)
+        column(x + 2, x + 4, 0.81, 0.7)
+      }
+    }
+    for (let i = 0; i < 8; i += 1) {
+      column(120 + i * 40, 140 + i * 41, 1)
+      column(140 + i * 41, 141 + i * 41, 0.79)
+    }
+    column(446, 460, 0.9)
+  }
+  const light = (strength: number, hair: number): FigureLight => ({ angle: 180, key: { strength: 0.4, shadow: 0.6 }, cast: { strength, hair } })
+  const differ = (without: Uint8Array, cast: Uint8Array) => (from: number, to: number): number => {
+    let count = 0
+    for (let x = from; x < to; x += 1) {
+      if ([0, 1, 2].some(i => Math.abs(cast[x * 4 + i]! - without[x * 4 + i]!) > 2)) count += 1
+    }
+    return count
+  }
+  const changed = differ(row(light(0, 0), garment), row(light(1, 0), garment))
+  const hairs = row(light(0, 1), skin)
+  const shaded = differ(row(light(0, 0), skin), hairs)
+  const sharpened = differ(hairs, row(light(0, 1), () => skin(true)))(60, 120)
+  const report = { hair: changed(61, 140) + changed(164, 260), collar: changed(280, 380), cord: changed(383, WIDTH), lock: shaded(60, 120), arm: shaded(120, WIDTH), sharpened }
+  lighting.dispose(gl)
+  return report
+}
+
 /** Whether this browser gives a WebGL2 context, and if not what it said (webglcontextcreationerror's statusMessage). */
 export function webgl2(): string | null {
   const canvas = document.createElement('canvas')
@@ -140,7 +225,7 @@ export function webgl2(): string | null {
 }
 
 export async function check({ manifest, width, height }: Request): Promise<GlReport> {
-  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [] }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
+  const report: GlReport = { renderer: '', failures: [], compiled: 0, sources: 0, linked: 0, programs: [], lights: {}, drawn: {}, whole: {}, spinner: 0, cast: castOnGarment(), tint: { changed: 0, exact: 0 }, arms: { modelled: [], warned: [], skin: 0, low: 0 }, reads: await reads(manifest.anime25dPlayback), glError: 0 }
   watchShaders(report)
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
@@ -332,9 +417,35 @@ async function arms(report: GlReport): Promise<void> {
       gl.clear(gl.COLOR_BUFFER_BIT)
       presenter.drawModelled(presenter.drawnArms(), FIGURE_CANVAS.width, FIGURE_CANVAS.height, () => {})
     }
-    const pixels = new Uint8Array(canvas.width * canvas.height * 4)
-    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    const { width, height } = canvas
+    const pixels = new Uint8Array(width * height * 4)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
     report.drawn.arms = covered(pixels)
+    // Again onto a surface for the light too: a hand's skin, modelled or the drawn hand laid by it, is at a hand's height.
+    const framebuffer = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+    const texture = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+    const stencil = gl.createRenderbuffer()
+    gl.bindRenderbuffer(gl.RENDERBUFFER, stencil)
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, width, height)
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    presenter.drawModelled(presenter.drawnArms(), width, height, () => {}, { framebuffer, height: FIGURE_ARM_HEIGHT, hand: FIGURE_HAND_HEIGHT, redraw: () => {} })
+    const surface = new Uint8Array(pixels.length)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, surface)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    // (The figure's skin is far lighter than its sleeves: SKIN and SLEEVE, armFigure.test-support.)
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (i / 4 % width >= width / 2 || pixels[i + 3]! < 255 || surface[i + 3]! < 255 || pixels[i + 1]! < 180) continue
+      report.arms.skin += 1
+      if (surface[i + 2]! < (FIGURE_ARM_HEIGHT + FIGURE_HAND_HEIGHT) / 2 * 255) report.arms.low += 1
+    }
     report.glError ||= gl.getError()
   }
   finally {

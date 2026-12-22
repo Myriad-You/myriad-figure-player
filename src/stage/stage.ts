@@ -541,7 +541,7 @@ export class Anime25DStage<Measured = unknown> {
     this.armVariants.aim(side, aim)
   }
 
-  /** The aim that holds a side's arm as its `gesture` is drawn: a place to start an aim from. */
+  /** The aim that holds a side's arm where its `gesture` holds it (as drawn, or its `held` off that): a place to start an aim from. */
   armGestureAim(side: Anime25DArmSide, gesture: string): Anime25DArmAim | null {
     return this.armVariants.aimOf(side, gesture)
   }

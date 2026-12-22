@@ -115,20 +115,26 @@ export function similarity2D(from: readonly V3[], to: readonly V3[]): [V3, V3] |
   return [[a, -b, tx - a * fx + b * fy], [b, a, ty - b * fx - a * fy]]
 }
 
-/** How nearly the hand is in the drawn shape on screen, turned whole in the picture's plane (1 within `full` reference pixels, 0 from `none`). */
-export function handExactness(drawn: V3[], hand: V3[], px: number, full: number, none: number): number {
+/**
+ * How nearly the hand is in the drawn shape on screen, turned whole in the picture's plane (1 within `full` reference
+ * pixels, 0 from `none`); `flat`, larger or smaller too, as far as a drawn hand is made so (`arm3DAimHand`).
+ */
+export function handExactness(drawn: V3[], hand: V3[], px: number, full: number, none: number, flat = false): number {
   const rel = (h: V3[], i: number) => [h[i][0] - h[0][0], h[i][1] - h[0][1]]
   let sx = 0
   let sc = 0
+  let own = 0
   for (let i = 1; i < drawn.length; i += 1) {
     const [ax, ay] = rel(drawn, i)
     const [bx, by] = rel(hand, i)
     sc += ax * bx + ay * by
     sx += ax * by - ay * bx
+    own += ax * ax + ay * ay
   }
   const th = Math.atan2(sx, sc)
-  const co = Math.cos(th)
-  const si = Math.sin(th)
+  const size = flat ? Math.min(1.6, Math.max(0.75, Math.hypot(sx, sc) / Math.max(1e-6, own))) : 1
+  const co = Math.cos(th) * size
+  const si = Math.sin(th) * size
   let worst = 0
   for (let i = 1; i < drawn.length; i += 1) {
     const [ax, ay] = rel(drawn, i)

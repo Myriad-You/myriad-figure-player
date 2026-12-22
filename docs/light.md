@@ -121,10 +121,17 @@ The figure is drawn as without a light. Its finished frame is then lit, pixel by
   across the pixel: (that coverage `reach` to the right − `reach` to the left, `reach` below − `reach` above);
 - `surface`, where the package has a light atlas (§7) and the figure's surface (§5) is more than 0.02 opaque at the
   pixel: its `normal` (x, y; y down) and `height` there, each its premultiplied value over that alpha. Elsewhere in
-  the figure (a layer's thin parts, a layer with a texture of its own) there is none; `ahead`, the 12 heights met toward the light, the i-th at `cast.reach` × the canvas height ×
-  i / 12 pixels; and `hairAhead`, the heights at half of and all of `cast.hairReach` × the canvas height toward the
-  light. A height read toward the light is the surface's premultiplied blue over its alpha, as filtered (§5), and 0
-  where that alpha is 0.02 or less;
+  the figure (a layer's thin parts, a layer with a texture of its own) there is none; `ahead`, the 12 heights met
+  toward the light, the i-th at `cast.reach` × the canvas height × i / 12 pixels; `aheadMost`, at each of those the
+  most of it and of eight unblurred heights about it, with p = max(1, the canvas height / 1000) pixels: p both across
+  and down each way, and 2.5 p straight each way (`ahead` itself where that casts nothing, or off skin, where it does
+  not count); `hairAhead`, the heights at half of and all of `cast.hairReach` × the canvas height toward the
+  light; and `hairAheadMost`, at each of those two the most of it and of the arm's heights among five unblurred ones:
+  there, and 2 pixels both across and down each way (`hairAhead` itself where that is 0.72 or less, and casts
+  nothing). An arm's is one where the surface is flat, as an arm is laid on it (§5): its red and green over its alpha
+  each within 0.01 of 0.5, and the alpha over 0.5. (Drawn larger than its atlas has it, a sharpened lock of hair reads
+  as high as an arm along its edge, but is rounded there.) A height read toward the light is the surface's
+  premultiplied blue over its alpha, as filtered (§5), and 0 where that alpha is 0.02 or less;
 - `toward`: the frame's coverage blurred over about the rim's width, at the point a rim's width (`rim.width` × the
   canvas height, in pixels) from the pixel toward the light;
 - `near`: the same blurred coverage at the pixel;
@@ -153,11 +160,16 @@ With `straight = figure.rgb / figure.a` (0 where `a` is 0):
      `t = unit(across × 0.9 × (1 − clear) + form × key.round × 0.45)`: what stands clear of the figure (a modelled
      arm's hand, §5) is out of the light's fall across the canvas, and keeps the face's tone. `about` is the height
      about the pixel (§5): the edge of one layer over another can read as high, a pixel or two wide, and is no hand.
-   - `skin = 1 − ramp(0.66, 0.72, height)`. For i = 1…12 with `f = i / 12` and `h` the i-th of `ahead`:
-     `shade = max(shade, ramp(0.03, 0.09, h − height − cast.rise × f) × (1 − 0.6·f) × (1 − skin × ramp(0.66, 0.72, h)))`;
-     `cast = shade × cast.strength`. So on skin only what stands a little above it casts (a chin, a collar).
-   - `hairAt(h) = ramp(0.72, 0.86, h) × (1 − ramp(0.885, 0.9, h))`: what stands above hair (a modelled arm, §5) is
-     no hair. `hair = 0.5 × (hairAt(hairAhead[0]) + hairAt(hairAhead[1])) × skin × cast.hair`.
+   - `skin = 1 − ramp(0.66, 0.72, height)`. For i = 1…12 with `f = i / 12`, and `h` and `most` the i-th of `ahead` and
+     `aheadMost`:
+     `shade = max(shade, ramp(0.03, 0.09, h − height − cast.rise × f) × (1 − 0.6·f) × (1 − skin × ramp(0.58, 0.64, most)))`;
+     `cast = shade × cast.strength`. So on skin only what stands a little above it casts (a chin, a collar, a pendant),
+     and hair does not, nor its soft edge, which reads as some height between hair and what it lies over: a face and
+     all that is worn on the body stand below 0.58, hair and what is worn in it above 0.64. Garments, and the hair
+     behind the head, are as low as skin or lower, and count as it here.
+   - `hairAt(i) = ramp(0.72, 0.86, hairAhead[i]) × (1 − ramp(0.885, 0.9, hairAheadMost[i]))`: what stands above hair
+     (a modelled arm, §5) is no hair, nor is its blurred edge, which goes down through hair's height.
+     `hair = 0.5 × (hairAt(0) + hairAt(1)) × skin × cast.hair`.
 
    Then, surface or not: `band = ramp(0.18, 0.3, t) − ramp(0.18, 0.3, −t)`, `t += (0.8·band − t) × key.cel`, and
    `t += (min(t, −0.8) − t) × cast` (`cast` and `hair` are 0 without a surface); `lit` and `straight` as above; last,
@@ -206,15 +218,16 @@ pixel unfiltered, `ahead` at mip level `(0.5 + 2.5·f) × (1 − skin)`, `hairAh
 layers lie at rest: a layer's turning does not turn them.
 
 A modelled arm is not in the light atlas. As it is laid over the figure it is laid on the kept surface too, by its
-own coverage: flat (normal 128, 128) at height 0.9, and where its bare hand and wrist are at 1. Both are in front
+own coverage: flat (normal 128, 128) at height 0.9, and where its bare hand and wrist are at 1 (held as drawn, the
+drawn hand laid where the modelled one is not is hand too). Both are in front
 of all the rest (a light atlas's heights end at 0.88), so nothing casts a shadow on the arm but its own hand, and
 what lies behind a raised hand (hair, the body's edge) does not show through in its shading; the hand, by its
 height, is lit as the face is wherever it is held (§4), the sleeve as the body beside it. What
 the portrait draws in front of the arm (hair over a shoulder) is drawn onto the surface again over it, from the
 light atlas. The surface's mip levels are made after that, before the light pass reads them. An arm casts no hair's
-shadow (§4), though the blurred edge of one over skin can read as hair, a few pixels wide. Cloth drawn with a texture
+shadow (§4); a lock of hair casts none either within some 2 pixels of one. Cloth drawn with a texture
 of its own over an arm is not on the surface: past the arm it has the surface of what lies behind it. An arm fading
-in or out over the empty canvas has its full height from the first: its shadow on hair and clothing does not fade
+in or out over the empty canvas has its full height from the first: its shadow on hair does not fade
 with it.
 
 Measured as above in synchronised frames (drawn, then waited for): 6.7 ms with no light, 9.5 ms with a rim and glow,

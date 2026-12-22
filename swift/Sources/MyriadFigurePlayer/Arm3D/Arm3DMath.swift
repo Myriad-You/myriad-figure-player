@@ -130,16 +130,20 @@ extension Arm3D {
     }
 
     /// `handExactness`: how nearly the hand is in the drawn shape on screen, turned whole in the picture's plane (1
-    /// within `full` trial pixels, 0 from `none`).
-    static func handExactness(_ drawn: [V3], _ hand: [V3], px: Double, full: Double, none: Double) -> Double {
+    /// within `full` trial pixels, 0 from `none`); `flat`, larger or smaller too, as far as a drawn hand is made so
+    /// (`aimHand`).
+    static func handExactness(_ drawn: [V3], _ hand: [V3], px: Double, full: Double, none: Double, flat: Bool = false) -> Double {
         func rel(_ h: [V3], _ i: Int) -> P2 { P2(h[i].x - h[0].x, h[i].y - h[0].y) }
-        var sx = 0.0, sc = 0.0
+        var sx = 0.0, sc = 0.0, own = 0.0
         for i in 1..<Swift.max(1, drawn.count) {
             let a = rel(drawn, i), b = rel(hand, i)
             sc += a.x * b.x + a.y * b.y
             sx += a.x * b.y - a.y * b.x
+            own += a.x * a.x + a.y * a.y
         }
-        let th = atan2(sx, sc), co = cos(th), si = sin(th)
+        let th = atan2(sx, sc)
+        let size = flat ? clamp(hypot(sx, sc) / Swift.max(1e-6, own), 0.75, 1.6) : 1
+        let co = cos(th) * size, si = sin(th) * size
         var worst = 0.0
         for i in 1..<Swift.max(1, drawn.count) {
             let a = rel(drawn, i), b = rel(hand, i)

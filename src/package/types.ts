@@ -158,6 +158,16 @@ export interface Anime25DArmVariant {
   lift: Anime25DArmLift
   /** The arm as a 3D model, the drawing only its texture; without one it is raised in flat. */
   model?: Anime25DArmModel
+  /** Where the gesture holds the hand, off where it is drawn; with a `model` only. Not checked by the validator (docs/format.md §5.3.5). */
+  held?: Anime25DArmHeld
+}
+
+/** Off where a gesture's hand is drawn: arm lengths (`out` from the body, `up`, `forward` to the viewer) and the elbow's turn (radians). */
+export interface Anime25DArmHeld {
+  out: number
+  up: number
+  forward?: number
+  swivel?: number
 }
 
 export type Anime25DVec3 = [number, number, number]

@@ -162,7 +162,7 @@ extension Arm3D {
             for k in sides.indices where sides[k].index == index { sides[k].side.aimAt(aim) }
         }
 
-        /// `aimOf`: the aim that holds side `index`'s arm as `gesture` is drawn.
+        /// `aimOf`: the aim that holds side `index`'s arm where `gesture` holds it (as drawn, or its `held` off that).
         func aimOf(_ index: Int, _ gesture: String) -> Aim? { sides.first { $0.index == index }?.side.aimOf(gesture) }
 
         /// `follow`: raises on each side the gesture whose driver is strongest past a half.

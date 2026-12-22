@@ -93,6 +93,51 @@ extension Arm3D {
         return hand.map { mul(carry(carry($0, drawn, mid), mid, df), size) }
     }
 
+    /// `HELD_REACH`, `HELD_SWIVEL`: the furthest a gesture is held off where it is drawn: arm lengths each way, and the
+    /// elbow's turn (radians).
+    fileprivate static let heldReach = 0.25, heldSwivel = 0.5
+
+    /// `Arm3DHeld`: where a gesture holds the hand off where it is drawn (`armVariant.held`): the arm's bones as drawn and
+    /// as held, and the aim that holds it there.
+    struct HeldOff: Sendable {
+        var drawn, held: (du: V3, df: V3)
+        var aim: Aim
+    }
+
+    /// `arm3DHeldOff`: `off`, as the package has it, from the bones as drawn; none where there is none, or it is not
+    /// numbers. One further than it may be is taken as far as it may.
+    static func heldOff(_ off: JSONValue?, drawn: (du: V3, df: V3), side: Double, upper: Double, fore: Double) -> HeldOff? {
+        guard case .object(let fields)? = off else { return nil }
+        func of(_ key: String, _ missing: Double? = nil) -> Double? {
+            guard let value = fields[key] else { return missing }
+            return value.finiteNumber
+        }
+        guard let out = of("out"), let up = of("up"), let forward = of("forward", 0), let swivel = of("swivel", 0) else { return nil }
+        if out == 0 && up == 0 && forward == 0 && swivel == 0 { return nil }
+        let at = aimOf(drawn.du, drawn.df, side: side, upper: upper, fore: fore)
+        let aim = Aim(out: at.out + clamp(out, -heldReach, heldReach), up: at.up + clamp(up, -heldReach, heldReach),
+                      forward: at.forward + clamp(forward, -heldReach, heldReach), swivel: at.swivel + clamp(swivel, -heldSwivel, heldSwivel), hand: nil)
+        let (du, df) = aimBones(aim, side: side, upper: upper, fore: fore)
+        return HeldOff(drawn: drawn, held: (du, df), aim: aim)
+    }
+
+    /// `arm3DHeldStance`: a gesture's own motion moved to where it is held, by as much as it is up: each bone turned as
+    /// the drawn one is to the held one, and the hand with the forearm as an aim's is (a figure's, `modelled`, turned as
+    /// a hand on an arm; a bust's in the picture's plane).
+    static func heldStance(_ stance: Stance, _ at: HeldOff, modelled: Bool) -> Stance {
+        let by = 1 - stance.hanging
+        if by <= 0 { return stance }
+        func turned(_ v: V3, _ a: V3, _ b: V3) -> V3 { norm(carry(v, a, norm(add(mul(a, 1 - by), mul(b, by))))) }
+        var now = stance
+        now.du = turned(stance.du, at.drawn.du, at.held.du)
+        now.df = turned(stance.df, at.drawn.df, at.held.df)
+        let rise = (now.du.z - stance.du.z) * stance.upper, reach = (now.df.z - stance.df.z) * stance.fore
+        let depth = (rise + reach) / (stance.upper + stance.fore)
+        now.hand = modelled ? carryHand(stance.hand, drawn: stance.df, df: now.df, depth: depth)
+            : aimHand(stance.hand, drawn: stance.df, df: now.df, depth: depth, turned: 0).0
+        return now
+    }
+
     static func rotate(_ v: V3, _ r: V3) -> V3 {
         let a = len(r)
         if a < 1e-12 { return v }
