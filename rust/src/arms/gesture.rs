@@ -3,7 +3,8 @@
 //! of the picture), and the import cuts the raised arm out as a layer of its own (`arm-variant`),
 //! hidden until she raises it. One gesture per side at a time: another waits for this one to go
 //! down. A side whose gesture arms carry a 3D model plays them as that model (`arm3d`); one
-//! without is raised in flat, as here.
+//! without is raised in flat, as here; and so are the gestures a modelled side has no model of,
+//! once its modelled arm hangs and has left her drawn one in its place (`Arms::make_way`).
 //!
 //! Raised flat, over `RISE_SECONDS`: the gesture arm is opaque from the first frame and eases up
 //! out of `RISE_SHARE` of the drop from its top to the canvas floor; her drawn arm stays under it
@@ -91,26 +92,31 @@ pub(crate) fn strongest(d: &Driver, side: usize, gestures: &[&str]) -> Option<St
     best
 }
 
+/// Whether `layer` is a gesture arm raised flat: on a side with none of its gestures played as a model (`modelled`), or
+/// one that side has no model of.
+pub(crate) fn raised_flat(layer: &crate::package::Layer, modelled: &[Option<Vec<&str>>; 2]) -> bool {
+    let Some(variant) = layer.arm_variant.as_ref().filter(|_| layer.role == "arm-variant") else { return false };
+    let Some(side) = ["L", "R"].iter().position(|code| layer.side.as_deref() == Some(*code)) else { return false };
+    modelled[side].as_ref().is_none_or(|own| !own.contains(&variant.gesture.as_str()))
+}
+
 impl Gestures {
     /// Her gesture arms and her drawn arms, from her package's layers and their meshes' `rest`
-    /// vertices (`ranges`), on a canvas `height` tall. `modelled` sides play as a 3D model; `carried` layers are held
-    /// rigid on what they ride.
-    pub fn new(playback: &Playback, ranges: &[Option<std::ops::Range<usize>>], rest: &[[f32; 2]], modelled: [bool; 2], carried: impl Fn(usize) -> bool) -> Gestures {
+    /// vertices (`ranges`), on a canvas `height` tall. `modelled`: the gestures each side plays as a 3D model, if it has
+    /// any; `carried` layers are held rigid on what they ride.
+    pub fn new(playback: &Playback, ranges: &[Option<std::ops::Range<usize>>], rest: &[[f32; 2]], modelled: &[Option<Vec<&str>>; 2], carried: impl Fn(usize) -> bool) -> Gestures {
         let height = playback.pixel_canvas.height as f64;
         let points = |layer: usize| ranges.get(layer).cloned().flatten().map_or(&[][..], |r| &rest[r]);
         let mut out = Gestures::default();
         let worn = crate::carried::carried_pieces(&playback.layers);
         for (i, code) in ["L", "R"].into_iter().enumerate() {
-            if modelled[i] {
-                continue;
-            }
             let on = |l: &crate::package::Layer| l.side.as_deref() == Some(code);
             let bases: Vec<usize> = playback.layers.iter().enumerate().filter(|(_, l)| l.role == "handwear" && on(l)).map(|(i, _)| i).collect();
-            let variants = playback
+            let variants: Vec<Variant> = playback
                 .layers
                 .iter()
                 .enumerate()
-                .filter(|(_, l)| l.role == "arm-variant" && on(l))
+                .filter(|(_, l)| on(l) && raised_flat(l, modelled))
                 .filter_map(|(layer, l)| {
                     let variant = l.arm_variant.as_ref()?;
                     let own = points(layer);
@@ -125,6 +131,9 @@ impl Gestures {
                     })
                 })
                 .collect();
+            if modelled[i].is_some() && variants.is_empty() {
+                continue;
+            }
             out.sides[i] = Side { bases, worn: worn[i].iter().map(|piece| piece.layer).collect(), variants, ..Side::default() };
         }
         out
@@ -145,30 +154,30 @@ impl Gestures {
         })
     }
 
-    /// `follow`: raises on each side the gesture whose driver is strongest past `RAISED_AT`, or
-    /// puts it down.
-    pub fn follow(&mut self, d: &Driver) {
-        for (side, drivers) in self.sides.iter_mut().zip(DRIVERS) {
-            let mut best = None;
-            let mut strongest = RAISED_AT;
-            for variant in &side.variants {
-                let Some(at) = GESTURES.iter().position(|g| *g == variant.gesture) else { continue };
-                let value = d[drivers[at]];
-                if value >= strongest {
-                    strongest = value;
-                    best = Some(variant.gesture.clone());
-                }
-            }
-            side.wanted = best;
-        }
+    /// `follow`: raises on each side the gesture whose driver is strongest past `RAISED_AT`, among those it raises flat
+    /// and those it plays as a model (`modelled`), or puts it down. What each is asked for, of either.
+    pub fn follow(&mut self, d: &Driver, modelled: &[Option<Vec<&str>>; 2]) -> [Option<String>; 2] {
+        [0, 1].map(|i| {
+            let side = &mut self.sides[i];
+            let gestures: Vec<&str> = modelled[i].iter().flatten().copied().chain(side.variants.iter().map(|v| v.gesture.as_str())).collect();
+            let best = strongest(d, i, &gestures);
+            side.wanted = best.clone().filter(|g| side.variants.iter().any(|v| &v.gesture == g));
+            best
+        })
+    }
+
+    /// Each side: whether a gesture arm is not down, and whether one is asked for (`Arms::make_way`).
+    pub(crate) fn calls(&self) -> [(bool, bool); 2] {
+        self.sides.each_ref().map(|s| (s.phase.is_some(), s.wanted.is_some()))
     }
 
     /// Steps each side to `t` (`applyOpacity`'s first step), once it has followed her drivers and before she is
-    /// deformed: what it raises is lifted as her layers are carried.
-    pub fn step(&mut self, t: f64) {
-        for side in &mut self.sides {
+    /// deformed: what it raises is lifted as her layers are carried. `free`: the sides whose gesture arm may be up now
+    /// (`Arms::leaves`).
+    pub fn step(&mut self, t: f64, free: [bool; 2]) {
+        for (side, free) in self.sides.iter_mut().zip(free) {
             if !side.variants.is_empty() {
-                side.step(t);
+                side.step(t, free);
             }
         }
     }
@@ -267,8 +276,9 @@ impl Side {
         (shift != 0.0).then_some(shift)
     }
 
-    /// `step`.
-    fn step(&mut self, t: f64) {
+    /// `step`: `free`, what is wanted may be up now.
+    fn step(&mut self, t: f64, free: bool) {
+        let wanted = self.wanted.as_deref().filter(|_| free);
         let x = self.progress(t);
         if self.phase == Some(Phase::Rising) && x >= 1.0 {
             self.phase = Some(Phase::Held);
@@ -278,16 +288,16 @@ impl Side {
             (self.phase, self.shown) = (None, None);
         }
         let shown = self.shown.map(|i| self.variants[i].gesture.as_str());
-        if matches!(self.phase, Some(Phase::Rising | Phase::Held)) && shown != self.wanted.as_deref() {
+        if matches!(self.phase, Some(Phase::Rising | Phase::Held)) && shown != wanted {
             // Down from wherever it is now, so the arm never jumps.
             let at = if self.phase == Some(Phase::Rising) { 1.0 - ease_out_cubic(x) } else { 0.0 };
             self.phase = Some(Phase::Lowering);
             self.since = t - at.cbrt() * RISE_SECONDS;
         }
         if self.phase.is_none()
-            && let Some(wanted) = &self.wanted
+            && let Some(wanted) = wanted
         {
-            self.shown = self.variants.iter().position(|v| &v.gesture == wanted);
+            self.shown = self.variants.iter().position(|v| v.gesture == wanted);
             if self.shown.is_some() {
                 self.phase = Some(Phase::Rising);
                 self.since = t;

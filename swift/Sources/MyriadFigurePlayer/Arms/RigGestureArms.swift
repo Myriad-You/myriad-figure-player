@@ -5,8 +5,8 @@ import Foundation
 /// draw her with one arm changed: waving, a finger up, a hand on her chest or at her chin, on each side of the picture.
 /// The import cuts the raised arm out as a layer of its own (`arm-variant`), hidden until she raises it. Each side shows
 /// one gesture at a time, and another waits for this one to go down. A side whose gesture arms carry a 3D model plays
-/// them as that model upstream. This player has no modelled arm yet, so it raises every side flat. That is also what the
-/// reference player does with a model it cannot bind.
+/// them as that model (`Arm3D.Arms`); one whose model cannot be bound raises them flat, and so does a modelled side those it
+/// has no model of, once its modelled arm hangs and has left her drawn one in its place (`Arm3D.Arms.makeWay`).
 ///
 /// Raised flat over `riseSeconds`, the gesture arm is opaque from the first frame. It eases up out of `riseShare` of the
 /// drop from its top to the canvas floor. Her drawn arm stays under it until halfway, then fades out by the end. Lowering
@@ -69,18 +69,20 @@ public struct RigGestureArms: Sendable {
     var sides = [Side(), Side()]
 
     /// Her gesture arms and her drawn arms from her package's layers, in its order, each with its mesh's rest vertices,
-    /// on a canvas `canvasHeight` tall. A side in `modelled` plays as a 3D model and raises nothing here.
-    public init(layers: [(id: Int, source: RigPlaybackDocument.Layer, rest: [SIMD2<Float>])], canvasHeight: Double, modelled: (left: Bool, right: Bool) = (false, false)) {
+    /// on a canvas `canvasHeight` tall. `modelled`: the gestures each side ([L, R]) plays as a 3D model, if it has any.
+    public init(layers: [(id: Int, source: RigPlaybackDocument.Layer, rest: [SIMD2<Float>])], canvasHeight: Double, modelled: [[String]?] = [nil, nil]) {
         let carried = RigCarriedPiece.of(layers.map(\.source))
-        for (i, code) in ["L", "R"].enumerated() where !(i == 0 ? modelled.left : modelled.right) {
+        for (i, code) in ["L", "R"].enumerated() {
             let on = layers.filter { $0.source.side == code }
             let bases = on.filter { $0.source.role == "handwear" }
             let variants: [Bound] = on.compactMap { layer in
-                guard layer.source.role == "arm-variant", let variant = layer.source.armVariant?.value else { return nil }
+                guard layer.source.role == "arm-variant", let variant = layer.source.armVariant?.value,
+                      modelled[i]?.contains(variant.gesture) != true else { return nil }
                 let top = layer.rest.reduce(Double.infinity) { min($0, Double($1.y)) }
                 return Bound(id: layer.id, gesture: variant.gesture, rise: Self.riseShare * max(0, canvasHeight - (top.isFinite ? top : 0)),
                              weights: variant.lift == "shoulder" ? Self.liftWeights(layer.rest, bases: bases.map(\.rest)) : nil)
             }
+            if modelled[i] != nil && variants.isEmpty { continue }
             sides[i] = Side(bases: bases.map(\.id), variants: variants, carried: carried[i].map { layers[$0.layer].id })
         }
     }
@@ -104,18 +106,26 @@ public struct RigGestureArms: Sendable {
         }
         return best
     }
-    /// follow: raises on each side the gesture whose driver is strongest past `raisedAt`, or puts it down.
-    public mutating func follow(_ d: RigDriver) {
-        for i in sides.indices { sides[i].wanted = Self.strongest(d, side: i, among: sides[i].variants.map(\.gesture)) }
+    /// follow: raises on each side the gesture whose driver is strongest past `raisedAt`, among those it raises flat and those
+    /// it plays as a model (`modelled`), or puts it down. What each is asked for, of either.
+    @discardableResult public mutating func follow(_ d: RigDriver, modelled: [[String]?] = [nil, nil]) -> [String?] {
+        sides.indices.map { i in
+            let flat = sides[i].variants.map(\.gesture), best = Self.strongest(d, side: i, among: (modelled[i] ?? []) + flat)
+            sides[i].wanted = best.flatMap { flat.contains($0) ? $0 : nil }
+            return best
+        }
     }
+    /// Each side: whether a gesture arm is not down, and whether one is asked for (`Arm3D.Arms.makeWay`).
+    var calls: [(up: Bool, asked: Bool)] { sides.map { ($0.phase != nil, $0.wanted != nil) } }
     /// request: asks side `side` (0 left, 1 right) for `gesture`, or nothing.
     public mutating func request(side: Int, _ gesture: String?) { sides[side].wanted = gesture }
 
     /// applyOpacity: steps each side to `time` and writes this frame's opacity into `opacities` (by layer id): the
-    /// gesture arm shown, the others hidden, her drawn arm faded under it. After every layer's own opacity is written.
-    public mutating func applyOpacity(time t: Double, _ opacities: inout [Int: Double]) {
+    /// gesture arm shown, the others hidden, her drawn arm faded under it. After every layer's own opacity is written. `free`: the
+    /// sides whose gesture arm may be up now (`Arm3D.Arms.leaves`).
+    public mutating func applyOpacity(time t: Double, _ opacities: inout [Int: Double], free: [Bool] = [true, true]) {
         for i in sides.indices where !sides[i].variants.isEmpty {
-            sides[i].step(t)
+            sides[i].step(t, sides[i].wanted.flatMap { free[i] ? $0 : nil })
             let side = sides[i], x = side.progress(t)
             for (j, variant) in side.variants.enumerated() where opacities[variant.id] != nil {
                 opacities[variant.id] = side.shown == j && side.phase != nil ? 1 : 0
@@ -183,8 +193,8 @@ public struct RigGestureArms: Sendable {
 extension RigGestureArms.Side {
     func progress(_ t: Double) -> Double { min(1, max(0, (t - since) / RigGestureArms.riseSeconds)) }
 
-    /// step.
-    mutating func step(_ t: Double) {
+    /// step: `wanted`, what of `self.wanted` may be up now.
+    mutating func step(_ t: Double, _ wanted: String?) {
         let x = progress(t)
         if phase == .rising && x >= 1 { phase = .held }
         // Back to rest, hidden, for the next time it comes up.

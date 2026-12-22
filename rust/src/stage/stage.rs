@@ -364,13 +364,13 @@ impl Stage {
     /// `Playback::read` alone) has none of what is read at load, that outline among it, and does not turn its head.
     pub fn new(playback: &Playback, mesh: &Mesh, atlas: Option<&Atlas>) -> Stage {
         let mut body = Body::new(playback, &mesh.ranges, &mesh.rest, atlas);
-        // A side whose gesture arms carry a model plays them as it.
+        // A side whose gesture arms carry a model plays them as it, and raises flat those that carry none.
         let modelled = atlas.map_or_else(Default::default, |atlas| crate::arm3d::arms::Arms::bind(playback, mesh, atlas));
         let crops = crate::contact::Crop::bind_all(playback, mesh, body.is_some());
         let earwear = Earwear::new(playback, mesh, atlas);
         let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.hanging(layer));
         let mut pieces = Pieces::new(playback, mesh);
-        let whole = pose::Whole::of_all(playback, mesh, modelled.modelled(), &attachments, |layer| earwear.hanging(layer), |layer| pieces.holds(layer));
+        let whole = pose::Whole::of_all(playback, mesh, &modelled.gestures(), &attachments, |layer| earwear.hanging(layer), |layer| pieces.holds(layer));
         // Standing, an anchor on none of its host's triangles is turned by its host's key and limb column as bound at it
         // (`bindAttachmentRide`).
         if let Some(body) = &body {
@@ -393,7 +393,7 @@ impl Stage {
             });
         }
         let carried: Vec<usize> = attachments.iter().map(|a| a.layer()).collect();
-        let gestures = crate::gesture::Gestures::new(playback, &mesh.ranges, &mesh.rest, modelled.modelled(), |layer| carried.contains(&layer));
+        let gestures = crate::gesture::Gestures::new(playback, &mesh.ranges, &mesh.rest, &modelled.gestures(), |layer| carried.contains(&layer));
         let arms = body.is_none().then(|| Arms::new(&playback.layers, &playback.anchors, &mesh.ranges, &mesh.rest, atlas, crate::arm::BUST));
         let linked = atlas.is_some_and(|atlas| crate::arm::linked(&playback.layers, atlas));
         let mut figure = Figure::new(playback, mesh);
@@ -465,17 +465,14 @@ impl Stage {
     pub fn raised(&self) -> [Option<&str>; 2] {
         let modelled = self.modelled.raised();
         let drawn = self.gestures.raised();
-        let on = self.modelled.modelled();
-        [0, 1].map(|i| if on[i] { modelled[i] } else { drawn[i] })
+        [0, 1].map(|i| modelled[i].or(drawn[i]))
     }
 
     /// The gestures each side (`[L, R]`) was drawn with (`armVariantGestures`).
     pub fn arm_gestures(&self) -> [Vec<&str>; 2] {
-        let mut gestures = self.gestures.gestures();
-        for (own, modelled) in gestures.iter_mut().zip(self.modelled.gestures()) {
-            if let Some(modelled) = modelled {
-                *own = modelled;
-            }
+        let mut gestures = self.modelled.gestures().map(Option::unwrap_or_default);
+        for (own, flat) in gestures.iter_mut().zip(self.gestures.gestures()) {
+            own.extend(flat);
         }
         gestures
     }
@@ -493,7 +490,7 @@ impl Stage {
         self.modelled.aim_of(side as usize, gesture)
     }
 
-    /// What each side (`[L, R]`) whose gestures are drawn (not modelled) shows or is raising now.
+    /// What each side (`[L, R]`) shows or is raising now of the gestures raised flat (not modelled).
     pub fn raised_drawn(&self) -> [Option<&str>; 2] {
         self.gestures.raised()
     }
@@ -759,11 +756,13 @@ impl Stage {
         // which works out what is shown).
         let shown = drawn.then(|| {
             let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
-            self.gestures.follow(d);
-            self.gestures.step(t);
-            self.modelled.follow(d);
-            self.gestures.apply_opacity(t, &mut shown);
+            let asked = self.gestures.follow(d, &self.modelled.gestures());
+            self.modelled.request(&asked);
+            // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
+            self.modelled.make_way(self.gestures.calls());
             self.modelled.apply_opacity(t, &mut shown);
+            self.gestures.step(t, self.modelled.leaves());
+            self.gestures.apply_opacity(t, &mut shown);
             shown
         });
         let face_frame = FaceFrame { volumes: Some(&self.volumes), body: self.body.as_ref(), ..face_frame };

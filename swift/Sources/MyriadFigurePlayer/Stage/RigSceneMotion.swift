@@ -65,7 +65,8 @@ public struct RigSceneMotion: Sendable {
     private(set) var brows = RigBrowsOverHair()
     /// Her jewellery catching the light now and then (accessoryGlint.ts), for the outfit taken.
     public private(set) var glints = RigAccessoryGlint.Glints(found: [],faceWidth: 0)
-    /// Her drawn gesture arms, raised as her driver asks (armVariantPresenter.ts), on the sides not modelled.
+    /// Her drawn gesture arms, raised as her driver asks (armVariantPresenter.ts): those of the sides not modelled, and
+    /// what a modelled one has no model of.
     public private(set) var gestures: RigGestureArms
     /// The sides whose gesture arms carry a 3D model, played as it (`Anime25DArmVariants`, Arm3D.Arms).
     private(set) var modelled: Arm3D.Arms
@@ -74,10 +75,9 @@ public struct RigSceneMotion: Sendable {
     /// What each side ([L, R]) shows or is raising now, modelled or drawn, as of the last frame presented: what her body
     /// answers (`RigGestureCarry`; stage.rs `raised`).
     public var raisedGestures: [String?] {
-        let on = modelled.modelled, arms = modelled.raised, drawn = gestures.raised
-        return [on.left ? arms[0] : drawn[0], on.right ? arms[1] : drawn[1]]
+        zip(modelled.raised,gestures.raised).map { $0 ?? $1 }
     }
-    /// What each side ([L, R]) whose gestures are drawn (not modelled) shows or is raising now (stage.rs `raised_drawn`).
+    /// What each side ([L, R]) shows or is raising now of the gestures raised flat, not modelled (stage.rs `raised_drawn`).
     public var raisedDrawnGestures: [String?] { gestures.raised }
     private static let identity: [Float] = [1,0,0,0,1,0,0,0,1]
     private static func profile(_ b: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?) -> RigMotionEnvelope.Profile {
@@ -143,7 +143,7 @@ public struct RigSceneMotion: Sendable {
         // from it as her renderer uploads it (read only when one does).
         let atlas = bindings.geometry.artwork.atlas
         modelled = try Arm3D.Arms.bind(geometry: bindings.geometry,atlas: { (try atlas.textureData(patches: []),try atlas.textureData(patches: bindings.texturePatches)) })
-        gestures = RigGestureArms(layers: doc.layers.enumerated().map { ($0.offset,$0.element,rests[$0.offset] ?? []) },canvasHeight: doc.pixelCanvas.height,modelled: modelled.modelled)
+        gestures = RigGestureArms(layers: doc.layers.enumerated().map { ($0.offset,$0.element,rests[$0.offset] ?? []) },canvasHeight: doc.pixelCanvas.height,modelled: modelled.gestures)
         transforms = Dictionary(uniqueKeysWithValues: bindings.layers.map { ($0.id,Self.identity) })
         poseKey = .init(geometry: bindings.geometry,arms: modelled.named,collar: (bindings.geometry.collar?.mesh.deformed.count ?? 0) * 2,mouth: continuousMouth != nil)
         // The highlights on each piece of jewellery drawn from the atlas, read off its pixels as bound (layerGpuBinding.ts):
@@ -164,7 +164,7 @@ public struct RigSceneMotion: Sendable {
         next.physics = physical; next.changes = changes; next.brows = brows; self = next
     }
     /// The gestures each side ([L, R]) was drawn with (`armVariantGestures`).
-    public var armGestures: [[String]] { zip(gestures.raisable,modelled.gestures).map { $1 ?? $0 } }
+    public var armGestures: [[String]] { zip(gestures.raisable,modelled.gestures).map { ($1 ?? []) + $0 } }
     /// Puts `side`'s hand where `aim` says (from its shoulder, in arm lengths), from wherever the arm is and whatever the
     /// driver asks; nil lets it follow the driver again (`aimArm`). Led a little each frame the hand is there at once;
     /// moved far at once the arm goes there. Only a modelled gesture arm can.
@@ -255,10 +255,11 @@ public struct RigSceneMotion: Sendable {
         let geometry = bindings.geometry
         var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,sample.opacity(for: $0.entry.source.feature)) })
         // Her gesture arms: raised on each side as her driver asks, her drawn arm fading under the one that comes up.
-        gestures.follow(visible.driver)
-        modelled.follow(visible.driver)
-        gestures.applyOpacity(time: visible.time,&opacities)
+        // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
+        modelled.request(gestures.follow(visible.driver,modelled: modelled.gestures))
+        modelled.makeWay(gestures.calls)
         modelled.applyOpacity(time: visible.time,&opacities)
+        gestures.applyOpacity(time: visible.time,&opacities,free: modelled.leaves)
         let visibleIDs = Set(geometry.layers.filter { RigMouthRuntime.shouldDeform(name: $0.entry.source.name,opacity: opacities[$0.id]!) }.map(\.id))
         // Worked out this frame (`worked`, deformLayers): shown, or followed by a modelled arm (its shoulder, the
         // picture's foot and cut sides) whether shown or not. Required: those and what they are held on.

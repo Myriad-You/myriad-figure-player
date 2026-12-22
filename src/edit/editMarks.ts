@@ -239,10 +239,13 @@ export class EditMarks {
     const paints = paintsOf(sources, recolor)
     const modelled = new Map(this.arms.modelledArms().map(({ side, arm }) => [side, arm]))
     // (A gesture's whole hand is only a modelled arm's: it is never drawn itself. A modelled arm may hand back to the
-    // drawn one where it hangs, which is on the atlas then as well.)
-    this.lay(outfit, sources.filter(({ role, side }) => {
+    // drawn one where it hangs, or leave a gesture it has no model of to its drawing: those are on the atlas then.)
+    this.lay(outfit, sources.filter((source) => {
+      const { role, side } = source
       const arm = side && modelled.get(side)
-      return arm ? role === 'handwear' && arm.handsBack : role === 'handwear' || role === 'arm-variant'
+      if (!arm) return role === 'handwear' || role === 'arm-variant'
+      const flat = this.arms.flatLayers(side)
+      return role === 'handwear' ? arm.handsBack || flat.length > 0 : flat.some(layer => packageLayerOf(layer.source).name === source.name)
     }), paints)
     let changed = false
     for (const side of modelled.keys()) {

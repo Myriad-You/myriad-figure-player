@@ -328,6 +328,8 @@ pub struct Side {
     time: Option<f64>,
     dt: f64,
     presence: f64,
+    /// The side raises a gesture this arm has no model of: it hangs, then leaves her to her drawn arm (`aside`).
+    aside: bool,
     last_time: Option<f64>,
     aim: Option<Aim>,
     aiming: bool,
@@ -429,6 +431,7 @@ impl Side {
             time: None,
             dt: 0.0,
             presence: 1.0,
+            aside: false,
             last_time: None,
             aim: None,
             aiming: false,
@@ -851,6 +854,21 @@ impl Side {
         self.aim = if sound && !self.gestures.is_empty() { aim } else { None };
     }
 
+    /// `standAside`: go down and leave her to her drawn arm, whatever is asked of it, for as long as `aside`.
+    pub(crate) fn stand_aside(&mut self, aside: bool) {
+        self.aside = aside;
+    }
+
+    /// `gone`: stood aside, and wholly out.
+    pub(crate) fn gone(&self) -> bool {
+        self.aside && self.presence <= 0.0
+    }
+
+    /// `aimAsked`: whether it is asked to put its hand somewhere (`aim_at`).
+    pub(crate) fn aim_asked(&self) -> bool {
+        self.aim.is_some()
+    }
+
     fn aim_leapt(&self, aim: &Aim) -> bool {
         let Some(last) = &self.aim_last else { return false };
         if last == aim {
@@ -948,9 +966,12 @@ impl Side {
         self.dt = self.time.map_or(0.0, |t| (time - t).clamp(0.0, 0.1));
         self.time = Some(time);
         let handover = self.gestures[shown].bound.shape.rest_fore.is_some() && !self.one_look;
-        let up = !handover || self.presence >= 1.0;
-        let want = self.gestures.iter().position(|g| Some(&g.gesture) == self.wanted.as_ref());
-        if let Some(aim) = self.aim.clone() {
+        let up = self.presence >= 1.0;
+        let aim = self.aim.clone().filter(|_| !self.aside);
+        let want = self.gestures.iter().position(|g| !self.aside && Some(&g.gesture) == self.wanted.as_ref());
+        let called = !handover || want.is_some() || aim.is_some();
+        let aimed = aim.is_some();
+        if let Some(aim) = aim {
             let look = self.aim_look(&aim, shown);
             if up && (!self.aiming || look != shown) {
                 self.turn_to(Some(look));
@@ -960,47 +981,52 @@ impl Side {
             if self.aiming {
                 self.aim_last = Some(aim);
             }
-        } else if self.aiming || want.is_some_and(|w| w != shown && !(self.gestures[shown].motion.resting() && self.transit.idle())) {
+        } else if self.aiming || want.is_some_and(|w| up && w != shown && !(self.gestures[shown].motion.resting() && self.transit.idle())) {
             self.turn_to(want);
         }
         let now = self.shown.unwrap_or(shown);
         if !self.aiming {
-            self.gestures[now].motion.wanted = Some(&self.gestures[now].gesture) == self.wanted.as_ref();
+            self.gestures[now].motion.wanted = want.is_some_and(|w| self.gestures[w].gesture == self.gestures[now].gesture);
         }
-        if !self.gestures[now].motion.wanted && self.wanted.is_some() && self.gestures[now].motion.resting() && self.transit.idle() {
-            self.shown = Some(want.unwrap_or(now));
+        if let (false, Some(want)) = (self.gestures[now].motion.wanted, want)
+            && self.gestures[now].motion.resting()
+            && self.transit.idle()
+        {
+            self.shown = Some(want);
         } else if let Some(rests) = self.rests
-            && self.aim.is_none()
-            && self.wanted.is_none()
+            && !aimed
+            && want.is_none()
             && now != rests
             && self.gestures[now].motion.resting()
             && self.transit.idle()
         {
             self.shown = Some(rests);
         }
-        self.show(time, handover, opacities);
+        self.show(time, called, opacities);
     }
 
-    fn show(&mut self, time: f64, handover: bool, opacities: &mut [[f32; 4]]) {
+    /// `called`: it is to be shown, moving or not.
+    fn show(&mut self, time: f64, called: bool, opacities: &mut [[f32; 4]]) {
         let now = self.shown.unwrap();
         let dt = self.last_time.map_or(0.0, |t| (time - t).clamp(0.0, 1.0 / 30.0));
-        if handover {
-            let g = &self.gestures[now];
-            let active = self.wanted.is_some() || self.aim.is_some() || self.turned || !g.motion.resting() || !self.transit.idle();
-            self.presence = match self.last_time {
-                None => {
-                    if active {
-                        1.0
-                    } else {
-                        0.0
-                    }
+        // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late. But for
+        // its cloths, which are drawn with it till their layers have them back.)
+        let motion = &self.gestures[now].motion;
+        let still = if self.aside { motion.down() && !self.cloths.iter().any(|c| c.awake) } else { motion.resting() };
+        let active = (called && !self.aside) || self.turned || !still || !self.transit.idle();
+        self.presence = match self.last_time {
+            None => {
+                if active {
+                    1.0
+                } else {
+                    0.0
                 }
-                Some(_) => (self.presence + if active { 1.0 } else { -1.0 } * dt / HANDOVER).clamp(0.0, 1.0),
-            };
-            // It sets off once wholly in.
-            if self.presence < 1.0 && !self.aiming {
-                self.gestures[now].motion.wanted = false;
             }
+            Some(_) => (self.presence + if active { 1.0 } else { -1.0 } * dt / HANDOVER).clamp(0.0, 1.0),
+        };
+        // It sets off once wholly in.
+        if self.presence < 1.0 && !self.aiming {
+            self.gestures[now].motion.wanted = false;
         }
         self.last_time = Some(time);
         self.gestures[now].motion.step(time);
@@ -1010,7 +1036,7 @@ impl Side {
                 self.leaving = None;
             }
         }
-        let own = !handover || self.presence >= 1.0;
+        let own = self.presence >= 1.0;
         let set = |opacities: &mut [[f32; 4]], layer: usize, v: f64| {
             if let Some(o) = opacities.get_mut(layer) {
                 o[0] = v as f32;

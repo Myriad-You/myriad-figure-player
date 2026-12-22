@@ -7,7 +7,6 @@ use std::sync::{Arc, PoisonError};
 use super::math::V3;
 use super::picture::Tex;
 use super::side::{Bound, Figure, Frame, Placed, Side, Swing};
-use crate::driver::Driver;
 use crate::mesh::Mesh;
 use crate::package::{Atlas, Playback};
 use crate::pose::Data;
@@ -125,12 +124,25 @@ impl Arms {
         self.sides.iter().find(|(s, ..)| *s == side)?.1.aim_of(gesture)
     }
 
-    /// `follow`: raises on each side the gesture whose driver is strongest past a half.
-    pub fn follow(&mut self, d: &Driver) {
+    /// `request`: what each side (`[L, R]`) is asked to raise; one it has no model of puts its arm down.
+    pub(crate) fn request(&mut self, asked: &[Option<String>; 2]) {
         for (i, side, _) in &mut self.sides {
-            let best = crate::gesture::strongest(d, *i, &side.gestures());
-            side.request(best.as_deref());
+            side.request(asked[*i].as_deref());
         }
+    }
+
+    /// Each side's arm out of the way from before a gesture arm comes up flat till that is down again (`standAside`):
+    /// `flat`, whether one is not down, and whether one is asked for.
+    pub(crate) fn make_way(&mut self, flat: [(bool, bool); 2]) {
+        for (i, side, _) in &mut self.sides {
+            let (up, asked) = flat[*i];
+            side.stand_aside(up || (asked && !side.aim_asked()));
+        }
+    }
+
+    /// Whether each side (`[L, R]`) leaves its place to a gesture arm raised flat: not modelled, or stood aside and gone.
+    pub(crate) fn leaves(&self) -> [bool; 2] {
+        [0, 1].map(|i| self.sides.iter().find(|(s, ..)| *s == i).is_none_or(|(_, side, _)| side.gone() && !side.aim_asked()))
     }
 
     /// Whether a side follows `layer` (`followedByArms`): it is worked out every frame, shown or not.

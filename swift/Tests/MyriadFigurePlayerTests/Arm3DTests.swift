@@ -947,7 +947,7 @@ private struct Played {
         positions = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.rest) })
     }
     mutating func frame(_ t: Double, _ d: RigDriver) -> [Arm3D.Draw] {
-        arms.follow(d)
+        arms.request([0, 1].map { i in arms.gestures[i].flatMap { RigGestureArms.strongest(d, side: i, among: $0) } })
         arms.applyOpacity(time: t, &opacities)
         arms.applyLift(positions: positions, swing: { _ in nil }, chest: chest, onBody: onBody)
         return arms.draws(positions: positions, onBody: onBody)
