@@ -26,7 +26,7 @@ import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
 import { ARM3D_INK, arm3DCutSides, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
-import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
+import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
 
@@ -246,6 +246,8 @@ export class Arm3DSide {
   private restStayed = 1
   /** How far the sleeve's own line is still held off as the hand first lifts (1 hanging, gone over a moment). */
   private unlined = 1
+  /** How far a bust's gesture layers are faded out from under an arm put off its drawing (`arm3DBared`), as of the last frame. */
+  private bared = 0
   private time: number | null = null
   private dt = 0
   private body: Arm3DBodyFrame | undefined
@@ -915,6 +917,7 @@ export class Arm3DSide {
       this.leaving.g.layer.frameOpacity = over ? 1 : 1 - this.switched
       now.layer.frameOpacity = over ? this.switched : 1
     }
+    for (const g of this.gestures) g.layer.frameOpacity *= 1 - this.bared
     for (const base of this.bases) base.frameOpacity = 0
     for (const piece of this.pieces) piece.frameOpacity = 0
   }
@@ -969,6 +972,7 @@ export class Arm3DSide {
     // flared cuff's drawn mouth, and the step that leaves (a light seam) would come out lined, a stroke across the
     // body. The portrait's arm kept under it that long instead would stand beside a bending arm as a dark wedge.
     this.unlined = sleeveLineHeldOff(this.unlined, this.restNear, this.dt)
+    if (g.bound.shape.restFore === undefined) this.bared = arm3DBared(this.bared, pose.e, hang.e, g.motion.restPose(anchor).e, g.bound.shape.upper, this.aiming || !!g.held, Math.min(1 / 30, this.dt))
     // A standing figure's arm is the portrait's only with its elbow there too: its hand near hanging on an arm bent
     // another way, the portrait's arm fitted to it would stand beside it a frame or two, sheared.
     const upper = g.bound.shape.upper

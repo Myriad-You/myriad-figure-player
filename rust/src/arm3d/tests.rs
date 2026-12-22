@@ -116,6 +116,27 @@ fn the_arm_rises_holds_and_comes_down_as_the_webs() {
 }
 
 #[test]
+fn what_a_gesture_draws_under_its_arm_fades_as_the_arm_is_put_off_it() {
+    // (arm3d.test.ts's own cases.)
+    let cases = [
+        (0.0, [25.0, 100.0, 40.0], true, 0.01, 0.0),
+        (0.0, [25.0, 105.0, 40.0], true, 0.01, 0.0),
+        (0.0, [25.0, 107.0, 40.0], true, 0.01, 0.1),
+        (0.45, [25.0, 105.0, 0.0], true, 0.01, 0.55),
+        (0.45, [25.0, 103.0, 0.0], true, 0.01, 0.35),
+        (0.95, [-30.0, 100.0, 0.0], true, 0.02, 1.0),
+        (0.45, [60.0, 140.0, 0.0], false, 0.01, 0.45),
+        (0.45, [40.0, 100.0, 0.0], false, 0.01, 0.35),
+        (0.05, [0.0, 100.0, 0.0], false, 0.01, 0.0),
+        (0.0, [60.0, 140.0, 0.0], false, 0.01, 0.0),
+    ];
+    for (before, e, put, dt, after) in cases {
+        let now = super::reach::bared(before, e, [[0.0, 100.0, 9.0], [50.0, 100.0, -9.0]], 100.0, put, dt);
+        assert!((now - after).abs() < 1e-9, "{before} {e:?} {put}: {now}");
+    }
+}
+
+#[test]
 fn a_gesture_is_held_off_where_it_is_drawn_as_on_the_web() {
     use super::math::norm;
     use super::reach::{Stance, held_off, held_stance};

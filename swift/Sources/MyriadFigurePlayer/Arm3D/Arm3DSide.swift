@@ -290,6 +290,8 @@ extension Arm3D {
         private var restWhole = 1.0
         private var restStayed = 1.0
         private var unlined = 1.0
+        /// How far a bust's gesture layers are faded out from under an arm put off its drawing (`bared`), as of the last frame.
+        private var bared = 0.0
         private var time: Double?
         private var dt = 0.0
         private var presence = 1.0
@@ -869,7 +871,8 @@ extension Arm3D {
                 leaving = on >= switchTime || was.gesture == now ? nil : (was.gesture, on)
             }
             let own = !handover || presence >= 1
-            for (i, g) in gestures.enumerated() { set(g.layer, i == now && own ? 1 : 0) }
+            let kept = 1 - bared
+            for (i, g) in gestures.enumerated() { set(g.layer, i == now && own ? kept : 0) }
             // Coming in or going, her drawn arm stays whole under it.
             if !own { return }
             if oneLook, let led {
@@ -877,8 +880,8 @@ extension Arm3D {
             } else if let left = leaving?.gesture {
                 let over = gestures[now].order > gestures[left].order
                 let share = switched()
-                set(gestures[left].layer, over ? 1 : 1 - share)
-                set(gestures[now].layer, over ? share : 1)
+                set(gestures[left].layer, (over ? 1 : 1 - share) * kept)
+                set(gestures[now].layer, (over ? share : 1) * kept)
             }
             for b in bases + pieces { set(b, 0) }
         }
@@ -933,6 +936,10 @@ extension Arm3D {
             restNear = 1 - smoothstep(0.03 * fore, 0.25 * fore, hypot3(pose.w.x - hang.w.x, pose.w.y - hang.w.y, pose.w.z - hang.w.z))
             unlined = lineHeldOff(unlined, restNear, dt)
             let upper = gestures[gi].bound.shape.upper
+            if gestures[gi].bound.shape.restFore == nil {
+                let g = gestures[gi]
+                bared = Arm3D.bared(bared, elbow: pose.e, hangs: hang.e, drawn: g.motion.restPose(anchor).e, upper: upper, put: aiming || g.held != nil, dt: fmin(dt, 1.0 / 30))
+            }
             if oneLook {
                 let elbowOff = hypot3(pose.e.x - hang.e.x, pose.e.y - hang.e.y, pose.e.z - hang.e.z)
                 restWhole = restNear * (1 - smoothstep(0.03 * upper, 0.25 * upper, elbowOff))
