@@ -105,10 +105,13 @@ pub struct Renderer {
     front_own: wgpu::RenderPipeline,
     free_own: wgpu::RenderPipeline,
     mark_own: wgpu::RenderPipeline,
+    /// One of her layers marking the stencil where it is drawn, from the atlas: a piece worn on a modelled arm.
+    mark: wgpu::RenderPipeline,
     /// The same onto her surface for the light as kept (one sample, the right way up): what she draws
     /// over a modelled arm's upper arm, and a cloth marking the stencil.
     kept_front: wgpu::RenderPipeline,
     kept_mark_own: wgpu::RenderPipeline,
+    kept_mark: wgpu::RenderPipeline,
     /// The modelled gesture arms, and the stencil they mark on her surface as kept.
     arm: ArmView,
     stencil: Option<((u32, u32), wgpu::TextureView)>,
@@ -355,6 +358,8 @@ impl Renderer {
         let mark_own = pipeline(&with_own, "own_mark_fs", format, over, wgpu::ColorWrites::empty(), marking(SAMPLES), SAMPLES);
         let kept_front = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "color_fs", format, over, all, marked(1), 1);
         let kept_mark_own = pipeline(&with_own, "own_mark_fs", format, over, wgpu::ColorWrites::empty(), marking(1), 1);
+        let mark = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "mark_fs", format, over, wgpu::ColorWrites::empty(), marking(SAMPLES), SAMPLES);
+        let kept_mark = pipeline(&[Some(&shared_layout), Some(&mask_layout)], "mark_fs", format, over, wgpu::ColorWrites::empty(), marking(1), 1);
         // Left eye in red, right in green, each over itself only; her face's silhouette in blue; her
         // face's coverage, for brows shown through her hair, in alpha.
         let per_channel = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrc, operation: wgpu::BlendOperation::Add };
@@ -504,6 +509,8 @@ impl Renderer {
             mark_own,
             kept_front,
             kept_mark_own,
+            mark,
+            kept_mark,
             arm: ArmView::new(device, format),
             stencil: None,
             canvas_target: None,
@@ -852,6 +859,8 @@ impl Renderer {
                 follows.insert(*layer);
             }
         }
+        // What a modelled arm wears is drawn over it, not in its own place (`carried`).
+        follows.extend(pose.arms.iter().flat_map(|arm| arm.carried.iter().flatten().copied()));
         // The layers drawn with a picture of their own (`ownTexture`): a piece cut out of a layer it shared
         // (`createCutTexture`), and a layer a cloth is lifted off, drawn in its place without it.
         let mut pictured: HashMap<usize, u64> = HashMap::new();
@@ -1107,11 +1116,24 @@ impl Renderer {
                 let begin = |encoder: &mut wgpu::CommandEncoder| begin_canvas(encoder, "rig arm", false, true);
                 let mut pass = begin(&mut encoder);
                 self.arm.composite(device, &mut pass, &arm);
-                if arm.marks.is_some() && !draw.front.is_empty() {
-                    self.arm.mark(device, &mut pass, &arm, true, ArmInto::Canvas);
-                    self.redraw(&mut pass, &self.shared, &mask.group, &draw.front, &pictured, &drawn);
-                }
                 drop(pass);
+                // What it wears, laid on it (`onto`): on the upper arm, but for where the forearm is folded up in front of
+                // that (`within`); then what she draws in front of that.
+                let folded = arm.marks.is_some() && crate::arm3d::carry::folded(&draw.frame.pose);
+                for (upper, layers) in [true, false].into_iter().zip(draw.carried.iter()).filter(|(_, layers)| !layers.is_empty()) {
+                    let reference = if upper && folded { STENCIL } else { 0 };
+                    let mut pass = begin(&mut encoder);
+                    if reference == STENCIL {
+                        self.mark(&mut pass, &self.shared, &mask.group, layers, &pictured, &drawn);
+                        self.arm.mark(device, &mut pass, &arm, false, ArmInto::Canvas);
+                    }
+                    self.redraw(&mut pass, &self.shared, &mask.group, layers, reference, &pictured, &drawn);
+                }
+                if arm.marks.is_some() && !draw.front.is_empty() {
+                    let mut pass = begin(&mut encoder);
+                    self.arm.mark(device, &mut pass, &arm, true, ArmInto::Canvas);
+                    self.redraw(&mut pass, &self.shared, &mask.group, &draw.front, STENCIL, &pictured, &drawn);
+                }
                 // On her surface too, flat and in front of all the rest (what lies behind a raised hand
                 // is not the hand's surface); then what she draws in front of its upper arm, from her
                 // light atlas. Its cloth has no surface of its own: the arm's, where it lies over it.
@@ -1119,10 +1141,19 @@ impl Renderer {
                     let mut pass = begin_on(&mut encoder, view);
                     self.arm.lay_on_surface(device, &mut pass, &arm);
                     drop(pass);
+                    for (upper, layers) in [true, false].into_iter().zip(draw.carried.iter()).filter(|(_, layers)| !layers.is_empty()) {
+                        let reference = if upper && folded { STENCIL } else { 0 };
+                        let mut pass = begin_on(&mut encoder, view);
+                        if reference == STENCIL {
+                            self.mark(&mut pass, &la.shared, &mask.group, layers, &pictured, &drawn);
+                            self.arm.mark(device, &mut pass, &arm, false, ArmInto::Frame);
+                        }
+                        self.redraw(&mut pass, &la.shared, &mask.group, layers, reference, &pictured, &drawn);
+                    }
                     if arm.marks.is_some() && !draw.front.is_empty() {
                         let mut pass = begin_on(&mut encoder, view);
                         self.arm.mark(device, &mut pass, &arm, true, ArmInto::Frame);
-                        self.redraw(&mut pass, &la.shared, &mask.group, &draw.front, &pictured, &drawn);
+                        self.redraw(&mut pass, &la.shared, &mask.group, &draw.front, STENCIL, &pictured, &drawn);
                     }
                 }
                 // The arm's cloth over it: what of it lies under the forearm, but for the forearm and
@@ -1151,7 +1182,7 @@ impl Renderer {
                         if let Some(front) = &c.front {
                             self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
                         }
-                        self.redraw(&mut pass, &self.shared, &mask.group, &c.over, &pictured, &drawn);
+                        self.redraw(&mut pass, &self.shared, &mask.group, &c.over, STENCIL, &pictured, &drawn);
                         drop(pass);
                         if let Some((view, la)) = on_surface {
                             let mut pass = begin_on(&mut encoder, view);
@@ -1162,7 +1193,7 @@ impl Renderer {
                             if let Some(front) = &c.front {
                                 self.cloth(&mut pass, &mask.group, c, front, &self.kept_mark_own, STENCIL);
                             }
-                            self.redraw(&mut pass, &la.shared, &mask.group, &c.over, &pictured, &drawn);
+                            self.redraw(&mut pass, &la.shared, &mask.group, &c.over, STENCIL, &pictured, &drawn);
                         }
                     }
                 }
@@ -1229,12 +1260,12 @@ impl Renderer {
         self.owned.insert((layer, tex.id), group);
     }
 
-    /// `redraw`: `layers` again, only where the stencil is marked, but those too faint to draw
+    /// `redraw`: `layers` again, only where the stencil is marked (`reference`: `STENCIL`; 0, cleared, anywhere), but those too faint to draw
     /// (`drawn`); those with a picture of their own (`pictured`) in it, into her canvas.
     /// From the light atlas (`shared` its), on her surface as kept: nothing with a picture of its own.
-    fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], pictured: &HashMap<usize, u64>, drawn: &[bool]) {
+    fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], reference: u32, pictured: &HashMap<usize, u64>, drawn: &[bool]) {
         let on_surface = !std::ptr::eq(shared, &self.shared);
-        pass.set_stencil_reference(STENCIL);
+        pass.set_stencil_reference(reference);
         pass.set_bind_group(0, shared, &[]);
         pass.set_bind_group(1, mask, &[]);
         pass.set_vertex_buffer(0, self.positions.slice(..));
@@ -1248,6 +1279,27 @@ impl Renderer {
                 }
                 // Onto her surface as kept, one sample the right way up; else into her canvas.
                 None => pass.set_pipeline(if on_surface { &self.kept_front } else { &self.front }),
+            }
+            pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
+        }
+    }
+
+    /// Marks the stencil where `layers` are drawn (`redraw` with `CLOTH_DRAWN`, no colour written), as `redraw` has them.
+    fn mark(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], pictured: &HashMap<usize, u64>, drawn: &[bool]) {
+        let on_surface = !std::ptr::eq(shared, &self.shared);
+        pass.set_stencil_reference(STENCIL);
+        pass.set_bind_group(0, shared, &[]);
+        pass.set_bind_group(1, mask, &[]);
+        pass.set_vertex_buffer(0, self.positions.slice(..));
+        pass.set_vertex_buffer(1, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for &i in layers.iter().filter(|&&i| i < self.spans.len() && drawn[i] && !(on_surface && pictured.contains_key(&i))) {
+            match pictured.get(&i) {
+                Some(id) => {
+                    pass.set_pipeline(&self.mark_own);
+                    pass.set_bind_group(2, &self.owned[&(i, *id)], &[]);
+                }
+                None => pass.set_pipeline(if on_surface { &self.kept_mark } else { &self.mark }),
             }
             pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
         }

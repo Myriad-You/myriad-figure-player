@@ -21,6 +21,8 @@ const CODES: [&str; 2] = ["L", "R"];
 pub struct Draw {
     pub bound: Arc<Bound>,
     pub frame: Frame,
+    /// What it wears that is a layer of its own, laid on it: on its upper arm, and past it.
+    pub(crate) carried: Arc<[Vec<usize>; 2]>,
     pub(crate) front: Arc<Vec<usize>>,
     /// Drawn under the arm turned to, while that comes in (`leavingFrame`): no front of its own.
     pub(crate) leaving: bool,
@@ -51,6 +53,8 @@ pub struct Follow {
 #[derive(Debug, Clone, Default)]
 pub struct Arms {
     sides: Vec<(usize, Side, Arc<Vec<usize>>)>,
+    /// What each side wears that is a layer of its own (`Draw::carried`).
+    carried: Vec<Arc<[Vec<usize>; 2]>>,
     rest: Vec<Vec<[f32; 2]>>,
     indices: Vec<Vec<u32>>,
     /// Which of her layers wear a cloth's cut now, by the cloth's piece.
@@ -72,10 +76,10 @@ impl Arms {
             .collect();
         // (Nothing modelled to bind: no work.)
         if !playback.modelled_arms() || atlas.levels.is_empty() {
-            return Arms { sides: Vec::new(), rest, indices, worn: Default::default() };
+            return Arms { sides: Vec::new(), carried: Vec::new(), rest, indices, worn: Default::default() };
         }
         let figure = Figure::of(playback, atlas, rest.iter().map(Vec::as_slice).collect(), indices.clone());
-        let sides = [(0, "L"), (1, "R")]
+        let sides: Vec<_> = [(0, "L"), (1, "R")]
             .into_iter()
             .filter_map(|(i, code)| {
                 let side = Side::bind(&figure, code)?;
@@ -83,7 +87,8 @@ impl Arms {
                 Some((i, side, front))
             })
             .collect();
-        Arms { sides, rest, indices, worn: Default::default() }
+        let carried = sides.iter().map(|(_, side, _): &(usize, Side, _)| Arc::new(side.carried())).collect();
+        Arms { sides, carried, rest, indices, worn: Default::default() }
     }
 
     /// What each bound side (`[L, R]`) draws over its arm again (`Arm3DSide.front`).
@@ -149,19 +154,24 @@ impl Arms {
         }
     }
 
+    /// What her shown arms wear, each layer's transform this frame (`carryTo`).
+    pub(crate) fn carrying(&self) -> impl Iterator<Item = (usize, [f32; 9])> + '_ {
+        self.sides.iter().flat_map(|(_, side, _)| side.carrying.iter().copied())
+    }
+
     /// `drawModelled`'s arms this frame, each side's leaving one under its own.
     pub fn draws(&mut self, positions: &[[f32; 2]], mesh: &Mesh, on_body: &dyn Fn(V3) -> V3) -> Vec<Draw> {
         let rest: Vec<&[[f32; 2]]> = self.rest.iter().map(Vec::as_slice).collect();
         let placed = Placed { positions, ranges: &mesh.ranges, rest: &rest, indices: &self.indices, on_body };
         let mut out = Vec::new();
         let twist = |bound: &Bound| *bound.elbow_twist.lock().unwrap_or_else(PoisonError::into_inner);
-        for (i, side, front) in &mut self.sides {
+        for ((i, side, front), carried) in self.sides.iter_mut().zip(&self.carried) {
             if let Some((bound, frame)) = side.leaving_frame(&placed) {
-                out.push(Draw { twist: twist(&bound), bound, frame, front: front.clone(), leaving: true, cloths: Vec::new(), side: *i });
+                out.push(Draw { twist: twist(&bound), bound, frame, carried: Arc::default(), front: front.clone(), leaving: true, cloths: Vec::new(), side: *i });
             }
             if let Some((bound, frame)) = side.frame(&placed) {
                 let cloths = side.cloths.iter().filter(|c| c.awake).map(|c| c.drawn()).collect();
-                out.push(Draw { twist: twist(&bound), bound, frame, front: front.clone(), leaving: false, cloths, side: *i });
+                out.push(Draw { twist: twist(&bound), bound, frame, carried: carried.clone(), front: front.clone(), leaving: false, cloths, side: *i });
             }
         }
         out
@@ -183,11 +193,11 @@ impl Arms {
     pub(crate) fn drawn_pose(&self, arms: &Data) -> Option<(Vec<Draw>, Vec<(usize, Tex)>)> {
         let own = arms.list().filter(|own| own.len() == self.sides.len())?;
         let (mut draws, mut worn) = (Vec::new(), Vec::new());
-        for ((i, side, front), own) in self.sides.iter().zip(own) {
+        for (((i, side, front), carried), own) in self.sides.iter().zip(&self.carried).zip(own) {
             let drawn = side.drawn_pose(CODES[*i], own, &self.rest, &self.indices)?;
             let mut push = |arm, leaving, cloths| {
                 let (bound, frame, twist) = arm;
-                draws.push(Draw { bound, frame, front: front.clone(), leaving, cloths, side: *i, twist });
+                draws.push(Draw { bound, frame, carried: if leaving { Arc::default() } else { carried.clone() }, front: front.clone(), leaving, cloths, side: *i, twist });
             };
             worn.extend(drawn.cloths.iter().map(|(at, _)| (side.cloths[*at].host, side.cloths[*at].without.clone())));
             if let Some(arm) = drawn.leaving {

@@ -803,6 +803,7 @@ fn a_modelled_arms_pictures_are_read_from_where_the_web_reads_them() {
         gpu_rows: None,
         canvas: [300.0, 360.0],
         ordinary: Vec::new(),
+        carried: Default::default(),
     };
     let s = figure.source(0);
     assert_eq!([s.x, s.y, s.w, s.h].map(f64::to_bits), [0.1, 0.3, 10.000000000000002, 1.0].map(f64::to_bits));

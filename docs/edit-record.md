@@ -612,8 +612,9 @@ piece's own layers only, not its regions in others. A piece only other layers ho
 `recolor` and `region` alone: `order` and `motion` find no layer of it (`target-missing`). `recolor` changes the target's own layers
 and its regions, so a garment's pixels the package keeps in a layer of the body's keep their colour: the front of its
 collar in a `collar-front` layer, its sleeves in the arm's (`handwear`, a gesture's) where that layer has no `pieceRegions` (`region`, §4.11, gives it one). A
-gesture arm or a modelled sleeve does not draw an added piece: one mounted on a hand follows the hand as the portrait
-draws it, not a raised arm's. The piece table's `over` and `hiddenComplete` are not written for a piece a step makes.
+piece mounted on an arm goes with it as it is raised (§5.3.7 of docs/format.md): flat on a modelled arm, and gone with
+the drawn arm where the raised one is a picture of its own. The piece table's `over` and `hiddenComplete` are not
+written for a piece a step makes.
 
 ## 7. Previewing before saving
 

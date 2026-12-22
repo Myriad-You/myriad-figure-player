@@ -2,6 +2,7 @@ import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Anime25DArmSide } from './armVariantPresenter'
 import { layerMount } from '../clothes/layerMount'
 import { cutFrom } from '../clothes/partSplit'
+import { packageLayerOf } from '../edit/editPreview'
 
 type Worn = Pick<Anime25DGpuLayer, 'source'>
 
@@ -29,12 +30,12 @@ export function carriedPieces<L extends Worn>(layers: readonly L[]): CarriedPiec
     more = false
     for (const layer of layers) {
       if (found.has(layer) || arms.includes(layer)) continue
-      const mount = layerMount(layer.source)
       const from = cutFrom(layer.source)
+      const mount = from ? null : layerMount(layer.source)
       if (!mount && !from) continue
       const off = (arm: L) => Math.abs(middle(arm.source) - middle(layer.source))
-      const arm = mount && arms.filter(it => mount.holds(it.source)).reduce<L | null>((best, it) => best && off(best) <= off(it) ? best : it, null)
-      const host = arm ? null : [...found].find(([it]) => from ? it.source.name === from : mount!.holds(it.source))
+      const arm = mount && arms.filter(it => mount.holds(packageLayerOf(it.source))).reduce<L | null>((best, it) => best && off(best) <= off(it) ? best : it, null)
+      const host = arm ? null : [...found].find(([it]) => from ? it.source.name === from : mount!.holds(packageLayerOf(it.source)))
       if (!arm && !host) continue
       found.set(layer, arm ? { side: arm.source.side!, on: layer } : host![1])
       more = true

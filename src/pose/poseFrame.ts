@@ -214,6 +214,10 @@ export function poseFrame(figure: PoseFigure, pose: Readonly<Anime25DPose>): Dra
     if (own.followers) own.followers = own.followers.flatMap(follower => shadows.has(follower) ? [shadow(follower)] : [])
     if (own.crownOccluders) own.crownOccluders = own.crownOccluders.map(crown => ({ ...crown, layer: shadow(crown.layer) }))
   }
+  // What a modelled arm wears goes with it as the pose has that arm, up or not, not as she now stands.
+  for (const [i, { arm }] of arms.entries()) {
+    for (const layer of [...arm.carried.upper, ...arm.carried.lower]) shadow(layer).follows = pose.arms[i]!.now !== null
+  }
   return {
     layers: Array.from(pose.order, at => shadow(layers[at]!)),
     collarClip: figure.collarClip,
