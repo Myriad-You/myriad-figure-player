@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::added::{ASSIGNED_FROM, Work};
-use crate::{EDITABLE_ROLES, EditError, Outcome, Skip, atlas, cut_of, field, has_pieces, layers, list, masks, piece_entry, piece_of, rect_cut};
+use crate::{ARM_ROLES, EDITABLE_ROLES, EditError, Outcome, Skip, atlas, cut_of, field, has_pieces, layers, list, masks, piece_entry, piece_of, rect_cut};
 
 /// A layer's picture as the atlas holds it, and where the layer is drawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,7 +60,7 @@ pub(crate) fn replace(playback: &Map<String, Value>, work: &mut Work, target: &s
     let layer = &all[found];
     let role = field(layer, "role").unwrap_or("");
     let body = piece_of(layer, pieces).and_then(|piece| piece_entry(playback, piece)).is_some_and(|entry| field(entry, "kind") == Some("body"));
-    if !(EDITABLE_ROLES.contains(&role) || ASSIGNED_FROM.contains(&role)) || body {
+    if ![&EDITABLE_ROLES[..], &ASSIGNED_FROM, &ARM_ROLES].iter().any(|roles| roles.contains(&role)) || body {
         return skip(Skip::NotEditable);
     }
     if pieces && !list(layer.get("pieceRegions")).is_empty() {

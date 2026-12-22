@@ -1710,6 +1710,12 @@ fn a_picture_put_in_a_layer_s_place_takes_its_pixels_and_no_others() {
             assert_eq!(pixel(&atlas, x, y), expected, "{x}, {y}");
         }
     }
+    // An arm's pictures: hanging, a gesture's, and a gesture's hand.
+    for role in ARM_ROLES {
+        let arm = |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["role"] = json!(role);
+        let steps = json!([{ "op": "replace", "target": "topwear:bow", "of": of("topwear:bow"), "image": leaf() }]);
+        assert_eq!(run_on(arm, steps).2, [DONE], "{role}");
+    }
     // A garment's whole layer, of no piece, and the hair are drawn on too.
     let (_, _, outcomes) = run(json!([
         { "op": "replace", "target": "back-hair", "of": of("back-hair"), "image": leaf() },
@@ -1742,7 +1748,7 @@ fn a_picture_that_does_not_fit_the_layer_is_skipped() {
     let (_, atlas, outcomes) = run(replace("topwear:bow", star()));
     assert_eq!((outcomes, atlas.is_none()), (vec![skipped(Skip::PictureSize)], true));
     let role = |role: &'static str| move |manifest: &mut Value| manifest["anime25dPlayback"]["layers"][6]["role"] = json!(role);
-    for part in ["face", "handwear", "neck"] {
+    for part in ["face", "neck", "arm"] {
         assert_eq!(run_on(role(part), replace("topwear:bow", leaf())).2, [skipped(Skip::NotEditable)], "{part}");
     }
     assert_eq!(run_on(|manifest| with_a_table(manifest, json!({ "kind": "body" })), replace("topwear:bow", leaf())).2, [skipped(Skip::NotEditable)]);

@@ -155,7 +155,7 @@ Each step ends `done` or `skipped` with a reason:
 | Reason | When |
 |---|---|
 | `target-missing` | No layer is the target: it was taken off by an earlier step, or the outfit was split again without it (for `remove`, `recolor` and `region`, nor does any layer hold a region of it, version 9). For `joint`, the package's anchors or skeleton are not records to put a joint in; for `add` with `motion`, the profile's `parts` is not a list; for `rename`, the piece table does not list the piece, or there is none. |
-| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair is taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
+| `not-editable` | A layer of the target is not worn or held (for `assign`, also `from`, §4.6; for `replace`, the hair and the arms' pictures are taken too, §4.9); `region`'s `layer` is not a picture of an arm (§4.11); for a piece only other layers hold part of, its class or table entry says it is not (§4.1). |
 | `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`, `region`'s `layer`, `replace`; for `remove` and `recolor`, also as a layer holding a region of the target, version 9), or a mask lies over a layer `remove` clears a region in, or a mask lies over `assign`'s `from` or `replace`'s layer (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`, or `region`'s `layer`. |
 | `would-empty` | Removing it would leave no layers. |
@@ -511,13 +511,27 @@ layer the import has since drawn otherwise; where the figure was built again and
 wherever in the atlas or on the canvas the layer now is.
 
 `target` must be a layer `assign` takes pixels from (§4.6): of a worn or held role, in a piece or in none (a garment's
-whole layer, the skin drawn in it with it), or of the hair; not a body piece. Skipped: `target-missing` (no layer is so
+whole layer, the skin drawn in it with it), or of the hair; not a body piece; or an arm's picture (below). Skipped: `target-missing` (no layer is so
 named), `not-editable`, `holds-pieces` (its `pieceRegions` say another piece lies in it: taking that piece off clears
 those pixels, and what was painted there with them, so it goes after the `remove`), `shared-cut` (another layer's cut,
 or a mask, lies over the layer's), `picture-changed`, `picture-size`. The masks of accents over the layer
 (docs/format.md §5.14.3) are kept: they are stretched over the same rectangle, and so mark the same places of the new
 picture. As with `recolor`, the rig manifest's `parts` that share the layer's pixels change with it; the player does
 not draw them.
+
+**An arm's picture** (`handwear`, `arm-variant`, `arm-variant-hand`) is drawn on the same way. What is painted shows
+where the layer is drawn, and how much of it that is depends on the layer:
+
+- a hanging arm (`handwear`), and a gesture without a `model` (docs/format.md §5.3.6), are drawn as they are: what is painted
+  past the old edge shows as well;
+- a gesture with a `model` is not drawn as a flat picture. Its sleeve and hand are taken from the picture inside the
+  outlines the `model` measured on the old one (`armOutline`, `handOutline`), so a new pattern, a colour or a crease on the
+  arm shows, and an arm or a finger painted past its outline is cut off there, for the most part. Another silhouette
+  needs the gesture made again, not this step. A hand's picture (`arm-variant-hand`) may show the face or the chest
+  about the hand: they are not drawn, and painting on them changes nothing;
+- one arm is in several layers (hanging, each gesture, each gesture's hand): each takes a step of its own.
+
+A `region` of the layer (§4.11) goes after.
 
 ### 4.10 `rename`
 

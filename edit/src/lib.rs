@@ -32,7 +32,7 @@ pub const EDITABLE_ROLES: [&str; 8] =
     ["headwear", "earwear", "neckwear", "topwear", "bottomwear", "legwear", "footwear", "objects"];
 
 /// The roles of the pictures of an arm and hand, sleeve and all: hanging, in a gesture, and a gesture's hand alone.
-/// `region` says which of their pixels are a piece's.
+/// `region` says which of their pixels are a piece's, and `replace` puts another picture in their place.
 pub const ARM_ROLES: [&str; 3] = ["handwear", "arm-variant", "arm-variant-hand"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,7 +83,8 @@ pub enum Outcome {
 pub enum Skip {
     /// No layer is that piece (it was taken off, or the outfit was split again without it).
     TargetMissing,
-    /// The target's layers include one that is not worn or held (`EDITABLE_ROLES`, or a body piece).
+    /// The target's layers include one that is not worn or held (`EDITABLE_ROLES`, or a body piece); `replace` takes the
+    /// hair and the arms' pictures (`ARM_ROLES`) too, and `region` only those.
     NotEditable,
     /// Another layer is cut from the same atlas pixels, so changing them would change it too.
     SharedCut,
