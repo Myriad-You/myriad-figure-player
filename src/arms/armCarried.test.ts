@@ -84,6 +84,16 @@ test('a piece put on the raised arm hangs where it is drawn there again, on the 
   const [x, y] = [12, 62]
   assert.deepEqual([arm3DWornHanging(x, y, flat, 0).bone, arm3DWornHanging(x, y, flat, 1).bone, arm3DWornHanging(x, y, flat).bone], [0, 1, 0])
   assert.equal(arm3DWornHanging(25, 67, flat, 5).bone, 1)
+  // Past the outside of the bend, as near as any place that hangs is drawn there: no further for being dragged further out.
+  for (const [ox, oy] of [[-8, 108], [-20, 120], [-40, 140], [-60, 125]]) {
+    const near = (hx: number, hy: number) => { const it = arm3DWornNow(hx, hy, flat); return Math.hypot(it.x - ox, it.y - oy) }
+    let least = Infinity
+    for (let hx = -120; hx <= 120; hx++) {
+      for (let hy = -40; hy <= 260; hy++) least = Math.min(least, near(hx, hy))
+    }
+    const put = arm3DWornHanging(ox, oy, flat)
+    assert.ok(near(put.x, put.y) < least + 0.5, `${ox},${oy}: ${near(put.x, put.y)} of ${least}`)
+  }
   // A corner of a piece goes with its piece's bone, not the one it is itself nearest.
   assert.deepEqual([arm3DWornNow(5, 95, flat).bone, arm3DWornNow(5, 95, flat, 1).bone], [0, 1])
 })

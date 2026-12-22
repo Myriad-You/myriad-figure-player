@@ -5,6 +5,7 @@ import type { Anime25DArmSide } from './armVariantPresenter'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test, { before } from 'node:test'
+import { arm3DOnBody } from '../arm3d/arm3dArm'
 import { loadArm3DRuntime } from '../arm3d/arm3dLoad'
 import { abortError, runSteps } from '../bind/steps'
 import { armPatches, EditMarks, paintSources } from '../edit/editMarks'
@@ -723,6 +724,50 @@ test('a colour previewed on a sleeve is laid on the atlas where its drawn arm is
     }
     finally {
       await marks.stop()
+      done()
+    }
+  }
+})
+
+test('a point of what an arm wears goes by the lean she is drawn with, and by the modelled arm only while that is drawn', () => {
+  const lean = { bodyPivotX: 100, bodyPivotY: 400, bodyRotationCosine: Math.cos(0.05), bodyRotationSine: Math.sin(0.05), bodyBendHeight: 300 }
+  for (const handsBack of [false, true]) {
+    const { presenter, outfit, done } = setUp()
+    try {
+      const { layers, binding } = outfit({ L: [], R: ['wave'] }, (all) => {
+        const variant = all.find(layer => layer.source.name === 'arm-variant-wave-R')!.source.armVariant!
+        if (handsBack) variant.model = { ...variant.model!, restHand: undefined }
+      })
+      presenter.adopt(binding)
+      const { source } = layers.find(layer => layer.source.name === 'handwear-R')!
+      const at = [source.x + source.w / 2, source.y + source.h * 0.7] as const
+      const step = (from: number, frames: number, body?: typeof lean) => {
+        for (let i = 0; i < frames; i++) {
+          presenter.applyOpacity(from + i / 30)
+          presenter.applyLift(from + i / 30, undefined, body as never)
+        }
+      }
+      assert.equal(presenter.wornPoint('R', 'now', ...at), null, 'before its first frame')
+      step(0, 3)
+      assert.equal(presenter.wornPoint('R', 'now', ...at) === null, handsBack)
+      presenter.request('R', 'wave')
+      step(0.1, 90)
+      const upright = presenter.wornPoint('R', 'now', ...at)!
+      step(3.1, 1, lean)
+      const leaning = presenter.wornPoint('R', 'now', ...at)!
+      step(3.1, 1)
+      const [x, y] = arm3DOnBody([upright.x, upright.y, 0], lean as never)
+      assert.ok(Math.hypot(x - upright.x, y - upright.y) > 3)
+      // (The wave goes on by next to nothing in the one step's time.)
+      assert.ok(Math.hypot(leaning.x - x, leaning.y - y) < 1.5, `${leaning.x},${leaning.y} for ${x},${y}`)
+      step(3.1, 1, lean)
+      const back = presenter.wornPoint('R', 'hanging', leaning.x, leaning.y, leaning.bone)!
+      assert.ok(Math.hypot(back.x - at[0], back.y - at[1]) < 2, `${back.x},${back.y}`)
+      presenter.request('R', null)
+      step(3.2, 200)
+      assert.equal(presenter.wornPoint('R', 'now', ...at) === null, handsBack)
+    }
+    finally {
       done()
     }
   }

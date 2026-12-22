@@ -734,7 +734,7 @@ rotation or skew on the canvas element is not followed.
 
 A piece mounted on an arm (`handwear`, with its side) is given where the arm hangs, and goes with a modelled arm raised
 (docs/format.md §5.3.7), an `added` one too. For an editor that has it put on the raised arm, each null where that side
-has no modelled arm drawn now (a flat one, one still being made, a standing figure's back at its side):
+has no modelled arm drawn now (a flat one, one still being made, one a standing figure has handed back to its drawn arm):
 
 - `hangingPointOfWorn(side, x, y, bone?)`: where the middle of the piece's image is to be as the arm hangs, for it to be
   drawn at (`x`, `y`) of the canvas now. The step's `x` and `y` are that less half the image's size.
@@ -746,10 +746,10 @@ hanging to now (radians, x toward y) and how long it is now along itself, of its
 −`turn` before it is added stands on the raised arm as it was made, but for `stretch`, which is along the bone only.
 The player takes the bone nearest the image's middle as the arm hangs, and nothing in the record can name another, so
 `hangingPointOfWorn` gives a place whose bone brings it there. Beside a bend two may: `bone`, the one of the drag so
-far, is kept while it is one of them. Past the outside of a bend none may, and the place that comes nearest is given:
+far, is kept while it is one of them. Past the outside of a bend none may, and about the place that comes nearest is given:
 `drawnPointOfWorn` of it says where. They are of the live arm as it was last drawn, moving, and not of a pose shown
-(`renderPose`). A bust's modelled arm is drawn while it hangs as well, and they answer then too (`raisedArmVariants`
-says what is raised).
+(`renderPose`). Most modelled arms are drawn while they hang as well (a bust's, and a standing figure's whose gestures
+all have its hanging hand), and these answer then too: `raisedArmVariants` says what is raised.
 
 A preview is close to, not the same as, what saving makes:
 

@@ -32,14 +32,20 @@ function point({ s, e, w, hand }: Arm3DPose, at: number): readonly number[] {
   return at === 0 ? s : at === 1 ? e : at === 2 ? w : hand[at - 3]
 }
 
-/** How far (`x`, `y`) is from `bone` with the arm at `pose`, as seen. */
-function offBone(x: number, y: number, bone: Arm3DBone, pose: Arm3DPose): number {
+/** The point of `bone` nearest (`x`, `y`) with the arm at `pose`, as seen. */
+function onBone(x: number, y: number, bone: Arm3DBone, pose: Arm3DPose): [number, number] {
   const a = point(pose, bone[0])
   const b = point(pose, bone[1])
   const ux = b[0] - a[0]
   const uy = b[1] - a[1]
   const along = Math.min(1, Math.max(0, ((x - a[0]) * ux + (y - a[1]) * uy) / Math.max(1e-9, ux * ux + uy * uy)))
-  return Math.hypot(x - a[0] - ux * along, y - a[1] - uy * along)
+  return [a[0] + ux * along, a[1] + uy * along]
+}
+
+/** How far (`x`, `y`) is from `bone` with the arm at `pose`, as seen. */
+function offBone(x: number, y: number, bone: Arm3DBone, pose: Arm3DPose): number {
+  const [nx, ny] = onBone(x, y, bone, pose)
+  return Math.hypot(x - nx, y - ny)
 }
 
 /** The bone of the arm as it hangs (`hanging`) nearest to (`x`, `y`); of two as near, the one nearer the shoulder. */
@@ -125,7 +131,7 @@ export function arm3DWornNow(x: number, y: number, { hanging, pose, lean }: Arm3
 /**
  * Where the middle of a piece is as the arm hangs, for it to be drawn at (`x`, `y`) now: on the bone it will go with
  * there (`arm3DBoneAt`). Beside a bend two bones may both bring one there: `bone` where it is one of them, else the
- * nearer now. Past the outside of a bend none may: then the place that comes nearest.
+ * nearer now. Past the outside of a bend none may: then about the place that comes nearest.
  */
 export function arm3DWornHanging(x: number, y: number, wearing: Arm3DWearing, bone?: number): Anime25DWornPoint {
   const { hanging, pose, lean } = wearing
@@ -140,19 +146,45 @@ export function arm3DWornHanging(x: number, y: number, wearing: Arm3DWearing, bo
   }
   let best: Anime25DWornPoint | null = null
   let least = Infinity
+  const starts: Array<[number, number]> = []
   for (const [i, on] of BONES.entries()) {
     const [m0, m1, m2, m3, m4, m5] = arm3DCarried(on, hanging, pose)
     const over = m0 * m4 - m1 * m3
     const hx = (m4 * (px - m2) - m1 * (py - m5)) / over
     const hy = (m0 * (py - m5) - m3 * (px - m2)) / over
     const now = arm3DWornNow(hx, hy, wearing)
-    // (On its own bone it comes back to the point itself. Any that does goes before all that do not.)
-    const own = now.bone === i
-    const off = own ? (i === bone ? -1 : offBone(px, py, on, pose)) : 1e9 + Math.hypot(now.x - x, now.y - y)
-    if (off < least) {
-      least = off
-      best = { ...now, x: hx, y: hy }
+    // (On its own bone it comes back to the point itself.)
+    if (now.bone === i) {
+      const off = i === bone ? -1 : offBone(px, py, on, pose)
+      if (off < least) {
+        least = off
+        best = { ...now, x: hx, y: hy }
+      }
     }
+    else if (!best) { starts.push([hx, hy], onBone(hx, hy, on, hanging)) }
   }
-  return best!
+  if (best) return best
+  // None does: from the best few of what each came to and of the bones themselves, on to where it is drawn nearest.
+  const at = (hx: number, hy: number) => {
+    const now = arm3DWornNow(hx, hy, wearing)
+    return { put: { ...now, x: hx, y: hy }, off: Math.hypot(now.x - x, now.y - y) }
+  }
+  const nearest = starts.map(([hx, hy]) => at(hx, hy)).sort((a, b) => a.off - b.off).slice(0, 6).map((from) => {
+    let it = from
+    for (let step = from.off; step > 0.01; step /= 2) {
+      for (let more = true, tries = 0; more && tries < 20; tries++) {
+        more = false
+        const { x: hx, y: hy } = it.put
+        for (let k = 0; k < 16; k++) {
+          const next = at(hx + step * Math.cos(k * Math.PI / 8), hy + step * Math.sin(k * Math.PI / 8))
+          if (next.off < it.off) {
+            it = next
+            more = true
+          }
+        }
+      }
+    }
+    return it
+  })
+  return nearest.reduce((a, b) => b.off < a.off ? b : a).put
 }

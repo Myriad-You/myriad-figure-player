@@ -191,6 +191,11 @@ test('a point on the page is a point of the package canvas, and back; an additio
     assert.equal(live.canvasPointAtClient(Number.NaN, 0), null)
     canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 })
     assert.equal(live.clientPointOfCanvas(1, 1), null, 'not laid out')
+    // On an arm, asked of the arms the right way round; null with none modelled.
+    assert.equal(live.hangingPointOfWorn('L', 1, 2), null)
+    const { armVariants } = live as unknown as { armVariants: object }
+    Object.assign(armVariants, { wornPoint: (...asked: unknown[]) => asked })
+    assert.deepEqual([live.hangingPointOfWorn('L', 1, 2, 3), live.drawnPointOfWorn('R', 4, 5)], [['L', 'hanging', 1, 2, 3], ['R', 'now', 4, 5, undefined]])
     // Faint, and marked when selected; drawn as it was without an opacity.
     live.previewEdits({ added: [clip('headwear:star', { opacity: 0.4 })], selected: ['headwear:star'] })
     assert.deepEqual([layers()[1].editLook?.opacity, layers()[1].editLook?.selected], [0.4, true])
