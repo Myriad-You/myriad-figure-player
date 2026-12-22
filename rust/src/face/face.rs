@@ -1255,12 +1255,7 @@ impl Figure {
             // Long hair below the neck rolls less with the head, and less again down her body as the body's own roll
             // does.
             let (s, cs) = if c.roll != 0.0 && r[1] > a.neck_bottom {
-                let bend_height = (a.body_pivot.y as f64 - a.neck_bottom as f64).max(1.0);
-                let mut share = shell::smooth((a.body_pivot.y as f64 - r[1] as f64) / bend_height);
-                let drape = (a.face.y1 as f64 - a.face.y0 as f64) * 1.5;
-                if drape != 0.0 {
-                    share *= 1.0 - (1.0 - 0.2) * shell::smooth((r[1] as f64 - a.neck_bottom as f64) / drape);
-                }
+                let share = crate::hang::roll_share(a, r[1] as f64);
                 if share < 1.0 { (c.roll * share).sin_cos() } else { head.trig64 }
             } else {
                 head.trig64

@@ -31,6 +31,7 @@ import {
   jawMotionTarget,
   stepJawMotion,
 } from '../face/jawMotion'
+import { writeHairHang } from '../hair/hairHang'
 import { stepAnime25DHairLayerSprings } from '../hair/hairPhysics'
 import { writeHairRootMotion } from '../hair/hairRootMotion'
 import { createHeadTurn, updateHeadTurn } from '../head/headTurn'
@@ -358,6 +359,7 @@ export class Anime25DBodyFrames {
         writeHairRootMotion(roots, this.secondaryDeformationFrame,
           anchors.bodyPivot.x, anchors.bodyPivot.y,
           this.renderFrame.bodyRotationCosine, this.renderFrame.bodyRotationSine, this.bodyLiftField)
+        if (roots.deformation.hairHang) writeHairHang(roots.deformation.hairHang, this.secondaryDeformationFrame, this.bodyTilt())
       }
     }
     if (this.hangsStill) {
@@ -371,7 +373,6 @@ export class Anime25DBodyFrames {
       }
     }
     hairSpringFrame.time = time
-    hairSpringFrame.tilt = this.headTilt()
     stepAnime25DHairLayerSprings(layers, hairSpringFrame, dt)
     this.stepArms(dt, layers, time)
     this.figure?.stepParts(dt, e.bodyLean, e.physics)
@@ -507,8 +508,13 @@ export class Anime25DBodyFrames {
 
   /** The head's tilt in the picture: its roll on the body's lean and a figure's chest. */
   private headTilt(): number {
+    return (this.secondaryDeformationFrame.headRollAngle ?? 0) + this.bodyTilt()
+  }
+
+  /** What the head tilts by in the picture beyond its own roll: the body's lean and a figure's chest. */
+  private bodyTilt(): number {
     const frame = this.secondaryDeformationFrame
-    return (frame.headRollAngle ?? 0) + Math.atan2(frame.bodyRotationSine, frame.bodyRotationCosine) + (this.figure?.pose.chestAngle ?? 0)
+    return Math.atan2(frame.bodyRotationSine, frame.bodyRotationCosine) + (this.figure?.pose.chestAngle ?? 0)
   }
 
   private writeHeadWorldTransform(m: Float32Array): void {

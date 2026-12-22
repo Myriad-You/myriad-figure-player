@@ -701,7 +701,8 @@ impl Stage {
         let face = &playback.anchors.face;
         let chin = head_point(playback, d, (t, breath), [face.center().0, face.y1], 0.3, frame.head_offset, torso::neck_offset(playback, self.activation, yaw));
         let chin = supporting.as_ref().map_or(chin, |pose| pose.chest.apply(chin));
-        let tilt = head_roll(d[Key::angleZ]) + s.atan2(c) + supporting.as_ref().map_or(0.0, |pose| pose.chest.angle());
+        let body_tilt = s.atan2(c) + supporting.as_ref().map_or(0.0, |pose| pose.chest.angle());
+        let tilt = head_roll(d[Key::angleZ]) + body_tilt;
         // A bust's arms swing from her shoulders as the rest of her carried them, swung as they
         // were the frame before, rolled with her body and lifted with her chest
         // (`RigSoftBodyMotion.support`).
@@ -831,9 +832,8 @@ impl Stage {
             t,
             elapsed,
             face_scale: playback.anchors.face_scale as f64,
-            // Her head's tilt in the picture (`headTilt`): its own roll, her body's, and standing
-            // her chest's as her hair steps.
-            tilt,
+            // Her head's own roll and, in the picture, her body's, and standing her chest's as her hair steps.
+            carry: crate::hang::Carry { roll: head_roll(d[Key::angleZ]), body_tilt, anchors: &playback.anchors },
             roll,
             activation: self.activation,
             amplitude: [d[Key::fhAmp], d[Key::physAmp] / 0.5],

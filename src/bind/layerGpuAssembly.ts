@@ -27,6 +27,7 @@ import { resolveAnime25DExpressionDeformation } from '../face/expressionDeformat
 import { bindKeyedGaze } from '../face/keyedGaze'
 import { bindAnime25DEyeFeature } from '../face/layerDeformation'
 import { resolveAnime25DMouthDeformation } from '../face/mouthDeformation'
+import { bindHairHang } from '../hair/hairHang'
 import { bindHairRootMotion } from '../hair/hairRootMotion'
 import { bindHairSurface } from '../hair/hairSurface'
 import { bindPoseCorrections } from '../head/poseCorrections'
@@ -283,6 +284,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     strandWeights: hair.strandWeights,
     alongStrand: hair.alongStrand,
     springs: hair.springs,
+    hairHang: hair.springs ? bindHairHang(hair.springs.map(spring => spring.lengthRatio), hair.frontHair, playback.anchors.face, source.y + source.h) : null,
     shellMode,
     hairlinePinWeights,
     torsoShellMode,

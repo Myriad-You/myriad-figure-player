@@ -25,12 +25,6 @@ export interface HairChainTuning {
   /** Air drag on the lock's swing, per second, against the root's motion. */
   drag: number
   /**
-   * Radians the direction the lock hangs in turns from as drawn. Gravity
-   * stays down while the head tilts, so a lock carried round with the head
-   * hangs back toward the vertical.
-   */
-  hang?: number
-  /**
    * The furthest a link swings from the way the lock hangs, radians: a lock flung
    * hard stays a swept lock and does not fly up off the head.
    */
@@ -52,9 +46,8 @@ export interface HairChain {
   readonly offsetY: Float32Array
   settled: boolean
   /**
-   * Steps left that hang the lock still the way it hangs now, from where they find its root: a lock made for a
-   * package taken in place of another starts as it would hang there, not as drawn, and its root found on the first
-   * step, on bones not yet posed, is not taken for a swing.
+   * Steps left that hang the lock still from where they find its root: in a package taken in place of another, its
+   * root found on the first step, on bones not yet posed, is not taken for a swing.
    */
   hanging: number
 }
@@ -119,9 +112,7 @@ export function stepHairChain(
 ): void {
   if (!Number.isFinite(rootX) || !Number.isFinite(rootY)) return
   const total = chain.linkLength * chain.links
-  const hang = tuning.hang ?? 0
-  const restX = hang ? chain.restX * Math.cos(hang) - chain.restY * Math.sin(hang) : chain.restX
-  const restY = hang ? chain.restX * Math.sin(hang) + chain.restY * Math.cos(hang) : chain.restY
+  const { restX, restY } = chain
   if (chain.hanging > 0) {
     chain.hanging -= 1
     for (let index = 0; index <= chain.links; index++) {
@@ -214,7 +205,7 @@ export function stepHairChain(
   if (!writeHairChainOffsets(chain)) resetHairChain(chain, rootX, rootY)
 }
 
-/** Writes each particle's offset from the lock as drawn, carried rigidly (its hang shows); false if one is not finite. */
+/** Writes each particle's offset from the lock as drawn, carried rigidly; false if one is not finite. */
 function writeHairChainOffsets(chain: HairChain): boolean {
   const { x, y, links, linkLength } = chain
   let finite = true

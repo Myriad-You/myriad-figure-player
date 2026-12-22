@@ -34,8 +34,8 @@ public struct RigHairMotion: Sendable {
             surface = try .init(rest: mesh.rest,indices: mesh.indices,along: along,pins: binding.secondary.input.hairlinePinWeights)
         }
     }
-    /// For a package taken in place of another: each lock's next two steps hang it still the way it hangs, from where
-    /// they find its root (bodyFrames.ts `chain.hanging = 2`).
+    /// For a package taken in place of another: each lock's next two steps hang it still from where they find its root
+    /// (bodyFrames.ts `chain.hanging = 2`).
     public mutating func hangStill() {
         for i in springs?.indices ?? 0..<0 { springs![i].chain.hanging = 2 }
     }
@@ -63,11 +63,10 @@ public struct RigHairMotion: Sendable {
                 springs![i].supportX = p.x - sample.x; springs![i].supportY = p.y - sample.y
             }
         }
-        // Gravity turns back from the head's tilt in the picture (bodyFrames.ts:414, 9619330da).
-        let tilt = frame.headTilt
+        binding.updateHairHang(frame: frame)
         for i in springs!.indices {
             springs![i].step(frontHair: mesh.frontHair,wind: wind,faceScale: frame.faceScale,time: time,
-                             frontSoft: frame.expression.fhSoft,rearSoft: frame.expression.soft,tilt: tilt,elapsed: elapsed)
+                             frontSoft: frame.expression.fhSoft,rearSoft: frame.expression.soft,elapsed: elapsed)
         }
         try binding.updateSprings(springs!.map(\.sample))
     }

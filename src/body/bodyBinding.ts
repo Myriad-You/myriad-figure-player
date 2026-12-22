@@ -193,7 +193,6 @@ export function measureBody(
     time: 0,
     frontSoft: 0,
     rearSoft: 0,
-    tilt: 0,
   }
   return {
     anchors, faceScale: anchors.faceScale, chestEnabled: playback.chestProfile.enabled, figure, shellProfile,

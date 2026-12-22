@@ -9,6 +9,7 @@ import type {
   Anime25DTorsoShellRotation,
 } from '../body/torsoDeformation'
 import type { PartSwayBinding } from '../clothes/partSway'
+import type { HairHang } from '../hair/hairHang'
 import type { HeadTurn, HeadTurnFeature } from '../head/headTurn'
 import type { BoundPoseCorrection } from '../head/poseCorrections'
 import type {
@@ -36,9 +37,9 @@ import {
   FRONT_COLLAR_INNER_REGION,
 } from '../clothes/collarRuntime'
 import { hairChainOffset, hairChainTurn } from '../hair/hairChain'
+import { hairHangOffset, headRollShare } from '../hair/hairHang'
 import { followHeadBelow } from '../head/neckFollow'
 import { applyPoseCorrections } from '../head/poseCorrections'
-import { bodyLeanShare } from '../head/poseScale'
 import { deformAnime25DShellPoint, shellTurnBlend } from '../head/shellDeformation'
 import { addKeyedTurn, unkeyedTurn } from '../head/turnKeyforms'
 import { DEFAULT_FRONT_HAIR_SWAY, DEFAULT_REAR_HAIR_SWAY } from '../motion/driver'
@@ -57,9 +58,6 @@ type SecondaryDeformationDriver = Pick<
   | 'rearHairSway'
   | 'soft'
 >
-
-/** The share of a head tilt that the lowest hair still takes. */
-const HAIR_DRAPE_ROLL_FLOOR = 0.2
 
 export interface Anime25DSecondaryDeformationFrame {
   expression: Readonly<SecondaryDeformationDriver>
@@ -185,6 +183,8 @@ export interface Anime25DSecondaryDeformationBinding {
   strandWeights: Float32Array | null
   alongStrand: Float32Array | null
   springs: Anime25DLayerSpringBinding[] | null
+  /** How the hair hangs back from a tilt of the head, this frame (hairHang.ts); absent for hair that goes round with it. */
+  hairHang?: HairHang | null
   shellMode: Anime25DShellMode | null
   hairlinePinWeights: Float32Array | null
   torsoShellMode: Anime25DTorsoShellMode | null
@@ -226,7 +226,7 @@ export function createAnime25DSecondaryDeformationBinding(input: {
   turnKeyform?: BoundTurnKeyform | null
   bodyTurnKeyform?: BoundTurnKeyform | null
   standing?: StandingBinding | null
-} & Pick<Anime25DSecondaryDeformationBinding, 'figureSkin' | 'figurePitch' | 'partSways' | 'collarNeckWeights' | 'figureColumn'>): Anime25DSecondaryDeformationBinding {
+} & Pick<Anime25DSecondaryDeformationBinding, 'figureSkin' | 'figurePitch' | 'partSways' | 'collarNeckWeights' | 'figureColumn' | 'hairHang'>): Anime25DSecondaryDeformationBinding {
   return {
     ...input,
     head: input.source.group === 'head',
@@ -328,17 +328,7 @@ export function deformAnime25DSecondaryPoint(
       let rollCosine = frame.headRotationCosine
       let rollSine = frame.headRotationSine
       if (frame.headRollAngle && restY > frame.neckBottom) {
-        // Anything the canvas cuts stays on the cut, so a tilt carried below
-        // the neck fades out toward it the way the torso's own lean does.
-        let share = frame.bodyBendHeight
-          ? bodyLeanShare(restY, frame.bodyPivotY ?? restY, frame.bodyBendHeight)
-          : 1
-        if (binding.head && frame.hairDrapeLength) {
-          // Long hair hangs over the shoulders: it swings with a tilted head
-          // near the neck, but its lower length rests on the body.
-          const drape = smoothstep((restY - frame.neckBottom) / frame.hairDrapeLength)
-          share *= 1 - (1 - HAIR_DRAPE_ROLL_FLOOR) * drape
-        }
+        const share = headRollShare(restY, frame, binding.head)
         if (share < 1) {
           const roll = frame.headRollAngle * share
           rollCosine = Math.cos(roll)
@@ -601,6 +591,8 @@ export function deformAnime25DHairPoint(
   frame: Readonly<Anime25DSecondaryDeformationFrame>,
   /** Rest x of the vertex; with it, the lock's width turns with its bend. */
   restX?: number,
+  /** Rest y of the vertex; with it, the hair hangs back from the head's tilt. */
+  restY?: number,
 ): void {
   const alongStrand = binding.alongStrand
   const authoredPinWeight = binding.hairlinePinWeights?.[vertex] ?? 0
@@ -658,6 +650,12 @@ export function deformAnime25DHairPoint(
   // into this CPU mesh's coordinates; the shader rotates it exactly once.
   point.x += (offsetX * frame.bodyRotationCosine + offsetY * frame.bodyRotationSine) * scale
   point.y += (-offsetX * frame.bodyRotationSine + offsetY * frame.bodyRotationCosine) * scale
+  if (binding.hairHang && restY !== undefined) {
+    // In this mesh's coordinates already.
+    hairHangOffset(binding.hairHang, restY, chainPoint)
+    point.x += chainPoint.x * scale
+    point.y += chainPoint.y * scale
+  }
 }
 
 export { shellTurnBlend } from '../head/shellDeformation'

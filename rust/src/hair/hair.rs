@@ -1,13 +1,15 @@
 //! Her hair swaying (`RigHairPhysics`, `RigHairChain`, `RigHairMotion`, `RigHairSurface`;
 //! upstream `hairPhysics.ts`, `hairChain.ts`, `hairSurface.ts`): each lock the rig draws is a
 //! chain of five links hanging from a root carried with her head; it lags, swings, settles and
-//! drifts in an idle breeze, and hangs back toward the vertical as her head tilts. Each vertex of
+//! drifts in an idle breeze, and the whole layer hangs back toward the vertical as her head tilts
+//! (`crate::hang`). Each vertex of
 //! a hair layer follows its locks by how near it is to each and how far down it is; the surface
 //! then keeps every edge from stretching more than a quarter and every triangle from folding.
 
 use std::f64::consts::PI;
 
 use crate::glint::js_hypot;
+use crate::hang::{Carry, Hang};
 use crate::mesh::Mesh;
 use crate::package::{Playback, ShellProfile, Strand};
 use crate::shell::{self, Mode, clamp};
@@ -22,13 +24,12 @@ struct Tuning {
     carry: f64,
     tip_stiffness: f64,
     drag: f64,
-    hang: f64,
     limit: f64,
 }
 
 /// A bang swings at most 30°, rear hair 45°.
-const FRONT: Tuning = Tuning { omega: 24.0, damping: 0.7, carry: 0.8, tip_stiffness: 0.8, drag: 10.0, hang: 0.0, limit: 0.52 };
-const REAR: Tuning = Tuning { omega: 12.0, damping: 0.9, carry: 0.55, tip_stiffness: 0.6, drag: 3.0, hang: 0.0, limit: 0.79 };
+const FRONT: Tuning = Tuning { omega: 24.0, damping: 0.7, carry: 0.8, tip_stiffness: 0.8, drag: 10.0, limit: 0.52 };
+const REAR: Tuning = Tuning { omega: 12.0, damping: 0.9, carry: 0.55, tip_stiffness: 0.6, drag: 3.0, limit: 0.79 };
 
 /// A fixed-length particle ribbon (`RigHairChain`).
 #[derive(Debug, Clone)]
@@ -43,9 +44,8 @@ struct Chain {
     /// Each link's turn from the way the lock hangs, as of the last step.
     turns: [f64; LINKS],
     settled: bool,
-    /// Steps left that hang the lock still the way it hangs now, from where they find its root (hairChain.ts
-    /// `hanging`): a lock made for a package taken in place of another starts as it would hang there, not as drawn,
-    /// and its root found on the first step, on bones not yet posed, is not taken for a swing.
+    /// Steps left that hang the lock still from where they find its root (hairChain.ts `hanging`): in a package taken
+    /// in place of another, its root found on the first step, on bones not yet posed, is not taken for a swing.
     hanging: u8,
 }
 
@@ -94,13 +94,7 @@ impl Chain {
         if !rx.is_finite() || !ry.is_finite() {
             return;
         }
-        // The lock hangs along its drawn direction turned by the hang.
-        let (hs, hc) = t.hang.sin_cos();
-        let (rest_x, rest_y) = if t.hang != 0.0 && !t.hang.is_nan() {
-            (self.rest[0] * hc - self.rest[1] * hs, self.rest[0] * hs + self.rest[1] * hc)
-        } else {
-            (self.rest[0], self.rest[1])
-        };
+        let [rest_x, rest_y] = self.rest;
         if self.hanging > 0 {
             self.hanging -= 1;
             for i in 0..=LINKS {
@@ -182,7 +176,7 @@ impl Chain {
         self.turns = std::array::from_fn(|link| self.link_turn(link));
     }
 
-    /// Writes each particle's offset from the lock as drawn, carried rigidly (its hang shows); false if one is not
+    /// Writes each particle's offset from the lock as drawn, carried rigidly; false if one is not
     /// finite (hairChain.ts `writeHairChainOffsets`).
     fn write_offsets(&mut self) -> bool {
         let mut finite = true;
@@ -230,20 +224,12 @@ struct Lock {
     root: [f64; 2],
     chain: Chain,
     phase: f64,
-    length_ratio: f64,
     amplitude: f64,
     stiffness: f64,
     frequency: f64,
     damping_ratio: f64,
     /// The three vertices around the root and their weights.
     anchor: [(usize, f64); 3],
-}
-
-/// `RigHairPhysics.hangShare`: how much of a tilt a lock hangs back from. Bangs go round with the
-/// head; a lock longer than the face hangs free.
-fn hang_share(length_ratio: f64, front: bool) -> f64 {
-    let t = clamp((length_ratio - 0.5) / (1.3 - 0.5), 0.0, 1.0);
-    (if front { 0.5 } else { 0.7 }) * t * t * (3.0 - 2.0 * t)
 }
 
 /// One hair layer's locks and how its vertices follow them.
@@ -255,6 +241,8 @@ struct Layer {
     /// Per vertex per lock, already times the lock's amplitude.
     weights: Vec<f32>,
     along: Vec<f32>,
+    /// How it hangs back from a tilt of her head; none where it goes round with it.
+    hang: Option<Hang>,
     pins: Option<Vec<f32>>,
     /// A fringe's vertices' shares of its left, middle and right (`bangWeights`), which `bangL`,
     /// `bangC` and `bangR` push across.
@@ -272,12 +260,12 @@ pub struct Hair {
 }
 
 /// What a frame's hair reads.
-pub struct HairFrame {
+pub struct HairFrame<'a> {
     pub t: f64,
     pub elapsed: f64,
     pub face_scale: f64,
-    /// The head's tilt in the picture, radians: gravity turns back from it.
-    pub tilt: f64,
+    /// Her head as it carries her hair, which hangs back from its tilt (`Hang`).
+    pub carry: Carry<'a>,
     /// Her body's roll, radians (`bodyRoll`): each lock's offset is turned back by it.
     pub roll: f64,
     pub activation: f64,
@@ -346,9 +334,12 @@ impl Hair {
     /// carried into the picture by `support` (her body's roll and lift, which her drawing takes
     /// after, about the lock's root): its root goes where it is seen, so a lock lags her body as it
     /// rolls and rises.
-    pub(crate) fn step(&mut self, base: &[[f32; 2]], rest: &[[f32; 2]], f: &HairFrame, support: impl Fn([f64; 2], [f64; 2]) -> [f64; 2]) {
+    pub(crate) fn step(&mut self, base: &[[f32; 2]], rest: &[[f32; 2]], f: &HairFrame<'_>, support: impl Fn([f64; 2], [f64; 2]) -> [f64; 2]) {
         for layer in &mut self.layers {
             let tuning = if layer.front { FRONT } else { REAR };
+            if let Some(hang) = &mut layer.hang {
+                hang.write(&f.carry);
+            }
             for lock in &mut layer.locks {
                 let (mut x, mut y) = (lock.root[0], lock.root[1]);
                 for &(v, w) in &lock.anchor {
@@ -362,7 +353,6 @@ impl Hair {
                     omega: tuning.omega * lock.stiffness.sqrt() * lock.frequency,
                     damping: tuning.damping * lock.damping_ratio,
                     tip_stiffness: tuning.tip_stiffness / (1.0 + 0.3 * f.softness[if layer.front { 0 } else { 1 }].max(0.0)),
-                    hang: -f.tilt * hang_share(lock.length_ratio, layer.front),
                     ..tuning
                 };
                 let wind_x = wind * if layer.front { 0.2 } else { 0.4 } * f.face_scale * t.omega * t.omega;
@@ -371,8 +361,8 @@ impl Hair {
         }
     }
 
-    /// For a package taken in place of another: each lock's next two steps hang it still the way it hangs, from where
-    /// they find its root (bodyFrames.ts `chain.hanging = 2`).
+    /// For a package taken in place of another: each lock's next two steps hang it still from where they find its root
+    /// (bodyFrames.ts `chain.hanging = 2`).
     pub(crate) fn hang_still(&mut self) {
         for lock in self.layers.iter_mut().flat_map(|l| &mut l.locks) {
             lock.chain.hanging = 2;
@@ -388,7 +378,7 @@ impl Hair {
     /// Moves each hair vertex by its locks (`RigSecondaryDeformation.hair`), then holds the surface
     /// together (`RigHairSurface.constrain`) around `base`, where the vertices were before. The
     /// locks move each from `exact`, where it was in double, rounded once (`deformLayerVertices`).
-    pub fn apply(&self, out: &mut [[f32; 2]], rest: &[[f32; 2]], base: &[[f32; 2]], exact: &[[f64; 2]], f: &HairFrame) {
+    pub fn apply(&self, out: &mut [[f32; 2]], rest: &[[f32; 2]], base: &[[f32; 2]], exact: &[[f64; 2]], f: &HairFrame<'_>) {
         for layer in &self.layers {
             let n = layer.locks.len();
             for (local, v) in layer.range.clone().enumerate() {
@@ -421,6 +411,12 @@ impl Hair {
                 }
                 p[0] += (x * c + y * s) * scale;
                 p[1] += (-x * s + y * c) * scale;
+                // (In this mesh's coordinates already.)
+                if let Some(hang) = layer.hang.as_ref().filter(|_| f.physics) {
+                    let o = hang.offset(rest[v][1] as f64);
+                    p[0] += o[0] * scale;
+                    p[1] += o[1] * scale;
+                }
                 out[v] = [p[0] as f32, p[1] as f32];
             }
             constrain(layer, &mut out[layer.range.clone()], &base[layer.range.clone()]);
@@ -516,7 +512,6 @@ fn hair_layer(
             root: [s.x, s.root_y],
             chain: Chain::new([s.x, s.root_y], [s.x, s.tip_y.max(s.root_y + 1.0)]),
             phase: j as f64 * 1.37 + layer.z as f64,
-            length_ratio: dynamics[j].0,
             amplitude: dynamics[j].0,
             stiffness: dynamics[j].1,
             frequency: tied[j].map_or(frequency, |t| t.0),
@@ -562,7 +557,8 @@ fn hair_layer(
             }
         }
     }
-    Layer { range, front, locks, weights, along, pins, bangs, edges, triangles, mobility }
+    let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom());
+    Layer { range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility }
 }
 
 /// Twin tails swing from their ties, not from the scalp: looser, and they swing past and back

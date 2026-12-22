@@ -81,8 +81,6 @@ export interface Anime25DHairSpringFrame {
   /** Softness drivers: a softer lock bends more toward its tip. */
   frontSoft: number
   rearSoft: number
-  /** The head's tilt in the picture, radians: its roll on the body's lean. */
-  tilt: number
 }
 
 /** Links per lock: enough for the bend to travel down it. */
@@ -104,8 +102,8 @@ const FRONT_WIND_SWAY = 0.2
 const REAR_WIND_SWAY = 0.4
 
 /**
- * How much of a tilt a lock hangs back from, toward the vertical. Bangs are
- * short and held at the hairline, so they go round with the head; a lock
+ * How much of a tilt hair hangs back from, toward the vertical (hairHang.ts). Bangs are
+ * short and held at the hairline, so they go round with the head; hair
  * longer than the face hangs free like a droop that follows the head's tilt.
  */
 const FRONT_HAIR_HANG = 0.5
@@ -218,7 +216,6 @@ export function stepAnime25DHairLayerSprings(
       chainTuning.drag = base.drag
       chainTuning.tipStiffness = base.tipStiffness / (1 + 0.3 * soft)
       chainTuning.limit = base.limit
-      chainTuning.hang = -frame.tilt * hairHangShare(spring.lengthRatio, layer.frontHair)
       stepHairChain(
         spring.chain,
         spring.rootX + spring.supportX,

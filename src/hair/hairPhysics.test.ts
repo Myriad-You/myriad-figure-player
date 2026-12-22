@@ -202,19 +202,10 @@ test('locks of one front hair are each tuned apart, and a tuft above the face is
   assert.ok(tuft.frequencyScale > 1.3 && tuft.dampingRatioScale < 1)
 })
 
-test('a lock longer than the face hangs back from a tilt, a bang goes round with the head', () => {
+test('hair longer than the face hangs back from a tilt, a bang goes round with the head', () => {
   assert.equal(hairHangShare(0.5, true), 0)
   assert.ok(hairHangShare(1, true) > 0 && hairHangShare(1, true) < hairHangShare(1, false))
   assert.ok(hairHangShare(2, false) > hairHangShare(1, false))
-  const bang = strand(0, 1, 0.5)
-  const lock = strand(0, 1, 2)
-  const layers = [{ frontHair: false, springs: [bang, lock] }]
-  const frame = { ...hairFrame(), tilt: 0.4 }
-  for (let i = 0; i < 1800; i++) stepAnime25DHairLayerSprings(layers, frame, 1 / 60)
-  // A positive tilt carries a hanging tip toward -x; the long lock hangs
-  // back by its share of the tilt: 300 px * sin(0.4 * 0.7).
-  assert.ok(Math.abs(tip(bang).x) < 0.01)
-  assert.ok(Math.abs(tip(lock).x - 300 * Math.sin(0.4 * hairHangShare(2, false))) < 1, `tip ${tip(lock).x}`)
 })
 
 test('a pair of twin tails swings looser than hair falling from the crown', () => {
