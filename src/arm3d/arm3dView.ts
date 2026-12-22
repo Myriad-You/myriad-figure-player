@@ -571,6 +571,7 @@ export class Arm3DView {
     p.set1f('uRestShown', frame.rest?.alpha ?? 0)
     gl.activeTexture(gl.TEXTURE0)
     const flat = arm3DFlatHand(d)
+    p.set1f('uFlatHand', flat ? 1 - frame.hanging : 0)
     p.set1f('uExact', handExactness(bound.drawnHand, pose.hand, px, 1, 4, flat))
     p.set1f('uNear', handExactness(bound.drawnHand, pose.hand, px, 2, 12, flat))
     // Between gestures, how far the hand has gone from its picture's: over a wider span than uNear, so the picture

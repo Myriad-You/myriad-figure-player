@@ -455,7 +455,7 @@ extension Arm3D {
             // Between gestures, how far the hand has gone from its picture's (`uUnworn`).
             let unworn = between > 0 ? (1 - handExactness(bound.drawnHand, pose.hand, px: px, full: 2, none: 40)) * between : 0
             h.set(Self.shade, d.shade.x / 255 * 0.97, d.shade.y / 255 * 0.97, d.shade.z / 255 * 0.97, unworn)
-            h.set(Self.wrist, bound.wristTone.x, bound.wristTone.y, bound.wristTone.z, 0)
+            h.set(Self.wrist, bound.wristTone.x, bound.wristTone.y, bound.wristTone.z, flat ? 1 - frame.hanging : 0)
             h.set(Self.fullMap, bound.fullMap)
             h.set(Self.line, line.x, line.y, line.z, 1)
             let skinLine = line * 0.35 + d.shade / 255 * 0.55

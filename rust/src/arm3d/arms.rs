@@ -115,7 +115,7 @@ impl Arms {
         }
     }
 
-    /// `aimOf`: the aim that holds `side`'s arm as `gesture` is drawn.
+    /// `aimOf`: the aim that holds `side`'s arm where `gesture` holds it (as drawn, or its `held` off that).
     pub(crate) fn aim_of(&self, side: usize, gesture: &str) -> Option<super::reach::Aim> {
         self.sides.iter().find(|(s, ..)| *s == side)?.1.aim_of(gesture)
     }

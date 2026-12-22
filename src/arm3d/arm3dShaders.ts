@@ -194,7 +194,7 @@ precision highp float;
 in vec3 vNrm; in vec2 vUv; in vec2 vPic; in float vWt; in vec2 vHangPic; in float vHangWt; in float vAlong; in float vFace;
 uniform sampler2D uHand; uniform sampler2D uHang; uniform float uHanging; uniform float uRestNear; uniform vec3 uLit; uniform vec3 uShade; uniform vec4 uSolid; uniform float uAlpha;
 uniform vec3 uWristTone; uniform float uExact; uniform float uNear; uniform sampler2D uDrawn; uniform float uUnworn;
-uniform sampler2D uFull; uniform vec4 uFullMap; uniform float uHasFull; uniform float uHandHang; uniform float uHandRest; uniform float uRestShown; uniform float uPlainWrist;
+uniform sampler2D uFull; uniform vec4 uFullMap; uniform float uHasFull; uniform float uHandHang; uniform float uHandRest; uniform float uRestShown; uniform float uPlainWrist; uniform float uFlatHand;
 out vec4 o;
 void main() {
   float al = uAlpha;
@@ -231,8 +231,8 @@ void main() {
   al *= mix(1.0, full.a, uExact * fin * worn);
   // Nor what lies beside the drawn hand: a finger found a little off its drawn one would wear the hair or the cloth
   // there. (A finger only: the cut-out misses a palm's shadow. And a bust's: a standing figure's is found well enough,
-  // and its cut-out misses more.)
-  al *= mix(1.0, smoothstep(0.35, 0.65, texture(uHand, vPic).a * inPic), uExact * fin * (1.0 - uHandHang) * step(0.001, vAlong));
+  // and its cut-out misses more: uFlatHand, a bust's hand as far as its whole drawing is laid under it.)
+  al *= mix(1.0, smoothstep(0.35, 0.65, texture(uHand, vPic).a * inPic), uExact * fin * uFlatHand * step(0.001, vAlong));
   if (uSolid.a > 0.0) {
     // Held in the drawn pose, a part's outline inside the drawn hand is not on the drawing (a hidden thumb's
     // would stand as a pale stick by the wrist, a curled finger's would double its drawn lines): the drawing there.

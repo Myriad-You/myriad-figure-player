@@ -1097,7 +1097,7 @@ impl Side {
             }
             Some(worn) => {
                 let w = &self.gestures[worn];
-                if worn != gi && takes_picture(w.near, || hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0, false), &self.gestures[gi].bound.drawn_hand, &pose.hand) {
+                if worn != gi && takes_picture(w.near, || hand_exactness(&w.bound.drawn_hand, &pose.hand, w.bound.px, 2.0, 12.0, w.bound.shape.flat_hand()), &self.gestures[gi].bound.drawn_hand, &pose.hand) {
                     self.worn = Some(gi);
                 }
             }

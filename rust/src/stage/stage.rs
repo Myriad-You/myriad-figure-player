@@ -487,7 +487,7 @@ impl Stage {
         self.modelled.aim(side as usize, aim);
     }
 
-    /// The aim that holds `side`'s arm as its `gesture` is drawn, a place to start an aim from (`armGestureAim`); none
+    /// The aim that holds `side`'s arm where its `gesture` holds it (as drawn, or its `held` off that), a place to start an aim from (`armGestureAim`); none
     /// for a gesture it was not drawn with, or an arm not modelled.
     pub fn arm_gesture_aim(&self, side: Side, gesture: &str) -> Option<Aim> {
         self.modelled.aim_of(side as usize, gesture)

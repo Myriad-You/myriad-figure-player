@@ -921,7 +921,7 @@ extension Arm3D {
             case .some(let was):
                 let w = gestures[was]
                 let hand = pose.hand
-                if was != gi && takesPicture(near: w.near, off: { handExactness(w.bound.drawnHand, hand, px: w.bound.px, full: 2, none: 12) },
+                if was != gi && takesPicture(near: w.near, off: { handExactness(w.bound.drawnHand, hand, px: w.bound.px, full: 2, none: 12, flat: w.bound.shape.flatHand) },
                                              drawn: gestures[gi].bound.drawnHand, hand: hand) {
                     worn = gi
                 }
