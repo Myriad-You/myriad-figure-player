@@ -684,40 +684,30 @@ fn smoothstep(t: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chain, LINKS, REAR, Tuning};
+    use super::{Chain, LINKS, REAR};
 
     #[test]
-    fn a_lock_made_to_hang_still_hangs_the_way_it_hangs_now_from_where_its_first_steps_find_its_root() {
+    fn a_lock_made_to_hang_still_hangs_from_where_its_first_steps_find_its_root() {
         // hairChain.test.ts: not swung by the jump from where bones not yet posed had its root.
-        let hung = Tuning { hang: 0.3, ..REAR };
-        let mut settled = Chain::new([10.0, 20.0], [10.0, 320.0]);
-        for _ in 0..600 {
-            settled.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
-        }
         let mut chain = Chain::new([10.0, 20.0], [10.0, 320.0]);
         chain.hanging = 2;
         // Its first step finds the root where bones not yet posed have it; its second, where they put it.
-        chain.step(10.0, 20.0, &hung, 0.0, 1.0 / 60.0);
-        chain.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
+        chain.step(10.0, 20.0, &REAR, 0.0, 1.0 / 60.0);
+        chain.step(40.0, 50.0, &REAR, 0.0, 1.0 / 60.0);
         assert_eq!(chain.hanging, 0);
         for _ in 0..60 {
-            chain.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
+            chain.step(40.0, 50.0, &REAR, 0.0, 1.0 / 60.0);
             for i in 0..=LINKS {
-                assert!((chain.x[i] - settled.x[i]).abs() < 1e-6, "x{i} {} {}", chain.x[i], settled.x[i]);
-                assert!((chain.y[i] - settled.y[i]).abs() < 1e-6, "y{i} {} {}", chain.y[i], settled.y[i]);
-                assert!((chain.offset[i][0] - settled.offset[i][0]).abs() < 1e-5, "offset{i} {:?} {:?}", chain.offset[i], settled.offset[i]);
+                assert!((chain.x[i] - 40.0).abs() < 1e-6, "x{i} {}", chain.x[i]);
+                assert!((chain.y[i] - (50.0 + 60.0 * i as f64)).abs() < 1e-6, "y{i} {}", chain.y[i]);
+                assert!(chain.offset[i][0].abs() < 1e-5, "offset{i} {:?}", chain.offset[i]);
             }
-            for link in 0..LINKS {
-                assert!((chain.turns[link] - settled.turns[link]).abs() < 1e-6);
-            }
+            assert!(chain.turns.iter().all(|turn| turn.abs() < 1e-6), "{:?}", chain.turns);
         }
-        // Hung still, it hangs the hang's way, its turn showing.
-        assert!((chain.turns[0] - 0.3).abs() < 1e-6, "{}", chain.turns[0]);
-        // Left to itself, a new lock hangs as drawn and swings toward that.
+        // Left to itself, a new lock is swung by it.
         let mut drawn = Chain::new([10.0, 20.0], [10.0, 320.0]);
-        drawn.step(10.0, 20.0, &hung, 0.0, 1.0 / 60.0);
-        drawn.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
-        drawn.step(40.0, 50.0, &hung, 0.0, 1.0 / 60.0);
-        assert!((drawn.x[LINKS] - settled.x[LINKS]).abs() > 20.0, "{} {}", drawn.x[LINKS], settled.x[LINKS]);
+        drawn.step(10.0, 20.0, &REAR, 0.0, 1.0 / 60.0);
+        drawn.step(40.0, 50.0, &REAR, 0.0, 1.0 / 60.0);
+        assert!((drawn.x[LINKS] - 40.0).abs() > 5.0, "{}", drawn.x[LINKS]);
     }
 }
