@@ -224,6 +224,45 @@ export class Anime25DArmVariants {
     return null
   }
 
+  /**
+   * The side's modelled arm made again from other pixels of the same layers (`atlas`), then drawn in place of the one
+   * shown, which is drawn until then and keeps its pose: an editor's preview (editMarks.ts). It fails, or is stopped,
+   * leaving the arm shown as it was.
+   */
+  * repaintSteps(side: Anime25DArmSide, layers: readonly Anime25DGpuLayer[], canvasHeight: number, gpu: Anime25DArmGpu, atlas: { read: ReadLayer; from: AtlasSource }): Steps<void> {
+    const shown = this.modelled[side]
+    const view = this.view
+    const runtime = arm3DRuntime()
+    if (!shown || !view || !runtime) return
+    const next = new runtime.Arm3DSide(view, shown.bases, { width: gpu.canvasWidth, height: canvasHeight }, shown.pieces)
+    // (No cloth is cut again: a cape is drawn from the atlas, not from the arm's pictures.)
+    const make = yield* next.bindSteps(layers, gpu.gl, gpu.atlas, undefined, atlas)
+    const worn = shown.worn3D()
+    const making = view.makingSteps(make())
+    try {
+      let step = making.next()
+      while (!step.done) {
+        // (Whatever is drawn between its steps is the arm shown: its layers keep their pictures until all is made.)
+        const made = next.worn3D()
+        for (const [layer, picture] of worn) layer.ownTexture = picture
+        try {
+          yield step.value
+        } finally {
+          for (const [layer, picture] of made) layer.ownTexture = picture
+        }
+        step = making.next()
+      }
+    } catch (error) {
+      // (Stopped between steps, what they made goes with their own clearing up.)
+      try {
+        making.throw(error)
+      } catch { /* the same error */ }
+      next.undo(worn)
+      throw error
+    }
+    shown.takeTextures(next, worn)
+  }
+
   private dropModelled(): void {
     for (const side of ['L', 'R'] as const) this.modelled[side]?.dispose()
     this.modelled = {}

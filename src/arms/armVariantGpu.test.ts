@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import test, { before } from 'node:test'
 import { loadArm3DRuntime } from '../arm3d/arm3dLoad'
 import { abortError, runSteps } from '../bind/steps'
+import { readLayerPixels } from '../render/webglRuntime'
 import { fakeGl, newGlLedger } from '../stage/stage.test-support'
 import { FIGURE_CANVAS, installPaintPage, modelledFigure } from './armFigure.test-support'
 import { Anime25DArmVariants } from './armVariantPresenter'
@@ -616,3 +617,55 @@ test('a side whose arm cannot be made is raised flat with nothing of it left on 
 // the one sleeve a standing figure's gestures share, once for each of them as they are let go; and, stopped or
 // failed once a gesture is whole, what both the view's `making` and the arm's own dispose let go. So the tests
 // hold it to this: only ever a texture, and never one an arm shown still draws with.
+
+test('an arm made again from other pixels takes the place of the one shown, posed as it is, with nothing left of either', () => {
+  const { ledger, gl, presenter, outfit, live, draw, done } = setUp()
+  try {
+    const { layers, binding } = outfit()
+    presenter.adopt(binding)
+    draw()
+    const { atlas } = modelledFigure()
+    const [left, right] = presenter.modelledArms()
+    const bounds = left.arm.gestures.map(g => g.bound)
+    const before = { textures: live('Texture'), left: new Set(left.arm.gestures.flatMap(g => boundTextures(g.bound).map(([, texture]) => texture))), right: right.arm.gestures.map(g => boundTextures(g.bound)) }
+    const pose = JSON.stringify(left.arm.frame()?.frame.pose)
+    const followed = layers.map(layer => [layer.followedByArms, layer.followers])
+    const again = () => presenter.repaintSteps('L', layers, FIGURE_CANVAS.height, { gl, atlas, canvasWidth: FIGURE_CANVAS.width }, { read: source => readLayerPixels(atlas, source), from: atlas })
+
+    // Stopped at any step, the arm shown is as it was.
+    let steps = 0
+    for (const counted = again(); !counted.next().done;) steps++
+    assertOnlyShownTextures(presenter, live('Texture'), 'made again', VIEW_TARGET.Texture)
+    assert.equal(live('Texture'), before.textures)
+    assert.ok(steps > 20, `${steps} steps`)
+    const shown = texturesShown(presenter)
+    for (let stop = 1; stop <= steps; stop += 3) {
+      const making = again()
+      for (let i = 0; i < stop; i++) {
+        making.next()
+        assert.deepEqual(texturesShown(presenter), shown, `step ${i}: what is drawn between steps`)
+      }
+      assert.throws(() => making.throw(abortError()), aborted)
+      assertOnlyShownTextures(presenter, live('Texture'), `stopped at ${stop}`, VIEW_TARGET.Texture)
+      assert.deepEqual(texturesShown(presenter), shown)
+      assert.deepEqual(layers.map(layer => [layer.followedByArms, layer.followers]), followed)
+    }
+
+    // The same arm, its gestures and its pose; every texture of its own another; the other side's untouched.
+    const now = presenter.modelledArms()
+    assert.equal(now[0].arm, left.arm)
+    assert.deepEqual(left.arm.gestures.map(g => g.bound), bounds)
+    left.arm.gestures.forEach((g, i) => assert.equal(g.bound, bounds[i]))
+    assert.equal(JSON.stringify(left.arm.frame()?.frame.pose), pose)
+    for (const g of left.arm.gestures) {
+      for (const [name, texture] of boundTextures(g.bound)) assert.ok(!before.left.has(texture), `${g.gesture}: ${name} is the one before`)
+    }
+    assert.deepEqual(right.arm.gestures.map(g => boundTextures(g.bound)), before.right)
+    draw()
+    assertOnlyTexturesTwice(ledger.twice, 'made again')
+    presenter.dispose()
+    assert.deepEqual(Object.values(ledger.live).filter(count => count !== 0), [])
+  } finally {
+    done()
+  }
+})

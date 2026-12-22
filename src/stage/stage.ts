@@ -38,6 +38,7 @@ import { Anime25DAccessoryGlints } from '../clothes/accessoryGlint'
 import { carryCollarClipOnFigure, deformCollarClipMesh, uploadCollarClipMesh } from '../clothes/collarRuntime'
 import { playPieces } from '../clothes/piecePlay'
 import { checkAdditions, holdsPieces, placeAddedLayers } from '../edit/editAddition'
+import { checkMarks, EditMarks } from '../edit/editMarks'
 import { applyEditPreview, checkTints, packageLayerOf } from '../edit/editPreview'
 import { Anime25DFaceFrames } from '../face/faceFrames'
 import { SpinnerSticker } from '../face/spinnerSticker'
@@ -129,6 +130,8 @@ export class Anime25DStage<Measured = unknown> {
   private readonly closedEyes: Anime25DClosedEyePresentation
   private readonly body: Anime25DBodyFrames
   private readonly armVariants = new Anime25DArmVariants()
+  /** What its recolours' marks paint on the atlas (editMarks.ts). */
+  private readonly marks = new EditMarks(this.armVariants, () => this.redrawLive())
   private readonly face: Anime25DFaceFrames
   private readonly poseInertia = new Anime25DPoseInertia()
   private readonly gestureCarry = new Anime25DGestureCarry()
@@ -139,6 +142,10 @@ export class Anime25DStage<Measured = unknown> {
   private disposed = false
   /** While a swap's modelled arms are made: its layers are taken, its arms not yet. */
   private making = false
+  /** What a preview's colours are put on, read of the live package as it was prepared. */
+  private previewed: PreparedSwap<Measured>['previewed'] = { sources: [], canvas: { width: 1, height: 1 } }
+  /** Whether the live layers' arms are theirs: not while an outfit is being taken. */
+  private armsIn = false
   /** A resize cleared the canvas while an outfit was being taken in: it is drawn as soon as the outfit is in. */
   private owesFrame = false
   private atlasAbort: AbortController | null = null
@@ -279,6 +286,12 @@ export class Anime25DStage<Measured = unknown> {
       releaseSwap(this.parts, next)
       throw abortError(signal)
     }
+    // (An arm a preview is making is of the outfit that goes.)
+    await this.marks.stop()
+    if (stopped()) {
+      releaseSwap(this.parts, next)
+      throw abortError(signal)
+    }
     const taking = runStepsSliced(this.commitSwap(next, image, pieces), { signal: this.takingAbort.signal })
     this.taking = taking.then(() => {}, () => {})
     try {
@@ -296,6 +309,9 @@ export class Anime25DStage<Measured = unknown> {
     this.holdsPieces = pieces
     releaseCompiledGpu(this.gl, this.layers, this.collarClip, this.atlasTexture)
     this.lighting.setAtlas(this.gl, null)
+    this.marks.reset()
+    this.armsIn = false
+    this.previewed = next.previewed
     this.atlasTexture = prepared.texture
     this.atlasTexelsPerUnit = next.texelsPerUnit
     this.updateAtlasSampling()
@@ -314,6 +330,7 @@ export class Anime25DStage<Measured = unknown> {
     } finally {
       this.making = false
     }
+    this.armsIn = true
     // A preview changed while the arms were made is placed now.
     this.takeAdditions()
     this.driving.bindCapabilities(next.capabilities)
@@ -376,6 +393,7 @@ export class Anime25DStage<Measured = unknown> {
   previewEdits(preview: Readonly<Anime25DEditPreview> | null): void {
     checkAdditions(preview?.added ?? [])
     checkTints(preview?.recolor ?? [])
+    checkMarks(preview?.recolor ?? [])
     const drawn = this.drawn !== null
     // Placed first: one that cannot be made (a lost context) throws with the preview before still shown.
     const changed = !this.disposed && !this.making && this.layers.length > 0 && this.placeAdditions(preview?.added ?? [])
@@ -397,9 +415,21 @@ export class Anime25DStage<Measured = unknown> {
     }
   }
 
+  /** The live figure drawn as it stands, if it was and nothing else is shown: a preview's arm is made. */
+  private redrawLive(): void {
+    if (!this.disposed && !this.making && this.drawn !== null && !this.poses.showing) this.draw()
+  }
+
   /** Each live layer's look for the preview; an addition's opacity is its own drawn layer's. */
   private applyPreview(): void {
     const added = new Map(this.added.entries.flatMap(({ addition, layer }) => layer ? [[layer, addition] as const] : []))
+    const recolor = this.editPreview?.recolor ?? []
+    if ((recolor.length > 0 || this.marks.any) && !this.disposed && this.armsIn && this.atlasImage && this.atlasTexture) {
+      const { gl, program, atlasImage: atlas, atlasTexture: texture } = this
+      const { sources, canvas: { width: canvasWidth, height: canvasHeight } } = this.previewed
+      const layers = this.layers.filter(layer => !added.has(layer))
+      this.marks.show({ gl, layers, sources, atlas, texture, canvasHeight, arm: { gl, atlas, canvasWidth, texture, program } }, recolor)
+    }
     applyEditPreview(this.layers, this.editPreview, added)
   }
 
@@ -733,6 +763,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.atlasAbort = null
     this.takingAbort.abort()
     this.atlasReader.dispose()
+    this.marks.reset()
     this.armVariants.dispose()
     this.glints?.dispose()
     this.glints = null

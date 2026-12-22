@@ -49,6 +49,21 @@ export interface Anime25DEditRecolor {
   lightness: number
   /** The step's `tint`: what the shifted colours are then multiplied by. */
   tint?: Readonly<Anime25DEditTint>
+  /** The piece the layers are of, as the step's `target` names it: its regions in the arms' layers turn with them. */
+  piece?: string
+  /** More of the arms' pictures that turns with them, as `region` steps not saved yet would mark it for the piece. */
+  marks?: readonly Readonly<Anime25DEditMark>[]
+}
+
+/** The fields of a `region` step (docs/edit-record.md §4.11), with the mask itself. */
+export interface Anime25DEditMark {
+  /** The arm's layer, by the package's name for it. */
+  layer: string
+  /** In where its alpha is at least 128; one pixel to one canvas pixel. The same `pixels` again are taken as unchanged. */
+  mask: { width: number; height: number; pixels: Uint8ClampedArray }
+  /** Its top-left corner on the canvas. */
+  x: number
+  y: number
 }
 
 /** A colour (`#rrggbb`, lowercase) and how much of it, in percent: 0 leaves the pixels, 100 is the whole of it. */

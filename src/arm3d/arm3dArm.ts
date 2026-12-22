@@ -1108,6 +1108,48 @@ export class Arm3DSide {
     return { uv, idx: indices }
   }
 
+  /** Of each of its gestures' layers, the picture it is drawn from now: to be put back (`undo`), or let go (`takeTextures`). */
+  worn3D(): Map<Anime25DGpuLayer, Anime25DGpuLayer['ownTexture']> {
+    return new Map(this.given.map((layer) => [layer, layer.ownTexture]))
+  }
+
+  /**
+   * Takes the textures of `next`, the same side made again from other pixels, in place of its own, which go; its pose,
+   * its motion and what it follows stay. `next` is not to be used after. `worn`: its layers' pictures before.
+   */
+  takeTextures(next: Arm3DSide, worn: ReturnType<Arm3DSide['worn3D']>): void {
+    for (const g of this.gestures) {
+      const made = next.gestures.find((it) => it.layer === g.layer)
+      if (!made) continue
+      const before = { ...g.bound }
+      const { shape, elbowTwist } = g.bound
+      // (The same objects still: a frame's drawing and a pose name the gesture by its bound arm, its motion holds the shape.)
+      Object.assign(shape, { worn: made.bound.shape.worn, restBand: made.bound.shape.restBand })
+      Object.assign(g.bound, made.bound, { shape, elbowTwist })
+      g.own.ink = made.own.ink
+      this.view.release(before)
+    }
+    for (const [layer, texture] of worn) {
+      if (texture && texture !== layer.ownTexture) this.view.releaseTexture(texture.texture)
+    }
+    arm3DUnfollow(next.following)
+    next.following = []
+  }
+
+  /** Lets go what a side made again had made when it failed or was stopped, the layers' pictures (`worn`) as they were. */
+  undo(worn: ReturnType<Arm3DSide['worn3D']>): void {
+    const followers = this.bases.map((base) => base.followers)
+    for (const [layer, texture] of worn) {
+      if (layer.ownTexture === texture) layer.ownTexture = null
+    }
+    this.dispose()
+    for (const [layer, texture] of worn) {
+      layer.ownTexture = texture
+      layer.follows = true
+    }
+    this.bases.forEach((base, i) => { base.followers = followers[i] })
+  }
+
   dispose(): void {
     arm3DUnfollow(this.following)
     this.following = []
