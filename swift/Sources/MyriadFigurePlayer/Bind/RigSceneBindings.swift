@@ -33,16 +33,18 @@ public struct RigSceneBindings: Sendable {
         // and a debug build's would not fit them on a background thread's 512 KB.)
         for g in geometry.layers { try Self.bind(g,geometry: geometry,chestWeights: chestWeights,figure: figure,bodyKeys: bodyKeys,limbs: limbs,layers: &layers,hosts: &hosts,surfaceLayers: &surfaceLayers,limbSources: &limbSources) }
         let surfaces = try RigSurfaceBindings(layers: surfaceLayers,images: geometry.artwork.images,anchors: .init(neckTop: a.neckTop,neckBottom: a.neckBottom),chestWeights: chestWeights,canvasWidth: document.pixelCanvas.width,turnKeyforms: document.turnKeyforms,bodyTurnKeyforms: bodyKeys,standingLeg: RigBodyTurnKeyforms.standingLeg(a),hanging: .init(parts: document.partProfile,face: a.face),torsoImages: geometry.artwork.unplained,wornTop: geometry.artwork.wornTop,limbs: .init(layers: limbs,sources: limbSources,images: geometry.artwork.images))
-        for i in layers.indices {
-            let entry = surfaces.attachments.entries[i]
-            layers[i].earwear = entry.earwear
-            // What stands on a standing limb stands by its bones and column (standOnLimb); what keeps its anchor rides it whole.
-            if let limb = entry.limb { layers[i].local.stand(on: limb); hosts[layers[i].id]!.binding = layers[i].local.secondary }
-            layers[i].hangsWhole = entry.hangsWhole
-        }
+        for i in layers.indices { Self.take(surfaces.attachments.entries[i],into: &layers[i],hosts: &hosts) }
         for i in layers.indices where surfaces.uncacheable.contains(layers[i].id) { layers[i].deformationPlan.cacheable = false }
         texturePatches = try geometry.artwork.texturePatches(shoulderContactIDs: Set(surfaces.contacts.keys))
         self.geometry = geometry; self.chestWeightField = chestWeights; self.layers = layers; self.hosts = hosts; self.surfaces = surfaces
+    }
+    /// What a layer has of its attachment, once bound. (On its own: off the stack while the surfaces are bound, the deepest
+    /// making her goes.)
+    private static func take(_ entry: RigAttachmentBindings.Entry, into layer: inout Layer, hosts: inout [Int:RigLayerAttachment.Host]) {
+        layer.earwear = entry.earwear
+        // What stands on a standing limb stands by its bones and column (standOnLimb); what keeps its anchor rides it whole.
+        if let limb = entry.limb { layer.local.stand(on: limb); hosts[layer.id]!.binding = layer.local.secondary }
+        layer.hangsWhole = entry.hangsWhole
     }
     /// One layer of `init`: its own deformation, its hair and piece, and itself as what hangs from it reads it.
     private static func bind(_ g: RigSceneGeometry.Layer, geometry: RigSceneGeometry, chestWeights: RigChestPhysics.WeightField?, figure: RigFigureSkeleton.Rest?, bodyKeys: RigTurnKeyforms.Keyforms?, limbs: [RigFigureColumns.Limb], layers: inout [Layer], hosts: inout [Int:RigLayerAttachment.Host], surfaceLayers: inout [RigSurfaceBindings.Layer], limbSources: inout [Int:RigFigureColumns.Limb]) throws {
