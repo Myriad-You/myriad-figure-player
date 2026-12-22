@@ -1461,12 +1461,18 @@ order is `fill`, `tongue`, `teeth`, `line`.
 The upper lid is the line between the shut one (itself between `shutLine` and `smileLine` by `eyeSmile`) and `open`, by
 `g`. Every layer goes by its place along its own line and its height over it, and keeps its thickness where the line is
 steeper or flatter. The white lies between the upper lid and the lower one, and none of it shows over the lash; the iris
-is not pressed flat, it is cut by the white. Under `g` 0.27 the lash is drawn together to the line's own thickness;
+is not pressed flat, it is cut by the white. What the lash has under the upper lid keeps its share of the way between
+the two, so the ink of the outer corner folds up with the lids. Closing, the lower lid comes up some way to meet the
+upper one. Under `g` 0.27 the lash is drawn together to the line's own thickness;
 `smile` (or `shut`) comes in over it from 0.30 to 0.16, and the lash goes from 0.16 to 0.02. Smiling, the lower lid comes
 up as an arch, `smileLine`'s own. A blink and a smile are the one motion to two lines.
 
 **The mouth.** Its lips are `rest` when shut and otherwise lines of `ah` and `ee` mixed, at the size `talk` has for the
-shape: open is `ah`, wide is `ee`, narrow mostly `ee`, round an oval. It opens to the size it is drawn at only with
+shape: open is `ah`, wide is `ee`, narrow mostly `ee`, round an oval. Both vowels are drawn smiling, and the corners are
+up as drawn only as far as the face smiles (`lipCurve` or `eyeSmile`, in full from 0.5): with a still face they lie
+near the middle of the opening's height, and a crying mouth's at the bottom of it. A mouth at the size it is drawn at
+(below) has its corners as drawn too. The teeth show only in the open and
+the wide shape (and a maniac's), once the lips are some ten widths of the outline apart. It opens to the size it is drawn at only with
 `jaw` past 0.6 together with `eyeSmile` past 0.55 or `eyeWide` past 0.2: a laugh, a start. However loud she speaks with
 a still face it does not. The outline keeps its thickness; the teeth hang from the upper lip, the tongue lies on the
 lower one. Without layers of their own for them, a maniac's and a crying mouth are made of the same lines. Another

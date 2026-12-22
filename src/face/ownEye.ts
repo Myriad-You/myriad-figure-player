@@ -38,11 +38,8 @@ const SMILE_WAITS = 0.8
 const LID_ROUNDING = 0.06
 const WIDE_UPPER_LIFT = 0.2
 const WIDE_LOWER_DROP = 0.06
-/** Between these shares of the way from the upper lid to the lower one, the lash drawing passes from the one to the other. */
-const LOWER_LASH_FROM = 0.5
-const LOWER_LASH_BY = 0.7
-/** Narrower than this share of the eye's height, the eye's corner is all upper lash. */
-const CORNER_GAP = 0.3
+/** Where the lids are nearer than this share of the eye's height is its corner: what the lash has under it there closes with them. */
+const CORNER_GAP = 0.5
 
 export interface OwnEyeBinding {
   side: 'L' | 'R'
@@ -107,8 +104,10 @@ export function poseOwnEye(own: OwnEyeBinding, driver: Readonly<Anime25DDriver>,
   const s = share(driver.eyeSmile)
   const wide = share(driver.eyeWide)
   now.open = g
-  now.upper.x0 = now.lower.x0 = mix(mix(shut.x0, smile.x0, s), open.x0, g)
-  now.upper.x1 = now.lower.x1 = mix(mix(shut.x1, smile.x1, s), open.x1, g)
+  // The corners are drawn in to the line's ends late, when there is little left between the lids for them to pull along.
+  const spread = 1 - (1 - g) ** 2
+  now.upper.x0 = now.lower.x0 = mix(mix(shut.x0, smile.x0, s), open.x0, spread)
+  now.upper.x1 = now.lower.x1 = mix(mix(shut.x1, smile.x1, s), open.x1, spread)
   // The smile comes up from under the eye as an arch, her smiling line's own, and meets the lash as it comes down.
   const lowered = eye.y0 + height * SMILE_LOWER - smile.y[CURVE_STEPS / 2]!
   const waits = g * mix(height * SMILE_WAITS + lowered, lowered, s) + (1 - g) * (1 - s) * height * SMILE_WAITS
@@ -144,7 +143,7 @@ export function poseOwnEye(own: OwnEyeBinding, driver: Readonly<Anime25DDriver>,
 /** Moves a point of one of the eye's layers, at rest at `point`, to where the eye has it this frame. */
 export function deformOwnEyePoint(own: Readonly<OwnEyeBinding>, part: OwnEyePart, point: { x: number, y: number }): void {
   const { now } = own
-  const { upper, lower } = now
+  const { upper } = now
   const rest = part === 'shut' ? own.shut : part === 'smile' ? own.smile : own.open
   const width = rest.x1 - rest.x0
   const at = (point.x - rest.x0) / width
@@ -160,13 +159,7 @@ export function deformOwnEyePoint(own: Readonly<OwnEyeBinding>, part: OwnEyePart
     const offset = point.y - over
     const drawn = offset * strokeScale(slopeAt(rest.y, width, at), slopeAt(upper.y, upper.x1 - upper.x0, t))
     y = upperY + drawn
-    if (part === 'lash') {
-      const thin = Math.max(-own.lineWidth * 0.6, Math.min(0, drawn))
-      y = upperY + mix(thin, drawn, now.loose)
-      const gap = Math.max(lineAt(own.lower.y, at) - over, own.height * CORNER_GAP)
-      const below = smoothstep((offset / gap - LOWER_LASH_FROM) / (LOWER_LASH_BY - LOWER_LASH_FROM))
-      if (below > 0) y = mix(y, lineAt(lower.y, t) + (point.y - lineAt(own.lower.y, at)) * smoothstep(now.open / GATHER_BY), below)
-    }
+    if (part === 'lash') y = upperY + (offset > 0 ? underLash(own, at, t, offset) : mix(Math.max(-own.lineWidth * 0.6, drawn), drawn, now.loose))
   }
   if (now.scale !== 1 || now.turn !== 0 || now.dropY !== 0) {
     const cx = (own.eye.x0 + own.eye.x1) / 2
@@ -180,6 +173,21 @@ export function deformOwnEyePoint(own: Readonly<OwnEyeBinding>, part: OwnEyePart
   }
   point.x = x
   point.y = y
+}
+
+/**
+ * How far under the upper lid what the lash drawing has `offset` under it now is. It keeps its share of the way between
+ * the lids, as the white beside it does, so the outer corner's ink folds up as one piece; the lower lashes go with the
+ * lower lid, and keep their length but in the corners.
+ */
+function underLash(own: Readonly<OwnEyeBinding>, at: number, t: number, offset: number): number {
+  const { now } = own
+  const gap = Math.max(0, lineAt(own.lower.y, at) - lineAt(own.open.y, at))
+  const gapNow = Math.max(0, lineAt(now.lower.y, t) - lineAt(now.upper.y, t))
+  const corner = 1 - smoothstep(gap / (own.height * CORNER_GAP))
+  // (Eyes opened wider than drawn part the lids, not the corner's ink: there is no way between them to keep a share of.)
+  const between = gap > 0 ? Math.min(offset, gap) / gap * (Math.min(gapNow, gap) + Math.max(0, gapNow - gap) * (1 - corner)) : 0
+  return between * mix(1, now.loose, corner) + Math.max(0, offset - gap) * mix(smoothstep(now.open / GATHER_BY), now.open * now.loose, corner)
 }
 
 /**

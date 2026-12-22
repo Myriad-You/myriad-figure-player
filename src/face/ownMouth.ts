@@ -3,7 +3,7 @@ import type { OwnMouth, OwnSize, OwnVowel } from '../package/ownFace'
 import type { Anime25DPlaybackAnchors } from '../package/types'
 import type { MouthBox, MouthMorphState } from './mouthRuntime'
 import type { Line } from './ownCurve'
-import { clamp, CURVE_STEPS, lineAt, lineOf, mix, newLine, slopeAt, smoothstep, strokeScale } from './ownCurve'
+import { clamp, CURVE_STEPS, lineAt, lineOf, mix, newLine, slopeAt, smoothstep } from './ownCurve'
 
 // A mouth opened as a drawn one is: one drawing (the figure's own "ah": the inside, the tongue, the upper teeth, the
 // outline), its lips run along lines between the closed mouth's own line and the lines of her "ah" and her "ee". Every
@@ -12,15 +12,33 @@ import { clamp, CURVE_STEPS, lineAt, lineOf, mix, newLine, slopeAt, smoothstep, 
 export type OwnMouthPart = 'closed' | 'fill' | 'line' | 'tongue' | 'teeth'
 type Shape = 'open' | 'wide' | 'round' | 'narrow' | 'maniac' | 'cry'
 
-/** What each shape is: how much of the "ee" there is in it, how far it is rounded to an oval, and how its corners hang (of its height). */
-const SHAPES: Readonly<Record<Shape, { ee: number, oval: number, hang: number }>> = {
-  open: { ee: 0, oval: 0, hang: 0 },
-  wide: { ee: 1, oval: 0, hang: 0 },
-  round: { ee: 0, oval: 0.8, hang: 0 },
-  narrow: { ee: 0.7, oval: 0.35, hang: 0 },
-  maniac: { ee: 0.45, oval: 0, hang: -0.1 },
-  cry: { ee: 0.35, oval: 0.1, hang: 0.42 },
+/**
+ * What each shape is: how much of the "ee" there is in it, how far it is rounded to an oval, and whether its teeth
+ * show. The drawn vowels smile, their corners up at the upper lip. With a still face the corners lie `corner` of the
+ * height down from the top of the upper lip instead, and the lower lip is lifted by `lift` of it at its middle.
+ */
+const SHAPES: Readonly<Record<Shape, { ee: number, oval: number, teeth: number, corner: number, lift: number }>> = {
+  open: { ee: 0, oval: 0, teeth: 1, corner: 0.33, lift: 0 },
+  wide: { ee: 1, oval: 0, teeth: 1, corner: 0.42, lift: 0 },
+  round: { ee: 0, oval: 0.85, teeth: 0, corner: 0.5, lift: 0 },
+  narrow: { ee: 0.7, oval: 0.2, teeth: 0, corner: 0.45, lift: 0 },
+  maniac: { ee: 0.45, oval: 0, teeth: 1, corner: 0, lift: 0 },
+  cry: { ee: 0.35, oval: 0, teeth: 0, corner: 0.92, lift: 0.2 },
 }
+/** How square a still mouth is: its lips fall to the corners by this power of the way out from the middle. */
+const STILL_SQUARE = 2.5
+/** The corners are up as drawn from this much of a smile. */
+const SMILE_BY = 0.5
+/** The teeth come in while the opening grows between these many widths of the outline: in less room they are a smear. */
+const TEETH_FROM = 7
+const TEETH_BY = 14
+/** A still mouth's teeth: this share of a smile's, and at the corners this much less again, their under edge flatter than the lip. */
+const STILL_TEETH = 0.55
+const STILL_TEETH_CORNER = 0.6
+/** Open enough to show any, they show no less than this many widths of the outline: less is a second line under the lip. */
+const TEETH_LEAST = 2.6
+/** Parted this far, the lips have left the closed line's own wobbles for its plain curve. */
+const PLAIN_BY = 0.12
 const SHAPE_NAMES = Object.keys(SHAPES) as Shape[]
 /** The two the package gives no size for, of the wide mouth's width and the open one's height. */
 const MANIAC_SIZE = [1.25, 1.8] as const
@@ -41,6 +59,8 @@ const RIM = 1.3
 
 export interface OwnMouthBinding {
   rest: Line
+  /** The same line without its wobbles: what the parted lips leave from. */
+  plain: Line
   /** The drawing's lips: its "ah" as drawn. */
   upper: Line
   lower: Line
@@ -64,6 +84,8 @@ export interface OwnMouthNow {
   upper: Line
   lower: Line
   teeth: number
+  /** How much less of the teeth there is at the corners. */
+  teethTaper: number
   tongue: number
   closedShown: number
   openShown: number
@@ -77,8 +99,10 @@ export interface OwnMouthNow {
 
 export function bindOwnMouth(own: Readonly<OwnMouth>): OwnMouthBinding {
   const vowels = [vowelOf(own.ah), vowelOf(own.ee)] as const
+  const rest = lineOf(own.rest)
   return {
-    rest: lineOf(own.rest),
+    rest,
+    plain: plainOf(rest),
     upper: vowels[0].upper,
     lower: vowels[0].lower,
     vowels,
@@ -87,8 +111,32 @@ export function bindOwnMouth(own: Readonly<OwnMouth>): OwnMouthBinding {
     maniacSize: maniacSize(own.talk, vowels),
     teeth: Math.max(1, vowels[0].teeth * vowels[0].height),
     tongue: Math.max(1, vowels[0].tongue * vowels[0].height),
-    now: { open: 0, upper: newLine(), lower: newLine(), teeth: 0, tongue: 0, closedShown: 1, openShown: 0, lipCurve: 0, scale: 1, dropY: 0, turn: 0, sob: 0, jawDrop: 0 },
+    now: { open: 0, upper: newLine(), lower: newLine(), teeth: 0, teethTaper: 0, tongue: 0, closedShown: 1, openShown: 0, lipCurve: 0, scale: 1, dropY: 0, turn: 0, sob: 0, jawDrop: 0 },
   }
+}
+
+/** The parabola nearest a line. */
+function plainOf(line: Readonly<Line>): Line {
+  const plain = newLine()
+  plain.x0 = line.x0
+  plain.x1 = line.x1
+  let [n, uu, uuuu, y, uy, uuy] = [0, 0, 0, 0, 0, 0]
+  for (let i = 0; i <= CURVE_STEPS; i++) {
+    const u = 2 * i / CURVE_STEPS - 1
+    const at = line.y[i]!
+    n++
+    uu += u * u
+    uuuu += u ** 4
+    y += at
+    uy += u * at
+    uuy += u * u * at
+  }
+  const bend = (n * uuy - uu * y) / (n * uuuu - uu * uu)
+  for (let i = 0; i <= CURVE_STEPS; i++) {
+    const u = 2 * i / CURVE_STEPS - 1
+    plain.y[i] = (y - bend * uu) / n + uy / uu * u + bend * u * u
+  }
+  return plain
 }
 
 function vowelOf(own: Readonly<OwnVowel>): Vowel {
@@ -105,6 +153,11 @@ function vowelOf(own: Readonly<OwnVowel>): Vowel {
  */
 export function ownMouthFull(driver: Readonly<Pick<Anime25DDriver, 'jaw' | 'eyeSmile' | 'eyeWide'>>): number {
   return smoothstep((driver.jaw - 0.6) / 0.35) * Math.max(smoothstep((driver.eyeSmile - 0.55) / 0.35), smoothstep((driver.eyeWide - 0.2) / 0.25))
+}
+
+/** How far her face smiles: how far her speaking mouth's corners are up. */
+function smiling(driver: Readonly<Pick<Anime25DDriver, 'lipCurve' | 'eyeSmile'>>): number {
+  return smoothstep(Math.max(driver.lipCurve, driver.eyeSmile) / SMILE_BY)
 }
 
 function maniacSize(talk: OwnMouth['talk'], [ah, ee]: readonly [Vowel, Vowel]): OwnSize {
@@ -124,13 +177,14 @@ export interface OwnMouthInput {
 
 /** Takes the driver's mouth for this frame. */
 export function poseOwnMouth(own: OwnMouthBinding, input: Readonly<OwnMouthInput>): void {
-  const { now, rest, talk } = own
+  const { now, rest, plain, talk } = own
   const { driver, morph } = input
   const maniac = clamp(input.maniac, 0, 1)
   const cry = clamp(input.cry, 0, 1) * (1 - maniac)
   // (What a maniac's and a crying mouth leave: the shapes are places, and have to come to one whole.)
   const speaking = 1 - maniac - cry
   const full = ownMouthFull(driver)
+  const smile = Math.max(full, smiling(driver))
   // (morph.openMix already takes a maniac's in.)
   const open = Math.max(morph.openMix * (1 - cry), maniac, cry * 0.9)
   weights.wide = morph.wide * speaking
@@ -152,6 +206,7 @@ export function poseOwnMouth(own: OwnMouthBinding, input: Readonly<OwnMouthInput
   let x0 = 0
   let x1 = 0
   let teeth = 0
+  let toothed = 0
   let tongue = 0
   const { upper, lower } = now
   upper.y.fill(0)
@@ -165,7 +220,8 @@ export function poseOwnMouth(own: OwnMouthBinding, input: Readonly<OwnMouthInput
     const centre = mix(ah.centre, ee.centre, shape.ee)
     x0 += weight * (centre - width / 2)
     x1 += weight * (centre + width / 2)
-    teeth += weight * mix(ah.teeth, ee.teeth, shape.ee) * height
+    teeth += weight * mix(ah.teeth, ee.teeth, shape.ee) * height * shape.teeth
+    toothed += weight * shape.teeth
     tongue += weight * mix(ah.tongue, ee.tongue, shape.ee) * height
     const byAh = height / ah.height
     const byEe = height / ee.height
@@ -175,20 +231,29 @@ export function poseOwnMouth(own: OwnMouthBinding, input: Readonly<OwnMouthInput
     for (let i = 0; i <= CURVE_STEPS; i++) {
       const u = 2 * i / CURVE_STEPS - 1
       const oval = Math.sqrt(Math.max(0, 1 - u * u)) * (bottom - top) / 2
-      const hang = shape.hang * height * (u * u - 0.35)
-      upper.y[i]! += weight * (mix(at('upper', i), (top + bottom) / 2 - oval, shape.oval) + hang)
-      lower.y[i]! += weight * (mix(at('lower', i), (top + bottom) / 2 + oval, shape.oval) + hang)
+      const out = Math.abs(u) ** STILL_SQUARE
+      const stillUpper = top + (bottom - top) * shape.corner * out
+      const stillLower = bottom - (bottom - top) * ((1 - shape.corner) * out + shape.lift * (1 - u * u))
+      const up = name === 'maniac' ? 1 : name === 'cry' ? 0 : smile
+      upper.y[i]! += weight * mix(mix(stillUpper, at('upper', i), up), (top + bottom) / 2 - oval, shape.oval)
+      lower.y[i]! += weight * mix(mix(stillLower, at('lower', i), up), (top + bottom) / 2 + oval, shape.oval)
     }
   }
   const corners = Math.min(1, open / CORNERS_BY)
   upper.x0 = lower.x0 = mix(rest.x0, x0, corners)
   upper.x1 = lower.x1 = mix(rest.x1, x1, corners)
+  const parted = smoothstep(open / PLAIN_BY)
+  let room = 0
   for (let i = 0; i <= CURVE_STEPS; i++) {
-    upper.y[i] = mix(rest.y[i]! - own.lineWidth / 2, upper.y[i]!, open)
-    lower.y[i] = mix(rest.y[i]! + own.lineWidth / 2, lower.y[i]!, open)
+    const from = mix(rest.y[i]!, plain.y[i]!, parted)
+    upper.y[i] = mix(from - own.lineWidth / 2, upper.y[i]!, open)
+    lower.y[i] = mix(from + own.lineWidth / 2, lower.y[i]!, open)
+    room = Math.max(room, lower.y[i]! - upper.y[i]!)
   }
   now.open = open
-  now.teeth = teeth * mix(TEETH_PARTED, 1, open)
+  const up = Math.max(smile, maniac)
+  now.teethTaper = STILL_TEETH_CORNER * (1 - up)
+  now.teeth = Math.max(teeth * mix(STILL_TEETH, 1, up) * mix(TEETH_PARTED, 1, open), toothed * TEETH_LEAST * own.lineWidth) * smoothstep((room / own.lineWidth - TEETH_FROM) / (TEETH_BY - TEETH_FROM))
   now.tongue = tongue * mix(TONGUE_PARTED, 1, open)
   now.closedShown = smoothstep((CLOSED_BY - open) / SWAP)
   now.openShown = smoothstep((open - OPEN_FROM) / SWAP)
@@ -265,15 +330,27 @@ export function deformOwnMouthPoint(own: Readonly<OwnMouthBinding>, part: OwnMou
     const lowerRest = lineAt(own.lower.y, from)
     const upperY = lineAt(upper.y, t)
     const lowerY = lineAt(lower.y, t)
-    if (part === 'teeth') { y = upperY + (point.y - upperRest) * now.teeth / own.teeth
+    if (part === 'teeth') { y = upperY + (point.y - upperRest) * now.teeth * (1 - now.teethTaper * Math.min(1, Math.abs(2 * t - 1)) ** STILL_SQUARE) / own.teeth
 }
     else if (part === 'tongue') { y = lowerY + (point.y - lowerRest) * (now.tongue / own.tongue)
 }
     else {
       const height = Math.max(0.01, lowerY - upperY)
       const drawn = Math.max(0.01, lowerRest - upperRest)
-      y = upperY + stretched(point.y - upperRest, drawn, height,
-        Math.min(rim, drawn / 2, height / 2) * strokeScale(slopeAt(own.upper.y, span, from), slopeAt(upper.y, width, t)), Math.min(rim, drawn / 2))
+      // Down the canvas a stroke is as much taller as its lip is steep, there where it was drawn and here where it lies.
+      const topRest = upright(slopeAt(own.upper.y, span, from))
+      const bottomRest = upright(slopeAt(own.lower.y, span, from))
+      const top = upright(slopeAt(upper.y, width, t))
+      const bottom = upright(slopeAt(lower.y, width, t))
+      const down = point.y - upperRest
+      if (down <= 0) { y = upperY + down * top / topRest
+}
+      else if (down >= drawn) { y = lowerY + (down - drawn) * bottom / bottomRest
+}
+      else {
+        y = upperY + stretched(down, drawn, height, Math.min(rim * top, height / 2), Math.min(rim * topRest, drawn / 2),
+          Math.min(rim * bottom, height / 2), Math.min(rim * bottomRest, drawn / 2))
+      }
     }
   }
   const u = 2 * t - 1
@@ -297,16 +374,21 @@ export function deformOwnMouthPoint(own: Readonly<OwnMouthBinding>, part: OwnMou
   point.y = y
 }
 
+/** How much taller than thick a stroke along `slope` is, down the canvas. */
+function upright(slope: number): number {
+  return Math.min(6, Math.sqrt(1 + slope * slope))
+}
+
 /**
- * A place `at` along a length `from` laid on a length `to`: within `edge` of either end it is laid out over `kept`,
- * and between them evenly. Past the ends it goes on unstretched.
+ * A place `at` along a length `from` laid on a length `to`: within `edge` of the start it is laid out over `kept`, within
+ * `endEdge` of the end over `endKept`, and between them evenly. Past the ends it goes on unstretched.
  */
-function stretched(at: number, from: number, to: number, kept: number, edge: number): number {
+function stretched(at: number, from: number, to: number, kept: number, edge: number, endKept = kept, endEdge = edge): number {
   if (at <= 0) return at
   if (at >= from) return to + at - from
   if (at < edge) return at * kept / edge
-  if (at > from - edge) return to - (from - at) * kept / edge
-  return kept + (at - edge) * (to - 2 * kept) / Math.max(0.01, from - 2 * edge)
+  if (at > from - endEdge) return to - (from - at) * endKept / endEdge
+  return kept + (at - edge) * (to - kept - endKept) / Math.max(0.01, from - edge - endEdge)
 }
 
 function sizeOf(out: [number, number], talk: readonly [number, number], width: number, height: number, full: number): void {

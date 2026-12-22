@@ -1,7 +1,7 @@
 import type { OwnMouth } from '../package/ownFace'
 import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DLayerBinding } from './layerBinding'
-import { lineAt } from '../face/ownCurve'
+import { lineAt, slopeAt } from '../face/ownCurve'
 import { localToAtlasUv } from './atlasUv'
 
 /** The outline takes this many rows of cells along either lip, over this many of its widths. */
@@ -27,15 +27,18 @@ export function layAlongLips(binding: Anime25DLayerBinding, source: Readonly<Pic
     const t = (x - ah.x0) / width
     const top = lineAt(ah.upper, t)
     const height = Math.max(0, lineAt(ah.lower, t) - top)
-    const rim = Math.min(lineWidth * RIM, height / 3)
+    // (A steep lip's stroke is that much taller.)
+    const rimOf = (lip: readonly number[]) => Math.min(lineWidth * RIM * Math.min(6, Math.hypot(1, slopeAt(lip, width, t))), height / 3)
+    const rim = rimOf(ah.upper)
+    const under = rimOf(ah.lower)
     const inner = rows - 2 - 2 * RIM_ROWS
     for (let row = 0; row <= rows; row++) {
       const down = row - 1
       const up = rows - 1 - row
       const y = row === 0 ? source.y : row === rows ? bottom
         : down <= RIM_ROWS ? top + rim * down / RIM_ROWS
-          : up <= RIM_ROWS ? top + height - rim * up / RIM_ROWS
-            : top + rim + (height - 2 * rim) * (down - RIM_ROWS) / inner
+          : up <= RIM_ROWS ? top + height - under * up / RIM_ROWS
+            : top + rim + (height - rim - under) * (down - RIM_ROWS) / inner
       const i = (row * (cols + 1) + col) * 2
       rest[i] = x
       rest[i + 1] = within(y, source.y, bottom)

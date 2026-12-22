@@ -59,6 +59,34 @@ test('a closing eye only ever closes, and its white never shows over its lash', 
   assert.ok(last < 1e-6)
 })
 
+test('the ink of the outer corner folds up with the lids, and never hangs under them', () => {
+  let first = 0
+  let last = Infinity
+  for (let lid = 1; lid >= 0.3; lid -= 0.05) {
+    const { eye, move } = eyeAt(lids(lid))
+    // Under the corner itself, a little inside it, and between the lids.
+    const hangs = [[128, 6], [122, 10], [118, 6]].map(([x, y]) => {
+      const at = move('lash', x!, y!)
+      return at.y - lineAt(eye.now.upper.y, (at.x - eye.now.upper.x0) / (eye.now.upper.x1 - eye.now.upper.x0))
+    })
+    const most = Math.max(...hangs)
+    assert.ok(most <= last + 0.05, `lid ${lid}: ${most} after ${last}`)
+    first ||= most
+    last = most
+  }
+  assert.ok(last < first / 2, `${last} of ${first}`)
+})
+
+test('eyes opened wide do not tear the ink of the outer corner', () => {
+  const { move } = eyeAt({ ...lids(1), eyeWide: 1 })
+  let last = move('lash', 100, 6).y
+  for (let x = 100.5; x <= 135; x += 0.5) {
+    const { y } = move('lash', x, 6)
+    assert.ok(Math.abs(y - last) < 1.5, `at ${x}: ${last} to ${y}`)
+    last = y
+  }
+})
+
 test('shut, the line lies on its own curve: the closed one at rest, the smile smiling; one drawing serves both', () => {
   const own = ownEye('R')
   const middle = (curve: { y: number[] }) => curve.y[16]!
@@ -141,6 +169,27 @@ test('shut, the mouth is its closed line; opening, one of the two is whole from 
     const { closedShown, openShown } = mouthAt({ openMix: open }).mouth.now
     assert.ok(Math.max(closedShown, openShown) > 0.99, `open ${open}`)
   }
+})
+
+test('speaking, the corners are up only in a smile, and down in tears', () => {
+  // How far down the opening the corners lie: 0 at the top of the upper lip, 1 at the bottom of the lower one.
+  const corner = (change: Parameters<typeof mouthAt>[0]) => {
+    const { upper, lower } = mouthAt(change).mouth.now
+    const top = Math.min(...upper.y)
+    return ((upper.y[0]! + lower.y[0]!) / 2 - top) / (Math.max(...lower.y) - top)
+  }
+  for (const shape of [{}, { wide: 1 }, { narrow: 1 }]) {
+    const still = corner({ openMix: 1, ...shape })
+    assert.ok(still > 0.3 && still < 0.6, `still ${still}`)
+    for (const smile of [{ lipCurve: 0.6 }, { eyeSmile: 0.6 }]) assert.ok(corner({ openMix: 1, ...shape, ...smile }) < still - 0.12)
+  }
+  assert.ok(corner({ openMix: 1, cry: 1, jaw: 0.5 }) > 0.85)
+})
+
+test('the teeth show only where a mouth has the room and the shape for them', () => {
+  const teeth = (change: Parameters<typeof mouthAt>[0]) => mouthAt(change).mouth.now.teeth
+  assert.ok(teeth({ openMix: 1 }) > 3)
+  for (const change of [{ openMix: 1, round: 1 }, { openMix: 1, narrow: 1 }, { openMix: 0.2 }, { openMix: 1, cry: 1 }]) assert.equal(teeth(change), 0)
 })
 
 test('the outline keeps its thickness at every size, and the teeth hang from the upper lip', () => {
