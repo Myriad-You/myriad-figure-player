@@ -13,6 +13,7 @@ mod extract;
 mod picture;
 mod recolor;
 mod record;
+mod region;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -30,6 +31,10 @@ pub use record::{ADDED_ROLES, Basis, EditRecord, MotionKind, PIECE_CLASSES, Part
 pub const EDITABLE_ROLES: [&str; 8] =
     ["headwear", "earwear", "neckwear", "topwear", "bottomwear", "legwear", "footwear", "objects"];
 
+/// The roles of the pictures of an arm and hand, sleeve and all: hanging, in a gesture, and a gesture's hand alone.
+/// `region` says which of their pixels are a piece's.
+pub const ARM_ROLES: [&str; 3] = ["handwear", "arm-variant", "arm-variant-hand"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EditError {
     /// The manifest is not JSON with a playback of layers.
@@ -43,8 +48,8 @@ pub enum EditError {
     /// The package was itself made by a record (it carries `editRecord`): a record is applied to the package it was
     /// made on, `editBase`, as a whole.
     Edited,
-    /// An image the record names (`add`'s and `replace`'s `image`, `assign`'s `mask`) was not supplied, is not the image its hash
-    /// names, or is not an 8-bit RGBA PNG.
+    /// An image the record names (`add`'s and `replace`'s `image`, `assign`'s and `region`'s `mask`) was not supplied, is not the
+    /// image its hash names, or is not an 8-bit RGBA PNG.
     Image(String),
 }
 
@@ -82,7 +87,8 @@ pub enum Skip {
     NotEditable,
     /// Another layer is cut from the same atlas pixels, so changing them would change it too.
     SharedCut,
-    /// `above` or `below` names no layer, or names the target itself.
+    /// `above` or `below` names no layer, or names the target itself; or no layer is the one whose pixels a step is
+    /// about (`assign`, `region`).
     ReferenceMissing,
     /// Taking it off would leave no layers.
     WouldEmpty,
@@ -94,13 +100,15 @@ pub enum Skip {
     Exists,
     /// Nothing in the package is what the new piece is mounted on (`add`, `assign`).
     MountMissing,
-    /// The atlas has no room for the new pixels, nor can it grow to hold them within 8192 a side (`add`, `assign`).
+    /// The atlas has no room for the new pixels, nor can it grow to hold them within 8192 a side (`add`, `assign`,
+    /// `region`).
     AtlasFull,
     /// A new layer would pass the most `layers` holds (`MAX_LAYERS`).
     TooManyLayers,
-    /// The mask covers none of the layer's pixels (`assign`).
+    /// The mask covers none of the layer's pixels (`assign`, `region`), or only another piece's (`region`).
     MaskEmpty,
-    /// A new piece would pass the most the piece table lists (`MAX_PIECES`; playback version 9 on).
+    /// A new piece would pass the most the piece table lists, or a layer says it holds part of (`region`)
+    /// (`MAX_PIECES`; playback version 9 on).
     TooManyPieces,
     /// The layer no longer holds the pixels its new picture was made from (`replace`): the figure was built again, or
     /// an earlier step changed them.
@@ -110,10 +118,12 @@ pub enum Skip {
     /// The layer holds part of another piece (`pieceRegions`, playback version 9 on), which taking that piece off
     /// would clear out of the new picture (`replace`).
     HoldsPieces,
+    /// The playback is of a version before the one that has what the step writes (`region`: `PIECES_VERSION`).
+    OldVersion,
 }
 
-/// Where a host keeps the images a record names (`add`'s and `replace`'s `image`, `assign`'s `mask`): by content, the SHA-256 of the
-/// PNG's bytes as 64 lowercase hex digits (`image_id`). A record never holds an image itself; it is applied with the
+/// Where a host keeps the images a record names (`add`'s and `replace`'s `image`, `assign`'s and `region`'s `mask`): by content, the
+/// SHA-256 of the PNG's bytes as 64 lowercase hex digits (`image_id`). A record never holds an image itself; it is applied with the
 /// images beside it (`apply_with_images`), and `EditRecord::images` lists the ones it needs. A store may hold the
 /// bytes (a map) or fetch them when asked (from disk, a database).
 pub trait Images {
@@ -171,7 +181,8 @@ pub fn apply(manifest: &[u8], atlas: &[u8], record: &EditRecord, base: &str) -> 
     apply_with_images(manifest, atlas, record, base, &NoImages)
 }
 
-/// As `apply`, with the images the record names (`add`'s and `replace`'s `image`, `assign`'s `mask`) from `images`, by content hash.
+/// As `apply`, with the images the record names (`add`'s and `replace`'s `image`, `assign`'s and `region`'s `mask`) from
+/// `images`, by content hash.
 pub fn apply_with_images(
     manifest: &[u8],
     atlas: &[u8],
@@ -227,6 +238,7 @@ pub fn apply_with_images(
             Step::Assign { target, label, from, mask, x, y, mount } => {
                 added::assign(playback, &mut work, added::Assignment { target, label: label.as_deref(), from, mask, at: [*x, *y], mount: mount.as_deref() })?
             }
+            Step::Region { target, layer, mask, x, y } => region::region(playback, &mut work, region::Region { target, layer, mask, at: [*x, *y] })?,
             Step::Replace { target, of, image } => picture::replace(playback, &mut work, target, of, image)?,
             Step::Rename { target, label } => rename(playback, target, label),
             Step::Joint { target, x, y } => added::joint(playback, target, *x, *y),

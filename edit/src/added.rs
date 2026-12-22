@@ -85,7 +85,7 @@ impl<'a> Work<'a> {
 
     /// Where a cut of `size` pixels goes: its corner, and the atlas's size once it is there (grown, when it had no
     /// room); `None` when it cannot hold it.
-    fn room(&self, playback: &Map<String, Value>, size: [u32; 2]) -> Result<Option<Room>, EditError> {
+    pub(crate) fn room(&self, playback: &Map<String, Value>, size: [u32; 2]) -> Result<Option<Room>, EditError> {
         let image = self.pixels.as_ref().expect("read before");
         let taken = self.occupied(playback)?;
         let room = match atlas::find_room([image.width, image.height], &taken, size) {
@@ -117,7 +117,7 @@ impl<'a> Work<'a> {
 
     /// Puts `image` into the atlas at `room`, growing it first if `room` says so: the cut and the gutter about it
     /// cleared, then the image's pixels as they are.
-    fn put(&mut self, room: Room, image: &atlas::Atlas) {
+    pub(crate) fn put(&mut self, room: Room, image: &atlas::Atlas) {
         let target = self.pixels.as_mut().expect("read before");
         if [target.width, target.height] != room.atlas {
             atlas::grow(target, room.atlas);
@@ -190,9 +190,9 @@ fn on_whole_pixels(cut: &Value, [width, height]: [u32; 2]) -> bool {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Room {
-    corner: [u32; 2],
-    atlas: [u32; 2],
+pub(crate) struct Room {
+    pub(crate) corner: [u32; 2],
+    pub(crate) atlas: [u32; 2],
 }
 
 /// The rig manifest's parts' texture rectangles in the atlas (`textures[0]`), as shares: `[u0, v0, u1, v1]`.
@@ -251,7 +251,7 @@ fn number(value: f64) -> Value {
 }
 
 /// A cut's place in the atlas, as shares of its size.
-fn shares([x, y]: [u32; 2], [w, h]: [u32; 2], [width, height]: [u32; 2]) -> Value {
+pub(crate) fn shares([x, y]: [u32; 2], [w, h]: [u32; 2], [width, height]: [u32; 2]) -> Value {
     json!({
         "x": number(f64::from(x) / f64::from(width)),
         "y": number(f64::from(y) / f64::from(height)),
@@ -264,7 +264,7 @@ fn shares([x, y]: [u32; 2], [w, h]: [u32; 2], [width, height]: [u32; 2]) -> Valu
 /// (`Work::room` grows no atlas with a cut that is not): the whole pixels it was on, divided by the new size. From
 /// version 9 (`pieces`) the masks of their `pieceRegions` are written so with them (docs/format.md §5.14.4); the
 /// table's are `regrid_accents`'. Before it those fields mean nothing and are carried as they are (§2.5).
-fn regridded(all: &[Value], from: [u32; 2], to: [u32; 2], pieces: bool) -> Vec<Value> {
+pub(crate) fn regridded(all: &[Value], from: [u32; 2], to: [u32; 2], pieces: bool) -> Vec<Value> {
     let mut all = all.to_vec();
     if from == to {
         return all;
@@ -285,7 +285,7 @@ fn regridded(all: &[Value], from: [u32; 2], to: [u32; 2], pieces: bool) -> Vec<V
 
 /// The masks of the piece table's accents written for an atlas of `to` pixels that was `from`, as `regridded` writes
 /// the layers'.
-fn regrid_accents(playback: &mut Map<String, Value>, from: [u32; 2], to: [u32; 2]) {
+pub(crate) fn regrid_accents(playback: &mut Map<String, Value>, from: [u32; 2], to: [u32; 2]) {
     if from == to || !has_pieces(playback) {
         return;
     }
@@ -451,6 +451,27 @@ pub(crate) const ASSIGNED_FROM: [&str; 2] = ["front-hair", "back-hair"];
 /// A mask's pixel is in it from this alpha on.
 pub(crate) const MASKED: u8 = 128;
 
+/// A layer's canvas rectangle.
+fn rect_of(layer: &Value) -> [f64; 4] {
+    ["x", "y", "w", "h"].map(|key| layer.get(key).and_then(Value::as_f64).unwrap_or(0.0))
+}
+
+/// Which of the atlas pixels of `layer`'s cut (`own`) are under `mask`, an image placed 1:1 with its corner `at` on the
+/// canvas: those whose middle is drawn over one of its pixels that is in it.
+pub(crate) fn under_mask<'m>(layer: &Value, own: [u32; 4], mask: &'m atlas::Atlas, at: [f64; 2]) -> impl Fn(u32, u32) -> bool + use<'m> {
+    let rect = rect_of(layer);
+    let [x0, y0, x1, y1] = own;
+    let [across, down] = [f64::from(x1 - x0), f64::from(y1 - y0)];
+    move |u: u32, v: u32| {
+        let px = rect[0] + (f64::from(u - x0) + 0.5) / across * rect[2] - at[0];
+        let py = rect[1] + (f64::from(v - y0) + 0.5) / down * rect[3] - at[1];
+        if px < 0.0 || py < 0.0 || px >= f64::from(mask.width) || py >= f64::from(mask.height) {
+            return false;
+        }
+        mask.pixels[(py as usize * mask.width as usize + px as usize) * 4 + 3] >= MASKED
+    }
+}
+
 /// `assign` (docs/edit-record.md §4.6).
 pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: Assignment) -> Result<Outcome, EditError> {
     let mask = work.image(step.mask)?;
@@ -503,18 +524,10 @@ pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: A
     if masks(playback).into_iter().filter_map(|mask| rect_cut(mask, width, height)).any(|mask| atlas::overlaps(own, mask)) {
         return skip(Skip::SharedCut);
     }
-    // Each of the layer's pixels is taken when the mask's pixel under its middle, on the canvas, is in the mask.
-    let rect = ["x", "y", "w", "h"].map(|key| from.get(key).and_then(Value::as_f64).unwrap_or(0.0));
+    let masked = under_mask(from, own, &mask, step.at);
+    let rect = rect_of(from);
     let [x0, y0, x1, y1] = own;
     let [across, down] = [f64::from(x1 - x0), f64::from(y1 - y0)];
-    let masked = |u: u32, v: u32| {
-        let px = rect[0] + (f64::from(u - x0) + 0.5) / across * rect[2] - step.at[0];
-        let py = rect[1] + (f64::from(v - y0) + 0.5) / down * rect[3] - step.at[1];
-        if px < 0.0 || py < 0.0 || px >= f64::from(mask.width) || py >= f64::from(mask.height) {
-            return false;
-        }
-        mask.pixels[(py as usize * mask.width as usize + px as usize) * 4 + 3] >= MASKED
-    };
     let mut taken = Vec::new();
     let mut bounds = [u32::MAX, u32::MAX, 0, 0];
     for v in y0..y1 {
