@@ -48,9 +48,10 @@ export interface GlReport {
   spinner: number
   /**
    * How many pixels of a garment the shadows cast change: by locks of hair with soft edges over it, by a collar, by a
-   * thin cord; and how many of skin the hair's own shadow does: by a lock, by a modelled hand and its sleeve.
+   * thin cord; and how many of skin the hair's own shadow does: by a lock, by modelled hands and a sleeve; and how many
+   * of the lock's differ once its edges read as high as an arm, as they do sharpened.
    */
-  cast: { hair: number, collar: number, cord: number, lock: number, arm: number }
+  cast: { hair: number, collar: number, cord: number, lock: number, arm: number, sharpened: number }
   /** How many pixels an editor's tint changed, and how many of them to the lightness times the tint's. */
   tint: { changed: number, exact: number }
   /** The modelled arms: the sides taken in modelled (a side whose model could not be bound is drawn flat), and what was warned. */
@@ -151,10 +152,10 @@ function castOnGarment(): GlReport['cast'] {
   canvas.height = 1500
   const gl = canvas.getContext('webgl2', { antialias: false })!
   const lighting = new FigureLighting()
-  const column = (from: number, to: number, height: number): void => {
+  const column = (from: number, to: number, height: number, across = 0.5): void => {
     gl.enable(gl.SCISSOR_TEST)
     gl.scissor(from, 0, to - from, canvas.height)
-    gl.clearColor(0.5, 0.5, height, 1)
+    gl.clearColor(across, 0.5, height, 1)
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.disable(gl.SCISSOR_TEST)
   }
@@ -177,12 +178,19 @@ function castOnGarment(): GlReport['cast'] {
     column(260, 280, 0.55)
     column(380, 383, 0.55)
   }
-  // Skin with a lock over it, a modelled hand and an arm's sleeve, each hand's edge on another part of a mip texel.
-  const skin = (): void => {
-    column(0, WIDTH, 0.53)
-    column(40, 60, 0.88)
-    for (const [i, from] of [140, 201, 262, 323].entries()) column(from, from + 20 + i, 1)
-    column(400, 420, 0.9)
+  // Skin with a lock over it, then modelled hands and a sleeve, each hand's edge on another part of a mip texel.
+  const skin = (sharpened = false): void => {
+    column(0, WIDTH, 0.58)
+    column(40, 60, 0.86)
+    // The edges of a lock, and of one over another, as Catmull-Rom has them: too high, and turned to the side.
+    if (sharpened) {
+      for (const x of [40, 46, 52, 59]) column(x, x + 1, 0.91, 0.7)
+    }
+    for (let i = 0; i < 8; i += 1) {
+      column(120 + i * 40, 140 + i * 41, 1)
+      column(140 + i * 41, 141 + i * 41, 0.79)
+    }
+    column(446, 460, 0.9)
   }
   const light = (strength: number, hair: number): FigureLight => ({ angle: 180, key: { strength: 0.4, shadow: 0.6 }, cast: { strength, hair } })
   const differ = (without: Uint8Array, cast: Uint8Array) => (from: number, to: number): number => {
@@ -193,8 +201,10 @@ function castOnGarment(): GlReport['cast'] {
     return count
   }
   const changed = differ(row(light(0, 0), garment), row(light(1, 0), garment))
-  const shaded = differ(row(light(0, 0), skin), row(light(0, 1), skin))
-  const report = { hair: changed(61, 140) + changed(164, 260), collar: changed(280, 380), cord: changed(383, WIDTH), lock: shaded(60, 120), arm: shaded(120, WIDTH) }
+  const hairs = row(light(0, 1), skin)
+  const shaded = differ(row(light(0, 0), skin), hairs)
+  const sharpened = differ(hairs, row(light(0, 1), () => skin(true)))(60, 120)
+  const report = { hair: changed(61, 140) + changed(164, 260), collar: changed(280, 380), cord: changed(383, WIDTH), lock: shaded(60, 120), arm: shaded(120, WIDTH), sharpened }
   lighting.dispose(gl)
   return report
 }

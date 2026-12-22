@@ -175,6 +175,12 @@ fn height_at(q: vec4<f32>) -> f32 {
     return select(0.0, q.b / q.a, q.a > 0.02);
 }
 
+// The height at a point as an arm may have it: where the surface is flat, as an arm is laid on it. A lock of hair drawn
+// larger than its atlas has it (Catmull-Rom) reads as high at its edge, but is rounded there; nearly clear, any may.
+fn arm_at(q: vec4<f32>) -> f32 {
+    return select(0.0, q.b / q.a, q.a > 0.5 && all(abs(q.rg / q.a - 0.5) < vec2<f32>(0.01)));
+}
+
 @vertex
 fn light_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(select(-1.0, 3.0, i == 1u), select(-1.0, 3.0, i == 2u), 0.0, 1.0);
@@ -229,10 +235,10 @@ fn light_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                         var most = height;
                         if (height > 0.72) {
                             // A modelled arm's blurred edge goes down through hair's height: what is about it tells it from hair.
-                            most = max(most, height_at(textureSampleLevel(surface, filtered, there, 0.0)));
+                            most = max(most, arm_at(textureSampleLevel(surface, filtered, there, 0.0)));
                             for (var k = 0; k < 4; k++) {
                                 let way = 2.0 * vec2<f32>(select(-1.0, 1.0, k < 2), select(-1.0, 1.0, k % 2 == 0));
-                                most = max(most, height_at(textureSampleLevel(surface, filtered, there + way / u.size.xy, 0.0)));
+                                most = max(most, arm_at(textureSampleLevel(surface, filtered, there + way / u.size.xy, 0.0)));
                             }
                         }
                         r.ground.hair_ahead[j] = height;

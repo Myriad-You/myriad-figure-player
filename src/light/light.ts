@@ -477,8 +477,9 @@ export interface FigureLightSample {
     /** The heights half of and all of `cast.hairReach` × the canvas height toward the light. Default none. */
     hairAhead?: readonly [number, number]
     /**
-     * At each of `hairAhead`, the most of it and of five unblurred heights: there, and FIGURE_HAIR_ABOUT pixels both
-     * across and down each way. Default `hairAhead`.
+     * At each of `hairAhead`, the most of it and of the arm's heights among five unblurred ones: there, and
+     * FIGURE_HAIR_ABOUT pixels both across and down each way. An arm's is a height of the surface where it is flat, as
+     * an arm is laid on it, and more than half opaque. Default `hairAhead`.
      */
     hairAheadMost?: readonly [number, number]
     /** The height about the pixel: the surface blurred over some 8 pixels (its mip level FIGURE_CLEAR_LEVEL). Default `height`. */

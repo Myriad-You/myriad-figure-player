@@ -57,6 +57,13 @@ float height_of(vec4 q) {
   return q.a > 0.02 ? q.b / q.a : 0.0;
 }
 
+// The height at a point as an arm may have it: where the surface is flat, as an arm is laid on it. A lock of hair drawn
+// larger than its atlas has it (Catmull-Rom) reads as high at its edge, but is rounded there; nearly clear, any may.
+float arm_at(vec2 there) {
+  vec4 q = textureLod(u_surface, there, 0.0);
+  return q.a > 0.5 && all(lessThan(abs(q.rg / q.a - 0.5), vec2(0.01))) ? q.b / q.a : 0.0;
+}
+
 // How much of hair the surface is at a point, blurred.
 float hair_at(vec2 there) {
   float height = height_of(textureLod(u_surface, there, 2.5));
@@ -64,10 +71,10 @@ float hair_at(vec2 there) {
   if (hair <= 0.0) return 0.0;
   // Up to hair's height and no further: what stands above it (a modelled arm) is no hair, and casts no hair's shadow.
   // Its blurred edge goes down through hair's height, so the heights about it are looked at unblurred.
-  float most = max(height, height_of(textureLod(u_surface, there, 0.0)));
+  float most = max(height, arm_at(there));
   for (int k = 0; k < 4; k++) {
     vec2 way = vec2(k < 2 ? 1.0 : -1.0, k % 2 == 0 ? 1.0 : -1.0) * ${glslFloat(FIGURE_HAIR_ABOUT)};
-    most = max(most, height_of(textureLod(u_surface, there + way / u_size, 0.0)));
+    most = max(most, arm_at(there + way / u_size));
   }
   return hair * (1.0 - smoothstep(${glslFloat(FIGURE_HAIR_OVER[0])}, ${glslFloat(FIGURE_HAIR_OVER[1])}, most));
 }

@@ -118,6 +118,12 @@ enum RigLightShaders {
     // A height of her surface as filtered: its premultiplied blue over its alpha, 0 where there is next to none.
     static float heightAt(float4 q) { return q.a > 0.02f ? q.b / q.a : 0.0f; }
 
+    // The height at a point as an arm may have it: where the surface is flat, as an arm is laid on it. A lock of hair drawn
+    // larger than its atlas has it (Catmull-Rom) reads as high at its edge, but is rounded there; nearly clear, any may.
+    static float armAt(float4 q) {
+        return q.a > 0.5f && all(abs(q.rg / q.a - 0.5f) < float2(0.01f)) ? q.b / q.a : 0.0f;
+    }
+
     fragment float4 lightFragment(FullVertex in [[stage_in]], constant LightUniforms &u [[buffer(0)]],
                                   texture2d<float> frame [[texture(0)]], texture2d<float> surface [[texture(1)]]) {
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
@@ -161,10 +167,10 @@ enum RigLightShaders {
                             float height = heightAt(surface.sample(s, there, level(2.5f))), most = height;
                             if (height > 0.72f) {
                                 // A modelled arm's blurred edge goes down through hair's height: what is about it tells it from hair.
-                                most = max(most, heightAt(surface.sample(s, there, level(0.0f))));
+                                most = max(most, armAt(surface.sample(s, there, level(0.0f))));
                                 for (int k = 0; k < 4; k++) {
                                     float2 way = 2.0f * float2(k < 2 ? 1.0f : -1.0f, k % 2 == 0 ? 1.0f : -1.0f);
-                                    most = max(most, heightAt(surface.sample(s, there + way / u.size.xy, level(0.0f))));
+                                    most = max(most, armAt(surface.sample(s, there + way / u.size.xy, level(0.0f))));
                                 }
                             }
                             r.hairAhead[j] = height; r.hairAheadMost[j] = most;

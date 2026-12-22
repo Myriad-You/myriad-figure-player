@@ -126,9 +126,12 @@ The figure is drawn as without a light. Its finished frame is then lit, pixel by
   most of it and of eight unblurred heights about it, with p = max(1, the canvas height / 1000) pixels: p both across
   and down each way, and 2.5 p straight each way (`ahead` itself where that casts nothing, or off skin, where it does
   not count); `hairAhead`, the heights at half of and all of `cast.hairReach` × the canvas height toward the
-  light; and `hairAheadMost`, at each of those two the most of it and of five unblurred heights: there, and 2 pixels
-  both across and down each way (`hairAhead` itself where that is 0.72 or less, and casts nothing). A height read toward the light is the surface's premultiplied blue over its alpha, as filtered (§5), and 0
-  where that alpha is 0.02 or less;
+  light; and `hairAheadMost`, at each of those two the most of it and of the arm's heights among five unblurred ones:
+  there, and 2 pixels both across and down each way (`hairAhead` itself where that is 0.72 or less, and casts
+  nothing). An arm's is one where the surface is flat, as an arm is laid on it (§5): its red and green over its alpha
+  each within 0.01 of 0.5, and the alpha over 0.5. (Drawn larger than its atlas has it, a sharpened lock of hair reads
+  as high as an arm along its edge, but is rounded there.) A height read toward the light is the surface's
+  premultiplied blue over its alpha, as filtered (§5), and 0 where that alpha is 0.02 or less;
 - `toward`: the frame's coverage blurred over about the rim's width, at the point a rim's width (`rim.width` × the
   canvas height, in pixels) from the pixel toward the light;
 - `near`: the same blurred coverage at the pixel;
@@ -221,7 +224,7 @@ what lies behind a raised hand (hair, the body's edge) does not show through in 
 height, is lit as the face is wherever it is held (§4), the sleeve as the body beside it. What
 the portrait draws in front of the arm (hair over a shoulder) is drawn onto the surface again over it, from the
 light atlas. The surface's mip levels are made after that, before the light pass reads them. An arm casts no hair's
-shadow (§4); a lock of hair casts none either within 2 pixels of one. Cloth drawn with a texture
+shadow (§4); a lock of hair casts none either within some 2 pixels of one. Cloth drawn with a texture
 of its own over an arm is not on the surface: past the arm it has the surface of what lies behind it. An arm fading
 in or out over the empty canvas has its full height from the first: its shadow on hair does not fade
 with it.
