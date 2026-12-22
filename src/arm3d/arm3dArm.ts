@@ -19,7 +19,7 @@ import { applyBodyLift } from '../body/bodyLift'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { readLayerPixels } from '../render/webglRuntime'
 import { ARM3D_ELBOW_FROM } from './arm3dBake'
-import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm, arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
+import { arm3DBoneAt, arm3DCarried, arm3DFolded, arm3DOnUpperArm, arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { arm3DHungSleeve } from './arm3dHung'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
@@ -30,6 +30,7 @@ import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DGroundClipSteps, arm3DHel
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
+import { arm3DInPicture, arm3DTouched } from './arm3dTouch'
 
 /** `bound` made all that `next` is, keeping nothing `next` has not. */
 function become(bound: Arm3DBound, next: Arm3DBound): void {
@@ -740,8 +741,9 @@ export class Arm3DSide {
     const sides = figure ? [[], []] as ReturnType<typeof arm3DCutSides> : arm3DCutSides(layers, canvas.height)
     this.sides = [sides[0].map(([l, i]) => ({ layer: layers[l], i })), sides[1].map(([l, i]) => ({ layer: layers[l], i }))]
     // What it follows is worked out every frame, shown or not (`deformLayers`): a bust's drawn arm, hidden while a
-    // gesture's is up, is still the picture's foot there, where it would be drawn now.
-    this.following = arm3DFollow(layers, [this.shoulder, ...this.foot, ...this.sides[0], ...this.sides[1]])
+    // gesture's is up, is still the picture's foot there, where it would be drawn now. And the drawn arm itself, which
+    // the hanging one is touched by (`touchedAt`).
+    this.following = arm3DFollow(layers, [this.shoulder, ...this.foot, ...this.sides[0], ...this.sides[1], ...[...this.bases, ...this.pieces].map((layer) => ({ layer, i: 0 }))])
     // One of one look hangs in a gesture's hand from the first frame: the one that hangs most like a hand at rest.
     const hangs = this.oneLook ? ['chest', 'chin', 'wave', 'point'].map((name) => this.gestures.find((g) => g.gesture === name)).find((g) => g) : undefined
     this.hangs = hangs ?? null
@@ -1126,6 +1128,21 @@ export class Arm3DSide {
       })
       if (moved) layer.geometryDirty = true
     }
+  }
+
+  /**
+   * What of this arm a touch at (`x`, `y`) of the canvas is told by: `hanging`, by the portrait's own layers of it
+   * (`bases`, `pieces`), which it is drawn as; up or put somewhere, by where it is, the gesture's layer it is `on` there
+   * (null beside it), its `upper` arm alone, or its forearm `crossed` over that. Null while it is not whole: what is drawn is the portrait's.
+   */
+  touchedAt(x: number, y: number): { hanging: boolean; on: Anime25DGpuLayer | null; upper: boolean; crossed: boolean } | null {
+    const g = this.oneLook || this.bustLook ? this.worn : this.shown
+    const now = this.presence < 1 ? null : this.frame()
+    if (!g || !now) return null
+    const { pose, foot, sides, hanging } = now.frame
+    if (hanging > 0.5) return { hanging: true, on: null, upper: false, crossed: false }
+    const part = arm3DInPicture(foot, sides, x, y) ? arm3DTouched(g.bound.shape, pose, x, y) : null
+    return { hanging: false, on: part && g.layer, upper: part === 'upper', crossed: part === 'fore' && arm3DFolded(pose) }
   }
 
   /** This frame's arm, for the view; null before the first lift. */

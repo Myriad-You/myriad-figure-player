@@ -54,6 +54,8 @@ export function hitTestVisibleTouch(
   layers: readonly TouchPaintLayer[],
   atlas: TouchAtlas,
   frame: Anime25DRenderFrame,
+  /** How opaque a layer is to a touch, where that is not as it is drawn (`Anime25DArmVariants.touchedAt`). */
+  opacities?: ReadonlyMap<unknown, number>,
 ): VisibleTouchHit | null {
   const alphaAt = (hit: Anime25DTouchMeshHit) => sampleTouchAlpha(atlas.alpha, atlas.width, atlas.height, hit.u, hit.v)
   const eyeVisible = (side: string | null) => {
@@ -68,7 +70,8 @@ export function hitTestVisibleTouch(
   }
   for (let index = layers.length - 1; index >= 0; index--) {
     const { paint, mesh, alpha } = layers[index]
-    if (!mesh || !Number.isFinite(paint.frameOpacity) || paint.frameOpacity < 0.004) continue
+    const shown = opacities?.get(paint) ?? paint.frameOpacity
+    if (!mesh || !Number.isFinite(shown) || shown < 0.004) continue
     // They are a visual effect, not a touchable body surface
     if (paint.cryDirection !== 0) continue
     const hit = hitTestTouchMesh(x, y, mesh, frame)
@@ -92,7 +95,7 @@ export function hitTestVisibleTouch(
       }
     }
     const covered = alpha ? sampleTouchAlpha(alpha.alpha, alpha.width, alpha.height, hit.u, hit.v) : alphaAt(hit)
-    const opacity = covered * paint.frameOpacity * touchNeckOpacity(paint, hit)
+    const opacity = covered * shown * touchNeckOpacity(paint, hit)
     if (opacity < 0.1) continue
     return { ...hit, layerIndex: index, region: touchRegionForRole(paint.source.role) }
   }

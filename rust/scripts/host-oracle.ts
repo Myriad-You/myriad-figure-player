@@ -24,6 +24,9 @@ const UNSOUND = { out: null as unknown as number, up: 0, forward: 0 }
 /** An elbow swung by no number at all, which is no aim either (written as the text JSON can hold). */
 const SPUN = { out: 0.4, up: 0.1, forward: 0.3, swivel: 'NaN' as unknown as number }
 
+/** A hand as a standing figure's is drawn hanging. */
+const HANGING = Array.from({ length: 21 }, (_, i) => [380 + (i % 5) * 8, 1130 + Math.floor(i / 5) * 20])
+
 const added = (from: string, as: Record<string, unknown>): Put => [['layers', -1], { copy: from, ...as }]
 
 const CASES: Case[] = [
@@ -103,6 +106,41 @@ const CASES: Case[] = [
     changes: [24, 25, 26].map((i): Put => [['layers', i, 'armVariant', 'held'], { out: 0.1, up: 0.25 }]),
     stretches: [{ driver: { handWaveL: 1 }, frames: 90 }, { driver: { handWaveL: 0, handChestL: 1 }, frames: 6 }, { driver: { handChestL: 0 }, frames: 90 }],
     every: 97,
+  },
+  {
+    // A band wider than her forearm, and one on her upper arm, touched where they are drawn on it: hanging, up, let down.
+    name: 'bands worn on a modelled arm',
+    figure: BAKE,
+    changes: [950, 650].map((y, i) => added('neckwear', { name: `objects:band-${i}`, role: 'objects', group: 'body', mount: 'handwear@l', x: 310, y, w: 200, h: 60 })),
+    stretches: [{ driver: {}, frames: 1 }, { driver: { handWaveL: 1 }, frames: 90 }, { driver: { handWaveL: 0, handChestL: 1 }, frames: 40 }, { driver: { handChestL: 0 }, frames: 90 }],
+    every: 97,
+    near: [150, 150, 700, 1290, 19],
+  },
+  {
+    // The same under a coat, as they are stacked: on the arm they are drawn over it all the same.
+    name: 'bands worn on a modelled arm, under a coat',
+    figure: BAKE,
+    changes: [
+      ...[950, 650].map((y, i) => added('neckwear', { name: `objects:band-${i}`, role: 'objects', group: 'body', mount: 'handwear@l', x: 310, y, w: 200, h: 60 })),
+      added('topwear', { name: 'topwear:coat' }),
+    ],
+    stretches: [{ driver: { handWaveL: 1 }, frames: 90 }, { driver: { handWaveL: 0, handChestL: 1 }, frames: 40 }],
+    every: 97,
+    near: [150, 150, 700, 1290, 19],
+  },
+  {
+    // Her arms clear of her top, standing, leant and turned: hanging they are touched where they hang now, not where they
+    // were drawn at rest.
+    name: 'a standing figure\'s modelled arms hanging',
+    figure: BAKE,
+    changes: [
+      [['anchors', 'groundY'], 1290],
+      [['layers', 3, 'h'], 100],
+      ...[24, 25, 26].flatMap((i): Put[] => [[['layers', i, 'armVariant', 'model', 'restFore'], 40], [['layers', i, 'armVariant', 'model', 'restHand'], HANGING]]),
+    ],
+    stretches: [{ driver: { bodyLean: 0.8, torsoTurn: 0.6 }, frames: 60 }, { driver: { handWaveL: 1 }, frames: 60 }, { driver: { handWaveL: 0 }, frames: 90 }],
+    every: 97,
+    near: [250, 500, 650, 1290, 19],
   },
   {
     // Her fringe gone (it shows as her mouth opens), her scalp drawn over her forehead is what is touched there.

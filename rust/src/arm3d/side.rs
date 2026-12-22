@@ -931,10 +931,10 @@ impl Side {
         Stance { du, df, upper: d.upper, fore: d.fore, hand, hand_rest: 0.0, hanging: 0.0 }
     }
 
-    /// The layers it follows (`arm3DFollow`: its shoulder's, its foot's, its cut sides'), worked out every frame shown
-    /// or not.
+    /// The layers it follows (`arm3DFollow`: its shoulder's, its foot's, its cut sides', the drawn arm's own), worked out
+    /// every frame shown or not.
     pub(crate) fn followed(&self) -> impl Iterator<Item = usize> + '_ {
-        self.shoulder.iter().chain(&self.foot).chain(self.sides.iter().flatten()).map(|f| f.layer)
+        self.shoulder.iter().chain(&self.foot).chain(self.sides.iter().flatten()).map(|f| f.layer).chain(self.bases.iter().chain(&self.pieces).copied())
     }
 
     /// `raised`: what it shows or is raising now.
@@ -1300,6 +1300,12 @@ impl Side {
         }
         let shown = self.shown?;
         self.frame_of(shown, self.presence * self.switched(), at)
+    }
+
+    /// The gesture's layer a touch on the arm is on; none while it is not whole: what is drawn is the portrait's.
+    pub(crate) fn touched_as(&self) -> Option<usize> {
+        let g = if self.one_look || self.bust_look { self.worn } else { self.shown }?;
+        (self.presence >= 1.0).then(|| self.gestures[g].layer)
     }
 
     /// `leavingFrame`: the arm in the picture of the gesture it just turned from.

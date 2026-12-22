@@ -55,7 +55,7 @@ import { describeAnime25DPlayback } from '../player/playerDebug'
 import { inspectAnime25DFrame } from '../player/playerInspection'
 import { resolveAnime25DRenderSurface, shouldApplyAnime25DResize } from '../player/runtimePolicy'
 import { touchPointInView } from '../player/touchHitTest'
-import { hitTestVisibleTouch } from '../player/touchVisibility'
+import { hitTestVisibleTouch, touchRegionForRole } from '../player/touchVisibility'
 import { PosePresenter } from '../pose/posePresenter'
 import { AtlasSamplingProgram } from '../render/atlasSamplingProgram'
 import { BustFade } from '../render/bustFade'
@@ -386,8 +386,24 @@ export class Anime25DStage<Measured = unknown> {
       head: this.playback.shellProfile.head, atlas: this.touchAtlas, gain: this.body.poseCorrectionGain(), driver: this.body.poseCorrectionDriver() }
   }
 
+  /**
+   * What of her is under a pointer on the page, as last drawn; null for nothing. A modelled arm that is up is told by its
+   * bones and given as its gesture's layer, with no place on the atlas (`triangle`, `u`, `v` 0).
+   */
   hitTestTouch(clientX: number, clientY: number): VisibleTouchHit | null {
-    return this.hitAmong(clientX, clientY, this.touchLayers)
+    const point = this.touchable(clientX, clientY)
+    if (!point) return null
+    const { opacity, arms } = this.armVariants.touchedAt(point.x, point.y)
+    for (const { on, over } of arms) {
+      for (const layers of over) {
+        const among = this.touchLayers.filter(({ paint }) => (layers as readonly unknown[]).includes(paint))
+        const hit = among.length ? this.hitAmong(clientX, clientY, among) : null
+        if (hit) return { ...hit, layerIndex: this.touchLayers.indexOf(among[hit.layerIndex]) }
+      }
+      // (An arm in the round has no place on the atlas to tell.)
+      if (on) return { triangle: 0, u: 0, v: 0, layerIndex: this.touchLayers.findIndex(({ paint }) => paint === on), region: touchRegionForRole(on.source.role) }
+    }
+    return this.hitAmong(clientX, clientY, this.touchLayers, opacity)
   }
 
   /**
@@ -547,9 +563,9 @@ export class Anime25DStage<Measured = unknown> {
     return pick(this.touchLayers.filter(({ paint }) => !(under as ReadonlySet<unknown>).has(paint) && taken(paint)))
   }
 
-  private hitAmong(clientX: number, clientY: number, layers: TouchPaintLayer[]): VisibleTouchHit | null {
+  private hitAmong(clientX: number, clientY: number, layers: TouchPaintLayer[], opacities?: ReadonlyMap<unknown, number>): VisibleTouchHit | null {
     const point = this.touchable(clientX, clientY)
-    return point && this.touchAtlas ? hitTestVisibleTouch(point.x, point.y, layers, this.touchAtlas, this.renderFrame) : null
+    return point && this.touchAtlas ? hitTestVisibleTouch(point.x, point.y, layers, this.touchAtlas, this.renderFrame, opacities) : null
   }
 
   /** The canvas point under a point in client coordinates, while what is drawn there can be told; else null. */

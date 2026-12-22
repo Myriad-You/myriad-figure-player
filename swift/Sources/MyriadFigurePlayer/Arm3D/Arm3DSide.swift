@@ -719,8 +719,9 @@ extension Arm3D {
                 sides = cutSides(figure.rest, canvas.y).map { side in side.map { Followed(layer: $0.layer, vertex: $0.vertex) } }
             }
             // What it follows is worked out every frame, shown or not (`Arm3D.Arms.followed`): a bust's drawn arm, hidden
-            // while a gesture's is up, is still the picture's foot there, where it would be drawn now.
-            followedLayers = Set(([shoulder].compactMap { $0 } + foot + sides.joined()).map(\.layer))
+            // while a gesture's is up, is still the picture's foot there, where it would be drawn now. And the drawn arm
+            // itself, which the hanging one is touched by (`Arm3D.touched`).
+            followedLayers = Set(([shoulder].compactMap { $0 } + foot + sides.joined()).map(\.layer) + bases + pieces)
             // One of one look hangs in a gesture's hand from the first frame.
             var hangs: Int?
             if oneLook {
@@ -1118,6 +1119,12 @@ extension Arm3D {
             }
             guard let shown else { return nil }
             return frameOf(shown, presence * switched(), at)
+        }
+
+        /// The gesture's layer a touch on the arm is on; none while it is not whole: what is drawn is the portrait's.
+        var touchedAs: Int? {
+            guard let g = oneLook || bustLook ? worn : shown, presence >= 1 else { return nil }
+            return gestures[g].layer
         }
 
         /// `leavingFrame`: the arm in the picture of the gesture it just turned from.

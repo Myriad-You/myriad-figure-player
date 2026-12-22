@@ -17,7 +17,7 @@ pub(crate) const ELBOW_CHART_SWEEP: [f64; 2] = [0.02, 0.46];
 pub(crate) const ELBOW_CHART_PAST: [f64; 2] = [0.52, 0.6];
 pub(crate) const ELBOW_CHART_END: [f64; 2] = [0.66, 0.98];
 /// `WRIST`: a wrist's half-width against the hand's length.
-const WRIST: f64 = 0.24;
+pub(crate) const WRIST: f64 = 0.24;
 /// `ELBOW_SWEEP`: strips of the elbow's swept ring.
 const ELBOW_SWEEP: usize = 12;
 /// `SHORT_SLEEVE_FLARE`: how much of a short sleeve's drawn width past the arm's it has raised.

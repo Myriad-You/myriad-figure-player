@@ -588,7 +588,20 @@ impl Stage {
         let Drawn { pose, lift, .. } = self.drawn.as_ref()?;
         // In her own order, not her legs' as they pass (`touchLayers`).
         let order = crate::pose_key::order(playback);
-        crate::hit::hit_at(playback, mesh, &self.positions, &pose.layers, pose.bend, lift, Some(&order), atlas, point)
+        let mut opacities = pose.layers.clone();
+        let up = crate::arm3d::touch::touched_at(&pose.arms, point.map(f64::from), &mut opacities);
+        let hit = |opacities: &[[f32; 4]], among: &[usize]| crate::hit::hit_at(playback, mesh, &self.positions, opacities, pose.bend, lift, Some(among), atlas, point);
+        for (on, over) in &up {
+            // (The rest as if hidden: a layer may take another's place, her scalp her face's.)
+            let alone = |among: &Vec<usize>| -> Vec<[f32; 4]> { pose.layers.iter().enumerate().map(|(i, l)| if among.contains(&i) { *l } else { [0.0; 4] }).collect() };
+            if let Some(hit) = over.iter().filter(|layers| !layers.is_empty()).find_map(|layers| hit(&alone(layers), &order)) {
+                return Some(hit);
+            }
+            if let Some(arm) = on {
+                return crate::hit::on_arm(playback, *arm, point);
+            }
+        }
+        hit(&opacities, &order)
     }
 
     /// One frame: steps everything of her that moves as she is carried, and gives the uniforms

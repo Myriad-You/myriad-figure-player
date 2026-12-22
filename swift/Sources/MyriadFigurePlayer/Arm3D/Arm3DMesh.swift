@@ -12,7 +12,7 @@ extension Arm3D {
     /// short tube past a bent elbow, and the ball ending that.
     static let elbowChartSweep = (0.02, 0.46), elbowChartPast = (0.52, 0.6), elbowChartEnd = (0.66, 0.98)
     /// `WRIST`: a wrist's half-width against the hand's length.
-    fileprivate static let wristWidth = 0.24
+    static let wristWidth = 0.24
     /// `ELBOW_SWEEP`: strips of the elbow's swept ring.
     fileprivate static let elbowSweep = 12
     /// `SHORT_SLEEVE_FLARE`: how much of a short sleeve's drawn width past the arm's it has raised.
