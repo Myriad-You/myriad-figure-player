@@ -53,6 +53,11 @@ float coverage(vec2 at, float lod) {
 }
 
 // How much of hair a height of the light atlas is.
+// A height of the surface as filtered: its premultiplied blue over its alpha, 0 where there is next to none.
+float height_of(vec4 q) {
+  return q.a > 0.02 ? q.b / q.a : 0.0;
+}
+
 float hair_at(float height) {
   // Up to hair's height and no further: what stands above it (a modelled arm) is no hair, and casts no hair's shadow.
   return smoothstep(${glslFloat(FIGURE_HAIR_HEIGHT[0])}, ${glslFloat(FIGURE_HAIR_HEIGHT[1])}, height) * (1.0 - smoothstep(${glslFloat(FIGURE_HAIR_OVER[0])}, ${glslFloat(FIGURE_HAIR_OVER[1])}, height));
@@ -119,11 +124,23 @@ void main() {
         for (int i = 1; i <= ${FIGURE_CAST_STEPS}; i++) {
           float f = float(i) / ${FIGURE_CAST_STEPS}.0;
           // On skin the heights are read unblurred: blurred, hair's height mixed with the skin's passes for a collar's.
-          vec4 q = textureLod(u_surface, uv + u_toward * (u_shadow.y * f) / u_size, (0.5 + 2.5 * f) * (1.0 - skin));
-          float hq = q.a > 0.02 ? q.b / q.a : 0.0;
+          vec2 there = uv + u_toward * (u_shadow.y * f) / u_size;
+          float hq = height_of(textureLod(u_surface, there, (0.5 + 2.5 * f) * (1.0 - skin)));
+          float least = hq;
+          float most = hq;
+          if (skin > 0.0 && hq - h0 - u_shadow.z * f > 0.03) {
+            // Hair's soft edge over a garment reads as some height between the two, a pixel wide: what is about it tells.
+            vec2 o = vec2(max(1.0, u_size.y / 1000.0)) / u_size;
+            float a = height_of(textureLod(u_surface, there + o, 0.0));
+            float b = height_of(textureLod(u_surface, there - o, 0.0));
+            float c = height_of(textureLod(u_surface, there + vec2(o.x, -o.y), 0.0));
+            float d = height_of(textureLod(u_surface, there + vec2(-o.x, o.y), 0.0));
+            least = min(hq, min(min(a, b), min(c, d)));
+            most = max(hq, max(max(a, b), max(c, d)));
+          }
           // On skin, only what stands a little above it casts (a chin, a collar): hair, and its soft edges, are left
           // to the hair's own shadow.
-          shade = max(shade, smoothstep(0.03, 0.09, hq - h0 - u_shadow.z * f) * (1.0 - 0.6 * f) * (1.0 - skin * smoothstep(${glslFloat(FIGURE_SKIN_HEIGHT[0])}, ${glslFloat(FIGURE_SKIN_HEIGHT[1])}, hq)));
+          shade = max(shade, smoothstep(0.03, 0.09, mix(hq, least, skin) - h0 - u_shadow.z * f) * (1.0 - 0.6 * f) * (1.0 - skin * smoothstep(${glslFloat(FIGURE_SKIN_HEIGHT[0])}, ${glslFloat(FIGURE_SKIN_HEIGHT[1])}, most)));
         }
         if (u_hair.x > 0.0) {
           vec2 moved = u_toward * u_hair.y / u_size;

@@ -462,6 +462,12 @@ export interface FigureLightSample {
     normal: readonly [number, number]
     height: number
     ahead: readonly number[]
+    /**
+     * At each of `ahead`, the least and the most of it and of the four heights max(1, the canvas height / 1000) pixels
+     * both across and down from there, unblurred: at one layer's edge over another, what is on either side. Default `ahead`.
+     */
+    aheadLeast?: readonly number[]
+    aheadMost?: readonly number[]
     /** The heights half of and all of `cast.hairReach` × the canvas height toward the light. Default none. */
     hairAhead?: readonly [number, number]
     /** The height about the pixel: the surface blurred over some 8 pixels (its mip level FIGURE_CLEAR_LEVEL). Default `height`. */
@@ -522,10 +528,14 @@ export function figureLightPixel(light: Readonly<ResolvedFigureLight>, sample: R
       let shade = 0
       for (let i = 1; i <= FIGURE_CAST_STEPS; i += 1) {
         const f = i / FIGURE_CAST_STEPS
-        const over = (sample.surface.ahead[i - 1] ?? 0) - sample.surface.height - light.castRise * f
+        const ahead = sample.surface.ahead[i - 1] ?? 0
+        const least = sample.surface.aheadLeast?.[i - 1] ?? ahead
+        const most = sample.surface.aheadMost?.[i - 1] ?? ahead
+        // On skin, by the least there: hair's soft edge over a garment reads as some height between the two, a pixel wide.
+        const over = ahead + (least - ahead) * skin - sample.surface.height - light.castRise * f
         const s = Math.min(1, Math.max(0, (over - 0.03) / 0.06))
-        // On skin, only what stands a little above it casts (a chin, a collar): hair is left to its own shadow.
-        shade = Math.max(shade, s * s * (3 - 2 * s) * (1 - 0.6 * f) * (1 - skin * ramp(FIGURE_SKIN_HEIGHT, sample.surface.ahead[i - 1] ?? 0)))
+        // On skin, only what stands a little above it casts (a chin, a collar): hair, edge and all, is left to its own shadow.
+        shade = Math.max(shade, s * s * (3 - 2 * s) * (1 - 0.6 * f) * (1 - skin * ramp(FIGURE_SKIN_HEIGHT, most)))
       }
       cast = shade * light.castStrength
       const [half, all] = sample.surface.hairAhead ?? [0, 0]

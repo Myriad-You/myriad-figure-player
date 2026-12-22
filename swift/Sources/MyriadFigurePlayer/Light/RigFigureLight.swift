@@ -222,8 +222,13 @@ public struct RigFigureLight: Sendable, Equatable {
     public struct Surface: Sendable, Equatable {
         public var normal: SIMD2<Double>, height: Double, ahead: [Double]
         public var hairAhead: SIMD2<Double>?, about: Double?
-        public init(normal: SIMD2<Double>, height: Double, ahead: [Double], hairAhead: SIMD2<Double>? = nil, about: Double? = nil) {
+        /// At each of `ahead`, the least and the most of it and of the four heights max(1, the canvas height / 1000)
+        /// pixels both across and down from there; `ahead` without them.
+        public var aheadLeast: [Double]?, aheadMost: [Double]?
+        public init(normal: SIMD2<Double>, height: Double, ahead: [Double], hairAhead: SIMD2<Double>? = nil, about: Double? = nil,
+                    aheadLeast: [Double]? = nil, aheadMost: [Double]? = nil) {
             self.normal = normal; self.height = height; self.ahead = ahead; self.hairAhead = hairAhead; self.about = about
+            self.aheadLeast = aheadLeast; self.aheadMost = aheadMost
         }
     }
     /// What one pixel's lighting reads (FigureLightSample). Colours premultiplied.
@@ -266,8 +271,12 @@ public struct RigFigureLight: Sendable, Equatable {
                 var shade = 0.0
                 for i in 1...Self.castSteps {
                     let f = Double(i) / Double(Self.castSteps), h = i - 1 < s.ahead.count ? s.ahead[i - 1] : 0
-                    let q = Swift.min(1, Swift.max(0, (h - s.height - castRise * f - 0.03) / 0.06))
-                    shade = Swift.max(shade, q * q * (3 - 2 * q) * (1 - 0.6 * f) * (1 - skin * Self.ramp(Self.skinHeight, h)))
+                    let least = s.aheadLeast.flatMap { i - 1 < $0.count ? $0[i - 1] : nil } ?? h
+                    let most = s.aheadMost.flatMap { i - 1 < $0.count ? $0[i - 1] : nil } ?? h
+                    // On skin, by the least there: hair's soft edge over a garment reads as some height between the two.
+                    let over = h + (least - h) * skin - s.height - castRise * f
+                    let q = Swift.min(1, Swift.max(0, (over - 0.03) / 0.06))
+                    shade = Swift.max(shade, q * q * (3 - 2 * q) * (1 - 0.6 * f) * (1 - skin * Self.ramp(Self.skinHeight, most)))
                 }
                 cast = shade * castStrength
                 let hair = s.hairAhead ?? .zero

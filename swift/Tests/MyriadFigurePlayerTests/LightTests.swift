@@ -36,7 +36,9 @@ private func same(_ got: RigFigureLight, _ want: JSONValue, _ what: String) {
 func lightSample(_ v: JSONValue) -> RigFigureLight.Sample {
     let s = v["surface"]
     let surface = s == .null ? nil : RigFigureLight.Surface(normal: v2(s["normal"]), height: n(s["height"]), ahead: s["ahead"].array.map(n),
-                                                             hairAhead: s["hairAhead"] == .null ? nil : v2(s["hairAhead"]), about: s["about"] == .null ? nil : n(s["about"]))
+                                                             hairAhead: s["hairAhead"] == .null ? nil : v2(s["hairAhead"]), about: s["about"] == .null ? nil : n(s["about"]),
+                                                             aheadLeast: s["aheadLeast"] == .null ? nil : s["aheadLeast"].array.map(n),
+                                                             aheadMost: s["aheadMost"] == .null ? nil : s["aheadMost"].array.map(n))
     return .init(figure: v4(v["figure"]), place: v["place"] == .null ? SIMD2(0.5, 0.5) : v2(v["place"]), slope: v["slope"] == .null ? .zero : v2(v["slope"]),
                  surface: surface, toward: n(v["toward"]), near: n(v["near"]), far: n(v["far"]), wide: n(v["wide"]), behind: v4(v["behind"]))
 }
@@ -125,7 +127,8 @@ func lightSample(_ v: JSONValue) -> RigFigureLight.Sample {
     var reads = [Float](), uniforms = [Float]()
     for case_ in cases {
         let s = lightSample(case_["sample"]), g = s.surface
-        let ahead = (0..<12).map { i in g.map { i < $0.ahead.count ? $0.ahead[i] : 0 } ?? 0 }, hair = g?.hairAhead ?? .zero
+        let twelve = { (v: [Double]?) in (0..<12).map { i in v.map { i < $0.count ? $0[i] : 0 } ?? 0 } }
+        let ahead = twelve(g?.ahead) + twelve(g?.aheadLeast ?? g?.ahead) + twelve(g?.aheadMost ?? g?.ahead), hair = g?.hairAhead ?? .zero
         let height = g?.height ?? 0
         let read: [Double] = [s.figure.x, s.figure.y, s.figure.z, s.figure.w, s.place.x, s.place.y, s.slope.x, s.slope.y,
                               g == nil ? 0 : 1, height, g?.about ?? height, s.toward, s.near, s.far, s.wide, 0,

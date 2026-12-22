@@ -356,6 +356,10 @@ pub struct Surface {
     pub height: f64,
     /// The heights met on the way toward the light, [`CAST_STEPS`] of them.
     pub ahead: Vec<f64>,
+    /// At each of `ahead`, the least and the most of it and of the four heights max(1, the canvas height / 1000) pixels
+    /// both across and down from there; `ahead` without them.
+    pub ahead_least: Option<Vec<f64>>,
+    pub ahead_most: Option<Vec<f64>>,
     /// The heights half of and all of `cast.hairReach` toward the light.
     pub hair_ahead: Option<[f64; 2]>,
     /// The height about the pixel; `height` without one.
@@ -421,9 +425,12 @@ pub fn pixel(light: &Light, sample: &Sample) -> [f64; 4] {
             for i in 1..=CAST_STEPS {
                 let f = i as f64 / CAST_STEPS as f64;
                 let h = surface.ahead.get(i - 1).copied().unwrap_or(0.0);
-                let over = h - surface.height - light.cast_rise * f;
+                let least = surface.ahead_least.as_ref().and_then(|v| v.get(i - 1)).copied().unwrap_or(h);
+                let most = surface.ahead_most.as_ref().and_then(|v| v.get(i - 1)).copied().unwrap_or(h);
+                // On skin, by the least there: hair's soft edge over a garment reads as some height between the two.
+                let over = h + (least - h) * skin - surface.height - light.cast_rise * f;
                 let s = ((over - 0.03) / 0.06).clamp(0.0, 1.0);
-                shade = shade.max(s * s * (3.0 - 2.0 * s) * (1.0 - 0.6 * f) * (1.0 - skin * ramp(SKIN_HEIGHT, h)));
+                shade = shade.max(s * s * (3.0 - 2.0 * s) * (1.0 - 0.6 * f) * (1.0 - skin * ramp(SKIN_HEIGHT, most)));
             }
             cast = shade * light.cast_strength;
             let [half, all] = surface.hair_ahead.unwrap_or([0.0, 0.0]);

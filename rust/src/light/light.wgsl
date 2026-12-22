@@ -50,6 +50,9 @@ struct Ground {
     normal: vec2<f32>,
     height: f32,
     ahead: array<f32, 12>,
+    // The least and the most of each of those and of the four heights about it.
+    ahead_least: array<f32, 12>,
+    ahead_most: array<f32, 12>,
     hair_ahead: vec2<f32>,
     about: f32,
 }
@@ -103,7 +106,7 @@ fn lit(r: Read) -> vec4<f32> {
             for (var i = 1; i <= 12; i++) {
                 let f = f32(i) / 12.0;
                 let hq = g.ahead[i - 1];
-                shade = max(shade, smoothstep(0.03, 0.09, hq - g.height - u.shadow.z * f) * (1.0 - 0.6 * f) * (1.0 - skin * smoothstep(0.66, 0.72, hq)));
+                shade = max(shade, smoothstep(0.03, 0.09, mix(hq, g.ahead_least[i - 1], skin) - g.height - u.shadow.z * f) * (1.0 - 0.6 * f) * (1.0 - skin * smoothstep(0.66, 0.72, g.ahead_most[i - 1])));
             }
             if (u.hair.x > 0.0) {
                 hair_shade = 0.5 * (hair_at(g.hair_ahead.x) + hair_at(g.hair_ahead.y)) * skin * u.hair.x;
@@ -202,7 +205,23 @@ fn light_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                 for (var i = 1; i <= 12; i++) {
                     let f = f32(i) / 12.0;
                     // On skin the heights are read unblurred: blurred, hair's height mixed with the skin's passes for a collar's.
-                    r.ground.ahead[i - 1] = height_at(textureSampleLevel(surface, filtered, uv + toward * (u.shadow.y * f) / u.size.xy, (0.5 + 2.5 * f) * (1.0 - skin)));
+                    let there = uv + toward * (u.shadow.y * f) / u.size.xy;
+                    let hq = height_at(textureSampleLevel(surface, filtered, there, (0.5 + 2.5 * f) * (1.0 - skin)));
+                    var least = hq;
+                    var most = hq;
+                    if (skin > 0.0 && hq - h0 - u.shadow.z * f > 0.03) {
+                        // Hair's soft edge over a garment reads as some height between the two, a pixel wide: what is about it tells.
+                        let o = vec2<f32>(max(1.0, u.size.y / 1000.0)) / u.size.xy;
+                        let a = height_at(textureSampleLevel(surface, filtered, there + o, 0.0));
+                        let b = height_at(textureSampleLevel(surface, filtered, there - o, 0.0));
+                        let c = height_at(textureSampleLevel(surface, filtered, there + vec2<f32>(o.x, -o.y), 0.0));
+                        let d = height_at(textureSampleLevel(surface, filtered, there + vec2<f32>(-o.x, o.y), 0.0));
+                        least = min(hq, min(min(a, b), min(c, d)));
+                        most = max(hq, max(max(a, b), max(c, d)));
+                    }
+                    r.ground.ahead[i - 1] = hq;
+                    r.ground.ahead_least[i - 1] = least;
+                    r.ground.ahead_most[i - 1] = most;
                 }
                 if (u.hair.x > 0.0) {
                     let moved = toward * u.hair.y / u.size.xy;
