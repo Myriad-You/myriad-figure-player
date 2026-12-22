@@ -224,10 +224,12 @@ public struct RigFigureLight: Sendable, Equatable {
         public var hairAhead: SIMD2<Double>?, about: Double?
         /// At each of `ahead`, the most of it and of the eight heights about it (docs/light.md §4); `ahead` without them.
         public var aheadMost: [Double]?
+        /// At each of `hairAhead`, the most of it and of the five heights about it; `hairAhead` without them.
+        public var hairAheadMost: SIMD2<Double>?
         public init(normal: SIMD2<Double>, height: Double, ahead: [Double], hairAhead: SIMD2<Double>? = nil, about: Double? = nil,
-                    aheadMost: [Double]? = nil) {
+                    aheadMost: [Double]? = nil, hairAheadMost: SIMD2<Double>? = nil) {
             self.normal = normal; self.height = height; self.ahead = ahead; self.hairAhead = hairAhead; self.about = about
-            self.aheadMost = aheadMost
+            self.aheadMost = aheadMost; self.hairAheadMost = hairAheadMost
         }
     }
     /// What one pixel's lighting reads (FigureLightSample). Colours premultiplied.
@@ -276,9 +278,10 @@ public struct RigFigureLight: Sendable, Equatable {
                     shade = Swift.max(shade, q * q * (3 - 2 * q) * (1 - 0.6 * f) * (1 - skin * Self.ramp(Self.casterHeight, most)))
                 }
                 cast = shade * castStrength
-                let hair = s.hairAhead ?? .zero
-                func hairAt(_ h: Double) -> Double { Self.ramp(Self.hairHeight, h) * (1 - Self.ramp(Self.hairOver, h)) }
-                hairShade = 0.5 * (hairAt(hair.x) + hairAt(hair.y)) * skin * castHair
+                let hair = s.hairAhead ?? .zero, hairMost = s.hairAheadMost ?? hair
+                // A modelled arm's blurred edge goes down through hair's height: what is about it tells it from hair.
+                func hairAt(_ h: Double, _ most: Double) -> Double { Self.ramp(Self.hairHeight, h) * (1 - Self.ramp(Self.hairOver, most)) }
+                hairShade = 0.5 * (hairAt(hair.x, hairMost.x) + hairAt(hair.y, hairMost.y)) * skin * castHair
             }
             if keyCel > 0 { t += ((Self.ramp((0.18, 0.3), t) - Self.ramp((0.18, 0.3), -t)) * 0.8 - t) * keyCel }
             t += (Swift.min(t, -0.8) - t) * cast

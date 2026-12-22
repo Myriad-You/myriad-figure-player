@@ -53,6 +53,8 @@ struct Ground {
     // The most of each of those and of the eight heights about it.
     ahead_most: array<f32, 12>,
     hair_ahead: vec2<f32>,
+    // The most of each of those and of the five heights about it.
+    hair_ahead_most: vec2<f32>,
     about: f32,
 }
 
@@ -72,9 +74,9 @@ struct Read {
 
 const LUMA = vec3<f32>(0.2126, 0.7152, 0.0722);
 
-fn hair_at(height: f32) -> f32 {
-    // Up to hair's height and no further: what stands above it (a modelled arm) is no hair.
-    return smoothstep(0.72, 0.86, height) * (1.0 - smoothstep(0.885, 0.9, height));
+fn hair_at(height: f32, most: f32) -> f32 {
+    // Up to hair's height and no further: what stands above it (a modelled arm) is no hair, nor is its blurred edge.
+    return smoothstep(0.72, 0.86, height) * (1.0 - smoothstep(0.885, 0.9, most));
 }
 
 // figureLightPixel.
@@ -108,7 +110,7 @@ fn lit(r: Read) -> vec4<f32> {
                 shade = max(shade, smoothstep(0.03, 0.09, hq - g.height - u.shadow.z * f) * (1.0 - 0.6 * f) * (1.0 - skin * smoothstep(0.58, 0.64, g.ahead_most[i - 1])));
             }
             if (u.hair.x > 0.0) {
-                hair_shade = 0.5 * (hair_at(g.hair_ahead.x) + hair_at(g.hair_ahead.y)) * skin * u.hair.x;
+                hair_shade = 0.5 * (hair_at(g.hair_ahead.x, g.hair_ahead_most.x) + hair_at(g.hair_ahead.y, g.hair_ahead_most.y)) * skin * u.hair.x;
             }
             let clear = smoothstep(0.905, 0.915, g.height) * smoothstep(0.93, 0.96, g.about);
             t = clamp(across * u.style.z * (1.0 - clear) + form * u.key.w * u.style.x, -1.0, 1.0);
@@ -173,6 +175,12 @@ fn height_at(q: vec4<f32>) -> f32 {
     return select(0.0, q.b / q.a, q.a > 0.02);
 }
 
+// The height at a point as an arm may have it: where the surface is flat, as an arm is laid on it. A lock of hair drawn
+// larger than its atlas has it (Catmull-Rom) reads as high at its edge, but is rounded there; nearly clear, any may.
+fn arm_at(q: vec4<f32>) -> f32 {
+    return select(0.0, q.b / q.a, q.a > 0.5 && all(abs(q.rg / q.a - 0.5) < vec2<f32>(0.01)));
+}
+
 @vertex
 fn light_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(select(-1.0, 3.0, i == 1u), select(-1.0, 3.0, i == 2u), 0.0, 1.0);
@@ -221,7 +229,21 @@ fn light_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                 }
                 if (u.hair.x > 0.0) {
                     let moved = toward * u.hair.y / u.size.xy;
-                    r.ground.hair_ahead = vec2<f32>(height_at(textureSampleLevel(surface, filtered, uv + moved * 0.5, 2.5)), height_at(textureSampleLevel(surface, filtered, uv + moved, 2.5)));
+                    for (var j = 0; j < 2; j++) {
+                        let there = uv + moved * select(1.0, 0.5, j == 0);
+                        let height = height_at(textureSampleLevel(surface, filtered, there, 2.5));
+                        var most = height;
+                        if (height > 0.72) {
+                            // A modelled arm's blurred edge goes down through hair's height: what is about it tells it from hair.
+                            most = max(most, arm_at(textureSampleLevel(surface, filtered, there, 0.0)));
+                            for (var k = 0; k < 4; k++) {
+                                let way = 2.0 * vec2<f32>(select(-1.0, 1.0, k < 2), select(-1.0, 1.0, k % 2 == 0));
+                                most = max(most, arm_at(textureSampleLevel(surface, filtered, there + way / u.size.xy, 0.0)));
+                            }
+                        }
+                        r.ground.hair_ahead[j] = height;
+                        r.ground.hair_ahead_most[j] = most;
+                    }
                 }
                 r.ground.about = h0;
                 if (smoothstep(0.905, 0.915, h0) > 0.0) {
