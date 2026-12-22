@@ -94,6 +94,24 @@ private func drawnHand(_ shape: Arm3D.Shape) -> [V3] {
     for (j, p) in Arm3D.blendHands(rest.hand, raised.hand, 0.37).enumerated() { near3(p, oracle["blend"][j], "blend \(j)") }
 }
 
+@Test func whatAGestureDrawsUnderItsArmFadesAsTheArmIsPutOffIt() {
+    // (arm3d.test.ts's own cases.)
+    let cases: [(Double, V3, Bool, Double, Double)] = [
+        (0, V3(25, 100, 40), true, 0.01, 0),
+        (0.45, V3(25, 107.5, 40), true, 0.01, 0.5),
+        (0, V3(25, 107.5, 0), true, 0.01, 0.1),
+        (0.95, V3(-30, 100, 0), true, 0.02, 1),
+        (0.45, V3(60, 140, 0), false, 0.01, 0.45),
+        (0.45, V3(40, 100, 0), false, 0.01, 0.35),
+        (0.05, V3(0, 100, 0), false, 0.01, 0),
+        (0, V3(60, 140, 0), false, 0.01, 0),
+    ]
+    for (before, e, put, dt, after) in cases {
+        let now = Arm3D.bared(before, elbow: e, hangs: V3(0, 100, 9), drawn: V3(50, 100, -9), upper: 100, put: put, dt: dt)
+        #expect(abs(now - after) < 1e-9, "\(before) \(e) \(put): \(now)")
+    }
+}
+
 @Test func aGestureIsHeldOffWhereItIsDrawnAsTheReferences() throws {
     let a = Arm3D.Shape.of(try model("bust"), x: 0, y: 0)
     let hand = drawnHand(a).map { V3($0.x - 300, $0.y - 470, $0.z) }

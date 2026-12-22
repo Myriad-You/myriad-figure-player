@@ -10,7 +10,7 @@ import { handExactness, similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
 import { ARM3D_INK, arm3DCutSides, arm3DInk, arm3DUpperArmAlone, bareBelowSleeve, clothCuffMouth, ringFill, spreadFill } from './arm3dPrepare'
-import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
+import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 
 // A left arm hanging from (420, 620), raised with its hand up beside the head; in a layer at (100, 50).
@@ -608,6 +608,21 @@ test('a gesture held off where it is drawn is where the aim that far off puts it
       last = next
     }
   }
+})
+
+test('what a gesture draws under its arm fades as the arm is put off it, a little each frame, and only back in for one left to its gestures', () => {
+  // [before, the elbow, put, dt] → after; hanging at (0, 100), drawn at (50, 100), of an upper arm of 100.
+  const cases = [
+    [0, [25, 100, 40], true, 0.01, 0],
+    [0.45, [25, 107.5, 40], true, 0.01, 0.5],
+    [0, [25, 107.5, 0], true, 0.01, 0.1],
+    [0.95, [-30, 100, 0], true, 0.02, 1],
+    [0.45, [60, 140, 0], false, 0.01, 0.45],
+    [0.45, [40, 100, 0], false, 0.01, 0.35],
+    [0.05, [0, 100, 0], false, 0.01, 0],
+    [0, [60, 140, 0], false, 0.01, 0],
+  ] as const
+  for (const [before, e, put, dt, after] of cases) assert.ok(Math.abs(arm3DBared(before, [...e], [0, 100, 9], [50, 100, -9], 100, put, dt) - after) < 1e-9, `${before} ${e} ${put}`)
 })
 
 test('a gesture held nowhere else is as drawn, and one written wrong or too far is none or as far as it may be', () => {

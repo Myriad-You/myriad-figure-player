@@ -460,6 +460,37 @@ test('a gesture that holds its hand off its drawing brings it there, a bust\'s w
   }
 })
 
+test('a bust\'s gesture layer is gone from under an arm put off its drawing, and whole under one left to its gestures', () => {
+  const { presenter, outfit, frame, done } = setUp()
+  try {
+    presenter.adopt(outfit({ L: ['wave', 'chin'], R: [] }).binding)
+    const drawn = () => Math.max(...presenter.modelledArms()[0].arm.gestures.map(({ layer }) => layer.frameOpacity))
+    let t = 0
+    const seen = (frames: number) => Array.from({ length: frames }, () => {
+      frame(t += 1 / 60)
+      return drawn()
+    })
+    presenter.request('L', 'wave')
+    assert.ok(seen(120).every(it => it === 1))
+    presenter.request('L', 'chin')
+    assert.ok(seen(120).every(it => it === 1), 'between two gestures')
+    presenter.request('L', 'wave')
+    seen(120)
+    const at = presenter.aimOf('L', 'wave')!
+    presenter.aim('L', { ...at, up: at.up + 0.25 })
+    const out = seen(90)
+    assert.equal(out.at(-1), 0)
+    presenter.aim('L', null)
+    const back = seen(180)
+    assert.equal(back.at(-1), 1)
+    // Never at once, either way.
+    for (const run of [out, [0, ...back]]) assert.ok(run.every((it, i) => i === 0 || Math.abs(it - run[i - 1]) < 0.2), `${run}`)
+  }
+  finally {
+    done()
+  }
+})
+
 test('a standing figure\'s fingers are not cut to its drawn hand, its hanging hand found or not', () => {
   for (const found of [true, false]) {
     const { ledger, presenter, outfit, frame, done } = setUp()

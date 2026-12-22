@@ -16,7 +16,7 @@ use super::model::{ArmModel, Shape};
 use super::motion::{Hang, Motion, Pose, forearm_over};
 use super::picture::Tex;
 use super::prepare::{self, AtlasPixels, PortraitOn, Rect, Source as Layer, compose, cut_sides, ground_clip, ink, project, split, upper_arm_alone, wrist_tone};
-use super::reach::{Aim, HeldOff, Stance, Transit, aim_bones, aim_hand, aim_of, carry_hand, held_off, held_stance};
+use super::reach::{Aim, HeldOff, Stance, Transit, aim_bones, aim_hand, aim_of, bared, carry_hand, held_off, held_stance};
 
 /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its
 /// sleeve, in about this long. `HANDOVER`: a standing figure's modelled arm comes in over its
@@ -319,6 +319,8 @@ pub struct Side {
     rest_whole: f64,
     rest_stayed: f64,
     unlined: f64,
+    /// How far a bust's gesture layers are faded out from under an arm put off its drawing (`bared`), as of the last frame.
+    bared: f64,
     time: Option<f64>,
     dt: f64,
     presence: f64,
@@ -418,6 +420,7 @@ impl Side {
             rest_whole: 1.0,
             rest_stayed: 1.0,
             unlined: 1.0,
+            bared: 0.0,
             time: None,
             dt: 0.0,
             presence: 1.0,
@@ -1010,6 +1013,11 @@ impl Side {
             set(opacities, self.gestures[left].layer, if over { 1.0 } else { 1.0 - switched });
             set(opacities, self.gestures[now].layer, if over { switched } else { 1.0 });
         }
+        for g in &self.gestures {
+            if let Some(o) = opacities.get_mut(g.layer) {
+                o[0] = (o[0] as f64 * (1.0 - self.bared)) as f32;
+            }
+        }
         for &b in self.bases.iter().chain(&self.pieces) {
             set(opacities, b, 0.0);
         }
@@ -1118,6 +1126,10 @@ impl Side {
         self.rest_near = 1.0 - smoothstep(0.03 * fore, 0.25 * fore, hypot3(pose.w[0] - hang.w[0], pose.w[1] - hang.w[1], pose.w[2] - hang.w[2]));
         self.unlined = line_held_off(self.unlined, self.rest_near, self.dt);
         let upper = self.gestures[gi].bound.shape.upper;
+        if self.gestures[gi].bound.shape.rest_fore.is_none() {
+            let g = &self.gestures[gi];
+            self.bared = bared(self.bared, pose.e, [hang.e, g.motion.rest_pose(anchor).e], upper, self.aiming || g.held.is_some(), self.dt.min(1.0 / 30.0));
+        }
         self.rest_whole = if self.one_look { self.rest_near * (1.0 - smoothstep(0.03 * upper, 0.25 * upper, hypot3(pose.e[0] - hang.e[0], pose.e[1] - hang.e[1], pose.e[2] - hang.e[2]))) } else { self.rest_near };
         self.rest_stayed = if self.one_look && self.rest_whole < 0.85 { 0.0 } else { (self.rest_stayed + self.dt / STAYED).min(1.0) };
         // Held as drawn: its elbow where the gesture has it, its hand near.

@@ -134,6 +134,21 @@ pub(crate) fn held_off(off: Option<&serde_json::Value>, drawn: (V3, V3), side: f
     Some(HeldOff { drawn, held: aim_bones(&aim, side, upper, fore), aim })
 }
 
+/// `arm3DBared`: how far to a bust's gesture layer is faded out, `dt` on from `before`: what it draws under the arm is
+/// there to be covered, and an arm put elsewhere (`put`: held off its drawing, or aimed) uncovers it. By how far the elbow
+/// (`e`) is, as seen, off the way from where the arm hangs to where it is drawn, of the upper arm; else it only fades back in.
+pub(crate) fn bared(before: f64, e: V3, [hangs, drawn]: [V3; 2], upper: f64, put: bool, dt: f64) -> f64 {
+    if !put && before <= 0.0 {
+        return 0.0;
+    }
+    let (ux, uy) = (drawn[0] - hangs[0], drawn[1] - hangs[1]);
+    let (vx, vy) = (e[0] - hangs[0], e[1] - hangs[1]);
+    let along = ((vx * ux + vy * uy) / (ux * ux + uy * uy).max(1e-9)).clamp(0.0, 1.0);
+    let to = smoothstep(0.03, 0.12, len([vx - ux * along, vy - uy * along, 0.0]) / upper);
+    let step = dt / 0.1;
+    to.min(if put { before + step } else { before }).max(before - step)
+}
+
 /// `arm3DHeldStance`: a gesture's own motion moved to where it is held, by as much as it is up: each bone turned as the
 /// drawn one is to the held one, and the hand with the forearm as an aim's is (a figure's, `modelled`, turned as a hand
 /// on an arm; a bust's in the picture's plane).

@@ -148,6 +148,25 @@ export function arm3DHeldStance(stance: Arm3DStance, at: Arm3DHeld, modelled: bo
   return { ...stance, du, df, hand }
 }
 
+/**
+ * How far to a bust's gesture layer is faded out, `dt` on from `before`: what it draws under the arm (the body beside it,
+ * and the portrait's own sleeve where the arm covers that) is there to be covered, and an arm put elsewhere (`put`: held off
+ * its drawing, or aimed) uncovers it, a second sleeve hanging under the raised one. By how far the elbow (`e`) is, as
+ * seen, off the way from where the arm hangs to where it is drawn, of the upper arm. An arm left to its gestures keeps to
+ * that way, but for the moments between two of them: it only fades back in.
+ */
+export function arm3DBared(before: number, e: V3, hangs: V3, drawn: V3, upper: number, put: boolean, dt: number): number {
+  if (!put && before <= 0) return 0
+  const ux = drawn[0] - hangs[0]
+  const uy = drawn[1] - hangs[1]
+  const vx = e[0] - hangs[0]
+  const vy = e[1] - hangs[1]
+  const along = Math.max(0, Math.min(1, (vx * ux + vy * uy) / Math.max(1e-9, ux * ux + uy * uy)))
+  const to = smoothstep(0.03, 0.12, len([vx - ux * along, vy - uy * along, 0]) / upper)
+  const step = dt / 0.1
+  return Math.max(before - step, Math.min(put ? before + step : before, to))
+}
+
 function rotate(v: V3, r: V3): V3 {
   const a = len(r)
   if (a < 1e-12) return v
