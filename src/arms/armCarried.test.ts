@@ -18,6 +18,8 @@ test('what an arm wears goes with it: mounted on it, on what it wears, or on eit
     piece('objects:ring', 'objects', 20, { mount: 'handwear' }),
     piece('objects:brooch', 'objects', 100, { mount: 'torso' }),
     piece('objects:loose', 'objects', 210),
+    // (Worn on some object, not all of them the arm's.)
+    piece('objects:tag', 'objects', 210, { mount: 'objects' }),
   ]
   const { L, R } = carriedPieces(layers)
   // (The charm goes by where the band it hangs from is.)

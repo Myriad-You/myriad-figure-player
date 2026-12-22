@@ -9,7 +9,7 @@ struct RigCarriedPiece: Equatable, Sendable {
 
     /// `carriedPieces`: what each side's ([L, R]) drawn arm wears that is a layer of its own: mounted on it
     /// (docs/format.md §5.3.7), on such a piece, or cut out of one to swing. One worn on either arm (`handwear`, no side)
-    /// is the nearer one's.
+    /// is the nearer one's; one worn on what is only partly on an arm (a class alone, `objects`) is not the arm's.
     static func of(_ layers: [RigPlaybackDocument.Layer]) -> [[RigCarriedPiece]] {
         func side(_ i: Int) -> Int? { ["L", "R"].firstIndex { layers[i].side == $0 } }
         func middle(_ i: Int) -> Double { layers[i].x + layers[i].w / 2 }
@@ -33,9 +33,13 @@ struct RigCarriedPiece: Equatable, Sendable {
                 }
                 if let arm {
                     found.append((i, side(arm)!, i))
-                } else if let host = found.first(where: { f in from.map { layers[f.layer].name == $0 } ?? holds(mount!, f.layer) }) {
+                } else {
+                    // (What it is worn on, all of it on an arm: the first's.)
+                    let hosts = layers.indices.filter { l in l != i && (from.map { layers[l].name == $0 } ?? holds(mount!, l)) }
+                        .map { l in found.first { $0.layer == l } }
+                    guard let first = hosts.first, let host = first, hosts.allSatisfy({ $0 != nil }) else { continue }
                     found.append((i, host.side, host.on))
-                } else { continue }
+                }
                 more = true
             }
         }

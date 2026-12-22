@@ -14,12 +14,13 @@ import type { Anime25DDriving } from '../motion/driving'
 import type { Anime25DHandPose, Anime25DMotionEnvelopeProfile } from '../motion/motionEnvelope'
 import type { MeropeRigManifest } from '../package/manifest/types'
 import type { Anime25DPlayback } from '../package/types'
+import type { AtlasPixelPatch } from '../render/webglRuntime'
 import { carriedPieces } from '../arms/armCarried'
 import { readAtlasOnPage } from '../bind/atlasReads'
 import { createContinuousMouth, prepareLivePackageSteps, releaseCompiledGpu } from '../bind/playerPackage'
 import { runSteps } from '../bind/steps'
 import { isStandingFigure } from '../body/standing'
-import { paintSources } from '../edit/editMarks'
+import { armPatches, paintSources } from '../edit/editMarks'
 import { sampleDizzyEyeTint } from '../face/dizzyEye'
 import { deriveAnime25DMotionEnvelopeProfile } from '../motion/motionEnvelope'
 import { resolveAnime25DLayerSemantics } from '../package/anime25dLayerSemantics'
@@ -58,7 +59,7 @@ export interface PreparedSwap<Measured = unknown> {
   /** What its drawn arms wear, for its modelled ones to carry. */
   carried: CarriedPieces
   /** What an editor's preview puts its colours on (editMarks.ts): its layers, and its canvas. */
-  previewed: { sources: PaintSource[]; canvas: { width: number; height: number } }
+  previewed: { sources: PaintSource[]; patches: AtlasPixelPatch[]; canvas: { width: number; height: number } }
 }
 
 /** The stage's parts a swap measures against; it reads them and changes none of what they show. */
@@ -146,13 +147,14 @@ export function* prepareSwapSteps<Measured>(
               ? [binding.handwearSide] : []
           }) : [],
     })
+    const sources = paintSources(compiled.layers)
     return {
       prepared, state, arms, mouth, capabilities,
       tint: sampleDizzyEyeTint(prepared.linePixels),
       texelsPerUnit: atlasTexelsPerUnit(playback.layers, image.naturalWidth),
       faceWidth: resolved.anchors.face.x1 - resolved.anchors.face.x0,
       carried: carriedPieces(compiled.layers),
-      previewed: { sources: paintSources(compiled.layers), canvas: { ...resolved.pixelCanvas } },
+      previewed: { sources, patches: armPatches(image, sources, compiled.atlasPatches ?? []), canvas: { ...resolved.pixelCanvas } },
     }
   } catch (error) {
     // Keep the live outfit; the not-yet-owned replacement must be released.

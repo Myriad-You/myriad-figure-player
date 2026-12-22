@@ -69,6 +69,14 @@ export function paintSources(layers: readonly Pick<Anime25DGpuLayer, 'source'>[]
   return [...new Set(layers.map(layer => packageLayerOf(layer.source)))].map(({ name, role, side, x, y, w, h, atlas, pieceRegions }) => ({ name, role, side, x, y, w, h, atlas: { ...atlas }, pieceRegions }))
 }
 
+const sameRect = (patch: Readonly<AtlasPixelPatch>, [x, y, width, height]: readonly number[]) => patch.x === x && patch.y === y && patch.width === width && patch.height === height
+
+/** Of what an outfit's atlas was patched with as it was bound, the arms' layers: a piece cut out of a sleeve to swing. */
+export function armPatches(atlas: Readonly<{ width: number; height: number }>, sources: readonly PaintSource[], patches: readonly AtlasPixelPatch[]): AtlasPixelPatch[] {
+  const arms = sources.filter(source => ARM_ROLES.has(source.role)).map(source => layerCropRect(atlas, source))
+  return patches.filter(patch => arms.some(rect => sameRect(patch, rect)))
+}
+
 type Placed = Pick<Anime25DPlaybackLayer, 'x' | 'y' | 'w' | 'h'>
 type Size = Pick<CroppedLayerPixels, 'width' | 'height'>
 /** Whether a pixel of a layer's cut is one of those meant. */
@@ -189,6 +197,8 @@ export interface PreviewedOutfit {
   /** The package's own (no addition's). */
   layers: readonly Anime25DGpuLayer[]
   sources: readonly PaintSource[]
+  /** What the atlas on the GPU has in place of the arms' layers as they came (`armPatches`). */
+  patches: readonly AtlasPixelPatch[]
   atlas: HTMLImageElement
   texture: WebGLTexture
   arm: Anime25DArmGpu
@@ -214,7 +224,7 @@ export class EditMarks {
 
   constructor(
     private readonly arms: Anime25DArmVariants,
-    /** Called when arms have been made again: the figure as shown is drawn anew. */
+    /** Called when an arm has been made again, its pictures of before gone: the figure as shown is drawn anew. */
     private readonly remade: () => void,
   ) {}
 
@@ -227,11 +237,15 @@ export class EditMarks {
   show(outfit: PreviewedOutfit, recolor: readonly Readonly<Anime25DEditRecolor>[]): void {
     const { sources } = outfit
     const paints = paintsOf(sources, recolor)
-    const modelled = new Set(this.arms.modelledArms().map(({ side }) => side))
-    // (A gesture's whole hand is only a modelled arm's: it is never drawn itself.)
-    this.lay(outfit, sources.filter(source => (source.role === 'handwear' || source.role === 'arm-variant') && !(source.side && modelled.has(source.side))), paints)
+    const modelled = new Map(this.arms.modelledArms().map(({ side, arm }) => [side, arm]))
+    // (A gesture's whole hand is only a modelled arm's: it is never drawn itself. A modelled arm may hand back to the
+    // drawn one where it hangs, which is on the atlas then as well.)
+    this.lay(outfit, sources.filter(({ role, side }) => {
+      const arm = side && modelled.get(side)
+      return arm ? role === 'handwear' && arm.handsBack : role === 'handwear' || role === 'arm-variant'
+    }), paints)
     let changed = false
-    for (const side of modelled) {
+    for (const side of modelled.keys()) {
       const pictures = sources.filter(source => ARM_ROLES.has(source.role) && source.side === side)
       const asked = told(paints.filter(({ source }) => pictures.some(picture => over(source, picture))))
       if (alike(asked, this.asked[side])) continue
@@ -241,19 +255,20 @@ export class EditMarks {
     if (changed) this.remake(outfit, paints)
   }
 
-  /** The arms' layers drawn from the atlas: their parts that turn laid on it, from the atlas as it came. */
-  private lay({ gl, atlas, texture }: PreviewedOutfit, flat: readonly PaintSource[], paints: readonly Paint[]): void {
+  /** The arms' layers drawn from the atlas: their parts that turn laid on it, from the atlas as it was bound. */
+  private lay({ gl, atlas, texture, patches: bound }: PreviewedOutfit, flat: readonly PaintSource[], paints: readonly Paint[]): void {
     const patches: AtlasPixelPatch[] = []
     for (const source of flat) {
       // (One recoloured whole is shifted in the shader.)
       const mine = paints.filter(paint => paint.source === source && paint.what !== 'all')
       const now = told(mine)
       if (alike(now, this.laid.get(source) ?? [])) continue
-      const crop = readLayerPixels(atlas, source)
+      const rect = layerCropRect(atlas, source)
+      const patch = bound.findLast(it => sameRect(it, rect))
+      const crop = patch ? { pixels: patch.pixels.slice(), width: patch.width, height: patch.height } : readLayerPixels(atlas, source)
       if (!crop) continue
       for (const paint of mine) runSteps(paintSteps(crop, paint, rect => readLayerPixels(atlas, rect)))
-      const [x, y] = layerCropRect(atlas, source)
-      patches.push({ ...crop, x, y })
+      patches.push({ ...crop, x: rect[0], y: rect[1] })
       this.laid.set(source, now)
     }
     if (patches.length) patchAtlasTexture(gl, texture, patches)
@@ -282,7 +297,6 @@ export class EditMarks {
       await before?.done
       try {
         await runStepsSliced(this.remakeSteps(outfit, paints), { signal: abort.signal })
-        if (!abort.signal.aborted) this.remade()
       } catch (error) {
         if (!isAbort(error)) console.warn('[figure] a previewed colour is not on the modelled arm: it could not be made again', error)
       }
@@ -321,6 +335,7 @@ export class EditMarks {
       for (const side of sides) {
         yield* this.arms.repaintSteps(side, layers, canvasHeight, arm, { read, from })
         this.worn[side] = this.asked[side]
+        this.remade()
       }
     } finally {
       from.width = 0

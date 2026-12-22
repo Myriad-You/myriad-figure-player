@@ -5,7 +5,7 @@ import Testing
 /// As `src/arms/armCarried.test.ts` has them.
 @Suite struct CarriedPieceTests {
     private func piece(_ name: String, _ role: String, _ x: Double, side: String? = nil, mount: String? = nil) throws -> RigPlaybackDocument.Layer {
-        var fields: [String: Any] = ["name": name, "role": role, "group": "body", "depth": 1.0, "x": x, "y": 100, "w": 10, "h": 20, "atlas": ["x": 0, "y": 0, "w": 0, "h": 0]]
+        var fields: [String: Any] = ["name": name, "role": role, "group": "body", "depth": 1.0, "strands": [], "x": x, "y": 100, "w": 10, "h": 20, "atlas": ["x": 0, "y": 0, "w": 0, "h": 0]]
         if let side { fields["side"] = side }
         if let mount { fields["mount"] = mount }
         return try JSONDecoder().decode(RigPlaybackDocument.Layer.self, from: JSONSerialization.data(withJSONObject: fields))
@@ -16,7 +16,7 @@ import Testing
             try piece("handwear-L", "handwear", 200, side: "L"), try piece("handwear-R", "handwear", 0, side: "R"),
             try piece("objects:charm", "objects", 230, mount: "objects:band"), try piece("objects:band", "objects", 205, mount: "handwear@l"),
             try piece("objects:ring", "objects", 20, mount: "handwear"), try piece("objects:brooch", "objects", 100, mount: "torso"),
-            try piece("objects:loose", "objects", 210),
+            try piece("objects:loose", "objects", 210), try piece("objects:tag", "objects", 210, mount: "objects"),
         ]
         let worn = RigCarriedPiece.of(layers)
         #expect(worn[0] == [RigCarriedPiece(layer: 2, x: 210, y: 110), RigCarriedPiece(layer: 3, x: 210, y: 110)])

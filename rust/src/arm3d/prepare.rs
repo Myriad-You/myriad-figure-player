@@ -556,7 +556,8 @@ pub(crate) fn cloth_fill(px: &mut [u8], cloth: &mut [u8], w: usize, h: usize, re
             let o = y * w + x;
             // (Beside a straight edge half of what is about it is drawn.)
             let t = 1.0 - 2.0 * down[x] as f64 / all;
-            if drawn[o] || t <= 0.0 {
+            // (No cloth was seen at all: the drawing's own colours are kept.)
+            if drawn[o] || t <= 0.0 || cloth[o * 4 + 3] == 0 {
                 continue;
             }
             for k in o * 4..o * 4 + 3 {

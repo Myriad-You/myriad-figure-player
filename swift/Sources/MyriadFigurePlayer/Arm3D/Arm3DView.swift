@@ -583,9 +583,9 @@ extension Arm3D {
             comp.set(Self.line, 0, 0, 0, frame.presence)
             comp.at(Self.rows, 0, Self.frameRows)
             // The upper arm's mark on her frame (`markUpperArm`), when what is drawn over it is to be drawn again there, or
-            // a cloth lifted off her with it is drawn over it.
+            // a cloth lifted off her with it is drawn over it, or it wears a piece the forearm may be folded in front of.
             var markU: (up: U, low: U)?
-            if !draw.leaving && (!draw.front.isEmpty || !draw.cloths.isEmpty) {
+            if !draw.leaving && (!draw.front.isEmpty || !draw.cloths.isEmpty || !draw.carried.upper.isEmpty) {
                 var mu = U()
                 common(&mu)
                 onFrame(&mu)

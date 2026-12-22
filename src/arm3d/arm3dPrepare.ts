@@ -652,7 +652,8 @@ export function* clothFillSteps(px: Uint8Array, cloth: Uint8Array, w: number, h:
       const o = y * w + x
       // (Beside a straight edge half of what is about it is drawn.)
       const t = 1 - 2 * down[x] / all
-      if (drawn[o] > 0 || t <= 0) continue
+      // (No cloth was seen at all: the drawing's own colours are kept.)
+      if (drawn[o] > 0 || t <= 0 || cloth[o * 4 + 3] === 0) continue
       for (let k = 0; k < 3; k += 1) px[o * 4 + k] = Math.round(px[o * 4 + k] + (cloth[o * 4 + k] - px[o * 4 + k]) * t)
     }
   }

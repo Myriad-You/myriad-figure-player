@@ -30,6 +30,14 @@ import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, arm3DHeldOff, 
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
 
+/** `bound` made all that `next` is, keeping nothing `next` has not. */
+function become(bound: Arm3DBound, next: Arm3DBound): void {
+  for (const key of Object.keys(bound) as (keyof Arm3DBound)[]) {
+    if (!(key in next)) delete bound[key]
+  }
+  Object.assign(bound, next)
+}
+
 /** A layer's pixels as the atlas holds them, as readLayerPixels reads them; null where they cannot be read. */
 export type ReadLayer = (source: Anime25DPlaybackLayer) => CroppedLayerPixels | null
 
@@ -1134,13 +1142,12 @@ export class Arm3DSide {
     this.pieceBones = hanging
       ? pieces.map(({ layer, x, y }) => ({ layer, bone: arm3DBoneAt(x, y, hanging) }))
       : []
+    const on = (upper: boolean) => this.pieceBones.filter(({ bone }) => arm3DOnUpperArm(bone) === upper).map(({ layer }) => layer)
+    this.carried = { upper: on(true), lower: on(false) }
   }
 
   /** What it wears, on its upper arm and past it, each in the order she is drawn. */
-  get carried(): { upper: Anime25DGpuLayer[]; lower: Anime25DGpuLayer[] } {
-    const on = (upper: boolean) => this.pieceBones.filter(({ bone }) => arm3DOnUpperArm(bone) === upper).map(({ layer }) => layer)
-    return { upper: on(true), lower: on(false) }
-  }
+  carried: { readonly upper: readonly Anime25DGpuLayer[]; readonly lower: readonly Anime25DGpuLayer[] } = { upper: [], lower: [] }
 
   /** What it wears where the arm at `pose` (before the body's lean) has it; not shown, it leaves them to the drawn arm. */
   private carryTo(pose: Arm3DPose): void {
@@ -1155,6 +1162,11 @@ export class Arm3DSide {
       layer.deformed.set(layer.rest)
       layer.geometryDirty = true
     }
+  }
+
+  /** Whether it hands back to the drawn arm where it hangs: its gestures do not share one look (`arm3DOneLook`). */
+  get handsBack(): boolean {
+    return !this.oneLook && !this.bustLook
   }
 
   /** Of each of its gestures' layers, the picture it is drawn from now: to be put back (`undo`), or let go (`takeTextures`). */
@@ -1174,7 +1186,7 @@ export class Arm3DSide {
       const { shape, elbowTwist } = g.bound
       // (The same objects still: a frame's drawing and a pose name the gesture by its bound arm, its motion holds the shape.)
       Object.assign(shape, { worn: made.bound.shape.worn, restBand: made.bound.shape.restBand })
-      Object.assign(g.bound, made.bound, { shape, elbowTwist })
+      become(g.bound, { ...made.bound, shape, elbowTwist })
       g.own.ink = made.own.ink
       this.view.release(before)
     }

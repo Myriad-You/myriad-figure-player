@@ -120,6 +120,8 @@ export function applyEditPreview(
   preview: Readonly<Anime25DEditPreview> | null,
   /** The layers drawn for additions, each with the addition it is: its opacity is that layer's alone. */
   added: ReadonlyMap<Anime25DRenderableLayer, Readonly<Anime25DEditAddition>> = new Map(),
+  /** The layers drawn from a picture made with their modelled arm, which is made in the preview's colours (editMarks.ts). */
+  made: ReadonlySet<Anime25DRenderableLayer> = new Set(),
 ): void {
   const hidden = new Set(preview?.hidden ?? [])
   const selected = new Set(preview?.selected ?? [])
@@ -132,7 +134,8 @@ export function applyEditPreview(
   // A layer's followers (a glint, which comes and goes) are not marked: they go where it goes (renderer.ts).
   for (const layer of layers) {
     const name = layer.packageName ?? packageLayerOf(layer.source).name
-    const own: Anime25DEditLook = { hidden: hidden.has(name), shift: colours.get(name)?.shift ?? null, tint: colours.get(name)?.tint ?? null, selected: selected.has(name), opacity: Math.min(1, added.get(layer)?.opacity ?? 1) }
+    const colour = made.has(layer) ? undefined : colours.get(name)
+    const own: Anime25DEditLook = { hidden: hidden.has(name), shift: colour?.shift ?? null, tint: colour?.tint ?? null, selected: selected.has(name), opacity: Math.min(1, added.get(layer)?.opacity ?? 1) }
     layer.editLook = own.hidden || own.shift || own.selected || own.opacity < 1 ? own : undefined
   }
 }

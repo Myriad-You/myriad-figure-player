@@ -689,8 +689,8 @@ impl View {
         comp_canvas.at(SIDES, 3, canvas_origin[1] as f64);
         let composite_canvas_slot = push(&mut blocks, comp_canvas);
         // The upper arm's mark on her frame (`markUpperArm`), when what is drawn over it is to be
-        // drawn again there.
-        let mark = (!draw.leaving && (!draw.front.is_empty() || !draw.cloths.is_empty())).then(|| {
+        // drawn again there, or it wears a piece the forearm may be folded in front of.
+        let mark = (!draw.leaving && (!draw.front.is_empty() || !draw.cloths.is_empty() || !draw.carried[0].is_empty())).then(|| {
             let mut mu = U::default();
             common(&mut mu);
             on_frame(&mut mu);

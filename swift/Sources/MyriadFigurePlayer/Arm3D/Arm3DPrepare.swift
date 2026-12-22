@@ -480,7 +480,8 @@ extension Arm3D {
                 let o = y * w + x
                 // (Beside a straight edge half of what is about it is drawn.)
                 let t = 1 - 2 * Double(down[x]) / all
-                if drawn[o] > 0 || t <= 0 { continue }
+                // (No cloth was seen at all: the drawing's own colours are kept.)
+                if drawn[o] > 0 || t <= 0 || cloth[o * 4 + 3] == 0 { continue }
                 for k in (o * 4)..<(o * 4 + 3) {
                     let from = Double(px[k]), to = Double(cloth[k])
                     px[k] = UInt8((from + (to - from) * t + 0.5).rounded(.down))

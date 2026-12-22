@@ -27,6 +27,13 @@ pub(crate) fn carried_pieces(layers: &[Layer]) -> [Vec<CarriedPiece>; 2] {
     // (Each layer found, its side, and the one straight on the arm, in the order they are found.)
     let mut found: Vec<(usize, usize, usize)> = Vec::new();
     let mut more = true;
+    // (What a piece is worn on, all of it on an arm: the side and the piece straight on it of the first.)
+    let all_on = |found: &[(usize, usize, usize)], host: &dyn Fn(usize) -> bool| {
+        let on = |l: usize| found.iter().find(|(it, ..)| *it == l).map(|(_, s, on)| (*s, *on));
+        let mut hosts = (0..layers.len()).filter(|&l| host(l)).map(on);
+        let first = hosts.next()??;
+        hosts.all(|it| it.is_some()).then_some(first)
+    };
     while more {
         more = false;
         for i in 0..layers.len() {
@@ -39,8 +46,8 @@ pub(crate) fn carried_pieces(layers: &[Layer]) -> [Vec<CarriedPiece>; 2] {
             let arm = mount.as_ref().and_then(|m| arms.iter().copied().filter(|&a| holds(m, a)).reduce(|best, it| if off(best) <= off(it) { best } else { it }));
             let on = match (arm, from, &mount) {
                 (Some(arm), ..) => side(arm).map(|s| (s, i)),
-                (None, Some(from), _) => found.iter().find(|(l, ..)| layers[*l].name == from).map(|(_, s, on)| (*s, *on)),
-                (None, None, Some(m)) => found.iter().find(|(l, ..)| holds(m, *l)).map(|(_, s, on)| (*s, *on)),
+                (None, Some(from), _) => all_on(&found, &|l| l != i && layers[l].name == from),
+                (None, None, Some(m)) => all_on(&found, &|l| l != i && holds(m, l)),
                 (None, None, None) => None,
             };
             if let Some((s, on)) = on {
@@ -74,6 +81,7 @@ mod tests {
             piece("objects:ring", "objects", 20.0, None, Some("handwear")),
             piece("objects:brooch", "objects", 100.0, None, Some("torso")),
             piece("objects:loose", "objects", 210.0, None, None),
+            piece("objects:tag", "objects", 210.0, None, Some("objects")),
         ];
         let at = [210.0, 110.0];
         let [l, r] = carried_pieces(&layers);

@@ -7,8 +7,12 @@ import { createHash } from 'node:crypto'
 import test, { before } from 'node:test'
 import { loadArm3DRuntime } from '../arm3d/arm3dLoad'
 import { abortError, runSteps } from '../bind/steps'
-import { readLayerPixels } from '../render/webglRuntime'
+import { armPatches, EditMarks, paintSources } from '../edit/editMarks'
+import { IDENTITY_DRIVER } from '../motion/driver'
+import { capturePose, poseFrame } from '../pose/poseFrame'
+import { layerCropRect, readLayerPixels } from '../render/webglRuntime'
 import { fakeGl, newGlLedger } from '../stage/stage.test-support'
+import { carriedPieces } from './armCarried'
 import { FIGURE_CANVAS, installPaintPage, modelledFigure } from './armFigure.test-support'
 import { Anime25DArmVariants } from './armVariantPresenter'
 
@@ -630,11 +634,18 @@ test('an arm made again from other pixels takes the place of the one shown, pose
     const before = { textures: live('Texture'), left: new Set(left.arm.gestures.flatMap(g => boundTextures(g.bound).map(([, texture]) => texture))), right: right.arm.gestures.map(g => boundTextures(g.bound)) }
     const pose = JSON.stringify(left.arm.frame()?.frame.pose)
     const followed = layers.map(layer => [layer.followedByArms, layer.followers])
+    // A pose shown meanwhile, drawn from the pictures there are now.
+    const figure = { layers, collarClip: null, mouth: null, armVariants: presenter }
+    const posed = poseFrame(figure, capturePose(figure, { layers, collarClip: null, renderFrame: {} as never, sticker: null, arms: presenter.drawnArms() }, { key: '', time: 0, driver: IDENTITY_DRIVER, mouth: null }))
+    const posedWith = () => [...posed.arms.flatMap(({ now }) => boundTextures(now!.bound).map(([, texture]) => texture)), ...posed.layers.flatMap(layer => layer.ownTexture ? [layer.ownTexture.texture as Made] : [])]
     const again = () => presenter.repaintSteps('L', layers, FIGURE_CANVAS.height, { gl, atlas, canvasWidth: FIGURE_CANVAS.width }, { read: source => readLayerPixels(atlas, source), from: atlas })
 
     // Stopped at any step, the arm shown is as it was.
     let steps = 0
     for (const counted = again(); !counted.next().done;) steps++
+    assert.ok(posedWith().some(texture => texture.deleted))
+    posed.retake()
+    assert.ok(posedWith().length > 10 && posedWith().every(texture => !texture.deleted), 'the pose draws from the new pictures')
     assertOnlyShownTextures(presenter, live('Texture'), 'made again', VIEW_TARGET.Texture)
     assert.equal(live('Texture'), before.textures)
     assert.ok(steps > 20, `${steps} steps`)
@@ -667,5 +678,103 @@ test('an arm made again from other pixels takes the place of the one shown, pose
     assert.deepEqual(Object.values(ledger.live).filter(count => count !== 0), [])
   } finally {
     done()
+  }
+})
+
+test('a colour previewed on a sleeve is laid on the atlas where its drawn arm is ever shown, over what binding laid there, and taken off again', async () => {
+  for (const oneLook of [true, false]) {
+    const { gl, presenter, outfit, done } = setUp()
+    const laid: Array<{ x: number, y: number, pixels: Uint8Array }> = []
+    Object.assign(gl, { texSubImage2D: (...[, , x, y, , , , , pixels]: unknown[]) => laid.push({ x, y, pixels } as never) })
+    const marks = new EditMarks(presenter, () => {})
+    try {
+      // (Without the hand its portrait hangs, a standing figure's gesture has no one look with the others.)
+      const { layers, binding } = outfit({ L: [], R: ['wave', 'chin'] }, (layers) => {
+        const variant = layers.find(layer => layer.source.name === 'arm-variant-chin-R')!.source.armVariant!
+        if (!oneLook) variant.model = { ...variant.model!, restHand: undefined }
+      })
+      presenter.adopt(binding)
+      const { atlas } = modelledFigure()
+      const sources = paintSources(layers)
+      const { source } = layers.find(layer => layer.source.name === 'handwear-R')!
+      const [x, y, width, height] = layerCropRect(atlas, source)
+      // A charm was cut out of the sleeve as it was bound: its first drawn pixel is bare.
+      const pixels = readLayerPixels(atlas, source)!.pixels.slice()
+      const bare = pixels.findIndex((value, i) => i % 4 === 3 && value === 255) - 3
+      pixels.fill(0, bare, bare + 4)
+      const patch = { x, y, width, height, pixels }
+      const patches = armPatches(atlas, sources, [patch, { ...patch, x: x + 1 }])
+      assert.deepEqual(patches, [patch])
+      const mask = { width: FIGURE_CANVAS.width, height: FIGURE_CANVAS.height, pixels: new Uint8ClampedArray(FIGURE_CANVAS.width * FIGURE_CANVAS.height * 4).fill(255) }
+      const on = { gl, layers, sources, patches, atlas, texture: {} as WebGLTexture, canvasHeight: FIGURE_CANVAS.height, arm: { gl, atlas, canvasWidth: FIGURE_CANVAS.width } }
+      const colour = { layers: [], hue: 120, saturation: 0, lightness: 0, piece: 'topwear', marks: ['handwear-L', 'handwear-R'].map(layer => ({ layer, mask, x: 0, y: 0 })) }
+      marks.show(on, [colour])
+      const right = laid.filter(it => it.x === x && it.y === y)
+      // The left arm is flat, its sleeve drawn from the atlas; a modelled one of one look never is.
+      assert.deepEqual([laid.length, right.length], oneLook ? [1, 0] : [2, 1])
+      if (!oneLook) {
+        assert.deepEqual([...right[0].pixels.subarray(bare, bare + 4)], [0, 0, 0, 0])
+        assert.notDeepEqual([...right[0].pixels], [...pixels])
+      }
+      laid.length = 0
+      marks.show(on, [])
+      if (!oneLook) assert.deepEqual([...laid.find(it => it.x === x && it.y === y)!.pixels], [...pixels])
+      assert.equal(laid.length, oneLook ? 1 : 2)
+    }
+    finally {
+      await marks.stop()
+      done()
+    }
+  }
+})
+
+test('a band on the forearm goes up with the modelled arm and comes back to where it was, drawn over the arm; on a flat one it goes as the drawn arm does', () => {
+  for (const modelled of [true, false]) {
+    const { presenter, outfit, done } = setUp()
+    try {
+      const { layers, binding } = outfit(modelled ? undefined : { L: [], R: [] })
+      const { source, rest } = layers.find(layer => layer.source.name === 'handwear-R')!
+      const box = { x: source.x + source.w / 2 - 8, y: source.y + source.h * 0.7, w: 16, h: 10 }
+      const corners = Float32Array.from([box.x, box.y, box.x + box.w, box.y, box.x + box.w, box.y + box.h, box.x, box.y + box.h])
+      assert.equal(rest.length, corners.length)
+      const band = { ...layers[0], source: { ...layers[0].source, ...box, name: 'objects:band', role: 'objects', mount: 'handwear@r' }, rest: corners, deformed: corners.slice(), layerTransform: Float32Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1]), frameOpacity: 1, follows: false } as Anime25DGpuLayer
+      presenter.adopt(binding)
+      presenter.carry(carriedPieces([...layers, band]))
+      const redrawn: unknown[] = []
+      const step = (from: number, frames: number) => {
+        for (let i = 0; i < frames; i++) {
+          band.frameOpacity = 1
+          redrawn.length = 0
+          presenter.applyOpacity(from + i / 30)
+          presenter.applyLift(from + i / 30)
+          presenter.drawModelled(presenter.drawnArms(), FIGURE_CANVAS.width, FIGURE_CANVAS.height, layers => redrawn.push(...layers))
+        }
+        const m = band.layerTransform
+        const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2]
+        return [m[0] * cx + m[3] * cy + m[6] - cx, m[1] * cx + m[4] * cy + m[7] - cy]
+      }
+      const near = (a: number[], b: number[], by: number) => a.every((value, i) => Math.abs(value - b[i]) < by)
+      assert.ok(near(step(0, 3), [0, 0], 0.5))
+      assert.equal(band.frameOpacity, 1)
+      presenter.request('R', 'wave')
+      const up = step(0.1, 90)
+      if (modelled) {
+        assert.ok(up[1] < -40, `${up}`)
+        assert.deepEqual([band.follows, redrawn.includes(band)], [true, true])
+        const { e, w } = presenter.drawnArms().find(({ side }) => side === 'R')!.now!.frame.pose
+        const at = [box.x + box.w / 2 + up[0], box.y + box.h / 2 + up[1]]
+        const along = ((at[0] - e[0]) * (w[0] - e[0]) + (at[1] - e[1]) * (w[1] - e[1])) / ((w[0] - e[0]) ** 2 + (w[1] - e[1]) ** 2)
+        assert.ok(along > 0 && along < 1, `on the forearm: ${along}`)
+      }
+      else {
+        assert.deepEqual([up, band.follows, band.frameOpacity], [[0, 0], false, 0])
+      }
+      presenter.request('R', null)
+      assert.ok(near(step(3.1, 150), [0, 0], 0.5))
+      assert.equal(band.frameOpacity, 1)
+    }
+    finally {
+      done()
+    }
   }
 })
