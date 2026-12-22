@@ -45,13 +45,14 @@ function key(cx: number, move: number, width: number, lean: number) {
   return { plus: lattice(1), minus: lattice(-1) }
 }
 
-function ownPackage(): any {
+/** `irisRise`: how much higher than the left iris the right one is drawn, as on a face drawn tilted. */
+function ownPackage(irisRise = 0): any {
   const { packages } = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8')) as { packages: Record<string, any> }
   const base = structuredClone(packages.v9 ?? { ...packages.v8, version: 9 })
   const [face] = base.layers
   const eye = (side: 'L' | 'R') => {
     const cx = AT.x + (side === 'L' ? -80 : 80)
-    return { x0: cx - 50, x1: cx + 50, y0: AT.y - 30, y1: AT.y + 30, icx: cx, icy: AT.y, closeY: AT.y + 12 }
+    return { x0: cx - 50, x1: cx + 50, y0: AT.y - 30, y1: AT.y + 30, icx: cx, icy: AT.y + (side === 'L' ? irisRise : -irisRise) / 2, closeY: AT.y + 12 }
   }
   const own = ownFace()
   return {
@@ -81,9 +82,9 @@ function ownPackage(): any {
 interface View { opacity: number, rest: Float32Array, placed: Float32Array }
 
 /** Every layer two seconds into a pose. */
-async function drawn(driver: Partial<Anime25DDriver>): Promise<(name: string) => View> {
+async function drawn(driver: Partial<Anime25DDriver>, irisRise = 0): Promise<(name: string) => View> {
   const restore = installStagePage(fakePage({ width: 500, height: 600 }), true)
-  const player = new FigurePlayer(fakeCanvas(newGlLedger()), ownPackage(), undefined, () => 0.5)
+  const player = new FigurePlayer(fakeCanvas(newGlLedger()), ownPackage(irisRise), undefined, () => 0.5)
   try {
     await player.loadAtlas('atlas.png')
     player.resize(500, 600, 1)
@@ -127,6 +128,28 @@ test('an own mouth speaks every shape with its one drawing, whole, at the size o
     const view = await drawn({ jaw: 0.8, ...driver })
     assert.deepEqual(['mouth-own-fill', 'mouth-own-line', 'mouth-close'].map(name => view(name).opacity), [1, 1, 0], shape)
     assert.ok(Math.abs(widthOf(view) - talk[shape][0]) < talk[shape][0] * 0.15, `${shape}: ${widthOf(view)} wide for ${talk[shape][0]}`)
+  }
+})
+
+test('an own mouth opens along the line through the irises', async () => {
+  const { ah } = ownMouth()
+  for (const irisRise of [0, 24, -24]) {
+    // (The irises are 160 apart.)
+    const roll = Math.atan2(-irisRise, 160)
+    for (const shape of [{}, { mouthWide: 1 }, { mouthRound: 1 }]) {
+      const line = (await drawn({ jaw: 0.8, ...shape }, irisRise))('mouth-own-line')
+      const [left, right] = [placedAt(line, ah.x0, ah.upper[0]!), placedAt(line, ah.x1, ah.upper.at(-1)!)]
+      const angle = Math.atan2(right.y - left.y, right.x - left.x)
+      assert.ok(Math.abs(angle - roll) < 0.02, `${JSON.stringify(shape)}: ${angle} for ${roll}`)
+    }
+  }
+})
+
+test('an own eye is gone while another drawing has its place', async () => {
+  const own = ['L', 'R'].flatMap(side => ['eyelash', 'eyewhite', 'eye-smile'].map(name => `${name}-${side}`))
+  for (const driver of [{ eyeDizzy: 1 }, { eyeSqueeze: 1 }, { eyeCry: 1 }, { silly: 1 }]) {
+    const view = await drawn(driver)
+    assert.deepEqual(own.filter(name => view(name).opacity > 0.01), [], JSON.stringify(driver))
   }
 })
 

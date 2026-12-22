@@ -345,6 +345,7 @@ test('an own face with a part of the old one left beside it, or its teeth uncut,
   assert.equal(good(beside({ fade: 'mouthManiac' })), true, 'a mouth it does not draw may stay')
   for (const fade of ['mouthClose', 'mouthOpen', 'mouthWide', 'mouthRound', 'mouthNarrow']) assert.equal(good(beside({ fade })), false, fade)
   assert.equal(good(beside({ fade: 'eyeClose', side: 'L' })), false, 'a second shut eye')
+  assert.equal(good(beside({ fade: 'eyeClose' })), false, 'a shut eye of no side')
   // A name is every layer that has it, whatever eye it is of.
   assert.equal(good(beside({ name: 'eyelash-L', fade: 'eyeOpen', side: 'R' })), false, 'one name on both eyes')
   assert.equal(good(beside({ name: 'eyelash-L', fade: 'eyeOpen', side: 'L' })), true)

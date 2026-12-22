@@ -100,7 +100,7 @@ export function isOwnFace(value: unknown, layers: readonly Anime25DPlaybackLayer
     list(own.lash, 'eyeOpen', side) && list(own.white, 'eyeOpen', side) &&
     (own.shut === undefined || list(own.shut, 'eyeClose', side)) && list(own.smile, 'eyeClose', side) &&
     isCurve(own.open) && isCurve(own.shutLine) && isCurve(own.smileLine) && isCurve(own.lower) &&
-    isWidth(own.lashWidth) && isWidth(own.lineWidth) && alone(layer => layer.fade === 'eyeClose' && layer.side === side))
+    isWidth(own.lashWidth) && isWidth(own.lineWidth) && alone(layer => layer.fade === 'eyeClose' && layer.side !== (side === 'L' ? 'R' : 'L')))
   if (value.eyes !== undefined && !(isRecord(value.eyes) && eye(value.eyes.L, 'L') && eye(value.eyes.R, 'R'))) return false
   if (value.mouth === undefined) return true
   const mouth = value.mouth

@@ -1432,7 +1432,7 @@ A **line** is `{ "x0", "x1", "y" }`: canvas pixels, `x1` at least 1 more than `x
 from `x0` to `x1`, straight between them. Every name below is a layer's of the package, once in all of `ownFace`; where
 several layers have one name, it stands for all of them, and each has to have the `fade` and `side` asked for.
 
-Nothing else may be left of what `ownFace` draws: with an eye here, no other layer has `fade` `eyeClose` and that `side`;
+Nothing else may be left of what `ownFace` draws: with an eye here, no other layer has `fade` `eyeClose` and that `side` or none;
 with a mouth here, none has `mouthClose`, `mouthOpen`, `mouthWide`, `mouthRound` or `mouthNarrow`. A package that breaks a
 rule of this section is refused whole, as one that breaks any other of `drawing`'s.
 
