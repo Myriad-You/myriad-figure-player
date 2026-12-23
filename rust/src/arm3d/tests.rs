@@ -443,6 +443,29 @@ fn same_mesh(m: &super::mesh::Mesh, e: &Value, what: &str) {
     }
 }
 
+/// `out.away`: a bust's arm on its way up, by how much of the way it has come, how exactly it is held, how far it hangs and how its hand is
+/// turned by itself; a figure's, never.
+#[test]
+fn how_far_an_arm_is_from_its_drawing_is_as_on_the_web() {
+    let oracle = oracle();
+    for (m, name) in ["bust", "figure"].into_iter().enumerate() {
+        let shape = Shape::of(&ArmModel::read(&oracle["models"][name]).unwrap(), 100.0, 50.0);
+        let motion = Motion::new(&shape, false, 0.0, false, None, 0.0);
+        let (hung, raised) = (motion.key_pose(0, shape.rest.s), motion.key_pose(1, shape.rest.s));
+        let steps: [(f64, f64, f64, f64); 7] = [(0.0, 0.0, 1.0, 0.0), (0.1, 0.0, 0.95, 0.0), (0.6, 0.0, 0.0, 0.0), (0.8, 0.1, 0.05, 0.6), (0.8, 0.1, 0.0, -0.65), (0.9, 0.3, 0.0, 0.7), (1.0, 1.0, 0.0, 0.0)];
+        for (i, (k, exact, hanging, turn)) in steps.into_iter().enumerate() {
+            let on = |a: V3, b: V3| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+            let hand: Vec<V3> = hung.hand.iter().zip(&raised.hand).map(|(a, b)| on(*a, *b)).collect();
+            let (cos, sin, at) = (turn.cos(), turn.sin(), hand[0]);
+            let turned = |[x, y, z]: V3| [at[0] + cos * (x - at[0]) - sin * (y - at[1]), at[1] + sin * (x - at[0]) + cos * (y - at[1]), z];
+            let pose = Pose { s: on(hung.s, raised.s), e: on(hung.e, raised.e), w: on(hung.w, raised.w), hand: hand.iter().map(|q| turned(*q)).collect() };
+            let away = super::view::away(&shape, &raised.hand, &pose, exact, hanging);
+            near(away[0], &oracle["away"][m][i][0], &format!("{name} {i} hand"));
+            near(away[1], &oracle["away"][m][i][1], &format!("{name} {i} forearm"));
+        }
+    }
+}
+
 #[test]
 fn every_kind_of_arm_is_meshed_as_on_the_web() {
     use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, shoulder_is_bare, sleeve_mesh, wrist_mesh};

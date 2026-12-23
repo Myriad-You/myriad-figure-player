@@ -607,6 +607,12 @@ fn cuff_face(d: &Shape, m: &mut Mesh, p: &Pose, rest: f64, rim: f64, outline: f6
     let front = sub(across, mul(dir, dot(across, dir)));
     let front = if len(front) < 0.2 { norm(cross(dir, [1.0, 0.0, 0.0])) } else { norm(front) };
     let side = norm(cross(dir, front));
+    // A bust's goes round as the sleeve's own rings do (from toward the viewer on, `turned` short of the hand's way), point
+    // on point with its last: its u is the sleeve's there, for the end to wear what that wears beside it, and no crack
+    // opens between the two.
+    let own = sub([0.0, 0.0, 1.0], mul(dir, dir[2]));
+    let l = len(own);
+    let turned = if d.rest_fore.is_none() && l > 1e-3 { [dot(own, front) / l, dot(cross(own, front), dir) / l] } else { [1.0, 0.0] };
     let k = smoothstep(0.7, 0.9, dir[2]);
     let lined = d.rest_cuff.is_some();
     let mut rings: Vec<[f64; 4]> = vec![[0.0, rim + outline * k, rim + outline * k, 1.01], [0.0, rim, rim, 1.02]];
@@ -626,7 +632,9 @@ fn cuff_face(d: &Shape, m: &mut Mesh, p: &Pose, rest: f64, rim: f64, outline: f6
         };
         for j in 0..=AROUND {
             let th = (j as f64 / AROUND as f64) * std::f64::consts::TAU;
-            m.push(add(at, add(mul(front, th.cos() * ra), mul(side, th.sin() * rb))), dir, j as f64 / AROUND as f64, *v);
+            let ca = (th.cos() * turned[0] + th.sin() * turned[1]) * ra;
+            let sb = (th.sin() * turned[0] - th.cos() * turned[1]) * rb;
+            m.push(add(at, add(mul(front, ca), mul(side, sb))), dir, j as f64 / AROUND as f64, *v);
         }
     }
     for i in 0..rings.len() - 1 {

@@ -572,6 +572,15 @@ function cuffFace(d: Arm3DShape, m: Arm3DMeshBuilder, p: Arm3DPose, rest: number
   let front = sub(across, mul(dir, dot(across, dir)))
   front = len(front) < 0.2 ? norm(cross(dir, [1, 0, 0])) : norm(front)
   const side = norm(cross(dir, front))
+  // A bust's goes round as the sleeve's own rings do (from toward the viewer on, `turned` short of the hand's way), point
+  // on point with its last: its u is the sleeve's there, for the end to wear what that wears beside it, and no crack
+  // opens between the two.
+  let turned = [1, 0]
+  if (d.restFore === undefined) {
+    const own = sub([0, 0, 1], mul(dir, dir[2]))
+    const l = len(own)
+    if (l > 1e-3) turned = [dot(own, front) / l, dot(cross(own, front), dir) / l]
+  }
   // Its outer edge out as far as the sleeve's outline, in the outline's colour, only with the cuff turned
   // nearly to the viewer: at a slant its near side would stand in front of the forearm as a white lip.
   const k = smoothstep(0.7, 0.9, dir[2])
@@ -591,8 +600,8 @@ function cuffFace(d: Arm3DShape, m: Arm3DMeshBuilder, p: Arm3DPose, rest: number
   for (const [t, ra, rb, v] of rings) {
     const at = back ? add(lerp(cuffAt, c, t), mul(back, t)) : lerp(cuffAt, c, t)
     for (let j = 0; j <= ARM3D_AROUND; j += 1) {
-      const ca = cos[j] * ra
-      const sb = sin[j] * rb
+      const ca = (cos[j] * turned[0] + sin[j] * turned[1]) * ra
+      const sb = (sin[j] * turned[0] - cos[j] * turned[1]) * rb
       m.vertex(at[0] + (front[0] * ca + side[0] * sb), at[1] + (front[1] * ca + side[1] * sb), at[2] + (front[2] * ca + side[2] * sb), dir[0], dir[1], dir[2], j / ARM3D_AROUND, v)
     }
   }

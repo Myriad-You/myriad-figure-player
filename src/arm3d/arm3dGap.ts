@@ -1,11 +1,12 @@
 // The modelled arm's passes over its own target after it is drawn (arm3dView.ts): the whole drawn hand laid where the
 // modelled one falls short, and the shadow in the gaps between fingers and the skin in small holes.
 import type { Arm3DGpuMesh, Arm3DLayout, Arm3DProgram } from './arm3dGpu'
+import type { V3 } from './arm3dMath'
 import type { Arm3DMesh } from './arm3dMesh'
-import type { Arm3DFrame, Arm3DPose } from './arm3dMotion'
+import type { Arm3DFrame, Arm3DPose, Arm3DShape } from './arm3dMotion'
 import type { Arm3DTarget } from './arm3dTarget'
 import type { Arm3DBound } from './arm3dView'
-import { handExactness, len, similarity2D, sub } from './arm3dMath'
+import { handExactness, len, norm, similarity2D, smoothstep, sub } from './arm3dMath'
 import { arm3DFlatHand } from './arm3dMotion'
 
 /** The hand and wrist only where they are: the program's other attributes read as nothing. */
@@ -29,6 +30,26 @@ export function setArm3DPlacing(p: Arm3DProgram, frame: Arm3DFrame, px: number):
   p.set2f('uSize', frame.view.width, frame.view.height)
   p.set1f('uDepth', 6000 * px)
   p.set1f('uBack', 0)
+}
+
+/**
+ * How far a bust's arm at `pose` is from its gesture's drawing: its hand from where that is (there it is laid on with all
+ * the drawing has about it, elsewhere alone); and its forearm from the way it goes from the hand there, whatever way the
+ * hand is turned in the picture (as drawn, the wrist is the drawn one). `exact`: how near the drawing it is held
+ * (Arm3DHeld); `hanging`: how far it hangs, where it is neither. None of a figure's.
+ */
+export function arm3DAway(shape: Arm3DShape, drawnHand: readonly V3[], pose: Arm3DPose, exact: number, hanging: number): [number, number] {
+  if (!arm3DFlatHand(shape)) return [0, 0]
+  // (Let down, a forearm's angle to its hand passes the drawn one by chance: its picture stays off, once off.)
+  const up = smoothstep(0, 0.1, 1 - hanging)
+  const a = sub(drawnHand[9], drawnHand[0])
+  const b = sub(pose.hand[9], pose.hand[0])
+  const turn = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
+  const c = Math.cos(turn)
+  const s = Math.sin(turn)
+  const [x, y, z] = norm(sub(shape.raised.w, shape.raised.e))
+  const off = len(sub(norm(sub(pose.w, pose.e)), [c * x - s * y, s * x + c * y, z]))
+  return [up * (1 - smoothstep(0, 0.5, exact)), up * Math.max(smoothstep(0.5, 0.75, off), smoothstep(0, 0.1, hanging))]
 }
 
 /** The gap shadow and small holes, from the arm just drawn, within the hand's box. */
@@ -137,7 +158,7 @@ export function drawArm3DWhole(kit: Arm3DPassKit, bound: Arm3DBound, pose: Arm3D
   // at rest where the figure's edge cuts the modelled hand off. Not only where it was drawn: a bust's hand held
   // elsewhere is its drawing still, turned and sized. (A standing figure's hand is modelled whole.)
   const flat = arm3DFlatHand(bound.shape)
-  const exact = bound.full ? handExactness(bound.drawnHand, pose.hand, px, 1, 4, flat) * Math.max(frame.held?.near ?? 0, flat ? 1 - frame.hanging : 0) : 0
+  const exact = bound.full ? handExactness(bound.drawnHand, pose.hand, px, 1, 4, flat) * Math.max(frame.held?.near ?? 0, flat ? smoothstep(0, 0.3, 1 - frame.hanging) : 0) : 0
   if (exact <= 0) return
   const gl = kit.gl
   // This frame's hand to the drawn one, as one turn, scale and shift.
@@ -160,6 +181,7 @@ export function drawArm3DWhole(kit: Arm3DPassKit, bound: Arm3DBound, pose: Arm3D
   p.setv('uRow0', 3, fit[0])
   p.setv('uRow1', 3, fit[1])
   p.set1f('uExact', exact)
+  p.set2f('uAway', arm3DAway(bound.shape, bound.drawnHand, pose, frame.held?.exact ?? 0, frame.hanging)[0], flat ? 1 : 0)
   p.set1f('uSolid', solid ? 1 : 0)
   p.set4f('uAxis', was[0][0], was[0][1], was[9][0] - was[0][0], was[9][1] - was[0][1])
   gl.drawArrays(gl.TRIANGLES, 0, 3)

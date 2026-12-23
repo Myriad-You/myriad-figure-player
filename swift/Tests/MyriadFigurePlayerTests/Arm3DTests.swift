@@ -557,6 +557,36 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     #expect(at(half.hand, x) == [165, 145, 135, 255])
 }
 
+/// `out.away`: a bust's arm on its way up, by how much of the way it has come, how exactly it is held, how far it hangs and how its hand is
+/// turned by itself; a figure's, never.
+@Test func howFarAnArmIsFromItsDrawingIsAsTheReferences() throws {
+    for (m, name) in ["bust", "figure"].enumerated() {
+        let shape = Arm3D.Shape.of(try model(name), x: 100, y: 50)
+        let motion = Arm3D.Motion(shape, wave: false, out: 0, keepHand: false, hang: nil, away: 0)
+        let hung = motion.keyPose(0, shape.rest.s), raised = motion.keyPose(1, shape.rest.s)
+        // How far up, how exactly, how far hanging, the hand's own turn.
+        let steps: [[Double]] = [[0, 0, 1, 0], [0.1, 0, 0.95, 0], [0.6, 0, 0, 0], [0.8, 0.1, 0.05, 0.6], [0.8, 0.1, 0, -0.65], [0.9, 0.3, 0, 0.7], [1, 1, 0, 0]]
+        for (i, step) in steps.enumerated() {
+            let k: Double = step[0]
+            func on(_ a: V3, _ b: V3) -> V3 { a + (b - a) * k }
+            var pose = hung
+            pose.s = on(hung.s, raised.s)
+            pose.e = on(hung.e, raised.e)
+            pose.w = on(hung.w, raised.w)
+            let hand: [V3] = zip(hung.hand, raised.hand).map { on($0, $1) }
+            let c: Double = cos(step[3]), s: Double = sin(step[3])
+            let at: V3 = hand[0]
+            pose.hand = hand.map { (q: V3) -> V3 in
+                let x: Double = q.x - at.x, y: Double = q.y - at.y
+                return V3(at.x + c * x - s * y, at.y + s * x + c * y, q.z)
+            }
+            let away = Arm3D.away(shape, drawn: raised.hand, pose, exact: step[1], hanging: step[2])
+            near(away.x, oracle["away"][m][i][0], "\(name) \(i) hand")
+            near(away.y, oracle["away"][m][i][1], "\(name) \(i) forearm")
+        }
+    }
+}
+
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
     for name in ["bust", "figure", "short", "worn", "bare", "lined", "palmed"] {
         let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")
