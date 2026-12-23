@@ -18,6 +18,11 @@ public enum RigMouthRuntime {
             for layer in layers { if let fade = layer.fade, let material = RigMouthMaterial(rawValue: fade), result[material] == nil { result[material] = layer } }
             self.layers = result
         }
+        /// With her own mouth's `boxes` in place of the layers that draw it.
+        init(_ layers: [RigFeatureLayer], own boxes: [RigMouthMaterial: RigOwnMouth.Box]) {
+            let drawn = Self(layers).layers
+            self.layers = drawn.merging(boxes.map { ($0,.init(role: $0.role,fade: $0.rawValue,side: nil,x: $1.x,y: $1.y,w: $1.w,h: $1.h)) }) { $1 }
+        }
         public subscript(_ material: RigMouthMaterial) -> RigFeatureLayer? { layers[material] }
     }
     public struct Sample: Sendable {
@@ -30,9 +35,10 @@ public enum RigMouthRuntime {
         private var transition: RigMouthTransition
         private let sources: Sources
         private let mouth, face: RigFacialAnchor
-        public init(profile: RigMouthProfile, layers: [RigFeatureLayer], mouth: RigFacialAnchor, face: RigFacialAnchor) throws {
+        public init(profile: RigMouthProfile, layers: [RigFeatureLayer], mouth: RigFacialAnchor, face: RigFacialAnchor) throws { try self.init(profile: profile,layers: layers,own: [:],mouth: mouth,face: face) }
+        init(profile: RigMouthProfile, layers: [RigFeatureLayer], own boxes: [RigMouthMaterial: RigOwnMouth.Box], mouth: RigFacialAnchor, face: RigFacialAnchor) throws {
             transition = try RigMouthTransition(profile: profile)
-            sources = Sources(layers); self.mouth = mouth; self.face = face
+            sources = Sources(layers,own: boxes); self.mouth = mouth; self.face = face
         }
         public mutating func sample(driver: Driver, sillyMouthShare: Double = 1, continuousMouth: Bool = false, time: Double? = nil) -> Sample {
             let t = transition.sample(driver.transition,time: time)
@@ -182,7 +188,7 @@ public enum RigMouthRuntime {
             }
         }
         private static func arriving(_ amount: Double) -> Double { RigShell.smooth(amount * 2) }
-        private static func covered(_ amount: Double) -> Double { 1 - RigShell.smooth(amount * 2 - 1) }
+        static func covered(_ amount: Double) -> Double { 1 - RigShell.smooth(amount * 2 - 1) }
     }
     public static func opacity(fade: String?, side: String?, driver: Driver, active: RigMouthMaterial? = nil, sillyMouthShare: Double = 1) -> Double {
         var frame = OpacityFrame()

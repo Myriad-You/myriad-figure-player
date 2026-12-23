@@ -151,6 +151,8 @@ function isStrands(value: unknown): boolean {
 export function playbackMeshesFit(
   playback: Pick<Anime25DPlayback, 'layers' | 'anchors' | 'pixelCanvas' | 'partProfile'>,
   shell: Anime25DShellProfile<unknown>,
+  /** Layers that need more cells than their kind (ownFaceCells). */
+  least?: ReadonlyMap<string, readonly [number, number]>,
 ): boolean {
   const vertices = (source: Anime25DPlaybackLayer, cutPiece = false) => layerMeshVertexBound({
     source,
@@ -159,6 +161,7 @@ export function playbackMeshesFit(
     layerZ: 0,
     faceShell: shell,
     figure: playback.anchors.groundY !== undefined,
+    leastCells: least?.get(source.name),
   }, cutPiece)
   // As the player meshes them: an unnamed role goes by the layer's name, and the role says which group it is in.
   const layers = playback.layers.map(resolveAnime25DLayerSemantics)
@@ -402,6 +405,11 @@ function isBetween(value: unknown, least: number, most: number): value is number
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** Whether `record` has no field but `fields`: one that says more than is read would be drawn wrong, and is refused. */
+export function saysOnly(record: object, fields: ReadonlySet<string>): boolean {
+  return Object.keys(record).every(field => fields.has(field))
 }
 
 /** Locks of front hair are laid together in one picture when the stage binds them: its pixels, and those times the locks read for each. */

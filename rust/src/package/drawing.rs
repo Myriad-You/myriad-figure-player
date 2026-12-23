@@ -1,12 +1,14 @@
 //! How a figure's layers are drawn beyond their array order (`drawing.ts`, docs/format.md §5.15), from version 10 on:
-//! layers that change places as the head turns, and layers cut to others. A package names a layer as `layers` names it,
-//! and a name stands for every layer that has it; what is made of one at load (a piece cut out of it, a half of a pair)
-//! goes with it.
+//! layers that change places as the head turns, layers cut to others, and her own eyes and mouth. A package names a
+//! layer as `layers` names it, and a name stands for every layer that has it; what is made of one at load (a piece cut
+//! out of it, a half of a pair) goes with it.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
+use crate::own_face::OwnFace;
 use crate::package::{Layer, Playback, RigError, loose, loose_fields, manifest_fields};
 
 /// How long a move is faded over when its switch does not say (`DRAW_SWITCH_SECONDS`).
@@ -59,6 +61,9 @@ pub struct Clip<L> {
 pub struct Drawing<L> {
     pub switches: Vec<Switch<L>>,
     pub clips: Vec<Clip<L>>,
+    /// Her own eyes and mouth (`Anime25DDrawing.ownFace`), by the package's names for their layers: each draws its part
+    /// whatever has been made of the others at load.
+    pub own_face: Option<Arc<OwnFace>>,
 }
 
 impl Drawing<String> {
@@ -74,7 +79,7 @@ impl Drawing<String> {
     /// `said` as a drawing of `layers`; none if it is not one.
     pub(crate) fn of(said: &Value, layers: &[Layer]) -> Option<Drawing<String>> {
         let said = said.as_object()?;
-        if said.get("version")?.as_f64()? != 1.0 || !says_only(said, &["version", "switches", "clips"]) {
+        if said.get("version")?.as_f64()? != 1.0 || !says_only(said, &["version", "switches", "clips", "ownFace"]) {
             return None;
         }
         let names: HashSet<&str> = layers.iter().map(|l| l.name.as_str()).collect();
@@ -124,7 +129,11 @@ impl Drawing<String> {
             }
             Some(Clip { layers, inside, outside: outside.unwrap_or_default() })
         })?;
-        Some(Drawing { switches, clips })
+        let own_face = match said.get("ownFace") {
+            None => None,
+            Some(own) => Some(Arc::new(OwnFace::of(own, layers, &clips)?)),
+        };
+        Some(Drawing { switches, clips, own_face })
     }
 
     /// By which of `playback`'s layers it names, once they are cut, sorted and split.
@@ -138,6 +147,7 @@ impl Drawing<String> {
                 .map(|s| Switch { layers: of(&s.layers), axis: s.axis, past: s.past, back: s.back, place: s.place, to: of(&s.to), seconds: s.seconds })
                 .collect(),
             clips: self.clips.iter().map(|c| Clip { layers: of(&c.layers), inside: c.inside.as_ref().map(of), outside: of(&c.outside) }).collect(),
+            own_face: self.own_face.clone(),
         }
     }
 }
@@ -150,7 +160,7 @@ impl Drawing<usize> {
 }
 
 /// Whether `said` has no field but `fields`: one that says more than is read here would be drawn wrong.
-fn says_only(said: &Map<String, Value>, fields: &[&str]) -> bool {
+pub(crate) fn says_only(said: &Map<String, Value>, fields: &[&str]) -> bool {
     said.keys().all(|field| fields.contains(&field.as_str()))
 }
 

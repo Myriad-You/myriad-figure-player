@@ -54,6 +54,24 @@ pub mod crown;
 #[doc(hidden)]
 #[path = "package/drawing.rs"]
 pub mod drawing;
+#[doc(hidden)]
+#[path = "face/own_curve.rs"]
+pub mod own_curve;
+#[doc(hidden)]
+#[path = "face/own_eye.rs"]
+pub mod own_eye;
+#[doc(hidden)]
+#[path = "package/own_face.rs"]
+pub mod own_face;
+#[doc(hidden)]
+#[path = "face/own_features.rs"]
+pub mod own_features;
+#[doc(hidden)]
+#[path = "face/own_mouth.rs"]
+pub mod own_mouth;
+#[doc(hidden)]
+#[path = "head/own_turn.rs"]
+pub mod own_turn;
 #[path = "stage/draw_switches.rs"]
 mod draw_switches;
 #[doc(hidden)]

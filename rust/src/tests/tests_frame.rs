@@ -3,6 +3,7 @@
 
 use crate::frame::{Channel, Clip, DrawKind, FigureCore, Fixed, Frame, body_point, draw_list, glints_of, key_named};
 use crate::stage::Pose;
+use crate::tests_pose::{case, package};
 
 /// How far a vertex may stand from where the TypeScript player put it, in canvas pixels.
 const PLACE: f32 = 1e-3;
@@ -209,6 +210,30 @@ fn a_layer_part_way_of_a_switch_is_drawn_in_both_its_places_and_one_cut_to_other
     let clips = serde_json::json!([{"layers": ["clip"], "inside": ["face"]}]);
     let mut cut = with_a_drawing(serde_json::json!({"version": 1, "switches": [], "clips": clips}));
     assert_eq!(cut.step(1.0 / 60.0).missing, ["layer-clips"]);
+}
+
+#[test]
+fn an_own_mouth_speaks_without_its_tongue_and_teeth_which_a_frame_cannot_cut_to_it() {
+    let (manifest, atlas) = package(case("of version 10, with eyes and a mouth of her own"));
+    let mut core = FigureCore::read(&manifest, &atlas).unwrap();
+    let names: Vec<String> = core.layout().layers.iter().map(|l| l.name.clone()).collect();
+    let mouth = |frame: &Frame| -> Vec<String> { frame.draws.iter().map(|d| names[d.layer].clone()).filter(|name| name.starts_with("mouth")).collect() };
+
+    // Shut, nothing of it is cut.
+    let shut = core.step(1.0 / 60.0);
+    assert_eq!(mouth(&shut), ["mouth-close"]);
+    assert!(shut.missing.is_empty(), "{:?}", shut.missing);
+
+    // Drawn whole they would lie over her face: her mouth's inside and its outline are drawn alone, and the frame says
+    // that something is missing.
+    assert!(core.set("jaw", 0.8));
+    for shape in [None, Some("mouthWide"), Some("mouthRound")] {
+        assert!(shape.is_none_or(|shape| core.set(shape, 1.0)));
+        let frame = (0..60).map(|_| core.step(1.0 / 60.0)).last().unwrap();
+        assert_eq!(mouth(&frame), ["mouth-own-fill", "mouth-own-line"], "{shape:?}");
+        assert_eq!(frame.missing, ["layer-clips"], "{shape:?}");
+        assert!(shape.is_none_or(|shape| core.set(shape, 0.0)));
+    }
 }
 
 /// The test figure's manifest with a drawn gesture arm, a wave on her right (drawn with her nose's pixels).

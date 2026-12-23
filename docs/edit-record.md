@@ -194,6 +194,9 @@ is not there: out of what is moved, what is cut, and what others are cut to. A s
 move or cut is dropped, and so are a switch whose place was removed and a clip left with nothing to keep off. Skipped
 (`holds-others`) when a layer that stays is drawn only inside of the removed ones.
 
+The figure's own eyes and mouth (`drawing.ownFace`, docs/format.md §5.15.3) are kept as they came by every step. A layer
+it names is not editable, whatever its role (`not-editable`): the lines it is drawn along stay.
+
 From version 9, a piece also lies in other layers where their `pieceRegions` say (docs/format.md §5.14.2: a cardigan's
 sleeve in an arm's layer). Removing it clears those pixels in each such layer (every channel to 0) and takes the
 target out of that layer's `pieceRegions` and `pieces` (each field dropped when it is left empty). A pixel is in a

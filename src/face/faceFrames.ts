@@ -13,6 +13,7 @@ import type {
   MouthMorphState,
 } from './mouthRuntime'
 import type { SpeechMouthMaterial } from './mouthTransition'
+import type { OwnFaceBinding } from './ownFace'
 import type { Anime25DStickerFaceMotion } from './stickerFaceMotion'
 import {
   captureAnime25DDeformationChanges,
@@ -28,6 +29,8 @@ import {
   writeAnime25DOpacityFrame,
 } from './mouthRuntime'
 import { MouthTransitionController } from './mouthTransition'
+import { bindOwnFace, ownFaceOpacity, poseOwnFace } from './ownFace'
+import { ownMouthBoxes } from './ownMouth'
 
 /** A package's face, measured and not yet the one shown. */
 export interface FaceBinding {
@@ -35,6 +38,7 @@ export interface FaceBinding {
   mouthTransition: MouthTransitionController
   mouthMorphSources: Anime25DMouthMorphSources
   deformationFrame: Anime25DMouthDeformationFrame & Anime25DExpressionDeformationFrame
+  own: OwnFaceBinding | null
 }
 
 /** What the face contributes to one frame beyond the driver itself. */
@@ -80,6 +84,8 @@ export class Anime25DFaceFrames {
 
   /** The speaking mouth drawn live, when the portrait's speaking mouths are the import tool's. */
   private continuousMouth: ContinuousMouthTexture | null = null
+  /** The figure's own eyes and mouth; null for a package without. */
+  own: OwnFaceBinding | null = null
   private mouthTransition!: MouthTransitionController
   private activeMouthMaterial: SpeechMouthMaterial = 'mouthClose'
   private anchors!: Anime25DPlayback['anchors']
@@ -93,7 +99,9 @@ export class Anime25DFaceFrames {
   /** Measures a new package's mouths and face; the face keeps the one it has until it is bound. */
   measure(playback: Anime25DPlayback): FaceBinding {
     const mouthTransition = new MouthTransitionController(playback.mouthProfile)
-    const mouthMorphSources = compileAnime25DMouthMorphSources(playback.layers)
+    const own = bindOwnFace(playback)
+    const drawn = compileAnime25DMouthMorphSources(playback.layers)
+    const mouthMorphSources = own?.mouth ? { ...drawn, ...ownMouthBoxes(own.mouth), ...(own.others.maniac ? { maniac: drawn.maniac } : {}) } : drawn
     const faceFrame = resolveAnime25DFaceFrame(playback.anchors)
     const deformationFrame: FaceBinding['deformationFrame'] = {
       mouth: playback.anchors.mouth,
@@ -108,7 +116,7 @@ export class Anime25DFaceFrames {
       time: 0,
       stickerFaceMotion: null,
     }
-    return { anchors: playback.anchors, mouthTransition, mouthMorphSources, deformationFrame }
+    return { anchors: playback.anchors, mouthTransition, mouthMorphSources, deformationFrame, own }
   }
 
   /** Takes a measured package's face. */
@@ -117,6 +125,7 @@ export class Anime25DFaceFrames {
     this.mouthTransition = binding.mouthTransition
     this.mouthMorphSources = binding.mouthMorphSources
     this.deformationFrame = binding.deformationFrame
+    this.own = binding.own
   }
 
   /** Takes the new atlas's live speaking mouth (null when the portrait has none), releasing the one before. */
@@ -182,6 +191,8 @@ export class Anime25DFaceFrames {
       mouthTransition,
       this.continuousMouth !== null,
     )
+    const { own } = this
+    if (own) poseOwnFace(own, { driver: e, morph: this.mouthMorph, opacity: this.opacityFrame, jawDrop, time: t, anchors: A })
     const deformationChanges = captureAnime25DDeformationChanges(
       this.deformationChangeState,
       e,
@@ -194,6 +205,10 @@ export class Anime25DFaceFrames {
     )
     const overHair = this.browOverHairShown(browOverHair(e), t)
     for (const layer of layers) {
+      if (own && layer.ownFacePart) {
+        layer.frameOpacity = ownFaceOpacity(own, layer.ownFacePart, this.opacityFrame)
+        continue
+      }
       layer.frameOpacity =
         fadeOpacityFromFrame(layer.source, this.opacityFrame) *
         this.closedEyes.opacity(layer.source)

@@ -76,13 +76,17 @@ pub(crate) fn key(keyforms: &HashMap<String, TurnKey>, layer: &Layer) -> Option<
 /// fitted on the pieces of that kind the decomposition had; one lying mostly outside its box is
 /// another piece, which the key would fling off her head, so it takes none (`holds`).
 pub(crate) fn bind_part(keyforms: &HashMap<String, TurnKey>, layer: &Layer, rest: &[[f32; 2]]) -> Option<Bound> {
+    bind_fitted(keyforms, layer, rest, rest)
+}
+
+/// `bind_part`, a mouth's move and stretch fitted on `fitted`: its own points, or a larger drawing's it is one part of.
+pub(crate) fn bind_fitted(keyforms: &HashMap<String, TurnKey>, layer: &Layer, rest: &[[f32; 2]], fitted: &[[f32; 2]]) -> Option<Bound> {
     let key = key(keyforms, layer)?;
     let family = family(layer);
     if family.as_deref().is_some_and(|f| f == "earwear" || f == "headwear") && !holds(&key, rest) {
         return None;
     }
-    let bound = bind(&key, rest);
-    Some(if family.as_deref() == Some("mouth") { unsheared(bound, rest) } else { bound })
+    Some(if family.as_deref() == Some("mouth") { unsheared(bind(&key, fitted), fitted, rest) } else { bind(&key, rest) })
 }
 
 /// `turnedNod`: a corner key composed rather than summed: each rest point turned (less the key's
@@ -99,14 +103,14 @@ fn turned_nod(rest: &[[f32; 2]], turn: &[[f32; 2]], lattice: &Lattice, nod: &Lat
 
 /// `unsheared`: a mouth's key as a move and a stretch along each axis only (at most a quarter
 /// either way), fitted over its own points. Fitted on the mouth the turned drawings drew, often
-/// another shape than the one shown, the full key came out sheared into a hard parallelogram.
-fn unsheared(bound: Bound, rest: &[[f32; 2]]) -> Bound {
+/// another shape than the one shown, the full key came out sheared into a hard parallelogram. `at` are the points given
+/// that fit.
+fn unsheared(bound: Bound, rest: &[[f32; 2]], at: &[[f32; 2]]) -> Bound {
     let n = rest.len() as f64;
     let centre = [0, 1].map(|axis| rest.iter().map(|q| q[axis] as f64 / n).sum::<f64>());
     let fit = |offsets: &Vec<[f32; 2]>| -> Vec<[f32; 2]> {
-        let mut out = vec![[0f32; 2]; offsets.len()];
+        let mut out = vec![[0f32; 2]; at.len()];
         for axis in 0..2 {
-            let p = |v: usize| rest[v][axis] as f64;
             let mean = offsets.iter().take(rest.len()).map(|o| o[axis] as f64 / n).sum::<f64>();
             let (mut covariance, mut variance) = (0.0, 0.0);
             for (q, o) in rest.iter().zip(offsets) {
@@ -116,8 +120,8 @@ fn unsheared(bound: Bound, rest: &[[f32; 2]]) -> Bound {
             }
             // A mouth drawn as a line has no height to stretch.
             let scale = if variance / n < 1.0 { 0.0 } else { (covariance / variance).clamp(-0.25, 0.25) };
-            for (v, o) in out.iter_mut().enumerate().take(rest.len()) {
-                o[axis] = (mean + scale * (p(v) - centre[axis])) as f32;
+            for (o, p) in out.iter_mut().zip(at) {
+                o[axis] = (mean + scale * (p[axis] as f64 - centre[axis])) as f32;
             }
         }
         out
@@ -155,7 +159,24 @@ pub(crate) struct Bound {
     corners: Option<[Vec<[f32; 2]>; 4]>,
 }
 
+/// Which way each of `Bound::keys` turns her head: 1 toward the image's right, −1 its left, 0 a nod alone.
+pub(crate) const TURNS: [i8; 8] = [1, -1, 0, 0, 1, 1, -1, -1];
+
 impl Bound {
+    /// Its offsets at each key it has: turned either way, nodding up and down, and at the four corners.
+    pub(crate) fn keys(&self) -> [Option<&[[f32; 2]]>; 8] {
+        let corner = |k: usize| self.corners.as_ref().map(|c| &c[k][..]);
+        [Some(&self.plus), Some(&self.minus), self.up.as_deref(), self.down.as_deref(), corner(0), corner(1), corner(2), corner(3)]
+    }
+
+    pub(crate) fn keys_mut(&mut self) -> [Option<&mut [[f32; 2]]>; 8] {
+        let [a, b, c, d] = match &mut self.corners {
+            Some([a, b, c, d]) => [Some(&mut a[..]), Some(&mut b[..]), Some(&mut c[..]), Some(&mut d[..])],
+            None => [None, None, None, None],
+        };
+        [Some(&mut self.plus), Some(&mut self.minus), self.up.as_deref_mut(), self.down.as_deref_mut(), a, b, c, d]
+    }
+
     /// Each vertex's offset at the full turn either way taken from `other`'s but `own` of it (`sewnToTorso`).
     pub(crate) fn sew(&mut self, other: &Bound, own: &[f64]) {
         for (to, from) in [(&mut self.plus, &other.plus), (&mut self.minus, &other.minus)] {

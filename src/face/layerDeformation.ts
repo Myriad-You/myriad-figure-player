@@ -45,6 +45,8 @@ export interface Anime25DEyeFeatureInput {
   expression: Readonly<Anime25DEyeFeatureExpression>
   /** An iris of a keyed head: its gaze move this frame, kept inside the white (keyedGaze). */
   keyedGaze?: KeyedGaze
+  /** An iris its own eye's lids cut all the way shut (ownEye.ts): it is not drawn together as they close. */
+  ownLids?: boolean
   /** An iris's half width and half height at rest, over which its middle swells. */
   irisRadiusX?: number
   irisRadiusY?: number
@@ -163,7 +165,7 @@ export function deformAnime25DEyeFeaturePoint(
       point.x += expression.gazeX * GAZE_REACH_X * input.faceScale
       point.y += expression.gazeY * GAZE_REACH_Y * input.faceScale
     }
-    const closing = smoothstep((0.32 - eyeOpen) / 0.32)
+    const closing = input.ownLids ? 0 : smoothstep((0.32 - eyeOpen) / 0.32)
     point.y = eye.closeY + (point.y - eye.closeY) * (1 - 0.8 * closing)
     // The iris only rides up a little; the rising lid, not a squash, hides its lower part.
     point.y -= smileAmount(expression.eyeSmile) * (eye.y1 - eye.y0) * SMILE_IRIS_LIFT

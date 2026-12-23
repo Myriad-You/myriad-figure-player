@@ -73,6 +73,8 @@ export interface Anime25DLayerBindingInput {
   figure?: boolean
   /** A garment's own pixels, for meshing it along what is drawn (garmentMesh.ts). Without them it takes even cells. */
   garmentPixels?: CroppedLayerPixels | null
+  /** The least cells the layer needs each way, for one drawn along lines of its own (package/ownFace.ts). */
+  leastCells?: readonly [cols: number, rows: number]
 }
 
 /** The roles whose layers are garments worn on the body, meshed along what is drawn (garmentMesh.ts). */
@@ -195,7 +197,8 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
             : 2,
     iris ? Math.min(IRIS_MAX_CELLS, Math.round(source.h / cell)) : Math.round(source.h / cell),
   )
-  return { baseCols, baseRows, gridX, gridY, extensions }
+  const [leastCols, leastRows] = input.leastCells ?? [0, 0]
+  return { baseCols: Math.max(baseCols, leastCols), baseRows: Math.max(baseRows, leastRows), gridX, gridY, extensions }
 }
 
 function extension<T>(

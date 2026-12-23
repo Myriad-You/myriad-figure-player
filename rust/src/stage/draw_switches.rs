@@ -99,7 +99,7 @@ mod tests {
     }
 
     fn stack(order: &[usize], own: Switch<usize>, share: f64, among: Option<&[usize]>) -> Vec<(usize, f64)> {
-        switched_stack(order, Some(&Drawing { switches: vec![own], clips: Vec::new() }), &[share], |_| true, among)
+        switched_stack(order, Some(&Drawing { switches: vec![own], clips: Vec::new(), own_face: None }), &[share], |_| true, among)
     }
 
     fn whole(layers: &[usize]) -> Vec<(usize, f64)> {
@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(stack(&order, bow(), 1.0, None), whole(&[0, 4, 6, 1, 2, 3, 5]));
         assert_eq!(stack(&order, switch(&[0], Place::Over, &[1, 3]), 1.0, None), whole(&[1, 2, 3, 0, 4, 5, 6]));
         assert_eq!(stack(&order, switch(&[4], Place::Under, &[]), 1.0, None), whole(&order), "no such layer drawn");
-        assert_eq!(switched_stack(&order, Some(&Drawing { switches: vec![bow()], clips: Vec::new() }), &[1.0], |i| i != 1, None), whole(&[0, 1, 2, 4, 6, 3, 5]), "one not drawn is no place");
+        assert_eq!(switched_stack(&order, Some(&Drawing { switches: vec![bow()], clips: Vec::new(), own_face: None }), &[1.0], |i| i != 1, None), whole(&[0, 1, 2, 4, 6, 3, 5]), "one not drawn is no place");
     }
 
     #[test]

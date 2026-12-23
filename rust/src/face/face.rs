@@ -12,6 +12,8 @@ use crate::chest::ChestFrame;
 use crate::driver::{Driver, Key};
 use crate::keyform::{self, Bound};
 use crate::mesh::Mesh;
+use crate::own_face::OwnPart;
+use crate::own_features::{Covering, OwnFeatures, OwnNow};
 use crate::package::{EyeAnchor, Layer, Playback, Side, Span, TurnKey};
 use crate::shell::{self, Mode, Rotation};
 use crate::torso;
@@ -209,6 +211,20 @@ struct Part {
     highlight: bool,
     /// How the torso's turn takes it (`RigTorso.Mode`); a neck turns with it as `Kind::Neck`.
     torso: Option<TorsoMode>,
+    /// The part of her own face it draws, which moves it in place of its eye's or its mouth's motion.
+    own: Option<Box<OwnLayer>>,
+    /// What closes the eye it is in is her own lids', not a squash toward the line they meet on (`ownLids`).
+    own_lids: bool,
+}
+
+/// A layer of her own face (`ownFacePart`), and what it takes beside its turn key (`own_turn`).
+#[derive(Debug, Clone)]
+struct OwnLayer {
+    part: OwnPart,
+    /// What its key takes on as its eye shuts, turned away.
+    shutting: Option<Bound>,
+    /// Its key's stretch, for a mouth not at the size it is drawn at.
+    stretch: Option<Bound>,
 }
 
 /// How a collar follows her neck (`RigSecondaryDeformation.neckAndHead`, `RigCollarMotion`).
@@ -255,6 +271,8 @@ pub struct Figure {
     pub(crate) jaw_travel: f32,
     /// The bridges between her drawn mouths (`Playback::mouth_bridges`).
     bridges: Option<[[[f32; 5]; 6]; 6]>,
+    /// Her own eyes and mouth, if her package has them.
+    own: Option<Box<OwnFeatures>>,
     face: Span,
     mouth_anchor: Option<Span>,
     /// Where both sleeves hang from on the torso's cylinder when her hands touch and move as one
@@ -275,6 +293,8 @@ impl Figure {
     pub fn new(playback: &Playback, mesh: &Mesh) -> Figure {
         let a = &playback.anchors;
         let features = turn::features(&playback.layers);
+        let own = OwnFeatures::bind(playback).map(Box::new);
+        let own_face = playback.drawing.as_ref().and_then(|d| d.own_face.as_deref());
         let parts = playback
             .layers
             .iter()
@@ -291,6 +311,9 @@ impl Figure {
                 // Its lifted highlight looks with it.
                 if let (Kind::Iris(side), Some(keyforms)) = (part.kind, &playback.turn_keyforms) {
                     part.gaze = a.eye(side).and_then(|eye| Gaze::bind(keyforms, layer, eye));
+                }
+                if let (Some(own), Some(face)) = (&own, own_face) {
+                    own_part(&mut part, own, face, playback, layer, rest);
                 }
                 if let (Some(Collar::Front { contact, weights }), Some(neck)) = (&mut part.collar, playback.layers.iter().find(|l| l.role == "neck")) {
                     *contact = playback.collar_contacts.iter().any(|(i, _)| playback.layers.get(*i).is_some_and(|l| std::ptr::eq(l, layer)));
@@ -330,6 +353,12 @@ impl Figure {
         let open_h = outline("mouthOpen").unwrap_or_else(|| mouths[OPEN].map_or(0.0, |b| b.h));
         let round_h = outline("mouthRound").unwrap_or_else(|| mouths[ROUND].map_or(0.0, |b| b.h));
         let jaw_travel = (open_h.max(round_h * 0.88) * 0.08).clamp(0.011 * face_h, 0.019 * face_h);
+        if let Some((boxes, count)) = own.as_ref().and_then(|own| own.mouth_boxes()) {
+            for (mouth, b) in mouths[OPEN..].iter_mut().zip(boxes).take(count) {
+                let [x, y, w, h] = b.map(|v| v as f32);
+                *mouth = Some(Box2 { x, y, w, h });
+            }
+        }
         Figure {
             sleeve_x: None,
             parts,
@@ -347,8 +376,36 @@ impl Figure {
             }),
             jaw_travel,
             bridges: playback.mouth_bridges(),
+            own,
             face: a.face,
             mouth_anchor: a.mouth,
+        }
+    }
+}
+
+/// Binds what `layer` is to her own face: a part of it, or the iris of one of its eyes.
+fn own_part(part: &mut Part, own: &OwnFeatures, face: &crate::own_face::OwnFace, playback: &Playback, layer: &Layer, rest: &[[f32; 2]]) {
+    let keyforms = playback.turn_keyforms.as_ref();
+    if let Some(drawn) = face.part(&layer.name).filter(|drawn| !matches!(drawn, OwnPart::Eye(side, _) if !own.has_eye(*side))) {
+        part.keyform = keyforms.and_then(|k| crate::own_turn::bind(k, layer, rest, drawn, face));
+        part.own = Some(Box::new(OwnLayer {
+            part: drawn,
+            shutting: keyforms.and_then(|k| crate::own_turn::bind_shutting(k, layer, rest, drawn, face)),
+            stretch: keyforms.and_then(|k| crate::own_turn::bind_stretch(k, layer, rest, drawn, face)),
+        }));
+        return;
+    }
+    // What is drawn in an own eye: the iris it goes with, whose highlight is a layer of its own.
+    let Kind::Iris(side) = part.kind else { return };
+    let (true, Some(eye)) = (own.has_eye(side), playback.anchors.eye(side)) else { return };
+    let Some(iris) = playback.layers.iter().find(|l| l.side() == Some(side) && l.role == "irides" && !is_iris_highlight(l)) else { return };
+    part.own_lids = true;
+    let Some(keyforms) = keyforms else { return };
+    part.keyform = crate::own_turn::bind_iris(keyforms, layer, iris, eye, rest);
+    if let Some(gaze) = &mut part.gaze {
+        let named = Layer { name: iris.name.clone(), ..layer.clone() };
+        if let Some(middle) = crate::own_turn::bind_iris(keyforms, &named, iris, eye, &[[eye.icx, eye.icy]]) {
+            gaze.iris = middle;
         }
     }
 }
@@ -417,6 +474,8 @@ fn part(layer: &Layer, anchors: &crate::package::Anchors) -> Part {
             (Some("body"), "handwear") => Some(TorsoMode::Sleeve),
             _ => None,
         },
+        own: None,
+        own_lids: false,
     }
 }
 
@@ -557,6 +616,24 @@ pub struct MouthShape {
     pub(crate) wide: f32,
     pub(crate) round: f32,
     pub(crate) narrow: f32,
+}
+
+impl MouthShape {
+    /// Takes `share` of a mouth in the box `[x, y, w, h]` (`readOwnMouth`).
+    pub(crate) fn take(&mut self, [x, y, w, h]: [f64; 4], share: f32) {
+        let mix = |own: &mut f32, to: f64| *own += (to as f32 - *own) * share;
+        mix(&mut self.center_x, x + w / 2.0);
+        mix(&mut self.width, w);
+        mix(&mut self.center_y, y + h / 2.0);
+        mix(&mut self.height, h);
+        mix(&mut self.open_center_y, y + h / 2.0);
+        mix(&mut self.open_height, h);
+    }
+}
+
+/// What a drawing of a mouth at `amount` leaves of those under it: it covers them by its second half.
+pub(crate) fn covered(amount: f32) -> f32 {
+    1.0 - smooth(amount * 2.0 - 1.0)
 }
 
 pub fn open_mix(d: &Driver) -> f32 {
@@ -789,6 +866,8 @@ pub struct FaceFrame<'a> {
     /// A standing figure's body: her limbs' columns and her directed turn as her hips and arms come
     /// after her chest (`figureColumns`, `figureTurn`).
     pub(crate) body: Option<&'a crate::figure::Body>,
+    /// Her own eyes and mouth as they are this frame (`Figure::own_now`), if she has them.
+    pub(crate) own: Option<&'a OwnNow>,
 }
 
 /// How the iris wobbles this frame (`Anime25DIrisReboundFrame`).
@@ -825,6 +904,24 @@ impl Figure {
 }
 
 impl Figure {
+    /// Her own eyes and mouth as `d` has them, if she has them (`poseOwnFace`); `mouth` then holds a laughing one's place
+    /// and size.
+    pub(crate) fn own_now(&self, d: &Driver, mouth: Option<&mut MouthShape>, covering: &Covering, jaw: f32, t: f64) -> Option<Box<OwnNow>> {
+        Some(Box::new(self.own.as_ref()?.pose(d, mouth, covering, f64::from(jaw * self.jaw_travel), t)))
+    }
+
+    /// Puts how much shows of each layer of her own face in place of what its fade has of it.
+    pub(crate) fn own_opacities(&self, now: Option<&OwnNow>, covering: &Covering, shown: &mut [[f32; 4]]) {
+        let (Some(own), Some(now)) = (&self.own, now) else { return };
+        for (part, shown) in self.parts.iter().zip(shown) {
+            if let Some(layer) = &part.own {
+                shown[0] = own.opacity(now, layer.part, covering).clamp(0.0, 1.0);
+            }
+        }
+    }
+}
+
+impl Figure {
     /// Each vertex's share of her chest as her rig skins `layer` to it, if it is her top and she has the weights.
     #[cfg(test)]
     pub(crate) fn chest_skin(&self, layer: usize) -> Option<&[f32]> {
@@ -856,7 +953,16 @@ impl Figure {
             let rest = &mesh.rest[range.clone()];
             let start = range.start;
             let points = &mut out[range];
+            let mut given: Vec<[f64; 2]> = Vec::new();
             match part.kind {
+                _ if let Some(layer) = &part.own => {
+                    if let (Some(own), Some(now)) = (&self.own, frame.own) {
+                        given = own_points(own, now, layer, turn, rest);
+                        for (p, g) in points.iter_mut().zip(&given) {
+                            *p = g.map(|v| v as f32);
+                        }
+                    }
+                }
                 Kind::Brow(side) => {
                     let open = eye_open(d, side);
                     for p in points.iter_mut() {
@@ -1030,7 +1136,9 @@ impl Figure {
             // Her head and sleeves give as they are carried, before the rest of her moves them
             // (`RigLocalDeformation.facial`'s physical displacements), added in double; her head
             // goes on from there in double.
-            let mut given: Vec<[f64; 2]> = points.iter().map(|p| p.map(f64::from)).collect();
+            if given.is_empty() {
+                given.extend(points.iter().map(|p| p.map(f64::from)));
+            }
             if let Some(volumes) = volumes {
                 // A layer carried whole gives as its middle does (`writeRigidLayerTransform`), every frame.
                 let middle = [part.rect.x + part.rect.w / 2.0, part.rect.y + part.rect.h / 2.0];
@@ -1497,6 +1605,32 @@ struct OnBody<'a> {
     column: Option<&'a crate::columns::Column>,
 }
 
+/// Where the points of a layer of her own face are this frame before her head carries them, in double: as the face has
+/// them, then an eye turned away on its way to its shut line, or a mouth not as large as it is drawn stretched by its
+/// key as far as it is.
+fn own_points(own: &OwnFeatures, now: &OwnNow, layer: &OwnLayer, turn: &HeadTurn, rest: &[[f32; 2]]) -> Vec<[f64; 2]> {
+    if !now.moves(layer.part) {
+        return rest.iter().map(|r| r.map(f64::from)).collect();
+    }
+    let shutting = layer.shutting.as_ref().map(|key| (key, now.shutting(layer.part))).filter(|(_, share)| *share > 0.0);
+    let stretch = layer.stretch.as_ref().map(|key| crate::own_turn::stretch(key, turn.amount, turn.nod_amount));
+    rest.iter()
+        .enumerate()
+        .map(|(v, r)| {
+            let r = r.map(f64::from);
+            let mut p = own.place(now, layer.part, r);
+            if let Some((key, share)) = shutting {
+                let o = keyform::offset(key, v, turn.amount, turn.nod_amount);
+                p = [p[0] + o[0] * share, p[1] + o[1] * share];
+            }
+            if let Some(s) = stretch {
+                p = [p[0] + (p[0] - r[0]) * s[0], p[1] + (p[1] - r[1]) * s[1]];
+            }
+            p
+        })
+        .collect()
+}
+
 /// How open her own `side` eye is drawn: its lid, held down by any drawn eye taking hers
 /// (eyeTakeover), which shuts her own first.
 fn eye_open(d: &Driver, side: Side) -> f32 {
@@ -1560,7 +1694,9 @@ fn eye_point(part: &Part, eye: &EyeAnchor, d: &Driver, open: f32, f: f32, iris: 
             let look = look.unwrap_or([d[Key::eyeX] as f32 * REACH[0] * f, d[Key::eyeY] as f32 * REACH[1] * f]);
             p[0] += look[0];
             p[1] += look[1];
-            p[1] = eye.close_y + (p[1] - eye.close_y) * (1.0 - 0.8 * smooth((0.32 - open) / 0.32));
+            if !part.own_lids {
+                p[1] = eye.close_y + (p[1] - eye.close_y) * (1.0 - 0.8 * smooth((0.32 - open) / 0.32));
+            }
             // The iris only rides up a little; the rising lid, not a squash, hides its lower part.
             p[1] -= amount(d[Key::eyeSmile] as f32) * (eye.y1 - eye.y0) * SMILE_IRIS_LIFT;
             // Wide eyes show white all round a tightened iris.

@@ -341,7 +341,7 @@ fn piece_entry_mut<'a>(playback: &'a mut Map<String, Value>, id: &str) -> Option
 }
 
 /// The target's layers, when there are any and every one is worn or held: of an editable role, and not of a piece the
-/// table calls part of the body (skin left in a garment's coarse layer).
+/// table calls part of the body (skin left in a garment's coarse layer), nor drawn as her own eyes or mouth.
 fn editable(playback: &Map<String, Value>, target: &str) -> Result<Vec<usize>, Skip> {
     let found = targets(playback, target);
     if found.is_empty() {
@@ -354,9 +354,23 @@ fn editable(playback: &Map<String, Value>, target: &str) -> Result<Vec<usize>, S
         let body = piece_of(layer, pieces)
             .and_then(|piece| piece_entry(playback, piece))
             .is_some_and(|entry| field(entry, "kind") == Some("body"));
-        role && !body
+        role && !body && !own_face(playback, field(layer, "name").unwrap_or(""))
     };
     if found.iter().all(worn) { Ok(found) } else { Err(Skip::NotEditable) }
+}
+
+/// Whether her own eyes or mouth (version 10's `drawing.ownFace`, docs/format.md §5.15.3) are drawn by the layers `name`:
+/// they are taken along its lines, which no edit draws again.
+fn own_face(playback: &Map<String, Value>, name: &str) -> bool {
+    fn names(value: &Value, name: &str) -> bool {
+        match value {
+            Value::String(text) => text == name,
+            Value::Array(items) => items.iter().any(|item| names(item, name)),
+            Value::Object(fields) => fields.values().any(|field| names(field, name)),
+            _ => false,
+        }
+    }
+    from_version(playback, DRAWING_VERSION) && playback.get("drawing").and_then(|drawing| drawing.get("ownFace")).is_some_and(|own| names(own, name))
 }
 
 fn without(list: &mut Vec<Value>, drop: &[usize]) {

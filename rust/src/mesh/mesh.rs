@@ -7,6 +7,9 @@ use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
 
+use crate::own_curve::{clamp, line_at, slope_at};
+use crate::own_face::OwnMouth;
+use crate::own_mouth::{RIM, upright};
 use crate::package::{Eye, Playback, RigError};
 
 /// A layer's grid holds at most this many vertices (the Mac indexes each layer in 16 bits).
@@ -210,6 +213,9 @@ impl Mesh {
                     .max(if on_body && role == "footwear" { crate::columns::SHOE_ROWS } else { 0 });
                 (((w / cell).round() as usize).max(min_cols), ((h / cell).round() as usize).max(min_rows))
             };
+            // A line of her own face bends between its cells' corners.
+            let least = playback.drawing.as_ref().and_then(|d| d.own_face.as_ref()?.cells(&layer.name));
+            let (cols, rows) = least.map_or((cols, rows), |[across, down]| (cols.max(across), rows.max(down)));
             // A front collar is cut along where it meets her neck as well (`collar-contact-grid`).
             let contact = playback.collar_contacts.iter().find(|(i, _)| *i == index).map(|(_, c)| c);
             let (mut extra_x, mut extra_y) = contact.map_or((Vec::new(), Vec::new()), |c| (c.grid_x.clone(), c.grid_y.clone()));
@@ -345,6 +351,9 @@ impl Mesh {
                     mesh.vertices.push(Vertex { uv: uv(at, u, v), layer: index as u32 });
                 }
             }
+            if let Some(mouth) = playback.drawing.as_ref().and_then(|d| d.own_face.as_ref()?.mouth.as_ref()).filter(|m| m.fill == layer.name || m.line == layer.name) {
+                lay_along_lips(&mut mesh.rest[base..], &mut mesh.vertices[base..], [cols, rows], layer.rect(), at, mouth);
+            }
             mesh.ranges.push(Some(first..mesh.rest.len()));
             mesh.grids.push(if garment.is_some() { [0, 0] } else { [cols, rows] });
             let white = matches!(layer.eye(), Eye::White(_));
@@ -390,5 +399,50 @@ impl Mesh {
             mesh.clip = Some(Clip { layer: neck, vertices: base..mesh.rest.len(), indices: start..mesh.indices.len() as u32 });
         }
         Ok(mesh)
+    }
+}
+
+/// The outline takes this many rows of cells along either lip, over `own_mouth::RIM` of its widths.
+const RIM_ROWS: usize = 2;
+
+/// Lays an own mouth's grid, `cols` by `rows` cells on the layer at `[x, y, w, h]`, along its lips as drawn
+/// (`layAlongLips`, docs/format.md §5.15.3): its columns closer to the corners, its rows with the outline. Cells straight
+/// across the canvas would cut the outline slantwise, and a mouth nearly shut would have it in steps. As many vertices as
+/// before, joined as they were.
+fn lay_along_lips(rest: &mut [[f32; 2]], vertices: &mut [Vertex], [cols, rows]: [usize; 2], [x0, y0, w, h]: [f64; 4], at: [f64; 4], mouth: &OwnMouth) {
+    if cols < 6 || rows < 2 * RIM_ROWS + 4 {
+        return;
+    }
+    let ah = &mouth.ah;
+    let width = ah.x1 - ah.x0;
+    let (right, bottom) = (x0 + w, y0 + h);
+    for col in 0..=cols {
+        let x = match col {
+            0 => x0,
+            _ if col == cols => right,
+            _ => clamp(ah.x0 + width * (1.0 - (std::f64::consts::PI * (col - 1) as f64 / (cols - 2) as f64).cos()) / 2.0, x0, right),
+        };
+        let t = (x - ah.x0) / width;
+        let top = line_at(&ah.upper, t);
+        let height = (line_at(&ah.lower, t) - top).max(0.0);
+        // (A steep lip's stroke is that much taller.)
+        let rim = |lip: &[f64]| (mouth.line_width * RIM * upright(slope_at(lip, width, t))).min(height / 3.0);
+        let (over, under) = (rim(&ah.upper), rim(&ah.lower));
+        for row in 0..=rows {
+            let y = if row == 0 {
+                y0
+            } else if row == rows {
+                bottom
+            } else if row <= RIM_ROWS + 1 {
+                top + over * (row - 1) as f64 / RIM_ROWS as f64
+            } else if rows - 1 - row <= RIM_ROWS {
+                top + height - under * (rows - 1 - row) as f64 / RIM_ROWS as f64
+            } else {
+                top + over + (height - over - under) * (row - 1 - RIM_ROWS) as f64 / (rows - 2 - 2 * RIM_ROWS) as f64
+            };
+            let i = row * (cols + 1) + col;
+            rest[i] = [x as f32, clamp(y, y0, bottom) as f32];
+            vertices[i].uv = uv(at, (x - x0) / w, (f64::from(rest[i][1]) - y0) / h);
+        }
     }
 }

@@ -16,6 +16,7 @@ use std::ops::Range;
 use crate::driver::Key;
 use crate::driving::BasicDriving;
 use crate::mesh::Mesh;
+use crate::own_face::{OwnMouthPart, OwnPart};
 use crate::package::{Rig, RigError, Side};
 use crate::player::{FigurePlayer, Prepared};
 use crate::pose::FigurePose;
@@ -33,7 +34,8 @@ pub const UNSUPPORTED: [&str; 7] = [
     "tears",
     // The thinking sticker by her head.
     "thinking-sticker",
-    // A layer cut to others by her package (docs/format.md §5.15.2) needs a mask of its own: the frame draws it whole.
+    // A layer cut to others by her package (docs/format.md §5.15.2) needs a mask of its own: the frame draws it whole,
+    // but for her own mouth's tongue and teeth (§5.15.3), which it leaves out.
     "layer-clips",
     // How the atlas is sampled by how large it is drawn (Catmull-Rom up close): the engine's sampler decides.
     "atlas-sampling",
@@ -248,6 +250,9 @@ pub(crate) struct Fixed {
     pub crown: Option<(usize, usize, [f32; 4])>,
     /// Each layer drawn however faint (`retainWhenHidden`: an eye white).
     pub retained: Vec<bool>,
+    /// Which layers are drawn on past the lips for a clip to cut (her own mouth's tongue and teeth): not in a frame,
+    /// which cuts nothing.
+    pub past_lips: Vec<bool>,
 }
 
 impl Fixed {
@@ -267,7 +272,9 @@ impl Fixed {
             (c.face, c.back, [c.band.start as f32, c.band.end as f32, r.y, r.h])
         });
         let retained = playback.layers.iter().map(|l| l.name.starts_with("eyewhite")).collect();
-        Fixed { spans, face, brows, front_hair, head_face, crown, retained }
+        let own_face = playback.drawing.as_ref().and_then(|d| d.own_face.as_deref());
+        let past_lips = playback.layers.iter().map(|l| own_face.is_some_and(|own| matches!(own.part(&l.name), Some(OwnPart::Mouth(OwnMouthPart::Tongue | OwnMouthPart::Teeth))))).collect();
+        Fixed { spans, face, brows, front_hair, head_face, crown, retained, past_lips }
     }
 }
 
@@ -749,6 +756,8 @@ impl FigureCore {
         if draws.iter().any(|d| cut(d.layer)) {
             missing.push("layer-clips");
         }
+        // Uncut they would lie over her face, many times as large as her mouth: it speaks without them.
+        draws.retain(|d| !self.fixed.past_lips[d.layer]);
         let glints = glints_of(pose, &draws);
         Frame { positions, masks, draws, glints, atlas_patch, cry: pose.cry, time: pose.time, missing }
     }

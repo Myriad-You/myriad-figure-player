@@ -26,12 +26,12 @@ fn cases() -> impl Iterator<Item = &'static Value> {
     oracle()["cases"].as_array().unwrap().iter()
 }
 
-fn case(name: &str) -> &'static Value {
+pub(crate) fn case(name: &str) -> &'static Value {
     cases().find(|c| c["name"] == name).unwrap_or_else(|| panic!("{name}"))
 }
 
 /// The case's package: its figure with its `changes` made to it.
-fn package(case: &Value) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn package(case: &Value) -> (Vec<u8>, Vec<u8>) {
     let dir = format!("{}/../{}", env!("CARGO_MANIFEST_DIR"), text(&case["figure"]));
     let mut manifest: Value = serde_json::from_slice(&std::fs::read(format!("{dir}/manifest.json")).unwrap()).unwrap();
     let playback = &mut manifest["anime25dPlayback"];

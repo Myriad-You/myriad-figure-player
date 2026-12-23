@@ -13,6 +13,7 @@ import {
   ANIME25D_PROJECT_NAME,
 } from './credit'
 import { isDrawing } from './drawing'
+import { ownFaceCells } from './ownFace'
 import { isPieceContent } from './pieces'
 import { isCredits, isEnhancement, isOptionalPartProfile, isPlaybackAnchors, isPlaybackCanvas, isPlaybackLayers, playbackMeshesFit } from './playbackValidation'
 
@@ -570,10 +571,16 @@ export function isAnime25DPlayback(value: unknown): value is Anime25DPlaybackDoc
       return record.kind === ANIME25D_PLAYBACK_CURRENT_KIND &&
         isCredits(record.credits) &&
         isPlaybackContent(record, isPoseCorrections, record.version !== ANIME25D_PLAYBACK_CREDITS_VERSION) &&
-        (record.version !== ANIME25D_PLAYBACK_DRAWING_VERSION || record.drawing === undefined || isDrawing(record.drawing, record.layers as Anime25DPlaybackLayer[]))
+        (record.version !== ANIME25D_PLAYBACK_DRAWING_VERSION || record.drawing === undefined || isDrawingOf(record as unknown as Anime25DPlayback))
     default:
       return false
   }
+}
+
+/** A version 10 package's drawing, the rest of the package having passed: what it names is there, and the meshes it asks for fit. */
+function isDrawingOf(playback: Anime25DPlayback): boolean {
+  const { drawing, layers, shellProfile } = playback
+  return isDrawing(drawing, layers) && (!drawing.ownFace || playbackMeshesFit(playback, shellProfile, ownFaceCells(drawing)))
 }
 
 function isPlaybackContent(record: Record<string, unknown>, isCorrections: (value: unknown) => boolean, pieces = false): boolean {

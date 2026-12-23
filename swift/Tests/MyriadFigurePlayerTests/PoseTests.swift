@@ -9,7 +9,7 @@ import Testing
 
 let poseRepository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
 
-private func poseOracle() throws -> JSONValue { try JSONValue.parse(String(contentsOf: poseRepository.appending(path: "rust/fixtures/pose-oracle.json"), encoding: .utf8)) }
+func poseOracle() throws -> JSONValue { try JSONValue.parse(String(contentsOf: poseRepository.appending(path: "rust/fixtures/pose-oracle.json"), encoding: .utf8)) }
 
 extension JSONValue {
     fileprivate var flag: Bool? { if case .bool(let on) = self { on } else { nil } }
@@ -53,6 +53,14 @@ struct Thinking: RigDriving, Sendable {
 /// The packages' players, as made, by figure and changes: binding a modelled arm bakes its textures, which a debug build is slow at.
 @MainActor private var made: [String: RigFigurePlayer<Thinking>] = [:]
 
+/// The case's package: its figure with its `changes` made to it, and its picture.
+func posedPackage(_ of: JSONValue) throws -> (playback: Data, atlas: Data) {
+    let dir = poseRepository.appending(path: try #require(of["figure"].string))
+    var playback = try JSONValue.parse(String(contentsOf: dir.appending(path: "manifest.json"), encoding: .utf8))["anime25dPlayback"]
+    for change in of["changes"].array { try playback.put(change.array[0].array[...], change.array.count > 1 ? change.array[1] : nil) }
+    return try (JSONEncoder().encode(playback), Data(contentsOf: dir.appending(path: "atlas.png")))
+}
+
 /// Her player of the case's package (its figure with its `changes` made to it), held still.
 @MainActor func posedPlayer(_ of: JSONValue) throws -> RigFigurePlayer<Thinking> {
     let figure = try #require(of["figure"].string), name = "\(figure) \(of["changes"])"
@@ -61,10 +69,7 @@ struct Thinking: RigDriving, Sendable {
         for side in made.scene.modelled.sides { for gesture in side.side.gestures { gesture.bound.elbowTwist.value = nil } }
         return made
     }
-    let dir = poseRepository.appending(path: figure)
-    var playback = try JSONValue.parse(String(contentsOf: dir.appending(path: "manifest.json"), encoding: .utf8))["anime25dPlayback"]
-    for change in of["changes"].array { try playback.put(change.array[0].array[...], change.array.count > 1 ? change.array[1] : nil) }
-    let asset = try RigPreviewAsset(playbackData: JSONEncoder().encode(playback), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
+    let (playback, atlas) = try posedPackage(of), asset = try RigPreviewAsset(playbackData: playback, atlasData: atlas)
     var player = try RigFigurePlayer(asset: asset, driving: Thinking())
     player.driving.basic.set(Dictionary(uniqueKeysWithValues: ["breathing", "torsoBreath", "hairWind", "idleSway", "autoBlink", "followPointer", "talking"].map { ($0, .bool(false)) }))
     made[name] = player

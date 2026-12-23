@@ -50,7 +50,7 @@ final class HeldPlayer: @unchecked Sendable {
     }
     private func make() throws {
         player = try RigFigurePlayer(asset: asset!, random: { 0.5 })
-        player!.set(["handWaveL": .number(1), "handWaveR": .number(1), "headYaw": .number(0.5)])
+        player!.set(["handWaveL": .number(1), "handWaveR": .number(1), "headYaw": .number(0.5), "jaw": .number(0.8), "lidL": .number(0.3)])
     }
     private func step() throws { _ = try player!.tick(1.0 / 60) }
     private func change() throws { try player!.replace(asset: asset!) }
@@ -108,21 +108,23 @@ private func wears(_ scene: RigSceneMotion) throws {
     #expect(entries[laces].rides == "footwear-L", "laces that stand with the shoe")
 }
 
-private enum Made: String, CaseIterable, Sendable { case bakeFigure = "rust/fixtures/bake-figure", testFigure = "src/fixtures/test-figure", dressed, dressedAsTen }
+private enum Made: String, CaseIterable, Sendable { case bakeFigure = "rust/fixtures/bake-figure", testFigure = "src/fixtures/test-figure", dressed, dressedAsTen, ownFace }
 
 /// A host may make her, step her and change her package off the main thread, where a thread has 512 KB of stack (a `Thread`, a queue's, a
 /// task's), in a debug build too, whose frames are the largest: with a fifth of it left for the host's own. With modelled
 /// arms and a piece cut out that hangs (bake-figure), a bust with nothing of either (test-figure), and standing, with hair
-/// that swings, a hat, an earring and laces (`dressed`), and those changing places and cut to others (version 10). The limit is close over what she takes, so that putting back into
+/// that swings, a hat, an earring and laces (`dressed`), those changing places and cut to others (version 10), and a face of her own (the pose oracle's). The limit is close over what she takes, so that putting back into
 /// one of the large functions what was taken out of it shows.
 @Test(arguments: Made.allCases) private func sheIsMadeAndSteppedOnABackgroundThreadsStack(_ made: Made) throws {
     let given = 512 << 10
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let drawing = #"{"version": 1, "switches": [{"layers": ["crown", "band"], "axis": "headYaw", "past": 0.05, "back": 0, "under": "front-hair"}], "clips": [{"layers": ["ring"], "inside": ["ear-L"], "outside": ["back-hair"]}]}"#
+    let own = made == .ownFace ? try posedPackage(try #require(poseOracle()["cases"].array.last)) : nil
     let asset = {
         switch made {
         case .dressed: try dressed()
         case .dressedAsTen: try dressed(drawing: drawing)
+        case .ownFace: try RigPreviewAsset(playbackData: own!.playback, atlasData: own!.atlas)
         default: try package(repository.appending(path: made.rawValue))
         }
     }
@@ -136,5 +138,6 @@ private enum Made: String, CaseIterable, Sendable { case bakeFigure = "rust/fixt
     let scene = try #require(played.player).scene
     if made == .dressed || made == .dressedAsTen { try wears(scene) }
     if made == .dressedAsTen { #expect(scene.switches.shares == [1]) }
+    if made == .ownFace { #expect(scene.bindings.layers.filter { $0.local.own != nil }.count == 15, "every layer of her own face, and her irises") }
     if made == .bakeFigure { #expect(scene.raisedGestures.allSatisfy { $0 != nil }, "both her arms raised") }
 }
