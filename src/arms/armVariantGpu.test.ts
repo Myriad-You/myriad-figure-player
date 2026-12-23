@@ -1,3 +1,4 @@
+import type { Anime25DArmAim } from '../arm3d/arm3dReach'
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Anime25DArmVariant } from '../package/types'
 import type { PoseFigure } from '../pose/poseFrame'
@@ -897,40 +898,85 @@ test('a point of what an arm wears goes by the lean she is drawn with, and by th
 })
 
 test('an arm\'s bones are told as drawn, and where an aim would have them before it is asked of the arm', () => {
-  const { presenter, outfit, done } = setUp()
+  // Her chest turned and leaning, as a standing figure's carries her arm; the lean every arm gets after.
+  const sway = {
+    ...Object.fromEntries(['armAngle', 'armDrape', 'forearm', 'hand'].flatMap(name => [[`${name}L`, 0.05], [`${name}R`, -0.04]])),
+    figure: { pose: { chest: { a: Math.cos(0.12), b: Math.sin(0.12) } }, pitch: { active: true, hung: { scale: 1.03 } } },
+  }
   const lean = { bodyPivotX: 100, bodyPivotY: 400, bodyRotationCosine: Math.cos(0.05), bodyRotationSine: Math.sin(0.05), bodyBendHeight: 300 }
-  try {
-    const { binding } = outfit()
-    presenter.adopt(binding)
-    const step = (from: number, frames: number, body?: typeof lean) => {
-      for (let i = 0; i < frames; i++) {
-        presenter.applyOpacity(from + i / 30)
-        presenter.applyLift(from + i / 30, undefined, body as never)
+  type Bones = NonNullable<ReturnType<Anime25DArmVariants['bones']>>
+  const far = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  const apart = (a: Bones, b: Bones) => Math.max(far(a.shoulder, b.shoulder), far(a.elbow, b.elbow), far(a.wrist, b.wrist), ...a.hand.map((q, i) => far(q, b.hand[i])))
+  // `ask`: every frame, for several aims. The arms go through the same either way.
+  const play = (ask: boolean) => {
+    const { presenter, outfit, done } = setUp()
+    try {
+      const { layers, binding } = outfit(undefined, (all) => {
+        // Each side's second gesture has its shoulder found elsewhere.
+        for (const name of ['arm-variant-point-L', 'arm-variant-chin-R']) {
+          const variant = all.find(layer => layer.source.name === name)!.source.armVariant!
+          const { rest } = variant.model!
+          variant.model = { ...variant.model!, rest: { ...rest, shoulder: rest.shoulder.map((v, i) => v + [6, -3, 0][i]) as typeof rest.shoulder } }
+        }
+      })
+      presenter.adopt(binding)
+      const told: Bones[] = []
+      let time = 0
+      const step = (frames: number, aims: Partial<Record<'L' | 'R', Anime25DArmAim>> = {}) => {
+        for (let i = 0; i < frames; i++, time += 1 / 30) {
+          presenter.applyOpacity(time)
+          // (Her layers moved, her shoulders with them.)
+          for (const { deformed, rest } of layers) deformed.set(rest.map((v, k) => v + (k % 2 ? -4 : 7)))
+          presenter.applyLift(time, sway as never, lean as never)
+          for (const side of ['L', 'R'] as const) {
+            for (const hand of ask ? ['wave', 'point', 'chin'] : []) {
+              presenter.bones(side, { out: -0.4, up: 0.6 - i / 20, forward: 0.2, swivel: 2, hand })
+            }
+            told.push(presenter.bones(side)!)
+            const aim = aims[side]
+            if (aim && i === frames - 1) assert.ok(apart(told.at(-1)!, presenter.bones(side, aim)!) < 1e-6, `${side} ${aim.hand}: ${apart(told.at(-1)!, presenter.bones(side, aim)!)}`)
+          }
+        }
       }
+      const start = presenter.aimOf('L', 'wave')!
+      assert.equal(presenter.bones('L', start), null, 'before the first frame')
+      step(3)
+      assert.equal(presenter.bones('L', { ...start, up: Number.NaN }), null)
+      for (const [left, right] of [['wave', 'wave'], ['point', 'chin']]) {
+        const aims = { L: { ...presenter.aimOf('L', left)!, out: 0.5, up: -0.2, swivel: 0.3 }, R: { ...presenter.aimOf('R', right)!, out: 0.1, up: 0.1 } }
+        const before = { L: presenter.bones('L', aims.L)!, R: presenter.bones('R', aims.R)! }
+        assert.deepEqual([before.L.gesture, before.R.gesture, before.L.hand.length], [left, right, 21])
+        presenter.aim('L', aims.L)
+        presenter.aim('R', aims.R)
+        step(150, aims)
+        // As told before it was asked for, her body the same since.
+        assert.ok(apart(presenter.bones('L')!, before.L) < 1e-6 && apart(presenter.bones('R')!, before.R) < 1e-6)
+        assert.deepEqual([presenter.bones('L')!.gesture, presenter.bones('R')!.gesture], [left, right])
+      }
+      presenter.aim('L', null)
+      presenter.aim('R', null)
+      step(60)
+      return told
     }
-    assert.equal(presenter.bones('L', presenter.aimOf('L', 'wave')!), null, 'before its first frame')
-    step(0, 3)
-    for (const side of ['L', 'R'] as const) {
-      const start = presenter.aimOf(side, 'wave')!
-      // Asked, nothing of the arm moves: it is as it would have been.
-      const aim = { ...start, out: start.out + 0.1, up: start.up - 0.15, swivel: start.swivel! + 0.2 }
-      const still = presenter.bones(side)
-      const asked = presenter.bones(side, aim)!
-      assert.deepEqual(presenter.bones(side), still)
-      assert.equal(asked.gesture, 'wave')
-      assert.equal(asked.hand.length, 21)
-      assert.equal(presenter.bones(side, { ...aim, up: Number.NaN }), null)
-      const far = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
-      const apart = (a: typeof asked, b: typeof asked) => Math.max(far(a.shoulder, b.shoulder), far(a.elbow, b.elbow), far(a.wrist, b.wrist), ...a.hand.map((q, i) => far(q, b.hand[i])))
-      presenter.aim(side, aim)
-      step(0.1, 150, lean)
-      const there = presenter.bones(side)!
-      assert.ok(apart(there, presenter.bones(side, aim)!) < 1e-6, `${apart(there, presenter.bones(side, aim)!)}`)
-      assert.ok(apart(there, asked) > 3, 'the body leans')
-      step(5.1, 1)
-      assert.ok(apart(presenter.bones(side)!, asked) < 1e-6)
-      presenter.aim(side, null)
+    finally {
+      done()
     }
+  }
+  assert.deepEqual(play(true), play(false), 'asking leaves the arm as it was')
+})
+
+test('an arm handed back to its drawing has no bones drawn, and is told where an aim would have them all the same', () => {
+  const { presenter, outfit, done } = setUp()
+  try {
+    const { binding } = outfit(undefined, (layers) => {
+      const variant = layers.find(layer => layer.source.name === 'arm-variant-chin-R')!.source.armVariant!
+      variant.model = { ...variant.model!, restHand: undefined }
+    })
+    presenter.adopt(binding)
+    presenter.applyOpacity(0)
+    presenter.applyLift(0)
+    assert.equal(presenter.bones('R'), null)
+    assert.equal(presenter.bones('R', presenter.aimOf('R', 'wave')!)!.gesture, 'wave')
   }
   finally {
     done()

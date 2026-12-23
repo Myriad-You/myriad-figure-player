@@ -554,7 +554,8 @@ export class Anime25DStage<Measured = unknown> {
   /**
    * For authoring tools: where the bones of `side`'s modelled arm are on the canvas (clientPointOfCanvas puts them on the
    * page) as it was last drawn, null while the drawn arm is shown there; or, with `aim`, where they would be with the hand
-   * there (aimArm) and the body as it is now. It works out bones only, and changes and draws nothing.
+   * there (aimArm) and the body as it is now. It works out bones only, and changes and draws nothing. Null too with no
+   * modelled arm on that side, before the first frame, and for an aim that is not numbers.
    */
   armBonesOnCanvas(side: Anime25DArmSide, aim?: Anime25DArmAim): Anime25DArmBones | null {
     return this.armVariants.bones(side, aim)

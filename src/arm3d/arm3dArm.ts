@@ -188,7 +188,7 @@ function asSource(layer: Anime25DGpuLayer): Arm3DSourceLayer {
 
 /** A modelled arm's bones on the canvas (`Anime25DStage.armBonesOnCanvas`). */
 export interface Anime25DArmBones {
-  /** The gesture whose drawn hand it has. */
+  /** The gesture whose drawn hand it wears: hanging, or just turned to another gesture, not always the one asked for. */
   gesture: string
   shoulder: [number, number]
   elbow: [number, number]
@@ -284,8 +284,8 @@ export class Arm3DSide {
   private time: number | null = null
   private dt = 0
   private body: Arm3DBodyFrame | undefined
-  /** Where the arm hangs from this frame, and what its body does with it from there: its chest's turn, then its lean. */
-  private placed: { anchor: V3; onBody: (q: V3) => V3 } | null = null
+  /** How far its shoulder has moved this frame, and what the body does with an arm hung from `shoulder` (at rest): its chest's turn, then its lean. */
+  private placed: { by: [number, number]; onBody: (q: V3, shoulder: V3) => V3 } | null = null
   /** This frame's pose before the body's lean, which what it wears goes with. */
   private unleaned: Arm3DPose | null = null
   /**
@@ -1115,7 +1115,7 @@ export class Arm3DSide {
       const move = (q: V3, f: number): V3 => [q[0] + tx * f, q[1] + ty * f, q[2]]
       pose = { s: pose.s, e: move(pose.e, 0.5), w: move(pose.w, 1), hand: pose.hand.map((q) => move(q, 1)) }
     }
-    let carried = (q: V3): V3 => q
+    let carried = (q: V3, _shoulder: V3): V3 => q
     if (chest) {
       const turn = Math.atan2(chest.b, chest.a)
       // Leaning toward the viewer or away, the arm is nearer or further with its shoulder, and shows it (figurePitch).
@@ -1123,12 +1123,12 @@ export class Arm3DSide {
       const near = pitch?.active ? pitch.hung.scale : 1
       const c = Math.cos(turn) * near
       const sn = Math.sin(turn) * near
-      carried = (q) => {
-        const x = q[0] - a[0]
-        const y = q[1] - a[1]
-        return [a[0] + mx + x * c - y * sn, a[1] + my + x * sn + y * c, q[2]]
+      carried = (q, [ax, ay]) => {
+        const x = q[0] - ax
+        const y = q[1] - ay
+        return [ax + mx + x * c - y * sn, ay + my + x * sn + y * c, q[2]]
       }
-      pose = moved(pose, carried)
+      pose = moved(pose, (q) => carried(q, a))
     }
     // (With nothing worn yet as well: an editor asks where its first piece goes, `wornPoint`.)
     this.unleaned = arm3DWornAt(pose, this.hanging!, g.bound.shape, this.restNear >= 1)
@@ -1139,7 +1139,7 @@ export class Arm3DSide {
     // the arm would stand upright beside a leaning body, its shoulder parting from the sleeve's.
     const leaned = (q: V3): V3 => body ? arm3DOnBody(q, body) : q
     if (body) pose = moved(pose, leaned)
-    this.placed = { anchor, onBody: (q) => leaned(carried(q)) }
+    this.placed = { by: [dx, dy], onBody: (q, shoulder) => leaned(carried(q, shoulder)) }
     this.pose = pose
     if (this.bustLook) this.hangSleeves(g, hung, stance.hanging)
   }
@@ -1310,10 +1310,12 @@ export class Arm3DSide {
   bones(aim?: Anime25DArmAim): Anime25DArmBones | null {
     const { placed, shown, pose } = this
     if (!placed || !shown) return null
-    if (!aim) return pose && this.presence > 0 ? bonesOf(shown.gesture, pose) : null
+    if (!aim) return pose && this.presence > 0 ? bonesOf(((this.oneLook || this.bustLook) && this.worn || shown).gesture, pose) : null
     if (!soundAim(aim)) return null
     const g = this.aimLook(aim, shown)
-    return bonesOf(g.gesture, moved(poseOf(this.aimed(aim, g, this.aiming ? this.aimTurn : 0).stance, placed.anchor), placed.onBody))
+    const { stance } = this.aimed(aim, g, this.aiming ? this.aimTurn : 0)
+    const shoulder = g.bound.shape.rest.s
+    return bonesOf(g.gesture, moved(poseOf(stance, [shoulder[0] + placed.by[0], shoulder[1] + placed.by[1], shoulder[2]]), (q) => placed.onBody(q, shoulder)))
   }
 
   /** Whether it hands back to the drawn arm where it hangs: its gestures do not share one look (`arm3DOneLook`). */
