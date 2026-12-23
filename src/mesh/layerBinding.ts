@@ -31,6 +31,8 @@ export interface Anime25DLayerBinding {
   hostIndices?: Uint16Array
   cols: number
   rows: number
+  /** How many drawn cells, each way, make one its hair swings by (`resolveLayerGrid`). */
+  swingCells: number
   frontHair: boolean
   frontHairParallaxScale: Float32Array | null
   strandWeights: Float32Array | null
@@ -51,7 +53,7 @@ export function buildAnime25DLayerBinding(
 
 function gridBinding(input: Readonly<Anime25DLayerBindingInput>, cutPiece: boolean): Anime25DLayerBinding {
   const { source } = input
-  const { extensions, baseCols, baseRows, gridX, gridY } = resolveLayerGrid(input, cutPiece)
+  const { extensions, baseCols, baseRows, gridX, gridY, swingCells } = resolveLayerGrid(input, cutPiece)
   const xCoordinates = layerGridAxis(
     source.x,
     source.w,
@@ -108,6 +110,7 @@ function gridBinding(input: Readonly<Anime25DLayerBindingInput>, cutPiece: boole
     indices,
     cols,
     rows,
+    swingCells,
     ...bindHair(source, rest, input.face, input.layerZ, extensions),
     extensions,
   }
@@ -150,6 +153,7 @@ function garmentBinding(input: Readonly<Anime25DLayerBindingInput>, cutPiece: bo
     hostIndices: Uint16Array.from(grid.indices, index => index + drawn),
     cols: 0,
     rows: 0,
+    swingCells: 1,
     frontHair: false,
     frontHairParallaxScale: null,
     strandWeights: null,

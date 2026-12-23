@@ -30,7 +30,7 @@ import { bindAnime25DEyeFeature, isAnime25DIrisHighlight } from '../face/layerDe
 import { resolveAnime25DMouthDeformation } from '../face/mouthDeformation'
 import { bindHairHang } from '../hair/hairHang'
 import { bindHairRootMotion } from '../hair/hairRootMotion'
-import { bindHairSurface } from '../hair/hairSurface'
+import { bindHairSurface, hairSwingCells } from '../hair/hairSurface'
 import { bindOwnIris, bindOwnMouthStretch, bindOwnPart, bindOwnShutting } from '../head/ownTurn'
 import { bindPoseCorrections } from '../head/poseCorrections'
 import {
@@ -177,8 +177,9 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     atlasUvs: gridUvs,
     indices: gridIndices,
     hostIndices,
-    cols: _cols,
+    cols,
     rows,
+    swingCells,
     extensions: _extensions,
     ...hair
   } = binding
@@ -319,7 +320,9 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   })
   const layerTransform = new Float32Array(9)
   writeIdentityLayerTransform(layerTransform)
-  const hairRoots = bindHairRootMotion(source, secondaryDeformation, rest, indices)
+  // Hair drawn in finer cells than it swings by still swings by those, its roots with them.
+  const swung = swingCells > 1 ? hairSwingCells(cols, rows, swingCells) : null
+  const hairRoots = bindHairRootMotion(source, secondaryDeformation, rest, swung?.indices ?? indices)
   const layer: Anime25DGpuLayer = {
     source,
     packageName: packageLayerOf(source).name,
@@ -327,7 +330,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     rest,
     deformed: deformationPolicy.localDynamic ? rest.slice() : rest,
     hairSurface: source.phys === 'hair' && ['front-hair', 'back-hair'].includes(source.role) && hair.springs && hair.alongStrand
-      ? bindHairSurface(rest, indices, hair.alongStrand, hairlinePinWeights)
+      ? bindHairSurface(rest, swung?.indices ?? indices, hair.alongStrand, hairlinePinWeights, swung?.between)
       : undefined,
     atlasUvs,
     indices,

@@ -42,9 +42,17 @@ public struct RigLayerMesh: Sendable {
     /// FIGURE_RIDER_CELLS: what is drawn on a leg or a shoe in a layer of its own stands and turns as that limb does
     /// under it, point by point (layerGpuAssembly's standOnLimb): it has this many cells each way.
     static let figureRiderCells = 12.0
+    /// FIGURE_BACK_HAIR_CELL, BACK_HAIR_VERTICES: a standing figure's back hair turns with her head as a surface seen from
+    /// the side: canvas-sized cells, a fifth of her face each, would draw the crown and the long locks as a few straight
+    /// pieces. So each cell her hair swings by is drawn as several, about this share of her face's width; the swing stays
+    /// with the cells it had (`swingCells`), whose size its strands' weights and its surface's limits were made for. A
+    /// layer comes to no more than this many vertices by it.
+    static let figureBackHairCell = 0.05, backHairVertices = 4096.0
     public private(set) var rest, atlasUvs: [SIMD2<Float>]
     public let indices: [UInt16]
     public let cols, rows: Int
+    /// How many of these cells, each way, make one of those its hair swings by; 1 for most layers.
+    let swingCells: Int
     public let frontHair: Bool
     public private(set) var frontHairParallaxScale, strandWeights, alongStrand, bangWeights: [Float]?
     public private(set) var springs: [RigHairPhysics.Spring]?
@@ -103,7 +111,15 @@ public struct RigLayerMesh: Sendable {
             for x in all.sorted() { if unique.last.map({ abs(x - $0) > 0.05 }) ?? true { unique.append(x) } }
             return unique
         }
-        let xs = axis(s.x,s.w,Int(nc),gx), ys = axis(s.y,s.h,Int(nr),gy)
+        // How many cells each way one of these is drawn as: as many as wanted, or as leave the layer within its vertices.
+        var swing = 1.0
+        if input.figure == true, s.role == "back-hair", s.phys == "hair", s.cutPiece != true {
+            swing = max(1,floor(cell / max(1,(f.x1 - f.x0) * Self.figureBackHairCell) + 0.5))
+            while swing > 1, (nc * swing + 1) * (nr * swing + 1) > Self.backHairVertices { swing -= 1 }
+        }
+        swingCells = Int(swing)
+        if swingCells > 1 { ext.append("back-hair-mesh-density") }
+        let xs = axis(s.x,s.w,Int(nc) * swingCells,gx), ys = axis(s.y,s.h,Int(nr) * swingCells,gy)
         cols = xs.count - 1; rows = ys.count - 1
         guard cols > 0, rows > 0, xs.count * ys.count <= 65536 else { throw FigureError.invalid(String(localized: "rigAsset.error.layerMeshIndexRange", defaultValue: "图层网格超出 UInt16 索引范围")) }
         var r = [SIMD2<Float>](), uv = [SIMD2<Float>](), triangles = [UInt16]()

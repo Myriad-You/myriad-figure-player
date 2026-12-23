@@ -180,18 +180,31 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
     try locksOfHairSwing(as: "rust/fixtures/hair-wind-oracle.json", wind: true)
 }
 
-private func locksOfHairSwing(as fixture: String, wind: Bool) throws {
+/// The back hair of a standing figure, drawn in finer cells than it swings by (`rust/fixtures/hair-standing-oracle.json`,
+/// `hair-motion-oracle.ts standing`).
+@Test func aStandingFiguresBackHairIsDrawnBetweenTheCellsItSwingsByAsTheTypeScriptPlayerDrawsIt() throws {
+    try locksOfHairSwing(as: "rust/fixtures/hair-standing-oracle.json", wind: false, runs: 1, cells: 3)
+    // As the web cuts them (hairBetween.test.ts): hair down to the floor no finer than its vertices allow, a bust's as it was.
+    for (width, height, figure, wanted) in [(736.0, 636.0, true, [35, 35, 7]), (1400, 3800, true, [30, 84, 3]), (736, 636, false, [5, 5, 1])] {
+        let source = RigLayerMesh.Source(role: "back-hair", group: "head", phys: "hair", fade: nil, x: 1373, y: 113, w: width, h: height, atlas: .init(x: 0, y: 0, w: 1, h: 1), strands: [])
+        let mesh = try RigLayerMesh(.init(source: source, canvasWidth: 3440, face: .init(cx: 1760, x0: 1562, x1: 1962, y0: 222, y1: 703), layerZ: 0, figure: figure))
+        #expect([mesh.cols, mesh.rows, mesh.swingCells] == wanted)
+    }
+}
+
+private func locksOfHairSwing(as fixture: String, wind: Bool, runs count: Int = 2, cells: Int = 1) throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let oracle = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appending(path: fixture))) as? [String: Any])
     #expect((oracle["switches"] as? [String: Any])?["hairWind"] as? Bool == wind && (oracle["switches"] as? [String: Any])?["torsoBreath"] as? Bool == false)
     let atlas = try Data(contentsOf: repository.appending(path: "src/fixtures/test-figure/atlas.png"))
     let dt = oracleNumber(oracle["dt"])
     let runs = try nonEmpty(oracle["runs"] as? [Any]).compactMap { $0 as? [String: Any] }
-    #expect(runs.count == 2)
+    #expect(runs.count == count)
     var moved: Float = 0
     for run in runs {
         let asset = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: try #require(run["playback"])), atlasData: atlas)
         let bindings = try asset.prepareSceneBindings()
+        #expect(bindings.layers.allSatisfy { ($0.hair?.mesh.swingCells ?? 1) == cells })
         var scene = try RigSceneMotion(bindings: bindings), posture = RigBodyPosture()
         let samples = try nonEmpty(run["samples"] as? [Any]).compactMap { $0 as? [String: Any] }
         var next = 0, time = 0.0

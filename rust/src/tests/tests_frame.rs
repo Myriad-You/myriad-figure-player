@@ -1014,17 +1014,33 @@ fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
     // shell's on a playback of its own, her head turned, nodded and rolled and her body leaning, then held while her
     // hair settles. Her stage is given what the TypeScript stage drew from each frame (`carried`, and `followed` for her
     // posture), so only her stage is held to it: each lock's vertices as placed, at each sampled frame, to the bit.
-    locks_of_hair_swing_as(include_str!("../../fixtures/hair-motion-oracle.json"), false);
+    locks_of_hair_swing_as(include_str!("../../fixtures/hair-motion-oracle.json"), 2, false);
 }
 
 /// The same with a breeze in her hair (`hairWind`) and her breath off (`torsoBreath`, `breathing`): the two are switches
 /// of their own (rust/fixtures/hair-wind-oracle.json, `hair-motion-oracle.ts wind`).
 #[test]
 fn a_breeze_stirs_her_hair_without_her_breath_as_the_typescript_player_does() {
-    locks_of_hair_swing_as(include_str!("../../fixtures/hair-wind-oracle.json"), true);
+    locks_of_hair_swing_as(include_str!("../../fixtures/hair-wind-oracle.json"), 2, true);
 }
 
-fn locks_of_hair_swing_as(oracle: &str, wind: bool) {
+/// The back hair of a standing figure, drawn in finer cells than it swings by (rust/fixtures/hair-standing-oracle.json,
+/// `hair-motion-oracle.ts standing`).
+#[test]
+fn a_standing_figures_back_hair_is_drawn_between_the_cells_it_swings_by_as_the_typescript_player_draws_it() {
+    let oracle = include_str!("../../fixtures/hair-standing-oracle.json");
+    let playback = serde_json::from_str::<serde_json::Value>(oracle).unwrap()["runs"][0]["playback"].clone();
+    let manifest = serde_json::json!({"schemaVersion": 1, "parts": [], "anime25dPlayback": playback});
+    let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
+    let mesh = crate::Mesh::build(&crate::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &atlas).unwrap().playback).unwrap();
+    assert_eq!(mesh.swing_cells, [3]);
+    // As the web cuts them (hairBetween.test.ts): hair down to the floor no finer than its vertices allow.
+    let cells = |cols, rows| crate::mesh::back_hair_cells(cols, rows, 134.375 / 20.0);
+    assert_eq!([cells(5, 5), cells(10, 28), cells(446, 446)], [7, 3, 1]);
+    locks_of_hair_swing_as(oracle, 1, false);
+}
+
+fn locks_of_hair_swing_as(oracle: &str, count: usize, wind: bool) {
     let oracle: serde_json::Value = serde_json::from_str(oracle).unwrap();
     // Recorded as she is stepped here: her physics on, nothing of her own moving her but the breeze, if `wind`.
     let switches = serde_json::json!({"breathing": false, "torsoBreath": false, "hairWind": wind, "physics": true, "talking": false,
@@ -1040,7 +1056,7 @@ fn locks_of_hair_swing_as(oracle: &str, wind: bool) {
         d
     };
     let runs = oracle["runs"].as_array().unwrap();
-    assert_eq!(runs.len(), 2);
+    assert_eq!(runs.len(), count);
     let mut swung = 0.0f32;
     for run in runs {
         let parts: Vec<serde_json::Value> = [("eye-left", "open"), ("eye-right", "open"), ("eye-left", "closed"), ("eye-right", "closed")]
