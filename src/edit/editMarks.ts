@@ -261,6 +261,7 @@ export class EditMarks {
   /** The arms' layers drawn from the atlas: their parts that turn laid on it, from the atlas as it was bound. */
   private lay({ gl, atlas, texture, patches: bound }: PreviewedOutfit, flat: readonly PaintSource[], paints: readonly Paint[]): void {
     const patches: AtlasPixelPatch[] = []
+    const laid: Array<[PaintSource, ReturnType<typeof told>]> = []
     for (const source of flat) {
       // (One recoloured whole is shifted in the shader.)
       const mine = paints.filter(paint => paint.source === source && paint.what !== 'all')
@@ -272,9 +273,11 @@ export class EditMarks {
       if (!crop) continue
       for (const paint of mine) runSteps(paintSteps(crop, paint, rect => readLayerPixels(atlas, rect)))
       patches.push({ ...crop, x: rect[0], y: rect[1] })
-      this.laid.set(source, now)
+      laid.push([source, now])
     }
     if (patches.length) patchAtlasTexture(gl, texture, patches)
+    // (Only now: one that threw on the way has laid none of them.)
+    for (const [source, now] of laid) this.laid.set(source, now)
   }
 
   /** Another outfit is taken, as its package has it. */
