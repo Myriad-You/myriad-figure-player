@@ -28,20 +28,39 @@ const iris = ownLayers().find(layer => layer.name === 'irides-R')!
 const box = Float32Array.of(iris.x, iris.y, iris.x + iris.w, iris.y, iris.x, iris.y + iris.h, iris.x + iris.w, iris.y + iris.h)
 const placed = (offsets: Float32Array, i: number) => [box[i * 2]! + offsets[i * 2]!, box[i * 2 + 1]! + offsets[i * 2 + 1]!] as const
 
-test('a far iris stays upright and near its width, close by the inner corner; the near one near its size', () => {
+test('a turned iris stays upright, the near one near its size', () => {
   const plain = bindTurnKeyform(KEYS, iris, box)!
   assert.ok(Math.abs(placed(plain.plus, 0)[0] - placed(plain.plus, 2)[0]) > 5, 'its own key leans it')
   const bound = bindOwnIris(KEYS, iris, iris, EYE_ANCHOR.R, box)!
-  const corner = bindTurnKeyform(KEYS, { ...iris, name: 'eyewhite-R', role: 'eyewhite' }, Float32Array.of(EYE_ANCHOR.R.x0, 0))!
-  for (const [offsets, least] of [[bound.plus, 0.8], [bound.minus, 0.92]] as const) {
+  for (const [offsets, least] of [[bound.plus, 0.5], [bound.minus, 0.92]] as const) {
     assert.ok(Math.abs(placed(offsets, 0)[0] - placed(offsets, 2)[0]) < 1e-3, 'upright')
     const width = (placed(offsets, 1)[0] - placed(offsets, 0)[0]) / iris.w
     assert.ok(width >= least - 1e-5 && width <= 1, `width ${width}`)
     const height = (placed(offsets, 2)[1] - placed(offsets, 0)[1]) / iris.h
     assert.ok(height > 0.96 && height < 1.04, `height ${height}`)
   }
-  const gap = placed(bound.plus, 0)[0] - (EYE_ANCHOR.R.x0 + corner.plus[0]!)
-  assert.ok(gap > 0 && gap < 0.5 * (iris.x - EYE_ANCHOR.R.x0), `${gap} from the inner corner`)
+})
+
+/** The far iris and its white, turned: the iris's width to its own, the white's to its own, and the white left of and right of it. */
+function farEye(irisWidth: number, whiteWidth: number) {
+  const keys = { ...KEYS, 'eye:R': key(80, 20, whiteWidth, 0), 'iris:R': key(80, 24, irisWidth, 0) }
+  const { x0, x1 } = EYE_ANCHOR.R
+  const { plus } = bindOwnIris(keys, iris, iris, EYE_ANCHOR.R, box)!
+  const white = bindTurnKeyform(keys, { ...iris, name: 'eyewhite-R', role: 'eyewhite' }, Float32Array.of(x0, 0, x1, 0))!.plus
+  const [from, to] = [placed(plus, 0)[0], placed(plus, 1)[0]]
+  return { iris: (to - from) / iris.w, white: 1 + (white[2]! - white[0]!) / (x1 - x0), left: from - x0 - white[0]!, right: x1 + white[2]! - to }
+}
+
+test('a far iris narrows with its white, which is seen on both sides of it as drawn', () => {
+  const eye = farEye(0.5, 0.6)
+  assert.ok(Math.abs(eye.iris - eye.white) < 0.01, `${eye.iris} to a white of ${eye.white}`)
+  const [left, right] = [iris.x - EYE_ANCHOR.R.x0, EYE_ANCHOR.R.x1 - iris.x - iris.w]
+  assert.ok(Math.abs(eye.left - left * eye.white) < 0.2 && Math.abs(eye.right - right * eye.white) < 0.2, `${eye.left}, ${eye.right}`)
+})
+
+test('a far iris is no narrower than its own key has it, and never wider than drawn', () => {
+  assert.ok(Math.abs(farEye(0.7, 0.6).iris - 0.7) < 0.01)
+  assert.ok(Math.abs(farEye(1.2, 0.9).iris - 1) < 0.01)
 })
 
 test('a highlight goes with its iris and is never squeezed', () => {

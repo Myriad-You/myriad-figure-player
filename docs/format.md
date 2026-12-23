@@ -1550,14 +1550,15 @@ drawing of the mouth, or by it (`mouthManiac`, `mouthSilly`, `lovestruckDrool`),
 | the teeth with a still face | 0.55 of a smile's, 0.6 less again at the corners |
 
 **The turned head.** The keyforms (§5.8) say where an eye's lash and white go and how wide they are there. What is in it
-is the player's: the iris's key is read for its place alone. Turned fully away, an iris stays upright, no narrower
-than 0.8 and as high as drawn, a third of its drawn distance from the inner corner; its highlight goes along and
-keeps its size; the lash's outer end is up to 0.45 thicker. The near eye's shut line takes the key of the lash it is
-changed for. The far one's is carried whole, so that it is one arc however the open eye is folded there: across, by the
-white's key at the two ends of `lower`, the inner end's move and the narrowing between them, so that the line is as wide
-to its eye, and as far past the inner corner, as drawn; down, by the eye's key where the line lies, as a move and a lean
-alone. Its outer end is up to 0.2 thicker; its lash and white come to that as `g` falls from 1 to 0.30. The four flats of a mouth take one key between them, a move and a stretch, and the stretch is
-of the lips as they are this frame, not of the drawing.
+is the player's. Turned fully away, an iris stays upright; it is as wide to its white as it is drawn, or as its own key
+has it if that is wider, and never wider than drawn; it is as high as its key has it, within 0.85 to 1.03; and what
+white is left lies either side of it in the shares it is drawn with. Its highlight goes along and keeps its size; the
+lash's outer end is up to 0.45 thicker. The near eye's shut line takes the key of the lash it is changed for. The far
+one's is carried whole, so that it is one arc however the open eye is folded there: across, by the white's key at the
+two ends of `lower`, the inner end's move and the narrowing between them, so that the line is as wide to its eye, and as
+far past the inner corner, as drawn; down, by the eye's key where the line lies, as a move and a lean alone. Its outer
+end is up to 0.2 thicker; its lash and white come to that as `g` falls from 1 to 0.30. The four flats of a mouth take
+one key between them, a move and a stretch, and the stretch is of the lips as they are this frame, not of the drawing.
 
 A layer `ownFace` names is moved by this and by none of the eye and mouth rules of §5.3.2; the expressions that change
 an eye or a mouth for another drawing (dizzy, squeezed, silly, crying) change these for it too.

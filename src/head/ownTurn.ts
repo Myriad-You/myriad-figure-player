@@ -7,16 +7,13 @@ import { clamp, lineAt, slopeAt, smoothstep } from '../face/ownCurve'
 import { bindTurnKeyform, turnKeyformOffset } from './turnKeyforms'
 
 // How the own eyes and mouth (docs/format.md §5.15.3) take the head's turn. The package's keys say where an eye goes
-// and how wide it is there: its lash and its white. What is inside is this file's alone. A drawn far eye keeps its
-// iris upright and nearly whole, against the nose; its highlight goes along and is never squeezed; the outer end of
-// its lash is heavier. The iris's own key is read for where the iris is, never for its shape.
+// and how wide it is there: its lash and its white. What is inside is this file's alone. A far eye's iris stands
+// upright and narrows with its white, which is seen on both sides of it as it is drawn; its highlight goes along and is
+// never squeezed; the outer end of its lash is heavier.
 
-/** The far iris is no narrower than this, turned fully; the near one, and either nodding, holds within NEAR of its drawn size. */
-const FAR_IRIS_WIDTH = 0.8
-const FAR_IRIS_HEIGHT = [0.97, 1.03] as const
+/** The far iris is as high as its key has it, within this; the near one, and either nodding, holds within NEAR of its drawn size. */
+const FAR_IRIS_HEIGHT = [0.85, 1.03] as const
 const NEAR = [0.92, 1.06] as const
-/** The far iris stands this share of its drawn distance off the inner corner. */
-const FAR_INNER_GAP = 0.35
 /** The far lash's outer end is this much thicker, coming on over the outer half, and hooks down this many lash widths. */
 const FAR_LASH = { thicker: 0.45, hook: 0.35 } as const
 /** Shut, it is a line already: a little heavier, and no hook. */
@@ -42,7 +39,9 @@ const KEYS: readonly Key[] = [
 const isFar = (side: EyeSide, turn: number) => turn === (side === 'R' ? 1 : -1)
 
 /**
- * An iris's (or its highlight's) key as a move and a size: the iris stays upright, and is as wide as a drawn one is.
+ * An iris's (or its highlight's) key as a move and a size, the iris upright. The far one is no wider to its white than it
+ * is drawn, or it would fill the eye and go under the hair beside it, unless its own key has it wider: narrower to its
+ * height than that it would be a bar. What white is left lies either side of it as drawn.
  * `at` are the points to bind: the layer's own, or its centre alone (the gaze's).
  */
 export function bindOwnIris(
@@ -58,25 +57,29 @@ export function bindOwnIris(
     centre.x, centre.y, iris.x, centre.y, iris.x + iris.w, centre.y, centre.x, iris.y, centre.x, iris.y + iris.h)
   const bound = bindTurnKeyform(keyforms, source, at)
   const own = bindTurnKeyform(keyforms, { ...source, name: 'irides', role: 'irides' }, probes)
-  const inner = side === 'R' ? eye.x0 : eye.x1
-  const corner = bindTurnKeyform(keyforms, { group: source.group, role: 'eyewhite', side }, Float32Array.of(inner, (eye.y0 + eye.y1) / 2))
-  if (!bound || !own || !corner) return bound
-  const inward = side === 'R' ? 1 : -1
-  const gap = Math.max(0, inward * ((side === 'R' ? iris.x : iris.x + iris.w) - inner))
+  const middle = (eye.y0 + eye.y1) / 2
+  const corners = bindTurnKeyform(keyforms, { group: source.group, role: 'eyewhite', side }, Float32Array.of(eye.x0, middle, eye.x1, middle))
+  if (!bound || !own || !corners) return bound
+  const span = Math.max(1, eye.x1 - eye.x0)
+  // How the white beside the iris is shared between its two sides.
+  const left = Math.max(0, iris.x - eye.x0)
+  const right = Math.max(0, eye.x1 - iris.x - iris.w)
+  const share = left + right > 0 ? left / (left + right) : 0.5
   const highlight = isAnime25DIrisHighlight(source)
   const glint = { x: source.x + source.w / 2, y: source.y + source.h / 2 }
   for (const [get, turn] of KEYS) {
     const out = get(bound)
     const key = get(own)
-    const cornerKey = get(corner)
-    if (!out || !key || !cornerKey) continue
+    const white = get(corners)
+    if (!out || !key || !white) continue
     const far = isFar(side, turn)
     const width = 1 + (key[4]! - key[2]!) / iris.w
     const height = 1 + (key[9]! - key[7]!) / iris.h
-    const sx = far ? clamp(width, FAR_IRIS_WIDTH, 1) : clamp(width, ...NEAR)
+    const narrowed = 1 + (white[2]! - white[0]!) / span
+    const sx = far ? Math.min(1, Math.max(narrowed, width)) : clamp(width, ...NEAR)
     const sy = far ? clamp(height, ...FAR_IRIS_HEIGHT) : clamp(height, ...NEAR)
-    // Off the inner corner, as that corner is turned.
-    const mx = far ? inner + cornerKey[0]! + inward * (gap * FAR_INNER_GAP + iris.w * sx / 2) - centre.x : key[0]!
+    const beside = Math.max(0, span * narrowed - iris.w * sx)
+    const mx = far ? eye.x0 + white[0]! + beside * share + iris.w * sx / 2 - centre.x : key[0]!
     const my = key[1]!
     for (let i = 0; i < at.length; i += 2) {
       const px = highlight ? glint.x : at[i]!
