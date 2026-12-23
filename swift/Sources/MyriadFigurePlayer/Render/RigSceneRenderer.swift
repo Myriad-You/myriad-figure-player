@@ -570,9 +570,9 @@ import Metal
             paint(e,as: pass)
             e.setFragmentTexture(mask,index: 1)
             for (id, share) in again(ids) {
-                // (What a switch brings among them is drawn again only as an ordinary picture: redrawAnime25DLayers.)
-                guard let g = byID[id], let l = states[id], l.opacity * (1 - l.behindFace) * share >= 0.004, drawing == nil || g.entry.source.renderKind == .ordinary else { continue }
-                draw(e,g,aperture: g.entry.source.renderKind == .neck && collarMesh != nil,cut: pass == .mark ? 4.0 / 255 : 0,share: share,picture: worn[id],pictureSampler: clothSampler)
+                // (Only an ordinary picture is drawn again, whoever asks for it: redrawAnime25DLayers.)
+                guard let g = byID[id], let l = states[id], l.opacity * (1 - l.behindFace) * share >= 0.004, g.entry.source.renderKind == .ordinary else { continue }
+                draw(e,g,cut: pass == .mark ? 4.0 / 255 : 0,share: share,picture: worn[id],pictureSampler: clothSampler)
             }
         }
         /// `cloth`: a cloth's triangles `indices` as `pass` has them.

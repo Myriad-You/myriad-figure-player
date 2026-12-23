@@ -125,7 +125,24 @@ test('a touch lands on what is drawn uppermost once the switches have moved, and
   const inside = cut({ inside: ['face'] })
   const outside = cut({ outside: ['face'] })
   assert.deepEqual([at(25, inside), at(75, inside), at(25, outside), at(75, outside)], ['accessory', undefined, 'face', 'accessory'])
+  // One an editor hides cuts nothing, as in the drawing.
+  mask.paint.editLook = { hidden: true } as TouchPaintLayer['paint']['editLook']
+  assert.deepEqual([25, 75].map(x => [at(x, inside.slice(1)), at(x, outside.slice(1))]), [[undefined, 'accessory'], [undefined, 'accessory']])
+  mask.paint.editLook = undefined
   // Asked for alone, a layer is still cut to one that was not asked for.
   assert.equal(at(25, inside.slice(1)), 'accessory')
   assert.equal(at(75, inside.slice(1)), undefined)
+})
+
+test('scalp hair drawn again over the face is touched there only where its clip leaves it', () => {
+  const hair = layer('back-hair')
+  const face = layer('face')
+  face.paint.crownOccluders = [{ layer: hair.paint as Anime25DRenderableLayer, start: 0.3, end: 0.5 }]
+  // The hat covers the left half alone.
+  const hat = { ...layer('headwear'), alpha: { alpha: new Uint8Array([255, 0]), width: 2, height: 1 } }
+  const at = (x: number, outside: string[]) => {
+    const drawn = drawnTouchLayers([hat, hair, face], { version: 1, clips: [{ layers: ['back-hair'], outside }] }, undefined)
+    return hitTestVisibleTouch(x, 20, drawn, atlas, frame)?.region
+  }
+  assert.deepEqual([at(25, ['headwear']), at(75, ['headwear'])], ['face', 'hair'])
 })

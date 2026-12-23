@@ -2245,30 +2245,6 @@
       "valid": true
     },
     {
-      "name": "a clip with a field nobody defines",
-      "package": "v10",
-      "set": [
-        [
-          "/drawing",
-          {
-            "version": 1,
-            "clips": [
-              {
-                "layers": [
-                  "bow"
-                ],
-                "outside": [
-                  "face"
-                ],
-                "note": 1
-              }
-            ]
-          }
-        ]
-      ],
-      "valid": true
-    },
-    {
       "name": "version 9 with a drawing, which means nothing there",
       "package": "v10",
       "set": [
@@ -2340,6 +2316,55 @@
           {
             "version": 1,
             "unread": {}
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch with a field no player reads",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face",
+                "ease": "in"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a clip with a field no player reads",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "outside": [
+                  "face"
+                ],
+                "note": 1
+              }
+            ]
           }
         ]
       ],

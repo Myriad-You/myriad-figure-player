@@ -44,8 +44,10 @@ export const DRAW_SWITCH_MARGIN = 0.02
 const MAX_SWITCH_SECONDS = 2
 /** The most switches, clips, and names in each of their lists: the most layers. */
 const MAX_DRAWING = 128
-/** What a `drawing` may say. One that says more is refused: what is not read would be drawn wrong. */
+/** What a `drawing`, a switch and a clip may say. One that says more is refused: what is not read would be drawn wrong. */
 const DRAWING_FIELDS = new Set(['version', 'switches', 'clips'])
+const SWITCH_FIELDS = new Set(['layers', 'axis', 'past', 'back', 'under', 'over', 'seconds'])
+const CLIP_FIELDS = new Set(['layers', 'inside', 'outside'])
 
 /** What a package says of its drawing; undefined for one of a version without it, whatever it holds under the name. */
 export function drawingOf(playback: Readonly<Anime25DPlayback>): Anime25DDrawing | undefined {
@@ -55,7 +57,7 @@ export function drawingOf(playback: Readonly<Anime25DPlayback>): Anime25DDrawing
 /** A version 10 package's `drawing`, naming only layers it has. */
 export function isDrawing(value: unknown, layers: readonly Anime25DPlaybackLayer[]): value is Anime25DDrawing {
   if (!isRecord(value) || value.version !== 1) return false
-  if (Object.keys(value).some(field => !DRAWING_FIELDS.has(field))) return false
+  if (!saysOnly(value, DRAWING_FIELDS)) return false
   const names = new Set(layers.map(layer => layer.name))
   const named = (name: unknown): name is string => isText(name, MAX_NAME) && names.has(name)
   const listed = (list: unknown): list is string[] => Array.isArray(list) && list.length > 0 && list.length <= MAX_DRAWING && everyItem(list, named)
@@ -66,14 +68,14 @@ export function isDrawing(value: unknown, layers: readonly Anime25DPlaybackLayer
   // An iris is cut to its eye white already (§5.3.1), and has no second mask.
   const irises = new Set(layers.filter(isIris).map(layer => layer.name))
   return items(value.switches, (item) => {
-    if (!isRecord(item) || !listed(item.layers) || (item.axis !== 'headYaw' && item.axis !== 'headPitch')) return false
+    if (!isRecord(item) || !saysOnly(item, SWITCH_FIELDS) || !listed(item.layers) || (item.axis !== 'headYaw' && item.axis !== 'headPitch')) return false
     if (!isTurn(item.past) || !isTurn(item.back) || Math.abs(item.past - item.back) < DRAW_SWITCH_MARGIN - 1e-9) return false
     if ((item.under === undefined) === (item.over === undefined)) return false
     const place = item.under ?? item.over
     return named(place) && !item.layers.includes(place) &&
       (item.seconds === undefined || (typeof item.seconds === 'number' && item.seconds >= 0 && item.seconds <= MAX_SWITCH_SECONDS))
   }) && items(value.clips, (item) => {
-    if (!isRecord(item) || !listed(item.layers) || (item.inside === undefined && item.outside === undefined)) return false
+    if (!isRecord(item) || !saysOnly(item, CLIP_FIELDS) || !listed(item.layers) || (item.inside === undefined && item.outside === undefined)) return false
     if (!apart(item.inside, item.layers) || !apart(item.outside, item.layers)) return false
     return item.layers.every((name) => {
       if (clipped.has(name) || irises.has(name)) return false
@@ -86,6 +88,10 @@ export function isDrawing(value: unknown, layers: readonly Anime25DPlaybackLayer
 /** A layer drawn inside its eye's white. */
 export function isIris(layer: Readonly<Pick<Anime25DPlaybackLayer, 'name' | 'role'>>): boolean {
   return layer.name.startsWith('irides') || layer.role === 'iris-silly' || layer.role === 'lovestruck-heart'
+}
+
+function saysOnly(record: object, fields: ReadonlySet<string>): boolean {
+  return Object.keys(record).every(field => fields.has(field))
 }
 
 function isTurn(value: unknown): value is number {
