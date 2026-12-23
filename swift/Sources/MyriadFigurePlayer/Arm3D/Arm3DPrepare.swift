@@ -294,6 +294,8 @@ extension Arm3D {
     /// `portraitOnly`: the body without the gesture's picture beside its arm.
     static func split(_ pixels: [UInt8], _ w: Int, _ h: Int, _ model: ArmModel, _ scale: Double, _ portrait: PortraitOn, portraitOnly: Bool) -> Split {
         let handCover = coverage(model.handOutline, w, h, scale, 0)
+        // The hand's softened: near 1 only some way in from its outline.
+        let handSoft = coverage(model.handOutline, w, h, scale, 4 * scale)
         let armCover = coverage(model.armOutline, w, h, scale, 2 * scale)
         let armHard = coverage(model.armOutline, w, h, scale, 0)
         let hx = model.hand[0].x, hy = model.hand[0].y
@@ -340,22 +342,32 @@ extension Arm3D {
             let k = a / 255
             let x = Double(p % w) / scale, y = Double(p / w) / scale
             let intoHand = fmax(((x - hx) * fx + (y - hy) * fy) / fl + 0.12 * size, 0) / (0.08 * size)
-            var bareHand = 0.0
+            var foreA = 0.0
             if bare {
                 let af = alongFore(p)
-                bareHand = bareAt(p) * fmin(fmin(fmax((af - model.cuff - 0.02) / 0.05, 0), fmax((1.04 - af) / 0.04, 0)), 1)
+                foreA = bareAt(p) * fmin(fmin(fmax((af - model.cuff - 0.02) / 0.05, 0), fmax((1.04 - af) / 0.04, 0)), 1)
             }
-            let handA = fmax(handCover[p] * fmin(intoHand, 1), bareHand)
-            if handA <= 0 && armA <= 0 { continue }
+            let handA = handCover[p] * fmin(intoHand, 1)
+            if handA <= 0 && foreA <= 0 && armA <= 0 { continue }
             let w3 = Double(portrait.whole[i + 3])
             // Only where either picture has anything: past both it is solid black, which a sleeve or a bare forearm would wear.
             let have = k + (1 - k) * w3 / 255
+            // The hand is where its outline has it: painted away in the arm's picture, it is whole all the same, what is
+            // left over its skin. Not along the outline itself, which can take in what is no hand (a pale fringe).
+            let inside: Double = clamp((handSoft[p] - 0.9) / 0.07, 0, 1)
+            let fill: Double = handA > 0 ? (1 - have) * inside : 0
             for c in 0..<3 {
                 let g = Double(pixels[i + c]), o = Double(portrait.whole[i + c])
-                arm[i + c] = have > 0 ? clampU8((g * k + o * (1 - k) * w3 / 255) / have) : 0
-                hand[i + c] = arm[i + c]
+                let seen: Double = have > 0 ? (g * k + o * (1 - k) * w3 / 255) / have : 0
+                arm[i + c] = clampU8(seen)
+                if fill > 0 {
+                    let over: Double = seen * have + model.skin[c] * fill
+                    hand[i + c] = clampU8(over / (have + fill))
+                } else {
+                    hand[i + c] = have > 0 || handA <= 0 ? arm[i + c] : clampU8(model.skin[c])
+                }
             }
-            hand[i + 3] = clampU8(handA * have * 255)
+            hand[i + 3] = clampU8(fmax(handA * (have + fill), foreA * have) * 255)
             arm[i + 3] = clampU8(armA * have)
         }
         return Split(hand: hand, arm: arm, body: body, portraitArm: portraitArm)

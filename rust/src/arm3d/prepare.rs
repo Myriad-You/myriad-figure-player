@@ -335,6 +335,8 @@ pub(crate) struct PortraitOn<'a> {
 /// model unit. `portrait_only`: the body without the gesture's picture beside its arm.
 pub(crate) fn split(pixels: &[u8], w: usize, h: usize, model: &ArmModel, scale: f64, portrait: &PortraitOn, portrait_only: bool) -> Split {
     let hand_cover = coverage(&model.hand_outline, w, h, scale, 0.0);
+    // The hand's softened: near 1 only some way in from its outline.
+    let hand_soft = coverage(&model.hand_outline, w, h, scale, 4.0 * scale);
     let arm_cover = coverage(&model.arm_outline, w, h, scale, 2.0 * scale);
     let arm_hard = coverage(&model.arm_outline, w, h, scale, 0.0);
     let [hx, hy] = model.hand[0];
@@ -384,17 +386,28 @@ pub(crate) fn split(pixels: &[u8], w: usize, h: usize, model: &ArmModel, scale: 
         let x = (p % w) as f64 / scale;
         let y = (p / w) as f64 / scale;
         let into_hand = (((x - hx) * fx + (y - hy) * fy) / fl + 0.12 * size).max(0.0) / (0.08 * size);
-        let hand_a = (hand_cover[p] * into_hand.min(1.0)).max(if bare { bare_at(p) * ((along_fore(p) - model.cuff - 0.02) / 0.05).max(0.0).min(((1.04 - along_fore(p)) / 0.04).max(0.0)).min(1.0) } else { 0.0 });
-        if hand_a <= 0.0 && arm_a <= 0.0 {
+        let hand_a = hand_cover[p] * into_hand.min(1.0);
+        let fore_a = if bare { bare_at(p) * ((along_fore(p) - model.cuff - 0.02) / 0.05).max(0.0).min(((1.04 - along_fore(p)) / 0.04).max(0.0)).min(1.0) } else { 0.0 };
+        if hand_a <= 0.0 && fore_a <= 0.0 && arm_a <= 0.0 {
             continue;
         }
         // Only where either picture has anything: past both it is solid black, which a sleeve or a bare forearm would wear.
         let have = k + (1.0 - k) * portrait.whole[i + 3] as f64 / 255.0;
+        // The hand is where its outline has it: painted away in the arm's picture, it is whole all the same, what is
+        // left over its skin. Not along the outline itself, which can take in what is no hand (a pale fringe).
+        let fill = if hand_a > 0.0 { (1.0 - have) * ((hand_soft[p] - 0.9) / 0.07).clamp(0.0, 1.0) } else { 0.0 };
         for c in 0..3 {
-            arm[i + c] = if have > 0.0 { clamp_u8((pixels[i + c] as f64 * k + portrait.whole[i + c] as f64 * (1.0 - k) * portrait.whole[i + 3] as f64 / 255.0) / have) } else { 0 };
-            hand[i + c] = arm[i + c];
+            let seen = if have > 0.0 { (pixels[i + c] as f64 * k + portrait.whole[i + c] as f64 * (1.0 - k) * portrait.whole[i + 3] as f64 / 255.0) / have } else { 0.0 };
+            arm[i + c] = clamp_u8(seen);
+            hand[i + c] = if fill > 0.0 {
+                clamp_u8((seen * have + model.skin[c] * fill) / (have + fill))
+            } else if have > 0.0 || hand_a <= 0.0 {
+                arm[i + c]
+            } else {
+                clamp_u8(model.skin[c])
+            };
         }
-        hand[i + 3] = clamp_u8(hand_a * have * 255.0);
+        hand[i + 3] = clamp_u8((hand_a * (have + fill)).max(fore_a * have) * 255.0);
         arm[i + 3] = clamp_u8(arm_a * have);
     }
     Split { hand, arm, body, portrait_arm }
