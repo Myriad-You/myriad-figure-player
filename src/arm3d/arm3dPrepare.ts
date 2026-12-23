@@ -351,6 +351,7 @@ export function arm3DWholeHand(layer: { pixels: Uint8ClampedArray; width: number
  * by its drawn lines, two fifths of whose edge or more are the hand's, and the line about it. A knuckle the outline cut
  * across, or a palm in shadow it left out as a hole, is the hand's; the neck and the hair beside a hand run on (past the
  * picture's edge, too), or touch it along less. White is no skin, and what lies down from the wrist is left as it is.
+ * (A small patch of the neck or of skin-coloured cloth, seen shut in between the fingers, cannot be told from the hand.)
  * `wrist` and `knuckle` (the middle one): the hand's, in the layer's pixels. A band of rows at a time: it yields after each.
  */
 export function* arm3DMendHandSteps(hand: { pixels: Uint8ClampedArray; width: number; height: number }, full: { pixels: Uint8ClampedArray; width: number; height: number }, map: [number, number, number, number], model: Pick<Anime25DArmModel, 'skin' | 'shade'>, wrist: [number, number], knuckle: [number, number]): Steps<void> {
@@ -371,10 +372,11 @@ export function* arm3DMendHandSteps(hand: { pixels: Uint8ClampedArray; width: nu
   for (let y = 0; y < h; y += 1) {
     if (y > 0 && y % 64 === 0) yield
     const fy = Math.floor(((y + 0.5) / h * map[3] + map[1]) * full.height)
-    if (fy < 0 || fy >= full.height) continue
+    // (Said so, a place that is no number is off the picture.)
+    if (!(fy >= 0 && fy < full.height)) continue
     for (let x = 0; x < w; x += 1) {
       const fx = Math.floor(((x + 0.5) / w * map[2] + map[0]) * full.width)
-      if (fx < 0 || fx >= full.width) continue
+      if (!(fx >= 0 && fx < full.width)) continue
       const f = (fy * full.width + fx) * 4
       if (full.pixels[f + 3] < 250) continue
       const p = y * w + x
@@ -431,7 +433,7 @@ export function* arm3DMendHandSteps(hand: { pixels: Uint8ClampedArray; width: nu
         if (pixels[q * 4 + 3] >= 128) hands += 1
       })
     }
-    if (hands * 5 >= about * 2) given.push(...cell)
+    if (hands * 5 >= about * 2) { for (const p of cell) given.push(p) }
   }
   const give = (p: number) => {
     for (let c = 0; c < 3; c += 1) pixels[p * 4 + c] = full.pixels[from[p] + c]

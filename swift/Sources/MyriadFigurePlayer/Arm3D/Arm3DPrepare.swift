@@ -315,7 +315,8 @@ extension Arm3D {
     /// shut in by its drawn lines, two fifths of whose edge or more are the hand's, and the line about it. A knuckle the
     /// outline cut across, or a palm in shadow it left out as a hole, is the hand's; the neck and the hair beside a hand
     /// run on (past the picture's edge, too), or touch it along less. White is no skin, and what lies down from the wrist
-    /// is left as it is. `wrist` and `knuckle` (the middle one): the hand's, in the layer's pixels.
+    /// is left as it is. (A small patch of the neck or of skin-coloured cloth, seen shut in between the fingers, cannot be
+    /// told from the hand.) `wrist` and `knuckle` (the middle one): the hand's, in the layer's pixels.
     static func mendHand(_ hand: inout [UInt8], _ w: Int, _ h: Int, _ full: [UInt8], _ fw: Int, _ fh: Int, _ map: SIMD4<Double>,
                          _ model: ArmModel, wrist: P2, knuckle: P2) {
         let skin: V3 = model.skin
@@ -337,11 +338,12 @@ extension Arm3D {
         for y in 0..<h {
             let v: Double = (Double(y) + 0.5) / Double(h) * map.w + map.y
             let fy: Double = (v * Double(fh)).rounded(.down)
-            if fy < 0 || fy >= Double(fh) { continue }
+            // (Said so, a place that is no number is off the picture.)
+            if !(fy >= 0 && fy < Double(fh)) { continue }
             for x in 0..<w {
                 let u: Double = (Double(x) + 0.5) / Double(w) * map.z + map.x
                 let fx: Double = (u * Double(fw)).rounded(.down)
-                if fx < 0 || fx >= Double(fw) { continue }
+                if !(fx >= 0 && fx < Double(fw)) { continue }
                 let f = (Int(fy) * fw + Int(fx)) * 4
                 if full[f + 3] < 250 { continue }
                 let p = y * w + x

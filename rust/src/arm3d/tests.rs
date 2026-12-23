@@ -670,6 +670,56 @@ fn what_a_hands_outline_bit_off_it_is_given_back_and_what_only_lies_beside_it_is
     assert_eq!(changed, 10 * 8 + 2 * 12 + 1 + 8 * 8, "nothing else");
 }
 
+#[test]
+fn how_small_how_near_its_colour_and_how_far_shut_in_by_the_hand_a_patch_must_be_to_be_the_hands() {
+    let mut model = model(&oracle(), "bust");
+    (model.skin, model.shade) = ([240.0, 210.0, 200.0], [200.0, 150.0, 145.0]);
+    let (w, h) = (100, 100);
+    let paint = |on: &mut [u8], [x, y, across, down]: [usize; 4], c: [u8; 4]| {
+        for v in y..y + down {
+            for u in x..x + across {
+                on[(v * w + u) * 4..][..4].copy_from_slice(&c);
+            }
+        }
+    };
+    let skin = [240, 210, 200, 255];
+    let mut full = [120u8, 90, 200, 255].repeat(w * h);
+    let mut hand = vec![0u8; w * h * 4];
+    paint(&mut full, [15, 5, 85, 90], skin);
+    paint(&mut hand, [15, 5, 85, 90], skin);
+    // [x, y, w, h], its colour, and whether it is given back. The hand is 40 long: a tenth of its square is 160.
+    let patches = [
+        ([20, 10, 12, 13], skin, true),
+        ([40, 10, 13, 13], skin, false),
+        ([20, 30, 2, 1], skin, true),
+        ([30, 30, 1, 1], skin, false),
+        // To the picture's edge.
+        ([94, 10, 6, 6], skin, false),
+        // A yellow, a cold white, and what the picture itself has see-through.
+        ([20, 40, 6, 6], [240, 230, 160, 255], false),
+        ([30, 40, 6, 6], [225, 205, 222, 255], false),
+        ([40, 40, 6, 6], [240, 210, 200, 240], false),
+        // Ten square, three deep in the hand (18 of the 44 about it are the hand's) and two deep (16).
+        ([8, 50, 10, 10], skin, true),
+        ([7, 70, 10, 10], skin, false),
+    ];
+    for (at, colour, _) in patches {
+        paint(&mut full, at, colour);
+        paint(&mut hand, at, [0; 4]);
+    }
+    let cut = hand.clone();
+    let mut full = super::prepare::WholeHand { pixels: full, w, h, map: [0.0; 4] };
+    let nowhere = f64::INFINITY;
+    for map in [[-nowhere, 0.0, nowhere, 1.0], [0.0, -nowhere, 1.0, nowhere]] {
+        full.map = map;
+        super::prepare::mend_hand(&mut hand, [w, h], &full, &model, [50.0, 95.0], [50.0, 55.0]);
+    }
+    assert!(hand == cut, "a picture that lies nowhere gives nothing");
+    full.map = [0.0, 0.0, 1.0, 1.0];
+    super::prepare::mend_hand(&mut hand, [w, h], &full, &model, [50.0, 95.0], [50.0, 55.0]);
+    assert_eq!(patches.map(|([x, y, ..], _, _)| hand[(y * w + x) * 4 + 3] == 255), patches.map(|(_, _, given)| given));
+}
+
 /// Her shoulder before her and her wrist behind her as far as a number goes (a pose a host read may say so): the lift of
 /// her forearm overflows and her hand is of no size, and its mesh is made all the same.
 #[test]

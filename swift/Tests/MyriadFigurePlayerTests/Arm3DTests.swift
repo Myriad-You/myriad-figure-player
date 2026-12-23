@@ -637,6 +637,52 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     #expect(changed == expected, "nothing else")
 }
 
+@Test func howSmallHowNearItsColourAndHowFarShutInByTheHandAPatchMustBeToBeTheHands() throws {
+    var bust = try model("bust")
+    bust.skin = V3(240, 210, 200)
+    bust.shade = V3(200, 150, 145)
+    let w = 100, h = 100
+    let skin: [UInt8] = [240, 210, 200, 255]
+    func paint(_ on: inout [UInt8], _ at: [Int], _ c: [UInt8]) {
+        for v in at[1]..<(at[1] + at[3]) { for u in at[0]..<(at[0] + at[2]) { for i in 0..<4 { on[(v * w + u) * 4 + i] = c[i] } } }
+    }
+    var full = [UInt8](repeating: 0, count: w * h * 4)
+    var hand = [UInt8](repeating: 0, count: w * h * 4)
+    paint(&full, [0, 0, w, h], [120, 90, 200, 255])
+    paint(&full, [15, 5, 85, 90], skin)
+    paint(&hand, [15, 5, 85, 90], skin)
+    // [x, y, w, h], its colour, and whether it is given back. The hand is 40 long: a tenth of its square is 160.
+    let patches: [(at: [Int], colour: [UInt8], given: Bool)] = [
+        ([20, 10, 12, 13], skin, true),
+        ([40, 10, 13, 13], skin, false),
+        ([20, 30, 2, 1], skin, true),
+        ([30, 30, 1, 1], skin, false),
+        // To the picture's edge.
+        ([94, 10, 6, 6], skin, false),
+        // A yellow, a cold white, and what the picture itself has see-through.
+        ([20, 40, 6, 6], [240, 230, 160, 255], false),
+        ([30, 40, 6, 6], [225, 205, 222, 255], false),
+        ([40, 40, 6, 6], [240, 210, 200, 240], false),
+        // Ten square, three deep in the hand (18 of the 44 about it are the hand's) and two deep (16).
+        ([8, 50, 10, 10], skin, true),
+        ([7, 70, 10, 10], skin, false),
+    ]
+    for patch in patches {
+        paint(&full, patch.at, patch.colour)
+        paint(&hand, patch.at, [0, 0, 0, 0])
+    }
+    let cut = hand
+    let nowhere = Double.infinity
+    let maps: [SIMD4<Double>] = [SIMD4(-nowhere, 0, nowhere, 1), SIMD4(0, -nowhere, 1, nowhere)]
+    for map in maps { Arm3D.mendHand(&hand, w, h, full, w, h, map, bust, wrist: Arm3D.P2(50, 95), knuckle: Arm3D.P2(50, 55)) }
+    #expect(hand == cut, "a picture that lies nowhere gives nothing")
+    Arm3D.mendHand(&hand, w, h, full, w, h, SIMD4<Double>(0, 0, 1, 1), bust, wrist: Arm3D.P2(50, 95), knuckle: Arm3D.P2(50, 55))
+    for patch in patches {
+        let alpha: UInt8 = hand[(patch.at[1] * w + patch.at[0]) * 4 + 3]
+        #expect((alpha == 255) == patch.given, "\(patch.at)")
+    }
+}
+
 /// `out.away`: a bust's arm on its way up, by how much of the way it has come, how exactly it is held, how far it hangs and how its hand is
 /// turned by itself; a figure's, never.
 @Test func howFarAnArmIsFromItsDrawingIsAsTheReferences() throws {

@@ -362,6 +362,7 @@ pub(crate) struct WholeHand {
 /// back, from the whole drawn hand (`full`): a small patch of skin shut in by its drawn lines, two fifths of whose edge or more are the hand's, and the line about it. A knuckle the outline cut
 /// across, or a palm in shadow it left out as a hole, is the hand's; the neck and the hair beside a hand run on (past the
 /// picture's edge, too), or touch it along less. White is no skin, and what lies down from the wrist is left as it is.
+/// (A small patch of the neck or of skin-coloured cloth, seen shut in between the fingers, cannot be told from the hand.)
 /// `wrist` and `knuckle` (the middle one): the hand's, in the layer's pixels.
 pub(crate) fn mend_hand(hand: &mut [u8], [w, h]: [usize; 2], full: &WholeHand, model: &ArmModel, wrist: [f64; 2], knuckle: [f64; 2]) {
     let WholeHand { pixels: full, w: fw, h: fh, map } = full;
@@ -379,12 +380,13 @@ pub(crate) fn mend_hand(hand: &mut [u8], [w, h]: [usize; 2], full: &WholeHand, m
     let mut kind = vec![0u8; w * h];
     for y in 0..h {
         let fy = (((y as f64 + 0.5) / h as f64 * map[3] + map[1]) * *fh as f64).floor();
-        if fy < 0.0 || fy >= *fh as f64 {
+        // (Said so, a place that is no number is off the picture.)
+        if !(0.0..*fh as f64).contains(&fy) {
             continue;
         }
         for x in 0..w {
             let fx = (((x as f64 + 0.5) / w as f64 * map[2] + map[0]) * *fw as f64).floor();
-            if fx < 0.0 || fx >= *fw as f64 {
+            if !(0.0..*fw as f64).contains(&fx) {
                 continue;
             }
             let f = (fy as usize * fw + fx as usize) * 4;

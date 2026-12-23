@@ -258,6 +258,45 @@ test('what a hand\'s outline bit off it is given back, and what only lies beside
   assert.equal(changed, 10 * 8 + 2 * 12 + 1 + 8 * 8, 'nothing else')
 })
 
+test('how small, how near its colour and how far shut in by the hand a patch must be to be the hand\'s', () => {
+  const [w, h] = [100, 100]
+  const [skin, behind] = [[240, 210, 200, 255], [120, 90, 200, 255]]
+  const full = new Uint8ClampedArray(w * h * 4)
+  const hand = new Uint8ClampedArray(w * h * 4)
+  const paint = (on: Uint8ClampedArray, [x, y, across, down]: number[], c: number[]) => {
+    for (let v = y; v < y + down; v += 1) { for (let u = x; u < x + across; u += 1) on.set(c, (v * w + u) * 4) }
+  }
+  paint(full, [0, 0, w, h], behind)
+  for (const on of [full, hand]) paint(on, [15, 5, 85, 90], skin)
+  // [x, y, w, h], its colour, and whether it is given back. The hand is 40 long: a tenth of its square is 160.
+  const patches: Array<[number[], number[], boolean]> = [
+    [[20, 10, 12, 13], skin, true],
+    [[40, 10, 13, 13], skin, false],
+    [[20, 30, 2, 1], skin, true],
+    [[30, 30, 1, 1], skin, false],
+    // To the picture's edge.
+    [[94, 10, 6, 6], skin, false],
+    // A yellow, a cold white, and what the picture itself has see-through.
+    [[20, 40, 6, 6], [240, 230, 160, 255], false],
+    [[30, 40, 6, 6], [225, 205, 222, 255], false],
+    [[40, 40, 6, 6], [240, 210, 200, 240], false],
+    // Ten square, three deep in the hand (18 of the 44 about it are the hand's) and two deep (16).
+    [[8, 50, 10, 10], skin, true],
+    [[7, 70, 10, 10], skin, false],
+  ]
+  for (const [at, colour] of patches) {
+    paint(full, at, colour)
+    paint(hand, at, [0, 0, 0, 0])
+  }
+  const cut = hand.slice()
+  const mend = (map: [number, number, number, number]) => runSteps(arm3DMendHandSteps({ pixels: hand, width: w, height: h }, { pixels: full, width: w, height: h }, map, { skin: [240, 210, 200], shade: [200, 150, 145] }, [50, 95], [50, 55]))
+  mend([-Infinity, 0, Infinity, 1])
+  mend([0, -Infinity, 1, Infinity])
+  assert.deepEqual(hand, cut, 'a picture that lies nowhere gives nothing')
+  mend([0, 0, 1, 1])
+  assert.deepEqual(patches.map(([[x, y]]) => hand[(y * w + x) * 4 + 3] === 255), patches.map(([, , given]) => given))
+})
+
 test('a hand painted away in its own whole picture is made good in its skin, where that picture lies', () => {
   const { restore } = installPaintPage()
   try {
