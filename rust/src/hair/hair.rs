@@ -303,6 +303,13 @@ impl Hair {
         self.layers.iter().find(|l| l.range == *range).map(|l| (l.pins.as_deref(), l.mobility.as_slice()))
     }
 
+    /// Where the vertices of the layer of locks on `range` are put, swung to `swung` from `base`.
+    #[cfg(test)]
+    pub(crate) fn settled(&self, range: &std::ops::Range<usize>, mut swung: Vec<[f32; 2]>, base: &[[f32; 2]]) -> Option<Vec<[f32; 2]>> {
+        constrain(self.layers.iter().find(|l| l.range == *range)?, &mut swung, base);
+        Some(swung)
+    }
+
     /// The fastest any lock swings against its root, in canvas pixels per second
     /// (`RigSceneMotion.hairSwing`): her player draws more often while it is fast.
     pub(crate) fn swing(&self) -> f64 {
@@ -638,6 +645,7 @@ fn constrain(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
         })
         .collect();
     let mobility = &layer.mobility;
+    open_turned_cells(layer, candidate, base);
     for pass in 0..64 {
         let mut corrected = false;
         if pass < 32 {
@@ -686,6 +694,46 @@ fn constrain(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
             corrected = true;
         }
         if !corrected {
+            break;
+        }
+    }
+}
+
+/// `openTurnedCells` (hairSurface.ts): a triangle the swing carried inside out first has its corners' swing drawn together,
+/// about where they swing between them, just as far as it takes to lie flat, so that the projection above never takes one
+/// of two ways to turn it back on a hair's difference; one that is not inside out is left as it is.
+fn open_turned_cells(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
+    let d = |p: [f32; 2]| [p[0] as f64, p[1] as f64];
+    let area = |[a, b, c]: [[f64; 2]; 3]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    for pass in 0..8 {
+        let mut opened = false;
+        for n in 0..layer.triangles.len() {
+            let t = layer.triangles[if pass % 2 == 1 { layer.triangles.len() - 1 - n } else { n }].map(|i| i as usize);
+            let rest = t.map(|i| d(base[i]));
+            let reference = area(rest);
+            let now = area(t.map(|i| d(candidate[i])));
+            if reference <= 1e-6 || now >= reference * -1e-5 {
+                continue;
+            }
+            let [a, b, c] = std::array::from_fn(|k| {
+                let p = d(candidate[t[k]]);
+                [p[0] - rest[k][0], p[1] - rest[k][1]]
+            });
+            // The less a corner may move, the more the others come to it.
+            let [wa, wb, wc] = t.map(|i| 1.0 / (layer.mobility[i] as f64).max(1e-6));
+            let middle: [f64; 2] = std::array::from_fn(|k| (a[k] * wa + b[k] * wb + c[k] * wc) / (wa + wb + wc));
+            // Its area with a share s of the swing between its corners is reference + linear s + square s²: s at the first 0.
+            let square = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            let linear = now - reference - square;
+            let share = 2.0 * reference / ((linear * linear - 4.0 * square * reference).max(0.0).sqrt() - linear);
+            for (k, swing) in [a, b, c].into_iter().enumerate() {
+                if layer.mobility[t[k]] > 0.0 {
+                    candidate[t[k]] = std::array::from_fn(|i| (rest[k][i] + middle[i] + share * (swing[i] - middle[i])) as f32);
+                }
+            }
+            opened = true;
+        }
+        if !opened {
             break;
         }
     }

@@ -100,7 +100,7 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
 /// written by `rust/scripts/hair-oracle.ts` from layerBinding.ts `buildAnime25DLayerBinding`): its vertices, each vertex's
 /// weight on each strand and how far along them it lies (`bindHair`); a front lock's hold at her hairline
 /// (`sampleAnime25DHairlinePinWeights`, as layerGpuAssembly binds it: on a front lock only); and how far each vertex may be
-/// moved back into shape (`bindHairSurface`'s `mobility`). Its layers: a side lock, a lock of two strands, back hair of
+/// moved back into shape (`bindHairSurface`'s `mobility`), and where it is put when swung inside out (`constrainHairSurface`). Its layers: a side lock, a lock of two strands, back hair of
 /// five, back hair with a stray end among longer strands and short all over, three whose far hair lies past every strand's reach, and two whose hairline there is its nearest strand's root;
 /// and one held at a rectangle about her hairline (`mode: 'rectangle'`), in its corners as along its sides; and one
 /// under each held nowhere, with no pin at all.
@@ -134,8 +134,11 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
             // held, the oracle's pin being on.
             #expect(source.role == "front-hair" || c["pins"] == .null, "\(name): held only as a front lock")
             if source.role == "front-hair", c["pins"] == .null { unheld.append(name) }
-            let surface = try RigHairSurface(rest: mesh.rest, indices: mesh.indices, along: try #require(mesh.alongStrand), pins: pins)
+            var surface = try RigHairSurface(rest: mesh.rest, indices: mesh.indices, along: try #require(mesh.alongStrand), pins: pins)
             #expect(own(surface.mobility) == bits(c["mobility"]), "\(name): mobility")
+            func points(_ v: JSONValue) -> [SIMD2<Float>] { let n = v.array.map { Float($0.finiteNumber ?? .nan) }; return stride(from: 0, to: n.count, by: 2).map { SIMD2(n[$0], n[$0 + 1]) } }
+            let settled = try surface.constrain(base: mesh.rest, candidate: points(c["swung"]))
+            #expect(own(settled.flatMap { [$0.x, $0.y] }) == bits(c["settled"]), "\(name): turned back from inside out")
         }
         // And as her scene binds them, from a playback holding the oracle's layers over the oracle's face (the test
         // playback's, 300 wide), its shell the oracle's. A scene's playback must name its pin's mode and its torso:

@@ -2,10 +2,11 @@
 // strands (`bindHair` in layerBinding.ts): each vertex's weight on each strand and how far along it it lies; and how far
 // each vertex may be moved back into shape (`bindHairSurface`'s `mobility`), a front lock's held at her hairline by the
 // shell's pin (`sampleAnime25DHairlinePinWeights`): along its strands' roots, or at a rectangle; each shell with its
-// layers. Run from the repository root:
+// layers; and where its vertices are put when one side of it is swung across the other, cells turned inside out
+// (`constrainHairSurface`). Run from the repository root:
 // `cp rust/scripts/hair-oracle.ts src/ && pnpm exec tsx src/hair-oracle.ts > rust/fixtures/hair-oracle.json; rm src/hair-oracle.ts`.
 import { buildAnime25DLayerBinding } from './mesh/layerBinding'
-import { bindHairSurface } from './hair/hairSurface'
+import { bindHairSurface, constrainHairSurface } from './hair/hairSurface'
 import { sampleAnime25DHairlinePinWeights } from './head/shellDeformation'
 
 // The face of the test manifests (`rust/src/tests/tests.rs`, `manifest`): a 300 × 400 canvas.
@@ -70,9 +71,12 @@ const bind = (layers: ReturnType<typeof layer>[], shellProfile: unknown) => laye
   // As layerGpuAssembly binds it: pinned on a front lock only.
   const pins = source.role === 'front-hair' ? sampleAnime25DHairlinePinWeights(b.rest, source as never, b.rows, shellProfile as never) : null
   const surface = bindHairSurface(b.rest, b.indices, b.alongStrand!, pins)
+  for (let v = 0; v < b.alongStrand!.length; v++) surface.candidate[v * 2] += (b.rest[v * 2] < source.x + source.w / 2 ? 0.9 : -0.2) * source.w * b.alongStrand![v] ** 2
+  const swung = Array.from(surface.candidate)
+  constrainHairSurface(surface)
   return {
     layer: source, rest: Array.from(b.rest), weights: Array.from(b.strandWeights!), along: Array.from(b.alongStrand!),
-    pins: pins && Array.from(pins), mobility: Array.from(surface.mobility),
+    pins: pins && Array.from(pins), mobility: Array.from(surface.mobility), swung, settled: Array.from(surface.candidate),
   }
 })
 console.log(JSON.stringify({

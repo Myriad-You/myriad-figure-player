@@ -23,6 +23,7 @@ public struct RigHairSurface: Sendable {
         func d(_ p: SIMD2<Float>) -> SIMD2<Double> { SIMD2(Double(p.x),Double(p.y)) }
         func area(_ p: [SIMD2<Float>], _ a: Int, _ b: Int, _ c: Int) -> Double { let a = d(p[a]), b = d(p[b]), c = d(p[c]); return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
         for e in stride(from: 0,to: edges.count,by: 2) { let a = d(base[Int(edges[e])]), b = d(base[Int(edges[e + 1])]); maxEdgeLengths[e / 2] = Float(hypot(b.x - a.x,b.y - a.y) * 1.25) }
+        openTurnedCells()
         for pass in 0..<64 {
             var corrected = false
             for n in stride(from: 0,to: pass < 32 ? edges.count : 0,by: 2) {
@@ -60,5 +61,35 @@ public struct RigHairSurface: Sendable {
             if !corrected { break }
         }
         return self.candidate
+    }
+    /// openTurnedCells (hairSurface.ts): a triangle the swing carried inside out first has its corners' swing drawn together,
+    /// about where they swing between them, just as far as it takes to lie flat, so that the projection above never takes one
+    /// of two ways to turn it back on a hair's difference; one that is not inside out is left as it is. Not inlined: its
+    /// frame is off the stack before the projection runs.
+    @inline(never) private mutating func openTurnedCells() {
+        func d(_ p: SIMD2<Float>) -> SIMD2<Double> { SIMD2(Double(p.x),Double(p.y)) }
+        func cross(_ u: SIMD2<Double>, _ v: SIMD2<Double>) -> Double { u.x * v.y - u.y * v.x }
+        for pass in 0..<8 {
+            var opened = false
+            for n in stride(from: 0,to: indices.count,by: 3) {
+                let t = pass % 2 == 1 ? indices.count - 3 - n : n, a = Int(indices[t]), b = Int(indices[t + 1]), c = Int(indices[t + 2])
+                let ra = d(base[a]), rb = d(base[b]), rc = d(base[c]), pa = d(candidate[a]), pb = d(candidate[b]), pc = d(candidate[c])
+                let reference = cross(rb - ra,rc - ra), now = cross(pb - pa,pc - pa)
+                if reference <= 1e-6 || now >= reference * -1e-5 { continue }
+                let sa = pa - ra, sb = pb - rb, sc = pc - rc
+                // The less a corner may move, the more the others come to it.
+                let wa = 1 / max(Double(mobility[a]),1e-6), wb = 1 / max(Double(mobility[b]),1e-6), wc = 1 / max(Double(mobility[c]),1e-6)
+                let sum = wa + wb + wc
+                let middle = SIMD2((sa.x * wa + sb.x * wb + sc.x * wc) / sum,(sa.y * wa + sb.y * wb + sc.y * wc) / sum)
+                // Its area with a share s of the swing between its corners is reference + linear s + square s²: s at the first 0.
+                let square = cross(sb - sa,sc - sa), linear = now - reference - square
+                let share = 2 * reference / (sqrt(max(0,linear * linear - 4 * square * reference)) - linear)
+                if mobility[a] > 0 { candidate[a] = SIMD2(Float(ra.x + middle.x + share * (sa.x - middle.x)),Float(ra.y + middle.y + share * (sa.y - middle.y))) }
+                if mobility[b] > 0 { candidate[b] = SIMD2(Float(rb.x + middle.x + share * (sb.x - middle.x)),Float(rb.y + middle.y + share * (sb.y - middle.y))) }
+                if mobility[c] > 0 { candidate[c] = SIMD2(Float(rc.x + middle.x + share * (sc.x - middle.x)),Float(rc.y + middle.y + share * (sc.y - middle.y))) }
+                opened = true
+            }
+            if !opened { break }
+        }
     }
 }
