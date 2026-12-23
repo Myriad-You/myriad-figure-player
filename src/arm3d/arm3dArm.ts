@@ -186,6 +186,37 @@ function asSource(layer: Anime25DGpuLayer): Arm3DSourceLayer {
   return layer.source
 }
 
+/** A modelled arm's bones on the canvas (`Anime25DStage.armBonesOnCanvas`). */
+export interface Anime25DArmBones {
+  /** The gesture whose drawn hand it wears: hanging, or just turned to another gesture, not always the one asked for. */
+  gesture: string
+  shoulder: [number, number]
+  elbow: [number, number]
+  wrist: [number, number]
+  /** 21 points, as `armVariant.model.hand`: the hand's root (not the wrist), then four each of thumb, index, middle, ring and little finger. */
+  hand: Array<[number, number]>
+}
+
+function bonesOf(gesture: string, { s, e, w, hand }: Arm3DPose): Anime25DArmBones {
+  const seen = (q: V3): [number, number] => [q[0], q[1]]
+  return { gesture, shoulder: seen(s), elbow: seen(e), wrist: seen(w), hand: hand.map(seen) }
+}
+
+/** The arm of `stance` hung from `anchor`. */
+function poseOf(stance: Arm3DStance, anchor: V3): Arm3DPose {
+  const e = add(anchor, mul(stance.du, stance.upper))
+  const w = add(e, mul(stance.df, stance.fore))
+  return { s: anchor, e, w, hand: stance.hand.map((q) => add(w, q)) }
+}
+
+function moved({ s, e, w, hand }: Arm3DPose, by: (q: V3) => V3): Arm3DPose {
+  return { s: by(s), e: by(e), w: by(w), hand: hand.map(by) }
+}
+
+function soundAim(aim: Anime25DArmAim): boolean {
+  return [aim.out, aim.up, aim.forward, aim.swivel ?? 0].every((n) => Number.isFinite(n))
+}
+
 /**
  * One side's arm as a 3D model: always the arm on that side, hanging too
  * (handed to and from the drawn arm at each start and end, the two would never
@@ -253,6 +284,8 @@ export class Arm3DSide {
   private time: number | null = null
   private dt = 0
   private body: Arm3DBodyFrame | undefined
+  /** How far its shoulder has moved this frame, and what the body does with an arm hung from `shoulder` (at rest): its chest's turn, then its lean. */
+  private placed: { by: [number, number]; onBody: (q: V3, shoulder: V3) => V3 } | null = null
   /** This frame's pose before the body's lean, which what it wears goes with. */
   private unleaned: Arm3DPose | null = null
   /**
@@ -782,8 +815,7 @@ export class Arm3DSide {
    * An aim that is not numbers is none.
    */
   aimAt(aim: Anime25DArmAim | null): void {
-    const sound = aim !== null && [aim.out, aim.up, aim.forward, aim.swivel ?? 0].every((n) => Number.isFinite(n))
-    this.aim = sound && this.gestures.length > 0 ? aim : null
+    this.aim = aim !== null && soundAim(aim) && this.gestures.length > 0 ? aim : null
   }
 
   /** Go down and leave the figure to its drawn arm, whatever is asked of it, for as long as `aside`. */
@@ -846,18 +878,18 @@ export class Arm3DSide {
     return best
   }
 
-  /** An aimed arm wearing `g`'s picture, before the body moves it. */
-  private aimed(aim: Anime25DArmAim, g: Gesture): Arm3DStance {
+  /** An aimed arm wearing `g`'s picture, before the body moves it; `turnedNow`, the turn its hand has now (`aimTurn`). */
+  private aimed(aim: Anime25DArmAim, g: Gesture, turnedNow: number): { stance: Arm3DStance; turned: number } {
     const d = g.bound.shape
     const { du, df } = arm3DAimBones(aim, this.out(d), d.upper, d.fore)
     const drawn = g.motion.keyPose(1, [0, 0, 0])
     const depth = (du[2] * d.upper + df[2] * d.fore - drawn.w[2]) / (d.upper + d.fore)
     const from = drawn.hand.map((q) => sub(q, drawn.w))
     // A figure's hand is the arm's own, modelled whole: it turns with its forearm. A bust's is its drawing.
-    if (this.oneLook) return { du, df, upper: d.upper, fore: d.fore, hand: arm3DCarryHand(from, norm(sub(drawn.w, drawn.e)), df, depth), handRest: 0, hanging: 0 }
-    const { hand, turned } = arm3DAimHand(from, norm(sub(drawn.w, drawn.e)), df, depth, this.aimTurn)
-    this.aimTurn = turned
-    return { du, df, upper: d.upper, fore: d.fore, hand, handRest: 0, hanging: 0 }
+    const { hand, turned } = this.oneLook
+      ? { hand: arm3DCarryHand(from, norm(sub(drawn.w, drawn.e)), df, depth), turned: turnedNow }
+      : arm3DAimHand(from, norm(sub(drawn.w, drawn.e)), df, depth, turnedNow)
+    return { stance: { du, df, upper: d.upper, fore: d.fore, hand, handRest: 0, hanging: 0 }, turned }
   }
 
   /** What it shows or is raising now; null while down or going down. */
@@ -987,8 +1019,10 @@ export class Arm3DSide {
     // What the arm is asked to be this frame (its gesture's own motion, or an aim), and the transit's way there
     // from whatever it was asked before; nothing of that left, it is the gesture's motion to the last bit.
     const asked = g.motion.pose(anchor)
-    const own: Arm3DStance = this.aiming && this.aim
-      ? this.aimed(this.aim, g)
+    const aimed = this.aiming && this.aim ? this.aimed(this.aim, g, this.aimTurn) : null
+    if (aimed) this.aimTurn = aimed.turned
+    const own: Arm3DStance = aimed
+      ? aimed.stance
       : { du: norm(sub(asked.e, asked.s)), df: norm(sub(asked.w, asked.e)), upper: g.motion.upper, fore: Math.hypot(asked.w[0] - asked.e[0], asked.w[1] - asked.e[1], asked.w[2] - asked.e[2]), hand: asked.hand.map((q) => sub(q, asked.w)), handRest: g.motion.handRest, hanging: g.motion.hanging }
     const wanted = g.held && !this.aiming ? arm3DHeldStance(own, g.held, this.oneLook) : own
     if (this.turned) this.transit.retarget(wanted)
@@ -1005,9 +1039,7 @@ export class Arm3DSide {
     // The arm as it hangs, whatever it does: what is left of the portrait's sleeve goes with it.
     let hung = g.motion.keyPose(0, anchor)
     if (stance !== own || this.aiming) {
-      const e = add(anchor, mul(stance.du, stance.upper))
-      const w = add(e, mul(stance.df, stance.fore))
-      pose = { s: anchor, e, w, hand: stance.hand.map((q) => add(w, q)) }
+      pose = poseOf(stance, anchor)
     }
     const hang = g.motion.keyPose(0, anchor)
     const fore = g.bound.shape.fore
@@ -1085,6 +1117,7 @@ export class Arm3DSide {
       const move = (q: V3, f: number): V3 => [q[0] + tx * f, q[1] + ty * f, q[2]]
       pose = { s: pose.s, e: move(pose.e, 0.5), w: move(pose.w, 1), hand: pose.hand.map((q) => move(q, 1)) }
     }
+    let carried = (q: V3, _shoulder: V3): V3 => q
     if (chest) {
       const turn = Math.atan2(chest.b, chest.a)
       // Leaning toward the viewer or away, the arm is nearer or further with its shoulder, and shows it (figurePitch).
@@ -1092,12 +1125,12 @@ export class Arm3DSide {
       const near = pitch?.active ? pitch.hung.scale : 1
       const c = Math.cos(turn) * near
       const sn = Math.sin(turn) * near
-      const carried = (q: V3): V3 => {
-        const x = q[0] - a[0]
-        const y = q[1] - a[1]
-        return [a[0] + mx + x * c - y * sn, a[1] + my + x * sn + y * c, q[2]]
+      carried = (q, [ax, ay]) => {
+        const x = q[0] - ax
+        const y = q[1] - ay
+        return [ax + mx + x * c - y * sn, ay + my + x * sn + y * c, q[2]]
       }
-      pose = { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried) }
+      pose = moved(pose, (q) => carried(q, a))
     }
     // (With nothing worn yet as well: an editor asks where its first piece goes, `wornPoint`.)
     this.unleaned = arm3DWornAt(pose, this.hanging!, g.bound.shape, this.restNear >= 1)
@@ -1106,10 +1139,9 @@ export class Arm3DSide {
     for (const cloth of this.cloths) cloth.step(pose.s, pose.e, pose.w, 1 - this.restNear, Math.min(1 / 30, this.dt))
     // The body's lean and lift, which the figure's shader gives every layer after its own deformation: left out,
     // the arm would stand upright beside a leaning body, its shoulder parting from the sleeve's.
-    if (body) {
-      const on = (q: V3) => arm3DOnBody(q, body)
-      pose = { s: on(pose.s), e: on(pose.e), w: on(pose.w), hand: pose.hand.map(on) }
-    }
+    const leaned = (q: V3): V3 => body ? arm3DOnBody(q, body) : q
+    if (body) pose = moved(pose, leaned)
+    this.placed = { by: [dx, dy], onBody: (q, shoulder) => leaned(carried(q, shoulder)) }
     this.pose = pose
     if (this.bustLook) this.hangSleeves(g, hung, stance.hanging)
   }
@@ -1270,6 +1302,22 @@ export class Arm3DSide {
       return [qx, qy]
     }
     return (to === 'now' ? arm3DWornNow : arm3DWornHanging)(x, y, { hanging, pose, lean }, bone)
+  }
+
+  /**
+   * Where its bones are drawn now (null while the drawn arm is shown), or, with `aim`, where they would be with the
+   * hand there (`aimAt`), the body as it is now: worked out only, nothing of the arm changed or drawn. Null for an aim
+   * that is not numbers, and before the first frame.
+   */
+  bones(aim?: Anime25DArmAim): Anime25DArmBones | null {
+    const { placed, shown, pose } = this
+    if (!placed || !shown) return null
+    if (!aim) return pose && this.presence > 0 ? bonesOf(((this.oneLook || this.bustLook) && this.worn || shown).gesture, pose) : null
+    if (!soundAim(aim)) return null
+    const g = this.aimLook(aim, shown)
+    const { stance } = this.aimed(aim, g, this.aiming ? this.aimTurn : 0)
+    const shoulder = g.bound.shape.rest.s
+    return bonesOf(g.gesture, moved(poseOf(stance, [shoulder[0] + placed.by[0], shoulder[1] + placed.by[1], shoulder[2]]), (q) => placed.onBody(q, shoulder)))
   }
 
   /** Whether it hands back to the drawn arm where it hangs: its gestures do not share one look (`arm3DOneLook`). */
