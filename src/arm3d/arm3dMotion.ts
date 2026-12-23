@@ -39,6 +39,8 @@ const BUST_WAVE_HZ = 1.15
  * go: the straight way down turns the forearm through half a turn, most of it in the spring's first tenth of a second.
  */
 const LOWER_SECONDS = 1.0
+/** How far a bust's hand leans with its forearm on the way down (radians, at most). */
+const LOWER_LEAN = 0.65
 /** How far the forearm leads the upper arm down (an exponent on the forearm's share of the way): a bust's, a figure's. */
 const FALL_LEAD = 0.4
 const FIGURE_FALL_LEAD = 0.8
@@ -490,10 +492,19 @@ export class Arm3DMotion {
     // Let go, the forearm falls ahead of the upper arm: level, it would come down last, pointing at the viewer
     // (its sleeve end a round ring) just where the arm slows into hanging. Not raised from it (the start of a raise).
     const ff = f ** (1 + this.fallLead * fall)
+    const du = this.way(this.dirsU[0], this.dirsU[1], f)
+    const df = this.way(this.dirsF[0], this.dirsF[1], ff)
+    if (!this.figure) {
+      // A bust's hand keeps the side the picture drew toward the viewer, as on its way up, and only leans with the
+      // forearm in the picture's plane: turned over with it, as it passes pointing at the viewer, it showed sides no
+      // picture has, its fingers torn into splinters.
+      const r = this.dirsF[1]
+      const lean = LOWER_LEAN * (r[0] * df[1] - r[1] * df[0]) / Math.max(1e-6, Math.hypot(r[0], r[1])) * smoothstep(0.05, 0.3, ff)
+      return { du, df, hand: this.hands[1].map((q) => spin(q, lean)) }
+    }
     const a = this.carried(0, 0, ff)
     const b = this.carried(1, 1, ff)
-    const t = this.figure ? smoothstep(HAND_TURNS[0], HAND_TURNS[1], ff) : smoothstep(0.05, 0.3, ff)
-    return { du: this.way(this.dirsU[0], this.dirsU[1], f), df: this.way(this.dirsF[0], this.dirsF[1], ff), hand: blendHands(a, b, t) }
+    return { du, df, hand: blendHands(a, b, smoothstep(HAND_TURNS[0], HAND_TURNS[1], ff)) }
   }
 
   pose(anchor: V3): Arm3DPose {
