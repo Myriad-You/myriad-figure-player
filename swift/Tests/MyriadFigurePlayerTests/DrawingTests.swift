@@ -77,8 +77,9 @@ private func whole(_ ids: [Int]) -> [[Double]] { ids.map { [Double($0), 1] } }
     }
     document["drawing"] = try JSONSerialization.jsonObject(with: Data(drawing.utf8))
     let context = try #require(CGContext(data: nil, width: 64, height: 16, bitsPerComponent: 8, bytesPerRow: 256, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    for (i, c) in [CGColor(red: 1, green: 0, blue: 0, alpha: 1), CGColor(red: 0, green: 0, blue: 1, alpha: 1), CGColor(red: 0, green: 1, blue: 0, alpha: 1)].enumerated() {
-        context.setFillColor(c); context.fill(CGRect(x: i * 16, y: 0, width: 16, height: 16))
+    for (i, (red, green, blue)) in [(1.0, 0.0, 0.0), (0, 0, 1), (0, 1, 0)].enumerated() {
+        // (In the context's own colour space: a CGColor made of three numbers is of another.)
+        context.setFillColor(red: red, green: green, blue: blue, alpha: 1); context.fill(CGRect(x: i * 16, y: 0, width: 16, height: 16))
     }
     let data = NSMutableData(), written = try #require(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
     CGImageDestinationAddImage(written, try #require(context.makeImage()), nil)

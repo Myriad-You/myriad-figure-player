@@ -128,13 +128,7 @@ extension RigSceneMotion {
                   let size = thinking["size"]?.finite else { return nil }
             sticker = .init(x: x, y: y, size: size, amount: amount, phase: RigThinkingSticker.phase(time))
         }
-        var switched: [Double] = []
-        // (A pose that does not say moves none.)
-        if let said = of["switched"] {
-            guard let shares = said.numbers(document.drawing?.switches.count ?? 0) else { return nil }
-            switched = shares
-        }
-        guard let own = of["arms"], let arms = modelled.drawn(pose: own) else { return nil }
+        guard let switched = switched(as: of["switched"]), let own = of["arms"], let arms = modelled.drawn(pose: own) else { return nil }
         // (What the renderer reads of a frame is said above; a presentation is a frame's, and says nothing of this one.)
         var still = presentation
         let sample = still.sample(.init(driver: .init(), time: time, irisRebound: .init(), closedEyes: .init()), secondary: secondary, jaw: .init(jawDrop: 0, jawOpen: 0))
@@ -147,5 +141,12 @@ extension RigSceneMotion {
         frame.browsOverHair = browsOverHair
         frame.arms = arms.draws; frame.follows = modelled.follows(); frame.worn = arms.worn; frame.armPictures = modelled.pictures
         return frame
+    }
+
+    /// How far a pose says the package's switches have moved its layers, none for one that does not say; nil if it is not of
+    /// this package's. (A function of its own: its copy of the document is gone before anything deeper, StackTests.)
+    private func switched(as said: PoseValue?) -> [Double]? {
+        guard let said else { return [] }
+        return said.numbers(document.drawing?.switches.count ?? 0)
     }
 }
