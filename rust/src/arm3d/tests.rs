@@ -601,6 +601,27 @@ fn a_hand_painted_away_in_its_arms_picture_is_whole_all_the_same_in_its_skin() {
     assert_eq!(at(&split(&drawn, w, h, &model, 1.0, &on, false).hand, x), [165, 145, 135, 255]);
 }
 
+#[test]
+fn a_hand_painted_away_in_its_own_whole_picture_is_made_good_in_its_skin() {
+    let mut model = model(&oracle(), "bust");
+    model.hand_outline = vec![vec![[40.0, 50.0], [80.0, 50.0], [80.0, 90.0], [40.0, 90.0]]];
+    model.skin = [240.0, 210.0, 200.0];
+    // The picture's corner at (30, 40) of the gesture's layer, two pixels to a unit.
+    let (w, h) = (120, 120);
+    let mut pixels = [90u8, 80, 70, 255].repeat(w * h);
+    let whole = pixels.clone();
+    super::prepare::whole_hand(&mut pixels, w, h, &model, 2.0, [30.0, 40.0]);
+    assert!(pixels == whole);
+    for (x, a) in [(60, 0), (62, 128), (10, 0)] {
+        pixels[(60 * w + x) * 4 + 3] = a;
+    }
+    super::prepare::whole_hand(&mut pixels, w, h, &model, 2.0, [30.0, 40.0]);
+    let at = |x: usize| <[u8; 4]>::try_from(&pixels[(60 * w + x) * 4..][..4]).unwrap();
+    assert_eq!(at(60), [240, 210, 200, 255]);
+    assert_eq!(at(62), [165, 145, 135, 255]);
+    assert_eq!(at(10)[3], 0, "beside the hand");
+}
+
 /// Her shoulder before her and her wrist behind her as far as a number goes (a pose a host read may say so): the lift of
 /// her forearm overflows and her hand is of no size, and its mesh is made all the same.
 #[test]
@@ -1310,6 +1331,30 @@ fn a_modelled_arms_pictures_are_baked_as_they_were() {
     }
     let kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(&baked, kept["pictures"].as_array().unwrap());
+}
+
+#[test]
+fn a_gestures_whole_drawn_hand_is_worn_with_what_is_missing_of_it_within_its_outline_made_good() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    for l in manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap() {
+        // Its picture nothing (its atlas's bare corner), 40 square over 300 × 400 at (150, 300) of the gesture's layer.
+        if l["name"] == "arm-variant-hand-wave-left" {
+            (l["atlas"]["x"], l["atlas"]["y"]) = (0.into(), 0.into());
+        }
+        if l["name"] == "arm-variant-wave-left" {
+            l["armVariant"]["model"]["handOutline"] = serde_json::json!([[[210, 360], [330, 360], [330, 480], [210, 480]]]);
+        }
+    }
+    let rig = crate::package::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
+    let pictures = arms.named_pictures(&rig.playback.layers);
+    let full = pictures.iter().find(|(name, _)| name == "L:arm-variant-wave-left/full").unwrap().1;
+    assert_eq!((full.width, full.height), (40, 40));
+    let at = |x: usize, y: usize| &full.pixels[(y * 40 + x) * 4..][..4];
+    assert_eq!(at(16, 16), [240, 210, 196, 255]);
+    assert_eq!((at(4, 16)[3], at(16, 4)[3], at(30, 30)[3]), (0, 0, 0), "beside the hand");
 }
 
 /// `fixtures/bake-figure/` as her arms are bound from it (no meshes), with its atlas as the package gives it,

@@ -290,6 +290,26 @@ extension Arm3D {
     /// The portrait on the layer's pixels: as it rests, its arm alone, and that arm spread a little.
     struct PortraitOn: Sendable { var whole: [UInt8], arm: [UInt8], near: [UInt8] }
 
+    /// `arm3DWholeHand`: a gesture's whole drawn hand (`scale` of its pixels to a unit, its corner at `at` on the gesture's
+    /// layer) with what was painted away of it made good in its skin, some way in from its outline: the modelled hand is
+    /// cut where this one has nothing.
+    static func wholeHand(_ pixels: inout [UInt8], _ w: Int, _ h: Int, _ model: ArmModel, _ scale: Double, _ at: P2) {
+        let rings: [[P2]] = model.handOutline.map { ring in ring.map { P2($0.x - at.x, $0.y - at.y) } }
+        let soft = coverage(rings, w, h, scale, 4 * scale)
+        for p in 0..<(w * h) {
+            let i = p * 4
+            let a = Double(pixels[i + 3]) / 255
+            let inside: Double = clamp((soft[p] - 0.9) / 0.07, 0, 1)
+            let fill: Double = (1 - a) * inside
+            if fill <= 0 { continue }
+            for c in 0..<3 {
+                let mixed: Double = Double(pixels[i + c]) * a + model.skin[c] * fill
+                pixels[i + c] = clampU8(mixed / (a + fill))
+            }
+            pixels[i + 3] = clampU8((a + fill) * 255)
+        }
+    }
+
     /// `splitArm3DLayer`: the gesture layer split by its model's outlines. `scale`: layer pixels to a model unit.
     /// `portraitOnly`: the body without the gesture's picture beside its arm.
     static func split(_ pixels: [UInt8], _ w: Int, _ h: Int, _ model: ArmModel, _ scale: Double, _ portrait: PortraitOn, portraitOnly: Bool) -> Split {

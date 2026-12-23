@@ -557,6 +557,31 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     #expect(at(half.hand, x) == [165, 145, 135, 255])
 }
 
+@Test func aHandPaintedAwayInItsOwnWholePictureIsMadeGoodInItsSkin() throws {
+    var bust = try model("bust")
+    bust.handOutline = [[Arm3D.P2(40, 50), Arm3D.P2(80, 50), Arm3D.P2(80, 90), Arm3D.P2(40, 90)]]
+    bust.skin = V3(240, 210, 200)
+    // The picture's corner at (30, 40) of the gesture's layer, two pixels to a unit.
+    let w = 120, h = 120, row = 60 * 120
+    let texel: [UInt8] = [90, 80, 70, 255]
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    for i in pixels.indices { pixels[i] = texel[i % 4] }
+    let whole = pixels
+    Arm3D.wholeHand(&pixels, w, h, bust, 2, Arm3D.P2(30, 40))
+    #expect(pixels == whole)
+    pixels[(row + 60) * 4 + 3] = 0
+    pixels[(row + 62) * 4 + 3] = 128
+    pixels[(row + 10) * 4 + 3] = 0
+    Arm3D.wholeHand(&pixels, w, h, bust, 2, Arm3D.P2(30, 40))
+    func at(_ column: Int) -> [UInt8] {
+        let i = (row + column) * 4
+        return Array(pixels[i..<(i + 4)])
+    }
+    #expect(at(60) == [240, 210, 200, 255])
+    #expect(at(62) == [165, 145, 135, 255])
+    #expect(at(10)[3] == 0, "beside the hand")
+}
+
 /// `out.away`: a bust's arm on its way up, by how much of the way it has come, how exactly it is held, how far it hangs and how its hand is
 /// turned by itself; a figure's, never.
 @Test func howFarAnArmIsFromItsDrawingIsAsTheReferences() throws {

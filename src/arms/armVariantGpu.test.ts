@@ -1395,3 +1395,32 @@ test('a colour previewed on a part of a gesture with no model is laid on its dra
     done()
   }
 })
+
+test('a gesture\'s whole drawn hand is worn with what is missing of it within its outline made good', () => {
+  const { gl, presenter, outfit, done } = setUp()
+  const sent: Array<{ width: number, height: number, pixels: Uint8Array }> = []
+  Object.assign(gl, { texImage2D: (...[, , , width, height, , , , pixels]: unknown[]) => { sent.push({ width, height, pixels } as never) } })
+  try {
+    const { layers, binding } = outfit({ L: ['wave'], R: [] })
+    presenter.adopt(binding)
+    const layer = (name: string) => layers.find(({ source }) => source.name === name)!.source
+    const [own, gesture] = [layer('arm-variant-hand-wave-L'), layer('arm-variant-wave-L')]
+    const { atlas } = modelledFigure()
+    const cut = readLayerPixels(atlas, own)!
+    const model = gesture.armVariant!.model!
+    const xs = model.handOutline[0].map(([x]) => x + gesture.x)
+    const ys = model.handOutline[0].map(([, y]) => y + gesture.y)
+    // A corner of the outline, on the canvas, where the drawn hand (a disc) does not reach; and one as far outside it.
+    const alpha = (pixels: ArrayLike<number>, x: number, y: number) => pixels[(Math.floor((y - own.y) * cut.height / own.h) * cut.width + Math.floor((x - own.x) * cut.width / own.w)) * 4 + 3]
+    const [x, y] = [Math.min(...xs), Math.min(...ys)]
+    assert.equal(alpha(cut.pixels, x + 2, y + 2), 0, 'nothing is drawn there')
+    // (Of the cut's size, as it is; its disc is on it.)
+    const whole = sent.filter(it => it.pixels && it.width === cut.width && it.height === cut.height && alpha(it.pixels, 45, 102) === 255)
+    assert.equal(whole.length, 1)
+    assert.equal(alpha(whole[0].pixels, x + 2, y + 2), 255)
+    assert.equal(alpha(whole[0].pixels, x - 2, y - 2), 0)
+  }
+  finally {
+    done()
+  }
+})

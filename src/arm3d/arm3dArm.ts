@@ -26,7 +26,7 @@ import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DPlai
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
+import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWholeHand, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
@@ -325,7 +325,8 @@ export class Arm3DSide {
   /** Each of the side's gestures with a model, made ready to draw (its textures baked); dispose() undoes it. */
   /**
    * The gesture's whole drawn hand (its own layer, never shown) and where it lies on the gesture's layer: held as
-   * drawn, the modelled hand wears it, all of it, not only what differs from the portrait.
+   * drawn, the modelled hand wears it, all of it, not only what differs from the portrait. What was painted
+   * away of it within its outline is made good.
    */
   private wholeHand(layers: readonly Anime25DGpuLayer[], gesture: Anime25DGpuLayer, read: ReadLayer): { pixels: CroppedLayerPixels | null; fullMap: [number, number, number, number] } {
     const name = `arm-variant-hand-${gesture.source.name.slice('arm-variant-'.length)}`
@@ -333,7 +334,8 @@ export class Arm3DSide {
     const pixels = own ? read(own) : null
     if (!own || !pixels) return { pixels: null, fullMap: [0, 0, 1, 1] }
     const g = gesture.source
-    return { pixels, fullMap: [(g.x - own.x) / own.w, (g.y - own.y) / own.h, g.w / own.w, g.h / own.h] }
+    const model = g.armVariant!.model!
+    return { pixels: { ...pixels, pixels: arm3DWholeHand(pixels, model, pixels.width / own.w, [own.x - g.x, own.y - g.y]) }, fullMap: [(g.x - own.x) / own.w, (g.y - own.y) / own.h, g.w / own.w, g.h / own.h] }
   }
 
   /** `bindSteps` straight through. */

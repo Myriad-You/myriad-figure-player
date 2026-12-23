@@ -671,7 +671,7 @@ impl Side {
             let hand_hang = hang_hand.as_ref().map(|m| project(m, &on_mask));
             let tone = wrist_tone(&parts.hand, pw, ph, &shape, &to_layer);
             let ink_of = if laid { prepare::INK } else { ink(&parts.arm, pw, ph) };
-            let (full, full_map) = self.whole_hand(figure, layer);
+            let (full, full_map) = self.whole_hand(figure, layer, &model);
             let rest_points = super::look::arm_points(&hanging);
             let order = layer;
             let touch = touch_of(figure, &shape);
@@ -839,11 +839,13 @@ impl Side {
 
     /// `wholeHand`: the gesture's whole drawn hand (its own layer, never shown) and where it lies on
     /// the gesture's layer.
-    fn whole_hand(&self, figure: &Figure, gesture: usize) -> (Option<Tex>, [f64; 4]) {
+    fn whole_hand(&self, figure: &Figure, gesture: usize, model: &ArmModel) -> (Option<Tex>, [f64; 4]) {
         let g = &figure.layers[gesture];
         let name = format!("arm-variant-hand-{}", g.name.strip_prefix("arm-variant-").unwrap_or(&g.name));
         let Some(own) = figure.layers.iter().position(|l| l.role == "arm-variant-hand" && l.name == name) else { return (None, [0.0, 0.0, 1.0, 1.0]) };
-        let Some((pixels, w, h)) = figure.pixels(own) else { return (None, [0.0, 0.0, 1.0, 1.0]) };
+        let Some((mut pixels, w, h)) = figure.pixels(own) else { return (None, [0.0, 0.0, 1.0, 1.0]) };
+        let (from, to) = (figure.source(gesture), figure.source(own));
+        prepare::whole_hand(&mut pixels, w, h, model, w as f64 / to.w, [to.x - from.x, to.y - from.y]);
         (Some(Tex::new(pixels, w, h, true)), figure.on_own(gesture, own))
     }
 

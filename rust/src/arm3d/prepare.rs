@@ -331,6 +331,25 @@ pub(crate) struct PortraitOn<'a> {
     pub(crate) near: &'a [u8],
 }
 
+/// `arm3DWholeHand`: a gesture's whole drawn hand (`scale` of its pixels to a unit, its corner at `at` on the gesture's
+/// layer) with what was painted away of it made good in its skin, some way in from its outline: the modelled hand is cut
+/// where this one has nothing.
+pub(crate) fn whole_hand(pixels: &mut [u8], w: usize, h: usize, model: &ArmModel, scale: f64, at: [f64; 2]) {
+    let rings: Vec<Vec<[f64; 2]>> = model.hand_outline.iter().map(|ring| ring.iter().map(|p| [p[0] - at[0], p[1] - at[1]]).collect()).collect();
+    let soft = coverage(&rings, w, h, scale, 4.0 * scale);
+    for (q, soft) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(soft) {
+        let a = q[3] as f64 / 255.0;
+        let fill = (1.0 - a) * ((soft - 0.9) / 0.07).clamp(0.0, 1.0);
+        if fill <= 0.0 {
+            continue;
+        }
+        for c in 0..3 {
+            q[c] = clamp_u8((q[c] as f64 * a + model.skin[c] * fill) / (a + fill));
+        }
+        q[3] = clamp_u8((a + fill) * 255.0);
+    }
+}
+
 /// `splitArm3DLayer`: the gesture layer split by its model's outlines. `scale`: layer pixels to a
 /// model unit. `portrait_only`: the body without the gesture's picture beside its arm.
 pub(crate) fn split(pixels: &[u8], w: usize, h: usize, model: &ArmModel, scale: f64, portrait: &PortraitOn, portrait_only: bool) -> Split {
