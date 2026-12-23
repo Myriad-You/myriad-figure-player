@@ -348,9 +348,9 @@ export function arm3DWholeHand(layer: { pixels: Uint8ClampedArray; width: number
 /**
  * A gesture's cut-out hand (`hand`, the gesture layer's pixels, changed in place) with what its outline bit off it given
  * back, from the whole drawn hand (`full`, whose uv is `map` of the layer's: offset, scale): a small patch of skin shut in
- * by its drawn lines, two fifths of whose edge or more are the hand's, and the line about it. A knuckle the outline cut
- * across, or a palm in shadow it left out as a hole, is the hand's; the neck and the hair beside a hand run on (past the
- * picture's edge, too), or touch it along less. White is no skin, and what lies down from the wrist is left as it is.
+ * by its drawn lines, two fifths of whose edge or more are the hand's, the line about it, and where the drawing ends close
+ * beside it, all of it up to there. A knuckle the outline cut across, or a palm in shadow it left out as a hole, is the
+ * hand's; the neck and the hair beside a hand run on (past the picture's edge, too), or touch it along less. White is no skin, and what lies down from the wrist is left as it is.
  * (A small patch of the neck or of skin-coloured cloth, seen shut in between the fingers, cannot be told from the hand.)
  * `wrist` and `knuckle` (the middle one): the hand's, in the layer's pixels. A band of rows at a time: it yields after each.
  */
@@ -361,12 +361,14 @@ export function* arm3DMendHandSteps(hand: { pixels: Uint8ClampedArray; width: nu
   const span = Math.max(1e-6, toShade[0] ** 2 + toShade[1] ** 2 + toShade[2] ** 2)
   const light = (r: number, g: number, b: number) => 0.3 * r + 0.59 * g + 0.11 * b
   const dark = light(shade[0], shade[1], shade[2]) - 12
+  const lightest = light(skin[0], skin[1], skin[2])
   const warm = 0.15 * (skin[0] - skin[2])
   const ux = knuckle[0] - wrist[0]
   const uy = knuckle[1] - wrist[1]
   const square = ux * ux + uy * uy
-  // Where each pixel lies in the whole hand's picture (-1 where that has nothing), and what it is: 1 skin the cut-out
-  // lacks, 2 a warm dark line.
+  // Where each pixel lies in the whole hand's picture (-1 off it), and what it is: 1 skin the cut-out
+  // lacks, 2 a warm dark line, 3 what may lie at the drawing's edge with them (what is no darker than the skin, and any
+  // of the three half see-through).
   const from = new Int32Array(w * h).fill(-1)
   const kind = new Uint8Array(w * h)
   for (let y = 0; y < h; y += 1) {
@@ -378,7 +380,6 @@ export function* arm3DMendHandSteps(hand: { pixels: Uint8ClampedArray; width: nu
       const fx = Math.floor(((x + 0.5) / w * map[2] + map[0]) * full.width)
       if (!(fx >= 0 && fx < full.width)) continue
       const f = (fy * full.width + fx) * 4
-      if (full.pixels[f + 3] < 250) continue
       const p = y * w + x
       from[p] = f
       if (pixels[p * 4 + 3] >= 128) continue
@@ -390,9 +391,8 @@ export function* arm3DMendHandSteps(hand: { pixels: Uint8ClampedArray; width: nu
       const off = Math.sqrt((r - toShade[0] * t) ** 2 + (g - toShade[1] * t) ** 2 + (b - toShade[2] * t) ** 2) / 255
       const lit = light(full.pixels[f], full.pixels[f + 1], full.pixels[f + 2])
       const warmth = full.pixels[f] - full.pixels[f + 2]
-      if (warmth < warm) continue
-      if (lit >= dark) kind[p] = off < 0.12 ? 1 : 0
-      else if (off < 0.35) kind[p] = 2
+      if (warmth >= warm) kind[p] = lit >= dark ? (off < 0.12 ? 1 : 0) : off < 0.35 ? 2 : 0
+      if (kind[p] === 0 ? lit >= lightest : full.pixels[f + 3] < 250) kind[p] = 3
     }
   }
   yield
@@ -435,16 +435,41 @@ export function* arm3DMendHandSteps(hand: { pixels: Uint8ClampedArray; width: nu
     }
     if (hands * 5 >= about * 2) { for (const p of cell) given.push(p) }
   }
+  // How solid the drawing is there.
+  const drawn = (p: number) => (from[p] < 0 ? 0 : full.pixels[from[p] + 3])
+  // Where the drawing ends within five pixels of the patch, what is drawn up to there: its line, the pale light along it,
+  // which is no skin, and its soft edge. (Hair or cloth of another colour in the way is not the hand's;
+  // of a pixel all but clear, the colour says nothing.)
+  const rim: number[] = []
+  for (const p of given) {
+    const x = p % w
+    const y = (p - x) / w
+    for (const [u, v] of AROUND) {
+      for (let k = 1; k <= (u !== 0 && v !== 0 ? 3 : 5); k += 1) {
+        const [a, b] = [x + u * k, y + v * k]
+        const q = b * w + a
+        if (a < 0 || a >= w || b < 0 || b >= h || from[q] < 0 || pixels[q * 4 + 3] >= 128) break
+        if (drawn(q) >= 16 && kind[q] === 0) break
+        if (drawn(q) >= 128) continue
+        for (let i = 1; i <= k; i += 1) rim.push(p + (v * w + u) * i)
+        break
+      }
+    }
+  }
   const give = (p: number) => {
     for (let c = 0; c < 3; c += 1) pixels[p * 4 + c] = full.pixels[from[p] + c]
-    pixels[p * 4 + 3] = 255
+    pixels[p * 4 + 3] = drawn(p) >= 250 ? 255 : drawn(p)
   }
   for (const p of given) {
     // (With the soft edge the cut-out had there.)
-    around(p, 2, w, h, (q) => from[q] >= 0 && (kind[q] === 2 || pixels[q * 4 + 3] >= 128) && give(q))
+    around(p, 2, w, h, (q) => drawn(q) >= 250 && (kind[q] === 2 || pixels[q * 4 + 3] >= 128) && give(q))
   }
   for (const p of given) give(p)
+  for (const p of rim) { if (drawn(p) > pixels[p * 4 + 3]) give(p) }
 }
+
+/** The ways from a pixel to the eight about it, a row at a time. */
+const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
 
 /** Each pixel within `r` of p, a square of them, p's own too. */
 function around(p: number, r: number, w: number, h: number, take: (q: number) => void): void {

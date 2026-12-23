@@ -312,7 +312,8 @@ extension Arm3D {
 
     /// `arm3DMendHandSteps`: a gesture's cut-out hand (`hand`, the gesture layer's pixels) with what its outline bit off it given
     /// back, from the whole drawn hand (`full`, whose uv is `map` of the layer's: offset, scale): a small patch of skin
-    /// shut in by its drawn lines, two fifths of whose edge or more are the hand's, and the line about it. A knuckle the
+    /// shut in by its drawn lines, two fifths of whose edge or more are the hand's, the line about it, and where the
+    /// drawing ends close beside it, all of it up to there. A knuckle the
     /// outline cut across, or a palm in shadow it left out as a hole, is the hand's; the neck and the hair beside a hand
     /// run on (past the picture's edge, too), or touch it along less. White is no skin, and what lies down from the wrist
     /// is left as it is. (A small patch of the neck or of skin-coloured cloth, seen shut in between the fingers, cannot be
@@ -327,12 +328,14 @@ extension Arm3D {
         let span: Double = fmax(sr * sr + sg * sg + sb * sb, 1e-6)
         func light(_ r: Double, _ g: Double, _ b: Double) -> Double { 0.3 * r + 0.59 * g + 0.11 * b }
         let dark: Double = light(shade.x, shade.y, shade.z) - 12
+        let lightest: Double = light(skin.x, skin.y, skin.z)
         let warm: Double = 0.15 * (skin.x - skin.z)
         let ux: Double = knuckle.x - wrist.x
         let uy: Double = knuckle.y - wrist.y
         let square: Double = ux * ux + uy * uy
-        // Where each pixel lies in the whole hand's picture (-1 where that has nothing), and what it is: 1 skin the cut-out
-        // lacks, 2 a warm dark line.
+        // Where each pixel lies in the whole hand's picture (-1 off it), and what it is: 1 skin the cut-out
+        // lacks, 2 a warm dark line, 3 what may lie at the drawing's edge with them (what is no darker than the skin, and
+        // any of the three half see-through).
         var from = [Int](repeating: -1, count: w * h)
         var kind = [UInt8](repeating: 0, count: w * h)
         for y in 0..<h {
@@ -345,7 +348,6 @@ extension Arm3D {
                 let fx: Double = (u * Double(fw)).rounded(.down)
                 if !(fx >= 0 && fx < Double(fw)) { continue }
                 let f = (Int(fy) * fw + Int(fx)) * 4
-                if full[f + 3] < 250 { continue }
                 let p = y * w + x
                 from[p] = f
                 if hand[p * 4 + 3] >= 128 { continue }
@@ -361,12 +363,10 @@ extension Arm3D {
                 let off: Double = (dr * dr + dg * dg + db * db).squareRoot() / 255
                 let lit: Double = light(cr, cg, cb)
                 let warmth: Double = cr - cb
-                if warmth < warm { continue }
-                if lit >= dark {
-                    kind[p] = off < 0.12 ? 1 : 0
-                } else if off < 0.35 {
-                    kind[p] = 2
+                if warmth >= warm {
+                    if lit >= dark { kind[p] = off < 0.12 ? 1 : 0 } else if off < 0.35 { kind[p] = 2 }
                 }
+                if kind[p] == 0 ? lit >= lightest : full[f + 3] < 250 { kind[p] = 3 }
             }
         }
         // Each pixel within `r` of p, a square of them, p's own too.
@@ -418,15 +418,41 @@ extension Arm3D {
             }
             if hands * 5 >= about * 2 { given += cell }
         }
+        // How solid the drawing is there.
+        func drawn(_ p: Int) -> UInt8 { from[p] < 0 ? 0 : full[from[p] + 3] }
+        // Where the drawing ends within five pixels of the patch, what is drawn up to there: its line, the pale light along
+        // it, which is no skin, and its soft edge. (Hair or cloth of another colour in the way is not the hand's;
+        // of a pixel all but clear, the colour says nothing.)
+        var rim: [Int] = []
+        for p in given {
+            let x = p % w, y = p / w
+            for v in -1...1 {
+                for u in -1...1 where u != 0 || v != 0 {
+                    for k in 1...(u != 0 && v != 0 ? 3 : 5) {
+                        let a: Int = x + u * k
+                        let b: Int = y + v * k
+                        if a < 0 || a >= w || b < 0 || b >= h { break }
+                        let q: Int = b * w + a
+                        if from[q] < 0 || hand[q * 4 + 3] >= 128 { break }
+                        if drawn(q) >= 16 && kind[q] == 0 { break }
+                        if drawn(q) >= 128 { continue }
+                        let step: Int = v * w + u
+                        for i in 1...k { rim.append(p + step * i) }
+                        break
+                    }
+                }
+            }
+        }
         func give(_ p: Int) {
             for c in 0..<3 { hand[p * 4 + c] = full[from[p] + c] }
-            hand[p * 4 + 3] = 255
+            hand[p * 4 + 3] = drawn(p) >= 250 ? 255 : drawn(p)
         }
         for p in given {
             // (With the soft edge the cut-out had there.)
-            around(p, 2) { q in if from[q] >= 0 && (kind[q] == 2 || hand[q * 4 + 3] >= 128) { give(q) } }
+            around(p, 2) { q in if drawn(q) >= 250 && (kind[q] == 2 || hand[q * 4 + 3] >= 128) { give(q) } }
         }
         for p in given { give(p) }
+        for p in rim where drawn(p) > hand[p * 4 + 3] { give(p) }
     }
 
     /// `splitArm3DLayer`: the gesture layer split by its model's outlines. `scale`: layer pixels to a model unit.
