@@ -462,6 +462,7 @@ fn hair_layer(
     // her head instead of swinging with the side lock (`bindHair`); all of the layer hangs back from
     // a tilt alike, by its height (`Hang`).
     let side_lock = front && count == 1 && dynamics[0].0 > 1.0;
+    let depths: Vec<&Strand> = if front { strands.iter().collect() } else { depth_locks(strands, reference) };
     let (mut weights, mut along) = (vec![0.0f32; rest.len() * count], vec![0.0f32; rest.len()]);
     for (v, p) in rest.iter().enumerate() {
         let (x, y) = (p[0] as f64, p[1] as f64);
@@ -474,17 +475,17 @@ fn hair_layer(
         let (mut root, mut tip) = (0.0, 0.0);
         let reach = if side_lock { total.min(1.0) } else { 1.0 };
         if total > 1e-6 {
-            for (j, s) in strands.iter().enumerate() {
+            for (j, depth) in depths.iter().enumerate() {
                 // (Kept in singles, as the web keeps it, before it is weighed further: by its reach, then by its
                 // lock's amplitude, in that order.)
                 let w = (weights[v * count + j] as f64 / total) as f32 as f64;
-                root += w * s.root_y;
-                tip += w * s.tip_y;
+                root += w * depth.root_y;
+                tip += w * depth.tip_y;
                 weights[v * count + j] = (w * reach * dynamics[j].0) as f32;
             }
         } else {
             weights[v * count] = if side_lock { 0.0 } else { dynamics[0].0 as f32 };
-            (root, tip) = (strands[0].root_y, strands[0].tip_y);
+            (root, tip) = (depths[0].root_y, depths[0].tip_y);
         }
         along[v] = clamp((y - root) / (tip - root).max(1.0), 0.0, 1.0) as f32;
     }
@@ -560,6 +561,19 @@ fn hair_layer(
     }
     let hang = Hang::bind(dynamics.iter().map(|d| d.0), front, face, layer.bottom());
     Layer { range, front, locks, weights, along, hang, pins, bangs, edges, triangles, mobility }
+}
+
+/// A strand of rear hair shorter than this, in face heights, is a stray end (`STRAY_STRAND`): it swings as short hair does,
+/// but does not say how far down the hair a vertex is. A vertex has one depth, averaged over the locks it follows; averaged
+/// with a lock a few pixels long, it ran from root to end within a row or two of the mesh, and the swing of the long lock
+/// beside it folded the hair there.
+const STRAY_STRAND: f64 = 0.45;
+
+/// For each strand of rear hair, the lock its depth is measured along (`depthLocks`): itself, or for a stray end the
+/// nearest that is not.
+fn depth_locks(strands: &[Strand], face_height: f64) -> Vec<&Strand> {
+    let long: Vec<&Strand> = strands.iter().filter(|s| s.tip_y - s.root_y >= STRAY_STRAND * face_height).collect();
+    strands.iter().map(|s| long.iter().copied().min_by(|a, b| (a.x - s.x).abs().total_cmp(&(b.x - s.x).abs())).unwrap_or(s)).collect()
 }
 
 /// Twin tails swing from their ties, not from the scalp: looser, and they swing past and back

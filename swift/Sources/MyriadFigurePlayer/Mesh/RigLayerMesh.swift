@@ -125,6 +125,7 @@ public struct RigLayerMesh: Sendable {
         // Hair further than about a strand's spacing from that strand goes with her head instead of swinging with the
         // side lock (layerBinding.ts bindHair); all of the layer hangs back from a tilt alike, by its height (RigHairHang).
         let sideLock = frontHair && count == 1 && dynamics[0].lengthRatio > 1
+        let depths = frontHair ? strands : RigHairPhysics.depthLocks(strands,faceHeight: max(1,f.y1 - f.y0))
         var weights = [Float](repeating: 0,count: r.count * count), along = [Float](repeating: 0,count: r.count)
         var parallax = frontHair ? [Float](repeating: 0,count: r.count) : nil
         for (vertex,p) in r.enumerated() {
@@ -136,10 +137,10 @@ public struct RigLayerMesh: Sendable {
             if total > 1e-6 {
                 for j in 0..<count {
                     let index = vertex * count + j; weights[index] = Float(Double(weights[index]) / total)
-                    let w = Double(weights[index]); root += w * strands[j].rootY; tip += w * strands[j].tipY
+                    let w = Double(weights[index]); root += w * depths[j].rootY; tip += w * depths[j].tipY
                     weights[index] = Float(w * reach * dynamics[j].amplitudeScale)
                 }
-            } else { weights[vertex * count] = sideLock ? 0 : Float(dynamics[0].amplitudeScale); root = strands[0].rootY; tip = strands[0].tipY }
+            } else { weights[vertex * count] = sideLock ? 0 : Float(dynamics[0].amplitudeScale); root = depths[0].rootY; tip = depths[0].tipY }
             along[vertex] = Float(RigShell.clamp((y - root) / max(1,tip - root)))
         }
         // Duplicate strand positions can produce NaN upstream. Fail at the native asset boundary.

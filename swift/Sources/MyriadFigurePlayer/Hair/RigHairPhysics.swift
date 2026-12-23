@@ -88,6 +88,17 @@ public enum RigHairPhysics {
             return tied(s) && paired ? Character(frequencyScale: 0.85,dampingRatioScale: 0.4) : nil
         }
     }
+    /// layerBinding.ts STRAY_STRAND: a strand of rear hair shorter than this, in face heights, is a stray end: it swings as
+    /// short hair does, but does not say how far down the hair a vertex is. A vertex has one depth, averaged over the locks
+    /// it follows; averaged with a lock a few pixels long, it ran from root to end within a row or two of the mesh, and the
+    /// swing of the long lock beside it folded the hair there.
+    static let strayStrand = 0.45
+    /// layerBinding.ts depthLocks: for each strand of rear hair, the lock its depth is measured along: itself, or for a
+    /// stray end the nearest that is not.
+    static func depthLocks(_ strands: [Strand], faceHeight: Double) -> [Strand] {
+        let long = strands.filter { $0.tipY - $0.rootY >= strayStrand * faceHeight }
+        return strands.map { s in long.min { abs($0.x - s.x) < abs($1.x - s.x) } ?? s }
+    }
     /// `/^front-hair-(\d+)$/` then `Number(...)`.
     private static func lockNumber(_ name: String?) -> Double? {
         let prefix = "front-hair-"
