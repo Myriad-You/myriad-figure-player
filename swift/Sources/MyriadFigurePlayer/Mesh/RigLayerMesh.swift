@@ -84,7 +84,7 @@ public struct RigLayerMesh: Sendable {
         let eye = s.group == "head" && ["eyewhite","eyelash","irides","eye-close","eye-close2","eyebrow"].contains(s.role)
         let curvedLid = s.role == "eyewhite" || s.role == "eyelash"
         // The head turns vertex by vertex: canvas-sized cells would fold a drawn line at every cell edge.
-        // Hair keeps the topology its strands are bound to; faded expression and mouth art have their own.
+        // Hair keeps the topology its strands are bound to (a standing figure's back hair in finer cells between, below); faded expression and mouth art have their own.
         let headSurface = s.group == "head" && !eye && (s.phys ?? "").isEmpty && (s.fade ?? "").isEmpty
         // An iris swells more in its middle than at its rim (irisRebound): a few px a cell, no more than 32 each way.
         // Its lifted highlight goes by role, not name, and is meshed alike.

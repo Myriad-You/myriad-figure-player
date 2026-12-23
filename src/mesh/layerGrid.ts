@@ -158,7 +158,8 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
   // yaw/pitch and closure. Canvas-sized cells can leave just two columns.
   // The head turns as a curved surface, rendered vertex by vertex: canvas-sized
   // cells would fold a drawn line into straight pieces at every cell edge.
-  // Hair keeps the upstream topology its strand dynamics are bound to; faded
+  // Hair keeps the upstream topology its strand dynamics are bound to (a standing
+  // figure's back hair in finer cells between, below); faded
   // expression and mouth drawings have meshes of their own.
   const headSurface = source.group === 'head' && !eyeFeature && !source.phys && !source.fade
   const cell = iris

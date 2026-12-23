@@ -203,7 +203,7 @@ impl Mesh {
             } else {
                 // What turns with her head turns vertex by vertex: cells the canvas's size would
                 // fold a drawn line at every cell's edge. Hair keeps the topology its strands are
-                // bound to; faded expression and mouth art have their own.
+                // bound to (a standing figure's back hair in finer cells between, below); faded expression and mouth art have their own.
                 let cell = if layer.head() && phys.is_empty() && fade.is_empty() {
                     (face_width * HEAD_TURN_CELL).max(4.0)
                 } else {
