@@ -1238,7 +1238,7 @@ layers the piece may be cut from. It requires each mesh to be ≤ 65 535 vertice
 > reach (past that they wrap round), and all of them within memory.
 
 A layer's grid depends on its resolved role and group, `fade`, `phys`, `w` and `h`, the face's width, the canvas
-width, the shell's face profile, and whether the package is a standing figure. For example, head-surface layers are
+width, the shell's face profile, whether the package is a standing figure, and whether it has `turnKeyforms`. For example, head-surface layers are
 meshed in cells of about 3% of the face's width, and eye layers more finely. A head layer much larger than the face is
 therefore the usual way to exceed the limit.
 

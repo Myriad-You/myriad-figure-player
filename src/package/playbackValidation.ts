@@ -149,7 +149,7 @@ function isStrands(value: unknown): boolean {
  * reach (past that they wrap round), and all of them within memory.
  */
 export function playbackMeshesFit(
-  playback: Pick<Anime25DPlayback, 'layers' | 'anchors' | 'pixelCanvas' | 'partProfile'>,
+  playback: Pick<Anime25DPlayback, 'layers' | 'anchors' | 'pixelCanvas' | 'partProfile' | 'turnKeyforms'>,
   shell: Anime25DShellProfile<unknown>,
   /** Layers that need more cells than their kind (ownFaceCells). */
   least?: ReadonlyMap<string, readonly [number, number]>,
@@ -161,6 +161,8 @@ export function playbackMeshesFit(
     layerZ: 0,
     faceShell: shell,
     figure: playback.anchors.groundY !== undefined,
+    // At its most: which layers take a key is settled as they are bound.
+    hairKeyed: Boolean(playback.turnKeyforms),
     leastCells: least?.get(source.name),
   }, cutPiece)
   // As the player meshes them: an unnamed role goes by the layer's name, and the role says which group it is in.

@@ -16,8 +16,8 @@
 //
 //   pnpm exec tsx rust/scripts/hair-motion-oracle.ts wind > rust/fixtures/hair-wind-oracle.json
 //
-// With `standing`, the back hair of a standing figure alone (`anchors.groundY`), which is drawn in finer cells than it
-// swings by.
+// With `standing`, the back hair of a standing figure alone (`anchors.groundY`): turned and nodded by keys, which is
+// drawn in finer cells than it swings by, and by the computed head, which is not.
 //
 //   pnpm exec tsx rust/scripts/hair-motion-oracle.ts standing > rust/fixtures/hair-standing-oracle.json
 
@@ -61,6 +61,21 @@ function driverAt(t: number): Record<string, number> {
   return out
 }
 
+/** Turn and nod keys for the back hair of `layer`: its top goes across (or up and down) with the head, its ends less. */
+function keysFor({ x, y, w, h }: { x: number, y: number, w: number, h: number }): Record<string, unknown> {
+  const grid = 9
+  const lattice = (across: number, down: number) => ({
+    box: [x - 20, y - 20, x + w + 20, y + h + 20],
+    grid,
+    back: Array.from({ length: grid * grid }, (_, i) => {
+      const u = (i % grid) / (grid - 1)
+      const share = Math.cos((Math.floor(i / grid) / (grid - 1)) * Math.PI / 2) * Math.sin(u * Math.PI)
+      return [across, down].map(size => Math.round(-size * share * 1000) / 1000)
+    }).flat(),
+  })
+  return { 'back-hair': { plus: lattice(24, 2), minus: lattice(-20, 3), up: lattice(0, -14), down: lattice(1, 16) } }
+}
+
 async function main(): Promise<void> {
   const mode = process.argv[2]
   if (mode !== undefined && mode !== 'wind' && mode !== 'standing') throw new Error(`unknown mode ${mode}: wind, standing or none`)
@@ -89,7 +104,7 @@ async function main(): Promise<void> {
   const shells = standing
     ? [{ ...hair.shells[0], layers: hair.shells[0].layers.filter((c: { layer: { name: string } }) => c.layer.name === 'back-hair') }]
     : hair.shells
-  const playbacks = shells.map((shell: { shellProfile: any, layers: Array<{ layer: unknown }> }) => {
+  const drawn = shells.map((shell: { shellProfile: any, layers: Array<{ layer: unknown }> }) => {
     const pin = shell.shellProfile.hair.hairlinePin
     const mode = pin.mode ?? (shell.shellProfile.source === 'anchor-derived' ? 'strand-roots' : 'rectangle')
     return {
@@ -103,6 +118,7 @@ async function main(): Promise<void> {
       layers: shell.layers.map(c => c.layer),
     }
   })
+  const playbacks = standing ? [{ ...drawn[0], turnKeyforms: keysFor(drawn[0].layers[0]) }, drawn[0]] : drawn
   const atlas = readFileSync(new URL('src/fixtures/test-figure/atlas.png', root))
   const script = (await build({ entryPoints: [new URL('hair-motion-oracle.page.ts', import.meta.url).pathname], bundle: true, format: 'iife', globalName: 'HairMotionOracle', platform: 'browser', target: 'es2022', write: false, logLevel: 'warning' })).outputFiles[0]!.text
   const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'] })
@@ -128,7 +144,7 @@ async function main(): Promise<void> {
       runs.push({ playback, ...(await page.evaluate(`HairMotionOracle.run(${request})`) as object) })
     }
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.' + (wind ? ' The breeze in her hair on (`hairWind`), her breath off.' : standing ? ' The back hair of a standing figure alone.' : ''),
+      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.' + (wind ? ' The breeze in her hair on (`hairWind`), her breath off.' : standing ? ' The back hair of a standing figure alone, turned and nodded by keys and by the computed head.' : ''),
       dt: DT,
       switches,
       frames,

@@ -93,6 +93,12 @@ public enum RigTurnKeyforms {
         return .init(plus: key.plus,minus: key.minus,up: up,down: down)
     }
 
+    /// Whether a layer's turn and its nod are both drawn: the computed head moves it in neither (`unkeyed`).
+    public static func turnsAndNodsByKey(_ keyforms: Keyforms?, _ p: Part) -> Bool {
+        guard let key = key(keyforms,p) else { return false }
+        return key.up != nil && key.down != nil
+    }
+
     /// Each vertex's offset at the full turn either way (x, y per vertex, Float32 as uploaded).
     public struct Bound: Codable, Sendable, Equatable {
         /// The multiply colour at each full key (r, g, b), when the keys hold one.

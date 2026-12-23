@@ -41,6 +41,7 @@ import { surfacePixels, wornSurface } from '../clothes/wornSurface'
 import { drawnFor } from '../edit/editPreview'
 import { ownFaceParts } from '../face/ownFace'
 import { headSilhouetteFromFace, headTurnFeatures } from '../head/headTurn'
+import { turnsAndNodsByKey } from '../head/turnKeyforms'
 import { GARMENT_MESH_MAX_VERTICES, GARMENT_MESH_VERTEX_BUDGET } from '../mesh/garmentMesh'
 import { buildAnime25DLayerBinding } from '../mesh/layerBinding'
 import { GARMENT_MESH_ROLES } from '../mesh/layerGrid'
@@ -394,6 +395,7 @@ export function* compileAnime25DGpuLayerSteps(
         extraGridY: collarContact?.gridY,
         faceShell: shellProfile.enabled && shellProfile.blend > 0 ? shellProfile : undefined,
         figure: figureRestOf(playback.anchors) !== null,
+        hairKeyed: turnsAndNodsByKey(playback.turnKeyforms, source),
         garmentPixels: garmentPixelsOf(source),
         leastCells: ownCells.get(source.name),
       })

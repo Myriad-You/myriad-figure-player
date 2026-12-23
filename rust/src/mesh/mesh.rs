@@ -87,7 +87,9 @@ pub struct Clip {
 /// third of her face each, would draw the crown and the long locks as a few straight pieces. So each cell her hair swings by is drawn as
 /// several, about this share of her face's width; the swing stays with the cells it had (`Mesh::swing_cells`), whose size
 /// its strands' weights and its surface's limits were made for. A layer comes to no more than this many vertices by it, and
-/// a cell to no less than a pixel (lines much closer are laid as one). (`FIGURE_BACK_HAIR_CELL`, `BACK_HAIR_VERTICES`.)
+/// a cell to no less than a pixel (lines much closer are laid as one). Only where its turn and its nod are both keyed
+/// (`turnsAndNodsByKey`): the computed head breaks off at the ball's edge and at its crown, which its hair's own cells pass
+/// over and finer ones would show as a crease. (`FIGURE_BACK_HAIR_CELL`, `BACK_HAIR_VERTICES`.)
 const FIGURE_BACK_HAIR_CELL: f64 = 0.05;
 const BACK_HAIR_VERTICES: usize = 4096;
 
@@ -242,6 +244,7 @@ impl Mesh {
             let least = playback.drawing.as_ref().and_then(|d| d.own_face.as_ref()?.cells(&layer.name));
             let (cols, rows) = least.map_or((cols, rows), |[across, down]| (cols.max(across), rows.max(down)));
             let hair = figure && role == "back-hair" && phys == "hair" && layer.cut.is_none();
+            let hair = hair && playback.turn_keyforms.as_ref().and_then(|keys| crate::keyform::key(keys, layer)).is_some_and(|key| key.up.is_some() && key.down.is_some());
             let swing = if hair { back_hair_cells(cols, rows, [w, h], 30.0 * scale / (face_width * FIGURE_BACK_HAIR_CELL).max(1.0)) } else { 1 };
             let (cols, rows) = (cols * swing, rows * swing);
             // A front collar is cut along where it meets her neck as well (`collar-contact-grid`).

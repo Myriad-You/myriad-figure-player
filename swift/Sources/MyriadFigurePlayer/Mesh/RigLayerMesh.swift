@@ -21,6 +21,8 @@ public struct RigLayerMesh: Sendable {
         public var faceShell: RigShellProfile?
         /// A standing figure rather than a bust (layerGpuBinding.ts figureRestOf, 235b8cab9).
         public var figure: Bool? = nil
+        /// The layer turns and nods by keys, not by the computed head (turnKeyforms.ts turnsAndNodsByKey).
+        public var hairKeyed: Bool? = nil
         /// The least cells across and down of a layer of her own face (RigOwnFace.cells): its lines bend between them.
         public var leastCells: SIMD2<Double>? = nil
     }
@@ -47,6 +49,8 @@ public struct RigLayerMesh: Sendable {
     /// pieces. So each cell her hair swings by is drawn as several, about this share of her face's width; the swing stays
     /// with the cells it had (`swingCells`), whose size its strands' weights and its surface's limits were made for. A
     /// layer comes to no more than this many vertices by it, and a cell to no less than a pixel (lines much closer are laid as one).
+    /// Only where its turn and its nod are both keyed (`hairKeyed`): the computed head breaks off at the ball's edge and at
+    /// its crown, which its hair's own cells pass over and finer ones would show as a crease.
     static let figureBackHairCell = 0.05, backHairVertices = 4096.0
     public private(set) var rest, atlasUvs: [SIMD2<Float>]
     public let indices: [UInt16]
@@ -113,7 +117,7 @@ public struct RigLayerMesh: Sendable {
         }
         // How many cells each way one of these is drawn as: as many as wanted, or as leave the layer within its limits.
         var swing = 1.0
-        if input.figure == true, s.role == "back-hair", s.phys == "hair", s.cutPiece != true {
+        if input.figure == true, input.hairKeyed == true, s.role == "back-hair", s.phys == "hair", s.cutPiece != true {
             swing = max(1,floor(cell / max(1,(f.x1 - f.x0) * Self.figureBackHairCell) + 0.5))
             while swing > 1, (nc * swing + 1) * (nr * swing + 1) > Self.backHairVertices || s.w < nc * swing || s.h < nr * swing { swing -= 1 }
         }

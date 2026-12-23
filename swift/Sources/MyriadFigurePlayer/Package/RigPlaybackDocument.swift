@@ -172,7 +172,7 @@ public struct RigPlaybackDocument: Sendable {
     public func meshInput(layer index: Int, extraGridX: [Double]? = nil, extraGridY: [Double]? = nil) throws -> RigLayerMesh.Input {
         guard layers.indices.contains(index) else { throw FigureError.invalid(String(localized: "rigAsset.error.layerIndex", defaultValue: "图层索引无效")) }
         let l = layers[index], f = anchors.face
-        return .init(source: l.meshSource,canvasWidth: pixelCanvas.width,face: .init(cx: f.cx,x0: f.x0,x1: f.x1,y0: f.y0,y1: f.y1),layerZ: l.z ?? Double(index),extraGridX: extraGridX,extraGridY: extraGridY,faceShell: shellProfile.enabled && shellProfile.blend > 0 ? shellProfile : nil,figure: RigFigureSkeleton.rest(anchors) != nil)
+        return .init(source: l.meshSource,canvasWidth: pixelCanvas.width,face: .init(cx: f.cx,x0: f.x0,x1: f.x1,y0: f.y0,y1: f.y1),layerZ: l.z ?? Double(index),extraGridX: extraGridX,extraGridY: extraGridY,faceShell: shellProfile.enabled && shellProfile.blend > 0 ? shellProfile : nil,figure: RigFigureSkeleton.rest(anchors) != nil,hairKeyed: RigTurnKeyforms.turnsAndNodsByKey(turnKeyforms,.init(l)))
     }
     public func deformationPolicy(layer index: Int, mesh: RigLayerMesh, collarContact: Bool) throws -> RigLayerDeformationPolicy {
         guard layers.indices.contains(index) else { throw FigureError.invalid(String(localized: "rigAsset.error.layerIndex", defaultValue: "图层索引无效")) }

@@ -597,7 +597,7 @@ function isPlaybackContent(record: Record<string, unknown>, isCorrections: (valu
     (record.enhancement === undefined || isEnhancement(record.enhancement)) &&
     isOptionalPartProfile(record.partProfile, pieces) &&
     (!pieces || isPieceContent(record.pieces, layers)) &&
-    playbackMeshesFit({ layers, anchors, pixelCanvas: canvas, partProfile: record.partProfile }, shellProfile) &&
+    playbackMeshesFit({ layers, anchors, pixelCanvas: canvas, partProfile: record.partProfile, turnKeyforms: record.turnKeyforms }, shellProfile) &&
     (record.figureStance === undefined || record.figureStance === 'ground' || record.figureStance === 'float')
   )
 }
