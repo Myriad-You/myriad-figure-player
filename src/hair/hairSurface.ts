@@ -9,7 +9,7 @@ const MAX_SECONDARY_EDGE_RATIO = 1.25
 const MAX_PROJECTION_PASSES = 32
 // Turned-over cells meet at their corners, so opening one can turn a neighbour; what a few passes leave, the
 // projection takes.
-const MAX_OPENING_PASSES = 8
+const MAX_OPENING_PASSES = 12
 
 /** Local shape constraints applied after the hair's own motion; not a second physics clock. */
 export interface HairSurface {
@@ -121,8 +121,13 @@ export function constrainHairSurface(surface: HairSurface): void {
  * A fast swing can carry a row of cells past one another, inside out. There are two ways to turn such a cell back, and
  * the projection above took one or the other on a hair's difference: a lock's end jumped for a single frame. So a cell
  * that is inside out first has its corners' swing drawn together, about where they swing between them, just as far as it
- * takes to lie flat. How far follows from how far it has turned, continuously, and a cell that is not inside out is left
- * as it is.
+ * takes to lie flat. How far follows from how far it has turned, continuously but for one case, and a cell that is not
+ * inside out is left as it is.
+ *
+ * The one case: a cell swung wholly the other way across, and just then flattened to nothing along as well. A hair
+ * before that it is inside out, and drawn back to where it first lay flat, well short of its full swing; a hair past it
+ * both ways are reversed, it is the right side out again, turned half round, and is left there. Its corners still jump
+ * between the two.
  */
 function openTurnedCells({ base, candidate: p, mobility: w, indices }: HairSurface): void {
   for (let pass = 0; pass < MAX_OPENING_PASSES; pass++) {

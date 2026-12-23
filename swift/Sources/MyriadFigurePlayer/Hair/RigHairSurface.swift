@@ -69,7 +69,7 @@ public struct RigHairSurface: Sendable {
     @inline(never) private mutating func openTurnedCells() {
         func d(_ p: SIMD2<Float>) -> SIMD2<Double> { SIMD2(Double(p.x),Double(p.y)) }
         func cross(_ u: SIMD2<Double>, _ v: SIMD2<Double>) -> Double { u.x * v.y - u.y * v.x }
-        for pass in 0..<8 {
+        for pass in 0..<12 {
             var opened = false
             for n in stride(from: 0,to: indices.count,by: 3) {
                 let t = pass % 2 == 1 ? indices.count - 3 - n : n, a = Int(indices[t]), b = Int(indices[t + 1]), c = Int(indices[t + 2])

@@ -717,7 +717,7 @@ fn constrain(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
 fn open_turned_cells(layer: &Layer, candidate: &mut [[f32; 2]], base: &[[f32; 2]]) {
     let d = |p: [f32; 2]| [p[0] as f64, p[1] as f64];
     let area = |[a, b, c]: [[f64; 2]; 3]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-    for pass in 0..8 {
+    for pass in 0..12 {
         let mut opened = false;
         for n in 0..layer.triangles.len() {
             let t = layer.triangles[if pass % 2 == 1 { layer.triangles.len() - 1 - n } else { n }].map(|i| i as usize);
