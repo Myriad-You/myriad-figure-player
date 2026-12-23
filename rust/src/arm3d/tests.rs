@@ -1333,6 +1333,30 @@ fn a_modelled_arms_pictures_are_baked_as_they_were() {
     assert_eq!(&baked, kept["pictures"].as_array().unwrap());
 }
 
+#[test]
+fn a_gestures_whole_drawn_hand_is_worn_with_what_is_missing_of_it_within_its_outline_made_good() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bake-figure/");
+    let mut manifest: Value = serde_json::from_slice(&std::fs::read(format!("{dir}manifest.json")).unwrap()).unwrap();
+    for l in manifest["anime25dPlayback"]["layers"].as_array_mut().unwrap() {
+        // Its picture nothing (its atlas's bare corner), 40 square over 300 × 400 at (150, 300) of the gesture's layer.
+        if l["name"] == "arm-variant-hand-wave-left" {
+            (l["atlas"]["x"], l["atlas"]["y"]) = (0.into(), 0.into());
+        }
+        if l["name"] == "arm-variant-wave-left" {
+            l["armVariant"]["model"]["handOutline"] = serde_json::json!([[[210, 360], [330, 360], [330, 480], [210, 480]]]);
+        }
+    }
+    let rig = crate::package::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &std::fs::read(format!("{dir}atlas.png")).unwrap()).unwrap();
+    let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
+    let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
+    let pictures = arms.named_pictures(&rig.playback.layers);
+    let full = pictures.iter().find(|(name, _)| name == "arm-variant-wave-left/full").unwrap().1;
+    assert_eq!((full.width, full.height), (40, 40));
+    let at = |x: usize, y: usize| &full.pixels[(y * 40 + x) * 4..][..4];
+    assert_eq!(at(16, 16), [240, 210, 196, 255]);
+    assert_eq!((at(4, 16)[3], at(16, 4)[3], at(30, 30)[3]), (0, 0, 0), "beside the hand");
+}
+
 /// `fixtures/bake-figure/` as her arms are bound from it (no meshes), with its atlas as the package gives it,
 /// premultiplied as `Atlas` keeps it, and how wide and high that is.
 fn with_bake_figure(check: impl FnOnce(&super::side::Figure, &crate::package::Rig, &[u8], usize, usize)) {

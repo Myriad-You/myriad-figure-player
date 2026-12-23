@@ -292,7 +292,8 @@ export class Arm3DSide {
   /** Each of the side's gestures with a model, made ready to draw (its textures baked); dispose() undoes it. */
   /**
    * The gesture's whole drawn hand (its own layer, never shown) and where it lies on the gesture's layer: held as
-   * drawn, the modelled hand wears it, all of it, not only what differs from the portrait.
+   * drawn, the modelled hand wears it, all of it, not only what differs from the portrait. What was painted
+   * away of it within its outline is made good.
    */
   private wholeHand(layers: readonly Anime25DGpuLayer[], gesture: Anime25DGpuLayer, read: ReadLayer): { pixels: CroppedLayerPixels | null; fullMap: [number, number, number, number] } {
     const name = `arm-variant-hand-${gesture.source.name.slice('arm-variant-'.length)}`
