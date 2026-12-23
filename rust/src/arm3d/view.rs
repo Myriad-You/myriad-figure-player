@@ -96,6 +96,7 @@ pub(crate) fn away(shape: &Shape, drawn_hand: &[V3], pose: &Pose, exact: f64, ha
     if !shape.flat_hand() {
         return [0.0; 2];
     }
+    // (Let down, a forearm's angle to its hand passes the drawn one by chance: its picture stays off, once off.)
     let up = smoothstep(0.0, 0.1, 1.0 - hanging);
     let a = sub(drawn_hand[9], drawn_hand[0]);
     let b = sub(pose.hand[9], pose.hand[0]);
@@ -104,7 +105,7 @@ pub(crate) fn away(shape: &Shape, drawn_hand: &[V3], pose: &Pose, exact: f64, ha
     let raised = &shape.raised;
     let [x, y, z] = norm(sub(raised.w, raised.e));
     let off = len(sub(norm(sub(pose.w, pose.e)), [c * x - s * y, s * x + c * y, z]));
-    [up * (1.0 - smoothstep(0.0, 0.5, exact)), up * smoothstep(0.5, 0.75, off)]
+    [up * (1.0 - smoothstep(0.0, 0.5, exact)), up * smoothstep(0.5, 0.75, off).max(smoothstep(0.0, 0.1, hanging))]
 }
 
 /// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as

@@ -702,6 +702,7 @@ test('how far a bust\'s arm is from its drawing: the hand by how it is held, the
   const fore = about(1.2)([raised.w[0] - raised.e[0], raised.w[1] - raised.e[1], raised.w[2] - raised.e[2]])
   assert.deepEqual(away({ ...raised, w: [raised.e[0] + fore[0], raised.e[1] + fore[1], raised.e[2] + fore[2]] }, 0), [1, 1])
   assert.deepEqual(arm3DAway({ ...shape, restFore: shape.fore }, raised.hand, raised, 0, 0), [0, 0], 'a standing figure\'s')
+  assert.deepEqual(away(raised, 0, 0.5), [1, 1], 'on its way down, its forearm at the drawn angle by chance')
   assert.deepEqual(away(raised, 0, 1), [0, 0], 'hanging, it wears its picture as ever')
 })
 

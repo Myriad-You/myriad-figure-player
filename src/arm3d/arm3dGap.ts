@@ -40,6 +40,7 @@ export function setArm3DPlacing(p: Arm3DProgram, frame: Arm3DFrame, px: number):
  */
 export function arm3DAway(shape: Arm3DShape, drawnHand: readonly V3[], pose: Arm3DPose, exact: number, hanging: number): [number, number] {
   if (!arm3DFlatHand(shape)) return [0, 0]
+  // (Let down, a forearm's angle to its hand passes the drawn one by chance: its picture stays off, once off.)
   const up = smoothstep(0, 0.1, 1 - hanging)
   const a = sub(drawnHand[9], drawnHand[0])
   const b = sub(pose.hand[9], pose.hand[0])
@@ -48,7 +49,7 @@ export function arm3DAway(shape: Arm3DShape, drawnHand: readonly V3[], pose: Arm
   const s = Math.sin(turn)
   const [x, y, z] = norm(sub(shape.raised.w, shape.raised.e))
   const off = len(sub(norm(sub(pose.w, pose.e)), [c * x - s * y, s * x + c * y, z]))
-  return [up * (1 - smoothstep(0, 0.5, exact)), up * smoothstep(0.5, 0.75, off)]
+  return [up * (1 - smoothstep(0, 0.5, exact)), up * Math.max(smoothstep(0.5, 0.75, off), smoothstep(0, 0.1, hanging))]
 }
 
 /** The gap shadow and small holes, from the arm just drawn, within the hand's box. */

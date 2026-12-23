@@ -32,6 +32,7 @@ extension Arm3D {
     /// near the drawing it is held; `hanging`: how far it hangs, where it is neither. None of a figure's.
     static func away(_ shape: Shape, drawn: [V3], _ pose: Pose, exact: Double, hanging: Double) -> P2 {
         guard shape.flatHand else { return .zero }
+        // (Let down, a forearm's angle to its hand passes the drawn one by chance: its picture stays off, once off.)
         let up = smoothstep(0, 0.1, 1 - hanging)
         let a = sub(drawn[9], drawn[0]), b = sub(pose.hand[9], pose.hand[0])
         let turn = atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
@@ -39,7 +40,7 @@ extension Arm3D {
         let was = norm(sub(shape.raised.w, shape.raised.e))
         let there = V3(c * was.x - s * was.y, s * was.x + c * was.y, was.z)
         let off = len(sub(norm(sub(pose.w, pose.e)), there))
-        return P2(up * (1 - smoothstep(0, 0.5, exact)), up * smoothstep(0.5, 0.75, off))
+        return P2(up * (1 - smoothstep(0, 0.5, exact)), up * max(smoothstep(0.5, 0.75, off), smoothstep(0, 0.1, hanging)))
     }
 
     /// `arm3DHungSleeve`: a point of the layer (`rest`, drawn at `at` before her body's lean) with the arm as it hangs now

@@ -435,7 +435,7 @@ extension Arm3D {
             // the cuff showed through its heel.
             float t = dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw);
             float start = max(0.6 * (1.0 - u.i.y), 0.1 * u.away.x);
-            float grown = smoothstep(start - 0.12, start, t) * mix(1.0, u.i.y, smoothstep(0.6, 0.9, t)) * smoothstep(0.0, 0.25, u.i.y);
+            float grown = smoothstep(start - 0.12, start, t) * mix(1.0, u.i.y, smoothstep(0.6, 0.9, t)) * smoothstep(0.0, 0.6, u.i.y);
             float along = mix(smoothstep(-0.12, 0.0, t) * u.i.y, grown, u.away.y);
             float2 fp = uv * u.full_map.zw + u.full_map.xy;
             float2 edge = min(fp, 1.0 - fp);

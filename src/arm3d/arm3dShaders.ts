@@ -409,7 +409,7 @@ void main() {
   // the cuff showed through its heel.
   float t = dot(q - uAxis.xy, uAxis.zw) / dot(uAxis.zw, uAxis.zw);
   float from = max(0.6 * (1.0 - uExact), 0.1 * uAway.x);
-  float grown = smoothstep(from - 0.12, from, t) * mix(1.0, uExact, smoothstep(0.6, 0.9, t)) * smoothstep(0.0, 0.25, uExact);
+  float grown = smoothstep(from - 0.12, from, t) * mix(1.0, uExact, smoothstep(0.6, 0.9, t)) * smoothstep(0.0, 0.6, uExact);
   float along = mix(smoothstep(-0.12, 0.0, t) * uExact, grown, uAway.y);
   vec2 fp = uv * uFullMap.zw + uFullMap.xy;
   vec2 edge = min(fp, 1.0 - fp);

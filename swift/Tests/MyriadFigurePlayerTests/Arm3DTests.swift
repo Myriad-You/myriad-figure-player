@@ -565,7 +565,7 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
         let motion = Arm3D.Motion(shape, wave: false, out: 0, keepHand: false, hang: nil, away: 0)
         let hung = motion.keyPose(0, shape.rest.s), raised = motion.keyPose(1, shape.rest.s)
         // How far up, how exactly, how far hanging, the hand's own turn.
-        let steps: [[Double]] = [[0, 0, 1, 0], [0.1, 0, 0.95, 0], [0.6, 0, 0, 0], [0.8, 0.1, 0, 0.6], [0.8, 0.1, 0, -0.65], [0.9, 0.3, 0, 0.7], [1, 1, 0, 0]]
+        let steps: [[Double]] = [[0, 0, 1, 0], [0.1, 0, 0.95, 0], [0.6, 0, 0, 0], [0.8, 0.1, 0.05, 0.6], [0.8, 0.1, 0, -0.65], [0.9, 0.3, 0, 0.7], [1, 1, 0, 0]]
         for (i, step) in steps.enumerated() {
             let k: Double = step[0]
             func on(_ a: V3, _ b: V3) -> V3 { a + (b - a) * k }

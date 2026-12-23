@@ -452,7 +452,7 @@ fn how_far_an_arm_is_from_its_drawing_is_as_on_the_web() {
         let shape = Shape::of(&ArmModel::read(&oracle["models"][name]).unwrap(), 100.0, 50.0);
         let motion = Motion::new(&shape, false, 0.0, false, None, 0.0);
         let (hung, raised) = (motion.key_pose(0, shape.rest.s), motion.key_pose(1, shape.rest.s));
-        let steps: [(f64, f64, f64, f64); 7] = [(0.0, 0.0, 1.0, 0.0), (0.1, 0.0, 0.95, 0.0), (0.6, 0.0, 0.0, 0.0), (0.8, 0.1, 0.0, 0.6), (0.8, 0.1, 0.0, -0.65), (0.9, 0.3, 0.0, 0.7), (1.0, 1.0, 0.0, 0.0)];
+        let steps: [(f64, f64, f64, f64); 7] = [(0.0, 0.0, 1.0, 0.0), (0.1, 0.0, 0.95, 0.0), (0.6, 0.0, 0.0, 0.0), (0.8, 0.1, 0.05, 0.6), (0.8, 0.1, 0.0, -0.65), (0.9, 0.3, 0.0, 0.7), (1.0, 1.0, 0.0, 0.0)];
         for (i, (k, exact, hanging, turn)) in steps.into_iter().enumerate() {
             let on = |a: V3, b: V3| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
             let hand: Vec<V3> = hung.hand.iter().zip(&raised.hand).map(|(a, b)| on(*a, *b)).collect();

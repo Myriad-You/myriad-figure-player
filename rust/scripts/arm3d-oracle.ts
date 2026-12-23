@@ -196,7 +196,7 @@ out.away = [bust, figure].map((model) => {
   const motion = new Arm3DMotion(shape, false, 0)
   const [hung, raised] = [motion.keyPose(0, shape.rest.s), motion.keyPose(1, shape.rest.s)]
   const between = (k: number) => (a: number[], i: number) => a.map((x, j) => x + (raised.hand[i][j] - x) * k)
-  return ([[0, 0, 1, 0], [0.1, 0, 0.95, 0], [0.6, 0, 0, 0], [0.8, 0.1, 0, 0.6], [0.8, 0.1, 0, -0.65], [0.9, 0.3, 0, 0.7], [1, 1, 0, 0]] as const).map(([k, exact, hanging, turn]) => {
+  return ([[0, 0, 1, 0], [0.1, 0, 0.95, 0], [0.6, 0, 0, 0], [0.8, 0.1, 0.05, 0.6], [0.8, 0.1, 0, -0.65], [0.9, 0.3, 0, 0.7], [1, 1, 0, 0]] as const).map(([k, exact, hanging, turn]) => {
     const on = (a: number[], b: number[]) => a.map((x, i) => x + (b[i] - x) * k)
     const pose: any = { s: on(hung.s, raised.s), e: on(hung.e, raised.e), w: on(hung.w, raised.w), hand: hung.hand.map(between(k)) }
     const [cos, sin, at] = [Math.cos(turn), Math.sin(turn), pose.hand[0]]

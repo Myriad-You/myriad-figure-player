@@ -478,7 +478,7 @@ fn whole_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     // the cuff showed through its heel.
     let t = dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw);
     let start = max(0.6 * (1.0 - u.i.y), 0.1 * u.away.x);
-    let grown = smoothstep(start - 0.12, start, t) * mix(1.0, u.i.y, smoothstep(0.6, 0.9, t)) * smoothstep(0.0, 0.25, u.i.y);
+    let grown = smoothstep(start - 0.12, start, t) * mix(1.0, u.i.y, smoothstep(0.6, 0.9, t)) * smoothstep(0.0, 0.6, u.i.y);
     let along = mix(smoothstep(-0.12, 0.0, t) * u.i.y, grown, u.away.y);
     let fp = uv * u.full_map.zw + u.full_map.xy;
     let edge = min(fp, 1.0 - fp);
