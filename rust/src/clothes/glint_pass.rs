@@ -76,14 +76,14 @@ impl GlintPass {
         placed
     }
 
-    /// Draws the glint in `slot`; the pass's pipeline, picture and buffers are left as it set them.
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass, slot: usize) {
+    /// Draws the glint in `slot` as its piece is drawn by the instance `as_piece`; the pass's pipeline, picture and buffers are left as it set them.
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass, slot: usize, as_piece: std::ops::Range<u32>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(2, &self.slots[slot].1, &[]);
         pass.set_vertex_buffer(0, self.positions.slice(..));
         pass.set_vertex_buffer(1, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         let first = (slot * 6) as u32;
-        pass.draw_indexed(first..first + 6, 0, 0..1);
+        pass.draw_indexed(first..first + 6, 0, as_piece);
     }
 }

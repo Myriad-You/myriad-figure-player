@@ -3,6 +3,7 @@ import type { ChestWeightField } from '../body/chestPhysics'
 import type { FrontCollarContactModel } from '../clothes/collarContact'
 import type { CollarClipMesh } from '../clothes/collarRuntime'
 import type { PiecePhysics } from '../clothes/piecePhysics'
+import type { OwnFacePart } from '../face/ownFace'
 import type { headTurnFeatures } from '../head/headTurn'
 import type { Anime25DLayerBinding } from '../mesh/layerBinding'
 import type { Anime25DDriver } from '../motion/driver'
@@ -25,11 +26,12 @@ import { shareSurfacePatch, surfacePixels, wornSurface } from '../clothes/wornSu
 import { packageLayerOf } from '../edit/editPreview'
 import { resolveAnime25DExpressionDeformation } from '../face/expressionDeformation'
 import { bindKeyedGaze } from '../face/keyedGaze'
-import { bindAnime25DEyeFeature } from '../face/layerDeformation'
+import { bindAnime25DEyeFeature, isAnime25DIrisHighlight } from '../face/layerDeformation'
 import { resolveAnime25DMouthDeformation } from '../face/mouthDeformation'
 import { bindHairHang } from '../hair/hairHang'
 import { bindHairRootMotion } from '../hair/hairRootMotion'
 import { bindHairSurface } from '../hair/hairSurface'
+import { bindOwnIris, bindOwnMouthStretch, bindOwnPart, bindOwnShutting } from '../head/ownTurn'
 import { bindPoseCorrections } from '../head/poseCorrections'
 import {
   anime25DShellModeForLayer,
@@ -37,6 +39,7 @@ import {
 } from '../head/shellDeformation'
 import { bindAttachmentTurn, bindTurnKeyform } from '../head/turnKeyforms'
 import { isAnime25DRigidAttachment } from '../package/anime25dLayerSemantics'
+import { drawingOf, isIris } from '../package/drawing'
 import {
   createIndexedDeformableMesh,
 } from '../render/webglRuntime'
@@ -64,6 +67,8 @@ export interface GpuLayerBuildContext {
   gl: WebGL2RenderingContext
   program: WebGLProgram
   playback: Readonly<Anime25DPlayback>
+  /** The part of the figure's own face each layer draws, by name; absent for a layer added to a figure already bound. */
+  ownParts?: ReadonlyMap<string, OwnFacePart>
   shellProfile: Readonly<Anime25DShellProfile>
   current: Anime25DDriver
   chestWeightField: ChestWeightField | null
@@ -231,6 +236,12 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
       : source.side === 'R'
         ? playback.anchors.eyeR
         : undefined
+  const ownFace = drawingOf(playback)?.ownFace
+  const ownPart = ownFace && context.ownParts?.get(source.name)
+  // What is drawn in an own eye: the iris it goes with, whose highlight is a layer of its own.
+  const ownIris = eye && isIris(source) && source.fade === 'eyeOpen' && ownFace?.eyes?.[source.side as 'L' | 'R']
+    ? playback.layers.find(layer => layer.side === source.side && layer.role === 'irides' && !isAnime25DIrisHighlight(layer))
+    : undefined
   const expressionDeformationKind = resolveAnime25DExpressionDeformation(
     source,
     Boolean(eye),
@@ -252,6 +263,11 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
   )
   if ((eyeFeatureInput?.kind === 'eye-open-iris' || eyeFeatureInput?.kind === 'eye-open-highlight') && eye) {
     eyeFeatureInput.keyedGaze = bindKeyedGaze(playback.turnKeyforms, source, eye) ?? undefined
+    if (ownIris) {
+      eyeFeatureInput.ownLids = true
+      const { keyedGaze } = eyeFeatureInput
+      if (keyedGaze) keyedGaze.iris = bindOwnIris(playback.turnKeyforms, { ...source, name: ownIris.name }, ownIris, eye, Float32Array.of(eye.icx, eye.icy)) ?? keyedGaze.iris
+    }
   }
   const mouthDeformation = resolveAnime25DMouthDeformation(source.fade)
   const deformationPlan = createAnime25DLayerDeformationPlan(
@@ -266,6 +282,7 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
       keyedGaze: Boolean(eyeFeatureInput?.keyedGaze),
       expressionDeformationKind,
       mouthDeformationKind: mouthDeformation,
+      ownFace: Boolean(ownPart),
     }),
   )
   const secondaryDeformation = createAnime25DSecondaryDeformationBinding({
@@ -289,7 +306,9 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     torsoShellMode,
     handwearAnchorX: linkedArmAnchorX,
     turnFeature: turnFeatures.get(source) ?? null,
-    turnKeyform: bindTurnKeyform(playback.turnKeyforms, source, rest),
+    turnKeyform: ownPart ? bindOwnPart(playback.turnKeyforms, source, rest, ownPart, ownFace!)
+      : ownIris && eye ? bindOwnIris(playback.turnKeyforms, source, ownIris, eye, rest)
+        : bindTurnKeyform(playback.turnKeyforms, source, rest),
     bodyTurnKeyform,
     figureColumn: figureSkin ? bindLimbColumn(rest, source, playback.layers, (layer) => readBindingPixels((layer ?? source) as Anime25DPlaybackLayer), standingLegOf(playback)) : null,
     standing,
@@ -322,6 +341,11 @@ export function buildGpuLayer(source: PlaybackLayer, context: GpuLayerBuildConte
     layerTransform,
     ...deformationPolicy,
     eyeFeatureInput,
+    ...(ownPart ? {
+      ownFacePart: ownPart,
+      ownShutting: bindOwnShutting(playback.turnKeyforms, source, rest, ownPart, ownFace!),
+      ownMouthStretch: bindOwnMouthStretch(playback.turnKeyforms, source, rest, ownPart, ownFace!),
+    } : {}),
     mouthDeformation,
     expressionDeformation,
     secondaryDeformation,
@@ -667,14 +691,7 @@ function anime25DRenderKind(
   if (source.name.startsWith('eyewhite') || source.role === 'eye-silly-white') {
     return 'eyewhite'
   }
-  if (
-    source.name.startsWith('irides') ||
-    source.role === 'iris-silly' ||
-    source.role === 'lovestruck-heart'
-  ) {
-    return 'iris'
-  }
-  return 'ordinary'
+  return isIris(source) ? 'iris' : 'ordinary'
 }
 
 /**

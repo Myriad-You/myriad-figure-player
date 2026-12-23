@@ -3,6 +3,7 @@
 
 use crate::frame::{Channel, Clip, DrawKind, FigureCore, Fixed, Frame, body_point, draw_list, glints_of, key_named};
 use crate::stage::Pose;
+use crate::tests_pose::{case, package};
 
 /// How far a vertex may stand from where the TypeScript player put it, in canvas pixels.
 const PLACE: f32 = 1e-3;
@@ -166,6 +167,73 @@ fn the_core_plays_a_version_9_package_split_into_pieces_as_section_5_14_5_says()
     assert!(worn.iter().all(|f| f.missing.is_empty()));
     assert!(worn.iter().zip(&alone).all(|(w, a)| w.positions[shirt.clone()] == w.positions[cardigan.clone()] && w.positions[shirt.clone()] == a.positions[top.clone()]), "both pieces where her top alone is");
     assert!(worn[0].positions[shirt.clone()] != worn[29].positions[shirt], "her top turns with her");
+}
+
+/// The test figure as a package of version 10 (docs/format.md §5.15) with the clip of `with_a_clip` and `drawing`.
+fn with_a_drawing(drawing: serde_json::Value) -> FigureCore {
+    with_a_clip(serde_json::json!({}), |p| {
+        p["version"] = serde_json::json!(10);
+        p["drawing"] = drawing.clone();
+    })
+}
+
+#[test]
+fn a_layer_part_way_of_a_switch_is_drawn_in_both_its_places_and_one_cut_to_others_is_named_missing() {
+    let switches = serde_json::json!([{"layers": ["clip"], "axis": "headYaw", "past": 0.3, "back": 0.2, "under": "face", "seconds": 0.5}]);
+    let mut core = with_a_drawing(serde_json::json!({"version": 1, "switches": switches, "clips": []}));
+    let named = |name: &str| core.layout().layers.iter().position(|l| l.name == name).unwrap();
+    let (clip, face) = (named("clip"), named("face"));
+    let places = |frame: &Frame| -> Vec<(usize, f32)> { drawn_layers(frame).into_iter().enumerate().filter(|(_, (i, _))| *i == clip).map(|(at, (_, opacity))| (at, opacity)).collect() };
+    let last = |frame: &Frame| drawn_layers(frame).len() - 1;
+
+    // Over her hair, in its own place and whole.
+    let before = core.step(1.0 / 60.0);
+    assert_eq!(places(&before), [(last(&before), 1.0)]);
+    assert!(before.missing.is_empty());
+
+    // Her head turned far enough, it is for a while drawn twice, never at less than whole in one of the two; then under
+    // her face alone.
+    assert!(core.set("headYaw", 0.9));
+    let (mut twice, mut under) = (0, None);
+    for _ in 0..120 {
+        let frame = core.step(1.0 / 60.0);
+        let at = places(&frame);
+        assert!(at.iter().any(|(_, opacity)| *opacity == 1.0), "{at:?}");
+        twice += usize::from(at.len() == 2);
+        under = Some(at);
+    }
+    assert!((15..=31).contains(&twice), "{twice} frames");
+    let place = drawn_layers(&before).iter().position(|(i, _)| *i == face).unwrap();
+    assert_eq!(under.unwrap(), [(place, 1.0)]);
+
+    // A layer cut to others is drawn whole, and the frame says so while it shows.
+    let clips = serde_json::json!([{"layers": ["clip"], "inside": ["face"]}]);
+    let mut cut = with_a_drawing(serde_json::json!({"version": 1, "switches": [], "clips": clips}));
+    assert_eq!(cut.step(1.0 / 60.0).missing, ["layer-clips"]);
+}
+
+#[test]
+fn an_own_mouth_speaks_without_its_tongue_and_teeth_which_a_frame_cannot_cut_to_it() {
+    let (manifest, atlas) = package(case("of version 10, with eyes and a mouth of her own"));
+    let mut core = FigureCore::read(&manifest, &atlas).unwrap();
+    let names: Vec<String> = core.layout().layers.iter().map(|l| l.name.clone()).collect();
+    let mouth = |frame: &Frame| -> Vec<String> { frame.draws.iter().map(|d| names[d.layer].clone()).filter(|name| name.starts_with("mouth")).collect() };
+
+    // Shut, nothing of it is cut.
+    let shut = core.step(1.0 / 60.0);
+    assert_eq!(mouth(&shut), ["mouth-close"]);
+    assert!(shut.missing.is_empty(), "{:?}", shut.missing);
+
+    // Drawn whole they would lie over her face: her mouth's inside and its outline are drawn alone, and the frame says
+    // that something is missing.
+    assert!(core.set("jaw", 0.8));
+    for shape in [None, Some("mouthWide"), Some("mouthRound")] {
+        assert!(shape.is_none_or(|shape| core.set(shape, 1.0)));
+        let frame = (0..60).map(|_| core.step(1.0 / 60.0)).last().unwrap();
+        assert_eq!(mouth(&frame), ["mouth-own-fill", "mouth-own-line"], "{shape:?}");
+        assert_eq!(frame.missing, ["layer-clips"], "{shape:?}");
+        assert!(shape.is_none_or(|shape| core.set(shape, 0.0)));
+    }
 }
 
 /// The test figure's manifest with a drawn gesture arm, a wave on her right (drawn with her nose's pixels).

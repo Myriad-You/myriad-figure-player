@@ -540,6 +540,12 @@ pub struct Playback {
     /// beside the playback.
     #[serde(skip)]
     pub outfit: Option<crate::envelope::Outfit>,
+    /// Version 10: how her layers are drawn beyond their array order (docs/format.md §5.15), by their names as the
+    /// package says it, and by which of `layers` they are.
+    #[serde(skip)]
+    pub(crate) drawing_said: Option<std::sync::Arc<crate::drawing::Drawing<String>>>,
+    #[serde(skip)]
+    pub drawing: Option<std::sync::Arc<crate::drawing::Drawing<usize>>>,
     /// The package's parts beside the playback (`parts`), for what her rig can show.
     #[serde(skip)]
     pub parts: Vec<crate::capability::Part>,
@@ -782,7 +788,7 @@ impl MouthProfile {
 }
 
 /// The versions of a playback this player reads (`ANIME25D_PLAYBACK_VERSIONS_READ`).
-pub const PLAYBACK_VERSIONS_READ: [u32; 3] = [7, 8, 9];
+pub const PLAYBACK_VERSIONS_READ: [u32; 4] = [7, 8, 9, 10];
 
 impl Playback {
     /// Where `layer` is in her atlas on the GPU, in shares of its rows there, in doubles (`Layer::uv_rect`): what her
@@ -794,6 +800,11 @@ impl Playback {
             Some((height, rows)) => l.uv_rect(height, self.atlas_read_height, rows),
             None => l.uv_rect(1, None, 1),
         }
+    }
+
+    /// Finds the layers her `drawing` names among `layers` as they are now.
+    fn bind_drawing(&mut self) {
+        self.drawing = self.drawing_said.as_ref().map(|said| std::sync::Arc::new(said.bound(self)));
     }
 
     /// Whether her figure floats, its legs hanging, rather than standing (`figureStance`).
@@ -1219,9 +1230,9 @@ impl Playback {
         }
         let outer: Outer = serde_json::from_slice(manifest).map_err(|_| RigError("unreadable rig playback"))?;
         let mut playback = outer.playback.ok_or(RigError("rig has no 2.5D playback"))?;
-        // Versions 8 and 9 name the axes of a pose correction otherwise: read by their names of 7.
+        // Versions 8 to 10 name the axes of a pose correction otherwise: read by their names of 7.
         // Any other key, one of 7's names among them, is not an axis of 8, and is refused with it.
-        if matches!(playback.version, 8 | 9) {
+        if matches!(playback.version, 8..=10) {
             for correction in playback.shell_profile.pose_corrections.iter_mut().flatten() {
                 correction.at = std::mem::take(&mut correction.at)
                     .into_iter()
@@ -1296,6 +1307,10 @@ impl Playback {
             w: f64,
             h: f64,
         }
+        // Version 10: how her layers are drawn beyond their order, of the layers as the package has them.
+        if playback.version == 10 {
+            playback.drawing_said = crate::drawing::Drawing::read(manifest, &playback.layers)?.map(std::sync::Arc::new);
+        }
         // What each layer is, as the Mac reads it (`RigPlaybackDocument`'s `resolve`).
         for (index, layer) in playback.layers.iter_mut().enumerate() {
             if layer.z.is_nan() {
@@ -1303,8 +1318,8 @@ impl Playback {
             }
             (layer.role, layer.group) = crate::semantics::resolved(&layer.name, &layer.role, layer.group.as_deref());
         }
-        // Pieces are version 9's (§5.14): 7 and 8 carry such fields under other names, unread.
-        if playback.version != 9 {
+        // Pieces are of version 9 on (§5.14): 7 and 8 carry such fields under other names, unread.
+        if playback.version < 9 {
             playback.pieces = None;
             for layer in &mut playback.layers {
                 layer.piece = None;
@@ -1327,6 +1342,7 @@ impl Playback {
         for (id, layer) in playback.layers.iter_mut().enumerate() {
             layer.id = id;
         }
+        playback.bind_drawing();
         playback.check()?;
         playback.outfit = outer.outfit.and_then(crate::envelope::Outfit::loose);
         playback.parts = crate::capability::Part::loose(outer.parts);
@@ -1660,6 +1676,7 @@ impl Rig {
         playback.attachments = crate::attach::bind_all(&playback, &pixels, &halves);
         crate::attach::cut_anchors(&mut playback, &pixels, &halves);
         crate::pose_key::tell(&mut playback);
+        playback.bind_drawing();
         playback.glints = glint_spots(&playback, &pixels, &drawn, atlas_width);
         playback.garments = crate::garment_mesh::bind_all(&playback, &pixels, &plained);
         crate::mouth::reserve(&mut playback, &mut pixels);

@@ -48,10 +48,14 @@ struct Frame {
     // How the atlas is read (`atlasSampling.ts`), by how large an atlas pixel is drawn: (0 as it
     // always was, 1 Catmull-Rom from level 0, 2 leaning to the finer level by a LOD bias; the bias).
     sampling: vec4<f32>,
+    // How much of a layer a switch has moved part way is drawn at in each of its two places
+    // (`switchedStack`), four to a vector: `held` below says which. Written only while one is.
+    shares: array<vec4<f32>, 64>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
-// Per layer: (opacity, iris side, mask side, mask weight); sides are 1 left, 2 right.
+// Per layer: (opacity, iris side, mask side, mask weight); sides are 1 left, 2 right. A layer cut to others (`ClipMasks`)
+// is drawn as an iris is, with the texture its mask is in in the eye mask's place, `iris side` the channel.
 // Per layer, then (from 512) per layer seen from behind the face, as `Pose.behind` draws it again.
 @group(0) @binding(1) var<uniform> layers: array<vec4<f32>, 1024>;
 @group(0) @binding(2) var atlas: texture_2d<f32>;
@@ -109,6 +113,7 @@ struct Out {
     /// Its slot in `layers`: the layer's own, or 512 on for its copy behind the face; 1024 on, none:
     /// her face's silhouette and her scalp over it, as opaque as `frame.crown_opacity` has them;
     /// 1536 on, a brow drawn again over her hair, kept to her face's coverage (the mask's alpha).
+    /// And 2048 · `held` more, drawn at the `held`th of `frame.shares` (from 1; 0, whole).
     @location(2) @interpolate(flat) state: u32,
 };
 
@@ -311,23 +316,52 @@ fn mark_fs(in: Out) -> @location(0) vec4<f32> {
     return color;
 }
 
-fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
-    let over_hair = in.state >= 1536u;
-    let crowned = in.state >= 1024u && !over_hair;
-    var l = layers[min(select(in.state, in.layer, over_hair), 1023u)];
-    if (crowned) {
-        l = vec4<f32>(frame.crown_opacity.y, 0.0, 0.0, 0.0);
-    }
-    if (over_hair) {
-        l.x *= frame.crown_opacity.w;
-    }
-    var color = sampled;
+// The layer's pixel with a crying eye's tears run, if it is one.
+fn wept(in: Out, sampled: vec4<f32>) -> vec4<f32> {
     let layer = f32(in.layer);
     if (frame.cry.y > 0.001 && (layer == frame.cry.z || layer == frame.cry.w)) {
         let left = layer == frame.cry.z;
         let rect = select(frame.cry_right, frame.cry_left, left);
-        color = crying(color, (in.uv - rect.xy) / rect.zw, rect, select(1.0, -1.0, left));
+        return crying(sampled, (in.uv - rect.xy) / rect.zw, rect, select(1.0, -1.0, left));
     }
+    return sampled;
+}
+
+// What a layer is cut to (`ClipMasks`): how much of the pixel its drawing covers, however faint it is now, into the
+// red channel, or the green of a copy (512 on).
+fn covering(in: Out, alpha: f32) -> vec4<f32> {
+    return select(vec4<f32>(alpha, 0.0, 0.0, 0.0), vec4<f32>(0.0, alpha, 0.0, 0.0), in.state >= 512u);
+}
+
+@fragment
+fn clip_fs(in: Out) -> @location(0) vec4<f32> {
+    return covering(in, wept(in, atlas_sample(atlas, atlas_sampler, in.uv)).a);
+}
+
+@fragment
+fn own_clip_fs(in: Out) -> @location(0) vec4<f32> {
+    return covering(in, wept(in, own_sample(in)).a);
+}
+
+fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
+    let slot = in.state % 2048u;
+    let held = in.state / 2048u;
+    let over_hair = slot >= 1536u;
+    let crowned = slot >= 1024u && !over_hair;
+    var l = layers[select(slot, in.layer, slot >= 1024u)];
+    if (crowned) {
+        // (Her hair's own side: that of what it is cut to, if it is.)
+        l = vec4<f32>(frame.crown_opacity.y, l.y, 0.0, 0.0);
+    }
+    if (over_hair) {
+        // (Kept to her face, not to what the brow may be cut to in its own place.)
+        l = vec4<f32>(l.x * frame.crown_opacity.w, 0.0, 0.0, 0.0);
+    }
+    if (held > 0u) {
+        l.x *= frame.shares[(held - 1u) / 4u][(held - 1u) % 4u];
+    }
+    let color = wept(in, sampled);
+    let layer = f32(in.layer);
     var masked = vec2<i32>(in.position.xy);
     if (rows < 0.0) {
         masked.y = i32(textureDimensions(eye_mask).y) - 1 - masked.y;
@@ -345,7 +379,7 @@ fn shade(in: Out, sampled: vec4<f32>) -> vec4<f32> {
         if (frame.crown.y > frame.crown.x) {
             crown = 1.0 - smoothstep(frame.crown.x, frame.crown.y, v);
         }
-        clip = eye.b * crown;
+        clip *= eye.b * crown;
     }
     if (over_hair) {
         clip *= eye.a;

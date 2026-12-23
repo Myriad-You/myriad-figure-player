@@ -178,6 +178,7 @@ export class Anime25DAccessoryGlints {
           multiply,
           follower: {
             source: layer.source,
+            packageName: layer.packageName,
             vao: mesh.vao,
             indexCount: 6,
             layerTransform: layer.layerTransform,

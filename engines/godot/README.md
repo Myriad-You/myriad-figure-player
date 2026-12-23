@@ -44,7 +44,7 @@ the player draws her; with HDR 2D, Godot blends in linear light and her soft edg
   necklace, drawn right after its piece.
 - Her layers are drawn before the node's children: a hat or a speech bubble added as a child is drawn over her.
 - What the core does not carry yet (`engineCore` in `parameters.json`: the modelled gesture arms, light, tears, the thinking
-  sticker) is not drawn; the node warns once when a figure shows one, and `missing()` names them.
+  sticker) is not drawn, nor are layers cut to others (`layer-clips`: they are drawn whole, but for the tongue and the teeth of a mouth of the figure's own, which are left out); the node warns once when a figure shows one, and `missing()` names them.
 
 ## Checking it
 

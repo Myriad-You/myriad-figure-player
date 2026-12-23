@@ -1,10 +1,13 @@
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DEditPreview } from '../edit/editPreview'
+import type { DrawnFrame } from './drawnFrame'
 import type { GlLedger } from './stage.test-support'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Anime25DArmVariants } from '../arms/armVariantPresenter'
 import { fakePage } from '../bind/atlasReads.test-support'
 import { bendHanging } from '../clothes/earwearPhysics'
+import { writeAnime25DPlayback } from '../package/packageFormat'
 import { FigurePlayer } from '../player/player'
 import { onGpu } from '../pose/poseFrame'
 import { conformancePackage, fakeCanvas, installStagePage } from './stage.test-support'
@@ -428,6 +431,73 @@ test('while an outfit is taken in nothing is drawn, and a swap asked for meanwhi
   }
 })
 
+test('a swap whose outfit is in does not fail for the frame it owed the canvas, which the page\'s next one tells of', async () => {
+  const { restore, ledger, player, live } = await loaded(false)
+  const restoreClock = hurriedClock(50)
+  const hold = holdTaking(8)
+  const stage = (player as unknown as { stage: { draw: () => void } }).stage
+  const { warn } = console
+  const warned: unknown[] = []
+  console.warn = (...said) => { warned.push(said) }
+  try {
+    const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    await untilTaking(hold.state)
+    player.resize(30, 40, 1)
+    let asked = 0
+    stage.draw = () => {
+      asked++
+      throw new Error('no frame')
+    }
+    await swap
+    assert.equal(hold.state.taken, 1)
+    assert.equal(asked, 1)
+    assert.equal(warned.length, 1)
+    assert.throws(() => player.tick(1 / 60), /no frame/)
+    delete (stage as { draw?: unknown }).draw
+    const draws = ledger.draws
+    player.tick(1 / 60)
+    assert.ok(ledger.draws > draws)
+    assert.deepEqual(ledger.live, live)
+  } finally {
+    console.warn = warn
+    hold.restore()
+    restoreClock()
+    player.dispose()
+    restore()
+  }
+})
+
+test('an outfit is wholly taken in under a preview whose colours cannot be laid on its arms, with the rest of the preview', async () => {
+  const { restore, ledger, player, live } = await loaded(false)
+  interface Insides { previewEdits: (preview: Anime25DEditPreview) => void; marks: { show: () => void }; layers: Anime25DGpuLayer[]; touchLayers: Array<{ paint: unknown }> }
+  const stage = (player as unknown as { stage: Insides }).stage
+  const { warn } = console
+  const warned: unknown[] = []
+  console.warn = (...said) => { warned.push(said) }
+  try {
+    const [first] = stage.layers
+    const name = first.source.name
+    stage.previewEdits({ hidden: [name], recolor: [{ layers: [name], hue: 90, saturation: 0, lightness: 0 }] })
+    stage.marks.show = () => { throw new Error('no canvas') }
+    await player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    assert.equal(warned.length, 1)
+    const taken = stage.layers.find(({ source }) => source.name === name)
+    assert.ok(taken && taken !== first)
+    assert.equal(taken.editLook?.hidden, true)
+    // What is taken after the preview is the new outfit's as well.
+    assert.ok(stage.touchLayers.every(({ paint }) => (stage.layers as unknown[]).includes(paint)))
+    player.tick(1 / 60)
+    assert.deepEqual(ledger.live, live)
+    // Asked for by the editor itself, it is told, and the rest of what it asked is shown.
+    assert.throws(() => stage.previewEdits({ recolor: [{ layers: [name], hue: 45, saturation: 0, lightness: 0 }] }), /no canvas/)
+    assert.equal(taken.editLook?.hidden, false)
+  } finally {
+    console.warn = warn
+    player.dispose()
+    restore()
+  }
+})
+
 test('dispose while an outfit is taken in stops it with an AbortError, and leaves nothing made', async () => {
   const { restore, ledger, player } = await loaded(false)
   const restoreClock = hurriedClock(50)
@@ -449,6 +519,45 @@ test('dispose while an outfit is taken in stops it with an AbortError, and leave
   } finally {
     hold.restore()
     restoreClock()
+    restore()
+  }
+})
+
+test('a package\'s switches run with the figure\'s own time, and a package taken in place of another\'s starts with its own', async () => {
+  const restore = installStagePage(fakePage({ width: 200, height: 240 }), true)
+  const switching = (...pasts: number[]) => {
+    const document = structuredClone(conformancePackage())
+    const [first] = document.layers
+    document.layers.push({ ...first!, name: 'bow', role: 'headwear', z: document.layers.length })
+    const switches = pasts.map(past => ({ layers: ['bow'], axis: 'headYaw' as const, past, back: past - 0.1, under: first!.name, seconds: 0.5 }))
+    return { ...writeAnime25DPlayback(document, 10), drawing: { version: 1 as const, switches } } as typeof document
+  }
+  const player = new FigurePlayer(fakeCanvas({ live: {}, draws: 0 }), switching(0.4), undefined, () => 0.5)
+  const { stage } = player as unknown as { stage: { switches: { now: () => number[] | undefined }, current: { headYaw: number }, frameNow: () => DrawnFrame } }
+  const share = () => stage.switches.now()
+  try {
+    await player.loadAtlas(ATLAS)
+    player.resize(300, 400, 1)
+    player.tick(1 / 60)
+    assert.deepEqual(share(), [0])
+    player.set({ headYaw: 1 })
+    const seen: number[] = []
+    for (let i = 0; i < 180; i += 1) {
+      player.tick(1 / 60)
+      seen.push(share()![0]!)
+    }
+    assert.equal(seen.at(-1), 1)
+    assert.deepEqual(stage.frameNow().switched, [1], 'told to what draws the frame')
+    const steps = seen.map((to, i) => to - (seen[i - 1] ?? 0)).filter(step => step > 0)
+    assert.ok(steps.length > 25 && Math.max(...steps) < 0.04, `half a second of ticks, ${steps.length} of them, ${Math.max(...steps)} at most`)
+    // Before a tick of it: a canvas may be drawn sooner.
+    await player.replaceLivePackage(switching(0.9, 0.3, 0.2), undefined, ATLAS)
+    const { headYaw } = stage.current
+    assert.ok(headYaw > 0.3)
+    assert.deepEqual(share(), [headYaw >= 0.9 ? 1 : 0, 1, 1])
+  }
+  finally {
+    player.dispose()
     restore()
   }
 })

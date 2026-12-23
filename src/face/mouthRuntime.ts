@@ -28,13 +28,16 @@ export interface MouthMorphState {
 /** A just-parted mouth, as a share of the closed lip line's drawn height. */
 const PARTED_LIP_SLIT = 0.2
 
+/** Where a mouth is drawn, and how large. */
+export type MouthBox = Pick<Anime25DPlaybackLayer, 'x' | 'y' | 'w' | 'h'>
+
 export interface Anime25DMouthMorphSources {
-  closed?: Anime25DPlaybackLayer
-  ordinary?: Anime25DPlaybackLayer
-  wide?: Anime25DPlaybackLayer
-  round?: Anime25DPlaybackLayer
-  narrow?: Anime25DPlaybackLayer
-  maniac?: Anime25DPlaybackLayer
+  closed?: MouthBox
+  ordinary?: MouthBox
+  wide?: MouthBox
+  round?: MouthBox
+  narrow?: MouthBox
+  maniac?: MouthBox
 }
 
 export interface Anime25DOpacityFrame {
@@ -192,7 +195,7 @@ export function resolveMouthMorph(
 
 function addMouthMorphSource(
   output: MouthMorphState,
-  source: Anime25DPlaybackLayer,
+  source: MouthBox,
   weight: number,
 ): number {
   if (weight <= 0) return 0
@@ -460,7 +463,7 @@ function arriving(amount: number): number {
   return smoothstep(amount * 2)
 }
 
-function covered(amount: number): number {
+export function covered(amount: number): number {
   return 1 - smoothstep(amount * 2 - 1)
 }
 

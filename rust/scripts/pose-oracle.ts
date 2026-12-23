@@ -7,14 +7,13 @@
 //
 //   pnpm exec tsx rust/scripts/pose-oracle.ts > rust/fixtures/pose-oracle.json
 
-import type { Refusal, Request } from './pose-oracle.page'
+import type { Put, Refusal, Request } from './pose-oracle.page'
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
+import { put } from './pose-oracle.page'
 
-/** What is put at `path` in a manifest's playback; past a list's end, added to it. A text `copy:name` is that layer's. */
-type Put = [path: Array<string | number>, value: unknown]
 interface Case { name: string, figure: string, changes: Put[], stretches: Request['stretches'], refusals?: boolean, /** Only whose poses they are is kept. */ keyed?: boolean }
 
 const TEST = 'src/fixtures/test-figure'
@@ -31,6 +30,63 @@ const ARMS = [24, 25, 26]
 const models = (field: string, value: unknown) => ARMS.map((i): Put => [['layers', i, 'armVariant', 'model', field], value])
 /** A package of version 9. */
 const NINE: Put[] = [[['kind'], 'myriad-figure'], [['version'], 9], [['credits'], [{ name: 'Anime2.5DRig' }]], [['engine'], undefined], [['engineUrl'], undefined], [['license'], undefined], [['copyright'], undefined]]
+/** A package of version 10 with a ribbon that goes under her fringe as her head turns, and a patch kept to her face and off her hair. */
+const TEN: Put[] = [
+  ...NINE,
+  [['version'], 10],
+  added('nose', { name: 'ribbon', role: 'headwear', group: 'head', x: 150, y: 60, w: 70, h: 40 }),
+  added('nose', { name: 'patch', role: 'unknown', group: 'head', x: 160, y: 90, w: 90, h: 90 }),
+  [['drawing'], { version: 1, switches: [{ layers: ['ribbon'], axis: 'headYaw', past: 0.4, back: 0.3, under: 'front-hair', seconds: 1 }], clips: [{ layers: ['patch'], inside: ['face'], outside: ['front-hair'] }] }],
+]
+/** A line across the canvas: `f` of −1 … 1 between its ends, rounded to a hundredth of a pixel. */
+const lineOf = (x0: number, x1: number, f: (u: number) => number) => ({ x0, x1, y: Array.from({ length: 17 }, (_, i) => Math.round(f(i / 8 - 1) * 100) / 100) })
+/** An own eye about `cx`, its lash drawn `rise` lower at the picture's right; with a drawing of its own shut at rest, or its smile laid there. */
+const ownEye = (side: 'L' | 'R', cx: number, rise: number, shut: boolean) => ({
+  lash: [`eyelash-${side}`], white: [`eyewhite-${side}`], ...(shut ? { shut: [`eye-close-${side}`] } : {}), smile: [shut ? `eye-smile-${side}` : `eye-close-${side}`],
+  open: lineOf(cx - 20, cx + 20, u => 129 + 11 * u * u + rise * u), shutLine: lineOf(cx - 20, cx + 20, u => 149 - 3 * u * u + rise * u), smileLine: lineOf(cx - 18, cx + 18, u => 138 + 8 * u * u + rise * u),
+  lower: lineOf(cx - 20, cx + 20, u => 153 - 13 * u * u + rise * u), lashWidth: 3.5, lineWidth: 2.5,
+})
+/** A mouth drawn open on a vowel, tilted as her face is. */
+const vowel = (half: number, top: (u: number) => number, bottom: (u: number) => number, teeth: number, tongue: number) => {
+  const { x0, x1, y: upper } = lineOf(150 - half, 150 + half, u => top(u) - 0.8 * u)
+  return { x0, x1, upper, lower: lineOf(x0, x1, u => bottom(u) - 0.8 * u).y, teeth, tongue }
+}
+/** An eye's or her mouth's lattice: carried by `x`, `y`, `width` as wide about `cx`, leaning by `lean`. */
+const carried = (cx: number, x: number, y: number, width: number, lean: number) => {
+  const box = [0, 0, 300, 360]
+  const at = (i: number) => [box[2]! * (i % 7) / 6, box[3]! * Math.floor(i / 7) / 6] as const
+  return { box, grid: 7, back: Array.from({ length: 98 }, (_, i) => {
+    const [px, py] = at(i >> 1)
+    return Math.round((i % 2 ? -y - 0.02 * (px - cx) : cx + (px - cx - x - lean * (py - 150)) / width - px) * 1000) / 1000
+  }) }
+}
+const turned = (cx: number, by: number, narrow: number) => ({ plus: carried(cx, by, 1, cx > 150 ? narrow : 0.97, 0.05), minus: carried(cx, -by, 1, cx < 150 ? narrow : 0.97, -0.05), up: carried(cx, 0, -6, 1, 0), down: carried(cx, 0, 7, 0.98, 0) })
+/** Eyes and a mouth of her own, her face drawn a little tilted, her head keyed: one eye with a shut line of its own and a lifted highlight. */
+const OWN: Put[] = [
+  ...NINE,
+  [['version'], 10],
+  [['anchors', 'eyeL', 'icy'], 142.5], [['anchors', 'eyeR', 'icy'], 139.5],
+  ...[[5, 108], [10, 172]].flatMap(([i, x]): Put[] => [[['layers', i!, 'x'], x], [['layers', i!, 'y'], 128], [['layers', i!, 'w'], 20], [['layers', i!, 'h'], 26]]),
+  ...['fill', 'tongue', 'teeth', 'line'].flatMap((part, i): Put[] => [[['layers', 16 + i, 'name'], `mouth-own-${part}`], [['layers', 16 + i, 'role'], 'mouth-open'], [['layers', 16 + i, 'fade'], 'mouthOpen']]),
+  added('eye-close-R', { name: 'eye-smile-R' }),
+  added('irides-R', { name: 'irides-highlight', x: 176, y: 131, w: 6, h: 7 }),
+  [['turnKeyforms'], { ...KEYS, 'eye:L': turned(118, 11, 0.7), 'eye:R': turned(182, 11, 0.72), 'iris:L': turned(118, 12, 0.8), 'mouth': turned(150, 14, 0.85) }],
+  [['drawing'], {
+    version: 1,
+    clips: [{ layers: ['mouth-own-tongue', 'mouth-own-teeth'], inside: ['mouth-own-fill'] }],
+    ownFace: {
+      version: 1,
+      eyes: { L: ownEye('L', 118, 0.6, false), R: ownEye('R', 182, -0.6, true) },
+      mouth: {
+        closed: ['mouth-close'], rest: lineOf(137, 163, u => 194 - 1.5 * u * u - 0.8 * u + 0.3 * Math.sin(5 * u)),
+        fill: 'mouth-own-fill', line: 'mouth-own-line', tongue: 'mouth-own-tongue', teeth: 'mouth-own-teeth', lineWidth: 1.1,
+        ah: vowel(16, u => 184 + 1.5 * u * u, u => 204 - 18 * u * u, 0.25, 0.4),
+        ee: vowel(18, u => 187 + u * u, u => 199 - 9 * u * u, 0.45, 0.3),
+        talk: { open: [16, 12], wide: [26, 8], round: [12, 14], narrow: [17, 6] },
+      },
+    },
+  }],
+]
 /** A drawn hanging hand. */
 const HANGING = Array.from({ length: 21 }, (_, i) => [380 + (i % 5) * 8, 1130 + Math.floor(i / 5) * 20])
 
@@ -229,6 +285,36 @@ const CASES: Case[] = [
     stretches: [{ driver: { headYaw: 0.4 }, frames: 10 }],
     keyed: true,
   },
+  {
+    // The ribbon on its way under the fringe, there, and on its way back.
+    name: 'of version 10, its layers changing places and cut to others',
+    figure: TEST,
+    changes: TEN,
+    stretches: [{ driver: {}, frames: 1 }, { driver: { headYaw: 0.9 }, frames: 40 }, { driver: {}, frames: 60 }, { driver: { headYaw: 0 }, frames: 40 }],
+    refusals: true,
+  },
+  {
+    // A slow blink through the change for the shut line, then the same turned; shut in a smile, winking; her
+    // mouth speaking every shape, front on, part turned and turned; a laugh, a maniac's face, crying.
+    name: 'of version 10, with eyes and a mouth of her own',
+    figure: TEST,
+    changes: OWN,
+    stretches: [
+      { driver: {}, frames: 1 },
+      { driver: { lidL: 0.24, lidR: 0.3 }, frames: 40 },
+      { driver: { lidL: 0.17, lidR: 0.12 }, frames: 40 },
+      { driver: { lidL: 0, lidR: 0, eyeSmile: 1 }, frames: 40 },
+      { driver: { headYaw: 1, eyeSmile: 0 }, frames: 60 },
+      { driver: { lidL: 0.3, lidR: 0.3, jaw: 0.7 }, frames: 40 },
+      { driver: { headYaw: -1, lidL: 1, lidR: 1, mouthWide: 1, gazeX: -0.6 }, frames: 9 },
+      { driver: { gazeX: 0 }, frames: 60 },
+      { driver: { lidL: 0, headPitch: 0.6, eyeSmile: 0.7, mouthWide: 0, mouthRound: 1 }, frames: 60 },
+      { driver: { headYaw: 0, headPitch: 0, headRoll: 0.4, lidL: 1, lipCurve: 0.8, jaw: 1, eyeSmile: 1, mouthRound: 0 }, frames: 60 },
+      { driver: { headYaw: 0.5, eyeSmile: 0, lipCurve: 0, jaw: 0.35, mouthNarrow: 1 }, frames: 40 },
+      { driver: { jaw: 0, maniac: 1 }, frames: 30 },
+      { driver: { maniac: 0, eyeCry: 0.9, jaw: 0.3 }, frames: 40 },
+    ],
+  },
 ]
 
 const f32 = (...values: number[]) => ({ f32: btoa(String.fromCharCode(...new Uint8Array(new Float32Array(values).buffer))) })
@@ -266,26 +352,6 @@ const BETWEEN: Array<[unknown, unknown]> = [
   [{ version: 2, time: 1 }, { version: 2, time: 2 }],
 ]
 const SHARES = [-1, 0, 0.25, 0.49, 0.5, 0.75, 1, 2, Number.NaN]
-
-/** A manifest's playback with `changes` made to it. */
-function put(playback: Record<string, any>, changes: Put[]): Record<string, any> {
-  for (const [path, value] of changes) {
-    let at = playback as any
-    for (const key of path.slice(0, -1)) at = at[key]
-    const key = path.at(-1)!
-    if (key === -1) {
-      const { copy, ...given } = value as Record<string, unknown>
-      at.push({ ...structuredClone(at.find((layer: { name: string }) => layer.name === copy)), z: at.length, ...given })
-    }
-    else if (value === undefined) {
-      delete at[key]
-    }
-    else {
-      at[key] = value
-    }
-  }
-  return playback
-}
 
 /** Numbers as JSON.stringify writes them, the powers of two among them: where their neighbours lie twice as near on one side. */
 function numbers(): string[] {

@@ -22,7 +22,7 @@ final class RigFigureKey: @unchecked Sendable {
                 // (Where a piece was cut is read from pixels, which no two players need read alike.)
                 if entry.cut { parts.append(entry.source.name); continue }
                 guard layers.indices.contains(entry.originalID), case .object(let said) = layers[entry.originalID] else { return nil }
-                parts.append(Self.text(.object(Self.asPlayed(entry, said, nine: document.version == .v9))))
+                parts.append(Self.text(.object(Self.asPlayed(entry, said, nine: document.version.rawValue >= RigPackageFormat.Version.v9.rawValue))))
             }
             var hash: UInt32 = 0x811C_9DC5
             for c in (parts + after).joined(separator: "|").unicodeScalars { hash = (hash ^ c.value) &* 0x0100_0193 }

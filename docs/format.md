@@ -22,6 +22,7 @@ report it: the disagreement is a defect in one of them.
 9. [Pose JSON](#9-pose-json)
 10. [Changes from version 7 to version 8](#10-changes-from-version-7-to-version-8)
 11. [Changes from version 8 to version 9](#11-changes-from-version-8-to-version-9)
+12. [Changes from version 9 to version 10](#12-changes-from-version-9-to-version-10)
 
 ---
 
@@ -202,6 +203,7 @@ Versions defined by this document:
 | 7 | `"anime-2.5d-rig"` | Frozen. **The version writers emit today.** |
 | 8 | `"myriad-figure"` | Defined and read now. |
 | 9 | `"myriad-figure"` | Defined and read now: version 8 with a figure split into pieces (§5.14). The current form the reference runtime holds every package in. |
+| 10 | `"myriad-figure"` | Defined, and read by this repository's three players and its export and edit tools: version 9 with layers that change places and are cut to others (§5.15). Players and tools released before it refuse it, and so does the server until its contract takes it. |
 
 > **Writers emit version 7.**
 >
@@ -209,7 +211,8 @@ Versions defined by this document:
 > to emitting a version only once every reader it reaches reads that version. That includes servers that validate
 > uploaded or stored packages, other players, and tools. Until then, write version 7.
 >
-> A reader written today must read 7, 8 and 9.
+> A reader written today must read 7, 8, 9 and 10. Write version 10 only for a package that has a `drawing` (§5.15), and only
+> where every reader it reaches reads it.
 >
 > Reading version 9 means drawing its pieces as §5.14.5 says. The reference player's TypeScript, Rust and Swift stages
 > do.
@@ -220,22 +223,22 @@ A reader refuses a package whose `version` it does not read. It does not fall ba
 
 - `isAnime25DPlayback` returns `false`.
 - `readAnime25DPlayback` and `writeAnime25DPlayback` throw a `FigureError` with code `anime25dPlaybackVersion` and
-  params `version` (the value found, as a string) and `read` (the versions read, as `"7, 8, 9"`). The English fallback
+  params `version` (the value found, as a string) and `read` (the versions read, as `"7, 8, 9, 10"`). The English fallback
   message is `This figure package is of version {version}; this player reads versions {read}.`
-- The list of versions read is exported as `ANIME25D_PLAYBACK_VERSIONS_READ` (`[7, 8, 9]`, oldest first).
+- The list of versions read is exported as `ANIME25D_PLAYBACK_VERSIONS_READ` (`[7, 8, 9, 10]`, oldest first; the Rust and Swift players' own lists are the same).
 
 ### 3.3 Fixed sub-block versions
 
 Some sub-blocks carry a `version` of their own. Within each package version these values are fixed. They are not
 independent version numbers:
 
-| Block | `version` in package 7, 8 and 9 |
+| Block | `version` in package 7, 8, 9 and 10 |
 |---|---|
 | `mouthProfile` | 1 |
 | `chestProfile` | 2 |
 | `shellProfile` | 1 |
 | `partProfile` | 1 |
-| `pieces` | 1 (version 9 only, §5.14.3) |
+| `pieces` | 1 (from version 9, §5.14.3) |
 
 A package with any other value fails validation.
 
@@ -246,8 +249,8 @@ A package with any other value fails validation.
 2. A version, once defined, is frozen. Its rules do not change.
 3. A reader keeps reading every version it read before.
 4. Converting between versions renames only. Every field keeps its place and its value. The reference conversion is
-   `readAnime25DPlayback` (any version read → version 9) and `writeAnime25DPlayback(playback, version)` (version 9 →
-   7, 8 or 9) in `src/package/packageFormat.ts`.
+   `readAnime25DPlayback` (any version read → version 9; version 10 is held as it is) and
+   `writeAnime25DPlayback(playback, version)` (either → any version read) in `src/package/packageFormat.ts`.
 
 The conversion between 7 and 8 does this:
 
@@ -288,6 +291,17 @@ of it the same text when the version 7 document had its identity first (`kind`, 
 `engineUrl`, `license`, `copyright` are present), as the reference writer lays it out. A document with its keys in
 another order (the server's store keeps keys sorted, §1.3) comes back with its identity where `kind` was, so the same
 value in a different key order. The package id (§1.3) does not depend on key order.
+
+The conversion between 9 and 10 renames only the `version`, and carries what version 10 defines:
+
+- Writing a version 9 package as version 10, a `drawing` field it holds undefined (§2.5) is carried in place as
+  `drawing@9`. A package that already holds a `drawing@9` cannot be written so (`anime25dPlaybackUnconvertible`, params
+  `version` 10 and `field` `drawing@9`).
+- Writing version 9, 8 or 7, `drawing@9` is written back as `drawing`. A package with a `drawing` cannot be written in
+  any of them (`anime25dPlaybackUnconvertible`, params the version and `field` `drawing`): a tool that means it to be
+  drawn in its array order takes the `drawing` out first.
+- Reading version 10 gives the document itself: what the runtime holds is version 9's form, with the `drawing` a version
+  10 package may add.
 
 Converting version 9 → 9 returns the document itself. Reading version 8 returns a copy.
 
@@ -399,7 +413,7 @@ Every version holds the same content besides its identity, with two exceptions: 
 | `figureStance` | string | no | §5.11 |
 | `editRecord` | record | no | §5.13 |
 | `editBase` | string | no | §5.13 |
-| `pieces` | record | no; version 9 only | §5.14.3 |
+| `pieces` | record | no; from version 9 | §5.14.3 |
 
 Package-wide limits that span several blocks are collected in §5.12.
 
@@ -423,8 +437,9 @@ one without it. Several fields behave differently on a standing figure, and each
 ### 5.2 Drawing order
 
 Layers are drawn in array order: the first layer is drawn first, at the back. Each later layer is drawn over the ones
-before it. On a standing figure the player may swap the order of the two legs from frame to frame. A layer's `z`
-(§5.3) does not reorder drawing.
+before it. On a standing figure the player may swap the order of the two legs from frame to frame. A version 10
+package may move layers to another place as the head turns (§5.15.1); the array is their order with the head at rest. A
+layer's `z` (§5.3) does not reorder drawing.
 
 ### 5.3 `layers`
 
@@ -450,9 +465,9 @@ An array of 1 to 128 layers. The maximum is the rig contract's `limits.maxParts`
 | `synthetic` | boolean | no | the type declares only `true`. The validator accepts `false`. |
 | `armVariant` | record | no | §5.3.5 |
 | `mount` | string | no | §5.3.7. Not checked by the validator. |
-| `piece` | string | no; version 9 only | a piece id (§5.14.2) |
-| `pieces` | array of string | no; version 9 only | at most 128 piece ids (§5.14.2) |
-| `pieceRegions` | array | no; version 9 only | at most 128 regions (§5.14.2) |
+| `piece` | string | no; from version 9 | a piece id (§5.14.2) |
+| `pieces` | array of string | no; from version 9 | at most 128 piece ids (§5.14.2) |
+| `pieceRegions` | array | no; from version 9 | at most 128 regions (§5.14.2) |
 
 Meaning of each field:
 
@@ -1356,6 +1371,211 @@ the atlas moves and rewrites the masks with the layers' cuts, and does not draw 
   tools that edit a figure; the player does not read them. It reads a `label` only for the kind of thing a piece is, where
   its id does not say (§5.10.1).
 
+### 5.15 `drawing` (version 10)
+
+Optional. How layers are drawn beyond their array order: which change places as the head turns, and which are cut to
+others. Without it, and in every earlier version, layers are drawn as §5.2 says, whole.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `version` | number | yes | 1 |
+| `switches` | array | no | at most 128 (§5.15.1) |
+| `clips` | array | no | at most 128 (§5.15.2) |
+| `ownFace` | record | no | the figure's own eyes and mouth (§5.15.3) |
+
+Layers are named by their `name`. A name stands for every layer that has it, and for the pieces the player cuts out of
+those layers itself (§5.10); each must be a layer of the package. A list of names holds 1 to 128.
+
+A player that does not read version 10 refuses the package (§3.2); it does not draw it in its array order. A writer
+keeps the array order right for the head at rest all the same: that is what every other version of the package shows.
+
+A `drawing`, a switch or a clip with a field that is not listed here is refused with its package: what a reader left
+out would be drawn wrong, not merely less well. A field added here later is added to every reader's list.
+
+#### 5.15.1 Switches
+
+A switch draws its layers in another place in the stack while the head is turned past an angle: a bow on the side of
+the head goes behind the hair as that side turns away.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `layers` | array of string | yes | what moves |
+| `axis` | string | yes | `"headYaw"` or `"headPitch"` |
+| `past` | number | yes | [−1, 1] |
+| `back` | number | yes | [−1, 1], at least 0.02 from `past` |
+| `under` | string | one of the two | not one of `layers` |
+| `over` | string | one of the two | not one of `layers` |
+| `seconds` | number | no | [0, 2]; 0.3 when absent |
+
+- The axis is read as the stage draws the frame, after the motion envelope and the pose's own inertia: the same value
+  that picks the turn keyforms (§5.8), ±1 the full turn.
+- **When.** With `past` > `back`, the switch turns on when the value is ≥ `past` and off when it is ≤ `back`. With
+  `past` < `back`, on when it is ≤ `past` and off when it is ≥ `back`. Between the two it stays as it is, so a head that
+  sways there does not flicker. A figure drawn for the first time between the two is off.
+- **Where.** On, its layers are drawn directly before the first layer named `under`, or directly after the last one
+  named `over`, by those layers' places in the array (whether or not another switch has moved them). They keep their
+  order among themselves.
+- **How.** The switch has a share, 0 off to 1 on, which runs from one to the other at a constant rate over `seconds` of
+  the figure's own time, and turns round where it is when the head turns back. The first frame drawn of a package has
+  it at 0 or 1 at once. While the share `s` is between, each of its layers is drawn in both places: in the new one at
+  `min(1, 2s)` of its opacity, in its own at `min(1, 2 − 2s)`. So one of the two is always whole: where nothing lies
+  between them the layer is never seen through, and where something does, it fades from over it to under it. With
+  `seconds` 0 it changes at once; use that where the layers do not lie over what they pass, or are hidden there.
+- What the player draws again over a modelled arm (§5.3.6), the hair and what else the array has in front of the arm,
+  keeps to it: a moved layer is drawn again, in its new place, when the layer it is moved to is one of those. Moved to
+  any other (the top behind the arm, but also the arm's own layer, or an eye), it is not drawn over the arm; so to bring
+  a layer in front of a raised arm, name one that is drawn again.
+- Do not move a layer that is worn on a modelled arm: it is drawn with the arm while that is raised, and what it is
+  moved to is not, so it would not be seen until the arm is down.
+- A brow showing through the front hair is drawn right after the uppermost front hair, wherever a switch has
+  taken that: do not move front hair past something that is to cover the brow.
+- A layer in several switches (one for each side of the turn) is drawn in the place of each that is on, and in its own
+  at the least any of them leaves it.
+
+#### 5.15.2 Clips
+
+A clip draws its layers only where others are, only where others are not, or both: a blush inside the face and outside
+the hair over it, teeth inside the mouth.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `layers` | array of string | yes | what is cut. A layer is in one clip at most, and is not an eye's iris (`irides…`, `iris-silly`, `lovestruck-heart`), which is cut to its eye white already. |
+| `inside` | array of string | one or both | not one of the clip's `layers` |
+| `outside` | array of string | one or both | not one of the clip's `layers` |
+
+A clip with any other field is refused with its package (§5.15).
+
+- Each pixel of its layers is multiplied by `I · (1 − O)`. `I` is how much of the pixel the layers of `inside` cover
+  together (1 without `inside`), `O` how much those of `outside` do (0 without). Several cover `1 − Π(1 − aᵢ)`, `aᵢ` the
+  alpha of each one's drawing there, as it lies this frame. So the cut edge is as soft as the drawing's own.
+- A mask is its layers' drawing alone: whatever their opacity (a mouth fading in cuts its teeth to its whole shape, and
+  they fade by their own `fade`), whether they are covered, and whether they are cut themselves.
+  A layer part way through a switch counts once.
+- A brow showing through the front hair (§5.15.1) is not cut by its own clip where it is drawn again there: it is kept
+  to the face's skin instead. In its own place it is cut like any other layer.
+- The mask has one texel for each pixel of the drawing buffer, whatever part of it the layers take up.
+
+#### 5.15.3 The figure's own eyes and mouth
+
+Without this a blink is the open eye pressed flat and changed for another drawing, and a mouth opens by changing one
+drawing for the next. `ownFace` says along which lines this figure's lids and lips were drawn, open, shut, smiling and
+speaking, so that the player can carry her own lash and her own lips from one to the other.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `version` | number | yes | `1` |
+| `eyes` | record | no | `L` and `R`, each optional, each an eye |
+| `mouth` | record | no | a mouth |
+
+A **line** is `{ "x0", "x1", "y" }`: canvas pixels, `x1` at least 1 more than `x0`, `y` 2 to 65 values at even steps
+from `x0` to `x1`, straight between them. Every name below is a layer's of the package, once in all of `ownFace`; where
+several layers have one name, it stands for all of them, and each has to have the `fade` and `side` asked for.
+
+Nothing else may be left of what `ownFace` draws: with an eye here, no other layer has `fade` `eyeClose` and that `side` or none;
+with a mouth here, none has `mouthClose`, `mouthOpen`, `mouthWide`, `mouthRound` or `mouthNarrow`. Nor has any record here a
+field that is not listed (§5.15). A package that breaks a rule of this section is refused whole, as one that breaks any
+other of `drawing`'s.
+
+An **eye**:
+
+| Field | Rule | What it is |
+|---|---|---|
+| `lash`, `white` | 1 to 8 names each; `fade` `eyeOpen`, `side` the eye's | the lashes, upper and lower; the eye white |
+| `smile` | 1 to 8 names; `fade` `eyeClose`, `side` the eye's | the eye shut in a smile |
+| `shut` | the same; optional | the eye shut at rest. Without it `smile` is laid along both lines |
+| `open` | line | the under edge of the upper lash, open as drawn |
+| `shutLine`, `smileLine` | line | the under edge of the shut eye's line, at rest and smiling. `smileLine` is where `smile` is drawn |
+| `lower` | line | the under edge of the white |
+| `lashWidth`, `lineWidth` | 0.1 to 8192 | how thick the lash and the line of `smile` are drawn, px |
+
+A **mouth**:
+
+| Field | Rule | What it is |
+|---|---|---|
+| `closed` | 1 to 8 names, `fade` `mouthClose` | the closed mouth |
+| `rest` | line | the line it is drawn along |
+| `fill`, `line`, `tongue`, `teeth` | a name each, `fade` `mouthOpen` | one mouth, drawn open on "ah", in four flats: its inside, its outline, the tongue, the upper teeth |
+| `lineWidth` | 0.1 to 8192 | how thick the outline is, px |
+| `ah`, `ee` | `{ "x0", "x1", "upper", "lower", "teeth", "tongue" }` | the outer edges of the lips on each vowel, as a line's `y` (3 to 65 values, as many in both, `upper` nowhere under `lower`); how far the teeth come down from the upper lip and the tongue up from the lower one, as shares [0, 1] of the greatest height. `ah` is where the four flats are drawn |
+| `talk` | `open`, `wide`, `round`, `narrow`, each `[width, height]`, 1 to 8192 | how large each shape is when she speaks with it fully open, px |
+
+The tongue and the teeth are drawn on past the lips, so each must be in a clip of the package (§5.15.2) whose `inside` is
+`fill` alone. The array order is `fill`, `tongue`, `teeth`, `line`.
+
+**The eye.** The lid opens it by `g` (below), 1 as drawn and 0 shut.
+The upper lid is the line between the shut one (itself between `shutLine` and `smileLine` by `eyeSmile`) and `open`, by
+`g`. Every layer goes by its place along its own line and its height over it, and keeps its thickness where the line is
+steeper or flatter. The white lies between the upper lid and the lower one, and none of it shows over the lash; the iris
+is not pressed flat, it is cut by the white. What the lash has under the upper lid keeps its share of the way between
+the two, so the ink of the outer corner folds up with the lids. Closing, the lower lid comes up some way to meet the
+upper one. Under `g` 0.27 the lash is drawn together to the line's own thickness;
+`smile` (or `shut`) comes in over it from 0.30 to 0.16, and the lash goes from 0.16 to 0.02. Smiling, the lower lid comes
+up as an arch, `smileLine`'s own. A blink and a smile are the one motion to two lines.
+
+With `h` the eye anchor's height, `s` `eyeSmile`, `w` `eyeWide`, `u` −1…1 across the eye, `arch = 1 − 0.55 (u / 1.25)²`:
+
+| What | By |
+|---|---|
+| `g` | `1 − 0.85 (1 − lid)`, times a step from 0 at `lid = 0.05 + 0.45 eyeEase` to 1 at 0.35 (or 0.08 further on, whichever is higher) |
+| the open upper lid | `h · arch · (0.08 s − 0.2 w)` down |
+| the lower lid, eyes wide | `0.06 h · arch · w` down |
+| the lower lid, closing | up by `0.7 · arch · (1 − g)(1 − s)` of what lies between `lower` and `shutLine` at the middle |
+| the smile's arch at `g` 1 | its middle 0.64 `h` under the anchor's top at `s` 1, and 0.8 `h` lower at `s` 0; the lids run into each other over 0.06 `h` |
+| the lids' ends | from the shut line's to `open`'s by `1 − (1 − g)²` |
+| the lash drawn together | from `g` 0.27 to 0.14 |
+| the white closed by the lash | under `g` 0.22 |
+| the outer corner, whose ink closes with the lids | where they are nearer than 0.5 `h` |
+
+These steps are smooth (`3t² − 2t³`).
+
+**The mouth.** It is worked out upright, along the drawn face's own axes, and turned with them: by the angle of the line
+through the two irises, as the other mouths are (0 under 0.5°, at most 20°), about the middle of `rest`. `ah` and `ee` are
+first freed of the slope they were drawn at (the straight line nearest the middle between their lips), as a slant. So a
+mouth on a face drawn tilted keeps the face's tilt, shut, speaking, round, crying or smiling. The `talk` sizes are along
+those axes too. The jaw's own drop goes straight down the canvas.
+
+Its lips are `rest` when shut and otherwise lines of `ah` and `ee` mixed, at the size `talk` has for the
+shape: open is `ah`, wide is `ee`, narrow mostly `ee`, round an oval. Both vowels are drawn smiling, and the corners are
+up as drawn only as far as the face smiles (`lipCurve` or `eyeSmile`, in full from 0.5): with a still face they lie
+near the middle of the opening's height (0.33 of it down for open, 0.42 wide, 0.5 round, 0.45 narrow), and a crying
+mouth's at the bottom of it (0.92). A mouth at the size it is drawn at
+(below) has its corners as drawn too. The teeth show only in the open and
+the wide shape (and a maniac's), once the lips are some ten widths of the outline apart. It opens to the size it is drawn at only with
+`jaw` past 0.6 together with `eyeSmile` past 0.55 or `eyeWide` past 0.2: a laugh, a start. However loud she speaks with
+a still face it does not. The closed drawing goes with the lips and keeps its
+own wobbles. The outline keeps its thickness; the teeth hang from the upper lip, the tongue lies on the
+lower one. Without layers of their own for them, a maniac's and a crying mouth are made of the same lines. Another
+drawing of the mouth, or by it (`mouthManiac`, `mouthSilly`, `lovestruckDrool`), is placed and sized by the shapes'
+`talk` sizes, and in a laugh by the lips, not by the box of the four flats.
+
+| What | By |
+|---|---|
+| the shares of `ee` | open 0, wide 1, round 0, narrow 0.7, maniac's 0.45, crying 0.35 |
+| the shares of an oval | round 0.85, narrow 0.2 |
+| a still lip | falls to the corner as the 2.5th power of the way out |
+| the size of a maniac's | 1.25 `wide`'s width, at most 1.1 of the wider vowel's; 1.8 `open`'s height, at most `ah`'s |
+| the size of a crying one | 0.95 `wide`'s width, 1.05 `open`'s height |
+| a round one in a laugh | 0.62 of `ah`'s width, 0.95 of its height |
+| the corners reach their width | by 0.625 of the opening |
+| the closed drawing goes, the four flats come | from 0.19 to 0.35 of the opening; from 0.02 to 0.18 |
+| the closed line leaves its own wobbles for its plain curve | over 0.12 of the opening |
+| the teeth come in | while the lips are 7 to 14 `lineWidth`s apart, and are then no less than 2.6 of them deep |
+| the teeth with a still face | 0.55 of a smile's, 0.6 less again at the corners |
+
+**The turned head.** The keyforms (§5.8) say where an eye's lash and white go and how wide they are there. What is in it
+is the player's. Turned fully away, an iris stays upright; it is as wide to its white as it is drawn, or as its own key
+has it if that is wider, and never wider than drawn; it is as high as its key has it, within 0.85 to 1.03; and what
+white is left lies either side of it in the shares it is drawn with. Its highlight goes along and keeps its size; the
+lash's outer end is up to 0.45 thicker. The near eye's shut line takes the key of the lash it is changed for. The far
+one's is carried whole, so that it is one arc however the open eye is folded there: across, by the white's key at the
+two ends of `lower`, the inner end's move and the narrowing between them, so that the line is as wide to its eye, and as
+far past the inner corner, as drawn; down, by the eye's key where the line lies, as a move and a lean alone. Its outer
+end is up to 0.2 thicker; its lash and white come to that as `g` falls from 1 to 0.30. The four flats of a mouth take
+one key between them, a move and a stretch, and the stretch is of the lips as they are this frame, not of the drawing.
+
+A layer `ownFace` names is moved by this and by none of the eye and mouth rules of §5.3.2; the expressions that change
+an eye or a mouth for another drawing (dizzy, squeezed, silly, crying) change these for it too.
+
 ## 6. Pose corrections
 
 Pose corrections are authored residuals added to the head and hair at combinations of pose axes, for example a turn
@@ -1470,7 +1690,7 @@ no `phys`, no fade other than `armVariant`, and role `neckwear`, `eyewear`, `ear
 `profile`, `sourceMasterAssetId`, `sourceGenerationFingerprint`, `quality`, `canvas`, `textures`, `bones`, `parts`,
 `motionProfile`, `outfitProfile`, `semanticAnchors`, `semantics`, `spatialProfile`, `anime25dPlayback`) and the rig
 contract `contracts/merope_rig_contract.json` are part of the persisted format. They are frozen as they are and owned
-by the shared rig contract. Playback versions 7, 8 and 9 do not change them. The contract file in this repository is a
+by the shared rig contract. Playback versions 7 to 10 do not change them. The contract file in this repository is a
 byte-for-byte copy and is never edited here. They are persisted names because servers and other ports read stored
 manifests by them, and because a stored package is named by a hash of its atlas and manifest bytes: renaming a field
 would change every stored package's name. A change to them is a change to the shared rig contract (its
@@ -1586,7 +1806,8 @@ versions.
 | `time` | number | The stage's clock when the pose was taken |
 | `driver` | record | Every driver field as it stood (below). This is the pose's meaning. It is not read to draw it. |
 | `frame` | record | `viewWidth`, `viewHeight`, `bodyPivotX`, `bodyPivotY`, `bodyRotationCosine`, `bodyRotationSine`, `bodyBendHeight`, `time`, `eyeCry` (numbers), and optionally `bodyLift`: `centerX`, `upperY`, `lowerY`, `amount` and the optional `pitch`, `depth`, `shoulderY` |
-| `order` | u16 | The drawn layers' indices in drawing order: a permutation of 0 … n−1 |
+| `order` | u16 | The drawn layers' indices in drawing order, before any switch (§5.15.1) moves them: a permutation of 0 … n−1 |
+| `switched` | array of number, optional | Each of the package's switches' share, in their order. Absent for a package without any |
 | `layers` | array | One per drawn layer (below) |
 | `collar` | f32 or `null` | The collar clip's vertices, when the figure has one |
 | `mouth` | record or `null` | The live mouth's shape: `wide`, `round`, `narrow` (the rest of the weight is the plain open mouth) |
@@ -1613,7 +1834,8 @@ or let down from a gesture it had come to, and while `aimArm` holds it).
 **Optional fields.** `browOverHair` and `switching` are in every pose written since 0.5.0 and in none before it; both
 are version 2. Without `browOverHair` a pose is drawn with the brows showing as the live figure's do at that moment;
 without `switching` an arm is drawn as one that is there. When present each must be a finite number, or the pose is
-refused. A reader from before 0.5.0 ignores both.
+refused. A reader from before 0.5.0 ignores both. `switched` is in a pose of a package with switches alone, which no
+earlier reader draws; without it no layer is moved. When present it must have one finite number for each switch.
 
 The layers, `order`, collar and arms are those of the player's prepared figure. That is not the package's `layers`
 array one for one, because the player may split, drop or cut out layers. Their counts and lengths must match the
@@ -1705,4 +1927,17 @@ switches that version 1 keeps under other keys (§9.3).
 - [ ] A version 8 package is a version 9 package with no pieces, but for its `version`. Fields a version 7 or 8
       document held under the names version 9 defines are carried as `<name>@8` (§3.4).
 - [ ] Writers keep emitting version 7 until every reader they reach reads version 9, pieces drawn as §5.14.5 says
+      (§3.1).
+
+## 12. Changes from version 9 to version 10
+
+- [ ] `version`: `9` → `10`. Everything version 9 defines is unchanged.
+- [ ] New: the playback's optional `drawing`, with layers that change places as the head turns and layers cut to others
+      (§5.15). Pose JSON gains the optional `switched` (§9.4), its version the same.
+- [ ] `drawing` may hold `ownFace`: the lines the figure's own eyes and mouth are drawn along (§5.15.3). A layer it names is
+      moved along them, and a reader that does not read it must refuse the package: its layers alone are half a face.
+      With it, its tongue and teeth are cut by `clips`, and no other layer is left of the eyes and the mouth it draws.
+- [ ] A version 9 package is a version 10 package with no `drawing`, but for its `version`. A field a version 9 document
+      held undefined under that name is carried as `drawing@9` (§3.4).
+- [ ] Writers write version 10 only for a package with a `drawing`, and only where every reader they reach reads it
       (§3.1).

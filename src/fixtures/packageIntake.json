@@ -1,5 +1,1210 @@
 {
-  "about": "Accept and reject cases for the figure package that contracts/figure_package_conformance.json does not hold yet, read by all three players' tests (isAnime25DPlayback, Playback::read, RigPlaybackDocument). That file is a byte copy of myriad-core's crates/conformance/v1/figure/package.json and is not changed here; the server's playback_is_valid checks these rules too, so they belong there and are kept here until they are added; all but how large a canvas may be, which it does not check (it asks only that one be over 0 either way), so the cases of one past 8192 stay here. Each case takes one of that file's packages, sets each [JSON pointer, value] in `set` in order, removes each pointer in `remove`, and expects `valid`, as its cases do. These: a canvas of no whole size, with her profiles on its edges as the package gives them in doubles, and just past them; how large a canvas may be; and her mouth profile, which every package has, whole and within its canvas.",
+  "about": "Accept and reject cases for the figure package that contracts/figure_package_conformance.json does not hold yet, read by all three players' tests (isAnime25DPlayback, Playback::read, RigPlaybackDocument). That file is a byte copy of myriad-core's crates/conformance/v1/figure/package.json and is not changed here; the server's playback_is_valid checks these rules too, so they belong there and are kept here until they are added; all but how large a canvas may be, which it does not check (it asks only that one be over 0 either way), so the cases of one past 8192 stay here. Each case takes one of that file's packages, or of `packages` here, sets each [JSON pointer, value] in `set` in order, removes each pointer in `remove`, and expects `valid`, as its cases do. These: a canvas of no whole size, with her profiles on its edges as the package gives them in doubles, and just past them; how large a canvas may be; and her mouth profile, which every package has, whole and within its canvas. And version 10's `drawing` (docs/format.md §5.15), which the shared file, from before it, says nothing of but that no version 10 is read; `v10-own` has eyes and a mouth of her own (§5.15.3).",
+  "packages": {
+    "v10": {
+      "kind": "myriad-figure",
+      "version": 10,
+      "credits": [
+        {
+          "name": "Anime2.5DRig",
+          "url": "https://github.com/852wa/Anime2.5DRig",
+          "license": "MIT",
+          "copyright": "Copyright (c) 2026 hakoniwa"
+        }
+      ],
+      "pixelCanvas": {
+        "width": 100,
+        "height": 120
+      },
+      "layers": [
+        {
+          "name": "face",
+          "role": "face",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": null,
+          "side": null,
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "bow",
+          "role": "headwear",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": null,
+          "side": null,
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "irides-L",
+          "role": "irides",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": null,
+          "side": "L",
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        }
+      ],
+      "anchors": {
+        "face": {
+          "x0": 25,
+          "y0": 12,
+          "x1": 75,
+          "y1": 78,
+          "cx": 50,
+          "cy": 45
+        },
+        "neckPivot": {
+          "x": 50,
+          "y": 80
+        },
+        "neckTop": 76,
+        "neckBottom": 90,
+        "bodyPivot": {
+          "x": 50,
+          "y": 110
+        },
+        "mouth": {
+          "x0": 42,
+          "y0": 60,
+          "x1": 58,
+          "y1": 66,
+          "cx": 50,
+          "cy": 63
+        },
+        "faceScale": 1
+      },
+      "mouthProfile": {
+        "version": 1,
+        "source": "alpha-contour",
+        "silhouettes": [
+          {
+            "material": "mouthClose",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthOpen",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthWide",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthRound",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthNarrow",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthManiac",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          }
+        ],
+        "bridges": [
+          {
+            "first": "mouthClose",
+            "second": "mouthOpen",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthClose",
+            "second": "mouthWide",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthClose",
+            "second": "mouthRound",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthClose",
+            "second": "mouthNarrow",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthClose",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthOpen",
+            "second": "mouthWide",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthOpen",
+            "second": "mouthRound",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthOpen",
+            "second": "mouthNarrow",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthOpen",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthWide",
+            "second": "mouthRound",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthWide",
+            "second": "mouthNarrow",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthWide",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthRound",
+            "second": "mouthNarrow",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthRound",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthNarrow",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          }
+        ]
+      },
+      "chestProfile": {
+        "version": 2,
+        "enabled": true,
+        "source": "geometry-fallback",
+        "centerX": 50,
+        "centerY": 100,
+        "radiusX": 20,
+        "radiusY": 15,
+        "visibleScale": 0.5,
+        "motionScale": 1,
+        "frequencyScale": 1,
+        "supportScale": 0.45,
+        "garmentMotionScale": 0.65,
+        "confidence": 0
+      },
+      "shellProfile": {
+        "version": 1,
+        "source": "anchor-derived",
+        "enabled": true,
+        "blend": 0.5,
+        "head": {
+          "centerX": 50,
+          "centerY": 40,
+          "radiusX": 25,
+          "radiusY": 30,
+          "radiusZ": 18
+        },
+        "faceProfile": {
+          "enabled": true,
+          "startY": 10,
+          "endY": 80,
+          "points": [
+            {
+              "v": 0.06,
+              "z": 0.1
+            },
+            {
+              "v": 0.42,
+              "z": 0.1
+            },
+            {
+              "v": 0.62,
+              "z": 0.1
+            },
+            {
+              "v": 0.78,
+              "z": 0.1
+            },
+            {
+              "v": 0.97,
+              "z": 0.1
+            }
+          ]
+        },
+        "hair": {
+          "centerX": 50,
+          "centerY": 38,
+          "radiusX": 28,
+          "radiusY": 33,
+          "radiusZ": 19,
+          "frontGap": 0.18,
+          "frontBulge": 1,
+          "backDepth": 0.35,
+          "crownRound": 0,
+          "hairlinePin": {
+            "enabled": true,
+            "mode": "strand-roots",
+            "centerX": 0,
+            "centerY": -0.45,
+            "halfWidth": 1.1,
+            "halfHeight": 0.32,
+            "feather": 0.06
+          }
+        },
+        "torso": {
+          "enabled": true,
+          "blend": 0.5,
+          "centerX": 50,
+          "radiusX": 40,
+          "radiusZ": 25
+        },
+        "poseCorrections": [
+          {
+            "surface": "head",
+            "at": {
+              "headYaw": 0.8,
+              "headPitch": -0.6
+            },
+            "patches": [
+              {
+                "x": 0,
+                "y": 0,
+                "radiusX": 0.6,
+                "radiusY": 0.4,
+                "dx": 0.05,
+                "dy": -0.04
+              }
+            ]
+          },
+          {
+            "surface": "front-hair",
+            "at": {
+              "headPitch": 0.5,
+              "lidCloseL": 1,
+              "jaw": 0.4
+            },
+            "patches": [
+              {
+                "x": 0,
+                "y": 0,
+                "radiusX": 0.6,
+                "radiusY": 0.4,
+                "dx": 0.05,
+                "dy": -0.04
+              }
+            ]
+          }
+        ]
+      },
+      "figureStance": "ground"
+    },
+    "v10-own": {
+      "kind": "myriad-figure",
+      "version": 10,
+      "credits": [
+        {
+          "name": "Anime2.5DRig",
+          "url": "https://github.com/852wa/Anime2.5DRig",
+          "license": "MIT",
+          "copyright": "Copyright (c) 2026 hakoniwa"
+        }
+      ],
+      "pixelCanvas": {
+        "width": 100,
+        "height": 120
+      },
+      "layers": [
+        {
+          "name": "face",
+          "role": "face",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": null,
+          "side": null,
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "eyewhite-L",
+          "role": "eyewhite",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "eyeOpen",
+          "side": "L",
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "eyelash-L",
+          "role": "eyelash",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "eyeOpen",
+          "side": "L",
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "eye-close-L",
+          "role": "eye-close",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "eyeClose",
+          "side": "L",
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "eye-smile-L",
+          "role": "eye-close",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "eyeClose",
+          "side": "L",
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "eyewhite-R",
+          "role": "eyewhite",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "eyeOpen",
+          "side": "R",
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "eyelash-R",
+          "role": "eyelash",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "eyeOpen",
+          "side": "R",
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "mouth-close",
+          "role": "mouth-close",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "mouthClose",
+          "side": null,
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "mouth-own-fill",
+          "role": "mouth-open",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "mouthOpen",
+          "side": null,
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "mouth-own-tongue",
+          "role": "mouth-open",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "mouthOpen",
+          "side": null,
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "mouth-own-teeth",
+          "role": "mouth-open",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "mouthOpen",
+          "side": null,
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        },
+        {
+          "name": "mouth-own-line",
+          "role": "mouth-open",
+          "depth": 1,
+          "group": "head",
+          "phys": null,
+          "fade": "mouthOpen",
+          "side": null,
+          "x": 20,
+          "y": 10,
+          "w": 60,
+          "h": 70,
+          "atlas": {
+            "x": 0,
+            "y": 0,
+            "w": 0.5,
+            "h": 0.5
+          },
+          "strands": []
+        }
+      ],
+      "anchors": {
+        "face": {
+          "x0": 25,
+          "y0": 12,
+          "x1": 75,
+          "y1": 78,
+          "cx": 50,
+          "cy": 45
+        },
+        "neckPivot": {
+          "x": 50,
+          "y": 80
+        },
+        "neckTop": 76,
+        "neckBottom": 90,
+        "bodyPivot": {
+          "x": 50,
+          "y": 110
+        },
+        "mouth": {
+          "x0": 42,
+          "y0": 60,
+          "x1": 58,
+          "y1": 66,
+          "cx": 50,
+          "cy": 63
+        },
+        "faceScale": 1
+      },
+      "mouthProfile": {
+        "version": 1,
+        "source": "alpha-contour",
+        "silhouettes": [
+          {
+            "material": "mouthClose",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthOpen",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthWide",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthRound",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthNarrow",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          },
+          {
+            "material": "mouthManiac",
+            "centerX": 50,
+            "centerY": 63,
+            "width": 16,
+            "height": 6,
+            "leftCornerY": 63,
+            "rightCornerY": 63,
+            "fillRatio": 0.5,
+            "aperture": 0.5
+          }
+        ],
+        "bridges": [
+          {
+            "first": "mouthClose",
+            "second": "mouthOpen",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthClose",
+            "second": "mouthWide",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthClose",
+            "second": "mouthRound",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthClose",
+            "second": "mouthNarrow",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthClose",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthOpen",
+            "second": "mouthWide",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthOpen",
+            "second": "mouthRound",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthOpen",
+            "second": "mouthNarrow",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthOpen",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthWide",
+            "second": "mouthRound",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthWide",
+            "second": "mouthNarrow",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthWide",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthRound",
+            "second": "mouthNarrow",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthRound",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          },
+          {
+            "first": "mouthNarrow",
+            "second": "mouthManiac",
+            "widthScale": 1,
+            "heightScale": 1,
+            "neutralization": 0,
+            "centerOffsetX": 0,
+            "centerOffsetY": 0
+          }
+        ]
+      },
+      "chestProfile": {
+        "version": 2,
+        "enabled": true,
+        "source": "geometry-fallback",
+        "centerX": 50,
+        "centerY": 100,
+        "radiusX": 20,
+        "radiusY": 15,
+        "visibleScale": 0.5,
+        "motionScale": 1,
+        "frequencyScale": 1,
+        "supportScale": 0.45,
+        "garmentMotionScale": 0.65,
+        "confidence": 0
+      },
+      "shellProfile": {
+        "version": 1,
+        "source": "anchor-derived",
+        "enabled": true,
+        "blend": 0.5,
+        "head": {
+          "centerX": 50,
+          "centerY": 40,
+          "radiusX": 25,
+          "radiusY": 30,
+          "radiusZ": 18
+        },
+        "faceProfile": {
+          "enabled": true,
+          "startY": 10,
+          "endY": 80,
+          "points": [
+            {
+              "v": 0.06,
+              "z": 0.1
+            },
+            {
+              "v": 0.42,
+              "z": 0.1
+            },
+            {
+              "v": 0.62,
+              "z": 0.1
+            },
+            {
+              "v": 0.78,
+              "z": 0.1
+            },
+            {
+              "v": 0.97,
+              "z": 0.1
+            }
+          ]
+        },
+        "hair": {
+          "centerX": 50,
+          "centerY": 38,
+          "radiusX": 28,
+          "radiusY": 33,
+          "radiusZ": 19,
+          "frontGap": 0.18,
+          "frontBulge": 1,
+          "backDepth": 0.35,
+          "crownRound": 0,
+          "hairlinePin": {
+            "enabled": true,
+            "mode": "strand-roots",
+            "centerX": 0,
+            "centerY": -0.45,
+            "halfWidth": 1.1,
+            "halfHeight": 0.32,
+            "feather": 0.06
+          }
+        },
+        "torso": {
+          "enabled": true,
+          "blend": 0.5,
+          "centerX": 50,
+          "radiusX": 40,
+          "radiusZ": 25
+        },
+        "poseCorrections": [
+          {
+            "surface": "head",
+            "at": {
+              "headYaw": 0.8,
+              "headPitch": -0.6
+            },
+            "patches": [
+              {
+                "x": 0,
+                "y": 0,
+                "radiusX": 0.6,
+                "radiusY": 0.4,
+                "dx": 0.05,
+                "dy": -0.04
+              }
+            ]
+          },
+          {
+            "surface": "front-hair",
+            "at": {
+              "headPitch": 0.5,
+              "lidCloseL": 1,
+              "jaw": 0.4
+            },
+            "patches": [
+              {
+                "x": 0,
+                "y": 0,
+                "radiusX": 0.6,
+                "radiusY": 0.4,
+                "dx": 0.05,
+                "dy": -0.04
+              }
+            ]
+          }
+        ]
+      },
+      "figureStance": "ground",
+      "drawing": {
+        "version": 1,
+        "clips": [
+          {
+            "layers": [
+              "mouth-own-tongue"
+            ],
+            "inside": [
+              "mouth-own-fill"
+            ]
+          },
+          {
+            "layers": [
+              "mouth-own-teeth"
+            ],
+            "inside": [
+              "mouth-own-fill"
+            ],
+            "outside": [
+              "face"
+            ]
+          }
+        ],
+        "ownFace": {
+          "version": 1,
+          "eyes": {
+            "L": {
+              "lash": [
+                "eyelash-L"
+              ],
+              "white": [
+                "eyewhite-L"
+              ],
+              "shut": [
+                "eye-close-L"
+              ],
+              "smile": [
+                "eye-smile-L"
+              ],
+              "open": {
+                "x0": 30,
+                "x1": 45,
+                "y": [
+                  40,
+                  38,
+                  40
+                ]
+              },
+              "shutLine": {
+                "x0": 30,
+                "x1": 45,
+                "y": [
+                  46,
+                  47
+                ]
+              },
+              "smileLine": {
+                "x0": 30,
+                "x1": 45,
+                "y": [
+                  45,
+                  42,
+                  45
+                ]
+              },
+              "lower": {
+                "x0": 30,
+                "x1": 45,
+                "y": [
+                  46,
+                  48,
+                  46
+                ]
+              },
+              "lashWidth": 2,
+              "lineWidth": 0.1
+            }
+          },
+          "mouth": {
+            "closed": [
+              "mouth-close"
+            ],
+            "rest": {
+              "x0": 30,
+              "x1": 45,
+              "y": [
+                63,
+                64,
+                63
+              ]
+            },
+            "fill": "mouth-own-fill",
+            "line": "mouth-own-line",
+            "tongue": "mouth-own-tongue",
+            "teeth": "mouth-own-teeth",
+            "lineWidth": 1,
+            "ah": {
+              "x0": 40,
+              "x1": 60,
+              "upper": [
+                60,
+                60,
+                60
+              ],
+              "lower": [
+                60,
+                72,
+                60
+              ],
+              "teeth": 0,
+              "tongue": 1
+            },
+            "ee": {
+              "x0": 40,
+              "x1": 60,
+              "upper": [
+                61,
+                61,
+                61,
+                61
+              ],
+              "lower": [
+                61,
+                66,
+                66,
+                61
+              ],
+              "teeth": 0,
+              "tongue": 1
+            },
+            "talk": {
+              "open": [
+                12,
+                8
+              ],
+              "wide": [
+                16,
+                5
+              ],
+              "round": [
+                1,
+                9
+              ],
+              "narrow": [
+                10,
+                8192
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
   "cases": [
     {
       "name": "a canvas of no whole size",
@@ -1669,6 +2874,1662 @@
             0
           ]
         ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "version 10 with no drawing",
+      "package": "v10",
+      "valid": true
+    },
+    {
+      "name": "version 10 with an empty drawing",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1
+          }
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "version 10 with switches and clips",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face"
+              },
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": -0.4,
+                "back": -0.3,
+                "under": "face"
+              }
+            ],
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "inside": [
+                  "face"
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "a switch of the least margin",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.3,
+                "back": 0.28,
+                "under": "face"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "a switch at once, over what it passes",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "over": "face",
+                "seconds": 0
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "a clip outside alone",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "outside": [
+                  "face",
+                  "irides-L"
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "version 9 with a drawing, which means nothing there",
+      "package": "v10",
+      "set": [
+        [
+          "/version",
+          9
+        ],
+        [
+          "/drawing",
+          "anything"
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "a drawing that is null",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          null
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a drawing that is a list",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          []
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a drawing of no version",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "switches": []
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a drawing of another version",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 2
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a drawing with a field no player reads",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "unread": {}
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch with a field no player reads",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face",
+                "ease": "in"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a clip with a field no player reads",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "outside": [
+                  "face"
+                ],
+                "note": 1
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "switches that are null",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": null
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "clips that are an object",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": {}
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch of a layer it has not",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "hat"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch to a place it has not",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "hat"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch of no layer",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch with no place",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch with two places",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face",
+                "over": "face"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch with a second place that is null",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face",
+                "over": null
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch under itself",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "bow"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch by another axis",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headRoll",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch with no margin",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.4,
+                "under": "face"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch with too thin a margin",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.39,
+                "under": "face"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch past the full turn",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 1.2,
+                "back": 0.3,
+                "under": "face"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch at an angle written as a text",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": "0.4",
+                "back": 0.3,
+                "under": "face"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch too slow",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face",
+                "seconds": 3
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch of negative seconds",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face",
+                "seconds": -0.1
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch of null seconds",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face",
+                "seconds": null
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a clip to nothing named",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a clip to an empty list",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "inside": []
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a clip to a null list",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "inside": null,
+                "outside": [
+                  "face"
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a clip to itself",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "outside": [
+                  "bow"
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a layer in two clips",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "inside": [
+                  "face"
+                ]
+              },
+              {
+                "layers": [
+                  "bow"
+                ],
+                "outside": [
+                  "face"
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a clipped iris",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "irides-L"
+                ],
+                "inside": [
+                  "face"
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a clip to more names than there may be layers",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "inside": [
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face",
+                  "face"
+                ]
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "eyes and a mouth of her own",
+      "package": "v10-own",
+      "valid": true
+    },
+    {
+      "name": "an own face of nothing",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace",
+          {
+            "version": 1
+          }
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "an own eye alone",
+      "package": "v10-own",
+      "remove": [
+        "/drawing/ownFace/mouth"
+      ],
+      "valid": true
+    },
+    {
+      "name": "an own mouth alone",
+      "package": "v10-own",
+      "remove": [
+        "/drawing/ownFace/eyes"
+      ],
+      "valid": true
+    },
+    {
+      "name": "an own face with a field no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/brows",
+          {}
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "own eyes with a side no figure has",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/M",
+          {}
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye with a field no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/gleam",
+          3
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye's line with a field no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/open/bend",
+          1
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own mouth with a field no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/gums",
+          "face"
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a vowel with a field no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/ah/lips",
+          0.5
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a mouth speaking a shape no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/talk/pout",
+          [
+            4,
+            4
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye shut by its smile alone, two layers of one name",
+      "package": "v10-own",
+      "set": [
+        [
+          "/layers/3/name",
+          "eye-smile-L"
+        ]
+      ],
+      "remove": [
+        "/drawing/ownFace/eyes/L/shut"
+      ],
+      "valid": true
+    },
+    {
+      "name": "an own face of another version",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/version",
+          2
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own face that is null",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace",
+          null
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own face whose eyes are a list",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes",
+          []
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye that is null",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L",
+          null
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own mouth that is null",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth",
+          null
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye with no smile",
+      "package": "v10-own",
+      "remove": [
+        "/drawing/ownFace/eyes/L/smile"
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye whose own shut drawing is null",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/shut",
+          null
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye naming a layer it has not",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/lash",
+          [
+            "eyelash"
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye naming no lash",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/lash",
+          []
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye naming a layer twice",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/lash",
+          [
+            "eyelash-L",
+            "eyelash-L"
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye naming the other side's lash",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/lash",
+          [
+            "eyelash-R"
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye whose lash fades as another thing",
+      "package": "v10-own",
+      "set": [
+        [
+          "/layers/2/fade",
+          "eyeClose"
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye with one layer of two so named that does not fade as it",
+      "package": "v10-own",
+      "set": [
+        [
+          "/layers/6/name",
+          "eyelash-L"
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye beside a shut one it does not name",
+      "package": "v10-own",
+      "remove": [
+        "/drawing/ownFace/eyes/L/shut"
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye beside a shut one of no side",
+      "package": "v10-own",
+      "set": [
+        [
+          "/layers/3/side",
+          null
+        ]
+      ],
+      "remove": [
+        "/drawing/ownFace/eyes/L/shut"
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye beside a shut one of the other side",
+      "package": "v10-own",
+      "set": [
+        [
+          "/layers/3/side",
+          "R"
+        ]
+      ],
+      "remove": [
+        "/drawing/ownFace/eyes/L/shut"
+      ],
+      "valid": true
+    },
+    {
+      "name": "an own mouth beside another shape of one",
+      "package": "v10-own",
+      "set": [
+        [
+          "/layers/0/fade",
+          "mouthRound"
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own mouth beside a maniac's",
+      "package": "v10-own",
+      "set": [
+        [
+          "/layers/0/fade",
+          "mouthManiac"
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "an own mouth whose tongue is cut to nothing",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/clips",
+          [
+            {
+              "layers": [
+                "mouth-own-teeth"
+              ],
+              "inside": [
+                "mouth-own-fill"
+              ]
+            }
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own mouth whose teeth are cut to more than its inside",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/clips/1/inside",
+          [
+            "mouth-own-fill",
+            "face"
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own mouth with no clips",
+      "package": "v10-own",
+      "remove": [
+        "/drawing/clips"
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own mouth whose line is its inside",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/line",
+          "mouth-own-fill"
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a line under a pixel wide",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/open/x1",
+          30.9
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a line a pixel wide",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/open/x1",
+          31
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "a line of one value",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/open/y",
+          [
+            40
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a line of 65 values",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/open/y",
+          [
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40
+          ]
+        ]
+      ],
+      "valid": true
+    },
+    {
+      "name": "a line of 66 values",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/open/y",
+          [
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40,
+            40
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a line of a text",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/open/y",
+          [
+            40,
+            "40"
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a line too far off the canvas",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/open/y",
+          [
+            40,
+            16385
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a lash of no width",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/lashWidth",
+          0.09
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a vowel of two values",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/ah/upper",
+          [
+            60,
+            60
+          ]
+        ],
+        [
+          "/drawing/ownFace/mouth/ah/lower",
+          [
+            72,
+            72
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a vowel with more of one lip than the other",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/ah/upper",
+          [
+            60,
+            60,
+            60,
+            60
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a vowel whose lips cross",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/ah/upper",
+          [
+            60,
+            60,
+            60.5
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a vowel all teeth and more",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/ah/teeth",
+          1.01
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a mouth speaking under a pixel wide",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/talk/round",
+          [
+            0.9,
+            9
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a mouth speaking a shape of one length",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/talk/round",
+          [
+            9
+          ]
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a mouth that speaks no narrow shape",
+      "package": "v10-own",
+      "remove": [
+        "/drawing/ownFace/mouth/talk/narrow"
       ],
       "valid": false
     }

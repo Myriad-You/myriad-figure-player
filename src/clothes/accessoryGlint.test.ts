@@ -118,6 +118,13 @@ test('a glint rises quickly, holds, and fades as it shrinks', () => {
   assert.ok(samples[44]!.strength < 0.02)
 })
 
+test('a glint is of its piece\'s package layer, so what the package says of that layer is said of it', () => {
+  const part = Object.assign(gpuLayer('part:0:charm', 'headwear'), { packageName: 'bow' })
+  const glints = new Anime25DAccessoryGlints(fakeGl(), {} as WebGLProgram, [part], 100)
+  for (let frame = 0; !part.followers && frame < 600; frame += 1) glints.update(frame / 30)
+  assert.equal(part.followers?.[0]?.packageName, 'bow')
+})
+
 test('the star is premultiplied white, brightest in its middle, with a longer upright ray', () => {
   const size = 64
   const star = glintStarPixels(size)

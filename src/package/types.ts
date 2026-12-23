@@ -1,15 +1,19 @@
 import type { PoseCorrection, PoseCorrectionV7 } from '../head/poseCorrections'
 import type { Anime25DTurnKeyforms } from '../head/turnKeyforms'
+import type { Anime25DDrawing } from './drawing'
 import { isPoseCorrections, isPoseCorrectionsV7 } from '../head/poseCorrections'
 import { isAnime25DTurnKeyforms } from '../head/turnKeyforms'
 import {
   ANIME25D_PLAYBACK_CREDITS_VERSION,
   ANIME25D_PLAYBACK_CURRENT_KIND,
   ANIME25D_PLAYBACK_CURRENT_VERSION,
+  ANIME25D_PLAYBACK_DRAWING_VERSION,
   ANIME25D_PLAYBACK_KIND,
   ANIME25D_PLAYBACK_VERSION,
   ANIME25D_PROJECT_NAME,
 } from './credit'
+import { isDrawing } from './drawing'
+import { ownFaceCells } from './ownFace'
 import { isPieceContent } from './pieces'
 import { isCredits, isEnhancement, isOptionalPartProfile, isPlaybackAnchors, isPlaybackCanvas, isPlaybackLayers, playbackMeshesFit } from './playbackValidation'
 
@@ -471,13 +475,18 @@ export interface Anime25DCredit {
   copyright?: string
 }
 
-/** A package of the current version (docs/format.md), and the form the runtime holds every package in. */
+/**
+ * A package of the current version (docs/format.md), and the form the runtime holds every package in; one of version 10,
+ * which is that and `drawing`, is held as it is.
+ */
 export interface Anime25DPlayback extends Anime25DPlaybackContent<PoseCorrection> {
   kind: typeof ANIME25D_PLAYBACK_CURRENT_KIND
-  version: typeof ANIME25D_PLAYBACK_CURRENT_VERSION
+  version: typeof ANIME25D_PLAYBACK_CURRENT_VERSION | typeof ANIME25D_PLAYBACK_DRAWING_VERSION
   credits: Anime25DCredit[]
   /** The pieces the figure is split into (docs/format.md §5.14.3); absent, its layers name none but by class. */
   pieces?: Anime25DPieceTable
+  /** Version 10 only: how its layers are drawn beyond their array order (docs/format.md §5.15). Read it with drawingOf. */
+  drawing?: Anime25DDrawing
 }
 
 /** A package of version 8: the current version's kind and credits, without pieces. */
@@ -558,12 +567,20 @@ export function isAnime25DPlayback(value: unknown): value is Anime25DPlaybackDoc
         isPlaybackContent(record, isPoseCorrectionsV7)
     case ANIME25D_PLAYBACK_CREDITS_VERSION:
     case ANIME25D_PLAYBACK_CURRENT_VERSION:
+    case ANIME25D_PLAYBACK_DRAWING_VERSION:
       return record.kind === ANIME25D_PLAYBACK_CURRENT_KIND &&
         isCredits(record.credits) &&
-        isPlaybackContent(record, isPoseCorrections, record.version === ANIME25D_PLAYBACK_CURRENT_VERSION)
+        isPlaybackContent(record, isPoseCorrections, record.version !== ANIME25D_PLAYBACK_CREDITS_VERSION) &&
+        (record.version !== ANIME25D_PLAYBACK_DRAWING_VERSION || record.drawing === undefined || isDrawingOf(record as unknown as Anime25DPlayback))
     default:
       return false
   }
+}
+
+/** A version 10 package's drawing, the rest of the package having passed: what it names is there, and the meshes it asks for fit. */
+function isDrawingOf(playback: Anime25DPlayback): boolean {
+  const { drawing, layers, shellProfile } = playback
+  return isDrawing(drawing, layers) && (!drawing.ownFace || playbackMeshesFit(playback, shellProfile, ownFaceCells(drawing)))
 }
 
 function isPlaybackContent(record: Record<string, unknown>, isCorrections: (value: unknown) => boolean, pieces = false): boolean {

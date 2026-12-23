@@ -16,6 +16,7 @@ use std::ops::Range;
 use crate::driver::Key;
 use crate::driving::BasicDriving;
 use crate::mesh::Mesh;
+use crate::own_face::{OwnMouthPart, OwnPart};
 use crate::package::{Rig, RigError, Side};
 use crate::player::{FigurePlayer, Prepared};
 use crate::pose::FigurePose;
@@ -23,7 +24,7 @@ use crate::stage::{Pose, PoseFrame};
 
 /// What this crate draws that a frame here does not carry, as `docs/engine-support.json` lists it (docs/engine-export.md
 /// §3): a plugin cannot show them yet.
-pub const UNSUPPORTED: [&str; 6] = [
+pub const UNSUPPORTED: [&str; 7] = [
     // The modelled gesture arms are drawn by their own pipeline, not here, nor her body's answer to them (her drawn
     // gesture arms, and her answer to them, are in the frame).
     "gesture-arms",
@@ -33,6 +34,9 @@ pub const UNSUPPORTED: [&str; 6] = [
     "tears",
     // The thinking sticker by her head.
     "thinking-sticker",
+    // A layer cut to others by her package (docs/format.md §5.15.2) needs a mask of its own: the frame draws it whole,
+    // but for her own mouth's tongue and teeth (§5.15.3), which it leaves out.
+    "layer-clips",
     // How the atlas is sampled by how large it is drawn (Catmull-Rom up close): the engine's sampler decides.
     "atlas-sampling",
     // `Renderer::glow`, for glasses that add light to the room: the renderer's setting, not the pose's.
@@ -134,7 +138,8 @@ pub enum Clip {
 /// Why a layer is drawn where it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrawKind {
-    /// In its own place in the order.
+    /// In its place in the order; part way of a switch (docs/format.md §5.15.1), in both its places, each at a share of
+    /// its opacity.
     Own,
     /// Again just before her face, as much as it is seen from behind it (`Pose::behind`); faded from its own place.
     Behind,
@@ -218,7 +223,8 @@ pub struct Frame {
     pub masks: Vec<MaskDraw>,
     /// What is drawn, in order.
     pub draws: Vec<Draw>,
-    /// Her jewellery's glints showing now, each right after a draw of `draws`, in its order: at most two.
+    /// Her jewellery's glints showing now, each right after a draw of `draws`, in its order: at most two, each once for every
+    /// place its piece is drawn in.
     pub glints: Vec<Glint>,
     /// The painted mouth's block of the atlas, when it was painted anew since the last frame.
     pub atlas_patch: Option<AtlasPatch>,
@@ -244,6 +250,9 @@ pub(crate) struct Fixed {
     pub crown: Option<(usize, usize, [f32; 4])>,
     /// Each layer drawn however faint (`retainWhenHidden`: an eye white).
     pub retained: Vec<bool>,
+    /// Which layers are drawn on past the lips for a clip to cut (her own mouth's tongue and teeth): not in a frame,
+    /// which cuts nothing.
+    pub past_lips: Vec<bool>,
 }
 
 impl Fixed {
@@ -263,7 +272,9 @@ impl Fixed {
             (c.face, c.back, [c.band.start as f32, c.band.end as f32, r.y, r.h])
         });
         let retained = playback.layers.iter().map(|l| l.name.starts_with("eyewhite")).collect();
-        Fixed { spans, face, brows, front_hair, head_face, crown, retained }
+        let own_face = playback.drawing.as_ref().and_then(|d| d.own_face.as_deref());
+        let past_lips = playback.layers.iter().map(|l| own_face.is_some_and(|own| matches!(own.part(&l.name), Some(OwnPart::Mouth(OwnMouthPart::Tongue | OwnMouthPart::Teeth))))).collect();
+        Fixed { spans, face, brows, front_hair, head_face, crown, retained, past_lips }
     }
 }
 
@@ -333,9 +344,12 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
     let drawn = drawn(&states, &fixed.retained, layer_count);
     let crown = crowned(fixed.crown, count, &drawn, &pose.layers);
     let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..layer_count).collect());
+    let stack = crate::draw_switches::switched_stack(&sequence, playback.drawing.as_deref(), &pose.switched, |i| fixed.spans.get(i).is_some_and(|span| !span.is_empty()), None);
     let brows_after = (pose.brows_over_hair > 0.0 && !fixed.brows.is_empty() && !fixed.head_face.is_empty())
-        .then(|| sequence.iter().rev().find(|&&i| fixed.front_hair.get(i).copied().unwrap_or(false)).copied())
+        .then(|| stack.iter().rposition(|&(i, _)| fixed.front_hair.get(i).copied().unwrap_or(false)))
         .flatten();
+    // How much of a layer each of its places in the stack draws, where what is left of `opacity` there shows at all.
+    let shares = |layer: usize, opacity: f32| stack.iter().filter(move |(i, share)| *i == layer && (*share >= 1.0 || opacity * *share as f32 >= 0.004)).map(|(_, share)| *share as f32);
     let brows_over: Vec<usize> = fixed.brows.iter().copied().filter(|&b| states.get(b).is_some_and(|s| s[0] * pose.brows_over_hair >= 0.004)).collect();
     let brows_share = if brows_after.is_some() { pose.brows_over_hair } else { 0.0 };
     let state = |i: usize| states.get(i).copied().unwrap_or([0.0; 4]);
@@ -370,35 +384,38 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
     };
     let mut draws = Vec::new();
     let face = fixed.face.filter(|_| !behind.is_empty() || crown.is_some());
-    for &i in &sequence {
+    let mut behind_drawn = false;
+    for (at, &(i, share)) in stack.iter().enumerate() {
+        let share = share as f32;
         if i >= layer_count || follows.contains(&i) {
             continue;
         }
         let at_face = face.is_some_and(|f| fixed.spans[i].start == f);
-        if at_face {
+        if at_face && !std::mem::replace(&mut behind_drawn, true) {
             for &(b, opacity) in &behind {
-                draws.push(Draw {
+                draws.extend(shares(b, opacity).map(|share| Draw {
                     layer: b,
                     kind: DrawKind::Behind,
                     triangles: fixed.spans[b].clone(),
-                    opacity,
+                    opacity: opacity * share,
                     tint: tint(b),
                     clip: Clip::None,
                     neck_fade: false,
-                });
+                }));
             }
         }
         let s = state(i);
-        draws.extend(drawn[i].then(|| Draw {
+        let shown = drawn[i] && (share >= 1.0 || fixed.retained[i] || s[0] * share >= 0.004);
+        draws.extend(shown.then(|| Draw {
             layer: i,
             kind: DrawKind::Own,
             triangles: fixed.spans[i].clone(),
-            opacity: s[0],
+            opacity: s[0] * share,
             tint: tint(i),
             clip: eye_clip(s),
             neck_fade: false,
         }));
-        if let Some((_, back, band)) = crown.filter(|_| at_face) {
+        if let Some((_, back, band)) = crown.filter(|_| at_face && shown) {
             let clip = Clip::Crown { start: band[0], end: band[1], atlas_y: band[2], atlas_h: band[3] };
             draws.push(Draw {
                 layer: back,
@@ -410,17 +427,18 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
                 neck_fade: false,
             });
         }
-        if brows_after == Some(i) {
+        if brows_after == Some(at) {
             for &brow in &brows_over {
-                draws.push(Draw {
+                let opacity = state(brow)[0] * brows_share;
+                draws.extend(shares(brow, opacity).map(|share| Draw {
                     layer: brow,
                     kind: DrawKind::BrowOverHair,
                     triangles: fixed.spans[brow].clone(),
-                    opacity: state(brow)[0] * brows_share,
+                    opacity: opacity * share,
                     tint: tint(brow),
                     clip: Clip::FaceCoverage,
                     neck_fade: false,
-                });
+                }));
             }
         }
     }
@@ -429,22 +447,22 @@ pub(crate) fn draw_list(fixed: &Fixed, playback: &crate::package::Playback, mesh
 }
 
 /// The glints of a pose (`Pose::glints`) as `Renderer::draw` draws them, among the draws `draw_list` made of it: each
-/// right after its piece's own draw, but where something else follows the piece there (`Pose::follow`, drawn by no
+/// right after its piece's own draw (each of them, while a switch has it part way), but where something else follows the piece there (`Pose::follow`, drawn by no
 /// frame), its piece is not drawn, or it shows less than a draw does at all (`drawLayer`'s 0.004).
 pub(crate) fn glints_of(pose: &Pose, draws: &[Draw]) -> Vec<Glint> {
     pose.glints
         .iter()
         .filter(|g| !pose.follow.iter().any(|f| f.host == g.layer && !f.layers.is_empty()))
-        .filter_map(|g| {
-            let after = draws.iter().position(|d| d.layer == g.layer && d.kind == DrawKind::Own)?;
-            let opacity = g.strength * draws[after].opacity;
-            let host = draws[after].tint;
-            (opacity >= 0.004).then(|| Glint {
-                layer: g.layer,
-                after,
-                corners: g.corners.map(|c| body_point(pose, c)),
-                tint: [g.tint[0] * host[0], g.tint[1] * host[1], g.tint[2] * host[2]],
-                opacity,
+        .flat_map(|g| {
+            draws.iter().enumerate().filter(|(_, d)| d.layer == g.layer && d.kind == DrawKind::Own).filter_map(move |(after, host)| {
+                let opacity = g.strength * host.opacity;
+                (opacity >= 0.004).then(|| Glint {
+                    layer: g.layer,
+                    after,
+                    corners: g.corners.map(|c| body_point(pose, c)),
+                    tint: [g.tint[0] * host.tint[0], g.tint[1] * host.tint[1], g.tint[2] * host.tint[2]],
+                    opacity,
+                })
             })
         })
         .collect()
@@ -734,6 +752,12 @@ impl FigureCore {
         if pose.cry[1] > 0.001 && self.layout.crying.iter().any(Option::is_some) {
             missing.push("tears");
         }
+        let cut = |i: usize| self.player.rig().playback.drawing.as_ref().is_some_and(|d| d.clip_of(i).is_some());
+        if draws.iter().any(|d| cut(d.layer)) {
+            missing.push("layer-clips");
+        }
+        // Uncut they would lie over her face, many times as large as her mouth: it speaks without them.
+        draws.retain(|d| !self.fixed.past_lips[d.layer]);
         let glints = glints_of(pose, &draws);
         Frame { positions, masks, draws, glints, atlas_patch, cry: pose.cry, time: pose.time, missing }
     }

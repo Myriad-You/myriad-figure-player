@@ -17,6 +17,11 @@ public enum RigTouchPicking {
         public var start, end: Double
         public var contour: RigNeckSurface.Contour?
     }
+    /// The layers it shows only where one of them lies, and those it does not where one does.
+    public struct Clip: Codable, Sendable {
+        public var inside: [Int]?
+        public var outside: [Int]
+    }
     public struct Crown: Codable, Sendable { public var layerIndex: Int, start, end: Double }
     public struct Layer: Codable, Sendable {
         public var role, kind: String, side: String?
@@ -24,6 +29,8 @@ public enum RigTouchPicking {
         public var opacity: Double, retainWhenHidden: Bool, cryDirection: Double
         public var fade: Fade?, crowns: [Crown]?
         public var mesh: Mesh?
+        /// What it is cut to (docs/format.md §5.15.2).
+        public var clip: Clip? = nil
     }
     public struct MeshHit: Codable, Sendable { public var triangle: Int, u, v: Double }
     public struct Hit: Codable, Sendable { public var triangle: Int, u, v: Double, layerIndex: Int, region: TouchRegion? }
@@ -80,7 +87,8 @@ public enum RigTouchPicking {
         if ["face","eyewhite","iris","eyelash","eyelash-l","eyelash-r","eyebrow","eyebrow-l","eyebrow-r","ears","ears-l","ears-r","mouth","eye-close","eye-close2"].contains(role) { return .face }
         if ["neck","topwear","bottomwear","collar-front","collar-back"].contains(role) { return .body }; return nil
     }
-    public static func visibleHit(x: Double, y: Double, layers: [Layer], atlas: Atlas, frame: Frame) -> Hit? {
+    /// `order`: `layers` as they lie over one another, when not as they come.
+    public static func visibleHit(x: Double, y: Double, layers: [Layer], atlas: Atlas, frame: Frame, order: [Int]? = nil) -> Hit? {
         func hit(_ layer: Layer) -> MeshHit? { layer.mesh.flatMap { meshHit(x: x,y: y,mesh: $0,frame: frame) } }
         func alphaAt(_ h: MeshHit) -> Double { alpha(atlas,u: h.u,v: h.v) }
         func eyeVisible(_ side: String?) -> Bool {
@@ -90,19 +98,23 @@ public enum RigTouchPicking {
                 return alphaAt(h) >= 0.25
             }
         }
-        for index in layers.indices.reversed() {
+        func touches(_ among: [Int]) -> Bool { among.contains { i in hit(layers[i]).map { alphaAt($0) >= 0.5 } ?? false } }
+        // What it is cut to does not lie there, or what it is cut out of does.
+        func cutAway(_ layer: Layer) -> Bool { layer.clip.map { clip in clip.inside.map { !touches($0) } ?? false || touches(clip.outside) } ?? false }
+        for index in (order ?? Array(layers.indices)).reversed() {
             let l = layers[index]
             guard l.opacity.isFinite, l.opacity >= 0.004, l.cryDirection == 0, let h = hit(l) else { continue }
             if l.kind == "iris", !eyeVisible(l.side) { continue }
             if let crowns = l.crowns, alphaAt(h) >= 0.25 {
                 for crown in crowns.reversed() where layers.indices.contains(crown.layerIndex) {
                     let hair = layers[crown.layerIndex]
-                    guard hair.opacity.isFinite, hair.opacity >= 0.004, let hh = hit(hair), hair.atlas.h > 0 else { continue }
+                    guard hair.opacity.isFinite, hair.opacity >= 0.004, !cutAway(hair), let hh = hit(hair), hair.atlas.h > 0 else { continue }
                     let localY = (hh.v - hair.atlas.y) / hair.atlas.h
                     let t = crown.end > crown.start ? max(0,min(1,(localY - crown.start) / (crown.end - crown.start))) : 0
                     if alphaAt(hh) * hair.opacity * (1 - t * t * (3 - 2 * t)) >= 0.1 { return .init(triangle: hh.triangle,u: hh.u,v: hh.v,layerIndex: crown.layerIndex,region: region(role: hair.role)) }
                 }
             }
+            if cutAway(l) { continue }
             if alphaAt(h) * l.opacity * neckOpacity(l,hit: h) < 0.1 { continue }
             return .init(triangle: h.triangle,u: h.u,v: h.v,layerIndex: index,region: region(role: l.role))
         }
@@ -137,36 +149,45 @@ public enum RigTouchPicking {
 /// The same geometry and original atlas as the Metal scene, sampled only on contact.
 public struct RigSceneTouchSurface: Sendable {
     public let geometry: RigSceneGeometry, atlas: RigTouchPicking.Atlas
+    /// What her package's switches move and its clips cut, by where its layers are in `geometry`.
+    private let drawing: RigDrawing.Bound?
     public init(geometry: RigSceneGeometry) {
-        self.geometry = geometry; let image = geometry.artwork.atlas.straight
+        self.geometry = geometry
+        drawing = geometry.artwork.document.drawing?.bound(to: geometry.layers.enumerated().map { ($0.offset,$0.element.entry.source.packageName) })
+        let image = geometry.artwork.atlas.straight
         atlas = .init(alpha: stride(from: 3,to: image.pixels.count,by: 4).map { image.pixels[$0] },width: image.width,height: image.height)
     }
     public func layers(_ frame: RigSceneMotion.Frame) -> [RigTouchPicking.Layer]? {
         guard frame.layers.map(\.id) == geometry.layers.map(\.id) else { return nil }
-        return zip(geometry.layers,frame.layers).map { g, f in
+        return geometry.layers.indices.map { i in
+            let g = geometry.layers[i], f = frame.layers[i]
             let s = g.entry.source, collar = s.renderKind == .neck ? frame.collar : nil
             let fade = geometry.artwork.neckLayout.surface.flatMap { $0.neckID == g.id ? RigTouchPicking.Fade(start: $0.fadeStart,end: $0.fadeEnd,contour: $0.contour) : nil }
             let crowns = geometry.crowns[g.id].flatMap { c in geometry.layers.firstIndex { $0.id == c.hostID }.map { [RigTouchPicking.Crown(layerIndex: $0,start: c.band.start,end: c.band.end)] } }
             return .init(role: s.role,kind: s.renderKind.rawValue,side: s.side,atlas: s.atlas,opacity: f.opacity,retainWhenHidden: s.name.hasPrefix("eyewhite"),cryDirection: s.fade == "eyeCry" ? 1 : 0,fade: fade,crowns: crowns,
-                         mesh: .init(positions: collar?.deformed ?? f.positions,atlasUvs: collar?.atlasUVs ?? g.atlasUvs,indices: collar?.indices ?? g.indices,transform: f.transform))
+                         mesh: .init(positions: collar?.deformed ?? f.positions,atlasUvs: collar?.atlasUVs ?? g.atlasUvs,indices: collar?.indices ?? g.indices,transform: f.transform),
+                         clip: drawing.flatMap { d in d.clipOf[i].map { RigTouchPicking.Clip(inside: d.clips[$0].inside?.sorted(),outside: d.clips[$0].outside.sorted()) } })
         }
     }
     public func hit(_ point: SIMD2<Double>, frame: RigSceneMotion.Frame) -> RigTouchPicking.Hit? {
         // Only on her canvas (touchPointInView).
         let canvas = geometry.artwork.document.pixelCanvas
         guard point.x >= 0, point.y >= 0, point.x < canvas.width, point.y < canvas.height, var layers = layers(frame) else { return nil }
+        // In her own order, not her legs' as they pass (`touchLayers`), but for what her package's switches have moved: part
+        // way, where most of it is (`drawnTouchLayers`).
+        let order = drawing?.stack(Array(layers.indices),shares: frame.switched.map { ($0 + 0.5).rounded(.down) }).map(\.id)
         let arms = Arm3D.touched(frame.arms, at: .init(point.x, point.y)), body = RigTouchPicking.Frame(pivotX: frame.bodyPivot.x,pivotY: frame.bodyPivot.y,cosine: cos(frame.bodyRoll),sine: sin(frame.bodyRoll),bendHeight: frame.bodyBendHeight,bodyLift: frame.bodyLift)
         for (on, over) in arms.up {
             for ids in over where !ids.isEmpty {
                 // (The rest as if hidden, not left out: a layer names others by their places.)
                 var among = layers
                 for (i, layer) in geometry.layers.enumerated() where !ids.contains(layer.id) { among[i].opacity = 0 }
-                if let hit = RigTouchPicking.visibleHit(x: point.x,y: point.y,layers: among,atlas: atlas,frame: body) { return hit }
+                if let hit = RigTouchPicking.visibleHit(x: point.x,y: point.y,layers: among,atlas: atlas,frame: body,order: order) { return hit }
             }
             // (An arm in the round has no place on the atlas to tell.)
             if let on, let layer = geometry.layers.firstIndex(where: { $0.id == on }) { return .init(triangle: 0,u: 0,v: 0,layerIndex: layer,region: RigTouchPicking.region(role: layers[layer].role)) }
         }
         for (i, layer) in geometry.layers.enumerated() { if let opacity = arms.opacity[layer.id] { layers[i].opacity = opacity } }
-        return RigTouchPicking.visibleHit(x: point.x,y: point.y,layers: layers,atlas: atlas,frame: body)
+        return RigTouchPicking.visibleHit(x: point.x,y: point.y,layers: layers,atlas: atlas,frame: body,order: order)
     }
 }

@@ -94,6 +94,8 @@ pub enum Skip {
     ReferenceMissing,
     /// Taking it off would leave no layers.
     WouldEmpty,
+    /// What another layer is drawn only inside of (`drawing`'s `inside`, playback version 10 on) would all go with it.
+    HoldsOthers,
     /// Its new stacking place would fall outside the coordinates the format allows.
     OutOfRange,
     /// A new moving part would pass the most `partProfile` holds (`MAX_PARTS`).
@@ -295,8 +297,15 @@ fn field<'a>(layer: &'a Value, key: &str) -> Option<&'a str> {
 /// Before it those fields mean nothing (docs/format.md §2.5), and a layer is found by its name or role alone.
 pub const PIECES_VERSION: u64 = 9;
 
+/// The first playback version that says how its layers are drawn beyond their order (`drawing`, docs/format.md §5.15).
+const DRAWING_VERSION: u64 = 10;
+
 fn has_pieces(playback: &Map<String, Value>) -> bool {
-    playback.get("version").and_then(Value::as_u64).is_some_and(|version| version >= PIECES_VERSION)
+    from_version(playback, PIECES_VERSION)
+}
+
+fn from_version(playback: &Map<String, Value>, first: u64) -> bool {
+    playback.get("version").and_then(Value::as_f64).is_some_and(|version| version >= first as f64)
 }
 
 /// The piece a layer names, on a playback that has pieces.
@@ -332,7 +341,7 @@ fn piece_entry_mut<'a>(playback: &'a mut Map<String, Value>, id: &str) -> Option
 }
 
 /// The target's layers, when there are any and every one is worn or held: of an editable role, and not of a piece the
-/// table calls part of the body (skin left in a garment's coarse layer).
+/// table calls part of the body (skin left in a garment's coarse layer), nor drawn as her own eyes or mouth.
 fn editable(playback: &Map<String, Value>, target: &str) -> Result<Vec<usize>, Skip> {
     let found = targets(playback, target);
     if found.is_empty() {
@@ -345,9 +354,23 @@ fn editable(playback: &Map<String, Value>, target: &str) -> Result<Vec<usize>, S
         let body = piece_of(layer, pieces)
             .and_then(|piece| piece_entry(playback, piece))
             .is_some_and(|entry| field(entry, "kind") == Some("body"));
-        role && !body
+        role && !body && !own_face(playback, field(layer, "name").unwrap_or(""))
     };
     if found.iter().all(worn) { Ok(found) } else { Err(Skip::NotEditable) }
+}
+
+/// Whether her own eyes or mouth (version 10's `drawing.ownFace`, docs/format.md §5.15.3) are drawn by the layers `name`:
+/// they are taken along its lines, which no edit draws again.
+fn own_face(playback: &Map<String, Value>, name: &str) -> bool {
+    fn names(value: &Value, name: &str) -> bool {
+        match value {
+            Value::String(text) => text == name,
+            Value::Array(items) => items.iter().any(|item| names(item, name)),
+            Value::Object(fields) => fields.values().any(|field| names(field, name)),
+            _ => false,
+        }
+    }
+    from_version(playback, DRAWING_VERSION) && playback.get("drawing").and_then(|drawing| drawing.get("ownFace")).is_some_and(|own| names(own, name))
 }
 
 fn without(list: &mut Vec<Value>, drop: &[usize]) {
@@ -366,6 +389,9 @@ fn remove(playback: &mut Map<String, Value>, target: &str, work: &mut added::Wor
     };
     if found.len() == layers(playback).len() {
         return Ok(Outcome::Skipped(Skip::WouldEmpty));
+    }
+    if holds_others(playback, &found) {
+        return Ok(Outcome::Skipped(Skip::HoldsOthers));
     }
     // Its pixels in other layers (version 9's `pieceRegions`) go with it: cleared there, and the regions dropped.
     let holders = regions_of(playback, target, &found);
@@ -411,6 +437,7 @@ fn remove(playback: &mut Map<String, Value>, target: &str, work: &mut added::Wor
     if let Some(parts) = playback.get_mut("partProfile").and_then(|profile| profile.get_mut("parts")).and_then(Value::as_array_mut) {
         parts.retain(|part| field(part, "layer").is_none_or(|layer| !names.iter().any(|name| name == layer)));
     }
+    undraw(playback, &names);
     if own_piece {
         for keys in ["turnKeyforms", "bodyTurnKeyforms"] {
             if let Some(keys) = playback.get_mut(keys).and_then(Value::as_object_mut) {
@@ -422,6 +449,81 @@ fn remove(playback: &mut Map<String, Value>, target: &str, work: &mut added::Wor
         }
     }
     Ok(Outcome::Done)
+}
+
+/// Whether taking the layers at `found` off would leave a layer drawn only inside of others (version 10's
+/// `drawing.clips`, docs/format.md §5.15.2) with none of those: it would show nowhere, and a clip cannot say that.
+fn holds_others(playback: &Map<String, Value>, found: &[usize]) -> bool {
+    if !from_version(playback, DRAWING_VERSION) {
+        return false;
+    }
+    let left: Vec<&str> = layers(playback).iter().enumerate().filter(|(index, _)| !found.contains(index)).filter_map(|(_, layer)| field(layer, "name")).collect();
+    let some_left = |clip: &Value, key: &str| clip.get(key).and_then(Value::as_array).map(|names| names.iter().any(|name| name.as_str().is_some_and(|name| left.contains(&name))));
+    let clips = playback.get("drawing").and_then(|drawing| drawing.get("clips")).and_then(Value::as_array);
+    clips.into_iter().flatten().any(|clip| some_left(clip, "layers") == Some(true) && some_left(clip, "inside") == Some(false))
+}
+
+/// Takes the layers `removed` out of a playback's `drawing` (version 10's, docs/format.md §5.15), which may name none that is not
+/// there: out of what is moved and what is cut, and out of what others are cut to. A move or a cut left with no layer to
+/// move or cut, a move with no place left to move to, and a cut left with nothing to keep off go with them. (A name
+/// another layer still has stays; `holds_others` has refused what would leave a layer nothing to be inside of.)
+fn undraw(playback: &mut Map<String, Value>, removed: &[String]) {
+    if !from_version(playback, DRAWING_VERSION) {
+        return;
+    }
+    let left: Vec<String> = layers(playback).iter().filter_map(|layer| field(layer, "name")).map(str::to_owned).collect();
+    let gone = |name: &Value| name.as_str().is_some_and(|name| removed.iter().any(|r| r == name) && !left.iter().any(|l| l == name));
+    let Some(drawing) = playback.get_mut("drawing").and_then(Value::as_object_mut) else { return };
+    // Drops those gone from the list `key`, and the list once it is empty; whether it is there still.
+    let thin = |item: &mut Map<String, Value>, key: &str| {
+        let Some(list) = item.get_mut(key).and_then(Value::as_array_mut) else { return false };
+        list.retain(|name| !gone(name));
+        let some = !list.is_empty();
+        if !some {
+            item.remove(key);
+        }
+        some
+    };
+    if let Some(switches) = drawing.get_mut("switches").and_then(Value::as_array_mut) {
+        switches.retain_mut(|item| item.as_object_mut().is_none_or(|item| thin(item, "layers") && !["under", "over"].iter().any(|key| item.get(*key).is_some_and(gone))));
+    }
+    if let Some(clips) = drawing.get_mut("clips").and_then(Value::as_array_mut) {
+        clips.retain_mut(|item| {
+            item.as_object_mut().is_none_or(|item| {
+                let (inside, outside) = (thin(item, "inside"), thin(item, "outside"));
+                thin(item, "layers") && (inside || outside)
+            })
+        });
+    }
+}
+
+/// Has a new layer `name`, holding pixels that were `source`'s and lying directly over it, drawn as they were or as what
+/// they join (`like`; the source again for a piece of its own): moved and cut where `like` is, cutting others where
+/// `source` does, and under what is moved to just over `source`.
+fn draw_as(playback: &mut Map<String, Value>, name: &str, source: &str, like: &str) {
+    if !from_version(playback, DRAWING_VERSION) {
+        return;
+    }
+    let Some(drawing) = playback.get_mut("drawing").and_then(Value::as_object_mut) else { return };
+    // Puts it beside `of` in the list `key`; whether `of` is there.
+    let beside = |item: &mut Value, key: &str, of: &str| {
+        let Some(names) = item.get_mut(key).and_then(Value::as_array_mut).filter(|names| names.iter().any(|n| n == of)) else { return false };
+        names.push(Value::from(name));
+        true
+    };
+    for item in drawing.get_mut("switches").and_then(Value::as_array_mut).into_iter().flatten() {
+        if !beside(item, "layers", like) && item.get("over").is_some_and(|over| over == source) {
+            item["over"] = Value::from(name);
+        }
+    }
+    for item in drawing.get_mut("clips").and_then(Value::as_array_mut).into_iter().flatten() {
+        // (Where its pixels cut what it joins they go on doing so, and are not cut themselves: the source is clear there
+        // now, and nothing is cut to itself.)
+        let (inside, outside) = (beside(item, "inside", source), beside(item, "outside", source));
+        if !inside && !outside {
+            beside(item, "layers", like);
+        }
+    }
 }
 
 /// The target's layers as `editable` finds them; none for a piece only other layers hold part of (version 9's

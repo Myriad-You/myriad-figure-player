@@ -4,7 +4,7 @@ Myriad 2.5D 形象渲染层的 Swift/Metal 实现：读入并校验一套 rig �
 
 ## 边界
 
-- **本包负责**：读包与校验（`RigPreviewAsset`，第 7、8、9 版播放包，第 9 版的件照 §5.14.5 画、照 TS 版摆动，见 [docs/format.md](../docs/format.md)）、场景绑定、舞台 `RigSceneMotion`（`step` 走物理，`present` 出一帧几何与材质）、驱动接口 `RigDriving` 与基础驱动 `RigBasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动，以及闭眼两张图的交替和虹膜回弹的步进）、把两者装在一起的 `RigFigurePlayer`（按 TS 的时钟追帧、头身惯性、姿态与抬手时身体的回应）、触摸命中、渲染器 `RigSceneRenderer`，以及运行时画嘴、画特殊眼用的表情形状像素函数。
+- **本包负责**：读包与校验（`RigPreviewAsset`，第 7、8、9、10 版播放包，第 9 版起的件照 §5.14.5 画、照 TS 版摆动，第 10 版的换序、裁剪和角色自己的眼和嘴照 §5.15 画，见 [docs/format.md](../docs/format.md)）、场景绑定、舞台 `RigSceneMotion`（`step` 走物理，`present` 出一帧几何与材质）、驱动接口 `RigDriving` 与基础驱动 `RigBasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动，以及闭眼两张图的交替和虹膜回弹的步进）、把两者装在一起的 `RigFigurePlayer`（按 TS 的时钟追帧、头身惯性、姿态与抬手时身体的回应）、触摸命中、渲染器 `RigSceneRenderer`，以及运行时画嘴、画特殊眼用的表情形状像素函数。
 - **与 TS 版的差别**：
   - 换包（`RigFigurePlayer.replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、躯干随点头和呼吸的抬落与俯仰、头壳进场、手臂摆动、头部软体、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余（头发、件与耳饰的摆动、袖子软体等）在新包上从静止开始。手臂接着摆、头和胸部接着颤，但旧包的肩膀、下巴和胸部在哪里不带过来：从新包的位置重新量，头的伸缩按头长、胸部落后的量按脸的大小换算，所以换到位置、大小不同的包时不会被甩一下。胸部弹簧只在相邻两个包的胸部都开着时承接。绑定失败时她原样不动。网页版是边画旧包边分片制作，这里在调用里一次做完。渲染器由宿主按新的 `scene.bindings` 重建，并把旧渲染器的 `lighting` 与 `bustFade` 搬过去（网页版换包时灯光与淡出照旧，只丢掉光照图集，要重新 `setLightAtlas`）。不用 `RigFigurePlayer` 的宿主换包时调 `scene.bind`，`RigBodyPosture` 接着用原来那个。
   - 不给每帧计时：`RigDriving.frame(dropped:cpuMs:)` 只在掉帧时调用，`cpuMs` 为空。

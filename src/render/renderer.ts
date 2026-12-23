@@ -1,10 +1,12 @@
 import type { Anime25DBodyLift } from '../body/bodyLift'
 import type { CollarClipMesh } from '../clothes/collarRuntime'
 import type { Anime25DEditLook } from '../edit/editPreview'
+import type { Anime25DDrawClip } from '../package/drawing'
 import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DFrameWork } from '../player/performanceTelemetry'
 import type { NeckSurfaceContour } from '../skin/neckSurfaceContour'
 import { bodyPitchUniform } from '../body/bodyLift'
+import { ClipMasks } from './clipMasks'
 import { requiredUniform } from './webglRuntime'
 
 const COLLAR_STENCIL = 4
@@ -93,6 +95,8 @@ export interface Anime25DRendererBindings {
   editSelected: WebGLUniformLocation
   /** Canvas-sized eye-white coverage, rebuilt when the drawing buffer resizes. */
   eyeMask: Anime25DEyeMaskTarget
+  /** The masks of a package that cuts layers to others (docs/format.md §5.15.2); absent until one does. */
+  clipMasks?: ClipMasks
 }
 
 /**
@@ -198,13 +202,16 @@ let drawingSurface = false
 export function drawAnime25DFrame(
   gl: WebGL2RenderingContext,
   program: WebGLProgram,
-  bindings: Readonly<Anime25DRendererBindings>,
+  bindings: Anime25DRendererBindings,
   layers: readonly Anime25DRenderableLayer[],
   atlasTexture: WebGLTexture | null,
   collarClip: CollarClipMesh | null,
   frame: Readonly<Anime25DRenderFrame>,
   work?: Anime25DFrameWork,
   surface = false,
+  clips?: readonly Anime25DDrawClip[],
+  /** Each layer once, whole: what the masks are made by, where `layers` has one in two places (a switch part way). */
+  once: readonly Anime25DRenderableLayer[] = layers,
 ): void {
   drawingSurface = surface
   gl.disable(gl.STENCIL_TEST)
@@ -232,7 +239,8 @@ export function drawAnime25DFrame(
   gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
   gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
   const overHairAfter = lastFrontHairShowingBrows(layers)
-  drawEyeMask(gl, bindings, layers, frame, overHairAfter >= 0, work)
+  drawEyeMask(gl, bindings, once, frame, overHairAfter >= 0, work)
+  drawClipMasks(gl, bindings, once, clips, atlasTexture, collarClip, frame, work)
   let behindDrawn = false
   for (let index = 0; index < layers.length; index += 1) {
     const layer = layers[index]
@@ -285,8 +293,11 @@ function drawLayer(
     work.drawCalls += usesOwnGeometry ? 1 : 2
   }
   bindLayerUniforms(gl, bindings, layer, frame, share)
+  // A brow drawn again over the hair (a share of it) is kept to the face's skin instead, by the eye mask.
+  let clipped = share === 1 && clipTo(gl, bindings, layer)
   if (!usesOwnGeometry && collarClip) {
     drawCollarMaskedLayer(gl, bindings, collarClip, opacity)
+    if (clipped) unclip(gl, bindings)
     return
   }
   gl.bindVertexArray(layer.vao)
@@ -329,17 +340,23 @@ function drawLayer(
     gl.stencilMask(0)
     gl.stencilFunc(gl.EQUAL, CROWN_STENCIL, CROWN_STENCIL)
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP)
+    // The hair is cut to its own mask, not the face's.
+    if (clipped) unclip(gl, bindings)
+    clipped = false
     for (const crown of layer.crownOccluders) {
       if (!crown.layer.vao || crown.layer.frameOpacity < 0.004 || crown.layer.editLook?.hidden) continue
       bindLayerUniforms(gl, bindings, crown.layer, frame)
       gl.uniform2f(bindings.crownBand, crown.start, crown.end)
       gl.uniform1f(bindings.cut, 0)
       gl.bindVertexArray(crown.layer.vao)
+      const hairClipped = clipTo(gl, bindings, crown.layer)
       gl.drawElements(gl.TRIANGLES, crown.layer.indexCount, gl.UNSIGNED_SHORT, 0)
+      if (hairClipped) unclip(gl, bindings)
       if (work) work.drawCalls += 1
     }
     gl.disable(gl.STENCIL_TEST)
   }
+  if (clipped) unclip(gl, bindings)
 }
 
 /**
@@ -376,7 +393,9 @@ export function redrawAnime25DLayers(
       gl.bindTexture(gl.TEXTURE_2D, own.texture)
       gl.uniform4f(bindings.ownUv, own.uv[0], own.uv[1], own.uv[2], own.uv[3])
     }
+    const clipped = clipTo(gl, bindings, layer)
     gl.drawElements(gl.TRIANGLES, layer.indexCount, gl.UNSIGNED_SHORT, 0)
+    if (clipped) unclip(gl, bindings)
     if (own) {
       gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
       gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
@@ -443,6 +462,77 @@ function drawEyeMask(
   gl.activeTexture(gl.TEXTURE0)
 }
 
+/** The masks of the package's clips that have a layer showing, painted by the layers each is cut to as they now lie. */
+function drawClipMasks(
+  gl: WebGL2RenderingContext,
+  bindings: Anime25DRendererBindings,
+  layers: readonly Anime25DRenderableLayer[],
+  clips: readonly Anime25DDrawClip[] | undefined,
+  atlasTexture: WebGLTexture,
+  collarClip: CollarClipMesh | null,
+  frame: Readonly<Anime25DRenderFrame>,
+  work?: Anime25DFrameWork,
+): void {
+  if (!clips?.length) {
+    // Another package's.
+    bindings.clipMasks?.dispose()
+    bindings.clipMasks = undefined
+    return
+  }
+  const masks = bindings.clipMasks ??= new ClipMasks(gl)
+  const shown = (clip: Anime25DDrawClip) => layers.some(layer => layer.frameOpacity >= 0.004 && !layer.editLook?.hidden && clip.layers.includes(packageNameOf(layer)))
+  gl.uniform1f(bindings.eyeMaskPass, 1)
+  masks.paint(clips, shown, (names) => {
+    // (A mask made just now was bound here.)
+    gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
+    for (const layer of layers) {
+      // (Nor by one an editor hides: the preview is the figure without it.)
+      if (layer.editLook?.hidden || !names.includes(packageNameOf(layer))) continue
+      // By its drawing alone, however faint it is now, as an eye white is: what fades with its mask fades once.
+      const mesh = anime25DLayerUsesOwnGeometry(layer.renderKind, Boolean(collarClip)) ? layer : collarClip!
+      if (!mesh.vao) continue
+      bindLayerUniforms(gl, bindings, layer, frame)
+      gl.uniform1f(bindings.cut, 0)
+      const own = layer.ownTexture
+      if (own) {
+        gl.bindTexture(gl.TEXTURE_2D, own.texture)
+        gl.uniform4f(bindings.ownUv, own.uv[0], own.uv[1], own.uv[2], own.uv[3])
+      }
+      gl.bindVertexArray(mesh.vao)
+      gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_SHORT, 0)
+      if (own) {
+        gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
+        gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
+      }
+      if (work) work.drawCalls += 1
+    }
+  })
+  gl.uniform1f(bindings.eyeMaskPass, 0)
+}
+
+function packageNameOf(layer: Readonly<Anime25DRenderableLayer>): string {
+  return layer.packageName ?? layer.source.name
+}
+
+/** Cuts what is drawn next to `layer`'s mask, read where an iris reads its eye's; false for a layer without one. */
+function clipTo(gl: WebGL2RenderingContext, bindings: Readonly<Anime25DRendererBindings>, layer: Readonly<Anime25DRenderableLayer>): boolean {
+  const mask = bindings.clipMasks?.of(packageNameOf(layer))
+  // (An iris reads its own mask there.)
+  if (!mask || layer.renderKind === 'iris') return false
+  gl.activeTexture(gl.TEXTURE0 + EYE_MASK_UNIT)
+  gl.bindTexture(gl.TEXTURE_2D, mask.texture)
+  gl.activeTexture(gl.TEXTURE0)
+  gl.uniform2f(bindings.eyeMaskChannel, mask.channel === 0 ? 1 : 0, mask.channel === 1 ? 1 : 0)
+  return true
+}
+
+function unclip(gl: WebGL2RenderingContext, bindings: Readonly<Anime25DRendererBindings>): void {
+  gl.uniform2f(bindings.eyeMaskChannel, 0, 0)
+  gl.activeTexture(gl.TEXTURE0 + EYE_MASK_UNIT)
+  gl.bindTexture(gl.TEXTURE_2D, bindings.eyeMask.texture)
+  gl.activeTexture(gl.TEXTURE0)
+}
+
 function ensureEyeMaskTarget(
   gl: WebGL2RenderingContext,
   target: Anime25DEyeMaskTarget,
@@ -500,6 +590,8 @@ export function disposeAnime25DRendererBindings(
     gl.deleteFramebuffer(bindings.eyeMask.framebuffer)
   }
   if (bindings.eyeMask.texture) gl.deleteTexture(bindings.eyeMask.texture)
+  bindings.clipMasks?.dispose()
+  bindings.clipMasks = undefined
   bindings.eyeMask.framebuffer = null
   bindings.eyeMask.texture = null
   bindings.eyeMask.width = 0
@@ -581,7 +673,9 @@ function drawBehindFace(
       gl.uniform4f(bindings.ownUv, own.uv[0], own.uv[1], own.uv[2], own.uv[3])
     }
     gl.bindVertexArray(layer.vao)
+    const clipped = clipTo(gl, bindings, layer)
     gl.drawElements(gl.TRIANGLES, layer.indexCount, gl.UNSIGNED_SHORT, 0)
+    if (clipped) unclip(gl, bindings)
     if (own) {
       gl.uniform4f(bindings.ownUv, 0, 0, 0, 0)
       gl.bindTexture(gl.TEXTURE_2D, atlasTexture)

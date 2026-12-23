@@ -419,6 +419,107 @@ fn before_pieces_a_layer_s_piece_field_means_nothing() {
 }
 
 #[test]
+fn a_layer_taken_off_is_taken_out_of_the_drawing_too() {
+    // (All of them layers of `package`, as a drawing must have them.)
+    let drawn = |version: u64| {
+        move |manifest: &mut Value| {
+            let playback = &mut manifest["anime25dPlayback"];
+            playback["version"] = json!(version);
+            playback["drawing"] = json!({
+                "version": 1,
+                "switches": [
+                    { "layers": ["earwear:birdcage@l", "neckwear"], "axis": "headYaw", "past": 0.4, "back": 0.3, "under": "front-hair" },
+                    { "layers": ["earwear:birdcage@l"], "axis": "headYaw", "past": 0.4, "back": 0.3, "under": "front-hair" },
+                    { "layers": ["neckwear"], "axis": "headYaw", "past": 0.4, "back": 0.3, "over": "earwear:birdcage@l" }
+                ],
+                "clips": [
+                    { "layers": ["earwear:birdcage@l"], "inside": ["topwear"] },
+                    { "layers": ["neckwear"], "inside": ["topwear", "earwear:birdcage@l"], "outside": ["earwear:birdcage@l", "back-hair"] },
+                    { "layers": ["headwear"], "outside": ["earwear:birdcage@l"] }
+                ]
+            });
+        }
+    };
+    let off = json!([{ "op": "remove", "target": "earwear:birdcage@l" }]);
+    let (manifest, _, outcomes) = run_on(drawn(10), off.clone());
+    assert_eq!(outcomes, [Outcome::Done]);
+    assert_eq!(manifest["anime25dPlayback"]["drawing"], json!({
+        "version": 1,
+        "switches": [{ "layers": ["neckwear"], "axis": "headYaw", "past": 0.4, "back": 0.3, "under": "front-hair" }],
+        "clips": [{ "layers": ["neckwear"], "inside": ["topwear"], "outside": ["back-hair"] }]
+    }));
+    // Before version 10 the field means nothing, and is kept as it came.
+    let (manifest, _, _) = run_on(drawn(9), off);
+    assert_eq!(manifest["anime25dPlayback"]["drawing"]["switches"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn what_another_layer_is_drawn_only_inside_of_is_not_taken_off_before_it() {
+    let inside = |manifest: &mut Value| {
+        manifest["anime25dPlayback"]["version"] = json!(10.0);
+        manifest["anime25dPlayback"]["drawing"] = json!({ "version": 1, "clips": [{ "layers": ["topwear:bow"], "inside": ["neckwear"] }] });
+    };
+    let (manifest, _, outcomes) = run_on(inside, json!([{ "op": "remove", "target": "neckwear" }, { "op": "remove", "target": "topwear:bow" }, { "op": "remove", "target": "neckwear" }]));
+    assert_eq!(outcomes, [Outcome::Skipped(Skip::HoldsOthers), Outcome::Done, Outcome::Done]);
+    assert_eq!(manifest["anime25dPlayback"]["drawing"], json!({ "version": 1, "clips": [] }));
+}
+
+#[test]
+fn her_own_eyes_and_mouth_are_kept_as_they_came_and_their_layers_are_not_edited() {
+    // (With a field of a later player's.)
+    let own = json!({ "version": 1, "mouth": { "fill": "mouth-own-fill", "closed": ["neckwear"], "lineWidth": 1.1 }, "eyes": { "R": { "y": [0.1, -2.5e-7, 3] } }, "later": null });
+    let drawn = |version: u64| {
+        let own = own.clone();
+        move |manifest: &mut Value| {
+            manifest["anime25dPlayback"]["version"] = json!(version);
+            manifest["anime25dPlayback"]["drawing"] = json!({ "version": 1, "clips": [{ "layers": ["earwear:birdcage@l"], "inside": ["topwear"] }], "ownFace": own });
+        }
+    };
+    let steps = json!([
+        { "op": "remove", "target": "earwear:birdcage@l" },
+        { "op": "assign", "from": "topwear", "mask": square(), "x": 120, "y": 104, "target": "objects:brooch", "label": "胸针", "mount": "torso" },
+        { "op": "remove", "target": "neckwear" }
+    ]);
+    let (manifest, _, outcomes) = run_on(drawn(10), steps.clone());
+    assert_eq!(outcomes, [Outcome::Done, Outcome::Done, Outcome::Skipped(Skip::NotEditable)]);
+    assert_eq!(manifest["anime25dPlayback"]["drawing"]["ownFace"], own);
+    // Before version 10 the field means nothing.
+    let (manifest, _, outcomes) = run_on(drawn(9), steps);
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    assert_eq!(manifest["anime25dPlayback"]["drawing"]["ownFace"], own);
+}
+
+#[test]
+fn pixels_brushed_off_a_layer_are_moved_and_cut_as_what_they_were_or_join() {
+    let drawn = |manifest: &mut Value| {
+        manifest["anime25dPlayback"]["version"] = json!(10);
+        manifest["anime25dPlayback"]["drawing"] = json!({
+            "version": 1,
+            "switches": [
+                { "layers": ["topwear"], "axis": "headYaw", "past": 0.4, "back": 0.3, "under": "back-hair" },
+                { "layers": ["topwear:bow"], "axis": "headYaw", "past": 0.4, "back": 0.3, "under": "back-hair" },
+                { "layers": ["neckwear"], "axis": "headYaw", "past": 0.4, "back": 0.3, "over": "topwear" }
+            ],
+            "clips": [{ "layers": ["topwear:bow"], "outside": ["topwear"] }, { "layers": ["neckwear"], "inside": ["topwear"] }]
+        });
+    };
+    let brush = |more: Value| {
+        let mut step = json!({ "op": "assign", "from": "topwear", "mask": square(), "x": 120, "y": 104 });
+        step.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let (manifest, _, outcomes) = run_on(drawn, json!([step]));
+        assert_eq!(outcomes, [Outcome::Done]);
+        manifest["anime25dPlayback"]["drawing"].clone()
+    };
+    let lists = |drawing: &Value| {
+        json!([drawing["switches"][0]["layers"], drawing["switches"][1]["layers"], drawing["clips"][0]["layers"], drawing["clips"][0]["outside"], drawing["clips"][1]["inside"], drawing["switches"][2]["over"]])
+    };
+    let own = brush(json!({ "target": "objects:brooch", "label": "胸针", "mount": "torso" }));
+    assert_eq!(lists(&own), json!([["topwear", "objects:brooch"], ["topwear:bow"], ["topwear:bow"], ["topwear", "objects:brooch"], ["topwear", "objects:brooch"], "objects:brooch"]));
+    let joined = brush(json!({ "target": "topwear:bow" }));
+    assert_eq!(lists(&joined), json!([["topwear"], ["topwear:bow", "topwear:bow.brush"], ["topwear:bow"], ["topwear", "topwear:bow.brush"], ["topwear", "topwear:bow.brush"], "topwear:bow.brush"]));
+}
+
+#[test]
 fn a_body_piece_is_not_a_record_s_to_change() {
     let skin = |manifest: &mut Value| {
         let playback = &mut manifest["anime25dPlayback"];

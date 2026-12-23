@@ -9,9 +9,12 @@ public enum RigDeformationCache {
         public let upstreamFeatureKind: RigFeatureDeformation.Kind?, expressionDeformationKind: RigExpressionDeformation.Kind?, mouthDeformationKind: RigMouthDeformation.Kind?
         /// An iris of a keyed head (RigKeyedGaze).
         public let keyedGaze: Bool
+        /// A part of her own face, moved by more of the driver than is watched here: worked out every frame.
+        public var ownFace: Bool? = nil
     }
     public static func dependencies(_ i: Input) -> Int {
         guard i.localDynamic, i.shaderGlobalTransform else { return 0 }
+        if i.ownFace == true { return all }
         var mask = i.upstreamFeatureKind == nil ? 0 : eye
         if i.keyedGaze { mask |= turn }
         switch i.expressionDeformationKind {
