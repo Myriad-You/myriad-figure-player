@@ -6,6 +6,7 @@
 // unsaved-change counts), the driver and the motion envelope probes a workbench poses a figure with, and the credits
 // (project, licence, copyright) it shows and records in each package.
 
+export type { Anime25DWornPoint } from './arm3d/arm3dCarry'
 export type { Anime25DEditAddition, Anime25DEditMark, Anime25DEditPreview, Anime25DEditRecolor, Anime25DEditTint } from './edit/editPreview'
 export { packageLayerOf } from './edit/editPreview'
 export type { PoseCorrectionProblem, PoseCorrectionRegion } from './edit/poseAuthoring'

@@ -31,7 +31,7 @@ struct Arm {
     band: vec4<f32>,
     band_b: vec4<f32>,
     band_c: vec4<f32>,
-    // also.xy, ground_on, has elbow (own)
+    // also.xy, ground_on (near, exact)
     c: vec4<f32>,
     // elbow on (own, b, c), unused
     elbow_on: vec4<f32>,
@@ -70,6 +70,10 @@ struct Arm {
     // −1 drawn upside down (the arm's own target, her canvas: rows up from the bottom), 1 the right way up, 0 where only a
     // full-canvas pass laying the drawn hand into the arm's own target reads it (as −1 there); yzw unused
     rows: vec4<f32>,
+    // The forearm back to the drawing: cos, sin, x, y
+    to_fore: vec4<f32>,
+    // Which side of the drawn elbow is the upper arm's: n·p + c over 0; w unused
+    upper: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Arm;
@@ -197,8 +201,18 @@ fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) v
         let mm = 24.0 / u.ground_rect.zw;
         let in_g = step(-mm.x, gp.x) * step(gp.x, 1.0 + mm.x) * step(-mm.y, gp.y) * step(gp.y, 1.0 + mm.y);
         // (Without levels, as the web's: read at 0, past the cap's return where control flow is no longer uniform.)
-        let cut = textureSampleLevel(t3, clamp_s, gp, 0.0).rg * in_g * u.c.z;
-        a *= 1.0 - cut.r;
+        let cut = textureSampleLevel(t3, clamp_s, gp, 0.0).rgb * in_g * u.c.zzw;
+        var fore = cut.b;
+        // The forearm's goes with the forearm, which sways where it is held: standing still, it would cut into the cuff.
+        // Where that wears what is drawn of the upper arm, only over the drawing: past it, it would show a shard of that.
+        if (i.v >= 0.5) {
+            let there = vec2<f32>(dot(u.to_fore.xyz, vec3<f32>(i.on.x, -i.on.y, 1.0)), dot(u.to_fore.yxw, vec3<f32>(i.on, 1.0)));
+            let fp = (there - u.ground_rect.xy) / u.ground_rect.zw;
+            let own = textureSampleLevel(t3, clamp_s, fp, 0.0).b * step(0.0, fp.x) * step(fp.x, 1.0) * step(0.0, fp.y) * step(fp.y, 1.0) * u.c.w;
+            fore = max(own, cut.b * smoothstep(0.0, 8.0, dot(u.upper.xyz, vec3<f32>(there, 1.0))));
+        }
+        // (The tube's far side is gone before its near one: dark, it would show through along the cut as a line.)
+        a *= (1.0 - cut.r) * max(0.0, 1.0 - fore * select(4.0, 1.0, front));
         edge = cut.g;
     }
     // The outline takes the fabric's own colour, darkened.
@@ -394,6 +408,10 @@ fn held_vs(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> HeldOut {
 @fragment
 fn held_fs(i: HeldOut) -> @location(0) vec4<f32> {
     let c = textureSample(t0, clamp_s, i.uv);
+    // A mark: only where the picture is that solid.
+    if (c.a < u.solid.a) {
+        discard;
+    }
     let a = c.a * u.line.a;
     return vec4<f32>(c.rgb * a, a);
 }

@@ -32,6 +32,10 @@ import Metal
     /// createCutTexture (partSplit.ts, 340aaf38e): a cut piece's own pixels, premultiplied, drawn whole (uv 0,0,1,1).
     private let cutTextures: [Int:MTLTexture]
     private var mask: MTLTexture?, stencil: MTLTexture?
+    /// How the package's switches move her layers (docs/format.md §5.15), and what its clips cut them to, if it has any.
+    private let drawing: RigDrawing.Bound?, clipMasks: RigClipMasks?
+    /// Her layers in the array's order, each drawn whole: what she is drawn from with no order and no drawing of her package's.
+    private let resting: [(g: RigSceneGeometry.Layer, share: Double)]
     /// Her canvas: its four-sample colour and stencil, and what it resolves to (upside down, the target's size).
     private var canvasTarget: (color: MTLTexture, stencil: MTLTexture, resolved: MTLTexture)?
     private var mouthCache: (snapshot: RigMouthTextureSnapshot, texture: MTLTexture, command: MTLCommandBuffer)?
@@ -80,11 +84,11 @@ import Metal
         self.device = device; geometry = bindings.geometry
         guard let queue = device.makeCommandQueue() else { throw FigureError.invalid(String(localized: "rigAsset.error.metalQueue", defaultValue: "Metal 命令队列不可用")) }; self.queue = queue
         let library = try device.makeLibrary(source: RigMetalShaders.source,options: nil)
-        func pipeline(_ channels: MTLColorWriteMask, stencil: Bool, sticker: Bool = false, samples: Int = 1) throws -> MTLRenderPipelineState {
+        func pipeline(_ channels: MTLColorWriteMask, stencil: Bool, sticker: Bool = false, samples: Int = 1, source: MTLBlendFactor = .one, format: MTLPixelFormat = .bgra8Unorm) throws -> MTLRenderPipelineState {
             let p = MTLRenderPipelineDescriptor(); p.vertexFunction = library.makeFunction(name: sticker ? "stickerVertex" : "sceneVertex"); p.fragmentFunction = library.makeFunction(name: sticker ? "stickerFragment" : "sceneFragment")
             p.stencilAttachmentPixelFormat = stencil ? .stencil8 : .invalid; p.rasterSampleCount = samples
-            let c = p.colorAttachments[0]!; c.pixelFormat = .bgra8Unorm; c.writeMask = channels; c.isBlendingEnabled = true
-            c.sourceRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one; c.destinationRGBBlendFactor = .oneMinusSourceAlpha; c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            let c = p.colorAttachments[0]!; c.pixelFormat = format; c.writeMask = channels; c.isBlendingEnabled = true
+            c.sourceRGBBlendFactor = source; c.sourceAlphaBlendFactor = source; c.destinationRGBBlendFactor = .oneMinusSourceAlpha; c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             return try device.makeRenderPipelineState(descriptor: p)
         }
         func pipelines(samples: Int) throws -> Pipelines {
@@ -93,6 +97,8 @@ import Metal
         }
         plain = try pipelines(samples: 1); onCanvas = try pipelines(samples: Self.samples)
         whiteL = try pipeline(.red,stencil: false); whiteR = try pipeline(.green,stencil: false); faceSkin = try pipeline(.blue,stencil: false)
+        drawing = geometry.drawing; resting = geometry.layers.map { ($0,1) }
+        clipMasks = try drawing.flatMap { $0.clips.isEmpty ? nil : try RigClipMasks($0,device: device) { try pipeline($0,stencil: false,source: $1,format: $2) } }
         // What is drawn, colour and alpha alike (premultiplied), times how much of it shows there.
         let fade = MTLRenderPipelineDescriptor(); fade.vertexFunction = library.makeFunction(name: "bustFadeVertex"); fade.fragmentFunction = library.makeFunction(name: "bustFadeFragment")
         let fc = fade.colorAttachments[0]!; fc.pixelFormat = .bgra8Unorm; fc.isBlendingEnabled = true
@@ -314,7 +320,8 @@ import Metal
             e.setRenderPipelineState(turnBackPipeline); e.setFragmentTexture(canvasTarget.resolved,index: 0)
             e.drawPrimitives(type: .triangle,vertexStart: 0,vertexCount: 3); e.endEncoding()
         }
-        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, opacity: Float? = nil, faceSkin: Bool = false, glint: (offset: Int, glint: RigAccessoryGlint.Draw)? = nil, picture: MTLTexture? = nil, pictureUV: SIMD4<Double>? = nil, pictureSampler: MTLSamplerState? = nil, cloth: (vertices: Int, indices: MTLBuffer, at: Int, count: Int, marking: Bool)? = nil) {
+        func draw(_ e: MTLRenderCommandEncoder, _ g: RigSceneGeometry.Layer, maskPass: Bool = false, clipPass: Bool = false, aperture: Bool = false, cut: Float = 0, crown: SIMD2<Float> = .zero, share: Double = 1, opacity: Float? = nil, faceSkin: Bool = false, glint: (offset: Int, glint: RigAccessoryGlint.Draw)? = nil, picture: MTLTexture? = nil, pictureUV: SIMD4<Double>? = nil, pictureSampler: MTLSamplerState? = nil, cloth: (vertices: Int, indices: MTLBuffer, at: Int, count: Int, marking: Bool)? = nil) {
+            // `maskPass`: its coverage alone; `clipPass` with it, of the picture it is drawn with. `share`: how much of its own opacity.
             // A cloth's vertices are where they are drawn, her layer's transform on (`Arm3D.Arms.applyLift`).
             let s = g.entry.source, state = states[g.id]!, m = cloth == nil ? state.transform : [1,0,0,0,1,0,0,0,1]
             // Her surface has nothing of what has a picture of its own, which her light atlas lacks; a cloth marks her
@@ -327,13 +334,19 @@ import Metal
             var v: [Float] = [m[0],m[1],m[2],0,m[3],m[4],m[5],0,m[6],m[7],m[8],0,Float(canvas.width),Float(canvas.height),rows,0,Float(frame.bodyPivot.x),Float(frame.bodyPivot.y),Float(frame.bodyRoll),Float(frame.bodyBendHeight)]
             let lift = frame.bodyLift, pitch = lift?.pitchCoefficients ?? .zero
             v.append(contentsOf: [Float(lift?.centerX ?? 0),Float(lift?.upperY ?? 0),Float(lift?.lowerY ?? 1),Float(lift?.amount ?? 0),Float(pitch.x),Float(pitch.y),Float(pitch.z),0])
+            // What it is cut to, read where an iris reads its eye's white, which it is cut to already; a brow drawn again over
+            // the hair is kept to the face's skin instead (renderer.ts clipTo).
+            let clip = maskPass || faceSkin || s.renderKind == .iris ? nil : clipMasks?.of(g.id)
+            if let clip { e.setFragmentTexture(clip.texture,index: 1) }
+            defer { if clip != nil { e.setFragmentTexture(mask,index: 1) } }
             let fade = geometry.artwork.neckLayout.surface.flatMap { $0.neckID == g.id ? $0 : nil }
             let direction = s.fade == "eyeCry" ? (s.side == "L" ? -1.0 : 1.0) : 0
             // Its own place draws what is left of it once its share seen from behind the face is drawn there (52c0b0c7b).
-            var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace)),cut,Float(frame.time),aperture ? 0 : Float(direction * frame.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : !maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0,maskPass ? 1 : 0]
+            var f: [Float] = [opacity ?? Float(state.opacity * (1 - state.behindFace) * share),cut,Float(frame.time),aperture ? 0 : Float(direction * frame.eyeCry),Float(s.atlas.x),Float(s.atlas.y),Float(s.atlas.w),Float(s.atlas.h),Float(fade?.fadeStart ?? 0),Float(fade?.fadeEnd ?? 0),Float(fade?.contour.left ?? 0),Float(fade?.contour.right ?? 0),crown.x,crown.y,faceSkin ? 3 : clip?.side ?? (!maskPass && s.renderKind == .iris ? (s.side == "L" ? 1 : 2) : 0),maskPass ? 1 : 0]
             // A picture of its own given (a gesture layer drawn in its host's place, Arm3D.Follow) is drawn whole.
-            let own = !maskPass && glint == nil && !pictured && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
-            let cutTexture = maskPass || own != nil || glint != nil || s.renderKind == .iris ? nil : picture ?? cutTextures[g.id]
+            let bare = maskPass && !clipPass
+            let own = !bare && glint == nil && !pictured && frame.mouthTexture?.layerID == g.id ? frame.mouthTexture : nil
+            let cutTexture = bare || own != nil || glint != nil || s.renderKind == .iris ? nil : picture ?? cutTextures[g.id]
             let uncut = cutTexture == nil
             let uv = glint != nil ? SIMD4(0,0,1,1) : own?.uv ?? (uncut ? .zero : pictured ? pictureUV ?? SIMD4(0,0,1,1) : SIMD4(0,0,1,1))
             f.append(contentsOf: [Float(uv.x),Float(uv.y),Float(uv.z),Float(uv.w)])
@@ -366,8 +379,12 @@ import Metal
         }
         // A standing figure's freer leg over the other (frame.order, legOrder.ts).
         let byID = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,$0) })
-        let stack = try frame.order.map { ids in try ids.map { id -> RigSceneGeometry.Layer in guard let g = byID[id] else { throw FigureError.invalid(String(localized: "rigAsset.error.drawOrder", defaultValue: "绘制顺序无效")) }; return g } } ?? geometry.layers
-        guard stack.count == geometry.layers.count else { throw FigureError.invalid(String(localized: "rigAsset.error.drawOrder", defaultValue: "绘制顺序无效")) }
+        let order = frame.order ?? (drawing == nil ? [] : geometry.layers.map(\.id))
+        guard frame.order == nil || order.count == geometry.layers.count && order.allSatisfy({ byID[$0] != nil }) else { throw FigureError.invalid(String(localized: "rigAsset.error.drawOrder", defaultValue: "绘制顺序无效")) }
+        // What the package's switches have moved is drawn in its other place, and part way in both, each at a share of its
+        // opacity (drawnFrame.ts); `again`, what of `ids` is drawn again over a modelled arm.
+        func again(_ ids: [Int]) -> [(id: Int, share: Double)] { drawing?.stack(order,shares: frame.switched,among: ids) ?? ids.map { ($0,1) } }
+        let stack = drawing == nil && frame.order == nil ? resting : (drawing?.stack(order,shares: frame.switched) ?? order.map { ($0,1) }).map { (byID[$0.id]!,$0.share) }
         // lastFrontHairShowingBrows (renderer.ts): the brows showing through the bangs are drawn again after the last
         // front hair, kept to the face's skin; none when no brow shows through, or there is no hair or face to keep to.
         // The gesture layers a modelled arm leaves her body bare in, each drawn just after its host with a picture of its
@@ -411,9 +428,9 @@ import Metal
             }
         }
         func headFace(_ g: RigSceneGeometry.Layer) -> Bool { g.entry.source.role == "face" && g.entry.source.group == "head" }
-        let brows = frame.browsOverHair > 0 ? stack.filter { $0.entry.source.role == "eyebrow" } : []
-        let browsAfter = brows.isEmpty || !stack.contains(where: headFace) ? nil
-            : stack.last { $0.entry.source.role == "front-hair" && $0.entry.source.group == "head" }?.id
+        let brows = frame.browsOverHair > 0 ? stack.filter { $0.g.entry.source.role == "eyebrow" } : []
+        let browsAfter = brows.isEmpty || !stack.contains(where: { headFace($0.g) }) ? nil
+            : stack.lastIndex { $0.g.entry.source.role == "front-hair" && $0.g.entry.source.group == "head" }
         func drawSticker(_ e: MTLRenderCommandEncoder, _ sample: RigThinkingSticker.Sample) {
             var uniforms = [SIMD4<Float>(Float(sample.x),Float(sample.y),Float(sample.size),Float(sample.amount)),
                             SIMD4<Float>(Float(canvas.width),Float(canvas.height),Float(sample.phase),rows),stickerInk]
@@ -421,6 +438,30 @@ import Metal
             e.setVertexBytes(&uniforms,length: uniforms.count * MemoryLayout<SIMD4<Float>>.stride,index: 0)
             e.setFragmentBytes(&uniforms,length: uniforms.count * MemoryLayout<SIMD4<Float>>.stride,index: 0)
             e.drawPrimitives(type: .triangle,vertexStart: 0,vertexCount: 6)
+        }
+        /// This frame's clip masks (renderer.ts drawClipMasks): the layers each clip is cut to as they now lie, by their
+        /// drawings alone, from what each is drawn with now.
+        func paintClips(_ masks: RigClipMasks) throws {
+            guard masks.show(width: target.width,height: target.height,{ states[$0]!.opacity >= 0.004 }) else { throw FigureError.invalid(String(localized: "rigAsset.error.sceneMaskAlloc", defaultValue: "无法分配场景遮罩")) }
+            for (texture, clips) in masks.painted {
+                // Cut to nothing, a layer may be drawn everywhere, but for what `outside` takes away.
+                let everywhere = clips.map { $0.inside == nil ? 1.0 : 0 }
+                let p = MTLRenderPassDescriptor(), c = p.colorAttachments[0]!
+                c.texture = texture; c.loadAction = .clear; c.storeAction = .store; c.clearColor = MTLClearColorMake(everywhere[0],everywhere.count > 1 ? everywhere[1] : 0,0,0)
+                guard let e = commandBuffer.makeRenderCommandEncoder(descriptor: p) else { throw FigureError.invalid(String(localized: "rigAsset.error.metalSceneEncoder", defaultValue: "Metal 场景编码器不可用")) }
+                drawn = plain; rows = 1
+                e.setViewport(viewport); e.setFragmentTexture(paintAtlas,index: 1)
+                for (channel, clip) in clips.enumerated() {
+                    for (pipeline, ids) in [(masks.inside[channel],clip.inside ?? []),(masks.outside[channel],clip.outside)] where !ids.isEmpty {
+                        e.setRenderPipelineState(pipeline)
+                        for id in order where ids.contains(id) {
+                            let g = byID[id]!, lifted = worn[id], followed = followers.values.joined().first { $0.id == id }?.picture
+                            draw(e,g,maskPass: true,clipPass: true,aperture: g.entry.source.renderKind == .neck && collarMesh != nil,picture: lifted ?? followed,pictureSampler: lifted == nil ? nil : clothSampler)
+                        }
+                    }
+                }
+                e.endEncoding()
+            }
         }
         func paintFigure() throws {
         let eye = try begin(.mask,clear: true)
@@ -434,9 +475,10 @@ import Metal
             for g in geometry.layers where headFace(g) { draw(eye,g,maskPass: true) }
         }
         eye.endEncoding()
+        if let clipMasks { try paintClips(clipMasks) }
         var e = try begin(.canvas,clear: true)
         var behindDrawn = false
-        for g in stack {
+        for (at, (g, share)) in stack.enumerated() {
             let s = g.entry.source, l = states[g.id]!
             // Drawn after its host, with a picture of its own, not here.
             if following.contains(g.id) { continue }
@@ -450,9 +492,9 @@ import Metal
                 // One a cloth is lifted off is drawn here without it, as in its own place (renderer.ts drawBehindFace, its
                 // `ownTexture`); on her surface, not. Rust differs here (render.rs draws it from her atlas whole), to be
                 // changed on the Rust side.
-                for b in stack {
+                for (b, share) in stack {
                     if onSurface, worn[b.id] != nil { continue }  // (not `where … && …`: see `pictured` in draw)
-                    let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace)
+                    let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace) * share
                     guard state.behindFace >= 0.004, opacity >= 0.004 else { continue }
                     draw(e,b,opacity: Float(opacity),picture: worn[b.id],pictureSampler: clothSampler)
                     if measure && !onSurface { work.drawnLayers += 1 }
@@ -460,10 +502,10 @@ import Metal
             }
             // After the last front hair, whether or not that is drawn this frame (renderer.ts overHairAfter).
             defer {
-                if g.id == browsAfter {
+                if at == browsAfter {
                     e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil)
-                    for b in brows {
-                        let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace) * frame.browsOverHair
+                    for (b, share) in brows {
+                        let state = states[b.id]!, opacity = state.opacity * (1 - state.behindFace) * share * frame.browsOverHair
                         guard opacity >= 0.004 else { continue }
                         draw(e,b,opacity: Float(opacity),faceSkin: true)
                         if measure && !onSurface { work.drawnLayers += 1 }
@@ -475,7 +517,7 @@ import Metal
             // (None on what a gesture layer follows: render.rs, accessoryGlint.ts.)
             defer {
                 for (offset, glint) in followers[g.id] == nil ? glints[g.id] ?? [] : [] {
-                    let opacity = glint.opacity * (1 - l.behindFace)
+                    let opacity = glint.opacity * (1 - l.behindFace) * share
                     guard opacity >= 0.004 else { continue }
                     e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil)
                     draw(e,g,opacity: Float(opacity),glint: (offset,glint))
@@ -488,18 +530,18 @@ import Metal
                 for (id, picture) in followers[g.id] ?? [] where !onSurface {
                     guard let f = byID[id] else { continue }
                     e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil)
-                    draw(e,f,picture: picture)
+                    draw(e,f,share: share,picture: picture)
                     if measure { work.drawnLayers += 1 }
                 }
             }
-            guard l.opacity * (1 - l.behindFace) >= 0.004 || s.name.hasPrefix("eyewhite"), s.renderKind != .iris || s.side != nil else { continue }
+            guard l.opacity * (1 - l.behindFace) * share >= 0.004 || s.name.hasPrefix("eyewhite"), s.renderKind != .iris || s.side != nil else { continue }
             if measure && !onSurface { work.drawnLayers += 1 }
             e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(noStencil)
             if s.renderKind == .neck, collarMesh != nil {
                 e.endEncoding(); e = try begin(.canvas,clear: false)
                 e.setRenderPipelineState(drawn.invisible); e.setDepthStencilState(writeStencil); e.setStencilReferenceValue(4); draw(e,g,aperture: true,opacity: 1)
-                e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(readStencil); draw(e,g,aperture: true)
-            } else { draw(e,g,picture: worn[g.id],pictureSampler: clothSampler) }
+                e.setRenderPipelineState(drawn.paint); e.setDepthStencilState(readStencil); draw(e,g,aperture: true,share: share)
+            } else { draw(e,g,share: share,picture: worn[g.id],pictureSampler: clothSampler) }
             if let crown = geometry.crowns[g.id] {
                 e.endEncoding(); e = try begin(.canvas,clear: false)
                 e.setRenderPipelineState(drawn.invisible); e.setDepthStencilState(writeStencil); e.setStencilReferenceValue(8); draw(e,g,cut: 0.25)
@@ -527,9 +569,10 @@ import Metal
         func redraw(_ e: MTLRenderCommandEncoder, _ ids: [Int], _ pass: ClothPass = .front) {
             paint(e,as: pass)
             e.setFragmentTexture(mask,index: 1)
-            for id in ids {
-                guard let g = byID[id], let l = states[id], l.opacity * (1 - l.behindFace) >= 0.004 else { continue }
-                draw(e,g,aperture: g.entry.source.renderKind == .neck && collarMesh != nil,cut: pass == .mark ? 4.0 / 255 : 0,picture: worn[id],pictureSampler: clothSampler)
+            for (id, share) in again(ids) {
+                // (What a switch brings among them is drawn again only as an ordinary picture: redrawAnime25DLayers.)
+                guard let g = byID[id], let l = states[id], l.opacity * (1 - l.behindFace) * share >= 0.004, drawing == nil || g.entry.source.renderKind == .ordinary else { continue }
+                draw(e,g,aperture: g.entry.source.renderKind == .neck && collarMesh != nil,cut: pass == .mark ? 4.0 / 255 : 0,share: share,picture: worn[id],pictureSampler: clothSampler)
             }
         }
         /// `cloth`: a cloth's triangles `indices` as `pass` has them.

@@ -161,6 +161,7 @@ Each step ends `done` or `skipped` with a reason:
 | `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`, `region`'s `layer`, `replace`; for `remove` and `recolor`, also as a layer holding a region of the target, version 9), or a mask lies over a layer `remove` clears a region in, or a mask lies over `assign`'s `from` or `replace`'s layer (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`, or `region`'s `layer`. |
 | `would-empty` | Removing it would leave no layers. |
+| `holds-others` | Another layer is drawn only inside of it (`remove`; version 10 on, a clip's `inside`, docs/format.md §5.15.2): with it gone that layer would show nowhere. Remove that one first. |
 | `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`, `add`, `assign`). |
 | `too-many-parts` | A new moving part would make more than 64 (`motion`, `add`; docs/format.md §5.10). |
 | `exists` | The piece a step would make is there already (`add`, `assign` with a `label`), or the piece joined has every name `assign` gives a layer of it. |
@@ -187,6 +188,11 @@ when a removed layer names the target as its piece, the target's own keys in `tu
 and its entry in the piece table. A coarse class's turn keys are shared with what else wears that class, and a family
 merely spelt like a layer's name is another thing: both stay. The removed layers' pixels stay in the atlas, unused;
 before version 9, and where the target lies in no other layer, the atlas is not changed at all.
+
+From version 10, the removed layers' names go out of `drawing` too (docs/format.md §5.15), which may name no layer that
+is not there: out of what is moved, what is cut, and what others are cut to. A switch or a clip left with no layer to
+move or cut is dropped, and so are a switch whose place was removed and a clip left with nothing to keep off. Skipped
+(`holds-others`) when a layer that stays is drawn only inside of the removed ones.
 
 From version 9, a piece also lies in other layers where their `pieceRegions` say (docs/format.md §5.14.2: a cardigan's
 sleeve in an arm's layer). Removing it clears those pixels in each such layer (every channel to 0) and takes the
@@ -391,7 +397,10 @@ rectangle (`x`, `y`, `w`, `h`), cut pixel (u, v) is drawn at `x + (u − x0 + 0.
 placed as `add` places an image (§4.5, the atlas grown if need be), and a new layer drawn over the canvas that box
 covered, at the source's scale. In the source the moved pixels become clear (all four channels 0).
 
-The new layer is stacked directly over the source, so at rest the figure looks as it did. It is:
+The new layer is stacked directly over the source, so at rest the figure looks as it did. From version 10 it goes into
+`drawing` (docs/format.md §5.15): moved and cut where the source is, or, joining a piece, where that piece's first layer
+is; named beside the source wherever others are cut to that (a cut that keeps the piece it joins inside or outside of
+the source takes it there, not among what is cut); and what is moved to just over the source is moved to over it. It is:
 
 - for a new piece: `name` the id, `role` its class, `depth` the source's (so it keeps its place as the head turns),
   `group` the class's, else (`objects`) the mount's, else the source's; `side` by the id; `phys`, `fade` `null`;
@@ -528,7 +537,8 @@ where the layer is drawn, and how much of it that is depends on the layer:
 - a gesture without a `model` (docs/format.md §5.3.6), and a hanging arm (`handwear`) on a side whose gestures have none,
   are drawn as they are: what is painted past the old edge shows as well;
 - a hanging arm on a side with a modelled gesture is drawn on the model too: painted inside its old edge it shows, past
-  that edge it is cut off above the elbow. Raised, the arm wears this picture by the shoulder, whatever the gesture's
+  that edge it is cut off above the elbow. (While a gesture of that side without a `model` comes up and goes, the hanging
+  arm is drawn as it is.) Raised, the arm wears this picture by the shoulder, whatever the gesture's
   own picture has there: a change to the whole sleeve goes into both;
 - a gesture with a `model` is not drawn as a flat picture. Its sleeve and hand are taken from the picture inside the
   outlines the `model` measured on the old one (`armOutline`, `handOutline`), so a new pattern, a colour or a crease on the
@@ -669,7 +679,9 @@ their colours in the shader by the same arithmetic as §4.2, its `tint` with the
 writes it throws, changing nothing), `selected` marks them. `pickPackageLayer` answers which
 package layer is drawn under a point, past hidden ones, optionally among only those an editor accepts (an earring is
 picked through the hair over it). Layers are named as in the package, whichever halves or cut-out pieces the player
-draws them as.
+draws them as. A modelled arm is picked where it is drawn, wherever its hand is held: raised or aimed it is its gesture's
+layer, hanging the portrait's arm (`handwear`); what it wears, and what the portrait draws in front of its upper arm, is
+picked over it where that is drawn over it. (A cape a raised arm lifts is still picked where its layer lies.)
 
 `added` draws pieces as `add` steps (§4.5) would add them, before their images are stored anywhere. Each is the step's
 fields with the picture itself in place of its hash:
@@ -731,6 +743,25 @@ the page, and `clientPointOfCanvas(x, y)` the other way: where an editor puts a 
 paints. The stage draws the whole canvas over its element, so they hold at any pose: the figure moves on the canvas, the
 canvas stays where it is. Both are null until the stage is first sized (`resize`); a CSS border, padding, `object-fit`,
 rotation or skew on the canvas element is not followed.
+
+A piece mounted on an arm (`handwear`, with its side) is given where the arm hangs, and goes with a modelled arm raised
+(docs/format.md §5.3.7), an `added` one too. For an editor that has it put on the raised arm, each null where that side
+has no modelled arm drawn now (a flat one, one still being made, one a standing figure has handed back to its drawn arm):
+
+- `hangingPointOfWorn(side, x, y, bone?)`: where the middle of the piece's image is to be as the arm hangs, for it to be
+  drawn at (`x`, `y`) of the canvas now. The step's `x` and `y` are that less half the image's size.
+- `drawnPointOfWorn(side, x, y, bone?)`: where a point given as the arm hangs is drawn now; for a corner of a piece,
+  with the bone its middle gave.
+
+Both give `{ x, y, bone, turn, stretch }`: the point, the bone it goes with (a number), how far that is turned from
+hanging to now (radians, x toward y) and how long it is now along itself, of its length hanging. An image turned by
+−`turn` before it is added stands on the raised arm as it was made, but for `stretch`, which is along the bone only.
+The player takes the bone nearest the image's middle as the arm hangs, and nothing in the record can name another, so
+`hangingPointOfWorn` gives a place whose bone brings it there. Beside a bend two may: `bone`, the one of the drag so
+far, is kept while it is one of them. Past the outside of a bend none may, and about the place that comes nearest is given:
+`drawnPointOfWorn` of it says where. They are of the live arm as it was last drawn, moving, and not of a pose shown
+(`renderPose`). Most modelled arms are drawn while they hang as well (a bust's, and a standing figure's whose gestures
+all have its hanging hand), and these answer then too: `raisedArmVariants` says what is raised.
 
 A preview is close to, not the same as, what saving makes:
 

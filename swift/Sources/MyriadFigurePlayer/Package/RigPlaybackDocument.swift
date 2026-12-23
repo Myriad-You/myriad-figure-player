@@ -1,7 +1,7 @@
 import Foundation
 
-/// Complete runtime fields of a figure package of version 7, 8 or 9, read in version 8's form (RigPackageFormat;
-/// version 9's is the same, its pieces played as docs/format.md §5.14.5 says, RigPieces),
+/// Complete runtime fields of a figure package of version 7, 8, 9 or 10, read in version 8's form (RigPackageFormat;
+/// version 9's and 10's is the same, its pieces played as docs/format.md §5.14.5 says, RigPieces),
 /// preserving the original JSON, in the version it is written in, for export.
 /// The preview reader remains compatible with partial preview documents; animation requires this reader.
 public struct RigPlaybackDocument: Sendable {
@@ -27,13 +27,13 @@ public struct RigPlaybackDocument: Sendable {
         public internal(set) var mount: RigLayerMount.Raw? = nil
         /// The package's layer this one is drawn for (packageLayerOf): a half of a pair's, a cut piece's host's; nil for itself.
         public internal(set) var drawnFor: String? = nil
-        /// Version 9: the piece it is of (`piece`, docs/format.md §5.14.2); nil, its role's class. Not read in versions 7
+        /// From version 9: the piece it is of (`piece`, docs/format.md §5.14.2); nil, its role's class. Not read in versions 7
         /// and 8, which carry it apart; anything but a string is none.
         public internal(set) var piece: String? = nil
         /// The piece whose own turn key it takes, where its piece follows its own key (ownPieceKey, §5.14.5); set at load
         /// (RigPieces.play), never read from a package.
         public internal(set) var ownKey: String? = nil
-        /// `piece` as it came, read as `piece` in version 9 only.
+        /// `piece` as it came, read as `piece` from version 9 on only.
         var pieceAsCame: RigLayerMount.Raw? = nil
         /// A gesture arm's own (`armVariant`, docs/format.md §5.3.5): the gesture it draws and how it lifts; one that
         /// cannot be read is none.
@@ -113,9 +113,11 @@ public struct RigPlaybackDocument: Sendable {
     /// Its weight shift onto either leg as keyed shapes ('plus': onto the right of the picture, f15121dc1); used beside body keys.
     /// The parts that move on their own, as the import's vision inventory named them; absent before it ran (318ecb73b).
     public let partProfile: PartProfile?
-    /// Version 9's table of its pieces as the player reads it (`pieces`, §5.14.3); nil in versions 7 and 8 and for one
+    /// From version 9, its table of its pieces as the player reads it (`pieces`, §5.14.3); nil in versions 7 and 8 and for one
     /// that does not read.
     public let pieces: [RigPieces.Piece]?
+    /// Version 10's `drawing` (§5.15): layers that change places as her head turns, and layers cut to others; nil without.
+    let drawing: RigDrawing?
     /// A full figure floats with its legs hanging (figureFloat.ts) when "float"; any other value stands it (FigureBody.of).
     public let figureStance: FigureStance?
     public var torsoProfile: RigTorsoProfile { shellProfile.torso! }
@@ -147,11 +149,16 @@ public struct RigPlaybackDocument: Sendable {
             guard l.depth.isFinite, l.z.map(\.isFinite) ?? true, l.phys == nil || l.phys == "hair", l.strands.count <= 512,
                   l.strands.allSatisfy({ [$0.x,$0.rootY,$0.tipY].allSatisfy(\.isFinite) }) else { throw FigureError.invalid(String(localized: "rigAsset.error.layerDepthPhysics", defaultValue: "图层深度、物理标记或发束无效")) }
         }
+        // Present means one the player draws by: null or one that names what is not there refuses the document (isDrawing).
+        if preview.version == .v10, let said = json.object["drawing"] {
+            guard let read = RigDrawing(said,layers: raw.layers.map { ($0.name,$0.role) }) else { throw FigureError.invalid(String(localized: "rigAsset.error.drawing", defaultValue: "绘制顺序或裁剪无效")) }
+            drawing = read
+        } else { drawing = nil }
         originalData = data; version = preview.version; credits = RigPackageFormat.credits(json)
         pixelCanvas = raw.pixelCanvas; anchors = a; mouthProfile = raw.mouthProfile; chestProfile = raw.chestProfile; shellProfile = raw.shellProfile
-        // Pieces are version 9's (§5.14): 7 and 8 carry such fields under other names, unread. Then her pieces as the
+        // Pieces are version 9's and 10's (§5.14): 7 and 8 carry such fields under other names, unread. Then her pieces as the
         // player plays them (§5.14.5), each layer's role resolved first.
-        let nine = preview.version == .v9
+        let nine = preview.version.rawValue >= RigPackageFormat.Version.v9.rawValue
         pieces = nine ? RigPieces.table(json.object["pieces"]) : nil
         layers = RigPieces.play(raw.layers.map { var layer = $0; layer.resolve(); layer.piece = nine ? layer.pieceAsCame?.value : nil; return layer },table: pieces)
     }

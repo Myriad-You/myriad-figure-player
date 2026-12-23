@@ -5,13 +5,13 @@ import Foundation
 /// from where she was.
 extension RigSceneMotion {
     /// Whether a layer's vertices move (`moves`): worked out by its own deformation, turned by a key or bent by its swing
-    /// where it is held on something, or raised flat; any other is carried whole by its transform, its vertices as they
+    /// where it is held on something, raised flat, or a bust's hung with its arm; any other is carried whole by its transform, its vertices as they
     /// rest. (The neck drawn through a collar's opening has none of its own.)
     private func moves(_ i: Int) -> Bool {
         let g = bindings.geometry.layers[i], s = g.entry.source
         if collar != nil && s.renderKind == .neck { return false }
         let held = bindings.surfaces.attachments.entries[i]
-        return bindings.layers[i].policy.localDynamic || held.bridge != nil || held.turn != nil || held.hangBend != nil || gestures.raises(g.id)
+        return bindings.layers[i].policy.localDynamic || held.bridge != nil || held.turn != nil || held.hangBend != nil || gestures.raises(g.id) || modelled.hangs(g.id)
     }
 
     /// `frame`, as it was presented last, as a pose, drawn at `time` with `driver`.
@@ -53,7 +53,7 @@ extension RigSceneMotion {
         let sticker: PoseValue = .of(frame.thinkingSticker) {
             .record(["time": .number(frame.time), "amount": .number($0.amount), "x": .number($0.x), "y": .number($0.y), "size": .number($0.size)])
         }
-        return FigurePose(.record([
+        let taken: PoseValue = .record([
             "version": .number(Double(FigurePose.version)),
             "figure": .text(key),
             "time": .number(time),
@@ -66,7 +66,11 @@ extension RigSceneMotion {
             "browOverHair": .number(layers.contains { $0.entry.source.role == "eyebrow" } ? brows.shown : 0),
             "sticker": sticker,
             "arms": modelled.taken(frame.arms),
-        ]))
+        ])
+        // (Said only for a figure with switches.)
+        guard !frame.switched.isEmpty, case .record(var fields) = taken else { return FigurePose(taken) }
+        fields[RigRawJSON.Key("switched")] = .numbers(frame.switched)
+        return FigurePose(.record(fields))
     }
 
     /// The frame that draws `pose`; nil if it is not of this figure, whole: every layer, vertex and arm she is drawn with.
@@ -90,7 +94,8 @@ extension RigSceneMotion {
                   let vertices = own["vertices"] else { return nil }
             var layer: Layer
             if moves(i) {
-                guard let at = vertices.places(g.rest.count) else { return nil }
+                // (A gesture's did not move up to 0.5.1: a pose of then has none, and it lay as it rests.)
+                guard let at = vertices.isNull && g.entry.source.role == "arm-variant" ? g.rest : vertices.places(g.rest.count) else { return nil }
                 layer = .init(id: g.id, positions: at, transform: transform, opacity: opacity, geometryChanged: true)
             } else {
                 guard vertices.isNull else { return nil }
@@ -124,7 +129,7 @@ extension RigSceneMotion {
                   let size = thinking["size"]?.finite else { return nil }
             sticker = .init(x: x, y: y, size: size, amount: amount, phase: RigThinkingSticker.phase(time))
         }
-        guard let own = of["arms"], let arms = modelled.drawn(pose: own) else { return nil }
+        guard let switched = switched(as: of["switched"]), let own = of["arms"], let arms = modelled.drawn(pose: own) else { return nil }
         // (What the renderer reads of a frame is said above; a presentation is a frame's, and says nothing of this one.)
         var still = presentation
         let sample = still.sample(.init(driver: .init(), time: time, irisRebound: .init(), closedEyes: .init()), secondary: secondary, jaw: .init(jawDrop: 0, jawOpen: 0))
@@ -132,9 +137,17 @@ extension RigSceneMotion {
                           bodyLift: lift, mouthTexture: mouth, thinkingSticker: sticker, bodyPivot: SIMD2(pivotX, pivotY), bodyBendHeight: bend, bodyRoll: atan2(sine, cosine))
         frame.posed = (time, cry)
         frame.order = sequence.map { layers[Int($0)].id }
+        frame.switched = switched
         // (A glint passes, and is no part of a pose.)
         frame.browsOverHair = browsOverHair
         frame.arms = arms.draws; frame.follows = modelled.follows(); frame.worn = arms.worn; frame.armPictures = modelled.pictures
         return frame
+    }
+
+    /// How far a pose says the package's switches have moved its layers, none for one that does not say; nil if it is not of
+    /// this package's. (A function of its own: its copy of the document is gone before anything deeper, StackTests.)
+    private func switched(as said: PoseValue?) -> [Double]? {
+        guard let said else { return [] }
+        return said.numbers(document.drawing?.switches.count ?? 0)
     }
 }

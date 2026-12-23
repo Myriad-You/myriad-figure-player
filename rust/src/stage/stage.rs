@@ -52,6 +52,9 @@ pub struct Pose {
     /// The layers in the order to draw them, when not as stacked: her neck over her open top
     /// (`RigNeckSurfaceLayout`), and standing, her freer leg over the other (`RigLegOrder`).
     pub order: Option<Vec<usize>>,
+    /// How far each of her package's switches has moved its layers from their place in `order`, 0…1 (docs/format.md
+    /// §5.15.1); empty for a package without any, and then none is moved.
+    pub switched: Vec<f64>,
     /// Her painted mouth, for its block of the atlas, when she has one.
     pub mouth: Option<MouthTexture>,
     /// Her gesture arms modelled in 3D, drawn over her (`drawModelled`).
@@ -247,6 +250,8 @@ pub struct Stage {
     pub(crate) modelled: crate::arm3d::arms::Arms,
     /// How far she may move as drawn: her collar, her clothes, a hand on her head (`RigMotionEnvelope`).
     envelope: Profile,
+    /// How far the package's switches have moved its layers.
+    switches: crate::draw_switches::DrawSwitches,
     /// Which of her two closed-eye drawings shows (`RigClosedEyePresentation`).
     closed_eyes: ClosedEyes,
     /// How much head turn a directed torso turn brings with it (`RigBodyTurnKeyforms.headRidesBody`).
@@ -364,13 +369,13 @@ impl Stage {
     /// `Playback::read` alone) has none of what is read at load, that outline among it, and does not turn its head.
     pub fn new(playback: &Playback, mesh: &Mesh, atlas: Option<&Atlas>) -> Stage {
         let mut body = Body::new(playback, &mesh.ranges, &mesh.rest, atlas);
-        // A side whose gesture arms carry a model plays them as it.
+        // A side whose gesture arms carry a model plays them as it, and raises flat those that carry none.
         let modelled = atlas.map_or_else(Default::default, |atlas| crate::arm3d::arms::Arms::bind(playback, mesh, atlas));
         let crops = crate::contact::Crop::bind_all(playback, mesh, body.is_some());
         let earwear = Earwear::new(playback, mesh, atlas);
         let mut attachments = crate::attach::Attachment::bind_all(playback, mesh, |layer| earwear.hanging(layer));
         let mut pieces = Pieces::new(playback, mesh);
-        let whole = pose::Whole::of_all(playback, mesh, modelled.modelled(), &attachments, |layer| earwear.hanging(layer), |layer| pieces.holds(layer));
+        let whole = pose::Whole::of_all(playback, mesh, &modelled.gestures(), &attachments, |layer| earwear.hanging(layer), |layer| pieces.holds(layer));
         // Standing, an anchor on none of its host's triangles is turned by its host's key and limb column as bound at it
         // (`bindAttachmentRide`).
         if let Some(body) = &body {
@@ -393,7 +398,7 @@ impl Stage {
             });
         }
         let carried: Vec<usize> = attachments.iter().map(|a| a.layer()).collect();
-        let gestures = crate::gesture::Gestures::new(playback, &mesh.ranges, &mesh.rest, modelled.modelled(), |layer| carried.contains(&layer));
+        let gestures = crate::gesture::Gestures::new(playback, &mesh.ranges, &mesh.rest, &modelled.gestures(), |layer| carried.contains(&layer));
         let arms = body.is_none().then(|| Arms::new(&playback.layers, &playback.anchors, &mesh.ranges, &mesh.rest, atlas, crate::arm::BUST));
         let linked = atlas.is_some_and(|atlas| crate::arm::linked(&playback.layers, atlas));
         let mut figure = Figure::new(playback, mesh);
@@ -435,6 +440,7 @@ impl Stage {
             gestures,
             modelled,
             envelope,
+            switches: Default::default(),
             closed_eyes: ClosedEyes::new(playback),
             head_rides_body: head_rides_body(playback),
             posture: Posture::default(),
@@ -465,17 +471,14 @@ impl Stage {
     pub fn raised(&self) -> [Option<&str>; 2] {
         let modelled = self.modelled.raised();
         let drawn = self.gestures.raised();
-        let on = self.modelled.modelled();
-        [0, 1].map(|i| if on[i] { modelled[i] } else { drawn[i] })
+        [0, 1].map(|i| modelled[i].or(drawn[i]))
     }
 
     /// The gestures each side (`[L, R]`) was drawn with (`armVariantGestures`).
     pub fn arm_gestures(&self) -> [Vec<&str>; 2] {
-        let mut gestures = self.gestures.gestures();
-        for (own, modelled) in gestures.iter_mut().zip(self.modelled.gestures()) {
-            if let Some(modelled) = modelled {
-                *own = modelled;
-            }
+        let mut gestures = self.modelled.gestures().map(Option::unwrap_or_default);
+        for (own, flat) in gestures.iter_mut().zip(self.gestures.gestures()) {
+            own.extend(flat);
         }
         gestures
     }
@@ -493,7 +496,7 @@ impl Stage {
         self.modelled.aim_of(side as usize, gesture)
     }
 
-    /// What each side (`[L, R]`) whose gestures are drawn (not modelled) shows or is raising now.
+    /// What each side (`[L, R]`) shows or is raising now of the gestures raised flat (not modelled).
     pub fn raised_drawn(&self) -> [Option<&str>; 2] {
         self.gestures.raised()
     }
@@ -589,9 +592,25 @@ impl Stage {
             return None;
         }
         let Drawn { pose, lift, .. } = self.drawn.as_ref()?;
-        // In her own order, not her legs' as they pass (`touchLayers`).
-        let order = crate::pose_key::order(playback);
-        crate::hit::hit_at(playback, mesh, &self.positions, &pose.layers, pose.bend, lift, Some(&order), atlas, point)
+        // In her own order, not her legs' as they pass (`touchLayers`), but for what her package's switches have moved:
+        // part way, where most of it is (`drawnTouchLayers`).
+        let shares: Vec<f64> = pose.switched.iter().map(|share| (share + 0.5).floor()).collect();
+        let made = |i: usize| mesh.ranges.get(i).is_some_and(Option::is_some);
+        let order: Vec<usize> = crate::draw_switches::switched_stack(&crate::pose_key::order(playback), playback.drawing.as_deref(), &shares, made, None).into_iter().map(|(i, _)| i).collect();
+        let mut opacities = pose.layers.clone();
+        let up = crate::arm3d::touch::touched_at(&pose.arms, point.map(f64::from), &mut opacities);
+        let hit = |opacities: &[[f32; 4]], among: &[usize]| crate::hit::hit_at(playback, mesh, &self.positions, opacities, pose.bend, lift, Some(among), atlas, point);
+        for (on, over) in &up {
+            // (The rest as if hidden: a layer may take another's place, her scalp her face's.)
+            let alone = |among: &Vec<usize>| -> Vec<[f32; 4]> { pose.layers.iter().enumerate().map(|(i, l)| if among.contains(&i) { *l } else { [0.0; 4] }).collect() };
+            if let Some(hit) = over.iter().filter(|layers| !layers.is_empty()).find_map(|layers| hit(&alone(layers), &order)) {
+                return Some(hit);
+            }
+            if let Some(arm) = on {
+                return crate::hit::on_arm(playback, *arm, point);
+            }
+        }
+        hit(&opacities, &order)
     }
 
     /// One frame: steps everything of her that moves as she is carried, and gives the uniforms
@@ -612,6 +631,11 @@ impl Stage {
         let (t, elapsed, d, target, responded) = (frame.t, frame.elapsed, frame.driver, frame.target, frame.followed);
         let dt = elapsed as f32;
         let standing = self.body.is_some();
+        if let Some(drawing) = &playback.drawing {
+            // (At once until she has been drawn: what is first seen is not seen changing places.)
+            let dt = if self.drawn.is_some() { elapsed } else { f64::INFINITY };
+            self.switches.step(&drawing.switches, d[Key::angleX], d[Key::angleY], dt);
+        }
         self.closed_eyes.step(target[Key::eyeOpenL], target[Key::eyeOpenR], elapsed);
         self.jaw = jaw_spring(self.jaw, jaw_goal(d, frame.jaw_boost), elapsed);
         let materials = if drawn { self.mouths.opacities(d, t, self.painted_mouth.is_some()) } else { [0.0; 5] };
@@ -759,11 +783,13 @@ impl Stage {
         // which works out what is shown).
         let shown = drawn.then(|| {
             let mut shown = self.closed_eyes.apply(playback, layers(playback, d, &materials, frame.sticker_mouth_share));
-            self.gestures.follow(d);
-            self.gestures.step(t);
-            self.modelled.follow(d);
-            self.gestures.apply_opacity(t, &mut shown);
+            let asked = self.gestures.follow(d, &self.modelled.gestures());
+            self.modelled.request(&asked);
+            // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
+            self.modelled.make_way(self.gestures.calls());
             self.modelled.apply_opacity(t, &mut shown);
+            self.gestures.step(t, self.modelled.leaves());
+            self.gestures.apply_opacity(t, &mut shown);
             shown
         });
         let face_frame = FaceFrame { volumes: Some(&self.volumes), body: self.body.as_ref(), ..face_frame };
@@ -928,6 +954,7 @@ impl Stage {
         };
         let chest = self.body.as_ref().map(|b| b.arm_carry());
         self.modelled.apply_lift(&self.positions, mesh, &swing, chest, &on_body);
+        self.modelled.hang_sleeves(&mut self.positions, mesh, &on_body);
         // What an arm shown wears goes with it, its vertices as they rest.
         for (layer, transform) in self.modelled.carrying() {
             match self.whole.iter_mut().find(|whole| whole.layer == layer) {
@@ -964,6 +991,7 @@ impl Stage {
                 s
             }),
             order: order(playback, self.body.as_ref()),
+            switched: self.switches.now().to_vec(),
             cry: crying(t, d[Key::eyeCry] as f32),
             behind: self.earwear.behind(self.turn.sine()),
             mouth: self.painted_mouth.as_ref().map(|m| m.texture.clone()),

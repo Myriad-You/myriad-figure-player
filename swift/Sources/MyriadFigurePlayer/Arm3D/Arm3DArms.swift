@@ -29,6 +29,8 @@ extension Arm3D {
         var carried: (upper: [Int], lower: [Int]) = ([], [])
         /// Which way round its elbow was turned as last drawn, kept to; afresh without.
         var twist: Double?
+        /// What a touch on her takes it by; none while it is not whole (what is drawn is the portrait's), nor of a pose shown.
+        var touch: Touch?
 
         /// (Two draws are the same arm, posed alike, in the same pictures.)
         static func == (a: Draw, b: Draw) -> Bool {
@@ -149,14 +151,14 @@ extension Arm3D {
         /// be drawn now. A side that did not bind follows nothing.
         var followed: Set<Int> { Set(sides.flatMap { s in s.side.followedLayers.map { ids[$0] } }) }
 
-        /// Which sides play their gestures as a model (for `RigGestureArms(modelled:)`).
+        /// Which sides play their gestures as a model.
         var modelled: (left: Bool, right: Bool) { (sides.contains { $0.index == 0 }, sides.contains { $0.index == 1 }) }
 
         /// What each modelled side (`[L, R]`) shows or is raising now (`Arm3DSide.raised`); none while down or going
         /// down, or not modelled.
         var raised: [String?] { [0, 1].map { i in sides.first { $0.index == i }?.side.raised() } }
 
-        /// What each modelled side's (`[L, R]`) gestures are; none where the side is not modelled.
+        /// What each modelled side's (`[L, R]`) gestures are; none where the side is not modelled (for `RigGestureArms(modelled:)`).
         var gestures: [[String]?] { [0, 1].map { i in sides.first { $0.index == i }?.side.gestureNames() } }
 
         /// `aim`: puts side `index`'s hand where `aim` says; none lets it follow the gestures asked for again.
@@ -167,13 +169,22 @@ extension Arm3D {
         /// `aimOf`: the aim that holds side `index`'s arm where `gesture` holds it (as drawn, or its `held` off that).
         func aimOf(_ index: Int, _ gesture: String) -> Aim? { sides.first { $0.index == index }?.side.aimOf(gesture) }
 
-        /// `follow`: raises on each side the gesture whose driver is strongest past a half.
-        mutating func follow(_ d: RigDriver) {
+        /// `request`: what each side (`[L, R]`) is asked to raise; one it has no model of puts its arm down.
+        mutating func request(_ asked: [String?]) {
+            for k in sides.indices { sides[k].side.request(asked[sides[k].index]) }
+        }
+
+        /// Each side's arm out of the way from before a gesture arm comes up flat till that is down again (`standAside`):
+        /// `flat`, whether one is not down, and whether one is asked for.
+        mutating func makeWay(_ flat: [(up: Bool, asked: Bool)]) {
             for k in sides.indices {
-                let best = RigGestureArms.strongest(d, side: sides[k].index, among: sides[k].side.gestureNames())
-                sides[k].side.request(best)
+                let call = flat[sides[k].index]
+                sides[k].side.aside = call.up || (call.asked && !sides[k].side.aimAsked)
             }
         }
+
+        /// Whether each side (`[L, R]`) leaves its place to a gesture arm raised flat: not modelled, or stood aside and gone.
+        var leaves: [Bool] { [0, 1].map { i in sides.first { $0.index == i }.map { $0.side.gone && !$0.side.aimAsked } ?? true } }
 
         /// `applyOpacity`, both sides: steps each to `t` and writes its layers' opacities into `opacities` (by id; a layer
         /// not there is left out).
@@ -199,10 +210,28 @@ extension Arm3D {
             }
         }
 
+        /// Whether `hangSleeves` moves the vertices of the layer of this id.
+        func hangs(_ id: Int) -> Bool { ids.firstIndex(of: id).map { i in sides.contains { $0.side.hangs(i) } } ?? false }
+
+        /// `hangSleeves`, both sides, once each is posed: the layers it moves, by id.
+        func hangSleeves(positions: [Int: [SIMD2<Float>]], onBody: (V3) -> V3) -> [Int: [SIMD2<Float>]] {
+            let now = ids.map { positions[$0] }
+            var out: [Int: [SIMD2<Float>]] = [:]
+            for side in sides.map(\.side) {
+                for (layer, at) in side.hangSleeves(positions: now, rest: rest, onBody: onBody) { out[ids[layer]] = at }
+            }
+            return out
+        }
+
         /// What side `side`'s arm wears, by id (`Draw.carried`).
         private func carried(_ side: Side) -> (upper: [Int], lower: [Int]) {
             let own = side.carried
             return (own.upper.map { ids[$0] }, own.lower.map { ids[$0] })
+        }
+
+        /// What a touch takes side `side`'s arm by, by id (`Draw.touch`).
+        private func touch(_ side: Side) -> Touch? {
+            side.touchedAs.map { Touch(gestures: side.followers().map { ids[$0] }, portrait: (side.bases + side.pieces).map { ids[$0] }, on: ids[$0]) }
         }
 
         /// What her shown arms wear, each layer's transform this frame, by id (`carryTo`).
@@ -219,7 +248,8 @@ extension Arm3D {
                 if let drawn = sides[k].side.leavingFrame(placed) { out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: true, side: sides[k].index, twist: drawn.0.elbowTwist.value)) }
                 if let drawn = sides[k].side.frame(placed) {
                     let cloths = sides[k].side.cloths.filter(\.awake).map { named($0.drawn()) }
-                    out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false, cloths: cloths, side: sides[k].index, carried: carried(sides[k].side), twist: drawn.0.elbowTwist.value))
+                    out.append(Draw(bound: drawn.0, frame: drawn.1, front: front, leaving: false, cloths: cloths, side: sides[k].index, carried: carried(sides[k].side), twist: drawn.0.elbowTwist.value,
+                                    touch: touch(sides[k].side)))
                 }
             }
             return out

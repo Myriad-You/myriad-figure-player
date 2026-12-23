@@ -109,7 +109,7 @@ export interface Anime25DGpuLayer extends Anime25DRenderableLayer {
   /** The leg or shoe a piece drawn on it stands with, having let go of its anchor there (standOnLimb): it is drawn with that leg (legOrder). */
   rides?: string | null
   earwearPhysics?: EarwearPhysics | null
-  /** An earring's side of the head, +1 on the right of the picture; it goes behind the face as the head turns that side away. */
+  /** An earring's side of the head, +1 on the right of the picture; it goes behind the face as the head turns that side away. 0 for one that never does: in front of the face, or on a long ear. */
   earSide?: number
   /** A piece cut out of its host bends from its cut by its swing: each vertex's share (bindHangBend). */
   hangBend?: Float32Array | null

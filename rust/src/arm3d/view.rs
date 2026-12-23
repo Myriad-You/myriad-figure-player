@@ -29,13 +29,13 @@ pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusSt
 /// drawn into it reading depth.
 pub(crate) const CANVAS_STENCIL: wgpu::TextureFormat = wgpu::TextureFormat::Stencil8;
 
-/// One block of the `Arm` uniform, field by field as arm3d.wgsl lays it out (40 vec4).
+/// One block of the `Arm` uniform, field by field as arm3d.wgsl lays it out (42 vec4).
 #[derive(Clone, Copy)]
-struct U([[f32; 4]; 40]);
+struct U([[f32; 4]; 42]);
 
 impl Default for U {
     fn default() -> U {
-        U([[0.0; 4]; 40])
+        U([[0.0; 4]; 42])
     }
 }
 
@@ -82,6 +82,8 @@ const TONE: usize = 29;
 const SIDES: usize = 30;
 const FOOT: usize = 31;
 const ROWS: usize = 39;
+const TO_FORE: usize = 40;
+const UPPER: usize = 41;
 
 /// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as
 /// GL's framebuffer has them (the web's arm target, as ANGLE lays it in Metal's memory).
@@ -506,21 +508,26 @@ impl View {
         let bc = band(also[1].0);
         s.set(BAND_B, [bb[0], bb[1], bb[2], 0.0]);
         s.set(BAND_C, [bc[0], bc[1], bc[2], 0.0]);
-        let ground_on = match (&bound.ground_clip, frame.held.as_ref().and_then(|h| h.to_drawn.map(|t| (t, h.near)))) {
-            (Some((_, rect)), Some((t, near))) => {
+        let ground_on = match (&bound.ground_clip, frame.held.as_ref().and_then(|h| h.to_drawn.map(|t| (t, [h.near, h.exact])))) {
+            (Some((_, rect)), Some((t, on))) => {
                 s.set(GROUND_RECT, *rect);
                 s.set(TO_DRAWN0, [t[0], t[1], t[2], 0.0]);
                 s.set(TO_DRAWN1, [t[3], t[4], t[5], 0.0]);
-                near
+                let raised = &bound.shape.raised;
+                s.set(TO_FORE, super::hung::bone_carry(pose.e, pose.w, raised.e, raised.w));
+                let [nx, ny, c] = super::hung::upper_side(raised.s, raised.e, raised.w);
+                s.set(UPPER, [nx, ny, c, 0.0]);
+                on
             }
             _ => {
                 s.set(GROUND_RECT, [0.0, 0.0, 1.0, 1.0]);
                 s.set(TO_DRAWN0, [1.0, 0.0, 0.0, 0.0]);
                 s.set(TO_DRAWN1, [0.0, 1.0, 0.0, 0.0]);
-                0.0
+                s.set(TO_FORE, [1.0, 0.0, 0.0, 0.0]);
+                [0.0, 0.0]
             }
         };
-        s.set(C, [also[0].1, also[1].1, ground_on, 0.0]);
+        s.set(C, [also[0].1, also[1].1, ground_on[0], ground_on[1]]);
         s.set(ELBOW_ON, [bound.elbow.is_some() as u8 as f64, also[0].0.elbow.is_some() as u8 as f64, also[1].0.elbow.is_some() as u8 as f64, 0.0]);
         s.set(LINE, [line[0], line[1], line[2], 1.0]);
         let mut sleeve_outline = s;
@@ -709,12 +716,24 @@ impl View {
             mu.set(GROUND_RECT, s.0[GROUND_RECT].map(f64::from));
             mu.set(TO_DRAWN0, s.0[TO_DRAWN0].map(f64::from));
             mu.set(TO_DRAWN1, s.0[TO_DRAWN1].map(f64::from));
-            mu.at(C, 2, ground_on);
+            mu.set(TO_FORE, s.0[TO_FORE].map(f64::from));
+            mu.set(UPPER, s.0[UPPER].map(f64::from));
+            mu.at(C, 2, ground_on[0]);
+            mu.at(C, 3, ground_on[1]);
             let mut up = mu;
             up.at(SIZE, 2, 2.0 * px);
             let marks = [push(&mut blocks, up), push(&mut blocks, mu)];
             let on_her_canvas = [push(&mut blocks, on_canvas(&up)), push(&mut blocks, on_canvas(&mu))];
-            (marks, on_her_canvas)
+            // The portrait's own arm laid under it, all of it behind what the portrait draws there.
+            let rest = rest_gpu.as_ref().filter(|_| hung_behind(bound, frame) >= 1.0 && frame.rest.as_ref().is_some_and(|r| r.1 > 0.5)).map(|_| {
+                let mut ru = U::default();
+                common(&mut ru);
+                on_frame(&mut ru);
+                ru.set(SOLID, [0.0, 0.0, 0.0, 0.5]);
+                ru.set(LINE, [0.0, 0.0, 0.0, 1.0]);
+                [push(&mut blocks, ru), push(&mut blocks, on_canvas(&ru))]
+            });
+            (marks, on_her_canvas, rest)
         });
         // Its hand and wrist, solid, pushed a pixel toward the eye: what marks her stencil there
         // (`markUpperArm`'s last step, `markArm3DHand`).
@@ -856,12 +875,13 @@ impl View {
             }
         }
         let composite_group = self.group(device, &[&t.resolved]);
-        let marks = mark.map(|([up, rest_slot], [up_canvas, rest_canvas])| {
-            let up_idx = mark_rows(&sleeve, frame, &bound.rest_arm.2, &pose, true);
-            let low_idx = mark_rows(&sleeve, frame, &bound.rest_arm.2, &pose, false);
+        let marks = mark.map(|([up, rest_slot], [up_canvas, rest_canvas], rest)| {
+            let hung = hung_behind(bound, frame);
+            let up_idx = mark_rows(&sleeve, frame, &bound.rest_arm.2, &pose, hung, true);
+            let low_idx = mark_rows(&sleeve, frame, &bound.rest_arm.2, &pose, hung, false);
             let gpu_up = sleeve_buffers_with(device, &sleeve, &up_idx);
             let gpu_low = sleeve_buffers_with(device, &sleeve, &low_idx);
-            Marks { up: ([at(up), at(up_canvas)], gpu_up), low: ([at(rest_slot), at(rest_canvas)], gpu_low) }
+            Marks { up: ([at(up), at(up_canvas)], gpu_up), low: ([at(rest_slot), at(rest_canvas)], gpu_low), rest: rest.zip(rest_gpu).map(|(slots, (gpu, _))| (rest_group, slots.map(at), gpu)) }
         });
         let hand_mark = hand_mark.map(|[slot, canvas]| HandMark { slots: [at(slot), at(canvas)], wrist: hand_buffers(device, &wrist, None, None), hand: hand_buffers(device, &hand, None, None) });
         let whole_mark = whole_mark.map(|slot| (whole_group, at(slot)));
@@ -883,13 +903,19 @@ impl View {
     /// kept (`into`).
     pub(crate) fn mark(&mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass, arm: &Pass, upper: bool, into: Into) {
         let (Some(m), Some(h)) = (&arm.marks, &arm.hand_mark) else { return };
-        for (program, cull) in [(Program::Sleeve, false), (Program::Hand, false)] {
+        for (program, cull) in [(Program::Sleeve, false), (Program::Hand, false), (Program::Held, false)] {
             self.pipeline(device, Key { program, cull, ds: Ds::MarkArm, blend: Blend::Mark, target: into });
         }
         let sleeve = &self.pipelines[&Key { program: Program::Sleeve, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: into }];
         let hand = &self.pipelines[&Key { program: Program::Hand, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: into }];
         // Its blocks drawn the right way up, or upside down.
         let k = usize::from(into == Into::Canvas);
+        if let (true, Some((group, slots, gpu))) = (upper, &m.rest) {
+            pass.set_stencil_reference(STENCIL);
+            pass.set_pipeline(&self.pipelines[&Key { program: Program::Held, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: into }]);
+            pass.set_bind_group(0, group, &[slots[k]]);
+            draw_gpu(pass, gpu);
+        }
         pass.set_pipeline(sleeve);
         if upper {
             pass.set_stencil_reference(STENCIL);
@@ -949,6 +975,8 @@ impl View {
 pub(crate) struct Marks {
     up: ([u32; 2], Gpu),
     low: ([u32; 2], Gpu),
+    /// The portrait's own arm laid under it, hanging: its picture, and as the others.
+    rest: Option<(wgpu::BindGroup, [u32; 2], Gpu)>,
 }
 
 /// Its hand and wrist as they mark a stencil: their uniforms' slots, as `Marks` has them, and their
@@ -1072,14 +1100,21 @@ fn held_buffers(device: &wgpu::Device, pos: &[f32], uv: &[f32], idx: &[u32]) -> 
     Gpu { vertices: buffer(device, pos.len() / 2, &[(pos, 2), (uv, 2)]), indices, count }
 }
 
+/// How far a bust's arm is behind what the portrait draws over its arm all the way down, as drawn: hanging. (Come out in
+/// front below the elbow, its sleeve would step over the coat's side as she leans.)
+fn hung_behind(bound: &Bound, frame: &Frame) -> f64 {
+    if bound.shape.rest_fore.is_none() { super::math::smoothstep(0.93, 1.0, frame.hanging) } else { 0.0 }
+}
+
 /// The sleeve's triangles `markUpperArm` marks: by the v they wear, the upper arm (`up`: as far
 /// down as it stays the portrait's) or what clears the mark below the elbow.
-fn mark_rows(sleeve: &Mesh, frame: &Frame, rest_at: &[f64], pose: &Pose, up: bool) -> Vec<u32> {
+fn mark_rows(sleeve: &Mesh, frame: &Frame, rest_at: &[f64], pose: &Pose, hung: f64, up: bool) -> Vec<u32> {
     let was = [rest_at[2] - rest_at[0], rest_at[3] - rest_at[1]];
     let moved = (pose.e[0] - pose.s[0] - was[0]).hypot(pose.e[1] - pose.s[1] - was[1]) / was[0].hypot(was[1]).max(1e-6);
     let smooth = super::math::smoothstep;
     let stays = (1.0 - smooth(0.08, 0.3, moved)) * smooth(0.0, 0.05, 1.0 - frame.hanging) * smooth(0.3, 0.6, frame.hanging);
-    let (lo, hi) = if up { (f64::NEG_INFINITY, 0.36 + 0.14 * stays) } else { (0.5, f64::INFINITY) };
+    let down = 0.36 + 0.14 * stays;
+    let (lo, hi) = if up { (f64::NEG_INFINITY, down + (1.2 - down) * hung) } else { (f64::max(0.5, 1.2 * hung), f64::INFINITY) };
     let gained = sleeve.gained.unwrap_or(usize::MAX);
     let mut keep = Vec::new();
     for (k, t) in sleeve.idx.chunks(3).enumerate() {

@@ -1,4 +1,5 @@
 import type { Arm3DBodyFrame, Arm3DSide, ReadLayer } from '../arm3d/arm3dArm'
+import type { Anime25DWornPoint } from '../arm3d/arm3dCarry'
 import type { Arm3DClothFold, Arm3DClothLayer } from '../arm3d/arm3dClothLayer'
 import type { Arm3DFrame } from '../arm3d/arm3dMotion'
 import type { Anime25DArmAim } from '../arm3d/arm3dReach'
@@ -47,6 +48,9 @@ const CLOTH_DRAWN = 4 / 255
  *   raised clear of the body moves whole (weighted, it is squashed).
  *
  * One gesture per side at a time: another one waits for this one to go down.
+ * On a side whose arm is a modelled one, the gestures it has no model of come up
+ * this way too: the modelled arm hangs and leaves the portrait's own in its
+ * place first, and comes back once the gesture arm is down.
  */
 export const ARM_VARIANT_RISE_SECONDS = 0.3
 const RISE_SHARE = 0.35
@@ -104,11 +108,19 @@ export interface DrawnArms {
   cloths: readonly { cloth: Arm3DClothLayer; fold: Arm3DClothFold; host: Anime25DRenderableLayer; over: readonly Anime25DRenderableLayer[] }[]
 }
 
+/** What a modelled arm is at a point of the canvas (`modelledAt`). */
+export interface Anime25DArmPick {
+  /** The layer it is there; null where it is not. */
+  layer: Anime25DGpuLayer | null
+  /** What lies over it there, if it is drawn there itself: layers drawn together, each over those after. */
+  over: readonly (readonly Anime25DRenderableLayer[])[]
+}
+
 /** Gesture arms readied for a package, not yet the ones shown. Holds nothing on the GPU: it can just be let go. */
 export interface ArmVariantBinding {
   layers: readonly Anime25DGpuLayer[]
   canvasHeight: number
-  /** Each side's arms raised flat. */
+  /** Each side's arms raised flat; of a modelled side's, those it turns out to have no model of. */
   sides: Record<Anime25DArmSide, SideState>
   /** Sides whose arm is to be a modelled one, made when shown. */
   modelled: Partial<Record<Anime25DArmSide, Anime25DArmGpu>>
@@ -118,7 +130,7 @@ export interface ArmVariantBinding {
 
 export class Anime25DArmVariants {
   private sides: Record<Anime25DArmSide, SideState> = { L: emptySide(), R: emptySide() }
-  /** Sides whose gesture arms carry a 3D model: that side's arm is the modelled one, hanging too. */
+  /** Sides whose gesture arms carry a 3D model: that side's arm is the modelled one, hanging too, but while it raises one without. */
   private modelled: Partial<Record<Anime25DArmSide, Arm3DSide>> = {}
   private view: Arm3DView | null = null
 
@@ -179,14 +191,20 @@ export class Anime25DArmVariants {
       // What was readied is made once (its pictures go as they are laid on the GPU): adopted again, it is readied again.
       delete binding.ready[side]
       const modelled = ready ? yield* this.makeModelled(ready) : null
+      this.sides[side] = binding.sides[side]
       if (modelled) {
         this.modelled[side] = modelled
-        this.sides[side] = emptySide()
-        continue
+        const variants = binding.sides[side].variants.filter(({ gesture }) => modelled.gestures.every((g) => g.gesture !== gesture))
+        this.sides[side] = variants.length ? { ...binding.sides[side], variants } : emptySide()
       }
-      this.sides[side] = binding.sides[side]
       for (const { layer } of this.sides[side].variants) {
-        if (layer.deformed === layer.rest) layer.deformed = layer.rest.slice()
+        if (layer.deformed === layer.rest) {
+          layer.deformed = layer.rest.slice()
+          continue
+        }
+        // (As a modelled arm left it.)
+        layer.deformed.set(layer.rest)
+        layer.geometryDirty = true
       }
     }
     // An outfit with no modelled arm leaves nothing to draw with what readying another's made.
@@ -270,7 +288,11 @@ export class Anime25DArmVariants {
   }
 
   private dropModelled(): void {
-    for (const side of ['L', 'R'] as const) this.modelled[side]?.dispose()
+    for (const side of ['L', 'R'] as const) {
+      if (!this.modelled[side]) continue
+      this.modelled[side].dispose()
+      this.sides[side] = emptySide()
+    }
     this.modelled = {}
   }
 
@@ -301,17 +323,14 @@ export class Anime25DArmVariants {
 
   /** The gestures each side has. */
   gestures(): Record<Anime25DArmSide, string[]> {
-    const of = (side: Anime25DArmSide) => this.modelled[side]?.gestures.map((g) => g.gesture) ?? this.sides[side].variants.map((variant) => variant.gesture)
+    const of = (side: Anime25DArmSide) => [...this.modelled[side]?.gestures ?? [], ...this.sides[side].variants].map(({ gesture }) => gesture)
     return { L: of('L'), R: of('R') }
   }
 
   /** What each side shows or is raising now; null while down or going down. */
   raised(): Record<Anime25DArmSide, string | null> {
     const shown = (side: SideState) => side.phase === 'rising' || side.phase === 'held' ? side.shown?.gesture ?? null : null
-    const of = (side: Anime25DArmSide) => {
-      const modelled = this.modelled[side]
-      return modelled ? modelled.raised() : shown(this.sides[side])
-    }
+    const of = (side: Anime25DArmSide) => this.modelled[side]?.raised() ?? shown(this.sides[side])
     return { L: of('L'), R: of('R') }
   }
 
@@ -334,11 +353,7 @@ export class Anime25DArmVariants {
 
   /** Raise `gesture` on `side`, or put that side down with null. Unknown gestures put it down. */
   request(side: Anime25DArmSide, gesture: string | null): void {
-    const modelled = this.modelled[side]
-    if (modelled) {
-      modelled.request(gesture)
-      return
-    }
+    this.modelled[side]?.request(gesture)
     const state = this.sides[side]
     state.wanted = gesture && state.variants.some((variant) => variant.gesture === gesture) ? gesture : null
   }
@@ -351,9 +366,19 @@ export class Anime25DArmVariants {
     this.modelled[side]?.aimAt(aim)
   }
 
+  /** The layers of a side's gesture arms that are raised flat. */
+  flatLayers(side: Anime25DArmSide): readonly Anime25DGpuLayer[] {
+    return this.sides[side].variants.map(({ layer }) => layer)
+  }
+
   /** The aim that holds a side's arm where `gesture` holds it (as drawn, or its `held` off that); null without a model of it. */
   aimOf(side: Anime25DArmSide, gesture: string): Anime25DArmAim | null {
     return this.modelled[side]?.aimOf(gesture) ?? null
+  }
+
+  /** A point of what a side's modelled arm wears, now or as the arm hangs (Arm3DSide.wornPoint); null without one, or where the drawn arm is shown. */
+  wornPoint(side: Anime25DArmSide, to: 'now' | 'hanging', x: number, y: number, bone?: number): Anime25DWornPoint | null {
+    return this.modelled[side]?.wornPoint(to, x, y, bone) ?? null
   }
 
   /**
@@ -363,10 +388,15 @@ export class Anime25DArmVariants {
    */
   applyOpacity(time: number): void {
     for (const side of ['L', 'R'] as const) {
-      this.modelled[side]?.applyOpacity(time)
       const state = this.sides[side]
+      const modelled = this.modelled[side]
+      if (modelled) {
+        // It is out of the way from before a gesture arm comes up till that is down again.
+        if (state.variants.length) modelled.standAside(state.phase !== null || (state.wanted !== null && !modelled.aimAsked))
+        modelled.applyOpacity(time)
+      }
       if (state.variants.length === 0) continue
-      step(state, time)
+      step(state, time, !modelled || (modelled.gone && !modelled.aimAsked) ? state.wanted : null)
       const x = progress(state, time)
       for (const variant of state.variants) {
         variant.layer.frameOpacity = variant === state.shown && state.phase ? 1 : 0
@@ -405,6 +435,57 @@ export class Anime25DArmVariants {
       writeShift(variant, shift)
       state.written = shift
     }
+  }
+
+  /**
+   * What the modelled arms are at a point (`x`, `y`) of the canvas, `scale` buffer pixels to one of its, the uppermost
+   * arm first: the layer each is there (its gesture's, or hanging the portrait's arm; null where it is not), and the
+   * layers that lie over it, the uppermost first. For a tool's pick: each arm is drawn again to see where it is.
+   */
+  modelledAt(x: number, y: number, scale: { x: number; y: number }, width: number, height: number): Anime25DArmPick[] {
+    const view = this.view
+    if (!view) return []
+    return this.drawnArms().flatMap(({ side, now, carried, front, cloths }) => {
+      // (Not while it hands over to the drawn arm, which is whole under it, nor in the moment it takes another look.)
+      if (!now || now.frame.presence < 1) return []
+      const arm = this.modelled[side]!
+      const { alpha, upper, crossed } = view.pickAt(now.bound, now.frame, width, height, x * scale.x, y * scale.y)
+      const drawn = alpha >= 0.1
+      const hangs = now.frame.hanging > 0.5 ? arm.bases[0] : undefined
+      const layer = drawn ? hangs ?? arm.gestures.find(({ bound }) => bound === now.bound)?.layer ?? null : null
+      // As `drawModelled` lays them on it, each over the ones after it here.
+      const over = [
+        ...(drawn && !crossed ? cloths.map(({ host, over: above }) => [host, ...above]) : []),
+        ...(drawn && upper ? [front] : []),
+        carried.lower,
+        ...(drawn && crossed && arm3DRuntime()!.arm3DFolded(now.frame.pose) ? [] : [carried.upper]),
+      ].filter(layers => layers.length > 0)
+      return [{ layer, over }]
+    }).reverse()
+  }
+
+  /**
+   * How the modelled arms are touched at (`x`, `y`) of the canvas. Their gestures' layers never are, still drawn as in the
+   * package with only what lies under the arm shown of them; the portrait's are while the arm hangs as those draw it
+   * (`opacity`, in place of these layers' own). Else, over all of these, the `arms` that are up, the uppermost first: the
+   * layer each is touched as there (`on`; null where it is not), and those over it, as `modelledAt` has them.
+   */
+  touchedAt(x: number, y: number): { opacity: ReadonlyMap<unknown, number>; arms: { on: Anime25DRenderableLayer | null; over: (readonly Anime25DRenderableLayer[])[] }[] } {
+    const opacity = new Map<unknown, number>()
+    const arms = this.modelledArms().flatMap(({ arm }) => {
+      const touched = arm.touchedAt(x, y)
+      if (!touched) return []
+      for (const { layer } of arm.gestures) opacity.set(layer, 0)
+      for (const layer of touched.hanging ? [...arm.bases, ...arm.pieces] : []) opacity.set(layer, 1)
+      const { upper, lower } = arm.carried
+      return touched.hanging ? [] : [{ on: touched.on, over: [touched.upper ? arm.front : [], lower, touched.crossed ? [] : upper].filter((layers) => layers.length > 0) }]
+    }).reverse()
+    return { opacity, arms }
+  }
+
+  /** The gesture layers of the modelled arms: what of them is drawn as a picture is only there to lie under the arm. */
+  modelledLayers(): Set<Anime25DRenderableLayer> {
+    return new Set(this.modelledArms().flatMap(({ arm }) => arm.gestures.map(({ layer }) => layer)))
   }
 
   /** The sides whose arm is a modelled one. */
@@ -492,7 +573,8 @@ function emptySide(): SideState {
   return { bases: [], carried: [], variants: [], shown: null, phase: null, since: 0, wanted: null, written: 0 }
 }
 
-function step(state: SideState, time: number): void {
+/** `wanted`: what of `state.wanted` may be up now. */
+function step(state: SideState, time: number, wanted: string | null): void {
   const x = progress(state, time)
   if (state.phase === 'rising' && x >= 1) state.phase = 'held'
   if (state.phase === 'lowering' && x >= 1) {
@@ -502,7 +584,6 @@ function step(state: SideState, time: number): void {
     state.shown = null
     state.written = 0
   }
-  const wanted = state.wanted
   if ((state.phase === 'rising' || state.phase === 'held') && state.shown?.gesture !== wanted) {
     // Down from wherever it is now, so the arm never jumps.
     const at = state.phase === 'rising' ? 1 - easeOutCubic(x) : 0

@@ -121,6 +121,20 @@ extension Arm3D {
         return HeldOff(drawn: drawn, held: (du, df), aim: aim)
     }
 
+    /// `arm3DBared`: how far to a bust's gesture layer is faded out, `dt` on from `before`: what it draws under the arm is
+    /// there to be covered, and an arm put elsewhere (`put`: held off its drawing, or aimed) uncovers it. By how far the
+    /// elbow (`e`) is, as seen, off the way from where the arm hangs to where it is drawn, of the upper arm; else it only
+    /// fades back in.
+    static func bared(_ before: Double, elbow e: V3, hangs: V3, drawn: V3, upper: Double, put: Bool, dt: Double) -> Double {
+        if !put && before <= 0 { return 0 }
+        let ux = drawn.x - hangs.x, uy = drawn.y - hangs.y
+        let vx = e.x - hangs.x, vy = e.y - hangs.y
+        let along = clamp((vx * ux + vy * uy) / fmax(ux * ux + uy * uy, 1e-9), 0, 1)
+        let to: Double = len(V3(vx - ux * along, vy - uy * along, 0)) > upper * (before > 0 ? 0.04 : 0.06) ? 1 : 0
+        let step = dt / 0.1
+        return fmax(before - step, fmin(put ? before + step : before, to))
+    }
+
     /// `arm3DHeldStance`: a gesture's own motion moved to where it is held, by as much as it is up: each bone turned as
     /// the drawn one is to the held one, and the hand with the forearm as an aim's is (a figure's, `modelled`, turned as
     /// a hand on an arm; a bust's in the picture's plane).

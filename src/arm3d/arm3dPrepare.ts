@@ -168,6 +168,8 @@ export function* arm3DGroundClipSteps(
   reach: number,
   foreReach: number,
   portraitOn: (rect: { x: number; y: number; w: number; h: number }) => Steps<Uint8ClampedArray>,
+  /** However far past the elbow's end, too: a bust's sleeve hangs on there, off the drawing (a standing figure's forearm is as far off it). */
+  past = false,
 ): Steps<{ pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null> {
   const points = ground.flat()
   if (!points.length) return null
@@ -186,6 +188,9 @@ export function* arm3DGroundClipSteps(
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(1e-6, dx * dx + dy * dy)))
     return { t, d: Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) }
   }
+  const ax = e[0] - s[0]
+  const ay = e[1] - s[1]
+  const aa = Math.max(1e-6, ax * ax + ay * ay)
   let any = false
   for (let p = 0; p < rect.w * rect.h; p += 1) {
     const x = rect.x + (p % rect.w) + 0.5
@@ -202,10 +207,94 @@ export function* arm3DGroundClipSteps(
     const notFore = 1 - smoothstep(0.12, 0.25, fore.t) * (1 - smoothstep(foreReach * 0.9, foreReach * 1.1, fore.d))
     // Only where the portrait has nothing either: cut there, what lies under the arm held is the ground too. Elsewhere
     // the figure there still shows the portrait's arm beside the drawn one (cut there, a wave's cuff would stand out in its band).
-    const zone = (1 - smoothstep(reach * 0.9, reach * 1.1, up.d)) * notFore * (1 - smoothstep(0.02, 0.2, portrait[p * 4 + 3] / 255))
+    const about = Math.max(1 - smoothstep(reach * 0.9, reach * 1.1, up.d), past ? smoothstep(1, 1.05, ((x - s[0]) * ax + (y - s[1]) * ay) / aa) : 0)
+    const zone = about * notFore * (1 - smoothstep(0.02, 0.2, portrait[p * 4 + 3] / 255))
     pixels[p * 4] = Math.round(cut * zone * 255)
     pixels[p * 4 + 1] = Math.round(edge * zone * 255)
     if (cut * zone > 0.004) any = true
+  }
+  return any ? { pixels, rect } : null
+}
+
+/** The body's picture (`body`, `size` over `box` of the canvas) in the coverage of `on`, a picture of `rect` a pixel each. */
+export function arm3DBodyOver(on: Uint8ClampedArray, rect: { x: number; y: number; w: number; h: number }, body: Uint8ClampedArray, size: { width: number; height: number }, box: { x: number; y: number; w: number; h: number }): void {
+  for (let row = 0; row < rect.h; row += 1) {
+    const y = Math.floor((rect.y + row + 0.5 - box.y) / box.h * size.height)
+    if (y < 0 || y >= size.height) continue
+    for (let column = 0; column < rect.w; column += 1) {
+      const x = Math.floor((rect.x + column + 0.5 - box.x) / box.w * size.width)
+      if (x < 0 || x >= size.width) continue
+      const o = (row * rect.w + column) * 4 + 3
+      on[o] = Math.max(on[o], body[(y * size.width + x) * 4 + 3])
+    }
+  }
+}
+
+/** How far past the gesture's box a held arm is still cut: the modelled sleeve is a little wider than any drawn. */
+const PAST = 80
+
+/**
+ * Where a bust's held arm is cut away, on its gesture's box and `PAST` about it (a pixel of the canvas each): `ground`'s
+ * red and green (`arm3DGroundClip`), its edge carried on past its box (the line of it below only where it runs down:
+ * one running along the picture's foot would go on as a thick stump), and in blue the forearm where the gesture draws none. Its sleeve is modelled round, wider than some are drawn, and what is past the drawing wears the picture beside
+ * it: a piece of the chest, standing still over the one that moves. Only where the figure without the arm (`under`, the
+ * body's picture over it) already shows what the gesture does there (`portrait`). `forearm` null: one that swings off its drawing.
+ */
+export function* arm3DHeldClipSteps(
+  ground: { pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null,
+  gesture: { pixels: Uint8ClampedArray; width: number; height: number },
+  box: { x: number; y: number; w: number; h: number },
+  body: Uint8ClampedArray,
+  under: Uint8ClampedArray,
+  portrait: Uint8ClampedArray,
+  forearm: { e: readonly number[]; w: readonly number[] } | null,
+): Steps<{ pixels: Uint8ClampedArray; rect: { x: number; y: number; w: number; h: number } } | null> {
+  const { width, height } = gesture
+  const x0 = Math.floor(box.x) - PAST
+  const y0 = Math.floor(box.y) - PAST
+  const rect = { x: x0, y: y0, w: Math.ceil(box.x + box.w) + PAST - x0, h: Math.ceil(box.y + box.h) + PAST - y0 }
+  const pixels = new Uint8ClampedArray(rect.w * rect.h * 4)
+  const vx = forearm ? forearm.w[0] - forearm.e[0] : 0
+  const vy = forearm ? forearm.w[1] - forearm.e[1] : 0
+  const vv = Math.max(1e-6, vx * vx + vy * vy)
+  let any = false
+  for (let row = 0; row < rect.h; row += 1) {
+    if (row > 0 && row % 64 === 0) yield
+    const y = rect.y + row + 0.5
+    for (let column = 0; column < rect.w; column += 1) {
+      const x = rect.x + column + 0.5
+      const o = (row * rect.w + column) * 4
+      pixels[o + 3] = 255
+      if (ground) {
+        const { rect: g } = ground
+        const gx = Math.floor(x - g.x)
+        const gy = Math.floor(y - g.y)
+        if (gx >= -PAST && gx < g.w + PAST && gy >= -PAST && gy < g.h + PAST) {
+          const i = (Math.min(g.h - 1, Math.max(0, gy)) * g.w + Math.min(g.w - 1, Math.max(0, gx))) * 4
+          const above = (Math.max(0, g.h - 1 - BORDER * 2) * g.w + Math.min(g.w - 1, Math.max(0, gx))) * 4
+          const line = gy < g.h - BORDER ? ground.pixels[i + 1] : Math.min(ground.pixels[i + 1], ground.pixels[above + 1])
+          pixels[o] = Math.min(255, ground.pixels[i] + ground.pixels[i + 1] - line)
+          pixels[o + 1] = line
+        }
+      }
+      if (forearm) {
+        // (Past the box as at its edge: the sleeve cut within it alone would leave a strip standing beside.)
+        const lx = Math.min(width - 1, Math.max(0, Math.floor((x - box.x) / box.w * width)))
+        const ly = Math.min(height - 1, Math.max(0, Math.floor((y - box.y) / box.h * height)))
+        const i = (ly * width + lx) * 4
+        const undrawn = 1 - smoothstep(0, 0.6, gesture.pixels[i + 3] / 255)
+        if (undrawn > 0) {
+          const b = body[i + 3] / 255
+          const u = under[i + 3] / 255 * (1 - b)
+          const p = portrait[i + 3] / 255
+          let off = 255 * Math.abs(b + u - p)
+          for (let c = 0; c < 3; c += 1) off += Math.abs(body[i + c] * b + under[i + c] * u - portrait[i + c] * p)
+          const along = ((x - forearm.e[0]) * vx + (y - forearm.e[1]) * vy) / vv
+          pixels[o + 2] = Math.round(255 * undrawn * (1 - smoothstep(24, 72, off)) * smoothstep(-0.05, 0.1, along))
+        }
+      }
+      if (pixels[o] > 1 || pixels[o + 2] > 1) any = true
+    }
   }
   return any ? { pixels, rect } : null
 }

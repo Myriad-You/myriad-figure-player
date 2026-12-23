@@ -162,9 +162,10 @@ extension Arm3D {
 
     /// `arm3DGroundClip`: where a held arm is cut away (red, its edge green) on a rect of the canvas: the drawing's own
     /// ground well inside it, about the upper arm and elbow as raised, not along the forearm. `portraitOn`: the
-    /// portrait's own picture on a rect, softened. None when nothing is cut.
+    /// portrait's own picture on a rect, softened. `past`: however far past the elbow's end, too (a bust's sleeve hangs on
+    /// there, off the drawing). None when nothing is cut.
     static func groundClip(_ ground: [[P2]], s: P2, e: P2, w: P2, reach: Double, foreReach: Double,
-                           portraitOn: (Rect) -> [UInt8]) -> (pixels: [UInt8], rect: Rect)? {
+                           portraitOn: (Rect) -> [UInt8], past: Bool) -> (pixels: [UInt8], rect: Rect)? {
         let points = ground.flatMap { $0 }
         if points.isEmpty { return nil }
         let x0 = points.reduce(Double.infinity) { fmin($0, $1.x) }.rounded(.down)
@@ -179,6 +180,8 @@ extension Arm3D {
         var pixels = [UInt8](repeating: 0, count: rw * rh * 4)
         for p in 0..<(rw * rh) { pixels[p * 4 + 3] = 255 }
         let border = groundBorder
+        let ax = e.x - s.x, ay = e.y - s.y
+        let aa = fmax(ax * ax + ay * ay, 1e-6)
         var any = false
         for p in 0..<(rw * rh) {
             let x = rect.x + Double(p % rw) + 0.5
@@ -194,10 +197,88 @@ extension Arm3D {
             let (foreT, foreD) = along(x, y, e, w)
             let notFore = 1 - smoothstep(0.12, 0.25, foreT) * (1 - smoothstep(foreReach * 0.9, foreReach * 1.1, foreD))
             let behind = 1 - smoothstep(0.02, 0.2, Double(portrait[p * 4 + 3]) / 255)
-            let zone = (1 - smoothstep(reach * 0.9, reach * 1.1, upD)) * notFore * behind
+            let about = fmax(1 - smoothstep(reach * 0.9, reach * 1.1, upD), past ? smoothstep(1, 1.05, ((x - s.x) * ax + (y - s.y) * ay) / aa) : 0)
+            let zone = about * notFore * behind
             pixels[p * 4] = asU8(jsRound(cut * zone * 255))
             pixels[p * 4 + 1] = asU8(jsRound(edge * zone * 255))
             if cut * zone > 0.004 { any = true }
+        }
+        return any ? (pixels, rect) : nil
+    }
+
+    /// `arm3DBodyOver`: the body's picture (`size` over `area` of the canvas) in the coverage of `on`, a picture of `rect`
+    /// a pixel each.
+    static func bodyOver(_ on: inout [UInt8], _ rect: Rect, _ body: [UInt8], _ size: (Int, Int), _ area: Rect) {
+        let rw = asIndex(rect.w), rh = asIndex(rect.h)
+        for row in 0..<rh {
+            let y = ((rect.y + Double(row) + 0.5 - area.y) / area.h * Double(size.1)).rounded(.down)
+            if y < 0 || y >= Double(size.1) { continue }
+            for column in 0..<rw {
+                let x = ((rect.x + Double(column) + 0.5 - area.x) / area.w * Double(size.0)).rounded(.down)
+                if x < 0 || x >= Double(size.0) { continue }
+                let o = (row * rw + column) * 4 + 3
+                on[o] = Swift.max(on[o], body[(asIndex(y) * size.0 + asIndex(x)) * 4 + 3])
+            }
+        }
+    }
+
+    /// `PAST`: how far past the gesture's box a held arm is still cut: the modelled sleeve is a little wider than any drawn.
+    private static let past = 80.0
+
+    /// On the gesture's pixels: the gesture itself, the body its arm leaves, the figure without her drawn arm, and the
+    /// portrait whole.
+    struct HeldOn { var gesture: [UInt8], body: [UInt8], under: [UInt8], portrait: [UInt8] }
+
+    /// `arm3DHeldClip`: where a bust's held arm is cut away, on its gesture's box (`area`, `size` pixels of `on` over it)
+    /// and `past` about it: the ground's red and green, its edge carried on past its box (the line of it below only
+    /// where it runs down: one running along the picture's foot would go on as a thick stump), and in blue the forearm
+    /// where the gesture draws none and what is under it already shows what the gesture does there. `forearm` (elbow, wrist):
+    /// none for one that swings off its drawing.
+    static func heldClip(_ ground: (pixels: [UInt8], rect: Rect)?, _ on: HeldOn, _ size: (Int, Int), _ area: Rect,
+                         forearm: (P2, P2)?) -> (pixels: [UInt8], rect: Rect)? {
+        let x0 = area.x.rounded(.down) - past, y0 = area.y.rounded(.down) - past
+        let rect = Rect(x: x0, y: y0, w: (area.x + area.w).rounded(.up) + past - x0, h: (area.y + area.h).rounded(.up) + past - y0)
+        let rw = asIndex(rect.w), rh = asIndex(rect.h)
+        var pixels = [UInt8](repeating: 0, count: rw * rh * 4)
+        var any = false
+        for row in 0..<rh {
+            let y = rect.y + Double(row) + 0.5
+            for column in 0..<rw {
+                let x = rect.x + Double(column) + 0.5
+                let o = (row * rw + column) * 4
+                pixels[o + 3] = 255
+                if let ground {
+                    let g = ground.rect
+                    let gx = (x - g.x).rounded(.down), gy = (y - g.y).rounded(.down)
+                    if gx >= -past && gx < g.w + past && gy >= -past && gy < g.h + past {
+                        let i = (asIndex(clamp(gy, 0, g.h - 1)) * asIndex(g.w) + asIndex(clamp(gx, 0, g.w - 1))) * 4
+                        let above = (Swift.max(0, asIndex(g.h) - 1 - groundBorder * 2) * asIndex(g.w) + asIndex(clamp(gx, 0, g.w - 1))) * 4
+                        let line = gy < g.h - Double(groundBorder) ? ground.pixels[i + 1] : Swift.min(ground.pixels[i + 1], ground.pixels[above + 1])
+                        pixels[o] = UInt8(Swift.min(255, Int(ground.pixels[i]) + Int(ground.pixels[i + 1] - line)))
+                        pixels[o + 1] = line
+                    }
+                }
+                if let (e, w) = forearm {
+                    // (Past the box as at its edge: the sleeve cut within it alone would leave a strip standing beside.)
+                    let lx = clamp(((x - area.x) / area.w * Double(size.0)).rounded(.down), 0, Double(size.0) - 1)
+                    let ly = clamp(((y - area.y) / area.h * Double(size.1)).rounded(.down), 0, Double(size.1) - 1)
+                    let i = (asIndex(ly) * size.0 + asIndex(lx)) * 4
+                    let undrawn = 1 - smoothstep(0, 0.6, Double(on.gesture[i + 3]) / 255)
+                    if undrawn > 0 {
+                        let b = Double(on.body[i + 3]) / 255
+                        let u = Double(on.under[i + 3]) / 255 * (1 - b)
+                        let p = Double(on.portrait[i + 3]) / 255
+                        var off = 255 * abs(b + u - p)
+                        for c in 0..<3 {
+                            off += abs(Double(on.body[i + c]) * b + Double(on.under[i + c]) * u - Double(on.portrait[i + c]) * p)
+                        }
+                        let vx = w.x - e.x, vy = w.y - e.y
+                        let along = ((x - e.x) * vx + (y - e.y) * vy) / fmax(vx * vx + vy * vy, 1e-6)
+                        pixels[o + 2] = asU8(jsRound(255 * undrawn * (1 - smoothstep(24, 72, off)) * smoothstep(-0.05, 0.1, along)))
+                    }
+                }
+                if pixels[o] > 1 || pixels[o + 2] > 1 { any = true }
+            }
         }
         return any ? (pixels, rect) : nil
     }

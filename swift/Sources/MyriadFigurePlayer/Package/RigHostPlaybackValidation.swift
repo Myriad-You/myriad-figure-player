@@ -1,6 +1,6 @@
 import Foundation
 
-/// anime25d_contract.rs playback_is_valid (core f79d709e7): the host's contract for a package of version 7, 8 or 9, the
+/// anime25d_contract.rs playback_is_valid (core f79d709e7): the host's contract for a package of version 7, 8, 9 or 10, the
 /// version named by its `version` field alone and every version read by value. Renderer resource/geometry checks run
 /// separately.
 enum RigHostPlaybackValidation {
@@ -13,12 +13,12 @@ enum RigHostPlaybackValidation {
     }
     public static func range(_ v: JSONValue, _ lo: Double, _ hi: Double) -> Bool { number(v).map { $0 >= lo && $0 <= hi } ?? false }
     public static func named(_ v: JSONValue, _ names: [String]) -> Bool { v.string.map(names.contains) ?? false }
-    /// version_number: the four versions are read by value (`7`, `7.0` and `70e-1` alike), as the server reads them.
+    /// version_number: the versions are read by value (`7`, `7.0` and `70e-1` alike), as the server reads them.
     public static func version(_ v: JSONValue, is expected: UInt64) -> Bool { RigPackageFormat.versionNumber(v) == expected }
     public static func validate(_ v: JSONValue) -> Bool {
         guard object(v), object(v["pixelCanvas"]), let w = number(v["pixelCanvas"]["width"]), let h = number(v["pixelCanvas"]["height"]), w > 0, h > 0,
               let format = RigPackageFormat.version(v["version"]) else { return false }
-        // The server checks version 7's engine but not its other credit texts, and version 8's and 9's credits.
+        // The server checks version 7's engine but not its other credit texts, and any later one's credits.
         let identity = v["kind"] == .string(format.kind) && (format == .v7 ? v["engine"] == .string(RigPackageFormat.projectName) : RigPackageFormat.creditsAreValid(v.object["credits"]))
         return identity
             && array(v["layers"]).map { !$0.isEmpty } == true && object(v["anchors"])

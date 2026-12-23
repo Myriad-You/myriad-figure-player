@@ -31,6 +31,14 @@ const ARMS = [24, 25, 26]
 const models = (field: string, value: unknown) => ARMS.map((i): Put => [['layers', i, 'armVariant', 'model', field], value])
 /** A package of version 9. */
 const NINE: Put[] = [[['kind'], 'myriad-figure'], [['version'], 9], [['credits'], [{ name: 'Anime2.5DRig' }]], [['engine'], undefined], [['engineUrl'], undefined], [['license'], undefined], [['copyright'], undefined]]
+/** A package of version 10 with a ribbon that goes under her fringe as her head turns, and a patch kept to her face and off her hair. */
+const TEN: Put[] = [
+  ...NINE,
+  [['version'], 10],
+  added('nose', { name: 'ribbon', role: 'headwear', group: 'head', x: 150, y: 60, w: 70, h: 40 }),
+  added('nose', { name: 'patch', role: 'unknown', group: 'head', x: 160, y: 90, w: 90, h: 90 }),
+  [['drawing'], { version: 1, switches: [{ layers: ['ribbon'], axis: 'headYaw', past: 0.4, back: 0.3, under: 'front-hair', seconds: 1 }], clips: [{ layers: ['patch'], inside: ['face'], outside: ['front-hair'] }] }],
+]
 /** A drawn hanging hand. */
 const HANGING = Array.from({ length: 21 }, (_, i) => [380 + (i % 5) * 8, 1130 + Math.floor(i / 5) * 20])
 
@@ -183,6 +191,23 @@ const CASES: Case[] = [
     ],
   },
   {
+    // Turned either way: the earring on her long ear, two pieces of it one below the other, stays before her face, and the
+    // one on the other side goes behind it, a cat's ear drawn in one layer with the plain ear it hangs from, and with it
+    // its chain, whose middle alone is on no side.
+    name: 'an earring on a long ear',
+    figure: TEST,
+    changes: [
+      [['turnKeyforms'], KEYS],
+      added('nose', { name: 'ears', role: 'ears', group: 'head', x: 24, y: 120, w: 70, h: 40 }),
+      added('nose', { name: 'ears-2', role: 'ears', group: 'head', x: 190, y: 10, w: 90, h: 150 }),
+      added('nose', { name: 'drop', role: 'earwear', group: 'head', x: 76, y: 150, w: 12, h: 40 }),
+      added('nose', { name: 'drop-end', role: 'earwear', group: 'head', x: 78, y: 186, w: 8, h: 30 }),
+      added('nose', { name: 'drop-2', role: 'earwear', group: 'head', x: 212, y: 150, w: 12, h: 90 }),
+      added('nose', { name: 'chain', role: 'earwear', group: 'head', x: 100, y: 226, w: 114, h: 8 }),
+    ],
+    stretches: [{ driver: { headYaw: -1 }, frames: 40 }, { driver: { headYaw: 1 }, frames: 60 }],
+  },
+  {
     // (Her irides' place in the atlas, two drawings apart, for a pin either side of her face: a layer each.)
     name: 'a pair of pins',
     figure: TEST,
@@ -211,6 +236,14 @@ const CASES: Case[] = [
     ],
     stretches: [{ driver: { headYaw: 0.4 }, frames: 10 }],
     keyed: true,
+  },
+  {
+    // The ribbon on its way under the fringe, there, and on its way back.
+    name: 'of version 10, its layers changing places and cut to others',
+    figure: TEST,
+    changes: TEN,
+    stretches: [{ driver: {}, frames: 1 }, { driver: { headYaw: 0.9 }, frames: 40 }, { driver: {}, frames: 60 }, { driver: { headYaw: 0 }, frames: 40 }],
+    refusals: true,
   },
 ]
 

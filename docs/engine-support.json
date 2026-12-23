@@ -4,7 +4,7 @@
   "unsupported": [
     {
       "name": "gesture-arms",
-      "about": "The modelled gesture arms, and her body's answer to them: drawn by a pipeline of their own, not in a frame. Her drawn (flat) gesture arms, and her body's answer to them, are in the frame; for a side whose arms are modelled, the frame shows neither its arm raised (missing names gesture-arms) nor her answer to it.",
+      "about": "The modelled gesture arms, and her body's answer to them: drawn by a pipeline of their own, not in a frame. Her drawn (flat) gesture arms, and her body's answer to them, are in the frame; for a side whose arms are modelled, the frame shows neither its modelled arm raised (missing names gesture-arms) nor her answer to it, but a gesture of that side without a model as any flat one.",
       "numbers": ["handWaveL", "handPointL", "handChestL", "handChinL", "handWaveR", "handPointR", "handChestR", "handChinR"],
       "switches": []
     },
@@ -23,6 +23,12 @@
     {
       "name": "thinking-sticker",
       "about": "The turning ring by the head while the figure thinks: not in a frame. The Rust FigurePlayer eases and places it for a driving that asks for it (spinner_level), and its Renderer draws it; the core's basic driving never asks, as the TypeScript one does not.",
+      "numbers": [],
+      "switches": []
+    },
+    {
+      "name": "layer-clips",
+      "about": "Layers a version 10 package cuts to others (docs/format.md §5.15.2): a frame draws them whole, and names layer-clips in missing while one shows. Its switches (§5.15.1) are in the frame.",
       "numbers": [],
       "switches": []
     },

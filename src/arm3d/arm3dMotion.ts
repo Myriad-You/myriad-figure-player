@@ -307,9 +307,14 @@ export class Arm3DMotion {
     return this.p.x
   }
 
+  /** Back at hanging, if its wrist still settles. */
+  get down(): boolean {
+    return !this.wanted && Math.abs(this.p.x) < 0.002 && Math.abs(this.p.v) < 0.01 && this.sway < 0.01
+  }
+
   /** Back at hanging and still: nothing left to move. */
   get resting(): boolean {
-    return !this.wanted && Math.abs(this.p.x) < 0.002 && Math.abs(this.p.v) < 0.01 && this.sway < 0.01 && Math.abs(this.flick.x) < 1e-3
+    return this.down && Math.abs(this.flick.x) < 1e-3
   }
 
   /**

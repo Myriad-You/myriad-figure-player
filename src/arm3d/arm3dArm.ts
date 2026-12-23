@@ -6,7 +6,7 @@ import type { Anime25DRenderFrame } from '../render/renderer'
 import type { AtlasSource, CroppedLayerPixels } from '../render/webglRuntime'
 import type { Anime25DSecondaryDeformationFrame } from '../stage/secondaryDeformation'
 import type { Arm3DBakePass } from './arm3dBake'
-import type { Arm3DBone } from './arm3dCarry'
+import type { Anime25DWornPoint, Arm3DBone } from './arm3dCarry'
 import type { Arm3DWear } from './arm3dLook'
 import type { V3 } from './arm3dMath'
 import type { Arm3DPose, Arm3DShape } from './arm3dMotion'
@@ -19,16 +19,18 @@ import { applyBodyLift } from '../body/bodyLift'
 import { isAnime25DLiningPiece } from '../package/anime25dLayerSemantics'
 import { readLayerPixels } from '../render/webglRuntime'
 import { ARM3D_ELBOW_FROM } from './arm3dBake'
-import { arm3DBoneAt, arm3DCarried, arm3DOnUpperArm } from './arm3dCarry'
+import { arm3DBoneAt, arm3DCarried, arm3DFolded, arm3DOnUpperArm, arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
+import { arm3DHungSleeve } from './arm3dHung'
 import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DCutSides, arm3DGroundClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
-import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
+import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
+import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
+import { arm3DInPicture, arm3DTouched } from './arm3dTouch'
 
 /** `bound` made all that `next` is, keeping nothing `next` has not. */
 function become(bound: Arm3DBound, next: Arm3DBound): void {
@@ -246,15 +248,21 @@ export class Arm3DSide {
   private restStayed = 1
   /** How far the sleeve's own line is still held off as the hand first lifts (1 hanging, gone over a moment). */
   private unlined = 1
+  /** How far a bust's gesture layers are faded out from under an arm put off its drawing (`arm3DBared`), as of the last frame. */
+  private bared = 0
   private time: number | null = null
   private dt = 0
   private body: Arm3DBodyFrame | undefined
+  /** This frame's pose before the body's lean, which what it wears goes with. */
+  private unleaned: Arm3DPose | null = null
   /**
    * How far the modelled arm is shown over the drawn one: a bust's always (its portrait's hand is off the picture,
    * and the two would never quite match where they hand over); a standing figure's (its hand drawn hanging) only
-   * while it gestures, faded in and out where it hangs.
+   * while it gestures, faded in and out where it hangs. Either is out while it stands aside.
    */
   private presence = 1
+  /** The side raises a gesture this arm has no model of: it hangs, then leaves the figure to its drawn arm. */
+  private aside = false
   private lastTime: number | null = null
   /** Where the hand is asked to be, in place of a gesture; null, the gestures asked for are followed. */
   private aim: Anime25DArmAim | null = null
@@ -535,16 +543,27 @@ export class Arm3DSide {
       yield
       const R = model.radius
       const half = R.length >> 1
-      const ground = model.ground && (yield* arm3DGroundClipSteps(
-        model.ground.map((ring) => ring.map(([x, y]) => [x + layer.source.x, y + layer.source.y] as [number, number])),
-        shape.raised.s, shape.raised.e, shape.raised.w,
-        1.25 * Math.max(...R.slice(0, half + 1)),
-        1.1 * R.slice(half).reduce((a, b) => a + b, 0) / (R.length - half),
-        function* (r) {
-          return (yield* composeArm3DPictureSteps(from, still.map(asSource), r, undefined, 3)).pixels
-        },
-      ))
-      kept.ground = ground
+      // What is under a bust's held arm: the figure without its drawn arm, and over that the picture of the body.
+      // (A standing figure's drawn arm is itself there, under its gesture's pieces.)
+      const beneath = laid ? still : still.filter((l) => !bases.includes(l) && !this.pieces.includes(l))
+      const ground = model.ground
+        ? yield* arm3DGroundClipSteps(
+          model.ground.map((ring) => ring.map(([x, y]) => [x + layer.source.x, y + layer.source.y] as [number, number])),
+          shape.raised.s, shape.raised.e, shape.raised.w,
+          1.25 * Math.max(...R.slice(0, half + 1)),
+          1.1 * R.slice(half).reduce((a, b) => a + b, 0) / (R.length - half),
+          function* (r) {
+            const on = (yield* composeArm3DPictureSteps(from, beneath.map(asSource), r, undefined, 3)).pixels
+            if (!laid) arm3DBodyOver(on, r, split.body, size, layer.source)
+            return on
+          },
+          !laid,
+        )
+        : null
+      kept.ground = laid
+        ? ground
+        : yield* arm3DHeldClipSteps(ground, { pixels: pixels.pixels, ...size }, layer.source, split.body, yield* atLayer(beneath), portraitHere,
+          layer.source.armVariant!.gesture === 'wave' ? null : shape.raised)
       making.push(() => {
         const clip = kept.ground
         tex.groundClip = clip
@@ -647,6 +666,8 @@ export class Arm3DSide {
         layer.ownTexture = createBodyTexture(gl, kept.body!, size.width, size.height)
         kept.body = undefined
         layer.follows = true
+        // A bust's vertices go with the arm (`hangSleeves`): its own from the start, so every pose of her says them.
+        if (this.bustLook && layer.deformed === layer.rest) layer.deformed = layer.rest.slice()
         this.given.push(layer)
       })
     }
@@ -720,8 +741,9 @@ export class Arm3DSide {
     const sides = figure ? [[], []] as ReturnType<typeof arm3DCutSides> : arm3DCutSides(layers, canvas.height)
     this.sides = [sides[0].map(([l, i]) => ({ layer: layers[l], i })), sides[1].map(([l, i]) => ({ layer: layers[l], i }))]
     // What it follows is worked out every frame, shown or not (`deformLayers`): a bust's drawn arm, hidden while a
-    // gesture's is up, is still the picture's foot there, where it would be drawn now.
-    this.following = arm3DFollow(layers, [this.shoulder, ...this.foot, ...this.sides[0], ...this.sides[1]])
+    // gesture's is up, is still the picture's foot there, where it would be drawn now. And the drawn arm itself, which
+    // the hanging one is touched by (`touchedAt`).
+    this.following = arm3DFollow(layers, [this.shoulder, ...this.foot, ...this.sides[0], ...this.sides[1], ...[...this.bases, ...this.pieces].map((layer) => ({ layer, i: 0 }))])
     // One of one look hangs in a gesture's hand from the first frame: the one that hangs most like a hand at rest.
     const hangs = this.oneLook ? ['chest', 'chin', 'wave', 'point'].map((name) => this.gestures.find((g) => g.gesture === name)).find((g) => g) : undefined
     this.hangs = hangs ?? null
@@ -758,6 +780,21 @@ export class Arm3DSide {
   aimAt(aim: Anime25DArmAim | null): void {
     const sound = aim !== null && [aim.out, aim.up, aim.forward, aim.swivel ?? 0].every((n) => Number.isFinite(n))
     this.aim = sound && this.gestures.length > 0 ? aim : null
+  }
+
+  /** Go down and leave the figure to its drawn arm, whatever is asked of it, for as long as `aside`. */
+  standAside(aside: boolean): void {
+    this.aside = aside
+  }
+
+  /** Stood aside, and wholly out: the drawn arm is the one shown. */
+  get gone(): boolean {
+    return this.aside && this.presence <= 0
+  }
+
+  /** Whether it is asked to put its hand somewhere (`aimAt`). */
+  get aimAsked(): boolean {
+    return this.aim !== null
   }
 
   /** An aim moved further in one frame than a hand is led (arm lengths, radians): the arm goes there, it is not put there. */
@@ -855,41 +892,46 @@ export class Arm3DSide {
     // (One of one look is the modelled arm from the first frame on and stays it: handed back to the drawn one where
     // it hangs, the two would never quite match, and the hand would be another picture each time.)
     const handover = shown.bound.shape.restFore !== undefined && !this.oneLook
-    const up = !handover || this.presence >= 1
-    const want = this.gestures.find((g) => g.gesture === this.wanted) ?? null
-    if (this.aim) {
-      const look = this.aimLook(this.aim, shown)
+    const up = this.presence >= 1
+    const aim = this.aside ? null : this.aim
+    const wanted = this.aside ? null : this.wanted
+    const want = this.gestures.find((g) => g.gesture === wanted) ?? null
+    if (aim) {
+      const look = this.aimLook(aim, shown)
       if (up && (!this.aiming || look !== shown)) this.turnTo(look)
-      else if (this.aiming && this.aimLeapt(this.aim)) this.turned = true
-      if (this.aiming) this.aimLast = this.aim
+      else if (this.aiming && this.aimLeapt(aim)) this.turned = true
+      if (this.aiming) this.aimLast = aim
     }
-    else if (this.aiming || (want && want !== shown && !(shown.motion.resting && this.transit.idle))) {
+    // (On its way out or in it stays where it hangs till it is wholly in.)
+    else if (this.aiming || (up && want && want !== shown && !(shown.motion.resting && this.transit.idle))) {
       this.turnTo(want)
     }
     const now = this.shown!
-    if (!this.aiming) now.motion.wanted = now.gesture === this.wanted
-    if (!now.motion.wanted && this.wanted && now.motion.resting && this.transit.idle) {
-      this.shown = this.gestures.find((g) => g.gesture === this.wanted) ?? now
+    if (!this.aiming) now.motion.wanted = now.gesture === wanted
+    if (!now.motion.wanted && wanted && now.motion.resting && this.transit.idle) {
+      this.shown = want ?? now
     }
-    else if (this.rests && !this.aim && !this.wanted && now !== this.rests && now.motion.resting && this.transit.idle) {
+    else if (this.rests && !aim && !wanted && now !== this.rests && now.motion.resting && this.transit.idle) {
       this.shown = this.rests
     }
-    return this.show(time, handover)
+    return this.show(time, !handover || wanted !== null || aim !== null)
   }
 
-  private show(time: number, handover: boolean): void {
+  /** `called`: it is to be shown, moving or not. */
+  private show(time: number, called: boolean): void {
     const now = this.shown!
     const dt = this.lastTime === null ? 0 : Math.min(1 / 30, Math.max(0, time - this.lastTime))
-    if (handover) {
-      // Turned to hanging this frame, it is still on its way (the transit takes it up once posed): for that one
-      // frame nothing would hold the arm, and the drawn one would show hanging beside it.
-      const active = this.wanted !== null || this.aim !== null || this.turned || !now.motion.resting || !this.transit.idle
-      this.presence = this.lastTime === null
-        ? active ? 1 : 0
-        : Math.min(1, Math.max(0, this.presence + (active ? 1 : -1) * dt / HANDOVER))
-      // It sets off once wholly in, faded in over the drawn arm where that hangs.
-      if (this.presence < 1 && !this.aiming) now.motion.wanted = false
-    }
+    // Turned to hanging this frame, it is still on its way (the transit takes it up once posed): for that one
+    // frame nothing would hold the arm, and the drawn one would show hanging beside it.
+    // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late. But for
+    // its cloths, which are drawn with it till their layers have them back.)
+    const still = this.aside ? now.motion.down && !this.cloths.some((cloth) => cloth.awake) : now.motion.resting
+    const active = (called && !this.aside) || this.turned || !still || !this.transit.idle
+    this.presence = this.lastTime === null
+      ? active ? 1 : 0
+      : Math.min(1, Math.max(0, this.presence + (active ? 1 : -1) * dt / HANDOVER))
+    // It sets off once wholly in, faded in over the drawn arm where that hangs.
+    if (this.presence < 1 && !this.aiming) now.motion.wanted = false
     this.lastTime = time
     now.motion.step(time)
     const leaving = this.leaving
@@ -897,7 +939,7 @@ export class Arm3DSide {
       leaving.t += dt
       if (leaving.t >= SWITCH || leaving.g === now) this.leaving = null
     }
-    const own = !handover || this.presence >= 1
+    const own = this.presence >= 1
     for (const g of this.gestures) g.layer.frameOpacity = g === now && own ? 1 : 0
     // Coming in or going, the drawn arm stays whole under it: two half-shown arms darken.
     if (!own) return
@@ -913,6 +955,7 @@ export class Arm3DSide {
       this.leaving.g.layer.frameOpacity = over ? 1 : 1 - this.switched
       now.layer.frameOpacity = over ? this.switched : 1
     }
+    for (const g of this.gestures) g.layer.frameOpacity *= 1 - this.bared
     for (const base of this.bases) base.frameOpacity = 0
     for (const piece of this.pieces) piece.frameOpacity = 0
   }
@@ -955,6 +998,8 @@ export class Arm3DSide {
       this.cuff = this.cuff === null ? to : this.cuff + (to - this.cuff) * Math.min(1, this.dt / CUFF)
     }
     let pose = asked
+    // The arm as it hangs, whatever it does: what is left of the portrait's sleeve goes with it.
+    let hung = g.motion.keyPose(0, anchor)
     if (stance !== own || this.aiming) {
       const e = add(anchor, mul(stance.du, stance.upper))
       const w = add(e, mul(stance.df, stance.fore))
@@ -967,6 +1012,7 @@ export class Arm3DSide {
     // flared cuff's drawn mouth, and the step that leaves (a light seam) would come out lined, a stroke across the
     // body. The portrait's arm kept under it that long instead would stand beside a bending arm as a dark wedge.
     this.unlined = sleeveLineHeldOff(this.unlined, this.restNear, this.dt)
+    if (g.bound.shape.restFore === undefined) this.bared = arm3DBared(this.bared, pose.e, hang.e, g.motion.restPose(anchor).e, g.bound.shape.upper, this.aiming || !!g.held, Math.min(1 / 30, this.dt))
     // A standing figure's arm is the portrait's only with its elbow there too: its hand near hanging on an arm bent
     // another way, the portrait's arm fitted to it would stand beside it a frame or two, sheared.
     const upper = g.bound.shape.upper
@@ -1013,12 +1059,16 @@ export class Arm3DSide {
         swing,
         rig.elbow ? (left ? sway.forearmL : sway.forearmR) * k : 0,
         rig.wrist ? (left ? sway.handL : sway.handR) * k : 0)
+      hung = swung(hung, swing, rig.elbow ? (left ? sway.forearmL : sway.forearmR) * k : 0, 0)
       // Lower down it hangs off the swing as the drawn arm's cloth does, lagging and swinging on (its drape):
       // without, the arm would swing about two thirds as far as the drawn one does.
       const drape = rig.drape ? (left ? sway.armDrapeL : sway.armDrapeR) * k - swing : 0
       if (drape !== 0) {
         const rest = g.bound.shape.rest
-        pose = draped(pose, drape * armDrapeWeight(rig, rest.e[1]), drape * armDrapeWeight(rig, rest.w[1]))
+        const atElbow = drape * armDrapeWeight(rig, rest.e[1])
+        const atWrist = drape * armDrapeWeight(rig, rest.w[1])
+        pose = draped(pose, atElbow, atWrist)
+        hung = draped(hung, atElbow, atWrist)
       }
     }
     if (g.touch) {
@@ -1045,7 +1095,9 @@ export class Arm3DSide {
       }
       pose = { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.map(carried) }
     }
-    this.carryTo(pose)
+    // (With nothing worn yet as well: an editor asks where its first piece goes, `wornPoint`.)
+    this.unleaned = arm3DWornAt(pose, this.hanging!, g.bound.shape, this.restNear >= 1)
+    this.carryTo(this.unleaned)
     // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
     for (const cloth of this.cloths) cloth.step(pose.s, pose.e, pose.w, 1 - this.restNear, Math.min(1 / 30, this.dt))
     // The body's lean and lift, which the figure's shader gives every layer after its own deformation: left out,
@@ -1055,6 +1107,42 @@ export class Arm3DSide {
       pose = { s: on(pose.s), e: on(pose.e), w: on(pose.w), hand: pose.hand.map(on) }
     }
     this.pose = pose
+    if (this.bustLook) this.hangSleeves(g, hung, stance.hanging)
+  }
+
+  /**
+   * What each picture of the body keeps of the portrait's sleeve, hung where the arm hangs (`hung`, before the body's
+   * lean). A bust's are carried whole: nothing else moves their vertices. Shown or not: the picture's cut sides are
+   * followed on them (`following`), and would stay where the arm was when one was last seen.
+   */
+  private hangSleeves(g: Gesture, hung: Arm3DPose, hanging: number): void {
+    const { body } = this
+    const on = (q: V3): V3 => body ? arm3DOnBody(q, body) : q
+    const was = g.motion.keyPose(0, g.bound.shape.rest.s)
+    const now = { s: on(hung.s), e: on(hung.e), w: on(hung.w) }
+    for (const { layer } of this.gestures) {
+      const m = layer.layerTransform
+      const moved = arm3DHungSleeve(layer.rest, layer.deformed, was, now, hanging, (x, y) => {
+        const q = on([m[0] * x + m[3] * y + m[6], m[1] * x + m[4] * y + m[7], 0])
+        return [q[0], q[1]]
+      })
+      if (moved) layer.geometryDirty = true
+    }
+  }
+
+  /**
+   * What of this arm a touch at (`x`, `y`) of the canvas is told by: `hanging`, by the portrait's own layers of it
+   * (`bases`, `pieces`), which it is drawn as; up or put somewhere, by where it is, the gesture's layer it is `on` there
+   * (null beside it), its `upper` arm alone, or its forearm `crossed` over that. Null while it is not whole: what is drawn is the portrait's.
+   */
+  touchedAt(x: number, y: number): { hanging: boolean; on: Anime25DGpuLayer | null; upper: boolean; crossed: boolean } | null {
+    const g = this.oneLook || this.bustLook ? this.worn : this.shown
+    const now = this.presence < 1 ? null : this.frame()
+    if (!g || !now) return null
+    const { pose, foot, sides, hanging } = now.frame
+    if (hanging > 0.5) return { hanging: true, on: null, upper: false, crossed: false }
+    const part = arm3DInPicture(foot, sides, x, y) ? arm3DTouched(g.bound.shape, pose, x, y) : null
+    return { hanging: false, on: part && g.layer, upper: part === 'upper', crossed: part === 'fore' && arm3DFolded(pose) }
   }
 
   /** This frame's arm, for the view; null before the first lift. */
@@ -1132,7 +1220,7 @@ export class Arm3DSide {
   /** The arm as the portrait hangs it, which what it wears is drawn on. */
   private get hanging(): Arm3DPose | null {
     const g = this.rests ?? this.hangs ?? this.gestures[0]
-    return g ? g.motion.keyPose(0, g.bound.shape.rest.s) : null
+    return g ? arm3DWornOn(g.motion, g.bound.shape) : null
   }
 
   /** Wears `pieces` in place of what it wore: they go with it, drawn over it. */
@@ -1162,6 +1250,22 @@ export class Arm3DSide {
       layer.deformed.set(layer.rest)
       layer.geometryDirty = true
     }
+  }
+
+  /**
+   * For a point of what it wears: as the arm hangs → where that is drawn now (`now`), or the other way, for the middle
+   * of a piece (`hanging`); on `bone`, or the one it goes with. Null while it leaves them to the drawn arm, and before
+   * its first frame.
+   */
+  wornPoint(to: 'now' | 'hanging', x: number, y: number, bone?: number): Anime25DWornPoint | null {
+    const { hanging, unleaned: pose, body } = this
+    if (!hanging || !pose || this.presence <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) return null
+    const lean = (px: number, py: number): readonly [number, number] => {
+      if (!body) return [px, py]
+      const [qx, qy] = arm3DOnBody([px, py, 0], body)
+      return [qx, qy]
+    }
+    return (to === 'now' ? arm3DWornNow : arm3DWornHanging)(x, y, { hanging, pose, lean }, bone)
   }
 
   /** Whether it hands back to the drawn arm where it hangs: its gestures do not share one look (`arm3DOneLook`). */

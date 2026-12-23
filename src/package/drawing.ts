@@ -48,6 +48,8 @@ export const DRAW_SWITCH_MARGIN = 0.02
 const MAX_SWITCH_SECONDS = 2
 /** The most switches, clips, and names in each of their lists: the most layers. */
 const MAX_DRAWING = 128
+/** What a `drawing` may say. One that says more is refused: what is not read would be drawn wrong. */
+const DRAWING_FIELDS = new Set(['version', 'switches', 'clips'])
 
 /** What a package says of its drawing; undefined for one of a version without it, whatever it holds under the name. */
 export function drawingOf(playback: Readonly<Anime25DPlayback>): Anime25DDrawing | undefined {
@@ -57,6 +59,7 @@ export function drawingOf(playback: Readonly<Anime25DPlayback>): Anime25DDrawing
 /** A version 10 package's `drawing`, naming only layers it has. */
 export function isDrawing(value: unknown, layers: readonly Anime25DPlaybackLayer[]): value is Anime25DDrawing {
   if (!isRecord(value) || value.version !== 1) return false
+  if (Object.keys(value).some(field => !DRAWING_FIELDS.has(field))) return false
   const names = new Set(layers.map(layer => layer.name))
   const named = (name: unknown): name is string => isText(name, MAX_NAME) && names.has(name)
   const listed = (list: unknown): list is string[] => Array.isArray(list) && list.length > 0 && list.length <= MAX_DRAWING && everyItem(list, named)

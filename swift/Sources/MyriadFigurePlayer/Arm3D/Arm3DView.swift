@@ -18,9 +18,9 @@ extension Arm3D {
         /// The arm's own depth and stencil (the Rust port's `DEPTH`).
         static let depth = MTLPixelFormat.depth32Float_stencil8
 
-        /// One draw's `Arm` uniforms, field by field as `Arm3D.Shaders` lays them out (40 float4).
+        /// One draw's `Arm` uniforms, field by field as `Arm3D.Shaders` lays them out (42 float4).
         struct U {
-            var v = [SIMD4<Float>](repeating: .zero, count: 40)
+            var v = [SIMD4<Float>](repeating: .zero, count: 42)
             mutating func set(_ slot: Int, _ x: Double, _ y: Double, _ z: Double, _ w: Double) {
                 v[slot] = SIMD4(Float(x), Float(y), Float(z), Float(w))
             }
@@ -32,7 +32,7 @@ extension Arm3D {
         static let size = 0, a = 1, solid = 2, maskRect = 3, b = 4, band = 5, bandB = 6, bandC = 7, c = 8, elbowOn = 9, line = 10
         static let groundRect = 11, toDrawn0 = 12, toDrawn1 = 13, h = 14, i = 15, lit = 16, shade = 17, wrist = 18, fullMap = 19
         static let picMap = 20, j = 21, row0 = 22, row1 = 23, axis = 24, pixel = 25, k = 26, holeTone = 27, skin = 28, tone = 29
-        static let sides = 30, foot = 31, rows = 39
+        static let sides = 30, foot = 31, rows = 39, toFore = 40, upper = 41
 
         /// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as GL's framebuffer
         /// has them (the web's arm target, as ANGLE lays it in Metal's memory).
@@ -119,6 +119,8 @@ extension Arm3D {
         struct Marks {
             var up: (u: U, gpu: Gpu)
             var low: (u: U, gpu: Gpu)
+            /// The portrait's own arm laid under it, hanging: its picture, and as the others.
+            var rest: (textures: [MTLTexture], u: U, gpu: Gpu)?
         }
 
         /// Its hand and wrist as they mark a stencil: their uniforms and their meshes.
@@ -163,6 +165,7 @@ extension Arm3D {
             Key(program: .sleeve, blend: .mark, into: .frame), Key(program: .hand, blend: .mark, into: .frame),
             Key(program: .surfaceArm, blend: .over, into: .frame), Key(program: .surfaceHand, blend: .over, into: .frame),
             Key(program: .whole, blend: .mark, into: .frame),
+            Key(program: .held, blend: .mark, into: .canvas), Key(program: .held, blend: .mark, into: .frame),
         ]
         private let repeatSampler: MTLSamplerState, clampSampler: MTLSamplerState
         private var textures: [UInt64: MTLTexture] = [:]
@@ -423,18 +426,22 @@ extension Arm3D {
             let bb = band(also[0].bound), bc = band(also[1].bound)
             s.set(Self.bandB, bb.x, bb.y, bb.z, 0)
             s.set(Self.bandC, bc.x, bc.y, bc.z, 0)
-            var groundOn = 0.0
+            var groundOn = P2.zero
             if let clip = bound.groundClip, let held = frame.held, let to = held.toDrawn, to.count >= 6 {
                 s.set(Self.groundRect, clip.rect)
                 s.set(Self.toDrawn0, to[0], to[1], to[2], 0)
                 s.set(Self.toDrawn1, to[3], to[4], to[5], 0)
-                groundOn = held.near
+                let raised = bound.shape.raised, side = Arm3D.upperSide(raised.s, raised.e, raised.w)
+                s.set(Self.toFore, Arm3D.boneCarry(pose.e, pose.w, raised.e, raised.w))
+                s.set(Self.upper, side.x, side.y, side.z, 0)
+                groundOn = P2(held.near, held.exact)
             } else {
                 s.set(Self.groundRect, 0, 0, 1, 1)
                 s.set(Self.toDrawn0, 1, 0, 0, 0)
                 s.set(Self.toDrawn1, 0, 1, 0, 0)
+                s.set(Self.toFore, 1, 0, 0, 0)
             }
-            s.set(Self.c, also[0].much, also[1].much, groundOn, 0)
+            s.set(Self.c, also[0].much, also[1].much, groundOn.x, groundOn.y)
             s.set(Self.elbowOn, bound.elbow != nil ? 1 : 0, also[0].bound.elbow != nil ? 1 : 0, also[1].bound.elbow != nil ? 1 : 0, 0)
             s.set(Self.line, line.x, line.y, line.z, 1)
             var sleeveOutline = s
@@ -595,7 +602,10 @@ extension Arm3D {
                 mu.v[Self.groundRect] = s.v[Self.groundRect]
                 mu.v[Self.toDrawn0] = s.v[Self.toDrawn0]
                 mu.v[Self.toDrawn1] = s.v[Self.toDrawn1]
-                mu.at(Self.c, 2, groundOn)
+                mu.v[Self.toFore] = s.v[Self.toFore]
+                mu.v[Self.upper] = s.v[Self.upper]
+                mu.at(Self.c, 2, groundOn.x)
+                mu.at(Self.c, 3, groundOn.y)
                 var up = mu
                 up.at(Self.size, 2, 2 * px)
                 markU = (up, mu)
@@ -723,10 +733,20 @@ extension Arm3D {
             }
             var marks: Marks?
             if let markU {
-                let upRows = Self.markRows(sleeve, frame, bound.restArm.points, pose, up: true)
-                let lowRows = Self.markRows(sleeve, frame, bound.restArm.points, pose, up: false)
+                let hung = Self.hungBehind(d, frame)
+                let upRows = Self.markRows(sleeve, frame, bound.restArm.points, pose, hung: hung, up: true)
+                let lowRows = Self.markRows(sleeve, frame, bound.restArm.points, pose, hung: hung, up: false)
                 if let up = sleeveBuffers(sleeve, upRows, with: nil), let low = sleeveBuffers(sleeve, lowRows, with: nil) {
                     marks = Marks(up: (markU.up, up), low: (markU.low, low))
+                    // The portrait's own arm laid under it, all of it behind what the portrait draws there.
+                    if hung >= 1, let rest, let r = frame.rest, r.much > 0.5 {
+                        var ru = U()
+                        common(&ru)
+                        onFrame(&ru)
+                        ru.set(Self.solid, 0, 0, 0, 0.5)
+                        ru.set(Self.line, 0, 0, 0, 1)
+                        marks?.rest = (restGroup, ru, rest.gpu)
+                    }
                 }
             }
             var handMark: HandMark?
@@ -756,6 +776,12 @@ extension Arm3D {
                 var u = u
                 u.at(Self.rows, 0, Self.rows(into))
                 return u
+            }
+            if upper, let rest = m.rest, use(e, .held, .markArm, .mark, into) {
+                e.setStencilReferenceValue(Self.stencil)
+                bind(e, rest.textures)
+                uniforms(e, drawn(rest.u))
+                draw(e, rest.gpu)
             }
             guard use(e, .sleeve, .markArm, .mark, into) else { return }
             bind(e, arm.sleeveTextures)
@@ -867,14 +893,21 @@ extension Arm3D {
             return Gpu(vertices: vertices, indices: indices, count: count)
         }
 
+        /// How far a bust's arm is behind what the portrait draws over its arm all the way down, as drawn: hanging. (Come out
+        /// in front below the elbow, its sleeve would step over the coat's side as she leans.)
+        private static func hungBehind(_ shape: Shape, _ frame: Frame) -> Double {
+            shape.restFore == nil ? smoothstep(0.93, 1, frame.hanging) : 0
+        }
+
         /// The sleeve's triangles `markUpperArm` marks: by the v they wear, the upper arm (`up`: as far down as it stays
         /// the portrait's) or what clears the mark below the elbow.
-        static func markRows(_ sleeve: Mesh, _ frame: Frame, _ restAt: [Double], _ pose: Pose, up: Bool) -> [UInt32] {
+        static func markRows(_ sleeve: Mesh, _ frame: Frame, _ restAt: [Double], _ pose: Pose, hung: Double, up: Bool) -> [UInt32] {
             guard restAt.count >= 4 else { return [] }
             let was = (restAt[2] - restAt[0], restAt[3] - restAt[1])
             let moved = hypot(pose.e.x - pose.s.x - was.0, pose.e.y - pose.s.y - was.1) / Swift.max(hypot(was.0, was.1), 1e-6)
             let stays = (1 - smoothstep(0.08, 0.3, moved)) * smoothstep(0, 0.05, 1 - frame.hanging) * smoothstep(0.3, 0.6, frame.hanging)
-            let (lo, hi) = up ? (-Double.infinity, 0.36 + 0.14 * stays) : (0.5, Double.infinity)
+            let down = 0.36 + 0.14 * stays
+            let (lo, hi) = up ? (-Double.infinity, down + (1.2 - down) * hung) : (Swift.max(0.5, 1.2 * hung), Double.infinity)
             let gained = sleeve.gained ?? Int.max
             var keep: [UInt32] = []
             var k = 0

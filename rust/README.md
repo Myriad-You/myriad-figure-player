@@ -4,7 +4,7 @@ Myriad 2.5D 形象渲染层的 Rust/wgpu 实现：读入并校验一套 rig 包�
 
 ## 边界
 
-- **本 crate 负责**：读包（`Rig::read`，第 7、8、9 版播放包，第 9 版的件照 §5.14.5 画、照 TS 版摆动，见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度、闭眼两张图的交替、虹膜回弹）、驱动接口 `Driving` 与基础驱动 `BasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动）、把两者装在一起的 `FigurePlayer`（按 TS 的时钟追帧、头身惯性、抬手时身体的回应）、触摸命中（`Stage::hit_at`、`region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
+- **本 crate 负责**：读包（`Rig::read`，第 7、8、9、10 版播放包，第 9 版起的件照 §5.14.5 画、照 TS 版摆动，第 10 版的换序和裁剪照 §5.15 画，见 [docs/format.md](../docs/format.md)）、网格（`Mesh::build`）、舞台 `Stage`（头壳转头与关键形、表情形状、头发/胸/衣物/饰物物理、手臂与站姿骨架、各图层透明度、闭眼两张图的交替、虹膜回弹）、驱动接口 `Driving` 与基础驱动 `BasicDriving`（待机摆动与站姿重心、自动眨眼与视线跳动眨眼、指针跟随、哭嘴、贴纸脸接管嘴、头随身体、动作包络、按 TS 的速率缓动）、把两者装在一起的 `FigurePlayer`（按 TS 的时钟追帧、头身惯性、抬手时身体的回应）、触摸命中（`Stage::hit_at`、`region_at`）、渲染器 `Renderer`，以及搭驱动用的零件：眨眼时钟 `Idle`、`GazeBlink`、驱动响应 `PoseResponse` / `respond`、`Inertia`。
 - **与 TS 版的差别**：
   - 换包（`FigurePlayer::swap`、`FigureCore::replace`，对应 `replaceLivePackage`）照 TS 承接状态：驱动与开关、时钟、眨眼、头身惯性、抬手回应、思考贴纸、躯干转动、躯干随点头和呼吸的抬落与俯仰、手臂摆动（按左右）、头部软体、头壳进场、呼吸权重、胸部弹簧、下巴、眉毛透出头发照旧往下走，其余（头发、件与耳饰的摆动、袖子软体、闭眼图的选择、嘴型交接、手势臂）在新包上从静止开始。手臂接着摆、头和胸部接着颤，但旧包的肩膀、下巴和胸部在哪里不带过来：从新包的位置重新量，头的伸缩按头长、胸部落后的量按脸的大小换算，所以换到位置、大小不同的包时不会被甩一下。新包的读取与制作（`Prepared::read`）由宿主做，可以放在别的线程，失败时她原样不动；网页版是边画旧包边分片制作。手臂在半身与站姿之间同样承接。胸部弹簧只在相邻两个包的胸部都开着时承接，头部软体只在两个包都有时承接，否则从静止开始。
   - 驱动值照 TS 用 f64 存，但宿主设进来、读出去的是 f32（`set`、`set_key`、`FigureCore::get`），对照门槛见 `src/tests/tests_driving.rs`；嘴形的分数仍按 f32 算。疯狂嘴底下两张普通嘴的分数正好相同时，舍入可能让它选到另一张（比如 `maniac` 0.65、`mouthRound` 0.35、`mouthNarrow` 0.3）。
@@ -104,7 +104,7 @@ if let Some(shown) = player.pose_frame(&FigurePose::from_json(&saved)?) {
 }
 ```
 
-她的手臂和触摸：`player.stage().arm_gestures()` 是两侧（`[L, R]`）画了哪些手势，`raised()` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aim_arm(Side::Left, Some(ArmAim { out: 0.4, up: 0.2, forward: 0.3, ..Default::default() }))`，从肩膀量、以臂长为单位，给 `None` 就放回去听驱动的；`stage().arm_gesture_aim(side, "wave")` 给出照某个手势摆好的位置，当作起点。举手时身体跟着动；不画三维手臂就 `player.answer_modelled_arms(false)`。`player.hit_at(point)` 说画布上一点碰到她的哪个部位、`Playback::layers` 里的哪个图层、包的图集上的哪里，`region_at` 只说部位。
+她的手臂和触摸：`player.stage().arm_gestures()` 是两侧（`[L, R]`）画了哪些手势，`raised()` 是此刻举着的；有三维模型的手臂可以放到任意处：`player.aim_arm(Side::Left, Some(ArmAim { out: 0.4, up: 0.2, forward: 0.3, ..Default::default() }))`，从肩膀量、以臂长为单位，给 `None` 就放回去听驱动的；`stage().arm_gesture_aim(side, "wave")` 给出照某个手势摆好的位置，当作起点。举手时身体跟着动；不画三维手臂就 `player.answer_modelled_arms(false)`。`player.hit_at(point)` 说画布上一点碰到她的哪个部位、`Playback::layers` 里的哪个图层、包的图集上的哪里，`region_at` 只说部位。抬着的三维手臂按骨头和粗细判断，碰到时给它的手势图层，不给图集上的位置（`triangle`、`uv` 都是 0）。
 
 自己写驱动的宿主实现 `Driving`，用 `FigurePlayer::with_driving(rig, driving)`；或者直接用 `Stage`，逐子步给出 `StageFrame`（`StageFrame::new(t, elapsed, &driver)` 只给驱动值时其余取中性值）：一帧分几个子步时，前几步用 `Stage::substep`，只走弹簧；要画的最后一步用 `Stage::step`，手势臂、耳饰、件的摆动、嘴型交接和两腿的前后照 TS 每帧只在这里走一次。两步之间不要读 `positions()`，也不要查触摸。
 

@@ -78,7 +78,10 @@ import Testing
     let contract = try sharedPackageCases()
     let packages = try #require(contract["packages"] as? [String: Any]), cases = try #require(contract["cases"] as? [[String: Any]])
     #expect(cases.count > 40)
-    try agrees(packages,cases)
+    // That file is from before version 10 was defined (docs/format.md §5.15), and names it as one nobody reads.
+    let before = cases.filter { $0["name"] as? String == "version 10" }
+    #expect(before.count == 1 && before[0]["valid"] as? Bool == false,"once the shared file reads version 10, hold to it here too")
+    try agrees(packages,cases.filter { $0["name"] as? String != "version 10" })
 }
 
 /// src/fixtures/packageIntake.json: cases the shared copy does not hold yet, on its packages.
@@ -87,7 +90,7 @@ import Testing
     let intake = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repositoryRoot().appending(path: "src/fixtures/packageIntake.json"))) as? [String: Any])
     let cases = try #require(intake["cases"] as? [[String: Any]])
     #expect(!cases.isEmpty)
-    try agrees(packages,cases)
+    try agrees(packages.merging(try #require(intake["packages"] as? [String: Any])) { $1 },cases)
 }
 
 /// A canvas is 1 to 8192 a side (`isPlaybackCanvas`). No shared case tells 1 from less: her shell and chest, at least a

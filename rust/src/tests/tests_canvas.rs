@@ -241,7 +241,7 @@ fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
         queue.write_buffer(&buffer, 0, bytes);
         buffer
     };
-    let mut frame = [0.0f32; 128];
+    let mut frame = [0.0f32; crate::render::FRAME_NUMBERS + crate::render::SHARES];
     frame[..2].copy_from_slice(&canvas);
     let frame = buffer(bytemuck::cast_slice(&frame), wgpu::BufferUsages::UNIFORM);
     let upside_down = || wgpu::PipelineCompilationOptions { constants: &[("rows", -1.0)], ..Default::default() };
@@ -304,4 +304,56 @@ fn a_vertex_is_put_on_her_canvas_where_the_webs_is() {
         assert!(others(&divided) > 10, "dividing first is not seen");
         assert_eq!(others(&hers), 0, "triangles");
     }
+}
+
+/// A red face, a blue patch over its right and a green bow over both, on a version 10 package with `drawing`
+/// (docs/format.md §5.15), her package's switches where `switched` has them: the bow on the face, on the patch, and on
+/// the face below the patch (as DrawingTests.swift has them).
+fn bow(drawing: serde_json::Value, switched: &[f64]) -> Option<[[u8; 3]; 3]> {
+    let mut package: serde_json::Value = serde_json::from_slice(&manifest(
+        [("face", "face", [0.0, 0.0, 300.0, 400.0]), ("patch", "objects", [100.0, 50.0, 100.0, 100.0]), ("bow", "objects", [50.0, 100.0, 100.0, 100.0])]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, role, rect))| {
+                let mut layer = layer(name, role, None, None, rect);
+                layer["atlas"] = serde_json::json!({"x": i as f64 * 0.25, "y": 0, "w": 0.25, "h": 1});
+                layer
+            })
+            .collect(),
+    ))
+    .unwrap();
+    let playback = package["anime25dPlayback"].as_object_mut().unwrap();
+    playback.remove("engine");
+    playback.extend([("kind".into(), "myriad-figure".into()), ("version".into(), 10.into()), ("credits".into(), serde_json::json!([{"name": "Anime2.5DRig"}])), ("drawing".into(), drawing)]);
+    let colours: [[u8; 4]; 4] = [[255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255], [0; 4]];
+    let pixels: Vec<u8> = (0..64 * 16).flat_map(|i| colours[i % 64 / 16]).collect();
+    let rig = Rig { playback: Playback::read(package.to_string().as_bytes()).unwrap(), atlas: Atlas::decode(&png_of(64, 16, &pixels)).unwrap() };
+    let (mut pose, rest) = still(&rig);
+    assert_eq!(pose.switched.len(), switched.len());
+    pose.switched = switched.to_vec();
+    pose.layers.iter_mut().for_each(|state| state[0] = 1.0);
+    let pixels = drawn(&rig, &pose, &rest, (300, 400))?;
+    Some([(75, 125), (125, 125), (125, 175)].map(|(x, y)| std::array::from_fn(|i| pixels[(y * 300 + x) * 4 + i])))
+}
+
+#[test]
+fn a_layer_is_drawn_only_where_its_clip_leaves_it_and_where_its_switch_has_it() {
+    let [red, green, blue] = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
+    let check = |drawing: serde_json::Value, switched: &[f64], want: [[u8; 3]; 3]| {
+        let Some(got) = bow(drawing.clone(), switched) else { return };
+        // (A share of a colour may round either way.)
+        assert!(got.iter().flatten().zip(want.iter().flatten()).all(|(a, b)| a.abs_diff(*b) <= 1), "{drawing} {switched:?}: {got:?} for {want:?}");
+    };
+    let clips = |clips: serde_json::Value| serde_json::json!({"version": 1, "clips": clips});
+    check(clips(serde_json::json!([])), &[], [green, green, green]);
+    check(clips(serde_json::json!([{"layers": ["bow"], "inside": ["patch"]}])), &[], [red, green, red]);
+    check(clips(serde_json::json!([{"layers": ["bow"], "outside": ["patch"]}])), &[], [green, blue, green]);
+    check(clips(serde_json::json!([{"layers": ["bow"], "inside": ["face"], "outside": ["patch"]}])), &[], [green, blue, green]);
+    // A third clip lies in a second texture.
+    check(clips(serde_json::json!([{"layers": ["face"], "outside": ["bow"]}, {"layers": ["patch"], "inside": ["face"]}, {"layers": ["bow"], "outside": ["patch"]}])), &[], [green, blue, green]);
+    let moved = serde_json::json!({"version": 1, "switches": [{"layers": ["bow"], "axis": "headYaw", "past": 0.4, "back": 0.3, "under": "patch"}]});
+    check(moved.clone(), &[0.0], [green, green, green]);
+    check(moved.clone(), &[1.0], [green, blue, green]);
+    check(moved.clone(), &[0.25], [green, green, green]);
+    check(moved, &[0.75], [green, [0, 128, 128], green]);
 }

@@ -1,7 +1,7 @@
 import Foundation
 import Metal
 
-/// Native layered preview with the upstream body bend. Full skeletal deformation, collar/crown occlusion and animation remain pending.
+/// Native layered preview with the upstream body bend. Full skeletal deformation, collar/crown occlusion, a version 10 package's `drawing` (its layers are drawn in the array's order, whole) and animation remain pending.
 @MainActor public final class RigPreviewRenderer {
     public let device: MTLDevice
     public let document: RigPreviewDocument

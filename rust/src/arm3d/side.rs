@@ -9,14 +9,15 @@ mod pose;
 use std::sync::{Arc, Mutex};
 
 use super::bake::{self, Pass, Pictures};
+use super::hung::hung_point;
 use super::look::{self, BUST_LIFTED, Wear};
 use super::math::{V3, add, hand_exactness, hypot3, mul, norm, smoothstep, sub};
 use super::mesh::{cap_reach, hand_mesh, keep_whole, palm_as_modelled, same_face, shoulder_is_bare, sleeve_mesh, wrist_mesh};
 use super::model::{ArmModel, Shape};
 use super::motion::{Hang, Motion, Pose, forearm_over};
 use super::picture::Tex;
-use super::prepare::{self, AtlasPixels, PortraitOn, Rect, Source as Layer, compose, cut_sides, ground_clip, ink, project, split, upper_arm_alone, wrist_tone};
-use super::reach::{Aim, HeldOff, Stance, Transit, aim_bones, aim_hand, aim_of, carry_hand, held_off, held_stance};
+use super::prepare::{self, AtlasPixels, HeldOn, PortraitOn, Rect, Source as Layer, body_over, compose, cut_sides, ground_clip, held_clip, ink, project, split, upper_arm_alone, wrist_tone};
+use super::reach::{Aim, HeldOff, Stance, Transit, aim_bones, aim_hand, aim_of, bared, carry_hand, held_off, held_stance};
 
 /// `CUFF`, `WEAR`: a bust's sleeve slides to the gesture turned to's cuff, and turns into its
 /// sleeve, in about this long. `HANDOVER`: a standing figure's modelled arm comes in over its
@@ -319,9 +320,16 @@ pub struct Side {
     rest_whole: f64,
     rest_stayed: f64,
     unlined: f64,
+    /// How far a bust's gesture layers are faded out from under an arm put off its drawing (`bared`), as of the last frame.
+    bared: f64,
+    /// The arm's bones as the portrait hung it, as it would hang now on the canvas, and how far it hangs (`hang_sleeves`): a
+    /// bust's, as of the last frame it was posed.
+    hung: Option<(super::hung::Bones, super::hung::Bones, f64)>,
     time: Option<f64>,
     dt: f64,
     presence: f64,
+    /// The side raises a gesture this arm has no model of: it hangs, then leaves her to her drawn arm (`aside`).
+    aside: bool,
     last_time: Option<f64>,
     aim: Option<Aim>,
     aiming: bool,
@@ -418,9 +426,12 @@ impl Side {
             rest_whole: 1.0,
             rest_stayed: 1.0,
             unlined: 1.0,
+            bared: 0.0,
+            hung: None,
             time: None,
             dt: 0.0,
             presence: 1.0,
+            aside: false,
             last_time: None,
             aim: None,
             aiming: false,
@@ -614,6 +625,8 @@ impl Side {
             let held_fore_front = piece(alone.as_ref().and_then(|a| a.fore_front.as_ref()));
             let r = &model.radius;
             let half = r.len() >> 1;
+            // What is under a bust's held arm: the figure without its drawn arm, and over that the picture of the body.
+            let beneath: Vec<usize> = if laid { still.clone() } else { still.iter().copied().filter(|i| !bases.contains(i) && !pieces.contains(i)).collect() };
             let ground = model.ground.as_ref().and_then(|g| {
                 let moved: Vec<Vec<[f64; 2]>> = g.iter().map(|ring| ring.iter().map(|[x, y]| [x + src.x, y + src.y]).collect()).collect();
                 ground_clip(
@@ -623,9 +636,22 @@ impl Side {
                     [shape.raised.w[0], shape.raised.w[1]],
                     1.25 * r[..=half].iter().copied().fold(f64::NEG_INFINITY, f64::max),
                     1.1 * r[half..].iter().sum::<f64>() / (r.len() - half) as f64,
-                    &|rr| figure.compose(&still, rr, None, 3.0).pixels,
+                    &|rr| {
+                        let mut on = figure.compose(&beneath, rr, None, 3.0).pixels;
+                        if !laid {
+                            body_over(&mut on, rr, &parts.body, [pw, ph], layer_rect);
+                        }
+                        on
+                    },
+                    !laid,
                 )
             });
+            let ground = if laid {
+                ground
+            } else {
+                let forearm = (gesture != "wave").then_some([[shape.raised.e[0], shape.raised.e[1]], [shape.raised.w[0], shape.raised.w[1]]]);
+                held_clip(ground.as_ref(), &HeldOn { gesture: &pixels, body: &parts.body, under: &at_layer(&beneath, 0.0), portrait: &portrait_here }, [pw, ph], layer_rect, forearm)
+            };
             let ground_clip = ground.map(|(pixels, rr)| (Tex::new(pixels, rr.w as usize, rr.h as usize, false), [rr.x, rr.y, rr.w, rr.h]));
             let hang_mesh = sleeve_mesh(&shape, &hanging, 1.0, px, None);
             let hang_pic: Vec<f32> = hang_mesh.pos.chunks(3).flat_map(|p| [(p[0] / canvas[0]) as f32, (p[1] / canvas[1]) as f32]).collect();
@@ -828,6 +854,21 @@ impl Side {
         self.aim = if sound && !self.gestures.is_empty() { aim } else { None };
     }
 
+    /// `standAside`: go down and leave her to her drawn arm, whatever is asked of it, for as long as `aside`.
+    pub(crate) fn stand_aside(&mut self, aside: bool) {
+        self.aside = aside;
+    }
+
+    /// `gone`: stood aside, and wholly out.
+    pub(crate) fn gone(&self) -> bool {
+        self.aside && self.presence <= 0.0
+    }
+
+    /// `aimAsked`: whether it is asked to put its hand somewhere (`aim_at`).
+    pub(crate) fn aim_asked(&self) -> bool {
+        self.aim.is_some()
+    }
+
     fn aim_leapt(&self, aim: &Aim) -> bool {
         let Some(last) = &self.aim_last else { return false };
         if last == aim {
@@ -890,10 +931,10 @@ impl Side {
         Stance { du, df, upper: d.upper, fore: d.fore, hand, hand_rest: 0.0, hanging: 0.0 }
     }
 
-    /// The layers it follows (`arm3DFollow`: its shoulder's, its foot's, its cut sides'), worked out every frame shown
-    /// or not.
+    /// The layers it follows (`arm3DFollow`: its shoulder's, its foot's, its cut sides', the drawn arm's own), worked out
+    /// every frame shown or not.
     pub(crate) fn followed(&self) -> impl Iterator<Item = usize> + '_ {
-        self.shoulder.iter().chain(&self.foot).chain(self.sides.iter().flatten()).map(|f| f.layer)
+        self.shoulder.iter().chain(&self.foot).chain(self.sides.iter().flatten()).map(|f| f.layer).chain(self.bases.iter().chain(&self.pieces).copied())
     }
 
     /// `raised`: what it shows or is raising now.
@@ -925,9 +966,12 @@ impl Side {
         self.dt = self.time.map_or(0.0, |t| (time - t).clamp(0.0, 0.1));
         self.time = Some(time);
         let handover = self.gestures[shown].bound.shape.rest_fore.is_some() && !self.one_look;
-        let up = !handover || self.presence >= 1.0;
-        let want = self.gestures.iter().position(|g| Some(&g.gesture) == self.wanted.as_ref());
-        if let Some(aim) = self.aim.clone() {
+        let up = self.presence >= 1.0;
+        let aim = self.aim.clone().filter(|_| !self.aside);
+        let want = self.gestures.iter().position(|g| !self.aside && Some(&g.gesture) == self.wanted.as_ref());
+        let called = !handover || want.is_some() || aim.is_some();
+        let aimed = aim.is_some();
+        if let Some(aim) = aim {
             let look = self.aim_look(&aim, shown);
             if up && (!self.aiming || look != shown) {
                 self.turn_to(Some(look));
@@ -937,47 +981,52 @@ impl Side {
             if self.aiming {
                 self.aim_last = Some(aim);
             }
-        } else if self.aiming || want.is_some_and(|w| w != shown && !(self.gestures[shown].motion.resting() && self.transit.idle())) {
+        } else if self.aiming || want.is_some_and(|w| up && w != shown && !(self.gestures[shown].motion.resting() && self.transit.idle())) {
             self.turn_to(want);
         }
         let now = self.shown.unwrap_or(shown);
         if !self.aiming {
-            self.gestures[now].motion.wanted = Some(&self.gestures[now].gesture) == self.wanted.as_ref();
+            self.gestures[now].motion.wanted = want.is_some_and(|w| self.gestures[w].gesture == self.gestures[now].gesture);
         }
-        if !self.gestures[now].motion.wanted && self.wanted.is_some() && self.gestures[now].motion.resting() && self.transit.idle() {
-            self.shown = Some(want.unwrap_or(now));
+        if let (false, Some(want)) = (self.gestures[now].motion.wanted, want)
+            && self.gestures[now].motion.resting()
+            && self.transit.idle()
+        {
+            self.shown = Some(want);
         } else if let Some(rests) = self.rests
-            && self.aim.is_none()
-            && self.wanted.is_none()
+            && !aimed
+            && want.is_none()
             && now != rests
             && self.gestures[now].motion.resting()
             && self.transit.idle()
         {
             self.shown = Some(rests);
         }
-        self.show(time, handover, opacities);
+        self.show(time, called, opacities);
     }
 
-    fn show(&mut self, time: f64, handover: bool, opacities: &mut [[f32; 4]]) {
+    /// `called`: it is to be shown, moving or not.
+    fn show(&mut self, time: f64, called: bool, opacities: &mut [[f32; 4]]) {
         let now = self.shown.unwrap();
         let dt = self.last_time.map_or(0.0, |t| (time - t).clamp(0.0, 1.0 / 30.0));
-        if handover {
-            let g = &self.gestures[now];
-            let active = self.wanted.is_some() || self.aim.is_some() || self.turned || !g.motion.resting() || !self.transit.idle();
-            self.presence = match self.last_time {
-                None => {
-                    if active {
-                        1.0
-                    } else {
-                        0.0
-                    }
+        // (Standing aside it does not wait for its wrist to settle: the gesture it makes way for would come late. But for
+        // its cloths, which are drawn with it till their layers have them back.)
+        let motion = &self.gestures[now].motion;
+        let still = if self.aside { motion.down() && !self.cloths.iter().any(|c| c.awake) } else { motion.resting() };
+        let active = (called && !self.aside) || self.turned || !still || !self.transit.idle();
+        self.presence = match self.last_time {
+            None => {
+                if active {
+                    1.0
+                } else {
+                    0.0
                 }
-                Some(_) => (self.presence + if active { 1.0 } else { -1.0 } * dt / HANDOVER).clamp(0.0, 1.0),
-            };
-            // It sets off once wholly in.
-            if self.presence < 1.0 && !self.aiming {
-                self.gestures[now].motion.wanted = false;
             }
+            Some(_) => (self.presence + if active { 1.0 } else { -1.0 } * dt / HANDOVER).clamp(0.0, 1.0),
+        };
+        // It sets off once wholly in.
+        if self.presence < 1.0 && !self.aiming {
+            self.gestures[now].motion.wanted = false;
         }
         self.last_time = Some(time);
         self.gestures[now].motion.step(time);
@@ -987,7 +1036,7 @@ impl Side {
                 self.leaving = None;
             }
         }
-        let own = !handover || self.presence >= 1.0;
+        let own = self.presence >= 1.0;
         let set = |opacities: &mut [[f32; 4]], layer: usize, v: f64| {
             if let Some(o) = opacities.get_mut(layer) {
                 o[0] = v as f32;
@@ -1010,6 +1059,11 @@ impl Side {
             set(opacities, self.gestures[left].layer, if over { 1.0 } else { 1.0 - switched });
             set(opacities, self.gestures[now].layer, if over { switched } else { 1.0 });
         }
+        for g in &self.gestures {
+            if let Some(o) = opacities.get_mut(g.layer) {
+                o[0] = (o[0] as f64 * (1.0 - self.bared)) as f32;
+            }
+        }
         for &b in self.bases.iter().chain(&self.pieces) {
             set(opacities, b, 0.0);
         }
@@ -1022,7 +1076,7 @@ impl Side {
     /// The arm as the portrait hangs it, which what it wears is drawn on.
     fn hanging(&self) -> Option<Pose> {
         let g = self.gestures.get(self.rests.or(self.hangs).unwrap_or(0))?;
-        Some(g.motion.key_pose(0, g.bound.shape.rest.s))
+        Some(super::carry::worn_on(&g.motion, &g.bound.shape))
     }
 
     /// `carry`: wears `pieces`, which go with it, drawn over it.
@@ -1036,16 +1090,17 @@ impl Side {
         [true, false].map(|upper| self.piece_bones.iter().filter(|(_, bone)| super::carry::on_upper_arm(*bone) == upper).map(|(layer, _)| *layer).collect())
     }
 
-    /// `carryTo`: where the arm at `pose` (before the body's lean) has what it wears, each layer's transform; not shown, it
-    /// leaves them to the drawn arm.
-    fn carry_to(&mut self, pose: &Pose) {
+    /// `carryTo`: where the arm at `pose` (before the body's lean), of gesture `gi`, has what it wears, each layer's
+    /// transform; not shown, it leaves them to the drawn arm.
+    fn carry_to(&mut self, pose: &Pose, gi: usize) {
         self.carrying.clear();
         if self.piece_bones.is_empty() || self.presence <= 0.0 {
             return;
         }
         let Some(hanging) = self.hanging() else { return };
+        let pose = super::carry::worn_at(pose, &hanging, &self.gestures[gi].bound.shape, self.rest_near >= 1.0);
         self.carrying.extend(self.piece_bones.iter().map(|&(layer, bone)| {
-            let [a, b, x, c, d, y] = super::carry::carried(bone, &hanging, pose).map(|v| v as f32);
+            let [a, b, x, c, d, y] = super::carry::carried(bone, &hanging, &pose).map(|v| v as f32);
             (layer, [a, c, 0.0, b, d, 0.0, x, y, 1.0])
         }));
     }
@@ -1108,6 +1163,8 @@ impl Side {
             self.cuff = Some(self.cuff.map_or(to, |c| c + (to - c) * (self.dt / CUFF).min(1.0)));
         }
         let mut pose = asked.clone();
+        // The arm as it hangs, whatever it does: what is left of the portrait's sleeve goes with it.
+        let mut hung = self.gestures[gi].motion.key_pose(0, anchor);
         if stance != own || self.aiming {
             let e = add(anchor, mul(stance.du, stance.upper));
             let w = add(e, mul(stance.df, stance.fore));
@@ -1118,6 +1175,10 @@ impl Side {
         self.rest_near = 1.0 - smoothstep(0.03 * fore, 0.25 * fore, hypot3(pose.w[0] - hang.w[0], pose.w[1] - hang.w[1], pose.w[2] - hang.w[2]));
         self.unlined = line_held_off(self.unlined, self.rest_near, self.dt);
         let upper = self.gestures[gi].bound.shape.upper;
+        if self.gestures[gi].bound.shape.rest_fore.is_none() {
+            let g = &self.gestures[gi];
+            self.bared = bared(self.bared, pose.e, [hang.e, g.motion.rest_pose(anchor).e], upper, self.aiming || g.held.is_some(), self.dt.min(1.0 / 30.0));
+        }
         self.rest_whole = if self.one_look { self.rest_near * (1.0 - smoothstep(0.03 * upper, 0.25 * upper, hypot3(pose.e[0] - hang.e[0], pose.e[1] - hang.e[1], pose.e[2] - hang.e[2]))) } else { self.rest_near };
         self.rest_stayed = if self.one_look && self.rest_whole < 0.85 { 0.0 } else { (self.rest_stayed + self.dt / STAYED).min(1.0) };
         // Held as drawn: its elbow where the gesture has it, its hand near.
@@ -1168,10 +1229,13 @@ impl Side {
             let k = s.scale * stance.hanging;
             let arm = s.angles[0] * k;
             pose = look::swung(&pose, arm, if s.elbow { s.angles[2] * k } else { 0.0 }, if s.wrist { s.angles[3] * k } else { 0.0 });
+            hung = look::swung(&hung, arm, if s.elbow { s.angles[2] * k } else { 0.0 }, 0.0);
             let drape = if s.drape { s.angles[1] * k - arm } else { 0.0 };
             if drape != 0.0 {
                 let r = self.gestures[gi].bound.shape.rest;
-                pose = look::draped(&pose, drape * s.drape_weight.drape_weight(r.e[1]), drape * s.drape_weight.drape_weight(r.w[1]));
+                let (at_elbow, at_wrist) = (drape * s.drape_weight.drape_weight(r.e[1]), drape * s.drape_weight.drape_weight(r.w[1]));
+                pose = look::draped(&pose, at_elbow, at_wrist);
+                hung = look::draped(&hung, at_elbow, at_wrist);
             }
         }
         if let Some(touch) = self.gestures[gi].touch {
@@ -1190,7 +1254,7 @@ impl Side {
             };
             pose = Pose { s: carried(pose.s), e: carried(pose.e), w: carried(pose.w), hand: pose.hand.iter().map(|q| carried(*q)).collect() };
         }
-        self.carry_to(&pose);
+        self.carry_to(&pose, gi);
         // (Before the body's lean: the cloth's vertices get it from the shader, as every layer's do.)
         let (active, dt) = (1.0 - self.rest_near, self.dt.min(1.0 / 30.0));
         for cloth in &mut self.cloths {
@@ -1199,6 +1263,33 @@ impl Side {
         }
         pose = Pose { s: on_body(pose.s), e: on_body(pose.e), w: on_body(pose.w), hand: pose.hand.iter().map(|q| on_body(*q)).collect() };
         self.pose = Some(pose);
+        self.hung = self.bust_look.then(|| {
+            let g = &self.gestures[gi];
+            let was = g.motion.key_pose(0, g.bound.shape.rest.s);
+            ([was.s, was.e, was.w], [on_body(hung.s), on_body(hung.e), on_body(hung.w)], stance.hanging)
+        });
+    }
+
+    /// The layers `hang_sleeves` moves: a bust's gestures'.
+    pub(crate) fn hangs(&self, layer: usize) -> bool {
+        self.bust_look && self.gestures.iter().any(|g| g.layer == layer)
+    }
+
+    /// `hangSleeves`: what each picture of the body keeps of the portrait's sleeve, hung where the arm hangs.
+    pub(crate) fn hang_sleeves(&self, positions: &mut [[f32; 2]], rest: &[[f32; 2]], ranges: &[Option<std::ops::Range<usize>>], on_body: &dyn Fn(V3) -> V3) {
+        let Some((was, now, hanging)) = &self.hung else { return };
+        let placed = |p: [f64; 2]| {
+            let q = on_body([p[0], p[1], 0.0]);
+            [q[0], q[1]]
+        };
+        for g in &self.gestures {
+            let Some(range) = ranges.get(g.layer).cloned().flatten() else { continue };
+            for i in range {
+                let r = [rest[i][0] as f64, rest[i][1] as f64];
+                let q = hung_point(r, [positions[i][0] as f64, positions[i][1] as f64], was, now, *hanging, &placed);
+                positions[i] = [q[0] as f32, q[1] as f32];
+            }
+        }
     }
 
     /// `frame`: this frame's arm, for the renderer; none before the first lift.
@@ -1209,6 +1300,12 @@ impl Side {
         }
         let shown = self.shown?;
         self.frame_of(shown, self.presence * self.switched(), at)
+    }
+
+    /// The gesture's layer a touch on the arm is on; none while it is not whole: what is drawn is the portrait's.
+    pub(crate) fn touched_as(&self) -> Option<usize> {
+        let g = if self.one_look || self.bust_look { self.worn } else { self.shown }?;
+        (self.presence >= 1.0).then(|| self.gestures[g].layer)
     }
 
     /// `leavingFrame`: the arm in the picture of the gesture it just turned from.
