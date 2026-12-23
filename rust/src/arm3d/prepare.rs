@@ -350,6 +350,142 @@ pub(crate) fn whole_hand(pixels: &mut [u8], w: usize, h: usize, model: &ArmModel
     }
 }
 
+/// A gesture's whole drawn hand (`arm-variant-hand`), and where the gesture's layer lies on it, in shares of it.
+pub(crate) struct WholeHand {
+    pub(crate) pixels: Vec<u8>,
+    pub(crate) w: usize,
+    pub(crate) h: usize,
+    pub(crate) map: [f64; 4],
+}
+
+/// `arm3DMendHandSteps`: a gesture's cut-out hand (`hand`, the gesture layer's pixels) with what its outline bit off it given
+/// back, from the whole drawn hand (`full`): a small patch of skin shut in by its drawn lines, two fifths of whose edge or more are the hand's, and the line about it. A knuckle the outline cut
+/// across, or a palm in shadow it left out as a hole, is the hand's; the neck and the hair beside a hand run on (past the
+/// picture's edge, too), or touch it along less. White is no skin, and what lies down from the wrist is left as it is.
+/// `wrist` and `knuckle` (the middle one): the hand's, in the layer's pixels.
+pub(crate) fn mend_hand(hand: &mut [u8], [w, h]: [usize; 2], full: &WholeHand, model: &ArmModel, wrist: [f64; 2], knuckle: [f64; 2]) {
+    let WholeHand { pixels: full, w: fw, h: fh, map } = full;
+    let (skin, shade) = (&model.skin, &model.shade);
+    let to_shade = [skin[0] - shade[0], skin[1] - shade[1], skin[2] - shade[2]];
+    let span = (to_shade[0] * to_shade[0] + to_shade[1] * to_shade[1] + to_shade[2] * to_shade[2]).max(1e-6);
+    let light = |c: [f64; 3]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    let dark = light(*shade) - 12.0;
+    let warm = 0.15 * (skin[0] - skin[2]);
+    let (ux, uy) = (knuckle[0] - wrist[0], knuckle[1] - wrist[1]);
+    let square = ux * ux + uy * uy;
+    // Where each pixel lies in the whole hand's picture (none where that has nothing), and what it is: 1 skin the cut-out
+    // lacks, 2 a warm dark line.
+    let mut from = vec![usize::MAX; w * h];
+    let mut kind = vec![0u8; w * h];
+    for y in 0..h {
+        let fy = (((y as f64 + 0.5) / h as f64 * map[3] + map[1]) * *fh as f64).floor();
+        if fy < 0.0 || fy >= *fh as f64 {
+            continue;
+        }
+        for x in 0..w {
+            let fx = (((x as f64 + 0.5) / w as f64 * map[2] + map[0]) * *fw as f64).floor();
+            if fx < 0.0 || fx >= *fw as f64 {
+                continue;
+            }
+            let f = (fy as usize * fw + fx as usize) * 4;
+            if full[f + 3] < 250 {
+                continue;
+            }
+            let p = y * w + x;
+            from[p] = f;
+            if hand[p * 4 + 3] >= 128 {
+                continue;
+            }
+            let c = [full[f] as f64, full[f + 1] as f64, full[f + 2] as f64];
+            let (r, g, b) = (skin[0] - c[0], skin[1] - c[1], skin[2] - c[2]);
+            // How far off the skin's own way into shadow it is.
+            let t = ((r * to_shade[0] + g * to_shade[1] + b * to_shade[2]) / span).max(0.0);
+            let (dr, dg, db) = (r - to_shade[0] * t, g - to_shade[1] * t, b - to_shade[2] * t);
+            let off = (dr * dr + dg * dg + db * db).sqrt() / 255.0;
+            let (lit, warmth) = (light(c), c[0] - c[2]);
+            if warmth < warm {
+                continue;
+            }
+            if lit >= dark {
+                kind[p] = u8::from(off < 0.12);
+            } else if off < 0.35 {
+                kind[p] = 2;
+            }
+        }
+    }
+    let most = 0.1 * square;
+    // The patch each pixel is of, and the last one it was found beside.
+    let mut seen = vec![0u32; w * h];
+    let mut met = vec![0u32; w * h];
+    let mut given: Vec<usize> = Vec::new();
+    let mut cells = 0;
+    for start in 0..kind.len() {
+        if kind[start] != 1 || seen[start] != 0 {
+            continue;
+        }
+        cells += 1;
+        let mut cell = vec![start];
+        let mut whole = true;
+        let mut along = 0.0;
+        seen[start] = cells;
+        let mut i = 0;
+        while i < cell.len() {
+            let p = cell[i];
+            i += 1;
+            let (x, y) = (p % w, p / w);
+            whole &= x > 0 && x < w - 1 && y > 0 && y < h - 1;
+            along += (x as f64 + 0.5 - wrist[0]) * ux + (y as f64 + 0.5 - wrist[1]) * uy;
+            let next = [(x > 0).then(|| p - 1), (x < w - 1).then(|| p + 1), (y > 0).then(|| p - w), (y < h - 1).then(|| p + w)];
+            for q in next.into_iter().flatten() {
+                if kind[q] == 1 && seen[q] == 0 {
+                    seen[q] = cells;
+                    cell.push(q);
+                }
+            }
+        }
+        let count = cell.len() as f64;
+        if !whole || count > most || count < 0.001 * square || along < 0.1 * square * count {
+            continue;
+        }
+        // What is about it, each pixel once: the hand's, of all.
+        let (mut about, mut hands) = (0, 0);
+        for &p in &cell {
+            for q in around(p, 1, w, h) {
+                if seen[q] == cells || met[q] == cells {
+                    continue;
+                }
+                met[q] = cells;
+                about += 1;
+                hands += usize::from(hand[q * 4 + 3] >= 128);
+            }
+        }
+        if hands * 5 >= about * 2 {
+            given.extend(cell);
+        }
+    }
+    let give = |hand: &mut [u8], p: usize| {
+        hand[p * 4..p * 4 + 3].copy_from_slice(&full[from[p]..from[p] + 3]);
+        hand[p * 4 + 3] = 255;
+    };
+    for &p in &given {
+        // (With the soft edge the cut-out had there.)
+        for q in around(p, 2, w, h) {
+            if from[q] != usize::MAX && (kind[q] == 2 || hand[q * 4 + 3] >= 128) {
+                give(hand, q);
+            }
+        }
+    }
+    for &p in &given {
+        give(hand, p);
+    }
+}
+
+/// Each pixel within `r` of p, a square of them, p's own too.
+fn around(p: usize, r: usize, w: usize, h: usize) -> impl Iterator<Item = usize> {
+    let (x, y) = (p % w, p / w);
+    (y.saturating_sub(r)..=(y + r).min(h - 1)).flat_map(move |v| (x.saturating_sub(r)..=(x + r).min(w - 1)).map(move |u| v * w + u))
+}
+
 /// `splitArm3DLayer`: the gesture layer split by its model's outlines. `scale`: layer pixels to a
 /// model unit. `portrait_only`: the body without the gesture's picture beside its arm.
 pub(crate) fn split(pixels: &[u8], w: usize, h: usize, model: &ArmModel, scale: f64, portrait: &PortraitOn, portrait_only: bool) -> Split {

@@ -571,6 +571,7 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     #expect(pixels == whole)
     pixels[(row + 60) * 4 + 3] = 0
     pixels[(row + 62) * 4 + 3] = 128
+    pixels[(row + 24) * 4 + 3] = 0
     pixels[(row + 10) * 4 + 3] = 0
     Arm3D.wholeHand(&pixels, w, h, bust, 2, Arm3D.P2(30, 40))
     func at(_ column: Int) -> [UInt8] {
@@ -579,7 +580,61 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     }
     #expect(at(60) == [240, 210, 200, 255])
     #expect(at(62) == [165, 145, 135, 255])
+    #expect(at(24)[3] == 0, "along its outline, which can take in what is no hand")
     #expect(at(10)[3] == 0, "beside the hand")
+}
+
+@Test func whatAHandsOutlineBitOffItIsGivenBackAndWhatOnlyLiesBesideItIsNot() throws {
+    var bust = try model("bust")
+    bust.skin = V3(240, 210, 200)
+    bust.shade = V3(200, 150, 145)
+    let w = 100, h = 100, fw = 140, fh = 120
+    var full = [UInt8](repeating: 0, count: fw * fh * 4)
+    var hand = [UInt8](repeating: 0, count: w * h * 4)
+    // The gesture's layer at (20, 10) of the whole hand's picture, both in the layer's places here.
+    func paint(_ xs: Range<Int>, _ ys: Range<Int>, _ c: [UInt8]) {
+        for y in ys { for x in xs { for i in 0..<4 { full[((y + 10) * fw + x + 20) * 4 + i] = c[i] } } }
+    }
+    func cut(_ xs: Range<Int>, _ ys: Range<Int>, _ c: [UInt8]) {
+        for y in ys { for x in xs { for i in 0..<4 { hand[(y * w + x) * 4 + i] = c[i] } } }
+    }
+    let skin: [UInt8] = [240, 210, 200, 255]
+    let shade: [UInt8] = [200, 150, 145, 255]
+    let line: [UInt8] = [110, 60, 55, 255]
+    let none: [UInt8] = [0, 0, 0, 0]
+    paint(-20..<120, -10..<110, [120, 90, 200, 255])
+    paint(20..<80, 20..<80, skin)
+    cut(20..<80, 20..<80, skin)
+    // A knuckle, its line outside it, and a hole in the palm's shadow.
+    paint(80..<82, 28..<40, line)
+    cut(70..<80, 30..<38, none)
+    paint(40..<48, 50..<58, shade)
+    cut(40..<48, 50..<58, none)
+    // (The soft edge of the cut, in another colour.)
+    cut(69..<70, 33..<34, [90, 90, 90, 200])
+    // (A crease of the cloth behind that ends at its line.)
+    paint(82..<90, 34..<35, [100, 85, 85, 255])
+    // White cloth between the fingers, a neck running off the picture, a cheek the hand touches, and below the wrist.
+    paint(55..<60, 50..<55, [252, 252, 252, 255])
+    cut(55..<60, 50..<55, none)
+    paint(-20..<20, 20..<60, skin)
+    paint(80..<90, 45..<55, skin)
+    cut(45..<50, 73..<78, none)
+    let before = hand
+    let map = SIMD4<Double>(20 / Double(fw), 10 / Double(fh), Double(w) / Double(fw), Double(h) / Double(fh))
+    Arm3D.mendHand(&hand, w, h, full, fw, fh, map, bust, wrist: Arm3D.P2(50, 75), knuckle: Arm3D.P2(50, 35))
+    func at(_ x: Int, _ y: Int) -> [UInt8] {
+        let i = (y * w + x) * 4
+        return Array(hand[i..<(i + 4)])
+    }
+    #expect(at(75, 33) == skin)
+    #expect(at(81, 33) == line, "its line with it")
+    #expect(at(69, 33) == skin, "and the soft edge there was")
+    #expect(at(43, 53) == shade)
+    var changed = 0
+    for p in 0..<(w * h) where hand[(p * 4)..<(p * 4 + 4)] != before[(p * 4)..<(p * 4 + 4)] { changed += 1 }
+    let expected = 10 * 8 + 2 * 12 + 1 + 8 * 8
+    #expect(changed == expected, "nothing else")
 }
 
 /// `out.away`: a bust's arm on its way up, by how much of the way it has come, how exactly it is held, how far it hangs and how its hand is

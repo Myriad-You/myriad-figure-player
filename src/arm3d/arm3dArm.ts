@@ -26,7 +26,7 @@ import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DPlai
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
-import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWholeHand, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
+import { ARM3D_INK, arm3DBodyOver, arm3DCutSides, arm3DGroundClipSteps, arm3DHeldClipSteps, arm3DInk, arm3DMendHandSteps, arm3DProject, arm3DUpperArmAlone, arm3DWholeHand, arm3DWristTone, composeArm3DPictureSteps, splitArm3DLayerSteps } from './arm3dPrepare'
 import { arm3DAimBones, arm3DAimHand, arm3DAimOf, arm3DBared, arm3DCarryHand, arm3DHeldOff, arm3DHeldStance, Arm3DTransit } from './arm3dReach'
 import { arm3DOneSleeve } from './arm3dSleeveFit'
 import { armPoints, createBodyTexture, draped, swung } from './arm3dSwing'
@@ -632,6 +632,12 @@ export class Arm3DSide {
       const ink = laid ? ARM3D_INK : arm3DInk(split.arm, pixels.width, pixels.height)
       const { pixels: full, fullMap } = this.wholeHand(layers, layer, read)
       kept.full = full
+      yield
+      // (After the wrist's tone, which the cut-out as drawn says.)
+      if (full) {
+        const at = (i: number): [number, number] => [model.hand[i][0] * size.width / layer.source.w, model.hand[i][1] * size.height / layer.source.h]
+        yield* arm3DMendHandSteps({ pixels: kept.hand!, ...size }, full, fullMap, model, at(0), at(9))
+      }
       yield
       const made = (sleeve: WebGLTexture, lifted: WebGLTexture | undefined, wristTone: Arm3DBound['wristTone'], elbow?: WebGLTexture) => {
       const bound: Arm3DBound = {

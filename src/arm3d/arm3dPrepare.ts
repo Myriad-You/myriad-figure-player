@@ -345,6 +345,114 @@ export function arm3DWholeHand(layer: { pixels: Uint8ClampedArray; width: number
   return out
 }
 
+/**
+ * A gesture's cut-out hand (`hand`, the gesture layer's pixels, changed in place) with what its outline bit off it given
+ * back, from the whole drawn hand (`full`, whose uv is `map` of the layer's: offset, scale): a small patch of skin shut in
+ * by its drawn lines, two fifths of whose edge or more are the hand's, and the line about it. A knuckle the outline cut
+ * across, or a palm in shadow it left out as a hole, is the hand's; the neck and the hair beside a hand run on (past the
+ * picture's edge, too), or touch it along less. White is no skin, and what lies down from the wrist is left as it is.
+ * `wrist` and `knuckle` (the middle one): the hand's, in the layer's pixels. A band of rows at a time: it yields after each.
+ */
+export function* arm3DMendHandSteps(hand: { pixels: Uint8ClampedArray; width: number; height: number }, full: { pixels: Uint8ClampedArray; width: number; height: number }, map: [number, number, number, number], model: Pick<Anime25DArmModel, 'skin' | 'shade'>, wrist: [number, number], knuckle: [number, number]): Steps<void> {
+  const { pixels, width: w, height: h } = hand
+  const { skin, shade } = model
+  const toShade = skin.map((c, i) => c - shade[i])
+  const span = Math.max(1e-6, toShade[0] ** 2 + toShade[1] ** 2 + toShade[2] ** 2)
+  const light = (r: number, g: number, b: number) => 0.3 * r + 0.59 * g + 0.11 * b
+  const dark = light(shade[0], shade[1], shade[2]) - 12
+  const warm = 0.15 * (skin[0] - skin[2])
+  const ux = knuckle[0] - wrist[0]
+  const uy = knuckle[1] - wrist[1]
+  const square = ux * ux + uy * uy
+  // Where each pixel lies in the whole hand's picture (-1 where that has nothing), and what it is: 1 skin the cut-out
+  // lacks, 2 a warm dark line.
+  const from = new Int32Array(w * h).fill(-1)
+  const kind = new Uint8Array(w * h)
+  for (let y = 0; y < h; y += 1) {
+    if (y > 0 && y % 64 === 0) yield
+    const fy = Math.floor(((y + 0.5) / h * map[3] + map[1]) * full.height)
+    if (fy < 0 || fy >= full.height) continue
+    for (let x = 0; x < w; x += 1) {
+      const fx = Math.floor(((x + 0.5) / w * map[2] + map[0]) * full.width)
+      if (fx < 0 || fx >= full.width) continue
+      const f = (fy * full.width + fx) * 4
+      if (full.pixels[f + 3] < 250) continue
+      const p = y * w + x
+      from[p] = f
+      if (pixels[p * 4 + 3] >= 128) continue
+      const r = skin[0] - full.pixels[f]
+      const g = skin[1] - full.pixels[f + 1]
+      const b = skin[2] - full.pixels[f + 2]
+      // How far off the skin's own way into shadow it is.
+      const t = Math.max(0, (r * toShade[0] + g * toShade[1] + b * toShade[2]) / span)
+      const off = Math.sqrt((r - toShade[0] * t) ** 2 + (g - toShade[1] * t) ** 2 + (b - toShade[2] * t) ** 2) / 255
+      const lit = light(full.pixels[f], full.pixels[f + 1], full.pixels[f + 2])
+      const warmth = full.pixels[f] - full.pixels[f + 2]
+      if (warmth < warm) continue
+      if (lit >= dark) kind[p] = off < 0.12 ? 1 : 0
+      else if (off < 0.35) kind[p] = 2
+    }
+  }
+  yield
+  const most = 0.1 * square
+  // The patch each pixel is of, and the last one it was found beside.
+  const seen = new Int32Array(w * h)
+  const met = new Int32Array(w * h)
+  const given: number[] = []
+  let cells = 0
+  for (let start = 0; start < kind.length; start += 1) {
+    if (kind[start] !== 1 || seen[start] !== 0) continue
+    cells += 1
+    const cell = [start]
+    let whole = true
+    let along = 0
+    seen[start] = cells
+    for (let i = 0; i < cell.length; i += 1) {
+      const p = cell[i]
+      const x = p % w
+      if (x === 0 || x === w - 1 || p < w || p >= kind.length - w) whole = false
+      along += (x + 0.5 - wrist[0]) * ux + ((p - x) / w + 0.5 - wrist[1]) * uy
+      const next = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]
+      for (const q of next) {
+        if (q < 0 || q >= kind.length || kind[q] !== 1 || seen[q] !== 0) continue
+        seen[q] = cells
+        cell.push(q)
+      }
+    }
+    if (!whole || cell.length > most || cell.length < 0.001 * square || along < 0.1 * square * cell.length) continue
+    // What is about it, each pixel once: the hand's, of all.
+    let about = 0
+    let hands = 0
+    for (const p of cell) {
+      around(p, 1, w, h, (q) => {
+        if (seen[q] === cells || met[q] === cells) return
+        met[q] = cells
+        about += 1
+        if (pixels[q * 4 + 3] >= 128) hands += 1
+      })
+    }
+    if (hands * 5 >= about * 2) given.push(...cell)
+  }
+  const give = (p: number) => {
+    for (let c = 0; c < 3; c += 1) pixels[p * 4 + c] = full.pixels[from[p] + c]
+    pixels[p * 4 + 3] = 255
+  }
+  for (const p of given) {
+    // (With the soft edge the cut-out had there.)
+    around(p, 2, w, h, (q) => from[q] >= 0 && (kind[q] === 2 || pixels[q * 4 + 3] >= 128) && give(q))
+  }
+  for (const p of given) give(p)
+}
+
+/** Each pixel within `r` of p, a square of them, p's own too. */
+function around(p: number, r: number, w: number, h: number, take: (q: number) => void): void {
+  const x = p % w
+  const y = (p - x) / w
+  for (let v = Math.max(0, y - r); v <= Math.min(h - 1, y + r); v += 1) {
+    for (let u = Math.max(0, x - r); u <= Math.min(w - 1, x + r); u += 1) take(v * w + u)
+  }
+}
+
 /** `splitArm3DLayer` a band of rows at a time: it yields after each. */
 export function* splitArm3DLayerSteps(
   layer: { pixels: Uint8ClampedArray; width: number; height: number },

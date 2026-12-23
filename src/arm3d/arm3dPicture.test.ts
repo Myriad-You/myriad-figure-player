@@ -4,7 +4,8 @@ import type { Arm3DSourceLayer } from './arm3dPrepare'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { armModel, installPaintPage } from '../arms/armFigure.test-support'
-import { arm3DWholeHand, composeArm3DPicture, composeArm3DPictureSteps, splitArm3DLayer } from './arm3dPrepare'
+import { runSteps } from '../bind/steps'
+import { arm3DMendHandSteps, arm3DWholeHand, composeArm3DPicture, composeArm3DPictureSteps, splitArm3DLayer } from './arm3dPrepare'
 import { splitArm3DLayerReference } from './arm3dPrepare.test-support'
 
 /** An atlas of 64 × 64 no two texels of which are alike, see-through in places. */
@@ -211,6 +212,50 @@ test('a softened outline is read back as far as its blur reaches, and no further
   } finally {
     restore()
   }
+})
+
+test('what a hand\'s outline bit off it is given back, and what only lies beside it is not', () => {
+  const [w, h, fw, fh] = [100, 100, 140, 120]
+  // The gesture's layer at (20, 10) of the whole hand's picture, both in the layer's places here.
+  const full = new Uint8ClampedArray(fw * fh * 4)
+  const hand = new Uint8ClampedArray(w * h * 4)
+  const paint = (x0: number, y0: number, x1: number, y1: number, c: number[]) => {
+    for (let y = y0; y < y1; y += 1) { for (let x = x0; x < x1; x += 1) full.set([...c, 255], ((y + 10) * fw + x + 20) * 4)
+}
+  }
+  const cut = (x0: number, y0: number, x1: number, y1: number, c: number[]) => {
+    for (let y = y0; y < y1; y += 1) { for (let x = x0; x < x1; x += 1) hand.set(c, (y * w + x) * 4)
+}
+  }
+  const [skin, shade, line, none] = [[240, 210, 200], [200, 150, 145], [110, 60, 55], [0, 0, 0, 0]]
+  paint(-20, -10, 120, 110, [120, 90, 200])
+  paint(20, 20, 80, 80, skin)
+  cut(20, 20, 80, 80, [...skin, 255])
+  // A knuckle, its line outside it, and a hole in the palm's shadow.
+  paint(80, 28, 82, 40, line)
+  cut(70, 30, 80, 38, none)
+  paint(40, 50, 48, 58, shade)
+  cut(40, 50, 48, 58, none)
+  // (The soft edge of the cut, in another colour.)
+  cut(69, 33, 70, 34, [90, 90, 90, 200])
+  // (A crease of the cloth behind that ends at its line.)
+  paint(82, 34, 90, 35, [100, 85, 85])
+  // White cloth between the fingers, a neck running off the picture, a cheek the hand touches, and below the wrist.
+  paint(55, 50, 60, 55, [252, 252, 252])
+  cut(55, 50, 60, 55, none)
+  paint(-20, 20, 20, 60, skin)
+  paint(80, 45, 90, 55, skin)
+  cut(45, 73, 50, 78, none)
+  const before = hand.slice()
+  runSteps(arm3DMendHandSteps({ pixels: hand, width: w, height: h }, { pixels: full, width: fw, height: fh }, [20 / fw, 10 / fh, w / fw, h / fh], { skin: [240, 210, 200], shade: [200, 150, 145] }, [50, 75], [50, 35]))
+  const at = (x: number, y: number) => [...hand.slice((y * w + x) * 4, (y * w + x) * 4 + 4)]
+  assert.deepEqual(at(75, 33), [...skin, 255])
+  assert.deepEqual(at(81, 33), [...line, 255], 'its line with it')
+  assert.deepEqual(at(69, 33), [...skin, 255], 'and the soft edge there was')
+  assert.deepEqual(at(43, 53), [...shade, 255])
+  let changed = 0
+  for (let i = 0; i < hand.length; i += 4) changed += [0, 1, 2, 3].some((c) => hand[i + c] !== before[i + c]) ? 1 : 0
+  assert.equal(changed, 10 * 8 + 2 * 12 + 1 + 8 * 8, 'nothing else')
 })
 
 test('a hand painted away in its own whole picture is made good in its skin, where that picture lies', () => {
