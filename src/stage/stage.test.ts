@@ -1,4 +1,5 @@
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { Anime25DEditPreview } from '../edit/editPreview'
 import type { DrawnFrame } from './drawnFrame'
 import type { GlLedger } from './stage.test-support'
 import assert from 'node:assert/strict'
@@ -425,6 +426,73 @@ test('while an outfit is taken in nothing is drawn, and a swap asked for meanwhi
   } finally {
     hold.restore()
     restoreClock()
+    player.dispose()
+    restore()
+  }
+})
+
+test('a swap whose outfit is in does not fail for the frame it owed the canvas, which the page\'s next one tells of', async () => {
+  const { restore, ledger, player, live } = await loaded(false)
+  const restoreClock = hurriedClock(50)
+  const hold = holdTaking(8)
+  const stage = (player as unknown as { stage: { draw: () => void } }).stage
+  const { warn } = console
+  const warned: unknown[] = []
+  console.warn = (...said) => { warned.push(said) }
+  try {
+    const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    await untilTaking(hold.state)
+    player.resize(30, 40, 1)
+    let asked = 0
+    stage.draw = () => {
+      asked++
+      throw new Error('no frame')
+    }
+    await swap
+    assert.equal(hold.state.taken, 1)
+    assert.equal(asked, 1)
+    assert.equal(warned.length, 1)
+    assert.throws(() => player.tick(1 / 60), /no frame/)
+    delete (stage as { draw?: unknown }).draw
+    const draws = ledger.draws
+    player.tick(1 / 60)
+    assert.ok(ledger.draws > draws)
+    assert.deepEqual(ledger.live, live)
+  } finally {
+    console.warn = warn
+    hold.restore()
+    restoreClock()
+    player.dispose()
+    restore()
+  }
+})
+
+test('an outfit is wholly taken in under a preview whose colours cannot be laid on its arms, with the rest of the preview', async () => {
+  const { restore, ledger, player, live } = await loaded(false)
+  interface Insides { previewEdits: (preview: Anime25DEditPreview) => void; marks: { show: () => void }; layers: Anime25DGpuLayer[]; touchLayers: Array<{ paint: unknown }> }
+  const stage = (player as unknown as { stage: Insides }).stage
+  const { warn } = console
+  const warned: unknown[] = []
+  console.warn = (...said) => { warned.push(said) }
+  try {
+    const [first] = stage.layers
+    const name = first.source.name
+    stage.previewEdits({ hidden: [name], recolor: [{ layers: [name], hue: 90, saturation: 0, lightness: 0 }] })
+    stage.marks.show = () => { throw new Error('no canvas') }
+    await player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    assert.equal(warned.length, 1)
+    const taken = stage.layers.find(({ source }) => source.name === name)
+    assert.ok(taken && taken !== first)
+    assert.equal(taken.editLook?.hidden, true)
+    // What is taken after the preview is the new outfit's as well.
+    assert.ok(stage.touchLayers.every(({ paint }) => (stage.layers as unknown[]).includes(paint)))
+    player.tick(1 / 60)
+    assert.deepEqual(ledger.live, live)
+    // Asked for by the editor itself, it is told, and the rest of what it asked is shown.
+    assert.throws(() => stage.previewEdits({ recolor: [{ layers: [name], hue: 45, saturation: 0, lightness: 0 }] }), /no canvas/)
+    assert.equal(taken.editLook?.hidden, false)
+  } finally {
+    console.warn = warn
     player.dispose()
     restore()
   }
