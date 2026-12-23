@@ -15,6 +15,11 @@
 // the two are switches of their own.
 //
 //   pnpm exec tsx rust/scripts/hair-motion-oracle.ts wind > rust/fixtures/hair-wind-oracle.json
+//
+// With `standing`, the back hair of a standing figure alone (`anchors.groundY`), which is drawn in finer cells than it
+// swings by.
+//
+//   pnpm exec tsx rust/scripts/hair-motion-oracle.ts standing > rust/fixtures/hair-standing-oracle.json
 
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -57,6 +62,10 @@ function driverAt(t: number): Record<string, number> {
 }
 
 async function main(): Promise<void> {
+  const mode = process.argv[2]
+  if (mode !== undefined && mode !== 'wind' && mode !== 'standing') throw new Error(`unknown mode ${mode}: wind, standing or none`)
+  const wind = mode === 'wind'
+  const standing = mode === 'standing'
   const root = new URL('../../', import.meta.url)
   const hair = JSON.parse(readFileSync(new URL('rust/fixtures/hair-oracle.json', root), 'utf8'))
   const figure = JSON.parse(readFileSync(new URL('src/fixtures/test-figure/manifest.json', root), 'utf8')).anime25dPlayback
@@ -77,11 +86,15 @@ async function main(): Promise<void> {
   }
   // Each shell of the oracle, its pin's mode named (the one an unnamed mode falls back to) and a torso (a playback
   // names both), with its locks.
-  const playbacks = hair.shells.map((shell: { shellProfile: any, layers: Array<{ layer: unknown }> }) => {
+  const shells = standing
+    ? [{ ...hair.shells[0], layers: hair.shells[0].layers.filter((c: { layer: { name: string } }) => c.layer.name === 'back-hair') }]
+    : hair.shells
+  const playbacks = shells.map((shell: { shellProfile: any, layers: Array<{ layer: unknown }> }) => {
     const pin = shell.shellProfile.hair.hairlinePin
     const mode = pin.mode ?? (shell.shellProfile.source === 'anchor-derived' ? 'strand-roots' : 'rectangle')
     return {
       ...base,
+      ...(standing ? { anchors: { ...base.anchors, groundY: 400 } } : {}),
       shellProfile: {
         ...shell.shellProfile,
         hair: { ...shell.shellProfile.hair, hairlinePin: { ...pin, mode } },
@@ -108,8 +121,6 @@ async function main(): Promise<void> {
     const sampled = Array.from({ length: FRAMES }, (_, i) => i).filter(i => i < 9 || i % 6 === 5)
     // Her hair swinging and nothing else moving her by itself: no breath, blinks, sway or talking, and no breeze but
     // with `wind`.
-    if (process.argv[2] !== undefined && process.argv[2] !== 'wind') throw new Error(`unknown mode ${process.argv[2]}: wind or none`)
-    const wind = process.argv[2] === 'wind'
     const switches = { breathing: false, torsoBreath: false, hairWind: wind, physics: true, talking: false, singing: false, thinking: false, idleSway: false, autoBlink: false, followPointer: false }
     const runs = []
     for (const playback of playbacks) {
@@ -117,7 +128,7 @@ async function main(): Promise<void> {
       runs.push({ playback, ...(await page.evaluate(`HairMotionOracle.run(${request})`) as object) })
     }
     process.stdout.write(`${JSON.stringify({
-      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.' + (wind ? ' The breeze in her hair on (`hairWind`), her breath off.' : ''),
+      about: 'rust/scripts/hair-motion-oracle.ts: the TypeScript player (FigurePlayer) on each playback of `runs` (the locks of rust/fixtures/hair-oracle.json, by shell), asked each frame for `frames` (each frame\'s driver numbers off rest, by docs/driver.json name) at `dt`, `switches` set; each frame the driver it drew from (`carried`) and its posture followed (`followed`); at each sampled frame each lock\'s vertices as placed, before the body stage.' + (wind ? ' The breeze in her hair on (`hairWind`), her breath off.' : standing ? ' The back hair of a standing figure alone.' : ''),
       dt: DT,
       switches,
       frames,

@@ -57,6 +57,8 @@ pub struct Mesh {
     pub host_indices: Vec<u32>,
     /// Each such layer's even cells: none for a layer ridden on the triangles it is drawn with.
     pub hosts: Vec<Option<Host>>,
+    /// Per layer, how many of its grid's cells, each way, make one of those its hair swings by (`swingCells`): 1 for most.
+    pub(crate) swing_cells: Vec<usize>,
     /// Her neck drawn through her front collar's opening instead of its own grid, if she has one.
     pub clip: Option<Clip>,
 }
@@ -79,6 +81,28 @@ pub struct Clip {
     pub layer: usize,
     pub vertices: Range<usize>,
     pub indices: Range<u32>,
+}
+
+/// A standing figure's back hair turns with her head as a surface seen from the side: canvas-sized cells, a fifth to a
+/// third of her face each, would draw the crown and the long locks as a few straight pieces. So each cell her hair swings by is drawn as
+/// several, about this share of her face's width; the swing stays with the cells it had (`Mesh::swing_cells`), whose size
+/// its strands' weights and its surface's limits were made for. A layer comes to no more than this many vertices by it, and
+/// a cell to no less than a pixel (lines much closer are laid as one). (`FIGURE_BACK_HAIR_CELL`, `BACK_HAIR_VERTICES`.)
+const FIGURE_BACK_HAIR_CELL: f64 = 0.05;
+const BACK_HAIR_VERTICES: usize = 4096;
+
+/// How many cells each way one of `cols` by `rows` is drawn as: `wanted`, or as many as leave a layer of this size within
+/// its limits (`backHairCells`).
+pub(crate) fn back_hair_cells(cols: usize, rows: usize, [w, h]: [f64; 2], wanted: f64) -> usize {
+    let mut cells = (wanted.round() as usize).max(1);
+    while cells > 1 {
+        let (across, down) = (cols.saturating_mul(cells), rows.saturating_mul(cells));
+        if (across + 1).saturating_mul(down + 1) <= BACK_HAIR_VERTICES && w >= across as f64 && h >= down as f64 {
+            break;
+        }
+        cells -= 1;
+    }
+    cells
 }
 
 /// An iris's cells, canvas pixels at a 333-wide face, and how many at most each way.
@@ -153,10 +177,11 @@ impl Mesh {
             }
             (xs, ys)
         });
-        let mut mesh = Mesh { rest: Vec::new(), vertices: Vec::new(), indices: Vec::new(), mask_indices: Vec::new(), ranges: Vec::new(), grids: Vec::new(), spans: Vec::new(), host_indices: Vec::new(), hosts: Vec::new(), clip: None };
+        let mut mesh = Mesh { rest: Vec::new(), vertices: Vec::new(), indices: Vec::new(), mask_indices: Vec::new(), ranges: Vec::new(), grids: Vec::new(), spans: Vec::new(), host_indices: Vec::new(), hosts: Vec::new(), swing_cells: vec![1; playback.layers.len()], clip: None };
         // Each layer's cuts across and down, in canvas pixels: in doubles, as the web cuts them (`layerGridAxis`), its
         // vertices kept in singles and its place in the atlas read from the cut as it is.
-        let grid = |index: usize| -> Result<(Vec<f64>, Vec<f64>), RigError> {
+        // (And how many of the cells they make, each way, are one its hair swings by.)
+        let grid = |index: usize| -> Result<(Vec<f64>, Vec<f64>, usize), RigError> {
             let layer = &playback.layers[index];
             let role = layer.role.as_str();
             let lid = matches!(role, "eyewhite" | "eyelash");
@@ -178,7 +203,7 @@ impl Mesh {
             } else {
                 // What turns with her head turns vertex by vertex: cells the canvas's size would
                 // fold a drawn line at every cell's edge. Hair keeps the topology its strands are
-                // bound to; faded expression and mouth art have their own.
+                // bound to (a standing figure's back hair in finer cells between, below); faded expression and mouth art have their own.
                 let cell = if layer.head() && phys.is_empty() && fade.is_empty() {
                     (face_width * HEAD_TURN_CELL).max(4.0)
                 } else {
@@ -216,6 +241,9 @@ impl Mesh {
             // A line of her own face bends between its cells' corners.
             let least = playback.drawing.as_ref().and_then(|d| d.own_face.as_ref()?.cells(&layer.name));
             let (cols, rows) = least.map_or((cols, rows), |[across, down]| (cols.max(across), rows.max(down)));
+            let hair = figure && role == "back-hair" && phys == "hair" && layer.cut.is_none();
+            let swing = if hair { back_hair_cells(cols, rows, [w, h], 30.0 * scale / (face_width * FIGURE_BACK_HAIR_CELL).max(1.0)) } else { 1 };
+            let (cols, rows) = (cols * swing, rows * swing);
             // A front collar is cut along where it meets her neck as well (`collar-contact-grid`).
             let contact = playback.collar_contacts.iter().find(|(i, _)| *i == index).map(|(_, c)| c);
             let (mut extra_x, mut extra_y) = contact.map_or((Vec::new(), Vec::new()), |c| (c.grid_x.clone(), c.grid_y.clone()));
@@ -240,7 +268,7 @@ impl Mesh {
             if xs.len() * ys.len() > MAX_LAYER_VERTICES {
                 return Err(RigError("rig mesh over its limits"));
             }
-            Ok((xs, ys))
+            Ok((xs, ys, swing))
         };
         // A bare arm lying wholly on her one top is cut into the top's triangles, so the two bend
         // as one surface (`RigContactSurfaceMesh`); not one that sways as hair.
@@ -248,7 +276,7 @@ impl Mesh {
         if let Some(shoulders) = &playback.shoulders
             && playback.layers[shoulders.torso].drawable()
         {
-            let (xs, ys) = grid(shoulders.torso)?;
+            let (xs, ys, _) = grid(shoulders.torso)?;
             let host: Vec<[f32; 2]> = ys.iter().flat_map(|&y| xs.iter().map(move |&x| [x as f32, y as f32])).collect();
             let cols = xs.len() - 1;
             let triangles: Vec<u32> = (0..ys.len() - 1)
@@ -283,7 +311,7 @@ impl Mesh {
             if along + crate::garment_mesh::MAX_VERTICES > crate::garment_mesh::VERTEX_BUDGET {
                 continue;
             }
-            let (xs, ys) = grid(index)?;
+            let (xs, ys, _) = grid(index)?;
             if garment.rest.len() + xs.len() * ys.len() <= crate::garment_mesh::LAYER_VERTICES {
                 garments[index] = Some(garment);
                 along += garment.rest.len();
@@ -316,7 +344,8 @@ impl Mesh {
                 mesh.hosts.push(None);
                 continue;
             }
-            let (xs, ys) = grid(index)?;
+            let (xs, ys, swing) = grid(index)?;
+            mesh.swing_cells[index] = swing;
             let contact = playback.collar_contacts.iter().find(|(i, _)| *i == index).map(|(_, c)| c);
             let (cols, rows) = (xs.len() - 1, ys.len() - 1);
             let garment = garments[index];

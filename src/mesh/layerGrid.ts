@@ -39,6 +39,15 @@ const FIGURE_SHOE_ROWS = 16
  */
 const IRIS_CELL = 3.5
 const IRIS_MAX_CELLS = 32
+/**
+ * A standing figure's back hair turns with its head as a surface seen from the side: canvas-sized cells, a fifth
+ * to a third of its face each, would draw the crown and the long locks as a few straight pieces. So each cell its hair swings by is drawn
+ * as several, about this share of the face's width; the swing stays with the cells it had (`swingCells`), whose size
+ * its strands' weights and its surface's limits were made for. A layer comes to no more than BACK_HAIR_VERTICES by it, and a cell to no
+ * less than a pixel (lines much closer are laid as one).
+ */
+const FIGURE_BACK_HAIR_CELL = 0.05
+const BACK_HAIR_VERTICES = 4096
 /** A piece cut out of its host has at least this many rows to bend over. */
 const CUT_PIECE_ROWS = 10
 /**
@@ -57,6 +66,7 @@ export type Anime25DLayerBindingExtension =
   | 'eye-mesh-density'
   | 'iris-mesh-density'
   | 'head-turn-mesh-density'
+  | 'back-hair-mesh-density'
   | 'face-profile-grid'
   | 'hair-length-dynamics'
   | 'front-hair-upper-parallax'
@@ -86,6 +96,8 @@ export interface Anime25DLayerGrid {
   baseRows: number
   gridX: readonly number[] | undefined
   gridY: readonly number[] | undefined
+  /** How many of these cells, each way, make one of those its hair swings by; 1 for most layers. */
+  swingCells: number
   extensions: Anime25DLayerBindingExtension[]
 }
 
@@ -146,7 +158,8 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
   // yaw/pitch and closure. Canvas-sized cells can leave just two columns.
   // The head turns as a curved surface, rendered vertex by vertex: canvas-sized
   // cells would fold a drawn line into straight pieces at every cell edge.
-  // Hair keeps the upstream topology its strand dynamics are bound to; faded
+  // Hair keeps the upstream topology its strand dynamics are bound to (a standing
+  // figure's back hair in finer cells between, below); faded
   // expression and mouth drawings have meshes of their own.
   const headSurface = source.group === 'head' && !eyeFeature && !source.phys && !source.fade
   const cell = iris
@@ -198,7 +211,20 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
     iris ? Math.min(IRIS_MAX_CELLS, Math.round(source.h / cell)) : Math.round(source.h / cell),
   )
   const [leastCols, leastRows] = input.leastCells ?? [0, 0]
-  return { baseCols: Math.max(baseCols, leastCols), baseRows: Math.max(baseRows, leastRows), gridX, gridY, extensions }
+  const cols = Math.max(baseCols, leastCols)
+  const rows = Math.max(baseRows, leastRows)
+  const swingCells = input.figure && source.role === 'back-hair' && source.phys === 'hair' && !cutPiece
+    ? backHairCells(cols, rows, source, cell / Math.max(1, (input.face.x1 - input.face.x0) * FIGURE_BACK_HAIR_CELL))
+    : 1
+  if (swingCells > 1) extensions.push('back-hair-mesh-density')
+  return { baseCols: cols * swingCells, baseRows: rows * swingCells, gridX, gridY, swingCells, extensions }
+}
+
+/** How many cells each way one of `cols` by `rows` is drawn as: `wanted`, or as many as leave a layer this size within its limits. */
+function backHairCells(cols: number, rows: number, { w, h }: { w: number; h: number }, wanted: number): number {
+  let cells = Math.max(1, Math.round(wanted))
+  while (cells > 1 && ((cols * cells + 1) * (rows * cells + 1) > BACK_HAIR_VERTICES || w < cols * cells || h < rows * cells)) cells -= 1
+  return cells
 }
 
 function extension<T>(

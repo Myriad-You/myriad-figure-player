@@ -20,8 +20,13 @@ public struct RigHairMotion: Sendable {
               mesh.strandWeights == binding.secondary.input.strandWeights,
               mesh.alongStrand == binding.secondary.input.alongStrand else { throw FigureError.invalid(String(localized: "rigAsset.error.hairMotionBinding", defaultValue: "头发运动绑定不匹配")) }
         self.mesh = mesh; self.binding = binding; springs = mesh.springs; positions = mesh.rest
+        if physical, ["front-hair","back-hair"].contains(binding.source.role), springs != nil, let along = mesh.alongStrand {
+            surface = try .init(mesh: mesh,along: along,pins: binding.secondary.input.hairlinePinWeights)
+            self.binding.hairBetween = surface!.between?.isOne
+        }
         if !(springs ?? []).isEmpty {
-            let attachment = try RigAttachmentMesh(rest: mesh.rest,indices: mesh.indices)
+            // Hair drawn in finer cells than it swings by has its roots with those it swings by.
+            let attachment = try RigAttachmentMesh(rest: mesh.rest,indices: surface?.indices ?? mesh.indices)
             let minX = Double(mesh.rest.map(\.x).min()!), maxX = Double(mesh.rest.map(\.x).max()!)
             let minY = Double(mesh.rest.map(\.y).min()!), maxY = Double(mesh.rest.map(\.y).max()!)
             rootSamples = try strands.map { strand in
@@ -30,9 +35,6 @@ public struct RigHairMotion: Sendable {
                 return try attachment.offset(sample,dx: strand.x - x,dy: strand.rootY - y)
             }
         } else { rootSamples = [] }
-        if physical, ["front-hair","back-hair"].contains(binding.source.role), springs != nil, let along = mesh.alongStrand {
-            surface = try .init(rest: mesh.rest,indices: mesh.indices,along: along,pins: binding.secondary.input.hairlinePinWeights)
-        }
     }
     /// For a package taken in place of another: each lock's next two steps hang it still from where they find its root
     /// (bodyFrames.ts `chain.hanging = 2`).

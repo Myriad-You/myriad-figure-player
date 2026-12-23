@@ -16,6 +16,84 @@ export interface HairSurface {
   indices: Uint16Array
   edges: Uint16Array
   maxEdgeLengths: Float32Array
+  /** The vertices between, where the hair is drawn in finer cells than it swings by (`swingCells`): none otherwise. */
+  between: HairBetween | null
+}
+
+/** Drawn vertices the swing is not worked out at, and the triangle of ones it is, that each lies in. */
+export interface HairBetween {
+  /** Per vertex of the layer, whether it is one of these. */
+  is: Uint8Array
+  vertices: Uint16Array
+  /** Three of the surface's vertices each. */
+  corners: Uint16Array
+  /** How much of each corner's swing it takes, in parts of `cells`. */
+  parts: Uint8Array
+  cells: number
+}
+
+/**
+ * The cells hair swings by, in a grid of `cols` by `rows` that draws each as `cells` by `cells`: their triangles, on the
+ * grid's own vertices, and what lies between. A swung cell's two triangles are split as those drawn in it are, so that
+ * hair which only swings is drawn as it would be with no more than these.
+ */
+export function hairSwingCells(cols: number, rows: number, cells: number): { indices: Uint16Array; between: HairBetween } {
+  const across = cols + 1
+  const indices: number[] = []
+  for (let row = 0; row < rows; row += cells) {
+    for (let col = 0; col < cols; col += cells) {
+      const a = row * across + col
+      const c = a + cells * across
+      indices.push(a, a + cells, c, a + cells, c + cells, c)
+    }
+  }
+  const is = new Uint8Array(across * (rows + 1))
+  const vertices: number[] = []
+  const corners: number[] = []
+  const parts: number[] = []
+  for (let row = 0; row <= rows; row++) {
+    for (let col = 0; col <= cols; col++) {
+      if (row % cells === 0 && col % cells === 0) continue
+      const left = Math.min(col - col % cells, cols - cells)
+      const top = Math.min(row - row % cells, rows - cells)
+      const u = col - left
+      const v = row - top
+      const a = top * across + left
+      const b = a + cells
+      const c = a + cells * across
+      is[row * across + col] = 1
+      vertices.push(row * across + col)
+      if (u + v <= cells) {
+        corners.push(a, b, c)
+        parts.push(cells - u - v, u, v)
+      } else {
+        corners.push(b, c + cells, c)
+        parts.push(cells - v, u + v - cells, cells - u)
+      }
+    }
+  }
+  return {
+    indices: Uint16Array.from(indices),
+    between: { is, vertices: Uint16Array.from(vertices), corners: Uint16Array.from(corners), parts: Uint8Array.from(parts), cells },
+  }
+}
+
+/** Carries what lies between the surface's vertices by how far those about it swung, from where it is this frame. */
+export function carryHairBetween({ base, candidate, between }: HairSurface): void {
+  if (!between) return
+  const { vertices, corners, parts, cells } = between
+  for (let n = 0; n < vertices.length; n++) {
+    const at = vertices[n] * 2
+    const a = corners[n * 3] * 2
+    const b = corners[n * 3 + 1] * 2
+    const c = corners[n * 3 + 2] * 2
+    for (let k = 0; k < 2; k++) {
+      const swing = (candidate[a + k] - base[a + k]) * parts[n * 3] +
+        (candidate[b + k] - base[b + k]) * parts[n * 3 + 1] +
+        (candidate[c + k] - base[c + k]) * parts[n * 3 + 2]
+      candidate[at + k] = base[at + k] + swing / cells
+    }
+  }
 }
 
 export function bindHairSurface(
@@ -23,6 +101,7 @@ export function bindHairSurface(
   indices: Uint16Array,
   along: Float32Array,
   pins: Float32Array | null,
+  between: HairBetween | null = null,
 ): HairSurface {
   const edges: number[] = []
   const seen = new Set<number>()
@@ -43,6 +122,7 @@ export function bindHairSurface(
     indices,
     edges: new Uint16Array(edges),
     maxEdgeLengths: new Float32Array(edges.length / 2),
+    between,
   }
 }
 

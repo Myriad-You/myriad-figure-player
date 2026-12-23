@@ -13,6 +13,8 @@ public enum RigLocalDeformation {
         public internal(set) var keyedGaze: RigKeyedGaze.Binding? = nil
         /// What it is to her own eyes and mouth, if her package has them; set when the scene binds.
         var own: RigOwnLayer? = nil
+        /// Its vertices between the cells its hair swings by, which `RigHairSurface.Between` moves once those have; set with its hair.
+        var hairBetween: [Bool]? = nil
         public init(source: RigFeatureLayer, eye: RigEyeAnchor?, secondary: RigSecondaryDeformation.Binding) throws {
             let s = secondary.input.source
             guard source.role == s.role, source.side == s.side, source.x == s.x, source.y == s.y, source.w == s.w, source.h == s.h else { throw FigureError.invalid(String(localized: "rigAsset.error.localDeformationLayers", defaultValue: "局部变形绑定的图层不一致")) }
@@ -52,6 +54,7 @@ public enum RigLocalDeformation {
         let binding = b.secondary, frame = f.secondary
         p = RigSecondaryDeformation.deform(p, rest: r, vertex: vertex, binding: binding, frame: frame)
         let base = SIMD2(Float(p.x),Float(p.y))
+        if b.hairBetween?[vertex] == true { return Vertex(position: base, hairSurfaceBase: base) }
         p = RigSecondaryDeformation.hair(p, vertex: vertex, binding: binding, frame: frame, restX: r.x, restY: r.y)
         return Vertex(position: SIMD2(Float(p.x),Float(p.y)), hairSurfaceBase: base)
     }

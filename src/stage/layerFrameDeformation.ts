@@ -24,7 +24,7 @@ import {
 import { shouldDeformLayer } from '../face/mouthRuntime'
 import { ownEyeShutting } from '../face/ownEye'
 import { deformOwnFacePoint, ownFaceMoves } from '../face/ownFace'
-import { constrainHairSurface } from '../hair/hairSurface'
+import { carryHairBetween, constrainHairSurface } from '../hair/hairSurface'
 import { ownMouthStretch } from '../head/ownTurn'
 import { writePoseCorrectionWeights } from '../head/poseCorrections'
 import { bodyLeanShare } from '../head/poseScale'
@@ -174,6 +174,7 @@ export function deformLayerVertices(
   const stretching = layer.ownMouthStretch && headTurn ? stretch : null
   if (stretching) ownMouthStretch(layer.ownMouthStretch!, headTurn!.amount, headTurn!.nodAmount, stretching)
   const ownMoves = ownFace && ownFaceMoves(ownFace, layer.ownFacePart!)
+  const between = layer.hairSurface?.between?.is
   let geometryChanged = false
   for (let vertex = 0; vertex < vertexCount; vertex += 1) {
     const index = vertex * 2
@@ -272,14 +273,17 @@ export function deformLayerVertices(
       layer.hairSurface.base[index] = deformationPoint.x
       layer.hairSurface.base[index + 1] = deformationPoint.y
     }
-    deformAnime25DHairPoint(
-      deformationPoint,
-      vertex,
-      layer.secondaryDeformation,
-      secondaryDeformationFrame,
-      rest[index],
-      rest[index + 1],
-    )
+    // (Between the cells the hair swings by, `carryHairBetween` moves it once they have.)
+    if (!between?.[vertex]) {
+      deformAnime25DHairPoint(
+        deformationPoint,
+        vertex,
+        layer.secondaryDeformation,
+        secondaryDeformationFrame,
+        rest[index],
+        rest[index + 1],
+      )
+    }
     // Compare in the GPU buffer's precision. Comparing a double to last
     // frame's float marks an identical pose dirty forever.
     x = Math.fround(deformationPoint.x)
@@ -292,6 +296,7 @@ export function deformLayerVertices(
   }
   if (layer.hairSurface) {
     constrainHairSurface(layer.hairSurface)
+    carryHairBetween(layer.hairSurface)
     geometryChanged = false
     for (let i = 0; i < deformed.length; i++) {
       if (layer.deformed[i] !== deformed[i]) {
