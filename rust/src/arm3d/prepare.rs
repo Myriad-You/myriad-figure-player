@@ -337,7 +337,7 @@ pub(crate) struct PortraitOn<'a> {
 pub(crate) fn whole_hand(pixels: &mut [u8], w: usize, h: usize, model: &ArmModel, scale: f64, at: [f64; 2]) {
     let rings: Vec<Vec<[f64; 2]>> = model.hand_outline.iter().map(|ring| ring.iter().map(|p| [p[0] - at[0], p[1] - at[1]]).collect()).collect();
     let soft = coverage(&rings, w, h, scale, 4.0 * scale);
-    for (q, soft) in pixels.chunks_exact_mut(4).zip(soft) {
+    for (q, soft) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(soft) {
         let a = q[3] as f64 / 255.0;
         let fill = (1.0 - a) * ((soft - 0.9) / 0.07).clamp(0.0, 1.0);
         if fill <= 0.0 {
