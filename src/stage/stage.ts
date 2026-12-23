@@ -24,7 +24,7 @@ import type { Anime25DInspection } from '../player/playerInspection'
 import type { TouchAtlas, TouchPaintLayer, VisibleTouchHit } from '../player/touchVisibility'
 import type { Anime25DPose } from '../pose/pose'
 import type { PresentedFigure } from '../pose/posePresenter'
-import type { Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
+import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
 import type { DrawnFrame } from './drawnFrame'
 import type { LayerDeformationContext } from './layerFrameDeformation'
 import type { PackageState, PreparedSwap, SwapParts } from './playerSwap'
@@ -359,7 +359,13 @@ export class Anime25DStage<Measured = unknown> {
     // A canvas cleared meanwhile is not left empty for a page that draws no frame of its own next (hidden, or still).
     if (this.owesFrame) {
       this.owesFrame = false
-      this.draw()
+      try {
+        this.draw()
+      }
+      catch (error) {
+        // The outfit is taken all the same: should this ail the next frame too, the page is thrown it there.
+        console.warn('[figure] the canvas a resize cleared is left empty: its frame could not be drawn', error)
+      }
     }
   }
 
@@ -449,9 +455,21 @@ export class Anime25DStage<Measured = unknown> {
     else this.draw()
   }
 
-  /** Each live layer's look for the preview; an addition's opacity is its own drawn layer's. */
+  /** Each live layer's look for the preview, also when the colours of its arms' parts cannot be laid, which throws. */
   private applyPreview(): void {
+    // (An addition's opacity is its own drawn layer's.)
     const added = new Map(this.added.entries.flatMap(({ addition, layer }) => layer ? [[layer, addition] as const] : []))
+    try {
+      this.showMarks(added)
+    }
+    finally {
+      const made = this.armVariants.modelledArms().flatMap(({ arm }) => arm.gestures.map(({ layer }) => layer).filter(layer => layer.ownTexture))
+      applyEditPreview(this.layers, this.editPreview, added, new Set(made))
+    }
+  }
+
+  /** The preview's colours on the parts of the arms' layers that turn with a piece. */
+  private showMarks(added: ReadonlyMap<Anime25DRenderableLayer, unknown>): void {
     const recolor = this.editPreview?.recolor ?? []
     if ((recolor.length > 0 || this.marks.any) && !this.disposed && this.armsIn && this.atlasImage && this.atlasTexture) {
       const { gl, program, atlasImage: atlas, atlasTexture: texture } = this
@@ -459,11 +477,9 @@ export class Anime25DStage<Measured = unknown> {
       const layers = this.layers.filter(layer => !added.has(layer))
       this.marks.show({ gl, layers, sources, patches, atlas, texture, canvasHeight, arm: { gl, atlas, canvasWidth, texture, program } }, recolor)
     }
-    const made = this.armVariants.modelledArms().flatMap(({ arm }) => arm.gestures.map(({ layer }) => layer).filter(layer => layer.ownTexture))
-    applyEditPreview(this.layers, this.editPreview, added, new Set(made))
   }
 
-  /** The preview's additions placed while an outfit is taken, which cannot fail: one that cannot be made is left out. */
+  /** The preview taken on by an outfit being taken, which cannot fail: what of it cannot be made is left out. */
   private takeAdditions(): void {
     try {
       this.placeAdditions(this.editPreview?.added ?? [])
@@ -471,7 +487,12 @@ export class Anime25DStage<Measured = unknown> {
     catch {
       // Only a lost context fails here (previewEdits checked them), and nothing was changed.
     }
-    this.applyPreview()
+    try {
+      this.applyPreview()
+    }
+    catch (error) {
+      console.warn('[figure] a previewed colour is not on the arm: it could not be laid', error)
+    }
   }
 
   /**
