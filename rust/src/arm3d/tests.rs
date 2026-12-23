@@ -537,6 +537,26 @@ fn same_pixels(a: &[u8], b: &Value, what: &str) {
     }
 }
 
+#[test]
+fn a_bare_forearm_takes_no_colour_from_where_neither_picture_has_any() {
+    use super::prepare::{PortraitOn, split};
+    let model = model(&oracle(), "bust");
+    let (w, h, x, y) = (480, 760, 200, 480);
+    // The gesture drew nothing there, and the portrait ends at the forearm's middle.
+    let none = vec![0u8; w * h * 4];
+    let mut whole = none.clone();
+    for (i, p) in whole.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        if i % w >= x {
+            *p = [200, 150, 140, if i % w == x + 4 { 128 } else { 255 }];
+        }
+    }
+    let hand = split(&none, w, h, &model, 1.0, &PortraitOn { whole: &whole, arm: &none, near: &none }, false).hand;
+    let at = |column: usize| &hand[(y * w + column) * 4..][..4];
+    assert_eq!(at(x + 6), [200, 150, 140, 255]);
+    assert_eq!(at(x + 4), [200, 150, 140, 128], "half there, half taken");
+    assert_eq!(at(x - 4), [0, 0, 0, 0]);
+}
+
 /// Her shoulder before her and her wrist behind her as far as a number goes (a pose a host read may say so): the lift of
 /// her forearm overflows and her hand is of no size, and its mesh is made all the same.
 #[test]
