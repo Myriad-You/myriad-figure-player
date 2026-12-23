@@ -728,7 +728,8 @@ Such layers conventionally have role `arm-variant`, fade `armVariant`, and a `si
   turn about the line from shoulder to hand, in radians. The arm comes to it as it rises, and the gesture's own motion
   (a wave) goes on about it. It has no effect without a `model`. Each length is taken within ±0.25 and `swivel` within
   ±0.5. With `out` or `up` missing, or any of the four not a number, or all of them 0, the gesture is held as drawn. A
-  reader that does not know it holds the gesture as drawn.
+  reader that does not know it holds the gesture as drawn. A hand drawn on the face goes with the face as the head moves,
+  held so too as long as it is still near where it was drawn on it, and less the further off it is held.
 
 #### 5.3.6 Arm model (`Anime25DArmModel`)
 

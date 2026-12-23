@@ -486,7 +486,8 @@ impl Stage {
 
     /// Puts `side`'s hand where `aim` says (from its shoulder, in arm lengths), from wherever the arm is and whatever
     /// the driver asks; none lets it follow the driver again (`aimArm`). Led a little each frame the hand is there at
-    /// once; moved far at once the arm goes there. Only a modelled gesture arm can.
+    /// once; moved far at once the arm goes there. A hand drawn on the face goes with the face too, near where it was drawn
+    /// on it. Only a modelled gesture arm can.
     pub fn aim_arm(&mut self, side: Side, aim: Option<Aim>) {
         self.modelled.aim(side as usize, aim);
     }

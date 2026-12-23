@@ -178,7 +178,8 @@ public struct RigSceneMotion: Sendable {
     public var armGestures: [[String]] { zip(gestures.raisable,modelled.gestures).map { ($1 ?? []) + $0 } }
     /// Puts `side`'s hand where `aim` says (from its shoulder, in arm lengths), from wherever the arm is and whatever the
     /// driver asks; nil lets it follow the driver again (`aimArm`). Led a little each frame the hand is there at once;
-    /// moved far at once the arm goes there. Only a modelled gesture arm can.
+    /// moved far at once the arm goes there. A hand drawn on the face goes with the face too, near where it was drawn on it.
+    /// Only a modelled gesture arm can.
     public mutating func aimArm(_ side: RigArmChoreography.Side, _ aim: RigArmAim?) { modelled.aim(side == .left ? 0 : 1,aim) }
     /// The aim that holds `side`'s arm where its `gesture` holds it (as drawn, or its `held` off that), a place to start an aim from (`armGestureAim`); nil for
     /// a gesture it was not drawn with, or an arm not modelled.
