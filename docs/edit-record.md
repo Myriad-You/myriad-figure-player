@@ -769,7 +769,7 @@ all have its hanging hand), and these answer then too: `raisedArmVariants` says 
 `armBonesOnCanvas(side, aim?)` gives where the bones of that side's modelled arm are drawn on the canvas, for an editor to
 draw them over the figure: `{ gesture, shoulder, elbow, wrist, hand }`, points `[x, y]`, `hand` the 21 of
 `armVariant.model.hand` in their order (its first, the hand's root, is found on the gesture's drawing apart from
-`raised.wrist`, and lies a little off it). `gesture` is the one whose drawn hand the arm wears, which hanging, or just turned to another, is not
+`raised.wrist`, and may lie a little off it). `gesture` is the one whose drawn hand the arm wears, which hanging, or just turned to another, is not
 always the one asked for. They are of the live arm as last drawn, with the body's lean and sway, not of a pose shown
 (`renderPose`), and null where the two above are. With `aim` (as `aimArm` takes it) they are where the arm would have them
 with its hand there, once it has got there, the body as it is now; that needs no arm up, and changes and draws nothing,

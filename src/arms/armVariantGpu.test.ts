@@ -908,7 +908,8 @@ test('an arm\'s bones are told as drawn, and where an aim would have them before
   const far = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
   const apart = (a: Bones, b: Bones) => Math.max(far(a.shoulder, b.shoulder), far(a.elbow, b.elbow), far(a.wrist, b.wrist), ...a.hand.map((q, i) => far(q, b.hand[i])))
   // `ask`: every frame, for several aims. The arms go through the same either way.
-  const play = (ask: boolean) => {
+  const play = (ask: boolean, body = true) => {
+    const swayed = body ? sway : { ...sway, figure: undefined }
     const { presenter, outfit, done } = setUp()
     try {
       const { layers, binding } = outfit(undefined, (all) => {
@@ -927,7 +928,7 @@ test('an arm\'s bones are told as drawn, and where an aim would have them before
           presenter.applyOpacity(time)
           // (Her layers moved, her shoulders with them.)
           for (const { deformed, rest } of layers) deformed.set(rest.map((v, k) => v + (k % 2 ? -4 : 7)))
-          presenter.applyLift(time, sway as never, lean as never)
+          presenter.applyLift(time, swayed as never, lean as never)
           for (const side of ['L', 'R'] as const) {
             for (const hand of ask ? ['wave', 'point', 'chin'] : []) {
               presenter.bones(side, { out: -0.4, up: 0.6 - i / 20, forward: 0.2, swivel: 2, hand })
@@ -953,16 +954,40 @@ test('an arm\'s bones are told as drawn, and where an aim would have them before
         assert.ok(apart(presenter.bones('L')!, before.L) < 1e-6 && apart(presenter.bones('R')!, before.R) < 1e-6)
         assert.deepEqual([presenter.bones('L')!.gesture, presenter.bones('R')!.gesture], [left, right])
       }
+      // Its hand gone round past a half turn, then sent on toward the viewer: the way round it has come counts.
+      const round = (turn: number) => ({ out: 0.6 * Math.sin(turn), up: 0.6 * Math.cos(turn), forward: 0, swivel: 0, hand: 'wave' })
+      for (let turn = 0; turn < 9; turn += 0.1) {
+        presenter.aim('L', round(turn))
+        step(2)
+      }
+      for (const out of [0.1, 0.2, 0.3]) {
+        const toward = { ...round(0), out, up: 0, forward: 0.9 }
+        presenter.aim('L', toward)
+        step(120, { L: toward })
+      }
       presenter.aim('L', null)
       presenter.aim('R', null)
       step(60)
+      // Let go of and aimed anew, it has come round no way.
+      const anew = { ...round(0), out: 0.2, up: 0, forward: 0.9 }
+      const before = presenter.bones('L', anew)!
+      presenter.aim('L', anew)
+      step(150)
+      assert.ok(apart(presenter.bones('L')!, before) < 1e-6)
+      presenter.aim('L', null)
+      // Down from its wave, a standing figure's arm wears the hand it hangs in.
+      for (const gesture of ['wave', null]) {
+        presenter.request('R', gesture)
+        step(150)
+      }
+      assert.equal(presenter.bones('R')!.gesture, 'chin')
       return told
     }
     finally {
       done()
     }
   }
-  assert.deepEqual(play(true), play(false), 'asking leaves the arm as it was')
+  for (const body of [true, false]) assert.deepEqual(play(true, body), play(false, body), 'asking leaves the arm as it was')
 })
 
 test('an arm handed back to its drawing has no bones drawn, and is told where an aim would have them all the same', () => {
