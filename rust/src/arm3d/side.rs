@@ -326,6 +326,9 @@ pub struct Side {
     unlined: f64,
     /// How far a bust's gesture layers are faded out from under an arm put off its drawing (`bared`), as of the last frame.
     bared: f64,
+    /// How far its hand has gone with the face it is drawn on (`on_face`), and how far it had where its transit set out from.
+    faced: [f64; 2],
+    faced_from: [f64; 2],
     /// The arm's bones as the portrait hung it, as it would hang now on the canvas, and how far it hangs (`hang_sleeves`): a
     /// bust's, as of the last frame it was posed.
     hung: Option<(super::hung::Bones, super::hung::Bones, f64)>,
@@ -431,6 +434,8 @@ impl Side {
             rest_stayed: 1.0,
             unlined: 1.0,
             bared: 0.0,
+            faced: [0.0; 2],
+            faced_from: [0.0; 2],
             hung: None,
             time: None,
             dt: 0.0,
@@ -1172,6 +1177,7 @@ impl Side {
         };
         if self.turned {
             self.transit.retarget(&wanted);
+            self.faced_from = self.faced;
         }
         self.turned = false;
         let stance = self.transit.pose(&wanted, self.dt.min(1.0 / 30.0));
@@ -1257,11 +1263,19 @@ impl Side {
                 hung = look::draped(&hung, at_elbow, at_wrist);
             }
         }
+        // An arm raised to its gesture comes to the face with it. Put elsewhere (aimed, or held off its drawing), its hand is
+        // on the face as far as it is where it was drawn on it. On its way, it leaves the face or comes to it with the arm.
+        let left = self.transit.left();
+        self.faced = [self.faced_from[0] * left, self.faced_from[1] * left];
         if let Some(touch) = self.gestures[gi].touch {
             let g = &self.gestures[gi];
-            let held = if self.aiming { 0.0 } else { ((g.motion.progress() - 0.85) / 0.15).clamp(0.0, 1.0) * (1.0 - self.transit.left()) };
+            let raised = if self.aiming { 1.0 } else { ((g.motion.progress() - 0.85) / 0.15).clamp(0.0, 1.0) };
+            let share = raised * on_face(g, self.aiming.then_some(&wanted), self.one_look) * (1.0 - left);
             let [fx, fy] = moved(touch);
-            let (tx, ty) = ((fx - mx) * held, (fy - my) * held);
+            self.faced = [(fx - mx) * share + self.faced[0], (fy - my) * share + self.faced[1]];
+        }
+        if self.faced != [0.0, 0.0] {
+            let [tx, ty] = self.faced;
             let m = |q: V3, f: f64| [q[0] + tx * f, q[1] + ty * f, q[2]];
             pose = Pose { s: pose.s, e: m(pose.e, 0.5), w: m(pose.w, 1.0), hand: pose.hand.iter().map(|q| m(*q, 1.0)).collect() };
         }
@@ -1442,6 +1456,28 @@ fn nearest(figure: &Figure, x: f64, y: f64, keep: impl Fn(usize) -> bool) -> Opt
         }
     }
     best.1
+}
+
+/// `onFace`: how much a hand drawn on the face is still on it, aimed as `aimed` or (none) as its gesture holds it: 1 near
+/// where it was drawn, 0 a hand and a half's length off. Of where the gesture holds it, not of its motion about there: a wave
+/// would come on the face and off it with each swing.
+fn on_face(g: &Gesture, aimed: Option<&Stance>, one_look: bool) -> f64 {
+    if aimed.is_none() && g.held.is_none() {
+        return 1.0;
+    }
+    let drawn = g.motion.key_pose(1, [0.0; 3]);
+    let (e, w) = (drawn.e, drawn.w);
+    let held = g.held.as_ref().map(|held| {
+        let fore = hypot3(w[0] - e[0], w[1] - e[1], w[2] - e[2]);
+        let as_drawn = Stance { du: norm(e), df: norm(sub(w, e)), upper: hypot3(e[0], e[1], e[2]), fore, hand: drawn.hand.iter().map(|q| sub(*q, w)).collect(), hand_rest: 0.0, hanging: 0.0 };
+        held_stance(as_drawn, held, one_look)
+    });
+    let Some(stance) = aimed.or(held.as_ref()) else { return 1.0 };
+    let at = add(add(mul(stance.du, stance.upper), mul(stance.df, stance.fore)), stance.hand[8]);
+    let tip = drawn.hand[8];
+    let hand = &g.bound.shape.hand;
+    let size = (hand[9][0] - hand[0][0]).hypot(hand[9][1] - hand[0][1]).max(1e-6);
+    1.0 - smoothstep(0.5 * size, 1.5 * size, hypot3(at[0] - tip[0], at[1] - tip[1], at[2] - tip[2]))
 }
 
 /// `touchOf`: a hand drawn touching her face (at the chin) stays on it while her head turns.

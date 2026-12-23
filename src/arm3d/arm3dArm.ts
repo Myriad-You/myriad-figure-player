@@ -202,6 +202,12 @@ function bonesOf(gesture: string, { s, e, w, hand }: Arm3DPose): Anime25DArmBone
   return { gesture, shoulder: seen(s), elbow: seen(e), wrist: seen(w), hand: hand.map(seen) }
 }
 
+/** `pose` with its hand moved in the picture by `by`, its elbow half as far, its shoulder where it is. */
+function withHandMoved(pose: Arm3DPose, by: readonly [number, number]): Arm3DPose {
+  const move = (q: V3, f: number): V3 => [q[0] + by[0] * f, q[1] + by[1] * f, q[2]]
+  return { s: pose.s, e: move(pose.e, 0.5), w: move(pose.w, 1), hand: pose.hand.map((q) => move(q, 1)) }
+}
+
 /** The arm of `stance` hung from `anchor`. */
 function poseOf(stance: Arm3DStance, anchor: V3): Arm3DPose {
   const e = add(anchor, mul(stance.du, stance.upper))
@@ -284,8 +290,14 @@ export class Arm3DSide {
   private time: number | null = null
   private dt = 0
   private body: Arm3DBodyFrame | undefined
-  /** How far its shoulder has moved this frame, and what the body does with an arm hung from `shoulder` (at rest): its chest's turn, then its lean. */
-  private placed: { by: [number, number]; onBody: (q: V3, shoulder: V3) => V3 } | null = null
+  /** How far its hand has gone with the face it is drawn on (`onFace`), and how far it had where its transit set out from. */
+  private faced: [number, number] = [0, 0]
+  private facedFrom: [number, number] = [0, 0]
+  /**
+   * How far the arm's hold has moved this frame, how far its shoulder has gone (`gone`: a standing figure's chest does
+   * that part), and what the body does with an arm hung from `shoulder` (at rest): its chest's turn, then its lean.
+   */
+  private placed: { by: [number, number]; gone: [number, number]; onBody: (q: V3, shoulder: V3) => V3 } | null = null
   /** This frame's pose before the body's lean, which what it wears goes with. */
   private unleaned: Arm3DPose | null = null
   /**
@@ -812,6 +824,27 @@ export class Arm3DSide {
     return found.d <= size * 0.6 ? found.at : null
   }
 
+  /**
+   * How much a hand drawn on the face is still on it, aimed as `aimed` or (null) as its gesture holds it: 1 near where it
+   * was drawn, 0 a hand and a half's length off. Of where the gesture holds it, not of its motion about there: a wave
+   * would come on the face and off it with each swing.
+   */
+  private onFace(g: Gesture, aimed: Arm3DStance | null): number {
+    if (!g.touch || (!aimed && !g.held)) return 1
+    const { e, w, hand: drawn } = g.motion.keyPose(1, [0, 0, 0])
+    const at = poseOf(aimed ?? arm3DHeldStance({ du: norm(e), df: norm(sub(w, e)), upper: Math.hypot(e[0], e[1], e[2]), fore: Math.hypot(w[0] - e[0], w[1] - e[1], w[2] - e[2]), hand: drawn.map((q) => sub(q, w)), handRest: 0, hanging: 0 }, g.held!, this.oneLook), [0, 0, 0]).hand[8]
+    const { hand } = g.bound.shape
+    const size = Math.max(1e-6, Math.hypot(hand[9][0] - hand[0][0], hand[9][1] - hand[0][1]))
+    return 1 - smoothstep(0.5 * size, 1.5 * size, Math.hypot(at[0] - drawn[8][0], at[1] - drawn[8][1], at[2] - drawn[8][2]))
+  }
+
+  /** How far `share` of the face's going takes `g`'s hand, from where the shoulder has gone (the chest carries the arm after this). */
+  private faceShift(g: Gesture, share: number, mx: number, my: number): [number, number] {
+    if (!g.touch) return [0, 0]
+    const [fx, fy] = arm3DFollowedMoved(g.touch)
+    return [(fx - mx) * share, (fy - my) * share]
+  }
+
   request(gesture: string | null): void {
     this.wanted = gesture && this.gestures.some((g) => g.gesture === gesture) ? gesture : null
   }
@@ -1031,7 +1064,10 @@ export class Arm3DSide {
       ? aimed.stance
       : { du: norm(sub(asked.e, asked.s)), df: norm(sub(asked.w, asked.e)), upper: g.motion.upper, fore: Math.hypot(asked.w[0] - asked.e[0], asked.w[1] - asked.e[1], asked.w[2] - asked.e[2]), hand: asked.hand.map((q) => sub(q, asked.w)), handRest: g.motion.handRest, hanging: g.motion.hanging }
     const wanted = g.held && !this.aiming ? arm3DHeldStance(own, g.held, this.oneLook) : own
-    if (this.turned) this.transit.retarget(wanted)
+    if (this.turned) {
+      this.transit.retarget(wanted)
+      this.facedFrom = this.faced
+    }
     this.turned = false
     const stance = this.transit.pose(wanted, Math.min(1 / 30, this.dt))
     this.stance = stance
@@ -1113,16 +1149,13 @@ export class Arm3DSide {
         hung = draped(hung, atElbow, atWrist)
       }
     }
-    if (g.touch) {
-      // Only an arm come to its gesture: aimed or on its way from elsewhere, the hand is not on the face.
-      const held = this.aiming ? 0 : Math.min(1, Math.max(0, (g.motion.progress - 0.85) / 0.15)) * (1 - this.transit.left)
-      const [fx, fy] = arm3DFollowedMoved(g.touch)
-      // To the face, from where the shoulder has gone (the chest carries the arm after this).
-      const tx = (fx - mx) * held
-      const ty = (fy - my) * held
-      const move = (q: V3, f: number): V3 => [q[0] + tx * f, q[1] + ty * f, q[2]]
-      pose = { s: pose.s, e: move(pose.e, 0.5), w: move(pose.w, 1), hand: pose.hand.map((q) => move(q, 1)) }
-    }
+    // An arm raised to its gesture comes to the face with it. Put elsewhere (aimed, or held off its drawing), its hand is
+    // on the face as far as it is where it was drawn on it. On its way, it leaves the face or comes to it with the arm.
+    const raised = this.aiming ? 1 : Math.min(1, Math.max(0, (g.motion.progress - 0.85) / 0.15))
+    const { left } = this.transit
+    const [tx, ty] = this.faceShift(g, raised * this.onFace(g, this.aiming ? wanted : null) * (1 - left), mx, my)
+    this.faced = [tx + this.facedFrom[0] * left, ty + this.facedFrom[1] * left]
+    if (this.faced[0] !== 0 || this.faced[1] !== 0) pose = withHandMoved(pose, this.faced)
     let carried = (q: V3, _shoulder: V3): V3 => q
     if (chest) {
       const turn = Math.atan2(chest.b, chest.a)
@@ -1147,7 +1180,7 @@ export class Arm3DSide {
     // the arm would stand upright beside a leaning body, its shoulder parting from the sleeve's.
     const leaned = (q: V3): V3 => body ? arm3DOnBody(q, body) : q
     if (body) pose = moved(pose, leaned)
-    this.placed = { by: [dx, dy], onBody: (q, shoulder) => leaned(carried(q, shoulder)) }
+    this.placed = { by: [dx, dy], gone: [mx, my], onBody: (q, shoulder) => leaned(carried(q, shoulder)) }
     this.pose = pose
     if (this.bustLook) this.hangSleeves(g, hung, stance.hanging)
   }
@@ -1323,7 +1356,9 @@ export class Arm3DSide {
     const g = this.aimLook(aim, shown)
     const { stance } = this.aimed(aim, g, this.aiming ? this.aimTurn : 0)
     const shoulder = g.bound.shape.rest.s
-    return bonesOf(g.gesture, moved(poseOf(stance, [shoulder[0] + placed.by[0], shoulder[1] + placed.by[1], shoulder[2]]), (q) => placed.onBody(q, shoulder)))
+    const there = poseOf(stance, [shoulder[0] + placed.by[0], shoulder[1] + placed.by[1], shoulder[2]])
+    const onFace = withHandMoved(there, this.faceShift(g, this.onFace(g, stance), ...placed.gone))
+    return bonesOf(g.gesture, moved(onFace, (q) => placed.onBody(q, shoulder)))
   }
 
   /** Whether it hands back to the drawn arm where it hangs: its gestures do not share one look (`arm3DOneLook`). */

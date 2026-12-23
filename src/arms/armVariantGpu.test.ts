@@ -990,6 +990,97 @@ test('an arm\'s bones are told as drawn, and where an aim would have them before
   for (const body of [true, false]) assert.deepEqual(play(true, body), play(false, body), 'asking leaves the arm as it was')
 })
 
+test('a hand drawn on her face goes with it wherever it is put, as far as it is still where it was drawn on it', () => {
+  type V = readonly [number, number, number]
+  const measured = setUp()
+  let tip!: V
+  let shoulders: V[] = []
+  try {
+    measured.presenter.adopt(measured.outfit().binding)
+    const { gestures } = measured.presenter.modelledArms().find(({ side }) => side === 'R')!.arm
+    tip = gestures.find(g => g.gesture === 'chin')!.bound.shape.hand[8]
+    shoulders = gestures.map(g => g.bound.shape.rest.s)
+  }
+  finally {
+    measured.done()
+  }
+  type Off = { out: number, up: number }
+  /**
+   * How much her right hand goes with her face gone by (12, -7), each frame through `scenes`: what is asked of her arm, and
+   * for how many frames. `held`: where her package holds the hand off its drawing. A bust's arms are as a standing figure's
+   * but for the hand they hang in.
+   */
+  const shares = (scenes: ReadonlyArray<{ gesture?: string | null, aim?: Off & { hand?: string } | null, frames: number }>, { held, bust }: { held?: Off, bust?: boolean } = {}) => {
+    const wrists = [false, true].map((gone) => {
+      const { presenter, outfit, done } = setUp()
+      try {
+        let face!: Anime25DGpuLayer
+        const { binding } = outfit(undefined, (layers) => {
+          // Her face where the hand is drawn on it, and her body where the arm hangs, which stays.
+          const pinned = (role: string, at: readonly V[]) => {
+            const rest = Float32Array.from(at.flatMap(([x, y]) => [x, y]))
+            return { ...layers[0], source: { ...layers[0].source, name: role, role, side: undefined }, rest, deformed: rest.slice(), layerTransform: Float32Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1]), follows: false } as unknown as Anime25DGpuLayer
+          }
+          for (const { source } of layers) {
+            if (bust && source.armVariant?.model) source.armVariant.model = { ...source.armVariant.model, restFore: undefined, restHand: undefined }
+          }
+          face = pinned('face', [tip])
+          ;(layers as Anime25DGpuLayer[]).push(face, pinned('body', shoulders))
+          if (held) layers.find(layer => layer.source.name === 'arm-variant-chin-R')!.source.armVariant!.held = { ...held, forward: 0, swivel: 0 } as never
+        })
+        presenter.adopt(binding)
+        if (gone) face.deformed.set(face.rest.map((v, i) => v + (i % 2 ? -7 : 12)))
+        const chin = presenter.aimOf('R', 'chin')!
+        const at: number[] = []
+        let time = 0
+        for (const { gesture, aim, frames } of scenes) {
+          const to = aim && { ...chin, ...aim, out: chin.out + aim.out, up: chin.up + aim.up }
+          if (gesture !== undefined) presenter.request('R', gesture)
+          if (to !== undefined) presenter.aim('R', to)
+          for (let i = 0; i < frames; i += 1, time += 1 / 30) {
+            presenter.applyOpacity(time)
+            presenter.applyLift(time)
+            at.push(presenter.bones('R')?.wrist[0] ?? Number.NaN)
+          }
+          if (to && frames > 90) assert.ok(Math.abs(presenter.bones('R', to)!.wrist[0] - at.at(-1)!) < 1e-6, 'and is told so before')
+        }
+        return at
+      }
+      finally {
+        done()
+      }
+    })
+    return wrists[1].map((x, i) => (x - wrists[0][i]) / 12)
+  }
+  const near = { out: 0.02, up: 0.01 }
+  const off = { out: 0.5, up: -0.5 }
+  const rested = 150
+  for (const bust of [false, true]) {
+    const last = (at: number[]) => at.at(-1)!
+    const close = (share: number, to: number, what: string) => assert.ok(Math.abs(share - to) < 0.02, `${what}${bust ? ', a bust' : ''}: ${share}`)
+    const up = { gesture: 'chin', frames: rested }
+    close(last(shares([up], { bust })), 1, 'as drawn')
+    close(last(shares([up, { aim: near, frames: rested }], { bust })), 1, 'moved a little')
+    close(last(shares([up, { aim: off, frames: rested }], { bust })), 0, 'moved away')
+    close(last(shares([up], { bust, held: near })), 1, 'kept a little off')
+    // Kept off as far as a package may, half way off the face: as much with it all the while, whatever its arm does there.
+    const kept = shares([up], { bust, held: { out: 0.08, up: 0.08 } }).slice(-60)
+    assert.ok(kept[0] > 0.02 && kept[0] < 0.98 && Math.max(...kept) - Math.min(...kept) < 1e-3, `kept half off: ${Math.min(...kept)} to ${Math.max(...kept)}`)
+    // From there to a gesture or a hand that is not on the face, away and back, let go: it leaves the face with the arm.
+    for (const [what, ...then] of [
+      ['another gesture', { gesture: 'wave', frames: 40 }],
+      ['moved, then another gesture', { aim: near, frames: 60 }, { gesture: 'wave', aim: null, frames: 40 }],
+      ['moved, then another hand', { aim: near, frames: 60 }, { aim: { ...near, hand: 'wave' }, frames: 40 }],
+      ['moved away and back', { aim: off, frames: 60 }, { aim: null, frames: 40 }],
+      ['moved, then let go', { aim: near, frames: 60 }, { gesture: null, aim: null, frames: 10 }],
+    ] as Array<[string, ...Parameters<typeof shares>[0]]>) {
+      const at = shares([up, ...then], { bust }).slice(rested - 1)
+      const most = Math.max(...at.slice(1).map((share, i) => Math.abs(share - at[i])))
+      assert.ok(most < 0.4, `${what}${bust ? ', a bust' : ''}: ${most} in a frame`)
+    }
+  }
+})
+
 test('an arm handed back to its drawing has no bones drawn, and is told where an aim would have them all the same', () => {
   const { presenter, outfit, done } = setUp()
   try {
