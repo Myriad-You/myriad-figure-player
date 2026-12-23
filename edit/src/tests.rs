@@ -465,6 +465,31 @@ fn what_another_layer_is_drawn_only_inside_of_is_not_taken_off_before_it() {
 }
 
 #[test]
+fn her_own_eyes_and_mouth_are_kept_as_they_came_and_their_layers_are_not_edited() {
+    // (With a field of a later player's.)
+    let own = json!({ "version": 1, "mouth": { "fill": "mouth-own-fill", "closed": ["neckwear"], "lineWidth": 1.1 }, "eyes": { "R": { "y": [0.1, -2.5e-7, 3] } }, "later": null });
+    let drawn = |version: u64| {
+        let own = own.clone();
+        move |manifest: &mut Value| {
+            manifest["anime25dPlayback"]["version"] = json!(version);
+            manifest["anime25dPlayback"]["drawing"] = json!({ "version": 1, "clips": [{ "layers": ["earwear:birdcage@l"], "inside": ["topwear"] }], "ownFace": own });
+        }
+    };
+    let steps = json!([
+        { "op": "remove", "target": "earwear:birdcage@l" },
+        { "op": "assign", "from": "topwear", "mask": square(), "x": 120, "y": 104, "target": "objects:brooch", "label": "胸针", "mount": "torso" },
+        { "op": "remove", "target": "neckwear" }
+    ]);
+    let (manifest, _, outcomes) = run_on(drawn(10), steps.clone());
+    assert_eq!(outcomes, [Outcome::Done, Outcome::Done, Outcome::Skipped(Skip::NotEditable)]);
+    assert_eq!(manifest["anime25dPlayback"]["drawing"]["ownFace"], own);
+    // Before version 10 the field means nothing.
+    let (manifest, _, outcomes) = run_on(drawn(9), steps);
+    assert_eq!(outcomes, [Outcome::Done; 3]);
+    assert_eq!(manifest["anime25dPlayback"]["drawing"]["ownFace"], own);
+}
+
+#[test]
 fn pixels_brushed_off_a_layer_are_moved_and_cut_as_what_they_were_or_join() {
     let drawn = |manifest: &mut Value| {
         manifest["anime25dPlayback"]["version"] = json!(10);
