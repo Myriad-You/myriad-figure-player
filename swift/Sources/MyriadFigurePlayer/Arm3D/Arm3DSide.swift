@@ -614,7 +614,7 @@ extension Arm3D {
                 let handHang = hangHand.map { project($0, onMask) }
                 let tone = wristTone(parted.hand, pw, ph, shape, toLayer)
                 let inkOf = laid ? armInk : ink(parted.arm, pw, ph)
-                let (full, fullMap) = wholeHand(figure, layer)
+                let (full, fullMap) = wholeHand(figure, layer, model)
                 let restPoints = armPoints(hanging)
                 let touch = Arm3D.touchOf(figure, shape)
                 let drawnPose = motion.keyPose(1, .zero)
@@ -781,13 +781,14 @@ extension Arm3D {
 
         /// `wholeHand`: the gesture's whole drawn hand (its own layer, never shown) and where it lies on the gesture's
         /// layer.
-        private func wholeHand(_ figure: Figure, _ gesture: Int) -> (Tex?, SIMD4<Double>) {
+        private func wholeHand(_ figure: Figure, _ gesture: Int, _ model: ArmModel) -> (Tex?, SIMD4<Double>) {
             let g = figure.layers[gesture]
             let prefix = "arm-variant-"
             let name = "arm-variant-hand-" + (g.name.hasPrefix(prefix) ? String(g.name.dropFirst(prefix.count)) : g.name)
             guard let own = figure.layers.firstIndex(where: { $0.role == "arm-variant-hand" && $0.name == name }),
-                  let read = figure.pixels(own) else { return (nil, SIMD4(0, 0, 1, 1)) }
+                  var read = figure.pixels(own) else { return (nil, SIMD4(0, 0, 1, 1)) }
             let o = figure.layers[own]
+            Arm3D.wholeHand(&read.pixels, read.width, read.height, model, Double(read.width) / o.w, P2(o.x - g.x, o.y - g.y))
             let map = SIMD4((g.x - o.x) / o.w, (g.y - o.y) / o.h, g.w / o.w, g.h / o.h)
             return (Tex(pixels: read.pixels, width: read.width, height: read.height, mip: true), map)
         }

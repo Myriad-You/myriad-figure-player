@@ -323,6 +323,28 @@ export function splitArm3DLayer(
   return runSteps(splitArm3DLayerSteps(layer, model, scale, portrait, portraitOnly))
 }
 
+/**
+ * A gesture's whole drawn hand (`layer`, `scale` of its pixels to a unit, whose corner lies at `at` on the gesture's
+ * layer) with what was painted away of it made good in its skin, some way in from its outline (as `splitArm3DLayer`
+ * does the hand's own picture): the modelled hand is cut where this one has nothing, for that is the ground beside it.
+ */
+export function arm3DWholeHand(layer: { pixels: Uint8ClampedArray; width: number; height: number }, model: Anime25DArmModel, scale: number, at: [number, number]): Uint8ClampedArray {
+  const { pixels, width: w, height: h } = layer
+  const rings = model.handOutline.map((ring) => ring.map(([x, y]): [number, number] => [x - at[0], y - at[1]]))
+  const soft = coverage(rings, w, h, scale, 4 * scale)
+  let out = pixels
+  for (let p = 0; p < soft.length; p += 1) {
+    const i = p * 4
+    const a = pixels[i + 3] / 255
+    const fill = (1 - a) * Math.max(0, Math.min(1, (soft[p] - 0.9) / 0.07))
+    if (fill <= 0) continue
+    if (out === pixels) out = pixels.slice()
+    for (let c = 0; c < 3; c += 1) out[i + c] = (pixels[i + c] * a + model.skin[c] * fill) / (a + fill)
+    out[i + 3] = (a + fill) * 255
+  }
+  return out
+}
+
 /** `splitArm3DLayer` a band of rows at a time: it yields after each. */
 export function* splitArm3DLayerSteps(
   layer: { pixels: Uint8ClampedArray; width: number; height: number },

@@ -601,6 +601,27 @@ fn a_hand_painted_away_in_its_arms_picture_is_whole_all_the_same_in_its_skin() {
     assert_eq!(at(&split(&drawn, w, h, &model, 1.0, &on, false).hand, x), [165, 145, 135, 255]);
 }
 
+#[test]
+fn a_hand_painted_away_in_its_own_whole_picture_is_made_good_in_its_skin() {
+    let mut model = model(&oracle(), "bust");
+    model.hand_outline = vec![vec![[40.0, 50.0], [80.0, 50.0], [80.0, 90.0], [40.0, 90.0]]];
+    model.skin = [240.0, 210.0, 200.0];
+    // The picture's corner at (30, 40) of the gesture's layer, two pixels to a unit.
+    let (w, h) = (120, 120);
+    let mut pixels = [90u8, 80, 70, 255].repeat(w * h);
+    let whole = pixels.clone();
+    super::prepare::whole_hand(&mut pixels, w, h, &model, 2.0, [30.0, 40.0]);
+    assert!(pixels == whole);
+    for (x, a) in [(60, 0), (62, 128), (10, 0)] {
+        pixels[(60 * w + x) * 4 + 3] = a;
+    }
+    super::prepare::whole_hand(&mut pixels, w, h, &model, 2.0, [30.0, 40.0]);
+    let at = |x: usize| <[u8; 4]>::try_from(&pixels[(60 * w + x) * 4..][..4]).unwrap();
+    assert_eq!(at(60), [240, 210, 200, 255]);
+    assert_eq!(at(62), [165, 145, 135, 255]);
+    assert_eq!(at(10)[3], 0, "beside the hand");
+}
+
 /// Her shoulder before her and her wrist behind her as far as a number goes (a pose a host read may say so): the lift of
 /// her forearm overflows and her hand is of no size, and its mesh is made all the same.
 #[test]

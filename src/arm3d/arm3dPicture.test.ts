@@ -4,7 +4,7 @@ import type { Arm3DSourceLayer } from './arm3dPrepare'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { armModel, installPaintPage } from '../arms/armFigure.test-support'
-import { composeArm3DPicture, composeArm3DPictureSteps, splitArm3DLayer } from './arm3dPrepare'
+import { arm3DWholeHand, composeArm3DPicture, composeArm3DPictureSteps, splitArm3DLayer } from './arm3dPrepare'
 import { splitArm3DLayerReference } from './arm3dPrepare.test-support'
 
 /** An atlas of 64 × 64 no two texels of which are alike, see-through in places. */
@@ -208,6 +208,34 @@ test('a softened outline is read back as far as its blur reaches, and no further
       assert.ok(read[2] >= Math.min(width, box[2] + 3 * blur) && read[3] >= Math.min(height, box[3] + 3 * blur), `${read} of ${box}, blur ${blur}`)
       assert.ok(read[0] >= 0 && read[1] >= 0 && read[2] <= width && read[3] <= height)
     }
+  } finally {
+    restore()
+  }
+})
+
+test('a hand painted away in its own whole picture is made good in its skin, where that picture lies', () => {
+  const { restore } = installPaintPage()
+  try {
+    const model = armModel('L', 'wave')
+    model.handOutline = [[[40, 50], [80, 50], [80, 90], [40, 90]]]
+    model.skin = [240, 210, 200]
+    // The picture's corner at (30, 40) of the gesture's layer, two pixels to a unit.
+    const [width, height] = [120, 120]
+    const whole = new Uint8ClampedArray(width * height * 4)
+    for (let i = 0; i < whole.length; i += 4) whole.set([90, 80, 70, 255], i)
+    const layer = { pixels: whole, width, height }
+    assert.equal(arm3DWholeHand(layer, model, 2, [30, 40]), whole, 'whole, it is the picture itself')
+    const cut = whole.slice()
+    const put = (x: number, y: number, a: number) => cut.set([90, 80, 70, a], (y * width + x) * 4)
+    put(60, 60, 0)
+    put(62, 60, 128)
+    put(10, 60, 0)
+    const made = arm3DWholeHand({ ...layer, pixels: cut }, model, 2, [30, 40])
+    const at = (x: number, y: number) => [...made.slice((y * width + x) * 4, (y * width + x) * 4 + 4)]
+    assert.deepEqual(at(60, 60), [240, 210, 200, 255])
+    assert.deepEqual(at(62, 60), [165, 145, 135, 255])
+    assert.equal(at(10, 60)[3], 0, 'beside the hand')
+    assert.equal(cut[(60 * width + 60) * 4 + 3], 0, 'the package\'s own pixels are left alone')
   } finally {
     restore()
   }
