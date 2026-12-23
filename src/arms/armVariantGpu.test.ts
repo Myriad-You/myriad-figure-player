@@ -1004,7 +1004,7 @@ test('a hand drawn on her face goes with it wherever it is put, as far as it is 
   finally {
     measured.done()
   }
-  type Off = { out: number, up: number }
+  interface Off { out: number, up: number }
   /**
    * How much her right hand goes with her face gone by (12, -7), each frame through `scenes`: what is asked of her arm, and
    * for how many frames. `held`: where her package holds the hand off its drawing. A bust's arms are as a standing figure's
