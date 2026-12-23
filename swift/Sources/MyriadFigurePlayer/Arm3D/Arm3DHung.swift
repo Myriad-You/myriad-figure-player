@@ -29,16 +29,17 @@ extension Arm3D {
     /// `arm3DAway`: how far a bust's arm at `pose` is from its gesture's drawing: its hand from where that is (there it is
     /// laid on with all the drawing has about it, elsewhere alone); and its forearm from the way it goes from the hand there,
     /// whatever way the hand is turned in the picture (as drawn, the wrist is the drawn one). `exact`: how
-    /// near the drawing it is held. None of a figure's.
-    static func away(_ shape: Shape, drawn: [V3], _ pose: Pose, exact: Double) -> P2 {
+    /// near the drawing it is held; `hanging`: how far it hangs, where it is neither. None of a figure's.
+    static func away(_ shape: Shape, drawn: [V3], _ pose: Pose, exact: Double, hanging: Double) -> P2 {
         guard shape.flatHand else { return .zero }
-        let at = 1 - smoothstep(0, 0.5, exact)
+        let up = smoothstep(0, 0.1, 1 - hanging)
         let a = sub(drawn[9], drawn[0]), b = sub(pose.hand[9], pose.hand[0])
         let turn = atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y)
         let c = cos(turn), s = sin(turn)
         let was = norm(sub(shape.raised.w, shape.raised.e))
         let there = V3(c * was.x - s * was.y, s * was.x + c * was.y, was.z)
-        return P2(at, smoothstep(0.5, 0.75, len(sub(norm(sub(pose.w, pose.e)), there))))
+        let off = len(sub(norm(sub(pose.w, pose.e)), there))
+        return P2(up * (1 - smoothstep(0, 0.5, exact)), up * smoothstep(0.5, 0.75, off))
     }
 
     /// `arm3DHungSleeve`: a point of the layer (`rest`, drawn at `at` before her body's lean) with the arm as it hangs now

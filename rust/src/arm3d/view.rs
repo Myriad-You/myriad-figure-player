@@ -91,12 +91,12 @@ const AWAY: usize = 43;
 /// `arm3DAway`: how far a bust's arm at `pose` is from its gesture's drawing: its hand from where that is (there it is laid
 /// on with all the drawing has about it, elsewhere alone); and its forearm from the way it goes from the hand there,
 /// whatever way the hand is turned in the picture (as drawn, the wrist is the drawn one). `exact`: how near the drawing it
-/// is held. None of a figure's.
-pub(crate) fn away(shape: &Shape, drawn_hand: &[V3], pose: &Pose, exact: f64) -> [f64; 2] {
+/// is held; `hanging`: how far it hangs, where it is neither. None of a figure's.
+pub(crate) fn away(shape: &Shape, drawn_hand: &[V3], pose: &Pose, exact: f64, hanging: f64) -> [f64; 2] {
     if !shape.flat_hand() {
         return [0.0; 2];
     }
-    let at = 1.0 - smoothstep(0.0, 0.5, exact);
+    let up = smoothstep(0.0, 0.1, 1.0 - hanging);
     let a = sub(drawn_hand[9], drawn_hand[0]);
     let b = sub(pose.hand[9], pose.hand[0]);
     let turn = (a[0] * b[1] - a[1] * b[0]).atan2(a[0] * b[0] + a[1] * b[1]);
@@ -104,7 +104,7 @@ pub(crate) fn away(shape: &Shape, drawn_hand: &[V3], pose: &Pose, exact: f64) ->
     let raised = &shape.raised;
     let [x, y, z] = norm(sub(raised.w, raised.e));
     let off = len(sub(norm(sub(pose.w, pose.e)), [c * x - s * y, s * x + c * y, z]));
-    [at, smoothstep(0.5, 0.75, off)]
+    [up * (1.0 - smoothstep(0.0, 0.5, exact)), up * smoothstep(0.5, 0.75, off)]
 }
 
 /// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as
@@ -548,7 +548,8 @@ impl View {
         };
         let (shoulder, elbow) = (bound.shape.raised.s, bound.shape.raised.e);
         s.set(GROUND_BONE, [shoulder[0], shoulder[1], elbow[0], elbow[1]]);
-        s.set(AWAY, [0.0, 0.0, 1.2 * bound.shape.radius.iter().copied().fold(0.0, f64::max), if bound.shape.flat_hand() { 1.0 } else { 0.0 }]);
+        // (A bust's: how far about the drawn upper arm its cut starts closing in; a figure's is faded in.)
+        s.set(AWAY, if bound.shape.flat_hand() { [0.0, 0.0, 1.2 * bound.shape.radius.iter().copied().fold(0.0, f64::max), 1.0] } else { [0.0; 4] });
         s.set(SKIN, [bound.shape.skin[0] / 255.0, bound.shape.skin[1] / 255.0, bound.shape.skin[2] / 255.0, 0.0]);
         s.set(SHADE, [bound.shape.shade[0] / 255.0, bound.shape.shade[1] / 255.0, bound.shape.shade[2] / 255.0, 0.0]);
         s.set(C, [also[0].1, also[1].1, ground_on[0], ground_on[1]]);
@@ -575,7 +576,7 @@ impl View {
         let unworn = if between > 0.0 { (1.0 - hand_exactness(&bound.drawn_hand, &pose.hand, px, 2.0, 40.0, false)) * between } else { 0.0 };
         h.set(SHADE, [d.shade[0] / 255.0 * 0.97, d.shade[1] / 255.0 * 0.97, d.shade[2] / 255.0 * 0.97, unworn]);
         h.set(WRIST, [bound.wrist_tone[0], bound.wrist_tone[1], bound.wrist_tone[2], if flat { 1.0 - frame.hanging } else { 0.0 }]);
-        let away = away(d, &bound.drawn_hand, &pose, frame.held.as_ref().map_or(0.0, |h| h.exact));
+        let away = away(d, &bound.drawn_hand, &pose, frame.held.as_ref().map_or(0.0, |h| h.exact), frame.hanging);
         h.set(AWAY, [away[0], away[1], 0.0, 0.0]);
         h.set(FULL_MAP, bound.full_map);
         h.set(LINE, [line[0], line[1], line[2], 1.0]);
@@ -671,7 +672,7 @@ impl View {
             u.set(ROW0, [fit[0][0], fit[0][1], fit[0][2], 0.0]);
             u.set(ROW1, [fit[1][0], fit[1][1], fit[1][2], 0.0]);
             u.at(I, 1, exact);
-            u.at(AWAY, 0, away[0]);
+            u.set(AWAY, [away[0], if flat { 1.0 } else { 0.0 }, 0.0, 0.0]);
             let w = &bound.drawn_hand;
             u.set(AXIS, [w[0][0], w[0][1], w[9][0] - w[0][0], w[9][1] - w[0][1]]);
             Some(u)

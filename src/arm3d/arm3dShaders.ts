@@ -28,9 +28,11 @@ uniform float uUnlined; uniform float uOpen; uniform float uLined; uniform vec3 
 uniform float uInk; uniform vec3 uElbowOn; uniform sampler2D uElbow; uniform sampler2D uElbowB; uniform sampler2D uElbowC; uniform sampler2D uTexB; uniform sampler2D uLiftedB; uniform vec3 uBandB; uniform sampler2D uTexC; uniform sampler2D uLiftedC; uniform vec3 uBandC; uniform vec2 uAlso;
 // Held, cut away over the drawing's own ground (uGround, on uGroundRect of the canvas as drawn; uToDrawn0/1 carry
 // this frame's canvas back to it; uToFore its forearm, turned, grown and moved; uUpper which side of the elbow is the
-// upper arm's), by how near it is held (uGroundOn: and for its blue, how exactly). Coming near, the cut closes in on the
-// drawn upper arm (uGroundBone, its shoulder and elbow) from uGroundReach about it, its edge solid all the way: faded
-// out instead, the sleeve's end past the elbow stood see-through for a few frames of every lift.
+// upper arm's), by how near it is held (uGroundOn: and for its blue, how exactly). A bust's coming near, the cut of its
+// upper arm and elbow closes in on the drawn upper arm (uGroundBone, its shoulder and elbow) from uGroundReach about it,
+// its edge solid all the way: faded out instead, the sleeve's end past the elbow stood see-through for a few frames of
+// every lift. (Its forearm, which may still be on its way with the elbow there, is faded; a standing figure's arm is, all
+// of it: uGroundReach 0.)
 uniform sampler2D uGround; uniform vec4 uGroundRect; uniform vec3 uToDrawn0; uniform vec3 uToDrawn1; uniform vec4 uToFore; uniform vec3 uUpper; uniform vec2 uGroundOn; uniform vec4 uGroundBone; uniform float uGroundReach; uniform vec3 uSkin; uniform vec3 uSkinShade; uniform float uSkinEnd;
 out vec4 o;
 // A band the portrait wears by the elbow that every gesture draws at the wrist (uBand: its place, and what it is,
@@ -109,8 +111,9 @@ void main() {
     float off = length(q - bone * clamp(dot(q, bone) / max(1e-6, dot(bone, bone)), 0.0, 1.0)) - uGroundReach * (1.0 - uGroundOn.x);
     // (All of it once held there.)
     float gone = max(smoothstep(-1.5, 1.5, off), step(1.0, uGroundOn.x));
-    float rim = cut.r * smoothstep(-6.0, -3.0, off) * (1.0 - gone);
-    cut.r *= gone;
+    float closes = step(0.5, uGroundReach) * (1.0 - smoothstep(0.5, 0.65, vV));
+    float rim = cut.r * smoothstep(-6.0, -3.0, off) * (1.0 - gone) * closes;
+    cut.r *= mix(uGroundOn.x, gone, closes);
     float fore = cut.b;
     // The forearm's goes with the forearm, which sways where it is held: standing still, it would cut into the cuff.
     // Where that wears what is drawn of the upper arm, only over the drawing: past it, it would show a shard of that.
@@ -158,8 +161,9 @@ void main() {
     c = vV < 1.02 ? mix(uLine, hem * 0.4, 0.75) : uLined > 0.5 && vV > 1.055 ? pale() * mix(vec3(0.95, 0.88, 0.83), vec3(0.82, 0.72, 0.68), smoothstep(1.06, 1.1, vV)) : hem * mix(vec3(1.0), uLined > 0.5 ? vec3(0.95, 0.88, 0.83) : vec3(0.62), smoothstep(1.025, 1.05, vV));
     // Where a bust's sleeve wears the drawn wrist's skin up to its end (a cuff drawn short of it, or its mouth seen into),
     // the end is that skin too: in the cloth's colour it would stand round the wrist as a dark band, apart from the cuff.
+    // (No darker than half as deep again as its shade: past that, a brown or a wine-red cloth lies the same way.)
     vec3 fromLit = uSkin - worn, toShade = uSkin - uSkinShade;
-    float skin = 1.0 - smoothstep(0.03, 0.055, length(fromLit - toShade * max(0.0, dot(fromLit, toShade) / max(1e-4, dot(toShade, toShade)))));
+    float skin = 1.0 - smoothstep(0.03, 0.055, length(fromLit - toShade * clamp(dot(fromLit, toShade) / max(1e-4, dot(toShade, toShade)), 0.0, 1.5)));
     c = mix(c, worn, skin * uSkinEnd);
   }
   // Cut, it is outlined there as its own outline is.
@@ -261,11 +265,14 @@ void main() {
   float cutOut = smoothstep(0.35, 0.65, texture(uHand, vPic).a * inPic);
   // Away from where it was drawn (uAway.x: on its way up to it) what the drawing has beside the hand is not what is
   // behind it there: the hand alone, else it brings pieces of the cuff, the hair and the coat along. The wrist wears none
-  // of the drawing (uAway.y) while the forearm is still at another angle to the hand than drawn: the drawn one would lie aslant in it.
-  // (Skin the cut-out misses, a shadow on the palm, stays where the hand is mostly about it: past its edge, pale cloth is
-  // skin's colour here and there, and hung on it in shreds.)
+  // of the drawing (uAway.y) while the forearm is still at another angle to the hand than drawn: the drawn one would lie
+  // aslant in it. (A bare forearm's too: what its picture has besides skin is mostly the body's clothes at its edges.)
+  // (Skin the cut-out misses, a shadow on the palm, stays where the hand is mostly about it, and anything it misses well
+  // within: past its edge, pale cloth is skin's colour here and there, and hung on it in shreds.)
   bool wrist = vUv.y < -1.5;
-  float alone = wrist ? 1.0 : mix(1.0, max(cutOut, (1.0 - smoothstep(0.03, 0.06, offSkin)) * smoothstep(0.5, 0.6, textureLod(uHand, vPic, 5.0).a)), uAway.x);
+  float about = textureLod(uHand, vPic, 5.0).a;
+  float within = max((1.0 - smoothstep(0.03, 0.06, offSkin)) * smoothstep(0.5, 0.6, about), smoothstep(0.8, 0.92, about));
+  float alone = wrist ? 1.0 : mix(1.0, max(cutOut, within), uAway.x);
   float asDrawn = wrist ? 1.0 - uAway.y : 1.0;
   float held = uExact * fin * full.a * worn * alone * asDrawn;
   if (vUv.y >= -1.5) al *= mix(1.0, drawnHere, uExact * (1.0 - fin));
@@ -390,7 +397,7 @@ export const WHOLE_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uHand; uniform sampler2D uFull; uniform vec4 uFullMap; uniform vec4 uPicMap;
 uniform vec2 uToView; uniform float uRows; uniform vec3 uRow0; uniform vec3 uRow1; uniform float uExact; uniform float uSolid;
-uniform vec4 uAxis; uniform float uAway;
+uniform vec4 uAxis; uniform vec2 uAway;
 out vec4 o;
 void main() {
   vec3 p = vec3(vec2(gl_FragCoord.x, uRows - gl_FragCoord.y) * uToView, 1.0);
@@ -398,10 +405,12 @@ void main() {
   vec2 uv = (q - uPicMap.xy) * uPicMap.zw;
   // The hand from its wrist on (uAxis: the drawn wrist, and on to the middle knuckle): the drawn forearm,
   // carried with the hand, would stand at the drawn angle off the modelled one while the hand rises.
-  // Coming on (uExact) it grows down from the palm to the wrist, solid: faded in, the cuff showed through its heel.
+  // Coming on (uExact) a bust's (uAway.y) grows down from the palm to the wrist, solid but for its very start: faded in,
+  // the cuff showed through its heel.
   float t = dot(q - uAxis.xy, uAxis.zw) / dot(uAxis.zw, uAxis.zw);
-  float from = max(0.6 * (1.0 - uExact), 0.1 * uAway);
-  float along = smoothstep(from - 0.12, from, t) * mix(1.0, uExact, smoothstep(0.6, 0.9, t));
+  float from = max(0.6 * (1.0 - uExact), 0.1 * uAway.x);
+  float grown = smoothstep(from - 0.12, from, t) * mix(1.0, uExact, smoothstep(0.6, 0.9, t)) * smoothstep(0.0, 0.25, uExact);
+  float along = mix(smoothstep(-0.12, 0.0, t) * uExact, grown, uAway.y);
   vec2 fp = uv * uFullMap.zw + uFullMap.xy;
   vec2 edge = min(fp, 1.0 - fp);
   vec4 c = texture(uFull, fp);

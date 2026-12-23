@@ -693,7 +693,7 @@ test('how far a bust\'s arm is from its drawing: the hand by how it is held, the
   const shape = arm3DShape(model, 100, 50)
   const raised = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
   const about = (th: number) => ([x, y, z]: V3): V3 => [Math.cos(th) * x - Math.sin(th) * y, Math.sin(th) * x + Math.cos(th) * y, z]
-  const away = (pose: Arm3DPose, exact: number) => arm3DAway(shape, raised.hand, pose, exact).map(x => Math.round(x * 1e9) / 1e9)
+  const away = (pose: Arm3DPose, exact: number, hanging = 0) => arm3DAway(shape, raised.hand, pose, exact, hanging).map(x => Math.round(x * 1e9) / 1e9)
   assert.deepEqual(away(raised, 1), [0, 0])
   assert.deepEqual(away(raised, 0), [1, 0], 'as drawn, though not where it was')
   // Turned whole on the picture it is still as drawn; its forearm turned by itself, not.
@@ -701,7 +701,8 @@ test('how far a bust\'s arm is from its drawing: the hand by how it is held, the
   assert.deepEqual(away({ s: whole(raised.s), e: whole(raised.e), w: whole(raised.w), hand: raised.hand.map(whole) }, 0), [1, 0])
   const fore = about(1.2)([raised.w[0] - raised.e[0], raised.w[1] - raised.e[1], raised.w[2] - raised.e[2]])
   assert.deepEqual(away({ ...raised, w: [raised.e[0] + fore[0], raised.e[1] + fore[1], raised.e[2] + fore[2]] }, 0), [1, 1])
-  assert.deepEqual(arm3DAway({ ...shape, restFore: shape.fore }, raised.hand, raised, 0), [0, 0], 'a standing figure\'s')
+  assert.deepEqual(arm3DAway({ ...shape, restFore: shape.fore }, raised.hand, raised, 0, 0), [0, 0], 'a standing figure\'s')
+  assert.deepEqual(away(raised, 0, 1), [0, 0], 'hanging, it wears its picture as ever')
 })
 
 test('a bust\'s held arm is cut where its gesture draws none and what is under it shows the same, and past the drawing as at its edge', () => {

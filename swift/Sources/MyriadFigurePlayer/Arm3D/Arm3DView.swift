@@ -442,7 +442,8 @@ extension Arm3D {
             }
             let drawnArm = d.raised
             s.set(Self.groundBone, drawnArm.s.x, drawnArm.s.y, drawnArm.e.x, drawnArm.e.y)
-            s.set(Self.away, 0, 0, 1.2 * (d.radius.max() ?? 0), d.flatHand ? 1 : 0)
+            // (A bust's: how far about the drawn upper arm its cut starts closing in; a figure's is faded in.)
+            if d.flatHand { s.set(Self.away, 0, 0, 1.2 * (d.radius.max() ?? 0), 1) }
             s.set(Self.skin, d.skin.x / 255, d.skin.y / 255, d.skin.z / 255, 0)
             s.set(Self.shade, d.shade.x / 255, d.shade.y / 255, d.shade.z / 255, 0)
             s.set(Self.c, also[0].much, also[1].much, groundOn.x, groundOn.y)
@@ -470,7 +471,7 @@ extension Arm3D {
             let unworn = between > 0 ? (1 - handExactness(bound.drawnHand, pose.hand, px: px, full: 2, none: 40)) * between : 0
             h.set(Self.shade, d.shade.x / 255 * 0.97, d.shade.y / 255 * 0.97, d.shade.z / 255 * 0.97, unworn)
             h.set(Self.wrist, bound.wristTone.x, bound.wristTone.y, bound.wristTone.z, flat ? 1 - frame.hanging : 0)
-            let away = Arm3D.away(d, drawn: bound.drawnHand, pose, exact: frame.held?.exact ?? 0)
+            let away = Arm3D.away(d, drawn: bound.drawnHand, pose, exact: frame.held?.exact ?? 0, hanging: frame.hanging)
             h.set(Self.away, away.x, away.y, 0, 0)
             h.set(Self.fullMap, bound.fullMap)
             h.set(Self.line, line.x, line.y, line.z, 1)
@@ -550,7 +551,7 @@ extension Arm3D {
                 u.set(Self.row0, fit.0.x, fit.0.y, fit.0.z, 0)
                 u.set(Self.row1, fit.1.x, fit.1.y, fit.1.z, 0)
                 u.at(Self.i, 1, exact)
-                u.at(Self.away, 0, away.x)
+                u.set(Self.away, away.x, flat ? 1 : 0, 0, 0)
                 let w = bound.drawnHand
                 u.set(Self.axis, w[0].x, w[0].y, w[9].x - w[0].x, w[9].y - w[0].y)
                 return u

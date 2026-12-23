@@ -560,7 +560,7 @@ export class Arm3DView {
     p.set1f('uOpen', arm3DBareFromElbow(bound.shape) ? 0.5 : 1)
     p.set1f('uLined', bound.shape.restCuff === undefined ? 0 : 1)
     p.set3f('uBand', ...arm3DBand(bound.lifted ? bound.shape : {}))
-    setArm3DGround(gl, p, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised, bound.shape.radius)
+    setArm3DGround(gl, p, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised, arm3DFlatHand(bound.shape) ? bound.shape.radius : [])
     p.set1f('uFadeTop', 0.26)
     p.setv('uLine', 3, line)
     p.set1f('uInk', bound.ink ?? ARM3D_INK)
@@ -666,7 +666,7 @@ export class Arm3DView {
     gl.activeTexture(gl.TEXTURE0)
     const flat = arm3DFlatHand(d)
     p.set1f('uFlatHand', flat ? 1 - frame.hanging : 0)
-    p.set2f('uAway', ...arm3DAway(d, bound.drawnHand, pose, frame.held?.exact ?? 0))
+    p.set2f('uAway', ...arm3DAway(d, bound.drawnHand, pose, frame.held?.exact ?? 0, frame.hanging))
     p.set1f('uExact', handExactness(bound.drawnHand, pose.hand, px, 1, 4, flat))
     p.set1f('uNear', handExactness(bound.drawnHand, pose.hand, px, 2, 12, flat))
     // Between gestures, how far the hand has gone from its picture's: over a wider span than uNear, so the picture
@@ -750,7 +750,7 @@ export class Arm3DView {
     s.set1f('uFadeTop', 0.0001)
     s.set4f('uSolid', 1, 1, 1, 1)
     // Cut as the sleeve is (the program's last cut and textures would stand otherwise, the hand's picture bound there).
-    setArm3DGround(gl, s, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised, bound.shape.radius)
+    setArm3DGround(gl, s, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised, arm3DFlatHand(bound.shape) ? bound.shape.radius : [])
     const last = this.drawn?.bound === bound && this.drawn.frame === frame ? this.drawn : null
     const sleeve = last?.sleeve ?? this.sleeveMesh(bound, pose, frame, px)
     // (Twice over: near hanging the two stretches overlap.)

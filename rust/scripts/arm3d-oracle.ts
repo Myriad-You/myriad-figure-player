@@ -189,16 +189,19 @@ for (const [name, model] of Object.entries(kinds)) {
   meshes[name + 'Cap'] = arm3DCapReach(shape)
 }
 out.meshes = meshes
-// A bust's arm on its way up, by how much of the way it has come and how exactly it is held; a figure's, never.
+// A bust's arm on its way up, by how much of the way it has come, how exactly it is held, how far it hangs and how its hand is
+// turned by itself; a figure's, never.
 out.away = [bust, figure].map((model) => {
   const shape = arm3DShape(model, 100, 50)
   const motion = new Arm3DMotion(shape, false, 0)
   const [hung, raised] = [motion.keyPose(0, shape.rest.s), motion.keyPose(1, shape.rest.s)]
   const between = (k: number) => (a: number[], i: number) => a.map((x, j) => x + (raised.hand[i][j] - x) * k)
-  return ([[0, 0], [0.6, 0], [0.8, 0.1], [0.9, 0.3], [1, 1]] as const).map(([k, exact]) => {
+  return ([[0, 0, 1, 0], [0.1, 0, 0.95, 0], [0.6, 0, 0, 0], [0.8, 0.1, 0, 0.6], [0.8, 0.1, 0, -0.65], [0.9, 0.3, 0, 0.7], [1, 1, 0, 0]] as const).map(([k, exact, hanging, turn]) => {
     const on = (a: number[], b: number[]) => a.map((x, i) => x + (b[i] - x) * k)
     const pose: any = { s: on(hung.s, raised.s), e: on(hung.e, raised.e), w: on(hung.w, raised.w), hand: hung.hand.map(between(k)) }
-    return arm3DAway(shape, raised.hand, pose, exact)
+    const [cos, sin, at] = [Math.cos(turn), Math.sin(turn), pose.hand[0]]
+    pose.hand = pose.hand.map(([x, y, z]: number[]) => [at[0] + cos * (x - at[0]) - sin * (y - at[1]), at[1] + sin * (x - at[0]) + cos * (y - at[1]), z])
+    return arm3DAway(shape, raised.hand, pose, exact, hanging)
   })
 })
 // Which hands show the same face: one, it mirrored, it squeezed, it turned over.

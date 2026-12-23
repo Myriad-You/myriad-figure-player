@@ -36,11 +36,11 @@ export function setArm3DPlacing(p: Arm3DProgram, frame: Arm3DFrame, px: number):
  * How far a bust's arm at `pose` is from its gesture's drawing: its hand from where that is (there it is laid on with all
  * the drawing has about it, elsewhere alone); and its forearm from the way it goes from the hand there, whatever way the
  * hand is turned in the picture (as drawn, the wrist is the drawn one). `exact`: how near the drawing it is held
- * (Arm3DHeld). None of a figure's.
+ * (Arm3DHeld); `hanging`: how far it hangs, where it is neither. None of a figure's.
  */
-export function arm3DAway(shape: Arm3DShape, drawnHand: readonly V3[], pose: Arm3DPose, exact: number): [number, number] {
+export function arm3DAway(shape: Arm3DShape, drawnHand: readonly V3[], pose: Arm3DPose, exact: number, hanging: number): [number, number] {
   if (!arm3DFlatHand(shape)) return [0, 0]
-  const at = 1 - smoothstep(0, 0.5, exact)
+  const up = smoothstep(0, 0.1, 1 - hanging)
   const a = sub(drawnHand[9], drawnHand[0])
   const b = sub(pose.hand[9], pose.hand[0])
   const turn = Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
@@ -48,7 +48,7 @@ export function arm3DAway(shape: Arm3DShape, drawnHand: readonly V3[], pose: Arm
   const s = Math.sin(turn)
   const [x, y, z] = norm(sub(shape.raised.w, shape.raised.e))
   const off = len(sub(norm(sub(pose.w, pose.e)), [c * x - s * y, s * x + c * y, z]))
-  return [at, smoothstep(0.5, 0.75, off)]
+  return [up * (1 - smoothstep(0, 0.5, exact)), up * smoothstep(0.5, 0.75, off)]
 }
 
 /** The gap shadow and small holes, from the arm just drawn, within the hand's box. */
@@ -180,7 +180,7 @@ export function drawArm3DWhole(kit: Arm3DPassKit, bound: Arm3DBound, pose: Arm3D
   p.setv('uRow0', 3, fit[0])
   p.setv('uRow1', 3, fit[1])
   p.set1f('uExact', exact)
-  p.set1f('uAway', arm3DAway(bound.shape, bound.drawnHand, pose, frame.held?.exact ?? 0)[0])
+  p.set2f('uAway', arm3DAway(bound.shape, bound.drawnHand, pose, frame.held?.exact ?? 0, frame.hanging)[0], flat ? 1 : 0)
   p.set1f('uSolid', solid ? 1 : 0)
   p.set4f('uAxis', was[0][0], was[0][1], was[9][0] - was[0][0], was[9][1] - was[0][1])
   gl.drawArrays(gl.TRIANGLES, 0, 3)

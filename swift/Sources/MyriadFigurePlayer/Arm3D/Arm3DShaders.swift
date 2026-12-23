@@ -60,7 +60,7 @@ extension Arm3D {
             float4 to_fore;   // the forearm back to the drawing: cos, sin, x, y
             float4 upper;     // which side of the drawn elbow is the upper arm's: n·p + c over 0; w unused
             float4 ground_bone; // the drawn upper arm: its shoulder.xy, its elbow.xy
-            float4 away;      // away.xy (the hand's, the forearm's), ground_reach, skin_end
+            float4 away;      // the sleeve's: 0, 0, ground_reach, skin_end; the hand's: away.xy, 0, 0; the whole drawn hand's: away.x, grows, 0, 0
         };
 
         // Clip y for `y` canvas rows down from the top, turned over (by `rows`) into the arm's own target.
@@ -174,14 +174,17 @@ extension Arm3D {
                 float in_g = step(-mm.x, gp.x) * step(gp.x, 1.0 + mm.x) * step(-mm.y, gp.y) * step(gp.y, 1.0 + mm.y);
                 // (Without levels, as the web's: read at 0, past the cap's return where control flow is no longer uniform.)
                 float3 cut = t3.sample(cs, gp, level(0.0)).rgb * in_g * float3(1.0, u.c.zw);
-                // Coming near, the cut closes in on the drawn upper arm from `away.z` about it, its edge solid all the way: faded
-                // out instead, the sleeve's end past the elbow stood see-through for a few frames of every lift. (All of it once held there.)
+                // A bust's coming near, the cut of its upper arm and elbow closes in on the drawn upper arm from `away.z` about it, its
+                // edge solid all the way: faded out instead, the sleeve's end past the elbow stood see-through for a few frames of every
+                // lift. (All of it once held there. Its forearm, which may still be on its way with the elbow there, is faded; a standing
+                // figure's arm is, all of it: `away.z` 0.)
                 float2 q = gp * u.ground_rect.zw + u.ground_rect.xy - u.ground_bone.xy;
                 float2 bone = u.ground_bone.zw - u.ground_bone.xy;
                 float off = length(q - bone * clamp(dot(q, bone) / max(1e-6, dot(bone, bone)), 0.0, 1.0)) - u.away.z * (1.0 - u.c.z);
                 float gone = max(smoothstep(-1.5, 1.5, off), step(1.0, u.c.z));
-                float rim = cut.r * smoothstep(-6.0, -3.0, off) * (1.0 - gone);
-                cut.r *= gone;
+                float closes = step(0.5, u.away.z) * (1.0 - smoothstep(0.5, 0.65, v.v));
+                float rim = cut.r * smoothstep(-6.0, -3.0, off) * (1.0 - gone) * closes;
+                cut.r *= mix(u.c.z, gone, closes);
                 float fore = cut.b;
                 // The forearm's goes with the forearm, which sways where it is held: standing still, it would cut into the cuff.
                 // Where that wears what is drawn of the upper arm, only over the drawing: past it, it would show a shard of that.
@@ -241,10 +244,10 @@ extension Arm3D {
                 }
                 // Where a bust's sleeve wears the drawn wrist's skin up to its end (a cuff drawn short of it, or its mouth seen
                 // into), the end is that skin too: in the cloth's colour it would stand round the wrist as a dark band, apart from
-                // the cuff.
+                // the cuff. (No darker than half as deep again as its shade: past that, a brown or a wine-red cloth lies the same way.)
                 float3 from_lit = u.skin.rgb - c0;
                 float3 to_shade = u.skin.rgb - u.shade.rgb;
-                float skin = 1.0 - smoothstep(0.03, 0.055, length(from_lit - to_shade * max(0.0, dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade)))));
+                float skin = 1.0 - smoothstep(0.03, 0.055, length(from_lit - to_shade * clamp(dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade)), 0.0, 1.5)));
                 c = mix(c, c0, skin * u.away.w);
             }
             c = mix(c, mix(u.line.rgb, c * 0.4, 0.75), edge);
@@ -311,10 +314,13 @@ extension Arm3D {
             // Away from where it was drawn (`away.x`: on its way up to it) what the drawing has beside the hand is not what is
             // behind it there: the hand alone, else it brings pieces of the cuff, the hair and the coat along. The wrist wears none
             // of the drawing (`away.y`) while the forearm is still at another angle to the hand than drawn: the drawn one would lie
-            // aslant in it. (Skin the cut-out misses, a shadow on the palm, stays where the hand is mostly about it: past its
-            // edge, pale cloth is skin's colour here and there, and hung on it in shreds.)
+            // aslant in it. (A bare forearm's too: what its picture has besides skin is mostly the body's clothes at
+            // its edges.) (Skin the cut-out misses, a shadow on the palm, stays where the hand is mostly about it, and anything it
+            // misses well within: past its edge, pale cloth is skin's colour here and there, and hung on it in shreds.)
             bool wrist = v.uv.y < -1.5;
-            float alone = wrist ? 1.0 : mix(1.0, max(cut_out, (1.0 - smoothstep(0.03, 0.06, off_skin)) * smoothstep(0.5, 0.6, t0.sample(cs, v.pic, level(5.0)).a)), u.away.x);
+            float about = t0.sample(cs, v.pic, level(5.0)).a;
+            float within = max((1.0 - smoothstep(0.03, 0.06, off_skin)) * smoothstep(0.5, 0.6, about), smoothstep(0.8, 0.92, about));
+            float alone = wrist ? 1.0 : mix(1.0, max(cut_out, within), u.away.x);
             float as_drawn = wrist ? 1.0 - u.away.y : 1.0;
             float held = exact * fin * full.a * worn * alone * as_drawn;
             if (v.uv.y >= -1.5) {
@@ -425,10 +431,12 @@ extension Arm3D {
             float3 p = float3(float2(local.x, u.rows.x > 0.0 ? local.y : u.j.z - local.y) * u.j.xy, 1.0);
             float2 q = float2(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
             float2 uv = (q - u.pic_map.xy) * u.pic_map.zw;
-            // Coming on (`i.y`) it grows down from the palm to the wrist, solid: faded in, the cuff showed through its heel.
+            // Coming on (`i.y`) a bust's (`away.y`) grows down from the palm to the wrist, solid but for its very start: faded in,
+            // the cuff showed through its heel.
             float t = dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw);
             float start = max(0.6 * (1.0 - u.i.y), 0.1 * u.away.x);
-            float along = smoothstep(start - 0.12, start, t) * mix(1.0, u.i.y, smoothstep(0.6, 0.9, t));
+            float grown = smoothstep(start - 0.12, start, t) * mix(1.0, u.i.y, smoothstep(0.6, 0.9, t)) * smoothstep(0.0, 0.25, u.i.y);
+            float along = mix(smoothstep(-0.12, 0.0, t) * u.i.y, grown, u.away.y);
             float2 fp = uv * u.full_map.zw + u.full_map.xy;
             float2 edge = min(fp, 1.0 - fp);
             float4 c = t1.sample(cs, fp);

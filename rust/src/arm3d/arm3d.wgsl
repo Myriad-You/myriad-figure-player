@@ -76,7 +76,7 @@ struct Arm {
     upper: vec4<f32>,
     // The drawn upper arm: its shoulder.xy, its elbow.xy
     ground_bone: vec4<f32>,
-    // away.xy (the hand's, the forearm's), ground_reach, skin_end
+    // The sleeve's: 0, 0, ground_reach, skin_end. The hand's: away.xy, 0, 0. The whole drawn hand's: away.x, grows, 0, 0
     away: vec4<f32>,
 }
 
@@ -209,14 +209,17 @@ fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) v
         let in_g = step(-mm.x, gp.x) * step(gp.x, 1.0 + mm.x) * step(-mm.y, gp.y) * step(gp.y, 1.0 + mm.y);
         // (Without levels, as the web's: read at 0, past the cap's return where control flow is no longer uniform.)
         var cut = textureSampleLevel(t3, clamp_s, gp, 0.0).rgb * in_g * vec3<f32>(1.0, u.c.zw);
-        // Coming near, the cut closes in on the drawn upper arm from `away.z` about it, its edge solid all the way: faded
-        // out instead, the sleeve's end past the elbow stood see-through for a few frames of every lift. (All of it once held there.)
+        // A bust's coming near, the cut of its upper arm and elbow closes in on the drawn upper arm from `away.z` about it, its
+        // edge solid all the way: faded out instead, the sleeve's end past the elbow stood see-through for a few frames of every
+        // lift. (All of it once held there. Its forearm, which may still be on its way with the elbow there, is faded; a standing
+        // figure's arm is, all of it: `away.z` 0.)
         let q = gp * u.ground_rect.zw + u.ground_rect.xy - u.ground_bone.xy;
         let bone = u.ground_bone.zw - u.ground_bone.xy;
         let off = length(q - bone * clamp(dot(q, bone) / max(1e-6, dot(bone, bone)), 0.0, 1.0)) - u.away.z * (1.0 - u.c.z);
         let gone = max(smoothstep(-1.5, 1.5, off), step(1.0, u.c.z));
-        let rim = cut.r * smoothstep(-6.0, -3.0, off) * (1.0 - gone);
-        cut.r *= gone;
+        let closes = step(0.5, u.away.z) * (1.0 - smoothstep(0.5, 0.65, i.v));
+        let rim = cut.r * smoothstep(-6.0, -3.0, off) * (1.0 - gone) * closes;
+        cut.r *= mix(u.c.z, gone, closes);
         var fore = cut.b;
         // The forearm's goes with the forearm, which sways where it is held: standing still, it would cut into the cuff.
         // Where that wears what is drawn of the upper arm, only over the drawing: past it, it would show a shard of that.
@@ -275,10 +278,10 @@ fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) v
         }
         // Where a bust's sleeve wears the drawn wrist's skin up to its end (a cuff drawn short of it, or its mouth seen
         // into), the end is that skin too: in the cloth's colour it would stand round the wrist as a dark band, apart from
-        // the cuff.
+        // the cuff. (No darker than half as deep again as its shade: past that, a brown or a wine-red cloth lies the same way.)
         let from_lit = u.skin.rgb - c0;
         let to_shade = u.skin.rgb - u.shade.rgb;
-        let skin = 1.0 - smoothstep(0.03, 0.055, length(from_lit - to_shade * max(0.0, dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade)))));
+        let skin = 1.0 - smoothstep(0.03, 0.055, length(from_lit - to_shade * clamp(dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade)), 0.0, 1.5)));
         c = mix(c, c0, skin * u.away.w);
     }
     c = mix(c, mix(u.line.rgb, c * 0.4, 0.75), edge);
@@ -356,10 +359,13 @@ fn hand_fs(i: HandOut) -> @location(0) vec4<f32> {
     // Away from where it was drawn (`away.x`: on its way up to it) what the drawing has beside the hand is not what is
     // behind it there: the hand alone, else it brings pieces of the cuff, the hair and the coat along. The wrist wears none
     // of the drawing (`away.y`) while the forearm is still at another angle to the hand than drawn: the drawn one would lie
-    // aslant in it. (Skin the cut-out misses, a shadow on the palm, stays where the hand is mostly about it: past its
-    // edge, pale cloth is skin's colour here and there, and hung on it in shreds.)
+    // aslant in it. (A bare forearm's too: what its picture has besides skin is mostly the body's clothes at
+    // its edges.) (Skin the cut-out misses, a shadow on the palm, stays where the hand is mostly about it, and anything it
+    // misses well within: past its edge, pale cloth is skin's colour here and there, and hung on it in shreds.)
     let wrist = i.uv.y < -1.5;
-    let alone = select(mix(1.0, max(cut_out, (1.0 - smoothstep(0.03, 0.06, off_skin)) * smoothstep(0.5, 0.6, textureSampleLevel(t0, clamp_s, i.pic, 5.0).a)), u.away.x), 1.0, wrist);
+    let about = textureSampleLevel(t0, clamp_s, i.pic, 5.0).a;
+    let within = max((1.0 - smoothstep(0.03, 0.06, off_skin)) * smoothstep(0.5, 0.6, about), smoothstep(0.8, 0.92, about));
+    let alone = select(mix(1.0, max(cut_out, within), u.away.x), 1.0, wrist);
     let as_drawn = select(1.0, 1.0 - u.away.y, wrist);
     let held = exact * fin * full.a * worn * alone * as_drawn;
     if (i.uv.y >= -1.5) {
@@ -468,10 +474,12 @@ fn whole_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec3<f32>(vec2<f32>(local.x, select(u.j.z - local.y, local.y, u.rows.x > 0.0)) * u.j.xy, 1.0);
     let q = vec2<f32>(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
     let uv = (q - u.pic_map.xy) * u.pic_map.zw;
-    // Coming on (`i.y`) it grows down from the palm to the wrist, solid: faded in, the cuff showed through its heel.
+    // Coming on (`i.y`) a bust's (`away.y`) grows down from the palm to the wrist, solid but for its very start: faded in,
+    // the cuff showed through its heel.
     let t = dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw);
     let start = max(0.6 * (1.0 - u.i.y), 0.1 * u.away.x);
-    let along = smoothstep(start - 0.12, start, t) * mix(1.0, u.i.y, smoothstep(0.6, 0.9, t));
+    let grown = smoothstep(start - 0.12, start, t) * mix(1.0, u.i.y, smoothstep(0.6, 0.9, t)) * smoothstep(0.0, 0.25, u.i.y);
+    let along = mix(smoothstep(-0.12, 0.0, t) * u.i.y, grown, u.away.y);
     let fp = uv * u.full_map.zw + u.full_map.xy;
     let edge = min(fp, 1.0 - fp);
     let c = textureSample(t1, clamp_s, fp);
