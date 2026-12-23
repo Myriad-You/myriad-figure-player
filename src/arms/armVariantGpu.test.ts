@@ -1004,7 +1004,7 @@ test('a hand drawn on her face goes with it wherever it is put, as far as it is 
   finally {
     measured.done()
   }
-  interface Off { out: number, up: number, swivel?: number }
+  interface Off { out: number, up: number, forward?: number, swivel?: number }
   /**
    * How much her right hand goes with her face gone by (12, -7), each frame through `scenes`: what is asked of her arm, and
    * for how many frames. `held`: where her package holds the hand off its drawing. A bust's arms are as a standing figure's
@@ -1034,7 +1034,7 @@ test('a hand drawn on her face goes with it wherever it is put, as far as it is 
         const at: number[] = []
         let time = 0
         for (const { gesture, aim, frames } of scenes) {
-          const to = aim && { ...chin, ...aim, out: chin.out + aim.out, up: chin.up + aim.up, swivel: (chin.swivel ?? 0) + (aim.swivel ?? 0) }
+          const to = aim && { ...chin, ...aim, out: chin.out + aim.out, up: chin.up + aim.up, forward: chin.forward + (aim.forward ?? 0), swivel: (chin.swivel ?? 0) + (aim.swivel ?? 0) }
           if (gesture !== undefined) presenter.request('R', gesture)
           if (to !== undefined) presenter.aim('R', to)
           for (let i = 0; i < frames; i += 1, time += 1 / 30) {
@@ -1063,6 +1063,7 @@ test('a hand drawn on her face goes with it wherever it is put, as far as it is 
     close(last(shares([up, { aim: near, frames: rested }], { bust })), 1, 'moved a little')
     close(last(shares([up, { aim: off, frames: rested }], { bust })), 0, 'moved away')
     close(last(shares([up], { bust, held: near })), 1, 'kept a little off')
+    close(last(shares([up, { aim: { out: 0, up: 0, forward: 0.4 }, frames: rested }], { bust })), 0, 'moved off toward the viewer')
     // Half way off the face, its elbow swung round about it: the hand, where it was, goes with the face as it did.
     const half = { out: 0.08, up: 0.08 }
     const swung = [0, 0.8, -0.8].map(swivel => last(shares([up, { aim: { ...half, swivel }, frames: rested }], { bust })))

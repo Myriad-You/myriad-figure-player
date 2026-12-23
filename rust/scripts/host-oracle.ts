@@ -87,8 +87,8 @@ const CASES: Case[] = [
     every: 47,
   },
   {
-    // A face where her waving hand is drawn, turned: the hand put beside it goes with it, put away from it does not, and
-    // leaves it with the arm for another gesture's.
+    // A face where her waving hand is drawn, turned: the hand put beside it goes with it, put away from it does not,
+    // however its elbow swings, and leaves it with the arm for another gesture's.
     name: 'a hand drawn on her face, put near it and away',
     figure: BAKE,
     changes: [added('face', { name: 'cheek', x: 120, y: 240, w: 100, h: 100 }), [['layers', 26, 'armVariant', 'held'], { out: 0.08, up: 0.08 }], added('face', { name: 'cheek-r', x: 420, y: 240, w: 100, h: 100 })],
