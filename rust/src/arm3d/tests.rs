@@ -1350,7 +1350,7 @@ fn a_gestures_whole_drawn_hand_is_worn_with_what_is_missing_of_it_within_its_out
     let mesh = crate::mesh::Mesh::build(&rig.playback).unwrap();
     let arms = super::arms::Arms::bind(&rig.playback, &mesh, &rig.atlas);
     let pictures = arms.named_pictures(&rig.playback.layers);
-    let full = pictures.iter().find(|(name, _)| name == "arm-variant-wave-left/full").unwrap().1;
+    let full = pictures.iter().find(|(name, _)| name == "L:arm-variant-wave-left/full").unwrap().1;
     assert_eq!((full.width, full.height), (40, 40));
     let at = |x: usize, y: usize| &full.pixels[(y * 40 + x) * 4..][..4];
     assert_eq!(at(16, 16), [240, 210, 196, 255]);

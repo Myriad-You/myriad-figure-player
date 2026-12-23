@@ -69,7 +69,7 @@ private func fnv(_ bytes: [UInt8]) -> String {
     manifest["anime25dPlayback"] = playback
     let asset = try RigPreviewAsset(playbackData: JSONSerialization.data(withJSONObject: manifest), atlasData: Data(contentsOf: dir.appending(path: "atlas.png")))
     let arms = try RigSceneMotion(bindings: asset.prepareSceneBindings()).modelled
-    let full = try #require(arms.namedPictures.first { $0.name == "arm-variant-wave-left/full" }).picture
+    let full = try #require(arms.namedPictures.first { $0.name == "L:arm-variant-wave-left/full" }).picture
     #expect(full.width == 40 && full.height == 40)
     func at(_ x: Int, _ y: Int) -> [UInt8] {
         let i = (y * 40 + x) * 4
