@@ -8,7 +8,10 @@ import Testing
 
 /// Keys that draw an eye about x = 80 and its iris to `width` of theirs, either way (ownTurn.test.ts `key`).
 private func keys(_ width: Double) -> RigTurnKeyforms.Keyforms {
-    let side = RigTurnKeyforms.Lattice(box: [-250, -150, 250, 250], grid: 21, back: (0..<882).map { $0 % 2 == 1 ? 0 : (Double($0 / 2 % 21) * 25 - 330) * (1 / width - 1) })
+    let squeeze = 1 / width - 1
+    var back = [Double](repeating: 0, count: 21 * 21 * 2)
+    for i in stride(from: 0, to: back.count, by: 2) { back[i] = (Double(i / 2 % 21) * 25 - 330) * squeeze }
+    let side = RigTurnKeyforms.Lattice(box: [-250, -150, 250, 250], grid: 21, back: back)
     return ["eye:R": .init(plus: side, minus: side), "iris:R": .init(plus: side, minus: side)]
 }
 
