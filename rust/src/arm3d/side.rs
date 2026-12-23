@@ -1460,7 +1460,8 @@ fn nearest(figure: &Figure, x: f64, y: f64, keep: impl Fn(usize) -> bool) -> Opt
 
 /// `onFace`: how much a hand drawn on the face is still on it, aimed as `aimed` or (none) as its gesture holds it: 1 near
 /// where it was drawn, 0 a hand and a half's length off. Of where the gesture holds it, not of its motion about there: a wave
-/// would come on the face and off it with each swing.
+/// would come on the face and off it with each swing. By its wrist, where an aim puts it: its elbow swung round
+/// (`swivel`) turns the hand there, and would take it off the face by its fingertips.
 fn on_face(g: &Gesture, aimed: Option<&Stance>, one_look: bool) -> f64 {
     if aimed.is_none() && g.held.is_none() {
         return 1.0;
@@ -1473,11 +1474,10 @@ fn on_face(g: &Gesture, aimed: Option<&Stance>, one_look: bool) -> f64 {
         held_stance(as_drawn, held, one_look)
     });
     let Some(stance) = aimed.or(held.as_ref()) else { return 1.0 };
-    let at = add(add(mul(stance.du, stance.upper), mul(stance.df, stance.fore)), stance.hand[8]);
-    let tip = drawn.hand[8];
+    let at = add(mul(stance.du, stance.upper), mul(stance.df, stance.fore));
     let hand = &g.bound.shape.hand;
     let size = (hand[9][0] - hand[0][0]).hypot(hand[9][1] - hand[0][1]).max(1e-6);
-    1.0 - smoothstep(0.5 * size, 1.5 * size, hypot3(at[0] - tip[0], at[1] - tip[1], at[2] - tip[2]))
+    1.0 - smoothstep(0.5 * size, 1.5 * size, hypot3(at[0] - w[0], at[1] - w[1], at[2] - w[2]))
 }
 
 /// `touchOf`: a hand drawn touching her face (at the chin) stays on it while her head turns.

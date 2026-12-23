@@ -1259,7 +1259,8 @@ extension Arm3D {
 
     /// `onFace`: how much a hand drawn on the face is still on it, aimed as `aimed` or (nil) as its gesture holds it: 1 near
     /// where it was drawn, 0 a hand and a half's length off. Of where the gesture holds it, not of its motion about there: a
-    /// wave would come on the face and off it with each swing.
+    /// wave would come on the face and off it with each swing. By its wrist, where an aim puts it: its elbow swung round
+    /// (`swivel`) turns the hand there, and would take it off the face by its fingertips.
     fileprivate static func onFace(_ g: Gesture, aimed: Stance?, modelled: Bool) -> Double {
         if aimed == nil && g.held == nil { return 1 }
         let drawn = g.motion.keyPose(1, V3(0, 0, 0))
@@ -1271,12 +1272,10 @@ extension Arm3D {
         } else if let held = g.held {
             stance = heldStance(stance, held, modelled: modelled)
         }
-        let reach: V3 = add(mul(stance.du, stance.upper), mul(stance.df, stance.fore))
-        let at: V3 = add(reach, stance.hand[8])
-        let tip: V3 = drawn.hand[8]
+        let at: V3 = add(mul(stance.du, stance.upper), mul(stance.df, stance.fore))
         let hand = g.bound.shape.hand
         let size = Swift.max(1e-6, hypot(hand[9].x - hand[0].x, hand[9].y - hand[0].y))
-        return 1 - smoothstep(0.5 * size, 1.5 * size, hypot3(at.x - tip.x, at.y - tip.y, at.z - tip.z))
+        return 1 - smoothstep(0.5 * size, 1.5 * size, hypot3(at.x - w.x, at.y - w.y, at.z - w.z))
     }
 
     /// `touchOf`: a hand drawn touching her face (at the chin) stays on it while her head turns.
