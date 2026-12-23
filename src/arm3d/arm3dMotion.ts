@@ -15,6 +15,8 @@ export interface Arm3DShape extends Omit<Anime25DArmModel, 'rest' | 'raised' | '
    * the upper arm's drawing is carried whole, a flat piece turning with the upper arm (set once its picture is read).
    */
   worn?: boolean
+  /** A bust's sleeve goes over into its gesture's from where `restBand` begins (`arm3DPlainLifted`; set as it is bound). */
+  restOver?: boolean
 }
 
 /** Pose space over which a figure's drawn hand turns into the gesture's. */
@@ -78,7 +80,7 @@ export interface Arm3DFrame {
   /** Near its rest, the portrait's arm (`restArm`, laid under the tube, which falls short of it) carried to where the arm is now (its rect's corners), and how much of it; null away from it. */
   rest: { corners: number[]; alpha: number } | null
   /** A bust's sleeve on its way between gestures: other gestures' drawings of it (their `sleeve`, `lifted`, band), the first that much of it, the second that much of what that gives. */
-  also?: Array<{ bound: { sleeve: WebGLTexture; lifted?: WebGLTexture; elbow?: WebGLTexture; shape: Pick<Arm3DShape, 'restBand'> }; weight: number }>
+  also?: Array<{ bound: { sleeve: WebGLTexture; lifted?: WebGLTexture; elbow?: WebGLTexture; shape: Pick<Arm3DShape, 'restBand' | 'restOver'> }; weight: number }>
   /** On its way from one gesture to another (Arm3DTransit), how much of the way is left; absent or 0 else. */
   switching?: number
 }

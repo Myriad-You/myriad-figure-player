@@ -9,6 +9,22 @@ use super::motion::Pose;
 /// elbow, over this stretch along the arm (shoulder 0, elbow 0.5, wrist 1).
 pub(crate) const BUST_LIFTED: [f64; 2] = [0.3, 0.62];
 
+/// How far along the arm a bust's plain sleeve goes over into its gesture's (the shader's own number).
+const LIFTED_OVER: f64 = 0.04;
+
+/// `arm3DPlainLifted`: whether a bust's sleeve, `BUST_LIFTED` its band, goes over into its gesture's
+/// there: where the portrait's is plain cloth past all of the way over. Trimmed there, it is changed
+/// over in one row.
+pub(crate) fn plain_lifted(rest_end: f64) -> bool {
+    rest_end >= BUST_LIFTED[0] + LIFTED_OVER
+}
+
+/// `arm3DBand`: what the sleeve's shader is told of the shape's `rest_band`: its place, and 0 for none,
+/// 1 for one changed over at its edge, 2 for one gone over into (`over`).
+pub(crate) fn band(rest_band: Option<[f64; 2]>, over: bool) -> [f64; 3] {
+    rest_band.map_or([0.0; 3], |b| [b[0], b[1], if over { 2.0 } else { 1.0 }])
+}
+
 /// `Arm3DLook`: what an arm looks like whatever it does.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Look {

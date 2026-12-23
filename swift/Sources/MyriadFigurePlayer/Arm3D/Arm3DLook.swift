@@ -7,6 +7,20 @@ extension Arm3D {
     /// stretch along the arm (shoulder 0, elbow 0.5, wrist 1).
     static let bustLifted = (0.3, 0.62)
 
+    /// How far along the arm a bust's plain sleeve goes over into its gesture's (the shader's own number).
+    private static let liftedOver = 0.04
+
+    /// `arm3DPlainLifted`: whether a bust's sleeve, `bustLifted` its band, goes over into its gesture's there: where the
+    /// portrait's is plain cloth past all of the way over. Trimmed there, it is changed over in one row.
+    static func plainLifted(_ restEnd: Double) -> Bool { restEnd >= bustLifted.0 + liftedOver }
+
+    /// `arm3DBand`: what the sleeve's shader is told of `restBand`: its place, and 0 for none, 1 for one changed over at
+    /// its edge, 2 for one gone over into (`over`).
+    static func band(_ restBand: P2?, over: Bool) -> V3 {
+        guard let b = restBand else { return .zero }
+        return V3(b.x, b.y, over ? 2 : 1)
+    }
+
     /// `Arm3DLook`: what an arm looks like whatever it does.
     struct Look: Equatable, Sendable {
         var radius: [Double]

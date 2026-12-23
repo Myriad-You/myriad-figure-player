@@ -1747,3 +1747,12 @@ fn asked_for_another_modelled_gesture_as_it_makes_way_the_arm_stays_where_it_han
         assert_eq!(run(handChestL, 150).as_deref(), Some("chest"), "after {gap} frames");
     }
 }
+
+#[test]
+fn a_busts_plain_sleeve_goes_over_into_its_gestures_and_one_trimmed_there_does_not() {
+    use super::look::{band, plain_lifted};
+    assert_eq!([0.49, 0.4, 0.34, 0.33, 0.3].map(plain_lifted), [true, true, true, false, false]);
+    assert_eq!(band(None, false), [0.0; 3]);
+    assert_eq!(band(Some([0.3, 0.62]), true), [0.3, 0.62, 2.0]);
+    assert_eq!(band(Some([0.3, 0.62]), false), [0.3, 0.62, 1.0]);
+}
