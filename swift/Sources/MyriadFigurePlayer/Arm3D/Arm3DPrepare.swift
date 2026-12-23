@@ -348,13 +348,14 @@ extension Arm3D {
             let handA = fmax(handCover[p] * fmin(intoHand, 1), bareHand)
             if handA <= 0 && armA <= 0 { continue }
             let w3 = Double(portrait.whole[i + 3])
+            // Only where either picture has anything: past both it is solid black, which a sleeve or a bare forearm would wear.
             let have = k + (1 - k) * w3 / 255
             for c in 0..<3 {
                 let g = Double(pixels[i + c]), o = Double(portrait.whole[i + c])
-                hand[i + c] = clampU8(g * k + o * (1 - k))
                 arm[i + c] = have > 0 ? clampU8((g * k + o * (1 - k) * w3 / 255) / have) : 0
+                hand[i + c] = arm[i + c]
             }
-            hand[i + 3] = clampU8(handA * 255)
+            hand[i + 3] = clampU8(handA * have * 255)
             arm[i + 3] = clampU8(armA * have)
         }
         return Split(hand: hand, arm: arm, body: body, portraitArm: portraitArm)

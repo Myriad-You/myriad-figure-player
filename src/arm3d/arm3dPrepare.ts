@@ -420,14 +420,13 @@ export function* splitArm3DLayerSteps(
       }
       if (handA <= 0 && armA <= 0) continue
       const k = a / 255
-      // The arm only where either picture has anything: within the model's outline but past both (off the figure's
-      // edge, the portrait cut there) it is solid black, which the sleeve's texture would take for cloth.
+      // Only where either picture has anything: within the model's outline but past both (off the figure's edge, the
+      // portrait cut there) it is solid black, which the sleeve's texture would take for cloth and a bare forearm wear.
       const have = k + (1 - k) * whole[i + 3] / 255
       for (let c = 0; c < 3; c += 1) {
-        hand[i + c] = pixels[i + c] * k + whole[i + c] * (1 - k)
-        arm[i + c] = have > 0 ? (pixels[i + c] * k + whole[i + c] * (1 - k) * whole[i + 3] / 255) / have : 0
+        hand[i + c] = arm[i + c] = have > 0 ? (pixels[i + c] * k + whole[i + c] * (1 - k) * whole[i + 3] / 255) / have : 0
       }
-      hand[i + 3] = handA * 255
+      hand[i + 3] = handA * have * 255
       arm[i + 3] = armA * have
     }
   }

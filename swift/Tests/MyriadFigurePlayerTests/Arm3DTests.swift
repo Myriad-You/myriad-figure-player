@@ -514,6 +514,25 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     }
 }
 
+@Test func aBareForearmTakesNoColourFromWhereNeitherPictureHasAny() throws {
+    let bust = try model("bust")
+    let w = 480, h = 760, x = 200, y = 480
+    // The gesture drew nothing there, and the portrait ends at the forearm's middle.
+    let none = [UInt8](repeating: 0, count: w * h * 4)
+    var whole = none
+    for i in 0..<(w * h) where i % w >= x {
+        whole.replaceSubrange((i * 4)..<(i * 4 + 4), with: [200, 150, 140, i % w == x + 4 ? 128 : 255] as [UInt8])
+    }
+    let hand = Arm3D.split(none, w, h, bust, 1, Arm3D.PortraitOn(whole: whole, arm: none, near: none), portraitOnly: false).hand
+    func at(_ column: Int) -> [UInt8] {
+        let i = (y * w + column) * 4
+        return Array(hand[i..<(i + 4)])
+    }
+    #expect(at(x + 6) == [200, 150, 140, 255])
+    #expect(at(x + 4) == [200, 150, 140, 128], "half there, half taken")
+    #expect(at(x - 4) == [0, 0, 0, 0])
+}
+
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
     for name in ["bust", "figure", "short", "worn", "bare", "lined", "palmed"] {
         let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")
