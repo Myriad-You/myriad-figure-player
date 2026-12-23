@@ -13,6 +13,8 @@ import { bindTurnKeyform, turnKeyformOffset } from './turnKeyforms'
 
 /** The far iris is as high as its key has it, within this; the near one, and either nodding, holds within NEAR of its drawn size. */
 const FAR_IRIS_HEIGHT = [0.85, 1.03] as const
+/** However far its keys draw the white and the iris together, the far iris keeps this share of its width: at none or less it would be a line, or turned over. */
+const LEAST_IRIS_WIDTH = 0.05
 const NEAR = [0.92, 1.06] as const
 /** The far lash's outer end is this much thicker, coming on over the outer half, and hooks down this many lash widths. */
 const FAR_LASH = { thicker: 0.45, hook: 0.35 } as const
@@ -76,7 +78,7 @@ export function bindOwnIris(
     const width = 1 + (key[4]! - key[2]!) / iris.w
     const height = 1 + (key[9]! - key[7]!) / iris.h
     const narrowed = 1 + (white[2]! - white[0]!) / span
-    const sx = far ? Math.min(1, Math.max(narrowed, width)) : clamp(width, ...NEAR)
+    const sx = far ? Math.min(1, Math.max(LEAST_IRIS_WIDTH, narrowed, width)) : clamp(width, ...NEAR)
     const sy = far ? clamp(height, ...FAR_IRIS_HEIGHT) : clamp(height, ...NEAR)
     const beside = Math.max(0, span * narrowed - iris.w * sx)
     const mx = far ? eye.x0 + white[0]! + beside * share + iris.w * sx / 2 - centre.x : key[0]!

@@ -63,6 +63,11 @@ test('a far iris is no narrower than its own key has it, and never wider than dr
   assert.ok(Math.abs(farEye(1.2, 0.9).iris - 1) < 0.01)
 })
 
+test('a far iris is never drawn to nothing, however thin its keys have it', () => {
+  const { iris } = farEye(0.01, 0.01)
+  assert.ok(Math.abs(iris - 0.05) < 1e-4, `${iris} of its width`)
+})
+
 test('a highlight goes with its iris and is never squeezed', () => {
   const highlight = { ...iris, name: 'irides-highlight-R', x: iris.x + 6, y: iris.y + 6, w: 8, h: 8 }
   const at = Float32Array.of(highlight.x, highlight.y, highlight.x + 8, highlight.y + 8)
