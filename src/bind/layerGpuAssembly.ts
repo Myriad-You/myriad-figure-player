@@ -37,6 +37,7 @@ import {
 } from '../head/shellDeformation'
 import { bindAttachmentTurn, bindTurnKeyform } from '../head/turnKeyforms'
 import { isAnime25DRigidAttachment } from '../package/anime25dLayerSemantics'
+import { isIris } from '../package/drawing'
 import {
   createIndexedDeformableMesh,
 } from '../render/webglRuntime'
@@ -667,14 +668,7 @@ function anime25DRenderKind(
   if (source.name.startsWith('eyewhite') || source.role === 'eye-silly-white') {
     return 'eyewhite'
   }
-  if (
-    source.name.startsWith('irides') ||
-    source.role === 'iris-silly' ||
-    source.role === 'lovestruck-heart'
-  ) {
-    return 'iris'
-  }
-  return 'ordinary'
+  return isIris(source) ? 'iris' : 'ordinary'
 }
 
 /**

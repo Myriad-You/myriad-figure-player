@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt;
 use std::collections::{HashMap, HashSet};
 
 use crate::arm3d::view::{CANVAS_STENCIL, DEPTH, Into as ArmInto, STENCIL, View as ArmView};
+use crate::clip_masks::ClipMasks;
 use crate::frame::{crowned, drawn};
 use crate::stage::Pose;
 use crate::mesh::{Mesh, Vertex};
@@ -17,6 +18,24 @@ use crate::mouth::MouthTexture;
 use crate::package::{Rig, RigError, Side};
 
 const LAYER_SLOTS: usize = 512;
+/// The frame's numbers a draw always writes, and all its uniform holds: the shares of what is moving between two places
+/// come after (`shares` in rig.wgsl).
+pub(crate) const FRAME_NUMBERS: usize = 92;
+pub(crate) const SHARES: usize = 256;
+const FRAME_BYTES: u64 = ((FRAME_NUMBERS + SHARES) * 4) as u64;
+
+/// What of her a draw is, as rig.wgsl reads it from the instance: a layer in its own place, again behind her face, her
+/// scalp over her face, a brow over her hair.
+const OWN: u32 = 0;
+const BEHIND: u32 = 1;
+const CROWN: u32 = 2;
+const BROW: u32 = 3;
+
+/// The instance that draws as `what`, whole (`held` 0) or at the `held`th of the frame's shares.
+fn instance(what: u32, held: u32) -> std::ops::Range<u32> {
+    let at = what + 4 * held;
+    at..at + 1
+}
 
 /// The atlas is RGBA bytes as the Mac uploads them (`rgba8Unorm`, not sRGB): she blends in gamma
 /// space as she does on the web and the Mac. The target should be non-sRGB too.
@@ -53,6 +72,9 @@ pub struct Renderer {
     shared: wgpu::BindGroup,
     mask_layout: wgpu::BindGroupLayout,
     mask_target: Option<MaskTarget>,
+    /// How the package's switches move her layers (docs/format.md §5.15), and what its clips cut them to, if it has any.
+    drawing: Option<std::sync::Arc<crate::drawing::Drawing<usize>>>,
+    clip_masks: Option<ClipMasks>,
     positions: wgpu::Buffer,
     vertex_count: usize,
     vertices: wgpu::Buffer,
@@ -127,6 +149,8 @@ pub struct Renderer {
     front_hair: Vec<bool>,
     /// Her eye whites, drawn however faint (`retainWhenHidden`): a shut eye's white still masks its iris.
     retained: Vec<bool>,
+    /// Layers drawn as ordinary pictures (`Layer::ordinary`).
+    ordinary: Vec<bool>,
     head_face: Vec<usize>,
     /// Her light (`docs/light.md`): asked and eased, drawn over her frame once asked for; her light
     /// atlas, and what draws her from it as her surface.
@@ -214,7 +238,7 @@ impl Renderer {
 
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("rig frame"),
-            size: 368,
+            size: FRAME_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -373,6 +397,14 @@ impl Renderer {
             1,
         );
 
+        let clip_masks = playback.drawing.as_ref().filter(|d| !d.clips.is_empty()).map(|d| {
+            ClipMasks::new(d, playback.layers.len(), |own, blend| {
+                // (A picture of its own is bound third; second, the eye mask, unread.)
+                let layouts: &[Option<&wgpu::BindGroupLayout>] = if own { &with_own } else { &with_own[..1] };
+                pipeline(layouts, if own { "own_clip_fs" } else { "clip_fs" }, MASK_FORMAT, blend, wgpu::ColorWrites::ALL, None, 1)
+            })
+        });
+
         let sticker = {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("sticker"),
@@ -493,6 +525,7 @@ impl Renderer {
             brows,
             front_hair,
             retained: playback.layers.iter().map(|l| l.name.starts_with("eyewhite")).collect(),
+            ordinary: playback.layers.iter().map(crate::package::Layer::ordinary).collect(),
             head_face,
             atlas: texture.clone(),
             mouth,
@@ -530,6 +563,8 @@ impl Renderer {
             shared,
             mask_layout,
             mask_target: None,
+            drawing: playback.drawing.clone(),
+            clip_masks,
             positions,
             vertex_count: mesh.rest.len(),
             vertices,
@@ -666,7 +701,7 @@ impl Renderer {
             wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );
         crate::levels::make(device, queue, &texture, ATLAS_FORMAT);
-        let frame = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rig light frame"), size: 368, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let frame = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rig light frame"), size: FRAME_BYTES, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         // No tint: its texels are not colours.
         let white = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rig light tints"), contents: bytemuck::cast_slice(&[[1.0f32; 4]; LAYER_SLOTS]), usage: wgpu::BufferUsages::UNIFORM });
         let view = texture.create_view(&Default::default());
@@ -721,7 +756,7 @@ impl Renderer {
         let viewport = fit(size, self.canvas);
         let (w, h) = (viewport.2, viewport.3);
 
-        let mut frame = [0f32; 92];
+        let mut frame = [0f32; FRAME_NUMBERS];
         frame[..2].copy_from_slice(&self.canvas);
         // A bust fades out at its lower edge instead of ending in a cut, over all of her once she
         // is drawn (`bustFade.ts`).
@@ -750,12 +785,22 @@ impl Renderer {
         // nothing covers it, and an earring left there floats off her head (`drawBehindFace`,
         // 0429e9ba0).
         let mut states = pose.layers[..count].to_vec();
+        // A layer cut to others is drawn as an iris is, by the channel its mask is in.
+        if let Some(clips) = &mut self.clip_masks {
+            clips.show(&states);
+            for (i, state) in states.iter_mut().enumerate() {
+                if let Some(side) = clips.side(i) {
+                    state[1] = side;
+                }
+            }
+        }
         let mut behind = Vec::new();
         for &(i, b) in pose.behind.iter().filter(|_| self.face.is_some()) {
             if let Some(state) = states.get_mut(i) {
                 state[0] *= 1.0 - b;
                 if b >= 0.004 && state[0] >= 0.004 {
-                    behind.push((i, [state[0], 0.0, 0.0, 0.0]));
+                    let side = self.clip_masks.as_ref().and_then(|clips| clips.side(i)).unwrap_or(0.0);
+                    behind.push((i, [state[0], side, 0.0, 0.0]));
                 }
             }
         }
@@ -777,13 +822,36 @@ impl Renderer {
         // Her brows drawn again after the last front hair drawn, as they show through it
         // (`lastFrontHairShowingBrows`): only with hair to show through and a face to keep to.
         let sequence: Vec<usize> = pose.order.clone().unwrap_or_else(|| (0..self.spans.len()).collect());
+        // What her package's switches have moved is drawn in its other place, and part way in both, each at a share
+        // (`held`: which of `shares`, from 1; 0, whole).
+        let switched = pose.switched.iter().any(|share| *share > 0.0);
+        let mut shares: Vec<f32> = Vec::new();
+        let mut hold = |stack: Vec<(usize, f64)>| -> Vec<(usize, u32)> {
+            let mut held = |share: f64| {
+                if share >= 1.0 {
+                    return 0;
+                }
+                let share = share as f32;
+                let at = shares.iter().position(|s| *s == share).unwrap_or_else(|| {
+                    shares.push(share);
+                    shares.len() - 1
+                });
+                at as u32 + 1
+            };
+            stack.into_iter().map(|(i, share)| (i, held(share))).collect()
+        };
+        let made = |i: usize| self.spans.get(i).is_some_and(|span| !span.is_empty());
+        let stack = hold(crate::draw_switches::switched_stack(&sequence, self.drawing.as_deref(), &pose.switched, made, None));
         let brows_after = (pose.brows_over_hair > 0.0 && !self.brows.is_empty() && !self.head_face.is_empty())
-            .then(|| sequence.iter().rev().find(|&&i| self.front_hair.get(i).copied().unwrap_or(false)).copied())
+            .then(|| stack.iter().rposition(|&(i, _)| self.front_hair.get(i).copied().unwrap_or(false)))
             .flatten();
         // A brow fainter than this over the hair is not drawn there (`drawLayer` with a share).
         let brows_over: Vec<usize> = self.brows.iter().copied().filter(|&b| states.get(b).is_some_and(|s| s[0] * pose.brows_over_hair >= 0.004)).collect();
         frame[39] = if brows_after.is_some() { pose.brows_over_hair } else { 0.0 };
         queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&frame));
+        for buffer in [Some(&self.frame), self.light_atlas.as_ref().map(|la| &la.frame)].into_iter().flatten().filter(|_| !shares.is_empty()) {
+            queue.write_buffer(buffer, (FRAME_NUMBERS * 4) as u64, bytemuck::cast_slice(&shares[..shares.len().min(SHARES)]));
+        }
         if let (Some(la), Some(_)) = (&self.light_atlas, &surface) {
             // Her surface is not lifted for glasses: its texels are not colours.
             let mut flat = frame;
@@ -815,6 +883,9 @@ impl Renderer {
                 entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }],
             });
             self.mask_target = Some(MaskTarget { size, view, group });
+        }
+        if let Some(clips) = &mut self.clip_masks {
+            clips.make(device, &self.mask_layout, MASK_FORMAT, size);
         }
         if self.canvas_target.as_ref().is_none_or(|c| c.size != size) {
             let make = |label: &str, format: wgpu::TextureFormat, samples: u32, usage: wgpu::TextureUsages| {
@@ -895,12 +966,26 @@ impl Renderer {
             }
             cloths.push(these);
         }
-        let mask = self.mask_target.as_ref().unwrap();
+        let mask = &Masks { eye: &self.mask_target.as_ref().unwrap().group, clips: self.clip_masks.as_ref().filter(|clips| clips.any()) };
+        let mask_view = &self.mask_target.as_ref().unwrap().view;
+        // (The stack has every share there is: what is drawn again over an arm finds its own among them.)
+        let share_of = |held: u32| if held == 0 { 1.0 } else { shares[held as usize - 1] };
+        let made = |i: usize| self.spans.get(i).is_some_and(|span| !span.is_empty());
+        let again = |layers: &[usize]| -> Vec<(usize, u32)> {
+            crate::draw_switches::switched_stack(&sequence, self.drawing.as_deref(), &pose.switched, made, Some(layers))
+                .into_iter()
+                // (Only an ordinary picture is drawn again, whoever asks for it: `redrawAnime25DLayers`.)
+                .filter(|&(i, _)| self.ordinary[i])
+                .map(|(i, share)| (i, if share >= 1.0 { 0 } else { shares.iter().position(|s| *s == share as f32).map_or(0, |at| at as u32 + 1) }))
+                .collect()
+        };
+        // Whether a layer is drawn at all where it is held at a share (`drawLayer`).
+        let drawn_at = |i: usize, held: u32| drawn[i] && (held == 0 || self.retained[i] || states.get(i).is_some_and(|s| s[0] * share_of(held) >= 0.004));
         // Her jewellery's glints, each after its piece unless something else follows it there, and
         // not once faded below what shows (`drawLayer`'s 0.004).
         let mut glints: HashMap<usize, Vec<usize>> = HashMap::new();
-        let shown: Vec<_> = pose.glints.iter().filter(|g| !followers.contains_key(&g.layer) && states.get(g.layer).is_some_and(|s| g.strength * s[0] >= 0.004)).cloned().collect();
-        for (layer, slot) in self.glint.write(queue, &shown, &self.rects) {
+        let shown_glints: Vec<_> = pose.glints.iter().filter(|g| !followers.contains_key(&g.layer) && states.get(g.layer).is_some_and(|s| g.strength * s[0] >= 0.004)).cloned().collect();
+        for (layer, slot) in self.glint.write(queue, &shown_glints, &self.rects) {
             glints.entry(layer).or_default().push(slot);
         }
 
@@ -952,7 +1037,7 @@ impl Renderer {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("rig eye mask"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &mask.view,
+                        view: mask_view,
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
@@ -962,6 +1047,10 @@ impl Renderer {
                 pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
                 pass.forget_lifetime()
             } else {
+                if let Some(clips) = mask.clips {
+                    let picture = |i: usize| pictured.get(&i).copied().or_else(|| followers.values().flatten().find(|(layer, _)| *layer == i).map(|(_, id)| *id));
+                    self.paint_clips(&mut encoder, clips, shared, viewport, &sequence, picture, crown.map(|(face, back, _)| (face, back)));
+                }
                 begin_canvas(&mut encoder, "rig", true, false)
             };
             pass.set_bind_group(0, shared, &[]);
@@ -974,7 +1063,7 @@ impl Renderer {
                 if brows_after.is_some() {
                     pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
                     for &face in &self.head_face {
-                        pass.draw_indexed(self.spans[face].clone(), 0, 3..4);
+                        pass.draw_indexed(self.spans[face].clone(), 0, instance(BROW, 0));
                     }
                 }
                 if let Some((indices, count)) = &self.mask_indices {
@@ -983,82 +1072,98 @@ impl Renderer {
                 }
                 if let Some((face, _, _)) = crown {
                     pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(self.spans[face].clone(), 0, 2..3);
+                    pass.draw_indexed(self.spans[face].clone(), 0, instance(CROWN, 0));
                 }
             } else {
                 pass.set_pipeline(&self.color);
-                pass.set_bind_group(1, &mask.group, &[]);
+                pass.set_bind_group(1, mask.eye, &[]);
                 pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
                 // In layer order, as blending follows primitive order; what shows behind the face is
                 // drawn whole just before it, so the face and all over it cover it
                 // (`drawBehindFace`); her scalp just after it, so all over the face covers that.
                 let face = self.face.filter(|_| !behind.is_empty() || crown.is_some());
-                let around_face = |pass: &mut wgpu::RenderPass, i: usize| {
+                let behind_drawn = std::cell::Cell::new(false);
+                let around_face = |pass: &mut wgpu::RenderPass, at: usize, i: usize, held: u32| {
                     if follows.contains(&i) {
                         return;
                     }
                     let at_face = face.is_some_and(|f| self.spans[i].start == f);
-                    if at_face {
-                        for (b, _) in behind.iter().filter(|(b, _)| !(on_surface && pictured.contains_key(b))) {
-                            // One with a picture of its own, as in its own place (`drawBehindFace`).
-                            if let Some(id) = pictured.get(b) {
-                                pass.set_pipeline(&self.own);
-                                pass.set_bind_group(2, &self.owned[&(*b, *id)], &[]);
-                                pass.draw_indexed(self.spans[*b].clone(), 0, 1..2);
-                                pass.set_pipeline(&self.color);
-                            } else {
-                                pass.draw_indexed(self.spans[*b].clone(), 0, 1..2);
+                    if at_face && !behind_drawn.replace(true) {
+                        for (b, state) in behind.iter().filter(|(b, _)| !(on_surface && pictured.contains_key(b))) {
+                            for &(_, held) in stack.iter().filter(|(i, held)| i == b && state[0] * share_of(*held) >= 0.004) {
+                                let clipped = mask.clip(pass, *b);
+                                // One with a picture of its own, as in its own place (`drawBehindFace`).
+                                if let Some(id) = pictured.get(b) {
+                                    pass.set_pipeline(&self.own);
+                                    pass.set_bind_group(2, &self.owned[&(*b, *id)], &[]);
+                                    pass.draw_indexed(self.spans[*b].clone(), 0, instance(BEHIND, held));
+                                    pass.set_pipeline(&self.color);
+                                } else {
+                                    pass.draw_indexed(self.spans[*b].clone(), 0, instance(BEHIND, held));
+                                }
+                                mask.whole(pass, clipped);
                             }
                         }
                     }
-                    if !drawn[i] {
+                    let shown = drawn_at(i, held);
+                    let clipped = shown && mask.clip(pass, i);
+                    if !shown {
                         // Too faint to draw at all (`drawLayer`).
                     } else if on_surface && pictured.contains_key(&i) {
                         // Nothing of it on her surface: its own picture has none.
                     } else if let Some(id) = pictured.get(&i) {
                         pass.set_pipeline(&self.own);
                         pass.set_bind_group(2, &self.owned[&(i, *id)], &[]);
-                        pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
+                        pass.draw_indexed(self.spans[i].clone(), 0, instance(OWN, held));
                         pass.set_pipeline(&self.color);
                     } else {
-                        pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
+                        pass.draw_indexed(self.spans[i].clone(), 0, instance(OWN, held));
                     }
-                    if let Some((_, back, _)) = crown.filter(|_| at_face) {
-                        pass.draw_indexed(self.spans[back].clone(), 0, 2..3);
+                    mask.whole(pass, clipped);
+                    if let Some((_, back, _)) = crown.filter(|_| at_face && shown) {
+                        // (Her hair cut to its own mask, not her face's.)
+                        let clipped = mask.clip(pass, back);
+                        pass.draw_indexed(self.spans[back].clone(), 0, instance(CROWN, 0));
+                        mask.whole(pass, clipped);
                     }
                     if let Some(after) = followers.get(&i).filter(|_| !on_surface) {
                         pass.set_pipeline(&self.own);
-                        for (layer, id) in after.iter().filter(|(layer, _)| drawn.get(*layer).copied().unwrap_or(true)) {
+                        for (layer, id) in after.iter().filter(|(layer, _)| *layer >= drawn.len() || drawn_at(*layer, held)) {
+                            let clipped = mask.clip(pass, *layer);
                             pass.set_bind_group(2, &self.owned[&(*layer, *id)], &[]);
-                            pass.draw_indexed(self.spans[*layer].clone(), 0, 0..1);
+                            pass.draw_indexed(self.spans[*layer].clone(), 0, instance(OWN, held));
+                            mask.whole(pass, clipped);
                         }
                         pass.set_pipeline(&self.color);
                     }
                     if let Some(slots) = glints.get(&i).filter(|_| !on_surface) {
-                        for &slot in slots {
-                            self.glint.draw(pass, slot);
+                        let clipped = mask.clip(pass, i);
+                        for &slot in slots.iter().filter(|&&slot| held == 0 || shown_glints[slot].strength * states[i][0] * share_of(held) >= 0.004) {
+                            self.glint.draw(pass, slot, instance(OWN, held));
                         }
+                        mask.whole(pass, clipped);
                         pass.set_pipeline(&self.color);
                         pass.set_vertex_buffer(0, self.positions.slice(..));
                         pass.set_vertex_buffer(1, self.vertices.slice(..));
                         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if brows_after == Some(i) {
+                    if brows_after == Some(at) {
                         for &brow in &brows_over {
-                            pass.draw_indexed(self.spans[brow].clone(), 0, 3..4);
+                            for &(_, held) in stack.iter().filter(|(i, held)| *i == brow && (*held == 0 || states[brow][0] * pose.brows_over_hair * share_of(*held) >= 0.004)) {
+                                pass.draw_indexed(self.spans[brow].clone(), 0, instance(BROW, held));
+                            }
                         }
                     }
                 };
-                match (&pose.order, face) {
-                    // Standing, her freer leg's layers come over the other's: layer by layer.
-                    (Some(order), _) => order.iter().for_each(|&i| around_face(&mut pass, i)),
-                    // Her neck through her collar's opening is drawn in its own place, not where
-                    // its triangles sit at the end of the buffer, and not its grid as well.
-                    (None, Some(_)) | (None, None) if self.clipped => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
-                    (None, Some(_)) => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
-                    (None, None) if !follows.is_empty() || !pictured.is_empty() || brows_after.is_some() || !glints.is_empty() => (0..self.spans.len()).for_each(|i| around_face(&mut pass, i)),
+                // Layer by layer where they are not as stacked (standing, her freer leg's come over the other's), where
+                // something is drawn between them, or one of them otherwise than the rest; her neck through her collar's
+                // opening in its own place, not where its triangles sit at the end of the buffer, and not its grid as well.
+                let layered = pose.order.is_some() || switched || face.is_some() || self.clipped || !follows.is_empty() || !pictured.is_empty() || brows_after.is_some() || !glints.is_empty() || mask.clips.is_some();
+                if layered {
+                    stack.iter().enumerate().for_each(|(at, &(i, held))| around_face(&mut pass, at, i, held));
+                } else {
                     // All of her at once, but what is too faint to draw: a call a run of layers drawn.
-                    (None, None) => drawn_runs(&self.spans, &drawn).into_iter().for_each(|run| pass.draw_indexed(run, 0, 0..1)),
+                    drawn_runs(&self.spans, &drawn).into_iter().for_each(|run| pass.draw_indexed(run, 0, 0..1));
                 }
                 if pose.sticker.is_some() && pose.arms.is_empty() && !on_surface {
                     pass.set_pipeline(&self.sticker);
@@ -1124,15 +1229,15 @@ impl Renderer {
                     let reference = if upper && folded { STENCIL } else { 0 };
                     let mut pass = begin(&mut encoder);
                     if reference == STENCIL {
-                        self.mark(&mut pass, &self.shared, &mask.group, layers, &pictured, &drawn);
+                        self.mark(&mut pass, &self.shared, mask, &again(layers), &pictured, drawn_at);
                         self.arm.mark(device, &mut pass, &arm, false, ArmInto::Canvas);
                     }
-                    self.redraw(&mut pass, &self.shared, &mask.group, layers, reference, &pictured, &drawn);
+                    self.redraw(&mut pass, &self.shared, mask, &again(layers), reference, &pictured, drawn_at);
                 }
                 if arm.marks.is_some() && !draw.front.is_empty() {
                     let mut pass = begin(&mut encoder);
                     self.arm.mark(device, &mut pass, &arm, true, ArmInto::Canvas);
-                    self.redraw(&mut pass, &self.shared, &mask.group, &draw.front, STENCIL, &pictured, &drawn);
+                    self.redraw(&mut pass, &self.shared, mask, &again(&draw.front), STENCIL, &pictured, drawn_at);
                 }
                 // On her surface too, flat and in front of all the rest (what lies behind a raised hand
                 // is not the hand's surface); then what she draws in front of its upper arm, from her
@@ -1145,15 +1250,15 @@ impl Renderer {
                         let reference = if upper && folded { STENCIL } else { 0 };
                         let mut pass = begin_on(&mut encoder, view);
                         if reference == STENCIL {
-                            self.mark(&mut pass, &la.shared, &mask.group, layers, &pictured, &drawn);
+                            self.mark(&mut pass, &la.shared, mask, &again(layers), &pictured, drawn_at);
                             self.arm.mark(device, &mut pass, &arm, false, ArmInto::Frame);
                         }
-                        self.redraw(&mut pass, &la.shared, &mask.group, layers, reference, &pictured, &drawn);
+                        self.redraw(&mut pass, &la.shared, mask, &again(layers), reference, &pictured, drawn_at);
                     }
                     if arm.marks.is_some() && !draw.front.is_empty() {
                         let mut pass = begin_on(&mut encoder, view);
                         self.arm.mark(device, &mut pass, &arm, true, ArmInto::Frame);
-                        self.redraw(&mut pass, &la.shared, &mask.group, &draw.front, STENCIL, &pictured, &drawn);
+                        self.redraw(&mut pass, &la.shared, mask, &again(&draw.front), STENCIL, &pictured, drawn_at);
                     }
                 }
                 // The arm's cloth over it: what of it lies under the forearm, but for the forearm and
@@ -1165,35 +1270,35 @@ impl Renderer {
                 for c in cloths {
                     if let Some(under) = &c.under {
                         let mut pass = begin(&mut encoder);
-                        self.cloth(&mut pass, &mask.group, c, under, &self.mark_own, STENCIL);
+                        self.cloth(&mut pass, mask, c, under, &self.mark_own, STENCIL);
                         self.arm.mark(device, &mut pass, &arm, false, ArmInto::Canvas);
-                        self.cloth(&mut pass, &mask.group, c, under, &self.front_own, STENCIL);
+                        self.cloth(&mut pass, mask, c, under, &self.front_own, STENCIL);
                     }
                     if let Some(front) = &c.front {
                         let mut pass = begin(&mut encoder);
-                        self.cloth(&mut pass, &mask.group, c, front, &self.free_own, 0);
+                        self.cloth(&mut pass, mask, c, front, &self.free_own, 0);
                     }
                     if !c.over.is_empty() {
                         let mut pass = begin(&mut encoder);
                         if let Some(under) = &c.under {
-                            self.cloth(&mut pass, &mask.group, c, under, &self.mark_own, STENCIL);
+                            self.cloth(&mut pass, mask, c, under, &self.mark_own, STENCIL);
                         }
                         self.arm.mark(device, &mut pass, &arm, false, ArmInto::Canvas);
                         if let Some(front) = &c.front {
-                            self.cloth(&mut pass, &mask.group, c, front, &self.mark_own, STENCIL);
+                            self.cloth(&mut pass, mask, c, front, &self.mark_own, STENCIL);
                         }
-                        self.redraw(&mut pass, &self.shared, &mask.group, &c.over, STENCIL, &pictured, &drawn);
+                        self.redraw(&mut pass, &self.shared, mask, &again(&c.over), STENCIL, &pictured, drawn_at);
                         drop(pass);
                         if let Some((view, la)) = on_surface {
                             let mut pass = begin_on(&mut encoder, view);
                             if let Some(under) = &c.under {
-                                self.cloth(&mut pass, &mask.group, c, under, &self.kept_mark_own, STENCIL);
+                                self.cloth(&mut pass, mask, c, under, &self.kept_mark_own, STENCIL);
                             }
                             self.arm.mark(device, &mut pass, &arm, false, ArmInto::Frame);
                             if let Some(front) = &c.front {
-                                self.cloth(&mut pass, &mask.group, c, front, &self.kept_mark_own, STENCIL);
+                                self.cloth(&mut pass, mask, c, front, &self.kept_mark_own, STENCIL);
                             }
-                            self.redraw(&mut pass, &la.shared, &mask.group, &c.over, STENCIL, &pictured, &drawn);
+                            self.redraw(&mut pass, &la.shared, mask, &again(&c.over), STENCIL, &pictured, drawn_at);
                         }
                     }
                 }
@@ -1237,7 +1342,74 @@ struct Cloth {
     over: std::sync::Arc<Vec<usize>>,
 }
 
+/// What her layers are masked by this frame: the eye mask, and the masks of the package's clips that have something
+/// showing, each bound in the eye mask's place for the layers it cuts.
+struct Masks<'a> {
+    eye: &'a wgpu::BindGroup,
+    clips: Option<&'a ClipMasks>,
+}
+
+impl Masks<'_> {
+    fn of(&self, layer: usize) -> &wgpu::BindGroup {
+        self.clips.and_then(|clips| clips.group(layer)).unwrap_or(self.eye)
+    }
+
+    /// Binds what `layer` is cut to, if it is; `whole` after it.
+    fn clip(&self, pass: &mut wgpu::RenderPass, layer: usize) -> bool {
+        let Some(group) = self.clips.and_then(|clips| clips.group(layer)) else { return false };
+        pass.set_bind_group(1, group, &[]);
+        true
+    }
+
+    fn whole(&self, pass: &mut wgpu::RenderPass, clipped: bool) {
+        if clipped {
+            pass.set_bind_group(1, self.eye, &[]);
+        }
+    }
+}
+
 impl Renderer {
+    /// Paints this frame's clip masks (`drawClipMasks`): the layers each clip is cut to as they now lie, by their
+    /// drawings alone, from the atlas `shared` binds or a `picture` of their own. `crown`: her face and the back hair
+    /// drawn over it.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_clips(&self, encoder: &mut wgpu::CommandEncoder, clips: &ClipMasks, shared: &wgpu::BindGroup, viewport: (f32, f32, f32, f32), sequence: &[usize], picture: impl Fn(usize) -> Option<u64>, crown: Option<(usize, usize)>) {
+        for (view, clips_here) in clips.painted() {
+            // Cut to nothing, a layer may be drawn everywhere, but for what `outside` takes away.
+            let everywhere = |channel: usize| if clips_here.get(channel).is_some_and(|(_, clip)| clip.inside.is_none()) { 1.0 } else { 0.0 };
+            let clear = wgpu::Color { r: everywhere(0), g: everywhere(1), b: 0.0, a: 0.0 };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("rig clip masks"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store } })],
+                ..Default::default()
+            });
+            pass.set_viewport(viewport.0, viewport.1, viewport.2, viewport.3, 0.0, 1.0);
+            pass.set_bind_group(0, shared, &[]);
+            pass.set_bind_group(1, &self.mask_target.as_ref().unwrap().group, &[]);
+            pass.set_vertex_buffer(0, self.positions.slice(..));
+            pass.set_vertex_buffer(1, self.vertices.slice(..));
+            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (channel, clip) in &clips_here {
+                for (pipelines, layers) in [(&clips.inside, clip.inside.as_deref().unwrap_or(&[])), (&clips.outside, clip.outside.as_slice())] {
+                    for &i in sequence.iter().filter(|i| layers.contains(i) && !self.spans[**i].is_empty()) {
+                        match picture(i) {
+                            Some(id) => {
+                                pass.set_pipeline(&pipelines[1]);
+                                pass.set_bind_group(2, &self.owned[&(i, id)], &[]);
+                            }
+                            None => pass.set_pipeline(&pipelines[0]),
+                        }
+                        pass.draw_indexed(self.spans[i].clone(), 0, *channel..channel + 1);
+                    }
+                }
+            }
+            if let Some((face, _)) = crown.filter(|(_, back)| clips.within(*back, view)) {
+                pass.set_pipeline(&self.mask);
+                pass.draw_indexed(self.spans[face].clone(), 0, instance(CROWN, 0));
+            }
+        }
+    }
+
     /// What binds a picture of its own drawn for `layer`, made the first time (`uv`: where the
     /// layer's picture lies in it).
     fn own_group(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layer: usize, tex: &crate::arm3d::picture::Tex, uv: [f32; 4]) {
@@ -1264,15 +1436,15 @@ impl Renderer {
     /// (`drawn`); those with a picture of their own (`pictured`) in it, into her canvas.
     /// From the light atlas (`shared` its), on her surface as kept: nothing with a picture of its own.
     #[allow(clippy::too_many_arguments)]
-    fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], reference: u32, pictured: &HashMap<usize, u64>, drawn: &[bool]) {
+    fn redraw(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &Masks, layers: &[(usize, u32)], reference: u32, pictured: &HashMap<usize, u64>, drawn: impl Fn(usize, u32) -> bool) {
         let on_surface = !std::ptr::eq(shared, &self.shared);
         pass.set_stencil_reference(reference);
         pass.set_bind_group(0, shared, &[]);
-        pass.set_bind_group(1, mask, &[]);
+        pass.set_bind_group(1, mask.eye, &[]);
         pass.set_vertex_buffer(0, self.positions.slice(..));
         pass.set_vertex_buffer(1, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for &i in layers.iter().filter(|&&i| i < self.spans.len() && drawn[i] && !(on_surface && pictured.contains_key(&i))) {
+        for &(i, held) in layers.iter().filter(|&&(i, held)| i < self.spans.len() && drawn(i, held) && !(on_surface && pictured.contains_key(&i))) {
             match pictured.get(&i) {
                 Some(id) => {
                     pass.set_pipeline(&self.front_own);
@@ -1281,20 +1453,22 @@ impl Renderer {
                 // Onto her surface as kept, one sample the right way up; else into her canvas.
                 None => pass.set_pipeline(if on_surface { &self.kept_front } else { &self.front }),
             }
-            pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
+            let clipped = mask.clip(pass, i);
+            pass.draw_indexed(self.spans[i].clone(), 0, instance(OWN, held));
+            mask.whole(pass, clipped);
         }
     }
 
     /// Marks the stencil where `layers` are drawn (`redraw` with `CLOTH_DRAWN`, no colour written), as `redraw` has them.
-    fn mark(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &wgpu::BindGroup, layers: &[usize], pictured: &HashMap<usize, u64>, drawn: &[bool]) {
+    fn mark(&self, pass: &mut wgpu::RenderPass, shared: &wgpu::BindGroup, mask: &Masks, layers: &[(usize, u32)], pictured: &HashMap<usize, u64>, drawn: impl Fn(usize, u32) -> bool) {
         let on_surface = !std::ptr::eq(shared, &self.shared);
         pass.set_stencil_reference(STENCIL);
         pass.set_bind_group(0, shared, &[]);
-        pass.set_bind_group(1, mask, &[]);
+        pass.set_bind_group(1, mask.eye, &[]);
         pass.set_vertex_buffer(0, self.positions.slice(..));
         pass.set_vertex_buffer(1, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for &i in layers.iter().filter(|&&i| i < self.spans.len() && drawn[i] && !(on_surface && pictured.contains_key(&i))) {
+        for &(i, held) in layers.iter().filter(|&&(i, held)| i < self.spans.len() && drawn(i, held) && !(on_surface && pictured.contains_key(&i))) {
             match pictured.get(&i) {
                 Some(id) => {
                     pass.set_pipeline(&self.mark_own);
@@ -1302,16 +1476,18 @@ impl Renderer {
                 }
                 None => pass.set_pipeline(if on_surface { &self.kept_mark } else { &self.mark }),
             }
-            pass.draw_indexed(self.spans[i].clone(), 0, 0..1);
+            let clipped = mask.clip(pass, i);
+            pass.draw_indexed(self.spans[i].clone(), 0, instance(OWN, held));
+            mask.whole(pass, clipped);
         }
     }
 
     /// A cloth's triangles `indices` with `pipeline`, the stencil's reference `reference`.
-    fn cloth(&self, pass: &mut wgpu::RenderPass, mask: &wgpu::BindGroup, c: &Cloth, indices: &(wgpu::Buffer, u32), pipeline: &wgpu::RenderPipeline, reference: u32) {
+    fn cloth(&self, pass: &mut wgpu::RenderPass, mask: &Masks, c: &Cloth, indices: &(wgpu::Buffer, u32), pipeline: &wgpu::RenderPipeline, reference: u32) {
         pass.set_pipeline(pipeline);
         pass.set_stencil_reference(reference);
         pass.set_bind_group(0, &self.shared, &[]);
-        pass.set_bind_group(1, mask, &[]);
+        pass.set_bind_group(1, mask.of(c.group.0), &[]);
         pass.set_bind_group(2, &self.owned[&c.group], &[]);
         pass.set_vertex_buffer(0, c.positions.slice(..));
         pass.set_vertex_buffer(1, c.vertices.slice(..));

@@ -161,6 +161,7 @@ Each step ends `done` or `skipped` with a reason:
 | `shared-cut` | Another layer is cut from the same atlas pixels (`recolor`, `assign`'s `from`, `region`'s `layer`, `replace`; for `remove` and `recolor`, also as a layer holding a region of the target, version 9), or a mask lies over a layer `remove` clears a region in, or a mask lies over `assign`'s `from` or `replace`'s layer (version 9). |
 | `reference-missing` | `above`/`below` names no layer, or overlaps the target (`order`, `add`); no layer is `assign`'s `from`, or `region`'s `layer`. |
 | `would-empty` | Removing it would leave no layers. |
+| `holds-others` | Another layer is drawn only inside of it (`remove`; version 10 on, a clip's `inside`, docs/format.md §5.15.2): with it gone that layer would show nowhere. Remove that one first. |
 | `out-of-range` | The moved layers' new `z` would fall outside ±16384 (`order`, `add`, `assign`). |
 | `too-many-parts` | A new moving part would make more than 64 (`motion`, `add`; docs/format.md §5.10). |
 | `exists` | The piece a step would make is there already (`add`, `assign` with a `label`), or the piece joined has every name `assign` gives a layer of it. |
@@ -187,6 +188,11 @@ when a removed layer names the target as its piece, the target's own keys in `tu
 and its entry in the piece table. A coarse class's turn keys are shared with what else wears that class, and a family
 merely spelt like a layer's name is another thing: both stay. The removed layers' pixels stay in the atlas, unused;
 before version 9, and where the target lies in no other layer, the atlas is not changed at all.
+
+From version 10, the removed layers' names go out of `drawing` too (docs/format.md §5.15), which may name no layer that
+is not there: out of what is moved, what is cut, and what others are cut to. A switch or a clip left with no layer to
+move or cut is dropped, and so are a switch whose place was removed and a clip left with nothing to keep off. Skipped
+(`holds-others`) when a layer that stays is drawn only inside of the removed ones.
 
 From version 9, a piece also lies in other layers where their `pieceRegions` say (docs/format.md §5.14.2: a cardigan's
 sleeve in an arm's layer). Removing it clears those pixels in each such layer (every channel to 0) and takes the
@@ -391,7 +397,10 @@ rectangle (`x`, `y`, `w`, `h`), cut pixel (u, v) is drawn at `x + (u − x0 + 0.
 placed as `add` places an image (§4.5, the atlas grown if need be), and a new layer drawn over the canvas that box
 covered, at the source's scale. In the source the moved pixels become clear (all four channels 0).
 
-The new layer is stacked directly over the source, so at rest the figure looks as it did. It is:
+The new layer is stacked directly over the source, so at rest the figure looks as it did. From version 10 it goes into
+`drawing` (docs/format.md §5.15): moved and cut where the source is, or, joining a piece, where that piece's first layer
+is; named beside the source wherever others are cut to that (a cut that keeps the piece it joins inside or outside of
+the source takes it there, not among what is cut); and what is moved to just over the source is moved to over it. It is:
 
 - for a new piece: `name` the id, `role` its class, `depth` the source's (so it keeps its place as the head turns),
   `group` the class's, else (`objects`) the mount's, else the source's; `side` by the id; `phys`, `fade` `null`;

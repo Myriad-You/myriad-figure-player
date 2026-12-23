@@ -731,6 +731,7 @@ impl Side {
                 // Lifted, the portrait's sleeve stops short of a band the gestures draw at the wrist.
                 if !laid && shape.rest_band.is_none() {
                     shape.rest_band = Some(BUST_LIFTED);
+                    shape.rest_over = look::plain_lifted(shape.rest_end);
                 }
                 let view = canvas;
                 let baked = |list: &[Pass], elbow: bool| bake::bake(&shape, px, view, list, elbow);
@@ -749,6 +750,7 @@ impl Side {
                 // (A bust's rest band, set just now, is the bound's too.)
                 let (mut bound, mut g) = made(Tex::sleeve(sleeve.pixels, sleeve.width, sleeve.height), lifted.map(|b| Tex::sleeve(b.pixels, b.width, b.height)), tone, elbow);
                 bound.shape.rest_band = shape.rest_band;
+                bound.shape.rest_over = shape.rest_over;
                 g.bound = Arc::new(bound);
                 self.gestures.push(g);
             }

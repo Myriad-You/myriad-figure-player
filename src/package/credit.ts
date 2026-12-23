@@ -15,5 +15,7 @@ export const ANIME25D_PLAYBACK_VERSION = 7
 /** The current version of the package format (docs/format.md) and its kind: a figure that may be split into pieces. */
 export const ANIME25D_PLAYBACK_CURRENT_KIND = 'myriad-figure' as const
 export const ANIME25D_PLAYBACK_CURRENT_VERSION = 9
+/** Version 10: a version 9 package that also says how its layers change places and are cut to others (`drawing`). */
+export const ANIME25D_PLAYBACK_DRAWING_VERSION = 10
 /** Version 8, the first of the current kind, crediting the works it is made with; it has no pieces. */
 export const ANIME25D_PLAYBACK_CREDITS_VERSION = 8

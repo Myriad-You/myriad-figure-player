@@ -24,7 +24,7 @@ import type { Anime25DInspection } from '../player/playerInspection'
 import type { TouchAtlas, TouchPaintLayer, VisibleTouchHit } from '../player/touchVisibility'
 import type { Anime25DPose } from '../pose/pose'
 import type { PresentedFigure } from '../pose/posePresenter'
-import type { Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
+import type { Anime25DRenderableLayer, Anime25DRendererBindings, Anime25DRenderFrame } from '../render/renderer'
 import type { DrawnFrame } from './drawnFrame'
 import type { LayerDeformationContext } from './layerFrameDeformation'
 import type { PackageState, PreparedSwap, SwapParts } from './playerSwap'
@@ -47,6 +47,7 @@ import { SpinnerSticker } from '../face/spinnerSticker'
 import { bindPoseCorrections, isPoseCorrections } from '../head/poseCorrections'
 import { FigureLighting } from '../light/lightPass'
 import { Anime25DPoseInertia } from '../motion/poseInertia'
+import { drawingOf } from '../package/drawing'
 import { FigureError } from '../package/errors'
 import { readAnime25DPlayback } from '../package/packageFormat'
 import { animationCatchupSeconds, animationElapsedSeconds, animationSubstepCount } from '../player/frameClock'
@@ -55,13 +56,14 @@ import { describeAnime25DPlayback } from '../player/playerDebug'
 import { inspectAnime25DFrame } from '../player/playerInspection'
 import { resolveAnime25DRenderSurface, shouldApplyAnime25DResize } from '../player/runtimePolicy'
 import { touchPointInView } from '../player/touchHitTest'
-import { hitTestVisibleTouch, touchRegionForRole } from '../player/touchVisibility'
+import { drawnTouchLayers, hitTestVisibleTouch, touchRegionForRole } from '../player/touchVisibility'
 import { PosePresenter } from '../pose/posePresenter'
 import { AtlasSamplingProgram } from '../render/atlasSamplingProgram'
 import { BustFade } from '../render/bustFade'
 import { createAnime25DRendererBindings, disposeAnime25DRendererBindings } from '../render/renderer'
 import { compileProgram, createAtlasTexture, loadImage } from '../render/webglRuntime'
 import { drawFrame } from './drawnFrame'
+import { DrawSwitches } from './drawSwitches'
 import { deformLayers, settleDependentLayers } from './layerFrameDeformation'
 import { measurePackage, prepareSwapSteps, releaseSwap } from './playerSwap'
 
@@ -137,6 +139,7 @@ export class Anime25DStage<Measured = unknown> {
   private readonly face: Anime25DFaceFrames
   private readonly poseInertia = new Anime25DPoseInertia()
   private readonly gestureCarry = new Anime25DGestureCarry()
+  private readonly switches = new DrawSwitches()
   private motionEnvelopeProfile!: Anime25DMotionEnvelopeProfile
   private collarClip: CollarClipMesh | null = null
   /** The jewellery's glints, for the outfit taken. */
@@ -351,10 +354,18 @@ export class Anime25DStage<Measured = unknown> {
     }
     this.drawn = null
     this.poses.reset()
+    // Its own switches from the first frame drawn, which may come before a tick.
+    this.switches.step(drawingOf(this.playback)?.switches, this.current, 0)
     // A canvas cleared meanwhile is not left empty for a page that draws no frame of its own next (hidden, or still).
     if (this.owesFrame) {
       this.owesFrame = false
-      this.draw()
+      try {
+        this.draw()
+      }
+      catch (error) {
+        // The outfit is taken all the same: should this ail the next frame too, the page is thrown it there.
+        console.warn('[figure] the canvas a resize cleared is left empty: its frame could not be drawn', error)
+      }
     }
   }
 
@@ -444,9 +455,21 @@ export class Anime25DStage<Measured = unknown> {
     else this.draw()
   }
 
-  /** Each live layer's look for the preview; an addition's opacity is its own drawn layer's. */
+  /** Each live layer's look for the preview, also when the colours of its arms' parts cannot be laid, which throws. */
   private applyPreview(): void {
+    // (An addition's opacity is its own drawn layer's.)
     const added = new Map(this.added.entries.flatMap(({ addition, layer }) => layer ? [[layer, addition] as const] : []))
+    try {
+      this.showMarks(added)
+    }
+    finally {
+      const made = this.armVariants.modelledArms().flatMap(({ arm }) => arm.gestures.map(({ layer }) => layer).filter(layer => layer.ownTexture))
+      applyEditPreview(this.layers, this.editPreview, added, new Set(made))
+    }
+  }
+
+  /** The preview's colours on the parts of the arms' layers that turn with a piece. */
+  private showMarks(added: ReadonlyMap<Anime25DRenderableLayer, unknown>): void {
     const recolor = this.editPreview?.recolor ?? []
     if ((recolor.length > 0 || this.marks.any) && !this.disposed && this.armsIn && this.atlasImage && this.atlasTexture) {
       const { gl, program, atlasImage: atlas, atlasTexture: texture } = this
@@ -454,11 +477,9 @@ export class Anime25DStage<Measured = unknown> {
       const layers = this.layers.filter(layer => !added.has(layer))
       this.marks.show({ gl, layers, sources, patches, atlas, texture, canvasHeight, arm: { gl, atlas, canvasWidth, texture, program } }, recolor)
     }
-    const made = this.armVariants.modelledArms().flatMap(({ arm }) => arm.gestures.map(({ layer }) => layer).filter(layer => layer.ownTexture))
-    applyEditPreview(this.layers, this.editPreview, added, new Set(made))
   }
 
-  /** The preview's additions placed while an outfit is taken, which cannot fail: one that cannot be made is left out. */
+  /** The preview taken on by an outfit being taken, which cannot fail: what of it cannot be made is left out. */
   private takeAdditions(): void {
     try {
       this.placeAdditions(this.editPreview?.added ?? [])
@@ -466,7 +487,12 @@ export class Anime25DStage<Measured = unknown> {
     catch {
       // Only a lost context fails here (previewEdits checked them), and nothing was changed.
     }
-    this.applyPreview()
+    try {
+      this.applyPreview()
+    }
+    catch (error) {
+      console.warn('[figure] a previewed colour is not on the arm: it could not be laid', error)
+    }
   }
 
   /**
@@ -565,7 +591,13 @@ export class Anime25DStage<Measured = unknown> {
 
   private hitAmong(clientX: number, clientY: number, layers: TouchPaintLayer[], opacities?: ReadonlyMap<unknown, number>): VisibleTouchHit | null {
     const point = this.touchable(clientX, clientY)
-    return point && this.touchAtlas ? hitTestVisibleTouch(point.x, point.y, layers, this.touchAtlas, this.renderFrame, opacities) : null
+    if (!point || !this.touchAtlas) return null
+    const drawing = drawingOf(this.playback)
+    if (!drawing) return hitTestVisibleTouch(point.x, point.y, layers, this.touchAtlas, this.renderFrame, opacities)
+    // (Those not asked for still say where the others lie and what they are cut to.)
+    const drawn = drawnTouchLayers(this.touchLayers, drawing, this.switches.now()).filter(({ paint }) => layers.some(layer => layer.paint === paint))
+    const hit = hitTestVisibleTouch(point.x, point.y, drawn, this.touchAtlas, this.renderFrame, opacities)
+    return hit && { ...hit, layerIndex: layers.findIndex(({ paint }) => paint === drawn[hit.layerIndex]!.paint) }
   }
 
   /** The canvas point under a point in client coordinates, while what is drawn there can be told; else null. */
@@ -753,7 +785,7 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
   }
 
   private presented(): PresentedFigure {
-    return { layers: this.layers, collarClip: this.collarClip, armVariants: this.armVariants, atlas: this.atlasTexture, mouth: this.face.mouth }
+    return { drawing: drawingOf(this.playback), layers: this.layers, collarClip: this.collarClip, armVariants: this.armVariants, atlas: this.atlasTexture, mouth: this.face.mouth }
   }
 
   tick(deltaSeconds: number): void {
@@ -859,6 +891,8 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     this.poseInertia.step(this.current, dt, Boolean(this.body.secondaryDeformationFrame.figure?.pitch))
     // The body's small answer to a raised hand (gestureCarry), on top of all the pose's own.
     this.gestureCarry.step(this.current, dt, this.armVariants.raised())
+    // (At once until a frame has been drawn: what is first seen is not seen changing places.)
+    this.switches.step(drawingOf(this.playback)?.switches, this.current, this.drawn ? dt : Infinity)
   }
 
   /**
@@ -953,6 +987,8 @@ if (cleared && this.making && !this.disposed) this.owesFrame = true
     const point = this.body.headPointNow(a.face.x1 - faceWidth * 0.04, a.face.y0 + (a.face.y1 - a.face.y0) * 0.08)
     return {
       layers: drawOrder(this.layers, this.body.secondaryDeformationFrame.standing),
+      drawing: drawingOf(this.playback),
+      switched: this.switches.now(),
       collarClip: this.collarClip,
       renderFrame,
       arms: this.atlasTexture ? this.armVariants.drawnArms() : [],

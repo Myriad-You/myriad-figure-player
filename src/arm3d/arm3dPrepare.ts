@@ -333,6 +333,8 @@ export function* splitArm3DLayerSteps(
 ): Steps<{ hand: Uint8ClampedArray; arm: Uint8ClampedArray; body: Uint8ClampedArray; portraitArm: Float32Array }> {
   const { width: w, height: h, pixels } = layer
   const handCover = coverage(model.handOutline, w, h, scale)
+  // The hand's softened: near 1 only some way in from its outline.
+  const handSoft = coverage(model.handOutline, w, h, scale, 4 * scale)
   const armCover = coverage(model.armOutline, w, h, scale, 2 * scale)
   const armHard = coverage(model.armOutline, w, h, scale)
   const [hx, hy] = model.hand[0]
@@ -413,20 +415,26 @@ export function* splitArm3DLayerSteps(
       )
       // The hand, and the bare forearm the wrist is modelled as: from just past the cuff on, the drawn skin.
       const covered = handCover[p]
-      let handA = covered > 0 ? covered * Math.min(1, Math.max(0, ((x - hx) * fx + (y - hy) * fy) / fl + 0.12 * size) / (0.08 * size)) : 0
+      const handA = covered > 0 ? covered * Math.min(1, Math.max(0, ((x - hx) * fx + (y - hy) * fy) / fl + 0.12 * size) / (0.08 * size)) : 0
+      let foreA = 0
       if (bare) {
         const down = alongFore(x, y)
-        handA = Math.max(handA, bareAt(x, y) * Math.min(1, Math.max(0, (down - model.cuff - 0.02) / 0.05), Math.max(0, (1.04 - down) / 0.04)))
+        foreA = bareAt(x, y) * Math.min(1, Math.max(0, (down - model.cuff - 0.02) / 0.05), Math.max(0, (1.04 - down) / 0.04))
       }
-      if (handA <= 0 && armA <= 0) continue
+      if (handA <= 0 && foreA <= 0 && armA <= 0) continue
       const k = a / 255
       // Only where either picture has anything: within the model's outline but past both (off the figure's edge, the
       // portrait cut there) it is solid black, which the sleeve's texture would take for cloth and a bare forearm wear.
       const have = k + (1 - k) * whole[i + 3] / 255
+      // The hand is where its outline has it: painted away in the arm's picture, it is whole all the same, what is left
+      // over its skin. Not along the outline itself, which can take in what is no hand (a pale fringe left by its cutting out).
+      const fill = handA > 0 ? (1 - have) * Math.max(0, Math.min(1, (handSoft[p] - 0.9) / 0.07)) : 0
       for (let c = 0; c < 3; c += 1) {
-        hand[i + c] = arm[i + c] = have > 0 ? (pixels[i + c] * k + whole[i + c] * (1 - k) * whole[i + 3] / 255) / have : 0
+        const seen = have > 0 ? (pixels[i + c] * k + whole[i + c] * (1 - k) * whole[i + 3] / 255) / have : 0
+        hand[i + c] = fill > 0 ? (seen * have + model.skin[c] * fill) / (have + fill) : have > 0 || handA <= 0 ? seen : model.skin[c]
+        arm[i + c] = seen
       }
-      hand[i + 3] = handA * have * 255
+      hand[i + 3] = Math.max(handA * (have + fill), foreA * have) * 255
       arm[i + 3] = armA * have
     }
   }

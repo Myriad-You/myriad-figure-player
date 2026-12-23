@@ -52,6 +52,9 @@ pub struct Pose {
     /// The layers in the order to draw them, when not as stacked: her neck over her open top
     /// (`RigNeckSurfaceLayout`), and standing, her freer leg over the other (`RigLegOrder`).
     pub order: Option<Vec<usize>>,
+    /// How far each of her package's switches has moved its layers from their place in `order`, 0…1 (docs/format.md
+    /// §5.15.1); empty for a package without any, and then none is moved.
+    pub switched: Vec<f64>,
     /// Her painted mouth, for its block of the atlas, when she has one.
     pub mouth: Option<MouthTexture>,
     /// Her gesture arms modelled in 3D, drawn over her (`drawModelled`).
@@ -247,6 +250,8 @@ pub struct Stage {
     pub(crate) modelled: crate::arm3d::arms::Arms,
     /// How far she may move as drawn: her collar, her clothes, a hand on her head (`RigMotionEnvelope`).
     envelope: Profile,
+    /// How far the package's switches have moved its layers.
+    switches: crate::draw_switches::DrawSwitches,
     /// Which of her two closed-eye drawings shows (`RigClosedEyePresentation`).
     closed_eyes: ClosedEyes,
     /// How much head turn a directed torso turn brings with it (`RigBodyTurnKeyforms.headRidesBody`).
@@ -435,6 +440,7 @@ impl Stage {
             gestures,
             modelled,
             envelope,
+            switches: Default::default(),
             closed_eyes: ClosedEyes::new(playback),
             head_rides_body: head_rides_body(playback),
             posture: Posture::default(),
@@ -586,8 +592,11 @@ impl Stage {
             return None;
         }
         let Drawn { pose, lift, .. } = self.drawn.as_ref()?;
-        // In her own order, not her legs' as they pass (`touchLayers`).
-        let order = crate::pose_key::order(playback);
+        // In her own order, not her legs' as they pass (`touchLayers`), but for what her package's switches have moved:
+        // part way, where most of it is (`drawnTouchLayers`).
+        let shares: Vec<f64> = pose.switched.iter().map(|share| (share + 0.5).floor()).collect();
+        let made = |i: usize| mesh.ranges.get(i).is_some_and(Option::is_some);
+        let order: Vec<usize> = crate::draw_switches::switched_stack(&crate::pose_key::order(playback), playback.drawing.as_deref(), &shares, made, None).into_iter().map(|(i, _)| i).collect();
         let mut opacities = pose.layers.clone();
         let up = crate::arm3d::touch::touched_at(&pose.arms, point.map(f64::from), &mut opacities);
         let hit = |opacities: &[[f32; 4]], among: &[usize]| crate::hit::hit_at(playback, mesh, &self.positions, opacities, pose.bend, lift, Some(among), atlas, point);
@@ -622,6 +631,11 @@ impl Stage {
         let (t, elapsed, d, target, responded) = (frame.t, frame.elapsed, frame.driver, frame.target, frame.followed);
         let dt = elapsed as f32;
         let standing = self.body.is_some();
+        if let Some(drawing) = &playback.drawing {
+            // (At once until she has been drawn: what is first seen is not seen changing places.)
+            let dt = if self.drawn.is_some() { elapsed } else { f64::INFINITY };
+            self.switches.step(&drawing.switches, d[Key::angleX], d[Key::angleY], dt);
+        }
         self.closed_eyes.step(target[Key::eyeOpenL], target[Key::eyeOpenR], elapsed);
         self.jaw = jaw_spring(self.jaw, jaw_goal(d, frame.jaw_boost), elapsed);
         let materials = if drawn { self.mouths.opacities(d, t, self.painted_mouth.is_some()) } else { [0.0; 5] };
@@ -977,6 +991,7 @@ impl Stage {
                 s
             }),
             order: order(playback, self.body.as_ref()),
+            switched: self.switches.now().to_vec(),
             cry: crying(t, d[Key::eyeCry] as f32),
             behind: self.earwear.behind(self.turn.sine()),
             mouth: self.painted_mouth.as_ref().map(|m| m.texture.clone()),

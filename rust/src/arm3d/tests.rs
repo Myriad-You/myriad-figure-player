@@ -557,6 +557,27 @@ fn a_bare_forearm_takes_no_colour_from_where_neither_picture_has_any() {
     assert_eq!(at(x - 4), [0, 0, 0, 0]);
 }
 
+#[test]
+fn a_hand_painted_away_in_its_arms_picture_is_whole_all_the_same_in_its_skin() {
+    use super::prepare::{PortraitOn, split};
+    let mut model = model(&oracle(), "bust");
+    let (x, y) = (model.hand[0][0].round(), model.hand[0][1].round());
+    model.hand_outline = vec![vec![[x - 20.0, y - 20.0], [x + 20.0, y - 20.0], [x + 20.0, y + 20.0], [x - 20.0, y + 20.0]]];
+    model.skin = [240.0, 210.0, 200.0];
+    let (w, h, x, y) = (480, 760, x as usize, y as usize);
+    let none = vec![0u8; w * h * 4];
+    let on = PortraitOn { whole: &none, arm: &none, near: &none };
+    let made = split(&none, w, h, &model, 1.0, &on, false);
+    let at = |from: &[u8], x: usize| <[u8; 4]>::try_from(&from[(y * w + x) * 4..][..4]).unwrap();
+    assert_eq!(at(&made.hand, x), [240, 210, 200, 255]);
+    assert_eq!(at(&made.arm, x), [0; 4], "no cloth of it");
+    // Along its outline, which can take in what is no hand, only what was drawn.
+    assert_eq!(at(&made.hand, x + 19)[3], 0);
+    // Half drawn, it is that over its skin.
+    let drawn = [90u8, 80, 70, 128].repeat(w * h);
+    assert_eq!(at(&split(&drawn, w, h, &model, 1.0, &on, false).hand, x), [165, 145, 135, 255]);
+}
+
 /// Her shoulder before her and her wrist behind her as far as a number goes (a pose a host read may say so): the lift of
 /// her forearm overflows and her hand is of no size, and its mesh is made all the same.
 #[test]
@@ -1746,4 +1767,13 @@ fn asked_for_another_modelled_gesture_as_it_makes_way_the_arm_stays_where_it_han
         run(handPointL, gap);
         assert_eq!(run(handChestL, 150).as_deref(), Some("chest"), "after {gap} frames");
     }
+}
+
+#[test]
+fn a_busts_plain_sleeve_goes_over_into_its_gestures_and_one_trimmed_there_does_not() {
+    use super::look::{band, plain_lifted};
+    assert_eq!([0.49, 0.4, 0.34, 0.33, 0.3].map(plain_lifted), [true, true, true, false, false]);
+    assert_eq!(band(None, false), [0.0; 3]);
+    assert_eq!(band(Some([0.3, 0.62]), true), [0.3, 0.62, 2.0]);
+    assert_eq!(band(Some([0.3, 0.62]), false), [0.3, 0.62, 1.0]);
 }

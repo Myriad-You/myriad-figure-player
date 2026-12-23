@@ -142,7 +142,8 @@ func png(width: Int, height: Int) throws -> Data {
     #expect(asset.document.layers.count == sampleLayers.count)
     #expect(try asset.runtimeDocument().layers[0].piece == "skin")
     #expect(try RigPreviewAsset(playbackData: written(8), atlasData: atlas).runtimeDocument().layers[0].piece == nil)
-    #expect(throws: (any Error).self) { try RigPreviewAsset(playbackData: written(10), atlasData: atlas) }
+    #expect(try RigPreviewAsset(playbackData: written(10), atlasData: atlas).runtimeDocument().layers[0].piece == "skin")
+    #expect(throws: (any Error).self) { try RigPreviewAsset(playbackData: written(11), atlasData: atlas) }
 }
 
 @Test @MainActor func herFigureStepsAndIsDrawnFromAFrameOfDriving() throws {

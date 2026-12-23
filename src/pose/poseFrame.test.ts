@@ -100,3 +100,23 @@ test('how the brows show and how far an arm has to go are taken as they are draw
   assert.deepEqual([poseFits(raised, '1-key', said(undefined)), drawn(said(undefined))], [true, undefined])
   for (const other of [Number.NaN, null, 'x']) assert.equal(poseFits(raised, '1-key', said(other)), false)
 })
+
+test('a pose keeps how far the figure\'s switches had moved, and none for a figure without', () => {
+  const drawing = { version: 1 as const, switches: [{ layers: ['bow'], axis: 'headYaw' as const, past: 0.4, back: 0.3, under: 'hair' }] }
+  const layer = (name: string) => ({ source: { name, role: name }, layerTransform: new Float32Array(9), frameOpacity: 1, deformed: null, rest: null, vertexBuffer: null })
+  const layers = [layer('hair'), layer('bow')]
+  const withSwitch = { ...figure, layers, drawing } as unknown as PoseFigure
+  const { frame } = pose(POSE_VERSION)
+  const take = (switched?: number[]) => capturePose(withSwitch, { layers, collarClip: null, renderFrame: frame, arms: [], sticker: null, drawing, switched } as never, { key: '0-key', time: 0, driver: IDENTITY_DRIVER, mouth: null })
+  const taken = take([0.25])
+  assert.deepEqual([...taken.order], [0, 1], 'the order before the move')
+  assert.deepEqual(taken.switched, [0.25])
+  assert.equal(poseFits(withSwitch, '0-key', taken), true)
+  const drawn = poseFrame(withSwitch, taken)
+  assert.equal(drawn.drawing, drawing)
+  assert.deepEqual(drawn.switched, [0.25])
+  assert.equal('switched' in take(), false)
+  assert.equal(poseFits(withSwitch, '0-key', take()), true, 'a pose that does not say moves none')
+  assert.equal(poseFits(withSwitch, '0-key', { ...taken, switched: [0.25, 1] }), false)
+  assert.equal(poseFits(withSwitch, '0-key', { ...taken, switched: [Number.NaN] }), false)
+})

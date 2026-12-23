@@ -7,7 +7,7 @@ use serde_json::{Map, Number, Value, json};
 
 use crate::record::{Mount, piece_side, role_group};
 use crate::{
-    EDITABLE_ROLES, EditError, Images, MAX_PARTS, Outcome, PartMotion, Skip, atlas, cut_of, editable, field,
+    EDITABLE_ROLES, EditError, Images, MAX_PARTS, Outcome, PartMotion, Skip, atlas, cut_of, draw_as, editable, field,
     has_pieces, image_id, layers, layers_mut, masks, piece_entry, piece_of, place, rect_cut, set_motion, targets,
 };
 
@@ -605,12 +605,15 @@ pub(crate) fn assign(playback: &mut Map<String, Value>, work: &mut Work, step: A
     }
     layer.insert("atlas".into(), shares(room.corner, size, room.atlas));
     layer.insert("strands".into(), json!([]));
+    let name = layer.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
+    let like = joined.and_then(|member| field(&all[member], "name")).unwrap_or(step.from).to_owned();
     let mut all = regridded(all, [width, height], room.atlas, pieces);
     // Drawn directly over the layer it was taken from, where its pixels were.
     if let Err(skip) = place(&mut all, vec![Value::Object(layer)], &[source], true) {
         return Ok(Outcome::Skipped(skip));
     }
     *layers_mut(playback) = all;
+    draw_as(playback, &name, step.from, &like);
     regrid_accents(playback, [width, height], room.atlas);
     let image = work.pixels.as_mut().expect("read above");
     for [u, v] in &taken {

@@ -44,7 +44,7 @@ impl Told {
 pub(crate) fn keep(playback: &mut Playback, manifest: &[u8]) {
     let said = || loose::<Vec<Value>>(loose_fields(manifest_fields(manifest)?.get("anime25dPlayback")?)?.get("layers")?);
     let Some(layers) = said() else { return };
-    let carried = playback.version != 9;
+    let carried = playback.version < 9;
     for (layer, said) in playback.layers.iter_mut().zip(layers) {
         let Value::Object(mut said) = said else { continue };
         if carried {
