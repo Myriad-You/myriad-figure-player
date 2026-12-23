@@ -125,7 +125,7 @@ public struct RigLayerMesh: Sendable {
         // Hair further than about a strand's spacing from that strand goes with her head instead of swinging with the
         // side lock (layerBinding.ts bindHair); all of the layer hangs back from a tilt alike, by its height (RigHairHang).
         let sideLock = frontHair && count == 1 && dynamics[0].lengthRatio > 1
-        let depths = frontHair ? strands : RigHairPhysics.depthLocks(strands,faceHeight: max(1,f.y1 - f.y0))
+        let depths = frontHair ? strands : RigHairPhysics.depthStrands(strands,faceHeight: max(1,f.y1 - f.y0))
         var weights = [Float](repeating: 0,count: r.count * count), along = [Float](repeating: 0,count: r.count)
         var parallax = frontHair ? [Float](repeating: 0,count: r.count) : nil
         for (vertex,p) in r.enumerated() {

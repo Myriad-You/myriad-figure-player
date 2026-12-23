@@ -20,7 +20,7 @@ const layers = [
   layer('front-hair-1', 'front-hair', [150, 20, 120, 300], [[250.3, 31, 289]]),
   // Two strands, shorter than her face.
   layer('front-hair-2', 'front-hair', [60, 30, 150, 200], [[90.7, 31, 181], [161.2, 31, 152]]),
-  // Her back hair: five strands of their own lengths, the first a stray end, its depth measured along the one beside it.
+  // Her back hair: five strands of their own lengths, the first a stray end, its depth measured along a longer strand.
   layer('back-hair', 'back-hair', [20, 10, 260, 360], [[41.5, 200, 204], [98.2, 40, 330], [151, 15, 360], [203.7, 22, 340], [260.4, 60, 300]]),
   // Hair further than about four sigma (two spacings) from every strand is weighed on none: a side lock's goes with her head,
   // a shorter lock's swings with its one strand as far as it would, and a lock of more strands keeps their own
@@ -37,10 +37,12 @@ const layers = [
   // A lock hung well below its strands' roots (more than two rows under them everywhere) is held nowhere: it has no
   // pin at all (null, not a pin of nothing), and all of it moves as far along as it lies.
   layer('front-hair-8', 'front-hair', [60, 160, 180, 100], [[100.5, 40, 250], [200.5, 45, 255]]),
-  // A stray end between two long locks, nearer the second; and rear hair that is short all over, whose strands keep
-  // each its own depth.
+  // A stray end between two long locks; rear hair that is short all over, whose strands keep each its own depth; a
+  // strand of 0.47 face heights, just too long to be a stray end; and a stray end of 0.44 midway between two long locks.
   layer('back-hair-3', 'back-hair', [60, 30, 120, 180], [[70.5, 40, 180], [130.2, 120, 150], [165.7, 60, 200]]),
   layer('back-hair-4', 'back-hair', [60, 30, 120, 90], [[80.5, 40, 100], [150.2, 80, 110]]),
+  layer('back-hair-5', 'back-hair', [60, 30, 120, 180], [[70.5, 40, 180], [130.2, 100, 165.8], [165.7, 60, 200]]),
+  layer('back-hair-6', 'back-hair', [60, 30, 120, 180], [[70, 40, 180], [120, 100, 161.6], [170, 60, 200]]),
 ]
 // The shell of the test manifests (`rust/src/tests/tests.rs`, `shell`), its hairline pin on: held along the locks' roots.
 const shellProfile = {

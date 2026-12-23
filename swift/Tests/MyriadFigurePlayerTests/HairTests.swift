@@ -101,14 +101,14 @@ private func expectedWeights(_ mesh: RigLayerMesh, ratio: Double, sideLock: Bool
 /// weight on each strand and how far along them it lies (`bindHair`); a front lock's hold at her hairline
 /// (`sampleAnime25DHairlinePinWeights`, as layerGpuAssembly binds it: on a front lock only); and how far each vertex may be
 /// moved back into shape (`bindHairSurface`'s `mobility`), and where it is put when swung inside out (`constrainHairSurface`). Its layers: a side lock, a lock of two strands, back hair of
-/// five, back hair with a stray end among longer strands and short all over, three whose far hair lies past every strand's reach, and two whose hairline there is its nearest strand's root;
+/// five, back hair with a stray end among longer strands, with one just too long to be one, and short all over, three whose far hair lies past every strand's reach, and two whose hairline there is its nearest strand's root;
 /// and one held at a rectangle about her hairline (`mode: 'rectangle'`), in its corners as along its sides; and one
 /// under each held nowhere, with no pin at all.
 @Test func hairIsBoundToItsStrandsToTheBitAsTheWebBindsIt() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     let oracle = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: repository.appending(path: "rust/fixtures/hair-oracle.json")))
     guard case .array(let shells) = oracle["shells"] else { Issue.record("no shells"); return }
-    #expect(shells.map { $0["layers"].array.count } == [11, 2])
+    #expect(shells.map { $0["layers"].array.count } == [13, 2])
     var unheld: [String] = []
     func bits(_ v: JSONValue) -> [UInt32]? {
         guard case .array(let a) = v else { return nil }

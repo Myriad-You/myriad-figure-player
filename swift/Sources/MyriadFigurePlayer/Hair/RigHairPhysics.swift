@@ -88,16 +88,22 @@ public enum RigHairPhysics {
             return tied(s) && paired ? Character(frequencyScale: 0.85,dampingRatioScale: 0.4) : nil
         }
     }
-    /// layerBinding.ts STRAY_STRAND: a strand of rear hair shorter than this, in face heights, is a stray end: it swings as
-    /// short hair does, but does not say how far down the hair a vertex is. A vertex has one depth, averaged over the locks
-    /// it follows; averaged with a lock a few pixels long, it ran from root to end within a row or two of the mesh, and the
-    /// swing of the long lock beside it folded the hair there.
-    static let strayStrand = 0.45
-    /// layerBinding.ts depthLocks: for each strand of rear hair, the lock its depth is measured along: itself, or for a
-    /// stray end the nearest that is not.
-    static func depthLocks(_ strands: [Strand], faceHeight: Double) -> [Strand] {
-        let long = strands.filter { $0.tipY - $0.rootY >= strayStrand * faceHeight }
-        return strands.map { s in long.min { abs($0.x - s.x) < abs($1.x - s.x) } ?? s }
+    /// layerBinding.ts STRAY_STRAND: a strand of rear hair shorter than this, in face heights, is a stray end. A vertex has
+    /// one depth down the hair, averaged over the strands it follows; averaged with a strand a few pixels long, it ran from
+    /// root to end within a row or two of the mesh, and the swing of the long lock beside it folded the hair there. So depth
+    /// beside a stray end is measured along a longer strand: longer by strayRun times what it is short of this length,
+    /// strayRise of that above its root and the rest below its end. Most of the way down to its root the hair still stays
+    /// with her head; its own end is less than the whole way down, and swings less than it did.
+    static let strayStrand = 0.45, strayRun = 3.0, strayRise = 0.15
+    /// layerBinding.ts depthStrands: rear hair's strands as depth is measured along them: stray ends made longer, unless
+    /// every strand is one.
+    static func depthStrands(_ strands: [Strand], faceHeight: Double) -> [Strand] {
+        func missing(_ s: Strand) -> Double { strayStrand * faceHeight - (s.tipY - s.rootY) }
+        if strands.allSatisfy({ missing($0) > 0 }) { return strands }
+        return strands.map { s in
+            let more = strayRun * max(0,missing(s))
+            return Strand(x: s.x,rootY: s.rootY - strayRise * more,tipY: s.tipY + (1 - strayRise) * more)
+        }
     }
     /// `/^front-hair-(\d+)$/` then `Number(...)`.
     private static func lockNumber(_ name: String?) -> Double? {

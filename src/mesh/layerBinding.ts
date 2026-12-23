@@ -18,12 +18,17 @@ import { buildGarmentMesh } from './garmentMesh'
 import { evenLayerCell, GARMENT_MESH_ROLES, resolveLayerGrid } from './layerGrid'
 
 /**
- * A strand of rear hair shorter than this, in face heights, is a stray end: it swings as short hair does, but does
- * not say how far down the hair a vertex is. A vertex has one depth, averaged over the locks it follows; averaged
- * with a lock a few pixels long, it ran from root to end within a row or two of the mesh, and the swing of the long
- * lock beside it folded the hair there.
+ * A strand of rear hair shorter than this, in face heights, is a stray end. A vertex has one depth down the hair,
+ * averaged over the strands it follows; averaged with a strand a few pixels long, it ran from root to end within a row
+ * or two of the mesh, and the swing of the long lock beside it folded the hair there. So depth beside a stray end is
+ * measured along a longer strand: longer by STRAY_RUN times what it is short of this length, STRAY_RISE of that above
+ * its root and the rest below its end. Most of the way down to its root the hair still stays with the head, as it did
+ * (measured along the long lock instead, hair outside the ears was drawn in behind them); its own end is less than
+ * the whole way down, and swings less than it did.
  */
 const STRAY_STRAND = 0.45
+const STRAY_RUN = 3
+const STRAY_RISE = 0.15
 
 export type Anime25DLayerSpringBinding = Anime25DHairSpringBinding
 
@@ -196,11 +201,14 @@ function layerGridAxis(
   return unique
 }
 
-/** For each strand of rear hair, the lock its depth is measured along: itself, or for a stray end the nearest that is not. */
-function depthLocks(strands: Anime25DPlaybackLayer['strands'], faceHeight: number): Anime25DPlaybackLayer['strands'] {
-  const long = strands.filter(strand => strand.tipY - strand.rootY >= STRAY_STRAND * faceHeight)
-  if (long.length === 0) return strands
-  return strands.map(strand => long.reduce((near, lock) => Math.abs(lock.x - strand.x) < Math.abs(near.x - strand.x) ? lock : near))
+/** Rear hair's strands as depth is measured along them: stray ends made longer, unless every strand is one. */
+function depthStrands(strands: Anime25DPlaybackLayer['strands'], faceHeight: number): Anime25DPlaybackLayer['strands'] {
+  const missing = strands.map(strand => STRAY_STRAND * faceHeight - (strand.tipY - strand.rootY))
+  if (missing.every(length => length > 0)) return strands
+  return strands.map((strand, index) => {
+    const more = STRAY_RUN * Math.max(0, missing[index])
+    return { x: strand.x, rootY: strand.rootY - STRAY_RISE * more, tipY: strand.tipY + (1 - STRAY_RISE) * more }
+  })
 }
 
 function bindHair(
@@ -244,7 +252,7 @@ function bindHair(
   }
   const sigma = spacing * 0.6
   const referenceHeight = Math.max(1, face.y1 - face.y0)
-  const locks = frontHair ? strands : depthLocks(strands, referenceHeight)
+  const depths = frontHair ? strands : depthStrands(strands, referenceHeight)
   const dynamics = strands.map((strand) =>
     hairStrandDynamics(strand.rootY, strand.tipY, referenceHeight),
   )
@@ -286,15 +294,15 @@ function bindHair(
         const weightIndex = vertex * strandCount + strand
         strandWeights[weightIndex] /= total
         const normalizedWeight = strandWeights[weightIndex]
-        rootY += normalizedWeight * locks[strand].rootY
-        tipY += normalizedWeight * locks[strand].tipY
+        rootY += normalizedWeight * depths[strand].rootY
+        tipY += normalizedWeight * depths[strand].tipY
         strandWeights[weightIndex] =
           normalizedWeight * reach * dynamics[strand].amplitudeScale
       }
     } else {
       strandWeights[vertex * strandCount] = sideLock ? 0 : dynamics[0].amplitudeScale
-      rootY = locks[0].rootY
-      tipY = locks[0].tipY
+      rootY = depths[0].rootY
+      tipY = depths[0].tipY
     }
     alongStrand[vertex] = clamp(
       (y - rootY) / Math.max(1, tipY - rootY),

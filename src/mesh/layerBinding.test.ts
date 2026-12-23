@@ -76,20 +76,58 @@ test('what is not a garment, or has lines of its own laid through it, keeps its 
   assert.ok(!even(inputOf(layerOf('bottomwear'), disc())))
 })
 
-test('a stray end in rear hair does not cut the depth of the long lock beside it short', () => {
-  const lock = (x: number, rootY: number, length: number) => ({ x, rootY, tipY: rootY + length })
-  const long = [lock(300, 620, 360), lock(400, 610, 380), lock(500, 620, 360)]
-  const stray = lock(210, 780, 8)
-  /** The most the depth grows from one row of the mesh to the next, in the column nearest `x`. */
-  const steepest = (role: string, strands: Anime25DPlaybackLayer['strands'], x: number): number => {
-    const { rest, alongStrand } = buildAnime25DLayerBinding(inputOf(layerOf(role, { phys: 'hair', strands })))
+test('depth beside a stray end of rear hair runs out over a longer way than the strand is', () => {
+  const faceHeight = 400
+  const lock = (x: number, rootY: number, length: number) => ({ x, rootY, tipY: rootY + length * faceHeight })
+  const long = [lock(300, 620, 0.9), lock(400, 610, 0.95), lock(500, 620, 0.9)]
+  /** Depth down the column of the mesh nearest `x`, row by row. */
+  const depths = (role: string, strands: Anime25DPlaybackLayer['strands'], x: number): { y: number, along: number }[] => {
+    const input = inputOf(layerOf(role, { phys: 'hair', strands }))
+    const { rest, alongStrand } = buildAnime25DLayerBinding({ ...input, face: { ...input.face, y0: 0, y1: faceHeight } })
     const vertices = Array.from(alongStrand!, (along, i) => ({ x: rest[i * 2]!, y: rest[i * 2 + 1]!, along }))
     const column = vertices.reduce((near, v) => Math.abs(v.x - x) < Math.abs(near - x) ? v.x : near, Infinity)
-    const rows = vertices.filter(v => v.x === column).toSorted((a, b) => a.y - b.y)
-    return Math.max(...rows.slice(1).map((v, i) => v.along - rows[i]!.along))
+    return vertices.filter(v => v.x === column).toSorted((a, b) => a.y - b.y)
   }
-  assert.ok(Math.abs(steepest('back-hair', [stray, ...long], 210) - steepest('back-hair', long, 300)) < 0.02)
-  // Front hair keeps each strand's own depth, and so does rear hair that is short all over.
-  assert.ok(steepest('front-hair', [stray, ...long], 210) > 0.5)
-  assert.ok(steepest('back-hair', [stray, lock(400, 780, 12)], 210) > 0.5)
+  const steepest = (rows: { along: number }[]): number => Math.max(...rows.slice(1).map((v, i) => v.along - rows[i]!.along))
+  const at = (rows: { y: number, along: number }[], y: number): number => rows.find(v => v.y >= y)!.along
+  const [flat, own] = ['back-hair', 'front-hair'].map(role => depths(role, [lock(210, 780, 0.02), ...long], 210)) as [{ y: number, along: number }[], { y: number, along: number }[]]
+  // A few pixels long at the edge: from root to end within a row by its own length, no steeper than short hair now.
+  assert.ok(steepest(own) > 0.5)
+  assert.ok(steepest(flat) < 0.2, `${steepest(flat)}`)
+  // Down to near its root the hair still stays with the head, and it still swings below.
+  assert.equal(at(flat, 650), 0)
+  assert.ok(at(flat, 860) > 0.2)
+  // Between two long locks as well.
+  const between = [lock(250, 620, 0.9), lock(330, 780, 0.02), lock(410, 610, 0.95), lock(490, 620, 0.9)]
+  assert.ok(steepest(depths('back-hair', between, 330)) < 0.5 * steepest(depths('front-hair', between, 330)))
+  // Short of 0.45 face heights only, and the more the shorter it is: no step where that begins.
+  const beside = (length: number): number[] => depths('back-hair', [lock(210, 700, length), ...long], 210).map(v => v.along)
+  const drawn = (length: number): number[] => depths('front-hair', [lock(210, 700, length), ...long], 210).map(v => v.along)
+  const apart = (a: number[], b: number[]): number => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)))
+  assert.deepEqual(beside(0.46), drawn(0.46))
+  assert.ok(apart(beside(0.44), drawn(0.44)) > 0.005)
+  assert.ok(apart(beside(0.44), beside(0.46)) < 0.06)
+  // Rear hair that is short all over keeps each strand's own depth.
+  const short = [lock(210, 700, 0.02), lock(400, 700, 0.44)]
+  assert.deepEqual(depths('back-hair', short, 210), depths('front-hair', short, 210))
+})
+
+test('short rear hair between low twin tails still swings, wherever the tails are tied', () => {
+  const faceHeight = 400
+  const input = inputOf(layerOf('back-hair', { phys: 'hair' }))
+  /** Depth at every vertex, with tails tied at `tie` either side of short hair that hangs from 640 to 760. */
+  const depth = (tie: number): Float32Array => {
+    const strands = [{ x: 220, rootY: tie, tipY: tie + 380 }, { x: 350, rootY: 640, tipY: 760 }, { x: 450, rootY: 640, tipY: 760 }, { x: 580, rootY: tie, tipY: tie + 380 }]
+    return buildAnime25DLayerBinding({ ...input, source: { ...input.source, strands }, face: { ...input.face, y0: 0, y1: faceHeight } }).alongStrand!
+  }
+  const { rest } = buildAnime25DLayerBinding(input)
+  const end = Array.from({ length: rest.length / 2 }, (_, i) => i).reduce((near, i) => Math.hypot(rest[i * 2]! - 400, rest[i * 2 + 1]! - 760) < Math.hypot(rest[near * 2]! - 400, rest[near * 2 + 1]! - 760) ? i : near, 0)
+  // From tied well above the short hair to tied below all of it: it swings throughout, and no vertex's depth jumps on the way.
+  let before = depth(500)
+  for (let tie = 502; tie <= 820; tie += 2) {
+    const now = depth(tie)
+    assert.ok(now[end]! > 0.3, `${tie}: ${now[end]}`)
+    now.forEach((along, i) => assert.ok(Math.abs(along - before[i]!) < 0.02, `${tie}: vertex ${i}`))
+    before = now
+  }
 })
