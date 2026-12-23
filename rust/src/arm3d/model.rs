@@ -127,6 +127,9 @@ pub(crate) struct Shape {
     /// A standing figure's short sleeve with something worn on its shoulder, set once its picture
     /// is read.
     pub(crate) worn: bool,
+    /// A bust's sleeve goes over into its gesture's from where `rest_band` begins (`plain_lifted`; set
+    /// as it is bound).
+    pub(crate) rest_over: bool,
 }
 
 impl Shape {
@@ -171,6 +174,7 @@ impl Shape {
             hand: place(&model.hand),
             rest_hand: model.rest_hand.as_deref().map(place),
             worn: false,
+            rest_over: false,
         }
     }
 }

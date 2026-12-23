@@ -645,7 +645,10 @@ extension Arm3D {
                                            made: { made($0, $1, $2, nil) }))
                 } else {
                     // Lifted, the portrait's sleeve stops short of a band the gestures draw at the wrist.
-                    if !laid && shape.restBand == nil { shape.restBand = P2(bustLifted.0, bustLifted.1) }
+                    if !laid && shape.restBand == nil {
+                        shape.restBand = P2(bustLifted.0, bustLifted.1)
+                        shape.restOver = plainLifted(shape.restEnd)
+                    }
                     let view = canvas
                     let bakeShape = shape
                     func baked(_ list: [BakePass], _ elbow: Bool) -> Baked { bake(bakeShape, px: px, view: view, passes: list, elbow: elbow) }
@@ -661,6 +664,7 @@ extension Arm3D {
                     var g = made(Tex.sleeve(sleeve.pixels, sleeve.width, sleeve.height), lifted.map { Tex.sleeve($0.pixels, $0.width, $0.height) }, tone, elbow)
                     var parts = g.bound.parts
                     parts.shape.restBand = bakeShape.restBand
+                    parts.shape.restOver = bakeShape.restOver
                     g.bound = Bound(parts)
                     gestures.append(g)
                 }

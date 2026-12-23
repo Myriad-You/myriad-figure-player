@@ -416,8 +416,7 @@ extension Arm3D {
             s.set(Self.maskRect, bound.maskRect)
             s.set(Self.b, 0.26, d.restEnd, bareFromElbow(d) ? 0.5 : 1, d.restCuff == nil ? 0 : 1)
             func band(_ b: Bound) -> V3 {
-                guard b.lifted != nil, let r = b.shape.restBand else { return .zero }
-                return V3(r.x, r.y, 1)
+                Arm3D.band(b.lifted == nil ? nil : b.shape.restBand, over: b.shape.restOver)
             }
             let mine = band(bound)
             s.set(Self.band, mine.x, mine.y, mine.z, bound.ink ?? armInk)
