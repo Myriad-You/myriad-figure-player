@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test'
 import type { Anime25DPlaybackLayer } from '../package/types'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -80,9 +81,14 @@ test('what lies between is carried by the swing about it, and keeps its own plac
 
 test('a standing figure\'s back hair moves as recorded for the native ports (hair-motion-oracle.ts standing)', async (t) => {
   const oracle = JSON.parse(readFileSync(new URL('../../rust/fixtures/hair-standing-oracle.json', import.meta.url), 'utf8'))
-  const [run] = oracle.runs
   const restore = installStagePage(fakePage({ width: 64, height: 64 }))
   t.after(restore)
+  // Turned and nodded by keys, in finer cells; by the computed head, in those it swings by.
+  assert.equal(oracle.runs.length, 2)
+  for (const [run, cells] of [[oracle.runs[0], 3], [oracle.runs[1], 1]]) await movesAsRecorded(t, oracle, run, cells)
+})
+
+async function movesAsRecorded(t: TestContext, oracle: any, run: any, cells: number): Promise<void> {
   const player = new FigurePlayer(fakeCanvas(newGlLedger()), run.playback, undefined, () => 0.5)
   t.after(() => player.dispose())
   player.resize(300, 400, 1)
@@ -99,12 +105,14 @@ test('a standing figure\'s back hair moves as recorded for the native ports (hai
     const off = hair.placed.reduce((most, value, n) => Math.max(most, Math.abs(value - placed[n])), 0)
     assert.ok(off < 1e-3, `frame ${index}: ${off}`)
     // Turned, it is a curve between the vertices it swings by, not the flat cell they would draw.
-    const across = Math.round((run.playback.layers[0].w) / 18) * 3 + 1
+    const across = Math.round((run.playback.layers[0].w) / 18) * cells + 1
+    assert.equal(hair.rest[across * 2], hair.rest[0])
+    if (cells === 1) return
     for (let v = across * 6; v + 3 < across * 7; v += 3) {
       const [a, b, c] = [v, v + 1, v + 3].map(n => hair.placed[n * 2])
       finer = Math.max(finer, Math.abs(b - (a * 2 + c) / 3))
     }
   })
   assert.equal(next, run.samples.length)
-  assert.ok(finer > 0.1, `${finer}`)
-})
+  if (cells > 1) assert.ok(finer > 0.1, `${finer}`)
+}

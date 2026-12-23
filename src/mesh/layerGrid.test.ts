@@ -1,11 +1,13 @@
 import type { Anime25DPlaybackLayer } from '../package/types'
 import type { Anime25DLayerBindingInput } from './layerGrid'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { MAX_CONTACT_LINES } from '../clothes/collarContact'
 import { largestPieces, splitHangingParts } from '../clothes/partSplit'
 import { ANIME25D_LAYER_DESCRIPTORS } from '../package/anime25d'
 import { anime25DLayerGroup } from '../package/anime25dLayerSemantics'
+import { isAnime25DPlayback } from '../package/types'
 import { buildAnime25DLayerBinding } from './layerBinding'
 import { layerMeshVertexBound } from './layerGrid'
 
@@ -32,6 +34,23 @@ test('no layer is meshed past its bound, whatever it is', () => {
       }
     }
   }
+})
+
+test('a standing figure\'s keyed back hair is meshed within its bound, and counted at its finest wherever the package has keys', () => {
+  const back = { ...layerOf('back-hair', 370, 370), phys: 'hair' }
+  const input: Anime25DLayerBindingInput = { source: back, canvasWidth: 1200, face: { ...face, x0: 450, x1: 550 }, layerZ: 0, figure: true, hairKeyed: true }
+  const vertices = buildAnime25DLayerBinding(input).rest.length / 2
+  assert.ok(vertices > 4 * layerMeshVertexBound({ ...input, hairKeyed: false }), `${vertices}`)
+  assert.ok(vertices <= layerMeshVertexBound(input))
+  // A package whose meshes fit in memory but for its hair's finer cells: refused with keys, taken without.
+  const { runs: [{ playback }] } = JSON.parse(readFileSync(new URL('../../rust/fixtures/hair-standing-oracle.json', import.meta.url), 'utf8'))
+  const layer = { ...playback.layers[0], x: 0, y: 0, atlas: { x: 0, y: 0, w: 0.05, h: 0.05 } }
+  const locks = Array.from({ length: 124 }, (_, n) => ({ ...layer, name: `back-hair-${n}`, w: 324, h: 380 }))
+  const hats = Array.from({ length: 4 }, (_, n) => ({ ...layer, name: `hat-${n}`, role: 'headwear', phys: null, strands: [], w: 800, h: 800 }))
+  const { turnKeyforms, ...unkeyed } = { ...playback, layers: [...locks, ...hats] }
+  assert.equal(isAnime25DPlayback(playback), true)
+  assert.equal(isAnime25DPlayback(unkeyed), true)
+  assert.equal(isAnime25DPlayback({ ...unkeyed, turnKeyforms }), false)
 })
 
 test('a piece cut out of its host is meshed within its bound too', () => {

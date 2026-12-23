@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bindAttachmentTurn, bindTurnKeyform, deformAttachmentTurn, isAnime25DTurnKeyforms, turnKeyformFamily, turnKeyformMultiply, turnKeyformOffset } from './turnKeyforms'
+import { bindAttachmentTurn, bindTurnKeyform, deformAttachmentTurn, isAnime25DTurnKeyforms, turnKeyformFamily, turnKeyformMultiply, turnKeyformOffset, turnsAndNodsByKey } from './turnKeyforms'
 
 function lattice(grid: number, back: (x: number, y: number) => [number, number]) {
   const box: [number, number, number, number] = [0, 0, 100, 100]
@@ -20,6 +20,16 @@ test('every drawing of one eye turns with that eye', () => {
   assert.equal(turnKeyformFamily({ group: 'body', role: 'neck', side: null }), 'neck')
   assert.equal(turnKeyformFamily({ group: 'body', role: 'neckwear', side: null }), 'neckwear')
   assert.equal(turnKeyformFamily({ group: 'body', role: 'topwear', side: null }), null)
+})
+
+test('a layer turns and nods by keys only where both ways of both are keyed', () => {
+  const one = lattice(3, () => [1, 0])
+  const hair = { group: 'head', role: 'back-hair', side: null }
+  const keyed = (key: object) => turnsAndNodsByKey({ 'back-hair': { plus: one, minus: one, ...key } }, hair)
+  assert.equal(keyed({ up: one, down: one }), true)
+  assert.deepEqual([keyed({}), keyed({ up: one }), keyed({ down: one })], [false, false, false])
+  assert.equal(turnsAndNodsByKey(undefined, hair), false)
+  assert.equal(turnsAndNodsByKey({ face: { plus: one, minus: one, up: one, down: one } }, hair), false)
 })
 
 test('an iris turns by its own key where one was measured, else with its eye', () => {
