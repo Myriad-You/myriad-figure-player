@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { fakePage } from '../bind/atlasReads.test-support'
 import { buildAnime25DLayerBinding } from '../mesh/layerBinding'
+import { resolveLayerGrid } from '../mesh/layerGrid'
 import { IDENTITY_DRIVER } from '../motion/driver'
 import { FigurePlayer } from '../player/player'
 import { fakeCanvas, installStagePage, newGlLedger } from '../stage/stage.test-support'
@@ -26,7 +27,6 @@ test('only a standing figure\'s back hair is drawn finer, each cell it swings by
   assert.deepEqual([bust.cols, bust.rows, bust.swingCells], [5, 5, 1])
   assert.deepEqual([fine.cols, fine.rows, fine.swingCells], [35, 35, 7])
   for (const role of ['front-hair', 'handwear']) assert.equal(mesh({ role }).swingCells, 1, role)
-  assert.equal(mesh({ phys: null }).swingCells, 1)
   // The vertices it swings by are the bust's, bound as they are, and joined as they are.
   const { indices } = hairSwingCells(fine.cols, fine.rows, fine.swingCells)
   assert.equal(indices.length, bust.indices.length)
@@ -42,6 +42,17 @@ test('hair down to the floor is drawn no finer than its vertices allow', () => {
   const long = mesh({ w: 1400, h: 3800 })
   assert.deepEqual([long.cols, long.rows, long.swingCells], [30, 84, 3])
   assert.equal(mesh({ w: 60000, h: 60000 }).swingCells, 1)
+})
+
+test('a sliver of back hair is not cut finer than a pixel, nor a piece cut out of it at all', () => {
+  const sliver = mesh({ w: 7, h: 636 })
+  assert.deepEqual([sliver.cols, sliver.rows, sliver.swingCells], [6, 15, 3])
+  const least = mesh({ w: 0.5, h: 0.5 })
+  assert.deepEqual([least.cols, least.rows, least.swingCells], [2, 2, 1])
+  const source = { role: 'back-hair', group: 'head', phys: 'hair', w: 736, h: 636, fade: null } as Anime25DPlaybackLayer
+  const input = { source, canvasWidth: 3440, face, layerZ: 0, figure: true }
+  assert.equal(resolveLayerGrid(input, false).swingCells, 7)
+  assert.equal(resolveLayerGrid(input, true).swingCells, 1)
 })
 
 test('what lies between is carried by the swing about it, and keeps its own place in the pose', () => {

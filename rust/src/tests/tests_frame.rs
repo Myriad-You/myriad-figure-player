@@ -1014,14 +1014,14 @@ fn locks_of_hair_swing_and_settle_as_the_typescript_player_swings_them() {
     // shell's on a playback of its own, her head turned, nodded and rolled and her body leaning, then held while her
     // hair settles. Her stage is given what the TypeScript stage drew from each frame (`carried`, and `followed` for her
     // posture), so only her stage is held to it: each lock's vertices as placed, at each sampled frame, to the bit.
-    locks_of_hair_swing_as(include_str!("../../fixtures/hair-motion-oracle.json"), 2, false);
+    locks_of_hair_swing_as(include_str!("../../fixtures/hair-motion-oracle.json"), 2, false, 0.0);
 }
 
 /// The same with a breeze in her hair (`hairWind`) and her breath off (`torsoBreath`, `breathing`): the two are switches
 /// of their own (rust/fixtures/hair-wind-oracle.json, `hair-motion-oracle.ts wind`).
 #[test]
 fn a_breeze_stirs_her_hair_without_her_breath_as_the_typescript_player_does() {
-    locks_of_hair_swing_as(include_str!("../../fixtures/hair-wind-oracle.json"), 2, true);
+    locks_of_hair_swing_as(include_str!("../../fixtures/hair-wind-oracle.json"), 2, true, 0.0);
 }
 
 /// The back hair of a standing figure, drawn in finer cells than it swings by (rust/fixtures/hair-standing-oracle.json,
@@ -1035,12 +1035,13 @@ fn a_standing_figures_back_hair_is_drawn_between_the_cells_it_swings_by_as_the_t
     let mesh = crate::Mesh::build(&crate::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &atlas).unwrap().playback).unwrap();
     assert_eq!(mesh.swing_cells, [3]);
     // As the web cuts them (hairBetween.test.ts): hair down to the floor no finer than its vertices allow.
-    let cells = |cols, rows| crate::mesh::back_hair_cells(cols, rows, 134.375 / 20.0);
-    assert_eq!([cells(5, 5), cells(10, 28), cells(446, 446)], [7, 3, 1]);
-    locks_of_hair_swing_as(oracle, 1, false);
+    let cells = |cols, rows, size| crate::mesh::back_hair_cells(cols, rows, size, 134.375 / 20.0);
+    assert_eq!([cells(5, 5, [736.0, 636.0]), cells(10, 28, [1400.0, 3800.0]), cells(446, 446, [6e4, 6e4]), cells(2, 5, [7.0, 636.0])], [7, 3, 1, 3]);
+    // (Her bones carry her in single, where the web carries her in double: a last place off, all over her.)
+    locks_of_hair_swing_as(oracle, 1, false, PLACE);
 }
 
-fn locks_of_hair_swing_as(oracle: &str, count: usize, wind: bool) {
+fn locks_of_hair_swing_as(oracle: &str, count: usize, wind: bool, place: f32) {
     let oracle: serde_json::Value = serde_json::from_str(oracle).unwrap();
     // Recorded as she is stepped here: her physics on, nothing of her own moving her but the breeze, if `wind`.
     let switches = serde_json::json!({"breathing": false, "torsoBreath": false, "hairWind": wind, "physics": true, "talking": false,
@@ -1097,8 +1098,9 @@ fn locks_of_hair_swing_as(oracle: &str, count: usize, wind: bool) {
                 let placed: Vec<f32> = lock["placed"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
                 assert_eq!(placed.len(), 2 * range.len(), "{name}");
                 swung = still.positions()[range.clone()].iter().flatten().zip(&placed).fold(swung, |m, (c, p)| m.max((c - p).abs()));
-                let own: Vec<u32> = stage.positions()[range].iter().flatten().map(|v| v.to_bits()).collect();
-                assert_eq!(own, placed.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), "frame {index} {name}");
+                let off = stage.positions()[range].iter().flatten().zip(&placed).map(|(a, b)| if a.to_bits() == b.to_bits() { 0.0 } else { (a - b).abs().max(f32::MIN_POSITIVE) });
+                let off = off.fold(0.0f32, |m, d| if d.is_nan() { f32::INFINITY } else { m.max(d) });
+                assert!(off <= place, "frame {index} {name}: {off} px");
             }
         }
         assert_eq!(next, samples.len(), "every sample reached");

@@ -56,7 +56,8 @@ pub struct Mesh {
     /// garment meshed along its drawing (`garment_mesh`) keeps its even cells for that.
     pub host_indices: Vec<u32>,
     /// Each such layer's even cells: none for a layer ridden on the triangles it is drawn with.
-    pub hosts: Vec<Option<Host>>,    /// Per layer, how many of its grid's cells, each way, make one of those its hair swings by (`swingCells`): 1 for most.
+    pub hosts: Vec<Option<Host>>,
+    /// Per layer, how many of its grid's cells, each way, make one of those its hair swings by (`swingCells`): 1 for most.
     pub(crate) swing_cells: Vec<usize>,
     /// Her neck drawn through her front collar's opening instead of its own grid, if she has one.
     pub clip: Option<Clip>,
@@ -82,19 +83,23 @@ pub struct Clip {
     pub indices: Range<u32>,
 }
 
-/// A standing figure's back hair turns with her head as a surface seen from the side: canvas-sized cells, a fifth of her
-/// face each, would draw the crown and the long locks as a few straight pieces. So each cell her hair swings by is drawn as
+/// A standing figure's back hair turns with her head as a surface seen from the side: canvas-sized cells, a fifth to a
+/// third of her face each, would draw the crown and the long locks as a few straight pieces. So each cell her hair swings by is drawn as
 /// several, about this share of her face's width; the swing stays with the cells it had (`Mesh::swing_cells`), whose size
-/// its strands' weights and its surface's limits were made for. A layer comes to no more than this many vertices by it.
-/// (`FIGURE_BACK_HAIR_CELL`, `BACK_HAIR_VERTICES`.)
+/// its strands' weights and its surface's limits were made for. A layer comes to no more than this many vertices by it, and
+/// a cell to no less than a pixel (lines much closer are laid as one). (`FIGURE_BACK_HAIR_CELL`, `BACK_HAIR_VERTICES`.)
 const FIGURE_BACK_HAIR_CELL: f64 = 0.05;
 const BACK_HAIR_VERTICES: usize = 4096;
 
-/// How many cells each way one of `cols` by `rows` is drawn as: `wanted`, or as many as leave the layer within its vertices
-/// (`backHairCells`).
-pub(crate) fn back_hair_cells(cols: usize, rows: usize, wanted: f64) -> usize {
+/// How many cells each way one of `cols` by `rows` is drawn as: `wanted`, or as many as leave a layer of this size within
+/// its limits (`backHairCells`).
+pub(crate) fn back_hair_cells(cols: usize, rows: usize, [w, h]: [f64; 2], wanted: f64) -> usize {
     let mut cells = (wanted.round() as usize).max(1);
-    while cells > 1 && (cols.saturating_mul(cells) + 1).saturating_mul(rows.saturating_mul(cells) + 1) > BACK_HAIR_VERTICES {
+    while cells > 1 {
+        let (across, down) = (cols.saturating_mul(cells), rows.saturating_mul(cells));
+        if (across + 1).saturating_mul(down + 1) <= BACK_HAIR_VERTICES && w >= across as f64 && h >= down as f64 {
+            break;
+        }
         cells -= 1;
     }
     cells
@@ -237,7 +242,7 @@ impl Mesh {
             let least = playback.drawing.as_ref().and_then(|d| d.own_face.as_ref()?.cells(&layer.name));
             let (cols, rows) = least.map_or((cols, rows), |[across, down]| (cols.max(across), rows.max(down)));
             let hair = figure && role == "back-hair" && phys == "hair" && layer.cut.is_none();
-            let swing = if hair { back_hair_cells(cols, rows, 30.0 * scale / (face_width * FIGURE_BACK_HAIR_CELL).max(1.0)) } else { 1 };
+            let swing = if hair { back_hair_cells(cols, rows, [w, h], 30.0 * scale / (face_width * FIGURE_BACK_HAIR_CELL).max(1.0)) } else { 1 };
             let (cols, rows) = (cols * swing, rows * swing);
             // A front collar is cut along where it meets her neck as well (`collar-contact-grid`).
             let contact = playback.collar_contacts.iter().find(|(i, _)| *i == index).map(|(_, c)| c);

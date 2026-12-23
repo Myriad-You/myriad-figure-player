@@ -43,10 +43,10 @@ public struct RigLayerMesh: Sendable {
     /// under it, point by point (layerGpuAssembly's standOnLimb): it has this many cells each way.
     static let figureRiderCells = 12.0
     /// FIGURE_BACK_HAIR_CELL, BACK_HAIR_VERTICES: a standing figure's back hair turns with her head as a surface seen from
-    /// the side: canvas-sized cells, a fifth of her face each, would draw the crown and the long locks as a few straight
+    /// the side: canvas-sized cells, a fifth to a third of her face each, would draw the crown and the long locks as a few straight
     /// pieces. So each cell her hair swings by is drawn as several, about this share of her face's width; the swing stays
     /// with the cells it had (`swingCells`), whose size its strands' weights and its surface's limits were made for. A
-    /// layer comes to no more than this many vertices by it.
+    /// layer comes to no more than this many vertices by it, and a cell to no less than a pixel (lines much closer are laid as one).
     static let figureBackHairCell = 0.05, backHairVertices = 4096.0
     public private(set) var rest, atlasUvs: [SIMD2<Float>]
     public let indices: [UInt16]
@@ -111,11 +111,11 @@ public struct RigLayerMesh: Sendable {
             for x in all.sorted() { if unique.last.map({ abs(x - $0) > 0.05 }) ?? true { unique.append(x) } }
             return unique
         }
-        // How many cells each way one of these is drawn as: as many as wanted, or as leave the layer within its vertices.
+        // How many cells each way one of these is drawn as: as many as wanted, or as leave the layer within its limits.
         var swing = 1.0
         if input.figure == true, s.role == "back-hair", s.phys == "hair", s.cutPiece != true {
             swing = max(1,floor(cell / max(1,(f.x1 - f.x0) * Self.figureBackHairCell) + 0.5))
-            while swing > 1, (nc * swing + 1) * (nr * swing + 1) > Self.backHairVertices { swing -= 1 }
+            while swing > 1, (nc * swing + 1) * (nr * swing + 1) > Self.backHairVertices || s.w < nc * swing || s.h < nr * swing { swing -= 1 }
         }
         swingCells = Int(swing)
         if swingCells > 1 { ext.append("back-hair-mesh-density") }
