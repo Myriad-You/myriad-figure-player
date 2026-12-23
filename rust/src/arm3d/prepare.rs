@@ -359,7 +359,8 @@ pub(crate) struct WholeHand {
 }
 
 /// `arm3DMendHandSteps`: a gesture's cut-out hand (`hand`, the gesture layer's pixels) with what its outline bit off it given
-/// back, from the whole drawn hand (`full`): a small patch of skin shut in by its drawn lines, two fifths of whose edge or more are the hand's, and the line about it. A knuckle the outline cut
+/// back, from the whole drawn hand (`full`): a small patch of skin shut in by its drawn lines, two fifths of whose edge or more are the hand's, the line
+/// about it, and where the drawing ends close beside it, all of it up to there. A knuckle the outline cut
 /// across, or a palm in shadow it left out as a hole, is the hand's; the neck and the hair beside a hand run on (past the
 /// picture's edge, too), or touch it along less. White is no skin, and what lies down from the wrist is left as it is.
 /// (A small patch of the neck or of skin-coloured cloth, seen shut in between the fingers, cannot be told from the hand.)
@@ -371,11 +372,13 @@ pub(crate) fn mend_hand(hand: &mut [u8], [w, h]: [usize; 2], full: &WholeHand, m
     let span = (to_shade[0] * to_shade[0] + to_shade[1] * to_shade[1] + to_shade[2] * to_shade[2]).max(1e-6);
     let light = |c: [f64; 3]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
     let dark = light(*shade) - 12.0;
+    let lightest = light(*skin);
     let warm = 0.15 * (skin[0] - skin[2]);
     let (ux, uy) = (knuckle[0] - wrist[0], knuckle[1] - wrist[1]);
     let square = ux * ux + uy * uy;
-    // Where each pixel lies in the whole hand's picture (none where that has nothing), and what it is: 1 skin the cut-out
-    // lacks, 2 a warm dark line.
+    // Where each pixel lies in the whole hand's picture (none off it), and what it is: 1 skin the cut-out
+    // lacks, 2 a warm dark line, 3 what may lie at the drawing's edge with them (what is no darker than the skin, and any
+    // of the three half see-through).
     let mut from = vec![usize::MAX; w * h];
     let mut kind = vec![0u8; w * h];
     for y in 0..h {
@@ -390,9 +393,6 @@ pub(crate) fn mend_hand(hand: &mut [u8], [w, h]: [usize; 2], full: &WholeHand, m
                 continue;
             }
             let f = (fy as usize * fw + fx as usize) * 4;
-            if full[f + 3] < 250 {
-                continue;
-            }
             let p = y * w + x;
             from[p] = f;
             if hand[p * 4 + 3] >= 128 {
@@ -405,13 +405,11 @@ pub(crate) fn mend_hand(hand: &mut [u8], [w, h]: [usize; 2], full: &WholeHand, m
             let (dr, dg, db) = (r - to_shade[0] * t, g - to_shade[1] * t, b - to_shade[2] * t);
             let off = (dr * dr + dg * dg + db * db).sqrt() / 255.0;
             let (lit, warmth) = (light(c), c[0] - c[2]);
-            if warmth < warm {
-                continue;
+            if warmth >= warm {
+                kind[p] = if lit >= dark { u8::from(off < 0.12) } else { 2 * u8::from(off < 0.35) };
             }
-            if lit >= dark {
-                kind[p] = u8::from(off < 0.12);
-            } else if off < 0.35 {
-                kind[p] = 2;
+            if if kind[p] == 0 { lit >= lightest } else { full[f + 3] < 250 } {
+                kind[p] = 3;
             }
         }
     }
@@ -465,20 +463,52 @@ pub(crate) fn mend_hand(hand: &mut [u8], [w, h]: [usize; 2], full: &WholeHand, m
             given.extend(cell);
         }
     }
+    // How solid the drawing is there.
+    let drawn = |p: usize| if from[p] == usize::MAX { 0 } else { full[from[p] + 3] };
+    // Where the drawing ends within five pixels of the patch, what is drawn up to there: its line, the pale light along it,
+    // which is no skin, and its soft edge. (Hair or cloth of another colour in the way is not the hand's;
+    // of a pixel all but clear, the colour says nothing.)
+    let mut rim: Vec<usize> = Vec::new();
+    for &p in &given {
+        let (x, y) = ((p % w) as isize, (p / w) as isize);
+        for (u, v) in (-1..=1).flat_map(|v| (-1..=1).map(move |u| (u, v))).filter(|&to| to != (0, 0)) {
+            let mut way = [0; 5];
+            for k in 0..if u != 0 && v != 0 { 3 } else { 5 } {
+                let (a, b) = (x + u * (k as isize + 1), y + v * (k as isize + 1));
+                if !(0..w as isize).contains(&a) || !(0..h as isize).contains(&b) {
+                    break;
+                }
+                let q = b as usize * w + a as usize;
+                if from[q] == usize::MAX || hand[q * 4 + 3] >= 128 || (drawn(q) >= 16 && kind[q] == 0) {
+                    break;
+                }
+                way[k] = q;
+                if drawn(q) < 128 {
+                    rim.extend(&way[..=k]);
+                    break;
+                }
+            }
+        }
+    }
     let give = |hand: &mut [u8], p: usize| {
         hand[p * 4..p * 4 + 3].copy_from_slice(&full[from[p]..from[p] + 3]);
-        hand[p * 4 + 3] = 255;
+        hand[p * 4 + 3] = if drawn(p) >= 250 { 255 } else { drawn(p) };
     };
     for &p in &given {
         // (With the soft edge the cut-out had there.)
         for q in around(p, 2, w, h) {
-            if from[q] != usize::MAX && (kind[q] == 2 || hand[q * 4 + 3] >= 128) {
+            if drawn(q) >= 250 && (kind[q] == 2 || hand[q * 4 + 3] >= 128) {
                 give(hand, q);
             }
         }
     }
     for &p in &given {
         give(hand, p);
+    }
+    for p in rim {
+        if drawn(p) > hand[p * 4 + 3] {
+            give(hand, p);
+        }
     }
 }
 

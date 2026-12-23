@@ -258,6 +258,34 @@ test('what a hand\'s outline bit off it is given back, and what only lies beside
   assert.equal(changed, 10 * 8 + 2 * 12 + 1 + 8 * 8, 'nothing else')
 })
 
+test('a knuckle given back at the edge of its drawing has the light and the line along it, soft edge and all', () => {
+  const [w, h] = [100, 100]
+  const [skin, light, line, none] = [[240, 210, 200, 255], [255, 254, 255, 255], [110, 60, 55, 255], [0, 0, 0, 0]]
+  const full = new Uint8ClampedArray(w * h * 4)
+  const paint = (on: Uint8ClampedArray, [x0, y0, x1, y1]: number[], c: number[]) => {
+    for (let y = y0; y < y1; y += 1) { for (let x = x0; x < x1; x += 1) on.set(c, (y * w + x) * 4) }
+  }
+  paint(full, [20, 20, 80, 80], skin)
+  const hand = full.slice()
+  paint(hand, [70, 30, 80, 44], none)
+  paint(full, [80, 28, 82, 38], light)
+  paint(full, [82, 28, 83, 38], line)
+  paint(full, [83, 28, 84, 38], [...line.slice(0, 3), 172])
+  paint(full, [84, 28, 85, 38], [...line.slice(0, 3), 52])
+  paint(full, [85, 28, 86, 38], [0, 0, 0, 1])
+  // White cloth, which runs on a little further; and on her other side a lock of blue hair, and gauze past it.
+  paint(full, [80, 38, 87, 60], light)
+  paint(hand, [20, 30, 30, 44], none)
+  paint(full, [17, 28, 20, 38], [150, 170, 240, 255])
+  paint(full, [10, 38, 20, 46], [255, 254, 255, 200])
+  const size = { width: w, height: h }
+  runSteps(arm3DMendHandSteps({ pixels: hand, ...size }, { pixels: full, ...size }, [0, 0, 1, 1], { skin: [240, 210, 200], shade: [200, 150, 145] }, [50, 75], [50, 35]))
+  const at = (x: number, y: number) => [...hand.slice((y * w + x) * 4, (y * w + x) * 4 + 4)]
+  assert.deepEqual([75, 80, 81, 82, 83, 84, 85].map((x) => at(x, 33)), [skin, light, light, line, [...line.slice(0, 3), 172], [...line.slice(0, 3), 52], none])
+  assert.deepEqual([80, 82, 85].map((x) => at(x, 42)), [none, none, none], 'the cloth is not the hand\'s')
+  assert.deepEqual([[25, 33], [19, 33], [18, 33], [19, 41]].map(([x, y]) => at(x, y)), [skin, none, none, none], 'nor the hair and the gauze')
+})
+
 test('how small, how near its colour and how far shut in by the hand a patch must be to be the hand\'s', () => {
   const [w, h] = [100, 100]
   const [skin, behind] = [[240, 210, 200, 255], [120, 90, 200, 255]]

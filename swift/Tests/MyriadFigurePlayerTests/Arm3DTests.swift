@@ -637,6 +637,45 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     #expect(changed == expected, "nothing else")
 }
 
+@Test func aKnuckleGivenBackAtTheEdgeOfItsDrawingHasTheLightAndTheLineAlongIt() throws {
+    var bust = try model("bust")
+    bust.skin = V3(240, 210, 200)
+    bust.shade = V3(200, 150, 145)
+    let w = 100, h = 100
+    let skin: [UInt8] = [240, 210, 200, 255]
+    let light: [UInt8] = [255, 254, 255, 255]
+    let line: [UInt8] = [110, 60, 55, 255]
+    func soft(_ a: UInt8) -> [UInt8] { [110, 60, 55, a] }
+    let none: [UInt8] = [0, 0, 0, 0]
+    func paint(_ on: inout [UInt8], _ xs: Range<Int>, _ ys: Range<Int>, _ c: [UInt8]) {
+        for y in ys { for x in xs { for i in 0..<4 { on[(y * w + x) * 4 + i] = c[i] } } }
+    }
+    var full = [UInt8](repeating: 0, count: w * h * 4)
+    paint(&full, 20..<80, 20..<80, skin)
+    var hand = full
+    paint(&hand, 70..<80, 30..<44, none)
+    paint(&full, 80..<82, 28..<38, light)
+    paint(&full, 82..<83, 28..<38, line)
+    paint(&full, 83..<84, 28..<38, soft(172))
+    paint(&full, 84..<85, 28..<38, soft(52))
+    paint(&full, 85..<86, 28..<38, [0, 0, 0, 1])
+    // White cloth, which runs on a little further; and on her other side a lock of blue hair, and gauze past it.
+    paint(&full, 80..<87, 38..<60, light)
+    paint(&hand, 20..<30, 30..<44, none)
+    paint(&full, 17..<20, 28..<38, [150, 170, 240, 255])
+    paint(&full, 10..<20, 38..<46, [255, 254, 255, 200])
+    Arm3D.mendHand(&hand, w, h, full, w, h, SIMD4<Double>(0, 0, 1, 1), bust, wrist: Arm3D.P2(50, 75), knuckle: Arm3D.P2(50, 35))
+    func at(_ x: Int, _ y: Int) -> [UInt8] {
+        let i = (y * w + x) * 4
+        return Array(hand[i..<(i + 4)])
+    }
+    let wanted: [(Int, [UInt8])] = [(75, skin), (80, light), (81, light), (82, line), (83, soft(172)), (84, soft(52)), (85, none)]
+    for (x, c) in wanted { #expect(at(x, 33) == c, "\(x)") }
+    for x in [80, 82, 85] { #expect(at(x, 42) == none, "the cloth is not the hand's") }
+    #expect(at(25, 33) == skin)
+    for (x, y) in [(19, 33), (18, 33), (19, 41)] { #expect(at(x, y) == none, "nor the hair and the gauze") }
+}
+
 @Test func howSmallHowNearItsColourAndHowFarShutInByTheHandAPatchMustBeToBeTheHands() throws {
     var bust = try model("bust")
     bust.skin = V3(240, 210, 200)

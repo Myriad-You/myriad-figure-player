@@ -671,6 +671,42 @@ fn what_a_hands_outline_bit_off_it_is_given_back_and_what_only_lies_beside_it_is
 }
 
 #[test]
+fn a_knuckle_given_back_at_the_edge_of_its_drawing_has_the_light_and_the_line_along_it() {
+    let mut model = model(&oracle(), "bust");
+    (model.skin, model.shade) = ([240.0, 210.0, 200.0], [200.0, 150.0, 145.0]);
+    let (w, h) = (100, 100);
+    let paint = |on: &mut [u8], [x0, y0, x1, y1]: [usize; 4], c: [u8; 4]| {
+        for y in y0..y1 {
+            for x in x0..x1 {
+                on[(y * w + x) * 4..][..4].copy_from_slice(&c);
+            }
+        }
+    };
+    let (skin, light, line, none) = ([240, 210, 200, 255], [255, 254, 255, 255], [110, 60, 55, 255], [0; 4]);
+    let soft = |a: u8| [110, 60, 55, a];
+    let mut full = vec![0u8; w * h * 4];
+    paint(&mut full, [20, 20, 80, 80], skin);
+    let mut hand = full.clone();
+    paint(&mut hand, [70, 30, 80, 44], none);
+    paint(&mut full, [80, 28, 82, 38], light);
+    paint(&mut full, [82, 28, 83, 38], line);
+    paint(&mut full, [83, 28, 84, 38], soft(172));
+    paint(&mut full, [84, 28, 85, 38], soft(52));
+    paint(&mut full, [85, 28, 86, 38], [0, 0, 0, 1]);
+    // White cloth, which runs on a little further; and on her other side a lock of blue hair, and gauze past it.
+    paint(&mut full, [80, 38, 87, 60], light);
+    paint(&mut hand, [20, 30, 30, 44], none);
+    paint(&mut full, [17, 28, 20, 38], [150, 170, 240, 255]);
+    paint(&mut full, [10, 38, 20, 46], [255, 254, 255, 200]);
+    let full = super::prepare::WholeHand { pixels: full, w, h, map: [0.0, 0.0, 1.0, 1.0] };
+    super::prepare::mend_hand(&mut hand, [w, h], &full, &model, [50.0, 75.0], [50.0, 35.0]);
+    let at = |x: usize, y: usize| <[u8; 4]>::try_from(&hand[(y * w + x) * 4..][..4]).unwrap();
+    assert_eq!([75, 80, 81, 82, 83, 84, 85].map(|x| at(x, 33)), [skin, light, light, line, soft(172), soft(52), none]);
+    assert_eq!([80, 82, 85].map(|x| at(x, 42)), [none; 3], "the cloth is not the hand's");
+    assert_eq!([(25, 33), (19, 33), (18, 33), (19, 41)].map(|(x, y)| at(x, y)), [skin, none, none, none], "nor the hair and the gauze");
+}
+
+#[test]
 fn how_small_how_near_its_colour_and_how_far_shut_in_by_the_hand_a_patch_must_be_to_be_the_hands() {
     let mut model = model(&oracle(), "bust");
     (model.skin, model.shade) = ([240.0, 210.0, 200.0], [200.0, 150.0, 145.0]);
