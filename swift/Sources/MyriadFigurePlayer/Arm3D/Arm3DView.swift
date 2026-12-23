@@ -18,9 +18,9 @@ extension Arm3D {
         /// The arm's own depth and stencil (the Rust port's `DEPTH`).
         static let depth = MTLPixelFormat.depth32Float_stencil8
 
-        /// One draw's `Arm` uniforms, field by field as `Arm3D.Shaders` lays them out (42 float4).
+        /// One draw's `Arm` uniforms, field by field as `Arm3D.Shaders` lays them out (44 float4).
         struct U {
-            var v = [SIMD4<Float>](repeating: .zero, count: 42)
+            var v = [SIMD4<Float>](repeating: .zero, count: 44)
             mutating func set(_ slot: Int, _ x: Double, _ y: Double, _ z: Double, _ w: Double) {
                 v[slot] = SIMD4(Float(x), Float(y), Float(z), Float(w))
             }
@@ -32,7 +32,7 @@ extension Arm3D {
         static let size = 0, a = 1, solid = 2, maskRect = 3, b = 4, band = 5, bandB = 6, bandC = 7, c = 8, elbowOn = 9, line = 10
         static let groundRect = 11, toDrawn0 = 12, toDrawn1 = 13, h = 14, i = 15, lit = 16, shade = 17, wrist = 18, fullMap = 19
         static let picMap = 20, j = 21, row0 = 22, row1 = 23, axis = 24, pixel = 25, k = 26, holeTone = 27, skin = 28, tone = 29
-        static let sides = 30, foot = 31, rows = 39, toFore = 40, upper = 41
+        static let sides = 30, foot = 31, rows = 39, toFore = 40, upper = 41, groundBone = 42, away = 43
 
         /// `rows` for what is drawn into the arm's own target: upside down, its rows up from the bottom as GL's framebuffer
         /// has them (the web's arm target, as ANGLE lays it in Metal's memory).
@@ -440,6 +440,11 @@ extension Arm3D {
                 s.set(Self.toDrawn1, 0, 1, 0, 0)
                 s.set(Self.toFore, 1, 0, 0, 0)
             }
+            let drawnArm = d.raised
+            s.set(Self.groundBone, drawnArm.s.x, drawnArm.s.y, drawnArm.e.x, drawnArm.e.y)
+            s.set(Self.away, 0, 0, 1.2 * (d.radius.max() ?? 0), d.flatHand ? 1 : 0)
+            s.set(Self.skin, d.skin.x / 255, d.skin.y / 255, d.skin.z / 255, 0)
+            s.set(Self.shade, d.shade.x / 255, d.shade.y / 255, d.shade.z / 255, 0)
             s.set(Self.c, also[0].much, also[1].much, groundOn.x, groundOn.y)
             s.set(Self.elbowOn, bound.elbow != nil ? 1 : 0, also[0].bound.elbow != nil ? 1 : 0, also[1].bound.elbow != nil ? 1 : 0, 0)
             s.set(Self.line, line.x, line.y, line.z, 1)
@@ -465,6 +470,8 @@ extension Arm3D {
             let unworn = between > 0 ? (1 - handExactness(bound.drawnHand, pose.hand, px: px, full: 2, none: 40)) * between : 0
             h.set(Self.shade, d.shade.x / 255 * 0.97, d.shade.y / 255 * 0.97, d.shade.z / 255 * 0.97, unworn)
             h.set(Self.wrist, bound.wristTone.x, bound.wristTone.y, bound.wristTone.z, flat ? 1 - frame.hanging : 0)
+            let away = Arm3D.away(d, drawn: bound.drawnHand, pose, exact: frame.held?.exact ?? 0)
+            h.set(Self.away, away.x, away.y, 0, 0)
             h.set(Self.fullMap, bound.fullMap)
             h.set(Self.line, line.x, line.y, line.z, 1)
             let skinLine = line * 0.35 + d.shade / 255 * 0.55
@@ -532,7 +539,7 @@ extension Arm3D {
             }
             let heldCount = laid.count - foreParts.count
             // The whole drawn hand, in the drawn shape and raised, where the modelled one is not.
-            let exact = bound.full != nil ? exact1 * Swift.max(held?.near ?? 0, flat ? 1 - frame.hanging : 0) : 0
+            let exact = bound.full != nil ? exact1 * Swift.max(held?.near ?? 0, flat ? smoothstep(0, 0.3, 1 - frame.hanging) : 0) : 0
             let fit = exact > 0 ? similarity2D(pose.hand, bound.drawnHand) : nil
             func wholeU(_ solid: Bool) -> U? {
                 guard let fit else { return nil }
@@ -543,6 +550,7 @@ extension Arm3D {
                 u.set(Self.row0, fit.0.x, fit.0.y, fit.0.z, 0)
                 u.set(Self.row1, fit.1.x, fit.1.y, fit.1.z, 0)
                 u.at(Self.i, 1, exact)
+                u.at(Self.away, 0, away.x)
                 let w = bound.drawnHand
                 u.set(Self.axis, w[0].x, w[0].y, w[9].x - w[0].x, w[9].y - w[0].y)
                 return u
@@ -603,6 +611,8 @@ extension Arm3D {
                 mu.v[Self.toDrawn1] = s.v[Self.toDrawn1]
                 mu.v[Self.toFore] = s.v[Self.toFore]
                 mu.v[Self.upper] = s.v[Self.upper]
+                mu.v[Self.groundBone] = s.v[Self.groundBone]
+                mu.v[Self.away] = s.v[Self.away]
                 mu.at(Self.c, 2, groundOn.x)
                 mu.at(Self.c, 3, groundOn.y)
                 var up = mu

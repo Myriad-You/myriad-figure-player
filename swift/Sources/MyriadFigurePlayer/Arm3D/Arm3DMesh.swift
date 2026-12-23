@@ -566,6 +566,16 @@ extension Arm3D {
         let frontAt = sub(across, mul(dir, dot(across, dir)))
         let front = len(frontAt) < 0.2 ? norm(cross(dir, V3(1, 0, 0))) : norm(frontAt)
         let side = norm(cross(dir, front))
+        // A bust's goes round as the sleeve's own rings do (from toward the viewer on, `turned` short of the hand's way),
+        // point on point with its last: its u is the sleeve's there, for the end to wear what that wears beside it, and no
+        // crack opens between the two.
+        var turnedC = 1.0, turnedS = 0.0
+        let own = sub(V3(0, 0, 1), mul(dir, dir.z))
+        let l = len(own)
+        if d.restFore == nil && l > 1e-3 {
+            turnedC = dot(own, front) / l
+            turnedS = dot(cross(own, front), dir) / l
+        }
         let k = smoothstep(0.7, 0.9, dir.z)
         let lined = d.restCuff != nil
         let wide = rim + outline * k
@@ -582,7 +592,10 @@ extension Arm3D {
             let at = back.map { add(lerp(f.cuffAt, c, t), mul($0, t)) } ?? lerp(f.cuffAt, c, t)
             for j in 0...armAround {
                 let th = turnOf(j, armAround)
-                m.push(add(at, add(mul(front, cos(th) * ra), mul(side, sin(th) * rb))), dir, Double(j) / Double(armAround), v)
+                let co = cos(th), si = sin(th)
+                let ca: Double = (co * turnedC + si * turnedS) * ra
+                let sb: Double = (si * turnedC - co * turnedS) * rb
+                m.push(add(at, add(mul(front, ca), mul(side, sb))), dir, Double(j) / Double(armAround), v)
             }
         }
         for i in 0..<(rings.count - 1) {

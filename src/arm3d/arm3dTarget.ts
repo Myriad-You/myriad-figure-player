@@ -90,6 +90,8 @@ export function setArm3DGround(
   blank: WebGLTexture,
   pose: Arm3DBones,
   raised: Arm3DBones,
+  /** The sleeve's radii: how far about the drawn upper arm its cloth reaches. */
+  radius: readonly number[],
 ): void {
   const toDrawn = clip && held?.toDrawn
   p.set2f('uGroundOn', toDrawn ? held!.near : 0, toDrawn ? held!.exact : 0)
@@ -102,4 +104,6 @@ export function setArm3DGround(
   p.set3f('uToDrawn1', toDrawn ? toDrawn[3] : 0, toDrawn ? toDrawn[4] : 1, toDrawn ? toDrawn[5] : 0)
   p.setv('uToFore', 4, toDrawn ? arm3DBoneCarry(pose.e, pose.w, raised.e, raised.w) : FORE)
   p.setv('uUpper', 3, toDrawn ? arm3DUpperSide(raised) : NEITHER)
+  p.set4f('uGroundBone', raised.s[0], raised.s[1], raised.e[0], raised.e[1])
+  p.set1f('uGroundReach', 1.2 * Math.max(...radius))
 }

@@ -9,6 +9,7 @@ import { arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDraw
 import { arm3DOneSleeve } from './arm3d/arm3dSleeveFit'
 import { draped, swung } from './arm3d/arm3dSwing'
 import { arm3DWornOn } from './arm3d/arm3dCarry'
+import { arm3DAway } from './arm3d/arm3dGap'
 import { Arm3DClothSim, arm3DClothMesh, arm3DClothOver, arm3DClothPin, cutArm3DCloth } from './arm3d/arm3dCloth'
 import { arm3DCutSides, arm3DInk, arm3DProject, arm3DUpperArmAlone, arm3DWristTone, bareBelowSleeve, clothCuffMouth, clothFill, ringFill, spreadFill } from './arm3d/arm3dPrepare'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3d/arm3dMesh'
@@ -188,6 +189,18 @@ for (const [name, model] of Object.entries(kinds)) {
   meshes[name + 'Cap'] = arm3DCapReach(shape)
 }
 out.meshes = meshes
+// A bust's arm on its way up, by how much of the way it has come and how exactly it is held; a figure's, never.
+out.away = [bust, figure].map((model) => {
+  const shape = arm3DShape(model, 100, 50)
+  const motion = new Arm3DMotion(shape, false, 0)
+  const [hung, raised] = [motion.keyPose(0, shape.rest.s), motion.keyPose(1, shape.rest.s)]
+  const between = (k: number) => (a: number[], i: number) => a.map((x, j) => x + (raised.hand[i][j] - x) * k)
+  return ([[0, 0], [0.6, 0], [0.8, 0.1], [0.9, 0.3], [1, 1]] as const).map(([k, exact]) => {
+    const on = (a: number[], b: number[]) => a.map((x, i) => x + (b[i] - x) * k)
+    const pose: any = { s: on(hung.s, raised.s), e: on(hung.e, raised.e), w: on(hung.w, raised.w), hand: hung.hand.map(between(k)) }
+    return arm3DAway(shape, raised.hand, pose, exact)
+  })
+})
 // Which hands show the same face: one, it mirrored, it squeezed, it turned over.
 {
   const sh = arm3DShape(bust, 100, 50)

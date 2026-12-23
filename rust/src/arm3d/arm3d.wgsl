@@ -74,6 +74,10 @@ struct Arm {
     to_fore: vec4<f32>,
     // Which side of the drawn elbow is the upper arm's: n·p + c over 0; w unused
     upper: vec4<f32>,
+    // The drawn upper arm: its shoulder.xy, its elbow.xy
+    ground_bone: vec4<f32>,
+    // away.xy (the hand's, the forearm's), ground_reach, skin_end
+    away: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Arm;
@@ -174,7 +178,8 @@ fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) v
     let m = (i.pic - u.mask_rect.xy) / u.mask_rect.zw;
     let mask_a = textureSample(t1, clamp_s, m).a;
     let cap = textureSample(t4, clamp_s, m);
-    let c0 = cloth(i.uv, i.own);
+    // (The end face's, what the sleeve wears at its end beside it; its outline's, its own.)
+    let c0 = cloth(select(i.uv, vec2<f32>(i.uv.x, 0.997), i.v > 1.005 && u.solid.a <= 0.0), i.own);
     let nz = normalize(i.nrm).z;
     let rest = u.a.z;
     var unlined = smoothstep(0.9, 0.995, rest);
@@ -203,7 +208,15 @@ fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) v
         let mm = 24.0 / u.ground_rect.zw;
         let in_g = step(-mm.x, gp.x) * step(gp.x, 1.0 + mm.x) * step(-mm.y, gp.y) * step(gp.y, 1.0 + mm.y);
         // (Without levels, as the web's: read at 0, past the cap's return where control flow is no longer uniform.)
-        let cut = textureSampleLevel(t3, clamp_s, gp, 0.0).rgb * in_g * u.c.zzw;
+        var cut = textureSampleLevel(t3, clamp_s, gp, 0.0).rgb * in_g * vec3<f32>(1.0, u.c.zw);
+        // Coming near, the cut closes in on the drawn upper arm from `away.z` about it, its edge solid all the way: faded
+        // out instead, the sleeve's end past the elbow stood see-through for a few frames of every lift. (All of it once held there.)
+        let q = gp * u.ground_rect.zw + u.ground_rect.xy - u.ground_bone.xy;
+        let bone = u.ground_bone.zw - u.ground_bone.xy;
+        let off = length(q - bone * clamp(dot(q, bone) / max(1e-6, dot(bone, bone)), 0.0, 1.0)) - u.away.z * (1.0 - u.c.z);
+        let gone = max(smoothstep(-1.5, 1.5, off), step(1.0, u.c.z));
+        let rim = cut.r * smoothstep(-6.0, -3.0, off) * (1.0 - gone);
+        cut.r *= gone;
         var fore = cut.b;
         // The forearm's goes with the forearm, which sways where it is held: standing still, it would cut into the cuff.
         // Where that wears what is drawn of the upper arm, only over the drawing: past it, it would show a shard of that.
@@ -215,7 +228,7 @@ fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) v
         }
         // (The tube's far side is gone before its near one: dark, it would show through along the cut as a line.)
         a *= (1.0 - cut.r) * max(0.0, 1.0 - fore * select(4.0, 1.0, front));
-        edge = cut.g;
+        edge = max(cut.g, rim);
     }
     // The outline takes the fabric's own colour, darkened.
     if (u.solid.a > 1.5) {
@@ -260,6 +273,13 @@ fn sleeve_fs(i: SleeveOut, @builtin(front_facing) front: bool) -> @location(0) v
         } else {
             c = rim * mix(vec3<f32>(1.0), select(vec3<f32>(0.62), vec3<f32>(0.95, 0.88, 0.83), lined > 0.5), smoothstep(1.025, 1.05, i.v));
         }
+        // Where a bust's sleeve wears the drawn wrist's skin up to its end (a cuff drawn short of it, or its mouth seen
+        // into), the end is that skin too: in the cloth's colour it would stand round the wrist as a dark band, apart from
+        // the cuff.
+        let from_lit = u.skin.rgb - c0;
+        let to_shade = u.skin.rgb - u.shade.rgb;
+        let skin = 1.0 - smoothstep(0.03, 0.055, length(from_lit - to_shade * max(0.0, dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade)))));
+        c = mix(c, c0, skin * u.away.w);
     }
     c = mix(c, mix(u.line.rgb, c * 0.4, 0.75), edge);
     return vec4<f32>(c * a, a);
@@ -328,7 +348,20 @@ fn hand_fs(i: HandOut) -> @location(0) vec4<f32> {
     let fin = u.i.w * smoothstep(0.0, 0.04, min(edge.x, edge.y));
     let worn = select(1.0, 1.0 - u.lit.w, i.uv.y < -1.5);
     let exact = u.i.y;
-    let held = exact * fin * full.a * worn;
+    // Skin there, or skin in shadow (off the hand's lit tone the way its shade lies).
+    let to_shade = u.lit.rgb - u.shade.rgb;
+    let from_lit = u.lit.rgb - full.rgb;
+    let off_skin = length(from_lit - to_shade * max(0.0, dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade))));
+    let cut_out = smoothstep(0.35, 0.65, t_s.a * in_pic);
+    // Away from where it was drawn (`away.x`: on its way up to it) what the drawing has beside the hand is not what is
+    // behind it there: the hand alone, else it brings pieces of the cuff, the hair and the coat along. The wrist wears none
+    // of the drawing (`away.y`) while the forearm is still at another angle to the hand than drawn: the drawn one would lie
+    // aslant in it. (Skin the cut-out misses, a shadow on the palm, stays where the hand is mostly about it: past its
+    // edge, pale cloth is skin's colour here and there, and hung on it in shreds.)
+    let wrist = i.uv.y < -1.5;
+    let alone = select(mix(1.0, max(cut_out, (1.0 - smoothstep(0.03, 0.06, off_skin)) * smoothstep(0.5, 0.6, textureSampleLevel(t0, clamp_s, i.pic, 5.0).a)), u.away.x), 1.0, wrist);
+    let as_drawn = select(1.0, 1.0 - u.away.y, wrist);
+    let held = exact * fin * full.a * worn * alone * as_drawn;
     if (i.uv.y >= -1.5) {
         al *= mix(1.0, drawn_here, exact * (1.0 - fin));
     }
@@ -336,12 +369,10 @@ fn hand_fs(i: HandOut) -> @location(0) vec4<f32> {
     // Nor what lies beside the drawn hand: a finger found a little off its drawn one would wear the hair or the cloth
     // there. (A finger only: the cut-out misses a palm's shadow. And a bust's: a standing figure's is found well enough,
     // and its cut-out misses more: `wrist.w`, a bust's hand as far as its whole drawing is laid under it.)
-    // Skin there, or skin in shadow (off the hand's lit tone the way its shade lies), stays: a palm seen past a curled finger.
-    let to_shade = u.lit.rgb - u.shade.rgb;
-    let from_lit = u.lit.rgb - full.rgb;
-    let off_skin = length(from_lit - to_shade * max(0.0, dot(from_lit, to_shade) / max(1e-4, dot(to_shade, to_shade))));
-    let of_hand = max(smoothstep(0.35, 0.65, t_s.a * in_pic), 1.0 - smoothstep(0.06, 0.12, off_skin));
+    // Skin stays: a palm seen past a curled finger.
+    let of_hand = max(cut_out, 1.0 - smoothstep(0.06, 0.12, off_skin));
     al *= mix(1.0, of_hand, exact * fin * u.wrist.w * step(0.001, i.along));
+    al *= mix(1.0, alone, exact * fin * worn);
     if (u.solid.a > 0.0) {
         let under = exact * smoothstep(0.85, 0.98, hand2) * t_s.a * in_pic * worn;
         return vec4<f32>(mix(mix(mix(u.solid.rgb, t_s.rgb, under), full.rgb, held), hung.rgb, hang_hand * hung.a) * al, al);
@@ -377,7 +408,7 @@ fn hand_fs(i: HandOut) -> @location(0) vec4<f32> {
         let h = hung_s;
         var hw = h.a * smoothstep(0.4, 0.95, hang_level) * i.hang_wt * u.h.y;
         hw *= on_mask;
-        let rw = w * (1.0 - u.h.x) * worn;
+        let rw = w * (1.0 - u.h.x) * worn * as_drawn;
         w = rw + hw * (1.0 - rw);
         if (w > 0.0) {
             t = vec4<f32>((t.rgb * rw + h.rgb * hw * (1.0 - rw)) / w, t.a);
@@ -437,12 +468,15 @@ fn whole_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec3<f32>(vec2<f32>(local.x, select(u.j.z - local.y, local.y, u.rows.x > 0.0)) * u.j.xy, 1.0);
     let q = vec2<f32>(dot(u.row0.xyz, p), dot(u.row1.xyz, p));
     let uv = (q - u.pic_map.xy) * u.pic_map.zw;
-    let along = smoothstep(-0.12, 0.0, dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw));
+    // Coming on (`i.y`) it grows down from the palm to the wrist, solid: faded in, the cuff showed through its heel.
+    let t = dot(q - u.axis.xy, u.axis.zw) / dot(u.axis.zw, u.axis.zw);
+    let start = max(0.6 * (1.0 - u.i.y), 0.1 * u.away.x);
+    let along = smoothstep(start - 0.12, start, t) * mix(1.0, u.i.y, smoothstep(0.6, 0.9, t));
     let fp = uv * u.full_map.zw + u.full_map.xy;
     let edge = min(fp, 1.0 - fp);
     let c = textureSample(t1, clamp_s, fp);
     let in01 = step(vec2<f32>(0.0), uv) * step(uv, vec2<f32>(1.0));
-    let a = u.i.y * along * smoothstep(0.0, 0.04, min(edge.x, edge.y)) * smoothstep(0.5, 0.9, textureSample(t0, clamp_s, uv).a) * c.a * in01.x * in01.y;
+    let a = along * smoothstep(0.0, 0.04, min(edge.x, edge.y)) * smoothstep(0.5, 0.9, textureSample(t0, clamp_s, uv).a) * c.a * in01.x * in01.y;
     if (u.j.w > 0.0) {
         if (a < 0.5) {
             discard;
