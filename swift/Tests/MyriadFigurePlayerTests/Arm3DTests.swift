@@ -1532,6 +1532,6 @@ private struct BakeOracle: Decodable {
 @Test func aBustsPlainSleeveGoesOverIntoItsGesturesAndOneTrimmedThereDoesNot() {
     #expect([0.49, 0.4, 0.34, 0.33, 0.3].map { Arm3D.plainLifted($0) } == [true, true, true, false, false])
     #expect(Arm3D.band(nil, over: false) == .zero)
-    #expect(Arm3D.band(P2(0.3, 0.62), over: true) == V3(0.3, 0.62, 2))
-    #expect(Arm3D.band(P2(0.3, 0.62), over: false) == V3(0.3, 0.62, 1))
+    #expect(Arm3D.band(Arm3D.P2(0.3, 0.62), over: true) == V3(0.3, 0.62, 2))
+    #expect(Arm3D.band(Arm3D.P2(0.3, 0.62), over: false) == V3(0.3, 0.62, 1))
 }
