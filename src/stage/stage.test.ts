@@ -428,6 +428,37 @@ test('while an outfit is taken in nothing is drawn, and a swap asked for meanwhi
   }
 })
 
+test('a swap whose outfit is in does not fail for the frame it owed the canvas, which the page\'s next one tells of', async () => {
+  const { restore, ledger, player, live } = await loaded(false)
+  const restoreClock = hurriedClock(50)
+  const hold = holdTaking(8)
+  const stage = (player as unknown as { stage: { draw: () => void } }).stage
+  try {
+    const swap = player.replaceLivePackage(conformancePackage(), undefined, ATLAS)
+    await untilTaking(hold.state)
+    player.resize(30, 40, 1)
+    let asked = 0
+    stage.draw = () => {
+      asked++
+      throw new Error('no frame')
+    }
+    await swap
+    assert.equal(hold.state.taken, 1)
+    assert.equal(asked, 1)
+    assert.throws(() => player.tick(1 / 60), /no frame/)
+    delete (stage as { draw?: unknown }).draw
+    const draws = ledger.draws
+    player.tick(1 / 60)
+    assert.ok(ledger.draws > draws)
+    assert.deepEqual(ledger.live, live)
+  } finally {
+    hold.restore()
+    restoreClock()
+    player.dispose()
+    restore()
+  }
+})
+
 test('dispose while an outfit is taken in stops it with an AbortError, and leaves nothing made', async () => {
   const { restore, ledger, player } = await loaded(false)
   const restoreClock = hurriedClock(50)

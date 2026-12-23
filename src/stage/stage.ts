@@ -354,7 +354,12 @@ export class Anime25DStage<Measured = unknown> {
     // A canvas cleared meanwhile is not left empty for a page that draws no frame of its own next (hidden, or still).
     if (this.owesFrame) {
       this.owesFrame = false
-      this.draw()
+      try {
+        this.draw()
+      }
+      catch {
+        // The outfit is taken all the same: what ails this frame is thrown to the page by the next it asks for.
+      }
     }
   }
 
