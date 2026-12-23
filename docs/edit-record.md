@@ -547,7 +547,9 @@ where the layer is drawn, and how much of it that is depends on the layer:
   outlines the `model` measured on the old one (`armOutline`, `handOutline`), so a new pattern, a colour or a crease on the
   arm shows (by the shoulder, the hanging arm's does), and an arm or a finger painted past its outline is cut off there, for the most part. Another silhouette
   needs the gesture made again, not this step. A hand's picture (`arm-variant-hand`) may show the face or the chest
-  about the hand: they are not drawn, and painting on them changes nothing. The `model`'s own colours (`skin`, `shade`, `line`)
+  about the hand: they are not drawn, and painting on them changes nothing (but for a small patch of skin colour shut in by
+  the hand, which is taken for a piece of it that the outline left out). What is rubbed out of the hand in it, inside
+  `handOutline` but for a margin along it, is drawn in the `model`'s `skin`. The `model`'s own colours (`skin`, `shade`, `line`)
   stay as they were measured: a hand painted another skin shows the old one, in part, on its way up and between gestures;
 - one arm is in several layers (hanging, each gesture, each gesture's hand): each takes a step of its own.
 

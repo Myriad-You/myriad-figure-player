@@ -1424,3 +1424,28 @@ test('a gesture\'s whole drawn hand is worn with what is missing of it within it
     done()
   }
 })
+
+test('a gesture\'s hand is worn with the hole its outline left in it given back', () => {
+  const { gl, presenter, outfit, done } = setUp()
+  const sent: Array<{ width: number, height: number, pixels: Uint8Array }> = []
+  Object.assign(gl, { texImage2D: (...[, , , width, height, , , , pixels]: unknown[]) => { sent.push({ width, height, pixels } as never) } })
+  try {
+    // Three units square, in the palm (the drawn hand is a disc about it).
+    const at = [45, 98]
+    const { layers, binding } = outfit({ L: ['wave'], R: [] }, (all) => {
+      const { x, y, armVariant } = all.find(({ source }) => source.name === 'arm-variant-wave-L')!.source
+      const [u, v] = [at[0] - x, at[1] - y]
+      armVariant!.model!.handOutline.push([[u - 1.5, v - 1.5], [u + 1.5, v - 1.5], [u + 1.5, v + 1.5], [u - 1.5, v + 1.5]])
+    })
+    presenter.adopt(binding)
+    const gesture = layers.find(({ source }) => source.name === 'arm-variant-wave-L')!.source
+    const cut = readLayerPixels(modelledFigure().atlas, gesture)!
+    const i = (Math.floor((at[1] - gesture.y) * cut.height / gesture.h) * cut.width + Math.floor((at[0] - gesture.x) * cut.width / gesture.w)) * 4
+    const there = sent.filter(it => it.pixels && it.width === cut.width && it.height === cut.height).map(it => [...it.pixels.slice(i, i + 4)])
+    // The sleeve's picture, the hand's, the whole drawing's and what the portrait's own arm wears.
+    assert.deepEqual(there, [[0, 0, 0, 0], [240, 210, 196, 255], [240, 210, 196, 255], [0, 0, 0, 0]])
+  }
+  finally {
+    done()
+  }
+})

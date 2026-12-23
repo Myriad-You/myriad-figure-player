@@ -612,14 +612,112 @@ fn a_hand_painted_away_in_its_own_whole_picture_is_made_good_in_its_skin() {
     let whole = pixels.clone();
     super::prepare::whole_hand(&mut pixels, w, h, &model, 2.0, [30.0, 40.0]);
     assert!(pixels == whole);
-    for (x, a) in [(60, 0), (62, 128), (10, 0)] {
+    for (x, a) in [(60, 0), (62, 128), (24, 0), (10, 0)] {
         pixels[(60 * w + x) * 4 + 3] = a;
     }
     super::prepare::whole_hand(&mut pixels, w, h, &model, 2.0, [30.0, 40.0]);
     let at = |x: usize| <[u8; 4]>::try_from(&pixels[(60 * w + x) * 4..][..4]).unwrap();
     assert_eq!(at(60), [240, 210, 200, 255]);
     assert_eq!(at(62), [165, 145, 135, 255]);
+    assert_eq!(at(24)[3], 0, "along its outline, which can take in what is no hand");
     assert_eq!(at(10)[3], 0, "beside the hand");
+}
+
+#[test]
+fn what_a_hands_outline_bit_off_it_is_given_back_and_what_only_lies_beside_it_is_not() {
+    let mut model = model(&oracle(), "bust");
+    (model.skin, model.shade) = ([240.0, 210.0, 200.0], [200.0, 150.0, 145.0]);
+    let (w, h, fw, fh) = (100, 100, 140, 120);
+    // The gesture's layer at (20, 10) of the whole hand's picture: `[x0, y0, x1, y1]`, there and on the layer.
+    let paint = |on: &mut [u8], width: usize, [x0, y0, x1, y1]: [usize; 4], c: [u8; 4]| {
+        for y in y0..y1 {
+            for x in x0..x1 {
+                on[(y * width + x) * 4..][..4].copy_from_slice(&c);
+            }
+        }
+    };
+    let on_full = |[x0, y0, x1, y1]: [usize; 4]| [x0 + 20, y0 + 10, x1 + 20, y1 + 10];
+    let (skin, shade, line, none) = ([240, 210, 200, 255], [200, 150, 145, 255], [110, 60, 55, 255], [0; 4]);
+    let mut full = [120u8, 90, 200, 255].repeat(fw * fh);
+    let mut hand = vec![0u8; w * h * 4];
+    paint(&mut full, fw, on_full([20, 20, 80, 80]), skin);
+    paint(&mut hand, w, [20, 20, 80, 80], skin);
+    // A knuckle, its line outside it, and a hole in the palm's shadow.
+    paint(&mut full, fw, on_full([80, 28, 82, 40]), line);
+    paint(&mut hand, w, [70, 30, 80, 38], none);
+    paint(&mut full, fw, on_full([40, 50, 48, 58]), shade);
+    paint(&mut hand, w, [40, 50, 48, 58], none);
+    // (The soft edge of the cut, in another colour.)
+    paint(&mut hand, w, [69, 33, 70, 34], [90, 90, 90, 200]);
+    // (A crease of the cloth behind that ends at its line.)
+    paint(&mut full, fw, on_full([82, 34, 90, 35]), [100, 85, 85, 255]);
+    // White cloth between the fingers, a neck running off the picture, a cheek the hand touches, and below the wrist.
+    paint(&mut full, fw, on_full([55, 50, 60, 55]), [252, 252, 252, 255]);
+    paint(&mut hand, w, [55, 50, 60, 55], none);
+    paint(&mut full, fw, [0, 30, 40, 70], skin);
+    paint(&mut full, fw, on_full([80, 45, 90, 55]), skin);
+    paint(&mut hand, w, [45, 73, 50, 78], none);
+    let before = hand.clone();
+    let map = [20.0 / fw as f64, 10.0 / fh as f64, w as f64 / fw as f64, h as f64 / fh as f64];
+    let full = super::prepare::WholeHand { pixels: full, w: fw, h: fh, map };
+    super::prepare::mend_hand(&mut hand, [w, h], &full, &model, [50.0, 75.0], [50.0, 35.0]);
+    let at = |x: usize, y: usize| <[u8; 4]>::try_from(&hand[(y * w + x) * 4..][..4]).unwrap();
+    assert_eq!(at(75, 33), skin);
+    assert_eq!(at(81, 33), line, "its line with it");
+    assert_eq!(at(69, 33), skin, "and the soft edge there was");
+    assert_eq!(at(43, 53), shade);
+    let changed = hand.as_chunks::<4>().0.iter().zip(before.as_chunks::<4>().0).filter(|(a, b)| a != b).count();
+    assert_eq!(changed, 10 * 8 + 2 * 12 + 1 + 8 * 8, "nothing else");
+}
+
+#[test]
+fn how_small_how_near_its_colour_and_how_far_shut_in_by_the_hand_a_patch_must_be_to_be_the_hands() {
+    let mut model = model(&oracle(), "bust");
+    (model.skin, model.shade) = ([240.0, 210.0, 200.0], [200.0, 150.0, 145.0]);
+    let (w, h) = (100, 100);
+    let paint = |on: &mut [u8], [x, y, across, down]: [usize; 4], c: [u8; 4]| {
+        for v in y..y + down {
+            for u in x..x + across {
+                on[(v * w + u) * 4..][..4].copy_from_slice(&c);
+            }
+        }
+    };
+    let skin = [240, 210, 200, 255];
+    let mut full = [120u8, 90, 200, 255].repeat(w * h);
+    let mut hand = vec![0u8; w * h * 4];
+    paint(&mut full, [15, 5, 85, 90], skin);
+    paint(&mut hand, [15, 5, 85, 90], skin);
+    // [x, y, w, h], its colour, and whether it is given back. The hand is 40 long: a tenth of its square is 160.
+    let patches = [
+        ([20, 10, 12, 13], skin, true),
+        ([40, 10, 13, 13], skin, false),
+        ([20, 30, 2, 1], skin, true),
+        ([30, 30, 1, 1], skin, false),
+        // To the picture's edge.
+        ([94, 10, 6, 6], skin, false),
+        // A yellow, a cold white, and what the picture itself has see-through.
+        ([20, 40, 6, 6], [240, 230, 160, 255], false),
+        ([30, 40, 6, 6], [225, 205, 222, 255], false),
+        ([40, 40, 6, 6], [240, 210, 200, 240], false),
+        // Ten square, three deep in the hand (18 of the 44 about it are the hand's) and two deep (16).
+        ([8, 50, 10, 10], skin, true),
+        ([7, 70, 10, 10], skin, false),
+    ];
+    for (at, colour, _) in patches {
+        paint(&mut full, at, colour);
+        paint(&mut hand, at, [0; 4]);
+    }
+    let cut = hand.clone();
+    let mut full = super::prepare::WholeHand { pixels: full, w, h, map: [0.0; 4] };
+    let nowhere = f64::INFINITY;
+    for map in [[-nowhere, 0.0, nowhere, 1.0], [0.0, -nowhere, 1.0, nowhere]] {
+        full.map = map;
+        super::prepare::mend_hand(&mut hand, [w, h], &full, &model, [50.0, 95.0], [50.0, 55.0]);
+    }
+    assert!(hand == cut, "a picture that lies nowhere gives nothing");
+    full.map = [0.0, 0.0, 1.0, 1.0];
+    super::prepare::mend_hand(&mut hand, [w, h], &full, &model, [50.0, 95.0], [50.0, 55.0]);
+    assert_eq!(patches.map(|([x, y, ..], _, _)| hand[(y * w + x) * 4 + 3] == 255), patches.map(|(_, _, given)| given));
 }
 
 /// Her shoulder before her and her wrist behind her as far as a number goes (a pose a host read may say so): the lift of
