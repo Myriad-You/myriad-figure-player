@@ -154,9 +154,10 @@ export function bindOwnShutting(
 }
 
 /**
- * The far eye's shut line, turned: its key where the line lies, as a move, a width and a lean. An open eye's key folds
- * its outer end down round the ball; a shut one is a single arc, drawn whole however narrow, and that fold in it would
- * leave a hook at one end and a stub at the other. `line` is the one `rest` lies along.
+ * The far eye's shut line, turned: as wide to the eye as it is drawn and reaching as far past its inner corner, which
+ * is all that is seen of it where hair hangs over the outer half; and down, its key where the line lies, as a move and
+ * a lean. An open eye's key folds its outer end down round the ball; a shut one is a single arc, drawn whole however
+ * narrow, and that fold in it would leave a hook at one end and a stub at the other. `line` is the one `rest` lies along.
  */
 function carryShut(
   keyforms: Readonly<Anime25DTurnKeyforms> | undefined,
@@ -167,32 +168,42 @@ function carryShut(
   line: Readonly<OwnCurve>,
   eye: Readonly<OwnEye>,
 ): void {
+  const { shutLine, smileLine, lower } = eye
   const probes = new Float32Array(SHUT_PROBES * 4)
   for (let i = 0; i < SHUT_PROBES * 2; i++) {
-    const curve = i < SHUT_PROBES ? eye.shutLine : eye.smileLine
+    const curve = i < SHUT_PROBES ? shutLine : smileLine
     const t = i % SHUT_PROBES / (SHUT_PROBES - 1)
     probes[i * 2] = curve.x0 + (curve.x1 - curve.x0) * t
     probes[i * 2 + 1] = lineAt(curve.y, t)
   }
-  const skin = bindTurnKeyform(keyforms, { group: source.group, role: 'eyewhite', side }, probes)
-  if (!skin) return
+  const white = { group: source.group, role: 'eyewhite', side } as const
+  const skin = bindTurnKeyform(keyforms, white, probes)
+  const corners = bindTurnKeyform(keyforms, white, Float32Array.of(lower.x0, lower.y[0]!, lower.x1, lower.y.at(-1)!))
+  if (!skin || !corners) return
+  // The two lines lie nearly one over the other, and what goes to them goes to either: between them.
+  const x0 = (shutLine.x0 + smileLine.x0) / 2
+  const x1 = (shutLine.x1 + smileLine.x1) / 2
+  const inner = side === 'R' ? lower.x0 : lower.x1
   for (const [get, turn] of KEYS) {
     const out = get(bound)
     const key = get(skin)
-    if (!isFar(side, turn) || !out || !key) continue
-    for (const axis of [0, 1]) {
-      let mean = 0
-      let along = 0
-      let spread = 0
-      for (let i = 0; i < SHUT_PROBES * 2; i++) {
-        const from = i % SHUT_PROBES / (SHUT_PROBES - 1) - 0.5
-        mean += key[i * 2 + axis]! / (SHUT_PROBES * 2)
-        along += from * key[i * 2 + axis]!
-        spread += from * from
-      }
-      for (let i = 0; i < rest.length; i += 2) {
-        out[i + axis] = mean + along / spread * ((rest[i]! - line.x0) / (line.x1 - line.x0) - 0.5)
-      }
+    const corner = get(corners)
+    if (!isFar(side, turn) || !out || !key || !corner) continue
+    const narrowing = (corner[2]! - corner[0]!) / (lower.x1 - lower.x0)
+    const aside = corner[side === 'R' ? 0 : 2]!
+    let down = 0
+    let lean = 0
+    let spread = 0
+    for (let i = 0; i < SHUT_PROBES * 2; i++) {
+      const from = i % SHUT_PROBES / (SHUT_PROBES - 1) - 0.5
+      down += key[i * 2 + 1]! / (SHUT_PROBES * 2)
+      lean += from * key[i * 2 + 1]!
+      spread += from * from
+    }
+    for (let i = 0; i < rest.length; i += 2) {
+      const t = (rest[i]! - line.x0) / (line.x1 - line.x0)
+      out[i] = aside + narrowing * (x0 + (x1 - x0) * t - inner)
+      out[i + 1] = down + lean / spread * (t - 0.5)
     }
   }
 }

@@ -98,6 +98,27 @@ test('a far shut line is one arc, however its open eye folds round the ball', ()
   }
 })
 
+test('a far shut line is as wide to its turned eye as it is drawn, and reaches past the inner corner', () => {
+  // The eye goes narrower toward its outer end, as one does going round the head: its outer half to a third.
+  const box: [number, number, number, number] = [-250, -150, 250, 250]
+  const back: number[] = []
+  for (let j = 0; j < 41; j++) {
+    for (let i = 0; i < 41; i++) back.push(Math.max(0, box[0] + 500 * i / 40 - 80) * 2, 0)
+  }
+  const keys = { 'eye:R': { plus: { box, grid: 41, back }, minus: { box, grid: 41, back } } }
+  const own = ownFace()
+  const { smileLine, shutLine, lower } = own.eyes!.R!
+  const smile = ownLayers().find(layer => layer.name === 'eye-smile-R')!
+  const white = bindTurnKeyform(keys, { group: 'head', role: 'eyewhite', side: 'R' }, Float32Array.of(lower.x0, lower.y[0]!, lower.x1, lower.y.at(-1)!))!.plus
+  const narrowed = 1 + (white[2]! - white[0]!) / (lower.x1 - lower.x0)
+  assert.ok(narrowed < 0.8)
+  const { plus } = bindOwnPart(keys, smile, Float32Array.of(smileLine.x0, smileLine.y[0]!, smileLine.x1, smileLine.y.at(-1)!), { eye: 'R', part: 'smile' }, own)!
+  const drawn = (smileLine.x1 - smileLine.x0 + shutLine.x1 - shutLine.x0) / 2
+  assert.ok(Math.abs(plus[2]! - plus[0]! - (narrowed - 1) * drawn) < 0.01, 'as wide to the eye')
+  const past = lower.x0 - (smileLine.x0 + shutLine.x0) / 2
+  assert.ok(Math.abs(plus[0]! - white[0]! - (1 - narrowed) * past) < 0.01, 'as far past the corner')
+})
+
 test('a turned mouth narrows by one share at every size it speaks at', () => {
   const own = ownFace()
   const layer = ownLayers().find(l => l.name === 'mouth-own-line')!

@@ -1553,9 +1553,10 @@ drawing of the mouth, or by it (`mouthManiac`, `mouthSilly`, `lovestruckDrool`),
 is the player's: the iris's key is read for its place alone. Turned fully away, an iris stays upright, no narrower
 than 0.8 and as high as drawn, a third of its drawn distance from the inner corner; its highlight goes along and
 keeps its size; the lash's outer end is up to 0.45 thicker. The near eye's shut line takes the key of the lash it is
-changed for. The far one's is carried whole: the eye's key where the line lies, as a move, a width and a lean alone, so
-that it is one arc however the open eye is folded there, its outer end up to 0.2 thicker; its lash and white come to that
-as `g` falls from 1 to 0.30. The four flats of a mouth take one key between them, a move and a stretch, and the stretch is
+changed for. The far one's is carried whole, so that it is one arc however the open eye is folded there: across, by the
+white's key at the two ends of `lower`, the inner end's move and the narrowing between them, so that the line is as wide
+to its eye, and as far past the inner corner, as drawn; down, by the eye's key where the line lies, as a move and a lean
+alone. Its outer end is up to 0.2 thicker; its lash and white come to that as `g` falls from 1 to 0.30. The four flats of a mouth take one key between them, a move and a stretch, and the stretch is
 of the lips as they are this frame, not of the drawing.
 
 A layer `ownFace` names is moved by this and by none of the eye and mouth rules of §5.3.2; the expressions that change
