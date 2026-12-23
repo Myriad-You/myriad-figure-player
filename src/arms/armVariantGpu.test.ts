@@ -805,7 +805,7 @@ test('a colour previewed on a sleeve is laid on the atlas where its drawn arm is
   for (const oneLook of [true, false]) {
     const { gl, presenter, outfit, done } = setUp()
     const laid: Array<{ x: number, y: number, pixels: Uint8Array }> = []
-    Object.assign(gl, { texSubImage2D: (...[, , x, y, , , , , pixels]: unknown[]) => laid.push({ x, y, pixels } as never) })
+    const lay = (...[, , x, y, , , , , pixels]: unknown[]) => laid.push({ x, y, pixels } as never)
     const marks = new EditMarks(presenter, () => {})
     try {
       // (Without the hand its portrait hangs, a standing figure's gesture has no one look with the others.)
@@ -828,6 +828,10 @@ test('a colour previewed on a sleeve is laid on the atlas where its drawn arm is
       const mask = { width: FIGURE_CANVAS.width, height: FIGURE_CANVAS.height, pixels: new Uint8ClampedArray(FIGURE_CANVAS.width * FIGURE_CANVAS.height * 4).fill(255) }
       const on = { gl, layers, sources, patches, atlas, texture: {} as WebGLTexture, canvasHeight: FIGURE_CANVAS.height, arm: { gl, atlas, canvasWidth: FIGURE_CANVAS.width } }
       const colour = { layers: [], hue: 120, saturation: 0, lightness: 0, piece: 'topwear', marks: ['handwear-L', 'handwear-R'].map(layer => ({ layer, mask, x: 0, y: 0 })) }
+      // One that could not be laid is not taken for laid: given again, it is.
+      Object.assign(gl, { texSubImage2D: () => { throw new Error('not laid') } })
+      assert.throws(() => marks.show(on, [colour]), /not laid/)
+      Object.assign(gl, { texSubImage2D: lay })
       marks.show(on, [colour])
       const right = laid.filter(it => it.x === x && it.y === y)
       // The left arm is flat, its sleeve drawn from the atlas; a modelled one of one look never is.
