@@ -49,7 +49,7 @@ interface Source { width: number; height: number }
  * A 2D canvas: draws a source 1:1 and reads back the atlas's pixels where it was drawn from; with `gpu`, a plain one
  * (asked for without willReadFrequently) gives the colours of semi-transparent pixels a level off, as Chromium's does.
  */
-function canvas2d(width: number, height: number, gpu: boolean, settings: unknown[], onRead: () => void) {
+function canvas2d(width: number, height: number, gpu: boolean, pixel: typeof atlasPixel, settings: unknown[], onRead: () => void) {
   let off = 0
   const canvas = {
     width,
@@ -74,7 +74,7 @@ function canvas2d(width: number, height: number, gpu: boolean, settings: unknown
           const ax = (drawn?.sx ?? 0) + x
           const ay = (drawn?.sy ?? 0) + y
           if (!drawn || ax >= drawn.source.width || ay >= drawn.source.height) continue
-          const [r, g, b, a] = atlasPixel(ax, ay)
+          const [r, g, b, a] = pixel(ax, ay)
           const by = a > 0 && a < 255 ? off : 0
           data.set([r ^ by, g ^ by, b ^ by, a], (y * w + x) * 4)
         }
@@ -115,11 +115,14 @@ export interface FakePageOptions {
   decode?: () => Promise<void>
   /** The page is hidden. */
   hidden?: boolean
+  /** The atlas's pixels; `atlasPixel`'s unless given. */
+  pixel?: typeof atlasPixel
 }
 
 export function fakePage(options: FakePageOptions = {}): FakePage {
   const width = options.width ?? 64
   const height = options.height ?? 48
+  const pixel = options.pixel ?? atlasPixel
   const ledger = newLedger()
   const blobs = new Map<string, Blob>()
   const atlasBlob = new Blob(['atlas'], { type: 'image/png' })
@@ -140,7 +143,7 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
   }
   class OffscreenCanvas {
     constructor(w: number, h: number) {
-      return canvas2d(w, h, gpu, ledger.canvasSettings.worker, () => {})
+      return canvas2d(w, h, gpu, pixel, ledger.canvasSettings.worker, () => {})
     }
   }
   class FakeWorker {
@@ -215,7 +218,7 @@ export function fakePage(options: FakePageOptions = {}): FakePage {
   } as unknown as typeof globalThis
   const install = () => {
     const page = {
-      document: { createElement: () => canvas2d(0, 0, gpu, ledger.canvasSettings.page, () => ledger.pageReads++) },
+      document: { createElement: () => canvas2d(0, 0, gpu, pixel, ledger.canvasSettings.page, () => ledger.pageReads++) },
       navigator: { userAgent },
     }
     const previous = Object.entries(page).map(([name, value]) => {

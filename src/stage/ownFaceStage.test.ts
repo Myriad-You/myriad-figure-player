@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { fakePage } from '../bind/atlasReads.test-support'
+import { lineAt as heightAt } from '../face/ownCurve'
 import { OWN_CLIPS, ownEye, ownFace, ownLayers, ownMouth } from '../face/ownFace.test-support'
+import { isAnime25DPlayback } from '../package/types'
 import { FigurePlayer } from '../player/player'
 import { fakeCanvas, installStagePage, newGlLedger } from './stage.test-support'
 
@@ -82,14 +84,20 @@ function ownPackage(irisRise = 0): any {
 interface View { opacity: number, rest: Float32Array, placed: Float32Array }
 
 /** Every layer two seconds into a pose. */
-async function drawn(driver: Partial<Anime25DDriver>, irisRise = 0): Promise<(name: string) => View> {
+const drawn = (driver: Partial<Anime25DDriver>, irisRise = 0) => played(ownPackage(irisRise), [driver])
+
+/** Every layer of a package two seconds into the last of some poses, each held as long. */
+async function played(playback: any, poses: Partial<Anime25DDriver>[]): Promise<(name: string) => View> {
   const restore = installStagePage(fakePage({ width: 500, height: 600 }), true)
-  const player = new FigurePlayer(fakeCanvas(newGlLedger()), ownPackage(irisRise), undefined, () => 0.5)
+  const player = new FigurePlayer(fakeCanvas(newGlLedger()), playback, undefined, () => 0.5)
   try {
     await player.loadAtlas('atlas.png')
     player.resize(500, 600, 1)
-    player.set({ breathing: false, idleSway: false, autoBlink: false, followPointer: false, hairWind: false, ...driver } as never)
-    for (let i = 0; i < 120; i++) player.tick(1 / 60)
+    player.set({ breathing: false, idleSway: false, autoBlink: false, followPointer: false, hairWind: false } as never)
+    for (const driver of poses) {
+      player.set(driver as never)
+      for (let i = 0; i < 120; i++) player.tick(1 / 60)
+    }
     const { layers } = (player as any).stage.inspect() as { layers: ({ name: string } & View)[] }
     return name => layers.find(layer => layer.name === name)!
   } finally {
@@ -182,4 +190,68 @@ test('turned, the far eye shuts where its line is, and the mouth narrows by one 
     // (The key's own squeeze.)
     assert.ok(Math.abs(by - 0.8) < 0.01, `${JSON.stringify(driver)}: ${by}`)
   }
+})
+
+test('an own mouth is bound with its mesh along its lips as drawn', async () => {
+  const { ah } = ownMouth()
+  const view = await drawn({})
+  for (const name of ['mouth-own-fill', 'mouth-own-line']) {
+    const { rest } = view(name)
+    const heights = new Map<number, number[]>()
+    for (let i = 0; i < rest.length; i += 2) heights.set(rest[i]!, [...heights.get(rest[i]!) ?? [], rest[i + 1]!])
+    const across = [...heights].map(([x, ys]) => [(x - AT.x - ah.x0) / (ah.x1 - ah.x0), ys] as const).filter(([t]) => t > 0 && t < 1)
+    assert.ok(across.length > 20, `${name}: ${across.length} columns between the corners`)
+    for (const lip of [ah.upper, ah.lower]) {
+      for (const [t, ys] of across) {
+        const off = Math.min(...ys.map(y => Math.abs(y - AT.y - heightAt(lip, t))))
+        assert.ok(off < 0.01, `${name}, ${t} across: ${off} off the lip`)
+      }
+    }
+  }
+})
+
+test('the lid of an own eye comes down over the iris, which keeps its height', async () => {
+  const heightOf = (view: (name: string) => View) => {
+    const ys = view('irides-R').placed.filter((_, i) => i % 2 === 1)
+    return Math.max(...ys) - Math.min(...ys)
+  }
+  const [open, nearlyShut] = [heightOf(await drawn({})), heightOf(await drawn({ lidL: 0.1, lidR: 0.1 }))]
+  assert.ok(open > 30 && Math.abs(nearlyShut - open) < 0.5, `${open} tall open, ${nearlyShut} nearly shut`)
+})
+
+test('an own mouth follows all that moves it, on a head with no shell too', async () => {
+  // Without a shell a layer is worked out again only when something it is known to follow has changed; an own mouth's
+  // corners go up as the eyes smile, which no other mouth's do.
+  const flat = () => {
+    const made = ownPackage()
+    made.shellProfile = { ...made.shellProfile, enabled: false }
+    return made
+  }
+  const { ah } = ownMouth()
+  const speaking = { jaw: 0.5 }
+  const smiling = { jaw: 0.5, eyeSmile: 1 }
+  // How far the lower lip's ends are above its middle.
+  const cornersOf = (view: (name: string) => View) => {
+    const line = view('mouth-own-line')
+    const at = (t: number) => placedAt(line, ah.x0 + (ah.x1 - ah.x0) * t, heightAt(ah.lower, t)).y
+    return at(0.5) - (at(0.1) + at(0.9)) / 2
+  }
+  const [still, then, whole] = [await played(flat(), [speaking]), await played(flat(), [speaking, smiling]), await played(flat(), [smiling])].map(cornersOf)
+  assert.ok(whole! - still! > 1, `a smile lifts the corners: ${still}, ${whole}`)
+  assert.ok(Math.abs(then! - whole!) < 0.05, `smiling after a word ${then}, from the first ${whole}`)
+})
+
+test('a package whose own face would be meshed past what a figure may have is none', () => {
+  // Large layers that by themselves come near it, and a hundred small lashes (a name stands for every layer that has
+  // it): few vertices each, but for the cells the lines of an own face need.
+  const near = (large: number, own: boolean) => {
+    const made = ownPackage()
+    const nose = { ...made.layers[0], name: 'nose', role: 'nose', group: 'head', w: 2350, h: 2350 }
+    const lash = { ...made.layers.find((layer: { name: string }) => layer.name === 'eyelash-R'), w: 10, h: 10 }
+    made.layers.push(...Array.from({ length: large }, () => nose), ...Array.from({ length: 100 }, () => lash))
+    made.layers = made.layers.map((layer: object) => ({ ...layer, atlas: { x: 0, y: 0, w: 0.01, h: 0.01 } }))
+    if (!own) made.drawing = { version: 1 }
+    return isAnime25DPlayback(made)
+  }
+  assert.deepEqual([near(7, true), near(8, false), near(8, true)], [true, true, false])
 })

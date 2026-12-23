@@ -7,14 +7,13 @@
 //
 //   pnpm exec tsx rust/scripts/pose-oracle.ts > rust/fixtures/pose-oracle.json
 
-import type { Refusal, Request } from './pose-oracle.page'
+import type { Put, Refusal, Request } from './pose-oracle.page'
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
+import { put } from './pose-oracle.page'
 
-/** What is put at `path` in a manifest's playback; past a list's end, added to it. A text `copy:name` is that layer's. */
-type Put = [path: Array<string | number>, value: unknown]
 interface Case { name: string, figure: string, changes: Put[], stretches: Request['stretches'], refusals?: boolean, /** Only whose poses they are is kept. */ keyed?: boolean }
 
 const TEST = 'src/fixtures/test-figure'
@@ -353,26 +352,6 @@ const BETWEEN: Array<[unknown, unknown]> = [
   [{ version: 2, time: 1 }, { version: 2, time: 2 }],
 ]
 const SHARES = [-1, 0, 0.25, 0.49, 0.5, 0.75, 1, 2, Number.NaN]
-
-/** A manifest's playback with `changes` made to it. */
-function put(playback: Record<string, any>, changes: Put[]): Record<string, any> {
-  for (const [path, value] of changes) {
-    let at = playback as any
-    for (const key of path.slice(0, -1)) at = at[key]
-    const key = path.at(-1)!
-    if (key === -1) {
-      const { copy, ...given } = value as Record<string, unknown>
-      at.push({ ...structuredClone(at.find((layer: { name: string }) => layer.name === copy)), z: at.length, ...given })
-    }
-    else if (value === undefined) {
-      delete at[key]
-    }
-    else {
-      at[key] = value
-    }
-  }
-  return playback
-}
 
 /** Numbers as JSON.stringify writes them, the powers of two among them: where their neighbours lie twice as near on one side. */
 function numbers(): string[] {
