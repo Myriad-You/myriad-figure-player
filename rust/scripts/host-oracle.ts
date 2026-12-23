@@ -95,6 +95,7 @@ const CASES: Case[] = [
     stretches: [
       { driver: { handWaveL: 1, handWaveR: 1, headYaw: 0.7, headRoll: -0.5 }, frames: 90 },
       { driver: {}, aims: { L: { out: 0.4, up: 0.5, forward: 0.04, hand: 'wave' } }, frames: 60 },
+      { driver: {}, aims: { L: { out: 0.4, up: 0.5, forward: 0.04, swivel: 0.8, hand: 'wave' } }, frames: 60 },
       { driver: { handWaveL: 0, handChestL: 1 }, aims: { L: null }, frames: 6 },
       { driver: {}, aims: { L: { out: 0.1, up: -0.2, forward: 0.3, hand: 'wave' } }, frames: 60 },
     ],

@@ -827,15 +827,16 @@ export class Arm3DSide {
   /**
    * How much a hand drawn on the face is still on it, aimed as `aimed` or (null) as its gesture holds it: 1 near where it
    * was drawn, 0 a hand and a half's length off. Of where the gesture holds it, not of its motion about there: a wave
-   * would come on the face and off it with each swing.
+   * would come on the face and off it with each swing. By its wrist, where an aim puts it: its elbow swung round
+   * (`swivel`) turns the hand there, and would take it off the face by its fingertips.
    */
   private onFace(g: Gesture, aimed: Arm3DStance | null): number {
     if (!g.touch || (!aimed && !g.held)) return 1
     const { e, w, hand: drawn } = g.motion.keyPose(1, [0, 0, 0])
-    const at = poseOf(aimed ?? arm3DHeldStance({ du: norm(e), df: norm(sub(w, e)), upper: Math.hypot(e[0], e[1], e[2]), fore: Math.hypot(w[0] - e[0], w[1] - e[1], w[2] - e[2]), hand: drawn.map((q) => sub(q, w)), handRest: 0, hanging: 0 }, g.held!, this.oneLook), [0, 0, 0]).hand[8]
+    const { w: at } = poseOf(aimed ?? arm3DHeldStance({ du: norm(e), df: norm(sub(w, e)), upper: Math.hypot(e[0], e[1], e[2]), fore: Math.hypot(w[0] - e[0], w[1] - e[1], w[2] - e[2]), hand: drawn.map((q) => sub(q, w)), handRest: 0, hanging: 0 }, g.held!, this.oneLook), [0, 0, 0])
     const { hand } = g.bound.shape
     const size = Math.max(1e-6, Math.hypot(hand[9][0] - hand[0][0], hand[9][1] - hand[0][1]))
-    return 1 - smoothstep(0.5 * size, 1.5 * size, Math.hypot(at[0] - drawn[8][0], at[1] - drawn[8][1], at[2] - drawn[8][2]))
+    return 1 - smoothstep(0.5 * size, 1.5 * size, Math.hypot(at[0] - w[0], at[1] - w[1], at[2] - w[2]))
   }
 
   /** How far `share` of the face's going takes `g`'s hand, from where the shoulder has gone (the chest carries the arm after this). */
