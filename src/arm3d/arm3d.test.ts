@@ -7,7 +7,7 @@ import { deformLayers, settleDependentLayers } from '../stage/layerFrameDeformat
 import { affineFit, arm3DCutSide, arm3DFollow, arm3DFollowedAt, arm3DFollowedMoved, arm3DLayerDrawn, arm3DOnBody, Arm3DSide, arm3DUnfollow, sleeveLineHeldOff } from './arm3dArm'
 import { arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { arm3DBoneCarry, arm3DHungSleeve, arm3DUpperSide } from './arm3dHung'
-import { arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
+import { arm3DBand, arm3DMixedWear, arm3DOneLook, arm3DPlainLifted, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { handExactness, similarity2D } from './arm3dMath'
 import { ARM3D_AROUND, ARM3D_CAP_V, ARM3D_ELBOW_CHART, ARM3D_ELBOW_U, ARM3D_RINGS, arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
@@ -1451,4 +1451,12 @@ test('what a standing figure wears goes by the hand its motion hangs, drawn hang
     assert.deepEqual(arm3DWornOn(motion, standing), hung)
     assert.equal(arm3DWornAt(hung, hung, standing, true), hung)
   }
+})
+
+test('a bust\'s plain sleeve goes over into its gesture\'s along the arm; trimmed there, or a band found, it is changed over at its edge', () => {
+  assert.deepEqual([0.49, 0.4, 0.34, 0.33, 0.3].map(arm3DPlainLifted), [true, true, true, false, false])
+  assert.deepEqual(arm3DBand({}), [0, 0, 0])
+  assert.deepEqual(arm3DBand({ restBand: [0.3, 0.62], restOver: true }), [0.3, 0.62, 2])
+  assert.deepEqual(arm3DBand({ restBand: [0.3, 0.62], restOver: false }), [0.3, 0.62, 1])
+  assert.deepEqual(arm3DBand({ restBand: [0.24, 0.62] }), [0.24, 0.62, 1])
 })

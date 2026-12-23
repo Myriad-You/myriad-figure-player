@@ -22,7 +22,7 @@ import { ARM3D_ELBOW_FROM } from './arm3dBake'
 import { arm3DBoneAt, arm3DCarried, arm3DFolded, arm3DOnUpperArm, arm3DWornAt, arm3DWornHanging, arm3DWornNow, arm3DWornOn } from './arm3dCarry'
 import { Arm3DClothLayer } from './arm3dClothLayer'
 import { arm3DHungSleeve } from './arm3dHung'
-import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
+import { ARM3D_BUST_LIFTED, arm3DInLook, arm3DMixedWear, arm3DOneLook, arm3DPlainLifted, arm3DTurnWear, arm3DWearDrawn } from './arm3dLook'
 import { add, handExactness, mul, norm, smoothstep, sub } from './arm3dMath'
 import { arm3DCapReach, arm3DHandMesh, arm3DKeepWhole, arm3DPalmAsModelled, arm3DSameFace, arm3DShoulderIsBare, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, Arm3DMotion, arm3DShape, forearmOver } from './arm3dMotion'
@@ -646,7 +646,7 @@ export class Arm3DSide {
         making.push(() => (function* () {
           // Lifted, the portrait's sleeve stops short of a band the gestures all draw at the wrist instead.
           // A bust's is the gesture's own drawing about the elbow whether or not a band was found there.
-          if (!laid && !shape.restBand) shape.restBand = [...ARM3D_BUST_LIFTED]
+          if (!laid && !shape.restBand) Object.assign(shape, { restBand: [...ARM3D_BUST_LIFTED], restOver: arm3DPlainLifted(shape.restEnd) })
           // Its elbow's own pieces wear the gesture's drawing of the elbow, what the forearm leaves of it: seen through
           // to their far side too (as the elbow turns it is this one drawing all round, not its edge drawn out), and
           // short of the drawing's outline (carried round with the cloth, it would cross the elbow as a dark stroke).
@@ -1291,7 +1291,7 @@ export class Arm3DSide {
       const before = { ...g.bound }
       const { shape, elbowTwist } = g.bound
       // (The same objects still: a frame's drawing and a pose name the gesture by its bound arm, its motion holds the shape.)
-      Object.assign(shape, { worn: made.bound.shape.worn, restBand: made.bound.shape.restBand })
+      Object.assign(shape, { worn: made.bound.shape.worn, restBand: made.bound.shape.restBand, restOver: made.bound.shape.restOver })
       become(g.bound, { ...made.bound, shape, elbowTwist })
       g.own.ink = made.own.ink
       this.view.release(before)

@@ -102,7 +102,9 @@ extension Arm3D {
 
         float3 cloth_of(texture2d<float> tex, texture2d<float> lifted, texture2d<float> elbow, sampler rs, float has_elbow, float3 band,
                         float2 uv, float2 own, constant Arm &u) {
-            float off = band.z * (1.0 - smoothstep(0.55, 0.995, u.a.z)) * smoothstep(band.x - 0.015, band.x, uv.y) * (1.0 - smoothstep(band.y, band.y + 0.015, uv.y));
+            // (2, a bust's plain cloth: the one goes over into the other along the arm, no cut across it.)
+            float begun = band.z > 1.5 ? smoothstep(band.x, band.x + 0.04, uv.y) : smoothstep(band.x - 0.015, band.x, uv.y);
+            float off = min(band.z, 1.0) * (1.0 - smoothstep(0.55, 0.995, u.a.z)) * begun * (1.0 - smoothstep(band.y, band.y + 0.015, uv.y));
             float mine = step(1.5, uv.x) * has_elbow * (1.0 - smoothstep(0.9, 0.995, u.a.z));
             float3 e = elbow.sample(rs, own).rgb;
             float3 s = tex.sample(rs, uv).rgb;

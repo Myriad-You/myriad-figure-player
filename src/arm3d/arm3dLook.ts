@@ -12,6 +12,24 @@ export type Arm3DLook = Pick<Anime25DArmModel, 'radius' | 'drawnRadius' | 'short
  */
 export const ARM3D_BUST_LIFTED: readonly [number, number] = [0.3, 0.62]
 
+/** How far along the arm a bust's plain sleeve goes over into its gesture's (the shaders' own number). */
+const LIFTED_OVER = 0.04
+
+/**
+ * Whether a bust's sleeve, `ARM3D_BUST_LIFTED` its band, goes over into its gesture's there: where the portrait's is
+ * plain cloth past all of the way over (`restEnd`), each drawing lights and folds it its own way, and changed over in
+ * one row they would meet in a straight cut across the upper arm. Trimmed there (a hem, a charm), it is changed over
+ * in one row: half gone over, the trim would be half there.
+ */
+export function arm3DPlainLifted(restEnd: number): boolean {
+  return restEnd >= ARM3D_BUST_LIFTED[0] + LIFTED_OVER
+}
+
+/** What the sleeve's shader is told of `restBand` (uBand): its place, and 0 for none, 1 for one changed over at its edge, 2 for one gone over into (`restOver`). */
+export function arm3DBand(shape: Pick<Arm3DShape, 'restBand' | 'restOver'>): [number, number, number] {
+  return shape.restBand ? [shape.restBand[0], shape.restBand[1], shape.restOver ? 2 : 1] : [0, 0, 0]
+}
+
 /**
  * One look for an arm out of its gestures' pictures: each picture measures the same arm a little differently (a
  * sleeve a few pixels wider, a finger thinner), and the arm going from one gesture to another would change its
