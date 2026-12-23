@@ -131,7 +131,14 @@ public struct RigSceneMotion: Sendable {
         return frame
     }
     public init(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit? = nil) throws {
-        self.bindings = bindings; self.outfit = outfit
+        // A side whose gesture arms carry a model plays them as it, taken from the atlas as the package gives it, her cloths
+        // from it as her renderer uploads it (read only when one does). Bound out here, before the rest of her: binding them
+        // goes deepest of all that makes her, and a debug build holds all of the other `init`'s temporaries while in it.
+        let atlas = bindings.geometry.artwork.atlas
+        try self.init(bindings: bindings,outfit: outfit,modelled: try Arm3D.Arms.bind(geometry: bindings.geometry,atlas: { (try atlas.textureData(patches: []),try atlas.textureData(patches: bindings.texturePatches)) }))
+    }
+    private init(bindings: RigSceneBindings, outfit: RigMotionEnvelope.Outfit?, modelled: Arm3D.Arms) throws {
+        self.bindings = bindings; self.outfit = outfit; self.modelled = modelled
         let doc = bindings.geometry.artwork.document
         // bodyFrames.ts:180/268 (e235667a5, 318ecb73b, 80ceeb944): a standing figure's bones; with them the figure sways
         // from its feet, hips and shoulders together, and its skirt trails as its material sets it.
@@ -147,10 +154,6 @@ public struct RigSceneMotion: Sendable {
         legOrder = Self.legOrder(bindings)
         let rests = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
         positions = rests
-        // A side whose gesture arms carry a model plays them as it, taken from the atlas as the package gives it, her cloths
-        // from it as her renderer uploads it (read only when one does).
-        let atlas = bindings.geometry.artwork.atlas
-        modelled = try Arm3D.Arms.bind(geometry: bindings.geometry,atlas: { (try atlas.textureData(patches: []),try atlas.textureData(patches: bindings.texturePatches)) })
         gestures = RigGestureArms(layers: doc.layers.enumerated().map { ($0.offset,$0.element,rests[$0.offset] ?? []) },canvasHeight: doc.pixelCanvas.height,modelled: modelled.gestures)
         transforms = Dictionary(uniqueKeysWithValues: bindings.layers.map { ($0.id,Self.identity) })
         poseKey = .init(geometry: bindings.geometry,arms: modelled.named,collar: (bindings.geometry.collar?.mesh.deformed.count ?? 0) * 2,mouth: continuousMouth != nil)
