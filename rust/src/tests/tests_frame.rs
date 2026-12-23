@@ -1024,21 +1024,27 @@ fn a_breeze_stirs_her_hair_without_her_breath_as_the_typescript_player_does() {
     locks_of_hair_swing_as(include_str!("../../fixtures/hair-wind-oracle.json"), 2, true, 0.0);
 }
 
-/// The back hair of a standing figure, drawn in finer cells than it swings by (rust/fixtures/hair-standing-oracle.json,
-/// `hair-motion-oracle.ts standing`).
+/// The back hair of a standing figure, drawn in finer cells than it swings by where its turn and nod are keyed, and in
+/// those it swings by where they are computed (rust/fixtures/hair-standing-oracle.json, `hair-motion-oracle.ts standing`).
 #[test]
 fn a_standing_figures_back_hair_is_drawn_between_the_cells_it_swings_by_as_the_typescript_player_draws_it() {
     let oracle = include_str!("../../fixtures/hair-standing-oracle.json");
-    let playback = serde_json::from_str::<serde_json::Value>(oracle).unwrap()["runs"][0]["playback"].clone();
-    let manifest = serde_json::json!({"schemaVersion": 1, "parts": [], "anime25dPlayback": playback});
+    let runs = serde_json::from_str::<serde_json::Value>(oracle).unwrap()["runs"].clone();
     let atlas = std::fs::read(format!("{TEST_FIGURE}atlas.png")).unwrap();
-    let mesh = crate::Mesh::build(&crate::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &atlas).unwrap().playback).unwrap();
-    assert_eq!(mesh.swing_cells, [3]);
+    let swing_cells = |playback: &serde_json::Value| {
+        let manifest = serde_json::json!({"schemaVersion": 1, "parts": [], "anime25dPlayback": playback});
+        crate::Mesh::build(&crate::Rig::read(&serde_json::to_vec(&manifest).unwrap(), &atlas).unwrap().playback).unwrap().swing_cells
+    };
+    assert_eq!([0, 1].map(|run| swing_cells(&runs[run]["playback"])), [[3], [1]]);
+    // Keyed across alone, the computed head still nods it.
+    let mut across = runs[0]["playback"].clone();
+    across["turnKeyforms"]["back-hair"].as_object_mut().unwrap().remove("up");
+    assert_eq!(swing_cells(&across), [1]);
     // As the web cuts them (hairBetween.test.ts): hair down to the floor no finer than its vertices allow.
     let cells = |cols, rows, size| crate::mesh::back_hair_cells(cols, rows, size, 134.375 / 20.0);
     assert_eq!([cells(5, 5, [736.0, 636.0]), cells(10, 28, [1400.0, 3800.0]), cells(446, 446, [6e4, 6e4]), cells(2, 5, [7.0, 636.0])], [7, 3, 1, 3]);
     // (Her bones carry her in single, where the web carries her in double: a last place off, all over her.)
-    locks_of_hair_swing_as(oracle, 1, false, PLACE);
+    locks_of_hair_swing_as(oracle, 2, false, PLACE);
 }
 
 fn locks_of_hair_swing_as(oracle: &str, count: usize, wind: bool, place: f32) {

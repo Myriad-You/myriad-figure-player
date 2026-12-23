@@ -89,6 +89,12 @@ function turnKeyFor(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer:
   return { ...key, up: { ...face.up, multiply: undefined }, down: { ...face.down, multiply: undefined } }
 }
 
+/** Whether a layer's turn and its nod are both drawn: the computed head moves it in neither (`unkeyedTurn`). */
+export function turnsAndNodsByKey(keyforms: Readonly<Anime25DTurnKeyforms> | undefined, layer: KeyedLayer): boolean {
+  const key = turnKeyFor(keyforms, layer)
+  return Boolean(key?.up && key.down)
+}
+
 /**
  * Features drawn on the face turn with it when they have no key of their
  * own: a mouth too small to be found in every turned decomposition is not

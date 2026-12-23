@@ -13,19 +13,22 @@ import { bindHairSurface, carryHairBetween, hairSwingCells } from './hairSurface
 // A standing figure's back hair, drawn in finer cells than it swings by.
 
 const face = { x0: 1562, y0: 222, x1: 1962, y1: 703, cx: 1760, cy: 440 }
-function mesh(over: Partial<Anime25DPlaybackLayer> = {}, figure = true, canvasWidth = 3440) {
+function mesh(over: Partial<Anime25DPlaybackLayer> = {}, figure = true, hairKeyed = true) {
   const source = {
     name: 'back-hair', role: 'back-hair', group: 'head', side: null, fade: null, phys: 'hair', x: 1373, y: 113, w: 736, h: 636, z: 0, depth: 1,
     atlas: { x: 0, y: 0, w: 1, h: 1 }, strands: [{ x: 1500, rootY: 200, tipY: 700 }, { x: 1900, rootY: 210, tipY: 720 }], ...over,
   } as Anime25DPlaybackLayer
-  return buildAnime25DLayerBinding({ source, canvasWidth, face, layerZ: 0, figure })
+  return buildAnime25DLayerBinding({ source, canvasWidth: 3440, face, layerZ: 0, figure, hairKeyed })
 }
 
-test('only a standing figure\'s back hair is drawn finer, each cell it swings by cut evenly', () => {
+test('only a standing figure\'s keyed back hair is drawn finer, each cell it swings by cut evenly', () => {
   const fine = mesh()
   const bust = mesh({}, false)
   assert.deepEqual([bust.cols, bust.rows, bust.swingCells], [5, 5, 1])
   assert.deepEqual([fine.cols, fine.rows, fine.swingCells], [35, 35, 7])
+  // Turned by the computed head, which breaks off at the ball's edge, it keeps the cells it swings by.
+  const computed = mesh({}, true, false)
+  assert.deepEqual([computed.cols, computed.rows, computed.swingCells], [5, 5, 1])
   for (const role of ['front-hair', 'handwear']) assert.equal(mesh({ role }).swingCells, 1, role)
   // The vertices it swings by are the bust's, bound as they are, and joined as they are.
   const { indices } = hairSwingCells(fine.cols, fine.rows, fine.swingCells)
@@ -50,7 +53,7 @@ test('a sliver of back hair is not cut finer than a pixel, nor a piece cut out o
   const least = mesh({ w: 0.5, h: 0.5 })
   assert.deepEqual([least.cols, least.rows, least.swingCells], [2, 2, 1])
   const source = { role: 'back-hair', group: 'head', phys: 'hair', w: 736, h: 636, fade: null } as Anime25DPlaybackLayer
-  const input = { source, canvasWidth: 3440, face, layerZ: 0, figure: true }
+  const input = { source, canvasWidth: 3440, face, layerZ: 0, figure: true, hairKeyed: true }
   assert.equal(resolveLayerGrid(input, false).swingCells, 7)
   assert.equal(resolveLayerGrid(input, true).swingCells, 1)
 })

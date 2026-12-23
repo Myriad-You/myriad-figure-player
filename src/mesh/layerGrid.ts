@@ -44,7 +44,9 @@ const IRIS_MAX_CELLS = 32
  * to a third of its face each, would draw the crown and the long locks as a few straight pieces. So each cell its hair swings by is drawn
  * as several, about this share of the face's width; the swing stays with the cells it had (`swingCells`), whose size
  * its strands' weights and its surface's limits were made for. A layer comes to no more than BACK_HAIR_VERTICES by it, and a cell to no
- * less than a pixel (lines much closer are laid as one).
+ * less than a pixel (lines much closer are laid as one). Only where its turn and its nod are both keyed (`hairKeyed`):
+ * the computed head breaks off at the ball's edge and at its crown, which its hair's own cells pass over and finer ones
+ * would show as a crease.
  */
 const FIGURE_BACK_HAIR_CELL = 0.05
 const BACK_HAIR_VERTICES = 4096
@@ -81,6 +83,8 @@ export interface Anime25DLayerBindingInput {
   faceShell?: Pick<Anime25DShellProfile, 'head' | 'faceProfile'>
   /** A standing figure rather than a bust. */
   figure?: boolean
+  /** The layer turns and nods by keys, not by the computed head (turnKeyforms.ts `turnsAndNodsByKey`). */
+  hairKeyed?: boolean
   /** A garment's own pixels, for meshing it along what is drawn (garmentMesh.ts). Without them it takes even cells. */
   garmentPixels?: CroppedLayerPixels | null
   /** The least cells the layer needs each way, for one drawn along lines of its own (package/ownFace.ts). */
@@ -213,7 +217,7 @@ export function resolveLayerGrid(input: Readonly<Anime25DLayerBindingInput>, cut
   const [leastCols, leastRows] = input.leastCells ?? [0, 0]
   const cols = Math.max(baseCols, leastCols)
   const rows = Math.max(baseRows, leastRows)
-  const swingCells = input.figure && source.role === 'back-hair' && source.phys === 'hair' && !cutPiece
+  const swingCells = input.figure && input.hairKeyed && source.role === 'back-hair' && source.phys === 'hair' && !cutPiece
     ? backHairCells(cols, rows, source, cell / Math.max(1, (input.face.x1 - input.face.x0) * FIGURE_BACK_HAIR_CELL))
     : 1
   if (swingCells > 1) extensions.push('back-hair-mesh-density')
