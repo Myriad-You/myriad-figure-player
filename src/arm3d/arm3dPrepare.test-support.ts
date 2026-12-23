@@ -202,6 +202,7 @@ export function splitArm3DLayerReference(
 ): { hand: Uint8ClampedArray; arm: Uint8ClampedArray; body: Uint8ClampedArray; portraitArm: Float32Array } {
   const { width: w, height: h, pixels } = layer
   const handCover = coverage(model.handOutline, w, h, scale)
+  const handSoft = coverage(model.handOutline, w, h, scale, 4 * scale)
   const armCover = coverage(model.armOutline, w, h, scale, 2 * scale)
   const armHard = coverage(model.armOutline, w, h, scale)
   const [hx, hy] = model.hand[0]
@@ -264,18 +265,23 @@ export function splitArm3DLayerReference(
     const armA = Math.max(core(p), Math.max(0, Math.min(255, (armCover[p] * 255 - 128) * 2.5 + 128)))
     const k = a / 255
     // The hand, and the bare forearm the wrist is modelled as: from just past the cuff on, the drawn skin.
-    const handA = Math.max(
-      handCover[p] * Math.min(1, Math.max(0, (((p % w) / scale - hx) * fx + (Math.floor(p / w) / scale - hy) * fy) / fl + 0.12 * size) / (0.08 * size)),
+    const handA = handCover[p] * Math.min(1, Math.max(0, (((p % w) / scale - hx) * fx + (Math.floor(p / w) / scale - hy) * fy) / fl + 0.12 * size) / (0.08 * size))
+    const foreA = Math.max(
+      0,
       bare ? bareAt(p) * Math.min(1, Math.max(0, (alongFore(p) - model.cuff - 0.02) / 0.05), Math.max(0, (1.04 - alongFore(p)) / 0.04)) : 0,
     )
-    if (handA <= 0 && armA <= 0) continue
+    if (handA <= 0 && foreA <= 0 && armA <= 0) continue
     // Only where either picture has anything: within the model's outline but past both (off the figure's
     // edge, the portrait cut there) it is solid black, which the sleeve's texture would take for cloth.
     const have = k + (1 - k) * portrait.whole[i + 3] / 255
+    // Painted away in the arm's picture, the hand is whole all the same some way in from its outline, over its skin.
+    const fill = handA > 0 ? (1 - have) * Math.max(0, Math.min(1, (handSoft[p] - 0.9) / 0.07)) : 0
     for (let c = 0; c < 3; c += 1) {
-      hand[i + c] = arm[i + c] = have > 0 ? (pixels[i + c] * k + portrait.whole[i + c] * (1 - k) * portrait.whole[i + 3] / 255) / have : 0
+      const seen = have > 0 ? (pixels[i + c] * k + portrait.whole[i + c] * (1 - k) * portrait.whole[i + 3] / 255) / have : 0
+      arm[i + c] = seen
+      hand[i + c] = fill > 0 ? (seen * have + model.skin[c] * fill) / (have + fill) : have > 0 || handA <= 0 ? seen : model.skin[c]
     }
-    hand[i + 3] = handA * have * 255
+    hand[i + 3] = Math.max(handA * (have + fill), foreA * have) * 255
     arm[i + 3] = armA * have
   }
   return { hand, arm, body, portraitArm }
