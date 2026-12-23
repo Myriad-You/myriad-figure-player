@@ -557,6 +557,27 @@ fn a_bare_forearm_takes_no_colour_from_where_neither_picture_has_any() {
     assert_eq!(at(x - 4), [0, 0, 0, 0]);
 }
 
+#[test]
+fn a_hand_painted_away_in_its_arms_picture_is_whole_all_the_same_in_its_skin() {
+    use super::prepare::{PortraitOn, split};
+    let mut model = model(&oracle(), "bust");
+    let (x, y) = (model.hand[0][0].round(), model.hand[0][1].round());
+    model.hand_outline = vec![vec![[x - 20.0, y - 20.0], [x + 20.0, y - 20.0], [x + 20.0, y + 20.0], [x - 20.0, y + 20.0]]];
+    model.skin = [240.0, 210.0, 200.0];
+    let (w, h, x, y) = (480, 760, x as usize, y as usize);
+    let none = vec![0u8; w * h * 4];
+    let on = PortraitOn { whole: &none, arm: &none, near: &none };
+    let made = split(&none, w, h, &model, 1.0, &on, false);
+    let at = |from: &[u8], x: usize| <[u8; 4]>::try_from(&from[(y * w + x) * 4..][..4]).unwrap();
+    assert_eq!(at(&made.hand, x), [240, 210, 200, 255]);
+    assert_eq!(at(&made.arm, x), [0; 4], "no cloth of it");
+    // Along its outline, which can take in what is no hand, only what was drawn.
+    assert_eq!(at(&made.hand, x + 19)[3], 0);
+    // Half drawn, it is that over its skin.
+    let drawn = [90u8, 80, 70, 128].repeat(w * h);
+    assert_eq!(at(&split(&drawn, w, h, &model, 1.0, &on, false).hand, x), [165, 145, 135, 255]);
+}
+
 /// Her shoulder before her and her wrist behind her as far as a number goes (a pose a host read may say so): the lift of
 /// her forearm overflows and her hand is of no size, and its mesh is made all the same.
 #[test]

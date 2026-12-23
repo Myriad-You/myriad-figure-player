@@ -125,6 +125,43 @@ test('a bare forearm takes no colour from where neither picture has any', () => 
   }
 })
 
+test('a hand painted away in its arm\'s picture is whole all the same, in its skin', () => {
+  const { restore } = installPaintPage()
+  try {
+    const model = armModel('L', 'wave')
+    const [width, height] = [100, 230]
+    const [x, y] = model.hand[0].map(Math.round)
+    model.handOutline = [[[x - 20, y - 20], [x + 20, y - 20], [x + 20, y + 20], [x - 20, y + 20]]]
+    model.skin = [240, 210, 200]
+    const none = new Uint8ClampedArray(width * height * 4)
+    const at = (from: Uint8ClampedArray) => [...from.slice((y * width + x) * 4, (y * width + x) * 4 + 4)]
+    const { hand, arm } = splitArm3DLayer({ pixels: none, width, height }, model, 1, { whole: none, arm: none, near: none })
+    assert.deepEqual(at(hand), [240, 210, 200, 255])
+    assert.deepEqual(at(arm), [0, 0, 0, 0], 'no cloth of it')
+    // Half drawn, it is that over its skin.
+    const drawn = none.slice()
+    for (let i = 0; i < drawn.length; i += 4) drawn.set([90, 80, 70, 128], i)
+    assert.deepEqual(at(splitArm3DLayer({ pixels: drawn, width, height }, model, 1, { whole: none, arm: none, near: none }).hand), [165, 145, 135, 255])
+    // Along its outline (as softened; the stand-in canvas does not blur) only what was drawn.
+    const made = document.createElement.bind(document)
+    document.createElement = ((name: string) => {
+      const canvas = made(name) as HTMLCanvasElement
+      const context = canvas.getContext('2d')!
+      const read = context.getImageData
+      context.getImageData = ((...box: [number, number, number, number]) => {
+        const image = read.apply(context, box)
+        if (context.filter === 'blur(4px)') image.data.fill(128)
+        return image
+      }) as typeof context.getImageData
+      return canvas
+    }) as typeof document.createElement
+    assert.equal(at(splitArm3DLayer({ pixels: none, width, height }, model, 1, { whole: none, arm: none, near: none }).hand)[3], 0)
+    assert.deepEqual(at(splitArm3DLayer({ pixels: drawn, width, height }, model, 1, { whole: none, arm: none, near: none }).hand), [90, 80, 70, 128])
+  } finally {
+    restore()
+  }
+})
+
 test('a picture no layer reaches is empty, and read back on a step of its own', () => {
   const { restore } = installPaintPage()
   try {
@@ -165,7 +202,7 @@ test('a softened outline is read back as far as its blur reaches, and no further
     const [width, height] = [100, 230]
     const empty = () => new Uint8ClampedArray(width * height * 4)
     splitArm3DLayer({ pixels: empty(), width, height }, armModel('L', 'wave'), 1, { whole: empty(), arm: empty(), near: empty() })
-    assert.deepEqual(reads.map(({ blur }) => blur), [0, 2, 0])
+    assert.deepEqual(reads.map(({ blur }) => blur), [0, 4, 2, 0])
     for (const { blur, box, read } of reads) {
       assert.ok(read[0] <= Math.max(0, box[0] - 3 * blur) && read[1] <= Math.max(0, box[1] - 3 * blur), `${read} of ${box}, blur ${blur}`)
       assert.ok(read[2] >= Math.min(width, box[2] + 3 * blur) && read[3] >= Math.min(height, box[3] + 3 * blur), `${read} of ${box}, blur ${blur}`)

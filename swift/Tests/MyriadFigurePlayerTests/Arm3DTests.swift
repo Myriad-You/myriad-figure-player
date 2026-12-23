@@ -533,6 +533,30 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     #expect(at(x - 4) == [0, 0, 0, 0])
 }
 
+@Test func aHandPaintedAwayInItsArmsPictureIsWholeAllTheSameInItsSkin() throws {
+    var bust = try model("bust")
+    let cx = bust.hand[0].x.rounded(), cy = bust.hand[0].y.rounded()
+    bust.handOutline = [[Arm3D.P2(cx - 20, cy - 20), Arm3D.P2(cx + 20, cy - 20), Arm3D.P2(cx + 20, cy + 20), Arm3D.P2(cx - 20, cy + 20)]]
+    bust.skin = V3(240, 210, 200)
+    let w = 480, h = 760, x = Int(cx), y = Int(cy)
+    let none = [UInt8](repeating: 0, count: w * h * 4)
+    let on = Arm3D.PortraitOn(whole: none, arm: none, near: none)
+    func at(_ from: [UInt8], _ column: Int) -> [UInt8] {
+        let i = (y * w + column) * 4
+        return Array(from[i..<(i + 4)])
+    }
+    let made = Arm3D.split(none, w, h, bust, 1, on, portraitOnly: false)
+    #expect(at(made.hand, x) == [240, 210, 200, 255])
+    #expect(at(made.arm, x) == [0, 0, 0, 0], "no cloth of it")
+    // Along its outline, which can take in what is no hand, only what was drawn.
+    #expect(at(made.hand, x + 19)[3] == 0)
+    // Half drawn, it is that over its skin.
+    var drawn = none
+    for i in 0..<(w * h) { drawn.replaceSubrange((i * 4)..<(i * 4 + 4), with: [90, 80, 70, 128] as [UInt8]) }
+    let half = Arm3D.split(drawn, w, h, bust, 1, on, portraitOnly: false)
+    #expect(at(half.hand, x) == [165, 145, 135, 255])
+}
+
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
     for name in ["bust", "figure", "short", "worn", "bare", "lined", "palmed"] {
         let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")
