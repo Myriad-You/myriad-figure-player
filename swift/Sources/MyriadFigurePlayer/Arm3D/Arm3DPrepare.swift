@@ -651,6 +651,27 @@ extension Arm3D {
         }
     }
 
+    /// Nowhere in a picture (`OFF_PICTURE`): past its edge by far, where the hand's shading takes none of it (at its corner,
+    /// 0, it would).
+    static let offPicture: Float = -1e3
+
+    /// `arm3DWristPic`: where each vertex of the wrist (the bare forearm too; `n` of them), as it is at `pose`, lies in the
+    /// gesture's picture, and how squarely that saw it. As bound where that was for a wrist of these rings. A forearm on its
+    /// way from another gesture's cuff, or bent so its cuff is further off the hand than drawn, has others: its place is
+    /// found anew, at the drawn pose with the cuff it has now. Not with more of it bare than was drawn, which has its sleeve
+    /// there; that has no picture.
+    static func wristPic(_ bound: Bound, count n: Int, _ pose: Pose, hanging: Double) -> (uv: [Float], wt: [Float]) {
+        if bound.wristPic.count == n * 2 { return (bound.wristPic, bound.wristWt) }
+        if hanging >= 1 || bound.shape.cuff < bound.drawnCuff - 1e-3 { return ([Float](repeating: offPicture, count: n * 2), [Float](repeating: 0, count: n)) }
+        return wristPicAnew(bound.shape, hand: bound.drawnHand, fore: bound.drawnFore, picture: bound.drawnPic, bare: wristBare(bound.shape, pose, rest: hanging))
+    }
+
+    /// Where each vertex of the wrist (the bare forearm too) lies in the gesture's picture, which has the canvas at `picture`,
+    /// found anew: at the drawn pose (`hand`, `fore`), `bare` as it is now (`arm3DWristPic`).
+    static func wristPicAnew(_ shape: Shape, hand: [V3], fore: (e: V3, w: V3), picture at: SIMD4<Double>, bare: Bool) -> (uv: [Float], wt: [Float]) {
+        project(wristMesh(shape, Pose(s: fore.e, e: fore.e, w: fore.w, hand: hand), rest: 0, bare: bare)) { x, y in P2((x - at.x) * at.z, (y - at.y) * at.w) }
+    }
+
     /// `arm3DProject`: where each vertex of the hand lies in its picture, and how squarely the picture saw it.
     static func project(_ m: Mesh, _ toPicture: (Double, Double) -> P2) -> (uv: [Float], wt: [Float]) {
         let n = m.pos.count / 3

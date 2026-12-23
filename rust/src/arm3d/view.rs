@@ -9,11 +9,12 @@ use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 use super::arms::Draw;
-use super::math::{hand_exactness, len, similarity2d, smoothstep, sub};
-use super::mesh::{Mesh, bare_from_elbow, hand_mesh, sleeve_mesh, wrist_mesh};
+use super::math::{V3, hand_exactness, len, similarity2d, smoothstep, sub};
+use super::mesh::{Mesh, bare_from_elbow, hand_mesh, sleeve_mesh, wrist_bare, wrist_mesh, wrist_mesh_as};
+use super::model::Shape;
 use super::motion::{Pose, lift_forearm, wrist_over_upper};
 use super::picture::Tex;
-use super::prepare::INK;
+use super::prepare::{INK, project};
 use super::side::{Bound, Frame};
 
 /// The arm's own uniforms, one block per draw (`Arm` in arm3d.wgsl).
@@ -583,7 +584,9 @@ impl View {
         // Each picture of the wrist as far as it was made for this wrist: a forearm modelled bare
         // raised but not hanging (or the other way) has a wrist of other rings in each.
         let wrist_n = wrist.pos.len() / 3 * 2;
-        let wrist_gpu = hand_buffers(device, &wrist, (bound.wrist_pic.len() == wrist_n).then_some((&bound.wrist_pic, &bound.wrist_wt)), (bound.wrist_hang_pic.len() == wrist_n).then_some((&bound.wrist_hang_pic, &bound.wrist_hang_wt)));
+        let anew = wrist_pic(bound, wrist.pos.len() / 3, &pose, frame.hanging);
+        let wrist_pic = anew.as_ref().map_or((&bound.wrist_pic, &bound.wrist_wt), |(pic, wt)| (pic, wt));
+        let wrist_gpu = hand_buffers(device, &wrist, Some(wrist_pic), (bound.wrist_hang_pic.len() == wrist_n).then_some((&bound.wrist_hang_pic, &bound.wrist_hang_wt)));
         let hand_gpu = hand_buffers(device, &hand, fits.then_some((&bound.hand_pic, &bound.hand_wt)), bound.hand_hang.as_ref().filter(|_| hangs).map(|h| (&h.0, &h.1)));
         let held = frame.held.as_ref().filter(|h| h.near > 0.004);
         let mut layers_laid: Vec<(wgpu::BindGroup, Gpu, U, Blend, Ds)> = Vec::new();
@@ -1074,6 +1077,31 @@ fn sleeve_with(device: &wgpu::Device, m: &Mesh, idx: &[u32], with: Option<(&Boun
 /// Where a hand's points lie on its pictures and how much each shows there, as drawn and hanging.
 /// A picture laid on a mesh (`pic`, `wt`).
 type Pic<'a> = (&'a Vec<f32>, &'a Vec<f32>);
+
+/// Nowhere in a picture (`OFF_PICTURE`): past its edge by far, where the hand's shading takes none of it (at its corner, 0,
+/// it would).
+const OFF_PICTURE: f32 = -1e3;
+
+/// `arm3DWristPic`: where each vertex of the wrist (the bare forearm too; `n` of them), as it is at `pose`, lies in the
+/// gesture's picture, and how squarely that saw it; none where it is as bound, for a wrist of these rings. A forearm on its
+/// way from another gesture's cuff, or bent so its cuff is further off the hand than drawn, has others: its place is found
+/// anew, at the drawn pose with the cuff it has now. Not with more of it bare than was drawn, which has its sleeve there;
+/// that has no picture.
+pub(crate) fn wrist_pic(bound: &Bound, n: usize, pose: &Pose, hanging: f64) -> Option<(Vec<f32>, Vec<f32>)> {
+    if bound.wrist_pic.len() == n * 2 {
+        return None;
+    }
+    if hanging >= 1.0 || bound.shape.cuff < bound.drawn_cuff - 1e-3 {
+        return Some((vec![OFF_PICTURE; n * 2], vec![0.0; n]));
+    }
+    Some(wrist_pic_anew(&bound.shape, &bound.drawn_hand, bound.drawn_fore, bound.drawn_pic, wrist_bare(&bound.shape, pose, hanging)))
+}
+
+/// Its place found anew: at the drawn pose (`hand`, `e`, `w`), `bare` as it is now, in a picture that has the canvas at `at`.
+pub(crate) fn wrist_pic_anew(shape: &Shape, hand: &[V3], [e, w]: [V3; 2], at: [f64; 4], bare: bool) -> (Vec<f32>, Vec<f32>) {
+    let pose = Pose { s: e, e, w, hand: hand.to_vec() };
+    project(&wrist_mesh_as(shape, &pose, 0.0, bare), &|x, y| [(x - at[0]) * at[2], (y - at[1]) * at[3]])
+}
 
 /// `sendPart`: `drawHand`'s attributes; a picture not given, nothing of it.
 fn hand_buffers(device: &wgpu::Device, m: &Mesh, pic: Option<Pic>, hang: Option<Pic>) -> Gpu {

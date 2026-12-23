@@ -9,6 +9,8 @@ import test, { before } from 'node:test'
 import { arm3DOnBody } from '../arm3d/arm3dArm'
 import { arm3DFolded } from '../arm3d/arm3dCarry'
 import { loadArm3DRuntime } from '../arm3d/arm3dLoad'
+import { arm3DWristMesh } from '../arm3d/arm3dMesh'
+import { arm3DWristPic } from '../arm3d/arm3dView'
 import { abortError, runSteps } from '../bind/steps'
 import { armPatches, EditMarks, paintSources } from '../edit/editMarks'
 import { IDENTITY_DRIVER } from '../motion/driver'
@@ -1133,6 +1135,26 @@ for (const [whose, side, model, flat] of [['a bust', 'L', 'wave', 'point'], ['a 
     }
   })
 }
+
+test('a wrist\'s place in its gesture\'s picture found anew is where it was bound', () => {
+  const { presenter, outfit, done } = setUp()
+  try {
+    presenter.adopt(outfit({ L: ['wave', 'point'], R: ['wave'] }).binding)
+    for (const { side, arm } of presenter.modelledArms()) {
+      for (const { gesture, bound, motion, cuff } of arm.gestures) {
+        const raised = motion.keyPose(1, bound.shape.rest.s)
+        const [pic, wt] = arm3DWristPic({ ...bound, wristPic: new Float32Array(0) }, arm3DWristMesh(bound.shape, raised), raised, 0)
+        assert.equal(bound.drawnCuff, cuff)
+        assert.equal(pic.length, bound.wristPic.length, `${side} ${gesture}`)
+        pic.forEach((q, i) => assert.ok(Math.abs(q - bound.wristPic[i]!) < 1e-5, `${side} ${gesture}: ${q} for ${bound.wristPic[i]}`))
+        assert.deepEqual(wt.length, bound.wristWt.length)
+      }
+    }
+  }
+  finally {
+    done()
+  }
+})
 
 test('a modelled arm is touched where it is: hanging as the portrait\'s own arm, up on its bones, under what lies on it', () => {
   const { presenter, outfit, frame, done } = setUp()
