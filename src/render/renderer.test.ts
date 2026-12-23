@@ -523,6 +523,54 @@ test('a clip paints its mask by the layers it is cut to and draws only its own l
   assert.equal(cut.drawCalls, plain.drawCalls + 2)
 })
 
+test('a layer an editor hides is in no mask: the preview is the figure without it', () => {
+  const calls: string[] = []
+  let boundVao = 'none'
+  const gl = fakeGl(calls, vao => { boundVao = vao }, () => boundVao)
+  const lock = renderLayer('lock', 'front-hair', 1, 12)
+  const layers = [renderLayer('face', 'face', 1, 18), lock, renderLayer('blush', 'accent-blush', 1, 6)]
+  const draws = () => {
+    calls.length = 0
+    drawAnime25DFrame(gl, 'program' as unknown as WebGLProgram, fakeBindings(), layers, 'atlas' as unknown as WebGLTexture, null, {
+      viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
+    }, undefined, false, [{ layers: ['blush'], inside: ['face'], outside: ['lock'] }])
+    return calls.filter(call => call.startsWith('draw:'))
+  }
+  assert.deepEqual(draws(), ['draw:face:18', 'draw:lock:12', 'draw:face:18', 'draw:lock:12', 'draw:blush:6'])
+  lock.editLook = { hidden: true } as Anime25DRenderableLayer['editLook']
+  assert.deepEqual(draws(), ['draw:face:18', 'draw:face:18', 'draw:blush:6'])
+})
+
+test('a clipped layer drawn again over a modelled arm is cut there too', () => {
+  const calls: string[] = []
+  let boundVao = 'none'
+  const gl = fakeGl(calls, vao => { boundVao = vao }, () => boundVao)
+  const bindings = fakeBindings()
+  const [face, hair, bow] = [renderLayer('face', 'face', 1, 18), renderLayer('hair', 'front-hair', 1, 12), renderLayer('bow', 'headwear', 1, 6)]
+  const [program, atlas] = ['program' as unknown as WebGLProgram, 'atlas' as unknown as WebGLTexture]
+  const frame = { viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0 }
+  drawAnime25DFrame(gl, program, bindings, [face, hair, bow], atlas, null, frame, undefined, false, [{ layers: ['bow'], outside: ['hair'] }])
+  calls.length = 0
+  redrawAnime25DLayers(gl, program, bindings, [hair, bow], atlas, frame)
+  assert.deepEqual(calls.filter(call => /^(?:draw:|uniform2f:eyeMaskChannel)/.test(call)), [
+    'draw:hair:12', 'uniform2f:eyeMaskChannel:1:0', 'draw:bow:6', 'uniform2f:eyeMaskChannel:0:0',
+  ])
+})
+
+test('a clipped layer seen from behind the face is cut there too', () => {
+  const calls: string[] = []
+  let boundVao = 'none'
+  const gl = fakeGl(calls, vao => { boundVao = vao }, () => boundVao)
+  const drop = { ...renderLayer('drop', 'earwear', 1, 6), behindFace: 0.5 }
+  drawAnime25DFrame(gl, 'program' as unknown as WebGLProgram, fakeBindings(), [renderLayer('hair', 'back-hair', 1, 12), renderLayer('face', 'face', 1, 18), drop], 'atlas' as unknown as WebGLTexture, null, {
+    viewWidth: 900, viewHeight: 1200, bodyPivotX: 450, bodyPivotY: 780, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0,
+  }, undefined, false, [{ layers: ['drop'], outside: ['hair'] }])
+  assert.deepEqual(calls.filter(call => /^(?:draw:|uniform2f:eyeMaskChannel)/.test(call)), [
+    'draw:hair:12', 'draw:hair:12', 'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0', 'draw:face:18',
+    'uniform2f:eyeMaskChannel:1:0', 'draw:drop:6', 'uniform2f:eyeMaskChannel:0:0',
+  ])
+})
+
 test('every layer, in a mask and on the figure, is drawn from the atlas on the frame its mask is made too', () => {
   const calls: string[] = []
   let boundVao = 'none'

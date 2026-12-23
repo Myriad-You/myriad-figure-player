@@ -25,11 +25,11 @@ final class RigDrawing: Sendable {
     /// The most switches, clips, and names in each of their lists (`MAX_DRAWING`).
     private static let most = 128
 
+    /// Whether it has no field but these: one that says more than is read here would be drawn wrong.
+    static func only(_ item: [String: JSONValue], _ known: Set<String>) -> Bool { item.keys.allSatisfy(known.contains) }
     /// A version 10 package's `drawing`, naming only `layers` (as the package has them); nil if it is not one (`isDrawing`).
     init?(_ said: JSONValue, layers: [RigOwnFace.Named]) {
-        guard case .object(let fields) = said, fields["version"]?.finiteNumber == 1,
-              // (One that says more than is read here would be drawn wrong.)
-              fields.keys.allSatisfy({ ["version", "switches", "clips", "ownFace"].contains($0) }) else { return nil }
+        guard case .object(let fields) = said, fields["version"]?.finiteNumber == 1, Self.only(fields,["version", "switches", "clips", "ownFace"]) else { return nil }
         // (Names are told apart by their bytes, as the other players tell them, not as Swift compares texts.)
         typealias Name = RigRawJSON.Key
         let names = Set(layers.map { Name($0.name) })
@@ -53,7 +53,8 @@ final class RigDrawing: Sendable {
             return found
         }
         let switches = items("switches") { item -> Switch? in
-            guard let layers = listed(item["layers"]), let axis = item["axis"]?.string.flatMap(Axis.init), let past = turn(item["past"]), let back = turn(item["back"]),
+            guard Self.only(item,["layers", "axis", "past", "back", "under", "over", "seconds"]),
+                  let layers = listed(item["layers"]), let axis = item["axis"]?.string.flatMap(Axis.init), let past = turn(item["past"]), let back = turn(item["back"]),
                   abs(past - back) >= Self.margin - 1e-9, (item["under"] == nil) != (item["over"] == nil),
                   let to = named(item["under"] ?? item["over"]), !among(layers,to) else { return nil }
             var seconds = Self.seconds
@@ -66,7 +67,7 @@ final class RigDrawing: Sendable {
         // One mask a layer; and an iris is cut to its eye white already (§5.3.1).
         var clipped = Set(layers.filter { $0.name.hasPrefix("irides") || $0.role == "iris-silly" || $0.role == "lovestruck-heart" }.map { Name($0.name) })
         let clips = items("clips") { item -> Clip? in
-            guard let layers = listed(item["layers"]), item["inside"] != nil || item["outside"] != nil else { return nil }
+            guard Self.only(item,["layers", "inside", "outside"]), let layers = listed(item["layers"]), item["inside"] != nil || item["outside"] != nil else { return nil }
             var cut: [[String]?] = [nil, nil]
             for (i, key) in ["inside", "outside"].enumerated() where item[key] != nil {
                 guard let list = listed(item[key]), !list.contains(where: { among(layers,$0) }) else { return nil }

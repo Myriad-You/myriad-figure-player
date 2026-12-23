@@ -27,7 +27,7 @@ struct Arm {
     mask_rect: vec4<f32>,
     // fade_top, rest_end, open, lined
     b: vec4<f32>,
-    // band (from, to, on), ink
+    // band (from, to, 0 none, 1 changed over at its edge, 2 gone over into), ink
     band: vec4<f32>,
     band_b: vec4<f32>,
     band_c: vec4<f32>,
@@ -139,7 +139,9 @@ fn sleeve_vs(i: SleeveIn) -> SleeveOut {
 }
 
 fn cloth_of(tex: texture_2d<f32>, lifted: texture_2d<f32>, elbow: texture_2d<f32>, has_elbow: f32, band: vec3<f32>, uv: vec2<f32>, own: vec2<f32>) -> vec3<f32> {
-    let off = band.z * (1.0 - smoothstep(0.55, 0.995, u.a.z)) * smoothstep(band.x - 0.015, band.x, uv.y) * (1.0 - smoothstep(band.y, band.y + 0.015, uv.y));
+    // (2, a bust's plain cloth: the one goes over into the other along the arm, no cut across it.)
+    let begun = select(smoothstep(band.x - 0.015, band.x, uv.y), smoothstep(band.x, band.x + 0.04, uv.y), band.z > 1.5);
+    let off = min(band.z, 1.0) * (1.0 - smoothstep(0.55, 0.995, u.a.z)) * begun * (1.0 - smoothstep(band.y, band.y + 0.015, uv.y));
     let mine = step(1.5, uv.x) * has_elbow * (1.0 - smoothstep(0.9, 0.995, u.a.z));
     let e = textureSample(elbow, repeat_s, own).rgb;
     return mix(mix(textureSample(tex, repeat_s, uv).rgb, textureSample(lifted, repeat_s, uv).rgb, off), e, mine);

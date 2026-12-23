@@ -12,6 +12,7 @@ import { runSteps } from '../bind/steps'
 import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBakeSteps } from './arm3dBake'
 import { ARM3D_SOLID_LAYOUT, drawArm3DGap, drawArm3DWhole, setArm3DPlacing } from './arm3dGap'
 import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
+import { arm3DBand } from './arm3dLook'
 import { handExactness, len, smoothstep, sub } from './arm3dMath'
 import { arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristBare, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, liftForearm, wristOverUpper } from './arm3dMotion'
@@ -537,8 +538,7 @@ export class Arm3DView {
       gl.activeTexture(gl.TEXTURE6 + i * 2)
       gl.bindTexture(gl.TEXTURE_2D, other.lifted ?? other.sleeve)
       p.set1i(name.lifted, 6 + i * 2)
-      const otherBand = other.lifted && other.shape.restBand
-      p.set3f(name.band, otherBand ? otherBand[0] : 0, otherBand ? otherBand[1] : 0, otherBand ? 1 : 0)
+      p.set3f(name.band, ...arm3DBand(other.lifted ? other.shape : {}))
       gl.activeTexture(gl.TEXTURE10 + i)
       gl.bindTexture(gl.TEXTURE_2D, other.elbow ?? other.sleeve)
       p.set1i(name.elbow, 10 + i)
@@ -559,8 +559,7 @@ export class Arm3DView {
     p.set1f('uRestEnd', bound.shape.restEnd)
     p.set1f('uOpen', arm3DBareFromElbow(bound.shape) ? 0.5 : 1)
     p.set1f('uLined', bound.shape.restCuff === undefined ? 0 : 1)
-    const band = bound.lifted && bound.shape.restBand
-    p.set3f('uBand', band ? band[0] : 0, band ? band[1] : 0, band ? 1 : 0)
+    p.set3f('uBand', ...arm3DBand(bound.lifted ? bound.shape : {}))
     setArm3DGround(gl, p, bound.groundClip, frame.held, bound.armMask, pose, bound.shape.raised)
     p.set1f('uFadeTop', 0.26)
     p.setv('uLine', 3, line)

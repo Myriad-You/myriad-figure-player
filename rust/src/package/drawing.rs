@@ -79,8 +79,7 @@ impl Drawing<String> {
     /// `said` as a drawing of `layers`; none if it is not one.
     pub(crate) fn of(said: &Value, layers: &[Layer]) -> Option<Drawing<String>> {
         let said = said.as_object()?;
-        // (One that says more than is read here would be drawn wrong.)
-        if said.get("version")?.as_f64()? != 1.0 || said.keys().any(|field| !matches!(field.as_str(), "version" | "switches" | "clips" | "ownFace")) {
+        if said.get("version")?.as_f64()? != 1.0 || !says_only(said, &["version", "switches", "clips", "ownFace"]) {
             return None;
         }
         let names: HashSet<&str> = layers.iter().map(|l| l.name.as_str()).collect();
@@ -92,6 +91,9 @@ impl Drawing<String> {
         };
         let turn = |v: Option<&Value>| v?.as_f64().filter(|v| (-1.0..=1.0).contains(v));
         let switches = items(said, "switches", |item| {
+            if !says_only(item, &["layers", "axis", "past", "back", "under", "over", "seconds"]) {
+                return None;
+            }
             let layers = listed(item.get("layers")?)?;
             let axis = match item.get("axis")?.as_str()? {
                 "headYaw" => Axis::HeadYaw,
@@ -117,6 +119,9 @@ impl Drawing<String> {
         // One mask a layer; and an iris is cut to its eye white already (§5.3.1).
         let mut clipped: HashSet<String> = layers.iter().filter(|l| l.iris()).map(|l| l.name.clone()).collect();
         let clips = items(said, "clips", |item| {
+            if !says_only(item, &["layers", "inside", "outside"]) {
+                return None;
+            }
             let layers = listed(item.get("layers")?)?;
             let (inside, outside) = (apart(item.get("inside"), &layers)?, apart(item.get("outside"), &layers)?);
             if (inside.is_none() && outside.is_none()) || !layers.iter().all(|name| clipped.insert(name.clone())) {
@@ -152,6 +157,11 @@ impl Drawing<usize> {
     pub(crate) fn clip_of(&self, layer: usize) -> Option<(usize, &Clip<usize>)> {
         self.clips.iter().enumerate().find(|(_, c)| c.layers.contains(&layer))
     }
+}
+
+/// Whether `said` has no field but `fields`: one that says more than is read here would be drawn wrong.
+pub(crate) fn says_only(said: &Map<String, Value>, fields: &[&str]) -> bool {
+    said.keys().all(|field| fields.contains(&field.as_str()))
 }
 
 /// The list `key` of `said`, each of it as `is` reads it; empty without one, none if it is no such list.

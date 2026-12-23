@@ -486,7 +486,8 @@ function drawClipMasks(
     // (A mask made just now was bound here.)
     gl.bindTexture(gl.TEXTURE_2D, atlasTexture)
     for (const layer of layers) {
-      if (!names.includes(packageNameOf(layer))) continue
+      // (Nor by one an editor hides: the preview is the figure without it.)
+      if (layer.editLook?.hidden || !names.includes(packageNameOf(layer))) continue
       // By its drawing alone, however faint it is now, as an eye white is: what fades with its mask fades once.
       const mesh = anime25DLayerUsesOwnGeometry(layer.renderKind, Boolean(collarClip)) ? layer : collarClip!
       if (!mesh.vao) continue

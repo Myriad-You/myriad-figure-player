@@ -85,8 +85,9 @@ export function hitTestVisibleTouch(
     })
   }
   const touches = (among: readonly TouchPaintLayer[]) => among.some((layer) => {
-    const hit = layer.mesh && hitTestTouchMesh(x, y, layer.mesh, frame)
-    return Boolean(hit) && (layer.alpha ? sampleTouchAlpha(layer.alpha.alpha, layer.alpha.width, layer.alpha.height, hit!.u, hit!.v) : alphaAt(hit!)) >= 0.5
+    // (One an editor hides cuts nothing, as it is drawn.)
+    const hit = !layer.paint.editLook?.hidden && layer.mesh && hitTestTouchMesh(x, y, layer.mesh, frame)
+    return Boolean(hit) && (layer.alpha ? sampleTouchAlpha(layer.alpha.alpha, layer.alpha.width, layer.alpha.height, (hit as Anime25DTouchMeshHit).u, (hit as Anime25DTouchMeshHit).v) : alphaAt(hit as Anime25DTouchMeshHit)) >= 0.5
   })
   const cutAway = ({ clip }: TouchPaintLayer) => clip !== undefined && ((clip.inside !== undefined && !touches(clip.inside)) || (clip.outside !== undefined && touches(clip.outside)))
   for (let index = layers.length - 1; index >= 0; index--) {

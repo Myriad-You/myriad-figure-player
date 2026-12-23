@@ -3012,30 +3012,6 @@
       "valid": true
     },
     {
-      "name": "a clip with a field nobody defines",
-      "package": "v10",
-      "set": [
-        [
-          "/drawing",
-          {
-            "version": 1,
-            "clips": [
-              {
-                "layers": [
-                  "bow"
-                ],
-                "outside": [
-                  "face"
-                ],
-                "note": 1
-              }
-            ]
-          }
-        ]
-      ],
-      "valid": true
-    },
-    {
       "name": "version 9 with a drawing, which means nothing there",
       "package": "v10",
       "set": [
@@ -3107,6 +3083,55 @@
           {
             "version": 1,
             "unread": {}
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a switch with a field no player reads",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "switches": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "axis": "headYaw",
+                "past": 0.4,
+                "back": 0.3,
+                "under": "face",
+                "ease": "in"
+              }
+            ]
+          }
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a clip with a field no player reads",
+      "package": "v10",
+      "set": [
+        [
+          "/drawing",
+          {
+            "version": 1,
+            "clips": [
+              {
+                "layers": [
+                  "bow"
+                ],
+                "outside": [
+                  "face"
+                ],
+                "note": 1
+              }
+            ]
           }
         ]
       ],
@@ -3830,7 +3855,29 @@
       "valid": true
     },
     {
-      "name": "an own eye with a field of a later player",
+      "name": "an own face with a field no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/brows",
+          {}
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "own eyes with a side no figure has",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/M",
+          {}
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own eye with a field no player reads",
       "package": "v10-own",
       "set": [
         [
@@ -3838,7 +3885,54 @@
           3
         ]
       ],
-      "valid": true
+      "valid": false
+    },
+    {
+      "name": "an own eye's line with a field no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/eyes/L/open/bend",
+          1
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "an own mouth with a field no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/gums",
+          "face"
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a vowel with a field no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/ah/lips",
+          0.5
+        ]
+      ],
+      "valid": false
+    },
+    {
+      "name": "a mouth speaking a shape no player reads",
+      "package": "v10-own",
+      "set": [
+        [
+          "/drawing/ownFace/mouth/talk/pout",
+          [
+            4,
+            4
+          ]
+        ]
+      ],
+      "valid": false
     },
     {
       "name": "an own eye shut by its smile alone, two layers of one name",

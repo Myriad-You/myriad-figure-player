@@ -1389,8 +1389,8 @@ those layers itself (§5.10); each must be a layer of the package. A list of nam
 A player that does not read version 10 refuses the package (§3.2); it does not draw it in its array order. A writer
 keeps the array order right for the head at rest all the same: that is what every other version of the package shows.
 
-A `drawing` with a field that is not listed here is refused with its package: what a reader left out would be drawn
-wrong, not merely less well. A field added here later is added to every reader's list.
+A `drawing`, a switch or a clip with a field that is not listed here is refused with its package: what a reader left
+out would be drawn wrong, not merely less well. A field added here later is added to every reader's list.
 
 #### 5.15.1 Switches
 
@@ -1443,12 +1443,16 @@ the hair over it, teeth inside the mouth.
 | `inside` | array of string | one or both | not one of the clip's `layers` |
 | `outside` | array of string | one or both | not one of the clip's `layers` |
 
+A clip with any other field is refused with its package (§5.15).
+
 - Each pixel of its layers is multiplied by `I · (1 − O)`. `I` is how much of the pixel the layers of `inside` cover
   together (1 without `inside`), `O` how much those of `outside` do (0 without). Several cover `1 − Π(1 − aᵢ)`, `aᵢ` the
   alpha of each one's drawing there, as it lies this frame. So the cut edge is as soft as the drawing's own.
 - A mask is its layers' drawing alone: whatever their opacity (a mouth fading in cuts its teeth to its whole shape, and
   they fade by their own `fade`), whether they are covered, and whether they are cut themselves.
   A layer part way through a switch counts once.
+- A brow showing through the front hair (§5.15.1) is not cut by its own clip where it is drawn again there: it is kept
+  to the face's skin instead. In its own place it is cut like any other layer.
 - The mask has one texel for each pixel of the drawing buffer, whatever part of it the layers take up.
 
 #### 5.15.3 The figure's own eyes and mouth
@@ -1468,8 +1472,9 @@ from `x0` to `x1`, straight between them. Every name below is a layer's of the p
 several layers have one name, it stands for all of them, and each has to have the `fade` and `side` asked for.
 
 Nothing else may be left of what `ownFace` draws: with an eye here, no other layer has `fade` `eyeClose` and that `side` or none;
-with a mouth here, none has `mouthClose`, `mouthOpen`, `mouthWide`, `mouthRound` or `mouthNarrow`. A package that breaks a
-rule of this section is refused whole, as one that breaks any other of `drawing`'s.
+with a mouth here, none has `mouthClose`, `mouthOpen`, `mouthWide`, `mouthRound` or `mouthNarrow`. Nor has any record here a
+field that is not listed (§5.15). A package that breaks a rule of this section is refused whole, as one that breaks any
+other of `drawing`'s.
 
 An **eye**:
 

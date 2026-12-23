@@ -51,6 +51,9 @@ test('a drawing that names what is not there, or says a move or a cut that canno
     'cut to itself': clip({ layers: ['bow'], outside: ['bow'] }),
     'two masks': clip({ layers: ['bow'], inside: [FACE] }, { layers: ['bow'], outside: [FACE] }),
     'an iris': clip({ layers: ['irides-L'], inside: [FACE] }),
+    'a field of its own no reader knows': { version: 1, unread: {} },
+    'one in a switch': move({ ease: 'in' }),
+    'one in a clip': clip({ layers: ['bow'], inside: [FACE], note: 1 }),
     'a list with a hole': { version: 1, clips: Array.from({ length: 1 }) },
   }
   assert.equal(isDrawing(move({ past: 0.3, back: 0.28 }), layers), true, 'just the least margin')

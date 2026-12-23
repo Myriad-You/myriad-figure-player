@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
-use crate::drawing::Clip;
+use crate::drawing::{Clip, says_only};
 use crate::package::{Layer, Side};
 
 type Record = Map<String, Value>;
@@ -91,6 +91,8 @@ const MAX_WIDTH: f64 = 8192.0;
 /// The farthest off the canvas's corner a coordinate lies (`MAX_COORDINATE`).
 const MAX_COORDINATE: f64 = 16384.0;
 
+const EYE_FIELDS: [&str; 10] = ["lash", "white", "shut", "smile", "open", "shutLine", "smileLine", "lower", "lashWidth", "lineWidth"];
+const MOUTH_FIELDS: [&str; 10] = ["closed", "rest", "fill", "line", "tongue", "teeth", "lineWidth", "ah", "ee", "talk"];
 /// What draws a mouth speaking or shut: all of it is the own mouth's, once there is one.
 const MOUTH_FADES: [&str; 5] = ["mouthClose", "mouthOpen", "mouthWide", "mouthRound", "mouthNarrow"];
 
@@ -126,22 +128,22 @@ impl OwnFace {
     /// `clips`; and no other drawing is left of what it draws: a second shut eye or open mouth would lie over its own.
     pub(crate) fn of(said: &Value, layers: &[Layer], clips: &[Clip<String>]) -> Option<OwnFace> {
         let said = said.as_object()?;
-        if said.get("version")?.as_f64()? != 1.0 {
+        if said.get("version")?.as_f64()? != 1.0 || !says_only(said, &["version", "eyes", "mouth"]) {
             return None;
         }
         let mut taken = Taken { layers, names: HashSet::new() };
         let mut eyes = [None, None];
         if let Some(both) = said.get("eyes") {
-            let both = both.as_object()?;
+            let both = only(both, &["L", "R"])?;
             for (eye, side) in eyes.iter_mut().zip(["L", "R"]) {
                 if let Some(own) = both.get(side) {
-                    *eye = Some(OwnEye::of(own.as_object()?, side, &mut taken)?);
+                    *eye = Some(OwnEye::of(only(own, &EYE_FIELDS)?, side, &mut taken)?);
                 }
             }
         }
         let mouth = match said.get("mouth") {
             None => None,
-            Some(own) => Some(OwnMouth::of(own.as_object()?, &mut taken, clips)?),
+            Some(own) => Some(OwnMouth::of(only(own, &MOUTH_FIELDS)?, &mut taken, clips)?),
         };
         Some(OwnFace { eyes, mouth })
     }
@@ -254,6 +256,11 @@ impl OwnMouth {
     }
 }
 
+/// `value` as a record with no field but `fields`.
+fn only<'a>(value: &'a Value, fields: &[&str]) -> Option<&'a Record> {
+    value.as_object().filter(|own| says_only(own, fields))
+}
+
 fn coordinate(value: &Value) -> Option<f64> {
     value.as_f64().filter(|v| (-MAX_COORDINATE..=MAX_COORDINATE).contains(v))
 }
@@ -277,13 +284,13 @@ fn line(value: Option<&Value>, least: usize) -> Option<Vec<f64>> {
 }
 
 fn curve(value: Option<&Value>) -> Option<OwnCurve> {
-    let own = value?.as_object()?;
+    let own = only(value?, &["x0", "x1", "y"])?;
     let (x0, x1) = span(own)?;
     Some(OwnCurve { x0, x1, y: line(own.get("y"), 2)? })
 }
 
 fn vowel(value: Option<&Value>) -> Option<OwnVowel> {
-    let own = value?.as_object()?;
+    let own = only(value?, &["x0", "x1", "upper", "lower", "teeth", "tongue"])?;
     let (x0, x1) = span(own)?;
     let (upper, lower) = (line(own.get("upper"), VOWEL_SAMPLES)?, line(own.get("lower"), VOWEL_SAMPLES)?);
     let sound = upper.len() == lower.len() && upper.iter().zip(&lower).all(|(upper, lower)| upper <= lower);
@@ -292,7 +299,7 @@ fn vowel(value: Option<&Value>) -> Option<OwnVowel> {
 }
 
 fn talk(value: Option<&Value>) -> Option<OwnTalk> {
-    let own = value?.as_object()?;
+    let own = only(value?, &["open", "wide", "round", "narrow"])?;
     let size = |shape: &str| -> Option<[f64; 2]> {
         let size = own.get(shape)?.as_array().filter(|s| s.len() == 2)?;
         let side = |i: usize| width(size.get(i)).filter(|s| *s >= 1.0);

@@ -495,10 +495,7 @@ impl View {
         s.at(A, 3, frame.unlined);
         s.set(MASK_RECT, bound.mask_rect);
         s.set(B, [0.26, bound.shape.rest_end, if bare_from_elbow(&bound.shape) { 0.5 } else { 1.0 }, if bound.shape.rest_cuff.is_none() { 0.0 } else { 1.0 }]);
-        let band = |b: &Bound| match (&b.lifted, b.shape.rest_band) {
-            (Some(_), Some(band)) => [band[0], band[1], 1.0],
-            _ => [0.0, 0.0, 0.0],
-        };
+        let band = |b: &Bound| super::look::band(b.shape.rest_band.filter(|_| b.lifted.is_some()), b.shape.rest_over);
         let mine = band(bound);
         s.set(BAND, [mine[0], mine[1], mine[2], bound.ink.unwrap_or(INK)]);
         let also: Vec<(&Bound, f64)> = match &frame.also {

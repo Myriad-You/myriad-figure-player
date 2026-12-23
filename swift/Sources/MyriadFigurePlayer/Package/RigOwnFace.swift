@@ -65,18 +65,18 @@ final class RigOwnFace: Sendable {
     /// package and named once, and every line can be run along; its tongue and its teeth are cut to the mouth's inside by
     /// `clips`; and no other drawing is left of what it draws: a second shut eye or open mouth would lie over its own.
     init?(_ said: JSONValue, layers: [Named], clips: [RigDrawing.Clip]) {
-        guard case .object(let fields) = said, fields["version"]?.finiteNumber == 1 else { return nil }
+        guard let fields = Self.only(said,["version","eyes","mouth"]), fields["version"]?.finiteNumber == 1 else { return nil }
         var taken = Taken(layers: layers), eyes: [Eye?] = [nil, nil], mouth: Mouth?
         if let both = fields["eyes"] {
-            guard case .object(let both) = both else { return nil }
+            guard let both = Self.only(both,["L","R"]) else { return nil }
             for (i, side) in ["L", "R"].enumerated() {
                 guard let own = both[side] else { continue }
-                guard case .object(let own) = own, let eye = Self.eye(own,side,&taken) else { return nil }
+                guard let own = Self.only(own,Self.eyeFields), let eye = Self.eye(own,side,&taken) else { return nil }
                 eyes[i] = eye
             }
         }
         if let own = fields["mouth"] {
-            guard case .object(let own) = own, let read = Self.mouth(own,&taken,clips) else { return nil }
+            guard let own = Self.only(own,Self.mouthFields), let read = Self.mouth(own,&taken,clips) else { return nil }
             mouth = read
         }
         left = eyes[0]; right = eyes[1]; self.mouth = mouth
@@ -92,6 +92,8 @@ final class RigOwnFace: Sendable {
         self.parts = parts
     }
 
+    private static let eyeFields: Set = ["lash","white","shut","smile","open","shutLine","smileLine","lower","lashWidth","lineWidth"]
+    private static let mouthFields: Set = ["closed","rest","fill","line","tongue","teeth","lineWidth","ah","ee","talk"]
     private static let maxSamples = 65, maxLayers = 8, vowelSamples = 3
     /// A stroke thinner than this is none.
     private static let leastWidth = 0.1, maxWidth = 8192.0
@@ -142,6 +144,11 @@ final class RigOwnFace: Sendable {
         guard taken.alone({ $0.fade.map(mouthFades.contains) ?? false }), cut(tongue), cut(teeth) else { return nil }
         return .init(closed: closed,rest: rest,fill: fill,line: line,tongue: tongue,teeth: teeth,lineWidth: lineWidth,ah: ah,ee: ee,talk: talk)
     }
+    /// `value` as a record with no field but these (`RigDrawing.only`).
+    private static func only(_ value: JSONValue?, _ known: Set<String>) -> [String: JSONValue]? {
+        guard case .object(let own)? = value, RigDrawing.only(own,known) else { return nil }
+        return own
+    }
     private static func number(_ value: JSONValue?, _ range: ClosedRange<Double>) -> Double? { value?.finiteNumber.flatMap { range.contains($0) ? $0 : nil } }
     private static func coordinate(_ value: JSONValue?) -> Double? { number(value,-maxCoordinate...maxCoordinate) }
     private static func width(_ value: JSONValue?) -> Double? { number(value,leastWidth...maxWidth) }
@@ -156,16 +163,16 @@ final class RigOwnFace: Sendable {
         return read.count == y.count ? read : nil
     }
     private static func curve(_ value: JSONValue?) -> Curve? {
-        guard case .object(let own)? = value, let (x0, x1) = span(own), let y = line(own["y"],2) else { return nil }
+        guard let own = only(value,["x0","x1","y"]), let (x0, x1) = span(own), let y = line(own["y"],2) else { return nil }
         return .init(x0: x0,x1: x1,y: y)
     }
     private static func vowel(_ value: JSONValue?) -> Vowel? {
-        guard case .object(let own)? = value, let (x0, x1) = span(own), let upper = line(own["upper"],vowelSamples), let lower = line(own["lower"],vowelSamples),
+        guard let own = only(value,["x0","x1","upper","lower","teeth","tongue"]), let (x0, x1) = span(own), let upper = line(own["upper"],vowelSamples), let lower = line(own["lower"],vowelSamples),
               upper.count == lower.count, zip(upper,lower).allSatisfy(<=), let teeth = number(own["teeth"],0...1), let tongue = number(own["tongue"],0...1) else { return nil }
         return .init(x0: x0,x1: x1,upper: upper,lower: lower,teeth: teeth,tongue: tongue)
     }
     private static func talk(_ value: JSONValue?) -> Talk? {
-        guard case .object(let own)? = value else { return nil }
+        guard let own = only(value,["open","wide","round","narrow"]) else { return nil }
         func size(_ shape: String) -> SIMD2<Double>? {
             guard case .array(let size)? = own[shape], size.count == 2, let w = number(size[0],1...maxWidth), let h = number(size[1],1...maxWidth) else { return nil }
             return .init(w,h)

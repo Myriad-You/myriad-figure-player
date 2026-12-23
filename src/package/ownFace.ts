@@ -1,7 +1,7 @@
 import type { Anime25DDrawClip, Anime25DDrawing } from './drawing'
 import type { Anime25DPlaybackLayer } from './types'
 import { everyItem } from './manifest/lists'
-import { isCoordinate, isRecord, isShare, isText, MAX_NAME } from './playbackValidation'
+import { isCoordinate, isRecord, isShare, isText, MAX_NAME, saysOnly } from './playbackValidation'
 
 // The figure's own eyes and mouth (docs/format.md §5.15.3): the lines a closed, a smiling and a speaking face are drawn
 // along, taken from drawings of this one figure, and which layers are drawn along them.
@@ -74,6 +74,16 @@ const VOWEL_SAMPLES = 3
 /** A stroke thinner than this is none. */
 const LEAST_WIDTH = 0.1
 
+/** What each part of an own face may say (`saysOnly`). */
+const FACE_FIELDS = new Set(['version', 'eyes', 'mouth'])
+const SIDES = new Set(['L', 'R'])
+const EYE_FIELDS = new Set(['lash', 'white', 'shut', 'smile', 'open', 'shutLine', 'smileLine', 'lower', 'lashWidth', 'lineWidth'])
+const MOUTH_FIELDS = new Set(['closed', 'rest', 'fill', 'line', 'tongue', 'teeth', 'lineWidth', 'ah', 'ee', 'talk'])
+const LINE_FIELDS = new Set(['x0', 'x1', 'y'])
+const VOWEL_FIELDS = new Set(['x0', 'x1', 'upper', 'lower', 'teeth', 'tongue'])
+const TALK_SHAPES = ['open', 'wide', 'round', 'narrow']
+const TALK_FIELDS = new Set(TALK_SHAPES)
+
 /** What draws a mouth speaking or shut: all of it is the own mouth's, once there is one. */
 const MOUTH_FADES = new Set<unknown>(['mouthClose', 'mouthOpen', 'mouthWide', 'mouthRound', 'mouthNarrow'])
 
@@ -83,7 +93,7 @@ const MOUTH_FADES = new Set<unknown>(['mouthClose', 'mouthOpen', 'mouthWide', 'm
  * second shut eye or open mouth would lie over its own.
  */
 export function isOwnFace(value: unknown, layers: readonly Anime25DPlaybackLayer[], clips: readonly Anime25DDrawClip[] = []): value is OwnFace {
-  if (!isRecord(value) || value.version !== 1) return false
+  if (!isRecord(value) || value.version !== 1 || !saysOnly(value, FACE_FIELDS)) return false
   const taken = new Set<string>()
   // (A name stands for every layer that has it.)
   const take = (name: unknown, fade: string, side?: string): boolean => {
@@ -96,15 +106,15 @@ export function isOwnFace(value: unknown, layers: readonly Anime25DPlaybackLayer
   const alone = (others: (layer: Anime25DPlaybackLayer) => boolean) => layers.every(layer => taken.has(layer.name) || !others(layer))
   const list = (names: unknown, fade: string, side?: string) =>
     Array.isArray(names) && names.length > 0 && names.length <= MAX_LAYERS && everyItem(names, name => take(name, fade, side))
-  const eye = (own: unknown, side: string) => own === undefined || (isRecord(own) &&
+  const eye = (own: unknown, side: string) => own === undefined || (isRecord(own) && saysOnly(own, EYE_FIELDS) &&
     list(own.lash, 'eyeOpen', side) && list(own.white, 'eyeOpen', side) &&
     (own.shut === undefined || list(own.shut, 'eyeClose', side)) && list(own.smile, 'eyeClose', side) &&
     isCurve(own.open) && isCurve(own.shutLine) && isCurve(own.smileLine) && isCurve(own.lower) &&
     isWidth(own.lashWidth) && isWidth(own.lineWidth) && alone(layer => layer.fade === 'eyeClose' && layer.side !== (side === 'L' ? 'R' : 'L')))
-  if (value.eyes !== undefined && !(isRecord(value.eyes) && eye(value.eyes.L, 'L') && eye(value.eyes.R, 'R'))) return false
+  if (value.eyes !== undefined && !(isRecord(value.eyes) && saysOnly(value.eyes, SIDES) && eye(value.eyes.L, 'L') && eye(value.eyes.R, 'R'))) return false
   if (value.mouth === undefined) return true
   const mouth = value.mouth
-  if (!isRecord(mouth)) return false
+  if (!isRecord(mouth) || !saysOnly(mouth, MOUTH_FIELDS)) return false
   const cut = (name: unknown) => clips.some(clip => clip.layers.includes(name as string) && clip.inside?.length === 1 && clip.inside[0] === mouth.fill)
   return list(mouth.closed, 'mouthClose') && isCurve(mouth.rest) &&
     [mouth.fill, mouth.line, mouth.tongue, mouth.teeth].every(name => take(name, 'mouthOpen')) &&
@@ -121,17 +131,17 @@ function isLine(value: unknown, least = 2): value is number[] {
 }
 
 function isCurve(value: unknown): value is OwnCurve {
-  return isRecord(value) && isSpan(value) && isLine(value.y)
+  return isRecord(value) && saysOnly(value, LINE_FIELDS) && isSpan(value) && isLine(value.y)
 }
 
 function isVowel(value: unknown): value is OwnVowel {
-  return isRecord(value) && isSpan(value) && isLine(value.upper, VOWEL_SAMPLES) && isLine(value.lower, VOWEL_SAMPLES) &&
+  return isRecord(value) && saysOnly(value, VOWEL_FIELDS) && isSpan(value) && isLine(value.upper, VOWEL_SAMPLES) && isLine(value.lower, VOWEL_SAMPLES) &&
     value.upper.length === value.lower.length && value.upper.every((y, i) => y <= (value.lower as number[])[i]!) &&
     isShare(value.teeth) && isShare(value.tongue)
 }
 
 function isTalk(value: unknown): boolean {
-  return isRecord(value) && ['open', 'wide', 'round', 'narrow'].every((shape) => {
+  return isRecord(value) && saysOnly(value, TALK_FIELDS) && TALK_SHAPES.every((shape) => {
     const size = value[shape]
     return Array.isArray(size) && size.length === 2 && everyItem(size, side => isWidth(side) && side >= 1)
   })

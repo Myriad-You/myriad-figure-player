@@ -167,6 +167,8 @@ extension Arm3D {
         var restHand: [P2]?
         /// A standing figure's short sleeve with something worn on its shoulder, set once its picture is read.
         var worn = false
+        /// A bust's sleeve goes over into its gesture's from where `restBand` begins (`plainLifted`; set as it is bound).
+        var restOver = false
 
         /// `arm3DFlatHand`: its hand is its flat drawing wherever it is held (a bust's), not one modelled whole (a
         /// standing figure's).

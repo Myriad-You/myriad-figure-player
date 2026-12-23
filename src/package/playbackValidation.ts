@@ -407,6 +407,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/** Whether `record` has no field but `fields`: one that says more than is read would be drawn wrong, and is refused. */
+export function saysOnly(record: object, fields: ReadonlySet<string>): boolean {
+  return Object.keys(record).every(field => fields.has(field))
+}
+
 /** Locks of front hair are laid together in one picture when the stage binds them: its pixels, and those times the locks read for each. */
 const MAX_FRINGE_PIXELS = 2 * 4096 ** 2
 

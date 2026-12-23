@@ -974,8 +974,8 @@ impl Renderer {
         let again = |layers: &[usize]| -> Vec<(usize, u32)> {
             crate::draw_switches::switched_stack(&sequence, self.drawing.as_deref(), &pose.switched, made, Some(layers))
                 .into_iter()
-                // (What a switch brings among them is drawn again only as an ordinary picture: `redrawAnime25DLayers`.)
-                .filter(|&(i, _)| self.ordinary[i] || layers.contains(&i))
+                // (Only an ordinary picture is drawn again, whoever asks for it: `redrawAnime25DLayers`.)
+                .filter(|&(i, _)| self.ordinary[i])
                 .map(|(i, share)| (i, if share >= 1.0 { 0 } else { shares.iter().position(|s| *s == share as f32).map_or(0, |at| at as u32 + 1) }))
                 .collect()
         };

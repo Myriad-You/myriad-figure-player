@@ -31,13 +31,15 @@ uniform float uInk; uniform vec3 uElbowOn; uniform sampler2D uElbow; uniform sam
 // upper arm's), by how near it is held (uGroundOn: and for its blue, how exactly).
 uniform sampler2D uGround; uniform vec4 uGroundRect; uniform vec3 uToDrawn0; uniform vec3 uToDrawn1; uniform vec4 uToFore; uniform vec3 uUpper; uniform vec2 uGroundOn;
 out vec4 o;
-// A band the portrait wears by the elbow that every gesture draws at the wrist (uBand: its place, and whether
-// there is one) is worn while the arm hangs; lifted, that stretch is the sleeve as the gestures draw it there
+// A band the portrait wears by the elbow that every gesture draws at the wrist (uBand: its place, and what it is,
+// arm3DBand) is worn while the arm hangs; lifted, that stretch is the sleeve as the gestures draw it there
 // (uLifted), and the drawn cuff comes up at the wrist alone. The plain sleeve above the band stretched down over
 // it would come out in streaks.
 vec3 clothOf(sampler2D tex, sampler2D lifted, sampler2D elbow, float hasElbow, vec3 band, vec2 uv) {
-  float off = band.z * (1.0 - smoothstep(0.55, 0.995, uRest))
-    * smoothstep(band.x - 0.015, band.x, uv.y) * (1.0 - smoothstep(band.y, band.y + 0.015, uv.y));
+  // (2, a bust's plain cloth: the one goes over into the other along the arm, no cut across it.)
+  float from = band.z > 1.5 ? smoothstep(band.x, band.x + 0.04, uv.y) : smoothstep(band.x - 0.015, band.x, uv.y);
+  float off = min(band.z, 1.0) * (1.0 - smoothstep(0.55, 0.995, uRest))
+    * from * (1.0 - smoothstep(band.y, band.y + 0.015, uv.y));
   // The elbow's own pieces (their u past a turn) have only a few of the sleeve's rows, squeezed and turned every
   // way: what is drawn in those rows (a fold's line, a charm's edge) would come out as bars and blocks about the elbow,
   // and one row's broad tones all over them as a flat patch where the drawing has the elbow's folds. Lifted, a
