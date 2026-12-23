@@ -1390,6 +1390,29 @@ test('let go, a bust\'s hand is set down over about a second, not dropped', () =
   assert.ok(motion.progress < 0.01)
 })
 
+test('let go, a bust\'s hand keeps the side the picture drew toward the viewer, only leaning in its plane', () => {
+  // (Turned over with the forearm, which passes pointing at the viewer, the hand's picture was torn into splinters.)
+  const motion = new Arm3DMotion(shape, false, 0, false, undefined, 1)
+  const anchor = shape.rest.s
+  const raised = motion.keyPose(1, anchor)
+  motion.wanted = true
+  let t = run(motion, 0, 2)
+  motion.wanted = false
+  let leaned = 0
+  for (let i = 0; i < 60; i += 1) {
+    t = run(motion, t, 1 / 60)
+    const { w, hand } = motion.pose(anchor)
+    for (let j = 0; j < 21; j += 1) {
+      const [x, y, z] = [0, 1, 2].map((k) => hand[j][k] - w[k])
+      const [x1, y1, z1] = [0, 1, 2].map((k) => raised.hand[j][k] - raised.w[k])
+      assert.ok(Math.abs(z - z1) < 1e-6, `joint ${j}: ${z.toFixed(2)} toward the viewer, drawn ${z1.toFixed(2)}`)
+      assert.ok(Math.abs(Math.hypot(x, y) - Math.hypot(x1, y1)) < 1e-6)
+      if (j === 9) leaned = Math.max(leaned, Math.abs(Math.atan2(x1 * y - y1 * x, x1 * x + y1 * y)))
+    }
+  }
+  assert.ok(leaned > 0.2 && leaned < 0.9, `${leaned.toFixed(2)} rad`)
+})
+
 test('let go on its way up, a bust\'s hand carries on up a moment before it turns down', () => {
   const motion = new Arm3DMotion(shape, false)
   motion.wanted = true
