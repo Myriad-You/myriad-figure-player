@@ -779,12 +779,15 @@ impl View {
             hu.set(LINE, [0.0, 0.0, 0.0, 1.0]);
             [push(&mut blocks, hu), push(&mut blocks, on_canvas(&hu))]
         });
-        // And the drawn hand laid where the modelled one is not, on her surface.
-        let whole_mark = whole_u(true).filter(|_| surface).map(|mut u| {
+        // And the drawn hand laid where the modelled one is not.
+        let whole_mark = whole_u(true).filter(|_| hand_mark.is_some()).map(|mut u| {
             on_frame(&mut u);
             u.at(SIDES, 2, origin[0] as f64);
             u.at(SIDES, 3, origin[1] as f64);
-            push(&mut blocks, u)
+            let mut canvas = on_canvas(&u);
+            canvas.at(SIDES, 2, canvas_origin[0] as f64);
+            canvas.at(SIDES, 3, canvas_origin[1] as f64);
+            [push(&mut blocks, u), push(&mut blocks, canvas)]
         });
         let bytes: Vec<u8> = blocks.iter().flat_map(|b| {
             let mut v = bytemuck::cast_slice::<[f32; 4], u8>(&b.0).to_vec();
@@ -917,7 +920,7 @@ impl View {
             Marks { up: ([at(up), at(up_canvas)], gpu_up), low: ([at(rest_slot), at(rest_canvas)], gpu_low), rest: rest.zip(rest_gpu).map(|(slots, (gpu, _))| (rest_group, slots.map(at), gpu)) }
         });
         let hand_mark = hand_mark.map(|[slot, canvas]| HandMark { slots: [at(slot), at(canvas)], wrist: hand_buffers(device, &wrist, None, None), hand: hand_buffers(device, &hand, None, None) });
-        let whole_mark = whole_mark.map(|slot| (whole_group, at(slot)));
+        let whole_mark = whole_mark.map(|slots| (whole_group, slots.map(&at)));
         Some(Pass { composite: (composite_group, at(composite_slot), at(composite_canvas_slot)), sleeve_group, hand_group, marks, hand_mark, whole_mark })
     }
 
@@ -936,7 +939,7 @@ impl View {
     /// kept (`into`).
     pub(crate) fn mark(&mut self, device: &wgpu::Device, pass: &mut wgpu::RenderPass, arm: &Pass, upper: bool, into: Into) {
         let (Some(m), Some(h)) = (&arm.marks, &arm.hand_mark) else { return };
-        for (program, cull) in [(Program::Sleeve, false), (Program::Hand, false), (Program::Held, false)] {
+        for (program, cull) in [(Program::Sleeve, false), (Program::Hand, false), (Program::Held, false), (Program::Whole, false)] {
             self.pipeline(device, Key { program, cull, ds: Ds::MarkArm, blend: Blend::Mark, target: into });
         }
         let sleeve = &self.pipelines[&Key { program: Program::Sleeve, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: into }];
@@ -962,6 +965,12 @@ impl View {
         pass.set_bind_group(0, &arm.hand_group, &[h.slots[k]]);
         draw_gpu(pass, &h.wrist);
         draw_gpu(pass, &h.hand);
+        // And the drawn hand laid where the modelled one is not: a fingertip that is the drawing's alone would be under the coat.
+        if let Some((group, slots)) = &arm.whole_mark {
+            pass.set_pipeline(&self.pipelines[&Key { program: Program::Whole, cull: false, ds: Ds::MarkArm, blend: Blend::Mark, target: into }]);
+            pass.set_bind_group(0, group, &[slots[k]]);
+            pass.draw(0..3, 0..1);
+        }
     }
 
     /// Lays the arm rendered last on her surface for the light (`pass` open on it with its stencil
@@ -987,9 +996,9 @@ impl View {
         pass.set_bind_group(0, &arm.hand_group, &[h.slots[0]]);
         draw_gpu(pass, &h.wrist);
         draw_gpu(pass, &h.hand);
-        if let Some((group, slot)) = &arm.whole_mark {
+        if let Some((group, slots)) = &arm.whole_mark {
             pass.set_pipeline(&self.pipelines[&keys[3]]);
-            pass.set_bind_group(0, group, &[*slot]);
+            pass.set_bind_group(0, group, &[slots[0]]);
             pass.draw(0..3, 0..1);
         }
         pass.set_pipeline(&self.pipelines[&keys[2]]);
@@ -1029,9 +1038,9 @@ pub(crate) struct Pass {
     hand_group: wgpu::BindGroup,
     pub(crate) marks: Option<Marks>,
     hand_mark: Option<HandMark>,
-    /// The drawn hand laid where the modelled one is not, as it marks her surface: what it is drawn
-    /// from, and its uniforms' slot.
-    whole_mark: Option<(wgpu::BindGroup, u32)>,
+    /// The drawn hand laid where the modelled one is not, as it marks her surface and what stands in
+    /// front of the upper arm: what it is drawn from, and its uniforms' slots (as `HandMark`'s).
+    whole_mark: Option<(wgpu::BindGroup, [u32; 2])>,
 }
 
 fn plain_pass<'e>(encoder: &'e mut wgpu::CommandEncoder, view: &wgpu::TextureView, label: &str) -> wgpu::RenderPass<'e> {

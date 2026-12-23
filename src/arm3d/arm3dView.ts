@@ -807,6 +807,8 @@ export class Arm3DView {
     // The same wrist and hand the arm was drawn with: unchanged, nothing is sent again.
     this.markPart(own.wrist, last?.wrist ?? arm3DWristMesh(bound.shape, pose, frame.hanging))
     this.markPart(own.hand, last?.hand ?? arm3DHandMesh(bound.shape, pose, bound.palm))
+    // And the drawn hand laid where the modelled one is not: a fingertip that is the drawing's alone would be under the coat.
+    if (last && this.target) drawArm3DWhole(own.kit, bound, pose, frame, this.target, px, true)
     if (over) {
       gl.bindVertexArray(null)
       gl.stencilFunc(gl.ALWAYS, ARM3D_STENCIL, ARM3D_STENCIL)

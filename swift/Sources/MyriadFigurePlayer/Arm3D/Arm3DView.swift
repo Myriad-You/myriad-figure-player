@@ -141,7 +141,8 @@ extension Arm3D {
             var handTextures: [MTLTexture]
             var marks: Marks?
             var handMark: HandMark?
-            /// The drawn hand laid where the modelled one is not, as it marks her surface: its uniforms and textures.
+            /// The drawn hand laid where the modelled one is not, as it marks her surface and what stands in
+            /// front of the upper arm: its uniforms and textures.
             var wholeMark: (u: U, textures: [MTLTexture])?
         }
 
@@ -164,7 +165,7 @@ extension Arm3D {
             Key(program: .sleeve, blend: .mark, into: .canvas), Key(program: .hand, blend: .mark, into: .canvas),
             Key(program: .sleeve, blend: .mark, into: .frame), Key(program: .hand, blend: .mark, into: .frame),
             Key(program: .surfaceArm, blend: .over, into: .frame), Key(program: .surfaceHand, blend: .over, into: .frame),
-            Key(program: .whole, blend: .mark, into: .frame),
+            Key(program: .whole, blend: .mark, into: .canvas), Key(program: .whole, blend: .mark, into: .frame),
             Key(program: .held, blend: .mark, into: .canvas), Key(program: .held, blend: .mark, into: .frame),
         ]
         private let repeatSampler: MTLSamplerState, clampSampler: MTLSamplerState
@@ -632,9 +633,9 @@ extension Arm3D {
                 hu.set(Self.line, 0, 0, 0, 1)
                 handMarkU = hu
             }
-            // And the drawn hand laid where the modelled one is not, on her surface.
+            // And the drawn hand laid where the modelled one is not.
             var wholeMark: (u: U, textures: [MTLTexture])?
-            if surface, var u = wholeU(true) {
+            if handMarkU != nil, var u = wholeU(true) {
                 onFrame(&u)
                 u.at(Self.sides, 2, origin.x)
                 u.at(Self.sides, 3, origin.y)
@@ -808,6 +809,18 @@ extension Arm3D {
             uniforms(e, drawn(h.u))
             draw(e, h.wrist)
             draw(e, h.hand)
+            // And the drawn hand laid where the modelled one is not: a fingertip that is the drawing's alone would be under
+            // the coat.
+            if let whole = arm.wholeMark, use(e, .whole, .markArm, .mark, into) {
+                var u = drawn(whole.u)
+                if into != .frame {
+                    u.at(Self.sides, 2, arm.canvasOrigin.x)
+                    u.at(Self.sides, 3, arm.canvasOrigin.y)
+                }
+                bind(e, whole.textures)
+                uniforms(e, u)
+                full(e)
+            }
         }
 
         /// Lays the arm rendered last on her surface for the light (`e` open on it with its stencil cleared, her canvas's

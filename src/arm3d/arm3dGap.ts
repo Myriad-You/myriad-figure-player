@@ -150,8 +150,8 @@ export function drawArm3DGap(kit: Arm3DPassKit, bound: Arm3DBound, pose: Arm3DPo
 
 /**
  * The whole drawn hand, held as drawn, where it lies now: into the bound target over what is drawn (the caller
- * keeps it off the modelled hand), or (`solid`) only where it lies, for the gap pass's cover and the hand's mark on
- * the figure's surface for the light.
+ * keeps it off the modelled hand), or (`solid`) only where it lies, for the gap pass's cover, the hand's mark on
+ * the figure's surface for the light, and the way made for it through what stands in front of the upper arm.
  */
 export function drawArm3DWhole(kit: Arm3DPassKit, bound: Arm3DBound, pose: Arm3DPose, frame: Arm3DFrame, t: Arm3DTarget, px: number, solid: boolean): void {
   // In the drawn shape and raised: the shape alone would hold the hanging hand too, and the picture would show by it

@@ -282,6 +282,31 @@ test('what a frame draws again unchanged is not sent again: a second draw of the
   view.dispose()
 })
 
+test('what stands in front of the upper arm makes way for the hand\'s drawing where the modelled hand falls short of it, too', () => {
+  const { gl, calls } = countingGl()
+  const view = new Arm3DView(gl)
+  const pose = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
+  const arm = bound(gl, pose.hand)
+  const marked = (f: Arm3DFrame) => {
+    view.draw(arm, f, 300, 400)
+    const from = calls.length
+    view.markUpperArm(arm, f)
+    view.endUpperArm()
+    const after = calls.slice(from)
+    const at = after.findIndex((call) => call.name === 'drawArrays')
+    if (at < 0) return null
+    // (The mark it leaves, and only whether the drawing lies there.)
+    const mark = after.slice(0, at).filter((call) => call.name === 'stencilFunc').at(-1)?.args[1]
+    const solid = calls.filter((call) => call.name === 'uniform1f' && (call.args[0] as { name: string }).name === 'uSolid').at(-1)?.args[1]
+    return [mark, solid]
+  }
+  assert.equal(marked(frame(pose, 0)), null, 'a hand with no whole drawing')
+  arm.full = arm.hand
+  assert.deepEqual(marked(frame(pose, 0)), [0, 1])
+  assert.equal(marked(frame(pose, 1)), null, 'hanging, none is drawn')
+  view.dispose()
+})
+
 test('the next frame of a moving arm sends what moved, each buffer as a whole and no larger than its numbers', () => {
   const { gl, calls, since } = countingGl()
   const view = new Arm3DView(gl)
