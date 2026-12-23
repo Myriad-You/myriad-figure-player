@@ -688,9 +688,11 @@ An array of at most 32 strands. Each strand is a record:
 Invariant: `x` is strictly increasing along the array, so strands run left to right and no two share an `x`.
 
 Strands give a hair lock its physics. Vertices are weighted to nearby strands by their distance across, and the median
-gap between strands sets that distance. Each strand's length relative to the face height sets how it swings. An empty
-array means the layer has no strand dynamics. On a hair layer whose shell hairline pin uses `strand-roots` mode
-(§5.7.3), the strands' `rootY` also places the pinned hairline.
+gap between strands sets that distance. Each strand's length relative to the face height sets how it swings. A strand
+of rear hair shorter than 0.45 face heights is a stray end: it swings as short hair does, but how far down the hair a
+vertex beside it lies is measured along the nearest strand that is not one, if there is any. An empty array means the
+layer has no strand dynamics. On a hair layer whose shell hairline pin uses `strand-roots` mode (§5.7.3), the strands'
+`rootY` also places the pinned hairline.
 
 #### 5.3.5 `armVariant`
 

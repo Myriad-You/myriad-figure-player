@@ -17,6 +17,14 @@ import { localToAtlasUv } from './atlasUv'
 import { buildGarmentMesh } from './garmentMesh'
 import { evenLayerCell, GARMENT_MESH_ROLES, resolveLayerGrid } from './layerGrid'
 
+/**
+ * A strand of rear hair shorter than this, in face heights, is a stray end: it swings as short hair does, but does
+ * not say how far down the hair a vertex is. A vertex has one depth, averaged over the locks it follows; averaged
+ * with a lock a few pixels long, it ran from root to end within a row or two of the mesh, and the swing of the long
+ * lock beside it folded the hair there.
+ */
+const STRAY_STRAND = 0.45
+
 export type Anime25DLayerSpringBinding = Anime25DHairSpringBinding
 
 export interface Anime25DLayerBinding {
@@ -188,6 +196,13 @@ function layerGridAxis(
   return unique
 }
 
+/** For each strand of rear hair, the lock its depth is measured along: itself, or for a stray end the nearest that is not. */
+function depthLocks(strands: Anime25DPlaybackLayer['strands'], faceHeight: number): Anime25DPlaybackLayer['strands'] {
+  const long = strands.filter(strand => strand.tipY - strand.rootY >= STRAY_STRAND * faceHeight)
+  if (long.length === 0) return strands
+  return strands.map(strand => long.reduce((near, lock) => Math.abs(lock.x - strand.x) < Math.abs(near.x - strand.x) ? lock : near))
+}
+
 function bindHair(
   source: Anime25DPlaybackLayer,
   rest: Float32Array,
@@ -229,6 +244,7 @@ function bindHair(
   }
   const sigma = spacing * 0.6
   const referenceHeight = Math.max(1, face.y1 - face.y0)
+  const locks = frontHair ? strands : depthLocks(strands, referenceHeight)
   const dynamics = strands.map((strand) =>
     hairStrandDynamics(strand.rootY, strand.tipY, referenceHeight),
   )
@@ -270,15 +286,15 @@ function bindHair(
         const weightIndex = vertex * strandCount + strand
         strandWeights[weightIndex] /= total
         const normalizedWeight = strandWeights[weightIndex]
-        rootY += normalizedWeight * strands[strand].rootY
-        tipY += normalizedWeight * strands[strand].tipY
+        rootY += normalizedWeight * locks[strand].rootY
+        tipY += normalizedWeight * locks[strand].tipY
         strandWeights[weightIndex] =
           normalizedWeight * reach * dynamics[strand].amplitudeScale
       }
     } else {
       strandWeights[vertex * strandCount] = sideLock ? 0 : dynamics[0].amplitudeScale
-      rootY = strands[0].rootY
-      tipY = strands[0].tipY
+      rootY = locks[0].rootY
+      tipY = locks[0].tipY
     }
     alongStrand[vertex] = clamp(
       (y - rootY) / Math.max(1, tipY - rootY),

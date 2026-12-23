@@ -75,3 +75,21 @@ test('what is not a garment, or has lines of its own laid through it, keeps its 
   assert.ok(even(inputOf(layerOf('bottomwear'), { pixels: new Uint8ClampedArray(200 * 200 * 4), width: 200, height: 200 })))
   assert.ok(!even(inputOf(layerOf('bottomwear'), disc())))
 })
+
+test('a stray end in rear hair does not cut the depth of the long lock beside it short', () => {
+  const lock = (x: number, rootY: number, length: number) => ({ x, rootY, tipY: rootY + length })
+  const long = [lock(300, 620, 360), lock(400, 610, 380), lock(500, 620, 360)]
+  const stray = lock(210, 780, 8)
+  /** The most the depth grows from one row of the mesh to the next, in the column nearest `x`. */
+  const steepest = (role: string, strands: Anime25DPlaybackLayer['strands'], x: number): number => {
+    const { rest, alongStrand } = buildAnime25DLayerBinding(inputOf(layerOf(role, { phys: 'hair', strands })))
+    const vertices = Array.from(alongStrand!, (along, i) => ({ x: rest[i * 2]!, y: rest[i * 2 + 1]!, along }))
+    const column = vertices.reduce((near, v) => Math.abs(v.x - x) < Math.abs(near - x) ? v.x : near, Infinity)
+    const rows = vertices.filter(v => v.x === column).toSorted((a, b) => a.y - b.y)
+    return Math.max(...rows.slice(1).map((v, i) => v.along - rows[i]!.along))
+  }
+  assert.ok(Math.abs(steepest('back-hair', [stray, ...long], 210) - steepest('back-hair', long, 300)) < 0.02)
+  // Front hair keeps each strand's own depth, and so does rear hair that is short all over.
+  assert.ok(steepest('front-hair', [stray, ...long], 210) > 0.5)
+  assert.ok(steepest('back-hair', [stray, lock(400, 780, 12)], 210) > 0.5)
+})
