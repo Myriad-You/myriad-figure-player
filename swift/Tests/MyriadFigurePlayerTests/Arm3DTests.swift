@@ -514,6 +514,25 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
     }
 }
 
+@Test func aBareForearmTakesNoColourFromWhereNeitherPictureHasAny() throws {
+    let bust = try model("bust")
+    let w = 480, h = 760, x = 200, y = 480
+    // The gesture drew nothing there, and the portrait ends at the forearm's middle.
+    let none = [UInt8](repeating: 0, count: w * h * 4)
+    var whole = none
+    for i in 0..<(w * h) where i % w >= x {
+        whole.replaceSubrange((i * 4)..<(i * 4 + 4), with: [200, 150, 140, i % w == x + 4 ? 128 : 255] as [UInt8])
+    }
+    let hand = Arm3D.split(none, w, h, bust, 1, Arm3D.PortraitOn(whole: whole, arm: none, near: none), portraitOnly: false).hand
+    func at(_ column: Int) -> [UInt8] {
+        let i = (y * w + column) * 4
+        return Array(hand[i..<(i + 4)])
+    }
+    #expect(at(x + 6) == [200, 150, 140, 255])
+    #expect(at(x + 4) == [200, 150, 140, 128], "half there, half taken")
+    #expect(at(x - 4) == [0, 0, 0, 0])
+}
+
 @Test func everyKindOfArmIsMeshedAsTheReferences() throws {
     for name in ["bust", "figure", "short", "worn", "bare", "lined", "palmed"] {
         let model = try #require(Arm3D.ArmModel.read(oracle["meshModels"][name]), "\(name) reads")
@@ -528,6 +547,29 @@ private func sameMesh(_ m: Arm3D.Mesh, _ e: JSONValue, _ what: String, sourceLoc
         }
         poses.append(motion.pose(shape.rest.s))
         near(Arm3D.capReach(shape), oracle["meshes"]["\(name)Cap"], "cap reach")
+        // On its way to another gesture's cuff, a bare forearm's place in the picture is where it lies at the drawn pose.
+        for cuff in [1.0, 0.59, 0.15] {
+            var partWay = shape
+            partWay.cuff = cuff
+            let raised = poses[1], wrist = Arm3D.wristMesh(partWay, raised, rest: 0), n = wrist.pos.count / 3
+            func anew(_ bare: Bool) -> (uv: [Float], wt: [Float]) {
+                Arm3D.wristPicAnew(partWay, hand: raised.hand, fore: (raised.e, raised.w), picture: SIMD4(100, 200, 1 / 400, 1 / 500), bare: bare)
+            }
+            let (uv, wt) = anew(Arm3D.wristBare(partWay, raised, rest: 0))
+            try #require(uv.count == n * 2 && wt.count == n && wt.contains { $0 > 0.9 }, "\(name) cuff \(cuff)")
+            for i in 0..<n {
+                let u: Double = (wrist.pos[i * 3] - 100) / 400, v: Double = (wrist.pos[i * 3 + 1] - 200) / 500
+                let off = max(abs(Double(uv[i * 2]) - u), abs(Double(uv[i * 2 + 1]) - v))
+                #expect(off < 1e-6, "\(name) cuff \(cuff) at \(i)")
+            }
+            // Of as many rings as it is told, though it is drawn with others.
+            for pose in poses {
+                for rest in [0.4, 0.0] {
+                    let told = anew(Arm3D.wristBare(partWay, pose, rest: rest)).wt.count, now = Arm3D.wristMesh(partWay, pose, rest: rest).pos.count / 3
+                    #expect(told == now, "\(name) cuff \(cuff) at \(rest)")
+                }
+            }
+        }
         for (k, pose) in poses.enumerated() {
             let e = oracle["meshes"][name][k]
             for (j, rest) in [1.0, 0.4, 0.0].enumerated() {

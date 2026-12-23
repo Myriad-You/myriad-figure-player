@@ -625,6 +625,8 @@ export class Arm3DSide {
         ...(laid ? {} : { ink }),
         ...(elbow ? { elbow } : {}),
         drawnHand: raised.hand.map((q) => [q[0], q[1], q[2]] as V3),
+        drawnFore: [[...raised.e], [...raised.w]],
+        drawnCuff: shape.cuff,
         drawnPic: [dx + layer.source.x, dy + layer.source.y, 1 / layer.source.w, 1 / layer.source.h],
         held: tex.held,
         heldBeside: tex.heldBeside,

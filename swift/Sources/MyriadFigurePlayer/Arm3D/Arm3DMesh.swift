@@ -530,7 +530,8 @@ extension Arm3D {
 
     /// `wristFit`: the forearm's bare skin past the cuff, or the wrist in it.
     fileprivate struct WristFit {
-        let h: [V3], size: Double, cuffAt: V3, cuff: Double, bare: Bool, arm: Double, full: Double, fore: V3, off: V3
+        let h: [V3], size: Double, cuffAt: V3, cuff: Double, arm: Double, full: Double, fore: V3, off: V3
+        var bare: Bool
     }
 
     fileprivate static func wristFit(_ d: Shape, _ p: Pose, _ rest: Double) -> WristFit {
@@ -544,8 +545,11 @@ extension Arm3D {
         let arm = d.bare.map { fmin($0, last * 0.92) } ?? full
         let fore = norm(sub(p.w, p.e))
         let off = mul(norm(V3(-fore.y, fore.x, 0)), d.bareShift)
-        return WristFit(h: h, size: size, cuffAt: cuffAt, cuff: cuff, bare: bare, arm: arm, full: full, fore: fore, off: off)
+        return WristFit(h: h, size: size, cuffAt: cuffAt, cuff: cuff, arm: arm, full: full, fore: fore, off: off, bare: bare)
     }
+
+    /// `arm3DWristBare`: whether the arm at `p` has some of its forearm bare past the cuff: its wrist has a ring more then.
+    static func wristBare(_ d: Shape, _ p: Pose, rest: Double) -> Bool { wristFit(d, p, rest).bare }
 
     /// `cuffFace`: the cuff's end, from its rim in to just round the wrist; its v past the sleeve's 1.
     fileprivate static func cuffFace(_ d: Shape, _ m: inout Mesh, _ p: Pose, _ rest: Double, _ rim: Double, _ outline: Double) {
@@ -591,9 +595,10 @@ extension Arm3D {
 
     /// `arm3DWristMesh`: the wrist, from inside the cuff to the hand, run on into the heel of the palm and closed there;
     /// its v (−2 at the cuff to −3 at the end), its u how deep in the cuff's shadow.
-    static func wristMesh(_ d: Shape, _ p: Pose, rest: Double) -> Mesh {
+    static func wristMesh(_ d: Shape, _ p: Pose, rest: Double, bare told: Bool? = nil) -> Mesh {
         var m = Mesh()
-        let f = wristFit(d, p, rest)
+        var f = wristFit(d, p, rest)
+        if let told { f.bare = told }
         let h = f.h, size = f.size, cuffAt = f.cuffAt, arm = f.arm, full = f.full, fore = f.fore, off = f.off
         let rw = fmin(size * wristWidth, f.cuff)
         let rin = fmin(size * wristWidth * 1.15, f.cuff)

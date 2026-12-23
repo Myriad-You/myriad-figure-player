@@ -6,8 +6,9 @@ import type { Arm3DBound } from './arm3dView'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
+import { arm3DWristBare, arm3DWristMesh } from './arm3dMesh'
 import { Arm3DMotion, arm3DShape } from './arm3dMotion'
-import { Arm3DView } from './arm3dView'
+import { Arm3DView, arm3DWristPic } from './arm3dView'
 
 /**
  * A WebGL2 stand-in: it makes an object for every create call, keeps which are live, and records every call. A
@@ -129,6 +130,8 @@ function bound(gl: WebGL2RenderingContext, drawnHand: V3[]): Arm3DBound {
     palm: null,
     wristTone: [0.9, 0.8, 0.75],
     drawnHand,
+    drawnFore: [[0, 0, 0], [100, 0, 0]],
+    drawnCuff: 1,
     held: null,
     heldBeside: null,
     heldFore: null,
@@ -608,4 +611,61 @@ test('a program sends a uniform only when it changes, an array\'s elements from 
   assert.equal(sent(() => program.set1i('uTex', 3)), 0)
   assert.equal(since(0, 'getUniformLocation').length, 4)
   program.dispose()
+})
+
+test('a wrist of other rings than its picture was bound for wears the drawing where it lies at the drawn pose, and none past what was drawn bare', () => {
+  const { gl, calls } = countingGl()
+  const view = new Arm3DView(gl)
+  const raised = new Arm3DMotion(shape, false).keyPose(1, shape.rest.s)
+  const at = [100, 200, 1 / 400, 1 / 500] as const
+  const arm = { ...bound(gl, raised.hand), drawnFore: [raised.e, raised.w] as [V3, V3], drawnCuff: 0.15, drawnPic: [...at] as [number, number, number, number], shape: { ...shape } }
+  /** The data sent to draw it at `pose`. */
+  const sent = (pose: Arm3DPose, hanging = 0) => {
+    const from = calls.length
+    view.draw(arm, { ...frame(pose, 0), hanging }, 300, 400)
+    return calls.slice(from).filter((call) => /^buffer(?:Sub)?Data$/.test(call.name)).flatMap((call) => call.args.filter((arg): arg is Float32Array => arg instanceof Float32Array))
+  }
+  const given = (all: Float32Array[], data: Float32Array) => all.some((one) => one.length >= data.length && data.every((q, i) => one[i] === q))
+  const rings = new Set<number>()
+  // On its way from a longer sleeve's cuff.
+  for (const cuff of [1, 0.59, 0.15]) {
+    arm.shape.cuff = cuff
+    const wrist = arm3DWristMesh(arm.shape, raised)
+    const [pic, wt] = arm3DWristPic(arm, wrist, raised, 0)
+    rings.add(pic.length)
+    assert.deepEqual([pic.length, wt.length], [wrist.pos.length / 3 * 2, wrist.pos.length / 3])
+    pic.forEach((q, i) => assert.ok(Math.abs(q - (wrist.pos[(i >> 1) * 3 + (i & 1)]! - at[i & 1]!) * at[2 + (i & 1)]!) < 1e-6))
+    assert.ok(wt.some((w) => w > 0.9))
+    // Bound at none of them, it is what the arm is drawn with.
+    const all = sent(raised)
+    assert.ok(given(all, pic) && given(all, wt), `cuff ${cuff}`)
+  }
+  assert.equal(rings.size, 3)
+  // Its cuff at the hand as drawn, and a little off it as it is now: a ring more, and no buffer short of it.
+  arm.shape.cuff = arm.drawnCuff = 1
+  const off = { ...raised, hand: raised.hand.map((q): V3 => [q[0] + 40, q[1], q[2]]) }
+  assert.deepEqual([raised, off].map((pose) => arm3DWristBare(arm.shape, pose)), [false, true])
+  const longer = arm3DWristMesh(arm.shape, off)
+  ;[arm.wristPic, arm.wristWt] = arm3DWristPic(arm, arm3DWristMesh(arm.shape, raised), raised, 0)
+  const [pic, wt] = arm3DWristPic(arm, longer, off, 0)
+  assert.ok(arm.wristPic.length < pic.length)
+  assert.deepEqual([pic.length, wt.length], [longer.pos.length / 3 * 2, longer.pos.length / 3])
+  assert.ok(pic.every((q) => Math.abs(q) < 10) && wt.some((w) => w > 0.9))
+  assert.ok(given(sent(off), pic))
+  // More of it bare than was drawn, or hanging: no place in the picture, not its corner.
+  arm.shape.cuff = 0.96
+  const bare = arm3DWristMesh(arm.shape, off)
+  assert.ok(arm3DWristPic(arm, bare, off, 0).every((data, i) => data.length === bare.pos.length / 3 * (2 - i) && data.every((q) => q === (i ? 0 : -1000))))
+  arm.shape.cuff = 1
+  assert.ok(arm3DWristPic(arm, longer, off, 1)[0].every((q) => q === -1000))
+  // A sleeve whose cuff hangs elsewhere: bare or not as far as it hangs.
+  const hung = { ...arm, shape: { ...arm.shape, cuff: 0.59, restCuff: 1.05 }, drawnCuff: 0.59, wristPic: new Float32Array(0) }
+  assert.deepEqual([0, 0.99].map((hanging) => arm3DWristBare(hung.shape, raised, hanging)), [true, false])
+  for (const hanging of [0, 0.4, 0.99]) {
+    const wrist = arm3DWristMesh(hung.shape, raised, hanging)
+    assert.equal(arm3DWristPic(hung, wrist, raised, hanging)[0].length, wrist.pos.length / 3 * 2, `hanging ${hanging}`)
+  }
+  // As bound, what was bound.
+  assert.equal(arm3DWristPic(arm, arm3DWristMesh(arm.shape, raised), raised, 0)[0], arm.wristPic)
+  view.dispose()
 })

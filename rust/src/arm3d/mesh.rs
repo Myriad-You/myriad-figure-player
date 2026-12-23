@@ -640,8 +640,18 @@ fn cuff_face(d: &Shape, m: &mut Mesh, p: &Pose, rest: f64, rim: f64, outline: f6
 /// `arm3DWristMesh`: the wrist, from inside the cuff to the hand, run on into the heel of the palm
 /// and closed there; its v (−2 at the cuff to −3 at the end), its u how deep in the cuff's shadow.
 pub(crate) fn wrist_mesh(d: &Shape, p: &Pose, rest: f64) -> Mesh {
+    wrist_mesh_as(d, p, rest, wrist_bare(d, p, rest))
+}
+
+/// `arm3DWristBare`: whether the arm at `p` has some of its forearm bare past the cuff: its wrist has a ring more then.
+pub(crate) fn wrist_bare(d: &Shape, p: &Pose, rest: f64) -> bool {
+    wrist_fit(d, p, rest).bare
+}
+
+/// `wrist_mesh`, `bare` or not as told.
+pub(crate) fn wrist_mesh_as(d: &Shape, p: &Pose, rest: f64, bare: bool) -> Mesh {
     let mut m = Mesh::default();
-    let WristFit { h, size, cuff_at, cuff, bare, arm, full, fore, off } = wrist_fit(d, p, rest);
+    let WristFit { h, size, cuff_at, cuff, arm, full, fore, off, .. } = wrist_fit(d, p, rest);
     let rw = (size * WRIST).min(cuff);
     let rin = (size * WRIST * 1.15).min(cuff);
     let dh = norm(sub(h[9], h[0]));

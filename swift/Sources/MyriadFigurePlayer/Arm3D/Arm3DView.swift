@@ -498,7 +498,7 @@ extension Arm3D {
             // Each picture of the wrist as far as it was made for this wrist: a forearm modelled bare raised but not
             // hanging (or the other way) has a wrist of other rings in each.
             let wristN = wrist.pos.count / 3 * 2
-            let wristPic = bound.wristPic.count == wristN ? (bound.wristPic, bound.wristWt) : nil
+            let wristPic = Arm3D.wristPic(bound, count: wristN / 2, pose, hanging: frame.hanging)
             let wristHang = bound.wristHangPic.count == wristN ? (bound.wristHangPic, bound.wristHangWt) : nil
             guard let wristGpu = handBuffers(wrist, pic: wristPic, hang: wristHang),
                   let handGpu = handBuffers(hand, pic: fits ? (bound.handPic, bound.handWt) : nil, hang: hangs ? bound.handHang : nil) else { return nil }

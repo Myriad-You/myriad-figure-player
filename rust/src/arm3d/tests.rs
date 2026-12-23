@@ -459,6 +459,24 @@ fn every_kind_of_arm_is_meshed_as_on_the_web() {
         }
         poses.push(motion.pose(shape.rest.s));
         near(cap_reach(&shape), &oracle["meshes"][format!("{name}Cap")], "cap reach");
+        // On its way to another gesture's cuff, a bare forearm's place in the picture is where it lies at the drawn pose.
+        for cuff in [1.0, 0.59, 0.15] {
+            let (part_way, raised) = (Shape { cuff, ..shape.clone() }, &poses[1]);
+            let wrist = wrist_mesh(&part_way, raised, 0.0);
+            let anew = |bare| super::view::wrist_pic_anew(&part_way, &raised.hand, [raised.e, raised.w], [100.0, 200.0, 1.0 / 400.0, 1.0 / 500.0], bare);
+            let (pic, wt) = anew(super::mesh::wrist_bare(&part_way, raised, 0.0));
+            assert!(pic.len() == wrist.pos.len() / 3 * 2 && wt.len() * 2 == pic.len() && wt.iter().any(|w| *w > 0.9), "{name} cuff {cuff}");
+            for (p, q) in wrist.pos.chunks(3).zip(pic.chunks(2)) {
+                assert!((f64::from(q[0]) - (p[0] - 100.0) / 400.0).abs() < 1e-6 && (f64::from(q[1]) - (p[1] - 200.0) / 500.0).abs() < 1e-6, "{name} cuff {cuff}: {q:?} for {p:?}");
+            }
+            // Of as many rings as it is told, though it is drawn with others.
+            for pose in &poses {
+                for rest in [0.4, 0.0] {
+                    let bare = super::mesh::wrist_bare(&part_way, pose, rest);
+                    assert_eq!(anew(bare).1.len(), wrist_mesh(&part_way, pose, rest).pos.len() / 3, "{name} cuff {cuff} at {rest}");
+                }
+            }
+        }
         for (k, pose) in poses.iter().enumerate() {
             let e = &oracle["meshes"][name][k];
             for (j, rest) in [1.0, 0.4, 0.0].into_iter().enumerate() {
@@ -517,6 +535,26 @@ fn same_pixels(a: &[u8], b: &Value, what: &str) {
     if let Some(i) = a.iter().zip(&b).position(|(x, y)| x != y) {
         panic!("{what}: byte {i} (pixel {}, channel {}) {} against {}", i / 4, i % 4, a[i], b[i]);
     }
+}
+
+#[test]
+fn a_bare_forearm_takes_no_colour_from_where_neither_picture_has_any() {
+    use super::prepare::{PortraitOn, split};
+    let model = model(&oracle(), "bust");
+    let (w, h, x, y) = (480, 760, 200, 480);
+    // The gesture drew nothing there, and the portrait ends at the forearm's middle.
+    let none = vec![0u8; w * h * 4];
+    let mut whole = none.clone();
+    for (i, p) in whole.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        if i % w >= x {
+            *p = [200, 150, 140, if i % w == x + 4 { 128 } else { 255 }];
+        }
+    }
+    let hand = split(&none, w, h, &model, 1.0, &PortraitOn { whole: &whole, arm: &none, near: &none }, false).hand;
+    let at = |column: usize| &hand[(y * w + column) * 4..][..4];
+    assert_eq!(at(x + 6), [200, 150, 140, 255]);
+    assert_eq!(at(x + 4), [200, 150, 140, 128], "half there, half taken");
+    assert_eq!(at(x - 4), [0, 0, 0, 0]);
 }
 
 /// Her shoulder before her and her wrist behind her as far as a number goes (a pose a host read may say so): the lift of

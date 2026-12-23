@@ -13,9 +13,9 @@ import { ARM3D_BAKE_LAYOUT, ARM3D_ELBOW_SIZE, arm3DBakeSteps } from './arm3dBake
 import { ARM3D_SOLID_LAYOUT, drawArm3DGap, drawArm3DWhole, setArm3DPlacing } from './arm3dGap'
 import { Arm3DGpuMesh, Arm3DProgram } from './arm3dGpu'
 import { handExactness, len, smoothstep, sub } from './arm3dMath'
-import { arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristMesh } from './arm3dMesh'
+import { arm3DBareFromElbow, arm3DHandMesh, arm3DSleeveMesh, arm3DWristBare, arm3DWristMesh } from './arm3dMesh'
 import { arm3DFlatHand, liftForearm, wristOverUpper } from './arm3dMotion'
-import { ARM3D_INK } from './arm3dPrepare'
+import { ARM3D_INK, arm3DProject } from './arm3dPrepare'
 import { BAKE_FS, BAKE_VS, COMPOSITE_FS, FULL_VS, GAP2_FS, GAP_FS, HAND_FS, HAND_VS, HELD_FS, HELD_VS, SLEEVE_FS, SLEEVE_VS, WHOLE_FS } from './arm3dShaders'
 import { markArm3DHand } from './arm3dSurface'
 import { arm3DTexture, createArm3DTarget, dropArm3DTarget, setArm3DGround } from './arm3dTarget'
@@ -101,6 +101,10 @@ export interface Arm3DBound {
   elbow?: WebGLTexture
   /** The drawn pose's hand, for how near the hand is to it. */
   drawnHand: V3[]
+  /** Its elbow and wrist at the drawn pose. */
+  drawnFore: [e: V3, w: V3]
+  /** Its own cuff: `shape`'s is where the sleeve ends now, on its way from another gesture's. */
+  drawnCuff: number
   /** The gesture's drawing of its upper arm and elbow alone (in the gesture layer's texture space), laid under the arm held there. Null (as the three below) for a bust, whose arm is the modelled one alone (its hand still wears the whole drawn hand, `full`). */
   held: WebGLTexture | null
   /** The same where the body under the drawn arm keeps the portrait's arm: laid on whether or not the sleeve covers it. */
@@ -123,6 +127,24 @@ export interface Arm3DPick {
   upper: boolean
   /** Whether its forearm or hand is there, over what lies on its upper arm. */
   crossed: boolean
+}
+
+/** Nowhere in a picture: past its edge by far, where the hand's shading takes none of it (at its corner, 0, it would). */
+const OFF_PICTURE = -1e3
+
+/**
+ * Where each vertex of `wrist` (the bare forearm too), as it is at `pose`, lies in the gesture's picture, and how
+ * squarely that saw it. As bound where that was for a wrist of these rings. A forearm on its way from another gesture's
+ * cuff, or bent so its cuff is further off the hand than drawn, has others: its place is found anew, at the drawn pose
+ * with the cuff it has now. Not with more of it bare than was drawn, which has its sleeve there; that has no picture.
+ */
+export function arm3DWristPic(bound: Pick<Arm3DBound, 'shape' | 'drawnHand' | 'drawnFore' | 'drawnCuff' | 'drawnPic' | 'wristPic' | 'wristWt'>, wrist: Arm3DMesh, pose: Arm3DPose, hanging: number): [Float32Array, Float32Array] {
+  const { shape, drawnHand, drawnFore: [e, w], drawnCuff, drawnPic: [x0, y0, kx, ky], wristPic, wristWt } = bound
+  const n = wrist.pos.length / 3
+  if (wristPic.length === n * 2) return [wristPic, wristWt]
+  if (hanging >= 1 || shape.cuff < drawnCuff - 1e-3) return [new Float32Array(n * 2).fill(OFF_PICTURE), new Float32Array(n)]
+  const drawn = arm3DWristMesh(shape, { s: e, e, w, hand: drawnHand }, 0, arm3DWristBare(shape, pose, hanging))
+  return arm3DProject(drawn, (x, y) => [(x - x0) * kx, (y - y0) * ky])
 }
 
 /**
@@ -614,7 +636,7 @@ export class Arm3DView {
     const fits = bound.handPic.length === n * 2
     // Each picture of the wrist as far as it was made for this wrist: a forearm modelled bare raised but not hanging
     // (or the other way) has a wrist of other rings in each, and the one that fits is still the drawn skin.
-    const wristFits = bound.wristPic.length === wrist.pos.length / 3 * 2
+    const [wristPic, wristWt] = arm3DWristPic(bound, wrist, pose, frame.hanging)
     const wristHangs = bound.wristHangPic.length === wrist.pos.length / 3 * 2
     const hangs = fits && bound.handHangPic?.length === n * 2
     gl.useProgram(p.program)
@@ -657,7 +679,7 @@ export class Arm3DView {
     p.set1f('uAlpha', 1)
     // The drawings line a hand thinly, in a warm shade of the skin: a full dark line makes each finger a tube.
     const skinLine = line.map((c, i) => c * 0.35 + d.shade[i] / 255 * 0.55)
-    sendPart(own.wrist, wrist, wristFits ? bound.wristPic : null, wristFits ? bound.wristWt : null, wristHangs ? bound.wristHangPic : null, wristHangs ? bound.wristHangWt : null)
+    sendPart(own.wrist, wrist, wristPic, wristWt, wristHangs ? bound.wristHangPic : null, wristHangs ? bound.wristHangWt : null)
     sendPart(own.hand, hand, fits ? bound.handPic : null, fits ? bound.handWt : null, hangs ? bound.handHangPic! : null, hangs ? bound.handHangWt! : null)
     gl.enable(gl.CULL_FACE)
     gl.cullFace(gl.FRONT)
