@@ -1,7 +1,7 @@
 import Foundation
 
 /// How a figure's layers are drawn beyond their array order (drawing.ts, docs/format.md §5.15; rust/src/package/drawing.rs),
-/// from version 10 on: layers that change places as the head turns, and layers cut to others. A package names a layer as
+/// from version 10 on: layers that change places as the head turns, layers cut to others, and her own eyes and mouth. A package names a layer as
 /// `layers` names it, and a name stands for every layer that has it; what is made of one at load (a piece cut out of it, a
 /// half of a pair) goes with it. (An object, so that a document, copied often, carries one word of it.)
 final class RigDrawing: Sendable {
@@ -15,6 +15,8 @@ final class RigDrawing: Sendable {
     /// Layers drawn only where others are (`inside`), only where others are not (`outside`), or both, by name.
     struct Clip: Sendable, Equatable { let layers: [String], inside: [String]?, outside: [String] }
     let switches: [Switch], clips: [Clip]
+    /// Her own eyes and mouth, by the package's names for their layers.
+    let ownFace: RigOwnFace?
 
     /// How long a move is faded over when its switch does not say (`DRAW_SWITCH_SECONDS`), and at the most.
     private static let seconds = 0.3, mostSeconds = 2.0
@@ -24,10 +26,10 @@ final class RigDrawing: Sendable {
     private static let most = 128
 
     /// A version 10 package's `drawing`, naming only `layers` (as the package has them); nil if it is not one (`isDrawing`).
-    init?(_ said: JSONValue, layers: [(name: String, role: String)]) {
+    init?(_ said: JSONValue, layers: [RigOwnFace.Named]) {
         guard case .object(let fields) = said, fields["version"]?.finiteNumber == 1,
               // (One that says more than is read here would be drawn wrong.)
-              fields.keys.allSatisfy({ ["version", "switches", "clips"].contains($0) }) else { return nil }
+              fields.keys.allSatisfy({ ["version", "switches", "clips", "ownFace"].contains($0) }) else { return nil }
         // (Names are told apart by their bytes, as the other players tell them, not as Swift compares texts.)
         typealias Name = RigRawJSON.Key
         let names = Set(layers.map { Name($0.name) })
@@ -75,6 +77,7 @@ final class RigDrawing: Sendable {
         }
         guard let switches, let clips else { return nil }
         self.switches = switches; self.clips = clips
+        if let own = fields["ownFace"] { guard let read = RigOwnFace(own,layers: layers,clips: clips) else { return nil }; ownFace = read } else { ownFace = nil }
     }
 
     /// By which of a scene's layers it names, `layers` each one's id and its package's name for it.

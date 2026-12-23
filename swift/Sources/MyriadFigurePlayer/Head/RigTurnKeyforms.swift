@@ -115,13 +115,15 @@ public enum RigTurnKeyforms {
         public func fits(_ vertexCount: Int) -> Bool { [plus,minus,up ?? plus,down ?? plus].allSatisfy { $0.count == vertexCount * 2 } }
     }
     /// bindTurnKeyform (turnKeyforms.ts:106): where in the turned drawing each rest point went. An accessory lying mostly
-    /// outside its key's box takes none (0429e9ba0), and a mouth's key keeps only its move and stretch (4d74327b7).
-    public static func bind(_ keyforms: Keyforms?, part: Part, rest: [SIMD2<Float>]) -> Bound? {
+    /// outside its key's box takes none (0429e9ba0), and a mouth's key keeps only its move and stretch (4d74327b7), which are
+    /// fitted on `fitted` where that is not `rest` itself: a larger drawing's points, which it is one part of.
+    public static func bind(_ keyforms: Keyforms?, part: Part, rest: [SIMD2<Float>], fitted: [SIMD2<Float>]? = nil) -> Bound? {
         guard let key = key(keyforms,part) else { return nil }
         let family = family(part)
         if let family, accessoryKeys.contains(family), !holds(key,rest) { return nil }
-        let bound = bind(key,rest: rest)
-        return family == "mouth" ? unsheared(bound,rest: rest) : bound
+        guard family == "mouth" else { return bind(key,rest: rest) }
+        let own = fitted ?? rest
+        return unsheared(bind(key,rest: own),rest: own,at: rest)
     }
     /// ACCESSORY_KEYS, HELD_SHARE (`:126`–`:127`): an accessory's key is fitted on the pieces of that kind the decomposition
     /// had. A piece lying outside its box is another one (h00: an earring recovered by the import beside the right ear,
@@ -145,13 +147,13 @@ public enum RigTurnKeyforms {
     /// the turned drawings drew, often another shape than the one shown: an open mouth over the closed one's fit reaches
     /// lattice cells only the fit's smoothing set, and came out sheared into a hard parallelogram. Per key, the offsets are
     /// fitted over the layer's own points as t + s·(p − centre) per axis, which keeps the mouth's place and its narrowing
-    /// and drops the shear.
-    static func unsheared(_ bound: Bound, rest: [SIMD2<Float>]) -> Bound {
+    /// and drops the shear. `at`: the points given that fit.
+    static func unsheared(_ bound: Bound, rest: [SIMD2<Float>], at: [SIMD2<Float>]) -> Bound {
         let n = Double(rest.count)
         var cx = 0.0, cy = 0.0
         for q in rest { cx += Double(q.x) / n; cy += Double(q.y) / n }
         func fit(_ offsets: [Float]) -> [Float] {
-            var out = [Float](repeating: 0,count: offsets.count)
+            var out = [Float](repeating: 0,count: at.count * 2)
             for axis in 0..<2 {
                 let centre = axis == 0 ? cx : cy
                 func p(_ v: Int) -> Double { Double(axis == 0 ? rest[v].x : rest[v].y) }
@@ -164,7 +166,7 @@ public enum RigTurnKeyforms {
                 }
                 // A mouth drawn as a line has no height to stretch.
                 let scale = variance / n < 1 ? 0 : jsMax(-mouthScale,jsMin(mouthScale,covariance / variance))
-                for v in rest.indices { out[v * 2 + axis] = Float(mean + scale * (p(v) - centre)) }
+                for v in at.indices { out[v * 2 + axis] = Float(mean + scale * (Double(axis == 0 ? at[v].x : at[v].y) - centre)) }
             }
             return out
         }

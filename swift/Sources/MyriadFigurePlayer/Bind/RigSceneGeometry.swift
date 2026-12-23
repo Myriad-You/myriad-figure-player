@@ -50,7 +50,8 @@ public struct RigSceneGeometry: Sendable {
         let figure = RigFigureSkeleton.rest(document.anchors) != nil
         func grid(_ entry: RigArtworkPlan.Entry) throws -> RigLayerMesh {
             if let mesh = grids[entry.id] { return mesh }
-            let c = contacts[entry.id], mesh = try RigLayerMesh(.init(source: entry.source.meshSource,canvasWidth: document.pixelCanvas.width,face: .init(cx: face.cx,x0: face.x0,x1: face.x1,y0: face.y0,y1: face.y1),layerZ: entry.source.z ?? Double(entry.originalID),extraGridX: c?.gridX,extraGridY: c?.gridY,faceShell: document.shellProfile.enabled && document.shellProfile.blend > 0 ? document.shellProfile : nil,figure: figure))
+            let c = contacts[entry.id], own = document.drawing?.ownFace
+            let mesh = try RigLayerMesh(.init(source: entry.source.meshSource,canvasWidth: document.pixelCanvas.width,face: .init(cx: face.cx,x0: face.x0,x1: face.x1,y0: face.y0,y1: face.y1),layerZ: entry.source.z ?? Double(entry.originalID),extraGridX: c?.gridX,extraGridY: c?.gridY,faceShell: document.shellProfile.enabled && document.shellProfile.blend > 0 ? document.shellProfile : nil,figure: figure,leastCells: own?.cells(entry.source.name).map { .init($0.across,$0.down) })).laid(entry.source.name,entry.source.meshSource,in: own)
             grids[entry.id] = mesh; return mesh
         }
         // A layer as it is bound (layerGpuBinding.ts bindingFor): its even cells, or a garment along its drawing with its

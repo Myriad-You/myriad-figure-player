@@ -12,7 +12,7 @@ public enum RigKeyedGaze {
         /// The eye's key at the white's centre, left, right, top and bottom (rest points).
         public let white: RigTurnKeyforms.Bound
         /// The iris's key (its own, else the eye's) at the iris centre.
-        public let iris: RigTurnKeyforms.Bound
+        public internal(set) var iris: RigTurnKeyforms.Bound
         public let cx, cy, hx, hy, ix, iy: Double
     }
     /// bindKeyedGaze: nil when the head has no key for this eye.

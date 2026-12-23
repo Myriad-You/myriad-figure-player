@@ -142,7 +142,7 @@ public struct RigSceneMotion: Sendable {
         continuousMouth = try RigContinuousMouth.Setup.prepare(bindings.geometry.artwork).map { try RigContinuousMouth($0) }
         var frame = Self.frameAtRest(bindings,outfit: outfit,standing: standing?.frame,figure: figure)
         physics = try .init(configuration: doc.physicalConfiguration,frame: &frame,layers: Self.softLayers(bindings))
-        secondary = frame; presentation = try .init(configuration: doc.visibleConfiguration); collar = bindings.geometry.collar?.mesh
+        secondary = frame; presentation = try .init(configuration: doc.visibleConfiguration,own: .init(doc)); collar = bindings.geometry.collar?.mesh
         // A leg or a shoe is on the leg it stands on (bindStanding): one its package gives no side, on the side it is drawn on.
         legOrder = Self.legOrder(bindings)
         let rests = Dictionary(uniqueKeysWithValues: bindings.geometry.layers.map { ($0.id,$0.rest) })
@@ -258,6 +258,11 @@ public struct RigSceneMotion: Sendable {
         let result = try next.evaluate(physical: input,visible: visible)
         self = next; return result
     }
+    /// Puts how much shows of each layer of her own face in place of what its fade has of it. (On its own: a debug build
+    /// keeps a copy of each layer looked at in the frame it is looked at in.)
+    private func showOwnFace(_ sample: RigVisibleMotion.Sample, _ opacities: inout [Int: Double]) {
+        for i in bindings.layers.indices { if let own = sample.opacity(own: bindings.layers[i].local.own) { opacities[bindings.layers[i].id] = own } }
+    }
     /// Each stage is its own function. Unoptimized code gives every read of a member of the secondary frame or a
     /// binding its own stack copy; with every stage in one function this frame was 166 KB and sat under each
     /// vertex's deformation, so a debug test thread's 512 KB stack overflowed in the head projection.
@@ -270,6 +275,7 @@ public struct RigSceneMotion: Sendable {
         }
         let geometry = bindings.geometry
         var opacities = Dictionary(uniqueKeysWithValues: geometry.layers.map { ($0.id,sample.opacity(for: $0.entry.source.feature)) })
+        showOwnFace(sample,&opacities)
         // Her gesture arms: raised on each side as her driver asks, her drawn arm fading under the one that comes up.
         // (Her modelled arm first: a gesture arm comes up in the frame that is gone.)
         modelled.request(gestures.follow(visible.driver,modelled: modelled.gestures))
