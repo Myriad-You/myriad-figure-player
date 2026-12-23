@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { drawFrame } from './drawnFrame'
 
-test('a frame is drawn with its package\'s clips: its colours, its surface and what goes over a modelled arm', () => {
+/** What is drawn of a hair and a bow over it, and through which mask, with `said` of the frame: its surface, its colours, then both again over a modelled arm. */
+function drawn(said: Partial<DrawnFrame>): string[] {
   const calls: string[] = []
   let bound = ''
   // Every constant its own name; what is drawn, and through which mask, told of.
@@ -36,13 +37,24 @@ test('a frame is drawn with its package\'s clips: its colours, its surface and w
   } as unknown as DrawingParts
   const frame = {
     layers: [hair, bow],
-    drawing: { version: 1, clips: [{ layers: ['bow'], outside: ['hair'] }] },
     collarClip: null,
     renderFrame: { viewWidth: 9, viewHeight: 9, bodyPivotX: 4, bodyPivotY: 9, bodyRotationCosine: 1, bodyRotationSine: 0, bodyBendHeight: 0, time: 0, eyeCry: 0 },
     arms: [],
     sticker: null,
+    ...said,
   } as unknown as DrawnFrame
   drawFrame(parts, {} as WebGLTexture, frame)
+  return calls
+}
+
+test('a frame is drawn with its package\'s clips: its colours, its surface and what goes over a modelled arm', () => {
   const over = ['hair', 'cut', 'bow', 'whole']
-  assert.deepEqual(calls, ['hair', ...over, 'captured', 'hair', ...over, 'arm', ...over])
+  assert.deepEqual(drawn({ drawing: { version: 1, clips: [{ layers: ['bow'], outside: ['hair'] }] } }), ['hair', ...over, 'captured', 'hair', ...over, 'arm', ...over])
+})
+
+test('and in the order its switches have left it, over a modelled arm too', () => {
+  const drawing = { version: 1 as const, switches: [{ layers: ['bow'], axis: 'headYaw' as const, past: 0.4, back: 0.3, under: 'hair' }] }
+  const [at, moved] = [['hair', 'bow'], ['bow', 'hair']]
+  assert.deepEqual(drawn({ drawing, switched: [0] }), [...at, 'captured', ...at, 'arm', ...at])
+  assert.deepEqual(drawn({ drawing, switched: [1] }), [...moved, 'captured', ...moved, 'arm', ...moved])
 })

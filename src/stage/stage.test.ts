@@ -1,4 +1,5 @@
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
+import type { DrawnFrame } from './drawnFrame'
 import type { GlLedger } from './stage.test-support'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -464,7 +465,7 @@ test('a package\'s switches run with the figure\'s own time, and a package taken
     return { ...writeAnime25DPlayback(document, 10), drawing: { version: 1 as const, switches } } as typeof document
   }
   const player = new FigurePlayer(fakeCanvas({ live: {}, draws: 0 }), switching(0.4), undefined, () => 0.5)
-  const { stage } = player as unknown as { stage: { switches: { now: () => number[] | undefined }, current: { headYaw: number } } }
+  const { stage } = player as unknown as { stage: { switches: { now: () => number[] | undefined }, current: { headYaw: number }, frameNow: () => DrawnFrame } }
   const share = () => stage.switches.now()
   try {
     await player.loadAtlas(ATLAS)
@@ -478,6 +479,7 @@ test('a package\'s switches run with the figure\'s own time, and a package taken
       seen.push(share()![0]!)
     }
     assert.equal(seen.at(-1), 1)
+    assert.deepEqual(stage.frameNow().switched, [1], 'told to what draws the frame')
     const steps = seen.map((to, i) => to - (seen[i - 1] ?? 0)).filter(step => step > 0)
     assert.ok(steps.length > 25 && Math.max(...steps) < 0.04, `half a second of ticks, ${steps.length} of them, ${Math.max(...steps)} at most`)
     // Before a tick of it: a canvas may be drawn sooner.
