@@ -4,10 +4,12 @@ import {
   ANIME25D_PLAYBACK_CREDITS_VERSION,
   ANIME25D_PLAYBACK_CURRENT_KIND,
   ANIME25D_PLAYBACK_CURRENT_VERSION,
+  ANIME25D_PLAYBACK_DRAWING_VERSION,
   ANIME25D_PLAYBACK_KIND,
   ANIME25D_PLAYBACK_VERSION,
   ANIME25D_PROJECT_NAME,
 } from './credit'
+import { DRAWING_CARRIED, DRAWING_FIELD } from './drawing'
 import { FigureError } from './errors'
 import { PIECES_CARRIED_SUFFIX, PIECES_LAYER_FIELDS, PIECES_PLAYBACK_FIELDS } from './pieces'
 
@@ -16,7 +18,7 @@ import { PIECES_CARRIED_SUFFIX, PIECES_LAYER_FIELDS, PIECES_PLAYBACK_FIELDS } fr
 // what cannot be kept fails the conversion instead of being dropped.
 
 /** The versions this player reads, oldest first. */
-export const ANIME25D_PLAYBACK_VERSIONS_READ = [ANIME25D_PLAYBACK_VERSION, ANIME25D_PLAYBACK_CREDITS_VERSION, ANIME25D_PLAYBACK_CURRENT_VERSION] as const
+export const ANIME25D_PLAYBACK_VERSIONS_READ = [ANIME25D_PLAYBACK_VERSION, ANIME25D_PLAYBACK_CREDITS_VERSION, ANIME25D_PLAYBACK_CURRENT_VERSION, ANIME25D_PLAYBACK_DRAWING_VERSION] as const
 
 export type Anime25DPlaybackVersion = typeof ANIME25D_PLAYBACK_VERSIONS_READ[number]
 
@@ -31,7 +33,8 @@ const CURRENT_IDENTITY = ['kind', 'version', 'credits'] as const
 export const V7_CREDITS_CARRIED = 'credits@7'
 
 /**
- * A package as the runtime holds it, whichever version it was written in: one of the current version is itself; one of
+ * A package as the runtime holds it, whichever version it was written in: one of the current version is itself, as is
+ * one of version 10, whose `drawing` the current version has no room for; one of
  * an older version is a copy with its identity (and, from version 7, its pose-correction axes) renamed, every other
  * field in its place, and the fields version 9 defines that it held undefined carried under other names (§3.4).
  * Converts only; whether the package holds, isAnime25DPlayback says. Throws a FigureError: `anime25dPlaybackVersion` for
@@ -41,7 +44,7 @@ export const V7_CREDITS_CARRIED = 'credits@7'
 export function readAnime25DPlayback(document: Anime25DPlaybackDocument): Anime25DPlayback {
   if (!isRecord(document)) throw invalid('package')
   const { version } = document
-  if (version === ANIME25D_PLAYBACK_CURRENT_VERSION) return document as unknown as Anime25DPlayback
+  if (version === ANIME25D_PLAYBACK_CURRENT_VERSION || version === ANIME25D_PLAYBACK_DRAWING_VERSION) return document as unknown as Anime25DPlayback
   if (version === ANIME25D_PLAYBACK_CREDITS_VERSION) {
     return convert(document, {
       replaced: { version: ANIME25D_PLAYBACK_CURRENT_VERSION },
@@ -69,7 +72,8 @@ export function readAnime25DPlayback(document: Anime25DPlaybackDocument): Anime2
 }
 
 /**
- * A package written in `version`, every field in its place. Versions 7 and 8 hold no pieces: a package with any (the
+ * A package written in `version`, every field in its place. Only version 10 holds a `drawing`: a package with one cannot
+ * be written in another. Versions 7 and 8 hold no pieces: a package with any (the
  * playback's `pieces`, a layer's `piece`, `pieces` or `pieceRegions`, a part profile a person changed) cannot be
  * written in them. Version 7 names its one credit, the reference project, as `engine` with that credit's url, licence
  * and copyright: a package whose credits are not exactly that one cannot be written in version 7, nor one carrying a
@@ -78,10 +82,14 @@ export function readAnime25DPlayback(document: Anime25DPlaybackDocument): Anime2
  */
 export function writeAnime25DPlayback(playback: Anime25DPlayback, version: typeof ANIME25D_PLAYBACK_VERSION): Anime25DPlaybackV7
 export function writeAnime25DPlayback(playback: Anime25DPlayback, version: typeof ANIME25D_PLAYBACK_CREDITS_VERSION): Anime25DPlaybackV8
-export function writeAnime25DPlayback(playback: Anime25DPlayback, version: typeof ANIME25D_PLAYBACK_CURRENT_VERSION): Anime25DPlayback
+export function writeAnime25DPlayback(playback: Anime25DPlayback, version: typeof ANIME25D_PLAYBACK_CURRENT_VERSION | typeof ANIME25D_PLAYBACK_DRAWING_VERSION): Anime25DPlayback
 export function writeAnime25DPlayback(playback: Anime25DPlayback, version: Anime25DPlaybackVersion): Anime25DPlaybackDocument
 export function writeAnime25DPlayback(playback: Anime25DPlayback, version: Anime25DPlaybackVersion): Anime25DPlaybackDocument {
+  if (isRecord(playback) && playback.version === ANIME25D_PLAYBACK_DRAWING_VERSION) {
+    return version === ANIME25D_PLAYBACK_DRAWING_VERSION ? playback : writeAnime25DPlayback(withoutDrawing(playback, version), version)
+  }
   if (version === ANIME25D_PLAYBACK_CURRENT_VERSION) return playback
+  if (version === ANIME25D_PLAYBACK_DRAWING_VERSION) return withDrawing(playback)
   if (version !== ANIME25D_PLAYBACK_VERSION && version !== ANIME25D_PLAYBACK_CREDITS_VERSION) throw unreadable(version)
   if (!isRecord(playback)) throw invalid('package')
   refusePieces(playback, version)
@@ -114,6 +122,29 @@ export function writeAnime25DPlayback(playback: Anime25DPlayback, version: Anime
     corrections: corrections => poseCorrectionsToV7(corrections as never),
     pieces: version,
   }) as unknown as Anime25DPlaybackV7
+}
+
+/** A version 9 package as version 10: a field it holds undefined under the name version 10 defines is carried (§3.4). */
+function withDrawing(playback: Anime25DPlayback): Anime25DPlayback {
+  if (!isRecord(playback)) throw invalid('package')
+  if (playback[DRAWING_CARRIED] !== undefined) throw unconvertible(ANIME25D_PLAYBACK_DRAWING_VERSION, DRAWING_CARRIED)
+  return renamed(playback, ANIME25D_PLAYBACK_DRAWING_VERSION, DRAWING_FIELD, DRAWING_CARRIED)
+}
+
+/** A version 10 package as version 9, to be written as `version`: only one that says nothing of its drawing can be. */
+function withoutDrawing(playback: Anime25DPlayback, version: Anime25DPlaybackVersion): Anime25DPlayback {
+  if (playback.drawing !== undefined) throw unconvertible(version, DRAWING_FIELD)
+  return renamed(playback, ANIME25D_PLAYBACK_CURRENT_VERSION, DRAWING_CARRIED, DRAWING_FIELD)
+}
+
+/** `playback` with another `version` and one field under another name, each in its place. */
+function renamed(playback: object, version: number, from: string, to: string): Anime25DPlayback {
+  return Object.fromEntries(Object.entries(playback).flatMap(([key, value]): Array<[string, unknown]> => {
+    if (key === 'version') return [[key, version]]
+    // A field left undefined is none (§2.6).
+    if (key === from || key === to) return key === from && value !== undefined ? [[to, value]] : []
+    return [[key, value]]
+  })) as unknown as Anime25DPlayback
 }
 
 interface Conversion {

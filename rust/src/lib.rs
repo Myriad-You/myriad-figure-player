@@ -37,6 +37,8 @@ pub mod capability;
 #[doc(hidden)]
 #[path = "body/chest.rs"]
 pub mod chest;
+#[path = "render/clip_masks.rs"]
+mod clip_masks;
 #[doc(hidden)]
 #[path = "clothes/collar.rs"]
 pub mod collar;
@@ -49,6 +51,11 @@ pub mod contact;
 #[doc(hidden)]
 #[path = "skin/crown.rs"]
 pub mod crown;
+#[doc(hidden)]
+#[path = "package/drawing.rs"]
+pub mod drawing;
+#[path = "stage/draw_switches.rs"]
+mod draw_switches;
 #[doc(hidden)]
 #[path = "motion/driver.rs"]
 pub mod driver;

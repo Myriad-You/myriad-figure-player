@@ -168,6 +168,49 @@ fn the_core_plays_a_version_9_package_split_into_pieces_as_section_5_14_5_says()
     assert!(worn[0].positions[shirt.clone()] != worn[29].positions[shirt], "her top turns with her");
 }
 
+/// The test figure as a package of version 10 (docs/format.md §5.15) with the clip of `with_a_clip` and `drawing`.
+fn with_a_drawing(drawing: serde_json::Value) -> FigureCore {
+    with_a_clip(serde_json::json!({}), |p| {
+        p["version"] = serde_json::json!(10);
+        p["drawing"] = drawing.clone();
+    })
+}
+
+#[test]
+fn a_layer_part_way_of_a_switch_is_drawn_in_both_its_places_and_one_cut_to_others_is_named_missing() {
+    let switches = serde_json::json!([{"layers": ["clip"], "axis": "headYaw", "past": 0.3, "back": 0.2, "under": "face", "seconds": 0.5}]);
+    let mut core = with_a_drawing(serde_json::json!({"version": 1, "switches": switches, "clips": []}));
+    let named = |name: &str| core.layout().layers.iter().position(|l| l.name == name).unwrap();
+    let (clip, face) = (named("clip"), named("face"));
+    let places = |frame: &Frame| -> Vec<(usize, f32)> { drawn_layers(frame).into_iter().enumerate().filter(|(_, (i, _))| *i == clip).map(|(at, (_, opacity))| (at, opacity)).collect() };
+    let last = |frame: &Frame| drawn_layers(frame).len() - 1;
+
+    // Over her hair, in its own place and whole.
+    let before = core.step(1.0 / 60.0);
+    assert_eq!(places(&before), [(last(&before), 1.0)]);
+    assert!(before.missing.is_empty());
+
+    // Her head turned far enough, it is for a while drawn twice, never at less than whole in one of the two; then under
+    // her face alone.
+    assert!(core.set("headYaw", 0.9));
+    let (mut twice, mut under) = (0, None);
+    for _ in 0..120 {
+        let frame = core.step(1.0 / 60.0);
+        let at = places(&frame);
+        assert!(at.iter().any(|(_, opacity)| *opacity == 1.0), "{at:?}");
+        twice += usize::from(at.len() == 2);
+        under = Some(at);
+    }
+    assert!((15..=31).contains(&twice), "{twice} frames");
+    let place = drawn_layers(&before).iter().position(|(i, _)| *i == face).unwrap();
+    assert_eq!(under.unwrap(), [(place, 1.0)]);
+
+    // A layer cut to others is drawn whole, and the frame says so while it shows.
+    let clips = serde_json::json!([{"layers": ["clip"], "inside": ["face"]}]);
+    let mut cut = with_a_drawing(serde_json::json!({"version": 1, "switches": [], "clips": clips}));
+    assert_eq!(cut.step(1.0 / 60.0).missing, ["layer-clips"]);
+}
+
 /// The test figure's manifest with a drawn gesture arm, a wave on her right (drawn with her nose's pixels).
 fn with_a_wave() -> Vec<u8> {
     let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(format!("{TEST_FIGURE}manifest.json")).unwrap()).unwrap();

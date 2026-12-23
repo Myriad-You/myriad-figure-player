@@ -210,6 +210,8 @@ pub(crate) fn near(ours: &Data, theirs: &Data, within: f64, what: &str) {
 /// What is taken of her is what the TypeScript player takes: the same lists of the same lengths, each number near its.
 #[test]
 fn a_pose_taken_of_her_is_the_typescript_players() {
+    // (Poses with a layer part way between two places.)
+    let mut moved = 0;
     for case in cases().filter(|c| !c["poses"].as_array().unwrap().is_empty()) {
         let name = text(&case["name"]);
         let mut player = player(case);
@@ -221,6 +223,11 @@ fn a_pose_taken_of_her_is_the_typescript_players() {
                 near(ours.0.get(key).unwrap(), theirs.0.get(key).unwrap(), SHARE, &format!("{what} {key}"));
             }
             assert_eq!(ours.0.get("order"), theirs.0.get("order"), "{what} order");
+            assert_eq!(ours.0.get("switched").is_some(), theirs.0.get("switched").is_some(), "{what} switched");
+            if let (Some(a), Some(b)) = (ours.0.get("switched"), theirs.0.get("switched")) {
+                near(a, b, SHARE, &format!("{what} switched"));
+                moved += usize::from(b.list().is_some_and(|l| l.iter().any(|s| matches!(s, Data::Number(s) if *s > 0.0 && *s < 1.0))));
+            }
             for (i, (a, b)) in ours.0.get("layers").unwrap().list().unwrap().iter().zip(theirs.0.get("layers").unwrap().list().unwrap()).enumerate() {
                 assert_eq!(*a.get("vertices").unwrap() == Data::Null, *b.get("vertices").unwrap() == Data::Null, "{what} layer {i}");
                 for key in ["opacity", "behindFace"] {
@@ -241,8 +248,10 @@ fn a_pose_taken_of_her_is_the_typescript_players() {
                 assert_eq!(ours.pose.layers[i][1..], theirs.pose.layers[i][1..], "{what} layer {i}");
             }
             assert_eq!(ours.pose.order, theirs.pose.order);
+            assert_eq!(ours.pose.switched.len(), theirs.pose.switched.len());
         }
     }
+    assert!(moved > 0);
 }
 
 /// A `value` changed as the oracle's `change` says.

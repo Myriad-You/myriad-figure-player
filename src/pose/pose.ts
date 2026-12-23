@@ -69,8 +69,10 @@ export interface Anime25DPose {
   /** What the figure was asked to be, as every driver stood: the pose's meaning, not read to draw it. */
   driver: Anime25DDriver
   frame: Anime25DRenderFrame
-  /** The layers' places in drawing order. */
+  /** The layers' places in drawing order, before what `switched` moves. */
   order: Uint16Array
+  /** How far each of the package's switches has moved its layers, 0 … 1 (docs/format.md §5.15.1). Absent without any, and then none is moved. */
+  switched?: number[]
   layers: Anime25DLayerPose[]
   collar: Float32Array | null
   mouth: Anime25DContinuousMouthShape | null

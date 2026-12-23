@@ -229,15 +229,18 @@ test('agrees with every validator of the package on the shared cases', () => {
   // A byte-for-byte copy of the server core's crates/conformance/v1/figure/package.json.
   const vectors = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8')) as Vectors
   assert.ok(vectors.cases.length > 0)
-  agrees(vectors.packages, vectors.cases)
+  // That file is from before version 10 was defined (docs/format.md §5.15), and names it as one nobody reads.
+  const [before, cases] = [vectors.cases.filter(({ name }) => name === 'version 10'), vectors.cases.filter(({ name }) => name !== 'version 10')]
+  assert.deepEqual(before.map(({ set, valid }) => [set, valid]), [[[['/version', 10]], false]], 'once the shared file reads version 10, hold to it here too')
+  agrees(vectors.packages, cases)
 })
 
 test('agrees with the other players on the cases the shared copy does not hold yet', () => {
   // src/fixtures/packageIntake.json, on the shared packages.
   const { packages } = JSON.parse(readFileSync(new URL('../../contracts/figure_package_conformance.json', import.meta.url), 'utf8')) as Vectors
-  const { cases } = JSON.parse(readFileSync(new URL('../fixtures/packageIntake.json', import.meta.url), 'utf8')) as Vectors
-  assert.ok(cases.length > 0)
-  agrees(packages, cases)
+  const intake = JSON.parse(readFileSync(new URL('../fixtures/packageIntake.json', import.meta.url), 'utf8')) as Vectors
+  assert.ok(intake.cases.length > 0)
+  agrees({ ...packages, ...intake.packages }, intake.cases)
 })
 
 function agrees(packages: Vectors['packages'], cases: Vectors['cases']) {
@@ -271,7 +274,7 @@ test('the version says which identity and which axis keys a package has', () => 
     ['version 7 crediting no engine', { ...v7, engine: undefined }],
     ['version 7 as a string', { ...v7, version: '7' }],
     ['version 6', { ...v7, version: 6 }],
-    ['version 10', { ...v8, version: 10 }],
+    ['version 11', { ...v8, version: 11 }],
     ['a credit with no name', { ...v8, credits: [{ url: ANIME25D_PROJECT_URL }] }],
     ['credits that are not a list', { ...v8, credits: { name: ANIME25D_PROJECT_NAME } }],
   ]
@@ -286,10 +289,10 @@ function unconvertible(version: number, field: string) {
 }
 
 test('a package of a version this player does not read is refused by name', () => {
-  for (const version of [6, 10, '8']) {
+  for (const version of [6, 11, '8']) {
     assert.throws(() => readAnime25DPlayback({ ...packageV9(), version } as never), (error: unknown) =>
       error instanceof FigureError && error.code === 'anime25dPlaybackVersion' && error.params.version === String(version) &&
-      error.message === `This figure package is of version ${version}; this player reads versions 7, 8, 9.`)
+      error.message === `This figure package is of version ${version}; this player reads versions 7, 8, 9, 10.`)
     assert.throws(() => writeAnime25DPlayback(packageV9(), version as never), FigureError)
   }
 })
