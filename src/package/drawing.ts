@@ -49,7 +49,7 @@ const MAX_SWITCH_SECONDS = 2
 /** The most switches, clips, and names in each of their lists: the most layers. */
 const MAX_DRAWING = 128
 /** What a `drawing` may say. One that says more is refused: what is not read would be drawn wrong. */
-const DRAWING_FIELDS = new Set(['version', 'switches', 'clips'])
+const DRAWING_FIELDS = new Set(['version', 'switches', 'clips', 'ownFace'])
 
 /** What a package says of its drawing; undefined for one of a version without it, whatever it holds under the name. */
 export function drawingOf(playback: Readonly<Anime25DPlayback>): Anime25DDrawing | undefined {
