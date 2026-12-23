@@ -1,3 +1,4 @@
+import type { Anime25DArmAim } from '../arm3d/arm3dReach'
 import type { Anime25DGpuLayer } from '../bind/layerGpuBinding'
 import type { Anime25DArmVariant } from '../package/types'
 import type { PoseFigure } from '../pose/poseFrame'
@@ -893,6 +894,117 @@ test('a point of what an arm wears goes by the lean she is drawn with, and by th
     finally {
       done()
     }
+  }
+})
+
+test('an arm\'s bones are told as drawn, and where an aim would have them before it is asked of the arm', () => {
+  // Her chest turned and leaning, as a standing figure's carries her arm; the lean every arm gets after.
+  const sway = {
+    ...Object.fromEntries(['armAngle', 'armDrape', 'forearm', 'hand'].flatMap(name => [[`${name}L`, 0.05], [`${name}R`, -0.04]])),
+    figure: { pose: { chest: { a: Math.cos(0.12), b: Math.sin(0.12) } }, pitch: { active: true, hung: { scale: 1.03 } } },
+  }
+  const lean = { bodyPivotX: 100, bodyPivotY: 400, bodyRotationCosine: Math.cos(0.05), bodyRotationSine: Math.sin(0.05), bodyBendHeight: 300 }
+  type Bones = NonNullable<ReturnType<Anime25DArmVariants['bones']>>
+  const far = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  const apart = (a: Bones, b: Bones) => Math.max(far(a.shoulder, b.shoulder), far(a.elbow, b.elbow), far(a.wrist, b.wrist), ...a.hand.map((q, i) => far(q, b.hand[i])))
+  // `ask`: every frame, for several aims. The arms go through the same either way.
+  const play = (ask: boolean, body = true) => {
+    const swayed = body ? sway : { ...sway, figure: undefined }
+    const { presenter, outfit, done } = setUp()
+    try {
+      const { layers, binding } = outfit(undefined, (all) => {
+        // Each side's second gesture has its shoulder found elsewhere.
+        for (const name of ['arm-variant-point-L', 'arm-variant-chin-R']) {
+          const variant = all.find(layer => layer.source.name === name)!.source.armVariant!
+          const { rest } = variant.model!
+          variant.model = { ...variant.model!, rest: { ...rest, shoulder: rest.shoulder.map((v, i) => v + [6, -3, 0][i]) as typeof rest.shoulder } }
+        }
+      })
+      presenter.adopt(binding)
+      const told: Bones[] = []
+      let time = 0
+      const step = (frames: number, aims: Partial<Record<'L' | 'R', Anime25DArmAim>> = {}) => {
+        for (let i = 0; i < frames; i++, time += 1 / 30) {
+          presenter.applyOpacity(time)
+          // (Her layers moved, her shoulders with them.)
+          for (const { deformed, rest } of layers) deformed.set(rest.map((v, k) => v + (k % 2 ? -4 : 7)))
+          presenter.applyLift(time, swayed as never, lean as never)
+          for (const side of ['L', 'R'] as const) {
+            for (const hand of ask ? ['wave', 'point', 'chin'] : []) {
+              presenter.bones(side, { out: -0.4, up: 0.6 - i / 20, forward: 0.2, swivel: 2, hand })
+            }
+            told.push(presenter.bones(side)!)
+            const aim = aims[side]
+            if (aim && i === frames - 1) assert.ok(apart(told.at(-1)!, presenter.bones(side, aim)!) < 1e-6, `${side} ${aim.hand}: ${apart(told.at(-1)!, presenter.bones(side, aim)!)}`)
+          }
+        }
+      }
+      const start = presenter.aimOf('L', 'wave')!
+      assert.equal(presenter.bones('L', start), null, 'before the first frame')
+      step(3)
+      assert.equal(presenter.bones('L', { ...start, up: Number.NaN }), null)
+      for (const [left, right] of [['wave', 'wave'], ['point', 'chin']]) {
+        const aims = { L: { ...presenter.aimOf('L', left)!, out: 0.5, up: -0.2, swivel: 0.3 }, R: { ...presenter.aimOf('R', right)!, out: 0.1, up: 0.1 } }
+        const before = { L: presenter.bones('L', aims.L)!, R: presenter.bones('R', aims.R)! }
+        assert.deepEqual([before.L.gesture, before.R.gesture, before.L.hand.length], [left, right, 21])
+        presenter.aim('L', aims.L)
+        presenter.aim('R', aims.R)
+        step(150, aims)
+        // As told before it was asked for, her body the same since.
+        assert.ok(apart(presenter.bones('L')!, before.L) < 1e-6 && apart(presenter.bones('R')!, before.R) < 1e-6)
+        assert.deepEqual([presenter.bones('L')!.gesture, presenter.bones('R')!.gesture], [left, right])
+      }
+      // Its hand gone round past a half turn, then sent on toward the viewer: the way round it has come counts.
+      const round = (turn: number) => ({ out: 0.6 * Math.sin(turn), up: 0.6 * Math.cos(turn), forward: 0, swivel: 0, hand: 'wave' })
+      for (let turn = 0; turn < 9; turn += 0.1) {
+        presenter.aim('L', round(turn))
+        step(2)
+      }
+      for (const out of [0.1, 0.2, 0.3]) {
+        const toward = { ...round(0), out, up: 0, forward: 0.9 }
+        presenter.aim('L', toward)
+        step(120, { L: toward })
+      }
+      presenter.aim('L', null)
+      presenter.aim('R', null)
+      step(60)
+      // Let go of and aimed anew, it has come round no way.
+      const anew = { ...round(0), out: 0.2, up: 0, forward: 0.9 }
+      const before = presenter.bones('L', anew)!
+      presenter.aim('L', anew)
+      step(150)
+      assert.ok(apart(presenter.bones('L')!, before) < 1e-6)
+      presenter.aim('L', null)
+      // Down from its wave, a standing figure's arm wears the hand it hangs in.
+      for (const gesture of ['wave', null]) {
+        presenter.request('R', gesture)
+        step(150)
+      }
+      assert.equal(presenter.bones('R')!.gesture, 'chin')
+      return told
+    }
+    finally {
+      done()
+    }
+  }
+  for (const body of [true, false]) assert.deepEqual(play(true, body), play(false, body), 'asking leaves the arm as it was')
+})
+
+test('an arm handed back to its drawing has no bones drawn, and is told where an aim would have them all the same', () => {
+  const { presenter, outfit, done } = setUp()
+  try {
+    const { binding } = outfit(undefined, (layers) => {
+      const variant = layers.find(layer => layer.source.name === 'arm-variant-chin-R')!.source.armVariant!
+      variant.model = { ...variant.model!, restHand: undefined }
+    })
+    presenter.adopt(binding)
+    presenter.applyOpacity(0)
+    presenter.applyLift(0)
+    assert.equal(presenter.bones('R'), null)
+    assert.equal(presenter.bones('R', presenter.aimOf('R', 'wave')!)!.gesture, 'wave')
+  }
+  finally {
+    done()
   }
 })
 
